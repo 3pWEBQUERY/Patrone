@@ -1,0 +1,19 @@
+.wrap {
+  display: inline-flex;
+}
+.spin {
+  display: inline-block;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  border-top-color: currentColor;
+  animation: aera-spin 0.7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    border-top-color: var(--line);
+    border-style: dotted;
+  }
+}

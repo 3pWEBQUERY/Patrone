@@ -1,0 +1,53 @@
+.bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.075em;
+  height: 0.86em;
+  transform: skew(-11deg);
+  flex: none;
+}
+.bars i {
+  display: block;
+  width: 0.115em;
+  height: 47%;
+  background: currentColor;
+  border-radius: 0.04em;
+  transform-origin: 50% 100%;
+}
+.bars i:nth-child(2) {
+  height: 100%;
+}
+.bars i:nth-child(3) {
+  height: 73%;
+}
+.bars i:nth-child(4) {
+  height: 34%;
+}
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.19em;
+  font-weight: 700;
+  letter-spacing: -0.07em;
+  line-height: 1;
+  font-size: 26px;
+}
+@keyframes beat {
+  50% {
+    transform: scaleY(0.42);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .beat i {
+    animation: beat 0.55s ease-in-out 2;
+  }
+  .beat i:nth-child(2) {
+    animation-delay: 45ms;
+  }
+  .beat i:nth-child(3) {
+    animation-delay: 90ms;
+  }
+  .beat i:nth-child(4) {
+    animation-delay: 135ms;
+  }
+}

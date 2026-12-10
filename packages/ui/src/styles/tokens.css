@@ -1,0 +1,45 @@
+/* Design tokens, taken from the three prototypes in vorlagen/. */
+:root {
+  color-scheme: light;
+
+  /* Colour */
+  --ink: #242333;
+  --paper: #fbf7ef;
+  --paper-2: #f2ebdf;
+  --desk: #ebe3d5;
+  --peach: #ffb38c;
+  --sky: #cddbe7;
+  --plum: #383248;
+  --sage: #c8d0b2;
+  --line: #d9d2c5;
+  --field: #bdb7ab;
+  --muted: #5c5966;
+  --body-2: #45424f;
+  --placeholder: #9a968f;
+  --disabled-text: #8b8792;
+  --bad: #a3261c;
+  --good: #2f6b45;
+  --warn-bg: #ffd9c4;
+  --off-bg: #e4dccd;
+  --focus: #357cdb;
+  --backdrop: #14131bc9;
+
+  /* The creator's colour; set per page. */
+  --accent: #ffb38c;
+  --on-accent: #242333;
+
+  /* Type */
+  --sans: 'Instrument Sans Variable', 'Instrument Sans', 'Helvetica Neue', Arial, sans-serif;
+  --serif: 'Instrument Serif', Baskerville, 'Iowan Old Style', Georgia, serif;
+
+  /* The asymmetric corner: small radius everywhere, a larger one top right. */
+  --corner-s: 3px 16px 3px 3px;
+  --corner-m: 3px 18px 3px 3px;
+  --corner-l: 4px 20px 4px 4px;
+  --corner-xl: 5px 24px 5px 5px;
+  --corner-hero: 4px 28px 4px 4px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.22, 0.75, 0.25, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}

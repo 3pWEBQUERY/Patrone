@@ -1,0 +1,115 @@
+{
+  "common": {
+    "skipToContent": "Skip to content",
+    "close": "Close",
+    "undo": "Undo",
+    "undone": "Undone.",
+    "saved": "Saved",
+    "next": "Continue",
+    "back": "Back",
+    "delete": "Delete",
+    "cancel": "Cancel"
+  },
+  "language": {
+    "label": "Language",
+    "de-CH": "Deutsch",
+    "en": "English"
+  },
+  "onboarding": {
+    "progress": {
+      "nav": "Progress",
+      "stepOf": "Step {step} of {total}",
+      "segment": "Step {step}: {label}{state, select, current {, current} done {, done} open {, not yet reached} other {}}"
+    },
+    "steps": {
+      "name": "Name and address",
+      "types": "Creator type",
+      "areas": "Areas and features",
+      "look": "Look",
+      "offer": "First offer"
+    },
+    "look": {
+      "colorLegend": "Colour",
+      "colors": {
+        "peach": "Peach",
+        "cobalt": "Cobalt",
+        "sage": "Sage",
+        "plum": "Plum",
+        "brick": "Brick",
+        "ink": "Ink"
+      },
+      "customColor": "Choose your own colour",
+      "customColorName": "Own colour {hex}"
+    },
+    "offer": {
+      "title": "What do you",
+      "titleSecond": "offer?",
+      "kindLegend": "Type of offer",
+      "kindTier": "Membership",
+      "kindTip": "Tips",
+      "tierName": "Name of the tier",
+      "tierNameMissing": "Give the tier a name.",
+      "price": "Price",
+      "perMonth": "per month",
+      "priceHint": "Our suggestion to start: {price}. You can change the price later."
+    },
+    "areas": {
+      "postsName": "Posts",
+      "postsText": "Text, images, audio and video. Free or paid.",
+      "membershipName": "Membership",
+      "membershipText": "Tiers with their own benefits, monthly or yearly.",
+      "tipsName": "Tips",
+      "tipsText": "A thank-you with a message, even in the middle of a stream.",
+      "inboxName": "Inbox",
+      "inboxText": "Fans write to you directly, also for a fee.",
+      "forumName": "Forum",
+      "forumText": "A forum of your own for your community.",
+      "laterText": "{text} We will switch it on as soon as it is available.",
+      "later": "Coming later",
+      "adultOnly": "From 18",
+      "suggestedFor": "Suggested for {types}"
+    },
+    "start": {
+      "title": "Open",
+      "titleSecond": "your studio."
+    }
+  },
+  "page": {
+    "status": {
+      "draft": "Draft",
+      "live": "Public"
+    },
+    "publish": {
+      "title": "Publish your page?",
+      "lede": "Your page will be visible to everyone at <b>{address}</b>.",
+      "offlineAnytime": "You can take the page offline again at any time.",
+      "confirm": "Publish now",
+      "later": "Not yet",
+      "done": "Your page is live."
+    },
+    "empty": {
+      "tiersTitle": "No tier yet",
+      "tiersText": "With a tier, fans can support you every month.",
+      "tiersAction": "Create a tier",
+      "postsTitle": "Your first post",
+      "postsText": "A text is enough to start. You decide who can read it.",
+      "postsAction": "Write a post",
+      "productsTitle": "No product yet",
+      "productsText": "Sell samples, templates, prints or other files at a fixed price.",
+      "productsAction": "Create a product"
+    },
+    "tierSaved": "Tier saved.",
+    "postDeleted": "Post deleted."
+  },
+  "studio": {
+    "members": {
+      "filterAll": "All",
+      "filterNew": "New, 30 days",
+      "filterPastDue": "Payment due",
+      "filterCancelled": "Cancelled",
+      "statusActive": "Active",
+      "statusPastDue": "Payment due",
+      "statusCancelled": "Cancelled"
+    }
+  }
+}

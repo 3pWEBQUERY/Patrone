@@ -1,0 +1,24 @@
+.switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 30px;
+  background: var(--paper-2);
+}
+.switch button {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 30px;
+  font-size: 14px;
+  font-weight: 600;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+.switch button:hover {
+  background: #fff;
+}
+.switch button[aria-current='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}

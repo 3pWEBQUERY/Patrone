@@ -1,0 +1,78 @@
+.group {
+  display: grid;
+  gap: 8px;
+}
+.legend {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.swatch {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+}
+.swatch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  z-index: 1;
+}
+.swatch i {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: var(--c);
+  transition: transform 0.25s var(--ease-out);
+}
+.swatch::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  opacity: 0;
+  transform: scale(0.8);
+  transition:
+    opacity 0.2s,
+    transform 0.25s var(--ease-out);
+}
+.swatch:has(input:checked)::after,
+.checked::after {
+  opacity: 1;
+  transform: none;
+}
+.swatch:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+.swatch:hover i {
+  transform: scale(1.08);
+}
+.custom i {
+  background: conic-gradient(#e5533d, #f2b84b, #7fb069, #3f8fc4, #7d5ba6, #e5533d);
+}
+.custom.checked i {
+  background: var(--c);
+}
+.caption {
+  min-height: 20px;
+  font-size: 14px;
+  color: var(--muted);
+}
+@media (max-width: 520px) {
+  .swatches {
+    gap: 6px;
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "name": "@aera/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "lint": "eslint src e2e",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "report:photos": "playwright test --config playwright.report.config.ts"
+  },
+  "dependencies": {
+    "@aera/config": "workspace:*",
+    "@aera/i18n": "workspace:*",
+    "@aera/ui": "workspace:*",
+    "next": "16.5.1",
+    "next-intl": "^4.17.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "1.63.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "vitest": "^5.1.2"
+  }
+}

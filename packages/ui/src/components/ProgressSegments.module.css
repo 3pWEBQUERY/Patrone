@@ -1,0 +1,53 @@
+.progress {
+  margin-top: 26px;
+}
+.label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.label span:last-child {
+  font-weight: 500;
+  color: var(--muted);
+}
+.segments {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.segments button {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 5px;
+  border-radius: 5px;
+  background: var(--line);
+  overflow: visible;
+}
+/* Larger hit area than the 5 px bar. */
+.segments button::before {
+  content: '';
+  position: absolute;
+  inset: -12px 0;
+}
+.segments button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+  background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.5s var(--ease-out);
+}
+.segments button.filled::after {
+  transform: scaleX(1);
+}
+.segments button:disabled {
+  cursor: default;
+}
+.segments button:not(:disabled):hover {
+  background: #bfb8aa;
+}

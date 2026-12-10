@@ -1,0 +1,70 @@
+.modal {
+  width: min(560px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-xl);
+  background: var(--paper);
+  color: var(--ink);
+  overscroll-behavior: contain;
+}
+.modal::backdrop {
+  background: var(--backdrop);
+}
+.inner {
+  padding: 28px clamp(20px, 4vw, 32px) 26px;
+}
+.close {
+  position: sticky;
+  top: 10px;
+  float: right;
+  z-index: 2;
+  margin: 10px 10px -48px 0;
+  background: var(--paper);
+}
+.close:hover {
+  background: var(--paper-2);
+}
+.modal h2 {
+  margin-right: 44px;
+  font-size: 26px;
+  font-stretch: 86%;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.lede {
+  margin-top: 12px;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--body-2);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 26px;
+}
+.spacer {
+  flex: 1;
+}
+@keyframes sheet-in {
+  from {
+    opacity: 0.4;
+    transform: translateY(14px) scale(0.985);
+  }
+}
+@keyframes dim-in {
+  from {
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .modal[open] {
+    animation: sheet-in 0.28s var(--ease);
+  }
+  .modal[open]::backdrop {
+    animation: dim-in 0.28s ease;
+  }
+}

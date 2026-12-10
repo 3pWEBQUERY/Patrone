@@ -1,0 +1,21 @@
+.saved {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.on {
+  opacity: 1;
+}
+.saved svg {
+  width: 15px;
+  height: 15px;
+  color: var(--good);
+}
+.error {
+  color: var(--bad);
+}

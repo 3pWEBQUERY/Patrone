@@ -1,0 +1,9 @@
+vorlagen/
+*.md
+pnpm-lock.yaml
+node_modules/
+.next/
+dist/
+coverage/
+playwright-report/
+test-results/

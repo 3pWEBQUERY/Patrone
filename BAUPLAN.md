@@ -84,7 +84,8 @@ packages/
   i18n/       Texte de-CH (aus den Vorlagen) und en, ICU-Format.
   email/      E-Mail-Vorlagen und der Versand über eine Dienst-Schnittstelle.
   testing/    Testdaten-Fabriken, Mandanten-Testmatrix, Helfer für Playwright.
-docker-compose.yml   Postgres 16, Redis 7, MinIO (S3), Mailpit, ClamAV
+docker-compose.yml   Postgres 16, Redis 7, SeaweedFS (S3), Mailpit; ClamAV folgt
+                     mit Abschnitt 4 (F-30)
 .env.example         Alle Variablen mit Beschreibung, ohne Werte
 ```
 
@@ -135,7 +136,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
 - **Vorlagen:** Tokens und Bauteile aller drei Vorlagen.
 - **Umfang:**
   - **Monorepo:** pnpm und Turborepo, TypeScript, ESLint, Prettier.
-  - **Lokale Umgebung:** `docker-compose.yml` mit Postgres, Redis, MinIO, Mailpit und ClamAV, dazu `.env.example`.
+  - **Lokale Umgebung:** `docker-compose.yml` mit Postgres, Redis, einem S3-Speicher (SeaweedFS, weil MinIO auf Docker Hub fehlt) und Mailpit, dazu `.env.example`. ClamAV kommt mit Abschnitt 4, sobald die Netzwerkfreigabe da ist (F-30).
   - **Konfiguration:** Paket `config` mit geprüften Variablen. Domain, Gebührensätze, Währungen und Fristen kommen aus der Konfiguration.
   - **API-Grundgerüst:** Fastify mit `/v1/health` (prüft Postgres und Redis), einheitlichem Fehlerformat, strukturierten Logs, Anfrage-ID, Anfragebegrenzung und OpenAPI-Ausgabe.
   - **Web-Grundgerüst:** Next.js mit Sprachumschaltung de-CH und en und selbst gehosteten Schriften. Die englischen Texte prüft Alexander nach F-27.
@@ -155,7 +156,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - axe auf der Bauteil-Übersicht.
   - Health-Test der API gegen Compose.
 - **Kriterien:** legt das Prüfwerkzeug für 16 an.
-- **Stand:** offen
+- **Stand:** erledigt am 10.12.2026, Bericht `docs/berichte/01-fundament.md`. Neu dazugekommen: Paket `i18n` mit den Textkatalogen. Offen daraus: F-30 (ClamAV), F-31 (Sprachwahl), F-32 (Texte ohne Vorlage). Firefox und WebKit laufen erst im CI.
 
 > **HALT A:** Alexander sieht sich Fundament und Bauteile an (Bericht mit Fotos neben der Vorlage).
 
@@ -213,7 +214,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
 - **Umfang:**
   - Upload vom Browser direkt in den Bucket über einen signierten Link.
   - Prüfung von Typ (Magic Bytes) und Grösse.
-  - Virenprüfung mit ClamAV im Worker.
+  - Virenprüfung mit ClamAV im Worker (braucht die Netzwerkfreigabe aus F-30).
   - Standortdaten aus Bildern entfernen; Bildvarianten und die weichgezeichnete Kleinfassung erzeugen.
   - Öffentliche Bilder (Profil, Titelbild, Vorschau) liefert die API mit Cache-Headern aus. Geschützte Dateien gibt es nur über signierte Links, höchstens 5 Minuten gültig und nach `canAccess`.
   - Papierkorb-Pfad für 30 Tage, Aufräumen im Cron.
@@ -788,6 +789,7 @@ Damit sind alle 99 Anforderungen mit der Stufe 1 einem Abschnitt zugeordnet.
 | **Dienst für die Inhaltsprüfung** (F-20), **Fehlererfassung** und Alarmempfänger (F-21) | Abschnitte 14 und 28 | vor diesen Abschnitten |
 | **Rechte an Bildern und Audio** der Startseite (F-01) und die Einzelheiten zum Entdeckungs-Feed (F-29) | Abschnitt 13 | vor Abschnitt 13 |
 | **Rechtstexte und Impressum** (F-17) | TWINT verlangt ein Impressum; Livegang | vor HALT C |
+| **Freigabe von `database.clamav.net`** im Netzwerk dieser Umgebung (F-30) | Virenprüfung in Abschnitt 4 | vor Abschnitt 4 |
 
 Hinweis zum Tor «Vor Stufe 1» (PRD Abschnitt 13): Stripe-Freigabe, Rechtsform und Steuerrolle sind für den Livegang nötig, nicht für den Bau. Gebaut wird gegen den Testmodus.
 

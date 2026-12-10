@@ -1,0 +1,28 @@
+.empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+  padding: 20px 22px;
+  border: 1px dashed var(--field);
+  border-radius: var(--corner-m);
+}
+.empty p {
+  max-width: 30em;
+  font-size: 15.5px;
+  line-height: 1.45;
+  color: var(--body-2);
+}
+.empty b {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+@media (max-width: 520px) {
+  .empty {
+    padding: 16px;
+  }
+}

@@ -36,7 +36,10 @@ const seen = new Map(); // sha1 -> file name, so identical assets are stored onc
 
 for (const file of readdirSync(sourceDir).filter((name) => name.endsWith('.html'))) {
   const html = readFileSync(join(sourceDir, file), 'utf8');
-  const prefix = basename(file, '.html').replace(/^Aera\s+/, '').toLowerCase().replace(/\s+/g, '-');
+  const prefix = basename(file, '.html')
+    .replace(/^Aera\s+/, '')
+    .toLowerCase()
+    .replace(/\s+/g, '-');
   let count = 0;
   const stripped = html.replace(DATA_URI, (match, mime, data) => {
     if (data.length < MIN_LENGTH) return match;

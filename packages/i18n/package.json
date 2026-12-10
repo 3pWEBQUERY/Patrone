@@ -1,0 +1,19 @@
+{
+  "name": "@aera/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./messages/*.json": "./messages/*.json"
+  },
+  "scripts": {
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "intl-messageformat": "^12.2.1",
+    "vitest": "^5.1.2"
+  }
+}

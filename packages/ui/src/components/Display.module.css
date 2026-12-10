@@ -1,0 +1,20 @@
+.display {
+  font-weight: 400;
+  font-stretch: 80%;
+  letter-spacing: -0.052em;
+  line-height: 0.95;
+  font-size: clamp(42px, 5.4vw, 80px);
+  text-wrap: balance;
+}
+.display:focus {
+  outline: none;
+}
+.line {
+  display: block;
+}
+.display em {
+  font-family: var(--serif);
+  font-style: italic;
+  font-stretch: 100%;
+  letter-spacing: -0.03em;
+}

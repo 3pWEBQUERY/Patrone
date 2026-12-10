@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+  NEXT_TELEMETRY_DISABLED: '1'
+  TURBO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  checks:
+    name: Lint, types, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Create local environment with random secrets
+        run: node tools/create-local-env.mjs
+
+      - name: Start Postgres, Redis, storage and mail
+        run: docker compose up -d --wait
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Type check
+        run: pnpm typecheck
+
+      - name: Unit and integration tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      - name: Component overview is not served in production
+        working-directory: apps/web
+        run: |
+          node_modules/.bin/next start --port 3100 > /tmp/web.log 2>&1 &
+          server=$!
+          for attempt in $(seq 1 30); do
+            curl -s -o /dev/null http://localhost:3100/ && break
+            sleep 1
+          done
+          status=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3100/bauteile)
+          kill "$server"
+          echo "GET /bauteile -> $status"
+          test "$status" = "404"
+
+      - name: Install browsers for Playwright
+        working-directory: apps/web
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
+
+      - name: End-to-end tests (Chromium, Firefox, WebKit at 390 and 1440 px)
+        run: pnpm test:e2e
+
+      - name: Keep the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          retention-days: 7
+
+      - name: Stop services
+        if: always()
+        run: docker compose down --volumes

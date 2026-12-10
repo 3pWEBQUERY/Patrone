@@ -39,6 +39,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-27 | Englische Texte | nichts | laufend | offen |
 | F-28 | Gebühren: Startwerte, Trinkgeld, Vergleich mit Patreon | Gebührenrechner in 13 | vor 13 | offen |
 | F-29 | Entdeckungs-Feed: Einzelheiten | Feed in Abschnitt 13 | vor 13 | teilweise |
+| F-30 | Netzwerkfreigabe für die Virenprüfung (ClamAV) | Virenprüfung in 4 | vor 4 | offen |
+| F-31 | Sprachwahl: Ort und Adressen | nichts (Übergangslösung läuft) | vor 13 | offen |
+| F-32 | Texte für Zustände ohne Vorlage | Speicheranzeige in 5 und 6; Fehlerseite | vor 5 | offen |
 
 ---
 
@@ -414,4 +417,40 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Ort auf der Karte:** Er ist ein freiwilliges Feld im Profil. Ohne Angabe fehlt er.
   - **Umfang:** Die Startseite zeigt eine Auswahl. «Alle ansehen» öffnet die Seite «Entdecken» mit Suche, Kategorien und Blättern.
 - **Blockiert:** Feed in Abschnitt 13
+- **Antwort:** offen
+
+### F-30 Netzwerkfreigabe für die Virenprüfung (ClamAV)
+- **Frage:** Darf diese Umgebung `database.clamav.net` erreichen?
+- **Hintergrund:**
+  - Die PRD verlangt eine Virenprüfung der Uploads (Abschnitt 11, «Uploads»). Geplant ist ClamAV im Worker (Abschnitt 4).
+  - ClamAV lädt beim Start und danach laufend seine Virendefinitionen von `database.clamav.net`. Diese Umgebung weist die Adresse ab (403); ich habe das in Abschnitt 1 geprüft.
+  - Deshalb fehlt ClamAV vorerst in `docker-compose.yml`. Die übrigen Dienste laufen.
+  - Nebenbei: MinIO gibt es auf Docker Hub nicht mehr, und `quay.io` ist hier ebenfalls gesperrt. Als S3-Speicher läuft deshalb SeaweedFS. Das ändert nichts am Produkt, weil die API nur die S3-Schnittstelle nutzt. Für die Produktion entscheidet Abschnitt 29, welcher Speicher es wird.
+- **Vorschlag:**
+  - Du gibst `database.clamav.net` für diese Umgebung frei, bevor Abschnitt 4 beginnt. Das geht in den Einstellungen der Umgebung unter den erlaubten Hosts.
+  - Ist das nicht möglich, baue ich die Virenprüfung hinter eine Schnittstelle und teste sie mit der offiziellen EICAR-Testdatei gegen ein ClamAV, das seine Definitionen aus einer Datei lädt, die du einmal bereitstellst.
+- **Blockiert:** Virenprüfung in Abschnitt 4
+- **Antwort:** offen
+
+### F-31 Sprachwahl: Ort und Adressen
+- **Frage:** Wo wählt man die Sprache, und bekommen die englischen Seiten eigene Adressen?
+- **Hintergrund:**
+  - Die Vorlagen sind nur deutsch und zeigen keine Sprachwahl. Die PRD verlangt Deutsch und Englisch, sagt aber nicht, wie umgeschaltet wird.
+  - Im Moment gilt: Die Sprache kommt aus dem Browser: Englisch, wenn der Browser Englisch vor Deutsch nennt, sonst Deutsch mit den Schweizer Texten. Wer umschaltet, dessen Wahl merkt sich ein Cookie für ein Jahr. Die Adressen enthalten keine Sprache.
+  - Für Suchmaschinen sind eigene Adressen je Sprache besser (zum Beispiel `/en/...`), weil sonst nur eine Sprache gefunden wird.
+- **Vorschlag:**
+  - **Ort der Sprachwahl:** in der Fusszeile der Startseite und der Creator-Seiten sowie in den Konto-Einstellungen. Dort sitzt sie in vergleichbaren Produkten, und die Kopfzeilen der Vorlagen bleiben unverändert.
+  - **Adressen:** Startseite und «Entdecken» bekommen eine englische Fassung unter `/en`. Creator-Seiten bleiben ohne Sprachpräfix, weil der Creator seine Texte in einer Sprache schreibt. Nur die Bedienelemente folgen der Wahl des Fans.
+- **Blockiert:** nichts; die Übergangslösung läuft. Gebraucht spätestens in Abschnitt 13.
+- **Antwort:** offen
+
+### F-32 Texte für Zustände ohne Vorlage
+- **Frage:** Wie lauten die Texte für drei Zustände, die die Vorlagen nicht kennen?
+- **Hintergrund:** Die Vorlagen speichern im Browser, deshalb zeigen sie nur «Gespeichert». Das Produkt speichert auf dem Server, und das kann dauern oder scheitern. Ausserdem braucht das Produkt eine Seite für Adressen, die es nicht gibt. Bis zur Antwort steht für diese Seite der Standardtext von Next.js.
+- **Vorschlag:**
+  - **Speichern läuft:** «Speichert …»
+  - **Speichern fehlgeschlagen:** «Nicht gespeichert. Wir versuchen es erneut.» Das Produkt wiederholt den Versuch von selbst; nach drei Fehlschlägen erscheint «Nicht gespeichert. Prüfe deine Verbindung.» mit der Schaltfläche «Erneut versuchen».
+  - **Seite nicht gefunden:** Titel «Diese Seite» / zweite Zeile «gibt es nicht.», Text «Vielleicht hat sich die Adresse geändert.», Schaltfläche «Zur Startseite».
+  - Die Bauteil-Übersicht zeigt die ersten beiden Texte bereits, als Vorschlag gekennzeichnet. In die Textkataloge kommen sie erst nach deiner Antwort.
+- **Blockiert:** Speicheranzeige in Abschnitt 5 und 6; Fehlerseite
 - **Antwort:** offen

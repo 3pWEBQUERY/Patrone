@@ -1,0 +1,115 @@
+{
+  "common": {
+    "skipToContent": "Zum Inhalt",
+    "close": "Schliessen",
+    "undo": "Rückgängig",
+    "undone": "Rückgängig gemacht.",
+    "saved": "Gespeichert",
+    "next": "Weiter",
+    "back": "Zurück",
+    "delete": "Löschen",
+    "cancel": "Abbrechen"
+  },
+  "language": {
+    "label": "Sprache",
+    "de-CH": "Deutsch",
+    "en": "English"
+  },
+  "onboarding": {
+    "progress": {
+      "nav": "Fortschritt",
+      "stepOf": "Schritt {step} von {total}",
+      "segment": "Schritt {step}: {label}{state, select, current {, aktuell} done {, erledigt} open {, noch offen} other {}}"
+    },
+    "steps": {
+      "name": "Name und Adresse",
+      "types": "Creator-Typ",
+      "areas": "Bereiche und Funktionen",
+      "look": "Aussehen",
+      "offer": "Erstes Angebot"
+    },
+    "look": {
+      "colorLegend": "Farbe",
+      "colors": {
+        "peach": "Pfirsich",
+        "cobalt": "Kobalt",
+        "sage": "Salbei",
+        "plum": "Pflaume",
+        "brick": "Ziegel",
+        "ink": "Tinte"
+      },
+      "customColor": "Eigene Farbe wählen",
+      "customColorName": "Eigene Farbe {hex}"
+    },
+    "offer": {
+      "title": "Was bietest",
+      "titleSecond": "du an?",
+      "kindLegend": "Art des Angebots",
+      "kindTier": "Mitgliedschaft",
+      "kindTip": "Trinkgeld",
+      "tierName": "Name der Stufe",
+      "tierNameMissing": "Gib der Stufe einen Namen.",
+      "price": "Preis",
+      "perMonth": "im Monat",
+      "priceHint": "Unser Vorschlag zum Start: {price}. Du kannst den Preis später ändern."
+    },
+    "areas": {
+      "postsName": "Beiträge",
+      "postsText": "Texte, Bilder, Audio und Video. Frei oder bezahlt.",
+      "membershipName": "Mitgliedschaft",
+      "membershipText": "Stufen mit eigenen Vorteilen, monatlich oder jährlich.",
+      "tipsName": "Trinkgeld",
+      "tipsText": "Ein Dankeschön mit Nachricht, auch mitten im Stream.",
+      "inboxName": "Postfach",
+      "inboxText": "Fans schreiben dir direkt, auch gegen Bezahlung.",
+      "forumName": "Forum",
+      "forumText": "Ein eigenes Forum für deine Community.",
+      "laterText": "{text} Wir schalten es frei, sobald es verfügbar ist.",
+      "later": "Kommt später",
+      "adultOnly": "Ab 18 Jahren",
+      "suggestedFor": "Vorschlag für {types}"
+    },
+    "start": {
+      "title": "Eröffne",
+      "titleSecond": "dein Studio."
+    }
+  },
+  "page": {
+    "status": {
+      "draft": "Entwurf",
+      "live": "Öffentlich"
+    },
+    "publish": {
+      "title": "Seite veröffentlichen?",
+      "lede": "Deine Seite wird unter <b>{address}</b> für alle sichtbar.",
+      "offlineAnytime": "Du kannst die Seite jederzeit wieder offline nehmen.",
+      "confirm": "Jetzt veröffentlichen",
+      "later": "Noch nicht",
+      "done": "Deine Seite ist live."
+    },
+    "empty": {
+      "tiersTitle": "Noch keine Stufe",
+      "tiersText": "Mit einer Stufe können Fans dich monatlich unterstützen.",
+      "tiersAction": "Stufe anlegen",
+      "postsTitle": "Dein erster Beitrag",
+      "postsText": "Ein Text reicht für den Anfang. Du bestimmst, wer ihn lesen darf.",
+      "postsAction": "Beitrag schreiben",
+      "productsTitle": "Noch kein Produkt",
+      "productsText": "Verkaufe Samples, Vorlagen, Drucke oder andere Dateien zum Festpreis.",
+      "productsAction": "Produkt anlegen"
+    },
+    "tierSaved": "Stufe gespeichert.",
+    "postDeleted": "Beitrag gelöscht."
+  },
+  "studio": {
+    "members": {
+      "filterAll": "Alle",
+      "filterNew": "Neu, 30 Tage",
+      "filterPastDue": "Zahlung offen",
+      "filterCancelled": "Gekündigt",
+      "statusActive": "Aktiv",
+      "statusPastDue": "Zahlung offen",
+      "statusCancelled": "Gekündigt"
+    }
+  }
+}

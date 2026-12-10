@@ -1,0 +1,48 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.badge svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.2;
+}
+.draft {
+  background: var(--sky);
+}
+.live {
+  background: var(--sage);
+}
+.warn {
+  background: var(--warn-bg);
+}
+.off {
+  background: var(--off-bg);
+  color: #55515c;
+}
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.status i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--peach);
+}
+.status[data-live='true'] i {
+  background: #7fd69b;
+  box-shadow: 0 0 0 4px #7fd69b33;
+}

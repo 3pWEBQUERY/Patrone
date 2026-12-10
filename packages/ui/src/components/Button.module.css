@@ -1,0 +1,110 @@
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 22px;
+  border: 1px solid transparent;
+  border-radius: 100px;
+  font-size: 15.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    transform 0.25s var(--ease),
+    background-color 0.2s,
+    color 0.2s,
+    border-color 0.2s;
+}
+.pill:hover {
+  transform: translateY(-2px);
+}
+.pill:active {
+  transform: scale(0.98);
+}
+.pill:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
+.pill[aria-busy='true'] {
+  opacity: 1;
+  cursor: progress;
+}
+.pill svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 2.2;
+}
+.black {
+  background: var(--ink);
+  color: var(--paper);
+}
+.black:not(:disabled):hover {
+  background: #34324a;
+}
+.peach {
+  background: var(--peach);
+  color: #2b1a10;
+}
+.white {
+  background: #fff;
+  color: #1b1a26;
+}
+.line {
+  border-color: var(--field);
+  background: #fff;
+  color: var(--ink);
+}
+.line:not(:disabled):hover {
+  border-color: var(--ink);
+}
+.small {
+  min-height: 40px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+.large {
+  min-height: 52px;
+  padding: 0 26px;
+  font-size: 16px;
+  gap: 9px;
+}
+.wide {
+  width: 100%;
+}
+
+.textButton {
+  font-size: 15px;
+  font-weight: 600;
+  padding: 8px 2px;
+  background: linear-gradient(currentColor, currentColor) 0 calc(100% - 4px) / 100% 1px no-repeat;
+}
+.textButton:hover {
+  background-size: 100% 2px;
+}
+.danger {
+  color: var(--bad);
+}
+
+.round {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+.round:hover {
+  background: var(--paper-2);
+}
+.round svg {
+  width: 18px;
+  height: 18px;
+}
+.bordered {
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
