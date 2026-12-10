@@ -45,6 +45,10 @@ An diesen Stellen gilt der Prototyp, auch wo die PRD nichts oder anderes sagt. N
 - **Mein Bereich:** Veröffentlichen braucht die Auszahlung (sobald etwas Bezahltes existiert), einen veröffentlichten Beitrag und unter 18 die Zustimmung. Wird die letzte Stufe gelöscht, werden Beiträge für Mitglieder wieder zum Entwurf.
 - **Studio:** Auszahlung täglich, wöchentlich oder monatlich (hier gilt die PRD, nicht der Prototyp). Die Frist von 7 Tagen bei fehlgeschlagenen Zahlungen und der Preis von CHF 5 für bezahlte Nachrichten sind Beispielwerte und müssen einstellbar sein.
 
+### Entscheide von Alexander
+
+Beantwortete Fragen in `docs/OFFENE-FRAGEN.md` sind Entscheide von Alexander und gehen PRD und Vorlage vor. Das gilt auch für Fragen, deren Entscheidung er Claude überlassen hat (Stand «entschieden (Claude)»). Der wichtigste Fall: **Es gibt einen plattformweiten Entdeckungs-Feed** (F-02, F-29), entgegen den Nicht-Zielen und Leitsatz 5 der PRD.
+
 ### Wenn etwas fehlt oder sich widerspricht
 
 Wo weder PRD noch Vorlage etwas sagen oder beide sich widersprechen, wird **nichts erfunden**. Die Frage kommt nach `docs/OFFENE-FRAGEN.md`, Alexander wird gefragt, und inzwischen geht die Arbeit an etwas anderem weiter.

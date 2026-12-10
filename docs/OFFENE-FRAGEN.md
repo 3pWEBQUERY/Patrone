@@ -2,54 +2,57 @@
 
 Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo sich beide widersprechen. Jede Frage hat einen Vorschlag und nennt den Abschnitt aus `BAUPLAN.md`, der davon abhängt. Bis eine Antwort da ist, wird nichts davon erfunden. Gebaut wird an etwas, das nicht davon abhängt.
 
+**Stand:** «offen», «teilweise», «beantwortet» (Alexander hat entschieden) oder «entschieden (Claude)» (Alexander hat die Entscheidung Claude überlassen). Beantwortete Fragen gehen PRD und Vorlage vor.
+
 **So beantwortest du sie:** Schreib unter «Antwort» deine Entscheidung, oder sag mir im Chat «F-03: ja» oder «F-03: anders, nämlich …». «Ja» heisst: der Vorschlag gilt.
 
 ## Übersicht
 
-| Nr. | Thema | Blockiert | Gebraucht bis |
-| --- | --- | --- | --- |
-| F-01 | Bilder, Audio und Beispielprofile der Startseite | Abschnitt 13 | vor 13 |
-| F-02 | «Creator entdecken» gegen das Nicht-Ziel «kein Entdeckungs-Feed» | Teil von 13 | vor 13 |
-| F-03 | Kurse in Stufe 1 | Teile von 5, 6, 12 | vor 5 |
-| F-04 | Rabatte: Aktionen, Wechselrabatt, Rabatt bei Kündigung | Teile von 12, 20, 26 | vor 12 |
-| F-05 | Abschnitte des Baukastens | Teil von 6 | vor 6 |
-| F-06 | Ansichten ohne Vorlage und Felder über die Vorlage hinaus | Teile von 6 bis 24 | vor 6 |
-| F-07 | Zweiter Faktor: Art und Zeitpunkt | Teil von 3 | vor 3 |
-| F-08 | Messung im Onboarding und Einwilligung | ON-11 in 5 | vor 5 |
-| F-09 | Erziehungsberechtigte Person und Stripe-Konto für Minderjährige | Teile von 5 und 18 | vor 5 |
-| F-10 | Währungen, Umrechnung, Rundung, Preisgrenzen | E-7 in 7 | vor 7 |
-| F-11 | Bezahlte Nachrichten: Standardfrist und Standardpreis | Teil von 24 | vor 24 |
-| F-12 | Wie ein Creator in Stufe 1 zum Pro-Tarif kommt | S-7 in 11 | vor 11 |
-| F-13 | Seite offline nehmen bei laufenden Mitgliedschaften | Teil von 11 | vor 11 |
-| F-14 | Mindestalter 16 beim Gastkauf | Teil von 19 | vor 19 |
-| F-15 | Kontolöschung gegen unveränderliches Kontobuch | Teil von 15 | vor 15 |
-| F-16 | Milchglas nach dem Kauf mit TWINT | Teil von 19 | vor 19 |
-| F-17 | Rechtstexte und Impressum | 29; Hinweise im Checkout (19) | vor 19 |
-| F-18 | E-Mail-Dienst | echter Versand (lokal Mailpit) | vor 29 |
-| F-19 | Bot-Schutz | Teil von 3 und 19 | vor 3 |
-| F-20 | Dienst für die automatische Inhaltsprüfung | A-2 in 14 | vor 14 |
-| F-21 | Fehlererfassung und Alarmempfänger | Teil von 28 | vor 28 |
-| F-22 | Video-Dienst | Abschnitt 16 | sobald möglich |
-| F-23 | Domain und Cloudflare | Abschnitt 17 | sobald möglich |
-| F-24 | Apple- und Google-Anmeldung | echter Test in 3 | vor 28 |
-| F-25 | Patreon-API-Client und Testkonto | Abschnitt 26 | vor 26 |
-| F-26 | Stripe-Testzugang und Netzwerkfreigabe | Abschnitte 18 bis 24 | HALT B |
-| F-27 | Englische Texte | nichts | laufend |
-| F-28 | Gebühren: Startwerte, Trinkgeld, Vergleich mit Patreon | Gebührenrechner in 13 | vor 13 |
+| Nr. | Thema | Blockiert | Gebraucht bis | Stand |
+| --- | --- | --- | --- | --- |
+| F-01 | Bilder, Audio und Beispielgeschichten der Startseite | Teil von 13 | vor 13 | teilweise |
+| F-02 | Entdeckungs-Feed gegen das Nicht-Ziel der PRD | nichts mehr | vor 13 | beantwortet |
+| F-03 | Kurse in Stufe 1 | Teile von 5, 6, 12 | vor 5 | beantwortet |
+| F-04 | Rabatte: Aktionen, Wechselrabatt, Rabatt bei Kündigung | Teile von 12, 20, 26 | vor 12 | beantwortet |
+| F-05 | Abschnitte des Baukastens | Teil von 6 | vor 6 | offen |
+| F-06 | Ansichten ohne Vorlage und Felder über die Vorlage hinaus | Teile von 6 bis 24 | vor 6 | beantwortet |
+| F-07 | Zweiter Faktor: Art und Zeitpunkt | Teil von 3 | vor 3 | beantwortet |
+| F-08 | Messung im Onboarding und Einwilligung | ON-11 in 5 | vor 5 | beantwortet |
+| F-09 | Erziehungsberechtigte Person und Stripe-Konto für Minderjährige | Teile von 5 und 18 | vor 5 | entschieden (Claude) |
+| F-10 | Währungen, Umrechnung, Rundung, Preisgrenzen | E-7 in 7 | vor 7 | beantwortet |
+| F-11 | Bezahlte Nachrichten: Standardfrist und Standardpreis | Teil von 24 | vor 24 | offen |
+| F-12 | Wie ein Creator in Stufe 1 zum Pro-Tarif kommt | S-7 in 11 | vor 11 | offen |
+| F-13 | Seite offline nehmen bei laufenden Mitgliedschaften | Teil von 11 | vor 11 | offen |
+| F-14 | Mindestalter 16 beim Gastkauf | Teil von 19 | vor 19 | offen |
+| F-15 | Kontolöschung gegen unveränderliches Kontobuch | Teil von 15 | vor 15 | offen |
+| F-16 | Milchglas nach dem Kauf mit TWINT | Teil von 19 | vor 19 | offen |
+| F-17 | Rechtstexte und Impressum | 29; Hinweise im Checkout (19) | vor 19 | offen |
+| F-18 | E-Mail-Dienst | echter Versand (lokal Mailpit) | vor 29 | offen |
+| F-19 | Bot-Schutz | Teil von 3 und 19 | vor 3 | offen |
+| F-20 | Dienst für die automatische Inhaltsprüfung | A-2 in 14 | vor 14 | offen |
+| F-21 | Fehlererfassung und Alarmempfänger | Teil von 28 | vor 28 | offen |
+| F-22 | Video-Dienst | Abschnitt 16 | sobald möglich | offen |
+| F-23 | Domain und Cloudflare | Abschnitt 17 | sobald möglich | offen |
+| F-24 | Apple- und Google-Anmeldung | echter Test in 3 | vor 28 | offen |
+| F-25 | Patreon-API-Client und Testkonto | Abschnitt 26 | vor 26 | offen |
+| F-26 | Stripe-Testzugang und Netzwerkfreigabe | Abschnitte 18 bis 24 | HALT B | offen |
+| F-27 | Englische Texte | nichts | laufend | offen |
+| F-28 | Gebühren: Startwerte, Trinkgeld, Vergleich mit Patreon | Gebührenrechner in 13 | vor 13 | offen |
+| F-29 | Entdeckungs-Feed: Einzelheiten | Feed in Abschnitt 13 | vor 13 | teilweise |
 
 ---
 
 ## Produkt und Inhalt
 
-### F-01 Bilder, Audio und Beispielprofile der Startseite
+### F-01 Bilder, Audio und Beispielgeschichten der Startseite
 - **Frage:** Dürfen die fünf Fotos und die Audiodatei aus der Vorlage im Produkt verwendet werden? Und was geschieht mit den vier Profilen «Mira Vale», «Yuna Park», «Atelier Kobalt» und «Zimmerlautstärke»?
 - **Hintergrund:** Die Profile haben Namen, Städte und Texte, wirken also wie echte Creator. Im Produkt sind erfundene Daten nicht erlaubt.
 - **Vorschlag:**
   - Bilder und Audio werden nur mit nachgewiesener Lizenz verwendet.
   - Die Geschichten liegen als redaktioneller Inhalt in einer Datei, nicht in der Datenbank.
   - Bis echte Creator mit ihrer Zustimmung dort stehen, sind sie sichtbar als «Beispiel» markiert.
-- **Blockiert:** Abschnitt 13
-- **Antwort:** offen
+- **Blockiert:** Teil von Abschnitt 13
+- **Antwort (teilweise, 10.12.2026):** «Creator entdecken» wird ein echter Entdeckungs-Feed (F-02, F-29) und zeigt echte Creator, keine Beispielprofile. **Offen bleiben** die Rechte an den fünf Fotos und der Audiodatei sowie die Beispielgeschichten in Hero-Film, Hörclub und Mitgliedschafts-Pass. Dafür gilt weiter der Vorschlag oben.
 
 ### F-02 «Creator entdecken» gegen das Nicht-Ziel «kein Entdeckungs-Feed»
 - **Frage:** Wie weit darf «Creator entdecken» auf der Startseite gehen?
@@ -63,8 +66,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Die Suche findet Namen und Kategorien.
   - Die Merkliste gehört zum Konto, ohne Konto zum Gerät.
   - Auf der Creator-Seite selbst erscheinen keine fremden Creator.
-- **Blockiert:** Teil von Abschnitt 13
-- **Antwort:** offen
+- **Blockiert:** nichts mehr; die Einzelheiten stehen in F-29
+- **Antwort (10.12.2026):** Es soll einen Entdeckungs-Feed geben. Das geht der PRD vor (Abschnitt 1, Nicht-Ziele und Leitsatz 5). Der Vorschlag oben gilt damit nicht.
 
 ### F-03 Kurse in Stufe 1
 - **Frage:** Sollen Kurse in Stufe 1 sichtbar sein?
@@ -75,7 +78,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Kurse erscheinen in Stufe 1 wie das Forum: sichtbar, aber deaktiviert mit «Kommt später».
   - Das Datenmodell lässt Platz dafür.
 - **Blockiert:** Teile von Abschnitt 5 (Bereiche), 6 (Abschnitte) und 12 (Studio)
-- **Antwort:** offen
+- **Antwort (10.12.2026):** Ja, der Vorschlag gilt.
 
 ### F-04 Rabatte
 - **Frage:** Welche Rabatte gibt es in Stufe 1, und mit welchen Werten?
@@ -89,7 +92,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Für W-1 und B-2 legt der Creator Höhe und Dauer selbst fest.
   - Startwerte, die du bitte bestätigst oder änderst: Wechselrabatt 20 % für 3 Monate, Rabatt bei Kündigung 30 % für 2 Monate.
 - **Blockiert:** Teile von Abschnitt 12, 20 und 26
-- **Antwort:** offen
+- **Antwort (10.12.2026):** Ja, der Vorschlag gilt, mit den Startwerten 20 % für 3 Monate und 30 % für 2 Monate.
 
 ### F-05 Abschnitte des Baukastens
 - **Frage:** Welche Abschnitte bietet der Baukasten?
@@ -131,7 +134,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Jede solche Ansicht zeige ich dir im Baubericht mit Fotos bei 390 und 1440 px.
   - Zusätzliche Felder kommen hinter «Weitere Einstellungen», damit die Formulare der Vorlage gleich bleiben.
 - **Blockiert:** nichts, wenn der Vorschlag gilt. Sonst Teile der Abschnitte 6 bis 24.
-- **Antwort:** offen
+- **Antwort (10.12.2026):** Ja, der Vorschlag gilt.
 
 ### F-07 Zweiter Faktor: Art und Zeitpunkt
 - **Frage:** Welche Art von zweitem Faktor gilt, und wann wird er verlangt?
@@ -143,7 +146,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Wer per E-Mail-Link, Apple oder Google anmeldet, richtet vor dem Veröffentlichen der Seite oder dem Einrichten der Auszahlung einen Passkey oder eine Authenticator-App ein.
   - Admins brauchen ihn ab der ersten Anmeldung.
 - **Blockiert:** Teil von Abschnitt 3; die Sperre in Abschnitt 11
-- **Antwort:** offen
+- **Antwort (10.12.2026):** Ja, der Vorschlag gilt.
 
 ### F-08 Messung im Onboarding und Einwilligung
 - **Frage:** Braucht die Messung im Onboarding eine Einwilligung?
@@ -154,7 +157,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Ohne Einwilligung wird nichts gemessen.
   - Ob eine solche Messung ohne Einwilligung zulässig wäre, klärt bitte eine Fachperson.
 - **Blockiert:** ON-11 in Abschnitt 5
-- **Antwort:** offen
+- **Antwort (10.12.2026):** Ja, der Vorschlag gilt. Dieselbe Einwilligung gilt auch für die persönliche Empfehlung im Entdeckungs-Feed (F-29).
 
 ### F-09 Erziehungsberechtigte Person und Stripe-Konto für Minderjährige
 - **Frage:** Wie wird die erziehungsberechtigte Person identifiziert, und welcher Stripe-Kontotyp gilt für Creator unter 18?
@@ -166,7 +169,22 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Die eigentliche Identitätsprüfung macht Stripe bei der Einrichtung der Auszahlung, mit der gesetzlichen Vertretung als Kontoinhaberin.
   - Den Kontotyp klärst du bitte bei Stripe.
 - **Blockiert:** Teile von Abschnitt 5 und 18
-- **Antwort:** offen
+- **Entscheid (10.12.2026, Alexander hat die Entscheidung Claude überlassen):**
+  - **Zustimmung:**
+    - Die erziehungsberechtigte Person erhält einen Link per E-Mail. Ihre Adresse muss sich von der des Creators unterscheiden.
+    - Auf der Bestätigungsseite gibt sie ihren Namen und ihr eigenes Geburtsdatum ein; sie muss volljährig sein. Sie erklärt, dass sie vertretungsberechtigt ist, und stimmt den Bedingungen für minderjährige Creator zu.
+    - Gespeichert werden Zeitpunkt, E-Mail und die Version des Zustimmungstexts.
+    - Über denselben Link kann sie die Zustimmung widerrufen. Die Seite geht dann offline.
+  - **Identifizierung:**
+    - Sie geschieht über Stripe. Das Auszahlungskonto eines minderjährigen Creators lautet immer auf die erziehungsberechtigte Person, und deren Identitätsprüfung bei Stripe gilt als Identifizierung.
+    - Weil die PRD die Identifizierung vor der Veröffentlichung verlangt, braucht eine Seite unter 18 zum Veröffentlichen **immer** Zustimmung und eingerichtete Auszahlung, auch ohne bezahlte Angebote. Das weicht von der Checkliste der Vorlage ab, die die Auszahlung nur bei bezahlten Angeboten verlangt.
+  - **Kontotyp:**
+    - Im Datenmodell sind Creator und Inhaber des Auszahlungskontos getrennt.
+    - Welchen Connect-Kontotyp Stripe für eine Vertretung als Inhaberin erlaubt, prüfe ich in Abschnitt 18 in Stripes Dokumentation und im Testmodus.
+    - Der Ausweichweg aus der PRD (Standard-Konto auf die Vertretung) geht ohne Umbau.
+  - **Mit 18:**
+    - Die Einschränkungen entfallen automatisch.
+    - Der Creator wird aufgefordert, ein eigenes Auszahlungskonto einzurichten. Bis dahin geht die Auszahlung weiter an die Vertretung.
 
 ### F-10 Währungen, Umrechnung, Rundung, Preisgrenzen
 - **Frage:** Wie werden Preise in CHF, EUR und USD gebildet und angezeigt?
@@ -181,7 +199,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Die Grenzen 1 bis 999 gelten in allen Währungen.
   - Fans sehen die Währung ihres Landes und können sie umstellen.
 - **Blockiert:** E-7 in Abschnitt 7
-- **Antwort:** offen
+- **Antwort (10.12.2026):** Ja, der Vorschlag gilt.
 
 ### F-11 Bezahlte Nachrichten: Standardfrist und Standardpreis
 - **Frage:** Mit welcher Antwortfrist starten bezahlte Nachrichten?
@@ -373,4 +391,27 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Der Rechner liest die Sätze aus der Konfiguration.
   - Der Vergleich mit Patreon erscheint nur mit Quelle und Datum; ob er bleibt, entscheidest du.
 - **Blockiert:** Gebührenrechner in Abschnitt 13
+- **Antwort:** offen
+
+### F-29 Entdeckungs-Feed: Einzelheiten
+- **Frage:** Wie genau funktioniert der Entdeckungs-Feed aus F-02?
+- **Beantwortet (10.12.2026):**
+  - **Wer erscheint:** Alle veröffentlichten Seiten erscheinen automatisch. Der Creator kann sich in den Einstellungen austragen.
+  - **Was er zeigt:** Creator-Karten wie «Creator entdecken» in der Vorlage der Startseite: Bild, Name, Kategorie, Kurzbeschreibung, Suche, Kategorien, Profil-Vorschau mit dem neuesten öffentlichen Beitrag und Merkliste.
+  - **Reihenfolge:** persönliche Empfehlung je Fan.
+- **Noch offen, mit Vorschlag:**
+  - **Ohne Einwilligung oder ohne Verlauf:** Neue Besucher und alle ohne Einwilligung (F-08) sehen die Creator in der Reihenfolge «zuletzt aktiv zuerst», also nach dem neuesten öffentlichen Beitrag.
+  - **Signale für die Empfehlung:**
+    - Nur mit Einwilligung.
+    - Genutzt werden gefolgte Creator, Mitgliedschaften, Merkliste sowie angesehene Profile und Kategorien. Dazu kommt zusammengefasst «Wer X folgt, folgt oft auch Y».
+    - Nicht genutzt werden Nachrichten und Zahlungsbeträge.
+    - Der Fan kann die Empfehlung im Konto ausschalten und den Verlauf löschen.
+  - **Sichtung:** Eine Seite erscheint erst im Feed, nachdem die Plattform-Moderation sie gesichtet hat, wie vor der ersten Auszahlung (A-1). Gesperrte Creator und Inhalte erscheinen nie.
+  - **Creator unter 18:** Sie erscheinen nicht im Feed.
+  - **Leitsatz 5 auf Creator-Seiten:** Creator-Seiten, Beitrags-E-Mails und Checkout zeigen weiterhin keine fremden Creator. Der Feed lebt nur auf der Startseite und auf der Seite «Entdecken».
+  - **Merkliste:** Mit Konto liegt sie auf dem Server. Ohne Konto liegt sie auf dem Gerät, wie es die Vorlage sagt («auf diesem Gerät gespeichert»), und wird bei der Anmeldung ins Konto übernommen.
+  - **Kategorien:** Die Creator-Typen aus dem Onboarding ersetzen die vier Kategorien der Vorlage. «Etwas anderes» erscheint nur unter «Alle».
+  - **Ort auf der Karte:** Er ist ein freiwilliges Feld im Profil. Ohne Angabe fehlt er.
+  - **Umfang:** Die Startseite zeigt eine Auswahl. «Alle ansehen» öffnet die Seite «Entdecken» mit Suche, Kategorien und Blättern.
+- **Blockiert:** Feed in Abschnitt 13
 - **Antwort:** offen

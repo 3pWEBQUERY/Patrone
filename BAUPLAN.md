@@ -29,7 +29,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 10 | Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen | – | offen |
 | 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | offen |
 | 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | offen |
-| 13 | Startseite | – | offen |
+| 13 | Startseite und Entdeckungs-Feed | – | offen |
 | 14 | Admin und Moderation | **13** | offen |
 | 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | offen |
 | 16 | Video mit adaptivem Streaming | – | blockiert (F-22) |
@@ -196,7 +196,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - CSRF-Schutz.
   - Anfragebegrenzung je Konto und IP.
   - Bot-Schutz bei der Registrierung (F-19).
-  - Zweiter Faktor für Creator und Admins (F-07).
+  - Zweiter Faktor nach F-07: Eine Anmeldung mit Passkey reicht. Wer per E-Mail-Link, Apple oder Google anmeldet, richtet vor dem Veröffentlichen oder dem Einrichten der Auszahlung einen Passkey oder eine Authenticator-App ein. Admins brauchen ihn ab der ersten Anmeldung.
   - Worker mit dem Versand der Anmelde-E-Mail; lokal über Mailpit.
 - **Tests:**
   - Ablauf, Wiederverwendung und Fälschung des Links.
@@ -204,7 +204,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - OAuth gegen einen lokalen OIDC-Testanbieter.
   - CSRF, Cookie-Flags und Anfragebegrenzung.
   - Ende-zu-Ende: Registrierung führt direkt zu Schritt 1 des Onboardings.
-- **Hängt ab von:** F-07, F-19. Für den echten Test mit Apple und Google zusätzlich F-24; der Code wird trotzdem fertig gebaut.
+- **Hängt ab von:** F-19. Für den echten Test mit Apple und Google zusätzlich F-24; der Code wird trotzdem fertig gebaut.
 - **Stand:** offen
 
 ### 4. Dateien, Uploads und signierte Links
@@ -240,21 +240,22 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Patreon:** «Von Patreon umziehen» wird vorgemerkt (ON-2) und landet auf der Checkliste.
   - **Unter 18:**
     - Schritt «Zustimmung» mit Name und E-Mail der erziehungsberechtigten Person; die eigene E-Mail ist nicht zulässig.
-    - Die Person erhält eine echte E-Mail mit einem Bestätigungslink und eine eigene Bestätigungsseite.
-    - Der Stand ist auf der Checkliste sichtbar; die Identifizierung regelt F-09.
-  - **Creator-Typen und Bereiche:** acht Creator-Typen als Mehrfachauswahl; die Bereiche werden danach vorbelegt (Tabelle in PRD Abschnitt 8 und Vorlage). Das Postfach gibt es erst ab 18.
+    - Die Person erhält eine echte E-Mail mit einem Bestätigungslink und eine eigene Bestätigungsseite. Dort gibt sie Name und eigenes Geburtsdatum ein (volljährig), erklärt ihre Vertretungsberechtigung und stimmt zu (Entscheid F-09).
+    - Gespeichert werden Zeitpunkt, E-Mail und Version des Zustimmungstexts. Ein Widerruf über denselben Link nimmt die Seite offline.
+    - Der Stand ist auf der Checkliste sichtbar. Die Identifizierung folgt über Stripe bei der Einrichtung der Auszahlung (Abschnitt 18).
+  - **Creator-Typen und Bereiche:** acht Creator-Typen als Mehrfachauswahl; die Bereiche werden danach vorbelegt (Tabelle in PRD Abschnitt 8 und Vorlage). Das Postfach gibt es erst ab 18. Kurse und Forum sind sichtbar, aber deaktiviert mit «Kommt später» (F-03).
   - **Aussehen:** Profilbild und Titelbild über Abschnitt 4; sechs Farben und eine eigene Farbe.
   - **Erstes Angebot:** Stufe mit Preisvorschlag CHF 5 (1 bis 999, auf 0.05 gerundet) oder Trinkgeld-Set; überspringbar.
   - **Speichern:** Jeder Schritt speichert sofort auf dem Server (ON-7). Zurück verliert nichts, Fortsetzen geht auf jedem Gerät.
   - **Seite:** Sie ist danach unter der Subdomain als Entwurf angelegt und nur für den Inhaber sichtbar (S-1).
-  - **Messung:** Abbruch je Schritt und Zeit bis zum Entwurf (ON-11), mit Einwilligung nach F-08.
+  - **Messung:** Abbruch je Schritt und Zeit bis zum Entwurf (ON-11). Gemessen wird nur auf dem eigenen Server, pseudonym und nur mit Einwilligung; die kurze Einwilligungsfrage steht im ersten Schritt (F-08). Die Einwilligung ist ein allgemeines Bauteil und gilt auch für die persönliche Empfehlung im Entdeckungs-Feed (Abschnitt 13).
 - **Tests:**
   - Prüfregeln der Adresse und des Geburtsdatums (Grenzfälle 16 und 18 Jahre, 29. Februar).
   - Ablauf der Zustimmung und Vorbelegung je Typ.
   - Fortsetzen auf einem zweiten Browser.
   - Ende-zu-Ende über alle Schritte; axe.
   - Fotos bei 390 und 1440 px gegen die Vorlage.
-- **Hängt ab von:** 3, 4; F-08, F-09.
+- **Hängt ab von:** 3, 4.
 - **Stand:** offen
 
 ### 6. Creator-Seite und «Mein Bereich»
@@ -268,7 +269,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
 - **Umfang:**
   - Tabellen pages, page_sections und themes.
   - Inline-Bearbeitung mit Speicheranzeige.
-  - Abschnitte des Baukastens aus der Vorlage; Abweichungen zur PRD-Liste regelt F-05.
+  - Abschnitte des Baukastens aus der Vorlage; Abweichungen zur PRD-Liste regelt F-05. Kurse und Forum erscheinen als «Kommt später» (F-03).
   - Design: Farbe aus der Vorlage; Schrift, Logo sowie heller und dunkler Modus nach F-06.
   - Öffentliche Seite mit SSR über die Host-Erkennung.
   - Im Menü «Erstellen» sind Stream und Forenthema als «Kommt später» deaktiviert.
@@ -293,13 +294,18 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Produkte als Datei, Dateipaket oder Lizenzschlüssel.
   - Freie Preiswahl mit Mindest- und Vorschlagspreis.
   - Trinkgeld-Sets.
-  - Preise je Währung mit Umrechnungsvorschlag (F-10).
+  - Preise je Währung nach F-10:
+    - Die Hauptwährung wählt der Creator; Startwert CHF für die Schweiz, sonst EUR.
+    - Der Umrechnungsvorschlag kommt täglich aus den Referenzkursen der Europäischen Zentralbank (Abruf im Cron, gespeichert mit Datum).
+    - Gerundet wird auf 0.05 CHF und 0.01 EUR und USD; der Creator kann jeden Wert überschreiben.
+    - Die Grenzen 1 bis 999 gelten in allen Währungen.
+    - Fans sehen die Währung ihres Landes und können sie umstellen.
   - Die Felder, die über die Vorlage hinausgehen, regelt F-06.
 - **Tests:**
   - Preisregeln: Grenzen, Rundung, Währungen.
   - Versionierung der Preise.
   - Mandantenmatrix; Ende-zu-Ende; Fotos.
-- **Hängt ab von:** 6; F-06, F-10.
+- **Hängt ab von:** 6.
 - **Stand:** offen
 
 ### 8. Beiträge und Verkaufseinstellungen
@@ -376,17 +382,17 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Checkliste mit der Logik der Vorlage:**
     - Seite angelegt, Aussehen.
     - Zustimmung (Pflicht unter 18).
-    - Auszahlung (Pflicht, sobald es etwas Bezahltes gibt, auch Trinkgeld oder Postfach).
+    - Auszahlung (Pflicht, sobald es etwas Bezahltes gibt, auch Trinkgeld oder Postfach). Unter 18 immer Pflicht, weil die Identifizierung der erziehungsberechtigten Person über ihr Stripe-Konto läuft (F-09).
     - Erster Beitrag (Pflicht, wenn Beiträge an).
     - Stufen fertigstellen; Patreon (falls vorgemerkt).
   - **Haken:** Was im Onboarding erledigt wurde, ist abgehakt.
-  - **Veröffentlichen:** nur, wenn die Pflichtpunkte erfüllt sind; die Seite nennt, was fehlt. Offline nehmen regelt F-13.
+  - **Veröffentlichen:** nur, wenn die Pflichtpunkte erfüllt sind und der zweite Faktor eingerichtet ist (F-07); die Seite nennt, was fehlt. Offline nehmen regelt F-13.
   - **Übersicht nach dem Livegang:** Die Zahlen bleiben bis Abschnitt 23 im Leerzustand.
   - **Link-Seite** fürs Profil in sozialen Netzwerken.
   - **Suchmaschinen:** eigene Titel und Beschreibungen, strukturierte Daten, Sitemap je Creator, Vorschaubilder.
   - **Hinweis «Erstellt mit Aera»** im Seitenfuss, im Pro-Tarif abschaltbar (F-12).
   - **Kurzlinks und UTM:** Erfassung der Herkunft.
-  - **Der Punkt «Auszahlung einrichten»:** Er wird mit Abschnitt 18 bedienbar. Bis dahin lassen sich nur Seiten ohne bezahlte Angebote veröffentlichen, und die Seite sagt das so.
+  - **Der Punkt «Auszahlung einrichten»:** Er wird mit Abschnitt 18 bedienbar. Bis dahin lassen sich nur Seiten ohne bezahlte Angebote von volljährigen Creatorn veröffentlichen, und die Seite sagt das so.
 - **Tests:**
   - Logik der Checkliste als Tabelle (minderjährig, mit und ohne Bezahltes, ohne Beiträge).
   - Sperre beim Veröffentlichen serverseitig.
@@ -405,10 +411,10 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Start mit offenen Aufgaben und Fristen.
   - Inhalte und Angebote als Listen mit Filtern.
   - Mitglieder: Liste, Filter, Segmente, Notizen.
-  - Einstellungen: Funktionen, Design, Domain (Formular, Abschnitt 17).
+  - Einstellungen: Funktionen, Design, Domain (Formular, Abschnitt 17). Der Schalter «Im Entdeckungs-Feed zeigen» kommt mit Abschnitt 13 dazu.
   - Export von Mitgliedern mit E-Mail und Inhalten: CSV mit Semikolon, BOM und Schutz gegen Formeln.
   - Einnahmen und Auswertungen zeigen bis Abschnitt 23 die Leerzustände der Vorlage, keine Beispieldaten.
-  - Rabattcodes und Kurse in der Vorlage: siehe F-03 und F-04.
+  - Kurse und «Aktionen» (Rabattcodes) aus der Vorlage erscheinen in Stufe 1 nicht als bedienbare Funktion: Kurse als «Kommt später» (F-03), Aktionen ausgeblendet bis Stufe 2 (F-04).
 - **Tests:**
   - Navigation je Funktionsauswahl.
   - Ausschalten löscht nichts.
@@ -416,23 +422,34 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Liste mit 10'000 Mitgliedern blättert per Cursor.
   - Mandantenmatrix; axe; Fotos.
 - **Kriterien:** 14, Teil Mitglieder und Inhalte.
-- **Hängt ab von:** 7, 8; F-03, F-04.
+- **Hängt ab von:** 7, 8.
 - **Stand:** offen
 
-### 13. Startseite
-- **Ziel:** Die öffentliche Startseite von Aera, wie in der Vorlage.
+### 13. Startseite und Entdeckungs-Feed
+- **Ziel:** Die öffentliche Startseite von Aera, wie in der Vorlage, mit einem echten Entdeckungs-Feed.
+- **Entscheid:** Es gibt einen plattformweiten Entdeckungs-Feed (F-02). Das geht der PRD vor (Abschnitt 1, Nicht-Ziele und Leitsatz 5).
 - **Vorlagen:** Startseite, alle Teile:
   - Hero-Film mit vier Geschichten, Ticker, Community.
   - Funktionen, «Sechs Wege, bezahlt zu werden», Hörclub mit Audio.
-  - Mitgliedschafts-Pass, Gebührenrechner, «Creator entdecken».
+  - Mitgliedschafts-Pass, Gebührenrechner.
+  - «Creator entdecken» mit Suche, Kategorien, Profil-Vorschau und Merkliste.
   - Schluss und Fusszeile.
-- **Umfang:**
+- **Umfang Startseite:**
   - Der Gebührenrechner rechnet mit den Sätzen aus der Konfiguration, nicht mit festen Zahlen (F-28).
-  - Bilder und Audio nur mit geklärten Rechten (F-01).
-  - «Creator entdecken» nur nach F-02.
+  - Bilder, Audio und Beispielgeschichten nur nach F-01.
   - LCP-Messung.
-- **Tests:** axe; Fotos; Lighthouse auf dem Handy-Profil.
-- **Hängt ab von:** 1; F-01, F-02, F-28.
+- **Umfang Entdeckungs-Feed (F-29):**
+  - Alle veröffentlichten Seiten erscheinen automatisch. Der Creator kann sich in den Studio-Einstellungen austragen.
+  - Creator-Karten wie in der Vorlage: Bild, Name, Kategorie, Kurzbeschreibung; Suche, Kategorien, Profil-Vorschau mit dem neuesten öffentlichen Beitrag (geliefert über `canAccess`, also nur Öffentliches), Merkliste.
+  - Reihenfolge: persönliche Empfehlung je Fan, nur mit Einwilligung (Abschnitt 5). Signale, Reihenfolge ohne Einwilligung, Sichtung, Creator unter 18, Merkliste ohne Konto, Kategorien und die eigene Seite «Entdecken» nach den Antworten auf F-29.
+  - Gesperrte Creator und Inhalte (Abschnitt 14) erscheinen nie.
+- **Tests:**
+  - Ausgetragene, unveröffentlichte und gesperrte Seiten erscheinen nicht.
+  - Ohne Einwilligung werden keine Verhaltensdaten gespeichert, und die Reihenfolge hängt von keinem Verlauf ab.
+  - Die Empfehlung nutzt nur freigegebene Signale (Eigenschaftstest).
+  - Die Profil-Vorschau enthält nichts Gesperrtes (Rohantwort).
+  - axe; Fotos; Lighthouse auf dem Handy-Profil.
+- **Hängt ab von:** 6, 9, 12; F-01, F-28, F-29.
 - **Stand:** offen
 
 ### 14. Admin und Moderation
@@ -502,7 +519,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
 - **Vorlagen:** Checklistenpunkt «Auszahlung einrichten»; Studio, Einnahmen, Auszahlungsrhythmus (täglich, wöchentlich, monatlich nach PRD).
 - **Umfang:**
   - Schnittstelle `PaymentProvider` mit dem Stripe-Adapter.
-  - Connect-Konten und Anmeldung über Stripe; der Kontotyp für Minderjährige folgt F-09.
+  - Connect-Konten und Anmeldung über Stripe. Creator und Inhaber des Auszahlungskontos sind getrennt: Unter 18 lautet das Konto auf die erziehungsberechtigte Person, und ihre Identitätsprüfung bei Stripe gilt als Identifizierung (F-09). Welcher Kontotyp das erlaubt, wird hier in Stripes Dokumentation und im Testmodus geprüft.
   - Auszahlungsplan.
   - `/webhooks/stripe`: Signatur prüfen, Ereignis-ID in `stripe_events` speichern, Verarbeitung im Worker; doppelte Zustellung bucht nichts doppelt.
   - Buchungssätze für Zahlung, Gebühr, Plattformanteil, Steuer und Creator-Anteil.
@@ -549,7 +566,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Genau eine TWINT-Ermächtigung je Fan, genutzt für alle Abos bei allen Creatorn.
   - Pause für 1 bis 3 Monate.
   - Stufenwechsel.
-  - Kündigung in zwei Klicks, mit Frage nach dem Grund und passendem Angebot (Rabatt nach F-04).
+  - Kündigung in zwei Klicks, mit Frage nach dem Grund und passendem Angebot. Den Rabatt legt der Creator fest; Startwert 30 % für 2 Monate (F-04).
   - Berechtigungen folgen dem Abo-Stand.
 - **Tests (Ende-zu-Ende im Stripe-Testmodus mit Test Clocks):**
   - Abschluss mit Karte und mit TWINT.
@@ -641,7 +658,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
 - **Umfang:**
   - Patreon-Verbindung per OAuth.
   - Stufen und Mitgliederliste übernehmen.
-  - Einladung je Mitglied mit persönlichem Link und Wechselrabatt (F-04).
+  - Einladung je Mitglied mit persönlichem Link und Wechselrabatt. Den Rabatt legt der Creator fest; Startwert 20 % für 3 Monate (F-04).
   - Werbelink für Creator; 12 Monate Anteil an der Plattformgebühr des Geworbenen, gebucht im Kontobuch.
 - **Tests:**
   - Import mit Patreon-Testdaten.
@@ -769,7 +786,7 @@ Damit sind alle 99 Anforderungen mit der Stufe 1 einem Abschnitt zugeordnet.
 | **Patreon-API-Client und Testkonto** (F-25) | Abschnitt 26 | vor Abschnitt 26 |
 | **Video-Dienst** (F-22) | Abschnitt 16 | sobald entschieden |
 | **Dienst für die Inhaltsprüfung** (F-20), **Fehlererfassung** und Alarmempfänger (F-21) | Abschnitte 14 und 28 | vor diesen Abschnitten |
-| **Rechte an Bildern und Audio** der Startseite (F-01) | Abschnitt 13 | vor Abschnitt 13 |
+| **Rechte an Bildern und Audio** der Startseite (F-01) und die Einzelheiten zum Entdeckungs-Feed (F-29) | Abschnitt 13 | vor Abschnitt 13 |
 | **Rechtstexte und Impressum** (F-17) | TWINT verlangt ein Impressum; Livegang | vor HALT C |
 
 Hinweis zum Tor «Vor Stufe 1» (PRD Abschnitt 13): Stripe-Freigabe, Rechtsform und Steuerrolle sind für den Livegang nötig, nicht für den Bau. Gebaut wird gegen den Testmodus.
