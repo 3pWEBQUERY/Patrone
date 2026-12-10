@@ -93,7 +93,7 @@
   6. Prüfung, dass `/bauteile` in Produktion 404 liefert
   7. Playwright mit Chromium, Firefox und WebKit bei 390 und 1440 px
 - **Erster Lauf (Commit `31921ed`):** Alle Schritte grün bis auf die Ende-zu-Ende-Tests. Dort bestanden 76, fehlgeschlagen 2. Es ist derselbe Test in Firefox bei 390 und 1440 px, siehe unten.
-- **Zweiter Lauf** mit dem korrigierten Test: Das Ergebnis steht am Ende dieses Berichts.
+- **Zweiter Lauf (Commit `a45256a`):** alles grün, siehe «CI-Ergebnis» am Ende.
 
 ## Tests und Ergebnisse
 
@@ -112,7 +112,7 @@ Alle lokal ausgeführt am 10.12.2026.
 | Typprüfung, Lint, Prettier in allen Paketen | sauber |
 | Produktions-Build der Web-App, danach `GET /bauteile` | 404, ohne `x-powered-by` |
 | Compose-Dienste | alle vier «healthy» |
-| Firefox und WebKit | lokal nicht ausgeführt (nur Chromium installiert); laufen im CI |
+| Firefox und WebKit | lokal nicht ausgeführt (nur Chromium installiert); im CI bestanden, siehe «CI-Ergebnis» |
 
 **Während der Arbeit fehlgeschlagen und behoben:**
 - Ein Schaltflächen-Test erwartete eine Klasse für die Grundgrösse, die es nicht gibt. Der Test war falsch.
@@ -248,4 +248,7 @@ Die Bauteil-Übersicht liegt unter http://localhost:3000/bauteile.
 ## CI-Ergebnis
 
 - **Lauf 1 (`31921ed`):** 76 bestanden, 2 fehlgeschlagen (Firefox, Fokustest des Dialogs). Alle anderen Schritte grün.
-- **Lauf 2:** wird mit dem korrigierten Test nachgetragen.
+- **Lauf 2 (`a45256a`):** alle Schritte grün.
+  - Einheiten- und Integrationstests: 94 von 94.
+  - Produktions-Build ohne Bauteil-Übersicht (404).
+  - Ende-zu-Ende-Tests: 78 von 78 in Chromium, Firefox und WebKit bei 390 und 1440 px, ohne Wiederholungen.
