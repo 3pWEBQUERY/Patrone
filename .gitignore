@@ -1,0 +1,21 @@
+# Dependencies and build output
+node_modules/
+.next/
+dist/
+coverage/
+.turbo/
+
+# Local environment (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# Extracted prototype assets (regenerate with tools/extract-template-assets.mjs)
+vorlagen/_extrahiert/
+
+# Test artefacts
+playwright-report/
+test-results/
+
+# OS
+.DS_Store

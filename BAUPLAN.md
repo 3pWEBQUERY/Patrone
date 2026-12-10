@@ -1,0 +1,799 @@
+# Bauplan Aera
+
+Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4 stehen am Schluss nur als Vorausschau, damit Datenmodell und Schnittstellen sie nicht verbauen. Die Regeln dazu stehen in `CLAUDE.md`, die offenen Fragen in `docs/OFFENE-FRAGEN.md`.
+
+**Was der Stand bedeutet:** «offen» heisst noch nicht begonnen, «in Arbeit» heisst begonnen, «erledigt» heisst gebaut, getestet und mit einem Bericht in `docs/berichte/` belegt. «blockiert (F-xx)» heisst: Es wartet auf eine Antwort oder einen Zugang aus `docs/OFFENE-FRAGEN.md`.
+
+**Haltepunkte:** An diesen drei Stellen wird angehalten, bis Alexander zustimmt.
+- **HALT A:** nach dem Fundament mit den ersten Bauteilen (nach Abschnitt 1)
+- **HALT B:** vor dem ersten Abschnitt mit Stripe (vor Abschnitt 18)
+- **HALT C:** bevor auf Railway etwas angelegt wird (vor Abschnitt 29)
+
+---
+
+## 1. Übersicht Stufe 1
+
+| Nr. | Abschnitt | Abnahmekriterien | Stand |
+| --- | --- | --- | --- |
+| 0 | Projektgrundlage: Regeln, Plan, Fragen, Extraktionsskript | – | erledigt |
+| 1 | Fundament und erste Bauteile aus den Vorlagen | 16 (Prüfwerkzeug) | offen |
+| | **HALT A** | | |
+| 2 | Kern-Datenmodell: Geld, Kontobuch, Zugriffsprüfung, Mandantentrennung, Audit | 15 (Prüfwerkzeug) | offen |
+| 3 | Anmeldung und Konten | – | offen |
+| 4 | Dateien, Uploads und signierte Links | 4 (Teil Datei) | offen |
+| 5 | Onboarding | – | offen |
+| 6 | Creator-Seite und «Mein Bereich» | – | offen |
+| 7 | Angebote ohne Zahlung: Stufen, Follower, Produkte, Trinkgeld, Preise | – | offen |
+| 8 | Beiträge und Verkaufseinstellungen | – | offen |
+| 9 | Vorschau hinter Milchglas | **4** | offen |
+| 10 | Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen | – | offen |
+| 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | offen |
+| 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | offen |
+| 13 | Startseite | – | offen |
+| 14 | Admin und Moderation | **13** | offen |
+| 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | offen |
+| 16 | Video mit adaptivem Streaming | – | blockiert (F-22) |
+| 17 | Eigene Domain mit TLS | **12** | blockiert (F-23) |
+| | **HALT B** | | |
+| 18 | Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung | **10** | offen |
+| 19 | Checkout und Einmalkäufe | 2 (Teil) | offen |
+| 20 | Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung | **2, 3, 6** | offen |
+| 21 | Zahlungsrettung | **5** | offen |
+| 22 | Erstattungen und Rückbuchungen | **9** | offen |
+| 23 | Einnahmen, Auswertungen, Export | **8, 14** | offen |
+| 24 | Postfach und bezahlte Nachrichten | **7** | offen |
+| 25 | Stream-Alerts | – | offen |
+| 26 | Patreon-Import und «Creator wirbt Creator» | **11** | blockiert (F-25) |
+| 27 | Admin: Zahlungen, Auszahlungssperren, Kennzahlen | – | offen |
+| 28 | Abnahme Stufe 1: Zeitmessung, Mandanten- und Barrierefreiheitsprüfung, Qualität | **1, 15, 16** | offen |
+| | **HALT C** | | |
+| 29 | Bereitstellung auf Railway (nur nach Zustimmung) | – | offen |
+
+Die Reihenfolge folgt den Abhängigkeiten. Alles, was ohne Stripe geht, liegt vor HALT B. So bleibt Zeit, den Stripe-Testzugang einzurichten, ohne dass die Arbeit stockt. Blockierte Abschnitte (16, 17, 26) werden übersprungen und nachgeholt, sobald die Antwort da ist.
+
+---
+
+## 2. Technische Wahl
+
+### Aufbau des Monorepos
+
+pnpm-Workspaces mit Turborepo und TypeScript im strikten Modus. Die Ordner bilden die vier Dienste aus PRD Abschnitt 10 ab, dazu gemeinsame Pakete.
+
+```
+apps/
+  web/        Next.js (App Router, SSR): Startseite, Onboarding, Creator-Seiten
+              (Subdomain und eigene Domain über Host-Erkennung), Mein Bereich,
+              Studio, Fan-Bereich, Admin. Holt Daten nur über die API.
+  api/        Fastify: REST unter /v1, OpenAPI 3.1, WebSocket, /webhooks/*,
+              die eine Zugriffsprüfung.
+  worker/     BullMQ auf Redis: E-Mails, Bildvarianten, Virenprüfung,
+              Webhook-Verarbeitung, Importe, Exporte, PDF-Belege.
+  cron/       Zeitgesteuerte Aufgaben: Fristen, Papierkorb, Stripe-Abgleich.
+packages/
+  config/     Umgebungsvariablen mit Zod geprüft; Domain, Gebühren, Währungen,
+              Fristen, Grenzwerte als Konfiguration.
+  db/         Prisma-Schema und Migrationen. Nach aussen nur ein nach
+              creator_id gefilterter Zugriff und ein ausdrücklich markierter,
+              protokollierter Zugriff für Plattformaufgaben.
+  domain/     Reine Logik ohne Ein-/Ausgabe: Geld, Kontobuch-Buchungssätze,
+              Zugriffsentscheid, Preise, Gebühren, Fristen.
+  payments/   Schnittstelle zum Zahlungsanbieter und der Stripe-Adapter
+              (austauschbar nach PRD Abschnitt 9).
+  ui/         Design-Tokens aus den Vorlagen, selbst gehostete Schriften,
+              Bauteile (React).
+  i18n/       Texte de-CH (aus den Vorlagen) und en, ICU-Format.
+  email/      E-Mail-Vorlagen und der Versand über eine Dienst-Schnittstelle.
+  testing/    Testdaten-Fabriken, Mandanten-Testmatrix, Helfer für Playwright.
+docker-compose.yml   Postgres 16, Redis 7, MinIO (S3), Mailpit, ClamAV
+.env.example         Alle Variablen mit Beschreibung, ohne Werte
+```
+
+**Weitere Festlegungen:**
+- **Stil:** Das CSS der Vorlagen wird als CSS-Module mit den Tokens als CSS-Variablen übernommen, nicht in ein fremdes Utility-System übersetzt. So bleiben Ecken, Abstände und Bewegungen genau wie in der Vorlage.
+- **Schriften:** Instrument Sans Variable (mit Breitenachse) und Instrument Serif liegen als Dateien im Paket `ui`, ohne CDN.
+- **Anmeldung:** Passkeys über WebAuthn, Apple und Google über OpenID Connect, E-Mail-Link mit einmaligem, kurzlebigem Token. Sitzungen liegen serverseitig, das Cookie ist HttpOnly, Secure und SameSite. Dazu ein CSRF-Token.
+- **Bilder:** Mit sharp, im Worker. Dabei werden Standortdaten entfernt, Varianten erzeugt und die stark weichgezeichnete Kleinfassung für das Milchglas gebaut (M-3).
+- **Echtzeit:** WebSocket über die API mit Redis Pub/Sub. Genutzt für das Auflösen des Milchglases nach dem Kauf (M-10), für Alerts und das Postfach.
+- **Datenbankschutz:**
+  - Trigger lehnen UPDATE und DELETE auf `ledger_entries` und `audit_log` ab.
+  - Ein verzögert geprüfter Constraint-Trigger verlangt, dass die Einträge jeder Buchung zusammen null ergeben, je Währung.
+  - Beträge sind `BIGINT` plus Währungscode.
+
+### Testwerkzeuge
+
+| Zweck | Werkzeug |
+| --- | --- |
+| Einheiten- und Integrationstests | Vitest; Abdeckung mit v8. Grenze 90 % für `domain`, `payments` und die Zahlungs- und Zugriffsmodule der API, im CI erzwungen |
+| Eigenschaftstests (Geld, Kontobuch, Zugriff) | fast-check |
+| Datenbank, Redis, Speicher | echte Dienste aus Docker Compose; jede Testdatei bekommt eine eigene Datenbank aus einer Vorlage |
+| Mandantentrennung (Kriterium 15) | Eine Testmatrix ruft jede registrierte API-Route mit fremdem Creator-Kontext auf. Hat eine neue Route keinen Eintrag, schlägt der Build fehl |
+| Ende-zu-Ende und Bildschirmfotos | Playwright mit Chromium, Firefox und WebKit; Fotos bei 390 px und 1440 px, im Bericht neben die Vorlage gestellt |
+| Barrierefreiheit (Kriterium 16) | @axe-core/playwright auf jeder Seite; kritische und ernste Befunde lassen den Test fehlschlagen |
+| Passkeys | virtueller WebAuthn-Authenticator von Chromium |
+| Stripe (ab Abschnitt 18) | Stripe-Testmodus, Stripe CLI für Webhooks, Test Clocks für Abo-Zeitabläufe |
+| Antwortzeit API | k6 mit 10'000 Mitgliedern je Creator als Testdaten |
+| Ladezeit (LCP) | Lighthouse CI mit Handy-Profil |
+| CI | GitHub Actions: Lint, Typprüfung, Tests, Abdeckung, Playwright ohne Stripe. Die Stripe-Tests laufen dort nur, wenn Testschlüssel hinterlegt sind |
+
+Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in echtem Safari und Edge steht in Abschnitt 28.
+
+---
+
+## 3. Abschnitte Stufe 1
+
+### 0. Projektgrundlage
+- **Ziel:** Regeln, Plan und offene Fragen festhalten. Die Vorlagen lesbar machen.
+- **Umfang:**
+  - `CLAUDE.md`, `BAUPLAN.md`, `docs/OFFENE-FRAGEN.md`
+  - `tools/extract-template-assets.mjs` zieht fünf Bilder und eine Audiodatei aus der Startseite und ein Bild aus «Mein Bereich»
+  - `.gitignore`
+- **Stand:** erledigt
+
+### 1. Fundament und erste Bauteile
+- **Ziel:** Ein lauffähiges Monorepo, in dem die Bauteile der Vorlagen echt existieren und geprüft sind.
+- **PRD:** Abschnitt 10 (Dienste), 11 (Grundsätze), 12 (Qualität: Browser, Barrierefreiheit); Gestaltungsregeln in Abschnitt 8.
+- **Vorlagen:** Tokens und Bauteile aller drei Vorlagen.
+- **Umfang:**
+  - **Monorepo:** pnpm und Turborepo, TypeScript, ESLint, Prettier.
+  - **Lokale Umgebung:** `docker-compose.yml` mit Postgres, Redis, MinIO, Mailpit und ClamAV, dazu `.env.example`.
+  - **Konfiguration:** Paket `config` mit geprüften Variablen. Domain, Gebührensätze, Währungen und Fristen kommen aus der Konfiguration.
+  - **API-Grundgerüst:** Fastify mit `/v1/health` (prüft Postgres und Redis), einheitlichem Fehlerformat, strukturierten Logs, Anfrage-ID, Anfragebegrenzung und OpenAPI-Ausgabe.
+  - **Web-Grundgerüst:** Next.js mit Sprachumschaltung de-CH und en und selbst gehosteten Schriften. Die englischen Texte prüft Alexander nach F-27.
+  - **Paket `ui`:**
+    - Tokens (Farben, Ecken, Schatten, Bewegungen, Fokusrahmen).
+    - Wortmarke mit den vier Balken.
+    - Schaltflächen in allen Varianten.
+    - Formularfelder mit Fehlertext.
+    - Schalter, Chips, Segmentsteuerung, Farbfelder.
+    - Karte mit asymmetrischer Ecke.
+    - Dialog, Toast mit Rückgängig, Leerzustand, Badge, Fortschrittssegmente, Ladezustand.
+  - **Bauteil-Übersicht:** eine Seite nur in der Entwicklung, die alle Bauteile in allen Zuständen zeigt.
+  - **CI:** GitHub Actions.
+- **Tests:**
+  - Einheitentests der Bauteile (Tastatur, ARIA-Rollen, Zustände).
+  - Playwright-Fotos der Bauteil-Übersicht bei 390 und 1440 px neben den entsprechenden Ausschnitten der Vorlagen.
+  - axe auf der Bauteil-Übersicht.
+  - Health-Test der API gegen Compose.
+- **Kriterien:** legt das Prüfwerkzeug für 16 an.
+- **Stand:** offen
+
+> **HALT A:** Alexander sieht sich Fundament und Bauteile an (Bericht mit Fotos neben der Vorlage).
+
+### 2. Kern-Datenmodell: Geld, Kontobuch, Zugriffsprüfung, Mandantentrennung, Audit
+- **Ziel:** Die vier Regeln aus `CLAUDE.md` werden technisch erzwungen, bevor es Funktionen gibt, die sie brauchen.
+- **PRD:** Abschnitt 11 (Grundsätze, Zugriffsrecht), Abschnitt 12 (Sicherheit); A-10.
+- **Umfang:**
+  - **Prisma-Schema** für users, creators, creator_members (mit Rolle, vorerst nur Inhaber), entitlements, ledger_entries, audit_log und feature_flags; dazu die Migrationen.
+  - **Geld** in `domain`: Typ `Money` (Ganzzahl plus Währung) mit Rechnen, Runden und Aufteilen ohne Rundungsverlust (Restcent-Verteilung) sowie Formatierung für de-CH und en.
+  - **Kontobuch:**
+    - Buchungssätze werden in `domain` gebildet und in einer einzigen Transaktion geschrieben.
+    - Datenbank-Trigger verbieten Änderung und Löschung.
+    - Die Summe null wird je Buchung und Währung geprüft.
+    - Gegenbuchungen erhalten einen Verweis auf die ursprüngliche Buchung.
+  - **Zugriffsprüfung:** genau eine Funktion `canAccess(user, resource)` in der API. Sie liest `entitlements` und die Zugangsregeln der Ressource und ist der einzige Weg zu geschützten Inhalten. Das gilt auch für Medien-Links und WebSocket.
+  - **Mandantentrennung:**
+    - Der Datenzugriff verlangt einen Creator-Kontext.
+    - Unfiltrierte Abfragen sind nur über einen ausdrücklich benannten Weg möglich, der ins Audit-Protokoll schreibt.
+    - Die Mandanten-Testmatrix ist angelegt.
+  - **Audit-Protokoll:** nur ergänzend, mit Akteur, Aktion, Ziel, Grund und Zeit.
+  - **Weiches Löschen:** `deleted_at`, Endgültiges Entfernen nach 30 Tagen (Aufgabe im Cron).
+- **Tests:**
+  - Eigenschaftstests für Geld: Aufteilen ergibt immer die Summe, keine Kommazahlen.
+  - Kontobuch: unausgeglichene Buchung wird abgelehnt; UPDATE und DELETE scheitern in der Datenbank.
+  - Entscheidungstabelle für `canAccess`: abgelaufen, widerrufen, künftig, falscher Creator.
+  - Mandantenmatrix, vorerst für die Routen dieses Abschnitts.
+  - Abdeckung über 90 % für Geld, Kontobuch und Zugriff.
+- **Kriterien:** legt das Prüfwerkzeug für 15 an. Die Summe null aus 8 ist ab hier erzwungen.
+- **Stand:** offen
+
+### 3. Anmeldung und Konten
+- **Ziel:** Ein Konto für alle Creator. Passwortlos, sicher, mit zweitem Faktor für Creator und Admins.
+- **PRD:** F-1, ON-1; Abschnitt 12 (Sicherheit).
+- **Vorlagen:** Onboarding, Schritt «Start» (E-Mail-Link, Apple, Google).
+- **Umfang:**
+  - Anmeldung per E-Mail-Link (einmalig, kurzlebig, an das Gerät gebunden), per Passkey, Apple und Google.
+  - Sitzungen und Abmelden, auch auf allen Geräten.
+  - CSRF-Schutz.
+  - Anfragebegrenzung je Konto und IP.
+  - Bot-Schutz bei der Registrierung (F-19).
+  - Zweiter Faktor für Creator und Admins (F-07).
+  - Worker mit dem Versand der Anmelde-E-Mail; lokal über Mailpit.
+- **Tests:**
+  - Ablauf, Wiederverwendung und Fälschung des Links.
+  - Passkey mit dem virtuellen Authenticator.
+  - OAuth gegen einen lokalen OIDC-Testanbieter.
+  - CSRF, Cookie-Flags und Anfragebegrenzung.
+  - Ende-zu-Ende: Registrierung führt direkt zu Schritt 1 des Onboardings.
+- **Hängt ab von:** F-07, F-19. Für den echten Test mit Apple und Google zusätzlich F-24; der Code wird trotzdem fertig gebaut.
+- **Stand:** offen
+
+### 4. Dateien, Uploads und signierte Links
+- **Ziel:** Jede Datei liegt privat, kommt geprüft herein und geht nur über die Zugriffsprüfung hinaus.
+- **PRD:** Abschnitt 10 (Bucket), Abschnitt 12 (Uploads, signierte Links, Papierkorb); M-3 (Vorarbeit).
+- **Umfang:**
+  - Upload vom Browser direkt in den Bucket über einen signierten Link.
+  - Prüfung von Typ (Magic Bytes) und Grösse.
+  - Virenprüfung mit ClamAV im Worker.
+  - Standortdaten aus Bildern entfernen; Bildvarianten und die weichgezeichnete Kleinfassung erzeugen.
+  - Öffentliche Bilder (Profil, Titelbild, Vorschau) liefert die API mit Cache-Headern aus. Geschützte Dateien gibt es nur über signierte Links, höchstens 5 Minuten gültig und nach `canAccess`.
+  - Papierkorb-Pfad für 30 Tage, Aufräumen im Cron.
+- **Tests:**
+  - Abgelaufener, veränderter oder fehlender Link bringt keine Datei.
+  - Direkter Bucket-Zugriff ohne Signatur wird abgewiesen.
+  - Eine EICAR-Testdatei wird abgelehnt.
+  - Standortdaten sind nach dem Upload entfernt.
+- **Kriterien:** 4, Teil «Datei ohne gültigen signierten Link nicht abrufbar».
+- **Stand:** offen
+
+### 5. Onboarding
+- **Ziel:** In rund fünf Minuten vom Konto zum Entwurf der eigenen Seite, genau wie in der Vorlage.
+- **PRD:** ST-1, ON-1 bis ON-9, ON-11, S-1; Abschnitt 2 (Creator unter 18).
+- **Vorlagen:** Onboarding, alle Schritte:
+  - Start, Name und Adresse, Zustimmung (unter 18), Creator-Typ, Bereiche und Funktionen, Aussehen, Erstes Angebot, Fertig.
+  - Dazu die Bühnenvorschau rechts, die Speicheranzeige und die Fortschrittsanzeige.
+- **Umfang:**
+  - **Name und Adresse:**
+    - Echte Verfügbarkeitsprüfung der Adresse über die API statt `lookupAddress()`.
+    - Regeln: 3 bis 30 Zeichen a–z, 0–9 und Bindestrich, kein Bindestrich am Ende, reservierte Wörter.
+    - Vorschläge bei belegter Adresse.
+  - **Geburtsdatum:** im Schritt 1, Mindestalter 16, serverseitig geprüft.
+  - **Patreon:** «Von Patreon umziehen» wird vorgemerkt (ON-2) und landet auf der Checkliste.
+  - **Unter 18:**
+    - Schritt «Zustimmung» mit Name und E-Mail der erziehungsberechtigten Person; die eigene E-Mail ist nicht zulässig.
+    - Die Person erhält eine echte E-Mail mit einem Bestätigungslink und eine eigene Bestätigungsseite.
+    - Der Stand ist auf der Checkliste sichtbar; die Identifizierung regelt F-09.
+  - **Creator-Typen und Bereiche:** acht Creator-Typen als Mehrfachauswahl; die Bereiche werden danach vorbelegt (Tabelle in PRD Abschnitt 8 und Vorlage). Das Postfach gibt es erst ab 18.
+  - **Aussehen:** Profilbild und Titelbild über Abschnitt 4; sechs Farben und eine eigene Farbe.
+  - **Erstes Angebot:** Stufe mit Preisvorschlag CHF 5 (1 bis 999, auf 0.05 gerundet) oder Trinkgeld-Set; überspringbar.
+  - **Speichern:** Jeder Schritt speichert sofort auf dem Server (ON-7). Zurück verliert nichts, Fortsetzen geht auf jedem Gerät.
+  - **Seite:** Sie ist danach unter der Subdomain als Entwurf angelegt und nur für den Inhaber sichtbar (S-1).
+  - **Messung:** Abbruch je Schritt und Zeit bis zum Entwurf (ON-11), mit Einwilligung nach F-08.
+- **Tests:**
+  - Prüfregeln der Adresse und des Geburtsdatums (Grenzfälle 16 und 18 Jahre, 29. Februar).
+  - Ablauf der Zustimmung und Vorbelegung je Typ.
+  - Fortsetzen auf einem zweiten Browser.
+  - Ende-zu-Ende über alle Schritte; axe.
+  - Fotos bei 390 und 1440 px gegen die Vorlage.
+- **Hängt ab von:** 3, 4; F-08, F-09.
+- **Stand:** offen
+
+### 6. Creator-Seite und «Mein Bereich»
+- **Ziel:** Der Creator bearbeitet seine Seite direkt so, wie Fans sie sehen werden.
+- **PRD:** S-1, S-3, S-4, MB-1 bis MB-4, MB-6, MB-7, V-5 (Ansicht «als Fan»).
+- **Vorlagen:** «Mein Bereich»:
+  - Kopfleiste mit Seite, Studio und «Als Fan ansehen»; Status «Entwurf».
+  - Menü «Erstellen».
+  - Sheet mit Titelbild, Profilbild, Farbe, Name, Kurzbeschreibung und Schaltflächen.
+  - Reiter, Abschnitte (verschieben, ausblenden, hinzufügen), Leerzustände, Fan-Ansicht.
+- **Umfang:**
+  - Tabellen pages, page_sections und themes.
+  - Inline-Bearbeitung mit Speicheranzeige.
+  - Abschnitte des Baukastens aus der Vorlage; Abweichungen zur PRD-Liste regelt F-05.
+  - Design: Farbe aus der Vorlage; Schrift, Logo sowie heller und dunkler Modus nach F-06.
+  - Öffentliche Seite mit SSR über die Host-Erkennung.
+  - Im Menü «Erstellen» sind Stream und Forenthema als «Kommt später» deaktiviert.
+- **Tests:**
+  - Bearbeiten, Verschieben und Ausblenden bleiben nach dem Neuladen erhalten.
+  - Fremde Creator können nichts ändern (Mandantenmatrix).
+  - Entwürfe sind für andere unsichtbar.
+  - Ende-zu-Ende; axe; Fotos gegen die Vorlage.
+- **Hängt ab von:** 5; F-05, F-06.
+- **Stand:** offen
+
+### 7. Angebote ohne Zahlung
+- **Ziel:** Stufen, Follower, Produkte und Trinkgeld lassen sich anlegen, pflegen und anzeigen. Kaufen kommt mit Abschnitt 19 dazu.
+- **PRD:** E-1, E-2, E-4 (Einstellung), E-5 (Einstellung), E-6, E-7, V-7.
+- **Vorlagen:**
+  - «Mein Bereich»: Formulare für Stufe (Name, Preis je Monat, bis 8 Vorteile) und Produkt; Abschnitte Mitgliedschaft, Shop und Trinkgeld.
+  - Studio: Bereich «Angebote».
+- **Umfang:**
+  - Tabellen tiers, products und prices. Preise sind versioniert, damit ein neuer Preis ab sofort gilt und bisherige Käufer ihren Zugang behalten (V-7).
+  - Stufen monatlich und jährlich, mit Platzlimit und Vorteilsliste.
+  - Kostenlose Follower-Stufe.
+  - Produkte als Datei, Dateipaket oder Lizenzschlüssel.
+  - Freie Preiswahl mit Mindest- und Vorschlagspreis.
+  - Trinkgeld-Sets.
+  - Preise je Währung mit Umrechnungsvorschlag (F-10).
+  - Die Felder, die über die Vorlage hinausgehen, regelt F-06.
+- **Tests:**
+  - Preisregeln: Grenzen, Rundung, Währungen.
+  - Versionierung der Preise.
+  - Mandantenmatrix; Ende-zu-Ende; Fotos.
+- **Hängt ab von:** 6; F-06, F-10.
+- **Stand:** offen
+
+### 8. Beiträge und Verkaufseinstellungen
+- **Ziel:** Beiträge aller Typen mit Zugang und Preis je Beitrag.
+- **PRD:** I-1, I-2, I-4, V-1 bis V-4, V-6, E-3 (Einstellung).
+- **Vorlagen:** Formular «Beitrag» in «Mein Bereich» (Titel, Text, Paywall-Marke «[Ab hier gesperrt]», Zugang öffentlich, Mitglieder oder bezahlt, einzeln kaufbar, Preis) und Studio «Inhalte».
+- **Umfang:**
+  - Tabellen posts, post_access_rules, media_assets und polls.
+  - Beitragstypen: Text, Bild und Galerie, Video (Datei; Streaming in Abschnitt 16), Audio, Datei, Umfrage, Link.
+  - Paywall-Marken, auch mehrere.
+  - Sperre je Medium.
+  - Zugang: öffentlich, Follower, eine oder mehrere Stufen, Einzelkauf, auch kombiniert.
+  - Festpreis oder freie Preiswahl, je Währung.
+  - Entwürfe, Zeitplanung (Veröffentlichen im Cron), früherer Zugang für höhere Stufen.
+  - Standardwerte je Seite, Preisvorlagen, Massenänderung.
+  - Regel aus dem Prototyp: Wird die letzte Stufe gelöscht, werden Beiträge für Mitglieder wieder zum Entwurf.
+  - Der vollständige Editor geht über die Vorlage hinaus (F-06).
+- **Tests:**
+  - Zugangsregeln über `canAccess` als Entscheidungstabelle.
+  - Zeitplanung mit gefälschter Uhr.
+  - Regel «letzte Stufe gelöscht».
+  - Mandantenmatrix; Ende-zu-Ende; axe; Fotos.
+- **Hängt ab von:** 4, 7; F-06.
+- **Stand:** offen
+
+### 9. Vorschau hinter Milchglas
+- **Ziel:** Gesperrtes macht neugierig, ohne dass der Server es ausliefert.
+- **PRD:** I-3, M-1 bis M-9, M-11, M-12, V-5.
+- **Vorlagen:**
+  - «Mein Bereich», Fan-Ansicht und Ansicht «als Nicht-Mitglied».
+  - Startseite, Abschnitt «Mitgliedschafts-Pass» mit Milchglas.
+- **Umfang:**
+  - **Text:** frei bis zur Marke, danach Platzhalterzeilen in ursprünglicher Länge, ohne den Text. Der Server liefert nur die Länge.
+  - **Bilder:** nur die weichgezeichnete Kleinfassung.
+  - **Video und Audio:** Standbild und Dauer, wahlweise ein freier Ausschnitt.
+  - **Galerien:** frei sichtbare Anzahl und ein Zähler.
+  - **Dateien:** Angaben wahlweise sichtbar oder verborgen.
+  - **Einstellungen:** Stärke, Anrisslänge und sichtbare Angaben je Seite und je Beitrag (M-7, F-06); Sichtbarkeit hinter Milchglas, nur Titel oder verborgen.
+  - **Fläche über dem Milchglas:** Schloss, Text, Preis und die günstigste Zugangsart.
+  - **Suchmaschinen:** sehen nur den Anriss, ausgezeichnet als kostenpflichtig (M-11).
+  - **Screenreader:** erhalten «gesperrter Inhalt» mit Preis und Aktion.
+  - **Editor:** Ansicht «als Nicht-Mitglied», «als Follower» und «als Stufe X».
+- **Tests:**
+  - Die API-Antwort für Nicht-Berechtigte enthält keinen gesperrten Text und keine Original-URL. Das wird für alle Typen über die Rohantwort geprüft.
+  - Ein Beitrag mit Einzelpreis bleibt ohne Kauf gesperrt.
+  - Screenreader-Text; axe; Fotos.
+- **Kriterien:** **4** vollständig. Teil Datei aus Abschnitt 4, Teil Beitrag hier.
+- **Hängt ab von:** 8.
+- **Stand:** offen
+
+### 10. Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen
+- **Ziel:** Inhalte ordnen, finden, besprechen und per E-Mail verteilen.
+- **PRD:** I-5, I-7, I-8, E-2 (E-Mail-Liste), F-6.
+- **Vorlagen:** keine eigene Ansicht (F-06). Abgeleitet aus den Bauteilen und dem Studio-Bereich «Inhalte».
+- **Umfang:**
+  - Sammlungen, Serien, Schlagworte.
+  - Suche über die Beiträge eines Creators mit Postgres-Volltext. Gesperrte Inhalte werden nur für Berechtigte durchsucht.
+  - Kommentare, Reaktionen, Anpinnen.
+  - Versand eines Beitrags als E-Mail an berechtigte Fans: über den Worker, mit Abmeldelink und nur mit dem Anriss für Nicht-Berechtigte.
+  - Benachrichtigungen je Creator und Art einstellbar.
+- **Tests:**
+  - Die Suche zeigt nichts Gesperrtes.
+  - Der E-Mail-Empfängerkreis entspricht `canAccess`.
+  - Abmelden wirkt.
+  - Mandantenmatrix; axe.
+- **Hängt ab von:** 9; für echten Versand F-18 (lokal Mailpit).
+- **Stand:** offen
+
+### 11. Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen
+- **Ziel:** Der Creator kommt geführt bis zum Livegang.
+- **PRD:** MB-5, MB-6, MB-8, MB-9, ON-10 (Sperre), S-5, S-6, S-7, M-11, W-3 (Kurzlinks und UTM).
+- **Vorlagen:** «Mein Bereich»: Checkliste, Dialog «Veröffentlichen», Übersicht nach dem Livegang (Link kopieren, offline nehmen).
+- **Umfang:**
+  - **Checkliste mit der Logik der Vorlage:**
+    - Seite angelegt, Aussehen.
+    - Zustimmung (Pflicht unter 18).
+    - Auszahlung (Pflicht, sobald es etwas Bezahltes gibt, auch Trinkgeld oder Postfach).
+    - Erster Beitrag (Pflicht, wenn Beiträge an).
+    - Stufen fertigstellen; Patreon (falls vorgemerkt).
+  - **Haken:** Was im Onboarding erledigt wurde, ist abgehakt.
+  - **Veröffentlichen:** nur, wenn die Pflichtpunkte erfüllt sind; die Seite nennt, was fehlt. Offline nehmen regelt F-13.
+  - **Übersicht nach dem Livegang:** Die Zahlen bleiben bis Abschnitt 23 im Leerzustand.
+  - **Link-Seite** fürs Profil in sozialen Netzwerken.
+  - **Suchmaschinen:** eigene Titel und Beschreibungen, strukturierte Daten, Sitemap je Creator, Vorschaubilder.
+  - **Hinweis «Erstellt mit Aera»** im Seitenfuss, im Pro-Tarif abschaltbar (F-12).
+  - **Kurzlinks und UTM:** Erfassung der Herkunft.
+  - **Der Punkt «Auszahlung einrichten»:** Er wird mit Abschnitt 18 bedienbar. Bis dahin lassen sich nur Seiten ohne bezahlte Angebote veröffentlichen, und die Seite sagt das so.
+- **Tests:**
+  - Logik der Checkliste als Tabelle (minderjährig, mit und ohne Bezahltes, ohne Beiträge).
+  - Sperre beim Veröffentlichen serverseitig.
+  - Sitemap und strukturierte Daten enthalten nichts Gesperrtes.
+  - Ende-zu-Ende; axe; Fotos.
+- **Hängt ab von:** 9; F-12, F-13.
+- **Stand:** offen
+
+### 12. Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen
+- **Ziel:** Die Verwaltung, die nur zeigt, was eingeschaltet ist.
+- **PRD:** SN-1 bis SN-3, ST-2, ST-4, ST-6 (Mitglieder und Inhalte).
+- **Vorlagen:** Studio mit neun Bereichen; Seitenleiste; auf dem Handy die untere Leiste mit vier Punkten und «Mehr».
+- **Umfang:**
+  - Navigation nach den Regeln der Vorlage.
+  - Funktionen ein- und ausschalten, ohne Daten zu löschen.
+  - Start mit offenen Aufgaben und Fristen.
+  - Inhalte und Angebote als Listen mit Filtern.
+  - Mitglieder: Liste, Filter, Segmente, Notizen.
+  - Einstellungen: Funktionen, Design, Domain (Formular, Abschnitt 17).
+  - Export von Mitgliedern mit E-Mail und Inhalten: CSV mit Semikolon, BOM und Schutz gegen Formeln.
+  - Einnahmen und Auswertungen zeigen bis Abschnitt 23 die Leerzustände der Vorlage, keine Beispieldaten.
+  - Rabattcodes und Kurse in der Vorlage: siehe F-03 und F-04.
+- **Tests:**
+  - Navigation je Funktionsauswahl.
+  - Ausschalten löscht nichts.
+  - CSV gegen Formel-Einschleusung.
+  - Liste mit 10'000 Mitgliedern blättert per Cursor.
+  - Mandantenmatrix; axe; Fotos.
+- **Kriterien:** 14, Teil Mitglieder und Inhalte.
+- **Hängt ab von:** 7, 8; F-03, F-04.
+- **Stand:** offen
+
+### 13. Startseite
+- **Ziel:** Die öffentliche Startseite von Aera, wie in der Vorlage.
+- **Vorlagen:** Startseite, alle Teile:
+  - Hero-Film mit vier Geschichten, Ticker, Community.
+  - Funktionen, «Sechs Wege, bezahlt zu werden», Hörclub mit Audio.
+  - Mitgliedschafts-Pass, Gebührenrechner, «Creator entdecken».
+  - Schluss und Fusszeile.
+- **Umfang:**
+  - Der Gebührenrechner rechnet mit den Sätzen aus der Konfiguration, nicht mit festen Zahlen (F-28).
+  - Bilder und Audio nur mit geklärten Rechten (F-01).
+  - «Creator entdecken» nur nach F-02.
+  - LCP-Messung.
+- **Tests:** axe; Fotos; Lighthouse auf dem Handy-Profil.
+- **Hängt ab von:** 1; F-01, F-02, F-28.
+- **Stand:** offen
+
+### 14. Admin und Moderation
+- **Ziel:** Meldungen bearbeiten, sperren und alles nachvollziehbar protokollieren.
+- **PRD:** A-2, A-3, A-4 (Inhalt und Konto), A-5, A-7, A-9, A-10.
+- **Vorlagen:** keine (F-06). Abgeleitet aus den Bauteilen und dem Aufbau des Studios.
+- **Umfang:**
+  - Rollen für Plattform-Moderation und Admin, mit zweitem Faktor.
+  - Meldeweg für Nutzer und für Urheberrechtsverletzungen.
+  - Warteschlange mit Fristen.
+  - Inhalt und Konto sperren mit Begründung an den Betroffenen; die Sperre wirkt sofort, weil `canAccess` den Status prüft.
+  - Support-Ansicht nur lesend, jeder Zugriff protokolliert.
+  - Schalter für Funktionen, Gebührenregeln und Systemmeldungen.
+  - Audit-Ansicht.
+  - Automatische Upload-Prüfung nach F-20; Stichproben von Hand über die Warteschlange.
+- **Tests:**
+  - Meldung erscheint in der Warteschlange.
+  - Nach der Sperre liefern API, Medien-Link und Suche nichts mehr.
+  - Eintrag im Audit-Protokoll.
+  - Nur Admins erreichen `/v1/admin`.
+- **Kriterien:** **13**.
+- **Hängt ab von:** 9; F-20 (nur die automatische Prüfung).
+- **Stand:** offen
+
+### 15. Fan-Bereich: Bibliothek, Datenexport, Kontolöschung
+- **Ziel:** Fans finden alles, was sie haben, und behalten die Kontrolle über ihre Daten.
+- **PRD:** F-4, F-7; Abschnitt 12 (Datenschutz).
+- **Vorlagen:** keine eigene (F-06). Abgeleitet aus der Fan-Ansicht.
+- **Umfang:**
+  - Bibliothek aus `entitlements` (vorerst Follower und freie Inhalte; Gekauftes ab Abschnitt 19), mit Fortsetzen an letzter Stelle.
+  - Datenexport als Archiv über den Worker.
+  - Kontolöschung nach F-15.
+- **Tests:**
+  - Die Bibliothek zeigt genau die Berechtigungen.
+  - Der Export ist vollständig.
+  - Die Löschung lässt das Kontobuch unverändert.
+  - axe; Fotos.
+- **Hängt ab von:** 9; F-15.
+- **Stand:** offen
+
+### 16. Video mit adaptivem Streaming
+- **PRD:** I-6; M-4 (Ausschnitt).
+- **Umfang:**
+  - Anbindung des Video-Dienstes hinter einer eigenen Schnittstelle.
+  - Signierte Abspiel-Tokens nach `canAccess`.
+  - Kapitel und Untertitel.
+  - Webhook `/webhooks/video`.
+- **Stand:** blockiert (F-22)
+
+### 17. Eigene Domain mit TLS
+- **PRD:** S-2.
+- **Umfang:**
+  - Domain im Studio hinterlegen.
+  - Anleitung für den DNS-Eintrag.
+  - Prüfung und Zertifikat über Cloudflare for SaaS (Custom Hostnames).
+  - Statusanzeige wie in der Vorlage.
+  - Host-Erkennung im Web.
+- **Tests:** Messung «DNS gesetzt bis gültiges Zertifikat» mit einer Testdomain.
+- **Kriterien:** **12**.
+- **Stand:** blockiert (F-23)
+
+> **HALT B:** Vor Abschnitt 18 wird angehalten. Nötig sind der Stripe-Testzugang und die Netzwerkfreigabe (F-26).
+
+### 18. Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung
+- **Ziel:** Das Fundament für jedes Geld: Anbieter-Schnittstelle, Creator-Konten, Webhooks und Kontobuch-Buchungen.
+- **PRD:** ON-10, A-1 (Stand der Identitätsprüfung), ST-5 (Auszahlungsplan); Abschnitt 9; Abschnitt 11 (Webhooks).
+- **Vorlagen:** Checklistenpunkt «Auszahlung einrichten»; Studio, Einnahmen, Auszahlungsrhythmus (täglich, wöchentlich, monatlich nach PRD).
+- **Umfang:**
+  - Schnittstelle `PaymentProvider` mit dem Stripe-Adapter.
+  - Connect-Konten und Anmeldung über Stripe; der Kontotyp für Minderjährige folgt F-09.
+  - Auszahlungsplan.
+  - `/webhooks/stripe`: Signatur prüfen, Ereignis-ID in `stripe_events` speichern, Verarbeitung im Worker; doppelte Zustellung bucht nichts doppelt.
+  - Buchungssätze für Zahlung, Gebühr, Plattformanteil, Steuer und Creator-Anteil.
+  - Transfers, für neue Creator mit 7 Tagen Verzögerung (Konfiguration).
+  - Stripe Tax und Radar eingeschaltet.
+  - Täglicher Abgleich mit Stripe im Cron.
+  - Idempotenz-Schlüssel auf jeder schreibenden Zahlungsanfrage.
+- **Tests:**
+  - Doppelter und vertauschter Webhook.
+  - Falsche Signatur.
+  - Eigenschaftstests: Buchungssätze ergeben null.
+  - Stripe-Testmodus für das Connect-Onboarding.
+  - Abdeckung über 90 %.
+- **Kriterien:** **10**.
+- **Stand:** offen
+
+### 19. Checkout und Einmalkäufe
+- **Ziel:** Kaufen in höchstens drei Schritten, auch als Gast. Der Zugriff ist sofort da.
+- **PRD:** F-2, F-3, F-5 (Belege), E-3, E-4, E-5, E-6 (Auslieferung), M-10, W-3 (Zuordnung zum Kauf); Abschnitt 9 (Steuern, Belege).
+- **Vorlagen:** Kauf-Schaltflächen und Milchglas-Fläche; Trinkgeld-Abschnitt. Der Checkout selbst hat keine Vorlage (F-06).
+- **Umfang:**
+  - Checkout mit Karte, Apple Pay, Google Pay, TWINT (nur CHF, 0.50 bis 5'000) und SEPA.
+  - Gastkauf nur mit E-Mail (Mindestalter: F-14).
+  - Einzelkauf von Beiträgen, freie Preiswahl, Trinkgeld mit Nachricht.
+  - Produkte mit Download und Lizenzschlüssel.
+  - Berechtigung aus dem Webhook.
+  - Milchglas löst sich über WebSocket ohne Neuladen (Fall TWINT: F-16).
+  - Beleg als PDF.
+  - Herkunft am Kauf.
+  - Bot-Schutz im Checkout.
+- **Tests:**
+  - Ende-zu-Ende im Stripe-Testmodus je Zahlungsart.
+  - Zeit vom Zahlungsabschluss bis zum Zugriff unter 5 s.
+  - Beleg.
+  - Kontobuch ergibt null.
+  - Abdeckung über 90 %.
+- **Kriterien:** 2, Teil Zugriff innert 5 s.
+- **Stand:** offen
+
+### 20. Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung
+- **PRD:** E-1 (Kauf), F-5, B-2, B-3; Abschnitt 9 (TWINT, Abos).
+- **Umfang:**
+  - Abos über Stripe Billing, monatlich und jährlich, mit Platzlimit.
+  - Genau eine TWINT-Ermächtigung je Fan, genutzt für alle Abos bei allen Creatorn.
+  - Pause für 1 bis 3 Monate.
+  - Stufenwechsel.
+  - Kündigung in zwei Klicks, mit Frage nach dem Grund und passendem Angebot (Rabatt nach F-04).
+  - Berechtigungen folgen dem Abo-Stand.
+- **Tests (Ende-zu-Ende im Stripe-Testmodus mit Test Clocks):**
+  - Abschluss mit Karte und mit TWINT.
+  - Zweites TWINT-Abo bei einem anderen Creator; das erste läuft weiter.
+  - Pause für einen Monat ohne Belastung, danach automatisch aktiv.
+  - Kündigung.
+- **Kriterien:** **2, 3, 6**.
+- **Stand:** offen
+
+### 21. Zahlungsrettung
+- **PRD:** B-1.
+- **Umfang:**
+  - Gestaffelte Wiederholversuche.
+  - Nachrichten mit Ein-Klick-Aktualisierung der Zahlungsart.
+  - Karenz mit Zugriff, Dauer als Konfiguration (Beispielwert 7 Tage).
+  - Kennzahl «gerettete Zahlungen».
+- **Tests:** Ende-zu-Ende im Stripe-Testmodus mit Test Clock. Fehlgeschlagene Abbuchung, Wiederholung, E-Mail, neue Zahlungsart, Abo läuft ohne Unterbruch.
+- **Kriterien:** **5**.
+- **Stand:** offen
+
+### 22. Erstattungen und Rückbuchungen
+- **PRD:** Abschnitt 9 (Erstattungen, Rückbuchungen).
+- **Umfang:**
+  - Eine Erstattung widerruft die Berechtigung und bucht den Creator-Anteil zurück (Transfer-Rückbuchung). Bei voller Erstattung verzichtet die Plattform auf ihre Gebühr.
+  - Rückbuchungen belasten den Creator-Anteil.
+  - Alles als Gegenbuchung im Kontobuch.
+- **Tests:**
+  - Voll- und Teilerstattung.
+  - Rückbuchung im Testmodus.
+  - Zugriff danach weg.
+  - Kontobuch ergibt null.
+- **Kriterien:** **9**.
+- **Stand:** offen
+
+### 23. Einnahmen, Auswertungen, Export
+- **PRD:** ST-2 (Umsatzzahlen), ST-3, ST-5, ST-6 (Umsätze), V-8, W-3 (Umsatz je Kanal), MB-9 (Zahlen); Abschnitt 9 (monatliche Abrechnung).
+- **Vorlagen:** Studio: Einnahmen, Auswertungen, Start; Übersicht nach dem Livegang.
+- **Umfang:**
+  - Je Zahlung Brutto, Zahlungsgebühr, Plattformgebühr und Netto.
+  - Saldo und Auszahlungen.
+  - Wiederkehrender Monatsumsatz; Umsatz je Erlösart und Beitrag.
+  - Kündigungsrate, gerettete Zahlungen, Herkunft.
+  - Auswertung je Beitrag.
+  - Export für die Buchhaltung.
+  - Vollständiger Export (Mitglieder, Inhalte, Umsätze).
+  - Monatliche Abrechnung als PDF.
+  - Tagesverdichtung in `analytics_daily` durch den Worker.
+- **Tests:**
+  - Zahlen gegen das Kontobuch abgeglichen.
+  - Export vollständig gegen die Datenbank geprüft.
+  - Mandantenmatrix; axe; Fotos.
+- **Kriterien:** **8, 14**.
+- **Stand:** offen
+
+### 24. Postfach und bezahlte Nachrichten
+- **PRD:** D-1 bis D-4; Abschnitt 2 (unter 18); Abschnitt 9 (Transfer nach Lieferung).
+- **Vorlagen:** Studio, Bereich «Community» (Postfach). Für die Fan-Seite gibt es keine eigene Vorlage (F-06).
+- **Umfang:**
+  - Postfach über WebSocket; der Creator legt fest, wer schreiben darf.
+  - Bezahlte Nachricht mit Antwortfrist; Frist und Preis sind einstellbar (F-11).
+  - Transfer erst nach der Antwort; ohne Antwort erstattet der Cron automatisch und vollständig.
+  - Bezahlter Anhang.
+  - Filter, Vorlagen, Schnellantworten.
+  - Unter 18 ist alles Bezahlte gesperrt.
+- **Tests:**
+  - Frist läuft ab, dann folgt eine Erstattung im Testmodus mit Gegenbuchung.
+  - Antwort innert Frist löst den Transfer aus.
+  - Unter-18-Sperre.
+  - Mandantenmatrix.
+- **Kriterien:** **7**.
+- **Stand:** offen
+
+### 25. Stream-Alerts
+- **PRD:** SW-1.
+- **Vorlagen:** Studio, Bereich «Live» (Alert-Einstellungen mit Test-Alert).
+- **Umfang:**
+  - Browser-Quelle für OBS und Streamlabs mit geheimem, erneuerbarem Token.
+  - Trinkgeld, neue Mitglieder und Käufe in Echtzeit.
+  - Eigenes Design und eigener Ton.
+  - Mindestbetrag und Anzeigedauer.
+- **Tests:**
+  - Ereignis bis Anzeige.
+  - Ungültiges Token liefert nichts.
+  - Test-Alert.
+- **Stand:** offen
+
+### 26. Patreon-Import und «Creator wirbt Creator»
+- **PRD:** W-1, W-2.
+- **Umfang:**
+  - Patreon-Verbindung per OAuth.
+  - Stufen und Mitgliederliste übernehmen.
+  - Einladung je Mitglied mit persönlichem Link und Wechselrabatt (F-04).
+  - Werbelink für Creator; 12 Monate Anteil an der Plattformgebühr des Geworbenen, gebucht im Kontobuch.
+- **Tests:**
+  - Import mit Patreon-Testdaten.
+  - Jede Einladung hat einen eindeutigen Link.
+  - Anteil korrekt gebucht und nach 12 Monaten beendet.
+- **Kriterien:** **11**.
+- **Stand:** blockiert (F-25)
+
+### 27. Admin: Zahlungen, Auszahlungssperren, Kennzahlen
+- **PRD:** A-1 (Sichtung vor der ersten Auszahlung), A-4 (Auszahlung anhalten), A-6, A-8.
+- **Umfang:**
+  - Sichtung der Seite vor der ersten Auszahlung.
+  - Auszahlung anhalten mit Begründung.
+  - Übersicht über Rückbuchungen, Erstattungen und Betrugsverdacht.
+  - Plattform-Kennzahlen: Zahlungsvolumen, Plattformerlös, aktive Creator.
+- **Tests:**
+  - Die Sperre verhindert den Transfer.
+  - Kennzahlen gegen das Kontobuch geprüft.
+  - Audit-Eintrag.
+- **Stand:** offen
+
+### 28. Abnahme Stufe 1
+- **Umfang:**
+  - **Kriterium 1:** gemessener Ende-zu-Ende-Lauf von der Registrierung bis zur veröffentlichten Seite mit Stufe, Beitrag und Stripe-Anmeldung im Testmodus, unter 15 Minuten.
+  - **Kriterium 15:** Mandantenmatrix über alle Routen vollständig.
+  - **Kriterium 16:** axe über alle Seiten und Zustände.
+  - **Qualitätstabelle aus PRD Abschnitt 12 gemessen und ausgewiesen:**
+    - LCP auf dem Handy.
+    - API p95 mit 10'000 Mitgliedern.
+    - Zugriff nach Kauf.
+    - Browser-Matrix, auch echtes Safari und Edge.
+    - Abdeckung.
+  - **Überwachung:** Fehlererfassung (F-21), strukturierte Logs, Alarme bei Webhook-Rückstau und steigender Zahlungsfehlerquote.
+  - Probe-Wiederherstellung der Datenbank lokal.
+  - Schlussbericht.
+  - Die Verfügbarkeit von 99,9 % lässt sich erst im Betrieb messen. Hier werden Überwachung und Alarm eingerichtet und belegt.
+- **Kriterien:** **1, 15, 16** und die Gesamtabnahme.
+- **Stand:** offen
+
+> **HALT C:** Bevor auf Railway etwas angelegt wird, wird angehalten.
+
+### 29. Bereitstellung auf Railway
+- **Nur nach ausdrücklicher Zustimmung.**
+- **Umfang:**
+  - Projekt in einer EU-Region mit Produktion, Staging und Umgebungen je Pull Request.
+  - Dienste web, api, worker und cron; Postgres, Redis, Bucket je Umgebung.
+  - Variablen je Umgebung.
+  - Migrationen vor dem Start.
+  - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt.
+  - Cloudflare davor.
+  - Staging im Stripe-Testmodus.
+- **Stand:** offen
+
+---
+
+## 4. Zuordnung der Abnahmekriterien
+
+| Kriterium (PRD Abschnitt 13) | Abschnitt | Beleg |
+| --- | --- | --- |
+| 1 Seite mit Stufe und Beitrag in unter 15 Min., inkl. Stripe-Anmeldung | 28 (Bausteine in 5, 7, 8, 11, 18) | gemessener Playwright-Lauf im Stripe-Testmodus |
+| 2 Mitgliedschaft mit Karte und TWINT, Zugriff innert 5 s | 20 (Zugriffszeit aus 19) | Ende-zu-Ende im Stripe-Testmodus mit Zeitmessung |
+| 3 Zweites TWINT-Abo nutzt die bestehende Ermächtigung | 20 | Ende-zu-Ende im Stripe-Testmodus |
+| 4 Beitrag mit Einzelpreis gesperrt; Datei nur mit signiertem Link | 9 (Teil Datei in 4) | Integrationstests auf Rohantworten und Bucket-Zugriff |
+| 5 Zahlungsrettung; Abo läuft ohne Unterbruch weiter | 21 | Ende-zu-Ende mit Test Clock |
+| 6 Pause für einen Monat, danach automatisch aktiv | 20 | Ende-zu-Ende mit Test Clock |
+| 7 Bezahlte Nachricht ohne Antwort wird erstattet | 24 | Integrationstest mit Testmodus-Erstattung |
+| 8 Brutto, Gebühren, Netto; Kontobuch je Zahlung null | 23 (Regel ab 2, Buchungen ab 18) | Datenbank-Constraint, Eigenschaftstests, Ende-zu-Ende |
+| 9 Erstattung entzieht Zugriff, bucht Creator-Anteil zurück | 22 | Ende-zu-Ende im Stripe-Testmodus |
+| 10 Doppelter Webhook bucht nicht doppelt | 18 | Integrationstest mit wiederholter Zustellung |
+| 11 Patreon-Import mit persönlichen Einladungen | 26 | Integrationstest mit Patreon-Testdaten |
+| 12 Eigene Domain mit Zertifikat innert 10 Min. | 17 | beschriebene, gemessene Prüfung mit Testdomain |
+| 13 Meldung in Warteschlange; Sperre sofort, im Audit | 14 | Integrations- und Ende-zu-Ende-Test |
+| 14 Vollständiger Export | 23 (Teil in 12) | Abgleich Export gegen Datenbank |
+| 15 Mandantentrennung je API-Route | 28 (Werkzeug ab 2, wächst je Abschnitt) | Testmatrix, Build bricht bei fehlender Route |
+| 16 Barrierefreiheit ohne kritischen Befund | 28 (Werkzeug ab 1, je Abschnitt) | axe über alle Seiten |
+
+## 5. Zuordnung der Stufe-1-Anforderungen
+
+| Bereich | IDs → Abschnitt |
+| --- | --- |
+| Creator-Seite | S-1 → 5 · S-2 → 17 · S-3, S-4 → 6 · S-5, S-6, S-7 → 11 |
+| Inhalte | I-1, I-2, I-4 → 8 · I-3 → 9 · I-5, I-7, I-8 → 10 · I-6 → 16 |
+| Erlösarten | E-1 → 7 und 20 · E-2 → 7 und 10 · E-3 → 8 und 19 · E-4, E-5 → 7 und 19 · E-6 → 7 und 19 · E-7 → 7 |
+| Verkaufseinstellungen | V-1 bis V-4, V-6 → 8 · V-5 → 6 und 9 · V-7 → 7 · V-8 → 23 |
+| Milchglas | M-1 bis M-9, M-12 → 9 · M-10 → 19 · M-11 → 9 und 11 |
+| Direktkontakt | D-1 bis D-4 → 24 |
+| Streaming | SW-1 → 25 |
+| Bindung | B-1 → 21 · B-2, B-3 → 20 |
+| Wachstum | W-1, W-2 → 26 · W-3 → 11, 19 und 23 |
+| Fans | F-1 → 3 · F-2, F-3 → 19 · F-4 → 15 · F-5 → 19 und 20 · F-6 → 10 · F-7 → 15 |
+| Studio | ST-1 → 5 · ST-2 → 12 und 23 · ST-3 → 23 · ST-4 → 12 · ST-5 → 18 und 23 · ST-6 → 12 und 23 |
+| Onboarding | ON-1 → 3 und 5 · ON-2 bis ON-9, ON-11 → 5 · ON-10 → 11 und 18 |
+| Mein Bereich | MB-1 bis MB-4, MB-7 → 6 · MB-5, MB-8 → 11 · MB-6 → 6 und 11 · MB-9 → 11 und 23 |
+| Studio-Navigation | SN-1 bis SN-3 → 12 |
+| Admin | A-1 → 18 und 27 · A-2, A-3, A-5, A-7, A-9, A-10 → 14 · A-4 → 14 und 27 · A-6, A-8 → 27 |
+
+Damit sind alle 99 Anforderungen mit der Stufe 1 einem Abschnitt zugeordnet.
+
+## 6. Qualität (PRD Abschnitt 12)
+
+| Merkmal | Wo gemessen | Wie |
+| --- | --- | --- |
+| LCP Creator-Seite < 2,5 s auf dem Handy | 9, 13, 28 | Lighthouse CI, Handy-Profil |
+| API p95 < 300 ms für Lesezugriffe | 12, 28 | k6 mit 10'000 Mitgliedern je Creator |
+| Verfügbarkeit 99,9 % | 28, 29 | Überwachung und Alarm; Messung im Betrieb |
+| Zugriff nach Kauf innert 5 s | 19, 20 | Zeitmessung im Ende-zu-Ende-Test |
+| WCAG 2.2 AA | jeder Abschnitt mit Oberfläche, 28 | axe plus Tastatur- und Screenreader-Prüfung |
+| Browser: die zwei neuesten Versionen von Safari, Chrome, Firefox, Edge | jeder Abschnitt, 28 | Playwright mit drei Engines; echtes Safari und Edge in 28 |
+| Last 10'000 Mitglieder je Creator | 12, 28 | Testdaten und k6. Die 1'000 Live-Zuschauer gehören zu Live in Stufe 3 |
+| Abdeckung ≥ 90 % für Zahlung und Zugriff | 2, 18 bis 24 | v8-Abdeckung, im CI erzwungen |
+| Überwachung | 1 (Logs), 28 (Alarme) | Fehlererfassung nach F-21 |
+
+---
+
+## 7. Was ich von Alexander brauche
+
+| Was | Wofür | Bis wann |
+| --- | --- | --- |
+| Ja zum Plan und Antworten auf `docs/OFFENE-FRAGEN.md` | Start von Abschnitt 1 | jetzt |
+| **Stripe-Testzugang:** Konto mit Connect als Plattform, TWINT und SEPA im Testmodus aktiv, Testschlüssel über den sicheren Weg der Umgebung (nie im Chat, nie im Repository), Freigabe von `api.stripe.com` im Netzwerk dieser Umgebung (F-26) | Abschnitte 18 bis 24 | HALT B |
+| **E-Mail-Dienst** (F-18) | echter Versand; lokal reicht Mailpit | spätestens HALT C |
+| **Railway-Zugang** und Zustimmung | Abschnitt 29 | HALT C, nicht vorher |
+| **Cloudflare** mit Zone für die Domain und Cloudflare for SaaS; Domain (F-23) | Abschnitt 17 | sobald entschieden |
+| **Apple- und Google-Anmeldung** (F-24) | echter Test in Abschnitt 3 | vor Abschnitt 28 |
+| **Patreon-API-Client und Testkonto** (F-25) | Abschnitt 26 | vor Abschnitt 26 |
+| **Video-Dienst** (F-22) | Abschnitt 16 | sobald entschieden |
+| **Dienst für die Inhaltsprüfung** (F-20), **Fehlererfassung** und Alarmempfänger (F-21) | Abschnitte 14 und 28 | vor diesen Abschnitten |
+| **Rechte an Bildern und Audio** der Startseite (F-01) | Abschnitt 13 | vor Abschnitt 13 |
+| **Rechtstexte und Impressum** (F-17) | TWINT verlangt ein Impressum; Livegang | vor HALT C |
+
+Hinweis zum Tor «Vor Stufe 1» (PRD Abschnitt 13): Stripe-Freigabe, Rechtsform und Steuerrolle sind für den Livegang nötig, nicht für den Bau. Gebaut wird gegen den Testmodus.
+
+---
+
+## 8. Vorausschau Stufen 2 bis 4
+
+Diese Stufen werden erst nach der Abnahme von Stufe 1 genau geplant. Damit sie nichts umbauen müssen, gilt schon in Stufe 1:
+
+- **Zugriffsrechte:** `entitlements` kennt alle Ressourcen- und Quelltypen der PRD (tier, post, product, course, live_event, pass; subscription, order, gift, loyalty, manual). Zeitpass, Geschenke, Treue und Kurse brauchen keine neue Prüfung.
+- **Zugangsregeln je Beitrag:** Sie sind eine eigene Tabelle mit mehreren Regeln je Beitrag. Mitgliederpreis (V-9), Zeitregeln (V-10), Mengen (V-11) und Miete (V-12) kommen als neue Regelarten dazu.
+- **Preise:** Sie sind eigene, versionierte Einträge mit Währung. Probezeit, Rabattcodes, Aktionen und Bundles (E-8 bis E-10) hängen sich daran.
+- **Kontobuch:** Es bucht auf beliebig viele Empfänger. Splits und Mitwirkende (P-1 bis P-3) brauchen keinen Umbau.
+- **Team:** `creator_members` hat von Anfang an Rollen; Team-Rollen (ST-9) schalten nur weitere frei.
+- **Zahlungsanbieter:** Er liegt hinter einer Schnittstelle. Der In-App-Kauf der iOS-App (F-9) wird als weitere Quelle von Berechtigungen angebunden.
+- **Echtzeit:** Die WebSocket-Schicht ist allgemein nach Kanälen aufgebaut, für Community (C-1 bis C-5), Forum (FO-*), Live-Chat (L-4) und Overlays (SW-2, SW-3).
+- **Abschnittstypen der Seite:** Sie sind erweiterbar (Forum, Kurse, Live, Termine).
+- **Milchglas:** Die Darstellung ist ein eigenes Bauteil und lässt sich im Forum wiederverwenden (M-13).
+- **API:** Sie ist von Anfang an in OpenAPI beschrieben und damit bereit für die öffentliche API (ST-10).
+- **Inhalte:** Übersetzbare Inhalte erhalten später eine Sprachvariante, ohne dass bestehende Daten umgebaut werden (S-8).
+
+| Stufe | Grober Inhalt |
+| --- | --- |
+| 2 | Mehrsprachige Seiten, Kauf-Buttons, Podcast-Feed, Leak-Schutz, Zeitpass, Bundles, Probezeit, Rabattcodes, Geschenke, V-9 bis V-14, Rundnachrichten, Wünsche, 1:1-Calls, Twitch, YouTube und Kick (SA-1 bis SA-5), Overlays, Community-Kanäle, Forum, Rückgewinnung, Treue, Willkommensablauf, Fan-Empfehlungen, Aktionsseiten, Web-App mit Push, Kohorten, Automationen, Team, Studio-Suche, Checklistenpunkt «Kanal verknüpfen» |
+| 3 | Kurse, Live mit Tickets und Bühne, Gruppen-Sessions, Simulcast, Clips, Archiv, Abonnenten-Abgleich, Finanzierungsziel, Splits und Kooperationen, Fragerunde, Foren-Wiki und Foren-Auswertung, native iOS-App |
+| 4 | Automatische Untertitel, Lizenzen mit Plätzen, Aufgaben und Kohorten in Kursen, Sponsoring (SP-1 bis SP-4), öffentliche API mit Webhooks, Preis- und Vorschau-Experimente |
