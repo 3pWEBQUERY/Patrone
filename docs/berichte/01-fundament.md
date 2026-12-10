@@ -92,7 +92,8 @@
   5. Build
   6. Prüfung, dass `/bauteile` in Produktion 404 liefert
   7. Playwright mit Chromium, Firefox und WebKit bei 390 und 1440 px
-- Der erste Lauf geschieht mit diesem Commit. Das Ergebnis melde ich dir in der Nachricht zu HALT A.
+- **Erster Lauf (Commit `31921ed`):** Alle Schritte grün bis auf die Ende-zu-Ende-Tests. Dort bestanden 76, fehlgeschlagen 2. Es ist derselbe Test in Firefox bei 390 und 1440 px, siehe unten.
+- **Zweiter Lauf** mit dem korrigierten Test: Das Ergebnis steht am Ende dieses Berichts.
 
 ## Tests und Ergebnisse
 
@@ -115,7 +116,11 @@ Alle lokal ausgeführt am 10.12.2026.
 
 **Während der Arbeit fehlgeschlagen und behoben:**
 - Ein Schaltflächen-Test erwartete eine Klasse für die Grundgrösse, die es nicht gibt. Der Test war falsch.
-- Ein Playwright-Test verlangte, dass Tab den Fokus im Dialog im Kreis führt. Native Dialoge lassen den Fokus nach dem letzten Element kurz in die Browserleiste, nie aber auf die gesperrte Seite. Der Test prüft jetzt genau das.
+- Ein Playwright-Test verlangte, dass Tab den Fokus im Dialog im Kreis führt. Native Dialoge lassen den Fokus nach dem letzten Element in die Browserleiste, nie aber auf die gesperrte Seite. Der Test prüft jetzt genau das.
+- **Im CI fehlgeschlagen, in Firefox (390 und 1440 px):**
+  - Der Test erwartete, dass Tab nach der Browserleiste wieder zum Schliessen-Knopf im Dialog zurückkehrt. Chromium macht das, Firefox lässt den Fokus in der Browserleiste.
+  - Die Zusage, die zählt, hält in beiden: Der Fokus erreicht nie die Seite hinter dem Dialog.
+  - Der Test prüft jetzt diese Zusage. Dazu prüft er, dass Shift+Tab von der Hauptschaltfläche zum Schliessen-Knopf führt, was in allen Browsern gilt.
 
 ## Vergleich mit den Vorlagen
 
@@ -215,7 +220,6 @@ Die Vorlage zeigt Chips und Badges in der Mitgliederliste des Studios, mit ihren
   - Unbekannte Adressen zeigen die Standardseite von Next.js.
 - **F-27:** Die englischen Texte sind von mir übersetzt und noch ungeprüft.
 - **Startseite:** `/` antwortet noch mit 404. Sie kommt mit Abschnitt 13.
-- **CI:** Das Ergebnis des ersten Laufs steht noch aus (siehe oben).
 
 ## So siehst du es dir selbst an
 
@@ -240,3 +244,8 @@ pnpm --filter @aera/web dev
 ```
 
 Die Bauteil-Übersicht liegt unter http://localhost:3000/bauteile.
+
+## CI-Ergebnis
+
+- **Lauf 1 (`31921ed`):** 76 bestanden, 2 fehlgeschlagen (Firefox, Fokustest des Dialogs). Alle anderen Schritte grün.
+- **Lauf 2:** wird mit dem korrigierten Test nachgetragen.

@@ -54,23 +54,29 @@ test.describe('component overview', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Jetzt veröffentlichen' })).toBeFocused();
     await expect(dialog).toContainText('für alle sichtbar');
-    // The page behind a modal dialog is inert: Tab cycles through the dialog and may
-    // pass the browser's own controls (activeElement is then <body>), never the page.
-    const visited = new Set<string>();
-    for (let i = 0; i < 8; i += 1) {
-      await page.keyboard.press('Tab');
-      const where = await dialog.evaluate((element) => {
+    // The page behind a modal dialog is inert. Tab moves through the dialog and may
+    // then pass to the browser's own controls (Chromium cycles back into the dialog,
+    // Firefox stays there), but it never reaches the page.
+    const focusWhere = () =>
+      dialog.evaluate((element) => {
         const active = document.activeElement;
         if (!active || active === document.body) return 'browser';
         return element.contains(active)
           ? `dialog:${active.textContent || active.getAttribute('aria-label')}`
           : 'page';
       });
+    const visited = new Set<string>();
+    for (let i = 0; i < 6; i += 1) {
+      await page.keyboard.press('Tab');
+      const where = await focusWhere();
       expect(where).not.toBe('page');
       visited.add(where);
     }
-    expect(visited).toContain('dialog:Schliessen');
     expect(visited).toContain('dialog:Noch nicht');
+    // Backwards from the main action reaches the close button inside the dialog.
+    await dialog.getByRole('button', { name: 'Jetzt veröffentlichen' }).focus();
+    await page.keyboard.press('Shift+Tab');
+    expect(await focusWhere()).toBe('dialog:Schliessen');
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(trigger).toBeFocused();
