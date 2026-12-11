@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 11: Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen
 
 **Datum:** 11.12.2026
-**Stand:** gebaut und lokal geprüft; der CI-Lauf folgt mit dem Commit. Kein Haltepunkt; weiter mit Abschnitt 12.
+**Stand:** gebaut, lokal geprüft und in der CI grün (Lauf 48843830170 auf `19ff813`). Kein Haltepunkt; weiter mit Abschnitt 12.
 
 Gebaut gegen PRD MB-5, MB-6, MB-8, MB-9, ON-10, S-5, S-6, S-7 und M-11. Die Vorlage «Mein Bereich» zeigt Checkliste, Dialog «Seite veröffentlichen?» und Übersicht nach dem Livegang. Die Link-Seite, der Dialog «Suchmaschinen» und der Dialog zur Zustimmung sind nach F-06 aus Bauteilen der Vorlagen abgeleitet.
 
@@ -217,7 +217,7 @@ axe in der Checkliste, im Dialog «Seite veröffentlichen?» mit Hinweis auf den
 - **Danach «Mein Bereich» allein:** 20 von 20 bestanden.
 - **«Veröffentlichen»:** 4 von 4 bestanden (zwei Tests, je zwei Breiten). «Sammlungen und Suche» mit der Markierung als langsam ebenfalls 4 von 4.
 
-Das Ergebnis der CI mit Firefox und WebKit folgt als Nachtrag.
+**CI** (Lauf 48843830170 auf `19ff813`): Job «Lint, types, tests» erfolgreich, mit Formatierung, Lint, Typprüfung, Unit- und Integrationstests, Build, Start der gebauten Dienste und den Ende-zu-Ende-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px.
 
 ## Ansichten im Browser (390 und 1440 px)
 
