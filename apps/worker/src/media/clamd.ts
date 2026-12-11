@@ -71,11 +71,18 @@ export function scanFile(file: string, options: ClamdOptions): Promise<ScanResul
         ),
       );
 
+    // clamd may answer and close before it has the whole file, for example
+    // past its size limit. Writing then fails, but its answer says why: once
+    // an answer is there, the close that always follows an error reads it.
+    const failUnlessAnswered = (error: unknown) => {
+      if (replies.length === 0) fail(error);
+    };
+
     const socket = createConnection({ host: options.host, port: options.port });
     const timer = setTimeout(() => fail(new ScanError('virus scan timed out')), options.timeoutMs);
 
     socket.on('data', (chunk: Buffer) => replies.push(chunk));
-    socket.on('error', fail);
+    socket.on('error', failUnlessAnswered);
     socket.on('close', () => {
       try {
         const result = parseReply(Buffer.concat(replies).toString('utf8'));
@@ -91,7 +98,7 @@ export function scanFile(file: string, options: ClamdOptions): Promise<ScanResul
           await write(socket, frame(chunk as Buffer));
         }
         await write(socket, Buffer.alloc(4));
-      })().catch(fail);
+      })().catch(failUnlessAnswered);
     });
   });
 }

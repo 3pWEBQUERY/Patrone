@@ -117,6 +117,19 @@ describe('scanning a file', () => {
     await expect(scanFile(file, refusing)).rejects.toThrow(/unexpected answer from clamd/);
   });
 
+  it('reads the answer even when clamd closes before it has the whole file', async () => {
+    // Real clamd does this past its size limit; the client is still writing.
+    const refusing = await standIn((socket) => {
+      socket.end('INSTREAM size limit exceeded. ERROR\0');
+    });
+    const file = await tempFile('big.pdf', Buffer.concat([pdf(), Buffer.alloc(256 * 1024)]));
+    for (let round = 0; round < 20; round += 1) {
+      await expect(scanFile(file, refusing)).rejects.toThrow(
+        /unexpected answer from clamd: INSTREAM size limit exceeded/,
+      );
+    }
+  });
+
   it('fails when the file cannot be read', async () => {
     const silent = await standIn(() => {});
     await expect(scanFile(join(tmpdir(), 'aera-gibt-es-nicht.pdf'), silent)).rejects.toThrow(
