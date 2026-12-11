@@ -48,6 +48,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-36 | Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen | nichts (Vorschlag gebaut, einstellbar) | vor 7 | offen |
 | F-37 | Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen» | nichts (Vorschlag gebaut) | vor 11 | offen |
 | F-38 | Design der Seite: Schrift, Logo, dunkler Modus | Teil von 6 (S-4 ausser Farbe) | vor 11 | offen |
+| F-39 | Woher Aera das Land für die Währung kennt (Creator und Fans) | automatische Wahl der Währung in 7 | vor 19 | offen |
+| F-40 | Trinkgeld-Beträge in EUR und USD | Trinkgeld in EUR und USD (19) | vor 19 | offen |
+| F-41 | Wie Fans der kostenlosen Follower-Stufe beitreten | Beitreten und Austreten bei der Follower-Stufe (E-2) | vor 10 | offen |
 
 ---
 
@@ -290,6 +293,56 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Alle drei Felder kommen hinter «Weitere Einstellungen» im Farbmenü und im Studio unter «Einstellungen» (Abschnitt 12).
 - **Bis zur Antwort:** Abschnitt 6 baut die Farbe nach der Vorlage. Schrift, Logo und dunkler Modus folgen mit der Antwort.
 - **Blockiert:** Teil von Abschnitt 6 (S-4 ausser Farbe). Gebraucht vor Abschnitt 11, weil das Design vor dem Veröffentlichen fertig sein soll.
+- **Antwort:** offen
+
+### F-39 Woher Aera das Land für die Währung kennt (Creator und Fans)
+- **Frage:** Woran erkennt Aera das Land eines Creators und das Land eines Fans?
+- **Hintergrund:**
+  - Nach F-10 ist die Hauptwährung eines Creators zuerst CHF für die Schweiz und sonst EUR, und Fans sehen die Währung ihres Landes.
+  - Wie das Land festgestellt wird, sagen weder PRD, Vorlage noch F-10.
+  - Das Konto kennt kein Land. Stripe kennt das Land des Creators erst mit der Auszahlung (Abschnitt 18).
+  - Eine Ortung über die IP-Adresse bräuchte die Datenbank eines Drittanbieters (Lizenz, Auftragsbearbeitung).
+  - Die Sprache des Browsers kennt oft eine Region (`de-CH`, `de-DE`, `en-US`), aber nicht immer, und sie sagt nicht sicher, wo jemand wohnt.
+  - Das Onboarding bietet das erste Angebot in CHF an, wie die Vorlage.
+- **Vorschlag:**
+  - **Creator:**
+    - Die Hauptwährung ist zuerst CHF, wie im Onboarding der Vorlage. Der Creator ändert sie bei den Angeboten unter «Weitere Einstellungen» und später im Studio.
+    - Mit der Auszahlung (Abschnitt 18) schlägt Aera die Währung des Stripe-Landes vor, wenn sie abweicht. Aera stellt sie nicht selbst um.
+  - **Fans:**
+    - Aera nimmt die Region der Browsersprache: Schweiz und Liechtenstein CHF, Euroraum EUR, USA USD. Ohne Region oder bei einem anderen Land gilt die Hauptwährung des Creators.
+    - Ein Umschalter auf der Seite ändert die Währung; die Wahl merkt sich ein Cookie.
+- **Bis zur Antwort:**
+  - Die Hauptwährung ist CHF und vom Creator änderbar.
+  - Fans sehen die Hauptwährung des Creators und können umstellen.
+  - Gebaut wird nur, was F-10 entscheidet, ohne automatische Wahl des Landes.
+- **Blockiert:** nur die automatische Wahl in Abschnitt 7. Gebraucht vor Abschnitt 19 (Checkout).
+- **Antwort:** offen
+
+### F-40 Trinkgeld-Beträge in EUR und USD
+- **Frage:** Welche Beträge sehen Fans beim Trinkgeld, wenn sie in EUR oder USD zahlen?
+- **Hintergrund:**
+  - Die Vorlage hat drei Sets in CHF (3, 5, 10; 5, 10, 20; 10, 25, 50) und den eigenen Betrag.
+  - F-10 regelt Preise je Währung mit Umrechnungsvorschlag. Trinkgeld-Sets sind aber Vorschläge in runden Zahlen. Umgerechnet würden daraus Beträge wie EUR 3.18.
+- **Vorschlag:** Ein Set gilt mit denselben Zahlen in jeder Währung (CHF 3, 5, 10 oder EUR 3, 5, 10 oder USD 3, 5, 10). Der eigene Betrag bleibt immer möglich.
+- **Bis zur Antwort:** Trinkgeld-Beträge stehen in der Hauptwährung des Creators.
+- **Blockiert:** Trinkgeld in EUR und USD (Abschnitt 19). Gebraucht vor Abschnitt 19.
+- **Antwort:** offen
+
+### F-41 Wie Fans der kostenlosen Follower-Stufe beitreten
+- **Frage:** Wie wird ein Fan Follower, und wie hört er wieder auf?
+- **Hintergrund:**
+  - PRD E-2 verlangt eine «kostenlose Follower-Stufe als E-Mail-Liste». Wie ein Fan beitritt, sagt die PRD nicht.
+  - Die Vorlage «Mein Bereich» kennt keine kostenlose Stufe. Die Startseite zeigt in ihrer Mitgliedschaftsvorschau eine Stufe «Freier Zugang» mit «Kostenlos». Einen Ablauf zum Beitreten zeigt keine Vorlage.
+  - Jede Stufe in der Fan-Ansicht hat «Mitglied werden». Für bezahlte Stufen führt das ab Abschnitt 19 in den Checkout, der auch Gäste mit E-Mail kennt (F-14).
+  - «Als E-Mail-Liste» heisst, dass Follower Beiträge per E-Mail bekommen (I-8, Abschnitt 10). Für Werbe-E-Mails braucht es in der Schweiz (UWG Art. 3 Abs. 1 lit. o) und in der EU eine Einwilligung. Ob dafür eine Bestätigung per E-Mail (Double-Opt-in) nötig ist, ist eine Rechtsfrage.
+  - Das Zugriffsrecht (`entitlements`) kennt die Herkünfte Abo, Bestellung, Geschenk, Treue und manuell, aber noch keine für Follower.
+- **Vorschlag:**
+  - Angemeldete Fans treten mit «Mitglied werden» auf der kostenlosen Stufe sofort bei. Wer nicht angemeldet ist, gibt seine E-Mail ein und bestätigt über den Link aus der E-Mail; dabei entsteht ein Konto wie bei der Anmeldung (Abschnitt 3).
+  - Das Zugriffsrecht bekommt die neue Herkunft «Follow».
+  - Austreten geht mit einem Klick auf der Seite, über den Abmeldelink jeder Beitrags-E-Mail und im Fan-Bereich (Abschnitt 15).
+  - Gebaut wird das mit den Beitrags-E-Mails in Abschnitt 10.
+- **Bis zur Antwort:** Creator legen die kostenlose Stufe an und pflegen sie (Abschnitt 7). Fans sehen sie mit «Kostenlos», der Knopf «Mitglied werden» ist wie bei den bezahlten Stufen deaktiviert.
+- **Blockiert:** Beitreten und Austreten bei der Follower-Stufe. Gebraucht vor Abschnitt 10.
 - **Antwort:** offen
 
 ## Zugänge und Dienste

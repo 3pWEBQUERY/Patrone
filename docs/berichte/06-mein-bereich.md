@@ -128,7 +128,7 @@ Dazu kommt axe in «Mein Bereich», in der Fan-Ansicht, auf der öffentlichen Se
   - Firefox und WebKit laufen in CI.
   - Test 8 läuft nur in Chromium. Nur Chromium löst jeden Namen unter `localhost` selbst auf; Firefox und WebKit bräuchten für jede neue Adresse einen Eintrag in `/etc/hosts`.
 - **Weitere Prüfungen:** Formatierung, Lint und Typen sind sauber. `pnpm build` war erfolgreich, mit dem Proxy und den Routen `/mein-bereich` und `/seite/[adresse]`.
-- **CI:** wird nach dem Push nachgetragen.
+- **CI, Lauf zum Commit `d396ee4`: bestanden.** Formatierung, Lint, Typen, alle Tests mit Abdeckung, Build und die Ende-zu-Ende-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px: 214 bestanden, keiner erst bei der Wiederholung. 8 sind übersprungen: wie bisher die Anmeldung mit Passkey ausserhalb von Chromium (4) und neu «shows the draft only to its team» ausserhalb von Chromium (4), weil nur Chromium jeden Namen unter `localhost` selbst auflöst und die anderen Browser für die Adresse der Seite einen Eintrag in `/etc/hosts` bräuchten.
 
 ## Ansichten im Browser (390 und 1440 px)
 
