@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { loadPlatformConfig } from '@aera/config';
 import type { OnboardingState } from '../components/onboarding/model';
+import type { PageEditorView, PublicPageView } from '../components/page/model';
 import {
   CONFIRM_PATH,
   SIGN_IN_PATH,
@@ -15,13 +16,17 @@ import {
 let apiOrigin: string | undefined;
 
 /** Asks the API on the server side, with the cookies of the browser's request. */
-async function fromApi<T>(path: string): Promise<T> {
+async function askApi(path: string): Promise<Response> {
   apiOrigin ??= loadPlatformConfig().apiOrigin;
   const cookie = (await cookies()).toString();
-  const response = await fetch(new URL(path, apiOrigin), {
+  return fetch(new URL(path, apiOrigin), {
     headers: cookie === '' ? {} : { cookie },
     cache: 'no-store',
   });
+}
+
+async function fromApi<T>(path: string): Promise<T> {
+  const response = await askApi(path);
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);
   return (await response.json()) as T;
 }
@@ -45,6 +50,23 @@ export function getSessions(): Promise<SessionList> {
 /** Where the onboarding of the signed-in person stands (GET /v1/onboarding). */
 export function getOnboarding(): Promise<OnboardingState> {
   return fromApi<OnboardingState>('/v1/onboarding');
+}
+
+/** The page as its team edits it in «Mein Bereich». */
+export function getPageEditor(creatorId: string): Promise<PageEditorView> {
+  return fromApi<PageEditorView>(`/v1/creators/${encodeURIComponent(creatorId)}/page`);
+}
+
+/**
+ * The page at an address as the person asking may see it; null where the
+ * API has none for them (no such page, or a draft of someone else's).
+ */
+export async function getPublicPage(address: string): Promise<PublicPageView | null> {
+  const path = `/v1/pages/${encodeURIComponent(address)}`;
+  const response = await askApi(path);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+  return (await response.json()) as PublicPageView;
 }
 
 /**

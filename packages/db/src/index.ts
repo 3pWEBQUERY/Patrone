@@ -60,6 +60,13 @@ export {
   type OnboardingFunnel,
   type PersonalDetails,
 } from './onboarding.js';
+export {
+  createPages,
+  readSectionOrder,
+  saveSectionLayout,
+  type Pages,
+  type SectionLayout,
+} from './pages.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
 export { purgeTrash, SOFT_DELETE_TABLES, type PurgeOptions, type PurgeResult } from './trash.js';
 export {

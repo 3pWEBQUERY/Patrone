@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest';
+import {
+  absentSections,
+  callsOf,
+  clip,
+  coverSources,
+  editorCalls,
+  fanCalls,
+  lengthOf,
+  oneLine,
+  pageHost,
+  paragraphsOf,
+  tabsOf,
+  type PageEditorView,
+  type PublicPageView,
+} from './model';
+
+const editor: PageEditorView = {
+  creatorId: 'c1',
+  address: 'mira',
+  status: 'draft',
+  name: 'Mira',
+  tagline: '',
+  about: '',
+  accentColor: '#ffb38c',
+  avatar: null,
+  cover: null,
+  types: ['music'],
+  sections: ['about', 'posts', 'shop', 'tips'],
+  tiers: [],
+  tips: { amounts: [300, 500, 1000], currency: 'CHF', tipSet: '3-5-10' },
+  settings: { domain: 'aera.localhost', pictureMaxBytes: 1 },
+};
+
+const fan: PublicPageView = {
+  creatorId: 'c1',
+  address: 'mira',
+  status: 'draft',
+  name: 'Mira',
+  tagline: '',
+  accentColor: '#ffb38c',
+  avatar: null,
+  cover: null,
+  types: ['music'],
+  sections: [],
+};
+
+describe('sections', () => {
+  it('offers the sections that are not on the page, without «Über mich»', () => {
+    expect(absentSections(['about', 'posts', 'tips'])).toEqual([
+      'membership',
+      'shop',
+      'courses',
+      'forum',
+    ]);
+    expect(absentSections(['tips'])).not.toContain('about');
+  });
+
+  it('makes tabs of the sections with a name in the navigation, in page order', () => {
+    expect(tabsOf(['about', 'shop', 'tips', 'membership', 'posts'])).toEqual([
+      'shop',
+      'membership',
+      'posts',
+    ]);
+  });
+});
+
+describe('calls below the name', () => {
+  it('puts «Mitglied werden» first and in colour', () => {
+    expect(callsOf({ membership: true, tips: true })).toEqual([
+      { section: 'membership', main: true },
+      { section: 'tips', main: false },
+    ]);
+    expect(callsOf({ membership: false, tips: true })).toEqual([{ section: 'tips', main: true }]);
+    expect(callsOf({ membership: false, tips: false })).toEqual([]);
+  });
+
+  it('asks for a tier in the editor and for a tier with a price on the page', () => {
+    expect(editorCalls(editor)).toEqual([{ section: 'tips', main: true }]);
+    const withTier = {
+      ...editor,
+      sections: [...editor.sections, 'membership' as const],
+      tiers: [{ id: 't', name: 'Mitglied', price: null }],
+    };
+    expect(editorCalls(withTier)[0]).toEqual({ section: 'membership', main: true });
+    expect(editorCalls({ ...withTier, sections: ['about'] })).toEqual([]);
+    expect(fanCalls(fan)).toEqual([]);
+    expect(
+      fanCalls({
+        ...fan,
+        sections: [
+          {
+            kind: 'membership',
+            tiers: [{ id: 't', name: 'M', price: { amount: 500, currency: 'CHF' } }],
+          },
+          { kind: 'tips', amounts: [300], currency: 'CHF' },
+        ],
+      }),
+    ).toEqual([
+      { section: 'membership', main: true },
+      { section: 'tips', main: false },
+    ]);
+  });
+});
+
+describe('texts', () => {
+  it('splits text into paragraphs at blank lines and keeps line breaks', () => {
+    expect(paragraphsOf('Eins\nzwei\n\n\nDrei  \n \n')).toEqual([['Eins', 'zwei'], ['Drei']]);
+    expect(paragraphsOf('  \n ')).toEqual([]);
+  });
+
+  it('counts and clips by characters as people see them', () => {
+    expect(lengthOf('Zoë 🎧')).toBe(5);
+    expect(clip('Zoë 🎧🎧', 5)).toBe('Zoë 🎧');
+    expect(clip('kurz', 10)).toBe('kurz');
+  });
+
+  it('makes one line of typed text', () => {
+    expect(oneLine('  Mira \n  Vale\t ')).toBe('Mira Vale');
+  });
+});
+
+describe('addresses and pictures', () => {
+  it('names the page host and both cover widths', () => {
+    expect(pageHost('mira', 'aera.localhost')).toBe('mira.aera.localhost');
+    expect(coverSources('c1', 'm1')).toEqual({
+      src: '/v1/creators/c1/media/m1/files/w900',
+      srcSet:
+        '/v1/creators/c1/media/m1/files/w900 900w, /v1/creators/c1/media/m1/files/w1800 1800w',
+    });
+  });
+});

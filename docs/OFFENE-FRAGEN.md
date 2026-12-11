@@ -47,6 +47,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-35 | Aufbewahrung abgelaufener Anmeldelinks und Sitzungen | nichts (7 Tage, einstellbar) | vor 29 | offen |
 | F-36 | Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen | nichts (Vorschlag gebaut, einstellbar) | vor 7 | offen |
 | F-37 | Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen» | nichts (Vorschlag gebaut) | vor 11 | offen |
+| F-38 | Design der Seite: Schrift, Logo, dunkler Modus | Teil von 6 (S-4 ausser Farbe) | vor 11 | offen |
 
 ---
 
@@ -273,6 +274,23 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Antwort:** offen
 
 ---
+
+### F-38 Design der Seite: Schrift, Logo, dunkler Modus
+- **Frage:** Welche Schriften, wo das Logo und wie der dunkle Modus? PRD S-4 verlangt für die Seite «Farben, Schrift, Logo, heller und dunkler Modus».
+- **Hintergrund:**
+  - Die Vorlage hat nur die Farbe: sechs Farben und eine eigene, als Palette am Titelbild.
+  - F-06 regelt, dass zusätzliche Felder hinter «Weitere Einstellungen» kommen und aus dem Stil der Vorlagen abgeleitet werden. Welche Schriften es gibt, wo ein Logo steht und welche Farben der dunkle Modus hat, sagt weder die PRD noch die Vorlage.
+  - **Schrift:** Im Projekt liegen nur Instrument Sans und Instrument Serif. Jede weitere Schrift braucht eine Lizenz, die das Einbetten auf fremden Seiten erlaubt.
+  - **Logo:** Die Seite hat schon ein Profilbild. Ein Logo könnte es ersetzen oder an die Stelle des Namens treten.
+  - **Dunkler Modus:** Die Vorlage trennt bewusst: «dark belongs to Aera, light is your page» (Kommentar zur Kopfleiste). Eine dunkle Seite stösst im Editor an die dunkle Kopfleiste.
+- **Vorschlag:**
+  - **Schrift:** zwei Paare zur Wahl, beide aus den Schriften im Projekt: «Klar» (Instrument Sans für alles, wie die Vorlage, Standard) und «Elegant» (Name und Überschriften in Instrument Serif kursiv, Text in Instrument Sans). Weitere Schriften erst mit geklärter Lizenz.
+  - **Logo:** ein Bild (PNG, WebP oder SVG ohne Skripte) steht im Kopf der Seite an Stelle des Namens. Der Name bleibt als Text für Screenreader und Suchmaschinen erhalten. Das Profilbild bleibt.
+  - **Dunkler Modus:** drei Einstellungen: «Hell» (Standard), «Dunkel» und «Wie das Gerät». Die dunklen Farben leite ich aus den Tokens der Vorlage ab (Fläche `#242333`, Text `#fbf7ef`, Linien aus `#383248`). Die Kopfleiste im Editor setzt sich mit einer hellen Linie ab. Die Farbe der Seite bleibt in beiden Modi gleich.
+  - Alle drei Felder kommen hinter «Weitere Einstellungen» im Farbmenü und im Studio unter «Einstellungen» (Abschnitt 12).
+- **Bis zur Antwort:** Abschnitt 6 baut die Farbe nach der Vorlage. Schrift, Logo und dunkler Modus folgen mit der Antwort.
+- **Blockiert:** Teil von Abschnitt 6 (S-4 ausser Farbe). Gebraucht vor Abschnitt 11, weil das Design vor dem Veröffentlichen fertig sein soll.
+- **Antwort:** offen
 
 ## Zugänge und Dienste
 

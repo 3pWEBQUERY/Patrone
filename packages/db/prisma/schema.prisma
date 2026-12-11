@@ -484,11 +484,15 @@ enum Area {
 }
 
 /// The page of a creator. Created as a draft with step 1 of the onboarding;
-/// section 6 adds the description and the sections, section 11 publishing.
+/// section 11 adds publishing.
 model Page {
   creatorId String   @id @map("creator_id") @db.Uuid
   /// 2 to 60 characters, trimmed (check constraint).
   name      String
+  /// One line under the name, up to 140 characters, trimmed (check constraint).
+  tagline   String   @default("")
+  /// «Über mich», up to 1200 characters (check constraint).
+  about     String   @default("")
   /// Profile and cover picture of the creator (trigger: same creator, right
   /// purpose). A file removed for good leaves the page without it.
   avatarId  String?  @map("avatar_id") @db.Uuid
@@ -496,13 +500,44 @@ model Page {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  avatar  Media?  @relation("PageAvatar", fields: [avatarId], references: [id], onDelete: SetNull, onUpdate: Restrict)
-  cover   Media?  @relation("PageCover", fields: [coverId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  creator  Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  avatar   Media?        @relation("PageAvatar", fields: [avatarId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  cover    Media?        @relation("PageCover", fields: [coverId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  sections PageSection[]
 
   @@index([avatarId])
   @@index([coverId])
   @@map("pages")
+}
+
+enum PageSectionKind {
+  about
+  membership
+  posts
+  shop
+  tips
+  courses
+  forum
+
+  @@map("page_section_kind")
+}
+
+/// The order of the sections of a page (S-3, MB-2): a row per section,
+/// written whole whenever the creator moves, hides or adds one. Whether a
+/// section is on the page follows the creator's areas; a hidden section keeps
+/// its row and its content. No rows: the default order of the template.
+model PageSection {
+  creatorId String          @map("creator_id") @db.Uuid
+  kind      PageSectionKind
+  /// 0 for the first section (check constraint: not negative).
+  position  Int
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  page Page @relation(fields: [creatorId], references: [creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([creatorId, kind])
+  @@unique([creatorId, position])
+  @@map("page_sections")
 }
 
 /// The look of a page (ON-5). Section 6 adds font, logo and light or dark.

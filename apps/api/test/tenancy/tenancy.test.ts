@@ -62,7 +62,7 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(20);
+    expect(world.markers).toHaveLength(22);
     expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.ledgerEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.entitlement.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
@@ -99,6 +99,22 @@ describe('tenant matrix (criterion 15)', () => {
       { status: 'ready', deletedAt: null },
     ]);
     expect(test.mediaJobs.queued).toEqual([]);
+  });
+
+  it('left A’s page as it was after all probes', async () => {
+    const page = await client.page.findUniqueOrThrow({
+      where: { creatorId: world.a.creatorId },
+      select: { name: true, tagline: true, about: true },
+    });
+    expect(page).toEqual({
+      name: world.a.pageName,
+      tagline: world.a.pageTagline,
+      about: world.a.pageAbout,
+    });
+    const theme = await client.theme.findUniqueOrThrow({ where: { creatorId: world.a.creatorId } });
+    expect(theme.accentColor).toBe('#6b4a7a');
+    expect(await client.pageSection.count({ where: { creatorId: world.a.creatorId } })).toBe(0);
+    expect(await client.tipSettings.count({ where: { creatorId: world.a.creatorId } })).toBe(0);
   });
 
   it('left creator A signed in and A’s link unused after all probes', async () => {

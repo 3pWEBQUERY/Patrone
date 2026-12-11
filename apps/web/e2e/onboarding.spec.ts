@@ -1,27 +1,11 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
+import { freshName, signUp } from './support/creator';
 import { pngPicture } from './support/image';
 import { consentLink, freshAddress, signInLink } from './support/mail';
 
 // The onboarding after the account is open (BAUPLAN section 5): step by step
 // as in the template, saved on the server, resumable on another device.
-
-/** Opens an account with a link and lands in step 1. */
-async function signUp(page: Page, label: string): Promise<string> {
-  const address = freshAddress(label);
-  await page.goto('/start');
-  await page.getByLabel('E-Mail').fill(address);
-  await page.getByRole('button', { name: 'Link senden' }).click();
-  await expect(page.getByText(`Wir haben dir einen Link an ${address} geschickt.`)).toBeVisible();
-  await page.goto(await signInLink(address));
-  await page.waitForURL(/\/start\/name$/);
-  return address;
-}
-
-/** A page name no other test uses; its address follows from it. */
-function freshName(): string {
-  return `Mara ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-}
 
 async function fillStepOne(page: Page, name: string, birth: [string, string, string]) {
   await page.getByLabel('Name', { exact: true }).fill(name);

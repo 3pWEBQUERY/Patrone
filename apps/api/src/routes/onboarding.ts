@@ -6,6 +6,7 @@ import { AddressInUseError, isUniqueViolation, type Database, type TenantDb } fr
 import {
   addressAlternatives,
   addressProblem,
+  areaChoices,
   AREAS,
   areasOn,
   canOpenStep,
@@ -322,7 +323,7 @@ export const onboardingRoutes: FastifyPluginAsyncZod<OnboardingRouteDeps> = asyn
 
     const picture = (media: { id: string; status: MediaStatus; deletedAt: Date | null } | null) =>
       media === null || media.deletedAt !== null ? null : { id: media.id, status: media.status };
-    const choices = choicesOf(creator.areasOn, creator.areasOff);
+    const choices = areaChoices(creator.areasOn, creator.areasOff);
     return {
       ...base,
       creator: {
@@ -797,7 +798,7 @@ export const onboardingRoutes: FastifyPluginAsyncZod<OnboardingRouteDeps> = asyn
         where: { id: opened.tenant.creatorId },
         select: { types: true },
       });
-      if (areasOn(creator.types, choicesOf(on, off), { minor: opened.minor }).length === 0) {
+      if (areasOn(creator.types, areaChoices(on, off), { minor: opened.minor }).length === 0) {
         throw unprocessable('no_area', 'Switch on at least one area');
       }
       await opened.tenant.creator.update({
@@ -995,13 +996,6 @@ export const onboardingRoutes: FastifyPluginAsyncZod<OnboardingRouteDeps> = asyn
     },
   );
 };
-
-function choicesOf(on: readonly Area[], off: readonly Area[]): Partial<Record<Area, boolean>> {
-  return {
-    ...Object.fromEntries(off.map((area) => [area, false])),
-    ...Object.fromEntries(on.map((area) => [area, true])),
-  };
-}
 
 function sorted(areas: readonly Area[]): Area[] {
   return AREAS.filter((area) => areas.includes(area));

@@ -288,7 +288,9 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Entwürfe sind für andere unsichtbar.
   - Ende-zu-Ende; axe; Fotos gegen die Vorlage.
 - **Hängt ab von:** 5; F-05, F-06.
-- **Stand:** offen
+- **Stand:** erledigt am 11.12.2026, Bericht `docs/berichte/06-mein-bereich.md`.
+  - **Neu dazugekommen:** die Tabelle `page_sections` (nur die Reihenfolge; ob ein Abschnitt auf der Seite steht, sagen die Bereiche), `pages.tagline` und `pages.about`, die Routen unter `/v1/creators/:creatorId/page` und `GET /v1/pages/:adresse`, die Host-Erkennung im Proxy des Webs und die Route `/seite/[adresse]`.
+  - **Offen daraus:** F-38 (Schrift, Logo, dunkler Modus; gebaut ist die Farbe), F-05 (FAQ und Termine), F-32 (Speicheranzeige). Die Auswahl «Ansehen als» (V-5) kommt mit Abschnitt 9, die Checkliste rechts (MB-6) mit Abschnitt 11.
 
 ### 7. Angebote ohne Zahlung
 - **Ziel:** Stufen, Follower, Produkte und Trinkgeld lassen sich anlegen, pflegen und anzeigen. Kaufen kommt mit Abschnitt 19 dazu.
@@ -312,6 +314,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Fans sehen die Währung ihres Landes und können sie umstellen.
   - Die Felder, die über die Vorlage hinausgehen, regelt F-06.
   - Resolver für `canAccess` für Stufen und Produkte.
+  - **Aus Abschnitt 6:** In «Mein Bereich» werden «Stufe bearbeiten», «Stufe hinzufügen», «Produkt anlegen» und die Einträge Stufe und Produkt im Menü «Erstellen» bedienbar; bis dahin sind sie deaktiviert. Der Shop zeigt Fans Produkte, sobald es welche gibt (`isVisibleForFans`).
 - **Tests:**
   - Preisregeln: Grenzen, Rundung, Währungen.
   - Versionierung der Preise.
@@ -335,6 +338,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Regel aus dem Prototyp: Wird die letzte Stufe gelöscht, werden Beiträge für Mitglieder wieder zum Entwurf.
   - Der vollständige Editor geht über die Vorlage hinaus (F-06).
   - Resolver für `canAccess` für Beiträge; ihre Zugangsregeln kommen aus post_access_rules.
+  - **Aus Abschnitt 6:** «Beitrag schreiben» im Leerzustand und der Eintrag Beitrag im Menü «Erstellen» werden bedienbar.
 - **Tests:**
   - Zugangsregeln über `canAccess` als Entscheidungstabelle.
   - Zeitplanung mit gefälschter Uhr.
@@ -405,6 +409,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Suchmaschinen:** eigene Titel und Beschreibungen, strukturierte Daten, Sitemap je Creator, Vorschaubilder.
   - **Hinweis «Erstellt mit Aera»** im Seitenfuss, im Pro-Tarif abschaltbar (F-12).
   - **Kurzlinks und UTM:** Erfassung der Herkunft.
+  - **Aus Abschnitt 6:**
+    - Die Checkliste steht rechts vom Sheet wie in der Vorlage; bis dahin steht das Sheet in der Mitte.
+    - `GET /v1/pages/:adresse` und die Seite unter der Subdomain zeigen eine veröffentlichte Seite allen; nur ein Entwurf bleibt beim Team.
+    - `noindex` gilt dann nur noch für Entwürfe.
+    - Der Status in der Kopfleiste folgt dem Stand der Seite.
   - **Der Punkt «Auszahlung einrichten»:** Er wird mit Abschnitt 18 bedienbar. Bis dahin lassen sich nur Seiten ohne bezahlte Angebote von volljährigen Creatorn veröffentlichen, und die Seite sagt das so.
 - **Tests:**
   - Logik der Checkliste als Tabelle (minderjährig, mit und ohne Bezahltes, ohne Beiträge).
@@ -767,7 +776,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
 | Fans | F-1 → 3 · F-2, F-3 → 19 · F-4 → 15 · F-5 → 19 und 20 · F-6 → 10 · F-7 → 15 |
 | Studio | ST-1 → 5 · ST-2 → 12 und 23 · ST-3 → 23 · ST-4 → 12 · ST-5 → 18 und 23 · ST-6 → 12 und 23 |
 | Onboarding | ON-1 → 3 und 5 · ON-2 bis ON-9, ON-11 → 5 · ON-10 → 11 und 18 |
-| Mein Bereich | MB-1 bis MB-4, MB-7 → 6 · MB-5, MB-8 → 11 · MB-6 → 6 und 11 · MB-9 → 11 und 23 |
+| Mein Bereich | MB-1 bis MB-4, MB-7 → 6 · MB-5, MB-6, MB-8 → 11 (MB-6 aus 6 verschoben, mit der Checkliste) · MB-9 → 11 und 23 |
 | Studio-Navigation | SN-1 bis SN-3 → 12 |
 | Admin | A-1 → 18 und 27 · A-2, A-3, A-5, A-7, A-9, A-10 → 14 · A-4 → 14 und 27 · A-6, A-8 → 27 |
 

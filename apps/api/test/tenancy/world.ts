@@ -18,6 +18,9 @@ export interface World {
     readonly tierId: string;
     readonly tierName: string;
     readonly pageName: string;
+    /** Description and «Über mich» of A's page, a draft only A's team sees. */
+    readonly pageTagline: string;
+    readonly pageAbout: string;
     /** The request for consent of A's guardian, and whom it asks. */
     readonly consentId: string;
     readonly guardianName: string;
@@ -61,6 +64,13 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   });
   const creatorA = await client.creator.findUniqueOrThrow({ where: { id: creatorAId } });
   const tenantA = db.forCreator(creatorA.id);
+  const page = await tenantA.page.update({
+    where: { creatorId: creatorA.id },
+    data: {
+      tagline: 'Geheimrezepte-Kurzbeschreibung-A',
+      about: 'Über-mich-Geheimtext-von-A',
+    },
+  });
   const tier = await tenantA.tier.create({
     data: { creatorId: creatorA.id, name: 'Geheimbund-Stufe-A', position: 0 },
   });
@@ -209,6 +219,8 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     tierId,
     tierName: tier.name,
     pageName: 'Geheime Küche von A',
+    pageTagline: page.tagline,
+    pageAbout: page.about,
     consentId: consent.id,
     guardianName: consent.guardianName,
     guardianEmail: consent.guardianEmail,

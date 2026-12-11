@@ -1,0 +1,235 @@
+import {
+  CREATOR_TYPES,
+  formatMoney,
+  initialsOf,
+  money,
+  readableOn,
+  type CreatorType,
+  type PageSection,
+} from '@aera/domain';
+import { Bars } from '@aera/ui';
+import { useLocale, useTranslations } from 'next-intl';
+import type { CSSProperties, ReactNode } from 'react';
+import {
+  avatarSource,
+  coverSources,
+  fanCalls,
+  paragraphsOf,
+  sectionAnchor,
+  tabsOf,
+  type Call,
+  type FanSection,
+  type Price,
+  type PublicPageView,
+} from './model';
+import styles from './Page.module.css';
+
+/**
+ * The page as fans see it (template «Mein Bereich», mode «Als Fan ansehen»):
+ * only what the API hands to fans, with buttons that lead to a purchase
+ * disabled until checkout exists (BAUPLAN sections 19 and 20).
+ */
+export function FanPage({ page, top }: { page: PublicPageView; top?: ReactNode }) {
+  const t = useTranslations('page');
+  const shown = page.sections.map((section) => section.kind);
+  return (
+    <article className={styles.sheet} style={accentStyle(page.accentColor)} aria-label={page.name}>
+      {top}
+      <Cover source={page.cover === null ? null : coverSources(page.creatorId, page.cover.id)} />
+      <div className={styles.head}>
+        <Avatar
+          name={page.name}
+          src={page.avatar === null ? null : avatarSource(page.creatorId, page.avatar.id)}
+        />
+        <h1 className={styles.name}>{page.name}</h1>
+        <TypesLine types={page.types} />
+        {page.tagline !== '' && <p className={styles.tagline}>{page.tagline}</p>}
+        <Calls calls={fanCalls(page)} />
+      </div>
+      <Tabs sections={shown} />
+      {page.sections.length === 0 ? (
+        <section className={styles.sec}>
+          <p className={styles.note}>{t('nothingForFans')}</p>
+        </section>
+      ) : (
+        page.sections.map((section) => (
+          <section
+            key={section.kind}
+            className={styles.sec}
+            id={sectionAnchor(section.kind)}
+            aria-labelledby={`${sectionAnchor(section.kind)}-h`}
+          >
+            <div className={styles.secHead}>
+              <h2 id={`${sectionAnchor(section.kind)}-h`}>{t(`sections.${section.kind}`)}</h2>
+            </div>
+            <FanSectionBody section={section} />
+          </section>
+        ))
+      )}
+    </article>
+  );
+}
+
+function FanSectionBody({ section }: { section: FanSection }) {
+  const t = useTranslations('page');
+  const locale = useLocale();
+  switch (section.kind) {
+    case 'about':
+      return <Paragraphs text={section.text} />;
+    case 'membership':
+      return (
+        <div className={styles.tiers}>
+          {section.tiers.map((tier) => (
+            <div key={tier.id} className={styles.tier}>
+              <h3>{tier.name}</h3>
+              <TierAmount price={tier.price} />
+              <span className={styles.grow} />
+              {/* Joining needs the checkout (BAUPLAN sections 19 and 20). */}
+              <button className={styles.buy} type="button" disabled>
+                {t('join')}
+              </button>
+            </div>
+          ))}
+        </div>
+      );
+    case 'tips':
+      return (
+        <div className={styles.tipRow}>
+          {section.amounts.map((amount) => (
+            <button key={amount} type="button" disabled>
+              {priceText({ amount, currency: section.currency }, locale)}
+            </button>
+          ))}
+          <button type="button" disabled>
+            {t('ownAmount')}
+          </button>
+        </div>
+      );
+  }
+}
+
+// ── Pieces shared with the editor ─────────────────────────────────────
+
+/** The creator's colour and the text colour that reads on it. */
+export function accentStyle(color: string): CSSProperties {
+  return { '--accent': color, '--on-accent': readableOn(color) } as CSSProperties;
+}
+
+export function priceText(price: Price, locale: string): string {
+  return formatMoney(money(BigInt(price.amount), price.currency), locale, { style: 'price' });
+}
+
+export function Cover({
+  source,
+  children,
+}: {
+  source: { src: string; srcSet?: string } | null;
+  children?: ReactNode;
+}) {
+  return (
+    <div className={styles.cover}>
+      {source !== null && (
+        <img
+          src={source.src}
+          {...(source.srcSet === undefined
+            ? {}
+            : { srcSet: source.srcSet, sizes: '(max-width: 960px) 100vw, 900px' })}
+          alt=""
+        />
+      )}
+      {children}
+    </div>
+  );
+}
+
+export function Avatar({
+  name,
+  src,
+  children,
+}: {
+  name: string;
+  src: string | null;
+  children?: ReactNode;
+}) {
+  const locale = useLocale();
+  const letters = initialsOf(name, locale);
+  let inner: ReactNode;
+  if (src !== null) inner = <img src={src} alt="" />;
+  else if (letters !== '') inner = <span aria-hidden="true">{letters}</span>;
+  else inner = <Bars className={styles.avatarBars} />;
+  return (
+    <div className={styles.avatar}>
+      <div className={styles.avatarPic}>{inner}</div>
+      {children}
+    </div>
+  );
+}
+
+/** The creator types as a line under the name; «Etwas anderes» is left out. */
+export function TypesLine({ types }: { types: readonly CreatorType[] }) {
+  const t = useTranslations('onboarding.types');
+  const text = CREATOR_TYPES.filter((type) => type !== 'other' && types.includes(type))
+    .map((type) => t(`${type}.name`))
+    .join(', ');
+  return text === '' ? null : <p className={styles.types}>{text}</p>;
+}
+
+export function Calls({ calls }: { calls: readonly Call[] }) {
+  const t = useTranslations('page');
+  if (calls.length === 0) return null;
+  return (
+    <div className={styles.calls}>
+      {calls.map((call) => (
+        <a
+          key={call.section}
+          href={`#${sectionAnchor(call.section)}`}
+          className={call.main ? styles.main : undefined}
+        >
+          {call.section === 'membership' ? t('join') : t('tip')}
+        </a>
+      ))}
+    </div>
+  );
+}
+
+export function Tabs({ sections }: { sections: readonly PageSection[] }) {
+  const t = useTranslations('page');
+  const tabs = tabsOf(sections);
+  if (tabs.length === 0) return null;
+  return (
+    <nav className={styles.tabs} aria-label={t('tabs')}>
+      {tabs.map((section) => (
+        <a key={section} href={`#${sectionAnchor(section)}`}>
+          {t(`sections.${section}`)}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+export function TierAmount({ price }: { price: Price }) {
+  const t = useTranslations('page');
+  const locale = useLocale();
+  return (
+    <p className={styles.amount}>
+      {priceText(price, locale)} <small>{t('perMonth')}</small>
+    </p>
+  );
+}
+
+export function Paragraphs({ text }: { text: string }) {
+  return (
+    <div className={styles.prose}>
+      {paragraphsOf(text).map((lines, index) => (
+        <p key={index}>
+          {lines.map((line, at) => (
+            <span key={at}>
+              {at > 0 && <br />}
+              {line}
+            </span>
+          ))}
+        </p>
+      ))}
+    </div>
+  );
+}

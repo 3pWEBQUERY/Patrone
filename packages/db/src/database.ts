@@ -4,6 +4,7 @@ import { writeAudit, type AuditActor, type AuditEntryInput } from './audit.js';
 import { createAccounts, type Accounts } from './accounts.js';
 import { createTenantDb, type TenantDb } from './tenant.js';
 import { createOnboarding, type Onboarding } from './onboarding.js';
+import { createPages, type Pages } from './pages.js';
 
 /**
  * Why platform code needs to read or write across creators. Every use is
@@ -37,6 +38,8 @@ export interface Database {
   readonly accounts: Accounts;
   /** Opening a creator, the consent link and the onboarding measurement. */
   readonly onboarding: Onboarding;
+  /** Finding the creator behind the address of a page. */
+  readonly pages: Pages;
   /** The one way to query without a creator filter; always audited. */
   withPlatformAccess<T>(access: PlatformAccess, work: (db: PrismaClient) => Promise<T>): Promise<T>;
   /** Platform switches (PRD A-9). Unknown keys are off. */
@@ -60,6 +63,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     forCreator: (creatorId) => createTenantDb(client, creatorId),
     accounts: createAccounts(client),
     onboarding: createOnboarding(client),
+    pages: createPages(client),
 
     async withPlatformAccess(access, work) {
       await writeAudit(client, {

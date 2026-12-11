@@ -1,0 +1,378 @@
+/*
+ * The page as fans see it (template «Mein Bereich»: .sheet and its parts).
+ * Shared by the editor, its fan view and the public page.
+ */
+.sheet {
+  min-width: 0;
+  /* clip, not hidden: the tabs stay sticky to the window */
+  overflow: clip;
+  background: var(--paper);
+  border-radius: var(--corner-hero);
+  box-shadow:
+    0 1px 0 #2423330f,
+    0 30px 60px -40px #24233359;
+}
+.sheetBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 11px 18px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.address {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 550;
+}
+.address svg {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+.address span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hint {
+  color: var(--muted);
+}
+
+/* Cover with the creator's colour behind the picture */
+.cover {
+  position: relative;
+  aspect-ratio: 16 / 4.4;
+  min-height: 150px;
+  background: var(--accent);
+  transition: background-color 0.5s var(--ease);
+}
+.cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 32%;
+}
+
+/* Head: profile picture, name, types, short description, calls */
+.head {
+  position: relative;
+  padding: 0 clamp(18px, 3.4vw, 40px) 24px;
+}
+.avatar {
+  position: relative;
+  width: 108px;
+  height: 108px;
+  margin-top: -54px;
+}
+.avatarPic {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 5px solid var(--paper);
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 36px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+.avatarPic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.avatarBars {
+  font-size: 34px;
+}
+.name {
+  margin-top: 14px;
+  font-size: clamp(28px, 2.9vw, 38px);
+  font-weight: 450;
+  font-stretch: 84%;
+  letter-spacing: -0.04em;
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+}
+.types {
+  margin-top: 8px;
+  font-size: 15px;
+  color: var(--muted);
+}
+.tagline {
+  margin-top: 10px;
+  max-width: 36em;
+  font-size: clamp(16px, 1.25vw, 17.5px);
+  line-height: 1.42;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+.calls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+.calls a {
+  display: inline-flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 18px;
+  border: 1px solid var(--field);
+  border-radius: 30px;
+  font-size: 14.5px;
+  font-weight: 600;
+  transition:
+    border-color 0.2s,
+    transform 0.2s var(--ease);
+}
+.calls a:hover {
+  border-color: var(--ink);
+  transform: translateY(-1px);
+}
+.calls a.main {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
+  transition:
+    background-color 0.5s var(--ease),
+    color 0.3s,
+    transform 0.2s var(--ease);
+}
+
+/* Tabs: the sections that have their own name in the navigation */
+.tabs {
+  position: sticky;
+  top: var(--tabs-top, 0px);
+  z-index: 3;
+  display: flex;
+  gap: 24px;
+  padding: 0 clamp(18px, 3.4vw, 40px);
+  overflow-x: auto;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+.tabs a {
+  position: relative;
+  padding: 14px 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tabs a:hover {
+  color: var(--ink);
+}
+.tabs a::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2.5px;
+  background: var(--accent);
+  transform: scaleX(0);
+  transition: transform 0.3s var(--ease);
+}
+.tabs a:hover::after {
+  transform: scaleX(1);
+}
+
+/* Sections */
+.sec {
+  padding: 30px clamp(18px, 3.4vw, 40px) 34px;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: calc(var(--tabs-top, 0px) + 70px);
+}
+.secHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.secHead h2 {
+  font-size: clamp(21px, 1.75vw, 24px);
+  font-weight: 500;
+  font-stretch: 86%;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.note {
+  font-size: 14px;
+  color: var(--muted);
+}
+.prose p {
+  max-width: 40em;
+  font-size: 17px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.prose p + p {
+  margin-top: 0.8em;
+}
+
+.tiers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+.tier {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 18px 16px;
+  border-radius: var(--corner-m);
+  background: var(--paper-2);
+}
+.tier h3 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.amount {
+  font-size: 23px;
+  font-weight: 500;
+  font-stretch: 86%;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.amount small {
+  font-size: 14px;
+  font-weight: 500;
+  font-stretch: 100%;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.todo {
+  flex: 1;
+  font-size: 14px;
+  color: var(--muted);
+}
+.grow {
+  flex: 1;
+}
+.tierAdd {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  min-height: 150px;
+  border: 1px dashed var(--field);
+  border-radius: var(--corner-m);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--body-2);
+  transition:
+    border-color 0.2s,
+    background-color 0.2s;
+}
+.tierAdd:hover:not(:disabled) {
+  border-color: var(--ink);
+  background: var(--paper-2);
+  color: var(--ink);
+}
+.tierAdd:disabled {
+  cursor: default;
+  color: var(--disabled-text);
+}
+.buy {
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 30px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 14.5px;
+  font-weight: 600;
+  transition: transform 0.2s var(--ease);
+}
+.buy:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.buy:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.tipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tipRow > span,
+.tipRow > button {
+  display: inline-flex;
+  align-items: center;
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 30px;
+  background: var(--paper-2);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tipRow > button:disabled {
+  cursor: default;
+}
+
+/* The notice band above a page (template: .notice) */
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+  padding: 10px 18px;
+  background: var(--sky);
+  font-size: 14.5px;
+  text-align: center;
+}
+.notice a {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 760px) {
+  .hint {
+    display: none;
+  }
+  .cover {
+    aspect-ratio: 16 / 6.4;
+  }
+  .avatar {
+    width: 88px;
+    height: 88px;
+    margin-top: -44px;
+  }
+  .avatarPic {
+    font-size: 30px;
+  }
+  .tabs {
+    gap: 20px;
+  }
+}
+
+/* The page on its own host: the sheet on the desk, as in the fan view */
+.public {
+  min-height: 100dvh;
+  background: var(--desk);
+}
+.publicWork {
+  max-width: 936px;
+  margin-inline: auto;
+  padding: clamp(18px, 2.6vw, 32px) clamp(14px, 2.2vw, 28px) 96px;
+}

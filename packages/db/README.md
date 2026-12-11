@@ -18,7 +18,7 @@ Die Datenbank-URL kommt aus `DATABASE_URL`, lokal aus der `.env` im Wurzelordner
 
 ## Handgeschriebene Regeln
 
-Prisma kann nicht alles ausdrücken, was die vier Regeln aus `CLAUDE.md` verlangen. Diese Teile stehen von Hand am Ende der Migrationen `20261211063617_kern_datenmodell` (Kontobuch, Zugriffsrechte, Audit), `20261211070337_anmeldung` (Anmeldung), `20261211083822_dateien` (Dateien) und `20261211100000_onboarding` (Onboarding). Jede Änderung daran wird hier nachgetragen.
+Prisma kann nicht alles ausdrücken, was die vier Regeln aus `CLAUDE.md` verlangen. Diese Teile stehen von Hand am Ende der Migrationen `20261211063617_kern_datenmodell` (Kontobuch, Zugriffsrechte, Audit), `20261211070337_anmeldung` (Anmeldung), `20261211083822_dateien` (Dateien), `20261211100000_onboarding` (Onboarding) und `20261211120000_seite` (Seite). Jede Änderung daran wird hier nachgetragen.
 
 ### Eigene Fehlercodes
 
@@ -85,6 +85,12 @@ Die Trigger melden Verstösse mit eigenen SQLSTATE-Codes der Klasse `AE`. `trans
 - **Onboarding:** `creator_onboarding` hält den erreichten Schritt und das erste Angebot. `tier_id` ist genau dann gesetzt, wenn das erste Angebot eine Stufe ist; `completed_at` nur beim Schritt `done`.
 - **Zustimmung unter 18:** `guardian_consents` speichert nur den SHA-256-Wert des Tokens (32 Byte). Je Creator gilt genau eine Bitte, die nicht ersetzt ist (Teilindex `guardian_consents_current`). Der Status geht nur `requested` → `given` → `revoked`; Zeitpunkt und Textversion einer Zustimmung bleiben fest; eine ersetzte Bitte bleibt, wie sie war (AE010). Name und Geburtsdatum der zustimmenden Person werden geprüft, aber nicht gespeichert.
 - **Messung:** `onboarding_events` gehört keinem Creator, sondern einem pseudonymen `subject`. Nur `finished` gehört zum Schritt `done`; eine Dauer ist nie negativ. Zieht die Person ihre Einwilligung zurück, löscht `src/onboarding.ts` ihre Ereignisse.
+
+### Seite
+
+- **Texte:** `pages.tagline` (Kurzbeschreibung) ist eine Zeile ohne Leerzeichen am Rand, höchstens 140 Zeichen; `pages.about` («Über mich») höchstens 1200 Zeichen.
+- **Abschnitte:** `page_sections` hält nur die Reihenfolge, je Creator und Abschnitt eine Zeile (Schlüssel `creator_id`, `kind`), Position ab 0 und je Creator eindeutig. Ob ein Abschnitt auf der Seite steht, sagen die Bereiche des Creators (`areas_on`, `areas_off`): Ausblenden schaltet den Bereich aus, Hinzufügen ein, gelöscht wird nichts. `saveSectionLayout` (`src/pages.ts`) schreibt Reihenfolge und Bereiche in einer Transaktion.
+- **Adresse zum Creator:** `db.pages.creatorAt` ist die einzige Abfrage der Seite über alle Creator hinweg und gibt nur die Id zurück; alles Weitere läuft über `forCreator`.
 
 ### Weitere Prüfungen
 

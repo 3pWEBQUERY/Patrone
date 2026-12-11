@@ -10,7 +10,7 @@ const rootEnv = fileURLToPath(new URL('../../.env', import.meta.url));
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
-const { apiOrigin } = loadPlatformConfig();
+const { apiOrigin, domain } = loadPlatformConfig();
 
 const config: NextConfig = {
   reactStrictMode: true,
@@ -20,6 +20,8 @@ const config: NextConfig = {
   // Next.js would otherwise write AGENTS.md files into the app folder.
   agentRules: false,
   devIndicators: false,
+  // Pages live on subdomains of the platform domain (src/proxy.ts).
+  allowedDevOrigins: [domain, `*.${domain}`],
   experimental: { agentUpgrade: false },
   // The browser talks to the API on the web origin, so the session cookie,
   // the origin check and the OAuth callbacks all see one site. The API origin

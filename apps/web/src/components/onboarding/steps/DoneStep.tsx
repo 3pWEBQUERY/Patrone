@@ -1,8 +1,9 @@
 'use client';
 
 import { AREAS, formatMoney, money } from '@aera/domain';
-import { Icon, TextButton } from '@aera/ui';
+import { ButtonLink, Icon, TextButton } from '@aera/ui';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
+import { MY_AREA_PATH } from '../../page/model';
 import { checklistOf, tipAmountsText, type ChecklistItem } from '../model';
 import type { StepContext } from '../OnboardingFlow';
 import styles from '../Onboarding.module.css';
@@ -106,6 +107,7 @@ export function DoneStep({ state, go }: StepContext) {
         })}
       </ul>
       <div className={styles.actions}>
+        <ButtonLink href={MY_AREA_PATH}>{t('done.toPage')}</ButtonLink>
         <TextButton onClick={() => go('name')}>{t('done.edit')}</TextButton>
       </div>
     </section>

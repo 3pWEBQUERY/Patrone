@@ -7,9 +7,9 @@ export type ApiResult<T> =
   | { readonly ok: false; readonly status: number; readonly code: string };
 
 export interface ApiCall {
-  readonly method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  readonly method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   readonly body?: unknown;
-  /** The session's CSRF token; required for POST, PUT and DELETE once signed in. */
+  /** The session's CSRF token; required for POST, PUT, PATCH and DELETE once signed in. */
   readonly csrfToken?: string | undefined;
   /** Cancels the call; it then ends as a `network` error. */
   readonly signal?: AbortSignal | undefined;

@@ -238,6 +238,70 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       },
     ],
   },
+  'GET /v1/creators/:creatorId/page': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'GET', url: `/v1/creators/${world.a.creatorId}/page` }],
+  },
+  'HEAD /v1/creators/:creatorId/page': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/page` }],
+  },
+  'PATCH /v1/creators/:creatorId/page': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Taking over A's page: new texts, colour and a picture of A.
+    probes: (world) => [
+      {
+        method: 'PATCH',
+        url: `/v1/creators/${world.a.creatorId}/page`,
+        payload: {
+          name: 'Übernommen',
+          tagline: 'Übernommen',
+          about: 'Übernommen',
+          accentColor: '#000000',
+          avatarId: world.a.avatarId,
+        },
+      },
+    ],
+  },
+  'PUT /v1/creators/:creatorId/page/sections': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: `/v1/creators/${world.a.creatorId}/page/sections`,
+        payload: { sections: ['tips', 'about'] },
+      },
+    ],
+  },
+  'PUT /v1/creators/:creatorId/page/tips': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: `/v1/creators/${world.a.creatorId}/page/tips`,
+        payload: { tipSet: '10-25-50' },
+      },
+    ],
+  },
+  'GET /v1/pages/:address': {
+    tenancy: 'creator',
+    auth: 'public',
+    // A's page is a draft: nobody but A's team sees it, under any spelling.
+    probes: (world) => [
+      { method: 'GET', url: `/v1/pages/${world.a.slug}` },
+      { method: 'GET', url: `/v1/pages/${world.a.slug.toUpperCase()}` },
+    ],
+  },
+  'HEAD /v1/pages/:address': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/pages/${world.a.slug}` }],
+  },
   'GET /v1/creators/:creatorId/media': {
     tenancy: 'creator',
     auth: 'signed_in',
