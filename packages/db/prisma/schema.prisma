@@ -519,30 +519,37 @@ enum Area {
 /// The page of a creator. Created as a draft with step 1 of the onboarding;
 /// section 11 adds publishing.
 model Page {
-  creatorId            String   @id @map("creator_id") @db.Uuid
+  creatorId            String    @id @map("creator_id") @db.Uuid
   /// 2 to 60 characters, trimmed (check constraint).
   name                 String
   /// One line under the name, up to 140 characters, trimmed (check constraint).
-  tagline              String   @default("")
+  tagline              String    @default("")
   /// «Über mich», up to 1200 characters (check constraint).
-  about                String   @default("")
+  about                String    @default("")
   /// Profile and cover picture of the creator (trigger: same creator, right
   /// purpose). A file removed for good leaves the page without it.
-  avatarId             String?  @map("avatar_id") @db.Uuid
-  coverId              String?  @map("cover_id") @db.Uuid
+  avatarId             String?   @map("avatar_id") @db.Uuid
+  coverId              String?   @map("cover_id") @db.Uuid
   /// The frosted glass of the page's posts (M-7); a post can have its own.
   /// Strength 1 to 3 (check constraint), matching the blurred variants.
-  glassStrength        Int      @default(2) @map("glass_strength") @db.SmallInt
-  glassShowTitle       Boolean  @default(true) @map("glass_show_title")
-  glassShowDate        Boolean  @default(true) @map("glass_show_date")
-  glassShowMediaCount  Boolean  @default(true) @map("glass_show_media_count")
-  glassShowDuration    Boolean  @default(true) @map("glass_show_duration")
-  glassShowFileDetails Boolean  @default(true) @map("glass_show_file_details")
+  glassStrength        Int       @default(2) @map("glass_strength") @db.SmallInt
+  glassShowTitle       Boolean   @default(true) @map("glass_show_title")
+  glassShowDate        Boolean   @default(true) @map("glass_show_date")
+  glassShowMediaCount  Boolean   @default(true) @map("glass_show_media_count")
+  glassShowDuration    Boolean   @default(true) @map("glass_show_duration")
+  glassShowFileDetails Boolean   @default(true) @map("glass_show_file_details")
   /// The creator's words over the glass (M-9): one line, trimmed, at most 120
   /// characters (check constraint); empty for none.
-  glassText            String   @default("") @map("glass_text")
-  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  glassText            String    @default("") @map("glass_text")
+  /// When the page went live (MB-8); null while it is a draft, which only its
+  /// team sees (S-1). Taking it offline sets it back to null.
+  publishedAt          DateTime? @map("published_at") @db.Timestamptz(3)
+  /// What search engines show (S-6); empty for the name and the description.
+  /// One line, trimmed, at most 70 and 160 characters (check constraints).
+  seoTitle             String    @default("") @map("seo_title")
+  seoDescription       String    @default("") @map("seo_description")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   creator  Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   avatar   Media?        @relation("PageAvatar", fields: [avatarId], references: [id], onDelete: SetNull, onUpdate: Restrict)

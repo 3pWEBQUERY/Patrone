@@ -171,8 +171,12 @@ export {
   normalizeAbout,
   PAGE_ABOUT_MAX_LENGTH,
   PAGE_SECTIONS,
+  PAGE_SEO_DESCRIPTION_MAX_LENGTH,
+  PAGE_SEO_TITLE_MAX_LENGTH,
   PAGE_TAGLINE_MAX_LENGTH,
   sectionsOn,
+  seoDescriptionTooLong,
+  seoTitleTooLong,
   singleLine,
   TAB_SECTIONS,
   taglineTooLong,
@@ -182,6 +186,18 @@ export {
   type FanContent,
   type PageSection,
 } from './creator/page';
+export {
+  checklist,
+  CHECKLIST_ITEMS,
+  hasPaidOffers,
+  missingForLaunch,
+  progressOf,
+  type ChecklistItem,
+  type ChecklistItemId,
+  type ConsentState,
+  type LaunchFacts,
+  type OfferFacts,
+} from './creator/launch';
 export {
   GUARDIAN_CONSENT_TEXT_VERSION,
   MEASUREMENT_CONSENT_VERSION,

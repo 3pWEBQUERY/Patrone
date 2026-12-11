@@ -3,6 +3,7 @@ import { formatCalendarDate, parseCalendarDate } from '@aera/domain';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { writeAudit } from './audit.js';
 import { isUniqueViolation, translateDbError } from './errors.js';
+import { lockPage, unpublishPage } from './pages.js';
 
 /**
  * What the onboarding needs beyond one creator's data (PRD ON-1 to ON-11):
@@ -100,6 +101,11 @@ export interface Onboarding {
   setMeasurementConsent(userId: string, consent: MeasurementConsent | null): Promise<void>;
   /** The creators a user belongs to, with the role. */
   creatorsOf(userId: string): Promise<{ creatorId: string; role: 'owner' }[]>;
+  /**
+   * The person who opened a creator, whose age decides what the page needs
+   * before it goes live (consent and payouts under 18); null for none.
+   */
+  ownerOf(creatorId: string): Promise<string | null>;
   /** Which of these addresses a creator already has. */
   addressesInUse(addresses: readonly string[]): Promise<Set<string>>;
   /** Opens a creator with its owner, page, look and onboarding, in one go. */
@@ -261,6 +267,15 @@ export function createOnboarding(client: PrismaClient): Onboarding {
       return rows;
     },
 
+    async ownerOf(creatorId) {
+      const row = await client.creatorMember.findFirst({
+        where: { creatorId, role: 'owner' },
+        select: { userId: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      return row?.userId ?? null;
+    },
+
     async addressesInUse(addresses) {
       if (addresses.length === 0) return new Set();
       const rows = await client.creator.findMany({
@@ -367,6 +382,15 @@ export function createOnboarding(client: PrismaClient): Onboarding {
           target: { type: 'guardian_consent', id: row.id },
           creatorId: row.creatorId,
           reason: 'Zustimmung über den Link widerrufen',
+          ...(input.requestId === undefined ? {} : { requestId: input.requestId }),
+        });
+        // Without consent the page goes offline at once (BAUPLAN section 11),
+        // after a publishing that is under way.
+        await lockPage(tx, row.creatorId);
+        await unpublishPage(tx, row.creatorId, {
+          at: input.at,
+          actor: GUARDIAN,
+          reason: 'Zustimmung widerrufen',
           ...(input.requestId === undefined ? {} : { requestId: input.requestId }),
         });
         return toLink(

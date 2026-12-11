@@ -29,6 +29,9 @@ export function CreatorBar({
   onMode,
   onCreate,
   saved,
+  live = false,
+  quietCreate = false,
+  beat = false,
   locked = false,
 }: {
   mode: Mode;
@@ -37,6 +40,12 @@ export function CreatorBar({
   onCreate?: (kind: Creatable) => void;
   /** «Gespeichert» shows after each save for a moment. */
   saved: boolean;
+  /** The page is public (S-1): the status says so. */
+  live?: boolean;
+  /** Once the page can go live, «Erstellen» steps back (template: highlightCreate). */
+  quietCreate?: boolean;
+  /** The bars of the wordmark beat once, after publishing. */
+  beat?: boolean;
   /** While the onboarding is open, nothing in the bar can be used. */
   locked?: boolean;
 }) {
@@ -137,7 +146,7 @@ export function CreatorBar({
 
   return (
     <header className={styles.bar}>
-      <Wordmark size={26} />
+      <Wordmark size={26} beat={beat} />
       <fieldset className={styles.modes}>
         <legend className="sr-only">{t('modes')}</legend>
         <label>
@@ -176,9 +185,9 @@ export function CreatorBar({
           labels={{ saving: common('saved'), saved: common('saved'), error: common('saved') }}
         />
         {!locked && (
-          <p className={styles.status}>
+          <p className={styles.status} data-live={live}>
             <i aria-hidden="true" />
-            <span>{t('status.draft')}</span>
+            <span>{live ? t('status.live') : t('status.draft')}</span>
           </p>
         )}
         <div className={styles.create} ref={anchor}>
@@ -186,7 +195,9 @@ export function CreatorBar({
             ref={button}
             variant="peach"
             icon="plus"
-            className={styles.createButton}
+            className={
+              quietCreate ? `${styles.createButton} ${styles.createQuiet}` : styles.createButton
+            }
             aria-haspopup="menu"
             aria-expanded={open}
             aria-controls={menuId}

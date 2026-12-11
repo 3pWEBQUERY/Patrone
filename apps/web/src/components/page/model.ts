@@ -1,7 +1,9 @@
 import {
   FIXED_SECTION,
   PAGE_SECTIONS,
+  readableOn,
   TAB_SECTIONS,
+  type ChecklistItemId,
   type CreatorType,
   type LaterAudience,
   type PageSection,
@@ -13,6 +15,7 @@ import {
   type TierKind,
   type TipSetId,
 } from '@aera/domain';
+import type { CSSProperties } from 'react';
 import type { MediaRef } from '../onboarding/model';
 
 /**
@@ -309,10 +312,56 @@ export interface FanPostsView {
   readonly next: string | null;
 }
 
+/** Live for everyone, or a draft only its team sees (S-1). */
+export type PageStatus = 'draft' | 'live';
+
+/** Title and description for search engines; empty means the page's own. */
+export interface PageSeo {
+  readonly title: string;
+  readonly description: string;
+}
+
+export interface ChecklistItemView {
+  readonly id: ChecklistItemId;
+  /** Publishing waits for it (MB-8). */
+  readonly required: boolean;
+  readonly done: boolean;
+  /** Shown with «Kommt später»: what it leads to is not built yet. */
+  readonly later: boolean;
+}
+
+/** The way to the page going live (apps/api/src/launch.ts). */
+export interface LaunchView {
+  readonly status: PageStatus;
+  readonly publishedAt: string | null;
+  readonly items: readonly ChecklistItemView[];
+  /** Required items still open, in order: publishing waits for them. */
+  readonly missing: readonly ChecklistItemId[];
+  readonly progress: { readonly done: number; readonly total: number };
+  /** Under 18: the person asked for consent. */
+  readonly guardian: {
+    readonly name: string;
+    readonly email: string;
+    readonly status: 'requested' | 'given' | 'revoked';
+    readonly revokedAt: string | null;
+  } | null;
+  /** What goes live, for the dialog «Seite veröffentlichen?». */
+  readonly offer: {
+    readonly livePosts: number;
+    readonly draftPosts: number;
+    readonly tiers: number;
+    readonly products: number;
+    readonly tips: boolean;
+  };
+}
+
 export interface PageEditorView {
   readonly creatorId: string;
   readonly address: string;
-  readonly status: 'draft';
+  readonly status: PageStatus;
+  readonly publishedAt: string | null;
+  readonly seo: PageSeo;
+  readonly launch: LaunchView;
   readonly name: string;
   readonly tagline: string;
   readonly about: string;
@@ -378,7 +427,9 @@ export type FanSection =
 export interface PublicPageView {
   readonly creatorId: string;
   readonly address: string;
-  readonly status: 'draft';
+  readonly status: PageStatus;
+  readonly publishedAt: string | null;
+  readonly seo: PageSeo;
   readonly name: string;
   readonly tagline: string;
   readonly accentColor: string;
@@ -393,6 +444,11 @@ export interface PublicPageView {
 
 /** Where the creator works on the page. */
 export const MY_AREA_PATH = '/mein-bereich';
+
+/** The creator's colour and the text colour that reads on it. */
+export function accentStyle(color: string): CSSProperties {
+  return { '--accent': color, '--on-accent': readableOn(color) } as CSSProperties;
+}
 
 /** The address of a page as people type it: <address>.<domain>. */
 export function pageHost(address: string, domain: string): string {

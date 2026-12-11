@@ -24,7 +24,12 @@ test.describe('Mein Bereich', () => {
     const creator = await openMyArea(page, 'mb-edit');
     await expect(page).toHaveTitle(`${creator.name} – Mein Bereich – Aera`);
     await expect(page.getByText('Entwurf', { exact: true })).toBeVisible();
-    await expect(page.getByText(`${creator.address}.aera.localhost`)).toBeVisible();
+    // The address bar of the sheet; the checklist names the host as well.
+    await expect(
+      page
+        .getByRole('article', { name: 'Deine Seite' })
+        .getByText(`${creator.address}.aera.localhost`),
+    ).toBeVisible();
     await expectNoBlockingFindings(page);
 
     // Name: Enter keeps it, Escape goes back, too short is refused.

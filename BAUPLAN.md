@@ -27,7 +27,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 8 | Beiträge und Verkaufseinstellungen | – | erledigt |
 | 9 | Vorschau hinter Milchglas | **4** | erledigt |
 | 10 | Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen | – | erledigt; Kommentare und Serien blockiert (F-46, F-47) |
-| 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | offen |
+| 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | erledigt; Kurzlinks und UTM blockiert (F-48) |
 | 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | offen |
 | 13 | Startseite und Entdeckungs-Feed | – | offen |
 | 14 | Admin und Moderation | **13** | offen |
@@ -442,7 +442,24 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Sitemap und strukturierte Daten enthalten nichts Gesperrtes.
   - Ende-zu-Ende; axe; Fotos.
 - **Hängt ab von:** 9; F-12, F-13.
-- **Stand:** offen
+- **Stand:** erledigt am 11.12.2026, Bericht `docs/berichte/11-veroeffentlichen.md`.
+  - **Gebaut:**
+    - Checkliste nach der Logik der Vorlage, rechts vom Sheet und auf dem Handy oben zum Aufklappen.
+    - Veröffentlichen mit zweitem Faktor und Prüfung der Pflichtpunkte auf dem Server; Offline nehmen mit «Rückgängig».
+    - Widerruf der Zustimmung nimmt die Seite sofort offline.
+    - Übersicht nach dem Livegang; Link-Seite `/links`.
+    - Eigene Titel und Beschreibungen für Suchmaschinen, Open Graph, `sitemap.xml` und `robots.txt` je Seite.
+    - «Erstellt mit Aera» auf jeder Seite.
+    - Veröffentlichte Seiten und Beiträge sind für Fans offen; die Beitrags-E-Mails erreichen sie.
+  - **Neu dazugekommen:**
+    - `pages.published_at`, `seo_title`, `seo_description`.
+    - `hasPayingMembers` in `@aera/access` für F-13.
+    - Sperre auf der Zeile der Seite, die Veröffentlichen und Widerruf teilen.
+  - **Anders als geplant:**
+    - Kurzlinks und UTM (W-3) sind nicht gebaut (F-48).
+    - «Erstellt mit Aera» lässt sich nicht abschalten, bis F-12 beantwortet ist.
+    - Der Punkt «Auszahlung einrichten» steht bis Abschnitt 18 als «Kommt später» da.
+  - **Offen daraus:** F-12, F-13 (gebraucht vor 19), F-48 (gebraucht vor 19), F-41 (Beitreten zur Follower-Stufe).
 
 ### 12. Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen
 - **Ziel:** Die Verwaltung, die nur zeigt, was eingeschaltet ist.
@@ -573,6 +590,9 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Stripe Tax und Radar eingeschaltet.
   - Täglicher Abgleich mit Stripe im Cron.
   - Idempotenz-Schlüssel auf jeder schreibenden Zahlungsanfrage.
+  - **Aus Abschnitt 11:**
+    - Der Punkt «Auszahlung einrichten» der Checkliste wird bedienbar: `payoutAvailable` und `payoutReady` in `apps/api/src/launch.ts` kommen aus dem Stand des Connect-Kontos.
+    - Damit gehen auch Seiten mit bezahlten Angeboten und Seiten von Creatorn unter 18 live. Die Prüfung beim Veröffentlichen bleibt die eine aus `checklist`.
 - **Tests:**
   - Doppelter und vertauschter Webhook.
   - Falsche Signatur.
@@ -602,6 +622,9 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Jeder Kauf eines Produkts mit Lizenzschlüsseln bekommt genau einen noch freien Schlüssel; sind keine mehr frei, ist das Produkt nicht kaufbar.
     - Der Papierkorb (Cron) löscht keine Stufe und kein Produkt mit Verkäufen und keine Datei eines verkauften Produkts.
     - «Kaufen» und «Mitglied werden» werden bedienbar.
+  - **Aus Abschnitt 11:**
+    - Offline nehmen bei laufenden bezahlten Mitgliedschaften nach der Antwort auf F-13. Bis dahin lehnt der Server es ab (`members_active`); `hasPayingMembers` zählt Abo, Kauf und Geschenk.
+    - Kurzlinks und Herkunft am Kauf (W-3) nach der Antwort auf F-48.
 - **Tests:**
   - Ende-zu-Ende im Stripe-Testmodus je Zahlungsart.
   - Zeit vom Zahlungsabschluss bis zum Zugriff unter 5 s.
@@ -669,6 +692,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Vollständiger Export (Mitglieder, Inhalte, Umsätze).
   - Monatliche Abrechnung als PDF.
   - Tagesverdichtung in `analytics_daily` durch den Worker.
+  - **Aus Abschnitt 11:** «Umsatz diesen Monat» und «Neue Mitglieder» in der Übersicht nach dem Livegang zeigen bis hier «–».
 - **Tests:**
   - Zahlen gegen das Kontobuch abgeglichen.
   - Export vollständig gegen die Datenbank geprüft.

@@ -62,10 +62,15 @@ export {
 } from './onboarding.js';
 export {
   createPages,
+  publishPage,
   readSectionOrder,
   saveSectionLayout,
+  unpublishPage,
   writeSectionLayout,
+  type PagePublication,
   type Pages,
+  type PublicationChange,
+  type PublishOutcome,
   type SectionLayout,
 } from './pages.js';
 export {

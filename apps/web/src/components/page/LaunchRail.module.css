@@ -1,0 +1,305 @@
+/* The rail of «Mein Bereich»: checklist until launch, overview afterwards
+   (template: .rail and what follows it). */
+.rail {
+  position: sticky;
+  top: calc(var(--bar-h) + clamp(18px, 2.6vw, 32px));
+  min-width: 0;
+}
+.title {
+  font-size: 25px;
+  font-weight: 400;
+  font-stretch: 84%;
+  letter-spacing: -0.04em;
+  line-height: 1.08;
+}
+.title em {
+  font-family: var(--serif);
+  font-style: italic;
+  font-stretch: 100%;
+  letter-spacing: -0.03em;
+}
+.toggle {
+  display: none;
+}
+.progress {
+  margin-top: 16px;
+  font-size: 14px;
+  font-weight: 600;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.progress span:last-child {
+  font-weight: 500;
+  color: var(--muted);
+}
+.meter {
+  margin-top: 8px;
+  height: 5px;
+  border-radius: 5px;
+  background: #d6cdbd;
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--ink);
+  transform-origin: left;
+  transition: transform 0.7s var(--ease-out);
+}
+.tasks {
+  margin-top: 18px;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid #d3cabb;
+}
+.tasks.pending {
+  margin-top: 8px;
+}
+.tasks li {
+  border-bottom: 1px solid #d3cabb;
+}
+.task {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 2px 12px;
+  align-items: center;
+  width: 100%;
+  padding: 13px 4px 13px 0;
+  text-align: left;
+}
+.mark {
+  grid-row: 1 / 3;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid #a9a295;
+  display: grid;
+  place-items: center;
+  align-self: start;
+  margin-top: 1px;
+  transition:
+    background-color 0.3s,
+    border-color 0.3s;
+}
+.mark svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.4;
+}
+.task b {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.task small {
+  grid-column: 2;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.go {
+  grid-row: 1 / 3;
+  grid-column: 3;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  transition: transform 0.25s var(--ease);
+}
+button.task:hover .go {
+  transform: translateX(3px);
+  color: var(--ink);
+}
+button.task:hover b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.task:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.task[data-done='true'] .mark {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.task[data-done='true'] b {
+  font-weight: 500;
+  color: var(--body-2);
+}
+/* The template's #8b8792 is too light to read (WCAG 1.4.3); the badge
+   «Kommt später» sets these items apart. */
+.task[data-later='true'] b,
+.task[data-later='true'] small {
+  color: var(--muted);
+}
+.must,
+.soon {
+  font-size: 11.5px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 20px;
+  letter-spacing: 0.01em;
+}
+.must {
+  background: var(--peach);
+  color: #2b1a10;
+}
+.soon {
+  background: #ddd5c6;
+  color: #55515c;
+}
+.launch {
+  margin-top: 20px;
+}
+.launch p {
+  margin-top: 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.figures {
+  margin-top: 18px;
+  border-top: 1px solid #d3cabb;
+}
+.figures div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid #d3cabb;
+  font-size: 15px;
+}
+.figures dd {
+  font-size: 21px;
+  font-stretch: 86%;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.share {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 30px;
+  background: var(--paper);
+  font-size: 13.5px;
+  font-weight: 550;
+}
+.share span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sub {
+  margin-top: 22px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.quiet {
+  margin-top: 18px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .task[data-done='true'].just .mark {
+    animation: pop 0.5s var(--ease-out);
+  }
+}
+@keyframes pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.18);
+  }
+}
+
+/* Small screens: the rail sits above the page and folds. */
+@media (max-width: 1020px) {
+  .rail {
+    position: static;
+    order: -1;
+    padding: 16px 18px 18px;
+    background: var(--paper);
+    border-radius: 4px 22px 4px 4px;
+  }
+  .title {
+    font-size: 22px;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .toggle {
+    display: inline-grid;
+    flex: none;
+    background: var(--paper-2);
+  }
+  .toggle svg {
+    transition: transform 0.3s var(--ease);
+  }
+  .rail[data-open='true'] .toggle svg {
+    transform: rotate(180deg);
+  }
+  .rail:not([data-open='true']) .body {
+    display: none;
+  }
+  .tasks,
+  .tasks li,
+  .figures,
+  .figures div {
+    border-color: var(--line);
+  }
+  .share {
+    background: var(--paper-2);
+  }
+}
+
+/* «Seite veröffentlichen?» (template: .modal ul.plain). */
+.plain {
+  margin-top: 12px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 7px;
+  font-size: 15.5px;
+  line-height: 1.45;
+}
+.plain li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 9px;
+}
+.plain svg {
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  stroke-width: 2.3;
+}
+.note {
+  margin-top: 14px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.problem {
+  margin-top: 14px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--bad);
+}

@@ -799,7 +799,12 @@ export function showsGlass(
  * shows anyway goes in; nothing of the locked part.
  */
 export function structuredData(
-  page: { readonly name: string; readonly url: string },
+  page: {
+    readonly name: string;
+    readonly url: string;
+    readonly description?: string;
+    readonly image?: string | null;
+  },
   posts: readonly PostFanView[],
 ): Record<string, unknown> {
   return {
@@ -807,6 +812,12 @@ export function structuredData(
     '@type': 'ProfilePage',
     name: page.name,
     url: page.url,
+    ...(page.description === undefined || page.description === ''
+      ? {}
+      : { description: page.description }),
+    ...(page.image === undefined || page.image === null
+      ? {}
+      : { primaryImageOfPage: { '@type': 'ImageObject', url: page.image } }),
     isAccessibleForFree: posts.every((post) => post.free),
     hasPart: posts.map((post) => ({
       '@type': 'SocialMediaPosting',

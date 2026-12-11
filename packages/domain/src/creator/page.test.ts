@@ -13,6 +13,8 @@ import {
   normalizeAbout,
   PAGE_SECTIONS,
   sectionsOn,
+  seoDescriptionTooLong,
+  seoTitleTooLong,
   singleLine,
   taglineTooLong,
   withoutSection,
@@ -182,6 +184,15 @@ describe('texts of the page', () => {
     expect(normalizeAbout('a\r\nb\rc\nd')).toBe('a\nb\nc\nd');
     expect(aboutTooLong('x'.repeat(1200))).toBe(false);
     expect(aboutTooLong('x'.repeat(1201))).toBe(true);
+  });
+
+  it('limits the title for search engines to 70 and its description to 160 characters', () => {
+    expect(seoTitleTooLong('x'.repeat(70))).toBe(false);
+    expect(seoTitleTooLong('x'.repeat(71))).toBe(true);
+    expect(seoTitleTooLong(` ${'ä'.repeat(35)}\n${'ö'.repeat(34)} `)).toBe(false);
+    expect(seoDescriptionTooLong('x'.repeat(160))).toBe(false);
+    expect(seoDescriptionTooLong('x'.repeat(161))).toBe(true);
+    expect(seoDescriptionTooLong('🎵'.repeat(160))).toBe(false);
   });
 });
 

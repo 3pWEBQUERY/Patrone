@@ -1,0 +1,148 @@
+import { priceFor } from '@aera/domain';
+import {
+  avatarSource,
+  coverSources,
+  sectionAnchor,
+  type Price,
+  type PublicPageView,
+} from './model';
+import { mainMonthPrice } from './offers';
+
+/**
+ * What a page tells search engines and link previews (PRD S-6), and the
+ * compact link page for social networks (S-5). Everything here comes from
+ * what the API hands to anyone: nothing locked can get in.
+ */
+
+export interface Preview {
+  readonly title: string;
+  readonly description: string;
+  /** An absolute link to the cover, else to the profile picture. */
+  readonly image: string | null;
+  /** A cover is wide enough for a large preview. */
+  readonly large: boolean;
+  /** Only a page that is live may be indexed; a draft never. */
+  readonly index: boolean;
+}
+
+/** The page's own texts where the creator left the fields empty. */
+export function previewOf(
+  page: Pick<PublicPageView, 'creatorId' | 'status' | 'tagline' | 'seo' | 'cover' | 'avatar'>,
+  fallbackTitle: string,
+  url: string,
+): Preview {
+  const picture =
+    page.cover !== null
+      ? coverSources(page.creatorId, page.cover.id).src.replace(/\/w900$/, '/w1800')
+      : page.avatar !== null
+        ? avatarSource(page.creatorId, page.avatar.id)
+        : null;
+  return {
+    title: page.seo.title === '' ? fallbackTitle : page.seo.title,
+    description: page.seo.description === '' ? page.tagline : page.seo.description,
+    image: picture === null ? null : new URL(picture, url).href,
+    large: page.cover !== null,
+    index: page.status === 'live',
+  };
+}
+
+/** The newest date the page changed for fans: going live or its newest post. */
+export function lastChange(page: Pick<PublicPageView, 'publishedAt' | 'sections'>): string | null {
+  const dates = [page.publishedAt];
+  for (const section of page.sections) {
+    if (section.kind === 'posts') dates.push(...section.posts.map((post) => post.publishedAt));
+  }
+  const known = dates.filter((date): date is string => date !== null);
+  if (known.length === 0) return null;
+  return known.reduce((newest, date) => (Date.parse(date) > Date.parse(newest) ? date : newest));
+}
+
+const XML_ESCAPES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+};
+
+function xml(text: string): string {
+  return text.replace(/[&<>"']/g, (character) => XML_ESCAPES[character] ?? character);
+}
+
+/** A sitemap (sitemaps.org 0.9) of the given addresses. */
+export function sitemapXml(
+  entries: readonly { readonly loc: string; readonly lastmod: string | null }[],
+): string {
+  const urls = entries.map(
+    (entry) =>
+      `  <url>\n    <loc>${xml(entry.loc)}</loc>\n` +
+      (entry.lastmod === null ? '' : `    <lastmod>${xml(entry.lastmod)}</lastmod>\n`) +
+      '  </url>\n',
+  );
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+    urls.join('') +
+    '</urlset>\n'
+  );
+}
+
+/** robots.txt of a page's host: a live page with its sitemap, a draft closed. */
+export function robotsTxt(live: boolean, sitemap: string): string {
+  return live ? `User-agent: *\nAllow: /\n\nSitemap: ${sitemap}\n` : 'User-agent: *\nDisallow: /\n';
+}
+
+/** One link of the link page, to its place on the page. */
+export type LinkEntry =
+  | {
+      readonly kind: 'tier';
+      readonly id: string;
+      readonly name: string;
+      /** Null for the free tier. */
+      readonly price: Price | null;
+      readonly anchor: string;
+    }
+  | {
+      readonly kind: 'product';
+      readonly id: string;
+      readonly name: string;
+      readonly price: Price | null;
+      readonly flexible: boolean;
+      readonly anchor: string;
+    }
+  | { readonly kind: 'tips' | 'posts'; readonly anchor: string };
+
+/**
+ * Everything the page offers, in the page's order (S-5): each tier and
+ * product with its price in the main currency, tips and the posts.
+ */
+export function linkEntries(page: Pick<PublicPageView, 'sections' | 'currency'>): LinkEntry[] {
+  return page.sections.flatMap((section): LinkEntry[] => {
+    const anchor = `#${sectionAnchor(section.kind)}`;
+    switch (section.kind) {
+      case 'membership':
+        return section.tiers.map((tier) => ({
+          kind: 'tier',
+          id: tier.id,
+          name: tier.name,
+          price: tier.kind === 'free' ? null : mainMonthPrice(tier, page.currency),
+          anchor,
+        }));
+      case 'shop':
+        return section.products.map((product) => ({
+          kind: 'product',
+          id: product.id,
+          name: product.name,
+          price: priceFor(product.prices, page.currency, page.currency),
+          flexible: product.priceKind === 'flexible',
+          anchor,
+        }));
+      case 'tips':
+        return [{ kind: 'tips', anchor }];
+      case 'posts':
+        return section.posts.length > 0 ? [{ kind: 'posts', anchor }] : [];
+      case 'about':
+        return [];
+    }
+  });
+}

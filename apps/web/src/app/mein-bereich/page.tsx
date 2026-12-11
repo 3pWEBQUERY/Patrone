@@ -18,7 +18,12 @@ const load = cache(async () => {
     return { kind: 'blocked', resumePath: stepPath(onboarding.resume) } as const;
   }
   const page = await getPageEditor(creator.id);
-  return { kind: 'page', page, csrfToken: session.csrfToken } as const;
+  return {
+    kind: 'page',
+    page,
+    csrfToken: session.csrfToken,
+    secondFactor: session.session.secondFactor === 'confirmed',
+  } as const;
 });
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -34,5 +39,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function MyAreaPage() {
   const state = await load();
   if (state.kind === 'blocked') return <Blocker resumePath={state.resumePath} />;
-  return <MyArea initial={state.page} csrfToken={state.csrfToken} />;
+  return (
+    <MyArea initial={state.page} csrfToken={state.csrfToken} secondFactor={state.secondFactor} />
+  );
 }

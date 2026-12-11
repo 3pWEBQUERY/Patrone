@@ -29,6 +29,7 @@ import {
   type TipSetId,
 } from '@aera/domain';
 import { ApiError } from './errors.js';
+import { launchOf, launchView } from './launch.js';
 import {
   fanOffers,
   loadOffers,
@@ -94,6 +95,8 @@ const collectionEditView = z.object({
   posts: z.number().int(),
 });
 
+const seoView = z.object({ title: z.string(), description: z.string() });
+
 const tipsView = z.object({
   amounts: z.array(z.number().int()),
   currency: z.string(),
@@ -104,11 +107,16 @@ const tipsView = z.object({
 export const editorView = z.object({
   creatorId: z.string(),
   address: z.string(),
-  /** Until section 11 every page is a draft only its team sees. */
-  status: z.enum(['draft']),
+  /** Live for everyone, or a draft only its team sees (S-1). */
+  status: z.enum(['draft', 'live']),
+  publishedAt: z.date().nullable(),
   name: z.string(),
   tagline: z.string(),
   about: z.string(),
+  /** Title and description for search engines; empty for the page's own (S-6). */
+  seo: seoView,
+  /** The checklist and what goes live (MB-5, MB-6, MB-8). */
+  launch: launchView,
   accentColor: z.string(),
   avatar: mediaRef.nullable(),
   cover: mediaRef.nullable(),
@@ -161,8 +169,11 @@ const fanSection = z.discriminatedUnion('kind', [
 export const publicView = z.object({
   creatorId: z.string(),
   address: z.string(),
-  status: z.enum(['draft']),
+  /** A draft reaches its team only; a live page everyone. */
+  status: z.enum(['draft', 'live']),
+  publishedAt: z.date().nullable(),
   name: z.string(),
+  seo: seoView,
   tagline: z.string(),
   accentColor: z.string(),
   /** Pictures only once checked; fans never see one that is still processed. */
@@ -220,6 +231,9 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
         name: true,
         tagline: true,
         about: true,
+        publishedAt: true,
+        seoTitle: true,
+        seoDescription: true,
         avatar: { select: { id: true, status: true, deletedAt: true } },
         cover: { select: { id: true, status: true, deletedAt: true } },
         ...GLASS_SELECT,
@@ -262,9 +276,10 @@ export async function editorOf(
   config: ApiConfig,
   db: Database,
   tenant: TenantDb,
+  now: Date,
   loaded?: LoadedPage,
 ): Promise<EditorView> {
-  const [page, rates, posts, defaults, templates, collections] = await Promise.all([
+  const [page, rates, posts, defaults, templates, collections, launch] = await Promise.all([
     loaded ?? loadPage(tenant, config.currencies),
     db.exchangeRates.latest(),
     editorPosts(tenant, config.currencies, null),
@@ -297,6 +312,7 @@ export async function editorOf(
         _count: { select: { posts: { where: { post: { deletedAt: null } } } } },
       },
     }),
+    launchOf(db, tenant, now),
   ]);
   const { creator } = page;
   const rank = (code: string) => {
@@ -309,10 +325,13 @@ export async function editorOf(
   return {
     creatorId: tenant.creatorId,
     address: creator.slug,
-    status: 'draft',
+    status: page.page.publishedAt === null ? 'draft' : 'live',
+    publishedAt: page.page.publishedAt,
     name: page.page.name,
     tagline: page.page.tagline,
     about: page.page.about,
+    seo: { title: page.page.seoTitle, description: page.page.seoDescription },
+    launch,
     accentColor: page.accentColor,
     avatar: picture(page.page.avatar),
     cover: picture(page.page.cover),
@@ -405,8 +424,10 @@ export function fanViewOf(
   return {
     creatorId,
     address: creator.slug,
-    status: 'draft',
+    status: page.publishedAt === null ? 'draft' : 'live',
+    publishedAt: page.publishedAt,
     name: page.name,
+    seo: { title: page.seoTitle, description: page.seoDescription },
     tagline: page.tagline,
     accentColor: loaded.accentColor,
     avatar: ready(page.avatar),

@@ -190,3 +190,78 @@ describe('the frosted glass of the page (M-7)', () => {
     await expectCheck(set('glass_text', 'zwei\nZeilen'), 'pages_glass_text_valid');
   });
 });
+
+describe('publishing a page (MB-8)', () => {
+  const AT = new Date('2026-12-11T12:00:00.000Z');
+  const actor = (userId: string) => ({ kind: 'user' as const, userId });
+
+  it('is a draft at first and goes live once, with an audit entry', async () => {
+    const { slug, creatorId } = await opened();
+    const owner = await ctx.client.creatorMember.findFirstOrThrow({ where: { creatorId } });
+    expect(await ctx.db.pages.publicationAt(slug)).toEqual({ creatorId, publishedAt: null });
+    expect(await ctx.db.pages.publicationAt(`${slug}-x`)).toBeNull();
+
+    const change = { at: AT, actor: actor(owner.userId), reason: 'Seite veröffentlicht' };
+    const adult = { ...change, needsConsent: false };
+    expect(await ctx.db.pages.publish(creatorId, { ...adult, requestId: 'req-1' })).toEqual({
+      kind: 'published',
+      at: AT,
+    });
+    expect(await ctx.db.pages.publish(creatorId, adult)).toEqual({ kind: 'live_already' });
+    expect(await ctx.db.pages.publicationAt(slug)).toEqual({ creatorId, publishedAt: AT });
+
+    const later = new Date(AT.getTime() + 60_000);
+    expect(await ctx.db.pages.unpublish(creatorId, { ...change, at: later })).toBe(true);
+    expect(await ctx.db.pages.unpublish(creatorId, { ...change, at: later })).toBe(false);
+    expect(await ctx.db.pages.publicationAt(slug)).toEqual({ creatorId, publishedAt: null });
+
+    const audit = await ctx.client.auditLog.findMany({
+      where: { creatorId, targetType: 'page' },
+      orderBy: { occurredAt: 'asc' },
+      select: { action: true, actorUserId: true, targetId: true, requestId: true },
+    });
+    expect(audit).toEqual([
+      {
+        action: 'page.published',
+        actorUserId: owner.userId,
+        targetId: creatorId,
+        requestId: 'req-1',
+      },
+      {
+        action: 'page.unpublished',
+        actorUserId: owner.userId,
+        targetId: creatorId,
+        requestId: null,
+      },
+    ]);
+  });
+
+  it('touches only the page it was asked for', async () => {
+    const one = await opened();
+    const other = await opened();
+    const owner = await ctx.client.creatorMember.findFirstOrThrow({
+      where: { creatorId: one.creatorId },
+    });
+    await ctx.db.pages.publish(one.creatorId, {
+      at: AT,
+      actor: actor(owner.userId),
+      reason: 'Seite veröffentlicht',
+      needsConsent: false,
+    });
+    expect((await ctx.db.pages.publicationAt(other.slug))?.publishedAt).toBeNull();
+  });
+
+  it('keeps what search engines show to one trimmed line of limited length', async () => {
+    const { creatorId } = await opened();
+    const set = (column: 'seo_title' | 'seo_description', text: string) =>
+      runSql(ctx.url, `UPDATE pages SET ${column} = $1 WHERE creator_id = $2`, [text, creatorId]);
+    await expect(set('seo_title', 'M'.repeat(70))).resolves.toBeDefined();
+    await expect(set('seo_description', 'd'.repeat(160))).resolves.toBeDefined();
+    await expectCheck(set('seo_title', 'M'.repeat(71)), 'pages_seo_title_valid');
+    await expectCheck(set('seo_title', ' Mara'), 'pages_seo_title_valid');
+    await expectCheck(set('seo_title', 'Mara\nLindqvist'), 'pages_seo_title_valid');
+    await expectCheck(set('seo_description', 'd'.repeat(161)), 'pages_seo_description_valid');
+    await expectCheck(set('seo_description', 'Musik '), 'pages_seo_description_valid');
+    await expectCheck(set('seo_description', 'Musik\r'), 'pages_seo_description_valid');
+  });
+});

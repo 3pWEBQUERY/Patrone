@@ -201,7 +201,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
           });
         }
       });
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -247,7 +247,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
         await showSection(tx, creatorId, 'membership');
         return row.id;
       });
-      return reply.code(201).send({ id, page: await editorOf(config, db, tenant) });
+      return reply.code(201).send({ id, page: await editorOf(config, db, tenant, now()) });
     },
   );
 
@@ -285,7 +285,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
         await syncPrices(tx, { creatorId, tierId }, tier.prices, at);
         await showSection(tx, creatorId, 'membership');
       });
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -318,7 +318,10 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
         const trashed = await tenant.tier.findFirst({ where: { id: tierId, ...TRASHED } });
         if (trashed === null) throw notFound();
       }
-      return { page: await editorOf(config, db, tenant), demotedPosts: demoted?.length ?? 0 };
+      return {
+        page: await editorOf(config, db, tenant, now()),
+        demotedPosts: demoted?.length ?? 0,
+      };
     },
   );
 
@@ -342,7 +345,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
       });
       if (trashed === null) {
         if ((await tenant.tier.findUnique({ where: { id: tierId } })) === null) throw notFound();
-        return editorOf(config, db, tenant);
+        return editorOf(config, db, tenant, now());
       }
       // Past the retention period the cron removes it; it cannot come back.
       const { deletedAt } = trashed;
@@ -359,7 +362,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
         });
         await restoreDemotedPosts(tx, tierId, now());
       });
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -399,7 +402,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
         await showSection(tx, creatorId, 'shop');
         return row.id;
       });
-      return reply.code(201).send({ id, page: await editorOf(config, db, tenant) });
+      return reply.code(201).send({ id, page: await editorOf(config, db, tenant, now()) });
     },
   );
 
@@ -443,7 +446,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
         return gone;
       });
       await relocate(creatorId, removed);
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -488,7 +491,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
       } else {
         await relocate(creatorId, moved);
       }
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -514,7 +517,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
         if ((await tenant.product.findUnique({ where: { id: productId } })) === null) {
           throw notFound();
         }
-        return editorOf(config, db, tenant);
+        return editorOf(config, db, tenant, now());
       }
       // Past the retention period the cron removes it; it cannot come back.
       const { deletedAt } = trashed;
@@ -551,7 +554,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
         return ids;
       });
       await relocate(creatorId, restored);
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 };

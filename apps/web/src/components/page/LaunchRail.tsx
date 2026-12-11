@@ -1,0 +1,431 @@
+'use client';
+
+import { Button, ButtonLink, Dialog, Icon, IconButton, TextButton } from '@aera/ui';
+import { useFormatter, useTranslations } from 'next-intl';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { SECURITY_PATH } from '../../auth/session';
+import { stepPath } from '../onboarding/model';
+import { useGeneralError } from '../onboarding/steps/common';
+import {
+  actionOf,
+  openTasks,
+  progressShare,
+  readyToLaunch,
+  taskCopy,
+  type TaskAction,
+} from './launch';
+import type { ChecklistItemView, LaunchView } from './model';
+import styles from './LaunchRail.module.css';
+
+/**
+ * The rail beside the page in «Mein Bereich» (PRD MB-5 to MB-9), as in the
+ * template's renderRail(): the checklist until the page is live, the
+ * overview afterwards. On small screens it sits above the page and folds.
+ */
+export function LaunchRail({
+  launch,
+  host,
+  open,
+  onToggle,
+  onTask,
+  onPublish,
+  onUnpublish,
+  onCopy,
+  unpublishing,
+}: {
+  launch: LaunchView;
+  host: string;
+  /** Unfolded on small screens. */
+  open: boolean;
+  onToggle: () => void;
+  onTask: (action: TaskAction) => void;
+  /** Opens the dialog «Seite veröffentlichen?». */
+  onPublish: () => void;
+  onUnpublish: () => void;
+  onCopy: () => void;
+  unpublishing: boolean;
+}) {
+  const t = useTranslations('page.launch');
+  const bodyId = useId();
+  const live = launch.status === 'live';
+  const countable = launch.items.filter((item) => !item.later);
+  const ready = readyToLaunch(launch);
+
+  // Items done since the last answer get a short pop of their tick
+  // (template: lastDone); the first view shows them as they are.
+  const doneIds = countable.filter((item) => item.done).map((item) => item.id);
+  const doneKey = doneIds.join(',');
+  const [seen, setSeen] = useState({ key: doneKey, ids: doneIds, fresh: [] as string[] });
+  if (seen.key !== doneKey) {
+    setSeen({ key: doneKey, ids: doneIds, fresh: doneIds.filter((id) => !seen.ids.includes(id)) });
+  }
+  const fresh = new Set(seen.fresh);
+
+  const top = (first: string, second: string) => (
+    <div className={styles.top}>
+      <h2 className={styles.title}>
+        {first}
+        <br />
+        <em>{second}</em>
+      </h2>
+      <IconButton
+        icon="chev"
+        label={t('toggle')}
+        className={styles.toggle}
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={onToggle}
+      />
+    </div>
+  );
+
+  if (live) {
+    const pending = openTasks(launch);
+    return (
+      <aside className={styles.rail} data-open={open} aria-label={t('liveLabel')}>
+        {top(t('liveTitle'), t('liveTitleSecond'))}
+        <div className={styles.body} id={bodyId}>
+          <div className={styles.share}>
+            <span>{host}</span>
+            <Button size="small" icon="copy" onClick={onCopy}>
+              {t('copy')}
+            </Button>
+          </div>
+          {/* Revenue and members come with payments (sections 19 and 23). */}
+          <dl className={styles.figures}>
+            <div>
+              <dt>{t('revenue')}</dt>
+              <dd>
+                <NoFigure label={t('noFigure')} />
+              </dd>
+            </div>
+            <div>
+              <dt>{t('newMembers')}</dt>
+              <dd>
+                <NoFigure label={t('noFigure')} />
+              </dd>
+            </div>
+            <div>
+              <dt>{t('openTasks')}</dt>
+              <dd>{pending.length}</dd>
+            </div>
+          </dl>
+          {pending.length > 0 ? (
+            <>
+              <p className={styles.sub}>{t('pending')}</p>
+              <ul className={`${styles.tasks} ${styles.pending}`}>
+                {pending.map((item) => (
+                  <Task
+                    key={item.id}
+                    item={item}
+                    launch={launch}
+                    host={host}
+                    fresh={fresh.has(item.id)}
+                    onTask={onTask}
+                  />
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className={styles.quiet}>{t('allDone')}</p>
+          )}
+          <p className={styles.quiet}>
+            <TextButton onClick={onUnpublish} disabled={unpublishing}>
+              {t('unpublish')}
+            </TextButton>
+          </p>
+        </div>
+      </aside>
+    );
+  }
+
+  const done = countable.filter((item) => item.done).length;
+  const progress = t('progress', { done, total: countable.length });
+  const missing = launch.items.filter((item) => launch.missing.includes(item.id));
+  return (
+    <aside className={styles.rail} data-open={open} aria-label={t('label')}>
+      {top(t('title'), t('titleSecond'))}
+      <p className={styles.progress}>
+        <span>{progress}</span>
+        <span>{ready ? t('ready') : t('missingCount', { count: launch.missing.length })}</span>
+      </p>
+      <div className={styles.meter} role="img" aria-label={progress}>
+        <i style={{ transform: `scaleX(${progressShare(launch)})` }} />
+      </div>
+      <div className={styles.body} id={bodyId}>
+        <ul className={styles.tasks}>
+          {launch.items.map((item) => (
+            <Task
+              key={item.id}
+              item={item}
+              launch={launch}
+              host={host}
+              fresh={fresh.has(item.id)}
+              onTask={onTask}
+            />
+          ))}
+        </ul>
+        <div className={styles.launch}>
+          <Button variant={ready ? 'black' : 'line'} wide disabled={!ready} onClick={onPublish}>
+            {t('publish')}
+          </Button>
+          <p>
+            {ready
+              ? t('readyText')
+              : t('missingText', {
+                  items: missing.map((item) => taskText(item, launch, t)).join(', '),
+                })}
+          </p>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+/** «–» where a figure comes later, with words for screen readers. */
+function NoFigure({ label }: { label: string }) {
+  return (
+    <>
+      <span aria-hidden="true">–</span>
+      <span className="sr-only">{label}</span>
+    </>
+  );
+}
+
+type Translate = ReturnType<typeof useTranslations<'page.launch'>>;
+
+function guardianValues(launch: LaunchView, date: (iso: string) => string) {
+  const guardian = launch.guardian;
+  return {
+    name: guardian?.name ?? '',
+    email: guardian?.email ?? '',
+    date: guardian?.revokedAt == null ? '' : date(guardian.revokedAt),
+  };
+}
+
+function taskText(item: ChecklistItemView, launch: LaunchView, t: Translate): string {
+  return t(
+    `tasks.${taskCopy(item, launch).text}`,
+    guardianValues(launch, () => ''),
+  );
+}
+
+function Task({
+  item,
+  launch,
+  host,
+  fresh,
+  onTask,
+}: {
+  item: ChecklistItemView;
+  launch: LaunchView;
+  host: string;
+  /** Done since the last answer. */
+  fresh: boolean;
+  onTask: (action: TaskAction) => void;
+}) {
+  const t = useTranslations('page.launch');
+  const format = useFormatter();
+  const values = guardianValues(launch, (iso) =>
+    format.dateTime(new Date(iso), { dateStyle: 'long' }),
+  );
+  const copy = taskCopy(item, launch);
+  const sub =
+    copy.sub === null ? null : copy.sub === 'address' ? host : t(`tasks.${copy.sub}`, values);
+  const action = actionOf(item);
+  const inner: ReactNode = (
+    <>
+      <span className={styles.mark} aria-hidden="true">
+        {item.done && <Icon name="tick" />}
+      </span>
+      <b>
+        <span className="sr-only">
+          {item.done ? t('isDone') : item.later ? t('isLater') : t('isOpen')}
+        </span>
+        {t(`tasks.${copy.text}`, values)}
+        {item.required && !item.done && <span className={styles.must}>{t('required')}</span>}
+        {/* Screen readers hear it first, as the item's state. */}
+        {item.later && (
+          <span className={styles.soon} aria-hidden="true">
+            {t('later')}
+          </span>
+        )}
+      </b>
+      {sub !== null && <small>{sub}</small>}
+    </>
+  );
+  return (
+    <li>
+      {action === null ? (
+        <div
+          className={fresh ? `${styles.task} ${styles.just}` : styles.task}
+          data-done={item.done}
+          data-later={item.later}
+        >
+          {inner}
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={styles.task}
+          data-done="false"
+          data-task={item.id}
+          onClick={() => onTask(action)}
+        >
+          {inner}
+          <Icon name="right" className={styles.go} />
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** «Seite veröffentlichen?»: what goes live, then publishing (MB-9). */
+export function PublishDialog({
+  launch,
+  host,
+  secondFactor,
+  onPublish,
+  onClosed,
+}: {
+  launch: LaunchView;
+  host: string;
+  /** Publishing needs a passkey or an authenticator app (F-07). */
+  secondFactor: boolean;
+  /** Null once published, else the API's code. */
+  onPublish: () => Promise<string | null>;
+  onClosed: () => void;
+}) {
+  const t = useTranslations('page.publish');
+  const l = useTranslations('page.launch');
+  const common = useTranslations('common');
+  const general = useGeneralError();
+  const [open, setOpen] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [needsFactor, setNeedsFactor] = useState(!secondFactor);
+  const [problem, setProblem] = useState<string | null>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
+  const setUp = useRef<HTMLAnchorElement>(null);
+  const { offer } = launch;
+
+  const parts = [l('posts', { count: offer.livePosts })];
+  if (offer.tiers > 0) parts.push(l('tiers', { count: offer.tiers }));
+  if (offer.products > 0) parts.push(l('products', { count: offer.products }));
+  if (offer.tips) parts.push(l('tips'));
+
+  function publish() {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    void onPublish().then((code) => {
+      setBusy(false);
+      if (code === null) setOpen(false);
+      else if (code === 'second_factor_setup_required' || code === 'second_factor_required') {
+        setNeedsFactor(true);
+      } else setProblem(code);
+    });
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClosed}
+      title={t('title')}
+      lede={t.rich('lede', { address: host, b: (text) => <b>{text}</b> })}
+      closeLabel={common('close')}
+      initialFocusRef={needsFactor ? setUp : confirm}
+      actions={
+        <>
+          {needsFactor ? (
+            <ButtonLink ref={setUp} href={SECURITY_PATH}>
+              {l('secondFactorAction')}
+            </ButtonLink>
+          ) : (
+            <Button ref={confirm} loading={busy} onClick={publish}>
+              {t('confirm')}
+            </Button>
+          )}
+          <TextButton onClick={() => setOpen(false)}>{t('later')}</TextButton>
+        </>
+      }
+    >
+      <ul className={styles.plain}>
+        <li>
+          <Icon name="tick" />
+          <span>{l('goesLive', { parts: parts.join(', ') })}</span>
+        </li>
+        {offer.draftPosts > 0 && (
+          <li>
+            <Icon name="lock" />
+            <span>{l('drafts', { count: offer.draftPosts })}</span>
+          </li>
+        )}
+        <li>
+          <Icon name="tick" />
+          <span>{t('offlineAnytime')}</span>
+        </li>
+      </ul>
+      {needsFactor && <p className={styles.note}>{l('secondFactor')}</p>}
+      {problem !== null && (
+        <p className={styles.problem} role="alert">
+          {/* Something went missing meanwhile: the checklist is up to date again. */}
+          {problem === 'launch_blocked'
+            ? l('missingText', {
+                items: launch.items
+                  .filter((item) => launch.missing.includes(item.id))
+                  .map((item) => taskText(item, launch, l))
+                  .join(', '),
+              })
+            : general(problem)}
+        </p>
+      )}
+    </Dialog>
+  );
+}
+
+/**
+ * The step «Zustimmung von …» (MB-6, F-09): only the person can give it,
+ * through the link they got. After a withdrawal, or when no request went
+ * out, the creator names the person again in the onboarding's step.
+ */
+export function ConsentDialog({ launch, onClosed }: { launch: LaunchView; onClosed: () => void }) {
+  const t = useTranslations('page.launch.consentDialog');
+  const common = useTranslations('common');
+  const format = useFormatter();
+  const [open, setOpen] = useState(true);
+  const later = useRef<HTMLButtonElement>(null);
+  const again = useRef<HTMLAnchorElement>(null);
+  const guardian = launch.guardian;
+  const values = guardianValues(launch, (iso) =>
+    format.dateTime(new Date(iso), { dateStyle: 'long' }),
+  );
+  const ask = guardian === null || guardian.status === 'revoked';
+  return (
+    <Dialog
+      open={open}
+      onClose={onClosed}
+      title={guardian === null ? t('titleNobody') : t('title', values)}
+      lede={
+        guardian === null
+          ? t('nobody')
+          : guardian.status === 'revoked'
+            ? t('revoked', values)
+            : t('lede', values)
+      }
+      closeLabel={common('close')}
+      initialFocusRef={ask ? again : later}
+      actions={
+        <>
+          {ask && (
+            <ButtonLink ref={again} href={stepPath('consent')}>
+              {t('again')}
+            </ButtonLink>
+          )}
+          <TextButton ref={later} onClick={() => setOpen(false)}>
+            {t('later')}
+          </TextButton>
+        </>
+      }
+    />
+  );
+}

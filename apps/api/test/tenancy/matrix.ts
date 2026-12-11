@@ -265,6 +265,8 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
           about: 'Übernommen',
           accentColor: '#000000',
           avatarId: world.a.avatarId,
+          seoTitle: 'Übernommen',
+          seoDescription: 'Übernommen',
         },
       },
     ],
@@ -308,6 +310,29 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
           text: 'Übernommen',
         },
       },
+    ],
+  },
+  'GET /v1/creators/:creatorId/launch': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'GET', url: `/v1/creators/${world.a.creatorId}/launch` }],
+  },
+  'HEAD /v1/creators/:creatorId/launch': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/launch` }],
+  },
+  'POST /v1/creators/:creatorId/page/publish': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    // Putting A's draft online for everyone.
+    probes: (world) => [{ method: 'POST', url: `/v1/creators/${world.a.creatorId}/page/publish` }],
+  },
+  'POST /v1/creators/:creatorId/page/unpublish': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'POST', url: `/v1/creators/${world.a.creatorId}/page/unpublish` },
     ],
   },
   'GET /v1/pages/:address': {

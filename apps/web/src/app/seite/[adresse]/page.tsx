@@ -1,15 +1,16 @@
 import { loadPlatformConfig } from '@aera/config';
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
-import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
-import { getPublicPage, getSession } from '../../../auth/server';
-import { FanPage } from '../../../components/page/FanPage';
-import { PAGE_ADDRESS_HEADER, pageUrl } from '../../../components/page/host';
+import { getSession } from '../../../auth/server';
+import { FanPage, MadeWith } from '../../../components/page/FanPage';
+import { pageUrl } from '../../../components/page/host';
 import { MY_AREA_PATH } from '../../../components/page/model';
 import { scriptJson, structuredData } from '../../../components/page/posts';
+import { previewOf } from '../../../components/page/seo';
 import styles from '../../../components/page/Page.module.css';
+import { loadPage } from './load';
 
 interface PublicPageProps {
   params: Promise<{ adresse: string }>;
@@ -21,19 +22,33 @@ interface PublicPageProps {
  * proxy (src/proxy.ts); the same path on the platform host does not exist.
  */
 const load = cache(async (address: string) => {
-  const marked = (await headers()).get(PAGE_ADDRESS_HEADER);
-  if (marked === null || marked !== address) notFound();
-  const page = await getPublicPage(address);
+  const page = await loadPage(address);
   if (page === null) notFound();
   return page;
 });
 
+/**
+ * Title, description and preview picture for search engines and link
+ * previews (S-6). Only a page that is live may be indexed.
+ */
 export async function generateMetadata({ params }: PublicPageProps): Promise<Metadata> {
   const [page, t] = await Promise.all([load((await params).adresse), getTranslations('page')]);
+  const url = pageUrl(page.address, loadPlatformConfig());
+  const preview = previewOf(page, t('publicTitle', { name: page.name }), url);
+  const description = preview.description === '' ? {} : { description: preview.description };
+  const images = preview.image === null ? {} : { images: [preview.image] };
   return {
-    title: t('publicTitle', { name: page.name }),
-    // Search engines come with publishing (BAUPLAN section 11).
-    robots: { index: false, follow: false },
+    title: preview.title,
+    ...description,
+    alternates: { canonical: url },
+    robots: preview.index ? { index: true, follow: true } : { index: false, follow: false },
+    openGraph: { type: 'website', url, title: preview.title, ...description, ...images },
+    twitter: {
+      card: preview.large ? 'summary_large_image' : 'summary',
+      title: preview.title,
+      ...description,
+      ...images,
+    },
   };
 }
 
@@ -44,11 +59,13 @@ export default async function PublicPage({ params }: PublicPageProps) {
     getSession(),
   ]);
   const platform = loadPlatformConfig();
+  const url = pageUrl(page.address, platform);
+  const preview = previewOf(page, t('publicTitle', { name: page.name }), url);
   const posts = page.sections.find((section) => section.kind === 'posts');
   // What search engines may learn of the posts (M-11): no locked part, and
   // where the glass stands over a paid one.
   const data = structuredData(
-    { name: page.name, url: pageUrl(page.address, platform) },
+    { name: page.name, url, description: preview.description, image: preview.image },
     posts?.kind === 'posts' ? posts.posts : [],
   );
   return (
@@ -62,7 +79,11 @@ export default async function PublicPage({ params }: PublicPageProps) {
       )}
       <main id="main" className={styles.publicWork}>
         {/* Signed in, a visitor may answer polls; the session covers the page's host. */}
-        <FanPage page={page} {...(session.signedIn ? { csrfToken: session.csrfToken } : {})} />
+        <FanPage
+          page={page}
+          foot={<MadeWith home={platform.webOrigin} />}
+          {...(session.signedIn ? { csrfToken: session.csrfToken } : {})}
+        />
       </main>
     </div>
   );

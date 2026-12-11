@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { DbRuleViolation, TenantScopeError, translateDbError } from '../src/errors.js';
 import { AddressInUseError } from '../src/onboarding.js';
+import { lockPage, publishPage } from '../src/pages.js';
 import { createCreator, createUser, runSql, someUuid, useDatabase } from './helpers.js';
 
 /**
@@ -71,6 +72,8 @@ describe('opening a creator', () => {
       areasOff: [],
     });
     expect(await ctx.db.onboarding.creatorsOf(user.id)).toEqual([{ creatorId, role: 'owner' }]);
+    expect(await ctx.db.onboarding.ownerOf(creatorId)).toBe(user.id);
+    expect(await ctx.db.onboarding.ownerOf(someUuid())).toBeNull();
     expect(await tenant.page.findUnique({ where: { creatorId } })).toMatchObject({
       name: 'Mara Lindqvist',
       avatarId: null,
@@ -317,6 +320,82 @@ describe('the consent of a person with parental responsibility', () => {
         requestId: 'req-revoke',
       },
     ]);
+  });
+
+  it('takes a live page offline at once when the consent is withdrawn', async () => {
+    const { user, creatorId } = await opened({ stepReached: 'consent' });
+    const { hash } = await requestConsent(creatorId, user.id);
+    const later = new Date(AT.getTime() + 60_000);
+    const publish = () =>
+      ctx.db.pages.publish(creatorId, {
+        at: later,
+        actor: { kind: 'user', userId: user.id },
+        reason: 'Seite veröffentlicht',
+        needsConsent: true,
+      });
+    // Asked for, not yet given: the page stays a draft.
+    expect(await publish()).toEqual({ kind: 'consent_missing' });
+    await ctx.db.onboarding.giveConsent(hash, { textVersion: 'zustimmung-1', at: later });
+    expect(await publish()).toEqual({ kind: 'published', at: later });
+
+    const revokedAt = new Date(later.getTime() + 60_000);
+    await ctx.db.onboarding.revokeConsent(hash, { at: revokedAt, requestId: 'req-revoke' });
+    const page = await ctx.client.page.findUniqueOrThrow({ where: { creatorId } });
+    expect(page.publishedAt).toBeNull();
+    expect(
+      await ctx.client.auditLog.findMany({
+        where: { creatorId, targetType: 'page', action: 'page.unpublished' },
+        select: { actorService: true, reason: true, requestId: true },
+      }),
+    ).toEqual([
+      {
+        actorService: 'api.guardian_link',
+        reason: 'Zustimmung widerrufen',
+        requestId: 'req-revoke',
+      },
+    ]);
+    expect(await publish()).toEqual({ kind: 'consent_missing' });
+  });
+
+  it('lets a withdrawal wait for a publishing under way, then takes the page offline', async () => {
+    const { user, creatorId } = await opened({ stepReached: 'consent' });
+    const { hash } = await requestConsent(creatorId, user.id);
+    const later = new Date(AT.getTime() + 60_000);
+    await ctx.db.onboarding.giveConsent(hash, { textVersion: 'zustimmung-1', at: later });
+
+    let release = () => {};
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let locked = () => {};
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    // A publishing that has checked the consent and holds the page.
+    const publishing = ctx.client.$transaction(
+      async (tx) => {
+        await lockPage(tx, creatorId);
+        locked();
+        await released;
+        await publishPage(tx, creatorId, {
+          at: later,
+          actor: { kind: 'user', userId: user.id },
+          reason: 'Seite veröffentlicht',
+        });
+      },
+      { timeout: 10_000 },
+    );
+    await isLocked;
+    let revoked = false;
+    const revoking = ctx.db.onboarding
+      .revokeConsent(hash, { at: later, requestId: 'req-revoke' })
+      .then((link) => {
+        revoked = true;
+        return link;
+      });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(revoked).toBe(false);
+    release();
+    await publishing;
+    expect(await revoking).not.toBeNull();
+    const page = await ctx.client.page.findUniqueOrThrow({ where: { creatorId } });
+    expect(page.publishedAt).toBeNull();
   });
 
   it('no longer counts once the creator named another person', async () => {

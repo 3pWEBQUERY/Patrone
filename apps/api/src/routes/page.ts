@@ -16,6 +16,8 @@ import {
   pageNameProblem,
   SEARCH_MAX_LENGTH,
   searchTerms,
+  seoDescriptionTooLong,
+  seoTitleTooLong,
   singleLine,
   TAG_MAX_LENGTH,
   tagKey,
@@ -56,10 +58,9 @@ import {
  *   moves, hides and adds sections. Hiding a section switches its area off
  *   and keeps its content; adding one switches it on (template).
  * - Anyone asks for a page by its address and gets what fans may see. A
- *   draft is there for its team only (S-1); until publishing exists
- *   (section 11) every page is a draft. The team sees it as a guest or as a
- *   member of one tier (template: «Ansehen als»), through the one access
- *   check.
+ *   draft is there for its team only (S-1); a live page for everyone. The
+ *   team sees it as a guest or as a member of one tier (template: «Ansehen
+ *   als»), through the one access check.
  *
  * - Fans narrow the posts by words, a keyword or a collection (I-5).
  *
@@ -95,6 +96,9 @@ const pageBody = z
     accentColor: z.string().max(20),
     avatarId: z.uuid().nullable(),
     coverId: z.uuid().nullable(),
+    /** For search engines (S-6); empty for the page's name and description. */
+    seoTitle: z.string().max(1000),
+    seoDescription: z.string().max(1000),
   })
   .partial()
   .refine((body) => Object.keys(body).length > 0, { message: 'Change at least one field' });
@@ -133,7 +137,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
     },
     async (request) => {
       const tenant = await teamOf(request, request.params.creatorId);
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -143,7 +147,8 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       config: team,
       schema: {
         tags: ['Seite'],
-        summary: 'Name, description, «Über mich», colour or pictures of the page',
+        summary:
+          'Name, description, «Über mich», colour, pictures or search engine texts of the page',
         params: creatorParams,
         body: pageBody,
         response: { 200: editorView },
@@ -159,6 +164,8 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         about?: string;
         avatarId?: string | null;
         coverId?: string | null;
+        seoTitle?: string;
+        seoDescription?: string;
       } = {};
 
       if (body.name !== undefined) {
@@ -176,6 +183,18 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       if (body.about !== undefined) {
         if (aboutTooLong(body.about)) throw unprocessable('about_too_long', 'The text is too long');
         pageData.about = normalizeAbout(body.about);
+      }
+      if (body.seoTitle !== undefined) {
+        if (seoTitleTooLong(body.seoTitle)) {
+          throw unprocessable('seo_title_too_long', 'The title is too long');
+        }
+        pageData.seoTitle = singleLine(body.seoTitle);
+      }
+      if (body.seoDescription !== undefined) {
+        if (seoDescriptionTooLong(body.seoDescription)) {
+          throw unprocessable('seo_description_too_long', 'The description is too long');
+        }
+        pageData.seoDescription = singleLine(body.seoDescription);
       }
       let color: string | undefined;
       if (body.accentColor !== undefined) {
@@ -217,7 +236,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
           });
         }
       });
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -261,7 +280,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         areasOn: AREAS.filter((area) => choices[area] === true),
         areasOff: AREAS.filter((area) => choices[area] === false),
       });
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -292,7 +311,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         create: { creatorId, currency: code, amounts },
         update: { currency: code, amounts },
       });
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -315,34 +334,35 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         where: { creatorId: tenant.creatorId },
         data: glassColumns(glass),
       });
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
   // ── The page as fans see it ─────────────────────────────────────────────
 
   /**
-   * The page at an address for this viewer: its team only while it is a
-   * draft (until section 11 every page is one); anyone else finds nothing.
+   * The page at an address for this viewer: a live page for anyone, a draft
+   * for its team only (S-1); anyone else finds nothing.
    */
   async function pageAt(request: FastifyRequest, address: string) {
-    const creatorId = await db.pages.creatorAt(address.toLowerCase());
-    if (creatorId === null) throw notFound();
-    const role = await app.access.actsFor(viewerFor(request.viewer), creatorId);
-    if (role === null) throw notFound();
-    const tenant = db.forCreator(creatorId);
-    return { tenant, loaded: await loadPage(tenant, config.currencies) };
+    const found = await db.pages.publicationAt(address.toLowerCase());
+    if (found === null) throw notFound();
+    const role = await app.access.actsFor(viewerFor(request.viewer), found.creatorId);
+    if (found.publishedAt === null && role === null) throw notFound();
+    const tenant = db.forCreator(found.creatorId);
+    return { tenant, team: role !== null, loaded: await loadPage(tenant, config.currencies) };
   }
 
   /** Who the posts are shown to: the viewer, or the team's preview. */
   function fanContext(
     request: FastifyRequest,
-    tenant: TenantDb,
-    loaded: LoadedPage,
+    { tenant, team, loaded }: { tenant: TenantDb; team: boolean; loaded: LoadedPage },
     as: string | undefined,
   ): FanContext {
     const viewer = viewerFor(request.viewer);
     let preview: PreviewAs | null = null;
+    // «Ansehen als» is the team's; a fan of a live page sees it as they are.
+    if (as !== undefined && !team) throw notFound();
     if (as === 'guest') preview = { kind: 'guest' };
     else if (as !== undefined) {
       if (!loaded.offers.tiers.some((tier) => tier.id === as)) {
@@ -379,8 +399,9 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       },
     },
     async (request, reply) => {
-      const { tenant, loaded } = await pageAt(request, request.params.address);
-      const context = fanContext(request, tenant, loaded, request.query.as);
+      const found = await pageAt(request, request.params.address);
+      const { tenant, loaded } = found;
+      const context = fanContext(request, found, request.query.as);
       const [posts, collections] = await Promise.all([
         fanPosts(context, null),
         fanCollections(tenant, context.now),
@@ -404,7 +425,8 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
     },
     async (request, reply) => {
       const { cursor, as, q, tag, collection } = request.query;
-      const { tenant, loaded } = await pageAt(request, request.params.address);
+      const found = await pageAt(request, request.params.address);
+      const { tenant } = found;
       const after = cursor === undefined ? null : decodeFanCursor(cursor);
       if (
         collection !== undefined &&
@@ -423,7 +445,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       if (q !== undefined && filter.terms.length === 0 && q.trim() !== '') {
         return { posts: [], next: null };
       }
-      return fanPosts(fanContext(request, tenant, loaded, as), after, filter);
+      return fanPosts(fanContext(request, found, as), after, filter);
     },
   );
 };

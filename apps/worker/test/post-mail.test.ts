@@ -3,7 +3,7 @@ import { Queue, QueueEvents, UnrecoverableError, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { pino } from 'pino';
-import { createPlatformAccess, postResolvers, type AccessControl } from '@aera/access';
+import { createPlatformAccess } from '@aera/access';
 import {
   createPrismaClient,
   databaseFromClient,
@@ -38,9 +38,8 @@ import {
  * whole, who only its card and who nothing must be what the one access
  * check answers for each fan (BAUPLAN section 10).
  *
- * Until section 11 every page is a draft, so no rule opens a post outside
- * the team's preview. These tests let the real post resolver answer as for
- * a public page (its preview), which is what a published page will do.
+ * The pages are live unless a test says otherwise: on a draft no rule opens
+ * a post to anyone but the team (BAUPLAN section 11).
  */
 
 const HOUR = 60 * 60 * 1000;
@@ -56,17 +55,8 @@ const now = () => clock;
 const logLines: string[] = [];
 const logger = pino({ level: 'info' }, { write: (line: string) => void logLines.push(line) });
 
-/** The check as it will answer once pages are public. */
-function publicAccess(): AccessControl {
-  return createPlatformAccess({
-    db,
-    now,
-    resolvers: {
-      post: async (tenant, id, context) =>
-        (await postResolvers.post?.(tenant, id, { ...context, preview: true })) ?? null,
-    },
-  });
-}
+/** The one access check of the platform, as the worker gets it. */
+const platformAccess = () => createPlatformAccess({ db, now });
 
 interface Sent {
   readonly emails: QueuedJob<EmailJob>[];
@@ -79,7 +69,7 @@ function deps(overrides: Partial<PostMailDeps> = {}): { deps: PostMailDeps; sent
     sent,
     deps: {
       db,
-      access: publicAccess(),
+      access: platformAccess(),
       emails: { queue: async (jobs) => void sent.emails.push(...jobs) },
       mailings: { queue: async (jobs) => void sent.mailings.push(...jobs) },
       linkKey,
@@ -158,14 +148,21 @@ interface World {
   readonly stranger: string;
 }
 
-async function world(): Promise<World> {
+/** A creator with fans of every kind; the page is live unless asked otherwise. */
+async function world(page: { live: boolean } = { live: true }): Promise<World> {
   const ownerId = await person();
   const slug = `mara-${unique()}`;
   const creator = await client.creator.create({
     data: { slug, members: { create: { userId: ownerId, role: 'owner' } } },
   });
   const creatorId = creator.id;
-  await client.page.create({ data: { creatorId, name: 'Mara Keller' } });
+  await client.page.create({
+    data: {
+      creatorId,
+      name: 'Mara Keller',
+      publishedAt: page.live ? new Date(clock.getTime() - 24 * HOUR) : null,
+    },
+  });
   const goldTier = (
     await client.tier.create({ data: { creatorId, kind: 'paid', name: 'Gold', position: 1 } })
   ).id;
@@ -305,7 +302,7 @@ describe('who gets the e-mail of a post', () => {
 
     // The one check decides; the worker only leaves out the team and those
     // who ended these e-mails.
-    const access = publicAccess();
+    const access = platformAccess();
     const people = [w.member, w.follower, w.ended, w.english, w.lapsed, w.stranger, w.ownerId];
     const expectedWhole: string[] = [];
     for (const fan of people) {
@@ -402,9 +399,9 @@ describe('who gets the e-mail of a post', () => {
   });
 
   it('sends nothing to fans while the page is a draft', async () => {
-    const w = await world();
+    const w = await world({ live: false });
     const { mailingId } = await mailing(w);
-    const { deps: d, sent } = deps({ access: createPlatformAccess({ db, now }) });
+    const { deps: d, sent } = deps();
     expect(await sendMailing(d, { creatorId: w.creatorId, mailingId })).toEqual({
       kind: 'sent',
       recipients: 0,
@@ -633,7 +630,7 @@ describe('the sweep and the queue', () => {
     const started = await startPostMailWorker({
       connection,
       db,
-      access: publicAccess(),
+      access: platformAccess(),
       linkKey,
       platform,
       logger,

@@ -76,6 +76,22 @@ export function aboutTooLong(value: string): boolean {
 }
 
 /**
+ * What search engines show of the page (S-6): a title and a description of
+ * its own, one line each; empty means the page's name and description. The
+ * lengths are those search results show in full.
+ */
+export const PAGE_SEO_TITLE_MAX_LENGTH = 70;
+export const PAGE_SEO_DESCRIPTION_MAX_LENGTH = 160;
+
+export function seoTitleTooLong(value: string): boolean {
+  return length(singleLine(value)) > PAGE_SEO_TITLE_MAX_LENGTH;
+}
+
+export function seoDescriptionTooLong(value: string): boolean {
+  return length(singleLine(value)) > PAGE_SEO_DESCRIPTION_MAX_LENGTH;
+}
+
+/**
  * The full order of all sections: the stored one, then the sections it
  * does not hold (nothing stored yet, or a section the platform added later)
  * in their default order. This is also the order to store.

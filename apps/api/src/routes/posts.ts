@@ -307,7 +307,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
         return row.id;
       });
       await scheduleMailing(request, tenant, id);
-      return reply.code(201).send({ id, page: await editorOf(config, db, tenant) });
+      return reply.code(201).send({ id, page: await editorOf(config, db, tenant, now()) });
     },
   );
 
@@ -385,7 +385,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
       });
       await relocate(creatorId, removed);
       await scheduleMailing(request, tenant, postId);
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -444,7 +444,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
           await tx.postMedia.updateMany({ where: { postId: id }, data: { locked: true } });
         }
       });
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -491,7 +491,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
       } else {
         await relocate(creatorId, moved);
       }
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -515,7 +515,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
       });
       if (trashed === null) {
         if ((await tenant.post.findUnique({ where: { id: postId } })) === null) throw notFound();
-        return editorOf(config, db, tenant);
+        return editorOf(config, db, tenant, now());
       }
       // Past the retention period the cron removes it; it cannot come back.
       const { deletedAt } = trashed;
@@ -549,7 +549,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
       });
       await relocate(creatorId, restored);
       await scheduleMailing(request, tenant, postId);
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -604,7 +604,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
           });
         }
       });
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -673,7 +673,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
         await writeAmounts(tx, creatorId, row.id, template.prices);
         return row.id;
       });
-      return reply.code(201).send({ id, page: await editorOf(config, db, tenant) });
+      return reply.code(201).send({ id, page: await editorOf(config, db, tenant, now()) });
     },
   );
 
@@ -703,7 +703,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
         });
         await writeAmounts(tx, creatorId, templateId, template.prices);
       });
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -723,7 +723,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
       const tenant = await teamOf(request, creatorId);
       const deleted = await tenant.priceTemplate.deleteMany({ where: { id: templateId } });
       if (deleted.count === 0) throw notFound();
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 

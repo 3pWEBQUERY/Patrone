@@ -59,20 +59,26 @@ export async function postOffersOf(tenant: TenantModels): Promise<PostOffers> {
 }
 
 /**
- * Who may read posts. Until publishing exists (section 11) every page is a
- * draft, which only its team sees (S-1): outside the team's preview no rule
- * opens a post yet. In the preview, a live post is open to whom its rules
- * in force say; drafts and posts not yet due are for the team only.
+ * Who may read posts. A draft page is for its team only (S-1): there no rule
+ * opens a post but in the team's preview. On a live page, and in the
+ * preview, a live post is open to whom its rules in force say; drafts and
+ * posts not yet due are for the team only.
  */
 export const postBatchResolvers: BatchResolvers = {
   async post(tenant, ids, { now, preview }) {
-    const [posts, offers] = await Promise.all([
+    const [posts, offers, page] = await Promise.all([
       tenant.post.findMany({
         where: { id: { in: [...ids] } },
         select: { id: true, status: true, publishAt: true, visibility: true },
       }),
       postOffersOf(tenant),
+      tenant.page.findUnique({
+        where: { creatorId: tenant.creatorId },
+        select: { publishedAt: true },
+      }),
     ]);
+    // The preview shows the page as it will be once public.
+    const open = preview || (page?.publishedAt ?? null) !== null;
     const rules = await loadPostRules(
       tenant,
       posts.map((post) => post.id),
@@ -82,11 +88,10 @@ export const postBatchResolvers: BatchResolvers = {
         post.id,
         {
           rules:
-            preview && isLive(post, now)
+            open && isLive(post, now)
               ? rulesInForce(rules.get(post.id) ?? [], offers.paidTierIds, now)
               : [],
-          // The preview shows the page as it will be once public.
-          card: cardRules(post, preview, now),
+          card: cardRules(post, open, now),
         },
       ]),
     );

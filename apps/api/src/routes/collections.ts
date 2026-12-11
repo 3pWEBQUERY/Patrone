@@ -129,7 +129,7 @@ export const collectionRoutes: FastifyPluginAsyncZod<CollectionRouteDeps> = asyn
         });
         return row.id;
       });
-      return reply.code(201).send({ id, page: await editorOf(config, db, tenant) });
+      return reply.code(201).send({ id, page: await editorOf(config, db, tenant, now()) });
     },
   );
 
@@ -153,7 +153,7 @@ export const collectionRoutes: FastifyPluginAsyncZod<CollectionRouteDeps> = asyn
       }
       const checked = await checkBody(tenant, request.body, collectionId);
       await tenant.collection.update({ where: { id: collectionId }, data: checked });
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -181,7 +181,7 @@ export const collectionRoutes: FastifyPluginAsyncZod<CollectionRouteDeps> = asyn
       ) {
         throw notFound();
       }
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 
@@ -207,7 +207,7 @@ export const collectionRoutes: FastifyPluginAsyncZod<CollectionRouteDeps> = asyn
         if ((await tenant.collection.findUnique({ where: { id: collectionId } })) === null) {
           throw notFound();
         }
-        return editorOf(config, db, tenant);
+        return editorOf(config, db, tenant, now());
       }
       // Past the retention period the cron removes it; it cannot come back.
       const { deletedAt } = trashed;
@@ -226,7 +226,7 @@ export const collectionRoutes: FastifyPluginAsyncZod<CollectionRouteDeps> = asyn
           data: { deletedAt: null },
         });
       });
-      return editorOf(config, db, tenant);
+      return editorOf(config, db, tenant, now());
     },
   );
 };

@@ -425,7 +425,9 @@ describe('prices for fans', () => {
   const page: PublicPageView = {
     creatorId: 'c1',
     address: 'mira',
-    status: 'draft',
+    status: 'live',
+    publishedAt: '2026-12-01T10:00:00.000Z',
+    seo: { title: '', description: '' },
     name: 'Mira',
     tagline: '',
     accentColor: '#ffb38c',

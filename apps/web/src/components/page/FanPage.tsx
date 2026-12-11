@@ -1,16 +1,11 @@
 'use client';
 
-import {
-  CREATOR_TYPES,
-  initialsOf,
-  readableOn,
-  type CreatorType,
-  type PageSection,
-} from '@aera/domain';
+import { CREATOR_TYPES, initialsOf, type CreatorType, type PageSection } from '@aera/domain';
 import { Bars } from '@aera/ui';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
+  accentStyle,
   avatarSource,
   coverSources,
   fanCalls,
@@ -34,11 +29,14 @@ import styles from './Page.module.css';
 export function FanPage({
   page,
   top,
+  foot,
   as,
   csrfToken,
 }: {
   page: PublicPageView;
   top?: ReactNode;
+  /** The sheet's foot, e.g. «Erstellt mit Aera». */
+  foot?: ReactNode;
   /** «Ansehen als» in «Mein Bereich»: `guest` or a tier's id. */
   as?: string;
   /** A signed-in visitor's token, to answer polls; none in the preview. */
@@ -109,7 +107,22 @@ export function FanPage({
           </section>
         ))
       )}
+      {foot}
     </article>
+  );
+}
+
+/**
+ * «Erstellt mit Aera» in the sheet's foot (PRD S-7). Until F-12 is answered
+ * every page shows it, without a switch.
+ */
+export function MadeWith({ home, children }: { home: string; children?: ReactNode }) {
+  const t = useTranslations('page');
+  return (
+    <div className={styles.foot}>
+      <p>{t.rich('madeWith', { link: (text) => <a href={home}>{text}</a> })}</p>
+      {children}
+    </div>
   );
 }
 
@@ -160,11 +173,6 @@ function FanSectionBody({
 }
 
 // ── Pieces shared with the editor ─────────────────────────────────────
-
-/** The creator's colour and the text colour that reads on it. */
-export function accentStyle(color: string): CSSProperties {
-  return { '--accent': color, '--on-accent': readableOn(color) } as CSSProperties;
-}
 
 export function Cover({
   source,

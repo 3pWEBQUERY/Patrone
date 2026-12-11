@@ -153,6 +153,13 @@ export interface AccessControl {
     page: { readonly after: string | null; readonly limit: number },
   ): Promise<readonly string[]>;
   /**
+   * Whether anyone holds a paid membership at the creator now: an
+   * entitlement in force on a paid tier (one in the trash included) that
+   * someone paid for, by subscription, order or gift. A page with such
+   * members is not taken offline until F-13 is answered.
+   */
+  hasPayingMembers(creatorId: string): Promise<boolean>;
+  /**
    * For each of these people, whether they may see all of a resource and its
    * card, as canAccess would answer each of them, and their role in the
    * creator's team; for the post e-mails (I-8). Rules and roles are read once.
@@ -190,6 +197,9 @@ export interface AccessControlDeps {
 }
 
 const NOT_FOUND: AccessResult = Object.freeze({ allowed: false, reason: 'not_found' });
+
+/** Entitlements someone paid money for; loyalty and manual ones are given. */
+const PAID_SOURCES = ['subscription', 'order', 'gift'] as const;
 
 /** The viewer of the access check for a signed-in person, or anyone. */
 export function viewerFor(signedIn: { readonly user: { readonly id: string } } | null): Viewer {
@@ -418,6 +428,31 @@ export function createAccessControl({
         take: limit,
       });
       return rows.map((row) => row.userId);
+    },
+
+    async hasPayingMembers(creatorId) {
+      if (!isUuid(creatorId)) return false;
+      const tenant = db.forCreator(creatorId);
+      const at = now();
+      const held = await tenant.entitlement.findMany({
+        where: {
+          resourceType: 'tier',
+          sourceType: { in: [...PAID_SOURCES] },
+          revokedAt: null,
+          startsAt: { lte: at },
+          OR: [{ endsAt: null }, { endsAt: { gt: at } }],
+        },
+        select: { resourceId: true },
+        distinct: ['resourceId'],
+      });
+      if (held.length === 0) return false;
+      const tiers = { id: { in: held.map((row) => row.resourceId) }, kind: 'paid' } as const;
+      // A tier in the trash keeps its members until they leave.
+      const [live, trashed] = await Promise.all([
+        tenant.tier.count({ where: tiers }),
+        tenant.tier.count({ where: { ...tiers, deletedAt: { not: null } } }),
+      ]);
+      return live + trashed > 0;
     },
 
     async readersOf(creatorId, type, id, userIds) {

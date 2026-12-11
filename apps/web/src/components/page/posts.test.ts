@@ -1031,6 +1031,28 @@ describe('the frosted glass', () => {
     expect(structuredData(page, [])).toMatchObject({ isAccessibleForFree: true, hasPart: [] });
   });
 
+  it('describes the page with its texts and picture, where there are any', () => {
+    const described = structuredData(
+      {
+        name: 'Mira',
+        url: 'https://mira.aera.ch/',
+        description: 'Neue Songs.',
+        image: 'https://mira.aera.ch/v1/x/s400',
+      },
+      [],
+    );
+    expect(described).toMatchObject({
+      description: 'Neue Songs.',
+      primaryImageOfPage: { '@type': 'ImageObject', url: 'https://mira.aera.ch/v1/x/s400' },
+    });
+    const bare = structuredData(
+      { name: 'Mira', url: 'https://mira.aera.ch/', description: '', image: null },
+      [],
+    );
+    expect(bare).not.toHaveProperty('description');
+    expect(bare).not.toHaveProperty('primaryImageOfPage');
+  });
+
   it('keeps a script element closed until its end', () => {
     const json = scriptJson({ headline: '</script><script>alert(1)</script>' });
     expect(json).not.toContain('<');

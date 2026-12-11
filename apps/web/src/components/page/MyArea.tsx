@@ -16,7 +16,16 @@ import {
   type PageSection,
   type TipSetId,
 } from '@aera/domain';
-import { Button, EmptyState, Icon, IconButton, Spinner, ToastProvider, useToast } from '@aera/ui';
+import {
+  Button,
+  EmptyState,
+  Icon,
+  IconButton,
+  Spinner,
+  TextButton,
+  ToastProvider,
+  useToast,
+} from '@aera/ui';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import {
   useCallback,
@@ -27,15 +36,17 @@ import {
   type ClipboardEvent,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from 'react';
 import { callApi, type ApiCall, type ApiResult } from '../../auth/api';
 import { priceText as plainAmount, type MediaRef, type MediaStatus } from '../onboarding/model';
 import { useGeneralError } from '../onboarding/steps/common';
 import { PICTURE_TYPES, type PicturePurpose } from '../onboarding/upload';
 import { CreatorBar, type Mode } from './CreatorBar';
-import { accentStyle, Avatar, Calls, Cover, FanPage, Tabs, TypesLine } from './FanPage';
+import { Avatar, Calls, Cover, FanPage, MadeWith, Tabs, TypesLine } from './FanPage';
 import {
   absentSections,
+  accentStyle,
   clip,
   editorCalls,
   lengthOf,
@@ -53,6 +64,8 @@ import { priceText, type ProductBody, type TierBody } from './offers';
 import type { CollectionBody } from './collections';
 import { CollectionsDialog, type CollectionActions } from './CollectionsDialog';
 import { GlassDialog } from './GlassDialog';
+import { ConsentDialog, LaunchRail, PublishDialog } from './LaunchRail';
+import { editorIn, pageLink, readyToLaunch, withLaunch, type TaskAction } from './launch';
 import { EditorPosts } from './PostCards';
 import {
   BulkDialog,
@@ -64,6 +77,7 @@ import {
 import type { PostBodyToSave } from './posts';
 import { useMediaChecks } from './useMediaChecks';
 import { usePagePictures, usePictureProblem } from './usePagePictures';
+import { SeoDialog } from './SeoDialog';
 import page from './Page.module.css';
 import styles from './MyArea.module.css';
 
@@ -100,9 +114,11 @@ function withOffers(current: PageEditorView, server: PageEditorView): PageEditor
 
 /**
  * What a dialog of «Mein Bereich» edits: an offer, a post, several posts at
- * once, the glass, or the collections.
+ * once, the glass, the collections, the search engines' texts; or the steps
+ * to going live.
  */
-type DialogKind = OfferKind | 'post' | 'bulk' | 'glass' | 'collections';
+type DialogKind =
+  OfferKind | 'post' | 'bulk' | 'glass' | 'collections' | 'seo' | 'publish' | 'consent';
 type PageChange = Partial<{
   name: string;
   tagline: string;
@@ -110,11 +126,15 @@ type PageChange = Partial<{
   accentColor: string;
   avatarId: string | null;
   coverId: string | null;
+  seoTitle: string;
+  seoDescription: string;
 }>;
 
 export interface MyAreaProps {
   initial: PageEditorView;
   csrfToken: string;
+  /** A passkey or an authenticator app confirmed this session: needed to publish (F-07). */
+  secondFactor: boolean;
 }
 
 /**
@@ -130,7 +150,7 @@ export function MyArea(props: MyAreaProps) {
   );
 }
 
-function Editor({ initial, csrfToken }: MyAreaProps) {
+function Editor({ initial, csrfToken, secondFactor }: MyAreaProps) {
   const t = useTranslations('page');
   const offerT = useTranslations('offers');
   const postT = useTranslations('posts');
@@ -164,6 +184,9 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
       queue.current = run;
       return run.then((result) => {
         if (result.ok) {
+          // Every change can tick off an item of the checklist (MB-6).
+          const server = editorIn(result.data);
+          if (server !== null) setView((current) => withLaunch(current, server));
           setSaved(true);
           clearTimeout(savedTimer.current);
           savedTimer.current = setTimeout(() => setSaved(false), SAVED_VISIBLE_MS);
@@ -414,8 +437,11 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
   /** Told once the dialog has closed: the toast would sit behind it. */
   const afterDialog = useRef<{
     message: string;
-    section: PageSection;
+    /** Flashes once the dialog has closed. */
+    section?: PageSection;
     focus?: readonly string[];
+    /** Said to screen readers besides the toast. */
+    announce?: string;
   } | null>(null);
   const creatorBase = `/v1/creators/${creatorId}`;
 
@@ -500,8 +526,9 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
     afterDialog.current = null;
     if (after === null) return;
     if (after.focus !== undefined) focusNext.current = after.focus;
-    setFlash(after.section);
+    if (after.section !== undefined) setFlash(after.section);
     toast.show(after.message);
+    if (after.announce !== undefined) toast.announce(after.announce);
   }
 
   async function deleteOffer(kind: OfferKind, id: string) {
@@ -757,6 +784,106 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
     },
   };
 
+  // ── Going live (PRD MB-5 to MB-9, S-6) ────────────────────────────────
+  const launchT = useTranslations('page.launch');
+  const publishT = useTranslations('page.publish');
+  const seoT = useTranslations('page.seo');
+  /** On small screens the rail folds; it opens by itself after publishing. */
+  const [railOpen, setRailOpen] = useState(false);
+  const [beat, setBeat] = useState(false);
+  const [unpublishing, setUnpublishing] = useState(false);
+  const coverInput = useRef<HTMLInputElement>(null);
+
+  function runTask(action: TaskAction) {
+    switch (action) {
+      case 'look': {
+        // Template: the cover comes into view, its picture button gets the focus.
+        const input = coverInput.current;
+        input?.closest('label')?.scrollIntoView({
+          behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+          block: 'center',
+        });
+        input?.focus({ preventScroll: true });
+        toast.show(launchT('lookHint'));
+        return;
+      }
+      case 'post':
+        openDialog('post', null);
+        return;
+      case 'tiers':
+        openDialog('tier', view.tiers.find((tier) => tier.benefits.length === 0)?.id ?? null);
+        return;
+      case 'consent':
+        openDialog('consent', null);
+        return;
+    }
+  }
+
+  /** Null once the page is live, else the API's code. */
+  async function publish(): Promise<string | null> {
+    flushText();
+    const result = await request<PageEditorView>(`${base}/publish`, 'POST');
+    if (!result.ok) {
+      // Something required went missing meanwhile: the checklist says what.
+      if (result.code === 'launch_blocked') {
+        const fresh = await callApi<PageEditorView['launch']>(`${creatorBase}/launch`, {
+          method: 'GET',
+          csrfToken,
+        });
+        if (fresh.ok) setView((current) => ({ ...current, launch: fresh.data }));
+      }
+      return result.code;
+    }
+    setRailOpen(true);
+    setBeat(false);
+    requestAnimationFrame(() => setBeat(true));
+    afterDialog.current = { message: publishT('done'), announce: launchT('liveAnnounce') };
+    return null;
+  }
+
+  async function unpublish() {
+    if (unpublishing) return;
+    setUnpublishing(true);
+    const result = await request<PageEditorView>(`${base}/unpublish`, 'POST');
+    setUnpublishing(false);
+    if (!result.ok) {
+      toast.show(
+        result.code === 'members_active' ? launchT('membersActive') : general(result.code),
+      );
+      return;
+    }
+    toast.show(launchT('unpublished'), {
+      undo: () => {
+        void request<PageEditorView>(`${base}/publish`, 'POST').then((again) => {
+          if (!again.ok) toast.show(general(again.code));
+        });
+      },
+    });
+  }
+
+  function copyLink() {
+    const link = pageLink(view.address, view.settings.domain, window.location.origin);
+    const copied =
+      navigator.clipboard?.writeText(link) ?? Promise.reject(new Error('no clipboard'));
+    copied.then(
+      () => toast.show(launchT('copied')),
+      () => toast.show(launchT('copyFailed', { link })),
+    );
+  }
+
+  /** Null once saved, else the API's code. */
+  async function saveSeo(seo: PageEditorView['seo']): Promise<string | null> {
+    const result = await request<PageEditorView>(base, 'PATCH', {
+      seoTitle: seo.title,
+      seoDescription: seo.description,
+    });
+    if (!result.ok) return result.code;
+    const server = result.data;
+    setView((current) => ({ ...current, seo: server.seo }));
+    afterDialog.current = { message: seoT('saved') };
+    return null;
+  }
+
   // The worker checks the uploads of posts; the cards say so until it is done.
   useMediaChecks(
     creatorId,
@@ -809,6 +936,10 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
         onMode={(next) => void changeMode(next)}
         onCreate={(kind) => openDialog(kind, null)}
         saved={saved}
+        live={view.status === 'live'}
+        // One highlighted action per view: once the page can go live, «Erstellen» steps back.
+        quietCreate={view.status === 'draft' && readyToLaunch(view.launch)}
+        beat={beat}
       />
       {mode === 'fan' && (
         <div className={styles.fanbar} ref={fanbar}>
@@ -830,9 +961,13 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
         </div>
       )}
       <main id="main">
-        <div className={styles.work} aria-busy={loadingFan || undefined}>
+        <div
+          className={styles.work}
+          data-rail={mode === 'page' || undefined}
+          aria-busy={loadingFan || undefined}
+        >
           {mode === 'fan' && fan !== null ? (
-            <FanPage page={fan} top={sheetBar(false)} as={shownAs} />
+            <FanPage page={fan} top={sheetBar(false)} foot={<MadeWith home="/" />} as={shownAs} />
           ) : (
             <article className={page.sheet} aria-label={t('sheetLabel')}>
               {sheetBar(true)}
@@ -841,6 +976,7 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
                   <Palette value={view.accentColor} onChange={chooseColor} />
                   <PictureInput
                     purpose="cover"
+                    inputRef={coverInput}
                     busy={pictures.busy.cover}
                     present={view.cover !== null}
                     onFile={(file) => pictures.choose('cover', file)}
@@ -959,10 +1095,45 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
                 </section>
               ))}
               <AddSections shown={view.sections} onAdd={add} />
+              <MadeWith home="/">
+                <TextButton onClick={() => openDialog('seo', null)}>{seoT('open')}</TextButton>
+              </MadeWith>
             </article>
+          )}
+          {mode === 'page' && (
+            <LaunchRail
+              launch={view.launch}
+              host={host}
+              open={railOpen}
+              onToggle={() => setRailOpen((open) => !open)}
+              onTask={runTask}
+              onPublish={() => openDialog('publish', null)}
+              onUnpublish={() => void unpublish()}
+              onCopy={copyLink}
+              unpublishing={unpublishing}
+            />
           )}
         </div>
       </main>
+      {dialog?.kind === 'publish' && (
+        <PublishDialog
+          launch={view.launch}
+          host={host}
+          secondFactor={secondFactor}
+          onPublish={publish}
+          onClosed={dialogClosed}
+        />
+      )}
+      {dialog?.kind === 'consent' && <ConsentDialog launch={view.launch} onClosed={dialogClosed} />}
+      {dialog?.kind === 'seo' && (
+        <SeoDialog
+          seo={view.seo}
+          fallbackTitle={t('publicTitle', { name: view.name })}
+          tagline={view.tagline}
+          onSave={saveSeo}
+          onClosed={dialogClosed}
+        />
+      )}
       {dialog?.kind === 'tier' && (
         <TierDialog
           key={dialog.id ?? 'new'}
@@ -1438,11 +1609,14 @@ function Palette({ value, onChange }: { value: string; onChange: (hex: string) =
 
 function PictureInput({
   purpose,
+  inputRef,
   busy,
   present,
   onFile,
 }: {
   purpose: PicturePurpose;
+  /** The file input, for the checklist's «Profilbild und Titelbild hochladen». */
+  inputRef?: RefObject<HTMLInputElement | null>;
   busy: boolean;
   present: boolean;
   onFile: (file: File) => void;
@@ -1457,6 +1631,7 @@ function PictureInput({
       aria-busy={busy || undefined}
     >
       <input
+        ref={inputRef}
         className="sr-only"
         type="file"
         accept={PICTURE_TYPES.join(',')}

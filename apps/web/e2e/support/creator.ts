@@ -34,12 +34,18 @@ export interface PageOptions {
   readonly name?: string;
   readonly accentColor?: string;
   readonly tier?: { readonly name: string; readonly amount: number };
+  /** Creator types; music unless told otherwise. */
+  readonly types?: readonly string[];
+  /** Areas switched against the types' suggestion. */
+  readonly areas?: { readonly on?: readonly string[]; readonly off?: readonly string[] };
+  /** No first offer: the page sells nothing, so it needs no payout. */
+  readonly noOffer?: boolean;
 }
 
 /**
  * Opens an account and goes through the onboarding with the API, as the
- * onboarding's own pages do (they are tested in onboarding.spec.ts): music,
- * the suggested areas and, unless told otherwise, cobalt and a tier at CHF 5.
+ * onboarding's own pages do (they are tested in onboarding.spec.ts): unless
+ * told otherwise music, the suggested areas, cobalt and a tier at CHF 5.
  */
 export async function openPage(
   page: Page,
@@ -68,14 +74,19 @@ export async function openPage(
     measurementConsent: false,
     patreonMovePlanned: false,
   });
-  await put('types', { types: ['music'] });
-  await put('areas', { on: [], off: [] });
+  await put('types', { types: options.types ?? ['music'] });
+  await put('areas', { on: options.areas?.on ?? [], off: options.areas?.off ?? [] });
   await put('look', {
     accentColor: options.accentColor ?? '#2c46b8',
     avatarId: null,
     coverId: null,
   });
-  await put('offer', { kind: 'tier', ...(options.tier ?? { name: 'Mitglied', amount: 500 }) });
+  await put(
+    'offer',
+    options.noOffer
+      ? { kind: 'none', continue: true }
+      : { kind: 'tier', ...(options.tier ?? { name: 'Mitglied', amount: 500 }) },
+  );
   return { email, name, address, creatorId: state.creator.id, csrfToken: session.csrfToken };
 }
 

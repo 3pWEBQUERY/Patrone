@@ -700,3 +700,78 @@ describe('fansOf, readersOf and fanOf', () => {
     expect(await control().fanOf(user('kaputt'))).toEqual([]);
   });
 });
+
+describe('hasPayingMembers (F-13)', () => {
+  const control = () => createAccessControl({ db, resolvers, now: () => now });
+
+  async function withTiers() {
+    const made = await creator(`zahlend-${randomUUID().slice(0, 8)}`);
+    const tier = async (kind: 'paid' | 'free', position: number) =>
+      (
+        await client.tier.create({
+          data: { creatorId: made.creatorId, kind, name: `Stufe ${position}`, position },
+        })
+      ).id;
+    return { ...made, paid: await tier('paid', 0), free: await tier('free', 1) };
+  }
+
+  async function grantFrom(
+    userId: string,
+    creatorId: string,
+    tierId: string,
+    sourceType: 'subscription' | 'order' | 'gift' | 'loyalty' | 'manual',
+    period: { endsAt?: Date | null; revokedAt?: Date | null; startsAt?: Date } = {},
+  ) {
+    await client.entitlement.create({
+      data: {
+        userId,
+        creatorId,
+        resourceType: 'tier',
+        resourceId: tierId,
+        sourceType,
+        sourceId: sourceType === 'manual' ? null : randomUUID(),
+        startsAt: period.startsAt ?? hours(-24),
+        endsAt: period.endsAt ?? null,
+        revokedAt: period.revokedAt ?? null,
+      },
+    });
+  }
+
+  it('finds no paying members where nobody paid for a paid tier', async () => {
+    const c = await withTiers();
+    expect(await control().hasPayingMembers(c.creatorId)).toBe(false);
+    // A free tier, a membership given by hand or as a reward, an ended,
+    // revoked or future one: none of them is paid for now.
+    await grantFrom(world.fan, c.creatorId, c.free, 'subscription');
+    await grantFrom(world.fan, c.creatorId, c.paid, 'manual');
+    await grantFrom(world.fan, c.creatorId, c.paid, 'loyalty');
+    await grantFrom(world.fan, c.creatorId, c.paid, 'subscription', { endsAt: hours(-1) });
+    await grantFrom(world.fan, c.creatorId, c.paid, 'subscription', { revokedAt: hours(-1) });
+    await grantFrom(world.fan, c.creatorId, c.paid, 'subscription', { startsAt: hours(1) });
+    expect(await control().hasPayingMembers(c.creatorId)).toBe(false);
+  });
+
+  it.each(['subscription', 'order', 'gift'] as const)(
+    'counts a paid tier held by %s',
+    async (source) => {
+      const c = await withTiers();
+      await grantFrom(world.fan, c.creatorId, c.paid, source, { endsAt: hours(1) });
+      expect(await control().hasPayingMembers(c.creatorId)).toBe(true);
+    },
+  );
+
+  it('counts the members of a paid tier in the trash', async () => {
+    const c = await withTiers();
+    await grantFrom(world.otherFan, c.creatorId, c.paid, 'subscription');
+    await client.tier.update({ where: { id: c.paid }, data: { deletedAt: hours(-1) } });
+    expect(await control().hasPayingMembers(c.creatorId)).toBe(true);
+  });
+
+  it('looks only at the creator it is asked about', async () => {
+    const c = await withTiers();
+    const other = await withTiers();
+    await grantFrom(world.fan, c.creatorId, c.paid, 'subscription');
+    expect(await control().hasPayingMembers(other.creatorId)).toBe(false);
+    expect(await control().hasPayingMembers('kaputt')).toBe(false);
+  });
+});

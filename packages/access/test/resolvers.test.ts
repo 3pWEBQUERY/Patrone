@@ -13,9 +13,9 @@ import { createPlatformAccess, postOffersOf, type AccessControl } from '../src/i
 
 /**
  * The rules of the platform as the access check asks them, against real
- * tiers, products, posts and uploads in Postgres. Until publishing exists
- * (section 11) every page is a draft: outside the team's preview no rule
- * opens a post, and its uploads follow it.
+ * tiers, products, posts and uploads in Postgres. On a draft page no rule
+ * opens a post outside the team's preview; on a live page the rules of each
+ * post count for everyone. The uploads follow their post.
  */
 
 let testDb: TestDatabase;
@@ -309,6 +309,81 @@ describe('posts on a page that is still a draft', () => {
         creatorId: creator.id,
         mediaId: picture,
         variant: 'blur-2',
+      }),
+    ).toMatchObject({ allowed: false });
+  });
+});
+
+describe('posts on a live page', () => {
+  async function live<T>(work: () => Promise<T>): Promise<T> {
+    const tenant = db.forCreator(scene.creatorId);
+    await tenant.page.update({
+      where: { creatorId: scene.creatorId },
+      data: { publishedAt: new Date(now.getTime() - HOUR) },
+    });
+    try {
+      return await work();
+    } finally {
+      await tenant.page.update({
+        where: { creatorId: scene.creatorId },
+        data: { publishedAt: null },
+      });
+    }
+  }
+
+  it('opens a live post to whom its rules say, and nothing not yet live', async () => {
+    await live(async () => {
+      const ids = [scene.livePost, scene.draftPost, scene.futurePost];
+      const fan = await access.canAccessMany(user(scene.fan), scene.creatorId, 'post', ids);
+      expect(fan.get(scene.livePost)).toMatchObject({ allowed: true });
+      expect(fan.get(scene.draftPost)).toMatchObject({ allowed: false });
+      expect(fan.get(scene.futurePost)).toMatchObject({ allowed: false });
+      const buyer = await access.canAccessMany(user(scene.buyer), scene.creatorId, 'post', ids);
+      expect(buyer.get(scene.livePost)).toMatchObject({ allowed: false });
+      expect(
+        await access.canAccess(ANONYMOUS, {
+          creatorId: scene.creatorId,
+          type: 'post',
+          id: scene.livePost,
+        }),
+      ).toMatchObject({ allowed: false });
+    });
+  });
+
+  it('shows everyone the card behind the glass, and the locked part to members only', async () => {
+    await live(async () => {
+      const file = (mediaId: string, variant: string) => ({
+        creatorId: scene.creatorId,
+        mediaId,
+        variant,
+      });
+      // The card: the blurred preview and the open picture.
+      expect(
+        await access.canAccessMedia(ANONYMOUS, file(scene.lockedPicture, 'blur-2')),
+      ).toMatchObject({ allowed: true });
+      expect(await access.canAccessMedia(ANONYMOUS, file(scene.openPicture, 'w960'))).toMatchObject(
+        { allowed: true },
+      );
+      // The locked picture itself.
+      expect(
+        await access.canAccessMedia(ANONYMOUS, file(scene.lockedPicture, 'original')),
+      ).toMatchObject({ allowed: false });
+      expect(
+        await access.canAccessMedia(user(scene.buyer), file(scene.lockedPicture, 'original')),
+      ).toMatchObject({ allowed: false });
+      expect(
+        await access.canAccessMedia(user(scene.fan), file(scene.lockedPicture, 'original')),
+      ).toMatchObject({ allowed: true });
+    });
+  });
+
+  it('closes everything again once the page is offline', async () => {
+    await live(async () => undefined);
+    expect(
+      await access.canAccess(user(scene.fan), {
+        creatorId: scene.creatorId,
+        type: 'post',
+        id: scene.livePost,
       }),
     ).toMatchObject({ allowed: false });
   });

@@ -22,7 +22,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-10 | Währungen, Umrechnung, Rundung, Preisgrenzen | E-7 in 7 | vor 7 | beantwortet |
 | F-11 | Bezahlte Nachrichten: Standardfrist und Standardpreis | Teil von 24 | vor 24 | offen |
 | F-12 | Wie ein Creator in Stufe 1 zum Pro-Tarif kommt | S-7 in 11 | vor 11 | offen |
-| F-13 | Seite offline nehmen bei laufenden Mitgliedschaften | Teil von 11 | vor 11 | offen |
+| F-13 | Seite offline nehmen bei laufenden Mitgliedschaften | Teil von 11 | vor 19 | offen |
 | F-14 | Mindestalter 16 beim Gastkauf | Teil von 19 | vor 19 | offen |
 | F-15 | Kontolöschung gegen unveränderliches Kontobuch | Teil von 15 | vor 15 | offen |
 | F-16 | Milchglas nach dem Kauf mit TWINT | Teil von 19 | vor 19 | offen |
@@ -57,6 +57,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-45 | Standbild und Ausschnitt bei Video und Audio | Standbild und Ausschnitt (M-4) in 9 | vor 16 | offen |
 | F-46 | Kommentare: Name der Fans, Reaktionen, Anpinnen | Kommentare, Reaktionen und Anpinnen (I-7) in 10 | vor 14 | offen |
 | F-47 | Was eine Serie von einer Sammlung unterscheidet | Serien (I-5) in 10 | vor 12 | offen |
+| F-48 | Kurzlinks und Herkunftsmessung | Kurzlinks und UTM (W-3) in 11 | vor 19 | offen |
 
 ---
 
@@ -237,7 +238,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:**
   - Der Tarif ist ein Merkmal des Creators, das in Stufe 1 nur ein Admin setzt (Gebührenregeln, A-9).
   - Pro selbst zu buchen kommt erst nach dem Entscheid über das Gebührenmodell.
-- **Blockiert:** S-7 in Abschnitt 11
+- **Bis zur Antwort:** Jede Seite zeigt den Hinweis «Erstellt mit Aera»; es gibt keinen Schalter dafür.
+- **Blockiert:** der Schalter aus S-7 in Abschnitt 11
 - **Antwort:** offen
 
 ### F-13 Seite offline nehmen bei laufenden Mitgliedschaften
@@ -246,7 +248,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:**
   - Ohne aktive bezahlte Mitgliedschaften geht die Seite sofort offline.
   - Mit Mitgliedschaften bleibt sie für Mitglieder sichtbar. Alle Abos enden automatisch zum Ende der bezahlten Periode, und die Mitglieder erhalten eine Nachricht. Für alle anderen ist sie sofort offline.
-- **Blockiert:** Teil von Abschnitt 11
+- **Bis zur Antwort:** Eine Seite ohne laufende bezahlte Mitgliedschaft geht sofort offline; so steht es in Vorschlag und Vorlage. Mit laufenden bezahlten Mitgliedschaften lehnt der Server das Offline-Nehmen ab. Bezahlte Mitgliedschaften gibt es erst ab Abschnitt 19.
+- **Blockiert:** Teil von Abschnitt 11; gebraucht vor Abschnitt 19.
 - **Antwort:** offen
 
 ### F-14 Mindestalter 16 beim Gastkauf
@@ -437,6 +440,21 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Beim Anlegen wählt der Creator «Sammlung» (neueste zuerst) oder «Serie».
 - **Bis zur Antwort:** Es gibt Sammlungen (neueste zuerst) und Schlagworte, aber keine Serien.
 - **Blockiert:** Serien (I-5) aus Abschnitt 10. Gebraucht vor Abschnitt 12 (Studio «Inhalte»).
+- **Antwort:** offen
+
+### F-48 Kurzlinks und Herkunftsmessung
+- **Frage:** Wie sehen Kurzlinks aus, wer legt sie an, und wie wird die Herkunft eines Fans einem Kauf zugeordnet?
+- **Hintergrund:**
+  - W-3 nennt Kurzlinks, UTM-Parameter und Umsatz je Kanal. Keine Vorlage zeigt Kurzlinks.
+  - Die Auswertungen im Studio der Vorlage zählen Mitglieder nach Herkunft: «Direkt», «Instagram», «YouTube», «Twitch», «Suche».
+  - Damit ein Kauf eine Herkunft bekommt, muss sich der Browser des Fans die Herkunft bis zum Kauf merken, etwa in einem Cookie. Für Fans in der EU kann das eine Einwilligung brauchen.
+- **Vorschlag:**
+  - Ein Kurzlink hat die Form `<adresse>.<domain>/k/<code>` und führt auf die Seite. Der Creator legt ihn im Studio unter «Auswertungen» an und gibt ihm den Namen eines Kanals, etwa «Instagram».
+  - Ohne Kurzlink zählt `utm_source`, sonst die verweisende Seite: eine Suchmaschine gilt als «Suche», alles andere als «Direkt».
+  - Der Kanal wird beim Besuch in einem Cookie der Seite gespeichert, 30 Tage lang, ohne Kennung der Person, und beim Kauf mitgegeben. Es zählt der letzte Kanal vor dem Kauf.
+  - Ob das eine Einwilligung braucht, klärt die Fachperson für die Rechtstexte (F-17). Bis dahin wird nur mit Einwilligung gemessen.
+- **Bis zur Antwort:** Es gibt keine Kurzlinks, und die Seiten lesen keine UTM-Parameter.
+- **Blockiert:** Kurzlinks und UTM (W-3) aus Abschnitt 11, die Zuordnung zum Kauf in Abschnitt 19 und der Umsatz je Kanal in Abschnitt 23. Gebraucht vor Abschnitt 19.
 - **Antwort:** offen
 
 ## Zugänge und Dienste

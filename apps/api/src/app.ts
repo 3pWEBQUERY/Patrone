@@ -42,6 +42,7 @@ import { postRoutes } from './routes/posts.js';
 import { onboardingRoutes } from './routes/onboarding.js';
 import { pageRoutes } from './routes/page.js';
 import { guardianConsentRoutes } from './routes/guardian-consent.js';
+import { launchRoutes } from './routes/launch.js';
 import { secondFactorRoutes } from './routes/second-factor.js';
 import { requireRouteDeclarations } from './tenancy.js';
 
@@ -248,6 +249,7 @@ export async function buildApp({
   await app.register(onboardingRoutes, { config, db, emails, limiter, now });
   await app.register(guardianConsentRoutes, { config, db, now });
   await app.register(pageRoutes, { config, db, now });
+  await app.register(launchRoutes, { config, db, now });
   await app.register(offerRoutes, { config, db, jobs: mediaJobs, now });
   await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
   await app.register(collectionRoutes, { config, db, now });

@@ -72,6 +72,9 @@ async function editPost(page: Page, title: string): Promise<Locator> {
 
 test.describe('Sammlungen und Suche', () => {
   test('puts posts in collections and under keywords, and fans find them', async ({ page }) => {
+    // Three posts, two dialogs, e-mail and the fan search in one go: WebKit in
+    // CI needs longer than the default 30 seconds for all of it.
+    test.slow();
     const creator = await openMyArea(page, 'collections');
     await writePost(page, creator, {
       title: 'Reisenotizen',

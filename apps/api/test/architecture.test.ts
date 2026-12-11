@@ -88,6 +88,8 @@ const RAW_SQL: Rule = {
     'packages/db/src/sign-in-records.ts': 'batched purge with constant statements',
     'packages/db/src/posts.ts': 'the cron publication of due posts, one bound statement',
     'packages/db/src/search.ts': 'the full-text search of one creator, one bound statement',
+    'packages/db/src/pages.ts':
+      'the lock on one page that publishing and a withdrawn consent take turns on, one bound statement',
   },
 };
 
