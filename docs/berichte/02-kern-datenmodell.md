@@ -154,6 +154,7 @@ Durchsucht den Quelltext aller Apps und Pakete (ohne generierten Code):
   - Der gebaute Cron-Job `trash` endete mit Exit-Code 0.
   - `prisma migrate deploy` meldet keine ausstehende Migration.
 - **Nicht lokal gelaufen:** Die Ende-zu-Ende-Tests mit Playwright habe ich nicht erneut gestartet, weil dieser Abschnitt keine Ansicht ändert. Sie laufen im CI.
+- **CI** (GitHub Actions, Commit `7ab86bf`): alle Schritte bestanden. Dazu gehören die Migrationen mit `prisma migrate deploy`, die Tests mit Abdeckungsgrenze, der Start der gebauten API und des Cron-Jobs sowie die Ende-zu-Ende-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px.
 
 ## Abweichungen vom Bauplan
 - **Mandantenmatrix:** liegt bei den API-Tests, nicht in einem Paket `testing`. Sie hängt an den Routen der API. Das Paket `testing` entsteht, sobald API und Web dieselben Testdaten-Fabriken brauchen.
