@@ -146,7 +146,8 @@
 - **CI, erster Lauf zum Commit `eec1c5c`: fehlgeschlagen.**
   - Bestanden haben Formatierung, Lint, Typen, alle Unit-Tests mit Abdeckung und der Build. Bei den Ende-zu-Ende-Tests bestanden Chromium und Firefox alles.
   - In WebKit scheiterte «Zustimmung unter 18» bei 390 px zweimal. «Fortsetzen auf einem zweiten Gerät» scheiterte bei 1440 und 390 px je einmal und bestand bei der Wiederholung.
-  - Ursache und Korrektur stehen unter «Unterwegs gefunden», Punkt 5. Das Ergebnis des nächsten Laufs trage ich nach.
+  - Ursache und Korrektur stehen unter «Unterwegs gefunden», Punkt 5.
+- **CI, Lauf zum Commit `079a391` (mit der Korrektur): bestanden.** Formatierung, Lint, Typen, alle Tests mit Abdeckung, Build und die Ende-zu-Ende-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px: 170 bestanden, keiner erst bei der Wiederholung. 4 sind übersprungen, wie bisher die Anmeldung mit Passkey ausserhalb von Chromium, weil nur Chromium einen virtuellen Authenticator hat.
 
 ## Ansichten im Browser (390 und 1440 px)
 
