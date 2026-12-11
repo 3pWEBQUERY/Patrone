@@ -1,0 +1,134 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+
+/**
+ * Test databases. Each test file gets its own database, copied from a
+ * template that holds all migrations. The template is named after a hash of
+ * the migrations, so it is rebuilt exactly when they change.
+ *
+ * Only for tests; production code never imports this module.
+ */
+
+const migrationsDir = fileURLToPath(new URL('../prisma/migrations/', import.meta.url));
+const TEMPLATE_PREFIX = 'aera_tpl_';
+const TEST_PREFIX = 'aera_test_';
+/** Test databases left behind by crashed runs are removed after this time. */
+const STALE_AFTER_MS = 60 * 60 * 1000;
+
+function migrationFiles(): { name: string; sql: string }[] {
+  return readdirSync(migrationsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .map((name) => ({
+      name,
+      sql: readFileSync(
+        new URL(`../prisma/migrations/${name}/migration.sql`, import.meta.url),
+        'utf8',
+      ),
+    }));
+}
+
+function templateName(): string {
+  const hash = createHash('sha256');
+  for (const { name, sql } of migrationFiles()) hash.update(name).update('\0').update(sql);
+  return `${TEMPLATE_PREFIX}${hash.digest('hex').slice(0, 16)}`;
+}
+
+function withDatabase(url: string, database: string): string {
+  const parsed = new URL(url);
+  parsed.pathname = `/${database}`;
+  return parsed.toString();
+}
+
+function baseUrl(): string {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error('DATABASE_URL is not set; start the services and create .env');
+  return url;
+}
+
+async function withAdmin<T>(work: (client: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: baseUrl() });
+  await client.connect();
+  try {
+    return await work(client);
+  } finally {
+    await client.end();
+  }
+}
+
+const quote = (identifier: string) => `"${identifier.replaceAll('"', '""')}"`;
+
+/**
+ * Builds the template if it does not exist yet. Safe to call from several
+ * test runs at once (advisory lock). Call it from a Vitest globalSetup.
+ */
+export async function prepareTestTemplate(): Promise<string> {
+  const template = templateName();
+  await withAdmin(async (admin) => {
+    await admin.query("SELECT pg_advisory_lock(hashtext('aera_test_template'))");
+    try {
+      const exists = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [template]);
+      if (exists.rowCount === 0) {
+        const building = `${template}_build`;
+        await admin.query(`DROP DATABASE IF EXISTS ${quote(building)}`);
+        await admin.query(`CREATE DATABASE ${quote(building)}`);
+        const target = new pg.Client({ connectionString: withDatabase(baseUrl(), building) });
+        await target.connect();
+        try {
+          for (const { sql } of migrationFiles()) await target.query(sql);
+        } finally {
+          await target.end();
+        }
+        await admin.query(`ALTER DATABASE ${quote(building)} RENAME TO ${quote(template)}`);
+      }
+      // Templates of older migrations are no longer needed.
+      const old = await admin.query<{ datname: string }>(
+        'SELECT datname FROM pg_database WHERE datname LIKE $1 AND datname <> $2',
+        [`${TEMPLATE_PREFIX}%`, template],
+      );
+      for (const { datname } of old.rows) {
+        await admin.query(`DROP DATABASE IF EXISTS ${quote(datname)}`).catch(() => undefined);
+      }
+      // Leftovers of crashed runs: the name carries the creation time.
+      const leftovers = await admin.query<{ datname: string }>(
+        'SELECT datname FROM pg_database WHERE datname LIKE $1',
+        [`${TEST_PREFIX}%`],
+      );
+      for (const { datname } of leftovers.rows) {
+        const created = Number.parseInt(datname.slice(TEST_PREFIX.length).split('_')[0] ?? '', 36);
+        if (Number.isFinite(created) && Date.now() - created > STALE_AFTER_MS) {
+          await admin.query(`DROP DATABASE IF EXISTS ${quote(datname)}`).catch(() => undefined);
+        }
+      }
+    } finally {
+      await admin.query("SELECT pg_advisory_unlock(hashtext('aera_test_template'))");
+    }
+  });
+  return template;
+}
+
+export interface TestDatabase {
+  readonly name: string;
+  readonly url: string;
+  drop(): Promise<void>;
+}
+
+/** A fresh database with all migrations applied. */
+export async function createTestDatabase(): Promise<TestDatabase> {
+  const template = await prepareTestTemplate();
+  const name = `${TEST_PREFIX}${Date.now().toString(36)}_${randomBytes(4).toString('hex')}`;
+  await withAdmin((admin) =>
+    admin.query(`CREATE DATABASE ${quote(name)} TEMPLATE ${quote(template)}`),
+  );
+  return {
+    name,
+    url: withDatabase(baseUrl(), name),
+    drop: () =>
+      withAdmin((admin) => admin.query(`DROP DATABASE IF EXISTS ${quote(name)} WITH (FORCE)`)).then(
+        () => undefined,
+      ),
+  };
+}

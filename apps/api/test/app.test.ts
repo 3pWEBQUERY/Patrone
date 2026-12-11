@@ -2,8 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { z } from 'zod';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { DbRuleViolation, TenantScopeError } from '@aera/db';
 import { ApiError } from '../src/errors.js';
 import { createTestApp, unreachableRedis, type TestApp } from './helpers.js';
+
+const TEST_ROUTE = { kind: 'none', reason: 'Route of this test only' } as const;
 
 let current: TestApp | undefined;
 afterEach(async () => {
@@ -79,13 +82,14 @@ describe('error format', () => {
 
   it('reports validation errors with the failing path', async () => {
     current = await createTestApp();
-    current.app
-      .withTypeProvider<ZodTypeProvider>()
-      .get(
-        '/v1/test-validation',
-        { schema: { querystring: z.object({ amount: z.coerce.number().int() }) } },
-        async () => ({ ok: true }),
-      );
+    current.app.withTypeProvider<ZodTypeProvider>().get(
+      '/v1/test-validation',
+      {
+        schema: { querystring: z.object({ amount: z.coerce.number().int() }) },
+        config: { tenancy: TEST_ROUTE },
+      },
+      async () => ({ ok: true }),
+    );
     const response = await current.app.inject({
       method: 'GET',
       url: '/v1/test-validation?amount=1.5',
@@ -98,7 +102,7 @@ describe('error format', () => {
 
   it('passes intended API errors through', async () => {
     current = await createTestApp();
-    current.app.get('/v1/test-conflict', async () => {
+    current.app.get('/v1/test-conflict', { config: { tenancy: TEST_ROUTE } }, async () => {
       throw new ApiError(409, 'slug_taken', 'This address is taken');
     });
     const response = await current.app.inject({ method: 'GET', url: '/v1/test-conflict' });
@@ -108,7 +112,7 @@ describe('error format', () => {
 
   it('hides internal error details from the client', async () => {
     current = await createTestApp();
-    current.app.get('/v1/test-crash', async () => {
+    current.app.get('/v1/test-crash', { config: { tenancy: TEST_ROUTE } }, async () => {
       throw new Error('connection string postgres://admin:hunter2@db');
     });
     const response = await current.app.inject({ method: 'GET', url: '/v1/test-crash' });
@@ -118,6 +122,28 @@ describe('error format', () => {
       code: 'internal_error',
       message: 'Something went wrong',
     });
+  });
+
+  it('answers a reach into another creator like a missing resource', async () => {
+    current = await createTestApp();
+    current.app.get('/v1/test-scope', { config: { tenancy: TEST_ROUTE } }, async () => {
+      throw new TenantScopeError('creator 0193f1c2-aaaa-7bbb-8ccc-123456789abc is not in scope');
+    });
+    const response = await current.app.inject({ method: 'GET', url: '/v1/test-scope' });
+    expect(response.statusCode).toBe(404);
+    expect(response.body).not.toContain('0193f1c2');
+    expect(response.json().error).toMatchObject({ code: 'not_found', message: 'Not found' });
+  });
+
+  it('keeps database rule violations out of the response', async () => {
+    current = await createTestApp();
+    current.app.get('/v1/test-rule', { config: { tenancy: TEST_ROUTE } }, async () => {
+      throw new DbRuleViolation('unbalanced', 'AE002', 'ledger transaction 42 does not balance');
+    });
+    const response = await current.app.inject({ method: 'GET', url: '/v1/test-rule' });
+    expect(response.statusCode).toBe(500);
+    expect(response.body).not.toContain('balance');
+    expect(response.json().error).toMatchObject({ code: 'internal_error' });
   });
 });
 

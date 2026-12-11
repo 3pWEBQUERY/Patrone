@@ -39,7 +39,10 @@ export const healthRoutes: FastifyPluginAsyncZod<HealthDeps> = async (app, deps)
   app.get(
     '/v1/health',
     {
-      config: { rateLimit: false },
+      config: {
+        rateLimit: false,
+        tenancy: { kind: 'none', reason: 'Reports whether Postgres and Redis answer' },
+      },
       schema: {
         tags: ['Betrieb'],
         summary: 'Health of the API and its dependencies',

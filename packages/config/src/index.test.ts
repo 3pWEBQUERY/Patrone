@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadApiConfig, loadPlatformConfig } from './index.js';
+import { ConfigError, loadApiConfig, loadCronConfig, loadPlatformConfig } from './index.js';
 
 const platformEnv = {
   NODE_ENV: 'test',
@@ -91,5 +91,19 @@ describe('loadApiConfig', () => {
       expect((error as Error).message).not.toContain('very-secret');
       expect((error as Error).message).toContain('DATABASE_URL');
     }
+  });
+});
+
+describe('loadCronConfig', () => {
+  it('needs the database but neither Redis nor a port', () => {
+    const config = loadCronConfig({
+      ...platformEnv,
+      DATABASE_URL: apiEnv.DATABASE_URL,
+      LOG_LEVEL: 'warn',
+    });
+    expect(config.databaseUrl).toBe(apiEnv.DATABASE_URL);
+    expect(config.logLevel).toBe('warn');
+    expect(config.trashRetentionDays).toBe(30);
+    expect(() => loadCronConfig(platformEnv)).toThrow(/DATABASE_URL/);
   });
 });

@@ -1,0 +1,76 @@
+# @aera/db
+
+Prisma-Schema, Migrationen und der einzige Weg in die Datenbank. Nach aussen gibt es zwei Zugänge:
+
+- `db.forCreator(creatorId)`: alle Abfragen sind an einen Creator gebunden (Regel 4).
+- `db.withPlatformAccess(access, work)`: ungefilterter Zugang für Plattformaufgaben. Er schreibt vor der Arbeit einen Eintrag ins Audit-Protokoll.
+
+## Befehle
+
+| Befehl                                   | Was er tut                                                                      |
+| ---------------------------------------- | ------------------------------------------------------------------------------- |
+| `pnpm --filter @aera/db generate`        | Erzeugt den Prisma-Client nach `src/generated/` (läuft auch bei `pnpm install`). |
+| `pnpm --filter @aera/db migrate:dev`     | Legt aus einer Schemaänderung eine neue Migration an (nur lokal).               |
+| `pnpm --filter @aera/db migrate:deploy`  | Wendet ausstehende Migrationen an (CI, später Railway).                         |
+| `pnpm --filter @aera/db test`            | Tests mit Abdeckung; jede Testdatei bekommt eine eigene Datenbank.              |
+
+Die Datenbank-URL kommt aus `DATABASE_URL`, lokal aus der `.env` im Wurzelordner.
+
+## Handgeschriebene Regeln
+
+Prisma kann nicht alles ausdrücken, was die vier Regeln aus `CLAUDE.md` verlangen. Diese Teile stehen von Hand am Ende von `prisma/migrations/20261211063617_kern_datenmodell/migration.sql`. Jede Änderung daran wird hier nachgetragen.
+
+### Eigene Fehlercodes
+
+Die Trigger melden Verstösse mit eigenen SQLSTATE-Codes der Klasse `AE`. `translateDbError` macht daraus einen `DbRuleViolation` mit dem Namen der Regel.
+
+| Code  | Regel (`DB_RULE_CODES`) | Wann                                                                                               |
+| ----- | ----------------------- | -------------------------------------------------------------------------------------------------- |
+| AE001 | `appendOnly`            | UPDATE, DELETE oder TRUNCATE auf `ledger_transactions`, `ledger_entries`, `audit_log`; TRUNCATE auf `entitlements`. |
+| AE002 | `unbalanced`            | Eine Buchung hat weniger als zwei Zeilen, oder ihre Zeilen ergeben in einer Währung nicht null.    |
+| AE003 | `reversalMismatch`      | Eine Gegenbuchung spiegelt das Original nicht Zeile für Zeile, gehört einem anderen Creator oder storniert eine Gegenbuchung. |
+| AE004 | `closedBooking`         | Zeilen werden ausserhalb der Datenbank-Transaktion angelegt, die die Buchung geschrieben hat.      |
+| AE005 | `entitlementChange`     | Ein Zugriffsrecht wird gelöscht, ein Widerruf zurückgenommen oder etwas anderes als `ends_at` und `revoked_at` geändert. |
+
+### Kontobuch (Regel 2)
+
+- **Nur ergänzen:** Trigger lehnen UPDATE, DELETE und TRUNCATE ab.
+- **Summe null:** Ein verzögerter Constraint-Trigger prüft beim COMMIT jede Buchung, je Währung. Eine Buchung mit ihren Zeilen muss deshalb in einer einzigen Transaktion entstehen; `postJournal` macht das mit einem verschachtelten `create`.
+- **Geschlossene Buchung:** Beim Anlegen merkt sich die Buchung in `created_xact` die Transaktion (`pg_current_xact_id()`). Der Trigger setzt den Wert selbst; was der Aufrufer mitschickt, wird überschrieben. Zeilen aus einer anderen Transaktion lehnt die Datenbank ab.
+- **Gegenbuchung:** `reverses_id` zeigt auf das Original und ist eindeutig, also höchstens eine Gegenbuchung je Buchung. Sie muss das Original Zeile für Zeile mit umgekehrtem Vorzeichen spiegeln.
+- **Zeitstempel:** `created_at` setzt die Datenbank. `occurred_at` ist der fachliche Zeitpunkt (z. B. der Zeitpunkt der Zahlung bei Stripe).
+- **Mandant:** `ledger_entries` verweist über `(transaction_id, creator_id)` auf die Buchung. Eine Zeile kann also nicht einem anderen Creator gehören als ihre Buchung.
+- **Prüfungen:** Betrag nie null, Währung drei Grossbuchstaben, Zeilennummer ab 1, Idempotenz-Schlüssel 1 bis 200 Zeichen und nicht leer, eine Buchung storniert nicht sich selbst, nur die Art `reversal` hat einen Verweis.
+
+### Zugriffsrechte (Regel 1)
+
+- Nur `ends_at` und `revoked_at` dürfen sich ändern; ein Widerruf bleibt endgültig.
+- Löschen ist verboten; ein Zugriffsrecht wird widerrufen.
+- `ends_at` liegt nach `starts_at`. Ausser bei der Quelle `manual` braucht jedes Zugriffsrecht eine `source_id`.
+
+### Audit-Protokoll
+
+- Nur ergänzen (AE001).
+- `occurred_at` setzt die Datenbank, nicht der Aufrufer.
+- Genau ein Akteur: ein Konto oder ein Dienst. Aktion, Zieltyp und Dienstname haben ein festes Format; der Grund ist nie leer.
+
+### Weitere Prüfungen
+
+- E-Mail-Adressen sind klein geschrieben und enthalten ein `@`.
+- Kürzel der Creator: 3 bis 30 Zeichen aus `a-z`, `0-9` und `-`, nicht am Anfang oder Ende ein Bindestrich (wie im Onboarding der Vorlage).
+- Je Creator genau eine Inhaberin oder ein Inhaber (Teilindex `creator_members_one_owner`).
+- Schalter (`feature_flags`): Schlüssel in Punktschreibweise, Beschreibung nicht leer.
+
+## Mandantentrennung im Code
+
+- `forCreator` gibt nur die Abfragemethoden der Modelle heraus, gebunden und eingefroren. `$parent`, `$queryRaw` und andere Wege zum ungebundenen Client gibt es dort nicht.
+- Die Erweiterung setzt `creator_id` in jedes `where` und jedes `data`. Nennt eine Abfrage einen anderen Creator, wirft sie `TenantScopeError`; die API antwortet darauf mit 404.
+- **Grenze:** Filter über Relationen (`where: { transaction: { … } }`) und `include` werden nicht zusätzlich gebunden. Die Fremdschlüssel enthalten wo nötig `creator_id`, sodass eine Relation nicht zu einem anderen Creator führt.
+
+## Weiches Löschen
+
+Tabellen mit `deleted_at` stehen in `SOFT_DELETE_TABLES` (`src/trash.ts`). Ein Test vergleicht diese Liste mit der Datenbank. Der Cron-Job `trash` (`apps/cron`) entfernt Zeilen, deren `deleted_at` länger als `TRASH_RETENTION_DAYS` zurückliegt. Die Liste ist noch leer; die ersten Tabellen kommen mit Uploads (Abschnitt 4) und Beiträgen (Abschnitt 8).
+
+## Was die Trigger nicht leisten
+
+Die Trigger schützen gegen Fehler im Code, nicht gegen eine Person mit Superuser-Rechten: Wer Trigger abschalten oder Tabellen besitzen darf, kann sie umgehen. Für den Betrieb (Abschnitt 29) ist deshalb ein eigener Datenbank-Benutzer für die Dienste vorgesehen, dem die Tabellen nicht gehören. Migrationen laufen mit einem anderen Benutzer.

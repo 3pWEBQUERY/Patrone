@@ -1,0 +1,121 @@
+import { createPrismaClient, type ClientOptions } from './client.js';
+import type { PrismaClient } from './generated/prisma/client.js';
+import { writeAudit, type AuditActor, type AuditEntryInput } from './audit.js';
+import { createTenantDb, type TenantDb } from './tenant.js';
+
+/**
+ * Why platform code needs to read or write across creators. Every use is
+ * written to the audit log before the work starts, so attempts that fail are
+ * recorded too.
+ */
+export interface PlatformAccess {
+  readonly actor: AuditActor;
+  /** Dotted code of what is done, e.g. `trash.purge`. */
+  readonly action: string;
+  readonly target: { readonly type: string; readonly id?: string };
+  readonly reason: string;
+  readonly creatorId?: string;
+  readonly requestId?: string;
+  readonly metadata?: AuditEntryInput['metadata'];
+}
+
+export interface FeatureFlagChange {
+  readonly key: string;
+  readonly enabled: boolean;
+  readonly description: string;
+  readonly actorUserId: string;
+  readonly reason: string;
+  readonly requestId?: string;
+}
+
+export interface Database {
+  /** Creator data of one creator, and nothing else. */
+  forCreator(creatorId: string): TenantDb;
+  /** The one way to query without a creator filter; always audited. */
+  withPlatformAccess<T>(access: PlatformAccess, work: (db: PrismaClient) => Promise<T>): Promise<T>;
+  /** Platform switches (PRD A-9). Unknown keys are off. */
+  readonly featureFlags: {
+    isEnabled(key: string): Promise<boolean>;
+    /** Creates or changes a switch and writes the change to the audit log. */
+    set(change: FeatureFlagChange): Promise<void>;
+  };
+  close(): Promise<void>;
+}
+
+const FLAG_KEY = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/;
+
+export function createDatabase(databaseUrl: string, options: ClientOptions = {}): Database {
+  return databaseFromClient(createPrismaClient(databaseUrl, options));
+}
+
+/** Wraps an existing client; used by `createDatabase` and by tests. */
+export function databaseFromClient(client: PrismaClient): Database {
+  return {
+    forCreator: (creatorId) => createTenantDb(client, creatorId),
+
+    async withPlatformAccess(access, work) {
+      await writeAudit(client, {
+        actor: access.actor,
+        action: access.action,
+        target: access.target,
+        reason: access.reason,
+        ...(access.creatorId === undefined ? {} : { creatorId: access.creatorId }),
+        ...(access.requestId === undefined ? {} : { requestId: access.requestId }),
+        metadata: { ...(isObject(access.metadata) ? access.metadata : {}), unscoped: true },
+      });
+      return work(client);
+    },
+
+    featureFlags: {
+      async isEnabled(key) {
+        const flag = await client.featureFlag.findUnique({
+          where: { key },
+          select: { enabled: true },
+        });
+        return flag?.enabled ?? false;
+      },
+
+      async set(change) {
+        if (!FLAG_KEY.test(change.key))
+          throw new RangeError(`Invalid feature flag key: ${change.key}`);
+        if (change.description.trim() === '') {
+          throw new RangeError('A feature flag needs a description');
+        }
+        await client.$transaction(async (tx) => {
+          const before = await tx.featureFlag.findUnique({ where: { key: change.key } });
+          await tx.featureFlag.upsert({
+            where: { key: change.key },
+            create: {
+              key: change.key,
+              enabled: change.enabled,
+              description: change.description,
+              updatedByUserId: change.actorUserId,
+            },
+            update: {
+              enabled: change.enabled,
+              description: change.description,
+              updatedByUserId: change.actorUserId,
+            },
+          });
+          await writeAudit(tx, {
+            actor: { kind: 'user', userId: change.actorUserId },
+            action: 'feature_flag.set',
+            target: { type: 'feature_flag', id: change.key },
+            reason: change.reason,
+            ...(change.requestId === undefined ? {} : { requestId: change.requestId }),
+            metadata: {
+              before: before ? { enabled: before.enabled, description: before.description } : null,
+              after: { enabled: change.enabled, description: change.description },
+            },
+          });
+        });
+      },
+    },
+
+    close: () => client.$disconnect(),
+  };
+}
+
+function isObject(value: unknown): value is Record<string, AuditEntryInput['metadata']> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

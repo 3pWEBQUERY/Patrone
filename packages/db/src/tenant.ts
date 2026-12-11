@@ -1,0 +1,237 @@
+import type { PrismaClient } from './generated/prisma/client.js';
+import { TenantScopeError } from './errors.js';
+
+/**
+ * Creator data is only reachable through a client bound to one creator
+ * (CLAUDE.md, rule 4). The binding adds `creator_id = <creator>` to every
+ * query on a creator table and refuses queries and writes that name another
+ * creator. Tables without creator data (users, audit log, feature flags) are
+ * not part of this client at all.
+ *
+ * Relations between creator tables use composite foreign keys that include
+ * `creator_id`, so related rows always belong to the same creator.
+ */
+
+/** Model → field that holds the creator id. */
+const SCOPE_FIELD = {
+  Creator: 'id',
+  CreatorMember: 'creatorId',
+  Entitlement: 'creatorId',
+  LedgerTransaction: 'creatorId',
+  LedgerEntry: 'creatorId',
+} as const satisfies Record<string, string>;
+
+type ScopedModel = keyof typeof SCOPE_FIELD;
+
+/** Delegates on the scoped client, in the client's own spelling. */
+export const TENANT_DELEGATES = [
+  'creator',
+  'creatorMember',
+  'entitlement',
+  'ledgerTransaction',
+  'ledgerEntry',
+] as const;
+
+/** Name of the relation field that points to the creator, per model. */
+const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
+  CreatorMember: 'creator',
+  Entitlement: 'creator',
+  LedgerTransaction: 'creator',
+  LedgerEntry: 'transaction',
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type Args = Record<string, unknown>;
+
+function isRecord(value: unknown): value is Args {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Throws if a filter names a creator other than the bound one. */
+function assertWhere(where: unknown, field: string, creatorId: string, model: string): void {
+  if (!isRecord(where)) return;
+  for (const [key, value] of Object.entries(where)) {
+    if (key === field && value !== creatorId) {
+      throw new TenantScopeError(`${model}: filter on ${field} must equal the bound creator`);
+    }
+    // Compound unique keys such as creatorId_userId: { creatorId, userId }.
+    if (key.includes('_') && isRecord(value) && field in value && value[field] !== creatorId) {
+      throw new TenantScopeError(`${model}: ${key}.${field} must equal the bound creator`);
+    }
+  }
+}
+
+function scopeWhere(where: unknown, field: string, creatorId: string, model: string): Args {
+  assertWhere(where, field, creatorId, model);
+  return { ...(isRecord(where) ? where : {}), [field]: creatorId };
+}
+
+/** Checks write data; on create, fills in the creator. */
+function scopeData(
+  data: unknown,
+  model: ScopedModel,
+  creatorId: string,
+  mode: 'create' | 'update',
+): Args {
+  if (!isRecord(data)) throw new TenantScopeError(`${model}: data must be an object`);
+  const field = SCOPE_FIELD[model];
+  const relation = CREATOR_RELATION[model];
+  if (relation !== undefined && relation in data) {
+    throw new TenantScopeError(`${model}: set ${field} instead of the ${relation} relation`);
+  }
+  const value = data[field];
+  if (value !== undefined && value !== creatorId) {
+    throw new TenantScopeError(`${model}: ${field} must equal the bound creator`);
+  }
+  if (mode === 'create' && model !== 'Creator') return { ...data, [field]: creatorId };
+  return data;
+}
+
+/** Exported for tests only. */
+export function scopeArgs(
+  model: ScopedModel,
+  operation: string,
+  args: Args,
+  creatorId: string,
+): Args {
+  const field = SCOPE_FIELD[model];
+  switch (operation) {
+    case 'findUnique':
+    case 'findUniqueOrThrow':
+    case 'findFirst':
+    case 'findFirstOrThrow':
+    case 'findMany':
+    case 'count':
+    case 'aggregate':
+    case 'groupBy':
+    case 'delete':
+    case 'deleteMany':
+      return { ...args, where: scopeWhere(args.where, field, creatorId, model) };
+    case 'update':
+    case 'updateMany':
+    case 'updateManyAndReturn':
+      return {
+        ...args,
+        where: scopeWhere(args.where, field, creatorId, model),
+        data: scopeData(args.data, model, creatorId, 'update'),
+      };
+    case 'create':
+      if (model === 'Creator') {
+        throw new TenantScopeError('A creator cannot be created inside a creator context');
+      }
+      return { ...args, data: scopeData(args.data, model, creatorId, 'create') };
+    case 'createMany':
+    case 'createManyAndReturn': {
+      if (model === 'Creator') {
+        throw new TenantScopeError('A creator cannot be created inside a creator context');
+      }
+      const rows = Array.isArray(args.data) ? args.data : [args.data];
+      return { ...args, data: rows.map((row) => scopeData(row, model, creatorId, 'create')) };
+    }
+    case 'upsert':
+      if (model === 'Creator') {
+        throw new TenantScopeError('A creator cannot be created inside a creator context');
+      }
+      return {
+        ...args,
+        where: scopeWhere(args.where, field, creatorId, model),
+        create: scopeData(args.create, model, creatorId, 'create'),
+        update: scopeData(args.update, model, creatorId, 'update'),
+      };
+    default:
+      throw new TenantScopeError(`${model}.${operation} is not available in a creator context`);
+  }
+}
+
+function bind(base: PrismaClient, creatorId: string) {
+  return base.$extends({
+    name: 'aera-tenant',
+    query: {
+      $allModels: {
+        async $allOperations({ model, operation, args, query }) {
+          if (!(model in SCOPE_FIELD)) {
+            throw new TenantScopeError(`${model} is not available in a creator context`);
+          }
+          return query(scopeArgs(model as ScopedModel, operation, args as Args, creatorId));
+        },
+      },
+    },
+  });
+}
+
+type BoundClient = ReturnType<typeof bind>;
+type TenantDelegate = (typeof TENANT_DELEGATES)[number];
+
+/** The query methods a bound delegate offers; internals such as `$parent` stay hidden. */
+const OPERATIONS = [
+  'findUnique',
+  'findUniqueOrThrow',
+  'findFirst',
+  'findFirstOrThrow',
+  'findMany',
+  'count',
+  'aggregate',
+  'groupBy',
+  'create',
+  'createMany',
+  'createManyAndReturn',
+  'update',
+  'updateMany',
+  'updateManyAndReturn',
+  'upsert',
+  'delete',
+  'deleteMany',
+] as const;
+type Operation = (typeof OPERATIONS)[number];
+
+type Restricted<D> = Pick<D, Extract<keyof D, Operation>>;
+
+/** The creator tables, filtered to one creator. */
+export type TenantModels = { [K in TenantDelegate]: Restricted<BoundClient[K]> };
+
+export interface TenantDb extends TenantModels {
+  readonly creatorId: string;
+  /** Runs `work` in one database transaction, still bound to the creator. */
+  transaction<T>(work: (tx: TenantModels) => Promise<T>): Promise<T>;
+}
+
+/**
+ * Copies only the query methods. The delegates of an extended client also
+ * carry `$parent`, the unbound client; handing that out would open a way
+ * around the binding.
+ */
+function restrict<D extends object>(delegate: D): Restricted<D> {
+  const methods: Record<string, unknown> = {};
+  for (const operation of OPERATIONS) {
+    const method = (delegate as Record<string, unknown>)[operation];
+    if (typeof method === 'function') methods[operation] = method.bind(delegate);
+  }
+  return Object.freeze(methods) as Restricted<D>;
+}
+
+function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels {
+  return {
+    creator: restrict(client.creator),
+    creatorMember: restrict(client.creatorMember),
+    entitlement: restrict(client.entitlement),
+    ledgerTransaction: restrict(client.ledgerTransaction),
+    ledgerEntry: restrict(client.ledgerEntry),
+  };
+}
+
+export function isUuid(value: string): boolean {
+  return UUID.test(value);
+}
+
+/** Binds the client to one creator. Throws for anything but a UUID. */
+export function createTenantDb(base: PrismaClient, creatorId: string): TenantDb {
+  if (!isUuid(creatorId)) throw new TenantScopeError('A creator context needs a creator id');
+  const bound = bind(base, creatorId);
+  return Object.freeze({
+    creatorId,
+    ...pickDelegates(bound),
+    transaction: <T>(work: (tx: TenantModels) => Promise<T>) =>
+      bound.$transaction((tx) => work(pickDelegates(tx))),
+  });
+}

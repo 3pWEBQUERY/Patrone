@@ -12,14 +12,31 @@ import {
 import type { Pool } from 'pg';
 import type { Redis } from 'ioredis';
 import type { ApiConfig } from '@aera/config';
+import { DbRuleViolation, TenantScopeError, type Database } from '@aera/db';
+import {
+  createAccessControl,
+  type AccessControl,
+  type ResourceResolvers,
+} from './access/access-control.js';
 import { ApiError, errorBody } from './errors.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
 import { healthRoutes } from './routes/health.js';
+import { requireTenancy } from './tenancy.js';
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    /** The one access check (CLAUDE.md, rule 1). */
+    access: AccessControl;
+  }
+}
 
 export interface AppDeps {
   config: ApiConfig;
   pg: Pool;
   redis: Redis;
+  db: Database;
+  /** Access rules per resource type; each feature section adds its own. */
+  resolvers?: ResourceResolvers;
 }
 
 class RateLimitError extends Error {
@@ -32,7 +49,13 @@ class RateLimitError extends Error {
   }
 }
 
-export async function buildApp({ config, pg, redis }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({
+  config,
+  pg,
+  redis,
+  db,
+  resolvers = {},
+}: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
       level: config.logLevel,
@@ -46,6 +69,10 @@ export async function buildApp({ config, pg, redis }: AppDeps): Promise<FastifyI
     trustProxy: config.env === 'production',
     bodyLimit: 1_048_576,
   }).withTypeProvider<ZodTypeProvider>();
+
+  // Before any route: a route that does not say whose data it serves is refused.
+  requireTenancy(app);
+  app.decorate('access', createAccessControl({ db, resolvers }));
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -92,6 +119,16 @@ export async function buildApp({ config, pg, redis }: AppDeps): Promise<FastifyI
     if (error instanceof RateLimitError) {
       return reply.code(error.statusCode).send(errorBody(error.code, error.message, request.id));
     }
+    if (error instanceof TenantScopeError) {
+      // Code tried to reach another creator's data: a bug, answered like a
+      // missing resource so nothing about the other creator leaks.
+      request.log.error({ err: error }, 'tenant scope violation');
+      return reply.code(404).send(errorBody('not_found', 'Not found', request.id));
+    }
+    if (error instanceof DbRuleViolation) {
+      request.log.error({ err: error, rule: error.rule }, 'database rule violation');
+      return reply.code(500).send(errorBody('internal_error', 'Something went wrong', request.id));
+    }
     if (error instanceof ApiError) {
       return reply.code(error.statusCode).send(errorBody(error.code, error.message, request.id));
     }
@@ -106,7 +143,14 @@ export async function buildApp({ config, pg, redis }: AppDeps): Promise<FastifyI
 
   await app.register(healthRoutes, { pg, redis });
 
-  app.get('/v1/openapi.json', { schema: { hide: true } }, async () => app.swagger());
+  app.get(
+    '/v1/openapi.json',
+    {
+      schema: { hide: true },
+      config: { tenancy: { kind: 'none', reason: 'Describes the API; holds no data' } },
+    },
+    async () => app.swagger(),
+  );
 
   return app;
 }

@@ -16,9 +16,9 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | Nr. | Abschnitt | Abnahmekriterien | Stand |
 | --- | --- | --- | --- |
 | 0 | Projektgrundlage: Regeln, Plan, Fragen, Extraktionsskript | – | erledigt |
-| 1 | Fundament und erste Bauteile aus den Vorlagen | 16 (Prüfwerkzeug) | offen |
+| 1 | Fundament und erste Bauteile aus den Vorlagen | 16 (Prüfwerkzeug) | erledigt |
 | | **HALT A** | | |
-| 2 | Kern-Datenmodell: Geld, Kontobuch, Zugriffsprüfung, Mandantentrennung, Audit | 15 (Prüfwerkzeug) | offen |
+| 2 | Kern-Datenmodell: Geld, Kontobuch, Zugriffsprüfung, Mandantentrennung, Audit | 15 (Prüfwerkzeug) | erledigt |
 | 3 | Anmeldung und Konten | – | offen |
 | 4 | Dateien, Uploads und signierte Links | 4 (Teil Datei) | offen |
 | 5 | Onboarding | – | offen |
@@ -83,7 +83,9 @@ packages/
               Bauteile (React).
   i18n/       Texte de-CH (aus den Vorlagen) und en, ICU-Format.
   email/      E-Mail-Vorlagen und der Versand über eine Dienst-Schnittstelle.
-  testing/    Testdaten-Fabriken, Mandanten-Testmatrix, Helfer für Playwright.
+  testing/    Testdaten-Fabriken und Helfer für Playwright, sobald API und Web
+              dieselben brauchen. Testdatenbanken liefert `@aera/db/testing`;
+              die Mandanten-Testmatrix liegt bei den API-Tests.
 docker-compose.yml   Postgres 16, Redis 7, SeaweedFS (S3), Mailpit; ClamAV folgt
                      mit Abschnitt 4 (F-30)
 .env.example         Alle Variablen mit Beschreibung, ohne Werte
@@ -185,7 +187,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Mandantenmatrix, vorerst für die Routen dieses Abschnitts.
   - Abdeckung über 90 % für Geld, Kontobuch und Zugriff.
 - **Kriterien:** legt das Prüfwerkzeug für 15 an. Die Summe null aus 8 ist ab hier erzwungen.
-- **Stand:** offen
+- **Stand:** erledigt am 11.12.2026, Bericht `docs/berichte/02-kern-datenmodell.md`. Neu dazugekommen: Dienst `apps/cron` mit dem Job `trash`, Architekturtest für die Regeln 1, 2 und 4. Der Kontenplan ist eine Startfassung; die Buchungsregeln folgen in Abschnitt 18 nach dem Gebührenmodell.
 
 ### 3. Anmeldung und Konten
 - **Ziel:** Ein Konto für alle Creator. Passwortlos, sicher, mit zweitem Faktor für Creator und Admins.
@@ -199,6 +201,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Bot-Schutz bei der Registrierung (F-19).
   - Zweiter Faktor nach F-07: Eine Anmeldung mit Passkey reicht. Wer per E-Mail-Link, Apple oder Google anmeldet, richtet vor dem Veröffentlichen oder dem Einrichten der Auszahlung einen Passkey oder eine Authenticator-App ein. Admins brauchen ihn ab der ersten Anmeldung.
   - Worker mit dem Versand der Anmelde-E-Mail; lokal über Mailpit.
+  - Mandantenmatrix (`apps/api/test/tenancy/`): Der Runner meldet sich als Creator B und als Fan ohne Zugriffsrecht an und prüft damit jede Route gegen die Daten von Creator A.
 - **Tests:**
   - Ablauf, Wiederverwendung und Fälschung des Links.
   - Passkey mit dem virtuellen Authenticator.
@@ -218,6 +221,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Standortdaten aus Bildern entfernen; Bildvarianten und die weichgezeichnete Kleinfassung erzeugen.
   - Öffentliche Bilder (Profil, Titelbild, Vorschau) liefert die API mit Cache-Headern aus. Geschützte Dateien gibt es nur über signierte Links, höchstens 5 Minuten gültig und nach `canAccess`.
   - Papierkorb-Pfad für 30 Tage, Aufräumen im Cron.
+  - Erste Tabelle mit `deleted_at`: Eintrag in `SOFT_DELETE_TABLES` und ein Lesefilter, damit gelöschte Zeilen nur im Papierkorb erscheinen.
 - **Tests:**
   - Abgelaufener, veränderter oder fehlender Link bringt keine Datei.
   - Direkter Bucket-Zugriff ohne Signatur wird abgewiesen.
@@ -302,6 +306,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Die Grenzen 1 bis 999 gelten in allen Währungen.
     - Fans sehen die Währung ihres Landes und können sie umstellen.
   - Die Felder, die über die Vorlage hinausgehen, regelt F-06.
+  - Resolver für `canAccess` für Stufen und Produkte.
 - **Tests:**
   - Preisregeln: Grenzen, Rundung, Währungen.
   - Versionierung der Preise.
@@ -324,6 +329,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Standardwerte je Seite, Preisvorlagen, Massenänderung.
   - Regel aus dem Prototyp: Wird die letzte Stufe gelöscht, werden Beiträge für Mitglieder wieder zum Entwurf.
   - Der vollständige Editor geht über die Vorlage hinaus (F-06).
+  - Resolver für `canAccess` für Beiträge; ihre Zugangsregeln kommen aus post_access_rules.
 - **Tests:**
   - Zugangsregeln über `canAccess` als Entscheidungstabelle.
   - Zeitplanung mit gefälschter Uhr.
@@ -707,7 +713,8 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Projekt in einer EU-Region mit Produktion, Staging und Umgebungen je Pull Request.
   - Dienste web, api, worker und cron; Postgres, Redis, Bucket je Umgebung.
   - Variablen je Umgebung.
-  - Migrationen vor dem Start.
+  - Migrationen vor dem Start, mit einem eigenen Datenbank-Benutzer. Die Dienste verbinden sich mit einem Benutzer, dem die Tabellen nicht gehören und der Trigger nicht abschalten kann; zu prüfen ist zusätzlich Row Level Security.
+  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan, zuerst `trash` einmal täglich.
   - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt.
   - Cloudflare davor.
   - Staging im Stripe-Testmodus.

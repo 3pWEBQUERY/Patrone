@@ -40,6 +40,9 @@ jobs:
       - name: Start Postgres, Redis, storage and mail
         run: docker compose up -d --wait
 
+      - name: Apply database migrations
+        run: pnpm --filter @aera/db migrate:deploy
+
       - name: Check formatting
         run: pnpm format:check
 
@@ -54,6 +57,21 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      - name: Built API and cron start
+        run: |
+          node --env-file=.env apps/api/dist/server.js > /tmp/api.log 2>&1 &
+          server=$!
+          status=000
+          for attempt in $(seq 1 30); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/v1/health || true)
+            test "$status" = "200" && break
+            sleep 1
+          done
+          kill "$server"
+          echo "GET /v1/health -> $status"
+          test "$status" = "200" || { cat /tmp/api.log; exit 1; }
+          node --env-file=.env apps/cron/dist/main.js trash
 
       - name: Component overview is not served in production
         working-directory: apps/web

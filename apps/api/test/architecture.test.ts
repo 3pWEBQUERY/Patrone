@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * The rules of CLAUDE.md, checked in the source of every app and package:
+ * a rule that only lives in a document is eventually broken by accident.
+ * Each allowance names the file and why it may do what others may not.
+ */
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const SOURCE = /\.(ts|tsx|mts|cts)$/;
+
+function sourceFiles(): { path: string; text: string }[] {
+  const files: { path: string; text: string }[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'generated' || entry.name === 'node_modules') continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (SOURCE.test(entry.name) && !entry.name.endsWith('.d.ts')) {
+        files.push({
+          path: relative(root, full).replaceAll('\\', '/'),
+          text: readFileSync(full, 'utf8'),
+        });
+      }
+    }
+  };
+  for (const group of ['apps', 'packages']) {
+    for (const project of readdirSync(join(root, group), { withFileTypes: true })) {
+      if (!project.isDirectory()) continue;
+      const src = join(root, group, project.name, 'src');
+      try {
+        walk(src);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
+  }
+  return files;
+}
+
+interface Rule {
+  readonly pattern: RegExp;
+  /** Files (or folders, ending in `/`) that may match, with the reason. */
+  readonly allowed: Readonly<Record<string, string>>;
+}
+
+function offenders(rule: Rule, files: { path: string; text: string }[]): string[] {
+  const allowed = Object.keys(rule.allowed);
+  return files
+    .filter(
+      ({ path }) =>
+        !allowed.some((entry) => (entry.endsWith('/') ? path.startsWith(entry) : path === entry)),
+    )
+    .flatMap(({ path, text }) =>
+      text
+        .split('\n')
+        .map((line, index) => ({ line, index }))
+        .filter(({ line }) => rule.pattern.test(line))
+        .map(({ index }) => `${path}:${index + 1}`),
+    );
+}
+
+const files = sourceFiles();
+
+const ENTITLEMENTS: Rule = {
+  pattern:
+    /\.entitlement\b|\[\s*['"]entitlement['"]\s*\]|\b(from|join|update|into)\s+"?entitlements\b/i,
+  allowed: {
+    'apps/api/src/access/': 'the one access check (canAccess)',
+    'packages/db/src/tenant.ts': 'creates the creator-bound delegates',
+  },
+};
+
+const LEDGER_WRITES: Rule = {
+  pattern:
+    /\.(ledgerTransaction|ledgerEntry)\s*\.\s*(create|createMany|createManyAndReturn|upsert|update|updateMany|delete|deleteMany)\b|\b(insert\s+into|update|delete\s+from|truncate(\s+table)?)\s+"?ledger_(transactions|entries)\b/i,
+  allowed: { 'packages/db/src/ledger.ts': 'postJournal and reverseJournal' },
+};
+
+const RAW_SQL: Rule = {
+  pattern: /\$(queryRaw|executeRaw)(Unsafe)?\b/,
+  allowed: { 'packages/db/src/trash.ts': 'purge by table name, checked against a pattern' },
+};
+
+const RULES: Readonly<Record<string, Rule>> = {
+  'rule 1: only the access check reads entitlements': ENTITLEMENTS,
+  'rule 2: only the ledger module writes bookings': LEDGER_WRITES,
+  'rule 4: hand-written SQL only where it is reviewed': RAW_SQL,
+};
+
+describe('architecture rules (CLAUDE.md)', () => {
+  it('scans the sources of every app and package', () => {
+    const projects = new Set(files.map(({ path }) => path.split('/').slice(0, 2).join('/')));
+    expect([...projects].sort()).toEqual(
+      expect.arrayContaining(['apps/api', 'apps/web', 'packages/db', 'packages/domain']),
+    );
+  });
+
+  for (const [name, rule] of Object.entries(RULES)) {
+    it(name, () => {
+      expect(offenders(rule, files)).toEqual([]);
+      // Every allowance must still be needed; stale ones hide future breaks.
+      for (const entry of Object.keys(rule.allowed)) {
+        const used = files.some(
+          ({ path, text }) =>
+            (entry.endsWith('/') ? path.startsWith(entry) : path === entry) &&
+            text.split('\n').some((line) => rule.pattern.test(line)),
+        );
+        expect(used, `${name}: allowance for ${entry} is no longer used`).toBe(true);
+      }
+    });
+  }
+
+  it('would notice a break', () => {
+    const fake = [
+      { path: 'apps/api/src/routes/posts.ts', text: 'await tenant.entitlement.findMany()' },
+    ];
+    expect(offenders(ENTITLEMENTS, fake)).toEqual(['apps/api/src/routes/posts.ts:1']);
+    const sql = [
+      { path: 'apps/cron/src/x.ts', text: "await c.query('INSERT INTO ledger_entries …')" },
+    ];
+    expect(offenders(LEDGER_WRITES, sql)).toEqual(['apps/cron/src/x.ts:1']);
+  });
+});

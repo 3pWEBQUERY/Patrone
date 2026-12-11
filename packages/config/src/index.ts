@@ -63,8 +63,14 @@ export const apiSchema = platformSchema.extend({
   REDIS_URL: z.url().refine((url) => url.startsWith('redis'), 'Expected a redis URL'),
 });
 
+export const cronSchema = platformSchema.extend({
+  LOG_LEVEL: apiSchema.shape.LOG_LEVEL,
+  DATABASE_URL: apiSchema.shape.DATABASE_URL,
+});
+
 export type PlatformEnv = z.output<typeof platformSchema>;
 export type ApiEnv = z.output<typeof apiSchema>;
+export type CronEnv = z.output<typeof cronSchema>;
 
 export interface PlatformConfig {
   env: PlatformEnv['NODE_ENV'];
@@ -88,6 +94,11 @@ export interface ApiConfig extends PlatformConfig {
   rateLimitPerMinute: number;
   databaseUrl: string;
   redisUrl: string;
+}
+
+export interface CronConfig extends PlatformConfig {
+  logLevel: CronEnv['LOG_LEVEL'];
+  databaseUrl: string;
 }
 
 export class ConfigError extends Error {
@@ -155,5 +166,15 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
     rateLimitPerMinute: parsed.RATE_LIMIT_PER_MINUTE,
     databaseUrl: parsed.DATABASE_URL,
     redisUrl: parsed.REDIS_URL,
+  };
+}
+
+/** Reads the settings of the cron service (scheduled jobs). */
+export function loadCronConfig(env: Env = process.env): CronConfig {
+  const parsed = parse(cronSchema, env);
+  return {
+    ...toPlatformConfig(parsed),
+    logLevel: parsed.LOG_LEVEL,
+    databaseUrl: parsed.DATABASE_URL,
   };
 }

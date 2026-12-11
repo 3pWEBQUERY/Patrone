@@ -20,3 +20,6 @@ test-results/
 # OS
 .DS_Store
 *.tsbuildinfo
+
+# Generated Prisma client (pnpm install / prisma generate)
+packages/db/src/generated/

@@ -1,0 +1,74 @@
+import { Prisma } from './generated/prisma/client.js';
+
+/** SQLSTATE codes the hand-written rules of the migrations raise. */
+export const DB_RULE_CODES = {
+  appendOnly: 'AE001',
+  unbalanced: 'AE002',
+  reversalMismatch: 'AE003',
+  closedBooking: 'AE004',
+  entitlementChange: 'AE005',
+} as const;
+
+export type DbRule = keyof typeof DB_RULE_CODES;
+
+/** A rule of the database refused a write. Always a bug or an attack. */
+export class DbRuleViolation extends Error {
+  readonly rule: DbRule;
+  readonly sqlState: string;
+
+  constructor(rule: DbRule, sqlState: string, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'DbRuleViolation';
+    this.rule = rule;
+    this.sqlState = sqlState;
+  }
+}
+
+/** A query in a creator context tried to reach another creator's data. */
+export class TenantScopeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TenantScopeError';
+  }
+}
+
+interface AdapterCause {
+  originalCode?: string;
+  originalMessage?: string;
+  kind?: string;
+  constraint?: { index?: string; fields?: string[] };
+}
+
+function adapterCause(error: unknown): AdapterCause | undefined {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return undefined;
+  const meta = error.meta as { driverAdapterError?: { cause?: AdapterCause } } | undefined;
+  return meta?.driverAdapterError?.cause;
+}
+
+/** True if the error is a unique violation of the named index. */
+export function isUniqueViolation(error: unknown, index: string): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+    return false;
+  }
+  return adapterCause(error)?.constraint?.index === index;
+}
+
+/** Turns a refusal by one of the database rules into a `DbRuleViolation`. */
+export function translateDbError(error: unknown): unknown {
+  const cause = adapterCause(error);
+  const code = cause?.originalCode;
+  if (code === undefined) return error;
+  for (const [rule, sqlState] of Object.entries(DB_RULE_CODES) as [DbRule, string][]) {
+    if (code === sqlState) {
+      return new DbRuleViolation(
+        rule,
+        sqlState,
+        cause?.originalMessage ?? 'Database rule violated',
+        {
+          cause: error,
+        },
+      );
+    }
+  }
+  return error;
+}

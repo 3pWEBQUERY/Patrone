@@ -1,0 +1,228 @@
+// Aera data model. Tables and columns are snake_case in Postgres; the
+// generated client uses camelCase. Rules that Prisma cannot express (append
+// only, zero-sum bookings, check constraints, partial indexes) live in the
+// migration SQL and are listed in packages/db/README.md.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ── Accounts ────────────────────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  /// Stored in lower case (check constraint).
+  email     String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships  CreatorMember[]
+  entitlements Entitlement[]
+  auditEntries AuditLog[]
+  flagChanges  FeatureFlag[]
+
+  @@map("users")
+}
+
+// ── Creators ────────────────────────────────────────────────────────────
+
+model Creator {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  /// Address on the platform domain: 3 to 30 of a-z, 0-9 and hyphens, not
+  /// starting or ending with a hyphen (check constraint, as in the template).
+  slug      String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  members            CreatorMember[]
+  entitlements       Entitlement[]
+  ledgerTransactions LedgerTransaction[]
+  auditEntries       AuditLog[]
+
+  @@map("creators")
+}
+
+enum CreatorRole {
+  owner
+
+  @@map("creator_role")
+}
+
+model CreatorMember {
+  creatorId String      @map("creator_id") @db.Uuid
+  userId    String      @map("user_id") @db.Uuid
+  role      CreatorRole
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([creatorId, userId])
+  @@index([userId])
+  @@map("creator_members")
+}
+
+// ── Access (PRD section 11, «Zugriffsrecht») ────────────────────────────
+
+enum ResourceType {
+  tier
+  post
+  product
+  course
+  live_event
+  pass
+
+  @@map("resource_type")
+}
+
+enum EntitlementSource {
+  subscription
+  order
+  gift
+  loyalty
+  manual
+
+  @@map("entitlement_source")
+}
+
+/// Every right to see something. Only ends_at and revoked_at may change;
+/// rows are never deleted (triggers).
+model Entitlement {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  userId       String            @map("user_id") @db.Uuid
+  creatorId    String            @map("creator_id") @db.Uuid
+  resourceType ResourceType      @map("resource_type")
+  resourceId   String            @map("resource_id") @db.Uuid
+  sourceType   EntitlementSource @map("source_type")
+  /// Required unless the source is `manual`.
+  sourceId     String?           @map("source_id") @db.Uuid
+  startsAt     DateTime          @map("starts_at") @db.Timestamptz(3)
+  endsAt       DateTime?         @map("ends_at") @db.Timestamptz(3)
+  revokedAt    DateTime?         @map("revoked_at") @db.Timestamptz(3)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([creatorId, userId])
+  @@index([creatorId, resourceType, resourceId])
+  @@index([userId])
+  @@map("entitlements")
+}
+
+// ── Money (append only) ─────────────────────────────────────────────────
+
+enum LedgerKind {
+  payment
+  refund
+  dispute
+  transfer
+  payout
+  reversal
+
+  @@map("ledger_kind")
+}
+
+enum LedgerAccount {
+  processor_balance
+  payment_fee
+  platform_fee
+  tax_payable
+  creator_payable
+
+  @@map("ledger_account")
+}
+
+/// One booking. Its entries add up to zero per currency (checked at commit).
+model LedgerTransaction {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  creatorId      String              @map("creator_id") @db.Uuid
+  kind           LedgerKind
+  /// Unique per booking; a repeated delivery books nothing (criterion 10).
+  idempotencyKey String              @unique @map("idempotency_key")
+  /// Set only for kind `reversal`: the booking this one cancels.
+  reversesId     String?             @unique @map("reverses_id") @db.Uuid
+  occurredAt     DateTime            @map("occurred_at") @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// The database transaction that created the booking; entries can only be
+  /// added inside it.
+  createdXact    Unsupported("xid8") @default(dbgenerated("pg_current_xact_id()")) @map("created_xact")
+
+  creator    Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reverses   LedgerTransaction? @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversedBy LedgerTransaction? @relation("Reversal")
+  entries    LedgerEntry[]
+
+  @@unique([id, creatorId])
+  @@index([creatorId, occurredAt])
+  @@map("ledger_transactions")
+}
+
+model LedgerEntry {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  transactionId String        @map("transaction_id") @db.Uuid
+  creatorId     String        @map("creator_id") @db.Uuid
+  /// Position within the booking, starting at 1.
+  line          Int           @db.SmallInt
+  account       LedgerAccount
+  /// Minor units; positive is a debit, negative a credit, never zero.
+  amount        BigInt
+  /// ISO 4217, upper case.
+  currency      String        @db.Char(3)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  transaction LedgerTransaction @relation(fields: [transactionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([transactionId, line])
+  @@index([creatorId, account, currency])
+  @@map("ledger_entries")
+}
+
+// ── Operations ──────────────────────────────────────────────────────────
+
+/// Append only. Exactly one of actor_user_id and actor_service is set.
+model AuditLog {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  /// Set by the database, never by the caller.
+  occurredAt   DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  actorService String?  @map("actor_service")
+  /// Dotted code such as `platform.unscoped_access`.
+  action       String
+  targetType   String   @map("target_type")
+  targetId     String?  @map("target_id")
+  creatorId    String?  @map("creator_id") @db.Uuid
+  reason       String
+  requestId    String?  @map("request_id")
+  metadata     Json?    @db.JsonB
+
+  actorUser User?    @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator   Creator? @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([occurredAt])
+  @@index([creatorId, occurredAt])
+  @@index([actorUserId, occurredAt])
+  @@index([action, occurredAt])
+  @@map("audit_log")
+}
+
+/// Platform switches (PRD A-9). Every change is written to the audit log.
+model FeatureFlag {
+  key             String   @id
+  enabled         Boolean  @default(false)
+  description     String
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+
+  updatedBy User? @relation(fields: [updatedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("feature_flags")
+}

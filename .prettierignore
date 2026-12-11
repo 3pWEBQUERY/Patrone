@@ -7,3 +7,6 @@ dist/
 coverage/
 playwright-report/
 test-results/
+packages/db/src/generated/
+# Written by next build
+apps/web/next-env.d.ts
