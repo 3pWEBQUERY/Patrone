@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 7: Angebote ohne Zahlung
 
 **Datum:** 11.12.2026
-**Stand:** gebaut und lokal geprüft. Kein Haltepunkt; weiter mit Abschnitt 8. Das Ergebnis der CI wird nachgetragen.
+**Stand:** gebaut, lokal und in CI geprüft. Kein Haltepunkt; weiter mit Abschnitt 8.
 
 ## Kurz
 
@@ -150,6 +150,8 @@ axe in beiden Formularen: keine ernsten oder kritischen Befunde.
 
 - **Ergebnisse:** ganze Suite in Chromium: 78 bestanden (390 und 1440 px). Firefox und WebKit laufen in CI.
 - **Weitere Prüfungen:** Formatierung, Lint und Typen über das ganze Repository sind sauber.
+- **CI:** Lauf 48787989254 zu `4832273` (mit der Korrektur unten, Punkt 4) ist bestanden, mit Firefox und WebKit. Der Lauf zu `e3568ab` wurde vom nächsten Push abgebrochen.
+- **Nach dem Neustart der Docker-Umgebung:** Die Tests des Pakets `storage` liefen lokal noch einmal, auch der gleichzeitige Anlegeversuch: 32 bestanden.
 
 ## Ansichten im Browser (390 und 1440 px)
 
@@ -220,7 +222,7 @@ Keine davon greift einer offenen Frage vor; jede lässt sich ändern.
 1. **Fehlermeldungen beim Tippen:** Waren nach dem ersten Speichern alle Felder einmal richtig, zeigte ein neuer Fehler erst beim nächsten Speichern eine Meldung. Jetzt folgen die Meldungen dem Tippen, sobald einmal gespeichert wurde. Gefunden vom Ende-zu-Ende-Test.
 2. **Öffentliche Seite mit Status 500:** `FanPage` hält jetzt die gewählte Währung und braucht dafür `'use client'`. Der Test «shows the draft only to its team» hat das gefunden.
 3. **Doppelte Meldung im Test:** «Gespeichert» passte auch auf «Stufe gespeichert.»; der Test sucht jetzt genau «Gespeichert».
-4. **Wettlauf beim Anlegen eines Buckets:** Der CI-Lauf zum Nachtrag von Abschnitt 6 (`624c881`) scheiterte im Paket `storage`. Zwei Testdateien legten gleichzeitig denselben Test-Bucket an; beide sahen «nicht vorhanden», und die zweite bekam `BucketAlreadyOwnedByYou`. Das kann auch beim Einrichten der Umgebung geschehen. `prepareBucket` nimmt einen Bucket, den dasselbe Konto inzwischen angelegt hat, jetzt als vorhanden; einen fremden Bucket weist es weiter ab. Neu sind zwei Tests mit nachgebildetem Speicher (lokal bestanden) und ein Test, der denselben Bucket zweimal gleichzeitig anlegt (läuft in CI, weil der lokale Speicher beendet war).
+4. **Wettlauf beim Anlegen eines Buckets:** Der CI-Lauf zum Nachtrag von Abschnitt 6 (`624c881`) scheiterte im Paket `storage`. Zwei Testdateien legten gleichzeitig denselben Test-Bucket an; beide sahen «nicht vorhanden», und die zweite bekam `BucketAlreadyOwnedByYou`. Das kann auch beim Einrichten der Umgebung geschehen. `prepareBucket` nimmt einen Bucket, den dasselbe Konto inzwischen angelegt hat, jetzt als vorhanden; einen fremden Bucket weist es weiter ab. Neu sind zwei Tests mit nachgebildetem Speicher (lokal bestanden) und ein Test, der denselben Bucket zweimal gleichzeitig anlegt (in CI bestanden, nach dem Neustart der Docker-Umgebung auch lokal).
 5. **Onboarding nach dem Löschen seiner Stufe:** Seit Stufen in «Mein Bereich» gelöscht und ihre Preise geändert werden können, wäre die Ansicht des Onboardings ohne die Stufe oder ohne ihren CHF-Preis gescheitert. Jetzt zeigt sie die Stufe, wie sie ist, oder kein Angebot.
 
 ## Offen
@@ -229,7 +231,7 @@ Keine davon greift einer offenen Frage vor; jede lässt sich ändern.
 - **F-40** (Trinkgeld in EUR und USD): Trinkgeld folgt der Hauptwährung.
 - **F-41** (Follower beitreten): Die Stufe lässt sich pflegen, Fans sehen «Kostenlos» und ein deaktiviertes «Mitglied werden».
 - **F-36** (Dateitypen): keine Einschränkung in der Auswahl.
-- **Die Docker-Umgebung wurde während des Abschnitts beendet** (Zeitgrenze des Hintergrunddiensts). Alle Tests oben liefen davor; die Vergleichsbilder auch. Danach liefen nur noch Prüfungen ohne Datenbank: Typen, Lint, Formatierung und die Unit-Tests von domain, web, ui und i18n.
+- **Die Docker-Umgebung wurde während des Abschnitts beendet** (Zeitgrenze des Hintergrunddiensts). Alle Tests oben liefen davor; die Vergleichsbilder auch. Sie läuft wieder, und CI hat alles bestanden (siehe «Tests»).
 - **Schon im Bauplan, Abschnitt 8:** Wird die letzte Stufe gelöscht, werden Beiträge für Mitglieder wieder zum Entwurf (Regel aus dem Prototyp). Das braucht die Beiträge und kommt deshalb dort.
 - **Nachgetragen im Bauplan:**
   - Abschnitt 10: Beitreten und Austreten bei der Follower-Stufe (F-41).
