@@ -221,7 +221,100 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       },
     ],
   },
+  'POST /v1/creators/:creatorId/media': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/media`,
+        payload: {
+          purpose: 'image',
+          fileName: 'fremd.jpg',
+          contentType: 'image/jpeg',
+          byteSize: 10,
+        },
+      },
+    ],
+  },
+  'GET /v1/creators/:creatorId/media': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => mediaList(world, 'GET'),
+  },
+  'HEAD /v1/creators/:creatorId/media': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => mediaList(world, 'HEAD'),
+  },
+  'GET /v1/creators/:creatorId/media/:mediaId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => mediaOf(world, 'GET', ''),
+  },
+  'HEAD /v1/creators/:creatorId/media/:mediaId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => mediaOf(world, 'HEAD', ''),
+  },
+  'DELETE /v1/creators/:creatorId/media/:mediaId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => mediaOf(world, 'DELETE', ''),
+  },
+  'POST /v1/creators/:creatorId/media/:mediaId/complete': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => mediaOf(world, 'POST', '/complete'),
+  },
+  'POST /v1/creators/:creatorId/media/:mediaId/restore': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => mediaOf(world, 'POST', '/restore'),
+  },
+  'GET /v1/creators/:creatorId/media/:mediaId/files/:variant': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => mediaFiles(world, 'GET'),
+  },
+  'HEAD /v1/creators/:creatorId/media/:mediaId/files/:variant': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => mediaFiles(world, 'HEAD'),
+  },
 };
+
+/** A's files, asked for directly and through B's address. */
+function mediaOf(world: World, method: 'GET' | 'HEAD' | 'POST' | 'DELETE', suffix: string) {
+  return [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+    method,
+    url: `/v1/creators/${creatorId}/media/${world.a.mediaId}${suffix}`,
+  }));
+}
+
+function mediaList(world: World, method: 'GET' | 'HEAD') {
+  const url = `/v1/creators/${world.a.creatorId}/media`;
+  return [
+    { method, url },
+    { method, url: `${url}?in=trash` },
+  ];
+}
+
+/** Every stored version of A's protected file, and A's public profile picture. */
+function mediaFiles(world: World, method: 'GET' | 'HEAD') {
+  const file = (creatorId: string, mediaId: string, variant: string) => ({
+    method,
+    url: `/v1/creators/${creatorId}/media/${mediaId}/files/${variant}`,
+  });
+  return [
+    file(world.a.creatorId, world.a.mediaId, 'original'),
+    file(world.a.creatorId, world.a.mediaId, 'w480'),
+    file(world.a.creatorId, world.a.mediaId, 'blur-3'),
+    file(world.b.creatorId, world.a.mediaId, 'original'),
+    file(world.a.creatorId, world.a.avatarId, 's400'),
+    file(world.a.creatorId, world.a.avatarId, 'original'),
+  ];
+}
 
 /** A passkey answer that names a credential but proves nothing. */
 function assertion(credentialId: string) {

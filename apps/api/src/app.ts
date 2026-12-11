@@ -14,9 +14,11 @@ import type { Pool } from 'pg';
 import type { Redis } from 'ioredis';
 import type { ApiConfig } from '@aera/config';
 import { DbRuleViolation, TenantScopeError, type Database } from '@aera/db';
+import type { Storage } from '@aera/storage';
 import {
   createAccessControl,
   type AccessControl,
+  type MediaHolders,
   type ResourceResolvers,
 } from './access/access-control.js';
 import { createChallenges } from './auth/challenges.js';
@@ -26,9 +28,11 @@ import { createSecretBox } from './auth/secret-box.js';
 import { installSessions } from './auth/session.js';
 import type { EmailOutbox } from './email-outbox.js';
 import { ApiError, TooManyAttemptsError, errorBody } from './errors.js';
+import type { MediaJobs } from './media-jobs.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
 import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
+import { mediaRoutes } from './routes/media.js';
 import { oauthRoutes } from './routes/oauth.js';
 import { secondFactorRoutes } from './routes/second-factor.js';
 import { requireRouteDeclarations } from './tenancy.js';
@@ -47,8 +51,14 @@ export interface AppDeps {
   db: Database;
   /** Where e-mails go: the queue of the worker (tests record them). */
   emails: EmailOutbox;
+  /** The bucket with uploads and files. */
+  storage: Storage;
+  /** Where checks of uploads go: the queue of the worker (tests record them). */
+  mediaJobs: MediaJobs;
   /** Access rules per resource type; each feature section adds its own. */
   resolvers?: ResourceResolvers;
+  /** Resources that show uploaded files; each feature section adds its own. */
+  mediaHolders?: readonly MediaHolders[];
   /** The clock; tests move it to check expiry. */
   now?: () => Date;
   /** Prefix of every Redis key the API writes; tests use their own. */
@@ -77,7 +87,10 @@ export async function buildApp({
   redis,
   db,
   emails,
+  storage,
+  mediaJobs,
   resolvers = {},
+  mediaHolders = [],
   now = () => new Date(),
   keyPrefix = 'aera:',
   limiter = createLimiter(redis, `${keyPrefix}auth:`),
@@ -117,7 +130,7 @@ export async function buildApp({
   // Before any route: a route that does not say whose data it serves, and
   // who may call it, is refused.
   requireRouteDeclarations(app);
-  app.decorate('access', createAccessControl({ db, resolvers }));
+  app.decorate('access', createAccessControl({ db, resolvers, mediaHolders, now }));
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -215,6 +228,8 @@ export async function buildApp({
     keyPrefix,
     now,
   });
+
+  await app.register(mediaRoutes, { config, db, storage, jobs: mediaJobs, now });
 
   app.get(
     '/v1/openapi.json',

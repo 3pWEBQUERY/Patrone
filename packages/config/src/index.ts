@@ -60,6 +60,33 @@ const optionalText = z.preprocess(
   z.string().min(1).optional(),
 );
 
+/** `true` or `false`, as written in .env files. */
+const flag = z.enum(['true', 'false']).transform((value) => value === 'true');
+
+const bucketName = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, 'Expected an S3 bucket name');
+
+/** The private bucket (PRD section 10); locally the store from docker-compose.yml. */
+export const storageSchema = z.object({
+  S3_ENDPOINT: z.url(),
+  S3_REGION: z.string().min(1),
+  S3_BUCKET: bucketName,
+  S3_ACCESS_KEY_ID: z.string().min(1),
+  S3_SECRET_ACCESS_KEY: z.string().min(1),
+  S3_FORCE_PATH_STYLE: flag,
+});
+
+/** Uploads (PRD section 12, «Uploads»). */
+export const mediaSchema = z.object({
+  // Pictures: 15 MB in the prototype («Das Bild ist grösser als 15 MB»).
+  MEDIA_IMAGE_MAX_BYTES: positiveInt,
+  // Files to download, such as products (F-36).
+  MEDIA_FILE_MAX_BYTES: positiveInt,
+  // How long the browser may take to put a file into the bucket.
+  MEDIA_UPLOAD_LINK_TTL_SECONDS: positiveInt.max(3600),
+});
+
 /** 32 bytes as 64 hex characters; a secret, never logged. */
 const key256 = z.string().regex(/^[0-9a-f]{64}$/i, 'Expected 64 hex characters (32 bytes)');
 
@@ -87,6 +114,8 @@ export const apiSchema = platformSchema.extend({
   APPLE_TEAM_ID: optionalText,
   APPLE_KEY_ID: optionalText,
   APPLE_PRIVATE_KEY: optionalText,
+  ...storageSchema.shape,
+  ...mediaSchema.shape,
 });
 
 export const cronSchema = platformSchema.extend({
@@ -94,11 +123,16 @@ export const cronSchema = platformSchema.extend({
   DATABASE_URL: apiSchema.shape.DATABASE_URL,
   // Days expired sign-in links and ended sessions are kept (F-35).
   SIGN_IN_RECORD_RETENTION_DAYS: positiveInt,
+  ...storageSchema.shape,
+  // Hours an upload that never finished, or was refused, is kept for its status.
+  MEDIA_UNFINISHED_RETENTION_HOURS: positiveInt,
 });
 
 export const workerSchema = platformSchema.extend({
   LOG_LEVEL: apiSchema.shape.LOG_LEVEL,
   REDIS_URL: apiSchema.shape.REDIS_URL,
+  // Uploads: the worker records what it found in the file's row.
+  DATABASE_URL: apiSchema.shape.DATABASE_URL,
   // Outgoing e-mail: locally Mailpit, in production the service of F-18.
   SMTP_HOST: z.string().min(1),
   SMTP_PORT: z.coerce.number().int().min(1).max(65_535),
@@ -106,12 +140,26 @@ export const workerSchema = platformSchema.extend({
   SMTP_PASSWORD: optionalText,
   MAIL_FROM: z.string().min(3),
   WORKER_CONCURRENCY: positiveInt.max(100).default(5),
+  ...storageSchema.shape,
+  ...mediaSchema.shape,
+  // Virus scan of every upload (PRD section 12): clamd from docker-compose.yml.
+  CLAMAV_HOST: z.string().min(1),
+  CLAMAV_PORT: z.coerce.number().int().min(1).max(65_535),
+  // Uploads checked at the same time; pictures take memory while decoded.
+  MEDIA_CONCURRENCY: positiveInt.max(16).default(2),
+});
+
+/** For `pnpm --filter @aera/storage setup`: the bucket and who may upload into it. */
+export const storageSetupSchema = storageSchema.extend({
+  NODE_ENV: platformSchema.shape.NODE_ENV,
+  WEB_ORIGIN: platformSchema.shape.WEB_ORIGIN,
 });
 
 export type PlatformEnv = z.output<typeof platformSchema>;
 export type ApiEnv = z.output<typeof apiSchema>;
 export type CronEnv = z.output<typeof cronSchema>;
 export type WorkerEnv = z.output<typeof workerSchema>;
+export type StorageEnv = z.output<typeof storageSchema>;
 
 export interface PlatformConfig {
   env: PlatformEnv['NODE_ENV'];
@@ -126,6 +174,21 @@ export interface PlatformConfig {
   paidMessage: { defaultPriceMinor: number; defaultDeadlineHours: number };
   signedUrlTtlSeconds: number;
   trashRetentionDays: number;
+}
+
+export interface StorageConfig {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  forcePathStyle: boolean;
+}
+
+export interface MediaConfig {
+  imageMaxBytes: number;
+  fileMaxBytes: number;
+  uploadLinkTtlSeconds: number;
 }
 
 export interface AuthConfig {
@@ -171,12 +234,16 @@ export interface ApiConfig extends PlatformConfig {
   redisUrl: string;
   auth: AuthConfig;
   oauth: OAuthConfig;
+  storage: StorageConfig;
+  media: MediaConfig;
 }
 
 export interface CronConfig extends PlatformConfig {
   logLevel: CronEnv['LOG_LEVEL'];
   databaseUrl: string;
   signInRecordRetentionDays: number;
+  storage: StorageConfig;
+  mediaUnfinishedRetentionHours: number;
 }
 
 export interface SmtpConfig {
@@ -192,8 +259,19 @@ export interface SmtpConfig {
 export interface WorkerConfig extends PlatformConfig {
   logLevel: WorkerEnv['LOG_LEVEL'];
   redisUrl: string;
+  databaseUrl: string;
   smtp: SmtpConfig;
   concurrency: number;
+  storage: StorageConfig;
+  media: MediaConfig;
+  clamav: { host: string; port: number };
+  mediaConcurrency: number;
+}
+
+export interface StorageSetupConfig {
+  storage: StorageConfig;
+  /** The only origin whose pages may put files into the bucket. */
+  webOrigin: string;
 }
 
 export class ConfigError extends Error {
@@ -242,6 +320,29 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
     },
     signedUrlTtlSeconds: env.SIGNED_URL_TTL_SECONDS,
     trashRetentionDays: env.TRASH_RETENTION_DAYS,
+  };
+}
+
+/** In production files travel over TLS only. */
+function storageConfig(env: StorageEnv & { NODE_ENV: PlatformEnv['NODE_ENV'] }): StorageConfig {
+  if (env.NODE_ENV === 'production' && new URL(env.S3_ENDPOINT).protocol !== 'https:') {
+    throw new ConfigError(['S3_ENDPOINT: must use https in production']);
+  }
+  return {
+    endpoint: env.S3_ENDPOINT,
+    region: env.S3_REGION,
+    bucket: env.S3_BUCKET,
+    accessKeyId: env.S3_ACCESS_KEY_ID,
+    secretAccessKey: env.S3_SECRET_ACCESS_KEY,
+    forcePathStyle: env.S3_FORCE_PATH_STYLE,
+  };
+}
+
+function mediaConfig(env: z.output<typeof mediaSchema>): MediaConfig {
+  return {
+    imageMaxBytes: env.MEDIA_IMAGE_MAX_BYTES,
+    fileMaxBytes: env.MEDIA_FILE_MAX_BYTES,
+    uploadLinkTtlSeconds: env.MEDIA_UPLOAD_LINK_TTL_SECONDS,
   };
 }
 
@@ -330,6 +431,8 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
       },
     },
     oauth,
+    storage: storageConfig(parsed),
+    media: mediaConfig(parsed),
   };
 }
 
@@ -341,6 +444,8 @@ export function loadCronConfig(env: Env = process.env): CronConfig {
     logLevel: parsed.LOG_LEVEL,
     databaseUrl: parsed.DATABASE_URL,
     signInRecordRetentionDays: parsed.SIGN_IN_RECORD_RETENTION_DAYS,
+    storage: storageConfig(parsed),
+    mediaUnfinishedRetentionHours: parsed.MEDIA_UNFINISHED_RETENTION_HOURS,
   };
 }
 
@@ -354,6 +459,7 @@ export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
     ...toPlatformConfig(parsed),
     logLevel: parsed.LOG_LEVEL,
     redisUrl: parsed.REDIS_URL,
+    databaseUrl: parsed.DATABASE_URL,
     smtp: {
       host: parsed.SMTP_HOST,
       port: parsed.SMTP_PORT,
@@ -363,5 +469,15 @@ export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
       requireTls: parsed.NODE_ENV === 'production',
     },
     concurrency: parsed.WORKER_CONCURRENCY,
+    storage: storageConfig(parsed),
+    media: mediaConfig(parsed),
+    clamav: { host: parsed.CLAMAV_HOST, port: parsed.CLAMAV_PORT },
+    mediaConcurrency: parsed.MEDIA_CONCURRENCY,
   };
+}
+
+/** Reads what the bucket setup needs. */
+export function loadStorageSetupConfig(env: Env = process.env): StorageSetupConfig {
+  const parsed = parse(storageSetupSchema, env);
+  return { storage: storageConfig(parsed), webOrigin: parsed.WEB_ORIGIN };
 }

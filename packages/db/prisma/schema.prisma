@@ -41,6 +41,7 @@ model User {
   passkeys        Passkey[]
   totpFactor      TotpFactor?
   oauthIdentities OAuthIdentity[]
+  uploads         Media[]
 
   @@map("users")
 }
@@ -169,6 +170,7 @@ model Creator {
   entitlements       Entitlement[]
   ledgerTransactions LedgerTransaction[]
   auditEntries       AuditLog[]
+  media              Media[]
 
   @@map("creators")
 }
@@ -349,4 +351,83 @@ model FeatureFlag {
   updatedBy User? @relation(fields: [updatedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@map("feature_flags")
+}
+
+// ── Files (PRD section 10 «Bucket», section 12 «Uploads») ────────────────
+
+/// What a file is for. Profile and cover pictures are public; everything
+/// else leaves the bucket only through a signed link after `canAccess`.
+enum MediaPurpose {
+  avatar
+  cover
+  image
+  file
+
+  @@map("media_purpose")
+}
+
+/// awaiting_upload → processing → ready, or → rejected at any step before
+/// ready. Ready and rejected are final (trigger).
+enum MediaStatus {
+  awaiting_upload
+  processing
+  ready
+  rejected
+
+  @@map("media_status")
+}
+
+enum MediaRejection {
+  /// The browser never put the announced file into the bucket.
+  upload_missing
+  too_large
+  wrong_type
+  /// Looks like a picture but cannot be opened.
+  unreadable
+  /// The virus scan found something.
+  infected
+  /// Checking failed for good on our side; the file can be sent again.
+  processing_failed
+
+  @@map("media_rejection")
+}
+
+/// One uploaded file and the variants made from it. Object keys are derived
+/// from creator and id (packages/storage), never from the file name.
+model Media {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  creatorId       String          @map("creator_id") @db.Uuid
+  uploadedBy      String          @map("uploaded_by") @db.Uuid
+  purpose         MediaPurpose
+  status          MediaStatus     @default(awaiting_upload)
+  /// Set exactly when the status is rejected (check constraint).
+  rejection       MediaRejection?
+  /// As the browser named it; shown to the creator and used for downloads.
+  fileName        String          @map("file_name")
+  /// What the browser said the file is. Only checked, never trusted.
+  declaredType    String          @map("declared_type")
+  byteSize        BigInt          @map("byte_size")
+  /// What the file turned out to be (magic bytes); set when ready.
+  contentType     String?         @map("content_type")
+  width           Int?
+  height          Int?
+  /// [{ name, contentType, byteSize, width?, height? }] for pictures, the
+  /// cleaned original included; [{ name: "original", … }] for other files.
+  variants        Json            @default("[]")
+  uploadExpiresAt DateTime        @map("upload_expires_at") @db.Timestamptz(3)
+  processedAt     DateTime?       @map("processed_at") @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// In the trash since (PRD section 12): files move to the trash path and
+  /// are removed for good after TRASH_RETENTION_DAYS.
+  deletedAt       DateTime?       @map("deleted_at") @db.Timestamptz(3)
+
+  creator  Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  uploader User    @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  /// Target of composite foreign keys from posts and products.
+  @@unique([creatorId, id])
+  @@index([creatorId, createdAt])
+  @@index([uploadedBy])
+  @@map("media")
 }

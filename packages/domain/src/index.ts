@@ -63,6 +63,7 @@ export {
   type EntitlementFact,
   type EntitlementSource,
   type ProtectedResource,
+  type ProtectedType,
   type ResourceType,
   type Viewer,
 } from './access/decide.js';

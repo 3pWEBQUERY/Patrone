@@ -155,7 +155,7 @@
     - überall abmelden
     - Eingabe vor dem Laden der Seite
   - **axe** (WCAG 2.2 AA): keine ernsten oder kritischen Befunde auf jeder neuen Ansicht, auch mit offenem Dialog.
-- **Firefox und WebKit** laufen nur im CI. Lokal ist nur Chromium installiert. Das CI trägt dafür `aera.localhost` in `/etc/hosts` ein.
+- **Firefox und WebKit** laufen nur im CI, weil lokal nur Chromium installiert ist. Das CI trägt dafür `aera.localhost` in `/etc/hosts` ein. Nachtrag: Der CI-Lauf zum Commit dieses Abschnitts hat alle Ende-zu-Ende-Tests in Chromium, Firefox und WebKit bestanden.
 - **Build:** `pnpm build` erfolgreich. Der gebaute Cron-Job `sign-in-records` lief lokal mit Exit-Code 0.
 - **Weitere Prüfungen:** Formatierung, Lint und Typen sind sauber.
 

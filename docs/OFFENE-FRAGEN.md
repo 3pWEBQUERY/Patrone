@@ -39,12 +39,13 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-27 | Englische Texte | nichts | laufend | offen |
 | F-28 | Gebühren: Startwerte, Trinkgeld, Vergleich mit Patreon | Gebührenrechner in 13 | vor 13 | offen |
 | F-29 | Entdeckungs-Feed: Einzelheiten | Feed in Abschnitt 13 | vor 13 | teilweise |
-| F-30 | Netzwerkfreigabe für die Virenprüfung (ClamAV) | Virenprüfung in 4 | vor 4 | offen |
+| F-30 | Netzwerkfreigabe für die Virenprüfung (ClamAV) | nichts mehr (läuft mit mitgelieferten Definitionen) | vor 29 | offen |
 | F-31 | Sprachwahl: Ort und Adressen | nichts (Übergangslösung läuft) | vor 13 | offen |
 | F-32 | Texte für Zustände ohne Vorlage | Speicheranzeige in 5 und 6; Fehlerseite | vor 5 | offen |
 | F-33 | Anmeldelink in einem anderen Browser geöffnet | Anmeldung über zwei Geräte in 3 | vor 5 | offen |
 | F-34 | Zweiter Faktor verloren: Wiederherstellung | Wiederherstellung in 3 | vor 11 | offen |
 | F-35 | Aufbewahrung abgelaufener Anmeldelinks und Sitzungen | nichts (7 Tage, einstellbar) | vor 29 | offen |
+| F-36 | Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen | nichts (Vorschlag gebaut, einstellbar) | vor 7 | offen |
 
 ---
 
@@ -432,7 +433,13 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:**
   - Du gibst `database.clamav.net` für diese Umgebung frei, bevor Abschnitt 4 beginnt. Das geht in den Einstellungen der Umgebung unter den erlaubten Hosts.
   - Ist das nicht möglich, baue ich die Virenprüfung hinter eine Schnittstelle und teste sie mit der offiziellen EICAR-Testdatei gegen ein ClamAV, das seine Definitionen aus einer Datei lädt, die du einmal bereitstellst.
-- **Blockiert:** Virenprüfung in Abschnitt 4
+- **Nachtrag (Abschnitt 4, 11.12.2026):**
+  - Das offizielle Abbild `clamav/clamav:stable` bringt seine Definitionen mit (hier ClamAV 1.5.5, Definitionen 28196 vom 29.11.2026). Es startet in Compose ohne `database.clamav.net`, wenn die laufende Aktualisierung abgeschaltet ist (`CLAMAV_NO_FRESHCLAMD`).
+  - Damit ist die Virenprüfung in Abschnitt 4 gebaut und mit EICAR getestet, auch in einer ZIP-Datei. Eine Datei musst du nicht bereitstellen.
+  - Lokal veralten die Definitionen bis zum nächsten Abbild. Für Tests reicht das, weil EICAR immer erkannt wird.
+  - In der Produktion muss ClamAV seine Definitionen laufend aktualisieren. Das wird in Abschnitt 29 eingerichtet; Railway erreicht `database.clamav.net` ohne Freigabe.
+  - Die Freigabe für diese Umgebung ist damit nicht mehr nötig. Sie würde nur die lokalen Definitionen aktuell halten.
+- **Blockiert:** nichts mehr; die Aktualisierung in der Produktion gehört zu Abschnitt 29
 - **Antwort:** offen
 
 ### F-31 Sprachwahl: Ort und Adressen
@@ -496,4 +503,19 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:** 7 Tage. Der Cron-Job `sign-in-records` löscht täglich, was länger beendet ist.
 - **Bis zur Antwort:** Gebaut mit der Einstellung `SIGN_IN_RECORD_RETENTION_DAYS`, in `.env.example` mit 7 Tagen.
 - **Blockiert:** nichts; nur der Wert ändert sich
+- **Antwort:** offen
+
+### F-36 Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen
+- **Frage:** Welche Dateitypen dürfen Creator als Datei hochladen (etwa für Produkte), und wie gross darf eine solche Datei sein?
+- **Hintergrund:**
+  - Die PRD verlangt, dass Typ und Grösse jedes Uploads geprüft werden (Abschnitt 12, «Uploads»). Sie nennt weder eine Liste noch eine Grenze.
+  - Für Bilder gibt die Vorlage beides vor: JPG, PNG oder WebP, höchstens 15 MB. Das ist so gebaut.
+  - Das Dateifeld für Produkte in «Mein Bereich» schränkt nichts ein (kein `accept`) und nennt keine Grösse.
+  - Geprüft wird der Typ an den ersten Bytes der Datei, nicht am Namen. Typen ohne erkennbare Signatur (etwa reiner Text) lassen sich so nicht prüfen.
+  - Videos gehören zum Video-Dienst (Abschnitt 16, F-22) und sind hier nicht dabei.
+- **Vorschlag:**
+  - Erlaubt sind PDF, ZIP, EPUB, MP3, M4A, WAV, FLAC, OGG sowie die Bildformate JPEG, PNG, WebP, GIF und TIFF. Die Liste steht in `FILE_TYPES` (`packages/media/src/rules.ts`).
+  - Eine Datei darf höchstens 500 MB gross sein. Die Grenze steht in `MEDIA_FILE_MAX_BYTES` und lässt sich einstellen. ClamAV ist auf 600 MB eingestellt (`docker-compose.yml`). Wird die Grenze darüber gehoben, muss ClamAV mit: Sonst scheitert die Prüfung grosser Dateien, und sie werden abgewiesen, nie ungeprüft angenommen.
+- **Bis zur Antwort:** Gebaut mit dieser Liste und 500 MB.
+- **Blockiert:** nichts; nur Liste und Wert ändern sich. Gebraucht vor Abschnitt 7, wo Produkte als Datei angelegt werden.
 - **Antwort:** offen

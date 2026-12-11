@@ -19,6 +19,7 @@ const SCOPE_FIELD = {
   Entitlement: 'creatorId',
   LedgerTransaction: 'creatorId',
   LedgerEntry: 'creatorId',
+  Media: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -30,6 +31,7 @@ export const TENANT_DELEGATES = [
   'entitlement',
   'ledgerTransaction',
   'ledgerEntry',
+  'media',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -38,7 +40,15 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   Entitlement: 'creator',
   LedgerTransaction: 'creator',
   LedgerEntry: 'transaction',
+  Media: 'creator',
 };
+
+/**
+ * Tables with a trash (src/trash.ts). Their deleted rows stay out of every
+ * query that does not name `deletedAt` itself: only the trash view asks for
+ * them, with a filter such as `deletedAt: { not: null }`.
+ */
+export const SOFT_DELETE_MODELS: ReadonlySet<ScopedModel> = new Set(['Media']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -62,9 +72,11 @@ function assertWhere(where: unknown, field: string, creatorId: string, model: st
   }
 }
 
-function scopeWhere(where: unknown, field: string, creatorId: string, model: string): Args {
+function scopeWhere(where: unknown, field: string, creatorId: string, model: ScopedModel): Args {
   assertWhere(where, field, creatorId, model);
-  return { ...(isRecord(where) ? where : {}), [field]: creatorId };
+  const scoped: Args = { ...(isRecord(where) ? where : {}), [field]: creatorId };
+  if (SOFT_DELETE_MODELS.has(model) && !('deletedAt' in scoped)) scoped.deletedAt = null;
+  return scoped;
 }
 
 /** Checks write data; on create, fills in the creator. */
@@ -217,6 +229,7 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     entitlement: restrict(client.entitlement),
     ledgerTransaction: restrict(client.ledgerTransaction),
     ledgerEntry: restrict(client.ledgerEntry),
+    media: restrict(client.media),
   };
 }
 

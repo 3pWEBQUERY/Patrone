@@ -1,12 +1,24 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { loadCronConfig } from '@aera/config';
 import { createDatabase, type Database } from '@aera/db';
+import { createStorage } from '@aera/storage';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { EXIT, runCli, usage, type CliDeps } from '../src/cli.js';
 import { JOBS, type Job } from '../src/jobs.js';
 
+const TEST_BUCKET = 'aera-test-cron-cli';
+
 let testDb: TestDatabase;
 beforeAll(async () => {
   testDb = await createTestDatabase();
+  const storage = createStorage({
+    ...loadCronConfig({ ...process.env, DATABASE_URL: testDb.url }).storage,
+    bucket: TEST_BUCKET,
+  });
+  await storage.prepareBucket({
+    uploadOrigins: [process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000'],
+  });
+  storage.close();
 });
 afterAll(async () => {
   await testDb.drop();
@@ -17,7 +29,8 @@ function harness(overrides: Partial<CliDeps> = {}) {
   const err: string[] = [];
   const log: Record<string, unknown>[] = [];
   const deps: CliDeps = {
-    env: { ...process.env, DATABASE_URL: testDb.url, LOG_LEVEL: 'info' },
+    // A bucket of its own: the jobs remove objects.
+    env: { ...process.env, DATABASE_URL: testDb.url, LOG_LEVEL: 'info', S3_BUCKET: TEST_BUCKET },
     stdout: (text) => out.push(text),
     stderr: (text) => err.push(text),
     logDestination: { write: (line: string) => void log.push(JSON.parse(line)) },
@@ -33,6 +46,7 @@ describe('aera-cron', () => {
     expect(out.join('')).toContain('Usage: aera-cron <job>');
     expect(out.join('')).toContain('trash');
     expect(out.join('')).toContain('sign-in-records');
+    expect(out.join('')).toContain('uploads');
     expect(await runCli(['-h'], deps)).toBe(EXIT.ok);
   });
 
@@ -64,7 +78,12 @@ describe('aera-cron', () => {
     expect(log[1]).toMatchObject({
       service: 'cron',
       job: 'trash',
-      result: { retentionDays: Number(process.env.TRASH_RETENTION_DAYS), tables: [] },
+      result: {
+        retentionDays: Number(process.env.TRASH_RETENTION_DAYS),
+        tables: [{ table: 'media', deleted: 0 }],
+        files: 0,
+        leftovers: 0,
+      },
     });
     expect(typeof log[1]?.durationMs).toBe('number');
   });
@@ -105,15 +124,33 @@ describe('aera-cron', () => {
 
   it('passes the configured retention to the trash job', async () => {
     const db = createDatabase(testDb.url, { maxConnections: 1 });
+    const { deps } = harness();
+    const config = loadCronConfig({ ...deps.env, TRASH_RETENTION_DAYS: '45' });
+    const storage = createStorage(config.storage);
     try {
-      const { deps } = harness();
-      const env = { ...deps.env, TRASH_RETENTION_DAYS: '45' };
-      const { loadCronConfig } = await import('@aera/config');
-      const result = await JOBS.trash?.run({ config: loadCronConfig(env), db, now: new Date() });
-      expect(result).toEqual({ retentionDays: 45, tables: [] });
+      const result = await JOBS.trash?.run({ config, db, storage, now: new Date() });
+      expect(result).toEqual({
+        retentionDays: 45,
+        tables: [{ table: 'media', deleted: 0 }],
+        files: 0,
+        leftovers: 0,
+      });
     } finally {
+      storage.close();
       await db.close();
     }
+  });
+
+  it('clears unfinished uploads after the configured hours', async () => {
+    const { deps, log } = harness({
+      env: { ...harness().deps.env, MEDIA_UNFINISHED_RETENTION_HOURS: '6' },
+    });
+    expect(await runCli(['uploads'], deps)).toBe(EXIT.ok);
+    expect(log[1]).toMatchObject({
+      msg: 'job finished',
+      job: 'uploads',
+      result: { retentionHours: 6, stuck: 0, rows: 0, uploads: 0 },
+    });
   });
 
   it('removes old sign-in links and sessions after the configured days', async () => {

@@ -6,11 +6,13 @@ import type { Database } from './database.js';
  * and removed for good after the retention period (TRASH_RETENTION_DAYS).
  *
  * Every table with a `deleted_at` column must be listed here; a test compares
- * this list with the database. The first such tables arrive with uploads
- * (section 4) and posts (section 8). Order matters: tables that others refer
- * to come last.
+ * this list with the database, another one with the read filter in
+ * tenant.ts. Order matters: tables that others refer to come last.
+ *
+ * The rows go here; their files in the bucket's trash path are removed by
+ * the cron job after the same period (apps/cron).
  */
-export const SOFT_DELETE_TABLES: readonly string[] = [];
+export const SOFT_DELETE_TABLES: readonly string[] = ['media'];
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 

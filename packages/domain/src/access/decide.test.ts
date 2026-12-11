@@ -206,6 +206,29 @@ describe('decideAccess: decision table', () => {
     expect(decideAccess(facts(overrides))).toEqual(expected);
   });
 
+  it('never lets an entitlement open an uploaded file directly', () => {
+    const file: ProtectedResource = { type: 'media', id: 'post-1', creatorId: creatorA, rules: [] };
+    // Not even one that points to a resource with the same id.
+    expect(
+      decideAccess(
+        facts({
+          resource: { ...file, rules: [{ kind: 'purchase' }, { kind: 'followers' }] },
+          entitlements: [grant({ resourceType: 'post', resourceId: 'post-1' })],
+        }),
+      ),
+    ).toEqual({ allowed: false, reason: 'no_entitlement' });
+    expect(decideAccess(facts({ resource: file, creatorRole: 'owner' }))).toEqual({
+      allowed: true,
+      via: 'creator_team',
+      role: 'owner',
+    });
+    expect(
+      decideAccess(
+        facts({ viewer: ANONYMOUS, resource: { ...file, rules: [{ kind: 'public' }] } }),
+      ),
+    ).toEqual({ allowed: true, via: 'public' });
+  });
+
   it('picks the earliest matching entitlement when several apply', () => {
     const decision = decideAccess(
       facts({

@@ -19,8 +19,8 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 1 | Fundament und erste Bauteile aus den Vorlagen | 16 (Prüfwerkzeug) | erledigt |
 | | **HALT A** | | |
 | 2 | Kern-Datenmodell: Geld, Kontobuch, Zugriffsprüfung, Mandantentrennung, Audit | 15 (Prüfwerkzeug) | erledigt |
-| 3 | Anmeldung und Konten | – | offen |
-| 4 | Dateien, Uploads und signierte Links | 4 (Teil Datei) | offen |
+| 3 | Anmeldung und Konten | – | erledigt |
+| 4 | Dateien, Uploads und signierte Links | 4 (Teil Datei) | erledigt |
 | 5 | Onboarding | – | offen |
 | 6 | Creator-Seite und «Mein Bereich» | – | offen |
 | 7 | Angebote ohne Zahlung: Stufen, Follower, Produkte, Trinkgeld, Preise | – | offen |
@@ -86,8 +86,8 @@ packages/
   testing/    Testdaten-Fabriken und Helfer für Playwright, sobald API und Web
               dieselben brauchen. Testdatenbanken liefert `@aera/db/testing`;
               die Mandanten-Testmatrix liegt bei den API-Tests.
-docker-compose.yml   Postgres 16, Redis 7, SeaweedFS (S3), Mailpit; ClamAV folgt
-                     mit Abschnitt 4 (F-30)
+docker-compose.yml   Postgres 16, Redis 7, SeaweedFS (S3), Mailpit, ClamAV
+                     (seit Abschnitt 4, mitgelieferte Definitionen, F-30)
 .env.example         Alle Variablen mit Beschreibung, ohne Werte
 ```
 
@@ -217,7 +217,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
 - **Umfang:**
   - Upload vom Browser direkt in den Bucket über einen signierten Link.
   - Prüfung von Typ (Magic Bytes) und Grösse.
-  - Virenprüfung mit ClamAV im Worker (braucht die Netzwerkfreigabe aus F-30).
+  - Virenprüfung mit ClamAV im Worker (lokal mit den mitgelieferten Definitionen; laufende Aktualisierung in der Produktion mit Abschnitt 29, F-30).
   - Standortdaten aus Bildern entfernen; Bildvarianten und die weichgezeichnete Kleinfassung erzeugen.
   - Öffentliche Bilder (Profil, Titelbild, Vorschau) liefert die API mit Cache-Headern aus. Geschützte Dateien gibt es nur über signierte Links, höchstens 5 Minuten gültig und nach `canAccess`.
   - Papierkorb-Pfad für 30 Tage, Aufräumen im Cron.
@@ -228,7 +228,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Eine EICAR-Testdatei wird abgelehnt.
   - Standortdaten sind nach dem Upload entfernt.
 - **Kriterien:** 4, Teil «Datei ohne gültigen signierten Link nicht abrufbar».
-- **Stand:** offen
+- **Stand:** erledigt am 11.12.2026, Bericht `docs/berichte/04-dateien.md`. Neu dazugekommen: Pakete `storage` und `media`, Tabelle `media`, Dateiprüfung im Worker, Cron-Job `uploads`, ClamAV in Compose. Offen daraus: F-30 (Aktualisierung der Definitionen in der Produktion, Abschnitt 29), F-36 (Dateitypen und Grösse, Vorschlag gebaut). Geschützte Dateien sieht bis Abschnitt 7 und 8 nur das Team; das Milchglas für Personen ohne Zugriff kommt mit Abschnitt 9. Keine Ansicht in diesem Abschnitt.
 
 ### 5. Onboarding
 - **Ziel:** In rund fünf Minuten vom Konto zum Entwurf der eigenen Seite, genau wie in der Vorlage.
@@ -714,9 +714,10 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Dienste web, api, worker und cron; Postgres, Redis, Bucket je Umgebung.
   - Variablen je Umgebung.
   - Migrationen vor dem Start, mit einem eigenen Datenbank-Benutzer. Die Dienste verbinden sich mit einem Benutzer, dem die Tabellen nicht gehören und der Trigger nicht abschalten kann; zu prüfen ist zusätzlich Row Level Security.
-  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan, zuerst `trash` einmal täglich.
+  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan: `trash`, `uploads` und `sign-in-records` je einmal täglich.
+  - ClamAV als eigener Dienst, der seine Definitionen laufend aktualisiert (F-30).
   - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt.
-  - Cloudflare davor.
+  - Cloudflare davor. Wird ein öffentliches Bild (Profil, Titelbild) gelöscht, entfernt die API seine Adressen aus dem Cache; bis dahin bleibt es höchstens einen Tag (`max-age`) in Caches.
   - Staging im Stripe-Testmodus.
 - **Stand:** offen
 
@@ -796,7 +797,7 @@ Damit sind alle 99 Anforderungen mit der Stufe 1 einem Abschnitt zugeordnet.
 | **Dienst für die Inhaltsprüfung** (F-20), **Fehlererfassung** und Alarmempfänger (F-21) | Abschnitte 14 und 28 | vor diesen Abschnitten |
 | **Rechte an Bildern und Audio** der Startseite (F-01) und die Einzelheiten zum Entdeckungs-Feed (F-29) | Abschnitt 13 | vor Abschnitt 13 |
 | **Rechtstexte und Impressum** (F-17) | TWINT verlangt ein Impressum; Livegang | vor HALT C |
-| **Freigabe von `database.clamav.net`** im Netzwerk dieser Umgebung (F-30) | Virenprüfung in Abschnitt 4 | vor Abschnitt 4 |
+| **Freigabe von `database.clamav.net`** im Netzwerk dieser Umgebung (F-30) | nicht mehr nötig: ClamAV läuft mit den mitgelieferten Definitionen; die Produktion aktualisiert sie (Abschnitt 29) | – |
 
 Hinweis zum Tor «Vor Stufe 1» (PRD Abschnitt 13): Stripe-Freigabe, Rechtsform und Steuerrolle sind für den Livegang nötig, nicht für den Bau. Gebaut wird gegen den Testmodus.
 

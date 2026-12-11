@@ -4,6 +4,7 @@ import {
   loadApiConfig,
   loadCronConfig,
   loadPlatformConfig,
+  loadStorageSetupConfig,
   loadWorkerConfig,
 } from './index.js';
 
@@ -24,8 +25,25 @@ const platformEnv = {
   TRASH_RETENTION_DAYS: '30',
 };
 
+const storageEnv = {
+  S3_ENDPOINT: 'http://127.0.0.1:8333',
+  S3_REGION: 'eu-central-1',
+  S3_BUCKET: 'aera-local',
+  S3_ACCESS_KEY_ID: 'aera-key',
+  S3_SECRET_ACCESS_KEY: 'secret-value',
+  S3_FORCE_PATH_STYLE: 'true',
+};
+
+const mediaEnv = {
+  MEDIA_IMAGE_MAX_BYTES: '15728640',
+  MEDIA_FILE_MAX_BYTES: '524288000',
+  MEDIA_UPLOAD_LINK_TTL_SECONDS: '900',
+};
+
 const apiEnv = {
   ...platformEnv,
+  ...storageEnv,
+  ...mediaEnv,
   API_PORT: '4000',
   RATE_LIMIT_PER_MINUTE: '300',
   DATABASE_URL: 'postgresql://aera:secret-value@127.0.0.1:5432/aera',
@@ -207,23 +225,95 @@ describe('loadApiConfig', () => {
   });
 });
 
-describe('loadCronConfig', () => {
-  it('needs the database but neither Redis nor a port', () => {
-    const config = loadCronConfig({
-      ...platformEnv,
-      DATABASE_URL: apiEnv.DATABASE_URL,
-      LOG_LEVEL: 'warn',
-      SIGN_IN_RECORD_RETENTION_DAYS: '7',
+describe('storage and uploads', () => {
+  it('are read by the API', () => {
+    const config = loadApiConfig(apiEnv);
+    expect(config.storage).toEqual({
+      endpoint: 'http://127.0.0.1:8333',
+      region: 'eu-central-1',
+      bucket: 'aera-local',
+      accessKeyId: 'aera-key',
+      secretAccessKey: 'secret-value',
+      forcePathStyle: true,
     });
+    expect(config.media).toEqual({
+      imageMaxBytes: 15_728_640,
+      fileMaxBytes: 524_288_000,
+      uploadLinkTtlSeconds: 900,
+    });
+    expect(loadApiConfig({ ...apiEnv, S3_FORCE_PATH_STYLE: 'false' }).storage.forcePathStyle).toBe(
+      false,
+    );
+  });
+
+  it('travel over TLS in production', () => {
+    const production = {
+      ...apiEnv,
+      NODE_ENV: 'production',
+      WEB_ORIGIN: 'https://aera.localhost',
+      API_ORIGIN: 'https://api.aera.localhost',
+    };
+    expect(() => loadApiConfig(production)).toThrow(/S3_ENDPOINT: must use https in production/);
+    expect(
+      loadApiConfig({ ...production, S3_ENDPOINT: 'https://storage.example' }).storage.endpoint,
+    ).toBe('https://storage.example');
+  });
+
+  it('refuse odd values without echoing secrets', () => {
+    for (const [name, value] of [
+      ['S3_BUCKET', 'Aera_Bucket'],
+      ['S3_FORCE_PATH_STYLE', 'yes'],
+      ['S3_SECRET_ACCESS_KEY', ''],
+      ['MEDIA_IMAGE_MAX_BYTES', '0'],
+      ['MEDIA_UPLOAD_LINK_TTL_SECONDS', '3601'],
+    ] as const) {
+      try {
+        loadApiConfig({ ...apiEnv, [name]: value });
+        expect.unreachable(`${name}=${value} was accepted`);
+      } catch (error) {
+        expect(error).toBeInstanceOf(ConfigError);
+        expect((error as Error).message).toContain(name);
+        expect((error as Error).message).not.toContain('secret-value');
+      }
+    }
+  });
+
+  it('give the bucket setup only what it needs', () => {
+    expect(
+      loadStorageSetupConfig({ ...storageEnv, WEB_ORIGIN: 'http://aera.localhost:3000' }),
+    ).toEqual({
+      storage: expect.objectContaining({ bucket: 'aera-local' }),
+      webOrigin: 'http://aera.localhost:3000',
+    });
+    expect(() => loadStorageSetupConfig(storageEnv)).toThrow(/WEB_ORIGIN/);
+  });
+});
+
+describe('loadCronConfig', () => {
+  const cronEnv = {
+    ...platformEnv,
+    ...storageEnv,
+    DATABASE_URL: apiEnv.DATABASE_URL,
+    SIGN_IN_RECORD_RETENTION_DAYS: '7',
+    MEDIA_UNFINISHED_RETENTION_HOURS: '24',
+  };
+
+  it('needs the database and the bucket but neither Redis nor a port', () => {
+    const config = loadCronConfig({ ...cronEnv, LOG_LEVEL: 'warn' });
     expect(config.databaseUrl).toBe(apiEnv.DATABASE_URL);
     expect(config.logLevel).toBe('warn');
     expect(config.trashRetentionDays).toBe(30);
     expect(config.signInRecordRetentionDays).toBe(7);
-    expect(() => loadCronConfig(platformEnv)).toThrow(/DATABASE_URL/);
+    expect(config.storage.bucket).toBe('aera-local');
+    expect(config.mediaUnfinishedRetentionHours).toBe(24);
+    expect(() => loadCronConfig(platformEnv)).toThrow(/DATABASE_URL[\s\S]*S3_BUCKET/);
+    expect(() => loadCronConfig({ ...cronEnv, MEDIA_UNFINISHED_RETENTION_HOURS: '0' })).toThrow(
+      /MEDIA_UNFINISHED_RETENTION_HOURS/,
+    );
   });
 
   it('needs a whole number of days for old sign-in records', () => {
-    const env = { ...platformEnv, DATABASE_URL: apiEnv.DATABASE_URL };
+    const env = { ...cronEnv };
     for (const days of [undefined, '0', '1.5', 'eine Woche']) {
       expect(() => loadCronConfig({ ...env, SIGN_IN_RECORD_RETENTION_DAYS: days })).toThrow(
         /SIGN_IN_RECORD_RETENTION_DAYS/,
@@ -241,6 +331,11 @@ describe('loadWorkerConfig', () => {
     SMTP_USER: '',
     SMTP_PASSWORD: '',
     MAIL_FROM: 'Aera <hallo@aera.localhost>',
+    ...storageEnv,
+    ...mediaEnv,
+    CLAMAV_HOST: '127.0.0.1',
+    CLAMAV_PORT: '3310',
+    DATABASE_URL: 'postgresql://aera:secret-value@127.0.0.1:5432/aera',
   };
 
   it('reads Redis and SMTP; empty credentials count as none', () => {
@@ -253,6 +348,12 @@ describe('loadWorkerConfig', () => {
       requireTls: false,
     });
     expect(config.concurrency).toBe(5);
+    expect(config.clamav).toEqual({ host: '127.0.0.1', port: 3310 });
+    expect(config.databaseUrl).toBe(workerEnv.DATABASE_URL);
+    expect(config.mediaConcurrency).toBe(2);
+    expect(loadWorkerConfig({ ...workerEnv, MEDIA_CONCURRENCY: '4' }).mediaConcurrency).toBe(4);
+    expect(config.media.fileMaxBytes).toBe(524_288_000);
+    expect(config.storage.bucket).toBe('aera-local');
   });
 
   it('requires TLS in production and takes credentials as a pair', () => {
@@ -262,6 +363,7 @@ describe('loadWorkerConfig', () => {
       SMTP_USER: 'aera',
       SMTP_PASSWORD: 'secret-value',
       WORKER_CONCURRENCY: '2',
+      S3_ENDPOINT: 'https://storage.example',
     });
     expect(production.smtp).toMatchObject({
       user: 'aera',
@@ -278,5 +380,11 @@ describe('loadWorkerConfig', () => {
     expect(() =>
       loadWorkerConfig({ ...workerEnv, SMTP_HOST: '', SMTP_PORT: '0', MAIL_FROM: '' }),
     ).toThrow(/SMTP_HOST[\s\S]*SMTP_PORT[\s\S]*MAIL_FROM/);
+  });
+
+  it('cannot start without the virus scan', () => {
+    expect(() => loadWorkerConfig({ ...workerEnv, CLAMAV_HOST: '', CLAMAV_PORT: '' })).toThrow(
+      /CLAMAV_HOST[\s\S]*CLAMAV_PORT/,
+    );
   });
 });

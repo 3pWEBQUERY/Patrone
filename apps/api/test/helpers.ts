@@ -4,11 +4,17 @@ import type { FastifyInstance } from 'fastify';
 import { loadApiConfig, type ApiConfig, type AuthConfig } from '@aera/config';
 import { createDatabase, type Database } from '@aera/db';
 import type { EmailJob } from '@aera/email/jobs';
-import type { ResourceResolvers } from '../src/access/access-control.js';
+import type { MediaJob } from '@aera/media';
+import { createStorage, type Storage } from '@aera/storage';
+import type { MediaHolders, ResourceResolvers } from '../src/access/access-control.js';
 import { buildApp } from '../src/app.js';
 import type { Limiter } from '../src/auth/limiter.js';
 import type { OAuthClients } from '../src/auth/oauth.js';
 import type { EmailOutbox } from '../src/email-outbox.js';
+import type { MediaJobs } from '../src/media-jobs.js';
+
+/** The bucket of the API tests; nothing touches the development bucket. */
+export const TEST_BUCKET = 'aera-test-api';
 
 export interface TestApp {
   app: FastifyInstance;
@@ -17,6 +23,8 @@ export interface TestApp {
   redis: Redis;
   db: Database;
   emails: RecordingOutbox;
+  storage: Storage;
+  mediaJobs: RecordingMediaJobs;
   /** The app's Redis key prefix, unique per test app. */
   keyPrefix: string;
   close: () => Promise<void>;
@@ -33,6 +41,22 @@ export function recordingOutbox(): RecordingOutbox {
     sent,
     send: async (job) => {
       sent.push(job);
+    },
+    close: async () => {},
+  };
+}
+
+/** Keeps the jobs the app would hand to the media worker. */
+export interface RecordingMediaJobs extends MediaJobs {
+  readonly queued: MediaJob[];
+}
+
+export function recordingMediaJobs(): RecordingMediaJobs {
+  const queued: MediaJob[] = [];
+  return {
+    queued,
+    enqueue: async (job) => {
+      queued.push(job);
     },
     close: async () => {},
   };
@@ -55,7 +79,10 @@ export async function createTestApp(
     pool?: pg.Pool;
     db?: Database;
     resolvers?: ResourceResolvers;
+    mediaHolders?: readonly MediaHolders[];
     emails?: RecordingOutbox;
+    storage?: Storage;
+    mediaJobs?: RecordingMediaJobs;
     now?: () => Date;
     limiter?: Limiter;
     oauth?: OAuthClients;
@@ -68,6 +95,8 @@ export async function createTestApp(
   // Tests that read or write data pass the database of their test file.
   const db = options.db ?? createDatabase(config.databaseUrl, { maxConnections: 1 });
   const emails = options.emails ?? recordingOutbox();
+  const storage = options.storage ?? createStorage({ ...config.storage, bucket: TEST_BUCKET });
+  const mediaJobs = options.mediaJobs ?? recordingMediaJobs();
   // Limits count per test app, so parallel test files never share a counter.
   const keyPrefix = `aera:test:${crypto.randomUUID()}:`;
   const app = await buildApp({
@@ -76,8 +105,11 @@ export async function createTestApp(
     redis,
     db,
     emails,
+    storage,
+    mediaJobs,
     keyPrefix,
     ...(options.resolvers ? { resolvers: options.resolvers } : {}),
+    ...(options.mediaHolders ? { mediaHolders: options.mediaHolders } : {}),
     ...(options.now ? { now: options.now } : {}),
     ...(options.limiter ? { limiter: options.limiter } : {}),
     ...(options.oauth ? { oauth: options.oauth } : {}),
@@ -90,9 +122,12 @@ export async function createTestApp(
     redis,
     db,
     emails,
+    storage,
+    mediaJobs,
     keyPrefix,
     close: async () => {
       await app.close();
+      if (!options.storage) storage.close();
       await Promise.allSettled([
         pool.end(),
         redis.quit(),

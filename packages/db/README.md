@@ -18,7 +18,7 @@ Die Datenbank-URL kommt aus `DATABASE_URL`, lokal aus der `.env` im Wurzelordner
 
 ## Handgeschriebene Regeln
 
-Prisma kann nicht alles ausdrücken, was die vier Regeln aus `CLAUDE.md` verlangen. Diese Teile stehen von Hand am Ende der Migrationen `20261211063617_kern_datenmodell` (Kontobuch, Zugriffsrechte, Audit) und `20261211070337_anmeldung` (Anmeldung). Jede Änderung daran wird hier nachgetragen.
+Prisma kann nicht alles ausdrücken, was die vier Regeln aus `CLAUDE.md` verlangen. Diese Teile stehen von Hand am Ende der Migrationen `20261211063617_kern_datenmodell` (Kontobuch, Zugriffsrechte, Audit), `20261211070337_anmeldung` (Anmeldung) und `20261211083822_dateien` (Dateien). Jede Änderung daran wird hier nachgetragen.
 
 ### Eigene Fehlercodes
 
@@ -32,6 +32,7 @@ Die Trigger melden Verstösse mit eigenen SQLSTATE-Codes der Klasse `AE`. `trans
 | AE004 | `closedBooking`         | Zeilen werden ausserhalb der Datenbank-Transaktion angelegt, die die Buchung geschrieben hat.      |
 | AE005 | `entitlementChange`     | Ein Zugriffsrecht wird gelöscht, ein Widerruf zurückgenommen oder etwas anderes als `ends_at` und `revoked_at` geändert. |
 | AE006 | `signInRecord`          | Ein benutzter Anmeldelink wird zurückgesetzt oder verändert; eine Sitzung wechselt Konto, Token oder Anmeldeart, wird verlängert, ein Widerruf oder die Bestätigung des zweiten Faktors wird zurückgenommen. |
+| AE007 | `mediaChange`           | Eine Datei wechselt Person, Zweck, Name oder angekündigte Grösse; ihr Status geht zurück oder überspringt die Prüfung; eine fertige oder abgelehnte Datei wird neu beschrieben. |
 
 ### Kontobuch (Regel 2)
 
@@ -64,6 +65,13 @@ Die Trigger melden Verstösse mit eigenen SQLSTATE-Codes der Klasse `AE`. `trans
 - **Zugang im Code:** Nur `src/accounts.ts` liest und schreibt diese Tabellen; jede Funktion handelt für genau ein Konto. Sicherheitsänderungen (Passkey, Authenticator-App, alle Geräte abmelden, Apple oder Google verknüpft) schreibt es ins Audit-Protokoll.
 - **Aufräumen:** `purgeSignInRecords` in `src/sign-in-records.ts` löscht Anmeldelinks und Sitzungen, die länger als `SIGN_IN_RECORD_RETENTION_DAYS` abgelaufen oder widerrufen sind (F-35). Der Cron-Job `sign-in-records` ruft es auf; jede Tabelle bekommt einen Eintrag im Audit-Protokoll. Sonst löscht niemand Zeilen dieser Tabellen.
 
+### Dateien
+
+- **Status:** `awaiting_upload` → `processing` → `ready`, oder vorher `rejected` mit Grund. `ready` und `rejected` sind endgültig (AE007); beide haben dann `processed_at`, die anderen nicht (CHECK).
+- **Fest:** Person, Zweck, Dateiname, angekündigter Typ und Grösse ändern sich nach dem Anlegen nicht (AE007).
+- **Fertig heisst beschrieben:** Eine fertige Datei hat den erkannten Typ und mindestens eine Variante (CHECK). Die Objektschlüssel im Bucket entstehen aus Creator und ID (`packages/storage`), nie aus dem Dateinamen.
+- **Prüfungen:** Grösse über null, Dateiname 1 bis 255 Zeichen und nicht leer, Grund genau bei `rejected`, Masse positiv, `variants` ist eine Liste.
+
 ### Weitere Prüfungen
 
 - E-Mail-Adressen sind klein geschrieben und enthalten ein `@`.
@@ -79,7 +87,11 @@ Die Trigger melden Verstösse mit eigenen SQLSTATE-Codes der Klasse `AE`. `trans
 
 ## Weiches Löschen
 
-Tabellen mit `deleted_at` stehen in `SOFT_DELETE_TABLES` (`src/trash.ts`). Ein Test vergleicht diese Liste mit der Datenbank. Der Cron-Job `trash` (`apps/cron`) entfernt Zeilen, deren `deleted_at` länger als `TRASH_RETENTION_DAYS` zurückliegt. Die Liste ist noch leer; die ersten Tabellen kommen mit Uploads (Abschnitt 4) und Beiträgen (Abschnitt 8).
+Tabellen mit `deleted_at` stehen in `SOFT_DELETE_TABLES` (`src/trash.ts`), bisher `media`. Ein Test vergleicht diese Liste mit der Datenbank. Der Cron-Job `trash` (`apps/cron`) entfernt Zeilen, deren `deleted_at` länger als `TRASH_RETENTION_DAYS` zurückliegt.
+
+- **Lesefilter:** Im Creator-Kontext fügt `forCreator` bei diesen Tabellen `deletedAt: null` in jede Abfrage ein, Zählen, Ändern und Löschen eingeschlossen. Gelöschte Zeilen sieht nur eine Abfrage, die `deletedAt` selbst nennt, etwa der Papierkorb mit `deletedAt: { not: null }` oder das Wiederherstellen.
+- **Dateien im Bucket:** Gelöschte Dateien liegen im Papierkorb-Pfad (`trash/…`). Der Cron-Job `trash` (`emptyTrash` in `apps/cron/src/media-cleanup.ts`) entfernt zuerst die Zeilen und danach die Objekte der Dateien, deren Zeile wirklich weg ist; wird eine Datei während des Laufs wiederhergestellt, bleiben ihre Objekte. Objekte im Papierkorb-Pfad, zu denen keine Zeile mehr gehört (ein früherer Lauf brach vor dem Bucket ab), entfernt er im selben Lauf.
+- **Unfertige Uploads:** Der Cron-Job `uploads` (`clearUnfinishedUploads`) markiert Prüfungen, die seit `MEDIA_UNFINISHED_RETENTION_HOURS` nicht fertig wurden, als fehlgeschlagen, löscht nie hochgeladene und abgewiesene Zeilen nach dieser Frist und leert den Upload-Pfad (`uploads/…`).
 
 ## Was die Trigger nicht leisten
 

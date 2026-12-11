@@ -1,6 +1,7 @@
 import { pino, type DestinationStream } from 'pino';
 import { ConfigError, loadCronConfig, type CronConfig } from '@aera/config';
 import { createDatabase, type Database } from '@aera/db';
+import { createStorage, type Storage } from '@aera/storage';
 import { JOBS, type Job } from './jobs.js';
 
 /** Exit codes, following sysexits.h for usage and configuration errors. */
@@ -15,6 +16,7 @@ export interface CliDeps {
   readonly logDestination?: DestinationStream;
   readonly jobs?: Readonly<Record<string, Job>>;
   readonly openDatabase?: (config: CronConfig) => Database;
+  readonly openStorage?: (config: CronConfig) => Storage;
   readonly now?: () => Date;
 }
 
@@ -58,17 +60,19 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
   const db = (deps.openDatabase ?? ((c) => createDatabase(c.databaseUrl, { maxConnections: 2 })))(
     config,
   );
+  const storage = (deps.openStorage ?? ((c) => createStorage(c.storage)))(config);
   const now = (deps.now ?? (() => new Date()))();
   const started = performance.now();
   logger.info({ at: now.toISOString() }, 'job started');
   try {
-    const result = await job.run({ config, db, now });
+    const result = await job.run({ config, db, storage, now });
     logger.info({ result, durationMs: Math.round(performance.now() - started) }, 'job finished');
     return EXIT.ok;
   } catch (error) {
     logger.error({ err: error, durationMs: Math.round(performance.now() - started) }, 'job failed');
     return EXIT.failed;
   } finally {
+    storage.close();
     await db.close();
   }
 }

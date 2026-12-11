@@ -8,6 +8,7 @@ export const DB_RULE_CODES = {
   closedBooking: 'AE004',
   entitlementChange: 'AE005',
   signInRecord: 'AE006',
+  mediaChange: 'AE007',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;

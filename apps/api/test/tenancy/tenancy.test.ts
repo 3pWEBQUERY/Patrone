@@ -28,6 +28,7 @@ beforeAll(async () => {
   // Every entry signs in afresh; the limits must not get in the way.
   test = await createTestApp(
     {
+      rateLimitPerMinute: 10_000,
       auth: authConfig({
         limits: {
           linksPerAddressPerHour: 1_000,
@@ -61,7 +62,8 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(13);
+    expect(world.markers).toHaveLength(15);
+    expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.ledgerEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.entitlement.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
   });
@@ -86,6 +88,18 @@ describe('tenant matrix (criterion 15)', () => {
       }
     });
   }
+
+  it('left A’s files where they were after all probes', async () => {
+    const files = await client.media.findMany({
+      where: { creatorId: world.a.creatorId },
+      select: { status: true, deletedAt: true },
+    });
+    expect(files).toEqual([
+      { status: 'ready', deletedAt: null },
+      { status: 'ready', deletedAt: null },
+    ]);
+    expect(test.mediaJobs.queued).toEqual([]);
+  });
 
   it('left creator A signed in and A’s link unused after all probes', async () => {
     const session = await client.session.findUniqueOrThrow({

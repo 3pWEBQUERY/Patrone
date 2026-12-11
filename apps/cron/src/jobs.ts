@@ -1,5 +1,7 @@
 import type { CronConfig } from '@aera/config';
-import { purgeSignInRecords, purgeTrash, type Database } from '@aera/db';
+import { purgeSignInRecords, type Database } from '@aera/db';
+import type { Storage } from '@aera/storage';
+import { clearUnfinishedUploads, emptyTrash } from './media-cleanup.js';
 
 /**
  * Scheduled jobs. Each one runs once per call and ends; the schedule itself
@@ -8,6 +10,7 @@ import { purgeSignInRecords, purgeTrash, type Database } from '@aera/db';
 export interface JobContext {
   readonly config: CronConfig;
   readonly db: Database;
+  readonly storage: Storage;
   readonly now: Date;
 }
 
@@ -19,10 +22,22 @@ export interface Job {
 
 export const JOBS: Readonly<Record<string, Job>> = {
   trash: {
-    description: 'Removes soft-deleted rows after TRASH_RETENTION_DAYS (PRD section 11).',
-    async run({ config, db, now }) {
-      const tables = await purgeTrash(db, { now, retentionDays: config.trashRetentionDays });
-      return { retentionDays: config.trashRetentionDays, tables };
+    description:
+      'Removes soft-deleted rows and their files after TRASH_RETENTION_DAYS (PRD sections 11, 12).',
+    async run({ config, db, storage, now }) {
+      const retentionDays = config.trashRetentionDays;
+      return { retentionDays, ...(await emptyTrash(db, storage, { now, retentionDays })) };
+    },
+  },
+  uploads: {
+    description:
+      'Removes uploads never sent or refused, after MEDIA_UNFINISHED_RETENTION_HOURS (PRD section 12).',
+    async run({ config, db, storage, now }) {
+      const retentionHours = config.mediaUnfinishedRetentionHours;
+      return {
+        retentionHours,
+        ...(await clearUnfinishedUploads(db, storage, { now, retentionHours })),
+      };
     },
   },
   'sign-in-records': {

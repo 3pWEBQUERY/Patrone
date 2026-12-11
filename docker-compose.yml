@@ -47,7 +47,7 @@ services:
         mkdir -p /etc/seaweedfs &&
         printf '{"identities":[{"name":"aera","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","List","Tagging","Write"]}]}'
         "$$S3_ACCESS_KEY_ID" "$$S3_SECRET_ACCESS_KEY" > /etc/seaweedfs/s3.json &&
-        exec weed server -dir=/data -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=256
+        exec weed server -dir=/data -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=256 -volume.max=100
         -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
     ports:
       - '127.0.0.1:${S3_PORT:-8333}:8333'
@@ -58,6 +58,28 @@ services:
       interval: 3s
       timeout: 3s
       retries: 40
+
+  # Virus scan of uploads (clamd). The image ships virus definitions; locally
+  # they are not updated, because database.clamav.net is out of reach here
+  # (F-30). Production updates them (section 29).
+  clamav:
+    image: clamav/clamav:stable
+    environment:
+      CLAMAV_NO_FRESHCLAMD: 'true'
+      # clamd scans at most this much and would let a larger file pass
+      # unscanned. The limits lie above MEDIA_FILE_MAX_BYTES, and whatever
+      # exceeds them is reported as found (Heuristics.Limits.Exceeded).
+      CLAMD_CONF_StreamMaxLength: 600M
+      CLAMD_CONF_MaxFileSize: 600M
+      CLAMD_CONF_MaxScanSize: 2000M
+      CLAMD_CONF_AlertExceedsMax: 'yes'
+    ports:
+      - '127.0.0.1:${CLAMAV_PORT:-3310}:3310'
+    healthcheck:
+      test: ['CMD', 'clamdcheck.sh']
+      interval: 5s
+      timeout: 5s
+      retries: 60
 
   # Catches every outgoing e-mail locally; web inbox on port 8025.
   mail:

@@ -37,8 +37,11 @@ jobs:
       - name: Create local environment with random secrets
         run: node tools/create-local-env.mjs
 
-      - name: Start Postgres, Redis, storage and mail
+      - name: Start Postgres, Redis, storage, virus scan and mail
         run: docker compose up -d --wait
+
+      - name: Create the bucket and allow uploads from the web origin
+        run: pnpm --filter @aera/storage bucket:setup
 
       - name: Apply database migrations
         run: pnpm --filter @aera/db migrate:deploy
@@ -73,6 +76,7 @@ jobs:
           test "$status" = "200" || { cat /tmp/api.log; exit 1; }
           node --env-file=.env apps/cron/dist/main.js trash
           node --env-file=.env apps/cron/dist/main.js sign-in-records
+          node --env-file=.env apps/cron/dist/main.js uploads
           node --env-file=.env apps/worker/dist/main.js > /tmp/worker.log 2>&1 &
           worker=$!
           for attempt in $(seq 1 30); do

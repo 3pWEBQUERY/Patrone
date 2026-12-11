@@ -1,0 +1,25 @@
+{
+  "name": "@aera/storage",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint src test",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage",
+    "bucket:setup": "tsx --env-file-if-exists=../../.env src/setup-cli.ts"
+  },
+  "dependencies": {
+    "@aera/config": "workspace:*",
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "5.1.2",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
+  }
+}

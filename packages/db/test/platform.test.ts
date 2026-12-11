@@ -197,7 +197,9 @@ describe('purgeTrash', () => {
   });
 
   it('runs over the registered tables by default and checks its input', async () => {
-    expect(await purgeTrash(ctx.db, { now: new Date(), retentionDays: 30 })).toEqual([]);
+    expect(await purgeTrash(ctx.db, { now: new Date(), retentionDays: 30 })).toEqual([
+      { table: 'media', deleted: 0 },
+    ]);
     await expect(
       purgeTrash(ctx.db, { now: new Date(), retentionDays: 30, tables: ['x; DROP TABLE users'] }),
     ).rejects.toThrow(/Invalid table/);

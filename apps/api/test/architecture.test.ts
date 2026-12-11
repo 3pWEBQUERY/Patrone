@@ -97,8 +97,17 @@ const SIGN_IN_RECORDS: Rule = {
   },
 };
 
+const CREATOR_TEAM: Rule = {
+  pattern: /\.creatorMember\b|\b(from|join|update|into)\s+"?creator_members\b/i,
+  allowed: {
+    'apps/api/src/access/': 'actsFor and the team rule of canAccess',
+    'packages/db/src/tenant.ts': 'creates the creator-bound delegates',
+  },
+};
+
 const RULES: Readonly<Record<string, Rule>> = {
   'rule 1: only the access check reads entitlements': ENTITLEMENTS,
+  'rule 1: only the access check decides who acts for a creator': CREATOR_TEAM,
   'rule 2: only the ledger module writes bookings': LEDGER_WRITES,
   'rule 4: hand-written SQL only where it is reviewed': RAW_SQL,
   'sign-in records only through the accounts module': SIGN_IN_RECORDS,
@@ -132,6 +141,10 @@ describe('architecture rules (CLAUDE.md)', () => {
       { path: 'apps/api/src/routes/posts.ts', text: 'await tenant.entitlement.findMany()' },
     ];
     expect(offenders(ENTITLEMENTS, fake)).toEqual(['apps/api/src/routes/posts.ts:1']);
+    const team = [
+      { path: 'apps/api/src/routes/media.ts', text: 'await tenant.creatorMember.findFirst()' },
+    ];
+    expect(offenders(CREATOR_TEAM, team)).toEqual(['apps/api/src/routes/media.ts:1']);
     const sql = [
       { path: 'apps/cron/src/x.ts', text: "await c.query('INSERT INTO ledger_entries …')" },
     ];

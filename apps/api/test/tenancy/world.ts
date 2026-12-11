@@ -22,8 +22,13 @@ export interface World {
     readonly ownerPasskeyId: string;
     /** The passkey's credential id as browsers send it (base64url). */
     readonly ownerCredentialId: string;
+    /** A protected file of A, checked and ready. */
+    readonly mediaId: string;
+    readonly mediaFileName: string;
     /** A sign-in link A's owner asked for and has not used; a secret, not a marker. */
     readonly pendingLinkToken: string;
+    /** A's profile picture: public by design, so not a marker. */
+    readonly avatarId: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** Signs in during the probes; has no entitlement at A. */
@@ -106,6 +111,36 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     expiresAt: inTenMinutes,
   });
 
+  // A protected file and the profile picture, as the worker leaves them.
+  const ready = async (purpose: 'image' | 'avatar', fileName: string, names: string[]) => {
+    const media = await client.media.create({
+      data: {
+        creatorId: creatorA.id,
+        uploadedBy: ownerA.id,
+        purpose,
+        fileName,
+        declaredType: 'image/jpeg',
+        byteSize: 4096n,
+        uploadExpiresAt: inTenMinutes,
+      },
+    });
+    await client.media.update({ where: { id: media.id }, data: { status: 'processing' } });
+    await client.media.update({
+      where: { id: media.id },
+      data: {
+        status: 'ready',
+        contentType: 'image/jpeg',
+        width: 800,
+        height: 600,
+        processedAt: now,
+        variants: names.map((name) => ({ name, contentType: 'image/webp', byteSize: 512 })),
+      },
+    });
+    return media;
+  };
+  const media = await ready('image', 'Geheimes-Rezept-von-A.jpg', ['original', 'w480', 'blur-3']);
+  const avatar = await ready('avatar', 'Profilbild.jpg', ['original', 's400']);
+
   const ownerB = await client.user.create({ data: { email: 'inhaber-b@example.test' } });
   const creatorB = await client.creator.create({
     data: { slug: 'kanal-b', members: { create: { userId: ownerB.id, role: 'owner' } } },
@@ -125,9 +160,11 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     ownerSessionId: signedIn.sessionId,
     ownerPasskeyId: passkey.id,
     ownerCredentialId: Buffer.from(credentialId).toString('base64url'),
+    mediaId: media.id,
+    mediaFileName: media.fileName,
   };
   return {
-    a: { ...a, pendingLinkToken },
+    a: { ...a, pendingLinkToken, avatarId: avatar.id },
     b: { creatorId: creatorB.id, ownerId: ownerB.id, ownerEmail: ownerB.email },
     outsiderFanEmail: 'fan-ohne-zugriff@example.test',
     markers: Object.values(a),

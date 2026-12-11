@@ -31,8 +31,16 @@ export type AccessRule =
   /** Buyers of this very resource. */
   | { readonly kind: 'purchase' };
 
+/**
+ * What the access check decides on: everything an entitlement can point to,
+ * and uploaded files. A file is never bought or granted on its own; it is
+ * public (profile and cover pictures), seen by the creator team, or seen
+ * through a resource that shows it (a post, a product).
+ */
+export type ProtectedType = ResourceType | 'media';
+
 export interface ProtectedResource {
-  readonly type: ResourceType;
+  readonly type: ProtectedType;
   readonly id: string;
   readonly creatorId: string;
   readonly rules: readonly AccessRule[];

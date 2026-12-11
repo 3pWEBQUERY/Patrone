@@ -5,6 +5,8 @@ import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { randomUUID } from 'node:crypto';
 import {
   createAccessControl,
+  viewerFor,
+  type MediaHolders,
   type ResourceRef,
   type ResourceResolvers,
 } from '../src/access/access-control.js';
@@ -287,6 +289,166 @@ describe('canAccess', () => {
         via: 'public',
       },
     );
+  });
+});
+
+describe('canAccessMedia', () => {
+  /** Files shown by posts: which post shows which file, as section 8 will store it. */
+  const shownIn = new Map<string, string[]>();
+  // Deliberately careless: it names posts of any creator. The check must
+  // still only count posts of the file's own creator.
+  const postsShowing: MediaHolders = async (_tenant, mediaId) =>
+    (shownIn.get(mediaId) ?? []).map((id) => ({ type: 'post' as const, id }));
+  const control = () =>
+    createAccessControl({ db, resolvers, mediaHolders: [postsShowing], now: () => now });
+
+  async function upload(
+    creatorId: string,
+    uploadedBy: string,
+    purpose: 'avatar' | 'image',
+    state: 'ready' | 'processing' | 'trashed' = 'ready',
+  ) {
+    const media = await client.media.create({
+      data: {
+        creatorId,
+        uploadedBy,
+        purpose,
+        fileName: 'bild.jpg',
+        declaredType: 'image/jpeg',
+        byteSize: 1000n,
+        uploadExpiresAt: hours(1),
+        createdAt: hours(-1),
+      },
+    });
+    await client.media.update({ where: { id: media.id }, data: { status: 'processing' } });
+    if (state !== 'processing') {
+      await client.media.update({
+        where: { id: media.id },
+        data: {
+          status: 'ready',
+          contentType: 'image/jpeg',
+          processedAt: now,
+          variants: [{ name: 'original', contentType: 'image/jpeg', byteSize: 1000 }],
+        },
+      });
+    }
+    if (state === 'trashed') {
+      await client.media.update({ where: { id: media.id }, data: { deletedAt: now } });
+    }
+    return media.id;
+  }
+
+  const file = (creatorId: string, mediaId: string, variant = 'original') => ({
+    creatorId,
+    mediaId,
+    variant,
+  });
+
+  it('shows the public variants of profile and cover pictures to everyone', async () => {
+    const avatar = await upload(world.a.creatorId, world.a.ownerId, 'avatar');
+    expect(
+      await control().canAccessMedia(ANONYMOUS, file(world.a.creatorId, avatar, 's400')),
+    ).toEqual({ allowed: true, via: 'public' });
+    // Not the original: it may show more than the creator chose to show.
+    expect(await control().canAccessMedia(ANONYMOUS, file(world.a.creatorId, avatar))).toEqual({
+      allowed: false,
+      reason: 'sign_in_required',
+    });
+    expect(
+      await control().canAccessMedia(user(world.fan), file(world.a.creatorId, avatar, 'w480')),
+    ).toEqual({ allowed: false, reason: 'no_entitlement' });
+    expect(
+      await control().canAccessMedia(user(world.a.ownerId), file(world.a.creatorId, avatar)),
+    ).toEqual({ allowed: true, via: 'creator_team', role: 'owner' });
+  });
+
+  it('opens other files to the team and to whoever may see a post showing them', async () => {
+    const image = await upload(world.a.creatorId, world.a.ownerId, 'image');
+    const ref = file(world.a.creatorId, image, 'w960');
+    expect(await control().canAccessMedia(user(world.a.ownerId), ref)).toMatchObject({
+      allowed: true,
+      via: 'creator_team',
+    });
+    expect(await control().canAccessMedia(user(world.b.ownerId), ref)).toEqual({
+      allowed: false,
+      reason: 'no_entitlement',
+    });
+    // Shown in a members post: members see it, others do not.
+    shownIn.set(image, [world.postMembers]);
+    const member = (await client.user.create({ data: { email: `m-${randomUUID()}@example.test` } }))
+      .id;
+    const gold = await grant(member, world.a.creatorId, { type: 'tier', id: world.a.goldTier });
+    expect(await control().canAccessMedia(user(member), ref)).toEqual({
+      allowed: true,
+      via: 'entitlement',
+      entitlementId: gold.id,
+    });
+    expect(await control().canAccessMedia(user(world.fan), ref)).toEqual({
+      allowed: false,
+      reason: 'no_entitlement',
+    });
+    expect(await control().canAccessMedia(ANONYMOUS, ref)).toEqual({
+      allowed: false,
+      reason: 'sign_in_required',
+    });
+    // Also shown in a public post: now everyone sees it.
+    shownIn.set(image, [world.postMembers, world.postPublic]);
+    expect(await control().canAccessMedia(ANONYMOUS, ref)).toEqual({
+      allowed: true,
+      via: 'public',
+    });
+    // Without registered holders, only the team sees it.
+    const bare = createAccessControl({ db, resolvers, now: () => now });
+    expect(await bare.canAccessMedia(user(member), ref)).toMatchObject({ allowed: false });
+  });
+
+  it('never opens a file through another creator’s post', async () => {
+    const image = await upload(world.b.creatorId, world.b.ownerId, 'image');
+    // A's public post claims B's file; it is looked up within B and not found.
+    shownIn.set(image, [world.postPublic]);
+    expect(await control().canAccessMedia(ANONYMOUS, file(world.b.creatorId, image))).toEqual({
+      allowed: false,
+      reason: 'sign_in_required',
+    });
+  });
+
+  it('serves nothing unchecked, deleted, unknown or addressed under another creator', async () => {
+    const owner = user(world.a.ownerId);
+    const checking = await upload(world.a.creatorId, world.a.ownerId, 'avatar', 'processing');
+    const trashed = await upload(world.a.creatorId, world.a.ownerId, 'avatar', 'trashed');
+    const ready = await upload(world.a.creatorId, world.a.ownerId, 'avatar');
+    const notFound = { allowed: false, reason: 'not_found' };
+    for (const ref of [
+      file(world.a.creatorId, checking, 's400'),
+      file(world.a.creatorId, trashed, 's400'),
+      file(world.a.creatorId, randomUUID(), 's400'),
+      file(world.b.creatorId, ready, 's400'),
+      file(world.a.creatorId, 'x', 's400'),
+      file('', ready, 's400'),
+    ]) {
+      expect(await control().canAccessMedia(owner, ref)).toEqual(notFound);
+    }
+    expect(
+      await control().canAccessMedia(user('kein-uuid'), file(world.a.creatorId, ready, 's400')),
+    ).toEqual(notFound);
+  });
+});
+
+describe('actsFor', () => {
+  const control = () => createAccessControl({ db, resolvers });
+
+  it('knows the team of a creator and nobody else', async () => {
+    expect(await control().actsFor(user(world.a.ownerId), world.a.creatorId)).toBe('owner');
+    expect(await control().actsFor(user(world.b.ownerId), world.a.creatorId)).toBeNull();
+    expect(await control().actsFor(user(world.fan), world.a.creatorId)).toBeNull();
+    expect(await control().actsFor(ANONYMOUS, world.a.creatorId)).toBeNull();
+    expect(await control().actsFor(user('x'), world.a.creatorId)).toBeNull();
+    expect(await control().actsFor(user(world.a.ownerId), 'x')).toBeNull();
+  });
+
+  it('turns a session into the viewer of the check', () => {
+    expect(viewerFor(null)).toEqual(ANONYMOUS);
+    expect(viewerFor({ user: { id: world.fan } })).toEqual({ kind: 'user', userId: world.fan });
   });
 });
 
