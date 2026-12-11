@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 15: Fan-Bereich
 
 **Datum:** 11.12.2026
-**Stand:** gebaut ohne die Kontolöschung (F-15) und ohne den Weg nach der Anmeldung (F-50, Teil 1), lokal geprüft; das Ergebnis der CI wird nachgetragen. Kein Haltepunkt. Die Abschnitte 16 und 17 warten auf F-22 und F-23; danach kommt Haltepunkt B vor Abschnitt 18.
+**Stand:** gebaut ohne die Kontolöschung (F-15) und ohne den Weg nach der Anmeldung (F-50, Teil 1), lokal geprüft und in der CI grün (Lauf 48884294225 auf `f1d37de`). Kein Haltepunkt. Die Abschnitte 16 und 17 warten auf F-22 und F-23; danach kommt Haltepunkt B vor Abschnitt 18.
 
 Gebaut gegen PRD F-4 (Bibliothek mit Fortsetzen an letzter Stelle), F-7 (Datenexport im Konto) und Abschnitt 12 (Datenschutz: Export im Konto selbst auslösbar). Keine Vorlage zeigt den Fan-Bereich (F-06): Die Ansichten sind aus der Fan-Ansicht, den Konto-Seiten und dem Studio abgeleitet. Was PRD und Vorlage offenlassen, steht in F-50; gebaut ist der Vorschlag dort, soweit er nichts vorwegnimmt, und alles Einstellbare steht in der Konfiguration.
 
@@ -139,7 +139,9 @@ axe in leerer und voller Bibliothek und in «Daten» vor und nach dem Export: ke
 - **Ganze Suite, 390 und 1440 px:** 124 von 124 bestanden (4,3 Minuten).
 - **Fotos** (`pnpm --filter @aera/web report:photos bibliothek`): zuerst 2 von 5 Läufen **fehlgeschlagen** (Fehler 5 oben), nach der Korrektur 3 von 3 bestanden.
 
-**CI:** wird nach dem Push nachgetragen.
+**CI:**
+
+- **Lauf 48884294225 auf `f1d37de`: erfolgreich** im ersten Anlauf (23 Minuten). Job «Lint, types, tests» mit Formatierung, Lint, Typprüfung, Unit- und Integrationstests, Build, Start der gebauten Dienste samt dem neuen Cron-Job `data-exports` und den Ende-zu-Ende-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px (18 Minuten).
 
 ## Ansichten im Browser (390 und 1440 px)
 
