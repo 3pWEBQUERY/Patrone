@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 8: Beiträge und Verkaufseinstellungen
 
 **Datum:** 11.12.2026
-**Stand:** gebaut und lokal geprüft; CI siehe «Tests». Kein Haltepunkt; weiter mit Abschnitt 9.
+**Stand:** gebaut, lokal und in CI geprüft. Kein Haltepunkt; weiter mit Abschnitt 9.
 
 ## Kurz
 
@@ -192,7 +192,7 @@ axe im Formular, im Dialog der Massenänderung, in der Fan-Ansicht und auf der e
 
 - **Ergebnisse:** ganze Suite in Chromium: 88 bestanden (390 und 1440 px). Firefox und WebKit laufen in CI.
 - **Weitere Prüfungen:** Formatierung, Lint und Typen über das ganze Repository sind sauber.
-- **CI:** Ergebnis folgt im Nachtrag nach dem Push.
+- **CI:** Lauf 48805815598 auf Commit `1dcf176` bestanden (11.12.2026, 14:45 bis 15:09 UTC). Alle Schritte grün: Formatierung, Lint, Typen, Unit- und Integrationstests, Build, Start der gebauten Dienste und die Ende-zu-Ende-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px.
 
 ## Ansichten im Browser (390 und 1440 px)
 
