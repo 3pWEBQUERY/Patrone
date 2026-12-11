@@ -137,6 +137,15 @@ function isNotFound(error: unknown): boolean {
   );
 }
 
+/** The bucket exists already and belongs to these credentials. */
+function isOwnBucket(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { name?: string }).name === 'BucketAlreadyOwnedByYou'
+  );
+}
+
 function seconds(value: number, max: number, name: string): number {
   if (!Number.isSafeInteger(value) || value < 1 || value > max) {
     throw new RangeError(`${name} must be between 1 and ${max} seconds`);
@@ -348,7 +357,12 @@ export function createStorage(options: StorageOptions, testClient?: S3Client): S
         await client.send(new HeadBucketCommand({ Bucket }));
       } catch (error) {
         if (!isNotFound(error)) throw error;
-        await client.send(new CreateBucketCommand({ Bucket }));
+        try {
+          await client.send(new CreateBucketCommand({ Bucket }));
+        } catch (createError) {
+          // Another process created it between the two calls: it is ours all the same.
+          if (!isOwnBucket(createError)) throw createError;
+        }
       }
       await client.send(
         new PutBucketCorsCommand({

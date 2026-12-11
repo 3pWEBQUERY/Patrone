@@ -338,6 +338,23 @@ describe('preparing the bucket', () => {
       fresh.close();
     }
   });
+
+  it('prepares the same missing bucket from two places at once', async () => {
+    const racing = `aera-test-${randomUUID().slice(0, 8)}`;
+    const first = createStorage(storageOptions(racing));
+    const second = createStorage(storageOptions(racing));
+    try {
+      await Promise.all([
+        first.prepareBucket({ uploadOrigins: [WEB_ORIGIN] }),
+        second.prepareBucket({ uploadOrigins: [WEB_ORIGIN] }),
+      ]);
+      expect(await first.stat(uploadKey(randomUUID(), randomUUID()))).toBeNull();
+    } finally {
+      first.close();
+      second.close();
+      await raw.send(new DeleteBucketCommand({ Bucket: racing }));
+    }
+  });
 });
 
 describe('answers the local store never gives', () => {
@@ -346,6 +363,31 @@ describe('answers the local store never gives', () => {
       send: async (command: unknown) => send(command),
       destroy() {},
     } as never);
+
+  it('a bucket created meanwhile by the same account is used', async () => {
+    const sent: string[] = [];
+    const storage = stub((command) => {
+      const name = (command as object).constructor.name;
+      sent.push(name);
+      if (name === 'HeadBucketCommand') throw { name: 'NotFound' };
+      if (name === 'CreateBucketCommand') throw { name: 'BucketAlreadyOwnedByYou' };
+      return {};
+    });
+    await storage.prepareBucket({ uploadOrigins: [WEB_ORIGIN] });
+    expect(sent).toEqual(['HeadBucketCommand', 'CreateBucketCommand', 'PutBucketCorsCommand']);
+  });
+
+  it('a bucket that belongs to someone else is an error', async () => {
+    const storage = stub((command) => {
+      const name = (command as object).constructor.name;
+      if (name === 'HeadBucketCommand') throw { name: 'NotFound' };
+      if (name === 'CreateBucketCommand') throw { name: 'BucketAlreadyExists' };
+      return {};
+    });
+    await expect(storage.prepareBucket({ uploadOrigins: [WEB_ORIGIN] })).rejects.toEqual({
+      name: 'BucketAlreadyExists',
+    });
+  });
 
   it('a refused delete is an error', async () => {
     const storage = stub(() => ({ Errors: [{ Key: 'a', Code: 'AccessDenied' }] }));

@@ -220,7 +220,8 @@ Keine davon greift einer offenen Frage vor; jede lässt sich ändern.
 1. **Fehlermeldungen beim Tippen:** Waren nach dem ersten Speichern alle Felder einmal richtig, zeigte ein neuer Fehler erst beim nächsten Speichern eine Meldung. Jetzt folgen die Meldungen dem Tippen, sobald einmal gespeichert wurde. Gefunden vom Ende-zu-Ende-Test.
 2. **Öffentliche Seite mit Status 500:** `FanPage` hält jetzt die gewählte Währung und braucht dafür `'use client'`. Der Test «shows the draft only to its team» hat das gefunden.
 3. **Doppelte Meldung im Test:** «Gespeichert» passte auch auf «Stufe gespeichert.»; der Test sucht jetzt genau «Gespeichert».
-4. **Onboarding nach dem Löschen seiner Stufe:** Seit Stufen in «Mein Bereich» gelöscht und ihre Preise geändert werden können, wäre die Ansicht des Onboardings ohne die Stufe oder ohne ihren CHF-Preis gescheitert. Jetzt zeigt sie die Stufe, wie sie ist, oder kein Angebot.
+4. **Wettlauf beim Anlegen eines Buckets:** Der CI-Lauf zum Nachtrag von Abschnitt 6 (`624c881`) scheiterte im Paket `storage`. Zwei Testdateien legten gleichzeitig denselben Test-Bucket an; beide sahen «nicht vorhanden», und die zweite bekam `BucketAlreadyOwnedByYou`. Das kann auch beim Einrichten der Umgebung geschehen. `prepareBucket` nimmt einen Bucket, den dasselbe Konto inzwischen angelegt hat, jetzt als vorhanden; einen fremden Bucket weist es weiter ab. Neu sind zwei Tests mit nachgebildetem Speicher (lokal bestanden) und ein Test, der denselben Bucket zweimal gleichzeitig anlegt (läuft in CI, weil der lokale Speicher beendet war).
+5. **Onboarding nach dem Löschen seiner Stufe:** Seit Stufen in «Mein Bereich» gelöscht und ihre Preise geändert werden können, wäre die Ansicht des Onboardings ohne die Stufe oder ohne ihren CHF-Preis gescheitert. Jetzt zeigt sie die Stufe, wie sie ist, oder kein Angebot.
 
 ## Offen
 
