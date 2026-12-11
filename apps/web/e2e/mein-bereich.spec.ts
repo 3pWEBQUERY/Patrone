@@ -63,9 +63,17 @@ test.describe('Mein Bereich', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Farbe: Ziegel' })).toBeFocused();
 
-    // Tip amounts: one of the three sets.
+    // Tip amounts: one of the three sets. «Gespeichert» still stands from the
+    // colour, so the reload waits for the answer to this change itself.
+    const tipsStored = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/page/tips') &&
+        response.request().method() === 'PUT' &&
+        response.ok(),
+    );
     await page.getByRole('radio', { name: '5, 10, 20' }).check();
     await expect(page.getByText('CHF 20', { exact: true })).toBeVisible();
+    await tipsStored;
     await saved(page);
 
     await page.reload();

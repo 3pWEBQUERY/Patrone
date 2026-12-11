@@ -257,7 +257,9 @@ axe im Dialog «Sammlungen», im Beitragsdialog mit Schlagworten, Sammlungen und
   - Die neuen Tests und die angepassten Beitrags- und Milchglas-Tests: 22 von 22 bestanden (390 und 1440 px).
   - Ganze Suite in Chromium: **99 bestanden, 1 fehlgeschlagen.** Fehlgeschlagen ist «onboarding › goes from the name to the draft as in the template» bei 390 px: Nach «Entwurf ansehen» stand die Adresse schon auf `/start/fertig`, die Seite zeigte aber nach 5 Sekunden noch Schritt 5. Einzeln lief derselbe Test danach 10 von 10 Mal durch (je 5 bei 390 und 1440 px). Der Abschnitt ändert am Onboarding nichts; ich vermute die Last des Entwicklungsservers mit zwei Testprozessen. Ob der Test in CI auch wackelt, steht unten.
 - **Weitere Prüfungen:** Formatierung, Lint und Typen über das ganze Repository sind sauber (26 von 26 Aufgaben).
-- **CI:** @@CI@@
+- **CI:** Lauf 48832713248 auf 4b64d90 ist in allen Schritten grün (14½ Minuten). Die Browser liessen sich beim ersten Versuch installieren (42 Sekunden). Ende-zu-Ende in Chromium, Firefox und WebKit bei 390 und 1440 px: 283 bestanden, 16 übersprungen (die nur in Chromium laufen), **1 wacklig**:
+  - Der Onboarding-Test, der lokal einmal fehlschlug, lief in CI in allen Browsern beim ersten Versuch durch.
+  - Wacklig war «Mein Bereich › edits the page where it stands and keeps it» in WebKit bei 1440 px; der zweite Versuch bestand. Nach dem Neuladen war die Trinkgeld-Auswahl «5, 10, 20» nicht gewählt. Ursache im Test: «Gespeichert» stand noch von der Farbe da, deshalb lud der Test die Seite neu, bevor die Auswahl gespeichert war. Der Test wartet jetzt auf die Antwort zu dieser Änderung; danach 3 von 3 bestanden in Chromium bei 1440 px. WebKit ist lokal nicht installiert; ob er dort jetzt stabil ist, zeigt der nächste CI-Lauf.
 
 ## Ansichten im Browser (390 und 1440 px)
 
