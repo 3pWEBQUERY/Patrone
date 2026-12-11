@@ -22,6 +22,126 @@ export interface MatrixEntry {
   readonly probes: (world: World) => readonly InjectOptions[];
 }
 
+/** The admin area: platform staff only, so every outsider is turned away. */
+const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
+  'GET /v1/admin/queue': () => [
+    { method: 'GET', url: '/v1/admin/queue' },
+    { method: 'GET', url: '/v1/admin/queue?status=closed' },
+  ],
+  'GET /v1/admin/reports/:reportId': () => [
+    { method: 'GET', url: `/v1/admin/reports/${randomUUID()}` },
+  ],
+  'GET /v1/admin/targets': (world) => [
+    {
+      method: 'GET',
+      url: `/v1/admin/targets?type=post&id=${world.a.membersPostId}&creatorId=${world.a.creatorId}`,
+    },
+    { method: 'GET', url: `/v1/admin/targets?type=user&id=${world.a.ownerId}` },
+  ],
+  'POST /v1/admin/locks': (world) => [
+    {
+      method: 'POST',
+      url: '/v1/admin/locks',
+      payload: {
+        target: { type: 'post', creatorId: world.a.creatorId, id: world.a.membersPostId },
+        reason: 'Gesperrt',
+      },
+    },
+    {
+      method: 'POST',
+      url: '/v1/admin/locks',
+      payload: { target: { type: 'user', id: world.a.ownerId }, reason: 'Gesperrt' },
+    },
+  ],
+  'POST /v1/admin/unlocks': (world) => [
+    {
+      method: 'POST',
+      url: '/v1/admin/unlocks',
+      payload: {
+        target: { type: 'page', creatorId: world.a.creatorId, id: world.a.creatorId },
+        reason: 'Frei',
+      },
+    },
+  ],
+  'POST /v1/admin/reports/:reportId/dismiss': () => [
+    {
+      method: 'POST',
+      url: `/v1/admin/reports/${randomUUID()}/dismiss`,
+      payload: { reason: 'Kein Verstoss' },
+    },
+  ],
+  'POST /v1/admin/spot-checks': () => [{ method: 'POST', url: '/v1/admin/spot-checks' }],
+  'GET /v1/admin/content/:type/:creatorId/:id': (world) => [
+    {
+      method: 'GET',
+      url: `/v1/admin/content/post/${world.a.creatorId}/${world.a.membersPostId}`,
+    },
+    {
+      method: 'GET',
+      url: `/v1/admin/content/product/${world.a.creatorId}/${world.a.productId}`,
+    },
+    { method: 'GET', url: `/v1/admin/content/page/${world.a.creatorId}/${world.a.creatorId}` },
+  ],
+  'GET /v1/admin/media/:creatorId/:mediaId/:variant': (world) => [
+    { method: 'GET', url: `/v1/admin/media/${world.a.creatorId}/${world.a.mediaId}/original` },
+    {
+      method: 'GET',
+      url: `/v1/admin/media/${world.a.creatorId}/${world.a.productFileId}/original`,
+    },
+  ],
+  'POST /v1/admin/accounts/lookup': (world) => [
+    {
+      method: 'POST',
+      url: '/v1/admin/accounts/lookup',
+      payload: { account: world.a.ownerEmail, reason: 'Support' },
+    },
+    {
+      method: 'POST',
+      url: '/v1/admin/accounts/lookup',
+      payload: { account: world.a.fanId, reason: 'Support' },
+    },
+  ],
+  'GET /v1/admin/switches': () => [{ method: 'GET', url: '/v1/admin/switches' }],
+  'PUT /v1/admin/switches/:key': () => [
+    {
+      method: 'PUT',
+      url: '/v1/admin/switches/uploads',
+      payload: { enabled: false, reason: 'Ausfall' },
+    },
+  ],
+  'GET /v1/admin/system-messages': () => [{ method: 'GET', url: '/v1/admin/system-messages' }],
+  'POST /v1/admin/system-messages': () => [
+    {
+      method: 'POST',
+      url: '/v1/admin/system-messages',
+      payload: { textDe: 'Wartung', textEn: 'Maintenance' },
+    },
+  ],
+  'POST /v1/admin/system-messages/:messageId/end': () => [
+    { method: 'POST', url: `/v1/admin/system-messages/${randomUUID()}/end` },
+  ],
+  'GET /v1/admin/audit': (world) => [
+    { method: 'GET', url: '/v1/admin/audit' },
+    { method: 'GET', url: `/v1/admin/audit?creatorId=${world.a.creatorId}` },
+  ],
+};
+
+/** GET routes answer HEAD as well; each is an entry of its own. */
+const ADMIN_MATRIX: Readonly<Record<string, MatrixEntry>> = Object.fromEntries(
+  Object.entries(ADMIN_PROBES).flatMap(([route, probes]) => {
+    const entry: MatrixEntry = { tenancy: 'platform', auth: 'second_factor', probes };
+    if (!route.startsWith('GET ')) return [[route, entry]];
+    const head: MatrixEntry = {
+      ...entry,
+      probes: (world) => probes(world).map((probe) => ({ ...probe, method: 'HEAD' as const })),
+    };
+    return [
+      [route, entry],
+      [`HEAD ${route.slice('GET '.length)}`, head],
+    ];
+  }),
+);
+
 export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'GET /v1/health': {
     tenancy: 'none',
@@ -922,6 +1042,54 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       },
     ],
   },
+  'POST /v1/reports': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // Reports on A's draft page and its posts: not public, so nothing to report.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: '/v1/reports',
+        payload: {
+          kind: 'report',
+          target: { type: 'post', creatorId: world.a.creatorId, id: world.a.membersPostId },
+          description: 'Bitte prüfen.',
+        },
+      },
+      {
+        method: 'POST',
+        url: '/v1/reports',
+        payload: {
+          kind: 'copyright',
+          target: { type: 'page', creatorId: world.a.creatorId, id: world.a.creatorId },
+          description: 'Mein Bild.',
+          rightsHolder: 'Jemand',
+          work: 'Ein Bild',
+        },
+      },
+    ],
+  },
+  'GET /v1/system-messages': {
+    tenancy: 'none',
+    auth: 'public',
+    probes: () => [{ method: 'GET', url: '/v1/system-messages' }],
+  },
+  'HEAD /v1/system-messages': {
+    tenancy: 'none',
+    auth: 'public',
+    probes: () => [{ method: 'HEAD', url: '/v1/system-messages' }],
+  },
+  'GET /v1/creators/:creatorId/locks': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'GET', url: `/v1/creators/${world.a.creatorId}/locks` }],
+  },
+  'HEAD /v1/creators/:creatorId/locks': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/locks` }],
+  },
+  ...ADMIN_MATRIX,
 };
 
 /**

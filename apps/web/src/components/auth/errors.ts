@@ -8,6 +8,7 @@ export const AUTH_ERRORS = [
   'oauth_failed',
   'email_missing',
   'email_unverified',
+  'account_locked',
   'passkey_failed',
   'passkey_cancelled',
   'passkey_unsupported',

@@ -10,6 +10,7 @@ import { createPostSearch, type PostSearchIndex } from './search.js';
 import { createFans, type Fans } from './fans.js';
 import { createMembers, type Members } from './members.js';
 import { createMailDirectory, type MailDirectory } from './mailings.js';
+import { createModeration, type Moderation } from './moderation.js';
 
 /**
  * Why platform code needs to read or write across creators. Every use is
@@ -36,6 +37,13 @@ export interface FeatureFlagChange {
   readonly requestId?: string;
 }
 
+export interface FeatureFlagRow {
+  readonly key: string;
+  readonly enabled: boolean;
+  readonly description: string;
+  readonly updatedAt: Date;
+}
+
 export interface Database {
   /** Creator data of one creator, and nothing else. */
   forCreator(creatorId: string): TenantDb;
@@ -55,6 +63,8 @@ export interface Database {
   readonly members: Members;
   /** Where to write to fans about a post (I-8); for the worker. */
   readonly mail: MailDirectory;
+  /** Reports, locks, system messages and the audit log (A-2 to A-10). */
+  readonly moderation: Moderation;
   /**
    * Writes one entry to the audit log, such as an export of members by the
    * creator's team (ST-6); before the work, so that failed attempts count.
@@ -62,9 +72,12 @@ export interface Database {
   audit(entry: AuditEntryInput): Promise<AuditEntry>;
   /** The one way to query without a creator filter; always audited. */
   withPlatformAccess<T>(access: PlatformAccess, work: (db: PrismaClient) => Promise<T>): Promise<T>;
-  /** Platform switches (PRD A-9). Unknown keys are off. */
+  /** Platform switches (PRD A-9). */
   readonly featureFlags: {
-    isEnabled(key: string): Promise<boolean>;
+    /** Unknown keys count as `whenMissing` (off unless given). */
+    isEnabled(key: string, whenMissing?: boolean): Promise<boolean>;
+    /** These switches as stored, in the order given; unknown keys are left out. */
+    list(keys: readonly string[]): Promise<FeatureFlagRow[]>;
     /** Creates or changes a switch and writes the change to the audit log. */
     set(change: FeatureFlagChange): Promise<void>;
   };
@@ -89,6 +102,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     fans: createFans(client),
     members: createMembers(client),
     mail: createMailDirectory(client),
+    moderation: createModeration(client),
     audit: (entry) => writeAudit(client, entry),
 
     async withPlatformAccess(access, work) {
@@ -105,12 +119,24 @@ export function databaseFromClient(client: PrismaClient): Database {
     },
 
     featureFlags: {
-      async isEnabled(key) {
+      async isEnabled(key, whenMissing = false) {
         const flag = await client.featureFlag.findUnique({
           where: { key },
           select: { enabled: true },
         });
-        return flag?.enabled ?? false;
+        return flag?.enabled ?? whenMissing;
+      },
+
+      async list(keys) {
+        const rows = await client.featureFlag.findMany({
+          where: { key: { in: [...keys] } },
+          select: { key: true, enabled: true, description: true, updatedAt: true },
+        });
+        const byKey = new Map(rows.map((row) => [row.key, row]));
+        return keys.flatMap((key) => {
+          const row = byKey.get(key);
+          return row === undefined ? [] : [row];
+        });
       },
 
       async set(change) {

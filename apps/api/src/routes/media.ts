@@ -17,6 +17,7 @@ import { mediaKey, uploadKey, type Storage } from '@aera/storage';
 import { viewerFor } from '@aera/access';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
+import { requireSwitchOn } from '../switches.js';
 import type { MediaJobs } from '../media-jobs.js';
 
 /**
@@ -202,6 +203,7 @@ export const mediaRoutes: FastifyPluginAsyncZod<MediaRouteDeps> = async (app, de
     async (request, reply) => {
       const { creatorId } = request.params;
       const tenant = await teamOf(request, creatorId);
+      await requireSwitchOn(db, 'uploads');
       const { purpose, fileName, contentType, byteSize } = request.body;
       const picture = isPicturePurpose(purpose);
       if (picture && !(PICTURE_TYPES as readonly string[]).includes(contentType)) {

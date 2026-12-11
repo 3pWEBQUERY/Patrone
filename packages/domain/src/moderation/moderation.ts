@@ -1,0 +1,198 @@
+/**
+ * Moderation of the platform (PRD A-2 to A-5, A-7, A-9, A-10; roles
+ * «Plattform-Moderation» and «Plattform-Admin»): who may do what, what can
+ * be reported and locked, the deadlines of the queue, spot checks of uploads
+ * and the system messages. Open details are in F-49; what is built follows
+ * its proposal where it says so.
+ */
+
+// ── Roles ──────────────────────────────────────────────────────────────
+
+/** Platform staff (PRD «Rollen»). Both need a second factor (F-07). */
+export const PLATFORM_ROLES = ['admin', 'moderator'] as const;
+export type PlatformRole = (typeof PLATFORM_ROLES)[number];
+
+/**
+ * - `moderate`: work the queue, lock and unlock content and accounts.
+ * - `administer`: switches, system messages, the support view and the audit log.
+ */
+export type StaffPermission = 'moderate' | 'administer';
+
+const PERMISSIONS: Record<PlatformRole, readonly StaffPermission[]> = {
+  admin: ['moderate', 'administer'],
+  moderator: ['moderate'],
+};
+
+export function isPlatformRole(value: string): value is PlatformRole {
+  return (PLATFORM_ROLES as readonly string[]).includes(value);
+}
+
+export function staffMay(role: PlatformRole | null, permission: StaffPermission): boolean {
+  return role !== null && PERMISSIONS[role].includes(permission);
+}
+
+// ── Reports and locks ──────────────────────────────────────────────────
+
+/** What a person can report: a creator's page, a post, a product. */
+export const REPORT_TARGETS = ['page', 'post', 'product'] as const;
+export type ReportTarget = (typeof REPORT_TARGETS)[number];
+
+/** What the moderation can lock (A-4): content, and whole accounts. */
+export const LOCK_TARGETS = ['page', 'post', 'product', 'user'] as const;
+export type LockTarget = (typeof LOCK_TARGETS)[number];
+
+/**
+ * Where a report comes from: a person (A-3), a rights holder (A-5), or a
+ * spot check of an upload drawn by the moderation (A-2).
+ */
+export const REPORT_KINDS = ['report', 'copyright', 'spot_check'] as const;
+export type ReportKind = (typeof REPORT_KINDS)[number];
+
+/** Open until someone locks the target or dismisses the report. */
+export const REPORT_STATUSES = ['open', 'locked', 'dismissed'] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+/** What a person writes about the problem. */
+export const REPORT_TEXT_MAX_LENGTH = 2000;
+/** The person or company that holds the rights (A-5). */
+export const RIGHTS_HOLDER_MAX_LENGTH = 200;
+/** Which work is concerned (A-5). */
+export const WORK_MAX_LENGTH = 500;
+/** The reason sent to the person concerned, or the note on a dismissed report. */
+export const DECISION_MAX_LENGTH = 2000;
+
+/** Text as stored: lines as typed, without blank space around them. */
+export function normalizeModerationText(text: string): string {
+  return text.replace(/\r\n?/g, '\n').trim();
+}
+
+/** Counted as people see it: in characters, not code units. */
+function longerThan(text: string, max: number): boolean {
+  return [...text].length > max;
+}
+
+export type ReportInput =
+  | { readonly kind: 'report'; readonly description: string }
+  | {
+      readonly kind: 'copyright';
+      readonly description: string;
+      readonly rightsHolder: string;
+      readonly work: string;
+    };
+
+export type ReportProblem =
+  | 'description_missing'
+  | 'description_too_long'
+  | 'rights_holder_missing'
+  | 'rights_holder_too_long'
+  | 'work_missing'
+  | 'work_too_long';
+
+/** What keeps a report from being sent, field by field; empty when it can go. */
+export function reportProblems(input: ReportInput): ReportProblem[] {
+  const problems: ReportProblem[] = [];
+  const check = (
+    value: string,
+    max: number,
+    missing: ReportProblem,
+    tooLong: ReportProblem,
+  ): void => {
+    const text = normalizeModerationText(value);
+    if (text === '') problems.push(missing);
+    else if (longerThan(text, max)) problems.push(tooLong);
+  };
+  check(input.description, REPORT_TEXT_MAX_LENGTH, 'description_missing', 'description_too_long');
+  if (input.kind === 'copyright') {
+    check(
+      input.rightsHolder,
+      RIGHTS_HOLDER_MAX_LENGTH,
+      'rights_holder_missing',
+      'rights_holder_too_long',
+    );
+    check(input.work, WORK_MAX_LENGTH, 'work_missing', 'work_too_long');
+  }
+  return problems;
+}
+
+export type DecisionProblem = 'reason_missing' | 'reason_too_long';
+
+/** A lock, an unlock and a dismissal always carry a reason. */
+export function decisionProblem(reason: string): DecisionProblem | null {
+  const text = normalizeModerationText(reason);
+  if (text === '') return 'reason_missing';
+  return longerThan(text, DECISION_MAX_LENGTH) ? 'reason_too_long' : null;
+}
+
+// ── Deadlines (A-3; configuration, F-49 proposal 2) ────────────────────
+
+export interface ReportDeadlines {
+  /** Reports of people and of rights holders. */
+  readonly reportHours: number;
+  /** Spot checks of uploads. */
+  readonly spotCheckHours: number;
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/** When a report must be dealt with. */
+export function reportDueAt(kind: ReportKind, createdAt: Date, deadlines: ReportDeadlines): Date {
+  const hours = kind === 'spot_check' ? deadlines.spotCheckHours : deadlines.reportHours;
+  return new Date(createdAt.getTime() + hours * HOUR_MS);
+}
+
+/** An open report is overdue from its deadline on. */
+export function isOverdue(report: { readonly dueAt: Date }, now: Date): boolean {
+  return report.dueAt.getTime() <= now.getTime();
+}
+
+// ── System messages (A-9) ──────────────────────────────────────────────
+
+/** A system message is one short line, in German and in English. */
+export const SYSTEM_MESSAGE_MAX_LENGTH = 300;
+
+export interface SystemMessageInput {
+  readonly textDe: string;
+  readonly textEn: string;
+  readonly startsAt: Date;
+  /** Null: until someone ends it. */
+  readonly endsAt: Date | null;
+}
+
+export type SystemMessageProblem =
+  | 'text_de_missing'
+  | 'text_de_too_long'
+  | 'text_en_missing'
+  | 'text_en_too_long'
+  | 'ends_before_start';
+
+export function systemMessageProblems(input: SystemMessageInput): SystemMessageProblem[] {
+  const problems: SystemMessageProblem[] = [];
+  for (const [text, missing, tooLong] of [
+    [input.textDe, 'text_de_missing', 'text_de_too_long'],
+    [input.textEn, 'text_en_missing', 'text_en_too_long'],
+  ] as const) {
+    const line = text.trim();
+    if (line === '') problems.push(missing);
+    else if (/[\r\n]/.test(line) || longerThan(line, SYSTEM_MESSAGE_MAX_LENGTH)) {
+      problems.push(tooLong);
+    }
+  }
+  if (input.endsAt !== null && input.endsAt.getTime() <= input.startsAt.getTime()) {
+    problems.push('ends_before_start');
+  }
+  return problems;
+}
+
+// ── Switches (A-9; F-49 proposal 7) ────────────────────────────────────
+
+/**
+ * Functions the platform admin can switch off for everyone at once. Each is
+ * on until switched off; an unknown or missing switch counts as on, so that a
+ * fresh database runs everything.
+ */
+export const PLATFORM_SWITCHES = ['creator_signup', 'uploads', 'post_mailings'] as const;
+export type PlatformSwitch = (typeof PLATFORM_SWITCHES)[number];
+
+export function isPlatformSwitch(value: string): value is PlatformSwitch {
+  return (PLATFORM_SWITCHES as readonly string[]).includes(value);
+}

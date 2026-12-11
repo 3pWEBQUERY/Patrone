@@ -106,7 +106,11 @@ export function SignInOptions({ mode, providers, initialError }: SignInOptionsPr
       return;
     }
     setBusy(null);
-    setError(result.code === 'rate_limited' ? 'rate_limited' : 'passkey_failed');
+    setError(
+      result.code === 'rate_limited' || result.code === 'account_locked'
+        ? result.code
+        : 'passkey_failed',
+    );
   }
 
   function useOtherAddress() {

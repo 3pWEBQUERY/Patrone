@@ -10,7 +10,7 @@ export interface SignedInSession {
     readonly id: string;
     readonly email: string;
     readonly locale: 'de-CH' | 'en';
-    readonly admin: boolean;
+    readonly platformRole: 'admin' | 'moderator' | null;
   };
   readonly session: { readonly method: SignInMethod; readonly secondFactor: SecondFactorState };
   readonly factors: { readonly passkeys: number; readonly authenticatorApp: boolean };

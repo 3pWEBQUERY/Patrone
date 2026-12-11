@@ -62,7 +62,9 @@ export interface PostMailDeps {
 }
 
 export type SendOutcome =
-  | { readonly kind: 'gone' | 'sent_before' | 'not_live' | 'busy' | 'taken_over' }
+  | {
+      readonly kind: 'gone' | 'sent_before' | 'not_live' | 'switched_off' | 'busy' | 'taken_over';
+    }
   | { readonly kind: 'sent'; readonly recipients: number };
 
 /** The id of a fan's e-mail of a mailing; the queue holds it a day, against doubles. */
@@ -130,6 +132,10 @@ export async function sendMailing(
   const post = mailing.post;
   // Deleted, back to a draft or not due yet: a later job or sweep sends it.
   if (post.deletedAt !== null || !isLive(post, deps.now())) return { kind: 'not_live' };
+  // Switched off by the platform (A-9): it waits, and the sweep sends it once on again.
+  if (!(await deps.db.featureFlags.isEnabled('post_mailings', true))) {
+    return { kind: 'switched_off' };
+  }
 
   const page = await tenant.page.findUnique({
     where: { creatorId },

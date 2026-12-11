@@ -44,6 +44,16 @@ export interface ProtectedResource {
   readonly id: string;
   readonly creatorId: string;
   readonly rules: readonly AccessRule[];
+  /**
+   * Locked by the platform moderation (A-4): nobody sees it, the creator's
+   * team included. Only the moderation reviews it, through its own check.
+   */
+  readonly locked?: boolean;
+  /**
+   * The page it belongs to, or the page's owner, is locked (A-4): only the
+   * creator's team sees it; for everyone else it is locked.
+   */
+  readonly teamOnly?: boolean;
 }
 
 export interface EntitlementFact {
@@ -76,7 +86,9 @@ export type AccessDecision =
   | { readonly allowed: true; readonly via: 'public' }
   | { readonly allowed: true; readonly via: 'creator_team'; readonly role: CreatorRole }
   | { readonly allowed: true; readonly via: 'entitlement'; readonly entitlementId: string }
-  | { readonly allowed: false; readonly reason: 'sign_in_required' | 'no_entitlement' };
+  /** Platform staff reviewing reported or locked content (A-3, A-4). */
+  | { readonly allowed: true; readonly via: 'moderation' }
+  | { readonly allowed: false; readonly reason: 'sign_in_required' | 'no_entitlement' | 'locked' };
 
 /**
  * An entitlement counts from `startsAt` (inclusive) until `endsAt`
@@ -106,6 +118,10 @@ function matches(rule: AccessRule, entitlement: EntitlementFact, resource: Prote
 export function decideAccess(facts: AccessFacts): AccessDecision {
   const { viewer, resource, now } = facts;
 
+  if (resource.locked === true) return { allowed: false, reason: 'locked' };
+  if (resource.teamOnly === true && facts.creatorRole !== 'owner') {
+    return { allowed: false, reason: 'locked' };
+  }
   if (resource.rules.some((rule) => rule.kind === 'public')) {
     return { allowed: true, via: 'public' };
   }

@@ -15,7 +15,7 @@ import styles from './auth.module.css';
 
 type Outcome =
   | { kind: 'checking' }
-  | { kind: 'invalid' | 'used' | 'expired' | 'otherBrowser' }
+  | { kind: 'invalid' | 'used' | 'expired' | 'otherBrowser' | 'locked' }
   | { kind: 'failed'; error: AuthError };
 
 const OUTCOMES: Readonly<Record<string, Outcome>> = {
@@ -23,6 +23,7 @@ const OUTCOMES: Readonly<Record<string, Outcome>> = {
   link_used: { kind: 'used' },
   link_expired: { kind: 'expired' },
   link_other_browser: { kind: 'otherBrowser' },
+  account_locked: { kind: 'locked' },
 };
 
 /** Reads the token from the fragment, signs in with it and moves on. */
@@ -106,11 +107,14 @@ export function LinkSignIn() {
         {t(`link.${kind}Title`)}
       </Display>
       <p className={styles.lede}>{t(`link.${kind}Text`)}</p>
-      <div className={styles.actions}>
-        <ButtonLink size="large" href={SIGN_IN_PATH}>
-          {t('link.requestNew')}
-        </ButtonLink>
-      </div>
+      {/* A new link would not help a locked account. */}
+      {kind === 'locked' ? null : (
+        <div className={styles.actions}>
+          <ButtonLink size="large" href={SIGN_IN_PATH}>
+            {t('link.requestNew')}
+          </ButtonLink>
+        </div>
+      )}
     </div>
   );
 }

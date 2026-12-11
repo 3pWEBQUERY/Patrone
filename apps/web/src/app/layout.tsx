@@ -4,6 +4,7 @@ import type { Metadata, Viewport } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import { SystemBand } from '../components/system/SystemBand';
 
 export const metadata: Metadata = {
   title: 'Aera',
@@ -24,6 +25,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <a href="#main" className="skip-link">
           {t('skipToContent')}
         </a>
+        <SystemBand />
         <NextIntlClientProvider>{children}</NextIntlClientProvider>
       </body>
     </html>

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { NewSession } from '../src/accounts.js';
+import { AccountLockedError } from '../src/errors.js';
 import { createUser, runSql, someUuid, useDatabase } from './helpers.js';
 
 const ctx = useDatabase();
@@ -409,6 +410,202 @@ describe('authenticator app', () => {
     await ctx.db.accounts.startTotp(user.id, secret(), at);
     expect(await ctx.db.accounts.removeTotp(user.id)).toBe(true);
     expect(await ctx.client.auditLog.count({ where: { actorUserId: user.id } })).toBe(0);
+  });
+});
+
+describe('locked accounts (A-4)', () => {
+  const passkey = () => ({
+    credentialId: secret(),
+    publicKey: secret(),
+    counter: 0n,
+    transports: ['internal'],
+    deviceType: 'multiDevice' as const,
+    backedUp: true,
+  });
+
+  async function lockUser(userId: string, kind: 'lock' | 'unlock' = 'lock') {
+    const moderator = await ctx.client.user.create({
+      data: { email: address(), platformRole: 'moderator' },
+    });
+    const change = kind === 'lock' ? ctx.db.moderation.lock : ctx.db.moderation.unlock;
+    const result = await change({
+      target: { type: 'user', id: userId },
+      reason: 'Betrug mit fremden Zahlungsmitteln',
+      actorUserId: moderator.id,
+      now: minutes(10),
+    });
+    expect(result.status).toBe('done');
+    return result;
+  }
+
+  it('ends every session at once and keeps them ended after an unlock', async () => {
+    const { email, token, browser } = await link();
+    const first = newSession();
+    const signedIn = await ctx.db.accounts.signInWithLink({
+      tokenHash: token,
+      browserHash: browser,
+      now: at,
+      session: first,
+    });
+    if (signedIn.status !== 'signed_in') throw new Error('sign-in failed');
+    const second = await link(email);
+    const other = newSession();
+    await ctx.db.accounts.signInWithLink({
+      tokenHash: second.token,
+      browserHash: second.browser,
+      now: at,
+      session: other,
+    });
+    expect(signedIn.user.lockedAt).toBeNull();
+
+    const locked = await lockUser(signedIn.user.id);
+    expect(locked).toMatchObject({ endedSessions: 2, closedReports: 0 });
+    expect(await ctx.db.accounts.findActiveSession(first.tokenHash, minutes(11), DAY)).toBeNull();
+    expect(await ctx.db.accounts.findActiveSession(other.tokenHash, minutes(11), DAY)).toBeNull();
+    expect((await ctx.db.accounts.findUser(signedIn.user.id))?.lockedAt).toEqual(minutes(10));
+
+    await lockUser(signedIn.user.id, 'unlock');
+    expect((await ctx.db.accounts.findUser(signedIn.user.id))?.lockedAt).toBeNull();
+    // An unlock gives no old session back.
+    expect(await ctx.db.accounts.findActiveSession(first.tokenHash, minutes(12), DAY)).toBeNull();
+  });
+
+  it('refuses every way of signing in and keeps nothing of it', async () => {
+    const email = address();
+    const user = await ctx.client.user.create({ data: { email } });
+    const key = await ctx.db.accounts.addPasskey(user.id, passkey());
+    await lockUser(user.id);
+
+    const fresh = await link(email);
+    const session = newSession();
+    expect(
+      await ctx.db.accounts.signInWithLink({
+        tokenHash: fresh.token,
+        browserHash: fresh.browser,
+        now: minutes(11),
+        session,
+      }),
+    ).toEqual({ status: 'account_locked' });
+
+    const subject = `sub-${someUuid()}`;
+    expect(
+      await ctx.db.accounts.signInWithOAuth({
+        provider: 'apple',
+        subject,
+        email,
+        emailVerified: true,
+        locale: 'de-CH',
+        now: minutes(11),
+        session: newSession(),
+      }),
+    ).toEqual({ status: 'account_locked' });
+    // The provider was not linked, so the refusal is all that happened.
+    expect(await ctx.db.accounts.providersOf(user.id)).toEqual([]);
+
+    await expect(
+      ctx.db.accounts.createPasskeySession({
+        passkeyId: key.id,
+        counter: 1n,
+        now: minutes(11),
+        session: newSession(),
+      }),
+    ).rejects.toBeInstanceOf(AccountLockedError);
+    expect(await ctx.db.accounts.findPasskey(key.credentialId)).toMatchObject({ counter: 0n });
+    expect(await ctx.db.accounts.listSessions(user.id, minutes(11), DAY)).toEqual([]);
+    expect(await ctx.db.accounts.findActiveSession(session.tokenHash, minutes(11), DAY)).toBeNull();
+
+    // After the unlock the account signs in as before.
+    await lockUser(user.id, 'unlock');
+    const again = await link(email);
+    expect(
+      await ctx.db.accounts.signInWithLink({
+        tokenHash: again.token,
+        browserHash: again.browser,
+        now: minutes(13),
+        session: newSession(),
+      }),
+    ).toMatchObject({ status: 'signed_in', user: { id: user.id, lockedAt: null } });
+  });
+
+  it('lists the providers of an account', async () => {
+    const email = address();
+    await ctx.db.accounts.signInWithOAuth({
+      provider: 'google',
+      subject: `sub-${someUuid()}`,
+      email,
+      emailVerified: true,
+      locale: 'de-CH',
+      now: at,
+      session: newSession(),
+    });
+    const result = await ctx.db.accounts.signInWithOAuth({
+      provider: 'apple',
+      subject: `sub-${someUuid()}`,
+      email,
+      emailVerified: true,
+      locale: 'de-CH',
+      now: at,
+      session: newSession(),
+    });
+    if (result.status !== 'signed_in') throw new Error('sign-in failed');
+    expect(await ctx.db.accounts.providersOf(result.user.id)).toEqual(['apple', 'google']);
+  });
+});
+
+describe('platform roles from the command line (F-49)', () => {
+  it('gives and takes a role, ends the sessions and writes it to the audit log', async () => {
+    const { email, token, browser } = await link();
+    const signedIn = await ctx.db.accounts.signInWithLink({
+      tokenHash: token,
+      browserHash: browser,
+      now: minutes(1),
+      session: newSession(),
+    });
+    if (signedIn.status !== 'signed_in') throw new Error(signedIn.status);
+    const user = signedIn.user;
+    const change = {
+      email: email.toUpperCase(),
+      reason: 'Neue Moderatorin ab Januar',
+      operator: 'cli.staff',
+      now: minutes(5),
+    };
+    const given = await ctx.db.accounts.setPlatformRole({ ...change, role: 'moderator' });
+    expect(given).toEqual({
+      status: 'changed',
+      userId: user.id,
+      before: null,
+      endedSessions: 1,
+    });
+    expect((await ctx.db.accounts.findUser(user.id))?.platformRole).toBe('moderator');
+    expect(await ctx.db.accounts.setPlatformRole({ ...change, role: 'moderator' })).toEqual({
+      status: 'unchanged',
+    });
+    const taken = await ctx.db.accounts.setPlatformRole({
+      ...change,
+      role: null,
+      reason: 'Hat das Team verlassen',
+    });
+    expect(taken).toMatchObject({ status: 'changed', before: 'moderator', endedSessions: 0 });
+    expect(
+      await ctx.db.accounts.setPlatformRole({ ...change, email: address(), role: 'admin' }),
+    ).toEqual({ status: 'not_found' });
+
+    const log = await ctx.client.auditLog.findMany({
+      where: { action: 'staff.role_set', targetId: user.id },
+      orderBy: { occurredAt: 'asc' },
+    });
+    expect(log.map((row) => [row.actorService, row.reason, row.metadata])).toEqual([
+      [
+        'cli.staff',
+        'Neue Moderatorin ab Januar',
+        { before: null, after: 'moderator', endedSessions: 1 },
+      ],
+      [
+        'cli.staff',
+        'Hat das Team verlassen',
+        { before: 'moderator', after: null, endedSessions: 0 },
+      ],
+    ]);
   });
 });
 

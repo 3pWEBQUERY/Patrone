@@ -275,7 +275,7 @@ describe('signing in with the link', () => {
     });
     expect(me.json()).toEqual({
       signedIn: true,
-      user: { id: user.id, email, locale: 'de-CH', admin: false },
+      user: { id: user.id, email, locale: 'de-CH', platformRole: null },
       session: { method: 'email_link', secondFactor: 'not_set_up' },
       factors: { passkeys: 0, authenticatorApp: false },
       csrfToken: body.csrfToken,
@@ -401,15 +401,20 @@ describe('signing in with the link', () => {
     expect((await session(second)).json().session.secondFactor).toBe('pending');
   });
 
-  it('requires a factor of admins from the first sign-in', async () => {
-    const email = unique('admin');
-    await client.user.create({ data: { email, platformRole: 'admin' } });
-    const admin = await signIn(test, email);
-    expect(admin.secondFactor).toBe('setup_required');
-    const response = await test.app.inject(as(admin, { method: 'GET', url: '/v1/auth/sessions' }));
-    expect(response.statusCode).toBe(403);
-    expect(response.json().error.code).toBe('second_factor_setup_required');
-  });
+  it.each(['admin', 'moderator'] as const)(
+    'requires a factor of an %s from the first sign-in',
+    async (platformRole) => {
+      const email = unique(platformRole);
+      await client.user.create({ data: { email, platformRole } });
+      const admin = await signIn(test, email);
+      expect(admin.secondFactor).toBe('setup_required');
+      const response = await test.app.inject(
+        as(admin, { method: 'GET', url: '/v1/auth/sessions' }),
+      );
+      expect(response.statusCode).toBe(403);
+      expect(response.json().error.code).toBe('second_factor_setup_required');
+    },
+  );
 });
 
 describe('the sign-in a route asks for', () => {

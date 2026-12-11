@@ -1,4 +1,5 @@
 import type { FastifyInstance, RouteOptions } from 'fastify';
+import type { StaffPermission } from '@aera/domain';
 
 /**
  * Every route declares whose data it serves (criterion 15). A route without
@@ -9,7 +10,9 @@ import type { FastifyInstance, RouteOptions } from 'fastify';
  * - `creator`: data of the creator the caller acts for; the matrix calls it
  *   with another creator's ids and expects nothing.
  * - `self`: the caller's own account data.
- * - `platform`: platform staff only; every call is written to the audit log.
+ * - `platform`: platform staff with the given permission only (src/staff.ts);
+ *   every action, and every look at an account or at content, is written to
+ *   the audit log.
  * - `link`: data of one creator that only a secret link opens, handed to one
  *   person by e-mail (the consent of a person with parental responsibility).
  *   The matrix sends links that do not exist and expects nothing.
@@ -18,7 +21,7 @@ export type RouteTenancy =
   | { readonly kind: 'none'; readonly reason: string }
   | { readonly kind: 'creator' }
   | { readonly kind: 'self' }
-  | { readonly kind: 'platform' }
+  | { readonly kind: 'platform'; readonly may: StaffPermission }
   | { readonly kind: 'link'; readonly reason: string };
 
 /**
@@ -29,10 +32,10 @@ export type RouteTenancy =
  *   entered (to enter it, or to see the own session).
  * - `factor_setup`: signed in, and not waiting for a factor the account
  *   already has. Adding a factor needs this: otherwise a stolen sign-in link
- *   could add its own passkey and step around the existing one. An admin
- *   without a factor gets here to set one up.
+ *   could add its own passkey and step around the existing one. Platform
+ *   staff without a factor get here to set one up.
  * - `signed_in`: signed in, and the second factor entered if the account
- *   has one. An admin without a factor is refused.
+ *   has one. Platform staff without a factor are refused.
  * - `second_factor`: signed in with a second factor (publishing, payouts,
  *   platform staff).
  */
@@ -72,6 +75,8 @@ export interface RegisteredRoute {
   readonly auth: RouteAuth;
 }
 
+const STAFF_PERMISSIONS: ReadonlySet<string> = new Set<StaffPermission>(['moderate', 'administer']);
+
 const registered = new WeakMap<FastifyInstance, RegisteredRoute[]>();
 
 /** All routes of an app with their declarations (for the tenant matrix). */
@@ -100,6 +105,9 @@ export function requireRouteDeclarations(app: FastifyInstance): void {
     if (auth === undefined) throw new MissingAuthError(name, route.url);
     if (tenancy.kind === 'platform' && auth !== 'second_factor') {
       throw new MissingAuthError(name, route.url, 'serves platform staff without a second factor');
+    }
+    if (tenancy.kind === 'platform' && !STAFF_PERMISSIONS.has(tenancy.may)) {
+      throw new MissingAuthError(name, route.url, 'serves platform staff without a permission');
     }
     const crossSite = route.config?.crossSitePost;
     if (crossSite !== undefined && (auth !== 'public' || crossSite.trim() === '')) {

@@ -183,6 +183,38 @@ function newPost(job: Extract<EmailJob, { kind: 'new_post' }>, t: Catalog): Rend
   };
 }
 
+function moderationNotice(
+  job: Extract<EmailJob, { kind: 'moderation_notice' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.moderationNotice;
+  const { type } = job.concerns;
+  const values = { name: job.concerns.type === 'account' ? '' : job.concerns.name };
+  const body = format(job.locale, texts.body[job.action][type], values);
+  const reason = paragraphs(job.reason);
+  const html = layout(
+    job.locale,
+    body,
+    [
+      `<p style="margin:0 0 24px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 8px;font-weight:600">${escapeHtml(texts.reason)}</p>`,
+      ...reason.map(
+        (part) => `<p style="margin:0 0 16px">${escapeHtml(part).replaceAll('\n', '<br>')}</p>`,
+      ),
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    body,
+    '',
+    `${texts.reason}:`,
+    ...reason.flatMap((part) => [part, '']),
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject[job.action][type], values), text, html };
+}
+
 /** Subject, plain text and HTML of an e-mail, in the language of the job. */
 export function renderEmail(job: EmailJob): RenderedEmail {
   const t = messages[job.locale].email;
@@ -193,5 +225,7 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return guardianConsent(job, t);
     case 'new_post':
       return newPost(job, t);
+    case 'moderation_notice':
+      return moderationNotice(job, t);
   }
 }

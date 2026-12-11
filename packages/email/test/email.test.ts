@@ -141,6 +141,65 @@ describe('post e-mail', () => {
   });
 });
 
+describe('moderation e-mail (A-4)', () => {
+  type Notice = Extract<EmailJob, { kind: 'moderation_notice' }>;
+  const notice = (overrides: Partial<Notice> = {}): Notice => ({
+    kind: 'moderation_notice',
+    to: 'mara@example.test',
+    locale: 'de-CH',
+    action: 'lock',
+    concerns: { type: 'post', name: 'Neue <Demo>' },
+    reason: 'Der Beitrag zeigt fremde Musik ohne Rechte.\n\nBitte lade nur eigene Spuren hoch.',
+    ...overrides,
+  });
+
+  it('says what is locked and why, in the words of the moderation', () => {
+    const email = renderEmail(notice());
+    expect(email.subject).toBe('Dein Beitrag «Neue <Demo>» ist gesperrt');
+    expect(email.text).toContain('Niemand sieht ihn mehr, auch du nicht.');
+    expect(email.text).toContain(
+      'Begründung der Moderation:\nDer Beitrag zeigt fremde Musik ohne Rechte.\n\nBitte lade nur eigene Spuren hoch.',
+    );
+    expect(email.html).toContain('Neue &lt;Demo&gt;');
+    expect(email.html).not.toContain('<Demo>');
+    expect(email.html).toContain(
+      '<p style="margin:0 0 16px">Bitte lade nur eigene Spuren hoch.</p>',
+    );
+    expect(email.headers).toBeUndefined();
+  });
+
+  it('names pages, products and accounts, and tells of an unlock', () => {
+    expect(renderEmail(notice({ concerns: { type: 'page', name: 'Mara' } })).subject).toBe(
+      'Deine Seite «Mara» ist gesperrt',
+    );
+    expect(renderEmail(notice({ concerns: { type: 'product', name: 'Presets' } })).text).toContain(
+      'Es wird nicht mehr angeboten',
+    );
+    const account = renderEmail(notice({ concerns: { type: 'account' } }));
+    expect(account.subject).toBe('Dein Konto bei Aera ist gesperrt');
+    expect(account.text).toContain('Du kannst dich nicht mehr anmelden.');
+    const back = renderEmail(notice({ action: 'unlock', concerns: { type: 'account' } }));
+    expect(back.subject).toBe('Dein Konto bei Aera ist wieder freigegeben');
+    expect(back.text).toContain('Du kannst dich wieder anmelden.');
+  });
+
+  it('speaks English', () => {
+    const email = renderEmail(notice({ locale: 'en', action: 'unlock' }));
+    expect(email.subject).toBe('Your post “Neue <Demo>” is unlocked');
+    expect(email.text).toContain('The moderation’s reason:');
+  });
+
+  it('is a job only with a reason and, for content, its name', () => {
+    expect(emailJob.safeParse(notice()).success).toBe(true);
+    expect(emailJob.safeParse(notice({ reason: '' })).success).toBe(false);
+    expect(emailJob.safeParse({ ...notice(), concerns: { type: 'post' } }).success).toBe(false);
+    expect(
+      emailJob.safeParse({ ...notice(), concerns: { type: 'account', name: 'x' } }).success,
+    ).toBe(true);
+    expect(emailJob.safeParse({ ...notice(), action: 'warn' }).success).toBe(false);
+  });
+});
+
 describe('post mailing jobs', () => {
   it('name a creator and a mailing, or the sweep', () => {
     const ids = { creatorId: randomUUID(), mailingId: randomUUID() };

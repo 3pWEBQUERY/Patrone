@@ -294,6 +294,69 @@ describe('decideAccess: properties', () => {
     );
   });
 
+  it('lets nobody see a locked resource, not the team, not a buyer, not on a public page (A-4)', () => {
+    const viewerArb = fc.constantFrom(ANONYMOUS, fan);
+    const allRules = fc.oneof(rulesArb, fc.constant<AccessRule[]>([{ kind: 'public' }]));
+    fc.assert(
+      fc.property(
+        viewerArb,
+        fc.array(entitlementArb, { maxLength: 6 }),
+        allRules,
+        fc.constantFrom('owner' as const, null),
+        (viewer, entitlements, rules, creatorRole) => {
+          const decision = decideAccess(
+            facts({
+              viewer,
+              resource: { ...post(rules), locked: true },
+              entitlements,
+              creatorRole,
+            }),
+          );
+          return !decision.allowed && decision.reason === 'locked';
+        },
+      ),
+    );
+    // Unlocked again, the same facts decide as before.
+    expect(
+      decideAccess(facts({ resource: { ...post([{ kind: 'public' }]), locked: false } })),
+    ).toEqual({ allowed: true, via: 'public' });
+  });
+
+  it('keeps everything on a locked page for its team; for anyone else it is locked (A-4)', () => {
+    const viewerArb = fc.constantFrom(ANONYMOUS, fan);
+    const allRules = fc.oneof(rulesArb, fc.constant<AccessRule[]>([{ kind: 'public' }]));
+    fc.assert(
+      fc.property(
+        viewerArb,
+        fc.array(entitlementArb, { maxLength: 6 }),
+        allRules,
+        (viewer, entitlements, rules) => {
+          const decision = decideAccess(
+            facts({ viewer, resource: { ...post(rules), teamOnly: true }, entitlements }),
+          );
+          return !decision.allowed && decision.reason === 'locked';
+        },
+      ),
+    );
+    expect(
+      decideAccess(
+        facts({
+          resource: { ...post([{ kind: 'followers' }]), teamOnly: true },
+          creatorRole: 'owner',
+        }),
+      ),
+    ).toEqual({ allowed: true, via: 'creator_team', role: 'owner' });
+    // A locked resource stays locked for the team too.
+    expect(
+      decideAccess(
+        facts({
+          resource: { ...post([{ kind: 'public' }]), teamOnly: true, locked: true },
+          creatorRole: 'owner',
+        }),
+      ),
+    ).toEqual({ allowed: false, reason: 'locked' });
+  });
+
   it('removing all entitlements never widens access', () => {
     fc.assert(
       fc.property(fc.array(entitlementArb, { maxLength: 6 }), rulesArb, (entitlements, rules) => {

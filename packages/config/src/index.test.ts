@@ -56,6 +56,11 @@ const apiEnv = {
   SIGN_IN_LINKS_PER_ADDRESS_PER_HOUR: '5',
   AUTH_REQUESTS_PER_IP_PER_HOUR: '60',
   SECOND_FACTOR_ATTEMPTS_PER_ACCOUNT_PER_HOUR: '10',
+  REPORT_DUE_HOURS: '24',
+  REPORTS_PER_USER_PER_HOUR: '10',
+  SPOT_CHECK_SIZE: '10',
+  SPOT_CHECK_DAYS: '7',
+  SPOT_CHECK_DUE_HOURS: '168',
 };
 
 describe('loadPlatformConfig', () => {
@@ -147,6 +152,18 @@ describe('loadApiConfig', () => {
       expect((error as Error).message).toContain('EMAIL_LINK_SECRET');
       expect((error as Error).message).not.toContain('cafe-kurz');
     }
+  });
+
+  it('reads the deadlines and sizes of the moderation (F-49)', () => {
+    expect(loadApiConfig(apiEnv).moderation).toEqual({
+      reportDueHours: 24,
+      reportsPerUserPerHour: 10,
+      spotCheckSize: 10,
+      spotCheckDays: 7,
+      spotCheckDueHours: 168,
+    });
+    expect(() => loadApiConfig({ ...apiEnv, SPOT_CHECK_SIZE: '501' })).toThrow(/SPOT_CHECK_SIZE/);
+    expect(() => loadApiConfig({ ...apiEnv, REPORT_DUE_HOURS: '0' })).toThrow(/REPORT_DUE_HOURS/);
   });
 
   it('needs the web origin on the platform domain, and https in production', () => {

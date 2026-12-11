@@ -342,7 +342,7 @@ describe('signing in with Google', () => {
     const session = await sessionInfo(sessionOf(response));
     expect(session).toMatchObject({
       signedIn: true,
-      user: { email, locale: 'en', admin: false },
+      user: { email, locale: 'en', platformRole: null },
       session: { method: 'google', secondFactor: 'not_set_up' },
     });
   });

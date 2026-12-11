@@ -17,7 +17,8 @@ import {
  * Where the second factor of a session stands (PRD section 12, F-07):
  * - `confirmed`: signed in with a passkey, or the second factor was entered.
  * - `pending`: the account has a factor and this session has not used it yet.
- * - `setup_required`: an admin without a factor; nothing else is allowed.
+ * - `setup_required`: platform staff (admin or moderator) without a factor;
+ *   nothing else is allowed.
  * - `not_set_up`: no factor yet; enough until publishing or payouts.
  */
 export type SecondFactorState = 'confirmed' | 'pending' | 'setup_required' | 'not_set_up';
@@ -36,7 +37,8 @@ export function secondFactorState(input: {
 }): SecondFactorState {
   if (input.secondFactorAt !== null) return 'confirmed';
   if (input.factors.passkeys > 0 || input.factors.totp) return 'pending';
-  return input.platformRole === 'admin' ? 'setup_required' : 'not_set_up';
+  // F-07: platform staff need the second factor from the first sign-in.
+  return input.platformRole !== null ? 'setup_required' : 'not_set_up';
 }
 
 /** The signed-in person behind a request. */

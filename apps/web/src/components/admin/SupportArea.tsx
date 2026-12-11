@@ -1,0 +1,397 @@
+'use client';
+
+import { Badge, Button, Card, Dialog, TextField, useToast } from '@aera/ui';
+import { useTranslations } from 'next-intl';
+import { useState, type FormEvent } from 'react';
+import { callApi } from '../../auth/api';
+import { pageUrl } from '../page/host';
+import studio from '../studio/Studio.module.css';
+import own from './Admin.module.css';
+import {
+  Facts,
+  Head,
+  History,
+  Lede,
+  None,
+  ReasonField,
+  useAdminError,
+  useWhen,
+  type AreaProps,
+} from './common';
+import type { AccountView, ActionView, LockResult, LockRef, TargetState } from './model';
+
+type PageRef = { type: 'page'; creatorId: string; id: string };
+
+interface Decision {
+  readonly kind: 'lock' | 'unlock';
+  readonly target: { type: 'user'; id: string } | PageRef;
+  /** The account's address or the page's name, shown in the dialog. */
+  readonly name: string;
+}
+
+function targetQuery(target: LockRef): string {
+  const query = new URLSearchParams({ type: target.type, id: target.id });
+  if (target.type !== 'user') query.set('creatorId', target.creatorId);
+  return `/v1/admin/targets?${query.toString()}`;
+}
+
+/**
+ * Support (A-6): one account, read only. Each look is in the log with its
+ * reason; locks of the account or its pages go to the person with a reason.
+ */
+export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps) {
+  const t = useTranslations('admin');
+  const toast = useToast();
+  const problem = useAdminError();
+  const [account, setAccount] = useState('');
+  const [reason, setReason] = useState('');
+  const [errors, setErrors] = useState<{ account?: string; reason?: string }>({});
+  const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState<AccountView | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [decision, setDecision] = useState<Decision | null>(null);
+
+  async function look(event: FormEvent) {
+    event.preventDefault();
+    const next = {
+      ...(account.trim() === '' ? { account: problem('account_missing') } : {}),
+      ...(reason.trim() === '' ? { reason: problem('reason_missing') } : {}),
+    };
+    setErrors(next);
+    if (next.account !== undefined || next.reason !== undefined) return;
+    setBusy(true);
+    const result = await callApi<AccountView>('/v1/admin/accounts/lookup', {
+      method: 'POST',
+      body: { account: account.trim(), reason },
+      csrfToken,
+    });
+    setBusy(false);
+    if (result.ok) {
+      setFound(result.data);
+      setMissing(false);
+    } else if (result.status === 404) {
+      setFound(null);
+      setMissing(true);
+    } else if (result.code.startsWith('reason_')) {
+      setErrors({ reason: problem(result.code) });
+    } else {
+      toast.show(problem(result.code));
+    }
+  }
+
+  /** After a decision: the state and history of what changed, without a new look. */
+  async function refresh(target: Decision['target']) {
+    const result = await callApi<{ state: TargetState; history: ActionView[] }>(
+      targetQuery(target),
+    );
+    if (!result.ok) return;
+    const { state, history } = result.data;
+    setFound((current) => {
+      if (current === null) return current;
+      if (target.type === 'user') return { ...current, lockedAt: state.lockedAt, history };
+      return {
+        ...current,
+        creators: current.creators.map((creator) =>
+          creator.creatorId === target.creatorId
+            ? { ...creator, lockedAt: state.lockedAt }
+            : creator,
+        ),
+      };
+    });
+  }
+
+  return (
+    <>
+      <Head heading={heading} title={t('support.title')} />
+      <Lede>{t('support.lede')}</Lede>
+      <Card title={t('support.find')}>
+        <form className={own.form} noValidate onSubmit={(event) => void look(event)}>
+          <TextField
+            label={t('support.account')}
+            hint={t('support.accountHint')}
+            error={errors.account}
+            value={account}
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={254}
+            required
+            onChange={(event) => {
+              setAccount(event.target.value);
+              setErrors(({ reason: kept }) => (kept === undefined ? {} : { reason: kept }));
+            }}
+          />
+          <ReasonField
+            label={t('support.reason')}
+            hint={t('support.reasonHint')}
+            value={reason}
+            error={errors.reason ?? null}
+            onChange={(value) => {
+              setReason(value);
+              setErrors(({ account: kept }) => (kept === undefined ? {} : { account: kept }));
+            }}
+          />
+          <div className={own.actions}>
+            <Button type="submit" variant="black" disabled={busy}>
+              {t('support.look')}
+            </Button>
+          </div>
+        </form>
+      </Card>
+      {missing && (
+        <div role="status">
+          <Card title={t('support.account')}>
+            <None title={t('support.notFound')} />
+          </Card>
+        </div>
+      )}
+      {found !== null && (
+        <AccountCards
+          account={found}
+          own={found.id === userId}
+          platform={platform}
+          onDecide={setDecision}
+        />
+      )}
+      {decision !== null && (
+        <DecisionDialog
+          decision={decision}
+          csrfToken={csrfToken}
+          onClose={() => setDecision(null)}
+          onDone={(result) => {
+            const notified = result.notified ? 'true' : 'false';
+            toast.show(
+              decision.kind === 'lock'
+                ? t('report.lockedToast', { notified })
+                : t('report.unlockedToast', { notified }),
+            );
+            setDecision(null);
+            void refresh(decision.target);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function AccountCards({
+  account,
+  own: isOwn,
+  platform,
+  onDecide,
+}: {
+  account: AccountView;
+  own: boolean;
+  platform: AreaProps['platform'];
+  onDecide: (decision: Decision) => void;
+}) {
+  const t = useTranslations('admin');
+  const language = useTranslations('language');
+  const when = useWhen();
+  const user = { type: 'user', id: account.id } as const;
+  return (
+    <div className={studio.cols}>
+      <Card
+        title={account.email}
+        action={
+          account.lockedAt === null ? (
+            <Button
+              variant="line"
+              size="small"
+              disabled={isOwn}
+              onClick={() => onDecide({ kind: 'lock', target: user, name: account.email })}
+            >
+              {t('support.lockAccount')}
+            </Button>
+          ) : (
+            <Button
+              variant="line"
+              size="small"
+              disabled={isOwn}
+              onClick={() => onDecide({ kind: 'unlock', target: user, name: account.email })}
+            >
+              {t('support.unlockAccount')}
+            </Button>
+          )
+        }
+      >
+        <Facts
+          rows={[
+            [
+              t('support.id'),
+              <span key="id" className={own.code}>
+                {account.id}
+              </span>,
+            ],
+            [t('support.email'), account.email],
+            [
+              t('support.language'),
+              account.locale === 'de-CH' || account.locale === 'en'
+                ? language(account.locale)
+                : account.locale,
+            ],
+            [t('support.since'), when(account.createdAt)],
+            [
+              t('support.role'),
+              account.platformRole === null
+                ? t('support.noRole')
+                : t(`role.${account.platformRole}`),
+            ],
+            [
+              t('support.factors'),
+              t('support.factorList', {
+                passkeys: account.factors.passkeys,
+                totp: account.factors.totp ? 'true' : 'false',
+              }),
+            ],
+            [
+              t('support.providers'),
+              account.providers.length === 0
+                ? t('support.noProviders')
+                : account.providers
+                    .map((provider) => (provider === 'apple' ? 'Apple' : 'Google'))
+                    .join(', '),
+            ],
+            [
+              t('support.lockState'),
+              account.lockedAt === null ? (
+                t('support.notLocked')
+              ) : (
+                <span key="lock" className={own.inline}>
+                  {t('support.lockedSince', { date: when(account.lockedAt) })}
+                  <Badge tone="warn">{t('status.locked')}</Badge>
+                </span>
+              ),
+            ],
+          ]}
+        />
+        {isOwn && <p className={`${own.quiet} ${own.after}`}>{t('support.own')}</p>}
+      </Card>
+      <div className={own.stack}>
+        <Card title={t('support.pages')}>
+          {account.creators.length === 0 ? (
+            <p className={own.quiet}>{t('support.noPages')}</p>
+          ) : (
+            <ul className={own.files}>
+              {account.creators.map((creator) => {
+                const page: PageRef = {
+                  type: 'page',
+                  creatorId: creator.creatorId,
+                  id: creator.creatorId,
+                };
+                const name = creator.pageName ?? creator.slug;
+                return (
+                  <li key={creator.creatorId}>
+                    <b>
+                      <a
+                        className={studio.link}
+                        href={pageUrl(creator.slug, platform)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {name}
+                      </a>
+                      <Badge tone={creator.publishedAt === null ? 'draft' : 'live'}>
+                        {creator.publishedAt === null ? t('support.draft') : t('support.live')}
+                      </Badge>
+                      {creator.lockedAt !== null && <Badge tone="warn">{t('status.locked')}</Badge>}
+                    </b>
+                    <small>
+                      {creator.lockedAt === null
+                        ? creator.slug
+                        : t('support.lockedSince', { date: when(creator.lockedAt) })}
+                    </small>
+                    <Button
+                      variant="line"
+                      size="small"
+                      onClick={() =>
+                        onDecide({
+                          kind: creator.lockedAt === null ? 'lock' : 'unlock',
+                          target: page,
+                          name,
+                        })
+                      }
+                    >
+                      {creator.lockedAt === null ? t('support.lockPage') : t('support.unlockPage')}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+        <Card title={t('support.history')}>
+          <History actions={account.history} empty={t('support.noHistory')} />
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+/** Lock or unlock an account or a page, with the reason the person gets (A-4). */
+function DecisionDialog({
+  decision,
+  csrfToken,
+  onClose,
+  onDone,
+}: {
+  decision: Decision;
+  csrfToken: string;
+  onClose: () => void;
+  onDone: (result: LockResult) => void;
+}) {
+  const t = useTranslations('admin.decision');
+  const common = useTranslations('common');
+  const problem = useAdminError();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const what = decision.target.type === 'user' ? 'User' : 'Page';
+  const key = `${decision.kind}${what}` as const;
+
+  async function confirm() {
+    if (reason.trim() === '') {
+      setError(problem('reason_missing'));
+      return;
+    }
+    setBusy(true);
+    const result = await callApi<LockResult>(
+      decision.kind === 'lock' ? '/v1/admin/locks' : '/v1/admin/unlocks',
+      { method: 'POST', body: { target: decision.target, reason }, csrfToken },
+    );
+    setBusy(false);
+    if (result.ok) onDone(result.data);
+    else setError(problem(result.code));
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t(key)}
+      lede={t(`${key}Lede`)}
+      closeLabel={common('close')}
+      actions={
+        <>
+          <Button variant="line" onClick={onClose}>
+            {common('cancel')}
+          </Button>
+          <Button variant="black" disabled={busy} onClick={() => void confirm()}>
+            {decision.kind === 'lock' ? t('confirmLock') : t('confirmUnlock')}
+          </Button>
+        </>
+      }
+    >
+      <p className={own.subject}>{decision.name}</p>
+      <ReasonField
+        label={t('reason')}
+        value={reason}
+        error={error}
+        disabled={busy}
+        onChange={(value) => {
+          setReason(value);
+          setError(null);
+        }}
+      />
+    </Dialog>
+  );
+}

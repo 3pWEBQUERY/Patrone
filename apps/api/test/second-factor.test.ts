@@ -501,22 +501,25 @@ describe('removing a factor', () => {
     expect((await call(lea, 'GET', '/v1/auth/factors')).json().authenticatorApp.set).toBe(false);
   });
 
-  it('never takes an admin’s last factor', async () => {
-    const email = unique('admin');
-    await client.user.create({ data: { email, platformRole: 'admin' } });
-    const admin = await signIn(test, email);
-    const { response } = await addPasskey(admin);
-    const lastPasskey = await call(admin, 'DELETE', `/v1/auth/passkeys/${response.json().id}`);
-    expect(lastPasskey.statusCode).toBe(409);
-    expect(lastPasskey.json().error.code).toBe('last_factor');
+  it.each(['admin', 'moderator'] as const)(
+    'never takes an %s’s last factor',
+    async (platformRole) => {
+      const email = unique(platformRole);
+      await client.user.create({ data: { email, platformRole } });
+      const admin = await signIn(test, email);
+      const { response } = await addPasskey(admin);
+      const lastPasskey = await call(admin, 'DELETE', `/v1/auth/passkeys/${response.json().id}`);
+      expect(lastPasskey.statusCode).toBe(409);
+      expect(lastPasskey.json().error.code).toBe('last_factor');
 
-    await addApp(admin);
-    expect(
-      (await call(admin, 'DELETE', `/v1/auth/passkeys/${response.json().id}`)).statusCode,
-    ).toBe(204);
-    const lastApp = await call(admin, 'DELETE', '/v1/auth/totp');
-    expect(lastApp.json().error.code).toBe('last_factor');
-  });
+      await addApp(admin);
+      expect(
+        (await call(admin, 'DELETE', `/v1/auth/passkeys/${response.json().id}`)).statusCode,
+      ).toBe(204);
+      const lastApp = await call(admin, 'DELETE', '/v1/auth/totp');
+      expect(lastApp.json().error.code).toBe('last_factor');
+    },
+  );
 });
 
 describe('the sealed secret', () => {

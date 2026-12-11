@@ -1124,3 +1124,36 @@
   font-size: 13px;
   color: var(--muted);
 }
+
+/* «Melden» (A-3, A-5): quiet, at the end of a post's line, a product's card and the sheet's foot. */
+.reportButton {
+  margin-left: auto;
+  padding: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.product .reportButton {
+  align-self: flex-end;
+}
+.foot .reportButton {
+  margin-left: 0;
+}
+.reportSubject {
+  margin: 10px 0 14px;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.reportText,
+.reportDone {
+  font-size: 15px;
+  line-height: 1.5;
+}
+.reportForm {
+  display: grid;
+  gap: 16px;
+}
+.reportProblem {
+  font-size: 14px;
+  color: var(--bad);
+}

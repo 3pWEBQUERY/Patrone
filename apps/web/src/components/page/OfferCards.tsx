@@ -1,9 +1,10 @@
 import { priceFor } from '@aera/domain';
-import { Button, Icon } from '@aera/ui';
+import { Badge, Button, Icon } from '@aera/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useId } from 'react';
 import type { Price, ProductFanView, ProductFile, TierFanView } from './model';
 import { fileSizeText, mainMonthPrice, priceText, tierPrices, totalBytes } from './offers';
+import { ReportButton } from './Reporting';
 import styles from './Page.module.css';
 
 /**
@@ -97,6 +98,8 @@ interface CardProduct extends Pick<
     readonly status?: ProductFile['status'];
   })[];
   readonly licenseKeys?: readonly string[];
+  /** Locked by the moderation (A-4); only the editor's products carry it. */
+  readonly lockedAt?: string | null;
 }
 
 export function ProductCard({
@@ -111,6 +114,7 @@ export function ProductCard({
   onEdit?: () => void;
 }) {
   const t = useTranslations('offers');
+  const locks = useTranslations('moderation.locks');
   const locale = useLocale();
   const editing = onEdit !== undefined;
   // Refused files are not part of the product; fans only get checked ones from the API.
@@ -125,6 +129,13 @@ export function ProductCard({
   return (
     <div className={styles.product}>
       <h3>{product.name}</h3>
+      {editing && product.lockedAt != null && (
+        <span>
+          <Badge tone="warn" icon="lock">
+            {locks('badge')}
+          </Badge>
+        </span>
+      )}
       {product.description !== '' ? <p>{product.description}</p> : <span className={styles.grow} />}
       {first !== undefined ? (
         <span className={styles.file}>
@@ -168,6 +179,9 @@ export function ProductCard({
           </button>
         )}
       </div>
+      {!editing && (
+        <ReportButton subject={{ type: 'product', id: product.id, name: product.name }} />
+      )}
     </div>
   );
 }

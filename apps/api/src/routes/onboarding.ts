@@ -49,6 +49,7 @@ import { hashToken, newToken } from '../auth/tokens.js';
 import { viewerOf, type Viewer } from '../auth/session.js';
 import type { EmailOutbox } from '../email-outbox.js';
 import { ApiError } from '../errors.js';
+import { requireSwitchOn } from '../switches.js';
 
 /**
  * The onboarding (PRD ST-1, ON-1 to ON-11): from an account to the draft of
@@ -556,6 +557,9 @@ export const onboardingRoutes: FastifyPluginAsyncZod<OnboardingRouteDeps> = asyn
         throw unprocessable('too_young', 'Aera is for people of 16 and over');
       }
       const minor = isMinor(birth.date, today());
+      const tenant = await ownCreator(viewer);
+      // A new page waits while the platform has switched sign-ups off (A-9).
+      if (tenant === null) await requireSwitchOn(db, 'creator_signup');
 
       const before = await person(viewer);
       if (before.birthDate === null || !sameDate(before.birthDate, birth.date)) {
@@ -574,7 +578,6 @@ export const onboardingRoutes: FastifyPluginAsyncZod<OnboardingRouteDeps> = asyn
         );
       }
 
-      const tenant = await ownCreator(viewer);
       if (tenant === null) {
         try {
           const subject = body.measurementConsent ? randomUUID() : null;

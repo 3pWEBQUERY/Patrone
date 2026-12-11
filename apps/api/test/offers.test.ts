@@ -541,6 +541,7 @@ describe('products (E-2, E-4, E-6)', () => {
         { id: second, fileName: 'One-Shots.zip', byteSize: 48_000_000, status: 'processing' },
       ],
       licenseKeys: ['KEY-1', 'KEY-2'],
+      lockedAt: null,
     });
   });
 
@@ -895,5 +896,31 @@ describe('access to tiers and products (rule 1)', () => {
       reason: 'not_found',
     });
     expect((await access.canAccessMedia(fanViewer, fileRef)).allowed).toBe(false);
+  });
+});
+
+describe('a product locked by the moderation (A-4)', () => {
+  it('stays in «Mein Bereich» with its lock and leaves the shop until it is unlocked', async () => {
+    const { who, creatorId, address } = await creator();
+    const { id } = await createProduct(who, creatorId, product());
+    const staff = await client.user.create({
+      data: { email: `${unique('moderation')}@example.test`, platformRole: 'moderator' },
+    });
+    const target = { type: 'product', creatorId, id } as const;
+    const shop = async () =>
+      (await fanPage(who, address)).sections.filter((section) => section.kind === 'shop');
+    expect(await shop()).toHaveLength(1);
+
+    const reason = 'Verstoss gegen die Regeln der Plattform.';
+    expect(
+      await db.moderation.lock({ target, reason, actorUserId: staff.id, now: new Date() }),
+    ).toMatchObject({ status: 'done' });
+    const [kept] = (await editor(who, creatorId)).products;
+    expect(kept).toMatchObject({ id, lockedAt: expect.any(String) as unknown });
+    expect(await shop()).toEqual([]);
+
+    await db.moderation.unlock({ target, reason, actorUserId: staff.id, now: new Date() });
+    expect((await editor(who, creatorId)).products[0]).toMatchObject({ id, lockedAt: null });
+    expect(await shop()).toHaveLength(1);
   });
 });

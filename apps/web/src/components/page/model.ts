@@ -69,6 +69,8 @@ export interface ProductEditView {
   readonly prices: readonly ProductPrice[];
   readonly files: readonly ProductFile[];
   readonly licenseKeys: readonly string[];
+  /** Locked by the moderation (A-4): fans no longer see it; the team may only delete it. */
+  readonly lockedAt: string | null;
 }
 
 /** One euro in each currency, in millionths; null before the first rates. */
@@ -170,6 +172,8 @@ export interface PostEditView {
   readonly collectionIds: readonly string[];
   /** Its e-mail to the fans (I-8); null when it is not sent as one. */
   readonly email: PostEmail | null;
+  /** Locked by the moderation (A-4): fans no longer see it; the team may only delete it. */
+  readonly lockedAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

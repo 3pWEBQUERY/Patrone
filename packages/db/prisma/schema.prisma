@@ -18,6 +18,8 @@ datasource db {
 
 enum PlatformRole {
   admin
+  /// Works the queue and locks content and accounts (PRD «Rollen»).
+  moderator
 
   @@map("platform_role")
 }
@@ -37,6 +39,10 @@ model User {
   /// question and when it was given. Both or neither (check constraint).
   measurementConsentVersion String?       @map("measurement_consent_version")
   measurementConsentedAt    DateTime?     @map("measurement_consented_at") @db.Timestamptz(3)
+  /// Locked by the platform moderation (A-4): no sign-in, no session; the
+  /// pages of a locked owner are gone for everyone. Changed only together
+  /// with a row in moderation_actions.
+  lockedAt                  DateTime?     @map("locked_at") @db.Timestamptz(3)
   createdAt                 DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -55,6 +61,10 @@ model User {
   notificationPrefs NotificationPref[]
   memberNotes       MemberNote[]           @relation("MemberNoteAbout")
   memberNotesBy     MemberNote[]           @relation("MemberNoteBy")
+  reports           Report[]               @relation("ReportBy")
+  reportsClosed     Report[]               @relation("ReportClosedBy")
+  moderationActions ModerationAction[]
+  systemMessages    SystemMessage[]
 
   @@map("users")
 }
@@ -185,6 +195,9 @@ model Creator {
   /// Main currency of the offers (F-10): the creator types prices in it and
   /// fans see it unless they choose another. CHF until F-39 is answered.
   currency  String        @default("CHF") @db.Char(3)
+  /// The page is locked by the platform moderation (A-4): gone for fans and
+  /// guests, still there for its team. Changed only with moderation_actions.
+  lockedAt  DateTime?     @map("locked_at") @db.Timestamptz(3)
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -219,6 +232,8 @@ model Creator {
   mailingRecipients    PostMailingRecipient[]
   notificationPrefs    NotificationPref[]
   memberNotes          MemberNote[]
+  reports              Report[]
+  moderationActions    ModerationAction[]
 
   @@map("creators")
 }
@@ -483,6 +498,7 @@ model Media {
   coverOf  Page[]        @relation("PageCover")
   products ProductFile[]
   posts    PostMedia[]
+  reports  Report[]
 
   /// Target of composite foreign keys from posts and products.
   @@unique([creatorId, id])
@@ -801,6 +817,9 @@ model Product {
   updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// In the trash since; its files go to the trash with it.
   deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+  /// Locked by the platform moderation (A-4): nobody sees it or its files,
+  /// not even the team. Changed only with moderation_actions.
+  lockedAt    DateTime? @map("locked_at") @db.Timestamptz(3)
 
   creator     Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   prices      Price[]
@@ -997,6 +1016,9 @@ model Post {
   updatedAt            DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// In the trash since; the template undoes a deletion.
   deletedAt            DateTime?                @map("deleted_at") @db.Timestamptz(3)
+  /// Locked by the platform moderation (A-4): nobody sees it or its uploads,
+  /// not even the team. Changed only with moderation_actions.
+  lockedAt             DateTime?                @map("locked_at") @db.Timestamptz(3)
 
   creator     Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// When the tier leaves the trash for good, only this column becomes null
@@ -1362,4 +1384,147 @@ model MemberNote {
   @@index([userId])
   @@index([updatedByUserId])
   @@map("member_notes")
+}
+
+// ── Moderation (PRD A-2 to A-5, A-7, A-9, A-10; F-49) ──────────────────
+
+/**
+ * What the moderation acts on: content of a creator, or a whole account.
+ */
+enum ModerationTarget {
+  page
+  post
+  product
+  user
+
+  @@map("moderation_target")
+}
+
+enum ReportKind {
+  /// A person reports a problem (A-3).
+  report
+  /// A rights holder reports a copyright infringement (A-5).
+  copyright
+  /// An upload the moderation drew for a check by hand (A-2).
+  spot_check
+
+  @@map("report_kind")
+}
+
+enum ReportStatus {
+  open
+  /// The target was locked.
+  locked
+  /// Nothing to do; the note says why.
+  dismissed
+
+  @@map("report_status")
+}
+
+enum ModerationActionKind {
+  lock
+  unlock
+  dismiss
+
+  @@map("moderation_action_kind")
+}
+
+/**
+ * The moderation's queue (A-3): reports of people and rights holders and
+ * spot checks of uploads, each with a deadline. A report names content of
+ * one creator; only the moderation module reads across creators.
+ */
+model Report {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  creatorId        String           @map("creator_id") @db.Uuid
+  /// A page, a post or a product; never an account (check constraint).
+  targetType       ModerationTarget @map("target_type")
+  targetId         String           @map("target_id") @db.Uuid
+  kind             ReportKind
+  /// Who reported; null exactly for a spot check (check constraint).
+  reporterUserId   String?          @map("reporter_user_id") @db.Uuid
+  /// The upload drawn; set exactly for a spot check (check constraint).
+  mediaId          String?          @map("media_id") @db.Uuid
+  /// What the person writes; null exactly for a spot check.
+  description      String?
+  /// Set exactly for copyright (A-5).
+  rightsHolder     String?          @map("rights_holder")
+  work             String?
+  status           ReportStatus     @default(open)
+  dueAt            DateTime         @map("due_at") @db.Timestamptz(3)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Set exactly when the report is no longer open (check constraint).
+  closedAt         DateTime?        @map("closed_at") @db.Timestamptz(3)
+  closedByUserId   String?          @map("closed_by_user_id") @db.Uuid
+  closedByActionId String?          @map("closed_by_action_id") @db.Uuid
+
+  creator        Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reporter       User?              @relation("ReportBy", fields: [reporterUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  closedBy       User?              @relation("ReportClosedBy", fields: [closedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  closedByAction ModerationAction?  @relation("ReportClosedByAction", fields: [closedByActionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// A purged upload leaves the report without it (ON DELETE SET NULL ("media_id")).
+  media          Media?             @relation(fields: [creatorId, mediaId], references: [creatorId, id], onDelete: SetNull, onUpdate: Restrict)
+  actions        ModerationAction[] @relation("ActionReport")
+
+  @@index([status, dueAt])
+  @@index([creatorId, targetType, targetId])
+  @@index([reporterUserId, createdAt])
+  @@index([mediaId])
+  @@index([closedByActionId])
+  @@map("reports")
+}
+
+/**
+ * Every lock, unlock and dismissal (A-4, A-10), with the reason given to the
+ * person concerned. Rows can only be added; the database sets the time.
+ */
+model ModerationAction {
+  id          String               @id @default(uuid(7)) @db.Uuid
+  kind        ModerationActionKind
+  targetType  ModerationTarget     @map("target_type")
+  targetId    String               @map("target_id") @db.Uuid
+  /// The creator of the content; null exactly for an account (check constraint).
+  creatorId   String?              @map("creator_id") @db.Uuid
+  /// Sent to the person concerned with a lock or an unlock; the moderation's
+  /// note on a dismissal. 1 to 2000 characters, trimmed (check constraint).
+  reason      String
+  actorUserId String               @map("actor_user_id") @db.Uuid
+  /// The report it answers; always set for a dismissal (check constraint).
+  reportId    String?              @map("report_id") @db.Uuid
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// The database transaction that added the row: a lock column changes only
+  /// in the transaction of its action (migration moderation).
+  createdXact Unsupported("xid8")  @default(dbgenerated("pg_current_xact_id()")) @map("created_xact")
+
+  actor   User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator Creator? @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  report  Report?  @relation("ActionReport", fields: [reportId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  closing Report[] @relation("ReportClosedByAction")
+
+  @@index([targetType, targetId, createdAt])
+  @@index([creatorId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([reportId])
+  @@map("moderation_actions")
+}
+
+/**
+ * A line shown on top of every page of the platform (A-9).
+ */
+model SystemMessage {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  /// One line each, 1 to 300 characters, trimmed (check constraint).
+  textDe          String    @map("text_de")
+  textEn          String    @map("text_en")
+  startsAt        DateTime  @map("starts_at") @db.Timestamptz(3)
+  /// After the start (check constraint); null: until someone ends it.
+  endsAt          DateTime? @map("ends_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdByUserId String    @map("created_by_user_id") @db.Uuid
+
+  createdBy User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([startsAt])
+  @@index([createdByUserId])
+  @@map("system_messages")
 }

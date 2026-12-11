@@ -1052,6 +1052,38 @@
       "button": "View post",
       "footer": "You get this email because you are a member of {pageName} on Aera or follow the page.",
       "unsubscribe": "No more emails from {pageName}"
+    },
+    "moderationNotice": {
+      "subject": {
+        "lock": {
+          "page": "Your page “{name}” is locked",
+          "post": "Your post “{name}” is locked",
+          "product": "Your product “{name}” is locked",
+          "account": "Your Aera account is locked"
+        },
+        "unlock": {
+          "page": "Your page “{name}” is unlocked",
+          "post": "Your post “{name}” is unlocked",
+          "product": "Your product “{name}” is unlocked",
+          "account": "Your Aera account is unlocked"
+        }
+      },
+      "body": {
+        "lock": {
+          "page": "Aera’s moderation has locked your page “{name}”. Fans no longer find it. You and your team still see it in “My area”.",
+          "post": "Aera’s moderation has locked your post “{name}”. Nobody sees it any more, you included. You can delete it in “My area”.",
+          "product": "Aera’s moderation has locked your product “{name}”. It is no longer offered, and nobody downloads its files any more. You can delete it in “My area”.",
+          "account": "Aera’s moderation has locked your account. You can no longer sign in. If you have a page, fans no longer see it."
+        },
+        "unlock": {
+          "page": "Aera’s moderation has lifted the lock of your page “{name}”. Fans see it again.",
+          "post": "Aera’s moderation has lifted the lock of your post “{name}”. It shows again as it did before.",
+          "product": "Aera’s moderation has lifted the lock of your product “{name}”. It is offered again.",
+          "account": "Aera’s moderation has lifted the lock of your account. You can sign in again."
+        }
+      },
+      "reason": "The moderation’s reason",
+      "footer": "This email comes from Aera because the moderation decided about your account or your content."
     }
   },
   "auth": {
@@ -1126,6 +1158,9 @@
       "otherBrowserTitle": "Open the link",
       "otherBrowserSecond": "in the same browser.",
       "otherBrowserText": "You asked for it in another browser or on another device. Ask for a new one here, and you'll sign in in this browser.",
+      "lockedTitle": "This account",
+      "lockedSecond": "is locked.",
+      "lockedText": "We sent you the reason by e-mail.",
       "failedTitle": "That",
       "failedSecond": "didn't work.",
       "requestNew": "Request a new link",
@@ -1152,12 +1187,15 @@
       "oauth_failed": "The sign-in didn't work. Try again or sign in with a link by email.",
       "email_missing": "We didn't receive an email address. Sign in with a link by email.",
       "email_unverified": "Your email address isn't confirmed there. Sign in with a link by email.",
+      "account_locked": "This account is locked. We sent you the reason by e-mail.",
       "passkey_failed": "The passkey didn't work. Try again or sign in with a link by email.",
       "passkey_cancelled": "The passkey request was cancelled. Please try again.",
       "passkey_unsupported": "This browser can't use passkeys.",
       "code_invalid": "This code isn't right. Use the current code from the app.",
       "network": "We can't reach Aera right now. Check your connection and try again.",
-      "unknown": "That didn't work. Please try again."
+      "unknown": "That didn't work. Please try again.",
+      "switched_off": "Aera has switched this off for now. Try again later.",
+      "locked": "The moderation has locked this. You can only delete it."
     }
   },
   "account": {
@@ -1291,5 +1329,303 @@
       "brokenSecond": "is not valid.",
       "broken": "Maybe it was not copied in full. Sign in and choose under «Notifications» which emails you get."
     }
+  },
+  "admin": {
+    "metaTitle": "Admin – Aera",
+    "bar": "Admin",
+    "role": {
+      "admin": "Admin",
+      "moderator": "Moderation"
+    },
+    "signedInAs": "Signed in as {email}",
+    "loadFailed": "That did not load.",
+    "retry": "Try again",
+    "nav": {
+      "label": "Admin area",
+      "queue": "Queue",
+      "support": "Support",
+      "switches": "Switches",
+      "messages": "System messages",
+      "audit": "Log",
+      "messagesShort": "System"
+    },
+    "type": {
+      "page": "Page",
+      "post": "Post",
+      "product": "Product",
+      "user": "Account"
+    },
+    "kind": {
+      "report": "Report",
+      "copyright": "Copyright",
+      "spot_check": "Spot check"
+    },
+    "status": {
+      "open": "Open",
+      "locked": "Locked",
+      "dismissed": "No lock"
+    },
+    "queue": {
+      "title": "Queue",
+      "filter": "Reports",
+      "open": "Open",
+      "closed": "Done",
+      "spotCheck": "Draw a spot check",
+      "spotCheckDone": "{count, plural, =0 {No new uploads to check.} one {# upload put into the queue.} other {# uploads put into the queue.}}",
+      "count": "{count, plural, one {# report} other {# reports}}",
+      "emptyOpen": "No open reports. Everything is handled.",
+      "emptyClosed": "No reports handled yet.",
+      "columnKind": "Kind",
+      "columnContent": "Content",
+      "columnPage": "Page",
+      "columnDue": "Due",
+      "columnClosed": "Done",
+      "gone": "No longer there",
+      "overdue": "Overdue",
+      "more": "Load more"
+    },
+    "report": {
+      "back": "Back to the queue",
+      "received": "Received",
+      "due": "Due",
+      "reporter": "Reported by",
+      "spotCheck": "Spot check of the moderation",
+      "rightsHolder": "Rights holder",
+      "work": "Work",
+      "description": "Description",
+      "closedBy": "Handled by",
+      "closedAt": "{email} on {date}",
+      "upload": "Upload",
+      "uploadDeleted": "{name} (deleted)",
+      "content": "Content",
+      "visible": "Visible to fans",
+      "lockedSince": "Locked since {date}",
+      "pageLockedSince": "Page locked since {date}",
+      "ownerLockedSince": "Account of the page locked since {date}",
+      "deleted": "In the trash",
+      "gone": "Deleted",
+      "openPage": "Open the page",
+      "review": "Review the content",
+      "reviewNote": "Every review is in the log.",
+      "decide": "Decide",
+      "reason": "Reason",
+      "reasonHint": "With a lock, the reason goes word for word by email to the person concerned.",
+      "unlockHint": "The person concerned gets the reason by email.",
+      "lock": "Lock the content",
+      "dismiss": "Close without a lock",
+      "unlock": "Lift the lock",
+      "lockedToast": "Locked. {notified, select, true {The person concerned has been told by email.} other {There was nobody to tell.}}",
+      "unlockedToast": "Lock lifted. {notified, select, true {The person concerned has been told by email.} other {There was nobody to tell.}}",
+      "dismissedToast": "Report closed without a lock.",
+      "history": "History",
+      "noHistory": "No decisions on this content yet.",
+      "action": {
+        "lock": "Locked",
+        "unlock": "Lock lifted",
+        "dismiss": "Closed without a lock"
+      },
+      "actionBy": "{email}, {date}",
+      "title": "{kind, select, spot_check {Spot check} copyright {Copyright report} other {Report}}",
+      "state": "State"
+    },
+    "review": {
+      "title": "Review",
+      "free": "Free to read",
+      "locked": "For those with access",
+      "link": "Link",
+      "poll": "Answers",
+      "files": "Uploads",
+      "noFiles": "No uploads.",
+      "open": "Open the file",
+      "openLabel": "Open {name}",
+      "tagline": "Short description",
+      "about": "About me",
+      "description": "Description",
+      "empty": "Empty",
+      "postTitle": "Title",
+      "name": "Name",
+      "drawn": "Spot check"
+    },
+    "support": {
+      "title": "Support",
+      "lede": "Read only. Every look is in the log with its reason.",
+      "find": "Find an account",
+      "account": "Account",
+      "accountHint": "Email address or ID",
+      "reason": "Reason for the look",
+      "reasonHint": "For example the request it is about.",
+      "look": "View the account",
+      "notFound": "No account with this address or ID.",
+      "id": "ID",
+      "email": "Email",
+      "language": "Language",
+      "since": "Account since",
+      "role": "Role",
+      "noRole": "None",
+      "factors": "Second factor",
+      "factorList": "{totp, select, true {{passkeys, plural, =0 {Authenticator app} one {# passkey and authenticator app} other {# passkeys and authenticator app}}} other {{passkeys, plural, =0 {None} one {# passkey} other {# passkeys}}}}",
+      "providers": "Signs in with",
+      "noProviders": "Email link only",
+      "lockState": "Lock",
+      "notLocked": "Not locked",
+      "lockedSince": "Locked since {date}",
+      "pages": "Pages",
+      "noPages": "No pages.",
+      "draft": "Draft",
+      "live": "Published",
+      "history": "Decisions on the account",
+      "noHistory": "No decisions on this account yet.",
+      "lockAccount": "Lock the account",
+      "unlockAccount": "Lift the lock",
+      "lockPage": "Lock the page",
+      "unlockPage": "Lift the lock",
+      "own": "This is your own account."
+    },
+    "decision": {
+      "lockUser": "Lock the account",
+      "unlockUser": "Lift the lock of the account",
+      "lockPage": "Lock the page",
+      "unlockPage": "Lift the lock of the page",
+      "lockUserLede": "The person gets your reason by email. Their sign-ins end at once, and fans no longer see their pages.",
+      "unlockUserLede": "The person gets your reason by email and can sign in again.",
+      "lockPageLede": "The person who owns the page gets your reason by email. Fans no longer find the page.",
+      "unlockPageLede": "The person who owns the page gets your reason by email. Fans see the page again.",
+      "reason": "Reason",
+      "confirmLock": "Lock",
+      "confirmUnlock": "Lift the lock"
+    },
+    "switches": {
+      "title": "Switches",
+      "lede": "A switch applies to everyone at once. Switching off deletes nothing.",
+      "name": {
+        "creator_signup": "Create new creator pages",
+        "uploads": "Uploads",
+        "post_mailings": "Send post emails"
+      },
+      "description": {
+        "creator_signup": "Switched off, nobody can open a new page. Existing pages keep running.",
+        "uploads": "Switched off, Aera takes no new files.",
+        "post_mailings": "Switched off, new post emails wait and go out once the switch is on again."
+      },
+      "changedAt": "Changed on {date}",
+      "turnOff": "Switch “{name}” off",
+      "turnOn": "Switch “{name}” on",
+      "reason": "Reason",
+      "reasonHint": "It goes into the log.",
+      "confirmOff": "Switch off",
+      "confirmOn": "Switch on",
+      "changed": "“{name}” is {enabled, select, true {on} other {off}}."
+    },
+    "messages": {
+      "title": "System messages",
+      "lede": "A band at the top of every page of the platform, creator pages included.",
+      "new": "New system message",
+      "textDe": "German text",
+      "textEn": "English text",
+      "textHint": "One line, at most 300 characters.",
+      "startsAt": "Start",
+      "startsHint": "Empty: now",
+      "endsAt": "End",
+      "endsHint": "Empty: until you end it",
+      "publish": "Publish the system message",
+      "published": "System message published.",
+      "list": "All system messages",
+      "empty": "No system messages.",
+      "state": {
+        "shown": "Showing",
+        "planned": "Planned",
+        "ended": "Ended"
+      },
+      "period": "{start} to {end}",
+      "periodOpen": "From {start}",
+      "end": "End",
+      "endTitle": "End the system message?",
+      "endLede": "It disappears from every page at once. A planned message is withdrawn.",
+      "ended": "System message ended."
+    },
+    "audit": {
+      "title": "Log",
+      "lede": "Every action of the moderation and every look, newest first.",
+      "entries": "Entries",
+      "filterAction": "Action",
+      "filterActionHint": "For example moderation.lock",
+      "filterCreator": "Creator ID",
+      "filterActor": "Person ID",
+      "apply": "Filter",
+      "reset": "Reset the filters",
+      "columnTime": "Time",
+      "columnAction": "Action",
+      "columnActor": "Who",
+      "columnTarget": "Target",
+      "columnReason": "Reason",
+      "service": "Service {name}",
+      "nobody": "System",
+      "empty": "No entries.",
+      "more": "Load more"
+    },
+    "errors": {
+      "reason_missing": "Give a reason.",
+      "reason_too_long": "The reason is too long (at most 2000 characters).",
+      "already_locked": "This is locked already.",
+      "not_locked": "This is not locked.",
+      "report_mismatch": "The report has been handled already.",
+      "report_closed": "The report has been handled already.",
+      "own_account": "You cannot lock your own account.",
+      "staff_only": "Only an admin may do this.",
+      "not_found": "This no longer exists.",
+      "text_de_missing": "Enter the German text.",
+      "text_de_too_long": "The German text is too long or has more than one line.",
+      "text_en_missing": "Enter the English text.",
+      "text_en_too_long": "The English text is too long or has more than one line.",
+      "ends_before_start": "The end is before the start.",
+      "ends_in_past": "The end is in the past.",
+      "account_missing": "Enter an email address or ID.",
+      "filter": "The log cannot filter like this. Check what you entered."
+    }
+  },
+  "moderation": {
+    "report": "Report",
+    "reportPage": "Report the page",
+    "title": {
+      "page": "Report the page",
+      "post": "Report the post",
+      "product": "Report the product"
+    },
+    "lede": "Aera’s moderation checks every report. Only the moderation sees what you write.",
+    "kind": "What is it about?",
+    "kindReport": "It breaks the rules",
+    "kindCopyright": "It infringes my copyright",
+    "description": "What is the problem?",
+    "descriptionHint": "Describe as exactly as you can what is wrong.",
+    "rightsHolder": "Who holds the rights?",
+    "rightsHolderHint": "Your name or the name of your company",
+    "work": "Which work is concerned?",
+    "send": "Send the report",
+    "sent": "Thank you. The moderation is checking your report.",
+    "signIn": "Sign in to report something. That way the moderation can come back to you with questions.",
+    "signInAction": "Sign in",
+    "errors": {
+      "description_missing": "Describe what is wrong.",
+      "description_too_long": "The description is too long (at most 2000 characters).",
+      "rights_holder_missing": "Say who holds the rights.",
+      "rights_holder_too_long": "The name is too long (at most 200 characters).",
+      "work_missing": "Say which work is concerned.",
+      "work_too_long": "The work is described too long (at most 500 characters).",
+      "already_reported": "You have reported this already. The moderation is checking it.",
+      "not_found": "This content no longer exists.",
+      "rate_limited": "You have sent many reports in a short time. Try again later."
+    },
+    "locks": {
+      "heading": "Locked by the moderation",
+      "page": "Your page is locked. Fans no longer find it; you and your team still see it.",
+      "post": "Post “{title}”",
+      "product": "Product “{title}”",
+      "since": "Locked since {date}",
+      "reason": "Reason: {reason}",
+      "itemsNote": "Nobody sees locked posts and products any more. You cannot edit them, only delete them.",
+      "badge": "Locked",
+      "editBlocked": "The moderation has locked this. You can only delete it."
+    },
+    "band": "Message from Aera"
   }
 }

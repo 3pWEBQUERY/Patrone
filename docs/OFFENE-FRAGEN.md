@@ -482,6 +482,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Gebaut nach Vorschlag (einstellbar):** 2, 3, 7, 8, 9 und 10.
   - **Gebaut ohne den offenen Teil:** Meldungen ohne Auswahl der Gründe, nur mit Beschreibung (1). Urheberrecht ohne die Erklärung (4). Die E-Mail an Betroffene ohne Weg zum Widerspruch (5).
   - **Nicht gebaut:** die Rückmeldung an Meldende (6).
+  - **Zusätzlich, weder in der PRD noch im Vorschlag:** höchstens 10 Meldungen je Konto und Stunde (`REPORTS_PER_USER_PER_HOUR`), gegen Massenmeldungen. Einstellbar; passt der Wert?
 - **Blockiert:** Meldegründe, Erklärung beim Urheberrecht, Widerspruch und Rückmeldung an Meldende in Abschnitt 14. Gebraucht vor Abschnitt 29 (Start), weil die Pflichten der EU vor dem Start erfüllt sein müssen.
 - **Antwort:** offen
 

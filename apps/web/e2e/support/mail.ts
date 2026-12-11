@@ -57,3 +57,23 @@ async function nthLink(
 export function freshAddress(label: string): string {
   return `${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`;
 }
+
+/** Waits for a mail to `address` whose subject holds `subject`; returns its text. */
+export async function mailText(address: string, subject: string): Promise<string> {
+  const query = new URLSearchParams({ query: `to:"${address}" subject:"${subject}"` });
+  let id: string | undefined;
+  await expect
+    .poll(
+      async () => {
+        const list = (await (await fetch(`${MAIL_UI}/api/v1/search?${query}`)).json()) as MailList;
+        id = list.messages[0]?.ID;
+        return id !== undefined;
+      },
+      { message: `mail «${subject}» to ${address}`, timeout: 20_000 },
+    )
+    .toBe(true);
+  const message = (await (await fetch(`${MAIL_UI}/api/v1/message/${id}`)).json()) as {
+    Text: string;
+  };
+  return message.Text;
+}

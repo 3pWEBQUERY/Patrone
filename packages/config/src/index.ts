@@ -116,6 +116,12 @@ export const apiSchema = platformSchema.extend({
   APPLE_TEAM_ID: optionalText,
   APPLE_KEY_ID: optionalText,
   APPLE_PRIVATE_KEY: optionalText,
+  // Moderation (A-2, A-3, A-5; F-49 proposals 2 and 8).
+  REPORT_DUE_HOURS: positiveInt,
+  REPORTS_PER_USER_PER_HOUR: positiveInt,
+  SPOT_CHECK_SIZE: positiveInt.max(500),
+  SPOT_CHECK_DAYS: positiveInt,
+  SPOT_CHECK_DUE_HOURS: positiveInt,
   ...storageSchema.shape,
   ...mediaSchema.shape,
 });
@@ -243,6 +249,21 @@ export interface ApiConfig extends PlatformConfig {
   media: MediaConfig;
   /** Checks the links in e-mails that end them (EMAIL_LINK_SECRET). */
   emailLinkKey: Buffer;
+  moderation: ModerationConfig;
+}
+
+/** Deadlines and sizes of the moderation (F-49); configuration, not code. */
+export interface ModerationConfig {
+  /** Hours the moderation has for a report or a copyright notice. */
+  reportDueHours: number;
+  /** Reports one account may send per hour. */
+  reportsPerUserPerHour: number;
+  /** «Stichprobe ziehen»: uploads drawn at once. */
+  spotCheckSize: number;
+  /** Uploads of this many past days are candidates. */
+  spotCheckDays: number;
+  /** Hours the moderation has for a drawn upload. */
+  spotCheckDueHours: number;
 }
 
 export interface CronConfig extends PlatformConfig {
@@ -445,6 +466,13 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
     storage: storageConfig(parsed),
     media: mediaConfig(parsed),
     emailLinkKey: Buffer.from(parsed.EMAIL_LINK_SECRET, 'hex'),
+    moderation: {
+      reportDueHours: parsed.REPORT_DUE_HOURS,
+      reportsPerUserPerHour: parsed.REPORTS_PER_USER_PER_HOUR,
+      spotCheckSize: parsed.SPOT_CHECK_SIZE,
+      spotCheckDays: parsed.SPOT_CHECK_DAYS,
+      spotCheckDueHours: parsed.SPOT_CHECK_DUE_HOURS,
+    },
   };
 }
 

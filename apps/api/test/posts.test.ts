@@ -9,7 +9,7 @@ import {
 } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { createTestApp, type TestApp } from './helpers.js';
-import { as, signIn, type Identity } from './sign-in.js';
+import { ANONYMOUS, as, signIn, type Identity } from './sign-in.js';
 
 /**
  * Posts through the API (section 8): what «Mein Bereich» saves comes back
@@ -1780,5 +1780,85 @@ describe('outside the team', () => {
     });
     expect(anonymous.statusCode).toBe(401);
     expect(await client.post.count({ where: { creatorId } })).toBe(1);
+  });
+});
+
+describe('locks of the moderation in the fan view (A-4)', () => {
+  const reason = 'Verstoss gegen die Regeln der Plattform.';
+  async function moderator() {
+    return client.user.create({
+      data: { email: `${unique('moderation')}@example.test`, platformRole: 'moderator' },
+    });
+  }
+  async function goLive(creatorId: string) {
+    await client.page.update({ where: { creatorId }, data: { publishedAt: new Date() } });
+  }
+  const titlesOn = async (who: Identity, address: string) => {
+    const page = await ok<{ sections: ({ kind: string } & Partial<FanPosts>)[] }>(
+      who,
+      'GET',
+      `/v1/pages/${address}`,
+    );
+    return (page.sections.find((section) => section.kind === 'posts')?.posts ?? []).map(
+      (entry) => entry.title,
+    );
+  };
+
+  it('leaves a locked post out for everyone, its team included', async () => {
+    const { who, creatorId, address } = await creator();
+    const staff = await moderator();
+    const kept = await createPost(who, creatorId, post({ title: 'Bleibt' }));
+    const gone = await createPost(
+      who,
+      creatorId,
+      post({ title: 'Gesperrt', body: { free: 'Gemeldeter Text.', locked: '' } }),
+    );
+    await goLive(creatorId);
+    const target = { type: 'post', creatorId, id: gone.id } as const;
+    expect(
+      await db.moderation.lock({ target, reason, actorUserId: staff.id, now: new Date() }),
+    ).toMatchObject({ status: 'done' });
+
+    expect(await titlesOn(ANONYMOUS, address)).toEqual(['Bleibt']);
+    expect(await titlesOn(who, address)).toEqual(['Bleibt']);
+    expect((await fanPosts(who, address)).map((entry) => entry.id)).toEqual([kept.id]);
+    const raw = await send(ANONYMOUS, 'GET', `/v1/pages/${address}/posts?q=Gemeldeter`);
+    expect(raw.statusCode).toBe(200);
+    expect(raw.body).not.toContain('Gemeldeter');
+
+    await db.moderation.unlock({ target, reason, actorUserId: staff.id, now: new Date() });
+    expect(await titlesOn(ANONYMOUS, address)).toEqual(['Gesperrt', 'Bleibt']);
+  });
+
+  it('closes a locked page, or the page of a locked owner, to everyone but its team', async () => {
+    const { who, creatorId, address } = await creator();
+    const staff = await moderator();
+    await createPost(who, creatorId, post({ title: 'Öffentlich' }));
+    await goLive(creatorId);
+    const page = { type: 'page', creatorId, id: creatorId } as const;
+    await db.moderation.lock({ target: page, reason, actorUserId: staff.id, now: new Date() });
+
+    for (const url of [`/v1/pages/${address}`, `/v1/pages/${address}/posts`]) {
+      const response = await send(ANONYMOUS, 'GET', url);
+      expect(response.statusCode).toBe(404);
+      expect(response.body).not.toContain('Mara');
+    }
+    // The team still sees its page; its preview shows what fans see: nothing.
+    expect(await titlesOn(who, address)).toEqual(['Öffentlich']);
+    expect(await fanPosts(who, address)).toEqual([]);
+
+    await db.moderation.unlock({ target: page, reason, actorUserId: staff.id, now: new Date() });
+    expect(await titlesOn(ANONYMOUS, address)).toEqual(['Öffentlich']);
+
+    const owner = await client.creatorMember.findFirstOrThrow({ where: { creatorId } });
+    await db.moderation.lock({
+      target: { type: 'user', id: owner.userId },
+      reason,
+      actorUserId: staff.id,
+      now: new Date(),
+    });
+    expect((await send(ANONYMOUS, 'GET', `/v1/pages/${address}`)).statusCode).toBe(404);
+    // The lock ended the owner's sessions.
+    expect((await send(who, 'GET', `/v1/creators/${creatorId}/page`)).statusCode).toBe(401);
   });
 });

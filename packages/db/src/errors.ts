@@ -19,6 +19,8 @@ export const DB_RULE_CODES = {
   postContent: 'AE015',
   postRule: 'AE016',
   postKindChange: 'AE017',
+  reportChange: 'AE018',
+  lockChange: 'AE019',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;
@@ -33,6 +35,20 @@ export class DbRuleViolation extends Error {
     this.name = 'DbRuleViolation';
     this.rule = rule;
     this.sqlState = sqlState;
+  }
+}
+
+/**
+ * A sign-in of an account the platform moderation locked (A-4). Nothing of
+ * the sign-in is kept; the person learns why from the e-mail of the lock.
+ */
+export class AccountLockedError extends Error {
+  readonly userId: string;
+
+  constructor(userId: string) {
+    super('The account is locked');
+    this.name = 'AccountLockedError';
+    this.userId = userId;
   }
 }
 

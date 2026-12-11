@@ -13,7 +13,7 @@ import {
 import type { Pool } from 'pg';
 import type { Redis } from 'ioredis';
 import type { ApiConfig } from '@aera/config';
-import { DbRuleViolation, TenantScopeError, type Database } from '@aera/db';
+import { AccountLockedError, DbRuleViolation, TenantScopeError, type Database } from '@aera/db';
 import type { Storage } from '@aera/storage';
 import {
   createPlatformAccess,
@@ -31,10 +31,12 @@ import { ApiError, TooManyAttemptsError, errorBody } from './errors.js';
 import type { MediaJobs } from './media-jobs.js';
 import type { PostMailJobs } from './post-mail-jobs.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
+import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { collectionRoutes } from './routes/collections.js';
 import { healthRoutes } from './routes/health.js';
 import { mediaRoutes } from './routes/media.js';
+import { moderationRoutes } from './routes/moderation.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { oauthRoutes } from './routes/oauth.js';
 import { offerRoutes } from './routes/offers.js';
@@ -45,6 +47,7 @@ import { guardianConsentRoutes } from './routes/guardian-consent.js';
 import { launchRoutes } from './routes/launch.js';
 import { studioRoutes } from './routes/studio.js';
 import { secondFactorRoutes } from './routes/second-factor.js';
+import { installStaffCheck } from './staff.js';
 import { requireRouteDeclarations } from './tenancy.js';
 
 declare module 'fastify' {
@@ -159,6 +162,7 @@ export async function buildApp({
   await app.register(helmet);
   await app.register(cookie);
   const sessions = installSessions(app, { config, db, now });
+  installStaffCheck(app);
 
   await app.register(rateLimit, {
     global: true,
@@ -208,6 +212,11 @@ export async function buildApp({
         .header('retry-after', String(error.retryAfterSeconds))
         .send(errorBody(error.code, error.message, request.id));
     }
+    if (error instanceof AccountLockedError) {
+      return reply
+        .code(403)
+        .send(errorBody('account_locked', 'This account is locked', request.id));
+    }
     if (error instanceof DbRuleViolation) {
       request.log.error({ err: error, rule: error.rule }, 'database rule violation');
       return reply.code(500).send(errorBody('internal_error', 'Something went wrong', request.id));
@@ -256,6 +265,8 @@ export async function buildApp({
   await app.register(collectionRoutes, { config, db, now });
   await app.register(notificationRoutes, { config, db });
   await app.register(studioRoutes, { config, db, now });
+  await app.register(moderationRoutes, { config, db, limiter, now });
+  await app.register(adminRoutes, { config, db, emails, storage, now });
 
   app.get(
     '/v1/openapi.json',

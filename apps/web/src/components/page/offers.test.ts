@@ -375,6 +375,7 @@ describe('a product as stored', () => {
     ],
     files: [{ id: 'f1', fileName: 'kit.zip', byteSize: 10, status: 'processing' }],
     licenseKeys: ['K-1', 'K-2'],
+    lockedAt: null,
   };
 
   it('fills the dialog with what is stored', () => {

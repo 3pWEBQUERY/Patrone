@@ -282,17 +282,29 @@ describe('routes without a sign-in declaration', () => {
     expect(() =>
       app.get(
         '/v1/admin/weak',
-        { config: { tenancy: { kind: 'platform' }, auth: 'signed_in' } },
+        { config: { tenancy: { kind: 'platform', may: 'moderate' }, auth: 'signed_in' } },
         async () => 'x',
       ),
     ).toThrow(/serves platform staff without a second factor/);
     expect(() =>
       app.get(
         '/v1/admin/strong',
-        { config: { tenancy: { kind: 'platform' }, auth: 'second_factor' } },
+        { config: { tenancy: { kind: 'platform', may: 'moderate' }, auth: 'second_factor' } },
         async () => 'x',
       ),
     ).not.toThrow();
+    expect(() =>
+      app.get(
+        '/v1/admin/anyone',
+        {
+          config: {
+            tenancy: { kind: 'platform', may: 'everything' as 'moderate' },
+            auth: 'second_factor',
+          },
+        },
+        async () => 'x',
+      ),
+    ).toThrow(/serves platform staff without a permission/);
   });
 
   it('take cross-site posts only when public and with a reason', () => {

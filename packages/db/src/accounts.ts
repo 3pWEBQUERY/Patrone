@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { writeAudit } from './audit.js';
-import { isUniqueViolation, translateDbError } from './errors.js';
+import { AccountLockedError, isUniqueViolation, translateDbError } from './errors.js';
 
 /**
  * Accounts and sign-in (PRD F-1, section 12). The only module that reads or
@@ -20,7 +20,9 @@ export interface AccountUser {
   readonly id: string;
   readonly email: string;
   readonly locale: Locale;
-  readonly platformRole: 'admin' | null;
+  readonly platformRole: 'admin' | 'moderator' | null;
+  /** Locked by the platform moderation (A-4): no sign-in and no session. */
+  readonly lockedAt: Date | null;
   readonly createdAt: Date;
 }
 
@@ -64,7 +66,8 @@ export type LinkSignIn =
       readonly sessionId: string;
     }
   | { readonly status: 'other_browser'; readonly email: string }
-  | { readonly status: 'used' | 'expired' | 'unknown' };
+  /** `account_locked`: the moderation locked the account (A-4); nothing is kept. */
+  | { readonly status: 'used' | 'expired' | 'unknown' | 'account_locked' };
 
 export type OAuthSignIn =
   | {
@@ -75,7 +78,7 @@ export type OAuthSignIn =
       readonly linked: boolean;
       readonly sessionId: string;
     }
-  | { readonly status: 'email_missing' | 'email_unverified' };
+  | { readonly status: 'email_missing' | 'email_unverified' | 'account_locked' };
 
 export interface StoredPasskey {
   readonly id: string;
@@ -98,6 +101,24 @@ export interface StoredTotp {
   readonly lastStep: bigint | null;
 }
 
+export interface PlatformRoleChange {
+  readonly email: string;
+  readonly role: 'admin' | 'moderator' | null;
+  readonly reason: string;
+  /** Who ran the command, as the audit log names a service. */
+  readonly operator: string;
+  readonly now: Date;
+}
+
+export type PlatformRoleResult =
+  | {
+      readonly status: 'changed';
+      readonly userId: string;
+      readonly before: 'admin' | 'moderator' | null;
+      readonly endedSessions: number;
+    }
+  | { readonly status: 'unchanged' | 'not_found' };
+
 /** Context written to the audit log with security changes. */
 export interface AuditContext {
   readonly requestId?: string;
@@ -107,6 +128,14 @@ export interface Accounts {
   findUser(id: string): Promise<AccountUser | null>;
   findUserByEmail(email: string): Promise<AccountUser | null>;
   factorsOf(userId: string): Promise<SecondFactors>;
+  /** The providers an account signs in with (support view, A-7). */
+  providersOf(userId: string): Promise<OAuthProvider[]>;
+  /**
+   * Gives or takes the platform role of an account (F-49 proposal 9: from the
+   * command line only). A change ends the account's sessions, so that staff
+   * sign in again with a second factor (F-07), and is written to the audit log.
+   */
+  setPlatformRole(change: PlatformRoleChange): Promise<PlatformRoleResult>;
 
   createSignInLink(link: {
     email: string;
@@ -132,7 +161,10 @@ export interface Accounts {
     now: Date;
     session: NewSession;
   }): Promise<OAuthSignIn>;
-  /** A session after a passkey sign-in; it counts as two factors. */
+  /**
+   * A session after a passkey sign-in; it counts as two factors. Throws
+   * `AccountLockedError` for a locked account.
+   */
   createPasskeySession(input: {
     passkeyId: string;
     counter: bigint;
@@ -178,6 +210,7 @@ const USER_FIELDS = {
   email: true,
   locale: true,
   platformRole: true,
+  lockedAt: true,
   createdAt: true,
 } as const;
 
@@ -185,7 +218,8 @@ interface UserRow {
   id: string;
   email: string;
   locale: string;
-  platformRole: 'admin' | null;
+  platformRole: 'admin' | 'moderator' | null;
+  lockedAt: Date | null;
   createdAt: Date;
 }
 
@@ -195,6 +229,7 @@ function toUser(row: UserRow): AccountUser {
     email: row.email,
     locale: row.locale === 'en' ? 'en' : 'de-CH',
     platformRole: row.platformRole,
+    lockedAt: row.lockedAt,
     createdAt: row.createdAt,
   };
 }
@@ -219,6 +254,39 @@ function toPasskey(row: {
     publicKey: bytes(row.publicKey),
     deviceType: row.deviceType === 'multiDevice' ? 'multiDevice' : 'singleDevice',
   };
+}
+
+/**
+ * Ends every session of an account inside the transaction of a lock (A-4),
+ * so that an unlock does not bring an old session back.
+ */
+export async function revokeAllSessions(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  now: Date,
+): Promise<number> {
+  const result = await tx.session.updateMany({
+    where: { userId, revokedAt: null },
+    data: { revokedAt: now },
+  });
+  return result.count;
+}
+
+/** The refusal of a locked account as the result of a sign-in. */
+async function lockedAsStatus<T>(
+  signIn: Promise<T>,
+): Promise<T | { readonly status: 'account_locked' }> {
+  try {
+    return await signIn;
+  } catch (error) {
+    if (error instanceof AccountLockedError) return { status: 'account_locked' } as const;
+    throw error;
+  }
+}
+
+/** A locked account cannot sign in (A-4); the transaction is rolled back. */
+function refuseLocked(user: UserRow): void {
+  if (user.lockedAt !== null) throw new AccountLockedError(user.id);
 }
 
 const sessionData = (userId: string, method: SignInMethod, session: NewSession, now: Date) => ({
@@ -286,6 +354,41 @@ export function createAccounts(client: PrismaClient): Accounts {
 
     factorsOf,
 
+    async setPlatformRole({ email, role, reason, operator, now }) {
+      return client.$transaction(async (tx) => {
+        const user = await tx.user.findUnique({
+          where: { email: normalizeEmail(email) },
+          select: { id: true, platformRole: true },
+        });
+        if (user === null) return { status: 'not_found' } as const;
+        if (user.platformRole === role) return { status: 'unchanged' } as const;
+        await tx.user.update({ where: { id: user.id }, data: { platformRole: role } });
+        const endedSessions = await revokeAllSessions(tx, user.id, now);
+        await writeAudit(tx, {
+          actor: { kind: 'service', name: operator },
+          action: 'staff.role_set',
+          target: { type: 'user', id: user.id },
+          reason,
+          metadata: { before: user.platformRole, after: role, endedSessions },
+        });
+        return {
+          status: 'changed',
+          userId: user.id,
+          before: user.platformRole,
+          endedSessions,
+        } as const;
+      });
+    },
+
+    async providersOf(userId) {
+      const rows = await client.oAuthIdentity.findMany({
+        where: { userId },
+        select: { provider: true },
+        orderBy: { provider: 'asc' },
+      });
+      return rows.map((row) => row.provider);
+    },
+
     async createSignInLink(link) {
       try {
         return await client.signInLink.create({
@@ -305,87 +408,94 @@ export function createAccounts(client: PrismaClient): Accounts {
     },
 
     async signInWithLink({ tokenHash, browserHash, now, session }) {
-      return signInTransaction(async (tx) => {
-        // One statement decides who uses the link, so two clicks cannot both sign in.
-        const used =
-          browserHash === null
-            ? 0
-            : (
-                await tx.signInLink.updateMany({
-                  where: {
-                    tokenHash: bytes(tokenHash),
-                    browserHash: bytes(browserHash),
-                    usedAt: null,
-                    expiresAt: { gt: now },
-                  },
-                  data: { usedAt: now },
-                })
-              ).count;
-        const link = await tx.signInLink.findUnique({
-          where: { tokenHash: bytes(tokenHash) },
-          select: { email: true, locale: true, usedAt: true, expiresAt: true },
-        });
-        if (link === null) return { status: 'unknown' } as const;
-        if (used === 0) {
-          if (link.usedAt !== null) return { status: 'used' } as const;
-          if (link.expiresAt <= now) return { status: 'expired' } as const;
-          return { status: 'other_browser', email: link.email } as const;
-        }
-        const { user, created } = await userForEmail(
-          tx,
-          link.email,
-          link.locale === 'en' ? 'en' : 'de-CH',
-        );
-        const row = await tx.session.create({
-          data: sessionData(user.id, 'email_link', session, now),
-          select: { id: true },
-        });
-        return { status: 'signed_in', user: toUser(user), created, sessionId: row.id } as const;
-      });
+      return lockedAsStatus(
+        signInTransaction(async (tx) => {
+          // One statement decides who uses the link, so two clicks cannot both sign in.
+          const used =
+            browserHash === null
+              ? 0
+              : (
+                  await tx.signInLink.updateMany({
+                    where: {
+                      tokenHash: bytes(tokenHash),
+                      browserHash: bytes(browserHash),
+                      usedAt: null,
+                      expiresAt: { gt: now },
+                    },
+                    data: { usedAt: now },
+                  })
+                ).count;
+          const link = await tx.signInLink.findUnique({
+            where: { tokenHash: bytes(tokenHash) },
+            select: { email: true, locale: true, usedAt: true, expiresAt: true },
+          });
+          if (link === null) return { status: 'unknown' } as const;
+          if (used === 0) {
+            if (link.usedAt !== null) return { status: 'used' } as const;
+            if (link.expiresAt <= now) return { status: 'expired' } as const;
+            return { status: 'other_browser', email: link.email } as const;
+          }
+          const { user, created } = await userForEmail(
+            tx,
+            link.email,
+            link.locale === 'en' ? 'en' : 'de-CH',
+          );
+          refuseLocked(user);
+          const row = await tx.session.create({
+            data: sessionData(user.id, 'email_link', session, now),
+            select: { id: true },
+          });
+          return { status: 'signed_in', user: toUser(user), created, sessionId: row.id } as const;
+        }),
+      );
     },
 
     async signInWithOAuth({ provider, subject, email, emailVerified, locale, now, session }) {
-      return signInTransaction(async (tx) => {
-        const identity = await tx.oAuthIdentity.findUnique({
-          where: { provider_subject: { provider, subject } },
-          select: { user: { select: USER_FIELDS } },
-        });
-        let user: UserRow;
-        let created = false;
-        let linked = false;
-        if (identity) {
-          user = identity.user;
-        } else {
-          if (email === null || email.trim() === '') return { status: 'email_missing' } as const;
-          // Only an address the provider has confirmed may join an existing account.
-          if (!emailVerified) return { status: 'email_unverified' } as const;
-          const found = await userForEmail(tx, normalizeEmail(email), locale);
-          user = found.user;
-          created = found.created;
-          linked = !found.created;
-          await tx.oAuthIdentity.create({ data: { userId: user.id, provider, subject } });
-          if (linked) {
-            await writeAudit(tx, {
-              actor: { kind: 'user', userId: user.id },
-              action: 'account.oauth_linked',
-              target: { type: 'user', id: user.id },
-              reason: `Anmeldung mit ${provider === 'apple' ? 'Apple' : 'Google'} über die bestätigte E-Mail-Adresse`,
-              metadata: { provider },
-            });
+      return lockedAsStatus(
+        signInTransaction(async (tx) => {
+          const identity = await tx.oAuthIdentity.findUnique({
+            where: { provider_subject: { provider, subject } },
+            select: { user: { select: USER_FIELDS } },
+          });
+          let user: UserRow;
+          let created = false;
+          let linked = false;
+          if (identity) {
+            user = identity.user;
+          } else {
+            if (email === null || email.trim() === '') return { status: 'email_missing' } as const;
+            // Only an address the provider has confirmed may join an existing account.
+            if (!emailVerified) return { status: 'email_unverified' } as const;
+            const found = await userForEmail(tx, normalizeEmail(email), locale);
+            user = found.user;
+            created = found.created;
+            linked = !found.created;
+            await tx.oAuthIdentity.create({ data: { userId: user.id, provider, subject } });
+            if (linked) {
+              await writeAudit(tx, {
+                actor: { kind: 'user', userId: user.id },
+                action: 'account.oauth_linked',
+                target: { type: 'user', id: user.id },
+                reason: `Anmeldung mit ${provider === 'apple' ? 'Apple' : 'Google'} über die bestätigte E-Mail-Adresse`,
+                metadata: { provider },
+              });
+            }
           }
-        }
-        const row = await tx.session.create({
-          data: sessionData(user.id, provider, session, now),
-          select: { id: true },
-        });
-        return {
-          status: 'signed_in',
-          user: toUser(user),
-          created,
-          linked,
-          sessionId: row.id,
-        } as const;
-      });
+          // Thrown inside the transaction, so a new link to the provider is not kept either.
+          refuseLocked(user);
+          const row = await tx.session.create({
+            data: sessionData(user.id, provider, session, now),
+            select: { id: true },
+          });
+          return {
+            status: 'signed_in',
+            user: toUser(user),
+            created,
+            linked,
+            sessionId: row.id,
+          } as const;
+        }),
+      );
     },
 
     async createPasskeySession({ passkeyId, counter, now, session }) {
@@ -396,6 +506,7 @@ export function createAccounts(client: PrismaClient): Accounts {
             data: { counter, lastUsedAt: now },
             select: { user: { select: USER_FIELDS } },
           });
+          refuseLocked(passkey.user);
           const row = await tx.session.create({
             data: sessionData(passkey.user.id, 'passkey', session, now),
             select: { id: true },
@@ -414,6 +525,8 @@ export function createAccounts(client: PrismaClient): Accounts {
           revokedAt: null,
           expiresAt: { gt: now },
           lastSeenAt: { gt: new Date(now.getTime() - idleTimeoutMs) },
+          // A locked account has no session (A-4), whatever its cookie says.
+          user: { lockedAt: null },
         },
         select: {
           id: true,

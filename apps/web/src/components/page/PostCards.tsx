@@ -40,6 +40,7 @@ import {
   type AccessLabel,
   type PostFilter,
 } from './posts';
+import { ReportButton } from './Reporting';
 import styles from './Page.module.css';
 
 /**
@@ -254,6 +255,7 @@ function EditorPostCard({
 }) {
   const t = useTranslations('posts');
   const offersT = useTranslations('offers');
+  const locks = useTranslations('moderation.locks');
   const locale = useLocale();
   const day = useDay();
   const titleId = useId();
@@ -291,6 +293,11 @@ function EditorPostCard({
         <Badge tone={post.status === 'published' ? 'live' : 'draft'}>
           {t(`status.${post.status}`)}
         </Badge>
+        {post.lockedAt !== null && (
+          <Badge tone="warn" icon="lock">
+            {locks('badge')}
+          </Badge>
+        )}
         <AccessBadge label={label} />
         {!open && post.visibility !== 'glass' && (
           <Badge>{t(`visibilityBadge.${post.visibility}`)}</Badge>
@@ -650,6 +657,9 @@ function FanPostCard({
         {post.publishedAt !== null && (
           <time dateTime={post.publishedAt}>{day(post.publishedAt)}</time>
         )}
+        <ReportButton
+          subject={{ type: 'post', id: post.id, name: post.title ?? t('lockedTitle') }}
+        />
       </p>
       <PostText text={text} />
       <FanMedia media={post.media} creatorId={source.creatorId} />

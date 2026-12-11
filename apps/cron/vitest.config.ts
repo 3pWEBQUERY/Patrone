@@ -10,8 +10,9 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      // main.ts only hands process.argv and process.env to runCli.
-      exclude: ['src/main.ts'],
+      // main.ts and staff-main.ts only hand process.argv and process.env to
+      // runCli and runStaffCli.
+      exclude: ['src/main.ts', 'src/staff-main.ts'],
       reporter: ['text-summary', 'json-summary'],
       thresholds: { lines: 90, branches: 90, functions: 90, statements: 90 },
     },

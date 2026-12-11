@@ -1,0 +1,15 @@
+/* The system messages of the platform (A-9): one quiet line each, above everything. */
+.band {
+  display: grid;
+  gap: 2px;
+  padding: 9px clamp(14px, 2.2vw, 28px);
+  background: var(--peach);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.4;
+  text-align: center;
+}
+.band p {
+  overflow-wrap: anywhere;
+}

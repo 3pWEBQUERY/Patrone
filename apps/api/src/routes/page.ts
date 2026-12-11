@@ -341,16 +341,17 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
   // ── The page as fans see it ─────────────────────────────────────────────
 
   /**
-   * The page at an address for this viewer: a live page for anyone, a draft
-   * for its team only (S-1); anyone else finds nothing.
+   * The page at an address for this viewer, as the access check says: a live
+   * page for anyone, a draft or a locked page for its team only (S-1, A-4);
+   * anyone else finds nothing.
    */
   async function pageAt(request: FastifyRequest, address: string) {
     const found = await db.pages.publicationAt(address.toLowerCase());
     if (found === null) throw notFound();
-    const role = await app.access.actsFor(viewerFor(request.viewer), found.creatorId);
-    if (found.publishedAt === null && role === null) throw notFound();
+    const seen = await app.access.pageAccess(viewerFor(request.viewer), found.creatorId);
+    if (!seen.visible) throw notFound();
     const tenant = db.forCreator(found.creatorId);
-    return { tenant, team: role !== null, loaded: await loadPage(tenant, config.currencies) };
+    return { tenant, team: seen.role !== null, loaded: await loadPage(tenant, config.currencies) };
   }
 
   /** Who the posts are shown to: the viewer, or the team's preview. */

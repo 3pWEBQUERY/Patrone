@@ -10,6 +10,7 @@ export {
   type MediaHolder,
   type MediaHolders,
   type MemberQuery,
+  type PageAccess,
   type PreviewAs,
   type Readers,
   type ResolveContext,

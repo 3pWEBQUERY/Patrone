@@ -30,7 +30,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | erledigt; Kurzlinks und UTM blockiert (F-48) |
 | 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | erledigt; Spalten Name und Herkunft der Mitglieder blockiert (F-46, F-48) |
 | 13 | Startseite und Entdeckungs-Feed | – | blockiert (F-01, F-28, F-29) |
-| 14 | Admin und Moderation | **13** | offen |
+| 14 | Admin und Moderation | **13** | erledigt; Meldegründe, Erklärung, Widerspruch und Rückmeldung offen (F-49), automatische Upload-Prüfung blockiert (F-20) |
 | 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | offen |
 | 16 | Video mit adaptivem Streaming | – | blockiert (F-22) |
 | 17 | Eigene Domain mit TLS | **12** | blockiert (F-23) |
@@ -554,7 +554,24 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Nur Admins erreichen `/v1/admin`.
 - **Kriterien:** **13**.
 - **Hängt ab von:** 9; F-20 (nur die automatische Prüfung).
-- **Stand:** offen
+- **Stand:** erledigt am 11.12.2026, Bericht `docs/berichte/14-admin-moderation.md`.
+  - **Gebaut:**
+    - Rollen «Moderation» und «Admin», vergeben nur über die Kommandozeile (`aera-staff`), beide mit zweitem Faktor ab der ersten Anmeldung.
+    - «Melden» unter Beiträgen, Produkten und in der Fusszeile der Seite, als Regelverstoss oder Urheberrecht; nur mit Konto, höchstens einmal je Person und Inhalt.
+    - Warteschlange mit Fristen (24 Stunden, Stichproben 7 Tage, einstellbar), Meldung mit Prüfung des ganzen Inhalts, Stichprobe von Hand.
+    - Inhalt, Seite und Konto sperren, ohne Sperre schliessen und aufheben, immer mit Begründung; die Begründung geht per E-Mail an die betroffene Person. Die Sperre wirkt sofort über `canAccess`, auch für Dateien, Suche und Beitrags-E-Mails; ein gesperrtes Konto meldet sich nicht mehr an.
+    - Hinweis «Von der Moderation gesperrt» und Abzeichen «Gesperrt» in «Mein Bereich»; Gesperrtes lässt sich nur noch löschen.
+    - Support-Ansicht nur lesend, mit Grund und Protokoll; Schalter für neue Creator-Seiten, Uploads und Beitrags-E-Mails; Systemmeldungen als Band auf allen Seiten; Protokoll mit Filtern.
+  - **Neu dazugekommen:**
+    - Tabellen `reports`, `moderation_actions`, `system_messages`, `feature_flags`; Spalte `locked_at` auf Konten, Seiten, Beiträgen und Produkten, änderbar nur zusammen mit einem Entscheid. Rolle `moderator`.
+    - `decideAccess` kennt `locked` und `teamOnly`; `@aera/access` hat `pageAccess`, `review` und `reviewMedia`.
+    - Meldungen sind auf 10 je Konto und Stunde begrenzt (einstellbar), weil weder PRD noch F-49 eine Grenze nennen.
+  - **Anders als geplant:**
+    - Die Moderation ist eine eigene Rolle neben «Admin» (F-49, Vorschlag 9): Sie sieht nur die Warteschlange. Support, Schalter, Systemmeldungen und Protokoll sind Admins vorbehalten, ebenso das Sperren von Konten mit Rolle.
+    - Keine Schalter für Gebührenregeln: Die Gebühren sind offen (F-28).
+    - «Auszahlung anhalten» (A-4) kommt mit den Auszahlungen (Abschnitte 18 und 27).
+    - Die automatische Upload-Prüfung wartet auf F-20; bis dahin Stichproben von Hand.
+  - **Offen daraus:** F-49 (Auswahl der Meldegründe, Erklärung der Berechtigung beim Urheberrecht, Widerspruch, Rückmeldung an Meldende), vor Abschnitt 29 nötig; F-20; F-28 für die Gebührenschalter.
 
 ### 15. Fan-Bereich: Bibliothek, Datenexport, Kontolöschung
 - **Ziel:** Fans finden alles, was sie haben, und behalten die Kontrolle über ihre Daten.

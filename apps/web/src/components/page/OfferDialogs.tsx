@@ -370,6 +370,7 @@ export function ProductDialog({
       title={product === null ? t('productNew') : t('productEdit')}
       save={t('saveProduct')}
       busy={uploads.length > 0}
+      locked={product?.lockedAt != null}
       deletable={product !== null}
       onDelete={onDelete}
       onClosed={onClosed}
@@ -664,6 +665,7 @@ function OfferDialog({
   title,
   save,
   busy = false,
+  locked = false,
   deletable,
   onDelete,
   onClosed,
@@ -675,6 +677,8 @@ function OfferDialog({
   title: string;
   save: string;
   busy?: boolean;
+  /** Locked by the moderation (A-4): it can only be deleted. */
+  locked?: boolean;
   deletable: boolean;
   onDelete: () => void;
   onClosed: () => void;
@@ -682,6 +686,7 @@ function OfferDialog({
 }) {
   const t = useTranslations('offers');
   const common = useTranslations('common');
+  const locks = useTranslations('moderation.locks');
   const general = useGeneralError();
   const problem = editor.problem;
   return (
@@ -689,6 +694,7 @@ function OfferDialog({
       open={editor.open}
       onClose={onClosed}
       title={title}
+      lede={locked ? locks('editBlocked') : undefined}
       closeLabel={common('close')}
       initialFocusRef={nameRef}
       actions={
@@ -696,7 +702,7 @@ function OfferDialog({
           <Button
             type="submit"
             form={editor.formId}
-            disabled={editor.saving || busy}
+            disabled={editor.saving || busy || locked}
             aria-busy={editor.saving || undefined}
           >
             {save}

@@ -1052,6 +1052,38 @@
       "button": "Beitrag ansehen",
       "footer": "Du bekommst diese E-Mail, weil du bei {pageName} auf Aera Mitglied bist oder der Seite folgst.",
       "unsubscribe": "Keine E-Mails mehr von {pageName}"
+    },
+    "moderationNotice": {
+      "subject": {
+        "lock": {
+          "page": "Deine Seite «{name}» ist gesperrt",
+          "post": "Dein Beitrag «{name}» ist gesperrt",
+          "product": "Dein Produkt «{name}» ist gesperrt",
+          "account": "Dein Konto bei Aera ist gesperrt"
+        },
+        "unlock": {
+          "page": "Deine Seite «{name}» ist wieder freigegeben",
+          "post": "Dein Beitrag «{name}» ist wieder freigegeben",
+          "product": "Dein Produkt «{name}» ist wieder freigegeben",
+          "account": "Dein Konto bei Aera ist wieder freigegeben"
+        }
+      },
+      "body": {
+        "lock": {
+          "page": "Die Moderation von Aera hat deine Seite «{name}» gesperrt. Fans finden sie nicht mehr. Du und dein Team seht sie weiterhin in «Mein Bereich».",
+          "post": "Die Moderation von Aera hat deinen Beitrag «{name}» gesperrt. Niemand sieht ihn mehr, auch du nicht. In «Mein Bereich» kannst du ihn löschen.",
+          "product": "Die Moderation von Aera hat dein Produkt «{name}» gesperrt. Es wird nicht mehr angeboten, und niemand lädt seine Dateien mehr herunter. In «Mein Bereich» kannst du es löschen.",
+          "account": "Die Moderation von Aera hat dein Konto gesperrt. Du kannst dich nicht mehr anmelden. Hast du eine Seite, sehen Fans sie nicht mehr."
+        },
+        "unlock": {
+          "page": "Die Moderation von Aera hat die Sperre deiner Seite «{name}» aufgehoben. Fans sehen sie wieder.",
+          "post": "Die Moderation von Aera hat die Sperre deines Beitrags «{name}» aufgehoben. Er ist wieder zu sehen wie vor der Sperre.",
+          "product": "Die Moderation von Aera hat die Sperre deines Produkts «{name}» aufgehoben. Es wird wieder angeboten.",
+          "account": "Die Moderation von Aera hat die Sperre deines Kontos aufgehoben. Du kannst dich wieder anmelden."
+        }
+      },
+      "reason": "Begründung der Moderation",
+      "footer": "Diese E-Mail kommt von Aera, weil die Moderation über dein Konto oder deine Inhalte entschieden hat."
     }
   },
   "auth": {
@@ -1126,6 +1158,9 @@
       "otherBrowserTitle": "Öffne den Link",
       "otherBrowserSecond": "im selben Browser.",
       "otherBrowserText": "Du hast ihn in einem anderen Browser oder auf einem anderen Gerät angefordert. Fordere hier einen neuen an, dann meldest du dich in diesem Browser an.",
+      "lockedTitle": "Dieses Konto",
+      "lockedSecond": "ist gesperrt.",
+      "lockedText": "Den Grund haben wir dir per E-Mail geschickt.",
       "failedTitle": "Das hat",
       "failedSecond": "nicht geklappt.",
       "requestNew": "Neuen Link anfordern",
@@ -1152,12 +1187,15 @@
       "oauth_failed": "Die Anmeldung hat nicht geklappt. Versuche es noch einmal oder melde dich mit einem Link per E-Mail an.",
       "email_missing": "Wir haben keine E-Mail-Adresse erhalten. Melde dich mit einem Link per E-Mail an.",
       "email_unverified": "Deine E-Mail-Adresse ist dort nicht bestätigt. Melde dich mit einem Link per E-Mail an.",
+      "account_locked": "Dieses Konto ist gesperrt. Den Grund haben wir dir per E-Mail geschickt.",
       "passkey_failed": "Der Passkey hat nicht geklappt. Versuche es noch einmal oder melde dich mit einem Link per E-Mail an.",
       "passkey_cancelled": "Die Anfrage für den Passkey wurde abgebrochen. Versuche es noch einmal.",
       "passkey_unsupported": "Dieser Browser kann keine Passkeys verwenden.",
       "code_invalid": "Dieser Code stimmt nicht. Nimm den aktuellen Code aus der App.",
       "network": "Wir erreichen Aera gerade nicht. Prüfe deine Verbindung und versuche es noch einmal.",
-      "unknown": "Das hat nicht geklappt. Versuche es noch einmal."
+      "unknown": "Das hat nicht geklappt. Versuche es noch einmal.",
+      "switched_off": "Aera hat diese Funktion gerade abgeschaltet. Versuch es später wieder.",
+      "locked": "Die Moderation hat das gesperrt. Du kannst es nur noch löschen."
     }
   },
   "account": {
@@ -1291,5 +1329,303 @@
       "brokenSecond": "gilt nicht.",
       "broken": "Vielleicht wurde er nicht ganz kopiert. Melde dich an und wähle unter «Benachrichtigungen», welche E-Mails du bekommst."
     }
+  },
+  "admin": {
+    "metaTitle": "Admin – Aera",
+    "bar": "Admin",
+    "role": {
+      "admin": "Admin",
+      "moderator": "Moderation"
+    },
+    "signedInAs": "Angemeldet als {email}",
+    "loadFailed": "Das hat nicht geladen.",
+    "retry": "Nochmals versuchen",
+    "nav": {
+      "label": "Admin-Bereich",
+      "queue": "Warteschlange",
+      "support": "Support",
+      "switches": "Schalter",
+      "messages": "Systemmeldungen",
+      "audit": "Protokoll",
+      "messagesShort": "System"
+    },
+    "type": {
+      "page": "Seite",
+      "post": "Beitrag",
+      "product": "Produkt",
+      "user": "Konto"
+    },
+    "kind": {
+      "report": "Meldung",
+      "copyright": "Urheberrecht",
+      "spot_check": "Stichprobe"
+    },
+    "status": {
+      "open": "Offen",
+      "locked": "Gesperrt",
+      "dismissed": "Ohne Sperre"
+    },
+    "queue": {
+      "title": "Warteschlange",
+      "filter": "Meldungen",
+      "open": "Offen",
+      "closed": "Erledigt",
+      "spotCheck": "Stichprobe ziehen",
+      "spotCheckDone": "{count, plural, =0 {Keine neuen Uploads zum Prüfen gefunden.} one {# Upload in die Warteschlange gelegt.} other {# Uploads in die Warteschlange gelegt.}}",
+      "count": "{count, plural, one {# Meldung} other {# Meldungen}}",
+      "emptyOpen": "Keine offenen Meldungen. Alles ist bearbeitet.",
+      "emptyClosed": "Noch keine erledigten Meldungen.",
+      "columnKind": "Art",
+      "columnContent": "Inhalt",
+      "columnPage": "Seite",
+      "columnDue": "Frist",
+      "columnClosed": "Erledigt",
+      "gone": "Nicht mehr vorhanden",
+      "overdue": "Überfällig",
+      "more": "Mehr laden"
+    },
+    "report": {
+      "back": "Zurück zur Warteschlange",
+      "received": "Eingegangen",
+      "due": "Frist",
+      "reporter": "Gemeldet von",
+      "spotCheck": "Stichprobe der Moderation",
+      "rightsHolder": "Rechteinhaber",
+      "work": "Werk",
+      "description": "Beschreibung",
+      "closedBy": "Erledigt von",
+      "closedAt": "{email} am {date}",
+      "upload": "Upload",
+      "uploadDeleted": "{name} (gelöscht)",
+      "content": "Inhalt",
+      "visible": "Für Fans sichtbar",
+      "lockedSince": "Gesperrt seit {date}",
+      "pageLockedSince": "Seite gesperrt seit {date}",
+      "ownerLockedSince": "Konto der Seite gesperrt seit {date}",
+      "deleted": "Im Papierkorb",
+      "gone": "Gelöscht",
+      "openPage": "Seite öffnen",
+      "review": "Inhalt prüfen",
+      "reviewNote": "Jede Prüfung steht im Protokoll.",
+      "decide": "Entscheiden",
+      "reason": "Begründung",
+      "reasonHint": "Bei einer Sperre geht die Begründung wörtlich per E-Mail an die betroffene Person.",
+      "unlockHint": "Die betroffene Person erhält die Begründung per E-Mail.",
+      "lock": "Inhalt sperren",
+      "dismiss": "Ohne Sperre schliessen",
+      "unlock": "Sperre aufheben",
+      "lockedToast": "Gesperrt. {notified, select, true {Die betroffene Person ist per E-Mail informiert.} other {Es gab niemanden zu informieren.}}",
+      "unlockedToast": "Sperre aufgehoben. {notified, select, true {Die betroffene Person ist per E-Mail informiert.} other {Es gab niemanden zu informieren.}}",
+      "dismissedToast": "Meldung ohne Sperre geschlossen.",
+      "history": "Verlauf",
+      "noHistory": "Noch keine Entscheide zu diesem Inhalt.",
+      "action": {
+        "lock": "Gesperrt",
+        "unlock": "Sperre aufgehoben",
+        "dismiss": "Ohne Sperre geschlossen"
+      },
+      "actionBy": "{email}, {date}",
+      "title": "{kind, select, spot_check {Stichprobe} copyright {Meldung zum Urheberrecht} other {Meldung}}",
+      "state": "Zustand"
+    },
+    "review": {
+      "title": "Prüfung",
+      "free": "Frei lesbar",
+      "locked": "Für Berechtigte",
+      "link": "Link",
+      "poll": "Antworten",
+      "files": "Uploads",
+      "noFiles": "Keine Uploads.",
+      "open": "Datei öffnen",
+      "openLabel": "{name} öffnen",
+      "tagline": "Kurzbeschreibung",
+      "about": "Über mich",
+      "description": "Beschreibung",
+      "empty": "Leer",
+      "postTitle": "Titel",
+      "name": "Name",
+      "drawn": "Stichprobe"
+    },
+    "support": {
+      "title": "Support",
+      "lede": "Nur lesen. Jede Einsicht steht mit ihrem Grund im Protokoll.",
+      "find": "Konto suchen",
+      "account": "Konto",
+      "accountHint": "E-Mail-Adresse oder ID",
+      "reason": "Grund der Einsicht",
+      "reasonHint": "Zum Beispiel die Anfrage, um die es geht.",
+      "look": "Konto ansehen",
+      "notFound": "Kein Konto mit dieser Adresse oder ID.",
+      "id": "ID",
+      "email": "E-Mail",
+      "language": "Sprache",
+      "since": "Konto seit",
+      "role": "Rolle",
+      "noRole": "Keine",
+      "factors": "Zweiter Faktor",
+      "factorList": "{totp, select, true {{passkeys, plural, =0 {Authenticator-App} one {# Passkey und Authenticator-App} other {# Passkeys und Authenticator-App}}} other {{passkeys, plural, =0 {Keiner} one {# Passkey} other {# Passkeys}}}}",
+      "providers": "Anmeldung mit",
+      "noProviders": "Nur E-Mail-Link",
+      "lockState": "Sperre",
+      "notLocked": "Nicht gesperrt",
+      "lockedSince": "Gesperrt seit {date}",
+      "pages": "Seiten",
+      "noPages": "Keine Seiten.",
+      "draft": "Entwurf",
+      "live": "Veröffentlicht",
+      "history": "Entscheide zum Konto",
+      "noHistory": "Noch keine Entscheide zu diesem Konto.",
+      "lockAccount": "Konto sperren",
+      "unlockAccount": "Sperre aufheben",
+      "lockPage": "Seite sperren",
+      "unlockPage": "Sperre aufheben",
+      "own": "Das ist dein eigenes Konto."
+    },
+    "decision": {
+      "lockUser": "Konto sperren",
+      "unlockUser": "Sperre des Kontos aufheben",
+      "lockPage": "Seite sperren",
+      "unlockPage": "Sperre der Seite aufheben",
+      "lockUserLede": "Die Person wird mit deiner Begründung per E-Mail informiert. Ihre Anmeldungen enden sofort, und Fans sehen ihre Seiten nicht mehr.",
+      "unlockUserLede": "Die Person wird mit deiner Begründung per E-Mail informiert und kann sich wieder anmelden.",
+      "lockPageLede": "Die Person, der die Seite gehört, wird mit deiner Begründung per E-Mail informiert. Fans finden die Seite nicht mehr.",
+      "unlockPageLede": "Die Person, der die Seite gehört, wird mit deiner Begründung per E-Mail informiert. Fans sehen die Seite wieder.",
+      "reason": "Begründung",
+      "confirmLock": "Sperren",
+      "confirmUnlock": "Sperre aufheben"
+    },
+    "switches": {
+      "title": "Schalter",
+      "lede": "Ein Schalter gilt sofort für alle. Abschalten löscht nichts.",
+      "name": {
+        "creator_signup": "Neue Creator-Seiten anlegen",
+        "uploads": "Uploads",
+        "post_mailings": "Beitrags-E-Mails versenden"
+      },
+      "description": {
+        "creator_signup": "Ausgeschaltet kann niemand eine neue Seite eröffnen. Bestehende Seiten laufen weiter.",
+        "uploads": "Ausgeschaltet nimmt Aera keine neuen Dateien an.",
+        "post_mailings": "Ausgeschaltet warten neue Beitrags-E-Mails und gehen raus, sobald der Schalter wieder an ist."
+      },
+      "changedAt": "Geändert am {date}",
+      "turnOff": "«{name}» ausschalten",
+      "turnOn": "«{name}» einschalten",
+      "reason": "Begründung",
+      "reasonHint": "Steht im Protokoll.",
+      "confirmOff": "Ausschalten",
+      "confirmOn": "Einschalten",
+      "changed": "«{name}» ist {enabled, select, true {eingeschaltet} other {ausgeschaltet}}."
+    },
+    "messages": {
+      "title": "Systemmeldungen",
+      "lede": "Ein Band oben auf allen Seiten der Plattform, auch auf Creator-Seiten.",
+      "new": "Neue Systemmeldung",
+      "textDe": "Text Deutsch",
+      "textEn": "Text Englisch",
+      "textHint": "Eine Zeile, höchstens 300 Zeichen.",
+      "startsAt": "Beginn",
+      "startsHint": "Leer: sofort",
+      "endsAt": "Ende",
+      "endsHint": "Leer: bis du sie beendest",
+      "publish": "Systemmeldung veröffentlichen",
+      "published": "Systemmeldung veröffentlicht.",
+      "list": "Alle Systemmeldungen",
+      "empty": "Keine Systemmeldungen.",
+      "state": {
+        "shown": "Wird angezeigt",
+        "planned": "Geplant",
+        "ended": "Beendet"
+      },
+      "period": "{start} bis {end}",
+      "periodOpen": "Ab {start}",
+      "end": "Beenden",
+      "endTitle": "Systemmeldung beenden?",
+      "endLede": "Sie verschwindet sofort von allen Seiten. Eine geplante Meldung wird zurückgezogen.",
+      "ended": "Systemmeldung beendet."
+    },
+    "audit": {
+      "title": "Protokoll",
+      "lede": "Jede Handlung der Moderation und jede Einsicht, neueste zuerst.",
+      "entries": "Einträge",
+      "filterAction": "Aktion",
+      "filterActionHint": "Zum Beispiel moderation.lock",
+      "filterCreator": "Creator-ID",
+      "filterActor": "Person-ID",
+      "apply": "Filtern",
+      "reset": "Filter zurücksetzen",
+      "columnTime": "Zeit",
+      "columnAction": "Aktion",
+      "columnActor": "Wer",
+      "columnTarget": "Ziel",
+      "columnReason": "Begründung",
+      "service": "Dienst {name}",
+      "nobody": "System",
+      "empty": "Keine Einträge.",
+      "more": "Mehr laden"
+    },
+    "errors": {
+      "reason_missing": "Gib eine Begründung an.",
+      "reason_too_long": "Die Begründung ist zu lang (höchstens 2000 Zeichen).",
+      "already_locked": "Das ist schon gesperrt.",
+      "not_locked": "Das ist nicht gesperrt.",
+      "report_mismatch": "Die Meldung ist schon erledigt.",
+      "report_closed": "Die Meldung ist schon erledigt.",
+      "own_account": "Dein eigenes Konto kannst du nicht sperren.",
+      "staff_only": "Das darf nur ein Admin.",
+      "not_found": "Das gibt es nicht mehr.",
+      "text_de_missing": "Gib den deutschen Text ein.",
+      "text_de_too_long": "Der deutsche Text ist zu lang oder hat mehr als eine Zeile.",
+      "text_en_missing": "Gib den englischen Text ein.",
+      "text_en_too_long": "Der englische Text ist zu lang oder hat mehr als eine Zeile.",
+      "ends_before_start": "Das Ende liegt vor dem Beginn.",
+      "ends_in_past": "Das Ende liegt in der Vergangenheit.",
+      "account_missing": "Gib eine E-Mail-Adresse oder ID ein.",
+      "filter": "So kann das Protokoll nicht filtern. Prüfe die Eingabe."
+    }
+  },
+  "moderation": {
+    "report": "Melden",
+    "reportPage": "Seite melden",
+    "title": {
+      "page": "Seite melden",
+      "post": "Beitrag melden",
+      "product": "Produkt melden"
+    },
+    "lede": "Die Moderation von Aera prüft jede Meldung. Was du schreibst, sieht nur sie.",
+    "kind": "Worum geht es?",
+    "kindReport": "Es verstösst gegen die Regeln",
+    "kindCopyright": "Es verletzt mein Urheberrecht",
+    "description": "Was ist das Problem?",
+    "descriptionHint": "Beschreibe so genau wie möglich, was nicht stimmt.",
+    "rightsHolder": "Wem gehören die Rechte?",
+    "rightsHolderHint": "Dein Name oder der Name deiner Firma",
+    "work": "Welches Werk ist betroffen?",
+    "send": "Meldung senden",
+    "sent": "Danke. Die Moderation prüft deine Meldung.",
+    "signIn": "Melde dich an, um etwas zu melden. So kann die Moderation bei Fragen auf dich zukommen.",
+    "signInAction": "Anmelden",
+    "errors": {
+      "description_missing": "Beschreibe, was nicht stimmt.",
+      "description_too_long": "Die Beschreibung ist zu lang (höchstens 2000 Zeichen).",
+      "rights_holder_missing": "Gib an, wem die Rechte gehören.",
+      "rights_holder_too_long": "Der Name ist zu lang (höchstens 200 Zeichen).",
+      "work_missing": "Gib an, welches Werk betroffen ist.",
+      "work_too_long": "Die Angabe zum Werk ist zu lang (höchstens 500 Zeichen).",
+      "already_reported": "Du hast das schon gemeldet. Die Moderation prüft es.",
+      "not_found": "Diesen Inhalt gibt es nicht mehr.",
+      "rate_limited": "Du hast in kurzer Zeit viele Meldungen geschickt. Versuch es später wieder."
+    },
+    "locks": {
+      "heading": "Von der Moderation gesperrt",
+      "page": "Deine Seite ist gesperrt. Fans finden sie nicht mehr; du und dein Team seht sie weiterhin.",
+      "post": "Beitrag «{title}»",
+      "product": "Produkt «{title}»",
+      "since": "Gesperrt seit {date}",
+      "reason": "Begründung: {reason}",
+      "itemsNote": "Gesperrte Beiträge und Produkte sieht niemand mehr. Du kannst sie nicht bearbeiten, nur löschen.",
+      "badge": "Gesperrt",
+      "editBlocked": "Die Moderation hat das gesperrt. Du kannst es nur noch löschen."
+    },
+    "band": "Mitteilung von Aera"
   }
 }

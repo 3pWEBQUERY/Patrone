@@ -62,16 +62,38 @@ export const newPostMail = z.object({
   unsubscribeUrl: link,
 });
 
+/**
+ * A lock or an unlock of the moderation (A-4), told to the person concerned
+ * with the moderation's reason: the owner of the page, or the account.
+ */
+export const moderationNoticeMail = z.object({
+  kind: z.literal('moderation_notice'),
+  to: address,
+  locale: z.enum(locales),
+  action: z.enum(['lock', 'unlock']),
+  concerns: z.discriminatedUnion('type', [
+    z.object({
+      type: z.enum(['page', 'post', 'product']),
+      /** The page's name, the post's title or the product's name. */
+      name: z.string().min(1).max(200),
+    }),
+    z.object({ type: z.literal('account') }),
+  ]),
+  reason: z.string().min(1).max(2000),
+});
+
 export const emailJob = z.discriminatedUnion('kind', [
   signInLinkMail,
   guardianConsentMail,
   newPostMail,
+  moderationNoticeMail,
 ]);
 
 export type EmailJob = z.infer<typeof emailJob>;
 export type SignInLinkMail = z.infer<typeof signInLinkMail>;
 export type GuardianConsentMail = z.infer<typeof guardianConsentMail>;
 export type NewPostMail = z.infer<typeof newPostMail>;
+export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;
 
 /**
  * The e-mails of a post go out from this queue: the worker finds the fans,

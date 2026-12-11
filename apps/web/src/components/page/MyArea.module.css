@@ -620,3 +620,50 @@
     padding: 0 11px;
   }
 }
+
+/* What the moderation has locked (A-4): above the page and the studio. */
+.locks {
+  --pad: clamp(14px, 2.2vw, 28px);
+  /* The edges of the work area below it. */
+  width: min(calc(1280px - 2 * var(--pad)), calc(100% - 2 * var(--pad)));
+  margin: clamp(18px, 2.6vw, 32px) auto 0;
+  padding: 16px 20px;
+  border-radius: var(--corner-l);
+  background: var(--warn-bg);
+}
+.locks h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 650;
+}
+.locks h2 svg {
+  width: 17px;
+  height: 17px;
+}
+.lockItem {
+  display: grid;
+  gap: 2px;
+  padding-top: 10px;
+}
+.lockItem b {
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.lockItem small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.lockItem p {
+  font-size: 14px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lockNote {
+  margin-top: 12px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}

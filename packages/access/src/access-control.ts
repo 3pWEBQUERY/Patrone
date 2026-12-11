@@ -1,7 +1,9 @@
 import {
   ANONYMOUS,
   decideAccess,
+  isPlatformRole,
   newMembersSince,
+  staffMay,
   type MemberSegment,
   type AccessDecision,
   type AccessRule,
@@ -12,6 +14,7 @@ import {
 } from '@aera/domain';
 import {
   isUuid,
+  type ContentRef,
   type Database,
   type Member,
   type MemberCursor,
@@ -68,6 +71,11 @@ export interface ResolvedResource {
    * beyond what the rules open.
    */
   readonly card?: readonly AccessRule[];
+  /**
+   * Locked by the platform moderation (A-4): nobody sees it or its card, the
+   * creator's team included.
+   */
+  readonly locked?: boolean;
 }
 
 export type ResourceResolvers = Partial<Record<ResourceType, ResourceResolver>>;
@@ -120,6 +128,21 @@ export interface MediaHolder {
   readonly id: string;
   /** `card` lets the card's rules count too; without it, only the rules. */
   readonly part?: 'whole' | 'card';
+  /** The resource is locked (A-4): the file is seen by nobody, not even the team. */
+  readonly locked?: boolean;
+}
+
+/**
+ * Whether the viewer finds a creator's page (S-1, A-4): its team always, and
+ * anyone else only while it is live and neither the page nor its owner is
+ * locked by the moderation.
+ */
+export interface PageAccess {
+  readonly visible: boolean;
+  /** The viewer's role in the team; null outside it. */
+  readonly role: CreatorRole | null;
+  /** The page or its owner is locked: gone for everyone but the team. */
+  readonly locked: boolean;
 }
 
 export interface AccessControl {
@@ -215,6 +238,19 @@ export interface AccessControl {
   creatorsOf(
     viewer: Viewer,
   ): Promise<readonly { readonly creatorId: string; readonly role: CreatorRole }[]>;
+  /** Whether the viewer finds the creator's page, and in which role. */
+  pageAccess(viewer: Viewer, creatorId: string): Promise<PageAccess>;
+  /**
+   * Platform staff reviewing content that was reported or acted on (A-3,
+   * A-4), locked or not. Each review is written to the audit log before it
+   * is allowed; anyone else, and any other content, finds nothing.
+   */
+  review(viewer: Viewer, target: ContentRef, requestId?: string): Promise<AccessResult>;
+  /**
+   * The same for an uploaded file: one drawn for a spot check, one of
+   * content under review, or a picture of a page under review.
+   */
+  reviewMedia(viewer: Viewer, file: MediaFileRef, requestId?: string): Promise<AccessResult>;
 }
 
 /** Which members of a creator to list (ST-4). */
@@ -246,6 +282,8 @@ export interface AccessControlDeps {
 }
 
 const NOT_FOUND: AccessResult = Object.freeze({ allowed: false, reason: 'not_found' });
+const LOCKED: AccessResult = Object.freeze({ allowed: false, reason: 'locked' });
+const REVIEW: AccessResult = Object.freeze({ allowed: true, via: 'moderation' });
 
 /** Entitlements someone paid money for; loyalty and manual ones are given. */
 const PAID_SOURCES = ['subscription', 'order', 'gift'] as const;
@@ -255,6 +293,27 @@ const PURCHASE_SOURCES = ['order', 'gift'] as const;
 /** The viewer of the access check for a signed-in person, or anyone. */
 export function viewerFor(signedIn: { readonly user: { readonly id: string } } | null): Viewer {
   return signedIn === null ? ANONYMOUS : { kind: 'user', userId: signedIn.user.id };
+}
+
+/**
+ * Whether the page is gone for everyone but its team (A-4): the page or its
+ * owner is locked. A locked owner has no session either (accounts).
+ */
+async function pageLocked(tenant: TenantDb): Promise<boolean> {
+  const [creator, owner] = await Promise.all([
+    tenant.creator.findUnique({ where: { id: tenant.creatorId }, select: { lockedAt: true } }),
+    tenant.creatorMember.findFirst({
+      where: { role: 'owner' },
+      select: { user: { select: { lockedAt: true } } },
+    }),
+  ]);
+  return (creator?.lockedAt ?? null) !== null || (owner?.user.lockedAt ?? null) !== null;
+}
+
+/** A resource as its page has it: on a locked page, for its team only. */
+function onPage(found: ResolvedResource, pageLocked: boolean, part: 'whole' | 'card') {
+  const rules = part === 'card' ? [...found.rules, ...(found.card ?? [])] : found.rules;
+  return { rules, locked: found.locked === true, teamOnly: pageLocked };
 }
 
 async function roleIn(tenant: TenantDb, userId: string): Promise<CreatorRole | null> {
@@ -349,17 +408,49 @@ export function createAccessControl({
 
     const tenant = db.forCreator(ref.creatorId);
     const at = now();
-    const found = await resolve(tenant, ref.id, { now: at, preview: false });
+    const [found, closed] = await Promise.all([
+      resolve(tenant, ref.id, { now: at, preview: false }),
+      pageLocked(tenant),
+    ]);
     if (!found) return NOT_FOUND;
 
-    const rules = part === 'card' ? [...found.rules, ...(found.card ?? [])] : found.rules;
     const facts = await factsOf(tenant, viewer, ref.type, [ref.id], at);
     return decideAccess({
       viewer,
-      resource: { type: ref.type, id: ref.id, creatorId: ref.creatorId, rules },
+      resource: {
+        type: ref.type,
+        id: ref.id,
+        creatorId: ref.creatorId,
+        ...onPage(found, closed, part),
+      },
       ...facts,
       now: at,
     });
+  }
+
+  /** Whether the viewer is platform staff who may review content (A-3). */
+  async function isModerator(viewer: Viewer): Promise<boolean> {
+    if (viewer.kind !== 'user' || !isUuid(viewer.userId)) return false;
+    const user = await db.accounts.findUser(viewer.userId);
+    if (user === null || user.lockedAt !== null || user.platformRole === null) return false;
+    return isPlatformRole(user.platformRole) && staffMay(user.platformRole, 'moderate');
+  }
+
+  async function recordReview(
+    viewer: Viewer,
+    target: { readonly type: string; readonly id: string; readonly creatorId: string },
+    requestId: string | undefined,
+  ): Promise<AccessResult> {
+    if (viewer.kind !== 'user') return NOT_FOUND;
+    await db.audit({
+      actor: { kind: 'user', userId: viewer.userId },
+      action: 'moderation.content_viewed',
+      target: { type: target.type, id: target.id },
+      creatorId: target.creatorId,
+      reason: 'Sichtung gemeldeter oder gesperrter Inhalte (A-3, A-4)',
+      ...(requestId === undefined ? {} : { requestId }),
+    });
+    return REVIEW;
   }
 
   /** Whether the requester acts for the creator, in any role. */
@@ -377,14 +468,22 @@ export function createAccessControl({
       }
       const tenant = db.forCreator(creatorId);
       const at = now();
-      const found = await resolveAll(tenant, type, ids, { now: at, preview: false });
+      const [found, closed] = await Promise.all([
+        resolveAll(tenant, type, ids, { now: at, preview: false }),
+        pageLocked(tenant),
+      ]);
       if (found.size === 0) return answers;
       const present = [...found.keys()];
       const facts = await factsOf(tenant, viewer, type, present, at);
-      for (const [id, { rules }] of found) {
+      for (const [id, resolved] of found) {
         answers.set(
           id,
-          decideAccess({ viewer, resource: { type, id, creatorId, rules }, ...facts, now: at }),
+          decideAccess({
+            viewer,
+            resource: { type, id, creatorId, ...onPage(resolved, closed, 'whole') },
+            ...facts,
+            now: at,
+          }),
         );
       }
       return answers;
@@ -397,7 +496,10 @@ export function createAccessControl({
       }
       const tenant = db.forCreator(creatorId);
       const at = now();
-      const found = await resolveAll(tenant, type, ids, { now: at, preview: true });
+      const [found, closed] = await Promise.all([
+        resolveAll(tenant, type, ids, { now: at, preview: true }),
+        pageLocked(tenant),
+      ]);
       // A member of the chosen tier, and nothing else: no role in the team.
       const viewer: Viewer = as.kind === 'guest' ? ANONYMOUS : requester;
       const entitlements: EntitlementFact[] =
@@ -415,12 +517,12 @@ export function createAccessControl({
                 revokedAt: null,
               },
             ];
-      for (const [id, { rules }] of found) {
+      for (const [id, resolved] of found) {
         answers.set(
           id,
           decideAccess({
             viewer,
-            resource: { type, id, creatorId, rules },
+            resource: { type, id, creatorId, ...onPage(resolved, closed, 'whole') },
             entitlements,
             creatorRole: null,
             now: at,
@@ -441,7 +543,14 @@ export function createAccessControl({
       });
       if (media === null || media.status !== 'ready') return NOT_FOUND;
 
-      const creatorRole = viewer.kind === 'user' ? await roleIn(tenant, viewer.userId) : null;
+      const [held, closed, creatorRole] = await Promise.all([
+        Promise.all(mediaHolders.map((holders) => holders(tenant, file.mediaId, file.variant))),
+        pageLocked(tenant),
+        viewer.kind === 'user' ? roleIn(tenant, viewer.userId) : Promise.resolve(null),
+      ]);
+      const holders = held.flat();
+      // The file of locked content is seen by nobody, the team included (A-4).
+      if (holders.some((holder) => holder.locked === true)) return LOCKED;
       const own = decideAccess({
         viewer,
         resource: {
@@ -449,21 +558,21 @@ export function createAccessControl({
           id: file.mediaId,
           creatorId: file.creatorId,
           rules: isPublicVariant(media.purpose, file.variant) ? [{ kind: 'public' }] : [],
+          // The pictures of a locked page are for its team only.
+          teamOnly: closed,
         },
         entitlements: [],
         creatorRole,
         now: now(),
       });
       if (own.allowed) return own;
-      for (const holders of mediaHolders) {
-        for (const holder of await holders(tenant, file.mediaId, file.variant)) {
-          const seen = await decideOne(
-            viewer,
-            { creatorId: file.creatorId, type: holder.type, id: holder.id },
-            holder.part ?? 'whole',
-          );
-          if (seen.allowed) return seen;
-        }
+      for (const holder of holders) {
+        const seen = await decideOne(
+          viewer,
+          { creatorId: file.creatorId, type: holder.type, id: holder.id },
+          holder.part ?? 'whole',
+        );
+        if (seen.allowed) return seen;
       }
       return own;
     },
@@ -519,7 +628,10 @@ export function createAccessControl({
       if (!resolve || !isUuid(creatorId) || !isUuid(id) || valid.length === 0) return answers;
       const tenant = db.forCreator(creatorId);
       const at = now();
-      const found = await resolve(tenant, id, { now: at, preview: false });
+      const [found, closed] = await Promise.all([
+        resolve(tenant, id, { now: at, preview: false }),
+        pageLocked(tenant),
+      ]);
       if (found === null) return answers;
       const [entitlements, team] = await Promise.all([
         tenant.entitlement.findMany({
@@ -547,18 +659,22 @@ export function createAccessControl({
         }),
       ]);
       const roles = new Map(team.map((member) => [member.userId, member.role]));
-      const cardRules = [...found.rules, ...(found.card ?? [])];
       for (const userId of valid) {
         const facts = {
           entitlements: entitlements.filter((entitlement) => entitlement.userId === userId),
           creatorRole: roles.get(userId) ?? null,
         };
         const viewer: Viewer = { kind: 'user', userId };
-        const decide = (rules: readonly AccessRule[]) =>
-          decideAccess({ viewer, resource: { type, id, creatorId, rules }, ...facts, now: at });
+        const decide = (part: 'whole' | 'card') =>
+          decideAccess({
+            viewer,
+            resource: { type, id, creatorId, ...onPage(found, closed, part) },
+            ...facts,
+            now: at,
+          });
         answers.set(userId, {
-          whole: decide(found.rules),
-          card: decide(cardRules),
+          whole: decide('whole'),
+          card: decide('card'),
           role: facts.creatorRole,
         });
       }
@@ -615,6 +731,73 @@ export function createAccessControl({
     async creatorsOf(viewer) {
       if (viewer.kind !== 'user' || !isUuid(viewer.userId)) return [];
       return db.onboarding.creatorsOf(viewer.userId);
+    },
+
+    async pageAccess(viewer, creatorId) {
+      const none: PageAccess = { visible: false, role: null, locked: false };
+      if (!isUuid(creatorId)) return none;
+      const tenant = db.forCreator(creatorId);
+      const [page, locked, role] = await Promise.all([
+        tenant.page.findUnique({ where: { creatorId }, select: { publishedAt: true } }),
+        pageLocked(tenant),
+        access.actsFor(viewer, creatorId),
+      ]);
+      if (page === null) return none;
+      if (role !== null) return { visible: true, role, locked };
+      return { visible: page.publishedAt !== null && !locked, role: null, locked };
+    },
+
+    async review(viewer, target, requestId) {
+      if (!isUuid(target.creatorId) || !isUuid(target.id) || !(await isModerator(viewer))) {
+        return NOT_FOUND;
+      }
+      const [state, reviewed] = await Promise.all([
+        db.moderation.stateOf(target),
+        db.moderation.underReview(target),
+      ]);
+      if (!state.exists || !reviewed) return NOT_FOUND;
+      return recordReview(viewer, target, requestId);
+    },
+
+    async reviewMedia(viewer, file, requestId) {
+      if (!isUuid(file.creatorId) || !isUuid(file.mediaId) || !(await isModerator(viewer))) {
+        return NOT_FOUND;
+      }
+      const tenant = db.forCreator(file.creatorId);
+      const media = await tenant.media.findUnique({
+        where: { id: file.mediaId },
+        select: { status: true },
+      });
+      if (media === null || media.status !== 'ready') return NOT_FOUND;
+      const target = { type: 'media', id: file.mediaId, creatorId: file.creatorId };
+      if (await db.moderation.drawnForCheck(file.creatorId, file.mediaId)) {
+        return recordReview(viewer, target, requestId);
+      }
+      const [held, pictureOf] = await Promise.all([
+        Promise.all(mediaHolders.map((holders) => holders(tenant, file.mediaId, file.variant))),
+        tenant.page.findFirst({
+          where: { OR: [{ avatarId: file.mediaId }, { coverId: file.mediaId }] },
+          select: { creatorId: true },
+        }),
+      ]);
+      const contents: ContentRef[] = [
+        ...held
+          .flat()
+          .flatMap((holder) =>
+            holder.type === 'post' || holder.type === 'product'
+              ? [{ type: holder.type, creatorId: file.creatorId, id: holder.id }]
+              : [],
+          ),
+        ...(pictureOf === null
+          ? []
+          : [{ type: 'page' as const, creatorId: file.creatorId, id: file.creatorId }]),
+      ];
+      for (const content of contents) {
+        if (await db.moderation.underReview(content)) {
+          return recordReview(viewer, target, requestId);
+        }
+      }
+      return NOT_FOUND;
     },
   };
   return access;

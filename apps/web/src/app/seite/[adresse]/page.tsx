@@ -7,7 +7,9 @@ import { getSession } from '../../../auth/server';
 import { FanPage, MadeWith } from '../../../components/page/FanPage';
 import { pageUrl } from '../../../components/page/host';
 import { MY_AREA_PATH } from '../../../components/page/model';
+import { SIGN_IN_PATH } from '../../../auth/session';
 import { scriptJson, structuredData } from '../../../components/page/posts';
+import { ReportButton, Reporting } from '../../../components/page/Reporting';
 import { previewOf } from '../../../components/page/seo';
 import styles from '../../../components/page/Page.module.css';
 import { loadPage } from './load';
@@ -53,9 +55,10 @@ export async function generateMetadata({ params }: PublicPageProps): Promise<Met
 }
 
 export default async function PublicPage({ params }: PublicPageProps) {
-  const [page, t, session] = await Promise.all([
+  const [page, t, moderation, session] = await Promise.all([
     load((await params).adresse),
     getTranslations('page'),
+    getTranslations('moderation'),
     getSession(),
   ]);
   const platform = loadPlatformConfig();
@@ -78,12 +81,25 @@ export default async function PublicPage({ params }: PublicPageProps) {
         </p>
       )}
       <main id="main" className={styles.publicWork}>
-        {/* Signed in, a visitor may answer polls; the session covers the page's host. */}
-        <FanPage
-          page={page}
-          foot={<MadeWith home={platform.webOrigin} />}
-          {...(session.signedIn ? { csrfToken: session.csrfToken } : {})}
-        />
+        {/* Signed in, a visitor may answer polls and report; the session covers the page's host. */}
+        <Reporting
+          creatorId={page.creatorId}
+          csrfToken={session.signedIn ? session.csrfToken : null}
+          signInUrl={new URL(SIGN_IN_PATH, platform.webOrigin).href}
+        >
+          <FanPage
+            page={page}
+            foot={
+              <MadeWith home={platform.webOrigin}>
+                <ReportButton
+                  subject={{ type: 'page', id: page.creatorId, name: page.name }}
+                  label={moderation('reportPage')}
+                />
+              </MadeWith>
+            }
+            {...(session.signedIn ? { csrfToken: session.csrfToken } : {})}
+          />
+        </Reporting>
       </main>
     </div>
   );

@@ -37,6 +37,8 @@ export function useGeneralError(): (code: string) => string {
   return (code: string) => {
     if (code === 'network') return t('network');
     if (code === 'rate_limited') return t('rate_limited');
+    if (code === 'switched_off') return t('switched_off');
+    if (code === 'locked') return t('locked');
     return t('unknown');
   };
 }

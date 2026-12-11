@@ -129,12 +129,12 @@ export const secondFactorRoutes: FastifyPluginAsyncZod<SecondFactorDeps> = async
   const limitAccount = (userId: string) =>
     withinLimit(limiter, `2fa:${userId}`, limits.secondFactorAttemptsPerAccountPerHour);
 
-  /** An admin keeps at least one factor (F-07: required from the first sign-in). */
+  /** Platform staff keep at least one factor (F-07: required from the first sign-in). */
   async function guardLastFactor(user: AccountUser): Promise<void> {
-    if (user.platformRole !== 'admin') return;
+    if (user.platformRole === null) return;
     const factors = await db.accounts.factorsOf(user.id);
     if (factors.passkeys + (factors.totp ? 1 : 0) <= 1) {
-      throw new ApiError(409, 'last_factor', 'An admin keeps at least one second factor');
+      throw new ApiError(409, 'last_factor', 'Platform staff keep at least one second factor');
     }
   }
 

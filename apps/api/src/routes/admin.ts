@@ -1,0 +1,966 @@
+import { z } from 'zod';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import type { FastifyRequest } from 'fastify';
+import type { ApiConfig } from '@aera/config';
+import type { ActionSummary, Database, LockRef, QueueItem, TargetState } from '@aera/db';
+import {
+  decisionProblem,
+  isOverdue,
+  isPlatformRole,
+  isPlatformSwitch,
+  LOCK_TARGETS,
+  normalizeModerationText,
+  PLATFORM_SWITCHES,
+  REPORT_KINDS,
+  REPORT_STATUSES,
+  REPORT_TARGETS,
+  reportDueAt,
+  staffMay,
+  systemMessageProblems,
+} from '@aera/domain';
+import { storedVariants } from '@aera/media';
+import { mediaKey, type Storage } from '@aera/storage';
+import { viewerFor } from '@aera/access';
+import type { EmailOutbox } from '../email-outbox.js';
+import { ApiError } from '../errors.js';
+import { notFound } from '../page-view.js';
+import { staffOf } from '../staff.js';
+
+/**
+ * The platform's admin area (PRD A-2 to A-5, A-7, A-9, A-10), for platform
+ * staff with a second factor only (src/staff.ts):
+ *
+ * - Moderation: the queue of reports with their deadlines, a report with
+ *   its history, locks and unlocks of content and accounts with a reason
+ *   that goes to the person concerned, dismissals, spot checks of uploads,
+ *   and a look at reported or locked content through the one access check.
+ * - Administration: the support view of an account (read-only, with a
+ *   reason, logged), the switches, the system messages and the audit log.
+ *
+ * Every action is written to the audit log in its transaction; every look
+ * at an account, a report or content is written there too.
+ */
+
+export interface AdminRouteDeps {
+  config: ApiConfig;
+  db: Database;
+  emails: EmailOutbox;
+  storage: Storage;
+  now: () => Date;
+}
+
+const MODERATE = {
+  auth: 'second_factor',
+  tenancy: { kind: 'platform', may: 'moderate' },
+} as const;
+const ADMINISTER = {
+  auth: 'second_factor',
+  tenancy: { kind: 'platform', may: 'administer' },
+} as const;
+
+const PRIVATE = 'private, no-store';
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
+const conflict = (code: string, message: string) => new ApiError(409, code, message);
+
+// ── Shapes ──────────────────────────────────────────────────────────────
+
+const contentRef = z.object({
+  type: z.enum(REPORT_TARGETS),
+  creatorId: z.uuid(),
+  id: z.uuid(),
+});
+const lockRef = z.discriminatedUnion('type', [
+  contentRef,
+  z.object({ type: z.literal('user'), id: z.uuid() }),
+]);
+
+const contentView = z.object({
+  type: z.enum(REPORT_TARGETS),
+  creatorId: z.string(),
+  id: z.string(),
+});
+const lockView = z.union([contentView, z.object({ type: z.literal('user'), id: z.string() })]);
+const person = z.object({ id: z.string(), email: z.string() });
+
+const queueItemView = z.object({
+  id: z.string(),
+  kind: z.enum(REPORT_KINDS),
+  status: z.enum(REPORT_STATUSES),
+  target: contentView,
+  targetTitle: z.string().nullable(),
+  creatorSlug: z.string(),
+  pageName: z.string().nullable(),
+  description: z.string().nullable(),
+  createdAt: z.date(),
+  dueAt: z.date(),
+  closedAt: z.date().nullable(),
+  /** Open past its deadline. */
+  overdue: z.boolean(),
+});
+
+const stateView = z.object({
+  exists: z.boolean(),
+  deleted: z.boolean(),
+  lockedAt: z.date().nullable(),
+  pageLockedAt: z.date().nullable(),
+  ownerLockedAt: z.date().nullable(),
+});
+
+const actionView = z.object({
+  id: z.string(),
+  kind: z.enum(['lock', 'unlock', 'dismiss']),
+  target: lockView,
+  reason: z.string(),
+  actor: person,
+  reportId: z.string().nullable(),
+  createdAt: z.date(),
+});
+
+const reportView = queueItemView.extend({
+  reporter: person.nullable(),
+  rightsHolder: z.string().nullable(),
+  work: z.string().nullable(),
+  media: z
+    .object({
+      id: z.string(),
+      purpose: z.string(),
+      status: z.string(),
+      contentType: z.string().nullable(),
+      fileName: z.string(),
+      deleted: z.boolean(),
+    })
+    .nullable(),
+  targetState: stateView,
+  closedBy: person.nullable(),
+  history: z.array(actionView),
+});
+
+const reasonBody = z.object({ reason: z.string().max(10_000) });
+
+const fileView = z.object({
+  id: z.string(),
+  purpose: z.string(),
+  fileName: z.string(),
+  contentType: z.string().nullable(),
+  status: z.string(),
+  /** Versions the media link of the review opens. */
+  variants: z.array(z.string()),
+});
+
+const reviewView = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('post'),
+    title: z.string(),
+    kind: z.string(),
+    status: z.string(),
+    publishedAt: z.date().nullable(),
+    freeBody: z.string(),
+    lockedBody: z.string(),
+    linkUrl: z.string().nullable(),
+    pollOptions: z.array(z.string()),
+    files: z.array(fileView),
+    lockedAt: z.date().nullable(),
+  }),
+  z.object({
+    type: z.literal('product'),
+    name: z.string(),
+    description: z.string(),
+    files: z.array(fileView),
+    lockedAt: z.date().nullable(),
+  }),
+  z.object({
+    type: z.literal('page'),
+    name: z.string(),
+    tagline: z.string(),
+    about: z.string(),
+    publishedAt: z.date().nullable(),
+    files: z.array(fileView),
+    lockedAt: z.date().nullable(),
+  }),
+]);
+
+const accountView = z.object({
+  id: z.string(),
+  email: z.string(),
+  locale: z.string(),
+  createdAt: z.date(),
+  platformRole: z.enum(['admin', 'moderator']).nullable(),
+  lockedAt: z.date().nullable(),
+  factors: z.object({ passkeys: z.number().int(), totp: z.boolean() }),
+  providers: z.array(z.enum(['apple', 'google'])),
+  creators: z.array(
+    z.object({
+      creatorId: z.string(),
+      role: z.string(),
+      slug: z.string(),
+      pageName: z.string().nullable(),
+      publishedAt: z.date().nullable(),
+      lockedAt: z.date().nullable(),
+    }),
+  ),
+  history: z.array(actionView),
+});
+
+const switchView = z.object({
+  key: z.enum(PLATFORM_SWITCHES),
+  enabled: z.boolean(),
+  description: z.string(),
+  updatedAt: z.date(),
+});
+
+const systemMessageView = z.object({
+  id: z.string(),
+  textDe: z.string(),
+  textEn: z.string(),
+  startsAt: z.date(),
+  endsAt: z.date().nullable(),
+  createdAt: z.date(),
+});
+
+const auditView = z.object({
+  id: z.string(),
+  occurredAt: z.date(),
+  actorUserId: z.string().nullable(),
+  actorService: z.string().nullable(),
+  actorEmail: z.string().nullable(),
+  action: z.string(),
+  targetType: z.string(),
+  targetId: z.string().nullable(),
+  creatorId: z.string().nullable(),
+  reason: z.string(),
+  metadata: z.unknown(),
+});
+
+// ── Helpers ─────────────────────────────────────────────────────────────
+
+function toQueueView(item: QueueItem, now: Date): z.infer<typeof queueItemView> {
+  return { ...item, overdue: item.status === 'open' && isOverdue(item, now) };
+}
+
+function toActionView(action: ActionSummary): z.infer<typeof actionView> {
+  return { ...action, target: { ...action.target } };
+}
+
+function toStateView(state: TargetState): z.infer<typeof stateView> {
+  return { ...state };
+}
+
+/** The moderation's reason, as stored and sent; refused when empty or too long. */
+function checkedReason(text: string): string {
+  const problem = decisionProblem(text);
+  if (problem === 'reason_missing') {
+    throw unprocessable(problem, 'Give the reason');
+  }
+  if (problem === 'reason_too_long') {
+    throw unprocessable(problem, 'The reason is too long');
+  }
+  return normalizeModerationText(text);
+}
+
+export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
+  app,
+  { config, db, emails, storage, now },
+) => {
+  const deadlines = {
+    reportHours: config.moderation.reportDueHours,
+    spotCheckHours: config.moderation.spotCheckDueHours,
+  };
+  const requestOf = (request: FastifyRequest) => ({ requestId: request.id });
+
+  /** Tells the person concerned of a lock or an unlock, with the reason (A-4). */
+  async function tell(action: 'lock' | 'unlock', target: LockRef, reason: string) {
+    const notice = await db.moderation.noticeOf(target);
+    if (notice === null) return false;
+    // Content whose name is gone cannot be named; the account still learns of it.
+    const concerns =
+      target.type === 'user'
+        ? ({ type: 'account' } as const)
+        : notice.name === null
+          ? null
+          : ({ type: target.type, name: notice.name } as const);
+    if (concerns === null) return false;
+    await emails.send({
+      kind: 'moderation_notice',
+      to: notice.email,
+      locale: notice.locale,
+      action,
+      concerns,
+      reason,
+    });
+    return true;
+  }
+
+  /**
+   * Staff accounts are locked by an admin only, and nobody locks their own:
+   * the moderation must not lock itself out, or around another's check.
+   */
+  async function checkAccountTarget(request: FastifyRequest, target: LockRef) {
+    if (target.type !== 'user') return;
+    const staff = staffOf(request);
+    if (target.id === staff.userId) {
+      throw conflict('own_account', 'Staff cannot lock or unlock their own account');
+    }
+    const user = await db.accounts.findUser(target.id);
+    if (
+      user?.platformRole != null &&
+      isPlatformRole(user.platformRole) &&
+      !staffMay(staff.role, 'administer')
+    ) {
+      throw new ApiError(403, 'staff_only', 'Only an admin locks platform staff');
+    }
+  }
+
+  const lockResultView = z.object({
+    actionId: z.string(),
+    closedReports: z.number().int(),
+    endedSessions: z.number().int(),
+    /** Whether the person concerned was told by e-mail. */
+    notified: z.boolean(),
+  });
+
+  async function changeLock(
+    request: FastifyRequest,
+    kind: 'lock' | 'unlock',
+    target: LockRef,
+    reasonText: string,
+    reportId?: string,
+  ): Promise<z.infer<typeof lockResultView>> {
+    const reason = checkedReason(reasonText);
+    await checkAccountTarget(request, target);
+    const input = {
+      target,
+      reason,
+      actorUserId: staffOf(request).userId,
+      now: now(),
+      ...(reportId === undefined ? {} : { reportId }),
+      ...requestOf(request),
+    };
+    const result =
+      kind === 'lock' ? await db.moderation.lock(input) : await db.moderation.unlock(input);
+    switch (result.status) {
+      case 'not_found':
+        throw notFound();
+      case 'already':
+        throw kind === 'lock'
+          ? conflict('already_locked', 'This is locked already')
+          : conflict('not_locked', 'This is not locked');
+      case 'report_mismatch':
+        throw conflict('report_mismatch', 'The report is closed or names something else');
+      case 'done':
+        return {
+          actionId: result.actionId,
+          closedReports: result.closedReports,
+          endedSessions: result.endedSessions,
+          notified: await tell(kind, target, reason),
+        };
+    }
+  }
+
+  // ── Moderation ──────────────────────────────────────────────────────
+
+  app.get(
+    '/v1/admin/queue',
+    {
+      config: MODERATE,
+      schema: {
+        tags: ['Admin'],
+        summary: 'Open reports by deadline, or closed ones, newest first (A-3)',
+        querystring: z.object({
+          status: z.enum(['open', 'closed']).default('open'),
+          offset: z.coerce.number().int().min(0).max(100_000).default(0),
+          limit: z.coerce.number().int().min(1).max(100).default(50),
+        }),
+        response: {
+          200: z.object({ items: z.array(queueItemView), total: z.number().int() }),
+        },
+      },
+    },
+    async (request, reply) => {
+      const at = now();
+      const { items, total } = await db.moderation.queue(request.query);
+      reply.header('cache-control', PRIVATE);
+      return { items: items.map((item) => toQueueView(item, at)), total };
+    },
+  );
+
+  app.get(
+    '/v1/admin/reports/:reportId',
+    {
+      config: MODERATE,
+      schema: {
+        tags: ['Admin'],
+        summary: 'One report with who sent it, the state of its content and its history',
+        params: z.object({ reportId: z.uuid() }),
+        response: { 200: reportView },
+      },
+    },
+    async (request, reply) => {
+      const report = await db.moderation.reportById(request.params.reportId);
+      if (report === null) throw notFound();
+      await db.audit({
+        actor: { kind: 'user', userId: staffOf(request).userId },
+        action: 'moderation.report_viewed',
+        target: { type: 'report', id: report.id },
+        creatorId: report.target.creatorId,
+        reason: 'Bearbeitung einer Meldung (A-3, A-5)',
+        ...requestOf(request),
+      });
+      reply.header('cache-control', PRIVATE);
+      return {
+        ...toQueueView(report, now()),
+        reporter: report.reporter,
+        rightsHolder: report.rightsHolder,
+        work: report.work,
+        media: report.media,
+        targetState: toStateView(report.targetState),
+        closedBy: report.closedBy,
+        history: report.history.map(toActionView),
+      };
+    },
+  );
+
+  app.get(
+    '/v1/admin/targets',
+    {
+      config: MODERATE,
+      schema: {
+        tags: ['Admin'],
+        summary: 'The state of content or an account and every action on it',
+        querystring: z.object({
+          type: z.enum(LOCK_TARGETS),
+          id: z.uuid(),
+          creatorId: z.uuid().optional(),
+        }),
+        response: { 200: z.object({ state: stateView, history: z.array(actionView) }) },
+      },
+    },
+    async (request, reply) => {
+      const { type, id, creatorId } = request.query;
+      let target: LockRef;
+      if (type === 'user') target = { type, id };
+      else if (creatorId === undefined) throw unprocessable('creator_missing', 'Name the creator');
+      else target = { type, id, creatorId };
+      const [state, history] = await Promise.all([
+        db.moderation.stateOf(target),
+        db.moderation.historyOf(target, 50),
+      ]);
+      if (!state.exists) throw notFound();
+      reply.header('cache-control', PRIVATE);
+      return { state: toStateView(state), history: history.map(toActionView) };
+    },
+  );
+
+  app.post(
+    '/v1/admin/locks',
+    {
+      config: MODERATE,
+      schema: {
+        tags: ['Admin'],
+        summary: 'Locks content or an account and tells the person concerned why (A-4)',
+        body: reasonBody.extend({ target: lockRef, reportId: z.uuid().optional() }),
+        response: { 200: lockResultView },
+      },
+    },
+    async (request) => {
+      const { target, reason, reportId } = request.body;
+      return changeLock(request, 'lock', target, reason, reportId);
+    },
+  );
+
+  app.post(
+    '/v1/admin/unlocks',
+    {
+      config: MODERATE,
+      schema: {
+        tags: ['Admin'],
+        summary: 'Lifts a lock and tells the person concerned why (A-4)',
+        body: reasonBody.extend({ target: lockRef }),
+        response: { 200: lockResultView },
+      },
+    },
+    async (request) => changeLock(request, 'unlock', request.body.target, request.body.reason),
+  );
+
+  app.post(
+    '/v1/admin/reports/:reportId/dismiss',
+    {
+      config: MODERATE,
+      schema: {
+        tags: ['Admin'],
+        summary: 'Closes a report without a lock, with the moderation’s note',
+        params: z.object({ reportId: z.uuid() }),
+        body: reasonBody,
+        response: { 200: z.object({ actionId: z.string() }) },
+      },
+    },
+    async (request) => {
+      const result = await db.moderation.dismiss({
+        reportId: request.params.reportId,
+        reason: checkedReason(request.body.reason),
+        actorUserId: staffOf(request).userId,
+        now: now(),
+        ...requestOf(request),
+      });
+      switch (result.status) {
+        case 'not_found':
+          throw notFound();
+        case 'closed':
+          throw conflict('report_closed', 'The report is closed');
+        case 'done':
+          return { actionId: result.actionId };
+      }
+    },
+  );
+
+  app.post(
+    '/v1/admin/spot-checks',
+    {
+      config: MODERATE,
+      schema: {
+        tags: ['Admin'],
+        summary: 'Draws uploads nobody checked yet into the queue (A-2)',
+        response: { 200: z.object({ drawn: z.number().int() }) },
+      },
+    },
+    async (request) => {
+      const at = now();
+      const { spotCheckSize, spotCheckDays } = config.moderation;
+      const drawn = await db.moderation.drawSpotChecks({
+        now: at,
+        since: new Date(at.getTime() - spotCheckDays * DAY_MS),
+        size: spotCheckSize,
+        dueAt: reportDueAt('spot_check', at, deadlines),
+        actorUserId: staffOf(request).userId,
+        ...requestOf(request),
+      });
+      return { drawn };
+    },
+  );
+
+  // ── The review of content (A-3, A-4) ───────────────────────────────────
+
+  /** The uploads content shows, as the review may open them. */
+  function filesOf(
+    rows: readonly {
+      id: string;
+      purpose: string;
+      fileName: string;
+      contentType: string | null;
+      status: string;
+      variants: unknown;
+    }[],
+  ): z.infer<typeof fileView>[] {
+    return rows.map(({ variants, ...file }) => ({
+      ...file,
+      variants: file.status === 'ready' ? storedVariants.parse(variants).map((v) => v.name) : [],
+    }));
+  }
+
+  const FILE_FIELDS = {
+    id: true,
+    purpose: true,
+    fileName: true,
+    contentType: true,
+    status: true,
+    variants: true,
+  } as const;
+
+  app.get(
+    '/v1/admin/content/:type/:creatorId/:id',
+    {
+      config: MODERATE,
+      schema: {
+        tags: ['Admin'],
+        summary: 'Reported or locked content as it is, for the moderation; each look is logged',
+        params: contentRef,
+        response: { 200: reviewView },
+      },
+    },
+    async (request, reply) => {
+      const target = request.params;
+      const seen = await app.access.review(viewerFor(request.viewer), target, request.id);
+      if (!seen.allowed) throw notFound();
+      const tenant = db.forCreator(target.creatorId);
+      reply.header('cache-control', PRIVATE);
+      switch (target.type) {
+        case 'post': {
+          const post = await tenant.post.findUnique({
+            where: { id: target.id },
+            select: {
+              title: true,
+              kind: true,
+              status: true,
+              publishedAt: true,
+              freeBody: true,
+              lockedBody: true,
+              linkUrl: true,
+              lockedAt: true,
+              pollOptions: { orderBy: { position: 'asc' }, select: { label: true } },
+              media: { orderBy: { position: 'asc' }, select: { media: { select: FILE_FIELDS } } },
+            },
+          });
+          if (post === null) throw notFound();
+          const { pollOptions, media, ...rest } = post;
+          return {
+            type: 'post' as const,
+            ...rest,
+            pollOptions: pollOptions.map((option) => option.label),
+            files: filesOf(media.map((link) => link.media)),
+          };
+        }
+        case 'product': {
+          const product = await tenant.product.findUnique({
+            where: { id: target.id },
+            select: {
+              name: true,
+              description: true,
+              lockedAt: true,
+              files: { orderBy: { position: 'asc' }, select: { media: { select: FILE_FIELDS } } },
+            },
+          });
+          if (product === null) throw notFound();
+          const { files, ...rest } = product;
+          return {
+            type: 'product' as const,
+            ...rest,
+            files: filesOf(files.map((link) => link.media)),
+          };
+        }
+        case 'page': {
+          const [page, creator] = await Promise.all([
+            tenant.page.findUnique({
+              where: { creatorId: target.creatorId },
+              select: {
+                name: true,
+                tagline: true,
+                about: true,
+                publishedAt: true,
+                avatar: { select: FILE_FIELDS },
+                cover: { select: FILE_FIELDS },
+              },
+            }),
+            tenant.creator.findUnique({
+              where: { id: target.creatorId },
+              select: { lockedAt: true },
+            }),
+          ]);
+          if (page === null) throw notFound();
+          const { avatar, cover, ...rest } = page;
+          return {
+            type: 'page' as const,
+            ...rest,
+            files: filesOf([avatar, cover].filter((file) => file !== null)),
+            lockedAt: creator?.lockedAt ?? null,
+          };
+        }
+      }
+    },
+  );
+
+  app.get(
+    '/v1/admin/media/:creatorId/:mediaId/:variant',
+    {
+      config: MODERATE,
+      schema: {
+        tags: ['Admin'],
+        summary: 'Opens an upload of reported, locked or drawn content for the moderation',
+        params: z.object({
+          creatorId: z.uuid(),
+          mediaId: z.uuid(),
+          variant: z.string().regex(/^[a-z0-9][a-z0-9-]{0,31}$/),
+        }),
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, mediaId, variant } = request.params;
+      const file = { creatorId, mediaId, variant };
+      const seen = await app.access.reviewMedia(viewerFor(request.viewer), file, request.id);
+      if (!seen.allowed) throw notFound();
+      const media = await db.forCreator(creatorId).media.findUnique({
+        where: { id: mediaId },
+        select: { fileName: true, variants: true },
+      });
+      const stored = storedVariants.parse(media?.variants ?? []).find((v) => v.name === variant);
+      if (media === null || stored === undefined) throw notFound();
+      const link = await storage.signDownload({
+        key: mediaKey(creatorId, mediaId, variant),
+        expiresInSeconds: config.signedUrlTtlSeconds,
+        contentType: stored.contentType,
+        // Never shown inside the admin area: a file of a stranger opens apart.
+        disposition: 'attachment',
+        fileName: media.fileName,
+        signedAt: now(),
+      });
+      return reply
+        .code(302)
+        .header('location', link.url)
+        .header('cache-control', PRIVATE)
+        .header('referrer-policy', 'no-referrer')
+        .send();
+    },
+  );
+
+  // ── Administration ─────────────────────────────────────────────────────
+
+  app.post(
+    '/v1/admin/accounts/lookup',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary: 'The support view of one account, read-only; each look is logged with its reason',
+        body: reasonBody.extend({ account: z.string().trim().min(1).max(254) }),
+        response: { 200: accountView },
+      },
+    },
+    async (request, reply) => {
+      const reason = checkedReason(request.body.reason);
+      const { account } = request.body;
+      const asId = z.uuid().safeParse(account);
+      const user = asId.success
+        ? await db.accounts.findUser(asId.data)
+        : await db.accounts.findUserByEmail(account.toLowerCase());
+      await db.audit({
+        actor: { kind: 'user', userId: staffOf(request).userId },
+        action: 'support.account_viewed',
+        target: user === null ? { type: 'user' } : { type: 'user', id: user.id },
+        reason,
+        ...requestOf(request),
+        metadata: { found: user !== null },
+      });
+      if (user === null) throw notFound();
+      const [factors, providers, memberships, history] = await Promise.all([
+        db.accounts.factorsOf(user.id),
+        db.accounts.providersOf(user.id),
+        db.onboarding.creatorsOf(user.id),
+        db.moderation.historyOf({ type: 'user', id: user.id }, 50),
+      ]);
+      const creators = await Promise.all(
+        memberships.map(async ({ creatorId, role }) => {
+          const tenant = db.forCreator(creatorId);
+          const [creator, page] = await Promise.all([
+            tenant.creator.findUniqueOrThrow({
+              where: { id: creatorId },
+              select: { slug: true, lockedAt: true },
+            }),
+            tenant.page.findUnique({
+              where: { creatorId },
+              select: { name: true, publishedAt: true },
+            }),
+          ]);
+          return {
+            creatorId,
+            role,
+            slug: creator.slug,
+            pageName: page?.name ?? null,
+            publishedAt: page?.publishedAt ?? null,
+            lockedAt: creator.lockedAt,
+          };
+        }),
+      );
+      reply.header('cache-control', PRIVATE);
+      return {
+        id: user.id,
+        email: user.email,
+        locale: user.locale,
+        createdAt: user.createdAt,
+        platformRole: user.platformRole,
+        lockedAt: user.lockedAt,
+        factors,
+        providers,
+        creators,
+        history: history.map(toActionView),
+      };
+    },
+  );
+
+  app.get(
+    '/v1/admin/switches',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary: 'The switches of the platform (A-9)',
+        response: { 200: z.object({ switches: z.array(switchView) }) },
+      },
+    },
+    async (_request, reply) => {
+      const rows = await db.featureFlags.list(PLATFORM_SWITCHES);
+      reply.header('cache-control', PRIVATE);
+      return {
+        switches: rows.flatMap(({ key, ...row }) =>
+          isPlatformSwitch(key) ? [{ ...row, key }] : [],
+        ),
+      };
+    },
+  );
+
+  app.put(
+    '/v1/admin/switches/:key',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary: 'Switches a function on or off for everyone, with a reason (A-9)',
+        params: z.object({ key: z.enum(PLATFORM_SWITCHES) }),
+        body: reasonBody.extend({ enabled: z.boolean() }),
+        response: { 200: switchView },
+      },
+    },
+    async (request) => {
+      const { key } = request.params;
+      const reason = checkedReason(request.body.reason);
+      const [current] = await db.featureFlags.list([key]);
+      await db.featureFlags.set({
+        key,
+        enabled: request.body.enabled,
+        description: current?.description ?? key,
+        actorUserId: staffOf(request).userId,
+        reason,
+        ...requestOf(request),
+      });
+      const [changed] = await db.featureFlags.list([key]);
+      if (changed === undefined) throw notFound();
+      return { ...changed, key };
+    },
+  );
+
+  app.get(
+    '/v1/admin/system-messages',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary: 'System messages shown now or later, and the last ended ones (A-9)',
+        response: { 200: z.object({ messages: z.array(systemMessageView) }) },
+      },
+    },
+    async (_request, reply) => {
+      reply.header('cache-control', PRIVATE);
+      return { messages: await db.moderation.systemMessages.list(now(), 20) };
+    },
+  );
+
+  app.post(
+    '/v1/admin/system-messages',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary: 'Puts a band on every page of the platform, in German and English (A-9)',
+        body: z.object({
+          textDe: z.string().max(10_000),
+          textEn: z.string().max(10_000),
+          startsAt: z.coerce.date().optional(),
+          endsAt: z.coerce.date().nullable().default(null),
+        }),
+        response: { 201: systemMessageView },
+      },
+    },
+    async (request, reply) => {
+      const at = now();
+      const input = {
+        textDe: request.body.textDe.trim(),
+        textEn: request.body.textEn.trim(),
+        startsAt: request.body.startsAt ?? at,
+        endsAt: request.body.endsAt,
+      };
+      const problems = systemMessageProblems(input);
+      const [first] = problems;
+      if (first !== undefined) throw unprocessable(first, 'Check the system message');
+      if (input.endsAt !== null && input.endsAt <= at) {
+        throw unprocessable('ends_in_past', 'The end lies in the past');
+      }
+      const created = await db.moderation.systemMessages.create({
+        ...input,
+        actorUserId: staffOf(request).userId,
+        ...requestOf(request),
+      });
+      return reply.code(201).send(created);
+    },
+  );
+
+  app.post(
+    '/v1/admin/system-messages/:messageId/end',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary: 'Ends a system message now; one that has not started is withdrawn',
+        params: z.object({ messageId: z.uuid() }),
+        response: { 204: z.null() },
+      },
+    },
+    async (request, reply) => {
+      const ended = await db.moderation.systemMessages.end({
+        id: request.params.messageId,
+        now: now(),
+        actorUserId: staffOf(request).userId,
+        ...requestOf(request),
+      });
+      if (!ended) throw notFound();
+      return reply.code(204).send(null);
+    },
+  );
+
+  app.get(
+    '/v1/admin/audit',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary: 'The audit log, newest first, page by page (A-10)',
+        querystring: z.object({
+          limit: z.coerce.number().int().min(1).max(200).default(50),
+          beforeAt: z.coerce.date().optional(),
+          beforeId: z.uuid().optional(),
+          action: z
+            .string()
+            .regex(/^[a-z][a-z0-9_.]{0,99}$/)
+            .optional(),
+          creatorId: z.uuid().optional(),
+          actorUserId: z.uuid().optional(),
+        }),
+        response: {
+          200: z.object({
+            entries: z.array(auditView),
+            /** The cursor of the next page, or null at the end. */
+            next: z.object({ beforeAt: z.date(), beforeId: z.string() }).nullable(),
+          }),
+        },
+      },
+    },
+    async (request, reply) => {
+      const { limit, beforeAt, beforeId, action, creatorId, actorUserId } = request.query;
+      if ((beforeAt === undefined) !== (beforeId === undefined)) {
+        throw unprocessable('cursor_invalid', 'Give both parts of the cursor or none');
+      }
+      const rows = await db.moderation.auditLog({
+        limit: limit + 1,
+        ...(beforeAt === undefined || beforeId === undefined
+          ? {}
+          : { before: { occurredAt: beforeAt, id: beforeId } }),
+        ...(action === undefined ? {} : { action }),
+        ...(creatorId === undefined ? {} : { creatorId }),
+        ...(actorUserId === undefined ? {} : { actorUserId }),
+      });
+      const page = rows.slice(0, limit);
+      const last = page.at(-1);
+      reply.header('cache-control', PRIVATE);
+      return {
+        entries: page.map(({ actor, ...row }) => ({
+          ...row,
+          actorUserId: actor.userId,
+          actorService: actor.service,
+        })),
+        next:
+          rows.length > limit && last !== undefined
+            ? { beforeAt: last.occurredAt, beforeId: last.id }
+            : null,
+      };
+    },
+  );
+};

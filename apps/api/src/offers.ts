@@ -77,6 +77,8 @@ export const productEditView = z.object({
     }),
   ),
   licenseKeys: z.array(z.string()),
+  /** Locked by the moderation (A-4): kept for the team, offered to nobody. */
+  lockedAt: z.date().nullable(),
 });
 
 /** One euro in each currency, in millionths, as the bank published it. */
@@ -156,6 +158,7 @@ export async function loadOffers(tenant: TenantDb, currencies: readonly string[]
           },
         },
         licenseKeys: { orderBy: { createdAt: 'asc' }, select: { value: true } },
+        lockedAt: true,
       },
     }),
   ]);
@@ -233,6 +236,7 @@ export async function loadOffers(tenant: TenantDb, currencies: readonly string[]
       prices,
       files,
       licenseKeys,
+      lockedAt: product.lockedAt,
     };
   });
 
@@ -255,7 +259,10 @@ export function ratesFor(
   return { date: rates.date, perEuro };
 }
 
-/** What fans see: the free tier, paid tiers with a price, products with a price. */
+/**
+ * What fans see: the free tier, paid tiers with a price, products with a
+ * price that are not locked.
+ */
 export function fanOffers(loaded: LoadedOffers): {
   tiers: TierFanView[];
   products: ProductFanView[];
@@ -279,7 +286,7 @@ export function fanOffers(loaded: LoadedOffers): {
         : [],
     ),
     products: loaded.products.flatMap((product) =>
-      product.prices.length === 0
+      product.prices.length === 0 || product.lockedAt !== null
         ? []
         : [
             {

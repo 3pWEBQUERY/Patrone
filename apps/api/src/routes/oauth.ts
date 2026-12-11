@@ -43,6 +43,7 @@ export const OAUTH_ERRORS = [
   'oauth_failed',
   'email_missing',
   'email_unverified',
+  'account_locked',
 ] as const;
 export type OAuthError = (typeof OAUTH_ERRORS)[number];
 

@@ -33,7 +33,7 @@ const sessionResponse = z.discriminatedUnion('signedIn', [
       id: z.string(),
       email: z.string(),
       locale: z.enum(locales),
-      admin: z.boolean(),
+      platformRole: z.enum(['admin', 'moderator']).nullable(),
     }),
     session: z.object({ method: signInMethod, secondFactor }),
     factors: z.object({ passkeys: z.number().int(), authenticatorApp: z.boolean() }),
@@ -105,7 +105,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteDeps> = async (app, deps
           id: viewer.user.id,
           email: viewer.user.email,
           locale: viewer.user.locale,
-          admin: viewer.user.platformRole === 'admin',
+          platformRole: viewer.user.platformRole,
         },
         session: { method: viewer.method, secondFactor: viewer.secondFactor },
         factors: { passkeys: viewer.factors.passkeys, authenticatorApp: viewer.factors.totp },
@@ -205,6 +205,8 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteDeps> = async (app, deps
             'link_other_browser',
             'Open the link in the browser that asked for it',
           );
+        case 'account_locked':
+          throw new ApiError(403, 'account_locked', 'This account is locked');
         case 'signed_in':
           break;
       }

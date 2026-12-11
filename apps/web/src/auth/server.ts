@@ -75,6 +75,36 @@ export async function getPublicPage(address: string): Promise<PublicPageView | n
   return (await response.json()) as PublicPageView;
 }
 
+/** A system message of the platform (GET /v1/system-messages). */
+export interface SystemMessage {
+  readonly id: string;
+  readonly textDe: string;
+  readonly textEn: string;
+  readonly endsAt: string | null;
+}
+
+/** The band must never hold a page up: a slow or failing API shows none. */
+const SYSTEM_MESSAGES_TIMEOUT_MS = 1500;
+
+/**
+ * The system messages shown now (A-9), the same for everyone: asked without
+ * the visitor's cookies, at every render: an ended message is gone at once.
+ */
+export async function getSystemMessages(): Promise<readonly SystemMessage[]> {
+  apiOrigin ??= loadPlatformConfig().apiOrigin;
+  try {
+    const response = await fetch(new URL('/v1/system-messages', apiOrigin), {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(SYSTEM_MESSAGES_TIMEOUT_MS),
+    });
+    if (!response.ok) return [];
+    const body = (await response.json()) as { messages?: SystemMessage[] };
+    return body.messages ?? [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * The session of a page behind the sign-in. Without one the browser goes to
  * the sign-in page; with a second factor still to enter, to its confirmation.

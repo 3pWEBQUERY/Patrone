@@ -28,8 +28,13 @@ export const offerResolvers: ResourceResolvers = {
     return tier === null ? null : { rules: [{ kind: 'tiers', tierIds: [tier.id] }] };
   },
   async product(tenant, id) {
-    const product = await tenant.product.findUnique({ where: { id }, select: { id: true } });
-    return product === null ? null : { rules: [{ kind: 'purchase' }] };
+    const product = await tenant.product.findUnique({
+      where: { id },
+      select: { lockedAt: true },
+    });
+    return product === null
+      ? null
+      : { rules: [{ kind: 'purchase' }], locked: product.lockedAt !== null };
   },
 };
 
@@ -37,9 +42,13 @@ export const offerResolvers: ResourceResolvers = {
 export const productFileHolders: MediaHolders = async (tenant, mediaId) => {
   const products = await tenant.product.findMany({
     where: { files: { some: { mediaId } } },
-    select: { id: true },
+    select: { id: true, lockedAt: true },
   });
-  return products.map((product) => ({ type: 'product' as const, id: product.id }));
+  return products.map((product) => ({
+    type: 'product' as const,
+    id: product.id,
+    locked: product.lockedAt !== null,
+  }));
 };
 
 // ── Posts ──────────────────────────────────────────────────────────────
@@ -69,7 +78,7 @@ export const postBatchResolvers: BatchResolvers = {
     const [posts, offers, page] = await Promise.all([
       tenant.post.findMany({
         where: { id: { in: [...ids] } },
-        select: { id: true, status: true, publishAt: true, visibility: true },
+        select: { id: true, status: true, publishAt: true, visibility: true, lockedAt: true },
       }),
       postOffersOf(tenant),
       tenant.page.findUnique({
@@ -92,6 +101,7 @@ export const postBatchResolvers: BatchResolvers = {
               ? rulesInForce(rules.get(post.id) ?? [], offers.paidTierIds, now)
               : [],
           card: cardRules(post, open, now),
+          locked: post.lockedAt !== null,
         },
       ]),
     );
@@ -119,7 +129,7 @@ export const postMediaHolders: MediaHolders = async (tenant, mediaId, variant) =
       select: {
         postId: true,
         locked: true,
-        post: { select: { visibility: true, ...GLASS_SELECT } },
+        post: { select: { visibility: true, lockedAt: true, ...GLASS_SELECT } },
       },
     }),
     tenant.page.findUnique({ where: { creatorId: tenant.creatorId }, select: GLASS_SELECT }),
@@ -131,6 +141,11 @@ export const postMediaHolders: MediaHolders = async (tenant, mediaId, variant) =
       effectiveGlass(pageGlass, glassOfPost(link.post)),
     );
     const onCard = link.locked ? glass.lockedMedia && variant === glass.blur : glass.openMedia;
-    return { type: 'post' as const, id: link.postId, part: onCard ? 'card' : 'whole' };
+    return {
+      type: 'post' as const,
+      id: link.postId,
+      part: onCard ? 'card' : 'whole',
+      locked: link.post.lockedAt !== null,
+    };
   });
 };

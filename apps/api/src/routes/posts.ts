@@ -104,6 +104,11 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
   const team = { auth: 'signed_in', tenancy: { kind: 'creator' } } as const;
   const conflict = (code: string, message: string) => new ApiError(409, code, message);
   const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
+  /**
+   * Locked content stays as the moderation found it, so that lifting the lock
+   * shows it as before (A-4); the team may still delete it.
+   */
+  const lockedByModeration = () => conflict('locked', 'Locked by the moderation');
 
   /** The creator's data, for its team only; anyone else finds nothing. */
   async function teamOf(request: FastifyRequest, creatorId: string): Promise<TenantDb> {
@@ -331,11 +336,13 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
         select: {
           kind: true,
           publishedAt: true,
+          lockedAt: true,
           pollOptions: { orderBy: { position: 'asc' }, select: { label: true } },
           _count: { select: { pollVotes: true } },
         },
       });
       if (stored === null) throw notFound();
+      if (stored.lockedAt !== null) throw lockedByModeration();
       const at = now();
       const post = checkPost(request.body, await saleContext(tenant, creatorId), at);
       // Answers with votes stay as they are: changing them would drop the votes.
@@ -410,9 +417,17 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
       }
       const posts = await tenant.post.findMany({
         where: { id: { in: postIds } },
-        select: { id: true, status: true, publishAt: true, freeBody: true, lockedBody: true },
+        select: {
+          id: true,
+          status: true,
+          publishAt: true,
+          freeBody: true,
+          lockedBody: true,
+          lockedAt: true,
+        },
       });
       if (posts.length !== postIds.length) throw notFound();
+      if (posts.some((post) => post.lockedAt !== null)) throw lockedByModeration();
       const at = now();
       const context = await saleContext(tenant, creatorId);
       const before = await loadPostRules(tenant, postIds);

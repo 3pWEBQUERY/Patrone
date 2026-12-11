@@ -1,0 +1,385 @@
+import {
+  DECISION_MAX_LENGTH,
+  PLATFORM_SWITCHES,
+  SYSTEM_MESSAGE_MAX_LENGTH as SYSTEM_MESSAGE_LIMIT,
+} from '@aera/domain';
+import type { IconName } from '@aera/ui';
+
+/**
+ * The admin area as the web shows it (apps/api/src/routes/admin.ts): the
+ * views the API answers with, the areas each platform role reaches, and the
+ * small rules of its lists. Who may do what is decided by the server; here
+ * it is only shown.
+ */
+
+export type PlatformRole = 'admin' | 'moderator';
+
+export type ContentType = 'page' | 'post' | 'product';
+
+export interface ContentRef {
+  readonly type: ContentType;
+  readonly creatorId: string;
+  /** For a page, the creator's id. */
+  readonly id: string;
+}
+
+export type LockRef = ContentRef | { readonly type: 'user'; readonly id: string };
+
+export type ReportKind = 'report' | 'copyright' | 'spot_check';
+export type ReportStatus = 'open' | 'locked' | 'dismissed';
+
+/** GET /v1/admin/queue */
+export interface QueueItem {
+  readonly id: string;
+  readonly kind: ReportKind;
+  readonly status: ReportStatus;
+  readonly target: ContentRef;
+  /** The post's title, the product's or the page's name; null once it is gone. */
+  readonly targetTitle: string | null;
+  readonly creatorSlug: string;
+  readonly pageName: string | null;
+  readonly description: string | null;
+  readonly createdAt: string;
+  readonly dueAt: string;
+  readonly closedAt: string | null;
+  readonly overdue: boolean;
+}
+
+export interface QueuePage {
+  readonly items: readonly QueueItem[];
+  readonly total: number;
+}
+
+export interface Person {
+  readonly id: string;
+  readonly email: string;
+}
+
+export interface TargetState {
+  readonly exists: boolean;
+  readonly deleted: boolean;
+  readonly lockedAt: string | null;
+  readonly pageLockedAt: string | null;
+  readonly ownerLockedAt: string | null;
+}
+
+export interface ActionView {
+  readonly id: string;
+  readonly kind: 'lock' | 'unlock' | 'dismiss';
+  readonly target: LockRef;
+  readonly reason: string;
+  readonly actor: Person;
+  readonly reportId: string | null;
+  readonly createdAt: string;
+}
+
+/** GET /v1/admin/reports/:id */
+export interface ReportDetail extends QueueItem {
+  readonly reporter: Person | null;
+  readonly rightsHolder: string | null;
+  readonly work: string | null;
+  /** The upload of a spot check. */
+  readonly media: {
+    readonly id: string;
+    readonly purpose: string;
+    readonly status: string;
+    readonly contentType: string | null;
+    readonly fileName: string;
+    readonly deleted: boolean;
+  } | null;
+  readonly targetState: TargetState;
+  readonly closedBy: Person | null;
+  readonly history: readonly ActionView[];
+}
+
+/** POST /v1/admin/locks and /unlocks */
+export interface LockResult {
+  readonly actionId: string;
+  readonly closedReports: number;
+  readonly endedSessions: number;
+  readonly notified: boolean;
+}
+
+export interface ReviewFile {
+  readonly id: string;
+  readonly purpose: string;
+  readonly fileName: string;
+  readonly contentType: string | null;
+  readonly status: string;
+  readonly variants: readonly string[];
+}
+
+/** GET /v1/admin/content/:type/:creatorId/:id */
+export type ReviewView =
+  | {
+      readonly type: 'post';
+      readonly title: string;
+      readonly kind: string;
+      readonly status: string;
+      readonly publishedAt: string | null;
+      readonly freeBody: string;
+      readonly lockedBody: string;
+      readonly linkUrl: string | null;
+      readonly pollOptions: readonly string[];
+      readonly files: readonly ReviewFile[];
+      readonly lockedAt: string | null;
+    }
+  | {
+      readonly type: 'product';
+      readonly name: string;
+      readonly description: string;
+      readonly files: readonly ReviewFile[];
+      readonly lockedAt: string | null;
+    }
+  | {
+      readonly type: 'page';
+      readonly name: string;
+      readonly tagline: string;
+      readonly about: string;
+      readonly publishedAt: string | null;
+      readonly files: readonly ReviewFile[];
+      readonly lockedAt: string | null;
+    };
+
+/** POST /v1/admin/accounts/lookup */
+export interface AccountView {
+  readonly id: string;
+  readonly email: string;
+  readonly locale: string;
+  readonly createdAt: string;
+  readonly platformRole: PlatformRole | null;
+  readonly lockedAt: string | null;
+  readonly factors: { readonly passkeys: number; readonly totp: boolean };
+  readonly providers: readonly ('apple' | 'google')[];
+  readonly creators: readonly {
+    readonly creatorId: string;
+    readonly role: string;
+    readonly slug: string;
+    readonly pageName: string | null;
+    readonly publishedAt: string | null;
+    readonly lockedAt: string | null;
+  }[];
+  readonly history: readonly ActionView[];
+}
+
+export const SWITCHES = PLATFORM_SWITCHES;
+export type SwitchKey = (typeof SWITCHES)[number];
+
+/** GET /v1/admin/switches */
+export interface SwitchView {
+  readonly key: SwitchKey;
+  readonly enabled: boolean;
+  readonly description: string;
+  readonly updatedAt: string;
+}
+
+/** GET /v1/admin/system-messages */
+export interface SystemMessageView {
+  readonly id: string;
+  readonly textDe: string;
+  readonly textEn: string;
+  readonly startsAt: string;
+  readonly endsAt: string | null;
+  readonly createdAt: string;
+}
+
+/** GET /v1/admin/audit */
+export interface AuditEntry {
+  readonly id: string;
+  readonly occurredAt: string;
+  readonly actorUserId: string | null;
+  readonly actorService: string | null;
+  readonly actorEmail: string | null;
+  readonly action: string;
+  readonly targetType: string;
+  readonly targetId: string | null;
+  readonly creatorId: string | null;
+  readonly reason: string;
+  readonly metadata: unknown;
+}
+
+export interface AuditCursor {
+  readonly beforeAt: string;
+  readonly beforeId: string;
+}
+
+export interface AuditPage {
+  readonly entries: readonly AuditEntry[];
+  readonly next: AuditCursor | null;
+}
+
+// ── Where each area lives ──────────────────────────────────────────────
+
+export const ADMIN_AREAS = ['queue', 'support', 'switches', 'messages', 'audit'] as const;
+export type AdminArea = (typeof ADMIN_AREAS)[number];
+
+/** The admin area's start; every other area is a path below it. */
+export const ADMIN_PATH = '/admin';
+
+const SLUGS: Record<AdminArea, string> = {
+  queue: '',
+  support: 'support',
+  switches: 'schalter',
+  messages: 'systemmeldungen',
+  audit: 'protokoll',
+};
+
+export const ADMIN_ICONS: Record<AdminArea, IconName> = {
+  queue: 'doc',
+  support: 'person',
+  switches: 'gear',
+  messages: 'talk',
+  audit: 'file',
+};
+
+/** Moderators moderate; the admin also administers (PRD «Rollen»). */
+export function areasFor(role: PlatformRole): readonly AdminArea[] {
+  return role === 'admin' ? ADMIN_AREAS : ['queue'];
+}
+
+export function adminPath(area: AdminArea): string {
+  const slug = SLUGS[area];
+  return slug === '' ? ADMIN_PATH : `${ADMIN_PATH}/${slug}`;
+}
+
+/** The area of a path below /admin: `[]` is the queue; an unknown or deeper path is null. */
+export function adminAreaOfSlugs(slugs: readonly string[]): AdminArea | null {
+  if (slugs.length === 0) return 'queue';
+  if (slugs.length > 1) return null;
+  return ADMIN_AREAS.find((area) => SLUGS[area] !== '' && SLUGS[area] === slugs[0]) ?? null;
+}
+
+/** API codes the admin explains in its own words; the rest get the general text. */
+export const ADMIN_ERRORS = [
+  'reason_missing',
+  'reason_too_long',
+  'already_locked',
+  'not_locked',
+  'report_mismatch',
+  'report_closed',
+  'own_account',
+  'staff_only',
+  'not_found',
+  'text_de_missing',
+  'text_de_too_long',
+  'text_en_missing',
+  'text_en_too_long',
+  'ends_before_start',
+  'ends_in_past',
+  'account_missing',
+] as const;
+export type AdminError = (typeof ADMIN_ERRORS)[number];
+
+export function isAdminError(code: string): code is AdminError {
+  return (ADMIN_ERRORS as readonly string[]).includes(code);
+}
+
+// ── Small rules of the lists ─────────────────────────────────────────────
+
+/** Reports per page of the queue. */
+export const QUEUE_PAGE_SIZE = 50;
+/** Entries per page of the audit log. */
+export const AUDIT_PAGE_SIZE = 50;
+
+/** The longest reason the API takes. */
+export const REASON_MAX_LENGTH = DECISION_MAX_LENGTH;
+/** The longest line of a system message. */
+export const SYSTEM_MESSAGE_MAX_LENGTH = SYSTEM_MESSAGE_LIMIT;
+
+export function queuePath(status: 'open' | 'closed', offset: number): string {
+  const query = new URLSearchParams({
+    status,
+    offset: String(offset),
+    limit: String(QUEUE_PAGE_SIZE),
+  });
+  return `/v1/admin/queue?${query.toString()}`;
+}
+
+export interface AuditFilter {
+  readonly action: string;
+  readonly creatorId: string;
+  readonly actorUserId: string;
+}
+
+export const NO_AUDIT_FILTER: AuditFilter = { action: '', creatorId: '', actorUserId: '' };
+
+/** Only filters the API can read go along; an empty field filters nothing. */
+export function auditPath(filter: AuditFilter, cursor: AuditCursor | null): string {
+  const query = new URLSearchParams({ limit: String(AUDIT_PAGE_SIZE) });
+  const action = filter.action.trim().toLowerCase();
+  if (action !== '') query.set('action', action);
+  const creatorId = filter.creatorId.trim();
+  if (creatorId !== '') query.set('creatorId', creatorId);
+  const actorUserId = filter.actorUserId.trim();
+  if (actorUserId !== '') query.set('actorUserId', actorUserId);
+  if (cursor !== null) {
+    query.set('beforeAt', cursor.beforeAt);
+    query.set('beforeId', cursor.beforeId);
+  }
+  return `/v1/admin/audit?${query.toString()}`;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Which field of the audit filter the API would refuse, if any. */
+export function auditFilterProblem(filter: AuditFilter): keyof AuditFilter | null {
+  const action = filter.action.trim().toLowerCase();
+  if (action !== '' && !/^[a-z][a-z0-9_.]{0,99}$/.test(action)) return 'action';
+  if (filter.creatorId.trim() !== '' && !UUID.test(filter.creatorId.trim())) return 'creatorId';
+  if (filter.actorUserId.trim() !== '' && !UUID.test(filter.actorUserId.trim())) {
+    return 'actorUserId';
+  }
+  return null;
+}
+
+/** The query parameter that opens a report in the queue. */
+export const REPORT_PARAM = 'meldung';
+
+/** Where a report opens: the queue with the report's id. */
+export function reportPath(reportId: string): string {
+  return `${ADMIN_PATH}?${REPORT_PARAM}=${encodeURIComponent(reportId)}`;
+}
+
+/** The report a query names; anything but one id is none. */
+export function reportIdOf(value: string | readonly string[] | undefined): string | null {
+  return typeof value === 'string' && UUID.test(value) ? value.toLowerCase() : null;
+}
+
+export function contentPath(target: ContentRef): string {
+  return `/v1/admin/content/${target.type}/${target.creatorId}/${target.id}`;
+}
+
+/** Opens an upload of content under review; the API answers with a short-lived link. */
+export function reviewMediaPath(creatorId: string, mediaId: string, variant: string): string {
+  return `/v1/admin/media/${creatorId}/${mediaId}/${encodeURIComponent(variant)}`;
+}
+
+/** The version of an upload the review opens: the original where there is one. */
+export function reviewVariant(file: Pick<ReviewFile, 'variants'>): string | null {
+  if (file.variants.includes('original')) return 'original';
+  return file.variants[0] ?? null;
+}
+
+/** Whether the target of a report is locked, by itself or with its page or owner. */
+export function isLocked(state: TargetState): boolean {
+  return state.lockedAt !== null || state.pageLockedAt !== null || state.ownerLockedAt !== null;
+}
+
+export type MessageState = 'shown' | 'planned' | 'ended';
+
+/** Shown from its start until its end. */
+export function messageState(message: SystemMessageView, now: Date): MessageState {
+  const at = now.getTime();
+  if (message.endsAt !== null && Date.parse(message.endsAt) <= at) return 'ended';
+  return Date.parse(message.startsAt) <= at ? 'shown' : 'planned';
+}
+
+/**
+ * The value of a `datetime-local` field as an instant, in the browser's
+ * time zone; null for an empty or broken value.
+ */
+export function fromLocalInput(value: string): string | null {
+  if (value.trim() === '') return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}

@@ -421,9 +421,13 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
     async (request) => {
       const { creatorId, productId } = request.params;
       const tenant = await teamOf(request, creatorId);
-      if ((await tenant.product.findUnique({ where: { id: productId } })) === null) {
-        throw notFound();
-      }
+      const stored = await tenant.product.findUnique({
+        where: { id: productId },
+        select: { lockedAt: true },
+      });
+      if (stored === null) throw notFound();
+      // Stays as the moderation found it (A-4); deleting it stays possible.
+      if (stored.lockedAt !== null) throw conflict('locked', 'Locked by the moderation');
       const main = await mainCurrency(tenant, creatorId);
       const product = checkProduct(request.body, main, config.currencies);
       await checkFiles(tenant, product.fileIds, productId);

@@ -70,6 +70,7 @@ import type { CollectionBody } from './collections';
 import { CollectionsDialog, type CollectionActions } from './CollectionsDialog';
 import { GlassDialog } from './GlassDialog';
 import { ConsentDialog, LaunchRail, PublishDialog } from './LaunchRail';
+import { LockNotices } from './LockNotices';
 import { editorIn, pageLink, readyToLaunch, withLaunch, type TaskAction } from './launch';
 import { EditorPosts } from './PostCards';
 import {
@@ -1073,6 +1074,12 @@ function Editor({
         </div>
       )}
       <main id="main">
+        {mode !== 'fan' && (
+          <LockNotices
+            creatorId={view.creatorId}
+            version={`${view.posts.posts.length}:${view.products.length}`}
+          />
+        )}
         {mode === 'studio' ? (
           <Studio
             view={view}

@@ -202,6 +202,8 @@ export const postEditView = z.object({
   publishedAt: z.date().nullable(),
   /** The deletion of this tier made it a draft; restoring the tier publishes it again. */
   demotedWithTierId: z.string().nullable(),
+  /** Locked by the moderation (A-4): kept for the team to delete, shown to nobody. */
+  lockedAt: z.date().nullable(),
   access: accessView,
   /** What fans without access find: the post behind the glass, its title, or nothing (M-8). */
   visibility: z.enum(POST_VISIBILITIES),
@@ -377,6 +379,7 @@ const POST_SELECT = {
   publishAt: true,
   publishedAt: true,
   demotedWithTierId: true,
+  lockedAt: true,
   linkUrl: true,
   visibility: true,
   ...GLASS_SELECT,
@@ -475,6 +478,7 @@ function editViewOf(
     publishAt: row.publishAt,
     publishedAt: row.publishedAt,
     demotedWithTierId: row.demotedWithTierId,
+    lockedAt: row.lockedAt,
     access: accessOf(rules),
     visibility: row.visibility,
     glass: glassOfPost(row),
@@ -587,7 +591,9 @@ export interface FanContext {
 }
 
 /** Posts fans can see at `now`: published, or scheduled and due. */
+/** Live posts as fans find them; a locked post is gone for them (A-4). */
 const liveWhere = (now: Date): Prisma.PostWhereInput => ({
+  lockedAt: null,
   OR: [{ status: 'published' }, { status: 'scheduled', publishAt: { lte: now } }],
 });
 
@@ -793,7 +799,7 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
 
   return rows.flatMap((row): PostFanView[] => {
     const decision = decisions.get(row.id);
-    if (decision === undefined || isNotFound(decision) || row.publishedAt === null) return [];
+    if (decision === undefined || isHidden(decision) || row.publishedAt === null) return [];
     const stored = rules.get(row.id) ?? [];
     const inForce = rulesInForce(stored, paidTierIds, now);
     const choice = choiceFromRules(stored);
@@ -899,8 +905,9 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
   });
 }
 
-const isNotFound = (result: AccessResult): boolean =>
-  !result.allowed && result.reason === 'not_found';
+/** A post the access check does not know for this viewer, or locked for everyone. */
+const isHidden = (result: AccessResult): boolean =>
+  !result.allowed && (result.reason === 'not_found' || result.reason === 'locked');
 
 /** How a closed post opens: the tiers in force, following, buying it, or waiting. */
 function unlockOf(

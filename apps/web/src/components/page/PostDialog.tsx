@@ -298,6 +298,9 @@ export function PostDialog({
   const format = useFormatter();
   const general = useGeneralError();
   const saveProblem = useSaveProblem();
+  const locks = useTranslations('moderation.locks');
+  // Locked by the moderation (A-4): it can only be deleted.
+  const locked = post?.lockedAt != null;
   const settings = useSettings(view);
   const { main } = settings;
 
@@ -511,6 +514,7 @@ export function PostDialog({
       open={open}
       onClose={onClosed}
       title={post === null ? t('new') : t('edit')}
+      lede={locked ? locks('editBlocked') : undefined}
       closeLabel={common('close')}
       initialFocusRef={titleRef}
       actions={
@@ -519,7 +523,7 @@ export function PostDialog({
             type="submit"
             form={formId}
             data-intent="publish"
-            disabled={saving || busy}
+            disabled={saving || busy || locked}
             aria-busy={saving || undefined}
           >
             {primary}
@@ -529,7 +533,7 @@ export function PostDialog({
             form={formId}
             variant="line"
             data-intent="draft"
-            disabled={saving || busy}
+            disabled={saving || busy || locked}
           >
             {published ? t('backToDraft') : t('saveDraft')}
           </Button>

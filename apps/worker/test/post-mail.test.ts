@@ -448,6 +448,37 @@ describe('when a mailing runs', () => {
     });
   });
 
+  it('waits while the platform has switched post e-mails off (A-9)', async () => {
+    const w = await world();
+    const { mailingId } = await mailing(w);
+    const admin = await client.user.create({
+      data: { email: `admin-${randomUUID()}@example.test`, platformRole: 'admin' },
+    });
+    const turn = (enabled: boolean, reason: string) =>
+      db.featureFlags.set({
+        key: 'post_mailings',
+        enabled,
+        description: 'Beitrags-E-Mails versenden',
+        actorUserId: admin.id,
+        reason,
+      });
+    const { deps: d, sent } = deps();
+    await turn(false, 'Versand stört.');
+    try {
+      expect(await sendMailing(d, { creatorId: w.creatorId, mailingId })).toEqual({
+        kind: 'switched_off',
+      });
+      expect((await stateOf(w, mailingId)).state).toBe('pending');
+      expect(sent.emails).toEqual([]);
+    } finally {
+      await turn(true, 'Wieder in Ordnung.');
+    }
+    expect(await sendMailing(d, { creatorId: w.creatorId, mailingId })).toEqual({
+      kind: 'sent',
+      recipients: 3,
+    });
+  });
+
   it('sends once: a second run, an unknown mailing and another creator find nothing', async () => {
     const w = await world();
     const other = await world();
