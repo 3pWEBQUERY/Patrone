@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode, Ref } from 'react';
 import styles from './Display.module.css';
 
 export interface DisplayProps extends HTMLAttributes<HTMLHeadingElement> {
@@ -7,6 +7,8 @@ export interface DisplayProps extends HTMLAttributes<HTMLHeadingElement> {
   children: ReactNode;
   /** Optional second line, set in Instrument Serif italic. */
   second?: ReactNode;
+  /** The heading, e.g. to move focus to it when the page's state changes. */
+  ref?: Ref<HTMLHeadingElement>;
 }
 
 /** The large title of the prototypes: narrow sans, second line in serif italic. */

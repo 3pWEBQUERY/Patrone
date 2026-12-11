@@ -1,17 +1,46 @@
 import pg from 'pg';
 import { Redis } from 'ioredis';
 import type { FastifyInstance } from 'fastify';
-import { loadApiConfig, type ApiConfig } from '@aera/config';
+import { loadApiConfig, type ApiConfig, type AuthConfig } from '@aera/config';
 import { createDatabase, type Database } from '@aera/db';
+import type { EmailJob } from '@aera/email/jobs';
 import type { ResourceResolvers } from '../src/access/access-control.js';
 import { buildApp } from '../src/app.js';
+import type { Limiter } from '../src/auth/limiter.js';
+import type { OAuthClients } from '../src/auth/oauth.js';
+import type { EmailOutbox } from '../src/email-outbox.js';
 
 export interface TestApp {
   app: FastifyInstance;
+  config: ApiConfig;
   pool: pg.Pool;
   redis: Redis;
   db: Database;
+  emails: RecordingOutbox;
+  /** The app's Redis key prefix, unique per test app. */
+  keyPrefix: string;
   close: () => Promise<void>;
+}
+
+/** Keeps the e-mails the app would hand to the worker. */
+export interface RecordingOutbox extends EmailOutbox {
+  readonly sent: EmailJob[];
+}
+
+export function recordingOutbox(): RecordingOutbox {
+  const sent: EmailJob[] = [];
+  return {
+    sent,
+    send: async (job) => {
+      sent.push(job);
+    },
+    close: async () => {},
+  };
+}
+
+/** Sign-in settings of the local .env with some values replaced. */
+export function authConfig(overrides: Partial<AuthConfig> = {}): AuthConfig {
+  return { ...loadApiConfig().auth, ...overrides };
 }
 
 export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
@@ -21,25 +50,47 @@ export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
 /** Builds the app against the real Postgres and Redis from docker-compose.yml. */
 export async function createTestApp(
   overrides: Partial<ApiConfig> = {},
-  options: { redis?: Redis; pool?: pg.Pool; db?: Database; resolvers?: ResourceResolvers } = {},
+  options: {
+    redis?: Redis;
+    pool?: pg.Pool;
+    db?: Database;
+    resolvers?: ResourceResolvers;
+    emails?: RecordingOutbox;
+    now?: () => Date;
+    limiter?: Limiter;
+    oauth?: OAuthClients;
+    logStream?: { write(line: string): void };
+  } = {},
 ): Promise<TestApp> {
   const config = testConfig(overrides);
   const pool = options.pool ?? new pg.Pool({ connectionString: config.databaseUrl, max: 2 });
   const redis = options.redis ?? new Redis(config.redisUrl, { maxRetriesPerRequest: 1 });
   // Tests that read or write data pass the database of their test file.
   const db = options.db ?? createDatabase(config.databaseUrl, { maxConnections: 1 });
+  const emails = options.emails ?? recordingOutbox();
+  // Limits count per test app, so parallel test files never share a counter.
+  const keyPrefix = `aera:test:${crypto.randomUUID()}:`;
   const app = await buildApp({
     config,
     pg: pool,
     redis,
     db,
+    emails,
+    keyPrefix,
     ...(options.resolvers ? { resolvers: options.resolvers } : {}),
+    ...(options.now ? { now: options.now } : {}),
+    ...(options.limiter ? { limiter: options.limiter } : {}),
+    ...(options.oauth ? { oauth: options.oauth } : {}),
+    ...(options.logStream ? { logStream: options.logStream } : {}),
   });
   return {
     app,
+    config,
     pool,
     redis,
     db,
+    emails,
+    keyPrefix,
     close: async () => {
       await app.close();
       await Promise.allSettled([

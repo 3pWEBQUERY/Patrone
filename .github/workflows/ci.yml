@@ -58,7 +58,7 @@ jobs:
       - name: Build
         run: pnpm build
 
-      - name: Built API and cron start
+      - name: Built API, cron and worker start
         run: |
           node --env-file=.env apps/api/dist/server.js > /tmp/api.log 2>&1 &
           server=$!
@@ -72,6 +72,16 @@ jobs:
           echo "GET /v1/health -> $status"
           test "$status" = "200" || { cat /tmp/api.log; exit 1; }
           node --env-file=.env apps/cron/dist/main.js trash
+          node --env-file=.env apps/cron/dist/main.js sign-in-records
+          node --env-file=.env apps/worker/dist/main.js > /tmp/worker.log 2>&1 &
+          worker=$!
+          for attempt in $(seq 1 30); do
+            grep -q 'worker started' /tmp/worker.log && break
+            sleep 1
+          done
+          kill -TERM "$worker"
+          wait "$worker" || { cat /tmp/worker.log; exit 1; }
+          grep -q 'worker stopped' /tmp/worker.log || { cat /tmp/worker.log; exit 1; }
 
       - name: Component overview is not served in production
         working-directory: apps/web
@@ -90,6 +100,10 @@ jobs:
       - name: Install browsers for Playwright
         working-directory: apps/web
         run: pnpm exec playwright install --with-deps chromium firefox webkit
+
+      # Chromium resolves *.localhost itself; Firefox and WebKit ask the system.
+      - name: Resolve the platform domain locally
+        run: echo '127.0.0.1 aera.localhost' | sudo tee -a /etc/hosts
 
       - name: End-to-end tests (Chromium, Firefox, WebKit at 390 and 1440 px)
         run: pnpm test:e2e

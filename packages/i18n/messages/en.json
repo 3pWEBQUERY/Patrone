@@ -111,5 +111,194 @@
       "statusPastDue": "Payment due",
       "statusCancelled": "Cancelled"
     }
+  },
+  "email": {
+    "footer": "This email comes from Aera because someone requested something with your address.",
+    "signInLink": {
+      "subject": "Your sign-in link",
+      "preview": "It works once and expires in {minutes} minutes.",
+      "greeting": "Hello",
+      "body": "Use this link to sign in to Aera. It works once and expires in {minutes} minutes.",
+      "button": "Sign in now",
+      "sameBrowser": "Open it in the same browser where you requested it.",
+      "notYou": "Didn’t request a link? Then ignore this email. Nobody can sign in without the link."
+    }
+  },
+  "auth": {
+    "or": "or",
+    "email": "Email",
+    "emailHint": "We'll send you a link to sign in. You don't need a password.",
+    "emailMissing": "Enter your email address.",
+    "emailInvalid": "This address looks incomplete. Example: name@example.com",
+    "sendLink": "Send link",
+    "sent": "We've sent a link to <b>{email}</b>. Open it to continue.",
+    "sentSameBrowser": "Open it in this browser. It is valid for {minutes} minutes.",
+    "otherEmail": "Use another address",
+    "apple": "Continue with Apple",
+    "google": "Continue with Google",
+    "passkey": "Sign in with a passkey",
+    "signOut": "Sign out",
+    "start": {
+      "pageTitle": "Open your studio",
+      "lede": "Sign up and set up your page. In about five minutes you'll see it as a draft.",
+      "progress": "5 steps, about 5 minutes",
+      "stageLabel": "Preview of your page",
+      "stageTitle": "How it works",
+      "introTitle": "Five steps,",
+      "introTitleSecond": "about five minutes.",
+      "steps": {
+        "name": {
+          "title": "Name and address",
+          "text": "This is how people find you."
+        },
+        "types": {
+          "title": "What you do",
+          "text": "Music, streams, writing or all of it."
+        },
+        "areas": {
+          "title": "Areas and features",
+          "text": "You switch on what your page needs."
+        },
+        "look": {
+          "title": "Look",
+          "text": "Profile picture, cover image, your colour."
+        },
+        "offer": {
+          "title": "First offer",
+          "text": "A membership or tips. You can also do this later."
+        }
+      },
+      "introNote": "Payouts and identity checks only come once you want to publish.",
+      "haveAccount": "Already have an account?",
+      "signIn": "Sign in"
+    },
+    "signIn": {
+      "pageTitle": "Sign in",
+      "title": "Sign in",
+      "titleSecond": "again.",
+      "lede": "With a link by email or with your passkey.",
+      "noAccount": "No studio yet?",
+      "start": "Open your studio"
+    },
+    "link": {
+      "pageTitle": "Sign in",
+      "checkingTitle": "One moment,",
+      "checkingSecond": "we're signing you in.",
+      "invalidTitle": "This link",
+      "invalidSecond": "doesn't work.",
+      "invalidText": "Check that you opened the whole link, or ask for a new one.",
+      "usedTitle": "This link",
+      "usedSecond": "has been used.",
+      "usedText": "Each link signs in only once. Ask for a new one.",
+      "expiredTitle": "This link",
+      "expiredSecond": "has expired.",
+      "expiredText": "A link is only valid for a short time. Ask for a new one.",
+      "otherBrowserTitle": "Open the link",
+      "otherBrowserSecond": "in the same browser.",
+      "otherBrowserText": "You asked for it in another browser or on another device. Ask for a new one here, and you'll sign in in this browser.",
+      "failedTitle": "That",
+      "failedSecond": "didn't work.",
+      "requestNew": "Request a new link",
+      "retry": "Try again"
+    },
+    "confirm": {
+      "pageTitle": "Confirm sign-in",
+      "title": "Confirm",
+      "titleSecond": "it's you.",
+      "lede": "Your account is protected by a second factor.",
+      "passkey": "Confirm with a passkey",
+      "code": "Code from the authenticator app",
+      "codeHint": "Six digits. The app shows a new code every 30 seconds.",
+      "codeMissing": "Enter the six digits from the app.",
+      "confirmCode": "Confirm code",
+      "otherAccount": "Sign in with another account"
+    },
+    "errors": {
+      "provider_unavailable": "This sign-in isn't available right now. Sign in with a link by email.",
+      "rate_limited": "Too many attempts in a short time. Wait a few minutes, then try again.",
+      "oauth_expired": "The sign-in took too long. Please try again.",
+      "oauth_other_browser": "The sign-in was started in another browser. Start it again here.",
+      "oauth_cancelled": "You cancelled the sign-in.",
+      "oauth_failed": "The sign-in didn't work. Try again or sign in with a link by email.",
+      "email_missing": "We didn't receive an email address. Sign in with a link by email.",
+      "email_unverified": "Your email address isn't confirmed there. Sign in with a link by email.",
+      "passkey_failed": "The passkey didn't work. Try again or sign in with a link by email.",
+      "passkey_cancelled": "The passkey request was cancelled. Please try again.",
+      "passkey_unsupported": "This browser can't use passkeys.",
+      "code_invalid": "This code isn't right. Use the current code from the app.",
+      "network": "We can't reach Aera right now. Check your connection and try again.",
+      "unknown": "That didn't work. Please try again."
+    }
+  },
+  "account": {
+    "pageTitle": "Security",
+    "title": "Security",
+    "titleSecond": "of your account.",
+    "signedInAs": "Signed in as <b>{email}</b>",
+    "factor": {
+      "title": "Second factor",
+      "not_set_up": "Set up a passkey or an authenticator app. Without a second factor you can't publish or set up payouts later.",
+      "setup_required": "As an admin you need a second factor. Set up a passkey or an authenticator app now.",
+      "confirmed": "Your account is protected. With a passkey you sign in in one step. After a link, Apple or Google we ask for the second factor."
+    },
+    "passkeys": {
+      "title": "Passkeys",
+      "empty": "No passkey yet. With a passkey you sign in with your fingerprint, face or your device's PIN.",
+      "name": "Passkey {number}",
+      "synced": "Synced",
+      "added": "Added on {date}",
+      "used": "Last used on {date}",
+      "neverUsed": "Not used yet",
+      "add": "Add passkey",
+      "addedToast": "Passkey added.",
+      "exists": "This passkey is already saved.",
+      "remove": "Remove",
+      "removeLabel": "Remove {name}",
+      "removeTitle": "Remove passkey?",
+      "removeText": "You will no longer sign in with this passkey.",
+      "removeConfirm": "Remove passkey",
+      "removedToast": "Passkey removed."
+    },
+    "app": {
+      "title": "Authenticator app",
+      "off": "An authenticator app shows a new code every 30 seconds. It confirms your sign-in when you don't have a passkey at hand.",
+      "on": "Set up on {date}.",
+      "setUp": "Set up authenticator app",
+      "scan": "Scan the QR code with your app.",
+      "key": "Or enter this key:",
+      "qr": "QR code for the authenticator app",
+      "code": "Code from the app",
+      "codeHint": "Six digits",
+      "confirm": "Confirm app",
+      "addedToast": "Authenticator app set up.",
+      "remove": "Remove",
+      "removeLabel": "Remove authenticator app",
+      "removeTitle": "Remove authenticator app?",
+      "removeText": "We will no longer ask for its code when you sign in.",
+      "removeConfirm": "Remove app",
+      "removedToast": "Authenticator app removed."
+    },
+    "lastFactor": "As an admin you need at least one second factor. Set up another one first.",
+    "sessions": {
+      "title": "Signed-in devices",
+      "device": "{browser} on {system}",
+      "unknownDevice": "Unknown device",
+      "thisDevice": "This device",
+      "since": "Signed in on {date} with {method}",
+      "seen": "Last active on {date}",
+      "methods": {
+        "email_link": "Link by email",
+        "passkey": "Passkey",
+        "apple": "Apple",
+        "google": "Google"
+      },
+      "end": "Sign out",
+      "endLabel": "Sign out {device}",
+      "endedToast": "Device signed out.",
+      "everywhere": "Sign out on all devices",
+      "everywhereTitle": "Sign out on all devices?",
+      "everywhereText": "You will be signed out everywhere, here too. Then sign in again.",
+      "everywhereConfirm": "Sign out everywhere"
+    }
   }
 }

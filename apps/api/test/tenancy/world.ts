@@ -1,5 +1,6 @@
 import { buildJournal, money } from '@aera/domain';
 import { postJournal, type Database, type PrismaClient } from '@aera/db';
+import { hashToken, newToken } from '../../src/auth/tokens.js';
 
 /**
  * Two creators. A holds data that must never reach an outsider; B is the
@@ -17,8 +18,16 @@ export interface World {
     readonly tierId: string;
     readonly transactionId: string;
     readonly idempotencyKey: string;
+    readonly ownerSessionId: string;
+    readonly ownerPasskeyId: string;
+    /** The passkey's credential id as browsers send it (base64url). */
+    readonly ownerCredentialId: string;
+    /** A sign-in link A's owner asked for and has not used; a secret, not a marker. */
+    readonly pendingLinkToken: string;
   };
-  readonly b: { readonly creatorId: string; readonly ownerId: string };
+  readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
+  /** Signs in during the probes; has no entitlement at A. */
+  readonly outsiderFanEmail: string;
   /** Every value of A that an outsider must never see. */
   readonly markers: readonly string[];
 }
@@ -54,6 +63,49 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     }),
   );
 
+  // A's owner is signed in on one device and has a link waiting in another.
+  const now = new Date();
+  const inTenMinutes = new Date(now.getTime() + 10 * 60 * 1000);
+  const firstLink = newToken();
+  const browser = newToken();
+  await db.accounts.createSignInLink({
+    email: ownerA.email,
+    locale: 'de-CH',
+    tokenHash: hashToken(firstLink),
+    browserHash: hashToken(browser),
+    createdAt: now,
+    expiresAt: inTenMinutes,
+  });
+  const signedIn = await db.accounts.signInWithLink({
+    tokenHash: hashToken(firstLink),
+    browserHash: hashToken(browser),
+    now,
+    session: {
+      tokenHash: hashToken(newToken()),
+      expiresAt: inTenMinutes,
+      userAgent: 'Gerät von A',
+    },
+  });
+  if (signedIn.status !== 'signed_in') throw new Error(`seeding A's session: ${signedIn.status}`);
+  const credentialId = new Uint8Array(32).map(() => Math.floor(Math.random() * 256));
+  const passkey = await db.accounts.addPasskey(ownerA.id, {
+    credentialId,
+    publicKey: new Uint8Array(77).fill(4),
+    counter: 3n,
+    transports: ['internal'],
+    deviceType: 'multiDevice',
+    backedUp: true,
+  });
+  const pendingLinkToken = newToken();
+  await db.accounts.createSignInLink({
+    email: ownerA.email,
+    locale: 'de-CH',
+    tokenHash: hashToken(pendingLinkToken),
+    browserHash: hashToken(newToken()),
+    createdAt: now,
+    expiresAt: inTenMinutes,
+  });
+
   const ownerB = await client.user.create({ data: { email: 'inhaber-b@example.test' } });
   const creatorB = await client.creator.create({
     data: { slug: 'kanal-b', members: { create: { userId: ownerB.id, role: 'owner' } } },
@@ -70,10 +122,14 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     tierId,
     transactionId: posted.journal.id,
     idempotencyKey: posted.journal.idempotencyKey,
+    ownerSessionId: signedIn.sessionId,
+    ownerPasskeyId: passkey.id,
+    ownerCredentialId: Buffer.from(credentialId).toString('base64url'),
   };
   return {
-    a,
-    b: { creatorId: creatorB.id, ownerId: ownerB.id },
+    a: { ...a, pendingLinkToken },
+    b: { creatorId: creatorB.id, ownerId: ownerB.id, ownerEmail: ownerB.email },
+    outsiderFanEmail: 'fan-ohne-zugriff@example.test',
     markers: Object.values(a),
   };
 }

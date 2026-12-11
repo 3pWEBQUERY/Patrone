@@ -54,6 +54,15 @@ export const platformSchema = z.object({
   TRASH_RETENTION_DAYS: positiveInt,
 });
 
+/** An empty variable counts as not set (as `SMTP_USER=` in .env). */
+const optionalText = z.preprocess(
+  (value) => (value === '' ? undefined : value),
+  z.string().min(1).optional(),
+);
+
+/** 32 bytes as 64 hex characters; a secret, never logged. */
+const key256 = z.string().regex(/^[0-9a-f]{64}$/i, 'Expected 64 hex characters (32 bytes)');
+
 export const apiSchema = platformSchema.extend({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   API_HOST: z.string().min(1).default('127.0.0.1'),
@@ -61,16 +70,48 @@ export const apiSchema = platformSchema.extend({
   RATE_LIMIT_PER_MINUTE: positiveInt,
   DATABASE_URL: z.url().refine((url) => url.startsWith('postgres'), 'Expected a postgres URL'),
   REDIS_URL: z.url().refine((url) => url.startsWith('redis'), 'Expected a redis URL'),
+  // Sign-in (PRD F-1, section 12).
+  AUTH_ENCRYPTION_KEY: key256,
+  SIGN_IN_LINK_TTL_MINUTES: positiveInt.max(60),
+  SESSION_MAX_AGE_DAYS: positiveInt.max(365),
+  SESSION_IDLE_TIMEOUT_DAYS: positiveInt.max(365),
+  SIGN_IN_LINKS_PER_ADDRESS_PER_HOUR: positiveInt,
+  AUTH_REQUESTS_PER_IP_PER_HOUR: positiveInt,
+  SECOND_FACTOR_ATTEMPTS_PER_ACCOUNT_PER_HOUR: positiveInt,
+  // Sign-in with Google and Apple (F-24); a provider without values is off.
+  GOOGLE_ISSUER: z.url().default('https://accounts.google.com'),
+  GOOGLE_CLIENT_ID: optionalText,
+  GOOGLE_CLIENT_SECRET: optionalText,
+  APPLE_ISSUER: z.url().default('https://appleid.apple.com'),
+  APPLE_CLIENT_ID: optionalText,
+  APPLE_TEAM_ID: optionalText,
+  APPLE_KEY_ID: optionalText,
+  APPLE_PRIVATE_KEY: optionalText,
 });
 
 export const cronSchema = platformSchema.extend({
   LOG_LEVEL: apiSchema.shape.LOG_LEVEL,
   DATABASE_URL: apiSchema.shape.DATABASE_URL,
+  // Days expired sign-in links and ended sessions are kept (F-35).
+  SIGN_IN_RECORD_RETENTION_DAYS: positiveInt,
+});
+
+export const workerSchema = platformSchema.extend({
+  LOG_LEVEL: apiSchema.shape.LOG_LEVEL,
+  REDIS_URL: apiSchema.shape.REDIS_URL,
+  // Outgoing e-mail: locally Mailpit, in production the service of F-18.
+  SMTP_HOST: z.string().min(1),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65_535),
+  SMTP_USER: optionalText,
+  SMTP_PASSWORD: optionalText,
+  MAIL_FROM: z.string().min(3),
+  WORKER_CONCURRENCY: positiveInt.max(100).default(5),
 });
 
 export type PlatformEnv = z.output<typeof platformSchema>;
 export type ApiEnv = z.output<typeof apiSchema>;
 export type CronEnv = z.output<typeof cronSchema>;
+export type WorkerEnv = z.output<typeof workerSchema>;
 
 export interface PlatformConfig {
   env: PlatformEnv['NODE_ENV'];
@@ -87,6 +128,40 @@ export interface PlatformConfig {
   trashRetentionDays: number;
 }
 
+export interface AuthConfig {
+  /** Key for secrets stored encrypted (authenticator apps). */
+  encryptionKey: Buffer;
+  signInLinkTtlMinutes: number;
+  sessionMaxAgeDays: number;
+  sessionIdleTimeoutDays: number;
+  limits: {
+    linksPerAddressPerHour: number;
+    requestsPerIpPerHour: number;
+    secondFactorAttemptsPerAccountPerHour: number;
+  };
+}
+
+export interface GoogleConfig {
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+}
+
+export interface AppleConfig {
+  issuer: string;
+  /** The Services ID. */
+  clientId: string;
+  teamId: string;
+  keyId: string;
+  /** PKCS#8 PEM of the Sign in with Apple key; signs the client secret. */
+  privateKey: string;
+}
+
+export interface OAuthConfig {
+  google: GoogleConfig | null;
+  apple: AppleConfig | null;
+}
+
 export interface ApiConfig extends PlatformConfig {
   logLevel: ApiEnv['LOG_LEVEL'];
   host: string;
@@ -94,11 +169,31 @@ export interface ApiConfig extends PlatformConfig {
   rateLimitPerMinute: number;
   databaseUrl: string;
   redisUrl: string;
+  auth: AuthConfig;
+  oauth: OAuthConfig;
 }
 
 export interface CronConfig extends PlatformConfig {
   logLevel: CronEnv['LOG_LEVEL'];
   databaseUrl: string;
+  signInRecordRetentionDays: number;
+}
+
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  user?: string;
+  password?: string;
+  from: string;
+  /** Never send without TLS; on in production. */
+  requireTls: boolean;
+}
+
+export interface WorkerConfig extends PlatformConfig {
+  logLevel: WorkerEnv['LOG_LEVEL'];
+  redisUrl: string;
+  smtp: SmtpConfig;
+  concurrency: number;
 }
 
 export class ConfigError extends Error {
@@ -155,9 +250,66 @@ export function loadPlatformConfig(env: Env = process.env): PlatformConfig {
   return toPlatformConfig(parse(platformSchema, env));
 }
 
+/**
+ * The session cookie is set for the platform domain; a browser drops it if
+ * the web origin lies elsewhere, and in production it must travel over TLS.
+ */
+function webOriginIssues(env: ApiEnv): string[] {
+  const web = new URL(env.WEB_ORIGIN);
+  const issues: string[] = [];
+  if (web.hostname !== env.PLATFORM_DOMAIN && !web.hostname.endsWith(`.${env.PLATFORM_DOMAIN}`)) {
+    issues.push('WEB_ORIGIN: must be PLATFORM_DOMAIN or one of its subdomains');
+  }
+  if (env.NODE_ENV === 'production' && web.protocol !== 'https:') {
+    issues.push('WEB_ORIGIN: must use https in production');
+  }
+  return issues;
+}
+
+/** A provider is on when all its values are set, off when none is; anything else is an error. */
+function oauthConfig(env: ApiEnv, issues: string[]): OAuthConfig {
+  const complete = (names: readonly (keyof ApiEnv)[]): boolean => {
+    const set = names.filter((name) => env[name] !== undefined);
+    if (set.length > 0 && set.length < names.length) {
+      issues.push(`${names.join(', ')}: set all or none`);
+    }
+    return set.length === names.length;
+  };
+  const checkIssuer = (name: 'GOOGLE_ISSUER' | 'APPLE_ISSUER') => {
+    if (env.NODE_ENV === 'production' && new URL(env[name]).protocol !== 'https:') {
+      issues.push(`${name}: must use https in production`);
+    }
+  };
+  let google: GoogleConfig | null = null;
+  if (complete(['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'])) {
+    checkIssuer('GOOGLE_ISSUER');
+    google = {
+      issuer: env.GOOGLE_ISSUER,
+      clientId: env.GOOGLE_CLIENT_ID ?? '',
+      clientSecret: env.GOOGLE_CLIENT_SECRET ?? '',
+    };
+  }
+  let apple: AppleConfig | null = null;
+  if (complete(['APPLE_CLIENT_ID', 'APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY'])) {
+    checkIssuer('APPLE_ISSUER');
+    apple = {
+      issuer: env.APPLE_ISSUER,
+      clientId: env.APPLE_CLIENT_ID ?? '',
+      teamId: env.APPLE_TEAM_ID ?? '',
+      keyId: env.APPLE_KEY_ID ?? '',
+      // .env files hold the PEM on one line with \n for line breaks.
+      privateKey: (env.APPLE_PRIVATE_KEY ?? '').replaceAll('\\n', '\n'),
+    };
+  }
+  return { google, apple };
+}
+
 /** Reads the settings of the API service. */
 export function loadApiConfig(env: Env = process.env): ApiConfig {
   const parsed = parse(apiSchema, env);
+  const issues = webOriginIssues(parsed);
+  const oauth = oauthConfig(parsed, issues);
+  if (issues.length > 0) throw new ConfigError(issues);
   return {
     ...toPlatformConfig(parsed),
     logLevel: parsed.LOG_LEVEL,
@@ -166,6 +318,18 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
     rateLimitPerMinute: parsed.RATE_LIMIT_PER_MINUTE,
     databaseUrl: parsed.DATABASE_URL,
     redisUrl: parsed.REDIS_URL,
+    auth: {
+      encryptionKey: Buffer.from(parsed.AUTH_ENCRYPTION_KEY, 'hex'),
+      signInLinkTtlMinutes: parsed.SIGN_IN_LINK_TTL_MINUTES,
+      sessionMaxAgeDays: parsed.SESSION_MAX_AGE_DAYS,
+      sessionIdleTimeoutDays: parsed.SESSION_IDLE_TIMEOUT_DAYS,
+      limits: {
+        linksPerAddressPerHour: parsed.SIGN_IN_LINKS_PER_ADDRESS_PER_HOUR,
+        requestsPerIpPerHour: parsed.AUTH_REQUESTS_PER_IP_PER_HOUR,
+        secondFactorAttemptsPerAccountPerHour: parsed.SECOND_FACTOR_ATTEMPTS_PER_ACCOUNT_PER_HOUR,
+      },
+    },
+    oauth,
   };
 }
 
@@ -176,5 +340,28 @@ export function loadCronConfig(env: Env = process.env): CronConfig {
     ...toPlatformConfig(parsed),
     logLevel: parsed.LOG_LEVEL,
     databaseUrl: parsed.DATABASE_URL,
+    signInRecordRetentionDays: parsed.SIGN_IN_RECORD_RETENTION_DAYS,
+  };
+}
+
+/** Reads the settings of the worker (e-mail and other background jobs). */
+export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
+  const parsed = parse(workerSchema, env);
+  if ((parsed.SMTP_USER === undefined) !== (parsed.SMTP_PASSWORD === undefined)) {
+    throw new ConfigError(['SMTP_USER, SMTP_PASSWORD: set both or neither']);
+  }
+  return {
+    ...toPlatformConfig(parsed),
+    logLevel: parsed.LOG_LEVEL,
+    redisUrl: parsed.REDIS_URL,
+    smtp: {
+      host: parsed.SMTP_HOST,
+      port: parsed.SMTP_PORT,
+      ...(parsed.SMTP_USER === undefined ? {} : { user: parsed.SMTP_USER }),
+      ...(parsed.SMTP_PASSWORD === undefined ? {} : { password: parsed.SMTP_PASSWORD }),
+      from: parsed.MAIL_FROM,
+      requireTls: parsed.NODE_ENV === 'production',
+    },
+    concurrency: parsed.WORKER_CONCURRENCY,
   };
 }

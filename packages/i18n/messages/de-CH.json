@@ -111,5 +111,194 @@
       "statusPastDue": "Zahlung offen",
       "statusCancelled": "Gekündigt"
     }
+  },
+  "email": {
+    "footer": "Diese E-Mail kommt von Aera, weil jemand mit deiner Adresse etwas angefordert hat.",
+    "signInLink": {
+      "subject": "Dein Link zum Anmelden",
+      "preview": "Er gilt {minutes} Minuten und nur einmal.",
+      "greeting": "Hallo",
+      "body": "Mit diesem Link meldest du dich bei Aera an. Er gilt {minutes} Minuten und nur einmal.",
+      "button": "Jetzt anmelden",
+      "sameBrowser": "Öffne ihn im selben Browser, in dem du ihn angefordert hast.",
+      "notYou": "Hast du keinen Link angefordert? Dann ignoriere diese E-Mail. Ohne den Link meldet sich niemand an."
+    }
+  },
+  "auth": {
+    "or": "oder",
+    "email": "E-Mail",
+    "emailHint": "Wir schicken dir einen Link zum Anmelden. Ein Passwort brauchst du nicht.",
+    "emailMissing": "Gib deine E-Mail-Adresse ein.",
+    "emailInvalid": "Diese Adresse sieht unvollständig aus. Beispiel: name@beispiel.ch",
+    "sendLink": "Link senden",
+    "sent": "Wir haben dir einen Link an <b>{email}</b> geschickt. Öffne ihn, um weiterzumachen.",
+    "sentSameBrowser": "Öffne ihn in diesem Browser. Er gilt {minutes} Minuten.",
+    "otherEmail": "Andere Adresse verwenden",
+    "apple": "Weiter mit Apple",
+    "google": "Weiter mit Google",
+    "passkey": "Mit Passkey anmelden",
+    "signOut": "Abmelden",
+    "start": {
+      "pageTitle": "Studio eröffnen",
+      "lede": "Melde dich an und richte deine Seite ein. Nach rund fünf Minuten siehst du sie als Entwurf.",
+      "progress": "5 Schritte, rund 5 Minuten",
+      "stageLabel": "Vorschau deiner Seite",
+      "stageTitle": "So läuft es ab",
+      "introTitle": "Fünf Schritte,",
+      "introTitleSecond": "rund fünf Minuten.",
+      "steps": {
+        "name": {
+          "title": "Name und Adresse",
+          "text": "So findet man dich."
+        },
+        "types": {
+          "title": "Was du machst",
+          "text": "Musik, Streams, Texte oder alles zusammen."
+        },
+        "areas": {
+          "title": "Bereiche und Funktionen",
+          "text": "Du schaltest ein, was deine Seite braucht."
+        },
+        "look": {
+          "title": "Aussehen",
+          "text": "Profilbild, Titelbild, deine Farbe."
+        },
+        "offer": {
+          "title": "Erstes Angebot",
+          "text": "Eine Mitgliedschaft oder Trinkgeld. Geht auch später."
+        }
+      },
+      "introNote": "Auszahlung und Identitätsprüfung kommen erst, wenn du veröffentlichen willst.",
+      "haveAccount": "Du hast schon ein Konto?",
+      "signIn": "Anmelden"
+    },
+    "signIn": {
+      "pageTitle": "Anmelden",
+      "title": "Melde dich",
+      "titleSecond": "wieder an.",
+      "lede": "Mit einem Link per E-Mail oder mit deinem Passkey.",
+      "noAccount": "Noch kein Studio?",
+      "start": "Studio eröffnen"
+    },
+    "link": {
+      "pageTitle": "Anmelden",
+      "checkingTitle": "Einen Moment,",
+      "checkingSecond": "wir melden dich an.",
+      "invalidTitle": "Dieser Link",
+      "invalidSecond": "passt nicht.",
+      "invalidText": "Prüfe, ob du den ganzen Link geöffnet hast, oder fordere einen neuen an.",
+      "usedTitle": "Dieser Link",
+      "usedSecond": "ist verbraucht.",
+      "usedText": "Jeder Link meldet nur einmal an. Fordere einen neuen an.",
+      "expiredTitle": "Dieser Link",
+      "expiredSecond": "ist abgelaufen.",
+      "expiredText": "Ein Link gilt nur kurz. Fordere einen neuen an.",
+      "otherBrowserTitle": "Öffne den Link",
+      "otherBrowserSecond": "im selben Browser.",
+      "otherBrowserText": "Du hast ihn in einem anderen Browser oder auf einem anderen Gerät angefordert. Fordere hier einen neuen an, dann meldest du dich in diesem Browser an.",
+      "failedTitle": "Das hat",
+      "failedSecond": "nicht geklappt.",
+      "requestNew": "Neuen Link anfordern",
+      "retry": "Noch einmal versuchen"
+    },
+    "confirm": {
+      "pageTitle": "Anmeldung bestätigen",
+      "title": "Bestätige,",
+      "titleSecond": "dass du es bist.",
+      "lede": "Dein Konto ist mit einem zweiten Faktor geschützt.",
+      "passkey": "Mit Passkey bestätigen",
+      "code": "Code aus der Authenticator-App",
+      "codeHint": "Sechs Ziffern. Die App zeigt alle 30 Sekunden einen neuen Code.",
+      "codeMissing": "Gib die sechs Ziffern aus der App ein.",
+      "confirmCode": "Code bestätigen",
+      "otherAccount": "Mit anderem Konto anmelden"
+    },
+    "errors": {
+      "provider_unavailable": "Diese Anmeldung ist gerade nicht verfügbar. Melde dich mit einem Link per E-Mail an.",
+      "rate_limited": "Zu viele Versuche in kurzer Zeit. Warte ein paar Minuten und versuche es dann noch einmal.",
+      "oauth_expired": "Die Anmeldung hat zu lange gedauert. Versuche es noch einmal.",
+      "oauth_other_browser": "Die Anmeldung wurde in einem anderen Browser begonnen. Starte sie hier noch einmal.",
+      "oauth_cancelled": "Du hast die Anmeldung abgebrochen.",
+      "oauth_failed": "Die Anmeldung hat nicht geklappt. Versuche es noch einmal oder melde dich mit einem Link per E-Mail an.",
+      "email_missing": "Wir haben keine E-Mail-Adresse erhalten. Melde dich mit einem Link per E-Mail an.",
+      "email_unverified": "Deine E-Mail-Adresse ist dort nicht bestätigt. Melde dich mit einem Link per E-Mail an.",
+      "passkey_failed": "Der Passkey hat nicht geklappt. Versuche es noch einmal oder melde dich mit einem Link per E-Mail an.",
+      "passkey_cancelled": "Die Anfrage für den Passkey wurde abgebrochen. Versuche es noch einmal.",
+      "passkey_unsupported": "Dieser Browser kann keine Passkeys verwenden.",
+      "code_invalid": "Dieser Code stimmt nicht. Nimm den aktuellen Code aus der App.",
+      "network": "Wir erreichen Aera gerade nicht. Prüfe deine Verbindung und versuche es noch einmal.",
+      "unknown": "Das hat nicht geklappt. Versuche es noch einmal."
+    }
+  },
+  "account": {
+    "pageTitle": "Sicherheit",
+    "title": "Sicherheit",
+    "titleSecond": "deines Kontos.",
+    "signedInAs": "Angemeldet als <b>{email}</b>",
+    "factor": {
+      "title": "Zweiter Faktor",
+      "not_set_up": "Richte einen Passkey oder eine Authenticator-App ein. Ohne zweiten Faktor kannst du später nicht veröffentlichen und keine Auszahlung einrichten.",
+      "setup_required": "Als Admin brauchst du einen zweiten Faktor. Richte jetzt einen Passkey oder eine Authenticator-App ein.",
+      "confirmed": "Dein Konto ist geschützt. Mit einem Passkey meldest du dich in einem Schritt an. Nach einem Link, Apple oder Google fragen wir nach dem zweiten Faktor."
+    },
+    "passkeys": {
+      "title": "Passkeys",
+      "empty": "Noch kein Passkey. Mit einem Passkey meldest du dich mit Fingerabdruck, Gesicht oder der PIN deines Geräts an.",
+      "name": "Passkey {number}",
+      "synced": "Synchronisiert",
+      "added": "Hinzugefügt am {date}",
+      "used": "Zuletzt verwendet am {date}",
+      "neverUsed": "Noch nicht verwendet",
+      "add": "Passkey hinzufügen",
+      "addedToast": "Passkey hinzugefügt.",
+      "exists": "Dieser Passkey ist schon hinterlegt.",
+      "remove": "Entfernen",
+      "removeLabel": "{name} entfernen",
+      "removeTitle": "Passkey entfernen?",
+      "removeText": "Danach meldest du dich mit diesem Passkey nicht mehr an.",
+      "removeConfirm": "Passkey entfernen",
+      "removedToast": "Passkey entfernt."
+    },
+    "app": {
+      "title": "Authenticator-App",
+      "off": "Eine Authenticator-App zeigt alle 30 Sekunden einen neuen Code. Er bestätigt deine Anmeldung, wenn du keinen Passkey zur Hand hast.",
+      "on": "Eingerichtet am {date}.",
+      "setUp": "Authenticator-App einrichten",
+      "scan": "Scanne den QR-Code mit deiner App.",
+      "key": "Oder gib diesen Schlüssel ein:",
+      "qr": "QR-Code für die Authenticator-App",
+      "code": "Code aus der App",
+      "codeHint": "Sechs Ziffern",
+      "confirm": "App bestätigen",
+      "addedToast": "Authenticator-App eingerichtet.",
+      "remove": "Entfernen",
+      "removeLabel": "Authenticator-App entfernen",
+      "removeTitle": "Authenticator-App entfernen?",
+      "removeText": "Danach fragen wir bei der Anmeldung nicht mehr nach ihrem Code.",
+      "removeConfirm": "App entfernen",
+      "removedToast": "Authenticator-App entfernt."
+    },
+    "lastFactor": "Als Admin brauchst du mindestens einen zweiten Faktor. Richte zuerst einen weiteren ein.",
+    "sessions": {
+      "title": "Angemeldete Geräte",
+      "device": "{browser} auf {system}",
+      "unknownDevice": "Unbekanntes Gerät",
+      "thisDevice": "Dieses Gerät",
+      "since": "Angemeldet am {date} mit {method}",
+      "seen": "Zuletzt aktiv am {date}",
+      "methods": {
+        "email_link": "Link per E-Mail",
+        "passkey": "Passkey",
+        "apple": "Apple",
+        "google": "Google"
+      },
+      "end": "Abmelden",
+      "endLabel": "{device} abmelden",
+      "endedToast": "Gerät abgemeldet.",
+      "everywhere": "Auf allen Geräten abmelden",
+      "everywhereTitle": "Auf allen Geräten abmelden?",
+      "everywhereText": "Du wirst überall abgemeldet, auch hier. Danach meldest du dich neu an.",
+      "everywhereConfirm": "Überall abmelden"
+    }
   }
 }

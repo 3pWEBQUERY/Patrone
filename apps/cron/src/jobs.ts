@@ -1,5 +1,5 @@
 import type { CronConfig } from '@aera/config';
-import { purgeTrash, type Database } from '@aera/db';
+import { purgeSignInRecords, purgeTrash, type Database } from '@aera/db';
 
 /**
  * Scheduled jobs. Each one runs once per call and ends; the schedule itself
@@ -23,6 +23,15 @@ export const JOBS: Readonly<Record<string, Job>> = {
     async run({ config, db, now }) {
       const tables = await purgeTrash(db, { now, retentionDays: config.trashRetentionDays });
       return { retentionDays: config.trashRetentionDays, tables };
+    },
+  },
+  'sign-in-records': {
+    description:
+      'Removes sign-in links and sessions that ended SIGN_IN_RECORD_RETENTION_DAYS ago (F-35).',
+    async run({ config, db, now }) {
+      const retentionDays = config.signInRecordRetentionDays;
+      const tables = await purgeSignInRecords(db, { now, retentionDays });
+      return { retentionDays, tables };
     },
   },
 };

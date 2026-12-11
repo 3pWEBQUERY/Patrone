@@ -16,6 +16,7 @@ vorlagen/_extrahiert/
 # Test artefacts
 playwright-report/
 test-results/
+.vitest/
 
 # OS
 .DS_Store

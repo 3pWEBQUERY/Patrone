@@ -17,9 +17,33 @@ export type RouteTenancy =
   | { readonly kind: 'self' }
   | { readonly kind: 'platform' };
 
+/**
+ * Every route also declares which sign-in it needs (src/auth/session.ts):
+ *
+ * - `public`: anyone; a session, if present, is read but not required.
+ * - `pending_ok`: signed in, even if the second factor still has to be
+ *   entered (to enter it, or to see the own session).
+ * - `factor_setup`: signed in, and not waiting for a factor the account
+ *   already has. Adding a factor needs this: otherwise a stolen sign-in link
+ *   could add its own passkey and step around the existing one. An admin
+ *   without a factor gets here to set one up.
+ * - `signed_in`: signed in, and the second factor entered if the account
+ *   has one. An admin without a factor is refused.
+ * - `second_factor`: signed in with a second factor (publishing, payouts,
+ *   platform staff).
+ */
+export type RouteAuth = 'public' | 'pending_ok' | 'factor_setup' | 'signed_in' | 'second_factor';
+
 declare module 'fastify' {
   interface FastifyContextConfig {
     tenancy?: RouteTenancy;
+    auth?: RouteAuth;
+    /**
+     * Why this route takes POSTs from other sites, such as Apple's form post
+     * after sign-in. Such a route reads no session, skips the origin and
+     * CSRF checks, must be public and changes nothing.
+     */
+    crossSitePost?: string;
   }
 }
 
@@ -30,15 +54,23 @@ export class MissingTenancyError extends Error {
   }
 }
 
+export class MissingAuthError extends Error {
+  constructor(method: string, url: string, problem = 'declares no sign-in (config.auth)') {
+    super(`Route ${method} ${url} ${problem}; see src/tenancy.ts`);
+    this.name = 'MissingAuthError';
+  }
+}
+
 export interface RegisteredRoute {
   readonly method: string;
   readonly url: string;
   readonly tenancy: RouteTenancy;
+  readonly auth: RouteAuth;
 }
 
 const registered = new WeakMap<FastifyInstance, RegisteredRoute[]>();
 
-/** All routes of an app with their declaration (for the tenant matrix). */
+/** All routes of an app with their declarations (for the tenant matrix). */
 export function registeredRoutes(app: FastifyInstance): readonly RegisteredRoute[] {
   return registered.get(app) ?? [];
 }
@@ -47,18 +79,29 @@ function methods(route: RouteOptions): string[] {
   return (Array.isArray(route.method) ? route.method : [route.method]).map(String);
 }
 
-/** Refuses to register a route that does not say whose data it serves. */
-export function requireTenancy(app: FastifyInstance): void {
+/** Refuses to register a route that does not say whose data it serves and who may call it. */
+export function requireRouteDeclarations(app: FastifyInstance): void {
   const routes: RegisteredRoute[] = [];
   registered.set(app, routes);
   app.addHook('onRoute', (route) => {
+    const name = methods(route).join(',');
     const tenancy = route.config?.tenancy;
-    if (tenancy === undefined) {
-      throw new MissingTenancyError(methods(route).join(','), route.url);
+    if (tenancy === undefined || (tenancy.kind === 'none' && tenancy.reason.trim() === '')) {
+      throw new MissingTenancyError(name, route.url);
     }
-    if (tenancy.kind === 'none' && tenancy.reason.trim() === '') {
-      throw new MissingTenancyError(methods(route).join(','), route.url);
+    const auth = route.config?.auth;
+    if (auth === undefined) throw new MissingAuthError(name, route.url);
+    if (tenancy.kind === 'platform' && auth !== 'second_factor') {
+      throw new MissingAuthError(name, route.url, 'serves platform staff without a second factor');
     }
-    for (const method of methods(route)) routes.push({ method, url: route.url, tenancy });
+    const crossSite = route.config?.crossSitePost;
+    if (crossSite !== undefined && (auth !== 'public' || crossSite.trim() === '')) {
+      throw new MissingAuthError(
+        name,
+        route.url,
+        'takes cross-site posts without being public or without a reason',
+      );
+    }
+    for (const method of methods(route)) routes.push({ method, url: route.url, tenancy, auth });
   });
 }

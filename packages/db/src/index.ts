@@ -1,3 +1,21 @@
+export {
+  createAccounts,
+  type AccountUser,
+  type Accounts,
+  type ActiveSession,
+  type AuditContext,
+  type LinkSignIn,
+  type Locale,
+  type NewPasskey,
+  type NewSession,
+  type OAuthProvider,
+  type OAuthSignIn,
+  type SecondFactors,
+  type SessionSummary,
+  type SignInMethod,
+  type StoredPasskey,
+  type StoredTotp,
+} from './accounts.js';
 export { createPrismaClient, type ClientOptions, type PrismaClient } from './client.js';
 export {
   createDatabase,
@@ -32,4 +50,10 @@ export {
 } from './ledger.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
 export { purgeTrash, SOFT_DELETE_TABLES, type PurgeOptions, type PurgeResult } from './trash.js';
+export {
+  purgeSignInRecords,
+  type SignInPurgeOptions,
+  type SignInPurgeResult,
+  type SignInRecordTable,
+} from './sign-in-records.js';
 export { Prisma } from './generated/prisma/client.js';

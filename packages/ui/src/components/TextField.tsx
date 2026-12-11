@@ -2,6 +2,7 @@ import {
   useId,
   type InputHTMLAttributes,
   type ReactNode,
+  type Ref,
   type TextareaHTMLAttributes,
 } from 'react';
 import styles from './TextField.module.css';
@@ -25,6 +26,8 @@ export type TextFieldProps = FieldFrameProps &
   Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & {
     /** Fixed text inside the field before the value, e.g. «CHF». */
     prefix?: string;
+    /** The input element, e.g. to focus it after a failed check. */
+    ref?: Ref<HTMLInputElement>;
   };
 
 /** Labelled text input with hint and error text, as in the prototypes. */

@@ -16,19 +16,143 @@ datasource db {
 
 // ── Accounts ────────────────────────────────────────────────────────────
 
-model User {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  /// Stored in lower case (check constraint).
-  email     String   @unique
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+enum PlatformRole {
+  admin
 
-  memberships  CreatorMember[]
-  entitlements Entitlement[]
-  auditEntries AuditLog[]
-  flagChanges  FeatureFlag[]
+  @@map("platform_role")
+}
+
+model User {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  /// Stored in lower case (check constraint).
+  email        String        @unique
+  /// Language of e-mails: de-CH or en (check constraint).
+  locale       String        @default("de-CH")
+  /// Platform staff. Admins need a second factor from the first sign-in (F-07).
+  platformRole PlatformRole? @map("platform_role")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships     CreatorMember[]
+  entitlements    Entitlement[]
+  auditEntries    AuditLog[]
+  flagChanges     FeatureFlag[]
+  sessions        Session[]
+  passkeys        Passkey[]
+  totpFactor      TotpFactor?
+  oauthIdentities OAuthIdentity[]
 
   @@map("users")
+}
+
+// ── Sign-in (PRD F-1, ON-1; section 12 «Sicherheit») ────────────────────
+
+enum SignInMethod {
+  email_link
+  passkey
+  apple
+  google
+
+  @@map("sign_in_method")
+}
+
+/// A signed-in browser. The cookie holds a random token; only its SHA-256
+/// is stored, so a copy of this table signs nobody in.
+model Session {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  tokenHash      Bytes        @unique @map("token_hash")
+  method         SignInMethod
+  /// When the second factor was confirmed; a passkey counts from the start.
+  secondFactorAt DateTime?    @map("second_factor_at") @db.Timestamptz(3)
+  /// Shown in the list of signed-in devices; shortened to 300 characters.
+  userAgent      String?      @map("user_agent")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt     DateTime     @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  expiresAt      DateTime     @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime?    @map("revoked_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// A one-time sign-in link. The account is created when the link is used.
+model SignInLink {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  /// Lower case (check constraint).
+  email       String
+  tokenHash   Bytes     @unique @map("token_hash")
+  /// SHA-256 of the secret the requesting browser keeps in a cookie (F-33).
+  browserHash Bytes     @map("browser_hash")
+  locale      String
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt      DateTime? @map("used_at") @db.Timestamptz(3)
+
+  @@index([email, createdAt])
+  @@map("sign_in_links")
+}
+
+/// A WebAuthn credential (passkey).
+model Passkey {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  credentialId Bytes     @unique @map("credential_id")
+  publicKey    Bytes     @map("public_key")
+  /// Signature counter reported by the authenticator; 0 for most passkeys.
+  counter      BigInt
+  transports   String[]
+  /// singleDevice or multiDevice (synced, e.g. through a password manager).
+  deviceType   String    @map("device_type")
+  backedUp     Boolean   @map("backed_up")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt   DateTime? @map("last_used_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId])
+  @@map("passkeys")
+}
+
+/// An authenticator app (TOTP, RFC 6238). One per account.
+model TotpFactor {
+  userId      String    @id @map("user_id") @db.Uuid
+  /// AES-256-GCM (nonce, ciphertext, tag) under AUTH_ENCRYPTION_KEY.
+  secret      Bytes
+  /// Null until the first code was entered; only then does it count.
+  confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  /// Last accepted 30-second step, so a code works only once.
+  lastStep    BigInt?   @map("last_step")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("totp_factors")
+}
+
+enum OAuthProvider {
+  apple
+  google
+
+  @@map("oauth_provider")
+}
+
+/// An Apple or Google account linked to a user.
+model OAuthIdentity {
+  id        String        @id @default(uuid(7)) @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  provider  OAuthProvider
+  /// The provider's stable user id (`sub`).
+  subject   String
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([provider, subject])
+  @@index([userId])
+  @@map("oauth_identities")
 }
 
 // ── Creators ────────────────────────────────────────────────────────────

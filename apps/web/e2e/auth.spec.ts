@@ -1,0 +1,239 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expectNoBlockingFindings } from './support/axe';
+import { freshAddress, signInLink } from './support/mail';
+import { addVirtualAuthenticator } from './support/passkey';
+import { authenticatorApp } from './support/totp';
+
+// page.waitForURL also waits for the load event: from then on the page itself
+// handles clicks and input (not the browser's plain form submission).
+const SECURITY = /\/konto\/sicherheit$/;
+const SIGN_IN = /\/anmelden$/;
+
+/** Asks for a link on the page that is open (/start or /anmelden). */
+async function requestLink(page: Page, address: string): Promise<void> {
+  await page.getByLabel('E-Mail').fill(address);
+  await page.getByRole('button', { name: 'Link senden' }).click();
+  await expect(page.getByText(`Wir haben dir einen Link an ${address} geschickt.`)).toBeVisible();
+}
+
+/** Opens a studio with a link and lands on the account page. */
+async function signUp(page: Page, label: string): Promise<string> {
+  const address = freshAddress(label);
+  await page.goto('/start');
+  await requestLink(page, address);
+  await page.goto(await signInLink(address));
+  await page.waitForURL(SECURITY);
+  return address;
+}
+
+/** Signs in on a second, separate browser with mail number `count`. */
+async function signInElsewhere(browser: Browser, address: string, count: number): Promise<Page> {
+  const other = await (await browser.newContext({ locale: 'de-CH' })).newPage();
+  await other.goto('/anmelden');
+  await requestLink(other, address);
+  await other.goto(await signInLink(address, count));
+  await other.waitForURL(SECURITY);
+  return other;
+}
+
+async function signOut(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Abmelden', exact: true }).click();
+  await page.waitForURL(SIGN_IN);
+}
+
+const sessions = (page: Page) => page.getByRole('listitem').filter({ hasText: 'Angemeldet am' });
+
+test.describe('sign-in', () => {
+  test('opens a studio with a link by e-mail', async ({ page }) => {
+    await page.goto('/start');
+    await expect(page.getByText('5 Schritte, rund 5 Minuten')).toBeVisible();
+    await expectNoBlockingFindings(page);
+
+    await page.getByRole('button', { name: 'Link senden' }).click();
+    await expect(page.getByText('Gib deine E-Mail-Adresse ein.')).toBeVisible();
+    await page.getByLabel('E-Mail').fill('name@');
+    await page.getByRole('button', { name: 'Link senden' }).click();
+    await expect(page.getByText('Diese Adresse sieht unvollständig aus.')).toBeVisible();
+
+    const address = freshAddress('start');
+    await requestLink(page, address);
+    await expectNoBlockingFindings(page);
+
+    await page.goto(await signInLink(address));
+    await page.waitForURL(SECURITY);
+    await expect(page.getByText(`Angemeldet als ${address}`)).toBeVisible();
+    await expect(
+      page.getByText('Richte einen Passkey oder eine Authenticator-App ein.'),
+    ).toBeVisible();
+    await expect(sessions(page)).toHaveCount(1);
+    await expect(sessions(page)).toContainText('mit Link per E-Mail');
+    await expectNoBlockingFindings(page);
+  });
+
+  test('keeps an address entered before the page is ready', async ({ page }) => {
+    // Hold back the scripts, as on a slow phone or when the browser fills in the field.
+    let release = () => {};
+    const ready = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/_next/static/chunks/**', async (route) => {
+      await ready;
+      await route.continue();
+    });
+    await page.goto('/anmelden', { waitUntil: 'commit' });
+    const address = freshAddress('early');
+    await page.getByLabel('E-Mail').fill(address);
+    release();
+    await page.waitForLoadState('load');
+    await page.getByRole('button', { name: 'Link senden' }).click();
+    await expect(page.getByText(`Wir haben dir einen Link an ${address} geschickt.`)).toBeVisible();
+    await expect(page).not.toHaveURL(/@/);
+  });
+
+  test('uses a link once, and only in the browser that asked for it', async ({ page, browser }) => {
+    const address = await signUp(page, 'once');
+    await page.goto(await signInLink(address));
+    await expect(page.getByRole('heading', { name: 'Dieser Link ist verbraucht.' })).toBeVisible();
+
+    // A link asked for in one browser does not sign in another one.
+    const asking = await (await browser.newContext({ locale: 'de-CH' })).newPage();
+    await asking.goto('/anmelden');
+    await requestLink(asking, address);
+    const elsewhere = await (await browser.newContext({ locale: 'de-CH' })).newPage();
+    await elsewhere.goto(await signInLink(address, 2));
+    await expect(
+      elsewhere.getByRole('heading', { name: 'Öffne den Link im selben Browser.' }),
+    ).toBeVisible();
+    await expectNoBlockingFindings(elsewhere);
+    await elsewhere.getByRole('link', { name: 'Neuen Link anfordern' }).click();
+    await elsewhere.waitForURL(SIGN_IN);
+  });
+
+  test('shows a broken link as broken', async ({ page }) => {
+    await page.goto('/anmelden/link#token=kaputt');
+    await expect(page.getByRole('heading', { name: 'Dieser Link passt nicht.' })).toBeVisible();
+    await expect(page).not.toHaveURL(/token/);
+    await expectNoBlockingFindings(page);
+  });
+
+  test('keeps signed-out visitors out of the account', async ({ page }) => {
+    await page.goto('/konto/sicherheit');
+    await page.waitForURL(SIGN_IN);
+    await page.goto('/anmelden/bestaetigen');
+    await page.waitForURL(SIGN_IN);
+    await expectNoBlockingFindings(page);
+  });
+
+  test('signs in with a passkey in one step', async ({ page, context, browserName }) => {
+    test.skip(browserName !== 'chromium', 'The virtual authenticator exists only in Chromium.');
+    await addVirtualAuthenticator(context, page);
+    await signUp(page, 'passkey');
+
+    await page.getByRole('button', { name: 'Passkey hinzufügen' }).click();
+    await expect(page.getByText('Passkey hinzugefügt.')).toBeVisible();
+    await expect(page.getByText('Passkey 1')).toBeVisible();
+    await expect(page.getByText('Dein Konto ist geschützt.')).toBeVisible();
+
+    await signOut(page);
+    await page.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
+    await page.waitForURL(SECURITY);
+    await expect(sessions(page)).toContainText('mit Passkey');
+
+    await page.getByRole('button', { name: 'Passkey 1 entfernen' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Passkey entfernen?' });
+    await expect(dialog).toBeVisible();
+    await expectNoBlockingFindings(page);
+    await dialog.getByRole('button', { name: 'Passkey entfernen' }).click();
+    await expect(page.getByText('Passkey entfernt.')).toBeVisible();
+    await expect(page.getByText('Noch kein Passkey.')).toBeVisible();
+  });
+
+  test('asks for the app code after a link', async ({ page }) => {
+    const address = await signUp(page, 'app');
+
+    await page.getByRole('button', { name: 'Authenticator-App einrichten' }).click();
+    await expect(
+      page.getByRole('img', { name: 'QR-Code für die Authenticator-App' }),
+    ).toBeVisible();
+    await expectNoBlockingFindings(page);
+    const app = authenticatorApp(await page.locator('code').innerText());
+    const setUpAt = Date.now();
+    await page.getByLabel('Code aus der App').fill(app.codeAt(setUpAt));
+    await page.getByRole('button', { name: 'App bestätigen' }).click();
+    await expect(page.getByText('Authenticator-App eingerichtet.')).toBeVisible();
+    await expect(page.getByText(/^Eingerichtet am/)).toBeVisible();
+
+    await signOut(page);
+    await requestLink(page, address);
+    await page.goto(await signInLink(address, 2));
+    await page.waitForURL(/\/anmelden\/bestaetigen$/);
+    await expect(page.getByRole('heading', { name: 'Bestätige, dass du es bist.' })).toBeVisible();
+    await expectNoBlockingFindings(page);
+
+    // The account page stays closed until the second factor is confirmed.
+    await page.goto('/konto/sicherheit');
+    await page.waitForURL(/\/anmelden\/bestaetigen$/);
+
+    const code = page.getByLabel('Code aus der Authenticator-App');
+    await code.fill('000000');
+    await page.getByRole('button', { name: 'Code bestätigen' }).click();
+    await expect(page.getByText('Dieser Code stimmt nicht.')).toBeVisible();
+    // A code is accepted once: the next time step's code is new and still valid.
+    await code.fill(app.codeAt(setUpAt + 30_000));
+    await page.getByRole('button', { name: 'Code bestätigen' }).click();
+    await page.waitForURL(SECURITY);
+  });
+
+  test('signs in with Google', async ({ page }) => {
+    const address = freshAddress('google');
+    await page.goto('/anmelden');
+    await page.getByRole('link', { name: 'Weiter mit Google' }).click();
+
+    // The local test provider in place of Google: sign in, then agree.
+    await page.locator('input[name="login"]').fill(address);
+    await page.locator('input[name="password"]').fill('test');
+    await page.getByRole('button', { name: 'Sign-in' }).click();
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    await page.waitForURL(SECURITY);
+    await expect(page.getByText(`Angemeldet als ${address}`)).toBeVisible();
+    await expect(sessions(page)).toContainText('mit Google');
+  });
+
+  test('says so when the Google sign-in is cancelled', async ({ page }) => {
+    await page.goto('/anmelden');
+    await page.getByRole('link', { name: 'Weiter mit Google' }).click();
+    await page.getByRole('link', { name: '[ Cancel ]' }).click();
+
+    await page.waitForURL(/\/anmelden\?error=oauth_cancelled$/);
+    await expect(page.getByText('Du hast die Anmeldung abgebrochen.')).toBeVisible();
+    await expectNoBlockingFindings(page);
+  });
+
+  test('ends the session of another device', async ({ page, browser }) => {
+    const address = await signUp(page, 'device');
+    const other = await signInElsewhere(browser, address, 2);
+
+    await page.reload();
+    await expect(sessions(page)).toHaveCount(2);
+    await sessions(page).filter({ hasNotText: 'Dieses Gerät' }).getByRole('button').click();
+    await expect(page.getByText('Gerät abgemeldet.')).toBeVisible();
+    await expect(sessions(page)).toHaveCount(1);
+
+    await other.reload();
+    await other.waitForURL(SIGN_IN);
+  });
+
+  test('signs out on every device', async ({ page, browser }) => {
+    const address = await signUp(page, 'everywhere');
+    const other = await signInElsewhere(browser, address, 2);
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Auf allen Geräten abmelden' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Auf allen Geräten abmelden?' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Überall abmelden' }).click();
+    await page.waitForURL(SIGN_IN);
+
+    await other.reload();
+    await other.waitForURL(SIGN_IN);
+  });
+});

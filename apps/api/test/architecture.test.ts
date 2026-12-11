@@ -82,13 +82,26 @@ const LEDGER_WRITES: Rule = {
 
 const RAW_SQL: Rule = {
   pattern: /\$(queryRaw|executeRaw)(Unsafe)?\b/,
-  allowed: { 'packages/db/src/trash.ts': 'purge by table name, checked against a pattern' },
+  allowed: {
+    'packages/db/src/trash.ts': 'purge by table name, checked against a pattern',
+    'packages/db/src/sign-in-records.ts': 'batched purge with constant statements',
+  },
+};
+
+const SIGN_IN_RECORDS: Rule = {
+  pattern:
+    /\.(session|signInLink|passkey|totpFactor|oAuthIdentity)\s*\.\s*(find|create|update|upsert|delete|count|aggregate|groupBy)\w*\b|\b(from|join|into|update)\s+"?(sessions|sign_in_links|passkeys|totp_factors|oauth_identities)\b/i,
+  allowed: {
+    'packages/db/src/accounts.ts': 'the one module for accounts and sign-in',
+    'packages/db/src/sign-in-records.ts': 'the cron purge of ended links and sessions (F-35)',
+  },
 };
 
 const RULES: Readonly<Record<string, Rule>> = {
   'rule 1: only the access check reads entitlements': ENTITLEMENTS,
   'rule 2: only the ledger module writes bookings': LEDGER_WRITES,
   'rule 4: hand-written SQL only where it is reviewed': RAW_SQL,
+  'sign-in records only through the accounts module': SIGN_IN_RECORDS,
 };
 
 describe('architecture rules (CLAUDE.md)', () => {

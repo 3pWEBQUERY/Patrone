@@ -1,0 +1,91 @@
+/* Text and layout parts of «Aera Onboarding»: .lede, .fields, .actions, .or, .alt, .hint, .error. */
+.lede {
+  font-size: clamp(17px, 1.35vw, 20px);
+  line-height: 1.45;
+  letter-spacing: -0.012em;
+  color: var(--body-2);
+  margin-top: 20px;
+  max-width: 34em;
+}
+
+.lede:focus {
+  outline: none;
+}
+
+.fields {
+  margin-top: 30px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 34px;
+}
+
+.or {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 20px 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.or::before,
+.or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.alt {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+/* With an odd number of choices the first one takes the whole row. */
+.alt > :first-child:nth-last-child(2n + 1) {
+  grid-column: 1 / -1;
+}
+
+.hint {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+  margin-top: 14px;
+}
+
+.error {
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 550;
+  color: var(--bad);
+  margin-top: 14px;
+}
+
+.footer {
+  margin-top: 34px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.footer a {
+  color: var(--ink);
+  font-weight: 600;
+  margin-left: 6px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 520px) {
+  .alt {
+    grid-template-columns: 1fr;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
+}

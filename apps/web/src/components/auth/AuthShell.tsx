@@ -1,0 +1,38 @@
+import type { ReactNode } from 'react';
+import { Wordmark } from '@aera/ui';
+import { LanguageSwitch } from '../LanguageSwitch';
+import styles from './AuthShell.module.css';
+
+export interface AuthShellProps {
+  /** The dark stage on the right, as in the onboarding prototype. */
+  stage?: ReactNode;
+  /** Above the content, e.g. the onboarding progress. */
+  progress?: ReactNode;
+  /** `desk` is the studio's background, on which its cards stand out. */
+  surface?: 'paper' | 'desk';
+  children: ReactNode;
+}
+
+/**
+ * The frame of the onboarding prototype: a panel with the wordmark and the
+ * content, and on wide screens the stage beside it. Pages without a stage
+ * keep the panel alone (F-06).
+ */
+export function AuthShell({ stage, progress, surface = 'paper', children }: AuthShellProps) {
+  const layout = stage === undefined ? styles.single : styles.shell;
+  return (
+    <div className={surface === 'desk' ? `${layout} ${styles.desk}` : layout}>
+      <div className={styles.panel}>
+        <header className={styles.top}>
+          <Wordmark size={27} />
+          <LanguageSwitch />
+        </header>
+        {progress}
+        <main id="main" className={styles.main}>
+          {children}
+        </main>
+      </div>
+      {stage}
+    </div>
+  );
+}

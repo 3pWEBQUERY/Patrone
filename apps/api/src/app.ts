@@ -1,4 +1,5 @@
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
@@ -18,10 +19,19 @@ import {
   type AccessControl,
   type ResourceResolvers,
 } from './access/access-control.js';
-import { ApiError, errorBody } from './errors.js';
+import { createChallenges } from './auth/challenges.js';
+import { createLimiter, type Limiter } from './auth/limiter.js';
+import { createOAuthClients, type OAuthClients } from './auth/oauth.js';
+import { createSecretBox } from './auth/secret-box.js';
+import { installSessions } from './auth/session.js';
+import type { EmailOutbox } from './email-outbox.js';
+import { ApiError, TooManyAttemptsError, errorBody } from './errors.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
+import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
-import { requireTenancy } from './tenancy.js';
+import { oauthRoutes } from './routes/oauth.js';
+import { secondFactorRoutes } from './routes/second-factor.js';
+import { requireRouteDeclarations } from './tenancy.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -35,8 +45,20 @@ export interface AppDeps {
   pg: Pool;
   redis: Redis;
   db: Database;
+  /** Where e-mails go: the queue of the worker (tests record them). */
+  emails: EmailOutbox;
   /** Access rules per resource type; each feature section adds its own. */
   resolvers?: ResourceResolvers;
+  /** The clock; tests move it to check expiry. */
+  now?: () => Date;
+  /** Prefix of every Redis key the API writes; tests use their own. */
+  keyPrefix?: string;
+  /** Counts sign-in attempts; defaults to Redis under the key prefix. */
+  limiter?: Limiter;
+  /** Apple and Google; defaults to the providers switched on in the configuration. */
+  oauth?: OAuthClients;
+  /** Where log lines go; defaults to stdout (tests read them). */
+  logStream?: { write(line: string): void };
 }
 
 class RateLimitError extends Error {
@@ -54,14 +76,36 @@ export async function buildApp({
   pg,
   redis,
   db,
+  emails,
   resolvers = {},
+  now = () => new Date(),
+  keyPrefix = 'aera:',
+  limiter = createLimiter(redis, `${keyPrefix}auth:`),
+  oauth = createOAuthClients(config.oauth, now),
+  logStream,
 }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
       level: config.logLevel,
+      ...(logStream === undefined ? {} : { stream: logStream }),
       redact: {
-        paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+        paths: [
+          'req.headers.authorization',
+          'req.headers.cookie',
+          'req.headers["x-csrf-token"]',
+          'res.headers["set-cookie"]',
+        ],
         censor: '[redacted]',
+      },
+      serializers: {
+        // Query strings can carry the code of a sign-in with Apple or Google;
+        // the log keeps the path only.
+        req: (request) => ({
+          method: request.method,
+          url: request.url.replace(/\?.*$/s, ''),
+          host: request.host,
+          remoteAddress: request.ip,
+        }),
       },
     },
     genReqId: requestIdFor,
@@ -70,8 +114,9 @@ export async function buildApp({
     bodyLimit: 1_048_576,
   }).withTypeProvider<ZodTypeProvider>();
 
-  // Before any route: a route that does not say whose data it serves is refused.
-  requireTenancy(app);
+  // Before any route: a route that does not say whose data it serves, and
+  // who may call it, is refused.
+  requireRouteDeclarations(app);
   app.decorate('access', createAccessControl({ db, resolvers }));
 
   app.setValidatorCompiler(validatorCompiler);
@@ -82,13 +127,15 @@ export async function buildApp({
   });
 
   await app.register(helmet);
+  await app.register(cookie);
+  const sessions = installSessions(app, { config, db, now });
 
   await app.register(rateLimit, {
     global: true,
     max: config.rateLimitPerMinute,
     timeWindow: '1 minute',
     redis,
-    nameSpace: 'aera:rate:',
+    nameSpace: `${keyPrefix}rate:`,
     // If Redis is unreachable the API keeps answering; the failure is logged.
     skipOnError: true,
     errorResponseBuilder: (_request, context) => new RateLimitError(context.statusCode),
@@ -125,6 +172,12 @@ export async function buildApp({
       request.log.error({ err: error }, 'tenant scope violation');
       return reply.code(404).send(errorBody('not_found', 'Not found', request.id));
     }
+    if (error instanceof TooManyAttemptsError) {
+      return reply
+        .code(429)
+        .header('retry-after', String(error.retryAfterSeconds))
+        .send(errorBody(error.code, error.message, request.id));
+    }
     if (error instanceof DbRuleViolation) {
       request.log.error({ err: error, rule: error.rule }, 'database rule violation');
       return reply.code(500).send(errorBody('internal_error', 'Something went wrong', request.id));
@@ -142,12 +195,35 @@ export async function buildApp({
   });
 
   await app.register(healthRoutes, { pg, redis });
+  await app.register(authRoutes, { config, db, sessions, limiter, emails, now });
+  await app.register(secondFactorRoutes, {
+    config,
+    db,
+    sessions,
+    limiter,
+    challenges: createChallenges(redis, `${keyPrefix}challenge:`),
+    totpBox: createSecretBox(config.auth.encryptionKey, 'totp'),
+    now,
+  });
+  await app.register(oauthRoutes, {
+    config,
+    db,
+    redis,
+    sessions,
+    limiter,
+    clients: oauth,
+    keyPrefix,
+    now,
+  });
 
   app.get(
     '/v1/openapi.json',
     {
       schema: { hide: true },
-      config: { tenancy: { kind: 'none', reason: 'Describes the API; holds no data' } },
+      config: {
+        auth: 'public',
+        tenancy: { kind: 'none', reason: 'Describes the API; holds no data' },
+      },
     },
     async () => app.swagger(),
   );

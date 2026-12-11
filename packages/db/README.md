@@ -18,7 +18,7 @@ Die Datenbank-URL kommt aus `DATABASE_URL`, lokal aus der `.env` im Wurzelordner
 
 ## Handgeschriebene Regeln
 
-Prisma kann nicht alles ausdrücken, was die vier Regeln aus `CLAUDE.md` verlangen. Diese Teile stehen von Hand am Ende von `prisma/migrations/20261211063617_kern_datenmodell/migration.sql`. Jede Änderung daran wird hier nachgetragen.
+Prisma kann nicht alles ausdrücken, was die vier Regeln aus `CLAUDE.md` verlangen. Diese Teile stehen von Hand am Ende der Migrationen `20261211063617_kern_datenmodell` (Kontobuch, Zugriffsrechte, Audit) und `20261211070337_anmeldung` (Anmeldung). Jede Änderung daran wird hier nachgetragen.
 
 ### Eigene Fehlercodes
 
@@ -31,6 +31,7 @@ Die Trigger melden Verstösse mit eigenen SQLSTATE-Codes der Klasse `AE`. `trans
 | AE003 | `reversalMismatch`      | Eine Gegenbuchung spiegelt das Original nicht Zeile für Zeile, gehört einem anderen Creator oder storniert eine Gegenbuchung. |
 | AE004 | `closedBooking`         | Zeilen werden ausserhalb der Datenbank-Transaktion angelegt, die die Buchung geschrieben hat.      |
 | AE005 | `entitlementChange`     | Ein Zugriffsrecht wird gelöscht, ein Widerruf zurückgenommen oder etwas anderes als `ends_at` und `revoked_at` geändert. |
+| AE006 | `signInRecord`          | Ein benutzter Anmeldelink wird zurückgesetzt oder verändert; eine Sitzung wechselt Konto, Token oder Anmeldeart, wird verlängert, ein Widerruf oder die Bestätigung des zweiten Faktors wird zurückgenommen. |
 
 ### Kontobuch (Regel 2)
 
@@ -53,6 +54,15 @@ Die Trigger melden Verstösse mit eigenen SQLSTATE-Codes der Klasse `AE`. `trans
 - Nur ergänzen (AE001).
 - `occurred_at` setzt die Datenbank, nicht der Aufrufer.
 - Genau ein Akteur: ein Konto oder ein Dienst. Aktion, Zieltyp und Dienstname haben ein festes Format; der Grund ist nie leer.
+
+### Anmeldung
+
+- **Geheimnisse:** Sitzungen und Anmeldelinks speichern nur den SHA-256-Wert ihres Tokens (genau 32 Byte, per CHECK). Wer die Tabelle liest, kann sich damit nicht anmelden. Das Geheimnis der Authenticator-App liegt mit AES-256-GCM verschlüsselt; der Schlüssel steht nur in der Umgebung (`AUTH_ENCRYPTION_KEY`).
+- **Anmeldelink:** wird genau einmal benutzt; ein Trigger verhindert das Zurücksetzen (AE006). Der Link gehört zu dem Browser, der ihn angefordert hat (`browser_hash`, F-33).
+- **Sitzung:** Konto, Token, Anmeldeart und Beginn bleiben fest; sie lässt sich verkürzen, aber nicht verlängern. Ein Widerruf und die Bestätigung des zweiten Faktors sind endgültig (AE006). Eine Anmeldung mit Passkey zählt sofort als zweiter Faktor (CHECK).
+- **Prüfungen:** Sprache `de-CH` oder `en`, Ablauf nach Beginn, Browserkennung höchstens 300 Zeichen, Passkey-Zähler nicht negativ, Gerätetyp bekannt, Anbieter-ID nicht leer.
+- **Zugang im Code:** Nur `src/accounts.ts` liest und schreibt diese Tabellen; jede Funktion handelt für genau ein Konto. Sicherheitsänderungen (Passkey, Authenticator-App, alle Geräte abmelden, Apple oder Google verknüpft) schreibt es ins Audit-Protokoll.
+- **Aufräumen:** `purgeSignInRecords` in `src/sign-in-records.ts` löscht Anmeldelinks und Sitzungen, die länger als `SIGN_IN_RECORD_RETENTION_DAYS` abgelaufen oder widerrufen sind (F-35). Der Cron-Job `sign-in-records` ruft es auf; jede Tabelle bekommt einen Eintrag im Audit-Protokoll. Sonst löscht niemand Zeilen dieser Tabellen.
 
 ### Weitere Prüfungen
 

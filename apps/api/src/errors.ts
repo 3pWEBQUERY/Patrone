@@ -32,3 +32,14 @@ export class ApiError extends Error {
     this.code = code;
   }
 }
+
+/** A sign-in limit was reached; the client may try again after `retryAfterSeconds`. */
+export class TooManyAttemptsError extends ApiError {
+  readonly retryAfterSeconds: number;
+
+  constructor(retryAfterSeconds: number) {
+    super(429, 'rate_limited', 'Too many attempts');
+    this.name = 'TooManyAttemptsError';
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}

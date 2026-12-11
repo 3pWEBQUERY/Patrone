@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { NextConfig } from 'next';
 import createNextIntlPlugin from 'next-intl/plugin';
+import { loadPlatformConfig } from '@aera/config';
 
 // Locally all services share the repository's .env; in production the platform
 // provides the variables and no file exists.
@@ -9,6 +10,7 @@ const rootEnv = fileURLToPath(new URL('../../.env', import.meta.url));
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
+const { apiOrigin } = loadPlatformConfig();
 
 const config: NextConfig = {
   reactStrictMode: true,
@@ -19,6 +21,12 @@ const config: NextConfig = {
   agentRules: false,
   devIndicators: false,
   experimental: { agentUpgrade: false },
+  // The browser talks to the API on the web origin, so the session cookie,
+  // the origin check and the OAuth callbacks all see one site. The API origin
+  // is read when the app is built and when it starts.
+  async rewrites() {
+    return [{ source: '/v1/:path*', destination: `${apiOrigin}/v1/:path*` }];
+  },
 };
 
 export default withNextIntl(config);

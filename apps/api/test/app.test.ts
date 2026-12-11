@@ -86,7 +86,7 @@ describe('error format', () => {
       '/v1/test-validation',
       {
         schema: { querystring: z.object({ amount: z.coerce.number().int() }) },
-        config: { tenancy: TEST_ROUTE },
+        config: { tenancy: TEST_ROUTE, auth: 'public' },
       },
       async () => ({ ok: true }),
     );
@@ -102,9 +102,13 @@ describe('error format', () => {
 
   it('passes intended API errors through', async () => {
     current = await createTestApp();
-    current.app.get('/v1/test-conflict', { config: { tenancy: TEST_ROUTE } }, async () => {
-      throw new ApiError(409, 'slug_taken', 'This address is taken');
-    });
+    current.app.get(
+      '/v1/test-conflict',
+      { config: { tenancy: TEST_ROUTE, auth: 'public' } },
+      async () => {
+        throw new ApiError(409, 'slug_taken', 'This address is taken');
+      },
+    );
     const response = await current.app.inject({ method: 'GET', url: '/v1/test-conflict' });
     expect(response.statusCode).toBe(409);
     expect(response.json().error).toMatchObject({ code: 'slug_taken' });
@@ -112,9 +116,13 @@ describe('error format', () => {
 
   it('hides internal error details from the client', async () => {
     current = await createTestApp();
-    current.app.get('/v1/test-crash', { config: { tenancy: TEST_ROUTE } }, async () => {
-      throw new Error('connection string postgres://admin:hunter2@db');
-    });
+    current.app.get(
+      '/v1/test-crash',
+      { config: { tenancy: TEST_ROUTE, auth: 'public' } },
+      async () => {
+        throw new Error('connection string postgres://admin:hunter2@db');
+      },
+    );
     const response = await current.app.inject({ method: 'GET', url: '/v1/test-crash' });
     expect(response.statusCode).toBe(500);
     expect(response.body).not.toContain('hunter2');
@@ -126,9 +134,13 @@ describe('error format', () => {
 
   it('answers a reach into another creator like a missing resource', async () => {
     current = await createTestApp();
-    current.app.get('/v1/test-scope', { config: { tenancy: TEST_ROUTE } }, async () => {
-      throw new TenantScopeError('creator 0193f1c2-aaaa-7bbb-8ccc-123456789abc is not in scope');
-    });
+    current.app.get(
+      '/v1/test-scope',
+      { config: { tenancy: TEST_ROUTE, auth: 'public' } },
+      async () => {
+        throw new TenantScopeError('creator 0193f1c2-aaaa-7bbb-8ccc-123456789abc is not in scope');
+      },
+    );
     const response = await current.app.inject({ method: 'GET', url: '/v1/test-scope' });
     expect(response.statusCode).toBe(404);
     expect(response.body).not.toContain('0193f1c2');
@@ -137,9 +149,13 @@ describe('error format', () => {
 
   it('keeps database rule violations out of the response', async () => {
     current = await createTestApp();
-    current.app.get('/v1/test-rule', { config: { tenancy: TEST_ROUTE } }, async () => {
-      throw new DbRuleViolation('unbalanced', 'AE002', 'ledger transaction 42 does not balance');
-    });
+    current.app.get(
+      '/v1/test-rule',
+      { config: { tenancy: TEST_ROUTE, auth: 'public' } },
+      async () => {
+        throw new DbRuleViolation('unbalanced', 'AE002', 'ledger transaction 42 does not balance');
+      },
+    );
     const response = await current.app.inject({ method: 'GET', url: '/v1/test-rule' });
     expect(response.statusCode).toBe(500);
     expect(response.body).not.toContain('balance');
@@ -150,9 +166,6 @@ describe('error format', () => {
 describe('rate limit', () => {
   it('answers 429 with the common error format after the limit', async () => {
     current = await createTestApp({ rateLimitPerMinute: 2 });
-    const keys = await current.redis.keys('aera:rate:*');
-    if (keys.length > 0) await current.redis.del(...keys);
-
     const statuses: number[] = [];
     let last;
     for (let i = 0; i < 3; i += 1) {

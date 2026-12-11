@@ -3,8 +3,14 @@ import Fastify from 'fastify';
 import pg from 'pg';
 import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
-import { MissingTenancyError, registeredRoutes, requireTenancy } from '../../src/tenancy.js';
-import { createTestApp, type TestApp } from '../helpers.js';
+import {
+  MissingAuthError,
+  MissingTenancyError,
+  registeredRoutes,
+  requireRouteDeclarations,
+} from '../../src/tenancy.js';
+import { authConfig, createTestApp, type TestApp } from '../helpers.js';
+import { ANONYMOUS, as, signIn, type Identity } from '../sign-in.js';
 import { MATRIX } from './matrix.js';
 import { findLeaks, seedWorld, type World } from './world.js';
 
@@ -19,8 +25,17 @@ beforeAll(async () => {
   client = createPrismaClient(testDb.url, { maxConnections: 4 });
   db = databaseFromClient(client);
   world = await seedWorld(client, db);
+  // Every entry signs in afresh; the limits must not get in the way.
   test = await createTestApp(
-    {},
+    {
+      auth: authConfig({
+        limits: {
+          linksPerAddressPerHour: 1_000,
+          requestsPerIpPerHour: 1_000,
+          secondFactorAttemptsPerAccountPerHour: 1_000,
+        },
+      }),
+    },
     { db, pool: new pg.Pool({ connectionString: testDb.url, max: 2 }) },
   );
   await test.app.ready();
@@ -35,17 +50,18 @@ afterAll(async () => {
 const keyOf = (route: { method: string; url: string }) => `${route.method} ${route.url}`;
 
 describe('tenant matrix (criterion 15)', () => {
-  it('has exactly one entry per route, with the tenancy the route declares', () => {
+  it('has exactly one entry per route, with the declarations of the route', () => {
     const routes = registeredRoutes(test.app);
     expect(routes.length).toBeGreaterThan(0);
     expect(routes.map(keyOf).sort()).toEqual(Object.keys(MATRIX).sort());
     for (const route of routes) {
       expect(MATRIX[keyOf(route)]?.tenancy, keyOf(route)).toBe(route.tenancy.kind);
+      expect(MATRIX[keyOf(route)]?.auth, keyOf(route)).toBe(route.auth);
     }
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(10);
+    expect(world.markers).toHaveLength(13);
     expect(await client.ledgerEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.entitlement.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
   });
@@ -54,13 +70,45 @@ describe('tenant matrix (criterion 15)', () => {
     it(`${key} reveals nothing of creator A to an outsider`, async () => {
       const probes = entry.probes(world);
       expect(probes.length, 'every route needs at least one probe').toBeGreaterThan(0);
-      for (const probe of probes) {
-        const response = await test.app.inject(probe);
-        expect(response.statusCode, `${key} answered ${response.statusCode}`).toBeLessThan(500);
-        expect(findLeaks(world.markers, response)).toEqual([]);
+      // Fresh sessions per entry: a probe may sign its identity out.
+      const outsiders: Identity[] = [
+        ANONYMOUS,
+        await signIn(test, world.b.ownerEmail),
+        await signIn(test, world.outsiderFanEmail),
+      ];
+      for (const identity of outsiders) {
+        for (const probe of probes) {
+          const response = await test.app.inject(as(identity, probe));
+          const label = `${key} as ${identity.name} answered ${response.statusCode}`;
+          expect(response.statusCode, label).toBeLessThan(500);
+          expect(findLeaks(world.markers, response), label).toEqual([]);
+        }
       }
     });
   }
+
+  it('left creator A signed in and A’s link unused after all probes', async () => {
+    const session = await client.session.findUniqueOrThrow({
+      where: { id: world.a.ownerSessionId },
+      select: { revokedAt: true },
+    });
+    expect(session.revokedAt).toBeNull();
+    expect(
+      await client.signInLink.count({ where: { email: world.a.ownerEmail, usedAt: null } }),
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('signs the outsiders in for real', async () => {
+    const fan = await signIn(test, world.outsiderFanEmail);
+    const response = await test.app.inject(as(fan, { method: 'GET', url: '/v1/auth/session' }));
+    expect(response.json()).toMatchObject({
+      signedIn: true,
+      user: { email: world.outsiderFanEmail },
+    });
+    expect(
+      await client.entitlement.count({ where: { user: { email: world.outsiderFanEmail } } }),
+    ).toBe(0);
+  });
 });
 
 describe('the leak detector', () => {
@@ -83,7 +131,9 @@ describe('the leak detector', () => {
     try {
       leaky.app.get(
         '/v1/test-leak',
-        { config: { tenancy: { kind: 'none', reason: 'Route of this test only' } } },
+        {
+          config: { tenancy: { kind: 'none', reason: 'Route of this test only' }, auth: 'public' },
+        },
         async () =>
           db.withPlatformAccess(
             {
@@ -105,10 +155,66 @@ describe('the leak detector', () => {
   });
 });
 
+describe('routes without a sign-in declaration', () => {
+  it('stop the API from starting', () => {
+    const app = Fastify();
+    requireRouteDeclarations(app);
+    expect(() =>
+      app.get('/v1/open', { config: { tenancy: { kind: 'self' } } }, async () => 'x'),
+    ).toThrow(MissingAuthError);
+  });
+
+  it('cannot serve platform staff without a second factor', () => {
+    const app = Fastify();
+    requireRouteDeclarations(app);
+    expect(() =>
+      app.get(
+        '/v1/admin/weak',
+        { config: { tenancy: { kind: 'platform' }, auth: 'signed_in' } },
+        async () => 'x',
+      ),
+    ).toThrow(/serves platform staff without a second factor/);
+    expect(() =>
+      app.get(
+        '/v1/admin/strong',
+        { config: { tenancy: { kind: 'platform' }, auth: 'second_factor' } },
+        async () => 'x',
+      ),
+    ).not.toThrow();
+  });
+
+  it('take cross-site posts only when public and with a reason', () => {
+    const app = Fastify();
+    requireRouteDeclarations(app);
+    const tenancy = { kind: 'none', reason: 'Takes a form post' } as const;
+    expect(() =>
+      app.post(
+        '/v1/cross/signed-in',
+        { config: { tenancy, auth: 'signed_in', crossSitePost: 'A provider posts here' } },
+        async () => 'x',
+      ),
+    ).toThrow(/takes cross-site posts/);
+    expect(() =>
+      app.post(
+        '/v1/cross/no-reason',
+        { config: { tenancy, auth: 'public', crossSitePost: ' ' } },
+        async () => 'x',
+      ),
+    ).toThrow(/takes cross-site posts/);
+    expect(() =>
+      app.post(
+        '/v1/cross/fine',
+        { config: { tenancy, auth: 'public', crossSitePost: 'A provider posts here' } },
+        async () => 'x',
+      ),
+    ).not.toThrow();
+  });
+});
+
 describe('routes without a tenancy declaration', () => {
   it('stop the API from starting', async () => {
     const app = Fastify();
-    requireTenancy(app);
+    requireRouteDeclarations(app);
     expect(() => app.get('/v1/forgotten', async () => 'x')).toThrow(MissingTenancyError);
     // Inside a plugin the error surfaces when the app starts.
     void app.register(async (child) => {
@@ -119,11 +225,11 @@ describe('routes without a tenancy declaration', () => {
 
   it('need a reason when they serve no data', () => {
     const app = Fastify();
-    requireTenancy(app);
+    requireRouteDeclarations(app);
     expect(() =>
       app.get(
         '/v1/vague',
-        { config: { tenancy: { kind: 'none', reason: '  ' } } },
+        { config: { tenancy: { kind: 'none', reason: '  ' }, auth: 'public' } },
         async () => 'x',
       ),
     ).toThrow(/declares no tenancy/);
@@ -131,17 +237,17 @@ describe('routes without a tenancy declaration', () => {
 
   it('are listed with their declaration', async () => {
     const app = Fastify({ exposeHeadRoutes: false });
-    requireTenancy(app);
+    requireRouteDeclarations(app);
     app.route({
       method: ['GET', 'POST'],
       url: '/v1/both',
-      config: { tenancy: { kind: 'creator' } },
+      config: { tenancy: { kind: 'creator' }, auth: 'signed_in' },
       handler: async () => 'x',
     });
     await app.ready();
     expect(registeredRoutes(app)).toEqual([
-      { method: 'GET', url: '/v1/both', tenancy: { kind: 'creator' } },
-      { method: 'POST', url: '/v1/both', tenancy: { kind: 'creator' } },
+      { method: 'GET', url: '/v1/both', tenancy: { kind: 'creator' }, auth: 'signed_in' },
+      { method: 'POST', url: '/v1/both', tenancy: { kind: 'creator' }, auth: 'signed_in' },
     ]);
     expect(registeredRoutes(Fastify())).toEqual([]);
     await app.close();

@@ -42,6 +42,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-30 | Netzwerkfreigabe für die Virenprüfung (ClamAV) | Virenprüfung in 4 | vor 4 | offen |
 | F-31 | Sprachwahl: Ort und Adressen | nichts (Übergangslösung läuft) | vor 13 | offen |
 | F-32 | Texte für Zustände ohne Vorlage | Speicheranzeige in 5 und 6; Fehlerseite | vor 5 | offen |
+| F-33 | Anmeldelink in einem anderen Browser geöffnet | Anmeldung über zwei Geräte in 3 | vor 5 | offen |
+| F-34 | Zweiter Faktor verloren: Wiederherstellung | Wiederherstellung in 3 | vor 11 | offen |
+| F-35 | Aufbewahrung abgelaufener Anmeldelinks und Sitzungen | nichts (7 Tage, einstellbar) | vor 29 | offen |
 
 ---
 
@@ -453,4 +456,44 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Seite nicht gefunden:** Titel «Diese Seite» / zweite Zeile «gibt es nicht.», Text «Vielleicht hat sich die Adresse geändert.», Schaltfläche «Zur Startseite».
   - Die Bauteil-Übersicht zeigt die ersten beiden Texte bereits, als Vorschlag gekennzeichnet. In die Textkataloge kommen sie erst nach deiner Antwort.
 - **Blockiert:** Speicheranzeige in Abschnitt 5 und 6; Fehlerseite
+- **Antwort:** offen
+
+### F-33 Anmeldelink in einem anderen Browser geöffnet
+- **Frage:** Was passiert, wenn jemand den Anmeldelink in einem anderen Browser oder auf einem anderen Gerät öffnet als dort, wo er ihn angefordert hat?
+- **Hintergrund:**
+  - Der Bauplan sieht vor, dass der Link an das Gerät gebunden ist. Beim Anfordern merkt sich der Browser einen geheimen Wert in einem Cookie. Nur zusammen mit diesem Wert meldet der Link an.
+  - Das schützt vor zwei Dingen: Jemand schickt dir einen Link zu *seinem* Konto, und du landest unbemerkt darin. Und Sicherheitsfilter von Mailprogrammen, die Links vorab öffnen, verbrauchen den Link nicht.
+  - Häufig fordert man den Link aber am Computer an und öffnet die E-Mail am Handy. Dann fehlt der Cookie.
+  - Weder PRD noch Vorlage regeln diesen Fall.
+- **Vorschlag:**
+  - Im selben Browser meldet der Link sofort an, wie in der Vorlage.
+  - In einem anderen Browser zeigt die Seite «Als name@beispiel.ch anmelden?» mit der Schaltfläche «Hier anmelden». Erst der Klick meldet an. So sieht man, in welches Konto man kommt, und Mailfilter klicken nicht.
+- **Bis zur Antwort:** Ein Link meldet nur im Browser an, in dem er angefordert wurde. In einem anderen Browser erklärt die Seite das und bietet an, dort einen neuen Link anzufordern.
+- **Blockiert:** Anmeldung über zwei Geräte in Abschnitt 3
+- **Antwort:** offen
+
+### F-34 Zweiter Faktor verloren: Wiederherstellung
+- **Frage:** Wie kommt ein Creator wieder in sein Konto, wenn er Passkey und Authenticator-App verloren hat?
+- **Hintergrund:**
+  - Nach F-07 richtet ein Creator vor dem Veröffentlichen einen Passkey oder eine Authenticator-App ein. Ich lese F-07 und die PRD («Zweiter Faktor ist Pflicht») so: Ist ein zweiter Faktor eingerichtet, verlangt jede Anmeldung per E-Mail-Link, Apple oder Google ihn zusätzlich. Eine Anmeldung mit Passkey reicht allein.
+  - Geht das Gerät verloren, kommt der Creator nicht mehr ins Konto und damit nicht an Auszahlungen und Mitglieder. Die PRD sagt nichts zur Wiederherstellung.
+- **Vorschlag:**
+  - Man kann mehrere Passkeys und zusätzlich eine Authenticator-App hinterlegen.
+  - Beim Einrichten des ersten zweiten Faktors bekommt man 10 Wiederherstellungscodes, jeder einmal verwendbar. Sie lassen sich neu erzeugen; die alten gelten dann nicht mehr.
+  - Ohne Codes hilft der Support nach einer Identitätsprüfung (Admin, Abschnitt 14). Das wird im Audit-Protokoll festgehalten.
+- **Bis zur Antwort:** Mehrere Passkeys und die Authenticator-App sind gebaut, Wiederherstellungscodes nicht.
+- **Blockiert:** Wiederherstellung in Abschnitt 3; spätestens vor dem Veröffentlichen in Abschnitt 11
+- **Antwort:** offen
+
+### F-35 Wie lange abgelaufene Anmeldelinks und Sitzungen aufbewahrt werden
+- **Frage:** Nach wie vielen Tagen sollen abgelaufene Anmeldelinks und beendete Sitzungen gelöscht werden?
+- **Hintergrund:**
+  - Ein Anmeldelink enthält die E-Mail-Adresse. Wer einen Link anfordert und ihn nie öffnet, hat kein Konto, seine Adresse liegt aber in der Datenbank.
+  - Beendete Sitzungen (abgelaufen oder abgemeldet) braucht niemand mehr; die Liste «Angemeldete Geräte» zeigt nur laufende.
+  - Die Anmeldungen selbst stehen im Audit-Protokoll und bleiben dort.
+  - Solange ein abgelaufener Link noch da ist, sagt die Seite «Dieser Link ist abgelaufen». Danach heisst es «Dieser Link passt nicht».
+  - PRD und Vorlage nennen keine Frist.
+- **Vorschlag:** 7 Tage. Der Cron-Job `sign-in-records` löscht täglich, was länger beendet ist.
+- **Bis zur Antwort:** Gebaut mit der Einstellung `SIGN_IN_RECORD_RETENTION_DAYS`, in `.env.example` mit 7 Tagen.
+- **Blockiert:** nichts; nur der Wert ändert sich
 - **Antwort:** offen

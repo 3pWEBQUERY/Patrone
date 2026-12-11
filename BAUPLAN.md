@@ -209,7 +209,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - CSRF, Cookie-Flags und Anfragebegrenzung.
   - Ende-zu-Ende: Registrierung führt direkt zu Schritt 1 des Onboardings.
 - **Hängt ab von:** F-19. Für den echten Test mit Apple und Google zusätzlich F-24; der Code wird trotzdem fertig gebaut.
-- **Stand:** offen
+- **Stand:** erledigt am 11.12.2026, Bericht `docs/berichte/03-anmeldung.md`. Neu dazugekommen: Paket `email`, Dienst `apps/worker`, Cron-Job `sign-in-records`, Seite `/konto/sicherheit`. Offen daraus: F-19 (Bot-Schutz, nicht gebaut), F-24 (echter Test mit Apple und Google), F-33 (Link in anderem Browser, Übergangslösung gebaut), F-34 (Wiederherstellung), F-35 (Aufbewahrung, 7 Tage einstellbar). Der Ende-zu-Ende-Test «Registrierung führt direkt zu Schritt 1» kommt mit Abschnitt 5; bis dahin führt die Registrierung zu `/konto/sicherheit`. Firefox und WebKit laufen erst im CI.
 
 ### 4. Dateien, Uploads und signierte Links
 - **Ziel:** Jede Datei liegt privat, kommt geprüft herein und geht nur über die Zugriffsprüfung hinaus.

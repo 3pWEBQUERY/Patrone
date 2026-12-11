@@ -1,7 +1,5 @@
-import { mkdirSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { photoFolder, prototype, serveFontsLocally } from './prototypes';
 
 /**
  * Photos for docs/berichte: each part of the component overview next to the
@@ -9,24 +7,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
  * `pnpm --filter @aera/web report:photos`.
  */
 
-const repo = fileURLToPath(new URL('../../../../', import.meta.url));
-const out = `${repo}docs/berichte/bilder/01-fundament/`;
-const prototype = (name: string) => pathToFileURL(`${repo}vorlagen/${name}.html`).href;
-// The prototypes load the same font packages from a CDN; serve them from the
-// local copies instead, so both sides use identical files without network access.
-const fontRoot = `${repo}packages/ui/node_modules/`;
-
-mkdirSync(out, { recursive: true });
-
-async function serveFontsLocally(page: Page) {
-  await page.route('https://cdn.jsdelivr.net/npm/**', async (route) => {
-    const path = new URL(route.request().url()).pathname.replace(/^\/npm\//, '');
-    const local = path.replace(/^(@fontsource(?:-variable)?\/[^@/]+)@[^/]+/, '$1');
-    const body = await readFile(`${fontRoot}${local}`);
-    const contentType = local.endsWith('.css') ? 'text/css' : 'font/woff2';
-    await route.fulfill({ body, contentType, headers: { 'access-control-allow-origin': '*' } });
-  });
-}
+const out = photoFolder('01-fundament');
 
 async function photo(locator: Locator, name: string, side: 'aera' | 'vorlage', width: number) {
   await locator.scrollIntoViewIfNeeded();

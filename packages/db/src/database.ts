@@ -1,6 +1,7 @@
 import { createPrismaClient, type ClientOptions } from './client.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { writeAudit, type AuditActor, type AuditEntryInput } from './audit.js';
+import { createAccounts, type Accounts } from './accounts.js';
 import { createTenantDb, type TenantDb } from './tenant.js';
 
 /**
@@ -31,6 +32,8 @@ export interface FeatureFlagChange {
 export interface Database {
   /** Creator data of one creator, and nothing else. */
   forCreator(creatorId: string): TenantDb;
+  /** Accounts and sign-in; each operation acts for one user. */
+  readonly accounts: Accounts;
   /** The one way to query without a creator filter; always audited. */
   withPlatformAccess<T>(access: PlatformAccess, work: (db: PrismaClient) => Promise<T>): Promise<T>;
   /** Platform switches (PRD A-9). Unknown keys are off. */
@@ -52,6 +55,7 @@ export function createDatabase(databaseUrl: string, options: ClientOptions = {})
 export function databaseFromClient(client: PrismaClient): Database {
   return {
     forCreator: (creatorId) => createTenantDb(client, creatorId),
+    accounts: createAccounts(client),
 
     async withPlatformAccess(access, work) {
       await writeAudit(client, {

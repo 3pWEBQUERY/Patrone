@@ -32,6 +32,7 @@ describe('aera-cron', () => {
     expect(await runCli(['--help'], deps)).toBe(EXIT.ok);
     expect(out.join('')).toContain('Usage: aera-cron <job>');
     expect(out.join('')).toContain('trash');
+    expect(out.join('')).toContain('sign-in-records');
     expect(await runCli(['-h'], deps)).toBe(EXIT.ok);
   });
 
@@ -113,6 +114,24 @@ describe('aera-cron', () => {
     } finally {
       await db.close();
     }
+  });
+
+  it('removes old sign-in links and sessions after the configured days', async () => {
+    const { deps, log } = harness({
+      env: { ...process.env, DATABASE_URL: testDb.url, SIGN_IN_RECORD_RETENTION_DAYS: '3' },
+    });
+    expect(await runCli(['sign-in-records'], deps)).toBe(EXIT.ok);
+    expect(log[1]).toMatchObject({
+      msg: 'job finished',
+      job: 'sign-in-records',
+      result: {
+        retentionDays: 3,
+        tables: [
+          { table: 'sign_in_links', deleted: 0 },
+          { table: 'sessions', deleted: 0 },
+        ],
+      },
+    });
   });
 
   it('aligns the job list', () => {

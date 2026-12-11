@@ -1,5 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { expectNoBlockingFindings } from './support/axe';
 
 test.describe('component overview', () => {
   test.beforeEach(async ({ page }) => {
@@ -8,13 +8,7 @@ test.describe('component overview', () => {
   });
 
   test('has no serious or critical accessibility findings', async ({ page }) => {
-    const results = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-      .analyze();
-    const blocking = results.violations.filter((violation) =>
-      ['serious', 'critical'].includes(violation.impact ?? ''),
-    );
-    expect(blocking.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+    await expectNoBlockingFindings(page);
   });
 
   test('serves the self-hosted fonts', async ({ page }) => {

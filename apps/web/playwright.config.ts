@@ -1,7 +1,16 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 3000;
+// The tests use the repository's .env like the services do (CI creates one).
+const rootEnv = fileURLToPath(new URL('../../.env', import.meta.url));
+if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
+
 const CI = Boolean(process.env.CI);
+// Pages run on the platform domain: the session cookie belongs to it.
+const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
+const API_PORT = process.env.API_PORT ?? '4000';
+const ISSUER_PORT = '4455';
 
 // Locally only Chromium is installed; CI runs Firefox and WebKit as well.
 const engines = CI
@@ -12,6 +21,18 @@ const engines = CI
     ]
   : [{ name: 'chromium', use: devices['Desktop Chrome'] }];
 
+// The API runs as configured in .env, with Google pointed at the local test
+// provider, and with the per-IP limits raised: every browser request reaches
+// the API through the web server on 127.0.0.1.
+const apiEnv = {
+  WEB_ORIGIN,
+  GOOGLE_ISSUER: `http://127.0.0.1:${ISSUER_PORT}`,
+  GOOGLE_CLIENT_ID: 'aera-google',
+  GOOGLE_CLIENT_SECRET: 'google-test-secret',
+  AUTH_REQUESTS_PER_IP_PER_HOUR: '100000',
+  RATE_LIMIT_PER_MINUTE: '100000',
+};
+
 export default defineConfig({
   testDir: './e2e',
   testIgnore: ['**/report/**'],
@@ -20,7 +41,7 @@ export default defineConfig({
   retries: CI ? 1 : 0,
   reporter: CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: WEB_ORIGIN,
     trace: 'off',
     locale: 'de-CH',
   },
@@ -28,11 +49,42 @@ export default defineConfig({
     { name: `${engine.name}-1440`, use: { ...engine.use, viewport: { width: 1440, height: 900 } } },
     { name: `${engine.name}-390`, use: { ...engine.use, viewport: { width: 390, height: 844 } } },
   ]),
-  webServer: {
-    command: 'pnpm dev',
-    url: `http://localhost:${PORT}/bauteile`,
-    reuseExistingServer: !CI,
-    timeout: 120_000,
-    env: { NEXT_TELEMETRY_DISABLED: '1' },
-  },
+  // Postgres, Redis and Mailpit come from Docker Compose. Local dev servers on
+  // the same ports are reused, except the API: it needs the settings above.
+  webServer: [
+    {
+      name: 'test provider',
+      command: 'pnpm exec tsx test/e2e-issuer.ts',
+      cwd: '../api',
+      url: `http://127.0.0.1:${ISSUER_PORT}/.well-known/openid-configuration`,
+      reuseExistingServer: false,
+      env: { E2E_ISSUER_PORT: ISSUER_PORT, WEB_ORIGIN },
+      timeout: 60_000,
+    },
+    {
+      name: 'api',
+      command: 'pnpm exec tsx --env-file-if-exists=../../.env src/server.ts',
+      cwd: '../api',
+      url: `http://127.0.0.1:${API_PORT}/v1/health`,
+      reuseExistingServer: false,
+      env: apiEnv,
+      timeout: 120_000,
+    },
+    {
+      name: 'worker',
+      command: 'pnpm exec tsx --env-file-if-exists=../../.env src/main.ts',
+      cwd: '../worker',
+      wait: { stdout: /worker started/ },
+      env: { WEB_ORIGIN },
+      timeout: 60_000,
+    },
+    {
+      name: 'web',
+      command: 'pnpm dev',
+      url: `http://127.0.0.1:3000/bauteile`,
+      reuseExistingServer: !CI,
+      env: { NEXT_TELEMETRY_DISABLED: '1' },
+      timeout: 120_000,
+    },
+  ],
 });

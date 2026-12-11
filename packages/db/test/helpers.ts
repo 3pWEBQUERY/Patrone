@@ -48,3 +48,15 @@ export async function createCreator(client: PrismaClient, slug?: string) {
 }
 
 export const someUuid = () => randomUUID();
+
+/** Runs one statement on its own connection, as a console session would. */
+export async function runSql(url: string, text: string, values: unknown[] = []) {
+  const { default: pg } = await import('pg');
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    return await client.query(text, values);
+  } finally {
+    await client.end();
+  }
+}
