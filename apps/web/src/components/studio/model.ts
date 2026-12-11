@@ -1,0 +1,181 @@
+import { ADULT_AREAS, LATER_AREAS, STUDIO_AREAS, type Area, type StudioArea } from '@aera/domain';
+import type { IconName } from '@aera/ui';
+import type { PostPageView } from '../page/model';
+
+/**
+ * The studio as the web shows it (apps/api/src/studio.ts): the views the
+ * API answers with, where each area lives, and the small rules of its
+ * lists. The rules about who sees what are the server's; here they are
+ * only shown.
+ */
+
+/** GET /v1/creators/:id/studio and PUT …/areas/:area. */
+export interface StudioView {
+  readonly creatorId: string;
+  /** The functions switched on (SN-2). */
+  readonly areasOn: readonly Area[];
+  /** The functions that can be switched on now: not the later ones, the inbox from 18. */
+  readonly areasOpen: readonly Area[];
+  /** The areas of the navigation in order, and those of the phone's dock (SN-1). */
+  readonly nav: readonly StudioArea[];
+  readonly dock: readonly StudioArea[];
+  readonly members: {
+    readonly active: number;
+    readonly total: number;
+    readonly joinedThisMonth: number;
+    readonly monthStart: string;
+    readonly byTier: readonly { readonly tierId: string; readonly active: number }[];
+  };
+  readonly posts: { readonly all: number; readonly live: number; readonly drafts: number };
+  readonly productSales: readonly { readonly productId: string; readonly sales: number }[];
+}
+
+/** GET …/studio/posts: a page of posts with how often each was bought. */
+export interface StudioPostsView extends PostPageView {
+  readonly sales: readonly { readonly postId: string; readonly sales: number }[];
+}
+
+export type PostFilterKind = 'all' | 'live' | 'drafts';
+
+export interface MemberView {
+  readonly userId: string;
+  /** Fans have no name yet (F-46); the e-mail address names them. */
+  readonly email: string;
+  /** No name once the tier is gone for good. */
+  readonly tier: { readonly id: string; readonly name: string | null };
+  readonly since: string;
+  readonly status: 'active' | 'ended';
+  readonly endedAt: string | null;
+  readonly note: string | null;
+}
+
+export interface MemberPageView {
+  readonly members: readonly MemberView[];
+  readonly next: string | null;
+  /** Everyone who ever held a tier here. */
+  readonly total: number;
+  /** Those the segment and the search find. */
+  readonly matching: number;
+}
+
+// ── Where each area lives ──────────────────────────────────────────────
+
+/** The studio's start; every other area is a path below it. */
+export const STUDIO_PATH = '/studio';
+
+/** The path segment of each area, in the language of the other paths. */
+const SLUGS: Record<StudioArea, string> = {
+  start: '',
+  content: 'inhalte',
+  offers: 'angebote',
+  community: 'community',
+  live: 'live',
+  members: 'mitglieder',
+  income: 'einnahmen',
+  insights: 'auswertungen',
+  settings: 'einstellungen',
+};
+
+export function studioPath(area: StudioArea): string {
+  const slug = SLUGS[area];
+  return slug === '' ? STUDIO_PATH : `${STUDIO_PATH}/${slug}`;
+}
+
+/**
+ * The area of a path below /studio: `[]` is the start, an unknown or deeper
+ * path is null.
+ */
+export function areaOfSlugs(slugs: readonly string[]): StudioArea | null {
+  if (slugs.length === 0) return 'start';
+  if (slugs.length > 1) return null;
+  const slug = slugs[0];
+  const area = STUDIO_AREAS.find((entry) => SLUGS[entry] === slug && slug !== '');
+  return area ?? null;
+}
+
+/** The area of a whole path, or null when it is not the studio's. */
+export function areaOfPath(pathname: string): StudioArea | null {
+  const trimmed = pathname.replace(/\/+$/, '');
+  if (trimmed === STUDIO_PATH) return 'start';
+  if (!trimmed.startsWith(`${STUDIO_PATH}/`)) return null;
+  return areaOfSlugs(trimmed.slice(STUDIO_PATH.length + 1).split('/'));
+}
+
+/** The area shown: the one asked for while the navigation has it, else the start. */
+export function shownArea(wanted: StudioArea, nav: readonly StudioArea[]): StudioArea {
+  return nav.includes(wanted) ? wanted : 'start';
+}
+
+export const STUDIO_ICONS: Record<StudioArea, IconName> = {
+  start: 'home',
+  content: 'doc',
+  offers: 'star',
+  community: 'talk',
+  live: 'live',
+  members: 'people',
+  income: 'coin',
+  insights: 'chart',
+  settings: 'gear',
+};
+
+// ── Functions (SN-2, SN-3) ─────────────────────────────────────────────
+
+/**
+ * How a function's switch shows: usable on or off, or held back because it
+ * comes later (F-03) or only from 18 (template: «Ab 18 Jahren»).
+ */
+export type FeatureState = 'on' | 'off' | 'later' | 'adult';
+
+export function featureState(
+  area: Area,
+  studio: Pick<StudioView, 'areasOn' | 'areasOpen'>,
+): FeatureState {
+  if (studio.areasOpen.includes(area)) {
+    return studio.areasOn.includes(area) ? 'on' : 'off';
+  }
+  if (LATER_AREAS.has(area)) return 'later';
+  return ADULT_AREAS.has(area) ? 'adult' : 'later';
+}
+
+// ── Members (ST-4) ─────────────────────────────────────────────────────
+
+/** How long a note shows in the list before it is cut (template: 34, cut to 32). */
+const NOTE_PREVIEW_MAX = 34;
+const NOTE_PREVIEW_CUT = 32;
+
+/** A note as one line in the list, cut by characters as people count them. */
+export function notePreview(note: string): string {
+  const line = note.replace(/\s+/g, ' ').trim();
+  const characters = [...line];
+  if (characters.length <= NOTE_PREVIEW_MAX) return line;
+  return `${characters.slice(0, NOTE_PREVIEW_CUT).join('').trimEnd()}…`;
+}
+
+/** The query of the member list: segment, search and where to go on. */
+export function membersQuery(segment: string, search: string, cursor: string | null): string {
+  const query = new URLSearchParams({ segment });
+  const trimmed = search.trim();
+  if (trimmed !== '') query.set('q', trimmed);
+  if (cursor !== null) query.set('cursor', cursor);
+  return query.toString();
+}
+
+/** The members on screen with a next page added; one already shown keeps its place. */
+export function withMorePeople(
+  shown: readonly MemberView[],
+  more: readonly MemberView[],
+): MemberView[] {
+  const known = new Set(shown.map((member) => member.userId));
+  return [...shown, ...more.filter((member) => !known.has(member.userId))];
+}
+
+// ── Exports (ST-6) ─────────────────────────────────────────────────────
+
+export type ExportKind = 'members' | 'content';
+
+/** Where the browser downloads an export; the server names the file. */
+export function exportPath(creatorId: string, kind: ExportKind, locale: string): string {
+  const file = kind === 'members' ? 'members.csv' : 'content.json';
+  const query = new URLSearchParams({ locale });
+  return `/v1/creators/${encodeURIComponent(creatorId)}/exports/${file}?${query.toString()}`;
+}

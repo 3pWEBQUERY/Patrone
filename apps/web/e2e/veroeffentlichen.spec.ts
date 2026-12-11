@@ -1,26 +1,18 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
-import { openMyArea, openPage, pageOrigin, type Creator } from './support/creator';
-import { authenticatorApp } from './support/totp';
+import {
+  openMyArea,
+  openPage,
+  pageOrigin,
+  setUpSecondFactor,
+  type Creator,
+} from './support/creator';
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 
 // A page that sells nothing yet: posts only, no first offer. Payouts come with
 // section 18, so a page with paid offers cannot go live before that.
 const FREE_PAGE = { noOffer: true, areas: { off: ['tips', 'shop'] } } as const;
-
-/** Sets up an authenticator app for the signed-in account, as /konto/sicherheit does. */
-async function setUpSecondFactor(page: Page, creator: Creator): Promise<void> {
-  const headers = { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN };
-  const setup = await page.request.post('/v1/auth/totp', { headers });
-  expect(setup.status()).toBe(200);
-  const { secret } = (await setup.json()) as { secret: string };
-  const confirm = await page.request.post('/v1/auth/totp/confirm', {
-    headers,
-    data: { code: authenticatorApp(secret).codeAt(Date.now()) },
-  });
-  expect(confirm.ok()).toBe(true);
-}
 
 async function writePost(page: Page, creator: Creator, title: string): Promise<void> {
   const response = await page.request.post(`/v1/creators/${creator.creatorId}/posts`, {

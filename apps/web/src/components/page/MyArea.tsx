@@ -14,6 +14,7 @@ import {
   withoutSection,
   withSection,
   type PageSection,
+  type StudioArea,
   type TipSetId,
 } from '@aera/domain';
 import {
@@ -42,6 +43,8 @@ import { callApi, type ApiCall, type ApiResult } from '../../auth/api';
 import { priceText as plainAmount, type MediaRef, type MediaStatus } from '../onboarding/model';
 import { useGeneralError } from '../onboarding/steps/common';
 import { PICTURE_TYPES, type PicturePurpose } from '../onboarding/upload';
+import { Studio, type StudioDialog } from '../studio/Studio';
+import { areaOfPath, studioPath } from '../studio/model';
 import { CreatorBar, type Mode } from './CreatorBar';
 import { Avatar, Calls, Cover, FanPage, MadeWith, Tabs, TypesLine } from './FanPage';
 import {
@@ -50,11 +53,13 @@ import {
   clip,
   editorCalls,
   lengthOf,
+  MY_AREA_PATH,
   oneLine,
   pageHost,
   sectionAnchor,
   type GlassSettings,
   type PageEditorView,
+  type PostEditView,
   type PostPageView,
   type PublicPageView,
 } from './model';
@@ -135,11 +140,17 @@ export interface MyAreaProps {
   csrfToken: string;
   /** A passkey or an authenticator app confirmed this session: needed to publish (F-07). */
   secondFactor: boolean;
+  /** Opened as the page in edit mode, or as the studio (/studio/…). */
+  initialMode?: 'page' | 'studio';
+  /** The studio's area the address asks for. */
+  initialArea?: StudioArea;
 }
 
 /**
  * «Mein Bereich» (PRD MB-1 to MB-4, MB-7, S-1, S-3, S-4 colour): the page in
- * edit mode, exactly as fans will see it, and the same page as a fan sees it.
+ * edit mode, exactly as fans will see it, the studio (SN-1 to SN-3), and the
+ * same page as a fan sees it. As in the template, the three are modes of one
+ * view: the studio opens the same dialogs as the page.
  */
 export function MyArea(props: MyAreaProps) {
   const common = useTranslations('common');
@@ -150,8 +161,15 @@ export function MyArea(props: MyAreaProps) {
   );
 }
 
-function Editor({ initial, csrfToken, secondFactor }: MyAreaProps) {
+function Editor({
+  initial,
+  csrfToken,
+  secondFactor,
+  initialMode = 'page',
+  initialArea = 'start',
+}: MyAreaProps) {
   const t = useTranslations('page');
+  const studioT = useTranslations('studio');
   const offerT = useTranslations('offers');
   const postT = useTranslations('posts');
   const glassT = useTranslations('glass');
@@ -160,7 +178,8 @@ function Editor({ initial, csrfToken, secondFactor }: MyAreaProps) {
   const general = useGeneralError();
   const [view, setView] = useState(initial);
   const [about, setAbout] = useState(initial.about);
-  const [mode, setMode] = useState<Mode>('page');
+  const [mode, setMode] = useState<Mode>(initialMode);
+  const [studioArea, setStudioArea] = useState<StudioArea>(initialArea);
   const [fan, setFan] = useState<PublicPageView | null>(null);
   const [loadingFan, setLoadingFan] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -168,8 +187,11 @@ function Editor({ initial, csrfToken, secondFactor }: MyAreaProps) {
   const base = `/v1/creators/${creatorId}/page`;
 
   useEffect(() => {
-    document.title = t('metaTitle', { name: view.name });
-  }, [t, view.name]);
+    document.title =
+      mode === 'studio'
+        ? studioT('metaTitle', { name: view.name })
+        : t('metaTitle', { name: view.name });
+  }, [t, studioT, view.name, mode]);
 
   // ── Saving: one request after the other, in the order of the changes ──
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -248,12 +270,28 @@ function Editor({ initial, csrfToken, secondFactor }: MyAreaProps) {
   const area = useRef<HTMLDivElement>(null);
   const fanbar = useRef<HTMLDivElement>(null);
 
+  /** The address follows the mode: /studio/… for the studio, /mein-bereich otherwise. */
+  function address(path: string, replace = false) {
+    if (window.location.pathname === path) return;
+    if (replace) window.history.replaceState(null, '', path);
+    else window.history.pushState(null, '', path);
+  }
+
   async function changeMode(next: Mode) {
     if (next === mode || loadingFan) return;
     if (next === 'page') {
       setMode('page');
+      address(MY_AREA_PATH);
       window.scrollTo(0, 0);
       toast.announce(t('modePageAnnounce'));
+      return;
+    }
+    if (next === 'studio') {
+      flushText();
+      setMode('studio');
+      address(studioPath(studioArea));
+      window.scrollTo(0, 0);
+      toast.announce(t('modeStudioAnnounce'));
       return;
     }
     // Fans see what the server hands out, after every change is saved.
@@ -268,9 +306,36 @@ function Editor({ initial, csrfToken, secondFactor }: MyAreaProps) {
     setShownAs('guest');
     setFan(result);
     setMode('fan');
+    address(MY_AREA_PATH);
     window.scrollTo(0, 0);
     toast.announce(t('modeFanAnnounce'));
   }
+
+  // ── Studio (SN-1): each area has its own address ─────────────────────
+  const goArea = useCallback((next: StudioArea, replace = false) => {
+    setStudioArea(next);
+    const path = studioPath(next);
+    if (window.location.pathname !== path) {
+      if (replace) window.history.replaceState(null, '', path);
+      else window.history.pushState(null, '', path);
+    }
+    if (!replace) window.scrollTo(0, 0);
+  }, []);
+
+  // Back and forward move between the modes and areas they left.
+  useEffect(() => {
+    const onPop = () => {
+      const area = areaOfPath(window.location.pathname);
+      if (area !== null) {
+        setStudioArea(area);
+        setMode('studio');
+      } else if (window.location.pathname === MY_AREA_PATH) {
+        setMode((current) => (current === 'studio' ? 'page' : current));
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   // «Ansehen als» (V-5): a guest, or a member of one of the tiers. The choice
   // shows at once; the view it belongs to changes only with the server's answer.
@@ -433,7 +498,12 @@ function Editor({ initial, csrfToken, secondFactor }: MyAreaProps) {
   }
 
   // ── Tiers and products (PRD E-1 to E-6) ───────────────────────────────
-  const [dialog, setDialog] = useState<{ kind: DialogKind; id: string | null } | null>(null);
+  const [dialog, setDialog] = useState<{
+    kind: DialogKind;
+    id: string | null;
+    /** A post the studio's list holds, beyond the page's first ones. */
+    post?: PostEditView;
+  } | null>(null);
   /** Told once the dialog has closed: the toast would sit behind it. */
   const afterDialog = useRef<{
     message: string;
@@ -445,9 +515,9 @@ function Editor({ initial, csrfToken, secondFactor }: MyAreaProps) {
   } | null>(null);
   const creatorBase = `/v1/creators/${creatorId}`;
 
-  function openDialog(kind: DialogKind, id: string | null) {
+  function openDialog(kind: DialogKind, id: string | null, post?: PostEditView) {
     flushText();
-    setDialog({ kind, id });
+    setDialog(post === undefined ? { kind, id } : { kind, id, post });
   }
 
   /** How many posts are on screen: the routes answer with the first ones only. */
@@ -905,15 +975,57 @@ function Editor({ initial, csrfToken, secondFactor }: MyAreaProps) {
       })),
   );
 
-  const editedPost = view.posts.posts.find(
-    (post) => dialog?.kind === 'post' && post.id === dialog.id,
-  );
+  const editedPost =
+    dialog?.kind === 'post'
+      ? (dialog.post ?? view.posts.posts.find((post) => post.id === dialog.id))
+      : undefined;
   const editedTier = view.tiers.find((tier) => dialog?.kind === 'tier' && tier.id === dialog.id);
   const editedProduct = view.products.find(
     (product) => dialog?.kind === 'product' && product.id === dialog.id,
   );
   function deleteEdited(kind: OfferKind) {
     if (dialog?.id !== null && dialog?.id !== undefined) void deleteOffer(kind, dialog.id);
+  }
+
+  // ── Studio: the same dialogs, tasks and settings as the page ─────────
+  function openFromStudio(request: StudioDialog) {
+    switch (request.kind) {
+      case 'post':
+        openDialog('post', request.post?.id ?? null, request.post ?? undefined);
+        return;
+      case 'collections':
+        openDialog('collections', null);
+        return;
+      case 'tier':
+      case 'product':
+        openDialog(request.kind, request.id);
+    }
+  }
+
+  // The cover is on the page: that task goes there first (template: runTask).
+  const pageTask = useRef<TaskAction | null>(null);
+  function taskFromStudio(action: TaskAction) {
+    if (action !== 'look') {
+      runTask(action);
+      return;
+    }
+    pageTask.current = action;
+    setMode('page');
+    address(MY_AREA_PATH);
+  }
+  useEffect(() => {
+    const action = pageTask.current;
+    if (mode !== 'page' || action === null) return;
+    pageTask.current = null;
+    runTask(action);
+  });
+
+  /** A function was switched in the studio: its section came or went on the page. */
+  async function reloadPage() {
+    const result = await callApi<PageEditorView>(base);
+    if (!result.ok) return;
+    const server = result.data;
+    setView((current) => withLaunch(withOffers(current, server), server));
   }
 
   // ── View ────────────────────────────────────────────────────────────
@@ -961,159 +1073,176 @@ function Editor({ initial, csrfToken, secondFactor }: MyAreaProps) {
         </div>
       )}
       <main id="main">
-        <div
-          className={styles.work}
-          data-rail={mode === 'page' || undefined}
-          aria-busy={loadingFan || undefined}
-        >
-          {mode === 'fan' && fan !== null ? (
-            <FanPage page={fan} top={sheetBar(false)} foot={<MadeWith home="/" />} as={shownAs} />
-          ) : (
-            <article className={page.sheet} aria-label={t('sheetLabel')}>
-              {sheetBar(true)}
-              <Cover source={pictures.shown.cover}>
-                <div className={styles.coverTools}>
-                  <Palette value={view.accentColor} onChange={chooseColor} />
-                  <PictureInput
-                    purpose="cover"
-                    inputRef={coverInput}
-                    busy={pictures.busy.cover}
-                    present={view.cover !== null}
-                    onFile={(file) => pictures.choose('cover', file)}
-                  />
-                </div>
-              </Cover>
-              <div className={page.head}>
-                <Avatar name={view.name} src={pictures.shown.avatar?.src ?? null}>
-                  <PictureInput
-                    purpose="avatar"
-                    busy={pictures.busy.avatar}
-                    present={view.avatar !== null}
-                    onFile={(file) => pictures.choose('avatar', file)}
-                  />
-                </Avatar>
-                <EditableLine
-                  as="h1"
-                  className={page.name}
-                  label={t('nameLabel')}
-                  value={view.name}
-                  max={PAGE_NAME_MAX_LENGTH}
-                  min={PAGE_NAME_MIN_LENGTH}
-                  dataName
-                  onChange={(value) => {
-                    setView((current) => ({ ...current, name: value }));
-                    saveText('name', value);
-                  }}
-                  onCommit={flushText}
-                  onTooShort={() => toast.show(t('nameTooShort', { min: PAGE_NAME_MIN_LENGTH }))}
-                />
-                <TypesLine types={view.types} />
-                <EditableLine
-                  as="p"
-                  className={page.tagline}
-                  label={t('taglineLabel')}
-                  placeholder={t('taglinePlaceholder')}
-                  value={view.tagline}
-                  max={PAGE_TAGLINE_MAX_LENGTH}
-                  onChange={(value) => {
-                    setView((current) => ({ ...current, tagline: value }));
-                    saveText('tagline', value);
-                  }}
-                  onCommit={flushText}
-                />
-                <Calls calls={editorCalls(view)} />
-              </div>
-              <Tabs sections={view.sections} />
-              {view.sections.map((section, index) => (
-                <section
-                  key={section}
-                  className={[page.sec, flash === section && styles.flash]
-                    .filter(Boolean)
-                    .join(' ')}
-                  id={sectionAnchor(section)}
-                  data-section={section}
-                  aria-labelledby={`${sectionAnchor(section)}-h`}
-                  onAnimationEnd={() => setFlash(null)}
-                >
-                  <div className={page.secHead}>
-                    <h2 id={`${sectionAnchor(section)}-h`}>{sectionName(section)}</h2>
-                    <div className={styles.secTools}>
-                      <IconButton
-                        icon="up"
-                        label={t('moveUp', { name: sectionName(section) })}
-                        data-move="-1"
-                        data-sec={section}
-                        disabled={index === 0}
-                        onClick={() => move(section, -1)}
-                      />
-                      <IconButton
-                        icon="down"
-                        label={t('moveDown', { name: sectionName(section) })}
-                        data-move="1"
-                        data-sec={section}
-                        disabled={index === view.sections.length - 1}
-                        onClick={() => move(section, 1)}
-                      />
-                      {section !== FIXED_SECTION && (
-                        <IconButton
-                          icon="cross"
-                          label={t('hide', { name: sectionName(section) })}
-                          onClick={() => hide(section)}
-                        />
-                      )}
-                    </div>
+        {mode === 'studio' ? (
+          <Studio
+            view={view}
+            area={studioArea}
+            csrfToken={csrfToken}
+            secondFactor={secondFactor}
+            onArea={goArea}
+            onOpen={openFromStudio}
+            onTask={taskFromStudio}
+            onTipSet={chooseTipSet}
+            onColor={chooseColor}
+            onCopy={copyLink}
+            onPage={() => void changeMode('page')}
+            onAreasChanged={() => void reloadPage()}
+          />
+        ) : (
+          <div
+            className={styles.work}
+            data-rail={mode === 'page' || undefined}
+            aria-busy={loadingFan || undefined}
+          >
+            {mode === 'fan' && fan !== null ? (
+              <FanPage page={fan} top={sheetBar(false)} foot={<MadeWith home="/" />} as={shownAs} />
+            ) : (
+              <article className={page.sheet} aria-label={t('sheetLabel')}>
+                {sheetBar(true)}
+                <Cover source={pictures.shown.cover}>
+                  <div className={styles.coverTools}>
+                    <Palette value={view.accentColor} onChange={chooseColor} />
+                    <PictureInput
+                      purpose="cover"
+                      inputRef={coverInput}
+                      busy={pictures.busy.cover}
+                      present={view.cover !== null}
+                      onFile={(file) => pictures.choose('cover', file)}
+                    />
                   </div>
-                  <SectionBody
-                    section={section}
-                    view={view}
-                    about={about}
-                    onAbout={(value) => {
-                      setAbout(value);
-                      saveText('about', value);
+                </Cover>
+                <div className={page.head}>
+                  <Avatar name={view.name} src={pictures.shown.avatar?.src ?? null}>
+                    <PictureInput
+                      purpose="avatar"
+                      busy={pictures.busy.avatar}
+                      present={view.avatar !== null}
+                      onFile={(file) => pictures.choose('avatar', file)}
+                    />
+                  </Avatar>
+                  <EditableLine
+                    as="h1"
+                    className={page.name}
+                    label={t('nameLabel')}
+                    value={view.name}
+                    max={PAGE_NAME_MAX_LENGTH}
+                    min={PAGE_NAME_MIN_LENGTH}
+                    dataName
+                    onChange={(value) => {
+                      setView((current) => ({ ...current, name: value }));
+                      saveText('name', value);
                     }}
-                    onAboutLeave={flushText}
-                    onTipSet={chooseTipSet}
-                    onOffer={openDialog}
-                    posts={
-                      <EditorPosts
-                        posts={view.posts}
-                        main={view.currency}
-                        tierNames={new Map(view.tiers.map((tier) => [tier.id, tier.name]))}
-                        selection={selection}
-                        loadingMore={loadingMore}
-                        onWrite={() => openDialog('post', null)}
-                        onEdit={(id) => openDialog('post', id)}
-                        onSelecting={selecting}
-                        onSelect={select}
-                        onBulk={openBulk}
-                        onGlass={() => openDialog('glass', null)}
-                        onCollections={() => openDialog('collections', null)}
-                        onMore={() => void loadMore()}
-                      />
-                    }
+                    onCommit={flushText}
+                    onTooShort={() => toast.show(t('nameTooShort', { min: PAGE_NAME_MIN_LENGTH }))}
                   />
-                </section>
-              ))}
-              <AddSections shown={view.sections} onAdd={add} />
-              <MadeWith home="/">
-                <TextButton onClick={() => openDialog('seo', null)}>{seoT('open')}</TextButton>
-              </MadeWith>
-            </article>
-          )}
-          {mode === 'page' && (
-            <LaunchRail
-              launch={view.launch}
-              host={host}
-              open={railOpen}
-              onToggle={() => setRailOpen((open) => !open)}
-              onTask={runTask}
-              onPublish={() => openDialog('publish', null)}
-              onUnpublish={() => void unpublish()}
-              onCopy={copyLink}
-              unpublishing={unpublishing}
-            />
-          )}
-        </div>
+                  <TypesLine types={view.types} />
+                  <EditableLine
+                    as="p"
+                    className={page.tagline}
+                    label={t('taglineLabel')}
+                    placeholder={t('taglinePlaceholder')}
+                    value={view.tagline}
+                    max={PAGE_TAGLINE_MAX_LENGTH}
+                    onChange={(value) => {
+                      setView((current) => ({ ...current, tagline: value }));
+                      saveText('tagline', value);
+                    }}
+                    onCommit={flushText}
+                  />
+                  <Calls calls={editorCalls(view)} />
+                </div>
+                <Tabs sections={view.sections} />
+                {view.sections.map((section, index) => (
+                  <section
+                    key={section}
+                    className={[page.sec, flash === section && styles.flash]
+                      .filter(Boolean)
+                      .join(' ')}
+                    id={sectionAnchor(section)}
+                    data-section={section}
+                    aria-labelledby={`${sectionAnchor(section)}-h`}
+                    onAnimationEnd={() => setFlash(null)}
+                  >
+                    <div className={page.secHead}>
+                      <h2 id={`${sectionAnchor(section)}-h`}>{sectionName(section)}</h2>
+                      <div className={styles.secTools}>
+                        <IconButton
+                          icon="up"
+                          label={t('moveUp', { name: sectionName(section) })}
+                          data-move="-1"
+                          data-sec={section}
+                          disabled={index === 0}
+                          onClick={() => move(section, -1)}
+                        />
+                        <IconButton
+                          icon="down"
+                          label={t('moveDown', { name: sectionName(section) })}
+                          data-move="1"
+                          data-sec={section}
+                          disabled={index === view.sections.length - 1}
+                          onClick={() => move(section, 1)}
+                        />
+                        {section !== FIXED_SECTION && (
+                          <IconButton
+                            icon="cross"
+                            label={t('hide', { name: sectionName(section) })}
+                            onClick={() => hide(section)}
+                          />
+                        )}
+                      </div>
+                    </div>
+                    <SectionBody
+                      section={section}
+                      view={view}
+                      about={about}
+                      onAbout={(value) => {
+                        setAbout(value);
+                        saveText('about', value);
+                      }}
+                      onAboutLeave={flushText}
+                      onTipSet={chooseTipSet}
+                      onOffer={openDialog}
+                      posts={
+                        <EditorPosts
+                          posts={view.posts}
+                          main={view.currency}
+                          tierNames={new Map(view.tiers.map((tier) => [tier.id, tier.name]))}
+                          selection={selection}
+                          loadingMore={loadingMore}
+                          onWrite={() => openDialog('post', null)}
+                          onEdit={(id) => openDialog('post', id)}
+                          onSelecting={selecting}
+                          onSelect={select}
+                          onBulk={openBulk}
+                          onGlass={() => openDialog('glass', null)}
+                          onCollections={() => openDialog('collections', null)}
+                          onMore={() => void loadMore()}
+                        />
+                      }
+                    />
+                  </section>
+                ))}
+                <AddSections shown={view.sections} onAdd={add} />
+                <MadeWith home="/">
+                  <TextButton onClick={() => openDialog('seo', null)}>{seoT('open')}</TextButton>
+                </MadeWith>
+              </article>
+            )}
+            {mode === 'page' && (
+              <LaunchRail
+                launch={view.launch}
+                host={host}
+                open={railOpen}
+                onToggle={() => setRailOpen((open) => !open)}
+                onTask={runTask}
+                onPublish={() => openDialog('publish', null)}
+                onUnpublish={() => void unpublish()}
+                onCopy={copyLink}
+                unpublishing={unpublishing}
+              />
+            )}
+          </div>
+        )}
       </main>
       {dialog?.kind === 'publish' && (
         <PublishDialog

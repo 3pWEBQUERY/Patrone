@@ -1,6 +1,6 @@
 import { createPrismaClient, type ClientOptions } from './client.js';
 import type { PrismaClient } from './generated/prisma/client.js';
-import { writeAudit, type AuditActor, type AuditEntryInput } from './audit.js';
+import { writeAudit, type AuditActor, type AuditEntry, type AuditEntryInput } from './audit.js';
 import { createAccounts, type Accounts } from './accounts.js';
 import { createTenantDb, type TenantDb } from './tenant.js';
 import { createOnboarding, type Onboarding } from './onboarding.js';
@@ -8,6 +8,7 @@ import { createPages, type Pages } from './pages.js';
 import { createExchangeRateStore, type ExchangeRateStore } from './offers.js';
 import { createPostSearch, type PostSearchIndex } from './search.js';
 import { createFans, type Fans } from './fans.js';
+import { createMembers, type Members } from './members.js';
 import { createMailDirectory, type MailDirectory } from './mailings.js';
 
 /**
@@ -50,8 +51,15 @@ export interface Database {
   readonly search: PostSearchIndex;
   /** The creators a person is a fan of; for the one access check only. */
   readonly fans: Fans;
+  /** The members of a creator for the studio; for the one access check only. */
+  readonly members: Members;
   /** Where to write to fans about a post (I-8); for the worker. */
   readonly mail: MailDirectory;
+  /**
+   * Writes one entry to the audit log, such as an export of members by the
+   * creator's team (ST-6); before the work, so that failed attempts count.
+   */
+  audit(entry: AuditEntryInput): Promise<AuditEntry>;
   /** The one way to query without a creator filter; always audited. */
   withPlatformAccess<T>(access: PlatformAccess, work: (db: PrismaClient) => Promise<T>): Promise<T>;
   /** Platform switches (PRD A-9). Unknown keys are off. */
@@ -79,7 +87,9 @@ export function databaseFromClient(client: PrismaClient): Database {
     exchangeRates: createExchangeRateStore(client),
     search: createPostSearch(client),
     fans: createFans(client),
+    members: createMembers(client),
     mail: createMailDirectory(client),
+    audit: (entry) => writeAudit(client, entry),
 
     async withPlatformAccess(access, work) {
       await writeAudit(client, {

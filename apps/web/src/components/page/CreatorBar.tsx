@@ -8,7 +8,7 @@ import styles from './MyArea.module.css';
 /** What «Erstellen» can make now. */
 export type Creatable = 'tier' | 'product' | 'post';
 
-export type Mode = 'page' | 'fan';
+export type Mode = 'page' | 'studio' | 'fan';
 
 interface MenuItem {
   readonly id: Creatable | 'post' | 'stream' | 'forum';
@@ -21,8 +21,8 @@ interface MenuItem {
  * The dark bar of «Mein Bereich» (MB-3, MB-4): wordmark, the switch between
  * page, studio and fan view, «Gespeichert», the status and «Erstellen».
  *
- * Until the sections that build them, these stay disabled: the studio
- * (BAUPLAN section 12); stream and forum topics come with later stages (F-03).
+ * Stream and forum topics come with later stages (F-03): until then they
+ * stay disabled.
  */
 export function CreatorBar({
   mode,
@@ -161,7 +161,14 @@ export function CreatorBar({
           <span className={styles.mode}>{t('modePage')}</span>
         </label>
         <label>
-          <input type="radio" name="mode" value="studio" checked={false} disabled />
+          <input
+            type="radio"
+            name="mode"
+            value="studio"
+            checked={mode === 'studio'}
+            disabled={locked}
+            onChange={() => onMode?.('studio')}
+          />
           <span className={styles.mode}>{t('modeStudio')}</span>
         </label>
         <label>

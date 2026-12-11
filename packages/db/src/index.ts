@@ -105,6 +105,15 @@ export {
 } from './posts.js';
 export { createFans, type Fans } from './fans.js';
 export {
+  createMembers,
+  type Member,
+  type MemberCursor,
+  type MemberFilter,
+  type MemberPage,
+  type Members,
+  type MemberSummary,
+} from './members.js';
+export {
   createMailDirectory,
   duePostMailings,
   type DueMailing,

@@ -775,3 +775,123 @@ describe('hasPayingMembers (F-13)', () => {
     expect(await control().hasPayingMembers('kaputt')).toBe(false);
   });
 });
+
+describe('members for the studio (ST-2, ST-4)', () => {
+  const control = () => createAccessControl({ db, resolvers, now: () => now });
+  const all = { kind: 'all' } as const;
+
+  async function withMembers() {
+    const made = await creator(`studio-${randomUUID().slice(0, 8)}`);
+    const tier = randomUUID();
+    const fan = (await client.user.create({ data: { email: `m-${randomUUID()}@example.test` } }))
+      .id;
+    const old = (await client.user.create({ data: { email: `o-${randomUUID()}@example.test` } }))
+      .id;
+    await grant(fan, made.creatorId, { type: 'tier', id: tier }, { startsAt: hours(-24 * 3) });
+    await grant(
+      old,
+      made.creatorId,
+      { type: 'tier', id: tier },
+      {
+        startsAt: hours(-24 * 90),
+        endsAt: hours(-24 * 40),
+      },
+    );
+    return { ...made, tier, fan, old };
+  }
+
+  it('gives the team its members, counts and figures', async () => {
+    const c = await withMembers();
+    const team = user(c.ownerId);
+    const query = { creatorId: c.creatorId, segment: all, search: '', after: null, limit: 10 };
+    const listed = await control().membersOf(team, query);
+    expect(listed.map((member) => [member.userId, member.active])).toEqual([
+      [c.fan, true],
+      [c.old, false],
+    ]);
+    // New means the last 30 days, counted from the clock of the check.
+    const fresh = await control().membersOf(team, { ...query, segment: { kind: 'new' } });
+    expect(fresh.map((member) => member.userId)).toEqual([c.fan]);
+    expect(
+      await control().countMembers(team, {
+        creatorId: c.creatorId,
+        segment: { kind: 'ended' },
+        search: '',
+      }),
+    ).toEqual({ total: 2, matching: 1 });
+    expect(await control().memberOf(team, c.creatorId, c.old)).toMatchObject({
+      userId: c.old,
+      endedAt: hours(-24 * 40),
+    });
+    expect(await control().memberSummary(team, c.creatorId, hours(-24 * 30))).toEqual({
+      active: 1,
+      joined: 1,
+      activeByTier: new Map([[c.tier, 1]]),
+    });
+  });
+
+  it('gives anyone else nothing', async () => {
+    const c = await withMembers();
+    const other = await withMembers();
+    const query = { creatorId: c.creatorId, segment: all, search: '', after: null, limit: 10 };
+    for (const stranger of [ANONYMOUS, user(c.fan), user(other.ownerId), user('kaputt')]) {
+      expect(await control().membersOf(stranger, query)).toEqual([]);
+      expect(await control().countMembers(stranger, query)).toEqual({ total: 0, matching: 0 });
+      expect(await control().memberOf(stranger, c.creatorId, c.fan)).toBeNull();
+      expect(await control().memberSummary(stranger, c.creatorId, now)).toEqual({
+        active: 0,
+        joined: 0,
+        activeByTier: new Map(),
+      });
+      expect(
+        await control().purchaseCounts(stranger, c.creatorId, 'post', [world.postForSale]),
+      ).toEqual(new Map());
+    }
+    // A member of another creator is no member here.
+    expect(await control().memberOf(user(c.ownerId), c.creatorId, other.fan)).toBeNull();
+  });
+
+  it('counts the purchases of posts and products', async () => {
+    const c = await withMembers();
+    const team = user(c.ownerId);
+    const [post, product, untouched] = [randomUUID(), randomUUID(), randomUUID()];
+    const bought = async (
+      type: 'post' | 'product',
+      id: string,
+      sourceType: 'order' | 'gift' | 'manual' | 'loyalty',
+      creatorId = c.creatorId,
+    ) =>
+      client.entitlement.create({
+        data: {
+          userId: c.fan,
+          creatorId,
+          resourceType: type,
+          resourceId: id,
+          sourceType,
+          sourceId: sourceType === 'manual' ? null : randomUUID(),
+          startsAt: hours(-1),
+          // A purchase counts even once its access ended.
+          revokedAt: sourceType === 'gift' ? hours(-0.5) : null,
+        },
+      });
+    await bought('post', post, 'order');
+    await bought('post', post, 'gift');
+    await bought('post', post, 'manual');
+    await bought('post', post, 'loyalty');
+    await bought('product', product, 'order');
+    await bought('product', post, 'order');
+    const other = await withMembers();
+    await bought('post', post, 'order', other.creatorId);
+
+    expect(
+      await control().purchaseCounts(team, c.creatorId, 'post', [post, untouched, 'x']),
+    ).toEqual(new Map([[post, 2]]));
+    expect(await control().purchaseCounts(team, c.creatorId, 'product', [product, post])).toEqual(
+      new Map([
+        [product, 1],
+        [post, 1],
+      ]),
+    );
+    expect(await control().purchaseCounts(team, c.creatorId, 'post', [])).toEqual(new Map());
+  });
+});

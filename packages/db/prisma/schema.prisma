@@ -53,6 +53,8 @@ model User {
   guardianConsents  GuardianConsent[]
   mailings          PostMailingRecipient[]
   notificationPrefs NotificationPref[]
+  memberNotes       MemberNote[]           @relation("MemberNoteAbout")
+  memberNotesBy     MemberNote[]           @relation("MemberNoteBy")
 
   @@map("users")
 }
@@ -216,6 +218,7 @@ model Creator {
   postMailings         PostMailing[]
   mailingRecipients    PostMailingRecipient[]
   notificationPrefs    NotificationPref[]
+  memberNotes          MemberNote[]
 
   @@map("creators")
 }
@@ -1336,4 +1339,27 @@ model NotificationPref {
   @@id([userId, creatorId, kind])
   @@index([creatorId, kind])
   @@map("notification_prefs")
+}
+
+// ── Studio (PRD ST-4) ───────────────────────────────────────────────────
+
+/// What the team notes about one of its members. Only the team sees it;
+/// an empty note is no row. Trimmed, at most 600 characters (check
+/// constraint).
+model MemberNote {
+  creatorId       String   @map("creator_id") @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  text            String
+  updatedByUserId String   @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator   Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user      User    @relation("MemberNoteAbout", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updatedBy User    @relation("MemberNoteBy", fields: [updatedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([creatorId, userId])
+  @@index([userId])
+  @@index([updatedByUserId])
+  @@map("member_notes")
 }

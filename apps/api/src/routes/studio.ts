@@ -1,0 +1,423 @@
+import { z } from 'zod';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import type { FastifyRequest } from 'fastify';
+import type { ApiConfig } from '@aera/config';
+import { readSectionOrder, writeSectionLayout, type Database, type TenantDb } from '@aera/db';
+import {
+  areaOf,
+  areasOn,
+  AREAS,
+  chooseArea,
+  isAreaOpen,
+  MEMBER_PAGE_SIZE,
+  memberNoteTooLong,
+  normalizeMemberNote,
+  PAGE_SECTIONS,
+  parseMemberSegment,
+  sectionsOn,
+  withoutSection,
+  withSection,
+  type Viewer,
+} from '@aera/domain';
+import { locales } from '@aera/i18n';
+import { viewerFor } from '@aera/access';
+import { viewerOf } from '../auth/session.js';
+import { ApiError } from '../errors.js';
+import { creatorIsMinor } from '../launch.js';
+import { editorOf, editorView, notFound } from '../page-view.js';
+import {
+  decodeCursor,
+  editorPosts,
+  encodeCursor,
+  postEditView,
+  postPageView,
+  type PostListFilter,
+} from '../posts.js';
+import {
+  allMembers,
+  auditExport,
+  exportFileName,
+  memberPageView,
+  membersCsv,
+  memberView,
+  memberViewOf,
+  studioAreas,
+  studioOf,
+  studioView,
+  tierNames,
+} from '../studio.js';
+
+/**
+ * The studio (PRD SN-1 to SN-3, ST-2, ST-4, ST-6), for the creator's team.
+ *
+ * - The overview says which functions are on, which areas the navigation
+ *   and the phone's dock show, and the members' figures. Money figures come
+ *   with the payments; there are none to show before.
+ * - Switching a function off hides it and deletes nothing (SN-3); for a
+ *   section of the page it leaves the page too, and comes back in its place.
+ * - Members are whoever holds or held a tier; the list, its segments and the
+ *   notes are the team's only. The exports need a second factor (PRD 12:
+ *   creators sign in with one) and are written to the audit log.
+ */
+
+export interface StudioRouteDeps {
+  config: ApiConfig;
+  db: Database;
+  now: () => Date;
+}
+
+const creatorParams = z.object({ creatorId: z.string() });
+const memberParams = creatorParams.extend({ userId: z.string() });
+const areaParams = creatorParams.extend({ area: z.enum(AREAS) });
+const exportQuery = z.object({ locale: z.enum(locales).default('de-CH') });
+
+const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
+
+/** Longest search the member list takes: an e-mail address is at most 254 characters. */
+const MEMBER_SEARCH_MAX_LENGTH = 254;
+
+const contentExportView = z.object({
+  exportedAt: z.date(),
+  page: z.object({
+    address: z.string(),
+    name: z.string(),
+    tagline: z.string(),
+    about: z.string(),
+    seo: editorView.shape.seo,
+    accentColor: z.string(),
+    types: editorView.shape.types,
+    sections: editorView.shape.sections,
+    currency: z.string(),
+  }),
+  tiers: editorView.shape.tiers,
+  products: editorView.shape.products,
+  posts: z.array(postEditView),
+  collections: editorView.shape.collections,
+  tips: editorView.shape.tips,
+});
+
+export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, deps) => {
+  const { config, db, now } = deps;
+  const team = { auth: 'signed_in', tenancy: { kind: 'creator' } } as const;
+  const exports = { auth: 'second_factor', tenancy: { kind: 'creator' } } as const;
+
+  /** The creator's data and the person acting, for its team only. */
+  async function teamOf(
+    request: FastifyRequest,
+    creatorId: string,
+  ): Promise<{ tenant: TenantDb; requester: Viewer; userId: string }> {
+    const signedIn = viewerOf(request);
+    const requester = viewerFor(signedIn);
+    const role = await app.access.actsFor(requester, creatorId);
+    if (role === null) throw notFound();
+    return { tenant: db.forCreator(creatorId), requester, userId: signedIn.user.id };
+  }
+
+  async function overview(tenant: TenantDb, requester: Viewer) {
+    const at = now();
+    return studioOf(
+      app.access,
+      requester,
+      tenant,
+      await creatorIsMinor(db, tenant.creatorId, at),
+      at,
+    );
+  }
+
+  app.get(
+    '/v1/creators/:creatorId/studio',
+    {
+      config: team,
+      schema: {
+        tags: ['Studio'],
+        summary: 'The functions, the navigation and the figures of the studio',
+        params: creatorParams,
+        response: { 200: studioView },
+      },
+    },
+    async (request) => {
+      const { tenant, requester } = await teamOf(request, request.params.creatorId);
+      return overview(tenant, requester);
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/areas/:area',
+    {
+      config: team,
+      schema: {
+        tags: ['Studio'],
+        summary: 'Switches a function on or off; switching off hides it and deletes nothing',
+        params: areaParams,
+        body: z.object({ on: z.boolean() }),
+        response: { 200: studioView },
+      },
+    },
+    async (request) => {
+      const { tenant, requester } = await teamOf(request, request.params.creatorId);
+      const { area } = request.params;
+      const { on } = request.body;
+      const minor = await creatorIsMinor(db, tenant.creatorId, now());
+      if (!isAreaOpen(area, { minor })) {
+        throw unprocessable('area_unavailable', `The function ${area} cannot be switched on`);
+      }
+      const { creator, choices } = await studioAreas(tenant, minor);
+      const next = chooseArea(creator.types, choices, area, on, { minor });
+      const section = PAGE_SECTIONS.find((entry) => areaOf(entry) === area);
+      await tenant.transaction(async (tx) => {
+        const shown = sectionsOn(
+          await readSectionOrder(tx),
+          areasOn(creator.types, choices, { minor: false }),
+        );
+        await writeSectionLayout(tx, tenant.creatorId, {
+          shown:
+            section === undefined
+              ? shown
+              : on
+                ? withSection(shown, section)
+                : withoutSection(shown, section),
+          areasOn: AREAS.filter((entry) => next[entry] === true),
+          areasOff: AREAS.filter((entry) => next[entry] === false),
+        });
+      });
+      return overview(tenant, requester);
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/studio/posts',
+    {
+      config: team,
+      schema: {
+        tags: ['Studio'],
+        summary: 'The posts of the studio: all, the live ones or the rest, with their sales',
+        params: creatorParams,
+        querystring: z.object({
+          filter: z.enum(['all', 'live', 'drafts']).default('all'),
+          cursor: z.string().max(200).optional(),
+        }),
+        response: {
+          200: postPageView.extend({
+            /** How often each post on this page was bought. */
+            sales: z.array(z.object({ postId: z.string(), sales: z.number().int() })),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const { tenant, requester } = await teamOf(request, request.params.creatorId);
+      const { filter, cursor } = request.query;
+      const only: PostListFilter =
+        filter === 'all' ? { kind: 'all' } : { kind: filter, now: now() };
+      const page = await editorPosts(
+        tenant,
+        config.currencies,
+        cursor === undefined ? null : decodeCursor(cursor),
+        only,
+      );
+      const ids = page.posts.map((post) => post.id);
+      const sales = await app.access.purchaseCounts(requester, tenant.creatorId, 'post', ids);
+      return { ...page, sales: ids.map((postId) => ({ postId, sales: sales.get(postId) ?? 0 })) };
+    },
+  );
+
+  // ── Members ────────────────────────────────────────────────────────────
+
+  app.get(
+    '/v1/creators/:creatorId/members',
+    {
+      config: team,
+      schema: {
+        tags: ['Studio'],
+        summary: 'The members, newest first, by segment and part of the e-mail address',
+        params: creatorParams,
+        querystring: z.object({
+          segment: z.string().max(60).default('all'),
+          q: z.string().max(MEMBER_SEARCH_MAX_LENGTH).default(''),
+          cursor: z.string().max(200).optional(),
+        }),
+        response: { 200: memberPageView },
+      },
+    },
+    async (request) => {
+      const { tenant, requester } = await teamOf(request, request.params.creatorId);
+      const segment = parseMemberSegment(request.query.segment);
+      if (segment === null) {
+        throw new ApiError(400, 'segment_invalid', 'The segment is not valid');
+      }
+      const { cursor, q: search } = request.query;
+      const after = cursor === undefined ? null : decodeCursor(cursor);
+      const query = { creatorId: tenant.creatorId, segment, search };
+      const [found, counted] = await Promise.all([
+        app.access.membersOf(requester, {
+          ...query,
+          after: after === null ? null : { since: after.at, userId: after.id },
+          limit: MEMBER_PAGE_SIZE + 1,
+        }),
+        app.access.countMembers(requester, query),
+      ]);
+      const shown = found.slice(0, MEMBER_PAGE_SIZE);
+      const names = await tierNames(
+        tenant,
+        shown.map((member) => member.tierId),
+      );
+      const last = shown.at(-1);
+      return {
+        members: shown.map((member) => memberViewOf(member, names)),
+        next:
+          found.length > MEMBER_PAGE_SIZE && last !== undefined
+            ? encodeCursor({ at: last.since, id: last.userId })
+            : null,
+        ...counted,
+      };
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/members/:userId',
+    {
+      config: team,
+      schema: {
+        tags: ['Studio'],
+        summary: 'One member with the team’s note',
+        params: memberParams,
+        response: { 200: memberView },
+      },
+    },
+    async (request) => {
+      const { tenant, requester } = await teamOf(request, request.params.creatorId);
+      const member = await app.access.memberOf(requester, tenant.creatorId, request.params.userId);
+      if (member === null) throw notFound();
+      return memberViewOf(member, await tierNames(tenant, [member.tierId]));
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/members/:userId/note',
+    {
+      config: team,
+      schema: {
+        tags: ['Studio'],
+        summary: 'The team’s note on a member; an empty note removes it',
+        params: memberParams,
+        body: z.object({ text: z.string().max(4000) }),
+        response: { 200: memberView },
+      },
+    },
+    async (request) => {
+      const { tenant, requester, userId: author } = await teamOf(request, request.params.creatorId);
+      const { userId } = request.params;
+      const text = normalizeMemberNote(request.body.text);
+      if (memberNoteTooLong(text)) {
+        throw unprocessable('note_too_long', 'A note has at most 600 characters');
+      }
+      const member = await app.access.memberOf(requester, tenant.creatorId, userId);
+      if (member === null) throw notFound();
+      if (text === '') {
+        await tenant.memberNote.deleteMany({ where: { userId } });
+      } else {
+        await tenant.memberNote.upsert({
+          where: { creatorId_userId: { creatorId: tenant.creatorId, userId } },
+          create: { creatorId: tenant.creatorId, userId, text, updatedByUserId: author },
+          update: { text, updatedByUserId: author },
+        });
+      }
+      return memberViewOf(
+        { ...member, note: text === '' ? null : text },
+        await tierNames(tenant, [member.tierId]),
+      );
+    },
+  );
+
+  // ── Exports (ST-6) ─────────────────────────────────────────────────────
+
+  app.get(
+    '/v1/creators/:creatorId/exports/members.csv',
+    {
+      config: exports,
+      schema: {
+        tags: ['Studio'],
+        summary: 'All members as CSV for spreadsheets: e-mail, tier, since, status, note',
+        params: creatorParams,
+        querystring: exportQuery,
+      },
+    },
+    async (request, reply) => {
+      const { tenant, requester, userId } = await teamOf(request, request.params.creatorId);
+      const at = now();
+      await auditExport(db, {
+        userId,
+        creatorId: tenant.creatorId,
+        kind: 'members',
+        requestId: request.id,
+      });
+      const members = await allMembers(app.access, requester, tenant);
+      const { locale } = request.query;
+      return reply
+        .header('cache-control', 'private, no-store')
+        .header(
+          'content-disposition',
+          `attachment; filename="${exportFileName(locale, 'members', at)}"`,
+        )
+        .type('text/csv; charset=utf-8')
+        .send(membersCsv(locale, members));
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/exports/content.json',
+    {
+      config: exports,
+      schema: {
+        tags: ['Studio'],
+        summary: 'The page, its posts, tiers, products and collections as JSON',
+        params: creatorParams,
+        querystring: exportQuery,
+        response: { 200: contentExportView },
+      },
+    },
+    async (request, reply) => {
+      const { tenant, userId } = await teamOf(request, request.params.creatorId);
+      const at = now();
+      await auditExport(db, {
+        userId,
+        creatorId: tenant.creatorId,
+        kind: 'content',
+        requestId: request.id,
+      });
+      const editor = await editorOf(config, db, tenant, at);
+      const posts = [...editor.posts.posts];
+      let next = editor.posts.next;
+      while (next !== null) {
+        const page = await editorPosts(tenant, config.currencies, decodeCursor(next));
+        posts.push(...page.posts);
+        next = page.next;
+      }
+      reply
+        .header('cache-control', 'private, no-store')
+        .header(
+          'content-disposition',
+          `attachment; filename="${exportFileName(request.query.locale, 'content', at)}"`,
+        );
+      return {
+        exportedAt: at,
+        page: {
+          address: editor.address,
+          name: editor.name,
+          tagline: editor.tagline,
+          about: editor.about,
+          seo: editor.seo,
+          accentColor: editor.accentColor,
+          types: editor.types,
+          sections: editor.sections,
+          currency: editor.currency,
+        },
+        tiers: editor.tiers,
+        products: editor.products,
+        posts,
+        collections: editor.collections,
+        tips: editor.tips,
+      };
+    },
+  );
+};

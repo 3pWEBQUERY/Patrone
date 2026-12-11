@@ -9,6 +9,7 @@ export {
   type MediaFileRef,
   type MediaHolder,
   type MediaHolders,
+  type MemberQuery,
   type PreviewAs,
   type Readers,
   type ResolveContext,

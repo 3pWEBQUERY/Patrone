@@ -52,7 +52,7 @@ import styles from './Page.module.css';
  */
 
 /** A day as the template shows it: «11. Dezember», with the year when it is another one. */
-function useDay(): (iso: string, withTime?: boolean) => string {
+export function useDay(): (iso: string, withTime?: boolean) => string {
   const format = useFormatter();
   return (iso, withTime = false) => {
     const date = new Date(iso);
@@ -66,44 +66,41 @@ function useDay(): (iso: string, withTime?: boolean) => string {
   };
 }
 
-function AccessBadge({ label }: { label: AccessLabel }) {
+/** Who may read a post, in words (template: accessLabel); the studio's lists show it too. */
+export function useAccessText(): (label: AccessLabel) => string {
   const t = useTranslations('posts');
   const locale = useLocale();
   const money = (price: Price) => priceText(price, locale);
-  let text: string;
-  switch (label.kind) {
-    case 'public':
-      text = t('label.public');
-      break;
-    case 'purchase':
-      text =
-        label.price === null
+  return (label) => {
+    switch (label.kind) {
+      case 'public':
+        return t('label.public');
+      case 'purchase':
+        return label.price === null
           ? t('label.purchaseOnly')
           : t('label.purchase', { price: money(label.price) });
-      break;
-    case 'members':
-    case 'followers':
-      text =
-        label.single === null
+      case 'members':
+      case 'followers':
+        return label.single === null
           ? t(`label.${label.kind}`)
           : t(`label.${label.kind}Single`, { price: money(label.single) });
-      break;
-    case 'tiers': {
-      if (label.names.length === 0) {
-        text =
-          label.single === null
+      case 'tiers': {
+        if (label.names.length === 0) {
+          return label.single === null
             ? t('label.members')
             : t('label.membersSingle', { price: money(label.single) });
-        break;
-      }
-      const names = new Intl.ListFormat(locale, { type: 'conjunction' }).format(label.names);
-      text =
-        label.single === null
+        }
+        const names = new Intl.ListFormat(locale, { type: 'conjunction' }).format(label.names);
+        return label.single === null
           ? t('label.tiers', { names })
           : t('label.tiersSingle', { names, price: money(label.single) });
-      break;
+      }
     }
-  }
+  };
+}
+
+function AccessBadge({ label }: { label: AccessLabel }) {
+  const text = useAccessText()(label);
   return label.kind === 'public' ? <Badge>{text}</Badge> : <Badge icon="lock">{text}</Badge>;
 }
 

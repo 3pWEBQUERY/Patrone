@@ -1,6 +1,8 @@
 import {
   ANONYMOUS,
   decideAccess,
+  newMembersSince,
+  type MemberSegment,
   type AccessDecision,
   type AccessRule,
   type CreatorRole,
@@ -8,7 +10,14 @@ import {
   type ResourceType,
   type Viewer,
 } from '@aera/domain';
-import { isUuid, type Database, type TenantDb } from '@aera/db';
+import {
+  isUuid,
+  type Database,
+  type Member,
+  type MemberCursor,
+  type MemberSummary,
+  type TenantDb,
+} from '@aera/db';
 import { isPublicVariant } from '@aera/media';
 
 /**
@@ -170,6 +179,34 @@ export interface AccessControl {
     id: string,
     userIds: readonly string[],
   ): Promise<ReadonlyMap<string, Readers>>;
+  /**
+   * The creator's members for the studio (ST-4): whoever holds or held a
+   * tier there, newest first, a page at a time after `after`. Only the team
+   * may ask; anyone else finds none.
+   */
+  membersOf(requester: Viewer, query: MemberQuery): Promise<readonly Member[]>;
+  /** How many members there are, and how many the segment and search find. */
+  countMembers(
+    requester: Viewer,
+    query: Omit<MemberQuery, 'after' | 'limit'>,
+  ): Promise<{ readonly total: number; readonly matching: number }>;
+  /** One member, for the team; null for anyone who never held a tier there. */
+  memberOf(requester: Viewer, creatorId: string, userId: string): Promise<Member | null>;
+  /**
+   * The figures of the studio's start and offers (ST-2): members with a tier
+   * in force, in all and by tier, and those who joined since a moment.
+   */
+  memberSummary(requester: Viewer, creatorId: string, joinedSince: Date): Promise<MemberSummary>;
+  /**
+   * How often each of these posts or products was bought (by order or as a
+   * gift); for the team, nothing for anyone else.
+   */
+  purchaseCounts(
+    requester: Viewer,
+    creatorId: string,
+    type: 'post' | 'product',
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, number>>;
   /** The creators the viewer is a fan of; none for anyone else. */
   fanOf(viewer: Viewer): Promise<readonly string[]>;
   /** The viewer's role in the creator's team; null for everyone else. */
@@ -179,6 +216,18 @@ export interface AccessControl {
     viewer: Viewer,
   ): Promise<readonly { readonly creatorId: string; readonly role: CreatorRole }[]>;
 }
+
+/** Which members of a creator to list (ST-4). */
+export interface MemberQuery {
+  readonly creatorId: string;
+  readonly segment: MemberSegment;
+  /** Part of the e-mail address; empty for everyone. */
+  readonly search: string;
+  readonly after: MemberCursor | null;
+  readonly limit: number;
+}
+
+const NO_MEMBERS: MemberSummary = Object.freeze({ active: 0, joined: 0, activeByTier: new Map() });
 
 /** What one person may see of a resource: all of it, and its card. */
 export interface Readers {
@@ -200,6 +249,8 @@ const NOT_FOUND: AccessResult = Object.freeze({ allowed: false, reason: 'not_fou
 
 /** Entitlements someone paid money for; loyalty and manual ones are given. */
 const PAID_SOURCES = ['subscription', 'order', 'gift'] as const;
+/** A single purchase: bought for oneself, or for someone else. */
+const PURCHASE_SOURCES = ['order', 'gift'] as const;
 
 /** The viewer of the access check for a signed-in person, or anyone. */
 export function viewerFor(signedIn: { readonly user: { readonly id: string } } | null): Viewer {
@@ -309,6 +360,11 @@ export function createAccessControl({
       ...facts,
       now: at,
     });
+  }
+
+  /** Whether the requester acts for the creator, in any role. */
+  async function isTeam(requester: Viewer, creatorId: string): Promise<boolean> {
+    return (await access.actsFor(requester, creatorId)) !== null;
   }
 
   const access: AccessControl = {
@@ -507,6 +563,43 @@ export function createAccessControl({
         });
       }
       return answers;
+    },
+
+    async membersOf(requester, query) {
+      if (!(await isTeam(requester, query.creatorId))) return [];
+      const at = now();
+      return db.members.list({ ...query, now: at, newSince: newMembersSince(at) });
+    },
+
+    async countMembers(requester, query) {
+      if (!(await isTeam(requester, query.creatorId))) return { total: 0, matching: 0 };
+      const at = now();
+      return db.members.count({ ...query, now: at, newSince: newMembersSince(at) });
+    },
+
+    async memberOf(requester, creatorId, userId) {
+      if (!(await isTeam(requester, creatorId))) return null;
+      return db.members.one(creatorId, userId, now());
+    },
+
+    async memberSummary(requester, creatorId, joinedSince) {
+      if (!(await isTeam(requester, creatorId))) return NO_MEMBERS;
+      return db.members.summary(creatorId, now(), joinedSince);
+    },
+
+    async purchaseCounts(requester, creatorId, type, ids) {
+      const valid = [...new Set(ids.filter(isUuid))];
+      if (valid.length === 0 || !(await isTeam(requester, creatorId))) return new Map();
+      const rows = await db.forCreator(creatorId).entitlement.groupBy({
+        by: ['resourceId'],
+        where: {
+          resourceType: type,
+          resourceId: { in: valid },
+          sourceType: { in: [...PURCHASE_SOURCES] },
+        },
+        _count: { _all: true },
+      });
+      return new Map(rows.map((row) => [row.resourceId, row._count._all]));
     },
 
     async fanOf(viewer) {

@@ -1,0 +1,1509 @@
+'use client';
+
+import {
+  MEMBER_NOTE_MAX_LENGTH,
+  memberNoteTooLong,
+  normalizeMemberNote,
+  PAGE_COLORS,
+  PLATFORM_TIME_ZONE,
+  STUDIO_FEATURES,
+  TIP_SETS,
+  tipSetAmounts,
+  type Area,
+  type StudioArea,
+  type TipSetId,
+} from '@aera/domain';
+import {
+  Badge,
+  Button,
+  ButtonLink,
+  Card,
+  ChipGroup,
+  Dialog,
+  Icon,
+  Spinner,
+  SwitchList,
+  SwitchRow,
+  TextAreaField,
+  TextButton,
+  useToast,
+} from '@aera/ui';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type MouseEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { callApi } from '../../auth/api';
+import { SECURITY_PATH } from '../../auth/session';
+import { tipAmountsText } from '../onboarding/model';
+import { useGeneralError } from '../onboarding/steps/common';
+import { actionOf, openTasks, type TaskAction } from '../page/launch';
+import { useTaskTexts } from '../page/LaunchRail';
+import {
+  pageHost,
+  type CollectionEditView,
+  type PageEditorView,
+  type PostEditView,
+  type ProductEditView,
+  type TierEditView,
+} from '../page/model';
+import { fileSizeText, mainMonthPrice, priceText, totalBytes } from '../page/offers';
+import { useAccessText, useDay } from '../page/PostCards';
+import { accessLabel, postDate } from '../page/posts';
+import {
+  exportPath,
+  featureState,
+  membersQuery,
+  notePreview,
+  shownArea,
+  STUDIO_ICONS,
+  studioPath,
+  withMorePeople,
+  type ExportKind,
+  type MemberPageView,
+  type MemberView,
+  type PostFilterKind,
+  type StudioPostsView,
+  type StudioView,
+} from './model';
+import styles from './Studio.module.css';
+
+/** Where the notification choices live (section 10). */
+const NOTIFICATIONS_PATH = '/konto/benachrichtigungen';
+/** Money figures come with the payments (sections 19 to 23); until then none is made up. */
+const NO_FIGURE = '–';
+/** Typing in the member search rests this long before the list is asked again. */
+const SEARCH_DELAY_MS = 250;
+
+/** The latest value of something that changes with every render, for effects that should not. */
+function useLatest<T>(value: T): RefObject<T> {
+  const ref = useRef(value);
+  useEffect(() => {
+    ref.current = value;
+  });
+  return ref;
+}
+
+/** What the studio can open in «Mein Bereich»: the same dialogs as on the page. */
+export type StudioDialog =
+  | { kind: 'tier' | 'product'; id: string | null }
+  | { kind: 'post'; post: PostEditView | null }
+  | { kind: 'collections' };
+
+export interface StudioProps {
+  view: PageEditorView;
+  /** The area asked for; the studio shows the start while the navigation lacks it. */
+  area: StudioArea;
+  csrfToken: string;
+  /** A passkey or an authenticator app confirmed this session: exports need it (PRD 12). */
+  secondFactor: boolean;
+  /** Goes to an area; `replace` when the address only corrects the one asked for. */
+  onArea: (area: StudioArea, replace?: boolean) => void;
+  onOpen: (dialog: StudioDialog) => void;
+  /** An open task of the checklist: done on the page. */
+  onTask: (action: TaskAction) => void;
+  onTipSet: (id: TipSetId) => void;
+  onColor: (hex: string) => void;
+  onCopy: () => void;
+  /** Back to the page in edit mode. */
+  onPage: () => void;
+  /** A function was switched: the page's sections follow it. */
+  onAreasChanged: () => void;
+}
+
+/**
+ * The studio (PRD SN-1 to SN-3, ST-2, ST-4, ST-6; template «Mein Bereich»,
+ * studio): only what is switched on shows. Figures come from the API; money
+ * comes with the payments, so until then the studio shows no amount.
+ */
+export function Studio(props: StudioProps) {
+  const { view, area, onArea } = props;
+  const t = useTranslations('studio');
+  const general = useGeneralError();
+  const [studio, setStudio] = useState<StudioView | null>(null);
+  const [failed, setFailed] = useState(false);
+  const { creatorId } = view;
+  const [attempt, setAttempt] = useState(0);
+
+  // The figures follow every change of the offers, posts and sections.
+  useEffect(() => {
+    let current = true;
+    void callApi<StudioView>(`/v1/creators/${creatorId}/studio`).then((result) => {
+      if (!current) return;
+      if (result.ok) {
+        setStudio(result.data);
+        setFailed(false);
+      } else setFailed(true);
+    });
+    return () => {
+      current = false;
+    };
+  }, [creatorId, attempt, view.tiers, view.products, view.posts, view.sections, view.collections]);
+
+  const shown = studio === null ? area : shownArea(area, studio.nav);
+  useEffect(() => {
+    if (shown !== area) onArea(shown, true);
+  }, [shown, area, onArea]);
+
+  // A new area: its title takes the focus, as in the template.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    heading.current?.focus({ preventScroll: true });
+  }, [shown]);
+
+  if (studio === null) {
+    return (
+      <div className={styles.studio}>
+        <div />
+        <div className={styles.main}>
+          {failed ? (
+            <p className={styles.none} role="alert">
+              <b>{t('loadFailed')}</b>
+              <Button
+                variant="line"
+                size="small"
+                onClick={() => {
+                  setFailed(false);
+                  setAttempt((count) => count + 1);
+                }}
+              >
+                {t('retry')}
+              </Button>
+            </p>
+          ) : (
+            <Spinner label={t('nav.label')} />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const panel = {
+    heading,
+    studio,
+    setStudio,
+    general,
+    ...props,
+  };
+
+  return (
+    <div className={styles.studio}>
+      <Navigation studio={studio} area={shown} onArea={onArea} />
+      <div className={styles.main}>
+        {shown === 'start' && <StartArea {...panel} />}
+        {shown === 'content' && <ContentArea {...panel} />}
+        {shown === 'offers' && <OffersArea {...panel} />}
+        {shown === 'community' && <CommunityArea {...panel} />}
+        {shown === 'live' && <LiveArea {...panel} />}
+        {shown === 'members' && <MembersArea {...panel} />}
+        {shown === 'income' && <IncomeArea {...panel} />}
+        {shown === 'insights' && <InsightsArea {...panel} />}
+        {shown === 'settings' && <SettingsArea {...panel} />}
+      </div>
+    </div>
+  );
+}
+
+interface PanelProps extends StudioProps {
+  heading: RefObject<HTMLHeadingElement | null>;
+  studio: StudioView;
+  setStudio: (studio: StudioView) => void;
+  general: (code: string) => string;
+}
+
+// ── Navigation (SN-1) ────────────────────────────────────────────────────
+
+/** A plain click goes there in place; with a modifier the browser opens a new tab. */
+function inPlace(event: MouseEvent<HTMLAnchorElement>): boolean {
+  return !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0);
+}
+
+function Navigation({
+  studio,
+  area,
+  onArea,
+}: {
+  studio: StudioView;
+  area: StudioArea;
+  onArea: (area: StudioArea) => void;
+}) {
+  const t = useTranslations('studio.nav');
+  const common = useTranslations('common');
+  const [more, setMore] = useState(false);
+  const rest = studio.nav.filter((entry) => !studio.dock.includes(entry));
+  const go = (entry: StudioArea) => (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!inPlace(event)) return;
+    event.preventDefault();
+    onArea(entry);
+  };
+  const link = (entry: StudioArea) => (
+    <a
+      key={entry}
+      href={studioPath(entry)}
+      aria-current={entry === area ? 'page' : undefined}
+      onClick={go(entry)}
+    >
+      <Icon name={STUDIO_ICONS[entry]} />
+      {t(entry)}
+    </a>
+  );
+  return (
+    <>
+      <nav className={styles.side} aria-label={t('label')}>
+        {studio.nav.map(link)}
+      </nav>
+      {/* Phone: the four most used areas, then «Mehr». */}
+      <nav className={styles.dock} aria-label={t('label')}>
+        {studio.dock.map(link)}
+        <button
+          type="button"
+          aria-current={studio.dock.includes(area) ? undefined : 'page'}
+          aria-haspopup="dialog"
+          onClick={() => setMore(true)}
+        >
+          <Icon name="more" />
+          {t('more')}
+        </button>
+      </nav>
+      {more && (
+        <Dialog open onClose={() => setMore(false)} title={t('more')} closeLabel={common('close')}>
+          <div className={styles.moreList}>
+            {rest.map((entry) => (
+              <a
+                key={entry}
+                href={studioPath(entry)}
+                aria-current={entry === area ? 'page' : undefined}
+                onClick={(event) => {
+                  if (!inPlace(event)) return;
+                  event.preventDefault();
+                  setMore(false);
+                  onArea(entry);
+                }}
+              >
+                <Icon name={STUDIO_ICONS[entry]} />
+                {t(entry)}
+              </a>
+            ))}
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+// ── Building blocks (template: head, kpi, none) ──────────────────────────
+
+function Head({
+  heading,
+  title,
+  action,
+}: {
+  heading: PanelProps['heading'];
+  title: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className={styles.head}>
+      <h1 ref={heading} tabIndex={-1}>
+        {title}
+      </h1>
+      {action}
+    </div>
+  );
+}
+
+function Kpi({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <div className={styles.kpi}>
+      <span>{label}</span>
+      <b>{value}</b>
+      {note !== undefined && <small>{note}</small>}
+    </div>
+  );
+}
+
+function None({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className={styles.none}>
+      <b>{title}</b>
+      {children}
+      {action !== undefined && <div>{action}</div>}
+    </div>
+  );
+}
+
+function Later({ name, text }: { name: string; text: string }) {
+  const t = useTranslations('studio.live');
+  return (
+    <div className={`${styles.setting} ${styles.offLimits}`}>
+      <b>
+        {name}
+        {/* The card's title says it already; read once. */}
+        <span className={styles.soon} aria-hidden="true">
+          {t('later')}
+        </span>
+      </b>
+      <small>{text}</small>
+    </div>
+  );
+}
+
+// ── Start (ST-2) ─────────────────────────────────────────────────────────
+
+function StartArea({ heading, studio, view, onTask }: PanelProps) {
+  const t = useTranslations('studio');
+  const format = useFormatter();
+  const host = pageHost(view.address, view.settings.domain);
+  const texts = useTaskTexts(view.launch, host);
+  const month = format.dateTime(new Date(studio.members.monthStart), {
+    month: 'long',
+    timeZone: PLATFORM_TIME_ZONE,
+  });
+  const tasks = openTasks(view.launch).flatMap((item) => {
+    const action = actionOf(item);
+    return action === null ? [] : [{ item, action }];
+  });
+  return (
+    <>
+      <Head heading={heading} title={t('nav.start')} />
+      <div className={styles.kpis}>
+        <Kpi label={t('start.revenueToday')} value={NO_FIGURE} />
+        <Kpi label={t('start.revenueMonth', { month })} value={NO_FIGURE} />
+        <Kpi
+          label={t('start.newMembers')}
+          value={format.number(studio.members.joinedThisMonth)}
+          note={t('start.newMembersNote', { month })}
+        />
+        <Kpi label={t('start.activeMembers')} value={format.number(studio.members.active)} />
+      </div>
+      <div className={styles.cols}>
+        <Card title={t('start.tasks')}>
+          {tasks.length === 0 ? (
+            <None title={t('start.allDone')}>{t('start.allDoneText')}</None>
+          ) : (
+            <ul className={styles.todo}>
+              {tasks.map(({ item, action }) => {
+                const { text, sub } = texts(item);
+                return (
+                  <li key={item.id}>
+                    <b>
+                      {text}
+                      {item.required && <span className={styles.due}>{t('start.required')}</span>}
+                    </b>
+                    {sub !== null && <small>{sub}</small>}
+                    <Button
+                      variant="line"
+                      size="small"
+                      data-task={item.id}
+                      aria-label={`${t('start.doTask')}: ${text}`}
+                      onClick={() => onTask(action)}
+                    >
+                      {t('start.doTask')}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+        <Card title={t('start.payments')}>
+          <None title={t('start.noPayments')}>{t('start.noPaymentsText')}</None>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+// ── Content (ST-6 «Inhalte», I-5 collections) ────────────────────────────
+
+function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
+  const t = useTranslations('studio');
+  const collectionsT = useTranslations('collections');
+  const postsOn = studio.areasOn.includes('posts');
+  const write = (
+    <Button
+      variant="line"
+      size="small"
+      icon="plus"
+      data-create="post"
+      onClick={() => onOpen({ kind: 'post', post: null })}
+    >
+      {t('content.write')}
+    </Button>
+  );
+  return (
+    <>
+      <Head heading={heading} title={t('nav.content')} action={postsOn ? write : undefined} />
+      {postsOn && (
+        <>
+          <Card title={t('content.posts')}>
+            <StudioPosts
+              studio={studio}
+              view={view}
+              onOpen={onOpen}
+              general={general}
+              write={write}
+            />
+          </Card>
+          <Card
+            title={collectionsT('title')}
+            sub={collectionsT('lede')}
+            action={
+              <Button
+                variant="line"
+                size="small"
+                data-collections="open"
+                onClick={() => onOpen({ kind: 'collections' })}
+              >
+                {t('content.collectionsEdit')}
+              </Button>
+            }
+          >
+            <Collections collections={view.collections} />
+          </Card>
+        </>
+      )}
+    </>
+  );
+}
+
+function Collections({ collections }: { collections: readonly CollectionEditView[] }) {
+  const t = useTranslations('collections');
+  const studioT = useTranslations('studio.content');
+  if (collections.length === 0) return <p className={styles.none}>{t('empty')}</p>;
+  return (
+    <div className={styles.tableWrap}>
+      <table className={styles.grid}>
+        <thead>
+          <tr>
+            <th>{studioT('columnTitle')}</th>
+            <th className={styles.num}>{studioT('posts')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {collections.map((collection) => (
+            <tr key={collection.id}>
+              <td>
+                <b>{collection.title}</b>
+                {collection.description !== '' && <small>{collection.description}</small>}
+              </td>
+              <td className={styles.num}>{t('posts', { count: collection.posts })}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function StudioPosts({
+  studio,
+  view,
+  onOpen,
+  general,
+  write,
+}: {
+  studio: StudioView;
+  view: PageEditorView;
+  onOpen: (dialog: StudioDialog) => void;
+  general: (code: string) => string;
+  write: ReactNode;
+}) {
+  const t = useTranslations('studio.content');
+  const postsT = useTranslations('posts');
+  const toast = useToast();
+  const day = useDay();
+  const accessText = useAccessText();
+  const [filter, setFilter] = useState<PostFilterKind>('all');
+  const [page, setPage] = useState<(StudioPostsView & { filter: PostFilterKind }) | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const last = useRef(0);
+  const told = useLatest(general);
+  const base = `/v1/creators/${view.creatorId}/studio/posts`;
+
+  const fetchPage = useCallback(
+    (kind: PostFilterKind, cursor: string | null) => {
+      const query = new URLSearchParams({ filter: kind });
+      if (cursor !== null) query.set('cursor', cursor);
+      return callApi<StudioPostsView>(`${base}?${query.toString()}`);
+    },
+    [base],
+  );
+
+  // Again after every save: a post may have moved between the filters.
+  useEffect(() => {
+    const call = ++last.current;
+    void fetchPage(filter, null).then((result) => {
+      if (call !== last.current) return;
+      setLoadingMore(false);
+      if (result.ok) setPage({ ...result.data, filter });
+      else toast.show(told.current(result.code));
+    });
+  }, [fetchPage, filter, view.posts, toast, told]);
+  const loading = loadingMore || (page !== null && page.filter !== filter);
+
+  async function more() {
+    if (page?.next == null || loading) return;
+    const call = ++last.current;
+    setLoadingMore(true);
+    const result = await fetchPage(filter, page.next);
+    if (call !== last.current) return;
+    setLoadingMore(false);
+    if (!result.ok) {
+      toast.show(general(result.code));
+      return;
+    }
+    const known = new Set(page.posts.map((post) => post.id));
+    setPage({
+      filter,
+      posts: [...page.posts, ...result.data.posts.filter((post) => !known.has(post.id))],
+      sales: [...page.sales, ...result.data.sales],
+      next: result.data.next,
+    });
+  }
+
+  if (studio.posts.all === 0) {
+    return (
+      <None title={t('noPosts')} action={write}>
+        {t('noPostsText')}
+      </None>
+    );
+  }
+  const tierNames = new Map(view.tiers.map((tier) => [tier.id, tier.name]));
+  const sales = new Map(page?.sales.map((entry) => [entry.postId, entry.sales]));
+  const posts = page?.posts ?? [];
+  return (
+    <>
+      <div className={styles.tools}>
+        <ChipGroup
+          legend={t('filterLegend')}
+          hideLegend
+          name="studio-posts"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: 'all', label: t('filterAll', { count: studio.posts.all }) },
+            { value: 'live', label: t('filterLive', { count: studio.posts.live }) },
+            { value: 'drafts', label: t('filterDrafts', { count: studio.posts.drafts }) },
+          ]}
+        />
+      </div>
+      {page === null ? (
+        <Spinner />
+      ) : posts.length === 0 ? (
+        <None title={t('noneInFilter')}>{t('noneInFilterText')}</None>
+      ) : (
+        <div className={[styles.tableWrap, loading && styles.loading].filter(Boolean).join(' ')}>
+          <table className={styles.grid}>
+            <thead>
+              <tr>
+                <th>{t('columnTitle')}</th>
+                <th>{t('columnStatus')}</th>
+                <th className={styles.hideS}>{t('columnAccess')}</th>
+                <th className={styles.hideS}>{t('columnDate')}</th>
+                <th className={`${styles.num} ${styles.hideS}`}>{t('columnSales')}</th>
+                <th className={styles.num}>{t('columnRevenue')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {posts.map((post) => (
+                <tr key={post.id} data-post-row={post.id}>
+                  <td>
+                    <button
+                      type="button"
+                      className={styles.link}
+                      onClick={() => onOpen({ kind: 'post', post })}
+                    >
+                      {post.title}
+                    </button>
+                  </td>
+                  <td>
+                    <Badge tone={post.status === 'published' ? 'live' : 'draft'}>
+                      {postsT(`status.${post.status}`)}
+                    </Badge>
+                  </td>
+                  <td className={styles.hideS}>
+                    {accessText(
+                      accessLabel(post.access, post.prices, { main: view.currency, tierNames }),
+                    )}
+                  </td>
+                  <td className={styles.hideS}>
+                    {day(postDate(post), post.status === 'scheduled')}
+                  </td>
+                  <td className={`${styles.num} ${styles.hideS}`}>{sales.get(post.id) ?? 0}</td>
+                  <td className={styles.num}>{NO_FIGURE}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {page?.next != null && (
+        <div className={styles.more}>
+          <Button variant="line" size="small" loading={loading} onClick={() => void more()}>
+            {t('more')}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ── Offers (E-1 to E-6 in the studio) ────────────────────────────────────
+
+function OffersArea({ heading, studio, view, onOpen, onTipSet }: PanelProps) {
+  const t = useTranslations('studio.offers');
+  const nav = useTranslations('studio.nav');
+  const on = (area: Area) => studio.areasOn.includes(area);
+  const addTier = (
+    <Button
+      variant="line"
+      size="small"
+      icon="plus"
+      data-create="tier"
+      onClick={() => onOpen({ kind: 'tier', id: null })}
+    >
+      {t('addTier')}
+    </Button>
+  );
+  const addProduct = (
+    <Button
+      variant="line"
+      size="small"
+      icon="plus"
+      data-create="product"
+      onClick={() => onOpen({ kind: 'product', id: null })}
+    >
+      {t('addProduct')}
+    </Button>
+  );
+  return (
+    <>
+      <Head heading={heading} title={nav('offers')} />
+      {on('membership') && (
+        <Card title={t('tiers')} action={addTier}>
+          {view.tiers.length === 0 ? (
+            <None title={t('noTiers')}>{t('noTiersText')}</None>
+          ) : (
+            <Tiers studio={studio} view={view} onOpen={onOpen} />
+          )}
+        </Card>
+      )}
+      {on('shop') && (
+        <Card title={t('products')} action={addProduct}>
+          {view.products.length === 0 ? (
+            <None title={t('noProducts')}>{t('noProductsText')}</None>
+          ) : (
+            <Products studio={studio} view={view} onOpen={onOpen} />
+          )}
+        </Card>
+      )}
+      {on('tips') && (
+        <Card title={t('tips')} sub={t('tipsSub')}>
+          <ChipGroup
+            legend={t('tipsLegend')}
+            hideLegend
+            name="studio-tip-set"
+            value={view.tips.tipSet ?? ''}
+            onChange={(id) => {
+              if (id !== '') onTipSet(id);
+            }}
+            options={TIP_SETS.map((set) => ({
+              value: set.id,
+              label: tipAmountsText(tipSetAmounts(set.id, view.tips.currency), view.tips.currency),
+            }))}
+          />
+        </Card>
+      )}
+    </>
+  );
+}
+
+function Tiers({
+  studio,
+  view,
+  onOpen,
+}: {
+  studio: StudioView;
+  view: PageEditorView;
+  onOpen: (dialog: StudioDialog) => void;
+}) {
+  const t = useTranslations('studio.offers');
+  const offers = useTranslations('offers');
+  const locale = useLocale();
+  const active = new Map(studio.members.byTier.map((entry) => [entry.tierId, entry.active]));
+  const month = (tier: TierEditView) => {
+    if (tier.kind === 'free') return offers('free');
+    const price = mainMonthPrice(tier, view.currency);
+    return price === null ? NO_FIGURE : priceText(price, locale);
+  };
+  return (
+    <div className={styles.tableWrap}>
+      <table className={styles.grid}>
+        <thead>
+          <tr>
+            <th>{t('columnName')}</th>
+            <th className={styles.num}>{t('columnMonth')}</th>
+            <th className={styles.num}>{t('columnBenefits')}</th>
+            <th className={styles.num}>{t('columnMembers')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {view.tiers.map((tier) => (
+            <tr key={tier.id}>
+              <td>
+                <button
+                  type="button"
+                  className={styles.link}
+                  data-edit-tier={tier.id}
+                  onClick={() => onOpen({ kind: 'tier', id: tier.id })}
+                >
+                  {tier.name}
+                </button>
+              </td>
+              <td className={styles.num}>{month(tier)}</td>
+              <td className={styles.num}>
+                {tier.benefits.length > 0 ? (
+                  tier.benefits.length
+                ) : (
+                  <Badge tone="warn">{t('benefitsMissing')}</Badge>
+                )}
+              </td>
+              <td className={styles.num}>{active.get(tier.id) ?? 0}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Products({
+  studio,
+  view,
+  onOpen,
+}: {
+  studio: StudioView;
+  view: PageEditorView;
+  onOpen: (dialog: StudioDialog) => void;
+}) {
+  const t = useTranslations('studio.offers');
+  const offers = useTranslations('offers');
+  const locale = useLocale();
+  const sold = new Map(studio.productSales.map((entry) => [entry.productId, entry.sales]));
+  const file = (product: ProductEditView): ReactNode => {
+    const files = product.files.filter((entry) => entry.status !== 'rejected');
+    const [first] = files;
+    if (first === undefined) {
+      return product.licenseKeys.length > 0 ? (
+        offers('licenseKeyCount', { count: product.licenseKeys.length })
+      ) : (
+        <Badge tone="warn">{t('fileMissing')}</Badge>
+      );
+    }
+    return files.length === 1
+      ? `${first.fileName}, ${fileSizeText(first.byteSize, locale)}`
+      : offers('filesSummary', {
+          count: files.length,
+          size: fileSizeText(totalBytes(files), locale),
+        });
+  };
+  const price = (product: ProductEditView) => {
+    const main = product.prices.find((entry) => entry.currency === view.currency);
+    if (main === undefined) return NO_FIGURE;
+    return product.priceKind === 'flexible'
+      ? offers('priceFrom', { price: priceText(main, locale) })
+      : priceText(main, locale);
+  };
+  return (
+    <div className={styles.tableWrap}>
+      <table className={styles.grid}>
+        <thead>
+          <tr>
+            <th>{t('columnName')}</th>
+            <th className={styles.hideS}>{t('columnFile')}</th>
+            <th className={styles.num}>{t('columnPrice')}</th>
+            <th className={styles.num}>{t('columnSales')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {view.products.map((product) => (
+            <tr key={product.id}>
+              <td>
+                <button
+                  type="button"
+                  className={styles.link}
+                  data-edit-product={product.id}
+                  onClick={() => onOpen({ kind: 'product', id: product.id })}
+                >
+                  {product.name}
+                </button>
+              </td>
+              <td className={styles.hideS}>{file(product)}</td>
+              <td className={styles.num}>{price(product)}</td>
+              <td className={styles.num}>{sold.get(product.id) ?? 0}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ── Community and live: what comes later ─────────────────────────────────
+
+function CommunityArea({ heading, studio }: PanelProps) {
+  const t = useTranslations('studio');
+  return (
+    <>
+      <Head heading={heading} title={t('nav.community')} />
+      {studio.areasOn.includes('inbox') && (
+        <Card title={t('community.inbox')} sub={t('community.inboxSub')}>
+          <None title={t('community.inboxLater')}>{t('community.inboxLaterText')}</None>
+        </Card>
+      )}
+    </>
+  );
+}
+
+function LiveArea({ heading }: PanelProps) {
+  const t = useTranslations('studio');
+  return (
+    <>
+      <Head heading={heading} title={t('nav.live')} />
+      <Card title={t('live.later')}>
+        <Later name={t('live.alerts')} text={t('live.alertsText')} />
+        <Later name={t('live.channels')} text={t('live.channelsText')} />
+        <Later name={t('live.streams')} text={t('live.streamsText')} />
+      </Card>
+    </>
+  );
+}
+
+// ── Members (ST-4) ───────────────────────────────────────────────────────
+
+function MembersArea(props: PanelProps) {
+  const { heading, studio, view, onOpen, general, secondFactor } = props;
+  const t = useTranslations('studio.members');
+  const nav = useTranslations('studio.nav');
+  const offersT = useTranslations('studio.offers');
+  const toast = useToast();
+  const [segment, setSegment] = useState('all');
+  const [search, setSearch] = useState('');
+  const [asked, setAsked] = useState('');
+  const [page, setPage] = useState<(MemberPageView & { query: string }) | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [open, setOpen] = useState<MemberView | null>(null);
+  const last = useRef(0);
+  const told = useLatest(general);
+  const base = `/v1/creators/${view.creatorId}/members`;
+  const query = membersQuery(segment, asked, null);
+
+  // The search is asked once typing rests.
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(search), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    const call = ++last.current;
+    void callApi<MemberPageView>(`${base}?${query}`).then((result) => {
+      if (call !== last.current) return;
+      setLoadingMore(false);
+      if (result.ok) setPage({ ...result.data, query });
+      else toast.show(told.current(result.code));
+    });
+  }, [base, query, toast, told]);
+  const loading = loadingMore || (page !== null && page.query !== query);
+
+  async function more() {
+    if (page?.next == null || loading) return;
+    const call = ++last.current;
+    setLoadingMore(true);
+    const result = await callApi<MemberPageView>(
+      `${base}?${membersQuery(segment, asked, page.next)}`,
+    );
+    if (call !== last.current) return;
+    setLoadingMore(false);
+    if (!result.ok) {
+      toast.show(general(result.code));
+      return;
+    }
+    setPage({
+      ...result.data,
+      query,
+      members: withMorePeople(page.members, result.data.members),
+    });
+    // The first new member takes the focus; «Mehr laden» may be gone.
+    const first = result.data.members[0];
+    if (first !== undefined) {
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>(`[data-member="${first.userId}"]`)?.focus(),
+      );
+    }
+  }
+
+  function noteSaved(member: MemberView) {
+    setPage((current) =>
+      current === null
+        ? current
+        : {
+            ...current,
+            members: current.members.map((entry) =>
+              entry.userId === member.userId ? member : entry,
+            ),
+          },
+    );
+  }
+
+  const exportLink = (
+    <ExportLink
+      kind="members"
+      creatorId={view.creatorId}
+      members={studio.members.total}
+      secondFactor={secondFactor}
+      label={t('export')}
+    />
+  );
+
+  if (studio.members.total === 0) {
+    const noTier = view.tiers.length === 0;
+    return (
+      <>
+        <Head heading={heading} title={nav('members')} />
+        <Card title={nav('members')}>
+          <None
+            title={t('none')}
+            action={
+              noTier ? (
+                <Button
+                  variant="line"
+                  size="small"
+                  icon="plus"
+                  data-create="tier"
+                  onClick={() => onOpen({ kind: 'tier', id: null })}
+                >
+                  {offersT('addTier')}
+                </Button>
+              ) : undefined
+            }
+          >
+            {noTier ? t('noneNoTier') : t('noneText')}
+          </None>
+        </Card>
+      </>
+    );
+  }
+
+  const segments = [
+    { value: 'all', label: t('filterAll') },
+    { value: 'new', label: t('filterNew') },
+    { value: 'ended', label: t('filterCancelled') },
+    ...view.tiers.map((tier) => ({ value: `tier:${tier.id}`, label: tier.name })),
+  ];
+  const members = page?.members ?? [];
+  return (
+    <>
+      <Head heading={heading} title={nav('members')} action={exportLink} />
+      <Card
+        title={nav('members')}
+        sub={
+          page === null ? undefined : (
+            <span aria-live="polite">
+              {t('count', { shown: members.length, total: page.total })}
+            </span>
+          )
+        }
+      >
+        <div className={styles.tools}>
+          <input
+            className={styles.search}
+            type="search"
+            value={search}
+            placeholder={t('search')}
+            aria-label={t('searchLabel')}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <ChipGroup
+            legend={t('segmentsLegend')}
+            hideLegend
+            name="studio-members"
+            value={segment}
+            onChange={setSegment}
+            options={segments}
+          />
+        </div>
+        {page === null ? (
+          <Spinner />
+        ) : members.length === 0 ? (
+          <None title={t('nobody')}>{t('nobodyText')}</None>
+        ) : (
+          <div className={[styles.tableWrap, loading && styles.loading].filter(Boolean).join(' ')}>
+            <table className={styles.grid}>
+              <thead>
+                <tr>
+                  <th>{t('columnEmail')}</th>
+                  <th>{t('columnTier')}</th>
+                  <th className={styles.hideS}>{t('columnSince')}</th>
+                  <th>{t('columnStatus')}</th>
+                  <th className={styles.hideS}>{t('columnNote')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {members.map((member) => (
+                  <MemberRow key={member.userId} member={member} onOpen={() => setOpen(member)} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {page?.next != null && (
+          <div className={styles.more}>
+            <Button variant="line" size="small" loading={loading} onClick={() => void more()}>
+              {t('more')}
+            </Button>
+          </div>
+        )}
+      </Card>
+      {open !== null && (
+        <MemberDialog
+          member={open}
+          creatorId={view.creatorId}
+          csrfToken={props.csrfToken}
+          onSaved={noteSaved}
+          onClosed={() => setOpen(null)}
+        />
+      )}
+    </>
+  );
+}
+
+/** Template: «7. Dez.»; with the year where it is not this one. */
+function useShortDay(): (iso: string) => string {
+  const format = useFormatter();
+  return (iso) => {
+    const date = new Date(iso);
+    const sameYear = date.getFullYear() === new Date().getFullYear();
+    return format.dateTime(date, {
+      day: 'numeric',
+      month: 'short',
+      ...(sameYear ? {} : { year: 'numeric' }),
+    });
+  };
+}
+
+function MemberRow({ member, onOpen }: { member: MemberView; onOpen: () => void }) {
+  const t = useTranslations('studio.members');
+  const shortDay = useShortDay();
+  return (
+    <tr>
+      <td>
+        <button type="button" className={styles.link} data-member={member.userId} onClick={onOpen}>
+          {member.email}
+        </button>
+      </td>
+      <td>{member.tier.name ?? t('tierGone')}</td>
+      <td className={styles.hideS}>{shortDay(member.since)}</td>
+      <td>
+        {member.status === 'active' ? (
+          <Badge tone="live">{t('statusActive')}</Badge>
+        ) : (
+          <Badge tone="off">{t('statusCancelled')}</Badge>
+        )}
+      </td>
+      <td className={styles.hideS}>
+        {member.note === null ? (
+          <TextButton
+            className={styles.noteButton}
+            aria-label={t('writeNoteFor', { email: member.email })}
+            onClick={onOpen}
+          >
+            {t('writeNote')}
+          </TextButton>
+        ) : (
+          notePreview(member.note)
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function MemberDialog({
+  member,
+  creatorId,
+  csrfToken,
+  onSaved,
+  onClosed,
+}: {
+  member: MemberView;
+  creatorId: string;
+  csrfToken: string;
+  onSaved: (member: MemberView) => void;
+  onClosed: () => void;
+}) {
+  const t = useTranslations('studio.members');
+  const common = useTranslations('common');
+  const toast = useToast();
+  const general = useGeneralError();
+  const [open, setOpen] = useState(true);
+  const [note, setNote] = useState(member.note ?? '');
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [tooLong, setTooLong] = useState(false);
+  const formId = useId();
+  const noteId = useId();
+  const told = useRef<string | null>(null);
+  // Template: «7. Dezember», with the year where it is not this one.
+  const date = useDay();
+
+  // Template: the note takes the focus.
+  useEffect(() => {
+    document.getElementById(noteId)?.focus({ preventScroll: true });
+  }, [noteId]);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = normalizeMemberNote(note);
+    if (memberNoteTooLong(text)) {
+      setTooLong(true);
+      document.getElementById(noteId)?.focus();
+      return;
+    }
+    if (saving) return;
+    setSaving(true);
+    setProblem(null);
+    void callApi<MemberView>(
+      `/v1/creators/${creatorId}/members/${encodeURIComponent(member.userId)}/note`,
+      { method: 'PUT', csrfToken, body: { text } },
+    ).then((result) => {
+      setSaving(false);
+      if (!result.ok) {
+        if (result.code === 'note_too_long') setTooLong(true);
+        else setProblem(general(result.code));
+        return;
+      }
+      onSaved(result.data);
+      told.current = text === '' ? t('noteRemoved') : t('noteSaved');
+      setOpen(false);
+    });
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={() => {
+        onClosed();
+        // The toast would sit behind the dialog; it shows once it has closed.
+        if (told.current !== null) toast.show(told.current);
+      }}
+      title={member.email}
+      closeLabel={common('close')}
+      actions={
+        <Button type="submit" form={formId} loading={saving}>
+          {t('saveNote')}
+        </Button>
+      }
+    >
+      <ul className={styles.facts}>
+        <li>
+          <Icon name="tick" />
+          <span>
+            {t('tier')}: <b>{member.tier.name ?? t('tierGone')}</b>
+          </span>
+        </li>
+        <li>
+          <Icon name="tick" />
+          <span>
+            {t('since')}: <b>{date(member.since)}</b>
+          </span>
+        </li>
+        <li>
+          <Icon name="tick" />
+          <span>
+            {t('status')}:{' '}
+            <b>
+              {member.status === 'active'
+                ? t('statusActive')
+                : member.endedAt === null
+                  ? t('statusCancelled')
+                  : t('endedOn', { date: date(member.endedAt) })}
+            </b>
+          </span>
+        </li>
+      </ul>
+      <form id={formId} onSubmit={submit} noValidate>
+        <TextAreaField
+          id={noteId}
+          label={t('note')}
+          hint={t('noteHint')}
+          error={tooLong ? t('noteTooLong', { max: MEMBER_NOTE_MAX_LENGTH }) : undefined}
+          value={note}
+          rows={5}
+          onChange={(event) => {
+            setNote(event.target.value);
+            if (tooLong) setTooLong(memberNoteTooLong(normalizeMemberNote(event.target.value)));
+          }}
+        />
+        {problem !== null && (
+          <p className={styles.problem} role="alert">
+            {problem}
+          </p>
+        )}
+      </form>
+    </Dialog>
+  );
+}
+
+// ── Income and insights: empty until the payments (sections 18 to 23) ─────
+
+function IncomeArea({ heading }: PanelProps) {
+  const t = useTranslations('studio');
+  return (
+    <>
+      <Head heading={heading} title={t('nav.income')} />
+      <Card title={t('income.payments')}>
+        <None title={t('income.none')}>{t('income.noneText')}</None>
+      </Card>
+    </>
+  );
+}
+
+function InsightsArea({ heading }: PanelProps) {
+  const t = useTranslations('studio');
+  return (
+    <>
+      <Head heading={heading} title={t('nav.insights')} />
+      <Card title={t('nav.insights')}>
+        <None title={t('insights.none')}>{t('insights.noneText')}</None>
+      </Card>
+    </>
+  );
+}
+
+// ── Settings (SN-2, SN-3, ST-6) ──────────────────────────────────────────
+
+function SettingsArea(props: PanelProps) {
+  const { heading, studio, setStudio, view, csrfToken, general, secondFactor } = props;
+  const t = useTranslations('studio.settings');
+  const nav = useTranslations('studio.nav');
+  const areasT = useTranslations('onboarding.areas');
+  const colors = useTranslations('onboarding.look');
+  const toast = useToast();
+  const host = pageHost(view.address, view.settings.domain);
+  const [busy, setBusy] = useState<Area | null>(null);
+
+  async function toggle(area: Area, on: boolean) {
+    if (busy !== null) return;
+    setBusy(area);
+    const before = studio;
+    // The switch moves at once; the navigation follows the server's answer.
+    setStudio({
+      ...studio,
+      areasOn: on ? [...studio.areasOn, area] : studio.areasOn.filter((entry) => entry !== area),
+    });
+    const result = await callApi<StudioView>(`/v1/creators/${view.creatorId}/areas/${area}`, {
+      method: 'PUT',
+      csrfToken,
+      body: { on },
+    });
+    setBusy(null);
+    if (!result.ok) {
+      setStudio(before);
+      toast.show(general(result.code));
+      return;
+    }
+    setStudio(result.data);
+    toast.announce(t(on ? 'switchedOn' : 'switchedOff', { name: areasT(`${area}Name`) }));
+    props.onAreasChanged();
+  }
+
+  return (
+    <>
+      <Head heading={heading} title={nav('settings')} />
+      <Card title={t('functions')} sub={t('functionsSub')}>
+        <div className={styles.features}>
+          <SwitchList>
+            {STUDIO_FEATURES.map((area) => {
+              const state = featureState(area, studio);
+              return (
+                <SwitchRow
+                  key={area}
+                  label={areasT(`${area}Name`)}
+                  description={areasT(`${area}Text`)}
+                  {...(state === 'later'
+                    ? { note: areasT('later'), noteTone: 'later' as const }
+                    : state === 'adult'
+                      ? { note: areasT('adultOnly'), noteTone: 'later' as const }
+                      : {})}
+                  data-feature={area}
+                  checked={state === 'on'}
+                  disabled={state === 'later' || state === 'adult'}
+                  aria-busy={busy === area || undefined}
+                  onChange={(event) => void toggle(area, event.target.checked)}
+                />
+              );
+            })}
+          </SwitchList>
+        </div>
+      </Card>
+      <Card title={t('design')}>
+        <div className={styles.setting}>
+          <b>{t('color')}</b>
+          <small>{t('colorText')}</small>
+          <fieldset className={styles.palette}>
+            <legend className="sr-only">{t('colorLegend')}</legend>
+            {PAGE_COLORS.map((color) => (
+              <label
+                key={color.id}
+                className={styles.swatch}
+                style={{ '--c': color.hex } as CSSProperties}
+              >
+                <input
+                  type="radio"
+                  name="studio-color"
+                  value={color.hex}
+                  aria-label={colors(`colors.${color.id}`)}
+                  checked={view.accentColor.toLowerCase() === color.hex}
+                  onChange={() => props.onColor(color.hex)}
+                />
+                <i aria-hidden="true" />
+              </label>
+            ))}
+          </fieldset>
+        </div>
+        <div className={styles.setting}>
+          <b>{t('pictures')}</b>
+          <small>{t('picturesText')}</small>
+          <Button variant="line" size="small" onClick={props.onPage}>
+            {t('toPage')}
+          </Button>
+        </div>
+      </Card>
+      <Card title={t('address')}>
+        <div className={styles.setting}>
+          <b>{host}</b>
+          <small>{t('addressText')}</small>
+          <Button variant="line" size="small" icon="copy" onClick={props.onCopy}>
+            {t('copy')}
+          </Button>
+        </div>
+      </Card>
+      <Card title={t('data')}>
+        {!secondFactor && (
+          <p className={styles.factor}>
+            {t('secondFactor')}
+            <br />
+            <a href={SECURITY_PATH}>{t('secondFactorAction')}</a>
+          </p>
+        )}
+        <div className={styles.setting}>
+          <b>{t('exportMembers')}</b>
+          <small>{t('exportMembersText')}</small>
+          <ExportLink
+            kind="members"
+            creatorId={view.creatorId}
+            members={studio.members.total}
+            secondFactor={secondFactor}
+            label={t('csv')}
+          />
+        </div>
+        <div className={styles.setting}>
+          <b>{t('exportContent')}</b>
+          <small>{t('exportContentText')}</small>
+          <ExportLink
+            kind="content"
+            creatorId={view.creatorId}
+            members={studio.members.total}
+            secondFactor={secondFactor}
+            label={t('json')}
+          />
+        </div>
+      </Card>
+      <Card title={t('account')}>
+        <div className={styles.setting}>
+          <b>{t('security')}</b>
+          <small>{t('securityText')}</small>
+          <ButtonLink variant="line" size="small" href={SECURITY_PATH}>
+            {t('open')}
+          </ButtonLink>
+        </div>
+        <div className={styles.setting}>
+          <b>{t('notifications')}</b>
+          <small>{t('notificationsText')}</small>
+          <ButtonLink variant="line" size="small" href={NOTIFICATIONS_PATH}>
+            {t('open')}
+          </ButtonLink>
+        </div>
+      </Card>
+      <Card title={t('later')}>
+        <Later name={t('team')} text={t('teamText')} />
+        <Later name={t('links')} text={t('linksText')} />
+        <Later name={t('api')} text={t('apiText')} />
+      </Card>
+    </>
+  );
+}
+
+/**
+ * Downloads an export (ST-6): the server writes the file and names it. It
+ * needs a second factor; without members there is nothing to export.
+ */
+function ExportLink({
+  kind,
+  creatorId,
+  members,
+  secondFactor,
+  label,
+}: {
+  kind: ExportKind;
+  creatorId: string;
+  members: number;
+  secondFactor: boolean;
+  label: string;
+}) {
+  const t = useTranslations('studio.settings');
+  const locale = useLocale();
+  const toast = useToast();
+  return (
+    <ButtonLink
+      variant="line"
+      size="small"
+      icon="download"
+      href={exportPath(creatorId, kind, locale)}
+      download
+      data-export={kind}
+      onClick={(event) => {
+        if (!secondFactor) {
+          event.preventDefault();
+          toast.show(t('secondFactor'));
+        } else if (kind === 'members' && members === 0) {
+          event.preventDefault();
+          toast.show(t('noMembersToExport'));
+        } else toast.show(t('exportStarted'));
+      }}
+    >
+      {label}
+    </ButtonLink>
+  );
+}

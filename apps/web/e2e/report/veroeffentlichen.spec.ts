@@ -1,6 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openPage, pageOrigin, signUp, type Creator } from '../support/creator';
-import { authenticatorApp } from '../support/totp';
+import { openPage, pageOrigin, setUpSecondFactor, signUp, type Creator } from '../support/creator';
 import { photoFolder, prototype, serveFontsLocally } from './prototypes';
 
 /**
@@ -104,16 +103,6 @@ async function writePost(page: Page, creator: Creator, title: string, text: stri
     },
   });
   expect(response.status()).toBe(201);
-}
-
-async function setUpSecondFactor(page: Page, creator: Creator) {
-  const setup = await page.request.post('/v1/auth/totp', { headers: headersOf(creator) });
-  const { secret } = (await setup.json()) as { secret: string };
-  const confirm = await page.request.post('/v1/auth/totp/confirm', {
-    headers: headersOf(creator),
-    data: { code: authenticatorApp(secret).codeAt(Date.now()) },
-  });
-  expect(confirm.ok()).toBe(true);
 }
 
 async function openMyArea(page: Page) {

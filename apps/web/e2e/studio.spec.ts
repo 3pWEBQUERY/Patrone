@@ -1,0 +1,338 @@
+import { readFile } from 'node:fs/promises';
+import { expect, test, type Page } from '@playwright/test';
+import { expectNoBlockingFindings } from './support/axe';
+import { openMyArea, openPage, setUpSecondFactor, type Creator } from './support/creator';
+import { addMembers } from './support/fans';
+
+const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
+
+function headersOf(creator: Creator) {
+  return { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN };
+}
+
+async function writePost(
+  page: Page,
+  creator: Creator,
+  title: string,
+  status: 'published' | 'draft',
+): Promise<void> {
+  const response = await page.request.post(`/v1/creators/${creator.creatorId}/posts`, {
+    headers: headersOf(creator),
+    data: {
+      kind: 'text',
+      title,
+      body: { free: 'Der erste Ton.', locked: '' },
+      media: [],
+      pollOptions: [],
+      linkUrl: null,
+      access: { audience: 'public', tierIds: [], single: false, later: null },
+      priceKind: 'fixed',
+      prices: [],
+      status,
+      publishAt: null,
+      visibility: 'glass',
+      glass: null,
+      tags: [],
+      collectionIds: [],
+      email: false,
+    },
+  });
+  expect(response.status()).toBe(201);
+}
+
+/** The id of the tier the onboarding created. */
+async function firstTier(page: Page, creator: Creator): Promise<string> {
+  const response = await page.request.get(`/v1/creators/${creator.creatorId}/page`);
+  expect(response.ok()).toBe(true);
+  const { tiers } = (await response.json()) as { tiers: { id: string }[] };
+  const [tier] = tiers;
+  if (tier === undefined) throw new Error('the onboarding made no tier');
+  return tier.id;
+}
+
+function title(page: Page, name: string) {
+  return page.getByRole('heading', { level: 1, name, exact: true });
+}
+
+/** The studio's navigation as the screen shows it: the side wide, the dock narrow. */
+function navigation(page: Page) {
+  return page.getByRole('navigation', { name: 'Studio' });
+}
+
+/** Wide, the side holds every area; narrow, the dock holds four and «Mehr» the rest. */
+const DOCKED = ['Start', 'Inhalte', 'Mitglieder', 'Einnahmen'];
+
+/** Goes to an area: in the side or the dock, else under «Mehr» (phone). */
+async function go(page: Page, name: string): Promise<void> {
+  const link = navigation(page).getByRole('link', { name, exact: true });
+  if ((page.viewportSize()?.width ?? 1440) > 900 || DOCKED.includes(name)) {
+    await link.click();
+  } else {
+    await navigation(page).getByRole('button', { name: 'Mehr' }).click();
+    const more = page.getByRole('dialog', { name: 'Mehr' });
+    await more.getByRole('link', { name, exact: true }).click();
+    await expect(more).toBeHidden();
+  }
+  await expect(title(page, name)).toBeFocused();
+}
+
+function toast(page: Page, text: string) {
+  return page.getByRole('status').filter({ hasText: text });
+}
+
+test.describe('Studio', () => {
+  test('opens as the third mode and goes through its areas', async ({ page }) => {
+    test.slow();
+    const creator = await openMyArea(page, 'studio');
+    await page.getByRole('radio', { name: 'Studio' }).check();
+    await expect(page).toHaveURL(/\/studio$/);
+    await expect(title(page, 'Start')).toBeVisible();
+    await expect(page).toHaveTitle(`Studio · ${creator.name} – Aera`);
+    await expect(
+      navigation(page).getByRole('link', { name: 'Start', exact: true }),
+    ).toHaveAttribute('aria-current', 'page');
+
+    // Music with a tier: no live, no community (SN-2).
+    await expect(navigation(page).getByRole('link', { name: 'Live' })).toHaveCount(0);
+    await expect(navigation(page).getByRole('link', { name: 'Community' })).toHaveCount(0);
+
+    // Money comes with the payments: no figure is made up.
+    await expect(page.getByText('Umsatz heute').locator('..')).toContainText('–');
+    await expect(page.getByText('Aktive Mitglieder').locator('..')).toContainText('0');
+    await expect(page.getByText('Noch keine Zahlungen')).toBeVisible();
+
+    // The checklist's open tasks: the post opens its dialog in the studio.
+    await page.getByRole('button', { name: 'Erledigen: Ersten Beitrag veröffentlichen' }).click();
+    const post = page.getByRole('dialog', { name: 'Neuer Beitrag' });
+    await expect(post).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(post).toBeHidden();
+    await expectNoBlockingFindings(page);
+
+    // The areas, each at its own address.
+    await go(page, 'Mitglieder');
+    await expect(page).toHaveURL(/\/studio\/mitglieder$/);
+    await expect(page.getByText('Noch keine Mitglieder')).toBeVisible();
+    await go(page, 'Einnahmen');
+    await expect(page).toHaveURL(/\/studio\/einnahmen$/);
+    await expect(page.getByText('Noch keine Zahlungen')).toBeVisible();
+    await go(page, 'Auswertungen');
+    await expect(page.getByText('Noch keine Zahlen')).toBeVisible();
+    await go(page, 'Einstellungen');
+    await expect(page).toHaveURL(/\/studio\/einstellungen$/);
+    await expectNoBlockingFindings(page);
+
+    // Back and forward follow the areas; a reload stays.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/studio\/auswertungen$/);
+    await expect(title(page, 'Auswertungen')).toBeVisible();
+    await page.goForward();
+    await expect(title(page, 'Einstellungen')).toBeVisible();
+    await page.reload();
+    await expect(title(page, 'Einstellungen')).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Studio' })).toBeChecked();
+
+    // An area that does not show, or none at all, leads to the start.
+    await page.goto('/studio/live');
+    await expect(page).toHaveURL(/\/studio$/);
+    await expect(title(page, 'Start')).toBeVisible();
+    await page.goto('/studio/gibt-es-nicht');
+    await expect(page).toHaveURL(/\/studio$/);
+
+    // «Profilbild und Titelbild» is done on the page.
+    await page.getByRole('button', { name: /^Erledigen: Profilbild und Titelbild/ }).click();
+    await expect(page).toHaveURL(/\/mein-bereich$/);
+    await expect(page.getByRole('radio', { name: 'Seite' })).toBeChecked();
+    await expect(page.getByLabel('Titelbild hochladen')).toBeFocused();
+
+    // Back in the studio, then on the page again.
+    await page.getByRole('radio', { name: 'Studio' }).check();
+    await expect(title(page, 'Start')).toBeVisible();
+    await page.getByRole('radio', { name: 'Seite' }).check();
+    await expect(page).toHaveURL(/\/mein-bereich$/);
+    await expect(page.getByRole('textbox', { name: 'Name deiner Seite' })).toHaveText(creator.name);
+  });
+
+  test('hides a function without deleting what it holds', async ({ page }) => {
+    const creator = await openPage(page, 'studio-functions');
+    await writePost(page, creator, 'Der erste Ton', 'published');
+    await page.goto('/studio/einstellungen');
+    await expect(title(page, 'Einstellungen')).toBeVisible();
+
+    const posts = page.getByRole('switch', { name: 'Beiträge' });
+    await expect(posts).toBeChecked();
+    await posts.uncheck();
+    await expect(posts).not.toBeChecked();
+    await expect(navigation(page).getByRole('link', { name: 'Inhalte' })).toHaveCount(0);
+
+    // What is switched off stays off after a reload.
+    await page.reload();
+    await expect(page.getByRole('switch', { name: 'Beiträge' })).not.toBeChecked();
+    await page.getByRole('switch', { name: 'Beiträge' }).check();
+    await expect(page.getByRole('switch', { name: 'Beiträge' })).toBeChecked();
+    await expect(navigation(page).getByRole('link', { name: 'Inhalte' })).toBeVisible();
+    await go(page, 'Inhalte');
+    await expect(page.getByRole('button', { name: 'Der erste Ton', exact: true })).toBeVisible();
+
+    // What comes later cannot be switched on.
+    await go(page, 'Einstellungen');
+    await expect(page.getByRole('switch', { name: 'Kurse' })).toBeDisabled();
+    await expect(page.getByRole('switch', { name: 'Forum' })).toBeDisabled();
+  });
+
+  test('lists, finds and notes the members and exports them', async ({ page }) => {
+    test.slow();
+    const creator = await openPage(page, 'studio-members');
+    const tier = await firstTier(page, creator);
+    const emails = await addMembers(creator.creatorId, tier, [
+      { label: 'ruth' },
+      ...Array.from({ length: 51 }, () => ({ label: 'fan' })),
+      { label: 'otto', ended: true },
+    ]);
+    const [ruth] = emails;
+    const otto = emails[52];
+    const firstOfMore = emails[50];
+    if (ruth === undefined || otto === undefined || firstOfMore === undefined) {
+      throw new Error('members missing');
+    }
+
+    await page.goto('/studio');
+    await expect(page.getByText('Aktive Mitglieder').locator('..')).toContainText('52');
+
+    await go(page, 'Mitglieder');
+    await expect(page.getByText('50 von 53 angezeigt')).toBeVisible();
+    await expect(page.getByRole('button', { name: ruth, exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Mehr laden' }).click();
+    await expect(page.getByText('53 von 53 angezeigt')).toBeVisible();
+    await expect(page.getByRole('button', { name: firstOfMore, exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Mehr laden' })).toHaveCount(0);
+    const ended = page.getByRole('row').filter({ hasText: otto });
+    await expect(ended.getByText('Gekündigt', { exact: true })).toBeVisible();
+
+    // The search finds by address; the segments narrow the list.
+    const search = page.getByRole('searchbox', { name: 'Mitglieder durchsuchen' });
+    await search.fill('ruth-');
+    await expect(page.getByText('1 von 53 angezeigt')).toBeVisible();
+    await search.fill('niemand-hier');
+    await expect(page.getByText('Niemand gefunden')).toBeVisible();
+    await search.fill('');
+    await page.getByRole('radio', { name: 'Gekündigt' }).check();
+    await expect(page.getByText('1 von 53 angezeigt')).toBeVisible();
+    await expect(page.getByRole('button', { name: otto, exact: true })).toBeVisible();
+    await page.getByRole('radio', { name: 'Alle' }).check();
+    await expect(page.getByText('50 von 53 angezeigt')).toBeVisible();
+    await expectNoBlockingFindings(page);
+
+    // A note: at most 600 characters, then saved and shown in the row.
+    await page.getByRole('button', { name: ruth, exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: ruth });
+    const note = dialog.getByLabel('Notiz');
+    await expect(note).toBeFocused();
+    await expect(dialog.getByText('Aktiv', { exact: true })).toBeVisible();
+    await note.fill('x'.repeat(601));
+    await dialog.getByRole('button', { name: 'Notiz speichern' }).click();
+    await expect(dialog.getByText('Eine Notiz hat höchstens 600 Zeichen.')).toBeVisible();
+    await note.fill('Spielt selbst Bratsche.');
+    await dialog.getByRole('button', { name: 'Notiz speichern' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(toast(page, 'Notiz gespeichert.')).toBeVisible();
+    if ((page.viewportSize()?.width ?? 1440) <= 900) {
+      // Template: on the phone the toast sits above the dock.
+      const dock = await navigation(page).boundingBox();
+      await expect
+        .poll(async () => {
+          const box = await toast(page, 'Notiz gespeichert.').boundingBox();
+          return box === null || dock === null ? null : dock.y - (box.y + box.height);
+        })
+        .toBeGreaterThanOrEqual(0);
+    }
+    if ((page.viewportSize()?.width ?? 1440) > 900) {
+      await expect(page.getByRole('row').filter({ hasText: ruth })).toContainText(
+        'Spielt selbst Bratsche.',
+      );
+    }
+    await page.reload();
+    await page.getByRole('button', { name: ruth, exact: true }).click();
+    await expect(page.getByRole('dialog', { name: ruth }).getByLabel('Notiz')).toHaveValue(
+      'Spielt selbst Bratsche.',
+    );
+    await page.keyboard.press('Escape');
+
+    // Exports need a second factor (PRD 12).
+    await go(page, 'Einstellungen');
+    await expect(
+      page.getByText(/Für Exporte brauchst du einen zweiten Faktor/).first(),
+    ).toBeVisible();
+    await page.getByRole('link', { name: 'CSV laden' }).click();
+    await expect(toast(page, 'Für Exporte brauchst du einen zweiten Faktor')).toBeVisible();
+
+    await setUpSecondFactor(page, creator);
+    await page.reload();
+    await expect(page.getByText(/Für Exporte brauchst du/)).toHaveCount(0);
+    const csv = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'CSV laden' }).click();
+    const members = await csv;
+    expect(members.suggestedFilename()).toMatch(/^aera-mitglieder-\d{4}-\d{2}-\d{2}\.csv$/);
+    const rows = (await readFile(await members.path(), 'utf8')).split('\r\n');
+    expect(rows[0]).toBe('﻿E-Mail;Stufe;Mitglied seit;Status;Notiz');
+    expect(rows.find((row) => row.startsWith(`${ruth};`))).toMatch(
+      /;Mitglied;\d{4}-\d{2}-\d{2};Aktiv;Spielt selbst Bratsche\.$/,
+    );
+    expect(rows.find((row) => row.startsWith(`${otto};`))).toContain(';Gekündigt;');
+    await expect(toast(page, 'Export gestartet.')).toBeVisible();
+
+    const json = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'JSON laden' }).click();
+    const content = await json;
+    expect(content.suggestedFilename()).toMatch(/^aera-inhalte-\d{4}-\d{2}-\d{2}\.json$/);
+    const data = JSON.parse(await readFile(await content.path(), 'utf8')) as {
+      page: { name: string };
+    };
+    expect(data.page.name).toBe(creator.name);
+  });
+
+  test('shows the posts and offers and opens them for editing', async ({ page }) => {
+    const creator = await openPage(page, 'studio-content');
+    await writePost(page, creator, 'Der erste Ton', 'published');
+    await writePost(page, creator, 'Noch geheim', 'draft');
+
+    await page.goto('/studio/inhalte');
+    await expect(title(page, 'Inhalte')).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Alle 2' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Veröffentlicht 1' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Der erste Ton', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Noch geheim', exact: true })).toBeVisible();
+    await page.getByRole('radio', { name: 'Entwürfe 1' }).check();
+    await expect(page.getByRole('button', { name: 'Der erste Ton', exact: true })).toHaveCount(0);
+
+    // A title opens the post as on the page.
+    await page.getByRole('button', { name: 'Noch geheim', exact: true }).click();
+    const edit = page.getByRole('dialog', { name: 'Beitrag bearbeiten' });
+    await expect(edit.getByLabel('Titel', { exact: true })).toHaveValue('Noch geheim');
+    await page.keyboard.press('Escape');
+    await expect(edit).toBeHidden();
+    await page.getByRole('button', { name: 'Beitrag schreiben' }).click();
+    await expect(page.getByRole('dialog', { name: 'Neuer Beitrag' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expectNoBlockingFindings(page);
+
+    // The offers: the tier from the onboarding, an empty shop, the tip amounts.
+    await go(page, 'Angebote');
+    await expect(page).toHaveURL(/\/studio\/angebote$/);
+    await page.getByRole('button', { name: 'Mitglied', exact: true }).click();
+    const tier = page.getByRole('dialog', { name: 'Stufe bearbeiten' });
+    await expect(tier.getByLabel('Name')).toHaveValue('Mitglied');
+    await page.keyboard.press('Escape');
+    await expect(tier).toBeHidden();
+    await page.getByRole('button', { name: 'Stufe anlegen' }).click();
+    await expect(page.getByRole('dialog', { name: 'Neue Stufe' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('Noch kein Produkt')).toBeVisible();
+    await expect(page.getByRole('radio', { name: /^CHF 3/ })).toBeChecked();
+    await page.getByRole('radio', { name: /^CHF 5/ }).check();
+    await expect(page.getByRole('radio', { name: /^CHF 5/ })).toBeChecked();
+    await page.reload();
+    await expect(page.getByRole('radio', { name: /^CHF 5/ })).toBeChecked();
+    await expectNoBlockingFindings(page);
+  });
+});

@@ -429,6 +429,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Anpinnen:** Der Creator hält bis zu drei Beiträge oben im Abschnitt «Beiträge» fest und kann je Beitrag einen Kommentar anpinnen.
 - **Bis zur Antwort:** keine Kommentare, keine Reaktionen und kein Anpinnen; im Milchglas keine Kommentarzahl.
 - **Blockiert:** Kommentare, Reaktionen und Anpinnen (I-7) und die Kommentarzahl im Milchglas (M-7). Gebraucht vor Abschnitt 14, weil die Moderation Kommentare prüft.
+- **Seit Abschnitt 12 auch:** die Spalte «Name» der Mitgliederliste im Studio. Bis zur Antwort zeigt sie die E-Mail-Adresse, die Suche heisst «E-Mail».
 - **Antwort:** offen
 
 ### F-47 Was eine Serie von einer Sammlung unterscheidet
@@ -455,6 +456,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Ob das eine Einwilligung braucht, klärt die Fachperson für die Rechtstexte (F-17). Bis dahin wird nur mit Einwilligung gemessen.
 - **Bis zur Antwort:** Es gibt keine Kurzlinks, und die Seiten lesen keine UTM-Parameter.
 - **Blockiert:** Kurzlinks und UTM (W-3) aus Abschnitt 11, die Zuordnung zum Kauf in Abschnitt 19 und der Umsatz je Kanal in Abschnitt 23. Gebraucht vor Abschnitt 19.
+- **Seit Abschnitt 12 auch:** die Zeile «Herkunft» im Dialog zum Mitglied im Studio; sie fehlt bis zur Antwort.
 - **Antwort:** offen
 
 ## Zugänge und Dienste

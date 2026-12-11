@@ -1,0 +1,667 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import pg from 'pg';
+import { randomUUID } from 'node:crypto';
+import { Secret, TOTP } from 'otpauth';
+import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
+import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { createTestApp, type TestApp } from './helpers.js';
+import { ANONYMOUS, as, signIn, type Identity } from './sign-in.js';
+
+/**
+ * The studio (section 12): functions switched on and off, the navigation
+ * and figures, the members with their segments and notes, and the exports
+ * behind a second factor.
+ */
+
+let testDb: TestDatabase;
+let client: PrismaClient;
+let db: Database;
+let test: TestApp;
+
+beforeAll(async () => {
+  testDb = await createTestDatabase();
+  client = createPrismaClient(testDb.url, { maxConnections: 4 });
+  db = databaseFromClient(client);
+  test = await createTestApp(
+    {},
+    { db, pool: new pg.Pool({ connectionString: testDb.url, max: 2 }) },
+  );
+  await test.app.ready();
+});
+
+afterAll(async () => {
+  await test.close();
+  await client.$disconnect();
+  await testDb.drop();
+});
+
+let counter = 0;
+const unique = (prefix: string) =>
+  `${prefix}-${(counter++).toString(36)}-${Date.now().toString(36)}`;
+
+interface Studio {
+  areasOn: string[];
+  areasOpen: string[];
+  nav: string[];
+  dock: string[];
+  members: {
+    active: number;
+    total: number;
+    joinedThisMonth: number;
+    monthStart: string;
+    byTier: { tierId: string; active: number }[];
+  };
+  posts: { all: number; live: number; drafts: number };
+  productSales: { productId: string; sales: number }[];
+}
+
+interface MemberRow {
+  userId: string;
+  email: string;
+  tier: { id: string; name: string | null };
+  since: string;
+  status: 'active' | 'ended';
+  endedAt: string | null;
+  note: string | null;
+}
+
+interface MemberPage {
+  members: MemberRow[];
+  next: string | null;
+  total: number;
+  matching: number;
+}
+
+type Method = 'GET' | 'POST' | 'PUT';
+
+function send(who: Identity, method: Method, url: string, payload?: object) {
+  return test.app.inject(as(who, { method, url, ...(payload ? { payload } : {}) }));
+}
+
+async function ok<T>(who: Identity, method: Method, url: string, payload?: object): Promise<T> {
+  const response = await send(who, method, url, payload);
+  expect(response.statusCode, response.body).toBeLessThan(300);
+  return response.json<T>();
+}
+
+async function refused(
+  who: Identity,
+  method: Method,
+  url: string,
+  status: number,
+  code: string,
+  payload?: object,
+) {
+  const response = await send(who, method, url, payload);
+  expect(response.statusCode, `${code}: ${response.body}`).toBe(status);
+  expect(response.json()).toMatchObject({ error: { code } });
+}
+
+let people = 0;
+
+/** A person through the onboarding with these types. */
+async function creator(options: { types?: string[]; minor?: boolean } = {}) {
+  people += 1;
+  const remoteAddress = `198.51.${Math.floor(people / 250)}.${(people % 250) + 1}`;
+  const who = await signIn(test, `${unique('studio')}@example.test`, { remoteAddress });
+  const put = async (path: string, payload: object) => {
+    const response = await send(who, 'PUT', `/v1/onboarding/${path}`, payload);
+    if (response.statusCode !== 200) {
+      throw new Error(`${path} answered ${response.statusCode}: ${response.body}`);
+    }
+    return response.json<{ creator: { id: string } }>();
+  };
+  const opened = await put('name', {
+    name: 'Mara Lindqvist',
+    address: unique('seite'),
+    birthDate: options.minor
+      ? { day: '15', month: '06', year: '2009' }
+      : { day: '2', month: '4', year: '1990' },
+    measurementConsent: false,
+    patreonMovePlanned: false,
+  });
+  if (options.minor) {
+    await put('consent', {
+      guardianName: 'Eva Lindqvist',
+      guardianEmail: `${unique('eva')}@example.test`,
+      locale: 'de-CH',
+    });
+  }
+  await put('types', { types: options.types ?? ['other'] });
+  await put('areas', { on: [], off: [] });
+  await put('look', { accentColor: '#2c46b8', avatarId: null, coverId: null });
+  await put('offer', { kind: 'none', continue: true });
+  return { who, creatorId: opened.creator.id };
+}
+
+/** Sets up an authenticator app in the session, as /konto/sicherheit does. */
+async function confirmSecondFactor(who: Identity): Promise<void> {
+  const setup = await ok<{ secret: string }>(who, 'POST', '/v1/auth/totp');
+  const totp = new TOTP({ secret: Secret.fromBase32(setup.secret) });
+  await ok(who, 'POST', '/v1/auth/totp/confirm', { code: totp.generate() });
+}
+
+async function tier(creatorId: string, name: string, deletedAt: Date | null = null) {
+  const position = await client.tier.count({ where: { creatorId } });
+  return client.tier.create({ data: { creatorId, kind: 'paid', name, position, deletedAt } });
+}
+
+async function fan(email = `${unique('fan')}@example.test`) {
+  return client.user.create({ data: { email } });
+}
+
+async function hold(
+  creatorId: string,
+  userId: string,
+  resource: { type: 'tier' | 'post' | 'product'; id: string },
+  period: { startsAt?: Date; endsAt?: Date | null; source?: 'manual' | 'order' } = {},
+) {
+  const source = period.source ?? 'manual';
+  await client.entitlement.create({
+    data: {
+      userId,
+      creatorId,
+      resourceType: resource.type,
+      resourceId: resource.id,
+      sourceType: source,
+      sourceId: source === 'manual' ? null : randomUUID(),
+      startsAt: period.startsAt ?? new Date(Date.now() - 86_400_000),
+      endsAt: period.endsAt ?? null,
+    },
+  });
+}
+
+function post(overrides: Record<string, unknown> = {}) {
+  return {
+    kind: 'text',
+    title: 'Neue Demo',
+    body: { free: 'Heute im Studio.', locked: 'Die Spuren im Detail.' },
+    media: [],
+    pollOptions: [],
+    linkUrl: null,
+    access: { audience: 'public', tierIds: [], single: false, later: null },
+    priceKind: 'fixed',
+    prices: [],
+    status: 'published',
+    publishAt: null,
+    visibility: 'glass',
+    glass: null,
+    tags: [],
+    collectionIds: [],
+    email: false,
+    ...overrides,
+  };
+}
+
+const studioOf = (who: Identity, creatorId: string) =>
+  ok<Studio>(who, 'GET', `/v1/creators/${creatorId}/studio`);
+const switchArea = (who: Identity, creatorId: string, area: string, on: boolean) =>
+  send(who, 'PUT', `/v1/creators/${creatorId}/areas/${area}`, { on });
+const DAY = 86_400_000;
+
+describe('the overview (SN-1, SN-2, ST-2)', () => {
+  it('shows the areas of the functions switched on, and the phone’s dock', async () => {
+    const { who, creatorId } = await creator({ types: ['other'] });
+    const studio = await studioOf(who, creatorId);
+    expect(studio.areasOn).toEqual(['posts']);
+    expect(studio.areasOpen).toEqual(['posts', 'membership', 'tips', 'shop', 'inbox', 'stream']);
+    expect(studio.nav).toEqual(['start', 'content', 'income', 'insights', 'settings']);
+    expect(studio.dock).toEqual(['start', 'content', 'income', 'insights']);
+    expect(studio.members).toMatchObject({ active: 0, total: 0, joinedThisMonth: 0, byTier: [] });
+    expect(studio.posts).toEqual({ all: 0, live: 0, drafts: 0 });
+
+    const streamer = await creator({ types: ['streamer'] });
+    const more = await studioOf(streamer.who, streamer.creatorId);
+    expect(more.nav).toEqual([
+      'start',
+      'content',
+      'offers',
+      'live',
+      'members',
+      'income',
+      'insights',
+      'settings',
+    ]);
+    expect(more.dock).toEqual(['start', 'content', 'members', 'income']);
+  });
+
+  it('counts members, posts and sales from the creator’s own data', async () => {
+    const { who, creatorId } = await creator({ types: ['art'] });
+    const gold = await tier(creatorId, 'Gold');
+    const [a, b, c] = [await fan(), await fan(), await fan()];
+    await hold(creatorId, a.id, { type: 'tier', id: gold.id });
+    await hold(
+      creatorId,
+      b.id,
+      { type: 'tier', id: gold.id },
+      { startsAt: new Date(Date.now() - 400 * DAY) },
+    );
+    await hold(
+      creatorId,
+      c.id,
+      { type: 'tier', id: gold.id },
+      {
+        startsAt: new Date(Date.now() - 300 * DAY),
+        endsAt: new Date(Date.now() - 200 * DAY),
+      },
+    );
+    await ok(who, 'POST', `/v1/creators/${creatorId}/posts`, post());
+    await ok(who, 'POST', `/v1/creators/${creatorId}/posts`, post({ status: 'draft' }));
+    const product = await client.product.create({
+      data: { creatorId, name: 'Sample-Paket', description: '' },
+    });
+    await hold(creatorId, a.id, { type: 'product', id: product.id }, { source: 'order' });
+    await hold(creatorId, b.id, { type: 'product', id: product.id }, { source: 'order' });
+
+    const studio = await studioOf(who, creatorId);
+    expect(studio.members).toMatchObject({
+      active: 2,
+      total: 3,
+      byTier: [{ tierId: gold.id, active: 2 }],
+    });
+    // Joined this month in Zurich: the one from yesterday, unless the month just began.
+    const monthStart = new Date(studio.members.monthStart);
+    const yesterday = Date.now() - DAY;
+    expect(studio.members.joinedThisMonth).toBe(yesterday >= monthStart.getTime() ? 1 : 0);
+    expect(monthStart.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(studio.posts).toEqual({ all: 2, live: 1, drafts: 1 });
+    expect(studio.productSales).toEqual([{ productId: product.id, sales: 2 }]);
+  });
+
+  it('is for the team only', async () => {
+    const { creatorId } = await creator();
+    const other = await creator();
+    await refused(other.who, 'GET', `/v1/creators/${creatorId}/studio`, 404, 'not_found');
+    await refused(ANONYMOUS, 'GET', `/v1/creators/${creatorId}/studio`, 401, 'unauthenticated');
+    await refused(other.who, 'PUT', `/v1/creators/${creatorId}/areas/shop`, 404, 'not_found', {
+      on: true,
+    });
+  });
+});
+
+describe('switching functions (SN-2, SN-3)', () => {
+  it('hides a section and its area without deleting anything, and brings it back', async () => {
+    const { who, creatorId } = await creator({ types: ['art'] });
+    const product = await client.product.create({
+      data: { creatorId, name: 'Druck', description: '' },
+    });
+    const sections = async () =>
+      (await ok<{ sections: string[] }>(who, 'GET', `/v1/creators/${creatorId}/page`)).sections;
+    expect(await sections()).toEqual(['about', 'membership', 'posts', 'shop']);
+
+    const off = await switchArea(who, creatorId, 'shop', false);
+    expect(off.statusCode, off.body).toBe(200);
+    expect(off.json<Studio>().areasOn).toEqual(['posts', 'membership']);
+    expect(await sections()).toEqual(['about', 'membership', 'posts']);
+    expect(await client.product.count({ where: { id: product.id, deletedAt: null } })).toBe(1);
+
+    // Offers stay while the membership is on; members go with it.
+    expect(off.json<Studio>().nav).toContain('offers');
+    const noMembers = await switchArea(who, creatorId, 'membership', false);
+    expect(noMembers.json<Studio>().nav).toEqual([
+      'start',
+      'content',
+      'income',
+      'insights',
+      'settings',
+    ]);
+
+    await switchArea(who, creatorId, 'shop', true);
+    await switchArea(who, creatorId, 'membership', true);
+    expect(await sections()).toEqual(['about', 'membership', 'posts', 'shop']);
+    // Switching on what is on, or off what is off, changes nothing.
+    expect((await switchArea(who, creatorId, 'shop', true)).json<Studio>().areasOn).toEqual([
+      'posts',
+      'membership',
+      'shop',
+    ]);
+  });
+
+  it('switches the functions without a section of the page', async () => {
+    const { who, creatorId } = await creator({ types: ['other'] });
+    const before = await ok<{ sections: string[] }>(who, 'GET', `/v1/creators/${creatorId}/page`);
+    const inbox = await switchArea(who, creatorId, 'inbox', true);
+    expect(inbox.json<Studio>().nav).toContain('community');
+    const stream = await switchArea(who, creatorId, 'stream', true);
+    expect(stream.json<Studio>().nav).toContain('live');
+    expect(stream.json<Studio>().areasOn).toEqual(['posts', 'inbox', 'stream']);
+    const after = await ok<{ sections: string[] }>(who, 'GET', `/v1/creators/${creatorId}/page`);
+    expect(after.sections).toEqual(before.sections);
+    const off = await switchArea(who, creatorId, 'stream', false);
+    expect(off.json<Studio>().nav).not.toContain('live');
+  });
+
+  it('refuses functions that come later, and the inbox under 18', async () => {
+    const { who, creatorId } = await creator();
+    for (const area of ['courses', 'forum']) {
+      await refused(
+        who,
+        'PUT',
+        `/v1/creators/${creatorId}/areas/${area}`,
+        422,
+        'area_unavailable',
+        {
+          on: true,
+        },
+      );
+    }
+    await refused(who, 'PUT', `/v1/creators/${creatorId}/areas/chat`, 400, 'validation_failed', {
+      on: true,
+    });
+    const minor = await creator({ minor: true });
+    const studio = await studioOf(minor.who, minor.creatorId);
+    expect(studio.areasOpen).not.toContain('inbox');
+    await refused(
+      minor.who,
+      'PUT',
+      `/v1/creators/${minor.creatorId}/areas/inbox`,
+      422,
+      'area_unavailable',
+      { on: true },
+    );
+  });
+});
+
+describe('the posts of the studio', () => {
+  it('lists all, the live ones or the rest, with their sales', async () => {
+    const { who, creatorId } = await creator();
+    const live = await ok<{ id: string }>(who, 'POST', `/v1/creators/${creatorId}/posts`, post());
+    const later = await ok<{ id: string }>(
+      who,
+      'POST',
+      `/v1/creators/${creatorId}/posts`,
+      post({ status: 'scheduled', publishAt: new Date(Date.now() + DAY).toISOString() }),
+    );
+    const draft = await ok<{ id: string }>(
+      who,
+      'POST',
+      `/v1/creators/${creatorId}/posts`,
+      post({ status: 'draft' }),
+    );
+    const buyer = await fan();
+    await hold(creatorId, buyer.id, { type: 'post', id: live.id }, { source: 'order' });
+    type Listed = {
+      posts: { id: string }[];
+      next: string | null;
+      sales: { postId: string; sales: number }[];
+    };
+    const list = (filter: string) =>
+      ok<Listed>(who, 'GET', `/v1/creators/${creatorId}/studio/posts?filter=${filter}`);
+    expect((await list('all')).posts.map((p) => p.id)).toEqual([draft.id, later.id, live.id]);
+    expect((await list('live')).posts.map((p) => p.id)).toEqual([live.id]);
+    expect((await list('drafts')).posts.map((p) => p.id)).toEqual([draft.id, later.id]);
+    expect((await list('all')).sales).toEqual([
+      { postId: draft.id, sales: 0 },
+      { postId: later.id, sales: 0 },
+      { postId: live.id, sales: 1 },
+    ]);
+    await refused(
+      who,
+      'GET',
+      `/v1/creators/${creatorId}/studio/posts?filter=x`,
+      400,
+      'validation_failed',
+    );
+  });
+});
+
+describe('members (ST-4)', () => {
+  async function withMembers() {
+    const made = await creator({ types: ['text'] });
+    const basic = await tier(made.creatorId, 'Basis');
+    const plus = await tier(made.creatorId, 'Plus');
+    const gone = await tier(made.creatorId, 'Alt', new Date());
+    const tag = unique('m');
+    const anna = await fan(`anna-${tag}@example.test`);
+    const ben = await fan(`ben-${tag}@example.test`);
+    const cleo = await fan(`cleo-${tag}@sample.test`);
+    await hold(
+      made.creatorId,
+      anna.id,
+      { type: 'tier', id: basic.id },
+      { startsAt: new Date(Date.now() - 2 * DAY) },
+    );
+    await hold(
+      made.creatorId,
+      ben.id,
+      { type: 'tier', id: plus.id },
+      { startsAt: new Date(Date.now() - 90 * DAY) },
+    );
+    await hold(
+      made.creatorId,
+      cleo.id,
+      { type: 'tier', id: gone.id },
+      {
+        startsAt: new Date(Date.now() - 60 * DAY),
+        endsAt: new Date(Date.now() - 5 * DAY),
+      },
+    );
+    return { ...made, basic, plus, gone, anna, ben, cleo };
+  }
+
+  const members = (who: Identity, creatorId: string, query = '') =>
+    ok<MemberPage>(who, 'GET', `/v1/creators/${creatorId}/members${query}`);
+
+  it('lists them newest first, by segment and by part of the e-mail address', async () => {
+    const m = await withMembers();
+    const all = await members(m.who, m.creatorId);
+    expect(all).toMatchObject({ total: 3, matching: 3, next: null });
+    expect(all.members.map((row) => row.email)).toEqual([m.anna.email, m.cleo.email, m.ben.email]);
+    expect(all.members[1]).toMatchObject({
+      tier: { id: m.gone.id, name: 'Alt' },
+      status: 'ended',
+      note: null,
+    });
+    expect(all.members[1]?.endedAt).not.toBeNull();
+
+    const emails = async (query: string) =>
+      (await members(m.who, m.creatorId, query)).members.map((row) => row.email);
+    expect(await emails('?segment=new')).toEqual([m.anna.email]);
+    expect(await emails('?segment=ended')).toEqual([m.cleo.email]);
+    expect(await emails(`?segment=tier:${m.plus.id.toUpperCase()}`)).toEqual([m.ben.email]);
+    expect(await emails('?q=SAMPLE')).toEqual([m.cleo.email]);
+    expect(await members(m.who, m.creatorId, '?q=example')).toMatchObject({
+      total: 3,
+      matching: 2,
+    });
+    await refused(
+      m.who,
+      'GET',
+      `/v1/creators/${m.creatorId}/members?segment=past_due`,
+      400,
+      'segment_invalid',
+    );
+    await refused(
+      m.who,
+      'GET',
+      `/v1/creators/${m.creatorId}/members?cursor=kaputt`,
+      400,
+      'cursor_invalid',
+    );
+  });
+
+  it('goes on page by page', async () => {
+    const { who, creatorId } = await creator();
+    const gold = await tier(creatorId, 'Gold');
+    for (let index = 0; index < 53; index += 1) {
+      const person = await fan();
+      await hold(
+        creatorId,
+        person.id,
+        { type: 'tier', id: gold.id },
+        {
+          startsAt: new Date(Date.now() - (index + 1) * 3_600_000),
+        },
+      );
+    }
+    const first = await members(who, creatorId);
+    expect(first.members).toHaveLength(50);
+    expect(first.next).not.toBeNull();
+    const second = await members(who, creatorId, `?cursor=${first.next}`);
+    expect(second.members).toHaveLength(3);
+    expect(second.next).toBeNull();
+    const seen = new Set([...first.members, ...second.members].map((row) => row.userId));
+    expect(seen.size).toBe(53);
+  });
+
+  it('keeps notes for the team, trimmed and at most 600 characters', async () => {
+    const m = await withMembers();
+    const url = `/v1/creators/${m.creatorId}/members/${m.ben.id}`;
+    expect(await ok<MemberRow>(m.who, 'GET', url)).toMatchObject({
+      email: m.ben.email,
+      tier: { id: m.plus.id, name: 'Plus' },
+      status: 'active',
+      note: null,
+    });
+    const saved = await ok<MemberRow>(m.who, 'PUT', `${url}/note`, {
+      text: '  Wünscht sich mehr Mixe.\r\nZahlt jährlich.  ',
+    });
+    expect(saved.note).toBe('Wünscht sich mehr Mixe.\nZahlt jährlich.');
+    expect((await ok<MemberRow>(m.who, 'GET', url)).note).toBe(saved.note);
+    expect((await members(m.who, m.creatorId, '?segment=tier:' + m.plus.id)).members[0]?.note).toBe(
+      saved.note,
+    );
+    await refused(m.who, 'PUT', `${url}/note`, 422, 'note_too_long', { text: 'x'.repeat(601) });
+    await ok(m.who, 'PUT', `${url}/note`, { text: '🙂'.repeat(600) });
+    const cleared = await ok<MemberRow>(m.who, 'PUT', `${url}/note`, { text: '   ' });
+    expect(cleared.note).toBeNull();
+    expect(await client.memberNote.count({ where: { creatorId: m.creatorId } })).toBe(0);
+    // Twice empty is still empty.
+    await ok(m.who, 'PUT', `${url}/note`, { text: '' });
+  });
+
+  it('knows only its own members', async () => {
+    const m = await withMembers();
+    const stranger = await fan();
+    const other = await creator();
+    await refused(
+      m.who,
+      'GET',
+      `/v1/creators/${m.creatorId}/members/${stranger.id}`,
+      404,
+      'not_found',
+    );
+    await refused(
+      m.who,
+      'PUT',
+      `/v1/creators/${m.creatorId}/members/${stranger.id}/note`,
+      404,
+      'not_found',
+      {
+        text: 'Hallo',
+      },
+    );
+    await refused(m.who, 'GET', `/v1/creators/${m.creatorId}/members/kaputt`, 404, 'not_found');
+    await refused(other.who, 'GET', `/v1/creators/${m.creatorId}/members`, 404, 'not_found');
+    await refused(
+      other.who,
+      'GET',
+      `/v1/creators/${m.creatorId}/members/${m.ben.id}`,
+      404,
+      'not_found',
+    );
+    expect(await client.memberNote.count({ where: { userId: stranger.id } })).toBe(0);
+  });
+});
+
+describe('exports (ST-6)', () => {
+  it('need a confirmed second factor', async () => {
+    const { who, creatorId } = await creator();
+    await refused(
+      who,
+      'GET',
+      `/v1/creators/${creatorId}/exports/members.csv`,
+      403,
+      'second_factor_setup_required',
+    );
+    await refused(
+      who,
+      'GET',
+      `/v1/creators/${creatorId}/exports/content.json`,
+      403,
+      'second_factor_setup_required',
+    );
+    expect(
+      await client.auditLog.count({ where: { creatorId, action: { endsWith: '_exported' } } }),
+    ).toBe(0);
+  });
+
+  it('give the members as CSV for spreadsheets, and write it to the audit log', async () => {
+    const { who, creatorId } = await creator();
+    await confirmSecondFactor(who);
+    const gold = await tier(creatorId, 'Gold; "Plus"');
+    const a = await fan();
+    const b = await fan();
+    await hold(
+      creatorId,
+      a.id,
+      { type: 'tier', id: gold.id },
+      { startsAt: new Date('2026-03-01T10:00:00Z') },
+    );
+    await hold(
+      creatorId,
+      b.id,
+      { type: 'tier', id: randomUUID() },
+      {
+        startsAt: new Date('2025-12-31T23:30:00Z'),
+        endsAt: new Date('2026-01-31T00:00:00Z'),
+      },
+    );
+    await client.memberNote.create({
+      data: {
+        creatorId,
+        userId: a.id,
+        text: '=HYPERLINK("x")',
+        updatedByUserId: (await client.creatorMember.findFirstOrThrow({ where: { creatorId } }))
+          .userId,
+      },
+    });
+    const response = await send(who, 'GET', `/v1/creators/${creatorId}/exports/members.csv`);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(response.headers['content-disposition']).toMatch(
+      /^attachment; filename="aera-mitglieder-\d{4}-\d{2}-\d{2}\.csv"$/,
+    );
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(response.body.split('\r\n')).toEqual([
+      '﻿E-Mail;Stufe;Mitglied seit;Status;Notiz',
+      `${a.email};"Gold; ""Plus""";2026-03-01;Aktiv;"'=HYPERLINK(""x"")"`,
+      // Midnight in Zurich is still the old year in UTC; the tier is gone for good.
+      `${b.email};Gelöschte Stufe;2026-01-01;Gekündigt;`,
+    ]);
+    const english = await send(
+      who,
+      'GET',
+      `/v1/creators/${creatorId}/exports/members.csv?locale=en`,
+    );
+    expect(english.body.split('\r\n')[0]).toBe('﻿Email;Tier;Member since;Status;Note');
+    expect(english.headers['content-disposition']).toMatch(/filename="aera-members-/);
+    expect(
+      await client.auditLog.count({ where: { creatorId, action: 'creator.members_exported' } }),
+    ).toBe(2);
+  });
+
+  it('give the content as JSON, every post included', async () => {
+    const { who, creatorId } = await creator();
+    await confirmSecondFactor(who);
+    for (let index = 0; index < 22; index += 1) {
+      await ok(who, 'POST', `/v1/creators/${creatorId}/posts`, post({ title: `Beitrag ${index}` }));
+    }
+    const response = await send(who, 'GET', `/v1/creators/${creatorId}/exports/content.json`);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.headers['content-disposition']).toMatch(/filename="aera-inhalte-/);
+    const body = response.json<{
+      page: { name: string };
+      posts: { title: string }[];
+      tiers: unknown[];
+    }>();
+    expect(body.page.name).toBe('Mara Lindqvist');
+    expect(body.posts).toHaveLength(22);
+    expect(new Set(body.posts.map((entry) => entry.title)).size).toBe(22);
+    expect(body.tiers).toEqual([]);
+    const entry = await client.auditLog.findFirstOrThrow({
+      where: { creatorId, action: 'creator.content_exported' },
+    });
+    expect(entry.targetType).toBe('creator');
+  });
+});

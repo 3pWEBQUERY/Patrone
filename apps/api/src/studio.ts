@@ -1,0 +1,255 @@
+import { z } from 'zod';
+import type { AccessControl } from '@aera/access';
+import type { Database, Member, TenantDb } from '@aera/db';
+import {
+  areaChoices,
+  areasOn,
+  AREAS,
+  isAreaOpen,
+  PLATFORM_TIME_ZONE,
+  startOfMonthIn,
+  STUDIO_AREAS,
+  studioDock,
+  studioNav,
+  todayIn,
+  toCsv,
+  type Viewer,
+} from '@aera/domain';
+import { messages, type Locale } from '@aera/i18n';
+import { liveAt } from './posts.js';
+
+/**
+ * The studio (PRD SN-1 to SN-3, ST-2, ST-4, ST-6) as its team sees it: the
+ * functions switched on and the areas they show, the figures of the start,
+ * the members and the exports. Money figures follow with the payments
+ * (sections 19 to 23); until then the studio shows none, never made-up ones.
+ */
+
+export const studioView = z.object({
+  creatorId: z.string(),
+  /** The functions switched on (SN-2). */
+  areasOn: z.array(z.enum(AREAS)),
+  /** The functions that can be switched on: not the later ones, the inbox from 18. */
+  areasOpen: z.array(z.enum(AREAS)),
+  /** The areas of the navigation, in order, and those of the phone's dock (SN-1). */
+  nav: z.array(z.enum(STUDIO_AREAS)),
+  dock: z.array(z.enum(STUDIO_AREAS)),
+  members: z.object({
+    /** Members with a tier in force. */
+    active: z.number().int(),
+    /** Everyone who ever held a tier here. */
+    total: z.number().int(),
+    /** Members whose first tier started this month, in Zurich. */
+    joinedThisMonth: z.number().int(),
+    monthStart: z.date(),
+    /** Members with a tier in force, by tier. */
+    byTier: z.array(z.object({ tierId: z.string(), active: z.number().int() })),
+  }),
+  /** The posts by the studio's filters (template: «Alle», «Veröffentlicht», «Entwürfe»). */
+  posts: z.object({
+    all: z.number().int(),
+    live: z.number().int(),
+    drafts: z.number().int(),
+  }),
+  /** How often each product was bought. */
+  productSales: z.array(z.object({ productId: z.string(), sales: z.number().int() })),
+});
+export type StudioView = z.infer<typeof studioView>;
+
+/** The functions of a creator, switched on and open, as the studio shows them. */
+export async function studioAreas(tenant: TenantDb, minor: boolean) {
+  const creator = await tenant.creator.findUniqueOrThrow({
+    where: { id: tenant.creatorId },
+    select: { types: true, areasOn: true, areasOff: true },
+  });
+  const choices = areaChoices(creator.areasOn, creator.areasOff);
+  return {
+    creator,
+    choices,
+    on: areasOn(creator.types, choices, { minor }),
+    open: AREAS.filter((area) => isAreaOpen(area, { minor })),
+  };
+}
+
+export async function studioOf(
+  access: AccessControl,
+  requester: Viewer,
+  tenant: TenantDb,
+  minor: boolean,
+  now: Date,
+): Promise<StudioView> {
+  const { creatorId } = tenant;
+  const monthStart = startOfMonthIn(PLATFORM_TIME_ZONE, now);
+  const [areas, summary, counted, all, live, products] = await Promise.all([
+    studioAreas(tenant, minor),
+    access.memberSummary(requester, creatorId, monthStart),
+    access.countMembers(requester, { creatorId, segment: { kind: 'all' }, search: '' }),
+    tenant.post.count(),
+    tenant.post.count({ where: liveAt(now) }),
+    tenant.product.findMany({ select: { id: true }, orderBy: { createdAt: 'asc' } }),
+  ]);
+  const sales = await access.purchaseCounts(
+    requester,
+    creatorId,
+    'product',
+    products.map((product) => product.id),
+  );
+  const nav = studioNav(areas.on);
+  return {
+    creatorId,
+    areasOn: areas.on,
+    areasOpen: areas.open,
+    nav,
+    dock: studioDock(nav),
+    members: {
+      active: summary.active,
+      total: counted.total,
+      joinedThisMonth: summary.joined,
+      monthStart,
+      byTier: [...summary.activeByTier].map(([tierId, active]) => ({ tierId, active })),
+    },
+    posts: { all, live, drafts: all - live },
+    productSales: products.map((product) => ({
+      productId: product.id,
+      sales: sales.get(product.id) ?? 0,
+    })),
+  };
+}
+
+// ── Members (ST-4) ─────────────────────────────────────────────────────
+
+export const memberView = z.object({
+  userId: z.string(),
+  /** Fans have no name yet (F-46); the e-mail address names them. */
+  email: z.string(),
+  /** The tier held now, or the one that ended last; no name once it is gone for good. */
+  tier: z.object({ id: z.string(), name: z.string().nullable() }),
+  since: z.date(),
+  /** `ended` once no tier is in force (template: «Gekündigt»). */
+  status: z.enum(['active', 'ended']),
+  endedAt: z.date().nullable(),
+  /** The team's note; only the team sees it. */
+  note: z.string().nullable(),
+});
+export type MemberView = z.infer<typeof memberView>;
+
+export const memberPageView = z.object({
+  members: z.array(memberView),
+  /** Pass as `cursor` for the next members; null at the end. */
+  next: z.string().nullable(),
+  /** Everyone who ever held a tier here. */
+  total: z.number().int(),
+  /** Those the segment and the search find. */
+  matching: z.number().int(),
+});
+
+/** The names of these tiers, those in the trash too. */
+export async function tierNames(
+  tenant: TenantDb,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const wanted = { id: { in: [...new Set(ids)] } };
+  if (wanted.id.in.length === 0) return new Map();
+  const select = { id: true, name: true } as const;
+  const [live, trashed] = await Promise.all([
+    tenant.tier.findMany({ where: wanted, select }),
+    tenant.tier.findMany({ where: { ...wanted, deletedAt: { not: null } }, select }),
+  ]);
+  return new Map([...live, ...trashed].map((tier) => [tier.id, tier.name]));
+}
+
+export function memberViewOf(member: Member, names: ReadonlyMap<string, string>): MemberView {
+  return {
+    userId: member.userId,
+    email: member.email,
+    tier: { id: member.tierId, name: names.get(member.tierId) ?? null },
+    since: member.since,
+    status: member.active ? 'active' : 'ended',
+    endedAt: member.endedAt,
+    note: member.note,
+  };
+}
+
+// ── Exports (ST-6) ─────────────────────────────────────────────────────
+
+/** Members read per query while an export is written. */
+export const EXPORT_PAGE_SIZE = 1000;
+
+/** A day in Zurich as YYYY-MM-DD, as the template's file names and dates. */
+export function isoDay(at: Date): string {
+  const { year, month, day } = todayIn(PLATFORM_TIME_ZONE, at);
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** The file name of an export, as the template names it. */
+export function exportFileName(locale: Locale, kind: 'members' | 'content', now: Date): string {
+  const texts = messages[locale].studio.export;
+  const name = kind === 'members' ? texts.membersFile : texts.contentFile;
+  return name.replace('{day}', isoDay(now));
+}
+
+/**
+ * The members as the template's CSV, without the name (F-46) and the origin
+ * (it comes with the payments): e-mail, tier, member since, status, note.
+ */
+export function membersCsv(locale: Locale, members: readonly MemberView[]): string {
+  const texts = messages[locale].studio.export;
+  return toCsv([
+    [texts.columnEmail, texts.columnTier, texts.columnSince, texts.columnStatus, texts.columnNote],
+    ...members.map((member) => [
+      member.email,
+      member.tier.name ?? texts.tierGone,
+      isoDay(member.since),
+      member.status === 'active' ? texts.statusActive : texts.statusEnded,
+      member.note ?? '',
+    ]),
+  ]);
+}
+
+/** Every member of the creator for the export, page by page. */
+export async function allMembers(
+  access: AccessControl,
+  requester: Viewer,
+  tenant: TenantDb,
+): Promise<MemberView[]> {
+  const found: Member[] = [];
+  let after: { since: Date; userId: string } | null = null;
+  for (;;) {
+    const page = await access.membersOf(requester, {
+      creatorId: tenant.creatorId,
+      segment: { kind: 'all' },
+      search: '',
+      after,
+      limit: EXPORT_PAGE_SIZE,
+    });
+    found.push(...page);
+    const last = page.at(-1);
+    if (page.length < EXPORT_PAGE_SIZE || last === undefined) break;
+    after = { since: last.since, userId: last.userId };
+  }
+  const names = await tierNames(
+    tenant,
+    found.map((member) => member.tierId),
+  );
+  return found.map((member) => memberViewOf(member, names));
+}
+
+/** Whom the audit log names for an export. */
+export async function auditExport(
+  db: Database,
+  entry: {
+    readonly userId: string;
+    readonly creatorId: string;
+    readonly kind: 'members' | 'content';
+    readonly requestId: string;
+  },
+): Promise<void> {
+  await db.audit({
+    actor: { kind: 'user', userId: entry.userId },
+    action: entry.kind === 'members' ? 'creator.members_exported' : 'creator.content_exported',
+    target: { type: 'creator', id: entry.creatorId },
+    creatorId: entry.creatorId,
+    reason: entry.kind === 'members' ? 'Mitglieder exportiert' : 'Inhalte exportiert',
+    requestId: entry.requestId,
+  });
+}

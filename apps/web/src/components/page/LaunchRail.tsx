@@ -203,6 +203,26 @@ function guardianValues(launch: LaunchView, date: (iso: string) => string) {
   };
 }
 
+/** The texts of an item of the checklist as the rail shows them; the studio's start lists them too. */
+export function useTaskTexts(
+  launch: LaunchView,
+  host: string,
+): (item: ChecklistItemView) => { text: string; sub: string | null } {
+  const t = useTranslations('page.launch');
+  const format = useFormatter();
+  const values = guardianValues(launch, (iso) =>
+    format.dateTime(new Date(iso), { dateStyle: 'long' }),
+  );
+  return (item) => {
+    const copy = taskCopy(item, launch);
+    return {
+      text: t(`tasks.${copy.text}`, values),
+      sub:
+        copy.sub === null ? null : copy.sub === 'address' ? host : t(`tasks.${copy.sub}`, values),
+    };
+  };
+}
+
 function taskText(item: ChecklistItemView, launch: LaunchView, t: Translate): string {
   return t(
     `tasks.${taskCopy(item, launch).text}`,

@@ -65,6 +65,8 @@ export interface World {
     readonly collectionTitle: string;
     readonly collectionDescription: string;
     readonly postTag: string;
+    /** The team's note on A's fan (ST-4). */
+    readonly memberNote: string;
     /** A sign-in link A's owner asked for and has not used; a secret, not a marker. */
     readonly pendingLinkToken: string;
     /** A's profile picture: public by design, so not a marker. */
@@ -137,6 +139,14 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
       resourceId: tierId,
       sourceType: 'manual',
       startsAt: new Date('2026-12-01T00:00:00.000Z'),
+    },
+  });
+  const memberNote = await tenantA.memberNote.create({
+    data: {
+      creatorId: creatorA.id,
+      userId: fanA.id,
+      text: 'Geheime-Notiz-zu-Fan-A',
+      updatedByUserId: ownerA.id,
     },
   });
   const posted = await postJournal(
@@ -357,6 +367,7 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     collectionTitle: collection.title,
     collectionDescription: collection.description,
     postTag: 'Geheim-Schlagwort-A',
+    memberNote: memberNote.text,
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

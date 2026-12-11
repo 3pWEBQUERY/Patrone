@@ -335,6 +335,112 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       { method: 'POST', url: `/v1/creators/${world.a.creatorId}/page/unpublish` },
     ],
   },
+  'GET /v1/creators/:creatorId/studio': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'GET', url: `/v1/creators/${world.a.creatorId}/studio` }],
+  },
+  'HEAD /v1/creators/:creatorId/studio': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/studio` }],
+  },
+  'PUT /v1/creators/:creatorId/areas/:area': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Switching A's functions; the answer would show A's figures.
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: `/v1/creators/${world.a.creatorId}/areas/shop`,
+        payload: { on: false },
+      },
+    ],
+  },
+  'GET /v1/creators/:creatorId/studio/posts': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/studio/posts` },
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/studio/posts?filter=drafts` },
+    ],
+  },
+  'HEAD /v1/creators/:creatorId/studio/posts': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/studio/posts` }],
+  },
+  'GET /v1/creators/:creatorId/members': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // A's fan, by segment and by part of the e-mail address.
+    probes: (world) => [
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/members` },
+      {
+        method: 'GET',
+        url: `/v1/creators/${world.a.creatorId}/members?segment=tier:${world.a.tierId}&q=${encodeURIComponent(world.a.fanEmail.slice(0, 6))}`,
+      },
+    ],
+  },
+  'HEAD /v1/creators/:creatorId/members': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/members` }],
+  },
+  'GET /v1/creators/:creatorId/members/:userId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/members/${world.a.fanId}` },
+    ],
+  },
+  'HEAD /v1/creators/:creatorId/members/:userId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/members/${world.a.fanId}` },
+    ],
+  },
+  'PUT /v1/creators/:creatorId/members/:userId/note': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Overwriting the team's note; the answer would show A's fan.
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: `/v1/creators/${world.a.creatorId}/members/${world.a.fanId}/note`,
+        payload: { text: 'Übernommen' },
+      },
+    ],
+  },
+  'GET /v1/creators/:creatorId/exports/members.csv': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    probes: (world) => [
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/exports/members.csv` },
+    ],
+  },
+  'HEAD /v1/creators/:creatorId/exports/members.csv': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    probes: (world) => [
+      { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/exports/members.csv` },
+    ],
+  },
+  'GET /v1/creators/:creatorId/exports/content.json': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    probes: (world) => [
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/exports/content.json` },
+    ],
+  },
+  'HEAD /v1/creators/:creatorId/exports/content.json': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    probes: (world) => [
+      { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/exports/content.json` },
+    ],
+  },
   'GET /v1/pages/:address': {
     tenancy: 'creator',
     auth: 'public',

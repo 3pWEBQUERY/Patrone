@@ -515,21 +515,38 @@ function editViewOf(
   };
 }
 
+/** Which posts the studio lists (template: «Alle», «Veröffentlicht», «Entwürfe»). */
+export type PostListFilter =
+  { readonly kind: 'all' } | { readonly kind: 'live' | 'drafts'; readonly now: Date };
+
+/** Posts live at `now`: published, or scheduled and due (as isLive). */
+export function liveAt(now: Date): Prisma.PostWhereInput {
+  return {
+    OR: [{ status: 'published' }, { status: 'scheduled', publishAt: { lte: now } }],
+  };
+}
+
 /**
  * The posts of a creator as «Mein Bereich» lists them: all of them, drafts
- * and scheduled ones too, the newest first.
+ * and scheduled ones too, the newest first. The studio narrows them to the
+ * live ones or the rest.
  */
 export async function editorPosts(
   tenant: TenantDb,
   currencies: readonly string[],
   cursor: PostCursor | null,
+  only: PostListFilter = { kind: 'all' },
 ): Promise<z.infer<typeof postPageView>> {
-  const where: Prisma.PostWhereInput =
+  const after: Prisma.PostWhereInput =
     cursor === null
       ? {}
       : {
           OR: [{ createdAt: { lt: cursor.at } }, { createdAt: cursor.at, id: { lt: cursor.id } }],
         };
+  const where: Prisma.PostWhereInput =
+    only.kind === 'all'
+      ? after
+      : { AND: [after, only.kind === 'live' ? liveAt(only.now) : { NOT: liveAt(only.now) }] };
   const rows = await findPosts(
     tenant,
     where,

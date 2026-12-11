@@ -62,6 +62,19 @@ export type LaunchView = z.infer<typeof launchView>;
 
 const NOT_FREE = ['members', 'tiers', 'purchase'] as const;
 
+/** Whether the owner of the creator is under 18 today, in Zurich. */
+async function ownerIsMinor(db: Database, owner: string | null, now: Date): Promise<boolean> {
+  const details = owner === null ? null : await db.onboarding.personalDetails(owner);
+  return details?.birthDate == null
+    ? false
+    : isMinor(details.birthDate, todayIn(PLATFORM_TIME_ZONE, now));
+}
+
+/** The same for a creator: under 18, the inbox stays closed (PRD section 2). */
+export async function creatorIsMinor(db: Database, creatorId: string, now: Date): Promise<boolean> {
+  return ownerIsMinor(db, await db.onboarding.ownerOf(creatorId), now);
+}
+
 /** Everything the checklist of this creator's page is made of, right now. */
 export async function launchOf(db: Database, tenant: TenantDb, now: Date): Promise<LaunchView> {
   const { creatorId } = tenant;
@@ -92,11 +105,7 @@ export async function launchOf(db: Database, tenant: TenantDb, now: Date): Promi
         where: { accessRules: { some: { supersededAt: null, kind: { in: [...NOT_FREE] } } } },
       }),
     ]);
-  const details = owner === null ? null : await db.onboarding.personalDetails(owner);
-  const minor =
-    details?.birthDate == null
-      ? false
-      : isMinor(details.birthDate, todayIn(PLATFORM_TIME_ZONE, now));
+  const minor = await ownerIsMinor(db, owner, now);
   const areas = areasOn(creator.types, areaChoices(creator.areasOn, creator.areasOff), { minor });
   const livePosts = posts.filter((post) => isLive(post, now)).length;
   const paidTiers = tiers.filter((tier) => tier.kind === 'paid').length;

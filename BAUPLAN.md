@@ -28,7 +28,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 9 | Vorschau hinter Milchglas | **4** | erledigt |
 | 10 | Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen | – | erledigt; Kommentare und Serien blockiert (F-46, F-47) |
 | 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | erledigt; Kurzlinks und UTM blockiert (F-48) |
-| 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | offen |
+| 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | erledigt; Spalten Name und Herkunft der Mitglieder blockiert (F-46, F-48) |
 | 13 | Startseite und Entdeckungs-Feed | – | offen |
 | 14 | Admin und Moderation | **13** | offen |
 | 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | offen |
@@ -485,7 +485,22 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Mandantenmatrix; axe; Fotos.
 - **Kriterien:** 14, Teil Mitglieder und Inhalte.
 - **Hängt ab von:** 7, 8.
-- **Stand:** offen
+- **Stand:** erledigt am 11.12.2026, Bericht `docs/berichte/12-studio.md`.
+  - **Gebaut:**
+    - Studio als dritter Modus von «Mein Bereich» mit eigener Adresse je Bereich (`/studio/…`), Seitenleiste, unterer Leiste mit «Mehr» und denselben Dialogen wie auf der Seite.
+    - Navigation nach den Regeln der Vorlage; Funktionen ein- und ausschalten, ohne etwas zu löschen.
+    - Start mit Kennzahlen und offenen Aufgaben; Inhalte mit Filtern, Käufen und Sammlungen; Angebote mit Stufen, Produkten und Trinkgeld.
+    - Mitglieder mit Suche, Segmenten, Blättern per Cursor und Notizen; Konto-Karte zu Sicherheit und Benachrichtigungen.
+    - Export von Mitgliedern (CSV mit Semikolon, BOM und Formelschutz) und Inhalten (JSON), mit zweitem Faktor und Prüfprotokoll.
+    - Einnahmen und Auswertungen mit den Leerzuständen der Vorlage.
+  - **Neu dazugekommen:**
+    - Tabelle `member_notes`; `db.members` und in `@aera/access` `membersOf`, `countMembers`, `memberOf`, `memberSummary`, `purchaseCounts`.
+    - Der Toast liest `--toast-bottom`, damit er im Studio auf dem Handy über der unteren Leiste liegt.
+  - **Anders als geplant:**
+    - Kein Formular für die eigene Domain (kommt mit Abschnitt 17); «Adresse» zeigt die Adresse aus dem Onboarding.
+    - «Start» zeigt noch keine Fristen: Sie gehören zu fehlgeschlagenen Zahlungen (Abschnitt 21). Geld-Kennzahlen zeigen «–».
+    - Keine Spalten «Name», «Herkunft» und «Bezahlt» und kein Segment «Zahlung offen» bei den Mitgliedern (F-46, F-48, Abschnitte 19 bis 21); kein Export «Zahlungen» (Abschnitt 23).
+  - **Offen daraus:** F-46 und F-48 (Spalten der Mitgliederliste).
 
 ### 13. Startseite und Entdeckungs-Feed
 - **Ziel:** Die öffentliche Startseite von Aera, wie in der Vorlage, mit einem echten Entdeckungs-Feed.

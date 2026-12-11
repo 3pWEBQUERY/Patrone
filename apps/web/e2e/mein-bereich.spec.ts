@@ -217,8 +217,8 @@ test.describe('Mein Bereich', () => {
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
     await expect(create).toBeFocused();
-    // Studio comes with its own section.
-    await expect(page.getByRole('radio', { name: 'Studio' })).toBeDisabled();
+    // The studio is the third mode (studio.spec.ts).
+    await expect(page.getByRole('radio', { name: 'Studio' })).toBeEnabled();
 
     // «Stufe» opens the dialog; closing it gives the focus back to «Erstellen».
     await create.click();

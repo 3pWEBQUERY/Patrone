@@ -107,6 +107,33 @@ describe('audit entries', () => {
     );
     expect(entry.id).toMatch(/^[0-9a-f-]{36}$/);
   });
+
+  it('are written for a creator through the database', async () => {
+    const { creator, owner } = await createCreator(ctx.client);
+    const entry = await ctx.db.audit({
+      actor: { kind: 'user', userId: owner.id },
+      action: 'creator.members_exported',
+      target: { type: 'creator', id: creator.id },
+      creatorId: creator.id,
+      reason: 'Test',
+      metadata: { rows: 2 },
+    });
+    const row = await ctx.client.auditLog.findUniqueOrThrow({ where: { id: entry.id } });
+    expect(row).toMatchObject({
+      actorUserId: owner.id,
+      creatorId: creator.id,
+      action: 'creator.members_exported',
+      metadata: { rows: 2 },
+    });
+    await expect(
+      ctx.db.audit({
+        actor: { kind: 'user', userId: owner.id },
+        action: 'x',
+        target: { type: 'creator' },
+        reason: 'Test',
+      }),
+    ).rejects.toThrow(/action/);
+  });
 });
 
 describe('feature flags', () => {

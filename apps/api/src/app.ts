@@ -43,6 +43,7 @@ import { onboardingRoutes } from './routes/onboarding.js';
 import { pageRoutes } from './routes/page.js';
 import { guardianConsentRoutes } from './routes/guardian-consent.js';
 import { launchRoutes } from './routes/launch.js';
+import { studioRoutes } from './routes/studio.js';
 import { secondFactorRoutes } from './routes/second-factor.js';
 import { requireRouteDeclarations } from './tenancy.js';
 
@@ -254,6 +255,7 @@ export async function buildApp({
   await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
   await app.register(collectionRoutes, { config, db, now });
   await app.register(notificationRoutes, { config, db });
+  await app.register(studioRoutes, { config, db, now });
 
   app.get(
     '/v1/openapi.json',

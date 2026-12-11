@@ -72,6 +72,7 @@ const ENTITLEMENTS: Rule = {
     'packages/access/src/': 'the one access check (canAccess)',
     'packages/db/src/tenant.ts': 'creates the creator-bound delegates',
     'packages/db/src/fans.ts': 'lists the creators of a fan for the access check',
+    'packages/db/src/members.ts': 'lists the members of a creator for the access check',
   },
 };
 
@@ -88,6 +89,7 @@ const RAW_SQL: Rule = {
     'packages/db/src/sign-in-records.ts': 'batched purge with constant statements',
     'packages/db/src/posts.ts': 'the cron publication of due posts, one bound statement',
     'packages/db/src/search.ts': 'the full-text search of one creator, one bound statement',
+    'packages/db/src/members.ts': 'the members of one creator, one bound statement per call',
     'packages/db/src/pages.ts':
       'the lock on one page that publishing and a withdrawn consent take turns on, one bound statement',
   },

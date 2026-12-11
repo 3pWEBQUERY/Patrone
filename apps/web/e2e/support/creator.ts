@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { freshAddress, signInLink } from './mail';
+import { authenticatorApp } from './totp';
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 
@@ -107,4 +108,17 @@ export async function openMyArea(
   await page.goto('/mein-bereich');
   await expect(page.getByRole('textbox', { name: 'Name deiner Seite' })).toHaveText(creator.name);
   return creator;
+}
+
+/** Sets up an authenticator app for the signed-in account, as /konto/sicherheit does. */
+export async function setUpSecondFactor(page: Page, creator: Creator): Promise<void> {
+  const headers = { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN };
+  const setup = await page.request.post('/v1/auth/totp', { headers });
+  expect(setup.status()).toBe(200);
+  const { secret } = (await setup.json()) as { secret: string };
+  const confirm = await page.request.post('/v1/auth/totp/confirm', {
+    headers,
+    data: { code: authenticatorApp(secret).codeAt(Date.now()) },
+  });
+  expect(confirm.ok()).toBe(true);
 }
