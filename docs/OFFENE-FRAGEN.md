@@ -58,6 +58,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-46 | Kommentare: Name der Fans, Reaktionen, Anpinnen | Kommentare, Reaktionen und Anpinnen (I-7) in 10 | vor 14 | offen |
 | F-47 | Was eine Serie von einer Sammlung unterscheidet | Serien (I-5) in 10 | vor 12 | offen |
 | F-48 | Kurzlinks und Herkunftsmessung | Kurzlinks und UTM (W-3) in 11 | vor 19 | offen |
+| F-49 | Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter | Meldegründe, Widerspruch und Rückmeldung an Meldende in 14; sonst nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
 
 ---
 
@@ -71,6 +72,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Die Geschichten liegen als redaktioneller Inhalt in einer Datei, nicht in der Datenbank.
   - Bis echte Creator mit ihrer Zustimmung dort stehen, sind sie sichtbar als «Beispiel» markiert.
 - **Blockiert:** Teil von Abschnitt 13
+- **Seit 11.12.2026:** Die Hauptüberschrift der Startseite (`h1` im Hero-Film) besteht aus den Zeilen der vier Geschichten. Ohne Antwort hat die Startseite keine Überschrift; Abschnitt 13 wartet deshalb als Ganzes auf F-01 und F-29.
 - **Antwort (teilweise, 10.12.2026):** «Creator entdecken» wird ein echter Entdeckungs-Feed (F-02, F-29) und zeigt echte Creator, keine Beispielprofile. **Offen bleiben** die Rechte an den fünf Fotos und der Audiodatei sowie die Beispielgeschichten in Hero-Film, Hörclub und Mitgliedschafts-Pass. Dafür gilt weiter der Vorschlag oben.
 
 ### F-02 «Creator entdecken» gegen das Nicht-Ziel «kein Entdeckungs-Feed»
@@ -457,6 +459,30 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Bis zur Antwort:** Es gibt keine Kurzlinks, und die Seiten lesen keine UTM-Parameter.
 - **Blockiert:** Kurzlinks und UTM (W-3) aus Abschnitt 11, die Zuordnung zum Kauf in Abschnitt 19 und der Umsatz je Kanal in Abschnitt 23. Gebraucht vor Abschnitt 19.
 - **Seit Abschnitt 12 auch:** die Zeile «Herkunft» im Dialog zum Mitglied im Studio; sie fehlt bis zur Antwort.
+- **Antwort:** offen
+
+### F-49 Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter
+- **Frage:** Wie genau laufen Meldungen und Sperren ab? Die PRD nennt Warteschlange, Fristen, Meldeweg für Urheberrecht, Begründung und Schalter (A-2 bis A-10), aber keine Einzelheiten. Keine Vorlage zeigt den Admin-Bereich.
+- **Hintergrund:**
+  - Die PRD zählt die «Pflichten als Hosting-Plattform in der EU (Meldeweg, Begründung von Sperren, Transparenz)» zu den Punkten, die eine Fachperson klärt (Abschnitt 12, Recht). Die Gründe einer Meldung folgen aus der Inhaltsrichtlinie, die noch fehlt (F-17).
+  - Fristen sind Konfiguration (CLAUDE.md), brauchen aber Startwerte.
+  - Bot-Schutz ist offen (F-19). Ein Meldeformular ohne Anmeldung wäre ohne ihn offen für Spam.
+- **Vorschlag:**
+  1. **Meldegründe:** eine Auswahl nach der Inhaltsrichtlinie, etwa «Verboten oder gefährlich», «Belästigung oder Hass», «Sexuelle Inhalte», «Betrug oder Spam», «Etwas anderes», dazu immer eine Beschreibung.
+  2. **Fristen:** 24 Stunden für Meldungen und Urheberrecht, 7 Tage für Stichproben. Einstellbar.
+  3. **Wer meldet:** nur mit Konto, bis der Bot-Schutz steht (F-19). Die Anmeldung per E-Mail-Link reicht, auch für Rechteinhaber ohne Seite.
+  4. **Urheberrecht:** Name der rechteinhabenden Person, das Werk, eine Beschreibung und die Erklärung, berechtigt zu sein. Den Wortlaut der Erklärung liefert die Fachperson (F-17).
+  5. **Begründung an Betroffene:** eine E-Mail mit dem, was gesperrt ist, und der Begründung der Moderation. Dazu ein Weg zum Widerspruch: Antwort innert 6 Monaten über ein Formular im Konto, geprüft von einer anderen Person der Moderation.
+  6. **Rückmeldung an Meldende:** eine E-Mail, wenn ihre Meldung erledigt ist (gesperrt oder abgelehnt), ohne Begründung an Dritte.
+  7. **Schalter für Funktionen (A-9):** «Neue Creator-Seiten anlegen», «Uploads» und «Beitrags-E-Mails versenden», alle anfangs eingeschaltet. Weitere kommen mit den Abschnitten dazu, etwa der Checkout.
+  8. **Stichproben (A-2):** «Stichprobe ziehen» legt 10 zufällige Uploads der letzten 7 Tage in die Warteschlange, die noch niemand geprüft hat. Anzahl und Zeitraum einstellbar.
+  9. **Rollen vergeben:** Plattform-Moderation und Admin werden über die Kommandozeile vergeben, nicht im Admin-Bereich.
+  10. **Systemmeldungen:** ein Band oben auf allen Seiten der Plattform, auch auf Creator-Seiten, mit Beginn und Ende, in Deutsch und Englisch.
+- **Bis zur Antwort:**
+  - **Gebaut nach Vorschlag (einstellbar):** 2, 3, 7, 8, 9 und 10.
+  - **Gebaut ohne den offenen Teil:** Meldungen ohne Auswahl der Gründe, nur mit Beschreibung (1). Urheberrecht ohne die Erklärung (4). Die E-Mail an Betroffene ohne Weg zum Widerspruch (5).
+  - **Nicht gebaut:** die Rückmeldung an Meldende (6).
+- **Blockiert:** Meldegründe, Erklärung beim Urheberrecht, Widerspruch und Rückmeldung an Meldende in Abschnitt 14. Gebraucht vor Abschnitt 29 (Start), weil die Pflichten der EU vor dem Start erfüllt sein müssen.
 - **Antwort:** offen
 
 ## Zugänge und Dienste

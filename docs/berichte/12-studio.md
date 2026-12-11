@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 12: Studio
 
 **Datum:** 11.12.2026
-**Stand:** gebaut und lokal geprüft. Kein Haltepunkt; weiter mit Abschnitt 13.
+**Stand:** gebaut, lokal geprüft und in der CI grün (Lauf 48853376251 auf `236757f`). Kein Haltepunkt; Abschnitt 13 ist blockiert (F-01, F-28, F-29), weiter mit Abschnitt 14.
 
 Gebaut gegen PRD SN-1 bis SN-3, ST-2, ST-4 und ST-6 (Mitglieder und Inhalte). Vorlage ist das Studio in «Mein Bereich» mit neun Bereichen, Seitenleiste und auf dem Handy der unteren Leiste mit vier Punkten und «Mehr». Aus Abschnitt 7 kommt der Bereich «Angebote» dazu, aus Abschnitt 10 die Sammlungen unter «Inhalte» und die Wege zu den Konto-Seiten.
 
@@ -138,6 +138,8 @@ axe im Start, im Dialog «Neuer Beitrag», in Mitglieder, Einnahmen, Auswertunge
 - **Danach «Studio», 390 und 1440 px:** 8 von 8 bestanden, auch nach den Korrekturen an Datum und Dialog.
 - **Ganze Suite, 390 und 1440 px:** 112 von 112 bestanden (3,4 min).
 - **Fotos** (`pnpm --filter @aera/web report:photos studio`): 2 von 2 bestanden.
+
+**CI** (Lauf 48853376251 auf `236757f`): Job «Lint, types, tests» erfolgreich, mit Formatierung, Lint, Typprüfung, Unit- und Integrationstests, Build, Start der gebauten Dienste und den Ende-zu-Ende-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px.
 
 ## Ansichten im Browser (390 und 1440 px)
 

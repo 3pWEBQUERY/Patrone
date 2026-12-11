@@ -29,7 +29,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 10 | Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen | – | erledigt; Kommentare und Serien blockiert (F-46, F-47) |
 | 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | erledigt; Kurzlinks und UTM blockiert (F-48) |
 | 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | erledigt; Spalten Name und Herkunft der Mitglieder blockiert (F-46, F-48) |
-| 13 | Startseite und Entdeckungs-Feed | – | offen |
+| 13 | Startseite und Entdeckungs-Feed | – | blockiert (F-01, F-28, F-29) |
 | 14 | Admin und Moderation | **13** | offen |
 | 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | offen |
 | 16 | Video mit adaptivem Streaming | – | blockiert (F-22) |
@@ -527,7 +527,12 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Die Profil-Vorschau enthält nichts Gesperrtes (Rohantwort).
   - axe; Fotos; Lighthouse auf dem Handy-Profil.
 - **Hängt ab von:** 6, 9, 12; F-01, F-28, F-29.
-- **Stand:** offen
+- **Stand:** blockiert seit 11.12.2026, weiter mit Abschnitt 14.
+  - **Startseite (F-01):** Die Hauptüberschrift (`h1`) im Hero-Film setzt sich aus den Beispielgeschichten zusammen. Ohne sie hat die Seite keine Überschrift. Auch das Porträtband der Community, das Bild bei «Für Creator», der Hörclub und der Mitgliedschafts-Pass leben von Fotos, Audio und Beispielprofilen.
+  - **Gebührenrechner (F-28):** Startwerte und der Vergleich mit Patreon sind offen.
+  - **Entdeckungs-Feed (F-29):** Reihenfolge ohne Einwilligung, Signale der Empfehlung, Sichtung, Creator unter 18, Kategorien, Merkliste ohne Konto und die Seite «Entdecken» sind offen. Ohne Reihenfolge und ohne die Regel für Creator unter 18 lässt sich kein Feed zeigen.
+  - Ohne diese Teile blieben Kopfleiste, Laufband, «Sechs Wege», Schluss und Fusszeile, also eine Seite ohne Überschrift. Gebaut wird der Abschnitt deshalb, sobald F-01 und F-29 beantwortet sind. Die Sperren aus Abschnitt 14 nutzt der Feed dann gleich mit.
+  - Unter `/` gibt es bis dahin keine Seite.
 
 ### 14. Admin und Moderation
 - **Ziel:** Meldungen bearbeiten, sperren und alles nachvollziehbar protokollieren.
