@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 9: Vorschau hinter Milchglas
 
 **Datum:** 11.12.2026
-**Stand:** gebaut und lokal geprüft; CI folgt nach dem Push. Kein Haltepunkt; weiter mit Abschnitt 10.
+**Stand:** gebaut, lokal und in CI geprüft. Kein Haltepunkt; weiter mit Abschnitt 10.
 
 ## Kurz
 
@@ -183,7 +183,7 @@ axe im Dialog «Milchglas», im Beitragsdialog mit eigenem Milchglas und in der 
 
 - **Ergebnisse:** ganze Suite in Chromium: 96 bestanden (390 und 1440 px). Firefox und WebKit laufen in CI.
 - **Weitere Prüfungen:** Formatierung, Lint und Typen über das ganze Repository sind sauber; der Worker baut.
-- **CI:** folgt nach dem Push.
+- **CI:** Lauf 48816413596 auf Commit `59f8015` bestanden (11.12.2026, 15:41 bis 15:59 UTC). Alle Schritte grün: Formatierung, Lint, Typen, Unit- und Integrationstests, Build, Start der gebauten Dienste und die Ende-zu-Ende-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px.
 
 ## Ansichten im Browser (390 und 1440 px)
 
