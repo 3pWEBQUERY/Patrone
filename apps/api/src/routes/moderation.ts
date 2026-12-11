@@ -154,7 +154,12 @@ export const moderationRoutes: FastifyPluginAsyncZod<ModerationRouteDeps> = asyn
       // Shown on every page: a short shared cache, so that an end shows soon.
       reply.header('cache-control', 'public, max-age=60');
       return {
-        messages: messages.map(({ id, textDe, textEn, endsAt }) => ({ id, textDe, textEn, endsAt })),
+        messages: messages.map(({ id, textDe, textEn, endsAt }) => ({
+          id,
+          textDe,
+          textEn,
+          endsAt,
+        })),
       };
     },
   );
