@@ -325,20 +325,25 @@ export const tierBody = z.object({
     .max(20),
 });
 
+/** The prices of something sold once: a product, a post, a price template. */
+export const salePrices = z
+  .array(
+    z.object({
+      currency: z.string().max(3),
+      amount: z.number().int(),
+      suggestedAmount: z.number().int().nullable(),
+      converted: z.boolean(),
+    }),
+  )
+  .max(10);
+
+export type SalePrices = z.infer<typeof salePrices>;
+
 export const productBody = z.object({
   name: z.string().max(200),
   description: z.string().max(2000),
   priceKind: z.enum(PRICE_KINDS),
-  prices: z
-    .array(
-      z.object({
-        currency: z.string().max(3),
-        amount: z.number().int(),
-        suggestedAmount: z.number().int().nullable(),
-        converted: z.boolean(),
-      }),
-    )
-    .max(10),
+  prices: salePrices,
   fileIds: z.array(z.uuid()).max(PRODUCT_FILES_MAX),
   licenseKeys: z.array(z.string().max(1000)).max(LICENSE_KEYS_MAX),
 });
@@ -454,29 +459,7 @@ export function checkProduct(
   if (descriptionTooLong(body.description)) {
     throw unprocessable('description_too_long', 'The description is too long');
   }
-  checkCurrencies(body.prices, main, currencies);
-  if (new Set(body.prices.map((price) => price.currency)).size !== body.prices.length) {
-    throw unprocessable('price_repeated', 'One price per currency');
-  }
-  if (!body.prices.some((price) => price.currency === main)) {
-    throw unprocessable('main_price_missing', 'A product needs a price in the main currency');
-  }
-  const kind: PriceKind = body.priceKind;
-  for (const price of body.prices) {
-    checkAmount(price.currency, price.amount, kind === 'flexible' ? 'minimum' : 'product');
-    if (kind === 'fixed' && price.suggestedAmount !== null) {
-      throw unprocessable('suggested_with_fixed', 'A fixed price has no suggestion');
-    }
-    if (kind === 'flexible') {
-      if (price.suggestedAmount === null) {
-        throw unprocessable('suggested_missing', 'Fans choosing need a suggested price');
-      }
-      checkAmount(price.currency, price.suggestedAmount, 'suggested');
-      if (price.suggestedAmount < price.amount) {
-        throw unprocessable('suggested_below_minimum', 'The suggestion is below the minimum');
-      }
-    }
-  }
+  const prices = checkSalePrices(body.priceKind, body.prices, main, currencies);
   if (new Set(body.fileIds).size !== body.fileIds.length) {
     throw unprocessable('files_repeated', 'Each file once');
   }
@@ -490,15 +473,51 @@ export function checkProduct(
     description: normalizeDescription(body.description),
     fileIds: body.fileIds,
     licenseKeys,
-    prices: body.prices.map((price) => ({
-      currency: price.currency,
-      interval: null,
-      kind,
-      amount: price.amount,
-      suggestedAmount: kind === 'flexible' ? price.suggestedAmount : null,
-      converted: price.converted,
-    })),
+    prices,
   };
+}
+
+/**
+ * The prices of something sold once (E-2, E-3, V-2): one per currency, one
+ * typed in the main currency, fixed or chosen by fans from a minimum with a
+ * suggestion.
+ */
+export function checkSalePrices(
+  kind: PriceKind,
+  prices: SalePrices,
+  main: string,
+  currencies: readonly string[],
+): WantedPrice[] {
+  checkCurrencies(prices, main, currencies);
+  if (new Set(prices.map((price) => price.currency)).size !== prices.length) {
+    throw unprocessable('price_repeated', 'One price per currency');
+  }
+  if (!prices.some((price) => price.currency === main)) {
+    throw unprocessable('main_price_missing', 'A price in the main currency is needed');
+  }
+  for (const price of prices) {
+    checkAmount(price.currency, price.amount, kind === 'flexible' ? 'minimum' : 'sale');
+    if (kind === 'fixed' && price.suggestedAmount !== null) {
+      throw unprocessable('suggested_with_fixed', 'A fixed price has no suggestion');
+    }
+    if (kind === 'flexible') {
+      if (price.suggestedAmount === null) {
+        throw unprocessable('suggested_missing', 'Fans choosing need a suggested price');
+      }
+      checkAmount(price.currency, price.suggestedAmount, 'suggested');
+      if (price.suggestedAmount < price.amount) {
+        throw unprocessable('suggested_below_minimum', 'The suggestion is below the minimum');
+      }
+    }
+  }
+  return prices.map((price) => ({
+    currency: price.currency,
+    interval: null,
+    kind,
+    amount: price.amount,
+    suggestedAmount: kind === 'flexible' ? price.suggestedAmount : null,
+    converted: price.converted,
+  }));
 }
 
 // ── Access (CLAUDE.md, rule 1) ─────────────────────────────────────────

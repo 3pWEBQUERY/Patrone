@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   acceptedTypes,
+  AUDIO_TYPES,
   FILE_TYPES,
   isPicturePurpose,
   isPublicPurpose,
@@ -11,6 +12,7 @@ import {
   PICTURE_TYPES,
   storedVariants,
   VARIANTS,
+  VIDEO_TYPES,
 } from '../src/rules.js';
 import { mediaJob, processJobId } from '../src/jobs.js';
 
@@ -31,6 +33,20 @@ describe('upload rules', () => {
     expect(maxBytes('file', limits)).toBe(500 * 1024 * 1024);
     expect(FILE_TYPES).toEqual(expect.arrayContaining([...PICTURE_TYPES, 'application/pdf']));
     expect(FILE_TYPES).not.toContain('application/x-msdownload');
+  });
+
+  it('take the sound and video of posts as files up to the file limit', () => {
+    expect(isPicturePurpose('audio')).toBe(false);
+    expect(isPicturePurpose('video')).toBe(false);
+    expect(acceptedTypes('audio')).toBe(AUDIO_TYPES);
+    expect(AUDIO_TYPES).toEqual(expect.arrayContaining(['audio/mpeg', 'audio/wav', 'audio/flac']));
+    expect(AUDIO_TYPES.every((type) => type.startsWith('audio/'))).toBe(true);
+    expect(acceptedTypes('video')).toBe(VIDEO_TYPES);
+    expect(VIDEO_TYPES).toEqual(['video/mp4', 'video/webm', 'video/quicktime']);
+    expect(maxBytes('audio', limits)).toBe(500 * 1024 * 1024);
+    expect(maxBytes('video', limits)).toBe(500 * 1024 * 1024);
+    expect(VARIANTS.audio).toEqual([]);
+    expect(VARIANTS.video).toEqual([]);
   });
 
   it('make only profile and cover pictures public, never their original', () => {

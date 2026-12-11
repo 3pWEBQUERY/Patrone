@@ -25,21 +25,53 @@ export interface ResourceRef {
   readonly id: string;
 }
 
+/** What a resolver needs to know besides the resource. */
+export interface ResolveContext {
+  /** Rules that apply from a moment on count from then. */
+  readonly now: Date;
+  /**
+   * The team's preview of the fan view («Ansehen als»): the rules as they
+   * would be once the creator's page is public, never handed to anyone but
+   * the team.
+   */
+  readonly preview: boolean;
+}
+
 /**
- * Loads the access rules of one resource type from the creator's data.
- * Returns null if the creator has no such resource (deleted ones included).
- * Each feature registers its resolver: tiers and products in section 7,
- * posts in section 8.
+ * Loads the access rules of one resource type from the creator's data, as
+ * they are in force. Returns null if the creator has no such resource
+ * (deleted ones included). Each feature registers its resolver: tiers and
+ * products in section 7, posts in section 8.
  */
 export type ResourceResolver = (
   tenant: TenantDb,
   id: string,
+  context: ResolveContext,
 ) => Promise<{ readonly rules: readonly AccessRule[] } | null>;
 
 export type ResourceResolvers = Partial<Record<ResourceType, ResourceResolver>>;
 
+/**
+ * The same for many resources of one type at once, for lists such as the
+ * posts of a page. Resources the creator does not have are left out.
+ */
+export type BatchResolver = (
+  tenant: TenantDb,
+  ids: readonly string[],
+  context: ResolveContext,
+) => Promise<ReadonlyMap<string, { readonly rules: readonly AccessRule[] }>>;
+
+export type BatchResolvers = Partial<Record<ResourceType, BatchResolver>>;
+
 export type AccessResult =
   AccessDecision | { readonly allowed: false; readonly reason: 'not_found' };
+
+/**
+ * Whom the team's preview shows the page to (template: «Ansehen als»
+ * «Nicht-Mitglied» or «Mitglied, <Stufe>»).
+ */
+export type PreviewAs =
+  { readonly kind: 'guest' } | { readonly kind: 'member'; readonly tierId: string };
 
 /** One stored version of an uploaded file. */
 export interface MediaFileRef {
@@ -62,6 +94,28 @@ export type MediaHolders = (
 export interface AccessControl {
   canAccess(viewer: Viewer, resource: ResourceRef): Promise<AccessResult>;
   /**
+   * The same check for many resources of one type and creator, answered per
+   * id; entitlements and role are read once.
+   */
+  canAccessMany(
+    viewer: Viewer,
+    creatorId: string,
+    type: ResourceType,
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, AccessResult>>;
+  /**
+   * What a guest or a member of one tier would be allowed once the page is
+   * public, for the team's preview of the fan view. Only the team may ask;
+   * anyone else finds nothing.
+   */
+  previewMany(
+    requester: Viewer,
+    as: PreviewAs,
+    creatorId: string,
+    type: ResourceType,
+    ids: readonly string[],
+  ): Promise<ReadonlyMap<string, AccessResult>>;
+  /**
    * An uploaded file, once checked: the public variants of profile and cover
    * pictures for anyone, everything for the creator team, and the rest for
    * whoever may see a resource that shows it.
@@ -78,6 +132,7 @@ export interface AccessControl {
 export interface AccessControlDeps {
   readonly db: Database;
   readonly resolvers: ResourceResolvers;
+  readonly batchResolvers?: BatchResolvers;
   readonly mediaHolders?: readonly MediaHolders[];
   readonly now?: () => Date;
 }
@@ -97,12 +152,77 @@ async function roleIn(tenant: TenantDb, userId: string): Promise<CreatorRole | n
   return membership?.role ?? null;
 }
 
+/**
+ * The viewer's entitlements at a creator that can open these resources (any
+ * tier, or the resources themselves), and the viewer's role there.
+ */
+async function factsOf(
+  tenant: TenantDb,
+  viewer: Viewer,
+  type: ResourceType,
+  ids: readonly string[],
+  at: Date,
+): Promise<{ entitlements: EntitlementFact[]; creatorRole: CreatorRole | null }> {
+  if (viewer.kind !== 'user') return { entitlements: [], creatorRole: null };
+  const [entitlements, creatorRole] = await Promise.all([
+    tenant.entitlement.findMany({
+      where: {
+        userId: viewer.userId,
+        revokedAt: null,
+        startsAt: { lte: at },
+        OR: [{ endsAt: null }, { endsAt: { gt: at } }],
+        AND: [
+          {
+            OR: [{ resourceType: 'tier' }, { resourceType: type, resourceId: { in: [...ids] } }],
+          },
+        ],
+      },
+      select: {
+        id: true,
+        userId: true,
+        creatorId: true,
+        resourceType: true,
+        resourceId: true,
+        startsAt: true,
+        endsAt: true,
+        revokedAt: true,
+      },
+    }),
+    roleIn(tenant, viewer.userId),
+  ]);
+  return { entitlements, creatorRole };
+}
+
+function batchOf(one: ResourceResolver): BatchResolver {
+  return async (tenant, ids, context) => {
+    const pairs = await Promise.all(
+      ids.map(async (id) => [id, await one(tenant, id, context)] as const),
+    );
+    return new Map(pairs.flatMap(([id, found]) => (found === null ? [] : [[id, found] as const])));
+  };
+}
+
 export function createAccessControl({
   db,
   resolvers,
+  batchResolvers = {},
   mediaHolders = [],
   now = () => new Date(),
 }: AccessControlDeps): AccessControl {
+  /** The rules of these resources; unknown types and malformed ids are not there. */
+  async function resolveAll(
+    tenant: TenantDb,
+    type: ResourceType,
+    ids: readonly string[],
+    context: ResolveContext,
+  ): Promise<ReadonlyMap<string, { readonly rules: readonly AccessRule[] }>> {
+    const single = resolvers[type];
+    const many = batchResolvers[type] ?? (single === undefined ? undefined : batchOf(single));
+    const valid = [...new Set(ids.filter(isUuid))];
+    if (many === undefined || valid.length === 0) return new Map();
+    return many(tenant, valid, context);
+  }
+
   const access: AccessControl = {
     async canAccess(viewer, ref) {
       // Unknown types and malformed ids are simply not there (fail closed).
@@ -111,50 +231,77 @@ export function createAccessControl({
       if (viewer.kind === 'user' && !isUuid(viewer.userId)) return NOT_FOUND;
 
       const tenant = db.forCreator(ref.creatorId);
-      const found = await resolve(tenant, ref.id);
+      const at = now();
+      const found = await resolve(tenant, ref.id, { now: at, preview: false });
       if (!found) return NOT_FOUND;
 
-      const at = now();
-      let entitlements: EntitlementFact[] = [];
-      let creatorRole: CreatorRole | null = null;
-      if (viewer.kind === 'user') {
-        const [rows, membership] = await Promise.all([
-          tenant.entitlement.findMany({
-            where: {
-              userId: viewer.userId,
-              revokedAt: null,
-              startsAt: { lte: at },
-              OR: [{ endsAt: null }, { endsAt: { gt: at } }],
-              AND: [
-                {
-                  OR: [{ resourceType: 'tier' }, { resourceType: ref.type, resourceId: ref.id }],
-                },
-              ],
-            },
-            select: {
-              id: true,
-              userId: true,
-              creatorId: true,
-              resourceType: true,
-              resourceId: true,
-              startsAt: true,
-              endsAt: true,
-              revokedAt: true,
-            },
-          }),
-          roleIn(tenant, viewer.userId),
-        ]);
-        entitlements = rows;
-        creatorRole = membership;
-      }
-
+      const facts = await factsOf(tenant, viewer, ref.type, [ref.id], at);
       return decideAccess({
         viewer,
         resource: { type: ref.type, id: ref.id, creatorId: ref.creatorId, rules: found.rules },
-        entitlements,
-        creatorRole,
+        ...facts,
         now: at,
       });
+    },
+
+    async canAccessMany(viewer, creatorId, type, ids) {
+      const answers = new Map<string, AccessResult>(ids.map((id) => [id, NOT_FOUND]));
+      if (!isUuid(creatorId) || (viewer.kind === 'user' && !isUuid(viewer.userId))) {
+        return answers;
+      }
+      const tenant = db.forCreator(creatorId);
+      const at = now();
+      const found = await resolveAll(tenant, type, ids, { now: at, preview: false });
+      if (found.size === 0) return answers;
+      const present = [...found.keys()];
+      const facts = await factsOf(tenant, viewer, type, present, at);
+      for (const [id, { rules }] of found) {
+        answers.set(
+          id,
+          decideAccess({ viewer, resource: { type, id, creatorId, rules }, ...facts, now: at }),
+        );
+      }
+      return answers;
+    },
+
+    async previewMany(requester, as, creatorId, type, ids) {
+      const answers = new Map<string, AccessResult>(ids.map((id) => [id, NOT_FOUND]));
+      if (requester.kind !== 'user' || (await access.actsFor(requester, creatorId)) === null) {
+        return answers;
+      }
+      const tenant = db.forCreator(creatorId);
+      const at = now();
+      const found = await resolveAll(tenant, type, ids, { now: at, preview: true });
+      // A member of the chosen tier, and nothing else: no role in the team.
+      const viewer: Viewer = as.kind === 'guest' ? ANONYMOUS : requester;
+      const entitlements: EntitlementFact[] =
+        as.kind === 'guest'
+          ? []
+          : [
+              {
+                id: 'preview',
+                userId: requester.userId,
+                creatorId,
+                resourceType: 'tier',
+                resourceId: as.tierId,
+                startsAt: new Date(0),
+                endsAt: null,
+                revokedAt: null,
+              },
+            ];
+      for (const [id, { rules }] of found) {
+        answers.set(
+          id,
+          decideAccess({
+            viewer,
+            resource: { type, id, creatorId, rules },
+            entitlements,
+            creatorRole: null,
+            now: at,
+          }),
+        );
+      }
+      return answers;
     },
 
     async canAccessMedia(viewer, file) {

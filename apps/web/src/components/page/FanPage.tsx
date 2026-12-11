@@ -23,6 +23,7 @@ import {
 } from './model';
 import { CurrencyPick, ProductCard, TierCard } from './OfferCards';
 import { fanCurrencies, priceText } from './offers';
+import { FanPosts, type FanPostsSource } from './PostCards';
 import styles from './Page.module.css';
 
 /**
@@ -30,9 +31,31 @@ import styles from './Page.module.css';
  * only what the API hands to fans, with buttons that lead to a purchase
  * disabled until checkout exists (BAUPLAN sections 19 and 20).
  */
-export function FanPage({ page, top }: { page: PublicPageView; top?: ReactNode }) {
+export function FanPage({
+  page,
+  top,
+  as,
+  csrfToken,
+}: {
+  page: PublicPageView;
+  top?: ReactNode;
+  /** «Ansehen als» in «Mein Bereich»: `guest` or a tier's id. */
+  as?: string;
+  /** A signed-in visitor's token, to answer polls; none in the preview. */
+  csrfToken?: string;
+}) {
   const t = useTranslations('page');
   const shown = page.sections.map((section) => section.kind);
+  const source: FanPostsSource = {
+    creatorId: page.creatorId,
+    address: page.address,
+    ...(as === undefined ? {} : { as }),
+    ...(csrfToken === undefined ? {} : { csrfToken }),
+  };
+  const tiers = page.sections.flatMap((section) =>
+    section.kind === 'membership' ? section.tiers : [],
+  );
+  const tierNames = new Map(tiers.map((tier) => [tier.id, tier.name]));
   // Fans see the main currency first and may pick another one with prices (F-10, F-39).
   const [currency, setCurrency] = useState(page.currency);
   const currencies = fanCurrencies(page);
@@ -69,7 +92,19 @@ export function FanPage({ page, top }: { page: PublicPageView; top?: ReactNode }
                 <CurrencyPick value={currency} options={currencies} onChange={setCurrency} />
               )}
             </div>
-            <FanSectionBody section={section} currency={currency} main={page.currency} />
+            {section.kind === 'posts' ? (
+              <FanPosts
+                key={as ?? ''}
+                initial={section}
+                source={source}
+                currency={currency}
+                main={page.currency}
+                tierNames={tierNames}
+                membership={shown.includes('membership')}
+              />
+            ) : (
+              <FanSectionBody section={section} currency={currency} main={page.currency} />
+            )}
           </section>
         ))
       )}
@@ -82,7 +117,7 @@ function FanSectionBody({
   currency,
   main,
 }: {
-  section: FanSection;
+  section: Exclude<FanSection, { kind: 'posts' }>;
   currency: string;
   main: string;
 }) {

@@ -112,6 +112,7 @@ describe('emptying the trash', () => {
     const result = await emptyTrash(db, storage, { now, retentionDays: 30 });
     expect(result.files).toBe(2);
     expect(result.tables).toEqual([
+      { table: 'posts', deleted: 0 },
       { table: 'tiers', deleted: 0 },
       { table: 'products', deleted: 0 },
       { table: 'media', deleted: 2 },
@@ -134,6 +135,7 @@ describe('emptying the trash', () => {
     expect(again).toMatchObject({
       files: 0,
       tables: [
+        { table: 'posts', deleted: 0 },
         { table: 'tiers', deleted: 0 },
         { table: 'products', deleted: 0 },
         { table: 'media', deleted: 0 },

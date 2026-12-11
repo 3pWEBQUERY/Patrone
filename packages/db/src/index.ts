@@ -77,6 +77,19 @@ export {
   type PriceSync,
   type WantedPrice,
 } from './offers.js';
+export {
+  demotePostsWithoutReaders,
+  loadPostRules,
+  publishScheduledPosts,
+  restoreDemotedPosts,
+  sameRules,
+  setPollOptions,
+  setPostMedia,
+  setPostRules,
+  type PostUpload,
+  type RemainingTiers,
+  type ScheduledRun,
+} from './posts.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
 export { purgeTrash, SOFT_DELETE_TABLES, type PurgeOptions, type PurgeResult } from './trash.js';
 export {

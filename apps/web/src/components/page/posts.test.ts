@@ -1,0 +1,717 @@
+import { describe, expect, it } from 'vitest';
+import type { PostDefaults, PostEditView, PriceTemplate } from './model';
+import { fieldOf, ratesOf, typeMainAmount } from './offers';
+import {
+  accessLabel,
+  bodyOf,
+  changeKind,
+  chooseFront,
+  defaultAccess,
+  firstPostProblem,
+  fromLocalInput,
+  frontAudience,
+  glassLines,
+  imageSources,
+  insertMark,
+  membersPossible,
+  pollShares,
+  postDate,
+  postForm,
+  postOffersOf,
+  priceIn,
+  purposeOf,
+  readAccess,
+  readPostForm,
+  readTemplateName,
+  toLocalInput,
+  unlockOffer,
+  withAccess,
+  type PostForm,
+  type PostFormSettings,
+} from './posts';
+
+const MARK = '[Ab hier gesperrt]';
+const HOUR = 3_600_000;
+const now = new Date('2026-12-11T12:00:00.000Z');
+const rates = ratesOf({ date: '2026-12-10', perEuro: { CHF: 936_500, USD: 1_081_200 } });
+const gold = 'a0000000-0000-4000-8000-000000000001';
+const silver = 'a0000000-0000-4000-8000-000000000002';
+const settings: PostFormSettings = {
+  main: 'CHF',
+  currencies: ['CHF', 'EUR', 'USD'],
+  rates,
+  mark: MARK,
+  offers: { paidTierIds: [gold, silver], freeTier: true },
+};
+const publicDefaults: PostDefaults = {
+  audience: 'public',
+  tierIds: [],
+  single: false,
+  priceTemplateId: null,
+};
+const noTemplates = { postDefaults: publicDefaults, priceTemplates: [] };
+
+function stored(overrides: Partial<PostEditView> = {}): PostEditView {
+  return {
+    id: 'p1',
+    kind: 'text',
+    title: 'Neue Demo',
+    body: { free: 'Frei lesbar.', locked: 'Nur für Mitglieder.' },
+    status: 'published',
+    publishAt: null,
+    publishedAt: '2026-12-10T08:00:00.000Z',
+    demotedWithTierId: null,
+    access: { audience: 'members', tierIds: [], single: true, later: null },
+    priceKind: 'fixed',
+    prices: [{ currency: 'CHF', amount: 400, suggestedAmount: null, converted: false }],
+    media: [],
+    poll: null,
+    linkUrl: null,
+    createdAt: '2026-12-10T07:00:00.000Z',
+    updatedAt: '2026-12-10T08:00:00.000Z',
+    ...overrides,
+  };
+}
+
+const fresh = (changes: Partial<PostForm> = {}): PostForm => ({
+  ...postForm(null, noTemplates, settings),
+  title: 'Neue Demo',
+  text: 'Ein paar Sätze.',
+  ...changes,
+});
+
+describe('who may read', () => {
+  it('folds followers and chosen tiers into the template’s «Mitglieder»', () => {
+    expect(frontAudience('public')).toBe('public');
+    expect(frontAudience('purchase')).toBe('purchase');
+    expect(frontAudience('members')).toBe('members');
+    expect(frontAudience('tiers')).toBe('members');
+    expect(frontAudience('followers')).toBe('members');
+  });
+
+  it('knows the paid tiers and whether there is a follower tier', () => {
+    const offers = postOffersOf({
+      tiers: [
+        { id: gold, kind: 'paid', name: 'Gold', benefits: [], seatLimit: null, prices: [] },
+        { id: 'f', kind: 'free', name: 'Follower', benefits: [], seatLimit: null, prices: [] },
+      ],
+    });
+    expect(offers).toEqual({ paidTierIds: [gold], freeTier: true });
+    expect(membersPossible(offers)).toBe(true);
+    expect(membersPossible({ paidTierIds: [], freeTier: false })).toBe(false);
+  });
+
+  it('starts new posts from the defaults while the tiers allow them', () => {
+    const offers = settings.offers;
+    expect(defaultAccess({ ...publicDefaults, audience: 'members', single: true }, offers)).toEqual(
+      {
+        audience: 'members',
+        tierIds: [],
+        single: true,
+        later: { on: false, audience: 'public', at: '' },
+      },
+    );
+    // A tier gone from the defaults is left out; with none left, all members.
+    expect(
+      defaultAccess({ ...publicDefaults, audience: 'tiers', tierIds: [gold, 'weg'] }, offers),
+    ).toMatchObject({ audience: 'tiers', tierIds: [gold] });
+    expect(
+      defaultAccess({ ...publicDefaults, audience: 'tiers', tierIds: ['weg'] }, offers),
+    ).toMatchObject({ audience: 'members', tierIds: [] });
+    // Template: without a tier, «Mitglieder» falls back.
+    expect(
+      defaultAccess(
+        { ...publicDefaults, audience: 'members', single: true },
+        { paidTierIds: [], freeTier: true },
+      ),
+    ).toMatchObject({ audience: 'followers', single: true });
+    expect(
+      defaultAccess(
+        { ...publicDefaults, audience: 'followers', single: true },
+        { paidTierIds: [], freeTier: false },
+      ),
+    ).toMatchObject({ audience: 'public', single: false });
+    expect(
+      defaultAccess({ ...publicDefaults, audience: 'purchase', single: true }, offers),
+    ).toMatchObject({ audience: 'purchase', single: false });
+  });
+});
+
+describe('the form', () => {
+  it('starts a new post as the template does, with CHF 3 for a single sale', () => {
+    const form = postForm(null, noTemplates, settings);
+    expect(form).toMatchObject({
+      kind: 'text',
+      title: '',
+      text: '',
+      uploads: [],
+      answers: ['', ''],
+      link: '',
+      schedule: '',
+      access: { audience: 'public', single: false },
+    });
+    expect(fieldOf(form.sale.prices, 'CHF', 'amount').text).toBe('3');
+    // 3 CHF / 0.9365 = 3.20 EUR.
+    expect(fieldOf(form.sale.prices, 'EUR', 'amount').text).toBe('3.20');
+  });
+
+  it('takes the prices of the default template', () => {
+    const template: PriceTemplate = {
+      id: 't1',
+      name: 'Standard',
+      priceKind: 'flexible',
+      prices: [{ currency: 'CHF', amount: 500, suggestedAmount: 800, converted: false }],
+    };
+    const form = postForm(
+      null,
+      { postDefaults: { ...publicDefaults, priceTemplateId: 't1' }, priceTemplates: [template] },
+      settings,
+    );
+    expect(form.sale.priceKind).toBe('flexible');
+    expect(fieldOf(form.sale.prices, 'CHF', 'amount').text).toBe('5');
+    expect(fieldOf(form.sale.prices, 'CHF', 'suggested').text).toBe('8');
+  });
+
+  it('puts the mark between the parts of a post that is not public', () => {
+    const form = postForm(stored(), noTemplates, settings);
+    expect(form.text).toBe(`Frei lesbar.\n\n${MARK}\n\nNur für Mitglieder.`);
+    expect(form.access).toMatchObject({ audience: 'members', single: true });
+    expect(fieldOf(form.sale.prices, 'CHF', 'amount').text).toBe('4');
+
+    const open = postForm(
+      stored({
+        access: { audience: 'public', tierIds: [], single: false, later: null },
+        prices: [],
+      }),
+      noTemplates,
+      settings,
+    );
+    expect(open.text).toBe('Frei lesbar.\n\nNur für Mitglieder.');
+  });
+
+  it('keeps uploads, answers, link, later access and the time of a scheduled post', () => {
+    const publishAt = new Date(now.getTime() + 24 * HOUR).toISOString();
+    const from = new Date(now.getTime() + 48 * HOUR).toISOString();
+    const form = postForm(
+      stored({
+        kind: 'poll',
+        status: 'scheduled',
+        publishAt,
+        access: {
+          audience: 'members',
+          tierIds: [],
+          single: false,
+          later: { audience: 'public', from },
+        },
+        poll: {
+          options: [
+            { id: 'o1', label: 'Ja', votes: 0 },
+            { id: 'o2', label: 'Nein', votes: 0 },
+          ],
+          votes: 0,
+        },
+      }),
+      noTemplates,
+      settings,
+    );
+    expect(form.answers).toEqual(['Ja', 'Nein']);
+    expect(form.schedule).toBe(toLocalInput(publishAt));
+    expect(form.access.later).toEqual({ on: true, audience: 'public', at: toLocalInput(from) });
+
+    const image = postForm(
+      stored({
+        kind: 'image',
+        media: [
+          {
+            id: 'm1',
+            purpose: 'image',
+            fileName: 'a.jpg',
+            byteSize: 10,
+            status: 'ready',
+            locked: true,
+          },
+        ],
+        linkUrl: null,
+      }),
+      noTemplates,
+      settings,
+    );
+    expect(image.uploads).toEqual([
+      { id: 'm1', fileName: 'a.jpg', byteSize: 10, status: 'ready', locked: true },
+    ]);
+    expect(
+      postForm(stored({ kind: 'link', linkUrl: 'https://x.ch/' }), noTemplates, settings).link,
+    ).toBe('https://x.ch/');
+  });
+
+  it('turns times into what a datetime field holds and back', () => {
+    const at = new Date(2026, 11, 24, 18, 5);
+    expect(toLocalInput(at)).toBe('2026-12-24T18:05');
+    expect(fromLocalInput('2026-12-24T18:05')?.getTime()).toBe(at.getTime());
+    expect(fromLocalInput('')).toBeNull();
+    expect(fromLocalInput('morgen')).toBeNull();
+    expect(fromLocalInput('2026-13-45T99:99')).toBeNull();
+    expect(toLocalInput('kein Datum')).toBe('');
+  });
+
+  it('drops uploads of another sort when the kind changes', () => {
+    const form = fresh({
+      kind: 'image',
+      uploads: [{ id: 'm1', fileName: 'a.jpg', byteSize: 1, status: 'ready', locked: false }],
+    });
+    expect(changeKind(form, 'image')).toBe(form);
+    expect(changeKind(form, 'audio').uploads).toEqual([]);
+    expect(changeKind(form, 'text')).toMatchObject({ kind: 'text', uploads: [] });
+    expect(purposeOf('video')).toBe('video');
+    expect(purposeOf('poll')).toBeNull();
+  });
+
+  it('keeps which members a post was for when «Mitglieder» is chosen again', () => {
+    const access = fresh().access;
+    const both = { paidTierIds: [gold], freeTier: true };
+    expect(chooseFront(access, 'purchase', both).audience).toBe('purchase');
+    expect(chooseFront(access, 'members', both).audience).toBe('members');
+    expect(chooseFront(access, 'members', { paidTierIds: [], freeTier: true }).audience).toBe(
+      'followers',
+    );
+    const tiers = { ...access, audience: 'tiers' as const, tierIds: [gold] };
+    expect(chooseFront(tiers, 'members', both)).toBe(tiers);
+  });
+
+  it('locks the uploads of a post everyone read once it closes', () => {
+    const upload = {
+      id: 'm1',
+      fileName: 'a.jpg',
+      byteSize: 1,
+      status: 'ready' as const,
+      locked: false,
+    };
+    const form = fresh({ kind: 'image', uploads: [upload] });
+    const closed = withAccess(form, { ...form.access, audience: 'members' });
+    expect(closed.uploads.map((entry) => entry.locked)).toEqual([true]);
+    // Between closed audiences each upload keeps its lock.
+    const open = { ...closed, uploads: [upload] };
+    expect(withAccess(open, { ...open.access, audience: 'purchase' }).uploads[0]?.locked).toBe(
+      false,
+    );
+    expect(withAccess(open, { ...open.access, audience: 'public' }).uploads[0]?.locked).toBe(false);
+  });
+
+  it('splits the text at the mark, and keeps a public post whole', () => {
+    expect(bodyOf(`Frei\n\n${MARK}\n\nGesperrt`, 'members', MARK)).toEqual({
+      free: 'Frei',
+      locked: 'Gesperrt',
+    });
+    // Without a mark the whole text is locked, as in the template.
+    expect(bodyOf('Alles', 'members', MARK)).toEqual({ free: '', locked: 'Alles' });
+    expect(bodyOf(`Frei\n\n${MARK}\n\nAuch frei`, 'public', MARK)).toEqual({
+      free: 'Frei\n\nAuch frei',
+      locked: '',
+    });
+  });
+
+  it('puts the mark on a line of its own where the cursor is, once', () => {
+    expect(insertMark('Erster Teil.  Zweiter Teil.', 12, 14, MARK)).toEqual({
+      text: `Erster Teil.\n\n${MARK}\n\nZweiter Teil.`,
+      caret: 14 + MARK.length + 2,
+    });
+    expect(insertMark('', 0, 0, MARK)).toEqual({ text: `${MARK}\n\n`, caret: MARK.length + 2 });
+    expect(insertMark(`a ${MARK}`, 0, 0, MARK)).toBeNull();
+  });
+});
+
+describe('reading the form', () => {
+  it('reads a public text post as the API takes it', () => {
+    const result = readPostForm(fresh({ title: '  Neue \n Demo ' }), settings, 'publish', now);
+    expect(result).toEqual({
+      ok: true,
+      body: {
+        kind: 'text',
+        title: 'Neue Demo',
+        body: { free: 'Ein paar Sätze.', locked: '' },
+        media: [],
+        pollOptions: [],
+        linkUrl: null,
+        access: { audience: 'public', tierIds: [], single: false, later: null },
+        priceKind: 'fixed',
+        prices: [],
+        status: 'published',
+        publishAt: null,
+      },
+    });
+    expect(readPostForm(fresh(), settings, 'draft', now)).toMatchObject({
+      ok: true,
+      body: { status: 'draft', publishAt: null },
+    });
+  });
+
+  it('says what is missing (template: title and a few sentences)', () => {
+    const result = readPostForm(fresh({ title: ' ', text: MARK }), settings, 'publish', now);
+    expect(result).toMatchObject({ ok: false, errors: { title: 'empty', body: 'empty' } });
+    if (!result.ok) expect(firstPostProblem(result.errors, 'CHF')).toBe('title');
+    expect(readPostForm(fresh({ title: 'x'.repeat(121) }), settings, 'publish', now)).toMatchObject(
+      { ok: false, errors: { title: 'too_long', body: null } },
+    );
+  });
+
+  it('needs uploads, answers or a link as the kind asks', () => {
+    const image = readPostForm(fresh({ kind: 'image', text: '' }), settings, 'publish', now);
+    expect(image).toMatchObject({ ok: false, errors: { uploads: 'too_few', body: null } });
+    if (!image.ok) expect(firstPostProblem(image.errors, 'CHF')).toBe('uploads');
+
+    const poll = readPostForm(
+      fresh({ kind: 'poll', answers: ['Ja', '  ', 'ja'] }),
+      settings,
+      'publish',
+      now,
+    );
+    expect(poll).toMatchObject({ ok: false, errors: { answers: 'repeated' } });
+    expect(
+      readPostForm(
+        fresh({ kind: 'poll', answers: [' Ja ', '', 'Nein'] }),
+        settings,
+        'publish',
+        now,
+      ),
+    ).toMatchObject({ ok: true, body: { pollOptions: ['Ja', 'Nein'] } });
+
+    expect(
+      readPostForm(fresh({ kind: 'link', link: 'ftp://x.ch' }), settings, 'publish', now),
+    ).toMatchObject({ ok: false, errors: { link: 'invalid' } });
+    expect(
+      readPostForm(fresh({ kind: 'link', link: ' https://x.ch/a ' }), settings, 'publish', now),
+    ).toMatchObject({ ok: true, body: { linkUrl: 'https://x.ch/a', pollOptions: [] } });
+  });
+
+  it('locks uploads only on posts that are not public', () => {
+    const uploads = [
+      { id: 'm1', fileName: 'a.jpg', byteSize: 1, status: 'ready' as const, locked: true },
+      { id: 'm2', fileName: 'b.jpg', byteSize: 1, status: 'processing' as const, locked: false },
+    ];
+    expect(readPostForm(fresh({ kind: 'image', uploads }), settings, 'publish', now)).toMatchObject(
+      {
+        ok: true,
+        body: {
+          media: [
+            { id: 'm1', locked: false },
+            { id: 'm2', locked: false },
+          ],
+        },
+      },
+    );
+    const members = fresh({
+      kind: 'image',
+      uploads,
+      access: { ...fresh().access, audience: 'members' },
+    });
+    expect(readPostForm(members, settings, 'publish', now)).toMatchObject({
+      ok: true,
+      body: {
+        media: [
+          { id: 'm1', locked: true },
+          { id: 'm2', locked: false },
+        ],
+        body: { free: '', locked: 'Ein paar Sätze.' },
+      },
+    });
+    // Uploads of a text post are not sent.
+    expect(readPostForm(fresh({ uploads }), settings, 'publish', now)).toMatchObject({
+      ok: true,
+      body: { media: [] },
+    });
+  });
+
+  it('sells a post on its own with prices in every currency', () => {
+    const form = fresh({ access: { ...fresh().access, audience: 'purchase', single: true } });
+    expect(readPostForm(form, settings, 'publish', now)).toMatchObject({
+      ok: true,
+      body: {
+        access: { audience: 'purchase', single: false },
+        priceKind: 'fixed',
+        prices: [
+          { currency: 'CHF', amount: 300, suggestedAmount: null, converted: false },
+          { currency: 'EUR', amount: 320, converted: true },
+          { currency: 'USD', amount: 346, converted: true },
+        ],
+      },
+    });
+    const empty = {
+      ...form,
+      sale: { ...form.sale, prices: typeMainAmount(form.sale.prices, 'amount', '', rates) },
+    };
+    const result = readPostForm(empty, settings, 'publish', now);
+    expect(result).toMatchObject({ ok: false, errors: { prices: { 'CHF:amount': 'invalid' } } });
+    if (!result.ok) expect(firstPostProblem(result.errors, 'CHF')).toBe('CHF:amount');
+  });
+
+  it('checks the tiers, the single sale and the later access', () => {
+    const access = fresh().access;
+    const noTiers = readPostForm(
+      fresh({ access: { ...access, audience: 'tiers', tierIds: [] } }),
+      settings,
+      'publish',
+      now,
+    );
+    expect(noTiers).toMatchObject({ ok: false, errors: { access: 'no_tiers', later: null } });
+    if (!noTiers.ok) expect(firstPostProblem(noTiers.errors, 'CHF')).toBe('audience');
+
+    expect(
+      readPostForm(
+        fresh({ access: { ...access, audience: 'tiers', tierIds: [gold], single: true } }),
+        settings,
+        'publish',
+        now,
+      ),
+    ).toMatchObject({
+      ok: true,
+      body: {
+        access: { audience: 'tiers', tierIds: [gold], single: true },
+        prices: [{ amount: 300 }, { amount: 320 }, { amount: 346 }],
+      },
+    });
+
+    const later = (on: boolean, audience: 'public' | 'followers' | 'members', at: string) =>
+      readPostForm(
+        fresh({ access: { ...access, audience: 'members', later: { on, audience, at } } }),
+        settings,
+        'publish',
+        now,
+      );
+    const soon = toLocalInput(new Date(now.getTime() + 2 * HOUR));
+    expect(later(true, 'public', soon)).toMatchObject({
+      ok: true,
+      body: {
+        access: {
+          later: { audience: 'public', from: fromLocalInput(soon)?.toISOString() },
+        },
+      },
+    });
+    expect(later(false, 'public', '')).toMatchObject({
+      ok: true,
+      body: { access: { later: null } },
+    });
+    const narrow = later(true, 'members', soon);
+    expect(narrow).toMatchObject({ ok: false, errors: { later: 'later_not_wider', access: null } });
+    if (!narrow.ok) expect(firstPostProblem(narrow.errors, 'CHF')).toBe('later');
+    expect(later(true, 'public', toLocalInput(new Date(now.getTime() - HOUR)))).toMatchObject({
+      ok: false,
+      errors: { later: 'later_too_early' },
+    });
+    expect(later(true, 'public', '')).toMatchObject({ ok: false, errors: { later: 'invalid' } });
+    // A post everyone reads does not open later.
+    expect(
+      readPostForm(
+        fresh({ access: { ...access, later: { on: true, audience: 'public', at: '' } } }),
+        settings,
+        'publish',
+        now,
+      ),
+    ).toMatchObject({ ok: true, body: { access: { audience: 'public', later: null } } });
+  });
+
+  it('schedules a post for later, within a year', () => {
+    const at = (hours: number) => toLocalInput(new Date(now.getTime() + hours * HOUR));
+    expect(readPostForm(fresh({ schedule: at(3) }), settings, 'publish', now)).toMatchObject({
+      ok: true,
+      body: { status: 'scheduled', publishAt: fromLocalInput(at(3))?.toISOString() },
+    });
+    // «Als Entwurf speichern» keeps no time.
+    expect(readPostForm(fresh({ schedule: at(3) }), settings, 'draft', now)).toMatchObject({
+      ok: true,
+      body: { status: 'draft', publishAt: null },
+    });
+    const past = readPostForm(fresh({ schedule: at(-3) }), settings, 'publish', now);
+    expect(past).toMatchObject({ ok: false, errors: { schedule: 'in_past' } });
+    if (!past.ok) expect(firstPostProblem(past.errors, 'CHF')).toBe('schedule');
+    expect(readPostForm(fresh({ schedule: at(24 * 400) }), settings, 'publish', now)).toMatchObject(
+      {
+        ok: false,
+        errors: { schedule: 'too_far' },
+      },
+    );
+    expect(readPostForm(fresh({ schedule: 'bald' }), settings, 'publish', now)).toMatchObject({
+      ok: false,
+      errors: { schedule: 'invalid' },
+    });
+  });
+
+  it('checks a later access from the scheduled time on', () => {
+    const at = (hours: number) => toLocalInput(new Date(now.getTime() + hours * HOUR));
+    const form = fresh({
+      schedule: at(10),
+      access: {
+        ...fresh().access,
+        audience: 'members',
+        later: { on: true, audience: 'public', at: at(5) },
+      },
+    });
+    expect(readPostForm(form, settings, 'publish', now)).toMatchObject({
+      ok: false,
+      errors: { later: 'later_too_early' },
+    });
+  });
+
+  it('reads access and price alone, for several posts at once', () => {
+    const form = fresh({ access: { ...fresh().access, audience: 'members', single: true } });
+    expect(readAccess(form.access, form.sale, settings, now)).toMatchObject({
+      ok: true,
+      body: {
+        access: { audience: 'members', single: true },
+        prices: [{ currency: 'CHF', amount: 300 }, { currency: 'EUR' }, { currency: 'USD' }],
+      },
+    });
+    const wrong = readAccess(
+      { ...form.access, audience: 'tiers', tierIds: [] },
+      form.sale,
+      settings,
+      now,
+    );
+    expect(wrong).toMatchObject({ ok: false, errors: { access: 'no_tiers' } });
+    if (!wrong.ok) expect(firstPostProblem(wrong.errors, 'CHF')).toBe('audience');
+    if (!wrong.ok)
+      expect(
+        firstPostProblem(
+          { ...wrong.errors, access: null, prices: { 'EUR:amount': 'invalid' } },
+          'CHF',
+        ),
+      ).toBe('EUR:amount');
+    if (!wrong.ok) expect(firstPostProblem({ ...wrong.errors, access: null }, 'CHF')).toBeNull();
+  });
+
+  it('names price templates briefly', () => {
+    expect(readTemplateName('  Kurz \n Text ')).toEqual({ ok: true, name: 'Kurz Text' });
+    expect(readTemplateName(' ')).toEqual({ ok: false, problem: 'empty' });
+    expect(readTemplateName('x'.repeat(41))).toEqual({ ok: false, problem: 'too_long' });
+  });
+});
+
+describe('the cards', () => {
+  const chf = (amount: number) => ({ currency: 'CHF', amount });
+  const eur = (amount: number) => ({ currency: 'EUR', amount });
+  const tierNames = new Map([
+    [gold, 'Gold'],
+    [silver, 'Silber'],
+  ]);
+  const options = { main: 'CHF', tierNames };
+
+  it('labels who may read (template: accessLabel)', () => {
+    const base = { tierIds: [], single: false };
+    expect(accessLabel({ ...base, audience: 'public' }, [], options)).toEqual({ kind: 'public' });
+    expect(accessLabel({ ...base, audience: 'purchase' }, [eur(320), chf(300)], options)).toEqual({
+      kind: 'purchase',
+      price: chf(300),
+    });
+    expect(
+      accessLabel({ ...base, audience: 'purchase' }, [eur(320), chf(300)], {
+        ...options,
+        currency: 'EUR',
+      }),
+    ).toEqual({ kind: 'purchase', price: eur(320) });
+    expect(
+      accessLabel({ ...base, audience: 'members', single: true }, [chf(300)], options),
+    ).toEqual({ kind: 'members', single: chf(300) });
+    expect(accessLabel({ ...base, audience: 'followers' }, [], options)).toEqual({
+      kind: 'followers',
+      single: null,
+    });
+    expect(
+      accessLabel(
+        { audience: 'tiers', tierIds: [gold, 'weg', silver], single: false },
+        [],
+        options,
+      ),
+    ).toEqual({ kind: 'tiers', names: ['Gold', 'Silber'], single: null });
+  });
+
+  it('names the cheapest way in over the glass', () => {
+    const unlock = { tierPrices: [], followers: false, single: null, later: null };
+    expect(
+      unlockOffer({ ...unlock, followers: true, tierPrices: [chf(500)] }, 'CHF', 'CHF'),
+    ).toEqual({
+      via: 'followers',
+    });
+    // Template: the membership when it costs no more than the single purchase.
+    const both = {
+      ...unlock,
+      tierPrices: [chf(500), eur(530)],
+      single: { priceKind: 'fixed' as const, prices: [{ ...chf(400), suggestedAmount: null }] },
+    };
+    expect(unlockOffer(both, 'CHF', 'CHF')).toEqual({
+      via: 'single',
+      price: { ...chf(400), suggestedAmount: null },
+      flexible: false,
+    });
+    expect(unlockOffer({ ...both, tierPrices: [chf(400)] }, 'CHF', 'CHF')).toEqual({
+      via: 'tier',
+      price: chf(400),
+    });
+    // Prices in different currencies are not compared: the membership is named.
+    expect(unlockOffer(both, 'EUR', 'CHF')).toEqual({ via: 'tier', price: eur(530) });
+    expect(
+      unlockOffer(
+        {
+          ...unlock,
+          single: { priceKind: 'flexible', prices: [{ ...chf(200), suggestedAmount: 500 }] },
+        },
+        'USD',
+        'CHF',
+      ),
+    ).toEqual({ via: 'single', price: { ...chf(200), suggestedAmount: 500 }, flexible: true });
+    expect(unlockOffer(unlock, 'CHF', 'CHF')).toEqual({ via: 'none' });
+  });
+
+  it('picks a price in the chosen currency, the main one, or any', () => {
+    expect(priceIn([eur(1), chf(2)], 'EUR', 'CHF')).toEqual(eur(1));
+    expect(priceIn([eur(1), chf(2)], 'USD', 'CHF')).toEqual(chf(2));
+    expect(priceIn([eur(1)], 'USD', 'CHF')).toEqual(eur(1));
+    expect(priceIn([], 'USD', 'CHF')).toBeNull();
+  });
+
+  it('draws between three and nine placeholder lines (template)', () => {
+    expect(glassLines(0)).toBe(3);
+    expect(glassLines(400)).toBe(5);
+    expect(glassLines(5000)).toBe(9);
+  });
+
+  it('offers the widths the worker made of a picture', () => {
+    const source = (variant: string) => `/m/${variant}`;
+    expect(
+      imageSources({ variants: ['original', 'w480', 'w960', 'w1600', 'blur-1'] }, source),
+    ).toEqual({
+      src: '/m/w960',
+      srcSet: '/m/w480 480w, /m/w960 960w, /m/w1600 1600w',
+    });
+    expect(imageSources({ variants: ['original', 'w480'] }, source)).toEqual({
+      src: '/m/w480',
+      srcSet: '/m/w480 480w',
+    });
+    expect(imageSources({ variants: ['original'] }, source)).toEqual({ src: '/m/original' });
+  });
+
+  it('dates a post by when it goes live, else by its last change', () => {
+    expect(postDate(stored())).toBe('2026-12-10T08:00:00.000Z');
+    expect(postDate(stored({ publishAt: '2026-12-24T17:00:00.000Z' }))).toBe(
+      '2026-12-24T17:00:00.000Z',
+    );
+    expect(postDate(stored({ status: 'draft', publishedAt: null }))).toBe(
+      '2026-12-10T08:00:00.000Z',
+    );
+  });
+
+  it('shares the votes in whole percent', () => {
+    expect(
+      pollShares([
+        { id: 'a', votes: 2 },
+        { id: 'b', votes: 1 },
+        { id: 'c', votes: null },
+      ]),
+    ).toEqual(
+      new Map([
+        ['a', 67],
+        ['b', 33],
+        ['c', 0],
+      ]),
+    );
+    expect(pollShares([{ id: 'a', votes: 0 }])).toEqual(new Map([['a', 0]]));
+  });
+});

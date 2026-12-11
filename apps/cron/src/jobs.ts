@@ -1,5 +1,5 @@
 import type { CronConfig } from '@aera/config';
-import { purgeSignInRecords, type Database } from '@aera/db';
+import { publishScheduledPosts, purgeSignInRecords, type Database } from '@aera/db';
 import type { Storage } from '@aera/storage';
 import { fetchExchangeRates } from './exchange-rates.js';
 import { clearUnfinishedUploads, emptyTrash } from './media-cleanup.js';
@@ -64,6 +64,13 @@ export const JOBS: Readonly<Record<string, Job>> = {
       const store = (rates: Parameters<typeof db.exchangeRates.store>[0]) =>
         db.exchangeRates.store(rates);
       return { ...(await fetchExchangeRates(config.exchangeRatesUrl, fetch, store)) };
+    },
+  },
+  'publish-scheduled': {
+    description:
+      'Publishes scheduled posts whose time has come, at that time (I-4). Every few minutes; fans see a due post even before this job has run.',
+    async run({ db, now }) {
+      return { ...(await publishScheduledPosts(db, now)) };
     },
   },
   'onboarding-report': {

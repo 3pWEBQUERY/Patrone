@@ -317,6 +317,9 @@
   color: var(--disabled-text);
 }
 .buy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 42px;
   padding: 0 18px;
   border-radius: 30px;
@@ -473,4 +476,339 @@
   max-width: 936px;
   margin-inline: auto;
   padding: clamp(18px, 2.6vw, 32px) clamp(14px, 2.2vw, 28px) 96px;
+}
+
+/* Posts (template: .posts, .post, .meta, .post-body, .cut, .locked-note, .glass). */
+.postTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+.selected {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.posts {
+  display: grid;
+  gap: 12px;
+}
+.post {
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 3px 18px 3px 3px;
+  background: #fffdf8;
+}
+@media (max-width: 760px) {
+  .post {
+    padding: 16px;
+  }
+}
+.postTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.post h3 {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.postTop > button {
+  flex: none;
+}
+.postPick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin: -10px -10px 0 0;
+  cursor: pointer;
+}
+.postPick input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--ink);
+  cursor: pointer;
+}
+.postMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.postBody {
+  margin-top: 12px;
+}
+.postBody p {
+  max-width: 42em;
+  font-size: 16px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.postBody p + p {
+  margin-top: 0.7em;
+}
+.cut {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.cut::before,
+.cut::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed var(--field);
+}
+.lockedNote {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.postFiles,
+.pollList {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.postFiles li,
+.pollList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 14px;
+  color: var(--body-2);
+}
+.postFiles li > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.postFiles li > span {
+  overflow-wrap: anywhere;
+}
+.postFiles small,
+.pollList small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.postLinkLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--body-2);
+  overflow-wrap: anywhere;
+}
+.postLinkLine svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+.problem {
+  margin-top: 10px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--bad);
+  text-align: center;
+}
+
+/* The frosted glass over what a fan may not read yet. */
+.glass {
+  position: relative;
+  min-height: 150px;
+  margin-top: 16px;
+  overflow: hidden;
+  border-radius: 3px 14px 3px 3px;
+  background: var(--paper-2);
+}
+.glassLines {
+  display: grid;
+  gap: 12px;
+  padding: 20px 18px;
+  filter: blur(4px);
+}
+.glassLines i {
+  height: 11px;
+  border-radius: 6px;
+  background: #a39b8c;
+}
+.glassOver {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px;
+  text-align: center;
+  background: #f2ebdfb8;
+  backdrop-filter: blur(3px);
+}
+.glassOver p {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.glassOver p svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.glassOver small {
+  font-size: 13.5px;
+  color: var(--body-2);
+}
+
+/* What a post shows when it may be read. */
+.postImages {
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+.postImages[data-count='2'] {
+  --columns: 2;
+}
+.postImages[data-count='3'] {
+  --columns: 3;
+}
+.postImages img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 3px 12px 3px 3px;
+  background: var(--paper-2);
+}
+.postImages[data-count='2'] img,
+.postImages[data-count='3'] img {
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.postVideo {
+  display: block;
+  width: 100%;
+  margin-top: 14px;
+  border-radius: 3px 12px 3px 3px;
+  background: #000;
+}
+.postAudio {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+.postAudio figcaption {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.postAudio audio {
+  width: 100%;
+}
+.download,
+.postLink {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 0.2s;
+}
+.download:hover,
+.postLink:hover {
+  border-color: var(--ink);
+}
+.download svg,
+.postLink svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.download span,
+.postLink span {
+  overflow-wrap: anywhere;
+}
+.download small,
+.postLink small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.poll {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+.pollOption {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 46px;
+  padding: 10px 14px;
+  overflow: hidden;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 15px;
+  text-align: left;
+  transition: border-color 0.2s;
+}
+.pollOption:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+.pollOption:disabled {
+  cursor: default;
+}
+.pollOption[aria-pressed='true'] {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+.pollOption i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--paper-2);
+}
+.pollOption span,
+.pollOption b {
+  position: relative;
+  overflow-wrap: anywhere;
+}
+.pollOption small {
+  font-size: 13px;
+  color: var(--muted);
 }

@@ -91,6 +91,29 @@ export async function uploadFile(options: {
   });
 }
 
+/** The kinds of upload a post holds (BAUPLAN section 8). */
+export type PostUploadPurpose = 'image' | 'video' | 'audio' | 'file';
+
+/**
+ * Uploads a picture, video, audio or file of a post. The worker checks its
+ * type and scans it; pictures lose their location data and get the widths
+ * and frosted versions of the glass.
+ */
+export async function uploadPostMedia(options: {
+  creatorId: string;
+  purpose: PostUploadPurpose;
+  file: File;
+  maxBytes: number;
+  csrfToken: string;
+}): Promise<UploadResult> {
+  const { file, purpose } = options;
+  if (purpose === 'image' && !(PICTURE_TYPES as readonly string[]).includes(file.type)) {
+    return { ok: false, problem: 'wrong_type' };
+  }
+  if (file.size > options.maxBytes) return { ok: false, problem: 'too_large' };
+  return uploadMedia({ ...options, contentType: file.type === '' ? UNKNOWN_TYPE : file.type });
+}
+
 /** The API keeps names of up to 255 characters. */
 function fileNameOf(file: File, fallback: string): string {
   const name = file.name.trim() === '' ? fallback : file.name.trim();
@@ -99,7 +122,7 @@ function fileNameOf(file: File, fallback: string): string {
 
 async function uploadMedia(options: {
   creatorId: string;
-  purpose: PicturePurpose | 'file';
+  purpose: PicturePurpose | PostUploadPurpose;
   file: File;
   contentType: string;
   csrfToken: string;

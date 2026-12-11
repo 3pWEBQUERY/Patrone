@@ -85,6 +85,7 @@ const RAW_SQL: Rule = {
   allowed: {
     'packages/db/src/trash.ts': 'purge by table name, checked against a pattern',
     'packages/db/src/sign-in-records.ts': 'batched purge with constant statements',
+    'packages/db/src/posts.ts': 'the cron publication of due posts, one bound statement',
   },
 };
 

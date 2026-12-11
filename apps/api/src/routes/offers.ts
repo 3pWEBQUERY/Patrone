@@ -3,31 +3,21 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
 import {
-  readSectionOrder,
+  demotePostsWithoutReaders,
+  restoreDemotedPosts,
   syncPrices,
-  writeSectionLayout,
   type Database,
   type TenantDb,
   type TenantModels,
 } from '@aera/db';
-import {
-  areaChoices,
-  AREAS,
-  areasOn,
-  chooseArea,
-  sectionsOn,
-  tipSetAmounts,
-  tipSetOf,
-  TIP_SETS,
-  trashCutoff,
-  withSection,
-} from '@aera/domain';
+import { tipSetAmounts, tipSetOf, TIP_SETS, trashCutoff } from '@aera/domain';
 import { viewerFor } from '../access/access-control.js';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 import type { MediaJobs } from '../media-jobs.js';
 import { checkProduct, checkTier, productBody, tierBody } from '../offers.js';
-import { editorOf, editorView, notFound } from '../page-view.js';
+import { editorOf, editorView, notFound, showSection } from '../page-view.js';
+import { postOffersOf } from '../posts.js';
 
 /**
  * Tiers, products and the main currency in «Mein Bereich» (PRD E-1, E-2,
@@ -37,6 +27,8 @@ import { editorOf, editorView, notFound } from '../page-view.js';
  * - Saving a tier or product puts its section on the page (template:
  *   addSection). Deleting moves it to the trash, and «Rückgängig» takes it
  *   out again until the retention period is over.
+ * - Template rule: when a deleted tier leaves posts without readers, they
+ *   become drafts again; restoring the tier publishes them again.
  * - A changed price never touches what a buyer paid: it gets a new row and
  *   the old one is superseded (V-7).
  * - Nothing here can be bought yet: checkout comes with Stripe (section 19).
@@ -56,6 +48,8 @@ const productParams = z.object({ creatorId: z.string(), productId: z.string() })
 const currencyBody = z.object({ currency: z.string().max(3) });
 
 const created = z.object({ id: z.string(), page: editorView });
+/** For the toast of the template: «… Mitglieder-Beiträge sind wieder Entwurf.» */
+const tierDeleted = z.object({ page: editorView, demotedPosts: z.number().int() });
 
 const TRASHED = { deletedAt: { not: null } } as const;
 const ACCEPTED = ['processing', 'ready'] as const;
@@ -79,30 +73,6 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
       select: { currency: true },
     });
     return creator.currency.trim();
-  }
-
-  /** Puts the section on the page if it is not there yet (template: addSection). */
-  async function showSection(
-    tx: TenantModels,
-    creatorId: string,
-    section: 'membership' | 'shop',
-  ): Promise<void> {
-    const creator = await tx.creator.findUniqueOrThrow({
-      where: { id: creatorId },
-      select: { types: true, areasOn: true, areasOff: true },
-    });
-    const choices = areaChoices(creator.areasOn, creator.areasOff);
-    const shown = sectionsOn(
-      await readSectionOrder(tx),
-      areasOn(creator.types, choices, { minor: false }),
-    );
-    if (shown.includes(section)) return;
-    const next = chooseArea(creator.types, choices, section, true, { minor: false });
-    await writeSectionLayout(tx, creatorId, {
-      shown: withSection(shown, section),
-      areasOn: AREAS.filter((area) => next[area] === true),
-      areasOff: AREAS.filter((area) => next[area] === false),
-    });
   }
 
   /** Files for a product: the creator's own, checked or being checked, used nowhere else. */
@@ -326,24 +296,30 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
       config: team,
       schema: {
         tags: ['Angebote'],
-        summary: 'Moves a tier to the trash',
+        summary: 'Moves a tier to the trash; posts nobody could read any more become drafts',
         params: tierParams,
-        response: { 200: editorView },
+        response: { 200: tierDeleted },
       },
     },
     async (request) => {
       const { creatorId, tierId } = request.params;
       const tenant = await teamOf(request, creatorId);
-      const deleted = await tenant.tier.updateMany({
-        where: { id: tierId },
-        data: { deletedAt: now() },
+      const demoted = await tenant.transaction(async (tx) => {
+        const deleted = await tx.tier.updateMany({
+          where: { id: tierId },
+          data: { deletedAt: now() },
+        });
+        if (deleted.count === 0) return null;
+        // Template: posts for members turn back into drafts when the last
+        // tier that opens them goes; restoring the tier publishes them again.
+        return demotePostsWithoutReaders(tx, tierId, await postOffersOf(tx));
       });
-      if (deleted.count === 0) {
+      if (demoted === null) {
         // Already in the trash: nothing to do.
         const trashed = await tenant.tier.findFirst({ where: { id: tierId, ...TRASHED } });
         if (trashed === null) throw notFound();
       }
-      return editorOf(config, db, tenant);
+      return { page: await editorOf(config, db, tenant), demotedPosts: demoted?.length ?? 0 };
     },
   );
 
@@ -377,9 +353,12 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
       if (trashed.kind === 'free' && (await tenant.tier.count({ where: { kind: 'free' } })) > 0) {
         throw conflict('free_tier_exists', 'There is a free tier already');
       }
-      await tenant.tier.updateMany({
-        where: { id: tierId, ...TRASHED },
-        data: { deletedAt: null },
+      await tenant.transaction(async (tx) => {
+        await tx.tier.updateMany({
+          where: { id: tierId, ...TRASHED },
+          data: { deletedAt: null },
+        });
+        await restoreDemotedPosts(tx, tierId, now());
       });
       return editorOf(config, db, tenant);
     },

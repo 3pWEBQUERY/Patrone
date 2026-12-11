@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import {
   createAccessControl,
   viewerFor,
+  type BatchResolvers,
   type MediaHolders,
   type ResourceRef,
   type ResourceResolvers,
@@ -14,8 +15,9 @@ import { createTestApp } from './helpers.js';
 
 /**
  * canAccess against real entitlements in Postgres. The resources are posts
- * of a test resolver: their rules live in a map, as the post table of
- * section 8 does not exist yet; the resolver still answers only within the
+ * of a test resolver whose rules live in a map, so that every rule can be
+ * set without the page and status checks of the real post resolver (those
+ * are covered in posts.test.ts); the resolver still answers only within the
  * creator it is asked for.
  */
 
@@ -434,6 +436,142 @@ describe('canAccessMedia', () => {
   });
 });
 
+describe('canAccessMany and previewMany', () => {
+  const control = (batchResolvers?: BatchResolvers) =>
+    createAccessControl({
+      db,
+      resolvers,
+      ...(batchResolvers === undefined ? {} : { batchResolvers }),
+      now: () => now,
+    });
+  const notFound = { allowed: false, reason: 'not_found' };
+  const all = () => [world.postMembers, world.postPublic, world.postFollowers, world.postForSale];
+
+  it('answers like canAccess for each post, with one look at the entitlements', async () => {
+    const reader = (await client.user.create({ data: { email: 'stapel@example.test' } })).id;
+    await grant(reader, world.a.creatorId, { type: 'tier', id: world.a.goldTier });
+    const missing = randomUUID();
+    const ids = [...all(), world.postPublic, missing, 'kein-uuid'];
+
+    const many = await control().canAccessMany(user(reader), world.a.creatorId, 'post', ids);
+    for (const id of all()) {
+      expect(many.get(id)).toEqual(
+        await control().canAccess(user(reader), postOf(world.a.creatorId, id)),
+      );
+    }
+    expect(many.get(world.postMembers)).toMatchObject({ allowed: true, via: 'entitlement' });
+    expect(many.get(missing)).toEqual(notFound);
+    expect(many.get('kein-uuid')).toEqual(notFound);
+    expect(many.size).toBe(6);
+
+    const guest = await control().canAccessMany(ANONYMOUS, world.a.creatorId, 'post', all());
+    expect(guest.get(world.postPublic)).toEqual({ allowed: true, via: 'public' });
+    expect(guest.get(world.postMembers)).toEqual({
+      allowed: false,
+      reason: 'sign_in_required',
+    });
+    const owner = await control().canAccessMany(
+      user(world.a.ownerId),
+      world.a.creatorId,
+      'post',
+      all(),
+    );
+    for (const id of all()) expect(owner.get(id)).toMatchObject({ allowed: true });
+  });
+
+  it('fails closed for another creator, unknown types and malformed input', async () => {
+    const ids = all();
+    const answers = [
+      // A's posts asked for under B's creator: the resolver does not know them there.
+      await control().canAccessMany(user(world.b.ownerId), world.b.creatorId, 'post', ids),
+      await control().canAccessMany(user(world.a.ownerId), world.a.creatorId, 'product', ids),
+      await control().canAccessMany(user(world.a.ownerId), 'x', 'post', ids),
+      await control().canAccessMany(user('x'), world.a.creatorId, 'post', ids),
+      await control().canAccessMany(user(world.a.ownerId), world.a.creatorId, 'post', ['x']),
+    ];
+    for (const answer of answers) {
+      for (const id of answer.keys()) expect(answer.get(id)).toEqual(notFound);
+    }
+  });
+
+  it('prefers a batch resolver of the type over the single one', async () => {
+    const asked: string[][] = [];
+    const batch: BatchResolvers = {
+      post: async (tenant, ids, context) => {
+        asked.push([...ids]);
+        expect(context).toEqual({ now, preview: false });
+        return new Map(
+          ids.flatMap((id) => {
+            const post = posts.get(id);
+            return post && post.creatorId === tenant.creatorId
+              ? [[id, { rules: post.rules }] as const]
+              : [];
+          }),
+        );
+      },
+    };
+    const answers = await control(batch).canAccessMany(ANONYMOUS, world.a.creatorId, 'post', [
+      world.postPublic,
+      world.postPublic,
+      world.postMembers,
+    ]);
+    expect(asked).toEqual([[world.postPublic, world.postMembers]]);
+    expect(answers.get(world.postPublic)).toEqual({ allowed: true, via: 'public' });
+  });
+
+  it('shows the team what a guest or a member of a tier would see', async () => {
+    const owner = user(world.a.ownerId);
+    const guest = await control().previewMany(
+      owner,
+      { kind: 'guest' },
+      world.a.creatorId,
+      'post',
+      all(),
+    );
+    expect(guest.get(world.postPublic)).toEqual({ allowed: true, via: 'public' });
+    expect(guest.get(world.postMembers)).toEqual({
+      allowed: false,
+      reason: 'sign_in_required',
+    });
+
+    const gold = await control().previewMany(
+      owner,
+      { kind: 'member', tierId: world.a.goldTier },
+      world.a.creatorId,
+      'post',
+      all(),
+    );
+    // A member, not the team: the owner's own role does not count here.
+    for (const id of [world.postMembers, world.postFollowers, world.postForSale]) {
+      expect(gold.get(id)).toMatchObject({ allowed: true, via: 'entitlement' });
+    }
+
+    const follow = await control().previewMany(
+      owner,
+      { kind: 'member', tierId: world.a.followTier },
+      world.a.creatorId,
+      'post',
+      all(),
+    );
+    expect(follow.get(world.postFollowers)).toMatchObject({ allowed: true, via: 'entitlement' });
+    expect(follow.get(world.postMembers)).toEqual({ allowed: false, reason: 'no_entitlement' });
+    expect(follow.get(world.postForSale)).toEqual({ allowed: false, reason: 'no_entitlement' });
+  });
+
+  it('gives a preview to the team of the creator only', async () => {
+    const as = { kind: 'member', tierId: world.a.goldTier } as const;
+    const answers = [
+      await control().previewMany(user(world.fan), as, world.a.creatorId, 'post', all()),
+      await control().previewMany(ANONYMOUS, as, world.a.creatorId, 'post', all()),
+      await control().previewMany(user(world.b.ownerId), as, world.a.creatorId, 'post', all()),
+      await control().previewMany(user(world.a.ownerId), as, 'x', 'post', all()),
+    ];
+    for (const answer of answers) {
+      expect([...answer.values()]).toEqual(all().map(() => notFound));
+    }
+  });
+});
+
 describe('actsFor', () => {
   const control = () => createAccessControl({ db, resolvers });
 
@@ -444,6 +582,15 @@ describe('actsFor', () => {
     expect(await control().actsFor(ANONYMOUS, world.a.creatorId)).toBeNull();
     expect(await control().actsFor(user('x'), world.a.creatorId)).toBeNull();
     expect(await control().actsFor(user(world.a.ownerId), 'x')).toBeNull();
+  });
+
+  it('lists the creators a person works for', async () => {
+    expect(await control().creatorsOf(user(world.a.ownerId))).toEqual([
+      { creatorId: world.a.creatorId, role: 'owner' },
+    ]);
+    expect(await control().creatorsOf(user(world.fan))).toEqual([]);
+    expect(await control().creatorsOf(ANONYMOUS)).toEqual([]);
+    expect(await control().creatorsOf(user('x'))).toEqual([]);
   });
 
   it('turns a session into the viewer of the check', () => {

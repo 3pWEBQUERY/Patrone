@@ -3,8 +3,8 @@ import type { PrismaClient } from './generated/prisma/client.js';
 import type { TenantModels } from './tenant.js';
 
 /**
- * Prices of tiers and products (PRD E-7, V-7) and the reference rates they
- * are converted with (F-10).
+ * Prices of tiers, products and posts (PRD E-3, E-7, V-2, V-7) and the
+ * reference rates they are converted with (F-10).
  */
 
 export type PriceInterval = 'month' | 'year';
@@ -12,7 +12,7 @@ export type PriceInterval = 'month' | 'year';
 /** A price as it should be in force after a save. */
 export interface WantedPrice {
   readonly currency: string;
-  /** Tiers: month or year; products: null. */
+  /** Tiers: month or year; products and posts: null. */
   readonly interval: PriceInterval | null;
   readonly kind: PriceKind;
   /** Minor units; the minimum of a flexible price. */
@@ -23,9 +23,9 @@ export interface WantedPrice {
   readonly converted: boolean;
 }
 
-/** The tier or product, with its creator (the binding checks it is the bound one). */
+/** The tier, product or post, with its creator (the binding checks it is the bound one). */
 export type PriceOwner = { readonly creatorId: string } & (
-  { readonly tierId: string } | { readonly productId: string }
+  { readonly tierId: string } | { readonly productId: string } | { readonly postId: string }
 );
 
 export interface PriceSync {
@@ -37,7 +37,7 @@ const keyOf = (price: { currency: string; interval: PriceInterval | null }) =>
   `${price.currency}/${price.interval ?? '-'}`;
 
 /**
- * Puts exactly the wanted prices in force for a tier or a product. A price
+ * Puts exactly the wanted prices in force for a tier, a product or a post. A price
  * that stays the same keeps its row; one that changes gets a new row and the
  * old one is marked as superseded at `at` (V-7: buyers keep what they paid).
  * Prices no longer wanted are superseded. Call it inside a transaction.
@@ -52,7 +52,12 @@ export async function syncPrices(
   if (keys.size !== wanted.length) {
     throw new RangeError('At most one price per currency and interval');
   }
-  const ownerWhere = 'tierId' in owner ? { tierId: owner.tierId } : { productId: owner.productId };
+  const ownerWhere =
+    'tierId' in owner
+      ? { tierId: owner.tierId }
+      : 'productId' in owner
+        ? { productId: owner.productId }
+        : { postId: owner.postId };
   const { creatorId } = owner;
   const current = await tx.price.findMany({
     where: { ...ownerWhere, supersededAt: null },

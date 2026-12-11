@@ -190,7 +190,31 @@
   padding: 9px 18px;
   background: var(--sage);
   font-size: 14.5px;
-  text-align: center;
+}
+/* Template: «Ansehen als» with its select. */
+.fanbar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.fanbar select {
+  height: 36px;
+  max-width: 260px;
+  padding: 0 30px 0 12px;
+  border: 1px solid #24233355;
+  border-radius: 20px;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23242333' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    right 9px center / 15px no-repeat;
+  appearance: none;
+  font-size: 14.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.fanbar select:focus-visible {
+  outline: 3px solid #357cdb;
+  outline-offset: 2px;
 }
 
 /* ── Work area ── */

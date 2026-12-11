@@ -291,16 +291,29 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'GET /v1/pages/:address': {
     tenancy: 'creator',
     auth: 'public',
-    // A's page is a draft: nobody but A's team sees it, under any spelling.
+    // A's page is a draft: nobody but A's team sees it, under any spelling,
+    // and nobody but the team can look at it as a guest or member.
     probes: (world) => [
       { method: 'GET', url: `/v1/pages/${world.a.slug}` },
       { method: 'GET', url: `/v1/pages/${world.a.slug.toUpperCase()}` },
+      { method: 'GET', url: `/v1/pages/${world.a.slug}?as=guest` },
+      { method: 'GET', url: `/v1/pages/${world.a.slug}?as=${world.a.tierId}` },
     ],
   },
   'HEAD /v1/pages/:address': {
     tenancy: 'creator',
     auth: 'public',
     probes: (world) => [{ method: 'HEAD', url: `/v1/pages/${world.a.slug}` }],
+  },
+  'GET /v1/pages/:address/posts': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => pagePosts(world, 'GET'),
+  },
+  'HEAD /v1/pages/:address/posts': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => pagePosts(world, 'HEAD'),
   },
   'PUT /v1/creators/:creatorId/currency': {
     tenancy: 'creator',
@@ -372,6 +385,111 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     tenancy: 'creator',
     auth: 'signed_in',
     probes: (world) => offerProbes(world, 'POST', 'products', world.a.productId, '/restore'),
+  },
+  'GET /v1/creators/:creatorId/posts': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => postList(world, 'GET'),
+  },
+  'HEAD /v1/creators/:creatorId/posts': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => postList(world, 'HEAD'),
+  },
+  'POST /v1/creators/:creatorId/posts': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Posting at A, or showing A's picture in a post of one's own.
+    probes: (world) =>
+      [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+        method: 'POST' as const,
+        url: `/v1/creators/${creatorId}/posts`,
+        payload: postPayload(world),
+      })),
+  },
+  'PUT /v1/creators/:creatorId/posts/bulk': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Opening A's posts to everyone, at A and as if they were one's own.
+    probes: (world) =>
+      [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+        method: 'PUT' as const,
+        url: `/v1/creators/${creatorId}/posts/bulk`,
+        payload: {
+          postIds: [world.a.membersPostId, world.a.pollPostId],
+          access: { audience: 'public', tierIds: [], single: false, later: null },
+          priceKind: 'fixed',
+          prices: [],
+        },
+      })),
+  },
+  'PUT /v1/creators/:creatorId/posts/:postId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => postProbes(world, 'PUT', world.a.membersPostId, '', postPayload(world)),
+  },
+  'DELETE /v1/creators/:creatorId/posts/:postId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => postProbes(world, 'DELETE', world.a.membersPostId, ''),
+  },
+  'POST /v1/creators/:creatorId/posts/:postId/restore': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => postProbes(world, 'POST', world.a.membersPostId, '/restore'),
+  },
+  'PUT /v1/creators/:creatorId/posts/:postId/vote': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Answering A's poll on a draft page, which would show the results.
+    probes: (world) =>
+      postProbes(world, 'PUT', world.a.pollPostId, '/vote', { optionId: world.a.pollOptionId }),
+  },
+  'PUT /v1/creators/:creatorId/post-defaults': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // A's defaults, or A's tier and template in one's own.
+    probes: (world) =>
+      [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+        method: 'PUT' as const,
+        url: `/v1/creators/${creatorId}/post-defaults`,
+        payload: {
+          audience: 'tiers',
+          tierIds: [world.a.tierId],
+          single: true,
+          priceTemplateId: world.a.priceTemplateId,
+        },
+      })),
+  },
+  'POST /v1/creators/:creatorId/price-templates': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/price-templates`,
+        payload: templatePayload,
+      },
+    ],
+  },
+  'PUT /v1/creators/:creatorId/price-templates/:templateId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) =>
+      [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+        method: 'PUT' as const,
+        url: `/v1/creators/${creatorId}/price-templates/${world.a.priceTemplateId}`,
+        payload: templatePayload,
+      })),
+  },
+  'DELETE /v1/creators/:creatorId/price-templates/:templateId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) =>
+      [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+        method: 'DELETE' as const,
+        url: `/v1/creators/${creatorId}/price-templates/${world.a.priceTemplateId}`,
+      })),
   },
   'GET /v1/creators/:creatorId/media': {
     tenancy: 'creator',
@@ -638,6 +756,66 @@ const productPayload = (world: World) => ({
   fileIds: [world.a.productFileId],
   licenseKeys: ['UEBERNOMMEN-1'],
 });
+
+const postPayload = (world: World) => ({
+  kind: 'image',
+  title: 'Übernommen',
+  body: { free: 'Übernommen', locked: '' },
+  media: [{ id: world.a.mediaId, locked: false }],
+  pollOptions: [],
+  linkUrl: null,
+  access: { audience: 'public', tierIds: [], single: false, later: null },
+  priceKind: 'fixed',
+  prices: [],
+  status: 'published',
+  publishAt: null,
+});
+
+const templatePayload = {
+  name: 'Übernommen',
+  priceKind: 'fixed',
+  prices: [{ currency: 'CHF', amount: 100, suggestedAmount: null, converted: false }],
+};
+
+/** A's posts as the team lists them, and more of them after a cursor. */
+function postList(world: World, method: 'GET' | 'HEAD'): InjectOptions[] {
+  const cursor = Buffer.from(`2030-01-01T00:00:00.000Z|${world.a.membersPostId}`).toString(
+    'base64url',
+  );
+  return [
+    { method, url: `/v1/creators/${world.a.creatorId}/posts` },
+    { method, url: `/v1/creators/${world.a.creatorId}/posts?cursor=${cursor}` },
+    { method, url: `/v1/creators/${world.b.creatorId}/posts?cursor=${cursor}` },
+  ];
+}
+
+/** More posts of A's draft page, as anyone and as a preview. */
+function pagePosts(world: World, method: 'GET' | 'HEAD'): InjectOptions[] {
+  const cursor = Buffer.from(`2030-01-01T00:00:00.000Z|${world.a.membersPostId}`).toString(
+    'base64url',
+  );
+  return [
+    { method, url: `/v1/pages/${world.a.slug}/posts` },
+    { method, url: `/v1/pages/${world.a.slug}/posts?cursor=${cursor}` },
+    { method, url: `/v1/pages/${world.a.slug}/posts?as=guest` },
+    { method, url: `/v1/pages/${world.a.slug}/posts?as=${world.a.tierId}` },
+  ];
+}
+
+/** A post of A, addressed at A and at the outsider's own creator B. */
+function postProbes(
+  world: World,
+  method: 'PUT' | 'DELETE' | 'POST',
+  postId: string,
+  suffix: string,
+  payload?: object,
+): InjectOptions[] {
+  return [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+    method,
+    url: `/v1/creators/${creatorId}/posts/${postId}${suffix}`,
+    ...(payload === undefined ? {} : { payload }),
+  }));
+}
 
 /** A tier or product of A, addressed at A and at the outsider's own creator B. */
 function offerProbes(

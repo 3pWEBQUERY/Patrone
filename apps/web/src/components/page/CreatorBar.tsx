@@ -5,8 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import styles from './MyArea.module.css';
 
-/** What «Erstellen» can make now; posts follow with BAUPLAN section 8. */
-export type Creatable = 'tier' | 'product';
+/** What «Erstellen» can make now. */
+export type Creatable = 'tier' | 'product' | 'post';
 
 export type Mode = 'page' | 'fan';
 
@@ -22,8 +22,7 @@ interface MenuItem {
  * page, studio and fan view, «Gespeichert», the status and «Erstellen».
  *
  * Until the sections that build them, these stay disabled: the studio
- * (BAUPLAN section 12) and posts (8); stream and forum topics come with
- * later stages (F-03).
+ * (BAUPLAN section 12); stream and forum topics come with later stages (F-03).
  */
 export function CreatorBar({
   mode,
@@ -34,7 +33,7 @@ export function CreatorBar({
 }: {
   mode: Mode;
   onMode?: (mode: Mode) => void;
-  /** Opens the dialog for a new tier or product. */
+  /** Opens the dialog for a new tier, product or post. */
   onCreate?: (kind: Creatable) => void;
   /** «Gespeichert» shows after each save for a moment. */
   saved: boolean;
@@ -109,7 +108,7 @@ export function CreatorBar({
   };
 
   const item = (entry: MenuItem) => {
-    const kind = entry.id === 'tier' || entry.id === 'product' ? entry.id : null;
+    const kind = entry.id === 'stream' || entry.id === 'forum' ? null : entry.id;
     const usable = kind !== null && onCreate !== undefined;
     return (
       <button

@@ -16,6 +16,9 @@ export const DB_RULE_CODES = {
   freeTierPrice: 'AE012',
   productFile: 'AE013',
   exchangeRateChange: 'AE014',
+  postContent: 'AE015',
+  postRule: 'AE016',
+  postKindChange: 'AE017',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;

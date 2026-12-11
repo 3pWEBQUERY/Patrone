@@ -733,7 +733,7 @@ function OfferDialog({
 }
 
 /** «Löschen», then «Wirklich löschen?» with «Ja, löschen» and «Abbrechen» (template). */
-function DeleteZone({ onDelete }: { onDelete: () => void }) {
+export function DeleteZone({ onDelete, label }: { onDelete: () => void; label?: string }) {
   const t = useTranslations('offers');
   const common = useTranslations('common');
   const [asking, setAsking] = useState(false);
@@ -752,7 +752,7 @@ function DeleteZone({ onDelete }: { onDelete: () => void }) {
   if (!asking) {
     return (
       <TextButton ref={ask} danger onClick={() => toggle(true)}>
-        {common('delete')}
+        {label ?? common('delete')}
       </TextButton>
     );
   }
@@ -769,7 +769,7 @@ function DeleteZone({ onDelete }: { onDelete: () => void }) {
   );
 }
 
-function More({
+export function More({
   open,
   onToggle,
   children,
@@ -791,7 +791,7 @@ function More({
   );
 }
 
-function PriceInput({
+export function PriceInput({
   id,
   label,
   code,
@@ -884,7 +884,7 @@ function MainCurrency({
   );
 }
 
-function OtherCurrencies({
+export function OtherCurrencies({
   view,
   main,
   children,

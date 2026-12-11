@@ -1,0 +1,701 @@
+'use client';
+
+import { Badge, Button, EmptyState, Icon, TextButton } from '@aera/ui';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
+import { useId, useState, type ReactNode } from 'react';
+import { callApi } from '../../auth/api';
+import { useGeneralError } from '../onboarding/steps/common';
+import {
+  lengthOf,
+  mediaSource,
+  paragraphsOf,
+  sectionAnchor,
+  type FanPostsView,
+  type PostEditView,
+  type PostFanMedia,
+  type PostFanView,
+  type PostPageView,
+  type Price,
+} from './model';
+import { fileSizeText, priceText } from './offers';
+import {
+  accessLabel,
+  GLASS_WIDTHS,
+  glassLines,
+  imageSources,
+  pollShares,
+  postDate,
+  unlockOffer,
+  type AccessLabel,
+} from './posts';
+import styles from './Page.module.css';
+
+/**
+ * Posts as cards (template: postCard). The editor sees every post with its
+ * status, who may read it and where the paywall mark cuts the text; fans
+ * get what the API hands out: the free part, and over the locked part a
+ * frosted glass with placeholder lines and the way in. The locked text
+ * never reaches a fan who may not read it (rule 4).
+ */
+
+/** A day as the template shows it: «11. Dezember», with the year when it is another one. */
+function useDay(): (iso: string, withTime?: boolean) => string {
+  const format = useFormatter();
+  return (iso, withTime = false) => {
+    const date = new Date(iso);
+    const sameYear = date.getFullYear() === new Date().getFullYear();
+    return format.dateTime(date, {
+      day: 'numeric',
+      month: 'long',
+      ...(sameYear ? {} : { year: 'numeric' }),
+      ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}),
+    });
+  };
+}
+
+function AccessBadge({ label }: { label: AccessLabel }) {
+  const t = useTranslations('posts');
+  const locale = useLocale();
+  const money = (price: Price) => priceText(price, locale);
+  let text: string;
+  switch (label.kind) {
+    case 'public':
+      text = t('label.public');
+      break;
+    case 'purchase':
+      text =
+        label.price === null
+          ? t('label.purchaseOnly')
+          : t('label.purchase', { price: money(label.price) });
+      break;
+    case 'members':
+    case 'followers':
+      text =
+        label.single === null
+          ? t(`label.${label.kind}`)
+          : t(`label.${label.kind}Single`, { price: money(label.single) });
+      break;
+    case 'tiers': {
+      if (label.names.length === 0) {
+        text =
+          label.single === null
+            ? t('label.members')
+            : t('label.membersSingle', { price: money(label.single) });
+        break;
+      }
+      const names = new Intl.ListFormat(locale, { type: 'conjunction' }).format(label.names);
+      text =
+        label.single === null
+          ? t('label.tiers', { names })
+          : t('label.tiersSingle', { names, price: money(label.single) });
+      break;
+    }
+  }
+  return label.kind === 'public' ? <Badge>{text}</Badge> : <Badge icon="lock">{text}</Badge>;
+}
+
+function PostText({ text, className }: { text: string; className?: string }) {
+  if (text === '') return null;
+  return (
+    <div className={[styles.postBody, className].filter(Boolean).join(' ')}>
+      {paragraphsOf(text).map((lines, index) => (
+        <p key={index}>
+          {lines.map((line, at) => (
+            <span key={at}>
+              {at > 0 && <br />}
+              {line}
+            </span>
+          ))}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+// ── In «Mein Bereich» ──────────────────────────────────────────────────
+
+export interface EditorPostsProps {
+  posts: PostPageView;
+  main: string;
+  tierNames: ReadonlyMap<string, string>;
+  /** The chosen posts while several are changed at once; null otherwise. */
+  selection: ReadonlySet<string> | null;
+  loadingMore: boolean;
+  onWrite: () => void;
+  onEdit: (id: string) => void;
+  onSelecting: (on: boolean) => void;
+  onSelect: (id: string, on: boolean) => void;
+  onBulk: () => void;
+  onMore: () => void;
+}
+
+/** The section «Beiträge» in edit mode: every post, drafts included, newest first. */
+export function EditorPosts({
+  posts,
+  main,
+  tierNames,
+  selection,
+  loadingMore,
+  onWrite,
+  onEdit,
+  onSelecting,
+  onSelect,
+  onBulk,
+  onMore,
+}: EditorPostsProps) {
+  const t = useTranslations('posts');
+  const pageT = useTranslations('page');
+  if (posts.posts.length === 0) {
+    return (
+      <EmptyState
+        title={pageT('empty.postsTitle')}
+        action={
+          <Button variant="line" size="small" icon="plus" data-create="post" onClick={onWrite}>
+            {pageT('empty.postsAction')}
+          </Button>
+        }
+      >
+        {pageT('empty.postsText')}
+      </EmptyState>
+    );
+  }
+  const count = selection?.size ?? 0;
+  return (
+    <>
+      {selection === null ? (
+        // New posts come from «Erstellen», as in the template; only the empty state has its own button.
+        <div className={styles.postTools}>
+          <TextButton data-selecting="on" onClick={() => onSelecting(true)}>
+            {t('select')}
+          </TextButton>
+        </div>
+      ) : (
+        <div className={styles.postTools} role="group" aria-label={t('select')}>
+          <span className={styles.selected} aria-live="polite">
+            {t('selected', { count })}
+          </span>
+          <Button size="small" disabled={count === 0} onClick={onBulk}>
+            {t('bulkOpen')}
+          </Button>
+          <TextButton data-selecting="off" onClick={() => onSelecting(false)}>
+            {t('selectDone')}
+          </TextButton>
+        </div>
+      )}
+      <div className={styles.posts}>
+        {posts.posts.map((post) => (
+          <EditorPostCard
+            key={post.id}
+            post={post}
+            main={main}
+            tierNames={tierNames}
+            selected={selection === null ? null : selection.has(post.id)}
+            onSelect={(on) => onSelect(post.id, on)}
+            onEdit={() => onEdit(post.id)}
+          />
+        ))}
+      </div>
+      {posts.next !== null && (
+        <div className={styles.more}>
+          <Button
+            variant="line"
+            size="small"
+            disabled={loadingMore}
+            aria-busy={loadingMore || undefined}
+            onClick={onMore}
+          >
+            {t('loadMore')}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function EditorPostCard({
+  post,
+  main,
+  tierNames,
+  selected,
+  onSelect,
+  onEdit,
+}: {
+  post: PostEditView;
+  main: string;
+  tierNames: ReadonlyMap<string, string>;
+  /** Null outside the selection. */
+  selected: boolean | null;
+  onSelect: (on: boolean) => void;
+  onEdit: () => void;
+}) {
+  const t = useTranslations('posts');
+  const offersT = useTranslations('offers');
+  const locale = useLocale();
+  const day = useDay();
+  const titleId = useId();
+  const open = post.access.audience === 'public';
+  const label = accessLabel(post.access, post.prices, { main, tierNames });
+  const { free, locked } = post.body;
+  const shares = post.poll === null ? null : pollShares(post.poll.options);
+
+  return (
+    <article className={styles.post} data-post={post.id}>
+      <div className={styles.postTop}>
+        <h3 id={titleId}>{post.title}</h3>
+        {selected === null ? (
+          <Button
+            variant="line"
+            size="small"
+            icon="pen"
+            aria-describedby={titleId}
+            onClick={onEdit}
+          >
+            {t('editButton')}
+          </Button>
+        ) : (
+          <label className={styles.postPick}>
+            <input
+              type="checkbox"
+              checked={selected}
+              aria-label={t('selectPost', { title: post.title })}
+              onChange={(event) => onSelect(event.target.checked)}
+            />
+          </label>
+        )}
+      </div>
+      <p className={styles.postMeta}>
+        <Badge tone={post.status === 'published' ? 'live' : 'draft'}>
+          {t(`status.${post.status}`)}
+        </Badge>
+        <AccessBadge label={label} />
+        <span>{day(postDate(post), post.status === 'scheduled')}</span>
+      </p>
+      <PostText text={open ? [free, locked].filter((part) => part !== '').join('\n\n') : free} />
+      {!open && locked !== '' && (
+        <>
+          <p className={styles.cut}>{t('cut')}</p>
+          <p className={styles.lockedNote}>{t('lockedNote', { count: lengthOf(locked) })}</p>
+        </>
+      )}
+      {post.media.length > 0 && (
+        <ul className={styles.postFiles}>
+          {post.media.map((media) => (
+            <li key={media.id}>
+              <Icon name={media.purpose === 'image' ? 'picture' : 'file'} />
+              <span>
+                {media.fileName}, {fileSizeText(media.byteSize, locale)}
+                {media.status !== 'ready' && <small> · {offersT('checking')}</small>}
+              </span>
+              {!open && media.locked && <Badge icon="lock">{t('locked')}</Badge>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {post.poll !== null && (
+        <ul className={styles.pollList}>
+          {post.poll.options.map((option) => (
+            <li key={option.id}>
+              <span>{option.label}</span>
+              <small>
+                {t('votes', { count: option.votes })} · {shares?.get(option.id) ?? 0} %
+              </small>
+            </li>
+          ))}
+        </ul>
+      )}
+      {post.linkUrl !== null && (
+        <p className={styles.postLinkLine}>
+          <Icon name="right" />
+          <span>{post.linkUrl}</span>
+        </p>
+      )}
+    </article>
+  );
+}
+
+// ── For fans ───────────────────────────────────────────────────────────
+
+/** Where the posts come from: the page's address and, in the editor's preview, who is looking. */
+export interface FanPostsSource {
+  readonly creatorId: string;
+  readonly address: string;
+  /** «Ansehen als» in «Mein Bereich»; absent for the visitor themselves. */
+  readonly as?: string;
+  /** Lets a signed-in visitor answer polls; absent in the preview. */
+  readonly csrfToken?: string;
+}
+
+/** The section «Beiträge» for fans: published posts, newest first, more on request. */
+export function FanPosts({
+  initial,
+  source,
+  currency,
+  main,
+  tierNames,
+  membership,
+}: {
+  initial: FanPostsView;
+  source: FanPostsSource;
+  currency: string;
+  main: string;
+  tierNames: ReadonlyMap<string, string>;
+  /** Whether the page shows its tiers, so «Mitglied werden» can lead there. */
+  membership: boolean;
+}) {
+  const t = useTranslations('posts');
+  const general = useGeneralError();
+  const [posts, setPosts] = useState(initial.posts);
+  const [next, setNext] = useState(initial.next);
+  const [loading, setLoading] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function more() {
+    if (next === null || loading) return;
+    setLoading(true);
+    setProblem(null);
+    const query = new URLSearchParams({ cursor: next });
+    if (source.as !== undefined) query.set('as', source.as);
+    const result = await callApi<FanPostsView>(
+      `/v1/pages/${encodeURIComponent(source.address)}/posts?${query.toString()}`,
+    );
+    setLoading(false);
+    if (!result.ok) {
+      setProblem(general(result.code));
+      return;
+    }
+    setPosts((current) => [
+      ...current,
+      ...result.data.posts.filter((post) => !current.some((entry) => entry.id === post.id)),
+    ]);
+    setNext(result.data.next);
+  }
+
+  const replace = (post: PostFanView) =>
+    setPosts((current) => current.map((entry) => (entry.id === post.id ? post : entry)));
+
+  return (
+    <>
+      <div className={styles.posts}>
+        {posts.map((post) => (
+          <FanPostCard
+            key={post.id}
+            post={post}
+            source={source}
+            currency={currency}
+            main={main}
+            tierNames={tierNames}
+            membership={membership}
+            onVoted={replace}
+          />
+        ))}
+      </div>
+      {next !== null && (
+        <div className={styles.more}>
+          <Button
+            variant="line"
+            size="small"
+            disabled={loading}
+            aria-busy={loading || undefined}
+            onClick={() => void more()}
+          >
+            {t('loadMore')}
+          </Button>
+        </div>
+      )}
+      {problem !== null && (
+        <p className={styles.problem} role="alert">
+          {problem}
+        </p>
+      )}
+    </>
+  );
+}
+
+function FanPostCard({
+  post,
+  source,
+  currency,
+  main,
+  tierNames,
+  membership,
+  onVoted,
+}: {
+  post: PostFanView;
+  source: FanPostsSource;
+  currency: string;
+  main: string;
+  tierNames: ReadonlyMap<string, string>;
+  membership: boolean;
+  onVoted: (post: PostFanView) => void;
+}) {
+  const day = useDay();
+  const prices = post.unlock?.single?.prices ?? [];
+  const label = accessLabel(post, prices, { main, currency, tierNames });
+  const locked = post.body.locked;
+  const text = post.open
+    ? [post.body.free, locked ?? ''].filter((part) => part !== '').join('\n\n')
+    : post.body.free;
+  // A closed post shows the glass only over what it keeps back.
+  const glass =
+    !post.open &&
+    (post.lockedLength > 0 || post.lockedMedia > 0 || post.kind === 'poll' || post.kind === 'link');
+  return (
+    <article className={styles.post} data-post={post.id}>
+      <div className={styles.postTop}>
+        <h3>{post.title}</h3>
+      </div>
+      <p className={styles.postMeta}>
+        <AccessBadge label={label} />
+        <span>{day(post.publishedAt)}</span>
+      </p>
+      <PostText text={text} />
+      <FanMedia media={post.media} creatorId={source.creatorId} />
+      {post.poll !== null && (
+        <Poll post={post} poll={post.poll} source={source} onVoted={onVoted} />
+      )}
+      {post.linkUrl !== null && <PostLink url={post.linkUrl} />}
+      {glass && post.unlock !== null && (
+        <Glass post={post} currency={currency} main={main} membership={membership} />
+      )}
+    </article>
+  );
+}
+
+function Glass({
+  post,
+  currency,
+  main,
+  membership,
+}: {
+  post: PostFanView;
+  currency: string;
+  main: string;
+  membership: boolean;
+}) {
+  const t = useTranslations('posts');
+  const locale = useLocale();
+  const day = useDay();
+  const unlock = post.unlock;
+  if (unlock === null) return null;
+  const offer = unlockOffer(unlock, currency, main);
+  let label: string;
+  let action: ReactNode = null;
+  const join = membership ? (
+    <a className={styles.buy} href={`#${sectionAnchor('membership')}`}>
+      {t('join')}
+    </a>
+  ) : null;
+  switch (offer.via) {
+    case 'followers':
+      label = t('viaFollowers');
+      action = join;
+      break;
+    case 'tier':
+      label = t('viaTier', { price: priceText(offer.price, locale) });
+      action = join;
+      break;
+    case 'single':
+      label = offer.flexible
+        ? t('viaSingleFlexible', { price: priceText(offer.price, locale) })
+        : t('viaSingle', { price: priceText(offer.price, locale) });
+      // Buying comes with checkout (BAUPLAN sections 19 and 20).
+      action = (
+        <button className={styles.buy} type="button" disabled>
+          {t('unlock')}
+        </button>
+      );
+      break;
+    case 'none':
+      label = t('viaNone');
+      break;
+  }
+  const lines = glassLines(post.lockedLength);
+  return (
+    <div className={styles.glass}>
+      <div className={styles.glassLines} aria-hidden="true">
+        {GLASS_WIDTHS.slice(0, lines).map((width, index) => (
+          <i key={index} style={{ width: `${width}%` }} />
+        ))}
+      </div>
+      <div className={styles.glassOver}>
+        <p>
+          <Icon name="lock" />
+          <span>
+            <span className="sr-only">{t('lockedSr')} </span>
+            {label}
+          </span>
+        </p>
+        {post.lockedMedia > 0 && <small>{t('lockedMedia', { count: post.lockedMedia })}</small>}
+        {unlock.later !== null && (
+          <small>
+            {t(`laterNote.${unlock.later.audience}`, { date: day(unlock.later.from, true) })}
+          </small>
+        )}
+        {action}
+      </div>
+    </div>
+  );
+}
+
+function FanMedia({ media, creatorId }: { media: readonly PostFanMedia[]; creatorId: string }) {
+  const t = useTranslations('posts');
+  const locale = useLocale();
+  if (media.length === 0) return null;
+  const source = (item: PostFanMedia) => (variant: string) =>
+    mediaSource(creatorId, item.id, variant);
+  const images = media.filter((item) => item.purpose === 'image');
+  const others = media.filter((item) => item.purpose !== 'image');
+  return (
+    <>
+      {images.length > 0 && (
+        <div className={styles.postImages} data-count={Math.min(images.length, 3)}>
+          {images.map((item) => {
+            const sources = imageSources(item, source(item));
+            return (
+              // Pictures carry no description yet (F-43); the text around them speaks.
+              <img
+                key={item.id}
+                src={sources.src}
+                {...(sources.srcSet === undefined
+                  ? {}
+                  : { srcSet: sources.srcSet, sizes: '(min-width: 900px) 800px, 100vw' })}
+                {...(item.width === null || item.height === null
+                  ? {}
+                  : { width: item.width, height: item.height })}
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+            );
+          })}
+        </div>
+      )}
+      {others.map((item) => {
+        const url = source(item)('original');
+        if (item.purpose === 'video') {
+          return (
+            <video
+              key={item.id}
+              className={styles.postVideo}
+              controls
+              preload="metadata"
+              src={url}
+              aria-label={item.fileName}
+            />
+          );
+        }
+        if (item.purpose === 'audio') {
+          return (
+            <figure key={item.id} className={styles.postAudio}>
+              <figcaption>{item.fileName}</figcaption>
+              <audio controls preload="none" src={url} aria-label={item.fileName} />
+            </figure>
+          );
+        }
+        return (
+          <a
+            key={item.id}
+            className={styles.download}
+            href={url}
+            download={item.fileName}
+            aria-label={t('download', { name: item.fileName })}
+          >
+            <Icon name="download" />
+            <span>{item.fileName}</span>
+            <small>{fileSizeText(item.byteSize, locale)}</small>
+          </a>
+        );
+      })}
+    </>
+  );
+}
+
+function Poll({
+  post,
+  poll,
+  source,
+  onVoted,
+}: {
+  post: PostFanView;
+  poll: NonNullable<PostFanView['poll']>;
+  source: FanPostsSource;
+  onVoted: (post: PostFanView) => void;
+}) {
+  const t = useTranslations('posts');
+  const general = useGeneralError();
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const results = poll.votes !== null;
+  const shares = pollShares(poll.options);
+  const { csrfToken } = source;
+
+  async function vote(optionId: string) {
+    if (csrfToken === undefined || busy) return;
+    setBusy(true);
+    const result = await callApi<PostFanView>(
+      `/v1/creators/${source.creatorId}/posts/${post.id}/vote`,
+      { method: 'PUT', csrfToken, body: { optionId } },
+    );
+    setBusy(false);
+    if (!result.ok) {
+      setNote(result.code === 'poll_not_live' ? t('errors.pollNotLive') : general(result.code));
+      return;
+    }
+    setNote(t('voted'));
+    onVoted(result.data);
+  }
+
+  return (
+    <div className={styles.poll}>
+      {poll.options.map((option) => {
+        const mine = poll.myVote === option.id;
+        const share = shares.get(option.id) ?? 0;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            className={styles.pollOption}
+            aria-pressed={mine}
+            disabled={csrfToken === undefined || busy}
+            onClick={() => void vote(option.id)}
+          >
+            {results && <i style={{ width: `${share}%` }} aria-hidden="true" />}
+            <span>
+              {option.label}
+              {mine && <small> · {t('yourVote')}</small>}
+            </span>
+            {results && <b>{share} %</b>}
+          </button>
+        );
+      })}
+      {results && poll.votes !== null && (
+        <p className={styles.note}>{t('votes', { count: poll.votes })}</p>
+      )}
+      <p className="sr-only" role="status">
+        {note}
+      </p>
+    </div>
+  );
+}
+
+function PostLink({ url }: { url: string }) {
+  const t = useTranslations('posts');
+  let host = url;
+  try {
+    host = new URL(url).host;
+  } catch {
+    // The API keeps only valid http(s) addresses; the address itself is shown otherwise.
+  }
+  return (
+    <a
+      className={styles.postLink}
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer nofollow ugc"
+    >
+      <Icon name="right" />
+      <span>{t('openLink')}</span>
+      <small>{host}</small>
+    </a>
+  );
+}

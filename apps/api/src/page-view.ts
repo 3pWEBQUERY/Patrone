@@ -1,17 +1,29 @@
 import { z } from 'zod';
 import type { ApiConfig } from '@aera/config';
-import { readSectionOrder, type Database, type TenantDb } from '@aera/db';
+import {
+  readSectionOrder,
+  writeSectionLayout,
+  type Database,
+  type TenantDb,
+  type TenantModels,
+} from '@aera/db';
 import {
   areaChoices,
+  AREAS,
   areasOn,
+  chooseArea,
   CREATOR_TYPES,
   DEFAULT_PAGE_COLOR,
   isVisibleForFans,
   PAGE_SECTIONS,
+  POST_AUDIENCES,
+  PRICE_KINDS,
   sectionsOn,
   TIP_SETS,
   tipSetAmounts,
   tipSetOf,
+  withSection,
+  type PageSection,
   type TipSetId,
 } from '@aera/domain';
 import { ApiError } from './errors.js';
@@ -25,6 +37,7 @@ import {
   tierEditView,
   tierFanView,
 } from './offers.js';
+import { editorPosts, fanPostsView, postPageView, type FanPostsView } from './posts.js';
 
 /**
  * The page of a creator as «Mein Bereich» edits it and as fans see it. The
@@ -38,6 +51,30 @@ const mediaRef = z.object({
 });
 
 export const TIP_SET_IDS = TIP_SETS.map((set) => set.id) as [TipSetId, ...TipSetId[]];
+
+const salePriceView = z.object({
+  currency: z.string(),
+  amount: z.number().int(),
+  suggestedAmount: z.number().int().nullable(),
+  converted: z.boolean(),
+});
+
+/** What a new post starts with (V-6). */
+const postDefaultsView = z.object({
+  audience: z.enum(POST_AUDIENCES),
+  tierIds: z.array(z.string()),
+  single: z.boolean(),
+  /** The prices of a single sale come from this template. */
+  priceTemplateId: z.string().nullable(),
+});
+
+/** Saved prices for posts sold on their own (V-6). */
+const priceTemplateView = z.object({
+  id: z.string(),
+  name: z.string(),
+  priceKind: z.enum(PRICE_KINDS),
+  prices: z.array(salePriceView),
+});
 
 const tipsView = z.object({
   amounts: z.array(z.number().int()),
@@ -64,6 +101,10 @@ export const editorView = z.object({
   currency: z.string(),
   tiers: z.array(tierEditView),
   products: z.array(productEditView),
+  /** The newest posts, drafts included; more with GET .../posts?cursor. */
+  posts: postPageView,
+  postDefaults: postDefaultsView,
+  priceTemplates: z.array(priceTemplateView),
   tips: tipsView,
   /** The latest reference rates for the conversion suggestion; null before the first. */
   rates: ratesView,
@@ -72,7 +113,7 @@ export const editorView = z.object({
     domain: z.string(),
     /** Largest profile or cover picture the upload accepts, in bytes. */
     pictureMaxBytes: z.number().int(),
-    /** Largest file of a product, in bytes. */
+    /** Largest file of a product, and largest video, audio or file of a post, in bytes. */
     fileMaxBytes: z.number().int(),
     /** The currencies the platform takes, the first is the default. */
     currencies: z.array(z.string()),
@@ -85,6 +126,7 @@ export type EditorView = z.infer<typeof editorView>;
 const fanSection = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('about'), text: z.string() }),
   z.object({ kind: z.literal('membership'), tiers: z.array(tierFanView) }),
+  z.object({ kind: z.literal('posts'), ...fanPostsView.shape }),
   z.object({ kind: z.literal('shop'), products: z.array(productFanView) }),
   z.object({ kind: z.literal('tips'), amounts: z.array(z.number().int()), currency: z.string() }),
 ]);
@@ -109,6 +151,33 @@ type PublicView = z.infer<typeof publicView>;
 type FanSection = z.infer<typeof fanSection>;
 
 export const notFound = () => new ApiError(404, 'not_found', 'Not found');
+
+/**
+ * Puts a section on the page if it is not there yet, as the template does
+ * when the first tier, post or product is saved (addSection).
+ */
+export async function showSection(
+  tx: TenantModels,
+  creatorId: string,
+  section: Exclude<PageSection, 'about'>,
+): Promise<void> {
+  const creator = await tx.creator.findUniqueOrThrow({
+    where: { id: creatorId },
+    select: { types: true, areasOn: true, areasOff: true },
+  });
+  const choices = areaChoices(creator.areasOn, creator.areasOff);
+  const shown = sectionsOn(
+    await readSectionOrder(tx),
+    areasOn(creator.types, choices, { minor: false }),
+  );
+  if (shown.includes(section)) return;
+  const next = chooseArea(creator.types, choices, section, true, { minor: false });
+  await writeSectionLayout(tx, creatorId, {
+    shown: withSection(shown, section),
+    areasOn: AREAS.filter((area) => next[area] === true),
+    areasOff: AREAS.filter((area) => next[area] === false),
+  });
+}
 
 /** Everything the editor and the fan view are made of. */
 export async function loadPage(tenant: TenantDb, currencies: readonly string[]) {
@@ -166,11 +235,39 @@ export async function editorOf(
   tenant: TenantDb,
   loaded?: LoadedPage,
 ): Promise<EditorView> {
-  const [page, rates] = await Promise.all([
+  const [page, rates, posts, defaults, templates] = await Promise.all([
     loaded ?? loadPage(tenant, config.currencies),
     db.exchangeRates.latest(),
+    editorPosts(tenant, config.currencies, null),
+    tenant.postDefaults.findUnique({
+      where: { creatorId: tenant.creatorId },
+      select: {
+        audience: true,
+        single: true,
+        priceTemplateId: true,
+        tiers: { select: { tierId: true } },
+      },
+    }),
+    tenant.priceTemplate.findMany({
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        name: true,
+        kind: true,
+        amounts: {
+          select: { currency: true, amount: true, suggestedAmount: true, converted: true },
+        },
+      },
+    }),
   ]);
   const { creator } = page;
+  const rank = (code: string) => {
+    const at = config.currencies.indexOf(code);
+    return at < 0 ? config.currencies.length : at;
+  };
+  const paidTierIds = page.offers.tiers
+    .filter((tier) => tier.kind === 'paid')
+    .map((tier) => tier.id);
   return {
     creatorId: tenant.creatorId,
     address: creator.slug,
@@ -186,6 +283,31 @@ export async function editorOf(
     currency: page.offers.currency,
     tiers: page.offers.tiers,
     products: page.offers.products,
+    posts,
+    postDefaults: {
+      audience: defaults?.audience ?? 'public',
+      // Tiers in the trash are not offered.
+      tierIds: (defaults?.tiers ?? [])
+        .map((tier) => tier.tierId)
+        .filter((id) => paidTierIds.includes(id)),
+      single: defaults?.single ?? false,
+      priceTemplateId: defaults?.priceTemplateId ?? null,
+    },
+    priceTemplates: templates.map((template) => ({
+      id: template.id,
+      name: template.name,
+      priceKind: template.kind,
+      prices: template.amounts
+        .map((amount) => ({
+          currency: amount.currency.trim(),
+          amount: amount.amount,
+          suggestedAmount: amount.suggestedAmount,
+          converted: amount.converted,
+        }))
+        .sort(
+          (a, b) => rank(a.currency) - rank(b.currency) || a.currency.localeCompare(b.currency),
+        ),
+    })),
     tips: page.tips,
     rates: ratesFor(rates, config.currencies),
     settings: {
@@ -197,14 +319,14 @@ export async function editorOf(
   };
 }
 
-/** The page as fans see it: empty sections and drafts stay out. */
-export function fanViewOf(creatorId: string, loaded: LoadedPage): PublicView {
+/** The page as fans see it, with its first posts: empty sections and drafts stay out. */
+export function fanViewOf(creatorId: string, loaded: LoadedPage, posts: FanPostsView): PublicView {
   const { creator, page } = loaded;
   const { tiers, products } = fanOffers(loaded.offers);
   const content = {
     about: page.about,
     tiers: tiers.length,
-    posts: 0,
+    posts: posts.posts.length,
     products: products.length,
   };
   const sections = loaded.sections
@@ -215,6 +337,8 @@ export function fanViewOf(creatorId: string, loaded: LoadedPage): PublicView {
           return [{ kind: 'about', text: page.about }];
         case 'membership':
           return [{ kind: 'membership', tiers }];
+        case 'posts':
+          return [{ kind: 'posts', ...posts }];
         case 'shop':
           return [{ kind: 'shop', products }];
         case 'tips':

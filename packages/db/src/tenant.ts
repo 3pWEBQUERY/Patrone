@@ -31,6 +31,16 @@ const SCOPE_FIELD = {
   Product: 'creatorId',
   ProductFile: 'creatorId',
   LicenseKey: 'creatorId',
+  Post: 'creatorId',
+  PostAccessRule: 'creatorId',
+  PostAccessRuleTier: 'creatorId',
+  PostMedia: 'creatorId',
+  PollOption: 'creatorId',
+  PollVote: 'creatorId',
+  PostDefaults: 'creatorId',
+  PostDefaultTier: 'creatorId',
+  PriceTemplate: 'creatorId',
+  PriceTemplateAmount: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -54,6 +64,16 @@ export const TENANT_DELEGATES = [
   'product',
   'productFile',
   'licenseKey',
+  'post',
+  'postAccessRule',
+  'postAccessRuleTier',
+  'postMedia',
+  'pollOption',
+  'pollVote',
+  'postDefaults',
+  'postDefaultTier',
+  'priceTemplate',
+  'priceTemplateAmount',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -74,6 +94,16 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   Product: 'creator',
   ProductFile: 'creator',
   LicenseKey: 'creator',
+  Post: 'creator',
+  PostAccessRule: 'creator',
+  PostAccessRuleTier: 'creator',
+  PostMedia: 'creator',
+  PollOption: 'creator',
+  PollVote: 'creator',
+  PostDefaults: 'creator',
+  PostDefaultTier: 'defaults',
+  PriceTemplate: 'creator',
+  PriceTemplateAmount: 'creator',
 };
 
 /**
@@ -81,7 +111,12 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
  * query that does not name `deletedAt` itself: only the trash view asks for
  * them, with a filter such as `deletedAt: { not: null }`.
  */
-export const SOFT_DELETE_MODELS: ReadonlySet<ScopedModel> = new Set(['Media', 'Tier', 'Product']);
+export const SOFT_DELETE_MODELS: ReadonlySet<ScopedModel> = new Set([
+  'Media',
+  'Tier',
+  'Product',
+  'Post',
+]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -274,6 +309,16 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     product: restrict(client.product),
     productFile: restrict(client.productFile),
     licenseKey: restrict(client.licenseKey),
+    post: restrict(client.post),
+    postAccessRule: restrict(client.postAccessRule),
+    postAccessRuleTier: restrict(client.postAccessRuleTier),
+    postMedia: restrict(client.postMedia),
+    pollOption: restrict(client.pollOption),
+    pollVote: restrict(client.pollVote),
+    postDefaults: restrict(client.postDefaults),
+    postDefaultTier: restrict(client.postDefaultTier),
+    priceTemplate: restrict(client.priceTemplate),
+    priceTemplateAmount: restrict(client.priceTemplateAmount),
   };
 }
 

@@ -30,6 +30,9 @@ const editor: PageEditorView = {
   currency: 'CHF',
   tiers: [],
   products: [],
+  posts: { posts: [], next: null },
+  postDefaults: { audience: 'public', tierIds: [], single: false, priceTemplateId: null },
+  priceTemplates: [],
   tips: { amounts: [300, 500, 1000], currency: 'CHF', tipSet: '3-5-10' },
   rates: null,
   settings: {

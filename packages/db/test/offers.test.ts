@@ -171,7 +171,7 @@ describe('versioned prices (V-7)', () => {
 });
 
 describe('price rules', () => {
-  it('belongs to exactly one tier or product', async () => {
+  it('belongs to exactly one tier, product or post', async () => {
     const { creatorId, tier } = await paidTier();
     const other = await ctx.client.product.create({ data: { creatorId, name: 'Vorlage' } });
     await expectCheck(
@@ -215,7 +215,7 @@ describe('price rules', () => {
     );
   });
 
-  it('lets fans choose the price only for products, from the minimum on', async () => {
+  it('lets fans choose the price for products and posts, never for tiers, from the minimum on', async () => {
     const { creatorId, tier } = await paidTier();
     const other = await ctx.client.product.create({ data: { creatorId, name: 'Vorlage' } });
     await expectCheck(
@@ -225,7 +225,7 @@ describe('price rules', () => {
          VALUES ($1, $2, $3, 'flexible', 500, 800, 'CHF', 'month')`,
         [someUuid(), creatorId, tier.id],
       ),
-      'prices_flexible_for_products',
+      'prices_flexible_not_for_tiers',
     );
     for (const [kind, suggested] of [
       ['flexible', null],

@@ -4,7 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
-import { getPublicPage } from '../../../auth/server';
+import { getPublicPage, getSession } from '../../../auth/server';
 import { FanPage } from '../../../components/page/FanPage';
 import { PAGE_ADDRESS_HEADER } from '../../../components/page/host';
 import { MY_AREA_PATH } from '../../../components/page/model';
@@ -37,8 +37,11 @@ export async function generateMetadata({ params }: PublicPageProps): Promise<Met
 }
 
 export default async function PublicPage({ params }: PublicPageProps) {
-  const page = await load((await params).adresse);
-  const t = await getTranslations('page');
+  const [page, t, session] = await Promise.all([
+    load((await params).adresse),
+    getTranslations('page'),
+    getSession(),
+  ]);
   const { webOrigin } = loadPlatformConfig();
   return (
     <div className={styles.public}>
@@ -49,7 +52,8 @@ export default async function PublicPage({ params }: PublicPageProps) {
         </p>
       )}
       <main id="main" className={styles.publicWork}>
-        <FanPage page={page} />
+        {/* Signed in, a visitor may answer polls; the session covers the page's host. */}
+        <FanPage page={page} {...(session.signedIn ? { csrfToken: session.csrfToken } : {})} />
       </main>
     </div>
   );

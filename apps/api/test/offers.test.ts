@@ -361,7 +361,10 @@ describe('tiers (E-1, E-7)', () => {
     const url = `/v1/creators/${creatorId}/tiers/${id}`;
     const deleted = await send(who, 'DELETE', url);
     expect(deleted.statusCode, deleted.body).toBe(200);
-    expect(deleted.json<Editor>().tiers).toEqual([]);
+    expect(deleted.json<{ page: Editor; demotedPosts: number }>()).toMatchObject({
+      page: { tiers: [] },
+      demotedPosts: 0,
+    });
     expect((await fanPage(who, address)).sections.map((s) => s.kind)).not.toContain('membership');
     // Twice is the same as once; editing a tier in the trash finds nothing.
     expect((await send(who, 'DELETE', url)).statusCode).toBe(200);

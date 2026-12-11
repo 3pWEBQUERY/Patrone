@@ -36,6 +36,7 @@ import {
   type Price,
   type ProductEditView,
   type ProductFile,
+  type ProductPrice,
   type PublicPageView,
   type RatesView,
   type TierEditView,
@@ -404,22 +405,35 @@ export interface ProductForm {
   readonly licenseKeys: string;
 }
 
-/** The dialog «Neues Produkt» or «Produkt bearbeiten», filled in. */
-export function productForm(product: ProductEditView | null, settings: OfferSettings): ProductForm {
-  const prices = gridOf<ProductSlot>(
+/**
+ * The price fields of something sold once (a product, a post, a price
+ * template), filled with its prices; without any, the main currency starts
+ * at `start` (a whole amount) and the others follow.
+ */
+export function saleGrid(
+  prices: readonly ProductPrice[] | null,
+  settings: OfferSettings,
+  start: number | null,
+): PriceGrid<ProductSlot> {
+  return gridOf<ProductSlot>(
     settings.main,
     settings.currencies,
     PRODUCT_SLOTS,
     (code, slot) => {
-      const price = product?.prices.find((entry) => entry.currency === code);
+      const price = prices?.find((entry) => entry.currency === code);
       if (price === undefined) return null;
       // A fixed price starts the suggestion at the same amount, should fans get to choose.
       const amount = slot === 'suggested' ? (price.suggestedAmount ?? price.amount) : price.amount;
       return { amount, converted: price.converted };
     },
-    () => (product === null ? String(PRODUCT_PRICE_SUGGESTED_MAJOR) : ''),
+    () => (prices === null && start !== null ? String(start) : ''),
     settings.rates,
   );
+}
+
+/** The dialog «Neues Produkt» or «Produkt bearbeiten», filled in. */
+export function productForm(product: ProductEditView | null, settings: OfferSettings): ProductForm {
+  const prices = saleGrid(product?.prices ?? null, settings, PRODUCT_PRICE_SUGGESTED_MAJOR);
   if (product === null) {
     return { name: '', description: '', priceKind: 'fixed', prices, files: [], licenseKeys: '' };
   }
@@ -433,16 +447,19 @@ export function productForm(product: ProductEditView | null, settings: OfferSett
   };
 }
 
+/** A price of something sold once, as the API takes it. */
+export interface SalePriceBody {
+  readonly currency: string;
+  readonly amount: number;
+  readonly suggestedAmount: number | null;
+  readonly converted: boolean;
+}
+
 export interface ProductBody {
   readonly name: string;
   readonly description: string;
   readonly priceKind: PriceKind;
-  readonly prices: readonly {
-    readonly currency: string;
-    readonly amount: number;
-    readonly suggestedAmount: number | null;
-    readonly converted: boolean;
-  }[];
+  readonly prices: readonly SalePriceBody[];
   readonly fileIds: readonly string[];
   readonly licenseKeys: readonly string[];
 }
@@ -454,16 +471,19 @@ export interface ProductFormErrors {
   readonly licenseKeys: LicenseKeysProblem | null;
 }
 
-/** The product as the API takes it, or what is wrong with the fields. */
-export function readProductForm(
-  form: ProductForm,
+/**
+ * The prices of something sold once: a fixed price, or fans choose from a
+ * minimum with a suggestion. The main currency needs a price; another
+ * currency may stay empty.
+ */
+export function readSalePrices(
+  grid: PriceGrid<ProductSlot>,
+  priceKind: PriceKind,
   rates: ExchangeRates | null,
-): FormResult<ProductBody, ProductFormErrors> {
-  const name = oneLine(form.name);
-  const flexible = form.priceKind === 'flexible';
-  const grid = form.prices;
+): { prices: SalePriceBody[]; problems: Record<string, PriceFieldProblem> } {
+  const flexible = priceKind === 'flexible';
   const problems: Record<string, PriceFieldProblem> = {};
-  const prices: ProductBody['prices'][number][] = [];
+  const prices: SalePriceBody[] = [];
 
   for (const code of grid.currencies) {
     const main = code === grid.main;
@@ -503,6 +523,16 @@ export function readProductForm(
       converted: amount.converted && suggested.converted,
     });
   }
+  return { prices, problems };
+}
+
+/** The product as the API takes it, or what is wrong with the fields. */
+export function readProductForm(
+  form: ProductForm,
+  rates: ExchangeRates | null,
+): FormResult<ProductBody, ProductFormErrors> {
+  const name = oneLine(form.name);
+  const { prices, problems } = readSalePrices(form.prices, form.priceKind, rates);
 
   const licenseKeys = licenseKeysFromText(form.licenseKeys);
   const errors: ProductFormErrors = {
@@ -525,7 +555,7 @@ export function readProductForm(
   };
 }
 
-function hasErrors(errors: object): boolean {
+export function hasErrors(errors: object): boolean {
   return Object.values(errors).some((value) =>
     value !== null && typeof value === 'object' ? Object.keys(value).length > 0 : value !== null,
   );

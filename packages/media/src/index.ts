@@ -1,5 +1,6 @@
 export {
   acceptedTypes,
+  AUDIO_TYPES,
   FILE_TYPES,
   isPicturePurpose,
   isPublicPurpose,
@@ -9,6 +10,7 @@ export {
   MEDIA_PURPOSES,
   ORIGINAL,
   PICTURE_TYPES,
+  VIDEO_TYPES,
   storedVariant,
   storedVariants,
   VARIANTS,

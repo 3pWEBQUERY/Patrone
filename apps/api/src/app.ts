@@ -30,12 +30,14 @@ import type { EmailOutbox } from './email-outbox.js';
 import { ApiError, TooManyAttemptsError, errorBody } from './errors.js';
 import type { MediaJobs } from './media-jobs.js';
 import { offerResolvers, productFileHolders } from './offers.js';
+import { postBatchResolvers, postMediaHolders, postResolvers } from './posts.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
 import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
 import { mediaRoutes } from './routes/media.js';
 import { oauthRoutes } from './routes/oauth.js';
 import { offerRoutes } from './routes/offers.js';
+import { postRoutes } from './routes/posts.js';
 import { onboardingRoutes } from './routes/onboarding.js';
 import { pageRoutes } from './routes/page.js';
 import { guardianConsentRoutes } from './routes/guardian-consent.js';
@@ -139,9 +141,13 @@ export async function buildApp({
     'access',
     createAccessControl({
       db,
-      // The rules of each section; a test may put its own in their place.
-      resolvers: { ...offerResolvers, ...resolvers },
-      mediaHolders: [productFileHolders, ...mediaHolders],
+      // The rules of each section; a test may put its own in their place,
+      // which then answers lists too.
+      resolvers: { ...offerResolvers, ...postResolvers, ...resolvers },
+      batchResolvers: Object.fromEntries(
+        Object.entries(postBatchResolvers).filter(([type]) => !(type in resolvers)),
+      ),
+      mediaHolders: [productFileHolders, postMediaHolders, ...mediaHolders],
       now,
     }),
   );
@@ -246,8 +252,9 @@ export async function buildApp({
   await app.register(mediaRoutes, { config, db, storage, jobs: mediaJobs, now });
   await app.register(onboardingRoutes, { config, db, emails, limiter, now });
   await app.register(guardianConsentRoutes, { config, db, now });
-  await app.register(pageRoutes, { config, db });
+  await app.register(pageRoutes, { config, db, now });
   await app.register(offerRoutes, { config, db, jobs: mediaJobs, now });
+  await app.register(postRoutes, { config, db, jobs: mediaJobs, now });
 
   app.get(
     '/v1/openapi.json',

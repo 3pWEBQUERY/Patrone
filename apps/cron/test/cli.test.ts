@@ -81,6 +81,7 @@ describe('aera-cron', () => {
       result: {
         retentionDays: Number(process.env.TRASH_RETENTION_DAYS),
         tables: [
+          { table: 'posts', deleted: 0 },
           { table: 'tiers', deleted: 0 },
           { table: 'products', deleted: 0 },
           { table: 'media', deleted: 0 },
@@ -90,6 +91,56 @@ describe('aera-cron', () => {
       },
     });
     expect(typeof log[1]?.durationMs).toBe('number');
+  });
+
+  it('publishes scheduled posts whose time has come', async () => {
+    const db = createDatabase(testDb.url, { maxConnections: 1 });
+    try {
+      const owner = await db.withPlatformAccess(
+        {
+          actor: { kind: 'service', name: 'test.cron' },
+          action: 'test.seed',
+          reason: 'A creator with a scheduled post',
+          target: { type: 'table', id: 'creators' },
+        },
+        async (client) => {
+          const user = await client.user.create({ data: { email: 'geplant@example.test' } });
+          return client.creator.create({
+            data: { slug: 'geplant', members: { create: { userId: user.id, role: 'owner' } } },
+          });
+        },
+      );
+      const due = new Date(Date.now() - 60_000);
+      const later = new Date(Date.now() + 3_600_000);
+      const tenant = db.forCreator(owner.id);
+      for (const at of [due, later]) {
+        await tenant.post.create({
+          data: {
+            creatorId: owner.id,
+            title: 'Neue Demo',
+            status: 'scheduled',
+            publishAt: at,
+            publishedAt: at,
+          },
+        });
+      }
+      const { deps, log } = harness();
+      expect(await runCli(['publish-scheduled'], deps)).toBe(EXIT.ok);
+      expect(log[1]).toMatchObject({
+        job: 'publish-scheduled',
+        result: { published: 1, creators: 1 },
+      });
+      const states = await tenant.post.findMany({
+        orderBy: { publishedAt: 'asc' },
+        select: { status: true, publishAt: true, publishedAt: true },
+      });
+      expect(states).toEqual([
+        { status: 'published', publishAt: null, publishedAt: due },
+        { status: 'scheduled', publishAt: later, publishedAt: later },
+      ]);
+    } finally {
+      await db.close();
+    }
   });
 
   it('reports a failed job with exit code 1 and still closes the database', async () => {
@@ -136,6 +187,7 @@ describe('aera-cron', () => {
       expect(result).toEqual({
         retentionDays: 45,
         tables: [
+          { table: 'posts', deleted: 0 },
           { table: 'tiers', deleted: 0 },
           { table: 'products', deleted: 0 },
           { table: 'media', deleted: 0 },

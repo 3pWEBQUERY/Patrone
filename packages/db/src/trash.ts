@@ -12,7 +12,7 @@ import type { Database } from './database.js';
  * The rows go here; their files in the bucket's trash path are removed by
  * the cron job after the same period (apps/cron).
  */
-export const SOFT_DELETE_TABLES: readonly string[] = ['tiers', 'products', 'media'];
+export const SOFT_DELETE_TABLES: readonly string[] = ['posts', 'tiers', 'products', 'media'];
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 

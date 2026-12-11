@@ -23,32 +23,33 @@ enum PlatformRole {
 }
 
 model User {
-  id           String        @id @default(uuid(7)) @db.Uuid
+  id                        String        @id @default(uuid(7)) @db.Uuid
   /// Stored in lower case (check constraint).
-  email        String        @unique
+  email                     String        @unique
   /// Language of e-mails: de-CH or en (check constraint).
-  locale       String        @default("de-CH")
+  locale                    String        @default("de-CH")
   /// Platform staff. Admins need a second factor from the first sign-in (F-07).
-  platformRole PlatformRole? @map("platform_role")
+  platformRole              PlatformRole? @map("platform_role")
   /// Asked in step 1 of the onboarding: Aera is from 16, under 18 with the
   /// consent of a person with parental responsibility (PRD section 2).
-  birthDate    DateTime?     @map("birth_date") @db.Date
+  birthDate                 DateTime?     @map("birth_date") @db.Date
   /// Consent to the pseudonymous measurement (F-08): the version of the
   /// question and when it was given. Both or neither (check constraint).
-  measurementConsentVersion String?   @map("measurement_consent_version")
-  measurementConsentedAt    DateTime? @map("measurement_consented_at") @db.Timestamptz(3)
-  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  measurementConsentVersion String?       @map("measurement_consent_version")
+  measurementConsentedAt    DateTime?     @map("measurement_consented_at") @db.Timestamptz(3)
+  createdAt                 DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  memberships     CreatorMember[]
-  entitlements    Entitlement[]
-  auditEntries    AuditLog[]
-  flagChanges     FeatureFlag[]
-  sessions        Session[]
-  passkeys        Passkey[]
-  totpFactor      TotpFactor?
-  oauthIdentities OAuthIdentity[]
-  uploads         Media[]
+  memberships      CreatorMember[]
+  entitlements     Entitlement[]
+  auditEntries     AuditLog[]
+  flagChanges      FeatureFlag[]
+  sessions         Session[]
+  passkeys         Passkey[]
+  totpFactor       TotpFactor?
+  oauthIdentities  OAuthIdentity[]
+  uploads          Media[]
+  pollVotes        PollVote[]
   guardianConsents GuardianConsent[]
 
   @@map("users")
@@ -167,37 +168,46 @@ model OAuthIdentity {
 // ── Creators ────────────────────────────────────────────────────────────
 
 model Creator {
-  id        String   @id @default(uuid(7)) @db.Uuid
+  id        String        @id @default(uuid(7)) @db.Uuid
   /// Address on the platform domain: 3 to 30 of a-z, 0-9 and hyphens, not
   /// starting or ending with a hyphen (check constraint, as in the template).
-  slug      String   @unique
+  slug      String        @unique
   /// What the creator makes (ON-3); the areas follow from it.
   types     CreatorType[] @default([])
   /// Areas the creator switched on or off; the others follow the types
   /// (ON-4). An area is in at most one of the two (check constraint).
-  areasOn   Area[]   @default([]) @map("areas_on")
-  areasOff  Area[]   @default([]) @map("areas_off")
+  areasOn   Area[]        @default([]) @map("areas_on")
+  areasOff  Area[]        @default([]) @map("areas_off")
   /// Main currency of the offers (F-10): the creator types prices in it and
   /// fans see it unless they choose another. CHF until F-39 is answered.
-  currency  String   @default("CHF") @db.Char(3)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  currency  String        @default("CHF") @db.Char(3)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  members            CreatorMember[]
-  entitlements       Entitlement[]
-  ledgerTransactions LedgerTransaction[]
-  auditEntries       AuditLog[]
-  media              Media[]
-  page               Page?
-  theme              Theme?
-  onboarding         CreatorOnboarding?
-  guardianConsents   GuardianConsent[]
-  tiers              Tier[]
-  prices             Price[]
-  tipSettings        TipSettings?
-  products           Product[]
-  productFiles       ProductFile[]
-  licenseKeys        LicenseKey[]
+  members              CreatorMember[]
+  entitlements         Entitlement[]
+  ledgerTransactions   LedgerTransaction[]
+  auditEntries         AuditLog[]
+  media                Media[]
+  page                 Page?
+  theme                Theme?
+  onboarding           CreatorOnboarding?
+  guardianConsents     GuardianConsent[]
+  tiers                Tier[]
+  prices               Price[]
+  tipSettings          TipSettings?
+  products             Product[]
+  productFiles         ProductFile[]
+  licenseKeys          LicenseKey[]
+  posts                Post[]
+  postAccessRules      PostAccessRule[]
+  postRuleTiers        PostAccessRuleTier[]
+  postMedia            PostMedia[]
+  pollOptions          PollOption[]
+  pollVotes            PollVote[]
+  postDefaults         PostDefaults?
+  priceTemplates       PriceTemplate[]
+  priceTemplateAmounts PriceTemplateAmount[]
 
   @@map("creators")
 }
@@ -389,6 +399,10 @@ enum MediaPurpose {
   cover
   image
   file
+  /// Audio of a post (section 8).
+  audio
+  /// Video of a post, delivered as a file until section 16 streams it.
+  video
 
   @@map("media_purpose")
 }
@@ -449,11 +463,12 @@ model Media {
   /// are removed for good after TRASH_RETENTION_DAYS.
   deletedAt       DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
-  creator  Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  uploader User    @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  avatarOf Page[]  @relation("PageAvatar")
-  coverOf  Page[]  @relation("PageCover")
+  creator  Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  uploader User          @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  avatarOf Page[]        @relation("PageAvatar")
+  coverOf  Page[]        @relation("PageCover")
   products ProductFile[]
+  posts    PostMedia[]
 
   /// Target of composite foreign keys from posts and products.
   @@unique([creatorId, id])
@@ -677,9 +692,12 @@ model Tier {
   /// In the trash since; the template undoes a deletion.
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
 
-  creator    Creator             @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  prices     Price[]
-  onboarding CreatorOnboarding[]
+  creator      Creator              @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  prices       Price[]
+  onboarding   CreatorOnboarding[]
+  postRules    PostAccessRuleTier[]
+  postDefaults PostDefaultTier[]
+  demotedPosts Post[]
 
   @@unique([creatorId, id])
   @@index([creatorId, position])
@@ -694,7 +712,7 @@ enum PriceInterval {
 }
 
 /// fixed: the amount; flexible: fans pay what they want from the amount on,
-/// with a suggested amount (E-4, V-2). Only products have flexible prices.
+/// with a suggested amount (E-4, V-2). Tiers have fixed prices only.
 enum PriceKind {
   fixed
   flexible
@@ -702,15 +720,17 @@ enum PriceKind {
   @@map("price_kind")
 }
 
-/// A price of a tier or a product in one currency. Prices are versioned
+/// A price of a tier, a product or a post in one currency. Prices are versioned
 /// (PRD V-7): a row never changes; a new price is a new row, and the old one
 /// is marked as superseded.
 model Price {
   id              String         @id @default(uuid(7)) @db.Uuid
   creatorId       String         @map("creator_id") @db.Uuid
-  /// Exactly one of tier and product (check constraint).
+  /// Exactly one of tier, product and post (check constraint).
   tierId          String?        @map("tier_id") @db.Uuid
   productId       String?        @map("product_id") @db.Uuid
+  /// A post sold on its own (E-3, V-2).
+  postId          String?        @map("post_id") @db.Uuid
   kind            PriceKind      @default(fixed)
   /// Smallest unit of the currency, positive; the minimum of a flexible price.
   amount          Int
@@ -728,10 +748,12 @@ model Price {
   creator Creator  @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   tier    Tier?    @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
   product Product? @relation(fields: [productId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  post    Post?    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([creatorId])
   @@index([tierId, creatorId])
   @@index([productId, creatorId])
+  @@index([postId, creatorId])
   @@map("prices")
 }
 
@@ -848,4 +870,265 @@ model OnboardingEvent {
   @@index([subject])
   @@index([occurredAt])
   @@map("onboarding_events")
+}
+
+// ── Posts (PRD I-1, I-2, I-4, V-1 to V-4, V-6, E-3) ─────────────────────
+
+/// I-1. The kind decides which uploads a post holds (trigger) and what the
+/// editor shows.
+enum PostKind {
+  text
+  image
+  video
+  audio
+  file
+  poll
+  link
+
+  @@map("post_kind")
+}
+
+/// draft → published, or scheduled → published by the cron job
+/// `publish-scheduled` at publish_at; back to draft at any time.
+enum PostStatus {
+  draft
+  scheduled
+  published
+
+  @@map("post_status")
+}
+
+/// Who may read a post (V-1). `members` means every paid tier the creator
+/// has at the moment of reading; `tiers` the tiers listed with the rule.
+enum PostAudience {
+  public
+  followers
+  members
+  tiers
+  purchase
+
+  @@map("post_audience")
+}
+
+/// A post. Its text is kept in two parts (V-3): above the paywall mark free
+/// to read, below it locked; the mark itself depends on the language and is
+/// not stored. Who may read it is in post_access_rules.
+model Post {
+  id                String     @id @default(uuid(7)) @db.Uuid
+  creatorId         String     @map("creator_id") @db.Uuid
+  kind              PostKind   @default(text)
+  /// 1 to 120 characters, one line, trimmed (check constraint, as in the template).
+  title             String
+  /// Above the mark. Both parts trimmed, \n line breaks, together at most
+  /// 8000 characters (check constraint, as in the template).
+  freeBody          String     @default("") @map("free_body")
+  /// Below the mark; never sent to someone the access check refuses.
+  lockedBody        String     @default("") @map("locked_body")
+  status            PostStatus @default(draft)
+  /// Set when scheduled; a draft keeps it only after a demotion (see below).
+  publishAt         DateTime?  @map("publish_at") @db.Timestamptz(3)
+  /// When it last went live; kept while it is a draft again.
+  publishedAt       DateTime?  @map("published_at") @db.Timestamptz(3)
+  /// Set exactly for link posts: http or https, at most 2048 characters.
+  linkUrl           String?    @map("link_url")
+  /// Template rule: when the deletion of this tier left the post without
+  /// readers, it became a draft; restoring the tier publishes it again.
+  demotedWithTierId String?    @map("demoted_with_tier_id") @db.Uuid
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// In the trash since; the template undoes a deletion.
+  deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(3)
+
+  creator     Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// When the tier leaves the trash for good, only this column becomes null
+  /// (ON DELETE SET NULL ("demoted_with_tier_id"), migration beitraege).
+  demotedWith Tier?            @relation(fields: [demotedWithTierId, creatorId], references: [id, creatorId], onDelete: SetNull, onUpdate: Restrict)
+  accessRules PostAccessRule[]
+  media       PostMedia[]
+  pollOptions PollOption[]
+  pollVotes   PollVote[]
+  prices      Price[]
+
+  @@unique([creatorId, id])
+  @@index([creatorId, status, publishedAt])
+  @@index([demotedWithTierId, creatorId])
+  @@map("posts")
+}
+
+/// Who may read a post (V-1, I-4). Every setting is kept with its time
+/// (PRD section 5, «Regeln»): a rule never changes; a new setting adds new
+/// rules and marks the old ones as superseded.
+model PostAccessRule {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  creatorId     String       @map("creator_id") @db.Uuid
+  postId        String       @map("post_id") @db.Uuid
+  kind          PostAudience
+  /// From this moment on (I-4, «früherer Zugang für höhere Stufen»); null:
+  /// from the publication.
+  availableFrom DateTime?    @map("available_from") @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  supersededAt  DateTime?    @map("superseded_at") @db.Timestamptz(3)
+
+  creator Creator              @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post                 @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  tiers   PostAccessRuleTier[]
+
+  @@unique([creatorId, id])
+  @@index([postId, creatorId])
+  @@map("post_access_rules")
+}
+
+/// The tiers of a rule of kind `tiers`; only paid tiers (trigger). A tier
+/// that leaves the trash for good leaves the rule with it.
+model PostAccessRuleTier {
+  ruleId    String @map("rule_id") @db.Uuid
+  tierId    String @map("tier_id") @db.Uuid
+  creatorId String @map("creator_id") @db.Uuid
+
+  creator Creator        @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  rule    PostAccessRule @relation(fields: [ruleId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  tier    Tier           @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([ruleId, tierId])
+  @@index([tierId, creatorId])
+  @@index([creatorId])
+  @@map("post_access_rule_tiers")
+}
+
+/// An upload a post shows, in order. The upload's purpose matches the
+/// post's kind (trigger); each upload belongs to one post.
+model PostMedia {
+  postId    String   @map("post_id") @db.Uuid
+  mediaId   String   @map("media_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  position  Int
+  /// V-4: a locked file opens only with the post; an open one to everyone
+  /// who sees the post's card.
+  locked    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  media   Media   @relation(fields: [mediaId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([postId, mediaId])
+  @@unique([postId, position])
+  @@unique([mediaId])
+  @@index([creatorId])
+  @@map("post_media")
+}
+
+/// An answer of a poll post (I-1); only posts of kind poll (trigger).
+model PollOption {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  postId    String   @map("post_id") @db.Uuid
+  position  Int
+  /// 1 to 100 characters, one line, trimmed (check constraint).
+  label     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post       @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  votes   PollVote[]
+
+  @@unique([postId, position])
+  /// Target of the votes: an answer of this very post.
+  @@unique([id, postId, creatorId])
+  @@index([creatorId])
+  @@map("poll_options")
+}
+
+/// One vote per person and poll; a fan can change it.
+model PollVote {
+  postId    String   @map("post_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  optionId  String   @map("option_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post       @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  option  PollOption @relation(fields: [optionId, postId, creatorId], references: [id, postId, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  user    User       @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([postId, userId])
+  @@index([optionId])
+  @@index([userId])
+  @@index([creatorId])
+  @@map("poll_votes")
+}
+
+/// What a new post starts with (V-6, «Standardwerte je Seite»). No row: the
+/// template's defaults (everyone may read it; CHF 3 when sold on its own).
+model PostDefaults {
+  creatorId       String       @id @map("creator_id") @db.Uuid
+  audience        PostAudience @default(public)
+  /// «Auch einzeln kaufbar» (followers, members, tiers).
+  single          Boolean      @default(false)
+  /// The prices a post sold on its own starts with. A deleted template
+  /// sets only this column to null (migration beitraege).
+  priceTemplateId String?      @map("price_template_id") @db.Uuid
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator       Creator           @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  priceTemplate PriceTemplate?    @relation(fields: [priceTemplateId, creatorId], references: [id, creatorId], onDelete: SetNull, onUpdate: Restrict)
+  tiers         PostDefaultTier[]
+
+  @@map("post_defaults")
+}
+
+/// The tiers of the defaults when the audience is `tiers`; only paid tiers.
+model PostDefaultTier {
+  creatorId String @map("creator_id") @db.Uuid
+  tierId    String @map("tier_id") @db.Uuid
+
+  defaults PostDefaults @relation(fields: [creatorId], references: [creatorId], onDelete: Cascade, onUpdate: Restrict)
+  tier     Tier         @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([creatorId, tierId])
+  @@index([tierId, creatorId])
+  @@map("post_default_tiers")
+}
+
+/// A saved price for posts sold on their own (V-6, «Preisvorlagen»). A post
+/// takes a copy of its amounts; changing the template changes no post.
+model PriceTemplate {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  creatorId String    @map("creator_id") @db.Uuid
+  /// 1 to 40 characters, one line, trimmed (check constraint); unique per creator.
+  name      String
+  kind      PriceKind @default(fixed)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator  Creator               @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  amounts  PriceTemplateAmount[]
+  defaults PostDefaults[]
+
+  @@unique([creatorId, id])
+  @@unique([creatorId, name])
+  @@map("price_templates")
+}
+
+/// The amount of a price template in one currency.
+model PriceTemplateAmount {
+  templateId      String  @map("template_id") @db.Uuid
+  creatorId       String  @map("creator_id") @db.Uuid
+  currency        String  @db.Char(3)
+  /// Smallest unit of the currency, positive; the minimum of a flexible price.
+  amount          Int
+  /// Set exactly for flexible templates, at least the amount (check constraint).
+  suggestedAmount Int?    @map("suggested_amount")
+  /// The conversion suggestion as it was when saved (F-10).
+  converted       Boolean @default(false)
+
+  creator  Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  template PriceTemplate @relation(fields: [templateId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([templateId, currency])
+  @@index([creatorId])
+  @@map("price_template_amounts")
 }

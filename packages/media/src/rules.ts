@@ -7,7 +7,7 @@ import { z } from 'zod';
  * removed from pictures.
  */
 
-export const MEDIA_PURPOSES = ['avatar', 'cover', 'image', 'file'] as const;
+export const MEDIA_PURPOSES = ['avatar', 'cover', 'image', 'file', 'audio', 'video'] as const;
 export type MediaPurpose = (typeof MEDIA_PURPOSES)[number];
 
 /**
@@ -21,8 +21,10 @@ export function isPublicPurpose(purpose: MediaPurpose): boolean {
   return PUBLIC_PURPOSES.has(purpose);
 }
 
+const PICTURE_PURPOSES: ReadonlySet<MediaPurpose> = new Set(['avatar', 'cover', 'image']);
+
 export function isPicturePurpose(purpose: MediaPurpose): boolean {
-  return purpose !== 'file';
+  return PICTURE_PURPOSES.has(purpose);
 }
 
 /** Pictures, as in the prototype: «Dieses Format geht nicht. Nimm JPG, PNG oder WebP.» */
@@ -49,9 +51,22 @@ export const FILE_TYPES = [
   'image/tiff',
 ] as const;
 
+/** Audio of a post: the sound types of the file list. */
+export const AUDIO_TYPES = FILE_TYPES.filter((type) => type.startsWith('audio/'));
+
+/**
+ * Video of a post (I-1). Until the video service of section 16 (F-22) takes
+ * over, the file itself is kept and delivered; these containers have a
+ * recognisable signature.
+ */
+export const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'] as const;
+
 /** Types a purpose accepts, as found in the file itself. */
 export function acceptedTypes(purpose: MediaPurpose): readonly string[] {
-  return isPicturePurpose(purpose) ? PICTURE_TYPES : FILE_TYPES;
+  if (isPicturePurpose(purpose)) return PICTURE_TYPES;
+  if (purpose === 'audio') return AUDIO_TYPES;
+  if (purpose === 'video') return VIDEO_TYPES;
+  return FILE_TYPES;
 }
 
 export interface SizeLimits {
@@ -112,6 +127,8 @@ export const VARIANTS: Readonly<Record<MediaPurpose, readonly VariantSpec[]>> = 
     { name: 'blur-3', fit: 'blur', size: BLUR_SIZE, strength: 3 },
   ],
   file: [],
+  audio: [],
+  video: [],
 };
 
 /**

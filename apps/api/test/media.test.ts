@@ -282,8 +282,18 @@ describe('starting an upload', () => {
       byteSize: test.config.media.fileMaxBytes + 1,
     });
     expect(file.statusCode).toBe(413);
+    // Video and audio of posts (section 8) have the limit of files.
+    for (const [purpose, contentType] of [
+      ['video', 'video/mp4'],
+      ['audio', 'audio/mpeg'],
+    ] as const) {
+      const fits = { purpose, contentType, byteSize: test.config.media.fileMaxBytes };
+      expect((await startUpload(a.owner, a.creatorId, fits)).statusCode, purpose).toBe(201);
+      const above = { ...fits, byteSize: fits.byteSize + 1 };
+      expect((await startUpload(a.owner, a.creatorId, above)).statusCode, purpose).toBe(413);
+    }
     for (const invalid of [
-      { purpose: 'video', contentType: 'video/mp4', byteSize: 10 },
+      { purpose: 'podcast', contentType: 'audio/mpeg', byteSize: 10 },
       { purpose: 'image', contentType: 'image/jpeg', byteSize: 0 },
       { purpose: 'image', contentType: 'image/jpeg', byteSize: 1.5 },
       { purpose: 'image', fileName: '   ', contentType: 'image/jpeg', byteSize: 10 },

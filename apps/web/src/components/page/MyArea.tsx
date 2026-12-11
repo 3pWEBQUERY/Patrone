@@ -17,7 +17,7 @@ import {
   type TipSetId,
 } from '@aera/domain';
 import { Button, EmptyState, Icon, IconButton, Spinner, ToastProvider, useToast } from '@aera/ui';
-import { useLocale, useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import {
   useCallback,
   useEffect,
@@ -43,11 +43,21 @@ import {
   pageHost,
   sectionAnchor,
   type PageEditorView,
+  type PostPageView,
   type PublicPageView,
 } from './model';
 import { ProductCard, TierCard } from './OfferCards';
 import { ProductDialog, TierDialog } from './OfferDialogs';
 import { priceText, type ProductBody, type TierBody } from './offers';
+import { EditorPosts } from './PostCards';
+import {
+  BulkDialog,
+  PostDialog,
+  type BulkBody,
+  type PostDefaultsBody,
+  type TemplateActions,
+} from './PostDialog';
+import type { PostBodyToSave } from './posts';
 import { useMediaChecks } from './useMediaChecks';
 import { usePagePictures, usePictureProblem } from './usePagePictures';
 import page from './Page.module.css';
@@ -66,7 +76,7 @@ export type OfferKind = 'tier' | 'product';
 const OFFER_PATHS: Record<OfferKind, string> = { tier: 'tiers', product: 'products' };
 const OFFER_SECTIONS = { tier: 'membership', product: 'shop' } as const;
 
-/** What the offer routes change on the page; typed texts stay as they are on screen. */
+/** What the offer and post routes change on the page; typed texts stay as they are on screen. */
 function withOffers(current: PageEditorView, server: PageEditorView): PageEditorView {
   return {
     ...current,
@@ -74,10 +84,16 @@ function withOffers(current: PageEditorView, server: PageEditorView): PageEditor
     currency: server.currency,
     tiers: server.tiers,
     products: server.products,
+    posts: server.posts,
+    postDefaults: server.postDefaults,
+    priceTemplates: server.priceTemplates,
     tips: server.tips,
     rates: server.rates,
   };
 }
+
+/** What a dialog of «Mein Bereich» edits: an offer, a post, or several posts at once. */
+type DialogKind = OfferKind | 'post' | 'bulk';
 type PageChange = Partial<{
   name: string;
   tagline: string;
@@ -108,6 +124,8 @@ export function MyArea(props: MyAreaProps) {
 function Editor({ initial, csrfToken }: MyAreaProps) {
   const t = useTranslations('page');
   const offerT = useTranslations('offers');
+  const postT = useTranslations('posts');
+  const format = useFormatter();
   const toast = useToast();
   const general = useGeneralError();
   const [view, setView] = useState(initial);
@@ -209,16 +227,47 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
     flushText();
     setLoadingFan(true);
     await queue.current;
-    const result = await callApi<PublicPageView>(`/v1/pages/${view.address}`);
+    // Template: the fan view starts as someone who is not a member.
+    const result = await fanAs('guest');
     setLoadingFan(false);
-    if (!result.ok) {
-      toast.show(general(result.code));
-      return;
-    }
-    setFan(result.data);
+    if (result === null) return;
+    setViewer('guest');
+    setShownAs('guest');
+    setFan(result);
     setMode('fan');
     window.scrollTo(0, 0);
     toast.announce(t('modeFanAnnounce'));
+  }
+
+  // «Ansehen als» (V-5): a guest, or a member of one of the tiers. The choice
+  // shows at once; the view it belongs to changes only with the server's answer.
+  const [viewer, setViewer] = useState('guest');
+  const [shownAs, setShownAs] = useState('guest');
+  const lastViewer = useRef(0);
+
+  async function fanAs(as: string): Promise<PublicPageView | null> {
+    const query = new URLSearchParams({ as });
+    const result = await callApi<PublicPageView>(
+      `/v1/pages/${encodeURIComponent(view.address)}?${query.toString()}`,
+    );
+    if (result.ok) return result.data;
+    toast.show(general(result.code));
+    return null;
+  }
+
+  async function viewAs(next: string) {
+    setViewer(next);
+    // Only the latest choice counts when the answers cross.
+    const call = ++lastViewer.current;
+    const result = await fanAs(next);
+    if (call !== lastViewer.current) return;
+    if (result === null) {
+      setViewer(shownAs);
+      return;
+    }
+    setShownAs(next);
+    setFan(result);
+    toast.announce(next === 'guest' ? postT('viewGuestAnnounce') : postT('viewMemberAnnounce'));
   }
 
   useLayoutEffect(() => {
@@ -344,19 +393,58 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
   }
 
   // ── Tiers and products (PRD E-1 to E-6) ───────────────────────────────
-  const [dialog, setDialog] = useState<{ kind: OfferKind; id: string | null } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: DialogKind; id: string | null } | null>(null);
   /** Told once the dialog has closed: the toast would sit behind it. */
-  const afterDialog = useRef<{ message: string; section: PageSection } | null>(null);
+  const afterDialog = useRef<{
+    message: string;
+    section: PageSection;
+    focus?: readonly string[];
+  } | null>(null);
   const creatorBase = `/v1/creators/${creatorId}`;
 
-  function openOffer(kind: OfferKind, id: string | null) {
+  function openDialog(kind: DialogKind, id: string | null) {
     flushText();
     setDialog({ kind, id });
   }
 
+  /** How many posts are on screen: the routes answer with the first ones only. */
+  const shownPosts = useRef(view.posts.posts.length);
+  useEffect(() => {
+    shownPosts.current = view.posts.posts.length;
+  });
+
   function showOffers(server: PageEditorView) {
+    const wanted = shownPosts.current;
     flip.capture();
     setView((current) => withOffers(current, server));
+    if (wanted > server.posts.posts.length && server.posts.next !== null) {
+      void topUp(server.posts, wanted);
+    }
+  }
+
+  /** Loads again the posts that were on screen beyond the first ones. */
+  async function topUp(first: PostPageView, wanted: number) {
+    let posts = [...first.posts];
+    let next = first.next;
+    while (next !== null && posts.length < wanted) {
+      const more = await postsAfter(next);
+      if (more === null) break;
+      posts = [
+        ...posts,
+        ...more.posts.filter((post) => !posts.some((entry) => entry.id === post.id)),
+      ];
+      next = more.next;
+    }
+    // A later answer of the server wins.
+    setView((current) =>
+      current.posts === first ? { ...current, posts: { posts, next } } : current,
+    );
+  }
+
+  async function postsAfter(cursor: string): Promise<PostPageView | null> {
+    const query = new URLSearchParams({ cursor });
+    const result = await callApi<PostPageView>(`${creatorBase}/posts?${query.toString()}`);
+    return result.ok ? result.data : null;
   }
 
   /** Saves a tier or product from its dialog; null once saved, else the API's code. */
@@ -394,18 +482,34 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
     const after = afterDialog.current;
     afterDialog.current = null;
     if (after === null) return;
+    if (after.focus !== undefined) focusNext.current = after.focus;
     setFlash(after.section);
     toast.show(after.message);
   }
 
   async function deleteOffer(kind: OfferKind, id: string) {
     const path = `${creatorBase}/${OFFER_PATHS[kind]}/${id}`;
-    const result = await send(path, 'DELETE');
-    if (!result.ok) return;
+    // A tier answers with the posts it left without readers: they are drafts again.
+    const result = await request<PageEditorView | { page: PageEditorView; demotedPosts: number }>(
+      path,
+      'DELETE',
+    );
+    if (!result.ok) {
+      toast.show(general(result.code));
+      return;
+    }
+    const { page: server, demotedPosts } =
+      'demotedPosts' in result.data ? result.data : { page: result.data, demotedPosts: 0 };
     // The card with the dialog's button is gone; the focus goes to adding one.
     focusNext.current = [`[data-create="${kind}"]`, '[data-name]'];
-    showOffers(result.data);
-    toast.show(offerT(kind === 'tier' ? 'tierDeleted' : 'productDeleted'), {
+    showOffers(server);
+    const message =
+      kind === 'product'
+        ? offerT('productDeleted')
+        : demotedPosts > 0
+          ? postT('tierDeletedDemoted', { count: demotedPosts })
+          : offerT('tierDeleted');
+    toast.show(message, {
       undo: () =>
         void request<PageEditorView>(`${path}/restore`, 'POST').then((restored) => {
           if (restored.ok) showOffers(restored.data);
@@ -437,6 +541,181 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
       })),
   );
 
+  // ── Posts (PRD I-1, I-2, V-1 to V-6) ─────────────────────────────────
+  const [selection, setSelection] = useState<ReadonlySet<string> | null>(null);
+  const [bulkIds, setBulkIds] = useState<readonly string[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  /** Saves a post from its dialog, and the defaults if asked; null once saved. */
+  async function savePost(
+    id: string | null,
+    body: PostBodyToSave,
+    defaults: PostDefaultsBody | null,
+  ): Promise<string | null> {
+    const path = `${creatorBase}/posts`;
+    const result =
+      id === null
+        ? await request<{ id: string; page: PageEditorView }>(path, 'POST', body).then((created) =>
+            created.ok ? { ...created, data: created.data.page } : created,
+          )
+        : await request<PageEditorView>(`${path}/${id}`, 'PUT', body);
+    if (!result.ok) return result.code;
+    showOffers(result.data);
+    let message = postT('draftSaved');
+    if (body.status === 'published') message = postT('published');
+    if (body.status === 'scheduled' && body.publishAt !== null) {
+      message = postT('scheduled', {
+        date: format.dateTime(new Date(body.publishAt), { dateStyle: 'long', timeStyle: 'short' }),
+      });
+    }
+    // The post is saved either way; a refused default is only told.
+    if (defaults !== null) {
+      const saved = await request<PageEditorView>(`${creatorBase}/post-defaults`, 'PUT', defaults);
+      if (saved.ok) showTemplates(saved.data);
+      else message = `${message} ${general(saved.code)}`;
+    }
+    afterDialog.current = { message, section: 'posts' };
+    return null;
+  }
+
+  function showTemplates(server: PageEditorView) {
+    setView((current) => ({
+      ...current,
+      postDefaults: server.postDefaults,
+      priceTemplates: server.priceTemplates,
+    }));
+  }
+
+  const templateActions: TemplateActions = {
+    save: async (body) => {
+      const result = await request<{ id: string; page: PageEditorView }>(
+        `${creatorBase}/price-templates`,
+        'POST',
+        body,
+      );
+      if (!result.ok) return { ok: false, code: result.code };
+      showTemplates(result.data.page);
+      return { ok: true, id: result.data.id };
+    },
+    remove: async (id) => {
+      const result = await request<PageEditorView>(
+        `${creatorBase}/price-templates/${id}`,
+        'DELETE',
+      );
+      if (!result.ok) return result.code;
+      showTemplates(result.data);
+      return null;
+    },
+  };
+
+  async function deletePost(id: string) {
+    const path = `${creatorBase}/posts/${id}`;
+    const result = await send(path, 'DELETE');
+    if (!result.ok) return;
+    focusNext.current = ['[data-create="post"]', '[data-selecting="on"]', '[data-name]'];
+    showOffers(result.data);
+    toast.show(postT('deleted'), {
+      undo: () =>
+        void request<PageEditorView>(`${path}/restore`, 'POST').then((restored) => {
+          if (restored.ok) showOffers(restored.data);
+          else toast.show(general(restored.code));
+        }),
+    });
+  }
+
+  async function loadMore() {
+    const cursor = view.posts.next;
+    if (cursor === null || loadingMore) return;
+    setLoadingMore(true);
+    const more = await postsAfter(cursor);
+    setLoadingMore(false);
+    if (more === null) {
+      toast.show(general('unknown'));
+      return;
+    }
+    const first = more.posts[0];
+    setView((current) =>
+      current.posts.next !== cursor
+        ? current
+        : {
+            ...current,
+            posts: {
+              posts: [
+                ...current.posts.posts,
+                ...more.posts.filter(
+                  (post) => !current.posts.posts.some((entry) => entry.id === post.id),
+                ),
+              ],
+              next: more.next,
+            },
+          },
+    );
+    // The first new post takes the focus; «Mehr laden» may be gone.
+    if (first !== undefined) focusNext.current = [`[data-post="${first.id}"] button`];
+  }
+
+  function selecting(on: boolean) {
+    setSelection(on ? new Set() : null);
+    focusNext.current = on
+      ? ['[data-post] input[type="checkbox"]', '[data-selecting="off"]']
+      : ['[data-selecting="on"]'];
+  }
+
+  function select(id: string, on: boolean) {
+    setSelection((current) => {
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  function openBulk() {
+    if (selection === null) return;
+    setBulkIds(view.posts.posts.filter((post) => selection.has(post.id)).map((post) => post.id));
+    openDialog('bulk', null);
+  }
+
+  async function saveBulk(body: BulkBody): Promise<string | null> {
+    const result = await request<PageEditorView>(`${creatorBase}/posts/bulk`, 'PUT', {
+      postIds: bulkIds,
+      ...body,
+    });
+    if (!result.ok) return result.code;
+    showOffers(result.data);
+    setSelection(null);
+    afterDialog.current = {
+      message: postT('bulkSaved', { count: bulkIds.length }),
+      section: 'posts',
+      focus: ['[data-selecting="on"]'],
+    };
+    return null;
+  }
+
+  // The worker checks the uploads of posts; the cards say so until it is done.
+  useMediaChecks(
+    creatorId,
+    view.posts.posts.flatMap((post) =>
+      post.media
+        .filter((media) => media.status === 'processing' || media.status === 'awaiting_upload')
+        .map((media) => media.id),
+    ),
+    (id, status) =>
+      setView((current) => ({
+        ...current,
+        posts: {
+          ...current.posts,
+          posts: current.posts.posts.map((post) => ({
+            ...post,
+            media: post.media.map((media) => (media.id === id ? { ...media, status } : media)),
+          })),
+        },
+      })),
+  );
+
+  const editedPost = view.posts.posts.find(
+    (post) => dialog?.kind === 'post' && post.id === dialog.id,
+  );
   const editedTier = view.tiers.find((tier) => dialog?.kind === 'tier' && tier.id === dialog.id);
   const editedProduct = view.products.find(
     (product) => dialog?.kind === 'product' && product.id === dialog.id,
@@ -463,18 +742,29 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
       <CreatorBar
         mode={loadingFan ? 'fan' : mode}
         onMode={(next) => void changeMode(next)}
-        onCreate={(kind) => openOffer(kind, null)}
+        onCreate={(kind) => openDialog(kind, null)}
         saved={saved}
       />
       {mode === 'fan' && (
         <div className={styles.fanbar} ref={fanbar}>
           <span>{t('fanbar')}</span>
+          <label>
+            {postT('viewAs')}
+            <select value={viewer} onChange={(event) => void viewAs(event.target.value)}>
+              <option value="guest">{postT('viewGuest')}</option>
+              {view.tiers.map((tier) => (
+                <option key={tier.id} value={tier.id}>
+                  {postT('viewMember', { name: tier.name })}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       )}
       <main id="main">
         <div className={styles.work} aria-busy={loadingFan || undefined}>
           {mode === 'fan' && fan !== null ? (
-            <FanPage page={fan} top={sheetBar(false)} />
+            <FanPage page={fan} top={sheetBar(false)} as={shownAs} />
           ) : (
             <article className={page.sheet} aria-label={t('sheetLabel')}>
               {sheetBar(true)}
@@ -579,7 +869,22 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
                     }}
                     onAboutLeave={flushText}
                     onTipSet={chooseTipSet}
-                    onOffer={openOffer}
+                    onOffer={openDialog}
+                    posts={
+                      <EditorPosts
+                        posts={view.posts}
+                        main={view.currency}
+                        tierNames={new Map(view.tiers.map((tier) => [tier.id, tier.name]))}
+                        selection={selection}
+                        loadingMore={loadingMore}
+                        onWrite={() => openDialog('post', null)}
+                        onEdit={(id) => openDialog('post', id)}
+                        onSelecting={selecting}
+                        onSelect={select}
+                        onBulk={openBulk}
+                        onMore={() => void loadMore()}
+                      />
+                    }
                   />
                 </section>
               ))}
@@ -597,6 +902,23 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
           onDelete={() => deleteEdited('tier')}
           onClosed={dialogClosed}
         />
+      )}
+      {dialog?.kind === 'post' && (
+        <PostDialog
+          key={dialog.id ?? 'new'}
+          post={editedPost ?? null}
+          view={view}
+          csrfToken={csrfToken}
+          onSave={(body, defaults) => savePost(dialog.id, body, defaults)}
+          templates={templateActions}
+          onDelete={() => {
+            if (dialog.id !== null) void deletePost(dialog.id);
+          }}
+          onClosed={dialogClosed}
+        />
+      )}
+      {dialog?.kind === 'bulk' && (
+        <BulkDialog count={bulkIds.length} view={view} onSave={saveBulk} onClosed={dialogClosed} />
       )}
       {dialog?.kind === 'product' && (
         <ProductDialog
@@ -623,6 +945,7 @@ function SectionBody({
   onAboutLeave,
   onTipSet,
   onOffer,
+  posts,
 }: {
   section: PageSection;
   view: PageEditorView;
@@ -632,6 +955,8 @@ function SectionBody({
   onTipSet: (id: TipSetId) => void;
   /** Opens the dialog of a tier or product; null for a new one. */
   onOffer: (kind: OfferKind, id: string | null) => void;
+  /** The section «Beiträge» with its cards. */
+  posts: ReactNode;
 }) {
   const t = useTranslations('page');
   const offers = useTranslations('offers');
@@ -692,14 +1017,7 @@ function SectionBody({
         </div>
       );
     case 'posts':
-      return (
-        <EmptyState
-          title={t('empty.postsTitle')}
-          action={<Later icon="plus">{t('empty.postsAction')}</Later>}
-        >
-          {t('empty.postsText')}
-        </EmptyState>
-      );
+      return posts;
     case 'shop':
       if (view.products.length === 0) {
         return (
@@ -779,15 +1097,6 @@ function SectionBody({
       // Neither can be put on the page before its stage (F-03); the API refuses them.
       return null;
   }
-}
-
-/** A button whose feature comes with a later section of the build plan (posts: 8). */
-function Later({ icon, children }: { icon: 'plus' | 'pen'; children: ReactNode }) {
-  return (
-    <Button variant="line" size="small" icon={icon} disabled>
-      {children}
-    </Button>
-  );
 }
 
 function AddSections({

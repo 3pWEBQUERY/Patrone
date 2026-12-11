@@ -19,7 +19,7 @@ import {
   tipSetAmounts,
   type AreaChoices,
 } from '@aera/domain';
-import { viewerFor } from '../access/access-control.js';
+import { viewerFor, type PreviewAs } from '../access/access-control.js';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 import {
@@ -30,7 +30,9 @@ import {
   notFound,
   publicView,
   TIP_SET_IDS,
+  type LoadedPage,
 } from '../page-view.js';
+import { cursorQuery, decodeCursor, fanPosts, fanPostsView, type FanContext } from '../posts.js';
 
 /**
  * The page of a creator (PRD S-1, S-3, MB-1, MB-2, MB-7, V-5) as «Mein
@@ -41,7 +43,9 @@ import {
  *   and keeps its content; adding one switches it on (template).
  * - Anyone asks for a page by its address and gets what fans may see. A
  *   draft is there for its team only (S-1); until publishing exists
- *   (section 11) every page is a draft.
+ *   (section 11) every page is a draft. The team sees it as a guest or as a
+ *   member of one tier (template: «Ansehen als»), through the one access
+ *   check.
  *
  * The age of the creator plays no part here: only the inbox is closed under
  * 18, and the inbox is not a section of the page.
@@ -50,10 +54,13 @@ import {
 export interface PageRouteDeps {
   config: ApiConfig;
   db: Database;
+  now: () => Date;
 }
 
 const creatorParams = z.object({ creatorId: z.string() });
 const addressParams = z.object({ address: z.string().max(100) });
+/** «Ansehen als»: `guest`, or the id of a tier; without it, as the viewer is. */
+const asQuery = z.object({ as: z.string().max(100).optional() });
 
 const pageBody = z
   .object({
@@ -76,7 +83,7 @@ const tipsBody = z.object({ tipSet: z.enum(TIP_SET_IDS) });
 const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
 
 export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps) => {
-  const { config, db } = deps;
+  const { config, db, now } = deps;
   const team = { auth: 'signed_in', tenancy: { kind: 'creator' } } as const;
 
   /** The creator's data, for its team only; anyone else finds nothing. */
@@ -266,6 +273,49 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
 
   // ── The page as fans see it ─────────────────────────────────────────────
 
+  /**
+   * The page at an address for this viewer: its team only while it is a
+   * draft (until section 11 every page is one); anyone else finds nothing.
+   */
+  async function pageAt(request: FastifyRequest, address: string) {
+    const creatorId = await db.pages.creatorAt(address.toLowerCase());
+    if (creatorId === null) throw notFound();
+    const role = await app.access.actsFor(viewerFor(request.viewer), creatorId);
+    if (role === null) throw notFound();
+    const tenant = db.forCreator(creatorId);
+    return { tenant, loaded: await loadPage(tenant, config.currencies) };
+  }
+
+  /** Who the posts are shown to: the viewer, or the team's preview. */
+  function fanContext(
+    request: FastifyRequest,
+    tenant: TenantDb,
+    loaded: LoadedPage,
+    as: string | undefined,
+  ): FanContext {
+    const viewer = viewerFor(request.viewer);
+    let preview: PreviewAs | null = null;
+    if (as === 'guest') preview = { kind: 'guest' };
+    else if (as !== undefined) {
+      if (!loaded.offers.tiers.some((tier) => tier.id === as)) {
+        throw unprocessable('preview_unknown', 'Choose a guest or one of the tiers');
+      }
+      preview = { kind: 'member', tierId: as };
+    }
+    const { creatorId } = tenant;
+    return {
+      tenant,
+      decide:
+        preview === null
+          ? (ids) => app.access.canAccessMany(viewer, creatorId, 'post', ids)
+          : (ids) => app.access.previewMany(viewer, preview, creatorId, 'post', ids),
+      tiers: loaded.offers.tiers,
+      currencies: config.currencies,
+      voterId: preview === null && viewer.kind === 'user' ? viewer.userId : null,
+      now: now(),
+    };
+  }
+
   app.get(
     '/v1/pages/:address',
     {
@@ -274,20 +324,37 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         tags: ['Seite'],
         summary: 'A page by its address, as fans see it; a draft for its team only',
         params: addressParams,
+        querystring: asQuery,
         response: { 200: publicView },
       },
     },
     async (request, reply) => {
-      const creatorId = await db.pages.creatorAt(request.params.address.toLowerCase());
-      if (creatorId === null) throw notFound();
-      // Every page is a draft until publishing exists (section 11): only its
-      // team sees it, everyone else finds nothing.
-      const role = await app.access.actsFor(viewerFor(request.viewer), creatorId);
-      if (role === null) throw notFound();
-      const tenant = db.forCreator(creatorId);
-      const loaded = await loadPage(tenant, config.currencies);
+      const { tenant, loaded } = await pageAt(request, request.params.address);
+      const posts = await fanPosts(fanContext(request, tenant, loaded, request.query.as), null);
       reply.header('cache-control', 'private, no-store');
-      return fanViewOf(tenant.creatorId, loaded);
+      return fanViewOf(tenant.creatorId, loaded, posts);
+    },
+  );
+
+  app.get(
+    '/v1/pages/:address/posts',
+    {
+      config: { auth: 'public', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Seite'],
+        summary: 'More posts of a page, after the cursor of the page before',
+        params: addressParams,
+        querystring: asQuery.extend(cursorQuery.shape),
+        response: { 200: fanPostsView },
+      },
+    },
+    async (request, reply) => {
+      const { cursor, as } = request.query;
+      const { tenant, loaded } = await pageAt(request, request.params.address);
+      const after = cursor === undefined ? null : decodeCursor(cursor);
+      const posts = await fanPosts(fanContext(request, tenant, loaded, as), after);
+      reply.header('cache-control', 'private, no-store');
+      return posts;
     },
   );
 };

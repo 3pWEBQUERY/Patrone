@@ -85,3 +85,15 @@ export function pageOrigin(address: string): string {
   url.hostname = `${address}.${url.hostname}`;
   return url.origin;
 }
+
+/** Opens a page as in {@link openPage} and goes to «Mein Bereich». */
+export async function openMyArea(
+  page: Page,
+  label: string,
+  options: PageOptions = {},
+): Promise<Creator> {
+  const creator = await openPage(page, label, options);
+  await page.goto('/mein-bereich');
+  await expect(page.getByRole('textbox', { name: 'Name deiner Seite' })).toHaveText(creator.name);
+  return creator;
+}

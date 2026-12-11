@@ -1,5 +1,11 @@
 import { buildJournal, money } from '@aera/domain';
-import { postJournal, type Database, type PrismaClient } from '@aera/db';
+import {
+  postJournal,
+  setPostMedia,
+  setPostRules,
+  type Database,
+  type PrismaClient,
+} from '@aera/db';
 import { hashToken, newToken } from '../../src/auth/tokens.js';
 
 /**
@@ -39,6 +45,19 @@ export interface World {
     readonly productFileId: string;
     readonly productFileName: string;
     readonly licenseKey: string;
+    /** A post for members with a locked text and A's protected picture. */
+    readonly membersPostId: string;
+    readonly membersPostTitle: string;
+    readonly membersPostFree: string;
+    readonly membersPostLocked: string;
+    /** A public poll, live, with an answer A's fan chose. */
+    readonly pollPostId: string;
+    readonly pollTitle: string;
+    readonly pollOptionId: string;
+    readonly pollOptionLabel: string;
+    /** A saved price for posts. */
+    readonly priceTemplateId: string;
+    readonly priceTemplateName: string;
     /** A sign-in link A's owner asked for and has not used; a secret, not a marker. */
     readonly pendingLinkToken: string;
     /** A's profile picture: public by design, so not a marker. */
@@ -215,6 +234,57 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     data: { creatorId: creatorA.id, productId: product.id, value: 'GEHEIM-LIZENZ-A-7731' },
   });
 
+  // Posts: one for members with a locked text and picture, one public poll.
+  const published = { status: 'published' as const, publishedAt: new Date('2026-12-05T10:00:00Z') };
+  const membersPost = await tenantA.post.create({
+    data: {
+      creatorId: creatorA.id,
+      kind: 'image',
+      title: 'Geheimer-Mitglieder-Beitrag-A',
+      freeBody: 'Frei-lesbarer-Anriss-von-A',
+      lockedBody: 'Gesperrter-Geheimtext-von-A',
+      ...published,
+    },
+  });
+  await setPostRules(
+    tenantA,
+    creatorA.id,
+    membersPost.id,
+    [{ kind: 'members', tierIds: [], availableFrom: null }],
+    now,
+  );
+  await setPostMedia(tenantA, creatorA.id, membersPost.id, [{ mediaId: media.id, locked: true }]);
+  const pollPost = await tenantA.post.create({
+    data: {
+      creatorId: creatorA.id,
+      kind: 'poll',
+      title: 'Geheime-Umfrage-von-A',
+      ...published,
+    },
+  });
+  await setPostRules(
+    tenantA,
+    creatorA.id,
+    pollPost.id,
+    [{ kind: 'public', tierIds: [], availableFrom: null }],
+    now,
+  );
+  const pollOption = await tenantA.pollOption.create({
+    data: { creatorId: creatorA.id, postId: pollPost.id, position: 0, label: 'Geheime-Antwort-A' },
+  });
+  await tenantA.pollOption.create({
+    data: { creatorId: creatorA.id, postId: pollPost.id, position: 1, label: 'Zweite Antwort' },
+  });
+  await tenantA.pollVote.create({
+    data: { creatorId: creatorA.id, postId: pollPost.id, userId: fanA.id, optionId: pollOption.id },
+  });
+  const template = await tenantA.priceTemplate.create({
+    data: { creatorId: creatorA.id, name: 'Geheime-Preisvorlage-A' },
+  });
+  await tenantA.priceTemplateAmount.create({
+    data: { templateId: template.id, creatorId: creatorA.id, currency: 'CHF', amount: 300 },
+  });
+
   const ownerB = await client.user.create({ data: { email: 'inhaber-b@example.test' } });
   const { creatorId: creatorBId } = await db.onboarding.openCreator({
     userId: ownerB.id,
@@ -256,6 +326,16 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     productFileId: productFile.id,
     productFileName: productFile.fileName,
     licenseKey: licenseKey.value,
+    membersPostId: membersPost.id,
+    membersPostTitle: membersPost.title,
+    membersPostFree: membersPost.freeBody,
+    membersPostLocked: membersPost.lockedBody,
+    pollPostId: pollPost.id,
+    pollTitle: pollPost.title,
+    pollOptionId: pollOption.id,
+    pollOptionLabel: pollOption.label,
+    priceTemplateId: template.id,
+    priceTemplateName: template.name,
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

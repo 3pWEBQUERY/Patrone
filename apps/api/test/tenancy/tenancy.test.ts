@@ -62,7 +62,8 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(27);
+    expect(world.markers).toHaveLength(37);
+    expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.product.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.ledgerEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
@@ -150,6 +151,49 @@ describe('tenant matrix (criterion 15)', () => {
     expect(theme.accentColor).toBe('#6b4a7a');
     expect(await client.pageSection.count({ where: { creatorId: world.a.creatorId } })).toBe(0);
     expect(await client.tipSettings.count({ where: { creatorId: world.a.creatorId } })).toBe(0);
+  });
+
+  it('left A’s posts, answers, defaults and price templates as they were after all probes', async () => {
+    const creatorId = world.a.creatorId;
+    const posts = await client.post.findMany({
+      where: { creatorId },
+      orderBy: { title: 'asc' },
+      select: { id: true, title: true, status: true, deletedAt: true, lockedBody: true },
+    });
+    expect(posts).toEqual([
+      {
+        id: world.a.pollPostId,
+        title: world.a.pollTitle,
+        status: 'published',
+        deletedAt: null,
+        lockedBody: '',
+      },
+      {
+        id: world.a.membersPostId,
+        title: world.a.membersPostTitle,
+        status: 'published',
+        deletedAt: null,
+        lockedBody: world.a.membersPostLocked,
+      },
+    ]);
+    const rules = await client.postAccessRule.findMany({
+      where: { creatorId },
+      select: { postId: true, kind: true, supersededAt: true },
+      orderBy: { kind: 'asc' },
+    });
+    expect(rules).toEqual([
+      { postId: world.a.pollPostId, kind: 'public', supersededAt: null },
+      { postId: world.a.membersPostId, kind: 'members', supersededAt: null },
+    ]);
+    expect(await client.postMedia.findMany({ select: { postId: true, mediaId: true } })).toEqual([
+      { postId: world.a.membersPostId, mediaId: world.a.mediaId },
+    ]);
+    expect(await client.pollVote.count()).toBe(1);
+    expect(await client.price.count({ where: { postId: { not: null } } })).toBe(0);
+    expect(await client.postDefaults.count()).toBe(0);
+    expect(await client.priceTemplate.findMany({ select: { id: true, name: true } })).toEqual([
+      { id: world.a.priceTemplateId, name: world.a.priceTemplateName },
+    ]);
   });
 
   it('left creator A signed in and A’s link unused after all probes', async () => {

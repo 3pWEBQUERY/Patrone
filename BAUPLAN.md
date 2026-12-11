@@ -348,7 +348,10 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Regel «letzte Stufe gelöscht».
   - Mandantenmatrix; Ende-zu-Ende; axe; Fotos.
 - **Hängt ab von:** 4, 7; F-06.
-- **Stand:** offen
+- **Stand:** erledigt am 11.12.2026, Bericht `docs/berichte/08-beitraege.md`.
+  - **Neu dazugekommen:** die Tabellen `posts`, `post_access_rules` mit `post_access_rule_tiers` (nur ergänzt, Trigger AE016), `post_media`, `poll_options`, `poll_votes`, `post_defaults` mit `post_default_tiers` und `price_templates` mit `price_template_amounts`; `prices.post_id`; die Zwecke Audio und Video in `media`; die Routen unter `/v1/creators/:creatorId/posts`, `post-defaults` und `price-templates` sowie `/v1/pages/:address/posts`; `canAccessMany` und `previewMany`; der Cron-Job `publish-scheduled`; «Mehrere ändern» in «Mein Bereich» (V-6).
+  - **Anders als geplant:** Eine Paywall-Marke je Beitrag statt mehrerer, bis F-42 beantwortet ist. Statt `media_assets` und `polls` nutzen Beiträge `media` aus Abschnitt 4 über `post_media`, und Umfragen sind `poll_options` mit `poll_votes`. «Ansehen als» (Nicht-Mitglied und je Stufe) ist schon hier gebaut, weil es ohne gesperrte Beiträge nichts zu zeigen gab.
+  - **Offen daraus:** F-42 (mehrere Marken), F-43 (Bildbeschreibung), F-36 (Dateitypen). Studio «Inhalte» mit Abschnitt 12.
 
 ### 9. Vorschau hinter Milchglas
 - **Ziel:** Gesperrtes macht neugierig, ohne dass der Server es ausliefert.
@@ -367,6 +370,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Suchmaschinen:** sehen nur den Anriss, ausgezeichnet als kostenpflichtig (M-11).
   - **Screenreader:** erhalten «gesperrter Inhalt» mit Preis und Aktion.
   - **Editor:** Ansicht «als Nicht-Mitglied», «als Follower» und «als Stufe X».
+  - **Aus Abschnitt 8:** «Ansehen als» mit Nicht-Mitglied und je Stufe, das Milchglas mit Platzhalterzeilen und der Weg hinein sind gebaut; der Server liefert für Nicht-Berechtigte nur den freien Teil, die Länge des Rests, die offenen Dateien und die Zahl der gesperrten. Hier kommen dazu: Vorschaubilder gesperrter Bilder, Standbild und Dauer, die Einstellungen des Milchglases und der Test der Rohantwort über alle Arten.
 - **Tests:**
   - Die API-Antwort für Nicht-Berechtigte enthält keinen gesperrten Text und keine Original-URL. Das wird für alle Typen über die Rohantwort geprüft.
   - Ein Beitrag mit Einzelpreis bleibt ohne Kauf gesperrt.
@@ -418,6 +422,9 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - `GET /v1/pages/:adresse` und die Seite unter der Subdomain zeigen eine veröffentlichte Seite allen; nur ein Entwurf bleibt beim Team.
     - `noindex` gilt dann nur noch für Entwürfe.
     - Der Status in der Kopfleiste folgt dem Stand der Seite.
+  - **Aus Abschnitt 8:**
+    - Der Resolver der Beiträge (`postBatchResolvers` in `apps/api/src/posts.ts`) lässt bis hier nur das Team und dessen Vorschau zu. Mit dem Veröffentlichen prüft er den Stand der Seite und gibt veröffentlichte Beiträge nach ihren Regeln frei.
+    - Offene Dateien eines Beitrags (V-4) sieht dann jeder, der den Beitrag sieht (`postMediaHolders`); gesperrte nur, wem der Beitrag offen ist.
   - **Der Punkt «Auszahlung einrichten»:** Er wird mit Abschnitt 18 bedienbar. Bis dahin lassen sich nur Seiten ohne bezahlte Angebote von volljährigen Creatorn veröffentlichen, und die Seite sagt das so.
 - **Tests:**
   - Logik der Checkliste als Tabelle (minderjährig, mit und ohne Bezahltes, ohne Beiträge).
@@ -743,7 +750,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Dienste web, api, worker und cron; Postgres, Redis, Bucket je Umgebung.
   - Variablen je Umgebung.
   - Migrationen vor dem Start, mit einem eigenen Datenbank-Benutzer. Die Dienste verbinden sich mit einem Benutzer, dem die Tabellen nicht gehören und der Trigger nicht abschalten kann; zu prüfen ist zusätzlich Row Level Security.
-  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan: `trash`, `uploads` und `sign-in-records` je einmal täglich; dazu `onboarding-report` (wertet die letzten 30 Tage aus; den Zeitplan lege ich bei der Einrichtung fest).
+  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan: `trash`, `uploads`, `sign-in-records` und `exchange-rates` (Abschnitt 7, nach dem Tageskurs der EZB um etwa 16 Uhr) je einmal täglich; `publish-scheduled` (Abschnitt 8) alle 5 Minuten; dazu `onboarding-report` (wertet die letzten 30 Tage aus; den Zeitplan lege ich bei der Einrichtung fest).
   - ClamAV als eigener Dienst, der seine Definitionen laufend aktualisiert (F-30).
   - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt.
   - Cloudflare davor. Wird ein öffentliches Bild (Profil, Titelbild) gelöscht, entfernt die API seine Adressen aus dem Cache; bis dahin bleibt es höchstens einen Tag (`max-age`) in Caches.

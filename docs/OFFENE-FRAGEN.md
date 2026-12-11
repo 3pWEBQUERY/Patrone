@@ -51,6 +51,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-39 | Woher Aera das Land für die Währung kennt (Creator und Fans) | automatische Wahl der Währung in 7 | vor 19 | offen |
 | F-40 | Trinkgeld-Beträge in EUR und USD | Trinkgeld in EUR und USD (19) | vor 19 | offen |
 | F-41 | Wie Fans der kostenlosen Follower-Stufe beitreten | Beitreten und Austreten bei der Follower-Stufe (E-2) | vor 10 | offen |
+| F-42 | Mehrere Paywall-Marken in einem Beitrag | mehrere Marken (V-3) in 8 | vor 9 | offen |
+| F-43 | Beschreibung (Alternativtext) für Bilder in Beiträgen | Bildbeschreibung in 8 | vor 11 | offen |
 
 ---
 
@@ -343,6 +345,32 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Gebaut wird das mit den Beitrags-E-Mails in Abschnitt 10.
 - **Bis zur Antwort:** Creator legen die kostenlose Stufe an und pflegen sie (Abschnitt 7). Fans sehen sie mit «Kostenlos», der Knopf «Mitglied werden» ist wie bei den bezahlten Stufen deaktiviert.
 - **Blockiert:** Beitreten und Austreten bei der Follower-Stufe. Gebraucht vor Abschnitt 10.
+- **Antwort:** offen
+
+### F-42 Mehrere Paywall-Marken in einem Beitrag
+- **Frage:** Braucht ein Beitrag mehr als eine Paywall-Marke, und wenn ja, was sehen Fans zwischen zwei Marken?
+- **Hintergrund:**
+  - PRD V-3: «Alles darüber ist frei, alles darunter gesperrt; mehrere Marken für Teilabschnitte».
+  - Die Vorlage kennt genau eine Marke «[Ab hier gesperrt]»: Alles darüber ist frei lesbar, alles darunter steht hinter Milchglas. Ihre Vorschau, ihre Karten und ihr Hinweis unter dem Textfeld gehen von einer Marke aus. Hier widerspricht die PRD der Vorlage ausdrücklich.
+  - Was «Teilabschnitte» heisst, sagt die PRD nicht: frei, gesperrt, wieder frei? Oder mehrere gesperrte Teile mit freien Abschnitten dazwischen, jeder mit eigenem Milchglas und eigener Länge?
+  - Für den Server heisst jede weitere Marke: mehrere gesperrte Teile mit ihrer Länge, statt eines freien und eines gesperrten Teils (Abschnitt 9, Milchglas).
+- **Vorschlag:** Es bleibt bei einer Marke, wie in der Vorlage. Wer einen Teil später freigeben will, nutzt «Später für mehr Fans öffnen» (I-4). Mehrere Marken kommen erst, wenn es dafür einen Bedarf gibt, mit eigenem Entwurf.
+- **Bis zur Antwort:** Eine Marke. «Paywall-Marke einfügen» setzt keine zweite und sagt: «Die Marke steht schon im Text. Verschiebe sie mit Ausschneiden und Einfügen.» Eine zweite, von Hand getippte Marke bleibt Text im gesperrten Teil.
+- **Blockiert:** nur mehrere Marken. Gebraucht vor Abschnitt 9 (Milchglas), weil dort die Antwort für Fans festgelegt wird.
+- **Antwort:** offen
+
+### F-43 Beschreibung (Alternativtext) für Bilder in Beiträgen
+- **Frage:** Sollen Creator zu jedem Bild in einem Beitrag eine kurze Beschreibung für Screenreader angeben können?
+- **Hintergrund:**
+  - PRD Abschnitt 12 verlangt Barrierefreiheit nach WCAG 2.2 AA. Für Bilder mit Inhalt heisst das: eine Textalternative (Kriterium 1.1.1).
+  - Weder die PRD noch die Vorlage haben ein Feld dafür. Die Vorlage kennt in Beiträgen noch gar keine Bilder («Bilder, Audio und Video folgen im vollen Editor»).
+  - Heute stehen Bilder in Beiträgen mit leerem `alt=""`. Screenreader überspringen sie; Titel und Text des Beitrags sprechen für sie.
+- **Vorschlag:**
+  - Im Dialog «Beitrag» bekommt jedes Bild ein Feld «Beschreibung (für Screenreader)», freiwillig, höchstens 300 Zeichen.
+  - Ist sie leer, bleibt `alt=""` wie heute.
+  - Bilder hinter Milchglas geben ihre Beschreibung erst frei, wenn der Fan den Beitrag lesen darf (Regel 4: nichts Gesperrtes ausliefern).
+- **Bis zur Antwort:** Kein Feld. Bilder stehen mit `alt=""`, und der Code verweist auf F-43.
+- **Blockiert:** nur die Bildbeschreibung. Gebraucht vor Abschnitt 11 (Veröffentlichen), damit Seiten nicht ohne sie online gehen.
 - **Antwort:** offen
 
 ## Zugänge und Dienste

@@ -3,7 +3,11 @@ import {
   PAGE_SECTIONS,
   TAB_SECTIONS,
   type CreatorType,
+  type LaterAudience,
   type PageSection,
+  type PostAudience,
+  type PostKind,
+  type PostStatus,
   type PriceKind,
   type ProductKind,
   type TierKind,
@@ -76,6 +80,151 @@ export interface TipsView {
   readonly tipSet: TipSetId | null;
 }
 
+// ── Posts (apps/api/src/posts.ts) ───────────────────────────────────────
+
+/** The kinds of upload a post holds; text, polls and links hold none. */
+export type PostMediaPurpose = 'image' | 'video' | 'audio' | 'file';
+
+/** Who may read a post (V-1, V-2, I-4). */
+export interface PostAccess {
+  readonly audience: PostAudience;
+  /** For «tiers»: the chosen tiers. */
+  readonly tierIds: readonly string[];
+  /** «Auch einzeln kaufbar». */
+  readonly single: boolean;
+  /** Opens to more fans from a moment on (ISO time). */
+  readonly later: { readonly audience: LaterAudience; readonly from: string } | null;
+}
+
+export interface SalePrice extends Price {
+  /** With fans choosing: the suggested amount; `amount` is then the minimum. */
+  readonly suggestedAmount: number | null;
+  readonly converted: boolean;
+}
+
+export interface PostMediaEdit {
+  readonly id: string;
+  readonly purpose: PostMediaPurpose;
+  readonly fileName: string;
+  readonly byteSize: number;
+  readonly status: MediaFileStatus;
+  /** V-4: opens only with the post. */
+  readonly locked: boolean;
+}
+
+export interface PostEditView {
+  readonly id: string;
+  readonly kind: PostKind;
+  readonly title: string;
+  /** Above and below the paywall mark. */
+  readonly body: { readonly free: string; readonly locked: string };
+  readonly status: PostStatus;
+  /** When a scheduled post goes live (ISO time). */
+  readonly publishAt: string | null;
+  /** When it went or goes live; kept while it is a draft again. */
+  readonly publishedAt: string | null;
+  /** The deletion of this tier made it a draft. */
+  readonly demotedWithTierId: string | null;
+  readonly access: PostAccess;
+  readonly priceKind: PriceKind;
+  readonly prices: readonly SalePrice[];
+  readonly media: readonly PostMediaEdit[];
+  readonly poll: {
+    readonly options: readonly {
+      readonly id: string;
+      readonly label: string;
+      readonly votes: number;
+    }[];
+    readonly votes: number;
+  } | null;
+  readonly linkUrl: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface PostPageView {
+  readonly posts: readonly PostEditView[];
+  /** Pass as `cursor` for the next posts; null at the end. */
+  readonly next: string | null;
+}
+
+/** What a new post starts with (V-6). */
+export interface PostDefaults {
+  readonly audience: PostAudience;
+  readonly tierIds: readonly string[];
+  readonly single: boolean;
+  readonly priceTemplateId: string | null;
+}
+
+/** Saved prices for posts sold on their own (V-6). */
+export interface PriceTemplate {
+  readonly id: string;
+  readonly name: string;
+  readonly priceKind: PriceKind;
+  readonly prices: readonly SalePrice[];
+}
+
+export interface PostFanMedia {
+  readonly id: string;
+  readonly purpose: PostMediaPurpose;
+  readonly fileName: string;
+  readonly byteSize: number;
+  readonly contentType: string;
+  readonly width: number | null;
+  readonly height: number | null;
+  /** The stored versions, for /v1/creators/:creatorId/media/:mediaId/files/:variant. */
+  readonly variants: readonly string[];
+}
+
+/** How a closed post opens. */
+export interface PostUnlock {
+  /** The cheapest monthly price per currency of the tiers that open it. */
+  readonly tierPrices: readonly Price[];
+  /** Following for free opens it. */
+  readonly followers: boolean;
+  readonly single: {
+    readonly priceKind: PriceKind;
+    readonly prices: readonly (Price & { readonly suggestedAmount: number | null })[];
+  } | null;
+  readonly later: { readonly audience: LaterAudience; readonly from: string } | null;
+}
+
+export interface PostFanView {
+  readonly id: string;
+  readonly kind: PostKind;
+  readonly title: string;
+  readonly publishedAt: string;
+  readonly audience: PostAudience;
+  readonly tierIds: readonly string[];
+  readonly single: boolean;
+  /** Whether this viewer may read all of it. */
+  readonly open: boolean;
+  /** The free part; the locked part only when open. */
+  readonly body: { readonly free: string; readonly locked: string | null };
+  /** Characters behind the glass when closed. */
+  readonly lockedLength: number;
+  readonly media: readonly PostFanMedia[];
+  /** Uploads behind the glass. */
+  readonly lockedMedia: number;
+  readonly poll: {
+    readonly options: readonly {
+      readonly id: string;
+      readonly label: string;
+      readonly votes: number | null;
+    }[];
+    readonly votes: number | null;
+    readonly myVote: string | null;
+  } | null;
+  readonly linkUrl: string | null;
+  /** Null when open. */
+  readonly unlock: PostUnlock | null;
+}
+
+export interface FanPostsView {
+  readonly posts: readonly PostFanView[];
+  readonly next: string | null;
+}
+
 export interface PageEditorView {
   readonly creatorId: string;
   readonly address: string;
@@ -93,6 +242,10 @@ export interface PageEditorView {
   readonly currency: string;
   readonly tiers: readonly TierEditView[];
   readonly products: readonly ProductEditView[];
+  /** The newest posts, drafts included; more with GET .../posts?cursor. */
+  readonly posts: PostPageView;
+  readonly postDefaults: PostDefaults;
+  readonly priceTemplates: readonly PriceTemplate[];
   readonly tips: TipsView;
   readonly rates: RatesView;
   readonly settings: {
@@ -126,6 +279,7 @@ export interface ProductFanView {
 export type FanSection =
   | { readonly kind: 'about'; readonly text: string }
   | { readonly kind: 'membership'; readonly tiers: readonly TierFanView[] }
+  | ({ readonly kind: 'posts' } & FanPostsView)
   | { readonly kind: 'shop'; readonly products: readonly ProductFanView[] }
   | { readonly kind: 'tips'; readonly amounts: readonly number[]; readonly currency: string };
 
@@ -233,4 +387,9 @@ export function coverSources(creatorId: string, mediaId: string): { src: string;
 
 export function avatarSource(creatorId: string, mediaId: string): string {
   return `/v1/creators/${creatorId}/media/${mediaId}/files/s400`;
+}
+
+/** A stored version of an upload; the API checks access and sends a signed link. */
+export function mediaSource(creatorId: string, mediaId: string, variant: string): string {
+  return `/v1/creators/${creatorId}/media/${mediaId}/files/${variant}`;
 }

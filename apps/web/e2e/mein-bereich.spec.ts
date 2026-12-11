@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
-import { openPage, pageOrigin, signUp } from './support/creator';
+import { openMyArea, openPage, pageOrigin, signUp } from './support/creator';
 import { pdfDocument, pngPicture } from './support/image';
 
 // The creator's page and «Mein Bereich» (BAUPLAN section 6): edited where it
@@ -18,13 +18,6 @@ const sectionOrder = (page: Page) =>
   page
     .locator('[data-section]')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-section')));
-
-async function openMyArea(page: Page, label: string) {
-  const creator = await openPage(page, label);
-  await page.goto('/mein-bereich');
-  await expect(page.getByRole('textbox', { name: 'Name deiner Seite' })).toHaveText(creator.name);
-  return creator;
-}
 
 test.describe('Mein Bereich', () => {
   test('edits the page where it stands and keeps it', async ({ page }) => {
@@ -193,11 +186,11 @@ test.describe('Mein Bereich', () => {
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
     await expect(menu.getByRole('menuitem')).toHaveCount(5);
-    // Tiers and products now; posts with section 8, stream and forum later (F-03).
-    for (const name of [/Beitrag/, /Stream/, /Forenthema/]) {
+    // Posts, tiers and products now; stream and forum later (F-03).
+    for (const name of [/Stream/, /Forenthema/]) {
       await expect(menu.getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true');
     }
-    for (const name of [/^Stufe/, /^Produkt/]) {
+    for (const name of [/^Beitrag/, /^Stufe/, /^Produkt/]) {
       await expect(menu.getByRole('menuitem', { name })).not.toHaveAttribute('aria-disabled');
     }
     await expect(menu.getByRole('menuitem', { name: /Stream/ })).toContainText('Kommt später');
@@ -223,6 +216,15 @@ test.describe('Mein Bereich', () => {
     await expect(dialog.getByLabel('Name')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
+    await expect(create).toBeFocused();
+
+    // «Beitrag» opens the post dialog the same way.
+    await create.click();
+    await page.keyboard.press('Enter');
+    const post = page.getByRole('dialog', { name: 'Neuer Beitrag' });
+    await expect(post.getByLabel('Titel')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(post).toBeHidden();
     await expect(create).toBeFocused();
   });
 });

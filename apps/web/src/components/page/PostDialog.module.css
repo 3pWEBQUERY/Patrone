@@ -1,0 +1,209 @@
+/* The post dialog (template: #post-form, .choices, .choice, .check-line, .sub-block, .tools-line). */
+
+.text textarea {
+  min-height: 150px;
+}
+
+.toolsLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.markLine {
+  margin-top: 7px;
+}
+
+.fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  min-width: 0;
+  /* The top margin comes from the form's rhythm, as for every field. */
+  margin-inline: 0;
+  margin-bottom: 0;
+  padding: 0;
+  border: 0;
+}
+.fieldset > legend {
+  padding: 0;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.choices {
+  display: grid;
+  gap: 8px;
+}
+.choice {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.choice i {
+  grid-row: 1 / 3;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid var(--field);
+  transition: border 0.2s;
+}
+.choice b {
+  font-size: 16px;
+  font-weight: 600;
+}
+.choice small {
+  grid-column: 2;
+  font-size: 13.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.choice:has(input:checked) {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+.choice:has(input:checked) i {
+  border: 6px solid var(--ink);
+}
+.choice:has(input:focus-visible) {
+  outline: 3px solid #357cdb;
+  outline-offset: 2px;
+}
+.choice:has(input:disabled) {
+  cursor: default;
+  background: var(--paper-2);
+}
+.choice:has(input:disabled) b {
+  color: #8b8792;
+}
+
+.checkLine {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.checkLine input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.checkLine:has(input:disabled) {
+  cursor: default;
+  color: #8b8792;
+}
+
+.subBlock {
+  display: grid;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--paper-2);
+}
+
+.checks {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 0 34px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+/* Uploads of a post, each with its lock (V-4). */
+.uploads {
+  display: grid;
+  gap: 8px;
+}
+.upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 14px;
+}
+.upload > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.uploadName {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.uploadName small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.upload .checkLine {
+  font-size: 14px;
+}
+
+.answer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.answer > :first-child {
+  flex: 1;
+}
+.answer > button {
+  margin-bottom: 6px;
+}
+
+.dateInput {
+  max-width: 280px;
+}
+
+.note {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.naming {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.naming > :first-child {
+  flex: 1 1 220px;
+}
+.naming > button {
+  margin-bottom: 6px;
+}
