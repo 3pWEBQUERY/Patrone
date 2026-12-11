@@ -62,8 +62,9 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(22);
-    expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
+    expect(world.markers).toHaveLength(27);
+    expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
+    expect(await client.product.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.ledgerEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.entitlement.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
   });
@@ -97,8 +98,42 @@ describe('tenant matrix (criterion 15)', () => {
     expect(files).toEqual([
       { status: 'ready', deletedAt: null },
       { status: 'ready', deletedAt: null },
+      { status: 'ready', deletedAt: null },
     ]);
     expect(test.mediaJobs.queued).toEqual([]);
+  });
+
+  it('left A’s offers and main currency as they were after all probes', async () => {
+    const creatorId = world.a.creatorId;
+    const creator = await client.creator.findUniqueOrThrow({ where: { id: creatorId } });
+    expect(creator.currency.trim()).toBe('CHF');
+    const tiers = await client.tier.findMany({
+      where: { creatorId },
+      select: { id: true, name: true, benefits: true, deletedAt: true },
+    });
+    expect(tiers).toEqual([
+      { id: world.a.tierId, name: world.a.tierName, benefits: [], deletedAt: null },
+    ]);
+    const products = await client.product.findMany({
+      where: { creatorId },
+      select: { id: true, name: true, deletedAt: true },
+    });
+    expect(products).toEqual([
+      { id: world.a.productId, name: world.a.productName, deletedAt: null },
+    ]);
+    const prices = await client.price.findMany({
+      where: { creatorId },
+      select: { amount: true, supersededAt: true },
+      orderBy: { amount: 'asc' },
+    });
+    expect(prices).toEqual([
+      { amount: 1_350, supersededAt: null },
+      { amount: 2_400, supersededAt: null },
+    ]);
+    const links = await client.productFile.findMany({ select: { productId: true, mediaId: true } });
+    expect(links).toEqual([{ productId: world.a.productId, mediaId: world.a.productFileId }]);
+    const keys = await client.licenseKey.findMany({ select: { value: true } });
+    expect(keys).toEqual([{ value: world.a.licenseKey }]);
   });
 
   it('left A’s page as it was after all probes', async () => {

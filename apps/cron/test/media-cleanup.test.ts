@@ -111,7 +111,11 @@ describe('emptying the trash', () => {
 
     const result = await emptyTrash(db, storage, { now, retentionDays: 30 });
     expect(result.files).toBe(2);
-    expect(result.tables).toEqual([{ table: 'media', deleted: 2 }]);
+    expect(result.tables).toEqual([
+      { table: 'tiers', deleted: 0 },
+      { table: 'products', deleted: 0 },
+      { table: 'media', deleted: 2 },
+    ]);
     expect(result.leftovers).toBeGreaterThanOrEqual(1);
 
     for (const gone of [old, unmoved]) {
@@ -127,7 +131,14 @@ describe('emptying the trash', () => {
 
     // A second run finds nothing more to do.
     const again = await emptyTrash(db, storage, { now, retentionDays: 30 });
-    expect(again).toMatchObject({ files: 0, tables: [{ table: 'media', deleted: 0 }] });
+    expect(again).toMatchObject({
+      files: 0,
+      tables: [
+        { table: 'tiers', deleted: 0 },
+        { table: 'products', deleted: 0 },
+        { table: 'media', deleted: 0 },
+      ],
+    });
   });
 
   it('keeps a file restored while the trash is being emptied', async () => {

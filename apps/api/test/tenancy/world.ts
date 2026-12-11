@@ -34,6 +34,11 @@ export interface World {
     /** A protected file of A, checked and ready. */
     readonly mediaId: string;
     readonly mediaFileName: string;
+    readonly productId: string;
+    readonly productName: string;
+    readonly productFileId: string;
+    readonly productFileName: string;
+    readonly licenseKey: string;
     /** A sign-in link A's owner asked for and has not used; a secret, not a marker. */
     readonly pendingLinkToken: string;
     /** A's profile picture: public by design, so not a marker. */
@@ -166,7 +171,7 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   });
 
   // A protected file and the profile picture, as the worker leaves them.
-  const ready = async (purpose: 'image' | 'avatar', fileName: string, names: string[]) => {
+  const ready = async (purpose: 'image' | 'avatar' | 'file', fileName: string, names: string[]) => {
     const media = await client.media.create({
       data: {
         creatorId: creatorA.id,
@@ -194,6 +199,21 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   };
   const media = await ready('image', 'Geheimes-Rezept-von-A.jpg', ['original', 'w480', 'blur-3']);
   const avatar = await ready('avatar', 'Profilbild.jpg', ['original', 's400']);
+
+  // A product with a file and a licence key, sold for CHF 24.
+  const productFile = await ready('file', 'Geheimes-Sample-Paket-A.zip', ['original']);
+  const product = await tenantA.product.create({
+    data: { creatorId: creatorA.id, name: 'Geheimes-Produkt-von-A' },
+  });
+  await tenantA.price.create({
+    data: { creatorId: creatorA.id, productId: product.id, amount: 2_400, currency: 'CHF' },
+  });
+  await tenantA.productFile.create({
+    data: { creatorId: creatorA.id, productId: product.id, mediaId: productFile.id, position: 1 },
+  });
+  const licenseKey = await tenantA.licenseKey.create({
+    data: { creatorId: creatorA.id, productId: product.id, value: 'GEHEIM-LIZENZ-A-7731' },
+  });
 
   const ownerB = await client.user.create({ data: { email: 'inhaber-b@example.test' } });
   const { creatorId: creatorBId } = await db.onboarding.openCreator({
@@ -231,6 +251,11 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     ownerCredentialId: Buffer.from(credentialId).toString('base64url'),
     mediaId: media.id,
     mediaFileName: media.fileName,
+    productId: product.id,
+    productName: product.name,
+    productFileId: productFile.id,
+    productFileName: productFile.fileName,
+    licenseKey: licenseKey.value,
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

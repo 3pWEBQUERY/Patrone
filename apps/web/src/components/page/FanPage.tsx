@@ -1,15 +1,15 @@
+'use client';
+
 import {
   CREATOR_TYPES,
-  formatMoney,
   initialsOf,
-  money,
   readableOn,
   type CreatorType,
   type PageSection,
 } from '@aera/domain';
 import { Bars } from '@aera/ui';
 import { useLocale, useTranslations } from 'next-intl';
-import type { CSSProperties, ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import {
   avatarSource,
   coverSources,
@@ -19,9 +19,10 @@ import {
   tabsOf,
   type Call,
   type FanSection,
-  type Price,
   type PublicPageView,
 } from './model';
+import { CurrencyPick, ProductCard, TierCard } from './OfferCards';
+import { fanCurrencies, priceText } from './offers';
 import styles from './Page.module.css';
 
 /**
@@ -32,6 +33,9 @@ import styles from './Page.module.css';
 export function FanPage({ page, top }: { page: PublicPageView; top?: ReactNode }) {
   const t = useTranslations('page');
   const shown = page.sections.map((section) => section.kind);
+  // Fans see the main currency first and may pick another one with prices (F-10, F-39).
+  const [currency, setCurrency] = useState(page.currency);
+  const currencies = fanCurrencies(page);
   return (
     <article className={styles.sheet} style={accentStyle(page.accentColor)} aria-label={page.name}>
       {top}
@@ -61,8 +65,11 @@ export function FanPage({ page, top }: { page: PublicPageView; top?: ReactNode }
           >
             <div className={styles.secHead}>
               <h2 id={`${sectionAnchor(section.kind)}-h`}>{t(`sections.${section.kind}`)}</h2>
+              {(section.kind === 'membership' || section.kind === 'shop') && (
+                <CurrencyPick value={currency} options={currencies} onChange={setCurrency} />
+              )}
             </div>
-            <FanSectionBody section={section} />
+            <FanSectionBody section={section} currency={currency} main={page.currency} />
           </section>
         ))
       )}
@@ -70,7 +77,15 @@ export function FanPage({ page, top }: { page: PublicPageView; top?: ReactNode }
   );
 }
 
-function FanSectionBody({ section }: { section: FanSection }) {
+function FanSectionBody({
+  section,
+  currency,
+  main,
+}: {
+  section: FanSection;
+  currency: string;
+  main: string;
+}) {
   const t = useTranslations('page');
   const locale = useLocale();
   switch (section.kind) {
@@ -80,15 +95,15 @@ function FanSectionBody({ section }: { section: FanSection }) {
       return (
         <div className={styles.tiers}>
           {section.tiers.map((tier) => (
-            <div key={tier.id} className={styles.tier}>
-              <h3>{tier.name}</h3>
-              <TierAmount price={tier.price} />
-              <span className={styles.grow} />
-              {/* Joining needs the checkout (BAUPLAN sections 19 and 20). */}
-              <button className={styles.buy} type="button" disabled>
-                {t('join')}
-              </button>
-            </div>
+            <TierCard key={tier.id} tier={tier} currency={currency} main={main} />
+          ))}
+        </div>
+      );
+    case 'shop':
+      return (
+        <div className={styles.products}>
+          {section.products.map((product) => (
+            <ProductCard key={product.id} product={product} currency={currency} main={main} />
           ))}
         </div>
       );
@@ -113,10 +128,6 @@ function FanSectionBody({ section }: { section: FanSection }) {
 /** The creator's colour and the text colour that reads on it. */
 export function accentStyle(color: string): CSSProperties {
   return { '--accent': color, '--on-accent': readableOn(color) } as CSSProperties;
-}
-
-export function priceText(price: Price, locale: string): string {
-  return formatMoney(money(BigInt(price.amount), price.currency), locale, { style: 'price' });
 }
 
 export function Cover({
@@ -204,16 +215,6 @@ export function Tabs({ sections }: { sections: readonly PageSection[] }) {
         </a>
       ))}
     </nav>
-  );
-}
-
-export function TierAmount({ price }: { price: Price }) {
-  const t = useTranslations('page');
-  const locale = useLocale();
-  return (
-    <p className={styles.amount}>
-      {priceText(price, locale)} <small>{t('perMonth')}</small>
-    </p>
   );
 }
 

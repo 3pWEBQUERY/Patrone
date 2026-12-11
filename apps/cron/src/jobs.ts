@@ -1,6 +1,7 @@
 import type { CronConfig } from '@aera/config';
 import { purgeSignInRecords, type Database } from '@aera/db';
 import type { Storage } from '@aera/storage';
+import { fetchExchangeRates } from './exchange-rates.js';
 import { clearUnfinishedUploads, emptyTrash } from './media-cleanup.js';
 
 /**
@@ -12,6 +13,8 @@ export interface JobContext {
   readonly db: Database;
   readonly storage: Storage;
   readonly now: Date;
+  /** Reaches outside services; tests answer themselves. */
+  readonly fetch: typeof fetch;
 }
 
 export interface Job {
@@ -52,6 +55,15 @@ export const JOBS: Readonly<Record<string, Job>> = {
       const retentionDays = config.signInRecordRetentionDays;
       const tables = await purgeSignInRecords(db, { now, retentionDays });
       return { retentionDays, tables };
+    },
+  },
+  'exchange-rates': {
+    description:
+      'Stores the reference rates of the ECB from EXCHANGE_RATES_URL for the conversion suggestion of prices (F-10). Daily.',
+    async run({ config, db, fetch }) {
+      const store = (rates: Parameters<typeof db.exchangeRates.store>[0]) =>
+        db.exchangeRates.store(rates);
+      return { ...(await fetchExchangeRates(config.exchangeRatesUrl, fetch, store)) };
     },
   },
   'onboarding-report': {

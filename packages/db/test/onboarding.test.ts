@@ -561,11 +561,16 @@ describe('first offers', () => {
     const { creatorId, tenant } = await opened();
     const { tier: first } = await tier(creatorId);
     await expect(
-      tenant.creatorOnboarding.update({ where: { creatorId }, data: { firstOffer: 'tier' } }),
-    ).rejects.toThrow();
-    await expect(
       tenant.creatorOnboarding.update({ where: { creatorId }, data: { tierId: first.id } }),
     ).rejects.toThrow();
+    await expect(
+      tenant.creatorOnboarding.update({
+        where: { creatorId },
+        data: { firstOffer: 'tip', tierId: first.id },
+      }),
+    ).rejects.toThrow();
+    // A tier removed for good leaves the choice without its link (section 7).
+    await tenant.creatorOnboarding.update({ where: { creatorId }, data: { firstOffer: 'tier' } });
     await tenant.creatorOnboarding.update({
       where: { creatorId },
       data: { firstOffer: 'tier', tierId: first.id },

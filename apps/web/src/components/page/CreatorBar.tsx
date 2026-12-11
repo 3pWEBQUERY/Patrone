@@ -5,10 +5,13 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import styles from './MyArea.module.css';
 
+/** What «Erstellen» can make now; posts follow with BAUPLAN section 8. */
+export type Creatable = 'tier' | 'product';
+
 export type Mode = 'page' | 'fan';
 
 interface MenuItem {
-  readonly id: string;
+  readonly id: Creatable | 'post' | 'stream' | 'forum';
   readonly icon: IconName;
   readonly name: string;
   readonly text: string;
@@ -19,17 +22,20 @@ interface MenuItem {
  * page, studio and fan view, «Gespeichert», the status and «Erstellen».
  *
  * Until the sections that build them, these stay disabled: the studio
- * (BAUPLAN section 12), tiers and products (7), posts (8); stream and forum
- * topics come with later stages (F-03).
+ * (BAUPLAN section 12) and posts (8); stream and forum topics come with
+ * later stages (F-03).
  */
 export function CreatorBar({
   mode,
   onMode,
+  onCreate,
   saved,
   locked = false,
 }: {
   mode: Mode;
   onMode?: (mode: Mode) => void;
+  /** Opens the dialog for a new tier or product. */
+  onCreate?: (kind: Creatable) => void;
   /** «Gespeichert» shows after each save for a moment. */
   saved: boolean;
   /** While the onboarding is open, nothing in the bar can be used. */
@@ -102,13 +108,33 @@ export function CreatorBar({
     items[target]?.focus();
   };
 
-  const item = (entry: MenuItem) => (
-    <button key={entry.id} type="button" role="menuitem" tabIndex={-1} aria-disabled="true">
-      <Icon name={entry.icon} />
-      <b>{entry.name}</b>
-      <small>{entry.text}</small>
-    </button>
-  );
+  const item = (entry: MenuItem) => {
+    const kind = entry.id === 'tier' || entry.id === 'product' ? entry.id : null;
+    const usable = kind !== null && onCreate !== undefined;
+    return (
+      <button
+        key={entry.id}
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        aria-disabled={usable ? undefined : 'true'}
+        onClick={
+          usable
+            ? () => {
+                // The dialog gives the focus back to «Erstellen» when it closes.
+                button.current?.focus();
+                setOpen(false);
+                onCreate(kind);
+              }
+            : undefined
+        }
+      >
+        <Icon name={entry.icon} />
+        <b>{entry.name}</b>
+        <small>{entry.text}</small>
+      </button>
+    );
+  };
 
   return (
     <header className={styles.bar}>

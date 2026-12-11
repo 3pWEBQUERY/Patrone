@@ -22,8 +22,8 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 3 | Anmeldung und Konten | – | erledigt |
 | 4 | Dateien, Uploads und signierte Links | 4 (Teil Datei) | erledigt |
 | 5 | Onboarding | – | erledigt |
-| 6 | Creator-Seite und «Mein Bereich» | – | offen |
-| 7 | Angebote ohne Zahlung: Stufen, Follower, Produkte, Trinkgeld, Preise | – | offen |
+| 6 | Creator-Seite und «Mein Bereich» | – | erledigt |
+| 7 | Angebote ohne Zahlung: Stufen, Follower, Produkte, Trinkgeld, Preise | – | erledigt |
 | 8 | Beiträge und Verkaufseinstellungen | – | offen |
 | 9 | Vorschau hinter Milchglas | **4** | offen |
 | 10 | Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen | – | offen |
@@ -320,7 +320,10 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Versionierung der Preise.
   - Mandantenmatrix; Ende-zu-Ende; Fotos.
 - **Hängt ab von:** 6.
-- **Stand:** offen
+- **Stand:** erledigt am 11.12.2026, Bericht `docs/berichte/07-angebote.md`.
+  - **Neu dazugekommen:** die Tabellen `products`, `product_files`, `license_keys` und `exchange_rates`; `creators.currency`; an `tiers` Art, Vorteile und Höchstzahl; die Routen für Hauptwährung, Stufen und Produkte unter `/v1/creators/:creatorId/`; der Cron-Job `exchange-rates`; die Resolver `tier` und `product` in `canAccess`.
+  - **Anders als geplant:** Der Bereich «Angebote» im Studio kommt mit Abschnitt 12, zusammen mit dem Studio. Die Hauptwährung startet bei CHF, und Fans sehen die Hauptwährung mit der Auswahl «Preise in», bis F-39 beantwortet ist. Trinkgeld folgt der Hauptwährung (F-40).
+  - **Offen daraus:** F-39, F-40, F-41 (Follower beitreten), F-36 (Dateitypen).
 
 ### 8. Beiträge und Verkaufseinstellungen
 - **Ziel:** Beiträge aller Typen mit Zugang und Preis je Beitrag.
@@ -382,6 +385,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Kommentare, Reaktionen, Anpinnen.
   - Versand eines Beitrags als E-Mail an berechtigte Fans: über den Worker, mit Abmeldelink und nur mit dem Anriss für Nicht-Berechtigte.
   - Benachrichtigungen je Creator und Art einstellbar.
+  - **Aus Abschnitt 7:** Beitreten und Austreten bei der kostenlosen Follower-Stufe (E-2), nach der Antwort auf F-41. Bis dahin ist «Mitglied werden» an ihr deaktiviert.
 - **Tests:**
   - Die Suche zeigt nichts Gesperrtes.
   - Der E-Mail-Empfängerkreis entspricht `canAccess`.
@@ -432,6 +436,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Funktionen ein- und ausschalten, ohne Daten zu löschen.
   - Start mit offenen Aufgaben und Fristen.
   - Inhalte und Angebote als Listen mit Filtern.
+  - **Aus Abschnitt 7:** Der Bereich «Angebote» der Vorlage, mit denselben Formularen wie «Mein Bereich» (Stufen, Produkte, Hauptwährung).
   - Mitglieder: Liste, Filter, Segmente, Notizen.
   - Einstellungen: Funktionen, Design, Domain (Formular, Abschnitt 17). Der Schalter «Im Entdeckungs-Feed zeigen» kommt mit Abschnitt 13 dazu.
   - Export von Mitgliedern mit E-Mail und Inhalten: CSV mit Semikolon, BOM und Schutz gegen Formeln.
@@ -573,6 +578,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Herkunft am Kauf.
   - Bot-Schutz im Checkout.
   - Eine Stufe mit Verkäufen löscht auch das Onboarding nicht mehr (siehe Abschnitt 7).
+  - **Aus Abschnitt 7:**
+    - Ein Produkt ohne Datei und ohne Lizenzschlüssel ist nicht kaufbar.
+    - Jeder Kauf eines Produkts mit Lizenzschlüsseln bekommt genau einen noch freien Schlüssel; sind keine mehr frei, ist das Produkt nicht kaufbar.
+    - Der Papierkorb (Cron) löscht keine Stufe und kein Produkt mit Verkäufen und keine Datei eines verkauften Produkts.
+    - «Kaufen» und «Mitglied werden» werden bedienbar.
 - **Tests:**
   - Ende-zu-Ende im Stripe-Testmodus je Zahlungsart.
   - Zeit vom Zahlungsabschluss bis zum Zugriff unter 5 s.
@@ -591,6 +601,9 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Stufenwechsel.
   - Kündigung in zwei Klicks, mit Frage nach dem Grund und passendem Angebot. Den Rabatt legt der Creator fest; Startwert 30 % für 2 Monate (F-04).
   - Berechtigungen folgen dem Abo-Stand.
+  - **Aus Abschnitt 7:**
+    - Die Höchstzahl Mitglieder einer Stufe wird beim Abschluss durchgesetzt; Fans sehen die freien Plätze.
+    - Was mit den Mitgliedern geschieht, wenn eine Stufe mit Mitgliedern gelöscht wird (die Vorlage sagt dazu nur, dass Beiträge für Mitglieder zum Entwurf werden).
 - **Tests (Ende-zu-Ende im Stripe-Testmodus mit Test Clocks):**
   - Abschluss mit Karte und mit TWINT.
   - Zweites TWINT-Abo bei einem anderen Creator; das erste läuft weiter.

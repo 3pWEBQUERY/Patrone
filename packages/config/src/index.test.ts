@@ -296,7 +296,31 @@ describe('loadCronConfig', () => {
     DATABASE_URL: apiEnv.DATABASE_URL,
     SIGN_IN_RECORD_RETENTION_DAYS: '7',
     MEDIA_UNFINISHED_RETENTION_HOURS: '24',
+    EXCHANGE_RATES_URL: 'https://rates.example.test/eurofxref-daily.xml',
   };
+
+  it('needs the address of the reference rates, over https in production', () => {
+    expect(loadCronConfig(cronEnv).exchangeRatesUrl).toBe(
+      'https://rates.example.test/eurofxref-daily.xml',
+    );
+    expect(() => loadCronConfig({ ...cronEnv, EXCHANGE_RATES_URL: undefined })).toThrow(
+      /EXCHANGE_RATES_URL/,
+    );
+    expect(() => loadCronConfig({ ...cronEnv, EXCHANGE_RATES_URL: 'kein Link' })).toThrow(
+      /EXCHANGE_RATES_URL/,
+    );
+    expect(
+      loadCronConfig({ ...cronEnv, EXCHANGE_RATES_URL: 'http://127.0.0.1:9/rates.xml' })
+        .exchangeRatesUrl,
+    ).toBe('http://127.0.0.1:9/rates.xml');
+    expect(() =>
+      loadCronConfig({
+        ...cronEnv,
+        NODE_ENV: 'production',
+        EXCHANGE_RATES_URL: 'http://rates.example.test/eurofxref-daily.xml',
+      }),
+    ).toThrow(/EXCHANGE_RATES_URL: must use https in production/);
+  });
 
   it('needs the database and the bucket but neither Redis nor a port', () => {
     const config = loadCronConfig({ ...cronEnv, LOG_LEVEL: 'warn' });

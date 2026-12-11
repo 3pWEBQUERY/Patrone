@@ -1,3 +1,4 @@
+import { currency as toCurrency, minorUnits } from '../money/currency';
 import { divideRounded, money, percentageBps, type Money } from '../money/money';
 
 /**
@@ -88,4 +89,26 @@ export function tipSet(id: TipSetId): (typeof TIP_SETS)[number] {
   const set = TIP_SETS.find((entry) => entry.id === id);
   if (set === undefined) throw new Error(`Unknown tip set ${id}`);
   return set;
+}
+
+/**
+ * The amounts of a set in a currency: the sets name whole amounts (3, 5,
+ * 10), so they are the same numbers in every currency, in its minor units.
+ * Tips are in the creator's main currency until F-40 is answered.
+ */
+export function tipSetAmounts(id: TipSetId, code: string): number[] {
+  const scale = 10 ** minorUnits(toCurrency(code));
+  return tipSet(id).amounts.map((amount) => (amount / 100) * scale);
+}
+
+/** The set whose amounts these are in that currency; null for amounts of no set. */
+export function tipSetOf(amounts: readonly number[], code: string): TipSetId | null {
+  const set = TIP_SETS.find((entry) => {
+    const expected = tipSetAmounts(entry.id, code);
+    return (
+      expected.length === amounts.length &&
+      expected.every((value, index) => value === amounts[index])
+    );
+  });
+  return set?.id ?? null;
 }

@@ -198,6 +198,8 @@ describe('purgeTrash', () => {
 
   it('runs over the registered tables by default and checks its input', async () => {
     expect(await purgeTrash(ctx.db, { now: new Date(), retentionDays: 30 })).toEqual([
+      { table: 'tiers', deleted: 0 },
+      { table: 'products', deleted: 0 },
       { table: 'media', deleted: 0 },
     ]);
     await expect(

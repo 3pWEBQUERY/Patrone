@@ -385,8 +385,8 @@ function Overlays({ address }: { address: string }) {
           </Dialog>
         </Specimen>
         <Specimen label="Toast, mit Rückgängig">
-          <Button variant="line" size="small" onClick={() => toast.show(t('page.tierSaved'))}>
-            {t('page.tierSaved')}
+          <Button variant="line" size="small" onClick={() => toast.show(t('offers.tierSaved'))}>
+            {t('offers.tierSaved')}
           </Button>
           <TextButton
             danger

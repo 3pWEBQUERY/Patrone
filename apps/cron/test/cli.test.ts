@@ -80,7 +80,11 @@ describe('aera-cron', () => {
       job: 'trash',
       result: {
         retentionDays: Number(process.env.TRASH_RETENTION_DAYS),
-        tables: [{ table: 'media', deleted: 0 }],
+        tables: [
+          { table: 'tiers', deleted: 0 },
+          { table: 'products', deleted: 0 },
+          { table: 'media', deleted: 0 },
+        ],
         files: 0,
         leftovers: 0,
       },
@@ -128,10 +132,14 @@ describe('aera-cron', () => {
     const config = loadCronConfig({ ...deps.env, TRASH_RETENTION_DAYS: '45' });
     const storage = createStorage(config.storage);
     try {
-      const result = await JOBS.trash?.run({ config, db, storage, now: new Date() });
+      const result = await JOBS.trash?.run({ config, db, storage, now: new Date(), fetch });
       expect(result).toEqual({
         retentionDays: 45,
-        tables: [{ table: 'media', deleted: 0 }],
+        tables: [
+          { table: 'tiers', deleted: 0 },
+          { table: 'products', deleted: 0 },
+          { table: 'media', deleted: 0 },
+        ],
         files: 0,
         leftovers: 0,
       });

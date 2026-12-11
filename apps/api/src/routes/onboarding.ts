@@ -277,7 +277,7 @@ export const onboardingRoutes: FastifyPluginAsyncZod<OnboardingRouteDeps> = asyn
     const [creator, page, theme, onboarding, guardian, tips] = await Promise.all([
       tenant.creator.findUniqueOrThrow({
         where: { id: creatorId },
-        select: { slug: true, types: true, areasOn: true, areasOff: true },
+        select: { slug: true, types: true, areasOn: true, areasOff: true, currency: true },
       }),
       tenant.page.findUnique({
         where: { creatorId },
@@ -300,15 +300,32 @@ export const onboardingRoutes: FastifyPluginAsyncZod<OnboardingRouteDeps> = asyn
 
     let offer: OfferView | null = null;
     if (onboarding.firstOffer === 'tier' && onboarding.tierId !== null) {
-      const tier = await tenant.tier.findUniqueOrThrow({
+      // «Mein Bereich» may have changed the tier since, or deleted it: then
+      // the onboarding shows it as it is now, or no offer at all.
+      const tier = await tenant.tier.findUnique({
         where: { id: onboarding.tierId },
-        select: { id: true, name: true },
+        select: {
+          id: true,
+          name: true,
+          prices: {
+            where: { supersededAt: null, interval: 'month' },
+            orderBy: { createdAt: 'asc' },
+            select: { amount: true, currency: true },
+          },
+        },
       });
-      const price = await tenant.price.findFirstOrThrow({
-        where: { tierId: tier.id, supersededAt: null, currency: ONBOARDING_CURRENCY },
-        select: { amount: true, currency: true },
-      });
-      offer = { kind: 'tier', tierId: tier.id, name: tier.name, price };
+      const prices = (tier?.prices ?? []).map((entry) => ({
+        amount: entry.amount,
+        currency: entry.currency.trim(),
+      }));
+      const main = creator.currency.trim();
+      const price =
+        prices.find((entry) => entry.currency === main) ??
+        prices.find((entry) => entry.currency === ONBOARDING_CURRENCY) ??
+        prices[0];
+      if (tier !== null && price !== undefined) {
+        offer = { kind: 'tier', tierId: tier.id, name: tier.name, price };
+      }
     } else if (onboarding.firstOffer === 'tip' && tips !== null) {
       const set = TIP_SETS.find((entry) => sameOrder(entry.amounts, tips.amounts));
       offer = {

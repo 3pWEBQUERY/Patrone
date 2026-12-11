@@ -18,6 +18,7 @@ export interface CliDeps {
   readonly openDatabase?: (config: CronConfig) => Database;
   readonly openStorage?: (config: CronConfig) => Storage;
   readonly now?: () => Date;
+  readonly fetch?: typeof fetch;
 }
 
 export function usage(jobs: Readonly<Record<string, Job>> = JOBS): string {
@@ -65,7 +66,7 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
   const started = performance.now();
   logger.info({ at: now.toISOString() }, 'job started');
   try {
-    const result = await job.run({ config, db, storage, now });
+    const result = await job.run({ config, db, storage, now, fetch: deps.fetch ?? fetch });
     logger.info({ result, durationMs: Math.round(performance.now() - started) }, 'job finished');
     return EXIT.ok;
   } catch (error) {

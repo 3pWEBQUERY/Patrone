@@ -258,6 +258,33 @@
   letter-spacing: 0;
   color: var(--muted);
 }
+.tier ul {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+.tier li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px;
+}
+.tier li svg {
+  width: 15px;
+  height: 15px;
+  margin-top: 3px;
+  stroke-width: 2.4;
+}
+.year {
+  margin-top: -6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.meta {
+  font-size: 13px;
+  color: var(--muted);
+}
 .todo {
   flex: 1;
   font-size: 14px;
@@ -305,6 +332,77 @@
 .buy:disabled {
   cursor: default;
   opacity: 0.55;
+}
+
+.products {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.product {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-m);
+  background: #fffdf8;
+}
+.product h3 {
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.product p {
+  flex: 1;
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: var(--body-2);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.file {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.file svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.pRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+.pRow .amount {
+  font-size: 18px;
+  font-stretch: 84%;
+}
+.currency {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.currency select {
+  height: 36px;
+  padding: 0 30px 0 10px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23242333' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    right 9px center / 14px no-repeat;
+  appearance: none;
+  color: var(--ink);
+  font-size: 14.5px;
 }
 
 .tipRow {

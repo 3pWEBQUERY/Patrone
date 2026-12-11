@@ -7,35 +7,39 @@ Prisma-Schema, Migrationen und der einzige Weg in die Datenbank. Nach aussen gib
 
 ## Befehle
 
-| Befehl                                   | Was er tut                                                                      |
-| ---------------------------------------- | ------------------------------------------------------------------------------- |
-| `pnpm --filter @aera/db generate`        | Erzeugt den Prisma-Client nach `src/generated/` (läuft auch bei `pnpm install`). |
-| `pnpm --filter @aera/db migrate:dev`     | Legt aus einer Schemaänderung eine neue Migration an (nur lokal).               |
-| `pnpm --filter @aera/db migrate:deploy`  | Wendet ausstehende Migrationen an (CI, später Railway).                         |
-| `pnpm --filter @aera/db test`            | Tests mit Abdeckung; jede Testdatei bekommt eine eigene Datenbank.              |
+| Befehl                                  | Was er tut                                                                       |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| `pnpm --filter @aera/db generate`       | Erzeugt den Prisma-Client nach `src/generated/` (läuft auch bei `pnpm install`). |
+| `pnpm --filter @aera/db migrate:dev`    | Legt aus einer Schemaänderung eine neue Migration an (nur lokal).                |
+| `pnpm --filter @aera/db migrate:deploy` | Wendet ausstehende Migrationen an (CI, später Railway).                          |
+| `pnpm --filter @aera/db test`           | Tests mit Abdeckung; jede Testdatei bekommt eine eigene Datenbank.               |
 
 Die Datenbank-URL kommt aus `DATABASE_URL`, lokal aus der `.env` im Wurzelordner.
 
 ## Handgeschriebene Regeln
 
-Prisma kann nicht alles ausdrücken, was die vier Regeln aus `CLAUDE.md` verlangen. Diese Teile stehen von Hand am Ende der Migrationen `20261211063617_kern_datenmodell` (Kontobuch, Zugriffsrechte, Audit), `20261211070337_anmeldung` (Anmeldung), `20261211083822_dateien` (Dateien), `20261211100000_onboarding` (Onboarding) und `20261211120000_seite` (Seite). Jede Änderung daran wird hier nachgetragen.
+Prisma kann nicht alles ausdrücken, was die vier Regeln aus `CLAUDE.md` verlangen. Diese Teile stehen von Hand am Ende der Migrationen `20261211063617_kern_datenmodell` (Kontobuch, Zugriffsrechte, Audit), `20261211070337_anmeldung` (Anmeldung), `20261211083822_dateien` (Dateien), `20261211100000_onboarding` (Onboarding), `20261211120000_seite` (Seite) und `20261211140000_angebote` (Angebote). Jede Änderung daran wird hier nachgetragen.
 
 ### Eigene Fehlercodes
 
 Die Trigger melden Verstösse mit eigenen SQLSTATE-Codes der Klasse `AE`. `translateDbError` macht daraus einen `DbRuleViolation` mit dem Namen der Regel.
 
-| Code  | Regel (`DB_RULE_CODES`) | Wann                                                                                               |
-| ----- | ----------------------- | -------------------------------------------------------------------------------------------------- |
-| AE001 | `appendOnly`            | UPDATE, DELETE oder TRUNCATE auf `ledger_transactions`, `ledger_entries`, `audit_log`; TRUNCATE auf `entitlements`. |
-| AE002 | `unbalanced`            | Eine Buchung hat weniger als zwei Zeilen, oder ihre Zeilen ergeben in einer Währung nicht null.    |
-| AE003 | `reversalMismatch`      | Eine Gegenbuchung spiegelt das Original nicht Zeile für Zeile, gehört einem anderen Creator oder storniert eine Gegenbuchung. |
-| AE004 | `closedBooking`         | Zeilen werden ausserhalb der Datenbank-Transaktion angelegt, die die Buchung geschrieben hat.      |
-| AE005 | `entitlementChange`     | Ein Zugriffsrecht wird gelöscht, ein Widerruf zurückgenommen oder etwas anderes als `ends_at` und `revoked_at` geändert. |
+| Code  | Regel (`DB_RULE_CODES`) | Wann                                                                                                                                                                                                         |
+| ----- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| AE001 | `appendOnly`            | UPDATE, DELETE oder TRUNCATE auf `ledger_transactions`, `ledger_entries`, `audit_log`; TRUNCATE auf `entitlements`.                                                                                          |
+| AE002 | `unbalanced`            | Eine Buchung hat weniger als zwei Zeilen, oder ihre Zeilen ergeben in einer Währung nicht null.                                                                                                              |
+| AE003 | `reversalMismatch`      | Eine Gegenbuchung spiegelt das Original nicht Zeile für Zeile, gehört einem anderen Creator oder storniert eine Gegenbuchung.                                                                                |
+| AE004 | `closedBooking`         | Zeilen werden ausserhalb der Datenbank-Transaktion angelegt, die die Buchung geschrieben hat.                                                                                                                |
+| AE005 | `entitlementChange`     | Ein Zugriffsrecht wird gelöscht, ein Widerruf zurückgenommen oder etwas anderes als `ends_at` und `revoked_at` geändert.                                                                                     |
 | AE006 | `signInRecord`          | Ein benutzter Anmeldelink wird zurückgesetzt oder verändert; eine Sitzung wechselt Konto, Token oder Anmeldeart, wird verlängert, ein Widerruf oder die Bestätigung des zweiten Faktors wird zurückgenommen. |
-| AE007 | `mediaChange`           | Eine Datei wechselt Person, Zweck, Name oder angekündigte Grösse; ihr Status geht zurück oder überspringt die Prüfung; eine fertige oder abgelehnte Datei wird neu beschrieben. |
-| AE008 | `pageMedia`             | Eine Seite zeigt als Profil- oder Titelbild eine Datei eines anderen Creators oder eine Datei mit anderem Zweck. |
-| AE009 | `priceChange`           | Ein Preis wird geändert, statt abgelöst zu werden, oder eine Ablösung wird zurückgenommen. |
-| AE010 | `guardianConsentChange` | Eine Bitte um Zustimmung wechselt Person, E-Mail oder Token; ihr Status geht zurück oder springt; Zeitpunkt oder Textversion einer Zustimmung ändern sich; eine ersetzte Bitte wird verändert. |
+| AE007 | `mediaChange`           | Eine Datei wechselt Person, Zweck, Name oder angekündigte Grösse; ihr Status geht zurück oder überspringt die Prüfung; eine fertige oder abgelehnte Datei wird neu beschrieben.                              |
+| AE008 | `pageMedia`             | Eine Seite zeigt als Profil- oder Titelbild eine Datei eines anderen Creators oder eine Datei mit anderem Zweck.                                                                                             |
+| AE009 | `priceChange`           | Ein Preis wird geändert, statt abgelöst zu werden, oder eine Ablösung wird zurückgenommen.                                                                                                                   |
+| AE010 | `guardianConsentChange` | Eine Bitte um Zustimmung wechselt Person, E-Mail oder Token; ihr Status geht zurück oder springt; Zeitpunkt oder Textversion einer Zustimmung ändern sich; eine ersetzte Bitte wird verändert.               |
+| AE011 | `tierKindChange`        | Eine Stufe wechselt zwischen bezahlt und kostenlos.                                                                                                                                                          |
+| AE012 | `freeTierPrice`         | Die kostenlose Follower-Stufe bekommt einen Preis.                                                                                                                                                           |
+| AE013 | `productFile`           | Ein Produkt soll eine Datei liefern, die nicht als Datei hochgeladen wurde (etwa ein Profilbild).                                                                                                            |
+| AE014 | `exchangeRateChange`    | Ein gespeicherter Referenzkurs wird geändert.                                                                                                                                                                |
 
 ### Kontobuch (Regel 2)
 
@@ -92,6 +96,15 @@ Die Trigger melden Verstösse mit eigenen SQLSTATE-Codes der Klasse `AE`. `trans
 - **Abschnitte:** `page_sections` hält nur die Reihenfolge, je Creator und Abschnitt eine Zeile (Schlüssel `creator_id`, `kind`), Position ab 0 und je Creator eindeutig. Ob ein Abschnitt auf der Seite steht, sagen die Bereiche des Creators (`areas_on`, `areas_off`): Ausblenden schaltet den Bereich aus, Hinzufügen ein, gelöscht wird nichts. `saveSectionLayout` (`src/pages.ts`) schreibt Reihenfolge und Bereiche in einer Transaktion.
 - **Adresse zum Creator:** `db.pages.creatorAt` ist die einzige Abfrage der Seite über alle Creator hinweg und gibt nur die Id zurück; alles Weitere läuft über `forCreator`.
 
+### Angebote
+
+- **Hauptwährung:** `creators.currency`, ein Währungscode, zuerst CHF (F-10, F-39).
+- **Stufen:** `kind` ist `paid` oder `free` und ändert sich nie (AE011). Je Creator gibt es ausserhalb des Papierkorbs höchstens eine kostenlose Stufe (Teilindex `tiers_one_free`), und sie hat keine Preise (AE012). `benefits` hat höchstens 8 Zeilen ohne Leerzeichen am Rand und ohne Zeilenumbruch, zusammen höchstens 600 Zeichen (Funktion `aera_valid_lines`); `seat_limit` liegt zwischen 1 und 1'000'000 oder fehlt.
+- **Preise:** Jeder Preis gehört genau einer Stufe oder einem Produkt; Stufen haben ein Intervall (`month`, `year`), Produkte keins. Eine freie Preiswahl (`kind = 'flexible'`) gibt es nur bei Produkten; dann ist `amount` der Mindestpreis und `suggested_amount` mindestens so hoch. Je Produkt und Währung gilt höchstens ein Preis (`prices_current_product`). AE009 schützt auch die neuen Spalten. `syncPrices` (`src/offers.ts`) setzt die gewünschten Preise in Kraft: Gleiche bleiben, geänderte bekommen eine neue Zeile, die alte wird abgelöst.
+- **Produkte:** Name eine Zeile mit 1 bis 80 Zeichen, Beschreibung höchstens 400 Zeichen. `product_files` verweist nur auf Dateien mit Zweck `file` desselben Creators (AE013), jede Datei gehört zu höchstens einem Produkt. Lizenzschlüssel sind je Produkt eindeutig, eine Zeile mit 1 bis 200 Zeichen.
+- **Referenzkurse:** `exchange_rates` hält je Tag und Währung den Kurs eines Euros in Millionsteln; gespeicherte Kurse ändern sich nie (AE014). Es sind Plattformdaten ohne `creator_id`; `db.exchangeRates` liest den neuesten Tag und speichert einen Tag nur einmal.
+- **Papierkorb:** Wird eine Stufe oder ein Produkt endgültig entfernt, gehen Preise, Dateiverweise und Lizenzschlüssel mit (`ON DELETE CASCADE`). Der Verweis des Onboardings auf seine Stufe wird dabei leer (`ON DELETE SET NULL ("tier_id")`); `creator_onboarding_tier_with_offer` verlangt deshalb nur noch, dass ein Verweis eine gewählte Stufe meint. Prisma kennt die Spaltenliste bei `SET NULL` nicht und warnt, weil `creator_id` Pflicht ist; die Warnung trifft hier nicht zu.
+
 ### Weitere Prüfungen
 
 - E-Mail-Adressen sind klein geschrieben und enthalten ein `@`.
@@ -107,7 +120,7 @@ Die Trigger melden Verstösse mit eigenen SQLSTATE-Codes der Klasse `AE`. `trans
 
 ## Weiches Löschen
 
-Tabellen mit `deleted_at` stehen in `SOFT_DELETE_TABLES` (`src/trash.ts`), bisher `media`. Ein Test vergleicht diese Liste mit der Datenbank. Der Cron-Job `trash` (`apps/cron`) entfernt Zeilen, deren `deleted_at` länger als `TRASH_RETENTION_DAYS` zurückliegt.
+Tabellen mit `deleted_at` stehen in `SOFT_DELETE_TABLES` (`src/trash.ts`): `tiers`, `products` und `media`, in dieser Reihenfolge, weil Produkte auf Dateien verweisen. Ein Test vergleicht diese Liste mit der Datenbank. Der Cron-Job `trash` (`apps/cron`) entfernt Zeilen, deren `deleted_at` länger als `TRASH_RETENTION_DAYS` zurückliegt.
 
 - **Lesefilter:** Im Creator-Kontext fügt `forCreator` bei diesen Tabellen `deletedAt: null` in jede Abfrage ein, Zählen, Ändern und Löschen eingeschlossen. Gelöschte Zeilen sieht nur eine Abfrage, die `deletedAt` selbst nennt, etwa der Papierkorb mit `deletedAt: { not: null }` oder das Wiederherstellen.
 - **Dateien im Bucket:** Gelöschte Dateien liegen im Papierkorb-Pfad (`trash/…`). Der Cron-Job `trash` (`emptyTrash` in `apps/cron/src/media-cleanup.ts`) entfernt zuerst die Zeilen und danach die Objekte der Dateien, deren Zeile wirklich weg ist; wird eine Datei während des Laufs wiederhergestellt, bleiben ihre Objekte. Objekte im Papierkorb-Pfad, zu denen keine Zeile mehr gehört (ein früherer Lauf brach vor dem Bucket ab), entfernt er im selben Lauf.

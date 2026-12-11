@@ -90,9 +90,9 @@ describe('media in a creator context', () => {
   });
 
   it('keeps the trash filter and the trash job in step', () => {
-    expect([...SOFT_DELETE_MODELS].map((model) => model.toLowerCase())).toEqual(
-      [...SOFT_DELETE_TABLES].map((table) => table.replace(/_/g, '')),
-    );
+    // Tables are the plural of their model, except media.
+    const tableOf = (model: string) => (model === 'Media' ? 'media' : `${model.toLowerCase()}s`);
+    expect([...SOFT_DELETE_MODELS].map(tableOf).sort()).toEqual([...SOFT_DELETE_TABLES].sort());
   });
 });
 

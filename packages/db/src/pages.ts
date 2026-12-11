@@ -1,6 +1,6 @@
 import { completeOrder, type Area, type PageSection } from '@aera/domain';
 import type { PrismaClient } from './generated/prisma/client.js';
-import type { TenantDb } from './tenant.js';
+import type { TenantDb, TenantModels } from './tenant.js';
 
 /**
  * The pages of the creators (PRD S-1, S-3). Everything about one page goes
@@ -25,7 +25,7 @@ export function createPages(client: PrismaClient): Pages {
 }
 
 /** The order of all sections of the page: the stored one, completed with the default. */
-export async function readSectionOrder(tenant: TenantDb): Promise<PageSection[]> {
+export async function readSectionOrder(tenant: TenantModels): Promise<PageSection[]> {
   const rows = await tenant.pageSection.findMany({
     orderBy: { position: 'asc' },
     select: { kind: true },
@@ -46,15 +46,22 @@ export interface SectionLayout {
  * transaction: the areas of the creator and the order of all sections.
  */
 export async function saveSectionLayout(tenant: TenantDb, layout: SectionLayout): Promise<void> {
+  await tenant.transaction((tx) => writeSectionLayout(tx, tenant.creatorId, layout));
+}
+
+/** The same within a transaction the caller holds, bound to `creatorId`. */
+export async function writeSectionLayout(
+  tx: TenantModels,
+  creatorId: string,
+  layout: SectionLayout,
+): Promise<void> {
   const order = completeOrder(layout.shown);
-  await tenant.transaction(async (tx) => {
-    await tx.creator.update({
-      where: { id: tenant.creatorId },
-      data: { areasOn: [...layout.areasOn], areasOff: [...layout.areasOff] },
-    });
-    await tx.pageSection.deleteMany({});
-    await tx.pageSection.createMany({
-      data: order.map((kind, position) => ({ creatorId: tenant.creatorId, kind, position })),
-    });
+  await tx.creator.update({
+    where: { id: creatorId },
+    data: { areasOn: [...layout.areasOn], areasOff: [...layout.areasOff] },
+  });
+  await tx.pageSection.deleteMany({});
+  await tx.pageSection.createMany({
+    data: order.map((kind, position) => ({ creatorId, kind, position })),
   });
 }

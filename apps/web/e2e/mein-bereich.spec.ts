@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
 import { openPage, pageOrigin, signUp } from './support/creator';
-import { pngPicture } from './support/image';
+import { pdfDocument, pngPicture } from './support/image';
 
 // The creator's page and «Mein Bereich» (BAUPLAN section 6): edited where it
 // stands, saved on the server, shown to fans as the server hands it out, and
@@ -11,7 +11,7 @@ const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 
 // On narrow screens «Gespeichert» is out of sight, as in the template, but still announced.
 const saved = (page: Page) =>
-  expect(page.getByRole('status').filter({ hasText: 'Gespeichert' })).toBeAttached();
+  expect(page.getByRole('status').filter({ hasText: /^Gespeichert$/ })).toBeAttached();
 
 /** The section headings of the sheet, in order. */
 const sectionOrder = (page: Page) =>
@@ -193,8 +193,12 @@ test.describe('Mein Bereich', () => {
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
     await expect(menu.getByRole('menuitem')).toHaveCount(5);
-    for (const item of await menu.getByRole('menuitem').all()) {
-      await expect(item).toHaveAttribute('aria-disabled', 'true');
+    // Tiers and products now; posts with section 8, stream and forum later (F-03).
+    for (const name of [/Beitrag/, /Stream/, /Forenthema/]) {
+      await expect(menu.getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true');
+    }
+    for (const name of [/^Stufe/, /^Produkt/]) {
+      await expect(menu.getByRole('menuitem', { name })).not.toHaveAttribute('aria-disabled');
     }
     await expect(menu.getByRole('menuitem', { name: /Stream/ })).toContainText('Kommt später');
     await expect(menu.getByRole('menuitem').first()).toBeFocused();
@@ -209,6 +213,205 @@ test.describe('Mein Bereich', () => {
     await expect(create).toBeFocused();
     // Studio comes with its own section.
     await expect(page.getByRole('radio', { name: 'Studio' })).toBeDisabled();
+
+    // «Stufe» opens the dialog; closing it gives the focus back to «Erstellen».
+    await create.click();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Neue Stufe' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel('Name')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(create).toBeFocused();
+  });
+});
+
+test.describe('tiers and products', () => {
+  test('creates, edits, deletes and restores tiers', async ({ page }) => {
+    await openMyArea(page, 'mb-tiers');
+    const membership = page.locator('[data-section=membership]');
+    await expect(membership.getByRole('heading', { name: 'Mitglied', level: 3 })).toBeVisible();
+    await expect(membership.getByText('CHF 5 im Monat')).toBeVisible();
+
+    await membership.getByRole('button', { name: 'Stufe hinzufügen' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Neue Stufe' });
+    const name = dialog.getByLabel('Name');
+    await expect(name).toBeFocused();
+    const price = dialog.getByLabel('Preis', { exact: true });
+    await expect(price).toHaveValue('5');
+
+    // The template's checks: a name, a price in francs between 1 and 999.
+    await dialog.getByRole('button', { name: 'Stufe speichern' }).click();
+    await expect(dialog.getByText('Gib der Stufe einen Namen.')).toBeVisible();
+    await expect(name).toBeFocused();
+    await name.fill('Backstage');
+    // Once a save was tried, the messages follow what is typed.
+    await price.fill('fünf');
+    await expect(
+      dialog.getByText('Gib einen Betrag in Franken ein, zum Beispiel 5 oder 7.50.'),
+    ).toBeVisible();
+    await price.fill('1000');
+    await expect(dialog.getByText('Der höchste Preis ist CHF 999.')).toBeVisible();
+    await price.fill('12.50');
+    await expect(dialog.getByText('Der höchste Preis ist CHF 999.')).toHaveCount(0);
+    await dialog.getByLabel('Vorteile').fill('Frühe Demos\nAbstimmungen zum nächsten Mix');
+
+    // Behind «Weitere Einstellungen»: yearly price, member limit, other currencies.
+    await dialog.getByText('Weitere Einstellungen').click();
+    await dialog.getByLabel('Preis im Jahr').fill('120');
+    await dialog.getByLabel('Höchstzahl Mitglieder').fill('0');
+    await dialog.getByRole('button', { name: 'Stufe speichern' }).click();
+    await expect(dialog.getByText('Die kleinste Zahl ist 1.')).toBeVisible();
+    await expect(dialog.getByLabel('Höchstzahl Mitglieder')).toBeFocused();
+    await dialog.getByLabel('Höchstzahl Mitglieder').fill('50');
+    await dialog.getByLabel('Monatspreis in EUR').fill('13');
+    await dialog.getByLabel('Jahrespreis in EUR').fill('125');
+    await expectNoBlockingFindings(page);
+    await dialog.getByRole('button', { name: 'Stufe speichern' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText('Stufe gespeichert.')).toBeVisible();
+    await saved(page);
+
+    const card = membership.locator('div', {
+      has: page.getByRole('heading', { name: 'Backstage', level: 3 }),
+    });
+    await expect(card.last()).toContainText('CHF 12.50 im Monat');
+    await expect(card.last()).toContainText('oder CHF 120 im Jahr');
+    await expect(card.last()).toContainText('Abstimmungen zum nächsten Mix');
+    await expect(card.last()).toContainText('Höchstens 50 Mitglieder');
+
+    // The free tier: one at most, without price and limit.
+    await membership.getByRole('button', { name: 'Stufe hinzufügen' }).click();
+    const free = page.getByRole('dialog', { name: 'Neue Stufe' });
+    await free.getByLabel('Name').fill('Follower');
+    await free.getByText('Weitere Einstellungen').click();
+    await free.getByRole('switch', { name: 'Kostenlose Stufe' }).check();
+    await expect(free.getByLabel('Preis', { exact: true })).toHaveCount(0);
+    await free.getByRole('button', { name: 'Stufe speichern' }).click();
+    await expect(free).toBeHidden();
+    await expect(membership.getByText('Kostenlos', { exact: true })).toBeVisible();
+    await membership.getByRole('button', { name: 'Stufe hinzufügen' }).click();
+    const another = page.getByRole('dialog', { name: 'Neue Stufe' });
+    await another.getByText('Weitere Einstellungen').click();
+    await expect(another.getByRole('switch', { name: 'Kostenlose Stufe' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    // Delete asks once more, then can be undone.
+    const backstage = membership.getByRole('heading', { name: 'Backstage', level: 3 });
+    await card.last().getByRole('button', { name: 'Stufe bearbeiten' }).click();
+    const edit = page.getByRole('dialog', { name: 'Stufe bearbeiten' });
+    await expect(edit.getByLabel('Name')).toHaveValue('Backstage');
+    await expect(edit.getByLabel('Preis', { exact: true })).toHaveValue('12.50');
+    await edit.getByRole('button', { name: 'Löschen' }).click();
+    await expect(edit.getByText('Wirklich löschen?')).toBeVisible();
+    await expect(edit.getByRole('button', { name: 'Abbrechen' })).toBeFocused();
+    await edit.getByRole('button', { name: 'Ja, löschen' }).click();
+    await expect(edit).toBeHidden();
+    await expect(page.getByText('Stufe gelöscht.')).toBeVisible();
+    await expect(backstage).toHaveCount(0);
+    await page.getByRole('button', { name: 'Rückgängig' }).click();
+    await expect(backstage).toBeVisible();
+
+    // Fans see the free tier first, prices in their currency, and cannot join yet.
+    await page.getByRole('radio', { name: /Als Fan/ }).check();
+    const fanMembership = page.locator('#sec-membership');
+    await expect(fanMembership.getByRole('heading', { level: 3 }).first()).toHaveText('Follower');
+    await expect(fanMembership.getByText('CHF 12.50 im Monat')).toBeVisible();
+    await expect(fanMembership.getByText('Frühe Demos')).toBeVisible();
+    await fanMembership.getByLabel('Preise in').selectOption('EUR');
+    await expect(fanMembership.getByText('EUR 13 im Monat')).toBeVisible();
+    await expect(fanMembership.getByText('oder EUR 125 im Jahr')).toBeVisible();
+    // Without a euro price, the tier stays in francs.
+    await expect(fanMembership.getByText('CHF 5 im Monat')).toBeVisible();
+    for (const join of await fanMembership.getByRole('button', { name: 'Mitglied werden' }).all()) {
+      await expect(join).toBeDisabled();
+    }
+    await expectNoBlockingFindings(page);
+
+    await page.getByRole('radio', { name: 'Seite' }).check();
+    await page.reload();
+    await expect(backstage).toBeVisible();
+    await expect(membership.getByText('Kostenlos', { exact: true })).toBeVisible();
+  });
+
+  test('sells a file and changes the main currency', async ({ page }) => {
+    await openMyArea(page, 'mb-products');
+    const shop = page.locator('[data-section=shop]');
+    await expect(shop.getByText('Noch kein Produkt')).toBeVisible();
+    await shop.getByRole('button', { name: 'Produkt anlegen' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Neues Produkt' });
+    await expect(dialog.getByLabel('Name')).toBeFocused();
+    await expect(dialog.getByLabel('Preis', { exact: true })).toHaveValue('12');
+    await expect(dialog.getByText('Noch keine Datei gewählt.')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Produkt speichern' }).click();
+    await expect(dialog.getByText('Gib dem Produkt einen Namen.')).toBeVisible();
+    await dialog.getByLabel('Name').fill('Sample-Paket');
+    await dialog.getByLabel('Beschreibung').fill('Zwölf Loops mit Stems.');
+
+    // The file goes to the bucket at once; the worker checks it.
+    await dialog.getByLabel('Datei wählen').setInputFiles({
+      name: 'loops.pdf',
+      mimeType: 'application/pdf',
+      buffer: pdfDocument(),
+    });
+    await expect(dialog.getByText(/loops\.pdf, 1 KB/)).toBeVisible({ timeout: 60_000 });
+    await expect(dialog.getByText('Wird geprüft …')).toHaveCount(0, { timeout: 60_000 });
+    await expectNoBlockingFindings(page);
+    await dialog.getByRole('button', { name: 'Produkt speichern' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText('Produkt gespeichert.')).toBeVisible();
+    await expect(shop.getByRole('heading', { name: 'Sample-Paket', level: 3 })).toBeVisible();
+    await expect(shop.getByText('loops.pdf, 1 KB')).toBeVisible();
+    await expect(shop.getByText('CHF 12', { exact: true })).toBeVisible();
+
+    // Fans choose the price; the main currency becomes the euro.
+    await shop.getByRole('button', { name: 'Bearbeiten' }).click();
+    const edit = page.getByRole('dialog', { name: 'Produkt bearbeiten' });
+    await edit.getByText('Weitere Einstellungen').click();
+    await edit.getByRole('switch', { name: 'Fans wählen den Preis' }).check();
+    await edit.getByLabel('Hauptwährung').selectOption('EUR');
+    await edit.getByLabel('Mindestpreis', { exact: true }).fill('5');
+    await edit.getByLabel('Vorschlag', { exact: true }).fill('3');
+    await edit.getByLabel('Lizenzschlüssel').fill('AERA-1\nAERA-2');
+    await edit.getByRole('button', { name: 'Produkt speichern' }).click();
+    await expect(
+      edit.getByText('Der Vorschlag darf nicht unter dem Mindestpreis liegen.'),
+    ).toBeVisible();
+    await expect(edit.getByLabel('Vorschlag', { exact: true })).toBeFocused();
+    await edit.getByLabel('Vorschlag', { exact: true }).fill('15');
+    await edit.getByRole('button', { name: 'Produkt speichern' }).click();
+    await expect(edit).toBeHidden();
+    await expect(
+      page.getByText('Produkt gespeichert. Deine Hauptwährung ist jetzt EUR.'),
+    ).toBeVisible();
+    await expect(shop.getByText('ab EUR 5')).toBeVisible();
+    await expect(shop.getByText('2 Lizenzschlüssel')).toBeVisible();
+    // The tier from the onboarding has no euro price yet.
+    await expect(page.getByText('Noch kein Preis in EUR.')).toBeVisible();
+
+    await page.getByRole('radio', { name: /Als Fan/ }).check();
+    const fanShop = page.locator('#sec-shop');
+    await expect(fanShop.getByText('Zwölf Loops mit Stems.')).toBeVisible();
+    await expect(fanShop.getByText('loops.pdf, 1 KB')).toBeVisible();
+    await expect(fanShop.getByText('Mit Lizenzschlüssel')).toBeVisible();
+    await expect(fanShop.getByText('ab EUR 5')).toBeVisible();
+    await expect(fanShop.getByRole('button', { name: 'Kaufen' })).toBeDisabled();
+    await expect(page.getByText('AERA-1')).toHaveCount(0);
+
+    // Deleting and undoing keeps the file with the product.
+    await page.getByRole('radio', { name: 'Seite' }).check();
+    await shop.getByRole('button', { name: 'Bearbeiten' }).click();
+    const again = page.getByRole('dialog', { name: 'Produkt bearbeiten' });
+    await again.getByRole('button', { name: 'Löschen' }).click();
+    await again.getByRole('button', { name: 'Ja, löschen' }).click();
+    await expect(page.getByText('Produkt gelöscht.')).toBeVisible();
+    await expect(shop.getByText('Noch kein Produkt')).toBeVisible();
+    await expect(shop.getByRole('button', { name: 'Produkt anlegen' })).toBeFocused();
+    await page.getByRole('button', { name: 'Rückgängig' }).click();
+    await expect(shop.getByText('loops.pdf, 1 KB')).toBeVisible();
+    await page.reload();
+    await expect(shop.getByText('loops.pdf, 1 KB')).toBeVisible();
   });
 });
 

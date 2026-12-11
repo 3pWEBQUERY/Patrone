@@ -26,6 +26,8 @@ export type TextFieldProps = FieldFrameProps &
   Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & {
     /** Fixed text inside the field before the value, e.g. «CHF». */
     prefix?: string;
+    /** Text after the field on the same line, e.g. «im Monat» (template: price-row). */
+    suffix?: ReactNode;
     /** The input element, e.g. to focus it after a failed check. */
     ref?: Ref<HTMLInputElement>;
   };
@@ -37,6 +39,7 @@ export function TextField({
   error,
   size = 'medium',
   prefix,
+  suffix,
   className,
   id,
   ...inputProps
@@ -45,6 +48,7 @@ export function TextField({
   const inputId = id ?? `${autoId}-input`;
   const hintId = `${autoId}-hint`;
   const errorId = `${autoId}-error`;
+  const suffixId = `${autoId}-suffix`;
   const hasError = error !== undefined && error !== null && error !== false;
 
   const input = (
@@ -52,22 +56,36 @@ export function TextField({
       id={inputId}
       className={[styles.input, styles[size]].join(' ')}
       aria-invalid={hasError || undefined}
-      aria-describedby={describedBy(hasError && errorId, hint !== undefined && hintId)}
+      aria-describedby={describedBy(
+        suffix !== undefined && suffixId,
+        hasError && errorId,
+        hint !== undefined && hintId,
+      )}
       {...inputProps}
     />
   );
+
+  const control =
+    prefix === undefined ? (
+      input
+    ) : (
+      <div className={styles.affix}>
+        <span aria-hidden="true">{prefix}</span>
+        {input}
+      </div>
+    );
 
   return (
     <div className={[styles.field, className].filter(Boolean).join(' ')}>
       <label htmlFor={inputId} className={styles.label}>
         {label}
       </label>
-      {prefix === undefined ? (
-        input
+      {suffix === undefined ? (
+        control
       ) : (
-        <div className={styles.affix}>
-          <span aria-hidden="true">{prefix}</span>
-          {input}
+        <div className={styles.row}>
+          {control}
+          <span id={suffixId}>{suffix}</span>
         </div>
       )}
       {hasError && (

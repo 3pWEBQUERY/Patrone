@@ -1,0 +1,579 @@
+import { z } from 'zod';
+import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
+import type { FastifyRequest } from 'fastify';
+import type { ApiConfig } from '@aera/config';
+import {
+  readSectionOrder,
+  syncPrices,
+  writeSectionLayout,
+  type Database,
+  type TenantDb,
+  type TenantModels,
+} from '@aera/db';
+import {
+  areaChoices,
+  AREAS,
+  areasOn,
+  chooseArea,
+  sectionsOn,
+  tipSetAmounts,
+  tipSetOf,
+  TIP_SETS,
+  trashCutoff,
+  withSection,
+} from '@aera/domain';
+import { viewerFor } from '../access/access-control.js';
+import { viewerOf } from '../auth/session.js';
+import { ApiError } from '../errors.js';
+import type { MediaJobs } from '../media-jobs.js';
+import { checkProduct, checkTier, productBody, tierBody } from '../offers.js';
+import { editorOf, editorView, notFound } from '../page-view.js';
+
+/**
+ * Tiers, products and the main currency in «Mein Bereich» (PRD E-1, E-2,
+ * E-4, E-6, E-7, V-7, F-10). Every route answers with the page as the
+ * editor shows it.
+ *
+ * - Saving a tier or product puts its section on the page (template:
+ *   addSection). Deleting moves it to the trash, and «Rückgängig» takes it
+ *   out again until the retention period is over.
+ * - A changed price never touches what a buyer paid: it gets a new row and
+ *   the old one is superseded (V-7).
+ * - Nothing here can be bought yet: checkout comes with Stripe (section 19).
+ */
+
+export interface OfferRouteDeps {
+  config: ApiConfig;
+  db: Database;
+  /** Moves the files of a deleted or restored product. */
+  jobs: MediaJobs;
+  now: () => Date;
+}
+
+const creatorParams = z.object({ creatorId: z.string() });
+const tierParams = z.object({ creatorId: z.string(), tierId: z.string() });
+const productParams = z.object({ creatorId: z.string(), productId: z.string() });
+const currencyBody = z.object({ currency: z.string().max(3) });
+
+const created = z.object({ id: z.string(), page: editorView });
+
+const TRASHED = { deletedAt: { not: null } } as const;
+const ACCEPTED = ['processing', 'ready'] as const;
+
+export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, deps) => {
+  const { config, db, jobs, now } = deps;
+  const team = { auth: 'signed_in', tenancy: { kind: 'creator' } } as const;
+  const conflict = (code: string, message: string) => new ApiError(409, code, message);
+  const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
+
+  /** The creator's data, for its team only; anyone else finds nothing. */
+  async function teamOf(request: FastifyRequest, creatorId: string): Promise<TenantDb> {
+    const role = await app.access.actsFor(viewerFor(viewerOf(request)), creatorId);
+    if (role === null) throw notFound();
+    return db.forCreator(creatorId);
+  }
+
+  async function mainCurrency(tenant: TenantModels, creatorId: string): Promise<string> {
+    const creator = await tenant.creator.findUniqueOrThrow({
+      where: { id: creatorId },
+      select: { currency: true },
+    });
+    return creator.currency.trim();
+  }
+
+  /** Puts the section on the page if it is not there yet (template: addSection). */
+  async function showSection(
+    tx: TenantModels,
+    creatorId: string,
+    section: 'membership' | 'shop',
+  ): Promise<void> {
+    const creator = await tx.creator.findUniqueOrThrow({
+      where: { id: creatorId },
+      select: { types: true, areasOn: true, areasOff: true },
+    });
+    const choices = areaChoices(creator.areasOn, creator.areasOff);
+    const shown = sectionsOn(
+      await readSectionOrder(tx),
+      areasOn(creator.types, choices, { minor: false }),
+    );
+    if (shown.includes(section)) return;
+    const next = chooseArea(creator.types, choices, section, true, { minor: false });
+    await writeSectionLayout(tx, creatorId, {
+      shown: withSection(shown, section),
+      areasOn: AREAS.filter((area) => next[area] === true),
+      areasOff: AREAS.filter((area) => next[area] === false),
+    });
+  }
+
+  /** Files for a product: the creator's own, checked or being checked, used nowhere else. */
+  async function checkFiles(
+    tenant: TenantDb,
+    fileIds: readonly string[],
+    productId: string | null,
+  ): Promise<void> {
+    if (fileIds.length === 0) return;
+    const [files, used] = await Promise.all([
+      tenant.media.findMany({
+        where: { id: { in: [...fileIds] }, purpose: 'file', status: { in: [...ACCEPTED] } },
+        select: { id: true },
+      }),
+      tenant.productFile.findMany({
+        where: {
+          mediaId: { in: [...fileIds] },
+          ...(productId === null ? {} : { productId: { not: productId } }),
+        },
+        select: { mediaId: true },
+      }),
+    ]);
+    if (files.length !== fileIds.length || used.length > 0) {
+      throw unprocessable('file_unavailable', 'A file is not available for this product');
+    }
+  }
+
+  /**
+   * Links exactly these files, in this order, and the licence keys. Files
+   * taken off go to the trash; their objects move once the transaction is
+   * done (the ids are returned).
+   */
+  async function writeProductContent(
+    tx: TenantModels,
+    creatorId: string,
+    productId: string,
+    fileIds: readonly string[],
+    licenseKeys: readonly string[],
+    at: Date,
+  ): Promise<string[]> {
+    const linked = await tx.productFile.findMany({
+      where: { productId },
+      select: { mediaId: true },
+    });
+    const unlinked = linked.map((link) => link.mediaId).filter((id) => !fileIds.includes(id));
+    await tx.productFile.deleteMany({ where: { productId } });
+    // Files already in the trash stay as they are.
+    const live = await tx.media.findMany({ where: { id: { in: unlinked } }, select: { id: true } });
+    const removed = live.map((file) => file.id);
+    if (removed.length > 0) {
+      await tx.media.updateMany({ where: { id: { in: removed } }, data: { deletedAt: at } });
+    }
+    if (fileIds.length > 0) {
+      await tx.productFile.createMany({
+        data: fileIds.map((mediaId, index) => ({
+          creatorId,
+          productId,
+          mediaId,
+          position: index + 1,
+          createdAt: at,
+        })),
+      });
+    }
+    // Keys stay as they are; only those taken off go and new ones come.
+    const keys = await tx.licenseKey.findMany({ where: { productId }, select: { value: true } });
+    const stored = new Set(keys.map((key) => key.value));
+    const wanted = new Set(licenseKeys);
+    const gone = [...stored].filter((value) => !wanted.has(value));
+    if (gone.length > 0) {
+      await tx.licenseKey.deleteMany({ where: { productId, value: { in: gone } } });
+    }
+    const fresh = licenseKeys.filter((value) => !stored.has(value));
+    if (fresh.length > 0) {
+      await tx.licenseKey.createMany({
+        data: fresh.map((value) => ({ creatorId, productId, value, createdAt: at })),
+      });
+    }
+    return removed;
+  }
+
+  async function relocate(creatorId: string, mediaIds: readonly string[]): Promise<void> {
+    for (const mediaId of mediaIds) await jobs.enqueue({ kind: 'relocate', creatorId, mediaId });
+  }
+
+  // ── Main currency ────────────────────────────────────────────────────
+
+  app.put(
+    '/v1/creators/:creatorId/currency',
+    {
+      config: team,
+      schema: {
+        tags: ['Angebote'],
+        summary: 'The main currency: prices are typed in it, the others suggested (F-10)',
+        params: creatorParams,
+        body: currencyBody,
+        response: { 200: editorView },
+      },
+    },
+    async (request) => {
+      const tenant = await teamOf(request, request.params.creatorId);
+      const { creatorId } = tenant;
+      const code = request.body.currency.toUpperCase();
+      if (!config.currencies.includes(code)) {
+        throw unprocessable('currency_unknown', `Prices in ${code} are not offered`);
+      }
+      // The onboarding offers its first tier in CHF, as the template does;
+      // the main currency is chosen in «Mein Bereich», once it is done.
+      const onboarding = await tenant.creatorOnboarding.findUnique({
+        where: { creatorId },
+        select: { completedAt: true },
+      });
+      if (onboarding !== null && onboarding.completedAt === null) {
+        throw conflict('onboarding_open', 'Finish the onboarding first');
+      }
+      await tenant.transaction(async (tx) => {
+        await tx.creator.update({ where: { id: creatorId }, data: { currency: code } });
+        // Tips are in the main currency (F-40): the same set, in the new one.
+        const tips = await tx.tipSettings.findUnique({
+          where: { creatorId },
+          select: { amounts: true, currency: true },
+        });
+        if (tips !== null) {
+          const set = tipSetOf(tips.amounts, tips.currency.trim()) ?? TIP_SETS[0].id;
+          await tx.tipSettings.update({
+            where: { creatorId },
+            data: { currency: code, amounts: tipSetAmounts(set, code) },
+          });
+        }
+      });
+      return editorOf(config, db, tenant);
+    },
+  );
+
+  // ── Tiers ────────────────────────────────────────────────────────────
+
+  app.post(
+    '/v1/creators/:creatorId/tiers',
+    {
+      config: team,
+      schema: {
+        tags: ['Angebote'],
+        summary: 'A new membership tier; puts the membership on the page',
+        params: creatorParams,
+        body: tierBody,
+        response: { 201: created },
+      },
+    },
+    async (request, reply) => {
+      const tenant = await teamOf(request, request.params.creatorId);
+      const { creatorId } = tenant;
+      const kind = request.body.kind ?? 'paid';
+      const main = await mainCurrency(tenant, creatorId);
+      const tier = checkTier(request.body, kind, main, config.currencies);
+      if (kind === 'free' && (await tenant.tier.count({ where: { kind: 'free' } })) > 0) {
+        throw conflict('free_tier_exists', 'There is a free tier already');
+      }
+      const at = now();
+      const id = await tenant.transaction(async (tx) => {
+        const position = await tx.tier.count();
+        const row = await tx.tier.create({
+          data: {
+            creatorId,
+            kind,
+            name: tier.name,
+            benefits: tier.benefits,
+            seatLimit: tier.seatLimit,
+            position,
+            createdAt: at,
+          },
+          select: { id: true },
+        });
+        await syncPrices(tx, { creatorId, tierId: row.id }, tier.prices, at);
+        await showSection(tx, creatorId, 'membership');
+        return row.id;
+      });
+      return reply.code(201).send({ id, page: await editorOf(config, db, tenant) });
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/tiers/:tierId',
+    {
+      config: team,
+      schema: {
+        tags: ['Angebote'],
+        summary: 'Name, benefits, member limit and prices of a tier',
+        params: tierParams,
+        body: tierBody,
+        response: { 200: editorView },
+      },
+    },
+    async (request) => {
+      const { creatorId, tierId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const stored = await tenant.tier.findUnique({
+        where: { id: tierId },
+        select: { kind: true },
+      });
+      if (stored === null) throw notFound();
+      if (request.body.kind !== undefined && request.body.kind !== stored.kind) {
+        throw unprocessable('tier_kind_fixed', 'A tier stays free or paid');
+      }
+      const main = await mainCurrency(tenant, creatorId);
+      const tier = checkTier(request.body, stored.kind, main, config.currencies);
+      const at = now();
+      await tenant.transaction(async (tx) => {
+        await tx.tier.update({
+          where: { id: tierId },
+          data: { name: tier.name, benefits: tier.benefits, seatLimit: tier.seatLimit },
+        });
+        await syncPrices(tx, { creatorId, tierId }, tier.prices, at);
+        await showSection(tx, creatorId, 'membership');
+      });
+      return editorOf(config, db, tenant);
+    },
+  );
+
+  app.delete(
+    '/v1/creators/:creatorId/tiers/:tierId',
+    {
+      config: team,
+      schema: {
+        tags: ['Angebote'],
+        summary: 'Moves a tier to the trash',
+        params: tierParams,
+        response: { 200: editorView },
+      },
+    },
+    async (request) => {
+      const { creatorId, tierId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const deleted = await tenant.tier.updateMany({
+        where: { id: tierId },
+        data: { deletedAt: now() },
+      });
+      if (deleted.count === 0) {
+        // Already in the trash: nothing to do.
+        const trashed = await tenant.tier.findFirst({ where: { id: tierId, ...TRASHED } });
+        if (trashed === null) throw notFound();
+      }
+      return editorOf(config, db, tenant);
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/tiers/:tierId/restore',
+    {
+      config: team,
+      schema: {
+        tags: ['Angebote'],
+        summary: 'Takes a tier out of the trash («Rückgängig»)',
+        params: tierParams,
+        response: { 200: editorView },
+      },
+    },
+    async (request) => {
+      const { creatorId, tierId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const trashed = await tenant.tier.findFirst({
+        where: { id: tierId, ...TRASHED },
+        select: { kind: true, deletedAt: true },
+      });
+      if (trashed === null) {
+        if ((await tenant.tier.findUnique({ where: { id: tierId } })) === null) throw notFound();
+        return editorOf(config, db, tenant);
+      }
+      // Past the retention period the cron removes it; it cannot come back.
+      const { deletedAt } = trashed;
+      if (deletedAt === null || deletedAt < trashCutoff(now(), config.trashRetentionDays)) {
+        throw notFound();
+      }
+      if (trashed.kind === 'free' && (await tenant.tier.count({ where: { kind: 'free' } })) > 0) {
+        throw conflict('free_tier_exists', 'There is a free tier already');
+      }
+      await tenant.tier.updateMany({
+        where: { id: tierId, ...TRASHED },
+        data: { deletedAt: null },
+      });
+      return editorOf(config, db, tenant);
+    },
+  );
+
+  // ── Products ─────────────────────────────────────────────────────────
+
+  app.post(
+    '/v1/creators/:creatorId/products',
+    {
+      config: team,
+      schema: {
+        tags: ['Angebote'],
+        summary: 'A new product; puts the shop on the page',
+        params: creatorParams,
+        body: productBody,
+        response: { 201: created },
+      },
+    },
+    async (request, reply) => {
+      const tenant = await teamOf(request, request.params.creatorId);
+      const { creatorId } = tenant;
+      const main = await mainCurrency(tenant, creatorId);
+      const product = checkProduct(request.body, main, config.currencies);
+      await checkFiles(tenant, product.fileIds, null);
+      const at = now();
+      const id = await tenant.transaction(async (tx) => {
+        const row = await tx.product.create({
+          data: {
+            creatorId,
+            name: product.name,
+            description: product.description,
+            createdAt: at,
+          },
+          select: { id: true },
+        });
+        await syncPrices(tx, { creatorId, productId: row.id }, product.prices, at);
+        await writeProductContent(tx, creatorId, row.id, product.fileIds, product.licenseKeys, at);
+        await showSection(tx, creatorId, 'shop');
+        return row.id;
+      });
+      return reply.code(201).send({ id, page: await editorOf(config, db, tenant) });
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/products/:productId',
+    {
+      config: team,
+      schema: {
+        tags: ['Angebote'],
+        summary: 'Name, description, price, files and licence keys of a product',
+        params: productParams,
+        body: productBody,
+        response: { 200: editorView },
+      },
+    },
+    async (request) => {
+      const { creatorId, productId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      if ((await tenant.product.findUnique({ where: { id: productId } })) === null) {
+        throw notFound();
+      }
+      const main = await mainCurrency(tenant, creatorId);
+      const product = checkProduct(request.body, main, config.currencies);
+      await checkFiles(tenant, product.fileIds, productId);
+      const at = now();
+      const removed = await tenant.transaction(async (tx) => {
+        await tx.product.update({
+          where: { id: productId },
+          data: { name: product.name, description: product.description },
+        });
+        await syncPrices(tx, { creatorId, productId }, product.prices, at);
+        const gone = await writeProductContent(
+          tx,
+          creatorId,
+          productId,
+          product.fileIds,
+          product.licenseKeys,
+          at,
+        );
+        await showSection(tx, creatorId, 'shop');
+        return gone;
+      });
+      await relocate(creatorId, removed);
+      return editorOf(config, db, tenant);
+    },
+  );
+
+  app.delete(
+    '/v1/creators/:creatorId/products/:productId',
+    {
+      config: team,
+      schema: {
+        tags: ['Angebote'],
+        summary: 'Moves a product and its files to the trash',
+        params: productParams,
+        response: { 200: editorView },
+      },
+    },
+    async (request) => {
+      const { creatorId, productId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const at = now();
+      const moved = await tenant.transaction(async (tx) => {
+        const deleted = await tx.product.updateMany({
+          where: { id: productId },
+          data: { deletedAt: at },
+        });
+        if (deleted.count === 0) return null;
+        // The files go with the product, with the same time: restoring the
+        // product brings back exactly these.
+        const links = await tx.productFile.findMany({
+          where: { productId },
+          select: { mediaId: true },
+        });
+        const ids = links.map((link) => link.mediaId);
+        const files = await tx.media.findMany({ where: { id: { in: ids } }, select: { id: true } });
+        const live = files.map((file) => file.id);
+        if (live.length > 0) {
+          await tx.media.updateMany({ where: { id: { in: live } }, data: { deletedAt: at } });
+        }
+        return live;
+      });
+      if (moved === null) {
+        const trashed = await tenant.product.findFirst({ where: { id: productId, ...TRASHED } });
+        if (trashed === null) throw notFound();
+      } else {
+        await relocate(creatorId, moved);
+      }
+      return editorOf(config, db, tenant);
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/products/:productId/restore',
+    {
+      config: team,
+      schema: {
+        tags: ['Angebote'],
+        summary: 'Takes a product and its files out of the trash («Rückgängig»)',
+        params: productParams,
+        response: { 200: editorView },
+      },
+    },
+    async (request) => {
+      const { creatorId, productId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const trashed = await tenant.product.findFirst({
+        where: { id: productId, ...TRASHED },
+        select: { deletedAt: true },
+      });
+      if (trashed === null) {
+        if ((await tenant.product.findUnique({ where: { id: productId } })) === null) {
+          throw notFound();
+        }
+        return editorOf(config, db, tenant);
+      }
+      // Past the retention period the cron removes it; it cannot come back.
+      const { deletedAt } = trashed;
+      if (deletedAt === null || deletedAt < trashCutoff(now(), config.trashRetentionDays)) {
+        throw notFound();
+      }
+      const restored = await tenant.transaction(async (tx) => {
+        await tx.product.updateMany({
+          where: { id: productId, ...TRASHED },
+          data: { deletedAt: null },
+        });
+        const links = await tx.productFile.findMany({
+          where: { productId },
+          select: { mediaId: true },
+        });
+        // Only the files that went with the product, and only checked ones:
+        // an upload that was never checked is sent anew.
+        const files = await tx.media.findMany({
+          where: {
+            id: { in: links.map((link) => link.mediaId) },
+            deletedAt,
+            status: 'ready',
+          },
+          select: { id: true },
+        });
+        const ids = files.map((file) => file.id);
+        if (ids.length > 0) {
+          // Naming deletedAt reaches rows in the trash (packages/db, tenant.ts).
+          await tx.media.updateMany({
+            where: { id: { in: ids }, deletedAt },
+            data: { deletedAt: null },
+          });
+        }
+        return ids;
+      });
+      await relocate(creatorId, restored);
+      return editorOf(config, db, tenant);
+    },
+  );
+};

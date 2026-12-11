@@ -27,6 +27,20 @@ describe('TextField', () => {
     expect(input).toHaveAttribute('inputmode', 'numeric');
   });
 
+  it('puts a suffix on the line of the field and describes the field by it', () => {
+    render(
+      <TextField
+        label="Preis"
+        prefix="CHF"
+        suffix="im Monat"
+        error="Der kleinste Preis ist CHF 1."
+      />,
+    );
+    expect(screen.getByLabelText('Preis')).toHaveAccessibleDescription(
+      'im Monat Der kleinste Preis ist CHF 1.',
+    );
+  });
+
   it('accepts typing', async () => {
     function Controlled() {
       const [value, setValue] = useState('');

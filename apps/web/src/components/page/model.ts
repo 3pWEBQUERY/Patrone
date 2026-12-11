@@ -4,6 +4,9 @@ import {
   TAB_SECTIONS,
   type CreatorType,
   type PageSection,
+  type PriceKind,
+  type ProductKind,
+  type TierKind,
   type TipSetId,
 } from '@aera/domain';
 import type { MediaRef } from '../onboarding/model';
@@ -18,12 +21,54 @@ export interface Price {
   readonly currency: string;
 }
 
-export interface TierView {
+export type Interval = 'month' | 'year';
+export type MediaFileStatus = 'awaiting_upload' | 'processing' | 'ready' | 'rejected';
+
+export interface TierPrice extends Price {
+  readonly interval: Interval;
+  /** Taken from the conversion suggestion and not overwritten (F-10). */
+  readonly converted: boolean;
+}
+
+export interface TierEditView {
+  readonly id: string;
+  readonly kind: TierKind;
+  readonly name: string;
+  readonly benefits: readonly string[];
+  readonly seatLimit: number | null;
+  /** By currency as configured, the month before the year. */
+  readonly prices: readonly TierPrice[];
+}
+
+export interface ProductPrice extends Price {
+  /** With fans choosing: the suggested amount; `amount` is then the minimum. */
+  readonly suggestedAmount: number | null;
+  readonly converted: boolean;
+}
+
+export interface ProductFile {
+  readonly id: string;
+  readonly fileName: string;
+  readonly byteSize: number;
+  readonly status: MediaFileStatus;
+}
+
+export interface ProductEditView {
   readonly id: string;
   readonly name: string;
-  /** The monthly price in force; null if there is none. */
-  readonly price: Price | null;
+  readonly description: string;
+  readonly kind: ProductKind;
+  readonly priceKind: PriceKind;
+  readonly prices: readonly ProductPrice[];
+  readonly files: readonly ProductFile[];
+  readonly licenseKeys: readonly string[];
 }
+
+/** One euro in each currency, in millionths; null before the first rates. */
+export type RatesView = {
+  readonly date: string;
+  readonly perEuro: Readonly<Record<string, number>>;
+} | null;
 
 export interface TipsView {
   readonly amounts: readonly number[];
@@ -44,17 +89,44 @@ export interface PageEditorView {
   readonly types: readonly CreatorType[];
   /** The sections on the page, in their order. */
   readonly sections: readonly PageSection[];
-  readonly tiers: readonly TierView[];
+  /** The main currency: prices are typed in it, the others are suggested. */
+  readonly currency: string;
+  readonly tiers: readonly TierEditView[];
+  readonly products: readonly ProductEditView[];
   readonly tips: TipsView;
-  readonly settings: { readonly domain: string; readonly pictureMaxBytes: number };
+  readonly rates: RatesView;
+  readonly settings: {
+    readonly domain: string;
+    readonly pictureMaxBytes: number;
+    readonly fileMaxBytes: number;
+    /** The currencies the platform takes, the first is the default. */
+    readonly currencies: readonly string[];
+  };
+}
+
+export interface TierFanView {
+  readonly id: string;
+  readonly kind: TierKind;
+  readonly name: string;
+  readonly benefits: readonly string[];
+  readonly prices: readonly (Price & { readonly interval: Interval })[];
+}
+
+export interface ProductFanView {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly kind: ProductKind;
+  readonly priceKind: PriceKind;
+  readonly prices: readonly (Price & { readonly suggestedAmount: number | null })[];
+  /** Checked files only. */
+  readonly files: readonly { readonly fileName: string; readonly byteSize: number }[];
 }
 
 export type FanSection =
   | { readonly kind: 'about'; readonly text: string }
-  | {
-      readonly kind: 'membership';
-      readonly tiers: readonly (TierView & { readonly price: Price })[];
-    }
+  | { readonly kind: 'membership'; readonly tiers: readonly TierFanView[] }
+  | { readonly kind: 'shop'; readonly products: readonly ProductFanView[] }
   | { readonly kind: 'tips'; readonly amounts: readonly number[]; readonly currency: string };
 
 export interface PublicPageView {
@@ -68,6 +140,8 @@ export interface PublicPageView {
   readonly avatar: { readonly id: string } | null;
   readonly cover: { readonly id: string } | null;
   readonly types: readonly CreatorType[];
+  /** The creator's main currency; fans may switch to another one with prices. */
+  readonly currency: string;
   readonly sections: readonly FanSection[];
 }
 

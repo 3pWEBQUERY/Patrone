@@ -10,6 +10,7 @@ import {
   PAGE_TAGLINE_MAX_LENGTH,
   presetColor,
   TIP_SETS,
+  tipSetAmounts,
   withoutSection,
   withSection,
   type PageSection,
@@ -27,22 +28,12 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { callApi, type ApiResult } from '../../auth/api';
+import { callApi, type ApiCall, type ApiResult } from '../../auth/api';
 import { priceText as plainAmount, type MediaRef, type MediaStatus } from '../onboarding/model';
 import { useGeneralError } from '../onboarding/steps/common';
 import { PICTURE_TYPES, type PicturePurpose } from '../onboarding/upload';
 import { CreatorBar, type Mode } from './CreatorBar';
-import {
-  accentStyle,
-  Avatar,
-  Calls,
-  Cover,
-  FanPage,
-  priceText,
-  Tabs,
-  TierAmount,
-  TypesLine,
-} from './FanPage';
+import { accentStyle, Avatar, Calls, Cover, FanPage, Tabs, TypesLine } from './FanPage';
 import {
   absentSections,
   clip,
@@ -54,6 +45,10 @@ import {
   type PageEditorView,
   type PublicPageView,
 } from './model';
+import { ProductCard, TierCard } from './OfferCards';
+import { ProductDialog, TierDialog } from './OfferDialogs';
+import { priceText, type ProductBody, type TierBody } from './offers';
+import { useMediaChecks } from './useMediaChecks';
 import { usePagePictures, usePictureProblem } from './usePagePictures';
 import page from './Page.module.css';
 import styles from './MyArea.module.css';
@@ -64,6 +59,25 @@ const SAVED_VISIBLE_MS = 2200;
 const TEXT_SAVE_DELAY_MS = 300;
 
 type TextField = 'name' | 'tagline' | 'about';
+type Method = NonNullable<ApiCall['method']>;
+
+/** Tiers and products: what the create menu, the sections and the dialogs work on. */
+export type OfferKind = 'tier' | 'product';
+const OFFER_PATHS: Record<OfferKind, string> = { tier: 'tiers', product: 'products' };
+const OFFER_SECTIONS = { tier: 'membership', product: 'shop' } as const;
+
+/** What the offer routes change on the page; typed texts stay as they are on screen. */
+function withOffers(current: PageEditorView, server: PageEditorView): PageEditorView {
+  return {
+    ...current,
+    sections: server.sections,
+    currency: server.currency,
+    tiers: server.tiers,
+    products: server.products,
+    tips: server.tips,
+    rates: server.rates,
+  };
+}
 type PageChange = Partial<{
   name: string;
   tagline: string;
@@ -93,6 +107,7 @@ export function MyArea(props: MyAreaProps) {
 
 function Editor({ initial, csrfToken }: MyAreaProps) {
   const t = useTranslations('page');
+  const offerT = useTranslations('offers');
   const toast = useToast();
   const general = useGeneralError();
   const [view, setView] = useState(initial);
@@ -113,9 +128,10 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
   const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(savedTimer.current), []);
 
-  const send = useCallback(
-    (path: string, method: 'PATCH' | 'PUT', body: object): Promise<ApiResult<PageEditorView>> => {
-      const job = () => callApi<PageEditorView>(path, { method, body, csrfToken });
+  const request = useCallback(
+    <T,>(path: string, method: Method, body?: object): Promise<ApiResult<T>> => {
+      const job = () =>
+        callApi<T>(path, { method, csrfToken, ...(body === undefined ? {} : { body }) });
       const run = queue.current.then(job);
       queue.current = run;
       return run.then((result) => {
@@ -123,13 +139,21 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
           setSaved(true);
           clearTimeout(savedTimer.current);
           savedTimer.current = setTimeout(() => setSaved(false), SAVED_VISIBLE_MS);
-        } else {
-          toast.show(general(result.code));
         }
         return result;
       });
     },
-    [csrfToken, general, toast],
+    [csrfToken],
+  );
+
+  /** Saves and tells about a failure in a toast. */
+  const send = useCallback(
+    (path: string, method: Method, body?: object): Promise<ApiResult<PageEditorView>> =>
+      request<PageEditorView>(path, method, body).then((result) => {
+        if (!result.ok) toast.show(general(result.code));
+        return result;
+      }),
+    [general, request, toast],
   );
 
   /** Saves page fields; the texts being typed stay as they are on screen. */
@@ -308,15 +332,117 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
 
   function chooseTipSet(id: TipSetId) {
     const before = view.tips;
-    const set = TIP_SETS.find((entry) => entry.id === id);
-    if (set === undefined) return;
+    // The same whole amounts in the currency of the tips (F-40).
+    const amounts = tipSetAmounts(id, view.tips.currency);
     setView((current) => ({
       ...current,
-      tips: { ...current.tips, amounts: set.amounts, tipSet: id },
+      tips: { ...current.tips, amounts, tipSet: id },
     }));
     void send(`${base}/tips`, 'PUT', { tipSet: id }).then((result) => {
       setView((current) => ({ ...current, tips: result.ok ? result.data.tips : before }));
     });
+  }
+
+  // ── Tiers and products (PRD E-1 to E-6) ───────────────────────────────
+  const [dialog, setDialog] = useState<{ kind: OfferKind; id: string | null } | null>(null);
+  /** Told once the dialog has closed: the toast would sit behind it. */
+  const afterDialog = useRef<{ message: string; section: PageSection } | null>(null);
+  const creatorBase = `/v1/creators/${creatorId}`;
+
+  function openOffer(kind: OfferKind, id: string | null) {
+    flushText();
+    setDialog({ kind, id });
+  }
+
+  function showOffers(server: PageEditorView) {
+    flip.capture();
+    setView((current) => withOffers(current, server));
+  }
+
+  /** Saves a tier or product from its dialog; null once saved, else the API's code. */
+  async function saveOffer(
+    kind: OfferKind,
+    id: string | null,
+    body: TierBody | ProductBody,
+    main: string,
+  ): Promise<string | null> {
+    let message = offerT(kind === 'tier' ? 'tierSaved' : 'productSaved');
+    // A new main currency first: the prices are checked against it.
+    if (main !== view.currency) {
+      const changed = await request<PageEditorView>(`${creatorBase}/currency`, 'PUT', {
+        currency: main,
+      });
+      if (!changed.ok) return changed.code;
+      showOffers(changed.data);
+      message = `${message} ${offerT('mainCurrencySaved', { currency: main })}`;
+    }
+    const path = `${creatorBase}/${OFFER_PATHS[kind]}`;
+    const result =
+      id === null
+        ? await request<{ id: string; page: PageEditorView }>(path, 'POST', body).then((created) =>
+            created.ok ? { ...created, data: created.data.page } : created,
+          )
+        : await request<PageEditorView>(`${path}/${id}`, 'PUT', body);
+    if (!result.ok) return result.code;
+    showOffers(result.data);
+    afterDialog.current = { message, section: OFFER_SECTIONS[kind] };
+    return null;
+  }
+
+  function dialogClosed() {
+    setDialog(null);
+    const after = afterDialog.current;
+    afterDialog.current = null;
+    if (after === null) return;
+    setFlash(after.section);
+    toast.show(after.message);
+  }
+
+  async function deleteOffer(kind: OfferKind, id: string) {
+    const path = `${creatorBase}/${OFFER_PATHS[kind]}/${id}`;
+    const result = await send(path, 'DELETE');
+    if (!result.ok) return;
+    // The card with the dialog's button is gone; the focus goes to adding one.
+    focusNext.current = [`[data-create="${kind}"]`, '[data-name]'];
+    showOffers(result.data);
+    toast.show(offerT(kind === 'tier' ? 'tierDeleted' : 'productDeleted'), {
+      undo: () =>
+        void request<PageEditorView>(`${path}/restore`, 'POST').then((restored) => {
+          if (restored.ok) showOffers(restored.data);
+          else
+            toast.show(
+              restored.code === 'free_tier_exists'
+                ? offerT('errors.freeTierExists')
+                : general(restored.code),
+            );
+        }),
+    });
+  }
+
+  // The worker checks the files of products; the cards say so until it is done.
+  useMediaChecks(
+    creatorId,
+    view.products.flatMap((product) =>
+      product.files
+        .filter((file) => file.status === 'processing' || file.status === 'awaiting_upload')
+        .map((file) => file.id),
+    ),
+    (id, status) =>
+      setView((current) => ({
+        ...current,
+        products: current.products.map((product) => ({
+          ...product,
+          files: product.files.map((file) => (file.id === id ? { ...file, status } : file)),
+        })),
+      })),
+  );
+
+  const editedTier = view.tiers.find((tier) => dialog?.kind === 'tier' && tier.id === dialog.id);
+  const editedProduct = view.products.find(
+    (product) => dialog?.kind === 'product' && product.id === dialog.id,
+  );
+  function deleteEdited(kind: OfferKind) {
+    if (dialog?.id !== null && dialog?.id !== undefined) void deleteOffer(kind, dialog.id);
   }
 
   // ── View ────────────────────────────────────────────────────────────
@@ -337,6 +463,7 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
       <CreatorBar
         mode={loadingFan ? 'fan' : mode}
         onMode={(next) => void changeMode(next)}
+        onCreate={(kind) => openOffer(kind, null)}
         saved={saved}
       />
       {mode === 'fan' && (
@@ -452,6 +579,7 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
                     }}
                     onAboutLeave={flushText}
                     onTipSet={chooseTipSet}
+                    onOffer={openOffer}
                   />
                 </section>
               ))}
@@ -460,6 +588,27 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
           )}
         </div>
       </main>
+      {dialog?.kind === 'tier' && (
+        <TierDialog
+          key={dialog.id ?? 'new'}
+          offer={editedTier ?? null}
+          view={view}
+          onSave={(body, main) => saveOffer('tier', dialog.id, body, main)}
+          onDelete={() => deleteEdited('tier')}
+          onClosed={dialogClosed}
+        />
+      )}
+      {dialog?.kind === 'product' && (
+        <ProductDialog
+          key={dialog.id ?? 'new'}
+          offer={editedProduct ?? null}
+          view={view}
+          csrfToken={csrfToken}
+          onSave={(body, main) => saveOffer('product', dialog.id, body, main)}
+          onDelete={() => deleteEdited('product')}
+          onClosed={dialogClosed}
+        />
+      )}
     </div>
   );
 }
@@ -473,6 +622,7 @@ function SectionBody({
   onAbout,
   onAboutLeave,
   onTipSet,
+  onOffer,
 }: {
   section: PageSection;
   view: PageEditorView;
@@ -480,8 +630,11 @@ function SectionBody({
   onAbout: (value: string) => void;
   onAboutLeave: () => void;
   onTipSet: (id: TipSetId) => void;
+  /** Opens the dialog of a tier or product; null for a new one. */
+  onOffer: (kind: OfferKind, id: string | null) => void;
 }) {
   const t = useTranslations('page');
+  const offers = useTranslations('offers');
   const locale = useLocale();
   switch (section) {
     case 'about':
@@ -498,7 +651,17 @@ function SectionBody({
         return (
           <EmptyState
             title={t('empty.tiersTitle')}
-            action={<Later icon="plus">{t('empty.tiersAction')}</Later>}
+            action={
+              <Button
+                variant="line"
+                size="small"
+                icon="plus"
+                data-create="tier"
+                onClick={() => onOffer('tier', null)}
+              >
+                {t('empty.tiersAction')}
+              </Button>
+            }
           >
             {t('empty.tiersText')}
           </EmptyState>
@@ -507,15 +670,20 @@ function SectionBody({
       return (
         <div className={page.tiers}>
           {view.tiers.map((tier) => (
-            <div key={tier.id} className={page.tier}>
-              <h3>{tier.name}</h3>
-              {tier.price !== null && <TierAmount price={tier.price} />}
-              <p className={page.todo}>{t('noBenefits')}</p>
-              <Later icon="pen">{t('editTier')}</Later>
-            </div>
+            <TierCard
+              key={tier.id}
+              tier={tier}
+              currency={view.currency}
+              main={view.currency}
+              onEdit={() => onOffer('tier', tier.id)}
+            />
           ))}
-          {/* Tiers are created and edited with BAUPLAN section 7. */}
-          <button className={page.tierAdd} type="button" disabled>
+          <button
+            className={page.tierAdd}
+            type="button"
+            data-create="tier"
+            onClick={() => onOffer('tier', null)}
+          >
             <span>
               <Icon name="plus" />
             </span>
@@ -533,13 +701,49 @@ function SectionBody({
         </EmptyState>
       );
     case 'shop':
+      if (view.products.length === 0) {
+        return (
+          <EmptyState
+            title={t('empty.productsTitle')}
+            action={
+              <Button
+                variant="line"
+                size="small"
+                icon="plus"
+                data-create="product"
+                onClick={() => onOffer('product', null)}
+              >
+                {t('empty.productsAction')}
+              </Button>
+            }
+          >
+            {t('empty.productsText')}
+          </EmptyState>
+        );
+      }
       return (
-        <EmptyState
-          title={t('empty.productsTitle')}
-          action={<Later icon="plus">{t('empty.productsAction')}</Later>}
-        >
-          {t('empty.productsText')}
-        </EmptyState>
+        <div className={page.products}>
+          {view.products.map((product) => (
+            <ProductCard
+              key={product.id}
+              product={product}
+              currency={view.currency}
+              main={view.currency}
+              onEdit={() => onOffer('product', product.id)}
+            />
+          ))}
+          <button
+            className={page.tierAdd}
+            type="button"
+            data-create="product"
+            onClick={() => onOffer('product', null)}
+          >
+            <span>
+              <Icon name="plus" />
+            </span>
+            {offers('addProduct')}
+          </button>
+        </div>
       );
     case 'tips':
       return (
@@ -577,7 +781,7 @@ function SectionBody({
   }
 }
 
-/** A button whose feature comes with a later section of the build plan. */
+/** A button whose feature comes with a later section of the build plan (posts: 8). */
 function Later({ icon, children }: { icon: 'plus' | 'pen'; children: ReactNode }) {
   return (
     <Button variant="line" size="small" icon={icon} disabled>

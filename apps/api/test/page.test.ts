@@ -49,9 +49,10 @@ interface Editor {
   cover: { id: string; status: string } | null;
   types: string[];
   sections: string[];
-  tiers: { id: string; name: string; price: { amount: number; currency: string } | null }[];
+  currency: string;
+  tiers: { id: string; name: string; prices: { currency: string; amount: number }[] }[];
   tips: { amounts: number[]; currency: string; tipSet: string | null };
-  settings: { domain: string; pictureMaxBytes: number };
+  settings: { domain: string; pictureMaxBytes: number; currencies: string[] };
 }
 
 interface FanPage {
@@ -62,6 +63,7 @@ interface FanPage {
   accentColor: string;
   avatar: { id: string } | null;
   cover: { id: string } | null;
+  currency: string;
   sections: ({ kind: string } & Record<string, unknown>)[];
 }
 
@@ -161,14 +163,23 @@ describe('the page in «Mein Bereich» (MB-1)', () => {
       types: ['music'],
       // Music suggests posts, shop and tips; the tier switched on membership.
       sections: ['about', 'membership', 'posts', 'shop', 'tips'],
+      currency: 'CHF',
       tips: { amounts: [300, 500, 1000], currency: 'CHF', tipSet: '3-5-10' },
-      settings: { domain: expect.any(String) as unknown },
+      products: [],
+      rates: null,
+      settings: {
+        domain: expect.any(String) as unknown,
+        currencies: ['CHF', 'EUR', 'USD'],
+      },
     });
     expect(page.tiers).toEqual([
       {
         id: expect.any(String) as unknown,
+        kind: 'paid',
         name: 'Studio-Pass',
-        price: { amount: 600, currency: 'CHF' },
+        benefits: [],
+        seatLimit: null,
+        prices: [{ currency: 'CHF', interval: 'month', amount: 600, converted: false }],
       },
     ]);
   });
@@ -439,12 +450,15 @@ describe('the page as fans see it (S-1, V-5)', () => {
         tiers: [
           {
             id: expect.any(String) as unknown,
+            kind: 'paid',
             name: 'Studio-Pass',
-            price: { amount: 600, currency: 'CHF' },
+            benefits: [],
+            prices: [{ currency: 'CHF', interval: 'month', amount: 600 }],
           },
         ],
       },
     ]);
+    expect(page.currency).toBe('CHF');
 
     await change(who, creatorId, '', { about: 'Hallo.' });
     const withAbout = (await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>();

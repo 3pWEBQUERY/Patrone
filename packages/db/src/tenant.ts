@@ -28,6 +28,9 @@ const SCOPE_FIELD = {
   Tier: 'creatorId',
   Price: 'creatorId',
   TipSettings: 'creatorId',
+  Product: 'creatorId',
+  ProductFile: 'creatorId',
+  LicenseKey: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -48,6 +51,9 @@ export const TENANT_DELEGATES = [
   'tier',
   'price',
   'tipSettings',
+  'product',
+  'productFile',
+  'licenseKey',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -65,6 +71,9 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   Tier: 'creator',
   Price: 'creator',
   TipSettings: 'creator',
+  Product: 'creator',
+  ProductFile: 'creator',
+  LicenseKey: 'creator',
 };
 
 /**
@@ -72,7 +81,7 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
  * query that does not name `deletedAt` itself: only the trash view asks for
  * them, with a filter such as `deletedAt: { not: null }`.
  */
-export const SOFT_DELETE_MODELS: ReadonlySet<ScopedModel> = new Set(['Media']);
+export const SOFT_DELETE_MODELS: ReadonlySet<ScopedModel> = new Set(['Media', 'Tier', 'Product']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -262,6 +271,9 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     tier: restrict(client.tier),
     price: restrict(client.price),
     tipSettings: restrict(client.tipSettings),
+    product: restrict(client.product),
+    productFile: restrict(client.productFile),
+    licenseKey: restrict(client.licenseKey),
   };
 }
 

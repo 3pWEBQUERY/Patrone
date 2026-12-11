@@ -63,16 +63,53 @@ export async function uploadPicture(options: {
   maxBytes: number;
   csrfToken: string;
 }): Promise<UploadResult> {
-  const { creatorId, purpose, file, maxBytes, csrfToken } = options;
+  const { file, maxBytes } = options;
   const problem = checkPicture(file, maxBytes);
   if (problem !== null) return { ok: false, problem };
   if (!(await opens(file))) return { ok: false, problem: 'unreadable' };
+  return uploadMedia({ ...options, contentType: file.type });
+}
 
+/** The type the browser reports; the worker reads the real one from the file. */
+const UNKNOWN_TYPE = 'application/octet-stream';
+
+/**
+ * Uploads a file of a product (BAUPLAN section 7). Its type is checked by
+ * the worker, which also scans it for viruses.
+ */
+export async function uploadFile(options: {
+  creatorId: string;
+  file: File;
+  maxBytes: number;
+  csrfToken: string;
+}): Promise<UploadResult> {
+  if (options.file.size > options.maxBytes) return { ok: false, problem: 'too_large' };
+  return uploadMedia({
+    ...options,
+    purpose: 'file',
+    contentType: options.file.type === '' ? UNKNOWN_TYPE : options.file.type,
+  });
+}
+
+/** The API keeps names of up to 255 characters. */
+function fileNameOf(file: File, fallback: string): string {
+  const name = file.name.trim() === '' ? fallback : file.name.trim();
+  return [...name].slice(0, 255).join('');
+}
+
+async function uploadMedia(options: {
+  creatorId: string;
+  purpose: PicturePurpose | 'file';
+  file: File;
+  contentType: string;
+  csrfToken: string;
+}): Promise<UploadResult> {
+  const { creatorId, purpose, file, contentType, csrfToken } = options;
   const base = `/v1/creators/${creatorId}/media`;
   const start = await callApi<UploadStart>(base, {
     method: 'POST',
     csrfToken,
-    body: { purpose, fileName: file.name || purpose, contentType: file.type, byteSize: file.size },
+    body: { purpose, fileName: fileNameOf(file, purpose), contentType, byteSize: file.size },
   });
   if (!start.ok) return { ok: false, problem: apiProblem(start.code) };
 

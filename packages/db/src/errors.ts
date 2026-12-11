@@ -12,6 +12,10 @@ export const DB_RULE_CODES = {
   pageMedia: 'AE008',
   priceChange: 'AE009',
   guardianConsentChange: 'AE010',
+  tierKindChange: 'AE011',
+  freeTierPrice: 'AE012',
+  productFile: 'AE013',
+  exchangeRateChange: 'AE014',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;

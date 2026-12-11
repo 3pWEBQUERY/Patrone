@@ -1,0 +1,200 @@
+import { priceFor } from '@aera/domain';
+import { Button, Icon } from '@aera/ui';
+import { useLocale, useTranslations } from 'next-intl';
+import { useId } from 'react';
+import type { Price, ProductFanView, ProductFile, TierFanView } from './model';
+import { fileSizeText, mainMonthPrice, priceText, tierPrices, totalBytes } from './offers';
+import styles from './Page.module.css';
+
+/**
+ * A tier and a product as cards (template: tierCard, productCard). In edit
+ * mode (`onEdit` given) the card leads to its dialog; fans get the buttons
+ * that start a purchase, which stay disabled until checkout exists
+ * (BAUPLAN sections 19 and 20).
+ */
+
+interface CardTier extends Pick<TierFanView, 'id' | 'kind' | 'name' | 'benefits' | 'prices'> {
+  readonly seatLimit?: number | null;
+}
+
+export function TierCard({
+  tier,
+  currency,
+  main,
+  onEdit,
+}: {
+  tier: CardTier;
+  /** The currency the fan picked; the editor shows the main one. */
+  currency: string;
+  main: string;
+  onEdit?: () => void;
+}) {
+  const t = useTranslations('offers');
+  const page = useTranslations('page');
+  const locale = useLocale();
+  const editing = onEdit !== undefined;
+  // The editor shows the price in the main currency only, to see where one is missing.
+  const { month, year } = editing
+    ? { month: mainMonthPrice(tier, main), year: null }
+    : tierPrices(tier, currency, main);
+  const yearly =
+    editing && month !== null
+      ? (tier.prices.find((price) => price.interval === 'year' && price.currency === main) ?? null)
+      : year;
+
+  let amount;
+  if (tier.kind === 'free') amount = <p className={styles.amount}>{t('free')}</p>;
+  else if (month !== null) {
+    amount = (
+      <p className={styles.amount}>
+        {priceText(month, locale)} <small>{t('perMonth')}</small>
+      </p>
+    );
+  } else amount = <p className={styles.todo}>{t('noMainPrice', { currency: main })}</p>;
+
+  return (
+    <div className={styles.tier}>
+      <h3>{tier.name}</h3>
+      {amount}
+      {yearly !== null && (
+        <p className={styles.year}>{t('orPerYear', { price: priceText(yearly, locale) })}</p>
+      )}
+      {tier.benefits.length > 0 ? (
+        <ul>
+          {tier.benefits.map((benefit, index) => (
+            <li key={index}>
+              <Icon name="tick" />
+              <span>{benefit}</span>
+            </li>
+          ))}
+        </ul>
+      ) : editing ? (
+        <p className={styles.todo}>{page('noBenefits')}</p>
+      ) : (
+        <span className={styles.grow} />
+      )}
+      {editing && tier.seatLimit !== null && tier.seatLimit !== undefined && (
+        <p className={styles.meta}>{t('seatLimitCard', { count: tier.seatLimit })}</p>
+      )}
+      {editing ? (
+        <Button variant="line" size="small" icon="pen" onClick={onEdit}>
+          {page('editTier')}
+        </Button>
+      ) : (
+        <button className={styles.buy} type="button" disabled>
+          {page('join')}
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface CardProduct extends Pick<
+  ProductFanView,
+  'id' | 'kind' | 'name' | 'description' | 'priceKind' | 'prices'
+> {
+  readonly files: readonly (Pick<ProductFile, 'fileName' | 'byteSize'> & {
+    readonly status?: ProductFile['status'];
+  })[];
+  readonly licenseKeys?: readonly string[];
+}
+
+export function ProductCard({
+  product,
+  currency,
+  main,
+  onEdit,
+}: {
+  product: CardProduct;
+  currency: string;
+  main: string;
+  onEdit?: () => void;
+}) {
+  const t = useTranslations('offers');
+  const locale = useLocale();
+  const editing = onEdit !== undefined;
+  // Refused files are not part of the product; fans only get checked ones from the API.
+  const files = product.files.filter((file) => file.status !== 'rejected');
+  const checking = files.some((file) => file.status !== undefined && file.status !== 'ready');
+  const price: Price | null = editing
+    ? (product.prices.find((entry) => entry.currency === main) ?? null)
+    : priceFor(product.prices, currency, main);
+  const [first] = files;
+  const keys = product.licenseKeys?.length ?? 0;
+
+  return (
+    <div className={styles.product}>
+      <h3>{product.name}</h3>
+      {product.description !== '' ? <p>{product.description}</p> : <span className={styles.grow} />}
+      {first !== undefined ? (
+        <span className={styles.file}>
+          <Icon name="file" />
+          <span>
+            {files.length === 1
+              ? `${first.fileName}, ${fileSizeText(first.byteSize, locale)}`
+              : t('filesSummary', {
+                  count: files.length,
+                  size: fileSizeText(totalBytes(files), locale),
+                })}
+            {editing && checking && ` · ${t('checking')}`}
+          </span>
+        </span>
+      ) : (
+        editing && keys === 0 && <span className={styles.file}>{t('noFile')}</span>
+      )}
+      {(editing ? keys > 0 : product.kind === 'license_key') && (
+        <span className={styles.file}>
+          <Icon name="lock" />
+          <span>{editing ? t('licenseKeyCount', { count: keys }) : t('withLicenseKey')}</span>
+        </span>
+      )}
+      <div className={styles.pRow}>
+        {price === null ? (
+          <span className={styles.todo}>{t('noMainPrice', { currency: main })}</span>
+        ) : (
+          <span className={styles.amount}>
+            {product.priceKind === 'flexible'
+              ? t('priceFrom', { price: priceText(price, locale) })
+              : priceText(price, locale)}
+          </span>
+        )}
+        {editing ? (
+          <Button variant="line" size="small" icon="pen" onClick={onEdit}>
+            {t('edit')}
+          </Button>
+        ) : (
+          <button className={styles.buy} type="button" disabled>
+            {t('buy')}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** «Preise in» for fans: the currency every price on the page is shown in (F-10). */
+export function CurrencyPick({
+  value,
+  options,
+  onChange,
+}: {
+  value: string;
+  options: readonly string[];
+  onChange: (code: string) => void;
+}) {
+  const t = useTranslations('offers');
+  const id = useId();
+  if (options.length < 2) return null;
+  return (
+    <label className={styles.currency} htmlFor={id}>
+      {t('fanCurrency')}
+      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
+        {options.map((code) => (
+          <option key={code} value={code}>
+            {code}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}

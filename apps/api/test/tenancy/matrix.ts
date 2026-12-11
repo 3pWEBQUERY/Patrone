@@ -302,6 +302,77 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'public',
     probes: (world) => [{ method: 'HEAD', url: `/v1/pages/${world.a.slug}` }],
   },
+  'PUT /v1/creators/:creatorId/currency': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: `/v1/creators/${world.a.creatorId}/currency`,
+        payload: { currency: 'EUR' },
+      },
+    ],
+  },
+  'POST /v1/creators/:creatorId/tiers': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/tiers`,
+        payload: tierPayload,
+      },
+    ],
+  },
+  'PUT /v1/creators/:creatorId/tiers/:tierId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // A's tier, at A and as if it were one's own.
+    probes: (world) => offerProbes(world, 'PUT', 'tiers', world.a.tierId, '', tierPayload),
+  },
+  'DELETE /v1/creators/:creatorId/tiers/:tierId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => offerProbes(world, 'DELETE', 'tiers', world.a.tierId, ''),
+  },
+  'POST /v1/creators/:creatorId/tiers/:tierId/restore': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => offerProbes(world, 'POST', 'tiers', world.a.tierId, '/restore'),
+  },
+  'POST /v1/creators/:creatorId/products': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Selling A's file in one's own shop, or in A's.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/products`,
+        payload: productPayload(world),
+      },
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.b.creatorId}/products`,
+        payload: productPayload(world),
+      },
+    ],
+  },
+  'PUT /v1/creators/:creatorId/products/:productId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) =>
+      offerProbes(world, 'PUT', 'products', world.a.productId, '', productPayload(world)),
+  },
+  'DELETE /v1/creators/:creatorId/products/:productId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => offerProbes(world, 'DELETE', 'products', world.a.productId, ''),
+  },
+  'POST /v1/creators/:creatorId/products/:productId/restore': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => offerProbes(world, 'POST', 'products', world.a.productId, '/restore'),
+  },
   'GET /v1/creators/:creatorId/media': {
     tenancy: 'creator',
     auth: 'signed_in',
@@ -550,4 +621,36 @@ function registration(credentialId: string) {
     response: { clientDataJSON: junk, attestationObject: junk },
     clientExtensionResults: {},
   };
+}
+
+const tierPayload = {
+  name: 'Übernommen',
+  benefits: ['Übernommen'],
+  seatLimit: null,
+  prices: [{ currency: 'CHF', interval: 'month', amount: 500, converted: false }],
+};
+
+const productPayload = (world: World) => ({
+  name: 'Übernommen',
+  description: '',
+  priceKind: 'fixed',
+  prices: [{ currency: 'CHF', amount: 1200, suggestedAmount: null, converted: false }],
+  fileIds: [world.a.productFileId],
+  licenseKeys: ['UEBERNOMMEN-1'],
+});
+
+/** A tier or product of A, addressed at A and at the outsider's own creator B. */
+function offerProbes(
+  world: World,
+  method: 'PUT' | 'DELETE' | 'POST',
+  kind: 'tiers' | 'products',
+  id: string,
+  suffix: string,
+  payload?: object,
+): InjectOptions[] {
+  return [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+    method,
+    url: `/v1/creators/${creatorId}/${kind}/${id}${suffix}`,
+    ...(payload === undefined ? {} : { payload }),
+  }));
 }

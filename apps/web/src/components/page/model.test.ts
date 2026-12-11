@@ -27,9 +27,17 @@ const editor: PageEditorView = {
   cover: null,
   types: ['music'],
   sections: ['about', 'posts', 'shop', 'tips'],
+  currency: 'CHF',
   tiers: [],
+  products: [],
   tips: { amounts: [300, 500, 1000], currency: 'CHF', tipSet: '3-5-10' },
-  settings: { domain: 'aera.localhost', pictureMaxBytes: 1 },
+  rates: null,
+  settings: {
+    domain: 'aera.localhost',
+    pictureMaxBytes: 1,
+    fileMaxBytes: 1,
+    currencies: ['CHF', 'EUR', 'USD'],
+  },
 };
 
 const fan: PublicPageView = {
@@ -42,6 +50,7 @@ const fan: PublicPageView = {
   avatar: null,
   cover: null,
   types: ['music'],
+  currency: 'CHF',
   sections: [],
 };
 
@@ -80,7 +89,16 @@ describe('calls below the name', () => {
     const withTier = {
       ...editor,
       sections: [...editor.sections, 'membership' as const],
-      tiers: [{ id: 't', name: 'Mitglied', price: null }],
+      tiers: [
+        {
+          id: 't',
+          kind: 'paid' as const,
+          name: 'Mitglied',
+          benefits: [],
+          seatLimit: null,
+          prices: [],
+        },
+      ],
     };
     expect(editorCalls(withTier)[0]).toEqual({ section: 'membership', main: true });
     expect(editorCalls({ ...withTier, sections: ['about'] })).toEqual([]);
@@ -91,7 +109,15 @@ describe('calls below the name', () => {
         sections: [
           {
             kind: 'membership',
-            tiers: [{ id: 't', name: 'M', price: { amount: 500, currency: 'CHF' } }],
+            tiers: [
+              {
+                id: 't',
+                kind: 'paid',
+                name: 'M',
+                benefits: [],
+                prices: [{ amount: 500, currency: 'CHF', interval: 'month' }],
+              },
+            ],
           },
           { kind: 'tips', amounts: [300], currency: 'CHF' },
         ],

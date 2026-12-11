@@ -59,6 +59,16 @@
   padding-left: 56px;
   font-variant-numeric: tabular-nums;
 }
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  color: var(--muted);
+}
+.row .affix {
+  flex: 1;
+}
 .hint {
   font-size: 13.5px;
   line-height: 1.45;

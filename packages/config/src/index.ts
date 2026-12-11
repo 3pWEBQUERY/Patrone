@@ -126,6 +126,8 @@ export const cronSchema = platformSchema.extend({
   ...storageSchema.shape,
   // Hours an upload that never finished, or was refused, is kept for its status.
   MEDIA_UNFINISHED_RETENTION_HOURS: positiveInt,
+  // The daily reference rates of the ECB, for the conversion suggestion (F-10).
+  EXCHANGE_RATES_URL: z.url(),
 });
 
 export const workerSchema = platformSchema.extend({
@@ -244,6 +246,8 @@ export interface CronConfig extends PlatformConfig {
   signInRecordRetentionDays: number;
   storage: StorageConfig;
   mediaUnfinishedRetentionHours: number;
+  /** Where the daily reference rates come from (F-10). */
+  exchangeRatesUrl: string;
 }
 
 export interface SmtpConfig {
@@ -439,6 +443,9 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
 /** Reads the settings of the cron service (scheduled jobs). */
 export function loadCronConfig(env: Env = process.env): CronConfig {
   const parsed = parse(cronSchema, env);
+  if (parsed.NODE_ENV === 'production' && !parsed.EXCHANGE_RATES_URL.startsWith('https:')) {
+    throw new ConfigError(['EXCHANGE_RATES_URL: must use https in production']);
+  }
   return {
     ...toPlatformConfig(parsed),
     logLevel: parsed.LOG_LEVEL,
@@ -446,6 +453,7 @@ export function loadCronConfig(env: Env = process.env): CronConfig {
     signInRecordRetentionDays: parsed.SIGN_IN_RECORD_RETENTION_DAYS,
     storage: storageConfig(parsed),
     mediaUnfinishedRetentionHours: parsed.MEDIA_UNFINISHED_RETENTION_HOURS,
+    exchangeRatesUrl: parsed.EXCHANGE_RATES_URL,
   };
 }
 

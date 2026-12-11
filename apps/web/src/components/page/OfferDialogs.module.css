@@ -1,0 +1,170 @@
+/* The tier and product dialogs (template: .modal .field, .money, .price-row, .file-pick). */
+
+.form {
+  margin-top: 4px;
+}
+.form > * {
+  margin-top: 20px;
+}
+
+.benefits textarea {
+  min-height: 120px;
+}
+.description textarea {
+  min-height: 96px;
+}
+.keys textarea {
+  min-height: 96px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14.5px;
+}
+.short {
+  max-width: 220px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+.label {
+  padding: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.hint {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.error {
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 550;
+  color: var(--bad);
+}
+
+/* Template .select, as in the studio. */
+.select {
+  max-width: 320px;
+  height: 52px;
+  padding: 0 40px 0 15px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23242333' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    right 14px center / 15px no-repeat;
+  appearance: none;
+  font-size: 16.5px;
+}
+.select:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px #24233324;
+}
+
+/* Files: chosen files, uploads, and the template's «Datei wählen». */
+.files {
+  display: grid;
+  gap: 6px;
+}
+.files li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--body-2);
+}
+.files li > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.fileName {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fileName small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.uploading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.pickRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.pick {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--field);
+  border-radius: 100px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    transform 0.25s var(--ease),
+    border-color 0.2s;
+}
+.pick:hover {
+  border-color: var(--ink);
+  transform: translateY(-2px);
+}
+.pick:focus-within {
+  outline: 3px solid #357cdb;
+  outline-offset: 3px;
+}
+.pick:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+}
+
+/* «Weitere Einstellungen» (template .as-table summary). */
+.more summary {
+  width: max-content;
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--muted);
+}
+.more[open] summary {
+  color: var(--ink);
+}
+.moreBody > * {
+  margin-top: 20px;
+}
+.others {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.deleteZone {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 14.5px;
+}

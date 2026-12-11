@@ -26,6 +26,8 @@ import {
   parseTierPrice,
   stepTierPrice,
   tipSet,
+  tipSetAmounts,
+  tipSetOf,
 } from './offer';
 import {
   canOpenStep,
@@ -250,6 +252,16 @@ describe('first offer', () => {
     expect(isTipSetId('3-5-10')).toBe(true);
     expect(isTipSetId('1-2-3')).toBe(false);
     expect(tipSet('5-10-20').amounts).toEqual([500, 1000, 2000]);
+  });
+
+  it('names the same whole amounts of a tip set in every currency', () => {
+    expect(tipSetAmounts('3-5-10', 'CHF')).toEqual([300, 500, 1000]);
+    expect(tipSetAmounts('10-25-50', 'EUR')).toEqual([1000, 2500, 5000]);
+    expect(tipSetAmounts('5-10-20', 'JPY')).toEqual([5, 10, 20]);
+    expect(tipSetOf([500, 1000, 2000], 'USD')).toBe('5-10-20');
+    expect(tipSetOf([3, 5, 10], 'JPY')).toBe('3-5-10');
+    expect(tipSetOf([300, 500, 1000], 'JPY')).toBeNull();
+    expect(tipSetOf([300, 500], 'CHF')).toBeNull();
   });
 });
 

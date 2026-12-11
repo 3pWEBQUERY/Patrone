@@ -2,35 +2,35 @@ import { z } from 'zod';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
-import { readSectionOrder, saveSectionLayout, type Database, type TenantDb } from '@aera/db';
+import { saveSectionLayout, type Database, type TenantDb } from '@aera/db';
 import {
   aboutTooLong,
   areaOf,
-  areaChoices,
   AREAS,
-  areasOn,
   chooseArea,
-  CREATOR_TYPES,
-  DEFAULT_PAGE_COLOR,
   FIXED_SECTION,
   isSectionOpen,
-  isVisibleForFans,
   normalizeAbout,
   normalizeColor,
-  ONBOARDING_CURRENCY,
   PAGE_SECTIONS,
   pageNameProblem,
-  sectionsOn,
   singleLine,
   taglineTooLong,
-  TIP_SETS,
-  tipSet,
+  tipSetAmounts,
   type AreaChoices,
-  type TipSetId,
 } from '@aera/domain';
 import { viewerFor } from '../access/access-control.js';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
+import {
+  editorOf,
+  editorView,
+  fanViewOf,
+  loadPage,
+  notFound,
+  publicView,
+  TIP_SET_IDS,
+} from '../page-view.js';
 
 /**
  * The page of a creator (PRD S-1, S-3, MB-1, MB-2, MB-7, V-5) as «Mein
@@ -51,82 +51,6 @@ export interface PageRouteDeps {
   config: ApiConfig;
   db: Database;
 }
-
-const mediaRef = z.object({
-  id: z.string(),
-  status: z.enum(['awaiting_upload', 'processing', 'ready', 'rejected']),
-});
-
-const priceView = z.object({ amount: z.number().int(), currency: z.string() });
-
-const tierView = z.object({
-  id: z.string(),
-  name: z.string(),
-  /** The monthly price in force in the onboarding currency; null if there is none. */
-  price: priceView.nullable(),
-});
-
-const TIP_SET_IDS = TIP_SETS.map((set) => set.id) as [TipSetId, ...TipSetId[]];
-
-const tipsView = z.object({
-  amounts: z.array(z.number().int()),
-  currency: z.string(),
-  /** The set of the template the amounts match, if any. */
-  tipSet: z.enum(TIP_SET_IDS).nullable(),
-});
-
-const editorView = z.object({
-  creatorId: z.string(),
-  address: z.string(),
-  /** Until section 11 every page is a draft only its team sees. */
-  status: z.enum(['draft']),
-  name: z.string(),
-  tagline: z.string(),
-  about: z.string(),
-  accentColor: z.string(),
-  avatar: mediaRef.nullable(),
-  cover: mediaRef.nullable(),
-  types: z.array(z.enum(CREATOR_TYPES)),
-  /** The sections on the page, in their order. */
-  sections: z.array(z.enum(PAGE_SECTIONS)),
-  tiers: z.array(tierView),
-  tips: tipsView,
-  settings: z.object({
-    /** Pages live at <address>.<domain>. */
-    domain: z.string(),
-    /** Largest profile or cover picture the upload accepts, in bytes. */
-    pictureMaxBytes: z.number().int(),
-  }),
-});
-
-type EditorView = z.infer<typeof editorView>;
-
-/** A section as fans see it: only sections with something to show. */
-const fanSection = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('about'), text: z.string() }),
-  z.object({
-    kind: z.literal('membership'),
-    tiers: z.array(tierView.extend({ price: priceView })),
-  }),
-  z.object({ kind: z.literal('tips'), amounts: z.array(z.number().int()), currency: z.string() }),
-]);
-
-const publicView = z.object({
-  creatorId: z.string(),
-  address: z.string(),
-  status: z.enum(['draft']),
-  name: z.string(),
-  tagline: z.string(),
-  accentColor: z.string(),
-  /** Pictures only once checked; fans never see one that is still processed. */
-  avatar: z.object({ id: z.string() }).nullable(),
-  cover: z.object({ id: z.string() }).nullable(),
-  types: z.array(z.enum(CREATOR_TYPES)),
-  sections: z.array(fanSection),
-});
-
-type PublicView = z.infer<typeof publicView>;
-type FanSection = z.infer<typeof fanSection>;
 
 const creatorParams = z.object({ creatorId: z.string() });
 const addressParams = z.object({ address: z.string().max(100) });
@@ -149,7 +73,6 @@ const sectionsBody = z.object({
 
 const tipsBody = z.object({ tipSet: z.enum(TIP_SET_IDS) });
 
-const notFound = () => new ApiError(404, 'not_found', 'Not found');
 const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
 
 export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps) => {
@@ -161,34 +84,6 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
     const role = await app.access.actsFor(viewerFor(viewerOf(request)), creatorId);
     if (role === null) throw notFound();
     return db.forCreator(creatorId);
-  }
-
-  const picture = (
-    media: {
-      id: string;
-      status: z.infer<typeof mediaRef>['status'];
-      deletedAt: Date | null;
-    } | null,
-  ) => (media === null || media.deletedAt !== null ? null : { id: media.id, status: media.status });
-
-  function editor(tenant: TenantDb, loaded: Loaded): EditorView {
-    const { creator, page } = loaded;
-    return {
-      creatorId: tenant.creatorId,
-      address: creator.slug,
-      status: 'draft',
-      name: page.name,
-      tagline: page.tagline,
-      about: page.about,
-      accentColor: loaded.accentColor,
-      avatar: picture(page.avatar),
-      cover: picture(page.cover),
-      types: creator.types,
-      sections: loaded.sections,
-      tiers: loaded.tiers,
-      tips: loaded.tips,
-      settings: { domain: config.domain, pictureMaxBytes: config.media.imageMaxBytes },
-    };
   }
 
   // ── The page in «Mein Bereich» ─────────────────────────────────────────
@@ -206,7 +101,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
     },
     async (request) => {
       const tenant = await teamOf(request, request.params.creatorId);
-      return editor(tenant, await loadPage(tenant));
+      return editorOf(config, db, tenant);
     },
   );
 
@@ -290,7 +185,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
           });
         }
       });
-      return editor(tenant, await loadPage(tenant));
+      return editorOf(config, db, tenant);
     },
   );
 
@@ -320,7 +215,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         throw unprocessable('section_unavailable', `The section ${closed} cannot be added yet`);
       }
 
-      const loaded = await loadPage(tenant);
+      const loaded = await loadPage(tenant, config.currencies);
       let choices: AreaChoices = loaded.choices;
       for (const section of PAGE_SECTIONS) {
         const area = areaOf(section);
@@ -334,7 +229,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         areasOn: AREAS.filter((area) => choices[area] === true),
         areasOff: AREAS.filter((area) => choices[area] === false),
       });
-      return editor(tenant, await loadPage(tenant));
+      return editorOf(config, db, tenant);
     },
   );
 
@@ -353,13 +248,19 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
     async (request) => {
       const tenant = await teamOf(request, request.params.creatorId);
       const { creatorId } = tenant;
-      const amounts = [...tipSet(request.body.tipSet).amounts];
+      // Tips are in the main currency until F-40 is answered.
+      const { currency } = await tenant.creator.findUniqueOrThrow({
+        where: { id: creatorId },
+        select: { currency: true },
+      });
+      const code = currency.trim();
+      const amounts = tipSetAmounts(request.body.tipSet, code);
       await tenant.tipSettings.upsert({
         where: { creatorId },
-        create: { creatorId, currency: ONBOARDING_CURRENCY, amounts },
-        update: { currency: ONBOARDING_CURRENCY, amounts },
+        create: { creatorId, currency: code, amounts },
+        update: { currency: code, amounts },
       });
-      return editor(tenant, await loadPage(tenant));
+      return editorOf(config, db, tenant);
     },
   );
 
@@ -384,120 +285,9 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       const role = await app.access.actsFor(viewerFor(request.viewer), creatorId);
       if (role === null) throw notFound();
       const tenant = db.forCreator(creatorId);
-      const loaded = await loadPage(tenant);
+      const loaded = await loadPage(tenant, config.currencies);
       reply.header('cache-control', 'private, no-store');
-      return fanView(tenant.creatorId, loaded);
+      return fanViewOf(tenant.creatorId, loaded);
     },
   );
 };
-
-/** Everything the editor and the fan view are made of. */
-async function loadPage(tenant: TenantDb) {
-  const { creatorId } = tenant;
-  const [creator, page, theme, tiers, tips, order] = await Promise.all([
-    tenant.creator.findUniqueOrThrow({
-      where: { id: creatorId },
-      select: { slug: true, types: true, areasOn: true, areasOff: true },
-    }),
-    tenant.page.findUnique({
-      where: { creatorId },
-      select: {
-        name: true,
-        tagline: true,
-        about: true,
-        avatar: { select: { id: true, status: true, deletedAt: true } },
-        cover: { select: { id: true, status: true, deletedAt: true } },
-      },
-    }),
-    tenant.theme.findUnique({ where: { creatorId }, select: { accentColor: true } }),
-    tenant.tier.findMany({
-      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
-      select: {
-        id: true,
-        name: true,
-        prices: {
-          where: { supersededAt: null, currency: ONBOARDING_CURRENCY, interval: 'month' },
-          select: { amount: true, currency: true },
-        },
-      },
-    }),
-    tenant.tipSettings.findUnique({
-      where: { creatorId },
-      select: { amounts: true, currency: true },
-    }),
-    readSectionOrder(tenant),
-  ]);
-  if (page === null) throw notFound();
-  const choices = areaChoices(creator.areasOn, creator.areasOff);
-  return {
-    creator,
-    page,
-    accentColor: theme?.accentColor ?? DEFAULT_PAGE_COLOR,
-    choices,
-    sections: sectionsOn(order, areasOn(creator.types, choices, { minor: false })),
-    tiers: tiers.map((tier) => {
-      const [price] = tier.prices;
-      return {
-        id: tier.id,
-        name: tier.name,
-        price:
-          price === undefined ? null : { amount: price.amount, currency: price.currency.trim() },
-      };
-    }),
-    tips: tipsOf(tips),
-  };
-}
-
-type Loaded = Awaited<ReturnType<typeof loadPage>>;
-
-function fanView(creatorId: string, loaded: Loaded): PublicView {
-  const { creator, page } = loaded;
-  // Fans see a tier only with a price to pay.
-  const tiers = loaded.tiers.flatMap((tier) =>
-    tier.price === null ? [] : [{ id: tier.id, name: tier.name, price: tier.price }],
-  );
-  const content = { about: page.about, tiers: tiers.length, posts: 0, products: 0 };
-  const sections = loaded.sections
-    .filter((section) => isVisibleForFans(section, content))
-    .flatMap((section): FanSection[] => {
-      switch (section) {
-        case 'about':
-          return [{ kind: 'about', text: page.about }];
-        case 'membership':
-          return [{ kind: 'membership', tiers }];
-        case 'tips':
-          return [{ kind: 'tips', amounts: loaded.tips.amounts, currency: loaded.tips.currency }];
-        default:
-          return [];
-      }
-    });
-  const ready = (media: { id: string; status: string; deletedAt: Date | null } | null) =>
-    media === null || media.deletedAt !== null || media.status !== 'ready'
-      ? null
-      : { id: media.id };
-  return {
-    creatorId,
-    address: creator.slug,
-    status: 'draft',
-    name: page.name,
-    tagline: page.tagline,
-    accentColor: loaded.accentColor,
-    avatar: ready(page.avatar),
-    cover: ready(page.cover),
-    types: creator.types,
-    sections,
-  };
-}
-
-/** The tip amounts of the creator; the template's first set until one is chosen. */
-function tipsOf(stored: { amounts: number[]; currency: string } | null): z.infer<typeof tipsView> {
-  const amounts = stored?.amounts ?? [...TIP_SETS[0].amounts];
-  const currency = stored?.currency.trim() ?? ONBOARDING_CURRENCY;
-  const set = TIP_SETS.find(
-    (entry) =>
-      currency === ONBOARDING_CURRENCY &&
-      entry.amounts.length === amounts.length &&
-      entry.amounts.every((value, index) => value === amounts[index]),
-  );
-  return { amounts, currency, tipSet: set?.id ?? null };
-}

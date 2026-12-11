@@ -29,11 +29,13 @@ import { installSessions } from './auth/session.js';
 import type { EmailOutbox } from './email-outbox.js';
 import { ApiError, TooManyAttemptsError, errorBody } from './errors.js';
 import type { MediaJobs } from './media-jobs.js';
+import { offerResolvers, productFileHolders } from './offers.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
 import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
 import { mediaRoutes } from './routes/media.js';
 import { oauthRoutes } from './routes/oauth.js';
+import { offerRoutes } from './routes/offers.js';
 import { onboardingRoutes } from './routes/onboarding.js';
 import { pageRoutes } from './routes/page.js';
 import { guardianConsentRoutes } from './routes/guardian-consent.js';
@@ -58,9 +60,9 @@ export interface AppDeps {
   storage: Storage;
   /** Where checks of uploads go: the queue of the worker (tests record them). */
   mediaJobs: MediaJobs;
-  /** Access rules per resource type; each feature section adds its own. */
+  /** Access rules per resource type, beside those of the offers; tests add their own. */
   resolvers?: ResourceResolvers;
-  /** Resources that show uploaded files; each feature section adds its own. */
+  /** Resources that show uploaded files, beside the products; tests add their own. */
   mediaHolders?: readonly MediaHolders[];
   /** The clock; tests move it to check expiry. */
   now?: () => Date;
@@ -133,7 +135,16 @@ export async function buildApp({
   // Before any route: a route that does not say whose data it serves, and
   // who may call it, is refused.
   requireRouteDeclarations(app);
-  app.decorate('access', createAccessControl({ db, resolvers, mediaHolders, now }));
+  app.decorate(
+    'access',
+    createAccessControl({
+      db,
+      // The rules of each section; a test may put its own in their place.
+      resolvers: { ...offerResolvers, ...resolvers },
+      mediaHolders: [productFileHolders, ...mediaHolders],
+      now,
+    }),
+  );
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -236,6 +247,7 @@ export async function buildApp({
   await app.register(onboardingRoutes, { config, db, emails, limiter, now });
   await app.register(guardianConsentRoutes, { config, db, now });
   await app.register(pageRoutes, { config, db });
+  await app.register(offerRoutes, { config, db, jobs: mediaJobs, now });
 
   app.get(
     '/v1/openapi.json',

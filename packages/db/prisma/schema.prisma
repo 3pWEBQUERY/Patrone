@@ -177,6 +177,9 @@ model Creator {
   /// (ON-4). An area is in at most one of the two (check constraint).
   areasOn   Area[]   @default([]) @map("areas_on")
   areasOff  Area[]   @default([]) @map("areas_off")
+  /// Main currency of the offers (F-10): the creator types prices in it and
+  /// fans see it unless they choose another. CHF until F-39 is answered.
+  currency  String   @default("CHF") @db.Char(3)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -192,6 +195,9 @@ model Creator {
   tiers              Tier[]
   prices             Price[]
   tipSettings        TipSettings?
+  products           Product[]
+  productFiles       ProductFile[]
+  licenseKeys        LicenseKey[]
 
   @@map("creators")
 }
@@ -447,6 +453,7 @@ model Media {
   uploader User    @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
   avatarOf Page[]  @relation("PageAvatar")
   coverOf  Page[]  @relation("PageCover")
+  products ProductFile[]
 
   /// Target of composite foreign keys from posts and products.
   @@unique([creatorId, id])
@@ -583,7 +590,10 @@ model CreatorOnboarding {
   stepEnteredAt      DateTime       @map("step_entered_at") @db.Timestamptz(3)
   /// Step 5: a tier, tips, or skipped. Null until step 5 is saved.
   firstOffer         FirstOffer?    @map("first_offer")
-  /// The tier made in step 5 (same creator: composite foreign key).
+  /// The tier made in step 5 (same creator: composite foreign key). When the
+  /// tier leaves the trash for good, the database sets only this column to
+  /// null (ON DELETE SET NULL ("tier_id"), migration angebote); Prisma's
+  /// warning about SetNull on a required field does not apply for that reason.
   tierId             String?        @map("tier_id") @db.Uuid
   /// «Von Patreon umziehen» (ON-2): noted, and on the checklist.
   patreonMovePlanned Boolean        @default(false) @map("patreon_move_planned")
@@ -594,7 +604,7 @@ model CreatorOnboarding {
   updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  tier    Tier?   @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  tier    Tier?   @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: SetNull, onUpdate: Restrict)
 
   @@map("creator_onboarding")
 }
@@ -639,16 +649,33 @@ model GuardianConsent {
   @@map("guardian_consents")
 }
 
-/// A membership tier. The onboarding makes the first one (ON-6); section 7
-/// adds benefits, yearly prices and the member limit.
+/// paid: with a monthly price; free: the follower tier (E-2), at most one
+/// per creator and without prices (trigger).
+enum TierKind {
+  paid
+  free
+
+  @@map("tier_kind")
+}
+
+/// A membership tier (E-1, E-2). The onboarding makes the first one (ON-6).
+/// The kind never changes (trigger).
 model Tier {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  creatorId String   @map("creator_id") @db.Uuid
+  id        String    @id @default(uuid(7)) @db.Uuid
+  creatorId String    @map("creator_id") @db.Uuid
+  kind      TierKind  @default(paid)
   /// 1 to 40 characters, trimmed (check constraint).
   name      String
+  /// At most 8 trimmed lines, together at most 600 characters (check constraint).
+  benefits  String[]  @default([])
+  /// Most members the tier takes; null for no limit.
+  seatLimit Int?      @map("seat_limit")
+  /// Kept for the onboarding; fans see tiers by price.
   position  Int
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// In the trash since; the template undoes a deletion.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
 
   creator    Creator             @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   prices     Price[]
@@ -661,29 +688,126 @@ model Tier {
 
 enum PriceInterval {
   month
+  year
 
   @@map("price_interval")
 }
 
-/// A price of a tier. Prices are versioned (PRD V-7): a row never changes;
-/// a new price is a new row, and the old one is marked as superseded.
-model Price {
-  id           String        @id @default(uuid(7)) @db.Uuid
-  creatorId    String        @map("creator_id") @db.Uuid
-  tierId       String        @map("tier_id") @db.Uuid
-  /// Smallest unit of the currency, positive.
-  amount       Int
-  currency     String        @db.Char(3)
-  interval     PriceInterval
-  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  supersededAt DateTime?     @map("superseded_at") @db.Timestamptz(3)
+/// fixed: the amount; flexible: fans pay what they want from the amount on,
+/// with a suggested amount (E-4, V-2). Only products have flexible prices.
+enum PriceKind {
+  fixed
+  flexible
 
-  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  tier    Tier    @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  @@map("price_kind")
+}
+
+/// A price of a tier or a product in one currency. Prices are versioned
+/// (PRD V-7): a row never changes; a new price is a new row, and the old one
+/// is marked as superseded.
+model Price {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  creatorId       String         @map("creator_id") @db.Uuid
+  /// Exactly one of tier and product (check constraint).
+  tierId          String?        @map("tier_id") @db.Uuid
+  productId       String?        @map("product_id") @db.Uuid
+  kind            PriceKind      @default(fixed)
+  /// Smallest unit of the currency, positive; the minimum of a flexible price.
+  amount          Int
+  /// Set exactly for flexible prices, at least the amount.
+  suggestedAmount Int?           @map("suggested_amount")
+  currency        String         @db.Char(3)
+  /// Set exactly for tiers.
+  interval        PriceInterval?
+  /// The conversion suggestion as it was when saved (F-10); such prices
+  /// follow when the price in the main currency changes.
+  converted       Boolean        @default(false)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  supersededAt    DateTime?      @map("superseded_at") @db.Timestamptz(3)
+
+  creator Creator  @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tier    Tier?    @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  product Product? @relation(fields: [productId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
 
   @@index([creatorId])
   @@index([tierId, creatorId])
+  @@index([productId, creatorId])
   @@map("prices")
+}
+
+/// A digital product (E-6): one file, a file bundle or licence keys.
+model Product {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  creatorId   String    @map("creator_id") @db.Uuid
+  /// 1 to 80 characters, one line, trimmed (check constraint).
+  name        String
+  /// At most 400 characters, trimmed (check constraint).
+  description String    @default("")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// In the trash since; its files go to the trash with it.
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  creator     Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  prices      Price[]
+  files       ProductFile[]
+  licenseKeys LicenseKey[]
+
+  @@unique([creatorId, id])
+  @@index([creatorId, createdAt])
+  @@map("products")
+}
+
+/// A file a product delivers; only uploads made as files (trigger), each in
+/// one product only.
+model ProductFile {
+  productId String   @map("product_id") @db.Uuid
+  mediaId   String   @map("media_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  product Product @relation(fields: [productId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  media   Media   @relation(fields: [mediaId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([productId, mediaId])
+  @@unique([productId, position])
+  /// An upload belongs to one product: it goes to the trash with it.
+  @@unique([mediaId])
+  @@index([creatorId])
+  @@map("product_files")
+}
+
+/// A licence key of a product; each buyer gets one (section 19).
+model LicenseKey {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  productId String   @map("product_id") @db.Uuid
+  /// 1 to 200 characters, one line, trimmed (check constraint).
+  value     String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  product Product @relation(fields: [productId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([productId, value])
+  @@index([productId, creatorId])
+  @@index([creatorId])
+  @@map("license_keys")
+}
+
+/// Reference rates of the European Central Bank (F-10), fetched daily by the
+/// cron job `exchange-rates`: one euro in each currency, in millionths.
+/// Platform data, not creator data.
+model ExchangeRate {
+  date       DateTime @db.Date
+  currency   String   @db.Char(3)
+  rateMicros BigInt   @map("rate_micros")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([date, currency])
+  @@map("exchange_rates")
 }
 
 /// The amounts fans can pick for a tip (ON-6); fans can always enter their own.

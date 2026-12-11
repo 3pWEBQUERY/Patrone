@@ -64,9 +64,19 @@ export {
   createPages,
   readSectionOrder,
   saveSectionLayout,
+  writeSectionLayout,
   type Pages,
   type SectionLayout,
 } from './pages.js';
+export {
+  createExchangeRateStore,
+  syncPrices,
+  type ExchangeRateStore,
+  type PriceInterval,
+  type PriceOwner,
+  type PriceSync,
+  type WantedPrice,
+} from './offers.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
 export { purgeTrash, SOFT_DELETE_TABLES, type PurgeOptions, type PurgeResult } from './trash.js';
 export {

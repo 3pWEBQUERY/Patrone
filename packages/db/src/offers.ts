@@ -1,0 +1,158 @@
+import type { ExchangeRates, PriceKind } from '@aera/domain';
+import type { PrismaClient } from './generated/prisma/client.js';
+import type { TenantModels } from './tenant.js';
+
+/**
+ * Prices of tiers and products (PRD E-7, V-7) and the reference rates they
+ * are converted with (F-10).
+ */
+
+export type PriceInterval = 'month' | 'year';
+
+/** A price as it should be in force after a save. */
+export interface WantedPrice {
+  readonly currency: string;
+  /** Tiers: month or year; products: null. */
+  readonly interval: PriceInterval | null;
+  readonly kind: PriceKind;
+  /** Minor units; the minimum of a flexible price. */
+  readonly amount: number;
+  /** Only for flexible prices. */
+  readonly suggestedAmount: number | null;
+  /** The conversion suggestion as it was when saved. */
+  readonly converted: boolean;
+}
+
+/** The tier or product, with its creator (the binding checks it is the bound one). */
+export type PriceOwner = { readonly creatorId: string } & (
+  { readonly tierId: string } | { readonly productId: string }
+);
+
+export interface PriceSync {
+  readonly added: number;
+  readonly superseded: number;
+}
+
+const keyOf = (price: { currency: string; interval: PriceInterval | null }) =>
+  `${price.currency}/${price.interval ?? '-'}`;
+
+/**
+ * Puts exactly the wanted prices in force for a tier or a product. A price
+ * that stays the same keeps its row; one that changes gets a new row and the
+ * old one is marked as superseded at `at` (V-7: buyers keep what they paid).
+ * Prices no longer wanted are superseded. Call it inside a transaction.
+ */
+export async function syncPrices(
+  tx: TenantModels,
+  owner: PriceOwner,
+  wanted: readonly WantedPrice[],
+  at: Date,
+): Promise<PriceSync> {
+  const keys = new Set(wanted.map(keyOf));
+  if (keys.size !== wanted.length) {
+    throw new RangeError('At most one price per currency and interval');
+  }
+  const ownerWhere = 'tierId' in owner ? { tierId: owner.tierId } : { productId: owner.productId };
+  const { creatorId } = owner;
+  const current = await tx.price.findMany({
+    where: { ...ownerWhere, supersededAt: null },
+    select: {
+      id: true,
+      currency: true,
+      interval: true,
+      kind: true,
+      amount: true,
+      suggestedAmount: true,
+      converted: true,
+    },
+  });
+  const byKey = new Map(
+    current.map((row) => [keyOf({ currency: row.currency.trim(), interval: row.interval }), row]),
+  );
+
+  const outdated: string[] = [];
+  const fresh: WantedPrice[] = [];
+  for (const price of wanted) {
+    const row = byKey.get(keyOf(price));
+    byKey.delete(keyOf(price));
+    if (
+      row !== undefined &&
+      row.kind === price.kind &&
+      row.amount === price.amount &&
+      row.suggestedAmount === price.suggestedAmount &&
+      row.converted === price.converted
+    ) {
+      continue;
+    }
+    if (row !== undefined) outdated.push(row.id);
+    fresh.push(price);
+  }
+  for (const row of byKey.values()) outdated.push(row.id);
+
+  if (outdated.length > 0) {
+    await tx.price.updateMany({
+      where: { id: { in: outdated }, supersededAt: null },
+      data: { supersededAt: at },
+    });
+  }
+  if (fresh.length > 0) {
+    await tx.price.createMany({
+      data: fresh.map((price) => ({
+        creatorId,
+        ...ownerWhere,
+        currency: price.currency,
+        interval: price.interval,
+        kind: price.kind,
+        amount: price.amount,
+        suggestedAmount: price.suggestedAmount,
+        converted: price.converted,
+        createdAt: at,
+      })),
+    });
+  }
+  return { added: fresh.length, superseded: outdated.length };
+}
+
+// ── Reference rates ───────────────────────────────────────────────────
+
+export interface ExchangeRateStore {
+  /** The rates of the most recent day stored; null before the first fetch. */
+  latest(): Promise<ExchangeRates | null>;
+  /**
+   * Stores the rates of one day. A day already stored stays as it is (the
+   * rows never change); returns how many rates were new.
+   */
+  store(rates: ExchangeRates): Promise<number>;
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function createExchangeRateStore(client: PrismaClient): ExchangeRateStore {
+  return {
+    async latest() {
+      const newest = await client.exchangeRate.findFirst({
+        orderBy: { date: 'desc' },
+        select: { date: true },
+      });
+      if (newest === null) return null;
+      const rows = await client.exchangeRate.findMany({
+        where: { date: newest.date },
+        select: { currency: true, rateMicros: true },
+      });
+      return {
+        date: newest.date.toISOString().slice(0, 10),
+        perEuro: new Map(rows.map((row) => [row.currency.trim(), row.rateMicros])),
+      };
+    },
+
+    async store(rates) {
+      if (!DATE.test(rates.date)) throw new RangeError(`Invalid date: ${rates.date}`);
+      const date = new Date(`${rates.date}T00:00:00.000Z`);
+      const result = await client.exchangeRate.createMany({
+        data: [...rates.perEuro].map(([currency, rateMicros]) => ({ date, currency, rateMicros })),
+        skipDuplicates: true,
+      });
+      return result.count;
+    },
+  };
+}
