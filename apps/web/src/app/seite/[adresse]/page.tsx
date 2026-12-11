@@ -6,8 +6,9 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { getPublicPage, getSession } from '../../../auth/server';
 import { FanPage } from '../../../components/page/FanPage';
-import { PAGE_ADDRESS_HEADER } from '../../../components/page/host';
+import { PAGE_ADDRESS_HEADER, pageUrl } from '../../../components/page/host';
 import { MY_AREA_PATH } from '../../../components/page/model';
+import { scriptJson, structuredData } from '../../../components/page/posts';
 import styles from '../../../components/page/Page.module.css';
 
 interface PublicPageProps {
@@ -42,13 +43,21 @@ export default async function PublicPage({ params }: PublicPageProps) {
     getTranslations('page'),
     getSession(),
   ]);
-  const { webOrigin } = loadPlatformConfig();
+  const platform = loadPlatformConfig();
+  const posts = page.sections.find((section) => section.kind === 'posts');
+  // What search engines may learn of the posts (M-11): no locked part, and
+  // where the glass stands over a paid one.
+  const data = structuredData(
+    { name: page.name, url: pageUrl(page.address, platform) },
+    posts?.kind === 'posts' ? posts.posts : [],
+  );
   return (
     <div className={styles.public}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: scriptJson(data) }} />
       {page.status === 'draft' && (
         <p className={styles.notice}>
           <span>{t('draftNotice')}</span>
-          <a href={new URL(MY_AREA_PATH, webOrigin).href}>{t('openMyArea')}</a>
+          <a href={new URL(MY_AREA_PATH, platform.webOrigin).href}>{t('openMyArea')}</a>
         </p>
       )}
       <main id="main" className={styles.publicWork}>

@@ -683,6 +683,114 @@
   font-size: 13.5px;
   color: var(--body-2);
 }
+/* How strong the creator wants the glass (M-7); 2 is the template's. */
+.glass[data-strength='1'] .glassLines {
+  filter: blur(2.5px);
+}
+.glass[data-strength='3'] .glassLines {
+  filter: blur(7px);
+}
+.glassWords {
+  max-width: 34em;
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.hiddenTitle {
+  color: var(--muted);
+}
+
+/* What the glass shows of locked uploads (M-3 to M-6): the layout of the
+   open pictures, the blurred picture or an icon, the length and «+N». */
+.lockedTiles {
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+.lockedTiles[data-count='2'] {
+  --columns: 2;
+}
+.lockedTiles[data-count='3'] {
+  --columns: 3;
+}
+.lockedTile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1.38;
+  overflow: hidden;
+  border-radius: 3px 12px 3px 3px;
+  background: #e0dcd6;
+  color: var(--body-2);
+}
+.lockedTiles[data-count='2'] .lockedTile,
+.lockedTiles[data-count='3'] .lockedTile {
+  aspect-ratio: 1;
+}
+.lockedTile img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lockedTile > svg {
+  width: 26px;
+  height: 26px;
+}
+.lockedTile span {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #1a1a1acc;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+.lockedTile b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #1a1a1a73;
+  font-size: 22px;
+  font-weight: 650;
+  color: #fff;
+}
+.lockedFiles {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.lockedFiles li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+.lockedFiles li > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.lockedFiles li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 
 /* What a post shows when it may be read. */
 .postImages {

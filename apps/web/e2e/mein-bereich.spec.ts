@@ -222,7 +222,7 @@ test.describe('Mein Bereich', () => {
     await create.click();
     await page.keyboard.press('Enter');
     const post = page.getByRole('dialog', { name: 'Neuer Beitrag' });
-    await expect(post.getByLabel('Titel')).toBeFocused();
+    await expect(post.getByLabel('Titel', { exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(post).toBeHidden();
     await expect(create).toBeFocused();

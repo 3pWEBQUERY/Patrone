@@ -1,7 +1,9 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "types": ["node"]
+    "types": ["node"],
+    // The worker runs on Node: packages resolve to their Node builds.
+    "customConditions": ["node"]
   },
   "include": ["src", "test"]
 }

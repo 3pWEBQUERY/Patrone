@@ -631,7 +631,59 @@
       "pollNotLive": "Die Umfrage ist noch nicht veröffentlicht."
     },
     "editButton": "Bearbeiten",
-    "deleted": "Beitrag gelöscht."
+    "deleted": "Beitrag gelöscht.",
+    "lockedTitle": "Gesperrter Beitrag",
+    "lockedFile": "Gesperrte Datei",
+    "visibilityBadge": {
+      "title": "Nur Titel sichtbar",
+      "hidden": "Verborgen für Fans ohne Zugang"
+    },
+    "ownGlassBadge": "Eigenes Milchglas",
+    "viewFollower": "Follower",
+    "viewFollowerAnnounce": "Ansicht als Follower. Beiträge für Follower sind geöffnet."
+  },
+  "glass": {
+    "open": "Milchglas einstellen",
+    "title": "Milchglas",
+    "lede": "So sehen Fans ohne Zugang deine gesperrten Beiträge. Es gilt für jeden Beitrag ohne eigenes Milchglas.",
+    "strength": "Stärke",
+    "strengths": {
+      "1": "Leicht",
+      "2": "Mittel",
+      "3": "Stark"
+    },
+    "strengthsText": {
+      "1": "Umrisse bleiben erkennbar.",
+      "2": "Farben und Formen, keine Einzelheiten.",
+      "3": "Nur noch Farbflächen."
+    },
+    "text": "Text über dem Milchglas",
+    "textHint": "Zum Beispiel, was Mitglieder erwartet. Höchstens {max} Zeichen.",
+    "textTooLong": "Der Text ist zu lang. Höchstens {max} Zeichen.",
+    "details": "Fans ohne Zugang sehen",
+    "detail": {
+      "showTitle": "Titel",
+      "showDate": "Datum",
+      "showMediaCount": "Anzahl gesperrter Dateien, mit unscharfer Vorschau",
+      "showDuration": "Dauer von Video und Audio",
+      "showFileDetails": "Name, Typ und Grösse von Dateien"
+    },
+    "needsCount": "Dauer und Dateiangaben zeigen sich nur mit der Anzahl gesperrter Dateien.",
+    "save": "Milchglas speichern",
+    "saved": "Milchglas gespeichert.",
+    "visibilityLegend": "Was Fans ohne Zugang finden",
+    "visibility": {
+      "glass": "Den Beitrag hinter Milchglas",
+      "title": "Nur den Titel",
+      "hidden": "Nichts"
+    },
+    "visibilityText": {
+      "glass": "Mit dem freien Teil, Platzhaltern und dem Weg hinein.",
+      "title": "Mit Preis und dem Weg hinein, ohne Text und Dateien.",
+      "hidden": "Der Beitrag bleibt verborgen, bis jemand Zugang hat."
+    },
+    "ownGlass": "Eigenes Milchglas für diesen Beitrag",
+    "ownGlassHint": "Ohne gilt das Milchglas der Seite."
   },
   "studio": {
     "members": {

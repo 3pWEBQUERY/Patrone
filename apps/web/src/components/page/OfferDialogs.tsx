@@ -298,10 +298,9 @@ export function ProductDialog({
   const [uploads, setUploads] = useState<readonly Upload[]>([]);
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const nextKey = useRef(0);
+  // Every change goes through change(): copying the rendered form back here
+  // after a render would undo an upload that ended in between.
   const live = useRef(form);
-  useEffect(() => {
-    live.current = form;
-  });
   /** Uploads and checks end at any time; each change builds on the one before. */
   const change = (next: (current: ProductForm) => ProductForm) => {
     live.current = next(live.current);

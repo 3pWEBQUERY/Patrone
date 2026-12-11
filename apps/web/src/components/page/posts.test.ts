@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { PostDefaults, PostEditView, PriceTemplate } from './model';
+import type {
+  GlassSettings,
+  LockedPreview,
+  PostDefaults,
+  PostEditView,
+  PostFanView,
+  PriceTemplate,
+} from './model';
 import { fieldOf, ratesOf, typeMainAmount } from './offers';
 import {
   accessLabel,
@@ -7,10 +14,12 @@ import {
   changeKind,
   chooseFront,
   defaultAccess,
+  durationText,
   firstPostProblem,
   fromLocalInput,
   frontAudience,
   glassLines,
+  glassTiles,
   imageSources,
   insertMark,
   membersPossible,
@@ -20,9 +29,14 @@ import {
   postOffersOf,
   priceIn,
   purposeOf,
+  paywallSelector,
   readAccess,
+  readGlass,
   readPostForm,
   readTemplateName,
+  scriptJson,
+  showsGlass,
+  structuredData,
   toLocalInput,
   unlockOffer,
   withAccess,
@@ -67,6 +81,8 @@ function stored(overrides: Partial<PostEditView> = {}): PostEditView {
     media: [],
     poll: null,
     linkUrl: null,
+    visibility: 'glass',
+    glass: null,
     createdAt: '2026-12-10T07:00:00.000Z',
     updatedAt: '2026-12-10T08:00:00.000Z',
     ...overrides,
@@ -337,6 +353,8 @@ describe('reading the form', () => {
         prices: [],
         status: 'published',
         publishAt: null,
+        visibility: 'glass',
+        glass: null,
       },
     });
     expect(readPostForm(fresh(), settings, 'draft', now)).toMatchObject({
@@ -713,5 +731,205 @@ describe('the cards', () => {
       ]),
     );
     expect(pollShares([{ id: 'a', votes: 0 }])).toEqual(new Map([['a', 0]]));
+  });
+});
+
+describe('the frosted glass', () => {
+  const pageGlass: GlassSettings = {
+    strength: 2,
+    showTitle: true,
+    showDate: true,
+    showMediaCount: true,
+    showDuration: true,
+    showFileDetails: true,
+    text: '',
+  };
+
+  it('saves the words over the glass on one line, and not too many', () => {
+    expect(readGlass({ ...pageGlass, strength: 3, text: '  Nur für\nden Pass  ' })).toEqual({
+      ok: true,
+      body: { ...pageGlass, strength: 3, text: 'Nur für den Pass' },
+    });
+    expect(readGlass({ ...pageGlass, text: 'x'.repeat(121) })).toEqual({
+      ok: false,
+      errors: { text: 'too_long' },
+    });
+    // Characters, not UTF-16 units: 120 emoji fit.
+    expect(readGlass({ ...pageGlass, text: '🎧'.repeat(120) }).ok).toBe(true);
+  });
+
+  it('sends the post’s own glass with the post, and says when its words are too long', () => {
+    const own = { ...pageGlass, strength: 1 as const, text: ' Bald\nmehr ' };
+    const read = readPostForm(fresh({ visibility: 'title', glass: own }), settings, 'draft', now);
+    expect(read.ok && read.body.visibility).toBe('title');
+    expect(read.ok && read.body.glass).toEqual({ ...own, text: 'Bald mehr' });
+    const plain = readPostForm(fresh(), settings, 'draft', now);
+    expect(plain.ok && [plain.body.visibility, plain.body.glass]).toEqual(['glass', null]);
+
+    const long = readPostForm(
+      fresh({ glass: { ...pageGlass, text: 'x'.repeat(121) } }),
+      settings,
+      'draft',
+      now,
+    );
+    expect(long.ok).toBe(false);
+    if (long.ok) return;
+    expect(long.errors.glassText).toBe('too_long');
+    expect(firstPostProblem(long.errors, 'CHF')).toBe('glassText');
+  });
+
+  it('fills the form from the post: its visibility and its own glass', () => {
+    const own = { ...pageGlass, strength: 3 as const };
+    const form = postForm(stored({ visibility: 'hidden', glass: own }), noTemplates, settings);
+    expect([form.visibility, form.glass]).toEqual(['hidden', own]);
+    const created = postForm(null, noTemplates, settings);
+    expect([created.visibility, created.glass]).toEqual(['glass', null]);
+  });
+
+  it('writes how long a video or audio runs', () => {
+    expect(durationText(0)).toBe('0:00');
+    expect(durationText(90_500)).toBe('1:30');
+    expect(durationText(599_999)).toBe('9:59');
+    expect(durationText(3_723_000)).toBe('1:02:03');
+    expect(durationText(-5)).toBe('0:00');
+  });
+
+  it('shows three tiles at most, counts the rest, and lists files apart', () => {
+    const picture = (id: string): LockedPreview => ({
+      purpose: 'image',
+      picture: { id, variant: 'blur-2', width: 40, height: 30 },
+      durationMs: null,
+      file: null,
+    });
+    const audio: LockedPreview = {
+      purpose: 'audio',
+      picture: null,
+      durationMs: 184_000,
+      file: null,
+    };
+    const file: LockedPreview = { purpose: 'file', picture: null, durationMs: null, file: null };
+    expect(glassTiles([picture('a'), file, audio])).toEqual({
+      tiles: [picture('a'), audio],
+      more: 0,
+      files: [file],
+    });
+    const five = glassTiles(['a', 'b', 'c', 'd', 'e'].map(picture));
+    expect(five.tiles.map((tile) => tile.picture?.id)).toEqual(['a', 'b', 'c']);
+    expect(five.more).toBe(2);
+    expect(glassTiles([])).toEqual({ tiles: [], more: 0, files: [] });
+  });
+
+  const closed: PostFanView = {
+    id: 'p1',
+    kind: 'text',
+    title: 'Neue Demo',
+    publishedAt: '2026-12-10T08:00:00.000Z',
+    audience: 'members',
+    tierIds: [],
+    single: false,
+    open: false,
+    free: false,
+    glass: { visibility: 'glass', strength: 2, text: '' },
+    body: { free: 'Frei lesbar.', locked: null },
+    lockedLength: 120,
+    media: [],
+    lockedMedia: 0,
+    lockedPreviews: [],
+    poll: null,
+    linkUrl: null,
+    unlock: { tierPrices: [], followers: true, single: null, later: null },
+  };
+
+  it('shows the glass only over what a closed post keeps back', () => {
+    expect(showsGlass(closed)).toBe(true);
+    expect(showsGlass({ ...closed, open: true, unlock: null })).toBe(false);
+    expect(showsGlass({ ...closed, unlock: null })).toBe(false);
+    // Nothing locked: the free part is all there is.
+    expect(showsGlass({ ...closed, lockedLength: 0 })).toBe(false);
+    // Only the title shows: the glass stands for all of it.
+    expect(
+      showsGlass({
+        ...closed,
+        lockedLength: 0,
+        glass: { visibility: 'title', strength: 2, text: '' },
+      }),
+    ).toBe(true);
+    expect(showsGlass({ ...closed, lockedLength: 0, lockedMedia: 2 })).toBe(true);
+    // The count is hidden: there may be uploads behind it.
+    expect(showsGlass({ ...closed, lockedLength: 0, lockedMedia: null })).toBe(true);
+    expect(
+      showsGlass({
+        ...closed,
+        lockedLength: 0,
+        lockedPreviews: [{ purpose: 'file', picture: null, durationMs: null, file: null }],
+      }),
+    ).toBe(true);
+    expect(showsGlass({ ...closed, lockedLength: 0, kind: 'poll' })).toBe(true);
+    expect(showsGlass({ ...closed, lockedLength: 0, kind: 'link' })).toBe(true);
+  });
+
+  it('tells search engines which posts are free and where the glass stands (M-11)', () => {
+    const page = { name: 'Mira', url: 'https://mira.aera.example/' };
+    const free: PostFanView = {
+      ...closed,
+      id: 'p2',
+      audience: 'public',
+      open: true,
+      free: true,
+      glass: null,
+      lockedLength: 0,
+      unlock: null,
+    };
+    const hidden: PostFanView = { ...closed, id: 'p3', title: null, publishedAt: null };
+    const nothingLocked: PostFanView = { ...closed, id: 'p4', lockedLength: 0 };
+    expect(structuredData(page, [free, closed, hidden, nothingLocked])).toEqual({
+      '@context': 'https://schema.org',
+      '@type': 'ProfilePage',
+      name: 'Mira',
+      url: 'https://mira.aera.example/',
+      isAccessibleForFree: false,
+      hasPart: [
+        {
+          '@type': 'SocialMediaPosting',
+          headline: 'Neue Demo',
+          datePublished: '2026-12-10T08:00:00.000Z',
+          isAccessibleForFree: true,
+        },
+        {
+          '@type': 'SocialMediaPosting',
+          headline: 'Neue Demo',
+          datePublished: '2026-12-10T08:00:00.000Z',
+          isAccessibleForFree: false,
+          hasPart: {
+            '@type': 'WebPageElement',
+            isAccessibleForFree: false,
+            cssSelector: '[data-post="p1"] .paywall',
+          },
+        },
+        {
+          '@type': 'SocialMediaPosting',
+          isAccessibleForFree: false,
+          hasPart: {
+            '@type': 'WebPageElement',
+            isAccessibleForFree: false,
+            cssSelector: paywallSelector('p3'),
+          },
+        },
+        {
+          '@type': 'SocialMediaPosting',
+          headline: 'Neue Demo',
+          datePublished: '2026-12-10T08:00:00.000Z',
+          isAccessibleForFree: false,
+        },
+      ],
+    });
+    expect(structuredData(page, [free])).toMatchObject({ isAccessibleForFree: true });
+    expect(structuredData(page, [])).toMatchObject({ isAccessibleForFree: true, hasPart: [] });
+  });
+
+  it('keeps a script element closed until its end', () => {
+    const json = scriptJson({ headline: '</script><script>alert(1)</script>' });
+    expect(json).not.toContain('<');
+    expect(JSON.parse(json)).toEqual({ headline: '</script><script>alert(1)</script>' });
   });
 });

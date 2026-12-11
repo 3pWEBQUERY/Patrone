@@ -102,6 +102,26 @@ export interface SalePrice extends Price {
   readonly converted: boolean;
 }
 
+/** 1 light, 2 as in the template, 3 strong (M-7). */
+export type GlassStrength = 1 | 2 | 3;
+
+/** The frosted glass over what fans may not read yet (M-7), of the page or of a post. */
+export interface GlassSettings {
+  readonly strength: GlassStrength;
+  readonly showTitle: boolean;
+  readonly showDate: boolean;
+  /** The number of locked files and their blurred previews. */
+  readonly showMediaCount: boolean;
+  readonly showDuration: boolean;
+  /** Name, type and size of a locked file. */
+  readonly showFileDetails: boolean;
+  /** The creator's words over the glass; empty for none. */
+  readonly text: string;
+}
+
+/** What fans without access find (M-8). */
+export type PostVisibility = 'glass' | 'title' | 'hidden';
+
 export interface PostMediaEdit {
   readonly id: string;
   readonly purpose: PostMediaPurpose;
@@ -128,6 +148,9 @@ export interface PostEditView {
   readonly access: PostAccess;
   readonly priceKind: PriceKind;
   readonly prices: readonly SalePrice[];
+  readonly visibility: PostVisibility;
+  /** The post's own glass; null when it shows the page's. */
+  readonly glass: GlassSettings | null;
   readonly media: readonly PostMediaEdit[];
   readonly poll: {
     readonly options: readonly {
@@ -176,6 +199,24 @@ export interface PostFanMedia {
   readonly variants: readonly string[];
 }
 
+/** A locked upload as the glass shows it; null fields are hidden. */
+export interface LockedPreview {
+  readonly purpose: PostMediaPurpose;
+  /** A locked picture, blurred beyond recognition. */
+  readonly picture: {
+    readonly id: string;
+    readonly variant: string;
+    readonly width: number | null;
+    readonly height: number | null;
+  } | null;
+  readonly durationMs: number | null;
+  readonly file: {
+    readonly fileName: string;
+    readonly contentType: string;
+    readonly byteSize: number;
+  } | null;
+}
+
 /** How a closed post opens. */
 export interface PostUnlock {
   /** The cheapest monthly price per currency of the tiers that open it. */
@@ -192,20 +233,32 @@ export interface PostUnlock {
 export interface PostFanView {
   readonly id: string;
   readonly kind: PostKind;
-  readonly title: string;
-  readonly publishedAt: string;
+  /** Null when the glass hides it. */
+  readonly title: string | null;
+  /** Null when the glass hides it. */
+  readonly publishedAt: string | null;
   readonly audience: PostAudience;
   readonly tierIds: readonly string[];
   readonly single: boolean;
   /** Whether this viewer may read all of it. */
   readonly open: boolean;
+  /** Everyone may read it without signing in (M-11). */
+  readonly free: boolean;
+  /** How the glass looks for a closed post; null when open. */
+  readonly glass: {
+    readonly visibility: 'glass' | 'title';
+    readonly strength: number;
+    readonly text: string;
+  } | null;
   /** The free part; the locked part only when open. */
   readonly body: { readonly free: string; readonly locked: string | null };
   /** Characters behind the glass when closed. */
   readonly lockedLength: number;
   readonly media: readonly PostFanMedia[];
-  /** Uploads behind the glass. */
-  readonly lockedMedia: number;
+  /** Uploads behind the glass; null when the glass hides their number. */
+  readonly lockedMedia: number | null;
+  /** The locked uploads in their order, as far as the glass shows them. */
+  readonly lockedPreviews: readonly LockedPreview[];
   readonly poll: {
     readonly options: readonly {
       readonly id: string;
@@ -244,6 +297,8 @@ export interface PageEditorView {
   readonly products: readonly ProductEditView[];
   /** The newest posts, drafts included; more with GET .../posts?cursor. */
   readonly posts: PostPageView;
+  /** The frosted glass of the page, for posts without their own. */
+  readonly glass: GlassSettings;
   readonly postDefaults: PostDefaults;
   readonly priceTemplates: readonly PriceTemplate[];
   readonly tips: TipsView;

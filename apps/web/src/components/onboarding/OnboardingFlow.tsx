@@ -119,20 +119,27 @@ export function OnboardingFlow({
 }: OnboardingFlowProps) {
   const t = useTranslations();
   const suggestedTierName = t('onboarding.offer.tierNameSuggested');
-  const [server, setServer] = useState(initial);
+  const [server, setServerState] = useState(initial);
   const [drafts, setDraftsState] = useState(() => draftsFrom(initial, suggestedTierName));
   const [saveState, setSaveState] = useState<SaveState>('idle');
   const [autosaveError, setAutosaveError] = useState<string | null>(null);
   const pathname = usePathname();
   const step = stepOfPathname(pathname) ?? initialStep;
 
-  // What callbacks read; saves and setDrafts update them at once as well.
+  // What callbacks read. Every change sets them at once; copying the
+  // rendered state back after a render could undo a newer change.
   const draftsRef = useRef(drafts);
   const serverRef = useRef(server);
-  useEffect(() => {
-    draftsRef.current = drafts;
-    serverRef.current = server;
-  }, [drafts, server]);
+  const setServer = useCallback(
+    (update: OnboardingState | ((state: OnboardingState) => OnboardingState)) => {
+      setServerState((previous) => {
+        const next = typeof update === 'function' ? update(previous) : update;
+        serverRef.current = next;
+        return next;
+      });
+    },
+    [],
+  );
   const setDrafts = useCallback((update: (drafts: Drafts) => Drafts) => {
     setDraftsState((previous) => {
       const next = update(previous);
@@ -163,7 +170,7 @@ export function OnboardingFlow({
       clearTimeout(savedTimer.current);
       savedTimer.current = setTimeout(() => setSaveState('idle'), SAVED_VISIBLE_MS);
     },
-    [setDrafts, suggestedTierName],
+    [setDrafts, setServer, suggestedTierName],
   );
 
   const put = useCallback(

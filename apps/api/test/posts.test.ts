@@ -33,7 +33,8 @@ beforeAll(async () => {
   client = createPrismaClient(testDb.url, { maxConnections: 4 });
   db = databaseFromClient(client);
   test = await createTestApp(
-    {},
+    // These tests send more requests a minute than anyone would; the limit has its own tests.
+    { rateLimitPerMinute: 5000 },
     {
       db,
       pool: new pg.Pool({ connectionString: testDb.url, max: 2 }),
@@ -73,9 +74,22 @@ interface PostView {
   media: { id: string; purpose: string; locked: boolean; status: string }[];
   poll: { options: { id: string; label: string; votes: number }[]; votes: number } | null;
   linkUrl: string | null;
+  visibility: string;
+  glass: Glass | null;
+}
+
+interface Glass {
+  strength: number;
+  showTitle: boolean;
+  showDate: boolean;
+  showMediaCount: boolean;
+  showDuration: boolean;
+  showFileDetails: boolean;
+  text: string;
 }
 
 interface Editor {
+  glass: Glass;
   sections: string[];
   tiers: { id: string; kind: string }[];
   posts: { posts: PostView[]; next: string | null };
@@ -90,13 +104,22 @@ interface Editor {
 
 interface FanPost {
   id: string;
-  title: string;
+  title: string | null;
+  publishedAt: string | null;
   open: boolean;
+  free: boolean;
+  glass: { visibility: string; strength: number; text: string } | null;
+  lockedPreviews: {
+    purpose: string;
+    picture: { id: string; variant: string; width: number | null; height: number | null } | null;
+    durationMs: number | null;
+    file: { fileName: string; contentType: string; byteSize: number } | null;
+  }[];
   audience: string;
   body: { free: string; locked: string | null };
   lockedLength: number;
   media: { id: string; variants: string[] }[];
-  lockedMedia: number;
+  lockedMedia: number | null;
   poll: {
     options: { id: string; label: string; votes: number | null }[];
     votes: number | null;
@@ -222,6 +245,8 @@ function post(overrides: Record<string, unknown> = {}) {
     prices: [],
     status: 'published',
     publishAt: null,
+    visibility: 'glass',
+    glass: null,
     ...overrides,
   };
 }
@@ -269,6 +294,7 @@ async function upload(
   userId: string,
   purpose: 'image' | 'audio' | 'video' | 'file',
   status: 'ready' | 'processing' = 'ready',
+  details: { variants?: object[]; durationMs?: number; contentType?: string } = {},
 ): Promise<string> {
   const media = await client.media.create({
     data: {
@@ -287,9 +313,13 @@ async function upload(
       where: { id: media.id },
       data: {
         status: 'ready',
-        contentType: purpose === 'image' ? 'image/jpeg' : 'application/octet-stream',
+        contentType:
+          details.contentType ?? (purpose === 'image' ? 'image/jpeg' : 'application/octet-stream'),
         processedAt: new Date(),
-        variants: [{ name: 'original', contentType: 'image/jpeg', byteSize: 4096 }],
+        variants: details.variants ?? [
+          { name: 'original', contentType: 'image/jpeg', byteSize: 4096 },
+        ],
+        durationMs: details.durationMs ?? null,
       },
     });
   }
@@ -1280,6 +1310,447 @@ describe('defaults, price templates and changes to many posts (V-6)', () => {
       free: '',
       locked: 'Alles frei.',
     });
+  });
+});
+
+describe('the frosted glass (section 9, M-1 to M-12)', () => {
+  const members = { ...publicAccess, audience: 'members' };
+  const glass = (overrides: Partial<Glass> = {}): Glass => ({
+    strength: 2,
+    showTitle: true,
+    showDate: true,
+    showMediaCount: true,
+    showDuration: true,
+    showFileDetails: true,
+    text: '',
+    ...overrides,
+  });
+  /** A picture as the worker leaves it: original, a large and three blurred versions. */
+  const picture = (creatorId: string, userId: string) =>
+    upload(creatorId, userId, 'image', 'ready', {
+      variants: [
+        { name: 'original', contentType: 'image/jpeg', byteSize: 4096 },
+        { name: 'w960', contentType: 'image/webp', byteSize: 2048, width: 960, height: 640 },
+        ...[1, 2, 3].map((strength) => ({
+          name: `blur-${strength}`,
+          contentType: 'image/webp',
+          byteSize: 300,
+          width: 32,
+          height: 21,
+        })),
+      ],
+    });
+
+  it('keeps the glass of the page and the own glass of a post (M-7, M-8)', async () => {
+    const { who, creatorId } = await creator();
+    expect((await editor(who, creatorId)).glass).toEqual(glass());
+
+    const url = `/v1/creators/${creatorId}/page/glass`;
+    const saved = await ok<Editor>(
+      who,
+      'PUT',
+      url,
+      glass({ strength: 3, showDate: false, text: '  Nur   für Mitglieder  ' }),
+    );
+    expect(saved.glass).toEqual(
+      glass({ strength: 3, showDate: false, text: 'Nur für Mitglieder' }),
+    );
+    await refused(who, 'PUT', url, glass({ text: 'x'.repeat(121) }), 422, 'glass_text_too_long');
+    await refused(who, 'PUT', url, { ...glass(), strength: 4 }, 400, 'validation_failed');
+    await refused(who, 'PUT', url, { ...glass(), showTitle: undefined }, 400, 'validation_failed');
+    expect((await editor(who, creatorId)).glass.strength).toBe(3);
+
+    const own = glass({ strength: 1, showMediaCount: false, text: 'Ab CHF 5 im Monat' });
+    const { id, saved: post1 } = await createPost(
+      who,
+      creatorId,
+      post({ visibility: 'title', glass: own }),
+    );
+    expect(post1).toMatchObject({ visibility: 'title', glass: own });
+    const page = await ok<Editor>(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/posts/${id}`,
+      post({ visibility: 'hidden', glass: null }),
+    );
+    expect(page.posts.posts.find((entry) => entry.id === id)).toMatchObject({
+      visibility: 'hidden',
+      glass: null,
+    });
+    await refused(
+      who,
+      'POST',
+      `/v1/creators/${creatorId}/posts`,
+      post({ glass: glass({ text: 'x'.repeat(121) }) }),
+      422,
+      'glass_text_too_long',
+    );
+    await refused(
+      who,
+      'POST',
+      `/v1/creators/${creatorId}/posts`,
+      post({ visibility: 'unsichtbar' }),
+      400,
+      'validation_failed',
+    );
+  });
+
+  it('shows a refused reader what the glass lets through, for each kind (M-2 to M-6)', async () => {
+    const { who, creatorId, userId, address } = await creator();
+    const tier = await paidTier(who, creatorId);
+    const openImage = await picture(creatorId, userId);
+    const lockedImage = await picture(creatorId, userId);
+    const video = await upload(creatorId, userId, 'video', 'ready', {
+      contentType: 'video/mp4',
+      variants: [{ name: 'original', contentType: 'video/mp4', byteSize: 4096 }],
+      durationMs: 90_500,
+    });
+    const audio = await upload(creatorId, userId, 'audio', 'ready', {
+      contentType: 'audio/mpeg',
+      variants: [{ name: 'original', contentType: 'audio/mpeg', byteSize: 4096 }],
+      durationMs: 184_000,
+    });
+    const file = await upload(creatorId, userId, 'file', 'ready', {
+      contentType: 'application/pdf',
+      variants: [{ name: 'original', contentType: 'application/pdf', byteSize: 4096 }],
+    });
+    const fileName = (await client.media.findUniqueOrThrow({ where: { id: file } })).fileName;
+    const make = async (title: string, kind: string, media: object[]) =>
+      (
+        await createPost(
+          who,
+          creatorId,
+          post({
+            title,
+            kind,
+            body: { free: 'Frei.', locked: 'Gesperrt für alle ohne Stufe.' },
+            media,
+            access: members,
+          }),
+        )
+      ).id;
+    const gallery = await make('Galerie', 'image', [
+      { id: openImage, locked: false },
+      { id: lockedImage, locked: true },
+    ]);
+    await make('Film', 'video', [{ id: video, locked: true }]);
+    await make('Hörprobe', 'audio', [{ id: audio, locked: true }]);
+    await make('Notenblatt', 'file', [{ id: file, locked: true }]);
+    await createPost(who, creatorId, post({ title: 'Für alle' }));
+
+    const byTitle = async (as = 'guest') =>
+      Object.fromEntries(
+        (await fanPosts(who, address, as)).map((entry) => [entry.title ?? entry.id, entry]),
+      );
+    const guest = await byTitle();
+    expect(guest.Galerie).toMatchObject({
+      open: false,
+      free: false,
+      publishedAt: clock.toISOString(),
+      glass: { visibility: 'glass', strength: 2, text: '' },
+      body: { free: 'Frei.', locked: null },
+      lockedLength: 'Gesperrt für alle ohne Stufe.'.length,
+      lockedMedia: 1,
+      lockedPreviews: [
+        {
+          purpose: 'image',
+          picture: { id: lockedImage, variant: 'blur-2', width: 32, height: 21 },
+          durationMs: null,
+          file: null,
+        },
+      ],
+    });
+    expect(guest.Galerie?.media.map((media) => media.id)).toEqual([openImage]);
+    expect(guest.Film?.lockedPreviews).toEqual([
+      { purpose: 'video', picture: null, durationMs: 90_500, file: null },
+    ]);
+    expect(guest.Hörprobe?.lockedPreviews).toEqual([
+      { purpose: 'audio', picture: null, durationMs: 184_000, file: null },
+    ]);
+    expect(guest.Notenblatt?.lockedPreviews).toEqual([
+      {
+        purpose: 'file',
+        picture: null,
+        durationMs: null,
+        file: { fileName, contentType: 'application/pdf', byteSize: 4096 },
+      },
+    ]);
+    // Search engines learn which posts everyone may read (M-11).
+    expect(guest['Für alle']).toMatchObject({ open: true, free: true, glass: null });
+
+    // A member reads all of it; the glass is gone.
+    const member = await byTitle(tier);
+    expect(member.Galerie).toMatchObject({
+      open: true,
+      free: false,
+      glass: null,
+      lockedMedia: 0,
+      lockedPreviews: [],
+    });
+    expect(member.Galerie?.media.map((media) => media.id)).toEqual([openImage, lockedImage]);
+
+    // Less through the glass of the page: details go, then the files and their number.
+    await ok(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/page/glass`,
+      glass({ showDuration: false, showFileDetails: false, text: 'Werde Mitglied' }),
+    );
+    const fewer = await byTitle();
+    expect(fewer.Film?.lockedPreviews).toEqual([
+      { purpose: 'video', picture: null, durationMs: null, file: null },
+    ]);
+    expect(fewer.Notenblatt?.lockedPreviews).toEqual([
+      { purpose: 'file', picture: null, durationMs: null, file: null },
+    ]);
+    expect(fewer.Galerie?.glass).toEqual({
+      visibility: 'glass',
+      strength: 2,
+      text: 'Werde Mitglied',
+    });
+
+    await ok(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/page/glass`,
+      glass({ showTitle: false, showDate: false, showMediaCount: false }),
+    );
+    const bare = (await fanPosts(who, address)).find((entry) => entry.id === gallery);
+    expect(bare).toMatchObject({
+      title: null,
+      publishedAt: null,
+      lockedMedia: null,
+      lockedPreviews: [],
+      body: { free: 'Frei.', locked: null },
+    });
+    // Open uploads stay, as the creator left them open (V-4).
+    expect(bare?.media.map((media) => media.id)).toEqual([openImage]);
+    // A reader still finds the title and date.
+    expect((await byTitle(tier)).Galerie?.publishedAt).toBe(clock.toISOString());
+
+    // A post's own glass goes before the page's.
+    await ok(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/posts/${gallery}`,
+      post({
+        title: 'Galerie',
+        kind: 'image',
+        body: { free: 'Frei.', locked: 'Gesperrt für alle ohne Stufe.' },
+        media: [
+          { id: openImage, locked: false },
+          { id: lockedImage, locked: true },
+        ],
+        access: members,
+        glass: glass({ strength: 3 }),
+      }),
+    );
+    const own = await byTitle();
+    expect(own.Galerie).toMatchObject({
+      glass: { visibility: 'glass', strength: 3 },
+      lockedPreviews: [{ picture: { id: lockedImage, variant: 'blur-3' } }],
+    });
+  });
+
+  it('lists a post with its title only, or not at all, for those without access (M-8)', async () => {
+    const { who, creatorId, address } = await creator();
+    const tier = await paidTier(who, creatorId);
+    await ok(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/page/glass`,
+      glass({ showTitle: false, text: 'Nur für Mitglieder' }),
+    );
+    const secret = 'Der Rest, nur für Mitglieder.';
+    const { id: titled } = await createPost(
+      who,
+      creatorId,
+      post({
+        title: 'Nur der Titel',
+        body: { free: 'Auch das bleibt verborgen.', locked: secret },
+        access: members,
+        visibility: 'title',
+      }),
+    );
+    const { id: hidden } = await createPost(
+      who,
+      creatorId,
+      post({ title: 'Ganz verborgen', access: members, visibility: 'hidden' }),
+    );
+    // Hiding does not touch a post everyone may read.
+    const { id: open } = await createPost(
+      who,
+      creatorId,
+      post({ title: 'Öffentlich', visibility: 'hidden' }),
+    );
+
+    const guest = await fanPosts(who, address);
+    expect(guest.map((entry) => entry.id)).toEqual([open, titled]);
+    expect(guest[1]).toMatchObject({
+      title: 'Nur der Titel',
+      publishedAt: clock.toISOString(),
+      open: false,
+      glass: { visibility: 'title', strength: 2, text: 'Nur für Mitglieder' },
+      body: { free: '', locked: null },
+      lockedLength: 0,
+      media: [],
+      lockedPreviews: [],
+      unlock: { tierPrices: [{ currency: 'CHF', amount: 500 }] },
+    });
+    const raw = await send(who, 'GET', `/v1/pages/${address}?as=guest`);
+    expect(raw.body).not.toContain('Ganz verborgen');
+    expect(raw.body).not.toContain(hidden);
+    expect(raw.body).not.toContain('Auch das bleibt verborgen.');
+
+    // Members find all of them; so does the team as itself.
+    expect((await fanPosts(who, address, tier)).map((entry) => entry.id)).toEqual([
+      open,
+      hidden,
+      titled,
+    ]);
+    const team = await ok<{ sections: ({ kind: string } & Partial<FanPosts>)[] }>(
+      who,
+      'GET',
+      `/v1/pages/${address}`,
+    );
+    expect(
+      team.sections.find((section) => section.kind === 'posts')?.posts?.map((entry) => entry.id),
+    ).toEqual([open, hidden, titled]);
+  });
+
+  it('fills a page past the hidden posts, and goes on after the last one read', async () => {
+    const { who, creatorId, address } = await creator();
+    await paidTier(who, creatorId);
+    const minute = 60_000;
+    const at = (index: number) => new Date(clock.getTime() - (index + 1) * minute);
+    // 430 hidden posts, newest first, then 21 behind the glass.
+    await client.post.createMany({
+      data: Array.from({ length: 430 }, (_, index) => ({
+        creatorId,
+        title: `Verborgen ${index}`,
+        status: 'published' as const,
+        publishedAt: at(index),
+        visibility: 'hidden' as const,
+      })),
+    });
+    await client.post.createMany({
+      data: Array.from({ length: 21 }, (_, index) => ({
+        creatorId,
+        title: `Sichtbar ${index}`,
+        status: 'published' as const,
+        publishedAt: at(430 + index),
+      })),
+    });
+    const more = (cursor: string) =>
+      ok<FanPosts>(who, 'GET', `/v1/pages/${address}/posts?as=guest&cursor=${cursor}`);
+
+    // Five rounds read 421 hidden posts: an empty page that carries the reader on.
+    const [first] = await fanSections(who, address);
+    expect(first?.posts).toEqual([]);
+    expect(first?.next).not.toBeNull();
+    const second = await more(first?.next ?? '');
+    expect(second.posts.map((entry) => entry.title)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `Sichtbar ${index}`),
+    );
+    expect(second.next).not.toBeNull();
+    // The cursor tells nothing but the post: no date the glass might hide.
+    expect(Buffer.from(second.next ?? '', 'base64url').toString()).toBe(
+      (await client.post.findFirstOrThrow({ where: { creatorId, title: 'Sichtbar 19' } })).id,
+    );
+    const third = await more(second.next ?? '');
+    expect(third.posts.map((entry) => entry.title)).toEqual(['Sichtbar 20']);
+    expect(third.next).toBeNull();
+
+    // A post that went to the trash still marks where the page ended.
+    await client.post.updateMany({
+      where: { creatorId, title: 'Sichtbar 19' },
+      data: { deletedAt: clock },
+    });
+    expect((await more(second.next ?? '')).posts.map((entry) => entry.title)).toEqual([
+      'Sichtbar 20',
+    ]);
+    const unknown = Buffer.from(crypto.randomUUID()).toString('base64url');
+    for (const cursor of [unknown, 'kein-zeiger']) {
+      await refused(
+        who,
+        'GET',
+        `/v1/pages/${address}/posts?as=guest&cursor=${cursor}`,
+        undefined,
+        400,
+        'cursor_invalid',
+      );
+    }
+  });
+
+  it('never puts what the glass hides into the answer, for any kind (BAUPLAN 9)', async () => {
+    const { who, creatorId, userId, address } = await creator();
+    const tier = await paidTier(who, creatorId);
+    const image = await picture(creatorId, userId);
+    const video = await upload(creatorId, userId, 'video', 'ready', { durationMs: 61_000 });
+    const audio = await upload(creatorId, userId, 'audio', 'ready', { durationMs: 62_000 });
+    const file = await upload(creatorId, userId, 'file');
+    const fileName = (await client.media.findUniqueOrThrow({ where: { id: file } })).fileName;
+    const secrets: string[] = [];
+    const make = async (kind: string, extra: object) => {
+      const secret = `Geheimnis ${kind} ${unique('text')}`;
+      secrets.push(secret);
+      await createPost(
+        who,
+        creatorId,
+        post({ kind, title: `Titel ${kind}`, body: { free: '', locked: secret }, ...extra }),
+      );
+    };
+    await make('text', { access: members });
+    await make('image', { media: [{ id: image, locked: true }], access: members });
+    await make('video', { media: [{ id: video, locked: true }], access: members });
+    await make('audio', { media: [{ id: audio, locked: true }], access: members });
+    await make('file', { media: [{ id: file, locked: true }], access: members });
+    await make('poll', { pollOptions: ['Antwort Nordkurve', 'Antwort Südkurve'], access: members });
+    await make('link', { linkUrl: 'https://example.com/nur-fuer-mitglieder', access: members });
+    // Sold on its own only, and to members or on its own: locked without a purchase (criterion 4).
+    await make('text', { access: { ...publicAccess, audience: 'purchase' }, prices: [chf(300)] });
+    await make('text', { access: { ...members, single: true }, prices: [chf(300)] });
+
+    const hiddenAlways = [
+      ...secrets,
+      'Antwort Nordkurve',
+      'nur-fuer-mitglieder',
+      'original',
+      video,
+      audio,
+      file,
+    ];
+    const raw = async (as: string) =>
+      (await send(who, 'GET', `/v1/pages/${address}?as=${as}`)).body;
+    const guest = await raw('guest');
+    for (const text of hiddenAlways) expect(guest, text).not.toContain(text);
+    // As the glass is set, the blurred picture, the lengths and the file name show.
+    expect(guest).toContain('blur-2');
+    expect(guest).toContain(fileName);
+    expect(guest).not.toContain('blur-1');
+    expect(guest).not.toContain('w960');
+    for (const entry of await fanPosts(who, address)) {
+      expect(entry.open, String(entry.title)).toBe(false);
+      expect(entry.body.locked).toBeNull();
+    }
+
+    // With the glass hiding all it can, neither titles, dates, files nor their names.
+    await ok(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/page/glass`,
+      glass({ showTitle: false, showDate: false, showMediaCount: false }),
+    );
+    const bare = await raw('guest');
+    for (const text of [...hiddenAlways, 'Titel ', image, fileName, 'blur-', clock.toISOString()]) {
+      expect(bare, text).not.toContain(text);
+    }
+
+    // A member reads everything but what is sold on its own.
+    const member = await fanPosts(who, address, tier);
+    expect(member.filter((entry) => !entry.open).map((entry) => entry.unlock?.single)).toEqual([
+      { priceKind: 'fixed', prices: [{ currency: 'CHF', amount: 300, suggestedAmount: null }] },
+    ]);
   });
 });
 

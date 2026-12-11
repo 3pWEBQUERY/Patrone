@@ -3,6 +3,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
 import {
+  glassColumns,
   loadPostRules,
   setPollOptions,
   setPostMedia,
@@ -228,6 +229,8 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
             lockedBody: post.lockedBody,
             linkUrl: post.linkUrl,
             status: post.status,
+            visibility: post.visibility,
+            ...glassColumns(post.glass),
             ...timesOf(post.status, post.publishAt, null, at),
             createdAt: at,
           },
@@ -295,6 +298,8 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
             lockedBody: post.lockedBody,
             linkUrl: post.linkUrl,
             status: post.status,
+            visibility: post.visibility,
+            ...glassColumns(post.glass),
             ...timesOf(post.status, post.publishAt, stored.publishedAt, at),
             // A post the creator saves is no longer waiting for a deleted tier.
             demotedWithTierId: null,
@@ -700,6 +705,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
           tenant,
           decide: (ids) => app.access.canAccessMany(viewer, creatorId, 'post', ids),
           tiers: loaded.offers.tiers,
+          glass: loaded.glass,
           currencies: config.currencies,
           voterId: viewer.userId,
           now: at,

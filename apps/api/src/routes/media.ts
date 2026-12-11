@@ -6,6 +6,7 @@ import type { Database, TenantDb } from '@aera/db';
 import { trashCutoff } from '@aera/domain';
 import {
   isPicturePurpose,
+  isPublicVariant,
   maxBytes,
   MEDIA_PURPOSES,
   PICTURE_TYPES,
@@ -416,7 +417,9 @@ export const mediaRoutes: FastifyPluginAsyncZod<MediaRouteDeps> = async (app, de
       if (media === null || stored === undefined) throw notFound();
       const key = mediaKey(creatorId, mediaId, variant);
 
-      if (decision.via === 'public') {
+      // Only profile and cover pictures are kept by caches; a blurred preview
+      // or an open upload of a post opens anew for each viewer.
+      if (decision.via === 'public' && isPublicVariant(media.purpose, variant)) {
         const object = await storage.open(key);
         if (object === null) {
           request.log.error({ mediaId, variant }, 'checked file missing in the bucket');

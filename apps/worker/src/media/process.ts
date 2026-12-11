@@ -14,6 +14,7 @@ import {
 } from '@aera/media';
 import { mediaKey, ObjectTooLargeError, uploadKey, type Storage } from '@aera/storage';
 import { scanFile, type ClamdOptions } from './clamd.js';
+import { readDurationMs } from './duration.js';
 import { makePictures, UnreadablePictureError } from './pictures.js';
 
 /**
@@ -23,7 +24,7 @@ import { makePictures, UnreadablePictureError } from './pictures.js';
  * 2. Is it what its first bytes say (magic bytes), and is that type allowed?
  * 3. Does the virus scan find nothing?
  * 4. Pictures: can they be decoded? They are written anew without metadata
- *    and with their variants.
+ *    and with their variants. Audio and video: how long do they run?
  *
  * The worker reads the upload once into a local file and works only on that
  * copy: an upload link can be used again until it expires, so what is in the
@@ -112,6 +113,7 @@ export async function processMedia(deps: MediaDeps, ref: MediaRef): Promise<Proc
     const written: string[] = [];
     let variants: StoredVariant[];
     let size: { width: number; height: number } | null = null;
+    let durationMs: number | null = null;
     if (isPicturePurpose(media.purpose)) {
       let pictures;
       try {
@@ -140,6 +142,9 @@ export async function processMedia(deps: MediaDeps, ref: MediaRef): Promise<Proc
       await deps.storage.write(key, { file: local }, { contentType: type.mime });
       written.push(key);
       variants = [{ name: ORIGINAL, contentType: type.mime, byteSize: found.byteSize }];
+      if (media.purpose === 'audio' || media.purpose === 'video') {
+        durationMs = await readDurationMs(local, type.mime);
+      }
     }
 
     const updated = await tenant.media.updateMany({
@@ -149,6 +154,7 @@ export async function processMedia(deps: MediaDeps, ref: MediaRef): Promise<Proc
         contentType: type.mime,
         width: size?.width ?? null,
         height: size?.height ?? null,
+        durationMs,
         variants,
         processedAt: now(),
       },

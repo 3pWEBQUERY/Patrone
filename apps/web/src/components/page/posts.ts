@@ -1,4 +1,5 @@
 import {
+  glassTextProblem,
   joinBody,
   linkUrlProblem,
   pollOptionsProblem,
@@ -15,6 +16,7 @@ import {
   wholeBody,
   type AccessProblem,
   type BodyProblem,
+  type GlassTextProblem,
   type LaterAudience,
   type LinkProblem,
   type MediaCountProblem,
@@ -29,14 +31,18 @@ import {
   type TitleProblem,
 } from '@aera/domain';
 import type {
+  GlassSettings,
+  LockedPreview,
   MediaFileStatus,
   PageEditorView,
   PostAccess,
   PostDefaults,
   PostEditView,
   PostFanMedia,
+  PostFanView,
   PostMediaPurpose,
   PostUnlock,
+  PostVisibility,
   Price,
   PriceTemplate,
   SalePrice,
@@ -132,6 +138,10 @@ export interface PostForm {
   readonly sale: SaleForm;
   /** «Veröffentlichen am», as a datetime-local field holds it; empty: at once. */
   readonly schedule: string;
+  /** What fans without access find (M-8). */
+  readonly visibility: PostVisibility;
+  /** The post's own glass (M-7); null shows the page's. */
+  readonly glass: GlassSettings | null;
 }
 
 export interface PostFormSettings extends OfferSettings {
@@ -225,6 +235,8 @@ export function postForm(
       access: defaultAccess(view.postDefaults, settings.offers),
       sale: saleForm(template ?? null, settings),
       schedule: '',
+      visibility: 'glass',
+      glass: null,
     };
   }
   const answers = post.poll?.options.map((option) => option.label) ?? [];
@@ -246,6 +258,8 @@ export function postForm(
     sale: saleForm(post, settings),
     schedule:
       post.status === 'scheduled' && post.publishAt !== null ? toLocalInput(post.publishAt) : '',
+    visibility: post.visibility,
+    glass: post.glass,
   };
 }
 
@@ -332,6 +346,8 @@ export interface PostBodyToSave {
   readonly prices: readonly SalePriceBody[];
   readonly status: PostStatus;
   readonly publishAt: string | null;
+  readonly visibility: PostVisibility;
+  readonly glass: GlassSettings | null;
 }
 
 export type LaterProblem = AccessProblem | 'invalid';
@@ -349,6 +365,8 @@ export interface PostFormErrors extends AccessErrors {
   readonly answers: PollProblem | null;
   readonly link: LinkProblem | null;
   readonly schedule: ScheduleProblem | 'invalid' | null;
+  /** The text over the post's own glass. */
+  readonly glassText: GlassTextProblem | null;
 }
 
 /** «Veröffentlichen» or «Als Entwurf speichern». */
@@ -439,6 +457,7 @@ export function readPostForm(
     answers: kind === 'poll' ? pollOptionsProblem(answers) : null,
     link: kind === 'link' ? linkUrlProblem(link) : null,
     schedule,
+    glassText: form.glass === null ? null : glassTextProblem(form.glass.text),
     ...(access.ok ? { access: null, later: null, prices: {} } : access.errors),
   };
   if (hasErrors(errors) || !access.ok) return { ok: false, errors };
@@ -458,6 +477,8 @@ export function readPostForm(
       ...access.body,
       status,
       publishAt: publishAt === null ? null : publishAt.toISOString(),
+      visibility: form.visibility,
+      glass: form.glass === null ? null : { ...form.glass, text: singleLine(form.glass.text) },
     },
   };
 }
@@ -488,6 +509,7 @@ export function firstPostProblem(
   if (errors.later !== null) return 'later';
   if (keys[0] !== undefined) return keys[0];
   if ('schedule' in errors && errors.schedule !== null) return 'schedule';
+  if ('glassText' in errors && errors.glassText !== null) return 'glassText';
   return null;
 }
 
@@ -626,4 +648,108 @@ export function pollShares(
       total === 0 ? 0 : Math.round(((option.votes ?? 0) / total) * 100),
     ]),
   );
+}
+
+// ── The frosted glass (M-1 to M-12) ────────────────────────────────────
+
+/** The glass of the page as the dialog «Milchglas» saves it, or what is wrong. */
+export function readGlass(
+  form: GlassSettings,
+): FormResult<GlassSettings, { readonly text: GlassTextProblem | null }> {
+  const text = glassTextProblem(form.text);
+  if (text !== null) return { ok: false, errors: { text } };
+  return { ok: true, body: { ...form, text: singleLine(form.text) } };
+}
+
+/** How long a video or audio runs: «1:30», «1:02:03». */
+export function durationText(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = String(seconds % 60).padStart(2, '0');
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`;
+}
+
+/** The tiles a gallery shows behind the glass: three at most, the last with what is left (M-5). */
+export const GLASS_TILES = 3;
+
+export interface GlassTiles {
+  readonly tiles: readonly LockedPreview[];
+  /** Locked pictures, videos and audio beyond the tiles, for «+N». */
+  readonly more: number;
+  /** Locked files, listed by name where the glass shows it (M-6). */
+  readonly files: readonly LockedPreview[];
+}
+
+export function glassTiles(previews: readonly LockedPreview[]): GlassTiles {
+  const media = previews.filter((preview) => preview.purpose !== 'file');
+  return {
+    tiles: media.slice(0, GLASS_TILES),
+    more: Math.max(0, media.length - GLASS_TILES),
+    files: previews.filter((preview) => preview.purpose === 'file'),
+  };
+}
+
+/** Whether a closed post shows the glass: only over what it keeps back. */
+export function showsGlass(
+  post: Pick<
+    PostFanView,
+    'open' | 'kind' | 'glass' | 'lockedLength' | 'lockedMedia' | 'lockedPreviews' | 'unlock'
+  >,
+): boolean {
+  if (post.open || post.unlock === null) return false;
+  return (
+    post.glass?.visibility === 'title' ||
+    post.lockedLength > 0 ||
+    post.lockedMedia !== 0 ||
+    post.lockedPreviews.length > 0 ||
+    post.kind === 'poll' ||
+    post.kind === 'link'
+  );
+}
+
+/**
+ * What search engines learn of the posts on a page (M-11): which are free,
+ * and where a paid one keeps its part behind the glass. Only what the page
+ * shows anyway goes in; nothing of the locked part.
+ */
+export function structuredData(
+  page: { readonly name: string; readonly url: string },
+  posts: readonly PostFanView[],
+): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'ProfilePage',
+    name: page.name,
+    url: page.url,
+    isAccessibleForFree: posts.every((post) => post.free),
+    hasPart: posts.map((post) => ({
+      '@type': 'SocialMediaPosting',
+      ...(post.title === null ? {} : { headline: post.title }),
+      ...(post.publishedAt === null ? {} : { datePublished: post.publishedAt }),
+      isAccessibleForFree: post.free,
+      // Only where the glass stands: the selector has to find it.
+      ...(post.free || !showsGlass(post)
+        ? {}
+        : {
+            hasPart: {
+              '@type': 'WebPageElement',
+              isAccessibleForFree: false,
+              cssSelector: paywallSelector(post.id),
+            },
+          }),
+    })),
+  };
+}
+
+/** The class the glass of every closed post carries, for search engines. */
+export const PAYWALL_CLASS = 'paywall';
+
+export function paywallSelector(postId: string): string {
+  return `[data-post="${postId}"] .${PAYWALL_CLASS}`;
+}
+
+/** JSON for a script element: no «</script>» can close it early. */
+export function scriptJson(data: unknown): string {
+  return JSON.stringify(data).replace(/</g, '\\u003c');
 }

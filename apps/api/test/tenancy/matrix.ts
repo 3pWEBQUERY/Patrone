@@ -288,6 +288,25 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       },
     ],
   },
+  'PUT /v1/creators/:creatorId/page/glass': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: `/v1/creators/${world.a.creatorId}/page/glass`,
+        payload: {
+          strength: 3,
+          showTitle: false,
+          showDate: false,
+          showMediaCount: false,
+          showDuration: false,
+          showFileDetails: false,
+          text: 'Übernommen',
+        },
+      },
+    ],
+  },
   'GET /v1/pages/:address': {
     tenancy: 'creator',
     auth: 'public',
@@ -769,6 +788,8 @@ const postPayload = (world: World) => ({
   prices: [],
   status: 'published',
   publishAt: null,
+  visibility: 'glass',
+  glass: null,
 });
 
 const templatePayload = {
@@ -791,9 +812,7 @@ function postList(world: World, method: 'GET' | 'HEAD'): InjectOptions[] {
 
 /** More posts of A's draft page, as anyone and as a preview. */
 function pagePosts(world: World, method: 'GET' | 'HEAD'): InjectOptions[] {
-  const cursor = Buffer.from(`2030-01-01T00:00:00.000Z|${world.a.membersPostId}`).toString(
-    'base64url',
-  );
+  const cursor = Buffer.from(world.a.membersPostId).toString('base64url');
   return [
     { method, url: `/v1/pages/${world.a.slug}/posts` },
     { method, url: `/v1/pages/${world.a.slug}/posts?cursor=${cursor}` },

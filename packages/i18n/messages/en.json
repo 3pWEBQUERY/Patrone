@@ -631,7 +631,59 @@
       "pollNotLive": "The poll is not published yet."
     },
     "editButton": "Edit",
-    "deleted": "Post deleted."
+    "deleted": "Post deleted.",
+    "lockedTitle": "Locked post",
+    "lockedFile": "Locked file",
+    "visibilityBadge": {
+      "title": "Title only",
+      "hidden": "Hidden from fans without access"
+    },
+    "ownGlassBadge": "Own frosted glass",
+    "viewFollower": "Follower",
+    "viewFollowerAnnounce": "Viewing as a follower. Posts for followers are open."
+  },
+  "glass": {
+    "open": "Set up frosted glass",
+    "title": "Frosted glass",
+    "lede": "This is how fans without access see your locked posts. It applies to every post without its own frosted glass.",
+    "strength": "Strength",
+    "strengths": {
+      "1": "Light",
+      "2": "Medium",
+      "3": "Strong"
+    },
+    "strengthsText": {
+      "1": "Outlines stay recognisable.",
+      "2": "Colours and shapes, no details.",
+      "3": "Only patches of colour."
+    },
+    "text": "Text over the frosted glass",
+    "textHint": "For example, what members can look forward to. At most {max} characters.",
+    "textTooLong": "The text is too long. At most {max} characters.",
+    "details": "Fans without access see",
+    "detail": {
+      "showTitle": "Title",
+      "showDate": "Date",
+      "showMediaCount": "Number of locked files, with a blurred preview",
+      "showDuration": "Length of video and audio",
+      "showFileDetails": "Name, type and size of files"
+    },
+    "needsCount": "Length and file details only show with the number of locked files.",
+    "save": "Save frosted glass",
+    "saved": "Frosted glass saved.",
+    "visibilityLegend": "What fans without access find",
+    "visibility": {
+      "glass": "The post behind frosted glass",
+      "title": "Only the title",
+      "hidden": "Nothing"
+    },
+    "visibilityText": {
+      "glass": "With the free part, placeholders and the way in.",
+      "title": "With the price and the way in, without text or files.",
+      "hidden": "The post stays hidden until someone has access."
+    },
+    "ownGlass": "Own frosted glass for this post",
+    "ownGlassHint": "Without it, the frosted glass of the page applies."
   },
   "studio": {
     "members": {

@@ -452,6 +452,9 @@ model Media {
   contentType     String?         @map("content_type")
   width           Int?
   height          Int?
+  /// How long an audio or video runs, read from the file (M-4); null when
+  /// the file does not say (check constraint: positive, audio and video only).
+  durationMs      Int?            @map("duration_ms")
   /// [{ name, contentType, byteSize, width?, height? }] for pictures, the
   /// cleaned original included; [{ name: "original", … }] for other files.
   variants        Json            @default("[]")
@@ -508,19 +511,30 @@ enum Area {
 /// The page of a creator. Created as a draft with step 1 of the onboarding;
 /// section 11 adds publishing.
 model Page {
-  creatorId String   @id @map("creator_id") @db.Uuid
+  creatorId            String   @id @map("creator_id") @db.Uuid
   /// 2 to 60 characters, trimmed (check constraint).
-  name      String
+  name                 String
   /// One line under the name, up to 140 characters, trimmed (check constraint).
-  tagline   String   @default("")
+  tagline              String   @default("")
   /// «Über mich», up to 1200 characters (check constraint).
-  about     String   @default("")
+  about                String   @default("")
   /// Profile and cover picture of the creator (trigger: same creator, right
   /// purpose). A file removed for good leaves the page without it.
-  avatarId  String?  @map("avatar_id") @db.Uuid
-  coverId   String?  @map("cover_id") @db.Uuid
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  avatarId             String?  @map("avatar_id") @db.Uuid
+  coverId              String?  @map("cover_id") @db.Uuid
+  /// The frosted glass of the page's posts (M-7); a post can have its own.
+  /// Strength 1 to 3 (check constraint), matching the blurred variants.
+  glassStrength        Int      @default(2) @map("glass_strength") @db.SmallInt
+  glassShowTitle       Boolean  @default(true) @map("glass_show_title")
+  glassShowDate        Boolean  @default(true) @map("glass_show_date")
+  glassShowMediaCount  Boolean  @default(true) @map("glass_show_media_count")
+  glassShowDuration    Boolean  @default(true) @map("glass_show_duration")
+  glassShowFileDetails Boolean  @default(true) @map("glass_show_file_details")
+  /// The creator's words over the glass (M-9): one line, trimmed, at most 120
+  /// characters (check constraint); empty for none.
+  glassText            String   @default("") @map("glass_text")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   creator  Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   avatar   Media?        @relation("PageAvatar", fields: [avatarId], references: [id], onDelete: SetNull, onUpdate: Restrict)
@@ -898,6 +912,15 @@ enum PostStatus {
   @@map("post_status")
 }
 
+/// M-8: behind the glass, only the title, or hidden from readers without access.
+enum PostVisibility {
+  glass
+  title
+  hidden
+
+  @@map("post_visibility")
+}
+
 /// Who may read a post (V-1). `members` means every paid tier the creator
 /// has at the moment of reading; `tiers` the tiers listed with the rule.
 enum PostAudience {
@@ -914,30 +937,41 @@ enum PostAudience {
 /// to read, below it locked; the mark itself depends on the language and is
 /// not stored. Who may read it is in post_access_rules.
 model Post {
-  id                String     @id @default(uuid(7)) @db.Uuid
-  creatorId         String     @map("creator_id") @db.Uuid
-  kind              PostKind   @default(text)
+  id                   String         @id @default(uuid(7)) @db.Uuid
+  creatorId            String         @map("creator_id") @db.Uuid
+  kind                 PostKind       @default(text)
   /// 1 to 120 characters, one line, trimmed (check constraint, as in the template).
-  title             String
+  title                String
   /// Above the mark. Both parts trimmed, \n line breaks, together at most
   /// 8000 characters (check constraint, as in the template).
-  freeBody          String     @default("") @map("free_body")
+  freeBody             String         @default("") @map("free_body")
   /// Below the mark; never sent to someone the access check refuses.
-  lockedBody        String     @default("") @map("locked_body")
-  status            PostStatus @default(draft)
+  lockedBody           String         @default("") @map("locked_body")
+  status               PostStatus     @default(draft)
   /// Set when scheduled; a draft keeps it only after a demotion (see below).
-  publishAt         DateTime?  @map("publish_at") @db.Timestamptz(3)
+  publishAt            DateTime?      @map("publish_at") @db.Timestamptz(3)
   /// When it last went live; kept while it is a draft again.
-  publishedAt       DateTime?  @map("published_at") @db.Timestamptz(3)
+  publishedAt          DateTime?      @map("published_at") @db.Timestamptz(3)
   /// Set exactly for link posts: http or https, at most 2048 characters.
-  linkUrl           String?    @map("link_url")
+  linkUrl              String?        @map("link_url")
   /// Template rule: when the deletion of this tier left the post without
   /// readers, it became a draft; restoring the tier publishes it again.
-  demotedWithTierId String?    @map("demoted_with_tier_id") @db.Uuid
-  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  demotedWithTierId    String?        @map("demoted_with_tier_id") @db.Uuid
+  /// What a reader without access finds (M-8).
+  visibility           PostVisibility @default(glass)
+  /// The post's own glass (M-7): all set or all null, then the page's
+  /// counts (check constraint); the same rules as on pages.
+  glassStrength        Int?           @map("glass_strength") @db.SmallInt
+  glassShowTitle       Boolean?       @map("glass_show_title")
+  glassShowDate        Boolean?       @map("glass_show_date")
+  glassShowMediaCount  Boolean?       @map("glass_show_media_count")
+  glassShowDuration    Boolean?       @map("glass_show_duration")
+  glassShowFileDetails Boolean?       @map("glass_show_file_details")
+  glassText            String?        @map("glass_text")
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// In the trash since; the template undoes a deletion.
-  deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(3)
+  deletedAt            DateTime?      @map("deleted_at") @db.Timestamptz(3)
 
   creator     Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// When the tier leaves the trash for good, only this column becomes null

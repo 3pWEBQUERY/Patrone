@@ -377,7 +377,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Screenreader-Text; axe; Fotos.
 - **Kriterien:** **4** vollständig. Teil Datei aus Abschnitt 4, Teil Beitrag hier.
 - **Hängt ab von:** 8.
-- **Stand:** offen
+- **Stand:** erledigt am 11.12.2026, Bericht `docs/berichte/09-milchglas.md`.
+  - **Neu dazugekommen:** Milchglas-Einstellungen je Seite und je Beitrag (Stärke, sichtbare Angaben, eigener Text) mit dem Dialog «Milchglas» unter «Beiträge»; die Sichtbarkeit «hinter Milchglas», «nur Titel» und «nichts»; `media.duration_ms`, vom Worker aus Audio und Video gelesen; weichgezeichnete Vorschauen gesperrter Bilder nur über die Variante der eingestellten Stärke und einen signierten Link mit `private, no-store`; strukturierte Daten nach schema.org mit dem Selektor des Milchglases; «Ansehen als Follower».
+  - **Anders als geplant:** Der Cursor der Fan-Ansicht ist jetzt die Kennung des letzten Beitrags statt eines Zählers, weil verborgene Beiträge ausgelassen werden. Die Kartenregeln gelten für Gäste erst mit veröffentlichter Seite (Abschnitt 11).
+  - **Nebenbei behoben:** Gleichzeitig endende Uploads gingen im Beitrags-, Produkt- und Onboarding-Formular verloren. Ein Regressionstest mit gedrosselter CPU sichert das ab.
+  - **Offen daraus:** F-44 (Länge des Anrisses), F-45 (Standbild und Ausschnitt, mit F-22 in Abschnitt 16). Kommentarzahl im Milchglas mit Abschnitt 10; M-10 mit Abschnitt 19; Indexierung und Link-Vorschauen mit Abschnitt 11; Startseite mit Abschnitt 13.
 
 ### 10. Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen
 - **Ziel:** Inhalte ordnen, finden, besprechen und per E-Mail verteilen.
@@ -387,6 +391,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Sammlungen, Serien, Schlagworte.
   - Suche über die Beiträge eines Creators mit Postgres-Volltext. Gesperrte Inhalte werden nur für Berechtigte durchsucht.
   - Kommentare, Reaktionen, Anpinnen.
+  - **Aus Abschnitt 9:** die Kommentarzahl als weitere Angabe im Milchglas (M-7), ein- und ausschaltbar wie die anderen.
   - Versand eines Beitrags als E-Mail an berechtigte Fans: über den Worker, mit Abmeldelink und nur mit dem Anriss für Nicht-Berechtigte.
   - Benachrichtigungen je Creator und Art einstellbar.
   - **Aus Abschnitt 7:** Beitreten und Austreten bei der kostenlosen Follower-Stufe (E-2), nach der Antwort auf F-41. Bis dahin ist «Mitglied werden» an ihr deaktiviert.

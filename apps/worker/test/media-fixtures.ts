@@ -136,3 +136,51 @@ export async function oversizedPng(width: number, height: number): Promise<Buffe
   patched.writeUInt32BE(crc32(patched.subarray(12, 29)), 29);
   return patched;
 }
+
+/** A WAV file of silence: 8-bit mono at 8 kHz, as long as asked. */
+export function wav(seconds: number, rate = 8000): Buffer {
+  const samples = Math.round(seconds * rate);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + samples, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate, 28);
+  header.writeUInt16LE(1, 32);
+  header.writeUInt16LE(8, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(samples, 40);
+  return Buffer.concat([header, Buffer.alloc(samples, 128)]);
+}
+
+function box(type: string, ...parts: Buffer[]): Buffer {
+  const body = Buffer.concat(parts);
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(8 + body.length, 0);
+  head.write(type, 4);
+  return Buffer.concat([head, body]);
+}
+
+/** The header of an MP4 video: its type and its length, without any frames. */
+export function mp4(seconds: number): Buffer {
+  const ftyp = box(
+    'ftyp',
+    Buffer.from('isom'),
+    Buffer.from([0, 0, 2, 0]),
+    Buffer.from('isomiso2mp41'),
+  );
+  const mvhd = Buffer.alloc(100);
+  mvhd.writeUInt32BE(1000, 12); // time scale: milliseconds
+  mvhd.writeUInt32BE(Math.round(seconds * 1000), 16);
+  mvhd.writeUInt32BE(0x00010000, 20); // rate 1.0
+  mvhd.writeUInt16BE(0x0100, 24); // volume 1.0
+  mvhd.writeUInt32BE(0x00010000, 36); // identity matrix
+  mvhd.writeUInt32BE(0x00010000, 52);
+  mvhd.writeUInt32BE(0x40000000, 68);
+  mvhd.writeUInt32BE(2, 96); // next track
+  return Buffer.concat([ftyp, box('moov', box('mvhd', mvhd))]);
+}

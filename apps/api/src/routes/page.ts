@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
-import { saveSectionLayout, type Database, type TenantDb } from '@aera/db';
+import { glassColumns, saveSectionLayout, type Database, type TenantDb } from '@aera/db';
 import {
   aboutTooLong,
   areaOf,
@@ -32,7 +32,15 @@ import {
   TIP_SET_IDS,
   type LoadedPage,
 } from '../page-view.js';
-import { cursorQuery, decodeCursor, fanPosts, fanPostsView, type FanContext } from '../posts.js';
+import {
+  checkGlass,
+  cursorQuery,
+  decodeFanCursor,
+  fanPosts,
+  fanPostsView,
+  glassSettingsBody,
+  type FanContext,
+} from '../posts.js';
 
 /**
  * The page of a creator (PRD S-1, S-3, MB-1, MB-2, MB-7, V-5) as «Mein
@@ -271,6 +279,29 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
     },
   );
 
+  app.put(
+    '/v1/creators/:creatorId/page/glass',
+    {
+      config: team,
+      schema: {
+        tags: ['Seite'],
+        summary: 'The frosted glass of the page: strength, details and text (M-7)',
+        params: creatorParams,
+        body: glassSettingsBody,
+        response: { 200: editorView },
+      },
+    },
+    async (request) => {
+      const tenant = await teamOf(request, request.params.creatorId);
+      const glass = checkGlass(request.body);
+      await tenant.page.update({
+        where: { creatorId: tenant.creatorId },
+        data: glassColumns(glass),
+      });
+      return editorOf(config, db, tenant);
+    },
+  );
+
   // ── The page as fans see it ─────────────────────────────────────────────
 
   /**
@@ -310,6 +341,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
           ? (ids) => app.access.canAccessMany(viewer, creatorId, 'post', ids)
           : (ids) => app.access.previewMany(viewer, preview, creatorId, 'post', ids),
       tiers: loaded.offers.tiers,
+      glass: loaded.glass,
       currencies: config.currencies,
       voterId: preview === null && viewer.kind === 'user' ? viewer.userId : null,
       now: now(),
@@ -351,7 +383,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
     async (request, reply) => {
       const { cursor, as } = request.query;
       const { tenant, loaded } = await pageAt(request, request.params.address);
-      const after = cursor === undefined ? null : decodeCursor(cursor);
+      const after = cursor === undefined ? null : decodeFanCursor(cursor);
       const posts = await fanPosts(fanContext(request, tenant, loaded, as), after);
       reply.header('cache-control', 'private, no-store');
       return posts;

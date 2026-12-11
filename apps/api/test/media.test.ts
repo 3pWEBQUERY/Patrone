@@ -38,11 +38,12 @@ let fanId: string;
 const MB = 1024 * 1024;
 const goldTier = randomUUID();
 /** Posts of creator A and the files they show, as sections 7 and 8 will store them. */
-const posts = new Map<string, { rules: AccessRule[]; shows: string[] }>();
+const posts = new Map<string, { rules: AccessRule[]; card?: AccessRule[]; shows: string[] }>();
 const resolvers: ResourceResolvers = {
   post: async (tenant, id) => {
     const post = posts.get(id);
-    return post && tenant.creatorId === a.creatorId ? { rules: post.rules } : null;
+    if (post === undefined || tenant.creatorId !== a.creatorId) return null;
+    return { rules: post.rules, ...(post.card === undefined ? {} : { card: post.card }) };
   },
 };
 const postsShowing: MediaHolders = async (tenant, mediaId) =>
@@ -681,7 +682,7 @@ describe('getting a file', () => {
     expect((await get(fan, url)).statusCode).toBe(403);
     expect((await get(fan, url)).json()).toMatchObject({ error: { code: 'no_access' } });
     expect((await get(ANONYMOUS, url)).statusCode).toBe(401);
-    // Not even blurred, until the post decides so (section 9).
+    // Not even blurred: no post shows it.
     expect((await get(ANONYMOUS, fileUrl(a.creatorId, mediaId, 'blur-3'))).statusCode).toBe(401);
 
     posts.set(randomUUID(), { rules: [{ kind: 'tiers', tierIds: [goldTier] }], shows: [mediaId] });
@@ -701,6 +702,93 @@ describe('getting a file', () => {
     expect((await fetch(String(member.headers.location))).status).toBe(200);
     // B's owner holds no tier of A.
     expect((await get(b.owner, url)).statusCode).toBe(403);
+  });
+
+  it('shows a locked picture only blurred, as strong as the glass, to whoever sees the card (M-3)', async () => {
+    const picture = (name: string) =>
+      checked(a.creatorId, 'image', [
+        { name: 'original', contentType: 'image/jpeg', body: bytes(name) },
+        { name: 'w960', contentType: 'image/webp', body: bytes(`${name} gross`) },
+        { name: 'blur-1', contentType: 'image/webp', body: bytes(`${name} leicht`) },
+        { name: 'blur-2', contentType: 'image/webp', body: bytes(`${name} mittel`) },
+        { name: 'blur-3', contentType: 'image/webp', body: bytes(`${name} stark`) },
+      ]);
+    const locked = await picture('gesperrt');
+    const open = await picture('offen');
+    const row = await client.post.create({
+      data: {
+        creatorId: a.creatorId,
+        kind: 'image',
+        title: 'Hinter Milchglas',
+        status: 'published',
+        publishedAt: new Date(),
+      },
+    });
+    await client.postMedia.createMany({
+      data: [
+        { creatorId: a.creatorId, postId: row.id, mediaId: locked, position: 0, locked: true },
+        { creatorId: a.creatorId, postId: row.id, mediaId: open, position: 1, locked: false },
+      ],
+    });
+    // The post's card is public (a public page, section 11), the post is for members.
+    posts.set(row.id, {
+      rules: [{ kind: 'tiers', tierIds: [randomUUID()] }],
+      card: [{ kind: 'public' }],
+      shows: [],
+    });
+    const status = async (mediaId: string, variant: string) =>
+      (await get(ANONYMOUS, fileUrl(a.creatorId, mediaId, variant))).statusCode;
+
+    // The page's glass is of medium strength: only that blur, never the original.
+    const blurred = await get(ANONYMOUS, fileUrl(a.creatorId, locked, 'blur-2'));
+    expect(blurred.statusCode).toBe(302);
+    expect(blurred.headers['cache-control']).toBe('private, no-store');
+    expect(await (await fetch(String(blurred.headers.location))).text()).toBe('gesperrt mittel');
+    expect(await status(locked, 'blur-1')).toBe(401);
+    expect(await status(locked, 'original')).toBe(401);
+    expect(await status(locked, 'w960')).toBe(401);
+    // The upload the creator left open, in every version.
+    expect(await status(open, 'original')).toBe(302);
+    expect(await status(open, 'w960')).toBe(302);
+
+    // A post's own glass decides for it.
+    await client.post.update({
+      where: { id: row.id },
+      data: {
+        glassStrength: 3,
+        glassShowTitle: true,
+        glassShowDate: true,
+        glassShowMediaCount: true,
+        glassShowDuration: true,
+        glassShowFileDetails: true,
+        glassText: '',
+      },
+    });
+    expect(await status(locked, 'blur-3')).toBe(302);
+    expect(await status(locked, 'blur-2')).toBe(401);
+
+    // Hidden number of files: no preview either.
+    await client.post.update({ where: { id: row.id }, data: { glassShowMediaCount: false } });
+    expect(await status(locked, 'blur-3')).toBe(401);
+    expect(await status(open, 'original')).toBe(302);
+
+    // Only the title, or not at all: nothing of the post's files.
+    for (const visibility of ['title', 'hidden'] as const) {
+      await client.post.update({ where: { id: row.id }, data: { visibility } });
+      expect(await status(open, 'original')).toBe(401);
+    }
+
+    // Without a public card, a locked picture is for readers of the post only.
+    await client.post.update({
+      where: { id: row.id },
+      data: { visibility: 'glass', glassShowMediaCount: true },
+    });
+    posts.set(row.id, { rules: [{ kind: 'tiers', tierIds: [randomUUID()] }], shows: [] });
+    expect(await status(locked, 'blur-3')).toBe(401);
+    expect(await status(open, 'original')).toBe(401);
+    posts.set(row.id, { rules: [{ kind: 'public' }], shows: [] });
+    expect(await status(locked, 'original')).toBe(302);
+    posts.delete(row.id);
   });
 
   it('finds nothing that is unchecked, deleted, unknown or asked for under another creator', async () => {

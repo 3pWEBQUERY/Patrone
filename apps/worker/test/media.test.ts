@@ -12,7 +12,7 @@ import { createStorage, mediaKey, trashKey, uploadKey, type Storage } from '@aer
 import { processMedia, rejectMedia, type MediaDeps, type MediaRef } from '../src/media/process.js';
 import { relocateMedia } from '../src/media/relocate.js';
 import { mediaProcessor, startMediaWorker } from '../src/media-worker.js';
-import { eicar, pdf, picture, zipOf } from './media-fixtures.js';
+import { eicar, mp4, pdf, picture, wav, zipOf } from './media-fixtures.js';
 
 /**
  * Checking uploads end to end: a database of its own, a bucket of its own in
@@ -217,6 +217,32 @@ describe('an upload that passes', () => {
     expect(await storage.stat(mediaKey(ref.creatorId, ref.mediaId, 'original'))).toMatchObject({
       contentType: 'application/pdf',
     });
+  });
+
+  it('reads how long an audio or a video runs, without decoding it (M-4)', async () => {
+    const sound = await arrived('audio', wav(1.5), { declaredType: 'audio/wav' });
+    expect(await processMedia(deps, sound.ref)).toMatchObject({
+      outcome: 'ready',
+      contentType: 'audio/wav',
+    });
+    expect(await row(sound.ref)).toMatchObject({ durationMs: 1500, width: null });
+
+    const film = await arrived('video', mp4(12.25), { declaredType: 'video/mp4' });
+    expect(await processMedia(deps, film.ref)).toMatchObject({
+      outcome: 'ready',
+      contentType: 'video/mp4',
+    });
+    expect(await row(film.ref)).toMatchObject({ durationMs: 12_250 });
+
+    // A file that does not say how long it is passes without a length.
+    const silent = await arrived('audio', wav(0), { declaredType: 'audio/wav' });
+    expect(await processMedia(deps, silent.ref)).toMatchObject({ outcome: 'ready' });
+    expect(await row(silent.ref)).toMatchObject({ durationMs: null });
+
+    // Other files have no length.
+    const document = await arrived('file', pdf(), { declaredType: 'application/pdf' });
+    await processMedia(deps, document.ref);
+    expect(await row(document.ref)).toMatchObject({ durationMs: null });
   });
 });
 

@@ -207,3 +207,10 @@
 .naming > button {
   margin-bottom: 6px;
 }
+
+/* The details of the frosted glass (M-7): a plain list of checks. */
+.detailChecks {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}

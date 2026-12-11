@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PAGE_SECTIONS } from '@aera/domain';
+import { DEFAULT_GLASS, PAGE_SECTIONS } from '@aera/domain';
+import { GLASS_SELECT, glassColumns, glassOfPage } from '../src/glass.js';
 import { readSectionOrder, saveSectionLayout } from '../src/pages.js';
 import { runSql, useDatabase } from './helpers.js';
 
@@ -148,5 +149,44 @@ describe('order of the sections', () => {
       ctx.client.pageSection.create({ data: { creatorId: other.id, kind: 'about', position: 0 } }),
     ).rejects.toMatchObject({ code: 'P2003' });
     expect(creatorId).not.toBe(other.id);
+  });
+});
+
+describe('the frosted glass of the page (M-7)', () => {
+  it('starts as the template shows it and keeps what the creator sets', async () => {
+    const { tenant, creatorId } = await opened();
+    const page = await tenant.page.findUniqueOrThrow({
+      where: { creatorId },
+      select: GLASS_SELECT,
+    });
+    expect(glassOfPage(page)).toEqual(DEFAULT_GLASS);
+    const own = {
+      strength: 3 as const,
+      showTitle: false,
+      showDate: true,
+      showMediaCount: false,
+      showDuration: true,
+      showFileDetails: false,
+      text: '  Neue   Folge jeden Freitag.  ',
+    };
+    const saved = await tenant.page.update({
+      where: { creatorId },
+      data: glassColumns(own),
+      select: GLASS_SELECT,
+    });
+    expect(glassOfPage(saved)).toEqual({ ...own, text: 'Neue Folge jeden Freitag.' });
+  });
+
+  it('keeps the strength between 1 and 3 and the text to one trimmed line of 120', async () => {
+    const { creatorId } = await opened();
+    const set = (column: string, value: unknown) =>
+      runSql(ctx.url, `UPDATE pages SET ${column} = $1 WHERE creator_id = $2`, [value, creatorId]);
+    await expect(set('glass_strength', 1)).resolves.toBeDefined();
+    await expectCheck(set('glass_strength', 0), 'pages_glass_strength_valid');
+    await expectCheck(set('glass_strength', 4), 'pages_glass_strength_valid');
+    await expect(set('glass_text', 'x'.repeat(120))).resolves.toBeDefined();
+    await expectCheck(set('glass_text', 'x'.repeat(121)), 'pages_glass_text_valid');
+    await expectCheck(set('glass_text', ' davor'), 'pages_glass_text_valid');
+    await expectCheck(set('glass_text', 'zwei\nZeilen'), 'pages_glass_text_valid');
   });
 });

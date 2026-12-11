@@ -97,6 +97,34 @@ describe('media in a creator context', () => {
 });
 
 describe('media rules (AE007 and checks)', () => {
+  it('keep the length of audio and video only, positive, and fixed once ready', async () => {
+    const { tenant, media } = await newMedia({ purpose: 'audio', declaredType: 'audio/mpeg' });
+    await tenant.media.update({ where: { id: media.id }, data: { status: 'processing' } });
+    await expect(
+      tenant.media.update({ where: { id: media.id }, data: { durationMs: 0 } }),
+    ).rejects.toThrow(/media_duration_ms_valid/);
+    await tenant.media.update({
+      where: { id: media.id },
+      data: {
+        ...READY,
+        contentType: 'audio/mpeg',
+        width: null,
+        height: null,
+        durationMs: 90_500,
+        ...finish,
+      },
+    });
+    const later = await tenant.media
+      .update({ where: { id: media.id }, data: { durationMs: 1000 } })
+      .catch((reason: unknown) => translateDbError(reason));
+    expect(later).toMatchObject({ rule: 'mediaChange' });
+
+    const picture = await newMedia();
+    await expect(
+      picture.tenant.media.update({ where: { id: picture.media.id }, data: { durationMs: 1000 } }),
+    ).rejects.toThrow(/media_duration_ms_valid/);
+  });
+
   it('only move forward: awaiting upload, processing, ready or rejected', async () => {
     const { tenant, media } = await newMedia();
     await tenant.media.update({ where: { id: media.id }, data: { status: 'processing' } });

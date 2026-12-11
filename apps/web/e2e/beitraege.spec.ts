@@ -50,6 +50,8 @@ async function writePost(page: Page, creator: Creator, post: ApiPost): Promise<s
       prices: [],
       status: post.status ?? 'published',
       publishAt: null,
+      visibility: 'glass',
+      glass: null,
     },
   });
   expect(response.status(), `POST ${post.title}`).toBe(201);
@@ -64,7 +66,7 @@ test.describe('Beiträge', () => {
     await section.getByRole('button', { name: 'Beitrag schreiben' }).click();
 
     const dialog = page.getByRole('dialog', { name: 'Neuer Beitrag' });
-    const title = dialog.getByLabel('Titel');
+    const title = dialog.getByLabel('Titel', { exact: true });
     await expect(title).toBeFocused();
     // As in the template, a new post is for everyone until told otherwise.
     await expect(dialog.getByRole('radio', { name: /^Alle/ })).toBeChecked();
@@ -142,7 +144,7 @@ test.describe('Beiträge', () => {
     const section = editorPosts(page);
     await section.getByRole('button', { name: 'Beitrag schreiben' }).click();
     const dialog = page.getByRole('dialog', { name: 'Neuer Beitrag' });
-    await dialog.getByLabel('Titel').fill('Tourdaten');
+    await dialog.getByLabel('Titel', { exact: true }).fill('Tourdaten');
     await dialog.getByLabel('Text', { exact: true }).fill('Bald geht es los.');
     await dialog.getByRole('radio', { name: /^Alle/ }).check();
     await dialog.getByText('Weitere Einstellungen').click();
@@ -161,7 +163,7 @@ test.describe('Beiträge', () => {
 
     await createPost(page);
     const draft = page.getByRole('dialog', { name: 'Neuer Beitrag' });
-    await draft.getByLabel('Titel').fill('Notizen');
+    await draft.getByLabel('Titel', { exact: true }).fill('Notizen');
     await draft.getByLabel('Text', { exact: true }).fill('Noch nicht fertig.');
     await draft.getByRole('button', { name: 'Als Entwurf speichern' }).click();
     await expect(draft).toBeHidden();
@@ -304,7 +306,7 @@ test.describe('Beiträge', () => {
     // Pictures: one stays open, one is locked.
     await section.getByRole('button', { name: 'Beitrag schreiben' }).click();
     const pictures = page.getByRole('dialog', { name: 'Neuer Beitrag' });
-    await pictures.getByLabel('Titel').fill('Aus dem Studio');
+    await pictures.getByLabel('Titel', { exact: true }).fill('Aus dem Studio');
     await pictures.getByLabel('Text', { exact: true }).fill('Zwei Bilder von gestern.');
     await pictures.getByRole('radio', { name: /^Mitglieder/ }).check();
     await pictures.getByText('Weitere Einstellungen').click();
@@ -322,19 +324,23 @@ test.describe('Beiträge', () => {
       card(section, 'Aus dem Studio').getByText('Gesperrt', { exact: true }),
     ).toHaveCount(1);
 
-    // Fans without a tier: the open picture, and a note on the locked one.
+    // Fans without a tier: the open picture, the locked one only blurred
+    // (section 9), and a note on it.
     await page.getByRole('radio', { name: /Als Fan/ }).check();
     const guest = card(fanPosts(page), 'Aus dem Studio');
-    await expect(guest.locator('img')).toHaveCount(1);
+    const blurred = guest.locator('img[src*="/files/blur-"]');
+    await expect(guest.locator('img')).toHaveCount(2);
+    await expect(blurred).toHaveCount(1);
     await expect(guest.getByText('Dazu 1 gesperrte Datei.')).toBeVisible();
     await page.getByLabel('Ansehen als').selectOption({ label: 'Mitglied, Mitglied' });
+    await expect(blurred).toHaveCount(0);
     await expect(guest.locator('img')).toHaveCount(2);
     await page.getByRole('radio', { name: 'Seite' }).check();
 
     // A poll for everyone.
     await createPost(page);
     const poll = page.getByRole('dialog', { name: 'Neuer Beitrag' });
-    await poll.getByLabel('Titel').fill('Nächste Single?');
+    await poll.getByLabel('Titel', { exact: true }).fill('Nächste Single?');
     await poll.getByLabel('Text', { exact: true }).fill('Ihr entscheidet.');
     await poll.getByRole('radio', { name: /^Alle/ }).check();
     await poll.getByText('Weitere Einstellungen').click();
@@ -367,5 +373,42 @@ test.describe('Beiträge', () => {
     await expect(
       card(fanPosts(page), 'Nächste Single?').getByRole('button', { name: /Nachtbus/ }),
     ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('keeps every picture of many uploads that end at once', async ({ page, browserName }) => {
+    await openMyArea(page, 'posts-batch');
+    // A slow device widens the gap between a render and its effects, where
+    // an upload that ended in between used to be lost.
+    if (browserName === 'chromium') {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 });
+    }
+    const section = editorPosts(page);
+    await section.getByRole('button', { name: 'Beitrag schreiben' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Neuer Beitrag' });
+    await dialog.getByLabel('Titel', { exact: true }).fill('Zwölf Bilder');
+    await dialog.getByText('Weitere Einstellungen').click();
+    await dialog.getByLabel('Art des Beitrags').selectOption('image');
+    // Small pictures finish almost together: none may push another out.
+    const names = Array.from({ length: 12 }, (_, index) => `klein-${index + 1}.png`);
+    await dialog.getByLabel('Dateien wählen').setInputFiles(
+      names.map((name, index) => ({
+        name,
+        mimeType: 'image/png',
+        buffer: pngPicture(40, 30, [index * 20, 90, 200 - index * 10]),
+      })),
+    );
+    for (const name of names) {
+      await expect(dialog.getByText(new RegExp(`^${name.replace('.', '\\.')}, `))).toBeVisible({
+        timeout: 60_000,
+      });
+    }
+    await expect(dialog.getByText('Wird geprüft …')).toHaveCount(0, { timeout: 60_000 });
+    await dialog.getByRole('button', { name: 'Veröffentlichen' }).click();
+    await expect(dialog).toBeHidden();
+    const pictures = card(section, 'Zwölf Bilder');
+    for (const name of names) {
+      await expect(pictures.getByText(new RegExp(`^${name.replace('.', '\\.')}, `))).toBeVisible();
+    }
   });
 });

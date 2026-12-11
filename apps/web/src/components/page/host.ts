@@ -26,6 +26,13 @@ export function addressOfHost(
   return ADDRESS.test(label) ? label : null;
 }
 
+/** The address of a page as a link: the web origin's scheme and port on <address>.<domain>. */
+export function pageUrl(address: string, platform: { domain: string; webOrigin: string }): string {
+  const origin = new URL(platform.webOrigin);
+  const port = origin.port === '' ? '' : `:${origin.port}`;
+  return `${origin.protocol}//${address}.${platform.domain}${port}/`;
+}
+
 /** The path inside the app that renders a page and what lies below it. */
 export function pagePath(address: string, pathname: string): string {
   const rest = pathname === '/' ? '' : pathname;

@@ -53,6 +53,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-41 | Wie Fans der kostenlosen Follower-Stufe beitreten | Beitreten und Austreten bei der Follower-Stufe (E-2) | vor 10 | offen |
 | F-42 | Mehrere Paywall-Marken in einem Beitrag | mehrere Marken (V-3) in 8 | vor 9 | offen |
 | F-43 | Beschreibung (Alternativtext) für Bilder in Beiträgen | Bildbeschreibung in 8 | vor 11 | offen |
+| F-44 | Was die «Länge des Anrisses» einstellt | Anrisslänge (M-7) in 9 | vor 11 | offen |
+| F-45 | Standbild und Ausschnitt bei Video und Audio | Standbild und Ausschnitt (M-4) in 9 | vor 16 | offen |
 
 ---
 
@@ -371,6 +373,40 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Bilder hinter Milchglas geben ihre Beschreibung erst frei, wenn der Fan den Beitrag lesen darf (Regel 4: nichts Gesperrtes ausliefern).
 - **Bis zur Antwort:** Kein Feld. Bilder stehen mit `alt=""`, und der Code verweist auf F-43.
 - **Blockiert:** nur die Bildbeschreibung. Gebraucht vor Abschnitt 11 (Veröffentlichen), damit Seiten nicht ohne sie online gehen.
+- **Antwort:** offen
+
+### F-44 Was die «Länge des Anrisses» einstellt
+- **Frage:** Was genau stellt die «Länge des Anrisses» ein, die M-7 je Seite und je Beitrag verlangt?
+- **Hintergrund:**
+  - Nach V-3 und M-2 ist der Anriss der Text über der Paywall-Marke. Seine Länge bestimmt also schon die Marke.
+  - Ohne Marke ist in der Vorlage der ganze Text gesperrt; so ist es gebaut (Abschnitt 8).
+  - M-7 nennt trotzdem eine Einstellung «Länge des Anrisses». Die Vorlage hat keine. Zwei Lesarten sind möglich:
+    1. Sie gilt für Beiträge **ohne** Marke: Frei sind die ersten Zeichen bis zur eingestellten Länge.
+    2. Sie kürzt den freien Teil **in Listen und Vorschauen** (Feed, Link-Vorschau, Beitrags-E-Mail) auf diese Länge, mit «Weiterlesen».
+- **Vorschlag:** Lesart 1.
+  - Auswahl «Kein Anriss» (Standard, wie die Vorlage), «Kurz» (etwa 200 Zeichen) oder «Lang» (etwa 500 Zeichen), gekürzt am Ende eines Satzes, sonst eines Worts.
+  - Mit Marke gilt immer die Marke.
+  - Der Server teilt den Text beim Speichern, so dass auch hier der gesperrte Teil nie ausgeliefert wird.
+- **Bis zur Antwort:** Kein Feld «Länge des Anrisses». Der Anriss ist der Text über der Marke; ohne Marke ist alles gesperrt.
+- **Blockiert:** nur die Anrisslänge in Abschnitt 9. Gebraucht vor Abschnitt 11 (Veröffentlichen).
+- **Antwort:** offen
+
+### F-45 Standbild und Ausschnitt bei Video und Audio
+- **Frage:** Wer erzeugt das weichgezeichnete Standbild und den frei abspielbaren Ausschnitt für gesperrte Videos und Audios (M-4)?
+- **Hintergrund:**
+  - M-4 verlangt für Video und Audio hinter Milchglas ein weichgezeichnetes Standbild mit Dauer und wahlweise einen frei abspielbaren Ausschnitt der ersten Sekunden.
+  - Ein Standbild und ein Ausschnitt verlangen, dass die Datei entschlüsselt und neu geschrieben wird. Der Worker kann heute nur Bilder umwandeln. Ein hochgeladenes Video bleibt bis Abschnitt 16 die Datei selbst (Abschnitt 8).
+  - Möglich sind zwei Wege:
+    1. Der Video-Dienst aus F-22 erzeugt beides. Nach meinem Kenntnisstand kann Mux Standbilder, Ausschnitte und auch reine Audio-Dateien; Cloudflare Stream kann Standbilder und Ausschnitte, aber kein reines Audio. Das ist beim Entscheid zu F-22 zu prüfen.
+    2. Der Worker bekommt ffmpeg. Das ist ein weiteres Programm, das fremde Dateien verarbeitet, laufend aktualisiert werden muss und eng begrenzt laufen sollte.
+  - Ein Audio hat kein Bild. Als Standbild kämen das eingebettete Cover der Datei, das erste Bild des Beitrags oder eine neutrale Fläche in Frage. Weder PRD noch Vorlage sagen, was.
+  - Die Dauer lässt sich ohne Entschlüsseln aus der Datei lesen.
+- **Vorschlag:**
+  - Video: Standbild und Ausschnitt kommen vom Video-Dienst, mit Abschnitt 16.
+  - Audio: Ausschnitt ebenfalls vom Video-Dienst, wenn es Mux wird; bei Cloudflare Stream mit ffmpeg im Worker. Als Standbild dient das eingebettete Cover, sonst eine neutrale Fläche in der Farbe der Seite.
+  - Die Dauer liest der Worker schon jetzt.
+- **Bis zur Antwort:** Der Worker liest die Dauer von Audio und Video, und das Milchglas zeigt sie. Standbild und Ausschnitt fehlen.
+- **Blockiert:** Standbild und Ausschnitt (M-4) aus Abschnitt 9. Gebraucht vor Abschnitt 16.
 - **Antwort:** offen
 
 ## Zugänge und Dienste

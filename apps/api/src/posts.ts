@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import {
+  GLASS_SELECT,
+  glassOfPage,
+  glassOfPost,
   isUuid,
   loadPostRules,
   type Prisma,
@@ -8,7 +11,13 @@ import {
   type WantedPrice,
 } from '@aera/db';
 import {
+  cardRules,
   choiceFromRules,
+  DEFAULT_GLASS,
+  effectiveGlass,
+  GLASS_TEXT_MAX_LENGTH,
+  glassTextProblem,
+  glassView,
   isLive,
   LATER_AUDIENCES,
   linkUrlProblem,
@@ -20,6 +29,7 @@ import {
   POST_KINDS,
   POST_MEDIA_PURPOSE,
   POST_STATUSES,
+  POST_VISIBILITIES,
   postAccessProblem,
   postBodyProblem,
   postMediaProblem,
@@ -30,10 +40,13 @@ import {
   scheduleProblem,
   sellsSingly,
   singleLine,
+  type AccessRule,
+  type GlassSettings,
   type PostAccessChoice,
   type PostKind,
   type PostRule,
   type PostStatus,
+  type PostVisibility,
 } from '@aera/domain';
 import { storedVariants } from '@aera/media';
 import type {
@@ -55,7 +68,11 @@ import { checkSalePrices, salePrices, type TierEditView } from './offers.js';
  *   A fan the check refuses gets the free part and only the length of the
  *   locked one; the locked text never leaves the server (rule 4).
  * - Uploads are locked or open one by one (V-4). A refused fan gets the open
- *   ones and only the number of the locked ones.
+ *   ones, the number of the locked ones and their blurred previews (M-3).
+ * - The frosted glass of the page, or a post's own, decides what else a
+ *   refused fan gets: title, date, number of files, durations and file
+ *   details (M-7). A post shows itself behind the glass, only its title, or
+ *   not at all (M-8).
  * - A scheduled post carries the time it goes live as its publication time;
  *   fans see it from then on, before the cron job settles its state.
  */
@@ -89,11 +106,58 @@ export function decodeCursor(value: string): PostCursor {
   return { at, id };
 }
 
+/**
+ * Where a page of posts ends for fans: the id of its last post only. Its
+ * time stays on the server, since the glass may hide the date (M-7).
+ */
+export function encodeFanCursor(postId: string): string {
+  return Buffer.from(postId).toString('base64url');
+}
+
+export function decodeFanCursor(value: string): string {
+  const id = Buffer.from(value, 'base64url').toString('utf8');
+  if (!isUuid(id)) throw new ApiError(400, 'cursor_invalid', 'The cursor is not valid');
+  return id;
+}
+
 export const cursorQuery = z.object({ cursor: z.string().max(200).optional() });
 
 // ── Views ─────────────────────────────────────────────────────────────
 
 const laterView = z.object({ audience: z.enum(LATER_AUDIENCES), from: z.date() });
+
+/** The settings of the frosted glass (M-7), of the page or of one post. */
+export const glassSettingsView = z.object({
+  /** 1 light, 2 as in the template, 3 strong. */
+  strength: z.number().int(),
+  showTitle: z.boolean(),
+  showDate: z.boolean(),
+  /** The number of locked files and their blurred previews. */
+  showMediaCount: z.boolean(),
+  showDuration: z.boolean(),
+  /** Name, type and size of a locked file. */
+  showFileDetails: z.boolean(),
+  /** The creator's words over the glass; empty for none. */
+  text: z.string(),
+});
+
+export const glassSettingsBody = z.object({
+  strength: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  showTitle: z.boolean(),
+  showDate: z.boolean(),
+  showMediaCount: z.boolean(),
+  showDuration: z.boolean(),
+  showFileDetails: z.boolean(),
+  text: z.string().max(GLASS_TEXT_MAX_LENGTH * 4),
+});
+
+/** The settings a save holds, once the text is checked. */
+export function checkGlass(body: z.infer<typeof glassSettingsBody>): GlassSettings {
+  if (glassTextProblem(body.text) !== null) {
+    throw unprocessable('glass_text_too_long', 'The text over the glass is too long');
+  }
+  return { ...body, text: singleLine(body.text) };
+}
 
 export const accessView = z.object({
   audience: z.enum(POST_AUDIENCES),
@@ -137,6 +201,10 @@ export const postEditView = z.object({
   /** The deletion of this tier made it a draft; restoring the tier publishes it again. */
   demotedWithTierId: z.string().nullable(),
   access: accessView,
+  /** What fans without access find: the post behind the glass, its title, or nothing (M-8). */
+  visibility: z.enum(POST_VISIBILITIES),
+  /** The post's own glass; null when it shows the page's. */
+  glass: glassSettingsView.nullable(),
   priceKind: z.enum(PRICE_KINDS),
   /** The prices of the single sale, by currency as configured. */
   prices: z.array(salePriceView),
@@ -179,25 +247,61 @@ const fanPriceView = z.object({
   suggestedAmount: z.number().int().nullable(),
 });
 
+/** A locked upload as the glass shows it (M-3 to M-6); null fields are hidden. */
+const lockedPreviewView = z.object({
+  purpose: z.enum(POST_PURPOSES),
+  /** A locked picture blurred beyond recognition, in the strength of the glass. */
+  picture: z
+    .object({
+      id: z.string(),
+      variant: z.string(),
+      width: z.number().int().nullable(),
+      height: z.number().int().nullable(),
+    })
+    .nullable(),
+  /** How long a locked video or audio runs. */
+  durationMs: z.number().int().nullable(),
+  /** Name, type and size of a locked file; it cannot be downloaded. */
+  file: z
+    .object({ fileName: z.string(), contentType: z.string(), byteSize: z.number().int() })
+    .nullable(),
+});
+
 export const postFanView = z.object({
   id: z.string(),
   kind: z.enum(POST_KINDS),
-  title: z.string(),
-  publishedAt: z.date(),
+  /** Null when the glass hides it. */
+  title: z.string().nullable(),
+  /** Null when the glass hides it. */
+  publishedAt: z.date().nullable(),
   /** Who the post is for, for its label (template: accessLabel). */
   audience: z.enum(POST_AUDIENCES),
   tierIds: z.array(z.string()),
   single: z.boolean(),
   /** Whether this viewer may read all of it. */
   open: z.boolean(),
+  /** Everyone may read it without signing in; search engines learn the rest is paid (M-11). */
+  free: z.boolean(),
+  /** How the glass looks for a closed post; null when open. */
+  glass: z
+    .object({
+      /** «glass»: behind the glass; «title»: only the title and the way in. */
+      visibility: z.enum(['glass', 'title']),
+      strength: z.number().int(),
+      /** The creator's words over the glass; empty for none (M-9). */
+      text: z.string(),
+    })
+    .nullable(),
   /** The free part; the locked part only when open. */
   body: z.object({ free: z.string(), locked: z.string().nullable() }),
   /** Characters behind the glass when closed (template: placeholder lines). */
   lockedLength: z.number().int(),
   /** Uploads this viewer may see: all when open, the open ones otherwise. */
   media: z.array(fanMediaView),
-  /** Uploads behind the glass. */
-  lockedMedia: z.number().int(),
+  /** Uploads behind the glass; null when the glass hides their number. */
+  lockedMedia: z.number().int().nullable(),
+  /** The locked uploads in their order, as far as the glass shows them. */
+  lockedPreviews: z.array(lockedPreviewView),
   /** Only when open. Results for those who voted and for the team. */
   poll: z
     .object({
@@ -248,6 +352,8 @@ const POST_SELECT = {
   publishedAt: true,
   demotedWithTierId: true,
   linkUrl: true,
+  visibility: true,
+  ...GLASS_SELECT,
   createdAt: true,
   updatedAt: true,
   prices: {
@@ -269,6 +375,7 @@ const POST_SELECT = {
           width: true,
           height: true,
           variants: true,
+          durationMs: true,
           deletedAt: true,
         },
       },
@@ -335,6 +442,8 @@ function editViewOf(
     publishedAt: row.publishedAt,
     demotedWithTierId: row.demotedWithTierId,
     access: accessOf(rules),
+    visibility: row.visibility,
+    glass: glassOfPost(row),
     priceKind: row.prices[0]?.kind ?? 'fixed',
     prices: row.prices
       .map((price) => ({
@@ -413,6 +522,8 @@ export interface FanContext {
   readonly decide: Decide;
   /** The tiers of the creator with their prices (offers.ts). */
   readonly tiers: readonly TierEditView[];
+  /** The frosted glass of the page, for posts without their own. */
+  readonly glass: GlassSettings;
   readonly currencies: readonly string[];
   /** The viewer whose votes are shown; null for guests and previews. */
   readonly voterId: string | null;
@@ -424,42 +535,62 @@ const liveWhere = (now: Date): Prisma.PostWhereInput => ({
   OR: [{ status: 'published' }, { status: 'scheduled', publishAt: { lte: now } }],
 });
 
+/**
+ * Posts hidden from this viewer (M-8) leave gaps in a page: it reads on in
+ * larger rounds, at most this many, and a page still short then carries a
+ * cursor on.
+ */
+const FAN_ROUNDS = 5;
+const FAN_ROUND_SIZE = 100;
+
 /** The live posts of a creator as fans see them, the newest first. */
-export async function fanPosts(
-  context: FanContext,
-  cursor: PostCursor | null,
-): Promise<FanPostsView> {
+export async function fanPosts(context: FanContext, afterId: string | null): Promise<FanPostsView> {
   const { tenant, now } = context;
-  const where: Prisma.PostWhereInput =
-    cursor === null
-      ? liveWhere(now)
-      : {
-          AND: [
-            liveWhere(now),
-            {
-              OR: [
-                { publishedAt: { lt: cursor.at } },
-                { publishedAt: cursor.at, id: { lt: cursor.id } },
-              ],
-            },
-          ],
-        };
-  const rows = await findPosts(
-    tenant,
-    where,
-    [{ publishedAt: 'desc' }, { id: 'desc' }],
-    POSTS_PAGE_SIZE + 1,
-  );
-  const page = rows.slice(0, POSTS_PAGE_SIZE);
-  const views = await fanViewsOf(context, page);
-  const last = page.at(-1);
-  return {
-    posts: views,
-    next:
-      rows.length > POSTS_PAGE_SIZE && last?.publishedAt != null
-        ? encodeCursor({ at: last.publishedAt, id: last.id })
-        : null,
-  };
+  let after: PostCursor | null = null;
+  if (afterId !== null) {
+    // The post the page before ended with, also if it went to the trash since.
+    const found =
+      (await tenant.post.findUnique({ where: { id: afterId }, select: { publishedAt: true } })) ??
+      (await tenant.post.findFirst({
+        where: { id: afterId, deletedAt: { not: null } },
+        select: { publishedAt: true },
+      }));
+    if (found?.publishedAt == null) {
+      throw new ApiError(400, 'cursor_invalid', 'The cursor is not valid');
+    }
+    after = { at: found.publishedAt, id: afterId };
+  }
+  const shown: PostFanView[] = [];
+  let more = true;
+  for (let round = 0; round < FAN_ROUNDS && more && shown.length <= POSTS_PAGE_SIZE; round += 1) {
+    const where: Prisma.PostWhereInput =
+      after === null
+        ? liveWhere(now)
+        : {
+            AND: [
+              liveWhere(now),
+              {
+                OR: [
+                  { publishedAt: { lt: after.at } },
+                  { publishedAt: after.at, id: { lt: after.id } },
+                ],
+              },
+            ],
+          };
+    const size = round === 0 ? POSTS_PAGE_SIZE + 1 : FAN_ROUND_SIZE;
+    const rows = await findPosts(tenant, where, [{ publishedAt: 'desc' }, { id: 'desc' }], size);
+    shown.push(...(await fanViewsOf(context, rows)));
+    const last = rows.at(-1);
+    more = rows.length === size && last?.publishedAt != null;
+    if (last?.publishedAt != null) after = { at: last.publishedAt, id: last.id };
+  }
+  const posts = shown.slice(0, POSTS_PAGE_SIZE);
+  let next: string | null = null;
+  const end = posts.at(-1);
+  if (shown.length > POSTS_PAGE_SIZE && end !== undefined) next = encodeFanCursor(end.id);
+  // Every post read so far was looked at; the next page goes on after the last.
+  else if (more && after !== null) next = encodeFanCursor(after.id);
+  return { posts, next };
 }
 
 /** One live post as a fan sees it; null if it is not there for this viewer. */
@@ -474,6 +605,7 @@ export async function fanPost(context: FanContext, postId: string): Promise<Post
   return view ?? null;
 }
 
+/** The posts a viewer finds, in their order; hidden ones are left out (M-8). */
 async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promise<PostFanView[]> {
   const { tenant, tiers, currencies, voterId, now } = context;
   if (rows.length === 0) return [];
@@ -498,10 +630,17 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
     const decision = decisions.get(row.id);
     if (decision === undefined || isNotFound(decision) || row.publishedAt === null) return [];
     const stored = rules.get(row.id) ?? [];
+    const inForce = rulesInForce(stored, paidTierIds, now);
     const choice = choiceFromRules(stored);
     const open = decision.allowed;
+    const settings = effectiveGlass(context.glass, glassOfPost(row));
+    // What the glass lets through; a reader of the post sees all of it.
+    const glass = open ? null : glassView(row.visibility, settings);
+    if (glass?.listed === false) return [];
     const uploads = uploadsOf(row).filter((media) => media.status === 'ready');
-    const shown = open ? uploads : uploads.filter((media) => !media.locked);
+    const openUploads = uploads.filter((media) => !media.locked);
+    const lockedUploads = uploads.filter((media) => media.locked);
+    const shown = glass === null ? uploads : glass.openMedia ? openUploads : [];
     const myVote = myVotes.get(row.id) ?? null;
     // Results for those who voted, and for the team.
     const results = myVote !== null || (decision.allowed && decision.via === 'creator_team');
@@ -510,14 +649,26 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
       {
         id: row.id,
         kind: row.kind,
-        title: row.title,
-        publishedAt: row.publishedAt,
+        title: glass === null || glass.title ? row.title : null,
+        publishedAt: glass === null || glass.date ? row.publishedAt : null,
         audience: choice.audience,
         tierIds: choice.tierIds.filter((id) => paidTierIds.includes(id)),
         single: choice.single,
         open,
-        body: { free: row.freeBody, locked: open ? row.lockedBody : null },
-        lockedLength: open ? 0 : row.lockedBody.length,
+        free: inForce.some((rule) => rule.kind === 'public'),
+        glass:
+          glass === null
+            ? null
+            : {
+                visibility: glass.teaser ? 'glass' : 'title',
+                strength: settings.strength,
+                text: settings.text,
+              },
+        body: {
+          free: glass === null || glass.teaser ? row.freeBody : '',
+          locked: open ? row.lockedBody : null,
+        },
+        lockedLength: glass?.teaser === true ? [...row.lockedBody].length : 0,
         media: shown.map((media) => ({
           id: media.id,
           purpose: media.purpose,
@@ -528,7 +679,39 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
           height: media.height,
           variants: storedVariants.parse(media.variants).map((variant) => variant.name),
         })),
-        lockedMedia: uploads.length - shown.length,
+        lockedMedia: glass === null ? 0 : glass.lockedMedia ? lockedUploads.length : null,
+        lockedPreviews:
+          glass?.lockedMedia === true
+            ? lockedUploads.map((media) => {
+                const blurred = storedVariants
+                  .parse(media.variants)
+                  .find((variant) => variant.name === glass.blur);
+                return {
+                  purpose: media.purpose,
+                  picture:
+                    media.purpose === 'image' && blurred !== undefined
+                      ? {
+                          id: media.id,
+                          variant: blurred.name,
+                          width: blurred.width ?? null,
+                          height: blurred.height ?? null,
+                        }
+                      : null,
+                  durationMs:
+                    glass.duration && (media.purpose === 'video' || media.purpose === 'audio')
+                      ? media.durationMs
+                      : null,
+                  file:
+                    glass.fileDetails && media.purpose === 'file'
+                      ? {
+                          fileName: media.fileName,
+                          contentType: media.contentType ?? 'application/octet-stream',
+                          byteSize: Number(media.byteSize),
+                        }
+                      : null,
+                };
+              })
+            : [],
         poll:
           open && row.kind === 'poll'
             ? {
@@ -544,7 +727,7 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
         linkUrl: open ? row.linkUrl : null,
         unlock: open
           ? null
-          : unlockOf(row, stored, choice, { paidTiers, paidTierIds, freeTier, order, now }),
+          : unlockOf(row, inForce, choice, { paidTiers, paidTierIds, freeTier, order, now }),
       },
     ];
   });
@@ -556,7 +739,7 @@ const isNotFound = (result: AccessResult): boolean =>
 /** How a closed post opens: the tiers in force, following, buying it, or waiting. */
 function unlockOf(
   row: PostRow,
-  stored: readonly PostRule[],
+  inForce: readonly AccessRule[],
   choice: PostAccessChoice,
   offers: {
     paidTiers: readonly TierEditView[];
@@ -566,7 +749,6 @@ function unlockOf(
     now: Date;
   },
 ): NonNullable<PostFanView['unlock']> {
-  const inForce = rulesInForce(stored, offers.paidTierIds, offers.now);
   const followers = inForce.some((rule) => rule.kind === 'followers');
   // Following opens it through any tier, paid ones included.
   const opening = new Set(
@@ -630,6 +812,10 @@ export const postBody = z.object({
   prices: salePrices,
   status: z.enum(POST_STATUSES),
   publishAt: z.iso.datetime().nullable(),
+  /** What fans without access find (M-8). */
+  visibility: z.enum(POST_VISIBILITIES),
+  /** The post's own glass (M-7); null shows the page's. */
+  glass: glassSettingsBody.nullable(),
 });
 
 /** Access and price for several posts at once (V-6). */
@@ -671,6 +857,8 @@ export interface CheckedPost extends CheckedAccess {
   readonly linkUrl: string | null;
   readonly status: PostStatus;
   readonly publishAt: Date | null;
+  readonly visibility: PostVisibility;
+  readonly glass: GlassSettings | null;
 }
 
 export interface SaleContext extends PostOffers {
@@ -768,6 +956,8 @@ export function checkPost(
     linkUrl,
     status: body.status,
     publishAt,
+    visibility: body.visibility,
+    glass: body.glass === null ? null : checkGlass(body.glass),
     ...checkAccess(body, context, publishAt ?? now),
   };
 }
@@ -817,7 +1007,7 @@ export const postBatchResolvers: BatchResolvers = {
     const [posts, offers] = await Promise.all([
       tenant.post.findMany({
         where: { id: { in: [...ids] } },
-        select: { id: true, status: true, publishAt: true },
+        select: { id: true, status: true, publishAt: true, visibility: true },
       }),
       postOffersOf(tenant),
     ]);
@@ -833,6 +1023,8 @@ export const postBatchResolvers: BatchResolvers = {
             preview && isLive(post, now)
               ? rulesInForce(rules.get(post.id) ?? [], offers.paidTierIds, now)
               : [],
+          // The preview shows the page as it will be once public.
+          card: cardRules(post, preview, now),
         },
       ]),
     );
@@ -848,11 +1040,30 @@ export const postResolvers: ResourceResolvers = {
 };
 
 /**
- * The uploads of a post are seen through the post. Open uploads (V-4) too,
- * until the page is public (section 11): then they open to everyone who sees
- * the post's card.
+ * The uploads of a post are seen through the post. What its card shows (the
+ * open uploads, and the blurred preview of a locked picture in the strength
+ * of the glass when the glass shows locked files) is seen by whoever may see
+ * the card; every other version only by readers of the post.
  */
-export const postMediaHolders: MediaHolders = async (tenant, mediaId) => {
-  const links = await tenant.postMedia.findMany({ where: { mediaId }, select: { postId: true } });
-  return links.map((link) => ({ type: 'post' as const, id: link.postId }));
+export const postMediaHolders: MediaHolders = async (tenant, mediaId, variant) => {
+  const [links, page] = await Promise.all([
+    tenant.postMedia.findMany({
+      where: { mediaId },
+      select: {
+        postId: true,
+        locked: true,
+        post: { select: { visibility: true, ...GLASS_SELECT } },
+      },
+    }),
+    tenant.page.findUnique({ where: { creatorId: tenant.creatorId }, select: GLASS_SELECT }),
+  ]);
+  const pageGlass = page === null ? DEFAULT_GLASS : glassOfPage(page);
+  return links.map((link) => {
+    const glass = glassView(
+      link.post.visibility,
+      effectiveGlass(pageGlass, glassOfPost(link.post)),
+    );
+    const onCard = link.locked ? glass.lockedMedia && variant === glass.blur : glass.openMedia;
+    return { type: 'post' as const, id: link.postId, part: onCard ? 'card' : 'whole' };
+  });
 };

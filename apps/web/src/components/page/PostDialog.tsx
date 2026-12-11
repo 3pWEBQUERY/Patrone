@@ -13,6 +13,7 @@ import {
   SCHEDULE_MAX_DAYS,
   sellsSingly,
   widerAudiences,
+  type GlassTextProblem,
   type PostAudience,
   type PriceKind,
 } from '@aera/domain';
@@ -42,7 +43,8 @@ import {
 } from 'react';
 import { useGeneralError } from '../onboarding/steps/common';
 import { uploadPostMedia, type UploadProblem } from '../onboarding/upload';
-import type { PageEditorView, PostEditView } from './model';
+import { GlassFields } from './GlassDialog';
+import type { GlassSettings, PageEditorView, PostEditView } from './model';
 import { DeleteZone, More, OtherCurrencies, PriceInput } from './OfferDialogs';
 import {
   fieldOf,
@@ -237,6 +239,8 @@ function problemTarget(
       };
     case 'schedule':
       return { key: 'schedule', inMore: true };
+    case 'glassText':
+      return { key: 'glass-text', inMore: true };
     default:
       return { key, inMore: key.includes(':') && !key.startsWith(`${main}:`) };
   }
@@ -290,10 +294,9 @@ export function PostDialog({
   const nextKey = useRef(0);
 
   // Uploads and checks end at any time; each change builds on the one before.
+  // Every change goes through change(): copying the rendered form back here
+  // after a render would undo an upload that ended in between.
   const live = useRef(form);
-  useEffect(() => {
-    live.current = form;
-  });
   const validate = (next: PostForm, intent: SaveIntent) => {
     const result = readPostForm(next, settings, intent, new Date());
     return result.ok ? null : result.errors;
@@ -745,6 +748,15 @@ export function PostDialog({
               checkPrices,
             }}
           />
+          {locking && (
+            <GlassChoice
+              form={form}
+              pageGlass={view.glass}
+              ids={ids}
+              textProblem={errors?.glassText ?? null}
+              onChange={(next) => change((current) => ({ ...current, ...next }))}
+            />
+          )}
           {showSchedule && (
             <TextField
               id={ids('schedule')}
@@ -913,6 +925,81 @@ export function BulkDialog({
 }
 
 // ── Shared pieces ──────────────────────────────────────────────────────
+
+const VISIBILITIES = ['glass', 'title', 'hidden'] as const;
+
+/**
+ * What fans without access find (M-8), and whether the post has its own
+ * glass (M-7); without, the glass of the page counts.
+ */
+function GlassChoice({
+  form,
+  pageGlass,
+  ids,
+  textProblem,
+  onChange,
+}: {
+  form: Pick<PostForm, 'visibility' | 'glass'>;
+  pageGlass: GlassSettings;
+  ids: (key: string) => string;
+  textProblem: GlassTextProblem | null;
+  onChange: (next: Pick<PostForm, 'visibility' | 'glass'>) => void;
+}) {
+  const t = useTranslations('glass');
+  return (
+    <>
+      <fieldset className={styles.fieldset}>
+        <legend>{t('visibilityLegend')}</legend>
+        <div className={styles.choices}>
+          {VISIBILITIES.map((visibility) => (
+            <label key={visibility} className={styles.choice}>
+              <input
+                id={ids(`visibility-${visibility}`)}
+                type="radio"
+                name={ids('visibility')}
+                value={visibility}
+                checked={form.visibility === visibility}
+                onChange={() => onChange({ ...form, visibility })}
+              />
+              <i aria-hidden="true" />
+              <b>{t(`visibility.${visibility}`)}</b>
+              <small>{t(`visibilityText.${visibility}`)}</small>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {form.visibility !== 'hidden' && (
+        <div className={styles.fieldset}>
+          <label className={styles.checkLine}>
+            <input
+              id={ids('own-glass')}
+              type="checkbox"
+              checked={form.glass !== null}
+              aria-describedby={ids('own-glass-hint')}
+              onChange={(event) =>
+                onChange({ ...form, glass: event.target.checked ? pageGlass : null })
+              }
+            />
+            {t('ownGlass')}
+          </label>
+          <p className={offerStyles.hint} id={ids('own-glass-hint')}>
+            {t('ownGlassHint')}
+          </p>
+          {form.glass !== null && (
+            <div className={styles.subBlock}>
+              <GlassFields
+                value={form.glass}
+                onChange={(glass) => onChange({ ...form, glass })}
+                ids={ids}
+                textProblem={textProblem}
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
 
 interface AccessPartsProps {
   value: AccessSale;

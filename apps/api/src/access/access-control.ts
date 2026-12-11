@@ -47,7 +47,19 @@ export type ResourceResolver = (
   tenant: TenantDb,
   id: string,
   context: ResolveContext,
-) => Promise<{ readonly rules: readonly AccessRule[] } | null>;
+) => Promise<ResolvedResource | null>;
+
+/** The rules of a resource as they are in force. */
+export interface ResolvedResource {
+  /** Who may see all of it. */
+  readonly rules: readonly AccessRule[];
+  /**
+   * Who may also see what its card shows openly, such as the blurred
+   * previews of a locked post (PRD M-3); none when the card shows nothing
+   * beyond what the rules open.
+   */
+  readonly card?: readonly AccessRule[];
+}
 
 export type ResourceResolvers = Partial<Record<ResourceType, ResourceResolver>>;
 
@@ -59,7 +71,7 @@ export type BatchResolver = (
   tenant: TenantDb,
   ids: readonly string[],
   context: ResolveContext,
-) => Promise<ReadonlyMap<string, { readonly rules: readonly AccessRule[] }>>;
+) => Promise<ReadonlyMap<string, ResolvedResource>>;
 
 export type BatchResolvers = Partial<Record<ResourceType, BatchResolver>>;
 
@@ -82,14 +94,24 @@ export interface MediaFileRef {
 }
 
 /**
- * The resources of a creator that show an uploaded file, such as the posts
- * of section 8 or the products of section 7. Whoever may see one of them may
- * see the file. Each feature registers its own.
+ * The resources of a creator that show a version of an uploaded file, such
+ * as the posts of section 8 or the products of section 7, and how much of a
+ * resource one must be allowed to see for it: all of it, or its card (the
+ * blurred preview of a locked picture, an upload the creator left open).
+ * Each feature registers its own.
  */
 export type MediaHolders = (
   tenant: TenantDb,
   mediaId: string,
-) => Promise<readonly { readonly type: ResourceType; readonly id: string }[]>;
+  variant: string,
+) => Promise<readonly MediaHolder[]>;
+
+export interface MediaHolder {
+  readonly type: ResourceType;
+  readonly id: string;
+  /** `card` lets the card's rules count too; without it, only the rules. */
+  readonly part?: 'whole' | 'card';
+}
 
 export interface AccessControl {
   canAccess(viewer: Viewer, resource: ResourceRef): Promise<AccessResult>;
@@ -118,7 +140,8 @@ export interface AccessControl {
   /**
    * An uploaded file, once checked: the public variants of profile and cover
    * pictures for anyone, everything for the creator team, and the rest for
-   * whoever may see a resource that shows it.
+   * whoever may see a resource that shows it, or only its card where the
+   * card shows this version (a blurred preview, an open upload).
    */
   canAccessMedia(viewer: Viewer, file: MediaFileRef): Promise<AccessResult>;
   /** The viewer's role in the creator's team; null for everyone else. */
@@ -215,7 +238,7 @@ export function createAccessControl({
     type: ResourceType,
     ids: readonly string[],
     context: ResolveContext,
-  ): Promise<ReadonlyMap<string, { readonly rules: readonly AccessRule[] }>> {
+  ): Promise<ReadonlyMap<string, ResolvedResource>> {
     const single = resolvers[type];
     const many = batchResolvers[type] ?? (single === undefined ? undefined : batchOf(single));
     const valid = [...new Set(ids.filter(isUuid))];
@@ -223,26 +246,34 @@ export function createAccessControl({
     return many(tenant, valid, context);
   }
 
+  /** One resource, all of it or its card. */
+  async function decideOne(
+    viewer: Viewer,
+    ref: ResourceRef,
+    part: 'whole' | 'card',
+  ): Promise<AccessResult> {
+    // Unknown types and malformed ids are simply not there (fail closed).
+    const resolve = resolvers[ref.type];
+    if (!resolve || !isUuid(ref.creatorId) || !isUuid(ref.id)) return NOT_FOUND;
+    if (viewer.kind === 'user' && !isUuid(viewer.userId)) return NOT_FOUND;
+
+    const tenant = db.forCreator(ref.creatorId);
+    const at = now();
+    const found = await resolve(tenant, ref.id, { now: at, preview: false });
+    if (!found) return NOT_FOUND;
+
+    const rules = part === 'card' ? [...found.rules, ...(found.card ?? [])] : found.rules;
+    const facts = await factsOf(tenant, viewer, ref.type, [ref.id], at);
+    return decideAccess({
+      viewer,
+      resource: { type: ref.type, id: ref.id, creatorId: ref.creatorId, rules },
+      ...facts,
+      now: at,
+    });
+  }
+
   const access: AccessControl = {
-    async canAccess(viewer, ref) {
-      // Unknown types and malformed ids are simply not there (fail closed).
-      const resolve = resolvers[ref.type];
-      if (!resolve || !isUuid(ref.creatorId) || !isUuid(ref.id)) return NOT_FOUND;
-      if (viewer.kind === 'user' && !isUuid(viewer.userId)) return NOT_FOUND;
-
-      const tenant = db.forCreator(ref.creatorId);
-      const at = now();
-      const found = await resolve(tenant, ref.id, { now: at, preview: false });
-      if (!found) return NOT_FOUND;
-
-      const facts = await factsOf(tenant, viewer, ref.type, [ref.id], at);
-      return decideAccess({
-        viewer,
-        resource: { type: ref.type, id: ref.id, creatorId: ref.creatorId, rules: found.rules },
-        ...facts,
-        now: at,
-      });
-    },
+    canAccess: (viewer, ref) => decideOne(viewer, ref, 'whole'),
 
     async canAccessMany(viewer, creatorId, type, ids) {
       const answers = new Map<string, AccessResult>(ids.map((id) => [id, NOT_FOUND]));
@@ -330,8 +361,12 @@ export function createAccessControl({
       });
       if (own.allowed) return own;
       for (const holders of mediaHolders) {
-        for (const holder of await holders(tenant, file.mediaId)) {
-          const seen = await access.canAccess(viewer, { creatorId: file.creatorId, ...holder });
+        for (const holder of await holders(tenant, file.mediaId, file.variant)) {
+          const seen = await decideOne(
+            viewer,
+            { creatorId: file.creatorId, type: holder.type, id: holder.id },
+            holder.part ?? 'whole',
+          );
           if (seen.allowed) return seen;
         }
       }

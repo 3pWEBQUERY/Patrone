@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { ApiConfig } from '@aera/config';
 import {
+  GLASS_SELECT,
+  glassOfPage,
   readSectionOrder,
   writeSectionLayout,
   type Database,
@@ -37,7 +39,13 @@ import {
   tierEditView,
   tierFanView,
 } from './offers.js';
-import { editorPosts, fanPostsView, postPageView, type FanPostsView } from './posts.js';
+import {
+  editorPosts,
+  fanPostsView,
+  glassSettingsView,
+  postPageView,
+  type FanPostsView,
+} from './posts.js';
 
 /**
  * The page of a creator as «Mein Bereich» edits it and as fans see it. The
@@ -103,6 +111,8 @@ export const editorView = z.object({
   products: z.array(productEditView),
   /** The newest posts, drafts included; more with GET .../posts?cursor. */
   posts: postPageView,
+  /** The frosted glass of the page, for posts without their own (M-7). */
+  glass: glassSettingsView,
   postDefaults: postDefaultsView,
   priceTemplates: z.array(priceTemplateView),
   tips: tipsView,
@@ -195,6 +205,7 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
         about: true,
         avatar: { select: { id: true, status: true, deletedAt: true } },
         cover: { select: { id: true, status: true, deletedAt: true } },
+        ...GLASS_SELECT,
       },
     }),
     tenant.theme.findUnique({ where: { creatorId }, select: { accentColor: true } }),
@@ -211,6 +222,7 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
     creator,
     page,
     accentColor: theme?.accentColor ?? DEFAULT_PAGE_COLOR,
+    glass: glassOfPage(page),
     choices,
     sections: sectionsOn(order, areasOn(creator.types, choices, { minor: false })),
     offers,
@@ -284,6 +296,7 @@ export async function editorOf(
     tiers: page.offers.tiers,
     products: page.offers.products,
     posts,
+    glass: page.glass,
     postDefaults: {
       audience: defaults?.audience ?? 'public',
       // Tiers in the trash are not offered.
@@ -326,7 +339,8 @@ export function fanViewOf(creatorId: string, loaded: LoadedPage, posts: FanPosts
   const content = {
     about: page.about,
     tiers: tiers.length,
-    posts: posts.posts.length,
+    // More to load counts too: posts hidden from this viewer may leave a page empty.
+    posts: posts.posts.length + (posts.next === null ? 0 : 1),
     products: products.length,
   };
   const sections = loaded.sections

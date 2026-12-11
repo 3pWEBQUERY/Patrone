@@ -11,6 +11,7 @@ import {
   paragraphsOf,
   sectionAnchor,
   type FanPostsView,
+  type LockedPreview,
   type PostEditView,
   type PostFanMedia,
   type PostFanView,
@@ -20,11 +21,15 @@ import {
 import { fileSizeText, priceText } from './offers';
 import {
   accessLabel,
+  durationText,
   GLASS_WIDTHS,
   glassLines,
+  glassTiles,
   imageSources,
+  PAYWALL_CLASS,
   pollShares,
   postDate,
+  showsGlass,
   unlockOffer,
   type AccessLabel,
 } from './posts';
@@ -34,8 +39,9 @@ import styles from './Page.module.css';
  * Posts as cards (template: postCard). The editor sees every post with its
  * status, who may read it and where the paywall mark cuts the text; fans
  * get what the API hands out: the free part, and over the locked part a
- * frosted glass with placeholder lines and the way in. The locked text
- * never reaches a fan who may not read it (rule 4).
+ * frosted glass with placeholder lines and the way in, the blurred previews
+ * of locked pictures and what the creator lets show of the rest (M-1 to
+ * M-9). The locked text never reaches a fan who may not read it (rule 4).
  */
 
 /** A day as the template shows it: «11. Dezember», with the year when it is another one. */
@@ -127,6 +133,8 @@ export interface EditorPostsProps {
   onSelect: (id: string, on: boolean) => void;
   onBulk: () => void;
   onMore: () => void;
+  /** «Milchglas einstellen» (M-7). */
+  onGlass: () => void;
 }
 
 /** The section «Beiträge» in edit mode: every post, drafts included, newest first. */
@@ -142,9 +150,11 @@ export function EditorPosts({
   onSelect,
   onBulk,
   onMore,
+  onGlass,
 }: EditorPostsProps) {
   const t = useTranslations('posts');
   const pageT = useTranslations('page');
+  const glassT = useTranslations('glass');
   if (posts.posts.length === 0) {
     return (
       <EmptyState
@@ -165,6 +175,9 @@ export function EditorPosts({
       {selection === null ? (
         // New posts come from «Erstellen», as in the template; only the empty state has its own button.
         <div className={styles.postTools}>
+          <TextButton data-glass="open" onClick={onGlass}>
+            {glassT('open')}
+          </TextButton>
           <TextButton data-selecting="on" onClick={() => onSelecting(true)}>
             {t('select')}
           </TextButton>
@@ -268,6 +281,12 @@ function EditorPostCard({
           {t(`status.${post.status}`)}
         </Badge>
         <AccessBadge label={label} />
+        {!open && post.visibility !== 'glass' && (
+          <Badge>{t(`visibilityBadge.${post.visibility}`)}</Badge>
+        )}
+        {!open && post.visibility !== 'hidden' && post.glass !== null && (
+          <Badge>{t('ownGlassBadge')}</Badge>
+        )}
         <span>{day(postDate(post), post.status === 'scheduled')}</span>
       </p>
       <PostText text={open ? [free, locked].filter((part) => part !== '').join('\n\n') : free} />
@@ -428,6 +447,7 @@ function FanPostCard({
   membership: boolean;
   onVoted: (post: PostFanView) => void;
 }) {
+  const t = useTranslations('posts');
   const day = useDay();
   const prices = post.unlock?.single?.prices ?? [];
   const label = accessLabel(post, prices, { main, currency, tierNames });
@@ -435,26 +455,26 @@ function FanPostCard({
   const text = post.open
     ? [post.body.free, locked ?? ''].filter((part) => part !== '').join('\n\n')
     : post.body.free;
-  // A closed post shows the glass only over what it keeps back.
-  const glass =
-    !post.open &&
-    (post.lockedLength > 0 || post.lockedMedia > 0 || post.kind === 'poll' || post.kind === 'link');
   return (
     <article className={styles.post} data-post={post.id}>
       <div className={styles.postTop}>
-        <h3>{post.title}</h3>
+        {/* The glass may hide the title (M-7). */}
+        <h3>{post.title ?? <span className={styles.hiddenTitle}>{t('lockedTitle')}</span>}</h3>
       </div>
       <p className={styles.postMeta}>
         <AccessBadge label={label} />
-        <span>{day(post.publishedAt)}</span>
+        {post.publishedAt !== null && (
+          <time dateTime={post.publishedAt}>{day(post.publishedAt)}</time>
+        )}
       </p>
       <PostText text={text} />
       <FanMedia media={post.media} creatorId={source.creatorId} />
+      {!post.open && <LockedMedia previews={post.lockedPreviews} creatorId={source.creatorId} />}
       {post.poll !== null && (
         <Poll post={post} poll={post.poll} source={source} onVoted={onVoted} />
       )}
       {post.linkUrl !== null && <PostLink url={post.linkUrl} />}
-      {glass && post.unlock !== null && (
+      {showsGlass(post) && (
         <Glass post={post} currency={currency} main={main} membership={membership} />
       )}
     </article>
@@ -510,14 +530,16 @@ function Glass({
       break;
   }
   const lines = glassLines(post.lockedLength);
+  const words = post.glass?.text ?? '';
   return (
-    <div className={styles.glass}>
+    <div className={`${styles.glass} ${PAYWALL_CLASS}`} data-strength={post.glass?.strength ?? 2}>
       <div className={styles.glassLines} aria-hidden="true">
         {GLASS_WIDTHS.slice(0, lines).map((width, index) => (
           <i key={index} style={{ width: `${width}%` }} />
         ))}
       </div>
       <div className={styles.glassOver}>
+        {words !== '' && <p className={styles.glassWords}>{words}</p>}
         <p>
           <Icon name="lock" />
           <span>
@@ -525,7 +547,9 @@ function Glass({
             {label}
           </span>
         </p>
-        {post.lockedMedia > 0 && <small>{t('lockedMedia', { count: post.lockedMedia })}</small>}
+        {post.lockedMedia !== null && post.lockedMedia > 0 && (
+          <small>{t('lockedMedia', { count: post.lockedMedia })}</small>
+        )}
         {unlock.later !== null && (
           <small>
             {t(`laterNote.${unlock.later.audience}`, { date: day(unlock.later.from, true) })}
@@ -534,6 +558,73 @@ function Glass({
         {action}
       </div>
     </div>
+  );
+}
+
+/**
+ * What the glass shows of locked uploads (M-3 to M-6): pictures blurred
+ * beyond recognition, videos and audio with their length, three tiles at
+ * most and «+N» for the rest; files by name, type and size, without a way
+ * to download them. Only what the API hands out; the tiles are decoration,
+ * the glass tells screen readers what is locked (M-12).
+ */
+function LockedMedia({
+  previews,
+  creatorId,
+}: {
+  previews: readonly LockedPreview[];
+  creatorId: string;
+}) {
+  const t = useTranslations('posts');
+  const locale = useLocale();
+  if (previews.length === 0) return null;
+  const { tiles, more, files } = glassTiles(previews);
+  return (
+    <>
+      {tiles.length > 0 && (
+        <div className={styles.lockedTiles} data-count={tiles.length} aria-hidden="true">
+          {tiles.map((tile, index) => (
+            <div key={index} className={styles.lockedTile} data-purpose={tile.purpose}>
+              {tile.picture !== null ? (
+                <img
+                  src={mediaSource(creatorId, tile.picture.id, tile.picture.variant)}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+              ) : (
+                <Icon
+                  name={
+                    tile.purpose === 'audio'
+                      ? 'music'
+                      : tile.purpose === 'video'
+                        ? 'camera'
+                        : 'picture'
+                  }
+                />
+              )}
+              {tile.durationMs !== null && <span>{durationText(tile.durationMs)}</span>}
+              {more > 0 && index === tiles.length - 1 && <b>+{more}</b>}
+            </div>
+          ))}
+        </div>
+      )}
+      {files.length > 0 && (
+        <ul className={styles.lockedFiles}>
+          {files.map((file, index) => (
+            <li key={index}>
+              <Icon name="file" />
+              <span>
+                {file.file === null
+                  ? t('lockedFile')
+                  : `${file.file.fileName}, ${fileSizeText(file.file.byteSize, locale)}`}
+              </span>
+              <Badge icon="lock">{t('locked')}</Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 

@@ -102,7 +102,7 @@ test('posts', async ({ page }, info) => {
   await templatePosts.getByRole('button', { name: 'Beitrag schreiben' }).click();
   await posts.getByRole('button', { name: 'Beitrag schreiben' }).click();
   const dialog = product.getByRole('dialog', { name: 'Neuer Beitrag' });
-  await expect(dialog.getByLabel('Titel')).toBeFocused();
+  await expect(dialog.getByLabel('Titel', { exact: true })).toBeFocused();
   await template.waitForTimeout(300);
   await pair(page, 'beitrag-neu', width, await shot(template), await shot(product));
 
@@ -115,7 +115,7 @@ test('posts', async ({ page }, info) => {
   await template.locator('#post-title').fill(TITLE);
   await template.locator('#post-body').fill(TEXT);
   await template.locator('input[name=access][value=members]').check({ force: true });
-  await dialog.getByLabel('Titel').fill(TITLE);
+  await dialog.getByLabel('Titel', { exact: true }).fill(TITLE);
   await dialog.getByLabel('Text', { exact: true }).fill(TEXT);
   await dialog.getByRole('radio', { name: /^Mitglieder/ }).check();
   await template.waitForTimeout(300);
@@ -176,7 +176,7 @@ test('several posts, pictures and a poll', async ({ page }, info) => {
   // Pictures for members, one of them open.
   await posts.getByRole('button', { name: 'Beitrag schreiben' }).click();
   const pictures = product.getByRole('dialog', { name: 'Neuer Beitrag' });
-  await pictures.getByLabel('Titel').fill('Aus dem Studio');
+  await pictures.getByLabel('Titel', { exact: true }).fill('Aus dem Studio');
   await pictures.getByLabel('Text', { exact: true }).fill('Zwei Bilder von gestern Abend.');
   await pictures.getByRole('radio', { name: /^Mitglieder/ }).check();
   await pictures.getByText('Weitere Einstellungen').click();
@@ -199,7 +199,7 @@ test('several posts, pictures and a poll', async ({ page }, info) => {
     .getByRole('menuitem', { name: /^Beitrag/ })
     .click();
   const poll = product.getByRole('dialog', { name: 'Neuer Beitrag' });
-  await poll.getByLabel('Titel').fill('Nächste Single?');
+  await poll.getByLabel('Titel', { exact: true }).fill('Nächste Single?');
   await poll.getByLabel('Text', { exact: true }).fill('Ihr entscheidet, was als Nächstes kommt.');
   await poll.getByText('Weitere Einstellungen').click();
   await poll.getByLabel('Art des Beitrags').selectOption('poll');

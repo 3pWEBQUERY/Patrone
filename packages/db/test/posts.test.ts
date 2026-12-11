@@ -1,6 +1,7 @@
-import type { PostRule } from '@aera/domain';
+import { DEFAULT_GLASS, type PostRule } from '@aera/domain';
 import { describe, expect, it } from 'vitest';
 import { DbRuleViolation, translateDbError } from '../src/errors.js';
+import { glassColumns, glassOfPost } from '../src/glass.js';
 import { syncPrices } from '../src/offers.js';
 import {
   demotePostsWithoutReaders,
@@ -180,6 +181,46 @@ describe('posts', () => {
     await setPostMedia(tenant, creatorId, gallery.id, []);
     await tenant.post.update({ where: { id: gallery.id }, data: { kind: 'text' } });
     await tenant.post.update({ where: { id: gallery.id }, data: { title: 'Nur Text' } });
+  });
+
+  it('has its own frosted glass whole or not at all, and a visibility (M-7, M-8)', async () => {
+    const { creatorId, tenant } = await creator();
+    const row = await post(tenant, creatorId);
+    expect(row.visibility).toBe('glass');
+    expect(glassOfPost(row)).toBeNull();
+    const own = {
+      ...DEFAULT_GLASS,
+      strength: 1 as const,
+      showDate: false,
+      text: 'Nur für die Crew.',
+    };
+    const saved = await tenant.post.update({
+      where: { id: row.id },
+      data: { ...glassColumns(own), visibility: 'title' },
+    });
+    expect(glassOfPost(saved)).toEqual(own);
+    expect(saved.visibility).toBe('title');
+    const back = await tenant.post.update({ where: { id: row.id }, data: glassColumns(null) });
+    expect(glassOfPost(back)).toBeNull();
+
+    await expectCheck(
+      tenant.post.update({ where: { id: row.id }, data: { glassStrength: 2 } }),
+      'posts_glass_whole',
+    );
+    await expectCheck(
+      tenant.post.update({
+        where: { id: row.id },
+        data: { ...glassColumns(own), glassStrength: 5 },
+      }),
+      'posts_glass_strength_valid',
+    );
+    await expectCheck(
+      tenant.post.update({
+        where: { id: row.id },
+        data: { ...glassColumns(own), glassText: 'x'.repeat(121) },
+      }),
+      'posts_glass_text_valid',
+    );
   });
 
   it('stays out of reads while in the trash', async () => {

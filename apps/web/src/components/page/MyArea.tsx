@@ -42,6 +42,7 @@ import {
   oneLine,
   pageHost,
   sectionAnchor,
+  type GlassSettings,
   type PageEditorView,
   type PostPageView,
   type PublicPageView,
@@ -49,6 +50,7 @@ import {
 import { ProductCard, TierCard } from './OfferCards';
 import { ProductDialog, TierDialog } from './OfferDialogs';
 import { priceText, type ProductBody, type TierBody } from './offers';
+import { GlassDialog } from './GlassDialog';
 import { EditorPosts } from './PostCards';
 import {
   BulkDialog,
@@ -89,11 +91,12 @@ function withOffers(current: PageEditorView, server: PageEditorView): PageEditor
     priceTemplates: server.priceTemplates,
     tips: server.tips,
     rates: server.rates,
+    glass: server.glass,
   };
 }
 
-/** What a dialog of «Mein Bereich» edits: an offer, a post, or several posts at once. */
-type DialogKind = OfferKind | 'post' | 'bulk';
+/** What a dialog of «Mein Bereich» edits: an offer, a post, several posts at once, or the glass. */
+type DialogKind = OfferKind | 'post' | 'bulk' | 'glass';
 type PageChange = Partial<{
   name: string;
   tagline: string;
@@ -125,6 +128,7 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
   const t = useTranslations('page');
   const offerT = useTranslations('offers');
   const postT = useTranslations('posts');
+  const glassT = useTranslations('glass');
   const format = useFormatter();
   const toast = useToast();
   const general = useGeneralError();
@@ -267,7 +271,14 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
     }
     setShownAs(next);
     setFan(result);
-    toast.announce(next === 'guest' ? postT('viewGuestAnnounce') : postT('viewMemberAnnounce'));
+    const tier = view.tiers.find((one) => one.id === next);
+    toast.announce(
+      tier === undefined
+        ? postT('viewGuestAnnounce')
+        : tier.kind === 'free'
+          ? postT('viewFollowerAnnounce')
+          : postT('viewMemberAnnounce'),
+    );
   }
 
   useLayoutEffect(() => {
@@ -692,6 +703,19 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
     return null;
   }
 
+  /** The page's frosted glass (M-7): how strong, which words, what shows. */
+  async function saveGlass(glass: GlassSettings): Promise<string | null> {
+    const result = await request<PageEditorView>(`${creatorBase}/page/glass`, 'PUT', glass);
+    if (!result.ok) return result.code;
+    showOffers(result.data);
+    afterDialog.current = {
+      message: glassT('saved'),
+      section: 'posts',
+      focus: ['[data-glass="open"]'],
+    };
+    return null;
+  }
+
   // The worker checks the uploads of posts; the cards say so until it is done.
   useMediaChecks(
     creatorId,
@@ -752,9 +776,12 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
             {postT('viewAs')}
             <select value={viewer} onChange={(event) => void viewAs(event.target.value)}>
               <option value="guest">{postT('viewGuest')}</option>
+              {/* A free tier is what followers get (V-5: «als Follower»). */}
               {view.tiers.map((tier) => (
                 <option key={tier.id} value={tier.id}>
-                  {postT('viewMember', { name: tier.name })}
+                  {tier.kind === 'free'
+                    ? postT('viewFollower')
+                    : postT('viewMember', { name: tier.name })}
                 </option>
               ))}
             </select>
@@ -882,6 +909,7 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
                         onSelecting={selecting}
                         onSelect={select}
                         onBulk={openBulk}
+                        onGlass={() => openDialog('glass', null)}
                         onMore={() => void loadMore()}
                       />
                     }
@@ -919,6 +947,9 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
       )}
       {dialog?.kind === 'bulk' && (
         <BulkDialog count={bulkIds.length} view={view} onSave={saveBulk} onClosed={dialogClosed} />
+      )}
+      {dialog?.kind === 'glass' && (
+        <GlassDialog glass={view.glass} onSave={saveGlass} onClosed={dialogClosed} />
       )}
       {dialog?.kind === 'product' && (
         <ProductDialog
