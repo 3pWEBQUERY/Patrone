@@ -1,0 +1,190 @@
+/* The fan area (F-06: no template): the studio's cards on the desk. */
+.cards {
+  margin-top: 20px;
+}
+
+/* «Weiterhören» */
+.resume {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.resumeItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.resumeItem:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.resumeText,
+.creatorName {
+  display: grid;
+  min-width: 0;
+}
+
+.resumeText a,
+.resumeText b,
+.group a,
+.group b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.resumeText a,
+.group a {
+  text-decoration: underline;
+  text-decoration-color: var(--field);
+  text-underline-offset: 3px;
+}
+
+.resumeText a:hover,
+.group a:hover {
+  text-decoration-color: var(--ink);
+}
+
+.resumeText small,
+.creatorName small,
+.group small {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.resumeWhere {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.bar {
+  display: block;
+  width: 96px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--off-bg);
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+
+/* One card per creator */
+.creator {
+  min-width: 0;
+  margin-top: 14px;
+  padding: 18px 20px 20px;
+  border-radius: var(--corner-l);
+  background: var(--paper);
+}
+
+.creatorHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.creatorName {
+  flex: 1;
+}
+
+.creatorName h2 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+
+.avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--plum);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.open {
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.group {
+  margin-top: 16px;
+}
+
+.group h3 {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.group li {
+  display: grid;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.group li:first-child {
+  border-top: 0;
+}
+
+@media (max-width: 520px) {
+  .resumeItem {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .resumeWhere {
+    justify-items: start;
+  }
+
+  .creatorHead {
+    flex-wrap: wrap;
+  }
+
+  /* Under the name, in line with it: 44 px picture and 12 px gap. */
+  .open {
+    width: 100%;
+    padding-left: 56px;
+  }
+}

@@ -43,6 +43,8 @@ import {
 } from 'react';
 import { callApi } from '../../auth/api';
 import { SECURITY_PATH } from '../../auth/session';
+import { DATA_PATH, LIBRARY_PATH } from '../library/model';
+import { NOTIFICATIONS_PATH } from '../notifications/model';
 import { tipAmountsText } from '../onboarding/model';
 import { useGeneralError } from '../onboarding/steps/common';
 import { actionOf, openTasks, type TaskAction } from '../page/launch';
@@ -76,8 +78,6 @@ import {
 } from './model';
 import styles from './Studio.module.css';
 
-/** Where the notification choices live (section 10). */
-const NOTIFICATIONS_PATH = '/konto/benachrichtigungen';
 /** Money figures come with the payments (sections 19 to 23); until then none is made up. */
 const NO_FIGURE = '–';
 /** Typing in the member search rests this long before the list is asked again. */
@@ -1442,6 +1442,13 @@ function SettingsArea(props: PanelProps) {
       </Card>
       <Card title={t('account')}>
         <div className={styles.setting}>
+          <b>{t('library')}</b>
+          <small>{t('libraryText')}</small>
+          <ButtonLink variant="line" size="small" href={LIBRARY_PATH}>
+            {t('open')}
+          </ButtonLink>
+        </div>
+        <div className={styles.setting}>
           <b>{t('security')}</b>
           <small>{t('securityText')}</small>
           <ButtonLink variant="line" size="small" href={SECURITY_PATH}>
@@ -1452,6 +1459,13 @@ function SettingsArea(props: PanelProps) {
           <b>{t('notifications')}</b>
           <small>{t('notificationsText')}</small>
           <ButtonLink variant="line" size="small" href={NOTIFICATIONS_PATH}>
+            {t('open')}
+          </ButtonLink>
+        </div>
+        <div className={styles.setting}>
+          <b>{t('myData')}</b>
+          <small>{t('myDataText')}</small>
+          <ButtonLink variant="line" size="small" href={DATA_PATH}>
             {t('open')}
           </ButtonLink>
         </div>

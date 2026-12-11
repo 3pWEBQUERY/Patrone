@@ -215,6 +215,47 @@ function moderationNotice(
   return { subject: format(job.locale, texts.subject[job.action][type], values), text, html };
 }
 
+function dataExportReady(
+  job: Extract<EmailJob, { kind: 'data_export_ready' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.dataExportReady;
+  const date = new Intl.DateTimeFormat(job.locale, {
+    dateStyle: 'long',
+    timeZone: job.timeZone,
+  }).format(new Date(job.expiresAt));
+  const values = { date };
+  const body = format(job.locale, texts.body, values);
+  const url = escapeHtml(job.url);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 24px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(texts.signIn)}</p>`,
+      `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.notYou)}</p>`,
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    body,
+    '',
+    `${texts.button}: ${job.url}`,
+    '',
+    texts.signIn,
+    '',
+    texts.notYou,
+    '',
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: texts.subject, text, html };
+}
+
 /** Subject, plain text and HTML of an e-mail, in the language of the job. */
 export function renderEmail(job: EmailJob): RenderedEmail {
   const t = messages[job.locale].email;
@@ -227,5 +268,7 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return newPost(job, t);
     case 'moderation_notice':
       return moderationNotice(job, t);
+    case 'data_export_ready':
+      return dataExportReady(job, t);
   }
 }

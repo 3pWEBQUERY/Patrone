@@ -1,0 +1,340 @@
+import type { PrismaClient } from './generated/prisma/client.js';
+import type { Accounts, SignInRecords } from './accounts.js';
+import type { AskedConsent, Onboarding, OwnCreator } from './onboarding.js';
+import { isUuid } from './tenant.js';
+
+/**
+ * What the platform stores about one person, for their data export (PRD F-7,
+ * section 12 «Datenschutz»; F-50). One user's own rows across creators; the
+ * sign-in records come from accounts.ts and the creators from onboarding.ts,
+ * the only modules that read those tables.
+ *
+ * Left out on purpose:
+ * - entitlements, which only the one access check reads (packages/access);
+ *   the export asks it for them;
+ * - what a creator's team notes about the person (member notes): it is the
+ *   team's own record (F-50);
+ * - the pseudonymous onboarding measurement, which names no one;
+ * - who in the moderation did something, and its notes on dismissed
+ *   reports: only the reasons the person was sent;
+ * - the content behind post and upload ids: the export shows titles only
+ *   where the access check still allows them.
+ */
+
+export interface PersonalData {
+  readonly account: {
+    readonly id: string;
+    readonly email: string;
+    readonly locale: string;
+    readonly platformRole: 'admin' | 'moderator' | null;
+    /** As a calendar day, `YYYY-MM-DD`. */
+    readonly birthDate: string | null;
+    readonly measurementConsentVersion: string | null;
+    readonly measurementConsentedAt: Date | null;
+    readonly lockedAt: Date | null;
+    readonly createdAt: Date;
+    readonly updatedAt: Date;
+  };
+  readonly signIn: SignInRecords;
+  readonly creators: readonly OwnCreator[];
+  readonly consents: readonly AskedConsent[];
+  readonly pollVotes: readonly {
+    readonly creatorId: string;
+    readonly postId: string;
+    readonly optionId: string;
+    readonly createdAt: Date;
+    readonly updatedAt: Date;
+  }[];
+  /** Post e-mails (I-8): the whole post, or what its card shows. */
+  readonly emails: readonly {
+    readonly creatorId: string;
+    readonly postId: string;
+    readonly whole: boolean;
+    readonly createdAt: Date;
+    readonly queuedAt: Date | null;
+  }[];
+  readonly notifications: readonly {
+    readonly creatorId: string;
+    readonly kind: string;
+    readonly email: boolean;
+    readonly updatedAt: Date;
+  }[];
+  /** Reports the person made (A-3, A-5). */
+  readonly reports: readonly {
+    readonly id: string;
+    readonly creatorId: string;
+    readonly targetType: string;
+    readonly targetId: string;
+    readonly kind: string;
+    readonly description: string | null;
+    readonly rightsHolder: string | null;
+    readonly work: string | null;
+    readonly status: string;
+    readonly createdAt: Date;
+    readonly closedAt: Date | null;
+  }[];
+  /** Locks and unlocks of the account or of content of the person's creators. */
+  readonly moderation: readonly {
+    readonly kind: 'lock' | 'unlock';
+    readonly targetType: string;
+    readonly targetId: string;
+    readonly creatorId: string | null;
+    readonly reason: string;
+    readonly createdAt: Date;
+  }[];
+  /** What the audit log holds of the person's own actions. */
+  readonly activity: readonly {
+    readonly occurredAt: Date;
+    readonly action: string;
+    readonly targetType: string;
+    readonly targetId: string | null;
+    readonly creatorId: string | null;
+    readonly reason: string;
+  }[];
+  /** Uploads the person made, without the files (those are in the Studio). */
+  readonly uploads: readonly {
+    readonly id: string;
+    readonly creatorId: string;
+    readonly purpose: string;
+    readonly status: string;
+    readonly rejection: string | null;
+    readonly fileName: string;
+    readonly declaredType: string;
+    readonly byteSize: number;
+    readonly contentType: string | null;
+    readonly width: number | null;
+    readonly height: number | null;
+    readonly durationMs: number | null;
+    readonly createdAt: Date;
+    readonly deletedAt: Date | null;
+  }[];
+  readonly playback: readonly {
+    readonly creatorId: string;
+    readonly postId: string;
+    readonly mediaId: string;
+    readonly positionMs: number;
+    readonly updatedAt: Date;
+  }[];
+  readonly exports: readonly {
+    readonly id: string;
+    readonly status: string;
+    readonly locale: string;
+    readonly requestedAt: Date;
+    readonly finishedAt: Date | null;
+    readonly expiresAt: Date | null;
+    readonly byteSize: number | null;
+  }[];
+  /** The address of every creator named above, by id. */
+  readonly addresses: ReadonlyMap<string, string>;
+}
+
+export interface Privacy {
+  /** Null for an account that does not exist. */
+  personalDataOf(userId: string): Promise<PersonalData | null>;
+}
+
+export function createPrivacy(
+  client: PrismaClient,
+  accounts: Pick<Accounts, 'signInRecordsOf'>,
+  onboarding: Pick<Onboarding, 'ownCreatorsOf'>,
+): Privacy {
+  return {
+    async personalDataOf(userId) {
+      if (!isUuid(userId)) return null;
+      const user = await client.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          email: true,
+          locale: true,
+          platformRole: true,
+          birthDate: true,
+          measurementConsentVersion: true,
+          measurementConsentedAt: true,
+          lockedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
+      const signIn = await accounts.signInRecordsOf(userId);
+      if (user === null || signIn === null) return null;
+      const { creators, consents } = await onboarding.ownCreatorsOf(userId);
+      const ownCreatorIds = creators.map((creator) => creator.creatorId);
+      const oldestFirst = { createdAt: 'asc' } as const;
+
+      const [
+        pollVotes,
+        emails,
+        notifications,
+        reports,
+        moderation,
+        activity,
+        uploads,
+        playback,
+        exports,
+      ] = await Promise.all([
+        client.pollVote.findMany({
+          where: { userId },
+          select: {
+            creatorId: true,
+            postId: true,
+            optionId: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+          orderBy: [oldestFirst, { postId: 'asc' }],
+        }),
+        client.postMailingRecipient.findMany({
+          where: { userId },
+          select: {
+            creatorId: true,
+            whole: true,
+            createdAt: true,
+            queuedAt: true,
+            mailing: { select: { postId: true } },
+          },
+          orderBy: [oldestFirst, { mailingId: 'asc' }],
+        }),
+        client.notificationPref.findMany({
+          where: { userId },
+          select: { creatorId: true, kind: true, email: true, updatedAt: true },
+          orderBy: [{ updatedAt: 'asc' }, { creatorId: 'asc' }, { kind: 'asc' }],
+        }),
+        client.report.findMany({
+          where: { reporterUserId: userId },
+          select: {
+            id: true,
+            creatorId: true,
+            targetType: true,
+            targetId: true,
+            kind: true,
+            description: true,
+            rightsHolder: true,
+            work: true,
+            status: true,
+            createdAt: true,
+            closedAt: true,
+          },
+          orderBy: [oldestFirst, { id: 'asc' }],
+        }),
+        client.moderationAction.findMany({
+          where: {
+            kind: { in: ['lock', 'unlock'] },
+            OR: [
+              { targetType: 'user', targetId: userId },
+              ...(ownCreatorIds.length === 0 ? [] : [{ creatorId: { in: ownCreatorIds } }]),
+            ],
+          },
+          select: {
+            kind: true,
+            targetType: true,
+            targetId: true,
+            creatorId: true,
+            reason: true,
+            createdAt: true,
+          },
+          orderBy: [oldestFirst, { id: 'asc' }],
+        }),
+        client.auditLog.findMany({
+          where: { actorUserId: userId },
+          select: {
+            occurredAt: true,
+            action: true,
+            targetType: true,
+            targetId: true,
+            creatorId: true,
+            reason: true,
+          },
+          orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+        }),
+        client.media.findMany({
+          where: { uploadedBy: userId },
+          select: {
+            id: true,
+            creatorId: true,
+            purpose: true,
+            status: true,
+            rejection: true,
+            fileName: true,
+            declaredType: true,
+            byteSize: true,
+            contentType: true,
+            width: true,
+            height: true,
+            durationMs: true,
+            createdAt: true,
+            deletedAt: true,
+          },
+          orderBy: [oldestFirst, { id: 'asc' }],
+        }),
+        client.playbackPosition.findMany({
+          where: { userId },
+          select: {
+            creatorId: true,
+            postId: true,
+            mediaId: true,
+            positionMs: true,
+            updatedAt: true,
+          },
+          orderBy: [{ updatedAt: 'asc' }, { mediaId: 'asc' }],
+        }),
+        client.dataExport.findMany({
+          where: { userId },
+          select: {
+            id: true,
+            status: true,
+            locale: true,
+            requestedAt: true,
+            finishedAt: true,
+            expiresAt: true,
+            byteSize: true,
+          },
+          orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
+        }),
+      ]);
+
+      const named = new Set<string>([
+        ...creators.map((row) => row.creatorId),
+        ...consents.map((row) => row.creatorId),
+        ...pollVotes.map((row) => row.creatorId),
+        ...emails.map((row) => row.creatorId),
+        ...notifications.map((row) => row.creatorId),
+        ...reports.map((row) => row.creatorId),
+        ...activity.flatMap((row) => (row.creatorId === null ? [] : [row.creatorId])),
+        ...uploads.map((row) => row.creatorId),
+        ...playback.map((row) => row.creatorId),
+      ]);
+      const addressRows =
+        named.size === 0
+          ? []
+          : await client.creator.findMany({
+              where: { id: { in: [...named] } },
+              select: { id: true, slug: true },
+            });
+
+      return {
+        account: {
+          ...user,
+          birthDate: user.birthDate === null ? null : user.birthDate.toISOString().slice(0, 10),
+        },
+        signIn,
+        creators,
+        consents,
+        pollVotes,
+        emails: emails.map(({ mailing, ...row }) => ({ ...row, postId: mailing.postId })),
+        notifications,
+        reports,
+        moderation: moderation.map((row) => ({
+          ...row,
+          // Only locks and unlocks are read above.
+          kind: row.kind === 'unlock' ? 'unlock' : 'lock',
+        })),
+        activity,
+        uploads: uploads.map((row) => ({ ...row, byteSize: Number(row.byteSize) })),
+        playback,
+        exports,
+        addresses: new Map(addressRows.map((row) => [row.id, row.slug])),
+      };
+    },
+  };
+}

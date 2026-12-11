@@ -82,11 +82,27 @@ export const moderationNoticeMail = z.object({
   reason: z.string().min(1).max(2000),
 });
 
+/**
+ * A person's export of their own data is ready (F-7, F-50). The link leads
+ * to the account's «Daten» page, where only the signed-in person downloads it.
+ */
+export const dataExportReadyMail = z.object({
+  kind: z.literal('data_export_ready'),
+  to: address,
+  locale: z.enum(locales),
+  url: link,
+  /** Until when the archive can be downloaded. */
+  expiresAt: z.iso.datetime(),
+  /** The time zone the date is shown in, e.g. Europe/Zurich. */
+  timeZone: z.string().min(1).max(64),
+});
+
 export const emailJob = z.discriminatedUnion('kind', [
   signInLinkMail,
   guardianConsentMail,
   newPostMail,
   moderationNoticeMail,
+  dataExportReadyMail,
 ]);
 
 export type EmailJob = z.infer<typeof emailJob>;
@@ -94,6 +110,7 @@ export type SignInLinkMail = z.infer<typeof signInLinkMail>;
 export type GuardianConsentMail = z.infer<typeof guardianConsentMail>;
 export type NewPostMail = z.infer<typeof newPostMail>;
 export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;
+export type DataExportReadyMail = z.infer<typeof dataExportReadyMail>;
 
 /**
  * The e-mails of a post go out from this queue: the worker finds the fans,
@@ -118,4 +135,33 @@ export type PostMailJob = z.infer<typeof postMailJob>;
  */
 export function postMailJobId(mailingId: string, at: Date): string {
   return `send_${mailingId}_${at.getTime()}`;
+}
+
+/**
+ * Exports of a person's own data (F-7, F-50) are written from this queue.
+ * The API puts a job here when someone asks; an hourly sweep of the worker
+ * puts one for any export that was lost or stopped, gives up those asked
+ * for too long ago, and removes archives whose time is up.
+ */
+export const DATA_EXPORT_QUEUE = 'data-export';
+
+export const dataExportJob = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('build'), exportId: uuid }),
+  z.object({ kind: z.literal('sweep') }),
+]);
+
+export type DataExportJob = z.infer<typeof dataExportJob>;
+
+/** Attempts per export before the worker fails it, and a day of history. */
+export const DATA_EXPORT_JOB_OPTIONS = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 30_000 },
+  removeOnComplete: true,
+  // The job carries an id only.
+  removeOnFail: { age: 24 * 60 * 60 },
+} as const;
+
+/** One job per export: asking the API twice queues it once. */
+export function dataExportJobId(exportId: string): string {
+  return `build_${exportId}`;
 }

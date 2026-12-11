@@ -5,6 +5,8 @@ import { Badge, Button, ChipGroup, EmptyState, Icon, Spinner, TextButton } from 
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { callApi } from '../../auth/api';
+import { linkedPostId } from '../library/model';
+import { ResumingMedia } from '../library/ResumingMedia';
 import { useGeneralError } from '../onboarding/steps/common';
 import {
   lengthOf,
@@ -355,6 +357,9 @@ function EditorPostCard({
 
 // ── For fans ───────────────────────────────────────────────────────────
 
+/** Pages of posts loaded at most to reach a post a link names. */
+const LINKED_POST_ROUNDS = 20;
+
 /** Where the posts come from: the page's address and, in the editor's preview, who is looking. */
 export interface FanPostsSource {
   readonly creatorId: string;
@@ -409,6 +414,52 @@ export function FanPosts({
     focusTag.current = false;
     tagChipRef.current.focus();
   });
+
+  /** A post a link named, to bring into view once it is shown. */
+  const linked = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (linked.current === null) return;
+    const card = document.getElementById(postAnchor(linked.current));
+    if (card === null) return;
+    linked.current = null;
+    card.scrollIntoView({ block: 'start' });
+  });
+
+  // A link to one post (the library, a post e-mail) may name one further down
+  // than the first page: load on until it is shown, a few pages at most.
+  useEffect(() => {
+    const wanted = linkedPostId(window.location.hash);
+    if (wanted === null || initial.posts.some((post) => post.id === wanted)) return;
+    const ticket = asked.current;
+    let gone = false;
+    void (async () => {
+      let shown = initial.posts;
+      let cursor = initial.next;
+      for (let round = 0; round < LINKED_POST_ROUNDS && cursor !== null; round += 1) {
+        const result = await callApi<FanPostsView>(
+          postsPath(source.address, {
+            filter: NO_POST_FILTER,
+            cursor,
+            ...(source.as === undefined ? {} : { as: source.as }),
+          }),
+        );
+        // A search started meanwhile, or the answer failed: the list stays as it is.
+        if (gone || ticket !== asked.current || !result.ok) return;
+        const seen = new Set(shown.map((post) => post.id));
+        shown = [...shown, ...result.data.posts.filter((post) => !seen.has(post.id))];
+        cursor = result.data.next;
+        if (shown.some((post) => post.id === wanted)) break;
+      }
+      if (!shown.some((post) => post.id === wanted)) return;
+      linked.current = wanted;
+      setPosts(shown);
+      setNext(cursor);
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [initial, source.address, source.as]);
 
   async function find(wanted: PostFilter) {
     const ticket = ++asked.current;
@@ -662,7 +713,12 @@ function FanPostCard({
         />
       </p>
       <PostText text={text} />
-      <FanMedia media={post.media} creatorId={source.creatorId} />
+      <FanMedia
+        media={post.media}
+        creatorId={source.creatorId}
+        postId={post.id}
+        csrfToken={source.csrfToken}
+      />
       {!post.open && <LockedMedia previews={post.lockedPreviews} creatorId={source.creatorId} />}
       {post.poll !== null && (
         <Poll post={post} poll={post.poll} source={source} onVoted={onVoted} />
@@ -843,7 +899,21 @@ function LockedMedia({
   );
 }
 
-function FanMedia({ media, creatorId }: { media: readonly PostFanMedia[]; creatorId: string }) {
+/**
+ * The files of a post. Audio and video remember where a signed-in visitor
+ * stopped (F-4); in the editor's preview nobody is listening, so they don't.
+ */
+function FanMedia({
+  media,
+  creatorId,
+  postId,
+  csrfToken,
+}: {
+  media: readonly PostFanMedia[];
+  creatorId: string;
+  postId: string;
+  csrfToken: string | undefined;
+}) {
   const t = useTranslations('posts');
   const locale = useLocale();
   if (media.length === 0) return null;
@@ -878,23 +948,24 @@ function FanMedia({ media, creatorId }: { media: readonly PostFanMedia[]; creato
       )}
       {others.map((item) => {
         const url = source(item)('original');
+        const played = {
+          src: url,
+          label: item.fileName,
+          creatorId,
+          postId,
+          mediaId: item.id,
+          csrfToken,
+        };
         if (item.purpose === 'video') {
           return (
-            <video
-              key={item.id}
-              className={styles.postVideo}
-              controls
-              preload="metadata"
-              src={url}
-              aria-label={item.fileName}
-            />
+            <ResumingMedia key={item.id} kind="video" className={styles.postVideo} {...played} />
           );
         }
         if (item.purpose === 'audio') {
           return (
             <figure key={item.id} className={styles.postAudio}>
               <figcaption>{item.fileName}</figcaption>
-              <audio controls preload="none" src={url} aria-label={item.fileName} />
+              <ResumingMedia kind="audio" {...played} />
             </figure>
           );
         }

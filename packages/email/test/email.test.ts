@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   createMailer,
+  DATA_EXPORT_JOB_OPTIONS,
+  dataExportJob,
+  dataExportJobId,
   emailJob,
   postMailJob,
   postMailJobId,
@@ -197,6 +200,55 @@ describe('moderation e-mail (A-4)', () => {
       emailJob.safeParse({ ...notice(), concerns: { type: 'account', name: 'x' } }).success,
     ).toBe(true);
     expect(emailJob.safeParse({ ...notice(), action: 'warn' }).success).toBe(false);
+  });
+});
+
+describe('data export e-mail (F-50)', () => {
+  type Ready = Extract<EmailJob, { kind: 'data_export_ready' }>;
+  const ready = (overrides: Partial<Ready> = {}): Ready => ({
+    kind: 'data_export_ready',
+    to: 'mara@example.test',
+    locale: 'de-CH',
+    url: 'https://aera.test/konto/daten',
+    // Late evening in Zurich, already the next day in UTC.
+    expiresAt: '2026-12-18T23:30:00.000Z',
+    timeZone: 'Europe/Zurich',
+    ...overrides,
+  });
+
+  it('says until when the export can be downloaded, in the platform’s time zone', () => {
+    const email = renderEmail(ready());
+    expect(email.subject).toBe('Deine Daten sind bereit');
+    expect(email.text).toContain('Du kannst ihn bis zum 19. Dezember 2026 unter «Daten»');
+    expect(email.text).toContain('Export herunterladen: https://aera.test/konto/daten');
+    expect(email.html).toContain('href="https://aera.test/konto/daten"');
+    expect(email.html).toContain('Ohne Anmeldung kommt niemand an deine Daten.');
+    expect(email.headers).toBeUndefined();
+    const utc = renderEmail(ready({ timeZone: 'UTC' }));
+    expect(utc.text).toContain('bis zum 18. Dezember 2026');
+  });
+
+  it('speaks English', () => {
+    const email = renderEmail(ready({ locale: 'en' }));
+    expect(email.subject).toBe('Your data is ready');
+    expect(email.text).toContain('until December 19, 2026 under “Data”');
+  });
+
+  it('is a job only with a link and a time', () => {
+    expect(emailJob.safeParse(ready()).success).toBe(true);
+    expect(emailJob.safeParse(ready({ expiresAt: 'bald' })).success).toBe(false);
+    expect(emailJob.safeParse(ready({ url: 'javascript:alert(1)' })).success).toBe(false);
+    expect(emailJob.safeParse(ready({ timeZone: '' })).success).toBe(false);
+  });
+});
+
+describe('data export jobs', () => {
+  it('name an export, or the sweep', () => {
+    expect(dataExportJob.safeParse({ kind: 'build', exportId: randomUUID() }).success).toBe(true);
+    expect(dataExportJob.safeParse({ kind: 'sweep' }).success).toBe(true);
+    expect(dataExportJob.safeParse({ kind: 'build', exportId: 'x' }).success).toBe(false);
+    expect(dataExportJobId('e')).toBe('build_e');
+    expect(DATA_EXPORT_JOB_OPTIONS.attempts).toBeGreaterThan(1);
   });
 });
 

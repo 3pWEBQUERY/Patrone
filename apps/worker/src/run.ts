@@ -4,7 +4,9 @@ import { createPlatformAccess } from '@aera/access';
 import { loadWorkerConfig } from '@aera/config';
 import { createDatabase } from '@aera/db';
 import { QUEUE_PREFIX, createMailer } from '@aera/email';
+import { PLATFORM_TIME_ZONE } from '@aera/domain';
 import { createStorage } from '@aera/storage';
+import { startDataExportWorker } from './data-export.js';
 import { startEmailWorker } from './email-worker.js';
 import { startMediaWorker } from './media-worker.js';
 import { startPostMailWorker } from './post-mail.js';
@@ -70,18 +72,31 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     concurrency: POST_MAIL_CONCURRENCY,
     prefix,
   });
+  const dataExport = await startDataExportWorker({
+    connection,
+    db,
+    access: createPlatformAccess({ db }),
+    storage,
+    platform: { webOrigin: config.webOrigin, timeZone: PLATFORM_TIME_ZONE },
+    keepDays: config.dataExportKeepDays,
+    logger,
+    now: () => new Date(),
+    prefix,
+  });
   await Promise.all([
     email.waitUntilReady(),
     media.waitUntilReady(),
     postMail.worker.waitUntilReady(),
+    dataExport.worker.waitUntilReady(),
   ]);
   logger.info(
     {
-      queues: [email.name, media.name, postMail.worker.name],
+      queues: [email.name, media.name, postMail.worker.name, dataExport.worker.name],
       concurrency: {
         [email.name]: config.concurrency,
         [media.name]: config.mediaConcurrency,
         [postMail.worker.name]: POST_MAIL_CONCURRENCY,
+        [dataExport.worker.name]: 1,
       },
     },
     'worker started',
@@ -89,7 +104,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
 
   return {
     async stop() {
-      await Promise.all([email.close(), media.close(), postMail.close()]);
+      await Promise.all([email.close(), media.close(), postMail.close(), dataExport.close()]);
       mailer.close();
       storage.close();
       await db.close();

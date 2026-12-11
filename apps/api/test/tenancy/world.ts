@@ -71,6 +71,13 @@ export interface World {
     readonly pendingLinkToken: string;
     /** A's profile picture: public by design, so not a marker. */
     readonly avatarId: string;
+    /** An audio post for members, where A's fan stopped listening. */
+    readonly audioPostId: string;
+    readonly audioPostTitle: string;
+    readonly audioMediaId: string;
+    readonly audioFileName: string;
+    /** A ready export of the data of A's fan. */
+    readonly exportId: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
@@ -305,6 +312,63 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   await tenantA.pollVote.create({
     data: { creatorId: creatorA.id, postId: pollPost.id, userId: fanA.id, optionId: pollOption.id },
   });
+  // An audio post for members; A's fan stopped in it and exported their data.
+  const audio = await client.media.create({
+    data: {
+      creatorId: creatorA.id,
+      uploadedBy: ownerA.id,
+      purpose: 'audio',
+      fileName: 'Geheime-Folge-von-A.mp3',
+      declaredType: 'audio/mpeg',
+      byteSize: 8192n,
+      uploadExpiresAt: inTenMinutes,
+    },
+  });
+  await client.media.update({ where: { id: audio.id }, data: { status: 'processing' } });
+  await client.media.update({
+    where: { id: audio.id },
+    data: {
+      status: 'ready',
+      contentType: 'audio/mpeg',
+      durationMs: 600_000,
+      processedAt: now,
+      variants: [{ name: 'original', contentType: 'audio/mpeg', byteSize: 8192 }],
+    },
+  });
+  const audioPost = await tenantA.post.create({
+    data: {
+      creatorId: creatorA.id,
+      kind: 'audio',
+      title: 'Geheime-Folge-Titel-A',
+      ...published,
+    },
+  });
+  await setPostRules(
+    tenantA,
+    creatorA.id,
+    audioPost.id,
+    [{ kind: 'members', tierIds: [], availableFrom: null }],
+    now,
+  );
+  await setPostMedia(tenantA, creatorA.id, audioPost.id, [{ mediaId: audio.id, locked: true }]);
+  await tenantA.playbackPosition.create({
+    data: {
+      creatorId: creatorA.id,
+      userId: fanA.id,
+      postId: audioPost.id,
+      mediaId: audio.id,
+      positionMs: 123_000,
+      updatedAt: now,
+    },
+  });
+  const { entry: asked } = await db.exports.request(fanA.id, 'de-CH', now);
+  await db.exports.claim(asked.id, now, now);
+  await db.exports.finish(asked.id, now, {
+    byteSize: 2048,
+    finishedAt: now,
+    expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
+  });
+
   const template = await tenantA.priceTemplate.create({
     data: { creatorId: creatorA.id, name: 'Geheime-Preisvorlage-A' },
   });
@@ -368,6 +432,11 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     collectionDescription: collection.description,
     postTag: 'Geheim-Schlagwort-A',
     memberNote: memberNote.text,
+    audioPostId: audioPost.id,
+    audioPostTitle: audioPost.title,
+    audioMediaId: audio.id,
+    audioFileName: audio.fileName,
+    exportId: asked.id,
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

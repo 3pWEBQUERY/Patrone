@@ -699,6 +699,29 @@ describe('fansOf, readersOf and fanOf', () => {
     expect(await control().fanOf(ANONYMOUS)).toEqual([]);
     expect(await control().fanOf(user('kaputt'))).toEqual([]);
   });
+
+  it('gives a person what they hold now and everything they ever held, nobody else', async () => {
+    const p = await people();
+    const holdings = await control().holdingsOf(user(p.member));
+    expect(holdings.map((row) => [row.resourceType, row.resourceId])).toEqual(
+      expect.arrayContaining([
+        ['tier', p.gold],
+        ['post', p.post],
+      ]),
+    );
+    expect(holdings).toHaveLength(2);
+    expect(holdings.every((row) => row.creatorId === p.creatorId)).toBe(true);
+    expect(await control().holdingsOf(user(p.lapsed))).toEqual([]);
+    const ever = await control().entitlementsOf(user(p.lapsed));
+    expect(ever).toEqual([expect.objectContaining({ resourceId: p.gold, endsAt: hours(-1) })]);
+    expect(await control().entitlementsOf(user(p.revoked))).toEqual([
+      expect.objectContaining({ resourceId: p.gold, revokedAt: hours(-1) }),
+    ]);
+    for (const viewer of [ANONYMOUS, user('kaputt')]) {
+      expect(await control().holdingsOf(viewer)).toEqual([]);
+      expect(await control().entitlementsOf(viewer)).toEqual([]);
+    }
+  });
 });
 
 describe('hasPayingMembers (F-13)', () => {

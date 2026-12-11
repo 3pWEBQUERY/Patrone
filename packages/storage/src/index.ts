@@ -14,6 +14,9 @@ export {
   type WriteOptions,
 } from './storage.js';
 export {
+  EXPORTS_PREFIX,
+  exportKey,
+  exportOf,
   MEDIA_PREFIX,
   mediaKey,
   StorageKeyError,

@@ -11,6 +11,9 @@ import { createFans, type Fans } from './fans.js';
 import { createMembers, type Members } from './members.js';
 import { createMailDirectory, type MailDirectory } from './mailings.js';
 import { createModeration, type Moderation } from './moderation.js';
+import { createPlayback, type Playback } from './playback.js';
+import { createDataExports, type DataExports } from './exports.js';
+import { createPrivacy, type Privacy } from './privacy.js';
 
 /**
  * Why platform code needs to read or write across creators. Every use is
@@ -65,6 +68,12 @@ export interface Database {
   readonly mail: MailDirectory;
   /** Reports, locks, system messages and the audit log (A-2 to A-10). */
   readonly moderation: Moderation;
+  /** Where a fan stopped in audio and video, across creators (F-4, F-50). */
+  readonly playback: Playback;
+  /** A person's exports of their own data (F-7, F-50). */
+  readonly exports: DataExports;
+  /** What is stored about a person, for their export (F-7, F-50). */
+  readonly privacy: Privacy;
   /**
    * Writes one entry to the audit log, such as an export of members by the
    * creator's team (ST-6); before the work, so that failed attempts count.
@@ -92,10 +101,12 @@ export function createDatabase(databaseUrl: string, options: ClientOptions = {})
 
 /** Wraps an existing client; used by `createDatabase` and by tests. */
 export function databaseFromClient(client: PrismaClient): Database {
+  const accounts = createAccounts(client);
+  const onboarding = createOnboarding(client);
   return {
     forCreator: (creatorId) => createTenantDb(client, creatorId),
-    accounts: createAccounts(client),
-    onboarding: createOnboarding(client),
+    accounts,
+    onboarding,
     pages: createPages(client),
     exchangeRates: createExchangeRateStore(client),
     search: createPostSearch(client),
@@ -103,6 +114,9 @@ export function databaseFromClient(client: PrismaClient): Database {
     members: createMembers(client),
     mail: createMailDirectory(client),
     moderation: createModeration(client),
+    playback: createPlayback(client),
+    exports: createDataExports(client),
+    privacy: createPrivacy(client, accounts, onboarding),
     audit: (entry) => writeAudit(client, entry),
 
     async withPlatformAccess(access, work) {

@@ -1,0 +1,113 @@
+/* «Daten» (F-06: no template): the studio's card with one row per export. */
+.cards {
+  margin-top: 20px;
+}
+
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.wait {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.notice,
+.problem {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.notice {
+  color: var(--good);
+  font-weight: 550;
+}
+
+.problem {
+  color: var(--bad);
+  font-weight: 550;
+}
+
+/* Stays in the page, so that what it says later is read out. */
+.notice:empty {
+  margin: 0;
+}
+
+.listTitle {
+  margin-top: 22px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.empty {
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.row:first-child {
+  border-top: 0;
+}
+
+.rowText {
+  display: grid;
+  min-width: 0;
+}
+
+.rowText b {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.rowText small {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.rowEnd {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.download {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.studio {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}

@@ -488,6 +488,12 @@
 .foot button {
   font-size: 13.5px;
 }
+.footLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
 
 /* The link page (S-5): the page's head and one row per offer. */
 .linksWork {

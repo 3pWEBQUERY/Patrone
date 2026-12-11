@@ -119,6 +119,38 @@ export type PlatformRoleResult =
     }
   | { readonly status: 'unchanged' | 'not_found' };
 
+export interface SignInRecords {
+  readonly sessions: readonly {
+    readonly method: SignInMethod;
+    readonly secondFactorAt: Date | null;
+    readonly userAgent: string | null;
+    readonly createdAt: Date;
+    readonly lastSeenAt: Date;
+    readonly expiresAt: Date;
+    readonly revokedAt: Date | null;
+  }[];
+  readonly passkeys: readonly {
+    readonly deviceType: string;
+    readonly backedUp: boolean;
+    readonly transports: readonly string[];
+    readonly createdAt: Date;
+    readonly lastUsedAt: Date | null;
+  }[];
+  readonly authenticatorApp: { readonly createdAt: Date; readonly confirmedAt: Date | null } | null;
+  readonly linkedAccounts: readonly {
+    readonly provider: OAuthProvider;
+    /** The provider's id of the person (`sub`). */
+    readonly subject: string;
+    readonly createdAt: Date;
+  }[];
+  readonly signInLinks: readonly {
+    readonly locale: string;
+    readonly createdAt: Date;
+    readonly expiresAt: Date;
+    readonly usedAt: Date | null;
+  }[];
+}
+
 /** Context written to the audit log with security changes. */
 export interface AuditContext {
   readonly requestId?: string;
@@ -130,6 +162,12 @@ export interface Accounts {
   factorsOf(userId: string): Promise<SecondFactors>;
   /** The providers an account signs in with (support view, A-7). */
   providersOf(userId: string): Promise<OAuthProvider[]>;
+  /**
+   * Everything stored about how a person signs in, for their data export
+   * (F-7, F-50): without tokens, keys and secrets, which are no use to them
+   * and would sign someone in. Sign-in links count by the account's address.
+   */
+  signInRecordsOf(userId: string): Promise<SignInRecords | null>;
   /**
    * Gives or takes the platform role of an account (F-49 proposal 9: from the
    * command line only). A change ends the account's sessions, so that staff
@@ -387,6 +425,55 @@ export function createAccounts(client: PrismaClient): Accounts {
         orderBy: { provider: 'asc' },
       });
       return rows.map((row) => row.provider);
+    },
+
+    async signInRecordsOf(userId) {
+      const user = await client.user.findUnique({ where: { id: userId }, select: { email: true } });
+      if (user === null) return null;
+      const oldestFirst = { createdAt: 'asc' } as const;
+      const [sessions, passkeys, authenticatorApp, linkedAccounts, signInLinks] = await Promise.all(
+        [
+          client.session.findMany({
+            where: { userId },
+            select: {
+              method: true,
+              secondFactorAt: true,
+              userAgent: true,
+              createdAt: true,
+              lastSeenAt: true,
+              expiresAt: true,
+              revokedAt: true,
+            },
+            orderBy: [oldestFirst, { id: 'asc' }],
+          }),
+          client.passkey.findMany({
+            where: { userId },
+            select: {
+              deviceType: true,
+              backedUp: true,
+              transports: true,
+              createdAt: true,
+              lastUsedAt: true,
+            },
+            orderBy: [oldestFirst, { id: 'asc' }],
+          }),
+          client.totpFactor.findUnique({
+            where: { userId },
+            select: { createdAt: true, confirmedAt: true },
+          }),
+          client.oAuthIdentity.findMany({
+            where: { userId },
+            select: { provider: true, subject: true, createdAt: true },
+            orderBy: [oldestFirst, { id: 'asc' }],
+          }),
+          client.signInLink.findMany({
+            where: { email: user.email },
+            select: { locale: true, createdAt: true, expiresAt: true, usedAt: true },
+            orderBy: [oldestFirst, { id: 'asc' }],
+          }),
+        ],
+      );
+      return { sessions, passkeys, authenticatorApp, linkedAccounts, signInLinks };
     },
 
     async createSignInLink(link) {

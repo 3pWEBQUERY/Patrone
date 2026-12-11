@@ -1,6 +1,7 @@
 import type { CronConfig } from '@aera/config';
 import { publishScheduledPosts, purgeSignInRecords, type Database } from '@aera/db';
 import type { Storage } from '@aera/storage';
+import { deleteExpiredExports } from './data-exports.js';
 import { fetchExchangeRates } from './exchange-rates.js';
 import { clearUnfinishedUploads, emptyTrash } from './media-cleanup.js';
 
@@ -45,6 +46,16 @@ export const JOBS: Readonly<Record<string, Job>> = {
       return {
         retentionHours,
         ...(await clearUnfinishedUploads(db, storage, { now, retentionHours })),
+      };
+    },
+  },
+  'data-exports': {
+    description:
+      'Deletes the archives of data exports after DATA_EXPORT_KEEP_DAYS, and objects left over from failed attempts (F-50). Hourly.',
+    async run({ config, db, storage, now }) {
+      return {
+        keepDays: config.dataExportKeepDays,
+        ...(await deleteExpiredExports(db, storage, { now })),
       };
     },
   },

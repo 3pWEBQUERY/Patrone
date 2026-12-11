@@ -26,6 +26,7 @@ import { createLimiter, type Limiter } from './auth/limiter.js';
 import { createOAuthClients, type OAuthClients } from './auth/oauth.js';
 import { createSecretBox } from './auth/secret-box.js';
 import { installSessions } from './auth/session.js';
+import type { DataExportJobs } from './data-export-jobs.js';
 import type { EmailOutbox } from './email-outbox.js';
 import { ApiError, TooManyAttemptsError, errorBody } from './errors.js';
 import type { MediaJobs } from './media-jobs.js';
@@ -35,6 +36,7 @@ import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
 import { collectionRoutes } from './routes/collections.js';
 import { healthRoutes } from './routes/health.js';
+import { libraryRoutes } from './routes/library.js';
 import { mediaRoutes } from './routes/media.js';
 import { moderationRoutes } from './routes/moderation.js';
 import { notificationRoutes } from './routes/notifications.js';
@@ -70,6 +72,8 @@ export interface AppDeps {
   mediaJobs: MediaJobs;
   /** Where the e-mails of posts go: the queue of the worker (tests record them). */
   postMails: PostMailJobs;
+  /** Where exports of a person's data go: the queue of the worker (tests record them). */
+  exportJobs: DataExportJobs;
   /** Access rules per resource type, beside those of the offers; tests add their own. */
   resolvers?: ResourceResolvers;
   /** Resources that show uploaded files, beside the products; tests add their own. */
@@ -105,6 +109,7 @@ export async function buildApp({
   storage,
   mediaJobs,
   postMails,
+  exportJobs,
   resolvers = {},
   mediaHolders = [],
   now = () => new Date(),
@@ -264,6 +269,7 @@ export async function buildApp({
   await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
   await app.register(collectionRoutes, { config, db, now });
   await app.register(notificationRoutes, { config, db });
+  await app.register(libraryRoutes, { config, db, storage, exportJobs, now });
   await app.register(studioRoutes, { config, db, now });
   await app.register(moderationRoutes, { config, db, limiter, now });
   await app.register(adminRoutes, { config, db, emails, storage, now });

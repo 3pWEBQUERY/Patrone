@@ -10,6 +10,7 @@ import type { MediaHolders, ResourceResolvers } from '@aera/access';
 import { buildApp } from '../src/app.js';
 import type { Limiter } from '../src/auth/limiter.js';
 import type { OAuthClients } from '../src/auth/oauth.js';
+import type { DataExportJobs } from '../src/data-export-jobs.js';
 import type { EmailOutbox } from '../src/email-outbox.js';
 import type { MediaJobs } from '../src/media-jobs.js';
 import type { PostMailJobs } from '../src/post-mail-jobs.js';
@@ -27,6 +28,7 @@ export interface TestApp {
   storage: Storage;
   mediaJobs: RecordingMediaJobs;
   postMails: RecordingPostMailJobs;
+  exportJobs: RecordingDataExportJobs;
   /** The app's Redis key prefix, unique per test app. */
   keyPrefix: string;
   close: () => Promise<void>;
@@ -80,6 +82,22 @@ export function recordingPostMailJobs(): RecordingPostMailJobs {
   };
 }
 
+/** Keeps the exports the app would hand to the worker. */
+export interface RecordingDataExportJobs extends DataExportJobs {
+  readonly queued: string[];
+}
+
+export function recordingDataExportJobs(): RecordingDataExportJobs {
+  const queued: string[] = [];
+  return {
+    queued,
+    queue: async (exportId) => {
+      queued.push(exportId);
+    },
+    close: async () => {},
+  };
+}
+
 /** Sign-in settings of the local .env with some values replaced. */
 export function authConfig(overrides: Partial<AuthConfig> = {}): AuthConfig {
   return { ...loadApiConfig().auth, ...overrides };
@@ -102,6 +120,7 @@ export async function createTestApp(
     storage?: Storage;
     mediaJobs?: RecordingMediaJobs;
     postMails?: RecordingPostMailJobs;
+    exportJobs?: RecordingDataExportJobs;
     now?: () => Date;
     limiter?: Limiter;
     oauth?: OAuthClients;
@@ -117,6 +136,7 @@ export async function createTestApp(
   const storage = options.storage ?? createStorage({ ...config.storage, bucket: TEST_BUCKET });
   const mediaJobs = options.mediaJobs ?? recordingMediaJobs();
   const postMails = options.postMails ?? recordingPostMailJobs();
+  const exportJobs = options.exportJobs ?? recordingDataExportJobs();
   // Limits count per test app, so parallel test files never share a counter.
   const keyPrefix = `aera:test:${crypto.randomUUID()}:`;
   const app = await buildApp({
@@ -128,6 +148,7 @@ export async function createTestApp(
     storage,
     mediaJobs,
     postMails,
+    exportJobs,
     keyPrefix,
     ...(options.resolvers ? { resolvers: options.resolvers } : {}),
     ...(options.mediaHolders ? { mediaHolders: options.mediaHolders } : {}),
@@ -146,6 +167,7 @@ export async function createTestApp(
     storage,
     mediaJobs,
     postMails,
+    exportJobs,
     keyPrefix,
     close: async () => {
       await app.close();

@@ -23,6 +23,7 @@ const platformEnv = {
   PAID_MESSAGE_DEFAULT_DEADLINE_HOURS: '72',
   SIGNED_URL_TTL_SECONDS: '300',
   TRASH_RETENTION_DAYS: '30',
+  DATA_EXPORT_KEEP_DAYS: '7',
 };
 
 const storageEnv = {
@@ -78,6 +79,17 @@ describe('loadPlatformConfig', () => {
     expect(() => loadPlatformConfig({ ...platformEnv, SIGNED_URL_TTL_SECONDS: '301' })).toThrow(
       ConfigError,
     );
+  });
+
+  it('keeps data exports between one and 90 days (F-50)', () => {
+    for (const days of ['0', '91', '1.5']) {
+      expect(() => loadPlatformConfig({ ...platformEnv, DATA_EXPORT_KEEP_DAYS: days })).toThrow(
+        ConfigError,
+      );
+    }
+    expect(
+      loadPlatformConfig({ ...platformEnv, DATA_EXPORT_KEEP_DAYS: '90' }).dataExportKeepDays,
+    ).toBe(90);
   });
 
   it('rejects fees outside 0 to 100 % and fractional basis points', () => {
@@ -356,6 +368,7 @@ describe('loadCronConfig', () => {
     expect(config.databaseUrl).toBe(apiEnv.DATABASE_URL);
     expect(config.logLevel).toBe('warn');
     expect(config.trashRetentionDays).toBe(30);
+    expect(config.dataExportKeepDays).toBe(7);
     expect(config.signInRecordRetentionDays).toBe(7);
     expect(config.storage.bucket).toBe('aera-local');
     expect(config.mediaUnfinishedRetentionHours).toBe(24);

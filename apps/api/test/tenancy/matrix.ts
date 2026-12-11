@@ -718,6 +718,23 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'signed_in',
     probes: (world) => postProbes(world, 'POST', world.a.membersPostId, '/restore'),
   },
+  'GET /v1/creators/:creatorId/posts/:postId/media/:mediaId/position': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Where A's fan stopped in A's audio for members.
+    probes: (world) => positionProbes(world, 'GET'),
+  },
+  'HEAD /v1/creators/:creatorId/posts/:postId/media/:mediaId/position': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => positionProbes(world, 'HEAD'),
+  },
+  'PUT /v1/creators/:creatorId/posts/:postId/media/:mediaId/position': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Saving a spot in A's audio for members, which would show its length.
+    probes: (world) => positionProbes(world, 'PUT', { positionMs: 1_000 }),
+  },
   'PUT /v1/creators/:creatorId/posts/:postId/vote': {
     tenancy: 'creator',
     auth: 'signed_in',
@@ -1020,6 +1037,44 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
         payload: { email: false },
       })),
   },
+  'GET /v1/me/library': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // The library of whoever asks: never A's fan's memberships or spots.
+    probes: () => [{ method: 'GET', url: '/v1/me/library' }],
+  },
+  'HEAD /v1/me/library': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/me/library' }],
+  },
+  'GET /v1/me/exports': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'GET', url: '/v1/me/exports' }],
+  },
+  'HEAD /v1/me/exports': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/me/exports' }],
+  },
+  'POST /v1/me/exports': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // Asking for one's own export lists one's own, never A's fan's.
+    probes: () => [{ method: 'POST', url: '/v1/me/exports', payload: { locale: 'de-CH' } }],
+  },
+  'GET /v1/me/exports/:exportId/download': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // The archive of A's fan, by its id.
+    probes: (world) => [{ method: 'GET', url: `/v1/me/exports/${world.a.exportId}/download` }],
+  },
+  'HEAD /v1/me/exports/:exportId/download': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/me/exports/${world.a.exportId}/download` }],
+  },
   'GET /v1/me/notifications': {
     tenancy: 'self',
     auth: 'signed_in',
@@ -1272,6 +1327,19 @@ function postProbes(
   return [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
     method,
     url: `/v1/creators/${creatorId}/posts/${postId}${suffix}`,
+    ...(payload === undefined ? {} : { payload }),
+  }));
+}
+
+/** A's audio in A's post, addressed at A and at the outsider's own creator B. */
+function positionProbes(
+  world: World,
+  method: 'GET' | 'HEAD' | 'PUT',
+  payload?: object,
+): InjectOptions[] {
+  return [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+    method,
+    url: `/v1/creators/${creatorId}/posts/${world.a.audioPostId}/media/${world.a.audioMediaId}/position`,
     ...(payload === undefined ? {} : { payload }),
   }));
 }

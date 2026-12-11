@@ -48,6 +48,7 @@ const SCOPE_FIELD = {
   PostMailingRecipient: 'creatorId',
   NotificationPref: 'creatorId',
   MemberNote: 'creatorId',
+  PlaybackPosition: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -88,6 +89,7 @@ export const TENANT_DELEGATES = [
   'postMailingRecipient',
   'notificationPref',
   'memberNote',
+  'playbackPosition',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -125,6 +127,7 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   PostMailingRecipient: 'creator',
   NotificationPref: 'creator',
   MemberNote: 'creator',
+  PlaybackPosition: 'creator',
 };
 
 /**
@@ -348,6 +351,7 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     postMailingRecipient: restrict(client.postMailingRecipient),
     notificationPref: restrict(client.notificationPref),
     memberNote: restrict(client.memberNote),
+    playbackPosition: restrict(client.playbackPosition),
   };
 }
 

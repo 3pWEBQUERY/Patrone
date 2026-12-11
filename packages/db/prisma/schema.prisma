@@ -65,6 +65,8 @@ model User {
   reportsClosed     Report[]               @relation("ReportClosedBy")
   moderationActions ModerationAction[]
   systemMessages    SystemMessage[]
+  playbackPositions PlaybackPosition[]
+  dataExports       DataExport[]
 
   @@map("users")
 }
@@ -234,6 +236,7 @@ model Creator {
   memberNotes          MemberNote[]
   reports              Report[]
   moderationActions    ModerationAction[]
+  playbackPositions    PlaybackPosition[]
 
   @@map("creators")
 }
@@ -1095,7 +1098,10 @@ model PostMedia {
   post    Post    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
   media   Media   @relation(fields: [mediaId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
 
+  playbackPositions PlaybackPosition[]
+
   @@id([postId, mediaId])
+  @@unique([postId, mediaId, creatorId])
   @@unique([postId, position])
   @@unique([mediaId])
   @@index([creatorId])
@@ -1527,4 +1533,66 @@ model SystemMessage {
   @@index([startsAt])
   @@index([createdByUserId])
   @@map("system_messages")
+}
+
+// ── Fan area (PRD F-4, F-7; F-50) ──────────────────────────────────────
+
+/// Where a fan stopped in an audio or video of a post (F-4), one row per fan
+/// and upload. The fan's own data: shown only to them, and only while the
+/// access check still lets them hear it. Gone with the upload or the post.
+model PlaybackPosition {
+  userId     String   @map("user_id") @db.Uuid
+  creatorId  String   @map("creator_id") @db.Uuid
+  postId     String   @map("post_id") @db.Uuid
+  mediaId    String   @map("media_id") @db.Uuid
+  /// Whole milliseconds from the start, up to a day (check constraint).
+  positionMs Int      @map("position_ms")
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator   Creator   @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  postMedia PostMedia @relation(fields: [postId, mediaId, creatorId], references: [postId, mediaId, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([userId, mediaId])
+  @@index([userId, updatedAt(sort: Desc)])
+  @@index([creatorId])
+  @@index([postId, mediaId, creatorId])
+  @@map("playback_positions")
+}
+
+/// queued → running → ready → expired, or running → failed once the worker
+/// gives up; while it tries again, the export stays running (F-50).
+enum DataExportStatus {
+  queued
+  running
+  ready
+  failed
+  expired
+
+  @@map("data_export_status")
+}
+
+/// A person's export of their own data (PRD F-7, section 12). The archive
+/// lies in the bucket at exports/<user>/<export>.zip until it expires.
+/// At most one is queued or running per person (partial unique index).
+model DataExport {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  userId      String           @map("user_id") @db.Uuid
+  status      DataExportStatus @default(queued)
+  /// Language of the notes in the archive and of the e-mail: de-CH or en.
+  locale      String
+  requestedAt DateTime         @default(now()) @map("requested_at") @db.Timestamptz(3)
+  /// Set while and after the worker writes it (check constraint).
+  startedAt   DateTime?        @map("started_at") @db.Timestamptz(3)
+  /// When it became ready or failed (check constraint).
+  finishedAt  DateTime?        @map("finished_at") @db.Timestamptz(3)
+  /// Set exactly for ready and expired archives (check constraint).
+  expiresAt   DateTime?        @map("expires_at") @db.Timestamptz(3)
+  byteSize    Int?             @map("byte_size")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId, requestedAt(sort: Desc)])
+  @@index([status, expiresAt])
+  @@map("data_exports")
 }

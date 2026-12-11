@@ -215,6 +215,18 @@ describe('aera-cron', () => {
     });
   });
 
+  it('deletes data exports after the configured days', async () => {
+    const { deps, log } = harness({
+      env: { ...harness().deps.env, DATA_EXPORT_KEEP_DAYS: '3' },
+    });
+    expect(await runCli(['data-exports'], deps)).toBe(EXIT.ok);
+    expect(log[1]).toMatchObject({
+      msg: 'job finished',
+      job: 'data-exports',
+      result: { keepDays: 3, expired: 0, leftovers: 0 },
+    });
+  });
+
   it('removes old sign-in links and sessions after the configured days', async () => {
     const { deps, log } = harness({
       env: { ...process.env, DATABASE_URL: testDb.url, SIGN_IN_RECORD_RETENTION_DAYS: '3' },

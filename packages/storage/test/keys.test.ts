@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { contentDisposition } from '../src/content-disposition.js';
-import { mediaKey, StorageKeyError, trashedMediaOf, trashKey, uploadKey } from '../src/keys.js';
+import {
+  exportKey,
+  exportOf,
+  mediaKey,
+  StorageKeyError,
+  trashedMediaOf,
+  trashKey,
+  uploadKey,
+} from '../src/keys.js';
 
 const creator = '0193b4c6-1d2e-7f00-8a00-000000000001';
 const media = '0193b4c6-1d2e-7f00-8a00-000000000002';
@@ -41,6 +49,23 @@ describe('object keys', () => {
       `trash/creators/${'-'.repeat(36)}/media/${media}/original`,
     ]) {
       expect(trashedMediaOf(other), other).toBeNull();
+    }
+  });
+
+  it('keep a person’s data export under their id, and read it back (F-50)', () => {
+    expect(exportKey(creator, media)).toBe(`exports/${creator}/${media}.zip`);
+    expect(exportOf(exportKey(creator, media))).toEqual({ userId: creator, exportId: media });
+    for (const bad of ['../etc', '', creator.toUpperCase()]) {
+      expect(() => exportKey(bad, media)).toThrow(StorageKeyError);
+      expect(() => exportKey(creator, bad)).toThrow(StorageKeyError);
+    }
+    for (const other of [
+      `exports/${creator}/${media}`,
+      `exports/${creator}/${media}.zip/x`,
+      `exports/${'-'.repeat(36)}/${media}.zip`,
+      uploadKey(creator, media),
+    ]) {
+      expect(exportOf(other), other).toBeNull();
     }
   });
 });

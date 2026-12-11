@@ -3,6 +3,7 @@ import { Display } from '@aera/ui';
 import { getTranslations } from 'next-intl/server';
 import { getFactors, getSessions, requireSession } from '../../../auth/server';
 import { SecurityPanel } from '../../../components/account/SecurityPanel';
+import { AccountNav } from '../../../components/account/AccountNav';
 import { AuthShell } from '../../../components/auth/AuthShell';
 import styles from '../../../components/auth/auth.module.css';
 
@@ -23,7 +24,7 @@ export default async function SecurityPage() {
     getTranslations('account'),
   ]);
   return (
-    <AuthShell surface="desk">
+    <AuthShell surface="desk" nav={<AccountNav current="security" />}>
       <Display second={t('titleSecond')}>{t('title')}</Display>
       <p className={styles.lede}>
         {t.rich('signedInAs', { email: session.user.email, b: (chunks) => <b>{chunks}</b> })}

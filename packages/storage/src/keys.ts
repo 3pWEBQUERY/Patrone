@@ -9,6 +9,8 @@
  *   variants made from them. Only these get download links.
  * - `trash/creators/…`: deleted files for the retention period (PRD
  *   section 12, the bucket has no versioning).
+ * - `exports/<user>/<export>.zip`: a person's export of their own data
+ *   (F-7, F-50), until it expires.
  *
  * Keys contain only ids and fixed names, never a file name from a user.
  */
@@ -19,6 +21,7 @@ const VARIANT = /^[a-z0-9][a-z0-9-]{0,31}$/;
 export const UPLOADS_PREFIX = 'uploads/';
 export const MEDIA_PREFIX = 'creators/';
 export const TRASH_PREFIX = 'trash/';
+export const EXPORTS_PREFIX = 'exports/';
 
 export class StorageKeyError extends RangeError {
   constructor(message: string) {
@@ -58,4 +61,19 @@ export function trashedMediaOf(key: string): { creatorId: string; mediaId: strin
   if (match === null) return null;
   const [, creatorId = '', mediaId = ''] = match;
   return UUID.test(creatorId) && UUID.test(mediaId) ? { creatorId, mediaId } : null;
+}
+
+/** The archive of a person's data export (F-50). */
+export function exportKey(userId: string, exportId: string): string {
+  return `${EXPORTS_PREFIX}${uuid(userId, 'userId')}/${uuid(exportId, 'exportId')}.zip`;
+}
+
+const EXPORT_ARCHIVE = /^exports\/([0-9a-f-]{36})\/([0-9a-f-]{36})\.zip$/;
+
+/** The export an archive belongs to, or null for any other key. */
+export function exportOf(key: string): { userId: string; exportId: string } | null {
+  const match = EXPORT_ARCHIVE.exec(key);
+  if (match === null) return null;
+  const [, userId = '', exportId = ''] = match;
+  return UUID.test(userId) && UUID.test(exportId) ? { userId, exportId } : null;
 }

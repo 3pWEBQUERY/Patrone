@@ -15,6 +15,7 @@ export {
   type SecondFactors,
   type SessionSummary,
   type SignInMethod,
+  type SignInRecords,
   type StoredPasskey,
   type StoredTotp,
 } from './accounts.js';
@@ -87,6 +88,8 @@ export {
   type Onboarding,
   type OnboardingEventInput,
   type OnboardingFunnel,
+  type OwnCreator,
+  type AskedConsent,
   type PersonalDetails,
 } from './onboarding.js';
 export {
@@ -132,7 +135,20 @@ export {
   type RemainingTiers,
   type ScheduledRun,
 } from './posts.js';
-export { createFans, type Fans } from './fans.js';
+export { createFans, type Fans, type HeldEntitlement } from './fans.js';
+export {
+  createPlayback,
+  type Playback,
+  type PositionCursor,
+  type RecentPosition,
+} from './playback.js';
+export {
+  createDataExports,
+  type DataExportRow,
+  type DataExports,
+  type ExportLocale,
+} from './exports.js';
+export { createPrivacy, type PersonalData, type Privacy } from './privacy.js';
 export {
   createMembers,
   type Member,

@@ -77,6 +77,7 @@ jobs:
           node --env-file=.env apps/cron/dist/main.js trash
           node --env-file=.env apps/cron/dist/main.js sign-in-records
           node --env-file=.env apps/cron/dist/main.js uploads
+          node --env-file=.env apps/cron/dist/main.js data-exports
           node --env-file=.env apps/worker/dist/main.js > /tmp/worker.log 2>&1 &
           worker=$!
           for attempt in $(seq 1 30); do

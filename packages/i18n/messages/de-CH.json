@@ -1009,10 +1009,14 @@
       "secondFactor": "Für Exporte brauchst du einen zweiten Faktor. Richte einen Passkey oder eine Authenticator-App ein.",
       "secondFactorAction": "Zweiten Faktor einrichten",
       "account": "Konto",
+      "library": "Bibliothek",
+      "libraryText": "Was du auf anderen Seiten hast, und wo du weiterhörst.",
       "security": "Sicherheit",
       "securityText": "Anmeldung, Passkeys und Authenticator-App.",
       "notifications": "Benachrichtigungen",
       "notificationsText": "Von welchen Seiten du neue Beiträge per E-Mail bekommst.",
+      "myData": "Deine Daten",
+      "myDataText": "Eine Kopie deiner Daten bei Aera herunterladen.",
       "open": "Öffnen",
       "later": "Kommt später",
       "team": "Team mit Rollen",
@@ -1084,6 +1088,16 @@
       },
       "reason": "Begründung der Moderation",
       "footer": "Diese E-Mail kommt von Aera, weil die Moderation über dein Konto oder deine Inhalte entschieden hat."
+    },
+    "dataExportReady": {
+      "subject": "Deine Daten sind bereit",
+      "preview": "Du kannst sie bis zum {date} herunterladen.",
+      "greeting": "Hallo",
+      "body": "Der Export deiner Daten bei Aera ist fertig. Du kannst ihn bis zum {date} unter «Daten» in deinem Konto herunterladen. Danach löschen wir ihn.",
+      "button": "Export herunterladen",
+      "signIn": "Zum Herunterladen meldest du dich an. Ohne Anmeldung kommt niemand an deine Daten.",
+      "notYou": "Hast du keinen Export angefordert? Dann melde dich an und prüfe unter «Sicherheit», welche Geräte angemeldet sind.",
+      "footer": "Du bekommst diese E-Mail, weil mit deinem Konto bei Aera ein Export deiner Daten angefordert wurde."
     }
   },
   "auth": {
@@ -1328,6 +1342,64 @@
       "brokenTitle": "Dieser Link",
       "brokenSecond": "gilt nicht.",
       "broken": "Vielleicht wurde er nicht ganz kopiert. Melde dich an und wähle unter «Benachrichtigungen», welche E-Mails du bekommst."
+    }
+  },
+  "fanArea": {
+    "nav": {
+      "label": "Dein Bereich",
+      "library": "Bibliothek",
+      "notifications": "Benachrichtigungen",
+      "security": "Sicherheit",
+      "data": "Daten"
+    },
+    "pageLink": "Deine Bibliothek",
+    "library": {
+      "pageTitle": "Bibliothek",
+      "title": "Deine Bibliothek",
+      "titleSecond": "an einem Ort.",
+      "lede": "Deine Mitgliedschaften, gekauften Beiträge und Produkte, nach Seite geordnet.",
+      "emptyTitle": "Noch nichts in deiner Bibliothek",
+      "emptyText": "Wirst du auf einer Seite Mitglied oder kaufst du etwas, findest du es hier wieder.",
+      "resumeTitle": "Weiterhören",
+      "resumeSub": "Audio und Video, das du nicht zu Ende gehört hast. Es beginnt dort, wo du aufgehört hast.",
+      "resumeAt": "Bei {at}",
+      "resumeOf": "{at} von {length}",
+      "openPage": "Seite öffnen",
+      "memberships": "Mitgliedschaft",
+      "since": "Seit {date}",
+      "sinceUntil": "Seit {since}, endet am {until}",
+      "posts": "Gekaufte Beiträge",
+      "products": "Gekaufte Produkte",
+      "bought": "Gekauft am {date}"
+    },
+    "data": {
+      "pageTitle": "Daten",
+      "title": "Deine Daten",
+      "titleSecond": "zum Mitnehmen.",
+      "lede": "Lade eine Kopie der Daten herunter, die Aera über dich speichert.",
+      "cardTitle": "Datenexport",
+      "cardSub": "Ein ZIP-Archiv mit einer JSON-Datei je Bereich und einer Erklärung. Sobald es bereit ist, bekommst du eine E-Mail. Danach liegt es {days, plural, one {einen Tag} other {# Tage}} hier zum Herunterladen.",
+      "request": "Export anfordern",
+      "pending": "Wir stellen deinen Export zusammen …",
+      "requested": "Export angefordert. Du bekommst eine E-Mail, sobald er bereit ist.",
+      "underWay": "Ein Export ist schon unterwegs. Du bekommst eine E-Mail, sobald er bereit ist.",
+      "listTitle": "Deine Exporte",
+      "empty": "Du hast noch keinen Export angefordert.",
+      "requestedAt": "Angefordert am {date}",
+      "status": {
+        "queued": "Wartet",
+        "running": "Wird erstellt",
+        "ready": "Bereit",
+        "failed": "Fehlgeschlagen",
+        "expired": "Gelöscht"
+      },
+      "until": "Herunterladen bis {date}",
+      "untilSize": "Herunterladen bis {date} · {size}",
+      "failedText": "Das hat nicht geklappt. Fordere einen neuen Export an.",
+      "expiredText": "Nach {days, plural, one {einem Tag} other {# Tagen}} gelöscht.",
+      "download": "Herunterladen",
+      "downloadLabel": "Export vom {date} herunterladen",
+      "studio": "Hast du eine Seite? Ihre Beiträge und Mitglieder lädst du im Studio unter «Einstellungen» herunter."
     }
   },
   "admin": {
@@ -1627,5 +1699,30 @@
       "editBlocked": "Die Moderation hat das gesperrt. Du kannst es nur noch löschen."
     },
     "band": "Mitteilung von Aera"
+  },
+  "dataExport": {
+    "readme": {
+      "title": "Deine Daten bei Aera",
+      "made": "Erstellt am {date} für {email}.",
+      "intro": "Dieses Archiv enthält, was Aera über dich gespeichert hat, je Bereich eine JSON-Datei:",
+      "parts": {
+        "account": "Konto: E-Mail-Adresse, Sprache, Geburtsdatum, Einwilligung in die Messung, Sperren.",
+        "sign-in": "Anmeldung: Geräte und Sitzungen, Passkeys, Authenticator-App, verknüpfte Apple- und Google-Konten, Anmeldelinks. Ohne Schlüssel und Geheimnisse.",
+        "teams": "Seiten, in deren Team du bist, mit deiner Rolle.",
+        "pages": "Seiten, die du eröffnet hast, mit dem Onboarding und den Zustimmungen erziehungsberechtigter Personen.",
+        "entitlements": "Mitgliedschaften, Käufe und Zugänge, auch beendete.",
+        "polls": "Deine Stimmen in Umfragen.",
+        "emails": "Beitrags-E-Mails, die du bekommen hast.",
+        "notifications": "Deine Einstellungen für E-Mails je Seite.",
+        "reports": "Deine Meldungen an die Moderation.",
+        "moderation": "Sperren und Freigaben deines Kontos und deiner Inhalte, mit Begründung.",
+        "activity": "Was das Protokoll über deine eigenen Aktionen festhält.",
+        "uploads": "Angaben zu den Dateien, die du hochgeladen hast. Die Dateien selbst sind nicht im Archiv.",
+        "playback": "Wo du in Audios und Videos stehen geblieben bist.",
+        "exports": "Deine bisherigen Exporte."
+      },
+      "times": "Zeiten stehen in UTC (ISO 8601). Titel von Beiträgen stehen nur dort, wo du die Beiträge noch sehen darfst.",
+      "notIncluded": "Nicht enthalten: Notizen, die das Team einer Seite über dich führt, und wer in der Moderation entschieden hat."
+    }
   }
 }

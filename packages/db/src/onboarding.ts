@@ -94,6 +94,43 @@ export class AddressInUseError extends Error {
   }
 }
 
+/** A creator a person belongs to, with what was set when it was opened. */
+export interface OwnCreator {
+  readonly creatorId: string;
+  readonly role: 'owner';
+  /** When the person joined its team. */
+  readonly since: Date;
+  readonly address: string;
+  readonly pageName: string | null;
+  readonly types: readonly string[];
+  readonly areasOn: readonly string[];
+  readonly areasOff: readonly string[];
+  readonly currency: string;
+  readonly createdAt: Date;
+  /** Locked by the platform moderation (A-4). */
+  readonly lockedAt: Date | null;
+  readonly onboarding: {
+    readonly stepReached: string;
+    readonly firstOffer: string | null;
+    readonly patreonMovePlanned: boolean;
+    readonly startedAt: Date;
+    readonly completedAt: Date | null;
+  } | null;
+}
+
+/** A consent this person asked for as a creator under 18 (ON-9). */
+export interface AskedConsent {
+  readonly creatorId: string;
+  readonly guardianName: string;
+  readonly guardianEmail: string;
+  readonly status: 'requested' | 'given' | 'revoked';
+  readonly textVersion: string | null;
+  readonly requestedAt: Date;
+  readonly givenAt: Date | null;
+  readonly revokedAt: Date | null;
+  readonly replacedAt: Date | null;
+}
+
 export interface Onboarding {
   personalDetails(userId: string): Promise<PersonalDetails | null>;
   setBirthDate(userId: string, date: CalendarDate, change?: BirthDateChange): Promise<void>;
@@ -101,6 +138,12 @@ export interface Onboarding {
   setMeasurementConsent(userId: string, consent: MeasurementConsent | null): Promise<void>;
   /** The creators a user belongs to, with the role. */
   creatorsOf(userId: string): Promise<{ creatorId: string; role: 'owner' }[]>;
+  /**
+   * For the person's data export (F-7, F-50): the creators they belong to,
+   * as opened, and the consents they asked for. The content of a page is in
+   * the Studio's export.
+   */
+  ownCreatorsOf(userId: string): Promise<{ creators: OwnCreator[]; consents: AskedConsent[] }>;
   /**
    * The person who opened a creator, whose age decides what the page needs
    * before it goes live (consent and payouts under 18); null for none.
@@ -265,6 +308,83 @@ export function createOnboarding(client: PrismaClient): Onboarding {
         orderBy: { createdAt: 'asc' },
       });
       return rows;
+    },
+
+    async ownCreatorsOf(userId) {
+      const [teams, consents] = await Promise.all([
+        client.creatorMember.findMany({
+          where: { userId },
+          select: {
+            role: true,
+            createdAt: true,
+            creator: {
+              select: {
+                id: true,
+                slug: true,
+                types: true,
+                areasOn: true,
+                areasOff: true,
+                currency: true,
+                createdAt: true,
+                lockedAt: true,
+                page: { select: { name: true } },
+                onboarding: {
+                  select: {
+                    stepReached: true,
+                    firstOffer: true,
+                    patreonMovePlanned: true,
+                    createdAt: true,
+                    completedAt: true,
+                  },
+                },
+              },
+            },
+          },
+          orderBy: [{ createdAt: 'asc' }, { creatorId: 'asc' }],
+        }),
+        client.guardianConsent.findMany({
+          where: { userId },
+          select: {
+            creatorId: true,
+            guardianName: true,
+            guardianEmail: true,
+            status: true,
+            textVersion: true,
+            requestedAt: true,
+            givenAt: true,
+            revokedAt: true,
+            replacedAt: true,
+          },
+          orderBy: [{ requestedAt: 'asc' }, { id: 'asc' }],
+        }),
+      ]);
+      const creators = teams.map(({ role, createdAt, creator }): OwnCreator => {
+        const onboarding = creator.onboarding;
+        return {
+          creatorId: creator.id,
+          role,
+          since: createdAt,
+          address: creator.slug,
+          pageName: creator.page?.name ?? null,
+          types: creator.types,
+          areasOn: creator.areasOn,
+          areasOff: creator.areasOff,
+          currency: creator.currency,
+          createdAt: creator.createdAt,
+          lockedAt: creator.lockedAt,
+          onboarding:
+            onboarding === null
+              ? null
+              : {
+                  stepReached: onboarding.stepReached,
+                  firstOffer: onboarding.firstOffer,
+                  patreonMovePlanned: onboarding.patreonMovePlanned,
+                  startedAt: onboarding.createdAt,
+                  completedAt: onboarding.completedAt,
+                },
+        };
+      });
+      return { creators, consents };
     },
 
     async ownerOf(creatorId) {

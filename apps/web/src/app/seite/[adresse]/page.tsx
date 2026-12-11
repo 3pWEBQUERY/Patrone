@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { getSession } from '../../../auth/server';
 import { FanPage, MadeWith } from '../../../components/page/FanPage';
+import { LIBRARY_PATH } from '../../../components/library/model';
 import { pageUrl } from '../../../components/page/host';
 import { MY_AREA_PATH } from '../../../components/page/model';
 import { SIGN_IN_PATH } from '../../../auth/session';
@@ -55,10 +56,11 @@ export async function generateMetadata({ params }: PublicPageProps): Promise<Met
 }
 
 export default async function PublicPage({ params }: PublicPageProps) {
-  const [page, t, moderation, session] = await Promise.all([
+  const [page, t, moderation, fanArea, session] = await Promise.all([
     load((await params).adresse),
     getTranslations('page'),
     getTranslations('moderation'),
+    getTranslations('fanArea'),
     getSession(),
   ]);
   const platform = loadPlatformConfig();
@@ -91,10 +93,17 @@ export default async function PublicPage({ params }: PublicPageProps) {
             page={page}
             foot={
               <MadeWith home={platform.webOrigin}>
-                <ReportButton
-                  subject={{ type: 'page', id: page.creatorId, name: page.name }}
-                  label={moderation('reportPage')}
-                />
+                <span className={styles.footLinks}>
+                  {session.signedIn && (
+                    <a href={new URL(LIBRARY_PATH, platform.webOrigin).href}>
+                      {fanArea('pageLink')}
+                    </a>
+                  )}
+                  <ReportButton
+                    subject={{ type: 'page', id: page.creatorId, name: page.name }}
+                    label={moderation('reportPage')}
+                  />
+                </span>
               </MadeWith>
             }
             {...(session.signedIn ? { csrfToken: session.csrfToken } : {})}

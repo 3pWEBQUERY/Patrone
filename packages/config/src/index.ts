@@ -52,6 +52,8 @@ export const platformSchema = z.object({
   // PRD section 12: signed links are valid for at most 5 minutes.
   SIGNED_URL_TTL_SECONDS: positiveInt.max(300),
   TRASH_RETENTION_DAYS: positiveInt,
+  // F-50: a person's data export can be downloaded this many days.
+  DATA_EXPORT_KEEP_DAYS: positiveInt.max(90),
 });
 
 /** An empty variable counts as not set (as `SMTP_USER=` in .env). */
@@ -185,6 +187,8 @@ export interface PlatformConfig {
   paidMessage: { defaultPriceMinor: number; defaultDeadlineHours: number };
   signedUrlTtlSeconds: number;
   trashRetentionDays: number;
+  /** Days a data export can be downloaded before it is deleted (F-50). */
+  dataExportKeepDays: number;
 }
 
 export interface StorageConfig {
@@ -352,6 +356,7 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
     },
     signedUrlTtlSeconds: env.SIGNED_URL_TTL_SECONDS,
     trashRetentionDays: env.TRASH_RETENTION_DAYS,
+    dataExportKeepDays: env.DATA_EXPORT_KEEP_DAYS,
   };
 }
 

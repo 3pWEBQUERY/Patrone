@@ -59,6 +59,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-47 | Was eine Serie von einer Sammlung unterscheidet | Serien (I-5) in 10 | vor 12 | offen |
 | F-48 | Kurzlinks und Herkunftsmessung | Kurzlinks und UTM (W-3) in 11 | vor 19 | offen |
 | F-49 | Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter | Meldegründe, Widerspruch und Rückmeldung an Meldende in 14; sonst nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
+| F-50 | Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport | Weg nach der Anmeldung in den Fan-Bereich (15); sonst nichts (Vorschlag gebaut, einstellbar) | vor 19 | offen |
 
 ---
 
@@ -484,6 +485,23 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Nicht gebaut:** die Rückmeldung an Meldende (6).
   - **Zusätzlich, weder in der PRD noch im Vorschlag:** höchstens 10 Meldungen je Konto und Stunde (`REPORTS_PER_USER_PER_HOUR`), gegen Massenmeldungen. Einstellbar; passt der Wert?
 - **Blockiert:** Meldegründe, Erklärung beim Urheberrecht, Widerspruch und Rückmeldung an Meldende in Abschnitt 14. Gebraucht vor Abschnitt 29 (Start), weil die Pflichten der EU vor dem Start erfüllt sein müssen.
+- **Antwort:** offen
+
+### F-50 Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport
+- **Frage:** Wie kommen Fans in ihren Bereich, was zeigt die Bibliothek, wann gilt etwas als fertig gehört, und was steht im Datenexport?
+- **Hintergrund:**
+  - PRD F-4 verlangt eine Bibliothek «mit allen gekauften und abonnierten Inhalten, Fortsetzen an letzter Stelle», F-7 Datenexport und Kontolöschung im Konto, Abschnitt 12 Export und Löschung «innert 30 Tagen, im Konto selbst auslösbar». Keine Vorlage zeigt den Fan-Bereich (F-06).
+  - Heute führt jede Anmeldung ohne fertige Creator-Seite ins Onboarding, auch die eines Fans. Die Anmeldung weiss nicht, ob sie von «/start» (Creator werden) oder von «/anmelden» kam. Die Creator-Seiten haben keine Kopfleiste der Plattform.
+  - Wie lange ein Export liegen bleibt und was dazugehört, regelt weder PRD noch Vorlage. Notizen, die ein Creator in der Mitgliederliste über einen Fan schreibt (Abschnitt 12), sind Daten über den Fan, aber Arbeitsnotizen des Creators.
+- **Vorschlag:**
+  1. **Einstieg:** Wer sich über «/anmelden» anmeldet und keine Creator-Seite hat und kein Onboarding begonnen hat, landet in der Bibliothek. Wer über «/start» kommt, geht weiter ins Onboarding. Auf jeder Creator-Seite steht für Angemeldete unten «Deine Bibliothek». «Mein Bereich» und Studio führen über das Konto in den Fan-Bereich.
+  2. **Bibliothek:** je Creator, was gerade gilt: Mitgliedschaft mit Stufe, einzeln gekaufte Beiträge, gekaufte Produkte, mit Link auf die Seite. Beendete Mitgliedschaften zeigt die Bibliothek nicht; sie gehören zu «Mitgliedschaften» (Abschnitte 19 bis 22). Gesperrtes erscheint nicht.
+  3. **Fortsetzen:** Audio und Video in Beiträgen merken sich die Stelle, alle 10 Sekunden beim Abspielen und beim Anhalten. Fertig ist, was in den letzten 5 % oder den letzten 10 Sekunden steht; es beginnt wieder von vorn. «Weiterhören» zeigt die letzten 10 nicht fertigen.
+  4. **Datenexport:** ein ZIP-Archiv mit einer JSON-Datei je Bereich und einer Erklärung: Konto, Anmeldewege und Geräte, Rollen in Teams, eigene Creator-Seiten mit Onboarding und Zustimmung, Zugriffsrechte, Abstimmungen, erhaltene Beitrags-E-Mails, Benachrichtigungen, Meldungen, Entscheide der Moderation zum eigenen Konto und Inhalt, eigene Handlungen im Protokoll, Uploads (nur Angaben, keine Dateien), Stellen zum Fortsetzen, frühere Exporte. Inhalte und Mitglieder einer Seite stehen im Export des Studios (Abschnitt 12). Nicht dabei sind die Notizen von Creatorn über den Fan. Es läuft höchstens ein Export gleichzeitig; ist er fertig, kommt eine E-Mail, und das Archiv liegt 7 Tage unter «Daten» zum Herunterladen, danach wird es gelöscht.
+- **Bis zur Antwort:**
+  - **Gebaut nach Vorschlag (einstellbar):** 2, 3 und 4.
+  - **Gebaut ohne den offenen Teil:** zu 1 die Navigation des Fan-Bereichs, «Deine Bibliothek» auf den Creator-Seiten und der Weg aus «Mein Bereich» und dem Studio. Die Anmeldung führt weiter wie bisher.
+- **Blockiert:** nur der Weg nach der Anmeldung (1). Gebraucht vor Abschnitt 19, wenn Fans kaufen.
 - **Antwort:** offen
 
 ## Zugänge und Dienste

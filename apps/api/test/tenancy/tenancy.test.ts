@@ -62,11 +62,15 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(42);
-    expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
+    expect(world.markers).toHaveLength(47);
+    expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.collectionPost.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.postTag.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
-    expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
+    expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(4);
+    expect(await client.playbackPosition.count({ where: { creatorId: world.a.creatorId } })).toBe(
+      1,
+    );
+    expect(await client.dataExport.count({ where: { userId: world.a.fanId } })).toBe(1);
     expect(await client.product.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.ledgerEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.entitlement.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
@@ -100,6 +104,7 @@ describe('tenant matrix (criterion 15)', () => {
       select: { status: true, deletedAt: true },
     });
     expect(files).toEqual([
+      { status: 'ready', deletedAt: null },
       { status: 'ready', deletedAt: null },
       { status: 'ready', deletedAt: null },
       { status: 'ready', deletedAt: null },
@@ -165,6 +170,13 @@ describe('tenant matrix (criterion 15)', () => {
     });
     expect(posts).toEqual([
       {
+        id: world.a.audioPostId,
+        title: world.a.audioPostTitle,
+        status: 'published',
+        deletedAt: null,
+        lockedBody: '',
+      },
+      {
         id: world.a.pollPostId,
         title: world.a.pollTitle,
         status: 'published',
@@ -184,13 +196,32 @@ describe('tenant matrix (criterion 15)', () => {
       select: { postId: true, kind: true, supersededAt: true },
       orderBy: { kind: 'asc' },
     });
-    expect(rules).toEqual([
-      { postId: world.a.pollPostId, kind: 'public', supersededAt: null },
-      { postId: world.a.membersPostId, kind: 'members', supersededAt: null },
-    ]);
-    expect(await client.postMedia.findMany({ select: { postId: true, mediaId: true } })).toEqual([
-      { postId: world.a.membersPostId, mediaId: world.a.mediaId },
-    ]);
+    expect(rules).toHaveLength(3);
+    expect(rules).toEqual(
+      expect.arrayContaining([
+        { postId: world.a.pollPostId, kind: 'public', supersededAt: null },
+        { postId: world.a.membersPostId, kind: 'members', supersededAt: null },
+        { postId: world.a.audioPostId, kind: 'members', supersededAt: null },
+      ]),
+    );
+    const held = await client.postMedia.findMany({ select: { postId: true, mediaId: true } });
+    expect(held).toHaveLength(2);
+    expect(held).toEqual(
+      expect.arrayContaining([
+        { postId: world.a.membersPostId, mediaId: world.a.mediaId },
+        { postId: world.a.audioPostId, mediaId: world.a.audioMediaId },
+      ]),
+    );
+    // Where A's fan stopped, and their export, are as they were.
+    expect(
+      await client.playbackPosition.findMany({ select: { userId: true, positionMs: true } }),
+    ).toEqual([{ userId: world.a.fanId, positionMs: 123_000 }]);
+    expect(
+      await client.dataExport.findMany({
+        where: { userId: world.a.fanId },
+        select: { id: true, status: true },
+      }),
+    ).toEqual([{ id: world.a.exportId, status: 'ready' }]);
     expect(await client.pollVote.count()).toBe(1);
     expect(await client.price.count({ where: { postId: { not: null } } })).toBe(0);
     expect(await client.postDefaults.count()).toBe(0);

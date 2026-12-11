@@ -16,6 +16,7 @@ import {
   isUuid,
   type ContentRef,
   type Database,
+  type HeldEntitlement,
   type Member,
   type MemberCursor,
   type MemberSummary,
@@ -232,6 +233,17 @@ export interface AccessControl {
   ): Promise<ReadonlyMap<string, number>>;
   /** The creators the viewer is a fan of; none for anyone else. */
   fanOf(viewer: Viewer): Promise<readonly string[]>;
+  /**
+   * What the viewer holds now, for their library (F-4, F-50): their
+   * entitlements in force, the oldest first. Whether a post or product is
+   * still there to be seen, canAccessMany answers; none for anyone else.
+   */
+  holdingsOf(viewer: Viewer): Promise<readonly HeldEntitlement[]>;
+  /**
+   * Every entitlement the viewer ever held, ended and revoked ones too, for
+   * their own data export (F-7, F-50); none for anyone else.
+   */
+  entitlementsOf(viewer: Viewer): Promise<readonly HeldEntitlement[]>;
   /** The viewer's role in the creator's team; null for everyone else. */
   actsFor(viewer: Viewer, creatorId: string): Promise<CreatorRole | null>;
   /** The creators the viewer acts for, the oldest first; none for anyone else. */
@@ -721,6 +733,16 @@ export function createAccessControl({
     async fanOf(viewer) {
       if (viewer.kind !== 'user' || !isUuid(viewer.userId)) return [];
       return db.fans.creatorsOf(viewer.userId, now());
+    },
+
+    async holdingsOf(viewer) {
+      if (viewer.kind !== 'user' || !isUuid(viewer.userId)) return [];
+      return db.fans.inForce(viewer.userId, now());
+    },
+
+    async entitlementsOf(viewer) {
+      if (viewer.kind !== 'user' || !isUuid(viewer.userId)) return [];
+      return db.fans.everHeld(viewer.userId);
     },
 
     async actsFor(viewer, creatorId) {

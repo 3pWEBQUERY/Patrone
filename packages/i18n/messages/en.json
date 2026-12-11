@@ -1009,10 +1009,14 @@
       "secondFactor": "Exports need a second factor. Set up a passkey or an authenticator app.",
       "secondFactorAction": "Set up a second factor",
       "account": "Account",
+      "library": "Library",
+      "libraryText": "What you have on other pages, and where to keep listening.",
       "security": "Security",
       "securityText": "Sign-in, passkeys and authenticator app.",
       "notifications": "Notifications",
       "notificationsText": "Which pages send you new posts by email.",
+      "myData": "Your data",
+      "myDataText": "Download a copy of your data at Aera.",
       "open": "Open",
       "later": "Coming later",
       "team": "Team with roles",
@@ -1084,6 +1088,16 @@
       },
       "reason": "The moderation’s reason",
       "footer": "This email comes from Aera because the moderation decided about your account or your content."
+    },
+    "dataExportReady": {
+      "subject": "Your data is ready",
+      "preview": "You can download it until {date}.",
+      "greeting": "Hello",
+      "body": "The export of your data on Aera is ready. You can download it until {date} under “Data” in your account. After that, we delete it.",
+      "button": "Download export",
+      "signIn": "You sign in to download it. Nobody gets to your data without signing in.",
+      "notYou": "Didn’t ask for an export? Then sign in and check under “Security” which devices are signed in.",
+      "footer": "You get this email because an export of your data was requested with your Aera account."
     }
   },
   "auth": {
@@ -1328,6 +1342,64 @@
       "brokenTitle": "This link",
       "brokenSecond": "is not valid.",
       "broken": "Maybe it was not copied in full. Sign in and choose under «Notifications» which emails you get."
+    }
+  },
+  "fanArea": {
+    "nav": {
+      "label": "Your area",
+      "library": "Library",
+      "notifications": "Notifications",
+      "security": "Security",
+      "data": "Data"
+    },
+    "pageLink": "Your library",
+    "library": {
+      "pageTitle": "Library",
+      "title": "Your library",
+      "titleSecond": "all in one place.",
+      "lede": "Your memberships, bought posts and products, page by page.",
+      "emptyTitle": "Nothing in your library yet",
+      "emptyText": "Once you join a page or buy something, you'll find it here.",
+      "resumeTitle": "Keep listening",
+      "resumeSub": "Audio and video you haven't finished. It starts where you stopped.",
+      "resumeAt": "At {at}",
+      "resumeOf": "{at} of {length}",
+      "openPage": "Open page",
+      "memberships": "Membership",
+      "since": "Since {date}",
+      "sinceUntil": "Since {since}, ends on {until}",
+      "posts": "Bought posts",
+      "products": "Bought products",
+      "bought": "Bought on {date}"
+    },
+    "data": {
+      "pageTitle": "Data",
+      "title": "Your data",
+      "titleSecond": "to take with you.",
+      "lede": "Download a copy of the data Aera keeps about you.",
+      "cardTitle": "Data export",
+      "cardSub": "A ZIP archive with one JSON file per area and an explanation. We'll email you once it's ready. Then it stays here to download for {days, plural, one {one day} other {# days}}.",
+      "request": "Request export",
+      "pending": "We're putting your export together …",
+      "requested": "Export requested. We'll email you once it's ready.",
+      "underWay": "An export is already on its way. We'll email you once it's ready.",
+      "listTitle": "Your exports",
+      "empty": "You haven't requested an export yet.",
+      "requestedAt": "Requested on {date}",
+      "status": {
+        "queued": "Waiting",
+        "running": "Being made",
+        "ready": "Ready",
+        "failed": "Failed",
+        "expired": "Deleted"
+      },
+      "until": "Download until {date}",
+      "untilSize": "Download until {date} · {size}",
+      "failedText": "That didn't work. Request a new export.",
+      "expiredText": "Deleted after {days, plural, one {one day} other {# days}}.",
+      "download": "Download",
+      "downloadLabel": "Download the export of {date}",
+      "studio": "Have a page? Download its posts and members in the studio under “Settings”."
     }
   },
   "admin": {
@@ -1627,5 +1699,30 @@
       "editBlocked": "The moderation has locked this. You can only delete it."
     },
     "band": "Message from Aera"
+  },
+  "dataExport": {
+    "readme": {
+      "title": "Your data on Aera",
+      "made": "Made on {date} for {email}.",
+      "intro": "This archive holds what Aera has stored about you, one JSON file per area:",
+      "parts": {
+        "account": "Account: email address, language, date of birth, consent to the measurement, locks.",
+        "sign-in": "Sign-in: devices and sessions, passkeys, authenticator app, linked Apple and Google accounts, sign-in links. Without keys and secrets.",
+        "teams": "Pages whose team you are in, with your role.",
+        "pages": "Pages you opened, with the onboarding and the consents of people with parental responsibility.",
+        "entitlements": "Memberships, purchases and access, ended ones too.",
+        "polls": "Your votes in polls.",
+        "emails": "Post emails you received.",
+        "notifications": "Your email settings per page.",
+        "reports": "Your reports to the moderation.",
+        "moderation": "Locks and unlocks of your account and your content, with the reason.",
+        "activity": "What the log holds about your own actions.",
+        "uploads": "Details of the files you uploaded. The files themselves are not in the archive.",
+        "playback": "Where you stopped in audio and video.",
+        "exports": "Your earlier exports."
+      },
+      "times": "Times are in UTC (ISO 8601). Post titles appear only where you may still see the posts.",
+      "notIncluded": "Not included: notes a page’s team keeps about you, and who in the moderation decided."
+    }
   }
 }

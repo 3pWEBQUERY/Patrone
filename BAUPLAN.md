@@ -588,7 +588,20 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Die Löschung lässt das Kontobuch unverändert.
   - axe; Fotos.
 - **Hängt ab von:** 9; F-15.
-- **Stand:** offen
+- **Stand:** erledigt bis auf die Kontolöschung (F-15) am 11.12.2026, Bericht `docs/berichte/15-fan-bereich.md`.
+  - **Gebaut:**
+    - Bibliothek `/bibliothek` je Creator aus der einen Zugriffsprüfung: Mitgliedschaft mit Stufe, einzeln gekaufte Beiträge und Produkte, mit Links. Beendetes, Gesperrtes und Seiten, die man nicht findet, erscheinen nicht.
+    - Fortsetzen: Audio und Video in Beiträgen merken sich die Stelle (alle 10 Sekunden und beim Anhalten); fertig ab den letzten 5 % oder 10 Sekunden. «Weiterhören» zeigt die letzten 10 nicht fertigen.
+    - Datenexport `/konto/daten`: ZIP mit einer JSON-Datei je Bereich und Erklärung, geschrieben vom Worker, E-Mail wenn bereit, 7 Tage zum Herunterladen, danach gelöscht (Cron `data-exports`); höchstens einer gleichzeitig.
+    - Navigation des Fan-Bereichs über Bibliothek, Benachrichtigungen, Sicherheit und Daten; «Deine Bibliothek» in der Fusszeile jeder Creator-Seite; «Bibliothek» und «Deine Daten» im Studio unter «Einstellungen › Konto». Damit ist der Punkt aus Abschnitt 10 erledigt.
+  - **Neu dazugekommen:**
+    - Tabellen `playback_positions` und `data_exports`, eindeutiger Index auf `post_media`; Module `db.playback`, `db.exports`, `db.privacy`; `@aera/access` hat `holdingsOf` und `entitlementsOf`.
+    - Einstellung `DATA_EXPORT_KEEP_DAYS`; Speicherschlüssel `exports/<Person>/<Export>.zip`; E-Mail `data_export_ready`.
+    - Ein Link auf einen Beitrag (`#beitrag-<id>`) lädt in der Fan-Ansicht weitere Seiten nach, bis der Beitrag da ist (höchstens 20 Runden).
+  - **Anders als geplant:**
+    - Die Kontolöschung ist nicht gebaut; sie wartet auf F-15. Damit fehlt auch der Test «Die Löschung lässt das Kontobuch unverändert».
+    - Der Weg nach der Anmeldung in die Bibliothek (F-50, Teil 1) ist nicht gebaut; die Anmeldung führt weiter wie bisher.
+  - **Offen daraus:** F-15 (Kontolöschung); F-50 (Weg nach der Anmeldung, vor Abschnitt 19 nötig, und Bestätigung des übrigen Vorschlags).
 
 ### 16. Video mit adaptivem Streaming
 - **PRD:** I-6; M-4 (Ausschnitt).
