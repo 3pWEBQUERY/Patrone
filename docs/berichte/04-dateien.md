@@ -172,6 +172,7 @@
   - Die API hat in diesem Lauf keinen Fehler protokolliert.
 - **Build:** `pnpm build` war erfolgreich. Die gebauten Cron-Jobs `trash`, `uploads` und `sign-in-records` liefen mit Exit-Code 0, und der gebaute Worker startete und hielt sauber an. Das CI ruft `uploads` jetzt ebenfalls auf.
 - **Weitere Prüfungen:** Formatierung, Lint und Typen sind sauber. Die Ende-zu-Ende-Tests im Browser habe ich lokal nicht erneut laufen lassen, weil sich am Web nichts geändert hat. Das CI führt sie aus.
+- **CI:** Der Lauf zum Commit dieses Abschnitts hat alle Schritte bestanden: Formatierung, Lint, Typen, alle Tests mit Abdeckung, Build, die gebauten Dienste und Cron-Jobs sowie die Ende-zu-Ende-Tests in Chromium, Firefox und WebKit.
 
 ## Ansichten im Browser (390 und 1440 px)
 
