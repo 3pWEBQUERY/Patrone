@@ -102,7 +102,7 @@
 | E-Mail, Cron, ui | 8, 17, 62 | alle bestanden |
 | Übrige (Worker, storage, media, Konfiguration, i18n) | 49, 29, 6, 22, 11 | alle bestanden |
 | **Summe** | **699** | **alle bestanden** |
-| Ende-zu-Ende (Chromium, 390 und 1440 px) | 56, davon 8 Onboarding (4 Fälle an beiden Breiten) | alle bestanden |
+| Ende-zu-Ende (Chromium, 390 und 1440 px) | 58, davon 10 Onboarding (5 Fälle an beiden Breiten) | alle bestanden |
 
 - **Abdeckung** (Grenze 90 % in jedem Paket mit Abdeckungsprüfung):
 
@@ -142,7 +142,11 @@
 - **Weitere Prüfungen:**
   - Formatierung, Lint und Typen sind sauber.
   - `pnpm build` war erfolgreich, mit den neuen Routen `/start/[schritt]` und `/zustimmung`.
-  - Die Ende-zu-Ende-Tests liefen zuletzt komplett durch (56 bestanden). Die Onboarding-Tests liefen zusätzlich viermal hintereinander an beiden Breiten (32 bestanden).
+  - Die Ende-zu-Ende-Tests liefen zuletzt komplett durch (58 bestanden). Die Onboarding-Tests liefen zusätzlich dreimal hintereinander an beiden Breiten (30 bestanden).
+- **CI, erster Lauf zum Commit `eec1c5c`: fehlgeschlagen.**
+  - Bestanden haben Formatierung, Lint, Typen, alle Unit-Tests mit Abdeckung und der Build. Bei den Ende-zu-Ende-Tests bestanden Chromium und Firefox alles.
+  - In WebKit scheiterte «Zustimmung unter 18» bei 390 px zweimal. «Fortsetzen auf einem zweiten Gerät» scheiterte bei 1440 und 390 px je einmal und bestand bei der Wiederholung.
+  - Ursache und Korrektur stehen unter «Unterwegs gefunden», Punkt 5. Das Ergebnis des nächsten Laufs trage ich nach.
 
 ## Ansichten im Browser (390 und 1440 px)
 
@@ -207,6 +211,10 @@ Keine davon greift einer offenen Frage vor; jede lässt sich ändern.
 2. **Zu viele Anmeldungen von einer Adresse:** Die API-Tests stiessen an die Grenze je IP-Adresse. Jede Testperson meldet sich jetzt von einer eigenen Adresse an.
 3. **Lint:** `!` an zehn Stellen in `domain`, drei in `db` und vier in den API-Tests sind durch geprüfte Zugriffe ersetzt.
 4. **axe meldete Kontrastfehler** in Texten, die gerade einblendeten. Die Hilfe wartet jetzt, bis alle Animationen fertig sind.
+5. **Eingaben vor der Hydrierung gingen in WebKit verloren** (im CI aufgefallen).
+   - **Was passiert:** Wer im Schritt 1 tippt, bevor die Skripte geladen sind, sieht den Namen im Feld. Der Schritt kannte ihn aber nicht, die Adresse blieb leer, und «ist frei» erschien nie. Chromium spielt solches Tippen offenbar an React nach, WebKit nicht. WebKit selbst kann ich hier nicht starten; der Schluss stützt sich auf das CI und den Test unten.
+   - **Korrektur:** Die Schritte Name, Zustimmung und Angebot übernehmen beim Start, was schon in ihren Feldern steht, wie das Anmeldeformular aus Abschnitt 3 (`useEarlyInput` in `steps/common.tsx`).
+   - **Test:** Ein neuer Ende-zu-Ende-Test hält die Skripte zurück, tippt Name und Geburtsdatum, gibt die Skripte frei und erwartet die freie Adresse. Vor der Korrektur scheiterte er auch in Chromium, danach besteht er.
 
 ## Offen
 

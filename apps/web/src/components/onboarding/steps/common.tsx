@@ -2,7 +2,7 @@
 
 import { Display, Icon } from '@aera/ui';
 import { useTranslations } from 'next-intl';
-import type { ReactNode } from 'react';
+import { useEffect, useEffectEvent, type ReactNode, type RefObject } from 'react';
 import styles from '../Onboarding.module.css';
 
 /** The large two-line title of a step; the flow focuses it when the step opens. */
@@ -50,4 +50,20 @@ export function SaveProblem({ code }: { code: string | null }) {
       {general(code)}
     </p>
   );
+}
+
+/** What was typed into a field before the page was ready, if it is not what the step holds. */
+export function typedEarly(field: RefObject<HTMLInputElement | null>, held: string): string | null {
+  const typed = field.current?.value;
+  return typed === undefined || typed === held ? null : typed;
+}
+
+/**
+ * Runs once the step is ready, to take over what was typed before: the
+ * browser shows it in the fields, but not every browser lets React replay
+ * the typing (WebKit does not), so the step would not know about it.
+ */
+export function useEarlyInput(takeOver: () => void) {
+  const run = useEffectEvent(takeOver);
+  useEffect(() => run(), []);
 }

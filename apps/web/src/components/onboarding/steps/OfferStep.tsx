@@ -17,7 +17,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { priceText, readPrice, tipAmountsText, type OfferDraft } from '../model';
 import type { StepContext } from '../OnboardingFlow';
 import styles from '../Onboarding.module.css';
-import { Dock, SaveProblem, StepTitle, useGeneralError } from './common';
+import { Dock, SaveProblem, StepTitle, typedEarly, useEarlyInput, useGeneralError } from './common';
 
 /** Typing in the name or price is saved once it rests this long. */
 const TYPING_SAVE_DELAY_MS = 600;
@@ -90,6 +90,19 @@ export function OfferStep({
     if (when === 'now') autosave('offer', body);
     else typingTimer.current = setTimeout(() => autosave('offer', body), TYPING_SAVE_DELAY_MS);
   }
+
+  useEarlyInput(() => {
+    const tierName = typedEarly(nameInput, offer.tierName);
+    const typedPrice = typedEarly(priceInput, offer.priceText);
+    if (tierName === null && typedPrice === null) return;
+    change(
+      {
+        ...(tierName === null ? {} : { tierName }),
+        ...(typedPrice === null ? {} : { priceText: typedPrice }),
+      },
+      'soon',
+    );
+  });
 
   function stepPrice(direction: 1 | -1) {
     const current = readPrice(offer.priceText);

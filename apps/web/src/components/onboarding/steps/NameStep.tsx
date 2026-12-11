@@ -20,7 +20,7 @@ import { callApi, type ApiResult } from '../../../auth/api';
 import type { NameDraft, TypedDate } from '../model';
 import type { StepContext } from '../OnboardingFlow';
 import styles from '../Onboarding.module.css';
-import { Dock, StepTitle, useGeneralError } from './common';
+import { Dock, StepTitle, typedEarly, useEarlyInput, useGeneralError } from './common';
 
 type AddressCheck =
   | { readonly kind: 'idle' }
@@ -181,6 +181,28 @@ export function NameStep({ state, drafts, setDrafts, submit, announce }: StepCon
   useEffect(() => {
     if (initialAddress.current !== '') void runCheck(initialAddress.current, { immediate: true });
   }, [runCheck]);
+
+  useEarlyInput(() => {
+    const name = typedEarly(nameRef, draft.name);
+    if (name !== null) onName(name);
+    // An address typed by hand wins over the one that follows the name.
+    const typedAddress = typedEarly(addressRef, draft.address);
+    if (typedAddress !== null) {
+      const clean = toAddress(typedAddress);
+      setAddress(clean, clean !== '');
+    }
+    const parts = { day: dayRef, month: monthRef, year: yearRef } as const;
+    const birthDate = { ...draft.birthDate };
+    let typedBirth = false;
+    for (const part of ['day', 'month', 'year'] as const) {
+      const typed = typedEarly(parts[part], draft.birthDate[part]);
+      if (typed !== null) {
+        birthDate[part] = typed.replace(/\D/g, '');
+        typedBirth = true;
+      }
+    }
+    if (typedBirth) update({ birthDate });
+  });
 
   function setAddress(value: string, edited?: boolean) {
     update(edited === undefined ? { address: value } : { address: value, addressEdited: edited });

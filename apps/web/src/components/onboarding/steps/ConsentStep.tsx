@@ -7,7 +7,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { EMAIL_PATTERN } from '../../../auth/session';
 import type { StepContext } from '../OnboardingFlow';
 import styles from '../Onboarding.module.css';
-import { Dock, StepTitle, useGeneralError } from './common';
+import { Dock, StepTitle, typedEarly, useEarlyInput, useGeneralError } from './common';
 
 type NameProblem = 'nameMissing';
 type EmailProblem = 'emailMissing' | 'emailInvalid' | 'emailOwn';
@@ -30,6 +30,13 @@ export function ConsentStep({ state, drafts, setDrafts, submit, back }: StepCont
 
   const update = (change: Partial<typeof draft>) =>
     setDrafts((previous) => ({ ...previous, consent: { ...previous.consent, ...change } }));
+
+  useEarlyInput(() => {
+    const guardianName = typedEarly(nameRef, draft.guardianName);
+    const guardianEmail = typedEarly(emailRef, draft.guardianEmail);
+    if (guardianName !== null) update({ guardianName });
+    if (guardianEmail !== null) update({ guardianEmail });
+  });
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

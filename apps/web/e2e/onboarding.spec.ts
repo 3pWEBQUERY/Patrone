@@ -130,6 +130,30 @@ test.describe('onboarding', () => {
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
   });
 
+  test('keeps a name typed before the page is ready', async ({ page }) => {
+    await signUp(page, 'early');
+    // Hold back the scripts, as on a slow phone: the name is typed into the
+    // server's page, and the step takes it over once it is ready.
+    let release = () => {};
+    const ready = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/_next/static/chunks/**', async (route) => {
+      await ready;
+      await route.continue();
+    });
+    await page.goto('/start/name', { waitUntil: 'commit' });
+    const name = freshName();
+    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.getByLabel('Tag').fill('07');
+    await page.getByLabel('Monat').fill('03');
+    await page.getByLabel('Jahr').fill('1990');
+    release();
+    await page.waitForLoadState('load');
+    await expect(page.getByText(/ist frei\.$/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('#stage').getByText(name)).toBeVisible();
+    await next(page);
+    await page.waitForURL(/\/start\/typ$/);
+  });
+
   test('picks up on another device where it stopped', async ({ page, browser }) => {
     const address = await signUp(page, 'resume');
     const name = freshName();
