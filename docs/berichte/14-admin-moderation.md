@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 14: Admin und Moderation
 
 **Datum:** 11.12.2026
-**Stand:** gebaut und lokal geprüft; CI folgt nach dem Push. Kein Haltepunkt. Offen bleiben die Teile von F-49, die eine Antwort brauchen, und die automatische Upload-Prüfung (F-20). Weiter mit Abschnitt 15.
+**Stand:** gebaut, lokal geprüft und in der CI grün (Lauf 48871752624 auf `ef743cf`), nach zwei fehlgeschlagenen Läufen. Kein Haltepunkt. Offen bleiben die Teile von F-49, die eine Antwort brauchen, und die automatische Upload-Prüfung (F-20). Weiter mit Abschnitt 15.
 
 Gebaut gegen PRD A-2, A-3, A-4 (Inhalt und Konto), A-5, A-7, A-9 und A-10 sowie Abnahmekriterium 13. Keine Vorlage zeigt den Admin-Bereich oder das Melden (F-06): Beides ist aus den Bauteilen und dem Aufbau des Studios abgeleitet. Die Einzelheiten der Moderation sind offen (F-49); gebaut ist der Vorschlag dort, soweit er nichts vorwegnimmt, und alles Einstellbare steht in der Konfiguration.
 
@@ -150,6 +150,12 @@ axe in der Fan-Ansicht mit Dialog «Melden», in Warteschlange, Meldung mit Prü
 - **Dritter Lauf:** 4 bestanden, 2 **fehlgeschlagen** (Segment «Erledigt» per Text); vierter Lauf des Meldeablaufs: 2 **fehlgeschlagen** (gleicher Titel aus zwei Läufen in der Warteschlange).
 - **Ganze Suite nach allen Korrekturen, 390 und 1440 px:** 118 von 118 bestanden (4,0 Minuten), darin «Moderation» 6 von 6.
 - **Fotos** (`pnpm --filter @aera/web report:photos admin --workers=1`), nach den letzten Korrekturen neu aufgenommen: 2 von 2 bestanden.
+
+**CI:**
+
+- **Lauf 48870444741 auf `1ea425c`: fehlgeschlagen.** Prettier beanstandete die Formatierung von `apps/api/src/routes/moderation.ts`; lokal war Prettier nur über die geänderten Pakete gelaufen. Behoben in `d5e4d8d`. Seither läuft vor jedem Commit `pnpm format:check` über das ganze Repository.
+- **Lauf 48870921988 auf `d5e4d8d`: fehlgeschlagen.** Der Worker-Test «fails on an answer that is neither clean nor found» scheiterte mit «socket has been ended by the other party»: clamd antwortete und schloss die Verbindung, bevor die ganze Datei geschickt war, und die Antwort ging verloren. Das betrifft auch den Betrieb, nicht nur den Test. Behoben in `ef743cf`: Ist eine Antwort da, wird sie gelesen; das Ergebnis bleibt ein Fehler mit neuem Versuch, nie «sauber». Dazu ein Test, in dem clamd 20 Mal hintereinander sofort antwortet und schliesst; vor der Korrektur scheiterte er lokal mit derselben Meldung.
+- **Lauf 48871752624 auf `ef743cf`: erfolgreich.** Job «Lint, types, tests» mit Formatierung, Lint, Typprüfung, Unit- und Integrationstests, Build, Start der gebauten Dienste und den Ende-zu-Ende-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px.
 
 ## Ansichten im Browser (390 und 1440 px)
 
