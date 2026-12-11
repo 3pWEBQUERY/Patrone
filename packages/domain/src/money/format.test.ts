@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { formatMoney } from './format.js';
-import { money } from './money.js';
+import { formatMoney } from './format';
+import { money } from './money';
 
 // Swiss grouping is an apostrophe; depending on the ICU version it is ' or ’.
 describe('formatMoney', () => {

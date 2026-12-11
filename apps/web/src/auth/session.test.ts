@@ -9,8 +9,8 @@ describe('the sign-in helpers', () => {
 
   it('send a pending second factor to its confirmation first', () => {
     expect(destinationAfterSignIn('pending')).toBe('/anmelden/bestaetigen');
-    expect(destinationAfterSignIn('confirmed')).toBe('/konto/sicherheit');
-    expect(destinationAfterSignIn('not_set_up')).toBe('/konto/sicherheit');
-    expect(destinationAfterSignIn('setup_required')).toBe('/konto/sicherheit');
+    expect(destinationAfterSignIn('confirmed')).toBe('/anmelden/weiter');
+    expect(destinationAfterSignIn('not_set_up')).toBe('/anmelden/weiter');
+    expect(destinationAfterSignIn('setup_required')).toBe('/anmelden/weiter');
   });
 });

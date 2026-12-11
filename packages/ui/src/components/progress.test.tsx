@@ -41,6 +41,12 @@ describe('segmentState', () => {
     expect(segmentState(3, 1, 3)).toBe('reachable');
     expect(segmentState(4, 1, 3)).toBe('open');
   });
+
+  it('marks segments as done between steps, e.g. on the consent after step 1', () => {
+    expect(segmentState(0, -1, 2, 0)).toBe('done');
+    expect(segmentState(1, -1, 2, 0)).toBe('reachable');
+    expect(segmentState(4, -1, 4, 4)).toBe('done');
+  });
 });
 
 describe('ProgressSegments', () => {

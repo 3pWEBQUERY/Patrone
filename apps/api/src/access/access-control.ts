@@ -69,6 +69,10 @@ export interface AccessControl {
   canAccessMedia(viewer: Viewer, file: MediaFileRef): Promise<AccessResult>;
   /** The viewer's role in the creator's team; null for everyone else. */
   actsFor(viewer: Viewer, creatorId: string): Promise<CreatorRole | null>;
+  /** The creators the viewer acts for, the oldest first; none for anyone else. */
+  creatorsOf(
+    viewer: Viewer,
+  ): Promise<readonly { readonly creatorId: string; readonly role: CreatorRole }[]>;
 }
 
 export interface AccessControlDeps {
@@ -190,6 +194,11 @@ export function createAccessControl({
     async actsFor(viewer, creatorId) {
       if (viewer.kind !== 'user' || !isUuid(viewer.userId) || !isUuid(creatorId)) return null;
       return roleIn(db.forCreator(creatorId), viewer.userId);
+    },
+
+    async creatorsOf(viewer) {
+      if (viewer.kind !== 'user' || !isUuid(viewer.userId)) return [];
+      return db.onboarding.creatorsOf(viewer.userId);
     },
   };
   return access;

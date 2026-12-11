@@ -11,6 +11,12 @@
 }
 .line {
   display: block;
+  overflow: hidden;
+  padding: 0 0.08em 0.12em;
+  margin: 0 -0.08em -0.12em;
+}
+.line > * {
+  display: block;
 }
 .display em {
   font-family: var(--serif);

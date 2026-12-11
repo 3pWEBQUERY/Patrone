@@ -10,12 +10,16 @@ import type { FastifyInstance, RouteOptions } from 'fastify';
  *   with another creator's ids and expects nothing.
  * - `self`: the caller's own account data.
  * - `platform`: platform staff only; every call is written to the audit log.
+ * - `link`: data of one creator that only a secret link opens, handed to one
+ *   person by e-mail (the consent of a person with parental responsibility).
+ *   The matrix sends links that do not exist and expects nothing.
  */
 export type RouteTenancy =
   | { readonly kind: 'none'; readonly reason: string }
   | { readonly kind: 'creator' }
   | { readonly kind: 'self' }
-  | { readonly kind: 'platform' };
+  | { readonly kind: 'platform' }
+  | { readonly kind: 'link'; readonly reason: string };
 
 /**
  * Every route also declares which sign-in it needs (src/auth/session.ts):
@@ -86,7 +90,10 @@ export function requireRouteDeclarations(app: FastifyInstance): void {
   app.addHook('onRoute', (route) => {
     const name = methods(route).join(',');
     const tenancy = route.config?.tenancy;
-    if (tenancy === undefined || (tenancy.kind === 'none' && tenancy.reason.trim() === '')) {
+    if (
+      tenancy === undefined ||
+      ((tenancy.kind === 'none' || tenancy.kind === 'link') && tenancy.reason.trim() === '')
+    ) {
       throw new MissingTenancyError(name, route.url);
     }
     const auth = route.config?.auth;

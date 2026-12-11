@@ -9,6 +9,9 @@ export const DB_RULE_CODES = {
   entitlementChange: 'AE005',
   signInRecord: 'AE006',
   mediaChange: 'AE007',
+  pageMedia: 'AE008',
+  priceChange: 'AE009',
+  guardianConsentChange: 'AE010',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;

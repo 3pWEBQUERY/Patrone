@@ -8,6 +8,15 @@ import { authenticatorApp } from './support/totp';
 // handles clicks and input (not the browser's plain form submission).
 const SECURITY = /\/konto\/sicherheit$/;
 const SIGN_IN = /\/anmelden$/;
+// Every sign-in leads to where the onboarding stands; for a new account, step 1.
+const ONBOARDING = /\/start\/name$/;
+
+/** After signing in: the onboarding, then on to the account page. */
+async function toSecurity(page: Page): Promise<void> {
+  await page.waitForURL(ONBOARDING);
+  await page.goto('/konto/sicherheit');
+  await page.waitForURL(SECURITY);
+}
 
 /** Asks for a link on the page that is open (/start or /anmelden). */
 async function requestLink(page: Page, address: string): Promise<void> {
@@ -22,7 +31,7 @@ async function signUp(page: Page, label: string): Promise<string> {
   await page.goto('/start');
   await requestLink(page, address);
   await page.goto(await signInLink(address));
-  await page.waitForURL(SECURITY);
+  await toSecurity(page);
   return address;
 }
 
@@ -32,7 +41,7 @@ async function signInElsewhere(browser: Browser, address: string, count: number)
   await other.goto('/anmelden');
   await requestLink(other, address);
   await other.goto(await signInLink(address, count));
-  await other.waitForURL(SECURITY);
+  await toSecurity(other);
   return other;
 }
 
@@ -60,7 +69,7 @@ test.describe('sign-in', () => {
     await expectNoBlockingFindings(page);
 
     await page.goto(await signInLink(address));
-    await page.waitForURL(SECURITY);
+    await toSecurity(page);
     await expect(page.getByText(`Angemeldet als ${address}`)).toBeVisible();
     await expect(
       page.getByText('Richte einen Passkey oder eine Authenticator-App ein.'),
@@ -134,7 +143,7 @@ test.describe('sign-in', () => {
 
     await signOut(page);
     await page.getByRole('button', { name: 'Mit Passkey anmelden' }).click();
-    await page.waitForURL(SECURITY);
+    await toSecurity(page);
     await expect(sessions(page)).toContainText('mit Passkey');
 
     await page.getByRole('button', { name: 'Passkey 1 entfernen' }).click();
@@ -179,7 +188,7 @@ test.describe('sign-in', () => {
     // A code is accepted once: the next time step's code is new and still valid.
     await code.fill(app.codeAt(setUpAt + 30_000));
     await page.getByRole('button', { name: 'Code bestätigen' }).click();
-    await page.waitForURL(SECURITY);
+    await toSecurity(page);
   });
 
   test('signs in with Google', async ({ page }) => {
@@ -193,7 +202,7 @@ test.describe('sign-in', () => {
     await page.getByRole('button', { name: 'Sign-in' }).click();
     await page.getByRole('button', { name: 'Continue' }).click();
 
-    await page.waitForURL(SECURITY);
+    await toSecurity(page);
     await expect(page.getByText(`Angemeldet als ${address}`)).toBeVisible();
     await expect(sessions(page)).toContainText('mit Google');
   });

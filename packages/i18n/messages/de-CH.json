@@ -19,7 +19,11 @@
     "progress": {
       "nav": "Fortschritt",
       "stepOf": "Schritt {step} von {total}",
-      "segment": "Schritt {step}: {label}{state, select, current {, aktuell} done {, erledigt} open {, noch offen} other {}}"
+      "segment": "Schritt {step}: {label}{state, select, current {, aktuell} done {, erledigt} open {, noch offen} other {}}",
+      "interim": "Zwischenschritt",
+      "consent": "Zustimmung",
+      "done": "Geschafft",
+      "doneName": "Entwurf angelegt"
     },
     "steps": {
       "name": "Name und Adresse",
@@ -39,7 +43,30 @@
         "ink": "Tinte"
       },
       "customColor": "Eigene Farbe wählen",
-      "customColorName": "Eigene Farbe {hex}"
+      "customColorName": "Eigene Farbe {hex}",
+      "title": "Wie soll sie",
+      "titleSecond": "aussehen?",
+      "lede": "Ein Profilbild, ein Titelbild und eine Farbe. Die Bilder kannst du auch später hochladen.",
+      "avatar": "Profilbild",
+      "cover": "Titelbild",
+      "avatarHint": "Quadratisch. JPG, PNG oder WebP.",
+      "coverHint": "Querformat. JPG, PNG oder WebP.",
+      "choose": "Bild wählen",
+      "replace": "Ersetzen",
+      "remove": "Entfernen",
+      "chooseAvatar": "Profilbild wählen",
+      "chooseCover": "Titelbild wählen",
+      "removeAvatar": "Profilbild entfernen",
+      "removeCover": "Titelbild entfernen",
+      "uploaded": "Hochgeladen.",
+      "uploadedAvatar": "Profilbild hochgeladen.",
+      "uploadedCover": "Titelbild hochgeladen.",
+      "uploading": "Wird hochgeladen …",
+      "checking": "Wird geprüft …",
+      "wrongType": "Dieses Format geht nicht. Nimm JPG, PNG oder WebP.",
+      "tooLarge": "Das Bild ist grösser als {size}. Nimm eine kleinere Datei.",
+      "unreadable": "Das Bild lässt sich nicht öffnen. Versuch es mit einer anderen Datei.",
+      "rejected": "Dieses Bild können wir nicht verwenden. Versuch es mit einer anderen Datei."
     },
     "offer": {
       "title": "Was bietest",
@@ -51,7 +78,21 @@
       "tierNameMissing": "Gib der Stufe einen Namen.",
       "price": "Preis",
       "perMonth": "im Monat",
-      "priceHint": "Unser Vorschlag zum Start: {price}. Du kannst den Preis später ändern."
+      "priceHint": "Unser Vorschlag zum Start: {price}. Du kannst den Preis später ändern.",
+      "lede": "Lege dein erstes Angebot an. Du kannst den Schritt auch überspringen.",
+      "priceInvalid": "Gib einen Betrag in Franken ein, zum Beispiel 5 oder 7.50.",
+      "priceTooLow": "Der kleinste Preis ist {price}.",
+      "priceTooHigh": "Der höchste Preis ist {price}.",
+      "priceDown": "Preis um 1 Franken senken",
+      "priceUp": "Preis um 1 Franken erhöhen",
+      "payout": "Von {price} kommen <b>{net}</b> bei dir an, vor Zahlungsgebühren.",
+      "tipLegend": "Beträge zur Auswahl",
+      "tipSuggested": "Vorschlag",
+      "tipHint": "Fans können immer auch einen eigenen Betrag eingeben.",
+      "laterNote": "Bezahlte Angebote gehen live, sobald deine Auszahlung eingerichtet ist. Das machst du nach dem Onboarding, wenn du veröffentlichen willst.",
+      "skip": "Überspringen",
+      "submit": "Entwurf ansehen",
+      "tierNameSuggested": "Mitglied"
     },
     "areas": {
       "postsName": "Beiträge",
@@ -67,11 +108,174 @@
       "laterText": "{text} Wir schalten es frei, sobald es verfügbar ist.",
       "later": "Kommt später",
       "adultOnly": "Ab 18 Jahren",
-      "suggestedFor": "Vorschlag für {types}"
+      "suggestedFor": "Vorschlag für {types}",
+      "title": "Was braucht",
+      "titleSecond": "deine Seite?",
+      "lede": "Wir haben eingeschaltet, was zu deiner Auswahl passt. Alles lässt sich später im Studio ändern.",
+      "missing": "Schalte mindestens einen Bereich ein.",
+      "shopName": "Shop",
+      "shopText": "Digitale Produkte zum einmaligen Preis.",
+      "streamName": "Stream-Werkzeuge",
+      "streamText": "Alerts und Einblendungen für deinen Stream.",
+      "coursesName": "Kurse",
+      "coursesText": "Lektionen mit Fortschritt für deine Teilnehmer.",
+      "suggestedForMore": "Vorschlag für {first} und {count} weitere"
     },
     "start": {
       "title": "Eröffne",
       "titleSecond": "dein Studio."
+    },
+    "pageTitle": {
+      "step": "Schritt {step} von {total}: {label}",
+      "consent": "Zustimmung",
+      "done": "Dein Entwurf steht"
+    },
+    "toPreview": "Vorschau ansehen",
+    "stage": {
+      "label": "Vorschau deiner Seite",
+      "title": "So sieht deine Seite aus",
+      "draft": "Entwurf, nicht öffentlich",
+      "pageName": "Deine Seite",
+      "address": "deine-seite",
+      "join": "Mitglied werden",
+      "tip": "Trinkgeld geben",
+      "write": "Nachricht schreiben",
+      "soon": "bald",
+      "tierLabel": "Mitgliedschaft",
+      "tipLabel": "Trinkgeld",
+      "perMonth": "{price} / Monat",
+      "ownAmount": "Eigener Betrag",
+      "firstPost": "Dein erster Beitrag erscheint hier.",
+      "empty": "Hier erscheint, was du veröffentlichst.",
+      "streamNote": "Die Stream-Werkzeuge findest du später im Studio. Fans sehen sie nicht auf deiner Seite."
+    },
+    "name": {
+      "title": "Wie heisst",
+      "titleSecond": "deine Seite?",
+      "lede": "Dein Name, der Name deiner Band oder deines Projekts. Beides lässt sich später ändern.",
+      "label": "Name",
+      "missing": "Gib deiner Seite einen Namen.",
+      "tooShort": "Mindestens 2 Zeichen.",
+      "address": "Adresse",
+      "addressMissing": "Gib eine Adresse ein.",
+      "addressTooShort": "Mindestens 3 Zeichen.",
+      "addressTrailingHyphen": "Die Adresse darf nicht mit einem Bindestrich enden.",
+      "addressChecking": "Wird geprüft …",
+      "addressFree": "{address} ist frei.",
+      "addressTaken": "Schon vergeben.",
+      "addressAlternatives": "Frei wären:",
+      "birthDate": "Geburtsdatum",
+      "day": "Tag",
+      "month": "Monat",
+      "year": "Jahr",
+      "dayPlaceholder": "TT",
+      "monthPlaceholder": "MM",
+      "yearPlaceholder": "JJJJ",
+      "birthDateHint": "Aera ist ab 16 Jahren. Bist du unter 18, stimmt eine erziehungsberechtigte Person zu.",
+      "birthDateMissing": "Gib dein Geburtsdatum ein.",
+      "birthDateInvalid": "Dieses Datum gibt es nicht. Prüfe Tag, Monat und Jahr.",
+      "tooYoung": "Aera ist ab 16 Jahren. Du kannst dein Studio eröffnen, sobald du 16 bist.",
+      "measurement": "Aera darf messen, wie du durch die Einrichtung kommst, und dir im Entdeckungs-Feed passende Creator empfehlen.",
+      "measurementHint": "Freiwillig und pseudonym, nur auf unseren eigenen Servern. Ohne dein Ja messen wir nichts.",
+      "patreon": "Von Patreon umziehen",
+      "patreonPlanned": "Umzug vorgemerkt"
+    },
+    "patreon": {
+      "title": "Von Patreon umziehen",
+      "text": "Wir übernehmen deine Stufen und deine Mitgliederliste. Jedes Mitglied bekommt eine Einladung mit persönlichem Link und einem Wechselrabatt.",
+      "note": "Dein Patreon-Konto verbindest du nach dem Onboarding. Wir merken den Umzug jetzt vor und setzen ihn auf deine Checkliste.",
+      "plan": "Umzug vormerken",
+      "unplan": "Vormerkung entfernen",
+      "cancel": "Doch nicht",
+      "planned": "Umzug von Patreon vorgemerkt.",
+      "unplanned": "Vormerkung entfernt."
+    },
+    "consent": {
+      "title": "Wer stimmt",
+      "titleSecond": "für dich zu?",
+      "lede": "Du bist unter 18. Eine erziehungsberechtigte Person muss zustimmen, bevor deine Seite öffentlich wird. Einrichten kannst du sie schon jetzt.",
+      "guardianName": "Name der erziehungsberechtigten Person",
+      "guardianEmail": "Ihre E-Mail",
+      "hint": "Sie bekommt einen Link, stimmt zu und weist sich aus. Auch die Auszahlung läuft über sie.",
+      "nameMissing": "Gib den Namen der Person ein.",
+      "emailMissing": "Gib ihre E-Mail-Adresse ein.",
+      "emailInvalid": "Diese Adresse sieht unvollständig aus.",
+      "emailOwn": "Das ist deine eigene Adresse. Wir brauchen die der erziehungsberechtigten Person.",
+      "requested": "Der Link ist am {date} an {email} gegangen.",
+      "given": "{name} hat am {date} zugestimmt.",
+      "revoked": "{name} hat die Zustimmung am {date} widerrufen. Mit «Weiter» geht ein neuer Link an die Person."
+    },
+    "types": {
+      "title": "Was machst",
+      "titleSecond": "du?",
+      "lede": "Wähle alles, was passt. Danach schlagen wir dir die passenden Bereiche vor.",
+      "legend": "Creator-Typ, Mehrfachauswahl",
+      "missing": "Wähle mindestens eine Antwort.",
+      "streamer": {
+        "name": "Streamer",
+        "text": "Live auf Twitch, YouTube oder Kick"
+      },
+      "video": {
+        "name": "Video und Podcast",
+        "text": "Folgen, Serien, Gespräche"
+      },
+      "music": {
+        "name": "Musik",
+        "text": "Tracks, Demos, Konzerte"
+      },
+      "art": {
+        "name": "Kunst und Fotografie",
+        "text": "Bilder, Drucke, Werkstatt"
+      },
+      "text": {
+        "name": "Text",
+        "text": "Newsletter, Geschichten, Essays"
+      },
+      "knowledge": {
+        "name": "Wissen und Coaching",
+        "text": "Anleitungen, Kurse, Beratung"
+      },
+      "community": {
+        "name": "Community",
+        "text": "Ein Ort für deine Leute"
+      },
+      "other": {
+        "name": "Etwas anderes",
+        "text": "Passt in keine Schublade"
+      }
+    },
+    "done": {
+      "title": "Dein Entwurf",
+      "titleSecond": "steht.",
+      "lede": "Deine Seite ist angelegt und noch nicht öffentlich. Die Liste zeigt, was bis zum Start fehlt.",
+      "tally": "{done} erledigt, {open} offen",
+      "isDone": "Erledigt: ",
+      "isOpen": "Offen: ",
+      "nameAddress": "Name und Adresse",
+      "areas": "Bereiche und Funktionen",
+      "look": "Aussehen",
+      "lookParts": "{avatar, select, true {Profilbild, } other {}}{cover, select, true {Titelbild, } other {}}Farbe",
+      "offer": "Erstes Angebot",
+      "offerTier": "{name}, {price} im Monat",
+      "offerTip": "Trinkgeld: {amounts}",
+      "consent": "Zustimmung von {name}",
+      "consentRequested": "Der Link geht an {email}.",
+      "consentGiven": "Erteilt am {date}.",
+      "consentRevoked": "Widerrufen am {date}. Gib die Person noch einmal an, damit sie einen neuen Link bekommt.",
+      "pictures": "Profilbild und Titelbild hochladen",
+      "picturesSub": "Deine Farbe ist schon gewählt.",
+      "tiers": "Stufen fertigstellen",
+      "tiersSub": "Vorteile ergänzen, weitere Stufen anlegen.",
+      "firstOffer": "Erstes Angebot anlegen",
+      "firstOfferSub": "Eine Mitgliedschaft oder Trinkgeld.",
+      "payout": "Auszahlung einrichten",
+      "payoutSub": "Mit Identitätsprüfung. Nötig für bezahlte Angebote.",
+      "payoutSubMinor": "Mit Identitätsprüfung. Läuft über deine erziehungsberechtigte Person.",
+      "patreon": "Von Patreon umziehen",
+      "patreonSub": "Konto verbinden, Stufen und Mitglieder übernehmen.",
+      "firstPost": "Ersten Beitrag veröffentlichen",
+      "publish": "Seite veröffentlichen",
+      "edit": "Antworten ändern"
     }
   },
   "page": {
@@ -122,6 +326,15 @@
       "button": "Jetzt anmelden",
       "sameBrowser": "Öffne ihn im selben Browser, in dem du ihn angefordert hast.",
       "notYou": "Hast du keinen Link angefordert? Dann ignoriere diese E-Mail. Ohne den Link meldet sich niemand an."
+    },
+    "guardianConsent": {
+      "subject": "Bitte um deine Zustimmung für «{pageName}»",
+      "preview": "{requester} möchte auf Aera eine Seite eröffnen und braucht deine Zustimmung.",
+      "greeting": "Hallo",
+      "body": "{requester} möchte auf Aera die Seite «{pageName}» unter {pageHost} eröffnen. Weil die Person noch nicht 18 ist, braucht sie die Zustimmung einer erziehungsberechtigten Person, und sie hat dich dafür angegeben.",
+      "button": "Anfrage ansehen",
+      "keep": "Über denselben Link kannst du deine Zustimmung später widerrufen. Bewahre diese E-Mail deshalb auf.",
+      "notYou": "Kennst du die Person nicht oder bist du nicht erziehungsberechtigt? Dann ignoriere diese E-Mail. Ohne deine Zustimmung wird die Seite nicht veröffentlicht."
     }
   },
   "auth": {
@@ -300,5 +513,33 @@
       "everywhereText": "Du wirst überall abgemeldet, auch hier. Danach meldest du dich neu an.",
       "everywhereConfirm": "Überall abmelden"
     }
+  },
+  "guardian": {
+    "pageTitle": "Zustimmung",
+    "title": "Zustimmung",
+    "titleSecond": "für «{pageName}»",
+    "lede": "Eine Person unter 18 möchte auf Aera die Seite «{pageName}» unter {pageHost} eröffnen. Sie hat dich, {guardianName}, als erziehungsberechtigte Person angegeben.",
+    "missing": "Dieser Link ist unvollständig. Öffne ihn direkt aus der E-Mail.",
+    "notFound": "Diesen Link gibt es nicht. Öffne ihn direkt aus der E-Mail.",
+    "replaced": "Für diese Seite gibt es eine neuere Anfrage. Öffne den Link aus der neusten E-Mail.",
+    "about": "Auf Aera verdienen Creator mit Mitgliedschaften, Verkäufen und Trinkgeld Geld. Bevor die Seite öffentlich wird, richtest du mit der Person die Auszahlung ein. Das Konto lautet auf dich, und du weist dich dabei aus.",
+    "name": "Dein Name",
+    "nameMissing": "Gib deinen Namen ein.",
+    "birthDate": "Dein Geburtsdatum",
+    "notAdult": "Zustimmen kann nur eine volljährige Person.",
+    "authority": "Ich bin für diese Person erziehungsberechtigt und darf sie vertreten.",
+    "agree": "Ich stimme zu, dass sie auf Aera eine Seite betreibt und damit Geld verdient.",
+    "authorityMissing": "Bestätige, dass du erziehungsberechtigt bist.",
+    "agreeMissing": "Ohne deine Zustimmung geht es nicht weiter.",
+    "textChanged": "Der Text hat sich in der Zwischenzeit geändert. Lies ihn bitte noch einmal und stimme dann zu.",
+    "give": "Zustimmung geben",
+    "given": "Du hast am {date} zugestimmt.",
+    "givenNext": "Als Nächstes richtest du mit der Person die Auszahlung ein. Dabei weist du dich aus.",
+    "revokeNote": "Du kannst deine Zustimmung über diesen Link jederzeit widerrufen. Die Seite geht dann offline.",
+    "revoke": "Zustimmung widerrufen",
+    "revokeAsk": "Zustimmung wirklich widerrufen?",
+    "revokeYes": "Ja, widerrufen",
+    "revoked": "Du hast deine Zustimmung am {date} widerrufen. Die Seite ist nicht öffentlich.",
+    "loading": "Wird geladen …"
   }
 }

@@ -8,7 +8,7 @@ import {
   type AccessRule,
   type EntitlementFact,
   type ProtectedResource,
-} from './decide.js';
+} from './decide';
 
 const now = new Date('2026-12-11T12:00:00Z');
 const hour = 3_600_000;

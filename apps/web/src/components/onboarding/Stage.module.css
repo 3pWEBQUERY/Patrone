@@ -1,0 +1,324 @@
+/* From «Aera Onboarding»: the stage beside the questions and the preview of the page on it. */
+.stage {
+  --stage: #383248;
+  --stage-fg: #fff;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: center;
+  gap: 18px;
+  padding: 26px clamp(20px, 3.6vw, 56px) 22px;
+  background: var(--stage);
+  color: var(--stage-fg);
+  overflow: hidden auto;
+  transition:
+    background-color 0.7s var(--ease),
+    color 0.4s;
+}
+
+.cap {
+  justify-self: stretch;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cap span {
+  display: inline-flex;
+  align-items: center;
+}
+
+.capBars {
+  font-size: 16px;
+  margin-right: 9px;
+}
+
+.mid {
+  align-self: center;
+  width: 100%;
+  display: grid;
+  justify-items: center;
+}
+
+.note {
+  min-height: 20px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  text-align: center;
+  opacity: 0.85;
+  max-width: 38em;
+}
+
+.preview {
+  --accent: #ffb38c;
+  --on-accent: #242333;
+  width: min(100%, 452px);
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: var(--corner-hero);
+  overflow: hidden;
+  box-shadow: 0 34px 70px -34px #000a;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+
+.addr {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 550;
+}
+
+.addr svg {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+
+.addr span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.draft {
+  flex: none;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: var(--paper-2);
+}
+
+.cover {
+  position: relative;
+  aspect-ratio: 16 / 5.6;
+  background: var(--accent);
+  transition: background-color 0.5s var(--ease);
+}
+
+.cover img,
+.avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.head {
+  padding: 0 22px 16px;
+}
+
+.avatar {
+  position: relative;
+  width: 78px;
+  height: 78px;
+  margin-top: -39px;
+  border-radius: 50%;
+  border: 4px solid var(--paper);
+  background: var(--ink);
+  color: var(--paper);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 27px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+.avatarBars {
+  font-size: 26px;
+}
+
+.name {
+  margin-top: 12px;
+  font-size: clamp(28px, 2.7vw, 38px);
+  font-weight: 450;
+  font-stretch: 82%;
+  letter-spacing: -0.045em;
+  line-height: 1.02;
+  overflow-wrap: anywhere;
+}
+
+.ghost {
+  /* Lighter than the name, still 3:1 on the paper (template: #b3aea3, 2.1:1) */
+  color: #8f8a80;
+}
+
+.types {
+  margin-top: 6px;
+  font-size: 13.5px;
+  color: var(--muted);
+  min-height: 19px;
+}
+
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.cta:empty {
+  display: none;
+}
+
+.cta span {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 30px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid var(--field);
+}
+
+.cta span.main {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
+  transition:
+    background-color 0.5s var(--ease),
+    color 0.3s;
+}
+
+.tabs {
+  display: flex;
+  gap: 20px;
+  padding: 0 22px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow: hidden;
+}
+
+.tabs:empty {
+  border-bottom: 0;
+}
+
+.tabs span {
+  position: relative;
+  padding: 12px 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tabs span:first-child {
+  color: var(--ink);
+}
+
+.tabs span:first-child::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2.5px;
+  background: var(--accent);
+  transition: background-color 0.5s var(--ease);
+}
+
+.tabs sup {
+  font-size: 10px;
+  font-weight: 600;
+  margin-left: 4px;
+  color: var(--muted);
+}
+
+.body {
+  padding: 16px 22px 22px;
+  display: grid;
+  gap: 10px;
+}
+
+.offer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+  border-radius: 3px 14px 3px 3px;
+  background: var(--paper-2);
+}
+
+.offer small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+
+.offer b {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.amount {
+  font-size: 19px;
+  font-stretch: 84%;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tipOffer {
+  display: block;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.chips span {
+  font-size: 13px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 20px;
+  background: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  padding: 18px 15px;
+  border: 1px dashed var(--field);
+  border-radius: 3px 14px 3px 3px;
+  font-size: 13.5px;
+  color: var(--muted);
+  text-align: center;
+}
+
+@media (max-width: 940px) {
+  .stage {
+    position: static;
+    height: auto;
+    padding: 22px 20px 26px;
+    scroll-margin-top: 0;
+  }
+
+  .mid {
+    padding: 10px 0;
+  }
+}

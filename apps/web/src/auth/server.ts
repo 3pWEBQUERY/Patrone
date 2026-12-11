@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { loadPlatformConfig } from '@aera/config';
+import type { OnboardingState } from '../components/onboarding/model';
 import {
   CONFIRM_PATH,
   SIGN_IN_PATH,
@@ -39,6 +40,11 @@ export function getFactors(): Promise<Factors> {
 
 export function getSessions(): Promise<SessionList> {
   return fromApi<SessionList>('/v1/auth/sessions');
+}
+
+/** Where the onboarding of the signed-in person stands (GET /v1/onboarding). */
+export function getOnboarding(): Promise<OnboardingState> {
+  return fromApi<OnboardingState>('/v1/onboarding');
 }
 
 /**

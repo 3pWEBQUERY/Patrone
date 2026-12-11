@@ -18,7 +18,7 @@ Die Datenbank-URL kommt aus `DATABASE_URL`, lokal aus der `.env` im Wurzelordner
 
 ## Handgeschriebene Regeln
 
-Prisma kann nicht alles ausdrücken, was die vier Regeln aus `CLAUDE.md` verlangen. Diese Teile stehen von Hand am Ende der Migrationen `20261211063617_kern_datenmodell` (Kontobuch, Zugriffsrechte, Audit), `20261211070337_anmeldung` (Anmeldung) und `20261211083822_dateien` (Dateien). Jede Änderung daran wird hier nachgetragen.
+Prisma kann nicht alles ausdrücken, was die vier Regeln aus `CLAUDE.md` verlangen. Diese Teile stehen von Hand am Ende der Migrationen `20261211063617_kern_datenmodell` (Kontobuch, Zugriffsrechte, Audit), `20261211070337_anmeldung` (Anmeldung), `20261211083822_dateien` (Dateien) und `20261211100000_onboarding` (Onboarding). Jede Änderung daran wird hier nachgetragen.
 
 ### Eigene Fehlercodes
 
@@ -33,6 +33,9 @@ Die Trigger melden Verstösse mit eigenen SQLSTATE-Codes der Klasse `AE`. `trans
 | AE005 | `entitlementChange`     | Ein Zugriffsrecht wird gelöscht, ein Widerruf zurückgenommen oder etwas anderes als `ends_at` und `revoked_at` geändert. |
 | AE006 | `signInRecord`          | Ein benutzter Anmeldelink wird zurückgesetzt oder verändert; eine Sitzung wechselt Konto, Token oder Anmeldeart, wird verlängert, ein Widerruf oder die Bestätigung des zweiten Faktors wird zurückgenommen. |
 | AE007 | `mediaChange`           | Eine Datei wechselt Person, Zweck, Name oder angekündigte Grösse; ihr Status geht zurück oder überspringt die Prüfung; eine fertige oder abgelehnte Datei wird neu beschrieben. |
+| AE008 | `pageMedia`             | Eine Seite zeigt als Profil- oder Titelbild eine Datei eines anderen Creators oder eine Datei mit anderem Zweck. |
+| AE009 | `priceChange`           | Ein Preis wird geändert, statt abgelöst zu werden, oder eine Ablösung wird zurückgenommen. |
+| AE010 | `guardianConsentChange` | Eine Bitte um Zustimmung wechselt Person, E-Mail oder Token; ihr Status geht zurück oder springt; Zeitpunkt oder Textversion einer Zustimmung ändern sich; eine ersetzte Bitte wird verändert. |
 
 ### Kontobuch (Regel 2)
 
@@ -71,6 +74,17 @@ Die Trigger melden Verstösse mit eigenen SQLSTATE-Codes der Klasse `AE`. `trans
 - **Fest:** Person, Zweck, Dateiname, angekündigter Typ und Grösse ändern sich nach dem Anlegen nicht (AE007).
 - **Fertig heisst beschrieben:** Eine fertige Datei hat den erkannten Typ und mindestens eine Variante (CHECK). Die Objektschlüssel im Bucket entstehen aus Creator und ID (`packages/storage`), nie aus dem Dateinamen.
 - **Prüfungen:** Grösse über null, Dateiname 1 bis 255 Zeichen und nicht leer, Grund genau bei `rejected`, Masse positiv, `variants` ist eine Liste.
+
+### Onboarding
+
+- **Person:** `users.birth_date` (ab 1900) und die Einwilligung zur Messung (`measurement_consent_version` und `measurement_consented_at`, nur zusammen) gehören zum Konto, nicht zum Creator.
+- **Creator:** `types`, `areas_on` und `areas_off` sind Listen. Was ein- und was ausgeschaltet ist, überschneidet sich nie (CHECK).
+- **Seite und Design:** `pages` und `themes` je Creator genau eine Zeile. Der Name ist 2 bis 60 Zeichen ohne Leerzeichen am Rand, die Farbe `#` mit sechs Kleinbuchstaben oder Ziffern. Profil- und Titelbild sind Dateien desselben Creators mit passendem Zweck (AE008).
+- **Stufen und Preise:** `tiers` mit Name 1 bis 40 Zeichen. `prices` werden nie geändert, nur mit `superseded_at` abgelöst (AE009). Je Stufe, Währung und Intervall gilt genau ein Preis (Teilindex `prices_current`). Beträge sind positiv, die Währung drei Grossbuchstaben.
+- **Trinkgeld:** `tip_settings` mit 1 bis 10 positiven Beträgen.
+- **Onboarding:** `creator_onboarding` hält den erreichten Schritt und das erste Angebot. `tier_id` ist genau dann gesetzt, wenn das erste Angebot eine Stufe ist; `completed_at` nur beim Schritt `done`.
+- **Zustimmung unter 18:** `guardian_consents` speichert nur den SHA-256-Wert des Tokens (32 Byte). Je Creator gilt genau eine Bitte, die nicht ersetzt ist (Teilindex `guardian_consents_current`). Der Status geht nur `requested` → `given` → `revoked`; Zeitpunkt und Textversion einer Zustimmung bleiben fest; eine ersetzte Bitte bleibt, wie sie war (AE010). Name und Geburtsdatum der zustimmenden Person werden geprüft, aber nicht gespeichert.
+- **Messung:** `onboarding_events` gehört keinem Creator, sondern einem pseudonymen `subject`. Nur `finished` gehört zum Schritt `done`; eine Dauer ist nie negativ. Zieht die Person ihre Einwilligung zurück, löscht `src/onboarding.ts` ihre Ereignisse.
 
 ### Weitere Prüfungen
 

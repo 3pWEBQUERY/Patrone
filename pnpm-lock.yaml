@@ -190,6 +190,9 @@ importers:
       '@aera/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@aera/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@aera/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n

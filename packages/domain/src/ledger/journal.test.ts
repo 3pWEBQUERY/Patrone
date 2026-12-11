@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { allocate, money } from '../money/money.js';
+import { allocate, money } from '../money/money';
 import {
   balanceByCurrency,
   buildJournal,
@@ -11,7 +11,7 @@ import {
   type Journal,
   type JournalLine,
   type PostedJournal,
-} from './journal.js';
+} from './journal';
 
 const creatorId = '0190f3a2-0000-7000-8000-000000000001';
 const at = new Date('2026-12-11T10:00:00Z');

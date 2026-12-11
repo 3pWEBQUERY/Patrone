@@ -19,7 +19,11 @@
     "progress": {
       "nav": "Progress",
       "stepOf": "Step {step} of {total}",
-      "segment": "Step {step}: {label}{state, select, current {, current} done {, done} open {, not yet reached} other {}}"
+      "segment": "Step {step}: {label}{state, select, current {, current} done {, done} open {, not yet reached} other {}}",
+      "interim": "Extra step",
+      "consent": "Consent",
+      "done": "Done",
+      "doneName": "Draft created"
     },
     "steps": {
       "name": "Name and address",
@@ -39,7 +43,30 @@
         "ink": "Ink"
       },
       "customColor": "Choose your own colour",
-      "customColorName": "Own colour {hex}"
+      "customColorName": "Own colour {hex}",
+      "title": "How should",
+      "titleSecond": "it look?",
+      "lede": "A profile picture, a cover picture and a colour. You can also upload the pictures later.",
+      "avatar": "Profile picture",
+      "cover": "Cover picture",
+      "avatarHint": "Square. JPG, PNG or WebP.",
+      "coverHint": "Landscape. JPG, PNG or WebP.",
+      "choose": "Choose picture",
+      "replace": "Replace",
+      "remove": "Remove",
+      "chooseAvatar": "Choose profile picture",
+      "chooseCover": "Choose cover picture",
+      "removeAvatar": "Remove profile picture",
+      "removeCover": "Remove cover picture",
+      "uploaded": "Uploaded.",
+      "uploadedAvatar": "Profile picture uploaded.",
+      "uploadedCover": "Cover picture uploaded.",
+      "uploading": "Uploading …",
+      "checking": "Checking …",
+      "wrongType": "This format does not work. Use JPG, PNG or WebP.",
+      "tooLarge": "The picture is larger than {size}. Use a smaller file.",
+      "unreadable": "The picture cannot be opened. Try another file.",
+      "rejected": "We cannot use this picture. Try another file."
     },
     "offer": {
       "title": "What do you",
@@ -51,7 +78,21 @@
       "tierNameMissing": "Give the tier a name.",
       "price": "Price",
       "perMonth": "per month",
-      "priceHint": "Our suggestion to start: {price}. You can change the price later."
+      "priceHint": "Our suggestion to start: {price}. You can change the price later.",
+      "lede": "Set up your first offer. You can also skip this step.",
+      "priceInvalid": "Enter an amount in francs, for example 5 or 7.50.",
+      "priceTooLow": "The lowest price is {price}.",
+      "priceTooHigh": "The highest price is {price}.",
+      "priceDown": "Lower the price by 1 franc",
+      "priceUp": "Raise the price by 1 franc",
+      "payout": "Of {price}, <b>{net}</b> reaches you, before payment fees.",
+      "tipLegend": "Amounts to choose from",
+      "tipSuggested": "Suggested",
+      "tipHint": "Fans can always enter their own amount too.",
+      "laterNote": "Paid offers go live once your payout is set up. You do that after the onboarding, when you want to publish.",
+      "skip": "Skip",
+      "submit": "See draft",
+      "tierNameSuggested": "Member"
     },
     "areas": {
       "postsName": "Posts",
@@ -67,11 +108,174 @@
       "laterText": "{text} We will switch it on as soon as it is available.",
       "later": "Coming later",
       "adultOnly": "From 18",
-      "suggestedFor": "Suggested for {types}"
+      "suggestedFor": "Suggested for {types}",
+      "title": "What does",
+      "titleSecond": "your page need?",
+      "lede": "We switched on what suits your choice. You can change everything later in the studio.",
+      "missing": "Switch on at least one area.",
+      "shopName": "Shop",
+      "shopText": "Digital products for a one-off price.",
+      "streamName": "Stream tools",
+      "streamText": "Alerts and overlays for your stream.",
+      "coursesName": "Courses",
+      "coursesText": "Lessons with progress for your participants.",
+      "suggestedForMore": "Suggested for {first} and {count} more"
     },
     "start": {
       "title": "Open",
       "titleSecond": "your studio."
+    },
+    "pageTitle": {
+      "step": "Step {step} of {total}: {label}",
+      "consent": "Consent",
+      "done": "Your draft is ready"
+    },
+    "toPreview": "See preview",
+    "stage": {
+      "label": "Preview of your page",
+      "title": "This is how your page looks",
+      "draft": "Draft, not public",
+      "pageName": "Your page",
+      "address": "your-page",
+      "join": "Become a member",
+      "tip": "Send a tip",
+      "write": "Send a message",
+      "soon": "soon",
+      "tierLabel": "Membership",
+      "tipLabel": "Tip",
+      "perMonth": "{price} / month",
+      "ownAmount": "Own amount",
+      "firstPost": "Your first post will appear here.",
+      "empty": "What you publish will appear here.",
+      "streamNote": "You will find the stream tools in the studio later. Fans do not see them on your page."
+    },
+    "name": {
+      "title": "What is your",
+      "titleSecond": "page called?",
+      "lede": "Your name, the name of your band or your project. You can change both later.",
+      "label": "Name",
+      "missing": "Give your page a name.",
+      "tooShort": "At least 2 characters.",
+      "address": "Address",
+      "addressMissing": "Enter an address.",
+      "addressTooShort": "At least 3 characters.",
+      "addressTrailingHyphen": "The address cannot end with a hyphen.",
+      "addressChecking": "Checking …",
+      "addressFree": "{address} is available.",
+      "addressTaken": "Already taken.",
+      "addressAlternatives": "Available:",
+      "birthDate": "Date of birth",
+      "day": "Day",
+      "month": "Month",
+      "year": "Year",
+      "dayPlaceholder": "DD",
+      "monthPlaceholder": "MM",
+      "yearPlaceholder": "YYYY",
+      "birthDateHint": "Aera is for people aged 16 and over. If you are under 18, a parent or guardian gives their consent.",
+      "birthDateMissing": "Enter your date of birth.",
+      "birthDateInvalid": "This date does not exist. Check the day, month and year.",
+      "tooYoung": "Aera is for people aged 16 and over. You can open your studio once you are 16.",
+      "measurement": "Aera may measure how you get through the setup and recommend creators to you in the discovery feed.",
+      "measurementHint": "Optional and pseudonymous, only on our own servers. Without your yes we measure nothing.",
+      "patreon": "Move from Patreon",
+      "patreonPlanned": "Move noted"
+    },
+    "patreon": {
+      "title": "Move from Patreon",
+      "text": "We take over your tiers and your member list. Every member gets an invitation with a personal link and a switching discount.",
+      "note": "You connect your Patreon account after the onboarding. We note the move now and put it on your checklist.",
+      "plan": "Note the move",
+      "unplan": "Remove the note",
+      "cancel": "Not now",
+      "planned": "Move from Patreon noted.",
+      "unplanned": "Note removed."
+    },
+    "consent": {
+      "title": "Who gives",
+      "titleSecond": "consent for you?",
+      "lede": "You are under 18. A parent or guardian has to agree before your page goes public. You can already set it up now.",
+      "guardianName": "Name of your parent or guardian",
+      "guardianEmail": "Their e-mail",
+      "hint": "They get a link, give their consent and verify their identity. Payouts also go through them.",
+      "nameMissing": "Enter the name of the person.",
+      "emailMissing": "Enter their e-mail address.",
+      "emailInvalid": "This address looks incomplete.",
+      "emailOwn": "This is your own address. We need the one of your parent or guardian.",
+      "requested": "The link went to {email} on {date}.",
+      "given": "{name} gave their consent on {date}.",
+      "revoked": "{name} withdrew their consent on {date}. Continue to send them a new link."
+    },
+    "types": {
+      "title": "What do",
+      "titleSecond": "you make?",
+      "lede": "Choose everything that fits. We then suggest the areas that suit you.",
+      "legend": "Creator type, choose any",
+      "missing": "Choose at least one answer.",
+      "streamer": {
+        "name": "Streamer",
+        "text": "Live on Twitch, YouTube or Kick"
+      },
+      "video": {
+        "name": "Video and podcast",
+        "text": "Episodes, series, conversations"
+      },
+      "music": {
+        "name": "Music",
+        "text": "Tracks, demos, concerts"
+      },
+      "art": {
+        "name": "Art and photography",
+        "text": "Pictures, prints, workshop"
+      },
+      "text": {
+        "name": "Writing",
+        "text": "Newsletters, stories, essays"
+      },
+      "knowledge": {
+        "name": "Knowledge and coaching",
+        "text": "Guides, courses, advice"
+      },
+      "community": {
+        "name": "Community",
+        "text": "A place for your people"
+      },
+      "other": {
+        "name": "Something else",
+        "text": "Fits no category"
+      }
+    },
+    "done": {
+      "title": "Your draft",
+      "titleSecond": "is ready.",
+      "lede": "Your page is set up and not public yet. The list shows what is missing before you start.",
+      "tally": "{done} done, {open} open",
+      "isDone": "Done: ",
+      "isOpen": "Open: ",
+      "nameAddress": "Name and address",
+      "areas": "Areas and features",
+      "look": "Look",
+      "lookParts": "{avatar, select, true {Profile picture, } other {}}{cover, select, true {Cover picture, } other {}}Colour",
+      "offer": "First offer",
+      "offerTier": "{name}, {price} a month",
+      "offerTip": "Tips: {amounts}",
+      "consent": "Consent of {name}",
+      "consentRequested": "The link goes to {email}.",
+      "consentGiven": "Given on {date}.",
+      "consentRevoked": "Withdrawn on {date}. Name the person again so they get a new link.",
+      "pictures": "Upload profile and cover picture",
+      "picturesSub": "Your colour is already chosen.",
+      "tiers": "Finish your tiers",
+      "tiersSub": "Add benefits, create more tiers.",
+      "firstOffer": "Create a first offer",
+      "firstOfferSub": "A membership or tips.",
+      "payout": "Set up payouts",
+      "payoutSub": "With identity verification. Needed for paid offers.",
+      "payoutSubMinor": "With identity verification. Runs through your parent or guardian.",
+      "patreon": "Move from Patreon",
+      "patreonSub": "Connect the account, take over tiers and members.",
+      "firstPost": "Publish your first post",
+      "publish": "Publish your page",
+      "edit": "Change answers"
     }
   },
   "page": {
@@ -122,6 +326,15 @@
       "button": "Sign in now",
       "sameBrowser": "Open it in the same browser where you requested it.",
       "notYou": "Didn’t request a link? Then ignore this email. Nobody can sign in without the link."
+    },
+    "guardianConsent": {
+      "subject": "Your consent is requested for “{pageName}”",
+      "preview": "{requester} wants to open a page on Aera and needs your consent.",
+      "greeting": "Hello",
+      "body": "{requester} wants to open the page “{pageName}” at {pageHost} on Aera. As this person is not yet 18, they need the consent of a person with parental responsibility, and they named you.",
+      "button": "View the request",
+      "keep": "You can withdraw your consent later through the same link, so please keep this e-mail.",
+      "notYou": "Don’t know this person, or don’t have parental responsibility? Then ignore this e-mail. Without your consent the page will not be published."
     }
   },
   "auth": {
@@ -300,5 +513,33 @@
       "everywhereText": "You will be signed out everywhere, here too. Then sign in again.",
       "everywhereConfirm": "Sign out everywhere"
     }
+  },
+  "guardian": {
+    "pageTitle": "Consent",
+    "title": "Consent",
+    "titleSecond": "for «{pageName}»",
+    "lede": "A person under 18 wants to open the page «{pageName}» at {pageHost} on Aera. They named you, {guardianName}, as their parent or guardian.",
+    "missing": "This link is incomplete. Open it straight from the e-mail.",
+    "notFound": "This link does not exist. Open it straight from the e-mail.",
+    "replaced": "There is a newer request for this page. Open the link in the latest e-mail.",
+    "about": "On Aera, creators earn money with memberships, sales and tips. Before the page goes public, you set up the payout together with the person. The account is in your name, and you verify your identity while setting it up.",
+    "name": "Your name",
+    "nameMissing": "Enter your name.",
+    "birthDate": "Your date of birth",
+    "notAdult": "Only an adult can give consent.",
+    "authority": "I am this person's parent or guardian and may act on their behalf.",
+    "agree": "I agree that they run a page on Aera and earn money with it.",
+    "authorityMissing": "Confirm that you are their parent or guardian.",
+    "agreeMissing": "Without your consent you cannot continue.",
+    "textChanged": "The text has changed in the meantime. Please read it again and then give your consent.",
+    "give": "Give consent",
+    "given": "You gave your consent on {date}.",
+    "givenNext": "Next, you set up the payout together with the person. You verify your identity while doing so.",
+    "revokeNote": "You can withdraw your consent through this link at any time. The page then goes offline.",
+    "revoke": "Withdraw consent",
+    "revokeAsk": "Withdraw your consent?",
+    "revokeYes": "Yes, withdraw",
+    "revoked": "You withdrew your consent on {date}. The page is not public.",
+    "loading": "Loading …"
   }
 }

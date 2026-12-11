@@ -16,6 +16,12 @@ export interface World {
     readonly fanEmail: string;
     readonly entitlementId: string;
     readonly tierId: string;
+    readonly tierName: string;
+    readonly pageName: string;
+    /** The request for consent of A's guardian, and whom it asks. */
+    readonly consentId: string;
+    readonly guardianName: string;
+    readonly guardianEmail: string;
     readonly transactionId: string;
     readonly idempotencyKey: string;
     readonly ownerSessionId: string;
@@ -31,6 +37,8 @@ export interface World {
     readonly avatarId: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
+  /** The secret link of A's guardian; a secret, not a marker. */
+  readonly consentToken: string;
   /** Signs in during the probes; has no entitlement at A. */
   readonly outsiderFanEmail: string;
   /** Every value of A that an outsider must never see. */
@@ -40,10 +48,46 @@ export interface World {
 export async function seedWorld(client: PrismaClient, db: Database): Promise<World> {
   const ownerA = await client.user.create({ data: { email: 'inhaberin-a@example.test' } });
   const fanA = await client.user.create({ data: { email: 'fan-von-a@example.test' } });
-  const creatorA = await client.creator.create({
-    data: { slug: 'geheim-kanal-a', members: { create: { userId: ownerA.id, role: 'owner' } } },
+  // A came through the onboarding: a page, an offer, and a request for consent.
+  const { creatorId: creatorAId } = await db.onboarding.openCreator({
+    userId: ownerA.id,
+    address: 'geheim-kanal-a',
+    name: 'Geheime Küche von A',
+    accentColor: '#6b4a7a',
+    stepReached: 'types',
+    measurementSubject: null,
+    patreonMovePlanned: true,
+    at: new Date(),
   });
-  const tierId = crypto.randomUUID();
+  const creatorA = await client.creator.findUniqueOrThrow({ where: { id: creatorAId } });
+  const tenantA = db.forCreator(creatorA.id);
+  const tier = await tenantA.tier.create({
+    data: { creatorId: creatorA.id, name: 'Geheimbund-Stufe-A', position: 0 },
+  });
+  await tenantA.price.create({
+    data: {
+      creatorId: creatorA.id,
+      tierId: tier.id,
+      amount: 1_350,
+      currency: 'CHF',
+      interval: 'month',
+    },
+  });
+  await tenantA.creatorOnboarding.update({
+    where: { creatorId: creatorA.id },
+    data: { firstOffer: 'tier', tierId: tier.id },
+  });
+  const consentToken = newToken();
+  const consent = await tenantA.guardianConsent.create({
+    data: {
+      creatorId: creatorA.id,
+      userId: ownerA.id,
+      guardianName: 'Vormund-von-A',
+      guardianEmail: 'vormund-von-a@example.test',
+      tokenHash: new Uint8Array(hashToken(consentToken)),
+    },
+  });
+  const tierId = tier.id;
   const entitlement = await client.entitlement.create({
     data: {
       userId: fanA.id,
@@ -142,9 +186,17 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   const avatar = await ready('avatar', 'Profilbild.jpg', ['original', 's400']);
 
   const ownerB = await client.user.create({ data: { email: 'inhaber-b@example.test' } });
-  const creatorB = await client.creator.create({
-    data: { slug: 'kanal-b', members: { create: { userId: ownerB.id, role: 'owner' } } },
+  const { creatorId: creatorBId } = await db.onboarding.openCreator({
+    userId: ownerB.id,
+    address: 'kanal-b',
+    name: 'Kanal B',
+    accentColor: '#2c46b8',
+    stepReached: 'types',
+    measurementSubject: null,
+    patreonMovePlanned: false,
+    at: new Date(),
   });
+  const creatorB = { id: creatorBId };
 
   const a = {
     creatorId: creatorA.id,
@@ -155,6 +207,11 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     fanEmail: fanA.email,
     entitlementId: entitlement.id,
     tierId,
+    tierName: tier.name,
+    pageName: 'Geheime Küche von A',
+    consentId: consent.id,
+    guardianName: consent.guardianName,
+    guardianEmail: consent.guardianEmail,
     transactionId: posted.journal.id,
     idempotencyKey: posted.journal.idempotencyKey,
     ownerSessionId: signedIn.sessionId,
@@ -166,6 +223,7 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },
     b: { creatorId: creatorB.id, ownerId: ownerB.id, ownerEmail: ownerB.email },
+    consentToken,
     outsiderFanEmail: 'fan-ohne-zugriff@example.test',
     markers: Object.values(a),
   };

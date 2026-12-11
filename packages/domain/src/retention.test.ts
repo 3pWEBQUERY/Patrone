@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { trashCutoff } from './retention.js';
+import { trashCutoff } from './retention';
 
 describe('trashCutoff', () => {
   it('lies the retention period before now', () => {

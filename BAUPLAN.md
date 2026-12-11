@@ -21,7 +21,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 2 | Kern-Datenmodell: Geld, Kontobuch, Zugriffsprüfung, Mandantentrennung, Audit | 15 (Prüfwerkzeug) | erledigt |
 | 3 | Anmeldung und Konten | – | erledigt |
 | 4 | Dateien, Uploads und signierte Links | 4 (Teil Datei) | erledigt |
-| 5 | Onboarding | – | offen |
+| 5 | Onboarding | – | erledigt |
 | 6 | Creator-Seite und «Mein Bereich» | – | offen |
 | 7 | Angebote ohne Zahlung: Stufen, Follower, Produkte, Trinkgeld, Preise | – | offen |
 | 8 | Beiträge und Verkaufseinstellungen | – | offen |
@@ -261,7 +261,10 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Ende-zu-Ende über alle Schritte; axe.
   - Fotos bei 390 und 1440 px gegen die Vorlage.
 - **Hängt ab von:** 3, 4.
-- **Stand:** offen
+- **Stand:** erledigt am 11.12.2026, Bericht `docs/berichte/05-onboarding.md`.
+  - **Neu dazugekommen:** die Tabellen `pages`, `themes`, `tiers`, `prices`, `tip_settings`, `creator_onboarding`, `guardian_consents` und `onboarding_events` (Abschnitte 6 und 7 bauen darauf auf, statt sie neu anzulegen); die Zustimmungsseite `/zustimmung`; die E-Mail an die erziehungsberechtigte Person; der Cron-Job `onboarding-report`.
+  - **Weg ins Onboarding:** Nach jeder Anmeldung führt `/anmelden/weiter` zum Schritt, an dem die Person steht.
+  - **Offen daraus:** F-37 (Rechtstexte, Geburtsdatum sperren, Aufbewahrung der Messung, «Neu beginnen»), F-32 (Speicheranzeige). «Zu meiner Seite» kommt mit Abschnitt 6.
 
 ### 6. Creator-Seite und «Mein Bereich»
 - **Ziel:** Der Creator bearbeitet seine Seite direkt so, wie Fans sie sehen werden.
@@ -272,12 +275,13 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Sheet mit Titelbild, Profilbild, Farbe, Name, Kurzbeschreibung und Schaltflächen.
   - Reiter, Abschnitte (verschieben, ausblenden, hinzufügen), Leerzustände, Fan-Ansicht.
 - **Umfang:**
-  - Tabellen pages, page_sections und themes.
+  - Tabelle page_sections; pages und themes bestehen seit Abschnitt 5.
   - Inline-Bearbeitung mit Speicheranzeige.
   - Abschnitte des Baukastens aus der Vorlage; Abweichungen zur PRD-Liste regelt F-05. Kurse und Forum erscheinen als «Kommt später» (F-03).
   - Design: Farbe aus der Vorlage; Schrift, Logo sowie heller und dunkler Modus nach F-06.
   - Öffentliche Seite mit SSR über die Host-Erkennung.
   - Im Menü «Erstellen» sind Stream und Forenthema als «Kommt später» deaktiviert.
+  - **Aus dem Onboarding:** «Zu meiner Seite» auf «Fertig» (Vorlage), und `/anmelden/weiter` führt nach einem fertigen Onboarding nach «Mein Bereich» statt zu «Fertig». Die Tabellen `pages` und `themes` gibt es seit Abschnitt 5; `page_sections` kommt dazu.
 - **Tests:**
   - Bearbeiten, Verschieben und Ausblenden bleiben nach dem Neuladen erhalten.
   - Fremde Creator können nichts ändern (Mandantenmatrix).
@@ -293,7 +297,8 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - «Mein Bereich»: Formulare für Stufe (Name, Preis je Monat, bis 8 Vorteile) und Produkt; Abschnitte Mitgliedschaft, Shop und Trinkgeld.
   - Studio: Bereich «Angebote».
 - **Umfang:**
-  - Tabellen tiers, products und prices. Preise sind versioniert, damit ein neuer Preis ab sofort gilt und bisherige Käufer ihren Zugang behalten (V-7).
+  - Tabelle products. Tiers, prices und tip_settings bestehen seit Abschnitt 5; Preise sind dort schon versioniert (Trigger AE009), damit ein neuer Preis ab sofort gilt und bisherige Käufer ihren Zugang behalten (V-7).
+  - Das Onboarding löscht seine Stufe, wenn die Wahl im Schritt «Erstes Angebot» wechselt. Sobald sich eine Stufe verkaufen lässt (Abschnitt 19), darf das nur noch ohne Verkäufe geschehen. Eine Stufe mit Verkäufen löscht das Onboarding nicht.
   - Stufen monatlich und jährlich, mit Platzlimit und Vorteilsliste.
   - Kostenlose Follower-Stufe.
   - Produkte als Datei, Dateipaket oder Lizenzschlüssel.
@@ -394,6 +399,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Stufen fertigstellen; Patreon (falls vorgemerkt).
   - **Haken:** Was im Onboarding erledigt wurde, ist abgehakt.
   - **Veröffentlichen:** nur, wenn die Pflichtpunkte erfüllt sind und der zweite Faktor eingerichtet ist (F-07); die Seite nennt, was fehlt. Offline nehmen regelt F-13.
+  - **Widerruf der Zustimmung:** Widerruft die erziehungsberechtigte Person über ihren Link (gebaut in Abschnitt 5), geht die Seite sofort offline, und die Checkliste zeigt die Zustimmung wieder als offen.
   - **Übersicht nach dem Livegang:** Die Zahlen bleiben bis Abschnitt 23 im Leerzustand.
   - **Link-Seite** fürs Profil in sozialen Netzwerken.
   - **Suchmaschinen:** eigene Titel und Beschreibungen, strukturierte Daten, Sitemap je Creator, Vorschaubilder.
@@ -557,6 +563,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Beleg als PDF.
   - Herkunft am Kauf.
   - Bot-Schutz im Checkout.
+  - Eine Stufe mit Verkäufen löscht auch das Onboarding nicht mehr (siehe Abschnitt 7).
 - **Tests:**
   - Ende-zu-Ende im Stripe-Testmodus je Zahlungsart.
   - Zeit vom Zahlungsabschluss bis zum Zugriff unter 5 s.
@@ -714,7 +721,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Dienste web, api, worker und cron; Postgres, Redis, Bucket je Umgebung.
   - Variablen je Umgebung.
   - Migrationen vor dem Start, mit einem eigenen Datenbank-Benutzer. Die Dienste verbinden sich mit einem Benutzer, dem die Tabellen nicht gehören und der Trigger nicht abschalten kann; zu prüfen ist zusätzlich Row Level Security.
-  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan: `trash`, `uploads` und `sign-in-records` je einmal täglich.
+  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan: `trash`, `uploads` und `sign-in-records` je einmal täglich; dazu `onboarding-report` (wertet die letzten 30 Tage aus; den Zeitplan lege ich bei der Einrichtung fest).
   - ClamAV als eigener Dienst, der seine Definitionen laufend aktualisiert (F-30).
   - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt.
   - Cloudflare davor. Wird ein öffentliches Bild (Profil, Titelbild) gelöscht, entfernt die API seine Adressen aus dem Cache; bis dahin bleibt es höchstens einen Tag (`max-age`) in Caches.

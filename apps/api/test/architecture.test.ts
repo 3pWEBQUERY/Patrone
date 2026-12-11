@@ -102,6 +102,8 @@ const CREATOR_TEAM: Rule = {
   allowed: {
     'apps/api/src/access/': 'actsFor and the team rule of canAccess',
     'packages/db/src/tenant.ts': 'creates the creator-bound delegates',
+    'packages/db/src/onboarding.ts':
+      'adds the owner when a creator is opened; lists the creators of a user for access-control',
   },
 };
 

@@ -25,7 +25,22 @@ export const signInLinkMail = z.object({
   validMinutes: z.number().int().positive(),
 });
 
-export const emailJob = z.discriminatedUnion('kind', [signInLinkMail]);
+/** Asks a person with parental responsibility to consent (ON-9, F-09). */
+export const guardianConsentMail = z.object({
+  kind: z.literal('guardian_consent'),
+  to: address,
+  locale: z.enum(locales),
+  /** Contains a secret; never logged. */
+  url: z.url({ protocol: /^https?$/ }),
+  pageName: z.string().min(1).max(60),
+  /** Where the page will be, e.g. mara.aera.ch. */
+  pageHost: z.string().min(1).max(300),
+  /** The address of the person under 18 who asks. */
+  requester: address,
+});
+
+export const emailJob = z.discriminatedUnion('kind', [signInLinkMail, guardianConsentMail]);
 
 export type EmailJob = z.infer<typeof emailJob>;
 export type SignInLinkMail = z.infer<typeof signInLinkMail>;
+export type GuardianConsentMail = z.infer<typeof guardianConsentMail>;

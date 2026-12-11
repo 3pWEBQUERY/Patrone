@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { currency, CurrencyError, isCurrencyCode, minorUnits } from './currency.js';
+import { currency, CurrencyError, isCurrencyCode, minorUnits } from './currency';
 import {
   add,
   allocate,
@@ -25,7 +25,7 @@ import {
   toMinorUnitsNumber,
   zero,
   type RoundingMode,
-} from './money.js';
+} from './money';
 
 const chf = (amount: bigint | number) => money(amount, 'CHF');
 const amounts = fc.bigInt({ min: -(10n ** 15n), max: 10n ** 15n });

@@ -16,7 +16,7 @@ const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   // Workspace packages ship TypeScript and CSS modules as source.
-  transpilePackages: ['@aera/ui', '@aera/i18n', '@aera/config'],
+  transpilePackages: ['@aera/ui', '@aera/i18n', '@aera/config', '@aera/domain'],
   // Next.js would otherwise write AGENTS.md files into the app folder.
   agentRules: false,
   devIndicators: false,

@@ -4,7 +4,7 @@ export {
   minorUnits,
   CurrencyError,
   type CurrencyCode,
-} from './money/currency.js';
+} from './money/currency';
 export {
   add,
   allocate,
@@ -30,8 +30,8 @@ export {
   zero,
   type Money,
   type RoundingMode,
-} from './money/money.js';
-export { formatMoney, type FormatMoneyOptions, type MoneyFormatStyle } from './money/format.js';
+} from './money/money';
+export { formatMoney, type FormatMoneyOptions, type MoneyFormatStyle } from './money/format';
 export {
   assertValidJournal,
   balanceByCurrency,
@@ -48,7 +48,7 @@ export {
   type LedgerKind,
   type PostedJournal,
   type ReversalJournal,
-} from './ledger/journal.js';
+} from './ledger/journal';
 export {
   ANONYMOUS,
   CREATOR_ROLES,
@@ -66,5 +66,97 @@ export {
   type ProtectedType,
   type ResourceType,
   type Viewer,
-} from './access/decide.js';
-export { trashCutoff } from './retention.js';
+} from './access/decide';
+export { trashCutoff } from './retention';
+export {
+  ADDRESS_MAX_LENGTH,
+  ADDRESS_MIN_LENGTH,
+  addressAlternatives,
+  addressFromName,
+  addressProblem,
+  isReservedAddress,
+  RESERVED_ADDRESSES,
+  toAddress,
+  type AddressProblem,
+} from './creator/address';
+export {
+  ADULT_AGE,
+  ageOn,
+  compareDates,
+  formatCalendarDate,
+  isCalendarDate,
+  isMinor,
+  isOldEnough,
+  MIN_AGE,
+  parseBirthDate,
+  parseCalendarDate,
+  todayIn,
+  type BirthDateProblem,
+  type BirthDateResult,
+  type CalendarDate,
+} from './creator/age';
+export {
+  ADULT_AREAS,
+  AREA_PRESETS,
+  AREAS,
+  areasOn,
+  CREATOR_TYPES,
+  isArea,
+  isAreaOn,
+  isAreaOpen,
+  isCreatorType,
+  LATER_AREAS,
+  presetSources,
+  type Area,
+  type CreatorType,
+} from './creator/areas';
+export {
+  DEFAULT_PAGE_COLOR,
+  normalizeColor,
+  PAGE_COLORS,
+  presetColor,
+  readableOn,
+} from './creator/look';
+export {
+  checkTierPrice,
+  isTipSetId,
+  netOfPlatformFee,
+  ONBOARDING_CURRENCY,
+  parseTierPrice,
+  stepTierPrice,
+  TIER_NAME_MAX_LENGTH,
+  TIER_NAME_SUGGESTED,
+  TIER_PRICE_INCREMENT,
+  TIER_PRICE_MAX,
+  TIER_PRICE_MIN,
+  TIER_PRICE_SUGGESTED,
+  TIP_SETS,
+  tipSet,
+  type PriceProblem,
+  type PriceResult,
+  type TipSetId,
+} from './creator/offer';
+export {
+  canOpenStep,
+  GUARDIAN_NAME_MAX_LENGTH,
+  GUARDIAN_NAME_MIN_LENGTH,
+  initialsOf,
+  isOnboardingStep,
+  laterStep,
+  NUMBERED_STEPS,
+  ONBOARDING_STEPS,
+  onboardingFlow,
+  PAGE_NAME_MAX_LENGTH,
+  PAGE_NAME_MIN_LENGTH,
+  pageNameProblem,
+  resumeStep,
+  stepAfter,
+  type NumberedStep,
+  type OnboardingStep,
+  type PageNameProblem,
+} from './creator/onboarding';
+export {
+  GUARDIAN_CONSENT_TEXT_VERSION,
+  MEASUREMENT_CONSENT_VERSION,
+  PLATFORM_TIME_ZONE,
+} from './creator/consent';

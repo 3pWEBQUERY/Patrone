@@ -30,6 +30,13 @@ model User {
   locale       String        @default("de-CH")
   /// Platform staff. Admins need a second factor from the first sign-in (F-07).
   platformRole PlatformRole? @map("platform_role")
+  /// Asked in step 1 of the onboarding: Aera is from 16, under 18 with the
+  /// consent of a person with parental responsibility (PRD section 2).
+  birthDate    DateTime?     @map("birth_date") @db.Date
+  /// Consent to the pseudonymous measurement (F-08): the version of the
+  /// question and when it was given. Both or neither (check constraint).
+  measurementConsentVersion String?   @map("measurement_consent_version")
+  measurementConsentedAt    DateTime? @map("measurement_consented_at") @db.Timestamptz(3)
   createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -42,6 +49,7 @@ model User {
   totpFactor      TotpFactor?
   oauthIdentities OAuthIdentity[]
   uploads         Media[]
+  guardianConsents GuardianConsent[]
 
   @@map("users")
 }
@@ -163,6 +171,12 @@ model Creator {
   /// Address on the platform domain: 3 to 30 of a-z, 0-9 and hyphens, not
   /// starting or ending with a hyphen (check constraint, as in the template).
   slug      String   @unique
+  /// What the creator makes (ON-3); the areas follow from it.
+  types     CreatorType[] @default([])
+  /// Areas the creator switched on or off; the others follow the types
+  /// (ON-4). An area is in at most one of the two (check constraint).
+  areasOn   Area[]   @default([]) @map("areas_on")
+  areasOff  Area[]   @default([]) @map("areas_off")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -171,6 +185,13 @@ model Creator {
   ledgerTransactions LedgerTransaction[]
   auditEntries       AuditLog[]
   media              Media[]
+  page               Page?
+  theme              Theme?
+  onboarding         CreatorOnboarding?
+  guardianConsents   GuardianConsent[]
+  tiers              Tier[]
+  prices             Price[]
+  tipSettings        TipSettings?
 
   @@map("creators")
 }
@@ -424,10 +445,248 @@ model Media {
 
   creator  Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   uploader User    @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  avatarOf Page[]  @relation("PageAvatar")
+  coverOf  Page[]  @relation("PageCover")
 
   /// Target of composite foreign keys from posts and products.
   @@unique([creatorId, id])
   @@index([creatorId, createdAt])
   @@index([uploadedBy])
   @@map("media")
+}
+
+// ── Creator page and onboarding (PRD ST-1, ON-1 to ON-11, S-1) ──────────
+
+enum CreatorType {
+  streamer
+  video
+  music
+  art
+  text
+  knowledge
+  community
+  other
+
+  @@map("creator_type")
+}
+
+enum Area {
+  posts
+  membership
+  tips
+  shop
+  inbox
+  stream
+  courses
+  forum
+
+  @@map("area")
+}
+
+/// The page of a creator. Created as a draft with step 1 of the onboarding;
+/// section 6 adds the description and the sections, section 11 publishing.
+model Page {
+  creatorId String   @id @map("creator_id") @db.Uuid
+  /// 2 to 60 characters, trimmed (check constraint).
+  name      String
+  /// Profile and cover picture of the creator (trigger: same creator, right
+  /// purpose). A file removed for good leaves the page without it.
+  avatarId  String?  @map("avatar_id") @db.Uuid
+  coverId   String?  @map("cover_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  avatar  Media?  @relation("PageAvatar", fields: [avatarId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  cover   Media?  @relation("PageCover", fields: [coverId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+
+  @@index([avatarId])
+  @@index([coverId])
+  @@map("pages")
+}
+
+/// The look of a page (ON-5). Section 6 adds font, logo and light or dark.
+model Theme {
+  creatorId   String   @id @map("creator_id") @db.Uuid
+  /// #rrggbb in lower case (check constraint).
+  accentColor String   @map("accent_color")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("themes")
+}
+
+enum OnboardingStep {
+  name
+  consent
+  types
+  areas
+  look
+  offer
+  done
+
+  @@map("onboarding_step")
+}
+
+enum FirstOffer {
+  tier
+  tip
+  none
+
+  @@map("first_offer")
+}
+
+/// Where a creator stands in the onboarding (ON-7: every step is saved, so
+/// it continues on any device).
+model CreatorOnboarding {
+  creatorId          String         @id @map("creator_id") @db.Uuid
+  /// The furthest step reached.
+  stepReached        OnboardingStep @map("step_reached")
+  /// When the current step was reached; for the measured time per step.
+  stepEnteredAt      DateTime       @map("step_entered_at") @db.Timestamptz(3)
+  /// Step 5: a tier, tips, or skipped. Null until step 5 is saved.
+  firstOffer         FirstOffer?    @map("first_offer")
+  /// The tier made in step 5 (same creator: composite foreign key).
+  tierId             String?        @map("tier_id") @db.Uuid
+  /// «Von Patreon umziehen» (ON-2): noted, and on the checklist.
+  patreonMovePlanned Boolean        @default(false) @map("patreon_move_planned")
+  /// Pseudonym of the measurement (F-08); only with consent.
+  measurementSubject String?        @map("measurement_subject") @db.Uuid
+  completedAt        DateTime?      @map("completed_at") @db.Timestamptz(3)
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tier    Tier?   @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("creator_onboarding")
+}
+
+enum GuardianConsentStatus {
+  requested
+  given
+  revoked
+
+  @@map("guardian_consent_status")
+}
+
+/// Consent of a person with parental responsibility for a creator under 18
+/// (ON-9, F-09). One link per request, by e-mail; the same link gives and
+/// revokes. Naming another person replaces the request, never the history.
+model GuardianConsent {
+  id            String                @id @default(uuid(7)) @db.Uuid
+  creatorId     String                @map("creator_id") @db.Uuid
+  /// The creator under 18 who asked.
+  userId        String                @map("user_id") @db.Uuid
+  guardianName  String                @map("guardian_name")
+  /// Lower case; never the creator's own address (checked by the API).
+  guardianEmail String                @map("guardian_email")
+  /// SHA-256 of the token in the link.
+  tokenHash     Bytes                 @unique @map("token_hash")
+  status        GuardianConsentStatus @default(requested)
+  /// Version of the consent text agreed to; set with the consent.
+  textVersion   String?               @map("text_version")
+  requestedAt   DateTime              @default(now()) @map("requested_at") @db.Timestamptz(3)
+  givenAt       DateTime?             @map("given_at") @db.Timestamptz(3)
+  revokedAt     DateTime?             @map("revoked_at") @db.Timestamptz(3)
+  /// When the creator named another person; the link stops working.
+  replacedAt    DateTime?             @map("replaced_at") @db.Timestamptz(3)
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([creatorId])
+  @@index([userId])
+  @@map("guardian_consents")
+}
+
+/// A membership tier. The onboarding makes the first one (ON-6); section 7
+/// adds benefits, yearly prices and the member limit.
+model Tier {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  /// 1 to 40 characters, trimmed (check constraint).
+  name      String
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator    Creator             @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  prices     Price[]
+  onboarding CreatorOnboarding[]
+
+  @@unique([creatorId, id])
+  @@index([creatorId, position])
+  @@map("tiers")
+}
+
+enum PriceInterval {
+  month
+
+  @@map("price_interval")
+}
+
+/// A price of a tier. Prices are versioned (PRD V-7): a row never changes;
+/// a new price is a new row, and the old one is marked as superseded.
+model Price {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  creatorId    String        @map("creator_id") @db.Uuid
+  tierId       String        @map("tier_id") @db.Uuid
+  /// Smallest unit of the currency, positive.
+  amount       Int
+  currency     String        @db.Char(3)
+  interval     PriceInterval
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  supersededAt DateTime?     @map("superseded_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tier    Tier    @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([creatorId])
+  @@index([tierId, creatorId])
+  @@map("prices")
+}
+
+/// The amounts fans can pick for a tip (ON-6); fans can always enter their own.
+model TipSettings {
+  creatorId String   @id @map("creator_id") @db.Uuid
+  currency  String   @db.Char(3)
+  /// Smallest unit of the currency, each positive (check constraint).
+  amounts   Int[]
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("tip_settings")
+}
+
+enum OnboardingEventKind {
+  /// A step was saved; duration since it was reached.
+  completed
+  /// The draft stands; duration since the account was opened.
+  finished
+  /// Step 5 was skipped.
+  offer_skipped
+
+  @@map("onboarding_event_kind")
+}
+
+/// Measurement of the onboarding (ON-11), only with consent (F-08). The
+/// subject is a pseudonym, not a user or creator id.
+model OnboardingEvent {
+  id         String              @id @default(uuid(7)) @db.Uuid
+  subject    String              @db.Uuid
+  step       OnboardingStep
+  kind       OnboardingEventKind
+  durationMs Int?                @map("duration_ms")
+  occurredAt DateTime            @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([subject])
+  @@index([occurredAt])
+  @@map("onboarding_events")
 }

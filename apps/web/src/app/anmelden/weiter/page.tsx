@@ -1,10 +1,17 @@
 import { redirect } from 'next/navigation';
-import { getSession } from '../../../auth/server';
-import { SIGN_IN_PATH, destinationAfterSignIn } from '../../../auth/session';
+import { getOnboarding, getSession } from '../../../auth/server';
+import { CONFIRM_PATH, SIGN_IN_PATH } from '../../../auth/session';
+import { stepPath } from '../../../components/onboarding/model';
 
-/** Where Apple and Google send the browser after signing in: on to its destination. */
+/**
+ * Where every sign-in ends: a second factor still to enter first, then the
+ * onboarding where the person stopped. Once «Mein Bereich» exists
+ * (BAUPLAN section 6), a finished onboarding leads there.
+ */
 export default async function ContinuePage() {
   const session = await getSession();
   if (!session.signedIn) redirect(SIGN_IN_PATH);
-  redirect(destinationAfterSignIn(session.session.secondFactor));
+  if (session.session.secondFactor === 'pending') redirect(CONFIRM_PATH);
+  const onboarding = await getOnboarding();
+  redirect(stepPath(onboarding.resume));
 }

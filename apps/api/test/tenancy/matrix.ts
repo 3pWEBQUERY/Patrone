@@ -1,4 +1,5 @@
 import type { InjectOptions } from 'fastify';
+import { GUARDIAN_CONSENT_TEXT_VERSION } from '@aera/domain';
 import type { RouteAuth, RouteTenancy } from '../../src/tenancy.js';
 import type { World } from './world.js';
 
@@ -282,7 +283,155 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'public',
     probes: (world) => mediaFiles(world, 'HEAD'),
   },
+  'GET /v1/onboarding': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'GET', url: '/v1/onboarding' }],
+  },
+  'HEAD /v1/onboarding': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/onboarding' }],
+  },
+  'GET /v1/onboarding/addresses': {
+    tenancy: 'none',
+    auth: 'signed_in',
+    // Whether A's address is taken is no secret (anyone trying to take it
+    // learns it); its alternatives repeat it, so the probe asks for another.
+    probes: () => [{ method: 'GET', url: '/v1/onboarding/addresses?address=frei-fuer-alle' }],
+  },
+  'HEAD /v1/onboarding/addresses': {
+    tenancy: 'none',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/onboarding/addresses?address=frei-fuer-alle' }],
+  },
+  'PUT /v1/onboarding/name': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // Taking A's address must fail without a word about A.
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: '/v1/onboarding/name',
+        payload: {
+          name: 'Fremde Seite',
+          address: world.a.slug,
+          birthDate: { day: '1', month: '1', year: '1990' },
+          measurementConsent: false,
+          patreonMovePlanned: false,
+        },
+      },
+    ],
+  },
+  'PUT /v1/onboarding/consent': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: '/v1/onboarding/consent',
+        payload: {
+          guardianName: world.a.guardianName,
+          guardianEmail: world.a.guardianEmail,
+          locale: 'de-CH',
+        },
+      },
+    ],
+  },
+  'PUT /v1/onboarding/types': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [
+      {
+        method: 'PUT',
+        url: '/v1/onboarding/types',
+        payload: { types: ['music'], continue: false },
+      },
+    ],
+  },
+  'PUT /v1/onboarding/areas': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [
+      {
+        method: 'PUT',
+        url: '/v1/onboarding/areas',
+        payload: { on: ['posts'], off: [], continue: false },
+      },
+    ],
+  },
+  'PUT /v1/onboarding/look': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // Showing A's pictures on one's own page.
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: '/v1/onboarding/look',
+        payload: {
+          accentColor: '#ffb38c',
+          avatarId: world.a.avatarId,
+          coverId: world.a.mediaId,
+          continue: false,
+        },
+      },
+    ],
+  },
+  'PUT /v1/onboarding/offer': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [
+      {
+        method: 'PUT',
+        url: '/v1/onboarding/offer',
+        payload: { kind: 'tier', name: 'Mitglied', amount: 500, continue: false },
+      },
+    ],
+  },
+  'GET /v1/guardian-consents/:token': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => consentLinks(world, 'GET', ''),
+  },
+  'HEAD /v1/guardian-consents/:token': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => consentLinks(world, 'HEAD', ''),
+  },
+  'POST /v1/guardian-consents/:token/give': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) =>
+      consentLinks(world, 'POST', '/give').map((probe) => ({
+        ...probe,
+        payload: {
+          name: 'Fremde Person',
+          birthDate: { day: '1', month: '1', year: '1970' },
+          authority: true,
+          agree: true,
+          textVersion: GUARDIAN_CONSENT_TEXT_VERSION,
+        },
+      })),
+  },
+  'POST /v1/guardian-consents/:token/revoke': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => consentLinks(world, 'POST', '/revoke'),
+  },
 };
+
+/**
+ * Links an outsider might try: A's request by its id, and well-formed
+ * tokens that belong to nobody. The real token is A's guardian's secret.
+ */
+function consentLinks(world: World, method: 'GET' | 'HEAD' | 'POST', suffix: string) {
+  const real = world.consentToken;
+  const almost = `${real.slice(0, 42)}${real.endsWith('x') ? 'y' : 'x'}`;
+  return [world.a.consentId, 'A'.repeat(43), almost].map((token) => ({
+    method,
+    url: `/v1/guardian-consents/${token}${suffix}`,
+  }));
+}
 
 /** A's files, asked for directly and through B's address. */
 function mediaOf(world: World, method: 'GET' | 'HEAD' | 'POST' | 'DELETE', suffix: string) {

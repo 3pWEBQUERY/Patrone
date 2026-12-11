@@ -20,6 +20,13 @@ const SCOPE_FIELD = {
   LedgerTransaction: 'creatorId',
   LedgerEntry: 'creatorId',
   Media: 'creatorId',
+  Page: 'creatorId',
+  Theme: 'creatorId',
+  CreatorOnboarding: 'creatorId',
+  GuardianConsent: 'creatorId',
+  Tier: 'creatorId',
+  Price: 'creatorId',
+  TipSettings: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -32,6 +39,13 @@ export const TENANT_DELEGATES = [
   'ledgerTransaction',
   'ledgerEntry',
   'media',
+  'page',
+  'theme',
+  'creatorOnboarding',
+  'guardianConsent',
+  'tier',
+  'price',
+  'tipSettings',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -41,6 +55,13 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   LedgerTransaction: 'creator',
   LedgerEntry: 'transaction',
   Media: 'creator',
+  Page: 'creator',
+  Theme: 'creator',
+  CreatorOnboarding: 'creator',
+  GuardianConsent: 'creator',
+  Tier: 'creator',
+  Price: 'creator',
+  TipSettings: 'creator',
 };
 
 /**
@@ -230,6 +251,13 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     ledgerTransaction: restrict(client.ledgerTransaction),
     ledgerEntry: restrict(client.ledgerEntry),
     media: restrict(client.media),
+    page: restrict(client.page),
+    theme: restrict(client.theme),
+    creatorOnboarding: restrict(client.creatorOnboarding),
+    guardianConsent: restrict(client.guardianConsent),
+    tier: restrict(client.tier),
+    price: restrict(client.price),
+    tipSettings: restrict(client.tipSettings),
   };
 }
 

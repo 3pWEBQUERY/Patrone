@@ -1,4 +1,4 @@
-import { toDecimalString, type Money } from './money.js';
+import { toDecimalString, type Money } from './money';
 
 /**
  * - `amount`: always with all decimal places, e.g. «CHF 1'234.50»

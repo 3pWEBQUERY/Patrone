@@ -2,13 +2,14 @@ import { expect } from '@playwright/test';
 
 // Mailpit from Docker Compose catches every e-mail the worker sends.
 const MAIL_UI = `http://127.0.0.1:${process.env.MAIL_UI_PORT ?? '8025'}`;
-const LINK = /https?:\/\/\S+\/anmelden\/link#token=[\w-]+/g;
+const SIGN_IN = /https?:\/\/\S+\/anmelden\/link#token=[\w-]+/g;
+const CONSENT = /https?:\/\/\S+\/zustimmung#token=[\w-]+/g;
 
 interface MailList {
   messages: { ID: string }[];
 }
 
-async function linksTo(address: string): Promise<string[]> {
+async function linksTo(address: string, pattern: RegExp): Promise<string[]> {
   const query = new URLSearchParams({ query: `to:"${address}"` });
   const list = (await (await fetch(`${MAIL_UI}/api/v1/search?${query}`)).json()) as MailList;
   const links: string[] = [];
@@ -16,7 +17,7 @@ async function linksTo(address: string): Promise<string[]> {
     const message = (await (await fetch(`${MAIL_UI}/api/v1/message/${ID}`)).json()) as {
       Text: string;
     };
-    links.push(...(message.Text.match(LINK) ?? []));
+    links.push(...(message.Text.match(pattern) ?? []));
   }
   return links;
 }
@@ -25,11 +26,25 @@ async function linksTo(address: string): Promise<string[]> {
  * Waits for the sign-in mail number `count` to `address` (Mailpit lists the
  * newest first) and returns its link.
  */
-export async function signInLink(address: string, count = 1): Promise<string> {
+export function signInLink(address: string, count = 1): Promise<string> {
+  return nthLink(address, SIGN_IN, 'sign-in', count);
+}
+
+/** The link of the request for consent to the person with parental responsibility. */
+export function consentLink(address: string, count = 1): Promise<string> {
+  return nthLink(address, CONSENT, 'consent', count);
+}
+
+async function nthLink(
+  address: string,
+  pattern: RegExp,
+  kind: string,
+  count: number,
+): Promise<string> {
   let links: string[] = [];
   await expect
-    .poll(async () => (links = await linksTo(address)).length, {
-      message: `sign-in mail ${count} to ${address}`,
+    .poll(async () => (links = await linksTo(address, pattern)).length, {
+      message: `${kind} mail ${count} to ${address}`,
       timeout: 20_000,
     })
     .toBeGreaterThanOrEqual(count);

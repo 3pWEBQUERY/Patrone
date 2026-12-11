@@ -1,4 +1,4 @@
-import { currency as toCurrency, minorUnits, type CurrencyCode } from './currency.js';
+import { currency as toCurrency, minorUnits, type CurrencyCode } from './currency';
 
 /**
  * An amount of money: an integer in the currency's smallest unit plus the

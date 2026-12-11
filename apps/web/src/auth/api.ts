@@ -7,10 +7,12 @@ export type ApiResult<T> =
   | { readonly ok: false; readonly status: number; readonly code: string };
 
 export interface ApiCall {
-  readonly method?: 'GET' | 'POST' | 'DELETE';
+  readonly method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   readonly body?: unknown;
-  /** The session's CSRF token; required for POST and DELETE once signed in. */
+  /** The session's CSRF token; required for POST, PUT and DELETE once signed in. */
   readonly csrfToken?: string | undefined;
+  /** Cancels the call; it then ends as a `network` error. */
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** `network` when the API could not be reached at all. */
@@ -30,6 +32,7 @@ export async function callApi<T = unknown>(
       headers,
       credentials: 'same-origin',
       cache: 'no-store',
+      ...(call.signal === undefined ? {} : { signal: call.signal }),
       ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
     });
   } catch {

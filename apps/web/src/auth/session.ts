@@ -54,14 +54,15 @@ export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export const SIGN_IN_PATH = '/anmelden';
 export const CONFIRM_PATH = '/anmelden/bestaetigen';
+/** Sends a signed-in browser on to where it left off (app/anmelden/weiter). */
+export const CONTINUE_PATH = '/anmelden/weiter';
 export const SECURITY_PATH = '/konto/sicherheit';
 
 /**
  * Where a browser goes once it is signed in. A pending second factor comes
- * first. The account's security page is, for now, the only page behind the
- * sign-in: the onboarding (BAUPLAN section 5) and the studio take its place
- * as the destination once they exist.
+ * first; otherwise the continue page picks the step of the onboarding where
+ * the person left off (and, from section 6, their own page).
  */
 export function destinationAfterSignIn(secondFactor: SecondFactorState): string {
-  return secondFactor === 'pending' ? CONFIRM_PATH : SECURITY_PATH;
+  return secondFactor === 'pending' ? CONFIRM_PATH : CONTINUE_PATH;
 }

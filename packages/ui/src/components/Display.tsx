@@ -11,15 +11,24 @@ export interface DisplayProps extends HTMLAttributes<HTMLHeadingElement> {
   ref?: Ref<HTMLHeadingElement>;
 }
 
-/** The large title of the prototypes: narrow sans, second line in serif italic. */
+/**
+ * The large title of the prototypes: narrow sans, second line in serif
+ * italic. Each line sits in a clipping box (`.ln` in the prototypes), so a
+ * view can let the lines slide up into place: it animates the elements
+ * matching `[data-display-line] > *`.
+ */
 export function Display({ as: Tag = 'h1', children, second, className, ...rest }: DisplayProps) {
   return (
     <Tag className={[styles.display, className].filter(Boolean).join(' ')} {...rest}>
-      <span className={styles.line}>{children}</span>
+      <span className={styles.line} data-display-line="">
+        <span>{children}</span>
+      </span>
       {second !== undefined && (
         <>
           {' '}
-          <em className={styles.line}>{second}</em>
+          <span className={styles.line} data-display-line="">
+            <em>{second}</em>
+          </span>
         </>
       )}
     </Tag>

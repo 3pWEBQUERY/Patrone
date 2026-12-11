@@ -34,9 +34,15 @@ export function tokenOf(job: EmailJob): string {
 }
 
 /** The last sign-in e-mail sent to an address. */
-export function lastMailTo(test: TestApp, email: string): EmailJob {
-  const job = test.emails.sent.findLast((sent) => sent.to === email);
-  if (job === undefined) throw new Error(`no e-mail to ${email}`);
+export function lastMailTo<K extends EmailJob['kind'] = 'sign_in_link'>(
+  test: TestApp,
+  email: string,
+  kind: K = 'sign_in_link' as K,
+): Extract<EmailJob, { kind: K }> {
+  const job = test.emails.sent.findLast(
+    (sent): sent is Extract<EmailJob, { kind: K }> => sent.to === email && sent.kind === kind,
+  );
+  if (job === undefined) throw new Error(`no ${kind} e-mail to ${email}`);
   return job;
 }
 
@@ -66,16 +72,18 @@ export async function requestLink(
 export async function signIn(
   test: TestApp,
   email: string,
-  options: { headers?: Record<string, string> } = {},
+  options: { headers?: Record<string, string>; remoteAddress?: string } = {},
 ): Promise<Identity & { readonly created: boolean; readonly secondFactor: string }> {
   const names = cookieNames(test);
-  const { nonce, token } = await requestLink(test, email);
+  const from = options.remoteAddress === undefined ? {} : { remoteAddress: options.remoteAddress };
+  const { nonce, token } = await requestLink(test, email, from);
   const response = await test.app.inject({
     method: 'POST',
     url: '/v1/auth/link/verify',
     cookies: { [names.link]: nonce },
     headers: options.headers ?? {},
     payload: { token },
+    ...from,
   });
   if (response.statusCode !== 200) {
     throw new Error(`sign-in answered ${response.statusCode}: ${response.body}`);

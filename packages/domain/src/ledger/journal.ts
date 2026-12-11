@@ -1,4 +1,4 @@
-import { negate, type Money } from '../money/money.js';
+import { negate, type Money } from '../money/money';
 
 /**
  * Chart of accounts, first version. It names the parts PRD section 9 books

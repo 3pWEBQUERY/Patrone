@@ -48,6 +48,18 @@ export {
   reverseJournal,
   type PostResult,
 } from './ledger.js';
+export {
+  AddressInUseError,
+  createOnboarding,
+  type BirthDateChange,
+  type GuardianLink,
+  type MeasurementConsent,
+  type NewCreator,
+  type Onboarding,
+  type OnboardingEventInput,
+  type OnboardingFunnel,
+  type PersonalDetails,
+} from './onboarding.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
 export { purgeTrash, SOFT_DELETE_TABLES, type PurgeOptions, type PurgeResult } from './trash.js';
 export {

@@ -12,8 +12,10 @@ export interface ProgressSegmentsProps<Id extends string> {
   /** Accessible name of the navigation, e.g. «Fortschritt». */
   navLabel: string;
   steps: readonly ProgressStep<Id>[];
-  /** Index of the current step, or -1 before the first and after the last step. */
+  /** Index of the current step, or -1 before the first, between steps and after the last. */
   current: number;
+  /** Highest segment shown as filled; defaults to the current one. */
+  filled?: number;
   /** Highest index the person has reached; -1 if no step can be revisited. */
   reached: number;
   /** Left text above the bar, e.g. «Schritt 2 von 5». */
@@ -25,9 +27,14 @@ export interface ProgressSegmentsProps<Id extends string> {
   onSelect: (id: Id) => void;
 }
 
-export function segmentState(index: number, current: number, reached: number): SegmentState {
+export function segmentState(
+  index: number,
+  current: number,
+  reached: number,
+  filled: number = current,
+): SegmentState {
   if (index === current) return 'current';
-  if (index < current) return 'done';
+  if (index <= filled) return 'done';
   return index <= reached ? 'reachable' : 'open';
 }
 
@@ -36,6 +43,7 @@ export function ProgressSegments<Id extends string>({
   navLabel,
   steps,
   current,
+  filled = current,
   reached,
   statusText,
   nameText,
@@ -53,12 +61,12 @@ export function ProgressSegments<Id extends string>({
         style={{ gridTemplateColumns: `repeat(${steps.length}, 1fr)` }}
       >
         {steps.map((step, index) => {
-          const state = segmentState(index, current, reached);
+          const state = segmentState(index, current, reached, filled);
           return (
             <li key={step.id}>
               <button
                 type="button"
-                className={index <= current ? styles.filled : undefined}
+                className={index <= filled ? styles.filled : undefined}
                 disabled={state === 'current' || index > reached}
                 aria-current={state === 'current' ? 'step' : undefined}
                 aria-label={describe(step, index, state)}

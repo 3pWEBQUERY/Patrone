@@ -20,6 +20,11 @@ export interface Job {
   run(context: JobContext): Promise<Record<string, unknown>>;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The onboarding report looks back this far; it is a view, not a rule. */
+export const ONBOARDING_REPORT_DAYS = 30;
+
 export const JOBS: Readonly<Record<string, Job>> = {
   trash: {
     description:
@@ -47,6 +52,14 @@ export const JOBS: Readonly<Record<string, Job>> = {
       const retentionDays = config.signInRecordRetentionDays;
       const tables = await purgeSignInRecords(db, { now, retentionDays });
       return { retentionDays, tables };
+    },
+  },
+  'onboarding-report': {
+    description: `Logs the onboarding of the last ${ONBOARDING_REPORT_DAYS} days: completions per step and time to the draft (ON-11).`,
+    async run({ db, now }) {
+      const from = new Date(now.getTime() - ONBOARDING_REPORT_DAYS * DAY_MS);
+      const funnel = await db.onboarding.funnel({ from, to: now });
+      return { from: from.toISOString(), to: now.toISOString(), ...funnel };
     },
   },
 };

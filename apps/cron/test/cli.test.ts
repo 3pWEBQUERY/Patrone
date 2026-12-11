@@ -171,6 +171,44 @@ describe('aera-cron', () => {
     });
   });
 
+  it('reports the onboarding of the last 30 days, measured with consent only', async () => {
+    const now = new Date('2031-03-31T12:00:00.000Z');
+    const db = createDatabase(testDb.url, { maxConnections: 1 });
+    const subject = crypto.randomUUID();
+    try {
+      for (const [step, kind, durationMs, daysAgo] of [
+        ['name', 'completed', null, 2],
+        ['types', 'completed', 30_000, 2],
+        ['done', 'finished', 290_000, 1],
+        ['name', 'completed', null, 40],
+      ] as const) {
+        await db.onboarding.recordEvent({
+          subject: daysAgo === 40 ? crypto.randomUUID() : subject,
+          step,
+          kind,
+          durationMs,
+          at: new Date(now.getTime() - daysAgo * 24 * 60 * 60 * 1000),
+        });
+      }
+    } finally {
+      await db.close();
+    }
+    const { deps, log } = harness({ now: () => now });
+    expect(await runCli(['onboarding-report'], deps)).toBe(EXIT.ok);
+    expect(log[1]).toMatchObject({
+      msg: 'job finished',
+      job: 'onboarding-report',
+      result: {
+        from: '2031-03-01T12:00:00.000Z',
+        to: '2031-03-31T12:00:00.000Z',
+        completed: { name: 1, types: 1 },
+        offerSkipped: 0,
+        finished: 1,
+        medianMsToDraft: 290_000,
+      },
+    });
+  });
+
   it('aligns the job list', () => {
     const text = usage({
       a: { description: 'one', run: async () => ({}) },

@@ -34,6 +34,8 @@ import { authRoutes } from './routes/auth.js';
 import { healthRoutes } from './routes/health.js';
 import { mediaRoutes } from './routes/media.js';
 import { oauthRoutes } from './routes/oauth.js';
+import { onboardingRoutes } from './routes/onboarding.js';
+import { guardianConsentRoutes } from './routes/guardian-consent.js';
 import { secondFactorRoutes } from './routes/second-factor.js';
 import { requireRouteDeclarations } from './tenancy.js';
 
@@ -230,6 +232,8 @@ export async function buildApp({
   });
 
   await app.register(mediaRoutes, { config, db, storage, jobs: mediaJobs, now });
+  await app.register(onboardingRoutes, { config, db, emails, limiter, now });
+  await app.register(guardianConsentRoutes, { config, db, now });
 
   app.get(
     '/v1/openapi.json',

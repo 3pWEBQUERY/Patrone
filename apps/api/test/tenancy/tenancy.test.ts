@@ -62,7 +62,7 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(15);
+    expect(world.markers).toHaveLength(20);
     expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.ledgerEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.entitlement.count({ where: { creatorId: world.a.creatorId } })).toBe(1);

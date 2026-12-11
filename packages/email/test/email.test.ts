@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { createMailer, emailJob, renderEmail, type EmailJob } from '../src/index.js';
 
-const job = (overrides: Partial<EmailJob> = {}): EmailJob => ({
+const job = (overrides: Partial<Extract<EmailJob, { kind: 'sign_in_link' }>> = {}): EmailJob => ({
   kind: 'sign_in_link',
   to: 'lea@example.test',
   locale: 'de-CH',
@@ -35,6 +35,39 @@ describe('sign-in e-mail', () => {
     const email = renderEmail(job({ url: 'https://example.test/?a=1&b="<x>"' }));
     expect(email.html).toContain('href="https://example.test/?a=1&amp;b=&quot;&lt;x&gt;&quot;"');
     expect(email.html).not.toContain('"<x>"');
+  });
+});
+
+describe('consent e-mail', () => {
+  const consent = (locale: 'de-CH' | 'en' = 'de-CH'): EmailJob => ({
+    kind: 'guardian_consent',
+    to: 'eva@example.test',
+    locale,
+    url: 'http://aera.localhost:3000/zustimmung#token=abc',
+    pageName: 'Mara <Lindqvist>',
+    pageHost: 'mara.aera.localhost',
+    requester: 'mara@example.test',
+  });
+
+  it('says who asks, for which page, and that the link also withdraws', () => {
+    const email = renderEmail(consent());
+    expect(email.subject).toBe('Bitte um deine Zustimmung für «Mara <Lindqvist>»');
+    expect(email.text).toContain(
+      'mara@example.test möchte auf Aera die Seite «Mara <Lindqvist>» unter mara.aera.localhost eröffnen.',
+    );
+    expect(email.text).toContain(
+      'Anfrage ansehen: http://aera.localhost:3000/zustimmung#token=abc',
+    );
+    expect(email.text).toContain('widerrufen');
+    expect(email.html).toContain('Mara &lt;Lindqvist&gt;');
+    expect(email.html).not.toContain('<Lindqvist>');
+    expect(email.text).not.toContain('ß');
+  });
+
+  it('speaks English', () => {
+    const email = renderEmail(consent('en'));
+    expect(email.subject).toBe('Your consent is requested for “Mara <Lindqvist>”');
+    expect(email.html).toContain('View the request');
   });
 });
 

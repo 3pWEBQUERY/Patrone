@@ -41,11 +41,12 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-29 | Entdeckungs-Feed: Einzelheiten | Feed in Abschnitt 13 | vor 13 | teilweise |
 | F-30 | Netzwerkfreigabe für die Virenprüfung (ClamAV) | nichts mehr (läuft mit mitgelieferten Definitionen) | vor 29 | offen |
 | F-31 | Sprachwahl: Ort und Adressen | nichts (Übergangslösung läuft) | vor 13 | offen |
-| F-32 | Texte für Zustände ohne Vorlage | Speicheranzeige in 5 und 6; Fehlerseite | vor 5 | offen |
+| F-32 | Texte für Zustände ohne Vorlage | «Speichert …» in 5 und 6; Fehlerseite | vor 6 | offen |
 | F-33 | Anmeldelink in einem anderen Browser geöffnet | Anmeldung über zwei Geräte in 3 | vor 5 | offen |
 | F-34 | Zweiter Faktor verloren: Wiederherstellung | Wiederherstellung in 3 | vor 11 | offen |
 | F-35 | Aufbewahrung abgelaufener Anmeldelinks und Sitzungen | nichts (7 Tage, einstellbar) | vor 29 | offen |
 | F-36 | Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen | nichts (Vorschlag gebaut, einstellbar) | vor 7 | offen |
+| F-37 | Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen» | nichts (Vorschlag gebaut) | vor 11 | offen |
 
 ---
 
@@ -463,6 +464,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Seite nicht gefunden:** Titel «Diese Seite» / zweite Zeile «gibt es nicht.», Text «Vielleicht hat sich die Adresse geändert.», Schaltfläche «Zur Startseite».
   - Die Bauteil-Übersicht zeigt die ersten beiden Texte bereits, als Vorschlag gekennzeichnet. In die Textkataloge kommen sie erst nach deiner Antwort.
 - **Blockiert:** Speicheranzeige in Abschnitt 5 und 6; Fehlerseite
+- **Bis zur Antwort (Abschnitt 5):** Die Speicheranzeige im Onboarding zeigt nur «Gespeichert», wie die Vorlage. Scheitert eine Speicherung, steht unter den Feldern des Schritts der allgemeine Fehlertext, den es schon gibt («Keine Verbindung …» und andere aus `auth.errors`). «Speichert …» und die Wiederholung kommen erst mit der Antwort.
 - **Antwort:** offen
 
 ### F-33 Anmeldelink in einem anderen Browser geöffnet
@@ -518,4 +520,27 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Eine Datei darf höchstens 500 MB gross sein. Die Grenze steht in `MEDIA_FILE_MAX_BYTES` und lässt sich einstellen. ClamAV ist auf 600 MB eingestellt (`docker-compose.yml`). Wird die Grenze darüber gehoben, muss ClamAV mit: Sonst scheitert die Prüfung grosser Dateien, und sie werden abgewiesen, nie ungeprüft angenommen.
 - **Bis zur Antwort:** Gebaut mit dieser Liste und 500 MB.
 - **Blockiert:** nichts; nur Liste und Wert ändern sich. Gebraucht vor Abschnitt 7, wo Produkte als Datei angelegt werden.
+- **Antwort:** offen
+
+### F-37 Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen»
+- **Frage:** Fünf Punkte aus dem Onboarding (Abschnitt 5), die PRD und Vorlage nicht regeln.
+  1. Wie lauten die Einwilligung zur Messung und die Erklärung der erziehungsberechtigten Person rechtlich richtig?
+  2. Darf das Geburtsdatum nach dem ersten Speichern noch geändert werden?
+  3. Wie lange bleiben die Messereignisse gespeichert?
+  4. Was soll «Neu beginnen» im Produkt tun?
+  5. Passen die neuen Texte?
+- **Hintergrund:**
+  - **Rechtstexte:** Beide Texte habe ich nach F-08 und F-09 formuliert; die Vorlage hat sie nicht. Gespeichert wird jeweils die Version des Texts (`messung-2026-12`, `zustimmung-2026-12`). Ändert sich ein Text, bekommt er eine neue Version, und wer die Zustimmungsseite mit dem alten Text offen hat, muss neu lesen.
+  - **Geburtsdatum:** Heute lässt es sich im Schritt 1 jederzeit ändern. Jede Änderung steht im Audit-Protokoll, mit der Angabe, ob die Person vorher und nachher unter 18 war. Wer sich älter macht, umgeht so die Zustimmung, bis Stripe das Alter bei der Auszahlung prüft (Abschnitt 18). Wer sich vertippt hat, braucht dagegen einen Weg zur Korrektur.
+  - **Messung:** Die Ereignisse sind pseudonym und werden gelöscht, wenn die Person ihre Einwilligung zurückzieht. Eine Frist gibt es nicht. Der Bericht `onboarding-report` braucht nur die letzten 30 Tage.
+  - **«Neu beginnen»:** In der Vorlage löscht die Schaltfläche alle Antworten im Browser. Im Produkt hiesse das, einen Creator mit reservierter Adresse, Seite, Stufe und Bildern zu löschen.
+  - **Neue Texte (F-06):** Die Einwilligung zur Messung; die Zustände der Zustimmung im Schritt und auf «Fertig»; «Wird hochgeladen …» und «Wird geprüft …» beim Aussehen; die ganze Zustimmungsseite; die E-Mail an die erziehungsberechtigte Person; alle englischen Texte (F-27).
+- **Vorschlag:**
+  1. Die Texte bleiben wie gebaut und gehen mit den Rechtstexten (F-17) in die Prüfung.
+  2. Das Geburtsdatum bleibt änderbar, mit Eintrag im Audit-Protokoll, bis die Auszahlung eingerichtet ist. Danach gilt das von Stripe geprüfte Datum, und eine Änderung geht nur über den Support (Abschnitt 14).
+  3. Messereignisse werden nach 90 Tagen gelöscht, durch den Cron-Job `onboarding-report`.
+  4. «Neu beginnen» entfällt. Alle Antworten lassen sich über «Antworten ändern» korrigieren; die Seite löschen geht mit der Kontolöschung (Abschnitt 15).
+  5. Die Texte bleiben, bis du sie änderst.
+- **Bis zur Antwort:** Gebaut sind 1, 4 und 5. Zu 2: änderbar, mit Audit-Protokoll, ohne Sperre. Zu 3: keine Frist.
+- **Blockiert:** nichts. Punkt 2 und 3 brauche ich vor Abschnitt 11 (Veröffentlichen), Punkt 1 vor dem Livegang.
 - **Antwort:** offen
