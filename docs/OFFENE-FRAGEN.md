@@ -55,6 +55,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-43 | Beschreibung (Alternativtext) für Bilder in Beiträgen | Bildbeschreibung in 8 | vor 11 | offen |
 | F-44 | Was die «Länge des Anrisses» einstellt | Anrisslänge (M-7) in 9 | vor 11 | offen |
 | F-45 | Standbild und Ausschnitt bei Video und Audio | Standbild und Ausschnitt (M-4) in 9 | vor 16 | offen |
+| F-46 | Kommentare: Name der Fans, Reaktionen, Anpinnen | Kommentare, Reaktionen und Anpinnen (I-7) in 10 | vor 14 | offen |
+| F-47 | Was eine Serie von einer Sammlung unterscheidet | Serien (I-5) in 10 | vor 12 | offen |
 
 ---
 
@@ -407,6 +409,34 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Die Dauer liest der Worker schon jetzt.
 - **Bis zur Antwort:** Der Worker liest die Dauer von Audio und Video, und das Milchglas zeigt sie. Standbild und Ausschnitt fehlen.
 - **Blockiert:** Standbild und Ausschnitt (M-4) aus Abschnitt 9. Gebraucht vor Abschnitt 16.
+- **Antwort:** offen
+
+### F-46 Kommentare: Name der Fans, Reaktionen, Anpinnen
+- **Frage:** Unter welchem Namen kommentieren Fans, welche Reaktionen gibt es, und was wird angepinnt?
+- **Hintergrund:**
+  - I-7 verlangt Kommentare, Reaktionen und Anpinnen in Stufe 1. Keine Vorlage zeigt sie. Die Ansicht lässt sich nach F-06 aus den Bauteilen ableiten, aber drei Punkte betreffen die Funktion:
+    - **Name:** Ein Konto hat heute nur eine E-Mail-Adresse. Ein Kommentar braucht einen Namen, den andere sehen, und die E-Mail-Adresse darf das nicht sein.
+    - **Reaktionen:** Ob es ein Herz gibt oder eine Auswahl von Emojis, sagt die PRD nicht.
+    - **Anpinnen:** Offen ist, ob der Creator Beiträge oben auf der Seite festhält oder einen Kommentar unter einem Beitrag. Im Forum (FO-8, Stufe 2) heisst Anpinnen, ein Thema oben zu halten.
+  - Wer Kommentare lesen und schreiben darf, folgt aus Regel 4: Kommentare gehören zum Beitrag. Wer den Beitrag nicht ganz sehen darf, sieht auch seine Kommentare nicht. V-14 (Stufe 2, «Kommentare nur für Käufer») schränkt später weiter ein.
+- **Vorschlag:**
+  - **Name:** Beim ersten Kommentar fragt Aera nach einem Anzeigenamen (2 bis 40 Zeichen). Er gilt bei allen Creatorn und lässt sich im Konto ändern. Der Creator und sein Team kommentieren mit dem Namen der Seite und der Kennzeichnung «Creator».
+  - **Kommentare:** Kommentieren kann, wer angemeldet ist und den Beitrag ganz sehen darf. Es gibt eine Ebene Antworten. Eigene Kommentare lassen sich löschen; Creator und Team löschen jeden Kommentar unter ihren Beiträgen. Die Kommentarzahl kommt als weitere Angabe ins Milchglas (M-7).
+  - **Reaktionen:** ein Herz je Person und Beitrag, mit der Zahl daneben.
+  - **Anpinnen:** Der Creator hält bis zu drei Beiträge oben im Abschnitt «Beiträge» fest und kann je Beitrag einen Kommentar anpinnen.
+- **Bis zur Antwort:** keine Kommentare, keine Reaktionen und kein Anpinnen; im Milchglas keine Kommentarzahl.
+- **Blockiert:** Kommentare, Reaktionen und Anpinnen (I-7) und die Kommentarzahl im Milchglas (M-7). Gebraucht vor Abschnitt 14, weil die Moderation Kommentare prüft.
+- **Antwort:** offen
+
+### F-47 Was eine Serie von einer Sammlung unterscheidet
+- **Frage:** Was ist eine Serie, und worin unterscheidet sie sich von einer Sammlung?
+- **Hintergrund:**
+  - I-5 nennt Sammlungen, Serien und Schlagworte. Die PRD erwähnt Serien sonst nur bei den Zielgruppen («Autoren und Journalisten»). Das Studio nennt unter «Inhalte» nur Sammlungen. Keine Vorlage zeigt eines davon.
+- **Vorschlag:**
+  - Eine Serie ist eine Sammlung mit fester Reihenfolge. Der Creator ordnet die Teile, Fans sehen «Teil 2 von 5» und kommen mit «Nächster Teil» weiter.
+  - Beim Anlegen wählt der Creator «Sammlung» (neueste zuerst) oder «Serie».
+- **Bis zur Antwort:** Es gibt Sammlungen (neueste zuerst) und Schlagworte, aber keine Serien.
+- **Blockiert:** Serien (I-5) aus Abschnitt 10. Gebraucht vor Abschnitt 12 (Studio «Inhalte»).
 - **Antwort:** offen
 
 ## Zugänge und Dienste

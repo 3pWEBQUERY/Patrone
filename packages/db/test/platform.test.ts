@@ -202,6 +202,7 @@ describe('purgeTrash', () => {
       { table: 'tiers', deleted: 0 },
       { table: 'products', deleted: 0 },
       { table: 'media', deleted: 0 },
+      { table: 'collections', deleted: 0 },
     ]);
     await expect(
       purgeTrash(ctx.db, { now: new Date(), retentionDays: 30, tables: ['x; DROP TABLE users'] }),

@@ -247,6 +247,9 @@ function post(overrides: Record<string, unknown> = {}) {
     publishAt: null,
     visibility: 'glass',
     glass: null,
+    tags: [],
+    collectionIds: [],
+    email: false,
     ...overrides,
   };
 }

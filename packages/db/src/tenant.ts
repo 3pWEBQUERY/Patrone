@@ -41,6 +41,12 @@ const SCOPE_FIELD = {
   PostDefaultTier: 'creatorId',
   PriceTemplate: 'creatorId',
   PriceTemplateAmount: 'creatorId',
+  PostTag: 'creatorId',
+  Collection: 'creatorId',
+  CollectionPost: 'creatorId',
+  PostMailing: 'creatorId',
+  PostMailingRecipient: 'creatorId',
+  NotificationPref: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -74,6 +80,12 @@ export const TENANT_DELEGATES = [
   'postDefaultTier',
   'priceTemplate',
   'priceTemplateAmount',
+  'postTag',
+  'collection',
+  'collectionPost',
+  'postMailing',
+  'postMailingRecipient',
+  'notificationPref',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -104,6 +116,12 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   PostDefaultTier: 'defaults',
   PriceTemplate: 'creator',
   PriceTemplateAmount: 'creator',
+  PostTag: 'creator',
+  Collection: 'creator',
+  CollectionPost: 'creator',
+  PostMailing: 'creator',
+  PostMailingRecipient: 'creator',
+  NotificationPref: 'creator',
 };
 
 /**
@@ -116,6 +134,7 @@ export const SOFT_DELETE_MODELS: ReadonlySet<ScopedModel> = new Set([
   'Tier',
   'Product',
   'Post',
+  'Collection',
 ]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -319,6 +338,12 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     postDefaultTier: restrict(client.postDefaultTier),
     priceTemplate: restrict(client.priceTemplate),
     priceTemplateAmount: restrict(client.priceTemplateAmount),
+    postTag: restrict(client.postTag),
+    collection: restrict(client.collection),
+    collectionPost: restrict(client.collectionPost),
+    postMailing: restrict(client.postMailing),
+    postMailingRecipient: restrict(client.postMailingRecipient),
+    notificationPref: restrict(client.notificationPref),
   };
 }
 

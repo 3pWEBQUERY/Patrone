@@ -49,6 +49,7 @@ const apiEnv = {
   DATABASE_URL: 'postgresql://aera:secret-value@127.0.0.1:5432/aera',
   REDIS_URL: 'redis://:secret-value@127.0.0.1:6379/0',
   AUTH_ENCRYPTION_KEY: 'ab'.repeat(32),
+  EMAIL_LINK_SECRET: 'cd'.repeat(32),
   SIGN_IN_LINK_TTL_MINUTES: '15',
   SESSION_MAX_AGE_DAYS: '30',
   SESSION_IDLE_TIMEOUT_DAYS: '14',
@@ -135,6 +136,17 @@ describe('loadApiConfig', () => {
     expect(() => loadApiConfig({ ...apiEnv, SIGN_IN_LINK_TTL_MINUTES: '61' })).toThrow(
       /SIGN_IN_LINK_TTL_MINUTES/,
     );
+  });
+
+  it('reads the key of the links that end e-mails, and refuses a short one unechoed', () => {
+    expect(loadApiConfig(apiEnv).emailLinkKey).toEqual(Buffer.from('cd'.repeat(32), 'hex'));
+    try {
+      loadApiConfig({ ...apiEnv, EMAIL_LINK_SECRET: 'cafe-kurz' });
+      expect.unreachable();
+    } catch (error) {
+      expect((error as Error).message).toContain('EMAIL_LINK_SECRET');
+      expect((error as Error).message).not.toContain('cafe-kurz');
+    }
   });
 
   it('needs the web origin on the platform domain, and https in production', () => {
@@ -355,6 +367,7 @@ describe('loadWorkerConfig', () => {
     SMTP_USER: '',
     SMTP_PASSWORD: '',
     MAIL_FROM: 'Aera <hallo@aera.localhost>',
+    EMAIL_LINK_SECRET: 'cd'.repeat(32),
     ...storageEnv,
     ...mediaEnv,
     CLAMAV_HOST: '127.0.0.1',
@@ -372,6 +385,7 @@ describe('loadWorkerConfig', () => {
       requireTls: false,
     });
     expect(config.concurrency).toBe(5);
+    expect(config.emailLinkKey).toEqual(Buffer.from('cd'.repeat(32), 'hex'));
     expect(config.clamav).toEqual({ host: '127.0.0.1', port: 3310 });
     expect(config.databaseUrl).toBe(workerEnv.DATABASE_URL);
     expect(config.mediaConcurrency).toBe(2);

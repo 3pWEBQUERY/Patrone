@@ -161,8 +161,37 @@ export interface PostEditView {
     readonly votes: number;
   } | null;
   readonly linkUrl: string | null;
+  /** Keywords in the creator's order (I-5). */
+  readonly tags: readonly string[];
+  /** The collections the post is in; those in the trash are left out. */
+  readonly collectionIds: readonly string[];
+  /** Its e-mail to the fans (I-8); null when it is not sent as one. */
+  readonly email: PostEmail | null;
   readonly createdAt: string;
   readonly updatedAt: string;
+}
+
+/** A post's e-mail: waiting for the post to go live, going out, or sent. */
+export interface PostEmail {
+  readonly state: 'pending' | 'sending' | 'sent';
+  readonly sentAt: string | null;
+  readonly recipients: number | null;
+}
+
+/** A collection of posts in «Mein Bereich» (I-5). */
+export interface CollectionEditView {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  /** Posts in it, drafts included. */
+  readonly posts: number;
+}
+
+/** A collection fans can narrow the posts to: only those with a live post. */
+export interface CollectionFanView {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
 }
 
 export interface PostPageView {
@@ -269,6 +298,8 @@ export interface PostFanView {
     readonly myVote: string | null;
   } | null;
   readonly linkUrl: string | null;
+  /** Keywords, where the title is shown. */
+  readonly tags: readonly string[];
   /** Null when open. */
   readonly unlock: PostUnlock | null;
 }
@@ -299,6 +330,8 @@ export interface PageEditorView {
   readonly posts: PostPageView;
   /** The frosted glass of the page, for posts without their own. */
   readonly glass: GlassSettings;
+  /** Collections of posts, the newest first. */
+  readonly collections: readonly CollectionEditView[];
   readonly postDefaults: PostDefaults;
   readonly priceTemplates: readonly PriceTemplate[];
   readonly tips: TipsView;
@@ -334,7 +367,11 @@ export interface ProductFanView {
 export type FanSection =
   | { readonly kind: 'about'; readonly text: string }
   | { readonly kind: 'membership'; readonly tiers: readonly TierFanView[] }
-  | ({ readonly kind: 'posts' } & FanPostsView)
+  | ({
+      readonly kind: 'posts';
+      /** Collections to narrow the posts to. */
+      readonly collections: readonly CollectionFanView[];
+    } & FanPostsView)
   | { readonly kind: 'shop'; readonly products: readonly ProductFanView[] }
   | { readonly kind: 'tips'; readonly amounts: readonly number[]; readonly currency: string };
 

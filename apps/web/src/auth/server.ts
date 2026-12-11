@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { loadPlatformConfig } from '@aera/config';
+import type { NotificationChoicesView } from '../components/notifications/model';
 import type { OnboardingState } from '../components/onboarding/model';
 import type { PageEditorView, PublicPageView } from '../components/page/model';
 import {
@@ -45,6 +46,11 @@ export function getFactors(): Promise<Factors> {
 
 export function getSessions(): Promise<SessionList> {
   return fromApi<SessionList>('/v1/auth/sessions');
+}
+
+/** Which e-mails the signed-in fan gets from each creator (GET /v1/me/notifications). */
+export function getNotificationChoices(): Promise<NotificationChoicesView> {
+  return fromApi<NotificationChoicesView>('/v1/me/notifications');
 }
 
 /** Where the onboarding of the signed-in person stands (GET /v1/onboarding). */

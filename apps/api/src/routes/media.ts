@@ -14,7 +14,7 @@ import {
   type MediaPurpose,
 } from '@aera/media';
 import { mediaKey, uploadKey, type Storage } from '@aera/storage';
-import { viewerFor } from '../access/access-control.js';
+import { viewerFor } from '@aera/access';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 import type { MediaJobs } from '../media-jobs.js';

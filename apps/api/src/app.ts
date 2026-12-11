@@ -16,11 +16,11 @@ import type { ApiConfig } from '@aera/config';
 import { DbRuleViolation, TenantScopeError, type Database } from '@aera/db';
 import type { Storage } from '@aera/storage';
 import {
-  createAccessControl,
+  createPlatformAccess,
   type AccessControl,
   type MediaHolders,
   type ResourceResolvers,
-} from './access/access-control.js';
+} from '@aera/access';
 import { createChallenges } from './auth/challenges.js';
 import { createLimiter, type Limiter } from './auth/limiter.js';
 import { createOAuthClients, type OAuthClients } from './auth/oauth.js';
@@ -29,12 +29,13 @@ import { installSessions } from './auth/session.js';
 import type { EmailOutbox } from './email-outbox.js';
 import { ApiError, TooManyAttemptsError, errorBody } from './errors.js';
 import type { MediaJobs } from './media-jobs.js';
-import { offerResolvers, productFileHolders } from './offers.js';
-import { postBatchResolvers, postMediaHolders, postResolvers } from './posts.js';
+import type { PostMailJobs } from './post-mail-jobs.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
 import { authRoutes } from './routes/auth.js';
+import { collectionRoutes } from './routes/collections.js';
 import { healthRoutes } from './routes/health.js';
 import { mediaRoutes } from './routes/media.js';
+import { notificationRoutes } from './routes/notifications.js';
 import { oauthRoutes } from './routes/oauth.js';
 import { offerRoutes } from './routes/offers.js';
 import { postRoutes } from './routes/posts.js';
@@ -62,6 +63,8 @@ export interface AppDeps {
   storage: Storage;
   /** Where checks of uploads go: the queue of the worker (tests record them). */
   mediaJobs: MediaJobs;
+  /** Where the e-mails of posts go: the queue of the worker (tests record them). */
+  postMails: PostMailJobs;
   /** Access rules per resource type, beside those of the offers; tests add their own. */
   resolvers?: ResourceResolvers;
   /** Resources that show uploaded files, beside the products; tests add their own. */
@@ -96,6 +99,7 @@ export async function buildApp({
   emails,
   storage,
   mediaJobs,
+  postMails,
   resolvers = {},
   mediaHolders = [],
   now = () => new Date(),
@@ -139,17 +143,8 @@ export async function buildApp({
   requireRouteDeclarations(app);
   app.decorate(
     'access',
-    createAccessControl({
-      db,
-      // The rules of each section; a test may put its own in their place,
-      // which then answers lists too.
-      resolvers: { ...offerResolvers, ...postResolvers, ...resolvers },
-      batchResolvers: Object.fromEntries(
-        Object.entries(postBatchResolvers).filter(([type]) => !(type in resolvers)),
-      ),
-      mediaHolders: [productFileHolders, postMediaHolders, ...mediaHolders],
-      now,
-    }),
+    // The rules of each section; a test may put its own in their place.
+    createPlatformAccess({ db, resolvers, mediaHolders, now }),
   );
 
   app.setValidatorCompiler(validatorCompiler);
@@ -254,7 +249,9 @@ export async function buildApp({
   await app.register(guardianConsentRoutes, { config, db, now });
   await app.register(pageRoutes, { config, db, now });
   await app.register(offerRoutes, { config, db, jobs: mediaJobs, now });
-  await app.register(postRoutes, { config, db, jobs: mediaJobs, now });
+  await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
+  await app.register(collectionRoutes, { config, db, now });
+  await app.register(notificationRoutes, { config, db });
 
   app.get(
     '/v1/openapi.json',

@@ -12,10 +12,13 @@ import {
   PRICE_TEMPLATE_NAME_MAX_LENGTH,
   SCHEDULE_MAX_DAYS,
   sellsSingly,
+  TAG_MAX_LENGTH,
+  TAGS_PER_POST_MAX,
   widerAudiences,
   type GlassTextProblem,
   type PostAudience,
   type PriceKind,
+  type TagProblem,
 } from '@aera/domain';
 import {
   Button,
@@ -62,6 +65,7 @@ import {
   changeKind,
   chooseFront,
   defaultAccess,
+  emailSwitchable,
   firstPostProblem,
   frontAudience,
   insertMark,
@@ -76,6 +80,7 @@ import {
   templateSale,
   toLocalInput,
   withAccess,
+  withCollection,
   type AccessBody,
   type AccessErrors,
   type AccessForm,
@@ -212,10 +217,32 @@ function useSaveProblem(): (code: string) => string {
         return t('errors.scheduleInPast');
       case 'schedule_too_far':
         return t('errors.scheduleTooFar', { days: SCHEDULE_MAX_DAYS });
+      case 'tags_too_many':
+      case 'tags_too_long':
+      case 'tags_invalid':
+      case 'tags_repeated':
+        return tagText(t, code.slice('tags_'.length) as TagProblem);
+      case 'collection_unknown':
+      case 'collections_repeated':
+        return t('errors.collectionUnknown');
       default:
         return general(code);
     }
   };
+}
+
+/** What is wrong with the keywords. */
+function tagText(t: ReturnType<typeof useTranslations<'posts'>>, problem: TagProblem): string {
+  switch (problem) {
+    case 'too_many':
+      return t('errors.tagsTooMany', { max: TAGS_PER_POST_MAX });
+    case 'too_long':
+      return t('errors.tagsTooLong', { max: TAG_MAX_LENGTH });
+    case 'invalid':
+      return t('errors.tagsInvalid');
+    case 'repeated':
+      return t('errors.tagsRepeated');
+  }
 }
 
 /** Where the focus goes for the first wrong field, and whether it waits in «Weitere Einstellungen». */
@@ -241,6 +268,8 @@ function problemTarget(
       return { key: 'schedule', inMore: true };
     case 'glassText':
       return { key: 'glass-text', inMore: true };
+    case 'tags':
+      return { key: 'tags', inMore: true };
     default:
       return { key, inMore: key.includes(':') && !key.startsWith(`${main}:`) };
   }
@@ -780,6 +809,33 @@ export function PostDialog({
               }
             />
           )}
+          <TextField
+            id={ids('tags')}
+            label={t('tags')}
+            hint={t('tagsHint', { max: TAGS_PER_POST_MAX })}
+            value={form.tags}
+            error={errors?.tags == null ? undefined : tagText(t, errors.tags)}
+            onChange={(event) => change((current) => ({ ...current, tags: event.target.value }))}
+          />
+          <CollectionChoice
+            collections={view.collections}
+            chosen={form.collectionIds}
+            onChange={(id, on) =>
+              change((current) =>
+                withCollection(
+                  current,
+                  id,
+                  on,
+                  view.collections.map((collection) => collection.id),
+                ),
+              )
+            }
+          />
+          <EmailChoice
+            post={post}
+            checked={form.email}
+            onChange={(email) => change((current) => ({ ...current, email }))}
+          />
           <SwitchRow
             label={t('asDefault')}
             description={t('asDefaultText')}
@@ -932,6 +988,84 @@ const VISIBILITIES = ['glass', 'title', 'hidden'] as const;
  * What fans without access find (M-8), and whether the post has its own
  * glass (M-7); without, the glass of the page counts.
  */
+/** The collections a post is in (I-5); they are made in the dialog «Sammlungen». */
+function CollectionChoice({
+  collections,
+  chosen,
+  onChange,
+}: {
+  collections: PageEditorView['collections'];
+  chosen: readonly string[];
+  onChange: (id: string, on: boolean) => void;
+}) {
+  const t = useTranslations('posts');
+  return (
+    <fieldset className={styles.fieldset}>
+      <legend>{t('collections')}</legend>
+      {collections.length === 0 ? (
+        <p className={styles.note}>{t('collectionsNone')}</p>
+      ) : (
+        <div className={styles.collectionChecks}>
+          {collections.map((collection) => (
+            <label key={collection.id} className={styles.checkLine}>
+              <input
+                type="checkbox"
+                checked={chosen.includes(collection.id)}
+                onChange={(event) => onChange(collection.id, event.target.checked)}
+              />
+              {collection.title}
+            </label>
+          ))}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+/**
+ * «Als E-Mail senden» (I-8): off for a new post. Once the e-mail is going
+ * out or sent, the dialog says so instead; it cannot be taken back.
+ */
+function EmailChoice({
+  post,
+  checked,
+  onChange,
+}: {
+  post: PostEditView | null;
+  checked: boolean;
+  onChange: (email: boolean) => void;
+}) {
+  const t = useTranslations('posts');
+  const format = useFormatter();
+  const email = post?.email ?? null;
+  if (emailSwitchable(post) || email === null) {
+    return (
+      <SwitchRow
+        label={t('email')}
+        description={t('emailText')}
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+    );
+  }
+  return (
+    <div className={styles.fieldset}>
+      <p className={styles.legendLike}>{t('email')}</p>
+      <p className={styles.note} data-email={email.state}>
+        {email.state === 'sent' && email.sentAt !== null
+          ? t('emailSent', {
+              date: format.dateTime(new Date(email.sentAt), {
+                dateStyle: 'long',
+                timeStyle: 'short',
+              }),
+              count: email.recipients ?? 0,
+            })
+          : t('emailSending')}
+      </p>
+    </div>
+  );
+}
+
 function GlassChoice({
   form,
   pageGlass,

@@ -69,8 +69,9 @@ const ENTITLEMENTS: Rule = {
   pattern:
     /\.entitlement\b|\[\s*['"]entitlement['"]\s*\]|\b(from|join|update|into)\s+"?entitlements\b/i,
   allowed: {
-    'apps/api/src/access/': 'the one access check (canAccess)',
+    'packages/access/src/': 'the one access check (canAccess)',
     'packages/db/src/tenant.ts': 'creates the creator-bound delegates',
+    'packages/db/src/fans.ts': 'lists the creators of a fan for the access check',
   },
 };
 
@@ -86,6 +87,7 @@ const RAW_SQL: Rule = {
     'packages/db/src/trash.ts': 'purge by table name, checked against a pattern',
     'packages/db/src/sign-in-records.ts': 'batched purge with constant statements',
     'packages/db/src/posts.ts': 'the cron publication of due posts, one bound statement',
+    'packages/db/src/search.ts': 'the full-text search of one creator, one bound statement',
   },
 };
 
@@ -101,7 +103,7 @@ const SIGN_IN_RECORDS: Rule = {
 const CREATOR_TEAM: Rule = {
   pattern: /\.creatorMember\b|\b(from|join|update|into)\s+"?creator_members\b/i,
   allowed: {
-    'apps/api/src/access/': 'actsFor and the team rule of canAccess',
+    'packages/access/src/': 'actsFor and the team rule of canAccess',
     'packages/db/src/tenant.ts': 'creates the creator-bound delegates',
     'packages/db/src/onboarding.ts':
       'adds the owner when a creator is opened; lists the creators of a user for access-control',

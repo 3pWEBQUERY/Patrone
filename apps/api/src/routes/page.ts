@@ -14,12 +14,16 @@ import {
   normalizeColor,
   PAGE_SECTIONS,
   pageNameProblem,
+  SEARCH_MAX_LENGTH,
+  searchTerms,
   singleLine,
+  TAG_MAX_LENGTH,
+  tagKey,
   taglineTooLong,
   tipSetAmounts,
   type AreaChoices,
 } from '@aera/domain';
-import { viewerFor, type PreviewAs } from '../access/access-control.js';
+import { viewerFor, type PreviewAs } from '@aera/access';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 import {
@@ -36,10 +40,12 @@ import {
   checkGlass,
   cursorQuery,
   decodeFanCursor,
+  fanCollections,
   fanPosts,
   fanPostsView,
   glassSettingsBody,
   type FanContext,
+  type FanFilter,
 } from '../posts.js';
 
 /**
@@ -55,6 +61,8 @@ import {
  *   member of one tier (template: «Ansehen als»), through the one access
  *   check.
  *
+ * - Fans narrow the posts by words, a keyword or a collection (I-5).
+ *
  * The age of the creator plays no part here: only the inbox is closed under
  * 18, and the inbox is not a section of the page.
  */
@@ -69,6 +77,15 @@ const creatorParams = z.object({ creatorId: z.string() });
 const addressParams = z.object({ address: z.string().max(100) });
 /** «Ansehen als»: `guest`, or the id of a tier; without it, as the viewer is. */
 const asQuery = z.object({ as: z.string().max(100).optional() });
+/** Words to search for, a keyword, a collection; each narrows the posts further. */
+const filterQuery = z.object({
+  q: z.string().max(SEARCH_MAX_LENGTH).optional(),
+  tag: z
+    .string()
+    .max(TAG_MAX_LENGTH * 4)
+    .optional(),
+  collection: z.uuid().optional(),
+});
 
 const pageBody = z
   .object({
@@ -336,6 +353,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
     const { creatorId } = tenant;
     return {
       tenant,
+      search: db.search,
       decide:
         preview === null
           ? (ids) => app.access.canAccessMany(viewer, creatorId, 'post', ids)
@@ -362,9 +380,13 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
     },
     async (request, reply) => {
       const { tenant, loaded } = await pageAt(request, request.params.address);
-      const posts = await fanPosts(fanContext(request, tenant, loaded, request.query.as), null);
+      const context = fanContext(request, tenant, loaded, request.query.as);
+      const [posts, collections] = await Promise.all([
+        fanPosts(context, null),
+        fanCollections(tenant, context.now),
+      ]);
       reply.header('cache-control', 'private, no-store');
-      return fanViewOf(tenant.creatorId, loaded, posts);
+      return fanViewOf(tenant.creatorId, loaded, posts, collections);
     },
   );
 
@@ -374,19 +396,34 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       config: { auth: 'public', tenancy: { kind: 'creator' } },
       schema: {
         tags: ['Seite'],
-        summary: 'More posts of a page, after the cursor of the page before',
+        summary: 'Posts of a page, found by words, a keyword or a collection, page by page',
         params: addressParams,
-        querystring: asQuery.extend(cursorQuery.shape),
+        querystring: asQuery.extend(cursorQuery.shape).extend(filterQuery.shape),
         response: { 200: fanPostsView },
       },
     },
     async (request, reply) => {
-      const { cursor, as } = request.query;
+      const { cursor, as, q, tag, collection } = request.query;
       const { tenant, loaded } = await pageAt(request, request.params.address);
       const after = cursor === undefined ? null : decodeFanCursor(cursor);
-      const posts = await fanPosts(fanContext(request, tenant, loaded, as), after);
+      if (
+        collection !== undefined &&
+        (await tenant.collection.findUnique({ where: { id: collection } })) === null
+      ) {
+        throw notFound();
+      }
+      const key = tag === undefined ? '' : tagKey(tag);
+      const filter: FanFilter = {
+        terms: q === undefined ? [] : searchTerms(q),
+        tagKey: key === '' ? null : key,
+        collectionId: collection ?? null,
+      };
       reply.header('cache-control', 'private, no-store');
-      return posts;
+      // Words without a letter or digit find nothing.
+      if (q !== undefined && filter.terms.length === 0 && q.trim() !== '') {
+        return { posts: [], next: null };
+      }
+      return fanPosts(fanContext(request, tenant, loaded, as), after, filter);
     },
   );
 };

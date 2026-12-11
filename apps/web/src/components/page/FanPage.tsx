@@ -96,6 +96,7 @@ export function FanPage({
               <FanPosts
                 key={as ?? ''}
                 initial={section}
+                collections={section.collections}
                 source={source}
                 currency={currency}
                 main={page.currency}

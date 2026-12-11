@@ -18,6 +18,7 @@ const secret = () => randomBytes(24).toString('hex');
 /** Secrets that only need to be random; filled in whenever they are added. */
 const generated = {
   AUTH_ENCRYPTION_KEY: () => randomBytes(32).toString('hex'),
+  EMAIL_LINK_SECRET: () => randomBytes(32).toString('hex'),
 };
 
 const names = (text) =>

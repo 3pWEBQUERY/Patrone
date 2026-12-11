@@ -40,6 +40,7 @@ import {
   tierFanView,
 } from './offers.js';
 import {
+  collectionFanView,
   editorPosts,
   fanPostsView,
   glassSettingsView,
@@ -84,6 +85,15 @@ const priceTemplateView = z.object({
   prices: z.array(salePriceView),
 });
 
+/** A collection of posts (I-5) as «Mein Bereich» shows it. */
+const collectionEditView = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string(),
+  /** Posts in it, drafts included; the trash is not counted. */
+  posts: z.number().int(),
+});
+
 const tipsView = z.object({
   amounts: z.array(z.number().int()),
   currency: z.string(),
@@ -113,6 +123,8 @@ export const editorView = z.object({
   posts: postPageView,
   /** The frosted glass of the page, for posts without their own (M-7). */
   glass: glassSettingsView,
+  /** Collections of posts, the newest first (I-5). */
+  collections: z.array(collectionEditView),
   postDefaults: postDefaultsView,
   priceTemplates: z.array(priceTemplateView),
   tips: tipsView,
@@ -136,7 +148,12 @@ export type EditorView = z.infer<typeof editorView>;
 const fanSection = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('about'), text: z.string() }),
   z.object({ kind: z.literal('membership'), tiers: z.array(tierFanView) }),
-  z.object({ kind: z.literal('posts'), ...fanPostsView.shape }),
+  z.object({
+    kind: z.literal('posts'),
+    ...fanPostsView.shape,
+    /** Collections to narrow the posts to; only those with a live post. */
+    collections: z.array(collectionFanView),
+  }),
   z.object({ kind: z.literal('shop'), products: z.array(productFanView) }),
   z.object({ kind: z.literal('tips'), amounts: z.array(z.number().int()), currency: z.string() }),
 ]);
@@ -247,7 +264,7 @@ export async function editorOf(
   tenant: TenantDb,
   loaded?: LoadedPage,
 ): Promise<EditorView> {
-  const [page, rates, posts, defaults, templates] = await Promise.all([
+  const [page, rates, posts, defaults, templates, collections] = await Promise.all([
     loaded ?? loadPage(tenant, config.currencies),
     db.exchangeRates.latest(),
     editorPosts(tenant, config.currencies, null),
@@ -269,6 +286,15 @@ export async function editorOf(
         amounts: {
           select: { currency: true, amount: true, suggestedAmount: true, converted: true },
         },
+      },
+    }),
+    tenant.collection.findMany({
+      orderBy: [{ position: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        title: true,
+        description: true,
+        _count: { select: { posts: { where: { post: { deletedAt: null } } } } },
       },
     }),
   ]);
@@ -297,6 +323,12 @@ export async function editorOf(
     products: page.offers.products,
     posts,
     glass: page.glass,
+    collections: collections.map((collection) => ({
+      id: collection.id,
+      title: collection.title,
+      description: collection.description,
+      posts: collection._count.posts,
+    })),
     postDefaults: {
       audience: defaults?.audience ?? 'public',
       // Tiers in the trash are not offered.
@@ -333,7 +365,12 @@ export async function editorOf(
 }
 
 /** The page as fans see it, with its first posts: empty sections and drafts stay out. */
-export function fanViewOf(creatorId: string, loaded: LoadedPage, posts: FanPostsView): PublicView {
+export function fanViewOf(
+  creatorId: string,
+  loaded: LoadedPage,
+  posts: FanPostsView,
+  collections: z.infer<typeof collectionFanView>[],
+): PublicView {
   const { creator, page } = loaded;
   const { tiers, products } = fanOffers(loaded.offers);
   const content = {
@@ -352,7 +389,7 @@ export function fanViewOf(creatorId: string, loaded: LoadedPage, posts: FanPosts
         case 'membership':
           return [{ kind: 'membership', tiers }];
         case 'posts':
-          return [{ kind: 'posts', ...posts }];
+          return [{ kind: 'posts', ...posts, collections }];
         case 'shop':
           return [{ kind: 'shop', products }];
         case 'tips':

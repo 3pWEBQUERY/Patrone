@@ -6,8 +6,10 @@ import {
   glassColumns,
   loadPostRules,
   setPollOptions,
+  setPostCollections,
   setPostMedia,
   setPostRules,
+  setPostTags,
   syncPrices,
   type Database,
   type TenantDb,
@@ -24,10 +26,11 @@ import {
   trashCutoff,
   type PostAccessChoice,
 } from '@aera/domain';
-import { viewerFor } from '../access/access-control.js';
+import { postOffersOf, viewerFor } from '@aera/access';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 import type { MediaJobs } from '../media-jobs.js';
+import type { PostMailJobs } from '../post-mail-jobs.js';
 import { checkSalePrices, salePrices } from '../offers.js';
 import { editorOf, editorView, loadPage, notFound, showSection } from '../page-view.js';
 import {
@@ -40,7 +43,6 @@ import {
   fanPost,
   postBody,
   postFanView,
-  postOffersOf,
   postPageView,
   purposeFor,
   timesOf,
@@ -58,6 +60,8 @@ import {
  *   out again until the retention period is over.
  * - Who may read and the price are kept with their time: a change adds new
  *   rules and prices and marks the old ones as superseded.
+ * - Keywords and collections are saved with the post (I-5); a collection in
+ *   the trash cannot take posts.
  * - Nothing here can be bought yet: checkout comes with Stripe (section 19).
  */
 
@@ -66,6 +70,8 @@ export interface PostRouteDeps {
   db: Database;
   /** Moves the uploads of a deleted or restored post. */
   jobs: MediaJobs;
+  /** Sends a post's e-mail to the fans once it is live (I-8). */
+  postMails: PostMailJobs;
   now: () => Date;
 }
 
@@ -94,7 +100,7 @@ const TRASHED = { deletedAt: { not: null } } as const;
 const ACCEPTED = ['processing', 'ready'] as const;
 
 export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps) => {
-  const { config, db, jobs, now } = deps;
+  const { config, db, jobs, postMails, now } = deps;
   const team = { auth: 'signed_in', tenancy: { kind: 'creator' } } as const;
   const conflict = (code: string, message: string) => new ApiError(409, code, message);
   const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
@@ -142,11 +148,24 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
     }
   }
 
+  /** The collections a post goes in: the creator's own, none in the trash. */
+  async function checkCollections(tenant: TenantDb, post: CheckedPost): Promise<void> {
+    const ids = post.collectionIds;
+    if (ids.length === 0) return;
+    const found = await tenant.collection.findMany({
+      where: { id: { in: [...ids] } },
+      select: { id: true },
+    });
+    if (found.length !== ids.length) {
+      throw unprocessable('collection_unknown', 'A collection is not there');
+    }
+  }
+
   /**
    * Writes everything of a post beside its row: who may read, the price,
-   * the uploads and the answers. `linked` are the uploads it showed before;
-   * those taken off go to the trash, and their objects move once the
-   * transaction is done (the ids are returned).
+   * the uploads, the answers and its e-mail. `linked` are the uploads it
+   * showed before; those taken off go to the trash, and their objects move
+   * once the transaction is done (the ids are returned).
    */
   async function writeContent(
     tx: TenantModels,
@@ -156,6 +175,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
     linked: readonly string[],
     at: Date,
   ): Promise<string[]> {
+    await writeMailing(tx, creatorId, postId, post.email);
     await setPostRules(tx, creatorId, postId, post.rules, at);
     await syncPrices(tx, { creatorId, postId }, post.prices, at);
     const kept = new Set(post.media.map((media) => media.mediaId));
@@ -168,12 +188,58 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
       await tx.media.updateMany({ where: { id: { in: removed } }, data: { deletedAt: at } });
     }
     await setPollOptions(tx, creatorId, postId, post.pollOptions);
+    await setPostTags(tx, creatorId, postId, post.tags);
+    await setPostCollections(tx, creatorId, postId, post.collectionIds);
     await showSection(tx, creatorId, 'posts');
     return removed;
   }
 
   async function relocate(creatorId: string, mediaIds: readonly string[]): Promise<void> {
     for (const mediaId of mediaIds) await jobs.enqueue({ kind: 'relocate', creatorId, mediaId });
+  }
+
+  /**
+   * The post goes out as an e-mail, or no longer does. One waiting for the
+   * post to go live can be taken back; one going out or sent stays.
+   */
+  async function writeMailing(
+    tx: TenantModels,
+    creatorId: string,
+    postId: string,
+    wanted: boolean,
+  ): Promise<void> {
+    if (wanted) {
+      await tx.postMailing.upsert({
+        where: { postId },
+        create: { creatorId, postId },
+        update: {},
+      });
+    } else {
+      await tx.postMailing.deleteMany({ where: { postId, state: 'pending' } });
+    }
+  }
+
+  /**
+   * Puts a waiting e-mail of the post in the worker's queue for the time the
+   * post goes live. A failure is only logged: the worker's sweep finds the
+   * mailing once the post is live, and the post is saved either way.
+   */
+  async function scheduleMailing(
+    request: FastifyRequest,
+    tenant: TenantDb,
+    postId: string,
+  ): Promise<void> {
+    const row = await tenant.post.findUnique({
+      where: { id: postId },
+      select: { status: true, publishAt: true, mailing: { select: { id: true, state: true } } },
+    });
+    if (row?.mailing?.state !== 'pending' || row.status === 'draft') return;
+    const at = row.status === 'scheduled' && row.publishAt !== null ? row.publishAt : now();
+    try {
+      await postMails.schedule({ creatorId: tenant.creatorId, mailingId: row.mailing.id }, at);
+    } catch (error) {
+      request.log.warn({ err: error, postId }, 'post e-mail left for the sweep');
+    }
   }
 
   // ── Posts ────────────────────────────────────────────────────────────
@@ -219,6 +285,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
       const at = now();
       const post = checkPost(request.body, await saleContext(tenant, creatorId), at);
       await checkUploads(tenant, post, null);
+      await checkCollections(tenant, post);
       const id = await tenant.transaction(async (tx) => {
         const row = await tx.post.create({
           data: {
@@ -239,6 +306,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
         await writeContent(tx, creatorId, row.id, post, [], at);
         return row.id;
       });
+      await scheduleMailing(request, tenant, id);
       return reply.code(201).send({ id, page: await editorOf(config, db, tenant) });
     },
   );
@@ -279,6 +347,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
         throw conflict('poll_has_votes', 'Fans have voted: the answers stay as they are');
       }
       await checkUploads(tenant, post, postId);
+      await checkCollections(tenant, post);
       const removed = await tenant.transaction(async (tx) => {
         const linked = await tx.postMedia.findMany({
           where: { postId },
@@ -315,6 +384,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
         );
       });
       await relocate(creatorId, removed);
+      await scheduleMailing(request, tenant, postId);
       return editorOf(config, db, tenant);
     },
   );
@@ -478,6 +548,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
         return ids;
       });
       await relocate(creatorId, restored);
+      await scheduleMailing(request, tenant, postId);
       return editorOf(config, db, tenant);
     },
   );
@@ -703,6 +774,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
       const view = await fanPost(
         {
           tenant,
+          search: db.search,
           decide: (ids) => app.access.canAccessMany(viewer, creatorId, 'post', ids),
           tiers: loaded.offers.tiers,
           glass: loaded.glass,

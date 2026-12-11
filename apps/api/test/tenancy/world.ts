@@ -1,8 +1,10 @@
 import { buildJournal, money } from '@aera/domain';
 import {
   postJournal,
+  setPostCollections,
   setPostMedia,
   setPostRules,
+  setPostTags,
   type Database,
   type PrismaClient,
 } from '@aera/db';
@@ -58,6 +60,11 @@ export interface World {
     /** A saved price for posts. */
     readonly priceTemplateId: string;
     readonly priceTemplateName: string;
+    /** A collection holding the members' post, which carries a keyword. */
+    readonly collectionId: string;
+    readonly collectionTitle: string;
+    readonly collectionDescription: string;
+    readonly postTag: string;
     /** A sign-in link A's owner asked for and has not used; a secret, not a marker. */
     readonly pendingLinkToken: string;
     /** A's profile picture: public by design, so not a marker. */
@@ -254,6 +261,16 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     now,
   );
   await setPostMedia(tenantA, creatorA.id, membersPost.id, [{ mediaId: media.id, locked: true }]);
+  await setPostTags(tenantA, creatorA.id, membersPost.id, ['Geheim-Schlagwort-A']);
+  const collection = await tenantA.collection.create({
+    data: {
+      creatorId: creatorA.id,
+      title: 'Geheime-Sammlung-A',
+      description: 'Geheime-Sammlungsbeschreibung-A',
+      position: 0,
+    },
+  });
+  await setPostCollections(tenantA, creatorA.id, membersPost.id, [collection.id]);
   const pollPost = await tenantA.post.create({
     data: {
       creatorId: creatorA.id,
@@ -336,6 +353,10 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     pollOptionLabel: pollOption.label,
     priceTemplateId: template.id,
     priceTemplateName: template.name,
+    collectionId: collection.id,
+    collectionTitle: collection.title,
+    collectionDescription: collection.description,
+    postTag: 'Geheim-Schlagwort-A',
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

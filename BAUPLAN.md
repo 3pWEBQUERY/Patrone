@@ -24,9 +24,9 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 5 | Onboarding | – | erledigt |
 | 6 | Creator-Seite und «Mein Bereich» | – | erledigt |
 | 7 | Angebote ohne Zahlung: Stufen, Follower, Produkte, Trinkgeld, Preise | – | erledigt |
-| 8 | Beiträge und Verkaufseinstellungen | – | offen |
-| 9 | Vorschau hinter Milchglas | **4** | offen |
-| 10 | Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen | – | offen |
+| 8 | Beiträge und Verkaufseinstellungen | – | erledigt |
+| 9 | Vorschau hinter Milchglas | **4** | erledigt |
+| 10 | Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen | – | erledigt; Kommentare und Serien blockiert (F-46, F-47) |
 | 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | offen |
 | 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | offen |
 | 13 | Startseite und Entdeckungs-Feed | – | offen |
@@ -401,7 +401,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Abmelden wirkt.
   - Mandantenmatrix; axe.
 - **Hängt ab von:** 9; für echten Versand F-18 (lokal Mailpit).
-- **Stand:** offen
+- **Stand:** erledigt am 11.12.2026, Bericht `docs/berichte/10-sammlungen-suche.md`.
+  - **Gebaut:** Schlagworte und Sammlungen mit Dialog «Sammlungen» und Papierkorb; Suche über Postgres-Volltext mit Filter nach Sammlung und Schlagwort, Gesperrtes nur für Berechtigte; Beitrags-E-Mail über den Worker mit Empfängern nach der einen Zugriffsprüfung; Abmelden mit signiertem Link, Seite `/abmelden` und Ein-Klick-Abmeldung (RFC 8058); `/konto/benachrichtigungen`.
+  - **Neu dazugekommen:** Paket `@aera/access` (die Zugriffsprüfung, jetzt auch vom Worker genutzt); Geheimnis `EMAIL_LINK_SECRET`; stündlicher Durchgang des Workers für liegen gebliebene E-Mails.
+  - **Anders als geplant:** Reaktionen und Anpinnen sind wie die Kommentare nicht gebaut (F-46). Suche und Filter stehen nicht in der Adresse der Seite.
+  - **Offen daraus:** F-46 (Kommentare, Reaktionen, Anpinnen, dazu die Kommentarzahl im Milchglas), F-47 (Serien), F-41 (Beitreten zur Follower-Stufe), F-18 (E-Mail-Dienst). Echte Empfänger gibt es ab Abschnitt 11 (veröffentlichte Seiten) und Abschnitt 19 (zahlende Mitglieder).
 
 ### 11. Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen
 - **Ziel:** Der Creator kommt geführt bis zum Livegang.
@@ -428,8 +432,9 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - `noindex` gilt dann nur noch für Entwürfe.
     - Der Status in der Kopfleiste folgt dem Stand der Seite.
   - **Aus Abschnitt 8:**
-    - Der Resolver der Beiträge (`postBatchResolvers` in `apps/api/src/posts.ts`) lässt bis hier nur das Team und dessen Vorschau zu. Mit dem Veröffentlichen prüft er den Stand der Seite und gibt veröffentlichte Beiträge nach ihren Regeln frei.
+    - Der Resolver der Beiträge (`postBatchResolvers`, seit Abschnitt 10 in `packages/access/src/resolvers.ts`) lässt bis hier nur das Team und dessen Vorschau zu. Mit dem Veröffentlichen prüft er den Stand der Seite und gibt veröffentlichte Beiträge nach ihren Regeln frei.
     - Offene Dateien eines Beitrags (V-4) sieht dann jeder, der den Beitrag sieht (`postMediaHolders`); gesperrte nur, wem der Beitrag offen ist.
+  - **Aus Abschnitt 10:** Der Worker wählt die Empfänger der Beitrags-E-Mails über dieselbe Zugriffsprüfung. Mit dem Veröffentlichen bekommen Fans also die E-Mails; ein Test prüft, dass Fans einer veröffentlichten Seite die E-Mail bekommen und Fans eines Entwurfs nicht.
   - **Der Punkt «Auszahlung einrichten»:** Er wird mit Abschnitt 18 bedienbar. Bis dahin lassen sich nur Seiten ohne bezahlte Angebote von volljährigen Creatorn veröffentlichen, und die Seite sagt das so.
 - **Tests:**
   - Logik der Checkliste als Tabelle (minderjährig, mit und ohne Bezahltes, ohne Beiträge).
@@ -450,6 +455,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Inhalte und Angebote als Listen mit Filtern.
   - **Aus Abschnitt 7:** Der Bereich «Angebote» der Vorlage, mit denselben Formularen wie «Mein Bereich» (Stufen, Produkte, Hauptwährung).
   - Mitglieder: Liste, Filter, Segmente, Notizen.
+  - **Aus Abschnitt 10:** Die Sammlungen erscheinen unter «Inhalte». Die Navigation führt zu den Konto-Seiten `/konto/sicherheit` und `/konto/benachrichtigungen`.
   - Einstellungen: Funktionen, Design, Domain (Formular, Abschnitt 17). Der Schalter «Im Entdeckungs-Feed zeigen» kommt mit Abschnitt 13 dazu.
   - Export von Mitgliedern mit E-Mail und Inhalten: CSV mit Semikolon, BOM und Schutz gegen Formeln.
   - Einnahmen und Auswertungen zeigen bis Abschnitt 23 die Leerzustände der Vorlage, keine Beispieldaten.
@@ -521,6 +527,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Bibliothek aus `entitlements` (vorerst Follower und freie Inhalte; Gekauftes ab Abschnitt 19), mit Fortsetzen an letzter Stelle.
   - Datenexport als Archiv über den Worker.
   - Kontolöschung nach F-15.
+  - **Aus Abschnitt 10:** ein Weg zu den Konto-Seiten `/konto/benachrichtigungen` und `/konto/sicherheit`, die heute nur über Links erreichbar sind.
 - **Tests:**
   - Die Bibliothek zeigt genau die Berechtigungen.
   - Der Export ist vollständig.

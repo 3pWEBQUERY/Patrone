@@ -98,6 +98,21 @@ export {
   type RemainingTiers,
   type ScheduledRun,
 } from './posts.js';
+export { createFans, type Fans } from './fans.js';
+export {
+  createMailDirectory,
+  duePostMailings,
+  type DueMailing,
+  type MailAddress,
+  type MailDirectory,
+} from './mailings.js';
+export { setPostCollections, setPostTags } from './organize.js';
+export {
+  createPostSearch,
+  type PostSearch,
+  type PostSearchHit,
+  type PostSearchIndex,
+} from './search.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
 export { purgeTrash, SOFT_DELETE_TABLES, type PurgeOptions, type PurgeResult } from './trash.js';
 export {

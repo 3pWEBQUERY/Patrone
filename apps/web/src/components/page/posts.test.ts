@@ -15,6 +15,11 @@ import {
   chooseFront,
   defaultAccess,
   durationText,
+  emailSwitchable,
+  filtering,
+  NO_POST_FILTER,
+  postAnchor,
+  postsPath,
   firstPostProblem,
   fromLocalInput,
   frontAudience,
@@ -40,6 +45,7 @@ import {
   toLocalInput,
   unlockOffer,
   withAccess,
+  withCollection,
   type PostForm,
   type PostFormSettings,
 } from './posts';
@@ -83,6 +89,9 @@ function stored(overrides: Partial<PostEditView> = {}): PostEditView {
     linkUrl: null,
     visibility: 'glass',
     glass: null,
+    tags: [],
+    collectionIds: [],
+    email: null,
     createdAt: '2026-12-10T07:00:00.000Z',
     updatedAt: '2026-12-10T08:00:00.000Z',
     ...overrides,
@@ -165,6 +174,9 @@ describe('the form', () => {
       link: '',
       schedule: '',
       access: { audience: 'public', single: false },
+      tags: '',
+      collectionIds: [],
+      email: false,
     });
     expect(fieldOf(form.sale.prices, 'CHF', 'amount').text).toBe('3');
     // 3 CHF / 0.9365 = 3.20 EUR.
@@ -355,6 +367,9 @@ describe('reading the form', () => {
         publishAt: null,
         visibility: 'glass',
         glass: null,
+        tags: [],
+        collectionIds: [],
+        email: false,
       },
     });
     expect(readPostForm(fresh(), settings, 'draft', now)).toMatchObject({
@@ -596,6 +611,66 @@ describe('reading the form', () => {
     if (!wrong.ok) expect(firstPostProblem({ ...wrong.errors, access: null }, 'CHF')).toBeNull();
   });
 
+  it('reads keywords typed with commas, and says what is wrong with them (I-5)', () => {
+    const result = readPostForm(
+      fresh({ tags: ' #Analog, Kamera  Tipps ,, Film\nNacht ' }),
+      settings,
+      'publish',
+      now,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      body: { tags: ['Analog', 'Kamera Tipps', 'Film', 'Nacht'] },
+    });
+    const cases: [string, string][] = [
+      ['Analog, analog', 'repeated'],
+      ['x'.repeat(31), 'too_long'],
+      ['Licht!', 'invalid'],
+      [Array.from({ length: 11 }, (_, index) => `t${index}`).join(','), 'too_many'],
+    ];
+    for (const [tags, problem] of cases) {
+      const wrong = readPostForm(fresh({ tags }), settings, 'publish', now);
+      expect(wrong).toMatchObject({ ok: false, errors: { tags: problem } });
+      if (!wrong.ok) expect(firstPostProblem(wrong.errors, 'CHF')).toBe('tags');
+    }
+  });
+
+  it('puts the post in collections in the order of the page, and sends it as an e-mail', () => {
+    const order = ['c3', 'c2', 'c1'];
+    let form = withCollection(fresh(), 'c1', true, order);
+    form = withCollection(form, 'c3', true, order);
+    expect(form.collectionIds).toEqual(['c3', 'c1']);
+    expect(withCollection(form, 'c3', false, order).collectionIds).toEqual(['c1']);
+    // A collection gone from the page is left out.
+    expect(
+      withCollection({ ...form, collectionIds: ['gone'] }, 'c2', true, order).collectionIds,
+    ).toEqual(['c2']);
+    expect(readPostForm({ ...form, email: true }, settings, 'publish', now)).toMatchObject({
+      ok: true,
+      body: { collectionIds: ['c3', 'c1'], email: true },
+    });
+  });
+
+  it('fills keywords, collections and the e-mail from the post; a sent e-mail stays', () => {
+    const pending = { state: 'pending', sentAt: null, recipients: null } as const;
+    const post = stored({ tags: ['Analog', 'Film'], collectionIds: ['c1'], email: pending });
+    expect(postForm(post, noTemplates, settings)).toMatchObject({
+      tags: 'Analog, Film',
+      collectionIds: ['c1'],
+      email: true,
+    });
+    expect(postForm(stored(), noTemplates, settings).email).toBe(false);
+    expect(emailSwitchable(null)).toBe(true);
+    expect(emailSwitchable(stored())).toBe(true);
+    expect(emailSwitchable(post)).toBe(true);
+    expect(emailSwitchable(stored({ email: { ...pending, state: 'sending' } }))).toBe(false);
+    expect(
+      emailSwitchable(
+        stored({ email: { state: 'sent', sentAt: '2026-12-10T08:00:00.000Z', recipients: 12 } }),
+      ),
+    ).toBe(false);
+  });
+
   it('names price templates briefly', () => {
     expect(readTemplateName('  Kurz \n Text ')).toEqual({ ok: true, name: 'Kurz Text' });
     expect(readTemplateName(' ')).toEqual({ ok: false, problem: 'empty' });
@@ -734,6 +809,34 @@ describe('the cards', () => {
   });
 });
 
+describe('finding posts', () => {
+  it('asks for the posts of a page by words, keyword and collection, page by page', () => {
+    expect(postsPath('mira', { filter: NO_POST_FILTER })).toBe('/v1/pages/mira/posts');
+    expect(filtering(NO_POST_FILTER)).toBe(false);
+    const filter = { q: '  Analog Film ', tag: 'Kamera Tipps', collection: 'c1' };
+    expect(filtering(filter)).toBe(true);
+    expect(filtering({ ...NO_POST_FILTER, q: '   ' })).toBe(false);
+    const path = postsPath('mira', { filter, cursor: 'abc', as: 'guest' });
+    const url = new URL(path, 'https://aera.test');
+    expect(url.pathname).toBe('/v1/pages/mira/posts');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      cursor: 'abc',
+      as: 'guest',
+      q: 'Analog Film',
+      tag: 'Kamera Tipps',
+      collection: 'c1',
+    });
+    expect(postsPath('mira', { filter: { ...NO_POST_FILTER, tag: '#a&b' }, cursor: null })).toBe(
+      '/v1/pages/mira/posts?tag=%23a%26b',
+    );
+  });
+
+  it('names the anchor a post e-mail links to (I-8)', () => {
+    // The worker builds the same link: apps/worker/src/post-mail.ts, postUrl.
+    expect(postAnchor('p1')).toBe('beitrag-p1');
+  });
+});
+
 describe('the frosted glass', () => {
   const pageGlass: GlassSettings = {
     strength: 2,
@@ -837,6 +940,7 @@ describe('the frosted glass', () => {
     lockedPreviews: [],
     poll: null,
     linkUrl: null,
+    tags: [],
     unlock: { tierPrices: [], followers: true, single: null, later: null },
   };
 

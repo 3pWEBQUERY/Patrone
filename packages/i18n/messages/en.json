@@ -628,7 +628,12 @@
       "templateNameMissing": "Give the template a name.",
       "templateNameTooLong": "The name has at most {max} characters.",
       "templateNameTaken": "There is already a template with this name.",
-      "pollNotLive": "The poll is not published yet."
+      "pollNotLive": "The poll is not published yet.",
+      "tagsTooMany": "At most {max} keywords.",
+      "tagsTooLong": "A keyword has at most {max} characters.",
+      "tagsInvalid": "Keywords consist of letters, digits, spaces and hyphens.",
+      "tagsRepeated": "Each keyword only once.",
+      "collectionUnknown": "One of the collections no longer exists. Choose the collections again."
     },
     "editButton": "Edit",
     "deleted": "Post deleted.",
@@ -640,7 +645,30 @@
     },
     "ownGlassBadge": "Own frosted glass",
     "viewFollower": "Follower",
-    "viewFollowerAnnounce": "Viewing as a follower. Posts for followers are open."
+    "viewFollowerAnnounce": "Viewing as a follower. Posts for followers are open.",
+    "tags": "Keywords",
+    "tagsHint": "Separated by commas, at most {max}. Fans find posts by their keywords.",
+    "collections": "Collections",
+    "collectionsNone": "No collection yet. You create them in the section «Posts» under «Collections».",
+    "email": "Send as email",
+    "emailText": "As soon as the post is out, your fans get it by email. Those without access only get the free part.",
+    "emailSending": "The email is being sent.",
+    "emailSent": "Sent as email on {date} to {count, plural, =0 {nobody} one {# fan} other {# fans}}.",
+    "searchLabel": "Search posts",
+    "searchPlaceholder": "Title, text, keyword",
+    "search": "Search",
+    "clearSearch": "Clear search",
+    "collectionsLabel": "Collections",
+    "allPosts": "All posts",
+    "tag": "#{tag}",
+    "tagShow": "Show posts with #{tag}",
+    "tagRemove": "Remove filter #{tag}",
+    "searching": "Searching …",
+    "found": "{count, plural, =0 {No posts found.} one {# post found.} other {# posts found.}}",
+    "foundMore": "More than {count} posts found.",
+    "noneFound": "No posts found.",
+    "noneFoundText": "Try other words or reset the filters.",
+    "resetFilters": "Reset filters"
   },
   "glass": {
     "open": "Set up frosted glass",
@@ -685,6 +713,32 @@
     "ownGlass": "Own frosted glass for this post",
     "ownGlassHint": "Without it, the frosted glass of the page applies."
   },
+  "collections": {
+    "open": "Collections",
+    "title": "Collections",
+    "lede": "Group posts, for example by topic. Fans choose a collection and see only its posts. You put a post in a collection in its further settings.",
+    "empty": "No collection yet.",
+    "new": "New collection",
+    "edit": "Edit collection",
+    "editLabel": "Edit {title}",
+    "deleteLabel": "Delete {title}",
+    "name": "Title",
+    "description": "Description",
+    "descriptionHint": "Optional, at most {max} characters.",
+    "add": "Create collection",
+    "save": "Save collection",
+    "posts": "{count, plural, =0 {No post yet} one {# post} other {# posts}}",
+    "created": "Collection created.",
+    "saved": "Collection saved.",
+    "deleted": "Collection deleted. Its posts stay.",
+    "full": "You have {max} collections, that is the most. Delete one first.",
+    "errors": {
+      "titleMissing": "Give the collection a title.",
+      "titleTooLong": "The title has at most {max} characters.",
+      "descriptionTooLong": "The description has at most {max} characters.",
+      "titleTaken": "There is already a collection with this title."
+    }
+  },
   "studio": {
     "members": {
       "filterAll": "All",
@@ -715,6 +769,16 @@
       "button": "View the request",
       "keep": "You can withdraw your consent later through the same link, so please keep this e-mail.",
       "notYou": "Don’t know this person, or don’t have parental responsibility? Then ignore this e-mail. Without your consent the page will not be published."
+    },
+    "newPost": {
+      "subject": "{pageName}: {title}",
+      "subjectUntitled": "New post from {pageName}",
+      "preview": "{pageName} has published a new post.",
+      "intro": "{pageName} has published a new post.",
+      "locked": "Members read the whole post. The page shows you how to unlock it.",
+      "button": "View post",
+      "footer": "You get this email because you are a member of {pageName} on Aera or follow the page.",
+      "unsubscribe": "No more emails from {pageName}"
     }
   },
   "auth": {
@@ -921,5 +985,38 @@
     "revokeYes": "Yes, withdraw",
     "revoked": "You withdrew your consent on {date}. The page is not public.",
     "loading": "Loading …"
+  },
+  "notifications": {
+    "pageTitle": "Notifications",
+    "title": "Notifications",
+    "titleSecond": "by email.",
+    "lede": "Choose which pages send you new posts by email.",
+    "loading": "Loading …",
+    "choices": {
+      "title": "New posts",
+      "sub": "For pages you follow or are a member of.",
+      "empty": "You don't follow any page yet. Once you follow one or become a member, you choose here whether its new posts come by email.",
+      "newPost": "New posts from {pageHost} by email",
+      "on": "You get emails from {pageName}.",
+      "off": "No more emails from {pageName}."
+    },
+    "unsubscribe": {
+      "pageTitle": "Unsubscribe from emails",
+      "titleOn": "No more emails",
+      "titleOff": "No emails",
+      "secondOn": "from {pageName}?",
+      "secondOff": "from {pageName}.",
+      "ledeOn": "You get new posts from {pageName} ({pageHost}) by email. If you unsubscribe, nothing else changes: you still see the posts on the page.",
+      "ledeOff": "You get no emails about new posts from {pageName} ({pageHost}). You still see the posts on the page.",
+      "stop": "Unsubscribe from emails",
+      "start": "Get emails again",
+      "done": "Unsubscribed from {pageName}.",
+      "resubscribed": "You get emails from {pageName} again.",
+      "manageAll": "Manage all emails",
+      "manage": "Open notifications",
+      "brokenTitle": "This link",
+      "brokenSecond": "is not valid.",
+      "broken": "Maybe it was not copied in full. Sign in and choose under «Notifications» which emails you get."
+    }
   }
 }

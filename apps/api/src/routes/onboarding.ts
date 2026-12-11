@@ -43,7 +43,7 @@ import {
 } from '@aera/domain';
 import { EMAIL_PATTERN } from '@aera/email/jobs';
 import { locales } from '@aera/i18n';
-import { viewerFor } from '../access/access-control.js';
+import { viewerFor } from '@aera/access';
 import { withinLimit, type Limiter } from '../auth/limiter.js';
 import { hashToken, newToken } from '../auth/tokens.js';
 import { viewerOf, type Viewer } from '../auth/session.js';

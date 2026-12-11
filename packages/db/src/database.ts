@@ -6,6 +6,9 @@ import { createTenantDb, type TenantDb } from './tenant.js';
 import { createOnboarding, type Onboarding } from './onboarding.js';
 import { createPages, type Pages } from './pages.js';
 import { createExchangeRateStore, type ExchangeRateStore } from './offers.js';
+import { createPostSearch, type PostSearchIndex } from './search.js';
+import { createFans, type Fans } from './fans.js';
+import { createMailDirectory, type MailDirectory } from './mailings.js';
 
 /**
  * Why platform code needs to read or write across creators. Every use is
@@ -43,6 +46,12 @@ export interface Database {
   readonly pages: Pages;
   /** Reference rates for converting prices (platform data, F-10). */
   readonly exchangeRates: ExchangeRateStore;
+  /** The full-text search over one creator's posts (I-5). */
+  readonly search: PostSearchIndex;
+  /** The creators a person is a fan of; for the one access check only. */
+  readonly fans: Fans;
+  /** Where to write to fans about a post (I-8); for the worker. */
+  readonly mail: MailDirectory;
   /** The one way to query without a creator filter; always audited. */
   withPlatformAccess<T>(access: PlatformAccess, work: (db: PrismaClient) => Promise<T>): Promise<T>;
   /** Platform switches (PRD A-9). Unknown keys are off. */
@@ -68,6 +77,9 @@ export function databaseFromClient(client: PrismaClient): Database {
     onboarding: createOnboarding(client),
     pages: createPages(client),
     exchangeRates: createExchangeRateStore(client),
+    search: createPostSearch(client),
+    fans: createFans(client),
+    mail: createMailDirectory(client),
 
     async withPlatformAccess(access, work) {
       await writeAudit(client, {

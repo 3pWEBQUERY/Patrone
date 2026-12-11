@@ -1,0 +1,327 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ANONYMOUS, type PostRule, type Viewer } from '@aera/domain';
+import {
+  createPrismaClient,
+  databaseFromClient,
+  setPostMedia,
+  setPostRules,
+  type Database,
+  type PrismaClient,
+} from '@aera/db';
+import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { createPlatformAccess, postOffersOf, type AccessControl } from '../src/index.js';
+
+/**
+ * The rules of the platform as the access check asks them, against real
+ * tiers, products, posts and uploads in Postgres. Until publishing exists
+ * (section 11) every page is a draft: outside the team's preview no rule
+ * opens a post, and its uploads follow it.
+ */
+
+let testDb: TestDatabase;
+let client: PrismaClient;
+let db: Database;
+let access: AccessControl;
+// The database stamps rows with its own clock, so the check runs on real time.
+const now = new Date();
+const HOUR = 3_600_000;
+
+interface Scene {
+  creatorId: string;
+  owner: string;
+  fan: string;
+  buyer: string;
+  paidTier: string;
+  deletedTier: string;
+  product: string;
+  productFile: string;
+  livePost: string;
+  draftPost: string;
+  futurePost: string;
+  lockedPicture: string;
+  openPicture: string;
+}
+let scene: Scene;
+
+const user = (userId: string): Viewer => ({ kind: 'user', userId });
+
+async function upload(creatorId: string, uploadedBy: string, purpose: 'image' | 'file') {
+  const tenant = db.forCreator(creatorId);
+  const row = await tenant.media.create({
+    data: {
+      creatorId,
+      uploadedBy,
+      purpose,
+      fileName: `${purpose}.png`,
+      declaredType: 'image/png',
+      byteSize: 4096n,
+      uploadExpiresAt: new Date(now.getTime() + HOUR),
+    },
+  });
+  await tenant.media.update({ where: { id: row.id }, data: { status: 'processing' } });
+  await tenant.media.update({
+    where: { id: row.id },
+    data: {
+      status: 'ready',
+      contentType: 'image/png',
+      processedAt: new Date(),
+      variants: [{ name: 'original', contentType: 'image/png', byteSize: 4096 }],
+    },
+  });
+  return row.id;
+}
+
+async function post(creatorId: string, data: Record<string, unknown>, rules: PostRule[]) {
+  const tenant = db.forCreator(creatorId);
+  const row = await tenant.post.create({ data: { creatorId, title: 'Neue Demo', ...data } });
+  await setPostRules(tenant, creatorId, row.id, rules, now);
+  return row.id;
+}
+
+beforeAll(async () => {
+  testDb = await createTestDatabase();
+  client = createPrismaClient(testDb.url, { maxConnections: 4 });
+  db = databaseFromClient(client);
+  access = createPlatformAccess({ db, now: () => now });
+
+  const owner = await client.user.create({ data: { email: 'owner@example.test' } });
+  const fan = await client.user.create({ data: { email: 'fan@example.test' } });
+  const buyer = await client.user.create({ data: { email: 'buyer@example.test' } });
+  const creator = await client.creator.create({
+    data: { slug: 'kanal', members: { create: { userId: owner.id, role: 'owner' } } },
+  });
+  const creatorId = creator.id;
+  const tenant = db.forCreator(creatorId);
+  await tenant.page.create({ data: { creatorId, name: 'Kanal' } });
+
+  const paidTier = await tenant.tier.create({
+    data: { creatorId, name: 'Studio-Pass', position: 0, kind: 'paid' },
+  });
+  const deletedTier = await tenant.tier.create({
+    data: { creatorId, name: 'Alt', position: 1, kind: 'paid', deletedAt: now },
+  });
+  const product = await tenant.product.create({ data: { creatorId, name: 'Presets' } });
+  const productFile = await upload(creatorId, owner.id, 'file');
+  await tenant.productFile.create({
+    data: { productId: product.id, mediaId: productFile, creatorId, position: 0 },
+  });
+
+  const members: PostRule = { kind: 'tiers', tierIds: [paidTier.id], availableFrom: null };
+  const livePost = await post(
+    creatorId,
+    { kind: 'image', status: 'published', publishedAt: new Date(now.getTime() - HOUR) },
+    [members],
+  );
+  const draftPost = await post(creatorId, {}, [members]);
+  const futurePost = await post(
+    creatorId,
+    {
+      status: 'scheduled',
+      publishAt: new Date(now.getTime() + HOUR),
+      publishedAt: new Date(now.getTime() + HOUR),
+    },
+    [members],
+  );
+  const lockedPicture = await upload(creatorId, owner.id, 'image');
+  const openPicture = await upload(creatorId, owner.id, 'image');
+  await setPostMedia(tenant, creatorId, livePost, [
+    { mediaId: lockedPicture, locked: true },
+    { mediaId: openPicture, locked: false },
+  ]);
+
+  for (const [userId, resourceType, resourceId] of [
+    [fan.id, 'tier', paidTier.id],
+    [buyer.id, 'product', product.id],
+  ] as const) {
+    await tenant.entitlement.create({
+      data: {
+        userId,
+        creatorId,
+        resourceType,
+        resourceId,
+        sourceType: 'manual',
+        startsAt: new Date(now.getTime() - 24 * HOUR),
+      },
+    });
+  }
+
+  scene = {
+    creatorId,
+    owner: owner.id,
+    fan: fan.id,
+    buyer: buyer.id,
+    paidTier: paidTier.id,
+    deletedTier: deletedTier.id,
+    product: product.id,
+    productFile,
+    livePost,
+    draftPost,
+    futurePost,
+    lockedPicture,
+    openPicture,
+  };
+});
+
+afterAll(async () => {
+  await client.$disconnect();
+  await testDb.drop();
+});
+
+describe('tiers and products', () => {
+  it('opens a tier to its members and a product to its buyers', async () => {
+    const { creatorId } = scene;
+    expect(
+      await access.canAccess(user(scene.fan), { creatorId, type: 'tier', id: scene.paidTier }),
+    ).toMatchObject({ allowed: true });
+    expect(
+      await access.canAccess(user(scene.buyer), { creatorId, type: 'tier', id: scene.paidTier }),
+    ).toMatchObject({ allowed: false });
+    expect(
+      await access.canAccess(user(scene.buyer), { creatorId, type: 'product', id: scene.product }),
+    ).toMatchObject({ allowed: true });
+    expect(
+      await access.canAccess(user(scene.fan), { creatorId, type: 'product', id: scene.product }),
+    ).toMatchObject({ allowed: false });
+  });
+
+  it('knows no deleted tier and no unknown product', async () => {
+    const { creatorId } = scene;
+    expect(
+      await access.canAccess(user(scene.fan), { creatorId, type: 'tier', id: scene.deletedTier }),
+    ).toEqual({ allowed: false, reason: 'not_found' });
+    expect(
+      await access.canAccess(user(scene.buyer), {
+        creatorId,
+        type: 'product',
+        id: scene.livePost,
+      }),
+    ).toEqual({ allowed: false, reason: 'not_found' });
+  });
+
+  it('serves the files of a product to its buyers only', async () => {
+    const file = { creatorId: scene.creatorId, mediaId: scene.productFile, variant: 'original' };
+    expect(await access.canAccessMedia(user(scene.buyer), file)).toMatchObject({ allowed: true });
+    expect(await access.canAccessMedia(user(scene.fan), file)).toMatchObject({ allowed: false });
+    expect(await access.canAccessMedia(ANONYMOUS, file)).toMatchObject({ allowed: false });
+  });
+
+  it('tells the posts which tiers are paid and whether there is a follower tier', async () => {
+    const tenant = db.forCreator(scene.creatorId);
+    expect(await postOffersOf(tenant)).toEqual({ paidTierIds: [scene.paidTier], freeTier: false });
+    const free = await tenant.tier.create({
+      data: { creatorId: scene.creatorId, name: 'Follower', position: 2, kind: 'free' },
+    });
+    try {
+      expect(await postOffersOf(tenant)).toEqual({
+        paidTierIds: [scene.paidTier],
+        freeTier: true,
+      });
+    } finally {
+      await tenant.tier.update({ where: { id: free.id }, data: { deletedAt: now } });
+    }
+  });
+});
+
+describe('posts on a page that is still a draft', () => {
+  it('opens no post to fans, whatever their tier', async () => {
+    const answers = await access.canAccessMany(user(scene.fan), scene.creatorId, 'post', [
+      scene.livePost,
+      scene.draftPost,
+    ]);
+    expect(answers.get(scene.livePost)).toMatchObject({ allowed: false });
+    expect(answers.get(scene.draftPost)).toMatchObject({ allowed: false });
+    expect(
+      await access.canAccess(ANONYMOUS, {
+        creatorId: scene.creatorId,
+        type: 'post',
+        id: scene.livePost,
+      }),
+    ).toMatchObject({ allowed: false });
+  });
+
+  it('opens every post to the team', async () => {
+    const answers = await access.canAccessMany(user(scene.owner), scene.creatorId, 'post', [
+      scene.livePost,
+      scene.draftPost,
+      scene.futurePost,
+    ]);
+    for (const id of [scene.livePost, scene.draftPost, scene.futurePost]) {
+      expect(answers.get(id)).toMatchObject({ allowed: true });
+    }
+  });
+
+  it('shows the team a live post as its members will see it, and nothing not yet live', async () => {
+    const ids = [scene.livePost, scene.draftPost, scene.futurePost];
+    const asMember = await access.previewMany(
+      user(scene.owner),
+      { kind: 'member', tierId: scene.paidTier },
+      scene.creatorId,
+      'post',
+      ids,
+    );
+    expect(asMember.get(scene.livePost)).toMatchObject({ allowed: true });
+    expect(asMember.get(scene.draftPost)).toMatchObject({ allowed: false });
+    expect(asMember.get(scene.futurePost)).toMatchObject({ allowed: false });
+    const asGuest = await access.previewMany(
+      user(scene.owner),
+      { kind: 'guest' },
+      scene.creatorId,
+      'post',
+      ids,
+    );
+    expect(asGuest.get(scene.livePost)).toMatchObject({ allowed: false });
+  });
+
+  it('serves the uploads of a post to the team and to nobody else yet', async () => {
+    for (const [mediaId, variant] of [
+      [scene.lockedPicture, 'blur-2'],
+      [scene.lockedPicture, 'original'],
+      [scene.openPicture, 'w960'],
+    ] as const) {
+      const file = { creatorId: scene.creatorId, mediaId, variant };
+      expect(await access.canAccessMedia(user(scene.owner), file)).toMatchObject({
+        allowed: true,
+      });
+      expect(await access.canAccessMedia(user(scene.fan), file)).toMatchObject({
+        allowed: false,
+      });
+      expect(await access.canAccessMedia(ANONYMOUS, file)).toMatchObject({ allowed: false });
+    }
+  });
+
+  it('takes the glass of the page into account, and its default without a page', async () => {
+    // A creator without a page (as right after sign-up) still answers.
+    const owner = await client.user.create({ data: { email: 'neu@example.test' } });
+    const creator = await client.creator.create({
+      data: { slug: 'neu', members: { create: { userId: owner.id, role: 'owner' } } },
+    });
+    const picture = await upload(creator.id, owner.id, 'image');
+    const id = await post(
+      creator.id,
+      { kind: 'image', status: 'published', publishedAt: new Date(now.getTime() - HOUR) },
+      [{ kind: 'tiers', tierIds: [], availableFrom: null }],
+    );
+    await setPostMedia(db.forCreator(creator.id), creator.id, id, [
+      { mediaId: picture, locked: true },
+    ]);
+    expect(
+      await access.canAccessMedia(user(scene.fan), {
+        creatorId: creator.id,
+        mediaId: picture,
+        variant: 'blur-2',
+      }),
+    ).toMatchObject({ allowed: false });
+  });
+});
+
+describe('createPlatformAccess', () => {
+  it('lets a test put its own rules in place of the platform’s', async () => {
+    const own = createPlatformAccess({
+      db,
+      resolvers: { post: async () => ({ rules: [{ kind: 'public' }] }) },
+    });
+    expect(await own.canAccessMany(ANONYMOUS, scene.creatorId, 'post', [scene.draftPost])).toEqual(
+      new Map([[scene.draftPost, { allowed: true, via: 'public' }]]),
+    );
+  });
+});

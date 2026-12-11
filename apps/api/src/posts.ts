@@ -1,28 +1,28 @@
 import { z } from 'zod';
 import {
   GLASS_SELECT,
-  glassOfPage,
   glassOfPost,
   isUuid,
   loadPostRules,
+  type PostSearchHit,
+  type PostSearchIndex,
   type Prisma,
   type TenantDb,
   type TenantModels,
   type WantedPrice,
 } from '@aera/db';
 import {
-  cardRules,
   choiceFromRules,
-  DEFAULT_GLASS,
+  COLLECTIONS_MAX,
   effectiveGlass,
   GLASS_TEXT_MAX_LENGTH,
   glassTextProblem,
   glassView,
-  isLive,
   LATER_AUDIENCES,
   linkUrlProblem,
   normalizeBody,
   normalizeLinkUrl,
+  normalizeTag,
   POLL_OPTIONS_MAX,
   pollOptionsProblem,
   POST_AUDIENCES,
@@ -40,6 +40,10 @@ import {
   scheduleProblem,
   sellsSingly,
   singleLine,
+  TAG_MAX_LENGTH,
+  tagKey,
+  TAGS_PER_POST_MAX,
+  tagsProblem,
   type AccessRule,
   type GlassSettings,
   type PostAccessChoice,
@@ -49,12 +53,7 @@ import {
   type PostVisibility,
 } from '@aera/domain';
 import { storedVariants } from '@aera/media';
-import type {
-  AccessResult,
-  BatchResolvers,
-  MediaHolders,
-  ResourceResolvers,
-} from './access/access-control.js';
+import type { AccessResult, PostOffers } from '@aera/access';
 import { ApiError } from './errors.js';
 import { checkSalePrices, salePrices, type TierEditView } from './offers.js';
 
@@ -75,6 +74,9 @@ import { checkSalePrices, salePrices, type TierEditView } from './offers.js';
  *   not at all (M-8).
  * - A scheduled post carries the time it goes live as its publication time;
  *   fans see it from then on, before the cron job settles its state.
+ * - Keywords belong to the title: a fan sees them where the glass shows the
+ *   title, and only such posts are found by them (I-5). The search finds a
+ *   post only by words in what this viewer may see of it.
  */
 
 /** Posts per page, in «Mein Bereich» as for fans. */
@@ -217,6 +219,21 @@ export const postEditView = z.object({
     })
     .nullable(),
   linkUrl: z.string().nullable(),
+  /** Keywords in the creator's order (I-5). */
+  tags: z.array(z.string()),
+  /** The collections the post is in; those in the trash are left out. */
+  collectionIds: z.array(z.string()),
+  /**
+   * Its e-mail to the fans (I-8): waiting for the post to go live, going
+   * out, or sent at a time to so many fans; null when it is not sent as one.
+   */
+  email: z
+    .object({
+      state: z.enum(['pending', 'sending', 'sent']),
+      sentAt: z.date().nullable(),
+      recipients: z.number().int().nullable(),
+    })
+    .nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
 });
@@ -314,6 +331,8 @@ export const postFanView = z.object({
     .nullable(),
   /** Only when open. */
   linkUrl: z.string().nullable(),
+  /** Keywords, where the title is shown; a filter finds the post by them. */
+  tags: z.array(z.string()),
   /** How a closed post opens; null when open. */
   unlock: z
     .object({
@@ -334,6 +353,13 @@ export const postFanView = z.object({
 export const fanPostsView = z.object({
   posts: z.array(postFanView),
   next: z.string().nullable(),
+});
+
+/** A collection a fan can narrow the posts to (I-5). */
+export const collectionFanView = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string(),
 });
 
 export type PostFanView = z.infer<typeof postFanView>;
@@ -385,6 +411,14 @@ const POST_SELECT = {
     orderBy: { position: 'asc' },
     select: { id: true, label: true, _count: { select: { votes: true } } },
   },
+  tags: { orderBy: { position: 'asc' }, select: { tag: true } },
+  // Nested reads skip the trash filter of the tenant: it is named here.
+  collections: {
+    where: { collection: { deletedAt: null } },
+    orderBy: { collectionId: 'asc' },
+    select: { collectionId: true },
+  },
+  mailing: { select: { state: true, sentAt: true, recipients: true } },
 } as const satisfies Prisma.PostSelect;
 
 type PostRow = Awaited<ReturnType<typeof findPosts>>[number];
@@ -473,6 +507,9 @@ function editViewOf(
           }
         : null,
     linkUrl: row.linkUrl,
+    tags: row.tags.map((entry) => entry.tag),
+    collectionIds: row.collections.map((entry) => entry.collectionId),
+    email: row.mailing,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -520,6 +557,8 @@ export type Decide = (ids: readonly string[]) => Promise<ReadonlyMap<string, Acc
 export interface FanContext {
   readonly tenant: TenantDb;
   readonly decide: Decide;
+  /** The full-text index over the creator's posts. */
+  readonly search: PostSearchIndex;
   /** The tiers of the creator with their prices (offers.ts). */
   readonly tiers: readonly TierEditView[];
   /** The frosted glass of the page, for posts without their own. */
@@ -543,9 +582,118 @@ const liveWhere = (now: Date): Prisma.PostWhereInput => ({
 const FAN_ROUNDS = 5;
 const FAN_ROUND_SIZE = 100;
 
-/** The live posts of a creator as fans see them, the newest first. */
-export async function fanPosts(context: FanContext, afterId: string | null): Promise<FanPostsView> {
+/** What a fan narrows the posts to (I-5). */
+export interface FanFilter {
+  /** Words from `searchTerms` (packages/domain); none for no search. */
+  readonly terms: readonly string[];
+  /** The key of a keyword. */
+  readonly tagKey: string | null;
+  readonly collectionId: string | null;
+}
+
+export const NO_FILTER: FanFilter = { terms: [], tagKey: null, collectionId: null };
+
+/** One round of reading: the posts this viewer finds, and where it ended. */
+interface Round {
+  readonly views: PostFanView[];
+  /** The last post read, shown or not; the next round goes on after it. */
+  readonly last: PostCursor | null;
+  readonly read: number;
+}
+
+const NEWEST_FIRST: Prisma.PostOrderByWithRelationInput[] = [
+  { publishedAt: 'desc' },
+  { id: 'desc' },
+];
+
+function afterWhere(after: PostCursor): Prisma.PostWhereInput {
+  return {
+    OR: [{ publishedAt: { lt: after.at } }, { publishedAt: after.at, id: { lt: after.id } }],
+  };
+}
+
+/**
+ * Whether the words were found in what this viewer sees of the post: all of
+ * it when open; else the title with its keywords, the part above the mark,
+ * or both, as the glass shows them.
+ */
+function foundBy(view: PostFanView, hit: PostSearchHit | undefined): boolean {
+  if (hit === undefined) return false;
+  if (view.open) return true;
+  if (view.glass?.visibility === 'title') return hit.inTitle;
+  return view.title === null ? hit.inTeaser : hit.inTitleAndTeaser;
+}
+
+async function readRound(
+  context: FanContext,
+  filter: FanFilter,
+  after: PostCursor | null,
+  size: number,
+): Promise<Round> {
   const { tenant, now } = context;
+  let views: PostFanView[];
+  let last: PostCursor | null;
+  let read: number;
+  if (filter.terms.length === 0) {
+    const where: Prisma.PostWhereInput = {
+      AND: [
+        liveWhere(now),
+        ...(after === null ? [] : [afterWhere(after)]),
+        ...(filter.tagKey === null ? [] : [{ tags: { some: { key: filter.tagKey } } }]),
+        ...(filter.collectionId === null
+          ? []
+          : [
+              {
+                collections: {
+                  some: { collectionId: filter.collectionId, collection: { deletedAt: null } },
+                },
+              },
+            ]),
+      ],
+    };
+    const rows = await findPosts(tenant, where, NEWEST_FIRST, size);
+    views = await fanViewsOf(context, rows);
+    const end = rows.at(-1);
+    last = end?.publishedAt == null ? null : { at: end.publishedAt, id: end.id };
+    read = rows.length;
+  } else {
+    const hits = await context.search.posts({
+      creatorId: tenant.creatorId,
+      terms: filter.terms,
+      now,
+      after,
+      limit: size,
+      tagKey: filter.tagKey,
+      collectionId: filter.collectionId,
+    });
+    const found = new Map(hits.map((hit) => [hit.id, hit]));
+    const rows = await findPosts(
+      tenant,
+      { AND: [{ id: { in: [...found.keys()] } }, liveWhere(now)] },
+      NEWEST_FIRST,
+      size,
+    );
+    views = (await fanViewsOf(context, rows)).filter((view) => foundBy(view, found.get(view.id)));
+    const end = hits.at(-1);
+    last = end === undefined ? null : { at: end.publishedAt, id: end.id };
+    read = hits.length;
+  }
+  // A keyword counts only where this viewer sees the keywords.
+  const { tagKey: key } = filter;
+  if (key !== null) views = views.filter((view) => view.tags.some((tag) => tagKey(tag) === key));
+  return { views, last, read };
+}
+
+/**
+ * The live posts of a creator as fans see them, the newest first, narrowed
+ * by a search, a keyword or a collection.
+ */
+export async function fanPosts(
+  context: FanContext,
+  afterId: string | null,
+  filter: FanFilter = NO_FILTER,
+): Promise<FanPostsView> {
+  const { tenant } = context;
   let after: PostCursor | null = null;
   if (afterId !== null) {
     // The post the page before ended with, also if it went to the trash since.
@@ -563,26 +711,11 @@ export async function fanPosts(context: FanContext, afterId: string | null): Pro
   const shown: PostFanView[] = [];
   let more = true;
   for (let round = 0; round < FAN_ROUNDS && more && shown.length <= POSTS_PAGE_SIZE; round += 1) {
-    const where: Prisma.PostWhereInput =
-      after === null
-        ? liveWhere(now)
-        : {
-            AND: [
-              liveWhere(now),
-              {
-                OR: [
-                  { publishedAt: { lt: after.at } },
-                  { publishedAt: after.at, id: { lt: after.id } },
-                ],
-              },
-            ],
-          };
     const size = round === 0 ? POSTS_PAGE_SIZE + 1 : FAN_ROUND_SIZE;
-    const rows = await findPosts(tenant, where, [{ publishedAt: 'desc' }, { id: 'desc' }], size);
-    shown.push(...(await fanViewsOf(context, rows)));
-    const last = rows.at(-1);
-    more = rows.length === size && last?.publishedAt != null;
-    if (last?.publishedAt != null) after = { at: last.publishedAt, id: last.id };
+    const { views, last, read } = await readRound(context, filter, after, size);
+    shown.push(...views);
+    more = read === size && last !== null;
+    if (last !== null) after = last;
   }
   const posts = shown.slice(0, POSTS_PAGE_SIZE);
   let next: string | null = null;
@@ -591,6 +724,21 @@ export async function fanPosts(context: FanContext, afterId: string | null): Pro
   // Every post read so far was looked at; the next page goes on after the last.
   else if (more && after !== null) next = encodeFanCursor(after.id);
   return { posts, next };
+}
+
+/**
+ * The collections fans can choose from: those not in the trash with a live
+ * post in them, the newest first.
+ */
+export function fanCollections(
+  tenant: TenantModels,
+  now: Date,
+): Promise<z.infer<typeof collectionFanView>[]> {
+  return tenant.collection.findMany({
+    where: { posts: { some: { post: { AND: [{ deletedAt: null }, liveWhere(now)] } } } },
+    orderBy: [{ position: 'desc' }, { id: 'desc' }],
+    select: { id: true, title: true, description: true },
+  });
 }
 
 /** One live post as a fan sees it; null if it is not there for this viewer. */
@@ -725,6 +873,7 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
               }
             : null,
         linkUrl: open ? row.linkUrl : null,
+        tags: glass === null || glass.title ? row.tags.map((entry) => entry.tag) : [],
         unlock: open
           ? null
           : unlockOf(row, inForce, choice, { paidTiers, paidTierIds, freeTier, order, now }),
@@ -816,6 +965,15 @@ export const postBody = z.object({
   visibility: z.enum(POST_VISIBILITIES),
   /** The post's own glass (M-7); null shows the page's. */
   glass: glassSettingsBody.nullable(),
+  /** Keywords in their order (I-5); a leading «#» is dropped. */
+  tags: z.array(z.string().max(TAG_MAX_LENGTH * 4)).max(TAGS_PER_POST_MAX * 2),
+  /** The collections the post is in. */
+  collectionIds: z.array(z.uuid()).max(COLLECTIONS_MAX),
+  /**
+   * Sends the post as an e-mail to the fans once it is live (I-8). Taking it
+   * back is possible until the e-mail goes out; a sent one stays sent.
+   */
+  email: z.boolean(),
 });
 
 /** Access and price for several posts at once (V-6). */
@@ -825,20 +983,6 @@ export const bulkBody = z.object({
   priceKind: z.enum(PRICE_KINDS),
   prices: salePrices,
 });
-
-/** The creator's paid tiers and whether there is a follower tier. */
-export interface PostOffers {
-  readonly paidTierIds: readonly string[];
-  readonly freeTier: boolean;
-}
-
-export async function postOffersOf(tenant: TenantModels): Promise<PostOffers> {
-  const tiers = await tenant.tier.findMany({ select: { id: true, kind: true } });
-  return {
-    paidTierIds: tiers.filter((tier) => tier.kind === 'paid').map((tier) => tier.id),
-    freeTier: tiers.some((tier) => tier.kind === 'free'),
-  };
-}
 
 export interface CheckedAccess {
   readonly choice: PostAccessChoice;
@@ -859,6 +1003,9 @@ export interface CheckedPost extends CheckedAccess {
   readonly publishAt: Date | null;
   readonly visibility: PostVisibility;
   readonly glass: GlassSettings | null;
+  readonly tags: readonly string[];
+  readonly collectionIds: readonly string[];
+  readonly email: boolean;
 }
 
 export interface SaleContext extends PostOffers {
@@ -946,6 +1093,14 @@ export function checkPost(
     throw unprocessable('publish_at_not_allowed', 'Only a scheduled post has a time');
   }
 
+  const tags = body.tags.map(normalizeTag);
+  if (tags.includes('')) throw unprocessable('tags_invalid', 'A keyword is empty');
+  const tagProblem = tagsProblem(tags);
+  if (tagProblem !== null) throw unprocessable(`tags_${tagProblem}`, 'The keywords are not valid');
+  if (new Set(body.collectionIds).size !== body.collectionIds.length) {
+    throw unprocessable('collections_repeated', 'Each collection once');
+  }
+
   return {
     kind,
     title,
@@ -958,6 +1113,9 @@ export function checkPost(
     publishAt,
     visibility: body.visibility,
     glass: body.glass === null ? null : checkGlass(body.glass),
+    tags,
+    collectionIds: body.collectionIds,
+    email: body.email,
     ...checkAccess(body, context, publishAt ?? now),
   };
 }
@@ -993,77 +1151,3 @@ export function timesOf(
       return { publishAt: null, publishedAt: went ?? now };
   }
 }
-
-// ── Access (CLAUDE.md, rule 1) ─────────────────────────────────────────
-
-/**
- * Who may read posts. Until publishing exists (section 11) every page is a
- * draft, which only its team sees (S-1): outside the team's preview no rule
- * opens a post yet. In the preview, a live post is open to whom its rules
- * in force say; drafts and posts not yet due are for the team only.
- */
-export const postBatchResolvers: BatchResolvers = {
-  async post(tenant, ids, { now, preview }) {
-    const [posts, offers] = await Promise.all([
-      tenant.post.findMany({
-        where: { id: { in: [...ids] } },
-        select: { id: true, status: true, publishAt: true, visibility: true },
-      }),
-      postOffersOf(tenant),
-    ]);
-    const rules = await loadPostRules(
-      tenant,
-      posts.map((post) => post.id),
-    );
-    return new Map(
-      posts.map((post) => [
-        post.id,
-        {
-          rules:
-            preview && isLive(post, now)
-              ? rulesInForce(rules.get(post.id) ?? [], offers.paidTierIds, now)
-              : [],
-          // The preview shows the page as it will be once public.
-          card: cardRules(post, preview, now),
-        },
-      ]),
-    );
-  },
-};
-
-export const postResolvers: ResourceResolvers = {
-  async post(tenant, id, context) {
-    const resolve = postBatchResolvers.post;
-    if (resolve === undefined) return null;
-    return (await resolve(tenant, [id], context)).get(id) ?? null;
-  },
-};
-
-/**
- * The uploads of a post are seen through the post. What its card shows (the
- * open uploads, and the blurred preview of a locked picture in the strength
- * of the glass when the glass shows locked files) is seen by whoever may see
- * the card; every other version only by readers of the post.
- */
-export const postMediaHolders: MediaHolders = async (tenant, mediaId, variant) => {
-  const [links, page] = await Promise.all([
-    tenant.postMedia.findMany({
-      where: { mediaId },
-      select: {
-        postId: true,
-        locked: true,
-        post: { select: { visibility: true, ...GLASS_SELECT } },
-      },
-    }),
-    tenant.page.findUnique({ where: { creatorId: tenant.creatorId }, select: GLASS_SELECT }),
-  ]);
-  const pageGlass = page === null ? DEFAULT_GLASS : glassOfPage(page);
-  return links.map((link) => {
-    const glass = glassView(
-      link.post.visibility,
-      effectiveGlass(pageGlass, glassOfPost(link.post)),
-    );
-    const onCard = link.locked ? glass.lockedMedia && variant === glass.blur : glass.openMedia;
-    return { type: 'post' as const, id: link.postId, part: onCard ? 'card' : 'whole' };
-  });
-};

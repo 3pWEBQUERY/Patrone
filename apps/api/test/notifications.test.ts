@@ -1,0 +1,521 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Queue } from 'bullmq';
+import { Redis } from 'ioredis';
+import pg from 'pg';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
+import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { POST_MAIL_QUEUE, postMailJobId } from '@aera/email/jobs';
+import { signUnsubscribe } from '@aera/email/unsubscribe';
+import { createQueuePostMailJobs } from '../src/post-mail-jobs.js';
+import {
+  createTestApp,
+  recordingPostMailJobs,
+  type RecordingPostMailJobs,
+  type TestApp,
+} from './helpers.js';
+import { as, signIn, type Identity } from './sign-in.js';
+
+/**
+ * The e-mail of a post (I-8) and the fans' choices (F-6) through the API:
+ * the switch on a post, the job for the time it goes live, the link that
+ * ends these e-mails without signing in, and the choices of a signed-in fan.
+ * Who gets which e-mail is decided in the worker (apps/worker/test).
+ */
+
+let testDb: TestDatabase;
+let client: PrismaClient;
+let db: Database;
+let test: TestApp;
+let postMails: RecordingPostMailJobs;
+let failing = false;
+const logLines: string[] = [];
+const clock = new Date();
+
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+
+beforeAll(async () => {
+  testDb = await createTestDatabase();
+  client = createPrismaClient(testDb.url, { maxConnections: 4 });
+  db = databaseFromClient(client);
+  const recording = recordingPostMailJobs();
+  postMails = {
+    ...recording,
+    schedule: async (mailing, at) => {
+      if (failing) throw new Error('Redis is gone');
+      await recording.schedule(mailing, at);
+    },
+  };
+  test = await createTestApp(
+    { rateLimitPerMinute: 5000, logLevel: 'warn' },
+    {
+      db,
+      pool: new pg.Pool({ connectionString: testDb.url, max: 2 }),
+      now: () => clock,
+      postMails,
+      logStream: { write: (line: string) => void logLines.push(line) },
+    },
+  );
+  await test.app.ready();
+});
+
+afterAll(async () => {
+  await test.close();
+  await client.$disconnect();
+  await testDb.drop();
+});
+
+let counter = 0;
+const unique = (prefix: string) =>
+  `${prefix}-${(counter++).toString(36)}-${Date.now().toString(36)}`;
+let people = 0;
+const nextAddress = () => {
+  people += 1;
+  return `198.41.${Math.floor(people / 250)}.${(people % 250) + 1}`;
+};
+
+/** A creator through the onboarding; «Etwas anderes» puts the posts on the page. */
+async function creator(): Promise<{ who: Identity; creatorId: string; address: string }> {
+  const who = await signIn(test, `${unique('post-mail')}@example.test`, {
+    remoteAddress: nextAddress(),
+  });
+  const address = unique('mail');
+  const put = async (path: string, payload: object) => {
+    const response = await test.app.inject(
+      as(who, { method: 'PUT', url: `/v1/onboarding/${path}`, payload }),
+    );
+    if (response.statusCode !== 200) {
+      throw new Error(`${path} answered ${response.statusCode}: ${response.body}`);
+    }
+    return response.json<{ creator: { id: string } }>();
+  };
+  const opened = await put('name', {
+    name: 'Mara Lindqvist',
+    address,
+    birthDate: { day: '2', month: '4', year: '1990' },
+    measurementConsent: false,
+    patreonMovePlanned: false,
+  });
+  await put('types', { types: ['other'] });
+  await put('areas', { on: [], off: [] });
+  await put('look', { accentColor: '#2c46b8', avatarId: null, coverId: null });
+  await put('offer', { kind: 'none', continue: true });
+  return { who, creatorId: opened.creator.id, address };
+}
+
+/** A signed-in fan with a membership at these creators. */
+async function fanOf(...creatorIds: string[]): Promise<Identity & { userId: string }> {
+  const email = `${unique('fan')}@example.test`;
+  const who = await signIn(test, email, { remoteAddress: nextAddress() });
+  const user = await client.user.findUniqueOrThrow({ where: { email } });
+  for (const creatorId of creatorIds) {
+    await client.entitlement.create({
+      data: {
+        userId: user.id,
+        creatorId,
+        resourceType: 'tier',
+        resourceId: randomUUID(),
+        sourceType: 'manual',
+        startsAt: new Date(clock.getTime() - HOUR),
+      },
+    });
+  }
+  return { ...who, userId: user.id };
+}
+
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+function send(who: Identity | null, method: Method, url: string, payload?: object) {
+  const request = { method, url, ...(payload ? { payload } : {}) };
+  return test.app.inject(who === null ? request : as(who, request));
+}
+
+async function ok<T>(who: Identity | null, method: Method, url: string, payload?: object) {
+  const response = await send(who, method, url, payload);
+  expect(response.statusCode, response.body).toBeLessThan(300);
+  return response.json<T>();
+}
+
+const publicAccess = { audience: 'public', tierIds: [], single: false, later: null };
+
+function post(overrides: Record<string, unknown> = {}) {
+  return {
+    kind: 'text',
+    title: 'Neue Demo',
+    body: { free: 'Heute im Studio.', locked: '' },
+    media: [],
+    pollOptions: [],
+    linkUrl: null,
+    access: publicAccess,
+    priceKind: 'fixed',
+    prices: [],
+    status: 'published',
+    publishAt: null,
+    visibility: 'glass',
+    glass: null,
+    tags: [],
+    collectionIds: [],
+    email: true,
+    ...overrides,
+  };
+}
+
+interface Email {
+  state: 'pending' | 'sending' | 'sent';
+  sentAt: string | null;
+  recipients: number | null;
+}
+
+interface Editor {
+  posts: { posts: { id: string; email: Email | null }[] };
+}
+
+const emailOf = (editor: Editor, postId: string) =>
+  editor.posts.posts.find((one) => one.id === postId)?.email;
+
+async function mailingOf(creatorId: string, postId: string) {
+  return db.forCreator(creatorId).postMailing.findUnique({
+    where: { postId },
+    select: { id: true, state: true },
+  });
+}
+
+describe('the e-mail of a post', () => {
+  it('waits for a published post at once, and for a scheduled one at its time', async () => {
+    const { who, creatorId } = await creator();
+    const base = `/v1/creators/${creatorId}/posts`;
+    const now = await ok<{ id: string; page: Editor }>(who, 'POST', base, post());
+    expect(emailOf(now.page, now.id)).toEqual({ state: 'pending', sentAt: null, recipients: null });
+    const mailing = await mailingOf(creatorId, now.id);
+    expect(postMails.scheduled.at(-1)).toEqual({ creatorId, mailingId: mailing?.id, at: clock });
+
+    const at = new Date(clock.getTime() + 2 * HOUR);
+    const later = await ok<{ id: string; page: Editor }>(
+      who,
+      'POST',
+      base,
+      post({ status: 'scheduled', publishAt: at.toISOString() }),
+    );
+    const laterMailing = await mailingOf(creatorId, later.id);
+    expect(postMails.scheduled.at(-1)).toEqual({ creatorId, mailingId: laterMailing?.id, at });
+
+    // Another time adds a job for it; the job for the earlier time finds the post not live.
+    const moved = new Date(at.getTime() + HOUR);
+    await ok(
+      who,
+      'PUT',
+      `${base}/${later.id}`,
+      post({ status: 'scheduled', publishAt: moved.toISOString() }),
+    );
+    expect(postMails.scheduled.at(-1)).toEqual({
+      creatorId,
+      mailingId: laterMailing?.id,
+      at: moved,
+    });
+  });
+
+  it('keeps a draft waiting and sends it once the draft is published', async () => {
+    const { who, creatorId } = await creator();
+    const base = `/v1/creators/${creatorId}/posts`;
+    const before = postMails.scheduled.length;
+    const draft = await ok<{ id: string; page: Editor }>(
+      who,
+      'POST',
+      base,
+      post({ status: 'draft' }),
+    );
+    expect(emailOf(draft.page, draft.id)?.state).toBe('pending');
+    expect(postMails.scheduled).toHaveLength(before);
+    await ok(who, 'PUT', `${base}/${draft.id}`, post());
+    expect(postMails.scheduled).toHaveLength(before + 1);
+    expect(postMails.scheduled.at(-1)?.mailingId).toBe((await mailingOf(creatorId, draft.id))?.id);
+  });
+
+  it('is taken back until it goes out, and a sent one stays sent', async () => {
+    const { who, creatorId } = await creator();
+    const base = `/v1/creators/${creatorId}/posts`;
+    const plain = await ok<{ id: string; page: Editor }>(
+      who,
+      'POST',
+      base,
+      post({ email: false, status: 'draft' }),
+    );
+    expect(emailOf(plain.page, plain.id)).toBeNull();
+    expect(await mailingOf(creatorId, plain.id)).toBeNull();
+
+    const created = await ok<{ id: string }>(who, 'POST', base, post({ status: 'draft' }));
+    const off = await ok<Editor>(who, 'PUT', `${base}/${created.id}`, post({ email: false }));
+    expect(emailOf(off, created.id)).toBeNull();
+    expect(await mailingOf(creatorId, created.id)).toBeNull();
+
+    await ok(who, 'PUT', `${base}/${created.id}`, post());
+    const sentAt = new Date(clock.getTime() + MINUTE);
+    await db.forCreator(creatorId).postMailing.update({
+      where: { postId: created.id },
+      data: { state: 'sent', startedAt: clock, sentAt, recipients: 12 },
+    });
+    const before = postMails.scheduled.length;
+    const kept = await ok<Editor>(who, 'PUT', `${base}/${created.id}`, post({ email: false }));
+    expect(emailOf(kept, created.id)).toEqual({
+      state: 'sent',
+      sentAt: sentAt.toISOString(),
+      recipients: 12,
+    });
+    // Saving the post again sends nothing again.
+    await ok(who, 'PUT', `${base}/${created.id}`, post());
+    expect(postMails.scheduled).toHaveLength(before);
+  });
+
+  it('waits again when a deleted post comes back', async () => {
+    const { who, creatorId } = await creator();
+    const base = `/v1/creators/${creatorId}/posts`;
+    const created = await ok<{ id: string }>(who, 'POST', base, post());
+    await ok(who, 'DELETE', `${base}/${created.id}`);
+    const before = postMails.scheduled.length;
+    await ok(who, 'POST', `${base}/${created.id}/restore`);
+    expect(postMails.scheduled).toHaveLength(before + 1);
+    expect(postMails.scheduled.at(-1)?.mailingId).toBe(
+      (await mailingOf(creatorId, created.id))?.id,
+    );
+  });
+
+  it('saves the post when the queue is down and leaves the e-mail to the sweep', async () => {
+    const { who, creatorId } = await creator();
+    failing = true;
+    try {
+      const created = await ok<{ id: string; page: Editor }>(
+        who,
+        'POST',
+        `/v1/creators/${creatorId}/posts`,
+        post(),
+      );
+      expect(emailOf(created.page, created.id)?.state).toBe('pending');
+      expect(logLines.join('\n')).toContain('post e-mail left for the sweep');
+    } finally {
+      failing = false;
+    }
+  });
+});
+
+describe('the link that ends the e-mails of a creator', () => {
+  async function linked() {
+    const { creatorId, address } = await creator();
+    const fan = await fanOf(creatorId);
+    const t = signUnsubscribe(test.config.emailLinkKey, {
+      userId: fan.userId,
+      creatorId,
+      kind: 'new_post',
+    });
+    return { creatorId, address, fan, t, query: `?t=${encodeURIComponent(t)}` };
+  }
+
+  const prefOf = (userId: string, creatorId: string) =>
+    db.forCreator(creatorId).notificationPref.findUnique({
+      where: { userId_creatorId_kind: { userId, creatorId, kind: 'new_post' } },
+      select: { email: true },
+    });
+
+  it('leads a browser to the page that asks first', async () => {
+    const { t, query } = await linked();
+    const response = await send(null, 'GET', `/v1/notifications/unsubscribe${query}`);
+    expect(response.statusCode).toBe(303);
+    const location = new URL(response.headers.location ?? '');
+    expect(location.origin).toBe(new URL(test.config.webOrigin).origin);
+    expect(location.pathname).toBe('/abmelden');
+    expect(location.search).toBe('');
+    expect(new URLSearchParams(location.hash.slice(1)).get('token')).toBe(t);
+    expect(response.headers['referrer-policy']).toBe('no-referrer');
+  });
+
+  it('ends the e-mails with one click of a mail program, without signing in', async () => {
+    const { creatorId, address, fan, query } = await linked();
+    const response = await test.app.inject({
+      method: 'POST',
+      url: `/v1/notifications/unsubscribe${query}`,
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      payload: 'List-Unsubscribe=One-Click',
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json()).toEqual({
+      pageName: 'Mara Lindqvist',
+      pageHost: `${address}.${test.config.domain}`,
+      kind: 'new_post',
+      email: false,
+    });
+    expect(await prefOf(fan.userId, creatorId)).toEqual({ email: false });
+
+    // A multipart form, as RFC 8058 allows, works alike.
+    const multipart = await test.app.inject({
+      method: 'POST',
+      url: `/v1/notifications/unsubscribe${query}`,
+      headers: { 'content-type': 'multipart/form-data; boundary=x' },
+      payload:
+        '--x\r\nContent-Disposition: form-data; name="List-Unsubscribe"\r\n\r\nOne-Click\r\n--x--',
+    });
+    expect(multipart.statusCode, multipart.body).toBe(200);
+  });
+
+  it('shows the choice on the page and takes it back with «Rückgängig»', async () => {
+    const { creatorId, fan, query } = await linked();
+    expect(await ok(null, 'GET', `/v1/notifications/link${query}`)).toMatchObject({
+      pageName: 'Mara Lindqvist',
+      email: true,
+    });
+    expect(await ok(null, 'PUT', `/v1/notifications/link${query}`, { email: false })).toMatchObject(
+      { email: false },
+    );
+    expect(await ok(null, 'GET', `/v1/notifications/link${query}`)).toMatchObject({
+      email: false,
+    });
+    expect(await ok(null, 'PUT', `/v1/notifications/link${query}`, { email: true })).toMatchObject({
+      email: true,
+    });
+    expect(await prefOf(fan.userId, creatorId)).toEqual({ email: true });
+  });
+
+  it('finds nothing behind a link that is not one', async () => {
+    const { creatorId, fan, t } = await linked();
+    const target = { userId: fan.userId, creatorId, kind: 'new_post' } as const;
+    const tokens = [
+      signUnsubscribe(randomBytes(32), target),
+      `${t.slice(0, -2)}${t.endsWith('AA') ? 'BB' : 'AA'}`,
+      signUnsubscribe(test.config.emailLinkKey, { ...target, userId: randomUUID() }),
+      signUnsubscribe(test.config.emailLinkKey, { ...target, creatorId: randomUUID() }),
+      'kaputt',
+    ];
+    for (const token of tokens) {
+      const query = `?t=${encodeURIComponent(token)}`;
+      for (const [method, url, payload] of [
+        ['GET', `/v1/notifications/link${query}`, undefined],
+        ['PUT', `/v1/notifications/link${query}`, { email: false }],
+        ['POST', `/v1/notifications/unsubscribe${query}`, undefined],
+      ] as const) {
+        const response = await send(null, method, url, payload);
+        expect(response.statusCode, `${method} ${token}`).toBe(404);
+      }
+    }
+    expect(await prefOf(fan.userId, creatorId)).toBeNull();
+  });
+
+  it('refuses a post from another site', async () => {
+    const { query } = await linked();
+    const response = await test.app.inject({
+      method: 'PUT',
+      url: `/v1/notifications/link${query}`,
+      headers: { origin: 'https://fremd.example' },
+      payload: { email: false },
+    });
+    expect(response.statusCode).toBe(403);
+  });
+});
+
+describe('the choices of a signed-in fan', () => {
+  interface Choices {
+    creators: {
+      creatorId: string;
+      pageName: string;
+      pageHost: string;
+      newPost: { email: boolean };
+    }[];
+  }
+
+  it('lists the creators the fan is a fan of, and changes one kind for one', async () => {
+    const first = await creator();
+    const second = await creator();
+    const other = await creator();
+    const fan = await fanOf(first.creatorId, second.creatorId);
+    const listed = await ok<Choices>(fan, 'GET', '/v1/me/notifications');
+    expect(listed.creators.map((one) => one.creatorId).sort()).toEqual(
+      [first.creatorId, second.creatorId].sort(),
+    );
+    expect(listed.creators.every((one) => one.newPost.email)).toBe(true);
+    expect(listed.creators.find((one) => one.creatorId === first.creatorId)?.pageHost).toBe(
+      `${first.address}.${test.config.domain}`,
+    );
+
+    const changed = await ok<Choices>(fan, 'PUT', `/v1/me/notifications/${first.creatorId}`, {
+      kind: 'new_post',
+      email: false,
+    });
+    expect(changed.creators.find((one) => one.creatorId === first.creatorId)?.newPost.email).toBe(
+      false,
+    );
+    expect(changed.creators.find((one) => one.creatorId === second.creatorId)?.newPost.email).toBe(
+      true,
+    );
+
+    // A creator the fan is no fan of is not there.
+    for (const creatorId of [other.creatorId, randomUUID(), 'kaputt']) {
+      const response = await send(fan, 'PUT', `/v1/me/notifications/${creatorId}`, {
+        kind: 'new_post',
+        email: false,
+      });
+      expect(response.statusCode).toBe(404);
+    }
+  });
+
+  it('is for signed-in fans only', async () => {
+    expect((await send(null, 'GET', '/v1/me/notifications')).statusCode).toBe(401);
+  });
+
+  it('lists nothing for someone who is no fan', async () => {
+    const { who } = await creator();
+    expect(await ok<Choices>(who, 'GET', '/v1/me/notifications')).toEqual({ creators: [] });
+  });
+});
+
+describe('the queue of post e-mails', () => {
+  it('puts one job per mailing and time, delayed until the post goes live', async () => {
+    const prefix = `aera-test-${randomUUID()}`;
+    const connection = new Redis(test.config.redisUrl, { maxRetriesPerRequest: null });
+    const at = new Date('2026-12-11T12:00:00.000Z');
+    const jobs = createQueuePostMailJobs(connection, { prefix }, () => at);
+    const queue = new Queue(POST_MAIL_QUEUE, { connection, prefix });
+    try {
+      const mailing = { creatorId: randomUUID(), mailingId: randomUUID() };
+      const later = new Date(at.getTime() + HOUR);
+      await jobs.schedule(mailing, later);
+      await jobs.schedule(mailing, later);
+      await jobs.schedule(mailing, new Date(at.getTime() - HOUR));
+      expect((await queue.getJobs(['delayed'])).map((job) => job.id)).toEqual([
+        postMailJobId(mailing.mailingId, later),
+      ]);
+      const delayed = await queue.getJob(postMailJobId(mailing.mailingId, later));
+      expect(delayed?.data).toEqual({ kind: 'send', ...mailing });
+      expect(delayed?.opts.delay).toBe(HOUR);
+      expect(delayed?.opts.attempts).toBe(5);
+      expect(await queue.getJobs(['waiting'])).toHaveLength(1);
+      await expect(jobs.schedule({ ...mailing, creatorId: 'kaputt' }, at)).rejects.toThrow();
+    } finally {
+      await jobs.close();
+      await queue.obliterate({ force: true });
+      await queue.close();
+      await connection.quit();
+    }
+  });
+
+  it('takes the clock of the machine where none is given', async () => {
+    const prefix = `aera-test-${randomUUID()}`;
+    const connection = new Redis(test.config.redisUrl, { maxRetriesPerRequest: null });
+    const jobs = createQueuePostMailJobs(connection, { prefix });
+    const queue = new Queue(POST_MAIL_QUEUE, { connection, prefix });
+    try {
+      const mailing = { creatorId: randomUUID(), mailingId: randomUUID() };
+      const past = new Date(Date.now() - HOUR);
+      await jobs.schedule(mailing, past);
+      const job = await queue.getJob(postMailJobId(mailing.mailingId, past));
+      expect(job?.opts.delay).toBe(0);
+      const soon = new Date(Date.now() + HOUR);
+      await jobs.schedule(mailing, soon);
+      const delayed = await queue.getJob(postMailJobId(mailing.mailingId, soon));
+      expect(delayed?.opts.delay).toBeGreaterThan(HOUR - 60_000);
+      expect(delayed?.opts.delay).toBeLessThanOrEqual(HOUR);
+    } finally {
+      await jobs.close();
+      await queue.obliterate({ force: true });
+      await queue.close();
+      await connection.quit();
+    }
+  });
+});

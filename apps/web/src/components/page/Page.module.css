@@ -495,6 +495,8 @@
   gap: 12px;
 }
 .post {
+  /* A link to #beitrag-… keeps the card clear of the top edge. */
+  scroll-margin-top: 24px;
   padding: 20px 22px;
   border: 1px solid var(--line);
   border-radius: 3px 18px 3px 3px;
@@ -621,6 +623,133 @@
   width: 15px;
   height: 15px;
 }
+/* Finding posts (I-5): search, collections and the keyword chosen. */
+.postFilters {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.searchField {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.searchInput {
+  width: 100%;
+  height: 44px;
+  padding: 0 40px 0 14px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 16px;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.searchInput::placeholder {
+  color: var(--placeholder);
+}
+/* The clear button only shows once something is typed. */
+.searchInput:placeholder-shown {
+  padding-right: 14px;
+}
+.searchInput:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px #24233324;
+}
+/* The browser's own clear button would stand beside ours. */
+.searchInput::-webkit-search-cancel-button {
+  display: none;
+}
+.searchClear {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.searchClear:hover {
+  color: var(--ink);
+}
+.searchClear:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 0;
+}
+.collectionLede {
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: var(--body-2);
+}
+.tagFilter {
+  display: flex;
+}
+.found {
+  margin-bottom: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.postTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.tagChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--field);
+  border-radius: 20px;
+  background: #fff;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    color 0.2s,
+    border-color 0.2s;
+}
+.tagChip:hover {
+  border-color: var(--ink);
+}
+.tagChip[data-active] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.tagChip:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.tagChip svg {
+  width: 12px;
+  height: 12px;
+}
+.postTagLine {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .more {
   display: flex;
   justify-content: center;

@@ -11,13 +11,12 @@ import {
   type TenantModels,
 } from '@aera/db';
 import { tipSetAmounts, tipSetOf, TIP_SETS, trashCutoff } from '@aera/domain';
-import { viewerFor } from '../access/access-control.js';
+import { postOffersOf, viewerFor } from '@aera/access';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 import type { MediaJobs } from '../media-jobs.js';
 import { checkProduct, checkTier, productBody, tierBody } from '../offers.js';
 import { editorOf, editorView, notFound, showSection } from '../page-view.js';
-import { postOffersOf } from '../posts.js';
 
 /**
  * Tiers, products and the main currency in «Mein Bereich» (PRD E-1, E-2,

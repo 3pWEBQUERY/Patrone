@@ -1,0 +1,41 @@
+/**
+ * Which e-mails a fan gets from a creator (PRD I-8), as the API describes
+ * them (apps/api/src/routes/notifications.ts).
+ */
+
+/** The kinds of e-mail a fan can turn off; section 10 has new posts. */
+export type NotificationKind = 'new_post';
+
+/** GET /v1/notifications/link: the creator and the choice an e-mail's link is about. */
+export interface NotificationLinkView {
+  readonly pageName: string;
+  readonly pageHost: string;
+  readonly kind: NotificationKind;
+  readonly email: boolean;
+}
+
+/** One creator in GET /v1/me/notifications. */
+export interface CreatorChoice {
+  readonly creatorId: string;
+  readonly pageName: string;
+  readonly pageHost: string;
+  readonly newPost: { readonly email: boolean };
+}
+
+export interface NotificationChoicesView {
+  readonly creators: readonly CreatorChoice[];
+}
+
+/** Where a signed-in fan chooses the e-mails of every creator. */
+export const NOTIFICATIONS_PATH = '/konto/benachrichtigungen';
+
+/** The page the link «Keine E-Mails mehr» of a post e-mail leads to. */
+export const UNSUBSCRIBE_PATH = '/abmelden';
+
+export function linkPath(token: string): string {
+  return `/v1/notifications/link?${new URLSearchParams({ t: token }).toString()}`;
+}
+
+export function choicePath(creatorId: string): string {
+  return `/v1/me/notifications/${encodeURIComponent(creatorId)}`;
+}

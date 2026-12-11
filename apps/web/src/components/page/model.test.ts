@@ -31,6 +31,7 @@ const editor: PageEditorView = {
   tiers: [],
   products: [],
   posts: { posts: [], next: null },
+  collections: [],
   glass: {
     strength: 2,
     showTitle: true,

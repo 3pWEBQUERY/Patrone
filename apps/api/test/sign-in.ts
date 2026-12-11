@@ -27,7 +27,7 @@ export function cookieNames(test: TestApp): { session: string; link: string } {
 }
 
 /** The token of a sign-in e-mail, read from the link as the web page reads it. */
-export function tokenOf(job: EmailJob): string {
+export function tokenOf(job: Extract<EmailJob, { url: string }>): string {
   const token = new URLSearchParams(new URL(job.url).hash.slice(1)).get('token');
   if (token === null) throw new Error(`no token in ${job.url}`);
   return token;

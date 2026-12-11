@@ -1,0 +1,29 @@
+.cards {
+  margin-top: 20px;
+}
+
+.list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list li:last-child > label {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.empty {
+  margin-top: 14px;
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.error {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 550;
+  color: var(--bad);
+}

@@ -1,8 +1,9 @@
 'use client';
 
-import { Badge, Button, EmptyState, Icon, TextButton } from '@aera/ui';
+import { SEARCH_MAX_LENGTH, tagKey } from '@aera/domain';
+import { Badge, Button, ChipGroup, EmptyState, Icon, Spinner, TextButton } from '@aera/ui';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import {
@@ -10,6 +11,7 @@ import {
   mediaSource,
   paragraphsOf,
   sectionAnchor,
+  type CollectionFanView,
   type FanPostsView,
   type LockedPreview,
   type PostEditView,
@@ -25,13 +27,18 @@ import {
   GLASS_WIDTHS,
   glassLines,
   glassTiles,
+  filtering,
   imageSources,
+  NO_POST_FILTER,
   PAYWALL_CLASS,
   pollShares,
+  postAnchor,
   postDate,
+  postsPath,
   showsGlass,
   unlockOffer,
   type AccessLabel,
+  type PostFilter,
 } from './posts';
 import styles from './Page.module.css';
 
@@ -135,6 +142,8 @@ export interface EditorPostsProps {
   onMore: () => void;
   /** «Milchglas einstellen» (M-7). */
   onGlass: () => void;
+  /** «Sammlungen» (I-5). */
+  onCollections: () => void;
 }
 
 /** The section «Beiträge» in edit mode: every post, drafts included, newest first. */
@@ -151,10 +160,12 @@ export function EditorPosts({
   onBulk,
   onMore,
   onGlass,
+  onCollections,
 }: EditorPostsProps) {
   const t = useTranslations('posts');
   const pageT = useTranslations('page');
   const glassT = useTranslations('glass');
+  const collectionsT = useTranslations('collections');
   if (posts.posts.length === 0) {
     return (
       <EmptyState
@@ -177,6 +188,9 @@ export function EditorPosts({
         <div className={styles.postTools}>
           <TextButton data-glass="open" onClick={onGlass}>
             {glassT('open')}
+          </TextButton>
+          <TextButton data-collections="open" onClick={onCollections}>
+            {collectionsT('open')}
           </TextButton>
           <TextButton data-selecting="on" onClick={() => onSelecting(true)}>
             {t('select')}
@@ -289,6 +303,9 @@ function EditorPostCard({
         )}
         <span>{day(postDate(post), post.status === 'scheduled')}</span>
       </p>
+      {post.tags.length > 0 && (
+        <p className={styles.postTagLine}>{post.tags.map((tag) => t('tag', { tag })).join(' ')}</p>
+      )}
       <PostText text={open ? [free, locked].filter((part) => part !== '').join('\n\n') : free} />
       {!open && locked !== '' && (
         <>
@@ -344,9 +361,14 @@ export interface FanPostsSource {
   readonly csrfToken?: string;
 }
 
-/** The section «Beiträge» for fans: published posts, newest first, more on request. */
+/**
+ * The section «Beiträge» for fans: published posts, newest first, more on
+ * request, found by words, a collection or a keyword (I-5). The API decides
+ * what a search finds: only what this fan may see of a post.
+ */
 export function FanPosts({
   initial,
+  collections,
   source,
   currency,
   main,
@@ -354,6 +376,8 @@ export function FanPosts({
   membership,
 }: {
   initial: FanPostsView;
+  /** Collections with a live post, to narrow the posts to. */
+  collections: readonly CollectionFanView[];
   source: FanPostsSource;
   currency: string;
   main: string;
@@ -363,21 +387,61 @@ export function FanPosts({
 }) {
   const t = useTranslations('posts');
   const general = useGeneralError();
+  const searchId = useId();
   const [posts, setPosts] = useState(initial.posts);
   const [next, setNext] = useState(initial.next);
+  const [filter, setFilter] = useState<PostFilter>(NO_POST_FILTER);
+  const [typed, setTyped] = useState('');
   const [loading, setLoading] = useState(false);
+  const [searching, setSearching] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  /** Only the answer to the latest question counts; earlier ones may arrive later. */
+  const asked = useRef(0);
+  const tagChipRef = useRef<HTMLButtonElement>(null);
+  const focusTag = useRef(false);
+
+  useEffect(() => {
+    if (!focusTag.current || tagChipRef.current === null) return;
+    focusTag.current = false;
+    tagChipRef.current.focus();
+  });
+
+  async function find(wanted: PostFilter) {
+    const ticket = ++asked.current;
+    setFilter(wanted);
+    setSearching(true);
+    setProblem(null);
+    const result = await callApi<FanPostsView>(
+      postsPath(source.address, {
+        filter: wanted,
+        ...(source.as === undefined ? {} : { as: source.as }),
+      }),
+    );
+    if (ticket !== asked.current) return;
+    setSearching(false);
+    if (!result.ok) {
+      setProblem(general(result.code));
+      return;
+    }
+    setPosts(result.data.posts);
+    setNext(result.data.next);
+  }
 
   async function more() {
     if (next === null || loading) return;
+    const ticket = asked.current;
     setLoading(true);
     setProblem(null);
-    const query = new URLSearchParams({ cursor: next });
-    if (source.as !== undefined) query.set('as', source.as);
     const result = await callApi<FanPostsView>(
-      `/v1/pages/${encodeURIComponent(source.address)}/posts?${query.toString()}`,
+      postsPath(source.address, {
+        filter,
+        cursor: next,
+        ...(source.as === undefined ? {} : { as: source.as }),
+      }),
     );
     setLoading(false);
+    // Another search started meanwhile: its answer replaces the list.
+    if (ticket !== asked.current) return;
     if (!result.ok) {
       setProblem(general(result.code));
       return;
@@ -389,31 +453,148 @@ export function FanPosts({
     setNext(result.data.next);
   }
 
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (typed.trim() === filter.q.trim()) return;
+    void find({ ...filter, q: typed });
+  }
+
+  function showTag(tag: string) {
+    if (filter.tag !== null && tagKey(filter.tag) === tagKey(tag)) return;
+    focusTag.current = true;
+    void find({ ...filter, tag });
+  }
+
+  function reset() {
+    setTyped('');
+    void find(NO_POST_FILTER);
+    document.getElementById(searchId)?.focus();
+  }
+
   const replace = (post: PostFanView) =>
     setPosts((current) => current.map((entry) => (entry.id === post.id ? post : entry)));
 
+  const active = filtering(filter);
+  const chosen = collections.find((collection) => collection.id === filter.collection) ?? null;
+  const found =
+    next === null ? t('found', { count: posts.length }) : t('foundMore', { count: posts.length });
+
   return (
     <>
-      <div className={styles.posts}>
-        {posts.map((post) => (
-          <FanPostCard
-            key={post.id}
-            post={post}
-            source={source}
-            currency={currency}
-            main={main}
-            tierNames={tierNames}
-            membership={membership}
-            onVoted={replace}
+      <div className={styles.postFilters}>
+        <form role="search" className={styles.search} onSubmit={search}>
+          <label htmlFor={searchId} className="sr-only">
+            {t('searchLabel')}
+          </label>
+          <span className={styles.searchField}>
+            <input
+              id={searchId}
+              type="search"
+              className={styles.searchInput}
+              placeholder={t('searchPlaceholder')}
+              maxLength={SEARCH_MAX_LENGTH}
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+            />
+            {typed !== '' && (
+              <button
+                type="button"
+                className={styles.searchClear}
+                aria-label={t('clearSearch')}
+                onClick={() => {
+                  setTyped('');
+                  document.getElementById(searchId)?.focus();
+                  if (filter.q !== '') void find({ ...filter, q: '' });
+                }}
+              >
+                <Icon name="cross" />
+              </button>
+            )}
+          </span>
+          <Button type="submit" variant="line" size="small">
+            {t('search')}
+          </Button>
+        </form>
+        {collections.length > 0 && (
+          <ChipGroup
+            legend={t('collectionsLabel')}
+            hideLegend
+            options={[
+              { value: '', label: t('allPosts') },
+              ...collections.map((collection) => ({
+                value: collection.id,
+                label: collection.title,
+              })),
+            ]}
+            value={filter.collection ?? ''}
+            onChange={(value) => void find({ ...filter, collection: value === '' ? null : value })}
           />
-        ))}
+        )}
+        {chosen !== null && chosen.description !== '' && (
+          <p className={styles.collectionLede}>{chosen.description}</p>
+        )}
+        {filter.tag !== null && (
+          <p className={styles.tagFilter}>
+            <button
+              ref={tagChipRef}
+              type="button"
+              className={styles.tagChip}
+              data-active="true"
+              aria-label={t('tagRemove', { tag: filter.tag })}
+              onClick={() => void find({ ...filter, tag: null })}
+            >
+              {t('tag', { tag: filter.tag })}
+              <Icon name="cross" />
+            </button>
+          </p>
+        )}
       </div>
+      <p className={active ? styles.found : 'sr-only'} role="status">
+        {searching ? (
+          <>
+            <Spinner /> {t('searching')}
+          </>
+        ) : active && posts.length > 0 ? (
+          found
+        ) : (
+          ''
+        )}
+      </p>
+      {active && !searching && posts.length === 0 && problem === null ? (
+        <EmptyState
+          title={t('noneFound')}
+          action={
+            <Button variant="line" size="small" onClick={reset}>
+              {t('resetFilters')}
+            </Button>
+          }
+        >
+          {t('noneFoundText')}
+        </EmptyState>
+      ) : (
+        <div className={styles.posts} aria-busy={searching || undefined}>
+          {posts.map((post) => (
+            <FanPostCard
+              key={post.id}
+              post={post}
+              source={source}
+              currency={currency}
+              main={main}
+              tierNames={tierNames}
+              membership={membership}
+              activeTag={filter.tag}
+              onTag={showTag}
+              onVoted={replace}
+            />
+          ))}
+        </div>
+      )}
       {next !== null && (
         <div className={styles.more}>
           <Button
             variant="line"
             size="small"
-            disabled={loading}
+            disabled={loading || searching}
             aria-busy={loading || undefined}
             onClick={() => void more()}
           >
@@ -437,6 +618,8 @@ function FanPostCard({
   main,
   tierNames,
   membership,
+  activeTag,
+  onTag,
   onVoted,
 }: {
   post: PostFanView;
@@ -445,6 +628,9 @@ function FanPostCard({
   main: string;
   tierNames: ReadonlyMap<string, string>;
   membership: boolean;
+  /** The keyword the posts are narrowed to. */
+  activeTag: string | null;
+  onTag: (tag: string) => void;
   onVoted: (post: PostFanView) => void;
 }) {
   const t = useTranslations('posts');
@@ -456,7 +642,8 @@ function FanPostCard({
     ? [post.body.free, locked ?? ''].filter((part) => part !== '').join('\n\n')
     : post.body.free;
   return (
-    <article className={styles.post} data-post={post.id}>
+    // The post e-mail links here (I-8).
+    <article className={styles.post} data-post={post.id} id={postAnchor(post.id)}>
       <div className={styles.postTop}>
         {/* The glass may hide the title (M-7). */}
         <h3>{post.title ?? <span className={styles.hiddenTitle}>{t('lockedTitle')}</span>}</h3>
@@ -476,6 +663,27 @@ function FanPostCard({
       {post.linkUrl !== null && <PostLink url={post.linkUrl} />}
       {showsGlass(post) && (
         <Glass post={post} currency={currency} main={main} membership={membership} />
+      )}
+      {post.tags.length > 0 && (
+        <ul className={styles.postTags}>
+          {post.tags.map((tag) => {
+            const on = activeTag !== null && tagKey(activeTag) === tagKey(tag);
+            return (
+              <li key={tag}>
+                <button
+                  type="button"
+                  className={styles.tagChip}
+                  data-active={on || undefined}
+                  aria-pressed={on}
+                  aria-label={t('tagShow', { tag })}
+                  onClick={() => onTag(tag)}
+                >
+                  {t('tag', { tag })}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </article>
   );

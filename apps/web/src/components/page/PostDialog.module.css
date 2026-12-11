@@ -185,6 +185,59 @@
   margin-bottom: 6px;
 }
 
+.collectionChecks {
+  display: grid;
+  gap: 10px;
+}
+
+/* The collections in their dialog: title, count and description, then the buttons. */
+.collectionList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.collectionList li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.collectionList li > div {
+  flex: 1;
+  min-width: 0;
+}
+.collectionList b {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.collectionList small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.collectionStatus {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.collectionStatus:empty {
+  /* Stays in place as a live region, without its gap. */
+  margin-top: 0;
+}
+
+/* The heading of a part without fields, set like a legend. */
+.legendLike {
+  font-size: 15px;
+  font-weight: 600;
+}
+
 .dateInput {
   max-width: 280px;
 }

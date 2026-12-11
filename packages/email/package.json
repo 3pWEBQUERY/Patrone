@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./jobs": "./src/jobs.ts"
+    "./jobs": "./src/jobs.ts",
+    "./unsubscribe": "./src/unsubscribe.ts"
   },
   "scripts": {
     "lint": "eslint src test",

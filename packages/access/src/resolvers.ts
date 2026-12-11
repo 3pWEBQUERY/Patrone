@@ -1,0 +1,131 @@
+import {
+  DEFAULT_GLASS,
+  cardRules,
+  effectiveGlass,
+  glassView,
+  isLive,
+  rulesInForce,
+} from '@aera/domain';
+import { GLASS_SELECT, glassOfPage, glassOfPost, loadPostRules, type TenantModels } from '@aera/db';
+import type { BatchResolvers, MediaHolders, ResourceResolvers } from './access-control.js';
+
+/**
+ * The rules of each resource type, as the one access check asks them: tiers
+ * and products (section 7), posts and their uploads (sections 8 and 9). The
+ * API and the worker build the check from these, so both decide alike.
+ */
+
+// ── Tiers and products ─────────────────────────────────────────────────
+
+/**
+ * What a tier and a product grant: a tier is for its members, a product for
+ * whoever bought it. Deleted ones are not there. The one access check asks
+ * these; nothing else decides.
+ */
+export const offerResolvers: ResourceResolvers = {
+  async tier(tenant, id) {
+    const tier = await tenant.tier.findUnique({ where: { id }, select: { id: true } });
+    return tier === null ? null : { rules: [{ kind: 'tiers', tierIds: [tier.id] }] };
+  },
+  async product(tenant, id) {
+    const product = await tenant.product.findUnique({ where: { id }, select: { id: true } });
+    return product === null ? null : { rules: [{ kind: 'purchase' }] };
+  },
+};
+
+/** The files of a product are for whoever may have the product. */
+export const productFileHolders: MediaHolders = async (tenant, mediaId) => {
+  const products = await tenant.product.findMany({
+    where: { files: { some: { mediaId } } },
+    select: { id: true },
+  });
+  return products.map((product) => ({ type: 'product' as const, id: product.id }));
+};
+
+// ── Posts ──────────────────────────────────────────────────────────────
+
+/** The creator's paid tiers and whether there is a follower tier. */
+export interface PostOffers {
+  readonly paidTierIds: readonly string[];
+  readonly freeTier: boolean;
+}
+
+export async function postOffersOf(tenant: TenantModels): Promise<PostOffers> {
+  const tiers = await tenant.tier.findMany({ select: { id: true, kind: true } });
+  return {
+    paidTierIds: tiers.filter((tier) => tier.kind === 'paid').map((tier) => tier.id),
+    freeTier: tiers.some((tier) => tier.kind === 'free'),
+  };
+}
+
+/**
+ * Who may read posts. Until publishing exists (section 11) every page is a
+ * draft, which only its team sees (S-1): outside the team's preview no rule
+ * opens a post yet. In the preview, a live post is open to whom its rules
+ * in force say; drafts and posts not yet due are for the team only.
+ */
+export const postBatchResolvers: BatchResolvers = {
+  async post(tenant, ids, { now, preview }) {
+    const [posts, offers] = await Promise.all([
+      tenant.post.findMany({
+        where: { id: { in: [...ids] } },
+        select: { id: true, status: true, publishAt: true, visibility: true },
+      }),
+      postOffersOf(tenant),
+    ]);
+    const rules = await loadPostRules(
+      tenant,
+      posts.map((post) => post.id),
+    );
+    return new Map(
+      posts.map((post) => [
+        post.id,
+        {
+          rules:
+            preview && isLive(post, now)
+              ? rulesInForce(rules.get(post.id) ?? [], offers.paidTierIds, now)
+              : [],
+          // The preview shows the page as it will be once public.
+          card: cardRules(post, preview, now),
+        },
+      ]),
+    );
+  },
+};
+
+export const postResolvers: ResourceResolvers = {
+  async post(tenant, id, context) {
+    const resolve = postBatchResolvers.post;
+    if (resolve === undefined) return null;
+    return (await resolve(tenant, [id], context)).get(id) ?? null;
+  },
+};
+
+/**
+ * The uploads of a post are seen through the post. What its card shows (the
+ * open uploads, and the blurred preview of a locked picture in the strength
+ * of the glass when the glass shows locked files) is seen by whoever may see
+ * the card; every other version only by readers of the post.
+ */
+export const postMediaHolders: MediaHolders = async (tenant, mediaId, variant) => {
+  const [links, page] = await Promise.all([
+    tenant.postMedia.findMany({
+      where: { mediaId },
+      select: {
+        postId: true,
+        locked: true,
+        post: { select: { visibility: true, ...GLASS_SELECT } },
+      },
+    }),
+    tenant.page.findUnique({ where: { creatorId: tenant.creatorId }, select: GLASS_SELECT }),
+  ]);
+  const pageGlass = page === null ? DEFAULT_GLASS : glassOfPage(page);
+  return links.map((link) => {
+    const glass = glassView(
+      link.post.visibility,
+      effectiveGlass(pageGlass, glassOfPost(link.post)),
+    );
+    const onCard = link.locked ? glass.lockedMedia && variant === glass.blur : glass.openMedia;
+    return { type: 'post' as const, id: link.postId, part: onCard ? 'card' : 'whole' };
+  });
+};

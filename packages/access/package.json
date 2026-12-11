@@ -1,0 +1,23 @@
+{
+  "name": "@aera/access",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint src test",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@aera/db": "workspace:*",
+    "@aera/domain": "workspace:*",
+    "@aera/media": "workspace:*"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "5.1.2",
+    "vitest": "^5.1.2"
+  }
+}

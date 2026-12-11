@@ -12,6 +12,7 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
+    "@aera/access": "workspace:*",
     "@aera/config": "workspace:*",
     "@aera/db": "workspace:*",
     "@aera/domain": "workspace:*",

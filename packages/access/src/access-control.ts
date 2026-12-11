@@ -144,12 +144,41 @@ export interface AccessControl {
    * card shows this version (a blurred preview, an open upload).
    */
   canAccessMedia(viewer: Viewer, file: MediaFileRef): Promise<AccessResult>;
+  /**
+   * The creator's fans: whoever holds an entitlement in force there (a tier,
+   * a purchase), ordered by id, a page at a time after `after`.
+   */
+  fansOf(
+    creatorId: string,
+    page: { readonly after: string | null; readonly limit: number },
+  ): Promise<readonly string[]>;
+  /**
+   * For each of these people, whether they may see all of a resource and its
+   * card, as canAccess would answer each of them, and their role in the
+   * creator's team; for the post e-mails (I-8). Rules and roles are read once.
+   */
+  readersOf(
+    creatorId: string,
+    type: ResourceType,
+    id: string,
+    userIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Readers>>;
+  /** The creators the viewer is a fan of; none for anyone else. */
+  fanOf(viewer: Viewer): Promise<readonly string[]>;
   /** The viewer's role in the creator's team; null for everyone else. */
   actsFor(viewer: Viewer, creatorId: string): Promise<CreatorRole | null>;
   /** The creators the viewer acts for, the oldest first; none for anyone else. */
   creatorsOf(
     viewer: Viewer,
   ): Promise<readonly { readonly creatorId: string; readonly role: CreatorRole }[]>;
+}
+
+/** What one person may see of a resource: all of it, and its card. */
+export interface Readers {
+  readonly whole: AccessResult;
+  readonly card: AccessResult;
+  /** Their role in the creator's team, whatever the rules say; null outside it. */
+  readonly role: CreatorRole | null;
 }
 
 export interface AccessControlDeps {
@@ -371,6 +400,83 @@ export function createAccessControl({
         }
       }
       return own;
+    },
+
+    async fansOf(creatorId, { after, limit }) {
+      if (!isUuid(creatorId) || (after !== null && !isUuid(after))) return [];
+      const at = now();
+      const rows = await db.forCreator(creatorId).entitlement.findMany({
+        where: {
+          revokedAt: null,
+          startsAt: { lte: at },
+          OR: [{ endsAt: null }, { endsAt: { gt: at } }],
+          ...(after === null ? {} : { userId: { gt: after } }),
+        },
+        select: { userId: true },
+        distinct: ['userId'],
+        orderBy: { userId: 'asc' },
+        take: limit,
+      });
+      return rows.map((row) => row.userId);
+    },
+
+    async readersOf(creatorId, type, id, userIds) {
+      const none: Readers = { whole: NOT_FOUND, card: NOT_FOUND, role: null };
+      const answers = new Map<string, Readers>(userIds.map((userId) => [userId, none]));
+      const resolve = resolvers[type];
+      const valid = [...new Set(userIds.filter(isUuid))];
+      if (!resolve || !isUuid(creatorId) || !isUuid(id) || valid.length === 0) return answers;
+      const tenant = db.forCreator(creatorId);
+      const at = now();
+      const found = await resolve(tenant, id, { now: at, preview: false });
+      if (found === null) return answers;
+      const [entitlements, team] = await Promise.all([
+        tenant.entitlement.findMany({
+          where: {
+            userId: { in: valid },
+            revokedAt: null,
+            startsAt: { lte: at },
+            OR: [{ endsAt: null }, { endsAt: { gt: at } }],
+            AND: [{ OR: [{ resourceType: 'tier' }, { resourceType: type, resourceId: id }] }],
+          },
+          select: {
+            id: true,
+            userId: true,
+            creatorId: true,
+            resourceType: true,
+            resourceId: true,
+            startsAt: true,
+            endsAt: true,
+            revokedAt: true,
+          },
+        }),
+        tenant.creatorMember.findMany({
+          where: { userId: { in: valid } },
+          select: { userId: true, role: true },
+        }),
+      ]);
+      const roles = new Map(team.map((member) => [member.userId, member.role]));
+      const cardRules = [...found.rules, ...(found.card ?? [])];
+      for (const userId of valid) {
+        const facts = {
+          entitlements: entitlements.filter((entitlement) => entitlement.userId === userId),
+          creatorRole: roles.get(userId) ?? null,
+        };
+        const viewer: Viewer = { kind: 'user', userId };
+        const decide = (rules: readonly AccessRule[]) =>
+          decideAccess({ viewer, resource: { type, id, creatorId, rules }, ...facts, now: at });
+        answers.set(userId, {
+          whole: decide(found.rules),
+          card: decide(cardRules),
+          role: facts.creatorRole,
+        });
+      }
+      return answers;
+    },
+
+    async fanOf(viewer) {
+      if (viewer.kind !== 'user' || !isUuid(viewer.userId)) return [];
+      return db.fans.creatorsOf(viewer.userId, now());
     },
 
     async actsFor(viewer, creatorId) {

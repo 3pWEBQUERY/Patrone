@@ -19,7 +19,6 @@ import {
   type PriceKind,
   type TierKind,
 } from '@aera/domain';
-import type { MediaHolders, ResourceResolvers } from './access/access-control.js';
 import { ApiError } from './errors.js';
 
 /**
@@ -519,30 +518,3 @@ export function checkSalePrices(
     converted: price.converted,
   }));
 }
-
-// ── Access (CLAUDE.md, rule 1) ─────────────────────────────────────────
-
-/**
- * What a tier and a product grant: a tier is for its members, a product for
- * whoever bought it. Deleted ones are not there. The one access check asks
- * these; nothing else decides.
- */
-export const offerResolvers: ResourceResolvers = {
-  async tier(tenant, id) {
-    const tier = await tenant.tier.findUnique({ where: { id }, select: { id: true } });
-    return tier === null ? null : { rules: [{ kind: 'tiers', tierIds: [tier.id] }] };
-  },
-  async product(tenant, id) {
-    const product = await tenant.product.findUnique({ where: { id }, select: { id: true } });
-    return product === null ? null : { rules: [{ kind: 'purchase' }] };
-  },
-};
-
-/** The files of a product are for whoever may have the product. */
-export const productFileHolders: MediaHolders = async (tenant, mediaId) => {
-  const products = await tenant.product.findMany({
-    where: { files: { some: { mediaId } } },
-    select: { id: true },
-  });
-  return products.map((product) => ({ type: 'product' as const, id: product.id }));
-};

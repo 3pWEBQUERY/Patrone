@@ -8,7 +8,7 @@ import { createPrismaClient, databaseFromClient, type Database, type PrismaClien
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { MEDIA_QUEUE, processJobId } from '@aera/media';
 import { mediaKey, uploadKey } from '@aera/storage';
-import type { MediaHolders, ResourceResolvers } from '../src/access/access-control.js';
+import type { MediaHolders, ResourceResolvers } from '@aera/access';
 import { createQueueMediaJobs } from '../src/media-jobs.js';
 import { createTestApp, type TestApp } from './helpers.js';
 import { ANONYMOUS, as, cookieNames, signIn, type Identity } from './sign-in.js';

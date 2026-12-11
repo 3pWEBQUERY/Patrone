@@ -102,6 +102,9 @@ async function writePost(
       publishAt: null,
       visibility: post.visibility ?? 'glass',
       glass: null,
+      tags: [],
+      collectionIds: [],
+      email: false,
     },
   });
   expect(response.status(), `POST ${post.title}`).toBe(201);

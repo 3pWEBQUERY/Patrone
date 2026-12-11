@@ -34,6 +34,7 @@ export function createMailer(options: MailerOptions): Mailer {
         subject: email.subject,
         text: email.text,
         html: email.html,
+        ...(email.headers === undefined ? {} : { headers: { ...email.headers } }),
       });
       return { messageId: info.messageId };
     },

@@ -13,6 +13,8 @@ import {
   sellsSingly,
   singleLine,
   splitBody,
+  tagsFromText,
+  tagsProblem,
   wholeBody,
   type AccessProblem,
   type BodyProblem,
@@ -28,6 +30,7 @@ import {
   type PostStatus,
   type PriceKind,
   type ScheduleProblem,
+  type TagProblem,
   type TitleProblem,
 } from '@aera/domain';
 import type {
@@ -142,6 +145,12 @@ export interface PostForm {
   readonly visibility: PostVisibility;
   /** The post's own glass (M-7); null shows the page's. */
   readonly glass: GlassSettings | null;
+  /** Keywords as typed, separated by commas (I-5). */
+  readonly tags: string;
+  /** The collections the post is in (I-5). */
+  readonly collectionIds: readonly string[];
+  /** Sent to the fans as an e-mail once it is live (I-8). */
+  readonly email: boolean;
 }
 
 export interface PostFormSettings extends OfferSettings {
@@ -237,6 +246,10 @@ export function postForm(
       schedule: '',
       visibility: 'glass',
       glass: null,
+      tags: '',
+      collectionIds: [],
+      // Mail is sent only when asked for (I-8).
+      email: false,
     };
   }
   const answers = post.poll?.options.map((option) => option.label) ?? [];
@@ -260,7 +273,31 @@ export function postForm(
       post.status === 'scheduled' && post.publishAt !== null ? toLocalInput(post.publishAt) : '',
     visibility: post.visibility,
     glass: post.glass,
+    tags: post.tags.join(', '),
+    collectionIds: post.collectionIds,
+    email: post.email !== null,
   };
+}
+
+/**
+ * Whether the e-mail can still be switched: once it is going out or sent,
+ * it stays (the API keeps it either way).
+ */
+export function emailSwitchable(post: Pick<PostEditView, 'email'> | null): boolean {
+  return post?.email == null || post.email.state === 'pending';
+}
+
+/** A collection put in or taken out; the order of the page stays. */
+export function withCollection(
+  form: PostForm,
+  collectionId: string,
+  on: boolean,
+  order: readonly string[],
+): PostForm {
+  const chosen = new Set(form.collectionIds);
+  if (on) chosen.add(collectionId);
+  else chosen.delete(collectionId);
+  return { ...form, collectionIds: order.filter((id) => chosen.has(id)) };
 }
 
 /** The upload kind of a post kind; none for text, polls and links. */
@@ -348,6 +385,9 @@ export interface PostBodyToSave {
   readonly publishAt: string | null;
   readonly visibility: PostVisibility;
   readonly glass: GlassSettings | null;
+  readonly tags: readonly string[];
+  readonly collectionIds: readonly string[];
+  readonly email: boolean;
 }
 
 export type LaterProblem = AccessProblem | 'invalid';
@@ -367,6 +407,7 @@ export interface PostFormErrors extends AccessErrors {
   readonly schedule: ScheduleProblem | 'invalid' | null;
   /** The text over the post's own glass. */
   readonly glassText: GlassTextProblem | null;
+  readonly tags: TagProblem | null;
 }
 
 /** «Veröffentlichen» or «Als Entwurf speichern». */
@@ -450,6 +491,7 @@ export function readPostForm(
   }
 
   const access = readAccess(form.access, form.sale, settings, publishAt ?? now);
+  const tags = tagsFromText(form.tags);
   const errors: PostFormErrors = {
     title: postTitleProblem(title),
     body: postBodyProblem(body, kind),
@@ -458,6 +500,7 @@ export function readPostForm(
     link: kind === 'link' ? linkUrlProblem(link) : null,
     schedule,
     glassText: form.glass === null ? null : glassTextProblem(form.glass.text),
+    tags: tagsProblem(tags),
     ...(access.ok ? { access: null, later: null, prices: {} } : access.errors),
   };
   if (hasErrors(errors) || !access.ok) return { ok: false, errors };
@@ -479,6 +522,9 @@ export function readPostForm(
       publishAt: publishAt === null ? null : publishAt.toISOString(),
       visibility: form.visibility,
       glass: form.glass === null ? null : { ...form.glass, text: singleLine(form.glass.text) },
+      tags,
+      collectionIds: form.collectionIds,
+      email: form.email,
     },
   };
 }
@@ -510,6 +556,7 @@ export function firstPostProblem(
   if (keys[0] !== undefined) return keys[0];
   if ('schedule' in errors && errors.schedule !== null) return 'schedule';
   if ('glassText' in errors && errors.glassText !== null) return 'glassText';
+  if ('tags' in errors && errors.tags !== null) return 'tags';
   return null;
 }
 
@@ -648,6 +695,44 @@ export function pollShares(
       total === 0 ? 0 : Math.round(((option.votes ?? 0) / total) * 100),
     ]),
   );
+}
+
+// ── Finding posts (I-5) ────────────────────────────────────────────────
+
+/** What a fan narrows the posts of a page to; each part narrows further. */
+export interface PostFilter {
+  /** Words as typed; empty for no search. */
+  readonly q: string;
+  /** A keyword as a card shows it. */
+  readonly tag: string | null;
+  readonly collection: string | null;
+}
+
+export const NO_POST_FILTER: PostFilter = { q: '', tag: null, collection: null };
+
+export function filtering(filter: PostFilter): boolean {
+  return filter.q.trim() !== '' || filter.tag !== null || filter.collection !== null;
+}
+
+/** GET /v1/pages/:address/posts with the filter, the next page and «Ansehen als». */
+export function postsPath(
+  address: string,
+  options: { readonly filter: PostFilter; readonly cursor?: string | null; readonly as?: string },
+): string {
+  const query = new URLSearchParams();
+  if (options.cursor != null) query.set('cursor', options.cursor);
+  if (options.as !== undefined) query.set('as', options.as);
+  const q = options.filter.q.trim();
+  if (q !== '') query.set('q', q);
+  if (options.filter.tag !== null) query.set('tag', options.filter.tag);
+  if (options.filter.collection !== null) query.set('collection', options.filter.collection);
+  const search = query.toString();
+  return `/v1/pages/${encodeURIComponent(address)}/posts${search === '' ? '' : `?${search}`}`;
+}
+
+/** The anchor of a post on its page; the post e-mail links there (I-8). */
+export function postAnchor(postId: string): string {
+  return `beitrag-${postId}`;
 }
 
 // ── The frosted glass (M-1 to M-12) ────────────────────────────────────

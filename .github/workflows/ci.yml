@@ -20,7 +20,7 @@ jobs:
   checks:
     name: Lint, types, tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -101,9 +101,18 @@ jobs:
           echo "GET /bauteile -> $status"
           test "$status" = "404"
 
+      # The install usually takes under a minute; once it hung for the whole
+      # job. A stalled attempt is cut off and tried again.
       - name: Install browsers for Playwright
         working-directory: apps/web
-        run: pnpm exec playwright install --with-deps chromium firefox webkit
+        run: |
+          for attempt in 1 2 3; do
+            if timeout 300 pnpm exec playwright install --with-deps chromium firefox webkit; then
+              exit 0
+            fi
+            echo "Browser install attempt $attempt failed or stalled."
+          done
+          exit 1
 
       # Chromium resolves *.localhost itself; Firefox and WebKit ask the system.
       - name: Resolve the platform domain locally

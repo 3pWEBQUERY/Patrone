@@ -105,6 +105,8 @@ export const apiSchema = platformSchema.extend({
   SIGN_IN_LINKS_PER_ADDRESS_PER_HOUR: positiveInt,
   AUTH_REQUESTS_PER_IP_PER_HOUR: positiveInt,
   SECOND_FACTOR_ATTEMPTS_PER_ACCOUNT_PER_HOUR: positiveInt,
+  // Signs the links in e-mails that end them (I-8); the worker signs, the API checks.
+  EMAIL_LINK_SECRET: key256,
   // Sign-in with Google and Apple (F-24); a provider without values is off.
   GOOGLE_ISSUER: z.url().default('https://accounts.google.com'),
   GOOGLE_CLIENT_ID: optionalText,
@@ -141,6 +143,7 @@ export const workerSchema = platformSchema.extend({
   SMTP_USER: optionalText,
   SMTP_PASSWORD: optionalText,
   MAIL_FROM: z.string().min(3),
+  EMAIL_LINK_SECRET: apiSchema.shape.EMAIL_LINK_SECRET,
   WORKER_CONCURRENCY: positiveInt.max(100).default(5),
   ...storageSchema.shape,
   ...mediaSchema.shape,
@@ -238,6 +241,8 @@ export interface ApiConfig extends PlatformConfig {
   oauth: OAuthConfig;
   storage: StorageConfig;
   media: MediaConfig;
+  /** Checks the links in e-mails that end them (EMAIL_LINK_SECRET). */
+  emailLinkKey: Buffer;
 }
 
 export interface CronConfig extends PlatformConfig {
@@ -265,6 +270,8 @@ export interface WorkerConfig extends PlatformConfig {
   redisUrl: string;
   databaseUrl: string;
   smtp: SmtpConfig;
+  /** Signs the links in e-mails that end them (EMAIL_LINK_SECRET). */
+  emailLinkKey: Buffer;
   concurrency: number;
   storage: StorageConfig;
   media: MediaConfig;
@@ -437,6 +444,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
     oauth,
     storage: storageConfig(parsed),
     media: mediaConfig(parsed),
+    emailLinkKey: Buffer.from(parsed.EMAIL_LINK_SECRET, 'hex'),
   };
 }
 
@@ -476,6 +484,7 @@ export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
       from: parsed.MAIL_FROM,
       requireTls: parsed.NODE_ENV === 'production',
     },
+    emailLinkKey: Buffer.from(parsed.EMAIL_LINK_SECRET, 'hex'),
     concurrency: parsed.WORKER_CONCURRENCY,
     storage: storageConfig(parsed),
     media: mediaConfig(parsed),

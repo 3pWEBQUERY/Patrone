@@ -6,6 +6,8 @@ export interface RenderedEmail {
   readonly subject: string;
   readonly text: string;
   readonly html: string;
+  /** Further header lines, such as List-Unsubscribe. */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 type Catalog = (typeof messages)['de-CH']['email'];
@@ -30,7 +32,7 @@ const MUTED = '#5c5966';
 const LINE = '#d9d2c5';
 const FONT = "'Helvetica Neue', Arial, sans-serif";
 
-function layout(locale: Locale, preview: string, body: string, footer: string): string {
+function layout(locale: Locale, preview: string, body: string, footer: string, after = ''): string {
   return `<!DOCTYPE html>
 <html lang="${locale}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light"></head>
@@ -41,7 +43,7 @@ function layout(locale: Locale, preview: string, body: string, footer: string): 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">
 <tr><td style="font-size:20px;font-weight:600;letter-spacing:-0.01em;padding-bottom:24px">Aera</td></tr>
 <tr><td style="font-size:16px;line-height:1.5">${body}</td></tr>
-<tr><td style="border-top:1px solid ${LINE};padding-top:16px;margin-top:24px;font-size:13px;line-height:1.5;color:${MUTED}">${escapeHtml(footer)}</td></tr>
+<tr><td style="border-top:1px solid ${LINE};padding-top:16px;margin-top:24px;font-size:13px;line-height:1.5;color:${MUTED}">${escapeHtml(footer)}${after}</td></tr>
 </table>
 </td></tr>
 </table>
@@ -119,6 +121,68 @@ function guardianConsent(
   return { subject: format(job.locale, texts.subject, values), text, html };
 }
 
+/** Paragraphs of a post's text: blank lines part them, single breaks stay. */
+function paragraphs(text: string): string[] {
+  return text
+    .split(/\n{2,}/u)
+    .map((part) => part.trim())
+    .filter((part) => part !== '');
+}
+
+function newPost(job: Extract<EmailJob, { kind: 'new_post' }>, t: Catalog): RenderedEmail {
+  const texts = t.newPost;
+  const values = { pageName: job.pageName, title: job.title ?? '' };
+  const parts = paragraphs(job.text);
+  const button = `<p style="margin:0 0 24px"><a href="${escapeHtml(job.postUrl)}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`;
+  const unsubscribe = format(job.locale, texts.unsubscribe, values);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px;color:${MUTED}">${escapeHtml(format(job.locale, texts.intro, values))}</p>`,
+      job.title === null
+        ? ''
+        : `<h1 style="margin:0 0 16px;font-size:24px;line-height:1.25;font-weight:600">${escapeHtml(job.title)}</h1>`,
+      ...parts.map(
+        (part) => `<p style="margin:0 0 16px">${escapeHtml(part).replaceAll('\n', '<br>')}</p>`,
+      ),
+      job.whole
+        ? ''
+        : `<p style="margin:8px 0 24px;color:${MUTED}">${escapeHtml(texts.locked)}</p>`,
+      button,
+    ]
+      .filter((line) => line !== '')
+      .join('\n'),
+    format(job.locale, texts.footer, values),
+    ` <a href="${escapeHtml(job.unsubscribeUrl)}" style="color:${MUTED}">${escapeHtml(unsubscribe)}</a>`,
+  );
+  const text = [
+    format(job.locale, texts.intro, values),
+    '',
+    ...(job.title === null ? [] : [job.title, '']),
+    ...parts.flatMap((part) => [part, '']),
+    ...(job.whole ? [] : [texts.locked, '']),
+    `${texts.button}: ${job.postUrl}`,
+    '',
+    '—',
+    format(job.locale, texts.footer, values),
+    `${unsubscribe}: ${job.unsubscribeUrl}`,
+  ].join('\n');
+  return {
+    subject:
+      job.title === null
+        ? format(job.locale, texts.subjectUntitled, values)
+        : format(job.locale, texts.subject, values),
+    text,
+    html,
+    // One click in the mail program ends these e-mails (RFC 8058).
+    headers: {
+      'List-Unsubscribe': `<${job.unsubscribeUrl}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  };
+}
+
 /** Subject, plain text and HTML of an e-mail, in the language of the job. */
 export function renderEmail(job: EmailJob): RenderedEmail {
   const t = messages[job.locale].email;
@@ -127,5 +191,7 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return signInLink(job, t);
     case 'guardian_consent':
       return guardianConsent(job, t);
+    case 'new_post':
+      return newPost(job, t);
   }
 }

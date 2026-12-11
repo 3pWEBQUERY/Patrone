@@ -628,7 +628,12 @@
       "templateNameMissing": "Gib der Vorlage einen Namen.",
       "templateNameTooLong": "Der Name hat höchstens {max} Zeichen.",
       "templateNameTaken": "Eine Vorlage mit diesem Namen gibt es schon.",
-      "pollNotLive": "Die Umfrage ist noch nicht veröffentlicht."
+      "pollNotLive": "Die Umfrage ist noch nicht veröffentlicht.",
+      "tagsTooMany": "Höchstens {max} Schlagworte.",
+      "tagsTooLong": "Ein Schlagwort hat höchstens {max} Zeichen.",
+      "tagsInvalid": "Schlagworte bestehen aus Buchstaben, Ziffern, Leerzeichen und Bindestrichen.",
+      "tagsRepeated": "Jedes Schlagwort nur einmal.",
+      "collectionUnknown": "Eine der Sammlungen gibt es nicht mehr. Wähle die Sammlungen neu."
     },
     "editButton": "Bearbeiten",
     "deleted": "Beitrag gelöscht.",
@@ -640,7 +645,30 @@
     },
     "ownGlassBadge": "Eigenes Milchglas",
     "viewFollower": "Follower",
-    "viewFollowerAnnounce": "Ansicht als Follower. Beiträge für Follower sind geöffnet."
+    "viewFollowerAnnounce": "Ansicht als Follower. Beiträge für Follower sind geöffnet.",
+    "tags": "Schlagworte",
+    "tagsHint": "Mit Komma getrennt, höchstens {max}. Fans finden Beiträge über ihre Schlagworte.",
+    "collections": "Sammlungen",
+    "collectionsNone": "Noch keine Sammlung. Du legst sie im Abschnitt «Beiträge» unter «Sammlungen» an.",
+    "email": "Als E-Mail senden",
+    "emailText": "Sobald der Beitrag erscheint, bekommen ihn deine Fans per E-Mail. Wer keinen Zugang hat, bekommt nur den freien Teil.",
+    "emailSending": "Die E-Mail wird gerade verschickt.",
+    "emailSent": "Als E-Mail verschickt am {date} an {count, plural, =0 {niemanden} one {# Fan} other {# Fans}}.",
+    "searchLabel": "Beiträge durchsuchen",
+    "searchPlaceholder": "Titel, Text, Schlagwort",
+    "search": "Suchen",
+    "clearSearch": "Suche löschen",
+    "collectionsLabel": "Sammlungen",
+    "allPosts": "Alle Beiträge",
+    "tag": "#{tag}",
+    "tagShow": "Beiträge mit #{tag} zeigen",
+    "tagRemove": "Filter #{tag} entfernen",
+    "searching": "Sucht …",
+    "found": "{count, plural, =0 {Keine Beiträge gefunden.} one {# Beitrag gefunden.} other {# Beiträge gefunden.}}",
+    "foundMore": "Mehr als {count} Beiträge gefunden.",
+    "noneFound": "Keine Beiträge gefunden.",
+    "noneFoundText": "Versuch es mit anderen Wörtern oder setze die Filter zurück.",
+    "resetFilters": "Filter zurücksetzen"
   },
   "glass": {
     "open": "Milchglas einstellen",
@@ -685,6 +713,32 @@
     "ownGlass": "Eigenes Milchglas für diesen Beitrag",
     "ownGlassHint": "Ohne gilt das Milchglas der Seite."
   },
+  "collections": {
+    "open": "Sammlungen",
+    "title": "Sammlungen",
+    "lede": "Fasse Beiträge zusammen, etwa zu einem Thema. Fans wählen eine Sammlung und sehen nur ihre Beiträge. In eine Sammlung legst du einen Beitrag in seinen weiteren Einstellungen.",
+    "empty": "Noch keine Sammlung.",
+    "new": "Neue Sammlung",
+    "edit": "Sammlung bearbeiten",
+    "editLabel": "{title} bearbeiten",
+    "deleteLabel": "{title} löschen",
+    "name": "Titel",
+    "description": "Beschreibung",
+    "descriptionHint": "Freiwillig, höchstens {max} Zeichen.",
+    "add": "Sammlung anlegen",
+    "save": "Sammlung speichern",
+    "posts": "{count, plural, =0 {Noch kein Beitrag} one {# Beitrag} other {# Beiträge}}",
+    "created": "Sammlung angelegt.",
+    "saved": "Sammlung gespeichert.",
+    "deleted": "Sammlung gelöscht. Ihre Beiträge bleiben.",
+    "full": "Du hast {max} Sammlungen, mehr gehen nicht. Lösche zuerst eine.",
+    "errors": {
+      "titleMissing": "Gib der Sammlung einen Titel.",
+      "titleTooLong": "Der Titel hat höchstens {max} Zeichen.",
+      "descriptionTooLong": "Die Beschreibung hat höchstens {max} Zeichen.",
+      "titleTaken": "Eine Sammlung mit diesem Titel gibt es schon."
+    }
+  },
   "studio": {
     "members": {
       "filterAll": "Alle",
@@ -715,6 +769,16 @@
       "button": "Anfrage ansehen",
       "keep": "Über denselben Link kannst du deine Zustimmung später widerrufen. Bewahre diese E-Mail deshalb auf.",
       "notYou": "Kennst du die Person nicht oder bist du nicht erziehungsberechtigt? Dann ignoriere diese E-Mail. Ohne deine Zustimmung wird die Seite nicht veröffentlicht."
+    },
+    "newPost": {
+      "subject": "{pageName}: {title}",
+      "subjectUntitled": "Neuer Beitrag von {pageName}",
+      "preview": "{pageName} hat einen neuen Beitrag veröffentlicht.",
+      "intro": "{pageName} hat einen neuen Beitrag veröffentlicht.",
+      "locked": "Den ganzen Beitrag lesen Mitglieder. Auf der Seite siehst du, wie du ihn freischaltest.",
+      "button": "Beitrag ansehen",
+      "footer": "Du bekommst diese E-Mail, weil du bei {pageName} auf Aera Mitglied bist oder der Seite folgst.",
+      "unsubscribe": "Keine E-Mails mehr von {pageName}"
     }
   },
   "auth": {
@@ -921,5 +985,38 @@
     "revokeYes": "Ja, widerrufen",
     "revoked": "Du hast deine Zustimmung am {date} widerrufen. Die Seite ist nicht öffentlich.",
     "loading": "Wird geladen …"
+  },
+  "notifications": {
+    "pageTitle": "Benachrichtigungen",
+    "title": "Benachrichtigungen",
+    "titleSecond": "per E-Mail.",
+    "lede": "Wähle, von welchen Seiten du neue Beiträge per E-Mail bekommst.",
+    "loading": "Lädt …",
+    "choices": {
+      "title": "Neue Beiträge",
+      "sub": "Für Seiten, denen du folgst oder bei denen du Mitglied bist.",
+      "empty": "Du folgst noch keiner Seite. Sobald du einer folgst oder Mitglied wirst, wählst du hier, ob ihre neuen Beiträge per E-Mail kommen.",
+      "newPost": "Neue Beiträge von {pageHost} per E-Mail",
+      "on": "Du bekommst E-Mails von {pageName}.",
+      "off": "Keine E-Mails mehr von {pageName}."
+    },
+    "unsubscribe": {
+      "pageTitle": "E-Mails abbestellen",
+      "titleOn": "Keine E-Mails mehr",
+      "titleOff": "Keine E-Mails",
+      "secondOn": "von {pageName}?",
+      "secondOff": "von {pageName}.",
+      "ledeOn": "Du bekommst neue Beiträge von {pageName} ({pageHost}) per E-Mail. Bestellst du sie ab, ändert sich sonst nichts: Die Beiträge siehst du weiterhin auf der Seite.",
+      "ledeOff": "Du bekommst keine E-Mails zu neuen Beiträgen von {pageName} ({pageHost}). Die Beiträge siehst du weiterhin auf der Seite.",
+      "stop": "E-Mails abbestellen",
+      "start": "E-Mails wieder bekommen",
+      "done": "E-Mails von {pageName} abbestellt.",
+      "resubscribed": "Du bekommst wieder E-Mails von {pageName}.",
+      "manageAll": "Alle E-Mails verwalten",
+      "manage": "Benachrichtigungen öffnen",
+      "brokenTitle": "Dieser Link",
+      "brokenSecond": "gilt nicht.",
+      "broken": "Vielleicht wurde er nicht ganz kopiert. Melde dich an und wähle unter «Benachrichtigungen», welche E-Mails du bekommst."
+    }
   }
 }

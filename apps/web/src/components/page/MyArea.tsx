@@ -50,6 +50,8 @@ import {
 import { ProductCard, TierCard } from './OfferCards';
 import { ProductDialog, TierDialog } from './OfferDialogs';
 import { priceText, type ProductBody, type TierBody } from './offers';
+import type { CollectionBody } from './collections';
+import { CollectionsDialog, type CollectionActions } from './CollectionsDialog';
 import { GlassDialog } from './GlassDialog';
 import { EditorPosts } from './PostCards';
 import {
@@ -92,11 +94,15 @@ function withOffers(current: PageEditorView, server: PageEditorView): PageEditor
     tips: server.tips,
     rates: server.rates,
     glass: server.glass,
+    collections: server.collections,
   };
 }
 
-/** What a dialog of «Mein Bereich» edits: an offer, a post, several posts at once, or the glass. */
-type DialogKind = OfferKind | 'post' | 'bulk' | 'glass';
+/**
+ * What a dialog of «Mein Bereich» edits: an offer, a post, several posts at
+ * once, the glass, or the collections.
+ */
+type DialogKind = OfferKind | 'post' | 'bulk' | 'glass' | 'collections';
 type PageChange = Partial<{
   name: string;
   tagline: string;
@@ -716,6 +722,41 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
     return null;
   }
 
+  /** The collections of posts (I-5); each answers the page, as the post routes do. */
+  const collectionActions: CollectionActions = {
+    create: async (body: CollectionBody) => {
+      const result = await request<{ id: string; page: PageEditorView }>(
+        `${creatorBase}/collections`,
+        'POST',
+        body,
+      );
+      if (!result.ok) return result.code;
+      showOffers(result.data.page);
+      return null;
+    },
+    update: async (id, body) => {
+      const result = await request<PageEditorView>(`${creatorBase}/collections/${id}`, 'PUT', body);
+      if (!result.ok) return result.code;
+      showOffers(result.data);
+      return null;
+    },
+    remove: async (id) => {
+      const result = await request<PageEditorView>(`${creatorBase}/collections/${id}`, 'DELETE');
+      if (!result.ok) return result.code;
+      showOffers(result.data);
+      return null;
+    },
+    restore: async (id) => {
+      const result = await request<PageEditorView>(
+        `${creatorBase}/collections/${id}/restore`,
+        'POST',
+      );
+      if (!result.ok) return result.code;
+      showOffers(result.data);
+      return null;
+    },
+  };
+
   // The worker checks the uploads of posts; the cards say so until it is done.
   useMediaChecks(
     creatorId,
@@ -910,6 +951,7 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
                         onSelect={select}
                         onBulk={openBulk}
                         onGlass={() => openDialog('glass', null)}
+                        onCollections={() => openDialog('collections', null)}
                         onMore={() => void loadMore()}
                       />
                     }
@@ -950,6 +992,13 @@ function Editor({ initial, csrfToken }: MyAreaProps) {
       )}
       {dialog?.kind === 'glass' && (
         <GlassDialog glass={view.glass} onSave={saveGlass} onClosed={dialogClosed} />
+      )}
+      {dialog?.kind === 'collections' && (
+        <CollectionsDialog
+          collections={view.collections}
+          actions={collectionActions}
+          onClosed={dialogClosed}
+        />
       )}
       {dialog?.kind === 'product' && (
         <ProductDialog

@@ -1,5 +1,8 @@
 import type { InjectOptions } from 'fastify';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { loadApiConfig } from '@aera/config';
 import { GUARDIAN_CONSENT_TEXT_VERSION } from '@aera/domain';
+import { signUnsubscribe } from '@aera/email/unsubscribe';
 import type { RouteAuth, RouteTenancy } from '../../src/tenancy.js';
 import type { World } from './world.js';
 
@@ -418,13 +421,20 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /v1/creators/:creatorId/posts': {
     tenancy: 'creator',
     auth: 'signed_in',
-    // Posting at A, or showing A's picture in a post of one's own.
-    probes: (world) =>
-      [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+    // Posting at A, showing A's picture in a post of one's own, or putting
+    // one's own post in A's collection.
+    probes: (world) => [
+      ...[world.a.creatorId, world.b.creatorId].map((creatorId) => ({
         method: 'POST' as const,
         url: `/v1/creators/${creatorId}/posts`,
         payload: postPayload(world),
       })),
+      {
+        method: 'POST' as const,
+        url: `/v1/creators/${world.b.creatorId}/posts`,
+        payload: { ...postPayload(world), kind: 'text', media: [], tags: ['Eigenes'] },
+      },
+    ],
   },
   'PUT /v1/creators/:creatorId/posts/bulk': {
     tenancy: 'creator',
@@ -509,6 +519,33 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
         method: 'DELETE' as const,
         url: `/v1/creators/${creatorId}/price-templates/${world.a.priceTemplateId}`,
       })),
+  },
+  'POST /v1/creators/:creatorId/collections': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // A collection at A; its title is A's, so the answer would show it is taken.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/collections`,
+        payload: { title: world.a.collectionTitle, description: '' },
+      },
+    ],
+  },
+  'PUT /v1/creators/:creatorId/collections/:collectionId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => collectionProbes(world, 'PUT', '', { title: 'Übernommen', description: '' }),
+  },
+  'DELETE /v1/creators/:creatorId/collections/:collectionId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => collectionProbes(world, 'DELETE', ''),
+  },
+  'POST /v1/creators/:creatorId/collections/:collectionId/restore': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => collectionProbes(world, 'POST', '/restore'),
   },
   'GET /v1/creators/:creatorId/media': {
     tenancy: 'creator',
@@ -690,7 +727,89 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'public',
     probes: (world) => consentLinks(world, 'POST', '/revoke'),
   },
+  'GET /v1/notifications/unsubscribe': {
+    tenancy: 'none',
+    auth: 'public',
+    probes: (world) => unsubscribeLinks(world, 'GET', '/v1/notifications/unsubscribe'),
+  },
+  'HEAD /v1/notifications/unsubscribe': {
+    tenancy: 'none',
+    auth: 'public',
+    probes: (world) => unsubscribeLinks(world, 'HEAD', '/v1/notifications/unsubscribe'),
+  },
+  'POST /v1/notifications/unsubscribe': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => [
+      ...unsubscribeLinks(world, 'POST', '/v1/notifications/unsubscribe'),
+      // As a mail program sends it (RFC 8058).
+      ...unsubscribeLinks(world, 'POST', '/v1/notifications/unsubscribe').map((probe) => ({
+        ...probe,
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        payload: 'List-Unsubscribe=One-Click',
+      })),
+    ],
+  },
+  'GET /v1/notifications/link': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => unsubscribeLinks(world, 'GET', '/v1/notifications/link'),
+  },
+  'HEAD /v1/notifications/link': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => unsubscribeLinks(world, 'HEAD', '/v1/notifications/link'),
+  },
+  'PUT /v1/notifications/link': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) =>
+      unsubscribeLinks(world, 'PUT', '/v1/notifications/link').map((probe) => ({
+        ...probe,
+        payload: { email: false },
+      })),
+  },
+  'GET /v1/me/notifications': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'GET', url: '/v1/me/notifications' }],
+  },
+  'HEAD /v1/me/notifications': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/me/notifications' }],
+  },
+  'PUT /v1/me/notifications/:creatorId': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // Choices at A for someone who is no fan of A.
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: `/v1/me/notifications/${world.a.creatorId}`,
+        payload: { kind: 'new_post', email: false },
+      },
+    ],
+  },
 };
+
+/**
+ * Unsubscribe links an outsider might make for A's fan: signed with another
+ * key, with a changed signature, for someone who does not exist, or no link
+ * at all. A real link is the fan's own, sent in a post e-mail.
+ */
+function unsubscribeLinks(world: World, method: 'GET' | 'HEAD' | 'POST' | 'PUT', path: string) {
+  const target = { userId: world.a.fanId, creatorId: world.a.creatorId, kind: 'new_post' } as const;
+  const key = loadApiConfig().emailLinkKey;
+  const real = signUnsubscribe(key, target);
+  const tokens = [
+    signUnsubscribe(randomBytes(32), target),
+    `${real.slice(0, -2)}${real.endsWith('AA') ? 'BB' : 'AA'}`,
+    signUnsubscribe(key, { ...target, userId: randomUUID() }),
+    'kaputt',
+  ];
+  return tokens.map((t) => ({ method, url: `${path}?t=${encodeURIComponent(t)}` }));
+}
 
 /**
  * Links an outsider might try: A's request by its id, and well-formed
@@ -790,7 +909,24 @@ const postPayload = (world: World) => ({
   publishAt: null,
   visibility: 'glass',
   glass: null,
+  tags: [],
+  collectionIds: [world.a.collectionId],
+  email: true,
 });
+
+/** A's collection, addressed at A and at the outsider's own creator B. */
+function collectionProbes(
+  world: World,
+  method: 'PUT' | 'DELETE' | 'POST',
+  suffix: string,
+  payload?: object,
+): InjectOptions[] {
+  return [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+    method,
+    url: `/v1/creators/${creatorId}/collections/${world.a.collectionId}${suffix}`,
+    ...(payload === undefined ? {} : { payload }),
+  }));
+}
 
 const templatePayload = {
   name: 'Übernommen',
@@ -818,6 +954,11 @@ function pagePosts(world: World, method: 'GET' | 'HEAD'): InjectOptions[] {
     { method, url: `/v1/pages/${world.a.slug}/posts?cursor=${cursor}` },
     { method, url: `/v1/pages/${world.a.slug}/posts?as=guest` },
     { method, url: `/v1/pages/${world.a.slug}/posts?as=${world.a.tierId}` },
+    // Searching and narrowing A's posts, and A's collection on B's page.
+    { method, url: `/v1/pages/${world.a.slug}/posts?q=Gesperrter&as=guest` },
+    { method, url: `/v1/pages/${world.a.slug}/posts?tag=${world.a.postTag}` },
+    { method, url: `/v1/pages/${world.a.slug}/posts?collection=${world.a.collectionId}` },
+    { method, url: `/v1/pages/kanal-b/posts?collection=${world.a.collectionId}` },
   ];
 }
 

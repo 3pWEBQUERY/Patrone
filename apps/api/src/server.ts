@@ -6,6 +6,7 @@ import { createStorage } from '@aera/storage';
 import { buildApp } from './app.js';
 import { createQueueOutbox } from './email-outbox.js';
 import { createQueueMediaJobs } from './media-jobs.js';
+import { createQueuePostMailJobs } from './post-mail-jobs.js';
 
 const config = loadApiConfig();
 const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 2 });
@@ -15,8 +16,18 @@ const db = createDatabase(config.databaseUrl);
 const queueRedis = new Redis(config.redisUrl, { maxRetriesPerRequest: 2 });
 const emails = createQueueOutbox(queueRedis);
 const mediaJobs = createQueueMediaJobs(queueRedis);
+const postMails = createQueuePostMailJobs(queueRedis);
 const storage = createStorage(config.storage);
-const app = await buildApp({ config, pg: pool, redis, db, emails, storage, mediaJobs });
+const app = await buildApp({
+  config,
+  pg: pool,
+  redis,
+  db,
+  emails,
+  storage,
+  mediaJobs,
+  postMails,
+});
 
 let closing = false;
 async function shutdown(signal: string): Promise<void> {
@@ -27,6 +38,7 @@ async function shutdown(signal: string): Promise<void> {
     await app.close();
     await emails.close();
     await mediaJobs.close();
+    await postMails.close();
     storage.close();
     await Promise.allSettled([pool.end(), redis.quit(), queueRedis.quit(), db.close()]);
     process.exit(0);

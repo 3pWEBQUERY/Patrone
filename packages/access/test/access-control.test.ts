@@ -10,8 +10,7 @@ import {
   type MediaHolders,
   type ResourceRef,
   type ResourceResolvers,
-} from '../src/access/access-control.js';
-import { createTestApp } from './helpers.js';
+} from '../src/access-control.js';
 
 /**
  * canAccess against real entitlements in Postgres. The resources are posts
@@ -599,41 +598,105 @@ describe('actsFor', () => {
   });
 });
 
-describe('the API instance', () => {
-  it('offers the same check as app.access', async () => {
-    const test = await createTestApp({}, { db, resolvers });
-    try {
-      expect(
-        await test.app.access.canAccess(ANONYMOUS, postOf(world.a.creatorId, world.postPublic)),
-      ).toEqual({
-        allowed: true,
-        via: 'public',
-      });
-      expect(
-        await test.app.access.canAccess(
-          user(world.fan),
-          postOf(world.a.creatorId, world.postMembers),
-        ),
-      ).toEqual({
-        allowed: false,
-        reason: 'no_entitlement',
-      });
-    } finally {
-      await test.close();
-    }
+describe('fansOf, readersOf and fanOf', () => {
+  /** Members of the gold tier read the post; its card is open to all. */
+  const withCard: ResourceResolvers = {
+    post: async (tenant, id) => {
+      const post = posts.get(id);
+      return post && post.creatorId === tenant.creatorId
+        ? { rules: post.rules, card: [{ kind: 'public' }] }
+        : null;
+    },
+  };
+  const control = () => createAccessControl({ db, resolvers: withCard, now: () => now });
+
+  async function people() {
+    const make = async (email: string) => (await client.user.create({ data: { email } })).id;
+    const member = await make(`member-${randomUUID()}@example.test`);
+    const buyer = await make(`buyer-${randomUUID()}@example.test`);
+    const lapsed = await make(`lapsed-${randomUUID()}@example.test`);
+    const revoked = await make(`revoked-${randomUUID()}@example.test`);
+    const made = await creator(`fans-${randomUUID().slice(0, 8)}`);
+    const gold = randomUUID();
+    const post = randomUUID();
+    posts.set(post, { creatorId: made.creatorId, rules: [{ kind: 'tiers', tierIds: [gold] }] });
+    await grant(member, made.creatorId, { type: 'tier', id: gold });
+    await grant(buyer, made.creatorId, { type: 'post', id: post });
+    await grant(lapsed, made.creatorId, { type: 'tier', id: gold }, { endsAt: hours(-1) });
+    await grant(revoked, made.creatorId, { type: 'tier', id: gold }, { revokedAt: hours(-1) });
+    // A second entitlement of the member counts once.
+    await grant(member, made.creatorId, { type: 'post', id: post });
+    return { ...made, member, buyer, lapsed, revoked, gold, post };
+  }
+
+  it('lists the fans with an entitlement in force, once each, a page at a time', async () => {
+    const p = await people();
+    const all = await control().fansOf(p.creatorId, { after: null, limit: 10 });
+    expect([...all]).toEqual([p.member, p.buyer].sort());
+    const first = await control().fansOf(p.creatorId, { after: null, limit: 1 });
+    expect(first).toHaveLength(1);
+    expect(await control().fansOf(p.creatorId, { after: first[0] ?? null, limit: 10 })).toEqual(
+      all.slice(1),
+    );
+    expect(await control().fansOf('kaputt', { after: null, limit: 10 })).toEqual([]);
+    expect(await control().fansOf(p.creatorId, { after: 'kaputt', limit: 10 })).toEqual([]);
   });
 
-  it('knows no resource types until features register them', async () => {
-    const test = await createTestApp({}, { db });
-    try {
-      expect(
-        await test.app.access.canAccess(ANONYMOUS, postOf(world.a.creatorId, world.postPublic)),
-      ).toEqual({
-        allowed: false,
-        reason: 'not_found',
-      });
-    } finally {
-      await test.close();
+  it('answers for each person as canAccess would, for the post and its card', async () => {
+    const p = await people();
+    const readers = await control().readersOf(p.creatorId, 'post', p.post, [
+      p.member,
+      p.buyer,
+      p.lapsed,
+      p.ownerId,
+      'kaputt',
+    ]);
+    expect(readers.get(p.member)).toEqual({
+      whole: { allowed: true, via: 'entitlement', entitlementId: expect.any(String) },
+      card: { allowed: true, via: 'public' },
+      role: null,
+    });
+    for (const userId of [p.buyer, p.lapsed]) {
+      expect(readers.get(userId)?.whole).toMatchObject({ allowed: false });
+      expect(readers.get(userId)?.card).toEqual({ allowed: true, via: 'public' });
+      expect(readers.get(userId)?.whole).toEqual(
+        await control().canAccess(user(userId), postOf(p.creatorId, p.post)),
+      );
     }
+    expect(readers.get(p.ownerId)?.whole).toEqual({
+      allowed: true,
+      via: 'creator_team',
+      role: 'owner',
+    });
+    expect(readers.get(p.ownerId)?.role).toBe('owner');
+    expect(readers.get(p.member)?.role).toBeNull();
+    expect(readers.get('kaputt')?.whole).toEqual({ allowed: false, reason: 'not_found' });
+  });
+
+  it('finds nothing for unknown resources, types and creators', async () => {
+    const p = await people();
+    const none = {
+      whole: { allowed: false, reason: 'not_found' },
+      card: { allowed: false, reason: 'not_found' },
+      role: null,
+    };
+    expect(
+      (await control().readersOf(p.creatorId, 'post', randomUUID(), [p.member])).get(p.member),
+    ).toEqual(none);
+    expect(
+      (await control().readersOf(p.creatorId, 'product', p.post, [p.member])).get(p.member),
+    ).toEqual(none);
+    expect(
+      (await control().readersOf(world.b.creatorId, 'post', p.post, [p.member])).get(p.member),
+    ).toEqual(none);
+    expect((await control().readersOf(p.creatorId, 'post', p.post, [])).size).toBe(0);
+  });
+
+  it('knows the creators a person is a fan of', async () => {
+    const p = await people();
+    expect(await control().fanOf(user(p.member))).toEqual([p.creatorId]);
+    expect(await control().fanOf(user(p.lapsed))).toEqual([]);
+    expect(await control().fanOf(ANONYMOUS)).toEqual([]);
+    expect(await control().fanOf(user('kaputt'))).toEqual([]);
   });
 });

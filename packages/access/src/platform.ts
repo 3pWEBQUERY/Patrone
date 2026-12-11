@@ -1,0 +1,46 @@
+import type { Database } from '@aera/db';
+import {
+  createAccessControl,
+  type AccessControl,
+  type MediaHolders,
+  type ResourceResolvers,
+} from './access-control.js';
+import {
+  offerResolvers,
+  postBatchResolvers,
+  postMediaHolders,
+  postResolvers,
+  productFileHolders,
+} from './resolvers.js';
+
+export interface PlatformAccessDeps {
+  readonly db: Database;
+  /**
+   * Rules a test puts in place of those of the platform; a type given here
+   * answers lists too, through its single resolver.
+   */
+  readonly resolvers?: ResourceResolvers;
+  readonly mediaHolders?: readonly MediaHolders[];
+  readonly now?: () => Date;
+}
+
+/**
+ * The access check with the rules of every section. The API, the worker and
+ * any later process build it here, so that all of them decide alike.
+ */
+export function createPlatformAccess({
+  db,
+  resolvers = {},
+  mediaHolders = [],
+  now,
+}: PlatformAccessDeps): AccessControl {
+  return createAccessControl({
+    db,
+    resolvers: { ...offerResolvers, ...postResolvers, ...resolvers },
+    batchResolvers: Object.fromEntries(
+      Object.entries(postBatchResolvers).filter(([type]) => !(type in resolvers)),
+    ),
+    mediaHolders: [productFileHolders, postMediaHolders, ...mediaHolders],
+    ...(now === undefined ? {} : { now }),
+  });
+}

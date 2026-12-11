@@ -40,17 +40,19 @@ model User {
   createdAt                 DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  memberships      CreatorMember[]
-  entitlements     Entitlement[]
-  auditEntries     AuditLog[]
-  flagChanges      FeatureFlag[]
-  sessions         Session[]
-  passkeys         Passkey[]
-  totpFactor       TotpFactor?
-  oauthIdentities  OAuthIdentity[]
-  uploads          Media[]
-  pollVotes        PollVote[]
-  guardianConsents GuardianConsent[]
+  memberships       CreatorMember[]
+  entitlements      Entitlement[]
+  auditEntries      AuditLog[]
+  flagChanges       FeatureFlag[]
+  sessions          Session[]
+  passkeys          Passkey[]
+  totpFactor        TotpFactor?
+  oauthIdentities   OAuthIdentity[]
+  uploads           Media[]
+  pollVotes         PollVote[]
+  guardianConsents  GuardianConsent[]
+  mailings          PostMailingRecipient[]
+  notificationPrefs NotificationPref[]
 
   @@map("users")
 }
@@ -208,6 +210,12 @@ model Creator {
   postDefaults         PostDefaults?
   priceTemplates       PriceTemplate[]
   priceTemplateAmounts PriceTemplateAmount[]
+  postTags             PostTag[]
+  collections          Collection[]
+  collectionPosts      CollectionPost[]
+  postMailings         PostMailing[]
+  mailingRecipients    PostMailingRecipient[]
+  notificationPrefs    NotificationPref[]
 
   @@map("creators")
 }
@@ -937,41 +945,48 @@ enum PostAudience {
 /// to read, below it locked; the mark itself depends on the language and is
 /// not stored. Who may read it is in post_access_rules.
 model Post {
-  id                   String         @id @default(uuid(7)) @db.Uuid
-  creatorId            String         @map("creator_id") @db.Uuid
-  kind                 PostKind       @default(text)
+  id                   String                   @id @default(uuid(7)) @db.Uuid
+  creatorId            String                   @map("creator_id") @db.Uuid
+  kind                 PostKind                 @default(text)
   /// 1 to 120 characters, one line, trimmed (check constraint, as in the template).
   title                String
   /// Above the mark. Both parts trimmed, \n line breaks, together at most
   /// 8000 characters (check constraint, as in the template).
-  freeBody             String         @default("") @map("free_body")
+  freeBody             String                   @default("") @map("free_body")
   /// Below the mark; never sent to someone the access check refuses.
-  lockedBody           String         @default("") @map("locked_body")
-  status               PostStatus     @default(draft)
+  lockedBody           String                   @default("") @map("locked_body")
+  status               PostStatus               @default(draft)
   /// Set when scheduled; a draft keeps it only after a demotion (see below).
-  publishAt            DateTime?      @map("publish_at") @db.Timestamptz(3)
+  publishAt            DateTime?                @map("publish_at") @db.Timestamptz(3)
   /// When it last went live; kept while it is a draft again.
-  publishedAt          DateTime?      @map("published_at") @db.Timestamptz(3)
+  publishedAt          DateTime?                @map("published_at") @db.Timestamptz(3)
   /// Set exactly for link posts: http or https, at most 2048 characters.
-  linkUrl              String?        @map("link_url")
+  linkUrl              String?                  @map("link_url")
   /// Template rule: when the deletion of this tier left the post without
   /// readers, it became a draft; restoring the tier publishes it again.
-  demotedWithTierId    String?        @map("demoted_with_tier_id") @db.Uuid
+  demotedWithTierId    String?                  @map("demoted_with_tier_id") @db.Uuid
   /// What a reader without access finds (M-8).
-  visibility           PostVisibility @default(glass)
+  visibility           PostVisibility           @default(glass)
   /// The post's own glass (M-7): all set or all null, then the page's
   /// counts (check constraint); the same rules as on pages.
-  glassStrength        Int?           @map("glass_strength") @db.SmallInt
-  glassShowTitle       Boolean?       @map("glass_show_title")
-  glassShowDate        Boolean?       @map("glass_show_date")
-  glassShowMediaCount  Boolean?       @map("glass_show_media_count")
-  glassShowDuration    Boolean?       @map("glass_show_duration")
-  glassShowFileDetails Boolean?       @map("glass_show_file_details")
-  glassText            String?        @map("glass_text")
-  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  glassStrength        Int?                     @map("glass_strength") @db.SmallInt
+  glassShowTitle       Boolean?                 @map("glass_show_title")
+  glassShowDate        Boolean?                 @map("glass_show_date")
+  glassShowMediaCount  Boolean?                 @map("glass_show_media_count")
+  glassShowDuration    Boolean?                 @map("glass_show_duration")
+  glassShowFileDetails Boolean?                 @map("glass_show_file_details")
+  glassText            String?                  @map("glass_text")
+  /// Words of the title, of the part above the mark and of the part below it,
+  /// for the search over a creator's posts (I-5). Generated by Postgres from
+  /// the text (migration sammlungen); the search reads them in
+  /// src/search.ts and decides per reader which of them count.
+  searchTitle          Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, title)")) @map("search_title")
+  searchFree           Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, free_body)")) @map("search_free")
+  searchLocked         Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, locked_body)")) @map("search_locked")
+  createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// In the trash since; the template undoes a deletion.
-  deletedAt            DateTime?      @map("deleted_at") @db.Timestamptz(3)
+  deletedAt            DateTime?                @map("deleted_at") @db.Timestamptz(3)
 
   creator     Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// When the tier leaves the trash for good, only this column becomes null
@@ -982,6 +997,9 @@ model Post {
   pollOptions PollOption[]
   pollVotes   PollVote[]
   prices      Price[]
+  tags        PostTag[]
+  collections CollectionPost[]
+  mailing     PostMailing?
 
   @@unique([creatorId, id])
   @@index([creatorId, status, publishedAt])
@@ -1165,4 +1183,150 @@ model PriceTemplateAmount {
   @@id([templateId, currency])
   @@index([creatorId])
   @@map("price_template_amounts")
+}
+
+// ── Keywords, collections, post e-mails and notifications (section 10) ──
+
+/// A keyword of a post (I-5), as the creator wrote it. Two keywords are the
+/// same by their key, the keyword in lower case; a filter asks for the key.
+model PostTag {
+  postId    String   @map("post_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  key       String
+  /// 1 to 30 characters, trimmed, one line (check constraint).
+  tag       String
+  /// The order the creator gave, 0 to 9 (at most 10 per post).
+  position  Int      @db.SmallInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([postId, key])
+  @@unique([postId, position])
+  @@index([creatorId, key])
+  @@map("post_tags")
+}
+
+/// A collection of posts (I-5): the creator's own grouping, newest post
+/// first. Series (F-47) are not built yet.
+model Collection {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  creatorId   String    @map("creator_id") @db.Uuid
+  /// 1 to 60 characters, one line, trimmed (check constraint).
+  title       String
+  /// Up to 280 characters, trimmed (check constraint).
+  description String    @default("")
+  /// The order of the collections on the page.
+  position    Int
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// In the trash since; a deletion can be undone, the posts stay.
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  creator Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  posts   CollectionPost[]
+
+  @@unique([creatorId, id])
+  @@index([creatorId, position])
+  @@map("collections")
+}
+
+/// A post in a collection; a post can be in several.
+model CollectionPost {
+  collectionId String   @map("collection_id") @db.Uuid
+  postId       String   @map("post_id") @db.Uuid
+  creatorId    String   @map("creator_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator    Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  collection Collection @relation(fields: [collectionId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  post       Post       @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([collectionId, postId])
+  @@index([postId, creatorId])
+  @@index([creatorId])
+  @@map("collection_posts")
+}
+
+enum PostMailingState {
+  /// Asked for; goes out once the post is live.
+  pending
+  /// The worker is handing out the e-mails.
+  sending
+  /// Every recipient's e-mail is queued.
+  sent
+
+  @@map("post_mailing_state")
+}
+
+/// A post sent as e-mail to the fans who may read it (I-8), once per post.
+model PostMailing {
+  id         String           @id @default(uuid(7)) @db.Uuid
+  creatorId  String           @map("creator_id") @db.Uuid
+  postId     String           @unique @map("post_id") @db.Uuid
+  state      PostMailingState @default(pending)
+  /// When the worker took it on; it takes it on again after a while if it
+  /// stopped half-way (check constraint: set from sending on).
+  startedAt  DateTime?        @map("started_at") @db.Timestamptz(3)
+  /// When the last e-mail was queued, and to how many (set exactly when sent).
+  sentAt     DateTime?        @map("sent_at") @db.Timestamptz(3)
+  recipients Int?
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator    Creator                @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post       Post                   @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  deliveries PostMailingRecipient[]
+
+  @@unique([creatorId, id])
+  @@unique([postId, creatorId])
+  @@index([state, startedAt])
+  @@index([creatorId])
+  @@map("post_mailings")
+}
+
+/// One fan's e-mail of a mailing: written before it is queued, so that a
+/// mailing taken on again sends nobody a second one.
+model PostMailingRecipient {
+  mailingId String    @map("mailing_id") @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  creatorId String    @map("creator_id") @db.Uuid
+  /// The whole post, or only what its card shows (the fan may not read it).
+  whole     Boolean
+  queuedAt  DateTime? @map("queued_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator     @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  mailing PostMailing @relation(fields: [mailingId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([mailingId, userId])
+  @@index([userId])
+  @@index([creatorId])
+  @@map("post_mailing_recipients")
+}
+
+enum NotificationKind {
+  /// New posts of the creator, as e-mail (I-8).
+  new_post
+
+  @@map("notification_kind")
+}
+
+/// A fan's choice per creator and kind (F-6). Without a row the e-mail
+/// goes out; the unsubscribe link of every e-mail writes one.
+model NotificationPref {
+  userId    String           @map("user_id") @db.Uuid
+  creatorId String           @map("creator_id") @db.Uuid
+  kind      NotificationKind
+  email     Boolean
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([userId, creatorId, kind])
+  @@index([creatorId, kind])
+  @@map("notification_prefs")
 }

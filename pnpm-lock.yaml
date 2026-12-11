@@ -38,6 +38,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@aera/access':
+        specifier: workspace:*
+        version: link:../../packages/access
       '@aera/config':
         specifier: workspace:*
         version: link:../../packages/config
@@ -218,6 +221,9 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
     devDependencies:
+      '@aera/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@aera/email':
         specifier: workspace:*
         version: link:../../packages/email
@@ -245,15 +251,24 @@ importers:
 
   apps/worker:
     dependencies:
+      '@aera/access':
+        specifier: workspace:*
+        version: link:../../packages/access
       '@aera/config':
         specifier: workspace:*
         version: link:../../packages/config
       '@aera/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@aera/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
       '@aera/email':
         specifier: workspace:*
         version: link:../../packages/email
+      '@aera/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@aera/media':
         specifier: workspace:*
         version: link:../../packages/media
@@ -318,6 +333,25 @@ importers:
       tsx:
         specifier: ^4.23.15
         version: 4.23.15
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.8)(@vitest/coverage-v8@5.1.2)(jsdom@31.1.0(@noble/hashes@2.4.0))(vite@8.4.2(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/access:
+    dependencies:
+      '@aera/db':
+        specifier: workspace:*
+        version: link:../db
+      '@aera/domain':
+        specifier: workspace:*
+        version: link:../domain
+      '@aera/media':
+        specifier: workspace:*
+        version: link:../media
+    devDependencies:
+      '@vitest/coverage-v8':
+        specifier: 5.1.2
+        version: 5.1.2(vitest@5.1.2)
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@22.20.8)(@vitest/coverage-v8@5.1.2)(jsdom@31.1.0(@noble/hashes@2.4.0))(vite@8.4.2(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))

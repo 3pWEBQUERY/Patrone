@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { createMailer, emailJob, renderEmail, type EmailJob } from '../src/index.js';
+import {
+  createMailer,
+  emailJob,
+  postMailJob,
+  postMailJobId,
+  renderEmail,
+  signUnsubscribe,
+  verifyUnsubscribe,
+  type EmailJob,
+} from '../src/index.js';
 
 const job = (overrides: Partial<Extract<EmailJob, { kind: 'sign_in_link' }>> = {}): EmailJob => ({
   kind: 'sign_in_link',
@@ -71,6 +80,118 @@ describe('consent e-mail', () => {
   });
 });
 
+describe('post e-mail', () => {
+  const mail = (
+    overrides: Partial<Extract<EmailJob, { kind: 'new_post' }>> = {},
+  ): Extract<EmailJob, { kind: 'new_post' }> => ({
+    kind: 'new_post',
+    to: 'lea@example.test',
+    locale: 'de-CH',
+    pageName: 'Mara <Lindqvist>',
+    title: 'Neue Demo',
+    text: 'Heute im Studio.\nMit Band.\n\nDie Spuren im Detail.',
+    whole: true,
+    postUrl: 'http://mara.aera.localhost:3000/#beitrag-1',
+    unsubscribeUrl: 'http://aera.localhost:3000/v1/notifications/unsubscribe?t=abc',
+    ...overrides,
+  });
+
+  it('carries the whole text to a reader, with the link and a way out', () => {
+    const email = renderEmail(mail());
+    expect(email.subject).toBe('Mara <Lindqvist>: Neue Demo');
+    expect(email.text).toContain('Mara <Lindqvist> hat einen neuen Beitrag veröffentlicht.');
+    expect(email.text).toContain('Heute im Studio.\nMit Band.\n\nDie Spuren im Detail.');
+    expect(email.text).toContain('Beitrag ansehen: http://mara.aera.localhost:3000/#beitrag-1');
+    expect(email.text).toContain(
+      'Keine E-Mails mehr von Mara <Lindqvist>: http://aera.localhost:3000/v1/notifications/unsubscribe?t=abc',
+    );
+    expect(email.text).not.toContain('Mitglieder');
+    expect(email.html).toContain('<p style="margin:0 0 16px">Heute im Studio.<br>Mit Band.</p>');
+    expect(email.html).toContain('Mara &lt;Lindqvist&gt;');
+    expect(email.html).not.toContain('<Lindqvist>');
+    expect(email.headers).toEqual({
+      'List-Unsubscribe': '<http://aera.localhost:3000/v1/notifications/unsubscribe?t=abc>',
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    });
+  });
+
+  it('tells a fan who may not read it how it opens, without a title the glass hides', () => {
+    const email = renderEmail(mail({ title: null, text: 'Nur der Anriss.', whole: false }));
+    expect(email.subject).toBe('Neuer Beitrag von Mara <Lindqvist>');
+    expect(email.text).toContain('Nur der Anriss.');
+    expect(email.text).toContain('Den ganzen Beitrag lesen Mitglieder.');
+    expect(email.html).not.toContain('<h1');
+    const empty = renderEmail(mail({ text: '', whole: false }));
+    expect(empty.text).not.toContain('\n\n\n');
+  });
+
+  it('speaks English', () => {
+    const email = renderEmail(mail({ locale: 'en', whole: false }));
+    expect(email.subject).toBe('Mara <Lindqvist>: Neue Demo');
+    expect(email.text).toContain('Members read the whole post.');
+    expect(email.text).toContain('No more emails from Mara <Lindqvist>');
+  });
+
+  it('is a job only with web links', () => {
+    expect(emailJob.safeParse(mail()).success).toBe(true);
+    expect(emailJob.safeParse(mail({ postUrl: 'javascript:alert(1)' })).success).toBe(false);
+    expect(emailJob.safeParse(mail({ unsubscribeUrl: 'mailto:x@example.test' })).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('post mailing jobs', () => {
+  it('name a creator and a mailing, or the sweep', () => {
+    const ids = { creatorId: randomUUID(), mailingId: randomUUID() };
+    expect(postMailJob.safeParse({ kind: 'send', ...ids }).success).toBe(true);
+    expect(postMailJob.safeParse({ kind: 'sweep' }).success).toBe(true);
+    expect(postMailJob.safeParse({ kind: 'send', ...ids, creatorId: 'a' }).success).toBe(false);
+  });
+
+  it('are one per mailing and time', () => {
+    const at = new Date('2026-12-11T10:00:00Z');
+    expect(postMailJobId('m', at)).toBe(postMailJobId('m', new Date(at)));
+    expect(postMailJobId('m', at)).not.toBe(postMailJobId('m', new Date(at.getTime() + 1)));
+  });
+});
+
+describe('unsubscribe link', () => {
+  const key = Buffer.alloc(32, 7);
+  const target = {
+    userId: '0193a4b2-7c11-7d2e-9f00-1a2b3c4d5e6f',
+    creatorId: '0193a4b2-7c11-7d2e-9f00-aabbccddeeff',
+    kind: 'new_post' as const,
+  };
+
+  it('names the fan, the creator and the kind, signed', () => {
+    const token = signUnsubscribe(key, target);
+    expect(token).toMatch(/^[A-Za-z0-9_.-]+$/);
+    expect(token.length).toBeLessThan(110);
+    expect(verifyUnsubscribe(key, token)).toEqual(target);
+    expect(signUnsubscribe(key, { ...target, userId: target.userId.toUpperCase() })).toBe(token);
+  });
+
+  it('is refused when changed, made with another key or malformed', () => {
+    const token = signUnsubscribe(key, target);
+    const [user, creator, kind, mac] = token.split('.');
+    const other = signUnsubscribe(key, { ...target, userId: target.creatorId });
+    const otherUser = other.split('.')[0];
+    expect(verifyUnsubscribe(Buffer.alloc(32, 8), token)).toBeNull();
+    expect(verifyUnsubscribe(key, [otherUser, creator, kind, mac].join('.'))).toBeNull();
+    expect(verifyUnsubscribe(key, [user, creator, 'other', mac].join('.'))).toBeNull();
+    expect(verifyUnsubscribe(key, [user, creator, kind, `${mac}A`].join('.'))).toBeNull();
+    expect(verifyUnsubscribe(key, [user, creator, kind, mac?.slice(1)].join('.'))).toBeNull();
+    expect(verifyUnsubscribe(key, [user, 'kurz', kind, mac].join('.'))).toBeNull();
+    expect(verifyUnsubscribe(key, `${token}.mehr`)).toBeNull();
+    expect(verifyUnsubscribe(key, '')).toBeNull();
+    // 22 characters of base64url hold 132 bits; only the spelling of 128 counts.
+    const loose = `${user?.slice(0, 21)}${user?.at(21) === 'A' ? 'B' : 'A'}`;
+    expect(verifyUnsubscribe(key, [loose, creator, kind, mac].join('.'))).toBeNull();
+    expect(() => signUnsubscribe(key, { ...target, userId: 'jemand' })).toThrow(RangeError);
+  });
+});
+
 describe('e-mail jobs', () => {
   it('accept only complete jobs with a web link', () => {
     expect(emailJob.safeParse(job()).success).toBe(true);
@@ -108,6 +229,44 @@ describe('mailer', () => {
       Subject: 'Dein Link zum Anmelden',
       From: { Address: 'hallo@aera.localhost' },
     });
+  });
+
+  it('sends the header lines for leaving with one click', async () => {
+    const to = `probe-${randomUUID()}@example.test`;
+    const mailer = createMailer({
+      host: process.env.SMTP_HOST ?? '127.0.0.1',
+      port: Number(process.env.SMTP_PORT ?? 1025),
+      from: process.env.MAIL_FROM ?? 'Aera <hallo@aera.localhost>',
+      requireTls: false,
+    });
+    const unsubscribeUrl = 'http://aera.localhost:3000/v1/notifications/unsubscribe?t=abc';
+    try {
+      await mailer.send(
+        to,
+        renderEmail({
+          kind: 'new_post',
+          to,
+          locale: 'de-CH',
+          pageName: 'Mara',
+          title: 'Neue Demo',
+          text: 'Heute im Studio.',
+          whole: true,
+          postUrl: 'http://mara.aera.localhost:3000/',
+          unsubscribeUrl,
+        }),
+      );
+    } finally {
+      mailer.close();
+    }
+    const found = (await (
+      await fetch(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:"${to}"`)}`)
+    ).json()) as { messages: { ID: string }[] };
+    const id = found.messages[0]?.ID ?? '';
+    const headers = (await (
+      await fetch(`${mailpit}/api/v1/message/${id}/headers`)
+    ).json()) as Record<string, string[]>;
+    expect(headers['List-Unsubscribe']).toEqual([`<${unsubscribeUrl}>`]);
+    expect(headers['List-Unsubscribe-Post']).toEqual(['List-Unsubscribe=One-Click']);
   });
 
   it('refuses to send without TLS when TLS is required, as in production', async () => {

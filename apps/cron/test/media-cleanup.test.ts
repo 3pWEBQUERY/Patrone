@@ -116,6 +116,7 @@ describe('emptying the trash', () => {
       { table: 'tiers', deleted: 0 },
       { table: 'products', deleted: 0 },
       { table: 'media', deleted: 2 },
+      { table: 'collections', deleted: 0 },
     ]);
     expect(result.leftovers).toBeGreaterThanOrEqual(1);
 
@@ -139,6 +140,7 @@ describe('emptying the trash', () => {
         { table: 'tiers', deleted: 0 },
         { table: 'products', deleted: 0 },
         { table: 'media', deleted: 0 },
+        { table: 'collections', deleted: 0 },
       ],
     });
   });
