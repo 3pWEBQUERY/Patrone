@@ -878,7 +878,13 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Gebaut und getestet: die Regeln in `domain` (`payments/memberships.ts`) und der Stripe-Anbieter für Abos (`payments/src/stripe-memberships.ts`), geprüft gegen den nachgebauten Stripe-Server; dazu der Speicher-Anbieter für die Tests der Apps.
   - Teil 1 fertig: Migration `20261212140000_mitgliedschaften` mit acht Tabellen, Prüfungen und Triggern (Plätze AE023, Stufe mit Mitgliedern AE024, Änderungsschutz AE022, Zugang nur für bezahlte Mitglieder) und das Modul `db/src/subscriptions.ts`. Belegnummern teilen sich den Zähler mit den Bestellungen (`receipts.ts`). 36 neue db-Tests, Abdeckung von `subscriptions.ts` 98.9 % der Zeilen und 95.6 % der Zweige.
   - Tests, die bisher einen Mitgliedschafts-Zugang von Hand anlegten (access, API, E2E Konto löschen), legen jetzt eine echte bezahlte Mitgliedschaft an (`payTestMembership`).
-  - Als Nächstes: Worker und Webhooks (Teil 2b), dann API, Web und Prüfung.
+  - Teil 2b fertig: Worker `apps/worker/src/memberships.ts` für die Ereignisse oben (Checkout, Rechnung bezahlt oder fehlgeschlagen, Abo geändert, pausiert, fortgesetzt, beendet, Ermächtigung geändert). Je bezahlte Rechnung, jeder Schritt wiederholbar: Buchung mit Zugang in einer Transaktion, geplante Überweisung, Belegnummer, TWINT-Ermächtigung, E-Mail beim Beitritt (einmal). Eine neue TWINT-Ermächtigung ersetzt die alte; die übrigen TWINT-Abos des Fans beim selben Stripe-Kunden ziehen auf sie um. Echtzeit-Meldung über den Redis-Kanal `aera:memberships:changed`. E-Mail «membership_notice» in de-CH und en für Beitritt, Wechsel, Pause und Kündigung; Link in den Fan-Bereich `/konto/mitgliedschaften` (Seite folgt mit Teil 4). 27 neue Worker-Tests gegen den Speicher-Anbieter, Abdeckung von `memberships.ts` 97.9 % der Zeilen und 92.6 % der Zweige.
+  - Abweichungen, im Bericht zu nennen:
+    - Überweisung und Belegnummer sind eigene, wiederholbare Schritte nach der Buchungs-Transaktion, wie bei den Bestellungen (hier stand «in einer Transaktion»).
+    - Die E-Mails bei Wechsel, Pause und Kündigung verschickt die API (Teil 3), wenn der Fan es auslöst; was Stripe selbst ändert (Verlängerung, geplanter Wechsel tritt in Kraft), löst keine E-Mail aus.
+    - Ein TWINT-Abo bei einem anderen Stripe-Kunden (ein Gast bekommt je Checkout einen eigenen) kann nicht umziehen, weil Stripe eine Zahlungsart an einen Kunden bindet. Es wird protokolliert und fällt bei der nächsten Abbuchung in die Zahlungsrettung (Abschnitt 21).
+    - Nennt Stripe einen Wechsel in eine volle Stufe, den Aera nicht geplant hat, behält Aera seine eigenen Pläne; die Zahlung wird trotzdem gebucht.
+  - Als Nächstes: API (Teil 3), dann Web und Prüfung.
 
 ### 21. Zahlungsrettung
 - **PRD:** B-1.

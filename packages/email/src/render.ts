@@ -312,6 +312,56 @@ function purchaseReceipt(
   return { subject: format(job.locale, texts.subject, values), text, html };
 }
 
+function membershipNotice(
+  job: Extract<EmailJob, { kind: 'membership_notice' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.membershipNotice;
+  const day = (at: string) =>
+    new Intl.DateTimeFormat(job.locale, { dateStyle: 'long', timeZone: job.timeZone }).format(
+      new Date(at),
+    );
+  const price = format(job.locale, texts.price, { amount: job.amount, interval: job.interval });
+  const values = {
+    event: job.event,
+    page: job.pageName,
+    tier: job.tierName,
+    price,
+    date: day(job.date),
+    from: job.from === null ? '' : day(job.from),
+  };
+  const body = format(job.locale, texts.body, values);
+  const fact = format(job.locale, texts.fact, values);
+  const url = escapeHtml(job.url);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 24px">${escapeHtml(fact)}</p>`,
+      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
+      `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.signIn)}</p>`,
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    body,
+    '',
+    fact,
+    '',
+    `${texts.button}: ${job.url}`,
+    '',
+    texts.signIn,
+    '',
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
 /** Subject, plain text and HTML of an e-mail, in the language of the job. */
 export function renderEmail(job: EmailJob): RenderedEmail {
   const t = messages[job.locale].email;
@@ -328,5 +378,7 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return dataExportReady(job, t);
     case 'purchase_receipt':
       return purchaseReceipt(job, t);
+    case 'membership_notice':
+      return membershipNotice(job, t);
   }
 }

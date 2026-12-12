@@ -30,23 +30,28 @@ import {
   type PaymentsJob,
 } from '@aera/email';
 import {
+  encodeMembershipChanged,
   encodeOrderChanged,
+  MEMBERSHIP_EVENTS_CHANNEL,
   ORDER_EVENTS_CHANNEL,
   ProviderError,
+  type MembershipChanged,
   type OrderChanged,
   type PaymentProvider,
   type ProviderTransfer,
 } from '@aera/payments';
 import { CHECKOUT_EVENT_PREFIX, checkoutEvent, type CheckoutPlatform } from './checkout.js';
 import type { QueuedJob } from './data-export.js';
+import { isMembershipEvent, membershipCheckoutEvent, membershipEvent } from './memberships.js';
 
 /**
  * The payment layer's background work (PRD ON-10, ST-5, section 9 and 11):
  *
  * - events: the webhook stored a thin event; the worker reads the object it
  *   is about from the provider and keeps its state (accounts, payouts,
- *   transfers, checkouts in ./checkout.ts). The provider's word is read
- *   fresh, never taken from the event.
+ *   transfers, checkouts in ./checkout.ts, memberships in
+ *   ./memberships.ts). The provider's word is read fresh, never taken from
+ *   the event.
  * - transfers: every few minutes the due creator shares are queued, one job
  *   per transfer, and sent to the creator's current account. A transfer is
  *   booked in the ledger when the provider made it.
@@ -103,6 +108,8 @@ export interface PaymentsDeps {
   readonly emails: { queue(jobs: readonly QueuedJob<EmailJob>[]): Promise<void> };
   /** Tells the API that an order changed, for the buyer's open page (M-10). */
   readonly orderEvents: { changed(event: OrderChanged): Promise<void> };
+  /** Tells the API that a membership changed, for the fan's open page (section 20). */
+  readonly membershipEvents: { changed(event: MembershipChanged): Promise<void> };
   readonly platform: CheckoutPlatform;
   readonly logger: Logger;
   readonly now: () => Date;
@@ -389,11 +396,23 @@ async function transferEvent(deps: PaymentsDeps, event: ProviderEventRow): Promi
   return processed(confirmation.kind === 'confirmed' ? 'Marked sent and booked' : undefined);
 }
 
+/** A checkout of an order (./checkout.ts) or of a membership (./memberships.ts). */
+async function anyCheckoutEvent(deps: PaymentsDeps, event: ProviderEventRow): Promise<Handled> {
+  if (event.relatedObjectId === null || event.accountId !== null) {
+    return ignored('The event names no checkout of the platform');
+  }
+  const checkout = await deps.provider.retrieveCheckout(event.relatedObjectId);
+  return checkout.subscriptionId === null
+    ? checkoutEvent(deps, event, checkout)
+    : membershipCheckoutEvent(deps, event, checkout);
+}
+
 function handle(deps: PaymentsDeps, event: ProviderEventRow): Promise<Handled> {
   if (ACCOUNT_EVENT.test(event.type)) return accountEvent(deps, event);
   if (event.type.startsWith('v1.payout.')) return payoutEvent(deps, event);
   if (event.type.startsWith('v1.transfer.')) return transferEvent(deps, event);
-  if (event.type.startsWith(CHECKOUT_EVENT_PREFIX)) return checkoutEvent(deps, event);
+  if (event.type.startsWith(CHECKOUT_EVENT_PREFIX)) return anyCheckoutEvent(deps, event);
+  if (isMembershipEvent(event.type)) return membershipEvent(deps, event);
   return Promise.resolve(ignored(`Aera does not use ${event.type}`));
 }
 
@@ -775,12 +794,17 @@ export function paymentsProcessor(deps: PaymentsDeps): (job: Job) => Promise<unk
 /** E-mails queued by this worker are kept a day under their id, against doubles. */
 const DAY_SECONDS = 24 * 60 * 60;
 
-export interface PaymentsWorkerDeps extends Omit<PaymentsDeps, 'jobs' | 'emails' | 'orderEvents'> {
+export interface PaymentsWorkerDeps extends Omit<
+  PaymentsDeps,
+  'jobs' | 'emails' | 'orderEvents' | 'membershipEvents'
+> {
   /** Its own connection, with maxRetriesPerRequest null (BullMQ blocks on it). */
   readonly connection: Redis;
   readonly prefix: string;
   /** Where changes of orders go; ORDER_EVENTS_CHANNEL, which the API hears, unless a test sets another. */
   readonly orderChannel?: string;
+  /** Where changes of memberships go; MEMBERSHIP_EVENTS_CHANNEL unless a test sets another. */
+  readonly membershipChannel?: string;
 }
 
 export interface PaymentsWorker {
@@ -806,11 +830,17 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
     },
   });
   const orderChannel = deps.orderChannel ?? ORDER_EVENTS_CHANNEL;
+  const membershipChannel = deps.membershipChannel ?? MEMBERSHIP_EVENTS_CHANNEL;
   const full: PaymentsDeps = {
     ...deps,
     orderEvents: {
       async changed(event) {
         await deps.connection.publish(orderChannel, encodeOrderChanged(event));
+      },
+    },
+    membershipEvents: {
+      async changed(event) {
+        await deps.connection.publish(membershipChannel, encodeMembershipChanged(event));
       },
     },
     emails: {

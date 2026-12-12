@@ -489,3 +489,78 @@ describe('purchase receipt e-mail (section 19, F-57)', () => {
     expect(emailJob.safeParse(receipt({ paidAt: 'gestern' })).success).toBe(false);
   });
 });
+
+describe('membership e-mails (section 20, F-64)', () => {
+  type Notice = Extract<EmailJob, { kind: 'membership_notice' }>;
+  const notice = (overrides: Partial<Notice> = {}): Notice => ({
+    kind: 'membership_notice',
+    to: 'fan@example.test',
+    locale: 'de-CH',
+    event: 'joined',
+    pageName: 'Mara Lindqvist',
+    tierName: 'Unterstützer',
+    amount: 'CHF 5.00',
+    interval: 'month',
+    // Late evening in Zurich, already the next day in UTC.
+    date: '2027-01-12T23:30:00.000Z',
+    from: null,
+    timeZone: 'Europe/Zurich',
+    url: 'https://aera.test/konto/mitgliedschaften',
+    ...overrides,
+  });
+
+  it('welcomes a new member with the next payment', () => {
+    const email = renderEmail(notice());
+    expect(email.subject).toBe('Willkommen bei Mara Lindqvist');
+    expect(email.text).toContain(
+      'Danke! Du bist jetzt Mitglied von Mara Lindqvist in der Stufe «Unterstützer».',
+    );
+    expect(email.text).toContain('Nächste Zahlung am 13. Januar 2027: CHF 5.00 im Monat');
+    expect(email.text).toContain(
+      'Mitgliedschaft verwalten: https://aera.test/konto/mitgliedschaften',
+    );
+    expect(email.html).toContain('href="https://aera.test/konto/mitgliedschaften"');
+    expect(email.html).toContain('Unterstützer, CHF 5.00 im Monat');
+    expect(email.headers).toBeUndefined();
+  });
+
+  it('names the new tier, the pause and the end of a cancelled membership', () => {
+    const changed = renderEmail(notice({ event: 'changed', tierName: 'Gold', interval: 'year' }));
+    expect(changed.subject).toBe('Deine Mitgliedschaft bei Mara Lindqvist ändert sich');
+    expect(changed.text).toContain('wechselt in die Stufe «Gold».');
+    expect(changed.text).toContain('Ab 13. Januar 2027: CHF 5.00 im Jahr');
+    const paused = renderEmail(notice({ event: 'paused', from: '2026-12-12T09:00:00.000Z' }));
+    expect(paused.subject).toBe('Deine Mitgliedschaft bei Mara Lindqvist pausiert');
+    expect(paused.text).toContain(
+      'pausiert vom 12. Dezember 2026 bis 13. Januar 2027. In dieser Zeit bezahlst du nichts.',
+    );
+    const canceled = renderEmail(notice({ event: 'canceled' }));
+    expect(canceled.subject).toBe('Deine Mitgliedschaft bei Mara Lindqvist ist gekündigt');
+    expect(canceled.text).toContain(
+      'Bis 13. Januar 2027 bleibt alles für dich offen. Bis dahin kannst du die Kündigung zurücknehmen.',
+    );
+  });
+
+  it('keeps markup of a name out of the HTML', () => {
+    const email = renderEmail(notice({ tierName: '<i>Gold</i>' }));
+    expect(email.html).toContain('&lt;i&gt;Gold&lt;/i&gt;');
+    expect(email.html).not.toContain('<i>Gold</i>');
+  });
+
+  it('speaks English', () => {
+    const email = renderEmail(notice({ locale: 'en' }));
+    expect(email.subject).toBe('Welcome to Mara Lindqvist');
+    expect(email.text).toContain('Next payment on January 13, 2027: CHF 5.00 a month');
+    expect(renderEmail(notice({ locale: 'en', event: 'canceled' })).subject).toBe(
+      'Your membership with Mara Lindqvist is cancelled',
+    );
+  });
+
+  it('is a job only with a known event and real dates', () => {
+    expect(emailJob.safeParse(notice()).success).toBe(true);
+    expect(emailJob.safeParse(notice({ date: 'bald' })).success).toBe(false);
+    expect(emailJob.safeParse({ ...notice(), event: 'renewed' as Notice['event'] }).success).toBe(
+      false,
+    );
+  });
+});

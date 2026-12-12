@@ -121,6 +121,33 @@ export const purchaseReceiptMail = z.object({
   url: link,
 });
 
+/**
+ * A member joined, changes tier, pauses or cancels (section 20, F-64): one
+ * e-mail each, with the tier, the price and the day that matters. The
+ * receipts lie in the fan area as PDF; the monthly charge has no e-mail.
+ */
+export const membershipNoticeMail = z.object({
+  kind: z.literal('membership_notice'),
+  to: address,
+  locale: z.enum(locales),
+  event: z.enum(['joined', 'changed', 'paused', 'canceled']),
+  pageName: z.string().min(1).max(60),
+  tierName: z.string().min(1).max(40),
+  /** Formatted for the locale, e.g. «CHF 5.00». */
+  amount: z.string().min(1).max(40),
+  interval: z.enum(['month', 'year']),
+  /**
+   * joined: the next payment; changed: when the new tier applies; paused:
+   * when it continues; canceled: when the access ends.
+   */
+  date: z.iso.datetime(),
+  /** When a pause begins; only for paused. */
+  from: z.iso.datetime().nullable(),
+  /** The time zone the dates are shown in, e.g. Europe/Zurich. */
+  timeZone: z.string().min(1).max(64),
+  url: link,
+});
+
 export const emailJob = z.discriminatedUnion('kind', [
   signInLinkMail,
   guardianConsentMail,
@@ -128,6 +155,7 @@ export const emailJob = z.discriminatedUnion('kind', [
   moderationNoticeMail,
   dataExportReadyMail,
   purchaseReceiptMail,
+  membershipNoticeMail,
 ]);
 
 export type EmailJob = z.infer<typeof emailJob>;
@@ -137,6 +165,7 @@ export type NewPostMail = z.infer<typeof newPostMail>;
 export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;
 export type DataExportReadyMail = z.infer<typeof dataExportReadyMail>;
 export type PurchaseReceiptMail = z.infer<typeof purchaseReceiptMail>;
+export type MembershipNoticeMail = z.infer<typeof membershipNoticeMail>;
 
 /**
  * The e-mails of a post go out from this queue: the worker finds the fans,

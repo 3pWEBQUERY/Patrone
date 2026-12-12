@@ -1207,6 +1207,17 @@
       "button": "Zur Bibliothek",
       "signIn": "Den Beleg und alles, was du gekauft hast, findest du in deiner Bibliothek. Melde dich dafür mit dieser E-Mail-Adresse an.",
       "footer": "Du bekommst diese E-Mail, weil mit dieser Adresse bei Aera bezahlt wurde."
+    },
+    "membershipNotice": {
+      "subject": "{event, select, joined {Willkommen bei {page}} changed {Deine Mitgliedschaft bei {page} ändert sich} paused {Deine Mitgliedschaft bei {page} pausiert} other {Deine Mitgliedschaft bei {page} ist gekündigt}}",
+      "preview": "{tier}, {price}",
+      "greeting": "Hallo",
+      "body": "{event, select, joined {Danke! Du bist jetzt Mitglied von {page} in der Stufe «{tier}». Alles, was zu deiner Stufe gehört, ist für dich offen.} changed {Deine Mitgliedschaft bei {page} wechselt in die Stufe «{tier}».} paused {Deine Mitgliedschaft bei {page} in der Stufe «{tier}» pausiert vom {from} bis {date}. In dieser Zeit bezahlst du nichts.} other {Du hast deine Mitgliedschaft bei {page} in der Stufe «{tier}» gekündigt.}}",
+      "fact": "{event, select, joined {Nächste Zahlung am {date}: {price}} changed {Ab {date}: {price}} paused {Danach geht es weiter mit {price}.} other {Bis {date} bleibt alles für dich offen. Bis dahin kannst du die Kündigung zurücknehmen.}}",
+      "price": "{amount} {interval, select, year {im Jahr} other {im Monat}}",
+      "button": "Mitgliedschaft verwalten",
+      "signIn": "Pausieren, wechseln oder kündigen kannst du jederzeit unter «Mitgliedschaften» in deinem Konto. Melde dich dafür mit dieser E-Mail-Adresse an.",
+      "footer": "Du bekommst diese E-Mail, weil du mit dieser Adresse bei Aera Mitglied bist."
     }
   },
   "auth": {

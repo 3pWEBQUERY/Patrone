@@ -695,11 +695,14 @@ export type PaidInvoice =
  * the period it pays, the member of a guest's membership, the provider's
  * state read with it, and the entitlement after it. An expired membership
  * is refused (`not_payable`): that money needs a look by hand.
+ * `keepReservations` works as for `applyMembershipState`, so that a change
+ * the provider names into a full tier does not keep the payment unbooked.
  */
 export async function payMembershipInvoice(
   tenant: TenantDb,
   invoice: MembershipInvoice,
   state: MembershipState,
+  options: { readonly keepReservations?: boolean } = {},
 ): Promise<PaidInvoice> {
   const { journal } = invoice;
   if (journal.creatorId !== tenant.creatorId) {
@@ -768,7 +771,7 @@ export async function payMembershipInvoice(
           ...state,
           ...(invoice.paymentMethod === null ? {} : { paymentMethod: invoice.paymentMethod }),
         },
-        { paid: { paidAt: invoice.paidAt, periodEnd: invoice.periodEnd } },
+        { ...options, paid: { paidAt: invoice.paidAt, periodEnd: invoice.periodEnd } },
       );
       return { status: 'paid', membership, payment, journal: booked.journal };
     });

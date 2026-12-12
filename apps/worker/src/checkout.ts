@@ -380,15 +380,15 @@ async function pay(
   return processed();
 }
 
-/** Handles one checkout event of the platform's own account. */
+/**
+ * Handles one checkout event of the platform's own account, for an order;
+ * ./payments.ts read the checkout and sends those of memberships elsewhere.
+ */
 export async function checkoutEvent(
   deps: CheckoutDeps,
   event: ProviderEventRow,
+  checkout: ProviderCheckout,
 ): Promise<CheckoutHandled> {
-  if (event.relatedObjectId === null || event.accountId !== null) {
-    return ignored('The event names no checkout of the platform');
-  }
-  const checkout = await deps.provider.retrieveCheckout(event.relatedObjectId);
   const log = { eventId: event.id, checkoutId: checkout.id };
   const found = await orderOf(deps, checkout, log);
   if (found.kind === 'none') return ignored(found.note);

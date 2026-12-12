@@ -1,0 +1,876 @@
+import type { Logger } from 'pino';
+import {
+  applyMembershipState,
+  attachMembershipCheckout,
+  attachProviderSubscription,
+  expireMembership,
+  findMembership,
+  firstPaymentAt,
+  markMembershipMailed,
+  MembershipError,
+  membershipPaymentKey,
+  payMembershipInvoice,
+  priceOfProviderPrice,
+  scheduleTransfer,
+  type Database,
+  type MandateRow,
+  type MembershipPaymentRow,
+  type MembershipRow,
+  type MembershipState,
+  type PaidInvoice,
+  type ProviderEventRow,
+  type TenantDb,
+} from '@aera/db';
+import {
+  formatMoney,
+  money,
+  paymentJournal,
+  PaymentRuleError,
+  platformFeeOf,
+  PLATFORM_TIME_ZONE,
+  splitPayment,
+  transferDueAt,
+  type Journal,
+  type SubscriptionStatus,
+} from '@aera/domain';
+import type { EmailJob, MembershipNoticeMail } from '@aera/email';
+import {
+  ProviderError,
+  type InvoicePayment,
+  type MembershipChanged,
+  type PaymentProvider,
+  type ProviderCheckout,
+  type ProviderInvoice,
+  type ProviderSubscription,
+  type ProviderSubscriptionStatus,
+} from '@aera/payments';
+import { yearInZurich, type CheckoutHandled, type CheckoutPlatform } from './checkout.js';
+import type { QueuedJob } from './data-export.js';
+
+/**
+ * Keeps memberships (section 20, PRD M-1 to M-6) in step with the
+ * provider's subscriptions. As for every event, the subscription, the
+ * invoice or the mandate is read fresh; the event only says that something
+ * changed.
+ *
+ * A paid invoice, in this order, each step safe to repeat:
+ * 1. books it: the payment, the invoice with its period, the member of a
+ *    guest's membership, the provider's state and the entitlement after it,
+ *    in one transaction (`payMembershipInvoice`);
+ * 2. plans the transfer of the creator's share (section 18);
+ * 3. gives the invoice its receipt number (F-57);
+ * 4. paid with TWINT: notes the mandate; a new one replaces the fan's
+ *    earlier one, and their other TWINT memberships move to it (F-64);
+ * 5. the first payment: queues the e-mail about joining, once (F-64).
+ * The e-mails about a change, a pause and a cancellation go out from the
+ * API, where the fan asks for them; changes the provider makes by itself
+ * (renewals, the planned change coming into force) send none (F-64).
+ */
+
+export interface MembershipDeps {
+  readonly db: Database;
+  readonly provider: PaymentProvider;
+  /** Puts e-mails into the e-mail queue; a second job under an id it holds adds none. */
+  readonly emails: { queue(jobs: readonly QueuedJob<EmailJob>[]): Promise<void> };
+  /** Tells the API that a membership changed, for the fan's open page. */
+  readonly membershipEvents: { changed(event: MembershipChanged): Promise<void> };
+  readonly platform: CheckoutPlatform;
+  readonly logger: Logger;
+  readonly now: () => Date;
+}
+
+const processed = (note?: string): CheckoutHandled =>
+  note === undefined ? { outcome: 'processed' } : { outcome: 'processed', note };
+const ignored = (note: string): CheckoutHandled => ({ outcome: 'ignored', note });
+
+const INVOICE_EVENT_PREFIX = 'v1.invoice.';
+const INVOICE_FAILED = 'v1.invoice.payment_failed';
+const SUBSCRIPTION_EVENT_PREFIX = 'v1.customer.subscription.';
+const MANDATE_UPDATED = 'v1.mandate.updated';
+
+/** The payment methods whose mandate a fan holds once, for all creators (F-64, point 3). */
+export const MANDATE_METHODS: readonly string[] = ['twint'];
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The provider's events about subscriptions, their invoices and mandates. */
+export function isMembershipEvent(type: string): boolean {
+  return (
+    type.startsWith(INVOICE_EVENT_PREFIX) ||
+    type.startsWith(SUBSCRIPTION_EVENT_PREFIX) ||
+    type === MANDATE_UPDATED
+  );
+}
+
+/** Paid at the provider, but its payment is not booked there yet; a later attempt reads it again. */
+export class InvoiceNotBookedYet extends Error {
+  constructor(invoiceId: string) {
+    super(`Invoice ${invoiceId} is paid, but its payment is not booked yet`);
+    this.name = 'InvoiceNotBookedYet';
+  }
+}
+
+/** A price at the provider that is none of the creator's tier prices: nothing can be mapped. */
+class ForeignPrice extends Error {
+  constructor(providerPriceId: string | null) {
+    super(`The provider's price ${String(providerPriceId)} is no tier price of this creator`);
+    this.name = 'ForeignPrice';
+  }
+}
+
+/** The place in the web app where a member manages their memberships (F-64, point 4). */
+export function membershipsUrl(webOrigin: string): string {
+  return new URL('/konto/mitgliedschaften', webOrigin).toString();
+}
+
+/** The id of the e-mail about joining; the e-mail queue keeps it a day, against doubles. */
+export function joinedMailJobId(subscriptionId: string): string {
+  return `membership_joined_${subscriptionId}`;
+}
+
+// ── The provider's state in Aera's terms ──────────────────────────────
+
+const STATUS: Readonly<Record<ProviderSubscriptionStatus, SubscriptionStatus>> = {
+  incomplete: 'incomplete',
+  incomplete_expired: 'expired',
+  trialing: 'active',
+  active: 'active',
+  // Payment recovery (section 21) decides what follows; until then access stays.
+  past_due: 'past_due',
+  unpaid: 'past_due',
+  paused: 'paused',
+  canceled: 'canceled',
+};
+
+async function aeraPrice(tenant: TenantDb, providerPriceId: string | null): Promise<string> {
+  const priceId =
+    providerPriceId === null ? null : await priceOfProviderPrice(tenant, providerPriceId);
+  if (priceId === null) throw new ForeignPrice(providerPriceId);
+  return priceId;
+}
+
+/**
+ * What the provider says about a membership, in Aera's terms. A plan the
+ * provider dropped or finished, and a pause it ended, no longer count.
+ */
+export async function membershipStateOf(
+  tenant: TenantDb,
+  subscription: ProviderSubscription,
+  at: Date,
+): Promise<MembershipState> {
+  const schedule =
+    subscription.schedule !== null &&
+    (subscription.schedule.status === 'not_started' || subscription.schedule.status === 'active')
+      ? subscription.schedule
+      : null;
+  const pause =
+    schedule?.pause === null ||
+    schedule?.pause === undefined ||
+    schedule.pause.resumeStatus === 'succeeded'
+      ? null
+      : { at: schedule.pause.pausesAt, resumeAt: schedule.pause.resumesAt };
+  const change =
+    schedule?.change === null || schedule?.change === undefined
+      ? null
+      : { priceId: await aeraPrice(tenant, schedule.change.priceId), at: schedule.change.startsAt };
+  const waiting = subscription.pendingChange;
+  const pending =
+    waiting === null || waiting.priceId === null
+      ? null
+      : { priceId: await aeraPrice(tenant, waiting.priceId), until: waiting.expiresAt };
+  return {
+    status: STATUS[subscription.status],
+    priceId: await aeraPrice(tenant, subscription.priceId),
+    periodStart: subscription.periodStart,
+    periodEnd: subscription.periodEnd,
+    cancelAt: subscription.cancelAt,
+    endedAt: subscription.endedAt,
+    providerPaymentMethodId: subscription.paymentMethodId,
+    pause,
+    change,
+    pending,
+    at,
+  };
+}
+
+/** The booking of a paid invoice, at the standard fee (memberships are no tips). */
+export function membershipJournal(
+  platform: CheckoutPlatform,
+  invoice: {
+    readonly creatorId: string;
+    readonly providerInvoiceId: string;
+    readonly amount: number;
+    readonly currency: string;
+  },
+  payment: Pick<InvoicePayment, 'tax' | 'fee' | 'paidAt'>,
+): Journal {
+  const gross = money(invoice.amount, invoice.currency);
+  const tax = money(payment.tax, invoice.currency);
+  return paymentJournal({
+    creatorId: invoice.creatorId,
+    idempotencyKey: membershipPaymentKey(invoice.providerInvoiceId),
+    occurredAt: payment.paidAt,
+    split: splitPayment({
+      gross,
+      tax,
+      paymentFee: money(payment.fee, invoice.currency),
+      platformFee: platformFeeOf(gross, tax, platform.fees.standardBps),
+    }),
+  });
+}
+
+// ── Finding the membership ─────────────────────────────────────────────
+
+type Found =
+  | { readonly kind: 'found'; readonly tenant: TenantDb; readonly membership: MembershipRow }
+  | { readonly kind: 'none'; readonly note: string };
+
+function refOf(
+  noted: { id: string; creatorId: string } | null,
+  subscriptionId: string | null,
+  creatorId: string | null,
+): { id: string; creatorId: string } | null {
+  if (noted !== null) return noted;
+  if (subscriptionId === null || creatorId === null) return null;
+  if (!UUID.test(subscriptionId) || !UUID.test(creatorId)) return null;
+  return { id: subscriptionId, creatorId };
+}
+
+/**
+ * The membership behind the provider's subscription: by the subscription
+ * it notes, else by the ids the subscription carries, for the provider may
+ * tell of the subscription before the checkout's event comes. Then the
+ * membership takes the subscription on. Its customer must be the one the
+ * membership is billed to.
+ */
+async function membershipOfSubscription(
+  deps: MembershipDeps,
+  subscription: ProviderSubscription,
+  log: Record<string, unknown>,
+): Promise<Found> {
+  const ref = refOf(
+    await deps.db.memberships.byProviderSubscription(subscription.id),
+    subscription.subscriptionId,
+    subscription.creatorId,
+  );
+  if (ref === null) return { kind: 'none', note: 'The subscription belongs to no membership' };
+  const tenant = deps.db.forCreator(ref.creatorId);
+  let membership = await findMembership(tenant, ref.id);
+  if (membership === null) {
+    return { kind: 'none', note: 'The subscription names a membership Aera does not have' };
+  }
+  if (membership.providerSubscriptionId === null) {
+    try {
+      await attachProviderSubscription(tenant, membership.id, subscription.id);
+    } catch (error) {
+      if (!(error instanceof MembershipError)) throw error;
+    }
+    membership = (await findMembership(tenant, ref.id)) ?? membership;
+  }
+  if (
+    membership.providerSubscriptionId !== subscription.id ||
+    membership.providerCustomerId !== subscription.customerId
+  ) {
+    deps.logger.error(
+      {
+        ...log,
+        subscriptionId: membership.id,
+        otherSubscription: membership.providerSubscriptionId,
+      },
+      'subscription of a membership that has another subscription or customer',
+    );
+    return { kind: 'none', note: 'The membership does not belong to this subscription' };
+  }
+  return { kind: 'found', tenant, membership };
+}
+
+/** The membership a checkout opened: by the checkout it notes, else by the ids it carries. */
+async function membershipOfCheckout(
+  deps: MembershipDeps,
+  checkout: ProviderCheckout,
+): Promise<Found> {
+  const ref = refOf(
+    await deps.db.memberships.bySession(checkout.id),
+    checkout.subscriptionId,
+    checkout.creatorId,
+  );
+  if (ref === null) return { kind: 'none', note: 'The checkout belongs to no membership' };
+  const tenant = deps.db.forCreator(ref.creatorId);
+  let membership = await findMembership(tenant, ref.id);
+  if (membership === null) {
+    return { kind: 'none', note: 'The checkout names a membership Aera does not have' };
+  }
+  if (membership.providerSessionId === null) {
+    try {
+      await attachMembershipCheckout(tenant, membership.id, checkout.id);
+    } catch (error) {
+      // The subscription came first; it is what counts from here.
+      if (!(error instanceof MembershipError)) throw error;
+    }
+    membership = (await findMembership(tenant, ref.id)) ?? membership;
+  }
+  return { kind: 'found', tenant, membership };
+}
+
+// ── Telling the fan's page ─────────────────────────────────────────────
+
+const WATCHED = [
+  'status',
+  'userId',
+  'tierId',
+  'priceId',
+  'periodEnd',
+  'paidThrough',
+  'cancelAt',
+  'pauseAt',
+  'resumeAt',
+  'changePriceId',
+  'pendingPriceId',
+] as const satisfies readonly (keyof MembershipRow)[];
+
+function plain(value: MembershipRow[(typeof WATCHED)[number]]): string | number | null {
+  return value instanceof Date ? value.getTime() : value;
+}
+
+/** Whether a change shows on the fan's page or in the studio. */
+export function seenChange(before: MembershipRow, after: MembershipRow): boolean {
+  return WATCHED.some((key) => plain(before[key]) !== plain(after[key]));
+}
+
+/**
+ * Tells a page that waits for the membership. The booking stands either
+ * way: should Redis fail, the page learns it from its next look.
+ */
+async function announce(
+  deps: MembershipDeps,
+  membership: Pick<MembershipRow, 'id' | 'creatorId'>,
+  log: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await deps.membershipEvents.changed({
+      creatorId: membership.creatorId,
+      subscriptionId: membership.id,
+    });
+  } catch (error) {
+    deps.logger.warn(
+      { ...log, reason: error instanceof Error ? error.message : String(error) },
+      'membership change not announced',
+    );
+  }
+}
+
+// ── Taking over the provider's state ───────────────────────────────────
+
+/**
+ * Takes over the provider's state. Should the provider name a change into
+ * a full tier that Aera did not plan, Aera keeps its own plans and says so
+ * in the log: the seat stays with whoever holds it.
+ */
+async function takeState(
+  deps: MembershipDeps,
+  tenant: TenantDb,
+  subscriptionId: string,
+  state: MembershipState,
+  log: Record<string, unknown>,
+): Promise<MembershipRow> {
+  try {
+    return await applyMembershipState(tenant, subscriptionId, state);
+  } catch (error) {
+    if (!(error instanceof MembershipError) || error.code !== 'no_seat') throw error;
+    deps.logger.error(log, 'provider names a change into a full tier; Aera keeps its own plans');
+    return applyMembershipState(tenant, subscriptionId, state, { keepReservations: true });
+  }
+}
+
+/** The member a guest's first payment makes: the account of the address they typed (F-64, F-55). */
+async function memberOf(deps: MembershipDeps, membership: MembershipRow): Promise<string | null> {
+  if (membership.userId !== null || membership.guestEmail === null) return membership.userId;
+  const account = await deps.db.accounts.accountForPurchase(
+    membership.guestEmail,
+    membership.locale,
+  );
+  return account?.userId ?? null;
+}
+
+/** Aera's price an invoice paid for: its plan line, else the change it paid, else the plan now. */
+async function priceOfInvoice(
+  tenant: TenantDb,
+  invoice: ProviderInvoice,
+  subscription: ProviderSubscription,
+): Promise<string> {
+  return aeraPrice(
+    tenant,
+    invoice.priceId ?? subscription.pendingChange?.priceId ?? subscription.priceId,
+  );
+}
+
+type Booked =
+  | { readonly kind: 'paid'; readonly result: PaidInvoice }
+  | { readonly kind: 'refused'; readonly note: string };
+
+async function book(
+  deps: MembershipDeps,
+  tenant: TenantDb,
+  membership: MembershipRow,
+  subscription: ProviderSubscription,
+  invoice: ProviderInvoice,
+  payment: InvoicePayment,
+  state: MembershipState,
+  log: Record<string, unknown>,
+): Promise<Booked> {
+  const invoiceLog = { ...log, providerInvoiceId: invoice.id };
+  const periodStart = invoice.periodStart ?? subscription.periodStart;
+  const periodEnd = invoice.periodEnd ?? subscription.periodEnd;
+  if (
+    invoice.currency !== membership.currency ||
+    (invoice.customerId !== null && invoice.customerId !== membership.providerCustomerId) ||
+    periodStart === null ||
+    periodEnd === null
+  ) {
+    deps.logger.error(
+      { ...invoiceLog, currency: invoice.currency, customerId: invoice.customerId },
+      'paid invoice differs from its membership',
+    );
+    return {
+      kind: 'refused',
+      note: 'Needs a look by hand: the invoice differs from its membership',
+    };
+  }
+  let journal: Journal;
+  let priceId: string;
+  try {
+    priceId = await priceOfInvoice(tenant, invoice, subscription);
+    journal = membershipJournal(
+      deps.platform,
+      {
+        creatorId: membership.creatorId,
+        providerInvoiceId: invoice.id,
+        amount: invoice.amountPaid,
+        currency: invoice.currency,
+      },
+      payment,
+    );
+  } catch (error) {
+    if (!(error instanceof PaymentRuleError) && !(error instanceof ForeignPrice)) throw error;
+    deps.logger.error({ ...invoiceLog, reason: error.message }, 'paid invoice cannot be booked');
+    return { kind: 'refused', note: `Needs a look by hand: ${error.message}` };
+  }
+  const paid = {
+    subscriptionId: membership.id,
+    userId: await memberOf(deps, membership),
+    providerInvoiceId: invoice.id,
+    providerPaymentId: payment.paymentId,
+    providerChargeId: payment.chargeId,
+    paymentMethod: payment.method,
+    billingReason: invoice.billingReason ?? 'unknown',
+    priceId,
+    amount: invoice.amountPaid,
+    periodStart,
+    periodEnd,
+    paidAt: payment.paidAt,
+    journal,
+  };
+  try {
+    try {
+      return { kind: 'paid', result: await payMembershipInvoice(tenant, paid, state) };
+    } catch (error) {
+      if (!(error instanceof MembershipError) || error.code !== 'no_seat') throw error;
+      deps.logger.error(
+        invoiceLog,
+        'provider names a change into a full tier; Aera keeps its own plans',
+      );
+      return {
+        kind: 'paid',
+        result: await payMembershipInvoice(tenant, paid, state, { keepReservations: true }),
+      };
+    }
+  } catch (error) {
+    if (
+      error instanceof MembershipError &&
+      (error.code === 'not_payable' ||
+        error.code === 'buyer_missing' ||
+        error.code === 'wrong_booking')
+    ) {
+      deps.logger.error(
+        { ...invoiceLog, code: error.code },
+        'invoice paid, but its membership cannot be paid',
+      );
+      return { kind: 'refused', note: `Needs a look by hand: ${error.message}` };
+    }
+    throw error;
+  }
+}
+
+// ── After a payment ────────────────────────────────────────────────────
+
+/**
+ * The mandate a TWINT payment used becomes the fan's one in use (F-64,
+ * point 3); their other TWINT memberships move to its payment method. An
+ * earlier mandate the provider no longer holds active is not taken up, so
+ * that an event that comes late does not undo a newer mandate.
+ */
+async function takeMandate(
+  deps: MembershipDeps,
+  userId: string,
+  membership: MembershipRow,
+  payment: InvoicePayment,
+  log: Record<string, unknown>,
+): Promise<void> {
+  const { mandateId, method } = payment;
+  if (mandateId === null || method === null || !MANDATE_METHODS.includes(method)) return;
+  let mandate: MandateRow | null = await deps.db.memberships.mandateOf(userId, method);
+  if (mandate?.providerMandateId !== mandateId) {
+    const held = await deps.provider.retrieveMandate(mandateId);
+    if (held.status !== 'active') {
+      deps.logger.info(
+        { ...log, mandateId },
+        'mandate of a payment no longer active; not taken up',
+      );
+      return;
+    }
+    const recorded = await deps.db.memberships.recordMandate({
+      userId,
+      type: method,
+      providerMandateId: held.id,
+      providerPaymentMethodId: held.paymentMethodId,
+      providerCustomerId: membership.providerCustomerId,
+      at: deps.now(),
+    });
+    if (recorded.replaced !== null) {
+      deps.logger.info(
+        { ...log, mandateId, replaced: recorded.replaced.providerMandateId },
+        'new mandate replaces the fan’s earlier one',
+      );
+    }
+    mandate = recorded.mandate;
+  }
+  if (mandate.endedAt !== null) return;
+  await moveToMandate(deps, userId, mandate, log);
+}
+
+/** Moves a fan's memberships paid with the mandate's method onto its payment method. */
+async function moveToMandate(
+  deps: MembershipDeps,
+  userId: string,
+  mandate: MandateRow,
+  log: Record<string, unknown>,
+): Promise<void> {
+  const paymentMethodId = mandate.providerPaymentMethodId;
+  for (const other of await deps.db.memberships.paidWith(userId, mandate.type)) {
+    if (
+      other.providerSubscriptionId === null ||
+      other.providerPaymentMethodId === paymentMethodId
+    ) {
+      continue;
+    }
+    const otherLog = { ...log, otherSubscriptionId: other.id, creatorId: other.creatorId };
+    if (other.providerCustomerId !== mandate.providerCustomerId) {
+      // The provider keeps a payment method with one customer (a guest's checkout made its own).
+      deps.logger.warn(otherLog, 'membership on another customer cannot move to the new mandate');
+      continue;
+    }
+    let moved: ProviderSubscription;
+    try {
+      moved = await deps.provider.setPaymentMethod({
+        id: other.providerSubscriptionId,
+        paymentMethodId,
+        idempotencyKey: `membership/${other.id}/payment-method/${paymentMethodId}`,
+      });
+    } catch (error) {
+      if (!(error instanceof ProviderError) || error.kind !== 'rejected') throw error;
+      deps.logger.error(
+        { ...otherLog, reason: error.message },
+        'membership not moved to the new mandate',
+      );
+      continue;
+    }
+    const tenant = deps.db.forCreator(other.creatorId);
+    const state = await membershipStateOf(tenant, moved, deps.now());
+    await takeState(deps, tenant, other.id, state, otherLog);
+    deps.logger.info(otherLog, 'membership moved to the new mandate');
+  }
+}
+
+/** Alive or in the trash: a membership keeps the name of its tier (F-59, F-63). */
+async function tierNameOf(tenant: TenantDb, tierId: string): Promise<string | null> {
+  const select = { name: true } as const;
+  const tier =
+    (await tenant.tier.findFirst({ where: { id: tierId }, select })) ??
+    (await tenant.tier.findFirst({ where: { id: tierId, deletedAt: { not: null } }, select }));
+  return tier?.name ?? null;
+}
+
+/** Queues the e-mail about joining, once, after the first payment (F-64, point 4). */
+async function sendJoined(
+  deps: MembershipDeps,
+  tenant: TenantDb,
+  membership: MembershipRow & { readonly userId: string },
+  log: Record<string, unknown>,
+): Promise<void> {
+  const [address] = await deps.db.mail.addressesOf([membership.userId]);
+  if (address === undefined) {
+    deps.logger.info(log, 'no e-mail about joining: the account is deleted');
+    return;
+  }
+  const page = await tenant.page.findUnique({
+    where: { creatorId: tenant.creatorId },
+    select: { name: true },
+  });
+  const tierName = await tierNameOf(tenant, membership.tierId);
+  // The first payment set it: the day of the next payment.
+  const next = membership.paidThrough;
+  if (page === null || tierName === null || next === null) {
+    deps.logger.error(log, 'e-mail about joining not sent: the page or the tier is gone');
+    return;
+  }
+  const mail: MembershipNoticeMail = {
+    kind: 'membership_notice',
+    to: address.email,
+    locale: membership.locale,
+    event: 'joined',
+    pageName: page.name,
+    tierName,
+    amount: formatMoney(money(membership.amount, membership.currency), membership.locale),
+    interval: membership.interval,
+    date: next.toISOString(),
+    from: null,
+    timeZone: PLATFORM_TIME_ZONE,
+    url: membershipsUrl(deps.platform.webOrigin),
+  };
+  await deps.emails.queue([{ id: joinedMailJobId(membership.id), data: mail }]);
+  await markMembershipMailed(tenant, membership.id, deps.now());
+}
+
+/** Steps 2 to 5 for a paid invoice; each finds itself done when it was. */
+async function afterPayment(
+  deps: MembershipDeps,
+  tenant: TenantDb,
+  membership: MembershipRow,
+  payment: MembershipPaymentRow,
+  provided: InvoicePayment,
+  log: Record<string, unknown>,
+): Promise<void> {
+  await scheduleTransfer(deps.db, {
+    creatorId: membership.creatorId,
+    paymentId: payment.paymentId,
+    sourceChargeId: payment.providerChargeId,
+    dueAt: transferDueAt({
+      paidAt: payment.paidAt,
+      firstPaymentAt: (await firstPaymentAt(tenant)) ?? payment.paidAt,
+      delayDays: deps.platform.newCreatorTransferDelayDays,
+      newCreatorDays: deps.platform.newCreatorPeriodDays,
+    }),
+  });
+  await deps.db.memberships.assignReceiptNumber({
+    paymentId: payment.id,
+    creatorId: membership.creatorId,
+    year: yearInZurich(payment.paidAt),
+  });
+  await takeMandate(deps, payment.userId, membership, provided, log);
+  const first = membership.startedAt?.getTime() === payment.paidAt.getTime();
+  if (first && membership.joinedMailedAt === null && membership.userId !== null) {
+    await sendJoined(deps, tenant, { ...membership, userId: membership.userId }, log);
+  }
+}
+
+// ── Settling a membership with the provider ────────────────────────────
+
+/**
+ * Books the paid invoices among `invoices` and the subscription's latest,
+ * then takes over the provider's state; a membership whose first payment
+ * never came expires.
+ */
+async function settle(
+  deps: MembershipDeps,
+  tenant: TenantDb,
+  membership: MembershipRow,
+  subscription: ProviderSubscription,
+  invoices: readonly ProviderInvoice[],
+  log: Record<string, unknown>,
+  note?: string,
+): Promise<CheckoutHandled> {
+  let state: MembershipState;
+  try {
+    state = await membershipStateOf(tenant, subscription, deps.now());
+  } catch (error) {
+    if (!(error instanceof ForeignPrice)) throw error;
+    deps.logger.error({ ...log, reason: error.message }, 'subscription with a foreign price');
+    return ignored(`Needs a look by hand: ${error.message}`);
+  }
+  const all = [...invoices];
+  const latest = subscription.latestInvoiceId;
+  if (latest !== null && !all.some((invoice) => invoice.id === latest)) {
+    all.push(await deps.provider.retrieveInvoice(latest));
+  }
+  const due = all.filter(
+    (invoice) =>
+      invoice.status === 'paid' &&
+      invoice.amountPaid > 0 &&
+      invoice.providerSubscriptionId === subscription.id,
+  );
+  if (membership.startedAt === null && due.length === 0 && isEnded(state.status)) {
+    const change = await expireMembership(tenant, { subscriptionId: membership.id, at: state.at });
+    if (change.status !== 'changed') return processed(note);
+    await announce(deps, membership, log);
+    return processed('Membership expired');
+  }
+  let after = membership;
+  let paidNow = false;
+  const refusals: string[] = [];
+  for (const invoice of due) {
+    const { payment } = invoice;
+    if (payment === null) throw new InvoiceNotBookedYet(invoice.id);
+    const booked = await book(deps, tenant, after, subscription, invoice, payment, state, log);
+    if (booked.kind === 'refused') {
+      refusals.push(booked.note);
+      continue;
+    }
+    after = booked.result.membership;
+    if (booked.result.status === 'paid') paidNow = true;
+    await afterPayment(deps, tenant, after, booked.result.payment, payment, log);
+  }
+  // A newly booked invoice took the state over with it; else it is taken here.
+  if (!paidNow) after = await takeState(deps, tenant, membership.id, state, log);
+  if (seenChange(membership, after)) await announce(deps, after, log);
+  if (refusals.length > 0) return ignored(refusals.join('; '));
+  if (paidNow) {
+    deps.logger.info({ ...log, status: after.status }, 'membership paid');
+    return processed(note ?? 'Paid');
+  }
+  return processed(note);
+}
+
+function isEnded(status: SubscriptionStatus): boolean {
+  return status === 'expired' || status === 'canceled';
+}
+
+// ── Events ─────────────────────────────────────────────────────────────
+
+/** A checkout in which a fan joins a tier (from the checkout events, read in ./payments.ts). */
+export async function membershipCheckoutEvent(
+  deps: MembershipDeps,
+  event: ProviderEventRow,
+  checkout: ProviderCheckout,
+): Promise<CheckoutHandled> {
+  const log = { eventId: event.id, checkoutId: checkout.id };
+  const found = await membershipOfCheckout(deps, checkout);
+  if (found.kind === 'none') return ignored(found.note);
+  const { tenant, membership } = found;
+  const membershipLog = { ...log, subscriptionId: membership.id, creatorId: membership.creatorId };
+  switch (checkout.status) {
+    case 'open':
+      return ignored('The checkout is still open');
+    case 'expired': {
+      if (membership.providerSessionId !== checkout.id) {
+        deps.logger.error(membershipLog, 'expired checkout of a membership with another checkout');
+        return ignored('The membership does not belong to this checkout');
+      }
+      const change = await expireMembership(tenant, {
+        subscriptionId: membership.id,
+        at: deps.now(),
+      });
+      if (change.status !== 'changed') return processed();
+      await announce(deps, membership, membershipLog);
+      return processed('Membership expired');
+    }
+    case 'complete': {
+      if (checkout.providerSubscriptionId === null) {
+        throw new Error(`Checkout ${checkout.id} is complete without a subscription`);
+      }
+      const subscription = await deps.provider.retrieveSubscription(
+        checkout.providerSubscriptionId,
+      );
+      const held = await membershipOfSubscription(deps, subscription, membershipLog);
+      if (held.kind === 'none') return ignored(held.note);
+      if (held.membership.id !== membership.id) {
+        deps.logger.error(membershipLog, 'checkout and subscription name different memberships');
+        return ignored('The checkout and its subscription name different memberships');
+      }
+      return settle(deps, held.tenant, held.membership, subscription, [], membershipLog);
+    }
+  }
+}
+
+async function subscriptionSide(
+  deps: MembershipDeps,
+  subscription: ProviderSubscription,
+  invoices: readonly ProviderInvoice[],
+  log: Record<string, unknown>,
+  note?: string,
+): Promise<CheckoutHandled> {
+  const found = await membershipOfSubscription(deps, subscription, log);
+  if (found.kind === 'none') return ignored(found.note);
+  const { tenant, membership } = found;
+  return settle(
+    deps,
+    tenant,
+    membership,
+    subscription,
+    invoices,
+    { ...log, subscriptionId: membership.id, creatorId: membership.creatorId },
+    note,
+  );
+}
+
+async function invoiceEvent(
+  deps: MembershipDeps,
+  event: ProviderEventRow,
+  invoiceId: string,
+): Promise<CheckoutHandled> {
+  const invoice = await deps.provider.retrieveInvoice(invoiceId);
+  if (invoice.providerSubscriptionId === null) {
+    return ignored('The invoice belongs to no subscription');
+  }
+  const subscription = await deps.provider.retrieveSubscription(invoice.providerSubscriptionId);
+  const log = {
+    eventId: event.id,
+    providerInvoiceId: invoice.id,
+    providerSubscriptionId: subscription.id,
+  };
+  return subscriptionSide(
+    deps,
+    subscription,
+    [invoice],
+    log,
+    event.type === INVOICE_FAILED && invoice.status !== 'paid'
+      ? 'Payment failed; payment recovery follows with section 21'
+      : undefined,
+  );
+}
+
+async function mandateEvent(
+  deps: MembershipDeps,
+  event: ProviderEventRow,
+  mandateId: string,
+): Promise<CheckoutHandled> {
+  const mandate = await deps.provider.retrieveMandate(mandateId);
+  if (mandate.status !== 'inactive') return processed();
+  const ended = await deps.db.memberships.endMandate({
+    providerMandateId: mandate.id,
+    at: deps.now(),
+  });
+  if (ended === null) return ignored('Not a mandate Aera knows');
+  deps.logger.warn(
+    { eventId: event.id, mandateId: mandate.id },
+    'mandate no longer active; memberships paid with it fail at their next payment',
+  );
+  return processed('Mandate ended');
+}
+
+/** Handles one event about a subscription, an invoice or a mandate of the platform. */
+export async function membershipEvent(
+  deps: MembershipDeps,
+  event: ProviderEventRow,
+): Promise<CheckoutHandled> {
+  const objectId = event.relatedObjectId;
+  if (objectId === null || event.accountId !== null) {
+    return ignored('The event names nothing of the platform’s memberships');
+  }
+  if (event.type === MANDATE_UPDATED) return mandateEvent(deps, event, objectId);
+  if (event.type.startsWith(INVOICE_EVENT_PREFIX)) return invoiceEvent(deps, event, objectId);
+  const subscription = await deps.provider.retrieveSubscription(objectId);
+  return subscriptionSide(deps, subscription, [], {
+    eventId: event.id,
+    providerSubscriptionId: subscription.id,
+  });
+}

@@ -87,6 +87,11 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
         announced.push(event);
       },
     },
+    membershipEvents: {
+      async changed() {
+        throw new Error('A purchase changes no membership');
+      },
+    },
     jobs: {
       async queue() {
         throw new Error('A checkout queues no payments job');

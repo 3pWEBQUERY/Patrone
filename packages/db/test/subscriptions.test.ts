@@ -932,6 +932,17 @@ describe('changing the plan', () => {
       },
     );
     expect(kept).toMatchObject({ status: 'past_due', changePriceId: null });
+    // The same holds for a paid invoice: the payment is booked, the unknown change is not.
+    const renewal = invoiceOf(s, row, {
+      start: addMonths(at, 1),
+      billingReason: 'subscription_cycle',
+    });
+    await expectError(payMembershipInvoice(s.tenant, renewal, named), 'no_seat');
+    const booked = await payMembershipInvoice(s.tenant, renewal, named, { keepReservations: true });
+    expect(booked).toMatchObject({
+      status: 'paid',
+      membership: { status: 'active', changePriceId: null, paidThrough: addMonths(at, 2) },
+    });
     // A price of another currency is refused by the database.
     const euro = await s.tenant.price.create({
       data: {

@@ -1,4 +1,10 @@
 export * from './provider.js';
+export {
+  decodeMembershipChanged,
+  encodeMembershipChanged,
+  MEMBERSHIP_EVENTS_CHANNEL,
+  type MembershipChanged,
+} from './membership-events.js';
 export { createStripeProvider, type StripeEndpoint, type StripeProviderOptions } from './stripe.js';
 export {
   decodeOrderChanged,

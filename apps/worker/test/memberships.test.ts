@@ -1,0 +1,1297 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { Queue, QueueEvents } from 'bullmq';
+import { Redis } from 'ioredis';
+import { randomUUID } from 'node:crypto';
+import { pino } from 'pino';
+import { createPlatformAccess } from '@aera/access';
+import {
+  attachMembershipCheckout,
+  attachProviderSubscription,
+  createPrismaClient,
+  databaseFromClient,
+  findMembership,
+  loadJournal,
+  membershipPayments,
+  openMembership,
+  reserveChange,
+  reservePending,
+  saveProviderPrice,
+  setPostRules,
+  type Database,
+  type MembershipRow,
+  type OrderBuyer,
+  type PrismaClient,
+} from '@aera/db';
+import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { addMonths, formatMoney, money } from '@aera/domain';
+import {
+  EMAIL_QUEUE,
+  membershipNoticeMail,
+  PAYMENTS_QUEUE,
+  type EmailJob,
+  type PaymentsJob,
+} from '@aera/email';
+import {
+  decodeMembershipChanged,
+  ProviderError,
+  type MembershipChanged,
+  type ProviderSubscription,
+} from '@aera/payments';
+import { createMemoryProvider, type MemoryProvider } from '@aera/payments/testing';
+import { yearInZurich, type CheckoutPlatform } from '../src/checkout.js';
+import type { QueuedJob } from '../src/data-export.js';
+import {
+  InvoiceNotBookedYet,
+  isMembershipEvent,
+  joinedMailJobId,
+  membershipJournal,
+  membershipStateOf,
+  membershipsUrl,
+  seenChange,
+} from '../src/memberships.js';
+import { processEvent, startPaymentsWorker, type PaymentsDeps } from '../src/payments.js';
+
+/**
+ * Memberships (section 20) against a database, a provider in memory and,
+ * for the queue, Redis from docker-compose.yml: from the provider's events
+ * to the member's access, the booking, the planned transfer, the receipt
+ * number, the e-mail about joining and the move to a new TWINT mandate.
+ */
+
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
+const redisUrl = process.env.REDIS_URL ?? '';
+
+const PLATFORM: CheckoutPlatform = {
+  webOrigin: 'http://aera.localhost:3000',
+  fees: { standardBps: 500, tipsBps: 300 },
+  newCreatorTransferDelayDays: 7,
+  newCreatorPeriodDays: 90,
+};
+
+let testDb: TestDatabase;
+let client: PrismaClient;
+let db: Database;
+let provider: MemoryProvider;
+// The access check runs at the real time: entitlements start when the payment was made.
+let clock = new Date();
+const now = () => clock;
+const logLines: string[] = [];
+const logger = pino({ level: 'info' }, { write: (line: string) => void logLines.push(line) });
+let mails: QueuedJob<EmailJob>[] = [];
+let announced: MembershipChanged[] = [];
+
+function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
+  return {
+    db,
+    provider,
+    orderEvents: {
+      async changed() {
+        throw new Error('A membership changes no order');
+      },
+    },
+    membershipEvents: {
+      async changed(event) {
+        announced.push(event);
+      },
+    },
+    jobs: {
+      async queue() {
+        throw new Error('A membership queues no payments job');
+      },
+    },
+    emails: {
+      // As the e-mail queue: a second job under an id it holds adds none.
+      async queue(jobs) {
+        for (const job of jobs) {
+          if (!mails.some((held) => held.id === job.id)) mails.push(job);
+        }
+      },
+    },
+    platform: PLATFORM,
+    logger,
+    now,
+    ...overrides,
+  };
+}
+
+beforeAll(async () => {
+  testDb = await createTestDatabase();
+  client = createPrismaClient(testDb.url, { maxConnections: 4 });
+  db = databaseFromClient(client);
+});
+
+afterAll(async () => {
+  await client.$disconnect();
+  await testDb.drop();
+});
+
+beforeEach(() => {
+  provider = createMemoryProvider();
+  clock = new Date();
+  mails = [];
+  announced = [];
+  logLines.length = 0;
+});
+
+let counter = 0;
+const unique = () => `${Date.now().toString(36)}${(counter++).toString(36)}`;
+const logged = () => logLines.join('');
+
+/**
+ * A creator's page with two paid tiers, Basis (monthly 5.00, yearly 50.00)
+ * and Premium (monthly 15.00), their prices at the provider, a post for all
+ * members and one for Premium, and a fan.
+ */
+async function club(seats: { premium?: number } = {}) {
+  const owner = await client.user.create({ data: { email: `owner-${unique()}@example.test` } });
+  const creator = await client.creator.create({
+    data: { slug: `c-${unique()}`, members: { create: { userId: owner.id, role: 'owner' } } },
+  });
+  const tenant = db.forCreator(creator.id);
+  await tenant.page.create({
+    data: {
+      creatorId: creator.id,
+      name: 'Mara Nord',
+      publishedAt: new Date(clock.getTime() - DAY),
+    },
+  });
+  const basic = await tenant.tier.create({
+    data: { creatorId: creator.id, name: 'Basis', position: 0 },
+  });
+  const premium = await tenant.tier.create({
+    data: { creatorId: creator.id, name: 'Premium', position: 1, seatLimit: seats.premium ?? null },
+  });
+  const plans = {
+    monthly: { tierId: basic.id, amount: 500, interval: 'month' as const },
+    yearly: { tierId: basic.id, amount: 5000, interval: 'year' as const },
+    premiumMonthly: { tierId: premium.id, amount: 1500, interval: 'month' as const },
+  };
+  const prices: Record<keyof typeof plans, { id: string; providerId: string }> = {
+    monthly: { id: '', providerId: '' },
+    yearly: { id: '', providerId: '' },
+    premiumMonthly: { id: '', providerId: '' },
+  };
+  for (const [key, plan] of Object.entries(plans) as [keyof typeof plans, typeof plans.monthly][]) {
+    const price = await tenant.price.create({
+      data: { creatorId: creator.id, currency: 'CHF', ...plan },
+    });
+    const providerId = await provider.createPlanPrice({
+      priceId: price.id,
+      tierId: plan.tierId,
+      creatorId: creator.id,
+      name: 'Mara Nord',
+      amount: plan.amount,
+      currency: 'CHF',
+      interval: plan.interval,
+      idempotencyKey: `price/${price.id}`,
+    });
+    await saveProviderPrice(tenant, { priceId: price.id, providerPriceId: providerId });
+    prices[key] = { id: price.id, providerId };
+  }
+  const post = async (title: string, rule: 'members' | 'tiers') => {
+    const row = await tenant.post.create({
+      data: {
+        creatorId: creator.id,
+        title,
+        status: 'published',
+        publishedAt: new Date(clock.getTime() - DAY),
+      },
+    });
+    await setPostRules(
+      tenant,
+      creator.id,
+      row.id,
+      [{ kind: rule, tierIds: rule === 'tiers' ? [premium.id] : [], availableFrom: null }],
+      clock,
+    );
+    return row;
+  };
+  const membersPost = await post('Für alle Mitglieder', 'members');
+  const premiumPost = await post('Nur Premium', 'tiers');
+  const fan = await client.user.create({
+    data: { email: `fan-${unique()}@example.test`, locale: 'de-CH' },
+  });
+  return { creatorId: creator.id, tenant, basic, premium, prices, membersPost, premiumPost, fan };
+}
+
+type Club = Awaited<ReturnType<typeof club>>;
+
+const signedIn = (userId: string): OrderBuyer => ({ kind: 'user', userId });
+const guest = (email: string): OrderBuyer => ({
+  kind: 'guest',
+  email,
+  claimHash: new Uint8Array(32).fill(counter++ % 256),
+});
+
+/** The fan's customer in CHF at the provider. */
+function customerOf(userId: string): Promise<string> {
+  return provider.createCustomer({
+    userId,
+    currency: 'CHF',
+    email: 'fan@example.test',
+    locale: 'de-CH',
+    idempotencyKey: `customer/${userId}/CHF`,
+  });
+}
+
+/** Opens a membership and its checkout as the API does; `note: false` stops before noting it. */
+async function join(
+  s: Club,
+  options: {
+    buyer?: OrderBuyer;
+    plan?: 'monthly' | 'premiumMonthly';
+    customerId?: string;
+    note?: boolean;
+  } = {},
+): Promise<{ membership: MembershipRow; checkoutId: string; customerId: string }> {
+  const buyer = options.buyer ?? signedIn(s.fan.id);
+  const plan = options.plan ?? 'monthly';
+  const customerId =
+    options.customerId ?? (await customerOf(buyer.kind === 'user' ? buyer.userId : randomUUID()));
+  const membership = await openMembership(s.tenant, {
+    tierId: plan === 'monthly' ? s.basic.id : s.premium.id,
+    priceId: s.prices[plan].id,
+    buyer,
+    locale: 'de-CH',
+    providerCustomerId: customerId,
+  });
+  const checkout = await provider.createMembershipCheckout({
+    subscriptionId: membership.id,
+    creatorId: s.creatorId,
+    customerId,
+    providerPriceId: s.prices[plan].providerId,
+    locale: 'de-CH',
+    returnUrl: 'http://aera.localhost:3000/mitglied/{CHECKOUT_SESSION_ID}',
+    expiresAt: new Date(clock.getTime() + HOUR),
+    automaticTax: false,
+    excludeTwint: false,
+    idempotencyKey: `membership-checkout/${membership.id}`,
+  });
+  if (options.note !== false) await attachMembershipCheckout(s.tenant, membership.id, checkout.id);
+  return { membership, checkoutId: checkout.id, customerId };
+}
+
+async function record(type: string, objectId: string, accountId: string | null = null) {
+  const id = `evt_${unique()}`;
+  await db.payments.recordEvent({
+    id,
+    type,
+    livemode: false,
+    accountId,
+    relatedObject: { id: objectId, type: type.split('.').slice(1, -1).join('.') },
+    occurredAt: clock,
+  });
+  return id;
+}
+
+/** Records the event and handles it; returns the outcome and the note kept with it. */
+async function deliver(type: string, objectId: string, accountId: string | null = null) {
+  const id = await record(type, objectId, accountId);
+  const outcome = await processEvent(deps(), id);
+  const row = await client.stripeEvent.findUniqueOrThrow({ where: { id } });
+  return { outcome, note: row.note };
+}
+
+/** A fan who joined with the checkout and whose first payment is booked. */
+async function member(
+  s: Club,
+  options: Parameters<typeof join>[1] & { method?: string; fee?: number } = {},
+) {
+  const joined = await join(s, options);
+  const paid = provider.completeMembershipCheckout(joined.checkoutId, {
+    kind: 'paid',
+    method: options.method ?? 'card',
+    fee: options.fee ?? 45,
+    at: clock,
+  });
+  if (paid.subscription === null || paid.invoice === null) throw new Error('not paid');
+  expect(await deliver('v1.checkout.session.completed', joined.checkoutId)).toEqual({
+    outcome: 'processed',
+    note: 'Paid',
+  });
+  return { ...joined, subscription: paid.subscription, invoice: paid.invoice };
+}
+
+async function rowOf(s: Club, id: string): Promise<MembershipRow> {
+  const row = await findMembership(s.tenant, id);
+  if (row === null) throw new Error('membership gone');
+  return row;
+}
+
+const canSee = (s: Club, userId: string, postId: string) =>
+  createPlatformAccess({ db })
+    .canAccess({ kind: 'user', userId }, { creatorId: s.creatorId, type: 'post', id: postId })
+    .then((result) => result.allowed);
+
+const subscriptionOf = (id: string): ProviderSubscription => {
+  const found = provider.subscriptions.get(id);
+  if (found === undefined) throw new Error(`no subscription ${id}`);
+  return found;
+};
+
+/** What a membership checkout was opened with, for another checkout like it. */
+function inputOf(checkoutId: string) {
+  const input = provider.membershipCheckoutInputs.get(checkoutId);
+  if (input === undefined) throw new Error(`no checkout ${checkoutId}`);
+  return input;
+}
+
+const setPaymentMethodCalls = () =>
+  provider.calls.filter((call) => call.method === 'setPaymentMethod');
+
+describe('membership rules', () => {
+  it('knows its events, its links and its e-mail ids', () => {
+    for (const type of [
+      'v1.invoice.paid',
+      'v1.invoice.payment_failed',
+      'v1.customer.subscription.updated',
+      'v1.customer.subscription.deleted',
+      'v1.customer.subscription.paused',
+      'v1.customer.subscription.resumed',
+      'v1.mandate.updated',
+    ]) {
+      expect(isMembershipEvent(type), type).toBe(true);
+    }
+    for (const type of ['v1.checkout.session.completed', 'v1.mandate.created', 'v1.payout.paid']) {
+      expect(isMembershipEvent(type), type).toBe(false);
+    }
+    expect(membershipsUrl('https://aera.example.test')).toBe(
+      'https://aera.example.test/konto/mitgliedschaften',
+    );
+    expect(joinedMailJobId('abc')).toBe('membership_joined_abc');
+  });
+
+  it('books an invoice at the standard fee, never at the fee of tips', () => {
+    const journal = membershipJournal(
+      PLATFORM,
+      { creatorId: randomUUID(), providerInvoiceId: 'in_1', amount: 1000, currency: 'CHF' },
+      { tax: 81, fee: 59, paidAt: clock },
+    );
+    expect(journal.idempotencyKey).toBe('invoice:in_1:payment');
+    // (1000 − 81) × 5 % = 45.95 → 46.
+    expect(
+      Object.fromEntries(journal.lines.map((line) => [line.account, line.amount.amount])),
+    ).toEqual({
+      processor_balance: 1000n,
+      payment_fee: -59n,
+      tax_payable: -81n,
+      platform_fee: -46n,
+      creator_payable: -814n,
+    });
+  });
+
+  it('reads the provider’s subscription in Aera’s terms', async () => {
+    const s = await club();
+    const start = new Date('2026-12-12T09:00:00.000Z');
+    const base: ProviderSubscription = {
+      id: 'sub_rules',
+      subscriptionId: randomUUID(),
+      creatorId: s.creatorId,
+      customerId: 'cus_rules',
+      status: 'active',
+      itemId: 'si_rules',
+      priceId: s.prices.monthly.providerId,
+      periodStart: start,
+      periodEnd: addMonths(start, 1),
+      cancelAt: null,
+      endedAt: null,
+      paymentMethodId: 'pm_rules',
+      pendingChange: null,
+      couponIds: [],
+      latestInvoiceId: null,
+      schedule: null,
+    };
+    const statuses = {
+      incomplete: 'incomplete',
+      incomplete_expired: 'expired',
+      trialing: 'active',
+      active: 'active',
+      past_due: 'past_due',
+      unpaid: 'past_due',
+      paused: 'paused',
+      canceled: 'canceled',
+    } as const;
+    for (const [status, mapped] of Object.entries(statuses)) {
+      const state = await membershipStateOf(
+        s.tenant,
+        { ...base, status: status as keyof typeof statuses },
+        clock,
+      );
+      expect(state.status, status).toBe(mapped);
+    }
+    const plain = await membershipStateOf(s.tenant, base, clock);
+    expect(plain).toEqual({
+      status: 'active',
+      priceId: s.prices.monthly.id,
+      periodStart: start,
+      periodEnd: addMonths(start, 1),
+      cancelAt: null,
+      endedAt: null,
+      providerPaymentMethodId: 'pm_rules',
+      pause: null,
+      change: null,
+      pending: null,
+      at: clock,
+    });
+
+    // A planned pause and change count while the plan runs; a pause that ended does not.
+    const pause = {
+      key: 'pause_1',
+      pausesAt: addMonths(start, 1),
+      pauseStatus: 'scheduled' as const,
+      resumesAt: addMonths(start, 2),
+      resumeStatus: 'scheduled' as const,
+    };
+    const planned = await membershipStateOf(
+      s.tenant,
+      {
+        ...base,
+        schedule: {
+          id: 'sched_1',
+          status: 'active',
+          pause,
+          change: { priceId: s.prices.yearly.providerId, startsAt: addMonths(start, 1) },
+        },
+        pendingChange: {
+          priceId: s.prices.premiumMonthly.providerId,
+          expiresAt: addMonths(start, 0),
+        },
+      },
+      clock,
+    );
+    expect(planned).toMatchObject({
+      pause: { at: addMonths(start, 1), resumeAt: addMonths(start, 2) },
+      change: { priceId: s.prices.yearly.id, at: addMonths(start, 1) },
+      pending: { priceId: s.prices.premiumMonthly.id, until: start },
+    });
+    const resumed = await membershipStateOf(
+      s.tenant,
+      {
+        ...base,
+        schedule: {
+          id: 'sched_1',
+          status: 'active',
+          pause: { ...pause, resumeStatus: 'succeeded' },
+          change: null,
+        },
+        pendingChange: { priceId: null, expiresAt: start },
+      },
+      clock,
+    );
+    expect(resumed).toMatchObject({ pause: null, change: null, pending: null });
+    const released = await membershipStateOf(
+      s.tenant,
+      {
+        ...base,
+        schedule: {
+          id: 'sched_1',
+          status: 'released',
+          pause,
+          change: { priceId: s.prices.yearly.providerId, startsAt: addMonths(start, 1) },
+        },
+      },
+      clock,
+    );
+    expect(released).toMatchObject({ pause: null, change: null });
+
+    // A price that is not one of the creator's tier prices cannot be read.
+    await expect(
+      membershipStateOf(s.tenant, { ...base, priceId: 'price_foreign' }, clock),
+    ).rejects.toThrow(/no tier price/);
+    await expect(membershipStateOf(s.tenant, { ...base, priceId: null }, clock)).rejects.toThrow(
+      /no tier price/,
+    );
+  });
+
+  it('sees a change that shows on the page, and not one that does not', () => {
+    const row = { status: 'active', cancelAt: null, syncedAt: clock } as unknown as MembershipRow;
+    expect(seenChange(row, { ...row, syncedAt: new Date(0) })).toBe(false);
+    expect(seenChange(row, { ...row, status: 'paused' })).toBe(true);
+    expect(seenChange(row, { ...row, cancelAt: clock })).toBe(true);
+  });
+});
+
+describe('joining', () => {
+  it('pays the first invoice: access, booking, transfer, receipt number, e-mail, once', async () => {
+    const s = await club();
+    expect(await canSee(s, s.fan.id, s.membersPost.id)).toBe(false);
+    const { membership, subscription, invoice, checkoutId } = await member(s);
+    const row = await rowOf(s, membership.id);
+    expect(row).toMatchObject({
+      status: 'active',
+      providerSubscriptionId: subscription.id,
+      paymentMethod: 'card',
+      providerPaymentMethodId: subscription.paymentMethodId,
+      startedAt: clock,
+      tierSince: clock,
+      periodEnd: subscription.periodEnd,
+      paidThrough: subscription.periodEnd,
+      joinedMailedAt: clock,
+    });
+    expect(await canSee(s, s.fan.id, s.membersPost.id)).toBe(true);
+    expect(await canSee(s, s.fan.id, s.premiumPost.id)).toBe(false);
+
+    const [payment, ...more] = await membershipPayments(s.tenant, membership.id);
+    expect(more).toEqual([]);
+    expect(payment).toMatchObject({
+      providerInvoiceId: invoice.id,
+      amount: 500,
+      priceId: s.prices.monthly.id,
+      billingReason: 'subscription_create',
+      receiptNumber: expect.stringMatching(new RegExp(`^${yearInZurich(clock)}-\\d{6}$`)),
+    });
+    if (payment === undefined) throw new Error('no payment');
+    const journal = await loadJournal(s.tenant, payment.paymentId);
+    expect(
+      Object.fromEntries((journal?.lines ?? []).map((line) => [line.account, line.amount.amount])),
+    ).toEqual({
+      processor_balance: 500n,
+      payment_fee: -45n,
+      platform_fee: -25n,
+      creator_payable: -430n,
+    });
+    // A new creator's first share waits a week (section 18).
+    const transfers = await client.transfer.findMany({ where: { creatorId: s.creatorId } });
+    expect(transfers).toEqual([
+      expect.objectContaining({
+        paymentId: payment.paymentId,
+        amount: 430n,
+        sourceChargeId: invoice.payment?.chargeId,
+        dueAt: new Date(clock.getTime() + 7 * DAY),
+      }),
+    ]);
+
+    expect(mails).toHaveLength(1);
+    const mail = mails[0];
+    expect(mail?.id).toBe(joinedMailJobId(membership.id));
+    expect(membershipNoticeMail.parse(mail?.data)).toEqual({
+      kind: 'membership_notice',
+      to: s.fan.email,
+      locale: 'de-CH',
+      event: 'joined',
+      pageName: 'Mara Nord',
+      tierName: 'Basis',
+      amount: formatMoney(money(500, 'CHF'), 'de-CH'),
+      interval: 'month',
+      date: subscription.periodEnd?.toISOString(),
+      from: null,
+      timeZone: 'Europe/Zurich',
+      url: 'http://aera.localhost:3000/konto/mitgliedschaften',
+    });
+    expect(announced).toEqual([{ creatorId: s.creatorId, subscriptionId: membership.id }]);
+
+    // The same event again, and the invoice's own: nothing twice.
+    expect(await deliver('v1.checkout.session.completed', checkoutId)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect(await deliver('v1.invoice.paid', invoice.id)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect(await s.tenant.ledgerTransaction.count()).toBe(1);
+    expect(await membershipPayments(s.tenant, membership.id)).toHaveLength(1);
+    expect(await client.transfer.count({ where: { creatorId: s.creatorId } })).toBe(1);
+    expect(mails).toHaveLength(1);
+    expect(announced).toHaveLength(1);
+  });
+
+  it('takes the invoice first when it comes before the checkout, and the checkout after it', async () => {
+    const s = await club();
+    const { membership, checkoutId } = await join(s, { note: false });
+    const paid = provider.completeMembershipCheckout(checkoutId, { kind: 'paid', at: clock });
+    if (paid.invoice === null || paid.subscription === null) throw new Error('not paid');
+    expect(await deliver('v1.invoice.paid', paid.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'active',
+      providerSubscriptionId: paid.subscription.id,
+      providerSessionId: null,
+    });
+    expect(await deliver('v1.checkout.session.completed', checkoutId)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect(await s.tenant.ledgerTransaction.count()).toBe(1);
+    expect(mails).toHaveLength(1);
+  });
+
+  it('makes a guest the member with the account of the address they typed (F-64)', async () => {
+    const s = await club();
+    const email = `gast-${unique()}@example.test`;
+    const { membership } = await member(s, { buyer: guest(email) });
+    const account = await client.user.findUniqueOrThrow({ where: { email } });
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      userId: account.id,
+      guest: true,
+      guestEmail: null,
+      status: 'active',
+    });
+    expect(await canSee(s, account.id, s.membersPost.id)).toBe(true);
+    expect(mails.map((mail) => mail.data)).toEqual([
+      expect.objectContaining({ kind: 'membership_notice', to: email, event: 'joined' }),
+    ]);
+  });
+
+  it('leaves a guest’s payment for a person when no account can hold it', async () => {
+    const s = await club();
+    const { membership, checkoutId } = await join(s, {
+      buyer: guest(`gast-${unique()}@example.test`),
+    });
+    provider.completeMembershipCheckout(checkoutId, { kind: 'paid', at: clock });
+    const id = await record('v1.checkout.session.completed', checkoutId);
+    const noAccount = { ...db.accounts, accountForPurchase: async () => null };
+    expect(await processEvent(deps({ db: { ...db, accounts: noAccount } }), id)).toBe('ignored');
+    expect(await client.stripeEvent.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      note: 'Needs a look by hand: A guest membership needs the member account',
+    });
+    expect((await rowOf(s, membership.id)).status).toBe('incomplete');
+    expect(await s.tenant.ledgerTransaction.count()).toBe(0);
+  });
+
+  it('expires a membership whose checkout ran out, and waits while it is open', async () => {
+    const s = await club();
+    const { membership, checkoutId } = await join(s, { note: false });
+    expect(await deliver('v1.checkout.session.expired', checkoutId)).toEqual({
+      outcome: 'ignored',
+      note: 'The checkout is still open',
+    });
+    provider.completeMembershipCheckout(checkoutId, { kind: 'expired' });
+    expect(await deliver('v1.checkout.session.expired', checkoutId)).toEqual({
+      outcome: 'processed',
+      note: 'Membership expired',
+    });
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'expired',
+      providerSessionId: checkoutId,
+    });
+    expect(await deliver('v1.checkout.session.expired', checkoutId)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect(announced).toEqual([{ creatorId: s.creatorId, subscriptionId: membership.id }]);
+
+    // Another checkout of the membership does not end it.
+    const second = await join(s);
+    const other = await provider.createMembershipCheckout({
+      ...inputOf(second.checkoutId),
+      idempotencyKey: `other/${second.membership.id}`,
+    });
+    provider.completeMembershipCheckout(other.id, { kind: 'expired' });
+    expect(await deliver('v1.checkout.session.expired', other.id)).toEqual({
+      outcome: 'ignored',
+      note: 'The membership does not belong to this checkout',
+    });
+    expect((await rowOf(s, second.membership.id)).status).toBe('incomplete');
+  });
+
+  it('expires a membership whose subscription never got its first payment', async () => {
+    const s = await club();
+    const customerId = await customerOf(s.fan.id);
+    const opened = await openMembership(s.tenant, {
+      tierId: s.basic.id,
+      priceId: s.prices.monthly.id,
+      buyer: signedIn(s.fan.id),
+      locale: 'de-CH',
+      providerCustomerId: customerId,
+    });
+    provider.declineNextPayment();
+    const created = await provider.createSubscription({
+      subscriptionId: opened.id,
+      creatorId: s.creatorId,
+      customerId,
+      providerPriceId: s.prices.monthly.providerId,
+      paymentMethodId: 'pm_saved',
+      automaticTax: false,
+      idempotencyKey: `subscription/${opened.id}`,
+    });
+    await attachProviderSubscription(s.tenant, opened.id, created.id);
+    expect(await deliver('v1.customer.subscription.updated', created.id)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect((await rowOf(s, opened.id)).status).toBe('incomplete');
+    provider.updateSubscription(created.id, { status: 'incomplete_expired' });
+    expect(await deliver('v1.customer.subscription.updated', created.id)).toEqual({
+      outcome: 'processed',
+      note: 'Membership expired',
+    });
+    expect(await rowOf(s, opened.id)).toMatchObject({ status: 'expired', startedAt: null });
+    expect(await deliver('v1.customer.subscription.deleted', created.id)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect(mails).toEqual([]);
+  });
+});
+
+describe('a running membership', () => {
+  it('books renewals without e-mail and notes a failed payment for payment recovery', async () => {
+    const s = await club();
+    const { membership, subscription } = await member(s);
+    const renewed = provider.renew(subscription.id);
+    expect(await deliver('v1.invoice.paid', renewed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'active',
+      paidThrough: renewed.subscription.periodEnd,
+      startedAt: clock,
+    });
+    const payments = await membershipPayments(s.tenant, membership.id);
+    expect(payments.map((payment) => payment.billingReason)).toEqual([
+      'subscription_cycle',
+      'subscription_create',
+    ]);
+    expect(new Set(payments.map((payment) => payment.receiptNumber)).size).toBe(2);
+    expect(mails).toHaveLength(1);
+
+    provider.declineNextPayment();
+    const failed = provider.renew(subscription.id);
+    expect(await deliver('v1.invoice.payment_failed', failed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Payment failed; payment recovery follows with section 21',
+    });
+    expect((await rowOf(s, membership.id)).status).toBe('past_due');
+    expect(await membershipPayments(s.tenant, membership.id)).toHaveLength(2);
+    expect(announced).toHaveLength(3);
+  });
+
+  it('books an invoice without its own price, period or reason by its subscription', async () => {
+    const s = await club();
+    const { membership, subscription } = await member(s);
+    const renewed = provider.renew(subscription.id);
+    provider.invoices.set(renewed.invoice.id, {
+      ...renewed.invoice,
+      priceId: null,
+      periodStart: null,
+      periodEnd: null,
+      billingReason: null,
+    });
+    expect(await deliver('v1.invoice.paid', renewed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect((await membershipPayments(s.tenant, membership.id))[0]).toMatchObject({
+      priceId: s.prices.monthly.id,
+      billingReason: 'unknown',
+      periodStart: renewed.subscription.periodStart,
+      periodEnd: renewed.subscription.periodEnd,
+    });
+  });
+
+  it('pauses as planned and runs on once the payment after the pause is made (F-60)', async () => {
+    const s = await club();
+    const { membership, subscription } = await member(s);
+    const periodEnd = subscription.periodEnd as Date;
+    await provider.schedulePause({ id: subscription.id, months: 1, idempotencyKey: 'pause' });
+    expect(await deliver('v1.customer.subscription.updated', subscription.id)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'active',
+      pauseAt: periodEnd,
+      resumeAt: addMonths(periodEnd, 1),
+    });
+    provider.startPause(subscription.id);
+    await deliver('v1.customer.subscription.paused', subscription.id);
+    expect((await rowOf(s, membership.id)).status).toBe('paused');
+    const resumed = provider.finishPause(subscription.id);
+    expect(await deliver('v1.invoice.paid', resumed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'active',
+      pauseAt: null,
+      resumeAt: null,
+      paidThrough: resumed.subscription.periodEnd,
+    });
+    const seen = announced.length;
+    expect(await deliver('v1.customer.subscription.resumed', subscription.id)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect(announced).toHaveLength(seen);
+    expect(mails).toHaveLength(1);
+  });
+
+  it('moves to a cheaper tier at the end of the period it was planned for (F-61)', async () => {
+    const s = await club();
+    const { membership, subscription } = await member(s, { plan: 'premiumMonthly' });
+    const periodEnd = subscription.periodEnd as Date;
+    await reserveChange(s.tenant, membership.id, { priceId: s.prices.monthly.id, at: periodEnd });
+    await provider.scheduleSubscriptionChange({
+      id: subscription.id,
+      priceId: s.prices.monthly.providerId,
+      interval: 'month',
+      idempotencyKey: 'change',
+    });
+    await deliver('v1.customer.subscription.updated', subscription.id);
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      tierId: s.premium.id,
+      changePriceId: s.prices.monthly.id,
+      changeAt: periodEnd,
+    });
+    const changed = provider.applyScheduledChange(subscription.id);
+    expect(await deliver('v1.invoice.paid', changed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      tierId: s.basic.id,
+      priceId: s.prices.monthly.id,
+      amount: 500,
+      tierSince: periodEnd,
+      changePriceId: null,
+    });
+    expect((await membershipPayments(s.tenant, membership.id))[0]).toMatchObject({
+      tierId: s.basic.id,
+      amount: 500,
+    });
+  });
+
+  it('moves to a dearer tier once the difference is paid (F-61)', async () => {
+    const s = await club();
+    const { membership, subscription } = await member(s);
+    expect(await canSee(s, s.fan.id, s.premiumPost.id)).toBe(false);
+    await reservePending(s.tenant, membership.id, {
+      priceId: s.prices.premiumMonthly.id,
+      until: new Date(clock.getTime() + 23 * HOUR),
+    });
+    provider.declineNextPayment();
+    await provider.changeSubscriptionNow({
+      id: subscription.id,
+      priceId: s.prices.premiumMonthly.providerId,
+      idempotencyKey: 'upgrade',
+    });
+    await deliver('v1.customer.subscription.updated', subscription.id);
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      tierId: s.basic.id,
+      pendingPriceId: s.prices.premiumMonthly.id,
+    });
+    const settled = provider.settlePendingChange(subscription.id, true);
+    expect(await deliver('v1.invoice.paid', settled.latestInvoiceId ?? '')).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      tierId: s.premium.id,
+      priceId: s.prices.premiumMonthly.id,
+      pendingPriceId: null,
+    });
+    expect((await membershipPayments(s.tenant, membership.id))[0]).toMatchObject({
+      tierId: s.premium.id,
+      amount: 1000,
+      billingReason: 'subscription_update',
+    });
+    expect(await canSee(s, s.fan.id, s.premiumPost.id)).toBe(true);
+  });
+
+  it('keeps Aera’s plans when the provider names a change into a full tier', async () => {
+    const s = await club({ premium: 1 });
+    const other = await client.user.create({ data: { email: `other-${unique()}@example.test` } });
+    await member(s, { buyer: signedIn(other.id), plan: 'premiumMonthly' });
+    const { membership, subscription } = await member(s);
+    await provider.scheduleSubscriptionChange({
+      id: subscription.id,
+      priceId: s.prices.premiumMonthly.providerId,
+      interval: 'month',
+      idempotencyKey: 'unplanned',
+    });
+    expect(await deliver('v1.customer.subscription.updated', subscription.id)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect((await rowOf(s, membership.id)).changePriceId).toBeNull();
+    // The renewal is booked all the same.
+    const renewed = provider.renew(subscription.id);
+    expect(await deliver('v1.invoice.paid', renewed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      changePriceId: null,
+      paidThrough: renewed.subscription.periodEnd,
+    });
+    expect(logged()).toContain('provider names a change into a full tier');
+  });
+
+  it('ends with the period when cancelled', async () => {
+    const s = await club();
+    const { membership, subscription } = await member(s);
+    await provider.cancelSubscription({
+      id: subscription.id,
+      at: 'period_end',
+      idempotencyKey: 'cancel',
+    });
+    await deliver('v1.customer.subscription.updated', subscription.id);
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'active',
+      cancelAt: subscription.periodEnd,
+    });
+    provider.endCancelled(subscription.id);
+    await deliver('v1.customer.subscription.deleted', subscription.id);
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'canceled',
+      endedAt: subscription.periodEnd,
+    });
+    expect(announced).toHaveLength(3);
+  });
+});
+
+describe('TWINT (F-64)', () => {
+  it('keeps one mandate per fan and moves their TWINT memberships to the new one', async () => {
+    const [a, b, c] = [await club(), await club(), await club()];
+    const fan = a.fan;
+    const customerId = await customerOf(fan.id);
+    // C was joined on another customer (a guest's checkout makes its own).
+    const atC = await member(c, {
+      buyer: signedIn(fan.id),
+      customerId: await customerOf(randomUUID()),
+      method: 'twint',
+    });
+    const mandateC = await db.memberships.mandateOf(fan.id, 'twint');
+    expect(mandateC?.providerCustomerId).toBe(atC.customerId);
+
+    const atA = await member(a, { customerId, method: 'twint' });
+    const mandateA = await db.memberships.mandateOf(fan.id, 'twint');
+    expect(mandateA).toMatchObject({
+      providerCustomerId: customerId,
+      providerPaymentMethodId: atA.subscription.paymentMethodId,
+    });
+    // The provider keeps a payment method with one customer: C cannot move.
+    expect(setPaymentMethodCalls()).toEqual([]);
+    expect(logged()).toContain('membership on another customer cannot move to the new mandate');
+
+    const atB = await member(b, { buyer: signedIn(fan.id), customerId, method: 'twint' });
+    const mandateB = await db.memberships.mandateOf(fan.id, 'twint');
+    const newMethod = atB.subscription.paymentMethodId;
+    expect(mandateB?.providerPaymentMethodId).toBe(newMethod);
+    expect(setPaymentMethodCalls()).toHaveLength(1);
+    expect(subscriptionOf(atA.subscription.id).paymentMethodId).toBe(newMethod);
+    expect(await rowOf(a, atA.membership.id)).toMatchObject({
+      paymentMethod: 'twint',
+      providerPaymentMethodId: newMethod,
+    });
+    expect((await rowOf(c, atC.membership.id)).providerPaymentMethodId).toBe(
+      atC.subscription.paymentMethodId,
+    );
+
+    // A's first invoice again, late: its mandate is no longer active and is not taken up.
+    expect(await deliver('v1.invoice.paid', atA.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect((await db.memberships.mandateOf(fan.id, 'twint'))?.providerMandateId).toBe(
+      mandateB?.providerMandateId,
+    );
+    expect(logged()).toContain('mandate of a payment no longer active');
+    // B's own again: nothing moves twice.
+    await deliver('v1.invoice.paid', atB.invoice.id);
+    expect(setPaymentMethodCalls()).toHaveLength(1);
+  });
+
+  it('notes a mandate the provider no longer holds active', async () => {
+    const s = await club();
+    const { invoice } = await member(s, { method: 'twint' });
+    const mandate = await db.memberships.mandateOf(s.fan.id, 'twint');
+    if (mandate === null) throw new Error('no mandate');
+    expect(await deliver('v1.mandate.updated', mandate.providerMandateId)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    // Ended at Aera, though the provider still holds it: no membership moves onto it again.
+    await db.memberships.endMandate({ providerMandateId: mandate.providerMandateId, at: clock });
+    await deliver('v1.invoice.paid', invoice.id);
+    expect(await db.memberships.mandateOf(s.fan.id, 'twint')).toBeNull();
+    expect(setPaymentMethodCalls()).toEqual([]);
+    const held = provider.mandates.get(mandate.providerMandateId);
+    if (held === undefined) throw new Error('no mandate at the provider');
+    provider.mandates.set(held.id, { ...held, status: 'inactive' });
+    expect(await deliver('v1.mandate.updated', mandate.providerMandateId)).toEqual({
+      outcome: 'processed',
+      note: 'Mandate ended',
+    });
+    expect(await db.memberships.mandateOf(s.fan.id, 'twint')).toBeNull();
+    provider.mandates.set('mandate_foreign', {
+      ...held,
+      id: 'mandate_foreign',
+      status: 'inactive',
+    });
+    expect(await deliver('v1.mandate.updated', 'mandate_foreign')).toEqual({
+      outcome: 'ignored',
+      note: 'Not a mandate Aera knows',
+    });
+  });
+
+  it('moves no membership whose provider refuses the new payment method', async () => {
+    const [a, b] = [await club(), await club()];
+    const customerId = await customerOf(a.fan.id);
+    const atA = await member(a, { customerId, method: 'twint' });
+    provider.failNext('setPaymentMethod', new ProviderError('rejected', 'No such payment method'));
+    await member(b, { buyer: signedIn(a.fan.id), customerId, method: 'twint' });
+    expect(logged()).toContain('membership not moved to the new mandate');
+    expect((await rowOf(a, atA.membership.id)).providerPaymentMethodId).toBe(
+      atA.subscription.paymentMethodId,
+    );
+  });
+});
+
+describe('what the worker does not take', () => {
+  it('ignores what is not a membership of the platform, and leaves the odd one for a person', async () => {
+    const s = await club();
+    const { membership, subscription, invoice } = await member(s);
+
+    expect(await deliver('v1.invoice.paid', invoice.id, 'acct_connected')).toEqual({
+      outcome: 'ignored',
+      note: 'The event names nothing of the platform’s memberships',
+    });
+    provider.invoices.set('in_alone', { ...invoice, id: 'in_alone', providerSubscriptionId: null });
+    expect(await deliver('v1.invoice.paid', 'in_alone')).toEqual({
+      outcome: 'ignored',
+      note: 'The invoice belongs to no subscription',
+    });
+    const foreign = { ...subscription, subscriptionId: null, creatorId: null };
+    provider.subscriptions.set('sub_foreign', { ...foreign, id: 'sub_foreign' });
+    expect(await deliver('v1.customer.subscription.updated', 'sub_foreign')).toEqual({
+      outcome: 'ignored',
+      note: 'The subscription belongs to no membership',
+    });
+    provider.subscriptions.set('sub_unknown', {
+      ...subscription,
+      id: 'sub_unknown',
+      subscriptionId: randomUUID(),
+    });
+    expect(await deliver('v1.customer.subscription.updated', 'sub_unknown')).toEqual({
+      outcome: 'ignored',
+      note: 'The subscription names a membership Aera does not have',
+    });
+    provider.subscriptions.set('sub_second', { ...subscription, id: 'sub_second' });
+    expect(await deliver('v1.customer.subscription.updated', 'sub_second')).toEqual({
+      outcome: 'ignored',
+      note: 'The membership does not belong to this subscription',
+    });
+
+    // A price that is none of the creator's, an invoice in another currency.
+    provider.updateSubscription(subscription.id, { priceId: 'price_foreign' });
+    expect(await deliver('v1.customer.subscription.updated', subscription.id)).toMatchObject({
+      outcome: 'ignored',
+      note: expect.stringMatching(/^Needs a look by hand: .*no tier price/),
+    });
+    provider.updateSubscription(subscription.id, { priceId: s.prices.monthly.providerId });
+    provider.invoices.set('in_euro', { ...invoice, id: 'in_euro', currency: 'EUR' });
+    expect(await deliver('v1.invoice.paid', 'in_euro')).toEqual({
+      outcome: 'ignored',
+      note: 'Needs a look by hand: the invoice differs from its membership',
+    });
+    provider.invoices.set('in_price', { ...invoice, id: 'in_price', priceId: 'price_foreign' });
+    expect(await deliver('v1.invoice.paid', 'in_price')).toMatchObject({
+      outcome: 'ignored',
+      note: expect.stringMatching(/^Needs a look by hand: .*no tier price/),
+    });
+    provider.invoices.set('in_fee', {
+      ...invoice,
+      id: 'in_fee',
+      payment: invoice.payment === null ? null : { ...invoice.payment, fee: 600 },
+    });
+    expect(await deliver('v1.invoice.paid', 'in_fee')).toMatchObject({
+      outcome: 'ignored',
+      note: expect.stringMatching(/^Needs a look by hand: /),
+    });
+    expect(await membershipPayments(s.tenant, membership.id)).toHaveLength(1);
+
+    // Paid, but the provider has not booked the payment yet: tried again later.
+    provider.invoices.set('in_later', { ...invoice, id: 'in_later', payment: null });
+    const later = await record('v1.invoice.paid', 'in_later');
+    await expect(processEvent(deps(), later)).rejects.toBeInstanceOf(InvoiceNotBookedYet);
+    expect(await client.stripeEvent.findUniqueOrThrow({ where: { id: later } })).toMatchObject({
+      status: 'failed',
+    });
+  });
+
+  it('books no invoice for a second membership', async () => {
+    const s = await club();
+    const first = await member(s);
+    const other = await client.user.create({ data: { email: `other-${unique()}@example.test` } });
+    const second = await member(s, { buyer: signedIn(other.id) });
+    provider.invoices.set(first.invoice.id, {
+      ...first.invoice,
+      providerSubscriptionId: second.subscription.id,
+      customerId: second.customerId,
+    });
+    provider.updateSubscription(second.subscription.id, { latestInvoiceId: first.invoice.id });
+    expect(await deliver('v1.customer.subscription.updated', second.subscription.id)).toEqual({
+      outcome: 'ignored',
+      note: 'Needs a look by hand: The invoice belongs to another membership',
+    });
+    expect(await membershipPayments(s.tenant, second.membership.id)).toHaveLength(1);
+  });
+
+  it('leaves a payment for a membership that expired for a person', async () => {
+    const s = await club();
+    const { membership, checkoutId } = await join(s);
+    provider.completeMembershipCheckout(checkoutId, { kind: 'expired' });
+    await deliver('v1.checkout.session.expired', checkoutId);
+    // A second checkout of the same membership was paid after all.
+    const late = await provider.createMembershipCheckout({
+      ...inputOf(checkoutId),
+      idempotencyKey: `late/${membership.id}`,
+    });
+    const paid = provider.completeMembershipCheckout(late.id, { kind: 'paid', at: clock });
+    if (paid.invoice === null) throw new Error('not paid');
+    expect(await deliver('v1.invoice.paid', paid.invoice.id)).toEqual({
+      outcome: 'ignored',
+      note: 'Needs a look by hand: The membership expired before it was paid',
+    });
+    expect(await rowOf(s, membership.id)).toMatchObject({ status: 'expired' });
+    expect(await s.tenant.ledgerTransaction.count()).toBe(0);
+    expect(logged()).toContain('invoice paid, but its membership cannot be paid');
+  });
+
+  it('ignores checkouts that name no membership, or another one than their subscription', async () => {
+    const s = await club();
+    const first = await member(s);
+    const second = await join(s);
+    const complete = provider.completeMembershipCheckout(second.checkoutId, {
+      kind: 'paid',
+      at: clock,
+    });
+    // The checkout names the second membership, its subscription the first.
+    provider.checkouts.set(second.checkoutId, {
+      ...complete.checkout,
+      providerSubscriptionId: first.subscription.id,
+    });
+    expect(await deliver('v1.checkout.session.completed', second.checkoutId)).toEqual({
+      outcome: 'ignored',
+      note: 'The checkout and its subscription name different memberships',
+    });
+    provider.subscriptions.set('sub_nobody', {
+      ...first.subscription,
+      id: 'sub_nobody',
+      subscriptionId: null,
+      creatorId: null,
+    });
+    provider.checkouts.set(second.checkoutId, {
+      ...complete.checkout,
+      providerSubscriptionId: 'sub_nobody',
+    });
+    expect(await deliver('v1.checkout.session.completed', second.checkoutId)).toEqual({
+      outcome: 'ignored',
+      note: 'The subscription belongs to no membership',
+    });
+    provider.checkouts.set(second.checkoutId, {
+      ...complete.checkout,
+      providerSubscriptionId: null,
+    });
+    const broken = await record('v1.checkout.session.completed', second.checkoutId);
+    await expect(processEvent(deps(), broken)).rejects.toThrow(/without a subscription/);
+
+    provider.checkouts.set('cs_test_nobody', {
+      ...complete.checkout,
+      id: 'cs_test_nobody',
+      subscriptionId: 'nope',
+    });
+    expect(await deliver('v1.checkout.session.completed', 'cs_test_nobody')).toEqual({
+      outcome: 'ignored',
+      note: 'The checkout belongs to no membership',
+    });
+    provider.checkouts.set('cs_test_gone', {
+      ...complete.checkout,
+      id: 'cs_test_gone',
+      subscriptionId: randomUUID(),
+    });
+    expect(await deliver('v1.checkout.session.completed', 'cs_test_gone')).toEqual({
+      outcome: 'ignored',
+      note: 'The checkout names a membership Aera does not have',
+    });
+  });
+
+  it('keeps the booking when the page cannot be told', async () => {
+    const s = await club();
+    const { membership, checkoutId } = await join(s);
+    provider.completeMembershipCheckout(checkoutId, { kind: 'paid', at: clock });
+    const id = await record('v1.checkout.session.completed', checkoutId);
+    const outcome = await processEvent(
+      deps({
+        membershipEvents: {
+          async changed() {
+            throw new Error('Redis is away');
+          },
+        },
+      }),
+      id,
+    );
+    expect(outcome).toBe('processed');
+    expect((await rowOf(s, membership.id)).status).toBe('active');
+    expect(logged()).toContain('membership change not announced');
+  });
+
+  it('sends no e-mail about joining to a deleted account', async () => {
+    const s = await club();
+    const { checkoutId } = await join(s);
+    provider.completeMembershipCheckout(checkoutId, { kind: 'paid', at: clock });
+    const id = await record('v1.checkout.session.completed', checkoutId);
+    const outcome = await processEvent(
+      deps({ db: { ...db, mail: { ...db.mail, addressesOf: async () => [] } } }),
+      id,
+    );
+    expect(outcome).toBe('processed');
+    expect(mails).toEqual([]);
+    expect(logged()).toContain('no e-mail about joining: the account is deleted');
+  });
+});
+
+describe('queue', () => {
+  it('pays from the queue, queues the e-mail and tells the API on its channel', async () => {
+    const prefix = `aera-test-${randomUUID()}`;
+    const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
+    const queue = new Queue<PaymentsJob>(PAYMENTS_QUEUE, { connection, prefix });
+    const emailQueue = new Queue<EmailJob>(EMAIL_QUEUE, { connection, prefix });
+    const events = new QueueEvents(PAYMENTS_QUEUE, { connection: connection.duplicate(), prefix });
+    await events.waitUntilReady();
+    const membershipChannel = `${prefix}:memberships`;
+    const listener = new Redis(redisUrl);
+    const heard: string[] = [];
+    listener.on('message', (_channel: string, message: string) => void heard.push(message));
+    await listener.subscribe(membershipChannel);
+    const running = await startPaymentsWorker({
+      connection,
+      db,
+      provider,
+      platform: PLATFORM,
+      logger,
+      now,
+      prefix,
+      orderChannel: `${prefix}:orders`,
+      membershipChannel,
+    });
+    try {
+      const s = await club();
+      const { membership, checkoutId } = await join(s);
+      provider.completeMembershipCheckout(checkoutId, { kind: 'paid', at: clock });
+      const eventId = await record('v1.checkout.session.completed', checkoutId);
+      const job = await queue.add('event', { kind: 'event', eventId });
+      expect(await job.waitUntilFinished(events, 20_000)).toBe('processed');
+      const mail = await emailQueue.getJob(joinedMailJobId(membership.id));
+      expect(mail?.data).toMatchObject({ kind: 'membership_notice', event: 'joined' });
+      await expect
+        .poll(() => heard.map((message) => decodeMembershipChanged(message)))
+        .toEqual([{ creatorId: s.creatorId, subscriptionId: membership.id }]);
+    } finally {
+      await listener.quit();
+      await running.close();
+      await events.close();
+      await queue.obliterate({ force: true });
+      await emailQueue.obliterate({ force: true });
+      await queue.close();
+      await emailQueue.close();
+      await connection.quit();
+    }
+  });
+});

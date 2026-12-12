@@ -79,6 +79,11 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
         throw new Error('No order changes here');
       },
     },
+    membershipEvents: {
+      async changed() {
+        throw new Error('No membership changes here');
+      },
+    },
     db,
     provider,
     jobs: {
