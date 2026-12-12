@@ -1,7 +1,7 @@
 # Baubericht F-18: Versand über Resend
 
 **Datum:** 12.12.2026
-**Stand:** gebaut nach deiner Antwort vom 12.12.2026 («F-18 … soll auch gebaut werden»). Lokal geprüft, nur gegen einen lokalen Nachbau von Resend. Ein echter Versand ist **nicht geprüft**. CI: folgt nach dem Push in einem eigenen Commit.
+**Stand:** gebaut nach deiner Antwort vom 12.12.2026 («F-18 … soll auch gebaut werden»). Lokal geprüft, nur gegen einen lokalen Nachbau von Resend. Ein echter Versand ist **nicht geprüft**. CI grün (Lauf 48948407634).
 
 Dazu gehört kein eigener Abschnitt im Bauplan. Der Versand betrifft jede E-Mail, die der Worker verschickt: Anmeldelinks, Zustimmung, Beitrags-E-Mails, Moderation, Datenexport und Auszahlung.
 
@@ -48,7 +48,7 @@ Typprüfung und Lint über alle 14 Pakete (`pnpm turbo run typecheck lint`): 28 
 
 `email-worker.ts`, `run.ts` und `mailer.ts` sind vollständig abgedeckt.
 
-**CI:** folgt nach dem Push in einem eigenen Commit.
+**CI:** Lauf 48948407634 auf 46b2631 grün: «Lint, types, tests» erfolgreich (07:43 bis 08:08 UTC, 12.12.2026).
 
 ## Nicht geprüft
 

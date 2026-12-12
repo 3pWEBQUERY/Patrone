@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 15 (Teil 2): Kontolöschung
 
 **Datum:** 12.12.2026
-**Stand:** gebaut nach F-15 (Antwort vom 12.12.2026), und nach dem Vorschlag in F-54, soweit er nichts vorwegnimmt. Lokal geprüft. CI: folgt nach dem Push in einem eigenen Commit. Damit ist Abschnitt 15 vollständig bis auf den Weg nach der Anmeldung (F-50, Teil 1). Den ersten Teil beschreibt `docs/berichte/15-fan-bereich.md`.
+**Stand:** gebaut nach F-15 (Antwort vom 12.12.2026), und nach dem Vorschlag in F-54, soweit er nichts vorwegnimmt. Lokal geprüft. CI grün (Lauf 48948407634 auf 46b2631). Damit ist Abschnitt 15 vollständig bis auf den Weg nach der Anmeldung (F-50, Teil 1). Den ersten Teil beschreibt `docs/berichte/15-fan-bereich.md`.
 
 Gebaut gegen:
 - PRD F-7: Kontolöschung im Konto.
@@ -176,7 +176,7 @@ Pakete gesamt: API 98.73 / 94.68 / 98.78 / 99.41, db 98.92 / 94.81 / 99.16 / 99.
   - Lauf 2, mit neu gestartetem Docker und dem korrigierten Test: **136 von 136 bestanden** (4,9 Minuten).
 - **Fotos** (`pnpm --filter @aera/web report:photos kontoloeschung`): 2 von 2 bestanden, vor und nach der Korrektur der Aufzählungspunkte.
 
-**CI:** folgt nach dem Push in einem eigenen Commit.
+**CI:** Der Lauf 48947589014 auf 9eb2b74 wurde abgebrochen, weil der nächste Push (46b2631, F-18) ihn ersetzt hat (`cancel-in-progress`). Der Lauf 48948407634 auf 46b2631 enthält diesen Abschnitt und ist grün: «Lint, types, tests» erfolgreich (07:43 bis 08:08 UTC, 12.12.2026).
 
 ## Ansichten im Browser (390 und 1440 px)
 
