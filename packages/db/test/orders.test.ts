@@ -885,6 +885,8 @@ describe('the trash and a deletion', () => {
         fileName: 'samples.zip',
         declaredType: 'application/zip',
         byteSize: 4096n,
+        // Both from the test's clock: the database checks the one against the other.
+        createdAt: at,
         uploadExpiresAt: new Date(at.getTime() + HOUR),
       },
     });

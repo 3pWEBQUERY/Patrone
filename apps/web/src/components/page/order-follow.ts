@@ -7,7 +7,9 @@ import { orderMessage, type OrderView } from './purchase';
  * expired (M-10). The socket only says that something changed; what the page
  * shows comes from the order itself (GET), through the one access check.
  * Without the socket (closed early, refused, not reachable), the page looks
- * again on its own every `pollMs`.
+ * again on its own every `pollMs`. A paid order gets its receipt number just
+ * after its booking, when the socket has already said «paid»: the page looks
+ * for it a few more times, `receiptMs` apart.
  */
 
 export interface OrderSocket {
@@ -29,6 +31,9 @@ export interface OrderFollowDeps {
   /** The order is not this browser's, or no longer there. */
   readonly onMissing: () => void;
   readonly pollMs: number;
+  /** How often to look again for the receipt number of a paid order, and how soon. */
+  readonly receiptLooks: number;
+  readonly receiptMs: number;
   readonly setTimer: (run: () => void, ms: number) => unknown;
   readonly clearTimer: (timer: unknown) => void;
 }
@@ -40,6 +45,7 @@ export function followOrder(deps: OrderFollowDeps): () => void {
   let timer: unknown = null;
   let looking = false;
   let again = false;
+  let receiptLooks = 0;
 
   function stop() {
     if (stopped) return;
@@ -58,6 +64,18 @@ export function followOrder(deps: OrderFollowDeps): () => void {
     }, deps.pollMs);
   }
 
+  /** The order is paid; only its receipt number is still to come, and the socket is done. */
+  function lookForReceipt() {
+    socket?.close();
+    socket = null;
+    again = false;
+    // No timer runs here: one is only set while no look runs.
+    timer = deps.setTimer(() => {
+      timer = null;
+      void look();
+    }, deps.receiptMs);
+  }
+
   /** One look at a time; a change meanwhile asks for one more. */
   async function look(): Promise<void> {
     if (stopped) return;
@@ -72,6 +90,12 @@ export function followOrder(deps: OrderFollowDeps): () => void {
     if (result.ok) {
       deps.onOrder(result.data);
       if (isFinalOrderStatus(result.data.status)) {
+        const numbered = result.data.status !== 'paid' || result.data.receiptNumber !== null;
+        if (!numbered && receiptLooks < deps.receiptLooks) {
+          receiptLooks += 1;
+          lookForReceipt();
+          return;
+        }
         stop();
         return;
       }

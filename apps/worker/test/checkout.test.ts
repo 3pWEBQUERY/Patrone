@@ -739,6 +739,42 @@ describe('what needs another attempt or a person', () => {
     expect((await orderOf(s, order.id)).status).toBe('paid');
   });
 
+  it('fails the attempt when noting the checkout breaks, then pays', async () => {
+    const s = await shop();
+    const { order, checkoutId } = await opened(s, postOrder(s), { note: false });
+    provider.endCheckout(checkoutId, { kind: 'paid' });
+    // The database goes away just as the worker notes the checkout on the order.
+    const broken: Database = {
+      ...db,
+      forCreator(creatorId) {
+        const tenant = db.forCreator(creatorId);
+        const orders = new Proxy({} as typeof tenant.order, {
+          get: (_, prop) =>
+            prop === 'updateMany'
+              ? () => Promise.reject(new Error('Connection terminated'))
+              : Reflect.get(tenant.order, prop),
+        });
+        return new Proxy({} as TenantDb, {
+          get: (_, prop) => (prop === 'order' ? orders : Reflect.get(tenant, prop)),
+        });
+      },
+    };
+    const id = await event('completed', checkoutId);
+    await expect(processEvent(deps({ db: broken }), id)).rejects.toThrow('Connection terminated');
+    expect(await client.stripeEvent.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      status: 'failed',
+      attempts: 1,
+    });
+    expect(await orderOf(s, order.id)).toMatchObject({ status: 'open', providerSessionId: null });
+    expect(await s.tenant.ledgerTransaction.count()).toBe(0);
+
+    expect(await processEvent(deps(), id)).toBe('processed');
+    expect(await orderOf(s, order.id)).toMatchObject({
+      status: 'paid',
+      providerSessionId: checkoutId,
+    });
+  });
+
   it('books nothing for a checkout that differs from its order', async () => {
     const s = await shop();
     const { order, checkoutId } = await opened(s, postOrder(s));

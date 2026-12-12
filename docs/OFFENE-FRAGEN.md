@@ -586,7 +586,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   2. **Sofort sehen:** Der Browser, in dem gekauft wurde, bekommt einen geheimen Kaufschlüssel in einem Cookie (nur für Aera lesbar, 30 Tage, einstellbar). Damit sieht er genau das Gekaufte und nichts sonst aus dem Konto. Die Zugriffsprüfung bleibt die eine; sie kennt dafür neben «angemeldet» und «anonym» den Fall «Gast mit Kauf».
   3. **E-Mail nach dem Kauf** mit Beleg und einem Link «Kauf ansehen», der anmeldet (wie der E-Mail-Link der Anmeldung).
   4. Angemeldete Fans kaufen mit ihrem Konto; sie tippen keine E-Mail ein.
-- **Bis zur Antwort:** wie vorgeschlagen gebaut; die Dauer des Cookies ist einstellbar (`GUEST_PURCHASE_DAYS`).
+- **Bis zur Antwort:** Punkte 1, 2 und 4 wie vorgeschlagen gebaut; die Dauer des Cookies ist einstellbar (`GUEST_PURCHASE_DAYS`).
+- **Abweichung bei Punkt 3 (Abschnitt 19):** Die E-Mail nach dem Kauf nennt Betrag und Belegnummer und führt mit «Zur Bibliothek» dorthin; wer nicht angemeldet ist, meldet sich dort wie sonst mit dem E-Mail-Link an. Ein Link, der direkt anmeldet, wäre in einer E-Mail, die aufbewahrt und weitergeleitet wird, eine dauerhafte Anmeldung; der E-Mail-Link der Anmeldung gilt nur kurz. Soll es trotzdem ein Link sein, der anmeldet (zum Beispiel nur einmal und nur 24 Stunden gültig)?
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
 - **Antwort:** offen
 

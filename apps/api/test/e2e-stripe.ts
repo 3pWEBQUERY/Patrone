@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { signTestEvent, thinEvent } from '@aera/payments/testing';
 
 /**
  * A local stand-in for Stripe's API, for the browser tests of apps/web: the
@@ -10,16 +11,28 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
  * stands in for Stripe's onboarding: one button marks the account active and
  * sends the browser back to the return URL, as Stripe does.
  *
+ * It keeps checkout sessions too (section 19). The browser tests swap
+ * Stripe.js for a small stand-in (apps/web/e2e/support/stripe-js.ts) whose
+ * button pays through /e2e/checkout/pay: the session completes and the
+ * stand-in sends the signed thin event to the API's webhook, as Stripe does.
+ *
  * Anything else gets Stripe's error shape and a 404, so a test notices a call
  * it does not cover. The adapter itself is tested against recorded requests in
  * packages/payments/test.
  *
- *   E2E_STRIPE_PORT=4466 E2E_STRIPE_KEY=sk_test_… tsx test/e2e-stripe.ts
+ *   E2E_STRIPE_PORT=4466 E2E_STRIPE_KEY=sk_test_… \
+ *   E2E_STRIPE_WEBHOOK_URL=http://127.0.0.1:4000/webhooks/stripe \
+ *   E2E_STRIPE_WEBHOOK_SECRET=whsec_… tsx test/e2e-stripe.ts
  */
 const port = Number(process.env.E2E_STRIPE_PORT ?? '4466');
 const secretKey = process.env.E2E_STRIPE_KEY ?? '';
 if (!secretKey.startsWith('sk_test_')) {
   throw new Error('E2E_STRIPE_KEY must be a test key (sk_test_…)');
+}
+const webhookUrl = process.env.E2E_STRIPE_WEBHOOK_URL ?? '';
+const webhookSecret = process.env.E2E_STRIPE_WEBHOOK_SECRET ?? '';
+if (webhookUrl === '' || !webhookSecret.startsWith('whsec_')) {
+  throw new Error('E2E_STRIPE_WEBHOOK_URL and E2E_STRIPE_WEBHOOK_SECRET (whsec_…) are needed');
 }
 const origin = `http://127.0.0.1:${port}`;
 
@@ -47,8 +60,34 @@ interface Link {
   used: boolean;
 }
 
+/** How the fan paid: a card completes in place, TWINT leaves for its app and comes back. */
+type Method = 'card' | 'twint';
+
+interface Session {
+  readonly id: string;
+  readonly clientSecret: string;
+  readonly created: number;
+  readonly expiresAt: number;
+  readonly returnUrl: string;
+  readonly amount: number;
+  readonly currency: string;
+  readonly metadata: Record<string, string>;
+  readonly clientReference: string | null;
+  readonly email: string | null;
+  status: 'open' | 'complete' | 'expired';
+  paid: boolean;
+  payment: {
+    readonly intent: string;
+    readonly charge: string;
+    readonly method: Method;
+    readonly at: number;
+    readonly fee: number;
+  } | null;
+}
+
 const accounts = new Map<string, Account>();
 const links = new Map<string, Link>();
+const sessions = new Map<string, Session>();
 /** Replies to writes by idempotency key, as Stripe keeps them for 24 hours. */
 const replies = new Map<string, { status: number; body: unknown }>();
 
@@ -162,6 +201,7 @@ async function readBody(request: IncomingMessage): Promise<string> {
 interface Call {
   readonly method: string;
   readonly path: string;
+  readonly query: URLSearchParams;
   readonly headers: IncomingMessage['headers'];
   readonly json: Record<string, unknown>;
   readonly form: URLSearchParams;
@@ -261,9 +301,136 @@ function updateBalanceSettings(call: Call): Reply {
   return { status: 200, body: balanceSettings(account) };
 }
 
+const seconds = (at: Date) => Math.floor(at.getTime() / 1000);
+
+/** Form fields under a prefix, e.g. metadata[aera_order_id] as aera_order_id. */
+function fieldsUnder(form: URLSearchParams, prefix: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const [key, value] of form.entries()) {
+    if (key.startsWith(`${prefix}[`) && key.endsWith(']') && !key.includes('][')) {
+      found[key.slice(prefix.length + 1, -1)] = value;
+    }
+  }
+  return found;
+}
+
+/**
+ * Stripe's fee for the stand-in: a fixed test value per payment (2.9 % and
+ * 30 minor units), booked in the payment's own currency.
+ */
+const testFee = (amount: number) => Math.round(amount * 0.029) + 30;
+
+/** A session as Stripe returns it; expanded down to the balance transaction when asked. */
+function sessionJson(session: Session, expanded: boolean): Record<string, unknown> {
+  const payment = session.payment;
+  const intent =
+    payment === null
+      ? null
+      : expanded
+        ? {
+            id: payment.intent,
+            object: 'payment_intent',
+            amount: session.amount,
+            currency: session.currency,
+            status: 'succeeded',
+            metadata: session.metadata,
+            latest_charge: {
+              id: payment.charge,
+              object: 'charge',
+              amount: session.amount,
+              currency: session.currency,
+              created: payment.at,
+              status: 'succeeded',
+              paid: true,
+              payment_method_details: { type: payment.method },
+              balance_transaction: {
+                id: id('txn'),
+                object: 'balance_transaction',
+                amount: session.amount,
+                currency: session.currency,
+                exchange_rate: null,
+                fee: payment.fee,
+                net: session.amount - payment.fee,
+              },
+            },
+          }
+        : payment.intent;
+  return {
+    id: session.id,
+    object: 'checkout.session',
+    livemode: false,
+    mode: 'payment',
+    ui_mode: 'embedded_page',
+    status: session.status,
+    payment_status: session.paid ? 'paid' : 'unpaid',
+    client_secret: session.status === 'open' ? session.clientSecret : null,
+    amount_subtotal: session.amount,
+    amount_total: session.amount,
+    currency: session.currency,
+    client_reference_id: session.clientReference,
+    customer_email: session.email,
+    metadata: session.metadata,
+    created: session.created,
+    expires_at: session.expiresAt,
+    return_url: session.returnUrl,
+    total_details: { amount_discount: 0, amount_shipping: 0, amount_tax: 0 },
+    payment_intent: intent,
+  };
+}
+
+function createSession(call: Call): Reply {
+  const form = call.form;
+  const amount = Number(form.get('line_items[0][price_data][unit_amount]'));
+  const quantity = Number(form.get('line_items[0][quantity]') ?? '1');
+  const currency = form.get('line_items[0][price_data][currency]');
+  const returnUrl = form.get('return_url');
+  const expiresAt = Number(form.get('expires_at'));
+  if (form.get('mode') !== 'payment' || form.get('ui_mode') !== 'embedded_page') {
+    return stripeError(400, 'invalid_request_error', 'The stand-in knows embedded payments only');
+  }
+  if (!Number.isSafeInteger(amount) || amount <= 0 || currency === null || returnUrl === null) {
+    return stripeError(400, 'invalid_request_error', 'A line item and a return URL are needed');
+  }
+  const now = seconds(new Date());
+  if (!Number.isSafeInteger(expiresAt) || expiresAt < now + 30 * 60 || expiresAt > now + 86_400) {
+    return stripeError(400, 'invalid_request_error', 'expires_at must be 30 min to 24 h ahead');
+  }
+  const sessionId = id('cs_test');
+  const session: Session = {
+    id: sessionId,
+    clientSecret: `${sessionId}_secret_${randomBytes(12).toString('hex')}`,
+    created: now,
+    expiresAt,
+    returnUrl,
+    amount: amount * quantity,
+    currency,
+    metadata: fieldsUnder(form, 'metadata'),
+    clientReference: form.get('client_reference_id'),
+    email: form.get('customer_email'),
+    status: 'open',
+    paid: false,
+    payment: null,
+  };
+  sessions.set(session.id, session);
+  return { status: 200, body: sessionJson(session, false) };
+}
+
+function retrieveSession(call: Call, sessionId: string): Reply {
+  const session = sessions.get(sessionId);
+  if (session === undefined) return missing('checkout.session');
+  const expanded = [...call.query.entries()].some(
+    ([key, value]) =>
+      key.startsWith('expand') && value === 'payment_intent.latest_charge.balance_transaction',
+  );
+  return { status: 200, body: sessionJson(session, expanded) };
+}
+
 /** The API calls; the path is without its query. */
 function answer(call: Call): Reply {
   const account = /^\/v2\/core\/accounts\/([^/]+)$/.exec(call.path);
+  const session = /^\/v1\/checkout\/sessions\/([^/]+)$/.exec(call.path);
+  if (call.method === 'POST' && call.path === '/v1/checkout/sessions') return createSession(call);
+  if (call.method === 'GET' && session !== null) return retrieveSession(call, session[1] ?? '');
   if (call.method === 'POST' && call.path === '/v2/core/accounts') return createAccount(call);
   if (call.method === 'GET' && call.path === '/v2/core/accounts') {
     return {
@@ -285,7 +452,7 @@ function answer(call: Call): Reply {
     const found = accounts.get(String(call.headers['stripe-account'] ?? ''));
     return found === undefined ? missing('account') : { status: 200, body: balanceSettings(found) };
   }
-  // No charges run through the stand-in, so there are no transfers or payouts.
+  // The stand-in moves no money on from its charges, so there are no transfers or payouts.
   if (call.method === 'GET' && call.path === '/v1/transfers') {
     return { status: 200, body: emptyList('/v1/transfers') };
   }
@@ -317,6 +484,7 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
   const call: Call = {
     method,
     path: url.pathname,
+    query: url.searchParams,
     headers: request.headers,
     json: isJson && text !== '' ? (JSON.parse(text) as Record<string, unknown>) : {},
     form: new URLSearchParams(isJson ? '' : text),
@@ -398,6 +566,136 @@ function state(response: ServerResponse, url: URL): void {
   response.end(JSON.stringify(found));
 }
 
+function json(response: ServerResponse, status: number, body: unknown): void {
+  // The stand-in's Stripe.js pays from the page's origin.
+  response.writeHead(status, {
+    'content-type': 'application/json',
+    'access-control-allow-origin': '*',
+  });
+  response.end(JSON.stringify(body));
+}
+
+/** Sends Stripe's thin event about a session to the API's webhook, signed as Stripe signs it. */
+async function announce(session: Session, type: string): Promise<void> {
+  const payload = thinEvent({
+    id: id('evt_test'),
+    type: `v1.checkout.session.${type}`,
+    relatedObject: { id: session.id, type: 'checkout.session' },
+  });
+  const response = await fetch(webhookUrl, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'stripe-signature': signTestEvent(payload, webhookSecret),
+    },
+    body: payload,
+  });
+  if (!response.ok) throw new Error(`The webhook answered ${response.status}`);
+}
+
+function paidWith(session: Session, method: Method): void {
+  session.paid = true;
+  session.payment = {
+    intent: id('pi'),
+    charge: id('ch'),
+    method,
+    at: seconds(new Date()),
+    fee: testFee(session.amount),
+  };
+}
+
+/**
+ * What the tests and the stand-in's Stripe.js do to a checkout:
+ * - POST pay {clientSecret, method, outcome}: the fan pays; «pending» stands
+ *   for a payment whose money is still on its way. TWINT answers with the
+ *   return URL, as Stripe sends the browser back after the app.
+ * - POST settle {session}: that money arrives.
+ * - POST expire {session}: the session runs out unpaid.
+ * - GET sessions?order=…: what Stripe knows about an order's sessions.
+ */
+async function testCheckout(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+): Promise<void> {
+  const text = await readBody(request);
+  const action = url.pathname.slice('/e2e/checkout/'.length);
+  if (request.method === 'GET' && action === 'sessions') {
+    const order = url.searchParams.get('order');
+    json(
+      response,
+      200,
+      [...sessions.values()]
+        .filter((session) => session.metadata.aera_order_id === order)
+        .map((session) => ({
+          id: session.id,
+          status: session.status,
+          paid: session.paid,
+          amount: session.amount,
+          currency: session.currency,
+          email: session.email,
+          method: session.payment?.method ?? null,
+        })),
+    );
+    return;
+  }
+  if (request.method !== 'POST') {
+    json(response, 405, { error: 'POST only' });
+    return;
+  }
+  const body = (text === '' ? {} : JSON.parse(text)) as {
+    clientSecret?: string;
+    session?: string;
+    method?: string;
+    outcome?: string;
+  };
+  const session =
+    action === 'pay'
+      ? [...sessions.values()].find((candidate) => candidate.clientSecret === body.clientSecret)
+      : sessions.get(body.session ?? '');
+  if (session === undefined) {
+    json(response, 404, { error: 'No such checkout session' });
+    return;
+  }
+  if (action === 'pay') {
+    const method: Method = body.method === 'twint' ? 'twint' : 'card';
+    if (session.status !== 'open' || session.expiresAt <= seconds(new Date())) {
+      json(response, 409, { error: 'The session is not open' });
+      return;
+    }
+    session.status = 'complete';
+    if (body.outcome === 'pending') {
+      session.payment = null;
+    } else {
+      paidWith(session, method);
+    }
+    await announce(session, 'completed');
+    json(response, 200, { redirect: method === 'twint' ? session.returnUrl : null });
+    return;
+  }
+  if (action === 'settle') {
+    if (session.status !== 'complete' || session.paid) {
+      json(response, 409, { error: 'Nothing is on its way' });
+      return;
+    }
+    paidWith(session, 'card');
+    await announce(session, 'async_payment_succeeded');
+    json(response, 200, {});
+    return;
+  }
+  if (action === 'expire') {
+    if (session.status !== 'open') {
+      json(response, 409, { error: 'The session is not open' });
+      return;
+    }
+    session.status = 'expired';
+    await announce(session, 'expired');
+    json(response, 200, {});
+    return;
+  }
+  json(response, 404, { error: `Unknown action ${action}` });
+}
+
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? '/', origin);
   if (url.pathname === '/health') {
@@ -409,7 +707,11 @@ const server = createServer((request, response) => {
     return;
   }
   const isApi = url.pathname.startsWith('/v1/') || url.pathname.startsWith('/v2/');
-  const work = isApi ? api(request, response, url) : pages(request, response, url);
+  const work = url.pathname.startsWith('/e2e/checkout/')
+    ? testCheckout(request, response, url)
+    : isApi
+      ? api(request, response, url)
+      : pages(request, response, url);
   work.catch((error: unknown) => {
     process.stderr.write(`stripe stand-in: ${String(error)}\n`);
     if (!response.headersSent) response.writeHead(500, { 'content-type': 'application/json' });

@@ -59,6 +59,9 @@ import styles from './Page.module.css';
 
 /** How often the page looks at an order itself when the socket is not there. */
 const POLL_MS = 5_000;
+/** The receipt number follows the booking within moments; looked for up to ten times a second apart. */
+const RECEIPT_LOOKS = 10;
+const RECEIPT_MS = 1_000;
 /** After this long without an answer the dialog explains a cancelled payment. */
 const SLOW_MS = 15_000;
 
@@ -143,6 +146,8 @@ export function Purchasing({
       },
       onMissing: () => setSeen({ orderId, order: null, missing: true }),
       pollMs: POLL_MS,
+      receiptLooks: RECEIPT_LOOKS,
+      receiptMs: RECEIPT_MS,
       setTimer: (run, ms) => window.setTimeout(run, ms),
       clearTimer: (timer) => window.clearTimeout(timer as number),
     });
@@ -284,6 +289,8 @@ function PurchaseDialog({
   /** The step whose checkout was asked for; React may run an effect twice. */
   const asked = useRef<Step | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  /** The form's first field takes the focus when the dialog opens on it. */
+  const firstField = useRef<HTMLInputElement>(null);
   const focusError = useRef(false);
 
   useEffect(() => {
@@ -517,6 +524,7 @@ function PurchaseDialog({
         >
           {choosesAmount(bought) ? (
             <TextField
+              ref={firstField}
               label={t('dialog.amount', { kind: bought.kind === 'tip' ? 'tip' : 'other' })}
               hint={
                 bought.kind === 'tip'
@@ -557,6 +565,7 @@ function PurchaseDialog({
           {!signedIn && (
             <>
               <TextField
+                ref={choosesAmount(bought) ? null : firstField}
                 type="email"
                 label={t('dialog.email')}
                 hint={t('dialog.emailHint')}
@@ -625,6 +634,7 @@ function PurchaseDialog({
     <Dialog
       open={open}
       onClose={onClosed}
+      initialFocusRef={firstField}
       title={title}
       {...(lede === undefined ? {} : { lede })}
       closeLabel={common('close')}

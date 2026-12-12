@@ -1917,7 +1917,7 @@
       "waiting": "One moment, we are waiting for the payment to be confirmed …",
       "waitingLong": "This is taking longer than usual. Did you cancel the payment? Then close this window and try again.",
       "processingTitle": "Your payment is on its way",
-      "processing": "A direct debit takes a few days. As soon as the money is in, {kind, select, post {we unlock the post} product {you can download the product} other {your tip arrives}} and send you an email.",
+      "processing": "A direct debit takes a few days. As soon as the money is in, {kind, select, post {we unlock the post and send you an email} product {you can download the product, and we send you an email} other {your tip arrives, and we send you an email}}.",
       "doneTitle": "{kind, select, post {Unlocked} product {Thank you for your purchase} other {Thank you for your tip}}",
       "done": "{kind, select, post {The post is now open to you.} product {Your purchase is ready.} other {Your tip has arrived.}} The confirmation with the receipt comes by email.",
       "showPost": "View post",

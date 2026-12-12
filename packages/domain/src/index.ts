@@ -92,8 +92,6 @@ export {
   TIP_MESSAGE_MAX_LENGTH,
   tipAmount,
   tipMessage,
-  TWINT_LIMITS,
-  twintAccepts,
   type CheckoutAmountProblem,
   type CheckoutAmountResult,
   type CheckoutOutcome,

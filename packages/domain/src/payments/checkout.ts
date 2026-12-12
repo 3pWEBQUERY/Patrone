@@ -112,13 +112,6 @@ export function tipAmount(chosen: number, code: string): CheckoutAmountResult {
   return checked.ok ? { ok: true, amount: chosen } : checked;
 }
 
-/** TWINT takes francs only, from 0.50 to 5'000 a payment (PRD section 9). */
-export const TWINT_LIMITS = { currency: 'CHF', min: 50, max: 500_000 } as const;
-
-export function twintAccepts(amount: number, code: string): boolean {
-  return code === TWINT_LIMITS.currency && amount >= TWINT_LIMITS.min && amount <= TWINT_LIMITS.max;
-}
-
 // ── Tip message (F-58) ────────────────────────────────────────────────
 
 /** Proposal of F-58; the configuration can lower or raise it. */

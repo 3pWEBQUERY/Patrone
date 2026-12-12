@@ -731,7 +731,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - E2E gegen einen lokalen Stripe-Ersatz, auch für Stripe.js. Gemessen wird die Zeit bis zum Zugriff.
     - Fotos, Bericht.
     - Ende-zu-Ende im Stripe-Testmodus, sobald F-26 erfüllt ist.
-- **Stand:** in Arbeit
+- **Stand:** gebaut am 12.12.2026, Bericht `docs/berichte/19-checkout.md`; geprüft gegen einen lokalen Stripe-Ersatz. Die Prüfung im Stripe-Testmodus je Zahlungsart fehlt noch (F-26).
   - Erledigt (12.12.2026), aus Teil 1:
     - Regeln in `domain`.
     - Tabelle `orders` mit Prüfungen in der Datenbank: Preis, Betrag, Zustandswechsel, Buchung, Berechtigung genau einer bezahlten Bestellung, Lizenzschlüssel.
@@ -775,8 +775,23 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Über den Socket geht nur `{ type: 'order', status }`; was die Seite danach zeigt, holt sie über die eine Zugriffsprüfung.
       - Weil Redis keine verpassten Nachrichten nachliefert, schaut der Server alle 15 s selbst nach (gleichzeitig Ping). Der Socket schliesst, sobald die Bestellung endgültig ist, oder nach `CHECKOUT_EXPIRY_MINUTES`; je Bestellung höchstens 5 Tabs pro API-Instanz.
       - Tests mit echtem Server und Socket: «bezahlt» kommt in weniger als 5 s an; Gast, Fremde, Herkunft, Nachschauen ohne Redis, Tabs. Mandantenmatrix 192 Fälle grün.
-  - Noch zu prüfen in Teil 3: Der WebSocket läuft im Web über die Weiterleitung `/v1/*` von Next.js.
   - Neue Frage: F-59 (Gekauftes nach dem Löschen).
+  - Erledigt (12.12.2026), aus Teil 3:
+    - `GET /v1/pages/:address/posts/:postId` liefert einen Beitrag so, wie die Zugriffsprüfung ihn zeigt; damit öffnet die Seite den gekauften Beitrag ohne Neuladen. In der Mandantenmatrix.
+    - Der Bestellstand nennt die Dateien eines bezahlten Produkts; der Trinkgeld-Abschnitt nennt die Höchstlänge der Nachricht.
+    - Kaufdialog für Beitrag, Produkt und Trinkgeld mit Stripes eingebettetem Checkout; Stripe.js lädt erst beim Bezahlen. Die Seite folgt der Bestellung über den WebSocket, sonst durch Nachschauen; nach TWINT geht es an derselben Stelle weiter (Vorschlag F-16).
+    - Nur die veröffentlichte Seite verkauft; ausverkaufte Produkte zeigen «Ausverkauft».
+    - Bibliothek mit der Karte «Käufe» (Beleg, Lizenzschlüssel zum Kopieren) und den Dateien gekaufter Produkte.
+  - Erledigt (12.12.2026), Teil 4:
+    - Browser-Tests `kauf.spec.ts` bei 390 und 1440 px gegen einen lokalen Ersatz für die Stripe-API und für Stripe.js: Gast mit Karte, angemeldet mit TWINT, Trinkgeld per Lastschrift, eigene Seite. Zeit vom Bezahlen bis zum Zugriff 117 bis 766 ms.
+    - Geprüft: Der WebSocket läuft über die Weiterleitung `/v1/*` von Next.js, mit `next dev` und mit `next start`.
+    - Behoben: Beleg fehlte im Dialog nach dem Kauf (die Seite schaut jetzt nach der Belegnummer), erster Fokus im Kaufdialog, unbenutzte Regel `twintAccepts` entfernt, Satz zur Lastschrift beim Trinkgeld. Ein db-Test hing an der Uhrzeit (feste Testzeit gegen die Zeit der Datenbank) und setzt jetzt beide Zeiten selbst.
+    - Alle Pakete: 1986 Tests bestanden, 2 übersprungen (Sandbox ohne Schlüssel); ganze Browser-Suite 144 von 144. Abdeckung jeder Datei dieses Abschnitts mindestens 90 %; dafür drei Tests ergänzt (Worker, WebSocket, Zugriffsprüfung).
+  - **Anders als geplant:**
+    - Ende-zu-Ende im Stripe-Testmodus je Zahlungsart ist **nicht gelaufen** (F-26); statt dessen der ganze Weg gegen den Stripe-Ersatz.
+    - Die E-Mail nach dem Kauf führt zur Bibliothek, wo man sich mit dem E-Mail-Link anmeldet, statt mit einem Link, der direkt anmeldet (F-55, Punkt 3).
+    - «Eine Stufe mit Verkäufen löscht auch das Onboarding nicht mehr» und das Offline-Nehmen mit laufenden Mitgliedschaften kommen mit dem Verkauf von Stufen in Abschnitt 20.
+  - **Offen daraus:** F-13, F-14, F-16, F-17 (Widerrufshinweis), F-19 (Bot-Schutz), F-26, F-48 (Herkunft am Kauf), F-55 bis F-59.
 
 ### 20. Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung
 - **PRD:** E-1 (Kauf), F-5, B-2, B-3; Abschnitt 9 (TWINT, Abos).
@@ -837,6 +852,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Monatliche Abrechnung als PDF.
   - Tagesverdichtung in `analytics_daily` durch den Worker.
   - **Aus Abschnitt 11:** «Umsatz diesen Monat» und «Neue Mitglieder» in der Übersicht nach dem Livegang zeigen bis hier «–».
+  - **Aus Abschnitt 19:** Die Nachricht zum Trinkgeld ist gespeichert, aber noch nirgends zu sehen. Das Team des Creators sieht sie in den Einnahmen beim Trinkgeld (F-58); die Kontolöschung leert sie schon.
 - **Tests:**
   - Zahlen gegen das Kontobuch abgeglichen.
   - Export vollständig gegen die Datenbank geprüft.

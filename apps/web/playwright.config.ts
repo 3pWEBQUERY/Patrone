@@ -14,9 +14,10 @@ const ISSUER_PORT = '4455';
 const STRIPE_PORT = '4466';
 // Test values for the local Stripe stand-in, not secrets: it answers nothing else.
 const STRIPE_TEST_KEY = 'sk_test_e2eStandin';
+const STRIPE_WEBHOOK_SECRET = 'whsec_e2eStandin';
 const stripeEnv = {
   STRIPE_SECRET_KEY: STRIPE_TEST_KEY,
-  STRIPE_WEBHOOK_SECRET: 'whsec_e2eStandin',
+  STRIPE_WEBHOOK_SECRET,
   STRIPE_ALLOW_LIVE: 'false',
   STRIPE_API_ENDPOINT: `http://127.0.0.1:${STRIPE_PORT}`,
 };
@@ -36,10 +37,14 @@ const engines = CI
 const apiEnv = {
   WEB_ORIGIN,
   ...stripeEnv,
+  // Stripe.js itself is swapped for e2e/support/stripe-js.ts in the browser.
+  STRIPE_PUBLISHABLE_KEY: 'pk_test_e2eStandin',
   GOOGLE_ISSUER: `http://127.0.0.1:${ISSUER_PORT}`,
   GOOGLE_CLIENT_ID: 'aera-google',
   GOOGLE_CLIENT_SECRET: 'google-test-secret',
   AUTH_REQUESTS_PER_IP_PER_HOUR: '100000',
+  // Every test buys from the same address; the limit itself is tested in the API.
+  CHECKOUTS_PER_IP_PER_HOUR: '10000',
   RATE_LIMIT_PER_MINUTE: '100000',
 };
 
@@ -77,7 +82,12 @@ export default defineConfig({
       cwd: '../api',
       url: `http://127.0.0.1:${STRIPE_PORT}/health`,
       reuseExistingServer: false,
-      env: { E2E_STRIPE_PORT: STRIPE_PORT, E2E_STRIPE_KEY: STRIPE_TEST_KEY },
+      env: {
+        E2E_STRIPE_PORT: STRIPE_PORT,
+        E2E_STRIPE_KEY: STRIPE_TEST_KEY,
+        E2E_STRIPE_WEBHOOK_URL: `http://127.0.0.1:${API_PORT}/webhooks/stripe`,
+        E2E_STRIPE_WEBHOOK_SECRET: STRIPE_WEBHOOK_SECRET,
+      },
       timeout: 60_000,
     },
     {

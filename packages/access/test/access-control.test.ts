@@ -18,6 +18,7 @@ import {
   type ResourceRef,
   type ResourceResolvers,
 } from '../src/access-control.js';
+import { createPlatformAccess } from '../src/platform.js';
 
 /**
  * canAccess against real entitlements in Postgres. The resources are posts
@@ -1067,6 +1068,24 @@ describe('a guest with a purchase (F-55)', () => {
 
   beforeAll(async () => {
     sold = await sellToGuest('kanal-gast', key);
+  });
+
+  it('lets the platform set how long a guest’s browser sees what it bought', async () => {
+    const viewer = guest(claimOf(key));
+    const ref = postOf(sold.creatorId, sold.asGuest);
+    const platform = (guestPurchaseDays?: number) =>
+      createPlatformAccess({
+        db,
+        resolvers,
+        now: () => now,
+        ...(guestPurchaseDays === undefined ? {} : { guestPurchaseDays }),
+      });
+    expect(await platform(30).canAccess(viewer, ref)).toMatchObject({
+      allowed: true,
+      via: 'entitlement',
+    });
+    // Without the setting, as in the worker, a guest's key opens nothing.
+    expect(await platform().canAccess(viewer, ref)).toMatchObject({ allowed: false });
   });
 
   it('shows the browser what it bought with its key, and nothing else of the account', async () => {

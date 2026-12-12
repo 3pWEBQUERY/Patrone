@@ -12,7 +12,7 @@ const order = (status: OrderView['status']): OrderView => ({
   amount: 500,
   currency: 'CHF',
   paidAt: status === 'paid' ? '2026-12-12T10:00:00.000Z' : null,
-  receiptNumber: null,
+  receiptNumber: status === 'paid' ? '2026-000001' : null,
   licenseKey: null,
   files: [],
 });
@@ -50,6 +50,8 @@ function setup(
     onOrder: (view) => seen.push(view.status),
     onMissing: missing,
     pollMs: 3000,
+    receiptLooks: 3,
+    receiptMs: 500,
     setTimer: (run, ms) => setTimeout(run, ms),
     clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
   });
@@ -89,6 +91,29 @@ describe('following an order on the page (M-10)', () => {
     f.socket().message('{"type":"order","status":"paid"}');
     await vi.advanceTimersByTimeAsync(10_000);
     expect(f.read).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks a few more times for the receipt number of a paid order', async () => {
+    const unnumbered: OrderView = { ...order('paid'), receiptNumber: null };
+    const f = setup([ok(order('open')), ok(unnumbered), ok(unnumbered), ok(order('paid'))]);
+    await vi.advanceTimersByTimeAsync(0);
+    f.socket().message('{"type":"order","status":"paid"}');
+    await vi.advanceTimersByTimeAsync(0);
+    // Paid without a number: the socket is done, the page looks again soon.
+    expect(f.closed).toHaveBeenCalledTimes(1);
+    expect(f.read).toHaveBeenCalledTimes(2);
+    f.socket().closed();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.read).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.read).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(f.read).toHaveBeenCalledTimes(4);
+
+    // It gives up after `receiptLooks`; the e-mail and the library bring the receipt.
+    const g = setup([ok(unnumbered)], { noSocket: true });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(g.read).toHaveBeenCalledTimes(4);
   });
 
   it('ignores frames that are not about the order', async () => {

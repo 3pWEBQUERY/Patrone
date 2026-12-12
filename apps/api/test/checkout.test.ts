@@ -1120,6 +1120,8 @@ describe('the order on the buyer’s open page (M-10)', () => {
     const { opened } = await bought(who, s, { kind: 'post', postId: s.sold.id });
     const page = await follow(who, live(s.creatorId, opened.orderId));
     await expect.poll(() => page.messages).toEqual([open]);
+    // What the page says is let go; the socket stays open and keeps following.
+    page.socket.send(JSON.stringify({ type: 'order', status: 'paid' }));
 
     await payOpenTestOrder(s.tenant, await orderOf(s, opened.orderId), at(-MINUTE));
     const started = Date.now();

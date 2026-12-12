@@ -10,7 +10,6 @@ import {
   tipAmount,
   tipMessage,
   TIP_MESSAGE_MAX_LENGTH,
-  twintAccepts,
   type CheckoutOutcome,
   type OrderStatus,
 } from './checkout';
@@ -88,14 +87,6 @@ describe('the amount a fan pays', () => {
     expect(tipAmount(100_000, 'EUR')).toEqual({ ok: false, problem: 'too_high' });
     expect(tipAmount(102, 'CHF')).toEqual({ ok: false, problem: 'invalid' });
     expect(tipAmount(100, 'XXX')).toEqual({ ok: false, problem: 'invalid' });
-  });
-
-  it('knows what TWINT takes', () => {
-    expect(twintAccepts(50, 'CHF')).toBe(true);
-    expect(twintAccepts(500_000, 'CHF')).toBe(true);
-    expect(twintAccepts(49, 'CHF')).toBe(false);
-    expect(twintAccepts(500_001, 'CHF')).toBe(false);
-    expect(twintAccepts(500, 'EUR')).toBe(false);
   });
 });
 

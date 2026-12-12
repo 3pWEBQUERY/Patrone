@@ -1917,7 +1917,7 @@
       "waiting": "Einen Moment, wir warten auf die Bestätigung der Zahlung …",
       "waitingLong": "Das dauert länger als üblich. Hast du die Zahlung abgebrochen? Dann schliesse dieses Fenster und versuche es noch einmal.",
       "processingTitle": "Deine Zahlung ist unterwegs",
-      "processing": "Eine Lastschrift dauert ein paar Tage. Sobald das Geld da ist, {kind, select, post {schalten wir den Beitrag frei} product {kannst du das Produkt herunterladen} other {kommt dein Trinkgeld an}} und schicken dir eine E-Mail.",
+      "processing": "Eine Lastschrift dauert ein paar Tage. Sobald das Geld da ist, {kind, select, post {schalten wir den Beitrag frei und schicken dir eine E-Mail} product {kannst du das Produkt herunterladen, und wir schicken dir eine E-Mail} other {kommt dein Trinkgeld an, und wir schicken dir eine E-Mail}}.",
       "doneTitle": "{kind, select, post {Freigeschaltet} product {Danke für deinen Kauf} other {Danke für dein Trinkgeld}}",
       "done": "{kind, select, post {Der Beitrag ist jetzt für dich offen.} product {Dein Kauf steht bereit.} other {Dein Trinkgeld ist angekommen.}} Die Bestätigung mit dem Beleg kommt per E-Mail.",
       "showPost": "Beitrag ansehen",
