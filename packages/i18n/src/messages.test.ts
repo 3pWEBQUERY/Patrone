@@ -2,9 +2,11 @@ import { IntlMessageFormat } from 'intl-messageformat';
 import { describe, expect, it } from 'vitest';
 import { locales, messages, type Locale } from './index';
 
-type Tree = { [key: string]: string | Tree };
+/** Texts, groups of texts and lists of them (read with `t.raw`, e.g. home.ticker.words). */
+type Node = string | Tree | readonly Node[];
+type Tree = { readonly [key: string]: Node };
 
-function flatten(tree: Tree, prefix = ''): Map<string, string> {
+function flatten(tree: Tree | readonly Node[], prefix = ''): Map<string, string> {
   const out = new Map<string, string>();
   for (const [key, value] of Object.entries(tree)) {
     const path = prefix ? `${prefix}.${key}` : key;
