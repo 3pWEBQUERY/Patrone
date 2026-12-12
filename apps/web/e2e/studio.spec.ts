@@ -329,8 +329,14 @@ test.describe('Studio', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByText('Noch kein Produkt')).toBeVisible();
     await expect(page.getByRole('radio', { name: /^CHF 3/ })).toBeChecked();
+    // The choice is saved in the background: reload once the server has it.
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && response.url().endsWith('/tips') && response.ok(),
+    );
     await page.getByRole('radio', { name: /^CHF 5/ }).check();
     await expect(page.getByRole('radio', { name: /^CHF 5/ })).toBeChecked();
+    await saved;
     await page.reload();
     await expect(page.getByRole('radio', { name: /^CHF 5/ })).toBeChecked();
     await expectNoBlockingFindings(page);

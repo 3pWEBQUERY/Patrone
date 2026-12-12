@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
+import { hydrated } from './support/hydration';
 import { openMyArea, openPage, signUp, type Creator } from './support/creator';
 import { makeFan, unsubscribePath } from './support/fans';
 
@@ -270,6 +271,8 @@ test.describe('Beitrags-E-Mails abbestellen', () => {
     await fan.goto('/konto/benachrichtigungen');
     const choice = fan.getByRole('switch', { name: creator.name });
     await expect(choice).toBeChecked();
+    // A full page load: a click before React takes over would be lost.
+    await hydrated(choice);
     await expect(
       fan.getByText(new RegExp(`^Neue Beiträge von ${creator.address}\\.`)),
     ).toBeVisible();
@@ -286,6 +289,7 @@ test.describe('Beitrags-E-Mails abbestellen', () => {
     const heading = fan.getByRole('heading', { level: 1 });
     await expect(heading).toHaveText(`Keine E-Mails mehr von ${creator.name}?`);
     await expectNoBlockingFindings(fan);
+    await hydrated(fan.getByRole('button', { name: 'E-Mails abbestellen' }));
     await fan.getByRole('button', { name: 'E-Mails abbestellen' }).click();
     await expect(fan.getByText(`E-Mails von ${creator.name} abbestellt.`)).toBeVisible();
     await expect(heading).toHaveText(`Keine E-Mails von ${creator.name}.`);
@@ -297,6 +301,7 @@ test.describe('Beitrags-E-Mails abbestellen', () => {
     await fan.getByRole('link', { name: 'Alle E-Mails verwalten' }).click();
     await expect(fan).toHaveURL(/\/konto\/benachrichtigungen$/);
     await expect(fan.getByRole('switch', { name: creator.name })).not.toBeChecked();
+    await hydrated(fan.getByRole('switch', { name: creator.name }));
     await fan.getByRole('switch', { name: creator.name }).check();
     await expect(fan.getByText(`Du bekommst E-Mails von ${creator.name}.`)).toBeVisible();
 
@@ -313,6 +318,7 @@ test.describe('Beitrags-E-Mails abbestellen', () => {
     const strangerContext = await browser.newContext();
     const stranger = await strangerContext.newPage();
     await stranger.goto(link);
+    await hydrated(stranger.getByRole('button', { name: 'E-Mails abbestellen' }));
     await stranger.getByRole('button', { name: 'E-Mails abbestellen' }).click();
     await expect(stranger.getByRole('heading', { level: 1 })).toHaveText(
       `Keine E-Mails von ${creator.name}.`,
