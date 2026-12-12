@@ -116,6 +116,7 @@ export const EXPORT_PARTS = [
   'teams',
   'pages',
   'entitlements',
+  'purchases',
   'polls',
   'emails',
   'notifications',

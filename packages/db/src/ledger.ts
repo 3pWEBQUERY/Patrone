@@ -9,7 +9,7 @@ import {
 } from '@aera/domain';
 import type { Database } from './database.js';
 import { isUniqueViolation, translateDbError } from './errors.js';
-import type { TenantDb } from './tenant.js';
+import type { TenantDb, TenantModels } from './tenant.js';
 
 /**
  * Writes bookings to the ledger. A booking and all its lines are inserted in
@@ -94,7 +94,10 @@ function isSameBooking(stored: PostedJournal, journal: AnyJournal): boolean {
   );
 }
 
-async function findByKey(tenant: TenantDb, idempotencyKey: string): Promise<PostedJournal | null> {
+async function findByKey(
+  tenant: Pick<TenantModels, 'ledgerTransaction'>,
+  idempotencyKey: string,
+): Promise<PostedJournal | null> {
   const row = await tenant.ledgerTransaction.findFirst({
     where: { idempotencyKey },
     include: withEntries,
@@ -117,25 +120,7 @@ export async function postJournal(db: Database, journal: AnyJournal): Promise<Po
   if (existing) return duplicateOrConflict(existing, journal);
 
   try {
-    const row = await tenant.ledgerTransaction.create({
-      data: {
-        creatorId: tenant.creatorId,
-        kind: journal.kind,
-        idempotencyKey: journal.idempotencyKey,
-        reversesId: journal.kind === 'reversal' ? journal.reversesId : null,
-        occurredAt: journal.occurredAt,
-        entries: {
-          create: journal.lines.map((line, index) => ({
-            line: index + 1,
-            account: line.account,
-            amount: line.amount.amount,
-            currency: line.amount.currency,
-          })),
-        },
-      },
-      include: withEntries,
-    });
-    return { status: 'posted', journal: toPosted(row) };
+    return { status: 'posted', journal: await insertBooking(tenant, journal) };
   } catch (error) {
     if (isUniqueViolation(error, IDEMPOTENCY_INDEX)) {
       // Another delivery of the same event won the race.
@@ -151,6 +136,48 @@ export async function postJournal(db: Database, journal: AnyJournal): Promise<Po
     }
     throw translateDbError(error);
   }
+}
+
+/**
+ * Books a journal inside a transaction of its creator, together with what
+ * it pays for (an order, section 19), so that both happen or neither. The
+ * caller holds the lock that keeps a second delivery out until this one
+ * commits; a booking already stored under the key comes back as duplicate.
+ */
+export async function postJournalWith(
+  tx: Pick<TenantModels, 'ledgerTransaction'>,
+  journal: AnyJournal,
+): Promise<PostResult> {
+  assertValidJournal(journal);
+  const existing = await findByKey(tx, journal.idempotencyKey);
+  if (existing) return duplicateOrConflict(existing, journal);
+  return { status: 'posted', journal: await insertBooking(tx, journal) };
+}
+
+async function insertBooking(
+  models: Pick<TenantModels, 'ledgerTransaction'>,
+  journal: AnyJournal,
+): Promise<PostedJournal> {
+  const row = await models.ledgerTransaction.create({
+    data: {
+      // The client is bound to a creator and refuses any other.
+      creatorId: journal.creatorId,
+      kind: journal.kind,
+      idempotencyKey: journal.idempotencyKey,
+      reversesId: journal.kind === 'reversal' ? journal.reversesId : null,
+      occurredAt: journal.occurredAt,
+      entries: {
+        create: journal.lines.map((line, index) => ({
+          line: index + 1,
+          account: line.account,
+          amount: line.amount.amount,
+          currency: line.amount.currency,
+        })),
+      },
+    },
+    include: withEntries,
+  });
+  return toPosted(row);
 }
 
 function duplicateOrConflict(stored: PostedJournal, journal: AnyJournal): PostResult {

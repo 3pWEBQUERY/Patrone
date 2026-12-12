@@ -135,13 +135,20 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
         })),
       });
     }
-    // Keys stay as they are; only those taken off go and new ones come.
-    const keys = await tx.licenseKey.findMany({ where: { productId }, select: { value: true } });
+    // Keys stay as they are; only free ones taken off go and new ones come.
+    // A key an order holds is sold or reserved (section 19): the list of the
+    // team leaves it out, and it stays.
+    const keys = await tx.licenseKey.findMany({
+      where: { productId },
+      select: { value: true, orderId: true },
+    });
     const stored = new Set(keys.map((key) => key.value));
     const wanted = new Set(licenseKeys);
-    const gone = [...stored].filter((value) => !wanted.has(value));
+    const gone = keys
+      .filter((key) => key.orderId === null && !wanted.has(key.value))
+      .map((key) => key.value);
     if (gone.length > 0) {
-      await tx.licenseKey.deleteMany({ where: { productId, value: { in: gone } } });
+      await tx.licenseKey.deleteMany({ where: { productId, orderId: null, value: { in: gone } } });
     }
     const fresh = licenseKeys.filter((value) => !stored.has(value));
     if (fresh.length > 0) {

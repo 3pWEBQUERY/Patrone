@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ANONYMOUS, type AccessRule, type Viewer } from '@aera/domain';
 import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
-import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { createTestDatabase, payTestOrder, type TestDatabase } from '@aera/db/testing';
 import { randomUUID } from 'node:crypto';
 import {
   createAccessControl,
@@ -774,14 +774,13 @@ describe('hasPayingMembers (F-13)', () => {
     expect(await control().hasPayingMembers(c.creatorId)).toBe(false);
   });
 
-  it.each(['subscription', 'order', 'gift'] as const)(
-    'counts a paid tier held by %s',
-    async (source) => {
-      const c = await withTiers();
-      await grantFrom(world.fan, c.creatorId, c.paid, source, { endsAt: hours(1) });
-      expect(await control().hasPayingMembers(c.creatorId)).toBe(true);
-    },
-  );
+  // An order holds only the post or product it sold (section 19): a paid tier
+  // comes by subscription or as a gift.
+  it.each(['subscription', 'gift'] as const)('counts a paid tier held by %s', async (source) => {
+    const c = await withTiers();
+    await grantFrom(world.fan, c.creatorId, c.paid, source, { endsAt: hours(1) });
+    expect(await control().hasPayingMembers(c.creatorId)).toBe(true);
+  });
 
   it('counts the members of a paid tier in the trash', async () => {
     const c = await withTiers();
@@ -877,11 +876,38 @@ describe('members for the studio (ST-2, ST-4)', () => {
   it('counts the purchases of posts and products', async () => {
     const c = await withMembers();
     const team = user(c.ownerId);
-    const [post, product, untouched] = [randomUUID(), randomUUID(), randomUUID()];
-    const bought = async (
+    const tenant = db.forCreator(c.creatorId);
+    const post = (await tenant.post.create({ data: { creatorId: c.creatorId, title: 'Demo' } })).id;
+    const product = (
+      await tenant.product.create({ data: { creatorId: c.creatorId, name: 'Sample-Paket' } })
+    ).id;
+    const untouched = randomUUID();
+    const price = async (of: { postId: string } | { productId: string }) =>
+      (
+        await tenant.price.create({
+          data: { creatorId: c.creatorId, ...of, amount: 500, currency: 'CHF' },
+        })
+      ).id;
+    const order = { amount: 500, currency: 'CHF', locale: 'de-CH' } as const;
+    const buyer = { kind: 'user', userId: c.fan } as const;
+    await payTestOrder(tenant, {
+      kind: 'post',
+      postId: post,
+      priceId: await price({ postId: post }),
+      buyer,
+      ...order,
+    });
+    await payTestOrder(tenant, {
+      kind: 'product',
+      productId: product,
+      priceId: await price({ productId: product }),
+      buyer,
+      ...order,
+    });
+    const given = async (
       type: 'post' | 'product',
       id: string,
-      sourceType: 'order' | 'gift' | 'manual' | 'loyalty',
+      sourceType: 'gift' | 'manual' | 'loyalty',
       creatorId = c.creatorId,
     ) =>
       client.entitlement.create({
@@ -897,23 +923,19 @@ describe('members for the studio (ST-2, ST-4)', () => {
           revokedAt: sourceType === 'gift' ? hours(-0.5) : null,
         },
       });
-    await bought('post', post, 'order');
-    await bought('post', post, 'gift');
-    await bought('post', post, 'manual');
-    await bought('post', post, 'loyalty');
-    await bought('product', product, 'order');
-    await bought('product', post, 'order');
+    await given('post', post, 'gift');
+    await given('post', post, 'manual');
+    await given('post', post, 'loyalty');
+    // The same id at another creator is that creator's sale.
     const other = await withMembers();
-    await bought('post', post, 'order', other.creatorId);
+    await given('post', post, 'gift', other.creatorId);
 
     expect(
       await control().purchaseCounts(team, c.creatorId, 'post', [post, untouched, 'x']),
     ).toEqual(new Map([[post, 2]]));
+    // A post's purchases are no product's.
     expect(await control().purchaseCounts(team, c.creatorId, 'product', [product, post])).toEqual(
-      new Map([
-        [product, 1],
-        [post, 1],
-      ]),
+      new Map([[product, 1]]),
     );
     expect(await control().purchaseCounts(team, c.creatorId, 'post', [])).toEqual(new Map());
   });

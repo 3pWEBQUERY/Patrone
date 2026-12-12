@@ -72,6 +72,7 @@ model User {
   systemMessages    SystemMessage[]
   playbackPositions PlaybackPosition[]
   dataExports       DataExport[]
+  orders            Order[]
 
   @@map("users")
 }
@@ -247,6 +248,7 @@ model Creator {
   playbackPositions    PlaybackPosition[]
   payoutAccounts       PayoutAccount[]
   payouts              Payout[]
+  orders               Order[]
 
   @@map("creators")
 }
@@ -366,6 +368,8 @@ model LedgerTransaction {
   transfer   Transfer?          @relation("TransferPayment")
   /// For a transfer booking: the transfer it books.
   transferOf Transfer?          @relation("TransferBooking")
+  /// For a payment booking: the order paid with it (section 19).
+  order      Order?
 
   @@unique([id, creatorId])
   @@index([creatorId, occurredAt])
@@ -817,7 +821,9 @@ model Price {
   tier    Tier?    @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
   product Product? @relation(fields: [productId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
   post    Post?    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  orders  Order[]
 
+  @@unique([id, creatorId])
   @@index([creatorId])
   @@index([tierId, creatorId])
   @@index([productId, creatorId])
@@ -845,6 +851,7 @@ model Product {
   prices      Price[]
   files       ProductFile[]
   licenseKeys LicenseKey[]
+  orders      Order[]
 
   @@unique([creatorId, id])
   @@index([creatorId, createdAt])
@@ -879,12 +886,18 @@ model LicenseKey {
   productId String   @map("product_id") @db.Uuid
   /// 1 to 200 characters, one line, trimmed (check constraint).
   value     String
+  /// The order holding the key: reserved while it is open, sold once it is
+  /// paid, free again if it fails or expires. A held key neither changes
+  /// nor goes (trigger, migration checkout).
+  orderId   String?  @map("order_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   product Product @relation(fields: [productId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  order   Order?  @relation(fields: [orderId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([productId, value])
+  @@unique([orderId, creatorId])
   @@index([productId, creatorId])
   @@index([creatorId])
   @@map("license_keys")
@@ -1052,6 +1065,7 @@ model Post {
   tags        PostTag[]
   collections CollectionPost[]
   mailing     PostMailing?
+  orders      Order[]
 
   @@unique([creatorId, id])
   @@index([creatorId, status, publishedAt])
@@ -1836,4 +1850,102 @@ model Reconciliation {
 
   @@index([startedAt(sort: Desc)])
   @@map("reconciliations")
+}
+
+// ── Checkout (section 19) ───────────────────────────────────────────────
+
+enum OrderKind {
+  post
+  product
+  tip
+
+  @@map("order_kind")
+}
+
+/// See `ORDER_STATUSES` in @aera/domain; paid, failed and expired are final.
+enum OrderStatus {
+  open
+  processing
+  paid
+  failed
+  expired
+
+  @@map("order_status")
+}
+
+/// One purchase of a fan (E-3, E-5, E-6): a post on its own, a product or a
+/// tip. The server fixes the amount when the checkout starts; the provider's
+/// checkout session names the order. A paid order has its buyer, its payment
+/// booking and, unless it is a tip, the entitlement with source `order`
+/// (checks and triggers in migration checkout). Orders are never deleted.
+model Order {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  creatorId         String      @map("creator_id") @db.Uuid
+  kind              OrderKind
+  /// Set exactly for kind `post`.
+  postId            String?     @map("post_id") @db.Uuid
+  /// Set exactly for kind `product`.
+  productId         String?     @map("product_id") @db.Uuid
+  /// The price in force when the checkout started; none for a tip.
+  priceId           String?     @map("price_id") @db.Uuid
+  /// What the fan pays, tax included (F-56); minor units, positive.
+  amount            Int
+  currency          String      @db.Char(3)
+  /// The buyer: from the start for a signed-in fan, from the payment on for
+  /// a guest (F-55).
+  buyerId           String?     @map("buyer_id") @db.Uuid
+  /// Bought without signing in (F-55).
+  guest             Boolean     @default(false)
+  /// The address a guest typed, lower case; kept only until the order is
+  /// final (check constraint).
+  guestEmail        String?     @map("guest_email")
+  /// SHA-256 of the purchase key in the guest's browser (F-55).
+  claimHash         Bytes?      @map("claim_hash")
+  /// The message with a tip, one line (F-58).
+  tipMessage        String?     @map("tip_message")
+  /// Language of the e-mail about the order: de-CH or en.
+  locale            String      @default("de-CH")
+  status            OrderStatus @default(open)
+  /// The provider's checkout session, once it exists.
+  providerSessionId String?     @unique @map("provider_session_id")
+  /// The provider's payment and charge, once paid.
+  providerPaymentId String?     @unique @map("provider_payment_id")
+  providerChargeId  String?     @map("provider_charge_id")
+  /// How the fan paid, as the provider names it (card, twint, sepa_debit, …).
+  paymentMethod     String?     @map("payment_method")
+  /// The booking of the payment; set exactly when paid (check constraint).
+  paymentId         String?     @unique @map("payment_id") @db.Uuid
+  /// `2026-000123`, without gaps across the platform (F-57); after payment.
+  receiptNumber     String?     @unique @map("receipt_number")
+  paidAt            DateTime?   @map("paid_at") @db.Timestamptz(3)
+  /// When the e-mail about the purchase was queued; it goes once.
+  mailedAt          DateTime?   @map("mailed_at") @db.Timestamptz(3)
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator    Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post       Post?              @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  product    Product?           @relation(fields: [productId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  price      Price?             @relation(fields: [priceId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  buyer      User?              @relation(fields: [buyerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payment    LedgerTransaction? @relation(fields: [paymentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  licenseKey LicenseKey?
+
+  @@unique([id, creatorId])
+  @@unique([paymentId, creatorId])
+  @@index([creatorId, createdAt])
+  @@index([buyerId, createdAt])
+  @@index([postId, creatorId])
+  @@index([productId, creatorId])
+  @@index([priceId, creatorId])
+  @@index([status, createdAt])
+  @@map("orders")
+}
+
+/// The last receipt number given out in a year (F-57); platform data.
+model ReceiptCounter {
+  year Int @id @db.SmallInt
+  last Int
+
+  @@map("receipt_counters")
 }

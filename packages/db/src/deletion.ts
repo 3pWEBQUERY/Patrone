@@ -16,14 +16,16 @@ import { isUuid } from './tenant.js';
  * - sessions, passkeys, the authenticator app, Apple and Google and the
  *   sign-in links go (accounts.ts);
  * - what the person still holds ends (fans.ts); the rows stay;
- * - their settings, saved spots and the notes of a team about them go;
+ * - their settings, saved spots and the notes of a team about them go,
+ *   and so do the messages of their tips and an address they typed for a
+ *   purchase as a guest that is still open (section 19);
  *   a finished export expires at once (the cron job removes the file);
  * - open consent links stop (onboarding.ts); given consents stay;
  * - each page they own goes offline, its name, texts and pictures go, and
  *   its posts, tiers, products, collections and files go to the trash,
  *   from where the cron job removes them after the retention period.
  *
- * What stays, with the pseudonymous id: the ledger, entitlements, the
+ * What stays, with the pseudonymous id: the ledger, orders, entitlements, the
  * creator row with its address (F-54 point 3), reports, the records of the
  * moderation and the audit log. Nothing here writes to the ledger.
  *
@@ -61,6 +63,8 @@ interface Removed {
   readonly notes: number;
   readonly settings: number;
   readonly spots: number;
+  readonly tipMessages: number;
+  readonly guestAddresses: number;
   readonly exportsExpired: number;
   readonly trashed: Record<'posts' | 'tiers' | 'products' | 'collections' | 'media', number>;
 }
@@ -190,6 +194,14 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
           });
           const settings = await tx.notificationPref.deleteMany({ where: { userId } });
           const spots = await tx.playbackPosition.deleteMany({ where: { userId } });
+          const tipMessages = await tx.order.updateMany({
+            where: { buyerId: userId, tipMessage: { not: null } },
+            data: { tipMessage: null },
+          });
+          const guestAddresses = await tx.order.updateMany({
+            where: { guestEmail: user.email },
+            data: { guestEmail: null },
+          });
           const exportsExpired = await tx.dataExport.updateMany({
             where: {
               userId,
@@ -207,6 +219,8 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             notes: notes.count,
             settings: settings.count,
             spots: spots.count,
+            tipMessages: tipMessages.count,
+            guestAddresses: guestAddresses.count,
             exportsExpired: exportsExpired.count,
             trashed,
           };

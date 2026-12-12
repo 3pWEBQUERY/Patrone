@@ -18,7 +18,11 @@ import { isUuid } from './tenant.js';
  * - who in the moderation did something, and its notes on dismissed
  *   reports: only the reasons the person was sent;
  * - the content behind post and upload ids: the export shows titles only
- *   where the access check still allows them.
+ *   where the access check still allows them;
+ * - an order a guest opened with the person's address, before it was paid:
+ *   it belongs to no account yet (F-55), and the address is cleared once the
+ *   order ends;
+ * - the hash of a guest's purchase key and the payment provider's ids.
  */
 
 export interface PersonalData {
@@ -37,6 +41,23 @@ export interface PersonalData {
   };
   readonly signIn: SignInRecords;
   readonly creators: readonly OwnCreator[];
+  /** Purchases and tips (E-2, E-3, E-5), paid or not. */
+  readonly purchases: readonly {
+    readonly id: string;
+    readonly creatorId: string;
+    readonly kind: 'post' | 'product' | 'tip';
+    readonly postId: string | null;
+    readonly productId: string | null;
+    /** Smallest unit of the currency. */
+    readonly amount: number;
+    readonly currency: string;
+    readonly status: 'open' | 'processing' | 'paid' | 'failed' | 'expired';
+    readonly paymentMethod: string | null;
+    readonly receiptNumber: string | null;
+    readonly tipMessage: string | null;
+    readonly createdAt: Date;
+    readonly paidAt: Date | null;
+  }[];
   readonly consents: readonly AskedConsent[];
   readonly pollVotes: readonly {
     readonly creatorId: string;
@@ -163,6 +184,7 @@ export function createPrivacy(
       const oldestFirst = { createdAt: 'asc' } as const;
 
       const [
+        purchases,
         pollVotes,
         emails,
         notifications,
@@ -173,6 +195,25 @@ export function createPrivacy(
         playback,
         exports,
       ] = await Promise.all([
+        client.order.findMany({
+          where: { buyerId: userId },
+          select: {
+            id: true,
+            creatorId: true,
+            kind: true,
+            postId: true,
+            productId: true,
+            amount: true,
+            currency: true,
+            status: true,
+            paymentMethod: true,
+            receiptNumber: true,
+            tipMessage: true,
+            createdAt: true,
+            paidAt: true,
+          },
+          orderBy: [oldestFirst, { id: 'asc' }],
+        }),
         client.pollVote.findMany({
           where: { userId },
           select: {
@@ -296,6 +337,7 @@ export function createPrivacy(
       const named = new Set<string>([
         ...creators.map((row) => row.creatorId),
         ...consents.map((row) => row.creatorId),
+        ...purchases.map((row) => row.creatorId),
         ...pollVotes.map((row) => row.creatorId),
         ...emails.map((row) => row.creatorId),
         ...notifications.map((row) => row.creatorId),
@@ -320,6 +362,7 @@ export function createPrivacy(
         signIn,
         creators,
         consents,
+        purchases,
         pollVotes,
         emails: emails.map(({ mailing, ...row }) => ({ ...row, postId: mailing.postId })),
         notifications,

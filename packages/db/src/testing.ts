@@ -2,6 +2,16 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { money, paymentJournal, splitPayment } from '@aera/domain';
+import {
+  attachCheckoutSession,
+  openOrder,
+  orderPaymentKey,
+  payOrder,
+  type NewOrder,
+  type OrderRow,
+} from './orders.js';
+import type { TenantDb } from './tenant.js';
 
 /**
  * Test databases. Each test file gets its own database, copied from a
@@ -131,4 +141,42 @@ export async function createTestDatabase(): Promise<TestDatabase> {
         () => undefined,
       ),
   };
+}
+
+let checkoutSequence = 0;
+
+/**
+ * Opens and pays an order the way the checkout webhook does, for tests that
+ * need a real sale: a card payment with 0.30 payment fee, 0.20 platform fee
+ * and no tax.
+ */
+export async function payTestOrder(
+  tenant: TenantDb,
+  input: NewOrder,
+  paidAt: Date = new Date(),
+): Promise<OrderRow> {
+  const ref = `${Date.now().toString(36)}_${(checkoutSequence++).toString(36)}`;
+  const opened = await openOrder(tenant, input);
+  await attachCheckoutSession(tenant, opened.id, `cs_test_${ref}`);
+  const result = await payOrder(tenant, {
+    orderId: opened.id,
+    buyerId: null,
+    paidAt,
+    providerPaymentId: `pi_test_${ref}`,
+    providerChargeId: `ch_test_${ref}`,
+    paymentMethod: 'card',
+    journal: paymentJournal({
+      creatorId: tenant.creatorId,
+      idempotencyKey: orderPaymentKey(opened.id),
+      occurredAt: paidAt,
+      split: splitPayment({
+        gross: money(input.amount, input.currency),
+        tax: money(0, input.currency),
+        paymentFee: money(30, input.currency),
+        platformFee: money(20, input.currency),
+      }),
+    }),
+  });
+  if (result.status !== 'paid') throw new Error(`order ${opened.id} was paid already`);
+  return result.order;
 }

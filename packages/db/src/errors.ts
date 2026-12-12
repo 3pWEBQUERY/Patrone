@@ -21,6 +21,8 @@ export const DB_RULE_CODES = {
   postKindChange: 'AE017',
   reportChange: 'AE018',
   lockChange: 'AE019',
+  orderChange: 'AE020',
+  licenseKeyHeld: 'AE021',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;

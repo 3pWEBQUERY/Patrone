@@ -20,6 +20,25 @@ export const SOFT_DELETE_TABLES: readonly string[] = [
   'collections',
 ];
 
+/**
+ * Rows the trash keeps for good (section 19): a post or a product someone
+ * bought or started to buy, and the files of such a post or product. Their
+ * orders name them, and a buyer's purchase must still say what was bought.
+ * `t` is the row being purged.
+ */
+const KEEP: Readonly<Record<string, string>> = {
+  posts: `NOT EXISTS (
+            SELECT 1 FROM "orders" o WHERE o."post_id" = t."id" AND o."creator_id" = t."creator_id")`,
+  products: `NOT EXISTS (
+            SELECT 1 FROM "orders" o WHERE o."product_id" = t."id" AND o."creator_id" = t."creator_id")`,
+  media: `NOT EXISTS (
+            SELECT 1 FROM "product_files" f JOIN "orders" o ON o."product_id" = f."product_id"
+            WHERE f."media_id" = t."id")
+          AND NOT EXISTS (
+            SELECT 1 FROM "post_media" m JOIN "orders" o ON o."post_id" = m."post_id"
+            WHERE m."media_id" = t."id")`,
+};
+
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 
 export interface PurgeOptions {
@@ -35,7 +54,10 @@ export interface PurgeResult {
   readonly deleted: number;
 }
 
-/** Removes rows whose `deleted_at` lies before the retention cutoff. */
+/**
+ * Removes rows whose `deleted_at` lies before the retention cutoff, except
+ * what was sold (KEEP).
+ */
 export async function purgeTrash(db: Database, options: PurgeOptions): Promise<PurgeResult[]> {
   const cutoff = trashCutoff(options.now, options.retentionDays);
   const tables = options.tables ?? SOFT_DELETE_TABLES;
@@ -47,6 +69,7 @@ export async function purgeTrash(db: Database, options: PurgeOptions): Promise<P
   const results: PurgeResult[] = [];
   for (const table of tables) {
     if (!IDENTIFIER.test(table)) throw new RangeError(`Invalid table name: ${table}`);
+    const keep = KEEP[table] ?? 'true';
     const deleted = await db.withPlatformAccess(
       {
         actor: { kind: 'service', name: 'cron.trash' },
@@ -58,10 +81,11 @@ export async function purgeTrash(db: Database, options: PurgeOptions): Promise<P
       async (client) => {
         let total = 0;
         for (;;) {
-          // The table name is checked against IDENTIFIER above; values are bound.
+          // The table name is checked against IDENTIFIER above, the conditions
+          // are constants; values are bound.
           const count = await client.$executeRawUnsafe(
             `DELETE FROM "${table}" WHERE ctid IN (
-               SELECT ctid FROM "${table}" WHERE deleted_at < $1 LIMIT $2
+               SELECT ctid FROM "${table}" t WHERE t.deleted_at < $1 AND ${keep} LIMIT $2
              )`,
             cutoff,
             batchSize,

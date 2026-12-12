@@ -8,12 +8,14 @@ import { createPlatformAccess } from '@aera/access';
 import {
   createPrismaClient,
   databaseFromClient,
+  openOrder,
   setPostMedia,
   setPostRules,
   type Database,
+  type NewOrder,
   type PrismaClient,
 } from '@aera/db';
-import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { createTestDatabase, payTestOrder, type TestDatabase } from '@aera/db/testing';
 import { EXPORT_PARTS } from '@aera/domain';
 import {
   DATA_EXPORT_QUEUE,
@@ -329,6 +331,104 @@ describe('the archive', () => {
     // Done is done: a second job for it changes nothing.
     expect(await buildExport(d, asked.id, { final: true })).toEqual({ kind: 'skipped' });
     expect(sent.emails).toHaveLength(1);
+  });
+
+  it('lists purchases and tips, naming only what the person may still see', async () => {
+    const s = await scene();
+    const tenant = db.forCreator(s.creatorId);
+    const product = async (name: string) => {
+      const row = await tenant.product.create({ data: { creatorId: s.creatorId, name } });
+      const price = await tenant.price.create({
+        data: { creatorId: s.creatorId, productId: row.id, amount: 1500, currency: 'CHF' },
+      });
+      return { id: row.id, priceId: price.id };
+    };
+    const buyer = { kind: 'user', userId: s.fan.id } as const;
+    const kept = await product('Sample-Paket');
+    const gone = await product('Altes Paket');
+    const postPrice = await tenant.price.create({
+      data: { creatorId: s.creatorId, postId: s.poll.id, amount: 500, currency: 'CHF' },
+    });
+    const order = (item: { id: string; priceId: string }): NewOrder => ({
+      kind: 'product',
+      productId: item.id,
+      priceId: item.priceId,
+      amount: 1500,
+      currency: 'CHF',
+      buyer,
+      locale: 'en',
+    });
+    await payTestOrder(tenant, order(kept), clock);
+    await payTestOrder(tenant, order(gone), clock);
+    await payTestOrder(
+      tenant,
+      {
+        kind: 'post',
+        postId: s.poll.id,
+        priceId: postPrice.id,
+        amount: 500,
+        currency: 'CHF',
+        buyer,
+        locale: 'en',
+      },
+      clock,
+    );
+    await payTestOrder(
+      tenant,
+      {
+        kind: 'tip',
+        amount: 300,
+        currency: 'CHF',
+        tipMessage: 'Danke für die Folge!',
+        buyer,
+        locale: 'en',
+      },
+      clock,
+    );
+    const open = await openOrder(tenant, order(kept));
+    // The creator deleted one product: it keeps its row, but its name is not shown.
+    await tenant.product.update({ where: { id: gone.id }, data: { deletedAt: clock } });
+
+    const asked = await request(s.fan.id);
+    const { deps: d } = deps();
+    await buildExport(d, asked.id, { final: false });
+    const part = await partsOf(s.fan.id, asked.id);
+    const purchases = part('purchases');
+    const paid = { status: 'paid', paymentMethod: 'card', address: s.slug, currency: 'CHF' };
+    expect(purchases).toEqual([
+      expect.objectContaining({
+        ...paid,
+        kind: 'product',
+        productId: kept.id,
+        productName: 'Sample-Paket',
+        postTitle: null,
+        amount: 1500,
+        tipMessage: null,
+      }),
+      expect.objectContaining({ ...paid, productId: gone.id, productName: null }),
+      expect.objectContaining({
+        ...paid,
+        kind: 'post',
+        postId: s.poll.id,
+        postTitle: 'Welche Folge?',
+        productName: null,
+        amount: 500,
+      }),
+      expect.objectContaining({
+        ...paid,
+        kind: 'tip',
+        amount: 300,
+        tipMessage: 'Danke für die Folge!',
+        postTitle: null,
+        productName: null,
+      }),
+      expect.objectContaining({ id: open.id, status: 'open', paidAt: null, paymentMethod: null }),
+    ]);
+    // Neither the provider's ids nor the purchase key leave the platform.
+    const text = JSON.stringify(purchases);
+    for (const secret of ['pi_test_', 'ch_test_', 'cs_test_', 'claimHash']) {
+      expect(text).not.toContain(secret);
+    }
   });
 
   it('gives the title once the person may see the post again', async () => {

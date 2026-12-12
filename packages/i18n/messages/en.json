@@ -1856,6 +1856,7 @@
         "teams": "Pages whose team you are in, with your role.",
         "pages": "Pages you opened, with the onboarding and the consents of people with parental responsibility.",
         "entitlements": "Memberships, purchases and access, ended ones too.",
+        "purchases": "Your purchases and tips: amount, payment method, receipt number and your message.",
         "polls": "Your votes in polls.",
         "emails": "Post emails you received.",
         "notifications": "Your email settings per page.",
@@ -1866,7 +1867,7 @@
         "playback": "Where you stopped in audio and video.",
         "exports": "Your earlier exports."
       },
-      "times": "Times are in UTC (ISO 8601). Post titles appear only where you may still see the posts.",
+      "times": "Times are in UTC (ISO 8601). Post titles and product names appear only where you may still see them.",
       "notIncluded": "Not included: notes a page’s team keeps about you, and who in the moderation decided."
     }
   }

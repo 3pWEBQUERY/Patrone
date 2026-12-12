@@ -74,6 +74,8 @@ const ENTITLEMENTS: Rule = {
     'packages/db/src/fans.ts':
       'lists the creators of a fan for the access check; ends what a deleted person holds (F-15)',
     'packages/db/src/members.ts': 'lists the members of a creator for the access check',
+    'packages/db/src/orders.ts':
+      'grants the entitlement of a paid order, in the transaction that books the payment',
   },
 };
 

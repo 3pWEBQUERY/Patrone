@@ -36,7 +36,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 17 | Eigene Domain mit TLS | **12** | blockiert (F-23) |
 | | **HALT B** | | |
 | 18 | Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung | **10** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Weg nach einer Ablehnung offen (F-53) |
-| 19 | Checkout und Einmalkäufe | 2 (Teil) | offen |
+| 19 | Checkout und Einmalkäufe | 2 (Teil) | in Arbeit |
 | 20 | Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung | **2, 3, 6** | offen |
 | 21 | Zahlungsrettung | **5** | offen |
 | 22 | Erstattungen und Rückbuchungen | **9** | offen |
@@ -706,7 +706,43 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Kontobuch ergibt null.
   - Abdeckung über 90 %.
 - **Kriterien:** 2, Teil Zugriff innert 5 s.
-- **Stand:** offen
+- **Plan (12.12.2026):**
+  - **Neue Fragen:** F-55 (Gastkauf), F-56 (Steuer im Preis, Stripe Tax), F-57 (Beleg), F-58 (Trinkgeld). Ihre Vorschläge werden gebaut, einstellbar.
+  - **Weiter offen:** F-13, F-14, F-16, F-17, F-19 und F-48. Die Vorschläge von F-14 (Kästchen «mindestens 16» beim Gastkauf) und F-16 (Rückkehr zur selben Stelle) werden gebaut. F-17 (Widerrufshinweis), F-19 (Bot-Schutz) und F-48 (Herkunft) bleiben blockiert.
+  - **Teil 1, Fundament:**
+    - Regeln in `domain` (Betrag bei Festpreis und freier Preiswahl, Trinkgeld, Kaufbarkeit, Belegnummer).
+    - Tabelle `orders` (Beitrag, Produkt, Trinkgeld; Stand offen, in Bearbeitung, bezahlt, fehlgeschlagen, abgelaufen). Dazu Belegnummern und je Bestellung genau ein Lizenzschlüssel.
+    - db-Modul mit Mandantenfilter.
+    - Im Anbieter: Checkout Session anlegen und lesen (Embedded Checkout, dynamische Zahlungsarten, Endpreis `inclusive`). Die Zahlungsgebühr kommt aus der Balance Transaction.
+    - Webhook für die «Thin»-Ereignisse `v1.checkout.session.completed`, `…async_payment_succeeded`, `…async_payment_failed` und `…expired`.
+    - Erfüllung im Worker, in einer Transaktion: Berechtigung (`order`), Buchung der Zahlung, geplante Überweisung, Lizenzschlüssel, Belegnummer. Danach die E-Mail.
+  - **Teil 2, API und Echtzeit:**
+    - `POST /v1/checkout` (Beitrag, Produkt, Trinkgeld) und der Stand der Bestellung.
+    - Beleg als PDF; Download und Lizenzschlüssel über die eine Zugriffsprüfung.
+    - Kaufschlüssel für Gäste (F-55).
+    - WebSocket, der dem Browser «bezahlt» meldet. Der Worker meldet über Redis.
+    - Mandantenmatrix.
+  - **Teil 3, Web:**
+    - Kaufdialog (Betrag, E-Mail für Gäste, F-14) mit Stripes Embedded Checkout.
+    - Das Milchglas löst sich ohne Neuladen; TWINT kehrt zur selben Stelle zurück.
+    - Trinkgeld mit Nachricht.
+    - In der Bibliothek: Käufe, Belege, Downloads und Lizenzschlüssel.
+  - **Teil 4, Prüfung:**
+    - E2E gegen einen lokalen Stripe-Ersatz, auch für Stripe.js. Gemessen wird die Zeit bis zum Zugriff.
+    - Fotos, Bericht.
+    - Ende-zu-Ende im Stripe-Testmodus, sobald F-26 erfüllt ist.
+- **Stand:** in Arbeit
+  - Erledigt (12.12.2026), aus Teil 1:
+    - Regeln in `domain`.
+    - Tabelle `orders` mit Prüfungen in der Datenbank: Preis, Betrag, Zustandswechsel, Buchung, Berechtigung genau einer bezahlten Bestellung, Lizenzschlüssel.
+    - Belegnummern lückenlos je Jahr.
+    - db-Modul `orders.ts`; bezahlen in einer Transaktion mit Buchung und Berechtigung.
+    - Der Produkt-Editor behält verkaufte und reservierte Lizenzschlüssel.
+    - Der Papierkorb entfernt Gekauftes nicht endgültig (F-59).
+    - Die Kontolöschung leert Trinkgeld-Nachrichten und Gast-Adressen.
+    - Der Datenexport enthält die Käufe (`purchases.json`).
+  - Offen aus Teil 1: Checkout Session im Anbieter, Webhook, Erfüllung im Worker.
+  - Neue Frage: F-59 (Gekauftes nach dem Löschen).
 
 ### 20. Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung
 - **PRD:** E-1 (Kauf), F-5, B-2, B-3; Abschnitt 9 (TWINT, Abos).

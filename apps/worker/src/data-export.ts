@@ -73,32 +73,40 @@ export function dataPageUrl(webOrigin: string): string {
 type Titles = ReadonlyMap<string, string>;
 
 /**
- * The titles of these posts, for the posts the person may still see; the
- * access check decides per creator, the titles come from that creator only.
+ * The titles of these posts or the names of these products, for those the
+ * person may still see; the access check decides per creator, the names come
+ * from that creator only.
  */
-async function postTitles(
+async function visibleNames(
   deps: DataExportDeps,
   viewer: Viewer,
-  refs: readonly { readonly creatorId: string; readonly postId: string }[],
+  type: 'post' | 'product',
+  refs: readonly { readonly creatorId: string; readonly id: string }[],
 ): Promise<Titles> {
   const byCreator = new Map<string, Set<string>>();
-  for (const { creatorId, postId } of refs) {
+  for (const { creatorId, id } of refs) {
     const ids = byCreator.get(creatorId) ?? new Set<string>();
-    ids.add(postId);
+    ids.add(id);
     byCreator.set(creatorId, ids);
   }
-  const titles = new Map<string, string>();
+  const names = new Map<string, string>();
   for (const [creatorId, ids] of byCreator) {
-    const decisions = await deps.access.canAccessMany(viewer, creatorId, 'post', [...ids]);
+    const decisions = await deps.access.canAccessMany(viewer, creatorId, type, [...ids]);
     const allowed = [...ids].filter((id) => decisions.get(id)?.allowed === true);
     if (allowed.length === 0) continue;
-    const rows = await deps.db.forCreator(creatorId).post.findMany({
-      where: { id: { in: allowed } },
-      select: { id: true, title: true },
-    });
-    for (const row of rows) titles.set(row.id, row.title);
+    const tenant = deps.db.forCreator(creatorId);
+    const where = { id: { in: allowed } };
+    const rows =
+      type === 'post'
+        ? (await tenant.post.findMany({ where, select: { id: true, title: true } })).map(
+            (row) => [row.id, row.title] as const,
+          )
+        : (await tenant.product.findMany({ where, select: { id: true, name: true } })).map(
+            (row) => [row.id, row.name] as const,
+          );
+    for (const [id, name] of rows) names.set(id, name);
   }
-  return titles;
+  return names;
 }
 
 const json = (value: unknown) => strToU8(`${JSON.stringify(value, null, 2)}\n`);
@@ -128,6 +136,7 @@ export function archiveParts(
   data: PersonalData,
   entitlements: readonly HeldEntitlement[],
   titles: Titles,
+  productNames: Titles,
 ): Record<ExportPart, unknown> {
   const address = (creatorId: string | null) =>
     creatorId === null ? null : (data.addresses.get(creatorId) ?? null);
@@ -149,6 +158,12 @@ export function archiveParts(
       })),
     },
     entitlements: entitlements.map((row) => ({ ...row, address: address(row.creatorId) })),
+    purchases: data.purchases.map((row) => ({
+      ...row,
+      address: address(row.creatorId),
+      postTitle: row.postId === null ? null : titleOf(row.postId),
+      productName: row.productId === null ? null : (productNames.get(row.productId) ?? null),
+    })),
     polls: data.pollVotes.map((row) => ({
       ...row,
       address: address(row.creatorId),
@@ -184,11 +199,18 @@ async function writeArchive(
     return { kind: 'gone' };
   }
   const viewer: Viewer = { kind: 'user', userId: claimed.userId };
-  const [entitlements, titles] = await Promise.all([
+  const postRefs = [...data.pollVotes, ...data.emails, ...data.playback, ...data.purchases].flatMap(
+    ({ creatorId, postId }) => (postId === null ? [] : [{ creatorId, id: postId }]),
+  );
+  const productRefs = data.purchases.flatMap(({ creatorId, productId }) =>
+    productId === null ? [] : [{ creatorId, id: productId }],
+  );
+  const [entitlements, titles, productNames] = await Promise.all([
     deps.access.entitlementsOf(viewer),
-    postTitles(deps, viewer, [...data.pollVotes, ...data.emails, ...data.playback]),
+    visibleNames(deps, viewer, 'post', postRefs),
+    visibleNames(deps, viewer, 'product', productRefs),
   ]);
-  const parts = archiveParts(data, entitlements, titles);
+  const parts = archiveParts(data, entitlements, titles, productNames);
   const files: Record<string, Uint8Array> = {
     'README.txt': strToU8(
       readme(claimed.locale, data.account.email, lease, deps.platform.timeZone),

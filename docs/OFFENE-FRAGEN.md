@@ -64,6 +64,11 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-52 | Währung der Überweisungen und Konten in anderen Ländern | Prüfung im Stripe-Testmodus (18, 19); sonst nichts | vor 19 | offen |
 | F-53 | Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe | Weg nach einer Ablehnung durch Stripe und Anhalten der Überweisungen bei einer anderen Person (18) | vor 29 | offen |
 | F-54 | Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft, Adresse, Daten Dritter | Löschung eines Kontos mit Auszahlungskonto bei Stripe (15); sonst nichts (Vorschlag gebaut) | vor 29 | offen |
+| F-55 | Gastkauf: wem der Kauf gehört, wie der Gast ihn sofort sieht | nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
+| F-56 | Preise mit oder ohne Steuer, Stripe Tax | Steuerausweis auf dem Beleg (19) | vor 29 | offen |
+| F-57 | Beleg: Absender, Nummer, Inhalt | Belege mit echten Angaben (19) | vor 29 | offen |
+| F-58 | Trinkgeld: Nachricht, Name, Grenzen | nichts (Vorschlag gebaut, einstellbar) | vor 25 | offen |
+| F-59 | Was Käufer sehen, wenn der Creator Gekauftes löscht | Zugang zu gelöschten Käufen (19); sonst nichts | vor 29 | offen |
 
 ---
 
@@ -265,6 +270,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:**
   - Im Checkout bestätigt der Fan «Ich bin mindestens 16 Jahre alt»; dasselbe steht in den Nutzungsbedingungen.
   - Es gibt keine Ausweisprüfung.
+- **Bis zur Antwort (ab Abschnitt 19):** wie vorgeschlagen gebaut, nur das Kästchen im Checkout; die Nutzungsbedingungen hängen an F-17.
 - **Blockiert:** Teil von Abschnitt 19
 - **Antwort:** offen
 
@@ -289,6 +295,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Nach der Rückkehr landet der Fan auf derselben Beitragsstelle.
   - Das Milchglas löst sich dort auf, sobald die Zahlung bestätigt ist, ohne dass der Fan selbst neu laden muss.
   - Das gilt als erfüllt.
+- **Bis zur Antwort (ab Abschnitt 19):** wie vorgeschlagen gebaut.
 - **Blockiert:** Teil von Abschnitt 19
 - **Antwort:** offen
 
@@ -566,6 +573,77 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   5. **Notizen des Teams** über die Person werden mit dem Konto gelöscht.
 - **Bis zur Antwort:** Zu 1: Hat jemand ein Auszahlungskonto bei Stripe, lehnt der Server die Löschung ab und die Seite nennt den Grund. Zu 2: Läuft eine bezahlte Mitgliedschaft, lehnt der Server die Löschung ab (kommt erst mit Abschnitt 19 vor). Zu 3 bis 5: wie vorgeschlagen gebaut.
 - **Blockiert:** die Löschung eines Kontos mit Auszahlungskonto bei Stripe (1). Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-55 Gastkauf: wem der Kauf gehört und wie der Gast ihn sofort sieht
+- **Frage:** Wem gehört ein Kauf als Gast, und wie sieht der Gast das Gekaufte, ohne angemeldet zu sein?
+- **Hintergrund:**
+  - F-2 erlaubt den Kauf nur mit E-Mail. Kriterium 2 verlangt den Zugriff sofort nach der Zahlung, M-10 ohne Neuladen.
+  - Jedes Zugriffsrecht gehört einem Konto (Regel 1). Die E-Mail im Checkout ist aber nicht geprüft: Jemand kann eine fremde Adresse eintippen.
+  - Würde der Kauf den Gast anmelden, könnte jemand mit einem Kauf von CHF 1 ein fremdes Konto übernehmen. Würde er ein neues Konto unter der eingetippten Adresse anlegen und den Gast darin anmelden, sähe der Gast später auch, was die echte Inhaberin oder der echte Inhaber der Adresse kauft.
+- **Vorschlag:**
+  1. **Der Kauf gehört dem Konto mit dieser E-Mail.** Gibt es keines, entsteht eines, ohne Anmeldung. Wer die Adresse besitzt, findet den Kauf nach der Anmeldung mit dem E-Mail-Link in der Bibliothek.
+  2. **Sofort sehen:** Der Browser, in dem gekauft wurde, bekommt einen geheimen Kaufschlüssel in einem Cookie (nur für Aera lesbar, 30 Tage, einstellbar). Damit sieht er genau das Gekaufte und nichts sonst aus dem Konto. Die Zugriffsprüfung bleibt die eine; sie kennt dafür neben «angemeldet» und «anonym» den Fall «Gast mit Kauf».
+  3. **E-Mail nach dem Kauf** mit Beleg und einem Link «Kauf ansehen», der anmeldet (wie der E-Mail-Link der Anmeldung).
+  4. Angemeldete Fans kaufen mit ihrem Konto; sie tippen keine E-Mail ein.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut; die Dauer des Cookies ist einstellbar (`GUEST_PURCHASE_DAYS`).
+- **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-56 Preise mit oder ohne Steuer, Stripe Tax
+- **Frage:** Sind die Preise der Creator Endpreise mit Steuer, und wann wird Stripe Tax eingeschaltet?
+- **Hintergrund:**
+  - PRD Abschnitt 9: Stripe Tax berechnet die Steuer je Land des Fans und weist sie auf dem Beleg aus. Ob die Plattform steuerpflichtig ist, bestätigt erst eine Treuhandstelle (PRD Abschnitt 2, offener Entscheid).
+  - Ob der Preis der Stufe oder des Beitrags die Steuer schon enthält oder ob sie dazukommt, sagt weder die PRD noch die Vorlage. Die Vorlage zeigt überall einen einzigen Preis, auch in der Vorschau «Davon bleiben dir».
+  - Stripe Tax berechnet nur in Ländern, in denen die Plattform bei Stripe registriert ist. Ohne Registrierung zieht Stripe keine Steuer ein.
+- **Vorschlag:**
+  - Preise sind Endpreise: Der Fan zahlt genau den angezeigten Preis, die Steuer ist darin enthalten (bei Stripe `tax_behavior: inclusive`). So verlangen es die Regeln für Preise gegenüber Konsumentinnen und Konsumenten in der Schweiz und der EU.
+  - Stripe Tax bleibt aus, bis die Treuhandstelle die Rolle bestätigt und die Registrierungen bei Stripe eingetragen sind. Danach schaltet `STRIPE_TAX=on` es ein, ohne Änderung am Code.
+  - Bis dahin bucht das Kontobuch die Steuer mit null. Die Plattformgebühr rechnet sich vom Betrag ohne Steuer (F-28).
+- **Bis zur Antwort:** wie vorgeschlagen gebaut; `STRIPE_TAX` ist aus.
+- **Blockiert:** der Steuerausweis auf dem Beleg. Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-57 Beleg: Absender, Nummer, Inhalt
+- **Frage:** Was steht auf dem Beleg als PDF, und wer stellt ihn aus?
+- **Hintergrund:**
+  - PRD Abschnitt 9: Fans erhalten für jede Zahlung einen Beleg als PDF. Die Plattform ist Vertragspartnerin des Fans.
+  - Für einen Beleg mit Steuer braucht es Name, Adresse und Steuernummer der Ausstellerin sowie eine fortlaufende Nummer. Name und Adresse hängen an der Rechtsform (PRD Abschnitt 2) und am Impressum (F-17).
+- **Vorschlag:**
+  - Ausstellerin ist die Betreiberin der Plattform. Name, Adresse und MWST-Nummer kommen aus der Konfiguration (`RECEIPT_ISSUER_NAME`, `RECEIPT_ISSUER_ADDRESS`, `RECEIPT_VAT_ID`). In Produktion sind Name und Adresse Pflicht.
+  - Nummer: `<Jahr>-<laufende Nummer>`, zum Beispiel `2026-000123`, lückenlos über die ganze Plattform.
+  - Inhalt: Datum, Nummer, Ausstellerin, E-Mail des Fans, was gekauft wurde und bei wem (Name der Seite), Betrag mit Währung, darin enthaltene Steuer mit Satz (sobald F-56 sie einschaltet), Zahlungsart.
+  - Der Beleg liegt in der Bibliothek zum Herunterladen und hängt nicht an der E-Mail; die E-Mail nennt Betrag und Nummer und verlinkt ihn.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut. Lokal steht als Ausstellerin «Aera (lokal)» aus `.env.example`.
+- **Blockiert:** Belege mit echten Angaben. Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-58 Trinkgeld: Nachricht, Name, Grenzen
+- **Frage:** Wie lang darf die Nachricht zum Trinkgeld sein, wer sieht sie, und welche Beträge sind erlaubt?
+- **Hintergrund:**
+  - E-5: Trinkgeld, einmalig, mit Nachricht. Die Vorlage zeigt die Beträge des Creators und «Eigener Betrag», aber kein Nachrichtenfeld.
+  - Die Stream-Alerts in Abschnitt 25 zeigen «Name, Betrag und Nachricht».
+- **Vorschlag:**
+  - Die Nachricht ist freiwillig, eine Zeile, höchstens 200 Zeichen. Sie sieht nur das Team des Creators (Studio › Einnahmen) und später der Alert.
+  - Einen Namen des Fans gibt es noch nicht; wie Fans heissen, hängt an F-46. Bis dahin steht beim Trinkgeld nur die Nachricht.
+  - Für den eigenen Betrag gelten dieselben Grenzen wie für Preise (F-10: 1 bis 999 in jeder Währung). TWINT nimmt dazu nur CHF.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut; die Länge ist einstellbar.
+- **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 25.
+- **Antwort:** offen
+
+### F-59 Was Käufer sehen, wenn der Creator Gekauftes löscht
+- **Frage:** Behalten Fans den Zugang zu einem gekauften Beitrag oder Produkt, wenn der Creator ihn löscht?
+- **Hintergrund:**
+  - Gelöschtes liegt 30 Tage im Papierkorb und ist in dieser Zeit für alle verborgen, auch für Käufer (Abschnitte 6 bis 8). Danach wird es endgültig entfernt.
+  - Weder PRD noch Vorlage sagen, was mit Einzelkäufen geschieht. PRD Abschnitt 9 verlangt nur, dass jede Zahlung im Kontobuch und auf dem Beleg nachvollziehbar bleibt.
+  - Bei digitalen Inhalten erwarten Käufer in der Regel, dass ein Kauf bleibt. Eine Rückerstattung bei Löschung kostet den Creator Geld und Stripe-Gebühren.
+- **Vorschlag:**
+  - Gekauftes bleibt für die Käufer sichtbar, auch nach dem Löschen, nur in ihrer Bibliothek und nicht mehr auf der Seite. Neue Käufe sind nicht mehr möglich.
+  - Der Creator sieht beim Löschen den Hinweis, dass Käufer den Zugang behalten.
+- **Bis zur Antwort:**
+  - Beiträge, Produkte und ihre Dateien mit einer Bestellung werden nach Ablauf des Papierkorbs nicht endgültig entfernt. Die Bestellungen und die Buchungen bleiben ohnehin.
+  - Der Zugang bleibt wie bisher: Was im Papierkorb liegt, ist für alle verborgen, auch für Käufer. Ob es für Käufer sichtbar wird, entscheidet die Antwort.
+- **Blockiert:** der Zugang zu gelöschten Käufen. Gebraucht vor Abschnitt 29 (Start).
 - **Antwort:** offen
 
 ## Zugänge und Dienste

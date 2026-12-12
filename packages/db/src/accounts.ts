@@ -1,3 +1,4 @@
+import { isDeletedEmail } from '@aera/domain';
 import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { writeAudit } from './audit.js';
 import { AccountLockedError, isUniqueViolation, translateDbError } from './errors.js';
@@ -153,6 +154,11 @@ export interface SignInRecords {
   }[];
 }
 
+export interface PurchaseAccount {
+  readonly userId: string;
+  readonly created: boolean;
+}
+
 /** Context written to the audit log with security changes. */
 export interface AuditContext {
   readonly requestId?: string;
@@ -192,6 +198,12 @@ export interface Accounts {
     now: Date;
     session: NewSession;
   }): Promise<LinkSignIn>;
+  /**
+   * The account a guest's purchase belongs to (F-55): the one with this
+   * address, or a new one. Nobody is signed in. Null for the placeholder
+   * address of a deleted account.
+   */
+  accountForPurchase(email: string, locale: Locale): Promise<PurchaseAccount | null>;
   signInWithOAuth(input: {
     provider: OAuthProvider;
     subject: string;
@@ -509,6 +521,14 @@ export function createAccounts(client: PrismaClient): Accounts {
         ],
       );
       return { sessions, passkeys, authenticatorApp, linkedAccounts, signInLinks };
+    },
+
+    async accountForPurchase(email, locale) {
+      const address = normalizeEmail(email);
+      if (isDeletedEmail(address)) return null;
+      // A deleted account has the placeholder address (check constraint).
+      const { user, created } = await signInTransaction((tx) => userForEmail(tx, address, locale));
+      return { userId: user.id, created };
     },
 
     async createSignInLink(link) {

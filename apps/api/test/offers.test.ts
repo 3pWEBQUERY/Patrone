@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
-import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
+import {
+  createPrismaClient,
+  databaseFromClient,
+  openOrder,
+  type Database,
+  type PrismaClient,
+} from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { createTestApp, type TestApp } from './helpers.js';
 import { ANONYMOUS, as, signIn, type Identity } from './sign-in.js';
@@ -61,6 +67,7 @@ interface ProductView {
   }[];
   files: { id: string; fileName: string; byteSize: number; status: string }[];
   licenseKeys: string[];
+  heldLicenseKeys: number;
 }
 
 interface Editor {
@@ -541,6 +548,7 @@ describe('products (E-2, E-4, E-6)', () => {
         { id: second, fileName: 'One-Shots.zip', byteSize: 48_000_000, status: 'processing' },
       ],
       licenseKeys: ['KEY-1', 'KEY-2'],
+      heldLicenseKeys: 0,
       lockedAt: null,
     });
   });
@@ -661,6 +669,57 @@ describe('products (E-2, E-4, E-6)', () => {
     expect(test.mediaJobs.queued.slice(queued)).toEqual([
       { kind: 'relocate', creatorId, mediaId: dropped },
     ]);
+  });
+
+  it('keeps a key that an order holds and counts it apart', async () => {
+    const { who, creatorId } = await creator();
+    const { id } = await createProduct(who, creatorId, product({ licenseKeys: ['KEY-A'] }));
+    const price = await client.price.findFirstOrThrow({
+      where: { productId: id, supersededAt: null },
+    });
+    await openOrder(db.forCreator(creatorId), {
+      kind: 'product',
+      productId: id,
+      priceId: price.id,
+      amount: price.amount,
+      currency: price.currency,
+      buyer: {
+        kind: 'guest',
+        email: `${unique('gast')}@example.test`,
+        claimHash: new Uint8Array(32).fill(7),
+      },
+      locale: 'de-CH',
+    });
+    // The editor lists free keys only; the held one still makes it a licence product.
+    expect((await editor(who, creatorId)).products[0]).toMatchObject({
+      kind: 'license_key',
+      licenseKeys: [],
+      heldLicenseKeys: 1,
+    });
+    const url = `/v1/creators/${creatorId}/products/${id}`;
+    // Saving without the held key leaves it with its order ...
+    const without = await send(who, 'PUT', url, product({ licenseKeys: ['KEY-B'] }));
+    expect(without.statusCode, without.body).toBe(200);
+    expect(without.json<Editor>().products[0]).toMatchObject({
+      licenseKeys: ['KEY-B'],
+      heldLicenseKeys: 1,
+    });
+    // ... and naming it again stores it no second time.
+    const again = await send(who, 'PUT', url, product({ licenseKeys: ['KEY-A', 'KEY-B'] }));
+    expect(again.statusCode, again.body).toBe(200);
+    expect(again.json<Editor>().products[0]).toMatchObject({
+      licenseKeys: ['KEY-B'],
+      heldLicenseKeys: 1,
+    });
+    const emptied = await send(who, 'PUT', url, product({ licenseKeys: [] }));
+    expect(emptied.statusCode, emptied.body).toBe(200);
+    expect(emptied.json<Editor>().products[0]).toMatchObject({
+      kind: 'license_key',
+      licenseKeys: [],
+      heldLicenseKeys: 1,
+    });
+    const keys = await client.licenseKey.findMany({ where: { productId: id } });
+    expect(keys.map((key) => [key.value, key.orderId !== null])).toEqual([['KEY-A', true]]);
   });
 
   it('moves a product with its files to the trash and back', async () => {

@@ -1856,6 +1856,7 @@
         "teams": "Seiten, in deren Team du bist, mit deiner Rolle.",
         "pages": "Seiten, die du eröffnet hast, mit dem Onboarding und den Zustimmungen erziehungsberechtigter Personen.",
         "entitlements": "Mitgliedschaften, Käufe und Zugänge, auch beendete.",
+        "purchases": "Deine Käufe und Trinkgelder: Betrag, Zahlungsart, Belegnummer und deine Nachricht.",
         "polls": "Deine Stimmen in Umfragen.",
         "emails": "Beitrags-E-Mails, die du bekommen hast.",
         "notifications": "Deine Einstellungen für E-Mails je Seite.",
@@ -1866,7 +1867,7 @@
         "playback": "Wo du in Audios und Videos stehen geblieben bist.",
         "exports": "Deine bisherigen Exporte."
       },
-      "times": "Zeiten stehen in UTC (ISO 8601). Titel von Beiträgen stehen nur dort, wo du die Beiträge noch sehen darfst.",
+      "times": "Zeiten stehen in UTC (ISO 8601). Titel von Beiträgen und Namen von Produkten stehen nur dort, wo du sie noch sehen darfst.",
       "notIncluded": "Nicht enthalten: Notizen, die das Team einer Seite über dich führt, und wer in der Moderation entschieden hat."
     }
   }

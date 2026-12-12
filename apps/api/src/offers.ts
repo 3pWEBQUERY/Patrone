@@ -76,7 +76,10 @@ export const productEditView = z.object({
       status: z.enum(MEDIA_STATUSES),
     }),
   ),
+  /** The free keys, which the team can still change. */
   licenseKeys: z.array(z.string()),
+  /** Keys sold or held by an open checkout (section 19); they stay as they are. */
+  heldLicenseKeys: z.number().int(),
   /** Locked by the moderation (A-4): kept for the team, offered to nobody. */
   lockedAt: z.date().nullable(),
 });
@@ -157,7 +160,7 @@ export async function loadOffers(tenant: TenantDb, currencies: readonly string[]
             },
           },
         },
-        licenseKeys: { orderBy: { createdAt: 'asc' }, select: { value: true } },
+        licenseKeys: { orderBy: { createdAt: 'asc' }, select: { value: true, orderId: true } },
         lockedAt: true,
       },
     }),
@@ -218,7 +221,10 @@ export async function loadOffers(tenant: TenantDb, currencies: readonly string[]
           ]
         : [],
     );
-    const licenseKeys = product.licenseKeys.map((key) => key.value);
+    const licenseKeys = product.licenseKeys.flatMap((key) =>
+      key.orderId === null ? [key.value] : [],
+    );
+    const heldLicenseKeys = product.licenseKeys.length - licenseKeys.length;
     const prices = product.prices
       .map((price) => ({
         currency: price.currency.trim(),
@@ -231,11 +237,12 @@ export async function loadOffers(tenant: TenantDb, currencies: readonly string[]
       id: product.id,
       name: product.name,
       description: product.description,
-      kind: productKind({ files: files.length, licenseKeys: licenseKeys.length }),
+      kind: productKind({ files: files.length, licenseKeys: product.licenseKeys.length }),
       priceKind: product.prices[0]?.kind ?? 'fixed',
       prices,
       files,
       licenseKeys,
+      heldLicenseKeys,
       lockedAt: product.lockedAt,
     };
   });

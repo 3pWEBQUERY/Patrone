@@ -81,6 +81,28 @@ export {
   type PayoutInterval,
 } from './payments/payouts';
 export {
+  amountToPay,
+  isOrderKind,
+  isProductBuyable,
+  nextOrderStatus,
+  ORDER_KINDS,
+  ORDER_STATUSES,
+  receiptNumber,
+  TIP_MESSAGE_MAX_LENGTH,
+  tipAmount,
+  tipMessage,
+  TWINT_LIMITS,
+  twintAccepts,
+  type CheckoutAmountProblem,
+  type CheckoutAmountResult,
+  type CheckoutOutcome,
+  type OfferPrice,
+  type OrderKind,
+  type OrderStatus,
+  type ProductStock,
+  type TipMessageResult,
+} from './payments/checkout';
+export {
   ANONYMOUS,
   CREATOR_ROLES,
   decideAccess,

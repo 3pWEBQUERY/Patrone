@@ -3,7 +3,7 @@ import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { Secret, TOTP } from 'otpauth';
 import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
-import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { createTestDatabase, payTestOrder, type TestDatabase } from '@aera/db/testing';
 import { createTestApp, type TestApp } from './helpers.js';
 import { ANONYMOUS, as, signIn, type Identity } from './sign-in.js';
 
@@ -154,21 +154,46 @@ async function hold(
   creatorId: string,
   userId: string,
   resource: { type: 'tier' | 'post' | 'product'; id: string },
-  period: { startsAt?: Date; endsAt?: Date | null; source?: 'manual' | 'order' } = {},
+  period: { startsAt?: Date; endsAt?: Date | null } = {},
 ) {
-  const source = period.source ?? 'manual';
   await client.entitlement.create({
     data: {
       userId,
       creatorId,
       resourceType: resource.type,
       resourceId: resource.id,
-      sourceType: source,
-      sourceId: source === 'manual' ? null : randomUUID(),
+      sourceType: 'manual',
       startsAt: period.startsAt ?? new Date(Date.now() - 86_400_000),
       endsAt: period.endsAt ?? null,
     },
   });
+}
+
+/** A sale: the fan's paid order for this post or product, at its CHF price. */
+async function sell(
+  creatorId: string,
+  userId: string,
+  item: { type: 'post' | 'product'; id: string },
+) {
+  const of = item.type === 'post' ? { postId: item.id } : { productId: item.id };
+  const price =
+    (await client.price.findFirst({
+      where: { creatorId, ...of, currency: 'CHF', supersededAt: null },
+    })) ??
+    (await client.price.create({ data: { creatorId, ...of, amount: 1500, currency: 'CHF' } }));
+  const order = {
+    priceId: price.id,
+    amount: price.amount,
+    currency: price.currency,
+    buyer: { kind: 'user', userId },
+    locale: 'de-CH',
+  } as const;
+  await payTestOrder(
+    db.forCreator(creatorId),
+    item.type === 'post'
+      ? { kind: 'post', postId: item.id, ...order }
+      : { kind: 'product', productId: item.id, ...order },
+  );
 }
 
 function post(overrides: Record<string, unknown> = {}) {
@@ -250,8 +275,8 @@ describe('the overview (SN-1, SN-2, ST-2)', () => {
     const product = await client.product.create({
       data: { creatorId, name: 'Sample-Paket', description: '' },
     });
-    await hold(creatorId, a.id, { type: 'product', id: product.id }, { source: 'order' });
-    await hold(creatorId, b.id, { type: 'product', id: product.id }, { source: 'order' });
+    await sell(creatorId, a.id, { type: 'product', id: product.id });
+    await sell(creatorId, b.id, { type: 'product', id: product.id });
 
     const studio = await studioOf(who, creatorId);
     expect(studio.members).toMatchObject({
@@ -379,7 +404,7 @@ describe('the posts of the studio', () => {
       post({ status: 'draft' }),
     );
     const buyer = await fan();
-    await hold(creatorId, buyer.id, { type: 'post', id: live.id }, { source: 'order' });
+    await sell(creatorId, buyer.id, { type: 'post', id: live.id });
     type Listed = {
       posts: { id: string }[];
       next: string | null;

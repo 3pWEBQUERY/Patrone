@@ -52,6 +52,7 @@ const SCOPE_FIELD = {
   PayoutAccount: 'creatorId',
   Transfer: 'creatorId',
   Payout: 'creatorId',
+  Order: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -96,6 +97,7 @@ export const TENANT_DELEGATES = [
   'payoutAccount',
   'transfer',
   'payout',
+  'order',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -137,6 +139,7 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   PayoutAccount: 'creator',
   Transfer: 'payment',
   Payout: 'creator',
+  Order: 'creator',
 };
 
 /**
@@ -364,6 +367,7 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     payoutAccount: restrict(client.payoutAccount),
     transfer: restrict(client.transfer),
     payout: restrict(client.payout),
+    order: restrict(client.order),
   };
 }
 
