@@ -165,3 +165,69 @@ export const DATA_EXPORT_JOB_OPTIONS = {
 export function dataExportJobId(exportId: string): string {
   return `build_${exportId}`;
 }
+
+/**
+ * The payment provider's events and the transfers to creators (section 18)
+ * are worked from this queue. The webhook keeps each event in the database
+ * and puts a job here; the worker reads the event's object from the
+ * provider, so the order in which events arrive does not matter. The cron
+ * service puts a `transfers` job for the transfers that are due and a
+ * `reconcile` job once a day; the hourly `sweep` puts a job for any event
+ * whose job was lost.
+ */
+export const PAYMENTS_QUEUE = 'payments';
+
+/** Event ids of the provider, e.g. evt_… (thin events of API v2). */
+const providerEventId = z
+  .string()
+  .min(1)
+  .max(255)
+  .regex(/^[A-Za-z0-9_]+$/);
+
+export const paymentsJob = z.discriminatedUnion('kind', [
+  /** An event the provider announced; the webhook stored it first. */
+  z.object({ kind: z.literal('event'), eventId: providerEventId }),
+  /** Finds the transfers that are due and queues one job each. */
+  z.object({ kind: z.literal('transfers') }),
+  /** Sends one transfer; one job per transfer at a time (its job id). */
+  z.object({ kind: z.literal('transfer'), creatorId: uuid, transferId: uuid }),
+  /** Compares Aera's records with the provider's, daily. */
+  z.object({ kind: z.literal('reconcile') }),
+  /** Queues events whose job was lost or failed. */
+  z.object({ kind: z.literal('sweep') }),
+]);
+
+export type PaymentsJob = z.infer<typeof paymentsJob>;
+
+/** Retries with backoff: the provider may be down for a while. */
+export const PAYMENTS_JOB_OPTIONS = {
+  attempts: 8,
+  backoff: { type: 'exponential', delay: 15_000 },
+  removeOnComplete: true,
+  // Jobs carry ids only.
+  removeOnFail: { age: 7 * 24 * 60 * 60 },
+} as const;
+
+/** One job per event: a second delivery of the same event queues none. */
+export function paymentsEventJobId(eventId: string): string {
+  return `event_${eventId}`;
+}
+
+/**
+ * One job per transfer: while it waits or runs, queueing the transfer again
+ * adds none, so no transfer is sent by two jobs at once.
+ */
+export function paymentsTransferJobId(transferId: string): string {
+  return `transfer_${transferId}`;
+}
+
+/**
+ * A transfer job gives up soon and is removed, so the next run of
+ * `transfers` (every few minutes) queues it again.
+ */
+export const PAYMENTS_TRANSFER_JOB_OPTIONS = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 15_000 },
+  removeOnComplete: true,
+  removeOnFail: true,
+} as const;

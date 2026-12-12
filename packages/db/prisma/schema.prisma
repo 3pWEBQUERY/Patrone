@@ -184,24 +184,27 @@ model OAuthIdentity {
 // ── Creators ────────────────────────────────────────────────────────────
 
 model Creator {
-  id        String        @id @default(uuid(7)) @db.Uuid
+  id             String         @id @default(uuid(7)) @db.Uuid
   /// Address on the platform domain: 3 to 30 of a-z, 0-9 and hyphens, not
   /// starting or ending with a hyphen (check constraint, as in the template).
-  slug      String        @unique
+  slug           String         @unique
   /// What the creator makes (ON-3); the areas follow from it.
-  types     CreatorType[] @default([])
+  types          CreatorType[]  @default([])
   /// Areas the creator switched on or off; the others follow the types
   /// (ON-4). An area is in at most one of the two (check constraint).
-  areasOn   Area[]        @default([]) @map("areas_on")
-  areasOff  Area[]        @default([]) @map("areas_off")
+  areasOn        Area[]         @default([]) @map("areas_on")
+  areasOff       Area[]         @default([]) @map("areas_off")
   /// Main currency of the offers (F-10): the creator types prices in it and
   /// fans see it unless they choose another. CHF until F-39 is answered.
-  currency  String        @default("CHF") @db.Char(3)
+  currency       String         @default("CHF") @db.Char(3)
   /// The page is locked by the platform moderation (A-4): gone for fans and
   /// guests, still there for its team. Changed only with moderation_actions.
-  lockedAt  DateTime?     @map("locked_at") @db.Timestamptz(3)
-  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lockedAt       DateTime?      @map("locked_at") @db.Timestamptz(3)
+  /// How often the creator wants to be paid out (PRD ST-5); the payout
+  /// account follows it once it exists (payout_accounts.applied_interval).
+  payoutInterval PayoutInterval @default(weekly) @map("payout_interval")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   members              CreatorMember[]
   entitlements         Entitlement[]
@@ -237,6 +240,8 @@ model Creator {
   reports              Report[]
   moderationActions    ModerationAction[]
   playbackPositions    PlaybackPosition[]
+  payoutAccounts       PayoutAccount[]
+  payouts              Payout[]
 
   @@map("creators")
 }
@@ -352,6 +357,10 @@ model LedgerTransaction {
   reverses   LedgerTransaction? @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reversedBy LedgerTransaction? @relation("Reversal")
   entries    LedgerEntry[]
+  /// For a payment: the transfer of the creator's share.
+  transfer   Transfer?          @relation("TransferPayment")
+  /// For a transfer booking: the transfer it books.
+  transferOf Transfer?          @relation("TransferBooking")
 
   @@unique([id, creatorId])
   @@index([creatorId, occurredAt])
@@ -707,9 +716,11 @@ model GuardianConsent {
   createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator        Creator         @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payoutAccounts PayoutAccount[]
 
+  @@unique([id, creatorId])
   @@index([creatorId])
   @@index([userId])
   @@map("guardian_consents")
@@ -1595,4 +1606,228 @@ model DataExport {
   @@index([userId, requestedAt(sort: Desc)])
   @@index([status, expiresAt])
   @@map("data_exports")
+}
+
+// ── Payments: payout accounts, provider events, transfers, payouts ──────
+
+/// Who holds a payout account: the creator, or for a creator under 18 the
+/// person with parental responsibility (F-09).
+enum PayoutHolder {
+  creator
+  guardian
+
+  @@map("payout_holder")
+}
+
+/// Status of a capability as the payment provider reports it.
+enum CapabilityStatus {
+  active
+  pending
+  restricted
+  rejected
+  unsupported
+
+  @@map("capability_status")
+}
+
+/// How often the provider pays a creator's balance out (PRD ST-5).
+enum PayoutInterval {
+  daily
+  weekly
+  monthly
+
+  @@map("payout_interval")
+}
+
+/// A creator's account at the payment provider, which receives transfers
+/// and pays out to the holder's bank (PRD ON-10, A-1, section 9). One
+/// account at a time is current (partial unique index); the one it replaced
+/// keeps its history. Kept in step with the provider by its events and the
+/// daily reconciliation.
+model PayoutAccount {
+  id                String            @id @default(uuid(7)) @db.Uuid
+  creatorId         String            @map("creator_id") @db.Uuid
+  /// The provider's id of the account, e.g. acct_… at Stripe.
+  providerAccountId String            @unique @map("provider_account_id")
+  holder            PayoutHolder
+  /// For a guardian's account: the consent of that person (check constraint).
+  guardianConsentId String?           @map("guardian_consent_id") @db.Uuid
+  /// ISO 3166-1 alpha-2, chosen when the account was opened (PAYOUT_COUNTRIES).
+  country           String            @db.Char(2)
+  /// May the account receive transfers; null until the provider said.
+  transfersStatus   CapabilityStatus? @map("transfers_status")
+  /// May the account pay out to its bank; null until the provider said.
+  payoutsStatus     CapabilityStatus? @map("payouts_status")
+  /// The provider waits for the holder to give or correct something.
+  actionNeeded      Boolean           @default(false) @map("action_needed")
+  /// When the earliest of those requirements falls due, if the provider set a date.
+  actionDeadline    DateTime?         @map("action_deadline") @db.Timestamptz(3)
+  /// The provider's reasons for a status other than active, e.g. requirements_past_due.
+  statusReasons     String[]          @default([]) @map("status_reasons")
+  /// The payout rhythm as the provider last confirmed it; null until then.
+  appliedInterval   PayoutInterval?   @map("applied_interval")
+  /// When the state above was last read from the provider.
+  syncedAt          DateTime?         @map("synced_at") @db.Timestamptz(3)
+  /// The provider closed the account; it never comes back.
+  closedAt          DateTime?         @map("closed_at") @db.Timestamptz(3)
+  /// Opened to take over from the current account once it may receive
+  /// transfers; until then payouts keep going to the current one (F-09: the
+  /// creator's own account at 18 after the guardian's).
+  candidate         Boolean           @default(false)
+  /// Another account of the creator took its place (e.g. their own at 18).
+  replacedAt        DateTime?         @map("replaced_at") @db.Timestamptz(3)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator         Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  guardianConsent GuardianConsent? @relation(fields: [guardianConsentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  transfers       Transfer[]
+  payouts         Payout[]
+
+  @@unique([id, creatorId])
+  @@index([creatorId])
+  @@map("payout_accounts")
+}
+
+/// received → processed or ignored; failed while the worker keeps trying.
+enum ProviderEventStatus {
+  received
+  processed
+  ignored
+  failed
+
+  @@map("provider_event_status")
+}
+
+/// An event the payment provider sent to /webhooks/stripe (PRD section 11).
+/// Its id is the key: a second delivery finds the row and does nothing.
+/// Thin events carry no state; the worker reads the object they name.
+model StripeEvent {
+  /// The provider's id, e.g. evt_… .
+  id                String              @id
+  type              String
+  livemode          Boolean
+  /// The connected account the event happened on; null for the platform.
+  accountId         String?             @map("account_id")
+  /// The object the event is about, e.g. acct_… or po_… .
+  relatedObjectId   String?             @map("related_object_id")
+  relatedObjectType String?             @map("related_object_type")
+  /// When the provider says the event happened.
+  occurredAt        DateTime            @map("occurred_at") @db.Timestamptz(3)
+  receivedAt        DateTime            @default(now()) @map("received_at") @db.Timestamptz(3)
+  status            ProviderEventStatus @default(received)
+  attempts          Int                 @default(0)
+  processedAt       DateTime?           @map("processed_at") @db.Timestamptz(3)
+  /// Why the last attempt failed, or why the event was ignored; never secrets.
+  note              String?
+
+  @@index([status, receivedAt])
+  @@map("stripe_events")
+}
+
+/// scheduled → sent; failed when the provider refuses it for good.
+enum TransferStatus {
+  scheduled
+  sent
+  failed
+
+  @@map("transfer_status")
+}
+
+/// The creator's share of one payment, moved from the platform's balance to
+/// the creator's payout account (separate charges and transfers, section 9).
+/// Not before `due_at` (NEW_CREATOR_TRANSFER_DELAY_DAYS for new creators) and
+/// only to an account that may receive transfers. Sending books the transfer
+/// in the ledger; the id makes both idempotent.
+model Transfer {
+  id                 String         @id @default(uuid(7)) @db.Uuid
+  creatorId          String         @map("creator_id") @db.Uuid
+  /// The payment booking whose creator share this is; one transfer each.
+  paymentId          String         @map("payment_id") @db.Uuid
+  /// Minor units, positive (check constraint).
+  amount             BigInt
+  /// ISO 4217, upper case.
+  currency           String         @db.Char(3)
+  /// The charge the money came from, so the provider takes it from there.
+  sourceChargeId     String?        @map("source_charge_id")
+  dueAt              DateTime       @map("due_at") @db.Timestamptz(3)
+  status             TransferStatus @default(scheduled)
+  /// The account it went to; set when sent (check constraint).
+  payoutAccountId    String?        @map("payout_account_id") @db.Uuid
+  providerTransferId String?        @unique @map("provider_transfer_id")
+  /// The ledger booking of the transfer; set when sent (check constraint).
+  bookingId          String?        @map("booking_id") @db.Uuid
+  sentAt             DateTime?      @map("sent_at") @db.Timestamptz(3)
+  attempts           Int            @default(0)
+  /// The provider's answer to the last failed attempt; never secrets.
+  lastError          String?        @map("last_error")
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  payment       LedgerTransaction  @relation("TransferPayment", fields: [paymentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  booking       LedgerTransaction? @relation("TransferBooking", fields: [bookingId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  payoutAccount PayoutAccount?     @relation(fields: [payoutAccountId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([paymentId, creatorId])
+  @@unique([bookingId, creatorId])
+  @@index([creatorId, createdAt])
+  @@index([status, dueAt])
+  @@map("transfers")
+}
+
+/// The provider's states of a payout to the holder's bank.
+enum PayoutStatus {
+  pending
+  in_transit
+  paid
+  failed
+  canceled
+
+  @@map("payout_status")
+}
+
+/// A payout from the creator's payout account to the holder's bank, as the
+/// provider reported it (Studio «Auszahlungen», PRD ST-5). The money is the
+/// creator's once transferred, so a payout books nothing in the ledger.
+model Payout {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  creatorId        String       @map("creator_id") @db.Uuid
+  payoutAccountId  String       @map("payout_account_id") @db.Uuid
+  /// The provider's id, e.g. po_… .
+  providerPayoutId String       @unique @map("provider_payout_id")
+  /// Minor units, never zero; negative when the provider took money from the
+  /// bank to cover a negative balance (check constraint).
+  amount           BigInt
+  currency         String       @db.Char(3)
+  status           PayoutStatus
+  /// When the bank should have it, as the provider expects.
+  arrivalAt        DateTime     @map("arrival_at") @db.Timestamptz(3)
+  /// The provider's code when it failed, e.g. account_closed.
+  failureCode      String?      @map("failure_code")
+  /// When the provider created it.
+  initiatedAt      DateTime     @map("initiated_at") @db.Timestamptz(3)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator       Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payoutAccount PayoutAccount @relation(fields: [payoutAccountId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([creatorId, arrivalAt(sort: Desc)])
+  @@map("payouts")
+}
+
+/// One run of the daily reconciliation with the payment provider (section 18).
+model Reconciliation {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(3)
+  /// What was checked: accounts, transfers, payouts, events.
+  checked    Json      @default("{}")
+  /// Every difference found, for the admin area (section 27).
+  findings   Json      @default("[]")
+  /// Null while it runs; true once nothing differed.
+  clean      Boolean?
+
+  @@index([startedAt(sort: Desc)])
+  @@map("reconciliations")
 }

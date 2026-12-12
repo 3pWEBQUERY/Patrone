@@ -1,0 +1,795 @@
+import { Queue, UnrecoverableError, Worker, type Job } from 'bullmq';
+import type { Redis } from 'ioredis';
+import type { Logger } from 'pino';
+import {
+  currentPayoutAccount,
+  findTransfer,
+  markTransferSent,
+  payoutIntervalToApply,
+  recordTransferFailure,
+  refreshPayoutAccount,
+  saveAppliedInterval,
+  savePayout,
+  TransferError,
+  type Database,
+  type ProviderEventRow,
+  type TenantDb,
+  type TransferRow,
+} from '@aera/db';
+import { PLATFORM_TIME_ZONE } from '@aera/domain';
+import {
+  PAYMENTS_JOB_OPTIONS,
+  PAYMENTS_QUEUE,
+  PAYMENTS_TRANSFER_JOB_OPTIONS,
+  paymentsEventJobId,
+  paymentsJob,
+  paymentsTransferJobId,
+  type PaymentsJob,
+} from '@aera/email';
+import { ProviderError, type PaymentProvider, type ProviderTransfer } from '@aera/payments';
+import type { QueuedJob } from './data-export.js';
+
+/**
+ * The payment layer's background work (PRD ON-10, ST-5, section 9 and 11):
+ *
+ * - events: the webhook stored a thin event; the worker reads the object it
+ *   is about from the provider and keeps its state (accounts, payouts,
+ *   transfers). The provider's word is read fresh, never taken from the
+ *   event.
+ * - transfers: every few minutes the due creator shares are queued, one job
+ *   per transfer, and sent to the creator's current account. A transfer is
+ *   booked in the ledger when the provider made it.
+ * - reconcile: daily, Aera's records are compared with the provider's;
+ *   what can be mended is mended, the rest is kept as findings.
+ * - sweep: hourly, events whose job was lost or failed are queued again.
+ */
+
+/** How often the due transfers are queued. */
+export const TRANSFERS_EVERY_MS = 15 * 60_000;
+/** Transfers queued per run at most; the next run takes the rest. */
+export const TRANSFER_BATCH = 500;
+/** After this many refusals by the provider a transfer fails for good; a person looks. */
+export const MAX_TRANSFER_ATTEMPTS = 10;
+/**
+ * Stripe keeps an idempotency key for at least 24 hours. A transfer due
+ * longer than this may have been made under a key the provider has
+ * forgotten: before making it, the worker looks for it.
+ */
+export const KEY_LIFETIME_MS = 23 * 60 * 60_000;
+/** How often lost and failed events are queued again. */
+export const SWEEP_EVERY_MS = 60 * 60_000;
+/** An event job gives up after about half an hour (8 attempts); then the sweep takes over. */
+export const LOST_AFTER_MS = 60 * 60_000;
+/** After this many attempts an event is left for a person (three rounds of the sweep). */
+export const MAX_EVENT_ATTEMPTS = 24;
+/** Events queued again per sweep at most. */
+export const SWEEP_LIMIT = 500;
+/** The daily reconciliation, at night in Zurich. */
+export const RECONCILE_PATTERN = '30 4 * * *';
+/** How far back transfers and payouts are compared. */
+export const RECONCILE_WINDOW_DAYS = 14;
+/** Accounts read from the database at a time. */
+const ACCOUNT_PAGE = 200;
+/** Findings kept per run; more are counted. */
+export const MAX_FINDINGS = 1_000;
+/** Jobs of this queue at the same time. */
+export const PAYMENTS_CONCURRENCY = 4;
+
+const DAY_MS = 24 * 60 * 60_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface PaymentsDeps {
+  readonly db: Database;
+  readonly provider: PaymentProvider;
+  /** Puts jobs into the payments queue; a job id it holds adds none. */
+  readonly jobs: { queue(jobs: readonly QueuedJob<PaymentsJob>[]): Promise<void> };
+  readonly logger: Logger;
+  readonly now: () => Date;
+}
+
+/** The error's own words, for the log and the database; never a secret. */
+function reasonOf(error: unknown): string {
+  if (error instanceof ProviderError) {
+    return `${error.kind}${error.code === null ? '' : ` ${error.code}`}: ${error.message}`;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
+// ── Accounts ──────────────────────────────────────────────────────────
+
+/** Brings the provider's rhythm of the current account in line with the creator's wish. */
+async function applyInterval(deps: PaymentsDeps, tenant: TenantDb): Promise<boolean> {
+  const pending = await payoutIntervalToApply(tenant);
+  if (pending === null) return false;
+  const applied = await deps.provider.setPayoutInterval(
+    pending.providerAccountId,
+    pending.interval,
+    `payout-interval/${pending.accountId}/${pending.interval}/${deps.now().getTime()}`,
+  );
+  await saveAppliedInterval(tenant, pending.accountId, applied);
+  return true;
+}
+
+/** Reads one account from the provider and keeps what it says; a ready candidate takes over. */
+async function refreshAccount(
+  deps: PaymentsDeps,
+  tenant: TenantDb,
+  account: { readonly id: string; readonly providerAccountId: string },
+): Promise<boolean> {
+  const state = await deps.provider.retrieveAccount(account.providerAccountId);
+  const { promoted } = await refreshPayoutAccount(tenant, account.id, state, deps.now());
+  if (promoted) {
+    deps.logger.info(
+      { creatorId: tenant.creatorId, payoutAccountId: account.id },
+      'own payout account took over (F-09)',
+    );
+  }
+  return promoted;
+}
+
+// ── Transfers ─────────────────────────────────────────────────────────
+
+export type Confirmation =
+  /** Not made by Aera (no transfer id in its metadata). */
+  | { readonly kind: 'foreign' }
+  /** Carries a transfer id that no transfer of the destination's creator has. */
+  | { readonly kind: 'unknown'; readonly transferId: string }
+  /** Aera's transfer differs in amount, currency or destination: nothing was booked. */
+  | { readonly kind: 'differs'; readonly transfer: TransferRow }
+  /** It was not marked sent yet; now it is, and booked. */
+  | { readonly kind: 'confirmed'; readonly transfer: TransferRow }
+  /** Already marked sent as this provider transfer. */
+  | { readonly kind: 'matches'; readonly transfer: TransferRow }
+  /** Aera's transfer was sent as another provider transfer: money went twice. */
+  | { readonly kind: 'duplicate'; readonly transfer: TransferRow };
+
+/**
+ * Takes a transfer the provider made as Aera's: marks the transfer sent
+ * and books it, once. Used by the transfer events and the reconciliation,
+ * so a transfer whose sending job stopped half-way is still booked. If
+ * another run marks it sent at the same moment, markTransferSent throws;
+ * the next attempt finds it sent.
+ */
+export async function confirmTransfer(
+  deps: PaymentsDeps,
+  made: ProviderTransfer,
+): Promise<Confirmation> {
+  const { transferId } = made;
+  if (transferId === null) return { kind: 'foreign' };
+  const unknown = { kind: 'unknown', transferId } as const;
+  if (!UUID.test(transferId) || made.destination === null) return unknown;
+  const account = await deps.db.payments.accountByProvider(made.destination);
+  if (account === null) return unknown;
+  const local = await findTransfer(deps.db.forCreator(account.creatorId), transferId);
+  if (local === null) return unknown;
+  if (local.status === 'sent') {
+    return {
+      kind: local.providerTransferId === made.id ? 'matches' : 'duplicate',
+      transfer: local,
+    };
+  }
+  if (local.amount !== made.amount || local.currency !== made.currency) {
+    return { kind: 'differs', transfer: local };
+  }
+  const sent = await markTransferSent(deps.db, {
+    creatorId: account.creatorId,
+    transferId: local.id,
+    payoutAccountId: account.id,
+    providerTransferId: made.id,
+    at: made.createdAt,
+  });
+  return { kind: 'confirmed', transfer: sent };
+}
+
+/** A transfer to this account that the provider made for this transfer before, if any. */
+async function earlierTransfer(
+  deps: PaymentsDeps,
+  transfer: TransferRow,
+  destination: string,
+): Promise<ProviderTransfer | null> {
+  for await (const made of deps.provider.listTransfers(transfer.dueAt, destination)) {
+    if (made.transferId === transfer.id) return made;
+  }
+  return null;
+}
+
+export type TransferOutcome =
+  /** Made and booked. */
+  | 'sent'
+  /** Already sent or failed, or no such transfer. */
+  | 'skipped'
+  /** The creator's account cannot receive transfers now; it waits. */
+  | 'waiting'
+  /** The provider refused or did not answer; the next run tries again. */
+  | 'retry'
+  /** The provider refused for good; a person looks. */
+  | 'failed'
+  /** The provider made it, but it was sent as another transfer before. */
+  | 'duplicate';
+
+/**
+ * Sends one transfer to the creator's current account. The idempotency key
+ * carries the attempt number: a refused attempt is answered the same for
+ * as long as the provider keeps the key, so the next one needs a new key;
+ * an attempt without an answer keeps its number, so trying again cannot
+ * make the transfer twice.
+ */
+export async function sendTransfer(
+  deps: PaymentsDeps,
+  input: { readonly creatorId: string; readonly transferId: string },
+): Promise<TransferOutcome> {
+  const tenant = deps.db.forCreator(input.creatorId);
+  const transfer = await findTransfer(tenant, input.transferId);
+  if (transfer === null || transfer.status !== 'scheduled') return 'skipped';
+  const account = await currentPayoutAccount(tenant);
+  if (account === null || account.closedAt !== null || account.transfersStatus !== 'active') {
+    return 'waiting';
+  }
+  const log = { creatorId: input.creatorId, transferId: transfer.id };
+  let made: ProviderTransfer | null = null;
+  try {
+    if (deps.now().getTime() - transfer.dueAt.getTime() > KEY_LIFETIME_MS) {
+      made = await earlierTransfer(deps, transfer, account.providerAccountId);
+    }
+    made ??= await deps.provider.createTransfer({
+      amount: transfer.amount,
+      currency: transfer.currency,
+      destination: account.providerAccountId,
+      sourceCharge: transfer.sourceChargeId,
+      transferId: transfer.id,
+      creatorId: input.creatorId,
+      idempotencyKey: `transfer/${transfer.id}/${transfer.attempts}`,
+    });
+  } catch (error) {
+    if (!(error instanceof ProviderError)) throw error;
+    // Refused: nothing was made. Anything else: it may have been made.
+    const counts = error.kind === 'rejected' || error.kind === 'idempotency';
+    const final =
+      error.kind === 'idempotency' ||
+      (error.kind === 'rejected' && transfer.attempts + 1 >= MAX_TRANSFER_ATTEMPTS);
+    await recordTransferFailure(tenant, transfer.id, {
+      error: reasonOf(error),
+      final,
+      counts,
+    });
+    if (final) {
+      deps.logger.error({ ...log, reason: reasonOf(error) }, 'transfer failed for good');
+      return 'failed';
+    }
+    deps.logger.warn({ ...log, reason: reasonOf(error) }, 'transfer not made, tried again later');
+    return 'retry';
+  }
+  try {
+    await markTransferSent(deps.db, {
+      creatorId: input.creatorId,
+      transferId: transfer.id,
+      payoutAccountId: account.id,
+      providerTransferId: made.id,
+      at: made.createdAt,
+    });
+  } catch (error) {
+    if (error instanceof TransferError && error.code === 'mismatch') {
+      deps.logger.error(
+        { ...log, providerTransferId: made.id },
+        'transfer was already sent as another provider transfer',
+      );
+      return 'duplicate';
+    }
+    throw error;
+  }
+  deps.logger.info({ ...log, providerTransferId: made.id }, 'transfer sent');
+  return 'sent';
+}
+
+/** Queues the due transfers, one job each; a transfer whose job waits is not queued twice. */
+export async function queueDueTransfers(deps: PaymentsDeps): Promise<{ queued: number }> {
+  const due = await deps.db.payments.dueTransfers(deps.now(), TRANSFER_BATCH);
+  if (due.length > 0) {
+    await deps.jobs.queue(
+      due.map((transfer) => ({
+        id: paymentsTransferJobId(transfer.id),
+        data: { kind: 'transfer', creatorId: transfer.creatorId, transferId: transfer.id },
+      })),
+    );
+  }
+  return { queued: due.length };
+}
+
+// ── Events ────────────────────────────────────────────────────────────
+
+interface Handled {
+  readonly outcome: 'processed' | 'ignored';
+  readonly note?: string;
+}
+
+const processed = (note?: string): Handled =>
+  note === undefined ? { outcome: 'processed' } : { outcome: 'processed', note };
+const ignored = (note: string): Handled => ({ outcome: 'ignored', note });
+
+/** v2.core.account.updated, v2.core.account[requirements].updated, …; not account_link.* or account_person.*. */
+const ACCOUNT_EVENT = /^v2\.core\.account(\[[^\]]+\])?\.[a-z_]+$/;
+
+async function accountEvent(deps: PaymentsDeps, event: ProviderEventRow): Promise<Handled> {
+  const providerAccountId = event.relatedObjectId ?? event.accountId;
+  if (providerAccountId === null) return ignored('The event names no account');
+  const known = await deps.db.payments.accountByProvider(providerAccountId);
+  if (known === null) return ignored('Not a payout account of Aera');
+  const tenant = deps.db.forCreator(known.creatorId);
+  const promoted = await refreshAccount(deps, tenant, { id: known.id, providerAccountId });
+  await applyInterval(deps, tenant);
+  return processed(promoted ? 'The own account took over' : undefined);
+}
+
+async function payoutEvent(deps: PaymentsDeps, event: ProviderEventRow): Promise<Handled> {
+  if (event.accountId === null || event.relatedObjectId === null) {
+    return ignored('The event names no payout of a connected account');
+  }
+  const known = await deps.db.payments.accountByProvider(event.accountId);
+  if (known === null) return ignored('Not a payout account of Aera');
+  const payout = await deps.provider.retrievePayout(event.accountId, event.relatedObjectId);
+  await savePayout(deps.db.forCreator(known.creatorId), known.id, payout);
+  return processed();
+}
+
+async function transferEvent(deps: PaymentsDeps, event: ProviderEventRow): Promise<Handled> {
+  if (event.relatedObjectId === null) return ignored('The event names no transfer');
+  const made = await deps.provider.retrieveTransfer(event.relatedObjectId);
+  const confirmation = await confirmTransfer(deps, made);
+  const log = { eventId: event.id, providerTransferId: made.id };
+  switch (confirmation.kind) {
+    case 'foreign':
+      return ignored('Not made by Aera');
+    case 'unknown':
+      deps.logger.error(log, 'transfer of Aera that Aera does not know');
+      return ignored('Carries a transfer id Aera does not know');
+    case 'differs':
+      deps.logger.error(
+        { ...log, transferId: confirmation.transfer.id },
+        'transfer differs from Aera transfer',
+      );
+      return ignored('Differs from the transfer of Aera; nothing booked');
+    case 'duplicate':
+      deps.logger.error(
+        { ...log, transferId: confirmation.transfer.id },
+        'transfer made twice for one Aera transfer',
+      );
+      return ignored('The transfer of Aera was sent as another provider transfer');
+    case 'confirmed':
+    case 'matches':
+      break;
+  }
+  if (made.amountReversed > 0n) {
+    deps.logger.warn(
+      { ...log, amountReversed: made.amountReversed.toString() },
+      'transfer reversed; reversals are booked with section 22',
+    );
+    return processed(`Reversed ${made.amountReversed.toString()}; not booked before section 22`);
+  }
+  return processed(confirmation.kind === 'confirmed' ? 'Marked sent and booked' : undefined);
+}
+
+function handle(deps: PaymentsDeps, event: ProviderEventRow): Promise<Handled> {
+  if (ACCOUNT_EVENT.test(event.type)) return accountEvent(deps, event);
+  if (event.type.startsWith('v1.payout.')) return payoutEvent(deps, event);
+  if (event.type.startsWith('v1.transfer.')) return transferEvent(deps, event);
+  return Promise.resolve(ignored(`Aera does not use ${event.type}`));
+}
+
+export type EventOutcome = 'processed' | 'ignored' | 'skipped';
+
+/**
+ * Handles one stored event. A refusal by the provider is final (the event
+ * is kept as ignored, with the reason); anything else fails the attempt,
+ * and BullMQ or the sweep tries again.
+ */
+export async function processEvent(deps: PaymentsDeps, eventId: string): Promise<EventOutcome> {
+  const event = await deps.db.payments.startEvent(eventId);
+  if (event === null) return 'skipped';
+  try {
+    const handled = await handle(deps, event);
+    await deps.db.payments.finishEvent(eventId, handled.outcome, deps.now(), handled.note);
+    deps.logger.info(
+      { eventId, type: event.type, outcome: handled.outcome },
+      'payment event handled',
+    );
+    return handled.outcome;
+  } catch (error) {
+    if (error instanceof ProviderError && error.kind === 'rejected') {
+      await deps.db.payments.finishEvent(
+        eventId,
+        'ignored',
+        deps.now(),
+        `Provider refused: ${reasonOf(error)}`,
+      );
+      deps.logger.warn(
+        { eventId, type: event.type, reason: reasonOf(error) },
+        'payment event refused by the provider',
+      );
+      return 'ignored';
+    }
+    await deps.db.payments.failEvent(eventId, reasonOf(error));
+    throw error;
+  }
+}
+
+/** Queues events whose job was lost or failed, up to MAX_EVENT_ATTEMPTS. */
+export async function sweepEvents(deps: PaymentsDeps): Promise<{ requeued: number }> {
+  const at = deps.now();
+  const ids = await deps.db.payments.unfinishedEvents({
+    before: new Date(at.getTime() - LOST_AFTER_MS),
+    limit: SWEEP_LIMIT,
+    maxAttempts: MAX_EVENT_ATTEMPTS,
+  });
+  if (ids.length > 0) {
+    await deps.jobs.queue(
+      ids.map((eventId) => ({
+        // A new id each sweep: the job before may still sit among the failed ones.
+        id: `${paymentsEventJobId(eventId)}_${at.getTime()}`,
+        data: { kind: 'event', eventId },
+      })),
+    );
+  }
+  deps.logger.info({ requeued: ids.length }, 'payment events swept');
+  return { requeued: ids.length };
+}
+
+// ── Reconciliation ────────────────────────────────────────────────────
+
+export type Finding = Readonly<Record<string, string | number | null>> & {
+  readonly kind: string;
+};
+
+export interface Checked {
+  windowDays: number;
+  accounts: number;
+  promoted: number;
+  intervals: number;
+  payouts: number;
+  providerAccounts: number;
+  transfers: number;
+  providerTransfers: number;
+  repaired: number;
+}
+
+class Findings {
+  readonly list: Finding[] = [];
+  private more = 0;
+
+  add(finding: Finding): void {
+    if (this.list.length < MAX_FINDINGS) this.list.push(finding);
+    else this.more += 1;
+  }
+
+  all(): Finding[] {
+    return this.more === 0 ? this.list : [...this.list, { kind: 'more', count: this.more }];
+  }
+}
+
+/** Every live account: its state, its payouts in the window, the rhythm of its creator. */
+async function reconcileAccounts(
+  deps: PaymentsDeps,
+  from: Date,
+  checked: Checked,
+  findings: Findings,
+): Promise<void> {
+  const creators = new Set<string>();
+  let after: string | null = null;
+  let page: Awaited<ReturnType<Database['payments']['liveAccounts']>>;
+  do {
+    page = await deps.db.payments.liveAccounts(after, ACCOUNT_PAGE);
+    for (const row of page) {
+      after = row.id;
+      checked.accounts += 1;
+      creators.add(row.creatorId);
+      const tenant = deps.db.forCreator(row.creatorId);
+      try {
+        if (await refreshAccount(deps, tenant, row)) checked.promoted += 1;
+        for await (const payout of deps.provider.listPayouts(row.providerAccountId, from)) {
+          await savePayout(tenant, row.id, payout);
+          checked.payouts += 1;
+        }
+      } catch (error) {
+        if (!(error instanceof ProviderError && error.kind === 'rejected')) throw error;
+        findings.add({
+          kind: 'account_unreadable',
+          creatorId: row.creatorId,
+          payoutAccountId: row.id,
+          providerAccountId: row.providerAccountId,
+          reason: reasonOf(error),
+        });
+      }
+    }
+  } while (page.length === ACCOUNT_PAGE);
+  for (const creatorId of creators) {
+    try {
+      if (await applyInterval(deps, deps.db.forCreator(creatorId))) checked.intervals += 1;
+    } catch (error) {
+      if (!(error instanceof ProviderError && error.kind === 'rejected')) throw error;
+      findings.add({ kind: 'interval_refused', creatorId, reason: reasonOf(error) });
+    }
+  }
+}
+
+/** Accounts at the provider that Aera does not know. */
+async function reconcileProviderAccounts(
+  deps: PaymentsDeps,
+  checked: Checked,
+  findings: Findings,
+): Promise<void> {
+  for await (const account of deps.provider.listAccounts()) {
+    checked.providerAccounts += 1;
+    if ((await deps.db.payments.accountByProvider(account.id)) === null) {
+      findings.add({ kind: 'account_unknown', providerAccountId: account.id });
+    }
+  }
+}
+
+/** Transfers in the window: Aera's sent ones against the provider's. */
+async function reconcileTransfers(
+  deps: PaymentsDeps,
+  from: Date,
+  checked: Checked,
+  findings: Findings,
+): Promise<void> {
+  const sent = await deps.db.payments.sentTransfers(from);
+  checked.transfers = sent.length;
+  const byProviderId = new Map(sent.map((transfer) => [transfer.providerTransferId, transfer]));
+  const seen = new Set<string>();
+  for await (const made of deps.provider.listTransfers(from)) {
+    checked.providerTransfers += 1;
+    const ids = { providerTransferId: made.id };
+    let ours: { readonly id: string; readonly creatorId: string };
+    const mine = byProviderId.get(made.id);
+    if (mine === undefined) {
+      const confirmation = await confirmTransfer(deps, made);
+      switch (confirmation.kind) {
+        case 'foreign':
+          findings.add({ kind: 'transfer_foreign', ...ids });
+          continue;
+        case 'unknown':
+          findings.add({ kind: 'transfer_unknown', ...ids, transferId: confirmation.transferId });
+          continue;
+        case 'differs':
+        case 'duplicate':
+          findings.add({
+            kind: `transfer_${confirmation.kind}`,
+            ...ids,
+            transferId: confirmation.transfer.id,
+            creatorId: confirmation.transfer.creatorId,
+          });
+          continue;
+        case 'confirmed':
+          checked.repaired += 1;
+          deps.logger.warn(
+            { ...ids, transferId: confirmation.transfer.id },
+            'transfer marked sent by the reconciliation',
+          );
+          break;
+        case 'matches':
+          // Sent just before the window began.
+          break;
+      }
+      ours = confirmation.transfer;
+    } else {
+      seen.add(made.id);
+      ours = mine;
+      if (
+        made.amount !== mine.amount ||
+        made.currency !== mine.currency ||
+        made.destination !== mine.providerAccountId
+      ) {
+        findings.add({
+          kind: 'transfer_differs',
+          ...ids,
+          transferId: mine.id,
+          creatorId: mine.creatorId,
+        });
+      }
+    }
+    if (made.amountReversed > 0n) {
+      findings.add({
+        kind: 'transfer_reversed',
+        ...ids,
+        transferId: ours.id,
+        creatorId: ours.creatorId,
+        amountReversed: made.amountReversed.toString(),
+        currency: made.currency,
+      });
+    }
+  }
+  for (const transfer of sent) {
+    if (seen.has(transfer.providerTransferId)) continue;
+    findings.add({
+      kind: 'transfer_missing',
+      providerTransferId: transfer.providerTransferId,
+      transferId: transfer.id,
+      creatorId: transfer.creatorId,
+    });
+  }
+}
+
+/** What waits for a person: events tried too often, transfers refused for good. */
+async function reconcileLeftovers(deps: PaymentsDeps, findings: Findings): Promise<void> {
+  for (const event of await deps.db.payments.stuckEvents(MAX_EVENT_ATTEMPTS, MAX_FINDINGS)) {
+    findings.add({
+      kind: 'event_stuck',
+      eventId: event.id,
+      type: event.type,
+      attempts: event.attempts,
+      reason: event.note,
+    });
+  }
+  for (const transfer of await deps.db.payments.failedTransfers(MAX_FINDINGS)) {
+    findings.add({
+      kind: 'transfer_failed',
+      transferId: transfer.id,
+      creatorId: transfer.creatorId,
+      attempts: transfer.attempts,
+      reason: transfer.lastError,
+    });
+  }
+}
+
+export interface Reconciliation {
+  readonly id: string;
+  readonly clean: boolean;
+  readonly checked: Checked;
+  readonly findings: Finding[];
+}
+
+/**
+ * Compares Aera's records with the provider's (PRD section 11) and keeps
+ * the run in `reconciliations`. A run that the provider breaks off is kept
+ * with the finding `aborted`, then tried again.
+ */
+export async function reconcile(deps: PaymentsDeps): Promise<Reconciliation> {
+  const startedAt = deps.now();
+  const id = await deps.db.payments.startReconciliation(startedAt);
+  const from = new Date(startedAt.getTime() - RECONCILE_WINDOW_DAYS * DAY_MS);
+  const checked: Checked = {
+    windowDays: RECONCILE_WINDOW_DAYS,
+    accounts: 0,
+    promoted: 0,
+    intervals: 0,
+    payouts: 0,
+    providerAccounts: 0,
+    transfers: 0,
+    providerTransfers: 0,
+    repaired: 0,
+  };
+  const findings = new Findings();
+  const finish = async () => {
+    const all = findings.all();
+    await deps.db.payments.finishReconciliation(id, {
+      checked: { ...checked },
+      findings: all,
+      at: deps.now(),
+    });
+    return all;
+  };
+  try {
+    await reconcileAccounts(deps, from, checked, findings);
+    await reconcileProviderAccounts(deps, checked, findings);
+    await reconcileTransfers(deps, from, checked, findings);
+    await reconcileLeftovers(deps, findings);
+  } catch (error) {
+    findings.add({ kind: 'aborted', reason: reasonOf(error) });
+    await finish();
+    deps.logger.error({ reconciliationId: id, reason: reasonOf(error) }, 'reconciliation aborted');
+    throw error;
+  }
+  const all = await finish();
+  const clean = all.length === 0;
+  if (clean) {
+    deps.logger.info({ reconciliationId: id, checked }, 'reconciliation clean');
+  } else {
+    deps.logger.error(
+      {
+        reconciliationId: id,
+        checked,
+        findings: all.length,
+        kinds: [...new Set(all.map((finding) => finding.kind))],
+      },
+      'reconciliation found differences',
+    );
+  }
+  return { id, clean, checked, findings: all };
+}
+
+// ── Queue ─────────────────────────────────────────────────────────────
+
+export function paymentsProcessor(deps: PaymentsDeps): (job: Job) => Promise<unknown> {
+  return async (job) => {
+    const parsed = paymentsJob.safeParse(job.data);
+    if (!parsed.success) {
+      deps.logger.error({ jobId: job.id, name: job.name }, 'payments job is invalid');
+      throw new UnrecoverableError('invalid payments job');
+    }
+    const data = parsed.data;
+    switch (data.kind) {
+      case 'event':
+        return processEvent(deps, data.eventId);
+      case 'transfers':
+        return queueDueTransfers(deps);
+      case 'transfer':
+        return sendTransfer(deps, data);
+      case 'reconcile':
+        return reconcile(deps);
+      case 'sweep':
+        return sweepEvents(deps);
+    }
+  };
+}
+
+export interface PaymentsWorkerDeps extends Omit<PaymentsDeps, 'jobs'> {
+  /** Its own connection, with maxRetriesPerRequest null (BullMQ blocks on it). */
+  readonly connection: Redis;
+  readonly prefix: string;
+}
+
+export interface PaymentsWorker {
+  readonly worker: Worker;
+  close(): Promise<void>;
+}
+
+/** Starts the consumer and its schedules: transfers, the sweep and the nightly reconciliation. */
+export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<PaymentsWorker> {
+  const queue = new Queue<PaymentsJob>(PAYMENTS_QUEUE, {
+    connection: deps.connection,
+    prefix: deps.prefix,
+    defaultJobOptions: PAYMENTS_JOB_OPTIONS,
+  });
+  const full: PaymentsDeps = {
+    ...deps,
+    jobs: {
+      async queue(jobs) {
+        await queue.addBulk(
+          jobs.map((job) => ({
+            name: job.data.kind,
+            data: job.data,
+            opts: {
+              jobId: job.id,
+              ...(job.data.kind === 'transfer' ? PAYMENTS_TRANSFER_JOB_OPTIONS : {}),
+            },
+          })),
+        );
+      },
+    },
+  };
+  const worker = new Worker(PAYMENTS_QUEUE, paymentsProcessor(full), {
+    connection: deps.connection,
+    concurrency: PAYMENTS_CONCURRENCY,
+    prefix: deps.prefix,
+  });
+  worker.on('failed', (job, error) => {
+    deps.logger.warn(
+      { jobId: job?.id, name: job?.name, attemptsMade: job?.attemptsMade, reason: error.message },
+      'payments job failed',
+    );
+  });
+  worker.on('error', (error) => {
+    deps.logger.error({ err: error }, 'payments worker error');
+  });
+  await queue.upsertJobScheduler(
+    'payments-sweep',
+    { every: SWEEP_EVERY_MS },
+    { name: 'sweep', data: { kind: 'sweep' } },
+  );
+  await queue.upsertJobScheduler(
+    'payments-transfers',
+    { every: TRANSFERS_EVERY_MS },
+    { name: 'transfers', data: { kind: 'transfers' } },
+  );
+  await queue.upsertJobScheduler(
+    'payments-reconcile',
+    { pattern: RECONCILE_PATTERN, tz: PLATFORM_TIME_ZONE },
+    { name: 'reconcile', data: { kind: 'reconcile' } },
+  );
+  return {
+    worker,
+    async close() {
+      await worker.close();
+      await queue.close();
+    },
+  };
+}

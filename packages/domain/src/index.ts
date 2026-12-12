@@ -50,6 +50,37 @@ export {
   type ReversalJournal,
 } from './ledger/journal';
 export {
+  paymentFiguresOf,
+  paymentJournal,
+  PaymentRuleError,
+  platformFeeOf,
+  splitPayment,
+  transferJournal,
+  type PaymentFigures,
+  type PaymentParts,
+  type PaymentSplit,
+} from './payments/postings';
+export {
+  arePayoutsPaused,
+  CAPABILITY_STATUSES,
+  DEFAULT_PAYOUT_INTERVAL,
+  isPayoutReady,
+  MONTHLY_PAYOUT_DAY,
+  needsOwnPayoutAccount,
+  nextPayoutDay,
+  PAYOUT_HOLDERS,
+  PAYOUT_INTERVALS,
+  payoutAccountState,
+  payoutHolderFor,
+  transferDueAt,
+  WEEKLY_PAYOUT_DAY,
+  type CapabilityStatus,
+  type PayoutAccountFacts,
+  type PayoutAccountState,
+  type PayoutHolder,
+  type PayoutInterval,
+} from './payments/payouts';
+export {
   ANONYMOUS,
   CREATOR_ROLES,
   decideAccess,

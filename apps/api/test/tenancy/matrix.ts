@@ -153,6 +153,19 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'public',
     probes: () => [{ method: 'HEAD', url: '/v1/health' }],
   },
+  'POST /webhooks/stripe': {
+    tenancy: 'none',
+    auth: 'public',
+    // Anyone may post; without the provider's signature nothing is read.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: '/webhooks/stripe',
+        headers: { 'content-type': 'application/json', 'stripe-signature': 't=1,v1=00' },
+        payload: JSON.stringify({ id: 'evt_x', account: world.a.providerAccountId }),
+      },
+    ],
+  },
   'GET /v1/openapi.json': {
     tenancy: 'none',
     auth: 'public',
@@ -441,6 +454,51 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     tenancy: 'creator',
     auth: 'signed_in',
     probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/launch` }],
+  },
+  'GET /v1/creators/:creatorId/payouts': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'GET', url: `/v1/creators/${world.a.creatorId}/payouts` }],
+  },
+  'HEAD /v1/creators/:creatorId/payouts': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/payouts` }],
+  },
+  'POST /v1/creators/:creatorId/payouts/link': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    // Opening an account for A, or a link into A's account at the provider.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/payouts/link`,
+        payload: { country: 'CH', returnTo: 'studio' },
+      },
+    ],
+  },
+  'POST /v1/creators/:creatorId/payouts/dashboard': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    probes: (world) => [
+      { method: 'POST', url: `/v1/creators/${world.a.creatorId}/payouts/dashboard` },
+    ],
+  },
+  'POST /v1/creators/:creatorId/payouts/sync': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'POST', url: `/v1/creators/${world.a.creatorId}/payouts/sync` }],
+  },
+  'PUT /v1/creators/:creatorId/payouts/interval': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: `/v1/creators/${world.a.creatorId}/payouts/interval`,
+        payload: { interval: 'daily' },
+      },
+    ],
   },
   'POST /v1/creators/:creatorId/page/publish': {
     tenancy: 'creator',

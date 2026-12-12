@@ -3,6 +3,7 @@ import Fastify from 'fastify';
 import pg from 'pg';
 import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { createMemoryProvider, TEST_WEBHOOK_SECRET } from '@aera/payments/testing';
 import {
   MissingAuthError,
   MissingTenancyError,
@@ -29,6 +30,8 @@ beforeAll(async () => {
   test = await createTestApp(
     {
       rateLimitPerMinute: 10_000,
+      // Payments on, against a provider in memory: the routes do their real work.
+      stripe: { secretKey: 'sk_test_memory', webhookSecret: TEST_WEBHOOK_SECRET, livemode: false },
       auth: authConfig({
         limits: {
           linksPerAddressPerHour: 1_000,
@@ -37,7 +40,11 @@ beforeAll(async () => {
         },
       }),
     },
-    { db, pool: new pg.Pool({ connectionString: testDb.url, max: 2 }) },
+    {
+      db,
+      pool: new pg.Pool({ connectionString: testDb.url, max: 2 }),
+      provider: createMemoryProvider(),
+    },
   );
   await test.app.ready();
 });
@@ -62,7 +69,7 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(47);
+    expect(world.markers).toHaveLength(52);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.collectionPost.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.postTag.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
@@ -75,6 +82,8 @@ describe('tenant matrix (criterion 15)', () => {
     expect(await client.ledgerEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.entitlement.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.memberNote.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
+    expect(await client.payoutAccount.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
+    expect(await client.payout.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
   });
 
   for (const [key, entry] of Object.entries(MATRIX)) {

@@ -6,6 +6,10 @@ import {
   dataExportJob,
   dataExportJobId,
   emailJob,
+  PAYMENTS_TRANSFER_JOB_OPTIONS,
+  paymentsEventJobId,
+  paymentsJob,
+  paymentsTransferJobId,
   postMailJob,
   postMailJobId,
   renderEmail,
@@ -249,6 +253,29 @@ describe('data export jobs', () => {
     expect(dataExportJob.safeParse({ kind: 'build', exportId: 'x' }).success).toBe(false);
     expect(dataExportJobId('e')).toBe('build_e');
     expect(DATA_EXPORT_JOB_OPTIONS.attempts).toBeGreaterThan(1);
+  });
+});
+
+describe('payments jobs (section 18)', () => {
+  it('name an event, a transfer, or a run over all of them', () => {
+    const ids = { creatorId: randomUUID(), transferId: randomUUID() };
+    expect(paymentsJob.safeParse({ kind: 'event', eventId: 'evt_test_61Sa' }).success).toBe(true);
+    expect(paymentsJob.safeParse({ kind: 'transfer', ...ids }).success).toBe(true);
+    for (const kind of ['transfers', 'reconcile', 'sweep']) {
+      expect(paymentsJob.safeParse({ kind }).success).toBe(true);
+    }
+    // An id from outside never reaches Redis keys or logs unchecked.
+    expect(paymentsJob.safeParse({ kind: 'event', eventId: 'evt/../x' }).success).toBe(false);
+    expect(paymentsJob.safeParse({ kind: 'transfer', ...ids, transferId: 'x' }).success).toBe(
+      false,
+    );
+  });
+
+  it('are one per event and one per transfer', () => {
+    expect(paymentsEventJobId('evt_1')).toBe('event_evt_1');
+    expect(paymentsTransferJobId('t')).toBe('transfer_t');
+    // A transfer job is removed when it gives up, so the next run queues it again.
+    expect(PAYMENTS_TRANSFER_JOB_OPTIONS.removeOnFail).toBe(true);
   });
 });
 

@@ -94,6 +94,8 @@ const RAW_SQL: Rule = {
       'the lock on one page that publishing and a withdrawn consent take turns on, one bound statement',
     'packages/db/src/moderation.ts':
       'the random draw of spot checks across creators (A-2), one bound statement',
+    'packages/db/src/payments.ts':
+      'the sent transfers of all creators for the reconciliation, joined on creator_id, one bound statement',
   },
 };
 

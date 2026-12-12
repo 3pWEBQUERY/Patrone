@@ -78,6 +78,12 @@ export interface World {
     readonly audioFileName: string;
     /** A ready export of the data of A's fan. */
     readonly exportId: string;
+    /** A's payout account at the provider, its status reason and a payout. */
+    readonly providerAccountId: string;
+    readonly payoutReason: string;
+    readonly payoutId: string;
+    readonly providerPayoutId: string;
+    readonly payoutAmount: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
@@ -369,6 +375,32 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000),
   });
 
+  // A's payout account, held by the guardian, with one payout (section 18).
+  const payoutAccount = await tenantA.payoutAccount.create({
+    data: {
+      creatorId: creatorA.id,
+      providerAccountId: 'acct_GeheimesKontoA',
+      holder: 'guardian',
+      guardianConsentId: consent.id,
+      country: 'CH',
+      transfersStatus: 'active',
+      payoutsStatus: 'active',
+      statusReasons: ['geheimer_grund_a'],
+    },
+  });
+  const payout = await tenantA.payout.create({
+    data: {
+      creatorId: creatorA.id,
+      payoutAccountId: payoutAccount.id,
+      providerPayoutId: 'po_GeheimeAuszahlungA',
+      amount: 987_654n,
+      currency: 'CHF',
+      status: 'paid',
+      arrivalAt: now,
+      initiatedAt: now,
+    },
+  });
+
   const template = await tenantA.priceTemplate.create({
     data: { creatorId: creatorA.id, name: 'Geheime-Preisvorlage-A' },
   });
@@ -437,6 +469,11 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     audioMediaId: audio.id,
     audioFileName: audio.fileName,
     exportId: asked.id,
+    providerAccountId: payoutAccount.providerAccountId,
+    payoutReason: 'geheimer_grund_a',
+    payoutId: payout.id,
+    providerPayoutId: payout.providerPayoutId,
+    payoutAmount: '987654',
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

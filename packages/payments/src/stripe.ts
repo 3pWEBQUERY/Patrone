@@ -1,0 +1,384 @@
+import Stripe from 'stripe';
+import type { StripeConfig } from '@aera/config';
+import {
+  CAPABILITY_STATUSES,
+  MONTHLY_PAYOUT_DAY,
+  WEEKLY_PAYOUT_DAY,
+  type CapabilityStatus,
+  type PayoutInterval,
+} from '@aera/domain';
+import {
+  ProviderError,
+  ProviderSignatureError,
+  type LinkRequest,
+  type NewAccount,
+  type NewTransfer,
+  type PaymentProvider,
+  type ProviderAccount,
+  type ProviderEvent,
+  type ProviderPayout,
+  type ProviderPayoutStatus,
+  type ProviderTransfer,
+} from './provider.js';
+
+/**
+ * The Stripe adapter (PRD section 9; F-26, F-09).
+ *
+ * - Accounts v2 with the recipient configuration: the platform charges the
+ *   fan and transfers the creator's share (separate charges and transfers),
+ *   so creators only receive transfers and pay out. Stripe's Express
+ *   dashboard lets the holder see payouts; the platform collects fees and
+ *   carries losses.
+ * - Every write sends an idempotency key the caller derives from what it
+ *   does, so a retry never does it twice.
+ * - Events come thin: only ids. Whatever handles one reads the object again,
+ *   so the order of delivery does not matter.
+ */
+
+/** Metadata keys on Stripe objects; values are Aera ids only. */
+const CREATOR_KEY = 'aera_creator_id';
+const HOLDER_KEY = 'aera_holder';
+const TRANSFER_KEY = 'aera_transfer_id';
+
+/** Where a test points the client: a local server that speaks Stripe's API. */
+export interface StripeEndpoint {
+  readonly host: string;
+  readonly port: number;
+  readonly protocol: 'http' | 'https';
+}
+
+export interface StripeProviderOptions {
+  /** Tests only. */
+  readonly endpoint?: StripeEndpoint;
+  /** Seconds a webhook signature stays valid (Stripe's default: 300). */
+  readonly signatureTolerance?: number;
+  /** Network retries per request; Stripe repeats with the same idempotency key. */
+  readonly maxNetworkRetries?: number;
+}
+
+const STATUSES: ReadonlySet<string> = new Set(CAPABILITY_STATUSES);
+
+function capability(
+  status: string | undefined,
+  details: readonly { code: string; resolution: string }[] | undefined,
+): { status: CapabilityStatus | null; reasons: string[]; provideInfo: boolean } {
+  return {
+    status: status !== undefined && STATUSES.has(status) ? (status as CapabilityStatus) : null,
+    reasons: (details ?? []).map((detail) => detail.code),
+    provideInfo: (details ?? []).some((detail) => detail.resolution === 'provide_info'),
+  };
+}
+
+/** Reads what Aera keeps of a v2 account. Exported for tests. */
+export function toProviderAccount(account: Stripe.V2.Core.Account): ProviderAccount {
+  const balance = account.configuration?.recipient?.capabilities?.stripe_balance;
+  const transfers = capability(
+    balance?.stripe_transfers?.status,
+    balance?.stripe_transfers?.status_details,
+  );
+  const payouts = capability(balance?.payouts?.status, balance?.payouts?.status_details);
+  const entries = account.requirements?.entries ?? [];
+  const userMustAct = entries.some(
+    (entry) =>
+      entry.awaiting_action_from === 'user' && entry.minimum_deadline.status !== 'eventually_due',
+  );
+  const deadline = account.requirements?.summary?.minimum_deadline?.time;
+  const creatorId = account.metadata?.[CREATOR_KEY];
+  return {
+    id: account.id,
+    creatorId: typeof creatorId === 'string' && creatorId !== '' ? creatorId : null,
+    transfers: transfers.status,
+    payouts: payouts.status,
+    actionNeeded: userMustAct || transfers.provideInfo || payouts.provideInfo,
+    deadline: deadline === undefined ? null : new Date(deadline),
+    reasons: [...new Set([...transfers.reasons, ...payouts.reasons])].sort(),
+    closed: account.closed === true,
+  };
+}
+
+const INCLUDE: Stripe.V2.Core.AccountRetrieveParams.Include[] = [
+  'configuration.recipient',
+  'requirements',
+];
+
+function toTransfer(transfer: Stripe.Transfer): ProviderTransfer {
+  const destination = transfer.destination;
+  const transferId = transfer.metadata?.[TRANSFER_KEY];
+  return {
+    id: transfer.id,
+    amount: BigInt(transfer.amount),
+    currency: transfer.currency.toUpperCase(),
+    destination:
+      destination === null ? null : typeof destination === 'string' ? destination : destination.id,
+    amountReversed: BigInt(transfer.amount_reversed),
+    transferId: typeof transferId === 'string' && transferId !== '' ? transferId : null,
+    createdAt: new Date(transfer.created * 1000),
+  };
+}
+
+const PAYOUT_STATUSES: ReadonlySet<string> = new Set([
+  'pending',
+  'in_transit',
+  'paid',
+  'failed',
+  'canceled',
+]);
+
+function toPayout(payout: Stripe.Payout): ProviderPayout {
+  if (!PAYOUT_STATUSES.has(payout.status)) {
+    throw new ProviderError('rejected', `Unknown payout status ${payout.status}`);
+  }
+  return {
+    id: payout.id,
+    amount: BigInt(payout.amount),
+    currency: payout.currency.toUpperCase(),
+    status: payout.status as ProviderPayoutStatus,
+    arrivalAt: new Date(payout.arrival_date * 1000),
+    failureCode: payout.failure_code ?? null,
+    createdAt: new Date(payout.created * 1000),
+  };
+}
+
+function toInterval(interval: string | null | undefined): PayoutInterval | null {
+  return interval === 'daily' || interval === 'weekly' || interval === 'monthly' ? interval : null;
+}
+
+/** Stripe's amount for a bigint; refuses what JavaScript cannot carry exactly. */
+function stripeAmount(amount: bigint): number {
+  if (amount <= 0n || amount > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new RangeError('A transfer needs a positive amount Stripe can carry');
+  }
+  return Number(amount);
+}
+
+/** Turns Stripe's errors into ProviderError; anything else passes unchanged. */
+export function providerError(error: unknown): unknown {
+  if (!(error instanceof Stripe.errors.StripeError)) return error;
+  const options = { code: error.code ?? null, cause: error };
+  const message = `Stripe: ${error.message}`;
+  if (error instanceof Stripe.errors.StripeIdempotencyError) {
+    return new ProviderError('idempotency', message, options);
+  }
+  if (
+    error instanceof Stripe.errors.StripeAuthenticationError ||
+    error instanceof Stripe.errors.StripePermissionError
+  ) {
+    return new ProviderError('auth', message, options);
+  }
+  if (
+    error instanceof Stripe.errors.StripeRateLimitError ||
+    error instanceof Stripe.errors.StripeConnectionError ||
+    error instanceof Stripe.errors.StripeAPIError ||
+    (error.statusCode !== undefined && error.statusCode >= 500)
+  ) {
+    return new ProviderError('unavailable', message, options);
+  }
+  return new ProviderError('rejected', message, options);
+}
+
+async function call<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    throw providerError(error);
+  }
+}
+
+async function* paged<T, R>(list: AsyncIterable<T>, map: (item: T) => R): AsyncGenerator<R> {
+  try {
+    for await (const item of list) yield map(item);
+  } catch (error) {
+    throw providerError(error);
+  }
+}
+
+export function createStripeProvider(
+  config: StripeConfig,
+  options: StripeProviderOptions = {},
+): PaymentProvider {
+  const stripe = new Stripe(config.secretKey, {
+    apiVersion: '2026-11-18.endive',
+    maxNetworkRetries: options.maxNetworkRetries ?? 2,
+    timeout: 30_000,
+    appInfo: { name: 'Aera' },
+    ...(options.endpoint === undefined
+      ? {}
+      : {
+          host: options.endpoint.host,
+          port: options.endpoint.port,
+          protocol: options.endpoint.protocol,
+        }),
+  });
+  const tolerance = options.signatureTolerance ?? 300;
+
+  return {
+    livemode: config.livemode,
+
+    createAccount: (input: NewAccount) =>
+      call(async () => {
+        const account = await stripe.v2.core.accounts.create(
+          {
+            contact_email: input.email,
+            display_name: input.displayName,
+            dashboard: 'express',
+            identity: {
+              country: input.country.toLowerCase(),
+              // The person with parental responsibility holds it as herself (F-09).
+              ...(input.holder === 'guardian' ? { entity_type: 'individual' as const } : {}),
+            },
+            configuration: {
+              recipient: {
+                capabilities: { stripe_balance: { stripe_transfers: { requested: true } } },
+              },
+            },
+            defaults: {
+              locales: [input.locale === 'de-CH' ? 'de' : 'en'],
+              responsibilities: { fees_collector: 'application', losses_collector: 'application' },
+            },
+            metadata: { [CREATOR_KEY]: input.creatorId, [HOLDER_KEY]: input.holder },
+            include: INCLUDE,
+          },
+          { idempotencyKey: input.idempotencyKey },
+        );
+        return toProviderAccount(account);
+      }),
+
+    retrieveAccount: (accountId) =>
+      call(async () =>
+        toProviderAccount(await stripe.v2.core.accounts.retrieve(accountId, { include: INCLUDE })),
+      ),
+
+    listAccounts: () =>
+      paged(
+        stripe.v2.core.accounts.list({ applied_configurations: ['recipient'], limit: 100 }),
+        (account) => toProviderAccount(account),
+      ),
+
+    link: (request: LinkRequest) =>
+      call(async () => {
+        const useCase: Stripe.V2.Core.AccountLinkCreateParams.UseCase =
+          request.purpose === 'dashboard'
+            ? {
+                type: 'account_dashboard',
+                account_dashboard: { refresh_url: request.refreshUrl },
+              }
+            : request.purpose === 'update'
+              ? {
+                  type: 'account_update',
+                  account_update: {
+                    refresh_url: request.refreshUrl,
+                    return_url: request.returnUrl,
+                    collection_options: { fields: 'eventually_due' },
+                  },
+                }
+              : {
+                  type: 'account_onboarding',
+                  account_onboarding: {
+                    refresh_url: request.refreshUrl,
+                    return_url: request.returnUrl,
+                    // Everything at once, so payouts do not stop later for details.
+                    collection_options: { fields: 'eventually_due' },
+                  },
+                };
+        const link = await stripe.v2.core.accountLinks.create(
+          { account: request.accountId, use_case: useCase },
+          { idempotencyKey: request.idempotencyKey },
+        );
+        return { url: link.url, expiresAt: new Date(link.expires_at) };
+      }),
+
+    payoutInterval: (accountId) =>
+      call(async () => {
+        const settings = await stripe.balanceSettings.retrieve({}, { stripeAccount: accountId });
+        return toInterval(settings.payments.payouts?.schedule?.interval);
+      }),
+
+    setPayoutInterval: (accountId, interval, idempotencyKey) =>
+      call(async () => {
+        const schedule: Stripe.BalanceSettingsUpdateParams.Payments.Payouts.Schedule =
+          interval === 'weekly'
+            ? { interval, weekly_payout_days: [WEEKLY_PAYOUT_DAY] }
+            : interval === 'monthly'
+              ? { interval, monthly_payout_days: [MONTHLY_PAYOUT_DAY] }
+              : { interval };
+        const settings = await stripe.balanceSettings.update(
+          { payments: { payouts: { schedule } } },
+          { stripeAccount: accountId, idempotencyKey },
+        );
+        return toInterval(settings.payments.payouts?.schedule?.interval);
+      }),
+
+    createTransfer: (input: NewTransfer) =>
+      call(async () => {
+        const transfer = await stripe.transfers.create(
+          {
+            amount: stripeAmount(input.amount),
+            currency: input.currency.toLowerCase(),
+            destination: input.destination,
+            ...(input.sourceCharge === null ? {} : { source_transaction: input.sourceCharge }),
+            metadata: { [TRANSFER_KEY]: input.transferId, [CREATOR_KEY]: input.creatorId },
+          },
+          { idempotencyKey: input.idempotencyKey },
+        );
+        return toTransfer(transfer);
+      }),
+
+    retrieveTransfer: (transferId) =>
+      call(async () => toTransfer(await stripe.transfers.retrieve(transferId))),
+
+    listTransfers: (from, destination) =>
+      paged(
+        stripe.transfers.list({
+          created: { gte: Math.floor(from.getTime() / 1000) },
+          ...(destination === undefined ? {} : { destination }),
+          limit: 100,
+        }),
+        toTransfer,
+      ),
+
+    retrievePayout: (accountId, payoutId) =>
+      call(async () =>
+        toPayout(await stripe.payouts.retrieve(payoutId, {}, { stripeAccount: accountId })),
+      ),
+
+    listPayouts: (accountId, from) =>
+      paged(
+        stripe.payouts.list(
+          { created: { gte: Math.floor(from.getTime() / 1000) }, limit: 100 },
+          { stripeAccount: accountId },
+        ),
+        toPayout,
+      ),
+
+    parseEvent(payload, signature): ProviderEvent {
+      if (config.webhookSecret === null) {
+        throw new ProviderSignatureError('No signing secret is configured');
+      }
+      let event: Stripe.V2.Core.EventNotification;
+      try {
+        event = stripe.parseEventNotification(payload, signature, config.webhookSecret, tolerance);
+      } catch (error) {
+        if (error instanceof Stripe.errors.StripeSignatureVerificationError) {
+          throw new ProviderSignatureError('The signature does not match the payload');
+        }
+        if (error instanceof SyntaxError)
+          throw new ProviderSignatureError('The payload is no JSON');
+        throw error;
+      }
+      // A singleton such as the balance has a type but no id.
+      const related =
+        'related_object' in event
+          ? (event.related_object as { readonly id?: string; readonly type: string } | null)
+          : null;
+      const context = event.context?.toString() ?? '';
+      return {
+        id: event.id,
+        type: event.type,
+        livemode: event.livemode,
+        accountId: context === '' ? null : context,
+        relatedObject: related?.id === undefined ? null : { id: related.id, type: related.type },
+        occurredAt: new Date(event.created),
+      };
+    },
+  };
+}

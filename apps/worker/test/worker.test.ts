@@ -3,8 +3,11 @@ import { Queue, QueueEvents, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { ConfigError } from '@aera/config';
-import { EMAIL_QUEUE, QUEUE_PREFIX, type EmailJob } from '@aera/email';
+import { EMAIL_QUEUE, PAYMENTS_QUEUE, QUEUE_PREFIX, type EmailJob } from '@aera/email';
+import type { PaymentProvider } from '@aera/payments';
+import { createMemoryProvider } from '@aera/payments/testing';
 import { startEmailWorker } from '../src/email-worker.js';
+import { PAYMENTS_CONCURRENCY } from '../src/payments.js';
 import { startWorker, type RunningWorker } from '../src/run.js';
 
 /**
@@ -170,6 +173,51 @@ describe('the e-mail worker', () => {
       await worker.close(true);
       connection.disconnect();
     });
+  });
+
+  it('runs the payments queue only with a payment provider', async () => {
+    const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
+    cleanups.push(async () => void (await connection.quit()));
+    const prefixes: string[] = [];
+    const start = async (
+      env: Record<string, string | undefined>,
+      provider?: PaymentProvider,
+    ): Promise<Record<string, unknown>> => {
+      const prefix = `aera-test-${randomUUID()}`;
+      prefixes.push(prefix);
+      const log = captureLog();
+      const worker = await startWorker({
+        env,
+        logDestination: log.stream,
+        queuePrefix: prefix,
+        ...(provider === undefined ? {} : { paymentProvider: provider }),
+      });
+      await worker.stop();
+      const started = log.lines
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .find((line) => 'queues' in line);
+      return started ?? {};
+    };
+    cleanups.push(async () => {
+      for (const prefix of prefixes) {
+        const queue = new Queue(PAYMENTS_QUEUE, { connection, prefix });
+        await queue.obliterate({ force: true });
+        await queue.close();
+      }
+    });
+
+    const off = await start({ ...process.env, STRIPE_SECRET_KEY: '' });
+    expect(off.payments).toBe('off: no STRIPE_SECRET_KEY');
+    expect(off.queues).not.toContain(PAYMENTS_QUEUE);
+
+    const memory = await start({ ...process.env, STRIPE_SECRET_KEY: '' }, createMemoryProvider());
+    expect(memory.payments).toBe('on');
+    expect(memory.queues).toContain(PAYMENTS_QUEUE);
+
+    // With a key the worker talks to Stripe; starting it calls no API.
+    const stripe = await start({ ...process.env, STRIPE_SECRET_KEY: 'sk_test_worker' });
+    expect(stripe.payments).toBe('on');
+    expect(stripe.concurrency).toMatchObject({ [PAYMENTS_QUEUE]: PAYMENTS_CONCURRENCY });
   });
 
   it('does not start with bad settings', async () => {

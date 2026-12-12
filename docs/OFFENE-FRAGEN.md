@@ -24,10 +24,10 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-12 | Wie ein Creator in Stufe 1 zum Pro-Tarif kommt | S-7 in 11 | vor 11 | offen |
 | F-13 | Seite offline nehmen bei laufenden Mitgliedschaften | Teil von 11 | vor 19 | offen |
 | F-14 | Mindestalter 16 beim Gastkauf | Teil von 19 | vor 19 | offen |
-| F-15 | Kontolöschung gegen unveränderliches Kontobuch | Teil von 15 | vor 15 | offen |
+| F-15 | Kontolöschung gegen unveränderliches Kontobuch | nichts mehr (Creator mit laufenden Mitgliedschaften: F-13) | vor 15 | beantwortet |
 | F-16 | Milchglas nach dem Kauf mit TWINT | Teil von 19 | vor 19 | offen |
 | F-17 | Rechtstexte und Impressum | 29; Hinweise im Checkout (19) | vor 19 | offen |
-| F-18 | E-Mail-Dienst | echter Versand (lokal Mailpit) | vor 29 | offen |
+| F-18 | E-Mail-Dienst | echter Versand ab der eigenen Domain (F-23) | vor 29 | teilweise |
 | F-19 | Bot-Schutz | Teil von 3 und 19 | vor 3 | offen |
 | F-20 | Dienst für die automatische Inhaltsprüfung | A-2 in 14 | vor 14 | offen |
 | F-21 | Fehlererfassung und Alarmempfänger | Teil von 28 | vor 28 | offen |
@@ -35,7 +35,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-23 | Domain und Cloudflare | Abschnitt 17 | sobald möglich | offen |
 | F-24 | Apple- und Google-Anmeldung | echter Test in 3 | vor 28 | offen |
 | F-25 | Patreon-API-Client und Testkonto | Abschnitt 26 | vor 26 | offen |
-| F-26 | Stripe-Testzugang und Netzwerkfreigabe | Abschnitte 18 bis 24 | HALT B | offen |
+| F-26 | Stripe-Testzugang und Netzwerkfreigabe | Prüfung im Stripe-Testmodus in 18 bis 24 | HALT B | teilweise |
 | F-27 | Englische Texte | nichts | laufend | offen |
 | F-28 | Gebühren: Startwerte, Trinkgeld, Vergleich mit Patreon | Gebührenrechner in 13 | vor 13 | offen |
 | F-29 | Entdeckungs-Feed: Einzelheiten | Feed in Abschnitt 13 | vor 13 | teilweise |
@@ -275,8 +275,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Kontobuch und Belege bleiben mit diesem pseudonymen Bezug für die Aufbewahrungsfrist.
   - Eigene Inhalte gehen in den Papierkorb und werden nach 30 Tagen entfernt.
   - Ein Creator mit laufenden Mitgliedschaften muss zuerst die Seite offline nehmen (siehe F-13).
-- **Blockiert:** Teil von Abschnitt 15
-- **Antwort:** offen
+- **Blockiert:** nichts mehr; für Creator mit laufenden Mitgliedschaften gilt, was F-13 entscheidet.
+- **Antwort (12.12.2026):** «Kontolöschung soll auch gebaut werden.» Der Vorschlag gilt. Solange F-13 offen ist, lehnt der Server das Offline-Nehmen mit laufenden bezahlten Mitgliedschaften ab; ein solcher Creator kann sein Konto also erst löschen, wenn keine bezahlte Mitgliedschaft mehr läuft.
 
 ### F-16 Milchglas nach dem Kauf mit TWINT
 - **Frage:** Gilt M-10 als erfüllt, wenn die Bestätigung bei TWINT ausserhalb der Seite geschieht?
@@ -526,8 +526,11 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Ein Dienst mit EU-Region und Vertrag zur Auftragsbearbeitung, zum Beispiel Amazon SES in Frankfurt oder Brevo.
   - Der Versand liegt hinter einer eigenen Schnittstelle und lässt sich austauschen.
   - Die Absenderdomain hängt an F-23.
-- **Blockiert:** echter Versand; spätestens Abschnitt 29
-- **Antwort:** offen
+- **Blockiert:** echter Versand ab der eigenen Domain (F-23); spätestens Abschnitt 29
+- **Antwort (teilweise, 12.12.2026):** «F-18 … soll auch gebaut werden.»
+  - **So habe ich es verstanden:** Der Versand über einen echten Dienst wird jetzt gebaut. Weil in deiner Umgebung «Aera» ein Schlüssel für Resend liegt («Resend API Key (Einrichtung)»), baue ich Resend als ersten Dienst, hinter der bestehenden Schnittstelle des Pakets `email`. Lokal und in den Tests bleibt Mailpit.
+  - **Bitte bestätigen:** ob Resend der gewünschte Dienst ist, und ob er die Anforderung aus dem Vorschlag erfüllt (Versandregion in der EU, Vertrag zur Auftragsbearbeitung). Falls «F-18» ein Schreibfehler für F-15 war, sag es mir; dann bleibt der Versand bei Mailpit.
+  - **Offen bleibt:** die Absenderdomain (F-23). Ohne geprüfte eigene Domain verschickt Resend nichts an fremde Adressen.
 
 ### F-19 Bot-Schutz
 - **Frage:** Welcher Bot-Schutz kommt bei Registrierung und Checkout zum Einsatz?
@@ -602,8 +605,15 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - TWINT und SEPA-Lastschrift im Testmodus aktiviert.
   - Die Testschlüssel kommen über den sicheren Weg dieser Umgebung, nie im Chat und nie ins Repository.
   - Die Umgebung muss `api.stripe.com` erreichen. Zurzeit weist das Netzwerk sie ab; ich habe das geprüft.
-- **Blockiert:** Abschnitte 18 bis 24 (HALT B)
-- **Antwort:** offen
+- **Blockiert:** die Prüfung im Stripe-Testmodus in den Abschnitten 18 bis 24
+- **Antwort (teilweise, 12.12.2026):** «Abschnitt 18 freigegeben, verwende Stripe-Verbindung!» HALT B ist für Abschnitt 18 aufgehoben.
+  - **Stand der Verbindung:** Die Stripe-Verbindung dieser Sitzung zeigt nur das Live-Konto «Aera.so». Den Testmodus lehnt sie ab («No account found for the provided stripe_context and livemode»). Im Live-Konto mache ich nichts.
+  - **Was du tun musst:**
+    - Über den Link aus dem Chat gibst du der Verbindung eine Sandbox von «Aera.so» frei.
+    - Den geheimen Schlüssel dieser Sandbox (`sk_test_…`) trägst du selbst in der Umgebung «patrone» ein: unter «Network secrets», Host `api.stripe.com`, Header `Authorization`, Präfix `Bearer`. Aus dieser Sitzung lässt sich das Formular dafür nicht öffnen.
+    - Für Abschnitt 19 schaltest du in der Sandbox TWINT und SEPA-Lastschrift ein.
+  - **Neue Umgebung:** Diese Sitzung läuft seit dem 12.12.2026 in der persönlichen Umgebung «patrone». Sie gehört zu diesem Repository, damit der Stripe-Schlüssel nicht in deiner Standard-Umgebung liegt, die alle deine Repositories nutzen.
+  - **Bis der Schlüssel da ist:** Ich baue alles, was ohne Stripe prüfbar ist. Die Webhooks prüfe ich mit selbst signierten Ereignissen. Die Prüfung im Testmodus hole ich nach, sobald der Schlüssel wirkt; bis dahin steht sie im Bericht als nicht gelaufen.
 
 ---
 

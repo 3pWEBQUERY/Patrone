@@ -5,10 +5,12 @@ import { loadWorkerConfig } from '@aera/config';
 import { createDatabase } from '@aera/db';
 import { QUEUE_PREFIX, createMailer } from '@aera/email';
 import { PLATFORM_TIME_ZONE } from '@aera/domain';
+import { createStripeProvider, type PaymentProvider } from '@aera/payments';
 import { createStorage } from '@aera/storage';
 import { startDataExportWorker } from './data-export.js';
 import { startEmailWorker } from './email-worker.js';
 import { startMediaWorker } from './media-worker.js';
+import { PAYMENTS_CONCURRENCY, startPaymentsWorker } from './payments.js';
 import { startPostMailWorker } from './post-mail.js';
 
 export interface RunningWorker {
@@ -22,6 +24,8 @@ export interface WorkerDeps {
   readonly logDestination: DestinationStream;
   /** Defaults to QUEUE_PREFIX, where the API writes; tests use their own. */
   readonly queuePrefix?: string;
+  /** Defaults to Stripe when STRIPE_SECRET_KEY is set; tests use a provider in memory. */
+  readonly paymentProvider?: PaymentProvider | null;
 }
 
 /** A virus scan of a large file takes a while; longer than this is a fault. */
@@ -83,28 +87,61 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     now: () => new Date(),
     prefix,
   });
+  // Without a key, events wait in the database and transfers stay scheduled.
+  const provider =
+    deps.paymentProvider !== undefined
+      ? deps.paymentProvider
+      : config.stripe === null
+        ? null
+        : createStripeProvider(config.stripe);
+  const payments =
+    provider === null
+      ? null
+      : await startPaymentsWorker({
+          connection,
+          db,
+          provider,
+          logger,
+          now: () => new Date(),
+          prefix,
+        });
   await Promise.all([
     email.waitUntilReady(),
     media.waitUntilReady(),
     postMail.worker.waitUntilReady(),
     dataExport.worker.waitUntilReady(),
+    payments?.worker.waitUntilReady(),
   ]);
   logger.info(
     {
-      queues: [email.name, media.name, postMail.worker.name, dataExport.worker.name],
+      queues: [
+        email.name,
+        media.name,
+        postMail.worker.name,
+        dataExport.worker.name,
+        ...(payments === null ? [] : [payments.worker.name]),
+      ],
       concurrency: {
         [email.name]: config.concurrency,
         [media.name]: config.mediaConcurrency,
         [postMail.worker.name]: POST_MAIL_CONCURRENCY,
         [dataExport.worker.name]: 1,
+        ...(payments === null ? {} : { [payments.worker.name]: PAYMENTS_CONCURRENCY }),
       },
+      payments: payments === null ? 'off: no STRIPE_SECRET_KEY' : 'on',
     },
     'worker started',
   );
 
   return {
     async stop() {
-      await Promise.all([email.close(), media.close(), postMail.close(), dataExport.close()]);
+      await Promise.all([
+        email.close(),
+        media.close(),
+        postMail.close(),
+        dataExport.close(),
+        payments?.close(),
+      ]);
       mailer.close();
       storage.close();
       await db.close();

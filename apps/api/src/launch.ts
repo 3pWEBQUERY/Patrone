@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ApiConfig } from '@aera/config';
 import type { Database, TenantDb } from '@aera/db';
 import {
   areaChoices,
@@ -14,15 +15,13 @@ import {
   todayIn,
   type ChecklistItem,
 } from '@aera/domain';
+import { payoutReadyOf } from './payouts.js';
 
 /**
  * The way to the page going live (PRD MB-5, MB-6, MB-8, MB-9): the facts the
  * checklist is made of, gathered for one creator, and what «Mein Bereich»
  * shows of them. The rules themselves are in @aera/domain.
  */
-
-/** Payouts can be set up from section 18 on; until then the item waits. */
-export const PAYOUT_AVAILABLE = false;
 
 const checklistItemView = z.object({
   id: z.enum(CHECKLIST_ITEMS),
@@ -75,8 +74,21 @@ export async function creatorIsMinor(db: Database, creatorId: string, now: Date)
   return ownerIsMinor(db, await db.onboarding.ownerOf(creatorId), now);
 }
 
+/**
+ * Payouts can be set up once the payment provider is configured (section
+ * 18); until then the checklist item waits («später»).
+ */
+export function payoutAvailable(config: Pick<ApiConfig, 'stripe'>): boolean {
+  return config.stripe !== null;
+}
+
 /** Everything the checklist of this creator's page is made of, right now. */
-export async function launchOf(db: Database, tenant: TenantDb, now: Date): Promise<LaunchView> {
+export async function launchOf(
+  db: Database,
+  tenant: TenantDb,
+  now: Date,
+  config: Pick<ApiConfig, 'stripe'>,
+): Promise<LaunchView> {
   const { creatorId } = tenant;
   const [creator, page, owner, consent, onboarding, tiers, products, posts, paidPosts] =
     await Promise.all([
@@ -106,6 +118,7 @@ export async function launchOf(db: Database, tenant: TenantDb, now: Date): Promi
       }),
     ]);
   const minor = await ownerIsMinor(db, owner, now);
+  const payoutReady = await payoutReadyOf(tenant, minor);
   const areas = areasOn(creator.types, areaChoices(creator.areasOn, creator.areasOff), { minor });
   const livePosts = posts.filter((post) => isLive(post, now)).length;
   const paidTiers = tiers.filter((tier) => tier.kind === 'paid').length;
@@ -115,8 +128,8 @@ export async function launchOf(db: Database, tenant: TenantDb, now: Date): Promi
     look: page.avatarId !== null || page.coverId !== null,
     areas,
     paidOffers: hasPaidOffers({ areas, paidTiers, products, paidPosts }),
-    payoutAvailable: PAYOUT_AVAILABLE,
-    payoutReady: false,
+    payoutAvailable: payoutAvailable(config),
+    payoutReady,
     livePosts,
     tierBenefits: tiers.map((tier) => tier.benefits.length),
     patreonPlanned: onboarding?.patreonMovePlanned ?? false,

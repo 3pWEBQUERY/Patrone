@@ -24,6 +24,8 @@ const platformEnv = {
   SIGNED_URL_TTL_SECONDS: '300',
   TRASH_RETENTION_DAYS: '30',
   DATA_EXPORT_KEEP_DAYS: '7',
+  NEW_CREATOR_PERIOD_DAYS: '90',
+  PAYOUT_COUNTRIES: 'CH, de,AT',
 };
 
 const storageEnv = {
@@ -453,6 +455,116 @@ describe('loadWorkerConfig', () => {
   it('cannot start without the virus scan', () => {
     expect(() => loadWorkerConfig({ ...workerEnv, CLAMAV_HOST: '', CLAMAV_PORT: '' })).toThrow(
       /CLAMAV_HOST[\s\S]*CLAMAV_PORT/,
+    );
+  });
+});
+
+describe('Stripe settings (PRD section 9, F-26)', () => {
+  const testKey = `sk_test_${'a1'.repeat(12)}`;
+  const liveKey = `sk_live_${'a1'.repeat(12)}`;
+  const signing = `whsec_${'b2'.repeat(12)}`;
+  const workerEnv = {
+    ...platformEnv,
+    ...storageEnv,
+    ...mediaEnv,
+    REDIS_URL: 'redis://127.0.0.1:6379/0',
+    SMTP_HOST: '127.0.0.1',
+    SMTP_PORT: '1025',
+    MAIL_FROM: 'Aera <hallo@aera.localhost>',
+    EMAIL_LINK_SECRET: 'cd'.repeat(32),
+    CLAMAV_HOST: '127.0.0.1',
+    CLAMAV_PORT: '3310',
+    DATABASE_URL: apiEnv.DATABASE_URL,
+  };
+  const issuesOf = (run: () => unknown): string => {
+    try {
+      run();
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      const issues = (error as ConfigError).issues.join('\n');
+      // The key itself never appears in an error.
+      expect(issues).not.toContain('a1a1');
+      return issues;
+    }
+    throw new Error('Expected a ConfigError');
+  };
+
+  it('reads the payout countries and when a creator stops being new', () => {
+    const config = loadPlatformConfig(platformEnv);
+    expect(config.payoutCountries).toEqual(['CH', 'DE', 'AT']);
+    expect(config.newCreatorPeriodDays).toBe(90);
+    expect(() => loadPlatformConfig({ ...platformEnv, PAYOUT_COUNTRIES: 'CH,Schweiz' })).toThrow(
+      /PAYOUT_COUNTRIES/,
+    );
+    expect(() => loadPlatformConfig({ ...platformEnv, PAYOUT_COUNTRIES: 'CH,ch' })).toThrow(
+      /unique/,
+    );
+  });
+
+  it('has no Stripe without a key', () => {
+    expect(loadApiConfig(apiEnv).stripe).toBeNull();
+    expect(loadApiConfig({ ...apiEnv, STRIPE_SECRET_KEY: '' }).stripe).toBeNull();
+    expect(loadWorkerConfig(workerEnv).stripe).toBeNull();
+  });
+
+  it('reads a test key with the signing secret of the event destination', () => {
+    const config = loadApiConfig({
+      ...apiEnv,
+      STRIPE_SECRET_KEY: testKey,
+      STRIPE_WEBHOOK_SECRET: signing,
+    });
+    expect(config.stripe).toEqual({ secretKey: testKey, webhookSecret: signing, livemode: false });
+    const restricted = `rk_test_${'c3'.repeat(12)}`;
+    expect(loadWorkerConfig({ ...workerEnv, STRIPE_SECRET_KEY: restricted }).stripe).toEqual({
+      secretKey: restricted,
+      webhookSecret: null,
+      livemode: false,
+    });
+  });
+
+  it('wants the API to have both or neither', () => {
+    expect(issuesOf(() => loadApiConfig({ ...apiEnv, STRIPE_SECRET_KEY: testKey }))).toContain(
+      'set both or neither',
+    );
+    expect(issuesOf(() => loadApiConfig({ ...apiEnv, STRIPE_WEBHOOK_SECRET: signing }))).toContain(
+      'set both or neither',
+    );
+    expect(
+      issuesOf(() =>
+        loadApiConfig({ ...apiEnv, STRIPE_SECRET_KEY: testKey, STRIPE_WEBHOOK_SECRET: 'secret' }),
+      ),
+    ).toContain('STRIPE_WEBHOOK_SECRET: expected a signing secret');
+  });
+
+  it('refuses anything that is not a Stripe secret or restricted key', () => {
+    expect(
+      issuesOf(() => loadWorkerConfig({ ...workerEnv, STRIPE_SECRET_KEY: 'pk_test_a1a1a1' })),
+    ).toContain('STRIPE_SECRET_KEY: expected a secret');
+  });
+
+  it('refuses a live key outside production, and in production unless allowed', () => {
+    expect(
+      issuesOf(() => loadWorkerConfig({ ...workerEnv, STRIPE_SECRET_KEY: liveKey })),
+    ).toContain('live key');
+    expect(
+      issuesOf(() =>
+        loadWorkerConfig({
+          ...workerEnv,
+          STRIPE_SECRET_KEY: liveKey,
+          STRIPE_ALLOW_LIVE: 'true',
+        }),
+      ),
+    ).toContain('live key');
+    const production = {
+      ...workerEnv,
+      NODE_ENV: 'production',
+      WEB_ORIGIN: `https://${platformEnv.PLATFORM_DOMAIN}`,
+      S3_ENDPOINT: 'https://storage.example',
+      STRIPE_SECRET_KEY: liveKey,
+    };
+    expect(issuesOf(() => loadWorkerConfig(production))).toContain('live key');
+    expect(loadWorkerConfig({ ...production, STRIPE_ALLOW_LIVE: 'true' }).stripe?.livemode).toBe(
+      true,
     );
   });
 });

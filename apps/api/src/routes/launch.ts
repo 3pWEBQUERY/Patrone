@@ -58,7 +58,7 @@ export const launchRoutes: FastifyPluginAsyncZod<LaunchRouteDeps> = async (app, 
     },
     async (request) => {
       const { tenant } = await teamOf(request, request.params.creatorId);
-      return launchOf(db, tenant, now());
+      return launchOf(db, tenant, now(), config);
     },
   );
 
@@ -76,7 +76,7 @@ export const launchRoutes: FastifyPluginAsyncZod<LaunchRouteDeps> = async (app, 
     async (request) => {
       const { tenant, userId } = await teamOf(request, request.params.creatorId);
       const at = now();
-      const launch = await launchOf(db, tenant, at);
+      const launch = await launchOf(db, tenant, at, config);
       if (launch.status === 'draft') {
         if (launch.missing.length > 0) {
           throw new ApiError(

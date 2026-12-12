@@ -15,6 +15,7 @@ import type { Redis } from 'ioredis';
 import type { ApiConfig } from '@aera/config';
 import { AccountLockedError, DbRuleViolation, TenantScopeError, type Database } from '@aera/db';
 import type { Storage } from '@aera/storage';
+import { createStripeProvider, type PaymentProvider } from '@aera/payments';
 import {
   createPlatformAccess,
   type AccessControl,
@@ -30,6 +31,7 @@ import type { DataExportJobs } from './data-export-jobs.js';
 import type { EmailOutbox } from './email-outbox.js';
 import { ApiError, TooManyAttemptsError, errorBody } from './errors.js';
 import type { MediaJobs } from './media-jobs.js';
+import type { PaymentJobs } from './payment-jobs.js';
 import type { PostMailJobs } from './post-mail-jobs.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
 import { adminRoutes } from './routes/admin.js';
@@ -45,6 +47,8 @@ import { offerRoutes } from './routes/offers.js';
 import { postRoutes } from './routes/posts.js';
 import { onboardingRoutes } from './routes/onboarding.js';
 import { pageRoutes } from './routes/page.js';
+import { payoutRoutes } from './routes/payouts.js';
+import { stripeWebhookRoutes } from './routes/stripe-webhook.js';
 import { guardianConsentRoutes } from './routes/guardian-consent.js';
 import { launchRoutes } from './routes/launch.js';
 import { studioRoutes } from './routes/studio.js';
@@ -74,6 +78,13 @@ export interface AppDeps {
   postMails: PostMailJobs;
   /** Where exports of a person's data go: the queue of the worker (tests record them). */
   exportJobs: DataExportJobs;
+  /** Where events of the payment provider go: the queue of the worker (tests record them). */
+  paymentJobs: PaymentJobs;
+  /**
+   * The payment provider; defaults to Stripe with the configured key, or none
+   * without one (tests pass the adapter pointed at a local server).
+   */
+  provider?: PaymentProvider | null;
   /** Access rules per resource type, beside those of the offers; tests add their own. */
   resolvers?: ResourceResolvers;
   /** Resources that show uploaded files, beside the products; tests add their own. */
@@ -110,6 +121,8 @@ export async function buildApp({
   mediaJobs,
   postMails,
   exportJobs,
+  paymentJobs,
+  provider = config.stripe === null ? null : createStripeProvider(config.stripe),
   resolvers = {},
   mediaHolders = [],
   now = () => new Date(),
@@ -265,6 +278,8 @@ export async function buildApp({
   await app.register(guardianConsentRoutes, { config, db, now });
   await app.register(pageRoutes, { config, db, now });
   await app.register(launchRoutes, { config, db, now });
+  await app.register(payoutRoutes, { config, db, provider, now });
+  await app.register(stripeWebhookRoutes, { db, provider, jobs: paymentJobs });
   await app.register(offerRoutes, { config, db, jobs: mediaJobs, now });
   await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
   await app.register(collectionRoutes, { config, db, now });

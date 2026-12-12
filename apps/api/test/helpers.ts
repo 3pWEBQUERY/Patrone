@@ -13,6 +13,8 @@ import type { OAuthClients } from '../src/auth/oauth.js';
 import type { DataExportJobs } from '../src/data-export-jobs.js';
 import type { EmailOutbox } from '../src/email-outbox.js';
 import type { MediaJobs } from '../src/media-jobs.js';
+import type { PaymentJobs } from '../src/payment-jobs.js';
+import type { PaymentProvider } from '@aera/payments';
 import type { PostMailJobs } from '../src/post-mail-jobs.js';
 
 /** The bucket of the API tests; nothing touches the development bucket. */
@@ -29,6 +31,7 @@ export interface TestApp {
   mediaJobs: RecordingMediaJobs;
   postMails: RecordingPostMailJobs;
   exportJobs: RecordingDataExportJobs;
+  paymentJobs: RecordingPaymentJobs;
   /** The app's Redis key prefix, unique per test app. */
   keyPrefix: string;
   close: () => Promise<void>;
@@ -98,13 +101,35 @@ export function recordingDataExportJobs(): RecordingDataExportJobs {
   };
 }
 
+/** Keeps the provider events the app would hand to the worker. */
+export interface RecordingPaymentJobs extends PaymentJobs {
+  readonly queued: string[];
+  /** Makes the next calls fail, as with Redis down. */
+  failing: boolean;
+}
+
+export function recordingPaymentJobs(): RecordingPaymentJobs {
+  const queued: string[] = [];
+  const jobs: RecordingPaymentJobs = {
+    queued,
+    failing: false,
+    queueEvent: async (eventId) => {
+      if (jobs.failing) throw new Error('queue unreachable');
+      queued.push(eventId);
+    },
+    close: async () => {},
+  };
+  return jobs;
+}
+
 /** Sign-in settings of the local .env with some values replaced. */
 export function authConfig(overrides: Partial<AuthConfig> = {}): AuthConfig {
   return { ...loadApiConfig().auth, ...overrides };
 }
 
 export function testConfig(overrides: Partial<ApiConfig> = {}): ApiConfig {
-  return { ...loadApiConfig(), logLevel: 'silent', ...overrides };
+  // Payments stay off unless a test switches them on with its own provider.
+  return { ...loadApiConfig(), logLevel: 'silent', stripe: null, ...overrides };
 }
 
 /** Builds the app against the real Postgres and Redis from docker-compose.yml. */
@@ -121,6 +146,9 @@ export async function createTestApp(
     mediaJobs?: RecordingMediaJobs;
     postMails?: RecordingPostMailJobs;
     exportJobs?: RecordingDataExportJobs;
+    paymentJobs?: RecordingPaymentJobs;
+    /** The payment provider; without one the app has none, whatever the .env says. */
+    provider?: PaymentProvider | null;
     now?: () => Date;
     limiter?: Limiter;
     oauth?: OAuthClients;
@@ -137,6 +165,7 @@ export async function createTestApp(
   const mediaJobs = options.mediaJobs ?? recordingMediaJobs();
   const postMails = options.postMails ?? recordingPostMailJobs();
   const exportJobs = options.exportJobs ?? recordingDataExportJobs();
+  const paymentJobs = options.paymentJobs ?? recordingPaymentJobs();
   // Limits count per test app, so parallel test files never share a counter.
   const keyPrefix = `aera:test:${crypto.randomUUID()}:`;
   const app = await buildApp({
@@ -149,6 +178,9 @@ export async function createTestApp(
     mediaJobs,
     postMails,
     exportJobs,
+    paymentJobs,
+    // Tests never reach Stripe itself: a provider is always passed in.
+    provider: options.provider ?? null,
     keyPrefix,
     ...(options.resolvers ? { resolvers: options.resolvers } : {}),
     ...(options.mediaHolders ? { mediaHolders: options.mediaHolders } : {}),
@@ -168,6 +200,7 @@ export async function createTestApp(
     mediaJobs,
     postMails,
     exportJobs,
+    paymentJobs,
     keyPrefix,
     close: async () => {
       await app.close();

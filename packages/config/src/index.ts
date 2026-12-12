@@ -28,6 +28,16 @@ const currencyList = z
       .refine((codes) => new Set(codes).size === codes.length, 'Currencies must be unique'),
   );
 
+const countryList = z
+  .string()
+  .transform((value) => value.split(',').map((code) => code.trim().toUpperCase()))
+  .pipe(
+    z
+      .array(z.string().regex(/^[A-Z]{2}$/, 'Use ISO 3166-1 codes such as CH'))
+      .min(1)
+      .refine((codes) => new Set(codes).size === codes.length, 'Countries must be unique'),
+  );
+
 const hostname = z
   .string()
   .min(1)
@@ -47,6 +57,10 @@ export const platformSchema = z.object({
   PLATFORM_FEE_TIPS_BPS: basisPoints,
   DUNNING_GRACE_DAYS: positiveInt,
   NEW_CREATOR_TRANSFER_DELAY_DAYS: z.coerce.number().int().min(0),
+  // F-51: days after its first payment a creator counts as new.
+  NEW_CREATOR_PERIOD_DAYS: z.coerce.number().int().min(0),
+  // Countries a payout account can be opened in (PRD section 2: CH, DE, AT).
+  PAYOUT_COUNTRIES: countryList,
   PAID_MESSAGE_DEFAULT_PRICE_MINOR: positiveInt,
   PAID_MESSAGE_DEFAULT_DEADLINE_HOURS: positiveInt,
   // PRD section 12: signed links are valid for at most 5 minutes.
@@ -89,6 +103,19 @@ export const mediaSchema = z.object({
   MEDIA_UPLOAD_LINK_TTL_SECONDS: positiveInt.max(3600),
 });
 
+/**
+ * Stripe (PRD section 9), for the API and the worker. Without a key,
+ * payouts cannot be set up yet and the checklist says so; with one, the API
+ * also needs the signing secret of the event destination. Secrets, never
+ * logged.
+ */
+export const paymentsSchema = z.object({
+  STRIPE_SECRET_KEY: optionalText,
+  STRIPE_WEBHOOK_SECRET: optionalText,
+  // Live keys are refused unless this is true, and only in production.
+  STRIPE_ALLOW_LIVE: flag.default(false),
+});
+
 /** 32 bytes as 64 hex characters; a secret, never logged. */
 const key256 = z.string().regex(/^[0-9a-f]{64}$/i, 'Expected 64 hex characters (32 bytes)');
 
@@ -126,6 +153,7 @@ export const apiSchema = platformSchema.extend({
   SPOT_CHECK_DUE_HOURS: positiveInt,
   ...storageSchema.shape,
   ...mediaSchema.shape,
+  ...paymentsSchema.shape,
 });
 
 export const cronSchema = platformSchema.extend({
@@ -160,6 +188,7 @@ export const workerSchema = platformSchema.extend({
   CLAMAV_PORT: z.coerce.number().int().min(1).max(65_535),
   // Uploads checked at the same time; pictures take memory while decoded.
   MEDIA_CONCURRENCY: positiveInt.max(16).default(2),
+  ...paymentsSchema.shape,
 });
 
 /** For `pnpm --filter @aera/storage setup`: the bucket and who may upload into it. */
@@ -184,11 +213,24 @@ export interface PlatformConfig {
   fees: { standardBps: number; proBps: number; tipsBps: number };
   dunningGraceDays: number;
   newCreatorTransferDelayDays: number;
+  /** Days after its first payment a creator counts as new (F-51). */
+  newCreatorPeriodDays: number;
+  /** Countries a payout account can be opened in (ISO 3166-1 alpha-2). */
+  payoutCountries: readonly string[];
   paidMessage: { defaultPriceMinor: number; defaultDeadlineHours: number };
   signedUrlTtlSeconds: number;
   trashRetentionDays: number;
   /** Days a data export can be downloaded before it is deleted (F-50). */
   dataExportKeepDays: number;
+}
+
+/** Stripe; null while no key is configured. */
+export interface StripeConfig {
+  /** Secret or restricted key; test mode unless live is allowed in production. */
+  secretKey: string;
+  /** Signing secret of the event destination; the API needs it, others do not. */
+  webhookSecret: string | null;
+  livemode: boolean;
 }
 
 export interface StorageConfig {
@@ -254,6 +296,7 @@ export interface ApiConfig extends PlatformConfig {
   /** Checks the links in e-mails that end them (EMAIL_LINK_SECRET). */
   emailLinkKey: Buffer;
   moderation: ModerationConfig;
+  stripe: StripeConfig | null;
 }
 
 /** Deadlines and sizes of the moderation (F-49); configuration, not code. */
@@ -302,6 +345,7 @@ export interface WorkerConfig extends PlatformConfig {
   media: MediaConfig;
   clamav: { host: string; port: number };
   mediaConcurrency: number;
+  stripe: StripeConfig | null;
 }
 
 export interface StorageSetupConfig {
@@ -350,6 +394,8 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
     },
     dunningGraceDays: env.DUNNING_GRACE_DAYS,
     newCreatorTransferDelayDays: env.NEW_CREATOR_TRANSFER_DELAY_DAYS,
+    newCreatorPeriodDays: env.NEW_CREATOR_PERIOD_DAYS,
+    payoutCountries: Object.freeze([...env.PAYOUT_COUNTRIES]),
     paidMessage: {
       defaultPriceMinor: env.PAID_MESSAGE_DEFAULT_PRICE_MINOR,
       defaultDeadlineHours: env.PAID_MESSAGE_DEFAULT_DEADLINE_HOURS,
@@ -381,6 +427,47 @@ function mediaConfig(env: z.output<typeof mediaSchema>): MediaConfig {
     fileMaxBytes: env.MEDIA_FILE_MAX_BYTES,
     uploadLinkTtlSeconds: env.MEDIA_UPLOAD_LINK_TTL_SECONDS,
   };
+}
+
+const STRIPE_KEY = /^(sk|rk)_(test|live)_[A-Za-z0-9]+$/;
+
+/**
+ * The Stripe settings. Aera is built against test mode (CLAUDE.md): a live
+ * key is refused unless STRIPE_ALLOW_LIVE is true, and never outside
+ * production. The key is never echoed in an error.
+ */
+function stripeConfig(
+  env: z.output<typeof paymentsSchema> & { NODE_ENV: PlatformEnv['NODE_ENV'] },
+  { needsWebhookSecret }: { needsWebhookSecret: boolean },
+  issues: string[],
+): StripeConfig | null {
+  const key = env.STRIPE_SECRET_KEY;
+  const secret = env.STRIPE_WEBHOOK_SECRET;
+  if (key === undefined) {
+    if (needsWebhookSecret && secret !== undefined) {
+      issues.push('STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET: set both or neither');
+    }
+    return null;
+  }
+  const match = STRIPE_KEY.exec(key);
+  if (match === null) {
+    issues.push('STRIPE_SECRET_KEY: expected a secret (sk_) or restricted (rk_) key');
+    return null;
+  }
+  const livemode = match[2] === 'live';
+  if (livemode && !(env.NODE_ENV === 'production' && env.STRIPE_ALLOW_LIVE)) {
+    issues.push(
+      'STRIPE_SECRET_KEY: a live key needs NODE_ENV=production and STRIPE_ALLOW_LIVE=true',
+    );
+  }
+  if (needsWebhookSecret) {
+    if (secret === undefined) {
+      issues.push('STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET: set both or neither');
+    } else if (!secret.startsWith('whsec_')) {
+      issues.push('STRIPE_WEBHOOK_SECRET: expected a signing secret (whsec_)');
+    }
+  }
+  return { secretKey: key, webhookSecret: needsWebhookSecret ? (secret ?? null) : null, livemode };
 }
 
 /** Reads the settings every service shares (web, api, worker, cron). */
@@ -447,6 +534,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
   const parsed = parse(apiSchema, env);
   const issues = webOriginIssues(parsed);
   const oauth = oauthConfig(parsed, issues);
+  const stripe = stripeConfig(parsed, { needsWebhookSecret: true }, issues);
   if (issues.length > 0) throw new ConfigError(issues);
   return {
     ...toPlatformConfig(parsed),
@@ -478,6 +566,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
       spotCheckDays: parsed.SPOT_CHECK_DAYS,
       spotCheckDueHours: parsed.SPOT_CHECK_DUE_HOURS,
     },
+    stripe,
   };
 }
 
@@ -501,9 +590,12 @@ export function loadCronConfig(env: Env = process.env): CronConfig {
 /** Reads the settings of the worker (e-mail and other background jobs). */
 export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
   const parsed = parse(workerSchema, env);
+  const issues: string[] = [];
   if ((parsed.SMTP_USER === undefined) !== (parsed.SMTP_PASSWORD === undefined)) {
-    throw new ConfigError(['SMTP_USER, SMTP_PASSWORD: set both or neither']);
+    issues.push('SMTP_USER, SMTP_PASSWORD: set both or neither');
   }
+  const stripe = stripeConfig(parsed, { needsWebhookSecret: false }, issues);
+  if (issues.length > 0) throw new ConfigError(issues);
   return {
     ...toPlatformConfig(parsed),
     logLevel: parsed.LOG_LEVEL,
@@ -523,6 +615,7 @@ export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
     media: mediaConfig(parsed),
     clamav: { host: parsed.CLAMAV_HOST, port: parsed.CLAMAV_PORT },
     mediaConcurrency: parsed.MEDIA_CONCURRENCY,
+    stripe,
   };
 }
 

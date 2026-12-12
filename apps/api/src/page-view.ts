@@ -312,7 +312,7 @@ export async function editorOf(
         _count: { select: { posts: { where: { post: { deletedAt: null } } } } },
       },
     }),
-    launchOf(db, tenant, now),
+    launchOf(db, tenant, now, config),
   ]);
   const { creator } = page;
   const rank = (code: string) => {
