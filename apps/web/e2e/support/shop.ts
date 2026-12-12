@@ -33,7 +33,7 @@ export interface ShopScene {
 }
 
 /** Sets up the payout as the creator would at Stripe, through its stand-in. */
-async function setUpPayout(page: Page, creator: Creator): Promise<void> {
+export async function setUpPayout(page: Page, creator: Creator): Promise<void> {
   const base = `/v1/creators/${creator.creatorId}/payouts`;
   const link = await page.request.post(`${base}/link`, {
     headers: headersOf(creator),

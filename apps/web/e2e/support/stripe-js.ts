@@ -8,6 +8,10 @@ import type { BrowserContext, Page } from '@playwright/test';
  * (apps/api/test/e2e-stripe.ts), which completes the session and sends the
  * webhook. Like Stripe it calls onComplete for a card and sends the browser
  * to the return URL for TWINT.
+ *
+ * For memberships (section 20) it also reads a payment intent and runs its
+ * 3-D Secure step (retrievePaymentIntent, handleNextAction) through the
+ * stand-in's billing part.
  */
 
 const STRIPE = 'http://127.0.0.1:4466';
@@ -17,18 +21,47 @@ export const PAY_WITH = {
   card: 'Mit Karte bezahlen (Test)',
   twint: 'Mit TWINT bezahlen (Test)',
   later: 'Per Lastschrift bezahlen (Test)',
+  /** A card that asks for 3-D Secure on each later payment (Stripe's 4000 0027 6000 3184). */
+  secureCard: 'Mit Karte mit 3-D Secure bezahlen (Test)',
 } as const;
 
-function script(): string {
+/** What the stand-in's 3-D Secure step does: the bank confirms or refuses. */
+export type BankAnswer = 'pass' | 'fail';
+
+function script(bank: BankAnswer): string {
   return `(() => {
   const standIn = ${JSON.stringify(STRIPE)};
   const ways = ${JSON.stringify(PAY_WITH)};
+  const bank = ${JSON.stringify(bank)};
+  async function asked(response) {
+    const body = await response.json();
+    return response.ok ? body : { error: body.error };
+  }
   function Stripe(key) {
     if (typeof key !== 'string' || !key.startsWith('pk_test_')) {
       throw new Error('The Stripe.js stand-in takes test keys only');
     }
     return {
       _registerWrapper() {},
+      async retrievePaymentIntent(clientSecret) {
+        return asked(
+          await fetch(standIn + '/e2e/billing/intent?secret=' + encodeURIComponent(clientSecret)),
+        );
+      },
+      async handleNextAction({ clientSecret }) {
+        const answer = await asked(
+          await fetch(standIn + '/e2e/billing/intent/confirm', {
+            method: 'POST',
+            headers: { 'content-type': 'text/plain' },
+            body: JSON.stringify({ clientSecret, pass: bank === 'pass' }),
+          }),
+        );
+        if (answer.error) return answer;
+        if (answer.paymentIntent.status !== 'succeeded') {
+          return { error: { type: 'card_error', code: 'payment_intent_authentication_failure' } };
+        }
+        return answer;
+      },
       async createEmbeddedCheckoutPage({ clientSecret, onComplete }) {
         let root = null;
         async function pay(method, outcome, buttons, problem) {
@@ -64,6 +97,7 @@ function script(): string {
               ['card', 'paid', ways.card],
               ['twint', 'paid', ways.twint],
               ['card', 'pending', ways.later],
+              ['card', 'authenticate', ways.secureCard],
             ].map(([method, outcome, label]) => {
               const button = document.createElement('button');
               button.type = 'button';
@@ -96,12 +130,18 @@ export interface StripeJs {
   loads(): number;
 }
 
-/** Serves the stand-in wherever a page of `scope` loads Stripe.js. */
-export async function useStripeStandIn(scope: BrowserContext | Page): Promise<StripeJs> {
+/**
+ * Serves the stand-in wherever a page of `scope` loads Stripe.js; `bank`
+ * is what its 3-D Secure step answers.
+ */
+export async function useStripeStandIn(
+  scope: BrowserContext | Page,
+  bank: BankAnswer = 'pass',
+): Promise<StripeJs> {
   let loads = 0;
   await scope.route('https://js.stripe.com/**', async (route) => {
     loads += 1;
-    await route.fulfill({ contentType: 'text/javascript', body: script() });
+    await route.fulfill({ contentType: 'text/javascript', body: script(bank) });
   });
   return { loads: () => loads };
 }

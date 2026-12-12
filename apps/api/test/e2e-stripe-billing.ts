@@ -1,0 +1,1544 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { addMonths } from '@aera/domain';
+import {
+  entries,
+  expandsOf,
+  id,
+  invalid,
+  json,
+  missing,
+  nestedForm,
+  part,
+  readBody,
+  seconds,
+  stringsOf,
+  stripeError,
+  testFee,
+  text,
+  type Call,
+  type Field,
+  type Outbox,
+  type Reply,
+} from './e2e-stripe-kit.js';
+
+/**
+ * Stripe Billing in the local stand-in (BAUPLAN section 20): customers,
+ * prices, subscriptions with flexible billing, invoices and their payment
+ * intents, TWINT mandates, coupons, and subscription schedules with phases
+ * and pause schedules. It answers the calls the adapter in
+ * packages/payments/src/stripe-memberships.ts makes, in Stripe's shapes,
+ * and sends the thin events Stripe sends (v1.invoice.*,
+ * v1.customer.subscription.*).
+ *
+ * Time: each customer has its own clock, as Stripe's test clocks belong to
+ * customers. A test moves it forward (/e2e/billing/clock); what falls due
+ * on the way happens in order: a pause begins, a paused membership resumes
+ * with a paid invoice, a period renews (with the next phase's price), a
+ * cancellation takes effect.
+ *
+ * Payments: a card pays at once; a card marked «authenticate» asks for
+ * 3-D Secure on every payment outside the checkout, as Stripe's test card
+ * 4000 0027 6000 3184 does. The stand-in's Stripe.js confirms such a
+ * payment through /e2e/billing/intent/confirm. TWINT pays with its mandate
+ * while the mandate is active.
+ *
+ * Simplifications, named: no taxes, no customer balance (a credit larger
+ * than a change's charge is dropped), and a proration is computed on whole
+ * seconds of the current period.
+ */
+
+export type Method = 'card' | 'twint';
+type Interval = 'month' | 'year';
+
+interface Customer {
+  readonly id: string;
+  readonly email: string;
+  readonly created: number;
+  readonly metadata: Record<string, string>;
+  readonly locales: readonly string[];
+  /** Seconds this customer's clock runs ahead of real time. */
+  ahead: number;
+}
+
+interface Price {
+  readonly id: string;
+  readonly product: string;
+  readonly currency: string;
+  readonly amount: number;
+  readonly interval: Interval;
+  readonly metadata: Record<string, string>;
+  readonly created: number;
+}
+
+interface PaymentMethod {
+  readonly id: string;
+  readonly customer: string;
+  readonly type: Method;
+  readonly mandate: string | null;
+  /** Asks for 3-D Secure on every payment outside the checkout. */
+  readonly authenticate: boolean;
+}
+
+interface Mandate {
+  readonly id: string;
+  readonly paymentMethod: string;
+  status: 'active' | 'inactive';
+}
+
+interface Charge {
+  readonly id: string;
+  readonly created: number;
+  readonly fee: number;
+  readonly paymentMethod: string;
+  readonly type: Method;
+  readonly mandate: string | null;
+}
+
+type IntentStatus = 'requires_payment_method' | 'requires_action' | 'succeeded' | 'canceled';
+
+interface Intent {
+  readonly id: string;
+  readonly clientSecret: string;
+  readonly amount: number;
+  readonly currency: string;
+  readonly customer: string;
+  readonly paymentMethod: string | null;
+  readonly invoice: string;
+  readonly created: number;
+  status: IntentStatus;
+  charge: Charge | null;
+}
+
+interface Line {
+  readonly amount: number;
+  readonly start: number;
+  readonly end: number;
+  readonly price: string;
+  readonly proration: boolean;
+}
+
+/** What paying the invoice does to its subscription. */
+type Purpose =
+  | { readonly kind: 'start' }
+  | { readonly kind: 'cycle' }
+  | { readonly kind: 'resume'; readonly start: number; readonly end: number }
+  | {
+      readonly kind: 'change';
+      readonly price: string;
+      readonly start: number;
+      readonly end: number;
+    };
+
+interface Invoice {
+  readonly id: string;
+  readonly subscription: string;
+  readonly customer: string;
+  readonly metadata: Record<string, string>;
+  readonly currency: string;
+  readonly billingReason: string;
+  readonly number: string;
+  readonly lines: readonly Line[];
+  readonly discount: number;
+  readonly created: number;
+  readonly purpose: Purpose;
+  readonly intents: string[];
+  status: 'open' | 'paid' | 'void';
+}
+
+interface Discount {
+  readonly id: string;
+  readonly coupon: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+type SubscriptionStatus =
+  'incomplete' | 'incomplete_expired' | 'active' | 'past_due' | 'paused' | 'canceled';
+
+interface Subscription {
+  readonly id: string;
+  readonly customer: string;
+  readonly metadata: Record<string, string>;
+  readonly itemId: string;
+  readonly created: number;
+  status: SubscriptionStatus;
+  price: string;
+  periodStart: number;
+  periodEnd: number;
+  cancelAt: number | null;
+  endedAt: number | null;
+  paymentMethod: string | null;
+  pending: { price: string; expiresAt: number; invoice: string } | null;
+  discount: Discount | null;
+  latestInvoice: string | null;
+  schedule: string | null;
+}
+
+type ActionStatus = 'scheduled' | 'pending' | 'succeeded';
+
+interface Pause {
+  readonly key: string;
+  readonly pauseAt: number;
+  pauseStatus: ActionStatus;
+  resumeAt: number;
+  resumeStatus: ActionStatus;
+}
+
+interface Phase {
+  readonly start: number;
+  readonly end: number;
+  readonly price: string;
+  readonly discounts: readonly { coupon: string | null; discount: string | null }[];
+}
+
+interface Schedule {
+  readonly id: string;
+  readonly subscription: string;
+  readonly customer: string;
+  readonly created: number;
+  status: 'active' | 'released' | 'canceled' | 'completed';
+  endBehavior: string;
+  phases: Phase[];
+  pause: Pause | null;
+}
+
+interface Coupon {
+  readonly id: string;
+  readonly percentOff: number;
+  readonly months: number;
+  readonly created: number;
+}
+
+const realNow = () => seconds(new Date());
+
+const intervalOf = (value: string | undefined): Interval | null =>
+  value === 'month' || value === 'year' ? value : null;
+
+/** The end of a period of `interval` that starts at `start`. */
+function endOf(start: number, interval: Interval, count = 1): number {
+  const months = interval === 'year' ? 12 * count : count;
+  return seconds(addMonths(new Date(start * 1000), months));
+}
+
+export function createBilling(outbox: Outbox) {
+  const customers = new Map<string, Customer>();
+  const prices = new Map<string, Price>();
+  const methods = new Map<string, PaymentMethod>();
+  const mandates = new Map<string, Mandate>();
+  const intents = new Map<string, Intent>();
+  const invoices = new Map<string, Invoice>();
+  const subscriptions = new Map<string, Subscription>();
+  const schedules = new Map<string, Schedule>();
+  const coupons = new Map<string, Coupon>();
+  let invoiceCount = 0;
+
+  /** The time on a customer's clock. */
+  const nowOf = (customerId: string) => realNow() + (customers.get(customerId)?.ahead ?? 0);
+
+  function priceOf(priceId: string): Price {
+    const price = prices.get(priceId);
+    if (price === undefined) throw new Error(`The stand-in has no price ${priceId}`);
+    return price;
+  }
+
+  function event(type: string, objectId: string, objectType: string): void {
+    outbox.queue(type, { id: objectId, type: objectType });
+  }
+
+  const subscriptionEvent = (subscription: Subscription, what: string) =>
+    event(`v1.customer.subscription.${what}`, subscription.id, 'subscription');
+
+  function invoiceEvent(invoice: Invoice): void {
+    const intent = lastIntent(invoice);
+    const what =
+      invoice.status === 'paid'
+        ? 'paid'
+        : invoice.status === 'void'
+          ? 'voided'
+          : intent?.status === 'requires_action'
+            ? 'payment_action_required'
+            : 'payment_failed';
+    event(`v1.invoice.${what}`, invoice.id, 'invoice');
+  }
+
+  function lastIntent(invoice: Invoice): Intent | undefined {
+    const last = invoice.intents.at(-1);
+    return last === undefined ? undefined : intents.get(last);
+  }
+
+  const totalOf = (invoice: Invoice) =>
+    invoice.lines.reduce((sum, line) => sum + line.amount, 0) - invoice.discount;
+
+  function activeSchedule(subscription: Subscription): Schedule | null {
+    const schedule = subscription.schedule === null ? null : schedules.get(subscription.schedule);
+    return schedule?.status === 'active' ? schedule : null;
+  }
+
+  function discountOn(subscription: Subscription, amount: number, at: number): number {
+    const discount = subscription.discount;
+    if (discount === null || discount.end <= at) return 0;
+    const coupon = coupons.get(discount.coupon);
+    return coupon === undefined ? 0 : Math.round((amount * coupon.percentOff) / 100);
+  }
+
+  // ── Invoices and their payments ─────────────────────────────────────
+
+  function bill(
+    subscription: Subscription,
+    lines: readonly Line[],
+    billingReason: string,
+    purpose: Purpose,
+    discount = 0,
+  ): Invoice {
+    invoiceCount += 1;
+    const invoice: Invoice = {
+      id: id('in'),
+      subscription: subscription.id,
+      customer: subscription.customer,
+      metadata: subscription.metadata,
+      currency: priceOf(subscription.price).currency,
+      billingReason,
+      number: `E2E-${String(invoiceCount).padStart(4, '0')}`,
+      lines,
+      discount,
+      created: nowOf(subscription.customer),
+      purpose,
+      intents: [],
+      status: 'open',
+    };
+    invoices.set(invoice.id, invoice);
+    subscription.latestInvoice = invoice.id;
+    return invoice;
+  }
+
+  function succeed(intent: Intent, method: PaymentMethod): void {
+    intent.status = 'succeeded';
+    intent.charge = {
+      id: id('ch'),
+      created: nowOf(intent.customer),
+      fee: testFee(intent.amount),
+      paymentMethod: method.id,
+      type: method.type,
+      mandate: method.mandate,
+    };
+  }
+
+  /**
+   * Collects an invoice from a payment method. In the checkout the fan is
+   * there: a card that asks for 3-D Secure has had it.
+   */
+  function collect(invoice: Invoice, methodId: string | null, inCheckout = false): void {
+    const amount = totalOf(invoice);
+    if (amount <= 0) {
+      invoice.status = 'paid';
+      settled(invoice);
+      return;
+    }
+    const intentId = id('pi');
+    const intent: Intent = {
+      id: intentId,
+      clientSecret: `${intentId}_secret_${id('s').slice(-12)}`,
+      amount,
+      currency: invoice.currency,
+      customer: invoice.customer,
+      paymentMethod: methodId,
+      invoice: invoice.id,
+      created: nowOf(invoice.customer),
+      status: 'requires_payment_method',
+      charge: null,
+    };
+    intents.set(intent.id, intent);
+    invoice.intents.push(intent.id);
+    const method = methodId === null ? undefined : methods.get(methodId);
+    if (method === undefined || method.customer !== invoice.customer) return;
+    if (method.mandate !== null && mandates.get(method.mandate)?.status !== 'active') return;
+    if (method.authenticate && !inCheckout) {
+      intent.status = 'requires_action';
+      return;
+    }
+    succeed(intent, method);
+    invoice.status = 'paid';
+    settled(invoice);
+  }
+
+  /** What a paid invoice does to its subscription. */
+  function settled(invoice: Invoice): void {
+    const subscription = subscriptions.get(invoice.subscription);
+    if (subscription === undefined) return;
+    const { purpose } = invoice;
+    switch (purpose.kind) {
+      case 'start':
+      case 'cycle':
+        if (subscription.status === 'incomplete' || subscription.status === 'past_due') {
+          subscription.status = 'active';
+        }
+        return;
+      case 'resume': {
+        const pause = activeSchedule(subscription)?.pause ?? null;
+        subscription.status = 'active';
+        subscription.periodStart = purpose.start;
+        subscription.periodEnd = purpose.end;
+        if (pause !== null) {
+          pause.resumeAt = purpose.start;
+          pause.resumeStatus = 'succeeded';
+        }
+        subscriptionEvent(subscription, 'resumed');
+        tidySchedule(subscription, purpose.start);
+        return;
+      }
+      case 'change': {
+        // The same rhythm keeps the period; a new rhythm starts a new one.
+        subscription.price = purpose.price;
+        subscription.periodStart = purpose.start;
+        subscription.periodEnd = purpose.end;
+        subscription.pending = null;
+        subscriptionEvent(subscription, 'updated');
+        return;
+      }
+    }
+  }
+
+  /** A schedule ends once its phases are over and its pause has resumed. */
+  function tidySchedule(subscription: Subscription, at: number): void {
+    const schedule = activeSchedule(subscription);
+    if (schedule === null) return;
+    const phasesOver = schedule.phases.every((phase) => phase.end <= at);
+    const pauseOver = schedule.pause === null || schedule.pause.resumeStatus === 'succeeded';
+    if (phasesOver && pauseOver) {
+      schedule.status = schedule.endBehavior === 'release' ? 'released' : 'completed';
+      subscription.schedule = null;
+    }
+  }
+
+  // ── Time passing ────────────────────────────────────────────────────
+
+  function startPause(subscription: Subscription, pause: Pause): void {
+    subscription.status = 'paused';
+    pause.pauseStatus = 'succeeded';
+    subscriptionEvent(subscription, 'paused');
+  }
+
+  function resume(subscription: Subscription, at: number): void {
+    const price = priceOf(subscription.price);
+    const end = endOf(at, price.interval);
+    const invoice = bill(
+      subscription,
+      [{ amount: price.amount, start: at, end, price: price.id, proration: false }],
+      'subscription_cycle',
+      { kind: 'resume', start: at, end },
+      discountOn(subscription, price.amount, at),
+    );
+    const pause = activeSchedule(subscription)?.pause ?? null;
+    if (pause !== null) pause.resumeStatus = 'pending';
+    collect(invoice, subscription.paymentMethod);
+    invoiceEvent(invoice);
+  }
+
+  function renew(subscription: Subscription, at: number): void {
+    const schedule = activeSchedule(subscription);
+    const phase = schedule?.phases.find((entry) => entry.start === at);
+    const price = priceOf(phase?.price ?? subscription.price);
+    const end = endOf(at, price.interval);
+    if (subscription.discount !== null && subscription.discount.end <= at) {
+      subscription.discount = null;
+    }
+    subscription.price = price.id;
+    subscription.periodStart = at;
+    subscription.periodEnd = end;
+    const invoice = bill(
+      subscription,
+      [{ amount: price.amount, start: at, end, price: price.id, proration: false }],
+      'subscription_cycle',
+      { kind: 'cycle' },
+      discountOn(subscription, price.amount, at),
+    );
+    collect(invoice, subscription.paymentMethod);
+    if (invoice.status !== 'paid') subscription.status = 'past_due';
+    invoiceEvent(invoice);
+    subscriptionEvent(subscription, 'updated');
+    tidySchedule(subscription, at);
+  }
+
+  function end(subscription: Subscription, at: number): void {
+    subscription.status = 'canceled';
+    subscription.endedAt = at;
+    subscription.pending = null;
+    const schedule = activeSchedule(subscription);
+    if (schedule !== null) schedule.status = 'canceled';
+    subscriptionEvent(subscription, 'deleted');
+  }
+
+  interface Due {
+    readonly at: number;
+    readonly rank: number;
+    readonly run: () => void;
+  }
+
+  function nextDue(customerId: string, now: number): Due | null {
+    const due: Due[] = [];
+    for (const subscription of subscriptions.values()) {
+      if (subscription.customer !== customerId) continue;
+      const pause = activeSchedule(subscription)?.pause ?? null;
+      if (subscription.status === 'active' || subscription.status === 'past_due') {
+        const { cancelAt, periodEnd } = subscription;
+        if (cancelAt !== null && cancelAt <= now) {
+          due.push({ at: cancelAt, rank: 0, run: () => end(subscription, cancelAt) });
+        }
+        if (pause?.pauseStatus === 'scheduled' && pause.pauseAt <= now) {
+          due.push({ at: pause.pauseAt, rank: 1, run: () => startPause(subscription, pause) });
+        }
+        if (periodEnd <= now) {
+          due.push({ at: periodEnd, rank: 2, run: () => renew(subscription, periodEnd) });
+        }
+      }
+      if (
+        subscription.status === 'paused' &&
+        pause?.resumeStatus === 'scheduled' &&
+        pause.resumeAt <= now
+      ) {
+        due.push({ at: pause.resumeAt, rank: 1, run: () => resume(subscription, pause.resumeAt) });
+      }
+      const pending = subscription.pending;
+      if (pending !== null && pending.expiresAt <= now) {
+        due.push({
+          at: pending.expiresAt,
+          rank: 3,
+          run: () => {
+            subscription.pending = null;
+            subscriptionEvent(subscription, 'updated');
+          },
+        });
+      }
+    }
+    due.sort((a, b) => a.at - b.at || a.rank - b.rank);
+    return due[0] ?? null;
+  }
+
+  /** Moves a customer's clock to `to` and lets what falls due on the way happen. */
+  function advance(customer: Customer, to: number): void {
+    if (to > nowOf(customer.id)) customer.ahead = to - realNow();
+    for (let round = 0; round < 100; round += 1) {
+      const due = nextDue(customer.id, nowOf(customer.id));
+      if (due === null) return;
+      due.run();
+    }
+    throw new Error('The clock does not settle');
+  }
+
+  // ── Shapes ──────────────────────────────────────────────────────────
+
+  function priceJson(price: Price): Record<string, unknown> {
+    return {
+      id: price.id,
+      object: 'price',
+      active: true,
+      currency: price.currency,
+      unit_amount: price.amount,
+      recurring: { interval: price.interval, interval_count: 1, usage_type: 'licensed' },
+      type: 'recurring',
+      tax_behavior: 'inclusive',
+      product: price.product,
+      metadata: price.metadata,
+      created: price.created,
+      livemode: false,
+    };
+  }
+
+  function scheduleJson(schedule: Schedule): Record<string, unknown> {
+    const now = nowOf(schedule.customer);
+    const current =
+      schedule.status === 'active'
+        ? schedule.phases.find((phase) => phase.start <= now && now < phase.end)
+        : undefined;
+    const pause = schedule.pause;
+    return {
+      id: schedule.id,
+      object: 'subscription_schedule',
+      status: schedule.status,
+      subscription: schedule.subscription,
+      customer: schedule.customer,
+      created: schedule.created,
+      end_behavior: schedule.endBehavior,
+      livemode: false,
+      current_phase:
+        current === undefined ? null : { start_date: current.start, end_date: current.end },
+      phases: schedule.phases.map((phase) => ({
+        start_date: phase.start,
+        end_date: phase.end,
+        items: [{ price: phase.price, quantity: 1 }],
+        discounts: phase.discounts.map((discount) => ({ ...discount, promotion_code: null })),
+        proration_behavior: 'create_prorations',
+      })),
+      pause_schedules:
+        pause === null
+          ? []
+          : [
+              {
+                key: pause.key,
+                pause: {
+                  pause_at: pause.pauseAt,
+                  settings: null,
+                  status: { type: pause.pauseStatus },
+                },
+                resume: {
+                  resume_at: pause.resumeAt,
+                  settings: {
+                    billing_cycle_anchor: 'resume_at',
+                    payment_behavior: 'resume_on_payment_success',
+                  },
+                  status: { type: pause.resumeStatus },
+                },
+              },
+            ],
+    };
+  }
+
+  function discountJson(discount: Discount, subscription: Subscription): Record<string, unknown> {
+    return {
+      id: discount.id,
+      object: 'discount',
+      source: { type: 'coupon', coupon: discount.coupon },
+      start: discount.start,
+      end: discount.end,
+      subscription: subscription.id,
+      customer: subscription.customer,
+    };
+  }
+
+  function subscriptionJson(
+    subscription: Subscription,
+    expand: ReadonlySet<string>,
+  ): Record<string, unknown> {
+    const schedule = subscription.schedule === null ? null : schedules.get(subscription.schedule);
+    const pending = subscription.pending;
+    return {
+      id: subscription.id,
+      object: 'subscription',
+      status: subscription.status,
+      customer: subscription.customer,
+      metadata: subscription.metadata,
+      currency: priceOf(subscription.price).currency,
+      created: subscription.created,
+      livemode: false,
+      billing_mode: { type: 'flexible' },
+      items: {
+        object: 'list',
+        data: [
+          {
+            id: subscription.itemId,
+            object: 'subscription_item',
+            quantity: 1,
+            current_period_start: subscription.periodStart,
+            current_period_end: subscription.periodEnd,
+            price: priceJson(priceOf(subscription.price)),
+          },
+        ],
+        has_more: false,
+        url: `/v1/subscription_items?subscription=${subscription.id}`,
+      },
+      cancel_at: subscription.cancelAt,
+      cancel_at_period_end: false,
+      ended_at: subscription.endedAt,
+      default_payment_method: subscription.paymentMethod,
+      pending_update:
+        pending === null
+          ? null
+          : {
+              expires_at: pending.expiresAt,
+              billing_cycle_anchor: null,
+              trial_end: null,
+              trial_from_plan: null,
+              subscription_items: [
+                {
+                  id: subscription.itemId,
+                  object: 'subscription_item',
+                  quantity: 1,
+                  price: priceJson(priceOf(pending.price)),
+                },
+              ],
+            },
+      discounts:
+        subscription.discount === null
+          ? []
+          : [
+              expand.has('discounts')
+                ? discountJson(subscription.discount, subscription)
+                : subscription.discount.id,
+            ],
+      latest_invoice: subscription.latestInvoice,
+      schedule:
+        schedule === undefined || schedule === null
+          ? null
+          : expand.has('schedule')
+            ? scheduleJson(schedule)
+            : schedule.id,
+    };
+  }
+
+  function chargeJson(intent: Intent, charge: Charge): Record<string, unknown> {
+    return {
+      id: charge.id,
+      object: 'charge',
+      amount: intent.amount,
+      currency: intent.currency,
+      created: charge.created,
+      status: 'succeeded',
+      paid: true,
+      payment_intent: intent.id,
+      payment_method: charge.paymentMethod,
+      payment_method_details:
+        charge.type === 'twint'
+          ? { type: 'twint', twint: charge.mandate === null ? {} : { mandate: charge.mandate } }
+          : { type: 'card', card: { brand: 'visa', last4: '4242' } },
+      balance_transaction: {
+        id: id('txn'),
+        object: 'balance_transaction',
+        amount: intent.amount,
+        currency: intent.currency,
+        exchange_rate: null,
+        fee: charge.fee,
+        net: intent.amount - charge.fee,
+      },
+    };
+  }
+
+  function intentJson(intent: Intent, expand: ReadonlySet<string>): Record<string, unknown> {
+    const charge = intent.charge;
+    return {
+      id: intent.id,
+      object: 'payment_intent',
+      amount: intent.amount,
+      currency: intent.currency,
+      status: intent.status,
+      client_secret: intent.clientSecret,
+      customer: intent.customer,
+      payment_method: intent.paymentMethod,
+      created: intent.created,
+      livemode: false,
+      next_action:
+        intent.status === 'requires_action' ? { type: 'use_stripe_sdk', use_stripe_sdk: {} } : null,
+      latest_charge:
+        charge === null
+          ? null
+          : expand.has('latest_charge.balance_transaction') || expand.has('latest_charge')
+            ? chargeJson(intent, charge)
+            : charge.id,
+    };
+  }
+
+  function invoiceJson(invoice: Invoice, expand: ReadonlySet<string>): Record<string, unknown> {
+    const total = totalOf(invoice);
+    const latest = lastIntent(invoice);
+    const subscription = subscriptions.get(invoice.subscription);
+    return {
+      id: invoice.id,
+      object: 'invoice',
+      status: invoice.status,
+      billing_reason: invoice.billingReason,
+      number: invoice.number,
+      currency: invoice.currency,
+      customer: invoice.customer,
+      created: invoice.created,
+      livemode: false,
+      subtotal: total + invoice.discount,
+      total,
+      amount_due: total,
+      amount_paid: invoice.status === 'paid' ? total : 0,
+      amount_remaining: invoice.status === 'open' ? total : 0,
+      total_taxes: [],
+      parent: {
+        type: 'subscription_details',
+        quote_details: null,
+        subscription_details: { subscription: invoice.subscription, metadata: invoice.metadata },
+      },
+      lines: {
+        object: 'list',
+        data: invoice.lines.map((line, index) => ({
+          id: `il_${invoice.id}_${String(index)}`,
+          object: 'line_item',
+          amount: line.amount,
+          currency: invoice.currency,
+          period: { start: line.start, end: line.end },
+          parent: {
+            type: 'subscription_item_details',
+            subscription_item_details: {
+              proration: line.proration,
+              subscription: invoice.subscription,
+              subscription_item: subscription?.itemId ?? null,
+            },
+          },
+          pricing: {
+            type: 'price_details',
+            price_details: { price: line.price, product: priceOf(line.price).product },
+          },
+        })),
+        has_more: false,
+        url: `/v1/invoices/${invoice.id}/lines`,
+      },
+      ...(expand.has('confirmation_secret')
+        ? {
+            confirmation_secret:
+              invoice.status === 'open' && latest !== undefined
+                ? { client_secret: latest.clientSecret, type: 'payment_intent' }
+                : null,
+          }
+        : {}),
+      ...(expand.has('payments')
+        ? {
+            payments: {
+              object: 'list',
+              data: invoice.intents.flatMap((intentId) => {
+                const intent = intents.get(intentId);
+                if (intent === undefined) return [];
+                return [
+                  {
+                    id: `inpay_${intent.id}`,
+                    object: 'invoice_payment',
+                    status:
+                      intent.status === 'succeeded'
+                        ? 'paid'
+                        : intent.status === 'canceled'
+                          ? 'canceled'
+                          : 'open',
+                    payment: { type: 'payment_intent', payment_intent: intent.id },
+                  },
+                ];
+              }),
+              has_more: false,
+              url: '/v1/invoice_payments',
+            },
+          }
+        : {}),
+    };
+  }
+
+  // ── Making things ───────────────────────────────────────────────────
+
+  function newMethod(customer: string, type: Method, authenticate: boolean): PaymentMethod {
+    const methodId = id('pm');
+    let mandate: string | null = null;
+    if (type === 'twint') {
+      mandate = id('mandate');
+      mandates.set(mandate, { id: mandate, paymentMethod: methodId, status: 'active' });
+    }
+    const method: PaymentMethod = { id: methodId, customer, type, mandate, authenticate };
+    methods.set(method.id, method);
+    return method;
+  }
+
+  function newSubscription(input: {
+    customer: string;
+    price: Price;
+    metadata: Record<string, string>;
+    paymentMethod: string | null;
+  }): { subscription: Subscription; invoice: Invoice } {
+    const now = nowOf(input.customer);
+    const subscription: Subscription = {
+      id: id('sub'),
+      customer: input.customer,
+      metadata: input.metadata,
+      itemId: id('si'),
+      created: now,
+      status: 'incomplete',
+      price: input.price.id,
+      periodStart: now,
+      periodEnd: endOf(now, input.price.interval),
+      cancelAt: null,
+      endedAt: null,
+      paymentMethod: input.paymentMethod,
+      pending: null,
+      discount: null,
+      latestInvoice: null,
+      schedule: null,
+    };
+    subscriptions.set(subscription.id, subscription);
+    const invoice = bill(
+      subscription,
+      [
+        {
+          amount: input.price.amount,
+          start: subscription.periodStart,
+          end: subscription.periodEnd,
+          price: input.price.id,
+          proration: false,
+        },
+      ],
+      'subscription_create',
+      { kind: 'start' },
+    );
+    return { subscription, invoice };
+  }
+
+  /**
+   * A fan pays a checkout in subscription mode: the payment method (with a
+   * mandate for TWINT), the subscription and its paid first invoice.
+   */
+  function subscribeInCheckout(input: {
+    customer: string;
+    price: string;
+    metadata: Record<string, string>;
+    method: Method;
+    authenticate: boolean;
+  }): string {
+    const method = newMethod(input.customer, input.method, input.authenticate);
+    const { subscription, invoice } = newSubscription({
+      customer: input.customer,
+      price: priceOf(input.price),
+      metadata: input.metadata,
+      paymentMethod: method.id,
+    });
+    collect(invoice, method.id, true);
+    subscriptionEvent(subscription, 'created');
+    invoiceEvent(invoice);
+    return subscription.id;
+  }
+
+  // ── API calls ───────────────────────────────────────────────────────
+
+  function createCustomer(call: Call): Reply {
+    const form = nestedForm(call.form);
+    const customer: Customer = {
+      id: id('cus'),
+      email: text(form, 'email') ?? '',
+      created: realNow(),
+      metadata: stringsOf(form.metadata),
+      locales: entries(form.preferred_locales).filter((value) => typeof value === 'string'),
+      ahead: 0,
+    };
+    customers.set(customer.id, customer);
+    return {
+      status: 200,
+      body: {
+        id: customer.id,
+        object: 'customer',
+        email: customer.email,
+        metadata: customer.metadata,
+        preferred_locales: customer.locales,
+        created: customer.created,
+        livemode: false,
+      },
+    };
+  }
+
+  function createPrice(call: Call): Reply {
+    const form = nestedForm(call.form);
+    const amount = Number(text(form, 'unit_amount'));
+    const currency = text(form, 'currency');
+    const interval = intervalOf(text(form, 'recurring', 'interval'));
+    if (!Number.isSafeInteger(amount) || amount <= 0 || currency === undefined) {
+      return invalid('A price needs a whole amount and a currency');
+    }
+    if (interval === null) return invalid('The stand-in knows prices by month or year only');
+    if (text(form, 'product_data', 'name') === undefined) return invalid('A product is needed');
+    const price: Price = {
+      id: id('price'),
+      product: id('prod'),
+      currency: currency.toLowerCase(),
+      amount,
+      interval,
+      metadata: stringsOf(form.metadata),
+      created: realNow(),
+    };
+    prices.set(price.id, price);
+    return { status: 200, body: priceJson(price) };
+  }
+
+  function createSubscription(call: Call): Reply {
+    const form = nestedForm(call.form);
+    const customer = customers.get(text(form, 'customer') ?? '');
+    if (customer === undefined) return missing('customer');
+    const price = prices.get(text(form, 'items', '0', 'price') ?? '');
+    if (price === undefined) return missing('price');
+    const methodId = text(form, 'default_payment_method') ?? null;
+    const method = methodId === null ? undefined : methods.get(methodId);
+    if (methodId !== null && method?.customer !== customer.id) {
+      return invalid('The payment method does not belong to the customer');
+    }
+    if (text(form, 'payment_behavior') !== 'allow_incomplete') {
+      return invalid('The stand-in creates subscriptions with allow_incomplete only');
+    }
+    const { subscription, invoice } = newSubscription({
+      customer: customer.id,
+      price,
+      metadata: stringsOf(form.metadata),
+      paymentMethod: methodId,
+    });
+    collect(invoice, methodId);
+    subscriptionEvent(subscription, 'created');
+    invoiceEvent(invoice);
+    return { status: 200, body: subscriptionJson(subscription, expandsOf(call)) };
+  }
+
+  /** A change of plan now: prorated in the current period, or a new period for a new rhythm. */
+  function changeNow(subscription: Subscription, priceId: string, form: Field): Reply | null {
+    const next = prices.get(priceId);
+    if (next === undefined) return missing('price');
+    const old = priceOf(subscription.price);
+    if (next.currency !== old.currency) return invalid('A subscription keeps its currency');
+    if (subscription.status !== 'active') return invalid('Only an active subscription changes');
+    if (subscription.pending !== null) return invalid('A change waits for its payment already');
+    if (text(form, 'payment_behavior') !== 'pending_if_incomplete') {
+      return invalid('The stand-in changes plans with pending_if_incomplete only');
+    }
+    const now = nowOf(subscription.customer);
+    const sameRhythm = old.interval === next.interval;
+    const length = subscription.periodEnd - subscription.periodStart;
+    const share = length > 0 ? Math.max(0, subscription.periodEnd - now) / length : 0;
+    const end = sameRhythm ? subscription.periodEnd : endOf(now, next.interval);
+    const lines: Line[] = [
+      {
+        amount: -Math.round(old.amount * share),
+        start: now,
+        end: subscription.periodEnd,
+        price: old.id,
+        proration: true,
+      },
+      {
+        amount: sameRhythm ? Math.round(next.amount * share) : next.amount,
+        start: now,
+        end,
+        price: next.id,
+        proration: sameRhythm,
+      },
+    ];
+    const start = sameRhythm ? subscription.periodStart : now;
+    const invoice = bill(subscription, lines, 'subscription_update', {
+      kind: 'change',
+      price: next.id,
+      start,
+      end,
+    });
+    collect(invoice, subscription.paymentMethod);
+    if (invoice.status !== 'paid') {
+      subscription.pending = { price: next.id, expiresAt: now + 23 * 3600, invoice: invoice.id };
+      subscriptionEvent(subscription, 'updated');
+    }
+    invoiceEvent(invoice);
+    return null;
+  }
+
+  function updateSubscription(call: Call, subscription: Subscription): Reply {
+    const form = nestedForm(call.form);
+    const item = part(form, 'items', '0');
+    if (item !== undefined) {
+      if (text(item, 'id') !== subscription.itemId) return missing('subscription_item');
+      const refused = changeNow(subscription, text(item, 'price') ?? '', form);
+      if (refused !== null) return refused;
+    }
+    const cancelAt = text(form, 'cancel_at');
+    if (cancelAt !== undefined) {
+      const at = Number(cancelAt);
+      if (cancelAt !== '' && (!Number.isSafeInteger(at) || at <= nowOf(subscription.customer))) {
+        return invalid('cancel_at must lie ahead');
+      }
+      subscription.cancelAt = cancelAt === '' ? null : at;
+    }
+    const coupon = text(form, 'discounts', '0', 'coupon');
+    if (coupon !== undefined) {
+      const found = coupons.get(coupon);
+      if (found === undefined) return missing('coupon');
+      const now = nowOf(subscription.customer);
+      subscription.discount = {
+        id: id('di'),
+        coupon: found.id,
+        start: now,
+        end: endOf(now, 'month', found.months),
+      };
+    }
+    const methodId = text(form, 'default_payment_method');
+    if (methodId !== undefined) {
+      if (methods.get(methodId)?.customer !== subscription.customer) {
+        return invalid('The payment method does not belong to the customer');
+      }
+      subscription.paymentMethod = methodId;
+    }
+    if (item === undefined) subscriptionEvent(subscription, 'updated');
+    return { status: 200, body: subscriptionJson(subscription, expandsOf(call)) };
+  }
+
+  function cancelSubscription(call: Call, subscription: Subscription): Reply {
+    if (subscription.status === 'canceled' || subscription.status === 'incomplete_expired') {
+      return invalid('The subscription has ended already');
+    }
+    end(subscription, nowOf(subscription.customer));
+    return { status: 200, body: subscriptionJson(subscription, expandsOf(call)) };
+  }
+
+  function resumeSubscription(call: Call, subscription: Subscription): Reply {
+    if (subscription.status !== 'paused') return invalid('Only a paused subscription resumes');
+    resume(subscription, nowOf(subscription.customer));
+    return { status: 200, body: subscriptionJson(subscription, expandsOf(call)) };
+  }
+
+  /** A pause schedule as the adapter sends it: at a time, back after whole months. */
+  function pauseOf(entry: Field, now: number): Pause | Reply {
+    const pauseAt = Number(text(entry, 'pause', 'pause_at', 'timestamp'));
+    if (
+      text(entry, 'pause', 'pause_at', 'type') !== 'timestamp' ||
+      !Number.isSafeInteger(pauseAt)
+    ) {
+      return invalid('The stand-in pauses at a timestamp only');
+    }
+    if (pauseAt < now) return invalid('A pause cannot begin in the past');
+    const resumeAt = part(entry, 'resume', 'resume_at');
+    const count = Number(text(resumeAt, 'duration', 'interval_count'));
+    if (
+      text(resumeAt, 'type') !== 'duration' ||
+      text(resumeAt, 'duration', 'interval') !== 'month' ||
+      !Number.isSafeInteger(count) ||
+      count < 1
+    ) {
+      return invalid('The stand-in resumes after whole months only');
+    }
+    if (text(entry, 'resume', 'settings', 'payment_behavior') !== 'resume_on_payment_success') {
+      return invalid('The stand-in resumes on a successful payment only');
+    }
+    return {
+      key: id('ps'),
+      pauseAt,
+      pauseStatus: 'scheduled',
+      resumeAt: endOf(pauseAt, 'month', count),
+      resumeStatus: 'scheduled',
+    };
+  }
+
+  /** Applies pause_schedules from a form; a reply if it refuses them. */
+  function applyPauses(schedule: Schedule, subscription: Subscription, form: Field): Reply | null {
+    const field = typeof form === 'string' ? undefined : form.pause_schedules;
+    if (field === undefined) return null;
+    if (field === '') {
+      schedule.pause = null;
+      return null;
+    }
+    const [entry] = entries(field);
+    if (entry === undefined) return invalid('An empty pause schedule');
+    const key = text(entry, 'key');
+    if (key !== undefined) {
+      if (schedule.pause?.key !== key) return missing('pause schedule');
+      if (text(entry, 'resume', 'resume_at', 'type') !== 'now') {
+        return invalid('The stand-in changes a pause only to resume it now');
+      }
+      if (subscription.status !== 'paused') return invalid('The subscription is not paused');
+      resume(subscription, nowOf(subscription.customer));
+      return null;
+    }
+    if (subscription.status !== 'active') return invalid('Only an active subscription pauses');
+    const pause = pauseOf(entry, nowOf(subscription.customer));
+    if ('status' in pause) return pause;
+    schedule.pause = pause;
+    return null;
+  }
+
+  function createSchedule(call: Call): Reply {
+    const form = nestedForm(call.form);
+    const subscription = subscriptions.get(text(form, 'from_subscription') ?? '');
+    if (subscription === undefined) return missing('subscription');
+    if (activeSchedule(subscription) !== null) {
+      return invalid('The subscription is managed by a subscription schedule already');
+    }
+    const schedule: Schedule = {
+      id: id('sub_sched'),
+      subscription: subscription.id,
+      customer: subscription.customer,
+      created: nowOf(subscription.customer),
+      status: 'active',
+      endBehavior: 'release',
+      phases: [
+        {
+          start: subscription.periodStart,
+          end: subscription.periodEnd,
+          price: subscription.price,
+          discounts:
+            subscription.discount === null
+              ? []
+              : [{ coupon: null, discount: subscription.discount.id }],
+        },
+      ],
+      pause: null,
+    };
+    const refused = applyPauses(schedule, subscription, form);
+    if (refused !== null) return refused;
+    schedules.set(schedule.id, schedule);
+    subscription.schedule = schedule.id;
+    subscriptionEvent(subscription, 'updated');
+    return { status: 200, body: scheduleJson(schedule) };
+  }
+
+  function phasesOf(field: Field, now: number): Phase[] | Reply {
+    const phases: Phase[] = [];
+    for (const entry of entries(field)) {
+      const price = text(entry, 'items', '0', 'price');
+      if (price === undefined || !prices.has(price)) return missing('price');
+      const previous = phases.at(-1);
+      const start = Number(text(entry, 'start_date') ?? previous?.end ?? now);
+      const endDate = text(entry, 'end_date');
+      const interval = intervalOf(text(entry, 'duration', 'interval'));
+      const count = Number(text(entry, 'duration', 'interval_count') ?? '1');
+      const end =
+        endDate !== undefined
+          ? Number(endDate)
+          : interval === null
+            ? NaN
+            : endOf(start, interval, count);
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start) {
+        return invalid('A phase needs a start and an end or a duration');
+      }
+      if (previous !== undefined && start !== previous.end) {
+        return invalid('Phases follow one another without a gap');
+      }
+      const discounts = entries(part(entry, 'discounts')).map((discount) => ({
+        coupon: text(discount, 'coupon') ?? null,
+        discount: text(discount, 'discount') ?? null,
+      }));
+      phases.push({ start, end, price, discounts });
+    }
+    return phases;
+  }
+
+  function updateSchedule(call: Call, schedule: Schedule): Reply {
+    const subscription = subscriptions.get(schedule.subscription);
+    if (subscription === undefined) return missing('subscription');
+    if (schedule.status !== 'active') return invalid('The schedule is no longer active');
+    const form = nestedForm(call.form);
+    if (form.phases !== undefined) {
+      const phases = phasesOf(form.phases, nowOf(subscription.customer));
+      if ('status' in phases) return phases;
+      schedule.phases = phases;
+    }
+    const endBehavior = text(form, 'end_behavior');
+    if (endBehavior !== undefined) schedule.endBehavior = endBehavior;
+    const refused = applyPauses(schedule, subscription, form);
+    if (refused !== null) return refused;
+    subscriptionEvent(subscription, 'updated');
+    return { status: 200, body: scheduleJson(schedule) };
+  }
+
+  function releaseSchedule(schedule: Schedule): Reply {
+    if (schedule.status !== 'active') return invalid('The schedule is no longer active');
+    schedule.status = 'released';
+    const subscription = subscriptions.get(schedule.subscription);
+    if (subscription !== undefined) {
+      subscription.schedule = null;
+      subscriptionEvent(subscription, 'updated');
+    }
+    return { status: 200, body: scheduleJson(schedule) };
+  }
+
+  function cancelSchedule(schedule: Schedule): Reply {
+    if (schedule.status !== 'active') return invalid('The schedule is no longer active');
+    const subscription = subscriptions.get(schedule.subscription);
+    if (subscription !== undefined) end(subscription, nowOf(subscription.customer));
+    schedule.status = 'canceled';
+    return { status: 200, body: scheduleJson(schedule) };
+  }
+
+  function createCoupon(call: Call): Reply {
+    const form = nestedForm(call.form);
+    const couponId = text(form, 'id') ?? id('coupon');
+    if (coupons.has(couponId)) {
+      return stripeError(
+        400,
+        'invalid_request_error',
+        'Coupon already exists.',
+        'resource_already_exists',
+      );
+    }
+    const percentOff = Number(text(form, 'percent_off'));
+    const months = Number(text(form, 'duration_in_months'));
+    if (text(form, 'duration') !== 'repeating' || !Number.isSafeInteger(months) || months < 1) {
+      return invalid('The stand-in knows repeating coupons only');
+    }
+    if (!Number.isSafeInteger(percentOff) || percentOff < 1 || percentOff > 100) {
+      return invalid('percent_off must be 1 to 100');
+    }
+    const coupon: Coupon = { id: couponId, percentOff, months, created: realNow() };
+    coupons.set(coupon.id, coupon);
+    return {
+      status: 200,
+      body: {
+        id: coupon.id,
+        object: 'coupon',
+        percent_off: percentOff,
+        duration: 'repeating',
+        duration_in_months: months,
+        valid: true,
+        created: coupon.created,
+        livemode: false,
+      },
+    };
+  }
+
+  function voidInvoice(call: Call, invoice: Invoice): Reply {
+    if (invoice.status !== 'open') return invalid('You can only void open invoices');
+    invoice.status = 'void';
+    for (const intentId of invoice.intents) {
+      const intent = intents.get(intentId);
+      if (intent !== undefined && intent.status !== 'succeeded') intent.status = 'canceled';
+    }
+    const subscription = subscriptions.get(invoice.subscription);
+    invoiceEvent(invoice);
+    if (subscription?.status === 'incomplete' && invoice.billingReason === 'subscription_create') {
+      subscription.status = 'incomplete_expired';
+      subscription.endedAt = nowOf(subscription.customer);
+      subscriptionEvent(subscription, 'deleted');
+    }
+    return { status: 200, body: invoiceJson(invoice, expandsOf(call)) };
+  }
+
+  function mandateJson(mandate: Mandate): Record<string, unknown> {
+    return {
+      id: mandate.id,
+      object: 'mandate',
+      status: mandate.status,
+      type: 'multi_use',
+      payment_method: mandate.paymentMethod,
+      payment_method_details: { type: 'twint', twint: {} },
+      livemode: false,
+    };
+  }
+
+  /** The calls of Stripe Billing; null for a call that is not one of them. */
+  function answer(call: Call): Reply | null {
+    const { method, path } = call;
+    const at = (pattern: RegExp) => pattern.exec(path)?.[1] ?? null;
+    if (method === 'POST' && path === '/v1/customers') return createCustomer(call);
+    if (method === 'POST' && path === '/v1/prices') return createPrice(call);
+    if (method === 'POST' && path === '/v1/coupons') return createCoupon(call);
+    if (method === 'POST' && path === '/v1/subscriptions') return createSubscription(call);
+    if (method === 'POST' && path === '/v1/subscription_schedules') return createSchedule(call);
+
+    const subscriptionId = at(/^\/v1\/subscriptions\/([^/]+)(?:\/resume)?$/);
+    if (subscriptionId !== null) {
+      const subscription = subscriptions.get(subscriptionId);
+      if (subscription === undefined) return missing('subscription');
+      if (path.endsWith('/resume')) {
+        return method === 'POST' ? resumeSubscription(call, subscription) : null;
+      }
+      if (method === 'GET') {
+        return { status: 200, body: subscriptionJson(subscription, expandsOf(call)) };
+      }
+      if (method === 'POST') return updateSubscription(call, subscription);
+      if (method === 'DELETE') return cancelSubscription(call, subscription);
+      return null;
+    }
+
+    const scheduleId = at(/^\/v1\/subscription_schedules\/([^/]+)(?:\/release|\/cancel)?$/);
+    if (scheduleId !== null) {
+      const schedule = schedules.get(scheduleId);
+      if (schedule === undefined) return missing('subscription_schedule');
+      if (method === 'GET') return { status: 200, body: scheduleJson(schedule) };
+      if (method !== 'POST') return null;
+      if (path.endsWith('/release')) return releaseSchedule(schedule);
+      if (path.endsWith('/cancel')) return cancelSchedule(schedule);
+      return updateSchedule(call, schedule);
+    }
+
+    const invoiceId = at(/^\/v1\/invoices\/([^/]+)(?:\/void)?$/);
+    if (invoiceId !== null) {
+      const invoice = invoices.get(invoiceId);
+      if (invoice === undefined) return missing('invoice');
+      if (method === 'POST' && path.endsWith('/void')) return voidInvoice(call, invoice);
+      if (method === 'GET') return { status: 200, body: invoiceJson(invoice, expandsOf(call)) };
+      return null;
+    }
+
+    const intentId = at(/^\/v1\/payment_intents\/([^/]+)$/);
+    if (intentId !== null && method === 'GET') {
+      const intent = intents.get(intentId);
+      return intent === undefined
+        ? missing('payment_intent')
+        : { status: 200, body: intentJson(intent, expandsOf(call)) };
+    }
+
+    const mandateId = at(/^\/v1\/mandates\/([^/]+)$/);
+    if (mandateId !== null && method === 'GET') {
+      const mandate = mandates.get(mandateId);
+      return mandate === undefined
+        ? missing('mandate')
+        : { status: 200, body: mandateJson(mandate) };
+    }
+    return null;
+  }
+
+  // ── For the tests and the stand-in's Stripe.js ──────────────────────
+
+  function ofMembership(membershipId: string | null): Subscription | undefined {
+    if (membershipId === null) return undefined;
+    return [...subscriptions.values()].find(
+      (subscription) => subscription.metadata.aera_subscription_id === membershipId,
+    );
+  }
+
+  function stateOf(subscription: Subscription): Record<string, unknown> {
+    const price = priceOf(subscription.price);
+    const method =
+      subscription.paymentMethod === null ? undefined : methods.get(subscription.paymentMethod);
+    const pause = activeSchedule(subscription)?.pause ?? null;
+    const coupon =
+      subscription.discount === null ? undefined : coupons.get(subscription.discount.coupon);
+    const iso = (at: number | null) => (at === null ? null : new Date(at * 1000).toISOString());
+    return {
+      id: subscription.id,
+      status: subscription.status,
+      amount: price.amount,
+      currency: price.currency.toUpperCase(),
+      interval: price.interval,
+      periodStart: iso(subscription.periodStart),
+      periodEnd: iso(subscription.periodEnd),
+      cancelAt: iso(subscription.cancelAt),
+      clock: iso(nowOf(subscription.customer)),
+      method: method?.type ?? null,
+      mandate:
+        method?.mandate === null || method?.mandate === undefined
+          ? null
+          : { id: method.mandate, status: mandates.get(method.mandate)?.status ?? null },
+      pause:
+        pause === null
+          ? null
+          : {
+              pausesAt: iso(pause.pauseAt),
+              pauseStatus: pause.pauseStatus,
+              resumesAt: iso(pause.resumeAt),
+              resumeStatus: pause.resumeStatus,
+            },
+      pending: subscription.pending !== null,
+      discount:
+        subscription.discount === null || coupon === undefined
+          ? null
+          : { percentOff: coupon.percentOff, until: iso(subscription.discount.end) },
+      invoices: [...invoices.values()]
+        .filter((invoice) => invoice.subscription === subscription.id)
+        .map((invoice) => ({
+          id: invoice.id,
+          status: invoice.status,
+          billingReason: invoice.billingReason,
+          total: totalOf(invoice),
+          periodStart: iso(Math.min(...invoice.lines.map((line) => line.start))),
+        })),
+    };
+  }
+
+  /** The 3-D Secure step of a payment, as Stripe.js runs it in the browser. */
+  function confirm(intent: Intent, pass: boolean): void {
+    if (intent.status !== 'requires_action') return;
+    const method = intent.paymentMethod === null ? undefined : methods.get(intent.paymentMethod);
+    const invoice = invoices.get(intent.invoice);
+    if (!pass || method === undefined || invoice === undefined || invoice.status !== 'open') {
+      intent.status = 'requires_payment_method';
+      if (invoice !== undefined) invoiceEvent(invoice);
+      return;
+    }
+    succeed(intent, method);
+    invoice.status = 'paid';
+    settled(invoice);
+    invoiceEvent(invoice);
+  }
+
+  /**
+   * - POST clock {membership, to}: moves the clock of the membership's
+   *   customer to 'period_end', 'resume' (a minute after) or a time in
+   *   seconds, and sends what happened on the way.
+   * - GET state?membership=…: what the stand-in knows of the membership.
+   * - GET intent?secret=…, POST intent/confirm {clientSecret, pass}: for
+   *   the stand-in's Stripe.js (retrievePaymentIntent, handleNextAction).
+   */
+  async function testRoute(
+    request: IncomingMessage,
+    response: ServerResponse,
+    url: URL,
+  ): Promise<void> {
+    const body = await readBody(request);
+    const action = url.pathname.slice('/e2e/billing/'.length);
+    const input = (body === '' ? {} : JSON.parse(body)) as {
+      membership?: string;
+      to?: string | number;
+      clientSecret?: string;
+      pass?: boolean;
+    };
+    if (request.method === 'GET' && action === 'state') {
+      const subscription = ofMembership(url.searchParams.get('membership'));
+      if (subscription === undefined) {
+        json(response, 404, { error: 'No such membership' });
+        return;
+      }
+      json(response, 200, stateOf(subscription));
+      return;
+    }
+    if (request.method === 'GET' && action === 'intent') {
+      const secret = url.searchParams.get('secret');
+      const intent = [...intents.values()].find((entry) => entry.clientSecret === secret);
+      if (intent === undefined) {
+        json(response, 404, {
+          error: { type: 'invalid_request_error', message: 'No such intent' },
+        });
+        return;
+      }
+      json(response, 200, {
+        paymentIntent: { ...intentJson(intent, new Set()), latest_charge: null },
+      });
+      return;
+    }
+    if (request.method !== 'POST') {
+      json(response, 405, { error: 'POST only' });
+      return;
+    }
+    if (action === 'clock') {
+      const subscription = ofMembership(input.membership ?? null);
+      const customer =
+        subscription === undefined ? undefined : customers.get(subscription.customer);
+      if (subscription === undefined || customer === undefined) {
+        json(response, 404, { error: 'No such membership' });
+        return;
+      }
+      const pause = activeSchedule(subscription)?.pause ?? null;
+      const to =
+        input.to === 'period_end'
+          ? subscription.periodEnd + 60
+          : input.to === 'resume' && pause !== null
+            ? pause.resumeAt + 60
+            : typeof input.to === 'number'
+              ? input.to
+              : null;
+      if (to === null) {
+        json(response, 400, { error: 'to: period_end, resume or a time in seconds' });
+        return;
+      }
+      advance(customer, to);
+      await outbox.flush();
+      json(response, 200, stateOf(subscription));
+      return;
+    }
+    if (action === 'intent/confirm') {
+      const intent = [...intents.values()].find(
+        (entry) => entry.clientSecret === input.clientSecret,
+      );
+      if (intent === undefined) {
+        json(response, 404, {
+          error: { type: 'invalid_request_error', message: 'No such intent' },
+        });
+        return;
+      }
+      confirm(intent, input.pass !== false);
+      await outbox.flush();
+      json(response, 200, {
+        paymentIntent: { ...intentJson(intent, new Set()), latest_charge: null },
+      });
+      return;
+    }
+    json(response, 404, { error: `Unknown action ${action}` });
+  }
+
+  return {
+    answer,
+    testRoute,
+    subscribeInCheckout,
+    /** A price the checkout sells, by its id. */
+    price: (priceId: string) => {
+      const price = prices.get(priceId);
+      return price === undefined ? undefined : { amount: price.amount, currency: price.currency };
+    },
+    hasCustomer: (customerId: string) => customers.has(customerId),
+  };
+}
+
+export type Billing = ReturnType<typeof createBilling>;

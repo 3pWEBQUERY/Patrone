@@ -23,6 +23,7 @@ import { addMonths } from '@aera/domain';
 import type { EmailJob } from '@aera/email/jobs';
 import { membershipStateOf, ProviderError } from '@aera/payments';
 import { createMemoryProvider, type MemoryProvider } from '@aera/payments/testing';
+import { sendMembershipNotice } from '../src/memberships.js';
 import { createTestApp, type TestApp } from './helpers.js';
 import { ANONYMOUS, as, signIn, type Identity } from './sign-in.js';
 
@@ -1052,6 +1053,70 @@ describe('receipts (F-64, point 6)', () => {
 });
 
 describe('around every action', () => {
+  it('does nothing yet with a membership whose checkout is still open', async () => {
+    const c = await club();
+    const who = await fan();
+    const response = await test.app.inject(
+      as(who, {
+        method: 'POST',
+        url: `/v1/creators/${c.creatorId}/subscriptions`,
+        remoteAddress: nextAddress(),
+        payload: {
+          tierId: c.basic.id,
+          interval: 'month',
+          currency: 'CHF',
+          locale: 'de-CH',
+          returnUrl: `${test.config.webOrigin}/${c.slug}`,
+        },
+      }),
+    );
+    expect(response.statusCode, response.body).toBe(201);
+    const id = response.json<{ subscriptionId: string }>().subscriptionId;
+    await refused(who, 'POST', url(id, '/pause'), 409, 'not_active', { months: 1 });
+    await refused(who, 'POST', url(id, '/cancel'), 409, 'not_active', {});
+    expect((await rowOf(c, id)).providerSubscriptionId).toBeNull();
+  });
+
+  it('mails no one without an account or a page, and only logs a queue that fails', async () => {
+    const c = await club();
+    const who = await fan();
+    const row = await member(c, who);
+    const errors: string[] = [];
+    const deps = {
+      config: test.config,
+      db,
+      emails: test.emails,
+      log: { error: (_details: object, message: string) => void errors.push(message) },
+    };
+    const notice = {
+      event: 'paused' as const,
+      tierName: 'Basis',
+      amount: 500,
+      interval: 'month' as const,
+      date: new Date(),
+    };
+    const before = mailsTo(who.email).length;
+    // A deleted account has no one to mail.
+    await sendMembershipNotice(deps, c.tenant, { ...row, userId: null }, notice);
+    // A page that is not there names no one either.
+    await sendMembershipNotice(deps, db.forCreator(crypto.randomUUID()), row, notice);
+    expect(mailsTo(who.email)).toHaveLength(before);
+    // The queue fails: what was done stays done, the failure is logged.
+    await sendMembershipNotice(
+      {
+        ...deps,
+        emails: {
+          send: () => Promise.reject(new Error('queue down')),
+        } as unknown as typeof deps.emails,
+      },
+      c.tenant,
+      row,
+      notice,
+    );
+    expect(errors).toEqual(['membership e-mail not queued']);
+    expect(mailsTo(who.email)).toHaveLength(before);
+  });
+
   it('refuses someone else’s membership, a second action at the same time, and no payments', async () => {
     const c = await club();
     const who = await fan();

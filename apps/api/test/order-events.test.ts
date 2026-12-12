@@ -4,8 +4,8 @@ import { Redis } from 'ioredis';
 import Fastify from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadApiConfig } from '@aera/config';
-import { encodeOrderChanged } from '@aera/payments';
-import { createRedisOrderEvents } from '../src/order-events.js';
+import { encodeMembershipChanged, encodeOrderChanged } from '@aera/payments';
+import { createRedisMembershipEvents, createRedisOrderEvents } from '../src/order-events.js';
 import { unreachableRedis } from './helpers.js';
 
 const redisUrl = loadApiConfig().redisUrl;
@@ -89,6 +89,39 @@ describe('what the worker says about orders, as an API instance hears it', () =>
     const { log } = capture();
     const events = createRedisOrderEvents(unreachableRedis(), 'aera:test:orders', log);
     await expect(events.listen(randomUUID(), () => undefined)).rejects.toThrow();
+    events.close();
+  });
+});
+
+describe('what the worker says about memberships, as an API instance hears it', () => {
+  it('reaches the listeners of that membership, and only from its own channel', async () => {
+    const { log, logged } = capture();
+    const channel = 'aera:test:memberships';
+    const subscriber = Object.assign(new EventEmitter(), {
+      subscribe: async () => 1,
+      disconnect: () => undefined,
+    });
+    const events = createRedisMembershipEvents(subscriber as unknown as Redis, channel, log);
+    const creatorId = randomUUID();
+    const subscriptionId = randomUUID();
+    const heard: string[] = [];
+    await events.listen(subscriptionId, () => void heard.push('mine'));
+
+    // The same event on another channel is not this one's business.
+    subscriber.emit(
+      'message',
+      'aera:test:orders',
+      encodeMembershipChanged({ creatorId, subscriptionId }),
+    );
+    expect(heard).toEqual([]);
+
+    // A message that is not a membership event is only logged.
+    subscriber.emit('message', channel, encodeOrderChanged({ creatorId, orderId: subscriptionId }));
+    expect(heard).toEqual([]);
+    expect(logged()).toContain('message on the membership channel that is not a membership event');
+
+    subscriber.emit('message', channel, encodeMembershipChanged({ creatorId, subscriptionId }));
+    expect(heard).toEqual(['mine']);
     events.close();
   });
 });

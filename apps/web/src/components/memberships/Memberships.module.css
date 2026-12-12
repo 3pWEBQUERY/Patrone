@@ -39,9 +39,11 @@
   gap: 8px 12px;
 }
 
+/* The name keeps at least 14rem; on narrow screens the badge and the
+   link wrap below it instead of squeezing the name and host. */
 .name {
   display: grid;
-  flex: 1;
+  flex: 1 1 14rem;
   min-width: 0;
 }
 

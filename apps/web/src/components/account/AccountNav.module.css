@@ -43,14 +43,19 @@
   transform: scaleX(1);
 }
 
-/* All four fit beside each other on a phone; scrolling stays the last resort. */
+/*
+ * Five areas do not fit beside each other on a phone. They wrap onto a
+ * second line rather than scroll: every area stays in sight, none is cut off.
+ */
 @media (max-width: 520px) {
   .nav {
-    justify-content: space-between;
-    gap: 10px;
+    flex-wrap: wrap;
+    column-gap: 18px;
+    row-gap: 0;
   }
 
   .nav a {
+    padding: 10px 0;
     font-size: 13.5px;
   }
 }

@@ -1,6 +1,23 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { signTestEvent, thinEvent } from '@aera/payments/testing';
+import { createBilling, type Method } from './e2e-stripe-billing.js';
+import {
+  createOutbox,
+  emptyList,
+  fieldsUnder,
+  id,
+  json,
+  missing,
+  nestedForm,
+  part,
+  readBody,
+  seconds,
+  stringsOf,
+  stripeError,
+  testFee,
+  type Call,
+  type Reply,
+} from './e2e-stripe-kit.js';
 
 /**
  * A local stand-in for Stripe's API, for the browser tests of apps/web: the
@@ -15,6 +32,11 @@ import { signTestEvent, thinEvent } from '@aera/payments/testing';
  * Stripe.js for a small stand-in (apps/web/e2e/support/stripe-js.ts) whose
  * button pays through /e2e/checkout/pay: the session completes and the
  * stand-in sends the signed thin event to the API's webhook, as Stripe does.
+ *
+ * Memberships (section 20) live in e2e-stripe-billing.ts: customers, prices,
+ * subscriptions, invoices, schedules with pauses, and a clock per customer.
+ * A checkout in subscription mode is paid here and starts its subscription
+ * there.
  *
  * Anything else gets Stripe's error shape and a 404, so a test notices a call
  * it does not cover. The adapter itself is tested against recorded requests in
@@ -60,11 +82,9 @@ interface Link {
   used: boolean;
 }
 
-/** How the fan paid: a card completes in place, TWINT leaves for its app and comes back. */
-type Method = 'card' | 'twint';
-
 interface Session {
   readonly id: string;
+  readonly mode: 'payment' | 'subscription';
   readonly clientSecret: string;
   readonly created: number;
   readonly expiresAt: number;
@@ -74,6 +94,14 @@ interface Session {
   readonly metadata: Record<string, string>;
   readonly clientReference: string | null;
   readonly email: string | null;
+  /** A checkout in subscription mode: what it subscribes to, and the subscription once paid. */
+  readonly membership: {
+    readonly customer: string;
+    readonly price: string;
+    readonly metadata: Record<string, string>;
+    readonly excludeTwint: boolean;
+    subscription: string | null;
+  } | null;
   status: 'open' | 'complete' | 'expired';
   paid: boolean;
   payment: {
@@ -89,9 +117,9 @@ const accounts = new Map<string, Account>();
 const links = new Map<string, Link>();
 const sessions = new Map<string, Session>();
 /** Replies to writes by idempotency key, as Stripe keeps them for 24 hours. */
-const replies = new Map<string, { status: number; body: unknown }>();
-
-const id = (prefix: string) => `${prefix}_e2e${randomBytes(8).toString('hex')}`;
+const replies = new Map<string, Reply>();
+const outbox = createOutbox({ url: webhookUrl, secret: webhookSecret });
+const billing = createBilling(outbox);
 
 /** A v2 account as Stripe returns it with the recipient configuration and requirements. */
 function v2Account(account: Account): Record<string, unknown> {
@@ -158,15 +186,6 @@ function balanceSettings(account: Account): Record<string, unknown> {
   };
 }
 
-const emptyList = (url: string) => ({ object: 'list', data: [], has_more: false, url });
-
-function stripeError(status: number, type: string, message: string, code?: string) {
-  return { status, body: { error: { type, message, ...(code === undefined ? {} : { code }) } } };
-}
-
-const missing = (what: string) =>
-  stripeError(404, 'invalid_request_error', `No such ${what}`, 'resource_missing');
-
 function escapeHtml(text: string): string {
   return text.replace(
     /[&<>"']/g,
@@ -191,23 +210,6 @@ function redirect(response: ServerResponse, location: string): void {
   response.writeHead(303, { location });
   response.end();
 }
-
-async function readBody(request: IncomingMessage): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of request) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-interface Call {
-  readonly method: string;
-  readonly path: string;
-  readonly query: URLSearchParams;
-  readonly headers: IncomingMessage['headers'];
-  readonly json: Record<string, unknown>;
-  readonly form: URLSearchParams;
-}
-
-type Reply = { status: number; body: unknown };
 
 function createAccount(call: Call): Reply {
   const body = call.json as {
@@ -301,25 +303,6 @@ function updateBalanceSettings(call: Call): Reply {
   return { status: 200, body: balanceSettings(account) };
 }
 
-const seconds = (at: Date) => Math.floor(at.getTime() / 1000);
-
-/** Form fields under a prefix, e.g. metadata[aera_order_id] as aera_order_id. */
-function fieldsUnder(form: URLSearchParams, prefix: string): Record<string, string> {
-  const found: Record<string, string> = {};
-  for (const [key, value] of form.entries()) {
-    if (key.startsWith(`${prefix}[`) && key.endsWith(']') && !key.includes('][')) {
-      found[key.slice(prefix.length + 1, -1)] = value;
-    }
-  }
-  return found;
-}
-
-/**
- * Stripe's fee for the stand-in: a fixed test value per payment (2.9 % and
- * 30 minor units), booked in the payment's own currency.
- */
-const testFee = (amount: number) => Math.round(amount * 0.029) + 30;
-
 /** A session as Stripe returns it; expanded down to the balance transaction when asked. */
 function sessionJson(session: Session, expanded: boolean): Record<string, unknown> {
   const payment = session.payment;
@@ -359,7 +342,7 @@ function sessionJson(session: Session, expanded: boolean): Record<string, unknow
     id: session.id,
     object: 'checkout.session',
     livemode: false,
-    mode: 'payment',
+    mode: session.mode,
     ui_mode: 'embedded_page',
     status: session.status,
     payment_status: session.paid ? 'paid' : 'unpaid',
@@ -375,22 +358,68 @@ function sessionJson(session: Session, expanded: boolean): Record<string, unknow
     return_url: session.returnUrl,
     total_details: { amount_discount: 0, amount_shipping: 0, amount_tax: 0 },
     payment_intent: intent,
+    customer: session.membership?.customer ?? null,
+    subscription: session.membership?.subscription ?? null,
   };
+}
+
+/** What a checkout sells: a price of its own (payment) or a price of Stripe Billing (subscription). */
+function lineOf(
+  form: URLSearchParams,
+): Pick<Session, 'mode' | 'amount' | 'currency' | 'membership'> | Reply {
+  const mode = form.get('mode');
+  if (mode === 'subscription') {
+    const priceId = form.get('line_items[0][price]') ?? '';
+    const price = billing.price(priceId);
+    if (price === undefined) return missing('price');
+    const customer = form.get('customer') ?? '';
+    if (!billing.hasCustomer(customer)) return missing('customer');
+    if (form.get('subscription_data[billing_mode][type]') !== 'flexible') {
+      return stripeError(400, 'invalid_request_error', 'The stand-in bills in flexible mode only');
+    }
+    return {
+      mode,
+      amount: price.amount,
+      currency: price.currency,
+      membership: {
+        customer,
+        price: priceId,
+        metadata: stringsOf(part(nestedForm(form), 'subscription_data', 'metadata')),
+        excludeTwint: [...form.entries()].some(
+          ([key, value]) => key.startsWith('excluded_payment_method_types[') && value === 'twint',
+        ),
+        subscription: null,
+      },
+    };
+  }
+  const amount = Number(form.get('line_items[0][price_data][unit_amount]'));
+  const quantity = Number(form.get('line_items[0][quantity]') ?? '1');
+  const currency = form.get('line_items[0][price_data][currency]');
+  if (mode !== 'payment') {
+    return stripeError(
+      400,
+      'invalid_request_error',
+      'The stand-in knows payments and subscriptions',
+    );
+  }
+  if (!Number.isSafeInteger(amount) || amount <= 0 || currency === null) {
+    return stripeError(400, 'invalid_request_error', 'A line item is needed');
+  }
+  return { mode, amount: amount * quantity, currency, membership: null };
 }
 
 function createSession(call: Call): Reply {
   const form = call.form;
-  const amount = Number(form.get('line_items[0][price_data][unit_amount]'));
-  const quantity = Number(form.get('line_items[0][quantity]') ?? '1');
-  const currency = form.get('line_items[0][price_data][currency]');
   const returnUrl = form.get('return_url');
   const expiresAt = Number(form.get('expires_at'));
-  if (form.get('mode') !== 'payment' || form.get('ui_mode') !== 'embedded_page') {
-    return stripeError(400, 'invalid_request_error', 'The stand-in knows embedded payments only');
+  if (form.get('ui_mode') !== 'embedded_page') {
+    return stripeError(400, 'invalid_request_error', 'The stand-in knows embedded checkouts only');
   }
-  if (!Number.isSafeInteger(amount) || amount <= 0 || currency === null || returnUrl === null) {
-    return stripeError(400, 'invalid_request_error', 'A line item and a return URL are needed');
+  if (returnUrl === null) {
+    return stripeError(400, 'invalid_request_error', 'A return URL is needed');
   }
+  const line = lineOf(form);
+  if ('status' in line) return line;
   const now = seconds(new Date());
   if (!Number.isSafeInteger(expiresAt) || expiresAt < now + 30 * 60 || expiresAt > now + 86_400) {
     return stripeError(400, 'invalid_request_error', 'expires_at must be 30 min to 24 h ahead');
@@ -398,12 +427,11 @@ function createSession(call: Call): Reply {
   const sessionId = id('cs_test');
   const session: Session = {
     id: sessionId,
+    ...line,
     clientSecret: `${sessionId}_secret_${randomBytes(12).toString('hex')}`,
     created: now,
     expiresAt,
     returnUrl,
-    amount: amount * quantity,
-    currency,
     metadata: fieldsUnder(form, 'metadata'),
     clientReference: form.get('client_reference_id'),
     email: form.get('customer_email'),
@@ -412,6 +440,18 @@ function createSession(call: Call): Reply {
     payment: null,
   };
   sessions.set(session.id, session);
+  return { status: 200, body: sessionJson(session, false) };
+}
+
+/** Stripe ends an open session at once; one that is no longer open it refuses. */
+function expireSession(sessionId: string): Reply {
+  const session = sessions.get(sessionId);
+  if (session === undefined) return missing('checkout.session');
+  if (session.status !== 'open') {
+    return stripeError(400, 'invalid_request_error', 'Only an open session can be expired');
+  }
+  session.status = 'expired';
+  outbox.queue('v1.checkout.session.expired', { id: session.id, type: 'checkout.session' });
   return { status: 200, body: sessionJson(session, false) };
 }
 
@@ -429,7 +469,11 @@ function retrieveSession(call: Call, sessionId: string): Reply {
 function answer(call: Call): Reply {
   const account = /^\/v2\/core\/accounts\/([^/]+)$/.exec(call.path);
   const session = /^\/v1\/checkout\/sessions\/([^/]+)$/.exec(call.path);
+  const expiring = /^\/v1\/checkout\/sessions\/([^/]+)\/expire$/.exec(call.path);
+  const billed = billing.answer(call);
+  if (billed !== null) return billed;
   if (call.method === 'POST' && call.path === '/v1/checkout/sessions') return createSession(call);
+  if (call.method === 'POST' && expiring !== null) return expireSession(expiring[1] ?? '');
   if (call.method === 'GET' && session !== null) return retrieveSession(call, session[1] ?? '');
   if (call.method === 'POST' && call.path === '/v2/core/accounts') return createAccount(call);
   if (call.method === 'GET' && call.path === '/v2/core/accounts') {
@@ -499,6 +543,10 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
   const reply = answer(call);
   if (idempotent !== null && reply.status < 500) replies.set(idempotent, reply);
   send(reply);
+  // Stripe tells of a change after it answered the call that made it.
+  outbox.flush().catch((error: unknown) => {
+    process.stderr.write(`stripe stand-in: ${String(error)}\n`);
+  });
 }
 
 /** Stripe's hosted pages, reduced to what a browser test does on them. */
@@ -566,31 +614,10 @@ function state(response: ServerResponse, url: URL): void {
   response.end(JSON.stringify(found));
 }
 
-function json(response: ServerResponse, status: number, body: unknown): void {
-  // The stand-in's Stripe.js pays from the page's origin.
-  response.writeHead(status, {
-    'content-type': 'application/json',
-    'access-control-allow-origin': '*',
-  });
-  response.end(JSON.stringify(body));
-}
-
-/** Sends Stripe's thin event about a session to the API's webhook, signed as Stripe signs it. */
+/** Sends Stripe's thin event about a session, with what was queued before it. */
 async function announce(session: Session, type: string): Promise<void> {
-  const payload = thinEvent({
-    id: id('evt_test'),
-    type: `v1.checkout.session.${type}`,
-    relatedObject: { id: session.id, type: 'checkout.session' },
-  });
-  const response = await fetch(webhookUrl, {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'stripe-signature': signTestEvent(payload, webhookSecret),
-    },
-    body: payload,
-  });
-  if (!response.ok) throw new Error(`The webhook answered ${response.status}`);
+  outbox.queue(`v1.checkout.session.${type}`, { id: session.id, type: 'checkout.session' });
+  await outbox.flush();
 }
 
 function paidWith(session: Session, method: Method): void {
@@ -607,7 +634,8 @@ function paidWith(session: Session, method: Method): void {
 /**
  * What the tests and the stand-in's Stripe.js do to a checkout:
  * - POST pay {clientSecret, method, outcome}: the fan pays; «pending» stands
- *   for a payment whose money is still on its way. TWINT answers with the
+ *   for a payment whose money is still on its way, «authenticate» for a card
+ *   that asks for 3-D Secure on each later payment. TWINT answers with the
  *   return URL, as Stripe sends the browser back after the app.
  * - POST settle {session}: that money arrives.
  * - POST expire {session}: the session runs out unpaid.
@@ -663,6 +691,31 @@ async function testCheckout(
       json(response, 409, { error: 'The session is not open' });
       return;
     }
+    const membership = session.membership;
+    if (membership !== null) {
+      if (method === 'twint' && membership.excludeTwint) {
+        json(response, 409, { error: 'The checkout does not offer TWINT' });
+        return;
+      }
+      if (body.outcome === 'pending') {
+        json(response, 409, { error: 'The stand-in pays memberships by card or TWINT' });
+        return;
+      }
+      // Stripe tells of the checkout first, then of the subscription and its invoice.
+      session.status = 'complete';
+      session.paid = true;
+      outbox.queue('v1.checkout.session.completed', { id: session.id, type: 'checkout.session' });
+      membership.subscription = billing.subscribeInCheckout({
+        customer: membership.customer,
+        price: membership.price,
+        metadata: membership.metadata,
+        method,
+        authenticate: body.outcome === 'authenticate',
+      });
+      await outbox.flush();
+      json(response, 200, { redirect: method === 'twint' ? session.returnUrl : null });
+      return;
+    }
     session.status = 'complete';
     if (body.outcome === 'pending') {
       session.payment = null;
@@ -709,9 +762,11 @@ const server = createServer((request, response) => {
   const isApi = url.pathname.startsWith('/v1/') || url.pathname.startsWith('/v2/');
   const work = url.pathname.startsWith('/e2e/checkout/')
     ? testCheckout(request, response, url)
-    : isApi
-      ? api(request, response, url)
-      : pages(request, response, url);
+    : url.pathname.startsWith('/e2e/billing/')
+      ? billing.testRoute(request, response, url)
+      : isApi
+        ? api(request, response, url)
+        : pages(request, response, url);
   work.catch((error: unknown) => {
     process.stderr.write(`stripe stand-in: ${String(error)}\n`);
     if (!response.headersSent) response.writeHead(500, { 'content-type': 'application/json' });

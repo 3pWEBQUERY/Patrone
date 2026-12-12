@@ -13,7 +13,12 @@ import {
 } from '@aera/db';
 import { createTestDatabase, payOpenTestOrder, type TestDatabase } from '@aera/db/testing';
 import type { PostRule } from '@aera/domain';
-import { encodeOrderChanged, ORDER_EVENTS_CHANNEL, ProviderError } from '@aera/payments';
+import {
+  encodeOrderChanged,
+  ORDER_EVENTS_CHANNEL,
+  ProviderError,
+  type PaymentProvider,
+} from '@aera/payments';
 import { createMemoryProvider, type MemoryProvider } from '@aera/payments/testing';
 import { purchaseKeyCookie } from '../src/auth/purchase-key.js';
 import { newToken } from '../src/auth/tokens.js';
@@ -616,6 +621,39 @@ describe('the checkout of a product', () => {
     expect((await orderOf(s, opened.orderId)).licenseKeyId).not.toBeNull();
   });
 
+  it('ends the order when the provider opens a checkout without its secret', async () => {
+    const secretless: PaymentProvider = {
+      ...provider,
+      createCheckout: async (input) => ({
+        ...(await provider.createCheckout(input)),
+        clientSecret: null,
+      }),
+    };
+    const odd = await createTestApp(
+      { ...test.config },
+      {
+        db,
+        pool: new pg.Pool({ connectionString: testDb.url, max: 2 }),
+        provider: secretless,
+        now: () => clock,
+      },
+    );
+    try {
+      const s = await shop();
+      const who = await fan();
+      const failed = await buy(who, s, { kind: 'product', productId: s.licence.id }, { app: odd });
+      expect(failed.statusCode, failed.body).toBe(502);
+      expect(failed.json()).toMatchObject({ error: { code: 'provider_unavailable' } });
+      const [order] = await s.tenant.order.findMany({ select: { id: true } });
+      expect(await orderOf(s, order?.id ?? '')).toMatchObject({
+        status: 'failed',
+        licenseKeyId: null,
+      });
+    } finally {
+      await odd.close();
+    }
+  });
+
   it('is sold out while every licence key is held by an order', async () => {
     const s = await shop();
     await bought(await fan(), s, { kind: 'product', productId: s.licence.id });
@@ -853,6 +891,17 @@ describe('what a buyer keeps (F-57)', () => {
     expect((await receipt(who, s, 'kein-beleg')).statusCode).toBe(404);
     const elsewhere = await shop();
     expect((await receipt(who, elsewhere, opened.orderId)).statusCode).toBe(404);
+
+    expect(
+      (await receipt(who, { ...s, creatorId: 'kein-creator' }, opened.orderId)).statusCode,
+    ).toBe(404);
+
+    // A tip has no title of its own; its receipt is there all the same.
+    const tip = await bought(who, s, { kind: 'tip', amount: 500 });
+    await pay(s, tip.opened.orderId, at(-MINUTE));
+    const tipPdf = await receipt(who, s, tip.opened.orderId);
+    expect(tipPdf.statusCode, tipPdf.body).toBe(200);
+    expect(tipPdf.headers['content-type']).toBe('application/pdf');
 
     // Without an issuer there are no receipts.
     const there = await signIn(offline, who.email, { remoteAddress: nextAddress() });

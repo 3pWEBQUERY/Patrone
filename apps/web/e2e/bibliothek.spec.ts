@@ -115,7 +115,11 @@ test.describe('Bibliothek', () => {
     // Nothing sticks out to the side, on a phone neither.
     const wide = await at.evaluate(() => document.documentElement.scrollWidth);
     expect(wide).toBeLessThanOrEqual(at.viewportSize()?.width ?? 0);
-    await expect(nav.getByRole('link', { name: 'Daten' })).toBeInViewport({ ratio: 1 });
+    // Every area of the navigation is wholly in sight; none hides off the side.
+    await expect(nav.getByRole('link')).toHaveCount(5);
+    for (const link of await nav.getByRole('link').all()) {
+      await expect(link).toBeInViewport({ ratio: 1 });
+    }
     await expect(card.getByRole('link', { name: 'Seite öffnen' })).toHaveAttribute(
       'href',
       `${pageOrigin(creator.address)}/`,
