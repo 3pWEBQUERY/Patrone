@@ -76,6 +76,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-64 | Mitglied werden als Gast, mit TWINT, und Nachrichten dazu | nichts (Vorschlag gebaut) | vor 29 | offen |
 | F-65 | Gast wird Mitglied, obwohl das Konto schon Mitglied ist | nichts (Vorschlag gebaut) | vor 29 | offen |
 | F-66 | Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung | nichts (Vorschlag gebaut) | vor 29 | offen |
+| F-67 | Erstattungen und Rückbuchungen: wer erstattet, Teilbeträge, Gebühren, Zugang | nichts (Vorschlag gebaut, Gebühren einstellbar) | vor 29 | offen |
 
 ---
 
@@ -772,6 +773,55 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   6. **Creator:** keine E-Mail; die Aufgabe auf «Start» und das Segment «Zahlung offen» im Studio wie in der Vorlage.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut. Karenz und Erinnerung sind einstellbar (`DUNNING_GRACE_DAYS` 7, `DUNNING_REMINDER_DAYS` 2). Die Stripe-Einstellung aus Punkt 1 steht in der Anleitung für den Start (Abschnitt 29).
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-67 Erstattungen und Rückbuchungen: wer erstattet, Teilbeträge, Gebühren, Zugang
+- **Frage:** Wer darf eine Zahlung erstatten? Was geschieht bei einer Teilerstattung mit Zugang und Gebühren? Wer trägt die Gebühren, die Stripe bei Erstattungen und Rückbuchungen behält? Wie läuft eine Rückbuchung (Dispute) ab?
+- **Hintergrund:**
+  - PRD Abschnitt 9: «Eine Erstattung entzieht das Zugriffsrecht und holt den Creator-Anteil zurück. Bei voller Erstattung verzichtet die Plattform auf ihre Gebühr.» und «Eine Rückbuchung belastet den Anteil des Creators.» Kriterium 9: «Eine Erstattung entzieht den Zugriff und bucht den Creator-Anteil zurück.» A-6 (Übersicht über Rückbuchungen und Erstattungen) baut Abschnitt 27.
+  - Zu Teilerstattungen, zu Stripes Gebühren und dazu, wer erstattet, sagen PRD und Vorlagen nichts. Die Vorlagen haben keine Erstattung.
+  - Das Gebührenmodell ist offen (PRD Abschnitt 2). Heute trägt der Creator die Zahlungsgebühr: Sie geht von seinem Anteil ab (Abschnitt 18).
+  - Aus Stripes Doku (12.12.2026), für «separate charges and transfers»:
+    - Stripe belastet jede Erstattung und jede Rückbuchung dem Konto der Plattform. Den Creator-Anteil holt die Plattform mit einer Transfer-Rückbuchung zurück.
+    - Die Zahlungsgebühr gibt Stripe bei einer Erstattung nicht zurück. Bei einer Rückbuchung zieht Stripe zusätzlich eine feste Gebühr ab.
+    - Aera trägt die Verluste der Creator-Konten (Abschnitt 18). Eine Transfer-Rückbuchung macht deshalb ein leeres Creator-Konto negativ, statt zu scheitern. Stripe hält dafür Geld der Plattform zurück und zieht den Betrag vom Bankkonto des Creators ein, wenn das eingeschaltet ist.
+    - Stripe Tax senkt die Steuer bei einer Erstattung selbst, anteilig.
+    - TWINT: volle und teilweise Erstattungen bis 180 Tage nach der Zahlung; Rückbuchungen gibt es auch bei TWINT.
+- **Vorschlag:** Der Grundsatz dahinter: Vom Creator wird nie mehr geholt, als die PRD sagt, nämlich sein Anteil. Was sonst verloren geht, trägt die Plattform, bis Alexander anders entscheidet.
+  1. **Wer erstattet:** In Stufe 1 nur die Plattform, nämlich ein Admin in einem neuen Admin-Bereich «Zahlungen» (Zahlung über die Belegnummer finden, voll oder teilweise erstatten, mit Grund, im Audit-Protokoll). Dazu kommen die automatischen Erstattungen aus Abschnitt 24 (D-2). Eine Erstattung im Stripe-Dashboard bucht Aera ebenfalls, aus Stripes Ereignis. Creator erstatten nicht selbst; die PRD sieht das nicht vor.
+  2. **Volle Erstattung:**
+     - Der Zugang endet sofort.
+     - Der Creator gibt seinen Anteil zurück.
+     - Die Plattform verzichtet auf ihre Gebühr, und die Steuer wird zurückgebucht.
+     - Die Zahlungsgebühr, die Stripe behält, trägt die Plattform (`REFUND_FEE_BEARER=platform`, umstellbar auf `creator`).
+  3. **Teilerstattung:**
+     - Der Zugang bleibt.
+     - Der Betrag verteilt sich anteilig auf Steuer, Plattformgebühr, Zahlungsgebühr und Creator-Anteil. So ergibt eine Folge von Teilerstattungen bis zum vollen Betrag genau die volle Erstattung.
+     - Die PRD nennt den Verzicht auf die Plattformgebühr nur bei voller Erstattung. Wenn die Plattform bei Teilerstattungen ihre ganze Gebühr behalten soll, ist das eine Umstellung in der Regel.
+  4. **Den Anteil zurückholen:**
+     - Ist der Transfer noch nicht gesendet (7 Tage Verzögerung bei neuen Creatorn), wird er gekürzt oder entfällt.
+     - Ist er gesendet, holt Aera den Anteil mit einer Transfer-Rückbuchung bei Stripe zurück.
+     - Lehnt Stripe die Rückbuchung ab, bleibt der Betrag als Schuld des Creators im Kontobuch und wird mit seinen nächsten Transfers in derselben Währung verrechnet.
+  5. **Rückbuchung (Dispute):**
+     - Sobald Stripe das Geld abzieht, ist der Zugang gesperrt und der Creator-Anteil wird wie in Punkt 4 zurückgeholt (PRD: «belastet den Anteil des Creators»).
+     - Die Gebühr der Rückbuchung trägt die Plattform (`DISPUTE_FEE_BEARER=platform`, umstellbar auf `creator`).
+     - Eine Mitgliedschaft mit angefochtener Zahlung endet sofort.
+     - Anfechten macht die Plattform im Stripe-Dashboard; eine eigene Ansicht für Belege der Anfechtung gibt es in Stufe 1 nicht.
+     - Gewinnt die Plattform, geht der Anteil wieder an den Creator, und ein Kauf ist wieder freigeschaltet. Eine beendete Mitgliedschaft bleibt beendet.
+     - Die Steuer wird wie bei einer Erstattung zurückgebucht. Ob das so stimmt, hängt von der Steuerrolle ab (PRD Abschnitt 2, offen).
+  6. **Mitgliedschaft:**
+     - Eine volle Erstattung der Zahlung für die laufende Periode beendet die Mitgliedschaft sofort, ohne weitere Abbuchung.
+     - Die Erstattung einer älteren Periode ändert nur das Geld.
+     - Eine Teilerstattung ändert an der Mitgliedschaft nichts.
+  7. **Kauf und Trinkgeld:**
+     - Ein voll erstatteter Kauf verschwindet aus der Bibliothek als Zugang und steht dort als «Erstattet».
+     - Ein Trinkgeld ändert nur das Geld.
+  8. **Belege und Nachrichten:**
+     - Der Fan bekommt zu jeder Erstattung eine E-Mail und eine Gutschrift als PDF. Die Gutschrift hat eine eigene Nummer aus demselben Zähler wie die Belege (F-57) und verweist auf den Beleg.
+     - Bei einer Rückbuchung bekommt der Creator eine E-Mail, weil ihm Geld abgezogen wird.
+     - Erstattungen und Rückbuchungen zeigt das Studio unter «Einnahmen» (Abschnitt 23).
+- **Bis zur Antwort:** wie vorgeschlagen bauen; wer die Gebühren trägt, ist einstellbar.
+- **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start), zusammen mit dem Gebührenmodell.
 - **Antwort:** offen
 
 ## Zugänge und Dienste

@@ -1015,6 +1015,58 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Zugriff danach weg.
   - Kontobuch ergibt null.
 - **Kriterien:** **9**.
+- **Plan (12.12.2026):**
+  - **Neue Frage:** F-67 (wer erstattet, Teilerstattung, wer Stripes Gebühren trägt, Ablauf der Rückbuchung). Ihr Vorschlag wird gebaut; wer die Gebühren trägt, ist Konfiguration.
+  - **Weiter offen:** F-26 (Stripe-Testmodus; geprüft wird gegen den Stripe-Ersatz, also auch die Rückbuchung), F-57 (Beleg), Steuerrolle und Gebührenmodell (PRD Abschnitt 2).
+  - **Was die Vorlagen zeigen:** nichts zu Erstattungen. Studio › Einnahmen zeigt Erstattungen und Rückbuchungen erst in Abschnitt 23; die Übersicht A-6 für den Admin baut Abschnitt 27.
+  - **Wie es bei Stripe abgebildet wird (aus Stripes Doku, 12.12.2026):**
+    - Erstattung mit der Refunds-API auf den PaymentIntent der Zahlung, mit festem Idempotenzschlüssel. Endgültig ist sie erst bei `succeeded` (Ereignisse `refund.updated`, `refund.failed`, `charge.refunded`); erst dann bucht Aera. Stripe Tax senkt die Steuer selbst, auch bei Abo-Rechnungen.
+    - `refund_application_fee` und `reverse_transfer` gelten nur für Destination Charges. Bei Aeras getrennten Transfers rechnet Aera die Anteile selbst und holt den Creator-Anteil mit einer Transfer-Rückbuchung zurück (Idempotenzschlüssel je Rückholung).
+    - Aera trägt die Verluste der Creator-Konten (`losses_collector: application`). Eine Transfer-Rückbuchung macht ein leeres Konto deshalb negativ, statt zu scheitern. Scheitert sie trotzdem, wird verrechnet (F-67, Punkt 4).
+    - Rückbuchungen: `charge.dispute.created`, `…updated`, `…funds_withdrawn`, `…funds_reinstated`, `…closed`. Ereignisse kommen nur mit IDs; der Worker liest die Rückbuchung mit ihren Saldobuchungen neu und bucht, was noch fehlt. So spielt die Reihenfolge keine Rolle. Bei einer Vorabanfrage (inquiry) zieht Stripe kein Geld ab; sie wird nur festgehalten.
+  - **Teil 1, Fundament:**
+    - Regeln in `domain`:
+      - Anteilige Aufteilung eines erstatteten oder zurückgebuchten Betrags auf Steuer, Plattformgebühr, Zahlungsgebühr und Creator-Anteil. Gerundet wird kumuliert, damit mehrere Teilbeträge zusammen genau die volle Zahlung ergeben.
+      - Buchungssätze für Erstattung, Abzug und Gebühr einer Rückbuchung, Rückgabe nach gewonnener Rückbuchung (als `reversal` des Abzugs) und Transfer-Rückbuchung.
+      - Wer die Zahlungsgebühr und die Rückbuchungsgebühr trägt.
+      - Was eine Erstattung oder Rückbuchung am Zugang ändert (Kauf, Trinkgeld, laufende oder ältere Periode einer Mitgliedschaft).
+      - Wie offene Schulden mit dem nächsten Transfer verrechnet werden.
+      - Alle Buchungssätze ergeben null.
+    - Konfiguration: `REFUND_FEE_BEARER` und `DISPUTE_FEE_BEARER` (`platform` oder `creator`, Startwert `platform`).
+    - Migration:
+      - Tabelle `refunds`: Zahlung, Betrag, Anteile, Grund, wer erstattet hat, Stripe-ID, Stand, Buchung, Gutschrift-Nummer.
+      - Tabelle `disputes`: Zahlung, Betrag, Grund, Stand, Frist für Belege, Buchungen für Abzug, Gebühr und Rückgabe.
+      - Tabelle `share_recoveries`: Rückholung des Creator-Anteils je Erstattung oder Rückbuchung, mit Stand (offen, einbehalten, zurückgeholt, verrechnet, aufgehoben), Transfer-Rückbuchung und Buchung.
+      - `transfers`: Stand `canceled`, einbehaltener und verrechneter Betrag; ein zweiter Transfer derselben Zahlung nur für die Rückgabe nach einer gewonnenen Rückbuchung.
+      - Buchungsart `transfer_reversal`.
+      - Trigger: Erstattungen zusammen höchstens die Zahlung; nur ergänzen.
+    - db-Modul mit Mandantenfilter: Erstattung anlegen und abschliessen (Buchung, Zugang, Rückholung in einer Transaktion), Rückbuchung festhalten und fortschreiben, Rückholungen und Verrechnung, Zahlung mit Erstattungen und Rückbuchungen für Admin und Fan.
+  - **Teil 2, Anbieter und Worker:**
+    - Anbieter: Erstattung anlegen und lesen, Rückbuchung mit Saldobuchungen lesen, Transfer-Rückbuchung anlegen, Abo sofort beenden.
+    - Worker:
+      - Ereignisse der Erstattung buchen jede Erstattung, auch eine aus dem Stripe-Dashboard.
+      - Ereignisse der Rückbuchung buchen Abzug, Gebühr und Rückgabe.
+      - Danach: Zugang entziehen oder zurückgeben, Mitgliedschaft beenden, Transfer kürzen oder Anteil zurückholen.
+      - Der Transferlauf verrechnet offene Schulden.
+      - Bisher notiert `transfer.*` eine Transfer-Rückbuchung nur (Abschnitt 18); jetzt wird sie gegen die eigene Rückholung abgeglichen.
+    - Abgleich (Abschnitt 18): Erstattungen, Rückbuchungen und Transfer-Rückbuchungen gegen Stripe.
+    - E-Mails in de-CH und en: Erstattung an den Fan mit Gutschrift; Rückbuchung an den Creator.
+  - **Teil 3, API:**
+    - Admin (nur Rolle `admin`): Zahlung über Belegnummer finden; Zahlung mit Anteilen, Transfer, Erstattungen und Rückbuchungen; `POST …/refunds` mit Betrag und Grund, mit Idempotenzschlüssel und Eintrag im Audit-Protokoll.
+    - Fan: Bibliothek und Mitgliedschaften nennen Erstattungen; Gutschrift als PDF.
+    - Zugriffsprüfung: Ein entzogenes Recht (`revoked_at`) gibt keinen Zugang mehr; das gilt schon seit Abschnitt 2 und wird hier mit Erstattung und Rückbuchung geprüft.
+    - Mandantenmatrix.
+  - **Teil 4, Web:**
+    - Admin-Bereich «Zahlungen»: suchen, Zahlung ansehen, «Erstatten» mit Betrag (voll vorbelegt), Grund und Bestätigung.
+    - Fan-Bereich: «Erstattet» in der Bibliothek und bei den Belegen der Mitgliedschaften, Gutschrift herunterladen.
+  - **Teil 5, Prüfung:**
+    - Stripe-Ersatz: Erstattungen (auch verzögert und fehlgeschlagen), Transfer-Rückbuchungen, Rückbuchungen mit Abzug, Gebühr, Rückgabe und Ereignissen.
+    - E2E:
+      - Kriterium 9: Ein Kauf wird voll erstattet, der Zugang ist weg, der Creator-Anteil ist zurück, das Kontobuch ergibt null.
+      - Teilerstattung: Der Zugang bleibt.
+      - Mitgliedschaft voll erstattet: Sie endet.
+      - Rückbuchung verloren und gewonnen.
+    - Fotos bei 390 und 1440 px, axe, Bericht.
 - **Stand:** offen
 
 ### 23. Einnahmen, Auswertungen, Export
