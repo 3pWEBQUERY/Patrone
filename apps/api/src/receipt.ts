@@ -6,7 +6,8 @@ import { formatMoney, money } from '@aera/domain';
 import { messages, type Locale } from '@aera/i18n';
 
 /**
- * The receipt of a paid order as a PDF (PRD section 9, F-57).
+ * The receipt of a paid order or of a membership's payment as a PDF (PRD
+ * section 9, F-57, F-64).
  *
  * The words come from the messages of the order's locale; the layout
  * follows the templates: Instrument Sans, and the second title line in
@@ -28,7 +29,16 @@ export interface ReceiptContent {
   readonly pageName: string;
   /** What was bought; a title only where the buyer may still see it. */
   readonly item:
-    { readonly kind: 'post' | 'product'; readonly title: string | null } | { readonly kind: 'tip' };
+    | { readonly kind: 'post' | 'product'; readonly title: string | null }
+    | { readonly kind: 'tip' }
+    | {
+        readonly kind: 'membership';
+        /** The tier the payment was for. */
+        readonly title: string;
+        /** The period it pays, from its start to the start of the next. */
+        readonly periodStart: Date;
+        readonly periodEnd: Date;
+      };
   readonly amount: number;
   readonly currency: string;
   /** The provider's name of the payment method, e.g. card or twint. */
@@ -48,7 +58,7 @@ export interface ReceiptText {
 }
 
 function itemKind(item: ReceiptContent['item']): string {
-  if (item.kind === 'tip') return 'tip';
+  if (item.kind === 'tip' || item.kind === 'membership') return item.kind;
   if (item.title === null) return item.kind === 'post' ? 'untitledPost' : 'untitledProduct';
   return item.kind;
 }
@@ -58,16 +68,20 @@ export function receiptText(content: ReceiptContent): ReceiptText {
   const format = (message: string, values: Record<string, string> = {}) =>
     String(new IntlMessageFormat(message, content.locale).format(values));
   const amount = formatMoney(money(content.amount, content.currency), content.locale);
-  const date = new Intl.DateTimeFormat(content.locale, {
+  const dates = new Intl.DateTimeFormat(content.locale, {
     dateStyle: 'long',
     timeZone: content.timeZone,
-  }).format(content.paidAt);
-  const title = content.item.kind === 'tip' ? '' : (content.item.title ?? '');
+  });
+  const { item } = content;
+  const title = item.kind === 'tip' ? '' : (item.title ?? '');
 
   const facts: [string, string][] = [
     [words.number, content.number],
-    [words.date, date],
+    [words.date, dates.format(content.paidAt)],
   ];
+  if (item.kind === 'membership') {
+    facts.push([words.period, dates.formatRange(item.periodStart, item.periodEnd)]);
+  }
   if (content.buyerEmail !== null) facts.push([words.buyer, content.buyerEmail]);
   if (content.paymentMethod !== null) {
     facts.push([words.paidWith, format(words.method, { method: content.paymentMethod })]);
@@ -86,7 +100,7 @@ export function receiptText(content: ReceiptContent): ReceiptText {
     line: {
       label: words.description,
       description: format(words.item, {
-        kind: itemKind(content.item),
+        kind: itemKind(item),
         item: title,
         page: content.pageName,
       }),
@@ -97,13 +111,30 @@ export function receiptText(content: ReceiptContent): ReceiptText {
   };
 }
 
+/**
+ * Spaces Intl puts in dates and ranges that Instrument Sans has no glyph
+ * for (thin and narrow no-break space): the PDF prints a plain space.
+ */
+const SPACES_WITHOUT_GLYPH = /[\u2009\u202f]/g;
+
+/** The text as the receipt's fonts can print it. */
+export function printable(text: string): string {
+  return text.replace(SPACES_WITHOUT_GLYPH, ' ');
+}
+
 const INK = '#16151a';
 const MUTED = '#6b6873';
 const RULE = '#dcd9e0';
 
 /** Renders the receipt on one A4 page. */
 export async function renderReceipt(content: ReceiptContent): Promise<Buffer> {
-  const text = receiptText(content);
+  const words = receiptText(content);
+  const text: ReceiptText = {
+    ...words,
+    issuer: words.issuer.map(printable),
+    facts: words.facts.map(([label, value]) => [printable(label), printable(value)] as const),
+    line: { ...words.line, description: printable(words.line.description) },
+  };
   const doc = new PDFDocument({
     size: 'A4',
     margin: 56,

@@ -3,9 +3,11 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
 import {
+  DbRuleViolation,
   demotePostsWithoutReaders,
   restoreDemotedPosts,
   syncPrices,
+  translateDbError,
   type Database,
   type TenantDb,
   type TenantModels,
@@ -310,16 +312,26 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
     async (request) => {
       const { creatorId, tierId } = request.params;
       const tenant = await teamOf(request, creatorId);
-      const demoted = await tenant.transaction(async (tx) => {
-        const deleted = await tx.tier.updateMany({
-          where: { id: tierId },
-          data: { deletedAt: now() },
+      const demoted = await tenant
+        .transaction(async (tx) => {
+          const deleted = await tx.tier.updateMany({
+            where: { id: tierId },
+            data: { deletedAt: now() },
+          });
+          if (deleted.count === 0) return null;
+          // Template: posts for members turn back into drafts when the last
+          // tier that opens them goes; restoring the tier publishes them again.
+          return demotePostsWithoutReaders(tx, tierId, await postOffersOf(tx));
+        })
+        .catch((error: unknown) => {
+          // F-63, until answered: the database keeps a tier with members, or
+          // with fans on their way in, out of the trash.
+          const refused = translateDbError(error);
+          if (refused instanceof DbRuleViolation && refused.rule === 'tierHasMembers') {
+            throw conflict('tier_has_members', 'The tier has members and cannot be deleted');
+          }
+          throw error;
         });
-        if (deleted.count === 0) return null;
-        // Template: posts for members turn back into drafts when the last
-        // tier that opens them goes; restoring the tier publishes them again.
-        return demotePostsWithoutReaders(tx, tierId, await postOffersOf(tx));
-      });
       if (demoted === null) {
         // Already in the trash: nothing to do.
         const trashed = await tenant.tier.findFirst({ where: { id: tierId, ...TRASHED } });

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
-import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { createTestDatabase, payTestMembership, type TestDatabase } from '@aera/db/testing';
 import { GUARDIAN_CONSENT_TEXT_VERSION, MEASUREMENT_CONSENT_VERSION } from '@aera/domain';
 import { createTestApp, type TestApp } from './helpers.js';
 import { ANONYMOUS, as, lastMailTo, signIn, tokenOf, type Identity } from './sign-in.js';
@@ -509,6 +509,29 @@ describe('the first offer', () => {
 
     state = await step(who, 'offer', { kind: 'none' });
     expect(state.creator).toMatchObject({ offer: { kind: 'none' }, stepReached: 'done' });
+  });
+
+  it('leaves a tier someone joined in place when the offer changes (section 20)', async () => {
+    const { who, creatorId } = await atOffer();
+    const first = await step(who, 'offer', { kind: 'tier', name: 'Mitglied', amount: 500 });
+    const tierId = (first.creator?.offer as { tierId: string }).tierId;
+    const tenant = db.forCreator(creatorId);
+    const price = await tenant.price.findFirstOrThrow({ where: { tierId } });
+    const member = await client.user.create({
+      data: { email: `mitglied-${Date.now().toString(36)}@example.test` },
+    });
+    await payTestMembership(tenant, { tierId, priceId: price.id, userId: member.id });
+
+    const state = await step(who, 'offer', { kind: 'tip', tipSet: '5-10-20' });
+    expect(state.creator?.offer).toMatchObject({ kind: 'tip' });
+    // The tier and its price stay for the member; the onboarding lets go of them.
+    expect(await tenant.tier.findMany({ select: { id: true, deletedAt: true } })).toEqual([
+      { id: tierId, deletedAt: null },
+    ]);
+    expect(await tenant.price.count({ where: { tierId } })).toBe(1);
+    expect(
+      (await tenant.creatorOnboarding.findUniqueOrThrow({ where: { creatorId } })).tierId,
+    ).toBeNull();
   });
 });
 

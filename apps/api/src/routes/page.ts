@@ -2,7 +2,15 @@ import { z } from 'zod';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
-import { glassColumns, isUuid, saveSectionLayout, type Database, type TenantDb } from '@aera/db';
+import {
+  glassColumns,
+  isUuid,
+  runningMembershipOf,
+  saveSectionLayout,
+  seatsTaken,
+  type Database,
+  type TenantDb,
+} from '@aera/db';
 import {
   aboutTooLong,
   areaOf,
@@ -406,10 +414,23 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
     async (request, reply) => {
       const found = await pageAt(request, request.params.address);
       const { tenant, loaded } = found;
-      const context = fanContext(request, found, request.query.as);
-      const [posts, collections] = await Promise.all([
+      const { as } = request.query;
+      const context = fanContext(request, found, as);
+      const limited = loaded.offers.tiers.filter((tier) => tier.seatLimit !== null);
+      const [posts, collections, taken, mine] = await Promise.all([
         fanPosts(context, null),
         fanCollections(tenant, context.now),
+        seatsTaken(
+          tenant,
+          limited.map((tier) => tier.id),
+        ),
+        // «Ansehen als» shows the page as someone else sees it.
+        as === undefined
+          ? runningMembershipOf(tenant, {
+              userId: request.viewer?.user.id ?? null,
+              claimHash: request.purchaseClaim,
+            })
+          : null,
       ]);
       reply.header('cache-control', 'private, no-store');
       return fanViewOf(
@@ -418,6 +439,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         posts,
         collections,
         config.checkout.tipMessageMaxLength,
+        { seatsTaken: taken, mine },
       );
     },
   );

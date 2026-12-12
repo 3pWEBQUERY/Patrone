@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { MemberSegment } from '@aera/domain';
 import type { MemberFilter, MemberPage } from '../src/members.js';
+import {
+  applyMembershipState,
+  recordCancellation,
+  undoCancellation,
+  type MembershipRow,
+  type MembershipState,
+} from '../src/subscriptions.js';
+import { payTestMembership } from '../src/testing.js';
 import { createCreator, createUser, runSql, someUuid, useDatabase } from './helpers.js';
 
 const ctx = useDatabase();
@@ -77,6 +85,7 @@ describe('members of a creator', () => {
       active: true,
       endedAt: null,
       note: null,
+      membership: null,
     });
     expect(await members.one(creator.id, revoked.id, NOW)).toMatchObject({
       tierId: basic,
@@ -253,6 +262,120 @@ describe('members of a creator', () => {
       new Map([[tier, total]]),
     );
   }, 60_000);
+});
+
+describe('members with a membership (section 20)', () => {
+  /** The provider's word on a membership: as it is, with these facts changed. */
+  const state = (row: MembershipRow, more: Partial<MembershipState>): MembershipState => ({
+    status: 'active',
+    priceId: row.priceId,
+    periodStart: row.periodStart,
+    periodEnd: row.periodEnd,
+    cancelAt: null,
+    endedAt: null,
+    providerPaymentMethodId: null,
+    pause: null,
+    change: null,
+    pending: null,
+    at: daysAgo(1),
+    ...more,
+  });
+
+  it('shows the running membership: paused, payment due, or cancelled to its end', async () => {
+    const { creator } = await createCreator(ctx.client);
+    const tenant = ctx.db.forCreator(creator.id);
+    const tier = await tenant.tier.create({
+      data: { creatorId: creator.id, name: 'Basis', position: 0 },
+    });
+    const price = await tenant.price.create({
+      data: {
+        creatorId: creator.id,
+        tierId: tier.id,
+        amount: 500,
+        currency: 'CHF',
+        interval: 'month',
+      },
+    });
+    const join = async (paidAt: Date) => {
+      const fan = await createUser(ctx.client);
+      const { membership } = await payTestMembership(
+        tenant,
+        { tierId: tier.id, priceId: price.id, userId: fan.id },
+        paidAt,
+      );
+      return { fan, membership };
+    };
+    const running = await join(daysAgo(10));
+    const paused = await join(daysAgo(40));
+    const due = await join(daysAgo(40));
+    const leaving = await join(daysAgo(10));
+    const left = await createUser(ctx.client);
+    await held(creator.id, left.id, tier.id, daysAgo(80), { endsAt: daysAgo(50) });
+
+    const pauseAt = paused.membership.periodEnd ?? NOW;
+    const resumeAt = new Date(pauseAt.getTime() + 60 * DAY);
+    await applyMembershipState(
+      tenant,
+      paused.membership.id,
+      state(paused.membership, { status: 'paused', pause: { at: pauseAt, resumeAt } }),
+    );
+    await applyMembershipState(
+      tenant,
+      due.membership.id,
+      state(due.membership, { status: 'past_due' }),
+    );
+    const cancelAt = leaving.membership.periodEnd;
+    const cancel = (at: Date) =>
+      recordCancellation(tenant, {
+        subscriptionId: leaving.membership.id,
+        reason: 'no_time',
+        offer: null,
+        outcome: 'canceled',
+        at,
+      });
+    // Cancelled, taken back, cancelled again; an offer taken later changes nothing.
+    await cancel(daysAgo(5));
+    await undoCancellation(tenant, { subscriptionId: leaving.membership.id, at: daysAgo(4) });
+    await cancel(daysAgo(2));
+    await recordCancellation(tenant, {
+      subscriptionId: leaving.membership.id,
+      reason: 'too_expensive',
+      offer: 'discount',
+      outcome: 'offer_accepted',
+      at: daysAgo(1),
+    });
+    await applyMembershipState(
+      tenant,
+      leaving.membership.id,
+      state(leaving.membership, { cancelAt }),
+    );
+
+    const one = (userId: string) => ctx.db.members.one(creator.id, userId, NOW);
+    expect(await one(running.fan.id)).toMatchObject({
+      active: true,
+      membership: { status: 'active', cancelAt: null, canceledAt: null, resumeAt: null },
+    });
+    expect(await one(paused.fan.id)).toMatchObject({
+      active: false,
+      membership: { status: 'paused', cancelAt: null, canceledAt: null, resumeAt },
+    });
+    expect((await one(due.fan.id))?.membership).toMatchObject({ status: 'past_due' });
+    expect(await one(leaving.fan.id)).toMatchObject({
+      active: true,
+      membership: { status: 'active', cancelAt, canceledAt: daysAgo(2), resumeAt: null },
+    });
+    expect(await one(left.id)).toMatchObject({ active: false, membership: null });
+
+    // «Gekündigt»: those who left and those cancelled to their end; a pause is no leaving.
+    const cancelled = await ctx.db.members.list(page(creator.id, { segment: { kind: 'ended' } }));
+    expect(cancelled.map((member) => member.userId).sort()).toEqual(
+      [leaving.fan.id, left.id].sort(),
+    );
+    expect(await ctx.db.members.count(filter(creator.id, { kind: 'ended' }))).toEqual({
+      total: 5,
+      matching: 2,
+    });
+  });
 });
 
 describe('member notes', () => {

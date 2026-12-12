@@ -454,8 +454,10 @@ describe('the page as fans see it (S-1, V-5)', () => {
             name: 'Studio-Pass',
             benefits: [],
             prices: [{ currency: 'CHF', interval: 'month', amount: 600 }],
+            seatsLeft: null,
           },
         ],
+        membership: null,
       },
     ]);
     expect(page.currency).toBe('CHF');

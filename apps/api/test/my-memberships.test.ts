@@ -53,12 +53,23 @@ beforeAll(async () => {
   test = await createTestApp(
     {
       rateLimitPerMinute: 5000,
-      checkout: { ...base, publishableKey: PUBLISHABLE, expiryMinutes: 60, perIpPerHour: 1000 },
+      checkout: {
+        ...base,
+        publishableKey: PUBLISHABLE,
+        expiryMinutes: 60,
+        perIpPerHour: 1000,
+        receiptIssuer: {
+          name: 'Aera (Test)',
+          address: ['Musterweg 1', '8000 Zürich'],
+          vatId: null,
+        },
+      },
     },
     { db, pool: new pg.Pool({ connectionString: testDb.url, max: 2 }), provider },
   );
   offline = await createTestApp(
-    {},
+    // Without an issuer there are no receipts (F-57).
+    { checkout: { ...base, receiptIssuer: { name: null, address: [], vatId: null } } },
     { db, pool: new pg.Pool({ connectionString: testDb.url, max: 2 }) },
   );
   await Promise.all([test.app.ready(), offline.app.ready()]);
@@ -934,6 +945,109 @@ describe('cancelling (B-2, F-62)', () => {
       { offer: 'lower_tier', outcome: 'offer_accepted' },
       { offer: 'yearly', outcome: 'offer_accepted' },
     ]);
+  });
+});
+
+describe('receipts (F-64, point 6)', () => {
+  interface Paid {
+    id: string;
+    paidAt: string;
+    amount: number;
+    currency: string;
+    periodStart: string;
+    periodEnd: string;
+    tierName: string;
+    paymentMethod: string | null;
+    receiptNumber: string | null;
+  }
+  const payments = (id: string) => url(id, '/payments');
+  const receipt = (id: string, paymentId: string) => url(id, `/payments/${paymentId}/receipt`);
+  async function paidOf(who: Identity, id: string): Promise<Paid[]> {
+    const response = await call(who, 'GET', payments(id));
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    return response.json<{ payments: Paid[] }>().payments;
+  }
+
+  it('lists the paid invoices, newest first, and gives each its receipt once numbered', async () => {
+    const c = await club();
+    const who = await fan();
+    const row = await member(c, who);
+    const [first, ...none] = await paidOf(who, row.id);
+    expect(none).toEqual([]);
+    const booked = await client.subscriptionPayment.findFirstOrThrow({
+      where: { subscriptionId: row.id },
+    });
+    expect(first).toEqual({
+      id: booked.id,
+      paidAt: booked.paidAt.toISOString(),
+      amount: 500,
+      currency: 'CHF',
+      periodStart: booked.periodStart.toISOString(),
+      periodEnd: booked.periodEnd.toISOString(),
+      tierName: 'Basis',
+      paymentMethod: 'card',
+      receiptNumber: null,
+    });
+    // Not numbered yet: no receipt.
+    expect((await call(who, 'GET', receipt(row.id, booked.id))).statusCode).toBe(404);
+
+    const number = await db.memberships.assignReceiptNumber({
+      paymentId: booked.id,
+      creatorId: c.creatorId,
+      year: 2026,
+    });
+    const response = await call(who, 'GET', receipt(row.id, booked.id));
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.headers['content-type']).toBe('application/pdf');
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(response.headers['content-disposition']).toBe(
+      `attachment; filename="Beleg-${number}.pdf"`,
+    );
+    const pdf = response.rawPayload.toString('latin1');
+    expect(pdf.startsWith('%PDF-')).toBe(true);
+    expect(pdf).toContain(`(Beleg ${number})`);
+
+    // The next month's invoice comes first.
+    await payOpenTestMembership(c.tenant, await rowOf(c, row.id), new Date());
+    const [next, before] = await paidOf(who, row.id);
+    expect(before).toMatchObject({ id: booked.id, receiptNumber: number });
+    expect(next).toMatchObject({ amount: 500, tierName: 'Basis', receiptNumber: null });
+  });
+
+  it('shows the receipts to the member alone, and only of that membership', async () => {
+    const c = await club();
+    const who = await fan();
+    const row = await member(c, who);
+    // One membership per page: the other is at another creator.
+    const elsewhere = await club();
+    const other = await member(elsewhere, who);
+    const booked = await client.subscriptionPayment.findFirstOrThrow({
+      where: { subscriptionId: row.id },
+    });
+    await db.memberships.assignReceiptNumber({
+      paymentId: booked.id,
+      creatorId: c.creatorId,
+      year: 2026,
+    });
+    expect((await call(who, 'GET', receipt(row.id, booked.id))).statusCode).toBe(200);
+
+    const stranger = await fan();
+    for (const path of [payments(row.id), receipt(row.id, booked.id)]) {
+      expect((await call(stranger, 'GET', path)).statusCode).toBe(404);
+      expect((await call(ANONYMOUS, 'GET', path)).statusCode).toBe(401);
+    }
+    // A payment of another membership, or none at all.
+    expect((await call(who, 'GET', receipt(other.id, booked.id))).statusCode).toBe(404);
+    expect((await call(who, 'GET', receipt(row.id, crypto.randomUUID()))).statusCode).toBe(404);
+    expect((await call(who, 'GET', receipt(row.id, 'kaputt'))).statusCode).toBe(404);
+    expect((await call(who, 'GET', payments('kaputt'))).statusCode).toBe(404);
+
+    // Without an issuer of receipts the list stays, the PDF waits.
+    expect((await call(who, 'GET', payments(row.id), undefined, offline)).statusCode).toBe(200);
+    const missing = await call(who, 'GET', receipt(row.id, booked.id), undefined, offline);
+    expect(missing.statusCode).toBe(503);
+    expect(missing.json()).toMatchObject({ error: { code: 'receipts_unavailable' } });
   });
 });
 

@@ -247,14 +247,38 @@ export async function findMemberMembership(
   reader: OrderReader,
 ): Promise<MembershipRow | null> {
   if (!isUuid(subscriptionId)) return null;
+  const by = readerWhere(reader);
+  if (by.length === 0) return null;
+  const row = await tenant.subscription.findFirst({
+    where: { id: subscriptionId, OR: by },
+    select: MEMBERSHIP,
+  });
+  return row === null ? null : toMembership(row);
+}
+
+/** The memberships of the person, or of the guest browser with this purchase key. */
+function readerWhere(reader: OrderReader): Prisma.SubscriptionWhereInput[] {
   const by: Prisma.SubscriptionWhereInput[] = [];
   if (reader.userId !== null && isUuid(reader.userId)) by.push({ userId: reader.userId });
   if (reader.claimHash !== null && /^[0-9a-f]{64}$/.test(reader.claimHash)) {
     by.push({ claimHash: Uint8Array.from(Buffer.from(reader.claimHash, 'hex')) });
   }
+  return by;
+}
+
+/**
+ * The membership that runs for this reader at the creator, paid or paused,
+ * the newest first: the page says «Du bist Mitglied». Null for anyone else.
+ */
+export async function runningMembershipOf(
+  tenant: TenantDb,
+  reader: OrderReader,
+): Promise<MembershipRow | null> {
+  const by = readerWhere(reader);
   if (by.length === 0) return null;
   const row = await tenant.subscription.findFirst({
-    where: { id: subscriptionId, OR: by },
+    where: { status: { in: RUNNING_PAID }, OR: by },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: MEMBERSHIP,
   });
   return row === null ? null : toMembership(row);

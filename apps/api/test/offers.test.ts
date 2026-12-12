@@ -7,7 +7,7 @@ import {
   type Database,
   type PrismaClient,
 } from '@aera/db';
-import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { createTestDatabase, payTestMembership, type TestDatabase } from '@aera/db/testing';
 import { createTestApp, type TestApp } from './helpers.js';
 import { ANONYMOUS, as, signIn, type Identity } from './sign-in.js';
 
@@ -384,6 +384,26 @@ describe('tiers (E-1, E-7)', () => {
     expect((await send(who, 'POST', `${url}/restore`)).statusCode).toBe(200);
   });
 
+  it('keeps a tier with members, or with a fan on the way in (F-63)', async () => {
+    const { who, creatorId, address } = await creator();
+    const { id } = await createTier(who, creatorId, paidTier());
+    const price = await client.price.findFirstOrThrow({
+      where: { tierId: id, currency: 'CHF', interval: 'month', supersededAt: null },
+    });
+    const member = await client.user.create({
+      data: { email: `${unique('mitglied')}@example.test` },
+    });
+    await payTestMembership(db.forCreator(creatorId), {
+      tierId: id,
+      priceId: price.id,
+      userId: member.id,
+    });
+    const url = `/v1/creators/${creatorId}/tiers/${id}`;
+    await refused(who, 'DELETE', url, undefined, 409, 'tier_has_members');
+    expect((await client.tier.findUniqueOrThrow({ where: { id } })).deletedAt).toBeNull();
+    expect((await fanPage(who, address)).sections.map((s) => s.kind)).toContain('membership');
+  });
+
   it('cannot bring back a tier after the retention period, or a second free one', async () => {
     const { who, creatorId } = await creator();
     const { id } = await createTier(who, creatorId, paidTier());
@@ -506,19 +526,22 @@ describe('the membership as fans see it', () => {
           name: 'Follower',
           benefits: ['Öffentliche Beiträge'],
           prices: [],
+          seatsLeft: null,
         },
         {
           id,
           kind: 'paid',
           name: 'Studio-Pass',
           benefits: ['Frühe Demos', 'Abstimmungen zum nächsten Mix'],
-          // No member limit or conversion flag for fans.
+          // The free seats instead of the limit; no conversion flag for fans.
           prices: [
             { currency: 'CHF', interval: 'month', amount: 700 },
             { currency: 'USD', interval: 'month', amount: 800 },
           ],
+          seatsLeft: 20,
         },
       ],
+      membership: null,
     });
   });
 });

@@ -10,6 +10,7 @@ import {
   type Database,
   type PrismaClient,
 } from '@aera/db';
+import { payTestMembership } from '@aera/db/testing';
 import { hashToken, newToken } from '../../src/auth/tokens.js';
 
 /**
@@ -95,6 +96,11 @@ export interface World {
     readonly membershipId: string;
     readonly guestMembershipId: string;
     readonly guestMemberEmail: string;
+    /** A paid membership of A with its numbered receipt (section 20, F-64). */
+    readonly paidMembershipId: string;
+    readonly paidMemberEmail: string;
+    readonly membershipPaymentId: string;
+    readonly membershipReceiptNumber: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
@@ -460,6 +466,18 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     providerCustomerId: 'cus_geheim_gast_a',
   });
 
+  const paidMember = await client.user.create({ data: { email: 'mitglied-von-a@example.test' } });
+  const paid = await payTestMembership(
+    tenantA,
+    { tierId, priceId: tierPrice.id, userId: paidMember.id },
+    new Date(Date.now() - 24 * 60 * 60 * 1000),
+  );
+  const membershipReceiptNumber = await db.memberships.assignReceiptNumber({
+    paymentId: paid.payment.id,
+    creatorId: creatorA.id,
+    year: new Date().getUTCFullYear(),
+  });
+
   const ownerB = await client.user.create({ data: { email: 'inhaber-b@example.test' } });
   const { creatorId: creatorBId } = await db.onboarding.openCreator({
     userId: ownerB.id,
@@ -533,6 +551,10 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     membershipId: membership.id,
     guestMembershipId: guestMembership.id,
     guestMemberEmail,
+    paidMembershipId: paid.membership.id,
+    paidMemberEmail: paidMember.email,
+    membershipPaymentId: paid.payment.id,
+    membershipReceiptNumber,
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

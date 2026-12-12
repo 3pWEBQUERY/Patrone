@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ANONYMOUS, type AccessRule, type Viewer } from '@aera/domain';
 import {
+  applyMembershipState,
   createPrismaClient,
   databaseFromClient,
   openOrder,
   type Database,
+  type MembershipRow,
+  type MembershipState,
   type PrismaClient,
 } from '@aera/db';
 import {
@@ -901,6 +904,43 @@ describe('hasPayingMembers (F-13)', () => {
     });
   }
 
+  /** A fan's membership of the paid tier, first paid at `paidAt`. */
+  async function joined(c: Awaited<ReturnType<typeof withTiers>>, paidAt: Date) {
+    const tenant = db.forCreator(c.creatorId);
+    const price = await tenant.price.create({
+      data: {
+        creatorId: c.creatorId,
+        tierId: c.paid,
+        amount: 500,
+        currency: 'CHF',
+        interval: 'month',
+      },
+    });
+    const fan = await client.user.create({ data: { email: `${randomUUID()}@example.test` } });
+    const { membership } = await payTestMembership(
+      tenant,
+      { tierId: c.paid, priceId: price.id, userId: fan.id },
+      paidAt,
+    );
+    return membership;
+  }
+
+  /** The provider's word on a membership: as it is, with these facts changed. */
+  const stateOf = (row: MembershipRow, more: Partial<MembershipState>): MembershipState => ({
+    status: 'active',
+    priceId: row.priceId,
+    periodStart: row.periodStart,
+    periodEnd: row.periodEnd,
+    cancelAt: null,
+    endedAt: null,
+    providerPaymentMethodId: null,
+    pause: null,
+    change: null,
+    pending: null,
+    at: now,
+    ...more,
+  });
+
   it('finds no paying members where nobody paid for a paid tier', async () => {
     const c = await withTiers();
     expect(await control().hasPayingMembers(c.creatorId)).toBe(false);
@@ -909,10 +949,35 @@ describe('hasPayingMembers (F-13)', () => {
     await grantFrom(world.fan, c.creatorId, c.free, 'gift');
     await grantFrom(world.fan, c.creatorId, c.paid, 'manual');
     await grantFrom(world.fan, c.creatorId, c.paid, 'loyalty');
-    await grantFrom(world.fan, c.creatorId, c.paid, 'subscription', { endsAt: hours(-1) });
-    await grantFrom(world.fan, c.creatorId, c.paid, 'subscription', { revokedAt: hours(-1) });
-    await grantFrom(world.fan, c.creatorId, c.paid, 'subscription', { startsAt: hours(1) });
+    await grantFrom(world.fan, c.creatorId, c.paid, 'gift', { endsAt: hours(-1) });
+    await grantFrom(world.fan, c.creatorId, c.paid, 'gift', { revokedAt: hours(-1) });
+    await grantFrom(world.fan, c.creatorId, c.paid, 'gift', { startsAt: hours(1) });
+    // A membership that ended.
+    const ended = await joined(c, hours(-24 * 40));
+    await applyMembershipState(
+      db.forCreator(c.creatorId),
+      ended.id,
+      stateOf(ended, { status: 'canceled', cancelAt: hours(-1), endedAt: hours(-1) }),
+    );
     expect(await control().hasPayingMembers(c.creatorId)).toBe(false);
+  });
+
+  // A paused membership holds no access while it pauses, and still runs (F-60).
+  it('counts a membership that pauses', async () => {
+    const c = await withTiers();
+    const paused = await joined(c, hours(-24 * 40));
+    const pauseAt = paused.periodEnd ?? hours(-1);
+    await applyMembershipState(
+      db.forCreator(c.creatorId),
+      paused.id,
+      stateOf(paused, { status: 'paused', pause: { at: pauseAt, resumeAt: hours(24 * 30) } }),
+    );
+    expect(
+      await client.entitlement.count({
+        where: { sourceId: paused.id, OR: [{ endsAt: null }, { endsAt: { gt: now } }] },
+      }),
+    ).toBe(0);
+    expect(await control().hasPayingMembers(c.creatorId)).toBe(true);
   });
 
   // An order holds only the post or product it sold (section 19): a paid tier

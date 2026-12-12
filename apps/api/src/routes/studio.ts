@@ -2,7 +2,15 @@ import { z } from 'zod';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
-import { readSectionOrder, writeSectionLayout, type Database, type TenantDb } from '@aera/db';
+import {
+  membershipSettingsOf,
+  readSectionOrder,
+  saveRetentionDiscount,
+  writeSectionLayout,
+  type Database,
+  type MembershipSettingsRow,
+  type TenantDb,
+} from '@aera/db';
 import {
   areaOf,
   areasOn,
@@ -14,6 +22,11 @@ import {
   normalizeMemberNote,
   PAGE_SECTIONS,
   parseMemberSegment,
+  RETENTION_MONTHS_MAX,
+  RETENTION_MONTHS_MIN,
+  RETENTION_PERCENT_MAX,
+  RETENTION_PERCENT_MIN,
+  retentionDiscountProblem,
   sectionsOn,
   withoutSection,
   withSection,
@@ -72,6 +85,36 @@ const areaParams = creatorParams.extend({ area: z.enum(AREAS) });
 const exportQuery = z.object({ locale: z.enum(locales).default('de-CH') });
 
 const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
+
+/** The discount on cancelling (F-62, point 3): 5 to 90 % for 1 to 12 months, or off. */
+const membershipSettingsView = z.object({
+  retentionDiscount: z.object({
+    on: z.boolean(),
+    percent: z.number().int(),
+    months: z.number().int(),
+    /** The bounds the form keeps to. */
+    percentMin: z.number().int(),
+    percentMax: z.number().int(),
+    monthsMin: z.number().int(),
+    monthsMax: z.number().int(),
+  }),
+});
+
+function membershipSettingsViewOf(
+  settings: MembershipSettingsRow,
+): z.infer<typeof membershipSettingsView> {
+  return {
+    retentionDiscount: {
+      on: settings.retentionDiscount !== null,
+      percent: settings.retentionPercent,
+      months: settings.retentionMonths,
+      percentMin: RETENTION_PERCENT_MIN,
+      percentMax: RETENTION_PERCENT_MAX,
+      monthsMin: RETENTION_MONTHS_MIN,
+      monthsMax: RETENTION_MONTHS_MAX,
+    },
+  };
+}
 
 /** Longest search the member list takes: an e-mail address is at most 254 characters. */
 const MEMBER_SEARCH_MAX_LENGTH = 254;
@@ -422,6 +465,56 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
         collections: editor.collections,
         tips: editor.tips,
       };
+    },
+  );
+
+  // ── Memberships: the discount on cancelling (F-04, F-62) ─────────────
+
+  app.get(
+    '/v1/creators/:creatorId/membership-settings',
+    {
+      config: team,
+      schema: {
+        tags: ['Studio'],
+        summary: 'The discount members are offered when they cancel («Rabatt bei Kündigung»)',
+        params: creatorParams,
+        response: { 200: membershipSettingsView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { tenant } = await teamOf(request, request.params.creatorId);
+      return membershipSettingsViewOf(await membershipSettingsOf(tenant));
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/membership-settings',
+    {
+      config: team,
+      schema: {
+        tags: ['Studio'],
+        summary: 'Switches the discount on cancelling on or off and sets how much for how long',
+        params: creatorParams,
+        body: z.object({
+          on: z.boolean(),
+          percent: z.number().int(),
+          months: z.number().int(),
+        }),
+        response: { 200: membershipSettingsView },
+      },
+    },
+    async (request) => {
+      const { tenant } = await teamOf(request, request.params.creatorId);
+      const { on, percent, months } = request.body;
+      const problem = retentionDiscountProblem({ percent, months });
+      if (problem !== null) {
+        throw unprocessable(
+          `discount_${problem}`,
+          `The discount's ${problem} lies outside its bounds`,
+        );
+      }
+      return membershipSettingsViewOf(await saveRetentionDiscount(tenant, { on, percent, months }));
     },
   );
 };

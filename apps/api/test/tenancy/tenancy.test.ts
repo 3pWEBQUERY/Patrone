@@ -76,7 +76,7 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(59);
+    expect(world.markers).toHaveLength(63);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.collectionPost.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.postTag.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
@@ -86,13 +86,18 @@ describe('tenant matrix (criterion 15)', () => {
     );
     expect(await client.dataExport.count({ where: { userId: world.a.fanId } })).toBe(1);
     expect(await client.product.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
-    expect(await client.ledgerEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
-    expect(await client.entitlement.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
+    // A payment's two entries and the four of the paid membership's first invoice.
+    expect(await client.ledgerEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(6);
+    // The manual one and the paid membership's.
+    expect(await client.entitlement.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.memberNote.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.payoutAccount.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.payout.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.order.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
-    expect(await client.subscription.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
+    expect(await client.subscription.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
+    expect(
+      await client.subscriptionPayment.count({ where: { creatorId: world.a.creatorId } }),
+    ).toBe(1);
   });
 
   for (const [key, entry] of Object.entries(MATRIX)) {
@@ -138,9 +143,10 @@ describe('tenant matrix (criterion 15)', () => {
       expect.arrayContaining([
         { id: world.a.membershipId, status: 'incomplete' },
         { id: world.a.guestMembershipId, status: 'incomplete' },
+        { id: world.a.paidMembershipId, status: 'active' },
       ]),
     );
-    expect(await client.subscription.count()).toBe(2);
+    expect(await client.subscription.count()).toBe(3);
   });
 
   it('left A’s files where they were after all probes', async () => {

@@ -890,7 +890,18 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Teil 3b fertig: `GET /v1/me/subscriptions` (Meine Mitgliedschaften mit nächster Zahlung, geplanter Pause, geplantem oder wartendem Wechsel, Rabatt und den erlaubten Aktionen), `GET …/:subscriptionId/plans` (Stufen zum Wechseln mit Zeitpunkt und Hinderungsgrund), `GET`/`POST …/offer` (Angebot zum Kündigungsgrund nach F-62 und dessen Annahme), `POST`/`DELETE …/pause` (F-60), `POST`/`DELETE …/change` (F-61), `POST`/`DELETE …/cancel` (F-62, auch Zurücknehmen) und `POST …/refresh` (Stand nach 3-D Secure). Jede Aktion läuft unter einer Sperre je Mitgliedschaft in Redis (`409 action_running`), mit Grenze je Konto und Stunde; Platz und Wechsel werden vor dem Anbieter reserviert und bei einem Fehler wieder frei. E-Mails bei Pause, Wechsel und Kündigung nach F-64.
   - Abweichungen vom Plan: Die Abbildung des Stripe-Stands auf Aera liegt jetzt in `@aera/payments` (`membershipStateOf`), damit Worker und API dieselbe benutzen. `closePause` nimmt `began`, weil der Anbieter sagt, ob eine Pause schon lief. Die E-Mail zu einem teureren Wechsel, der auf 3-D Secure wartet, geht erst bei `refresh` hinaus, wenn die Zahlung durch ist. `Memberships.creatorOf` findet die Seite einer eigenen Mitgliedschaft, ohne dass die API über alle Creator sucht.
   - Tests: 20 neue API-Tests, 5 für die Abbildung im Paket payments, 2 neue db-Fälle; Mandantenmatrix um 14 Routen erweitert. API 664 Tests grün (Abdeckung 98.5 % Anweisungen, 94.1 % Zweige), db 370, payments 83, worker 171.
-  - Als Nächstes: Teil 3c (Belege, Studio, Stufe löschen), dann Web und Prüfung.
+  - CI zu Teil 3a: fehlgeschlagen, weil zwei Browser-Tests wackelten (Klick vor der Hydrierung bei «E-Mails abbestellen», Neuladen vor dem Speichern der Trinkgeld-Auswahl im Studio). Beide Tests warten jetzt richtig (eigener Commit); lokal je zweimal grün.
+  - Teil 3c fertig: Belege je bezahlter Rechnung (`GET /v1/me/subscriptions/:id/payments` und `…/payments/:paymentId/receipt` als PDF mit Stufe und Zeitraum, F-64 Punkt 6), Rabatt bei Kündigung im Studio (`GET`/`PUT /v1/creators/:creatorId/membership-settings`, F-04 und F-62), neue Stände der Mitglieder im Studio und im CSV (aktiv, Zahlung offen, pausiert, gekündigt mit Enddatum, beendet), Stufe mit Mitgliedern lässt sich nicht löschen (`409 tier_has_members`, F-63), und die Fan-Ansicht zeigt freie Plätze je Stufe und die eigene Mitgliedschaft («Du bist Mitglied»).
+  - Abweichungen, im Bericht zu nennen:
+    - Das Segment «Gekündigt» der Mitglieder enthält auch Mitgliedschaften, die zum Periodenende gekündigt sind; pausierte zählen als laufend.
+    - `hasPayingMembers` (Prüfungen F-13 und F-54) zählt laufende Mitgliedschaften; früher nur Zugänge.
+    - Ändert jemand im Onboarding das Angebot, bleibt eine Stufe, der schon jemand beigetreten ist, stehen; nur die Verknüpfung zum Onboarding fällt weg.
+    - Ob eine Stufe Mitglieder hat, entscheidet beim Löschen allein der Trigger AE024; die API übersetzt ihn in `409 tier_has_members`.
+    - Ein Fan mitten im Checkout hält seinen Platz, wie beim Beitritt geprüft; die Fan-Ansicht zeigt dann «Ausgebucht», bis der Checkout abläuft.
+    - Belege gibt es angemeldet im Fan-Bereich; ein Gast sieht sie, sobald er sich mit dem Konto anmeldet, das die Zahlung angelegt hat. Ohne Aussteller (`RECEIPT_ISSUER_NAME`) antwortet der Beleg mit `503 receipts_unavailable`, wie bei Käufen.
+    - Kündigungsgründe werden nur gezählt (`cancelReasonCounts`) und erst in Abschnitt 23 gezeigt.
+  - Tests: 11 neue API-Tests (Studio 2, Belege 3 und 2, Fan-Ansicht 2, Stufe löschen 1, Onboarding 1), 2 db-Fälle, 1 access-Fall; die Testwelt der Mandantenmatrix hat jetzt eine bezahlte Mitgliedschaft von A mit Beleg, die Matrix 7 Routen mehr (221 grün). API 682 Tests grün (Abdeckung 98.5 % Anweisungen, 94.0 % Zweige, 99.3 % Zeilen), db 372, access 64 (99.3 % Anweisungen, 97.4 % Zweige), payments 83, worker 171; Typen, Lint und Format sauber. Ein erster voller Lauf brach ab, weil der Docker-Dienst an seinem Zeitlimit beendet wurde; nach dem Neustart lief alles durch.
+  - Als Nächstes: Teil 4 (Web), dann Teil 5 (Prüfung).
 
 ### 21. Zahlungsrettung
 - **PRD:** B-1.
@@ -899,6 +910,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Nachrichten mit Ein-Klick-Aktualisierung der Zahlungsart.
   - Karenz mit Zugriff, Dauer als Konfiguration (Beispielwert 7 Tage).
   - Kennzahl «gerettete Zahlungen».
+  - Segment «Zahlung offen» bei den Mitgliedern im Studio (Vorlage; in Abschnitt 12 zurückgestellt). Den Stand «Zahlung offen» zeigt die Liste seit Abschnitt 20.
 - **Tests:** Ende-zu-Ende im Stripe-Testmodus mit Test Clock. Fehlgeschlagene Abbuchung, Wiederholung, E-Mail, neue Zahlungsart, Abo läuft ohne Unterbruch.
 - **Kriterien:** **5**.
 - **Stand:** offen

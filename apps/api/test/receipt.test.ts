@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { receiptText, renderReceipt, type ReceiptContent } from '../src/receipt.js';
+import { printable, receiptText, renderReceipt, type ReceiptContent } from '../src/receipt.js';
 
 const content: ReceiptContent = {
   locale: 'de-CH',
@@ -82,6 +82,37 @@ describe('the words of a receipt (F-57)', () => {
   });
 });
 
+describe('the receipt of a membership’s payment (F-64)', () => {
+  const membership = {
+    kind: 'membership',
+    title: 'Studio-Pass',
+    periodStart: new Date('2026-12-12T22:30:00Z'),
+    periodEnd: new Date('2027-01-12T22:30:00Z'),
+  } as const;
+
+  it('names the tier and the period it pays', () => {
+    const text = receiptText({ ...content, item: membership, amount: 500 });
+    expect(text.facts).toEqual([
+      ['Nummer', '2026-000123'],
+      ['Datum', '12. Dezember 2026'],
+      ['Zeitraum', '12. Dezember 2026\u2009–\u200912. Januar 2027'],
+      ['Für', 'fan@example.test'],
+      ['Bezahlt mit', 'TWINT'],
+    ]);
+    expect(text.line).toEqual({
+      label: 'Beschreibung',
+      description: 'Mitgliedschaft «Studio-Pass» bei Mara Lindqvist',
+      amount: 'CHF\u00a05.00',
+    });
+  });
+
+  it('speaks English', () => {
+    const text = receiptText({ ...content, locale: 'en', item: membership });
+    expect(text.facts[2]).toEqual(['Period', 'December 12, 2026\u2009–\u2009January 12, 2027']);
+    expect(text.line.description).toBe('Membership “Studio-Pass” at Mara Lindqvist');
+  });
+});
+
 describe('the receipt as a PDF', () => {
   it('is one A4 page with the Instrument fonts, the same for the same receipt', async () => {
     const pdf = await renderReceipt(content);
@@ -95,5 +126,22 @@ describe('the receipt as a PDF', () => {
     expect(raw).toMatch(/\/Title (\d+) 0 R/);
     expect(raw).toContain('(Beleg 2026-000123)');
     expect((await renderReceipt(content)).equals(pdf)).toBe(true);
+  });
+
+  it('prints the spaces of a period in a glyph its font has', async () => {
+    expect(printable('12. Dezember 2026\u2009–\u200912. Januar 2027')).toBe(
+      '12. Dezember 2026 – 12. Januar 2027',
+    );
+    expect(printable('10:30\u202fPM')).toBe('10:30 PM');
+    const pdf = await renderReceipt({
+      ...content,
+      item: {
+        kind: 'membership',
+        title: 'Studio-Pass',
+        periodStart: new Date('2026-12-12T22:30:00Z'),
+        periodEnd: new Date('2027-01-12T22:30:00Z'),
+      },
+    });
+    expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(1);
   });
 });

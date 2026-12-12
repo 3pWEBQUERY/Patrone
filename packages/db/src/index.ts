@@ -129,6 +129,7 @@ export {
   priceOfProviderPrice,
   providerPriceOf,
   recordCancellation,
+  runningMembershipOf,
   recordPause,
   reserveChange,
   reservePending,
@@ -277,6 +278,7 @@ export {
   type MemberPage,
   type Members,
   type MemberSummary,
+  type RunningMembership,
 } from './members.js';
 export {
   createMailDirectory,

@@ -49,6 +49,19 @@ export interface Member {
   readonly endedAt: Date | null;
   /** The team's note, if any. */
   readonly note: string | null;
+  /** The membership that runs here, paid or paused (section 20); null without one. */
+  readonly membership: RunningMembership | null;
+}
+
+/** A member's running membership as the studio shows it (template: «Aktiv», «Gekündigt am …»). */
+export interface RunningMembership {
+  readonly status: 'active' | 'past_due' | 'paused';
+  /** When a cancelled membership ends; null while it runs on. */
+  readonly cancelAt: Date | null;
+  /** When the member cancelled it (F-62); null unless it is cancelled. */
+  readonly canceledAt: Date | null;
+  /** When a pause ends (F-60). */
+  readonly resumeAt: Date | null;
 }
 
 export interface MemberSummary {
@@ -78,6 +91,10 @@ interface Row {
   active: boolean;
   ended_at: Date | null;
   note: string | null;
+  membership_status: RunningMembership['status'] | null;
+  cancel_at: Date | null;
+  canceled_at: Date | null;
+  resume_at: Date | null;
 }
 
 /**
@@ -115,13 +132,34 @@ function membersOf(creatorId: string, now: Date): Prisma.Sql {
  */
 const ADDRESS = Prisma.sql`CASE WHEN u."anonymized_at" IS NULL THEN u."email" END`;
 
-/** The rows of "m" with their e-mail ("u") and note ("n"). */
+/**
+ * The rows of "m" with their e-mail ("u"), note ("n") and running membership
+ * ("s"): the newest one that is paid or paused, if a member has two (F-65).
+ */
 function withPeople(creatorId: string): Prisma.Sql {
   return Prisma.sql`
       FROM "m"
       JOIN "users" u ON u."id" = m."user_id"
-      LEFT JOIN "member_notes" n ON n."creator_id" = ${creatorId}::uuid AND n."user_id" = m."user_id"`;
+      LEFT JOIN "member_notes" n ON n."creator_id" = ${creatorId}::uuid AND n."user_id" = m."user_id"
+      LEFT JOIN LATERAL (
+        SELECT r."status"::text AS "status", r."cancel_at", r."resume_at",
+               CASE WHEN r."cancel_at" IS NOT NULL THEN (
+                 SELECT c."created_at" FROM "subscription_cancellations" c
+                  WHERE c."creator_id" = ${creatorId}::uuid AND c."subscription_id" = r."id"
+                    AND c."outcome" = 'canceled' AND c."undone_at" IS NULL
+                  ORDER BY c."created_at" DESC, c."id" DESC LIMIT 1) END AS "canceled_at"
+          FROM "subscriptions" r
+         WHERE r."creator_id" = ${creatorId}::uuid AND r."user_id" = m."user_id"
+           AND r."status" IN ('active', 'past_due', 'paused')
+         ORDER BY r."started_at" DESC NULLS LAST, r."id" DESC
+         LIMIT 1) s ON TRUE`;
 }
+
+/** The columns of a member, from "m", "u", "n" and "s". */
+const COLUMNS = Prisma.sql`
+        m."user_id", ${ADDRESS} AS "email", m."tier_id", m."since", m."active", m."ended_at",
+        n."text" AS "note", s."status" AS "membership_status", s."cancel_at", s."canceled_at",
+        s."resume_at"`;
 
 function matches(filter: MemberFilter): Prisma.Sql {
   const search = filter.search.trim().toLowerCase();
@@ -130,7 +168,8 @@ function matches(filter: MemberFilter): Prisma.Sql {
     segment.kind === 'new'
       ? Prisma.sql`m."since" >= ${filter.newSince}`
       : segment.kind === 'ended'
-        ? Prisma.sql`NOT m."active"`
+        ? // «Gekündigt»: no tier in force and none paused, or cancelled to its end.
+          Prisma.sql`((NOT m."active" AND s."status" IS NULL) OR s."cancel_at" IS NOT NULL)`
         : segment.kind === 'tier'
           ? Prisma.sql`m."tier_id" = ${segment.tierId}::uuid`
           : Prisma.sql`TRUE`;
@@ -148,6 +187,15 @@ function toMember(row: Row): Member {
     active: row.active,
     endedAt: row.ended_at,
     note: row.note,
+    membership:
+      row.membership_status === null
+        ? null
+        : {
+            status: row.membership_status,
+            cancelAt: row.cancel_at,
+            canceledAt: row.canceled_at,
+            resumeAt: row.resume_at,
+          },
   };
 }
 
@@ -170,8 +218,7 @@ export function createMembers(client: PrismaClient): Members {
           : Prisma.sql`(m."since", m."user_id") < (${page.after.since}::timestamptz, ${page.after.userId}::uuid)`;
       const rows = await client.$queryRaw<Row[]>`
         ${membersOf(page.creatorId, page.now)}
-        SELECT m."user_id", ${ADDRESS} AS "email", m."tier_id", m."since", m."active", m."ended_at",
-               n."text" AS "note"
+        SELECT ${COLUMNS}
         ${withPeople(page.creatorId)}
          WHERE ${matches(page)} AND ${after}
          ORDER BY m."since" DESC, m."user_id" DESC
@@ -195,8 +242,7 @@ export function createMembers(client: PrismaClient): Members {
       if (!isUuid(userId)) return null;
       const rows = await client.$queryRaw<Row[]>`
         ${membersOf(creatorId, now)}
-        SELECT m."user_id", ${ADDRESS} AS "email", m."tier_id", m."since", m."active", m."ended_at",
-               n."text" AS "note"
+        SELECT ${COLUMNS}
         ${withPeople(creatorId)}
          WHERE m."user_id" = ${userId}::uuid`;
       const [row] = rows;

@@ -730,6 +730,31 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'signed_in',
     probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/studio/posts` }],
   },
+  'GET /v1/creators/:creatorId/membership-settings': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/membership-settings` },
+    ],
+  },
+  'HEAD /v1/creators/:creatorId/membership-settings': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/membership-settings` },
+    ],
+  },
+  'PUT /v1/creators/:creatorId/membership-settings': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: `/v1/creators/${world.a.creatorId}/membership-settings`,
+        payload: { on: false, percent: 50, months: 3 },
+      },
+    ],
+  },
   'GET /v1/creators/:creatorId/members': {
     tenancy: 'creator',
     auth: 'signed_in',
@@ -1310,6 +1335,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     probes: () => [{ method: 'HEAD', url: '/v1/me/subscriptions' }],
   },
   ...memberActions(),
+  ...memberReceipts(),
   'GET /v1/me/library': {
     tenancy: 'self',
     auth: 'signed_in',
@@ -1667,6 +1693,37 @@ function offerProbes(
  * about A's fan's and A's guest's memberships, which are no business of
  * theirs, and about one that does not exist.
  */
+/** A's member's receipts (F-64): the list and the PDF, by membership and payment. */
+function memberReceipts(): Record<string, MatrixEntry> {
+  const entries: Record<string, MatrixEntry> = {};
+  for (const method of ['GET', 'HEAD'] as const) {
+    entries[`${method} /v1/me/subscriptions/:subscriptionId/payments`] = {
+      tenancy: 'self',
+      auth: 'signed_in',
+      probes: (world) =>
+        [world.a.paidMembershipId, world.a.membershipId, randomUUID()].map((id) => ({
+          method,
+          url: `/v1/me/subscriptions/${id}/payments`,
+        })),
+    };
+    entries[`${method} /v1/me/subscriptions/:subscriptionId/payments/:paymentId/receipt`] = {
+      tenancy: 'self',
+      auth: 'signed_in',
+      probes: (world) => [
+        {
+          method,
+          url: `/v1/me/subscriptions/${world.a.paidMembershipId}/payments/${world.a.membershipPaymentId}/receipt`,
+        },
+        {
+          method,
+          url: `/v1/me/subscriptions/${world.a.membershipId}/payments/${world.a.membershipPaymentId}/receipt`,
+        },
+      ],
+    };
+  }
+  return entries;
+}
+
 function memberActions(): Record<string, MatrixEntry> {
   const actions: readonly (readonly [
     'GET' | 'HEAD' | 'POST' | 'DELETE',

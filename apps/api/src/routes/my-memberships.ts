@@ -10,6 +10,7 @@ import {
   findMembership,
   grantDiscount,
   MembershipError,
+  membershipPayments,
   membershipSettingsOf,
   pausesSince,
   priceOfProviderPrice,
@@ -37,6 +38,7 @@ import {
   pauseEnding,
   pauseProblem,
   pauseWindow,
+  PLATFORM_TIME_ZONE,
   retentionOffer,
   SUBSCRIPTION_STATUSES,
   type CancelReason,
@@ -53,6 +55,7 @@ import { withinLimit, type Limiter } from '../auth/limiter.js';
 import { viewerOf } from '../auth/session.js';
 import { paymentsOf } from '../buying.js';
 import type { EmailOutbox } from '../email-outbox.js';
+import { ApiError } from '../errors.js';
 import {
   callProvider,
   conflict,
@@ -62,6 +65,7 @@ import {
 } from '../memberships.js';
 import { fanOffers } from '../offers.js';
 import { loadPage, notFound } from '../page-view.js';
+import { receiptText, renderReceipt, type ReceiptContent } from '../receipt.js';
 import { tierNames } from '../studio.js';
 
 /**
@@ -112,6 +116,24 @@ const PAUSE_PROBLEMS = [
 ] as const satisfies readonly PauseProblem[];
 
 const membershipParams = z.object({ subscriptionId: z.string() });
+
+const paymentParams = membershipParams.extend({ paymentId: z.string() });
+
+/** A paid invoice of a membership: what it cost and the period it paid (F-64). */
+const paymentView = z.object({
+  id: z.string(),
+  paidAt: z.date(),
+  amount: z.number().int(),
+  currency: z.string(),
+  periodStart: z.date(),
+  periodEnd: z.date(),
+  /** The tier the payment was for, also once it is gone from the page. */
+  tierName: z.string(),
+  /** The provider's name of the payment method, e.g. card or twint. */
+  paymentMethod: z.string().nullable(),
+  /** For …/payments/:paymentId/receipt once numbered; numbering follows the payment shortly. */
+  receiptNumber: z.string().nullable(),
+});
 
 const planView = z.object({
   tierId: z.string(),
@@ -1158,5 +1180,99 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
             : null;
         return answer(acting, after, payment);
       }),
+  );
+
+  // ── Receipts (F-64, point 6) ─────────────────────────────────────────
+
+  app.get(
+    '/v1/me/subscriptions/:subscriptionId/payments',
+    {
+      config: SELF,
+      schema: {
+        tags: ['Mitgliedschaft'],
+        summary: 'The paid invoices of the person’s membership, newest first, with their receipts',
+        params: membershipParams,
+        response: { 200: z.object({ payments: z.array(paymentView) }) },
+      },
+    },
+    async (request, reply) => {
+      const userId = viewerOf(request).user.id;
+      const { tenant, row } = await own(userId, request.params.subscriptionId);
+      const payments = await membershipPayments(tenant, row.id);
+      const names = await tierNames(
+        tenant,
+        payments.map((payment) => payment.tierId),
+      );
+      reply.header('cache-control', PRIVATE);
+      return {
+        payments: payments.map((payment) => ({
+          id: payment.id,
+          paidAt: payment.paidAt,
+          amount: payment.amount,
+          currency: payment.currency,
+          periodStart: payment.periodStart,
+          periodEnd: payment.periodEnd,
+          tierName: names.get(payment.tierId) ?? '',
+          paymentMethod: payment.paymentMethod,
+          receiptNumber: payment.receiptNumber,
+        })),
+      };
+    },
+  );
+
+  app.get(
+    '/v1/me/subscriptions/:subscriptionId/payments/:paymentId/receipt',
+    {
+      config: SELF,
+      schema: {
+        tags: ['Mitgliedschaft'],
+        summary: 'The receipt of one paid invoice of the person’s membership as a PDF (F-64)',
+        params: paymentParams,
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', PRIVATE);
+      const userId = viewerOf(request).user.id;
+      const { tenant, row } = await own(userId, request.params.subscriptionId);
+      const payment = (await membershipPayments(tenant, row.id)).find(
+        (paid) => paid.id === request.params.paymentId,
+      );
+      if (payment === undefined || payment.receiptNumber === null) throw notFound();
+      const issuer = config.checkout.receiptIssuer;
+      if (issuer.name === null) {
+        throw new ApiError(503, 'receipts_unavailable', 'No issuer of receipts is configured');
+      }
+      const [page, names, [address]] = await Promise.all([
+        tenant.page.findUniqueOrThrow({
+          where: { creatorId: tenant.creatorId },
+          select: { name: true },
+        }),
+        tierNames(tenant, [payment.tierId]),
+        db.mail.addressesOf([payment.userId]),
+      ]);
+      const content: ReceiptContent = {
+        locale: row.locale,
+        issuer: { ...issuer, name: issuer.name },
+        number: payment.receiptNumber,
+        paidAt: payment.paidAt,
+        timeZone: PLATFORM_TIME_ZONE,
+        buyerEmail: address?.email ?? null,
+        pageName: page.name,
+        item: {
+          kind: 'membership',
+          title: names.get(payment.tierId) ?? '',
+          periodStart: payment.periodStart,
+          periodEnd: payment.periodEnd,
+        },
+        amount: payment.amount,
+        currency: payment.currency,
+        paymentMethod: payment.paymentMethod,
+      };
+      const pdf = await renderReceipt(content);
+      reply
+        .header('content-type', 'application/pdf')
+        .header('content-disposition', `attachment; filename="${receiptText(content).fileName}"`);
+      return reply.send(pdf);
+    },
   );
 };

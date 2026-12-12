@@ -6,6 +6,7 @@ import {
   attachProviderSubscription,
   createPrismaClient,
   databaseFromClient,
+  expireMembership,
   findMembership,
   type Database,
   type MembershipRow,
@@ -787,5 +788,86 @@ describe('the membership on the joining fan’s open page (M-10)', () => {
     expect(await extra.closed()).toBe(4429);
     for (const tab of tabs) tab.socket.close();
     await Promise.all(tabs.map((tab) => tab.closed()));
+  });
+});
+
+describe('the membership section fans see (E-1, M-10)', () => {
+  type Section = {
+    kind: 'membership';
+    tiers: { id: string; seatsLeft: number | null }[];
+    membership: unknown;
+  };
+  async function section(c: Club, viewer: Identity, query = ''): Promise<Section> {
+    const response = await test.app.inject(
+      as(viewer, { method: 'GET', url: `/v1/pages/${c.slug}${query}` }),
+    );
+    expect(response.statusCode, response.body).toBe(200);
+    const found = response
+      .json<{ sections: { kind: string }[] }>()
+      .sections.find((entry): entry is Section => entry.kind === 'membership');
+    if (found === undefined) throw new Error('No membership section');
+    return found;
+  }
+
+  it('shows the free seats, none while the last is held or taken', async () => {
+    const c = await club();
+    expect(await section(c, ANONYMOUS)).toMatchObject({
+      // The free tier first, as fans see it; no yearly-only tier.
+      tiers: [
+        { id: c.free.id, seatsLeft: null },
+        { id: c.basic.id, seatsLeft: null },
+        { id: c.premium.id, seatsLeft: 1 },
+      ],
+      membership: null,
+    });
+    const premiumSeats = async () => (await section(c, ANONYMOUS)).tiers[2]?.seatsLeft;
+    // A fan on the way in holds the seat, as joining does, until the checkout runs out.
+    const { joined: opened } = await joined(await fan(), c, { tierId: c.premium.id });
+    expect(await premiumSeats()).toBe(0);
+    await expireMembership(c.tenant, { subscriptionId: opened.subscriptionId, at: at(-MINUTE) });
+    expect(await premiumSeats()).toBe(1);
+    await takeTheSeat(c);
+    expect(await premiumSeats()).toBe(0);
+  });
+
+  it('shows a member their membership, a guest in the browser that joined, nobody else', async () => {
+    const c = await club();
+    const member = await fan();
+    const { membership } = await payTestMembership(
+      c.tenant,
+      { tierId: c.basic.id, priceId: c.prices.monthly.id, userId: member.userId },
+      at(-DAY),
+    );
+    expect((await section(c, member)).membership).toEqual({
+      id: membership.id,
+      tierId: c.basic.id,
+      interval: 'month',
+      status: 'active',
+      cancelAt: null,
+    });
+    expect((await section(c, ANONYMOUS)).membership).toBeNull();
+    expect((await section(c, await fan())).membership).toBeNull();
+
+    // A guest: nothing while the payment is open, the membership once it is paid.
+    const { joined: opened, key } = await joined(guest(), c, asGuest);
+    expect((await section(c, guest(key))).membership).toBeNull();
+    const account = await client.user.create({ data: { email: `${unique('gast')}@example.test` } });
+    await payOpenTestMembership(
+      c.tenant,
+      await rowOf(c, opened.subscriptionId),
+      at(-MINUTE),
+      account.id,
+    );
+    expect((await section(c, guest(key))).membership).toMatchObject({
+      id: opened.subscriptionId,
+      tierId: c.basic.id,
+      status: 'active',
+    });
+    expect((await section(c, guest())).membership).toBeNull();
+
+    // The team, also in «Ansehen als», sees no membership of its own.
+    const owner = await signIn(test, c.ownerEmail, { remoteAddress: nextAddress() });
+    expect((await section(c, owner)).membership).toBeNull();
+    expect((await section(c, owner, `?as=${c.basic.id}`)).membership).toBeNull();
   });
 });

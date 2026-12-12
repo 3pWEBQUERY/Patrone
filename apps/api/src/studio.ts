@@ -128,9 +128,19 @@ export const memberView = z.object({
   /** The tier held now, or the one that ended last; no name once it is gone for good. */
   tier: z.object({ id: z.string(), name: z.string().nullable() }),
   since: z.date(),
-  /** `ended` once no tier is in force (template: «Gekündigt»). */
-  status: z.enum(['active', 'ended']),
+  /**
+   * Template: «Aktiv», «Zahlung offen», «Gekündigt am …»; with section 20 also
+   * paused (F-60). `canceled` runs to `endsAt`; `ended` once no tier is in
+   * force and no membership runs.
+   */
+  status: z.enum(['active', 'past_due', 'paused', 'canceled', 'ended']),
   endedAt: z.date().nullable(),
+  /** When a cancelled membership ends. */
+  endsAt: z.date().nullable(),
+  /** When the member cancelled it (F-62); the reason stays counted only. */
+  canceledAt: z.date().nullable(),
+  /** When a pause ends. */
+  resumesAt: z.date().nullable(),
   /** The team's note; only the team sees it. */
   note: z.string().nullable(),
 });
@@ -161,14 +171,24 @@ export async function tierNames(
   return new Map([...live, ...trashed].map((tier) => [tier.id, tier.name]));
 }
 
+function memberStatus(member: Member): MemberView['status'] {
+  const running = member.membership;
+  if (running === null) return member.active ? 'active' : 'ended';
+  if (running.status === 'active') return running.cancelAt === null ? 'active' : 'canceled';
+  return running.status;
+}
+
 export function memberViewOf(member: Member, names: ReadonlyMap<string, string>): MemberView {
   return {
     userId: member.userId,
     email: member.email,
     tier: { id: member.tierId, name: names.get(member.tierId) ?? null },
     since: member.since,
-    status: member.active ? 'active' : 'ended',
+    status: memberStatus(member),
     endedAt: member.endedAt,
+    endsAt: member.membership?.cancelAt ?? null,
+    canceledAt: member.membership?.canceledAt ?? null,
+    resumesAt: member.membership?.resumeAt ?? null,
     note: member.note,
   };
 }
@@ -203,7 +223,13 @@ export function membersCsv(locale: Locale, members: readonly MemberView[]): stri
       member.email ?? texts.deletedAccount,
       member.tier.name ?? texts.tierGone,
       isoDay(member.since),
-      member.status === 'active' ? texts.statusActive : texts.statusEnded,
+      {
+        active: texts.statusActive,
+        past_due: texts.statusPastDue,
+        paused: texts.statusPaused,
+        canceled: texts.statusEnded,
+        ended: texts.statusEnded,
+      }[member.status],
       member.note ?? '',
     ]),
   ]);

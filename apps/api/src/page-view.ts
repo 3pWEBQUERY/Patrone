@@ -6,6 +6,7 @@ import {
   readSectionOrder,
   writeSectionLayout,
   type Database,
+  type MembershipRow,
   type TenantDb,
   type TenantModels,
 } from '@aera/db';
@@ -17,6 +18,7 @@ import {
   CREATOR_TYPES,
   DEFAULT_PAGE_COLOR,
   isVisibleForFans,
+  MEMBERSHIP_INTERVALS,
   PAGE_SECTIONS,
   POST_AUDIENCES,
   PRICE_KINDS,
@@ -152,10 +154,55 @@ export const editorView = z.object({
 
 export type EditorView = z.infer<typeof editorView>;
 
+/** A tier on the page with what is left of its seats (E-1: fans see the free seats). */
+const tierSeatView = tierFanView.extend({
+  /** Free seats; null for a tier without a limit; 0 is «Ausgebucht». */
+  seatsLeft: z.number().int().nullable(),
+});
+
+const RUNNING = ['active', 'past_due', 'paused'] as const;
+
+/** The viewer's running membership here: the page says «Du bist Mitglied». */
+const viewerMembershipView = z.object({
+  id: z.string(),
+  tierId: z.string(),
+  interval: z.enum(MEMBERSHIP_INTERVALS),
+  status: z.enum(RUNNING),
+  /** When a cancelled membership ends. */
+  cancelAt: z.date().nullable(),
+});
+
+/** What the membership section knows besides the tiers. */
+export interface FanMembership {
+  /** Seats taken per tier with a limit, as the database counts them. */
+  readonly seatsTaken: ReadonlyMap<string, number>;
+  /** The viewer's running membership; null for anyone else and in «Ansehen als». */
+  readonly mine: MembershipRow | null;
+}
+
+function viewerMembershipOf(
+  row: MembershipRow | null,
+): z.infer<typeof viewerMembershipView> | null {
+  if (row === null) return null;
+  const status = RUNNING.find((running) => running === row.status);
+  if (status === undefined) return null;
+  return {
+    id: row.id,
+    tierId: row.tierId,
+    interval: row.interval,
+    status,
+    cancelAt: row.cancelAt,
+  };
+}
+
 /** A section as fans see it: only sections with something to show. */
 const fanSection = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('about'), text: z.string() }),
-  z.object({ kind: z.literal('membership'), tiers: z.array(tierFanView) }),
+  z.object({
+    kind: z.literal('membership'),
+    tiers: z.array(tierSeatView),
+    membership: viewerMembershipView.nullable(),
+  }),
   z.object({
     kind: z.literal('posts'),
     ...fanPostsView.shape,
@@ -396,9 +443,15 @@ export function fanViewOf(
   posts: FanPostsView,
   collections: z.infer<typeof collectionFanView>[],
   tipMessageMaxLength: number,
+  membership: FanMembership,
 ): PublicView {
   const { creator, page } = loaded;
   const { tiers, products } = fanOffers(loaded.offers);
+  const limits = new Map(loaded.offers.tiers.map((tier) => [tier.id, tier.seatLimit]));
+  const seatsLeft = (tierId: string) => {
+    const limit = limits.get(tierId) ?? null;
+    return limit === null ? null : Math.max(0, limit - (membership.seatsTaken.get(tierId) ?? 0));
+  };
   const content = {
     about: page.about,
     tiers: tiers.length,
@@ -413,7 +466,13 @@ export function fanViewOf(
         case 'about':
           return [{ kind: 'about', text: page.about }];
         case 'membership':
-          return [{ kind: 'membership', tiers }];
+          return [
+            {
+              kind: 'membership',
+              tiers: tiers.map((tier) => ({ ...tier, seatsLeft: seatsLeft(tier.id) })),
+              membership: viewerMembershipOf(membership.mine),
+            },
+          ];
         case 'posts':
           return [{ kind: 'posts', ...posts, collections }];
         case 'shop':

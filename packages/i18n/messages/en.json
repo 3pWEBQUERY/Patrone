@@ -924,6 +924,8 @@
       "columnNote": "Note",
       "statusActive": "Active",
       "statusEnded": "Cancelled",
+      "statusPastDue": "Payment due",
+      "statusPaused": "Paused",
       "tierGone": "Deleted tier",
       "deletedAccount": "Deleted account"
     },
@@ -1978,12 +1980,13 @@
     "title": "Receipt",
     "number": "Number",
     "date": "Date",
+    "period": "Period",
     "buyer": "For",
     "paidWith": "Paid with",
     "method": "{method, select, card {Card} twint {TWINT} sepa_debit {SEPA Direct Debit} link {Link} other {{method}}}",
     "vatId": "VAT no. {vatId}",
     "description": "Description",
-    "item": "{kind, select, post {“{item}” by {page}} product {“{item}” by {page}} untitledPost {Post by {page}} untitledProduct {Product by {page}} other {Tip for {page}}}",
+    "item": "{kind, select, post {“{item}” by {page}} product {“{item}” by {page}} untitledPost {Post by {page}} untitledProduct {Product by {page}} membership {Membership “{item}” at {page}} other {Tip for {page}}}",
     "total": "Total",
     "fileName": "Receipt-{number}.pdf"
   }

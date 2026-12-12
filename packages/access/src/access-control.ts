@@ -14,6 +14,7 @@ import {
   type Viewer,
 } from '@aera/domain';
 import {
+  hasRunningMemberships,
   isUuid,
   type ContentRef,
   type Database,
@@ -710,6 +711,8 @@ export function createAccessControl({
     async hasPayingMembers(creatorId) {
       if (!isUuid(creatorId)) return false;
       const tenant = db.forCreator(creatorId);
+      // A running membership counts, also while it pauses without access (F-60).
+      if (await hasRunningMemberships(tenant)) return true;
       const at = now();
       const held = await tenant.entitlement.findMany({
         where: {

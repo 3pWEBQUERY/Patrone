@@ -924,6 +924,8 @@
       "columnNote": "Notiz",
       "statusActive": "Aktiv",
       "statusEnded": "Gekündigt",
+      "statusPastDue": "Zahlung offen",
+      "statusPaused": "Pausiert",
       "tierGone": "Gelöschte Stufe",
       "deletedAccount": "Gelöschtes Konto"
     },
@@ -1978,12 +1980,13 @@
     "title": "Beleg",
     "number": "Nummer",
     "date": "Datum",
+    "period": "Zeitraum",
     "buyer": "Für",
     "paidWith": "Bezahlt mit",
     "method": "{method, select, card {Karte} twint {TWINT} sepa_debit {SEPA-Lastschrift} link {Link} other {{method}}}",
     "vatId": "MWST-Nr. {vatId}",
     "description": "Beschreibung",
-    "item": "{kind, select, post {«{item}» von {page}} product {«{item}» von {page}} untitledPost {Beitrag von {page}} untitledProduct {Produkt von {page}} other {Trinkgeld für {page}}}",
+    "item": "{kind, select, post {«{item}» von {page}} product {«{item}» von {page}} untitledPost {Beitrag von {page}} untitledProduct {Produkt von {page}} membership {Mitgliedschaft «{item}» bei {page}} other {Trinkgeld für {page}}}",
     "total": "Total",
     "fileName": "Beleg-{number}.pdf"
   }

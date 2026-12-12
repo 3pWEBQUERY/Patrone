@@ -2,8 +2,23 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { Secret, TOTP } from 'otpauth';
-import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
-import { createTestDatabase, payTestOrder, type TestDatabase } from '@aera/db/testing';
+import {
+  applyMembershipState,
+  createPrismaClient,
+  databaseFromClient,
+  recordCancellation,
+  type Database,
+  type MembershipRow,
+  type MembershipState,
+  type PrismaClient,
+} from '@aera/db';
+import {
+  createTestDatabase,
+  payTestMembership,
+  payTestOrder,
+  type TestDatabase,
+} from '@aera/db/testing';
+import { addMonths } from '@aera/domain';
 import { createTestApp, type TestApp } from './helpers.js';
 import { ANONYMOUS, as, signIn, type Identity } from './sign-in.js';
 
@@ -60,8 +75,11 @@ interface MemberRow {
   email: string;
   tier: { id: string; name: string | null };
   since: string;
-  status: 'active' | 'ended';
+  status: 'active' | 'past_due' | 'paused' | 'canceled' | 'ended';
   endedAt: string | null;
+  endsAt: string | null;
+  canceledAt: string | null;
+  resumesAt: string | null;
   note: string | null;
 }
 
@@ -586,6 +604,158 @@ describe('members (ST-4)', () => {
       'not_found',
     );
     expect(await client.memberNote.count({ where: { userId: stranger.id } })).toBe(0);
+  });
+});
+
+describe('members with a membership (section 20)', () => {
+  /** The provider's word on a membership: as it is, with these facts changed. */
+  const state = (row: MembershipRow, more: Partial<MembershipState>): MembershipState => ({
+    status: 'active',
+    priceId: row.priceId,
+    periodStart: row.periodStart,
+    periodEnd: row.periodEnd,
+    cancelAt: null,
+    endedAt: null,
+    providerPaymentMethodId: null,
+    pause: null,
+    change: null,
+    pending: null,
+    at: new Date(),
+    ...more,
+  });
+
+  it('shows how each membership stands: paid, payment due, paused or cancelled', async () => {
+    const { who, creatorId } = await creator();
+    await confirmSecondFactor(who);
+    const basic = await tier(creatorId, 'Basis');
+    const price = await client.price.create({
+      data: { creatorId, tierId: basic.id, amount: 500, currency: 'CHF', interval: 'month' },
+    });
+    const tenant = db.forCreator(creatorId);
+    const join = async (daysAgo: number) => {
+      const person = await fan();
+      const { membership } = await payTestMembership(
+        tenant,
+        { tierId: basic.id, priceId: price.id, userId: person.id },
+        new Date(Date.now() - daysAgo * DAY),
+      );
+      return { person, membership };
+    };
+    const paid = await join(3);
+    const due = await join(40);
+    const paused = await join(40);
+    const leaving = await join(3);
+
+    await applyMembershipState(
+      tenant,
+      due.membership.id,
+      state(due.membership, { status: 'past_due' }),
+    );
+    const pauseAt = paused.membership.periodEnd ?? new Date();
+    const resumeAt = addMonths(pauseAt, 1);
+    await applyMembershipState(
+      tenant,
+      paused.membership.id,
+      state(paused.membership, { status: 'paused', pause: { at: pauseAt, resumeAt } }),
+    );
+    const canceledAt = new Date(Date.now() - 60_000);
+    await recordCancellation(tenant, {
+      subscriptionId: leaving.membership.id,
+      reason: 'no_time',
+      offer: null,
+      outcome: 'canceled',
+      at: canceledAt,
+    });
+    const endsAt = leaving.membership.periodEnd;
+    await applyMembershipState(
+      tenant,
+      leaving.membership.id,
+      state(leaving.membership, { cancelAt: endsAt }),
+    );
+
+    const list = await ok<MemberPage>(who, 'GET', `/v1/creators/${creatorId}/members`);
+    const shown = new Map(list.members.map((member) => [member.userId, member]));
+    expect(shown.get(paid.person.id)).toMatchObject({
+      status: 'active',
+      endsAt: null,
+      canceledAt: null,
+      resumesAt: null,
+    });
+    expect(shown.get(due.person.id)).toMatchObject({ status: 'past_due' });
+    expect(shown.get(paused.person.id)).toMatchObject({
+      status: 'paused',
+      resumesAt: resumeAt.toISOString(),
+    });
+    expect(shown.get(leaving.person.id)).toMatchObject({
+      status: 'canceled',
+      endsAt: endsAt?.toISOString(),
+      canceledAt: canceledAt.toISOString(),
+    });
+    // «Gekündigt» holds the cancelled membership; the paused one stays out of it.
+    const cancelled = await ok<MemberPage>(
+      who,
+      'GET',
+      `/v1/creators/${creatorId}/members?segment=ended`,
+    );
+    expect(cancelled.members.map((member) => member.userId)).toEqual([leaving.person.id]);
+    const one = await ok<MemberRow>(
+      who,
+      'GET',
+      `/v1/creators/${creatorId}/members/${paused.person.id}`,
+    );
+    expect(one).toMatchObject({ status: 'paused', tier: { id: basic.id, name: 'Basis' } });
+
+    const csv = await send(who, 'GET', `/v1/creators/${creatorId}/exports/members.csv`);
+    const lines = csv.body.split('\r\n');
+    const line = (email: string) => lines.find((entry) => entry.startsWith(`${email};`));
+    expect(line(paid.person.email)).toMatch(/;Aktiv;$/);
+    expect(line(due.person.email)).toMatch(/;Zahlung offen;$/);
+    expect(line(paused.person.email)).toMatch(/;Pausiert;$/);
+    expect(line(leaving.person.email)).toMatch(/;Gekündigt;$/);
+    const english = await send(
+      who,
+      'GET',
+      `/v1/creators/${creatorId}/exports/members.csv?locale=en`,
+    );
+    expect(english.body).toContain(`${due.person.email};Basis;`);
+    expect(english.body).toMatch(/;Payment due;/);
+    expect(english.body).toMatch(/;Paused;/);
+  });
+});
+
+describe('the discount on cancelling (F-04, F-62)', () => {
+  it('is 30 % for 2 months until the team changes it, within its bounds', async () => {
+    const { who, creatorId } = await creator();
+    const url = `/v1/creators/${creatorId}/membership-settings`;
+    const response = await send(who, 'GET', url);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(response.json()).toEqual({
+      retentionDiscount: {
+        on: true,
+        percent: 30,
+        months: 2,
+        percentMin: 5,
+        percentMax: 90,
+        monthsMin: 1,
+        monthsMax: 12,
+      },
+    });
+    expect(await ok(who, 'PUT', url, { on: false, percent: 40, months: 3 })).toMatchObject({
+      retentionDiscount: { on: false, percent: 40, months: 3 },
+    });
+    expect(await ok(who, 'GET', url)).toMatchObject({
+      retentionDiscount: { on: false, percent: 40, months: 3 },
+    });
+    await refused(who, 'PUT', url, 422, 'discount_percent', { on: true, percent: 95, months: 2 });
+    await refused(who, 'PUT', url, 422, 'discount_months', { on: true, percent: 30, months: 13 });
+    expect(await ok(who, 'GET', url)).toMatchObject({
+      retentionDiscount: { on: false, percent: 40, months: 3 },
+    });
+
+    const other = await creator();
+    await refused(other.who, 'GET', url, 404, 'not_found');
+    await refused(other.who, 'PUT', url, 404, 'not_found', { on: true, percent: 30, months: 2 });
+    await refused(ANONYMOUS, 'GET', url, 401, 'unauthenticated');
   });
 });
 

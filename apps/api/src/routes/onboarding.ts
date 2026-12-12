@@ -927,6 +927,9 @@ export const onboardingRoutes: FastifyPluginAsyncZod<OnboardingRouteDeps> = asyn
             where: { creatorId },
             data: { firstOffer: null, tierId: null },
           });
+          // A tier someone joined stays in «Mein Bereich»: its memberships
+          // and their payments hold on to it and to its prices.
+          if ((await tx.subscription.count({ where: { tierId: onboarding.tierId } })) > 0) return;
           await tx.price.deleteMany({ where: { tierId: onboarding.tierId } });
           await tx.tier.delete({ where: { id: onboarding.tierId } });
         };

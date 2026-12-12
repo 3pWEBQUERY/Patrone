@@ -29,6 +29,7 @@ import {
   recordCancellation,
   recordPause,
   reserveChange,
+  runningMembershipOf,
   reservePending,
   saveProviderPrice,
   saveRetentionDiscount,
@@ -392,6 +393,39 @@ describe('opening a membership', () => {
       (await findMemberMembership(s.tenant, own.id, { userId: s.fan.id, claimHash: null }))?.id,
     ).toBe(own.id);
     expect(await findMembership(s.tenant, 'nope')).toBeNull();
+  });
+});
+
+describe('the membership a page greets', () => {
+  it('is the running one of the person or of the guest browser, never one on its way in', async () => {
+    const s = await club();
+    const nobody = { userId: null, claimHash: null };
+    expect(await runningMembershipOf(s.tenant, nobody)).toBeNull();
+    // Opened, not paid: no «Du bist Mitglied» yet.
+    await open(s);
+    expect(await runningMembershipOf(s.tenant, { userId: s.fan.id, claimHash: null })).toBeNull();
+
+    const key = claimHash();
+    const guestFan = await createUser(ctx.client);
+    const { membership: viaGuest } = await payTestMembership(
+      s.tenant,
+      { tierId: s.basic.id, priceId: s.monthly.id, userId: guestFan.id, guestClaimHash: key },
+      at,
+    );
+    const hex = Buffer.from(key).toString('hex');
+    expect((await runningMembershipOf(s.tenant, { userId: null, claimHash: hex }))?.id).toBe(
+      viaGuest.id,
+    );
+    expect(
+      (await runningMembershipOf(s.tenant, { userId: guestFan.id, claimHash: null }))?.id,
+    ).toBe(viaGuest.id);
+    expect(await runningMembershipOf(s.tenant, { userId: null, claimHash: 'zz' })).toBeNull();
+    expect(await runningMembershipOf(s.tenant, { userId: 'nope', claimHash: null })).toBeNull();
+    // Elsewhere it is no membership.
+    const other = await club();
+    expect(
+      await runningMembershipOf(other.tenant, { userId: guestFan.id, claimHash: hex }),
+    ).toBeNull();
   });
 });
 
