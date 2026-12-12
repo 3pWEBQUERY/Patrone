@@ -8,6 +8,8 @@
 export const LIBRARY_PATH = '/bibliothek';
 /** The export of their data. */
 export const DATA_PATH = '/konto/daten';
+/** Their memberships: pause, change, cancel, receipts (section 20, F-5). */
+export const MEMBERSHIPS_PATH = '/konto/mitgliedschaften';
 
 export interface MembershipView {
   readonly tierId: string;

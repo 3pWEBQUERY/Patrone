@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiResult } from '../../auth/api';
-import { browserSocket, followOrder, type SocketEvents } from './order-follow';
+import type { JoinState } from './join';
+import { browserSocket, followMembership, followOrder, type SocketEvents } from './order-follow';
 import type { OrderView } from './purchase';
 
 const order = (status: OrderView['status']): OrderView => ({
@@ -230,5 +231,80 @@ describe('the browser’s socket', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('following a membership until its first payment (M-10)', () => {
+  const membership = (status: JoinState['status']): JoinState => ({
+    id: 's1',
+    status,
+    tierId: 't1',
+    amount: 500,
+    currency: 'CHF',
+    interval: 'month',
+    startedAt: status === 'active' ? '2026-12-12T10:00:00.000Z' : null,
+    paidThrough: status === 'active' ? '2027-01-12T10:00:00.000Z' : null,
+  });
+
+  function follow(answers: ApiResult<JoinState>[]) {
+    let events: SocketEvents | null = null;
+    const closed = vi.fn();
+    const seen: JoinState['status'][] = [];
+    const missing = vi.fn();
+    const read = vi.fn(async () => {
+      const next = answers.length > 1 ? answers.shift() : answers[0];
+      if (next === undefined) throw new Error('no answer');
+      return next;
+    });
+    const stop = followMembership({
+      open: (given) => {
+        events = given;
+        return { close: closed };
+      },
+      read,
+      onMembership: (view) => seen.push(view.status),
+      onMissing: missing,
+      pollMs: 3000,
+      setTimer: (run, ms) => setTimeout(run, ms),
+      clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    });
+    const socket = () => {
+      if (events === null) throw new Error('no socket');
+      return events;
+    };
+    return { stop, read, seen, missing, closed, socket };
+  }
+
+  it('waits while incomplete and stops once it is active', async () => {
+    const f = follow([
+      { ok: true, status: 200, data: membership('incomplete') },
+      { ok: true, status: 200, data: membership('active') },
+    ]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.seen).toEqual(['incomplete']);
+    // Frames about something else change nothing.
+    f.socket().message('{"type":"order","status":"paid"}');
+    f.socket().message('{"type":"membership","status":"unknown"}');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.read).toHaveBeenCalledTimes(1);
+    f.socket().message('{"type":"membership","status":"active"}');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.seen).toEqual(['incomplete', 'active']);
+    expect(f.closed).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(f.read).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops when the checkout ran out, and when the membership is not this browser’s', async () => {
+    const f = follow([{ ok: true, status: 200, data: membership('expired') }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.seen).toEqual(['expired']);
+    expect(f.closed).toHaveBeenCalledTimes(1);
+
+    const g = follow([{ ok: false, status: 404, code: 'not_found' }]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(g.missing).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(g.read).toHaveBeenCalledTimes(1);
   });
 });

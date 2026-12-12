@@ -406,6 +406,22 @@ export interface TierFanView {
   readonly prices: readonly (Price & { readonly interval: Interval })[];
 }
 
+/** A tier on the page with its free seats (E-1). */
+export interface TierSeatView extends TierFanView {
+  /** Null for a tier without a limit; 0 is «Ausgebucht». */
+  readonly seatsLeft: number | null;
+}
+
+/** The viewer's running membership on a page: its tier says «Du bist Mitglied». */
+export interface ViewerMembership {
+  readonly id: string;
+  readonly tierId: string;
+  readonly interval: Interval;
+  readonly status: 'active' | 'past_due' | 'paused';
+  /** When a cancelled membership ends. */
+  readonly cancelAt: string | null;
+}
+
 export interface ProductFanView {
   readonly id: string;
   readonly name: string;
@@ -421,7 +437,14 @@ export interface ProductFanView {
 
 export type FanSection =
   | { readonly kind: 'about'; readonly text: string }
-  | { readonly kind: 'membership'; readonly tiers: readonly TierFanView[] }
+  | {
+      readonly kind: 'membership';
+      readonly tiers: readonly TierSeatView[];
+      /** The viewer's running membership here; null for anyone else and in «Ansehen als». */
+      readonly membership: ViewerMembership | null;
+      /** The signed-in viewer can join with their TWINT mandate (criterion 3). */
+      readonly twintMandate: boolean;
+    }
   | ({
       readonly kind: 'posts';
       /** Collections to narrow the posts to. */

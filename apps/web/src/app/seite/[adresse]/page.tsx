@@ -5,11 +5,12 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { getSession } from '../../../auth/server';
 import { FanPage, MadeWith } from '../../../components/page/FanPage';
-import { LIBRARY_PATH } from '../../../components/library/model';
+import { LIBRARY_PATH, MEMBERSHIPS_PATH } from '../../../components/library/model';
 import { pageUrl } from '../../../components/page/host';
 import { MY_AREA_PATH } from '../../../components/page/model';
 import { SIGN_IN_PATH } from '../../../auth/session';
 import { scriptJson, structuredData } from '../../../components/page/posts';
+import { Joining } from '../../../components/page/Joining';
 import { Purchasing } from '../../../components/page/Purchasing';
 import { ReportButton, Reporting } from '../../../components/page/Reporting';
 import { previewOf } from '../../../components/page/seo';
@@ -68,6 +69,7 @@ export default async function PublicPage({ params }: PublicPageProps) {
   const url = pageUrl(page.address, platform);
   const preview = previewOf(page, t('publicTitle', { name: page.name }), url);
   const posts = page.sections.find((section) => section.kind === 'posts');
+  const tiers = page.sections.find((section) => section.kind === 'membership');
   // What search engines may learn of the posts (M-11): no locked part, and
   // where the glass stands over a paid one.
   const data = structuredData(
@@ -109,14 +111,22 @@ export default async function PublicPage({ params }: PublicPageProps) {
           csrfToken={session.signedIn ? session.csrfToken : null}
           signInUrl={new URL(SIGN_IN_PATH, platform.webOrigin).href}
         >
-          {/* Only a live page sells; the team sees a draft without buying from it. */}
+          {/* Only a live page sells and takes members; the team sees a draft without buying from it. */}
           {page.status === 'live' ? (
             <Purchasing
               creatorId={page.creatorId}
               pageName={page.name}
               csrfToken={session.signedIn ? session.csrfToken : null}
             >
-              {fanPage}
+              <Joining
+                creatorId={page.creatorId}
+                pageName={page.name}
+                csrfToken={session.signedIn ? session.csrfToken : null}
+                twintMandate={tiers?.kind === 'membership' && tiers.twintMandate}
+                manageUrl={new URL(MEMBERSHIPS_PATH, platform.webOrigin).href}
+              >
+                {fanPage}
+              </Joining>
             </Purchasing>
           ) : (
             fanPage

@@ -52,6 +52,7 @@ import {
   type PostFilter,
 } from './posts';
 import { postPurchase } from './purchase';
+import { useJoin } from './Joining';
 import { usePurchase } from './Purchasing';
 import { ReportButton } from './Reporting';
 import styles from './Page.module.css';
@@ -536,6 +537,25 @@ export function FanPosts({
       }
     })();
   }, [paidPosts, reach, source.address]);
+
+  // A membership paid on this visit opens its posts in place, without a reload (M-10).
+  const joinedId = useJoin()?.joined?.id ?? null;
+  useEffect(() => {
+    if (joinedId === null) return;
+    let gone = false;
+    void (async () => {
+      const locked = list.current.posts.filter((post) => !post.open).map((post) => post.id);
+      for (const postId of locked) {
+        const result = await callApi<PostFanView>(pagePostPath(source.address, postId));
+        if (gone) return;
+        if (!result.ok) continue;
+        setPosts((current) => current.map((post) => (post.id === postId ? result.data : post)));
+      }
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [joinedId, source.address]);
 
   // «Beitrag ansehen» after paying: to the post, with focus on it.
   const shownPost = purchase?.shownPost ?? null;

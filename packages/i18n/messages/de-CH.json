@@ -505,7 +505,14 @@
       "action": "Onboarding fortsetzen",
       "metaTitle": "Onboarding noch offen – Aera"
     },
-    "modeStudioAnnounce": "Studio"
+    "modeStudioAnnounce": "Studio",
+    "youAreMember": "Du bist Mitglied",
+    "memberPaused": "Pausiert",
+    "memberEnds": "Endet am {date}",
+    "manageMembership": "Mitgliedschaft verwalten",
+    "changeTier": "Stufe wechseln",
+    "seatsLeft": "{count, plural, one {Noch 1 Platz frei} other {Noch # Plätze frei}}",
+    "fullyBooked": "Ausgebucht"
   },
   "offers": {
     "tierNew": "Neue Stufe",
@@ -2008,5 +2015,38 @@
     "item": "{kind, select, post {«{item}» von {page}} product {«{item}» von {page}} untitledPost {Beitrag von {page}} untitledProduct {Produkt von {page}} membership {Mitgliedschaft «{item}» bei {page}} other {Trinkgeld für {page}}}",
     "total": "Total",
     "fileName": "Beleg-{number}.pdf"
+  },
+  "join": {
+    "title": "Mitglied werden",
+    "lede": "Stufe «{tier}» bei {page}",
+    "interval": "Wie oft bezahlst du?",
+    "perMonth": "{price} im Monat",
+    "perYear": "{price} im Jahr",
+    "total": "Du bezahlst {price} {interval, select, year {im Jahr} other {im Monat}}.",
+    "cancelNote": "Kündigen kannst du jederzeit, auf das Ende der bezahlten Zeit.",
+    "payWith": "Bezahlen mit",
+    "payTwint": "TWINT (hinterlegt)",
+    "payOther": "Karte oder andere Zahlungsart",
+    "toTwint": "Mit TWINT bezahlen",
+    "emailHint": "Dorthin schicken wir die Bestätigung. Mit dieser Adresse meldest du dich an und verwaltest deine Mitgliedschaft.",
+    "doneTitle": "Willkommen als Mitglied",
+    "done": "Du bist jetzt Mitglied bei {page}. Die Beiträge deiner Stufe sind für dich offen. Die Bestätigung kommt per E-Mail.",
+    "manage": "Mitgliedschaften verwalten",
+    "missingTitle": "Mitgliedschaft nicht gefunden",
+    "missing": "Diese Mitgliedschaft finden wir in diesem Browser nicht. Die Bestätigung per E-Mail führt dich zu deinen Mitgliedschaften.",
+    "problems": {
+      "own_page": "Das ist deine eigene Seite. Hier wirst du nicht Mitglied.",
+      "no_seat": "Diese Stufe ist gerade ausgebucht.",
+      "already_member": "Du bist hier schon Mitglied. Die Stufe wechselst du in deinen Mitgliedschaften.",
+      "join_pending": "Deine Zahlung für den Beitritt ist schon unterwegs. Warte einen Moment und lade die Seite neu.",
+      "price_unavailable": "In dieser Währung gibt es diese Stufe nicht. Wähle oben eine andere.",
+      "twint_currency": "TWINT geht nur in Franken. Wähle eine andere Zahlungsart.",
+      "mandate_missing": "Dein TWINT ist nicht mehr hinterlegt. Wähle eine andere Zahlungsart.",
+      "payments_unavailable": "Zahlungen sind gerade nicht möglich. Versuch es später wieder.",
+      "second_factor_required": "Bestätige zuerst deine Anmeldung mit dem zweiten Faktor.",
+      "not_found": "Diese Stufe gibt es nicht mehr.",
+      "provider_unavailable": "Der Zahlungsanbieter antwortet gerade nicht. Versuch es in ein paar Minuten noch einmal.",
+      "provider_rejected": "Der Zahlungsanbieter hat den Beitritt abgelehnt. Versuch es später noch einmal."
+    }
   }
 }

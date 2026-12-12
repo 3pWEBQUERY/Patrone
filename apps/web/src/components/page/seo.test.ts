@@ -116,7 +116,14 @@ describe('the link page (S-5)', () => {
         {
           kind: 'membership',
           tiers: [
-            { id: 'f', kind: 'free', name: 'Follower', benefits: [], prices: [] },
+            {
+              id: 'f',
+              kind: 'free',
+              name: 'Follower',
+              benefits: [],
+              prices: [],
+              seatsLeft: null,
+            },
             {
               id: 't1',
               kind: 'paid',
@@ -127,8 +134,11 @@ describe('the link page (S-5)', () => {
                 { currency: 'CHF', interval: 'year', amount: 5000 },
                 { currency: 'CHF', interval: 'month', amount: 500 },
               ],
+              seatsLeft: null,
             },
           ],
+          membership: null,
+          twintMandate: false,
         },
         {
           kind: 'shop',

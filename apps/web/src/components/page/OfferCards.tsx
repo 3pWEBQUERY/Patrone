@@ -1,8 +1,8 @@
-import { priceFor } from '@aera/domain';
+import { PLATFORM_TIME_ZONE, priceFor } from '@aera/domain';
 import { Badge, Button, Icon } from '@aera/ui';
-import { useLocale, useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useId } from 'react';
-import type { Price, ProductFanView, ProductFile, TierFanView } from './model';
+import type { Price, ProductFanView, ProductFile, TierFanView, ViewerMembership } from './model';
 import { fileSizeText, mainMonthPrice, priceText, tierPrices, totalBytes } from './offers';
 import { productPurchase } from './purchase';
 import { usePurchase } from './Purchasing';
@@ -12,12 +12,25 @@ import styles from './Page.module.css';
 /**
  * A tier and a product as cards (template: tierCard, productCard). In edit
  * mode (`onEdit` given) the card leads to its dialog; fans get the buttons
- * that start a purchase. A product is bought in the purchase dialog where
- * the page sells; «Mitglied werden» stays disabled until BAUPLAN section 20.
+ * that start a purchase or a membership, where the page sells.
  */
 
 interface CardTier extends Pick<TierFanView, 'id' | 'kind' | 'name' | 'benefits' | 'prices'> {
   readonly seatLimit?: number | null;
+}
+
+/** What a fan's tier card knows beyond the tier (section 20, E-1). */
+export interface TierCardFan {
+  /** Free seats; null for a tier without a limit. */
+  readonly seatsLeft: number | null;
+  /** The viewer's membership of this tier: «Du bist Mitglied». */
+  readonly mine: Pick<ViewerMembership, 'status' | 'cancelAt'> | null;
+  /** The viewer is a member of another tier on this page. */
+  readonly elsewhere: boolean;
+  /** Opens «Mitglied werden»; null where nobody joins (the preview, the free tier, F-41). */
+  readonly join: (() => void) | null;
+  /** The fan's memberships on the platform; null for a guest and in the preview. */
+  readonly manageUrl: string | null;
 }
 
 export function TierCard({
@@ -25,16 +38,19 @@ export function TierCard({
   currency,
   main,
   onEdit,
+  fan,
 }: {
   tier: CardTier;
   /** The currency the fan picked; the editor shows the main one. */
   currency: string;
   main: string;
   onEdit?: () => void;
+  fan?: TierCardFan;
 }) {
   const t = useTranslations('offers');
   const page = useTranslations('page');
   const locale = useLocale();
+  const format = useFormatter();
   const editing = onEdit !== undefined;
   // The editor shows the price in the main currency only, to see where one is missing.
   const { month, year } = editing
@@ -84,12 +100,71 @@ export function TierCard({
           {page('editTier')}
         </Button>
       ) : (
-        <button className={styles.buy} type="button" disabled>
-          {page('join')}
-        </button>
+        <FanTierFoot fan={fan} />
       )}
     </div>
   );
+
+  function FanTierFoot({ fan: seen }: { fan: TierCardFan | undefined }) {
+    const mine = seen?.mine ?? null;
+    const manageUrl = seen?.manageUrl ?? null;
+    if (mine !== null) {
+      return (
+        <>
+          <p className={styles.member}>
+            <Icon name="tick" />
+            {page('youAreMember')}
+          </p>
+          {mine.status === 'paused' ? (
+            <p className={styles.meta}>{page('memberPaused')}</p>
+          ) : (
+            mine.cancelAt !== null && (
+              <p className={styles.meta}>
+                {page('memberEnds', {
+                  date: format.dateTime(new Date(mine.cancelAt), {
+                    dateStyle: 'long',
+                    timeZone: PLATFORM_TIME_ZONE,
+                  }),
+                })}
+              </p>
+            )
+          )}
+          {manageUrl !== null && (
+            <a className={styles.memberLink} href={manageUrl}>
+              {page('manageMembership')}
+            </a>
+          )}
+        </>
+      );
+    }
+    // A member changes the tier in «Mitgliedschaften» (F-61), not by joining twice.
+    if (seen?.elsewhere === true && manageUrl !== null) {
+      return (
+        <a className={styles.buy} href={manageUrl}>
+          {page('changeTier')}
+        </a>
+      );
+    }
+    const left = seen?.seatsLeft ?? null;
+    const full = left === 0;
+    const join = full || seen?.elsewhere === true ? null : (seen?.join ?? null);
+    return (
+      <>
+        {left !== null && left > 0 && (
+          <p className={styles.meta}>{page('seatsLeft', { count: left })}</p>
+        )}
+        <button
+          className={styles.buy}
+          type="button"
+          disabled={join === null}
+          aria-haspopup={join === null ? undefined : 'dialog'}
+          onClick={() => join?.()}
+        >
+          {full ? page('fullyBooked') : page('join')}
+        </button>
+      </>
+    );
+  }
 }
 
 interface CardProduct extends Pick<

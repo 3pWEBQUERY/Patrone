@@ -451,8 +451,11 @@ describe('prices for fans', () => {
               { currency: 'CHF', interval: 'year', amount: 5000 },
               { currency: 'USD', interval: 'month', amount: 600 },
             ],
+            seatsLeft: null,
           },
         ],
+        membership: null,
+        twintMandate: false,
       },
       {
         kind: 'shop',

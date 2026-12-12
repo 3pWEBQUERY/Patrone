@@ -659,8 +659,8 @@ function requestOf(
   return checked.ok ? checked.request : null;
 }
 
-/** «Ich bin mindestens 16 Jahre alt.» for a guest (proposal F-14). */
-function AgeCheck({
+/** «Ich bin mindestens 16 Jahre alt.» for a guest (proposal F-14); joining asks it too. */
+export function AgeCheck({
   checked,
   disabled,
   error,
@@ -696,11 +696,23 @@ function AgeCheck({
   );
 }
 
+/** What Stripe.js needs to show the embedded checkout. */
+export interface EmbeddedCheckout {
+  readonly publishableKey: string;
+  readonly clientSecret: string;
+}
+
 /**
- * Stripe's embedded checkout in the dialog. Stripe.js loads only here, when
- * a fan pays, not with every page view.
+ * Stripe's embedded checkout in the dialog, for a purchase or a membership.
+ * Stripe.js loads only here, when a fan pays, not with every page view.
  */
-function PaymentStep({ opened, onComplete }: { opened: CheckoutOpened; onComplete: () => void }) {
+export function PaymentStep({
+  opened,
+  onComplete,
+}: {
+  opened: EmbeddedCheckout;
+  onComplete: () => void;
+}) {
   const t = useTranslations('checkout');
   const mount = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');

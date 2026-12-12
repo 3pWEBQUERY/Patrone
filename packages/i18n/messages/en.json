@@ -505,7 +505,14 @@
       "action": "Continue onboarding",
       "metaTitle": "Onboarding still open – Aera"
     },
-    "modeStudioAnnounce": "Studio"
+    "modeStudioAnnounce": "Studio",
+    "youAreMember": "You are a member",
+    "memberPaused": "Paused",
+    "memberEnds": "Ends on {date}",
+    "manageMembership": "Manage membership",
+    "changeTier": "Change tier",
+    "seatsLeft": "{count, plural, one {1 seat left} other {# seats left}}",
+    "fullyBooked": "Fully booked"
   },
   "offers": {
     "tierNew": "New tier",
@@ -2008,5 +2015,38 @@
     "item": "{kind, select, post {“{item}” by {page}} product {“{item}” by {page}} untitledPost {Post by {page}} untitledProduct {Product by {page}} membership {Membership “{item}” at {page}} other {Tip for {page}}}",
     "total": "Total",
     "fileName": "Receipt-{number}.pdf"
+  },
+  "join": {
+    "title": "Become a member",
+    "lede": "Tier “{tier}” at {page}",
+    "interval": "How often do you pay?",
+    "perMonth": "{price} a month",
+    "perYear": "{price} a year",
+    "total": "You pay {price} {interval, select, year {a year} other {a month}}.",
+    "cancelNote": "You can cancel at any time, effective at the end of the paid period.",
+    "payWith": "Pay with",
+    "payTwint": "TWINT (saved)",
+    "payOther": "Card or another payment method",
+    "toTwint": "Pay with TWINT",
+    "emailHint": "We send the confirmation there. With this address you sign in and manage your membership.",
+    "doneTitle": "Welcome as a member",
+    "done": "You are now a member at {page}. The posts of your tier are open to you. The confirmation comes by e-mail.",
+    "manage": "Manage memberships",
+    "missingTitle": "Membership not found",
+    "missing": "We cannot find this membership in this browser. The confirmation e-mail takes you to your memberships.",
+    "problems": {
+      "own_page": "This is your own page. You don’t become a member here.",
+      "no_seat": "This tier is fully booked right now.",
+      "already_member": "You are already a member here. You change the tier in your memberships.",
+      "join_pending": "Your payment to join is already on its way. Wait a moment and reload the page.",
+      "price_unavailable": "This tier has no price in this currency. Choose another one above.",
+      "twint_currency": "TWINT works in Swiss francs only. Choose another payment method.",
+      "mandate_missing": "Your TWINT is no longer saved. Choose another payment method.",
+      "payments_unavailable": "Payments are not possible right now. Try again later.",
+      "second_factor_required": "Confirm your sign-in with your second factor first.",
+      "not_found": "This tier no longer exists.",
+      "provider_unavailable": "The payment provider is not answering right now. Try again in a few minutes.",
+      "provider_rejected": "The payment provider declined the membership. Try again later."
+    }
   }
 }

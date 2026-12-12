@@ -16,6 +16,8 @@ import {
   type FanSection,
   type PublicPageView,
 } from './model';
+import { joinItem } from './join';
+import { useJoin } from './Joining';
 import { CurrencyPick, ProductCard, TierCard } from './OfferCards';
 import { fanCurrencies, priceText } from './offers';
 import { FanPosts, type FanPostsSource } from './PostCards';
@@ -25,8 +27,8 @@ import styles from './Page.module.css';
 /**
  * The page as fans see it (template «Mein Bereich», mode «Als Fan ansehen»):
  * only what the API hands to fans. A post, a product or a tip is bought in
- * the purchase dialog where the page sells (`Purchasing`); joining a tier
- * comes with BAUPLAN section 20.
+ * the purchase dialog where the page sells (`Purchasing`); a paid tier is
+ * joined in the dialog «Mitglied werden» (`Joining`).
  */
 export function FanPage({
   page,
@@ -140,17 +142,41 @@ function FanSectionBody({
   const t = useTranslations('page');
   const locale = useLocale();
   const purchase = usePurchase();
+  const joining = useJoin();
   switch (section.kind) {
     case 'about':
       return <Paragraphs text={section.text} />;
-    case 'membership':
+    case 'membership': {
+      // A membership this visit paid for counts at once, before the page is loaded again.
+      const joined = joining?.joined ?? null;
+      const mine =
+        joined === null
+          ? section.membership
+          : { tierId: joined.tierId, status: 'active' as const, cancelAt: null };
       return (
         <div className={styles.tiers}>
-          {section.tiers.map((tier) => (
-            <TierCard key={tier.id} tier={tier} currency={currency} main={main} />
-          ))}
+          {section.tiers.map((tier) => {
+            const item = joinItem(tier, currency, main);
+            const join = joining === null || item === null ? null : () => joining.join(item);
+            return (
+              <TierCard
+                key={tier.id}
+                tier={tier}
+                currency={currency}
+                main={main}
+                fan={{
+                  seatsLeft: tier.seatsLeft,
+                  mine: mine !== null && mine.tierId === tier.id ? mine : null,
+                  elsewhere: mine !== null && mine.tierId !== tier.id,
+                  join,
+                  manageUrl: joining?.manageUrl ?? null,
+                }}
+              />
+            );
+          })}
         </div>
       );
+    }
     case 'shop':
       return (
         <div className={styles.products}>
