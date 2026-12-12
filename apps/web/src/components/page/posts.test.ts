@@ -19,6 +19,7 @@ import {
   filtering,
   NO_POST_FILTER,
   postAnchor,
+  pagePostPath,
   postsPath,
   firstPostProblem,
   fromLocalInput,
@@ -813,6 +814,7 @@ describe('the cards', () => {
 describe('finding posts', () => {
   it('asks for the posts of a page by words, keyword and collection, page by page', () => {
     expect(postsPath('mira', { filter: NO_POST_FILTER })).toBe('/v1/pages/mira/posts');
+    expect(pagePostPath('mira', 'p 1')).toBe('/v1/pages/mira/posts/p%201');
     expect(filtering(NO_POST_FILTER)).toBe(false);
     const filter = { q: '  Analog Film ', tag: 'Kamera Tipps', collection: 'c1' };
     expect(filtering(filter)).toBe(true);

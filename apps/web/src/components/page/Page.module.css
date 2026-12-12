@@ -425,6 +425,15 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+.tipRow > button {
+  transition:
+    background 0.2s var(--ease),
+    color 0.2s var(--ease);
+}
+.tipRow > button:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
 .tipRow > button:disabled {
   cursor: default;
 }
@@ -1162,4 +1171,143 @@
 .reportProblem {
   font-size: 14px;
   color: var(--bad);
+}
+
+/* Buying once: the purchase dialog (no template, F-06; built from the dialog's field styles). */
+.purchaseForm {
+  display: grid;
+  gap: 20px;
+  margin-top: 20px;
+}
+.purchaseTotal {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.purchaseCheckField {
+  display: grid;
+  gap: 7px;
+}
+.purchaseCheck {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.purchaseCheck input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.purchaseCheck:has(input:disabled) {
+  cursor: default;
+}
+.purchaseFieldError {
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 550;
+  color: var(--bad);
+}
+.purchaseText {
+  margin-top: 16px;
+  font-size: 16px;
+  line-height: 1.55;
+  color: var(--body-2);
+}
+.purchaseWait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.purchaseProblem {
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 550;
+  color: var(--bad);
+}
+.purchaseFailed {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-top: 18px;
+}
+.checkout {
+  margin-top: 18px;
+}
+.checkout:empty {
+  margin-top: 0;
+}
+.purchaseBlock {
+  margin-top: 22px;
+}
+.purchaseBlock h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.purchaseFiles {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.purchaseFiles li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 14.5px;
+  color: var(--body-2);
+}
+.purchaseFiles li > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.purchaseFiles li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.purchaseKey {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-top: 10px;
+}
+.purchaseKey code {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--paper-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.purchaseCopied {
+  font-size: 14px;
+  color: var(--muted);
+}
+.purchaseReceipt {
+  margin-top: 18px;
+}
+.purchaseReceipt a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.purchaseReceipt svg {
+  width: 16px;
+  height: 16px;
 }

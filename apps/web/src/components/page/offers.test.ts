@@ -465,10 +465,11 @@ describe('prices for fans', () => {
             priceKind: 'fixed',
             prices: [{ currency: 'EUR', amount: 900, suggestedAmount: null }],
             files: [],
+            buyable: true,
           },
         ],
       },
-      { kind: 'tips', amounts: [300], currency: 'CHF' },
+      { kind: 'tips', amounts: [300], currency: 'CHF', messageMaxLength: 200 },
     ],
   };
 

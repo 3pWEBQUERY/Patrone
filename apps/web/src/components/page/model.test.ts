@@ -145,7 +145,7 @@ describe('calls below the name', () => {
               },
             ],
           },
-          { kind: 'tips', amounts: [300], currency: 'CHF' },
+          { kind: 'tips', amounts: [300], currency: 'CHF', messageMaxLength: 200 },
         ],
       }),
     ).toEqual([

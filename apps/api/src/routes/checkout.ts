@@ -38,7 +38,7 @@ import { fanOffers } from '../offers.js';
 import { loadPage, notFound, type LoadedPage } from '../page-view.js';
 import { providerFailure } from '../payouts.js';
 import { fanPost, type FanContext } from '../posts.js';
-import { boughtViews } from '../purchases.js';
+import { boughtViews, productFilesOf } from '../purchases.js';
 import { receiptText, renderReceipt } from '../receipt.js';
 
 /**
@@ -137,6 +137,8 @@ const orderView = z.object({
   receiptNumber: z.string().nullable(),
   /** The licence key of a paid product, while the buyer may see the product. */
   licenseKey: z.string().nullable(),
+  /** A paid product's checked files, for /v1/creators/:creatorId/media/:mediaId/files/original. */
+  files: z.array(z.object({ mediaId: z.string(), fileName: z.string(), byteSize: z.number() })),
 });
 
 const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
@@ -440,6 +442,13 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
               order.id,
             )
           : undefined;
+      // The files only of a product the access check let the buyer open (title set).
+      const files =
+        bought?.title != null && order.productId !== null
+          ? ((await productFilesOf(db.forCreator(creatorId), [order.productId])).get(
+              order.productId,
+            ) ?? [])
+          : [];
       return {
         id: order.id,
         kind: order.kind,
@@ -451,6 +460,7 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
         paidAt: order.paidAt,
         receiptNumber: order.receiptNumber,
         licenseKey: bought?.licenseKey ?? null,
+        files,
       };
     },
   );

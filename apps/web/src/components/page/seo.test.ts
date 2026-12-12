@@ -112,7 +112,7 @@ describe('the link page (S-5)', () => {
     const offers = page({
       sections: [
         { kind: 'about', text: 'Hallo' },
-        { kind: 'tips', amounts: [300], currency: 'CHF' },
+        { kind: 'tips', amounts: [300], currency: 'CHF', messageMaxLength: 200 },
         {
           kind: 'membership',
           tiers: [
@@ -144,6 +144,7 @@ describe('the link page (S-5)', () => {
                 { currency: 'CHF', amount: 800, suggestedAmount: 1200 },
               ],
               files: [],
+              buyable: true,
             },
           ],
         },

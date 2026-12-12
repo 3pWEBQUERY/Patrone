@@ -415,6 +415,8 @@ export interface ProductFanView {
   readonly prices: readonly (Price & { readonly suggestedAmount: number | null })[];
   /** Checked files only. */
   readonly files: readonly { readonly fileName: string; readonly byteSize: number }[];
+  /** False once a limited product is sold out. */
+  readonly buyable: boolean;
 }
 
 export type FanSection =
@@ -426,7 +428,13 @@ export type FanSection =
       readonly collections: readonly CollectionFanView[];
     } & FanPostsView)
   | { readonly kind: 'shop'; readonly products: readonly ProductFanView[] }
-  | { readonly kind: 'tips'; readonly amounts: readonly number[]; readonly currency: string };
+  | {
+      readonly kind: 'tips';
+      readonly amounts: readonly number[];
+      readonly currency: string;
+      /** The longest message a fan may send along with a tip. */
+      readonly messageMaxLength: number;
+    };
 
 export interface PublicPageView {
   readonly creatorId: string;

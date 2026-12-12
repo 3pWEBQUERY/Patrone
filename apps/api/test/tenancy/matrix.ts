@@ -750,6 +750,16 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'public',
     probes: (world) => pagePosts(world, 'HEAD'),
   },
+  'GET /v1/pages/:address/posts/:postId': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => pagePost(world, 'GET'),
+  },
+  'HEAD /v1/pages/:address/posts/:postId': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => pagePost(world, 'HEAD'),
+  },
   'PUT /v1/creators/:creatorId/currency': {
     tenancy: 'creator',
     auth: 'signed_in',
@@ -1507,6 +1517,14 @@ function pagePosts(world: World, method: 'GET' | 'HEAD'): InjectOptions[] {
     { method, url: `/v1/pages/${world.a.slug}/posts?tag=${world.a.postTag}` },
     { method, url: `/v1/pages/${world.a.slug}/posts?collection=${world.a.collectionId}` },
     { method, url: `/v1/pages/kanal-b/posts?collection=${world.a.collectionId}` },
+  ];
+}
+
+/** One post of A on A's draft page, and on B's page. */
+function pagePost(world: World, method: 'GET' | 'HEAD'): InjectOptions[] {
+  return [
+    { method, url: `/v1/pages/${world.a.slug}/posts/${world.a.membersPostId}` },
+    { method, url: `/v1/pages/kanal-b/posts/${world.a.membersPostId}` },
   ];
 }
 

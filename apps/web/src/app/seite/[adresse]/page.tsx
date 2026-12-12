@@ -10,6 +10,7 @@ import { pageUrl } from '../../../components/page/host';
 import { MY_AREA_PATH } from '../../../components/page/model';
 import { SIGN_IN_PATH } from '../../../auth/session';
 import { scriptJson, structuredData } from '../../../components/page/posts';
+import { Purchasing } from '../../../components/page/Purchasing';
 import { ReportButton, Reporting } from '../../../components/page/Reporting';
 import { previewOf } from '../../../components/page/seo';
 import styles from '../../../components/page/Page.module.css';
@@ -73,6 +74,25 @@ export default async function PublicPage({ params }: PublicPageProps) {
     { name: page.name, url, description: preview.description, image: preview.image },
     posts?.kind === 'posts' ? posts.posts : [],
   );
+  const fanPage = (
+    <FanPage
+      page={page}
+      foot={
+        <MadeWith home={platform.webOrigin}>
+          <span className={styles.footLinks}>
+            {session.signedIn && (
+              <a href={new URL(LIBRARY_PATH, platform.webOrigin).href}>{fanArea('pageLink')}</a>
+            )}
+            <ReportButton
+              subject={{ type: 'page', id: page.creatorId, name: page.name }}
+              label={moderation('reportPage')}
+            />
+          </span>
+        </MadeWith>
+      }
+      {...(session.signedIn ? { csrfToken: session.csrfToken } : {})}
+    />
+  );
   return (
     <div className={styles.public}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: scriptJson(data) }} />
@@ -89,25 +109,18 @@ export default async function PublicPage({ params }: PublicPageProps) {
           csrfToken={session.signedIn ? session.csrfToken : null}
           signInUrl={new URL(SIGN_IN_PATH, platform.webOrigin).href}
         >
-          <FanPage
-            page={page}
-            foot={
-              <MadeWith home={platform.webOrigin}>
-                <span className={styles.footLinks}>
-                  {session.signedIn && (
-                    <a href={new URL(LIBRARY_PATH, platform.webOrigin).href}>
-                      {fanArea('pageLink')}
-                    </a>
-                  )}
-                  <ReportButton
-                    subject={{ type: 'page', id: page.creatorId, name: page.name }}
-                    label={moderation('reportPage')}
-                  />
-                </span>
-              </MadeWith>
-            }
-            {...(session.signedIn ? { csrfToken: session.csrfToken } : {})}
-          />
+          {/* Only a live page sells; the team sees a draft without buying from it. */}
+          {page.status === 'live' ? (
+            <Purchasing
+              creatorId={page.creatorId}
+              pageName={page.name}
+              csrfToken={session.signedIn ? session.csrfToken : null}
+            >
+              {fanPage}
+            </Purchasing>
+          ) : (
+            fanPage
+          )}
         </Reporting>
       </main>
     </div>

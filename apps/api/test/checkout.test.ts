@@ -765,6 +765,7 @@ describe('where an order stands', () => {
       paidAt: null,
       receiptNumber: null,
       licenseKey: null,
+      files: [],
     });
     const account = await db.accounts.accountForPurchase('gast@example.test', 'de-CH');
     await payOpenTestOrder(
@@ -836,6 +837,7 @@ describe('what a buyer keeps (F-57)', () => {
       status: 'paid',
       receiptNumber: number,
       licenseKey: 'LIZENZ-1',
+      files: [],
     });
 
     const pdf = await receipt(who, s, opened.orderId);
@@ -857,6 +859,41 @@ describe('what a buyer keeps (F-57)', () => {
     const missing = await receipt(there, s, opened.orderId, offline);
     expect(missing.statusCode).toBe(503);
     expect(missing.json()).toMatchObject({ error: { code: 'receipts_unavailable' } });
+  });
+
+  it('hands the guest browser the files of a paid product, while it may open it', async () => {
+    const s = await shop();
+    const { opened, key } = await bought(ANONYMOUS, s, {
+      kind: 'product',
+      productId: s.pack.id,
+      ...asGuest,
+    });
+    const browser = guest(key);
+    const read = () =>
+      test.app.inject(
+        as(browser, { method: 'GET', url: `/v1/creators/${s.creatorId}/orders/${opened.orderId}` }),
+      );
+    // Not before it is paid.
+    expect((await read()).json()).toMatchObject({ status: 'open', files: [] });
+    const account = await db.accounts.accountForPurchase('gast@example.test', 'de-CH');
+    await pay(s, opened.orderId, at(-MINUTE), account?.userId);
+    const paid = (await read()).json<{ files: { mediaId: string }[] }>();
+    expect(paid).toMatchObject({
+      status: 'paid',
+      licenseKey: null,
+      files: [{ mediaId: expect.any(String) as unknown, fileName: 'Samples.zip', byteSize: 8192 }],
+    });
+    const [file] = paid.files;
+    const download = await test.app.inject(
+      as(browser, {
+        method: 'GET',
+        url: `/v1/creators/${s.creatorId}/media/${file?.mediaId}/files/original`,
+      }),
+    );
+    expect(download.statusCode, download.body).toBe(302);
+    // A product in the trash keeps its order, without its files.
+    await s.tenant.product.update({ where: { id: s.pack.id }, data: { deletedAt: at(0) } });
+    expect((await read()).json()).toMatchObject({ status: 'paid', files: [] });
   });
 
   it('gives the receipt to the guest browser that paid', async () => {
@@ -1004,6 +1041,31 @@ describe('the purchase key on content', () => {
     const allowed = await file(guest(key));
     expect(allowed.statusCode, allowed.body).toBeLessThan(400);
     expect((await file(ANONYMOUS)).statusCode).toBe(401);
+  });
+
+  it('opens the bought post to the guest browser on the page, one post at a time', async () => {
+    const s = await shop();
+    const one = (who: Identity) =>
+      test.app.inject(as(who, { method: 'GET', url: `/v1/pages/${s.slug}/posts/${s.sold.id}` }));
+    const { opened, key } = await bought(ANONYMOUS, s, {
+      kind: 'post',
+      postId: s.sold.id,
+      ...asGuest,
+    });
+    expect((await one(guest(key))).json()).toMatchObject({ id: s.sold.id, open: false });
+    const account = await db.accounts.accountForPurchase('gast@example.test', 'de-CH');
+    await payOpenTestOrder(
+      s.tenant,
+      await orderOf(s, opened.orderId),
+      at(-MINUTE),
+      account?.userId,
+    );
+    expect((await one(guest(key))).json()).toMatchObject({
+      id: s.sold.id,
+      open: true,
+      unlock: null,
+    });
+    expect((await one(ANONYMOUS)).json()).toMatchObject({ id: s.sold.id, open: false });
   });
 });
 

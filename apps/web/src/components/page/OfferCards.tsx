@@ -4,14 +4,16 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useId } from 'react';
 import type { Price, ProductFanView, ProductFile, TierFanView } from './model';
 import { fileSizeText, mainMonthPrice, priceText, tierPrices, totalBytes } from './offers';
+import { productPurchase } from './purchase';
+import { usePurchase } from './Purchasing';
 import { ReportButton } from './Reporting';
 import styles from './Page.module.css';
 
 /**
  * A tier and a product as cards (template: tierCard, productCard). In edit
  * mode (`onEdit` given) the card leads to its dialog; fans get the buttons
- * that start a purchase, which stay disabled until checkout exists
- * (BAUPLAN sections 19 and 20).
+ * that start a purchase. A product is bought in the purchase dialog where
+ * the page sells; «Mitglied werden» stays disabled until BAUPLAN section 20.
  */
 
 interface CardTier extends Pick<TierFanView, 'id' | 'kind' | 'name' | 'benefits' | 'prices'> {
@@ -100,6 +102,8 @@ interface CardProduct extends Pick<
   readonly licenseKeys?: readonly string[];
   /** Locked by the moderation (A-4); only the editor's products carry it. */
   readonly lockedAt?: string | null;
+  /** False once a limited product is sold out; only fans' products carry it. */
+  readonly buyable?: boolean;
 }
 
 export function ProductCard({
@@ -116,6 +120,7 @@ export function ProductCard({
   const t = useTranslations('offers');
   const locks = useTranslations('moderation.locks');
   const locale = useLocale();
+  const purchase = usePurchase();
   const editing = onEdit !== undefined;
   // Refused files are not part of the product; fans only get checked ones from the API.
   const files = product.files.filter((file) => file.status !== 'rejected');
@@ -125,6 +130,8 @@ export function ProductCard({
     : priceFor(product.prices, currency, main);
   const [first] = files;
   const keys = product.licenseKeys?.length ?? 0;
+  const soldOut = product.buyable === false;
+  const item = editing || soldOut ? null : productPurchase(product, currency, main);
 
   return (
     <div className={styles.product}>
@@ -174,8 +181,16 @@ export function ProductCard({
             {t('edit')}
           </Button>
         ) : (
-          <button className={styles.buy} type="button" disabled>
-            {t('buy')}
+          <button
+            className={styles.buy}
+            type="button"
+            disabled={purchase === null || item === null}
+            aria-haspopup={item === null ? undefined : 'dialog'}
+            onClick={() => {
+              if (item !== null) purchase?.buy(item);
+            }}
+          >
+            {soldOut ? t('soldOut') : t('buy')}
           </button>
         )}
       </div>

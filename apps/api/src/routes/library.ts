@@ -21,7 +21,7 @@ import { viewerOf } from '../auth/session.js';
 import type { DataExportJobs } from '../data-export-jobs.js';
 import { ApiError } from '../errors.js';
 import { cursorQuery, decodeCursor, encodeCursor } from '../posts.js';
-import { boughtViews } from '../purchases.js';
+import { boughtViews, productFilesOf } from '../purchases.js';
 import { tierNames } from '../studio.js';
 
 /**
@@ -250,7 +250,7 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
       allowed(viewer, creatorId, 'post', [...posts.keys()]),
       allowed(viewer, creatorId, 'product', [...products.keys()]),
     ]);
-    const [postRows, productRows, fileRows] = await Promise.all([
+    const [postRows, productRows, filesOf] = await Promise.all([
       postIds.length === 0
         ? []
         : tenant.post.findMany({
@@ -263,31 +263,8 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
             where: { id: { in: productIds } },
             select: { id: true, name: true },
           }),
-      productIds.length === 0
-        ? []
-        : tenant.productFile.findMany({
-            where: {
-              productId: { in: productIds },
-              media: { status: 'ready', deletedAt: null },
-            },
-            orderBy: [{ productId: 'asc' }, { position: 'asc' }],
-            select: {
-              productId: true,
-              media: { select: { id: true, fileName: true, byteSize: true } },
-            },
-          }),
+      productFilesOf(tenant, productIds),
     ]);
-    const filesOf = new Map<string, { mediaId: string; fileName: string; byteSize: number }[]>();
-    for (const row of fileRows) {
-      filesOf.set(row.productId, [
-        ...(filesOf.get(row.productId) ?? []),
-        {
-          mediaId: row.media.id,
-          fileName: row.media.fileName,
-          byteSize: Number(row.media.byteSize),
-        },
-      ]);
-    }
     // Only what the access check allowed was read; the rest has no title here.
     const bought = (
       found: readonly { id: string; title: string }[],

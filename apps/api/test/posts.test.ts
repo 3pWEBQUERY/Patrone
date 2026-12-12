@@ -855,6 +855,43 @@ describe('who may read (V-1, V-2, V-4), through the one access check', () => {
     ]);
   });
 
+  it('hands out one live post as this viewer may read it, and nothing else', async () => {
+    const { who, creatorId, address } = await creator();
+    await paidTier(who, creatorId);
+    const secret = 'Nur für Mitglieder, einzeln geholt.';
+    const { id } = await createPost(
+      who,
+      creatorId,
+      post({
+        body: { free: 'Frei.', locked: secret },
+        access: { ...publicAccess, audience: 'members' },
+      }),
+    );
+    const draft = await createPost(who, creatorId, post({ status: 'draft' }));
+    const one = (viewer: Identity, postId: string) =>
+      send(viewer, 'GET', `/v1/pages/${address}/posts/${postId}`);
+
+    // While the page is a draft, only its team finds the post.
+    expect((await one(ANONYMOUS, id)).statusCode).toBe(404);
+    const own = await one(who, id);
+    expect(own.statusCode, own.body).toBe(200);
+    expect(own.headers['cache-control']).toBe('private, no-store');
+    expect(own.json()).toMatchObject({ id, open: true, body: { locked: secret } });
+
+    await client.page.update({ where: { creatorId }, data: { publishedAt: new Date() } });
+    const seen = await one(ANONYMOUS, id);
+    expect(seen.statusCode).toBe(200);
+    expect(seen.body).not.toContain(secret);
+    expect(seen.json()).toMatchObject({ id, open: false, body: { free: 'Frei.', locked: null } });
+
+    // A draft, an unknown or malformed id, and a post of another page are not found.
+    const other = await creator();
+    const elsewhere = await createPost(other.who, other.creatorId, post());
+    for (const postId of [draft.id, crypto.randomUUID(), 'kein-beitrag', elsewhere.id]) {
+      expect((await one(who, postId)).statusCode).toBe(404);
+    }
+  });
+
   it('keeps every post for the team while the page is a draft (until section 11)', async () => {
     const { who, creatorId, userId } = await creator();
     const tier = await paidTier(who, creatorId);

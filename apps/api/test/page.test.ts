@@ -444,7 +444,7 @@ describe('the page as fans see it (S-1, V-5)', () => {
     });
     // «Über mich» is empty, posts and shop have nothing yet.
     expect(page.sections).toEqual([
-      { kind: 'tips', amounts: [300, 500, 1000], currency: 'CHF' },
+      { kind: 'tips', amounts: [300, 500, 1000], currency: 'CHF', messageMaxLength: 200 },
       {
         kind: 'membership',
         tiers: [

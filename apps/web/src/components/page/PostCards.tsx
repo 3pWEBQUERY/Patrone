@@ -3,7 +3,15 @@
 import { SEARCH_MAX_LENGTH, tagKey } from '@aera/domain';
 import { Badge, Button, ChipGroup, EmptyState, Icon, Spinner, TextButton } from '@aera/ui';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { callApi } from '../../auth/api';
 import { linkedPostId } from '../library/model';
 import { ResumingMedia } from '../library/ResumingMedia';
@@ -32,6 +40,7 @@ import {
   filtering,
   imageSources,
   NO_POST_FILTER,
+  pagePostPath,
   PAYWALL_CLASS,
   pollShares,
   postAnchor,
@@ -42,6 +51,8 @@ import {
   type AccessLabel,
   type PostFilter,
 } from './posts';
+import { postPurchase } from './purchase';
+import { usePurchase } from './Purchasing';
 import { ReportButton } from './Reporting';
 import styles from './Page.module.css';
 
@@ -360,6 +371,23 @@ function EditorPostCard({
 /** Pages of posts loaded at most to reach a post a link names. */
 const LINKED_POST_ROUNDS = 20;
 
+/**
+ * Scrolls a post's card into view; with `focus`, moves the focus there too
+ * (after a purchase, the button that opened it is gone). False while the
+ * card is not shown.
+ */
+function bringIntoView(postId: string, focus: boolean): boolean {
+  const card = document.getElementById(postAnchor(postId));
+  if (card === null) return false;
+  card.scrollIntoView({ block: 'start' });
+  if (focus) {
+    card.setAttribute('tabindex', '-1');
+    card.addEventListener('blur', () => card.removeAttribute('tabindex'), { once: true });
+    card.focus({ preventScroll: true });
+  }
+  return true;
+}
+
 /** Where the posts come from: the page's address and, in the editor's preview, who is looking. */
 export interface FanPostsSource {
   readonly creatorId: string;
@@ -415,28 +443,42 @@ export function FanPosts({
     tagChipRef.current.focus();
   });
 
-  /** A post a link named, to bring into view once it is shown. */
-  const linked = useRef<string | null>(null);
+  /** The list as last shown, for work that started earlier. */
+  const list = useRef({ posts: initial.posts, next: initial.next, filter });
+
+  useEffect(() => {
+    list.current = { posts, next, filter };
+  });
+
+  /** A post a link or a purchase named, to bring into view once it is shown. */
+  const linked = useRef<{ readonly postId: string; readonly focus: boolean } | null>(null);
 
   useEffect(() => {
     if (linked.current === null) return;
-    const card = document.getElementById(postAnchor(linked.current));
-    if (card === null) return;
+    const { postId, focus } = linked.current;
+    if (!bringIntoView(postId, focus)) return;
     linked.current = null;
-    card.scrollIntoView({ block: 'start' });
   });
 
-  // A link to one post (the library, a post e-mail) may name one further down
-  // than the first page: load on until it is shown, a few pages at most.
-  useEffect(() => {
-    const wanted = linkedPostId(window.location.hash);
-    if (wanted === null || initial.posts.some((post) => post.id === wanted)) return;
-    const ticket = asked.current;
-    let gone = false;
-    void (async () => {
-      let shown = initial.posts;
-      let cursor = initial.next;
-      for (let round = 0; round < LINKED_POST_ROUNDS && cursor !== null; round += 1) {
+  /**
+   * Loads on until a post further down is in the list, a few pages at
+   * most; later pages come with what this visitor may read of it now.
+   */
+  const reach = useCallback(
+    async (
+      wanted: string,
+      show: { readonly focus: boolean } | null,
+      gone: () => boolean,
+    ): Promise<void> => {
+      const ticket = asked.current;
+      let { posts: shown, next: cursor } = list.current;
+      // A search shows what it found; a post outside it stays out.
+      if (filtering(list.current.filter)) return;
+      for (
+        let round = 0;
+        round < LINKED_POST_ROUNDS && cursor !== null && !shown.some((post) => post.id === wanted);
+        round += 1
+      ) {
         const result = await callApi<FanPostsView>(
           postsPath(source.address, {
             filter: NO_POST_FILTER,
@@ -445,21 +487,63 @@ export function FanPosts({
           }),
         );
         // A search started meanwhile, or the answer failed: the list stays as it is.
-        if (gone || ticket !== asked.current || !result.ok) return;
+        if (gone() || ticket !== asked.current || !result.ok) return;
         const seen = new Set(shown.map((post) => post.id));
         shown = [...shown, ...result.data.posts.filter((post) => !seen.has(post.id))];
         cursor = result.data.next;
-        if (shown.some((post) => post.id === wanted)) break;
       }
       if (!shown.some((post) => post.id === wanted)) return;
-      linked.current = wanted;
-      setPosts(shown);
+      if (show !== null) linked.current = { postId: wanted, focus: show.focus };
+      // «Mehr laden» may have added posts meanwhile: keep them, in order.
+      setPosts((current) => {
+        const known = new Set(current.map((post) => post.id));
+        return [...current, ...shown.filter((post) => !known.has(post.id))];
+      });
       setNext(cursor);
-    })();
+    },
+    [source.address, source.as],
+  );
+
+  // A link to one post (the library, a post e-mail) may name one further down
+  // than the first page: load on until it is shown.
+  useEffect(() => {
+    const wanted = linkedPostId(window.location.hash);
+    if (wanted === null || initial.posts.some((post) => post.id === wanted)) return;
+    let gone = false;
+    void reach(wanted, { focus: false }, () => gone);
     return () => {
       gone = true;
     };
-  }, [initial, source.address, source.as]);
+  }, [initial, reach]);
+
+  // A post bought on this visit opens in place, without a reload (F-16).
+  const purchase = usePurchase();
+  const paidPosts = purchase?.paidPosts;
+  const opened = useRef(new Set<string>());
+  useEffect(() => {
+    if (paidPosts === undefined) return;
+    const fresh = paidPosts.filter((postId) => !opened.current.has(postId));
+    for (const postId of fresh) opened.current.add(postId);
+    void (async () => {
+      for (const postId of fresh) {
+        if (!list.current.posts.some((post) => post.id === postId)) {
+          await reach(postId, null, () => false);
+          continue;
+        }
+        const result = await callApi<PostFanView>(pagePostPath(source.address, postId));
+        if (!result.ok) continue;
+        setPosts((current) => current.map((post) => (post.id === postId ? result.data : post)));
+      }
+    })();
+  }, [paidPosts, reach, source.address]);
+
+  // «Beitrag ansehen» after paying: to the post, with focus on it.
+  const shownPost = purchase?.shownPost ?? null;
+  useEffect(() => {
+    if (shownPost === null) return;
+    if (bringIntoView(shownPost.postId, true)) return;
+    void reach(shownPost.postId, { focus: true }, () => false);
+  }, [shownPost, reach]);
 
   async function find(wanted: PostFilter) {
     const ticket = ++asked.current;
@@ -766,6 +850,7 @@ function Glass({
   const t = useTranslations('posts');
   const locale = useLocale();
   const day = useDay();
+  const purchase = usePurchase();
   const unlock = post.unlock;
   if (unlock === null) return null;
   const offer = unlockOffer(unlock, currency, main);
@@ -785,17 +870,27 @@ function Glass({
       label = t('viaTier', { price: priceText(offer.price, locale) });
       action = join;
       break;
-    case 'single':
+    case 'single': {
       label = offer.flexible
         ? t('viaSingleFlexible', { price: priceText(offer.price, locale) })
         : t('viaSingle', { price: priceText(offer.price, locale) });
-      // Buying comes with checkout (BAUPLAN sections 19 and 20).
+      // Bought in the purchase dialog where the page sells; disabled in the preview.
+      const item = postPurchase(post, currency, main);
       action = (
-        <button className={styles.buy} type="button" disabled>
+        <button
+          className={styles.buy}
+          type="button"
+          disabled={purchase === null || item === null}
+          aria-haspopup={item === null ? undefined : 'dialog'}
+          onClick={() => {
+            if (item !== null) purchase?.buy(item);
+          }}
+        >
           {t('unlock')}
         </button>
       );
       break;
+    }
     case 'none':
       label = t('viaNone');
       break;

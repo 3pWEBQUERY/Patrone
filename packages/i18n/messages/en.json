@@ -535,6 +535,7 @@
     "addProduct": "Add product",
     "noFile": "No file yet",
     "buy": "Buy",
+    "soldOut": "Sold out",
     "free": "Free",
     "errors": {
       "tierNameMissing": "Give the tier a name.",
@@ -1884,7 +1885,73 @@
     }
   },
   "checkout": {
-    "lineItem": "{kind, select, post {“{item}” by {page}} product {“{item}” by {page}} untitled {Post by {page}} other {Tip for {page}}}"
+    "lineItem": "{kind, select, post {“{item}” by {page}} product {“{item}” by {page}} untitled {Post by {page}} other {Tip for {page}}}",
+    "dialog": {
+      "title": "{kind, select, post {Unlock post} product {Buy “{name}”} other {Leave a tip}}",
+      "lede": "{kind, select, post {“{name}” by {page}} product {By {page}} other {For {page}}}",
+      "ledeUntitled": "A post by {page}",
+      "amount": "{kind, select, other {Your amount} tip {Amount}}",
+      "amountMin": "At least {price}. You can give more.",
+      "amountTip": "From {min} to {max}.",
+      "email": "Email address",
+      "emailHint": "We send the confirmation with the receipt there. Sign in with this address to find the purchase in your library.",
+      "age": "I am at least 16 years old.",
+      "message": "Message (optional)",
+      "messageHint": "One line, up to {max} characters. Only {page} sees it.",
+      "total": "You pay {price}.",
+      "toPayment": "Continue to payment",
+      "preparing": "Preparing the payment …",
+      "paymentLabel": "Payment",
+      "loadFailed": "The payment cannot be loaded right now. Check your connection and try again.",
+      "waitingTitle": "Confirming payment",
+      "waiting": "One moment, we are waiting for the payment to be confirmed …",
+      "waitingLong": "This is taking longer than usual. Did you cancel the payment? Then close this window and try again.",
+      "processingTitle": "Your payment is on its way",
+      "processing": "A direct debit takes a few days. As soon as the money is in, {kind, select, post {we unlock the post} product {you can download the product} other {your tip arrives}} and send you an email.",
+      "doneTitle": "{kind, select, post {Unlocked} product {Thank you for your purchase} other {Thank you for your tip}}",
+      "done": "{kind, select, post {The post is now open to you.} product {Your purchase is ready.} other {Your tip has arrived.}} The confirmation with the receipt comes by email.",
+      "showPost": "View post",
+      "files": "Your files",
+      "download": "Download",
+      "downloadLabel": "Download {file}",
+      "licenseKey": "Your licence key",
+      "copyKey": "Copy key",
+      "copied": "Copied",
+      "receipt": "Download receipt",
+      "failedTitle": "{status, select, expired {The time for the payment ran out} other {The payment did not go through}}",
+      "failed": "Nothing was charged. Try again, for example with another payment method.",
+      "tryAgain": "Try again",
+      "missingTitle": "Purchase not found",
+      "missing": "We cannot find this purchase in this browser. The confirmation email takes you to your library."
+    },
+    "problems": {
+      "amount": {
+        "required": "Enter an amount.",
+        "invalid": "Enter the amount as a number, for example 12.50.",
+        "too_low": "That is too little. At least {min}.",
+        "too_high": "That is too much. At most {max}.",
+        "below_minimum": "That is less than the price. At least {min}."
+      },
+      "email": {
+        "required": "Enter your email address.",
+        "invalid": "This email address is not right. Check it."
+      },
+      "age": "Confirm that you are at least 16 years old.",
+      "message": {
+        "not_one_line": "Write the message in one line.",
+        "too_long": "The message is too long. At most {max} characters."
+      },
+      "own_page": "This is your own page. You do not buy anything here.",
+      "already_open": "This post is already open to you.",
+      "not_for_sale": "This post can no longer be bought on its own.",
+      "sold_out": "This is sold out right now.",
+      "currency_unavailable": "There is no price in this currency. Choose another one above.",
+      "payments_unavailable": "Payments are not possible right now. Try again later.",
+      "second_factor_required": "Confirm your sign-in with your second factor first.",
+      "not_found": "This no longer exists.",
+      "provider_unavailable": "The payment provider is not answering right now. Try again in a few minutes.",
+      "provider_rejected": "The payment provider declined the purchase. Try again later."
+    }
   },
   "receipt": {
     "title": "Receipt",

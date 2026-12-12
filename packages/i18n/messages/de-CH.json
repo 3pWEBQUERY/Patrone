@@ -535,6 +535,7 @@
     "addProduct": "Produkt hinzufügen",
     "noFile": "Noch keine Datei",
     "buy": "Kaufen",
+    "soldOut": "Ausverkauft",
     "free": "Kostenlos",
     "errors": {
       "tierNameMissing": "Gib der Stufe einen Namen.",
@@ -1884,7 +1885,73 @@
     }
   },
   "checkout": {
-    "lineItem": "{kind, select, post {«{item}» von {page}} product {«{item}» von {page}} untitled {Beitrag von {page}} other {Trinkgeld für {page}}}"
+    "lineItem": "{kind, select, post {«{item}» von {page}} product {«{item}» von {page}} untitled {Beitrag von {page}} other {Trinkgeld für {page}}}",
+    "dialog": {
+      "title": "{kind, select, post {Beitrag freischalten} product {«{name}» kaufen} other {Trinkgeld geben}}",
+      "lede": "{kind, select, post {«{name}» von {page}} product {Von {page}} other {Für {page}}}",
+      "ledeUntitled": "Ein Beitrag von {page}",
+      "amount": "{kind, select, other {Dein Betrag} tip {Betrag}}",
+      "amountMin": "Mindestens {price}. Du kannst mehr geben.",
+      "amountTip": "Von {min} bis {max}.",
+      "email": "E-Mail-Adresse",
+      "emailHint": "Dorthin schicken wir die Bestätigung mit dem Beleg. Meldest du dich mit dieser Adresse an, findest du den Kauf in deiner Bibliothek.",
+      "age": "Ich bin mindestens 16 Jahre alt.",
+      "message": "Nachricht (freiwillig)",
+      "messageHint": "Eine Zeile, höchstens {max} Zeichen. Nur {page} sieht sie.",
+      "total": "Du bezahlst {price}.",
+      "toPayment": "Weiter zur Zahlung",
+      "preparing": "Die Zahlung wird vorbereitet …",
+      "paymentLabel": "Zahlung",
+      "loadFailed": "Die Zahlung lässt sich gerade nicht laden. Prüfe deine Verbindung und versuche es noch einmal.",
+      "waitingTitle": "Zahlung wird bestätigt",
+      "waiting": "Einen Moment, wir warten auf die Bestätigung der Zahlung …",
+      "waitingLong": "Das dauert länger als üblich. Hast du die Zahlung abgebrochen? Dann schliesse dieses Fenster und versuche es noch einmal.",
+      "processingTitle": "Deine Zahlung ist unterwegs",
+      "processing": "Eine Lastschrift dauert ein paar Tage. Sobald das Geld da ist, {kind, select, post {schalten wir den Beitrag frei} product {kannst du das Produkt herunterladen} other {kommt dein Trinkgeld an}} und schicken dir eine E-Mail.",
+      "doneTitle": "{kind, select, post {Freigeschaltet} product {Danke für deinen Kauf} other {Danke für dein Trinkgeld}}",
+      "done": "{kind, select, post {Der Beitrag ist jetzt für dich offen.} product {Dein Kauf steht bereit.} other {Dein Trinkgeld ist angekommen.}} Die Bestätigung mit dem Beleg kommt per E-Mail.",
+      "showPost": "Beitrag ansehen",
+      "files": "Deine Dateien",
+      "download": "Herunterladen",
+      "downloadLabel": "{file} herunterladen",
+      "licenseKey": "Dein Lizenzschlüssel",
+      "copyKey": "Schlüssel kopieren",
+      "copied": "Kopiert",
+      "receipt": "Beleg herunterladen",
+      "failedTitle": "{status, select, expired {Die Zeit für die Zahlung ist abgelaufen} other {Die Zahlung hat nicht geklappt}}",
+      "failed": "Es wurde nichts abgebucht. Versuche es noch einmal, zum Beispiel mit einer anderen Zahlungsart.",
+      "tryAgain": "Noch einmal versuchen",
+      "missingTitle": "Kauf nicht gefunden",
+      "missing": "Diesen Kauf finden wir in diesem Browser nicht. Die Bestätigung per E-Mail führt dich zu deiner Bibliothek."
+    },
+    "problems": {
+      "amount": {
+        "required": "Gib einen Betrag ein.",
+        "invalid": "Gib den Betrag als Zahl ein, zum Beispiel 12.50.",
+        "too_low": "Das ist zu wenig. Mindestens {min}.",
+        "too_high": "Das ist zu viel. Höchstens {max}.",
+        "below_minimum": "Das ist weniger als der Preis. Mindestens {min}."
+      },
+      "email": {
+        "required": "Gib deine E-Mail-Adresse ein.",
+        "invalid": "Diese E-Mail-Adresse stimmt nicht. Prüfe sie."
+      },
+      "age": "Bestätige, dass du mindestens 16 Jahre alt bist.",
+      "message": {
+        "not_one_line": "Schreib die Nachricht in eine Zeile.",
+        "too_long": "Die Nachricht ist zu lang. Höchstens {max} Zeichen."
+      },
+      "own_page": "Das ist deine eigene Seite. Hier kaufst du nichts.",
+      "already_open": "Dieser Beitrag ist für dich schon offen.",
+      "not_for_sale": "Diesen Beitrag gibt es nicht mehr einzeln zu kaufen.",
+      "sold_out": "Das ist gerade ausverkauft.",
+      "currency_unavailable": "In dieser Währung gibt es keinen Preis. Wähle oben eine andere.",
+      "payments_unavailable": "Zahlungen sind gerade nicht möglich. Versuch es später wieder.",
+      "second_factor_required": "Bestätige zuerst deine Anmeldung mit dem zweiten Faktor.",
+      "not_found": "Das gibt es nicht mehr.",
+      "provider_unavailable": "Der Zahlungsanbieter antwortet gerade nicht. Versuch es in ein paar Minuten noch einmal.",
+      "provider_rejected": "Der Zahlungsanbieter hat den Kauf abgelehnt. Versuch es später noch einmal."
+    }
   },
   "receipt": {
     "title": "Beleg",

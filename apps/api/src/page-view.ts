@@ -163,7 +163,13 @@ const fanSection = z.discriminatedUnion('kind', [
     collections: z.array(collectionFanView),
   }),
   z.object({ kind: z.literal('shop'), products: z.array(productFanView) }),
-  z.object({ kind: z.literal('tips'), amounts: z.array(z.number().int()), currency: z.string() }),
+  z.object({
+    kind: z.literal('tips'),
+    amounts: z.array(z.number().int()),
+    currency: z.string(),
+    /** The longest message a fan may send with a tip (F-58). */
+    messageMaxLength: z.number().int(),
+  }),
 ]);
 
 export const publicView = z.object({
@@ -389,6 +395,7 @@ export function fanViewOf(
   loaded: LoadedPage,
   posts: FanPostsView,
   collections: z.infer<typeof collectionFanView>[],
+  tipMessageMaxLength: number,
 ): PublicView {
   const { creator, page } = loaded;
   const { tiers, products } = fanOffers(loaded.offers);
@@ -412,7 +419,14 @@ export function fanViewOf(
         case 'shop':
           return [{ kind: 'shop', products }];
         case 'tips':
-          return [{ kind: 'tips', amounts: loaded.tips.amounts, currency: loaded.tips.currency }];
+          return [
+            {
+              kind: 'tips',
+              amounts: loaded.tips.amounts,
+              currency: loaded.tips.currency,
+              messageMaxLength: tipMessageMaxLength,
+            },
+          ];
         default:
           return [];
       }

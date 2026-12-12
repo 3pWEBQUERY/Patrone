@@ -730,6 +730,11 @@ export function postsPath(
   return `/v1/pages/${encodeURIComponent(address)}/posts${search === '' ? '' : `?${search}`}`;
 }
 
+/** One live post of a page as this visitor may read it, e.g. once it is bought. */
+export function pagePostPath(address: string, postId: string): string {
+  return `/v1/pages/${encodeURIComponent(address)}/posts/${encodeURIComponent(postId)}`;
+}
+
 /** The anchor of a post on its page; the post e-mail links there (I-8). */
 export function postAnchor(postId: string): string {
   return `beitrag-${postId}`;

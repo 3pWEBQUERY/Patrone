@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
-import { glassColumns, saveSectionLayout, type Database, type TenantDb } from '@aera/db';
+import { glassColumns, isUuid, saveSectionLayout, type Database, type TenantDb } from '@aera/db';
 import {
   aboutTooLong,
   areaOf,
@@ -44,9 +44,11 @@ import {
   cursorQuery,
   decodeFanCursor,
   fanCollections,
+  fanPost,
   fanPosts,
   fanPostsView,
   glassSettingsBody,
+  postFanView,
   type FanContext,
   type FanFilter,
 } from '../posts.js';
@@ -410,7 +412,13 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         fanCollections(tenant, context.now),
       ]);
       reply.header('cache-control', 'private, no-store');
-      return fanViewOf(tenant.creatorId, loaded, posts, collections);
+      return fanViewOf(
+        tenant.creatorId,
+        loaded,
+        posts,
+        collections,
+        config.checkout.tipMessageMaxLength,
+      );
     },
   );
 
@@ -449,6 +457,28 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         return { posts: [], next: null };
       }
       return fanPosts(fanContext(request, found, as), after, filter);
+    },
+  );
+
+  app.get(
+    '/v1/pages/:address/posts/:postId',
+    {
+      config: { auth: 'public', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Seite'],
+        summary: 'One live post of a page as this viewer sees it, e.g. once they bought it',
+        params: addressParams.extend({ postId: z.string() }),
+        response: { 200: postFanView },
+      },
+    },
+    async (request, reply) => {
+      const { address, postId } = request.params;
+      if (!isUuid(postId)) throw notFound();
+      const found = await pageAt(request, address);
+      const post = await fanPost(fanContext(request, found, undefined), postId);
+      if (post === null) throw notFound();
+      reply.header('cache-control', 'private, no-store');
+      return post;
     },
   );
 };

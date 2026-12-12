@@ -19,12 +19,14 @@ import {
 import { CurrencyPick, ProductCard, TierCard } from './OfferCards';
 import { fanCurrencies, priceText } from './offers';
 import { FanPosts, type FanPostsSource } from './PostCards';
+import { usePurchase } from './Purchasing';
 import styles from './Page.module.css';
 
 /**
  * The page as fans see it (template «Mein Bereich», mode «Als Fan ansehen»):
- * only what the API hands to fans, with buttons that lead to a purchase
- * disabled until checkout exists (BAUPLAN sections 19 and 20).
+ * only what the API hands to fans. A post, a product or a tip is bought in
+ * the purchase dialog where the page sells (`Purchasing`); joining a tier
+ * comes with BAUPLAN section 20.
  */
 export function FanPage({
   page,
@@ -137,6 +139,7 @@ function FanSectionBody({
 }) {
   const t = useTranslations('page');
   const locale = useLocale();
+  const purchase = usePurchase();
   switch (section.kind) {
     case 'about':
       return <Paragraphs text={section.text} />;
@@ -156,19 +159,39 @@ function FanSectionBody({
           ))}
         </div>
       );
-    case 'tips':
+    case 'tips': {
+      // Tips are in the page's main currency (F-40); the dialog asks for the message (F-58).
+      const tip = (preset: number | null) =>
+        purchase?.buy({
+          kind: 'tip',
+          currency: section.currency,
+          preset,
+          messageMaxLength: section.messageMaxLength,
+        });
       return (
         <div className={styles.tipRow}>
           {section.amounts.map((amount) => (
-            <button key={amount} type="button" disabled>
+            <button
+              key={amount}
+              type="button"
+              disabled={purchase === null}
+              aria-haspopup="dialog"
+              onClick={() => tip(amount)}
+            >
               {priceText({ amount, currency: section.currency }, locale)}
             </button>
           ))}
-          <button type="button" disabled>
+          <button
+            type="button"
+            disabled={purchase === null}
+            aria-haspopup="dialog"
+            onClick={() => tip(null)}
+          >
             {t('ownAmount')}
           </button>
         </div>
       );
+    }
   }
 }
 

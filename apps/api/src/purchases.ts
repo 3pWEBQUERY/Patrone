@@ -1,5 +1,5 @@
 import type { AccessControl } from '@aera/access';
-import { licenseKeyOf, type Database } from '@aera/db';
+import { licenseKeyOf, type Database, type TenantDb } from '@aera/db';
 import type { Viewer } from '@aera/domain';
 
 /** What an order sold, as the order keeps it. */
@@ -74,4 +74,38 @@ export async function boughtViews(
     }
   }
   return views;
+}
+
+/** A checked file of a bought product, for the download route. */
+export interface ProductFileView {
+  readonly mediaId: string;
+  readonly fileName: string;
+  readonly byteSize: number;
+}
+
+/**
+ * The checked files of products, in their order. Callers pass only products
+ * the access check allowed; the download itself is checked again.
+ */
+export async function productFilesOf(
+  tenant: TenantDb,
+  productIds: readonly string[],
+): Promise<ReadonlyMap<string, ProductFileView[]>> {
+  const files = new Map<string, ProductFileView[]>();
+  if (productIds.length === 0) return files;
+  const rows = await tenant.productFile.findMany({
+    where: { productId: { in: [...productIds] }, media: { status: 'ready', deletedAt: null } },
+    orderBy: [{ productId: 'asc' }, { position: 'asc' }],
+    select: { productId: true, media: { select: { id: true, fileName: true, byteSize: true } } },
+  });
+  for (const row of rows) {
+    const list = files.get(row.productId) ?? [];
+    list.push({
+      mediaId: row.media.id,
+      fileName: row.media.fileName,
+      byteSize: Number(row.media.byteSize),
+    });
+    files.set(row.productId, list);
+  }
+  return files;
 }
