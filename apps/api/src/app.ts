@@ -53,6 +53,7 @@ import { authRoutes } from './routes/auth.js';
 import { checkoutRoutes } from './routes/checkout.js';
 import { collectionRoutes } from './routes/collections.js';
 import { deletionRoutes } from './routes/deletion.js';
+import { discoverRoutes } from './routes/discover.js';
 import { healthRoutes } from './routes/health.js';
 import { libraryRoutes } from './routes/library.js';
 import { mediaRoutes } from './routes/media.js';
@@ -372,6 +373,7 @@ export async function buildApp({
   await app.register(libraryRoutes, { config, db, storage, exportJobs, now });
   await app.register(deletionRoutes, { config, db, sessions, now });
   await app.register(studioRoutes, { config, db, now });
+  await app.register(discoverRoutes, { db, now });
   await app.register(moderationRoutes, { config, db, limiter, now });
   await app.register(adminRoutes, { config, db, emails, storage, now });
 

@@ -1396,6 +1396,111 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       { method: 'POST', url: '/v1/me/deletion', payload: { confirm: world.a.fanEmail } },
     ],
   },
+  // ── Discovery feed (F-29): A's page is a draft, so it is never listed ──
+  'GET /v1/discover': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => [
+      { method: 'GET', url: '/v1/discover' },
+      { method: 'GET', url: `/v1/discover?q=${encodeURIComponent(world.a.slug)}` },
+      { method: 'GET', url: '/v1/discover?q=geheim' },
+      { method: 'GET', url: '/v1/discover?category=music&limit=48' },
+    ],
+  },
+  'HEAD /v1/discover': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: () => [{ method: 'HEAD', url: '/v1/discover' }],
+  },
+  'GET /v1/discover/profiles/:address': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => [
+      { method: 'GET', url: `/v1/discover/profiles/${world.a.slug}` },
+      { method: 'GET', url: `/v1/discover/profiles/${world.a.slug.toUpperCase()}` },
+    ],
+  },
+  'HEAD /v1/discover/profiles/:address': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/discover/profiles/${world.a.slug}` }],
+  },
+  'GET /v1/discover/cards': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => [
+      { method: 'GET', url: `/v1/discover/cards?ids=${world.a.creatorId}` },
+      { method: 'GET', url: `/v1/discover/cards?ids=${world.a.creatorId},${world.b.creatorId}` },
+    ],
+  },
+  'HEAD /v1/discover/cards': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/discover/cards?ids=${world.a.creatorId}` }],
+  },
+  'GET /v1/me/watchlist': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'GET', url: '/v1/me/watchlist' }],
+  },
+  'HEAD /v1/me/watchlist': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/me/watchlist' }],
+  },
+  'PUT /v1/me/watchlist/:creatorId': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // A draft cannot be saved, nor found through the answer.
+    probes: (world) => [{ method: 'PUT', url: `/v1/me/watchlist/${world.a.creatorId}` }],
+  },
+  'DELETE /v1/me/watchlist/:creatorId': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'DELETE', url: `/v1/me/watchlist/${world.a.creatorId}` }],
+  },
+  'POST /v1/me/watchlist/merge': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: '/v1/me/watchlist/merge',
+        payload: { creatorIds: [world.a.creatorId] },
+      },
+    ],
+  },
+  'GET /v1/me/recommendation': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'GET', url: '/v1/me/recommendation' }],
+  },
+  'HEAD /v1/me/recommendation': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/me/recommendation' }],
+  },
+  'PUT /v1/me/recommendation': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'PUT', url: '/v1/me/recommendation', payload: { enabled: true } }],
+  },
+  'DELETE /v1/me/recommendation/history': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'DELETE', url: '/v1/me/recommendation/history' }],
+  },
+  'POST /v1/me/recommendation/signals': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: '/v1/me/recommendation/signals',
+        payload: { kind: 'profile', creatorId: world.a.creatorId },
+      },
+    ],
+  },
   'GET /v1/me/notifications': {
     tenancy: 'self',
     auth: 'signed_in',

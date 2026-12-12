@@ -17,6 +17,7 @@ import {
   seoTitleTooLong,
   singleLine,
   taglineTooLong,
+  cityTooLong,
   withoutSection,
   withSection,
   type PageSection,
@@ -178,6 +179,12 @@ describe('texts of the page', () => {
     expect(taglineTooLong('x'.repeat(140))).toBe(false);
     expect(taglineTooLong('x'.repeat(141))).toBe(true);
     expect(taglineTooLong(`${'🎵'.repeat(140)}  `)).toBe(false);
+  });
+
+  it('limits the place to 60 characters on one line', () => {
+    expect(cityTooLong('x'.repeat(60))).toBe(false);
+    expect(cityTooLong('x'.repeat(61))).toBe(true);
+    expect(cityTooLong(` ${'ü'.repeat(60)}\n`)).toBe(false);
   });
 
   it('limits «Über mich» to 1200 characters and unifies line breaks', () => {

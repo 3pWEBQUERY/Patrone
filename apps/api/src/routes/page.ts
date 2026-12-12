@@ -16,6 +16,7 @@ import {
   areaOf,
   AREAS,
   chooseArea,
+  cityTooLong,
   FIXED_SECTION,
   isSectionOpen,
   normalizeAbout,
@@ -110,6 +111,10 @@ const pageBody = z
     /** For search engines (S-6); empty for the page's name and description. */
     seoTitle: z.string().max(1000),
     seoDescription: z.string().max(1000),
+    /** Shown in the discovery feed once live (F-29); false opts out. */
+    discoverable: z.boolean(),
+    /** The place on the card of the feed; empty for none. */
+    city: z.string().max(1000),
   })
   .partial()
   .refine((body) => Object.keys(body).length > 0, { message: 'Change at least one field' });
@@ -159,7 +164,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       schema: {
         tags: ['Seite'],
         summary:
-          'Name, description, «Über mich», colour, pictures or search engine texts of the page',
+          'Name, description, «Über mich», colour, pictures, search engine texts or the feed listing of the page',
         params: creatorParams,
         body: pageBody,
         response: { 200: editorView },
@@ -177,6 +182,8 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         coverId?: string | null;
         seoTitle?: string;
         seoDescription?: string;
+        discoverable?: boolean;
+        city?: string;
       } = {};
 
       if (body.name !== undefined) {
@@ -207,6 +214,11 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         }
         pageData.seoDescription = singleLine(body.seoDescription);
       }
+      if (body.city !== undefined) {
+        if (cityTooLong(body.city)) throw unprocessable('city_too_long', 'The place is too long');
+        pageData.city = singleLine(body.city);
+      }
+      if (body.discoverable !== undefined) pageData.discoverable = body.discoverable;
       let color: string | undefined;
       if (body.accentColor !== undefined) {
         const normalized = normalizeColor(body.accentColor);

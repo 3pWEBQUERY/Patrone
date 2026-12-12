@@ -31,6 +31,7 @@ export interface ListedPage {
   /** Empty for none. */
   readonly city: string;
   readonly types: readonly CreatorType[];
+  /** Profile and cover picture, only once checked and not removed. */
   readonly avatarId: string | null;
   readonly coverId: string | null;
   readonly publishedAt: Date;
@@ -157,7 +158,14 @@ export function createDiscovery(client: PrismaClient): Discovery {
     return client.$queryRaw<Row[]>`
       SELECT c."id" AS "creator_id", c."slug", pg."name", pg."tagline", pg."city",
              CASE WHEN ${narrowing.withAbout} THEN pg."about" ELSE '' END AS "about",
-             c."types"::text[] AS "types", pg."avatar_id", pg."cover_id",
+             c."types"::text[] AS "types",
+             -- Pictures only once checked, as the page shows them (page-view.ts).
+             (SELECT a."id" FROM "media" a
+               WHERE a."id" = pg."avatar_id" AND a."creator_id" = c."id"
+                 AND a."status" = 'ready' AND a."deleted_at" IS NULL) AS "avatar_id",
+             (SELECT v."id" FROM "media" v
+               WHERE v."id" = pg."cover_id" AND v."creator_id" = c."id"
+                 AND v."status" = 'ready' AND v."deleted_at" IS NULL) AS "cover_id",
              pg."published_at", pg."discoverable",
              c."locked_at" AS "page_locked_at",
              o."locked_at" AS "owner_locked_at",

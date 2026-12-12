@@ -225,6 +225,55 @@ describe('which pages the feed lists (F-29)', () => {
   });
 });
 
+describe('the pictures of a card', () => {
+  async function picture(
+    creatorId: string,
+    ownerId: string,
+    purpose: 'avatar' | 'cover',
+    status: 'ready' | 'processing',
+  ) {
+    return ctx.db.forCreator(creatorId).media.create({
+      data: {
+        creatorId,
+        uploadedBy: ownerId,
+        purpose,
+        status,
+        fileName: `${purpose}-${unique()}.jpg`,
+        declaredType: 'image/jpeg',
+        contentType: 'image/jpeg',
+        byteSize: 4096n,
+        variants:
+          status === 'ready'
+            ? [{ name: 'original', contentType: 'image/jpeg', byteSize: 4096 }]
+            : [],
+        createdAt: at(-2 * DAY),
+        uploadExpiresAt: at(-DAY),
+        processedAt: status === 'ready' ? at(-DAY) : null,
+      },
+    });
+  }
+
+  it('shows checked pictures only, as the page does', async () => {
+    const shown = await page();
+    const avatar = await picture(shown.creatorId, shown.owner.id, 'avatar', 'ready');
+    const cover = await picture(shown.creatorId, shown.owner.id, 'cover', 'processing');
+    await ctx.db.forCreator(shown.creatorId).page.update({
+      where: { creatorId: shown.creatorId },
+      data: { avatarId: avatar.id, coverId: cover.id },
+    });
+    const [card] = await ctx.db.discovery.listedByIds([shown.creatorId], TODAY, NOW);
+    expect(card?.avatarId).toBe(avatar.id);
+    expect(card?.coverId).toBeNull();
+
+    await ctx.db.forCreator(shown.creatorId).media.update({
+      where: { id: avatar.id },
+      data: { deletedAt: NOW },
+    });
+    const [after] = await ctx.db.discovery.listedByIds([shown.creatorId], TODAY, NOW);
+    expect(after?.avatarId).toBeNull();
+  });
+});
+
 describe('searching and filtering the feed', () => {
   it('finds text in the name, tagline and city, and category names', async () => {
     const word = unique();

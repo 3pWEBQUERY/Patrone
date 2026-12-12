@@ -54,6 +54,8 @@ export function isSectionOpen(section: PageSection): boolean {
 
 export const PAGE_TAGLINE_MAX_LENGTH = 140;
 export const PAGE_ABOUT_MAX_LENGTH = 1200;
+/** The place on the card of the discovery feed (F-29), as the database checks it. */
+export const PAGE_CITY_MAX_LENGTH = 60;
 
 /** One line, as the template keeps the name and the description: runs of space become one. */
 export function singleLine(value: string): string {
@@ -69,6 +71,10 @@ const length = (value: string) => [...value].length;
 
 export function taglineTooLong(value: string): boolean {
   return length(singleLine(value)) > PAGE_TAGLINE_MAX_LENGTH;
+}
+
+export function cityTooLong(value: string): boolean {
+  return length(singleLine(value)) > PAGE_CITY_MAX_LENGTH;
 }
 
 export function aboutTooLong(value: string): boolean {

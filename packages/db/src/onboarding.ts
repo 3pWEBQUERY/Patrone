@@ -134,7 +134,11 @@ export interface AskedConsent {
 export interface Onboarding {
   personalDetails(userId: string): Promise<PersonalDetails | null>;
   setBirthDate(userId: string, date: CalendarDate, change?: BirthDateChange): Promise<void>;
-  /** Gives (with a version) or withdraws (null) the consent to measure. */
+  /**
+   * Gives (with a version) or withdraws (null) the consent to measure. A
+   * withdrawal also ends the measurement of the person's onboarding and
+   * deletes it, and the feed forgets its signals (F-08, F-29).
+   */
   setMeasurementConsent(userId: string, consent: MeasurementConsent | null): Promise<void>;
   /** The creators a user belongs to, with the role. */
   creatorsOf(userId: string): Promise<{ creatorId: string; role: 'owner' }[]>;
@@ -322,6 +326,26 @@ export function createOnboarding(client: PrismaClient): Onboarding {
             measurementConsentedAt: consent?.at ?? null,
           },
         });
+        if (consent === null) {
+          // One consent for all measuring (F-08): withdrawn anywhere, the
+          // onboarding stops measuring and forgets what it measured, as the
+          // feed forgets its signals (trigger discovery_signals_forget).
+          const creatorIds = await ownedCreatorIds(tx, userId);
+          const measured = await tx.creatorOnboarding.findMany({
+            where: { creatorId: { in: creatorIds }, measurementSubject: { not: null } },
+            select: { creatorId: true, measurementSubject: true },
+          });
+          const subjects = measured.flatMap((row) =>
+            row.measurementSubject === null ? [] : [row.measurementSubject],
+          );
+          if (subjects.length > 0) {
+            await tx.onboardingEvent.deleteMany({ where: { subject: { in: subjects } } });
+            await tx.creatorOnboarding.updateMany({
+              where: { creatorId: { in: measured.map((row) => row.creatorId) } },
+              data: { measurementSubject: null },
+            });
+          }
+        }
         await writeAudit(tx, {
           actor: { kind: 'user', userId },
           action: consent ? 'measurement.consent_given' : 'measurement.consent_withdrawn',

@@ -99,6 +99,14 @@ const collectionEditView = z.object({
 
 const seoView = z.object({ title: z.string(), description: z.string() });
 
+/** How the page shows in the discovery feed (F-02, F-29). */
+const discoveryView = z.object({
+  /** Shown in the feed once live; the creator can opt out in the studio. */
+  listed: z.boolean(),
+  /** The place on the card; empty for none. */
+  city: z.string(),
+});
+
 const tipsView = z.object({
   amounts: z.array(z.number().int()),
   currency: z.string(),
@@ -117,6 +125,7 @@ export const editorView = z.object({
   about: z.string(),
   /** Title and description for search engines; empty for the page's own (S-6). */
   seo: seoView,
+  discovery: discoveryView,
   /** The checklist and what goes live (MB-5, MB-6, MB-8). */
   launch: launchView,
   accentColor: z.string(),
@@ -291,6 +300,8 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
         publishedAt: true,
         seoTitle: true,
         seoDescription: true,
+        discoverable: true,
+        city: true,
         avatar: { select: { id: true, status: true, deletedAt: true } },
         cover: { select: { id: true, status: true, deletedAt: true } },
         ...GLASS_SELECT,
@@ -388,6 +399,7 @@ export async function editorOf(
     tagline: page.page.tagline,
     about: page.page.about,
     seo: { title: page.page.seoTitle, description: page.page.seoDescription },
+    discovery: { listed: page.page.discoverable, city: page.page.city },
     launch,
     accentColor: page.accentColor,
     avatar: picture(page.page.avatar),

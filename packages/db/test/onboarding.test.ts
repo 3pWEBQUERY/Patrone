@@ -245,6 +245,32 @@ describe('the person behind an account', () => {
     expect(entries[0]?.metadata).toEqual({ version: 'messung-1' });
   });
 
+  it('ends and deletes the measurement of the onboarding when the consent is withdrawn', async () => {
+    const subject = someUuid();
+    const other = someUuid();
+    const { user, creatorId } = await opened({ subject });
+    await ctx.db.onboarding.setMeasurementConsent(user.id, { version: 'messung-1', at: AT });
+    const record = ctx.db.onboarding.recordEvent;
+    await record({ subject, step: 'name', kind: 'completed', durationMs: null, at: AT });
+    await record({ subject: other, step: 'name', kind: 'completed', durationMs: null, at: AT });
+
+    // Giving it again changes nothing that was measured.
+    await ctx.db.onboarding.setMeasurementConsent(user.id, { version: 'messung-2', at: AT });
+    expect(await ctx.client.onboardingEvent.count({ where: { subject } })).toBe(1);
+
+    await ctx.db.onboarding.setMeasurementConsent(user.id, null);
+    expect(await ctx.client.onboardingEvent.count({ where: { subject } })).toBe(0);
+    // Someone else's measurement stays.
+    expect(await ctx.client.onboardingEvent.count({ where: { subject: other } })).toBe(1);
+    const onboarding = await ctx.db.forCreator(creatorId).creatorOnboarding.findUniqueOrThrow({
+      where: { creatorId },
+      select: { measurementSubject: true },
+    });
+    expect(onboarding.measurementSubject).toBeNull();
+    // Withdrawing twice is fine.
+    await ctx.db.onboarding.setMeasurementConsent(user.id, null);
+  });
+
   it('keeps version and time of the consent together', async () => {
     const user = await createUser(ctx.client);
     await expectCheck(
