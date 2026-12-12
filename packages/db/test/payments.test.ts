@@ -31,7 +31,9 @@ import {
 import { createCreator, runSql, useDatabase } from './helpers.js';
 
 const ctx = useDatabase();
-const at = new Date('2026-12-12T08:00:00.000Z');
+// Rows get created_at from the database clock, and a replacement must not lie
+// before it (check payout_accounts_replaced): the tests act a little ahead.
+const at = new Date(Date.now() + 60 * 60 * 1000);
 let sequence = 0;
 const providerId = () => `acct_test_${(sequence++).toString(36)}_${Date.now().toString(36)}`;
 
