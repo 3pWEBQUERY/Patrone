@@ -49,6 +49,9 @@ function positive(amount: bigint, what: string): number {
   return Number(amount);
 }
 
+/** Stripe's filter on `created` counts whole seconds. */
+const seconds = (at: Date): number => Math.floor(at.getTime() / 1000);
+
 /** Exported for tests. */
 export function toRefund(refund: Stripe.Refund): ProviderRefund {
   // A status Stripe adds later counts as still pending: nothing is booked on it.
@@ -148,6 +151,7 @@ type ReversalMethods = Pick<
   | 'retrieveRefund'
   | 'listRefunds'
   | 'retrieveDispute'
+  | 'listDisputes'
   | 'createTransferReversal'
   | 'listTransferReversals'
 >;
@@ -174,7 +178,11 @@ export function reversalMethods(stripe: Stripe): ReversalMethods {
     listRefunds: (of) =>
       paged(
         stripe.refunds.list({
-          ...('paymentId' in of ? { payment_intent: of.paymentId } : { charge: of.chargeId }),
+          ...('paymentId' in of
+            ? { payment_intent: of.paymentId }
+            : 'chargeId' in of
+              ? { charge: of.chargeId }
+              : { created: { gte: seconds(of.since) } }),
           limit: 100,
         }),
         toRefund,
@@ -182,6 +190,9 @@ export function reversalMethods(stripe: Stripe): ReversalMethods {
 
     retrieveDispute: (disputeId) =>
       call(async () => toDispute(await stripe.disputes.retrieve(disputeId))),
+
+    listDisputes: (since) =>
+      paged(stripe.disputes.list({ created: { gte: seconds(since) }, limit: 100 }), toDispute),
 
     createTransferReversal: (input: NewTransferReversal) =>
       call(async () => {

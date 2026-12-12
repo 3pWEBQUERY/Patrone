@@ -10,6 +10,7 @@ import {
   payoutIntervalToApply,
   recordTransferFailure,
   refreshPayoutAccount,
+  reversedOfTransfer,
   saveAppliedInterval,
   savePayout,
   TransferError,
@@ -47,10 +48,14 @@ import type { RecoverySettings } from './membership-mail.js';
 import { KEY_LIFETIME_MS, reasonOf } from './provider-calls.js';
 import {
   bookTransferReversals,
+  checkDispute,
+  checkOpenDispute,
+  checkRefund,
   isReversalEvent,
   reversalEvent,
   REVERSALS_EVERY_MS,
   reverseShare,
+  type ReversalCheck,
   sendRefund,
   sweepReversals,
 } from './reversals.js';
@@ -73,7 +78,8 @@ import {
  * - transfers: every few minutes the due creator shares are queued, one job
  *   per transfer, and sent to the creator's current account. A transfer is
  *   booked in the ledger when the provider made it.
- * - reconcile: daily, Aera's records are compared with the provider's;
+ * - reconcile: daily, Aera's records are compared with the provider's
+ *   (accounts, payouts, transfers with their reversals, refunds, disputes);
  *   what can be mended is mended, the rest is kept as findings.
  * - sweep: hourly, events whose job was lost or failed are queued again.
  * - recoveries: every few minutes, the e-mails and deadlines of payment
@@ -107,8 +113,10 @@ export const STRANDED_AFTER_MS = 15 * 60_000;
 export const SWEEP_LIMIT = 500;
 /** The daily reconciliation, at night in Zurich. */
 export const RECONCILE_PATTERN = '30 4 * * *';
-/** How far back transfers and payouts are compared. */
+/** How far back transfers, payouts, refunds and disputes are compared. */
 export const RECONCILE_WINDOW_DAYS = 14;
+/** Disputes still open that are read again per run at most, oldest first. */
+export const OPEN_DISPUTES_PER_RUN = 500;
 /** Accounts read from the database at a time. */
 const ACCOUNT_PAGE = 200;
 /** Findings kept per run; more are counted. */
@@ -554,6 +562,10 @@ export interface Checked {
   providerAccounts: number;
   transfers: number;
   providerTransfers: number;
+  /** The provider's refunds in the window. */
+  refunds: number;
+  /** The provider's disputes in the window, and older ones Aera has open. */
+  disputes: number;
   repaired: number;
 }
 
@@ -692,13 +704,17 @@ async function reconcileTransfers(
         });
       }
     }
-    if (made.amountReversed > 0n) {
+    // Aera takes shares back with reversals of its own (section 22): the
+    // provider's reversed amount has to be what Aera booked.
+    const booked = await reversedOfTransfer(deps.db.forCreator(ours.creatorId), ours.id);
+    if (made.amountReversed !== booked) {
       findings.add({
         kind: 'transfer_reversed',
         ...ids,
         transferId: ours.id,
         creatorId: ours.creatorId,
         amountReversed: made.amountReversed.toString(),
+        booked: booked.toString(),
         currency: made.currency,
       });
     }
@@ -711,6 +727,38 @@ async function reconcileTransfers(
       transferId: transfer.id,
       creatorId: transfer.creatorId,
     });
+  }
+}
+
+/**
+ * Refunds and disputes of the provider in the window, and the disputes
+ * Aera still has open from before it: each is taken as its events take it
+ * (./reversals.ts), so what a lost event left is mended.
+ */
+async function reconcileReversals(
+  deps: PaymentsDeps,
+  from: Date,
+  checked: Checked,
+  findings: Findings,
+): Promise<void> {
+  const note = (check: ReversalCheck) => {
+    if (check.repaired) checked.repaired += 1;
+    if (check.finding !== null) findings.add(check.finding);
+  };
+  for await (const made of deps.provider.listRefunds({ since: from })) {
+    checked.refunds += 1;
+    note(await checkRefund(deps, made));
+  }
+  const seen = new Set<string>();
+  for await (const made of deps.provider.listDisputes(from)) {
+    checked.disputes += 1;
+    seen.add(made.id);
+    note(await checkDispute(deps, made));
+  }
+  for (const open of await deps.db.reversals.openDisputes(OPEN_DISPUTES_PER_RUN)) {
+    if (seen.has(open.providerDisputeId)) continue;
+    checked.disputes += 1;
+    note(await checkOpenDispute(deps, open));
   }
 }
 
@@ -761,6 +809,8 @@ export async function reconcile(deps: PaymentsDeps): Promise<Reconciliation> {
     providerAccounts: 0,
     transfers: 0,
     providerTransfers: 0,
+    refunds: 0,
+    disputes: 0,
     repaired: 0,
   };
   const findings = new Findings();
@@ -777,6 +827,7 @@ export async function reconcile(deps: PaymentsDeps): Promise<Reconciliation> {
     await reconcileAccounts(deps, from, checked, findings);
     await reconcileProviderAccounts(deps, checked, findings);
     await reconcileTransfers(deps, from, checked, findings);
+    await reconcileReversals(deps, from, checked, findings);
     await reconcileLeftovers(deps, findings);
   } catch (error) {
     findings.add({ kind: 'aborted', reason: reasonOf(error) });

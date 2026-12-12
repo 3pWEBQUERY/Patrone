@@ -204,6 +204,7 @@ export {
   refundFailedKey,
   refundsOf,
   refuseTransferReversal,
+  reversedOfTransfer,
   requestRefund,
   ReversalError,
   transferReversalKey,

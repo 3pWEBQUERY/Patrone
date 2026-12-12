@@ -29,6 +29,7 @@ import {
   recordDispute,
   recordProviderRefund,
   recordTransferReversal,
+  reversedOfTransfer,
   recoveriesOf,
   refundableOf,
   refundsOf,
@@ -357,6 +358,7 @@ describe('refunds', () => {
     });
     // The creator owes the share until the provider takes it back.
     expect(await balance(s.tenant, 'creator_payable')).toBe(450n);
+    expect(await reversedOfTransfer(s.tenant, transfer.id)).toBe(0n);
 
     const reversed = await recordTransferReversal(s.tenant, {
       recoveryId: recovery?.id as string,
@@ -369,6 +371,11 @@ describe('refunds', () => {
       ['creator_payable', -450n],
     ]);
     expect(await balance(s.tenant, 'creator_payable')).toBe(0n);
+    // What the reconciliation holds against the provider's reversed amount.
+    expect(await reversedOfTransfer(s.tenant, transfer.id)).toBe(450n);
+    const other = await shop();
+    expect(await reversedOfTransfer(other.tenant, transfer.id)).toBe(0n);
+    expect(await reversedOfTransfer(s.tenant, 'nope')).toBe(0n);
     expect(
       await recordTransferReversal(s.tenant, {
         recoveryId: reversed.id,
@@ -570,6 +577,36 @@ describe('refunds', () => {
       id: asked.id,
     });
     expect(await ctx.db.reversals.refundByProvider('')).toBeNull();
+
+    // 300 of 500 stand. What the provider says it refunded beyond the payment,
+    // or in another currency, is a difference for a person, not a row.
+    const beyond = { paymentId, refundId: null, amount: money(201, 'CHF') };
+    await expect(
+      recordProviderRefund(s.tenant, { ...beyond, providerRefundId: 're_beyond' }),
+    ).rejects.toMatchObject({ code: 'too_much' });
+    await expect(
+      recordProviderRefund(s.tenant, {
+        ...beyond,
+        providerRefundId: 're_euro',
+        amount: money(100, 'EUR'),
+      }),
+    ).rejects.toMatchObject({ code: 'amount_invalid' });
+    // Two that fit alone but not together: one is refused, whichever is second.
+    const racing = await Promise.allSettled([
+      recordProviderRefund(s.tenant, {
+        ...beyond,
+        providerRefundId: 're_one',
+        amount: money(150, 'CHF'),
+      }),
+      recordProviderRefund(s.tenant, {
+        ...beyond,
+        providerRefundId: 're_two',
+        amount: money(150, 'CHF'),
+      }),
+    ]);
+    expect(racing.map((outcome) => outcome.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const refused = racing.find((outcome) => outcome.status === 'rejected');
+    expect(refused?.reason).toMatchObject({ code: 'too_much' });
   });
 
   it('fails and cancels pending refunds', async () => {
@@ -768,6 +805,10 @@ describe('disputes', () => {
       { code: 'conflict' },
     );
     expect((await disputesOf(s.tenant, paymentId)).length).toBe(2);
+    expect(await ctx.db.reversals.openDisputes(10_000)).toContainEqual({
+      creatorId: s.creator.id,
+      providerDisputeId: 'dp_once',
+    });
     expect(await ctx.db.reversals.disputeByProvider('dp_once')).toEqual({
       creatorId: s.creator.id,
       id: first.dispute.id,
@@ -854,6 +895,12 @@ describe('disputes', () => {
       [share?.id, 450n],
       [fee?.id, 450n],
     ]);
+    // A transfer that gives money back is never reversed.
+    expect(await reversedOfTransfer(s.tenant, closed.returnTransfers[0]?.id as string)).toBe(0n);
+    // Closed, so the reconciliation no longer reads it again.
+    expect(
+      (await ctx.db.reversals.openDisputes(10_000)).map((row) => row.providerDisputeId),
+    ).not.toContain(closed.dispute.providerDisputeId);
     const access = await purchaseAccess(s.tenant, order.id);
     expect(access.map((row) => row.revokedAt === null)).toEqual([false, true]);
     expect(access[1]).toMatchObject({ startsAt: later(10 * HOUR), resourceType: 'post' });

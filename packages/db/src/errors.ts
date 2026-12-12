@@ -90,6 +90,15 @@ export function isUniqueViolation(error: unknown, index: string): boolean {
   return adapterCause(error)?.constraint?.index === index;
 }
 
+/**
+ * True if a check of a trigger refused the write with a message like this
+ * one (SQLSTATE 23514, which the migrations also use for plain checks).
+ */
+export function isCheckViolation(error: unknown, message: RegExp): boolean {
+  const cause = adapterCause(error);
+  return cause?.originalCode === '23514' && message.test(cause.originalMessage ?? '');
+}
+
 /** Turns a refusal by one of the database rules into a `DbRuleViolation`. */
 export function translateDbError(error: unknown): unknown {
   const cause = adapterCause(error);

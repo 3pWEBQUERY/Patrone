@@ -49,7 +49,9 @@ import type { RecoverySettings } from '../src/membership-mail.js';
 import {
   paymentsProcessor,
   processEvent,
+  reconcile,
   sendTransfer,
+  type Finding,
   type PaymentsDeps,
 } from '../src/payments.js';
 import { KEY_LIFETIME_MS } from '../src/provider-calls.js';
@@ -947,6 +949,283 @@ describe('disputes', () => {
     });
     expect((await deliver('v1.charge.dispute.closed', inquiry.id)).note).toBe('Dispute lost');
     expect(logged()).toContain('dispute lost without money withdrawn');
+  });
+});
+
+// ── Reconciliation ─────────────────────────────────────────────────────
+
+/** The findings of a run about these creators, or about no creator of Aera. */
+const findingsOf = (findings: Finding[], ...creatorIds: string[]) =>
+  findings.filter(
+    (finding) =>
+      creatorIds.includes(String(finding.creatorId)) ||
+      (finding.creatorId === undefined && /^(refund|dispute)_/.test(finding.kind)),
+  );
+
+describe('the reconciliation of refunds and disputes (section 18)', () => {
+  it('books a refund and a dispute whose events got lost, once, and lets the rest be', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    const { refund: asked } = await refunded(s, order.paymentId, 100);
+    const dashboard = provider.refundInDashboard(order.providerPaymentId, { amount: 200n });
+    const t = await shop();
+    const paid = await bought(t);
+    const opened = provider.openDispute({ paymentId: paid.providerPaymentId });
+    mails = [];
+
+    const result = await reconcile(deps());
+    expect(findingsOf(result.findings, s.creatorId, t.creatorId)).toEqual([]);
+    expect(result.checked).toMatchObject({ refunds: 2, repaired: 2 });
+    expect(result.checked.disputes).toBeGreaterThanOrEqual(1);
+    const [booked] = await s.tenant.refund.findMany({ where: { providerRefundId: dashboard.id } });
+    expect(booked).toMatchObject({
+      origin: 'provider',
+      status: 'succeeded',
+      amount: 200n,
+      bookingId: expect.any(String),
+    });
+    expect((await refundOf(s.tenant, asked.id)).bookingId).toBe(asked.bookingId);
+    const [disputed] = await t.tenant.dispute.findMany({ where: { providerDisputeId: opened.id } });
+    expect(disputed?.withdrawalId).not.toBeNull();
+    // As the events would have: the fan and the creator hear of it.
+    expect(mails.map((mail) => mail.id).sort()).toEqual(
+      [`refund_notice_${booked?.id as string}`, `dispute_notice_${disputed?.id as string}`].sort(),
+    );
+    expect(logged()).toContain('refund brought up to date by the reconciliation');
+    expect(logged()).toContain('dispute brought up to date by the reconciliation');
+
+    // The next run finds everything in place.
+    mails = [];
+    const again = await reconcile(deps());
+    expect(findingsOf(again.findings, s.creatorId, t.creatorId)).toEqual([]);
+    expect(again.checked.repaired).toBe(0);
+    expect(mails).toEqual([]);
+  });
+
+  it('reads a dispute again that Aera has open from before the window, and closes it', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    const longAgo = new Date(clock.getTime() - 40 * DAY);
+    const opened = provider.openDispute({ paymentId: order.providerPaymentId, at: longAgo });
+    await deliver('v1.charge.dispute.created', opened.id);
+    provider.decideDispute(opened.id, 'lost');
+    const result = await reconcile(deps());
+    expect(findingsOf(result.findings, s.creatorId)).toEqual([]);
+    const [closed] = await s.tenant.dispute.findMany({ where: { providerDisputeId: opened.id } });
+    expect(closed).toMatchObject({ outcome: 'lost', closedAt: expect.any(Date) });
+    expect(result.checked.repaired).toBeGreaterThanOrEqual(1);
+  });
+
+  it('keeps what it cannot mend as findings', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    // Refunded in full by Aera, then a refund the provider says it made on top.
+    const { refund: full, providerRefundId } = await refunded(s, order.paymentId, 500);
+    const made = provider.refunds.get(providerRefundId);
+    if (made === undefined) throw new Error('no refund');
+    provider.refunds.set('re_on_top', { ...made, id: 're_on_top', refundId: null, amount: 100n });
+    // Its amount at the provider differs from Aera's.
+    const u = await shop();
+    const other = await bought(u);
+    const { refund: part, providerRefundId: partId } = await refunded(u, other.paymentId, 200);
+    const madePart = provider.refunds.get(partId);
+    provider.refunds.set(partId, { ...(madePart as ProviderRefund), amount: 250n });
+    // Booked as succeeded, canceled at the provider.
+    const v = await shop();
+    const third = await bought(v);
+    const { refund: kept, providerRefundId: keptId } = await refunded(v, third.paymentId, 300);
+    const madeKept = provider.refunds.get(keptId);
+    provider.refunds.set(keptId, { ...(madeKept as ProviderRefund), status: 'canceled' });
+    // About a payment Aera does not have.
+    provider.refunds.set('re_stranger', { ...made, id: 're_stranger', paymentId: 'pi_stranger' });
+
+    // The provider took money for a dispute Aera cannot book: more than is left.
+    const w = await shop();
+    const fourth = await bought(w);
+    await refunded(w, fourth.paymentId, 200);
+    const tooMuch = provider.openDispute({ paymentId: fourth.providerPaymentId });
+    // A dispute Aera booked for another amount than the provider now names.
+    const x = await shop();
+    const fifth = await bought(x);
+    const changed = provider.openDispute({ paymentId: fifth.providerPaymentId });
+    await deliver('v1.charge.dispute.created', changed.id);
+    const madeChanged = provider.disputes.get(changed.id) as ProviderDispute;
+    provider.disputes.set(changed.id, { ...madeChanged, amount: 400n });
+    provider.disputes.set('dp_stranger', {
+      ...madeChanged,
+      id: 'dp_stranger',
+      paymentId: 'pi_stranger',
+    });
+    // A dispute Aera has open that the provider no longer knows.
+    const y = await shop();
+    const sixth = await bought(y);
+    const gone = provider.openDispute({ paymentId: sixth.providerPaymentId });
+    await deliver('v1.charge.dispute.created', gone.id);
+    provider.disputes.delete(gone.id);
+
+    const result = await reconcile(deps());
+    const mine = findingsOf(
+      result.findings,
+      s.creatorId,
+      u.creatorId,
+      v.creatorId,
+      w.creatorId,
+      x.creatorId,
+      y.creatorId,
+    );
+    const byKind = (kind: string) => mine.filter((finding) => finding.kind === kind);
+    expect(byKind('refund_differs')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          providerRefundId: 're_on_top',
+          creatorId: s.creatorId,
+          refundId: null,
+          reason: expect.stringMatching(/^too_much: /),
+        }),
+        expect.objectContaining({
+          providerRefundId: partId,
+          creatorId: u.creatorId,
+          refundId: part.id,
+          reason: 'Aera has 200 CHF, the provider 250 CHF',
+        }),
+        expect.objectContaining({
+          providerRefundId: keptId,
+          creatorId: v.creatorId,
+          refundId: kept.id,
+          reason: 'The provider canceled a refund booked as succeeded',
+        }),
+      ]),
+    );
+    expect(byKind('refund_differs')).toHaveLength(3);
+    expect(byKind('refund_unknown')).toEqual([
+      { kind: 'refund_unknown', providerRefundId: 're_stranger', providerPaymentId: 'pi_stranger' },
+    ]);
+    expect(byKind('dispute_unknown')).toEqual([
+      {
+        kind: 'dispute_unknown',
+        providerDisputeId: 'dp_stranger',
+        providerPaymentId: 'pi_stranger',
+      },
+    ]);
+    expect(byKind('dispute_unbooked')).toEqual([
+      expect.objectContaining({
+        providerDisputeId: tooMuch.id,
+        creatorId: w.creatorId,
+        amount: '500',
+        currency: 'CHF',
+        reason: expect.stringMatching(/^too_much: /),
+      }),
+    ]);
+    expect(byKind('dispute_differs')).toEqual([
+      expect.objectContaining({
+        providerDisputeId: changed.id,
+        creatorId: x.creatorId,
+        reason: 'Aera has 500 CHF, the provider 400 CHF',
+      }),
+    ]);
+    expect(byKind('dispute_unreadable')).toEqual([
+      expect.objectContaining({ providerDisputeId: gone.id, creatorId: y.creatorId }),
+    ]);
+    expect(mine).toHaveLength(8);
+    // Nothing of it was booked behind a person's back.
+    expect((await refundOf(s.tenant, full.id)).status).toBe('succeeded');
+    expect(await s.tenant.refund.count({ where: { providerRefundId: 're_on_top' } })).toBe(0);
+  });
+
+  it('names a dispute it cannot record, and is tried again when a step cannot finish', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    // An inquiry in another currency than the payment: Aera records nothing.
+    const inquiry = provider.openDispute({ paymentId: order.providerPaymentId, inquiry: true });
+    provider.disputes.set(inquiry.id, { ...inquiry, currency: 'EUR' });
+    const named = await reconcile(deps());
+    expect(findingsOf(named.findings, s.creatorId)).toEqual([
+      expect.objectContaining({
+        kind: 'dispute_differs',
+        providerDisputeId: inquiry.id,
+        disputeId: null,
+        reason: expect.stringMatching(/^amount_invalid: /),
+      }),
+    ]);
+    provider.disputes.delete(inquiry.id);
+
+    // The buyer's open page cannot be told: the run stops, kept as aborted.
+    const pageDown = {
+      orderEvents: {
+        async changed(): Promise<void> {
+          throw new Error('page down');
+        },
+      },
+    };
+    const dashboard = provider.refundInDashboard(order.providerPaymentId);
+    clock = new Date(clock.getTime() + 60_000);
+    await expect(reconcile(deps(pageDown))).rejects.toThrow('page down');
+    expect(await db.payments.latestReconciliation()).toMatchObject({
+      clean: false,
+      findings: expect.arrayContaining([expect.objectContaining({ kind: 'aborted' })]),
+    });
+    // The next run finds the refund booked and tells the page.
+    const again = await reconcile(deps());
+    expect(findingsOf(again.findings, s.creatorId)).toEqual([]);
+    const [booked] = await s.tenant.refund.findMany({ where: { providerRefundId: dashboard.id } });
+    expect(booked).toMatchObject({ status: 'succeeded', full: true });
+  });
+
+  it('is tried again when a dispute cannot be finished or read', async () => {
+    const pageDown = {
+      orderEvents: {
+        async changed(): Promise<void> {
+          throw new Error('page down');
+        },
+      },
+    };
+    const s = await shop();
+    const order = await bought(s);
+    const opened = provider.openDispute({ paymentId: order.providerPaymentId });
+    await expect(reconcile(deps(pageDown))).rejects.toThrow('page down');
+    const again = await reconcile(deps());
+    expect(findingsOf(again.findings, s.creatorId)).toEqual([]);
+    const [taken] = await s.tenant.dispute.findMany({ where: { providerDisputeId: opened.id } });
+    expect(taken?.withdrawalId).not.toBeNull();
+
+    // A dispute from before the window, while the provider does not answer.
+    const t = await shop();
+    const paid = await bought(t);
+    const longAgo = new Date(clock.getTime() - 40 * DAY);
+    const old = provider.openDispute({ paymentId: paid.providerPaymentId, at: longAgo });
+    await deliver('v1.charge.dispute.created', old.id);
+    provider.failNext('retrieveDispute', new ProviderError('unavailable', 'Stripe: down'));
+    await expect(reconcile(deps())).rejects.toBeInstanceOf(ProviderError);
+  });
+
+  it('holds the provider’s reversed amount of a transfer against what Aera booked', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    const transfer = await shareSent(s, order);
+    await refunded(s, order.paymentId, 500);
+    const [recovery] = await recoveriesOf(s.tenant, order.paymentId);
+    const input = { creatorId: s.creatorId, recoveryId: recovery?.id as string };
+    expect(await reverseShare(deps(), input)).toBe('reversed');
+
+    const agreed = await reconcile(deps());
+    expect(findingsOf(agreed.findings, s.creatorId)).toEqual([]);
+
+    // Taken back once more in the provider's dashboard.
+    const made = provider.transfers.get(transfer.providerTransferId);
+    if (made === undefined) throw new Error('no transfer');
+    provider.transfers.set(made.id, { ...made, amountReversed: made.amountReversed + 50n });
+    const result = await reconcile(deps());
+    expect(findingsOf(result.findings, s.creatorId)).toEqual([
+      {
+        kind: 'transfer_reversed',
+        providerTransferId: made.id,
+        transferId: transfer.id,
+        creatorId: s.creatorId,
+        amountReversed: '480',
+        booked: '430',
+        currency: 'CHF',
+      },
+    ]);
   });
 });
 

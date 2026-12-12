@@ -835,6 +835,8 @@ describe('reconciliation (section 11)', () => {
       providerAccounts: 1,
       transfers: 1,
       providerTransfers: 1,
+      refunds: 0,
+      disputes: 0,
       repaired: 0,
     });
     // The payout whose event never came, and the rhythm, are in place now.
@@ -910,6 +912,8 @@ describe('reconciliation (section 11)', () => {
         transferId: reversed.transferId,
         creatorId: a.creatorId,
         amountReversed: '100',
+        // Aera booked no reversal of it.
+        booked: '0',
         currency: reversed.currency,
       },
     ]);

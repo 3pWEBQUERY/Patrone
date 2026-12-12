@@ -23,6 +23,7 @@ type ReversalMethod =
   | 'retrieveRefund'
   | 'listRefunds'
   | 'retrieveDispute'
+  | 'listDisputes'
   | 'createTransferReversal'
   | 'listTransferReversals';
 
@@ -322,6 +323,9 @@ export function memoryReversals(context: ReversalContext): MemoryReversals & Met
 
     listRefunds(of) {
       context.enter('listRefunds', of);
+      if ('since' in of) {
+        return each(newestFirst([...refunds.values()].filter((r) => r.createdAt >= of.since)));
+      }
       const paid = context.paymentOf(of);
       if (paid === null) return each([]);
       return each(
@@ -332,6 +336,11 @@ export function memoryReversals(context: ReversalContext): MemoryReversals & Met
     async retrieveDispute(disputeId) {
       context.enter('retrieveDispute', disputeId);
       return disputeOf(disputeId);
+    },
+
+    listDisputes(since) {
+      context.enter('listDisputes', since);
+      return each(newestFirst([...disputes.values()].filter((d) => d.createdAt >= since)));
     },
 
     async createTransferReversal(input: NewTransferReversal) {

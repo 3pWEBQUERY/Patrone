@@ -4,6 +4,7 @@ import {
   closeDispute,
   completeRefund,
   failRefund,
+  findDispute,
   findRefund,
   findShareRecovery,
   pendingReversalOf,
@@ -26,6 +27,7 @@ import {
 import { money, type FeeBearer } from '@aera/domain';
 import { paymentsRefundJobId, paymentsReversalJobId, type PaymentsJob } from '@aera/email';
 import {
+  ProviderError,
   type OrderChanged,
   type ProviderDispute,
   type ProviderRefund,
@@ -75,6 +77,12 @@ export interface ReversalDeps extends MembershipDeps {
   readonly orderEvents: { changed(event: OrderChanged): Promise<void> };
   /** Who bears the provider's fees on refunds and disputes (F-67). */
   readonly feeBearers: { readonly refund: FeeBearer; readonly dispute: FeeBearer };
+}
+
+/** What taking the provider's word did, and the row as it left it. */
+interface Taken<Row> {
+  readonly handled: CheckoutHandled;
+  readonly row: Row;
 }
 
 const processed = (note?: string): CheckoutHandled =>
@@ -145,7 +153,7 @@ async function takeRefund(
   tenant: TenantDb,
   paymentId: string,
   made: ProviderRefund,
-): Promise<CheckoutHandled> {
+): Promise<Taken<RefundRow>> {
   const { refund } = await recordProviderRefund(tenant, {
     paymentId,
     providerRefundId: made.id,
@@ -153,32 +161,41 @@ async function takeRefund(
     refundId: made.refundId,
   });
   const log = { creatorId: tenant.creatorId, refundId: refund.id, providerRefundId: made.id };
+  const as = (handled: CheckoutHandled, row: RefundRow = refund) => ({ handled, row });
   switch (made.status) {
     case 'pending':
     case 'requires_action':
-      return refund.status === 'succeeded'
-        ? ignored(`The provider reports ${made.status} for a refund booked as succeeded`)
-        : processed('Refund pending at the provider');
+      return as(
+        refund.status === 'succeeded'
+          ? ignored(`The provider reports ${made.status} for a refund booked as succeeded`)
+          : processed('Refund pending at the provider'),
+      );
     case 'canceled':
       if (await cancelRefund(tenant, refund.id)) {
         deps.logger.info(log, 'refund canceled by the provider');
-        return processed('Refund canceled');
+        // Only the status changed.
+        return as(processed('Refund canceled'), { ...refund, status: 'canceled' });
       }
-      return refund.status === 'succeeded'
-        ? ignored('The provider canceled a refund booked as succeeded')
-        : processed();
+      return as(
+        refund.status === 'succeeded'
+          ? ignored('The provider canceled a refund booked as succeeded')
+          : processed(),
+      );
     case 'failed': {
       const failed = await failRefund(tenant, {
         refundId: refund.id,
         reason: made.failureReason ?? 'failed',
         at: deps.now(),
       });
-      if (failed.status === 'already') return processed();
+      if (failed.status === 'already') return as(processed(), failed.refund);
       deps.logger.warn({ ...log, reason: made.failureReason }, 'refund failed');
-      return processed(
-        refund.bookingId === null
-          ? 'Refund failed'
-          : 'Refund failed after it succeeded; booked back',
+      return as(
+        processed(
+          refund.bookingId === null
+            ? 'Refund failed'
+            : 'Refund failed after it succeeded; booked back',
+        ),
+        failed.refund,
       );
     }
     case 'succeeded':
@@ -191,7 +208,7 @@ async function bookRefund(
   tenant: TenantDb,
   refund: RefundRow,
   log: Record<string, unknown>,
-): Promise<CheckoutHandled> {
+): Promise<Taken<RefundRow>> {
   const done = await completeRefund(tenant, {
     refundId: refund.id,
     at: deps.now(),
@@ -200,12 +217,15 @@ async function bookRefund(
   await endAccess(deps, tenant, done.access, `refund/${refund.id}/end`, log);
   await queueReversals(deps, [done.recovery]);
   await mailRefund(deps, tenant, done.refund, log);
-  if (done.status === 'already') return processed();
+  if (done.status === 'already') return { handled: processed(), row: done.refund };
   deps.logger.info(
     { ...log, full: done.refund.full, endsAccess: done.refund.endsAccess },
     'refund booked',
   );
-  return processed(done.refund.full === true ? 'Full refund booked' : 'Partial refund booked');
+  return {
+    handled: processed(done.refund.full === true ? 'Full refund booked' : 'Partial refund booked'),
+    row: done.refund,
+  };
 }
 
 /** The provider's refund of this refund, made under a key it may have forgotten. */
@@ -326,7 +346,7 @@ async function refundEvent(deps: ReversalDeps, event: ProviderEventRow): Promise
     for await (const made of deps.provider.listRefunds({ chargeId: objectId })) {
       const payment = await paymentOf(deps, made.paymentId);
       if (payment === null) return ignored('Not a payment of Aera');
-      const handled = await takeRefund(deps, payment.tenant, payment.paymentId, made);
+      const { handled } = await takeRefund(deps, payment.tenant, payment.paymentId, made);
       if (handled.note !== undefined) notes.push(handled.note);
     }
     return notes.length === 0 ? processed() : processed(notes.join('; '));
@@ -334,7 +354,7 @@ async function refundEvent(deps: ReversalDeps, event: ProviderEventRow): Promise
   const made = await deps.provider.retrieveRefund(objectId);
   const payment = await paymentOf(deps, made.paymentId);
   if (payment === null) return ignored('Not a payment of Aera');
-  return takeRefund(deps, payment.tenant, payment.paymentId, made);
+  return (await takeRefund(deps, payment.tenant, payment.paymentId, made)).handled;
 }
 
 // ── Disputes ───────────────────────────────────────────────────────────
@@ -361,7 +381,7 @@ async function takeDispute(
   tenant: TenantDb,
   paymentId: string,
   made: ProviderDispute,
-): Promise<CheckoutHandled> {
+): Promise<Taken<DisputeRow>> {
   let { dispute } = await recordDispute(tenant, {
     paymentId,
     providerDisputeId: made.id,
@@ -390,10 +410,13 @@ async function takeDispute(
     }
   }
   if (made.outcome === null) {
-    return processed(note ?? (made.inquiry ? 'Inquiry recorded' : 'Dispute recorded'));
+    return {
+      handled: processed(note ?? (made.inquiry ? 'Inquiry recorded' : 'Dispute recorded')),
+      row: dispute,
+    };
   }
   if (made.outcome === 'won' && dispute.withdrawalId !== null && made.reinstatedAt === null) {
-    return processed('Won; the money is not back yet');
+    return { handled: processed('Won; the money is not back yet'), row: dispute };
   }
   if (made.outcome === 'lost' && dispute.withdrawalId === null) {
     deps.logger.error(log, 'dispute lost without money withdrawn');
@@ -412,7 +435,7 @@ async function takeDispute(
       orderId: closed.reopenedOrderId,
     });
   }
-  if (closed.status === 'already') return processed(note);
+  if (closed.status === 'already') return { handled: processed(note), row: closed.dispute };
   const gap = feeGap(closed.dispute, made, feeReturned);
   if (gap !== 0n) {
     deps.logger.error(
@@ -422,7 +445,10 @@ async function takeDispute(
   }
   deps.logger.info({ ...log, outcome: made.outcome }, 'dispute closed');
   const closedNote = `Dispute ${made.outcome}`;
-  return processed(gap === 0n ? closedNote : `${closedNote}; fee differs by ${gap.toString()}`);
+  return {
+    handled: processed(gap === 0n ? closedNote : `${closedNote}; fee differs by ${gap.toString()}`),
+    row: closed.dispute,
+  };
 }
 
 async function disputeEvent(deps: ReversalDeps, event: ProviderEventRow): Promise<CheckoutHandled> {
@@ -430,7 +456,7 @@ async function disputeEvent(deps: ReversalDeps, event: ProviderEventRow): Promis
   const made = await deps.provider.retrieveDispute(event.relatedObjectId);
   const payment = await paymentOf(deps, made.paymentId);
   if (payment === null) return ignored('Not a payment of Aera');
-  return takeDispute(deps, payment.tenant, payment.paymentId, made);
+  return (await takeDispute(deps, payment.tenant, payment.paymentId, made)).handled;
 }
 
 /**
@@ -616,4 +642,153 @@ export async function sweepReversals(
     );
   }
   return { refunds: refunds.length, reversals: reversals.length };
+}
+
+// ── Reconciliation ─────────────────────────────────────────────────────
+
+/** A difference a person has to look at; the reconciliation keeps it as a finding. */
+export type ReversalFinding = Readonly<Record<string, string | null>> & {
+  readonly kind: string;
+};
+
+export interface ReversalCheck {
+  /** Aera booked or recorded what was missing, as the provider's event would have. */
+  readonly repaired: boolean;
+  readonly finding: ReversalFinding | null;
+}
+
+const found = (finding: ReversalFinding): ReversalCheck => ({ repaired: false, finding });
+const errorText = (error: ReversalError) => `${error.code}: ${error.message}`;
+
+/** Aera's refund of a provider refund, as it stands before the check takes it. */
+async function refundByProvider(tenant: TenantDb, deps: ReversalDeps, providerRefundId: string) {
+  const known = await deps.db.reversals.refundByProvider(providerRefundId);
+  return known?.creatorId === tenant.creatorId ? findRefund(tenant, known.id) : null;
+}
+
+const amountsDiffer = (
+  ours: { readonly amount: bigint; readonly currency: string },
+  made: { readonly amount: bigint; readonly currency: string },
+): string | null =>
+  ours.amount === made.amount && ours.currency === made.currency
+    ? null
+    : `Aera has ${ours.amount.toString()} ${ours.currency}, the provider ${made.amount.toString()} ${made.currency}`;
+
+/**
+ * Holds one refund of the provider against Aera's: it is taken the way its
+ * events take it, so a refund whose events got lost is recorded and booked
+ * now (and its fan gets the e-mail). What still differs becomes a finding.
+ */
+export async function checkRefund(
+  deps: ReversalDeps,
+  made: ProviderRefund,
+): Promise<ReversalCheck> {
+  const ids = { providerRefundId: made.id };
+  const payment = await paymentOf(deps, made.paymentId);
+  if (payment === null) {
+    return found({ kind: 'refund_unknown', ...ids, providerPaymentId: made.paymentId });
+  }
+  const { tenant } = payment;
+  const was = await refundByProvider(tenant, deps, made.id);
+  const differs = (reason: string, refundId: string | null) =>
+    found({ kind: 'refund_differs', ...ids, creatorId: tenant.creatorId, refundId, reason });
+  let taken: Taken<RefundRow>;
+  try {
+    taken = await takeRefund(deps, tenant, payment.paymentId, made);
+  } catch (error) {
+    if (!isFinal(error)) throw error;
+    return differs(errorText(error), was === null ? null : was.id);
+  }
+  const { handled, row } = taken;
+  const reason = handled.outcome === 'ignored' ? handled.note : amountsDiffer(row, made);
+  if (reason != null) return differs(reason, row.id);
+  const repaired =
+    was === null ||
+    was.status !== row.status ||
+    was.bookingId !== row.bookingId ||
+    was.providerRefundId !== row.providerRefundId;
+  if (repaired) {
+    deps.logger.warn(
+      { ...ids, creatorId: tenant.creatorId, refundId: row.id, status: row.status },
+      'refund brought up to date by the reconciliation',
+    );
+  }
+  return { repaired, finding: null };
+}
+
+/** Aera's dispute of a provider dispute, as it stands before or after the check. */
+async function disputeByProvider(tenant: TenantDb, deps: ReversalDeps, providerDisputeId: string) {
+  const known = await deps.db.reversals.disputeByProvider(providerDisputeId);
+  return known?.creatorId === tenant.creatorId ? findDispute(tenant, known.id) : null;
+}
+
+/**
+ * Holds one dispute of the provider against Aera's, the same way: taken as
+ * its events take it, so a lost event is made up for. Money the provider
+ * withdrew that Aera could not book against the dispute is a finding.
+ */
+export async function checkDispute(
+  deps: ReversalDeps,
+  made: ProviderDispute,
+): Promise<ReversalCheck> {
+  const ids = { providerDisputeId: made.id };
+  const payment = await paymentOf(deps, made.paymentId);
+  if (payment === null) {
+    return found({ kind: 'dispute_unknown', ...ids, providerPaymentId: made.paymentId });
+  }
+  const { tenant } = payment;
+  const was = await disputeByProvider(tenant, deps, made.id);
+  let row: DisputeRow;
+  try {
+    ({ row } = await takeDispute(deps, tenant, payment.paymentId, made));
+  } catch (error) {
+    if (!isFinal(error)) throw error;
+    // Recorded perhaps, but the money the provider took is not booked.
+    const now = await disputeByProvider(tenant, deps, made.id);
+    return found({
+      kind:
+        made.withdrawnAt !== null && now?.withdrawalId == null
+          ? 'dispute_unbooked'
+          : 'dispute_differs',
+      ...ids,
+      creatorId: tenant.creatorId,
+      disputeId: now?.id ?? null,
+      amount: made.amount.toString(),
+      currency: made.currency,
+      reason: errorText(error),
+    });
+  }
+  const at = { ...ids, creatorId: tenant.creatorId, disputeId: row.id };
+  const reason = amountsDiffer(row, made);
+  if (reason !== null) return found({ kind: 'dispute_differs', ...at, reason });
+  const repaired =
+    was === null ||
+    was.withdrawalId !== row.withdrawalId ||
+    was.feeBookingId !== row.feeBookingId ||
+    was.outcome !== row.outcome;
+  if (repaired) {
+    deps.logger.warn(
+      { ...at, outcome: row.outcome, withdrawn: row.withdrawalId !== null },
+      'dispute brought up to date by the reconciliation',
+    );
+  }
+  return { repaired, finding: null };
+}
+
+/**
+ * A dispute Aera still has open, read fresh from the provider: one the
+ * provider no longer knows is a finding.
+ */
+export async function checkOpenDispute(
+  deps: ReversalDeps,
+  open: { readonly creatorId: string; readonly providerDisputeId: string },
+): Promise<ReversalCheck> {
+  let made: ProviderDispute;
+  try {
+    made = await deps.provider.retrieveDispute(open.providerDisputeId);
+  } catch (error) {
+    if (!(error instanceof ProviderError && error.kind === 'rejected')) throw error;
+    return found({ kind: 'dispute_unreadable', ...open, reason: reasonOf(error) });
+  }
+  return checkDispute(deps, made);
 }

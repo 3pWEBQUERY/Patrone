@@ -91,6 +91,11 @@ describe('refunds in memory', () => {
     expect(listed.map((refund) => refund.id).sort()).toEqual([first.id, dashboard.id].sort());
     expect(await all(provider.listRefunds({ paymentId: 'pi_none' }))).toEqual([]);
     expect(() => provider.settleRefund(first.id, 'succeeded')).toThrow(/canceled already/);
+    // The reconciliation's list: every refund made since a time.
+    const since = await all(provider.listRefunds({ since: first.createdAt }));
+    expect(since.map((refund) => refund.id).sort()).toEqual([first.id, dashboard.id].sort());
+    const later = new Date(Math.max(first.createdAt.getTime(), dashboard.createdAt.getTime()) + 1);
+    expect(await all(provider.listRefunds({ since: later }))).toEqual([]);
   });
 });
 
@@ -143,6 +148,17 @@ describe('disputes in memory', () => {
       code: 'resource_missing',
     });
     expect(() => provider.openDispute({ paymentId: 'pi_none' })).toThrow(ProviderError);
+  });
+
+  it('lists the disputes opened since a time, newest first', async () => {
+    const { provider, payment } = await paid();
+    const old = provider.openDispute({ paymentId: payment.paymentId, at: new Date(1_000) });
+    const middle = provider.openDispute({ paymentId: payment.paymentId, at: new Date(2_000) });
+    const fresh = provider.openDispute({ paymentId: payment.paymentId, at: new Date(3_000) });
+    const listed = await all(provider.listDisputes(new Date(2_000)));
+    expect(listed.map((made) => made.id)).toEqual([fresh.id, middle.id]);
+    expect(listed).not.toContainEqual(old);
+    expect(await all(provider.listDisputes(new Date(3_001)))).toEqual([]);
   });
 });
 

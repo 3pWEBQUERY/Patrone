@@ -129,6 +129,11 @@ describe('refunds', () => {
     await all(provider.listRefunds({ chargeId: 'ch_test_1' }));
     expect(last().query.get('charge')).toBe('ch_test_1');
     expect(last().query.has('payment_intent')).toBe(false);
+    // For the reconciliation: all refunds since a time, in whole seconds.
+    await all(provider.listRefunds({ since: new Date(1_765_590_000_999) }));
+    expect(last().query.get('created[gte]')).toBe('1765590000');
+    expect(last().query.has('charge')).toBe(false);
+    expect(last().query.has('payment_intent')).toBe(false);
   });
 
   it('takes a status Stripe adds later as pending, and a refund without payment', () => {
@@ -183,6 +188,26 @@ describe('disputes', () => {
       netFee: 0n,
       createdAt: new Date(1_765_590_000_000),
     });
+  });
+
+  it('lists the disputes opened since a time, for the reconciliation', async () => {
+    fake.on('GET', '/v1/disputes', () => ({
+      status: 200,
+      body: list('/v1/disputes', [
+        v1Dispute({
+          id: 'dp_a',
+          transactions: [v1DisputeTransaction({ amount: -1000, fee: 1500 })],
+        }),
+        v1Dispute({ id: 'dp_b', status: 'warning_needs_response' }),
+      ]),
+    }));
+    const listed = await all(provider.listDisputes(new Date(1_765_590_000_500)));
+    expect(listed.map((made) => [made.id, made.inquiry, made.fee])).toEqual([
+      ['dp_a', false, 1500n],
+      ['dp_b', true, 0n],
+    ]);
+    expect(last().query.get('created[gte]')).toBe('1765590000');
+    expect(last().query.get('limit')).toBe('100');
   });
 
   it('reads the money and the fee withdrawn', () => {

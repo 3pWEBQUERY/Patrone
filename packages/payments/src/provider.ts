@@ -636,12 +636,17 @@ export interface PaymentProvider {
   /** Refunds part or all of a payment; Aera books it once the provider reports `succeeded`. */
   createRefund(input: NewRefund): Promise<ProviderRefund>;
   retrieveRefund(refundId: string): Promise<ProviderRefund>;
-  /** The refunds of a payment, or of the charge of a payment, newest first. */
+  /**
+   * The refunds of a payment, of the charge of a payment, or all made
+   * since a time (for the reconciliation); newest first.
+   */
   listRefunds(
-    of: { readonly paymentId: string } | { readonly chargeId: string },
+    of: { readonly paymentId: string } | { readonly chargeId: string } | { readonly since: Date },
   ): AsyncIterable<ProviderRefund>;
   /** A dispute with what it moved: money withdrawn and given back, fees. */
   retrieveDispute(disputeId: string): Promise<ProviderDispute>;
+  /** The disputes opened since a time, newest first; for the reconciliation. */
+  listDisputes(since: Date): AsyncIterable<ProviderDispute>;
   /** Takes part of a transfer back from the creator's account. */
   createTransferReversal(input: NewTransferReversal): Promise<ProviderTransferReversal>;
   /** The reversals of a transfer, newest first. */

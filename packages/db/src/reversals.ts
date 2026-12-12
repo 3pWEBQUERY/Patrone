@@ -25,7 +25,7 @@ import {
   type TakenParts,
 } from '@aera/domain';
 import type { PrismaClient } from './generated/prisma/client.js';
-import { isUniqueViolation, translateDbError } from './errors.js';
+import { isCheckViolation, isUniqueViolation, translateDbError } from './errors.js';
 import { loadJournal, postJournalWith } from './ledger.js';
 import { findTransfer, type TransferRow } from './payments.js';
 import { takeReceiptNumber, ReceiptRace, withReceiptRetry } from './receipts.js';
@@ -704,6 +704,28 @@ export async function recoveriesOf(
   });
 }
 
+/**
+ * What Aera booked as taken back from one of its share transfers with
+ * transfer reversals, in the transfer's minor units; 0 for another kind.
+ * The reconciliation holds it against the provider's reversed amount.
+ */
+export async function reversedOfTransfer(
+  tenant: TenantModels,
+  transferId: string,
+): Promise<bigint> {
+  if (!isUuid(transferId)) return 0n;
+  const transfer = await tenant.transfer.findFirst({
+    where: { id: transferId },
+    select: { kind: true, paymentId: true },
+  });
+  if (transfer?.kind !== 'share') return 0n;
+  const { _sum } = await tenant.shareRecovery.aggregate({
+    where: { paymentId: transfer.paymentId, reversalBookingId: { not: null } },
+    _sum: { reverseAmount: true },
+  });
+  return _sum.reverseAmount ?? 0n;
+}
+
 // ── Refunds ─────────────────────────────────────────────────────────────
 
 export async function findRefund(
@@ -852,6 +874,25 @@ export async function recordProviderRefund(
       return { created: false, refund };
     }
   }
+  // The provider refunded already; Aera only cannot record more than the
+  // payment. That is a difference for a person, not a database error.
+  const { split } = await paymentFacts(tenant, input.paymentId);
+  if (input.amount.currency !== split.gross.currency || input.amount.amount <= 0n) {
+    throw new ReversalError(
+      'amount_invalid',
+      `A refund is a positive amount in ${split.gross.currency}`,
+    );
+  }
+  const standing = await tenant.refund.aggregate({
+    where: { paymentId: input.paymentId, status: { in: ['pending', 'succeeded'] } },
+    _sum: { amount: true },
+  });
+  const tooMuch = () =>
+    new ReversalError(
+      'too_much',
+      `The refunds would add up to more than the payment of ${split.gross.amount.toString()}`,
+    );
+  if ((standing._sum.amount ?? 0n) + input.amount.amount > split.gross.amount) throw tooMuch();
   try {
     const refund = await tenant.refund.create({
       data: {
@@ -873,6 +914,8 @@ export async function recordProviderRefund(
       });
       if (winner !== null) return { created: false, refund: winner };
     }
+    // Another refund was recorded in between.
+    if (isCheckViolation(error, /^Refunds of payment .* add up to more than it$/)) throw tooMuch();
     throw translateDbError(error);
   }
 }
@@ -1543,6 +1586,11 @@ export interface Reversals {
   ): Promise<{ creatorId: string; paymentId: string } | null>;
   refundByProvider(providerRefundId: string): Promise<{ creatorId: string; id: string } | null>;
   disputeByProvider(providerDisputeId: string): Promise<{ creatorId: string; id: string } | null>;
+  /**
+   * Disputes the provider has not closed, oldest first: the reconciliation
+   * reads them again, also those opened before its window.
+   */
+  openDisputes(limit: number): Promise<{ creatorId: string; providerDisputeId: string }[]>;
   /** Transfer reversals the provider has yet to make, oldest first; for the worker's sweep. */
   pendingReversals(limit: number): Promise<PendingReversal[]>;
   /** Refunds asked for before `before` that the provider has not taken yet; for the sweep. */
@@ -1613,6 +1661,14 @@ export function createReversals(client: PrismaClient): Reversals {
         select: { creatorId: true, id: true },
       });
     },
+
+    openDisputes: (limit) =>
+      client.dispute.findMany({
+        where: { outcome: null },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: limit,
+        select: { creatorId: true, providerDisputeId: true },
+      }),
 
     // Raw, because the share transfer is found by payment and kind.
     pendingReversals: (limit) =>
