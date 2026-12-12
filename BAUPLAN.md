@@ -973,7 +973,17 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     | `worker/src/recoveries.ts` | 97.7 % | 90.0 % |
     | `worker/src/memberships.ts` | 93.9 % | 90.1 % |
 
-  - Offen: Teil 3 bis 5.
+  - Teil 3 fertig (12.12.2026):
+    - Über den Link ohne Anmeldung: `POST /v1/recovery-link` (Stand), `…/checkout`, `…/apply`, `…/retry`. Der Link steht im Body; je Adresse 60 Aufrufe pro Stunde, je Rettung 20 Zahlungsaktionen pro Stunde. Ein Link, der nicht für diese Rettung und diesen Creator signiert ist, findet nichts (404).
+    - Angemeldet dasselbe unter `/v1/me/subscriptions/:id/recovery…`; `GET /v1/me/subscriptions` nennt Betrag, Frist und verbleibende Tage. Kündigt das Mitglied während der Rettung, endet sie mit dem Grund «gekündigt».
+    - Der Stand liest die Rechnung bei Stripe: «bezahlt», sobald Stripe bezahlt meldet (gebucht wird mit dem Ereignis), «in Bearbeitung», Bestätigung der Bank, «beendet» bei annullierter Rechnung. Eine geschlossene Rettung lehnt jede Zahlung ab (409).
+    - Studio-Übersicht: offene Rettungen für «Start» (Mitglied, Stufe, Betrag, Frist, verbleibende Tage; höchstens 50) und «gerettete Zahlungen» der letzten 90 Tage je Währung. Die Übersicht ist jetzt `private, no-store`, weil sie Adressen nennt. Das Segment «Zahlung offen» bei den Mitgliedern gibt es seit Abschnitt 20 (`segment=past_due`).
+    - Mandantenmatrix: 9 neue Einträge (4 über den Link, 5 angemeldet).
+  - Tests Teil 3:
+    - `apps/api/test/recoveries.test.ts` (14 Tests), Matrix, Mitgliedschaften und Studio grün.
+    - Ganze API-Suite: 667 bestanden. 4 Fehlschläge kommen nur aus der Umgebung: 2 Matrix-Proben und 2 Testdateien brauchen S3; `access-instance` braucht eine migrierte Haupt-DB und ist gegen `aera_dev` grün.
+  - Abdeckung API (Anweisungen / Zweige): `src/recoveries.ts` 96.6 % / 92.7 %, `src/routes/recoveries.ts` 100 % / 100 %, `src/routes/my-memberships.ts` 97.1 % / 90.6 %.
+  - Offen: Teil 4 und 5.
 
 ### 22. Erstattungen und Rückbuchungen
 - **PRD:** Abschnitt 9 (Erstattungen, Rückbuchungen).

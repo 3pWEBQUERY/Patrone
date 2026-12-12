@@ -60,6 +60,7 @@ import { membershipRoutes } from './routes/memberships.js';
 import { myMembershipRoutes } from './routes/my-memberships.js';
 import { moderationRoutes } from './routes/moderation.js';
 import { notificationRoutes } from './routes/notifications.js';
+import { recoveryRoutes } from './routes/recoveries.js';
 import { oauthRoutes } from './routes/oauth.js';
 import { offerRoutes } from './routes/offers.js';
 import { orderLiveRoutes, RECHECK_MS } from './routes/order-live.js';
@@ -352,6 +353,14 @@ export async function buildApp({
     db,
     provider,
     emails,
+    limiter,
+    locks: actionLocks,
+    now,
+  });
+  await app.register(recoveryRoutes, {
+    config,
+    db,
+    provider,
     limiter,
     locks: actionLocks,
     now,

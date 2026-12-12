@@ -9,9 +9,11 @@ import {
   closePause,
   findMembership,
   grantDiscount,
+  loseRecovery,
   MembershipError,
   membershipPayments,
   membershipSettingsOf,
+  openRecoveryOf,
   pausesSince,
   priceOfProviderPrice,
   recordCancellation,
@@ -39,6 +41,8 @@ import {
   pauseProblem,
   pauseWindow,
   PLATFORM_TIME_ZONE,
+  recoveryAccessUntil,
+  recoveryDaysLeft,
   retentionOffer,
   SUBSCRIPTION_STATUSES,
   type CancelReason,
@@ -182,6 +186,20 @@ const myMembershipView = z.object({
   /** The discount on cancelling, while it runs. */
   discount: z
     .object({ percent: z.number().int(), months: z.number().int(), until: z.date() })
+    .nullable(),
+  /**
+   * A payment that failed and is not settled yet (section 21): what it asks
+   * for, and the day the membership ends without it. …/recovery acts on it.
+   */
+  recovery: z
+    .object({
+      amount: z.number().int(),
+      currency: z.string(),
+      deadline: z.date(),
+      daysLeft: z.number().int(),
+      /** Whether the member keeps their access until the deadline. */
+      keepsAccess: z.boolean(),
+    })
     .nullable(),
   /** What the member may do now. */
   actions: z.object({
@@ -351,6 +369,9 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
       ...rows.map((row) => row.tierId),
       ...[...priceOf.values()].map((price) => price.tierId),
     ]);
+    const recoveries = await Promise.all(
+      rows.map((row) => (row.status === 'past_due' ? openRecoveryOf(tenant, row.id) : null)),
+    );
     const settings = await Promise.all(
       rows.map(async (row) => {
         const facts = factsOf(row);
@@ -378,6 +399,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
           ? addMonths(row.discountAt, row.discountMonths)
           : null;
       const pauseFor = settings[index] ?? null;
+      const recovery = recoveries[index] ?? null;
       const canChange =
         facts.status === 'active' &&
         !facts.cancelAtPeriodEnd &&
@@ -416,6 +438,16 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
           discountUntil.getTime() > at.getTime()
             ? { percent: row.discountPercent, months: row.discountMonths, until: discountUntil }
             : null,
+        recovery:
+          recovery === null
+            ? null
+            : {
+                amount: recovery.amount,
+                currency: recovery.currency,
+                deadline: recovery.deadline,
+                daysLeft: recoveryDaysLeft(recovery.deadline, at),
+                keepsAccess: recoveryAccessUntil(recovery) !== null,
+              },
         actions: {
           pause: { allowed: pauseFor === null, problem: pauseFor },
           endPause: pauseEnding(facts),
@@ -628,20 +660,35 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
   async function takeOver(
     acting: Acting,
     subscription: ProviderSubscription,
+    options: { readonly canceled?: boolean } = {},
   ): Promise<MembershipRow> {
     const { tenant, row, request } = acting;
     const state = await membershipStateOf(subscription, now(), (id) =>
       priceOfProviderPrice(tenant, id),
     );
+    // Cancelled with a payment open (section 21): its recovery ends with the membership.
+    const lose = options.canceled === true && isEndedSubscription(state.status);
+    const apply = async (keepReservations: boolean) => {
+      const kept = keepReservations ? { keepReservations } : {};
+      if (!lose) return applyMembershipState(tenant, row.id, state, kept);
+      const lost = await loseRecovery(tenant, {
+        subscriptionId: row.id,
+        at: state.at,
+        canceledByMember: true,
+        state,
+        ...kept,
+      });
+      return lost.membership;
+    };
     try {
-      return await applyMembershipState(tenant, row.id, state);
+      return await apply(false);
     } catch (error) {
       if (!(error instanceof MembershipError) || error.code !== 'no_seat') throw error;
       request.log.error(
         { subscriptionId: row.id },
         'provider names a change into a full tier; Aera keeps its own plans',
       );
-      return applyMembershipState(tenant, row.id, state, { keepReservations: true });
+      return apply(true);
     }
   }
 
@@ -844,7 +891,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
       outcome: 'canceled',
       at,
     });
-    const after = await takeOver(acting, subscription);
+    const after = await takeOver(acting, subscription, { canceled: true });
     await notice(acting, after, {
       event: 'canceled',
       tierName: await tierNameOf(tenant, after.tierId),

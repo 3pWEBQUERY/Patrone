@@ -1,12 +1,20 @@
 import { z } from 'zod';
 import type { AccessControl } from '@aera/access';
-import type { Database, Member, TenantDb } from '@aera/db';
+import {
+  openRecoveries,
+  recoveredSince,
+  type Database,
+  type Member,
+  type TenantDb,
+} from '@aera/db';
 import {
   areaChoices,
   areasOn,
   AREAS,
   isAreaOpen,
   PLATFORM_TIME_ZONE,
+  recoveredSince as recoveredFigureSince,
+  recoveryDaysLeft,
   startOfMonthIn,
   STUDIO_AREAS,
   studioDock,
@@ -53,8 +61,38 @@ export const studioView = z.object({
   }),
   /** How often each product was bought. */
   productSales: z.array(z.object({ productId: z.string(), sales: z.number().int() })),
+  /**
+   * Failed payments not settled yet, nearest deadline first (section 21;
+   * template: «Zahlung von … ist fehlgeschlagen. Noch N Tage»).
+   */
+  recoveries: z.array(
+    z.object({
+      id: z.string(),
+      subscriptionId: z.string(),
+      /** The member, for «Mitglied ansehen». */
+      userId: z.string().nullable(),
+      /** Null for an account that was deleted (F-15). */
+      email: z.string().nullable(),
+      tierId: z.string(),
+      tierName: z.string().nullable(),
+      amount: z.number().int(),
+      currency: z.string(),
+      deadline: z.date(),
+      daysLeft: z.number().int(),
+    }),
+  ),
+  /** Payments recovered since `since` (the last 90 days), per currency; section 23 shows them. */
+  recovered: z.object({
+    since: z.date(),
+    figures: z.array(
+      z.object({ currency: z.string(), amount: z.number().int(), count: z.number().int() }),
+    ),
+  }),
 });
 export type StudioView = z.infer<typeof studioView>;
+
+/** Open recoveries on the start at most; the members' segment «Zahlung offen» lists them all. */
+export const STUDIO_RECOVERIES = 50;
 
 /** The functions of a creator, switched on and open, as the studio shows them. */
 export async function studioAreas(tenant: TenantDb, minor: boolean) {
@@ -95,6 +133,11 @@ export async function studioOf(
     products.map((product) => product.id),
   );
   const nav = studioNav(areas.on);
+  const since = recoveredFigureSince(now);
+  const [recoveries, recovered] = await Promise.all([
+    studioRecoveries(access, requester, tenant, now),
+    recoveredSince(tenant, since),
+  ]);
   return {
     creatorId,
     areasOn: areas.on,
@@ -113,7 +156,43 @@ export async function studioOf(
       productId: product.id,
       sales: sales.get(product.id) ?? 0,
     })),
+    recoveries,
+    recovered: { since, figures: recovered },
   };
+}
+
+/** The open recoveries with their member and tier, as the start shows them. */
+async function studioRecoveries(
+  access: AccessControl,
+  requester: Viewer,
+  tenant: TenantDb,
+  now: Date,
+): Promise<StudioView['recoveries']> {
+  const open = await openRecoveries(tenant, STUDIO_RECOVERIES);
+  const userIds = [...new Set(open.flatMap((recovery) => recovery.userId ?? []))];
+  const [names, members] = await Promise.all([
+    tierNames(
+      tenant,
+      open.map((recovery) => recovery.tierId),
+    ),
+    Promise.all(userIds.map((userId) => access.memberOf(requester, tenant.creatorId, userId))),
+  ]);
+  const emails = new Map(
+    members.flatMap((member) => (member === null ? [] : [[member.userId, member.email] as const])),
+  );
+  return open.map((recovery) => ({
+    id: recovery.id,
+    subscriptionId: recovery.subscriptionId,
+    userId: recovery.userId,
+    // Null for an account that was deleted (F-15).
+    email: emails.get(recovery.userId ?? '') ?? null,
+    tierId: recovery.tierId,
+    tierName: names.get(recovery.tierId) ?? null,
+    amount: recovery.amount,
+    currency: recovery.currency,
+    deadline: recovery.deadline,
+    daysLeft: recoveryDaysLeft(recovery.deadline, now),
+  }));
 }
 
 // ── Members (ST-4) ─────────────────────────────────────────────────────

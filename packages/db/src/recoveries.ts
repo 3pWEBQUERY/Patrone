@@ -431,13 +431,22 @@ export async function openRecoveryOf(
   });
 }
 
-/** The open recoveries of the creator, the nearest deadline first (studio, «Start»). */
-export async function openRecoveries(tenant: TenantDb): Promise<RecoveryRow[]> {
-  return tenant.paymentRecovery.findMany({
+/** An open recovery with the member and tier of its membership (studio, «Start»). */
+export interface OpenRecovery extends RecoveryRow {
+  /** The member's account; a started membership has one (F-64). */
+  readonly userId: string | null;
+  readonly tierId: string;
+}
+
+/** The open recoveries of the creator, the nearest deadline first, at most `limit`. */
+export async function openRecoveries(tenant: TenantDb, limit: number): Promise<OpenRecovery[]> {
+  const rows = await tenant.paymentRecovery.findMany({
     where: { status: 'open' },
     orderBy: [{ deadline: 'asc' }, { id: 'asc' }],
-    select: RECOVERY,
+    take: limit,
+    select: { ...RECOVERY, subscription: { select: { userId: true, tierId: true } } },
   });
+  return rows.map(({ subscription, ...recovery }) => ({ ...recovery, ...subscription }));
 }
 
 /** Recovered payments since a moment, per currency (key figure «Gerettete Zahlungen»). */

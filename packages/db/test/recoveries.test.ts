@@ -547,11 +547,15 @@ describe('the creator sees only their own recoveries', () => {
       failure(second, { failedAt: afterRenewal(2 * HOUR) }),
       { graceDays: GRACE },
     );
-    expect((await openRecoveries(s.tenant)).map((row) => row.id)).toEqual([
+    const open = await openRecoveries(s.tenant, 10);
+    expect(open.map((row) => row.id)).toEqual([
       first.recovery.id,
       secondFailure.status === 'opened' ? secondFailure.recovery.id : 'missing',
     ]);
-    expect(await openRecoveries(later.tenant)).toEqual([]);
+    // With the member and tier, for the studio's «Start».
+    expect(open[0]).toMatchObject({ userId: s.membership.userId, tierId: s.tier.id });
+    expect((await openRecoveries(s.tenant, 1)).map((row) => row.id)).toEqual([first.recovery.id]);
+    expect(await openRecoveries(later.tenant, 10)).toEqual([]);
     expect(await findRecovery(later.tenant, first.recovery.id)).toBeNull();
     expect(await openRecoveryOf(later.tenant, s.membership.id)).toBeNull();
     expect(await findRecovery(s.tenant, 'nonsense')).toBeNull();

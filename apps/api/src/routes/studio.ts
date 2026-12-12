@@ -178,8 +178,10 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
         response: { 200: studioView },
       },
     },
-    async (request) => {
+    async (request, reply) => {
       const { tenant, requester } = await teamOf(request, request.params.creatorId);
+      // It names members with their addresses (open payments, section 21).
+      reply.header('cache-control', 'private, no-store');
       return overview(tenant, requester);
     },
   );
@@ -196,8 +198,9 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
         response: { 200: studioView },
       },
     },
-    async (request) => {
+    async (request, reply) => {
       const { tenant, requester } = await teamOf(request, request.params.creatorId);
+      reply.header('cache-control', 'private, no-store');
       const { area } = request.params;
       const { on } = request.body;
       const minor = await creatorIsMinor(db, tenant.creatorId, now());

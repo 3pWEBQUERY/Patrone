@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./jobs": "./src/jobs.ts",
-    "./unsubscribe": "./src/unsubscribe.ts"
+    "./unsubscribe": "./src/unsubscribe.ts",
+    "./recovery-link": "./src/recovery-link.ts"
   },
   "scripts": {
     "lint": "eslint src test",

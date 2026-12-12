@@ -2,6 +2,7 @@ import type { InjectOptions } from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { loadApiConfig } from '@aera/config';
 import { GUARDIAN_CONSENT_TEXT_VERSION } from '@aera/domain';
+import { signRecoveryLink } from '@aera/email/recovery-link';
 import { signUnsubscribe } from '@aera/email/unsubscribe';
 import { purchaseKeyCookie } from '../../src/auth/purchase-key.js';
 import { newToken } from '../../src/auth/tokens.js';
@@ -1464,6 +1465,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'signed_in',
     probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/locks` }],
   },
+  ...recoveryMatrix(),
   ...ADMIN_MATRIX,
 };
 
@@ -1693,6 +1695,60 @@ function offerProbes(
  * about A's fan's and A's guest's memberships, which are no business of
  * theirs, and about one that does not exist.
  */
+/**
+ * The payment recovery (section 21). Through the e-mail link, an outsider
+ * tries links signed with another key, with a changed signature, for a
+ * recovery that does not exist, and no link at all; signed in, they ask
+ * about A's fan's and A's guest's memberships and one that does not exist.
+ */
+function recoveryMatrix(): Record<string, MatrixEntry> {
+  const actions: readonly (readonly [string, object])[] = [
+    ['', {}],
+    ['/checkout', { returnUrl: '/zahlung', locale: 'de-CH' }],
+    ['/apply', { checkoutId: 'cs_test_fremd' }],
+    ['/retry', {}],
+  ];
+  const entries: Record<string, MatrixEntry> = {};
+  for (const [suffix, payload] of actions) {
+    entries[`POST /v1/recovery-link${suffix}`] = {
+      tenancy: 'link',
+      auth: 'public',
+      probes: (world) =>
+        recoveryLinks(world).map((token) => ({
+          method: 'POST',
+          url: `/v1/recovery-link${suffix}`,
+          payload: { ...payload, token },
+        })),
+    };
+    const methods = suffix === '' ? (['GET', 'HEAD'] as const) : (['POST'] as const);
+    for (const method of methods) {
+      entries[`${method} /v1/me/subscriptions/:subscriptionId/recovery${suffix}`] = {
+        tenancy: 'self',
+        auth: 'signed_in',
+        probes: (world) =>
+          [world.a.paidMembershipId, world.a.guestMembershipId, randomUUID()].map((id) => ({
+            method,
+            url: `/v1/me/subscriptions/${id}/recovery${suffix}`,
+            ...(method === 'POST' ? { payload } : {}),
+          })),
+      };
+    }
+  }
+  return entries;
+}
+
+function recoveryLinks(world: World): string[] {
+  const target = { recoveryId: randomUUID(), creatorId: world.a.creatorId };
+  const key = loadApiConfig().emailLinkKey;
+  const real = signRecoveryLink(key, target);
+  return [
+    signRecoveryLink(randomBytes(32), target),
+    `${real.slice(0, -2)}${real.endsWith('AA') ? 'BB' : 'AA'}`,
+    real,
+    'kaputt',
+  ];
+}
+
 /** A's member's receipts (F-64): the list and the PDF, by membership and payment. */
 function memberReceipts(): Record<string, MatrixEntry> {
   const entries: Record<string, MatrixEntry> = {};

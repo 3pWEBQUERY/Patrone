@@ -171,6 +171,7 @@ export {
   type Recoveries,
   type RecoveryMail,
   type RecoveryRef,
+  type OpenRecovery,
   type RecoveryRow,
 } from './recoveries.js';
 export {

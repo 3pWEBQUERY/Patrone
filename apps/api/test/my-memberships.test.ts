@@ -341,6 +341,7 @@ describe('the list (B-1)', () => {
       change: null,
       pending: null,
       discount: null,
+      recovery: null,
       actions: {
         pause: { allowed: true, problem: null },
         endPause: null,
