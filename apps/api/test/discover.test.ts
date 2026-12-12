@@ -606,6 +606,39 @@ describe('the personal recommendation', () => {
     expect(mine.saved).toEqual([known.creatorId]);
   });
 
+  it('leans to the categories of pages the person joined, also outside the result', async () => {
+    const token = unique('beitritt');
+    const narrow = unique('eng');
+    const joined = await page(`Beigetreten ${token}`, { types: ['text'] });
+    const otherKind = await page(`Andere Art ${token} ${narrow}`, { types: ['community'] });
+    const sameKind = await page(`Gleiche Art ${token} ${narrow}`, { types: ['text'] });
+    await post(joined, 'A', PUBLIC, at(-HOUR));
+    await post(otherKind, 'B', PUBLIC, at(-2 * HOUR));
+    await post(sameKind, 'C', PUBLIC, at(-3 * HOUR));
+
+    // Without consent a membership changes nothing: «last active first».
+    const plain = await person();
+    await member(plain.userId, joined);
+    expect(names(await feedOf(plain, `q=${token}`))).toEqual([
+      joined.name,
+      otherKind.name,
+      sameKind.name,
+    ]);
+
+    const fan = await person({ consent: true });
+    await member(fan.userId, joined);
+    // The joined page follows the new ones, which lean to its category.
+    expect(names(await feedOf(fan, `q=${token}`))).toEqual([
+      sameKind.name,
+      otherKind.name,
+      joined.name,
+    ]);
+    // Narrowed so that the joined page is not in the result, its category still counts.
+    const narrowed = await feedOf(fan, `q=${narrow}`);
+    expect(names(narrowed)).toEqual([sameKind.name, otherKind.name]);
+    expect(narrowed.personal).toBe(true);
+  });
+
   it('forgets what it learned when switched off', async () => {
     const scene = await page(`Aus ${unique('aus')}`);
     const fan = await person({ consent: true });

@@ -77,6 +77,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-65 | Gast wird Mitglied, obwohl das Konto schon Mitglied ist | nichts (Vorschlag gebaut) | vor 29 | offen |
 | F-66 | Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung | nichts (Vorschlag gebaut) | vor 29 | offen |
 | F-67 | Erstattungen und Rückbuchungen: wer erstattet, Teilbeträge, Gebühren, Zugang | nichts (Vorschlag gebaut, Gebühren einstellbar) | vor 29 | offen |
+| F-68 | Favicon und App-Symbol | nichts (ohne Symbol gebaut) | vor dem Livegang | offen |
 
 ---
 
@@ -1123,4 +1124,15 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   5. Die Texte bleiben, bis du sie änderst.
 - **Bis zur Antwort:** Gebaut sind 1, 4 und 5. Zu 2: änderbar, mit Audit-Protokoll, ohne Sperre. Zu 3: keine Frist.
 - **Blockiert:** nichts. Punkt 2 und 3 brauche ich vor Abschnitt 11 (Veröffentlichen), Punkt 1 vor dem Livegang.
+- **Antwort:** offen
+
+### F-68 Favicon und App-Symbol
+- **Frage:** Welches Symbol zeigt der Browser-Tab, die Lesezeichen und der Startbildschirm des Handys für Aera?
+- **Hintergrund:**
+  - Keine der drei Vorlagen hat ein Favicon oder ein App-Symbol, und die PRD nennt keins.
+  - Lighthouse (Abschnitt 13) meldet deshalb unter «Best Practices» einen Fehler: Der Browser fragt nach `/favicon.ico` und bekommt 404. Die Seite funktioniert trotzdem.
+  - Das Zeichen der Marke sind die vier schrägen Balken der Wortmarke aus den Vorlagen.
+- **Vorschlag:** Die vier Balken der Wortmarke in Tinte (`--ink`) auf dem hellen Grund der Karten, als SVG für den Tab und als PNG in 180 und 512 px für Handys und das Web-App-Manifest. Ein eigenes Symbol, etwa von einer Gestalterin oder einem Gestalter, ersetzt es später ohne Codeänderung.
+- **Bis zur Antwort:** Kein Symbol. Der Tab zeigt das Standardsymbol des Browsers.
+- **Blockiert:** nichts. Gebraucht vor dem Livegang.
 - **Antwort:** offen

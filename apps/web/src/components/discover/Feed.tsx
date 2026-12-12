@@ -217,6 +217,7 @@ export function Feed({ variant, initial, initialQuery }: FeedProps) {
           <FeedCard
             key={`${entrance}-${card.creatorId}`}
             card={card}
+            heading={variant === 'page' ? 'h2' : 'h3'}
             index={index}
             rise={entrance > 0}
           />
@@ -263,7 +264,18 @@ export function Feed({ variant, initial, initialQuery }: FeedProps) {
   );
 }
 
-function FeedCard({ card, index, rise }: { card: DiscoverCard; index: number; rise: boolean }) {
+/** A card's title ranks below the feed's: h3 under the home section's h2, h2 under the page's h1. */
+function FeedCard({
+  card,
+  heading: Heading,
+  index,
+  rise,
+}: {
+  card: DiscoverCard;
+  heading: 'h2' | 'h3';
+  index: number;
+  rise: boolean;
+}) {
   const d = useTranslations('discover');
   const types = useTranslations('onboarding.types');
   const shell = useShell();
@@ -302,7 +314,7 @@ function FeedCard({ card, index, rise }: { card: DiscoverCard; index: number; ri
           {card.city !== '' && `, ${card.city}`}
         </span>
       )}
-      <h3>
+      <Heading>
         <button
           type="button"
           className={styles.cardOpen}
@@ -313,7 +325,7 @@ function FeedCard({ card, index, rise }: { card: DiscoverCard; index: number; ri
         >
           {card.name}
         </button>
-      </h3>
+      </Heading>
       {card.tagline !== '' && <p>{card.tagline}</p>}
       <button
         type="button"

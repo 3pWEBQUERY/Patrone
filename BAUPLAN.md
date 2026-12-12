@@ -29,7 +29,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 10 | Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen | – | erledigt; Kommentare und Serien blockiert (F-46, F-47) |
 | 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | erledigt; Kurzlinks und UTM blockiert (F-48) |
 | 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | erledigt; Spalten Name und Herkunft der Mitglieder blockiert (F-46, F-48) |
-| 13 | Startseite und Entdeckungs-Feed | – | in Arbeit |
+| 13 | Startseite und Entdeckungs-Feed | – | erledigt; Favicon offen (F-68), Vergleich mit Patreon wartet auf Quelle und Datum (F-28) |
 | 14 | Admin und Moderation | **13** | erledigt; Meldegründe, Erklärung, Widerspruch und Rückmeldung offen (F-49), automatische Upload-Prüfung blockiert (F-20) |
 | 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | erledigt (Löschung mit Auszahlungskonto wartet auf F-54) |
 | 16 | Video mit adaptivem Streaming | – | blockiert (F-22) |
@@ -561,7 +561,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Die Entwurfsdialoge «Deine Seite gestalten» und «Mein Studio» speichern im Prototyp im Browser. Im Produkt führen «Studio eröffnen», «Meine Seite gestalten» und «Seite erstellen» ins Onboarding, «Mein Studio» ins Studio.
     - Die Abstimmung im Hörclub gilt nur für die Sitzung. Der Prototyp hat dafür schon den Text «… gilt für diese Sitzung».
     - Der Rechner vergleicht wie die Vorlage mit «10 % Plattformgebühr». Patreon mit Quelle und Datum erscheint, sobald beides eingetragen ist: Die Seite von Patreon war aus der Bauumgebung nicht erreichbar, also ist die Zahl nicht geprüft.
-- **Stand:** in Arbeit seit 12.12.2026. Vorher blockiert seit 11.12.2026:
+- **Stand:** fertig am 12.12.2026, Bericht `docs/berichte/13-entdecken.md`.
+  - Startseite, `/entdecken`, Studio «Entdecken» und Konto «Persönliche Empfehlung» sind gebaut, alle Tests oben sind gelaufen. Browser-Tests `entdecken.spec.ts`: 8 von 8 bestanden.
+  - Lighthouse (Handy): Barrierefreiheit und SEO 100, Best Practices 96 (kein Favicon, F-68). LCP der Startseite 2,8 bis 3,0 s, wegen der Eintritts-Animation der Vorlage und der spät geladenen Schriften. Das Ziel von 2,5 s gilt für die Creator-Seite und wird mit der Qualität am Ende von Stufe 1 gemessen.
+  - Offen: F-68, Quelle und Datum für Patreon (F-28), «Live mit Ticket» auf der Startseite (Bericht, «Was offen bleibt»). Seiten im Auslaufen bleiben mit Abschnitt 20a aus dem Feed.
+- **Vorher blockiert** vom 11. bis 12.12.2026:
   - **Startseite (F-01):** Die Hauptüberschrift (`h1`) im Hero-Film setzt sich aus den Beispielgeschichten zusammen. Ohne sie hat die Seite keine Überschrift. Auch das Porträtband der Community, das Bild bei «Für Creator», der Hörclub und der Mitgliedschafts-Pass leben von Fotos, Audio und Beispielprofilen.
   - **Gebührenrechner (F-28):** Startwerte und der Vergleich mit Patreon sind offen.
   - **Entdeckungs-Feed (F-29):** Reihenfolge ohne Einwilligung, Signale der Empfehlung, Sichtung, Creator unter 18, Kategorien, Merkliste ohne Konto und die Seite «Entdecken» sind offen. Ohne Reihenfolge und ohne die Regel für Creator unter 18 lässt sich kein Feed zeigen.
@@ -1314,7 +1318,7 @@ Damit sind alle 99 Anforderungen mit der Stufe 1 einem Abschnitt zugeordnet.
 | **Patreon-API-Client und Testkonto** (F-25) | Abschnitt 26 | vor Abschnitt 26 |
 | **Video-Dienst** (F-22) | Abschnitt 16 | sobald entschieden |
 | **Dienst für die Inhaltsprüfung** (F-20), **Fehlererfassung** und Alarmempfänger (F-21) | Abschnitte 14 und 28 | vor diesen Abschnitten |
-| **Rechte an Bildern und Audio** der Startseite (F-01) und die Einzelheiten zum Entdeckungs-Feed (F-29) | Abschnitt 13 | vor Abschnitt 13 |
+| **Rechte an Bildern und Audio** der Startseite (F-01) und die Einzelheiten zum Entdeckungs-Feed (F-29) | Abschnitt 13 | erhalten am 12.12.2026 |
 | **Rechtstexte und Impressum** (F-17) | TWINT verlangt ein Impressum; Livegang | vor HALT C |
 | **Freigabe von `database.clamav.net`** im Netzwerk dieser Umgebung (F-30) | nicht mehr nötig: ClamAV läuft mit den mitgelieferten Definitionen; die Produktion aktualisiert sie (Abschnitt 29) | – |
 
