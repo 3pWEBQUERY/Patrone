@@ -1,7 +1,7 @@
 # Bericht: Vorschau auf Railway
 
 **Datum:** 12.12.2026
-**Stand:** eingerichtet, noch nicht nutzbar. Vier geheime Werte fehlen; sie trägt Alexander selbst ein (siehe «Was noch fehlt»). Datenbank, Bucket, Redis und ClamAV laufen; die Oberfläche läuft, sobald der Build mit `/health` durch ist.
+**Stand:** eingerichtet, noch nicht nutzbar. Vier geheime Werte fehlen; sie trägt Alexander selbst ein (siehe «Was noch fehlt»). Datenbank, Bucket, Redis, ClamAV und die Oberfläche laufen; api, worker und mailpit starten, sobald die Werte eingetragen sind.
 
 Alexander hat am 12.12.2026 zugestimmt, Aera auf Railway online zu bringen, damit er sich den Stand ansehen kann («Wenn fertig ist, mach weiter und denk auch dran alles bei Railway online zu bringen. Ich will es mir anschauen!»). Das ist der Haltepunkt «Bevor auf Railway etwas angelegt wird». Diese Vorschau ist **nicht** Abschnitt 29: Es gibt keine Produktion, kein Staging, keine Umgebungen je Pull Request, keinen eigenen Datenbank-Benutzer, keine Sicherungen und kein Cloudflare. Es ist eine einzelne Umgebung zum Anschauen.
 
@@ -58,6 +58,7 @@ Erster Lauf am 12.12.2026 auf `f9b7c46`:
 | worker | Build erfolgreich; Start bricht ab mit `EMAIL_LINK_SECRET` fehlt, wie erwartet. |
 | mailpit | Start bricht ab, weil der Schlüssel fehlt («failed to find any PEM data in key input»), wie erwartet. |
 | web | 1. Build fehlgeschlagen: `next.config.ts` bekam keine Variablen (Turborepo, siehe oben). 2. Build mit `--env-mode=loose` erfolgreich, Next.js startet («Ready in 371ms»); die Prüfung auf `/` schlug mit 404 fehl. Deshalb `/health`. |
+| web (zweiter Lauf, `16b2f59`) | Build erfolgreich; Railway hat die Prüfung auf `/health` bestanden, der Dienst läuft. Die anderen Dienste hat Railway für diesen Push übersprungen (Watch Patterns). Aus dieser Sitzung lässt sich die Adresse nicht aufrufen, weil ihr Netz keine Adressen unter `up.railway.app` erlaubt. |
 | cron-5min, cron-stuendlich, cron-taeglich | Build erfolgreich, warten auf ihren Zeitplan |
 
 Lokal: Test für `/health` (1/1 bestanden), `tsc` und `eslint` für das Web ohne Fehler.
