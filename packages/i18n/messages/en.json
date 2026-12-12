@@ -1882,5 +1882,8 @@
       "times": "Times are in UTC (ISO 8601). Post titles and product names appear only where you may still see them.",
       "notIncluded": "Not included: notes a page’s team keeps about you, and who in the moderation decided."
     }
+  },
+  "checkout": {
+    "lineItem": "{kind, select, post {“{item}” by {page}} product {“{item}” by {page}} untitled {Post by {page}} other {Tip for {page}}}"
   }
 }

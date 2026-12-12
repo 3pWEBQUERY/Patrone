@@ -15,6 +15,7 @@ import {
 } from '@aera/media';
 import { mediaKey, uploadKey, type Storage } from '@aera/storage';
 import { viewerFor } from '@aera/access';
+import { contentViewerOf } from '../auth/purchase-key.js';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 import { requireSwitchOn } from '../switches.js';
@@ -397,7 +398,7 @@ export const mediaRoutes: FastifyPluginAsyncZod<MediaRouteDeps> = async (app, de
     },
     async (request, reply) => {
       const { creatorId, mediaId, variant } = request.params;
-      const decision = await app.access.canAccessMedia(viewerFor(request.viewer), {
+      const decision = await app.access.canAccessMedia(contentViewerOf(request), {
         creatorId,
         mediaId,
         variant,

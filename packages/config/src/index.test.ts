@@ -67,6 +67,7 @@ const apiEnv = {
   CHECKOUT_EXPIRY_MINUTES: '60',
   GUEST_PURCHASE_DAYS: '30',
   TIP_MESSAGE_MAX_LENGTH: '200',
+  CHECKOUTS_PER_IP_PER_HOUR: '30',
   RECEIPT_ISSUER_NAME: 'Aera (lokal)',
 };
 
@@ -699,6 +700,7 @@ describe('checkout settings (section 19, F-55 to F-58)', () => {
       expiryMinutes: 60,
       guestPurchaseDays: 30,
       tipMessageMaxLength: 200,
+      perIpPerHour: 30,
       receiptIssuer: { name: 'Aera (lokal)', address: [], vatId: null },
     });
     const set = loadApiConfig({
@@ -722,6 +724,7 @@ describe('checkout settings (section 19, F-55 to F-58)', () => {
       ['GUEST_PURCHASE_DAYS', '0'],
       ['GUEST_PURCHASE_DAYS', '366'],
       ['TIP_MESSAGE_MAX_LENGTH', '1001'],
+      ['CHECKOUTS_PER_IP_PER_HOUR', '0'],
       ['STRIPE_TAX', 'true'],
     ] as const) {
       expect(() => loadApiConfig({ ...apiEnv, [name]: value })).toThrow(name);

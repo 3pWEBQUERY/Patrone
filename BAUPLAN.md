@@ -749,6 +749,14 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Erledigt (12.12.2026), aus Teil 2:
     - Einstellungen für den Kauf: `STRIPE_PUBLISHABLE_KEY`, `STRIPE_TAX` (aus), `CHECKOUT_EXPIRY_MINUTES`, `GUEST_PURCHASE_DAYS`, `TIP_MESSAGE_MAX_LENGTH`, `RECEIPT_ISSUER_NAME`, `RECEIPT_ISSUER_ADDRESS`, `RECEIPT_VAT_ID`; in Produktion verlangt die API Name und Adresse der Ausstellerin.
     - Die eine Zugriffsprüfung kennt den «Gast mit Kauf» (F-55): Ein Browser mit Kaufschlüssel sieht, was mit diesem Schlüssel in den letzten `GUEST_PURCHASE_DAYS` Tagen bezahlt wurde, sonst nichts aus dem Konto, und gehört nie zum Team.
+    - Kaufschlüssel als Cookie (HttpOnly, SameSite=Lax, für die Plattform-Domain); gespeichert wird nur sein SHA-256. Fan-Ansicht und Datei-Links lesen ihn über `contentViewerOf`.
+    - `POST /v1/creators/:creatorId/checkout` für Beitrag, Produkt und Trinkgeld: prüft Seite, Preis, Betrag, Nachricht und Rücksprung-Adresse, legt die Bestellung an, öffnet den eingebetteten Checkout und gibt Bestellung, `clientSecret` und Betrag zurück. Gäste geben ihre E-Mail an und bestätigen «mindestens 16» (Vorschlag F-14); Angemeldete kaufen mit ihrer Konto-Adresse. Das Team kauft nicht auf der eigenen Seite (`own_page`).
+    - Je IP höchstens `CHECKOUTS_PER_IP_PER_HOUR` Checkouts (30), bis F-19 entschieden ist.
+    - `GET /v1/creators/:creatorId/orders/:orderId`: Stand der Bestellung für die Käuferin oder den Browser mit dem Kaufschlüssel, sonst 404.
+    - Der Shop zeigt Fans `buyable` (ausverkauft, wenn alle Lizenzschlüssel vergeben sind).
+    - Migration `bestellung_ohne_checkout`: Eine Bestellung darf ohne Checkout fehlschlagen. Der stündliche Zahlungs-Sweep im Worker beendet Bestellungen, die nach 15 Minuten noch keinen Checkout haben, und gibt ihren Lizenzschlüssel frei.
+    - Mandantenmatrix mit beiden Routen und zwei Bestellungen von A (186 Fälle grün).
+  - Noch offen aus Teil 2: Echtzeit-Meldung «bezahlt», Käufe in der Bibliothek, Beleg als PDF, Lizenzschlüssel und Downloads für Käufer.
   - Neue Frage: F-59 (Gekauftes nach dem Löschen).
 
 ### 20. Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung

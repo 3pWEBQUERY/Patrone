@@ -1,5 +1,6 @@
 import { buildJournal, money } from '@aera/domain';
 import {
+  openOrder,
   postJournal,
   setPostCollections,
   setPostMedia,
@@ -84,10 +85,17 @@ export interface World {
     readonly payoutId: string;
     readonly providerPayoutId: string;
     readonly payoutAmount: string;
+    /** Two open tips for A (section 19): one of A's fan, one of a guest. */
+    readonly orderId: string;
+    readonly guestOrderId: string;
+    readonly guestEmail: string;
+    readonly tipMessage: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
   readonly consentToken: string;
+  /** The purchase key of the browser A's guest paid in; a secret, not a marker. */
+  readonly purchaseKey: string;
   /** Signs in during the probes; has no entitlement at A. */
   readonly outsiderFanEmail: string;
   /** Every value of A that an outsider must never see. */
@@ -408,6 +416,28 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     data: { templateId: template.id, creatorId: creatorA.id, currency: 'CHF', amount: 300 },
   });
 
+  // Two tips for A, still at the checkout: one of A's fan, one of a guest
+  // whose browser keeps the purchase key (section 19).
+  const tipMessage = 'Geheime-Trinkgeld-Nachricht-A';
+  const order = await openOrder(tenantA, {
+    kind: 'tip',
+    tipMessage,
+    amount: 700,
+    currency: 'CHF',
+    buyer: { kind: 'user', userId: fanA.id },
+    locale: 'de-CH',
+  });
+  const purchaseKey = newToken();
+  const guestEmail = 'gast-von-a@example.test';
+  const guestOrder = await openOrder(tenantA, {
+    kind: 'tip',
+    tipMessage: null,
+    amount: 900,
+    currency: 'CHF',
+    buyer: { kind: 'guest', email: guestEmail, claimHash: hashToken(purchaseKey) },
+    locale: 'de-CH',
+  });
+
   const ownerB = await client.user.create({ data: { email: 'inhaber-b@example.test' } });
   const { creatorId: creatorBId } = await db.onboarding.openCreator({
     userId: ownerB.id,
@@ -474,11 +504,16 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     payoutId: payout.id,
     providerPayoutId: payout.providerPayoutId,
     payoutAmount: '987654',
+    orderId: order.id,
+    guestOrderId: guestOrder.id,
+    guestEmail,
+    tipMessage,
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },
     b: { creatorId: creatorB.id, ownerId: ownerB.id, ownerEmail: ownerB.email },
     consentToken,
+    purchaseKey,
     outsiderFanEmail: 'fan-ohne-zugriff@example.test',
     markers: Object.values(a),
   };

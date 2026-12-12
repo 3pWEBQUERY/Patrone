@@ -1882,5 +1882,8 @@
       "times": "Zeiten stehen in UTC (ISO 8601). Titel von Beiträgen und Namen von Produkten stehen nur dort, wo du sie noch sehen darfst.",
       "notIncluded": "Nicht enthalten: Notizen, die das Team einer Seite über dich führt, und wer in der Moderation entschieden hat."
     }
+  },
+  "checkout": {
+    "lineItem": "{kind, select, post {«{item}» von {page}} product {«{item}» von {page}} untitled {Beitrag von {page}} other {Trinkgeld für {page}}}"
   }
 }

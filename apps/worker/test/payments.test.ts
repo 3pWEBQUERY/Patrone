@@ -5,11 +5,13 @@ import { randomUUID } from 'node:crypto';
 import { pino } from 'pino';
 import {
   accountBalances,
+  attachCheckoutSession,
   createPrismaClient,
   databaseFromClient,
   findTransfer,
   loadJournal,
   markTransferSent,
+  openOrder,
   openPayoutAccount,
   postJournal,
   recordTransferFailure,
@@ -30,6 +32,7 @@ import {
   LOST_AFTER_MS,
   MAX_EVENT_ATTEMPTS,
   MAX_TRANSFER_ATTEMPTS,
+  STRANDED_AFTER_MS,
   confirmTransfer,
   paymentsProcessor,
   processEvent,
@@ -37,6 +40,7 @@ import {
   reconcile,
   sendTransfer,
   startPaymentsWorker,
+  sweep,
   sweepEvents,
   type PaymentsDeps,
 } from '../src/payments.js';
@@ -686,6 +690,73 @@ describe('sweep', () => {
   });
 });
 
+describe('orders left without a checkout (section 19)', () => {
+  useOwnDatabase();
+
+  it('ends them after a while, and frees the licence key they held', async () => {
+    const { creatorId, tenant } = await creator();
+    const buyer = await client.user.create({ data: { email: `fan-${unique()}@example.test` } });
+    const product = await tenant.product.create({ data: { creatorId, name: 'Paket' } });
+    const price = await tenant.price.create({
+      data: { creatorId, productId: product.id, amount: 900, currency: 'CHF' },
+    });
+    const key = await tenant.licenseKey.create({
+      data: { creatorId, productId: product.id, value: `KEY-${unique()}` },
+    });
+    const order = () =>
+      openOrder(tenant, {
+        kind: 'tip',
+        tipMessage: null,
+        amount: 500,
+        currency: 'CHF',
+        buyer: { kind: 'guest', email: 'gast@example.test', claimHash: new Uint8Array(32) },
+        locale: 'de-CH',
+      });
+    // Left behind with the key; at the checkout; and one just opened.
+    const stranded = await openOrder(tenant, {
+      kind: 'product',
+      productId: product.id,
+      priceId: price.id,
+      amount: 900,
+      currency: 'CHF',
+      buyer: { kind: 'user', userId: buyer.id },
+      locale: 'de-CH',
+    });
+    const atCheckout = await order();
+    await attachCheckoutSession(tenant, atCheckout.id, `cs_test_${unique()}`);
+    // One opened just now, for the sweep's clock a quarter of an hour on.
+    const opened = await client.order.findUniqueOrThrow({ where: { id: stranded.id } });
+    clock = new Date(opened.createdAt.getTime() + STRANDED_AFTER_MS + 60_000);
+    const fresh = await tenant.order.create({
+      data: {
+        creatorId,
+        kind: 'tip',
+        amount: 500,
+        currency: 'CHF',
+        buyerId: buyer.id,
+        locale: 'de-CH',
+        createdAt: new Date(clock.getTime() - 60_000),
+      },
+    });
+    expect((await client.licenseKey.findUniqueOrThrow({ where: { id: key.id } })).orderId).toBe(
+      stranded.id,
+    );
+
+    expect(await sweep(deps())).toEqual({ requeued: 0, endedOrders: 1 });
+    const status = async (id: string) =>
+      (await client.order.findUniqueOrThrow({ where: { id } })).status;
+    expect(await status(stranded.id)).toBe('failed');
+    expect(await status(atCheckout.id)).toBe('open');
+    expect(await status(fresh.id)).toBe('open');
+    expect((await client.licenseKey.findUniqueOrThrow({ where: { id: key.id } })).orderId).toBe(
+      null,
+    );
+    expect(logLines.join('\n')).toContain('orders without a checkout ended');
+    // Nothing is left for the next sweep.
+    expect(await sweep(deps())).toEqual({ requeued: 0, endedOrders: 0 });
+  });
+});
+
 describe('reconciliation (section 11)', () => {
   useOwnDatabase();
 
@@ -851,7 +922,7 @@ describe('queue', () => {
     const run = paymentsProcessor(deps());
     const job = (data: unknown) => ({ id: '1', name: 'x', data }) as Job;
     await expect(run(job({ kind: 'charge' }))).rejects.toBeInstanceOf(UnrecoverableError);
-    expect(await run(job({ kind: 'sweep' }))).toEqual({ requeued: 0 });
+    expect(await run(job({ kind: 'sweep' }))).toEqual({ requeued: 0, endedOrders: 0 });
     expect(await run(job({ kind: 'transfers' }))).toEqual({ queued: 0 });
     expect(await run(job({ kind: 'event', eventId: 'evt_none' }))).toBe('skipped');
     expect(

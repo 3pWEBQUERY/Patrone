@@ -3,6 +3,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { loadApiConfig } from '@aera/config';
 import { GUARDIAN_CONSENT_TEXT_VERSION } from '@aera/domain';
 import { signUnsubscribe } from '@aera/email/unsubscribe';
+import { purchaseKeyCookie } from '../../src/auth/purchase-key.js';
+import { newToken } from '../../src/auth/tokens.js';
 import type { RouteAuth, RouteTenancy } from '../../src/tenancy.js';
 import type { World } from './world.js';
 
@@ -464,6 +466,63 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     tenancy: 'creator',
     auth: 'signed_in',
     probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/payouts` }],
+  },
+  'POST /v1/creators/:creatorId/checkout': {
+    tenancy: 'creator',
+    auth: 'public',
+    // Buying from A's page, which is a draft: no order, no checkout.
+    probes: (world) => {
+      const url = `/v1/creators/${world.a.creatorId}/checkout`;
+      const common = {
+        currency: 'CHF',
+        locale: 'de-CH',
+        returnUrl: `${loadApiConfig().webOrigin}/`,
+        email: 'kaeuferin@example.test',
+        ageConfirmed: true,
+      };
+      return [
+        {
+          method: 'POST',
+          url,
+          payload: { ...common, kind: 'product', productId: world.a.productId },
+        },
+        {
+          method: 'POST',
+          url,
+          payload: { ...common, kind: 'post', postId: world.a.membersPostId },
+        },
+        { method: 'POST', url, payload: { ...common, kind: 'tip', amount: 500, message: 'Danke' } },
+      ];
+    },
+  },
+  'GET /v1/creators/:creatorId/orders/:orderId': {
+    tenancy: 'creator',
+    auth: 'public',
+    // A's orders, also with the purchase key of another browser.
+    probes: (world) => {
+      const orders = `/v1/creators/${world.a.creatorId}/orders`;
+      const otherKey = { [purchaseKeyCookie(loadApiConfig()).name]: newToken() };
+      return [
+        { method: 'GET', url: `${orders}/${world.a.orderId}` },
+        { method: 'GET', url: `${orders}/${world.a.guestOrderId}` },
+        { method: 'GET', url: `${orders}/${world.a.guestOrderId}`, cookies: otherKey },
+        { method: 'GET', url: `/v1/creators/${world.b.creatorId}/orders/${world.a.orderId}` },
+      ];
+    },
+  },
+  'HEAD /v1/creators/:creatorId/orders/:orderId': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => {
+      const orders = `/v1/creators/${world.a.creatorId}/orders`;
+      const otherKey = { [purchaseKeyCookie(loadApiConfig()).name]: newToken() };
+      return [
+        { method: 'HEAD', url: `${orders}/${world.a.orderId}` },
+        { method: 'HEAD', url: `${orders}/${world.a.guestOrderId}` },
+        { method: 'HEAD', url: `${orders}/${world.a.guestOrderId}`, cookies: otherKey },
+        { method: 'HEAD', url: `/v1/creators/${world.b.creatorId}/orders/${world.a.orderId}` },
+      ];
+    },
   },
   'POST /v1/creators/:creatorId/payouts/link': {
     tenancy: 'creator',

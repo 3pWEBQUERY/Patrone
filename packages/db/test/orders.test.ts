@@ -6,6 +6,7 @@ import { postJournalWith } from '../src/ledger.js';
 import {
   attachCheckoutSession,
   endOrder,
+  findBuyerOrder,
   findOrder,
   hasOrders,
   licenseKeyOf,
@@ -418,6 +419,41 @@ describe('the checkout session', () => {
     expect(await ctx.db.orders.bySession('')).toBeNull();
   });
 
+  it('is followed by its buyer or by the browser with the guest’s purchase key', async () => {
+    const s = await shop();
+    const stranger = await shop();
+    const mine = await openOrder(s.tenant, postOrder(s));
+    const key = claimHash();
+    const theirs = await openOrder(s.tenant, {
+      ...postOrder(s),
+      buyer: { kind: 'guest', email: 'gast@example.test', claimHash: key },
+    });
+    const hex = key.toString('hex');
+    const nobody = { userId: null, claimHash: null };
+    expect((await findBuyerOrder(s.tenant, mine.id, { ...nobody, userId: s.fan.id }))?.id).toBe(
+      mine.id,
+    );
+    expect((await findBuyerOrder(s.tenant, theirs.id, { ...nobody, claimHash: hex }))?.id).toBe(
+      theirs.id,
+    );
+    // Both at once: a guest who signed in meanwhile still follows the order.
+    expect(
+      (await findBuyerOrder(s.tenant, theirs.id, { userId: s.fan.id, claimHash: hex }))?.id,
+    ).toBe(theirs.id);
+    // Anyone else, another key, malformed input or another creator: nothing.
+    expect(await findBuyerOrder(s.tenant, mine.id, { ...nobody, claimHash: hex })).toBeNull();
+    expect(await findBuyerOrder(s.tenant, theirs.id, { ...nobody, userId: s.fan.id })).toBeNull();
+    expect(await findBuyerOrder(s.tenant, mine.id, { ...nobody, userId: s.owner.id })).toBeNull();
+    expect(await findBuyerOrder(s.tenant, mine.id, nobody)).toBeNull();
+    expect(
+      await findBuyerOrder(s.tenant, theirs.id, { userId: 'x', claimHash: hex.toUpperCase() }),
+    ).toBeNull();
+    expect(await findBuyerOrder(s.tenant, 'x', { ...nobody, userId: s.fan.id })).toBeNull();
+    expect(
+      await findBuyerOrder(stranger.tenant, mine.id, { ...nobody, userId: s.fan.id }),
+    ).toBeNull();
+  });
+
   it('is out of reach for another creator', async () => {
     const s = await shop();
     const stranger = await shop();
@@ -672,6 +708,27 @@ describe('what an order keeps', () => {
     expect(await markOrderMailed(s.tenant, order.id, new Date())).toBe(false);
     await expectRule(update({ mailedAt: new Date() }), 'orderChange');
     expect((await findOrder(s.tenant, order.id))?.receiptNumber).toBe(numbered);
+  });
+
+  it('lets an order fail before it has a checkout session, and nothing else', async () => {
+    const s = await shop();
+    await s.tenant.licenseKey.create({
+      data: { creatorId: s.creator.id, productId: s.product.id, value: 'K-1' },
+    });
+    // The provider refused the checkout: the order fails and lets go of its key.
+    const refused = await openOrder(s.tenant, productOrder(s, guest()));
+    expect(await endOrder(s.tenant, { orderId: refused.id, status: 'failed', at })).toMatchObject({
+      status: 'changed',
+      order: { status: 'failed', providerSessionId: null, guestEmail: null },
+    });
+    expect(await s.tenant.licenseKey.count({ where: { orderId: { not: null } } })).toBe(0);
+    // Without a session no order expires, is processed or paid.
+    const open = await openOrder(s.tenant, productOrder(s));
+    const move = (status: 'expired' | 'processing' | 'paid') =>
+      s.tenant.order.update({ where: { id: open.id }, data: { status } });
+    await expectCheck(move('expired'), 'orders_session');
+    await expectCheck(move('processing'), 'orders_session');
+    await expectSqlState(move('paid'), '23514');
   });
 
   it('moves an open order only forward', async () => {

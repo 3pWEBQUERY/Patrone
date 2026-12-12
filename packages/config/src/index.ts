@@ -135,6 +135,9 @@ export const checkoutSchema = z.object({
   GUEST_PURCHASE_DAYS: positiveInt.max(365),
   // F-58: the longest message with a tip; the database allows 1000.
   TIP_MESSAGE_MAX_LENGTH: positiveInt.max(1000),
+  // Checkouts one address may open per hour. Until F-19 (bot protection) is
+  // answered, this keeps one client from holding every licence key.
+  CHECKOUTS_PER_IP_PER_HOUR: positiveInt.max(10_000),
   // F-57: who issues the receipts; name and address required in production.
   RECEIPT_ISSUER_NAME: optionalText,
   // Lines separated by \n, as written in .env files.
@@ -359,6 +362,8 @@ export interface CheckoutConfig {
   guestPurchaseDays: number;
   /** The longest message with a tip, in characters (F-58). */
   tipMessageMaxLength: number;
+  /** Checkouts one IP address may open per hour. */
+  perIpPerHour: number;
   receiptIssuer: ReceiptIssuer;
 }
 
@@ -603,6 +608,7 @@ function checkoutConfig(
     expiryMinutes: env.CHECKOUT_EXPIRY_MINUTES,
     guestPurchaseDays: env.GUEST_PURCHASE_DAYS,
     tipMessageMaxLength: env.TIP_MESSAGE_MAX_LENGTH,
+    perIpPerHour: env.CHECKOUTS_PER_IP_PER_HOUR,
     receiptIssuer: {
       name: env.RECEIPT_ISSUER_NAME ?? null,
       address: (env.RECEIPT_ISSUER_ADDRESS ?? '')

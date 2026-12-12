@@ -810,6 +810,7 @@ describe('products (E-2, E-4, E-6)', () => {
           priceKind: 'fixed',
           prices: [{ currency: 'CHF', amount: 1200, suggestedAmount: null }],
           files: [{ fileName: 'Fertig.zip', byteSize: 48_000_000 }],
+          buyable: true,
         },
       ],
     });

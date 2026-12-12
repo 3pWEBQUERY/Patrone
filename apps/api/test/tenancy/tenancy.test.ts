@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import pg from 'pg';
+import { loadApiConfig } from '@aera/config';
 import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { createMemoryProvider, TEST_WEBHOOK_SECRET } from '@aera/payments/testing';
@@ -37,6 +38,7 @@ beforeAll(async () => {
         livemode: false,
         endpoint: null,
       },
+      checkout: { ...loadApiConfig().checkout, publishableKey: 'pk_test_memory' },
       auth: authConfig({
         limits: {
           linksPerAddressPerHour: 1_000,
@@ -74,7 +76,7 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(52);
+    expect(world.markers).toHaveLength(56);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.collectionPost.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.postTag.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
@@ -89,6 +91,7 @@ describe('tenant matrix (criterion 15)', () => {
     expect(await client.memberNote.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.payoutAccount.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.payout.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
+    expect(await client.order.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
   });
 
   for (const [key, entry] of Object.entries(MATRIX)) {
@@ -111,6 +114,19 @@ describe('tenant matrix (criterion 15)', () => {
       }
     });
   }
+
+  it('left A’s orders as they were after all probes', async () => {
+    const orders = await client.order.findMany({
+      where: { creatorId: world.a.creatorId },
+      select: { id: true, status: true },
+      orderBy: { amount: 'asc' },
+    });
+    expect(orders).toEqual([
+      { id: world.a.orderId, status: 'open' },
+      { id: world.a.guestOrderId, status: 'open' },
+    ]);
+    expect(await client.order.count()).toBe(2);
+  });
 
   it('left A’s files where they were after all probes', async () => {
     const files = await client.media.findMany({

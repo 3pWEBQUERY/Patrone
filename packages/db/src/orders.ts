@@ -5,7 +5,7 @@ import {
   type OrderStatus,
   type PostedJournal,
 } from '@aera/domain';
-import type { PrismaClient } from './generated/prisma/client.js';
+import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { postJournalWith } from './ledger.js';
 import { isUuid, type TenantDb, type TenantModels } from './tenant.js';
 
@@ -203,6 +203,33 @@ async function holdLicenseKey(tx: TenantModels, productId: string, orderId: stri
 export async function findOrder(tenant: TenantDb, orderId: string): Promise<OrderRow | null> {
   if (!isUuid(orderId)) return null;
   const row = await tenant.order.findFirst({ where: { id: orderId }, select: ORDER });
+  return row === null ? null : toOrder(row);
+}
+
+/**
+ * Who may follow an order: the signed-in buyer, or the browser that holds
+ * the purchase key of a guest's order (F-55). Either one may be missing.
+ */
+export interface OrderReader {
+  readonly userId: string | null;
+  /** SHA-256 (hex) of the purchase key the browser sent. */
+  readonly claimHash: string | null;
+}
+
+/** An order its buyer or its guest browser follows; null for anyone else. */
+export async function findBuyerOrder(
+  tenant: TenantDb,
+  orderId: string,
+  reader: OrderReader,
+): Promise<OrderRow | null> {
+  if (!isUuid(orderId)) return null;
+  const by: Prisma.OrderWhereInput[] = [];
+  if (reader.userId !== null && isUuid(reader.userId)) by.push({ buyerId: reader.userId });
+  if (reader.claimHash !== null && /^[0-9a-f]{64}$/.test(reader.claimHash)) {
+    by.push({ claimHash: Uint8Array.from(Buffer.from(reader.claimHash, 'hex')) });
+  }
+  if (by.length === 0) return null;
+  const row = await tenant.order.findFirst({ where: { id: orderId, OR: by }, select: ORDER });
   return row === null ? null : toOrder(row);
 }
 

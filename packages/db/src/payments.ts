@@ -665,6 +665,12 @@ export interface Payments {
    * `maxAttempts` times: their job was lost or failed.
    */
   unfinishedEvents(input: { before: Date; limit: number; maxAttempts: number }): Promise<string[]>;
+  /**
+   * Orders opened before `before` that never got a checkout session: the
+   * API stopped between opening the order and the provider's answer. They
+   * may hold a licence key, so the sweep ends them.
+   */
+  strandedOrders(before: Date, limit: number): Promise<{ id: string; creatorId: string }[]>;
   /** Events tried `maxAttempts` times or more and still not done: a person looks. */
   stuckEvents(
     maxAttempts: number,
@@ -743,6 +749,14 @@ export function createPayments(client: PrismaClient): Payments {
         data: { status: 'failed', note: note.slice(0, 500) },
       });
     },
+
+    strandedOrders: (before, limit) =>
+      client.order.findMany({
+        where: { status: 'open', providerSessionId: null, createdAt: { lt: before } },
+        orderBy: { createdAt: 'asc' },
+        take: limit,
+        select: { id: true, creatorId: true },
+      }),
 
     async unfinishedEvents({ before, limit, maxAttempts }) {
       const rows = await client.stripeEvent.findMany({

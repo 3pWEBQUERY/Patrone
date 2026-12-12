@@ -5,6 +5,7 @@ import {
   checkPrice,
   checkSeatLimit,
   descriptionTooLong,
+  isProductBuyable,
   LICENSE_KEYS_MAX,
   licenseKeysProblem,
   normalizeDescription,
@@ -106,6 +107,11 @@ export const productFanView = z.object({
   prices: z.array(productPriceView.omit({ converted: true })),
   /** Checked files only, as the template shows them: name and size. */
   files: z.array(z.object({ fileName: z.string(), byteSize: z.number().int() })),
+  /**
+   * Whether it can be bought now: it delivers a checked file or a licence
+   * key, and one of its keys is still free (section 19).
+   */
+  buyable: z.boolean(),
 });
 
 export type TierEditView = z.infer<typeof tierEditView>;
@@ -310,6 +316,11 @@ export function fanOffers(loaded: LoadedOffers): {
               files: product.files
                 .filter((file) => file.status === 'ready')
                 .map(({ fileName, byteSize }) => ({ fileName, byteSize })),
+              buyable: isProductBuyable({
+                files: product.files.filter((file) => file.status === 'ready').length,
+                licenseKeys: product.licenseKeys.length + product.heldLicenseKeys,
+                freeLicenseKeys: product.licenseKeys.length,
+              }),
             },
           ],
     ),

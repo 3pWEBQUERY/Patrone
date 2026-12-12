@@ -1,4 +1,5 @@
 export {
+  contentViewerFor,
   createAccessControl,
   viewerFor,
   type AccessControl,

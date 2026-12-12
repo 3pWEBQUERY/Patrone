@@ -160,8 +160,22 @@ export async function payTestOrder(
   const ref = `${Date.now().toString(36)}_${(checkoutSequence++).toString(36)}`;
   const opened = await openOrder(tenant, input);
   await attachCheckoutSession(tenant, opened.id, `cs_test_${ref}`);
+  return payOpenTestOrder(tenant, opened, paidAt, guestAccountId);
+}
+
+/**
+ * Pays an order that is open with its checkout session, as the webhook
+ * does (see payTestOrder), for tests that opened it through the API.
+ */
+export async function payOpenTestOrder(
+  tenant: TenantDb,
+  order: Pick<OrderRow, 'id' | 'amount' | 'currency'>,
+  paidAt: Date = new Date(),
+  guestAccountId: string | null = null,
+): Promise<OrderRow> {
+  const ref = `${Date.now().toString(36)}_${(checkoutSequence++).toString(36)}`;
   const result = await payOrder(tenant, {
-    orderId: opened.id,
+    orderId: order.id,
     buyerId: guestAccountId,
     paidAt,
     providerPaymentId: `pi_test_${ref}`,
@@ -169,16 +183,16 @@ export async function payTestOrder(
     paymentMethod: 'card',
     journal: paymentJournal({
       creatorId: tenant.creatorId,
-      idempotencyKey: orderPaymentKey(opened.id),
+      idempotencyKey: orderPaymentKey(order.id),
       occurredAt: paidAt,
       split: splitPayment({
-        gross: money(input.amount, input.currency),
-        tax: money(0, input.currency),
-        paymentFee: money(30, input.currency),
-        platformFee: money(20, input.currency),
+        gross: money(order.amount, order.currency),
+        tax: money(0, order.currency),
+        paymentFee: money(30, order.currency),
+        platformFee: money(20, order.currency),
       }),
     }),
   });
-  if (result.status !== 'paid') throw new Error(`order ${opened.id} was paid already`);
+  if (result.status !== 'paid') throw new Error(`order ${order.id} was paid already`);
   return result.order;
 }

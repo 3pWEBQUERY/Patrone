@@ -83,6 +83,7 @@ export {
 export {
   attachCheckoutSession,
   endOrder,
+  findBuyerOrder,
   findOrder,
   hasOrders,
   licenseKeyOf,
@@ -97,6 +98,7 @@ export {
   type OrderLocale,
   type OrderChange,
   type OrderPayment,
+  type OrderReader,
   type OrderRow,
   type Orders,
   type PaidOrder,

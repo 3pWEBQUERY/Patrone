@@ -316,6 +316,20 @@ export function viewerFor(signedIn: { readonly user: { readonly id: string } } |
 }
 
 /**
+ * The viewer of content (posts, files): a signed-in person as they are; a
+ * browser without a session that holds a purchase key as a guest with a
+ * purchase (F-55); anyone else as anonymous. Only content asks this way:
+ * a guest is never on a team, a follower or a reader of the library.
+ */
+export function contentViewerFor(
+  signedIn: { readonly user: { readonly id: string } } | null,
+  claimHash: string | null,
+): Viewer {
+  if (signedIn !== null || claimHash === null) return viewerFor(signedIn);
+  return { kind: 'guest', claimHash };
+}
+
+/**
  * Whether the page is gone for everyone but its team (A-4): the page or its
  * owner is locked. A locked owner has no session either (accounts).
  */

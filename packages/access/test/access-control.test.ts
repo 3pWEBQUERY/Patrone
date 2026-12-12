@@ -11,6 +11,7 @@ import { createTestDatabase, payTestOrder, type TestDatabase } from '@aera/db/te
 import { createHash, randomUUID } from 'node:crypto';
 import {
   createAccessControl,
+  contentViewerFor,
   viewerFor,
   type BatchResolvers,
   type MediaHolders,
@@ -697,6 +698,16 @@ describe('actsFor', () => {
   it('turns a session into the viewer of the check', () => {
     expect(viewerFor(null)).toEqual(ANONYMOUS);
     expect(viewerFor({ user: { id: world.fan } })).toEqual({ kind: 'user', userId: world.fan });
+  });
+
+  it('turns a session or a purchase key into the viewer of content (F-55)', () => {
+    const key = 'c'.repeat(64);
+    const signedIn = { user: { id: world.fan } };
+    expect(contentViewerFor(null, null)).toEqual(ANONYMOUS);
+    expect(contentViewerFor(null, key)).toEqual({ kind: 'guest', claimHash: key });
+    // A session wins: the person sees their own purchases, as themselves.
+    expect(contentViewerFor(signedIn, key)).toEqual({ kind: 'user', userId: world.fan });
+    expect(contentViewerFor(signedIn, null)).toEqual({ kind: 'user', userId: world.fan });
   });
 });
 

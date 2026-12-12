@@ -26,6 +26,7 @@ import { createChallenges } from './auth/challenges.js';
 import { createLimiter, type Limiter } from './auth/limiter.js';
 import { createOAuthClients, type OAuthClients } from './auth/oauth.js';
 import { createSecretBox } from './auth/secret-box.js';
+import { installPurchaseKeys } from './auth/purchase-key.js';
 import { installSessions } from './auth/session.js';
 import type { DataExportJobs } from './data-export-jobs.js';
 import type { EmailOutbox } from './email-outbox.js';
@@ -36,6 +37,7 @@ import type { PostMailJobs } from './post-mail-jobs.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
 import { adminRoutes } from './routes/admin.js';
 import { authRoutes } from './routes/auth.js';
+import { checkoutRoutes } from './routes/checkout.js';
 import { collectionRoutes } from './routes/collections.js';
 import { deletionRoutes } from './routes/deletion.js';
 import { healthRoutes } from './routes/health.js';
@@ -187,6 +189,7 @@ export async function buildApp({
   await app.register(helmet);
   await app.register(cookie);
   const sessions = installSessions(app, { config, db, now });
+  const purchaseKeys = installPurchaseKeys(app, config);
   installStaffCheck(app);
 
   await app.register(rateLimit, {
@@ -287,6 +290,7 @@ export async function buildApp({
   await app.register(launchRoutes, { config, db, now });
   await app.register(payoutRoutes, { config, db, provider, now });
   await app.register(stripeWebhookRoutes, { db, provider, jobs: paymentJobs });
+  await app.register(checkoutRoutes, { config, db, provider, purchaseKeys, limiter, now });
   await app.register(offerRoutes, { config, db, jobs: mediaJobs, now });
   await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
   await app.register(collectionRoutes, { config, db, now });

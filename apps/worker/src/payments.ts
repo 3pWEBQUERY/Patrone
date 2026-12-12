@@ -3,6 +3,7 @@ import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import {
   currentPayoutAccount,
+  endOrder,
   findTransfer,
   markTransferSent,
   payoutIntervalToApply,
@@ -65,6 +66,11 @@ export const SWEEP_EVERY_MS = 60 * 60_000;
 export const LOST_AFTER_MS = 60 * 60_000;
 /** After this many attempts an event is left for a person (three rounds of the sweep). */
 export const MAX_EVENT_ATTEMPTS = 24;
+/**
+ * An order without a checkout session this old was left behind: the API
+ * waits for the provider at most about two minutes (three tries of 30 s).
+ */
+export const STRANDED_AFTER_MS = 15 * 60_000;
 /** Events queued again per sweep at most. */
 export const SWEEP_LIMIT = 500;
 /** The daily reconciliation, at night in Zurich. */
@@ -440,6 +446,35 @@ export async function sweepEvents(deps: PaymentsDeps): Promise<{ requeued: numbe
   return { requeued: ids.length };
 }
 
+/**
+ * Ends orders the API left without a checkout session, so a licence key
+ * they hold is free again. The buyer never saw a payment form for them.
+ */
+export async function endStrandedOrders(deps: PaymentsDeps): Promise<{ ended: number }> {
+  const at = deps.now();
+  const stranded = await deps.db.payments.strandedOrders(
+    new Date(at.getTime() - STRANDED_AFTER_MS),
+    SWEEP_LIMIT,
+  );
+  let ended = 0;
+  for (const order of stranded) {
+    const tenant = deps.db.forCreator(order.creatorId);
+    const change = await endOrder(tenant, { orderId: order.id, status: 'failed', at });
+    if (change.status === 'changed') ended += 1;
+  }
+  if (ended > 0) deps.logger.warn({ ended }, 'orders without a checkout ended');
+  return { ended };
+}
+
+/** The hourly sweep: lost events, and orders left without a checkout. */
+export async function sweep(
+  deps: PaymentsDeps,
+): Promise<{ requeued: number; endedOrders: number }> {
+  const { requeued } = await sweepEvents(deps);
+  const { ended } = await endStrandedOrders(deps);
+  return { requeued, endedOrders: ended };
+}
+
 // ── Reconciliation ────────────────────────────────────────────────────
 
 export type Finding = Readonly<Record<string, string | number | null>> & {
@@ -723,7 +758,7 @@ export function paymentsProcessor(deps: PaymentsDeps): (job: Job) => Promise<unk
       case 'reconcile':
         return reconcile(deps);
       case 'sweep':
-        return sweepEvents(deps);
+        return sweep(deps);
     }
   };
 }

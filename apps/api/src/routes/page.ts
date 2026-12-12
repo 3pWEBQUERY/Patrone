@@ -26,6 +26,7 @@ import {
   type AreaChoices,
 } from '@aera/domain';
 import { viewerFor, type PreviewAs } from '@aera/access';
+import { contentViewerOf } from '../auth/purchase-key.js';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 import {
@@ -360,7 +361,8 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
     { tenant, team, loaded }: { tenant: TenantDb; team: boolean; loaded: LoadedPage },
     as: string | undefined,
   ): FanContext {
-    const viewer = viewerFor(request.viewer);
+    // A guest's browser sees what it bought with its purchase key (F-55).
+    const viewer = contentViewerOf(request);
     let preview: PreviewAs | null = null;
     // «Ansehen als» is the team's; a fan of a live page sees it as they are.
     if (as !== undefined && !team) throw notFound();
