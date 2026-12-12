@@ -3,6 +3,7 @@ import fc from 'fast-check';
 import {
   ANONYMOUS,
   decideAccess,
+  holdsPaidTier,
   isClaimHash,
   isEntitlementActive,
   type AccessFacts,
@@ -487,6 +488,102 @@ describe('decideAccess: properties', () => {
         }),
       ),
     ).toEqual({ allowed: false, reason: 'locked' });
+  });
+
+  it('shows a page that runs out to its team and holders of a paid tier only (F-13)', () => {
+    const closing = (rules: AccessRule[]): ProtectedResource => ({
+      ...post(rules),
+      membersOnly: [tierGold],
+    });
+    const member = grant({ sourceType: 'subscription' });
+    // Public parts are locked for everyone else, signed in or not.
+    for (const viewer of [ANONYMOUS, fan, guest]) {
+      expect(decideAccess(facts({ viewer, resource: closing([{ kind: 'public' }]) }))).toEqual({
+        allowed: false,
+        reason: 'locked',
+      });
+    }
+    // A member sees what their tier and the public rules open, nothing more.
+    expect(
+      decideAccess(facts({ resource: closing([{ kind: 'public' }]), entitlements: [member] })),
+    ).toEqual({ allowed: true, via: 'public' });
+    expect(
+      decideAccess(
+        facts({
+          resource: closing([{ kind: 'tiers', tierIds: [tierGold] }]),
+          entitlements: [member],
+        }),
+      ),
+    ).toEqual({ allowed: true, via: 'entitlement', entitlementId: 'ent-1' });
+    expect(
+      decideAccess(facts({ resource: closing([{ kind: 'purchase' }]), entitlements: [member] })),
+    ).toEqual({ allowed: false, reason: 'no_entitlement' });
+    // Bought or given a tier counts too; given for free, or a past membership, not.
+    for (const sourceType of ['order', 'gift'] as const) {
+      expect(
+        decideAccess(
+          facts({ resource: closing([{ kind: 'public' }]), entitlements: [grant({ sourceType })] }),
+        ).allowed,
+      ).toBe(true);
+    }
+    for (const entitlement of [
+      grant({ sourceType: 'manual' }),
+      grant({ sourceType: 'loyalty' }),
+      grant(),
+      grant({ sourceType: 'subscription', endsAt: earlier(1) }),
+      grant({ sourceType: 'subscription', revokedAt: earlier(1) }),
+      grant({ sourceType: 'subscription', resourceId: tierFollow }),
+      grant({ sourceType: 'subscription', creatorId: creatorB }),
+      grant({ sourceType: 'order', resourceType: 'post', resourceId: 'post-1' }),
+    ]) {
+      expect(
+        decideAccess(
+          facts({ resource: closing([{ kind: 'public' }]), entitlements: [entitlement] }),
+        ),
+      ).toEqual({ allowed: false, reason: 'locked' });
+    }
+    // A guest's browser counts with the membership begun with its key (F-64).
+    expect(
+      decideAccess(
+        facts({
+          viewer: guest,
+          resource: closing([{ kind: 'public' }]),
+          entitlements: [grant({ sourceType: 'subscription', claimHash: keyHash })],
+        }),
+      ).allowed,
+    ).toBe(true);
+    // The team sees it all; a lock of the moderation still goes first.
+    expect(
+      decideAccess(facts({ resource: closing([{ kind: 'purchase' }]), creatorRole: 'owner' })),
+    ).toEqual({ allowed: true, via: 'creator_team', role: 'owner' });
+    expect(
+      decideAccess(
+        facts({
+          resource: { ...closing([{ kind: 'public' }]), teamOnly: true },
+          entitlements: [member],
+        }),
+      ),
+    ).toEqual({ allowed: false, reason: 'locked' });
+  });
+
+  it('holdsPaidTier counts paid tiers in force of this creator only', () => {
+    const member = grant({ sourceType: 'subscription' });
+    expect(holdsPaidTier(fan, [member], creatorA, [tierGold], now)).toBe(true);
+    expect(holdsPaidTier(fan, [member], creatorA, [], now)).toBe(false);
+    expect(holdsPaidTier(fan, [member], creatorB, [tierGold], now)).toBe(false);
+    expect(holdsPaidTier(ANONYMOUS, [member], creatorA, [tierGold], now)).toBe(false);
+    expect(
+      holdsPaidTier({ kind: 'user', userId: 'fan-2' }, [member], creatorA, [tierGold], now),
+    ).toBe(false);
+    expect(
+      holdsPaidTier(
+        fan,
+        [grant({ sourceType: 'subscription', startsAt: later(1) })],
+        creatorA,
+        [tierGold],
+        now,
+      ),
+    ).toBe(false);
   });
 
   it('removing all entitlements never widens access', () => {

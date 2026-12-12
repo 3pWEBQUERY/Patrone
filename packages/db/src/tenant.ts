@@ -64,6 +64,8 @@ const SCOPE_FIELD = {
   Dispute: 'creatorId',
   ShareRecovery: 'creatorId',
   TransferOffset: 'creatorId',
+  PageClosure: 'creatorId',
+  PageClosureMember: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -120,6 +122,8 @@ export const TENANT_DELEGATES = [
   'dispute',
   'shareRecovery',
   'transferOffset',
+  'pageClosure',
+  'pageClosureMember',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -173,6 +177,8 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   Dispute: 'payment',
   ShareRecovery: 'payment',
   TransferOffset: 'transfer',
+  PageClosure: 'creator',
+  PageClosureMember: 'creator',
 };
 
 /**
@@ -412,6 +418,8 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     dispute: restrict(client.dispute),
     shareRecovery: restrict(client.shareRecovery),
     transferOffset: restrict(client.transferOffset),
+    pageClosure: restrict(client.pageClosure),
+    pageClosureMember: restrict(client.pageClosureMember),
   };
 }
 

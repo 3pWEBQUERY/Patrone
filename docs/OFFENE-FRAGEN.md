@@ -78,6 +78,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-66 | Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung | nichts (Vorschlag gebaut) | vor 29 | offen |
 | F-67 | Erstattungen und Rückbuchungen: wer erstattet, Teilbeträge, Gebühren, Zugang | nichts (Vorschlag gebaut, Gebühren einstellbar) | vor 29 | offen |
 | F-68 | Favicon und App-Symbol | nichts (ohne Symbol gebaut) | vor dem Livegang | offen |
+| F-69 | Auslaufen einer Seite: pausierte und unbezahlte Mitgliedschaften, Zurücknehmen | nichts (Vorschlag gebaut) | vor 29 | offen |
 
 ---
 
@@ -1135,4 +1136,23 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:** Die vier Balken der Wortmarke in Tinte (`--ink`) auf dem hellen Grund der Karten, als SVG für den Tab und als PNG in 180 und 512 px für Handys und das Web-App-Manifest. Ein eigenes Symbol, etwa von einer Gestalterin oder einem Gestalter, ersetzt es später ohne Codeänderung.
 - **Bis zur Antwort:** Kein Symbol. Der Tab zeigt das Standardsymbol des Browsers.
 - **Blockiert:** nichts. Gebraucht vor dem Livegang.
+- **Antwort:** offen
+
+### F-69 Auslaufen einer Seite: pausierte und unbezahlte Mitgliedschaften, Zurücknehmen
+- **Frage:** Wie gehen Mitgliedschaften aus, die beim Auslaufen der Seite (F-13) nicht einfach weiterlaufen: pausierte, unbezahlte, solche mit geplanter Pause oder geplantem Wechsel? Und was gilt während des Auslaufens und beim Zurücknehmen?
+- **Hintergrund:**
+  - F-13 legt fest, dass sich keine Mitgliedschaft mehr verlängert und nur Mitglieder die Seite sehen. Wie die Sonderfälle ausgehen, sagt F-13 nicht.
+  - Eine pausierte Mitgliedschaft hat keine bezahlte Zeit, die auslaufen könnte. Eine unbezahlte steht in der Zahlungsrettung (Abschnitt 21); gelingt die Zahlung, wäre das eine Verlängerung.
+  - Kündigt ein Fan selbst, gilt schon heute: pausiert oder unbezahlt endet sofort, sonst zum Ende der bezahlten Periode (F-62, Punkt 4).
+  - Stripe kennt nur ein festes Ende. Eine geplante Pause oder ein geplanter Wechsel liesse sich nicht mit dem Ende verbinden.
+- **Vorschlag:**
+  1. **Wie beim Kündigen durch den Fan:** Pausierte und unbezahlte Mitgliedschaften enden beim Start des Auslaufens sofort, ohne weitere Belastung. Alle übrigen enden zum Ende der bezahlten Periode. Eine geplante Pause oder ein geplanter Wechsel fällt weg.
+  2. **Termin der Nachricht:** spätestens beim frühesten Ende einer bezahlten Periode (so in F-13 ergänzt). Laufen nur pausierte oder unbezahlte Mitgliedschaften, geht die Nachricht sofort hinaus.
+  3. **Wer die Nachricht bekommt:** jedes Mitglied, dessen Mitgliedschaft beim Start lief, auch wer schon selbst gekündigt hatte. Wer während des Auslaufens noch hinzukommt (ein Checkout, der vorher begann), bekommt sie ebenfalls.
+  4. **Während des Auslaufens** sind Pause, Stufenwechsel und «Mitgliedschaft fortsetzen» für Mitglieder gesperrt; Kündigen bleibt möglich. Wer die Seite sieht: das Team und wer eine bezahlte Stufe mit gültigem Zugang hat (aus Mitgliedschaft, Kauf oder Geschenk), wie bei der Prüfung «hat zahlende Mitglieder».
+  5. **Zurücknehmen** setzt nur die Mitgliedschaften fort, die das Auslaufen gekündigt hat und die noch laufen. Beendete (pausierte, unbezahlte) bleiben beendet; eine weggefallene Pause oder ein Wechsel kommt nicht zurück. Wer selbst gekündigt hatte, bleibt gekündigt. War die Nachricht schon hinaus, bekommen alle noch laufenden Mitglieder eine kurze Nachricht, dass die Seite online bleibt.
+  6. **Absichern:** Starten und Zurücknehmen brauchen den zweiten Faktor, wie das Veröffentlichen.
+  7. **Ende:** Geht die Seite von selbst offline, bekommt der Creator keine E-Mail; «Mein Bereich» und das Studio zeigen den Stand. Die Nachricht lässt sich nach dem Start nicht mehr ändern; dafür das Offline-Nehmen zurücknehmen und neu starten.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut.
+- **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
 - **Antwort:** offen

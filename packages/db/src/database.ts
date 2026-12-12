@@ -21,6 +21,7 @@ import { createMemberships, type Memberships } from './subscriptions.js';
 import { createRecoveries, type Recoveries } from './recoveries.js';
 import { createReversals, type Reversals } from './reversals.js';
 import { createDiscovery, type Discovery } from './discovery.js';
+import { createClosures, type Closures } from './closures.js';
 
 /**
  * Why platform code needs to read or write across creators. Every use is
@@ -95,6 +96,8 @@ export interface Database {
   readonly reversals: Reversals;
   /** The discovery feed, the watch list and what the feed learns with consent (F-29). */
   readonly discovery: Discovery;
+  /** Pages that run out while memberships end (section 20a, F-13): start, withdraw, complete. */
+  readonly closures: Closures;
   /**
    * Writes one entry to the audit log, such as an export of members by the
    * creator's team (ST-6); before the work, so that failed attempts count.
@@ -145,6 +148,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     recoveries: createRecoveries(client),
     reversals: createReversals(client),
     discovery: createDiscovery(client),
+    closures: createClosures(client),
     audit: (entry) => writeAudit(client, entry),
 
     async withPlatformAccess(access, work) {

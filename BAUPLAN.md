@@ -38,7 +38,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 18 | Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung | **10** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Weg nach einer Ablehnung offen (F-53) |
 | 19 | Checkout und Einmalkäufe | 2 (Teil) | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 20 | Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung | **2, 3, 6** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
-| 20a | Seite auslaufen lassen: offline nehmen mit laufenden Mitgliedschaften (F-13) | – | offen |
+| 20a | Seite auslaufen lassen: offline nehmen mit laufenden Mitgliedschaften (F-13) | – | in Arbeit |
 | 21 | Zahlungsrettung | **5** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 22 | Erstattungen und Rückbuchungen | **9** | in Arbeit |
 | 23 | Einnahmen, Auswertungen, Export | **8, 14** | offen |
@@ -964,7 +964,24 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - E-Mails in de-CH und en.
 - **Tests:** Zugriff während des Auslaufens (Mitglied, früheres Mitglied, Gast, Team); kein Abo verlängert sich; Nachricht genau einmal und zum Termin; Seite geht nach dem letzten Ende offline; Zurücknehmen; Mandantenmatrix; E2E; Fotos; axe.
 - **Hängt ab von:** 11, 20.
-- **Stand:** offen
+- **Plan (12.12.2026):**
+  - **Neue Frage:** F-69 (pausierte und unbezahlte Mitgliedschaften, Sperren während des Auslaufens, Zurücknehmen). Ihr Vorschlag wird gebaut.
+  - **Was die Vorlage zeigt:** nur «Seite offline nehmen» in «Mein Bereich», ohne Dialog. Dialog, Stand und Hinweise für Mitglieder folgen den Bauteilen und dem Wortlaut der Vorlage (Dialoge, Hinweisbänder, Kartenköpfe).
+  - **Teil 1, Regeln und Daten:**
+    - `domain` (`creator/closure.ts`): Stand der Seite (Entwurf, online, läuft aus), Prüfung der Nachricht (eigener Text getrimmt, nicht leer, höchstens 2000 Zeichen), letzter Termin (frühestes Ende einer bezahlten Periode, sonst sofort), Prüfung des Termins.
+    - `domain` (Zugriff): Eine Ressource einer auslaufenden Seite ist «nur für Mitglieder»: Team und wer eine bezahlte Stufe mit gültigem Zugang hat. Dazu kennt die Berechtigung ihre Quelle.
+    - Migration: Tabelle `page_closures` (Creator, wer und wann, Art und Text der Nachricht, Termin, versendet, zurückgenommen von wem und wann, abgeschlossen), höchstens eine offene je Creator, Felder nach dem Start unveränderlich. Tabelle `page_closure_members` je Mitgliedschaft: wann aufgenommen, ob das Auslaufen sie gekündigt hat, ob sie fortgesetzt wurde, welche Nachricht verschickt ist. Beide im Mandantenfilter.
+    - db-Modul `closures.ts`: starten (mit Audit), offene Schliessung lesen, laufende Mitgliedschaften aufnehmen, kündigen vormerken, Nachricht vormerken (je Mitglied genau einmal), zurücknehmen, abschliessen (Seite offline und Schliessung abgeschlossen in einer Transaktion), Schliessungen mit offener Arbeit für den Worker.
+  - **Teil 2, Zugriff, Sperren, Worker, E-Mails:**
+    - `@aera/access`: `pageAccess` und alle Prüfungen auf Ressourcen kennen «läuft aus»; die Sperre «für alle ausser dem Team» (A-4) geht weiter vor.
+    - Feed, Suche nach Seiten, Sitemap und Link-Seite zeigen auslaufende Seiten nicht; Suchmaschinen bekommen `noindex`.
+    - Kaufen, Beitreten und Trinkgeld antworten mit 409 `page_closing`; Pause, Wechsel und «Mitgliedschaft fortsetzen» ebenso.
+    - Worker, Warteschlange `payments`: Auftrag je Schliessung (beim Start, zum Termin, beim Zurücknehmen) und ein Lauf alle 15 Minuten. Er nimmt laufende Mitgliedschaften auf, kündigt sie wie `cancelTiming` (Schlüssel je Schliessung und Mitgliedschaft), verschickt fällige Nachrichten genau einmal, setzt beim Zurücknehmen fort und nimmt die Seite offline, sobald niemand mehr zahlt. Eine Sperre je Schliessung und je Mitgliedschaft (dieselbe wie bei den Aktionen der Fans) hält Läufe und Aktionen auseinander.
+    - E-Mails de-CH und en: «Seite wird offline genommen» (Vorschlag oder eigener Text, dazu Ende der Mitgliedschaft) und «Seite bleibt online».
+  - **Teil 3, API:** `GET`, `POST` (zweiter Faktor) und `DELETE` (zweiter Faktor) auf `/v1/creators/:creatorId/page/closure`, Vorschau der vorgeschlagenen Nachricht mit letztem Termin, Stand in Launch-Ansicht, Studio, Fan-Ansicht und «Mitgliedschaften»; Mandantenmatrix.
+  - **Teil 4, Web:** Dialog «Seite offline nehmen» mit Nachricht (Vorschlag oder eigener Text), Termin und Bestätigung; Stand und «Offline-Nehmen zurücknehmen» in «Mein Bereich» und im Studio; Hinweis für Mitglieder auf der Seite und unter «Mitgliedschaften»; E2E mit dem Stripe-Ersatz, Fotos 390 und 1440 px, axe, Bericht.
+- **Stand:** in Arbeit (Teil 2)
+  - Teil 1 fertig (12.12.2026): `domain` (`creator/closure.ts`, `membersOnly` und `holdsPaidTier` in der Zugriffsentscheidung), Migration `20261212220000_auslaufen` mit `page_closures` und `page_closure_members` samt Wächtern (AE025), db-Modul `closures.ts` mit Mandantenfilter. Tests: domain 470/470, db 465/465 (davon 13 neu für das Auslaufen), access 65/65. Abdeckung `closures.ts`: 89,7 % Zeilen, 85,1 % Zweige; nicht abgedeckt sind das Weiterwerfen unerwarteter Fehler und der Fall, dass zwei Starts trotz Seitensperre gleichzeitig einfügen.
 
 ### 21. Zahlungsrettung
 - **PRD:** B-1.

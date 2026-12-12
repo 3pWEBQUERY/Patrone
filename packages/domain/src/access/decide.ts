@@ -13,6 +13,13 @@ export type ResourceType = (typeof RESOURCE_TYPES)[number];
 export const ENTITLEMENT_SOURCES = ['subscription', 'order', 'gift', 'loyalty', 'manual'] as const;
 export type EntitlementSource = (typeof ENTITLEMENT_SOURCES)[number];
 
+/** Entitlements someone paid money for; loyalty and manual ones are given. */
+export const PAID_SOURCES = [
+  'subscription',
+  'order',
+  'gift',
+] as const satisfies readonly EntitlementSource[];
+
 /** Roles inside a creator's team. Stage 1 has only the owner. */
 export const CREATOR_ROLES = ['owner'] as const;
 export type CreatorRole = (typeof CREATOR_ROLES)[number];
@@ -54,6 +61,12 @@ export interface ProtectedResource {
    * creator's team sees it; for everyone else it is locked.
    */
   readonly teamOnly?: boolean;
+  /**
+   * The page runs out (F-13, F-69): besides its team, only whoever holds one
+   * of these paid tiers, paid for by a membership, a purchase or a gift,
+   * sees it. Everyone else finds it locked, public parts included.
+   */
+  readonly membersOnly?: readonly string[];
 }
 
 export interface EntitlementFact {
@@ -65,6 +78,8 @@ export interface EntitlementFact {
   readonly startsAt: Date;
   readonly endsAt: Date | null;
   readonly revokedAt: Date | null;
+  /** What created it; needed where only paid entitlements count ({@link holdsPaidTier}). */
+  readonly sourceType?: EntitlementSource;
   /**
    * For a guest's browser (F-55, F-64): the purchase key hash of the order
    * or membership that created the entitlement. Only entitlements with the
@@ -146,6 +161,42 @@ function heldBy(viewer: Viewer, entitlement: EntitlementFact): boolean {
   }
 }
 
+/** The viewer's entitlements at this creator that count now. */
+function usableOf(
+  viewer: Viewer,
+  entitlements: readonly EntitlementFact[],
+  creatorId: string,
+  now: Date,
+): EntitlementFact[] {
+  return entitlements.filter(
+    (entitlement) =>
+      heldBy(viewer, entitlement) &&
+      entitlement.creatorId === creatorId &&
+      isEntitlementActive(entitlement, now),
+  );
+}
+
+/**
+ * Whether the viewer holds one of these paid tiers of the creator now,
+ * paid for by a membership, a purchase or a gift: a member of a page that
+ * runs out (F-13). An entitlement without its source does not count.
+ */
+export function holdsPaidTier(
+  viewer: Viewer,
+  entitlements: readonly EntitlementFact[],
+  creatorId: string,
+  tierIds: readonly string[],
+  now: Date,
+): boolean {
+  return usableOf(viewer, entitlements, creatorId, now).some(
+    (entitlement) =>
+      entitlement.resourceType === 'tier' &&
+      tierIds.includes(entitlement.resourceId) &&
+      entitlement.sourceType !== undefined &&
+      (PAID_SOURCES as readonly EntitlementSource[]).includes(entitlement.sourceType),
+  );
+}
+
 export function decideAccess(facts: AccessFacts): AccessDecision {
   const { viewer, resource, now } = facts;
   // Only a signed-in person acts for a creator.
@@ -153,6 +204,13 @@ export function decideAccess(facts: AccessFacts): AccessDecision {
 
   if (resource.locked === true) return { allowed: false, reason: 'locked' };
   if (resource.teamOnly === true && role !== 'owner') {
+    return { allowed: false, reason: 'locked' };
+  }
+  if (
+    resource.membersOnly !== undefined &&
+    role !== 'owner' &&
+    !holdsPaidTier(viewer, facts.entitlements, resource.creatorId, resource.membersOnly, now)
+  ) {
     return { allowed: false, reason: 'locked' };
   }
   if (resource.rules.some((rule) => rule.kind === 'public')) {
@@ -165,13 +223,7 @@ export function decideAccess(facts: AccessFacts): AccessDecision {
     return { allowed: true, via: 'creator_team', role };
   }
 
-  const usable = facts.entitlements
-    .filter(
-      (entitlement) =>
-        heldBy(viewer, entitlement) &&
-        entitlement.creatorId === resource.creatorId &&
-        isEntitlementActive(entitlement, now),
-    )
+  const usable = usableOf(viewer, facts.entitlements, resource.creatorId, now)
     // Deterministic choice when several entitlements match.
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.id.localeCompare(b.id));
 
