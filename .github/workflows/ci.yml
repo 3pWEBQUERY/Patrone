@@ -20,7 +20,7 @@ jobs:
   checks:
     name: Lint, types, tests
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -102,13 +102,54 @@ jobs:
           echo "GET /bauteile -> $status"
           test "$status" = "404"
 
+      - name: Stop services
+        if: always()
+        run: docker compose down --volumes
+
+  # One job per browser engine, side by side: together they took longer
+  # than one job may run. The web, API and worker run from source (see
+  # apps/web/playwright.config.ts), so no build is needed here.
+  e2e:
+    name: End-to-end (${{ matrix.browser }}, 390 and 1440 px)
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Create local environment with random secrets
+        run: node tools/create-local-env.mjs
+
+      - name: Start Postgres, Redis, storage, virus scan and mail
+        run: docker compose up -d --wait
+
+      - name: Create the bucket and allow uploads from the web origin
+        run: pnpm --filter @aera/storage bucket:setup
+
+      - name: Apply database migrations
+        run: pnpm --filter @aera/db migrate:deploy
+
       # The install usually takes under a minute; once it hung for the whole
       # job. A stalled attempt is cut off and tried again.
-      - name: Install browsers for Playwright
+      - name: Install the browser for Playwright
         working-directory: apps/web
         run: |
           for attempt in 1 2 3; do
-            if timeout 300 pnpm exec playwright install --with-deps chromium firefox webkit; then
+            if timeout 300 pnpm exec playwright install --with-deps ${{ matrix.browser }}; then
               exit 0
             fi
             echo "Browser install attempt $attempt failed or stalled."
@@ -119,14 +160,18 @@ jobs:
       - name: Resolve the platform domain locally
         run: echo '127.0.0.1 aera.localhost' | sudo tee -a /etc/hosts
 
-      - name: End-to-end tests (Chromium, Firefox, WebKit at 390 and 1440 px)
-        run: pnpm test:e2e
+      - name: End-to-end tests
+        working-directory: apps/web
+        run: >-
+          pnpm exec playwright test
+          --project=${{ matrix.browser }}-1440
+          --project=${{ matrix.browser }}-390
 
       - name: Keep the Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.browser }}
           path: apps/web/playwright-report
           retention-days: 7
 
