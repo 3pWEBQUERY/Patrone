@@ -1479,7 +1479,17 @@
       "sinceUntil": "Since {since}, ends on {until}",
       "posts": "Bought posts",
       "products": "Bought products",
-      "bought": "Bought on {date}"
+      "bought": "Bought on {date}",
+      "files": "Files",
+      "ordersTitle": "Purchases",
+      "ordersSub": "What you paid for, with receipt and licence key.",
+      "orderTip": "Tip",
+      "orderGone": "No longer available",
+      "orderPaid": "{page} · paid on {date}",
+      "receipt": "Download receipt",
+      "receiptPending": "The receipt is being created.",
+      "licenseKey": "Licence key",
+      "moreOrders": "Load more purchases"
     },
     "data": {
       "pageTitle": "Data",

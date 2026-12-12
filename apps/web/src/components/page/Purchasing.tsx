@@ -19,6 +19,7 @@ import {
 } from 'react';
 import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
+import { CopyKey } from './CopyKey';
 import { fileSizeText, priceText } from './offers';
 import { browserSocket, followOrder } from './order-follow';
 import {
@@ -799,30 +800,10 @@ function BoughtFiles({ creatorId, files }: { creatorId: string; files: readonly 
 function LicenseKey({ value }: { value: string }) {
   const t = useTranslations('checkout');
   const headingId = useId();
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2_000);
-    } catch {
-      // Without the clipboard the key stays on screen, to select by hand.
-    }
-  }
-
   return (
     <section className={styles.purchaseBlock} aria-labelledby={headingId}>
       <h3 id={headingId}>{t('dialog.licenseKey')}</h3>
-      <p className={styles.purchaseKey}>
-        <code>{value}</code>
-        <Button variant="line" size="small" icon="copy" onClick={() => void copy()}>
-          {t('dialog.copyKey')}
-        </Button>
-        <span className={styles.purchaseCopied} role="status">
-          {copied ? t('dialog.copied') : ''}
-        </span>
-      </p>
+      <CopyKey value={value} className={styles.purchaseKey} />
     </section>
   );
 }

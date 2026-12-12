@@ -1,16 +1,27 @@
 'use client';
 
 import { initialsOf } from '@aera/domain';
-import { Card, EmptyState } from '@aera/ui';
+import { Button, ButtonLink, Card, EmptyState, Icon } from '@aera/ui';
 import { useLocale, useTranslations } from 'next-intl';
+import { useId, useState, type ReactNode } from 'react';
+import { callApi } from '../../auth/api';
+import { useGeneralError } from '../onboarding/steps/common';
+import { CopyKey } from '../page/CopyKey';
 import { avatarSource, sectionAnchor } from '../page/model';
+import { fileSizeText, priceText } from '../page/offers';
 import { useDay } from '../page/PostCards';
+import { fileDownloadPath, receiptPath } from '../page/purchase';
 import {
   clockText,
+  ordersPath,
   percentOf,
   postLink,
+  withMoreOrders,
+  type BoughtFileView,
+  type BoughtOrderView,
   type LibraryCreatorView,
   type LibraryView,
+  type OrdersView,
   type PurchaseView,
   type ResumeView,
 } from './model';
@@ -18,19 +29,23 @@ import styles from './Library.module.css';
 
 export interface LibraryProps {
   readonly view: LibraryView;
+  /** The first page of purchases, newest first. */
+  readonly orders: OrdersView;
   /** The link to each creator's page, by creator id. */
   readonly pageUrls: Readonly<Record<string, string>>;
 }
 
 /**
  * The library (PRD F-4; F-50): what the person holds now, creator by
- * creator, and the audio and video they can pick up again. What a link
- * leads to is the creator's page; it decides there again what may be seen.
+ * creator, the audio and video they can pick up again, and what they paid
+ * for with receipts and licence keys (E-2). What a link leads to is the
+ * creator's page; it decides there again what may be seen. Files download
+ * through the same access check.
  */
-export function Library({ view, pageUrls }: LibraryProps) {
+export function Library({ view, orders, pageUrls }: LibraryProps) {
   const t = useTranslations('fanArea.library');
   const urlOf = (creatorId: string) => pageUrls[creatorId] ?? null;
-  if (view.creators.length === 0 && view.resume.length === 0) {
+  if (view.creators.length === 0 && view.resume.length === 0 && orders.orders.length === 0) {
     return (
       <div className={styles.cards}>
         <EmptyState title={t('emptyTitle')}>{t('emptyText')}</EmptyState>
@@ -51,6 +66,7 @@ export function Library({ view, pageUrls }: LibraryProps) {
       {view.creators.map((creator) => (
         <CreatorCard key={creator.creatorId} creator={creator} pageUrl={urlOf(creator.creatorId)} />
       ))}
+      {orders.orders.length > 0 && <Orders initial={orders} />}
     </div>
   );
 }
@@ -146,19 +162,23 @@ function CreatorCard({
         title={t('products')}
         items={creator.products}
         href={() => (pageUrl === null ? null : `${pageUrl}#${sectionAnchor('shop')}`)}
+        more={(product) => <Files creatorId={creator.creatorId} files={product.files} />}
       />
     </section>
   );
 }
 
-function Purchases({
+function Purchases<T extends PurchaseView>({
   title,
   items,
   href,
+  more,
 }: {
   title: string;
-  items: readonly PurchaseView[];
-  href: (item: PurchaseView) => string | null;
+  items: readonly T[];
+  href: (item: T) => string | null;
+  /** What comes with a purchase, e.g. a product's files. */
+  more?: (item: T) => ReactNode;
 }) {
   const t = useTranslations('fanArea.library');
   const day = useDay();
@@ -173,10 +193,131 @@ function Purchases({
             <li key={item.id}>
               {link === null ? <b>{item.title}</b> : <a href={link}>{item.title}</a>}
               <small>{t('bought', { date: day(item.since) })}</small>
+              {more?.(item)}
             </li>
           );
         })}
       </ul>
     </div>
+  );
+}
+
+/** A bought product's files, each downloaded through the access check. */
+function Files({ creatorId, files }: { creatorId: string; files: readonly BoughtFileView[] }) {
+  const t = useTranslations('checkout.dialog');
+  const library = useTranslations('fanArea.library');
+  const locale = useLocale();
+  if (files.length === 0) return null;
+  return (
+    <ul className={styles.files} aria-label={library('files')}>
+      {files.map((file) => (
+        <li key={file.mediaId}>
+          <Icon name="file" />
+          <span>
+            {file.fileName}, {fileSizeText(file.byteSize, locale)}
+          </span>
+          <ButtonLink
+            variant="line"
+            size="small"
+            href={fileDownloadPath(creatorId, file.mediaId)}
+            aria-label={t('downloadLabel', { file: file.fileName })}
+          >
+            {t('download')}
+          </ButtonLink>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** «Käufe»: every paid order, newest first, with its receipt and licence key. */
+function Orders({ initial }: { initial: OrdersView }) {
+  const t = useTranslations('fanArea.library');
+  const general = useGeneralError();
+  const [orders, setOrders] = useState(initial.orders);
+  const [next, setNext] = useState(initial.next);
+  const [loading, setLoading] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function more() {
+    if (next === null || loading) return;
+    setLoading(true);
+    setProblem(null);
+    const result = await callApi<OrdersView>(ordersPath(next));
+    setLoading(false);
+    if (!result.ok) {
+      setProblem(general(result.code));
+      return;
+    }
+    setOrders((current) => withMoreOrders(current, result.data.orders));
+    setNext(result.data.next);
+  }
+
+  return (
+    <Card title={t('ordersTitle')} sub={t('ordersSub')} className={styles.ordersCard}>
+      <ul className={styles.orders}>
+        {orders.map((order) => (
+          <OrderRow key={order.id} order={order} />
+        ))}
+      </ul>
+      {next !== null && (
+        <div className={styles.more}>
+          <Button
+            variant="line"
+            size="small"
+            disabled={loading}
+            aria-busy={loading || undefined}
+            onClick={() => void more()}
+          >
+            {t('moreOrders')}
+          </Button>
+        </div>
+      )}
+      {problem !== null && (
+        <p className={styles.problem} role="alert">
+          {problem}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function OrderRow({ order }: { order: BoughtOrderView }) {
+  const t = useTranslations('fanArea.library');
+  const day = useDay();
+  const locale = useLocale();
+  const titleId = useId();
+  let title: string;
+  if (order.kind === 'tip') title = t('orderTip');
+  else title = order.title ?? t('orderGone');
+  return (
+    <li className={styles.order}>
+      <div className={styles.orderText}>
+        <b id={titleId}>{title}</b>
+        <small>{t('orderPaid', { page: order.pageName, date: day(order.paidAt) })}</small>
+      </div>
+      <span className={styles.orderAmount}>
+        {priceText({ amount: order.amount, currency: order.currency }, locale)}
+      </span>
+      <div className={styles.orderMore}>
+        {order.receiptNumber === null ? (
+          <small>{t('receiptPending')}</small>
+        ) : (
+          <span className={styles.receipt}>
+            <a href={receiptPath(order.creatorId, order.id)} aria-describedby={titleId}>
+              <Icon name="file" />
+              {t('receipt')}
+            </a>
+            <small>{order.receiptNumber}</small>
+          </span>
+        )}
+        {order.licenseKey !== null && (
+          <div className={styles.orderKey}>
+            <small>{t('licenseKey')}</small>
+            <CopyKey value={order.licenseKey} />
+          </div>
+        )}
+      </div>
+    </li>
   );
 }

@@ -23,6 +23,18 @@ export interface PurchaseView {
   readonly since: string;
 }
 
+/** A file of a bought product, for …/media/:mediaId/files/original; checked files only. */
+export interface BoughtFileView {
+  readonly mediaId: string;
+  readonly fileName: string;
+  readonly byteSize: number;
+}
+
+/** A bought product with the files its buyer downloads (E-2). */
+export interface ProductPurchaseView extends PurchaseView {
+  readonly files: readonly BoughtFileView[];
+}
+
 export interface LibraryCreatorView {
   readonly creatorId: string;
   readonly pageName: string;
@@ -31,7 +43,7 @@ export interface LibraryCreatorView {
   readonly avatar: { readonly id: string } | null;
   readonly memberships: readonly MembershipView[];
   readonly posts: readonly PurchaseView[];
-  readonly products: readonly PurchaseView[];
+  readonly products: readonly ProductPurchaseView[];
 }
 
 export interface ResumeView {
@@ -54,6 +66,44 @@ export interface ResumeView {
 export interface LibraryView {
   readonly creators: readonly LibraryCreatorView[];
   readonly resume: readonly ResumeView[];
+}
+
+/** One paid order of the signed-in person (GET /v1/me/orders). */
+export interface BoughtOrderView {
+  readonly id: string;
+  readonly creatorId: string;
+  readonly pageName: string;
+  readonly kind: 'post' | 'product' | 'tip';
+  /** Null for a tip, or where the buyer may no longer see what they bought. */
+  readonly title: string | null;
+  readonly amount: number;
+  readonly currency: string;
+  readonly paidAt: string;
+  /** Set once the receipt is numbered; until then there is none to download. */
+  readonly receiptNumber: string | null;
+  readonly licenseKey: string | null;
+}
+
+/** GET /v1/me/orders: the newest first, page by page. */
+export interface OrdersView {
+  readonly orders: readonly BoughtOrderView[];
+  /** Pass as `cursor` for the next purchases; null at the end. */
+  readonly next: string | null;
+}
+
+export const ORDERS_API = '/v1/me/orders';
+
+export function ordersPath(cursor: string | null): string {
+  return cursor === null ? ORDERS_API : `${ORDERS_API}?cursor=${encodeURIComponent(cursor)}`;
+}
+
+/** The next page of purchases after the ones shown; one shown twice stays once. */
+export function withMoreOrders(
+  shown: readonly BoughtOrderView[],
+  more: readonly BoughtOrderView[],
+): readonly BoughtOrderView[] {
+  const known = new Set(shown.map((order) => order.id));
+  return [...shown, ...more.filter((order) => !known.has(order.id))];
 }
 
 /** GET …/media/:mediaId/position. */

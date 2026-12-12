@@ -1479,7 +1479,17 @@
       "sinceUntil": "Seit {since}, endet am {until}",
       "posts": "Gekaufte Beiträge",
       "products": "Gekaufte Produkte",
-      "bought": "Gekauft am {date}"
+      "bought": "Gekauft am {date}",
+      "files": "Dateien",
+      "ordersTitle": "Käufe",
+      "ordersSub": "Was du bezahlt hast, mit Beleg und Lizenzschlüssel.",
+      "orderTip": "Trinkgeld",
+      "orderGone": "Nicht mehr verfügbar",
+      "orderPaid": "{page} · bezahlt am {date}",
+      "receipt": "Beleg herunterladen",
+      "receiptPending": "Der Beleg wird gerade erstellt.",
+      "licenseKey": "Lizenzschlüssel",
+      "moreOrders": "Weitere Käufe laden"
     },
     "data": {
       "pageTitle": "Daten",

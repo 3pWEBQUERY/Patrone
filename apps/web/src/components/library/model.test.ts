@@ -3,11 +3,14 @@ import {
   clockText,
   downloadPath,
   linkedPostId,
+  ordersPath,
   pendingExport,
   percentOf,
   positionPath,
   postLink,
   spotOf,
+  withMoreOrders,
+  type BoughtOrderView,
   type ExportView,
 } from './model';
 
@@ -71,5 +74,35 @@ describe('fan area model', () => {
     expect(linkedPostId('#sec-shop')).toBeNull();
     expect(linkedPostId('#beitrag-')).toBeNull();
     expect(linkedPostId('#beitrag-a<b')).toBeNull();
+  });
+});
+
+describe('purchases in the library', () => {
+  const order = (id: string): BoughtOrderView => ({
+    id,
+    creatorId: 'c1',
+    pageName: 'Mara',
+    kind: 'tip',
+    title: null,
+    amount: 500,
+    currency: 'CHF',
+    paidAt: '2026-12-11T10:00:00.000Z',
+    receiptNumber: null,
+    licenseKey: null,
+  });
+
+  it('asks for the purchases page by page', () => {
+    expect(ordersPath(null)).toBe('/v1/me/orders');
+    expect(ordersPath('a+b/c')).toBe('/v1/me/orders?cursor=a%2Bb%2Fc');
+  });
+
+  it('adds the next page after the purchases shown, each once', () => {
+    const shown = [order('o1'), order('o2')];
+    expect(withMoreOrders(shown, [order('o2'), order('o3')]).map((entry) => entry.id)).toEqual([
+      'o1',
+      'o2',
+      'o3',
+    ]);
+    expect(withMoreOrders([], [])).toEqual([]);
   });
 });

@@ -2,7 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { loadPlatformConfig } from '@aera/config';
 import type { DeletionView } from '../components/account/deletion';
-import type { ExportsView, LibraryView } from '../components/library/model';
+import type { ExportsView, LibraryView, OrdersView } from '../components/library/model';
 import type { NotificationChoicesView } from '../components/notifications/model';
 import type { OnboardingState } from '../components/onboarding/model';
 import type { PageEditorView, PublicPageView } from '../components/page/model';
@@ -58,6 +58,11 @@ export function getNotificationChoices(): Promise<NotificationChoicesView> {
 /** What the signed-in person holds and can resume (GET /v1/me/library). */
 export function getLibrary(): Promise<LibraryView> {
   return fromApi<LibraryView>('/v1/me/library');
+}
+
+/** The first page of what the signed-in person paid for (GET /v1/me/orders). */
+export function getOrders(): Promise<OrdersView> {
+  return fromApi<OrdersView>('/v1/me/orders');
 }
 
 /** The exports of the signed-in person's data (GET /v1/me/exports). */

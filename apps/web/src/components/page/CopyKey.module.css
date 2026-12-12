@@ -1,0 +1,20 @@
+/* A licence key to copy or select by hand (purchase dialog, library). */
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.key code {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--paper-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.copied {
+  font-size: 14px;
+  color: var(--muted);
+}

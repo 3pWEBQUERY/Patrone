@@ -188,3 +188,128 @@
     padding-left: 56px;
   }
 }
+
+/* A bought product's files */
+.files {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 2px;
+}
+
+.group .files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 0;
+  border-top: 0;
+  font-size: 14px;
+  color: var(--body-2);
+}
+
+.files li > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.files li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* «Käufe» */
+.ordersCard {
+  margin-top: 14px;
+}
+
+.orders {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.order:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.orderText {
+  display: grid;
+  min-width: 0;
+}
+
+.orderText b {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.orderText small,
+.orderMore small {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.orderAmount {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.orderMore {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 8px;
+}
+
+.receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.receipt a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.receipt svg {
+  width: 16px;
+  height: 16px;
+}
+
+.orderKey {
+  display: grid;
+  gap: 4px;
+}
+
+.more {
+  margin-top: 14px;
+}
+
+.problem {
+  margin-top: 10px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--bad);
+}
