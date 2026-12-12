@@ -1154,7 +1154,19 @@
       "links": "Anbindungen",
       "linksText": "Twitch, YouTube und Kick verknüpfen.",
       "api": "API und Webhooks",
-      "apiText": "Für eigene Werkzeuge und Automationen."
+      "apiText": "Für eigene Werkzeuge und Automationen.",
+      "discover": "Entdecken",
+      "discoverSub": "Wie deine Seite auf der Startseite und unter «Entdecken» erscheint.",
+      "discoverListed": "Im Entdecken-Feed zeigen",
+      "discoverListedText": "Sobald deine Seite veröffentlicht ist, erscheint sie automatisch. Seiten von Creatorn unter 18 erscheinen nicht.",
+      "discoverOn": "Deine Seite erscheint im Entdecken-Feed.",
+      "discoverOff": "Deine Seite ist aus dem Entdecken-Feed ausgetragen.",
+      "city": "Ort",
+      "cityHint": "Freiwillig. Steht auf deiner Karte im Feed, zum Beispiel «Zürich».",
+      "cityTooLong": "Der Ort ist zu lang. Höchstens {max} Zeichen.",
+      "saveCity": "Ort speichern",
+      "citySaved": "Ort gespeichert.",
+      "cityRemoved": "Ort entfernt."
     }
   },
   "email": {
@@ -1801,6 +1813,17 @@
       "titleSecond": "ist gelöscht.",
       "lede": "Deine E-Mail-Adresse, deine Anmeldung und deine Einstellungen sind gelöscht. Inhalte deiner Seite werden aus dem Papierkorb endgültig entfernt.",
       "again": "Mit derselben Adresse kannst du jederzeit ein neues, leeres Konto eröffnen."
+    },
+    "recommendation": {
+      "title": "Persönliche Empfehlung",
+      "sub": "Aera darf messen, wie du durch die Einrichtung kommst, und dir im Entdecken-Feed passende Creator empfehlen. Dafür zählen angesehene Profile und Kategorien, deine Merkliste und deine Mitgliedschaften, nie Nachrichten oder Beträge.",
+      "switch": "Persönliche Empfehlung",
+      "switchText": "Freiwillig und pseudonym, nur auf unseren eigenen Servern. Ohne sie siehst du zuerst die Creator, die zuletzt aktiv waren.",
+      "on": "Die persönliche Empfehlung ist eingeschaltet.",
+      "off": "Die persönliche Empfehlung ist ausgeschaltet. Was der Feed über dich gelernt hat, ist gelöscht.",
+      "clear": "Verlauf löschen",
+      "clearText": "Löscht die angesehenen Profile und Kategorien. Merkliste und Mitgliedschaften bleiben.",
+      "cleared": "{count, plural, =0 {Es gab keinen Verlauf.} one {Ein Eintrag gelöscht.} other {# Einträge gelöscht.}}"
     }
   },
   "admin": {
@@ -2333,5 +2356,216 @@
       "provider_unavailable": "Der Zahlungsdienst antwortet gerade nicht. Versuche es gleich noch einmal.",
       "provider_rejected": "Der Zahlungsdienst hat die Zahlung abgelehnt."
     }
+  },
+  "home": {
+    "metaTitle": "Aera — Unabhängige Creator entdecken",
+    "metaDescription": "Entdecke unabhängige Musik, Fotografie, Kunst und Podcasts. Auf Aera kommst du den Menschen hinter der Arbeit näher.",
+    "example": "Beispiel",
+    "close": "Schliessen",
+    "nav": {
+      "label": "Hauptnavigation",
+      "creators": "Creator",
+      "forCreators": "Für Creator",
+      "membership": "Mitgliedschaft",
+      "prices": "Preise",
+      "resources": "Ressourcen",
+      "menu": "Menü öffnen",
+      "home": "Aera Startseite",
+      "search": "Creator suchen",
+      "studio": "Mein Studio",
+      "create": "Studio eröffnen"
+    },
+    "film": {
+      "label": "Creator-Geschichten",
+      "choose": "Geschichte auswählen",
+      "story": "Geschichte {n} von {total}: {name}",
+      "prev": "Vorherige Geschichte",
+      "next": "Nächste Geschichte",
+      "pause": "Automatischen Wechsel pausieren",
+      "play": "Automatischen Wechsel starten",
+      "down": "Zur Community weiterblättern",
+      "spotlight": "Im Spotlight: {name}",
+      "counter": "{n} / {total}"
+    },
+    "ticker": {
+      "label": "Was es auf Aera gibt",
+      "words": [
+        "Musik",
+        "Fotografie",
+        "Kunst",
+        "Podcasts",
+        "Livestreams",
+        "Kurse",
+        "Foren",
+        "Werkstattbriefe",
+        "Hörproben"
+      ]
+    },
+    "community": {
+      "title": "Zu Gast in",
+      "titleSecond": "ihren Studios.",
+      "lede": "Schon beim ersten Take dabei sein. Fragen stellen, bevor die Folge erscheint. Auf Aera teilen Kreative ihre Arbeit mit den Menschen, die sie möglich machen.",
+      "action": "Die Creator kennenlernen"
+    },
+    "forCreators": {
+      "title": "Was entsteht",
+      "titleSecond": "bei dir gerade?",
+      "lede": "Veröffentliche, was sonst auf deiner Festplatte bleibt. Eine unfertige Aufnahme, die erste Skizze oder das Gespräch nach der letzten Frage.",
+      "action": "Meine Seite gestalten",
+      "printFirst": "Ein Blatt.",
+      "printSecond": "Zwei Farben."
+    },
+    "ways": {
+      "title": "Sechs Wege,",
+      "titleSecond": "bezahlt zu werden.",
+      "lede": "Nicht jeder Fan will ein Abo. Auf Aera entscheidest du bei jedem Beitrag neu, was er kostet und wer ihn sieht.",
+      "list": [
+        {
+          "name": "Mitgliedschaft",
+          "eg": "ab CHF 3 im Monat",
+          "text": "Stufen mit eigenen Vorteilen, monatlich oder jährlich."
+        },
+        {
+          "name": "Einzelner Beitrag",
+          "eg": "einmal CHF 2",
+          "text": "Ein Beitrag, ein Preis. Fans schalten ihn ohne Abo frei."
+        },
+        {
+          "name": "Trinkgeld",
+          "eg": "frei wählbar",
+          "text": "Ein Dankeschön mit Nachricht, auch mitten im Stream."
+        },
+        {
+          "name": "Bezahlte Nachricht",
+          "eg": "CHF 5 pro Frage",
+          "text": "Fans schreiben dir direkt. Du antwortest innert deiner Frist."
+        },
+        {
+          "name": "Digitales Produkt",
+          "eg": "einmal CHF 12",
+          "text": "Samples, Presets, Vorlagen oder ein Druck als Datei."
+        },
+        {
+          "name": "Live mit Ticket",
+          "eg": "CHF 8 pro Abend",
+          "text": "Ein Konzert, eine Lesung oder eine Fragerunde."
+        }
+      ],
+      "note": "Die Preise sind Beispiele. Du legst sie selbst fest."
+    },
+    "club": {
+      "title": "Der erste Take",
+      "titleSecond": "gehört euch.",
+      "voteStart": "Probiere die Abstimmung auf diesem Gerät aus.",
+      "voted": "Deine Stimme für {choice} gilt für diese Sitzung."
+    },
+    "pass": {
+      "label": "Mitgliedschaft",
+      "title": "Ein Platz",
+      "titleSecond": "im Studio.",
+      "legend": "Mitgliedschaftsstufe auswählen",
+      "locked": "Mit dem Studio-Pass lesbar",
+      "open": "Beispielbeitrag öffnen",
+      "note": "Mitgliedschaftsvorschau, ohne Buchung",
+      "kicker": "{name}, {tier}"
+    },
+    "calc": {
+      "title": "Was bei dir",
+      "titleSecond": "ankommt.",
+      "lede": "Aera behält {rate} deiner Einnahmen. Verschiebe die Regler und sieh, was das übers Jahr ausmacht.",
+      "members": "Zahlende Mitglieder",
+      "price": "Preis im Monat",
+      "money": "{currency} {amount}",
+      "more": "mehr im Jahr als bei {rate} Plattformgebühr",
+      "less": "weniger im Jahr als bei {rate} Plattformgebühr",
+      "moreNamed": "mehr im Jahr als bei {name}",
+      "lessNamed": "weniger im Jahr als bei {name}",
+      "atAera": "Bei Aera, {rate}",
+      "atOther": "Bei {rate} Gebühr",
+      "atNamed": "Bei {name}, {rate}",
+      "perMonth": "{currency} {amount} im Monat",
+      "note": "Beispielrechnung vor Zahlungsgebühren und Steuern.",
+      "source": "Gebühr von {name}: {rate}, Stand {date}.",
+      "sourceLink": "Quelle"
+    },
+    "profile": {
+      "kicker": "{category}, {city}",
+      "save": "Profil merken",
+      "saved": "Gemerkt",
+      "publicPost": "Öffentlicher Beitrag: {title}",
+      "noPost": "Noch kein öffentlicher Beitrag.",
+      "members": "Für Mitglieder",
+      "openPage": "Seite öffnen",
+      "failed": "Das Profil lässt sich gerade nicht laden. Versuche es noch einmal.",
+      "gone": "Dieses Profil ist nicht mehr im Feed."
+    },
+    "watchlist": {
+      "title": "Merkliste",
+      "empty": "Hier findest du deine gemerkten Creator. Mit dem Lesezeichen auf einem Profil fügst du es hinzu.",
+      "discover": "Creator entdecken",
+      "remove": "{name} aus der Merkliste entfernen",
+      "device": "Ohne Konto bleibt deine Merkliste auf diesem Gerät. Wenn du dich anmeldest, kommt sie in dein Konto.",
+      "failed": "Die Merkliste lässt sich gerade nicht laden. Versuche es noch einmal."
+    },
+    "resources": {
+      "title": "Ressourcen",
+      "startQuestion": "Wie starte ich meine Seite?",
+      "startAnswer": "Wähle «Studio eröffnen», gib deinem Projekt einen Namen und stelle dich in wenigen Sätzen vor.",
+      "savedQuestion": "Wo finde ich gemerkte Creator?",
+      "savedAnswer": "Öffne deine Merkliste. Dort liegen alle Profile, die du gemerkt hast: ohne Konto auf diesem Gerät, mit Konto in deinem Konto.",
+      "action": "Merkliste öffnen"
+    },
+    "menu": {
+      "title": "Menü",
+      "discover": "Entdecken",
+      "watchlist": "Merkliste"
+    },
+    "final": {
+      "before": "Womit fängst",
+      "you": "du",
+      "after": "an?",
+      "action": "Seite erstellen"
+    },
+    "footer": {
+      "creators": "Creator",
+      "discover": "Entdecken",
+      "watchlist": "Merkliste",
+      "studio": "Dein Studio",
+      "draft": "Mein Entwurf",
+      "about": "Über Aera",
+      "community": "Community",
+      "examples": "Mit «Beispiel» markierte Profile sind erfunden. Sie zeigen, was auf Aera möglich ist."
+    },
+    "openHint": "Profil öffnen"
+  },
+  "discover": {
+    "title": "Creator entdecken",
+    "pageTitle": "Creator",
+    "pageTitleSecond": "entdecken.",
+    "metaTitle": "Creator entdecken – Aera",
+    "metaDescription": "Unabhängige Creator auf Aera: Musik, Kunst, Video, Text und mehr. Suche, filtere und merke dir, wen du unterstützen möchtest.",
+    "searchLabel": "Creator durchsuchen",
+    "searchPlaceholder": "Creator suchen",
+    "filters": "Nach Kategorie filtern",
+    "all": "Alle",
+    "empty": "Keine passenden Creator gefunden.",
+    "nobody": "Noch keine Creator im Feed.",
+    "reset": "Suche zurücksetzen",
+    "found": "{count, plural, one {# Profil gefunden.} other {# Profile gefunden.}}",
+    "seeAll": "Alle ansehen",
+    "loadMore": "Mehr laden",
+    "save": "{name} merken",
+    "unsave": "{name} aus der Merkliste entfernen",
+    "savedNotice": "{name} gemerkt.",
+    "removedNotice": "{name} entfernt.",
+    "onlyThisVisit": "Nur für diesen Besuch.",
+    "openProfile": "Profil von {name} öffnen",
+    "failed": "Das hat nicht geklappt. Versuche es noch einmal.",
+    "retry": "Erneut versuchen",
+    "orderPersonal": "Sortiert nach deiner persönlichen Empfehlung.",
+    "orderRecent": "Zuletzt aktive Creator zuerst.",
+    "orderSettings": "Empfehlung einstellen",
+    "watchlist": "Merkliste",
+    "home": "Zur Startseite"
   }
 }

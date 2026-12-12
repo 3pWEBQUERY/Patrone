@@ -89,6 +89,34 @@ const paths = {
       <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
     </>
   ),
+  // From the start page: the watch list, the menu, the search and the categories.
+  bookmark: <path d="M6 4h12v17l-6-4-6 4z" />,
+  menu: <path d="M3 7h18M3 12h18M3 17h18" />,
+  find: (
+    <>
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="m16 16 5 5" />
+    </>
+  ),
+  compass: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m16 8-2.5 5.5L8 16l2.5-5.5z" />
+    </>
+  ),
+  photo: (
+    <>
+      <path d="M3 7h4l2-3h6l2 3h4v13H3z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </>
+  ),
+  art: <path d="m5 15 11-11 4 4L9 19l-6 2zM13.5 6.5l4 4M5 15l4 4" />,
+  mic: (
+    <>
+      <rect x="9" y="2" width="6" height="13" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8" />
+    </>
+  ),
 } satisfies Record<string, ReactElement>;
 
 export type IconName = keyof typeof paths;

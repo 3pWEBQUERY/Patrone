@@ -1,0 +1,514 @@
+'use client';
+
+import type { Locale } from '@aera/i18n';
+import { Icon, Wordmark } from '@aera/ui';
+import Link from 'next/link';
+import { useLocale, useTranslations } from 'next-intl';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
+import { callApi } from '../../auth/api';
+import { deviceWatchlist } from '../discover/deviceWatchlist';
+import { DISCOVER_PATH, toggled, type DiscoverCard, type WatchlistView } from '../discover/model';
+import { ProfileView } from '../discover/ProfileView';
+import { WatchlistDialog } from '../discover/WatchlistDialog';
+import { ExampleView, MemberView, MenuView, ResourcesView } from './HomeDialogs';
+import type { ExampleId } from './examples';
+import { useReducedMotion, useReveal, useScrollFrame } from './motion';
+import styles from './Home.module.css';
+
+/**
+ * The frame of the start page and of /entdecken, from the template «Aera
+ * Startseite»: the masthead, the footer, one dialog for profiles, the watch
+ * list and the menus, and the live region that tells what changed. It also
+ * keeps the watch list (F-29): with an account on the server, without one on
+ * the device; what the device kept moves into the account once signed in.
+ */
+
+export function cx(...names: Array<string | false | null | undefined>): string {
+  return names.filter(Boolean).join(' ');
+}
+
+export type DialogView =
+  | { readonly kind: 'example'; readonly id: ExampleId }
+  | { readonly kind: 'member'; readonly tier: 0 | 1 }
+  | { readonly kind: 'profile'; readonly card: DiscoverCard }
+  | { readonly kind: 'watchlist' }
+  | { readonly kind: 'resources' }
+  | { readonly kind: 'menu' };
+
+export interface Platform {
+  readonly domain: string;
+  readonly webOrigin: string;
+}
+
+export interface ShellSession {
+  readonly signedIn: boolean;
+  /** The session's CSRF token; null without a session. */
+  readonly csrfToken: string | null;
+}
+
+type Signal =
+  | { readonly kind: 'profile'; readonly creatorId: string }
+  | { readonly kind: 'category'; readonly category: string };
+
+export interface ShellApi {
+  readonly onHome: boolean;
+  readonly locale: Locale;
+  readonly platform: Platform;
+  readonly session: ShellSession;
+  readonly dialogOpen: boolean;
+  /** The id the open dialog's heading carries. */
+  readonly dialogTitleId: string;
+  open(view: DialogView): void;
+  close(): void;
+  announce(text: string): void;
+  isSaved(creatorId: string): boolean;
+  /** Saves or removes a creator; tells the result through the live region. */
+  toggleSave(card: Pick<DiscoverCard, 'creatorId' | 'name'>, save: boolean): Promise<boolean>;
+  /** What the feed said about the watch list for the cards it showed (with an account). */
+  learnSaved(shown: readonly string[], saved: readonly string[]): void;
+  /** The ids kept on the device, the newest first (without an account). */
+  readonly deviceList: readonly string[];
+  /** Replaces the device's list, e.g. without the creators no longer listed. */
+  keepDeviceList(ids: readonly string[]): void;
+  /** The feed follows the personal recommendation (F-08); signals count only then. */
+  setPersonal(personal: boolean): void;
+  signal(body: Signal): void;
+  /** Takes the person to the search field of the feed. */
+  focusSearch(): void;
+  /** A part of the start page: an anchor there, the start page with it elsewhere. */
+  hrefTo(hash: string): string;
+}
+
+const ShellContext = createContext<ShellApi | null>(null);
+
+export function useShell(): ShellApi {
+  const api = useContext(ShellContext);
+  if (api === null) throw new Error('useShell outside of <Shell>');
+  return api;
+}
+
+/** The search field of the feed; the masthead and the menus take people there. */
+export const SEARCH_INPUT_ID = 'creator-suche';
+export const DISCOVER_SECTION_ID = 'entdecken';
+
+export interface ShellProps {
+  readonly children: ReactNode;
+  readonly session: ShellSession;
+  readonly platform: Platform;
+  /** The start page: anchors stay on the page and the masthead lies over the film. */
+  readonly onHome: boolean;
+}
+
+export function Shell({ children, session, platform, onHome }: ShellProps) {
+  const t = useTranslations('home');
+  const d = useTranslations('discover');
+  const locale = useLocale() as Locale;
+  const reduced = useReducedMotion();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const dialogTitleId = useId();
+  const [view, setView] = useState<DialogView | null>(null);
+  const [status, setStatus] = useState('');
+  /** With an account: what the server said is on the list. */
+  const [accountSaved, setAccountSaved] = useState<ReadonlySet<string>>(new Set());
+  /** Without one: what this device keeps, the newest first. */
+  const deviceList = useSyncExternalStore(
+    deviceWatchlist.subscribe,
+    deviceWatchlist.snapshot,
+    deviceWatchlist.serverSnapshot,
+  );
+  const deviceSaved = useMemo(() => new Set(deviceList), [deviceList]);
+  const saved = session.signedIn ? accountSaved : deviceSaved;
+  const personal = useRef(false);
+
+  useReveal(rootRef, styles.motion ?? '', styles.in ?? '');
+
+  const announce = useCallback((text: string) => {
+    // Cleared first, so the same sentence is read again.
+    setStatus('');
+    requestAnimationFrame(() => setStatus(text));
+  }, []);
+
+  // ── The watch list ──────────────────────────────────────────────────────
+
+  // Signed in with a list on the device: it moves into the account (F-29).
+  const merging = useRef(false);
+  useEffect(() => {
+    const csrfToken = session.csrfToken;
+    if (!session.signedIn || csrfToken === null || deviceList.length === 0 || merging.current)
+      return;
+    merging.current = true;
+    void callApi<WatchlistView>('/v1/me/watchlist/merge', {
+      method: 'POST',
+      body: { creatorIds: deviceList },
+      csrfToken,
+    }).then((result) => {
+      merging.current = false;
+      if (!result.ok) return;
+      deviceWatchlist.write([]);
+      const merged = result.data.cards.map((card) => card.creatorId);
+      setAccountSaved((before) => new Set([...before, ...merged]));
+    });
+  }, [session.signedIn, session.csrfToken, deviceList]);
+
+  const learnSaved = useCallback(
+    (shown: readonly string[], savedIds: readonly string[]) => {
+      if (!session.signedIn) return;
+      setAccountSaved((before) => {
+        const next = new Set(before);
+        for (const id of shown) next.delete(id);
+        for (const id of savedIds) next.add(id);
+        return next;
+      });
+    },
+    [session.signedIn],
+  );
+
+  const keepDeviceList = useCallback((ids: readonly string[]) => {
+    deviceWatchlist.write(ids);
+  }, []);
+
+  const toggleSave = useCallback(
+    async (card: Pick<DiscoverCard, 'creatorId' | 'name'>, save: boolean): Promise<boolean> => {
+      const id = card.creatorId;
+      const done = save
+        ? d('savedNotice', { name: card.name })
+        : d('removedNotice', { name: card.name });
+      if (!session.signedIn) {
+        const stored = deviceWatchlist.write(toggled(deviceList, id, save));
+        announce(stored ? done : `${done} ${d('onlyThisVisit')}`);
+        return true;
+      }
+      const flip = (on: boolean) =>
+        setAccountSaved((before) => {
+          const next = new Set(before);
+          if (on) next.add(id);
+          else next.delete(id);
+          return next;
+        });
+      flip(save);
+      const result = await callApi(`/v1/me/watchlist/${encodeURIComponent(id)}`, {
+        method: save ? 'PUT' : 'DELETE',
+        csrfToken: session.csrfToken ?? undefined,
+      });
+      if (result.ok) {
+        announce(done);
+        return true;
+      }
+      flip(!save);
+      announce(result.status === 404 ? t('profile.gone') : d('failed'));
+      return false;
+    },
+    [announce, d, deviceList, session.csrfToken, session.signedIn, t],
+  );
+
+  const setPersonal = useCallback((on: boolean) => {
+    personal.current = on;
+  }, []);
+
+  const signal = useCallback(
+    (body: Signal) => {
+      // Only with the person's consent (F-08); the server checks it again.
+      if (!session.signedIn || !personal.current || session.csrfToken === null) return;
+      void callApi('/v1/me/recommendation/signals', {
+        method: 'POST',
+        body,
+        csrfToken: session.csrfToken,
+      });
+    },
+    [session.csrfToken, session.signedIn],
+  );
+
+  // ── The dialog ──────────────────────────────────────────────────────────
+
+  const open = useCallback((next: DialogView) => {
+    const dialog = dialogRef.current;
+    if (dialog !== null && !dialog.open) {
+      opener.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    }
+    setView(next);
+  }, []);
+
+  const close = useCallback(() => {
+    const dialog = dialogRef.current;
+    if (dialog?.open === true) dialog.close();
+  }, []);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog === null || view === null) return;
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
+    closeRef.current?.focus({ preventScroll: true });
+  }, [view]);
+
+  function onClosed() {
+    dialogRef.current?.querySelectorAll('audio').forEach((player) => player.pause());
+    setView(null);
+    const back = opener.current;
+    opener.current = null;
+    if (back?.isConnected === true) back.focus({ preventScroll: true });
+  }
+
+  function onDialogClick(event: MouseEvent<HTMLDialogElement>) {
+    if (event.target !== event.currentTarget) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const outside =
+      event.clientX < box.left ||
+      event.clientX > box.right ||
+      event.clientY < box.top ||
+      event.clientY > box.bottom;
+    if (outside) close();
+  }
+
+  // One sound at a time, as in the template.
+  useEffect(() => {
+    const onPlay = (event: Event) => {
+      if (!(event.target instanceof HTMLAudioElement)) return;
+      document.querySelectorAll('audio').forEach((player) => {
+        if (player !== event.target) player.pause();
+      });
+    };
+    document.addEventListener('play', onPlay, true);
+    return () => document.removeEventListener('play', onPlay, true);
+  }, []);
+
+  const focusSearch = useCallback(() => {
+    const input = document.getElementById(SEARCH_INPUT_ID);
+    if (input === null) {
+      window.location.assign(DISCOVER_PATH);
+      return;
+    }
+    document
+      .getElementById(DISCOVER_SECTION_ID)
+      ?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    const dialog = dialogRef.current;
+    if (dialog?.open === true) {
+      // The close event arrives later and hands focus back; send it to the search instead.
+      opener.current = input;
+      dialog.close();
+    } else {
+      input.focus({ preventScroll: true });
+    }
+  }, [reduced]);
+
+  const hrefTo = useCallback((hash: string) => (onHome ? `#${hash}` : `/#${hash}`), [onHome]);
+
+  const api = useMemo<ShellApi>(
+    () => ({
+      onHome,
+      locale,
+      platform,
+      session,
+      dialogOpen: view !== null,
+      dialogTitleId,
+      open,
+      close,
+      announce,
+      isSaved: (id) => saved.has(id),
+      toggleSave,
+      learnSaved,
+      deviceList,
+      keepDeviceList,
+      setPersonal,
+      signal,
+      focusSearch,
+      hrefTo,
+    }),
+    [
+      onHome,
+      locale,
+      platform,
+      session,
+      view,
+      dialogTitleId,
+      open,
+      close,
+      announce,
+      saved,
+      toggleSave,
+      learnSaved,
+      deviceList,
+      keepDeviceList,
+      setPersonal,
+      signal,
+      focusSearch,
+      hrefTo,
+    ],
+  );
+
+  return (
+    <ShellContext.Provider value={api}>
+      <div ref={rootRef} className={styles.root} id="oben">
+        <Masthead solid={!onHome} />
+        <main id="main">{children}</main>
+        <Footer />
+        <div role="status" className="sr-only">
+          {status}
+        </div>
+        <dialog
+          ref={dialogRef}
+          className={styles.dialog}
+          aria-labelledby={dialogTitleId}
+          onClose={onClosed}
+          onClick={onDialogClick}
+        >
+          <button
+            ref={closeRef}
+            type="button"
+            className={styles.close}
+            aria-label={t('close')}
+            onClick={close}
+          >
+            <Icon name="cross" className={styles.icon} />
+          </button>
+          {view !== null && <DialogContent view={view} />}
+        </dialog>
+      </div>
+    </ShellContext.Provider>
+  );
+}
+
+function DialogContent({ view }: { view: DialogView }) {
+  switch (view.kind) {
+    case 'example':
+      return <ExampleView id={view.id} />;
+    case 'member':
+      return <MemberView tier={view.tier} />;
+    case 'profile':
+      return <ProfileView key={view.card.creatorId} card={view.card} />;
+    case 'watchlist':
+      return <WatchlistDialog />;
+    case 'resources':
+      return <ResourcesView />;
+    case 'menu':
+      return <MenuView />;
+  }
+}
+
+/**
+ * «Mitgliedschaft» lands on the example pass with its chosen tier focused,
+ * after the dialog (if one was open) has handed focus back.
+ */
+export function focusPassSoon(): void {
+  window.setTimeout(() => {
+    document
+      .querySelector<HTMLInputElement>('#mitgliedschaft input[type="radio"]:checked')
+      ?.focus({ preventScroll: true });
+  }, 60);
+}
+
+function Masthead({ solid }: { solid: boolean }) {
+  const t = useTranslations('home.nav');
+  const shell = useShell();
+  const ref = useRef<HTMLElement>(null);
+  const [scrolled, setScrolled] = useState(solid);
+  const [away, setAway] = useState(false);
+  const lastY = useRef(0);
+
+  useScrollFrame(() => {
+    const y = window.scrollY;
+    setScrolled(solid || y > 60);
+    const focused = ref.current?.matches(':focus-within') === true;
+    setAway(y > window.innerHeight * 0.8 && y > lastY.current && !focused);
+    lastY.current = y;
+  });
+
+  return (
+    <header ref={ref} className={cx(styles.mast, scrolled && styles.scrolled, away && styles.away)}>
+      <div className={styles.mastInner}>
+        <nav className={styles.mastLinks} aria-label={t('label')}>
+          <Link href={DISCOVER_PATH}>{t('creators')}</Link>
+          <a href={shell.hrefTo('fuer-creator')}>{t('forCreators')}</a>
+          <a href={shell.hrefTo('mitgliedschaft')} onClick={() => shell.onHome && focusPassSoon()}>
+            {t('membership')}
+          </a>
+          <a href={shell.hrefTo('preise')}>{t('prices')}</a>
+          <button type="button" onClick={() => shell.open({ kind: 'resources' })}>
+            {t('resources')}
+          </button>
+        </nav>
+        <button
+          type="button"
+          className={styles.mastMenu}
+          aria-label={t('menu')}
+          onClick={() => shell.open({ kind: 'menu' })}
+        >
+          <Icon name="menu" className={styles.icon} />
+        </button>
+        <Link className={styles.wordmark} href="/" aria-label={t('home')}>
+          <Wordmark />
+        </Link>
+        <div className={styles.headTools}>
+          <button
+            type="button"
+            className={cx(styles.headPill, styles.glass, styles.headSearch)}
+            onClick={shell.focusSearch}
+          >
+            <Icon name="find" className={styles.icon} />
+            <span>{t('search')}</span>
+          </button>
+          <Link className={cx(styles.headPill, styles.glass, styles.studio)} href="/studio">
+            {t('studio')}
+          </Link>
+          <Link className={cx(styles.headPill, styles.solid)} href="/start">
+            {t('create')}
+          </Link>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function Footer() {
+  const t = useTranslations('home.footer');
+  const nav = useTranslations('home.nav');
+  const shell = useShell();
+  return (
+    <footer className={styles.footer}>
+      <div className={styles.footerNav}>
+        <Link href="/" className={styles.footWord} aria-label={nav('home')}>
+          <Wordmark />
+        </Link>
+        <div>
+          <b>{t('creators')}</b>
+          <Link href={DISCOVER_PATH}>{t('discover')}</Link>
+          <button type="button" onClick={() => shell.open({ kind: 'watchlist' })}>
+            {t('watchlist')}
+          </button>
+        </div>
+        <div>
+          <b>{t('studio')}</b>
+          <Link href="/mein-bereich">{t('draft')}</Link>
+          <a href={shell.hrefTo('mitgliedschaft')} onClick={() => shell.onHome && focusPassSoon()}>
+            {nav('membership')}
+          </a>
+          <a href={shell.hrefTo('preise')}>{nav('prices')}</a>
+        </div>
+        <div>
+          <b>{t('about')}</b>
+          <a href={shell.hrefTo('community')}>{t('community')}</a>
+          <button type="button" onClick={() => shell.open({ kind: 'resources' })}>
+            {nav('resources')}
+          </button>
+        </div>
+      </div>
+      <small>{t('examples')}</small>
+    </footer>
+  );
+}

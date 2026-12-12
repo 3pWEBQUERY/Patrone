@@ -62,6 +62,8 @@ export const discoverProfileView = discoverCard.extend({
       id: z.string(),
       kind: z.string(),
       title: z.string(),
+      /** The start of the part above the mark, on one line; empty for none. */
+      excerpt: z.string(),
       publishedAt: z.date(),
     })
     .nullable(),
@@ -165,9 +167,28 @@ export async function ordered(
 /** How many of a creator's newest live posts the preview asks the access check about. */
 const PREVIEW_POSTS = 20;
 
+/** The longest excerpt of a post in the preview, in characters as people count them. */
+export const PREVIEW_EXCERPT_MAX = 280;
+
+/**
+ * The start of a post's part above the mark, on one line: the template shows
+ * a few sentences of the public post under its title. Cut at a word where
+ * one is near, with an ellipsis.
+ */
+export function excerptOf(text: string): string {
+  const line = text.replace(/\s+/g, ' ').trim();
+  const characters = [...line];
+  if (characters.length <= PREVIEW_EXCERPT_MAX) return line;
+  const cut = characters.slice(0, PREVIEW_EXCERPT_MAX - 1).join('');
+  const space = cut.lastIndexOf(' ');
+  const end = space >= cut.length - 40 && space > 0 ? cut.slice(0, space) : cut;
+  return `${end.replace(/[\s,;:.–-]+$/u, '')}…`;
+}
+
 /**
  * The newest post of the page that a guest may read, as the one access
- * check answers; only its title, kind and date leave here.
+ * check answers; only its title, kind, date and the start of the part above
+ * the mark leave here, never the part below it.
  */
 export async function newestOpenPost(
   db: Database,
@@ -178,7 +199,7 @@ export async function newestOpenPost(
   const tenant = db.forCreator(creatorId);
   const posts = await tenant.post.findMany({
     where: { AND: [{ lockedAt: null }, liveAt(now)] },
-    select: { id: true, kind: true, title: true, publishedAt: true },
+    select: { id: true, kind: true, title: true, freeBody: true, publishedAt: true },
     orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
     take: PREVIEW_POSTS,
   });
@@ -191,7 +212,13 @@ export async function newestOpenPost(
   for (const post of posts) {
     // A live post always has its time; the check only narrows the type.
     if (decisions.get(post.id)?.allowed === true && post.publishedAt !== null) {
-      return { id: post.id, kind: post.kind, title: post.title, publishedAt: post.publishedAt };
+      return {
+        id: post.id,
+        kind: post.kind,
+        title: post.title,
+        excerpt: excerptOf(post.freeBody),
+        publishedAt: post.publishedAt,
+      };
     }
   }
   return null;

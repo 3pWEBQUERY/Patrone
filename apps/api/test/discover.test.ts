@@ -10,6 +10,7 @@ import {
 } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { MEASUREMENT_CONSENT_VERSION, type CreatorType, type PostRule } from '@aera/domain';
+import { excerptOf, PREVIEW_EXCERPT_MAX } from '../src/discover.js';
 import { createTestApp, type TestApp } from './helpers.js';
 import { ANONYMOUS, as, signIn, type Identity } from './sign-in.js';
 
@@ -76,7 +77,13 @@ interface Feed {
 
 interface Profile extends Card {
   about: string;
-  newestPost: { id: string; kind: string; title: string; publishedAt: string } | null;
+  newestPost: {
+    id: string;
+    kind: string;
+    title: string;
+    excerpt: string;
+    publishedAt: string;
+  } | null;
   saved: boolean;
 }
 
@@ -152,9 +159,22 @@ type Scene = Awaited<ReturnType<typeof page>>;
 const PUBLIC: PostRule[] = [{ kind: 'public', tierIds: [], availableFrom: null }];
 const MEMBERS: PostRule[] = [{ kind: 'members', tierIds: [], availableFrom: null }];
 
-async function post(scene: Scene, title: string, rules: PostRule[], publishedAt: Date) {
+async function post(
+  scene: Scene,
+  title: string,
+  rules: PostRule[],
+  publishedAt: Date,
+  body: { freeBody?: string; lockedBody?: string } = {},
+) {
   const row = await scene.tenant.post.create({
-    data: { creatorId: scene.creatorId, title, kind: 'text', status: 'published', publishedAt },
+    data: {
+      creatorId: scene.creatorId,
+      title,
+      kind: 'text',
+      status: 'published',
+      publishedAt,
+      ...body,
+    },
   });
   await setPostRules(scene.tenant, scene.creatorId, row.id, rules, clock);
   return row;
@@ -308,7 +328,10 @@ describe('which pages the feed lists', () => {
 describe('the profile preview', () => {
   it('shows the card, «Über mich» and the newest post a guest may read', async () => {
     const scene = await page(`Vorschau ${unique('v')}`, { about: 'Ich spiele Geige.' });
-    const open = await post(scene, 'Offen für alle', PUBLIC, at(-5 * HOUR));
+    const open = await post(scene, 'Offen für alle', PUBLIC, at(-5 * HOUR), {
+      freeBody: 'Der Bogen ist neu.\n\nDie Saiten  noch nicht.',
+      lockedBody: 'Unter der Marke',
+    });
     await post(scene, 'Nur für Mitglieder', MEMBERS, at(-2 * HOUR));
     const newest = await post(scene, 'Neu und offen', PUBLIC, at(-HOUR));
     await lockPost(scene, newest.id);
@@ -326,14 +349,19 @@ describe('the profile preview', () => {
 
     const response = await send(ANONYMOUS, 'GET', `/v1/discover/profiles/${scene.slug}`);
     expect(response.statusCode).toBe(200);
-    for (const hidden of ['Nur für Mitglieder', 'Neu und offen', 'Später']) {
+    for (const hidden of ['Nur für Mitglieder', 'Neu und offen', 'Später', 'Unter der Marke']) {
       expect(response.body).not.toContain(hidden);
     }
     expect(response.json<Profile>()).toMatchObject({
       creatorId: scene.creatorId,
       address: scene.slug,
       about: 'Ich spiele Geige.',
-      newestPost: { id: open.id, title: 'Offen für alle', kind: 'text' },
+      newestPost: {
+        id: open.id,
+        title: 'Offen für alle',
+        kind: 'text',
+        excerpt: 'Der Bogen ist neu. Die Saiten noch nicht.',
+      },
       saved: false,
     });
     const upper = await ok<Profile>(
@@ -342,6 +370,18 @@ describe('the profile preview', () => {
       `/v1/discover/profiles/${scene.slug.toUpperCase()}`,
     );
     expect(upper.creatorId).toBe(scene.creatorId);
+  });
+
+  it('cuts a long excerpt at a word, with an ellipsis', () => {
+    const word = 'Wort ';
+    const long = word.repeat(100);
+    const excerpt = excerptOf(long);
+    expect([...excerpt].length).toBeLessThanOrEqual(PREVIEW_EXCERPT_MAX);
+    expect(excerpt.endsWith('Wort…')).toBe(true);
+    // Without a space near the end the cut falls inside the text.
+    const solid = 'ä'.repeat(400);
+    expect(excerptOf(solid)).toBe(`${'ä'.repeat(PREVIEW_EXCERPT_MAX - 1)}…`);
+    expect(excerptOf('  kurz \n')).toBe('kurz');
   });
 
   it('has no post to show without an open one, and nothing for pages not listed', async () => {

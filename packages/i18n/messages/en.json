@@ -1154,7 +1154,19 @@
       "links": "Connections",
       "linksText": "Link Twitch, YouTube and Kick.",
       "api": "API and webhooks",
-      "apiText": "For your own tools and automations."
+      "apiText": "For your own tools and automations.",
+      "discover": "Discover",
+      "discoverSub": "How your page appears on the home page and under “Discover”.",
+      "discoverListed": "Show in the discovery feed",
+      "discoverListedText": "Once your page is published, it appears automatically. Pages of creators under 18 do not appear.",
+      "discoverOn": "Your page appears in the discovery feed.",
+      "discoverOff": "Your page is taken out of the discovery feed.",
+      "city": "Place",
+      "cityHint": "Optional. Shown on your card in the feed, for example “Zurich”.",
+      "cityTooLong": "The place is too long. At most {max} characters.",
+      "saveCity": "Save place",
+      "citySaved": "Place saved.",
+      "cityRemoved": "Place removed."
     }
   },
   "email": {
@@ -1801,6 +1813,17 @@
       "titleSecond": "is deleted.",
       "lede": "Your e-mail address, your sign-in and your settings are deleted. Content of your page is removed from the trash for good.",
       "again": "You can open a new, empty account with the same address at any time."
+    },
+    "recommendation": {
+      "title": "Personal recommendation",
+      "sub": "Aera may measure how you get through the setup and recommend matching creators in the discovery feed. It counts profiles and categories you looked at, your saved creators and your memberships, never messages or amounts.",
+      "switch": "Personal recommendation",
+      "switchText": "Optional and pseudonymous, only on our own servers. Without it you see the creators who were active most recently first.",
+      "on": "The personal recommendation is on.",
+      "off": "The personal recommendation is off. What the feed learned about you is deleted.",
+      "clear": "Delete history",
+      "clearText": "Deletes the profiles and categories you looked at. Saved creators and memberships stay.",
+      "cleared": "{count, plural, =0 {There was no history.} one {One entry deleted.} other {# entries deleted.}}"
     }
   },
   "admin": {
@@ -2333,5 +2356,216 @@
       "provider_unavailable": "The payment service isn’t responding. Try again in a moment.",
       "provider_rejected": "The payment service declined the payment."
     }
+  },
+  "home": {
+    "metaTitle": "Aera — Discover independent creators",
+    "metaDescription": "Discover independent music, photography, art and podcasts. On Aera you get closer to the people behind the work.",
+    "example": "Example",
+    "close": "Close",
+    "openHint": "Open profile",
+    "nav": {
+      "label": "Main navigation",
+      "creators": "Creators",
+      "forCreators": "For creators",
+      "membership": "Membership",
+      "prices": "Pricing",
+      "resources": "Resources",
+      "menu": "Open menu",
+      "home": "Aera home",
+      "search": "Search creators",
+      "studio": "My studio",
+      "create": "Open a studio"
+    },
+    "film": {
+      "label": "Creator stories",
+      "choose": "Choose a story",
+      "story": "Story {n} of {total}: {name}",
+      "prev": "Previous story",
+      "next": "Next story",
+      "pause": "Pause the automatic change",
+      "play": "Start the automatic change",
+      "down": "Scroll on to the community",
+      "spotlight": "In the spotlight: {name}",
+      "counter": "{n} / {total}"
+    },
+    "ticker": {
+      "label": "What there is on Aera",
+      "words": [
+        "Music",
+        "Photography",
+        "Art",
+        "Podcasts",
+        "Livestreams",
+        "Courses",
+        "Forums",
+        "Workshop letters",
+        "Previews"
+      ]
+    },
+    "community": {
+      "title": "Guests in",
+      "titleSecond": "their studios.",
+      "lede": "Be there from the first take. Ask questions before the episode comes out. On Aera, creative people share their work with the people who make it possible.",
+      "action": "Meet the creators"
+    },
+    "forCreators": {
+      "title": "What are you",
+      "titleSecond": "working on?",
+      "lede": "Publish what would otherwise stay on your hard drive. An unfinished recording, the first sketch or the conversation after the last question.",
+      "action": "Design my page",
+      "printFirst": "One sheet.",
+      "printSecond": "Two colours."
+    },
+    "ways": {
+      "title": "Six ways",
+      "titleSecond": "to get paid.",
+      "lede": "Not every fan wants a subscription. On Aera you decide for every post what it costs and who sees it.",
+      "list": [
+        {
+          "name": "Membership",
+          "eg": "from CHF 3 a month",
+          "text": "Tiers with their own benefits, monthly or yearly."
+        },
+        {
+          "name": "Single post",
+          "eg": "once CHF 2",
+          "text": "One post, one price. Fans unlock it without a subscription."
+        },
+        {
+          "name": "Tip",
+          "eg": "any amount",
+          "text": "A thank-you with a message, even in the middle of a stream."
+        },
+        {
+          "name": "Paid message",
+          "eg": "CHF 5 per question",
+          "text": "Fans write to you directly. You answer within your deadline."
+        },
+        {
+          "name": "Digital product",
+          "eg": "once CHF 12",
+          "text": "Samples, presets, templates or a print as a file."
+        },
+        {
+          "name": "Live with a ticket",
+          "eg": "CHF 8 per evening",
+          "text": "A concert, a reading or a Q&A."
+        }
+      ],
+      "note": "The prices are examples. You set them yourself."
+    },
+    "club": {
+      "title": "The first take",
+      "titleSecond": "is yours.",
+      "voteStart": "Try the vote on this device.",
+      "voted": "Your vote for {choice} counts for this session."
+    },
+    "pass": {
+      "label": "Membership",
+      "title": "A place",
+      "titleSecond": "in the studio.",
+      "legend": "Choose a membership tier",
+      "locked": "Readable with the studio pass",
+      "open": "Open the example post",
+      "note": "Membership preview, nothing is booked",
+      "kicker": "{name}, {tier}"
+    },
+    "calc": {
+      "title": "What reaches",
+      "titleSecond": "you.",
+      "lede": "Aera keeps {rate} of your income. Move the sliders and see what that means over a year.",
+      "members": "Paying members",
+      "price": "Price per month",
+      "money": "{currency} {amount}",
+      "more": "more a year than with a {rate} platform fee",
+      "less": "less a year than with a {rate} platform fee",
+      "moreNamed": "more a year than with {name}",
+      "lessNamed": "less a year than with {name}",
+      "atAera": "With Aera, {rate}",
+      "atOther": "With a {rate} fee",
+      "atNamed": "With {name}, {rate}",
+      "perMonth": "{currency} {amount} a month",
+      "note": "Example before payment fees and taxes.",
+      "source": "Fee of {name}: {rate}, as of {date}.",
+      "sourceLink": "Source"
+    },
+    "profile": {
+      "kicker": "{category}, {city}",
+      "save": "Save profile",
+      "saved": "Saved",
+      "publicPost": "Public post: {title}",
+      "noPost": "No public post yet.",
+      "members": "For members",
+      "openPage": "Open page",
+      "failed": "The profile cannot be loaded right now. Please try again.",
+      "gone": "This profile is no longer in the feed."
+    },
+    "watchlist": {
+      "title": "Saved",
+      "empty": "Your saved creators show up here. Use the bookmark on a profile to add it.",
+      "discover": "Discover creators",
+      "remove": "Remove {name} from your saved creators",
+      "device": "Without an account your saved creators stay on this device. When you sign in, they move to your account.",
+      "failed": "Your saved creators cannot be loaded right now. Please try again."
+    },
+    "resources": {
+      "title": "Resources",
+      "startQuestion": "How do I start my page?",
+      "startAnswer": "Choose “Open a studio”, give your project a name and introduce yourself in a few sentences.",
+      "savedQuestion": "Where do I find saved creators?",
+      "savedAnswer": "Open your saved list. It holds every profile you saved: on this device without an account, in your account once you are signed in.",
+      "action": "Open saved creators"
+    },
+    "menu": {
+      "title": "Menu",
+      "discover": "Discover",
+      "watchlist": "Saved"
+    },
+    "final": {
+      "before": "Where do",
+      "you": "you",
+      "after": "start?",
+      "action": "Create a page"
+    },
+    "footer": {
+      "creators": "Creators",
+      "discover": "Discover",
+      "watchlist": "Saved",
+      "studio": "Your studio",
+      "draft": "My page",
+      "about": "About Aera",
+      "community": "Community",
+      "examples": "Profiles marked “Example” are made up. They show what is possible on Aera."
+    }
+  },
+  "discover": {
+    "title": "Discover creators",
+    "pageTitle": "Discover",
+    "pageTitleSecond": "creators.",
+    "metaTitle": "Discover creators – Aera",
+    "metaDescription": "Independent creators on Aera: music, art, video, writing and more. Search, filter and save the ones you want to support.",
+    "searchLabel": "Search creators",
+    "searchPlaceholder": "Search creators",
+    "filters": "Filter by category",
+    "all": "All",
+    "empty": "No matching creators found.",
+    "nobody": "No creators in the feed yet.",
+    "reset": "Reset search",
+    "found": "{count, plural, one {# profile found.} other {# profiles found.}}",
+    "seeAll": "See all",
+    "loadMore": "Load more",
+    "save": "Save {name}",
+    "unsave": "Remove {name} from your saved creators",
+    "savedNotice": "{name} saved.",
+    "removedNotice": "{name} removed.",
+    "onlyThisVisit": "For this visit only.",
+    "openProfile": "Open the profile of {name}",
+    "failed": "That did not work. Please try again.",
+    "retry": "Try again",
+    "orderPersonal": "Sorted by your personal recommendation.",
+    "orderRecent": "Recently active creators first.",
+    "orderSettings": "Set up the recommendation",
+    "watchlist": "Saved",
+    "home": "To the home page"
   }
 }

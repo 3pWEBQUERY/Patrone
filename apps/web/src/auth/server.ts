@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { loadPlatformConfig } from '@aera/config';
 import type { DeletionView } from '../components/account/deletion';
+import { feedPath, type DiscoverFeed, type FeedQuery } from '../components/discover/model';
 import type { ExportsView, LibraryView, OrdersView } from '../components/library/model';
 import type { MyMembershipsView } from '../components/memberships/model';
 import type { NotificationChoicesView } from '../components/notifications/model';
@@ -101,6 +102,24 @@ export async function getPublicPage(address: string): Promise<PublicPageView | n
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);
   return (await response.json()) as PublicPageView;
+}
+
+/**
+ * The first part of the discovery feed for the person asking (GET
+ * /v1/discover); null when the API does not answer, then the page asks again
+ * from the browser instead of failing.
+ */
+export async function getDiscoverFeed(
+  query: FeedQuery,
+  limit: number,
+): Promise<DiscoverFeed | null> {
+  try {
+    const response = await askApi(feedPath(query, 0, limit));
+    if (!response.ok) return null;
+    return (await response.json()) as DiscoverFeed;
+  } catch {
+    return null;
+  }
 }
 
 /** A system message of the platform (GET /v1/system-messages). */
