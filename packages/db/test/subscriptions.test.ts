@@ -994,6 +994,31 @@ describe('pauses', () => {
     expect(await pausesSince(s.tenant, row.id, at)).toBe(1);
     expect(await pausesSince(s.tenant, 'nope', at)).toBe(0);
     expect(await currentPause(s.tenant, 'nope', at)).toBeNull();
+    // The provider's word decides whether it began, not the clocks.
+    const early = await recordPause(s.tenant, {
+      subscriptionId: row.id,
+      months: 1,
+      startsAt: addMonths(start, 3),
+      resumesAt: addMonths(start, 4),
+    });
+    expect(
+      await closePause(s.tenant, { subscriptionId: row.id, at: later(DAY), began: true }),
+    ).toBe('ended');
+    expect(
+      (await s.tenant.subscriptionPause.findFirst({ where: { id: early.id } }))?.liftedAt,
+    ).toBeNull();
+    const late = await recordPause(s.tenant, {
+      subscriptionId: row.id,
+      months: 1,
+      startsAt: at,
+      resumesAt: addMonths(start, 6),
+    });
+    expect(
+      await closePause(s.tenant, { subscriptionId: row.id, at: later(DAY), began: false }),
+    ).toBe('lifted');
+    expect(
+      (await s.tenant.subscriptionPause.findFirst({ where: { id: late.id } }))?.endedAt,
+    ).toBeNull();
     // Over: no current pause any more.
     await recordPause(s.tenant, {
       subscriptionId: row.id,
@@ -1205,6 +1230,12 @@ describe('the platform side', () => {
     expect(await ctx.db.memberships.runningPaidOf(person.id)).toBe(1);
     expect(await ctx.db.memberships.ofMember('nope')).toEqual([]);
     expect(await ctx.db.memberships.runningPaidOf('nope')).toBe(0);
+    // The creator of a membership, for its member only.
+    expect(await ctx.db.memberships.creatorOf(person.id, second.id)).toBe(b.creator.id);
+    const stranger = await createUser(ctx.client);
+    expect(await ctx.db.memberships.creatorOf(stranger.id, second.id)).toBeNull();
+    expect(await ctx.db.memberships.creatorOf('nope', second.id)).toBeNull();
+    expect(await ctx.db.memberships.creatorOf(person.id, 'nope')).toBeNull();
   });
 
   it('numbers receipts from the counter orders use, once per invoice', async () => {

@@ -971,15 +971,17 @@ export async function currentPause(
 
 /**
  * «Pause beenden» (F-60, points 4 and 7): a pause that has not begun is
- * lifted and does not count; one that runs ends now. False if there is none.
+ * lifted and does not count; one that runs ends now. Null if there is none.
+ * `began` says whether it began, as the provider has it; without it, the
+ * pause's own start decides.
  */
 export async function closePause(
   tenant: TenantDb,
-  input: { readonly subscriptionId: string; readonly at: Date },
+  input: { readonly subscriptionId: string; readonly at: Date; readonly began?: boolean },
 ): Promise<'lifted' | 'ended' | null> {
   const pause = await currentPause(tenant, input.subscriptionId, input.at);
   if (pause === null) return null;
-  const lifted = pause.startsAt > input.at;
+  const lifted = input.began === undefined ? pause.startsAt > input.at : !input.began;
   const { count } = await tenant.subscriptionPause.updateMany({
     where: { id: pause.id, liftedAt: null, endedAt: null },
     data: lifted ? { liftedAt: input.at } : { endedAt: input.at },
@@ -1242,6 +1244,8 @@ export interface Memberships {
   ): Promise<{ id: string; creatorId: string } | null>;
   /** A person's own memberships at all creators, the newest first; incomplete ones left out. */
   ofMember(userId: string): Promise<MembershipRow[]>;
+  /** The creator of one of a person's own memberships; null for anyone else's. */
+  creatorOf(userId: string, subscriptionId: string): Promise<string | null>;
   /** How many of a person's memberships run and are paid for (F-54). */
   runningPaidOf(userId: string): Promise<number>;
   /**
@@ -1337,6 +1341,15 @@ export function createMemberships(client: PrismaClient): Memberships {
         select: MEMBERSHIP,
       });
       return rows.map(toMembership);
+    },
+
+    async creatorOf(userId, subscriptionId) {
+      if (!isUuid(userId) || !isUuid(subscriptionId)) return null;
+      const row = await client.subscription.findFirst({
+        where: { id: subscriptionId, userId },
+        select: { creatorId: true },
+      });
+      return row?.creatorId ?? null;
     },
 
     async runningPaidOf(userId) {

@@ -29,6 +29,7 @@ import {
   type ResourceResolvers,
 } from '@aera/access';
 import { createChallenges } from './auth/challenges.js';
+import { createRedisActionLocks, type ActionLocks } from './action-locks.js';
 import { createLimiter, type Limiter } from './auth/limiter.js';
 import { createOAuthClients, type OAuthClients } from './auth/oauth.js';
 import { createSecretBox } from './auth/secret-box.js';
@@ -56,6 +57,7 @@ import { healthRoutes } from './routes/health.js';
 import { libraryRoutes } from './routes/library.js';
 import { mediaRoutes } from './routes/media.js';
 import { membershipRoutes } from './routes/memberships.js';
+import { myMembershipRoutes } from './routes/my-memberships.js';
 import { moderationRoutes } from './routes/moderation.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { oauthRoutes } from './routes/oauth.js';
@@ -120,6 +122,8 @@ export interface AppDeps {
   orderEvents?: OrderEvents;
   /** What the worker says about memberships; defaults to Redis on MEMBERSHIP_EVENTS_CHANNEL. */
   membershipEvents?: MembershipEvents;
+  /** One action at a time per membership; defaults to Redis under the key prefix. */
+  actionLocks?: ActionLocks;
   /** How often a page that waits for its order looks again by itself; tests shorten it. */
   orderRecheckMs?: number;
 }
@@ -155,6 +159,7 @@ export async function buildApp({
   logStream,
   orderEvents: givenOrderEvents,
   membershipEvents: givenMembershipEvents,
+  actionLocks = createRedisActionLocks(redis, `${keyPrefix}action:`),
   orderRecheckMs = RECHECK_MS,
 }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
@@ -340,6 +345,15 @@ export async function buildApp({
     limiter,
     membershipEvents,
     recheckMs: orderRecheckMs,
+    now,
+  });
+  await app.register(myMembershipRoutes, {
+    config,
+    db,
+    provider,
+    emails,
+    limiter,
+    locks: actionLocks,
     now,
   });
   await app.register(offerRoutes, { config, db, jobs: mediaJobs, now });

@@ -35,6 +35,8 @@ import {
 } from '@aera/domain';
 import type { EmailJob, MembershipNoticeMail } from '@aera/email';
 import {
+  ForeignPrice,
+  membershipStateOf as providerMembershipState,
   ProviderError,
   type InvoicePayment,
   type MembershipChanged,
@@ -42,7 +44,6 @@ import {
   type ProviderCheckout,
   type ProviderInvoice,
   type ProviderSubscription,
-  type ProviderSubscriptionStatus,
 } from '@aera/payments';
 import { yearInZurich, type CheckoutHandled, type CheckoutPlatform } from './checkout.js';
 import type { QueuedJob } from './data-export.js';
@@ -110,14 +111,6 @@ export class InvoiceNotBookedYet extends Error {
   }
 }
 
-/** A price at the provider that is none of the creator's tier prices: nothing can be mapped. */
-class ForeignPrice extends Error {
-  constructor(providerPriceId: string | null) {
-    super(`The provider's price ${String(providerPriceId)} is no tier price of this creator`);
-    this.name = 'ForeignPrice';
-  }
-}
-
 /** The place in the web app where a member manages their memberships (F-64, point 4). */
 export function membershipsUrl(webOrigin: string): string {
   return new URL('/konto/mitgliedschaften', webOrigin).toString();
@@ -130,67 +123,16 @@ export function joinedMailJobId(subscriptionId: string): string {
 
 // ── The provider's state in Aera's terms ──────────────────────────────
 
-const STATUS: Readonly<Record<ProviderSubscriptionStatus, SubscriptionStatus>> = {
-  incomplete: 'incomplete',
-  incomplete_expired: 'expired',
-  trialing: 'active',
-  active: 'active',
-  // Payment recovery (section 21) decides what follows; until then access stays.
-  past_due: 'past_due',
-  unpaid: 'past_due',
-  paused: 'paused',
-  canceled: 'canceled',
-};
-
-async function aeraPrice(tenant: TenantDb, providerPriceId: string | null): Promise<string> {
-  const priceId =
-    providerPriceId === null ? null : await priceOfProviderPrice(tenant, providerPriceId);
-  if (priceId === null) throw new ForeignPrice(providerPriceId);
-  return priceId;
-}
-
 /**
- * What the provider says about a membership, in Aera's terms. A plan the
- * provider dropped or finished, and a pause it ended, no longer count.
+ * What the provider says about a membership, in Aera's terms, with the
+ * creator's prices (see `@aera/payments`).
  */
-export async function membershipStateOf(
+export function membershipStateOf(
   tenant: TenantDb,
   subscription: ProviderSubscription,
   at: Date,
 ): Promise<MembershipState> {
-  const schedule =
-    subscription.schedule !== null &&
-    (subscription.schedule.status === 'not_started' || subscription.schedule.status === 'active')
-      ? subscription.schedule
-      : null;
-  const pause =
-    schedule?.pause === null ||
-    schedule?.pause === undefined ||
-    schedule.pause.resumeStatus === 'succeeded'
-      ? null
-      : { at: schedule.pause.pausesAt, resumeAt: schedule.pause.resumesAt };
-  const change =
-    schedule?.change === null || schedule?.change === undefined
-      ? null
-      : { priceId: await aeraPrice(tenant, schedule.change.priceId), at: schedule.change.startsAt };
-  const waiting = subscription.pendingChange;
-  const pending =
-    waiting === null || waiting.priceId === null
-      ? null
-      : { priceId: await aeraPrice(tenant, waiting.priceId), until: waiting.expiresAt };
-  return {
-    status: STATUS[subscription.status],
-    priceId: await aeraPrice(tenant, subscription.priceId),
-    periodStart: subscription.periodStart,
-    periodEnd: subscription.periodEnd,
-    cancelAt: subscription.cancelAt,
-    endedAt: subscription.endedAt,
-    providerPaymentMethodId: subscription.paymentMethodId,
-    pause,
-    change,
-    pending,
-    at,
-  };
+  return providerMembershipState(subscription, at, (id) => priceOfProviderPrice(tenant, id));
 }
 
 /** The booking of a paid invoice, at the standard fee (memberships are no tips). */
@@ -398,10 +340,12 @@ async function priceOfInvoice(
   invoice: ProviderInvoice,
   subscription: ProviderSubscription,
 ): Promise<string> {
-  return aeraPrice(
-    tenant,
-    invoice.priceId ?? subscription.pendingChange?.priceId ?? subscription.priceId,
-  );
+  const providerPriceId =
+    invoice.priceId ?? subscription.pendingChange?.priceId ?? subscription.priceId;
+  const priceId =
+    providerPriceId === null ? null : await priceOfProviderPrice(tenant, providerPriceId);
+  if (priceId === null) throw new ForeignPrice(providerPriceId);
+  return priceId;
 }
 
 type Booked =

@@ -1298,6 +1298,18 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'signed_in',
     probes: () => [{ method: 'HEAD', url: '/v1/me/orders' }],
   },
+  'GET /v1/me/subscriptions': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // The memberships of whoever asks: never those of A's fan.
+    probes: () => [{ method: 'GET', url: '/v1/me/subscriptions' }],
+  },
+  'HEAD /v1/me/subscriptions': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/me/subscriptions' }],
+  },
+  ...memberActions(),
   'GET /v1/me/library': {
     tenancy: 'self',
     auth: 'signed_in',
@@ -1648,4 +1660,45 @@ function offerProbes(
     url: `/v1/creators/${creatorId}/${kind}/${id}${suffix}`,
     ...(payload === undefined ? {} : { payload }),
   }));
+}
+
+/**
+ * The actions on one's own memberships (section 20): every outsider asks
+ * about A's fan's and A's guest's memberships, which are no business of
+ * theirs, and about one that does not exist.
+ */
+function memberActions(): Record<string, MatrixEntry> {
+  const actions: readonly (readonly [
+    'GET' | 'HEAD' | 'POST' | 'DELETE',
+    string,
+    object | undefined,
+  ])[] = [
+    ['GET', '/plans', undefined],
+    ['HEAD', '/plans', undefined],
+    ['GET', '/offer?reason=too_expensive', undefined],
+    ['HEAD', '/offer?reason=too_expensive', undefined],
+    ['POST', '/pause', { months: 1 }],
+    ['DELETE', '/pause', undefined],
+    ['POST', '/change', { tierId: randomUUID(), interval: 'month' }],
+    ['DELETE', '/change', undefined],
+    ['POST', '/cancel', { reason: 'no_time', declined: 'pause' }],
+    ['DELETE', '/cancel', undefined],
+    ['POST', '/offer', { reason: 'too_expensive', kind: 'discount' }],
+    ['POST', '/refresh', undefined],
+  ];
+  return Object.fromEntries(
+    actions.map(([method, suffix, payload]) => [
+      `${method} /v1/me/subscriptions/:subscriptionId${suffix.replace(/\?.*$/, '')}`,
+      {
+        tenancy: 'self',
+        auth: 'signed_in',
+        probes: (world: World) =>
+          [world.a.membershipId, world.a.guestMembershipId, randomUUID()].map((id) => ({
+            method,
+            url: `/v1/me/subscriptions/${id}${suffix}`,
+            ...(payload === undefined ? {} : { payload }),
+          })),
+      } satisfies MatrixEntry,
+    ]),
+  );
 }
