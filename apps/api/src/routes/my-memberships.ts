@@ -202,6 +202,11 @@ const myMembershipView = z.object({
       keepsAccess: z.boolean(),
     })
     .nullable(),
+  /**
+   * The page runs out (section 20a; F-69 point 4): the membership no
+   * longer renews, and the member may only cancel.
+   */
+  pageClosing: z.boolean(),
   /** What the member may do now. */
   actions: z.object({
     pause: z.object({ allowed: z.boolean(), problem: z.enum(PAUSE_PROBLEMS).nullable() }),
@@ -345,11 +350,12 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     const priceIds = rows.flatMap((row) =>
       [row.changePriceId, row.pendingPriceId].filter((id): id is string => id !== null),
     );
-    const [page, prices] = await Promise.all([
+    const [page, closure, prices] = await Promise.all([
       tenant.page.findUniqueOrThrow({
         where: { creatorId: tenant.creatorId },
         select: { name: true, creator: { select: { slug: true } } },
       }),
+      openClosureOf(tenant),
       priceIds.length === 0
         ? []
         : tenant.price.findMany({
@@ -401,7 +407,10 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
           : null;
       const pauseFor = settings[index] ?? null;
       const recovery = recoveries[index] ?? null;
+      // While the page runs out a member only cancels (refuseWhileClosing).
+      const open = closure === null;
       const canChange =
+        open &&
         facts.status === 'active' &&
         !facts.cancelAtPeriodEnd &&
         !facts.pauseScheduled &&
@@ -449,13 +458,16 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
                 daysLeft: recoveryDaysLeft(recovery.deadline, at),
                 keepsAccess: recoveryAccessUntil(recovery) !== null,
               },
+        pageClosing: !open,
         actions: {
-          pause: { allowed: pauseFor === null, problem: pauseFor },
-          endPause: pauseEnding(facts),
+          pause: open
+            ? { allowed: pauseFor === null, problem: pauseFor }
+            : { allowed: false, problem: null },
+          endPause: open ? pauseEnding(facts) : null,
           change: canChange,
-          takeBackChange: row.status === 'active' && row.changePriceId !== null,
+          takeBackChange: open && row.status === 'active' && row.changePriceId !== null,
           cancel: facts.cancelAtPeriodEnd ? null : cancelTiming(row.status),
-          undoCancel: canUndoCancel(facts, row.periodEnd, at),
+          undoCancel: open && canUndoCancel(facts, row.periodEnd, at),
         },
       };
     });

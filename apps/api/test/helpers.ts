@@ -105,18 +105,26 @@ export function recordingDataExportJobs(): RecordingDataExportJobs {
 /** Keeps the provider events the app would hand to the worker. */
 export interface RecordingPaymentJobs extends PaymentJobs {
   readonly queued: string[];
+  /** Closures handed to the worker, as `creatorId/closureId`. */
+  readonly closures: string[];
   /** Makes the next calls fail, as with Redis down. */
   failing: boolean;
 }
 
 export function recordingPaymentJobs(): RecordingPaymentJobs {
   const queued: string[] = [];
+  const closures: string[] = [];
   const jobs: RecordingPaymentJobs = {
     queued,
+    closures,
     failing: false,
     queueEvent: async (eventId) => {
       if (jobs.failing) throw new Error('queue unreachable');
       queued.push(eventId);
+    },
+    queueClosure: async (creatorId, closureId) => {
+      if (jobs.failing) throw new Error('queue unreachable');
+      closures.push(`${creatorId}/${closureId}`);
     },
     close: async () => {},
   };

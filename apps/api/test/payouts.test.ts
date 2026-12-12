@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
-import { PAYMENTS_QUEUE, paymentsEventJobId } from '@aera/email/jobs';
+import { PAYMENTS_QUEUE, paymentsClosureJobId, paymentsEventJobId } from '@aera/email/jobs';
 import { createQueuePaymentJobs } from '../src/payment-jobs.js';
 import { Secret, TOTP } from 'otpauth';
 import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
@@ -646,6 +646,19 @@ describe('the queue of provider events', () => {
       ]);
       expect(waiting[0]?.opts.attempts).toBe(8);
       await expect(jobs.queueEvent('evt with spaces')).rejects.toThrow();
+
+      // A page that runs out (section 20a): one job per closure, given up soon.
+      await queue.obliterate({ force: true });
+      const creatorId = randomUUID();
+      const closureId = randomUUID();
+      await jobs.queueClosure(creatorId, closureId);
+      await jobs.queueClosure(creatorId, closureId);
+      const closures = await queue.getJobs(['waiting', 'delayed']);
+      expect(closures.map((job) => [job.id, job.name, job.data])).toEqual([
+        [paymentsClosureJobId(closureId), 'closure', { kind: 'closure', creatorId, closureId }],
+      ]);
+      expect(closures[0]?.opts).toMatchObject({ attempts: 3, removeOnFail: true });
+      await expect(jobs.queueClosure('keine-id', closureId)).rejects.toThrow();
     } finally {
       await queue.obliterate({ force: true });
       await queue.close();

@@ -15,6 +15,7 @@ import {
   todayIn,
   type ChecklistItem,
 } from '@aera/domain';
+import { closureView, openClosureViewOf } from './closure.js';
 import { payoutReadyOf } from './payouts.js';
 
 /**
@@ -34,6 +35,11 @@ export const launchView = z.object({
   /** Live for everyone, or a draft its team sees (S-1). */
   status: z.enum(['draft', 'live']),
   publishedAt: z.date().nullable(),
+  /**
+   * The page runs out (section 20a): live for its members only until the
+   * last membership ends, then offline by itself. Null when it does not.
+   */
+  closure: closureView.nullable(),
   items: z.array(checklistItemView),
   /** Required items still open, in order: publishing waits for them. */
   missing: z.array(z.enum(CHECKLIST_ITEMS)),
@@ -117,7 +123,10 @@ export async function launchOf(
         where: { accessRules: { some: { supersededAt: null, kind: { in: [...NOT_FREE] } } } },
       }),
     ]);
-  const minor = await ownerIsMinor(db, owner, now);
+  const [minor, closure] = await Promise.all([
+    ownerIsMinor(db, owner, now),
+    openClosureViewOf(tenant, now),
+  ]);
   const payoutReady = await payoutReadyOf(tenant, minor);
   const areas = areasOn(creator.types, areaChoices(creator.areasOn, creator.areasOff), { minor });
   const livePosts = posts.filter((post) => isLive(post, now)).length;
@@ -138,6 +147,7 @@ export async function launchOf(
   return {
     status: page.publishedAt === null ? 'draft' : 'live',
     publishedAt: page.publishedAt,
+    closure,
     items,
     missing: missingForLaunch(items),
     progress: progressOf(items),

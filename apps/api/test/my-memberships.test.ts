@@ -217,6 +217,7 @@ interface View {
   change: { tierId: string; tierName: string; amount: number; at: string } | null;
   pending: { tierId: string; until: string } | null;
   discount: { percent: number; months: number; until: string } | null;
+  pageClosing: boolean;
   actions: {
     pause: { allowed: boolean; problem: string | null };
     endPause: 'lift' | 'resume' | null;
@@ -341,6 +342,7 @@ describe('the list (B-1)', () => {
       change: null,
       pending: null,
       discount: null,
+      pageClosing: false,
       recovery: null,
       actions: {
         pause: { allowed: true, problem: null },
@@ -967,6 +969,18 @@ describe('while the page runs out (F-13, F-69)', () => {
     });
     if (started.kind !== 'started') throw new Error(`not started: ${started.kind}`);
 
+    // The list says so, and offers nothing but cancelling.
+    const listed = (await listOf(who)).find((entry) => entry.id === row.id);
+    expect(listed?.pageClosing).toBe(true);
+    expect(listed?.actions).toEqual({
+      pause: { allowed: false, problem: null },
+      endPause: null,
+      change: false,
+      takeBackChange: false,
+      cancel: 'period_end',
+      undoCancel: false,
+    });
+
     await refused(who, 'POST', url(row.id, '/pause'), 409, 'page_closing', { months: 1 });
     await refused(who, 'DELETE', url(row.id, '/pause'), 409, 'page_closing');
     await refused(who, 'POST', url(row.id, '/change'), 409, 'page_closing', {
@@ -1021,6 +1035,9 @@ describe('while the page runs out (F-13, F-69)', () => {
       actor: owner,
     });
     expect(withdrawn.kind).toBe('withdrawn');
+    const reopened = (await listOf(who)).find((entry) => entry.id === row.id);
+    expect(reopened?.pageClosing).toBe(false);
+    expect(reopened?.actions.undoCancel).toBe(true);
     const back = await acted(who, 'DELETE', url(row.id, '/cancel'));
     expect(back.membership.cancelAt).toBeNull();
     const paused = await acted(who, 'POST', url(row.id, '/pause'), { months: 1 });

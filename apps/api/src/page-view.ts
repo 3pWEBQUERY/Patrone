@@ -189,6 +189,8 @@ export interface FanMembership {
   readonly mine: MembershipRow | null;
   /** The signed-in viewer has a TWINT mandate to join with at once (criterion 3). */
   readonly twintMandate: boolean;
+  /** The page runs out (section 20a), as the access check says. */
+  readonly closing: boolean;
 }
 
 function viewerMembershipOf(
@@ -248,6 +250,11 @@ export const publicView = z.object({
   types: z.array(z.enum(CREATOR_TYPES)),
   /** The creator's main currency; fans may pick another the creator has prices in. */
   currency: z.string(),
+  /**
+   * The page runs out (section 20a): only its members and team see it, and
+   * nobody joins or buys any more until it goes offline.
+   */
+  closing: z.boolean(),
   sections: z.array(fanSection),
 });
 
@@ -524,6 +531,7 @@ export function fanViewOf(
     cover: ready(page.cover),
     types: creator.types,
     currency: loaded.offers.currency,
+    closing: membership.closing,
     sections,
   };
 }

@@ -696,6 +696,35 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       { method: 'POST', url: `/v1/creators/${world.a.creatorId}/page/unpublish` },
     ],
   },
+  'GET /v1/creators/:creatorId/page/closure': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'GET', url: `/v1/creators/${world.a.creatorId}/page/closure` }],
+  },
+  'HEAD /v1/creators/:creatorId/page/closure': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/page/closure` }],
+  },
+  'POST /v1/creators/:creatorId/page/closure': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    // Letting A's page run out and mailing A's members.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/page/closure`,
+        payload: { message: { kind: 'suggested' }, sendAt: 'now' },
+      },
+    ],
+  },
+  'DELETE /v1/creators/:creatorId/page/closure': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    probes: (world) => [
+      { method: 'DELETE', url: `/v1/creators/${world.a.creatorId}/page/closure` },
+    ],
+  },
   'GET /v1/creators/:creatorId/studio': {
     tenancy: 'creator',
     auth: 'signed_in',

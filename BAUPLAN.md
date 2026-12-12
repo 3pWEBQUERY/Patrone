@@ -980,7 +980,18 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - E-Mails de-CH und en: «Seite wird offline genommen» (Vorschlag oder eigener Text, dazu Ende der Mitgliedschaft) und «Seite bleibt online».
   - **Teil 3, API:** `GET`, `POST` (zweiter Faktor) und `DELETE` (zweiter Faktor) auf `/v1/creators/:creatorId/page/closure`, Vorschau der vorgeschlagenen Nachricht mit letztem Termin, Stand in Launch-Ansicht, Studio, Fan-Ansicht und «Mitgliedschaften»; Mandantenmatrix.
   - **Teil 4, Web:** Dialog «Seite offline nehmen» mit Nachricht (Vorschlag oder eigener Text), Termin und Bestätigung; Stand und «Offline-Nehmen zurücknehmen» in «Mein Bereich» und im Studio; Hinweis für Mitglieder auf der Seite und unter «Mitgliedschaften»; E2E mit dem Stripe-Ersatz, Fotos 390 und 1440 px, axe, Bericht.
-- **Stand:** in Arbeit (Teil 3)
+- **Stand:** in Arbeit (Teil 4)
+  - Teil 3 fertig (12.12.2026):
+    - `GET /v1/creators/:creatorId/page/closure` (Team): Stand der Seite (Entwurf, online, läuft aus). Läuft sie aus: Nachricht, Termin, versendet, laufende Mitgliedschaften und das Ende der letzten bezahlten Periode. Ist sie online: ob jemand zahlt, wie viele laufen, letzter Termin für die Nachricht, längste eigene Nachricht.
+    - `POST` (zweiter Faktor): startet das Auslaufen mit Vorschlag oder eigenem Text, sofort oder geplant. Abgelehnt werden ein Entwurf (409 `page_draft`), ein zweites Auslaufen (409 `closing_already`), eine Seite ohne Zahlende (409 `no_paying_members`; sie geht mit «Seite offline nehmen» sofort offline), ein leerer oder zu langer Text (422) und ein Termin in der Vergangenheit oder nach dem frühesten Ende einer bezahlten Periode (422). Ein Termin bis 5 Minuten vor jetzt gilt als sofort.
+    - `DELETE` (zweiter Faktor): «Offline-Nehmen zurücknehmen» (409 `not_closing`, wenn nichts ausläuft).
+    - Start und Zurücknehmen reihen den Auftrag `closure` für den Worker ein. Ist Redis nicht erreichbar, gelingt die Anfrage trotzdem; der Lauf alle 5 Minuten findet die Schliessung.
+    - «Seite offline nehmen» (`/page/unpublish`) antwortet bei Zahlenden weiter mit 409 `members_active`. Läuft die Seite aus und zahlt niemand mehr, schliesst es das Auslaufen ab wie der Worker.
+    - Stand in der Launch-Ansicht (`closure`), damit auch in «Mein Bereich» und im Studio, das die Launch-Ansicht der Seite liest. Die Fan-Ansicht hat `closing`, «Mitgliedschaften» `pageClosing`; dort ist dann nur Kündigen angeboten.
+    - Den Vorschlag der Nachricht zeigt das Web aus demselben Text wie die E-Mail (`email.pageClosing.suggested`), mit dem Namen der Seite.
+    - Mandantenmatrix: `GET`, `HEAD`, `POST`, `DELETE` auf `/page/closure`.
+    - Tests: API 8 neu in `launch.test.ts`, 2 in `closure.test.ts`, dazu Ergänzungen in `my-memberships.test.ts` und `payouts.test.ts` (Auftrag in BullMQ gegen Redis). Ganze API-Suite: 716 grün; rot nur `media`, `library` und zwei Fälle der Matrix, weil S3 ohne Docker fehlt. tsc, eslint und prettier sauber.
+    - Abdeckung: `closure.ts` 100 % Zeilen, `routes/launch.ts` 97,4 % Zeilen und 92,1 % Zweige. Nicht abgedeckt ist ein zweiter Start, der zwischen Prüfung und Einfügen dazwischenkommt; die Datenbank lehnt ihn ab (eine offene Schliessung je Creator).
   - Teil 2 fertig (12.12.2026):
     - Zugriff: `pageAccess` kennt `closing`; während des Auslaufens sehen nur das Team und Mitglieder mit bezahlter Stufe die Seite und ihre Beiträge. Wer sonst kommt, bekommt 404; damit fallen Link-Seite, Sitemap und Suchmaschinen weg. Feed und Profil lassen auslaufende Seiten aus.
     - Sperren: Kaufen, Trinkgeld und Beitreten antworten Mitgliedern mit 409 `page_closing`, ebenso Pause, Wechsel, «Mitgliedschaft fortsetzen» und das Angebot statt Kündigen; Pläne und Angebot sind leer. Kündigen bleibt möglich.

@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { Secret, TOTP } from 'otpauth';
-import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
+import {
+  applyMembershipState,
+  createPrismaClient,
+  databaseFromClient,
+  type Database,
+  type PrismaClient,
+} from '@aera/db';
 import { createTestDatabase, payTestMembership, type TestDatabase } from '@aera/db/testing';
 import { GUARDIAN_CONSENT_TEXT_VERSION } from '@aera/domain';
 import { createTestApp, type TestApp } from './helpers.js';
@@ -46,9 +52,31 @@ interface Item {
   later: boolean;
 }
 
+interface Closure {
+  id: string;
+  requestedAt: string;
+  message: { kind: 'suggested' } | { kind: 'custom'; text: string };
+  sendAt: string;
+  sentAt: string | null;
+  runningMembers: number;
+  lastEnd: string | null;
+}
+
+interface ClosureState {
+  status: 'draft' | 'live' | 'closing';
+  closure: Closure | null;
+  start: {
+    payingMembers: boolean;
+    runningMembers: number;
+    latestSendAt: string;
+    messageMaxLength: number;
+  } | null;
+}
+
 interface Launch {
   status: 'draft' | 'live';
   publishedAt: string | null;
+  closure: Closure | null;
   items: Item[];
   missing: string[];
   progress: { done: number; total: number };
@@ -63,7 +91,7 @@ interface Editor {
   launch: Launch;
 }
 
-type Method = 'GET' | 'POST' | 'PATCH' | 'PUT';
+type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 function send(who: Identity, method: Method, url: string, payload?: object) {
   return test.app.inject(as(who, { method, url, ...(payload ? { payload } : {}) }));
@@ -417,6 +445,292 @@ describe('taking the page offline (F-13)', () => {
     );
     await refused(who, 'POST', `/v1/creators/${creatorId}/page/unpublish`, 409, 'members_active');
     expect((await send(ANONYMOUS, 'GET', `/v1/pages/${address}`)).statusCode).toBe(200);
+  });
+});
+
+describe('running out (section 20a; F-13, F-69)', () => {
+  const closureUrl = (creatorId: string) => `/v1/creators/${creatorId}/page/closure`;
+  const stateOf = (who: Identity, creatorId: string) =>
+    ok<ClosureState>(who, 'GET', closureUrl(creatorId));
+  const later = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const DAY = 86_400_000;
+
+  /** A live page with a paid tier; with `member`, a signed-in fan pays for it. */
+  async function live(options: { member?: boolean } = {}) {
+    const made = await creator({ types: ['video'] });
+    await confirmSecondFactor(made.who);
+    await ok(made.who, 'POST', `/v1/creators/${made.creatorId}/posts`, post());
+    expect((await publish(made.who, made.creatorId)).statusCode).toBe(200);
+    const tier = await client.tier.create({
+      data: { creatorId: made.creatorId, kind: 'paid', name: 'Gold', position: 9 },
+    });
+    const price = await client.price.create({
+      data: {
+        creatorId: made.creatorId,
+        tierId: tier.id,
+        amount: 500,
+        currency: 'CHF',
+        interval: 'month',
+      },
+    });
+    if (options.member !== true) return { ...made, fan: null, membership: null };
+    const email = `${unique('abo')}@example.test`;
+    people += 1;
+    const fan = await signIn(test, email, {
+      remoteAddress: `198.43.${Math.floor(people / 250)}.${(people % 250) + 1}`,
+    });
+    const user = await client.user.findUniqueOrThrow({ where: { email } });
+    const { membership } = await payTestMembership(
+      db.forCreator(made.creatorId),
+      { tierId: tier.id, priceId: price.id, userId: user.id },
+      new Date(Date.now() - DAY),
+    );
+    return { ...made, fan, membership };
+  }
+
+  it('tells the team what taking the page offline means now', async () => {
+    const draft = await creator();
+    const response = await send(draft.who, 'GET', closureUrl(draft.creatorId));
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(response.json()).toEqual({ status: 'draft', closure: null, start: null });
+
+    const empty = await live();
+    const before = Date.now();
+    const nobody = await stateOf(empty.who, empty.creatorId);
+    expect(nobody).toMatchObject({
+      status: 'live',
+      closure: null,
+      start: { payingMembers: false, runningMembers: 0, messageMaxLength: 2000 },
+    });
+    // Nobody to tell: the message could only go out now.
+    expect(Date.parse(nobody.start?.latestSendAt ?? '')).toBeGreaterThanOrEqual(before - 1000);
+    expect(Date.parse(nobody.start?.latestSendAt ?? '')).toBeLessThanOrEqual(Date.now());
+
+    const { who, creatorId, membership } = await live({ member: true });
+    expect(await stateOf(who, creatorId)).toEqual({
+      status: 'live',
+      closure: null,
+      start: {
+        payingMembers: true,
+        runningMembers: 1,
+        latestSendAt: membership?.periodEnd?.toISOString(),
+        messageMaxLength: 2000,
+      },
+    });
+  });
+
+  it('refuses what does not fit: a draft, nobody paying, a bad message or time', async () => {
+    const draft = await creator();
+    await confirmSecondFactor(draft.who);
+    const body = { message: { kind: 'suggested' }, sendAt: 'now' };
+    await refused(draft.who, 'POST', closureUrl(draft.creatorId), 409, 'page_draft', body);
+
+    const empty = await live();
+    await refused(empty.who, 'POST', closureUrl(empty.creatorId), 409, 'no_paying_members', body);
+
+    const { who, creatorId, membership } = await live({ member: true });
+    const url = closureUrl(creatorId);
+    const custom = (text: string) => ({ message: { kind: 'custom', text }, sendAt: 'now' });
+    await refused(who, 'POST', url, 422, 'message_empty', custom(' \r\n\t '));
+    await refused(who, 'POST', url, 422, 'message_too_long', custom('x'.repeat(2001)));
+    // Longer than any message with its spaces trimmed: refused before it is read.
+    await refused(who, 'POST', url, 400, 'validation_failed', custom('x'.repeat(4001)));
+    await refused(who, 'POST', url, 422, 'send_at_in_past', { ...body, sendAt: later(-DAY) });
+    const periodEnd = membership?.periodEnd?.getTime() ?? 0;
+    await refused(who, 'POST', url, 422, 'send_at_too_late', {
+      ...body,
+      sendAt: new Date(periodEnd + 60_000).toISOString(),
+    });
+    await refused(who, 'POST', url, 400, 'validation_failed', { ...body, sendAt: 'morgen' });
+    expect((await stateOf(who, creatorId)).status).toBe('live');
+    expect(test.paymentJobs.closures.filter((entry) => entry.startsWith(creatorId))).toEqual([]);
+  });
+
+  it('needs a confirmed second factor to start and to withdraw (F-69 point 6)', async () => {
+    const made = await creator({ types: ['video'] });
+    // Published directly: publishing itself needs the second factor too.
+    await client.page.update({
+      where: { creatorId: made.creatorId },
+      data: { publishedAt: new Date() },
+    });
+    const url = closureUrl(made.creatorId);
+    await refused(made.who, 'POST', url, 403, 'second_factor_setup_required', {
+      message: { kind: 'suggested' },
+      sendAt: 'now',
+    });
+    await refused(made.who, 'DELETE', url, 403, 'second_factor_setup_required');
+    // Looking stays open to the team.
+    expect((await stateOf(made.who, made.creatorId)).status).toBe('live');
+  });
+
+  it('lets the page run out with the message, for its members only, until withdrawn', async () => {
+    const { who, creatorId, address, fan, membership } = await live({ member: true });
+    const member = fan ?? ANONYMOUS;
+    const url = closureUrl(creatorId);
+    const sendAt = later(2 * DAY);
+    const text = '  Danke für alles!\r\nIch höre auf.  ';
+    const started = await ok<ClosureState>(who, 'POST', url, {
+      message: { kind: 'custom', text },
+      sendAt,
+    });
+    expect(started).toEqual({
+      status: 'closing',
+      closure: {
+        id: expect.any(String),
+        requestedAt: expect.any(String),
+        message: { kind: 'custom', text: 'Danke für alles!\nIch höre auf.' },
+        sendAt,
+        sentAt: null,
+        runningMembers: 1,
+        lastEnd: membership?.periodEnd?.toISOString(),
+      },
+      start: null,
+    });
+    const closureId = started.closure?.id ?? '';
+    expect(test.paymentJobs.closures).toContain(`${creatorId}/${closureId}`);
+    expect(
+      await client.auditLog.count({ where: { creatorId, action: 'page.closing_started' } }),
+    ).toBe(1);
+    expect(await stateOf(who, creatorId)).toEqual(started);
+
+    // Once is enough; taking it offline at once waits for the members.
+    await refused(who, 'POST', url, 409, 'closing_already', {
+      message: { kind: 'suggested' },
+      sendAt: 'now',
+    });
+    await refused(who, 'POST', `/v1/creators/${creatorId}/page/unpublish`, 409, 'members_active');
+
+    // The team and «Mein Bereich» see it run out; the page is still published.
+    const launch = await launchOf(who, creatorId);
+    expect(launch.status).toBe('live');
+    expect(launch.closure).toEqual(started.closure);
+    expect((await ok<Editor>(who, 'GET', `/v1/creators/${creatorId}/page`)).launch.closure).toEqual(
+      started.closure,
+    );
+
+    // Only members and the team see the page, and they learn that it closes (F-13).
+    expect((await send(ANONYMOUS, 'GET', `/v1/pages/${address}`)).statusCode).toBe(404);
+    const stranger = await signIn(test, `${unique('fremd')}@example.test`, {
+      remoteAddress: '198.44.0.1',
+    });
+    expect((await send(stranger, 'GET', `/v1/pages/${address}`)).statusCode).toBe(404);
+    for (const viewer of [member, who]) {
+      const seen = await ok<{ status: string; closing: boolean }>(
+        viewer,
+        'GET',
+        `/v1/pages/${address}`,
+      );
+      expect(seen).toMatchObject({ status: 'live', closing: true });
+    }
+
+    // «Offline-Nehmen zurücknehmen»: live for everyone again.
+    const withdrawn = await ok<ClosureState>(who, 'DELETE', url);
+    expect(withdrawn).toMatchObject({
+      status: 'live',
+      closure: null,
+      start: { payingMembers: true, runningMembers: 1 },
+    });
+    expect(
+      test.paymentJobs.closures.filter((entry) => entry === `${creatorId}/${closureId}`),
+    ).toHaveLength(2);
+    expect(
+      await client.auditLog.count({ where: { creatorId, action: 'page.closing_withdrawn' } }),
+    ).toBe(1);
+    expect((await launchOf(who, creatorId)).closure).toBeNull();
+    const back = await ok<{ closing: boolean }>(ANONYMOUS, 'GET', `/v1/pages/${address}`);
+    expect(back.closing).toBe(false);
+    await refused(who, 'DELETE', url, 409, 'not_closing');
+
+    // Started again with Aera's suggestion, for now.
+    const before = Date.now();
+    const again = await ok<ClosureState>(who, 'POST', url, {
+      message: { kind: 'suggested' },
+      sendAt: 'now',
+    });
+    expect(again.closure?.message).toEqual({ kind: 'suggested' });
+    expect(again.closure?.id).not.toBe(closureId);
+    expect(Date.parse(again.closure?.sendAt ?? '')).toBeGreaterThanOrEqual(before - 1000);
+  });
+
+  it('takes a planned time a little in the past as now', async () => {
+    const { who, creatorId } = await live({ member: true });
+    const before = Date.now();
+    const started = await ok<ClosureState>(who, 'POST', closureUrl(creatorId), {
+      message: { kind: 'suggested' },
+      sendAt: later(-2 * 60_000),
+    });
+    expect(Date.parse(started.closure?.sendAt ?? '')).toBeGreaterThanOrEqual(before - 1000);
+  });
+
+  it('goes offline at once when nobody pays any more', async () => {
+    const { who, creatorId, address, membership } = await live({ member: true });
+    const started = await ok<ClosureState>(who, 'POST', closureUrl(creatorId), {
+      message: { kind: 'suggested' },
+      sendAt: 'now',
+    });
+    const closureId = started.closure?.id ?? '';
+    if (membership === null) throw new Error('no membership');
+    // The member's membership ended before the worker got to it.
+    const ended = new Date(Date.now() - 1000);
+    await applyMembershipState(db.forCreator(creatorId), membership.id, {
+      status: 'canceled',
+      priceId: membership.priceId,
+      periodStart: membership.periodStart,
+      periodEnd: membership.periodEnd,
+      cancelAt: null,
+      endedAt: ended,
+      providerPaymentMethodId: null,
+      pause: null,
+      change: null,
+      pending: null,
+      at: new Date(),
+    });
+    expect((await stateOf(who, creatorId)).closure?.runningMembers).toBe(0);
+
+    const response = await unpublish(who, creatorId);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json<Editor>()).toMatchObject({ status: 'draft', launch: { closure: null } });
+    const closure = await client.pageClosure.findUniqueOrThrow({ where: { id: closureId } });
+    expect(closure.completedAt).not.toBeNull();
+    expect(
+      test.paymentJobs.closures.filter((entry) => entry === `${creatorId}/${closureId}`),
+    ).toHaveLength(2);
+    expect((await send(ANONYMOUS, 'GET', `/v1/pages/${address}`)).statusCode).toBe(404);
+    expect(await stateOf(who, creatorId)).toEqual({ status: 'draft', closure: null, start: null });
+  });
+
+  it('does not fail when the queue is out of reach: the worker finds the closure', async () => {
+    const { who, creatorId } = await live({ member: true });
+    const before = test.paymentJobs.closures.length;
+    test.paymentJobs.failing = true;
+    try {
+      const started = await ok<ClosureState>(who, 'POST', closureUrl(creatorId), {
+        message: { kind: 'suggested' },
+        sendAt: 'now',
+      });
+      expect(started.status).toBe('closing');
+      expect((await ok<ClosureState>(who, 'DELETE', closureUrl(creatorId))).status).toBe('live');
+    } finally {
+      test.paymentJobs.failing = false;
+    }
+    expect(test.paymentJobs.closures).toHaveLength(before);
+    expect(await client.pageClosure.count({ where: { creatorId, settledAt: null } })).toBe(1);
+  });
+
+  it('is for the team of the page only', async () => {
+    const { creatorId } = await live({ member: true });
+    const other = await creator();
+    await confirmSecondFactor(other.who);
+    const url = closureUrl(creatorId);
+    await refused(other.who, 'GET', url, 404, 'not_found');
+    await refused(other.who, 'POST', url, 404, 'not_found', {
+      message: { kind: 'suggested' },
+      sendAt: 'now',
+    });
+    await refused(other.who, 'DELETE', url, 404, 'not_found');
+    await refused(ANONYMOUS, 'GET', url, 401, 'unauthenticated');
+    expect(await client.pageClosure.count({ where: { creatorId } })).toBe(0);
   });
 });
 

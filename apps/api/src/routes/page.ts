@@ -374,7 +374,12 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
     const seen = await app.access.pageAccess(viewerFor(request.viewer), found.creatorId);
     if (!seen.visible) throw notFound();
     const tenant = db.forCreator(found.creatorId);
-    return { tenant, team: seen.role !== null, loaded: await loadPage(tenant, config.currencies) };
+    return {
+      tenant,
+      team: seen.role !== null,
+      closing: seen.closing,
+      loaded: await loadPage(tenant, config.currencies),
+    };
   }
 
   /** Who the posts are shown to: the viewer, or the team's preview. */
@@ -457,7 +462,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         posts,
         collections,
         config.checkout.tipMessageMaxLength,
-        { seatsTaken: taken, mine, twintMandate: mandate !== null },
+        { seatsTaken: taken, mine, twintMandate: mandate !== null, closing: found.closing },
       );
     },
   );
