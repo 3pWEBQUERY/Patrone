@@ -731,7 +731,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - E2E gegen einen lokalen Stripe-Ersatz, auch für Stripe.js. Gemessen wird die Zeit bis zum Zugriff.
     - Fotos, Bericht.
     - Ende-zu-Ende im Stripe-Testmodus, sobald F-26 erfüllt ist.
-- **Stand:** gebaut am 12.12.2026, Bericht `docs/berichte/19-checkout.md`; geprüft gegen einen lokalen Stripe-Ersatz. Die Prüfung im Stripe-Testmodus je Zahlungsart fehlt noch (F-26).
+- **Stand:** gebaut am 12.12.2026, Bericht `docs/berichte/19-checkout.md`; geprüft gegen einen lokalen Stripe-Ersatz, in der CI grün (Lauf 48967643295). Die Prüfung im Stripe-Testmodus je Zahlungsart fehlt noch (F-26).
   - Erledigt (12.12.2026), aus Teil 1:
     - Regeln in `domain`.
     - Tabelle `orders` mit Prüfungen in der Datenbank: Preis, Betrag, Zustandswechsel, Buchung, Berechtigung genau einer bezahlten Bestellung, Lizenzschlüssel.

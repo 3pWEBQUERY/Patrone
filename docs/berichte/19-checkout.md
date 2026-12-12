@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 19: Checkout und Einmalkäufe
 
 **Datum:** 12.12.2026
-**Stand:** gebaut und lokal geprüft, gegen einen lokalen Stripe-Ersatz, auch für Stripe.js. Die **Prüfung im Stripe-Testmodus ist nicht gelaufen**: Es gibt keinen Testschlüssel, und das Netz dieser Umgebung lässt `api.stripe.com` und `js.stripe.com` nicht durch (F-26). CI: wird nachgetragen.
+**Stand:** gebaut und lokal geprüft, gegen einen lokalen Stripe-Ersatz, auch für Stripe.js. Die **Prüfung im Stripe-Testmodus ist nicht gelaufen**: Es gibt keinen Testschlüssel, und das Netz dieser Umgebung lässt `api.stripe.com` und `js.stripe.com` nicht durch (F-26). In der CI grün (Lauf 48967643295 auf `4041261`).
 
 Gebaut gegen PRD F-2 (Gastkauf), F-3 (Zahlungsarten), F-5 (Belege), E-3 (Einzelkauf von Beiträgen), E-4 (freie Preiswahl), E-5 (Trinkgeld mit Nachricht), E-6 (Produkte mit Download und Lizenzschlüssel), M-10 (Milchglas löst sich ohne Neuladen) und Abschnitt 9 (Steuern, Belege). Die Vorlagen geben die Kauf-Schaltflächen, die Milchglas-Fläche und den Trinkgeld-Abschnitt vor; der Kauf selbst hat keine Vorlage (F-06), und die Kaufknöpfe der Vorlage zeigen nur einen Hinweis. Neue Fragen: F-55 bis F-59. Der Abschnitt ging in neun Commits:
 
@@ -172,6 +172,17 @@ Alle Dateien dieses Abschnitts liegen bei mindestens 90 %. Die Zweige, die in `w
 - **Ganze Suite, 390 und 1440 px: 144 von 144 bestanden** (5.3 Minuten). Danach änderten sich nur noch die entfernte Regel `twintAccepts` (ohne Nutzer) und der Lastschrift-Satz; `kauf.spec.ts` und die Fotos liefen danach nochmals durch.
 - **Fotos** (`pnpm --filter @aera/web report:photos kauf`): 2 von 2 bestanden.
 
+**CI:**
+
+- **Lauf 48967643295 auf `4041261`: erfolgreich** (26 Minuten).
+- Job «Lint, types, tests»: Formatierung, Lint, Typprüfung, Unit- und Integrationstests, Build und Start der gebauten Dienste.
+- Ende-zu-Ende-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px (21 Minuten).
+- **Zwei Zwischenstände dieses Abschnitts waren rot**; beides ist im Commit `4041261` behoben:
+  - Lauf 48959317665 auf `d9c4e72`: **fehlgeschlagen** in den Ende-zu-Ende-Tests. Dem Web-Server der Tests fehlte `STRIPE_PUBLISHABLE_KEY`.
+  - Lauf 48963864978 auf `ab713eb`: **fehlgeschlagen** in den Unit- und Integrationstests. Ein db-Test hing von der Uhrzeit ab.
+  - Lauf 48963601199 auf `917f4eb` wurde abgebrochen, weil der nächste Push ihn ersetzte.
+- Auch die CI prüft gegen den lokalen Stripe-Ersatz, nicht im Stripe-Testmodus (F-26).
+
 ## Ansichten im Browser (390 und 1440 px)
 
 Die Bilder liegen in `docs/berichte/bilder/19-checkout/`. Neu erzeugen mit `pnpm --filter @aera/web report:photos kauf`. Der Kauf hat keine Vorlage (F-06), und die Kaufknöpfe der Vorlage zeigen nur einen Hinweis; die Bilder zeigen deshalb nur Aera. Beispiel ist eine Musik-Seite mit einem Beitrag zu CHF 3, dem Produkt «Notenheft» zu CHF 12 mit Datei und Lizenzschlüsseln und dem Trinkgeld-Abschnitt.
@@ -222,4 +233,3 @@ Keine davon greift einer offenen Frage vor; jede lässt sich ändern.
 - Die Prüfung im Stripe-Testmodus je Zahlungsart, sobald es einen Testschlüssel gibt und das Netz `api.stripe.com` und `js.stripe.com` zulässt (F-26). Erst sie zeigt, ob Apple Pay, Google Pay und TWINT im eingebetteten Checkout erscheinen und wie Stripes Formular im Dialog aussieht.
 - Die Nachricht zum Trinkgeld im Studio zeigen (Abschnitt 23, F-58).
 - Zwei Dateien aus früheren Abschnitten unter 90 %: access `resolvers.ts` (Zweige) und db `exports.ts` (Anweisungen). Sie stammen aus Abschnitt 14 und 15; ich bringe sie mit dem nächsten Abschnitt, der sie ändert, über 90 %.
-- Das Ergebnis der CI für diesen Commit.
