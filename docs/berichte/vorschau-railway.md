@@ -42,7 +42,7 @@ Projekt «Aera» auf Railway, Umgebung «vorschau», alles in der Region Amsterd
    - `MAIL_TLS_KEY_B64` bei **mailpit**: der private Schlüssel zum Zertifikat in `MAIL_TLS_CERT`, Base64 in einer Zeile, damit er sich ohne Zeilenumbrüche einfügen lässt. Der Startbefehl von Mailpit schreibt ihn entschlüsselt in eine Datei mit Rechten nur für den Prozess und entfernt die Variable vor dem Start.
 
    Wer die Werte lieber selbst erzeugt, nimmt für die ersten beiden `openssl rand -hex 32` und für das Passwort ein eigenes. Den Mail-Schlüssel gibt es nur in der Datei; ohne ihn bräuchte Mailpit ein neues Zertifikat und der Worker eine neue Stelle in `PREVIEW_MAIL_CA`.
-2. **Mailpit-Adresse:** Erst wenn `MP_UI_AUTH` gesetzt ist, bekommt Mailpit eine öffentliche Adresse. Ohne Passwort wären die Anmeldelinks für alle lesbar.
+2. **Mailpit-Adresse:** `https://mailpit-vorschau.up.railway.app` (seit 12.12.2026, 20 Uhr). Der Startbefehl von Mailpit bricht ab, solange `MP_UI_AUTH` nicht die Form `name:passwort` hat. So ist die Adresse nie ohne Passwort erreichbar, und die Anmeldelinks sind nicht für alle lesbar.
 3. **Öffentliche Creator-Seiten** (`<adresse>.<domain>`) brauchen eine Domain mit Unterdomains (F-23). Eine Adresse unter `up.railway.app` hat keine. In der Vorschau gehen Startseite, Anmelden, Onboarding, Mein Bereich mit Fan-Ansicht, Studio, Konto und Admin; die öffentliche Seite eines Creators unter eigener Unterdomain geht nicht.
 4. **Abschnitt 29** bleibt offen: Produktion und Staging, eigener Datenbank-Benutzer, Sicherungen, Cloudflare.
 
@@ -62,3 +62,10 @@ Erster Lauf am 12.12.2026 auf `f9b7c46`:
 | cron-5min, cron-stuendlich, cron-taeglich | Build erfolgreich, warten auf ihren Zeitplan |
 
 Lokal: Test für `/health` (1/1 bestanden), `tsc` und `eslint` für das Web ohne Fehler.
+
+## Nachtrag 12.12.2026, abends
+
+Alexander meldete: `/` zeigt «404 – This page could not be found.», und api, worker und mailpit stürzen ab.
+- **404 auf `/`:** erwartet. Die Startseite ist Abschnitt 13 und blockiert (F-01, F-28, F-29). Einstieg ist `/anmelden` (Anmelden) oder `/start` (Onboarding).
+- **Abstürze:** Die Logs zeigen nur die fehlenden Werte: api `AUTH_ENCRYPTION_KEY` und `EMAIL_LINK_SECRET`, worker `EMAIL_LINK_SECRET`, mailpit den Schlüssel. Andere Fehler gibt es keine. Die Dienste starten, sobald die vier Werte gesetzt sind.
+- **Geändert:** Mailpit startet nur noch mit Passwort, und die Adresse `https://mailpit-vorschau.up.railway.app` ist angelegt. Alexander muss danach nichts mehr tun.
