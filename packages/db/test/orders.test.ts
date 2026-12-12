@@ -681,6 +681,43 @@ describe('paying an order', () => {
   });
 });
 
+describe('the purchases of a person', () => {
+  it('lists the paid orders at every creator, the newest first, a page at a time', async () => {
+    const s = await shop();
+    const other = await shop();
+    const mine = [
+      await paid(s),
+      await paid(other, productOrder(other, signedIn(s.fan.id))),
+      await paid(other, postOrder(other, signedIn(s.fan.id))),
+    ];
+    // Not paid, or someone else's: not in the list.
+    await openOrder(s.tenant, productOrder(s));
+    await paid(other);
+
+    const newestFirst = [...mine].sort((a, b) => (a.id < b.id ? 1 : -1));
+    const all = await ctx.db.orders.paidOf(s.fan.id, { after: null, limit: 10 });
+    expect(all.map((row) => row.id)).toEqual(newestFirst.map((row) => row.id));
+    expect(all.find((row) => row.kind === 'product')).toEqual({
+      id: mine[1]?.id,
+      creatorId: other.creator.id,
+      kind: 'product',
+      postId: null,
+      productId: other.product.id,
+      amount: 1500,
+      currency: 'CHF',
+      paidAt: at,
+      receiptNumber: null,
+    });
+
+    const first = await ctx.db.orders.paidOf(s.fan.id, { after: null, limit: 2 });
+    const last = first.at(-1);
+    if (last === undefined) throw new Error('no page');
+    const rest = await ctx.db.orders.paidOf(s.fan.id, { after: last, limit: 2 });
+    expect([...first, ...rest].map((row) => row.id)).toEqual(newestFirst.map((row) => row.id));
+    expect(await ctx.db.orders.paidOf('kein-konto', { after: null, limit: 2 })).toEqual([]);
+  });
+});
+
 describe('what an order keeps', () => {
   it('never changes what was sold, to whom and for how much', async () => {
     const s = await shop();

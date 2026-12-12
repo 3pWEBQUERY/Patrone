@@ -433,7 +433,35 @@ export async function hasOrders(
 
 // ── Platform side ──────────────────────────────────────────────────────
 
+/** A paid order in the list of a person's purchases (library, F-57). */
+export interface PaidOrderSummary {
+  readonly id: string;
+  readonly creatorId: string;
+  readonly kind: 'post' | 'product' | 'tip';
+  readonly postId: string | null;
+  readonly productId: string | null;
+  readonly amount: number;
+  readonly currency: string;
+  readonly paidAt: Date;
+  readonly receiptNumber: string | null;
+}
+
+/** Where the next page of purchases starts: after this one. */
+export interface PaidOrderCursor {
+  readonly paidAt: Date;
+  readonly id: string;
+}
+
 export interface Orders {
+  /**
+   * The paid orders of a person at all creators, the newest first, a page
+   * at a time after `after`. Only the buyer's own; a guest's purchases are
+   * theirs once the order holds their account (F-55).
+   */
+  paidOf(
+    buyerId: string,
+    page: { readonly after: PaidOrderCursor | null; readonly limit: number },
+  ): Promise<PaidOrderSummary[]>;
   /** The order behind a checkout session; the entry point for its events. */
   bySession(sessionId: string): Promise<{ id: string; creatorId: string } | null>;
   /**
@@ -484,6 +512,38 @@ export function createOrders(client: PrismaClient): Orders {
   }
 
   return {
+    async paidOf(buyerId, { after, limit }) {
+      if (!isUuid(buyerId)) return [];
+      const rows = await client.order.findMany({
+        where: {
+          buyerId,
+          status: 'paid',
+          ...(after === null
+            ? {}
+            : {
+                OR: [
+                  { paidAt: { lt: after.paidAt } },
+                  { paidAt: after.paidAt, id: { lt: after.id } },
+                ],
+              }),
+        },
+        orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
+        take: limit,
+        select: {
+          id: true,
+          creatorId: true,
+          kind: true,
+          postId: true,
+          productId: true,
+          amount: true,
+          currency: true,
+          paidAt: true,
+          receiptNumber: true,
+        },
+      });
+      return rows.flatMap((row) => (row.paidAt === null ? [] : [{ ...row, paidAt: row.paidAt }]));
+    },
+
     async bySession(sessionId) {
       if (sessionId.length === 0) return null;
       return client.order.findUnique({

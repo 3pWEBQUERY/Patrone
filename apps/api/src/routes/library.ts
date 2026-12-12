@@ -20,6 +20,8 @@ import { exportKey, type Storage } from '@aera/storage';
 import { viewerOf } from '../auth/session.js';
 import type { DataExportJobs } from '../data-export-jobs.js';
 import { ApiError } from '../errors.js';
+import { cursorQuery, decodeCursor, encodeCursor } from '../posts.js';
+import { boughtViews } from '../purchases.js';
 import { tierNames } from '../studio.js';
 
 /**
@@ -67,6 +69,12 @@ const purchaseView = z.object({
   since: z.date(),
 });
 
+/** A bought product, with the files its buyer downloads (E-2). */
+const productPurchaseView = purchaseView.extend({
+  /** For /v1/creators/:creatorId/media/:mediaId/files/original; checked files only. */
+  files: z.array(z.object({ mediaId: z.string(), fileName: z.string(), byteSize: z.number() })),
+});
+
 const libraryCreator = z.object({
   creatorId: z.string(),
   pageName: z.string(),
@@ -76,7 +84,7 @@ const libraryCreator = z.object({
   avatar: z.object({ id: z.string() }).nullable(),
   memberships: z.array(membershipView),
   posts: z.array(purchaseView),
-  products: z.array(purchaseView),
+  products: z.array(productPurchaseView),
 });
 
 const resumeView = z.object({
@@ -93,6 +101,30 @@ const resumeView = z.object({
   /** Share heard, 0 to 1; null without a known length. */
   progress: z.number().nullable(),
   updatedAt: z.date(),
+});
+
+/** Purchases listed per page under «Käufe». */
+const ORDERS_PAGE = 20;
+
+const boughtOrderView = z.object({
+  id: z.string(),
+  creatorId: z.string(),
+  pageName: z.string(),
+  kind: z.enum(['post', 'product', 'tip']),
+  /** Null for a tip, or where the buyer may no longer see what they bought. */
+  title: z.string().nullable(),
+  amount: z.number().int(),
+  currency: z.string(),
+  paidAt: z.date(),
+  /** For /v1/creators/:creatorId/orders/:id/receipt once numbered. */
+  receiptNumber: z.string().nullable(),
+  licenseKey: z.string().nullable(),
+});
+
+const ordersView = z.object({
+  orders: z.array(boughtOrderView),
+  /** Pass as `cursor` for the next purchases; null at the end. */
+  next: z.string().nullable(),
 });
 
 const libraryView = z.object({
@@ -218,7 +250,7 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
       allowed(viewer, creatorId, 'post', [...posts.keys()]),
       allowed(viewer, creatorId, 'product', [...products.keys()]),
     ]);
-    const [postRows, productRows] = await Promise.all([
+    const [postRows, productRows, fileRows] = await Promise.all([
       postIds.length === 0
         ? []
         : tenant.post.findMany({
@@ -231,7 +263,31 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
             where: { id: { in: productIds } },
             select: { id: true, name: true },
           }),
+      productIds.length === 0
+        ? []
+        : tenant.productFile.findMany({
+            where: {
+              productId: { in: productIds },
+              media: { status: 'ready', deletedAt: null },
+            },
+            orderBy: [{ productId: 'asc' }, { position: 'asc' }],
+            select: {
+              productId: true,
+              media: { select: { id: true, fileName: true, byteSize: true } },
+            },
+          }),
     ]);
+    const filesOf = new Map<string, { mediaId: string; fileName: string; byteSize: number }[]>();
+    for (const row of fileRows) {
+      filesOf.set(row.productId, [
+        ...(filesOf.get(row.productId) ?? []),
+        {
+          mediaId: row.media.id,
+          fileName: row.media.fileName,
+          byteSize: Number(row.media.byteSize),
+        },
+      ]);
+    }
     // Only what the access check allowed was read; the rest has no title here.
     const bought = (
       found: readonly { id: string; title: string }[],
@@ -259,7 +315,7 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
       products: bought(
         productRows.map((row) => ({ id: row.id, title: row.name })),
         products,
-      ),
+      ).map((product) => ({ ...product, files: filesOf.get(product.id) ?? [] })),
     };
     const empty =
       entry.memberships.length === 0 && entry.posts.length === 0 && entry.products.length === 0;
@@ -351,6 +407,75 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
         );
       reply.header('cache-control', PRIVATE);
       return { creators, resume };
+    },
+  );
+
+  app.get(
+    '/v1/me/orders',
+    {
+      config: SELF,
+      schema: {
+        tags: ['Bibliothek'],
+        summary: 'What the signed-in person paid for, newest first, with receipts and licence keys',
+        querystring: cursorQuery,
+        response: { 200: ordersView },
+      },
+    },
+    async (request, reply) => {
+      const userId = viewerOf(request).user.id;
+      const viewer = viewerFor({ user: { id: userId } });
+      const cursor = request.query.cursor === undefined ? null : decodeCursor(request.query.cursor);
+      const rows = await db.orders.paidOf(userId, {
+        after: cursor === null ? null : { paidAt: cursor.at, id: cursor.id },
+        limit: ORDERS_PAGE + 1,
+      });
+      const page = rows.slice(0, ORDERS_PAGE);
+      const creatorIds = [...new Set(page.map((row) => row.creatorId))];
+      const perCreator = await Promise.all(
+        creatorIds.map(async (creatorId) => {
+          const tenant = db.forCreator(creatorId);
+          const [info, views] = await Promise.all([
+            tenant.page.findUnique({ where: { creatorId }, select: { name: true } }),
+            boughtViews(
+              app.access,
+              db,
+              viewer,
+              creatorId,
+              page.filter((row) => row.creatorId === creatorId),
+            ),
+          ]);
+          return [creatorId, { pageName: info?.name ?? null, views }] as const;
+        }),
+      );
+      const byCreator = new Map(perCreator);
+      const orders = page.flatMap((row) => {
+        const of = byCreator.get(row.creatorId);
+        if (of === undefined || of.pageName === null) return [];
+        const view = of.views.get(row.id);
+        return [
+          {
+            id: row.id,
+            creatorId: row.creatorId,
+            pageName: of.pageName,
+            kind: row.kind,
+            title: view?.title ?? null,
+            amount: row.amount,
+            currency: row.currency,
+            paidAt: row.paidAt,
+            receiptNumber: row.receiptNumber,
+            licenseKey: view?.licenseKey ?? null,
+          },
+        ];
+      });
+      const last = page.at(-1);
+      reply.header('cache-control', PRIVATE);
+      return {
+        orders,
+        next:
+          rows.length > ORDERS_PAGE && last !== undefined
+            ? encodeCursor({ at: last.paidAt, id: last.id })
+            : null,
+      };
     },
   );
 

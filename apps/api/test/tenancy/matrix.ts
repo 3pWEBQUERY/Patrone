@@ -524,6 +524,29 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       ];
     },
   },
+  'GET /v1/creators/:creatorId/orders/:orderId/receipt': {
+    tenancy: 'creator',
+    auth: 'public',
+    // The receipts of A's orders, also with another browser's purchase key.
+    probes: (world) => {
+      const orders = `/v1/creators/${world.a.creatorId}/orders`;
+      const otherKey = { [purchaseKeyCookie(loadApiConfig()).name]: newToken() };
+      return [
+        { method: 'GET', url: `${orders}/${world.a.orderId}/receipt` },
+        { method: 'GET', url: `${orders}/${world.a.guestOrderId}/receipt`, cookies: otherKey },
+      ];
+    },
+  },
+  'HEAD /v1/creators/:creatorId/orders/:orderId/receipt': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => [
+      {
+        method: 'HEAD',
+        url: `/v1/creators/${world.a.creatorId}/orders/${world.a.orderId}/receipt`,
+      },
+    ],
+  },
   'POST /v1/creators/:creatorId/payouts/link': {
     tenancy: 'creator',
     auth: 'second_factor',
@@ -1153,6 +1176,17 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
         ...probe,
         payload: { email: false },
       })),
+  },
+  'GET /v1/me/orders': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // The purchases of whoever asks: never those of A's fan.
+    probes: () => [{ method: 'GET', url: '/v1/me/orders' }],
+  },
+  'HEAD /v1/me/orders': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/me/orders' }],
   },
   'GET /v1/me/library': {
     tenancy: 'self',

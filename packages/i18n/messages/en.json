@@ -1885,5 +1885,18 @@
   },
   "checkout": {
     "lineItem": "{kind, select, post {“{item}” by {page}} product {“{item}” by {page}} untitled {Post by {page}} other {Tip for {page}}}"
+  },
+  "receipt": {
+    "title": "Receipt",
+    "number": "Number",
+    "date": "Date",
+    "buyer": "For",
+    "paidWith": "Paid with",
+    "method": "{method, select, card {Card} twint {TWINT} sepa_debit {SEPA Direct Debit} link {Link} other {{method}}}",
+    "vatId": "VAT no. {vatId}",
+    "description": "Description",
+    "item": "{kind, select, post {“{item}” by {page}} product {“{item}” by {page}} untitledPost {Post by {page}} untitledProduct {Product by {page}} other {Tip for {page}}}",
+    "total": "Total",
+    "fileName": "Receipt-{number}.pdf"
   }
 }

@@ -57,9 +57,9 @@ beforeAll(async () => {
       now: () => clock,
     },
   );
-  // The same platform before payments are set up.
+  // The same platform before payments and receipts are set up.
   offline = await createTestApp(
-    {},
+    { checkout: { ...base, receiptIssuer: { name: null, address: [], vatId: null } } },
     { db, pool: new pg.Pool({ connectionString: testDb.url, max: 2 }) },
   );
   await Promise.all([test.app.ready(), offline.app.ready()]);
@@ -611,6 +611,14 @@ describe('the checkout of a product', () => {
     const { opened } = await bought(who, s, { kind: 'product', productId: s.licence.id });
     expect((await orderOf(s, opened.orderId)).licenseKeyId).not.toBeNull();
   });
+
+  it('is sold out while every licence key is held by an order', async () => {
+    const s = await shop();
+    await bought(await fan(), s, { kind: 'product', productId: s.licence.id });
+    const late = await buy(await fan(), s, { kind: 'product', productId: s.licence.id });
+    expect(late.statusCode, late.body).toBe(409);
+    expect(late.json()).toMatchObject({ error: { code: 'sold_out' } });
+  });
 });
 
 describe('a tip', () => {
@@ -672,6 +680,19 @@ describe('the checkout limits', () => {
     );
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({ error: { code: 'payments_unavailable' } });
+  });
+
+  it('waits for the second factor the session still owes', async () => {
+    const s = await shop();
+    const who = await fan();
+    // An authenticator app set up elsewhere: this session has not confirmed it.
+    await client.totpFactor.create({
+      data: { userId: who.userId, secret: Buffer.alloc(44), confirmedAt: at(-DAY) },
+    });
+    const response = await buy(who, s, { kind: 'product', productId: s.pack.id });
+    expect(response.statusCode, response.body).toBe(403);
+    expect(response.json()).toMatchObject({ error: { code: 'second_factor_required' } });
+    expect(await s.tenant.order.count()).toBe(0);
   });
 
   it('opens a few checkouts per address and hour (until F-19)', async () => {
@@ -739,6 +760,7 @@ describe('where an order stands', () => {
       currency: 'CHF',
       paidAt: null,
       receiptNumber: null,
+      licenseKey: null,
     });
     const account = await db.accounts.accountForPurchase('gast@example.test', 'de-CH');
     await payOpenTestOrder(
@@ -775,6 +797,155 @@ describe('where an order stands', () => {
       url: `/v1/creators/keine-id/orders/${opened.orderId}`,
     });
     expect(bad.statusCode).toBe(404);
+  });
+});
+
+describe('what a buyer keeps (F-57)', () => {
+  /** Pays an order opened through the API, with its receipt number. */
+  async function pay(s: Shop, orderId: string, paidAt: Date, guestAccountId?: string) {
+    const order = await payOpenTestOrder(
+      s.tenant,
+      await orderOf(s, orderId),
+      paidAt,
+      guestAccountId,
+    );
+    const year = 2026;
+    return db.orders.assignReceiptNumber({ orderId: order.id, creatorId: s.creatorId, year });
+  }
+
+  const receipt = (who: Identity, s: Shop, orderId: string, app = test) =>
+    app.app.inject(
+      as(who, { method: 'GET', url: `/v1/creators/${s.creatorId}/orders/${orderId}/receipt` }),
+    );
+
+  it('gives the buyer the licence key and the receipt as a PDF, and nobody else', async () => {
+    const s = await shop();
+    const who = await fan();
+    const { opened } = await bought(who, s, { kind: 'product', productId: s.licence.id });
+    expect((await receipt(who, s, opened.orderId)).statusCode).toBe(404);
+    const number = await pay(s, opened.orderId, at(-MINUTE));
+
+    const order = await test.app.inject(
+      as(who, { method: 'GET', url: `/v1/creators/${s.creatorId}/orders/${opened.orderId}` }),
+    );
+    expect(order.json()).toMatchObject({
+      status: 'paid',
+      receiptNumber: number,
+      licenseKey: 'LIZENZ-1',
+    });
+
+    const pdf = await receipt(who, s, opened.orderId);
+    expect(pdf.statusCode, pdf.body).toBe(200);
+    expect(pdf.headers['content-type']).toBe('application/pdf');
+    expect(pdf.headers['cache-control']).toBe('private, no-store');
+    expect(pdf.headers['content-disposition']).toBe(`attachment; filename="Beleg-${number}.pdf"`);
+    expect(pdf.rawPayload.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+
+    const other = await fan();
+    expect((await receipt(other, s, opened.orderId)).statusCode).toBe(404);
+    expect((await receipt(ANONYMOUS, s, opened.orderId)).statusCode).toBe(404);
+    expect((await receipt(who, s, 'kein-beleg')).statusCode).toBe(404);
+    const elsewhere = await shop();
+    expect((await receipt(who, elsewhere, opened.orderId)).statusCode).toBe(404);
+
+    // Without an issuer there are no receipts.
+    const there = await signIn(offline, who.email, { remoteAddress: nextAddress() });
+    const missing = await receipt(there, s, opened.orderId, offline);
+    expect(missing.statusCode).toBe(503);
+    expect(missing.json()).toMatchObject({ error: { code: 'receipts_unavailable' } });
+  });
+
+  it('gives the receipt to the guest browser that paid', async () => {
+    const s = await shop();
+    const { opened, key } = await bought(ANONYMOUS, s, { kind: 'tip', amount: 700, ...asGuest });
+    const account = await db.accounts.accountForPurchase('gast@example.test', 'de-CH');
+    await pay(s, opened.orderId, at(-MINUTE), account?.userId);
+    const pdf = await receipt(guest(key), s, opened.orderId);
+    expect(pdf.statusCode, pdf.body).toBe(200);
+    expect(pdf.headers['content-type']).toBe('application/pdf');
+    expect((await receipt(guest('z'.repeat(43)), s, opened.orderId)).statusCode).toBe(404);
+  });
+
+  it('lists what the person paid for, newest first, also when a post went to the trash', async () => {
+    const s = await shop();
+    const who = await fan();
+    const post = await bought(who, s, { kind: 'post', postId: s.sold.id });
+    const licence = await bought(who, s, { kind: 'product', productId: s.licence.id });
+    const tip = await bought(who, s, { kind: 'tip', amount: 500 });
+    const unpaid = await bought(who, s, { kind: 'product', productId: s.pack.id });
+    const numbers = {
+      post: await pay(s, post.opened.orderId, at(-3 * MINUTE)),
+      licence: await pay(s, licence.opened.orderId, at(-2 * MINUTE)),
+      tip: await pay(s, tip.opened.orderId, at(-MINUTE)),
+    };
+    const list = async (cursor?: string) =>
+      test.app.inject(
+        as(who, {
+          method: 'GET',
+          url: `/v1/me/orders${cursor === undefined ? '' : `?cursor=${cursor}`}`,
+        }),
+      );
+    const response = await list();
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    const common = { creatorId: s.creatorId, pageName: 'Mara Lindqvist', currency: 'CHF' };
+    expect(response.json()).toEqual({
+      orders: [
+        {
+          ...common,
+          id: tip.opened.orderId,
+          kind: 'tip',
+          title: null,
+          amount: 500,
+          paidAt: at(-MINUTE).toISOString(),
+          receiptNumber: numbers.tip,
+          licenseKey: null,
+        },
+        {
+          ...common,
+          id: licence.opened.orderId,
+          kind: 'product',
+          title: 'Plugin-Lizenz',
+          amount: 2900,
+          paidAt: at(-2 * MINUTE).toISOString(),
+          receiptNumber: numbers.licence,
+          licenseKey: 'LIZENZ-1',
+        },
+        {
+          ...common,
+          id: post.opened.orderId,
+          kind: 'post',
+          title: 'Studio-Session',
+          amount: 500,
+          paidAt: at(-3 * MINUTE).toISOString(),
+          receiptNumber: numbers.post,
+          licenseKey: null,
+        },
+      ],
+      next: null,
+    });
+    expect(response.body).not.toContain(unpaid.opened.orderId);
+
+    // In the trash, the post keeps its place on the list, but not its title.
+    await s.tenant.post.update({ where: { id: s.sold.id }, data: { deletedAt: at(0) } });
+    const later = (await list()).json<{ orders: { id: string; title: string | null }[] }>();
+    expect(later.orders.find((row) => row.id === post.opened.orderId)?.title).toBeNull();
+    // The same for a product, and its key stays hidden while it is there.
+    await s.tenant.product.update({ where: { id: s.licence.id }, data: { deletedAt: at(0) } });
+    const trashed = (await list()).json<{
+      orders: { id: string; title: string | null; licenseKey: string | null }[];
+    }>();
+    expect(trashed.orders.find((row) => row.id === licence.opened.orderId)).toMatchObject({
+      title: null,
+      licenseKey: null,
+    });
+
+    // Nothing for anyone else; a cursor that is not one is refused.
+    const other = await fan();
+    const none = await test.app.inject(as(other, { method: 'GET', url: '/v1/me/orders' }));
+    expect(none.json()).toEqual({ orders: [], next: null });
+    expect((await list('kaputt')).statusCode).toBe(400);
+    expect((await test.app.inject({ method: 'GET', url: '/v1/me/orders' })).statusCode).toBe(401);
   });
 });
 

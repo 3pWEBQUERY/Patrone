@@ -21,6 +21,7 @@ import {
   isDeletedEmail,
   ORDER_KINDS,
   ORDER_STATUSES,
+  PLATFORM_TIME_ZONE,
   tipAmount,
   tipMessage,
   type CheckoutAmountResult,
@@ -37,6 +38,8 @@ import { fanOffers } from '../offers.js';
 import { loadPage, notFound, type LoadedPage } from '../page-view.js';
 import { providerFailure } from '../payouts.js';
 import { fanPost, type FanContext } from '../posts.js';
+import { boughtViews } from '../purchases.js';
+import { receiptText, renderReceipt } from '../receipt.js';
 
 /**
  * Buying from a creator's page (section 19; PRD F-2, F-3, E-3 to E-5):
@@ -132,6 +135,8 @@ const orderView = z.object({
   currency: z.string(),
   paidAt: z.date().nullable(),
   receiptNumber: z.string().nullable(),
+  /** The licence key of a paid product, while the buyer may see the product. */
+  licenseKey: z.string().nullable(),
 });
 
 const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
@@ -429,6 +434,12 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
         claimHash: request.purchaseClaim,
       });
       if (order === null) throw notFound();
+      const bought =
+        order.status === 'paid' && order.kind === 'product'
+          ? (await boughtViews(app.access, db, contentViewerOf(request), creatorId, [order])).get(
+              order.id,
+            )
+          : undefined;
       return {
         id: order.id,
         kind: order.kind,
@@ -439,7 +450,62 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
         currency: order.currency,
         paidAt: order.paidAt,
         receiptNumber: order.receiptNumber,
+        licenseKey: bought?.licenseKey ?? null,
       };
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/orders/:orderId/receipt',
+    {
+      config: { auth: 'public', tenancy },
+      schema: {
+        tags: ['Kauf'],
+        summary: 'The receipt of a paid order as a PDF, for its buyer (F-57)',
+        params: orderParams,
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId, orderId } = request.params;
+      if (!isUuid(creatorId)) throw notFound();
+      const tenant = db.forCreator(creatorId);
+      const order = await findBuyerOrder(tenant, orderId, {
+        userId: request.viewer?.user.id ?? null,
+        claimHash: request.purchaseClaim,
+      });
+      if (order?.status !== 'paid' || order.paidAt === null || order.receiptNumber === null) {
+        throw notFound();
+      }
+      const issuer = config.checkout.receiptIssuer;
+      if (issuer.name === null) {
+        throw new ApiError(503, 'receipts_unavailable', 'No issuer of receipts is configured');
+      }
+      const page = await tenant.page.findUnique({ where: { creatorId }, select: { name: true } });
+      if (page === null) throw notFound();
+      const [bought, [address]] = await Promise.all([
+        boughtViews(app.access, db, contentViewerOf(request), creatorId, [order]),
+        order.buyerId === null ? Promise.resolve([]) : db.mail.addressesOf([order.buyerId]),
+      ]);
+      const title = bought.get(order.id)?.title ?? null;
+      const content = {
+        locale: order.locale,
+        issuer: { ...issuer, name: issuer.name },
+        number: order.receiptNumber,
+        paidAt: order.paidAt,
+        timeZone: PLATFORM_TIME_ZONE,
+        buyerEmail: address?.email ?? null,
+        pageName: page.name,
+        item: order.kind === 'tip' ? { kind: 'tip' as const } : { kind: order.kind, title },
+        amount: order.amount,
+        currency: order.currency,
+        paymentMethod: order.paymentMethod,
+      };
+      const pdf = await renderReceipt(content);
+      reply
+        .header('content-type', 'application/pdf')
+        .header('content-disposition', `attachment; filename="${receiptText(content).fileName}"`);
+      return reply.send(pdf);
     },
   );
 };

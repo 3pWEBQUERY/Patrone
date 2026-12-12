@@ -214,7 +214,12 @@ interface LibraryBody {
     avatar: { id: string } | null;
     memberships: { tierId: string; tierName: string; since: string; until: string | null }[];
     posts: { id: string; title: string; since: string }[];
-    products: { id: string; title: string; since: string }[];
+    products: {
+      id: string;
+      title: string;
+      since: string;
+      files: { mediaId: string; fileName: string; byteSize: number }[];
+    }[];
   }[];
   resume: {
     creatorId: string;
@@ -317,7 +322,9 @@ describe('the library', () => {
           },
         ],
         posts: [{ id: single.id, title: 'Einzeln gekauft', since: at(-2 * HOUR).toISOString() }],
-        products: [{ id: product.id, title: 'Sample-Paket', since: at(-3 * HOUR).toISOString() }],
+        products: [
+          { id: product.id, title: 'Sample-Paket', since: at(-3 * HOUR).toISOString(), files: [] },
+        ],
       },
     ]);
     expect(membership.id).toBeDefined();
@@ -336,6 +343,83 @@ describe('the library', () => {
     );
     const hidden = new Set([lockedPost.id, locked.tierId, draft.tierId]);
     expect(new Set(holdings.map((row) => row.resourceId))).toEqual(new Set([...shown, ...hidden]));
+  });
+
+  it('lists the checked files of a bought product, in their order, and none of another', async () => {
+    const fan = await person();
+    const scene = await creator('Datei-Laden');
+    const bought = await scene.tenant.product.create({
+      data: { creatorId: scene.creatorId, name: 'Vorlagen' },
+    });
+    const other = await scene.tenant.product.create({
+      data: { creatorId: scene.creatorId, name: 'Nicht gekauft' },
+    });
+    await grant(fan.userId, scene, { type: 'product', id: bought.id });
+    const file = (
+      name: string,
+      extra: { status?: 'ready' | 'processing'; deletedAt?: Date } = {},
+    ) =>
+      scene.tenant.media.create({
+        data: {
+          creatorId: scene.creatorId,
+          uploadedBy: scene.ownerId,
+          purpose: 'file',
+          status: extra.status ?? 'ready',
+          fileName: name,
+          declaredType: 'application/zip',
+          contentType: extra.status === 'processing' ? null : 'application/zip',
+          byteSize: 1_048_576n,
+          variants:
+            extra.status === 'processing'
+              ? []
+              : [{ name: 'original', contentType: 'application/zip', byteSize: 1_048_576 }],
+          createdAt: at(-3 * DAY),
+          uploadExpiresAt: at(-3 * DAY + HOUR),
+          processedAt: extra.status === 'processing' ? null : at(-3 * DAY + 2 * HOUR),
+          ...(extra.deletedAt === undefined ? {} : { deletedAt: extra.deletedAt }),
+        },
+      });
+    const second = await file('teil-2.zip');
+    const first = await file('teil-1.zip');
+    const pending = await file('teil-3.zip', { status: 'processing' });
+    const trashed = await file('alt.zip', { deletedAt: at(-HOUR) });
+    const foreign = await file('fremd.zip');
+    await scene.tenant.productFile.createMany({
+      data: [
+        { productId: bought.id, mediaId: second.id, creatorId: scene.creatorId, position: 1 },
+        { productId: bought.id, mediaId: first.id, creatorId: scene.creatorId, position: 0 },
+        { productId: bought.id, mediaId: pending.id, creatorId: scene.creatorId, position: 2 },
+        { productId: bought.id, mediaId: trashed.id, creatorId: scene.creatorId, position: 3 },
+        { productId: other.id, mediaId: foreign.id, creatorId: scene.creatorId, position: 0 },
+      ],
+    });
+
+    const body = await library(fan);
+    expect(body.creators).toHaveLength(1);
+    expect(body.creators[0]?.products).toEqual([
+      expect.objectContaining({
+        id: bought.id,
+        files: [
+          { mediaId: first.id, fileName: 'teil-1.zip', byteSize: 1_048_576 },
+          { mediaId: second.id, fileName: 'teil-2.zip', byteSize: 1_048_576 },
+        ],
+      }),
+    ]);
+    // Each listed file opens for the buyer, through the one check of the media route.
+    const download = await test.app.inject(
+      as(fan, {
+        method: 'GET',
+        url: `/v1/creators/${scene.creatorId}/media/${first.id}/files/original`,
+      }),
+    );
+    expect(download.statusCode, download.body).toBe(302);
+    const refused = await test.app.inject(
+      as(fan, {
+        method: 'GET',
+        url: `/v1/creators/${scene.creatorId}/media/${foreign.id}/files/original`,
+      }),
+    );
+    expect(refused.statusCode).toBe(403);
   });
 
   it('names a membership of a tier in the trash, and shows a page’s ready picture', async () => {

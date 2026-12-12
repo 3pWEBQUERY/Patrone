@@ -102,6 +102,8 @@ export {
   type OrderRow,
   type Orders,
   type PaidOrder,
+  type PaidOrderCursor,
+  type PaidOrderSummary,
 } from './orders.js';
 export {
   AddressInUseError,

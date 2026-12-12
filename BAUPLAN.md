@@ -756,7 +756,18 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Der Shop zeigt Fans `buyable` (ausverkauft, wenn alle Lizenzschlüssel vergeben sind).
     - Migration `bestellung_ohne_checkout`: Eine Bestellung darf ohne Checkout fehlschlagen. Der stündliche Zahlungs-Sweep im Worker beendet Bestellungen, die nach 15 Minuten noch keinen Checkout haben, und gibt ihren Lizenzschlüssel frei.
     - Mandantenmatrix mit beiden Routen und zwei Bestellungen von A (186 Fälle grün).
-  - Noch offen aus Teil 2: Echtzeit-Meldung «bezahlt», Käufe in der Bibliothek, Beleg als PDF, Lizenzschlüssel und Downloads für Käufer.
+    - Gekauftes für die Käuferin (F-57):
+      - `GET /v1/me/orders` listet die bezahlten Käufe, neueste zuerst, seitenweise, mit Seite, Art, Titel, Betrag, Datum, Belegnummer und Lizenzschlüssel.
+      - `GET /v1/creators/:creatorId/orders/:orderId/receipt` liefert den Beleg als PDF, an die Käuferin oder den Browser mit dem Kaufschlüssel.
+      - Der Bestellstand nennt den Lizenzschlüssel, sobald bezahlt ist.
+      - Titel und Schlüssel gibt es nur für Inhalte, die die eine Zugriffsprüfung freigibt. Im Papierkorb bleibt der Kauf auf der Liste, aber ohne Titel und Schlüssel.
+      - `/v1/me/library` nennt je gekauftem Produkt die geprüften Dateien in ihrer Reihenfolge; heruntergeladen wird über die bestehende Datei-Route.
+    - Beleg-PDF mit pdfkit, Seite A4. Die Schriften (Instrument Sans in zwei Schnitten, Instrument Serif kursiv; OFL) liegen in `apps/api/assets/fonts/`; die Auslieferung (Abschnitt 29) muss diesen Ordner mitnehmen.
+      - Der Beleg enthält Ausstellerin, Nummer, Datum (Zeitzone der Plattform), E-Mail, Zahlart, Posten und Total, auf Deutsch (Schweiz) oder Englisch.
+      - Er ist bei gleichen Daten bytegleich.
+      - Fehlt der Name der Ausstellerin, antwortet die Route mit 503. Eine Steuerzeile fehlt bis F-56.
+    - Mandantenmatrix mit den drei neuen Routen (190 Fälle grün).
+  - Noch offen aus Teil 2: Echtzeit-Meldung «bezahlt».
   - Neue Frage: F-59 (Gekauftes nach dem Löschen).
 
 ### 20. Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung
