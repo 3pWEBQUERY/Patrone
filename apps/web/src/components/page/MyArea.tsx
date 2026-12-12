@@ -70,6 +70,8 @@ import { priceText, type ProductBody, type TierBody } from './offers';
 import type { CollectionBody } from './collections';
 import { CollectionsDialog, type CollectionActions } from './CollectionsDialog';
 import { GlassDialog } from './GlassDialog';
+import { ClosureDialog, WithdrawClosureDialog, type ClosureBody } from './ClosureDialogs';
+import type { ClosureStart, ClosureStateView, ClosureView } from './closure';
 import { ConsentDialog, LaunchRail, PublishDialog } from './LaunchRail';
 import { LockNotices } from './LockNotices';
 import { PayoutDialog } from './PayoutDialog';
@@ -133,7 +135,17 @@ function withOffers(current: PageEditorView, server: PageEditorView): PageEditor
  * to going live.
  */
 type DialogKind =
-  OfferKind | 'post' | 'bulk' | 'glass' | 'collections' | 'seo' | 'publish' | 'consent' | 'payout';
+  | OfferKind
+  | 'post'
+  | 'bulk'
+  | 'glass'
+  | 'collections'
+  | 'seo'
+  | 'publish'
+  | 'consent'
+  | 'payout'
+  | 'closure'
+  | 'withdrawClosure';
 type PageChange = Partial<{
   name: string;
   tagline: string;
@@ -900,10 +912,18 @@ function Editor({
   const launchT = useTranslations('page.launch');
   const publishT = useTranslations('page.publish');
   const seoT = useTranslations('page.seo');
+  const closureT = useTranslations('page.closure');
   /** On small screens the rail folds; it opens by itself after publishing. */
   const [railOpen, setRailOpen] = useState(false);
   const [beat, setBeat] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
+  /** What letting the page run out means, as the dialog «Seite offline nehmen?» shows it. */
+  const [closureStart, setClosureStart] = useState<ClosureStart | null>(null);
+  /**
+   * The closure the dialog «Seite online lassen?» was opened for: once taken
+   * back, the launch view has none, and the dialog must still close itself.
+   */
+  const [withdrawing, setWithdrawing] = useState<ClosureView | null>(null);
   const coverInput = useRef<HTMLInputElement>(null);
 
   function runTask(action: TaskAction) {
@@ -1000,24 +1020,90 @@ function Editor({
     return null;
   }
 
+  /** Takes over the page's state and checklist as the server has them now. */
+  async function reloadLaunch() {
+    const fresh = await callApi<PageEditorView>(base, { method: 'GET', csrfToken });
+    if (fresh.ok) setView((current) => withLaunch(current, fresh.data));
+  }
+
+  /**
+   * While fans pay, the page runs out instead of going offline at once
+   * (section 20a; F-13): opens «Seite offline nehmen?». False when the page
+   * can go offline at once.
+   */
+  async function askClosure(): Promise<boolean> {
+    const state = await callApi<ClosureStateView>(`${base}/closure`, { method: 'GET', csrfToken });
+    if (!state.ok) return false;
+    if (state.data.closure !== null) {
+      // Started meanwhile, in another tab or by someone else of the team.
+      await reloadLaunch();
+      toast.show(closureT('closingAlready'));
+      return true;
+    }
+    if (state.data.start === null || !state.data.start.payingMembers) return false;
+    setClosureStart(state.data.start);
+    openDialog('closure', null);
+    return true;
+  }
+
   async function unpublish() {
     if (unpublishing) return;
     setUnpublishing(true);
-    const result = await request<PageEditorView>(`${base}/unpublish`, 'POST');
-    setUnpublishing(false);
-    if (!result.ok) {
-      toast.show(
-        result.code === 'members_active' ? launchT('membersActive') : general(result.code),
-      );
-      return;
+    try {
+      if (await askClosure()) return;
+      const result = await request<PageEditorView>(`${base}/unpublish`, 'POST');
+      if (!result.ok) {
+        // Someone joined meanwhile: the page runs out instead.
+        if (result.code === 'members_active' && (await askClosure())) return;
+        toast.show(
+          result.code === 'members_active' ? launchT('membersActive') : general(result.code),
+        );
+        return;
+      }
+      toast.show(launchT('unpublished'), { undo: republish });
+    } finally {
+      setUnpublishing(false);
     }
-    toast.show(launchT('unpublished'), {
-      undo: () => {
-        void request<PageEditorView>(`${base}/publish`, 'POST').then((again) => {
-          if (!again.ok) toast.show(general(again.code));
-        });
-      },
+  }
+
+  function republish() {
+    void request<PageEditorView>(`${base}/publish`, 'POST').then((again) => {
+      if (!again.ok) toast.show(general(again.code));
     });
+  }
+
+  /** Null once the page runs out (or went offline at once), else the API's code. */
+  async function startClosure(body: ClosureBody): Promise<string | null> {
+    flushText();
+    const result = await request<ClosureStateView>(`${base}/closure`, 'POST', body);
+    if (result.ok) {
+      await reloadLaunch();
+      setRailOpen(true);
+      afterDialog.current = { message: closureT('started'), announce: closureT('railText') };
+      return null;
+    }
+    if (result.code === 'closing_already') {
+      await reloadLaunch();
+      afterDialog.current = { message: closureT('closingAlready') };
+      return null;
+    }
+    if (result.code === 'no_paying_members') {
+      // The last membership ended meanwhile: the page goes offline at once.
+      const offline = await request<PageEditorView>(`${base}/unpublish`, 'POST');
+      if (!offline.ok) return offline.code;
+      afterDialog.current = { message: closureT('nobodyPays'), undo: republish };
+      return null;
+    }
+    return result.code;
+  }
+
+  /** Null once the page stays online (or ran out meanwhile), else the API's code. */
+  async function withdrawClosure(): Promise<string | null> {
+    const result = await request<ClosureStateView>(`${base}/closure`, 'DELETE');
+    if (!result.ok && result.code !== 'not_closing') return result.code;
+    await reloadLaunch();
+    afterDialog.current = { message: result.ok ? closureT('withdrawn') : closureT('notClosing') };
+    return null;
   }
 
   function copyLink() {
@@ -1335,6 +1421,10 @@ function Editor({
                 onTask={runTask}
                 onPublish={() => openDialog('publish', null)}
                 onUnpublish={() => void unpublish()}
+                onWithdraw={() => {
+                  setWithdrawing(view.launch.closure);
+                  openDialog('withdrawClosure', null);
+                }}
                 onCopy={copyLink}
                 unpublishing={unpublishing}
               />
@@ -1348,6 +1438,23 @@ function Editor({
           host={host}
           secondFactor={secondFactor}
           onPublish={publish}
+          onClosed={dialogClosed}
+        />
+      )}
+      {dialog?.kind === 'closure' && closureStart !== null && (
+        <ClosureDialog
+          pageName={view.name}
+          start={closureStart}
+          secondFactor={secondFactor}
+          onStart={startClosure}
+          onClosed={dialogClosed}
+        />
+      )}
+      {dialog?.kind === 'withdrawClosure' && withdrawing !== null && (
+        <WithdrawClosureDialog
+          closure={withdrawing}
+          secondFactor={secondFactor}
+          onWithdraw={withdrawClosure}
           onClosed={dialogClosed}
         />
       )}

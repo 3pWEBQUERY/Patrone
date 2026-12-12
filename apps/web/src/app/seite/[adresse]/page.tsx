@@ -7,7 +7,7 @@ import { getSession } from '../../../auth/server';
 import { FanPage, MadeWith } from '../../../components/page/FanPage';
 import { LIBRARY_PATH, MEMBERSHIPS_PATH } from '../../../components/library/model';
 import { pageUrl } from '../../../components/page/host';
-import { MY_AREA_PATH } from '../../../components/page/model';
+import { isMemberOf, MY_AREA_PATH } from '../../../components/page/model';
 import { SIGN_IN_PATH } from '../../../auth/session';
 import { scriptJson, structuredData } from '../../../components/page/posts';
 import { Joining } from '../../../components/page/Joining';
@@ -102,6 +102,19 @@ export default async function PublicPage({ params }: PublicPageProps) {
         <p className={styles.notice}>
           <span>{t('draftNotice')}</span>
           <a href={new URL(MY_AREA_PATH, platform.webOrigin).href}>{t('openMyArea')}</a>
+        </p>
+      )}
+      {/* The page runs out (section 20a): only members and the team see it until it goes offline. */}
+      {page.closing && (
+        <p className={styles.notice}>
+          {isMemberOf(page) ? (
+            <>
+              <span>{t('closingNoticeMember')}</span>
+              <a href={new URL(MEMBERSHIPS_PATH, platform.webOrigin).href}>{t('closingManage')}</a>
+            </>
+          ) : (
+            <span>{t('closingNotice')}</span>
+          )}
         </p>
       )}
       <main id="main" className={styles.publicWork}>

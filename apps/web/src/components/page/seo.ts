@@ -27,7 +27,10 @@ export interface Preview {
 
 /** The page's own texts where the creator left the fields empty. */
 export function previewOf(
-  page: Pick<PublicPageView, 'creatorId' | 'status' | 'tagline' | 'seo' | 'cover' | 'avatar'>,
+  page: Pick<
+    PublicPageView,
+    'creatorId' | 'status' | 'closing' | 'tagline' | 'seo' | 'cover' | 'avatar'
+  >,
   fallbackTitle: string,
   url: string,
 ): Preview {
@@ -42,7 +45,8 @@ export function previewOf(
     description: page.seo.description === '' ? page.tagline : page.seo.description,
     image: picture === null ? null : new URL(picture, url).href,
     large: page.cover !== null,
-    index: page.status === 'live',
+    // A page that runs out is seen by its members only (section 20a).
+    index: page.status === 'live' && !page.closing,
   };
 }
 
@@ -116,8 +120,14 @@ export type LinkEntry =
  * Everything the page offers, in the page's order (S-5): each tier and
  * product with its price in the main currency, tips and the posts.
  */
-export function linkEntries(page: Pick<PublicPageView, 'sections' | 'currency'>): LinkEntry[] {
-  return page.sections.flatMap((section): LinkEntry[] => {
+export function linkEntries(
+  page: Pick<PublicPageView, 'sections' | 'currency' | 'closing'>,
+): LinkEntry[] {
+  // A page that runs out offers nothing new (section 20a): only its posts stay.
+  const sections = page.closing
+    ? page.sections.filter((section) => section.kind === 'posts')
+    : page.sections;
+  return sections.flatMap((section): LinkEntry[] => {
     const anchor = `#${sectionAnchor(section.kind)}`;
     switch (section.kind) {
       case 'membership':

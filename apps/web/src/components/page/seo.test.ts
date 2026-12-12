@@ -17,6 +17,7 @@ const page = (change: Partial<PublicPageView> = {}): PublicPageView => ({
   cover: null,
   types: ['music'],
   currency: 'CHF',
+  closing: false,
   sections: [],
   ...change,
 });
@@ -58,6 +59,10 @@ describe('previews and search engines', () => {
   it('never lets a draft be indexed', () => {
     const draft = page({ status: 'draft', publishedAt: null });
     expect(previewOf(draft, 'Mira – Aera', URL_OF_PAGE).index).toBe(false);
+  });
+
+  it('keeps a page that runs out from search engines (section 20a)', () => {
+    expect(previewOf(page({ closing: true }), 'Mira – Aera', URL_OF_PAGE).index).toBe(false);
   });
 });
 
@@ -161,6 +166,10 @@ describe('the link page (S-5)', () => {
         { kind: 'posts', collections: [], next: null, posts: [post('p1', null)] },
       ],
     });
+    // A page that runs out offers nothing new; its posts stay (section 20a).
+    expect(linkEntries({ ...offers, closing: true })).toEqual([
+      { kind: 'posts', anchor: '#sec-posts' },
+    ]);
     expect(linkEntries(offers)).toEqual([
       { kind: 'tips', anchor: '#sec-tips' },
       { kind: 'tier', id: 'f', name: 'Follower', price: null, anchor: '#sec-membership' },

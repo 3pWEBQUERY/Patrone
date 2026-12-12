@@ -71,6 +71,11 @@ export interface MyMembership {
     readonly daysLeft: number;
     readonly keepsAccess: boolean;
   } | null;
+  /**
+   * The page runs out (section 20a; F-69): the membership no longer renews,
+   * and the member may only cancel.
+   */
+  readonly pageClosing: boolean;
   /** The discount on cancelling, while it runs. */
   readonly discount: {
     readonly percent: number;

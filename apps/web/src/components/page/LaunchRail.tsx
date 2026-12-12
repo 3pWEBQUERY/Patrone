@@ -6,6 +6,7 @@ import { useId, useRef, useState, type ReactNode } from 'react';
 import { SECURITY_PATH } from '../../auth/session';
 import { stepPath } from '../onboarding/model';
 import { useGeneralError } from '../onboarding/steps/common';
+import { closureMessageState, type ClosureView } from './closure';
 import {
   actionOf,
   openTasks,
@@ -30,6 +31,7 @@ export function LaunchRail({
   onTask,
   onPublish,
   onUnpublish,
+  onWithdraw,
   onCopy,
   unpublishing,
 }: {
@@ -41,7 +43,10 @@ export function LaunchRail({
   onTask: (action: TaskAction) => void;
   /** Opens the dialog «Seite veröffentlichen?». */
   onPublish: () => void;
+  /** Takes the page offline, or lets it run out while fans pay (section 20a). */
   onUnpublish: () => void;
+  /** Opens «Seite online lassen?» while the page runs out. */
+  onWithdraw: () => void;
   onCopy: () => void;
   unpublishing: boolean;
 }) {
@@ -78,6 +83,18 @@ export function LaunchRail({
       />
     </div>
   );
+
+  if (live && launch.closure !== null) {
+    return (
+      <ClosingRail
+        closure={launch.closure}
+        top={top}
+        open={open}
+        bodyId={bodyId}
+        onWithdraw={onWithdraw}
+      />
+    );
+  }
 
   if (live) {
     const pending = openTasks(launch);
@@ -177,6 +194,68 @@ export function LaunchRail({
                 })}
           </p>
         </div>
+      </div>
+    </aside>
+  );
+}
+
+/**
+ * The rail while the page runs out (section 20a): who still sees it, when
+ * it goes offline at the latest, where the message to the members is, and
+ * the way back.
+ */
+function ClosingRail({
+  closure,
+  top,
+  open,
+  bodyId,
+  onWithdraw,
+}: {
+  closure: ClosureView;
+  top: (first: string, second: string) => ReactNode;
+  open: boolean;
+  bodyId: string;
+  onWithdraw: () => void;
+}) {
+  const t = useTranslations('page.closure');
+  const format = useFormatter();
+  // «Now» for the message's state, taken again whenever the closure changes.
+  const key = `${closure.id}:${closure.sendAt}:${closure.sentAt ?? ''}`;
+  const [clock, setClock] = useState(() => ({ key, now: new Date() }));
+  if (clock.key !== key) setClock({ key, now: new Date() });
+  const state = closureMessageState(closure, clock.now);
+  const when = (iso: string) =>
+    format.dateTime(new Date(iso), { dateStyle: 'long', timeStyle: 'short' });
+  const kind = closure.message.kind;
+  return (
+    <aside className={styles.rail} data-open={open} aria-label={t('railLabel')}>
+      {top(t('railTitle'), t('railTitleSecond'))}
+      <div className={styles.body} id={bodyId}>
+        <p className={styles.note}>{t('railText')}</p>
+        <dl className={styles.figures}>
+          <div>
+            <dt>{t('running')}</dt>
+            <dd>{closure.runningMembers}</dd>
+          </div>
+          <div>
+            <dt>{t('offlineBy')}</dt>
+            <dd>
+              {closure.lastEnd === null
+                ? t('offlineSoon')
+                : format.dateTime(new Date(closure.lastEnd), { dateStyle: 'medium' })}
+            </dd>
+          </div>
+        </dl>
+        <p className={styles.quiet}>
+          {state === 'planned'
+            ? t('messagePlanned', { kind, date: when(closure.sendAt) })
+            : state === 'sent' && closure.sentAt !== null
+              ? t('messageSent', { kind, date: when(closure.sentAt) })
+              : t('messageSending', { kind })}
+        </p>
+        <p className={styles.quiet}>
+          <TextButton onClick={onWithdraw}>{t('withdraw')}</TextButton>
+        </p>
       </div>
     </aside>
   );

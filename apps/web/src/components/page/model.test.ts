@@ -6,6 +6,8 @@ import {
   coverSources,
   editorCalls,
   fanCalls,
+  fanSectionsOf,
+  isMemberOf,
   lengthOf,
   oneLine,
   pageHost,
@@ -28,6 +30,7 @@ const editor: PageEditorView = {
     missing: [],
     progress: { done: 1, total: 1 },
     guardian: null,
+    closure: null,
     offer: { livePosts: 0, draftPosts: 0, tiers: 0, products: 0, tips: true },
   },
   name: 'Mira',
@@ -78,6 +81,7 @@ const fan: PublicPageView = {
   cover: null,
   types: ['music'],
   currency: 'CHF',
+  closing: false,
   sections: [],
 };
 
@@ -156,6 +160,58 @@ describe('calls below the name', () => {
       { section: 'membership', main: true },
       { section: 'tips', main: false },
     ]);
+  });
+});
+
+describe('a page that runs out (section 20a; F-13, F-69)', () => {
+  const membership = (mine: boolean): PublicPageView['sections'][number] => ({
+    kind: 'membership',
+    tiers: [
+      {
+        id: 't',
+        kind: 'paid',
+        name: 'M',
+        benefits: [],
+        prices: [{ amount: 500, currency: 'CHF', interval: 'month' }],
+        seatsLeft: null,
+      },
+    ],
+    membership: mine
+      ? { id: 's', tierId: 't', interval: 'month', status: 'active', cancelAt: null }
+      : null,
+    twintMandate: false,
+  });
+  const full: PublicPageView = {
+    ...fan,
+    status: 'live',
+    sections: [
+      { kind: 'about', text: 'Hallo' },
+      membership(true),
+      { kind: 'shop', products: [] },
+      { kind: 'posts', collections: [], next: null, posts: [] },
+      { kind: 'tips', amounts: [300], currency: 'CHF', messageMaxLength: 200 },
+    ],
+  };
+
+  it('keeps every section while the page is live', () => {
+    expect(fanSectionsOf(full)).toBe(full.sections);
+    expect(fanCalls(full).map((call) => call.section)).toEqual(['membership', 'tips']);
+  });
+
+  it('drops the shop, the tips and the calls to join or tip', () => {
+    const closing = { ...full, closing: true };
+    expect(fanSectionsOf(closing).map((section) => section.kind)).toEqual([
+      'about',
+      'membership',
+      'posts',
+    ]);
+    expect(fanCalls(closing)).toEqual([]);
+  });
+
+  it('knows whether the visitor is a member', () => {
+    expect(isMemberOf(full)).toBe(true);
+    expect(isMemberOf({ ...full, sections: [membership(false)] })).toBe(false);
+    expect(isMemberOf(fan)).toBe(false);
   });
 });
 

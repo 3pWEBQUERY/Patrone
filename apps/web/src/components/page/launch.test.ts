@@ -24,6 +24,7 @@ const launch = (change: Partial<LaunchView> = {}): LaunchView => ({
   missing: ['post'],
   progress: { done: 1, total: 3 },
   guardian: null,
+  closure: null,
   offer: { livePosts: 0, draftPosts: 2, tiers: 1, products: 0, tips: true },
   ...change,
 });

@@ -47,6 +47,7 @@ function membership(overrides: Partial<MyMembership> = {}): MyMembership {
     change: null,
     pending: null,
     recovery: null,
+    pageClosing: false,
     discount: null,
     actions: ACTIONS,
     ...overrides,

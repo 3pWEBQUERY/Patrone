@@ -9,6 +9,7 @@ import {
   avatarSource,
   coverSources,
   fanCalls,
+  fanSectionsOf,
   paragraphsOf,
   sectionAnchor,
   tabsOf,
@@ -16,6 +17,7 @@ import {
   type FanSection,
   type PublicPageView,
 } from './model';
+import { PageClosingContext } from './Closing';
 import { joinItem } from './join';
 import { useJoin } from './Joining';
 import { CurrencyPick, ProductCard, TierCard } from './OfferCards';
@@ -47,7 +49,8 @@ export function FanPage({
   csrfToken?: string;
 }) {
   const t = useTranslations('page');
-  const shown = page.sections.map((section) => section.kind);
+  const sections = fanSectionsOf(page);
+  const shown = sections.map((section) => section.kind);
   const source: FanPostsSource = {
     creatorId: page.creatorId,
     address: page.address,
@@ -63,55 +66,57 @@ export function FanPage({
   const currencies = fanCurrencies(page);
   return (
     <article className={styles.sheet} style={accentStyle(page.accentColor)} aria-label={page.name}>
-      {top}
-      <Cover source={page.cover === null ? null : coverSources(page.creatorId, page.cover.id)} />
-      <div className={styles.head}>
-        <Avatar
-          name={page.name}
-          src={page.avatar === null ? null : avatarSource(page.creatorId, page.avatar.id)}
-        />
-        <h1 className={styles.name}>{page.name}</h1>
-        <TypesLine types={page.types} />
-        {page.tagline !== '' && <p className={styles.tagline}>{page.tagline}</p>}
-        <Calls calls={fanCalls(page)} />
-      </div>
-      <Tabs sections={shown} />
-      {page.sections.length === 0 ? (
-        <section className={styles.sec}>
-          <p className={styles.note}>{t('nothingForFans')}</p>
-        </section>
-      ) : (
-        page.sections.map((section) => (
-          <section
-            key={section.kind}
-            className={styles.sec}
-            id={sectionAnchor(section.kind)}
-            aria-labelledby={`${sectionAnchor(section.kind)}-h`}
-          >
-            <div className={styles.secHead}>
-              <h2 id={`${sectionAnchor(section.kind)}-h`}>{t(`sections.${section.kind}`)}</h2>
-              {(section.kind === 'membership' || section.kind === 'shop') && (
-                <CurrencyPick value={currency} options={currencies} onChange={setCurrency} />
-              )}
-            </div>
-            {section.kind === 'posts' ? (
-              <FanPosts
-                key={as ?? ''}
-                initial={section}
-                collections={section.collections}
-                source={source}
-                currency={currency}
-                main={page.currency}
-                tierNames={tierNames}
-                membership={shown.includes('membership')}
-              />
-            ) : (
-              <FanSectionBody section={section} currency={currency} main={page.currency} />
-            )}
+      <PageClosingContext.Provider value={page.closing}>
+        {top}
+        <Cover source={page.cover === null ? null : coverSources(page.creatorId, page.cover.id)} />
+        <div className={styles.head}>
+          <Avatar
+            name={page.name}
+            src={page.avatar === null ? null : avatarSource(page.creatorId, page.avatar.id)}
+          />
+          <h1 className={styles.name}>{page.name}</h1>
+          <TypesLine types={page.types} />
+          {page.tagline !== '' && <p className={styles.tagline}>{page.tagline}</p>}
+          <Calls calls={fanCalls(page)} />
+        </div>
+        <Tabs sections={shown} />
+        {sections.length === 0 ? (
+          <section className={styles.sec}>
+            <p className={styles.note}>{t('nothingForFans')}</p>
           </section>
-        ))
-      )}
-      {foot}
+        ) : (
+          sections.map((section) => (
+            <section
+              key={section.kind}
+              className={styles.sec}
+              id={sectionAnchor(section.kind)}
+              aria-labelledby={`${sectionAnchor(section.kind)}-h`}
+            >
+              <div className={styles.secHead}>
+                <h2 id={`${sectionAnchor(section.kind)}-h`}>{t(`sections.${section.kind}`)}</h2>
+                {(section.kind === 'membership' || section.kind === 'shop') && (
+                  <CurrencyPick value={currency} options={currencies} onChange={setCurrency} />
+                )}
+              </div>
+              {section.kind === 'posts' ? (
+                <FanPosts
+                  key={as ?? ''}
+                  initial={section}
+                  collections={section.collections}
+                  source={source}
+                  currency={currency}
+                  main={page.currency}
+                  tierNames={tierNames}
+                  membership={shown.includes('membership')}
+                />
+              ) : (
+                <FanSectionBody section={section} currency={currency} main={page.currency} />
+              )}
+            </section>
+          ))
+        )}
+        {foot}
+      </PageClosingContext.Provider>
     </article>
   );
 }

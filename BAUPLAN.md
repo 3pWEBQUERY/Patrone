@@ -38,7 +38,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 18 | Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung | **10** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Weg nach einer Ablehnung offen (F-53) |
 | 19 | Checkout und Einmalkäufe | 2 (Teil) | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 20 | Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung | **2, 3, 6** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
-| 20a | Seite auslaufen lassen: offline nehmen mit laufenden Mitgliedschaften (F-13) | – | in Arbeit |
+| 20a | Seite auslaufen lassen: offline nehmen mit laufenden Mitgliedschaften (F-13) | – | fertig |
 | 21 | Zahlungsrettung | **5** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 22 | Erstattungen und Rückbuchungen | **9** | in Arbeit |
 | 23 | Einnahmen, Auswertungen, Export | **8, 14** | offen |
@@ -980,7 +980,13 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - E-Mails de-CH und en: «Seite wird offline genommen» (Vorschlag oder eigener Text, dazu Ende der Mitgliedschaft) und «Seite bleibt online».
   - **Teil 3, API:** `GET`, `POST` (zweiter Faktor) und `DELETE` (zweiter Faktor) auf `/v1/creators/:creatorId/page/closure`, Vorschau der vorgeschlagenen Nachricht mit letztem Termin, Stand in Launch-Ansicht, Studio, Fan-Ansicht und «Mitgliedschaften»; Mandantenmatrix.
   - **Teil 4, Web:** Dialog «Seite offline nehmen» mit Nachricht (Vorschlag oder eigener Text), Termin und Bestätigung; Stand und «Offline-Nehmen zurücknehmen» in «Mein Bereich» und im Studio; Hinweis für Mitglieder auf der Seite und unter «Mitgliedschaften»; E2E mit dem Stripe-Ersatz, Fotos 390 und 1440 px, axe, Bericht.
-- **Stand:** in Arbeit (Teil 4)
+- **Stand:** fertig (12.12.2026). Bericht `docs/berichte/20a-auslaufen.md`. Nicht gelaufen: die Prüfung im Stripe-Testmodus (F-26).
+  - Teil 4 fertig (12.12.2026):
+    - Dialog «Seite offline nehmen?» mit Vorschlag oder eigenem Text (Zeichenzähler), «Sofort» oder «Geplant» bis zum letzten Termin, Fehlern am Feld und dem Weg zum zweiten Faktor. Dialog «Seite online lassen?».
+    - Leiste «Deine Seite läuft aus.» in «Mein Bereich» mit laufenden Mitgliedschaften, «Offline spätestens», Stand der Nachricht und «Offline-Nehmen zurücknehmen»; Karte auf Studio › Start.
+    - Fan-Ansicht: Band für Mitglieder mit Link zu «Mitgliedschaften»; ohne Shop, Trinkgeld, Beitreten, Wechseln und Freischalten. `noindex`. «Mitgliedschaften»: Hinweis und «Endet spätestens am …».
+    - Tests: Web 278/278 (11 neu). Browser `e2e/auslaufen.spec.ts` bei 390 und 1440 px mit axe: siehe Bericht. Fotos in `docs/berichte/bilder/20a-auslaufen/`.
+    - Beim Browser-Test gefunden und behoben: Nach dem Zurücknehmen verschwand der Dialog, bevor er sich schliessen konnte, und die Meldung blieb aus.
   - Teil 3 fertig (12.12.2026):
     - `GET /v1/creators/:creatorId/page/closure` (Team): Stand der Seite (Entwurf, online, läuft aus). Läuft sie aus: Nachricht, Termin, versendet, laufende Mitgliedschaften und das Ende der letzten bezahlten Periode. Ist sie online: ob jemand zahlt, wie viele laufen, letzter Termin für die Nachricht, längste eigene Nachricht.
     - `POST` (zweiter Faktor): startet das Auslaufen mit Vorschlag oder eigenem Text, sofort oder geplant. Abgelehnt werden ein Entwurf (409 `page_draft`), ein zweites Auslaufen (409 `closing_already`), eine Seite ohne Zahlende (409 `no_paying_members`; sie geht mit «Seite offline nehmen» sofort offline), ein leerer oder zu langer Text (422) und ein Termin in der Vergangenheit oder nach dem frühesten Ende einer bezahlten Periode (422). Ein Termin bis 5 Minuten vor jetzt gilt als sofort.

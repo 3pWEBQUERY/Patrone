@@ -529,7 +529,9 @@ function MembershipCard({
   }) => t('price', { price: money(plan), interval: plan.interval });
 
   const facts: ReactNode[] = [];
-  const next = membership.nextPayment;
+  // The page goes offline (section 20a): said first, and nothing more is charged.
+  if (membership.pageClosing) facts.push(t('pageClosing', { page: membership.pageName }));
+  const next = membership.pageClosing ? null : membership.nextPayment;
   if (next !== null) {
     facts.push(
       next.discountPercent === null
@@ -546,6 +548,9 @@ function MembershipCard({
   }
   if (state === 'canceling' && membership.cancelAt !== null) {
     facts.push(t('endsOn', { date: day(membership.cancelAt) }));
+  } else if (membership.pageClosing && membership.periodEnd !== null && state !== 'ended') {
+    // Until the page's run cancels it, the end of the paid period is the latest end.
+    facts.push(t('closingEnds', { date: day(membership.periodEnd) }));
   }
   if (state === 'pause_planned' && membership.pause !== null) {
     facts.push(

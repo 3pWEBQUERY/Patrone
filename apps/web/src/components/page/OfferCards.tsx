@@ -5,6 +5,7 @@ import { useId } from 'react';
 import type { Price, ProductFanView, ProductFile, TierFanView, ViewerMembership } from './model';
 import { fileSizeText, mainMonthPrice, priceText, tierPrices, totalBytes } from './offers';
 import { productPurchase } from './purchase';
+import { usePageClosing } from './Closing';
 import { usePurchase } from './Purchasing';
 import { ReportButton } from './Reporting';
 import styles from './Page.module.css';
@@ -106,6 +107,7 @@ export function TierCard({
   );
 
   function FanTierFoot({ fan: seen }: { fan: TierCardFan | undefined }) {
+    const closing = usePageClosing();
     const mine = seen?.mine ?? null;
     const manageUrl = seen?.manageUrl ?? null;
     if (mine !== null) {
@@ -137,6 +139,8 @@ export function TierCard({
         </>
       );
     }
+    // A page that runs out takes nobody new, and nobody changes the tier (F-69).
+    if (closing) return null;
     // A member changes the tier in «Mitgliedschaften» (F-61), not by joining twice.
     if (seen?.elsewhere === true && manageUrl !== null) {
       return (

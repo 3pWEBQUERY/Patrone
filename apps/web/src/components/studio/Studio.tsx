@@ -58,6 +58,7 @@ import { useGeneralError } from '../onboarding/steps/common';
 import { actionOf, openTasks, type TaskAction } from '../page/launch';
 import { useTaskTexts } from '../page/LaunchRail';
 import {
+  MY_AREA_PATH,
   pageHost,
   type CollectionEditView,
   type PageEditorView,
@@ -405,6 +406,7 @@ function Later({ name, text }: { name: string; text: string }) {
 
 function StartArea({ heading, studio, view, onTask, csrfToken }: PanelProps) {
   const t = useTranslations('studio');
+  const closureT = useTranslations('page.closure');
   const membersT = useTranslations('studio.members');
   const format = useFormatter();
   const locale = useLocale();
@@ -422,6 +424,7 @@ function StartArea({ heading, studio, view, onTask, csrfToken }: PanelProps) {
     return action === null ? [] : [{ item, action }];
   });
   const { recoveries } = studio;
+  const closure = view.launch.closure;
 
   /** «Mitglied ansehen»: the member's details, as in «Mitglieder». */
   async function viewMember(userId: string) {
@@ -450,10 +453,26 @@ function StartArea({ heading, studio, view, onTask, csrfToken }: PanelProps) {
       </div>
       <div className={styles.cols}>
         <Card title={t('start.tasks')}>
-          {tasks.length === 0 && recoveries.length === 0 ? (
+          {tasks.length === 0 && recoveries.length === 0 && closure === null ? (
             <None title={t('start.allDone')}>{t('start.allDoneText')}</None>
           ) : (
             <ul className={styles.todo}>
+              {/* The page runs out (section 20a): first, as it concerns every member. */}
+              {closure !== null && (
+                <li data-closure={closure.id}>
+                  <b>{closureT('studioTitle')}</b>
+                  <small>
+                    {closureT('studioRunning', { count: closure.runningMembers })}
+                    {closure.lastEnd !== null &&
+                      ` ${closureT('studioOffline', {
+                        date: format.dateTime(new Date(closure.lastEnd), { dateStyle: 'long' }),
+                      })}`}
+                  </small>
+                  <ButtonLink variant="line" size="small" href={MY_AREA_PATH}>
+                    {closureT('studioOpen')}
+                  </ButtonLink>
+                </li>
+              )}
               {/* Template: failed payments first, with the days left before the membership ends. */}
               {recoveries.map((recovery) => {
                 const who = recovery.email ?? membersT('deletedAccount');

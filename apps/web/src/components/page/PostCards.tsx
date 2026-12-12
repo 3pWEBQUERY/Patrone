@@ -53,6 +53,7 @@ import {
 } from './posts';
 import { postPurchase } from './purchase';
 import { useJoin } from './Joining';
+import { usePageClosing } from './Closing';
 import { usePurchase } from './Purchasing';
 import { ReportButton } from './Reporting';
 import styles from './Page.module.css';
@@ -871,6 +872,7 @@ function Glass({
   const locale = useLocale();
   const day = useDay();
   const purchase = usePurchase();
+  const closing = usePageClosing();
   const unlock = post.unlock;
   if (unlock === null) return null;
   const offer = unlockOffer(unlock, currency, main);
@@ -915,6 +917,8 @@ function Glass({
       label = t('viaNone');
       break;
   }
+  // A page that runs out sells nothing and takes nobody new (section 20a).
+  if (closing) action = null;
   const lines = glassLines(post.lockedLength);
   const words = post.glass?.text ?? '';
   return (

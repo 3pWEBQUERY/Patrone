@@ -17,6 +17,7 @@ import {
 } from '@aera/domain';
 import type { CSSProperties } from 'react';
 import type { MediaRef } from '../onboarding/model';
+import type { ClosureView } from './closure';
 
 /**
  * The page as the API describes it (apps/api/src/routes/page.ts): the
@@ -349,6 +350,11 @@ export interface LaunchView {
     readonly status: 'requested' | 'given' | 'revoked';
     readonly revokedAt: string | null;
   } | null;
+  /**
+   * The page runs out (section 20a): live for its members only until the
+   * last membership ends. Null when it does not.
+   */
+  readonly closure: ClosureView | null;
   /** What goes live, for the dialog «Seite veröffentlichen?». */
   readonly offer: {
     readonly livePosts: number;
@@ -481,6 +487,11 @@ export interface PublicPageView {
   readonly types: readonly CreatorType[];
   /** The creator's main currency; fans may switch to another one with prices. */
   readonly currency: string;
+  /**
+   * The page runs out (section 20a): only members and the team see it, and
+   * nobody joins, buys or tips any more until it goes offline.
+   */
+  readonly closing: boolean;
   readonly sections: readonly FanSection[];
 }
 
@@ -537,12 +548,30 @@ export function editorCalls(page: PageEditorView): Call[] {
 }
 
 export function fanCalls(page: PublicPageView): Call[] {
+  // A page that runs out takes nobody new (section 20a).
+  if (page.closing) return [];
   return callsOf({
     membership: page.sections.some(
       (section) => section.kind === 'membership' && section.tiers.length > 0,
     ),
     tips: page.sections.some((section) => section.kind === 'tips'),
   });
+}
+
+/**
+ * The sections fans see: while the page runs out (section 20a), the shop
+ * and the tips go, as nothing can be bought or tipped any more.
+ */
+export function fanSectionsOf(page: PublicPageView): readonly FanSection[] {
+  if (!page.closing) return page.sections;
+  return page.sections.filter((section) => section.kind !== 'shop' && section.kind !== 'tips');
+}
+
+/** Whether the visitor has a running membership on the page: «Du bist Mitglied». */
+export function isMemberOf(page: PublicPageView): boolean {
+  return page.sections.some(
+    (section) => section.kind === 'membership' && section.membership !== null,
+  );
 }
 
 /** Text in paragraphs: a blank line starts a new one, a line break stays one. */
