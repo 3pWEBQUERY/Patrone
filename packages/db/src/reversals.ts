@@ -384,6 +384,109 @@ export async function providerPaymentOf(
   return paid?.providerPaymentId ?? null;
 }
 
+/** What a payment was for, as the e-mails of a refund or a dispute name it. */
+export type PaidItem =
+  | { readonly kind: 'post'; readonly title: string }
+  | { readonly kind: 'product'; readonly name: string }
+  | { readonly kind: 'tip' }
+  | { readonly kind: 'membership'; readonly tierName: string };
+
+/** Who paid for what, in which language, under which receipt: for the e-mails of section 22. */
+export interface PaymentNotice {
+  /** The fan who paid; null for a guest's order that never got an account. */
+  readonly payerId: string | null;
+  /** The language of the order or of the membership. */
+  readonly locale: string;
+  /** Null if what was paid for is gone, also from the trash. */
+  readonly item: PaidItem | null;
+  /** The receipt of the payment (F-57); null if it never got a number. */
+  readonly receiptNumber: string | null;
+  readonly paidAt: Date;
+}
+
+/** Alive or in the trash: a row keeps its name for what was paid (F-59). */
+async function nameAlsoTrashed<T>(
+  find: (where: { id: string; deletedAt?: { not: null } }) => Promise<T | null>,
+  id: string | null,
+): Promise<T | null> {
+  if (id === null) return null;
+  return (await find({ id })) ?? (await find({ id, deletedAt: { not: null } }));
+}
+
+/** What the e-mails of a refund or a dispute say of its payment; null for no payment of an order or a membership. */
+export async function paymentNoticeOf(
+  tenant: TenantModels,
+  paymentId: string,
+): Promise<PaymentNotice | null> {
+  if (!isUuid(paymentId)) return null;
+  const order = await tenant.order.findFirst({
+    where: { paymentId },
+    select: {
+      kind: true,
+      buyerId: true,
+      locale: true,
+      postId: true,
+      productId: true,
+      receiptNumber: true,
+      paidAt: true,
+    },
+  });
+  if (order !== null) {
+    if (order.paidAt === null) return null;
+    let item: PaidItem | null;
+    switch (order.kind) {
+      case 'tip':
+        item = { kind: 'tip' };
+        break;
+      case 'post': {
+        const post = await nameAlsoTrashed(
+          (where) => tenant.post.findFirst({ where, select: { title: true } }),
+          order.postId,
+        );
+        item = post === null ? null : { kind: 'post', title: post.title };
+        break;
+      }
+      case 'product': {
+        const product = await nameAlsoTrashed(
+          (where) => tenant.product.findFirst({ where, select: { name: true } }),
+          order.productId,
+        );
+        item = product === null ? null : { kind: 'product', name: product.name };
+        break;
+      }
+    }
+    return {
+      payerId: order.buyerId,
+      locale: order.locale,
+      item,
+      receiptNumber: order.receiptNumber,
+      paidAt: order.paidAt,
+    };
+  }
+  const paid = await tenant.subscriptionPayment.findFirst({
+    where: { paymentId },
+    select: {
+      userId: true,
+      tierId: true,
+      receiptNumber: true,
+      paidAt: true,
+      subscription: { select: { locale: true } },
+    },
+  });
+  if (paid === null) return null;
+  const tier = await nameAlsoTrashed(
+    (where) => tenant.tier.findFirst({ where, select: { name: true } }),
+    paid.tierId,
+  );
+  return {
+    payerId: paid.userId,
+    locale: paid.subscription.locale,
+    item: tier === null ? null : { kind: 'membership', tierName: tier.name },
+    receiptNumber: paid.receiptNumber,
+    paidAt: paid.paidAt,
+  };
+}
+
 /** What a refund or a dispute does to access, for the caller to carry out. */
 export interface AccessEnd {
   /** The order whose purchase is locked now (already done here). */

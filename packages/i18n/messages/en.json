@@ -1262,6 +1262,35 @@
       "button": "{event, select, ended {Open page} other {Update payment method}}",
       "note": "The link works until the payment is settled. You can also change your payment method under “Memberships” in your account.",
       "footer": "You’re getting this email because you’re a member on Aera with this address."
+    },
+    "refundNotice": {
+      "subject": "Your refund from {page}",
+      "preview": "{amount}, credit note {number}",
+      "greeting": "Hello",
+      "body": "{kind, select, tip {We’ve refunded {amount} for your tip to {page}.} membership {We’ve refunded {amount} for your membership with {page} in the “{item}” tier.} other {We’ve refunded {amount} for “{item}” from {page}.}}",
+      "full": "That refunds the whole payment.",
+      "part": "That refunds part of the payment.",
+      "ends": "{ends, select, purchase {So the purchase is no longer open to you.} other {So your membership has ended, and nothing more will be charged.}}",
+      "money": "The money goes back to the payment method you paid with. It can take a few days to arrive.",
+      "amount": "Amount: {amount}",
+      "number": "Credit note number: {number}",
+      "receipt": "For receipt: {receipt}",
+      "date": "Refunded on {date}",
+      "button": "{kind, select, membership {Go to your memberships} other {Go to your library}}",
+      "signIn": "You’ll find the credit note there as a PDF. Sign in with this email address to see it.",
+      "footer": "You’re getting this email because a payment was made on Aera with this address."
+    },
+    "disputeNotice": {
+      "subject": "A payment to {page} was charged back",
+      "preview": "{share} of your share",
+      "greeting": "Hello",
+      "body": "A payment of {amount} to {page} was charged back by the payer’s bank. It was {kind, select, tip {a tip} membership {for the membership in the “{item}” tier} other {for “{item}”}} and was paid on {paid}.",
+      "share": "Your share of {share} is therefore deducted.",
+      "fee": "On top of that comes the chargeback fee of {fee}.",
+      "ends": "{kind, select, membership {The membership has ended.} other {The purchase is locked for that person.}}",
+      "contest": "Aera can contest the chargeback with the bank. If Aera wins, you get your share back.",
+      "button": "View income",
+      "footer": "You’re getting this email because you run a page on Aera."
     }
   },
   "auth": {

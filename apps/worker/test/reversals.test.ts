@@ -29,7 +29,7 @@ import {
   type TenantDb,
 } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
-import { money } from '@aera/domain';
+import { deletedEmail, formatMoney, money } from '@aera/domain';
 import type { EmailJob, PaymentsJob } from '@aera/email';
 import {
   ProviderError,
@@ -53,6 +53,7 @@ import {
   type PaymentsDeps,
 } from '../src/payments.js';
 import { KEY_LIFETIME_MS } from '../src/provider-calls.js';
+import { mailDispute, mailRefund } from '../src/reversal-mail.js';
 import {
   isReversalEvent,
   reverseShare,
@@ -231,7 +232,12 @@ async function shop() {
 type Shop = Awaited<ReturnType<typeof shop>>;
 
 /** Records the event and handles it; returns the outcome and the note kept with it. */
-async function deliver(type: string, objectId: string, accountId: string | null = null) {
+async function deliver(
+  type: string,
+  objectId: string,
+  accountId: string | null = null,
+  overrides: Partial<PaymentsDeps> = {},
+) {
   const id = `evt_${unique()}`;
   await db.payments.recordEvent({
     id,
@@ -241,7 +247,7 @@ async function deliver(type: string, objectId: string, accountId: string | null 
     relatedObject: { id: objectId, type: type.split('.').slice(1, -1).join('.') },
     occurredAt: clock,
   });
-  const outcome = await processEvent(deps(), id);
+  const outcome = await processEvent(deps(overrides), id);
   const row = await client.stripeEvent.findUniqueOrThrow({ where: { id } });
   return { outcome, note: row.note };
 }
@@ -354,6 +360,7 @@ function disputeAt(id: string): ProviderDispute {
 }
 
 const reversalJobs = () => queued.filter((job) => job.data.kind === 'transfer_reversal');
+const mailsOf = (kind: EmailJob['kind']) => mails.filter((mail) => mail.data.kind === kind);
 
 describe('reversal events', () => {
   it('knows the provider events of refunds and disputes', () => {
@@ -943,6 +950,174 @@ describe('disputes', () => {
   });
 });
 
+// ── E-mails ───────────────────────────────────────────────────────────
+
+describe('e-mails of refunds and disputes (F-67 point 8)', () => {
+  it('numbers the credit note of a booked refund and tells the fan once', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    const { refund, providerRefundId } = await refunded(s, order.paymentId, 500);
+    expect(refund.creditNoteNumber).toMatch(/^[0-9]{4}-[0-9]{6,}$/);
+    expect(refund.creditNoteNumber).not.toBe(order.receiptNumber);
+    expect(refund.mailedAt).toEqual(clock);
+    expect(mailsOf('refund_notice')).toEqual([
+      {
+        id: `refund_notice_${refund.id}`,
+        data: {
+          kind: 'refund_notice',
+          to: s.fan.email,
+          locale: 'de-CH',
+          pageName: 'Mara Nord',
+          item: { kind: 'post', title: 'Welche Folge?' },
+          amount: formatMoney(money(500, 'CHF'), 'de-CH'),
+          full: true,
+          ends: 'purchase',
+          creditNoteNumber: refund.creditNoteNumber,
+          receiptNumber: order.receiptNumber,
+          refundedAt: refund.succeededAt?.toISOString(),
+          timeZone: 'Europe/Zurich',
+          url: 'http://aera.localhost:3000/bibliothek',
+        },
+      },
+    ]);
+    // The same event again: the number stays, no second e-mail.
+    await deliver('v1.charge.refund.updated', providerRefundId);
+    expect(mailsOf('refund_notice')).toHaveLength(1);
+    expect((await refundOf(s.tenant, refund.id)).creditNoteNumber).toBe(refund.creditNoteNumber);
+  });
+
+  it('tells of a part without ending anything, and sends none before the refund succeeded', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    const asked = await ask(s.tenant, order.paymentId, 200);
+    await sendRefund(deps(), { creatorId: s.creatorId, refundId: asked.id });
+    const sent = await refundOf(s.tenant, asked.id);
+    await deliver('v1.refund.created', sent.providerRefundId as string);
+    expect(mailsOf('refund_notice')).toEqual([]);
+    expect((await refundOf(s.tenant, asked.id)).creditNoteNumber).toBeNull();
+
+    provider.settleRefund(sent.providerRefundId as string, 'succeeded');
+    await deliver('v1.refund.updated', sent.providerRefundId as string);
+    expect(mailsOf('refund_notice').map((mail) => mail.data)).toEqual([
+      expect.objectContaining({
+        amount: formatMoney(money(200, 'CHF'), 'de-CH'),
+        full: false,
+        ends: null,
+      }),
+    ]);
+  });
+
+  it('numbers the credit note but writes to no deleted account', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    await client.user.update({
+      where: { id: s.fan.id },
+      data: { anonymizedAt: clock, email: deletedEmail(s.fan.id) },
+    });
+    const { refund } = await refunded(s, order.paymentId, 500);
+    expect(refund.creditNoteNumber).toMatch(/^[0-9]{4}-/);
+    expect(refund.mailedAt).toBeNull();
+    expect(mailsOf('refund_notice')).toEqual([]);
+    expect(logged()).toContain('no refund e-mail: the payer has no account');
+  });
+
+  it('tells the creator once that a dispute took the share, with no fee the platform bears', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    const opened = provider.openDispute({ paymentId: order.providerPaymentId });
+    await deliver('v1.charge.dispute.created', opened.id);
+    const [dispute] = await s.tenant.dispute.findMany({ where: { paymentId: order.paymentId } });
+    const owner = await client.creatorMember.findFirstOrThrow({
+      where: { creatorId: s.creatorId, role: 'owner' },
+      select: { user: { select: { email: true } } },
+    });
+    expect(mailsOf('dispute_notice')).toEqual([
+      {
+        id: `dispute_notice_${dispute?.id as string}`,
+        data: {
+          kind: 'dispute_notice',
+          to: owner.user.email,
+          locale: 'de-CH',
+          pageName: 'Mara Nord',
+          item: { kind: 'post', title: 'Welche Folge?' },
+          amount: formatMoney(money(500, 'CHF'), 'de-CH'),
+          share: formatMoney(money(430, 'CHF'), 'de-CH'),
+          fee: null,
+          paidAt: order.paidAt?.toISOString(),
+          timeZone: 'Europe/Zurich',
+          url: 'http://aera.localhost:3000/studio/einnahmen',
+        },
+      },
+    ]);
+    expect(dispute?.mailedAt).toEqual(clock);
+    provider.decideDispute(opened.id, 'lost');
+    await deliver('v1.charge.dispute.closed', opened.id);
+    expect(mailsOf('dispute_notice')).toHaveLength(1);
+  });
+
+  it('names the fee the creator bears, and writes nothing for an inquiry', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    const creatorBears = { feeBearers: { refund: 'platform', dispute: 'creator' } } as const;
+    const opened = provider.openDispute({ paymentId: order.providerPaymentId });
+    await deliver('v1.charge.dispute.created', opened.id, null, creatorBears);
+    expect(mailsOf('dispute_notice').map((mail) => mail.data)).toEqual([
+      expect.objectContaining({
+        share: formatMoney(money(430, 'CHF'), 'de-CH'),
+        fee: formatMoney(money(MEMORY_DISPUTE_FEE, 'CHF'), 'de-CH'),
+      }),
+    ]);
+
+    const other = await shop();
+    const paid = await bought(other);
+    const inquiry = provider.openDispute({ paymentId: paid.providerPaymentId, inquiry: true });
+    mails = [];
+    await deliver('v1.charge.dispute.created', inquiry.id);
+    expect(mailsOf('dispute_notice')).toEqual([]);
+  });
+
+  it('sends nothing for a refund not yet booked, or a payment it cannot name', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    const asked = await ask(s.tenant, order.paymentId, 100);
+    expect(await mailRefund(deps(), s.tenant, asked, {})).toBe('not_booked');
+
+    // A booked refund whose payment no order or membership payment names
+    // any more: numbered all the same, but there is nothing to write about.
+    const { refund } = await refunded(s, order.paymentId, 200);
+    const unnamed = { ...refund, mailedAt: null, paymentId: randomUUID() };
+    expect(await mailRefund(deps(), s.tenant, unnamed, {})).toBe('no_item');
+    expect(logged()).toContain('refund e-mail not sent: the page or what was paid for is gone');
+    expect(mailsOf('refund_notice')).toHaveLength(1);
+
+    const t = await shop();
+    const disputed = await bought(t);
+    const opened = provider.openDispute({ paymentId: disputed.providerPaymentId });
+    await deliver('v1.charge.dispute.created', opened.id);
+    const [dispute] = await t.tenant.dispute.findMany({ where: { paymentId: disputed.paymentId } });
+    expect(dispute?.withdrawalId).not.toBeNull();
+    const lost = { ...(dispute as NonNullable<typeof dispute>), mailedAt: null };
+    expect(await mailDispute(deps(), t.tenant, { ...lost, paymentId: randomUUID() }, {})).toBe(
+      'no_item',
+    );
+    expect(await mailDispute(deps(), t.tenant, { ...lost, withdrawalId: null }, {})).toBe(
+      'not_withdrawn',
+    );
+    expect(logged()).toContain('dispute e-mail not sent: the page or what was paid for is gone');
+    expect(mailsOf('dispute_notice')).toHaveLength(1);
+  });
+
+  it('writes to no creator whose page has no owner left', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    await client.creatorMember.deleteMany({ where: { creatorId: s.creatorId } });
+    const opened = provider.openDispute({ paymentId: order.providerPaymentId });
+    await deliver('v1.charge.dispute.created', opened.id);
+    expect(mailsOf('dispute_notice')).toEqual([]);
+    expect(logged()).toContain('no dispute e-mail: the page has no owner with an account');
+  });
+});
+
 // ── A membership ──────────────────────────────────────────────────────
 
 describe('a membership refunded in full', () => {
@@ -1033,6 +1208,16 @@ describe('a membership refunded in full', () => {
     expect((await findMembership(s.tenant, membership.id))?.status).toBe('canceled');
     expect(await canSee(s, members.id)).toBe(false);
     expect(logged()).toContain('membership ended now');
+    // The member gets the credit note with the memberships, where the receipts are.
+    const [notice] = mailsOf('refund_notice');
+    expect(notice?.data).toMatchObject({
+      to: s.fan.email,
+      item: { kind: 'membership', tierName: 'Basis' },
+      full: true,
+      ends: 'membership',
+      receiptNumber: payment.receiptNumber,
+      url: 'http://aera.localhost:3000/konto/mitgliedschaften',
+    });
 
     // Again: the subscription has ended at the provider, so it is only settled.
     provider.calls.length = 0;

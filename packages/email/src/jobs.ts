@@ -176,6 +176,67 @@ export const paymentRecoveryMail = z.object({
   url: link,
 });
 
+const receiptNumber = z.string().regex(/^[0-9]{4}-[0-9]{6,}$/);
+
+/** What a payment was for, as a refund or a dispute names it. */
+const paidItem = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('post'), title: z.string().min(1).max(200) }),
+  z.object({ kind: z.literal('product'), name: z.string().min(1).max(200) }),
+  z.object({ kind: z.literal('tip') }),
+  z.object({ kind: z.literal('membership'), tierName: z.string().min(1).max(40) }),
+]);
+
+/**
+ * A refund reached the fan (section 22, F-67 point 8): how much, of what,
+ * whether it was all of the payment, what it ended, and the numbers of the
+ * credit note and of the receipt it refers to. The credit note lies as PDF
+ * where the receipt is: in the library, or with the memberships.
+ */
+export const refundNoticeMail = z.object({
+  kind: z.literal('refund_notice'),
+  to: address,
+  locale: z.enum(locales),
+  pageName: z.string().min(1).max(60),
+  item: paidItem,
+  /** The refunded amount, formatted for the locale, e.g. «CHF 15.00». */
+  amount: z.string().min(1).max(40),
+  /** All of what was paid (the last refund makes it whole), or a part. */
+  full: z.boolean(),
+  /** What ends with it: the purchase, the membership, or nothing. */
+  ends: z.enum(['purchase', 'membership']).nullable(),
+  creditNoteNumber: receiptNumber,
+  /** The receipt of the payment; null if it never got a number. */
+  receiptNumber: receiptNumber.nullable(),
+  refundedAt: z.iso.datetime(),
+  /** The time zone the date is shown in, e.g. Europe/Zurich. */
+  timeZone: z.string().min(1).max(64),
+  url: link,
+});
+
+/**
+ * The bank of a payer took a payment back (section 22, F-67 point 8): the
+ * creator learns what was paid and when, the share taken from them, and
+ * the dispute's fee when the creator bears it (DISPUTE_FEE_BEARER).
+ */
+export const disputeNoticeMail = z.object({
+  kind: z.literal('dispute_notice'),
+  to: address,
+  locale: z.enum(locales),
+  pageName: z.string().min(1).max(60),
+  item: paidItem,
+  /** The disputed amount, formatted for the locale. */
+  amount: z.string().min(1).max(40),
+  /** The creator's share taken back, formatted for the locale. */
+  share: z.string().min(1).max(40),
+  /** The provider's fee for the dispute, if the creator bears it. */
+  fee: z.string().min(1).max(40).nullable(),
+  paidAt: z.iso.datetime(),
+  /** The time zone the dates are shown in, e.g. Europe/Zurich. */
+  timeZone: z.string().min(1).max(64),
+  /** The studio's income. */
+  url: link,
+});
+
 export const emailJob = z.discriminatedUnion('kind', [
   signInLinkMail,
   guardianConsentMail,
@@ -185,6 +246,8 @@ export const emailJob = z.discriminatedUnion('kind', [
   purchaseReceiptMail,
   membershipNoticeMail,
   paymentRecoveryMail,
+  refundNoticeMail,
+  disputeNoticeMail,
 ]);
 
 export type EmailJob = z.infer<typeof emailJob>;
@@ -196,6 +259,8 @@ export type DataExportReadyMail = z.infer<typeof dataExportReadyMail>;
 export type PurchaseReceiptMail = z.infer<typeof purchaseReceiptMail>;
 export type MembershipNoticeMail = z.infer<typeof membershipNoticeMail>;
 export type PaymentRecoveryMail = z.infer<typeof paymentRecoveryMail>;
+export type RefundNoticeMail = z.infer<typeof refundNoticeMail>;
+export type DisputeNoticeMail = z.infer<typeof disputeNoticeMail>;
 
 /**
  * The e-mails of a post go out from this queue: the worker finds the fans,

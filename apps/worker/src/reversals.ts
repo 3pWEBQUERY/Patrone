@@ -35,6 +35,7 @@ import type { CheckoutHandled } from './checkout.js';
 import type { QueuedJob } from './data-export.js';
 import { endMembershipNow, type MembershipDeps } from './memberships.js';
 import { isRefusal, KEY_LIFETIME_MS, reasonOf } from './provider-calls.js';
+import { mailDispute, mailRefund } from './reversal-mail.js';
 
 /**
  * Refunds and disputes in the worker (section 22, F-67):
@@ -52,7 +53,9 @@ import { isRefusal, KEY_LIFETIME_MS, reasonOf } from './provider-calls.js';
  *   membership ends now, and what the creator gives back of a share
  *   already sent is taken back with a transfer reversal (one job each);
  *   a refused reversal leaves the debt open, set off against the next
- *   transfers.
+ *   transfers;
+ * - the fan gets an e-mail with the credit note of a booked refund, and the
+ *   creator one when a dispute took money (reversal-mail.ts).
  *
  * Every step can run again: the database books once, and the after-steps
  * change nothing a second time.
@@ -196,6 +199,7 @@ async function bookRefund(
   });
   await endAccess(deps, tenant, done.access, `refund/${refund.id}/end`, log);
   await queueReversals(deps, [done.recovery]);
+  await mailRefund(deps, tenant, done.refund, log);
   if (done.status === 'already') return processed();
   deps.logger.info(
     { ...log, full: done.refund.full, endsAccess: done.refund.endsAccess },
@@ -379,6 +383,7 @@ async function takeDispute(
     dispute = withdrawn.dispute;
     await endAccess(deps, tenant, withdrawn.access, `dispute/${dispute.id}/end`, log);
     await queueReversals(deps, withdrawn.recoveries);
+    await mailDispute(deps, tenant, dispute, log);
     if (withdrawn.status === 'booked') {
       deps.logger.warn({ ...log, reason: made.reason }, 'dispute withdrawn and booked');
       note = 'Dispute withdrawn and booked';

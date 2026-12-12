@@ -669,6 +669,162 @@ describe('payment recovery e-mails (section 21, F-66)', () => {
   });
 });
 
+describe('refund e-mail (section 22, F-67 point 8)', () => {
+  type Refund = Extract<EmailJob, { kind: 'refund_notice' }>;
+  const refund = (overrides: Partial<Refund> = {}): Refund => ({
+    kind: 'refund_notice',
+    to: 'fan@example.test',
+    locale: 'de-CH',
+    pageName: 'Mara Lindqvist',
+    item: { kind: 'post', title: 'Skizzenbuch März' },
+    amount: 'CHF 15.00',
+    full: true,
+    ends: 'purchase',
+    creditNoteNumber: '2026-000042',
+    receiptNumber: '2026-000017',
+    // Late evening in Zurich, already the next day in UTC.
+    refundedAt: '2026-12-19T23:30:00.000Z',
+    timeZone: 'Europe/Zurich',
+    url: 'https://aera.test/bibliothek',
+    ...overrides,
+  });
+
+  it('names what was refunded, that it was all, what ended, and both numbers', () => {
+    const email = renderEmail(refund());
+    expect(email.subject).toBe('Deine Erstattung von Mara Lindqvist');
+    expect(email.text).toContain(
+      'Wir haben dir CHF 15.00 für «Skizzenbuch März» von Mara Lindqvist erstattet. Damit ist die ganze Zahlung erstattet. Der Kauf ist deshalb nicht mehr für dich offen.',
+    );
+    expect(email.text).toContain('Das Geld geht auf die Zahlungsart zurück');
+    expect(email.text).toContain('Betrag: CHF 15.00');
+    expect(email.text).toContain('Gutschrift-Nummer: 2026-000042');
+    expect(email.text).toContain('Zum Beleg: 2026-000017');
+    expect(email.text).toContain('Erstattet am 20. Dezember 2026');
+    expect(email.text).toContain('Zur Bibliothek: https://aera.test/bibliothek');
+    expect(email.text).toContain('Die Gutschrift findest du dort als PDF.');
+    expect(email.html).toContain('href="https://aera.test/bibliothek"');
+    expect(email.html).toContain('CHF 15.00, Gutschrift 2026-000042');
+  });
+
+  it('tells of a part, a tip and an ended membership, and leaves out a missing receipt', () => {
+    const part = renderEmail(refund({ full: false, ends: null, amount: 'CHF 5.00' }));
+    expect(part.text).toContain('erstattet. Damit ist ein Teil der Zahlung erstattet.\n');
+    expect(part.text).not.toContain('nicht mehr für dich offen');
+
+    const tip = renderEmail(refund({ item: { kind: 'tip' }, ends: null, receiptNumber: null }));
+    expect(tip.text).toContain(
+      'Wir haben dir CHF 15.00 für dein Trinkgeld an Mara Lindqvist erstattet.',
+    );
+    expect(tip.text).not.toContain('Zum Beleg');
+
+    const member = renderEmail(
+      refund({
+        item: { kind: 'membership', tierName: 'Unterstützer' },
+        ends: 'membership',
+        url: 'https://aera.test/konto/mitgliedschaften',
+      }),
+    );
+    expect(member.text).toContain(
+      'Wir haben dir CHF 15.00 für deine Mitgliedschaft bei Mara Lindqvist in der Stufe «Unterstützer» erstattet. Damit ist die ganze Zahlung erstattet. Deine Mitgliedschaft ist deshalb beendet, und es wird nichts mehr abgebucht.',
+    );
+    expect(member.text).toContain(
+      'Zu deinen Mitgliedschaften: https://aera.test/konto/mitgliedschaften',
+    );
+
+    const product = renderEmail(refund({ item: { kind: 'product', name: 'Preset-Paket' } }));
+    expect(product.text).toContain('für «Preset-Paket» von Mara Lindqvist erstattet.');
+  });
+
+  it('keeps markup of a title out of the HTML and speaks English', () => {
+    const email = renderEmail(refund({ item: { kind: 'post', title: '<b>Neu</b>' } }));
+    expect(email.html).toContain('&lt;b&gt;Neu&lt;/b&gt;');
+    expect(email.html).not.toContain('<b>Neu</b>');
+
+    const english = renderEmail(refund({ locale: 'en', full: false, ends: null }));
+    expect(english.subject).toBe('Your refund from Mara Lindqvist');
+    expect(english.text).toContain(
+      'We’ve refunded CHF 15.00 for “Skizzenbuch März” from Mara Lindqvist. That refunds part of the payment.',
+    );
+    expect(english.text).toContain('Credit note number: 2026-000042');
+    expect(english.text).toContain('Refunded on December 20, 2026');
+  });
+
+  it('is a job only with numbers in the form of a receipt and a time', () => {
+    expect(emailJob.safeParse(refund()).success).toBe(true);
+    expect(emailJob.safeParse(refund({ creditNoteNumber: '42' })).success).toBe(false);
+    expect(emailJob.safeParse(refund({ receiptNumber: 'B-1' })).success).toBe(false);
+    expect(emailJob.safeParse(refund({ refundedAt: 'gestern' })).success).toBe(false);
+    expect(
+      emailJob.safeParse({ ...refund(), ends: 'tip' as unknown as Refund['ends'] }).success,
+    ).toBe(false);
+  });
+});
+
+describe('dispute e-mail to the creator (section 22, F-67 point 8)', () => {
+  type Dispute = Extract<EmailJob, { kind: 'dispute_notice' }>;
+  const dispute = (overrides: Partial<Dispute> = {}): Dispute => ({
+    kind: 'dispute_notice',
+    to: 'mara@example.test',
+    locale: 'de-CH',
+    pageName: 'Mara Lindqvist',
+    item: { kind: 'product', name: 'Preset-Paket' },
+    amount: 'CHF 20.00',
+    share: 'CHF 15.70',
+    fee: null,
+    paidAt: '2026-11-30T23:30:00.000Z',
+    timeZone: 'Europe/Zurich',
+    url: 'https://aera.test/studio/einnahmen',
+    ...overrides,
+  });
+
+  it('says what was paid and when, the share taken, and that Aera can contest it', () => {
+    const email = renderEmail(dispute());
+    expect(email.subject).toBe('Eine Zahlung an Mara Lindqvist wurde zurückgebucht');
+    expect(email.text).toContain(
+      'Eine Zahlung über CHF 20.00 an Mara Lindqvist wurde von der Bank der zahlenden Person zurückgebucht. Sie war für «Preset-Paket» und wurde am 1. Dezember 2026 bezahlt.',
+    );
+    expect(email.text).toContain(
+      'Dein Anteil von CHF 15.70 wird dir deshalb abgezogen. Der Kauf ist für die Person gesperrt.',
+    );
+    expect(email.text).not.toContain('Gebühr');
+    expect(email.text).toContain('Gewinnt Aera, bekommst du deinen Anteil zurück.');
+    expect(email.text).toContain('Einnahmen ansehen: https://aera.test/studio/einnahmen');
+    expect(email.html).toContain('CHF 15.70 von deinem Anteil');
+  });
+
+  it('adds the fee the creator bears, ends a membership and says nothing of access for a tip', () => {
+    const member = renderEmail(
+      dispute({ item: { kind: 'membership', tierName: 'Unterstützer' }, fee: 'CHF 15.00' }),
+    );
+    expect(member.text).toContain('Sie war für die Mitgliedschaft in der Stufe «Unterstützer»');
+    expect(member.text).toContain(
+      'Dein Anteil von CHF 15.70 wird dir deshalb abgezogen. Dazu kommt die Gebühr der Rückbuchung von CHF 15.00. Die Mitgliedschaft ist beendet.',
+    );
+    const tip = renderEmail(dispute({ item: { kind: 'tip' } }));
+    expect(tip.text).toContain('Sie war ein Trinkgeld und');
+    expect(tip.text).toContain('Dein Anteil von CHF 15.70 wird dir deshalb abgezogen.\n');
+    const post = renderEmail(dispute({ item: { kind: 'post', title: 'Skizzenbuch' } }));
+    expect(post.text).toContain('Sie war für «Skizzenbuch»');
+  });
+
+  it('keeps markup of a name out of the HTML and speaks English', () => {
+    const email = renderEmail(dispute({ pageName: 'Mara <i>L</i>' }));
+    expect(email.html).toContain('Mara &lt;i&gt;L&lt;/i&gt;');
+    const english = renderEmail(dispute({ locale: 'en', fee: 'CHF 15.00' }));
+    expect(english.subject).toBe('A payment to Mara Lindqvist was charged back');
+    expect(english.text).toContain(
+      'Your share of CHF 15.70 is therefore deducted. On top of that comes the chargeback fee of CHF 15.00. The purchase is locked for that person.',
+    );
+    expect(english.text).toContain('and was paid on December 1, 2026.');
+  });
+
+  it('is a job only with a share and a time', () => {
+    expect(emailJob.safeParse(dispute()).success).toBe(true);
+    expect(emailJob.safeParse(dispute({ share: '' })).success).toBe(false);
+    expect(emailJob.safeParse(dispute({ paidAt: 'neulich' })).success).toBe(false);
+  });
+});
+
 describe('the link of a payment recovery', () => {
   const key = Buffer.alloc(32, 7);
   const target = { recoveryId: randomUUID(), creatorId: randomUUID() };

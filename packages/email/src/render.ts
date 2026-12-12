@@ -414,6 +414,139 @@ function paymentRecovery(
   return { subject: format(job.locale, texts.subject, values), text, html };
 }
 
+/** The name a refund or a dispute gives what was paid for: the title, the product, or the tier. */
+function paidItemName(item: Extract<EmailJob, { kind: 'refund_notice' }>['item']): string {
+  switch (item.kind) {
+    case 'post':
+      return item.title;
+    case 'product':
+      return item.name;
+    case 'membership':
+      return item.tierName;
+    case 'tip':
+      return '';
+  }
+}
+
+function button(url: string, label: string): string {
+  return `<p style="margin:0 0 24px"><a href="${escapeHtml(url)}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(label)}</a></p>`;
+}
+
+function refundNotice(
+  job: Extract<EmailJob, { kind: 'refund_notice' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.refundNotice;
+  const values = {
+    kind: job.item.kind,
+    page: job.pageName,
+    item: paidItemName(job.item),
+    amount: job.amount,
+    number: job.creditNoteNumber,
+    receipt: job.receiptNumber ?? '',
+    ends: job.ends ?? 'none',
+    date: new Intl.DateTimeFormat(job.locale, {
+      dateStyle: 'long',
+      timeStyle: 'short',
+      timeZone: job.timeZone,
+    }).format(new Date(job.refundedAt)),
+  };
+  const body = format(job.locale, texts.body, values);
+  const outcome = [
+    job.full ? texts.full : texts.part,
+    ...(job.ends === null ? [] : [format(job.locale, texts.ends, values)]),
+  ].join(' ');
+  const facts = [
+    format(job.locale, texts.amount, values),
+    format(job.locale, texts.number, values),
+    ...(job.receiptNumber === null ? [] : [format(job.locale, texts.receipt, values)]),
+    format(job.locale, texts.date, values),
+  ];
+  const label = format(job.locale, texts.button, values);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(body)} ${escapeHtml(outcome)}</p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(texts.money)}</p>`,
+      `<p style="margin:0 0 24px">${facts.map(escapeHtml).join('<br>')}</p>`,
+      button(job.url, label),
+      `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.signIn)}</p>`,
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    `${body} ${outcome}`,
+    '',
+    texts.money,
+    '',
+    ...facts,
+    '',
+    `${label}: ${job.url}`,
+    '',
+    texts.signIn,
+    '',
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
+function disputeNotice(
+  job: Extract<EmailJob, { kind: 'dispute_notice' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.disputeNotice;
+  const values = {
+    kind: job.item.kind,
+    page: job.pageName,
+    item: paidItemName(job.item),
+    amount: job.amount,
+    share: job.share,
+    fee: job.fee ?? '',
+    paid: new Intl.DateTimeFormat(job.locale, {
+      dateStyle: 'long',
+      timeZone: job.timeZone,
+    }).format(new Date(job.paidAt)),
+  };
+  const body = format(job.locale, texts.body, values);
+  const taken = [
+    format(job.locale, texts.share, values),
+    ...(job.fee === null ? [] : [format(job.locale, texts.fee, values)]),
+    ...(job.item.kind === 'tip' ? [] : [format(job.locale, texts.ends, values)]),
+  ].join(' ');
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(taken)}</p>`,
+      `<p style="margin:0 0 24px">${escapeHtml(texts.contest)}</p>`,
+      button(job.url, texts.button),
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    body,
+    '',
+    taken,
+    '',
+    texts.contest,
+    '',
+    `${texts.button}: ${job.url}`,
+    '',
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
 /** Subject, plain text and HTML of an e-mail, in the language of the job. */
 export function renderEmail(job: EmailJob): RenderedEmail {
   const t = messages[job.locale].email;
@@ -434,5 +567,9 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return membershipNotice(job, t);
     case 'payment_recovery':
       return paymentRecovery(job, t);
+    case 'refund_notice':
+      return refundNotice(job, t);
+    case 'dispute_notice':
+      return disputeNotice(job, t);
   }
 }

@@ -23,6 +23,7 @@ import {
   fixTransferAmount,
   markDisputeMailed,
   markRefundMailed,
+  paymentNoticeOf,
   pendingReversalOf,
   providerPaymentOf,
   recordDispute,
@@ -1366,6 +1367,76 @@ describe('what the worker reads', () => {
     expect(await providerPaymentOf(s.tenant, 'nope')).toBeNull();
     // Another creator sees none of it.
     expect(await providerPaymentOf(ctx.db.forCreator(someUuid()), paymentId)).toBeNull();
+  });
+
+  it('names who paid for what, in which language and under which receipt, also from the trash', async () => {
+    const s = await shop();
+    const { order, paymentId } = await buyPost(s);
+    expect(await paymentNoticeOf(s.tenant, paymentId)).toEqual({
+      payerId: s.fan.id,
+      locale: 'de-CH',
+      item: { kind: 'post', title: 'Demo' },
+      receiptNumber: null,
+      paidAt: at,
+    });
+    const number = await ctx.db.orders.assignReceiptNumber({
+      orderId: order.id,
+      creatorId: s.creator.id,
+      year: 2026,
+    });
+    await s.tenant.post.update({ where: { id: s.post.id }, data: { deletedAt: at } });
+    expect(await paymentNoticeOf(s.tenant, paymentId)).toMatchObject({
+      item: { kind: 'post', title: 'Demo' },
+      receiptNumber: number,
+    });
+
+    const tip = await payTestOrder(
+      s.tenant,
+      {
+        kind: 'tip',
+        amount: 300,
+        currency: 'CHF',
+        tipMessage: null,
+        buyer: { kind: 'user', userId: s.fan.id },
+        locale: 'en',
+      },
+      at,
+    );
+    expect(await paymentNoticeOf(s.tenant, tip.paymentId as string)).toMatchObject({
+      locale: 'en',
+      item: { kind: 'tip' },
+    });
+
+    const tier = await s.tenant.tier.create({
+      data: { creatorId: s.creator.id, name: 'Basis', position: 0 },
+    });
+    const price = await s.tenant.price.create({
+      data: {
+        creatorId: s.creator.id,
+        tierId: tier.id,
+        amount: 500,
+        currency: 'CHF',
+        interval: 'month',
+      },
+    });
+    const member = await createUser(ctx.client);
+    const { payment } = await payTestMembership(
+      s.tenant,
+      { tierId: tier.id, priceId: price.id, userId: member.id },
+      at,
+    );
+    expect(await paymentNoticeOf(s.tenant, payment.paymentId)).toEqual({
+      payerId: member.id,
+      locale: 'de-CH',
+      item: { kind: 'membership', tierName: 'Basis' },
+      receiptNumber: null,
+      paidAt: at,
+    });
+
+    expect(await paymentNoticeOf(s.tenant, someUuid())).toBeNull();
+    expect(await paymentNoticeOf(s.tenant, 'nope')).toBeNull();
+    // Another creator sees none of it.
+    expect(await paymentNoticeOf(ctx.db.forCreator(someUuid()), paymentId)).toBeNull();
   });
 
   it('names the transfer a recovery asks to take back from, until it is booked', async () => {
