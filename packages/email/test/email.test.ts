@@ -7,6 +7,7 @@ import {
   dataExportJobId,
   emailJob,
   PAYMENTS_TRANSFER_JOB_OPTIONS,
+  paymentsClosureJobId,
   paymentsEventJobId,
   paymentsJob,
   paymentsRefundJobId,
@@ -293,6 +294,17 @@ describe('payments jobs (section 18)', () => {
     ).toBe(false);
     expect(paymentsRefundJobId('r')).toBe('refund_r');
     expect(paymentsReversalJobId('s')).toBe('transfer_reversal_s');
+  });
+
+  it('take a page that runs out a step on, one job per closure (section 20a)', () => {
+    const creatorId = randomUUID();
+    const closureId = randomUUID();
+    expect(paymentsJob.safeParse({ kind: 'closures' }).success).toBe(true);
+    expect(paymentsJob.safeParse({ kind: 'closure', creatorId, closureId }).success).toBe(true);
+    expect(paymentsJob.safeParse({ kind: 'closure', creatorId, closureId: 'x' }).success).toBe(
+      false,
+    );
+    expect(paymentsClosureJobId(closureId)).toBe(`closure_${closureId}`);
   });
 
   it('are one per event and one per transfer', () => {
