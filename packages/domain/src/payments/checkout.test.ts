@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   amountToPay,
+  isFinalOrderStatus,
   isOrderKind,
   isProductBuyable,
   nextOrderStatus,
@@ -30,6 +31,10 @@ describe('the order status', () => {
     expect(nextOrderStatus('processing', 'failed')).toBe('failed');
     expect(nextOrderStatus('processing', 'pending')).toBeNull();
     expect(nextOrderStatus('processing', 'expired')).toBeNull();
+  });
+
+  it('calls paid, failed and expired final, and only those', () => {
+    expect(ORDER_STATUSES.filter(isFinalOrderStatus)).toEqual(['paid', 'failed', 'expired']);
   });
 
   it('never changes a final status, whatever arrives late or twice', () => {

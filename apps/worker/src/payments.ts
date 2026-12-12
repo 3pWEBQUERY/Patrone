@@ -29,7 +29,14 @@ import {
   type EmailJob,
   type PaymentsJob,
 } from '@aera/email';
-import { ProviderError, type PaymentProvider, type ProviderTransfer } from '@aera/payments';
+import {
+  encodeOrderChanged,
+  ORDER_EVENTS_CHANNEL,
+  ProviderError,
+  type OrderChanged,
+  type PaymentProvider,
+  type ProviderTransfer,
+} from '@aera/payments';
 import { CHECKOUT_EVENT_PREFIX, checkoutEvent, type CheckoutPlatform } from './checkout.js';
 import type { QueuedJob } from './data-export.js';
 
@@ -94,6 +101,8 @@ export interface PaymentsDeps {
   readonly jobs: { queue(jobs: readonly QueuedJob<PaymentsJob>[]): Promise<void> };
   /** Puts e-mails into the e-mail queue (receipts); a job id it holds adds none. */
   readonly emails: { queue(jobs: readonly QueuedJob<EmailJob>[]): Promise<void> };
+  /** Tells the API that an order changed, for the buyer's open page (M-10). */
+  readonly orderEvents: { changed(event: OrderChanged): Promise<void> };
   readonly platform: CheckoutPlatform;
   readonly logger: Logger;
   readonly now: () => Date;
@@ -766,10 +775,12 @@ export function paymentsProcessor(deps: PaymentsDeps): (job: Job) => Promise<unk
 /** E-mails queued by this worker are kept a day under their id, against doubles. */
 const DAY_SECONDS = 24 * 60 * 60;
 
-export interface PaymentsWorkerDeps extends Omit<PaymentsDeps, 'jobs' | 'emails'> {
+export interface PaymentsWorkerDeps extends Omit<PaymentsDeps, 'jobs' | 'emails' | 'orderEvents'> {
   /** Its own connection, with maxRetriesPerRequest null (BullMQ blocks on it). */
   readonly connection: Redis;
   readonly prefix: string;
+  /** Where changes of orders go; ORDER_EVENTS_CHANNEL, which the API hears, unless a test sets another. */
+  readonly orderChannel?: string;
 }
 
 export interface PaymentsWorker {
@@ -794,8 +805,14 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
       removeOnFail: { age: DAY_SECONDS },
     },
   });
+  const orderChannel = deps.orderChannel ?? ORDER_EVENTS_CHANNEL;
   const full: PaymentsDeps = {
     ...deps,
+    orderEvents: {
+      async changed(event) {
+        await deps.connection.publish(orderChannel, encodeOrderChanged(event));
+      },
+    },
     emails: {
       async queue(jobs) {
         await emailQueue.addBulk(

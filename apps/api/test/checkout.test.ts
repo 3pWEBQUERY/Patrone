@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
+import { WebSocket } from 'ws';
 import { loadApiConfig } from '@aera/config';
 import {
   createPrismaClient,
@@ -12,9 +13,12 @@ import {
 } from '@aera/db';
 import { createTestDatabase, payOpenTestOrder, type TestDatabase } from '@aera/db/testing';
 import type { PostRule } from '@aera/domain';
-import { ProviderError } from '@aera/payments';
+import { encodeOrderChanged, ORDER_EVENTS_CHANNEL, ProviderError } from '@aera/payments';
 import { createMemoryProvider, type MemoryProvider } from '@aera/payments/testing';
 import { purchaseKeyCookie } from '../src/auth/purchase-key.js';
+import { newToken } from '../src/auth/tokens.js';
+import type { OrderEvents } from '../src/order-events.js';
+import { MAX_SOCKETS_PER_ORDER } from '../src/routes/order-live.js';
 import { createTestApp, type TestApp } from './helpers.js';
 import { ANONYMOUS, as, signIn, type Identity } from './sign-in.js';
 
@@ -1000,5 +1004,202 @@ describe('the purchase key on content', () => {
     const allowed = await file(guest(key));
     expect(allowed.statusCode, allowed.body).toBeLessThan(400);
     expect((await file(ANONYMOUS)).statusCode).toBe(401);
+  });
+});
+
+describe('the order on the buyer’s open page (M-10)', () => {
+  const live = (creatorId: string, orderId: string) =>
+    `/v1/creators/${creatorId}/orders/${orderId}/live`;
+
+  /** Where each app listens, for sockets as a browser opens them. */
+  const listening = new Map<TestApp, string>();
+  async function addressOf(app: TestApp): Promise<string> {
+    let address = listening.get(app);
+    if (address === undefined) {
+      address = (await app.app.listen({ host: '127.0.0.1', port: 0 })).replace(/^http/, 'ws');
+      listening.set(app, address);
+    }
+    return address;
+  }
+
+  /** Opens the socket as the browser of `who` would, from a page of the platform. */
+  async function follow(
+    who: Identity,
+    url: string,
+    options: { origin?: string | null; app?: TestApp } = {},
+  ) {
+    const origin = options.origin === undefined ? test.config.webOrigin : options.origin;
+    const cookie = Object.entries(who.cookies)
+      .map(([name, value]) => `${name}=${value}`)
+      .join('; ');
+    const socket = new WebSocket(`${await addressOf(options.app ?? test)}${url}`, {
+      ...(origin === null ? {} : { origin }),
+      headers: cookie === '' ? {} : { cookie },
+    });
+    const messages: unknown[] = [];
+    socket.on('message', (data: Buffer) => void messages.push(JSON.parse(String(data))));
+    const closed = new Promise<number>((resolve) => socket.on('close', resolve));
+    // A refused upgrade ends in an error naming the status.
+    await new Promise<void>((resolve, reject) => {
+      socket.once('open', () => resolve());
+      socket.once('error', reject);
+    });
+    return { socket, messages, closed: () => closed };
+  }
+
+  const word = (creatorId: string, orderId: string) =>
+    test.redis.publish(ORDER_EVENTS_CHANNEL, encodeOrderChanged({ creatorId, orderId }));
+  const open = { type: 'order', status: 'open' };
+  const paid = { type: 'order', status: 'paid' };
+
+  it('tells the buyer at once that the order is paid, then ends', async () => {
+    const s = await shop();
+    const who = await fan();
+    const { opened } = await bought(who, s, { kind: 'post', postId: s.sold.id });
+    const page = await follow(who, live(s.creatorId, opened.orderId));
+    await expect.poll(() => page.messages).toEqual([open]);
+
+    await payOpenTestOrder(s.tenant, await orderOf(s, opened.orderId), at(-MINUTE));
+    const started = Date.now();
+    // Word of another order changes nothing here.
+    await word(s.creatorId, crypto.randomUUID());
+    await word(s.creatorId, opened.orderId);
+    expect(await page.closed()).toBe(1000);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(page.messages).toEqual([open, paid]);
+  });
+
+  it('follows a guest’s order in the browser that placed it, and nobody else’s', async () => {
+    const s = await shop();
+    const { opened, key } = await bought(guest(), s, {
+      kind: 'post',
+      postId: s.sold.id,
+      ...asGuest,
+    });
+    const page = await follow(guest(key), live(s.creatorId, opened.orderId));
+    await expect.poll(() => page.messages).toEqual([open]);
+    page.socket.close();
+
+    const stranger = await fan();
+    for (const [who, url] of [
+      [guest(newToken()), live(s.creatorId, opened.orderId)],
+      [ANONYMOUS, live(s.creatorId, opened.orderId)],
+      [stranger, live(s.creatorId, opened.orderId)],
+      [guest(key), live((await shop()).creatorId, opened.orderId)],
+      [guest(key), live('keine-id', opened.orderId)],
+      [guest(key), live(s.creatorId, 'keine-bestellung')],
+    ] as const) {
+      await expect(follow(who, url), `${who.name} ${url}`).rejects.toThrow(
+        'Unexpected server response: 404',
+      );
+    }
+  });
+
+  it('opens only from pages of the platform, the creator pages included', async () => {
+    const s = await shop();
+    const who = await fan();
+    const { opened } = await bought(who, s, { kind: 'post', postId: s.sold.id });
+    const url = live(s.creatorId, opened.orderId);
+    for (const origin of ['https://boese.example', 'null', null]) {
+      await expect(follow(who, url, { origin }), String(origin)).rejects.toThrow(
+        'Unexpected server response: 403',
+      );
+    }
+    const page = new URL(test.config.webOrigin);
+    page.hostname = `${s.slug}.${test.config.domain}`;
+    const there = await follow(who, url, { origin: page.origin });
+    await expect.poll(() => there.messages).toEqual([open]);
+    there.socket.close();
+  });
+
+  it('asks a plain request to upgrade, and tells nobody else that the order exists', async () => {
+    const s = await shop();
+    const who = await fan();
+    const { opened } = await bought(who, s, { kind: 'post', postId: s.sold.id });
+    const url = live(s.creatorId, opened.orderId);
+    const plain = await test.app.inject(as(who, { method: 'GET', url }));
+    expect(plain.statusCode).toBe(426);
+    expect(plain.headers.upgrade).toBe('websocket');
+    expect(plain.json()).toMatchObject({ error: { code: 'upgrade_required' } });
+    const other = await test.app.inject(as(await fan(), { method: 'GET', url }));
+    expect(other.statusCode).toBe(404);
+  });
+
+  it('says how an order ended at once, and ends', async () => {
+    const s = await shop();
+    const who = await fan();
+    const { opened } = await bought(who, s, { kind: 'post', postId: s.sold.id });
+    await payOpenTestOrder(s.tenant, await orderOf(s, opened.orderId), at(-MINUTE));
+    const page = await follow(who, live(s.creatorId, opened.orderId));
+    expect(await page.closed()).toBe(1000);
+    expect(page.messages).toEqual([paid]);
+  });
+
+  it('looks again by itself when the word from the worker is lost', async () => {
+    const lines: string[] = [];
+    const deaf: OrderEvents = {
+      listen: () => Promise.reject(new Error('Redis is away')),
+      close: () => undefined,
+    };
+    const lonely = await createTestApp(
+      { ...test.config, logLevel: 'warn' },
+      {
+        db,
+        pool: new pg.Pool({ connectionString: testDb.url, max: 2 }),
+        provider,
+        now: () => clock,
+        orderEvents: deaf,
+        orderRecheckMs: 50,
+        logStream: { write: (line) => void lines.push(line) },
+      },
+    );
+    try {
+      const s = await shop();
+      const who = await fan();
+      const { opened } = await bought(who, s, { kind: 'post', postId: s.sold.id });
+      const page = await follow(who, live(s.creatorId, opened.orderId), { app: lonely });
+      await expect.poll(() => page.messages).toEqual([open]);
+      await payOpenTestOrder(s.tenant, await orderOf(s, opened.orderId), at(-MINUTE));
+      expect(await page.closed()).toBe(1000);
+      expect(page.messages).toEqual([open, paid]);
+      expect(lines.join('')).toContain('order events unavailable');
+    } finally {
+      await lonely.close();
+    }
+  });
+
+  it('lets a few tabs follow one order, and turns away more', async () => {
+    const s = await shop();
+    const who = await fan();
+    const { opened } = await bought(who, s, { kind: 'post', postId: s.sold.id });
+    const url = live(s.creatorId, opened.orderId);
+    const tabs = [];
+    for (let index = 0; index < MAX_SOCKETS_PER_ORDER; index += 1) {
+      const tab = await follow(who, url);
+      await expect.poll(() => tab.messages).toEqual([open]);
+      tabs.push(tab);
+    }
+    const extra = await follow(who, url);
+    expect(await extra.closed()).toBe(4429);
+    expect(extra.messages).toEqual([]);
+
+    // A tab that closes makes room for another.
+    tabs[0]?.socket.close();
+    await tabs[0]?.closed();
+    await expect
+      .poll(async () => {
+        const next = await follow(who, url);
+        const ended = await Promise.race([
+          next.closed(),
+          new Promise((resolve) => setTimeout(() => resolve('open'), 100)),
+        ]);
+        if (ended === 'open') tabs.push(next);
+        return ended;
+      })
+      .toBe('open');
+
+    await payOpenTestOrder(s.tenant, await orderOf(s, opened.orderId), at(-MINUTE));
+    await word(s.creatorId, opened.orderId);
+    for (const tab of tabs.slice(1)) expect(await tab.closed()).toBe(1000);
   });
 });

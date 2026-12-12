@@ -3,6 +3,7 @@ import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
+import websocket from '@fastify/websocket';
 import {
   hasZodFastifySchemaValidationErrors,
   jsonSchemaTransform,
@@ -15,7 +16,7 @@ import type { Redis } from 'ioredis';
 import type { ApiConfig } from '@aera/config';
 import { AccountLockedError, DbRuleViolation, TenantScopeError, type Database } from '@aera/db';
 import type { Storage } from '@aera/storage';
-import { createStripeProvider, type PaymentProvider } from '@aera/payments';
+import { createStripeProvider, ORDER_EVENTS_CHANNEL, type PaymentProvider } from '@aera/payments';
 import {
   createPlatformAccess,
   type AccessControl,
@@ -32,6 +33,7 @@ import type { DataExportJobs } from './data-export-jobs.js';
 import type { EmailOutbox } from './email-outbox.js';
 import { ApiError, TooManyAttemptsError, errorBody } from './errors.js';
 import type { MediaJobs } from './media-jobs.js';
+import { createRedisOrderEvents, type OrderEvents } from './order-events.js';
 import type { PaymentJobs } from './payment-jobs.js';
 import type { PostMailJobs } from './post-mail-jobs.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
@@ -47,6 +49,7 @@ import { moderationRoutes } from './routes/moderation.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { oauthRoutes } from './routes/oauth.js';
 import { offerRoutes } from './routes/offers.js';
+import { orderLiveRoutes, RECHECK_MS } from './routes/order-live.js';
 import { postRoutes } from './routes/posts.js';
 import { onboardingRoutes } from './routes/onboarding.js';
 import { pageRoutes } from './routes/page.js';
@@ -102,6 +105,10 @@ export interface AppDeps {
   oauth?: OAuthClients;
   /** Where log lines go; defaults to stdout (tests read them). */
   logStream?: { write(line: string): void };
+  /** What the worker says about orders; defaults to Redis on ORDER_EVENTS_CHANNEL. */
+  orderEvents?: OrderEvents;
+  /** How often a page that waits for its order looks again by itself; tests shorten it. */
+  orderRecheckMs?: number;
 }
 
 class RateLimitError extends Error {
@@ -133,6 +140,8 @@ export async function buildApp({
   limiter = createLimiter(redis, `${keyPrefix}auth:`),
   oauth = createOAuthClients(config.oauth, now),
   logStream,
+  orderEvents: givenOrderEvents,
+  orderRecheckMs = RECHECK_MS,
 }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -188,6 +197,8 @@ export async function buildApp({
 
   await app.register(helmet);
   await app.register(cookie);
+  // The pages send nothing over a socket; a large frame is a mistake or worse.
+  await app.register(websocket, { options: { maxPayload: 1024 } });
   const sessions = installSessions(app, { config, db, now });
   const purchaseKeys = installPurchaseKeys(app, config);
   installStaffCheck(app);
@@ -291,6 +302,12 @@ export async function buildApp({
   await app.register(payoutRoutes, { config, db, provider, now });
   await app.register(stripeWebhookRoutes, { db, provider, jobs: paymentJobs });
   await app.register(checkoutRoutes, { config, db, provider, purchaseKeys, limiter, now });
+  // A connection of its own, opened at the first page that waits for an order.
+  const orderEvents =
+    givenOrderEvents ??
+    createRedisOrderEvents(redis.duplicate({ lazyConnect: true }), ORDER_EVENTS_CHANNEL, app.log);
+  if (givenOrderEvents === undefined) app.addHook('onClose', async () => orderEvents.close());
+  await app.register(orderLiveRoutes, { config, db, orderEvents, recheckMs: orderRecheckMs });
   await app.register(offerRoutes, { config, db, jobs: mediaJobs, now });
   await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
   await app.register(collectionRoutes, { config, db, now });

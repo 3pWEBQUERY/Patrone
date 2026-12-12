@@ -38,6 +38,11 @@ export type CheckoutOutcome =
   /** Ran out unused. */
   | 'expired';
 
+/** Paid, failed and expired: nothing moves an order on from these. */
+export function isFinalOrderStatus(status: OrderStatus): boolean {
+  return status === 'paid' || status === 'failed' || status === 'expired';
+}
+
 /**
  * The status an order moves to on an outcome, or null if it stays as it is.
  * Paid, failed and expired are final; a late or repeated event changes
@@ -47,7 +52,7 @@ export function nextOrderStatus(
   current: OrderStatus,
   outcome: CheckoutOutcome,
 ): OrderStatus | null {
-  if (current === 'paid' || current === 'failed' || current === 'expired') return null;
+  if (isFinalOrderStatus(current)) return null;
   switch (outcome) {
     case 'paid':
       return 'paid';

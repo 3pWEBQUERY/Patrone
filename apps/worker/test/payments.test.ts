@@ -74,6 +74,11 @@ const PLATFORM = {
 
 function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
   return {
+    orderEvents: {
+      async changed() {
+        throw new Error('No order changes here');
+      },
+    },
     db,
     provider,
     jobs: {

@@ -82,6 +82,7 @@ export {
 } from './payments/payouts';
 export {
   amountToPay,
+  isFinalOrderStatus,
   isOrderKind,
   isProductBuyable,
   nextOrderStatus,

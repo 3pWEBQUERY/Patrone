@@ -29,7 +29,12 @@ import {
   type EmailJob,
   type PaymentsJob,
 } from '@aera/email';
-import type { NewCheckout, ProviderCheckout } from '@aera/payments';
+import {
+  decodeOrderChanged,
+  type NewCheckout,
+  type OrderChanged,
+  type ProviderCheckout,
+} from '@aera/payments';
 import { createMemoryProvider, type MemoryProvider } from '@aera/payments/testing';
 import {
   PaymentNotBookedYet,
@@ -71,11 +76,17 @@ const now = () => clock;
 const logLines: string[] = [];
 const logger = pino({ level: 'info' }, { write: (line: string) => void logLines.push(line) });
 let mails: QueuedJob<EmailJob>[] = [];
+let announced: OrderChanged[] = [];
 
 function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
   return {
     db,
     provider,
+    orderEvents: {
+      async changed(event) {
+        announced.push(event);
+      },
+    },
     jobs: {
       async queue() {
         throw new Error('A checkout queues no payments job');
@@ -111,6 +122,7 @@ beforeEach(() => {
   provider = createMemoryProvider();
   clock = new Date();
   mails = [];
+  announced = [];
   logLines.length = 0;
 });
 
@@ -344,6 +356,8 @@ describe('paid checkouts (KA-1, KA-2)', () => {
       mailedAt: clock,
     });
     expect(await canSee(s, s.fan.id, 'post', s.post.id)).toBe(true);
+    // The buyer's open page hears of it at once (M-10).
+    expect(announced).toEqual([{ creatorId: s.creatorId, orderId: order.id }]);
 
     const journal = await loadJournal(s.tenant, paid.paymentId as string);
     expect(journal?.occurredAt).toEqual(paidAt);
@@ -403,6 +417,7 @@ describe('paid checkouts (KA-1, KA-2)', () => {
     const again = await orderOf(s, order.id);
     expect(again).toEqual(first);
     expect(mails).toHaveLength(1);
+    expect(announced).toHaveLength(1);
     expect(await s.tenant.ledgerTransaction.count({ where: { kind: 'payment' } })).toBe(1);
     expect(await s.tenant.transfer.count()).toBe(1);
   });
@@ -622,6 +637,9 @@ describe('money that comes later, and checkouts that end unpaid (KA-3)', () => {
       paymentMethod: 'sepa_debit',
     });
     expect(await canSee(s, s.fan.id, 'post', s.post.id)).toBe(true);
+    // Once on the way to «in Bearbeitung», once when paid; the repeat says nothing.
+    const word = { creatorId: s.creatorId, orderId: order.id };
+    expect(announced).toEqual([word, word]);
   });
 
   it('ends an order whose later money failed, and lets go of its licence key', async () => {
@@ -647,6 +665,7 @@ describe('money that comes later, and checkouts that end unpaid (KA-3)', () => {
       note: null,
     });
     expect(mails).toEqual([]);
+    expect(announced).toHaveLength(2);
   });
 
   it('ends an order whose checkout expired; a late completion event changes nothing', async () => {
@@ -659,6 +678,26 @@ describe('money that comes later, and checkouts that end unpaid (KA-3)', () => {
     });
     expect((await orderOf(s, order.id)).status).toBe('expired');
     expect(await handle('expired', checkoutId)).toEqual({ outcome: 'processed', note: null });
+    expect(announced).toEqual([{ creatorId: s.creatorId, orderId: order.id }]);
+  });
+
+  it('books the payment even when the word to the page does not get through', async () => {
+    const s = await shop();
+    const { order, checkoutId } = await opened(s, postOrder(s));
+    provider.endCheckout(checkoutId, { kind: 'paid' });
+    const id = await event('completed', checkoutId);
+    const silent = deps({
+      orderEvents: {
+        async changed() {
+          throw new Error('Redis is away');
+        },
+      },
+    });
+    expect(await processEvent(silent, id)).toBe('processed');
+    expect((await orderOf(s, order.id)).status).toBe('paid');
+    expect(mails).toHaveLength(1);
+    expect(logged()).toContain('order change not announced');
+    expect(logged()).toContain('Redis is away');
   });
 
   it('leaves an open checkout as it is', async () => {
@@ -669,6 +708,7 @@ describe('money that comes later, and checkouts that end unpaid (KA-3)', () => {
       note: 'The checkout is still open',
     });
     expect((await orderOf(s, order.id)).status).toBe('open');
+    expect(announced).toEqual([]);
   });
 });
 
@@ -800,6 +840,11 @@ describe('queue', () => {
     const emailQueue = new Queue<EmailJob>(EMAIL_QUEUE, { connection, prefix });
     const events = new QueueEvents(PAYMENTS_QUEUE, { connection: connection.duplicate(), prefix });
     await events.waitUntilReady();
+    const orderChannel = `${prefix}:orders`;
+    const listener = new Redis(redisUrl);
+    const heard: string[] = [];
+    listener.on('message', (_channel: string, message: string) => void heard.push(message));
+    await listener.subscribe(orderChannel);
     const running = await startPaymentsWorker({
       connection,
       db,
@@ -808,6 +853,7 @@ describe('queue', () => {
       logger,
       now,
       prefix,
+      orderChannel,
     });
     try {
       const s = await shop();
@@ -818,7 +864,12 @@ describe('queue', () => {
       expect(await job.waitUntilFinished(events, 20_000)).toBe('processed');
       const receipt = await emailQueue.getJob(receiptJobId(order.id));
       expect(receipt?.data).toMatchObject({ kind: 'purchase_receipt', to: s.fan.email });
+      // The API hears of it on the channel (M-10).
+      await expect
+        .poll(() => heard.map((message) => decodeOrderChanged(message)))
+        .toEqual([{ creatorId: s.creatorId, orderId: order.id }]);
     } finally {
+      await listener.quit();
       await running.close();
       await events.close();
       await queue.obliterate({ force: true });

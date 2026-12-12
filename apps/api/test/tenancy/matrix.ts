@@ -547,6 +547,28 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       },
     ],
   },
+  'GET /v1/creators/:creatorId/orders/:orderId/live': {
+    tenancy: 'creator',
+    auth: 'public',
+    // The socket of A's orders, asked for plainly; the upgrade itself is
+    // probed in checkout.test.ts.
+    probes: (world) => {
+      const orders = `/v1/creators/${world.a.creatorId}/orders`;
+      const otherKey = { [purchaseKeyCookie(loadApiConfig()).name]: newToken() };
+      return [
+        { method: 'GET', url: `${orders}/${world.a.orderId}/live` },
+        { method: 'GET', url: `${orders}/${world.a.guestOrderId}/live`, cookies: otherKey },
+        { method: 'GET', url: `/v1/creators/${world.b.creatorId}/orders/${world.a.orderId}/live` },
+      ];
+    },
+  },
+  'HEAD /v1/creators/:creatorId/orders/:orderId/live': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => [
+      { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/orders/${world.a.orderId}/live` },
+    ],
+  },
   'POST /v1/creators/:creatorId/payouts/link': {
     tenancy: 'creator',
     auth: 'second_factor',

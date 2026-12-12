@@ -28,7 +28,12 @@ import {
   type Journal,
 } from '@aera/domain';
 import type { EmailJob, PurchaseReceiptMail } from '@aera/email';
-import type { CheckoutPayment, PaymentProvider, ProviderCheckout } from '@aera/payments';
+import type {
+  CheckoutPayment,
+  OrderChanged,
+  PaymentProvider,
+  ProviderCheckout,
+} from '@aera/payments';
 import type { QueuedJob } from './data-export.js';
 
 /**
@@ -59,6 +64,8 @@ export interface CheckoutDeps {
   readonly provider: PaymentProvider;
   /** Puts e-mails into the e-mail queue; a second job under an id it holds adds none. */
   readonly emails: { queue(jobs: readonly QueuedJob<EmailJob>[]): Promise<void> };
+  /** Tells the API that an order changed, for the buyer's open page (M-10). */
+  readonly orderEvents: { changed(event: OrderChanged): Promise<void> };
   readonly platform: CheckoutPlatform;
   readonly logger: Logger;
   readonly now: () => Date;
@@ -305,6 +312,25 @@ async function afterPayment(
   }
 }
 
+/**
+ * Tells a page that waits for the order (M-10). The booking stands either
+ * way: should Redis fail, the page learns it from its next look at the order.
+ */
+async function announce(
+  deps: CheckoutDeps,
+  order: Pick<OrderRow, 'id' | 'creatorId'>,
+  log: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await deps.orderEvents.changed({ creatorId: order.creatorId, orderId: order.id });
+  } catch (error) {
+    deps.logger.warn(
+      { ...log, reason: error instanceof Error ? error.message : String(error) },
+      'order change not announced',
+    );
+  }
+}
+
 async function pay(
   deps: CheckoutDeps,
   tenant: TenantDb,
@@ -344,6 +370,8 @@ async function pay(
     }
     throw error;
   }
+  // Access is in place once the order is paid; the page needs no more.
+  if (paid.status === 'paid') await announce(deps, order, log);
   await afterPayment(deps, tenant, paid.order, payment, log);
   if (paid.status === 'paid') {
     deps.logger.info({ ...log, paymentId: paid.journal.id }, 'order paid');
@@ -384,12 +412,16 @@ export async function checkoutEvent(
         providerPaymentId: null,
         at,
       });
-      return processed(change.status === 'changed' ? 'Waiting for the money' : undefined);
+      if (change.status !== 'changed') return processed();
+      await announce(deps, order, orderLog);
+      return processed('Waiting for the money');
     }
     case 'failed':
     case 'expired': {
       const change = await endOrder(tenant, { orderId: order.id, status: outcome, at });
-      return processed(change.status === 'changed' ? `Order ${outcome}` : undefined);
+      if (change.status !== 'changed') return processed();
+      await announce(deps, order, orderLog);
+      return processed(`Order ${outcome}`);
     }
     case 'paid':
       if (checkout.payment === null) throw new PaymentNotBookedYet(checkout.id);

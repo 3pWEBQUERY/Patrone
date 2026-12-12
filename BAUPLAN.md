@@ -767,7 +767,15 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Er ist bei gleichen Daten bytegleich.
       - Fehlt der Name der Ausstellerin, antwortet die Route mit 503. Eine Steuerzeile fehlt bis F-56.
     - Mandantenmatrix mit den drei neuen Routen (190 Fälle grün).
-  - Noch offen aus Teil 2: Echtzeit-Meldung «bezahlt».
+    - Echtzeit-Meldung (M-10):
+      - Der Worker meldet jede Änderung einer Bestellung (in Bearbeitung, bezahlt, fehlgeschlagen, abgelaufen) über Redis Pub/Sub auf `aera:orders:changed`. Die Nachricht nennt nur Creator und Bestellung.
+      - Die Meldung geht gleich nach der Buchung hinaus, vor Beleg und E-Mail. Scheitert sie, bleibt die Buchung stehen, und es wird eine Warnung geloggt.
+      - Die API hört den Kanal über eine eigene Redis-Verbindung, die erst mit der ersten wartenden Seite aufgebaut wird.
+      - WebSocket `GET /v1/creators/:creatorId/orders/:orderId/live` (`@fastify/websocket`), nur für die Käuferin oder den Browser mit dem Kaufschlüssel, sonst 404 vor dem Upgrade. Nur von Seiten der Plattform (Origin), sonst 403. Eine gewöhnliche Anfrage bekommt 426.
+      - Über den Socket geht nur `{ type: 'order', status }`; was die Seite danach zeigt, holt sie über die eine Zugriffsprüfung.
+      - Weil Redis keine verpassten Nachrichten nachliefert, schaut der Server alle 15 s selbst nach (gleichzeitig Ping). Der Socket schliesst, sobald die Bestellung endgültig ist, oder nach `CHECKOUT_EXPIRY_MINUTES`; je Bestellung höchstens 5 Tabs pro API-Instanz.
+      - Tests mit echtem Server und Socket: «bezahlt» kommt in weniger als 5 s an; Gast, Fremde, Herkunft, Nachschauen ohne Redis, Tabs. Mandantenmatrix 192 Fälle grün.
+  - Noch zu prüfen in Teil 3: Der WebSocket läuft im Web über die Weiterleitung `/v1/*` von Next.js.
   - Neue Frage: F-59 (Gekauftes nach dem Löschen).
 
 ### 20. Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung
