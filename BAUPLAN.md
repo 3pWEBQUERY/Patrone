@@ -746,6 +746,9 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Erfüllung im Worker aus den vier Ereignissen `v1.checkout.session.*`, jedes Mal frisch beim Anbieter gelesen: bezahlen, Gast-Konto (F-55), Überweisung planen, Belegnummer (F-57), Kaufbestätigung per E-Mail (einmal).
     - SEPA: erst «in Bearbeitung», dann bezahlt oder fehlgeschlagen; abgelaufene Checkouts beenden die Bestellung und geben den Lizenzschlüssel frei.
     - Was nicht stimmt (Betrag, Währung, beendete Bestellung, Gebühren grösser als der Anteil), bleibt mit Grund im Ereignis stehen und wird als Fehler geloggt; nichts wird gebucht.
+  - Erledigt (12.12.2026), aus Teil 2:
+    - Einstellungen für den Kauf: `STRIPE_PUBLISHABLE_KEY`, `STRIPE_TAX` (aus), `CHECKOUT_EXPIRY_MINUTES`, `GUEST_PURCHASE_DAYS`, `TIP_MESSAGE_MAX_LENGTH`, `RECEIPT_ISSUER_NAME`, `RECEIPT_ISSUER_ADDRESS`, `RECEIPT_VAT_ID`; in Produktion verlangt die API Name und Adresse der Ausstellerin.
+    - Die eine Zugriffsprüfung kennt den «Gast mit Kauf» (F-55): Ein Browser mit Kaufschlüssel sieht, was mit diesem Schlüssel in den letzten `GUEST_PURCHASE_DAYS` Tagen bezahlt wurde, sonst nichts aus dem Konto, und gehört nie zum Team.
   - Neue Frage: F-59 (Gekauftes nach dem Löschen).
 
 ### 20. Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung

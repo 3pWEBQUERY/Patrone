@@ -122,6 +122,26 @@ export const paymentsSchema = z.object({
   ),
 });
 
+/** The checkout of one-off purchases (section 19), for the API. */
+export const checkoutSchema = z.object({
+  // For the browser to show Stripe's embedded checkout; not a secret, but
+  // of the same mode (test or live) as STRIPE_SECRET_KEY.
+  STRIPE_PUBLISHABLE_KEY: optionalText,
+  // F-56: Stripe Tax, off until the platform's registrations exist.
+  STRIPE_TAX: z.enum(['on', 'off']).default('off'),
+  // Minutes an unpaid checkout stays open; Stripe allows 30 to 1440.
+  CHECKOUT_EXPIRY_MINUTES: positiveInt.min(30).max(1440),
+  // F-55: days a guest's browser sees what it bought with its purchase key.
+  GUEST_PURCHASE_DAYS: positiveInt.max(365),
+  // F-58: the longest message with a tip; the database allows 1000.
+  TIP_MESSAGE_MAX_LENGTH: positiveInt.max(1000),
+  // F-57: who issues the receipts; name and address required in production.
+  RECEIPT_ISSUER_NAME: optionalText,
+  // Lines separated by \n, as written in .env files.
+  RECEIPT_ISSUER_ADDRESS: optionalText,
+  RECEIPT_VAT_ID: optionalText,
+});
+
 /** 32 bytes as 64 hex characters; a secret, never logged. */
 const key256 = z.string().regex(/^[0-9a-f]{64}$/i, 'Expected 64 hex characters (32 bytes)');
 
@@ -160,6 +180,7 @@ export const apiSchema = platformSchema.extend({
   ...storageSchema.shape,
   ...mediaSchema.shape,
   ...paymentsSchema.shape,
+  ...checkoutSchema.shape,
 });
 
 export const cronSchema = platformSchema.extend({
@@ -313,6 +334,32 @@ export interface ApiConfig extends PlatformConfig {
   emailLinkKey: Buffer;
   moderation: ModerationConfig;
   stripe: StripeConfig | null;
+  checkout: CheckoutConfig;
+}
+
+/** Who issues the receipts (F-57). */
+export interface ReceiptIssuer {
+  /** Required in production; locally the value of .env.example. */
+  name: string | null;
+  /** The lines of the address; required in production. */
+  address: readonly string[];
+  /** The VAT number, once there is one. */
+  vatId: string | null;
+}
+
+/** One-off purchases (section 19); configuration, not code. */
+export interface CheckoutConfig {
+  /** For the embedded checkout in the browser; null while Stripe is off. */
+  publishableKey: string | null;
+  /** Stripe Tax (F-56). */
+  automaticTax: boolean;
+  /** Minutes an unpaid checkout stays open. */
+  expiryMinutes: number;
+  /** Days a guest's browser sees what it bought (F-55). */
+  guestPurchaseDays: number;
+  /** The longest message with a tip, in characters (F-58). */
+  tipMessageMaxLength: number;
+  receiptIssuer: ReceiptIssuer;
 }
 
 /** Deadlines and sizes of the moderation (F-49); configuration, not code. */
@@ -515,6 +562,58 @@ function stripeConfig(
   };
 }
 
+const PUBLISHABLE_KEY = /^pk_(test|live)_[A-Za-z0-9]+$/;
+
+/**
+ * The checkout settings of the API. With Stripe on, the browser needs the
+ * publishable key of the same mode; in production the receipts need their
+ * issuer.
+ */
+function checkoutConfig(
+  env: z.output<typeof checkoutSchema> & { NODE_ENV: PlatformEnv['NODE_ENV'] },
+  stripe: StripeConfig | null,
+  issues: string[],
+): CheckoutConfig {
+  const publishable = env.STRIPE_PUBLISHABLE_KEY ?? null;
+  if (stripe === null) {
+    if (publishable !== null) {
+      issues.push('STRIPE_PUBLISHABLE_KEY: only together with STRIPE_SECRET_KEY');
+    }
+  } else if (publishable === null) {
+    issues.push('STRIPE_PUBLISHABLE_KEY: required with STRIPE_SECRET_KEY');
+  } else {
+    const match = PUBLISHABLE_KEY.exec(publishable);
+    if (match === null) {
+      issues.push('STRIPE_PUBLISHABLE_KEY: expected a publishable key (pk_)');
+    } else if ((match[1] === 'live') !== stripe.livemode) {
+      issues.push('STRIPE_PUBLISHABLE_KEY: must be of the same mode as STRIPE_SECRET_KEY');
+    }
+  }
+  if (env.NODE_ENV === 'production') {
+    if (env.RECEIPT_ISSUER_NAME === undefined) {
+      issues.push('RECEIPT_ISSUER_NAME: required in production');
+    }
+    if (env.RECEIPT_ISSUER_ADDRESS === undefined) {
+      issues.push('RECEIPT_ISSUER_ADDRESS: required in production');
+    }
+  }
+  return {
+    publishableKey: stripe === null ? null : publishable,
+    automaticTax: env.STRIPE_TAX === 'on',
+    expiryMinutes: env.CHECKOUT_EXPIRY_MINUTES,
+    guestPurchaseDays: env.GUEST_PURCHASE_DAYS,
+    tipMessageMaxLength: env.TIP_MESSAGE_MAX_LENGTH,
+    receiptIssuer: {
+      name: env.RECEIPT_ISSUER_NAME ?? null,
+      address: (env.RECEIPT_ISSUER_ADDRESS ?? '')
+        .split('\\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0),
+      vatId: env.RECEIPT_VAT_ID ?? null,
+    },
+  };
+}
+
 /** Reads the settings every service shares (web, api, worker, cron). */
 export function loadPlatformConfig(env: Env = process.env): PlatformConfig {
   return toPlatformConfig(parse(platformSchema, env));
@@ -580,6 +679,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
   const issues = webOriginIssues(parsed);
   const oauth = oauthConfig(parsed, issues);
   const stripe = stripeConfig(parsed, { needsWebhookSecret: true }, issues);
+  const checkout = checkoutConfig(parsed, stripe, issues);
   if (issues.length > 0) throw new ConfigError(issues);
   return {
     ...toPlatformConfig(parsed),
@@ -612,6 +712,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
       spotCheckDueHours: parsed.SPOT_CHECK_DUE_HOURS,
     },
     stripe,
+    checkout,
   };
 }
 

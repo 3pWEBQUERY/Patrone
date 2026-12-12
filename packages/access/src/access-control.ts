@@ -1,6 +1,7 @@
 import {
   ANONYMOUS,
   decideAccess,
+  isClaimHash,
   isPlatformRole,
   newMembersSince,
   staffMay,
@@ -291,7 +292,14 @@ export interface AccessControlDeps {
   readonly batchResolvers?: BatchResolvers;
   readonly mediaHolders?: readonly MediaHolders[];
   readonly now?: () => Date;
+  /**
+   * Days a guest's browser sees what it bought (F-55, GUEST_PURCHASE_DAYS);
+   * without them, a guest sees only what is public.
+   */
+  readonly guestPurchaseDays?: number;
 }
+
+const DAY_MS = 86_400_000;
 
 const NOT_FOUND: AccessResult = Object.freeze({ allowed: false, reason: 'not_found' });
 const LOCKED: AccessResult = Object.freeze({ allowed: false, reason: 'locked' });
@@ -336,9 +344,41 @@ async function roleIn(tenant: TenantDb, userId: string): Promise<CreatorRole | n
   return membership?.role ?? null;
 }
 
+/** Whether the viewer can be asked about at all: ids and keys in their form. */
+function wellFormed(viewer: Viewer): boolean {
+  switch (viewer.kind) {
+    case 'anonymous':
+      return true;
+    case 'user':
+      return isUuid(viewer.userId);
+    case 'guest':
+      return isClaimHash(viewer.claimHash);
+  }
+}
+
+const ENTITLEMENT_FACT = {
+  id: true,
+  userId: true,
+  creatorId: true,
+  resourceType: true,
+  resourceId: true,
+  startsAt: true,
+  endsAt: true,
+  revokedAt: true,
+} as const;
+
+interface Facts {
+  readonly entitlements: EntitlementFact[];
+  readonly creatorRole: CreatorRole | null;
+}
+
+const NO_FACTS: Facts = Object.freeze({ entitlements: [], creatorRole: null });
+
 /**
  * The viewer's entitlements at a creator that can open these resources (any
- * tier, or the resources themselves), and the viewer's role there.
+ * tier, or the resources themselves), and the viewer's role there. A guest's
+ * browser (F-55) has the entitlements of the orders paid with its purchase
+ * key in the last `guestDays` days, and no role.
  */
 async function factsOf(
   tenant: TenantDb,
@@ -346,35 +386,59 @@ async function factsOf(
   type: ResourceType,
   ids: readonly string[],
   at: Date,
-): Promise<{ entitlements: EntitlementFact[]; creatorRole: CreatorRole | null }> {
-  if (viewer.kind !== 'user') return { entitlements: [], creatorRole: null };
-  const [entitlements, creatorRole] = await Promise.all([
-    tenant.entitlement.findMany({
-      where: {
-        userId: viewer.userId,
-        revokedAt: null,
-        startsAt: { lte: at },
-        OR: [{ endsAt: null }, { endsAt: { gt: at } }],
-        AND: [
-          {
-            OR: [{ resourceType: 'tier' }, { resourceType: type, resourceId: { in: [...ids] } }],
-          },
+  guestDays: number | null,
+): Promise<Facts> {
+  // In force now, and a tier or one of these resources.
+  const opens = {
+    revokedAt: null,
+    startsAt: { lte: at },
+    OR: [{ endsAt: null }, { endsAt: { gt: at } }],
+    AND: [
+      {
+        OR: [
+          { resourceType: 'tier' as const },
+          { resourceType: type, resourceId: { in: [...ids] } },
         ],
       },
-      select: {
-        id: true,
-        userId: true,
-        creatorId: true,
-        resourceType: true,
-        resourceId: true,
-        startsAt: true,
-        endsAt: true,
-        revokedAt: true,
-      },
-    }),
-    roleIn(tenant, viewer.userId),
-  ]);
-  return { entitlements, creatorRole };
+    ],
+  };
+  switch (viewer.kind) {
+    case 'anonymous':
+      return NO_FACTS;
+    case 'user': {
+      const [entitlements, creatorRole] = await Promise.all([
+        tenant.entitlement.findMany({
+          where: { userId: viewer.userId, ...opens },
+          select: ENTITLEMENT_FACT,
+        }),
+        roleIn(tenant, viewer.userId),
+      ]);
+      return { entitlements, creatorRole };
+    }
+    case 'guest': {
+      if (guestDays === null || !isClaimHash(viewer.claimHash)) return NO_FACTS;
+      const orders = await tenant.order.findMany({
+        where: {
+          claimHash: Uint8Array.from(Buffer.from(viewer.claimHash, 'hex')),
+          status: 'paid',
+          paidAt: { gte: new Date(at.getTime() - guestDays * DAY_MS) },
+        },
+        select: { id: true },
+      });
+      if (orders.length === 0) return NO_FACTS;
+      const entitlements = await tenant.entitlement.findMany({
+        where: { sourceType: 'order', sourceId: { in: orders.map((order) => order.id) }, ...opens },
+        select: ENTITLEMENT_FACT,
+      });
+      return {
+        entitlements: entitlements.map((entitlement) => ({
+          ...entitlement,
+          claimHash: viewer.claimHash,
+        })),
+        creatorRole: null,
+      };
+    }
+  }
 }
 
 function batchOf(one: ResourceResolver): BatchResolver {
@@ -392,7 +456,10 @@ export function createAccessControl({
   batchResolvers = {},
   mediaHolders = [],
   now = () => new Date(),
+  guestPurchaseDays,
 }: AccessControlDeps): AccessControl {
+  const guestDays = guestPurchaseDays ?? null;
+
   /** The rules of these resources; unknown types and malformed ids are not there. */
   async function resolveAll(
     tenant: TenantDb,
@@ -416,7 +483,7 @@ export function createAccessControl({
     // Unknown types and malformed ids are simply not there (fail closed).
     const resolve = resolvers[ref.type];
     if (!resolve || !isUuid(ref.creatorId) || !isUuid(ref.id)) return NOT_FOUND;
-    if (viewer.kind === 'user' && !isUuid(viewer.userId)) return NOT_FOUND;
+    if (!wellFormed(viewer)) return NOT_FOUND;
 
     const tenant = db.forCreator(ref.creatorId);
     const at = now();
@@ -426,7 +493,7 @@ export function createAccessControl({
     ]);
     if (!found) return NOT_FOUND;
 
-    const facts = await factsOf(tenant, viewer, ref.type, [ref.id], at);
+    const facts = await factsOf(tenant, viewer, ref.type, [ref.id], at, guestDays);
     return decideAccess({
       viewer,
       resource: {
@@ -475,9 +542,7 @@ export function createAccessControl({
 
     async canAccessMany(viewer, creatorId, type, ids) {
       const answers = new Map<string, AccessResult>(ids.map((id) => [id, NOT_FOUND]));
-      if (!isUuid(creatorId) || (viewer.kind === 'user' && !isUuid(viewer.userId))) {
-        return answers;
-      }
+      if (!isUuid(creatorId) || !wellFormed(viewer)) return answers;
       const tenant = db.forCreator(creatorId);
       const at = now();
       const [found, closed] = await Promise.all([
@@ -486,7 +551,7 @@ export function createAccessControl({
       ]);
       if (found.size === 0) return answers;
       const present = [...found.keys()];
-      const facts = await factsOf(tenant, viewer, type, present, at);
+      const facts = await factsOf(tenant, viewer, type, present, at, guestDays);
       for (const [id, resolved] of found) {
         answers.set(
           id,
@@ -545,8 +610,9 @@ export function createAccessControl({
     },
 
     async canAccessMedia(viewer, file) {
-      if (!isUuid(file.creatorId) || !isUuid(file.mediaId)) return NOT_FOUND;
-      if (viewer.kind === 'user' && !isUuid(viewer.userId)) return NOT_FOUND;
+      if (!isUuid(file.creatorId) || !isUuid(file.mediaId) || !wellFormed(viewer)) {
+        return NOT_FOUND;
+      }
       const tenant = db.forCreator(file.creatorId);
       // Deleted files are in the trash and not served, not even to the team.
       const media = await tenant.media.findUnique({
@@ -654,16 +720,7 @@ export function createAccessControl({
             OR: [{ endsAt: null }, { endsAt: { gt: at } }],
             AND: [{ OR: [{ resourceType: 'tier' }, { resourceType: type, resourceId: id }] }],
           },
-          select: {
-            id: true,
-            userId: true,
-            creatorId: true,
-            resourceType: true,
-            resourceId: true,
-            startsAt: true,
-            endsAt: true,
-            revokedAt: true,
-          },
+          select: ENTITLEMENT_FACT,
         }),
         tenant.creatorMember.findMany({
           where: { userId: { in: valid } },

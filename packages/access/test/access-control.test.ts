@@ -1,8 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ANONYMOUS, type AccessRule, type Viewer } from '@aera/domain';
-import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
+import {
+  createPrismaClient,
+  databaseFromClient,
+  openOrder,
+  type Database,
+  type PrismaClient,
+} from '@aera/db';
 import { createTestDatabase, payTestOrder, type TestDatabase } from '@aera/db/testing';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   createAccessControl,
   viewerFor,
@@ -113,6 +119,74 @@ afterAll(async () => {
 
 const user = (userId: string): Viewer => ({ kind: 'user', userId });
 const postOf = (creatorId: string, id: string): ResourceRef => ({ creatorId, type: 'post', id });
+
+/** The hash of a purchase key, as a guest's browser is known by (F-55). */
+const claimOf = (key: string) => createHash('sha256').update(key).digest('hex');
+const guest = (claimHash: string): Viewer => ({ kind: 'guest', claimHash });
+
+/**
+ * A creator whose post a guest bought with a purchase key two days ago, and
+ * whose other post the same account bought signed in.
+ */
+async function sellToGuest(slug: string, key: string) {
+  const c = await creator(slug);
+  const tenant = db.forCreator(c.creatorId);
+  const post = async (title: string) => {
+    const id = (await tenant.post.create({ data: { creatorId: c.creatorId, title } })).id;
+    posts.set(id, { creatorId: c.creatorId, rules: [{ kind: 'purchase' }] });
+    const price = await tenant.price.create({
+      data: { creatorId: c.creatorId, postId: id, amount: 500, currency: 'CHF' },
+    });
+    return { id, priceId: price.id };
+  };
+  const [asGuest, signedIn, unpaid] = await Promise.all([
+    post('Als Gast gekauft'),
+    post('Angemeldet gekauft'),
+    post('Nicht bezahlt'),
+  ]);
+  const email = `${slug}-gast@example.test`;
+  const account = (await client.user.create({ data: { email } })).id;
+  const sale = { kind: 'post', amount: 500, currency: 'CHF', locale: 'de-CH' } as const;
+  const claimHash = Buffer.from(claimOf(key), 'hex');
+  const order = await payTestOrder(
+    tenant,
+    {
+      ...sale,
+      postId: asGuest.id,
+      priceId: asGuest.priceId,
+      buyer: { kind: 'guest', email, claimHash },
+    },
+    hours(-48),
+    account,
+  );
+  await payTestOrder(
+    tenant,
+    {
+      ...sale,
+      postId: signedIn.id,
+      priceId: signedIn.priceId,
+      buyer: { kind: 'user', userId: account },
+    },
+    hours(-48),
+  );
+  await openOrder(tenant, {
+    ...sale,
+    postId: unpaid.id,
+    priceId: unpaid.priceId,
+    buyer: { kind: 'guest', email, claimHash },
+  });
+  const entitlement = await client.entitlement.findFirstOrThrow({
+    where: { sourceType: 'order', sourceId: order.id },
+  });
+  return {
+    ...c,
+    account,
+    asGuest: asGuest.id,
+    signedIn: signedIn.id,
+    unpaid: unpaid.id,
+    entitlementId: entitlement.id,
+  };
+}
 
 describe('canAccess', () => {
   const check = (viewer: Viewer, ref: ResourceRef) =>
@@ -401,6 +475,34 @@ describe('canAccessMedia', () => {
     // Without registered holders, only the team sees it.
     const bare = createAccessControl({ db, resolvers, now: () => now });
     expect(await bare.canAccessMedia(user(member), ref)).toMatchObject({ allowed: false });
+  });
+
+  it('opens a file of a post a guest bought to that guest’s browser (F-55)', async () => {
+    const key = 'medien-kaufschluessel';
+    const sold = await sellToGuest('kanal-gast-medien', key);
+    const image = await upload(sold.creatorId, sold.ownerId, 'image');
+    shownIn.set(image, [sold.asGuest]);
+    const withDays = createAccessControl({
+      db,
+      resolvers,
+      mediaHolders: [postsShowing],
+      now: () => now,
+      guestPurchaseDays: 30,
+    });
+    const ref = file(sold.creatorId, image, 'w960');
+    expect(await withDays.canAccessMedia(guest(claimOf(key)), ref)).toEqual({
+      allowed: true,
+      via: 'entitlement',
+      entitlementId: sold.entitlementId,
+    });
+    expect(await withDays.canAccessMedia(guest(claimOf('anderer')), ref)).toEqual({
+      allowed: false,
+      reason: 'sign_in_required',
+    });
+    expect(await withDays.canAccessMedia(guest('kein-hash'), ref)).toEqual({
+      allowed: false,
+      reason: 'not_found',
+    });
   });
 
   it('never opens a file through another creator’s post', async () => {
@@ -938,5 +1040,108 @@ describe('members for the studio (ST-2, ST-4)', () => {
       new Map([[product, 1]]),
     );
     expect(await control().purchaseCounts(team, c.creatorId, 'post', [])).toEqual(new Map());
+  });
+});
+
+describe('a guest with a purchase (F-55)', () => {
+  const key = 'kaufschluessel-im-browser';
+  let sold: Awaited<ReturnType<typeof sellToGuest>>;
+  const control = (guestPurchaseDays?: number) =>
+    createAccessControl({
+      db,
+      resolvers,
+      now: () => now,
+      ...(guestPurchaseDays === undefined ? {} : { guestPurchaseDays }),
+    });
+
+  beforeAll(async () => {
+    sold = await sellToGuest('kanal-gast', key);
+  });
+
+  it('shows the browser what it bought with its key, and nothing else of the account', async () => {
+    const access = control(30);
+    const viewer = guest(claimOf(key));
+    expect(await access.canAccess(viewer, postOf(sold.creatorId, sold.asGuest))).toEqual({
+      allowed: true,
+      via: 'entitlement',
+      entitlementId: sold.entitlementId,
+    });
+    const noKey = { allowed: false, reason: 'sign_in_required' } as const;
+    // Bought by the same account, signed in: not with this key.
+    expect(await access.canAccess(viewer, postOf(sold.creatorId, sold.signedIn))).toEqual(noKey);
+    // Ordered with the key, but never paid.
+    expect(await access.canAccess(viewer, postOf(sold.creatorId, sold.unpaid))).toEqual(noKey);
+    // Another browser's key sees nothing.
+    expect(
+      await access.canAccess(
+        guest(claimOf('fremder-schluessel')),
+        postOf(sold.creatorId, sold.asGuest),
+      ),
+    ).toEqual(noKey);
+    // The account itself, signed in, has both purchases.
+    for (const id of [sold.asGuest, sold.signedIn]) {
+      expect(await access.canAccess(user(sold.account), postOf(sold.creatorId, id))).toMatchObject({
+        allowed: true,
+        via: 'entitlement',
+      });
+    }
+    const many = await access.canAccessMany(viewer, sold.creatorId, 'post', [
+      sold.asGuest,
+      sold.signedIn,
+      sold.unpaid,
+    ]);
+    expect([...many.values()].map((answer) => answer.allowed)).toEqual([true, false, false]);
+  });
+
+  it('ends after the configured days, and without them a guest sees only what is public', async () => {
+    const ref = postOf(sold.creatorId, sold.asGuest);
+    const viewer = guest(claimOf(key));
+    // Paid two days ago.
+    expect(await control(3).canAccess(viewer, ref)).toMatchObject({ allowed: true });
+    expect(await control(1).canAccess(viewer, ref)).toEqual({
+      allowed: false,
+      reason: 'sign_in_required',
+    });
+    expect(await control().canAccess(viewer, ref)).toEqual({
+      allowed: false,
+      reason: 'sign_in_required',
+    });
+    expect(await control().canAccess(viewer, postOf(world.a.creatorId, world.postPublic))).toEqual({
+      allowed: true,
+      via: 'public',
+    });
+  });
+
+  it('never makes a guest part of a team, a fan or a reader elsewhere', async () => {
+    const access = control(30);
+    const viewer = guest(claimOf(key));
+    expect(await access.canAccess(viewer, postOf(world.a.creatorId, world.postForSale))).toEqual({
+      allowed: false,
+      reason: 'sign_in_required',
+    });
+    // The post is addressed under another creator: not there.
+    expect(await access.canAccess(viewer, postOf(world.a.creatorId, sold.asGuest))).toEqual({
+      allowed: false,
+      reason: 'not_found',
+    });
+    expect(await access.actsFor(viewer, sold.creatorId)).toBeNull();
+    expect(await access.creatorsOf(viewer)).toEqual([]);
+    expect(await access.fanOf(viewer)).toEqual([]);
+    expect(await access.holdingsOf(viewer)).toEqual([]);
+    expect(await access.entitlementsOf(viewer)).toEqual([]);
+    expect(await access.pageAccess(viewer, sold.creatorId)).toMatchObject({ role: null });
+  });
+
+  it('treats a malformed key as nobody to answer', async () => {
+    const access = control(30);
+    for (const claimHash of ['', 'A'.repeat(64), claimOf(key).slice(1)]) {
+      expect(
+        await access.canAccess(guest(claimHash), postOf(sold.creatorId, sold.asGuest)),
+      ).toEqual({ allowed: false, reason: 'not_found' });
+      const many = await access.canAccessMany(guest(claimHash), sold.creatorId, 'post', [
+        sold.asGuest,
+      ]);
+      expect(many.get(sold.asGuest)).toEqual({ allowed: false, reason: 'not_found' });
+    }
   });
 });

@@ -154,13 +154,15 @@ export async function payTestOrder(
   tenant: TenantDb,
   input: NewOrder,
   paidAt: Date = new Date(),
+  /** The account of a guest's order (F-55); a signed-in buyer needs none. */
+  guestAccountId: string | null = null,
 ): Promise<OrderRow> {
   const ref = `${Date.now().toString(36)}_${(checkoutSequence++).toString(36)}`;
   const opened = await openOrder(tenant, input);
   await attachCheckoutSession(tenant, opened.id, `cs_test_${ref}`);
   const result = await payOrder(tenant, {
     orderId: opened.id,
-    buyerId: null,
+    buyerId: guestAccountId,
     paidAt,
     providerPaymentId: `pi_test_${ref}`,
     providerChargeId: `ch_test_${ref}`,

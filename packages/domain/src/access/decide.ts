@@ -65,12 +65,31 @@ export interface EntitlementFact {
   readonly startsAt: Date;
   readonly endsAt: Date | null;
   readonly revokedAt: Date | null;
+  /**
+   * For a guest's browser (F-55): the purchase key hash of the order that
+   * created the entitlement. Only entitlements with the guest's own hash
+   * count for a guest.
+   */
+  readonly claimHash?: string;
 }
 
 export type Viewer =
-  { readonly kind: 'anonymous' } | { readonly kind: 'user'; readonly userId: string };
+  | { readonly kind: 'anonymous' }
+  | { readonly kind: 'user'; readonly userId: string }
+  /**
+   * A browser that bought as a guest (F-55). It keeps a secret purchase key
+   * and sees what was bought with that key, nothing else of the buyer's
+   * account, and it never acts for a creator. `claimHash` is the SHA-256 of
+   * the key as 64 lowercase hex characters.
+   */
+  | { readonly kind: 'guest'; readonly claimHash: string };
 
 export const ANONYMOUS: Viewer = Object.freeze({ kind: 'anonymous' });
+
+/** The SHA-256 of a purchase key, as the guest viewer carries it. */
+export function isClaimHash(value: string): boolean {
+  return /^[0-9a-f]{64}$/.test(value);
+}
 
 export interface AccessFacts {
   readonly viewer: Viewer;
@@ -115,11 +134,25 @@ function matches(rule: AccessRule, entitlement: EntitlementFact, resource: Prote
   }
 }
 
+/** Whether the entitlement belongs to the viewer: their own, or bought with the guest's key. */
+function heldBy(viewer: Viewer, entitlement: EntitlementFact): boolean {
+  switch (viewer.kind) {
+    case 'anonymous':
+      return false;
+    case 'user':
+      return entitlement.userId === viewer.userId;
+    case 'guest':
+      return isClaimHash(viewer.claimHash) && entitlement.claimHash === viewer.claimHash;
+  }
+}
+
 export function decideAccess(facts: AccessFacts): AccessDecision {
   const { viewer, resource, now } = facts;
+  // Only a signed-in person acts for a creator.
+  const role = viewer.kind === 'user' ? facts.creatorRole : null;
 
   if (resource.locked === true) return { allowed: false, reason: 'locked' };
-  if (resource.teamOnly === true && facts.creatorRole !== 'owner') {
+  if (resource.teamOnly === true && role !== 'owner') {
     return { allowed: false, reason: 'locked' };
   }
   if (resource.rules.some((rule) => rule.kind === 'public')) {
@@ -128,14 +161,14 @@ export function decideAccess(facts: AccessFacts): AccessDecision {
   if (viewer.kind === 'anonymous') {
     return { allowed: false, reason: 'sign_in_required' };
   }
-  if (facts.creatorRole === 'owner') {
-    return { allowed: true, via: 'creator_team', role: facts.creatorRole };
+  if (role === 'owner') {
+    return { allowed: true, via: 'creator_team', role };
   }
 
   const usable = facts.entitlements
     .filter(
       (entitlement) =>
-        entitlement.userId === viewer.userId &&
+        heldBy(viewer, entitlement) &&
         entitlement.creatorId === resource.creatorId &&
         isEntitlementActive(entitlement, now),
     )
@@ -147,5 +180,9 @@ export function decideAccess(facts: AccessFacts): AccessDecision {
       return { allowed: true, via: 'entitlement', entitlementId: entitlement.id };
     }
   }
-  return { allowed: false, reason: 'no_entitlement' };
+  // A guest who did not buy this may still sign in or buy it, as anyone.
+  return {
+    allowed: false,
+    reason: viewer.kind === 'guest' ? 'sign_in_required' : 'no_entitlement',
+  };
 }

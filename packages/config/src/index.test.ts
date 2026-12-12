@@ -64,6 +64,10 @@ const apiEnv = {
   SPOT_CHECK_SIZE: '10',
   SPOT_CHECK_DAYS: '7',
   SPOT_CHECK_DUE_HOURS: '168',
+  CHECKOUT_EXPIRY_MINUTES: '60',
+  GUEST_PURCHASE_DAYS: '30',
+  TIP_MESSAGE_MAX_LENGTH: '200',
+  RECEIPT_ISSUER_NAME: 'Aera (lokal)',
 };
 
 describe('loadPlatformConfig', () => {
@@ -295,6 +299,7 @@ describe('storage and uploads', () => {
       NODE_ENV: 'production',
       WEB_ORIGIN: 'https://aera.localhost',
       API_ORIGIN: 'https://api.aera.localhost',
+      RECEIPT_ISSUER_ADDRESS: 'Musterweg 1\\n8000 Zürich',
     };
     expect(() => loadApiConfig(production)).toThrow(/S3_ENDPOINT: must use https in production/);
     expect(
@@ -526,6 +531,7 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
   const testKey = `sk_test_${'a1'.repeat(12)}`;
   const liveKey = `sk_live_${'a1'.repeat(12)}`;
   const signing = `whsec_${'b2'.repeat(12)}`;
+  const publishable = `pk_test_${'c4'.repeat(12)}`;
   const workerEnv = {
     ...platformEnv,
     ...storageEnv,
@@ -575,6 +581,7 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
       ...apiEnv,
       STRIPE_SECRET_KEY: testKey,
       STRIPE_WEBHOOK_SECRET: signing,
+      STRIPE_PUBLISHABLE_KEY: publishable,
     });
     expect(config.stripe).toEqual({
       secretKey: testKey,
@@ -582,6 +589,7 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
       livemode: false,
       endpoint: null,
     });
+    expect(config.checkout.publishableKey).toBe(publishable);
     const restricted = `rk_test_${'c3'.repeat(12)}`;
     expect(loadWorkerConfig({ ...workerEnv, STRIPE_SECRET_KEY: restricted }).stripe).toEqual({
       secretKey: restricted,
@@ -664,5 +672,109 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
         }),
       ),
     ).toContain('STRIPE_API_ENDPOINT: only for tests');
+  });
+});
+
+describe('checkout settings (section 19, F-55 to F-58)', () => {
+  const testKey = `sk_test_${'a1'.repeat(12)}`;
+  const liveKey = `sk_live_${'a1'.repeat(12)}`;
+  const signing = `whsec_${'b2'.repeat(12)}`;
+  const withStripe = { ...apiEnv, STRIPE_SECRET_KEY: testKey, STRIPE_WEBHOOK_SECRET: signing };
+  const issuesOf = (env: Record<string, string>): string => {
+    try {
+      loadApiConfig(env);
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      const issues = (error as ConfigError).issues.join('\n');
+      expect(issues).not.toContain('a1a1');
+      return issues;
+    }
+    throw new Error('Expected a ConfigError');
+  };
+
+  it('reads the proposals as configuration, with Stripe Tax off', () => {
+    expect(loadApiConfig(apiEnv).checkout).toEqual({
+      publishableKey: null,
+      automaticTax: false,
+      expiryMinutes: 60,
+      guestPurchaseDays: 30,
+      tipMessageMaxLength: 200,
+      receiptIssuer: { name: 'Aera (lokal)', address: [], vatId: null },
+    });
+    const set = loadApiConfig({
+      ...apiEnv,
+      STRIPE_TAX: 'on',
+      RECEIPT_ISSUER_ADDRESS: 'Musterweg 1\\n 8000 Zürich \\n\\nSchweiz',
+      RECEIPT_VAT_ID: 'CHE-123.456.789 MWST',
+    }).checkout;
+    expect(set.automaticTax).toBe(true);
+    expect(set.receiptIssuer).toEqual({
+      name: 'Aera (lokal)',
+      address: ['Musterweg 1', '8000 Zürich', 'Schweiz'],
+      vatId: 'CHE-123.456.789 MWST',
+    });
+  });
+
+  it('keeps every value within its limits', () => {
+    for (const [name, value] of [
+      ['CHECKOUT_EXPIRY_MINUTES', '29'],
+      ['CHECKOUT_EXPIRY_MINUTES', '1441'],
+      ['GUEST_PURCHASE_DAYS', '0'],
+      ['GUEST_PURCHASE_DAYS', '366'],
+      ['TIP_MESSAGE_MAX_LENGTH', '1001'],
+      ['STRIPE_TAX', 'true'],
+    ] as const) {
+      expect(() => loadApiConfig({ ...apiEnv, [name]: value })).toThrow(name);
+    }
+    expect(
+      loadApiConfig({ ...apiEnv, CHECKOUT_EXPIRY_MINUTES: '1440' }).checkout.expiryMinutes,
+    ).toBe(1440);
+  });
+
+  it('wants the publishable key with the secret key, of the same mode', () => {
+    expect(issuesOf(withStripe)).toContain(
+      'STRIPE_PUBLISHABLE_KEY: required with STRIPE_SECRET_KEY',
+    );
+    expect(issuesOf({ ...withStripe, STRIPE_PUBLISHABLE_KEY: testKey })).toContain(
+      'STRIPE_PUBLISHABLE_KEY: expected a publishable key',
+    );
+    expect(
+      issuesOf({ ...withStripe, STRIPE_PUBLISHABLE_KEY: `pk_live_${'c4'.repeat(12)}` }),
+    ).toContain('must be of the same mode');
+    expect(issuesOf({ ...apiEnv, STRIPE_PUBLISHABLE_KEY: `pk_test_${'c4'.repeat(12)}` })).toContain(
+      'only together with STRIPE_SECRET_KEY',
+    );
+    const live = {
+      ...withStripe,
+      NODE_ENV: 'production',
+      WEB_ORIGIN: 'https://aera.localhost',
+      S3_ENDPOINT: 'https://storage.example',
+      STRIPE_SECRET_KEY: liveKey,
+      STRIPE_ALLOW_LIVE: 'true',
+      RECEIPT_ISSUER_ADDRESS: 'Musterweg 1',
+    };
+    expect(issuesOf({ ...live, STRIPE_PUBLISHABLE_KEY: `pk_test_${'c4'.repeat(12)}` })).toContain(
+      'must be of the same mode',
+    );
+    expect(
+      loadApiConfig({ ...live, STRIPE_PUBLISHABLE_KEY: `pk_live_${'c4'.repeat(12)}` }).checkout
+        .publishableKey,
+    ).toBe(`pk_live_${'c4'.repeat(12)}`);
+  });
+
+  it('needs the issuer of the receipts in production (F-57)', () => {
+    const production = {
+      ...apiEnv,
+      NODE_ENV: 'production',
+      WEB_ORIGIN: 'https://aera.localhost',
+      S3_ENDPOINT: 'https://storage.example',
+    };
+    const issues = issuesOf({ ...production, RECEIPT_ISSUER_NAME: '' });
+    expect(issues).toContain('RECEIPT_ISSUER_NAME: required in production');
+    expect(issues).toContain('RECEIPT_ISSUER_ADDRESS: required in production');
+    expect(
+      loadApiConfig({ ...production, RECEIPT_ISSUER_ADDRESS: 'Musterweg 1' }).checkout.receiptIssuer
+        .address,
+    ).toEqual(['Musterweg 1']);
   });
 });

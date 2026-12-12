@@ -168,7 +168,13 @@ export async function buildApp({
   app.decorate(
     'access',
     // The rules of each section; a test may put its own in their place.
-    createPlatformAccess({ db, resolvers, mediaHolders, now }),
+    createPlatformAccess({
+      db,
+      resolvers,
+      mediaHolders,
+      now,
+      guestPurchaseDays: config.checkout.guestPurchaseDays,
+    }),
   );
 
   app.setValidatorCompiler(validatorCompiler);

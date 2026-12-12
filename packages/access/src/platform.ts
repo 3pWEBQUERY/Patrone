@@ -22,6 +22,8 @@ export interface PlatformAccessDeps {
   readonly resolvers?: ResourceResolvers;
   readonly mediaHolders?: readonly MediaHolders[];
   readonly now?: () => Date;
+  /** Days a guest's browser sees what it bought (F-55); only the API serves guests. */
+  readonly guestPurchaseDays?: number;
 }
 
 /**
@@ -33,6 +35,7 @@ export function createPlatformAccess({
   resolvers = {},
   mediaHolders = [],
   now,
+  guestPurchaseDays,
 }: PlatformAccessDeps): AccessControl {
   return createAccessControl({
     db,
@@ -42,5 +45,6 @@ export function createPlatformAccess({
     ),
     mediaHolders: [productFileHolders, postMediaHolders, ...mediaHolders],
     ...(now === undefined ? {} : { now }),
+    ...(guestPurchaseDays === undefined ? {} : { guestPurchaseDays }),
   });
 }

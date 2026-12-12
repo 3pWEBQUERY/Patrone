@@ -107,6 +107,7 @@ export {
   CREATOR_ROLES,
   decideAccess,
   ENTITLEMENT_SOURCES,
+  isClaimHash,
   isEntitlementActive,
   RESOURCE_TYPES,
   type AccessDecision,

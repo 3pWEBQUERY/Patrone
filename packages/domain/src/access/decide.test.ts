@@ -3,6 +3,7 @@ import fc from 'fast-check';
 import {
   ANONYMOUS,
   decideAccess,
+  isClaimHash,
   isEntitlementActive,
   type AccessFacts,
   type AccessRule,
@@ -20,6 +21,9 @@ const creatorB = 'creator-b';
 const fan = { kind: 'user', userId: 'fan-1' } as const;
 const tierGold = 'tier-gold';
 const tierFollow = 'tier-follow';
+// A guest's browser (F-55), with the hash of its purchase key.
+const keyHash = 'a'.repeat(64);
+const guest = { kind: 'guest', claimHash: keyHash } as const;
 
 const post = (rules: AccessRule[], creatorId = creatorA): ProtectedResource => ({
   type: 'post',
@@ -40,6 +44,10 @@ const grant = (overrides: Partial<EntitlementFact> = {}): EntitlementFact => ({
   ...overrides,
 });
 
+/** The post bought in the guest's browser. */
+const bought = (overrides: Partial<EntitlementFact> = {}): EntitlementFact =>
+  grant({ resourceType: 'post', resourceId: 'post-1', claimHash: keyHash, ...overrides });
+
 const facts = (overrides: Partial<AccessFacts>): AccessFacts => ({
   viewer: fan,
   resource: post([{ kind: 'tiers', tierIds: [tierGold] }]),
@@ -47,6 +55,20 @@ const facts = (overrides: Partial<AccessFacts>): AccessFacts => ({
   creatorRole: null,
   now,
   ...overrides,
+});
+
+describe('isClaimHash', () => {
+  it.each<[string, boolean]>([
+    [keyHash, true],
+    ['0123456789abcdef'.repeat(4), true],
+    ['A'.repeat(64), false],
+    ['a'.repeat(63), false],
+    ['a'.repeat(65), false],
+    ['g'.repeat(64), false],
+    ['', false],
+  ])('%s', (value, expected) => {
+    expect(isClaimHash(value)).toBe(expected);
+  });
 });
 
 describe('isEntitlementActive', () => {
@@ -202,6 +224,84 @@ describe('decideAccess: decision table', () => {
       { resource: post(memberRule, creatorB), entitlements: [grant()] },
       { allowed: false, reason: 'no_entitlement' },
     ],
+    [
+      'guest, bought with this key',
+      { viewer: guest, resource: post([{ kind: 'purchase' }]), entitlements: [bought()] },
+      { allowed: true, via: 'entitlement', entitlementId: 'ent-1' },
+    ],
+    [
+      'guest, public resource',
+      { viewer: guest, resource: post([{ kind: 'public' }]) },
+      { allowed: true, via: 'public' },
+    ],
+    [
+      'guest, bought with another key',
+      {
+        viewer: guest,
+        resource: post([{ kind: 'purchase' }]),
+        entitlements: [bought({ claimHash: 'b'.repeat(64) })],
+      },
+      { allowed: false, reason: 'sign_in_required' },
+    ],
+    [
+      'guest, the account’s own entitlements are not the guest’s',
+      {
+        viewer: guest,
+        resource: post([...memberRule, { kind: 'purchase' }]),
+        entitlements: [grant(), grant({ id: 'ent-2', resourceType: 'post', resourceId: 'post-1' })],
+      },
+      { allowed: false, reason: 'sign_in_required' },
+    ],
+    [
+      'guest, bought, but revoked',
+      {
+        viewer: guest,
+        resource: post([{ kind: 'purchase' }]),
+        entitlements: [bought({ revokedAt: earlier(1) })],
+      },
+      { allowed: false, reason: 'sign_in_required' },
+    ],
+    [
+      'guest, bought another creator’s post',
+      {
+        viewer: guest,
+        resource: post([{ kind: 'purchase' }]),
+        entitlements: [bought({ creatorId: creatorB })],
+      },
+      { allowed: false, reason: 'sign_in_required' },
+    ],
+    [
+      'guest, a malformed key matches nothing',
+      {
+        viewer: { kind: 'guest', claimHash: 'A'.repeat(64) },
+        resource: post([{ kind: 'purchase' }]),
+        entitlements: [bought({ claimHash: 'A'.repeat(64) })],
+      },
+      { allowed: false, reason: 'sign_in_required' },
+    ],
+    [
+      'guest, never the team',
+      { viewer: guest, resource: post([{ kind: 'purchase' }]), creatorRole: 'owner' },
+      { allowed: false, reason: 'sign_in_required' },
+    ],
+    [
+      'guest, bought, on a locked page',
+      {
+        viewer: guest,
+        resource: { ...post([{ kind: 'purchase' }]), teamOnly: true },
+        entitlements: [bought()],
+        creatorRole: 'owner',
+      },
+      { allowed: false, reason: 'locked' },
+    ],
+    [
+      'signed in, a guest key does not make it theirs',
+      {
+        resource: post([{ kind: 'purchase' }]),
+        entitlements: [bought({ userId: 'fan-2' })],
+      },
+      { allowed: false, reason: 'no_entitlement' },
+    ],
   ])('%s', (_label, overrides, expected) => {
     expect(decideAccess(facts(overrides))).toEqual(expected);
   });
@@ -280,6 +380,38 @@ describe('decideAccess: properties', () => {
           isEntitlementActive(used, now)
         );
       }),
+    );
+  });
+
+  it('opens to a guest only what was bought with the guest’s key, never through the team', () => {
+    const keyed = fc.record({
+      fact: entitlementArb,
+      claimHash: fc.option(fc.constantFrom(keyHash, 'b'.repeat(64)), { nil: undefined }),
+    });
+    fc.assert(
+      fc.property(
+        fc.array(keyed, { maxLength: 6 }),
+        rulesArb,
+        fc.constantFrom('owner' as const, null),
+        (rows, rules, creatorRole) => {
+          const entitlements = rows.map(({ fact, claimHash }): EntitlementFact =>
+            claimHash === undefined ? fact : { ...fact, claimHash },
+          );
+          const decision = decideAccess(
+            facts({ viewer: guest, resource: post(rules), entitlements, creatorRole }),
+          );
+          if (!decision.allowed) return decision.reason === 'sign_in_required';
+          if (decision.via !== 'entitlement') return false;
+          const used = entitlements.find(
+            (entitlement) => entitlement.id === decision.entitlementId,
+          );
+          return (
+            used?.claimHash === keyHash &&
+            used.creatorId === creatorA &&
+            isEntitlementActive(used, now)
+          );
+        },
+      ),
     );
   });
 
