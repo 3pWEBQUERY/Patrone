@@ -28,6 +28,7 @@ import {
   wantedPayoutInterval,
   type AccountState,
 } from '../src/payments.js';
+import { fixTransferAmount } from '../src/reversals.js';
 import { createCreator, runSql, useDatabase } from './helpers.js';
 
 const ctx = useDatabase();
@@ -764,6 +765,7 @@ describe('transfers (separate charges and transfers)', () => {
       sourceChargeId: 'ch_send',
       dueAt: at,
     });
+    expect((await fixTransferAmount(tenant, transfer.id)).sendAmount).toBe(890n);
     const sentAt = new Date(at.getTime() + 5000);
     const input = {
       creatorId: creator.id,
@@ -834,6 +836,7 @@ describe('transfers (separate charges and transfers)', () => {
       sourceChargeId: null,
       dueAt: at,
     });
+    await fixTransferAmount(tenant, transfer.id);
     const send = (providerTransferId: string) =>
       markTransferSent(ctx.db, {
         creatorId: creator.id,
@@ -860,6 +863,20 @@ describe('transfers (separate charges and transfers)', () => {
       sourceChargeId: null,
       dueAt: at,
     });
+    // Nothing is tried before the amount to send is fixed (section 22).
+    await expect(
+      recordTransferFailure(tenant, transfer.id, { error: 'early', final: false }),
+    ).rejects.toMatchObject({ code: 'not_fixed' });
+    await expect(
+      markTransferSent(ctx.db, {
+        creatorId: creator.id,
+        transferId: transfer.id,
+        payoutAccountId: (await currentPayoutAccount(tenant))?.id ?? '',
+        providerTransferId: 'tr_early',
+        at,
+      }),
+    ).rejects.toMatchObject({ code: 'not_fixed' });
+    await fixTransferAmount(tenant, transfer.id);
     await recordTransferFailure(tenant, transfer.id, { error: 'rate_limit', final: false });
     expect(await findTransfer(tenant, transfer.id)).toMatchObject({
       status: 'scheduled',

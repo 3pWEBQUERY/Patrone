@@ -10,6 +10,7 @@ import {
   createPrismaClient,
   databaseFromClient,
   findTransfer,
+  fixTransferAmount,
   loadJournal,
   markTransferSent,
   openOrder,
@@ -233,6 +234,11 @@ async function dueTransfer(creatorId: string, dueAt = clock): Promise<TransferRo
     dueAt,
   });
   return transfer;
+}
+
+/** Fixes what a transfer sends, as sendTransfer does before its first attempt (section 22). */
+async function fixed(transfer: TransferRow): Promise<TransferRow> {
+  return fixTransferAmount(db.forCreator(transfer.creatorId), transfer.id);
 }
 
 /** What sendTransfer would ask the provider for, for a transfer made outside it. */
@@ -523,7 +529,7 @@ describe('transfers (separate charges and transfers)', () => {
       .map((call) => (call.input as { idempotencyKey: string }).idempotencyKey);
     expect(keys).toEqual([`transfer/${transfer.id}/0`, `transfer/${transfer.id}/1`]);
 
-    const last = await dueTransfer(creatorId);
+    const last = await fixed(await dueTransfer(creatorId));
     await tenant.transfer.update({
       where: { id: last.id },
       data: { attempts: MAX_TRANSFER_ATTEMPTS - 1 },
@@ -596,6 +602,7 @@ describe('transfers (separate charges and transfers)', () => {
 
 describe('transfer events', () => {
   async function made(transfer: TransferRow, destination: string): Promise<ProviderTransfer> {
+    await fixed(transfer);
     return provider.createTransfer(transferInput(transfer, destination, `made/${transfer.id}`));
   }
 
@@ -843,11 +850,11 @@ describe('reconciliation (section 11)', () => {
     const stray = randomUUID();
     provider.transfers.set('tr_unknown', { ...reversed, id: 'tr_unknown', transferId: stray });
     // Made, but its job stopped before it was marked: the reconciliation mends it.
-    const lagging = await dueTransfer(a.creatorId);
+    const lagging = await fixed(await dueTransfer(a.creatorId));
     const lagged = await provider.createTransfer(
       transferInput(lagging, a.account.providerAccountId, 'lagging'),
     );
-    const refused = await dueTransfer(a.creatorId);
+    const refused = await fixed(await dueTransfer(a.creatorId));
     await recordTransferFailure(a.tenant, refused.id, { error: 'rejected', final: true });
 
     // An account the provider no longer has, and one Aera never kept.

@@ -55,6 +55,11 @@ export const platformSchema = z.object({
   PLATFORM_FEE_BPS: basisPoints,
   PLATFORM_FEE_PRO_BPS: basisPoints,
   PLATFORM_FEE_TIPS_BPS: basisPoints,
+  // F-67: who bears the payment fee the provider keeps on a refunded or
+  // disputed payment, and the provider's fee for a dispute. Until decided:
+  // the platform, so a creator never gives back more than their share.
+  REFUND_FEE_BEARER: z.enum(['platform', 'creator']).default('platform'),
+  DISPUTE_FEE_BEARER: z.enum(['platform', 'creator']).default('platform'),
   // At most a year: the e-mails count the days left up to 366.
   DUNNING_GRACE_DAYS: positiveInt.max(366),
   // F-66: days before the end of the grace period that the reminder goes out.
@@ -259,6 +264,8 @@ export interface PlatformConfig {
   currencies: readonly string[];
   defaultCurrency: string;
   fees: { standardBps: number; proBps: number; tipsBps: number };
+  /** Who bears the provider's fees on refunds and disputes (F-67). */
+  feeBearers: { refund: 'platform' | 'creator'; dispute: 'platform' | 'creator' };
   /** Grace period after a failed renewal, in days (B-1, F-66). */
   dunningGraceDays: number;
   /** Days before the end of the grace period that the reminder goes out (F-66). */
@@ -494,6 +501,7 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
       proBps: env.PLATFORM_FEE_PRO_BPS,
       tipsBps: env.PLATFORM_FEE_TIPS_BPS,
     },
+    feeBearers: { refund: env.REFUND_FEE_BEARER, dispute: env.DISPUTE_FEE_BEARER },
     dunningGraceDays: env.DUNNING_GRACE_DAYS,
     dunningReminderDays: env.DUNNING_REMINDER_DAYS,
     newCreatorTransferDelayDays: env.NEW_CREATOR_TRANSFER_DELAY_DAYS,

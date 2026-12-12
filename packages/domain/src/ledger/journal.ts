@@ -26,6 +26,8 @@ export const LEDGER_KINDS = [
   'transfer',
   'payout',
   'reversal',
+  // Section 22: the creator's share taken back from a sent transfer.
+  'transfer_reversal',
 ] as const;
 export type LedgerKind = (typeof LEDGER_KINDS)[number];
 

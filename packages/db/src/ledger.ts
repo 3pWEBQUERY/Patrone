@@ -191,7 +191,10 @@ function duplicateOrConflict(stored: PostedJournal, journal: AnyJournal): PostRe
 }
 
 /** Reads one booking of a creator, or null if this creator has none with that id. */
-export async function loadJournal(tenant: TenantDb, id: string): Promise<PostedJournal | null> {
+export async function loadJournal(
+  tenant: Pick<TenantModels, 'ledgerTransaction'>,
+  id: string,
+): Promise<PostedJournal | null> {
   const row = await tenant.ledgerTransaction.findUnique({ where: { id }, include: withEntries });
   return row ? toPosted(row) : null;
 }

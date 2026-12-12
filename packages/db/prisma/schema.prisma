@@ -77,6 +77,7 @@ model User {
   subPayments       SubscriptionPayment[]
   paymentCustomers  PaymentCustomer[]
   paymentMandates   PaymentMandate[]
+  refundsRequested  Refund[]
 
   @@map("users")
 }
@@ -341,6 +342,8 @@ enum LedgerKind {
   transfer
   payout
   reversal
+  /// The creator's share taken back from a sent transfer (section 22).
+  transfer_reversal
 
   @@map("ledger_kind")
 }
@@ -374,14 +377,27 @@ model LedgerTransaction {
   reverses            LedgerTransaction?   @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   reversedBy          LedgerTransaction?   @relation("Reversal")
   entries             LedgerEntry[]
-  /// For a payment: the transfer of the creator's share.
-  transfer            Transfer?            @relation("TransferPayment")
+  /// For a payment: the transfer of the creator's share, and the return of
+  /// it after a won dispute.
+  transfers           Transfer[]           @relation("TransferPayment")
   /// For a transfer booking: the transfer it books.
   transferOf          Transfer?            @relation("TransferBooking")
   /// For a payment booking: the order paid with it (section 19).
   order               Order?
   /// For a payment booking: the membership invoice paid with it (section 20).
   subscriptionPayment SubscriptionPayment?
+  /// For a payment booking: its refunds, disputes and the creator's debts
+  /// from them (section 22).
+  refunds             Refund[]             @relation("RefundPayment")
+  disputes            Dispute[]            @relation("DisputePayment")
+  shareRecoveries     ShareRecovery[]      @relation("RecoveryPayment")
+  /// For a refund booking: the refund it books.
+  refundOf            Refund?              @relation("RefundBooking")
+  /// For a dispute booking: the dispute whose money or fee it books.
+  disputeWithdrawalOf Dispute?             @relation("DisputeWithdrawal")
+  disputeFeeOf        Dispute?             @relation("DisputeFee")
+  /// For a transfer reversal booking: the recovery it settles.
+  recoveryReversalOf  ShareRecovery?       @relation("RecoveryReversal")
 
   @@unique([id, creatorId])
   @@index([creatorId, occurredAt])
@@ -1767,11 +1783,22 @@ model StripeEvent {
   @@map("stripe_events")
 }
 
-/// scheduled → sent; failed when the provider refuses it for good.
+/// A transfer of the share of a payment, or a share given back to the
+/// creator after a won dispute or a refund that failed (section 22).
+enum TransferKind {
+  share
+  recovery_return
+
+  @@map("transfer_kind")
+}
+
+/// scheduled → sent; failed when the provider refuses it for good;
+/// settled when the creator's debts took all of it (section 22).
 enum TransferStatus {
   scheduled
   sent
   failed
+  settled
 
   @@map("transfer_status")
 }
@@ -1784,10 +1811,18 @@ enum TransferStatus {
 model Transfer {
   id                 String         @id @default(uuid(7)) @db.Uuid
   creatorId          String         @map("creator_id") @db.Uuid
-  /// The payment booking whose creator share this is; one transfer each.
+  kind               TransferKind   @default(share)
+  /// The payment booking whose creator share this is; one share transfer
+  /// each (partial unique index).
   paymentId          String         @map("payment_id") @db.Uuid
+  /// For kind `recovery_return`: the recovery it gives back; one each.
+  recoveryId         String?        @map("recovery_id") @db.Uuid
   /// Minor units, positive (check constraint).
   amount             BigInt
+  /// What the transfer sends: `amount` less what the creator's debts took
+  /// (transfer_offsets). Fixed before the first attempt, so every attempt
+  /// asks the provider for the same amount; zero for `settled`.
+  sendAmount         BigInt?        @map("send_amount")
   /// ISO 4217, upper case.
   currency           String         @db.Char(3)
   /// The charge the money came from, so the provider takes it from there.
@@ -1809,9 +1844,13 @@ model Transfer {
   payment       LedgerTransaction  @relation("TransferPayment", fields: [paymentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
   booking       LedgerTransaction? @relation("TransferBooking", fields: [bookingId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
   payoutAccount PayoutAccount?     @relation(fields: [payoutAccountId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  recovery      ShareRecovery?     @relation("RecoveryReturn", fields: [recoveryId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  offsets       TransferOffset[]
 
-  @@unique([paymentId, creatorId])
+  @@unique([id, creatorId])
+  @@unique([recoveryId, creatorId])
   @@unique([bookingId, creatorId])
+  @@index([paymentId, creatorId])
   @@index([creatorId, createdAt])
   @@index([status, dueAt])
   @@map("transfers")
@@ -1856,6 +1895,235 @@ model Payout {
 
   @@index([creatorId, arrivalAt(sort: Desc)])
   @@map("payouts")
+}
+
+// ── Refunds and disputes (section 22) ───────────────────────────────────
+
+/// pending → succeeded, failed or canceled. A succeeded refund can still
+/// fail when the fan's bank refuses it: its booking is then reversed.
+enum RefundStatus {
+  pending
+  succeeded
+  failed
+  canceled
+
+  @@map("refund_status")
+}
+
+/// Who started a refund: an admin in Aera, Aera itself (D-2, section 24),
+/// or someone in the provider's dashboard.
+enum RefundOrigin {
+  admin
+  automatic
+  provider
+
+  @@map("refund_origin")
+}
+
+/// A refund of a payment (PRD section 9, F-67). Booked once, when the
+/// provider reports it succeeded; then the split and the booking are set
+/// (check constraint). Refunds of a payment never add up to more than it
+/// (trigger). Rows are never deleted.
+model Refund {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  creatorId        String       @map("creator_id") @db.Uuid
+  /// The payment booking refunded.
+  paymentId        String       @map("payment_id") @db.Uuid
+  /// Minor units, positive; in the currency of the payment.
+  amount           BigInt
+  currency         String       @db.Char(3)
+  origin           RefundOrigin
+  /// The admin who asked for it (origin `admin`).
+  requestedBy      String?      @map("requested_by") @db.Uuid
+  /// Why, in the admin's words; one line.
+  reason           String?
+  /// The idempotency key of the request that created it, if any.
+  requestKey       String?      @unique @map("request_key")
+  status           RefundStatus @default(pending)
+  /// The provider's refund, e.g. re_… ; set once the provider has it.
+  providerRefundId String?      @unique @map("provider_refund_id")
+  /// The provider's reason when it failed.
+  failureReason    String?      @map("failure_reason")
+  /// The split of the amount (set when booked, see @aera/domain takeParts).
+  tax              BigInt?
+  platformFee      BigInt?      @map("platform_fee")
+  paymentFee       BigInt?      @map("payment_fee")
+  creatorShare     BigInt?      @map("creator_share")
+  /// Whether it took all that was left of the payment (set when booked).
+  full             Boolean?
+  /// Whether it ended access: a purchase locked, or a membership ended (set
+  /// when booked, see @aera/domain refundEffect).
+  endsAccess       Boolean?     @map("ends_access")
+  /// The refund booking; set exactly when succeeded.
+  bookingId        String?      @map("booking_id") @db.Uuid
+  /// `2026-000124`: the credit note's number, from the receipt counter (F-57).
+  creditNoteNumber String?      @unique @map("credit_note_number")
+  succeededAt      DateTime?    @map("succeeded_at") @db.Timestamptz(3)
+  /// When the e-mail to the fan was queued; it goes once.
+  mailedAt         DateTime?    @map("mailed_at") @db.Timestamptz(3)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  payment  LedgerTransaction  @relation("RefundPayment", fields: [paymentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  booking  LedgerTransaction? @relation("RefundBooking", fields: [bookingId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  admin    User?              @relation(fields: [requestedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recovery ShareRecovery?
+
+  @@unique([id, creatorId])
+  @@unique([bookingId, creatorId])
+  @@index([paymentId, creatorId])
+  @@index([creatorId, createdAt])
+  @@index([status, createdAt])
+  @@map("refunds")
+}
+
+/// How a dispute ended; null while it runs.
+enum DisputeOutcome {
+  won
+  lost
+  /// An inquiry closed without a dispute, or the dispute was prevented.
+  closed
+
+  @@map("dispute_outcome")
+}
+
+/// A dispute of a payment at the fan's bank (PRD section 9, F-67). The
+/// provider withdraws the money (`withdrawal_id`) and takes its fee
+/// (`fee_booking_id`); winning returns the money (`reinstatement_id`, the
+/// exact reversal of the withdrawal). Rows are never deleted.
+model Dispute {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  creatorId         String          @map("creator_id") @db.Uuid
+  paymentId         String          @map("payment_id") @db.Uuid
+  /// The provider's dispute, e.g. dp_… .
+  providerDisputeId String          @unique @map("provider_dispute_id")
+  /// What the fan disputes; minor units, positive.
+  amount            BigInt
+  currency          String          @db.Char(3)
+  /// The provider's reason, e.g. fraudulent, product_not_received.
+  reason            String
+  /// The provider's status as last read, e.g. needs_response, won.
+  providerStatus    String          @map("provider_status")
+  /// The provider's deadline for evidence, if any.
+  evidenceDueBy     DateTime?       @map("evidence_due_by") @db.Timestamptz(3)
+  /// The split of the withdrawn amount (set with the withdrawal).
+  tax               BigInt?
+  platformFee       BigInt?         @map("platform_fee")
+  paymentFee        BigInt?         @map("payment_fee")
+  creatorShare      BigInt?         @map("creator_share")
+  /// Bookings: money withdrawn, the provider's fee, and on a win the
+  /// reversal of the withdrawal and of the fee if the provider returns it.
+  withdrawalId      String?         @map("withdrawal_id") @db.Uuid
+  fee               BigInt?
+  feeBookingId      String?         @map("fee_booking_id") @db.Uuid
+  outcome           DisputeOutcome?
+  closedAt          DateTime?       @map("closed_at") @db.Timestamptz(3)
+  /// When the e-mail to the creator was queued; it goes once.
+  mailedAt          DateTime?       @map("mailed_at") @db.Timestamptz(3)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  payment    LedgerTransaction  @relation("DisputePayment", fields: [paymentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  withdrawal LedgerTransaction? @relation("DisputeWithdrawal", fields: [withdrawalId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  feeBooking LedgerTransaction? @relation("DisputeFee", fields: [feeBookingId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  recoveries ShareRecovery[]
+
+  @@unique([id, creatorId])
+  @@unique([withdrawalId, creatorId])
+  @@unique([feeBookingId, creatorId])
+  @@index([paymentId, creatorId])
+  @@index([creatorId, createdAt])
+  @@map("disputes")
+}
+
+/// What a recovery takes back: the creator's part of a refund or a dispute,
+/// or the fee of a dispute when the creator bears it (DISPUTE_FEE_BEARER).
+enum ShareRecoveryKind {
+  share
+  dispute_fee
+
+  @@map("share_recovery_kind")
+}
+
+/// open: some of it is still the creator's debt; settled: all of it came
+/// back; lifted: a won dispute or a refund that failed cancelled it.
+enum ShareRecoveryStatus {
+  open
+  settled
+  lifted
+
+  @@map("share_recovery_status")
+}
+
+/// What the creator gives back for one refund or dispute (F-67, point 4):
+/// kept back from unsent transfers (transfer_offsets), taken back with a
+/// transfer reversal, or left open as a debt that the next transfers set
+/// off. Exactly one of refund and dispute is set (check constraint); a
+/// dispute has one of each kind at most.
+model ShareRecovery {
+  id                 String              @id @default(uuid(7)) @db.Uuid
+  creatorId          String              @map("creator_id") @db.Uuid
+  paymentId          String              @map("payment_id") @db.Uuid
+  refundId           String?             @map("refund_id") @db.Uuid
+  disputeId          String?             @map("dispute_id") @db.Uuid
+  kind               ShareRecoveryKind   @default(share)
+  /// What the creator owes; minor units, positive.
+  amount             BigInt
+  currency           String              @db.Char(3)
+  status             ShareRecoveryStatus @default(open)
+  /// Asked back from the sent transfer with a transfer reversal; zero if
+  /// none, or once the provider refused it.
+  reverseAmount      BigInt              @default(0) @map("reverse_amount")
+  /// The provider's transfer reversal, e.g. trr_… ; set once made.
+  providerReversalId String?             @unique @map("provider_reversal_id")
+  /// The transfer reversal booking; set once made (check constraint).
+  reversalBookingId  String?             @map("reversal_booking_id") @db.Uuid
+  /// The provider's answer when it refused the reversal; never secrets.
+  reversalError      String?             @map("reversal_error")
+  liftedAt           DateTime?           @map("lifted_at") @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  payment         LedgerTransaction  @relation("RecoveryPayment", fields: [paymentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  refund          Refund?            @relation(fields: [refundId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  dispute         Dispute?           @relation(fields: [disputeId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  reversalBooking LedgerTransaction? @relation("RecoveryReversal", fields: [reversalBookingId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  offsets         TransferOffset[]
+  /// What a won dispute or a failed refund gave back with a transfer.
+  returnTransfer  Transfer?          @relation("RecoveryReturn")
+
+  @@unique([id, creatorId])
+  @@unique([refundId, creatorId])
+  @@unique([disputeId, kind])
+  @@unique([reversalBookingId, creatorId])
+  @@index([disputeId, creatorId])
+  @@index([creatorId, status, currency, createdAt])
+  @@index([paymentId, creatorId])
+  @@map("share_recoveries")
+}
+
+/// Part of a recovery kept back from a transfer before it is sent: the
+/// payment's own transfer, or a later one that sets off an open debt. A
+/// won dispute releases it while the transfer is still unsent. Offsets of a
+/// transfer never add up to more than its amount (trigger).
+model TransferOffset {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  creatorId  String    @map("creator_id") @db.Uuid
+  transferId String    @map("transfer_id") @db.Uuid
+  recoveryId String    @map("recovery_id") @db.Uuid
+  /// Minor units, positive; in the transfer's currency.
+  amount     BigInt
+  currency   String    @db.Char(3)
+  releasedAt DateTime? @map("released_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  transfer Transfer      @relation(fields: [transferId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  recovery ShareRecovery @relation(fields: [recoveryId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([transferId, recoveryId])
+  @@index([recoveryId, creatorId])
+  @@index([transferId, creatorId])
+  @@map("transfer_offsets")
 }
 
 /// One run of the daily reconciliation with the payment provider (section 18).

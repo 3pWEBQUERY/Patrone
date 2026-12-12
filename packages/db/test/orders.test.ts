@@ -809,7 +809,8 @@ describe('what an order keeps', () => {
       grant(done.id, { resourceType: 'product', resourceId: s.product.id }),
       '23514',
     );
-    await expect(grant(done.id)).rejects.toMatchObject({ code: 'P2002' });
+    // A second one only after a won dispute over the payment (section 22).
+    await expectSqlState(grant(done.id), '23514');
   });
 });
 

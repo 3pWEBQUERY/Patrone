@@ -5,6 +5,7 @@ import {
   currentPayoutAccount,
   endOrder,
   findTransfer,
+  fixTransferAmount,
   markTransferSent,
   payoutIntervalToApply,
   recordTransferFailure,
@@ -208,7 +209,8 @@ export async function confirmTransfer(
       transfer: local,
     };
   }
-  if (local.amount !== made.amount || local.currency !== made.currency) {
+  // Aera sends the amount fixed before the first attempt (section 22).
+  if (local.sendAmount !== made.amount || local.currency !== made.currency) {
     return { kind: 'differs', transfer: local };
   }
   const sent = await markTransferSent(deps.db, {
@@ -238,6 +240,8 @@ export type TransferOutcome =
   | 'sent'
   /** Already sent or failed, or no such transfer. */
   | 'skipped'
+  /** The creator's open debts took all of it (F-67): nothing to send. */
+  | 'settled'
   /** The creator's account cannot receive transfers now; it waits. */
   | 'waiting'
   /** The provider refused or did not answer; the next run tries again. */
@@ -248,7 +252,9 @@ export type TransferOutcome =
   | 'duplicate';
 
 /**
- * Sends one transfer to the creator's current account. The idempotency key
+ * Sends one transfer to the creator's current account. Before the first
+ * attempt, the amount to send is fixed: the creator's open debts take what
+ * they can (F-67), and if they take all, nothing is sent. The idempotency key
  * carries the attempt number: a refused attempt is answered the same for
  * as long as the provider keeps the key, so the next one needs a new key;
  * an attempt without an answer keeps its number, so trying again cannot
@@ -266,13 +272,21 @@ export async function sendTransfer(
     return 'waiting';
   }
   const log = { creatorId: input.creatorId, transferId: transfer.id };
+  const fixed = await fixTransferAmount(tenant, transfer.id);
+  if (fixed.status === 'settled') {
+    deps.logger.info(log, 'transfer settled by open debts; nothing sent');
+    return 'settled';
+  }
+  // Another run took it meanwhile.
+  if (fixed.status !== 'scheduled' || fixed.sendAmount === null) return 'skipped';
+  const amount = fixed.sendAmount;
   let made: ProviderTransfer | null = null;
   try {
     if (deps.now().getTime() - transfer.dueAt.getTime() > KEY_LIFETIME_MS) {
       made = await earlierTransfer(deps, transfer, account.providerAccountId);
     }
     made ??= await deps.provider.createTransfer({
-      amount: transfer.amount,
+      amount,
       currency: transfer.currency,
       destination: account.providerAccountId,
       sourceCharge: transfer.sourceChargeId,

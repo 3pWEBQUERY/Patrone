@@ -41,7 +41,8 @@ export class PaymentRuleError extends Error {
     | 'part_negative'
     | 'tax_too_high'
     | 'share_not_positive'
-    | 'fee_rate_invalid';
+    | 'fee_rate_invalid'
+    | 'amount_too_high';
 
   constructor(code: PaymentRuleError['code'], message: string) {
     super(message);

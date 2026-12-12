@@ -81,7 +81,20 @@ describe('loadPlatformConfig', () => {
     expect(config.fees).toEqual({ standardBps: 500, proBps: 200, tipsBps: 500 });
     expect(config.dunningGraceDays).toBe(7);
     expect(config.dunningReminderDays).toBe(2);
+    expect(config.feeBearers).toEqual({ refund: 'platform', dispute: 'platform' });
     expect(config.paidMessage).toEqual({ defaultPriceMinor: 500, defaultDeadlineHours: 72 });
+  });
+
+  it('lets the fees of refunds and disputes fall on the creator only when configured (F-67)', () => {
+    const config = loadPlatformConfig({
+      ...platformEnv,
+      REFUND_FEE_BEARER: 'creator',
+      DISPUTE_FEE_BEARER: 'creator',
+    });
+    expect(config.feeBearers).toEqual({ refund: 'creator', dispute: 'creator' });
+    expect(() => loadPlatformConfig({ ...platformEnv, REFUND_FEE_BEARER: 'fan' })).toThrow(
+      'REFUND_FEE_BEARER',
+    );
   });
 
   it('wants the reminder of a payment recovery inside its grace period (F-66)', () => {

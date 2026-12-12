@@ -11,7 +11,7 @@ import type { Database } from './database.js';
 import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { isUniqueViolation, translateDbError } from './errors.js';
 import { loadJournal, postJournal } from './ledger.js';
-import type { TenantDb } from './tenant.js';
+import type { TenantDb, TenantModels } from './tenant.js';
 
 /**
  * The payment layer's tables (PRD ON-10, A-1, ST-5; sections 9 and 11):
@@ -335,13 +335,25 @@ export async function firstPaymentAt(tenant: TenantDb): Promise<Date | null> {
 
 // ── Transfers ─────────────────────────────────────────────────────────
 
-export type TransferStatus = 'scheduled' | 'sent' | 'failed';
+/** `settled`: the creator's debts took all of it, nothing is sent (section 22). */
+export type TransferStatus = 'scheduled' | 'sent' | 'failed' | 'settled';
+
+/** The share of a payment, or a share given back after a won dispute or a failed refund. */
+export type TransferKind = 'share' | 'recovery_return';
 
 export interface TransferRow {
   readonly id: string;
   readonly creatorId: string;
+  readonly kind: TransferKind;
   readonly paymentId: string;
+  /** For a `recovery_return`: the recovery it gives back. */
+  readonly recoveryId: string | null;
   readonly amount: bigint;
+  /**
+   * What is sent: the amount less what the creator's debts keep back. Fixed
+   * before the first attempt (`fixTransferAmount`); null until then.
+   */
+  readonly sendAmount: bigint | null;
   readonly currency: string;
   readonly sourceChargeId: string | null;
   readonly dueAt: Date;
@@ -357,8 +369,11 @@ export interface TransferRow {
 const TRANSFER = {
   id: true,
   creatorId: true,
+  kind: true,
   paymentId: true,
+  recoveryId: true,
   amount: true,
+  sendAmount: true,
   currency: true,
   sourceChargeId: true,
   dueAt: true,
@@ -371,10 +386,11 @@ const TRANSFER = {
   lastError: true,
 } as const;
 
-const TRANSFER_PAYMENT_INDEX = 'transfers_payment_id_creator_id_key';
+/** One share transfer per payment (partial unique index of section 22). */
+const TRANSFER_PAYMENT_INDEX = 'transfers_share_payment';
 
 export class TransferError extends Error {
-  readonly code: 'not_a_payment' | 'no_share' | 'not_found' | 'mismatch';
+  readonly code: 'not_a_payment' | 'no_share' | 'not_found' | 'mismatch' | 'not_fixed';
 
   constructor(code: TransferError['code'], message: string) {
     super(message);
@@ -390,7 +406,8 @@ export function transferBookingKey(transferId: string): string {
 
 /**
  * Plans the transfer of the creator's share of one payment booking, due at
- * `dueAt`. A payment has one transfer: planning it again returns the first.
+ * `dueAt`. A payment has one share transfer: planning it again returns the
+ * first.
  */
 export async function scheduleTransfer(
   db: Database,
@@ -411,7 +428,7 @@ export async function scheduleTransfer(
     throw new TransferError('no_share', 'The payment books no share for the creator');
   }
   const existing = await tenant.transfer.findFirst({
-    where: { paymentId: input.paymentId },
+    where: { paymentId: input.paymentId, kind: 'share' },
     select: TRANSFER,
   });
   if (existing !== null) return { created: false, transfer: existing };
@@ -431,7 +448,7 @@ export async function scheduleTransfer(
   } catch (error) {
     if (isUniqueViolation(error, TRANSFER_PAYMENT_INDEX)) {
       const winner = await tenant.transfer.findFirst({
-        where: { paymentId: input.paymentId },
+        where: { paymentId: input.paymentId, kind: 'share' },
         select: TRANSFER,
       });
       if (winner !== null) return { created: false, transfer: winner };
@@ -441,16 +458,17 @@ export async function scheduleTransfer(
 }
 
 export async function findTransfer(
-  tenant: TenantDb,
+  tenant: Pick<TenantModels, 'transfer'>,
   transferId: string,
 ): Promise<TransferRow | null> {
   return tenant.transfer.findUnique({ where: { id: transferId }, select: TRANSFER });
 }
 
 /**
- * The provider made the transfer: book it (creator_payable against the
- * provider balance) and mark it sent. `at` is when the provider made it, so
- * doing this again after a crash books the same booking, not a second one.
+ * The provider made the transfer: book what it sent (creator_payable
+ * against the provider balance) and mark it sent. `at` is when the provider
+ * made it, so doing this again after a crash books the same booking, not a
+ * second one. Only a transfer whose amount is fixed can have been sent.
  */
 export async function markTransferSent(
   db: Database,
@@ -466,13 +484,16 @@ export async function markTransferSent(
   const transfer = await findTransfer(tenant, input.transferId);
   if (transfer === null) throw new TransferError('not_found', 'No such transfer');
   if (transfer.status !== 'sent') {
+    if (transfer.sendAmount === null || transfer.sendAmount <= 0n) {
+      throw new TransferError('not_fixed', 'The transfer has no amount to send');
+    }
     const booked = await postJournal(
       db,
       transferJournal({
         creatorId: tenant.creatorId,
         idempotencyKey: transferBookingKey(transfer.id),
         occurredAt: input.at,
-        amount: money(transfer.amount, transfer.currency),
+        amount: money(transfer.sendAmount, transfer.currency),
       }),
     );
     await tenant.transfer.updateMany({
@@ -497,6 +518,7 @@ export async function markTransferSent(
 
 /**
  * An attempt went wrong; `final` when the provider will never take it.
+ * Only a transfer whose amount is fixed (`fixTransferAmount`) is tried.
  * `counts: false` when it is not known whether the provider made the
  * transfer (no answer): the attempt number, and with it the idempotency
  * key of the next try, stays the same.
@@ -507,14 +529,19 @@ export async function recordTransferFailure(
   failure: { readonly error: string; readonly final: boolean; readonly counts?: boolean },
 ): Promise<void> {
   const changed = await tenant.transfer.updateMany({
-    where: { id: transferId, status: 'scheduled' },
+    where: { id: transferId, status: 'scheduled', sendAmount: { not: null } },
     data: {
       ...(failure.counts === false ? {} : { attempts: { increment: 1 } }),
       lastError: failure.error.slice(0, 500),
       ...(failure.final ? { status: 'failed' as const } : {}),
     },
   });
-  if (changed.count === 0) throw new TransferError('not_found', 'No scheduled transfer');
+  if (changed.count === 1) return;
+  const transfer = await findTransfer(tenant, transferId);
+  if (transfer?.status === 'scheduled') {
+    throw new TransferError('not_fixed', 'The amount to send is not fixed yet');
+  }
+  throw new TransferError('not_found', 'No scheduled transfer');
 }
 
 // ── Payouts ───────────────────────────────────────────────────────────
@@ -827,7 +854,8 @@ export function createPayments(client: PrismaClient): Payments {
       client.$queryRaw<SentTransfer[]>`
         SELECT t."id", t."creator_id" AS "creatorId",
                t."provider_transfer_id" AS "providerTransferId",
-               t."amount", t."currency", a."provider_account_id" AS "providerAccountId"
+               t."send_amount" AS "amount", t."currency",
+               a."provider_account_id" AS "providerAccountId"
           FROM "transfers" t
           JOIN "payout_accounts" a
             ON a."id" = t."payout_account_id" AND a."creator_id" = t."creator_id"

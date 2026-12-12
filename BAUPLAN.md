@@ -39,7 +39,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 19 | Checkout und Einmalkäufe | 2 (Teil) | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 20 | Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung | **2, 3, 6** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 21 | Zahlungsrettung | **5** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
-| 22 | Erstattungen und Rückbuchungen | **9** | offen |
+| 22 | Erstattungen und Rückbuchungen | **9** | in Arbeit |
 | 23 | Einnahmen, Auswertungen, Export | **8, 14** | offen |
 | 24 | Postfach und bezahlte Nachrichten | **7** | offen |
 | 25 | Stream-Alerts | – | offen |
@@ -1067,7 +1067,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Mitgliedschaft voll erstattet: Sie endet.
       - Rückbuchung verloren und gewonnen.
     - Fotos bei 390 und 1440 px, axe, Bericht.
-- **Stand:** offen
+- **Stand:** in Arbeit. Teil 1 gebaut und lokal geprüft (domain 436, config 45, db 424, Worker-Zahlungen 29 Tests bestanden). Abweichungen vom Plan oben, im Bericht begründet:
+  - Ein Transfer wird nicht storniert, sondern bekommt vor dem ersten Versuch seinen festen Betrag (`send_amount`); nehmen offene Schulden alles, ist er `settled`.
+  - Einbehalten und Verrechnen stehen in einer eigenen Tabelle `transfer_offsets`; eine Rückholung ist `open`, `settled` oder `lifted`. Eine Rückbuchung hat höchstens zwei Rückholungen (Anteil, Gebühr).
+  - Ein gewonnener Streitfall schaltet einen Kauf mit einer neuen Berechtigung wieder frei; je Bestellung gilt höchstens eine, und eine zweite nur nach einem gewonnenen Streitfall.
+
 
 ### 23. Einnahmen, Auswertungen, Export
 - **PRD:** ST-2 (Umsatzzahlen), ST-3, ST-5, ST-6 (Umsätze), V-8, W-3 (Umsatz je Kanal), MB-9 (Zahlen); Abschnitt 9 (monatliche Abrechnung).
