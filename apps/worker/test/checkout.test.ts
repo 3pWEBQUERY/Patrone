@@ -37,6 +37,7 @@ import {
   type ProviderCheckout,
 } from '@aera/payments';
 import { createMemoryProvider, type MemoryProvider } from '@aera/payments/testing';
+import { memoryLocks } from './locks.js';
 import {
   PaymentNotBookedYet,
   checkoutOutcome,
@@ -120,6 +121,8 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     platform: PLATFORM,
     recovery: RECOVERY,
     feeBearers: FEE_BEARERS,
+    access: createPlatformAccess({ db }),
+    locks: memoryLocks(),
     logger,
     now,
     ...overrides,
@@ -907,6 +910,7 @@ describe('queue', () => {
       platform: PLATFORM,
       recovery: RECOVERY,
       feeBearers: FEE_BEARERS,
+      access: createPlatformAccess({ db }),
       logger,
       now,
       prefix,

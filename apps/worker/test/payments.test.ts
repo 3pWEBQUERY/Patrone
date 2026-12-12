@@ -4,6 +4,7 @@ import { Queue, QueueEvents, UnrecoverableError, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { pino } from 'pino';
+import { createPlatformAccess } from '@aera/access';
 import {
   accountBalances,
   attachCheckoutSession,
@@ -28,6 +29,7 @@ import { money, paymentJournal, splitPayment } from '@aera/domain';
 import { PAYMENTS_QUEUE, type PaymentsJob } from '@aera/email';
 import { ProviderError, type ProviderAccount, type ProviderTransfer } from '@aera/payments';
 import { createMemoryProvider, type MemoryProvider } from '@aera/payments/testing';
+import { memoryLocks } from './locks.js';
 import type { QueuedJob } from '../src/data-export.js';
 import {
   KEY_LIFETIME_MS,
@@ -112,6 +114,8 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     platform: PLATFORM,
     recovery: RECOVERY,
     feeBearers: FEE_BEARERS,
+    access: createPlatformAccess({ db }),
+    locks: memoryLocks(),
     logger,
     now,
     ...overrides,
@@ -980,6 +984,9 @@ describe('queue', () => {
       await run(job({ kind: 'transfer', creatorId: randomUUID(), transferId: randomUUID() })),
     ).toBe('skipped');
     expect(await run(job({ kind: 'reconcile' }))).toMatchObject({ clean: true });
+    expect(
+      await run(job({ kind: 'closure', creatorId: randomUUID(), closureId: randomUUID() })),
+    ).toMatchObject({ status: 'unknown' });
   });
 
   it('runs events and transfers from the queue, with its schedules in place', async () => {
@@ -995,6 +1002,7 @@ describe('queue', () => {
       platform: PLATFORM,
       recovery: RECOVERY,
       feeBearers: FEE_BEARERS,
+      access: createPlatformAccess({ db }),
       logger,
       now,
       prefix,
@@ -1002,6 +1010,7 @@ describe('queue', () => {
     try {
       const schedules = await queue.getJobSchedulers();
       expect(schedules.map((schedule) => schedule.key).sort()).toEqual([
+        'payments-closures',
         'payments-reconcile',
         'payments-recoveries',
         'payments-reversals',

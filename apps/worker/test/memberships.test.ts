@@ -48,6 +48,7 @@ import {
   type ProviderSubscription,
 } from '@aera/payments';
 import { createMemoryProvider, type MemoryProvider } from '@aera/payments/testing';
+import { memoryLocks } from './locks.js';
 import { yearInZurich, type CheckoutPlatform } from '../src/checkout.js';
 import type { QueuedJob } from '../src/data-export.js';
 import {
@@ -144,6 +145,8 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     platform: PLATFORM,
     recovery: RECOVERY,
     feeBearers: FEE_BEARERS,
+    access: createPlatformAccess({ db }),
+    locks: memoryLocks(),
     logger,
     now,
     ...overrides,
@@ -2157,6 +2160,7 @@ describe('queue', () => {
       platform: PLATFORM,
       recovery: RECOVERY,
       feeBearers: FEE_BEARERS,
+      access: createPlatformAccess({ db }),
       logger,
       now,
       prefix,

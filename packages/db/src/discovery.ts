@@ -5,7 +5,7 @@ import {
   type CalendarDate,
   type CreatorType,
 } from '@aera/domain';
-import type { PrismaClient } from './generated/prisma/client.js';
+import { Prisma, type PrismaClient } from './generated/prisma/client.js';
 import { isCheckViolation } from './errors.js';
 import { isUuid } from './tenant.js';
 
@@ -116,6 +116,7 @@ interface Row {
   published_at: Date | null;
   discoverable: boolean;
   page_locked_at: Date | null;
+  winding_down: boolean;
   owner_locked_at: Date | null;
   owner_deleted: boolean | null;
   owner_birth_date: Date | null;
@@ -148,6 +149,11 @@ const calendarDateOf = (date: Date): CalendarDate => ({
 const dateText = ({ year, month, day }: CalendarDate) =>
   `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
+/** The page's closure that is open: it runs out (section 20a, F-13). */
+const OPEN_CLOSURE = Prisma.sql`
+  SELECT 1 FROM "page_closures" pc
+   WHERE pc."creator_id" = c."id" AND pc."withdrawn_at" IS NULL AND pc."completed_at" IS NULL`;
+
 export function createDiscovery(client: PrismaClient): Discovery {
   async function read(narrowing: Narrowing, today: CalendarDate, now: Date): Promise<Row[]> {
     const ids = narrowing.ids === null ? null : narrowing.ids.filter(isUuid);
@@ -168,6 +174,7 @@ export function createDiscovery(client: PrismaClient): Discovery {
                  AND v."status" = 'ready' AND v."deleted_at" IS NULL) AS "cover_id",
              pg."published_at", pg."discoverable",
              c."locked_at" AS "page_locked_at",
+             EXISTS (${OPEN_CLOSURE}) AS "winding_down",
              o."locked_at" AS "owner_locked_at",
              o."anonymized_at" IS NOT NULL AS "owner_deleted",
              o."birth_date" AS "owner_birth_date",
@@ -200,6 +207,8 @@ export function createDiscovery(client: PrismaClient): Discovery {
          AND o."anonymized_at" IS NULL
          AND o."locked_at" IS NULL
          AND o."birth_date" <= ${bornBy}::date
+         -- A page that runs out is for its members only (section 20a, F-13).
+         AND NOT EXISTS (${OPEN_CLOSURE})
          AND (${ids}::uuid[] IS NULL OR c."id" = ANY(${ids}::uuid[]))
          AND (${narrowing.slug}::text IS NULL OR c."slug" = ${narrowing.slug}::text)
          AND (${narrowing.category}::text IS NULL
@@ -224,8 +233,7 @@ export function createDiscovery(client: PrismaClient): Discovery {
           ownerDeleted: row.owner_deleted ?? false,
           ownerBirthDate:
             row.owner_birth_date === null ? null : calendarDateOf(row.owner_birth_date),
-          // Pages winding down (section 20a, F-13) are not read above.
-          windingDown: false,
+          windingDown: row.winding_down,
         },
         today,
       );

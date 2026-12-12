@@ -21,6 +21,8 @@ import {
 } from '@aera/db';
 import { PLATFORM_TIME_ZONE, type FeeBearer } from '@aera/domain';
 import {
+  ACTION_LOCK_PREFIX,
+  createRedisActionLocks,
   EMAIL_QUEUE,
   PAYMENTS_JOB_OPTIONS,
   PAYMENTS_QUEUE,
@@ -28,6 +30,7 @@ import {
   paymentsEventJobId,
   paymentsJob,
   paymentsTransferJobId,
+  type ActionLocks,
   type EmailJob,
   type PaymentsJob,
 } from '@aera/email';
@@ -43,6 +46,7 @@ import {
   type ProviderTransfer,
 } from '@aera/payments';
 import { CHECKOUT_EVENT_PREFIX, checkoutEvent, type CheckoutPlatform } from './checkout.js';
+import { CLOSURES_EVERY_MS, runClosure, sweepClosures } from './closures.js';
 import type { QueuedJob } from './data-export.js';
 import type { RecoverySettings } from './membership-mail.js';
 import { KEY_LIFETIME_MS, reasonOf } from './provider-calls.js';
@@ -143,6 +147,10 @@ export interface PaymentsDeps {
   readonly recovery: RecoverySettings;
   /** Who bears the provider's fees on refunds and disputes (section 22, F-67). */
   readonly feeBearers: { readonly refund: FeeBearer; readonly dispute: FeeBearer };
+  /** The one access check: whether anyone still pays at a page that runs out (section 20a). */
+  readonly access: { hasPayingMembers(creatorId: string): Promise<boolean> };
+  /** The API's locks: the worker changes a membership while no member acts on it (section 20a). */
+  readonly locks: ActionLocks;
   readonly logger: Logger;
   readonly now: () => Date;
 }
@@ -884,6 +892,10 @@ export function paymentsProcessor(deps: PaymentsDeps): (job: Job) => Promise<unk
         return sendRefund(deps, data);
       case 'transfer_reversal':
         return reverseShare(deps, data);
+      case 'closures':
+        return sweepClosures(deps);
+      case 'closure':
+        return runClosure(deps, data);
     }
   };
 }
@@ -893,6 +905,7 @@ const SHORT_JOBS: ReadonlySet<PaymentsJob['kind']> = new Set([
   'transfer',
   'refund',
   'transfer_reversal',
+  'closure',
 ]);
 
 /** E-mails queued by this worker are kept a day under their id, against doubles. */
@@ -900,11 +913,13 @@ const DAY_SECONDS = 24 * 60 * 60;
 
 export interface PaymentsWorkerDeps extends Omit<
   PaymentsDeps,
-  'jobs' | 'emails' | 'orderEvents' | 'membershipEvents'
+  'jobs' | 'emails' | 'orderEvents' | 'membershipEvents' | 'locks'
 > {
   /** Its own connection, with maxRetriesPerRequest null (BullMQ blocks on it). */
   readonly connection: Redis;
   readonly prefix: string;
+  /** Where the API keeps its locks; ACTION_LOCK_PREFIX unless a test sets another. */
+  readonly actionLockPrefix?: string;
   /** Where changes of orders go; ORDER_EVENTS_CHANNEL, which the API hears, unless a test sets another. */
   readonly orderChannel?: string;
   /** Where changes of memberships go; MEMBERSHIP_EVENTS_CHANNEL unless a test sets another. */
@@ -918,7 +933,8 @@ export interface PaymentsWorker {
 
 /**
  * Starts the consumer and its schedules: transfers, the sweep, payment
- * recovery, refunds and reversals, and the nightly reconciliation.
+ * recovery, refunds and reversals, pages that run out, and the nightly
+ * reconciliation.
  */
 export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<PaymentsWorker> {
   const queue = new Queue<PaymentsJob>(PAYMENTS_QUEUE, {
@@ -940,6 +956,7 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
   const membershipChannel = deps.membershipChannel ?? MEMBERSHIP_EVENTS_CHANNEL;
   const full: PaymentsDeps = {
     ...deps,
+    locks: createRedisActionLocks(deps.connection, deps.actionLockPrefix ?? ACTION_LOCK_PREFIX),
     orderEvents: {
       async changed(event) {
         await deps.connection.publish(orderChannel, encodeOrderChanged(event));
@@ -1007,6 +1024,11 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
     'payments-reversals',
     { every: REVERSALS_EVERY_MS },
     { name: 'reversals', data: { kind: 'reversals' } },
+  );
+  await queue.upsertJobScheduler(
+    'payments-closures',
+    { every: CLOSURES_EVERY_MS },
+    { name: 'closures', data: { kind: 'closures' } },
   );
   await queue.upsertJobScheduler(
     'payments-reconcile',

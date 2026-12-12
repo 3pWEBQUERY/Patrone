@@ -879,3 +879,88 @@ describe('the link of a payment recovery', () => {
     );
   });
 });
+
+describe('page closing e-mails (section 20a, F-13, F-69)', () => {
+  type Closing = Extract<EmailJob, { kind: 'page_closing' }>;
+  const closing = (overrides: Partial<Closing> = {}): Closing => ({
+    kind: 'page_closing',
+    to: 'fan@example.test',
+    locale: 'de-CH',
+    event: 'closing',
+    pageName: 'Mara Lindqvist',
+    message: null,
+    access: 'until',
+    // Late evening in Zurich, already the next day in UTC.
+    date: '2026-12-19T23:30:00.000Z',
+    timeZone: 'Europe/Zurich',
+    url: 'https://aera.test/konto/mitgliedschaften',
+    ...overrides,
+  });
+
+  it('sends the suggestion with the end of the access and no further charge', () => {
+    const email = renderEmail(closing());
+    expect(email.subject).toBe('Mara Lindqvist geht offline');
+    expect(email.text).toContain(
+      'Mara Lindqvist geht offline. Danke, dass du die Seite als Mitglied unterstützt hast!',
+    );
+    expect(email.text).toContain(
+      'Bis 20. Dezember 2026 bleibt alles für dich offen. Deine Mitgliedschaft verlängert sich nicht mehr, und dir wird nichts mehr abgebucht.',
+    );
+    expect(email.text).toContain(
+      'Mitgliedschaft ansehen: https://aera.test/konto/mitgliedschaften',
+    );
+    expect(email.html).toContain('Eine Nachricht an die Mitglieder von Mara Lindqvist');
+  });
+
+  it('quotes the creator’s own text, escaped and with its lines', () => {
+    const email = renderEmail(
+      closing({
+        message: 'Danke für alles!\nIhr findet mich <bald> wieder.',
+        access: 'ended',
+        date: null,
+      }),
+    );
+    expect(email.text).toContain('Mara Lindqvist geht offline und schreibt dir:');
+    expect(email.text).toContain('> Danke für alles!\n> Ihr findet mich <bald> wieder.');
+    expect(email.text).toContain('Deine Mitgliedschaft ist beendet.');
+    expect(email.text).not.toContain('abgebucht');
+    expect(email.html).toContain('Ihr findet mich &lt;bald&gt; wieder.');
+    expect(email.html).not.toContain('<bald>');
+  });
+
+  it('tells that the page stays online, and what becomes of the membership', () => {
+    const renews = renderEmail(closing({ event: 'withdrawn', access: 'renews' }));
+    expect(renews.subject).toBe('Mara Lindqvist bleibt online');
+    expect(renews.text).toContain('Mara Lindqvist bleibt doch online.');
+    expect(renews.text).toContain(
+      'Deine Mitgliedschaft läuft wie bisher weiter. Nächste Zahlung am 20. Dezember 2026.',
+    );
+    // A withdrawn closure never quotes the message of the closing.
+    const kept = renderEmail(closing({ event: 'withdrawn', message: 'Tschüss', access: 'until' }));
+    expect(kept.text).not.toContain('Tschüss');
+    expect(kept.text).toContain('Bis 20. Dezember 2026 bleibt alles für dich offen.');
+    expect(kept.text).not.toContain('abgebucht');
+  });
+
+  it('speaks English', () => {
+    const email = renderEmail(closing({ locale: 'en' }));
+    expect(email.subject).toBe('Mara Lindqvist is going offline');
+    expect(email.text).toContain('Everything stays open to you until December 20, 2026.');
+    expect(email.text).toContain('Your membership won’t renew, and you won’t be charged again.');
+  });
+
+  it('is a job only with a text within its limit and a web link', () => {
+    expect(emailJob.safeParse(closing()).success).toBe(true);
+    expect(emailJob.safeParse(closing({ message: 'x'.repeat(2001) })).success).toBe(false);
+    expect(emailJob.safeParse(closing({ message: '' })).success).toBe(false);
+    expect(emailJob.safeParse(closing({ url: 'javascript:alert(1)' })).success).toBe(false);
+    // A running membership names its date; only an ended one goes without.
+    expect(emailJob.safeParse(closing({ access: 'until', date: null })).success).toBe(false);
+    expect(emailJob.safeParse(closing({ access: 'ended', date: null })).success).toBe(true);
+    // Renewing again is told only once the closure is withdrawn.
+    expect(emailJob.safeParse(closing({ access: 'renews' })).success).toBe(false);
+    expect(emailJob.safeParse(closing({ event: 'withdrawn', access: 'renews' })).success).toBe(
+      true,
+    );
+  });
+});

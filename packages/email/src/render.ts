@@ -547,6 +547,67 @@ function disputeNotice(
   return { subject: format(job.locale, texts.subject, values), text, html };
 }
 
+function pageClosing(job: Extract<EmailJob, { kind: 'page_closing' }>, t: Catalog): RenderedEmail {
+  const texts = t.pageClosing;
+  const values = {
+    event: job.event,
+    page: job.pageName,
+    access: job.access,
+    date:
+      job.date === null
+        ? ''
+        : new Intl.DateTimeFormat(job.locale, {
+            dateStyle: 'long',
+            timeZone: job.timeZone,
+          }).format(new Date(job.date)),
+  };
+  const closing = job.event === 'closing';
+  const own = closing && job.message !== null;
+  const lead = format(
+    job.locale,
+    closing ? (own ? texts.own : texts.suggested) : texts.withdrawn,
+    values,
+  );
+  const message = own && job.message !== null ? job.message : null;
+  const fact = [
+    format(job.locale, texts.fact, values),
+    ...(closing && job.access !== 'ended' ? [texts.noCharge] : []),
+  ].join(' ');
+  const quoted =
+    message === null
+      ? []
+      : [
+          `<blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid ${LINE};white-space:pre-line">${escapeHtml(message)}</blockquote>`,
+        ];
+  const url = escapeHtml(job.url);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(lead)}</p>`,
+      ...quoted,
+      `<p style="margin:0 0 24px">${escapeHtml(fact)}</p>`,
+      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    lead,
+    ...(message === null ? [] : ['', ...message.split('\n').map((line) => `> ${line}`)]),
+    '',
+    fact,
+    '',
+    `${texts.button}: ${job.url}`,
+    '',
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
 /** Subject, plain text and HTML of an e-mail, in the language of the job. */
 export function renderEmail(job: EmailJob): RenderedEmail {
   const t = messages[job.locale].email;
@@ -571,5 +632,7 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return refundNotice(job, t);
     case 'dispute_notice':
       return disputeNotice(job, t);
+    case 'page_closing':
+      return pageClosing(job, t);
   }
 }

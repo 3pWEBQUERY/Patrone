@@ -269,16 +269,17 @@ export async function recordFailedInvoice(
 
 /**
  * Why an open recovery is lost when its membership ends or its invoice is
- * given up: the member cancelled after the first failure; else the grace
- * period ran out; else the provider gave up first.
+ * given up: it was cancelled on purpose, or the member cancelled after the
+ * first failure; else the grace period ran out; else the provider gave up
+ * first.
  */
 async function lossReason(
   tx: TenantModels,
   recovery: RecoveryRow,
   at: Date,
-  canceledByMember: boolean,
+  canceled: boolean,
 ): Promise<RecoveryLossReason> {
-  if (canceledByMember) return 'canceled';
+  if (canceled) return 'canceled';
   const cancellation = await tx.subscriptionCancellation.findFirst({
     where: {
       subscriptionId: recovery.subscriptionId,
@@ -310,8 +311,12 @@ export async function loseRecovery(
     readonly at: Date;
     /** Only the recovery of this invoice. */
     readonly providerInvoiceId?: string;
-    /** The member cancelled; the reason is `canceled` whatever else holds. */
-    readonly canceledByMember?: boolean;
+    /**
+     * Cancelled on purpose, by the member or by the closure of the page
+     * (F-69): the reason is `canceled` whatever else holds, so that no
+     * e-mail about an end for want of payment goes out.
+     */
+    readonly canceled?: boolean;
     readonly state?: MembershipState;
     readonly keepReservations?: boolean;
   },
@@ -335,7 +340,7 @@ export async function loseRecovery(
           where: { id: open.id },
           data: {
             status: 'lost',
-            lossReason: await lossReason(tx, open, input.at, input.canceledByMember === true),
+            lossReason: await lossReason(tx, open, input.at, input.canceled === true),
             closedAt: input.at,
             updatedAt: input.at,
           },

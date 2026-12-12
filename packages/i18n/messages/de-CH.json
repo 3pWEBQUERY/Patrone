@@ -1275,6 +1275,18 @@
       "note": "Der Link gilt, bis die Zahlung erledigt ist. Du kannst die Zahlungsart auch unter «Mitgliedschaften» in deinem Konto ändern.",
       "footer": "Du bekommst diese E-Mail, weil du mit dieser Adresse bei Aera Mitglied bist."
     },
+    "pageClosing": {
+      "subject": "{event, select, withdrawn {{page} bleibt online} other {{page} geht offline}}",
+      "preview": "{event, select, withdrawn {Die Seite geht doch nicht offline.} other {Eine Nachricht an die Mitglieder von {page}}}",
+      "greeting": "Hallo",
+      "suggested": "{page} geht offline. Danke, dass du die Seite als Mitglied unterstützt hast!",
+      "own": "{page} geht offline und schreibt dir:",
+      "withdrawn": "{page} bleibt doch online.",
+      "noCharge": "Deine Mitgliedschaft verlängert sich nicht mehr, und dir wird nichts mehr abgebucht.",
+      "fact": "{access, select, ended {Deine Mitgliedschaft ist beendet.} renews {Deine Mitgliedschaft läuft wie bisher weiter. Nächste Zahlung am {date}.} other {Bis {date} bleibt alles für dich offen.}}",
+      "button": "Mitgliedschaft ansehen",
+      "footer": "Du bekommst diese E-Mail, weil du mit dieser Adresse bei Aera Mitglied bist."
+    },
     "refundNotice": {
       "subject": "Deine Erstattung von {page}",
       "preview": "{amount}, Gutschrift {number}",

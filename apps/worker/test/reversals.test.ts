@@ -1,3 +1,4 @@
+import { memoryLocks } from './locks.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Job } from 'bullmq';
 import { randomUUID } from 'node:crypto';
@@ -134,6 +135,8 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     platform: PLATFORM,
     recovery: RECOVERY,
     feeBearers: FEE_BEARERS,
+    access: createPlatformAccess({ db }),
+    locks: memoryLocks(),
     logger,
     now,
     ...overrides,

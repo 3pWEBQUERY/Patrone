@@ -18,7 +18,7 @@ import {
   type PaymentProvider,
   type ProviderInvoice,
 } from '@aera/payments';
-import type { ActionLocks } from './action-locks.js';
+import { membershipLockKey, type ActionLocks } from './action-locks.js';
 import { returnUrlOf } from './buying.js';
 import { callProvider, conflict } from './memberships.js';
 import { notFound } from './page-view.js';
@@ -226,7 +226,7 @@ async function act<T>(
   work: (current: HeldRecovery & { readonly providerSubscriptionId: string }) => Promise<T>,
 ): Promise<T> {
   const result = await deps.locks.hold(
-    `membership:${held.membership.id}`,
+    membershipLockKey(held.membership.id),
     LOCK_SECONDS,
     async () => {
       const current = await holdRecovery(deps.db, held.recovery.creatorId, held.recovery.id);

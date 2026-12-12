@@ -33,8 +33,9 @@ export function paymentsOf(
 }
 
 /**
- * The page as this viewer may buy from it: live and seen by them. Its team
- * already sees everything; it does not pay itself.
+ * The page as this viewer may buy from it: live and seen by them, and not
+ * running out (F-13, F-69). Its team already sees everything; it does not
+ * pay itself.
  */
 export async function pageToBuyFrom(
   app: FastifyInstance,
@@ -47,6 +48,9 @@ export async function pageToBuyFrom(
   if (!seen.visible) throw notFound();
   if (seen.role !== null) {
     throw new ApiError(409, 'own_page', 'The team does not buy from its own page');
+  }
+  if (seen.closing) {
+    throw new ApiError(409, 'page_closing', 'The page goes offline and sells nothing more');
   }
   const tenant = db.forCreator(creatorId);
   return { tenant, loaded: await loadPage(tenant, config.currencies) };

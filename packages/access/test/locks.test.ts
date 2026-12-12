@@ -287,11 +287,13 @@ describe('a locked page', () => {
       visible: false,
       role: null,
       locked: true,
+      closing: false,
     });
     expect(await access.pageAccess(user(staff.fan), page.creatorId)).toEqual({
       visible: false,
       role: null,
       locked: true,
+      closing: false,
     });
     expect(await access.canAccess(ANONYMOUS, postOf(page, page.openPost))).toEqual(LOCKED);
     const fan = await access.canAccessMany(user(staff.fan), page.creatorId, 'post', [
@@ -323,6 +325,7 @@ describe('a locked page', () => {
       visible: true,
       role: null,
       locked: false,
+      closing: false,
     });
     await lock({ type: 'page', creatorId: page.creatorId, id: page.creatorId });
     await seenByOutsiders(page);
@@ -331,6 +334,7 @@ describe('a locked page', () => {
       visible: true,
       role: 'owner',
       locked: true,
+      closing: false,
     });
     expect(await access.canAccess(user(page.owner), postOf(page, page.memberPost))).toMatchObject({
       allowed: true,
@@ -367,6 +371,7 @@ describe('a locked page', () => {
       visible: true,
       role: null,
       locked: false,
+      closing: false,
     });
     expect(await access.canAccessMedia(ANONYMOUS, file(page, page.avatar, 's400'))).toMatchObject({
       allowed: true,
@@ -380,7 +385,7 @@ describe('pageAccess', () => {
     const creator = await client.creator.create({
       data: { slug: 'entwurf', members: { create: { userId: owner.id, role: 'owner' } } },
     });
-    const none = { visible: false, role: null, locked: false };
+    const none = { visible: false, role: null, locked: false, closing: false };
     // No page yet.
     expect(await access.pageAccess(user(owner.id), creator.id)).toEqual(none);
     await db.forCreator(creator.id).page.create({ data: { creatorId: creator.id, name: 'Neu' } });
@@ -390,6 +395,7 @@ describe('pageAccess', () => {
       visible: true,
       role: 'owner',
       locked: false,
+      closing: false,
     });
     expect(await access.pageAccess(ANONYMOUS, 'kein-uuid')).toEqual(none);
     expect(await access.pageAccess(ANONYMOUS, '00000000-0000-4000-8000-000000000000')).toEqual(

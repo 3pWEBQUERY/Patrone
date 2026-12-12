@@ -141,6 +141,24 @@ describe('which pages the feed lists (F-29)', () => {
     expect(idsOf(await ctx.db.discovery.listed(query()))).not.toContain(gone.creatorId);
   });
 
+  it('drops a page while it runs out, and lists it again once withdrawn (F-13)', async () => {
+    const closing = await page();
+    const actor = { kind: 'user' as const, userId: closing.owner.id };
+    const started = await ctx.db.closures.start(closing.creatorId, {
+      message: { kind: 'suggested' },
+      sendAt: NOW,
+      at: NOW,
+      actor,
+    });
+    if (started.kind !== 'started') throw new Error(`Expected a closure, got ${started.kind}`);
+    expect(idsOf(await ctx.db.discovery.listed(query()))).not.toContain(closing.creatorId);
+    expect(await ctx.db.discovery.listedByIds([closing.creatorId], TODAY, NOW)).toEqual([]);
+    expect(await ctx.db.discovery.profile(closing.slug, TODAY, NOW)).toBeNull();
+
+    await ctx.db.closures.withdraw(closing.creatorId, started.closure.id, { at: NOW, actor });
+    expect(idsOf(await ctx.db.discovery.listed(query()))).toContain(closing.creatorId);
+  });
+
   it('dates the newest public post, live and not locked, and nothing else', async () => {
     const quiet = await page();
     const active = await page();

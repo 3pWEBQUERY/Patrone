@@ -1275,6 +1275,18 @@
       "note": "The link works until the payment is settled. You can also change your payment method under “Memberships” in your account.",
       "footer": "You’re getting this email because you’re a member on Aera with this address."
     },
+    "pageClosing": {
+      "subject": "{event, select, withdrawn {{page} is staying online} other {{page} is going offline}}",
+      "preview": "{event, select, withdrawn {The page isn’t going offline after all.} other {A message to the members of {page}}}",
+      "greeting": "Hello",
+      "suggested": "{page} is going offline. Thank you for supporting the page as a member!",
+      "own": "{page} is going offline and writes to you:",
+      "withdrawn": "{page} is staying online after all.",
+      "noCharge": "Your membership won’t renew, and you won’t be charged again.",
+      "fact": "{access, select, ended {Your membership has ended.} renews {Your membership continues as before. Next payment on {date}.} other {Everything stays open to you until {date}.}}",
+      "button": "View membership",
+      "footer": "You’re getting this email because you’re a member on Aera with this address."
+    },
     "refundNotice": {
       "subject": "Your refund from {page}",
       "preview": "{amount}, credit note {number}",

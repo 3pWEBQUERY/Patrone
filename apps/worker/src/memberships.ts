@@ -746,9 +746,10 @@ async function takeStateWithRecovery(
   invoices: readonly ProviderInvoice[],
   open: RecoveryRow | null,
   state: MembershipState,
-  failedAt: Date | undefined,
+  options: SettleOptions,
   log: Record<string, unknown>,
 ): Promise<Taken> {
+  const { failedAt } = options;
   const latest = invoices.find((invoice) => invoice.id === subscription.latestInvoiceId);
   if (
     latest !== undefined &&
@@ -788,6 +789,7 @@ async function takeStateWithRecovery(
           subscriptionId: membership.id,
           at: state.at,
           ...(ended ? {} : { providerInvoiceId: open.providerInvoiceId }),
+          ...(ended && options.canceled === true ? { canceled: true } : {}),
           state,
           ...(keepReservations ? { keepReservations } : {}),
         }),
@@ -815,6 +817,12 @@ export interface SettleOptions {
    * a failed renewal takes its facts even if it is open already.
    */
   readonly failedAt?: Date;
+  /**
+   * Aera cancelled the membership on purpose (the page runs out, F-69): an
+   * open recovery it ends is lost as cancelled, without the e-mail about
+   * an end for want of payment.
+   */
+  readonly canceled?: boolean;
 }
 
 /**
@@ -889,7 +897,7 @@ export async function settle(
       all,
       open,
       state,
-      options.failedAt,
+      options,
       log,
     );
     after = result.membership;

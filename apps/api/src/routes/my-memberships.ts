@@ -13,6 +13,7 @@ import {
   MembershipError,
   membershipPayments,
   membershipSettingsOf,
+  openClosureOf,
   openRecoveryOf,
   pausesSince,
   priceOfProviderPrice,
@@ -54,7 +55,7 @@ import {
   type RetentionOffer,
 } from '@aera/domain';
 import { membershipStateOf, type PaymentProvider, type ProviderSubscription } from '@aera/payments';
-import type { ActionLocks } from '../action-locks.js';
+import { membershipLockKey, type ActionLocks } from '../action-locks.js';
 import { withinLimit, type Limiter } from '../auth/limiter.js';
 import { viewerOf } from '../auth/session.js';
 import { paymentsOf } from '../buying.js';
@@ -487,7 +488,8 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     row: MembershipRow,
   ): Promise<Choice[]> {
     const seen = await app.access.pageAccess(viewerFor({ user: { id: userId } }), row.creatorId);
-    if (!seen.visible) return [];
+    // A page that runs out offers no other plan (F-69).
+    if (!seen.visible || seen.closing) return [];
     const loaded = await loadPage(tenant, config.currencies);
     if (!loaded.sections.includes('membership')) return [];
     const shown = new Set(fanOffers(loaded.offers).tiers.map((tier) => tier.id));
@@ -553,6 +555,8 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     reason: CancelReason,
     at: Date,
   ): Promise<RetentionOffer | null> {
+    // A page that runs out offers nothing to stay (F-69).
+    if ((await openClosureOf(tenant)) !== null) return null;
     const [choices, settings, counted] = await Promise.all([
       choicesOf(userId, tenant, row),
       membershipSettingsOf(tenant),
@@ -625,7 +629,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     const userId = viewerOf(request).user.id;
     const { tenant, row } = await own(userId, subscriptionId);
     await withinLimit(limiter, `membership-action:${userId}`, ACTIONS_PER_HOUR);
-    const result = await locks.hold(`membership:${row.id}`, LOCK_SECONDS, async () => {
+    const result = await locks.hold(membershipLockKey(row.id), LOCK_SECONDS, async () => {
       const held = await findMembership(tenant, row.id);
       if (held === null) throw notFound();
       if (held.providerSubscriptionId === null) {
@@ -653,6 +657,17 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     `membership/${row.id}/${action}/${randomUUID()}`;
 
   /**
+   * While the page runs out (F-13, F-69) a member only cancels: no pause,
+   * no change of plan, no taking a cancellation back, no offer to stay.
+   * Asked while the membership is held, as the worker holds it to cancel.
+   */
+  async function refuseWhileClosing(acting: Acting): Promise<void> {
+    if ((await openClosureOf(acting.tenant)) !== null) {
+      throw conflict('page_closing', 'The page goes offline; the membership can only be cancelled');
+    }
+  }
+
+  /**
    * Takes over what the provider says now. Should it name a change into a
    * full tier that Aera did not plan, Aera keeps its own plans, as the
    * worker does.
@@ -674,7 +689,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
       const lost = await loseRecovery(tenant, {
         subscriptionId: row.id,
         at: state.at,
-        canceledByMember: true,
+        canceled: true,
         state,
         ...kept,
       });
@@ -999,9 +1014,10 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
       },
     },
     async (request) =>
-      act(request, request.params.subscriptionId, async (acting) =>
-        answer(acting, await pause(acting, request.body.months)),
-      ),
+      act(request, request.params.subscriptionId, async (acting) => {
+        await refuseWhileClosing(acting);
+        return answer(acting, await pause(acting, request.body.months));
+      }),
   );
 
   app.delete(
@@ -1017,6 +1033,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     },
     async (request) =>
       act(request, request.params.subscriptionId, async (acting) => {
+        await refuseWhileClosing(acting);
         const { tenant, row, at } = acting;
         const ending = pauseEnding(factsOf(row));
         if (ending === null) throw conflict('no_pause', 'This membership has no pause');
@@ -1051,6 +1068,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     },
     async (request) =>
       act(request, request.params.subscriptionId, async (acting) => {
+        await refuseWhileClosing(acting);
         const { row, payment } = await change(acting, request.body);
         return answer(acting, row, payment);
       }),
@@ -1069,6 +1087,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     },
     async (request) =>
       act(request, request.params.subscriptionId, async (acting) => {
+        await refuseWhileClosing(acting);
         const { row } = acting;
         if (row.status !== 'active' || row.changePriceId === null) {
           throw conflict('no_change', 'There is no planned change to take back');
@@ -1114,6 +1133,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     },
     async (request) =>
       act(request, request.params.subscriptionId, async (acting) => {
+        await refuseWhileClosing(acting);
         const { tenant, row, at } = acting;
         if (!canUndoCancel(factsOf(row), row.periodEnd, at)) {
           throw conflict('not_canceled', 'There is no cancellation to take back');
@@ -1143,6 +1163,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     },
     async (request) =>
       act(request, request.params.subscriptionId, async (acting) => {
+        await refuseWhileClosing(acting);
         const { tenant, row, at } = acting;
         const { reason, kind, months } = request.body;
         const facts = factsOf(row);

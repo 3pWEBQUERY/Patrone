@@ -459,7 +459,7 @@ describe('the end of a recovery', () => {
     const direct = await loseRecovery(t.tenant, {
       subscriptionId: t.membership.id,
       at: afterRenewal(DAY),
-      canceledByMember: true,
+      canceled: true,
     });
     expect(direct.status === 'lost' && direct.recovery.lossReason).toBe('canceled');
   });
@@ -488,7 +488,7 @@ describe('the e-mails of a recovery', () => {
     await loseRecovery(t.tenant, {
       subscriptionId: t.membership.id,
       at: afterRenewal(DAY),
-      canceledByMember: true,
+      canceled: true,
     });
     expect(await markRecoveryMailed(t.tenant, cancelled.recovery.id, 'ended', end)).toBe(false);
   });

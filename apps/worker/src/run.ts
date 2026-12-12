@@ -111,6 +111,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
             newCreatorPeriodDays: config.newCreatorPeriodDays,
           },
           feeBearers: config.feeBearers,
+          access: createPlatformAccess({ db }),
           recovery: {
             graceDays: config.dunningGraceDays,
             reminderDays: config.dunningReminderDays,

@@ -176,6 +176,43 @@ export const paymentRecoveryMail = z.object({
   url: link,
 });
 
+/**
+ * A page runs out (section 20a, F-13, F-69): the message to its members,
+ * the platform's suggestion or the creator's own text, with what becomes of
+ * the member's access; and, should the creator take it back after the
+ * message went out, that the page stays online.
+ */
+export const pageClosingMail = z
+  .object({
+    kind: z.literal('page_closing'),
+    to: address,
+    locale: z.enum(locales),
+    event: z.enum(['closing', 'withdrawn']),
+    pageName: z.string().min(1).max(60),
+    /** The creator's own text (CLOSURE_MESSAGE_MAX in @aera/domain); null for the suggestion. */
+    message: z.string().min(1).max(2000).nullable(),
+    /**
+     * until: the access ends on `date`; ended: it has ended; renews: the
+     * membership goes on, its next payment on `date` (only when withdrawn).
+     */
+    access: z.enum(['until', 'ended', 'renews']),
+    date: z.iso.datetime().nullable(),
+    /** The time zone the date is shown in, e.g. Europe/Zurich. */
+    timeZone: z.string().min(1).max(64),
+    /** The member's memberships in the fan area. */
+    url: link,
+  })
+  // Only an ended membership goes without a date.
+  .refine((mail) => mail.access === 'ended' || mail.date !== null, {
+    path: ['date'],
+    message: 'A running membership needs its date',
+  })
+  // Only a withdrawn closure tells of a membership that renews.
+  .refine((mail) => mail.access !== 'renews' || mail.event === 'withdrawn', {
+    path: ['access'],
+    message: 'A membership renews only once the closure is withdrawn',
+  });
+
 const receiptNumber = z.string().regex(/^[0-9]{4}-[0-9]{6,}$/);
 
 /** What a payment was for, as a refund or a dispute names it. */
@@ -248,6 +285,7 @@ export const emailJob = z.discriminatedUnion('kind', [
   paymentRecoveryMail,
   refundNoticeMail,
   disputeNoticeMail,
+  pageClosingMail,
 ]);
 
 export type EmailJob = z.infer<typeof emailJob>;
@@ -261,6 +299,7 @@ export type MembershipNoticeMail = z.infer<typeof membershipNoticeMail>;
 export type PaymentRecoveryMail = z.infer<typeof paymentRecoveryMail>;
 export type RefundNoticeMail = z.infer<typeof refundNoticeMail>;
 export type DisputeNoticeMail = z.infer<typeof disputeNoticeMail>;
+export type PageClosingMail = z.infer<typeof pageClosingMail>;
 
 /**
  * The e-mails of a post go out from this queue: the worker finds the fans,
@@ -368,6 +407,14 @@ export const paymentsJob = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('refund'), creatorId: uuid, refundId: uuid }),
   /** Takes a creator's share back with a transfer reversal; one job per recovery at a time. */
   z.object({ kind: z.literal('transfer_reversal'), creatorId: uuid, recoveryId: uuid }),
+  /** Pages that run out (section 20a, F-13): queues one `closure` job for each with work left. */
+  z.object({ kind: z.literal('closures') }),
+  /**
+   * Takes one closure a step on: cancels its memberships, sends its
+   * message when due, takes the page offline once nobody pays; withdrawn,
+   * lets them renew again. One job per closure at a time (its job id).
+   */
+  z.object({ kind: z.literal('closure'), creatorId: uuid, closureId: uuid }),
 ]);
 
 export type PaymentsJob = z.infer<typeof paymentsJob>;
@@ -405,9 +452,18 @@ export function paymentsReversalJobId(recoveryId: string): string {
 }
 
 /**
+ * One job per closure: started, withdrawn or found by the scheduled run,
+ * it never runs twice at once, and a job that waits takes the latest state.
+ */
+export function paymentsClosureJobId(closureId: string): string {
+  return `closure_${closureId}`;
+}
+
+/**
  * A transfer job gives up soon and is removed, so the next run of
  * `transfers` (every few minutes) queues it again. Refund and transfer
- * reversal jobs do the same with the run of `reversals`.
+ * reversal jobs do the same with the run of `reversals`, closure jobs with
+ * the run of `closures`.
  */
 export const PAYMENTS_TRANSFER_JOB_OPTIONS = {
   attempts: 3,

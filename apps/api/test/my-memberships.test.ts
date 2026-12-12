@@ -950,6 +950,84 @@ describe('cancelling (B-2, F-62)', () => {
   });
 });
 
+describe('while the page runs out (F-13, F-69)', () => {
+  it('lets a member only cancel, lets no one join, and allows all again once withdrawn', async () => {
+    const c = await club();
+    const who = await fan();
+    const row = await member(c, who);
+    const { userId: ownerId } = await client.creatorMember.findFirstOrThrow({
+      where: { creatorId: c.creatorId, role: 'owner' },
+    });
+    const owner = { kind: 'user', userId: ownerId } as const;
+    const started = await db.closures.start(c.creatorId, {
+      message: { kind: 'suggested' },
+      sendAt: new Date(),
+      at: new Date(),
+      actor: owner,
+    });
+    if (started.kind !== 'started') throw new Error(`not started: ${started.kind}`);
+
+    await refused(who, 'POST', url(row.id, '/pause'), 409, 'page_closing', { months: 1 });
+    await refused(who, 'DELETE', url(row.id, '/pause'), 409, 'page_closing');
+    await refused(who, 'POST', url(row.id, '/change'), 409, 'page_closing', {
+      tierId: c.plus.id,
+      interval: 'month',
+    });
+    await refused(who, 'DELETE', url(row.id, '/change'), 409, 'page_closing');
+    await refused(who, 'POST', url(row.id, '/offer'), 409, 'page_closing', {
+      reason: 'too_expensive',
+      kind: 'discount',
+    });
+    // Nothing to choose, nothing offered instead of cancelling.
+    const plans = await call(who, 'GET', url(row.id, '/plans'));
+    expect(plans.json()).toEqual({ plans: [] });
+    const offer = await call(who, 'GET', url(row.id, '/offer?reason=too_expensive'));
+    expect(offer.json()).toEqual({ offer: null });
+    // No one joins a page that goes offline: a member is refused, anyone else no longer sees it.
+    const joinAs = (identity: Identity) =>
+      test.app.inject(
+        as(identity, {
+          method: 'POST',
+          url: `/v1/creators/${c.creatorId}/subscriptions`,
+          remoteAddress: nextAddress(),
+          payload: {
+            tierId: c.plus.id,
+            interval: 'month',
+            currency: 'CHF',
+            locale: 'de-CH',
+            returnUrl: `${test.config.webOrigin}/${c.slug}`,
+          },
+        }),
+      );
+    const again = await joinAs(who);
+    expect(again.statusCode, again.body).toBe(409);
+    expect(again.json()).toMatchObject({ error: { code: 'page_closing' } });
+    const other = await joinAs(await fan());
+    expect(other.statusCode, other.body).toBe(404);
+    expect(provider.calls.filter((entry) => entry.method === 'schedulePause')).not.toContainEqual(
+      expect.objectContaining({
+        input: expect.objectContaining({ id: row.providerSubscriptionId }),
+      }),
+    );
+
+    // Cancelling stays open; taking it back does not.
+    const { membership } = await acted(who, 'POST', url(row.id, '/cancel'), { reason: 'other' });
+    expect(membership.cancelAt).toBe(iso(row.periodEnd));
+    await refused(who, 'DELETE', url(row.id, '/cancel'), 409, 'page_closing');
+
+    // Withdrawn: the page stays, and the member may act again.
+    const withdrawn = await db.closures.withdraw(c.creatorId, started.closure.id, {
+      at: new Date(),
+      actor: owner,
+    });
+    expect(withdrawn.kind).toBe('withdrawn');
+    const back = await acted(who, 'DELETE', url(row.id, '/cancel'));
+    expect(back.membership.cancelAt).toBeNull();
+    const paused = await acted(who, 'POST', url(row.id, '/pause'), { months: 1 });
+    expect(paused.membership.pause).not.toBeNull();
+  });
+});
+
 describe('receipts (F-64, point 6)', () => {
   interface Paid {
     id: string;

@@ -3,6 +3,7 @@ import { writeAudit, type AuditActor } from './audit.js';
 import { DbRuleViolation, isUniqueViolation, translateDbError } from './errors.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import { lockPage, unpublishPage } from './pages.js';
+import type { MembershipLocale } from './subscriptions.js';
 import { isUuid, type TenantDb, type TenantModels } from './tenant.js';
 
 /**
@@ -117,6 +118,10 @@ export interface ClosureMemberRow {
   readonly cancelAt: Date | null;
   readonly periodEnd: Date | null;
   readonly endedAt: Date | null;
+  /** The member; null for a guest's membership whose payment is not booked yet. */
+  readonly userId: string | null;
+  /** The language of the member's e-mails about it. */
+  readonly locale: MembershipLocale;
 }
 
 /** The memberships of a closure, in the order they joined it. */
@@ -136,11 +141,23 @@ export async function closureMembers(
       closingMailedAt: true,
       withdrawnMailedAt: true,
       subscription: {
-        select: { status: true, cancelAt: true, periodEnd: true, endedAt: true },
+        select: {
+          status: true,
+          cancelAt: true,
+          periodEnd: true,
+          endedAt: true,
+          userId: true,
+          locale: true,
+        },
       },
     },
   });
-  return rows.map(({ subscription, ...member }) => ({ ...member, ...subscription }));
+  // The check constraint subscriptions_locale allows the two locales only.
+  return rows.map(({ subscription, ...member }) => ({
+    ...member,
+    ...subscription,
+    locale: subscription.locale as MembershipLocale,
+  }));
 }
 
 /** Whether this membership belongs to the creator's open closure. */

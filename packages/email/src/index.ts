@@ -1,4 +1,10 @@
 export {
+  ACTION_LOCK_PREFIX,
+  createRedisActionLocks,
+  membershipLockKey,
+  type ActionLocks,
+} from './action-locks.js';
+export {
   DATA_EXPORT_JOB_OPTIONS,
   DATA_EXPORT_QUEUE,
   EMAIL_PATTERN,
@@ -16,10 +22,12 @@ export {
   membershipNoticeMail,
   moderationNoticeMail,
   newPostMail,
+  paymentsClosureJobId,
   paymentsEventJobId,
   paymentsRefundJobId,
   paymentsReversalJobId,
   paymentsTransferJobId,
+  pageClosingMail,
   paymentRecoveryMail,
   refundNoticeMail,
   disputeNoticeMail,
@@ -35,6 +43,7 @@ export {
   type MembershipNoticeMail,
   type ModerationNoticeMail,
   type NewPostMail,
+  type PageClosingMail,
   type PaymentRecoveryMail,
   type RefundNoticeMail,
   type DisputeNoticeMail,

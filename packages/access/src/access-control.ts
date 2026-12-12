@@ -1,6 +1,8 @@
 import {
   ANONYMOUS,
+  PAID_SOURCES,
   decideAccess,
+  holdsPaidTier,
   isClaimHash,
   isPlatformRole,
   newMembersSince,
@@ -146,6 +148,11 @@ export interface PageAccess {
   readonly role: CreatorRole | null;
   /** The page or its owner is locked: gone for everyone but the team. */
   readonly locked: boolean;
+  /**
+   * The page runs out (F-13): seen by its team and the holders of a paid
+   * tier only, until the last membership has ended.
+   */
+  readonly closing: boolean;
 }
 
 export interface AccessControl {
@@ -316,8 +323,6 @@ const NOT_FOUND: AccessResult = Object.freeze({ allowed: false, reason: 'not_fou
 const LOCKED: AccessResult = Object.freeze({ allowed: false, reason: 'locked' });
 const REVIEW: AccessResult = Object.freeze({ allowed: true, via: 'moderation' });
 
-/** Entitlements someone paid money for; loyalty and manual ones are given. */
-const PAID_SOURCES = ['subscription', 'order', 'gift'] as const;
 /** A single purchase: bought for oneself, or for someone else. */
 const PURCHASE_SOURCES = ['order', 'gift'] as const;
 
@@ -355,10 +360,63 @@ async function pageLocked(tenant: TenantDb): Promise<boolean> {
   return (creator?.lockedAt ?? null) !== null || (owner?.user.lockedAt ?? null) !== null;
 }
 
-/** A resource as its page has it: on a locked page, for its team only. */
-function onPage(found: ResolvedResource, pageLocked: boolean, part: 'whole' | 'card') {
+/**
+ * How the page stands for the access check: locked (A-4), and while it runs
+ * out (F-13) the paid tiers whose holders still see its posts; null while
+ * it does not run out.
+ */
+interface PageGate {
+  readonly locked: boolean;
+  readonly closing: readonly string[] | null;
+}
+
+/** The creator's paid tiers, those in the trash included: they keep their members. */
+async function paidTierIds(tenant: TenantDb): Promise<string[]> {
+  const [live, trashed] = await Promise.all([
+    tenant.tier.findMany({ where: { kind: 'paid' }, select: { id: true } }),
+    tenant.tier.findMany({
+      where: { kind: 'paid', deletedAt: { not: null } },
+      select: { id: true },
+    }),
+  ]);
+  return [...new Set([...live, ...trashed].map((tier) => tier.id))];
+}
+
+async function pageGate(tenant: TenantDb): Promise<PageGate> {
+  const [locked, closure] = await Promise.all([
+    pageLocked(tenant),
+    tenant.pageClosure.findFirst({
+      where: { withdrawnAt: null, completedAt: null },
+      select: { id: true },
+    }),
+  ]);
+  return { locked, closing: closure === null ? null : await paidTierIds(tenant) };
+}
+
+/**
+ * What a page that runs out keeps for its paying members only: its posts.
+ * What someone bought (a product) stays theirs, and a tier is its members'
+ * anyway.
+ */
+const CLOSING_GATED: ReadonlySet<ResourceType> = new Set<ResourceType>(['post']);
+
+/**
+ * A resource as its page has it: on a locked page, for its team only; the
+ * posts of a page that runs out, for its team and paying members only.
+ */
+function onPage(
+  found: ResolvedResource,
+  type: ResourceType,
+  gate: PageGate,
+  part: 'whole' | 'card',
+) {
   const rules = part === 'card' ? [...found.rules, ...(found.card ?? [])] : found.rules;
-  return { rules, locked: found.locked === true, teamOnly: pageLocked };
+  return {
+    rules,
+    locked: found.locked === true,
+    teamOnly: gate.locked,
+    ...(gate.closing !== null && CLOSING_GATED.has(type) ? { membersOnly: gate.closing } : {}),
+  };
 }
 
 async function roleIn(tenant: TenantDb, userId: string): Promise<CreatorRole | null> {
@@ -387,6 +445,7 @@ const ENTITLEMENT_FACT = {
   creatorId: true,
   resourceType: true,
   resourceId: true,
+  sourceType: true,
   startsAt: true,
   endsAt: true,
   revokedAt: true,
@@ -532,9 +591,9 @@ export function createAccessControl({
 
     const tenant = db.forCreator(ref.creatorId);
     const at = now();
-    const [found, closed] = await Promise.all([
+    const [found, gate] = await Promise.all([
       resolve(tenant, ref.id, { now: at, preview: false }),
-      pageLocked(tenant),
+      pageGate(tenant),
     ]);
     if (!found) return NOT_FOUND;
 
@@ -545,7 +604,7 @@ export function createAccessControl({
         type: ref.type,
         id: ref.id,
         creatorId: ref.creatorId,
-        ...onPage(found, closed, part),
+        ...onPage(found, ref.type, gate, part),
       },
       ...facts,
       now: at,
@@ -590,9 +649,9 @@ export function createAccessControl({
       if (!isUuid(creatorId) || !wellFormed(viewer)) return answers;
       const tenant = db.forCreator(creatorId);
       const at = now();
-      const [found, closed] = await Promise.all([
+      const [found, gate] = await Promise.all([
         resolveAll(tenant, type, ids, { now: at, preview: false }),
-        pageLocked(tenant),
+        pageGate(tenant),
       ]);
       if (found.size === 0) return answers;
       const present = [...found.keys()];
@@ -602,7 +661,7 @@ export function createAccessControl({
           id,
           decideAccess({
             viewer,
-            resource: { type, id, creatorId, ...onPage(resolved, closed, 'whole') },
+            resource: { type, id, creatorId, ...onPage(resolved, type, gate, 'whole') },
             ...facts,
             now: at,
           }),
@@ -618,9 +677,9 @@ export function createAccessControl({
       }
       const tenant = db.forCreator(creatorId);
       const at = now();
-      const [found, closed] = await Promise.all([
+      const [found, gate] = await Promise.all([
         resolveAll(tenant, type, ids, { now: at, preview: true }),
-        pageLocked(tenant),
+        pageGate(tenant),
       ]);
       // A member of the chosen tier, and nothing else: no role in the team.
       const viewer: Viewer = as.kind === 'guest' ? ANONYMOUS : requester;
@@ -634,6 +693,8 @@ export function createAccessControl({
                 creatorId,
                 resourceType: 'tier',
                 resourceId: as.tierId,
+                // A member as one who pays: as they see a page that runs out.
+                sourceType: 'subscription',
                 startsAt: new Date(0),
                 endsAt: null,
                 revokedAt: null,
@@ -644,7 +705,7 @@ export function createAccessControl({
           id,
           decideAccess({
             viewer,
-            resource: { type, id, creatorId, ...onPage(resolved, closed, 'whole') },
+            resource: { type, id, creatorId, ...onPage(resolved, type, gate, 'whole') },
             entitlements,
             creatorRole: null,
             now: at,
@@ -753,9 +814,9 @@ export function createAccessControl({
       if (!resolve || !isUuid(creatorId) || !isUuid(id) || valid.length === 0) return answers;
       const tenant = db.forCreator(creatorId);
       const at = now();
-      const [found, closed] = await Promise.all([
+      const [found, gate] = await Promise.all([
         resolve(tenant, id, { now: at, preview: false }),
-        pageLocked(tenant),
+        pageGate(tenant),
       ]);
       if (found === null) return answers;
       const [entitlements, team] = await Promise.all([
@@ -784,7 +845,7 @@ export function createAccessControl({
         const decide = (part: 'whole' | 'card') =>
           decideAccess({
             viewer,
-            resource: { type, id, creatorId, ...onPage(found, closed, part) },
+            resource: { type, id, creatorId, ...onPage(found, type, gate, part) },
             ...facts,
             now: at,
           });
@@ -865,17 +926,25 @@ export function createAccessControl({
     },
 
     async pageAccess(viewer, creatorId) {
-      const none: PageAccess = { visible: false, role: null, locked: false };
-      if (!isUuid(creatorId)) return none;
+      const none: PageAccess = { visible: false, role: null, locked: false, closing: false };
+      if (!isUuid(creatorId) || !wellFormed(viewer)) return none;
       const tenant = db.forCreator(creatorId);
-      const [page, locked, role] = await Promise.all([
+      const [page, gate, role] = await Promise.all([
         tenant.page.findUnique({ where: { creatorId }, select: { publishedAt: true } }),
-        pageLocked(tenant),
+        pageGate(tenant),
         access.actsFor(viewer, creatorId),
       ]);
       if (page === null) return none;
-      if (role !== null) return { visible: true, role, locked };
-      return { visible: page.publishedAt !== null && !locked, role: null, locked };
+      const { locked } = gate;
+      const closing = gate.closing !== null;
+      if (role !== null) return { visible: true, role, locked, closing };
+      if (page.publishedAt === null || locked) return { visible: false, role, locked, closing };
+      if (gate.closing === null) return { visible: true, role, locked, closing };
+      // A page that runs out: for those who pay for one of its tiers.
+      const at = now();
+      const facts = await factsOf(tenant, viewer, 'tier', [], at, guestDays);
+      const visible = holdsPaidTier(viewer, facts.entitlements, creatorId, gate.closing, at);
+      return { visible, role, locked, closing };
     },
 
     async review(viewer, target, requestId) {

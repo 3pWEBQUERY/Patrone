@@ -313,6 +313,8 @@ describe('the memberships of a closure', () => {
     expect(members.find((row) => row.subscriptionId === paused.id)).toMatchObject({
       addedAt: later(HOUR),
       status: 'paused',
+      userId: paused.userId,
+      locale: paused.locale,
       canceledAt: null,
       resumedAt: null,
       closingMailedAt: null,
