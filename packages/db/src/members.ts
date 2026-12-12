@@ -37,7 +37,8 @@ export interface MemberPage extends MemberFilter {
 
 export interface Member {
   readonly userId: string;
-  readonly email: string;
+  /** Null for an account that was deleted (F-15): the placeholder names no one. */
+  readonly email: string | null;
   /** The tier held now (the one taken last), or the one that ended last. */
   readonly tierId: string;
   /** The start of the first tier at this creator. */
@@ -71,7 +72,7 @@ export interface Members {
 
 interface Row {
   user_id: string;
-  email: string;
+  email: string | null;
   tier_id: string;
   since: Date;
   active: boolean;
@@ -108,6 +109,12 @@ function membersOf(creatorId: string, now: Date): Prisma.Sql {
     )`;
 }
 
+/**
+ * The address of a member, or NULL for a deleted account (F-15): its
+ * placeholder is never shown and never found by a search.
+ */
+const ADDRESS = Prisma.sql`CASE WHEN u."anonymized_at" IS NULL THEN u."email" END`;
+
 /** The rows of "m" with their e-mail ("u") and note ("n"). */
 function withPeople(creatorId: string): Prisma.Sql {
   return Prisma.sql`
@@ -128,7 +135,8 @@ function matches(filter: MemberFilter): Prisma.Sql {
           ? Prisma.sql`m."tier_id" = ${segment.tierId}::uuid`
           : Prisma.sql`TRUE`;
   // E-mail addresses are stored in lower case (check constraint on users).
-  return Prisma.sql`(${bySegment}) AND strpos(u."email", ${search}) > 0`;
+  // An empty search finds everyone, deleted accounts included.
+  return Prisma.sql`(${bySegment}) AND strpos(COALESCE(${ADDRESS}, ''), ${search}) > 0`;
 }
 
 function toMember(row: Row): Member {
@@ -162,7 +170,7 @@ export function createMembers(client: PrismaClient): Members {
           : Prisma.sql`(m."since", m."user_id") < (${page.after.since}::timestamptz, ${page.after.userId}::uuid)`;
       const rows = await client.$queryRaw<Row[]>`
         ${membersOf(page.creatorId, page.now)}
-        SELECT m."user_id", u."email", m."tier_id", m."since", m."active", m."ended_at",
+        SELECT m."user_id", ${ADDRESS} AS "email", m."tier_id", m."since", m."active", m."ended_at",
                n."text" AS "note"
         ${withPeople(page.creatorId)}
          WHERE ${matches(page)} AND ${after}
@@ -187,7 +195,7 @@ export function createMembers(client: PrismaClient): Members {
       if (!isUuid(userId)) return null;
       const rows = await client.$queryRaw<Row[]>`
         ${membersOf(creatorId, now)}
-        SELECT m."user_id", u."email", m."tier_id", m."since", m."active", m."ended_at",
+        SELECT m."user_id", ${ADDRESS} AS "email", m."tier_id", m."since", m."active", m."ended_at",
                n."text" AS "note"
         ${withPeople(creatorId)}
          WHERE m."user_id" = ${userId}::uuid`;

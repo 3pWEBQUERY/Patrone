@@ -262,6 +262,17 @@ function AccountCards({
                 </span>
               ),
             ],
+            ...(account.deletedAt === null
+              ? []
+              : [
+                  [
+                    t('support.deletion'),
+                    <span key="deleted" className={own.inline}>
+                      {t('support.deletedOn', { date: when(account.deletedAt) })}
+                      <Badge tone="off">{t('support.deleted')}</Badge>
+                    </span>,
+                  ] as const,
+                ]),
           ]}
         />
         {isOwn && <p className={`${own.quiet} ${own.after}`}>{t('support.own')}</p>}

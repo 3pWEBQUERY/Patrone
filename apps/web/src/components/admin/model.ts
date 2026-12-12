@@ -150,6 +150,8 @@ export interface AccountView {
   readonly createdAt: string;
   readonly platformRole: PlatformRole | null;
   readonly lockedAt: string | null;
+  /** Deleted on the person's request (F-15); the address is a placeholder. */
+  readonly deletedAt: string | null;
   readonly factors: { readonly passkeys: number; readonly totp: boolean };
   readonly providers: readonly ('apple' | 'google')[];
   readonly creators: readonly {

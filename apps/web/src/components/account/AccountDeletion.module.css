@@ -1,0 +1,63 @@
+/* «Konto löschen» (F-06: no template): the card and dialog of «Daten». */
+.cards {
+  margin-top: 20px;
+}
+
+.blocked {
+  display: grid;
+  gap: 6px;
+}
+
+.blockedTitle {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.reasons,
+.facts {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 20px;
+  list-style: disc outside;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.reasons li::marker,
+.facts li::marker {
+  color: var(--muted);
+}
+
+.reasons {
+  color: var(--muted);
+}
+
+.facts {
+  margin-top: 4px;
+}
+
+.form {
+  margin-top: 20px;
+}
+
+.notice,
+.problem {
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.45;
+}
+
+.notice {
+  color: var(--ink);
+}
+
+.problem {
+  color: var(--bad);
+}
+
+/* Stays in the page, so that what it says later is read out. */
+.notice:empty {
+  margin: 0;
+}

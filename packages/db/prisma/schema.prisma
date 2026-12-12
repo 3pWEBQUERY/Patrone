@@ -43,6 +43,11 @@ model User {
   /// pages of a locked owner are gone for everyone. Changed only together
   /// with a row in moderation_actions.
   lockedAt                  DateTime?     @map("locked_at") @db.Timestamptz(3)
+  /// The person deleted the account (F-15): the address is the placeholder
+  /// `<id>@deleted.invalid` and nothing else names them (check constraint).
+  /// The row stays for the ledger and the records; set once, never cleared
+  /// (trigger).
+  anonymizedAt              DateTime?     @map("anonymized_at") @db.Timestamptz(3)
   createdAt                 DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -711,7 +716,8 @@ model GuardianConsent {
   requestedAt   DateTime              @default(now()) @map("requested_at") @db.Timestamptz(3)
   givenAt       DateTime?             @map("given_at") @db.Timestamptz(3)
   revokedAt     DateTime?             @map("revoked_at") @db.Timestamptz(3)
-  /// When the creator named another person; the link stops working.
+  /// When the creator named another person or deleted the account (F-15);
+  /// the link stops working.
   replacedAt    DateTime?             @map("replaced_at") @db.Timestamptz(3)
   createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)

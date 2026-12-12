@@ -453,3 +453,13 @@ export {
   type ExportStatus,
   type PositionProblem,
 } from './library/library';
+export {
+  confirmsDeletion,
+  DELETED_PAGE_NAME,
+  DELETION_BLOCKERS,
+  deletedEmail,
+  deletionBlockers,
+  isDeletedEmail,
+  type DeletionBlocker,
+  type DeletionFacts,
+} from './library/deletion';

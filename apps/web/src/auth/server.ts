@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { loadPlatformConfig } from '@aera/config';
+import type { DeletionView } from '../components/account/deletion';
 import type { ExportsView, LibraryView } from '../components/library/model';
 import type { NotificationChoicesView } from '../components/notifications/model';
 import type { OnboardingState } from '../components/onboarding/model';
@@ -62,6 +63,11 @@ export function getLibrary(): Promise<LibraryView> {
 /** The exports of the signed-in person's data (GET /v1/me/exports). */
 export function getExports(): Promise<ExportsView> {
   return fromApi<ExportsView>('/v1/me/exports');
+}
+
+/** What deleting the signed-in account does and what stops it (GET /v1/me/deletion). */
+export function getDeletion(): Promise<DeletionView> {
+  return fromApi<DeletionView>('/v1/me/deletion');
 }
 
 /** Where the onboarding of the signed-in person stands (GET /v1/onboarding). */

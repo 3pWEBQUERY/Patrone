@@ -150,6 +150,13 @@ export {
 } from './exports.js';
 export { createPrivacy, type PersonalData, type Privacy } from './privacy.js';
 export {
+  createAccountDeletion,
+  type AccountDeletion,
+  type DatabaseBlocker,
+  type DeletionRequest,
+  type DeletionResult,
+} from './deletion.js';
+export {
   candidatePayoutAccount,
   createPayments,
   currentPayoutAccount,

@@ -63,6 +63,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-51 | Wer gilt als neuer Creator (Verzögerung der Überweisung) | nichts (Vorschlag gebaut, einstellbar) | vor 19 | offen |
 | F-52 | Währung der Überweisungen und Konten in anderen Ländern | Prüfung im Stripe-Testmodus (18, 19); sonst nichts | vor 19 | offen |
 | F-53 | Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe | Weg nach einer Ablehnung durch Stripe und Anhalten der Überweisungen bei einer anderen Person (18) | vor 29 | offen |
+| F-54 | Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft, Adresse, Daten Dritter | Löschung eines Kontos mit Auszahlungskonto bei Stripe (15); sonst nichts (Vorschlag gebaut) | vor 29 | offen |
 
 ---
 
@@ -547,6 +548,24 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   5. **Wortlaut:** «Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.»
 - **Bis zur Antwort:** Zu 1: der gemeinsame Weg. Zu 2: Die Support-Ansicht zeigt Stand, Land und Inhaber des Kontos, aber nicht den Namen. Zu 3: Der Punkt der Checkliste gilt wieder als offen; die Überweisungen laufen weiter an das bisherige Konto. Zu 4: keine neuen Konten nach einer Ablehnung, ohne Weg über den Support. Zu 5: der Satz der Vorlage.
 - **Blockiert:** der Weg nach einer Ablehnung (4) und das Anhalten der Überweisungen bei einer anderen Person (3). Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-54 Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft, Adresse, Daten Dritter
+- **Frage:** Was geschieht bei der Kontolöschung (F-15) mit dem Auszahlungskonto bei Stripe, einer laufenden bezahlten Mitgliedschaft, der Adresse der Seite und den Daten anderer Personen?
+- **Hintergrund:**
+  - F-15 regelt Name, E-Mail, Profil, Kontobuch und Inhalte. Vier Fälle regelt es nicht.
+  - **Auszahlungskonto:** Wer Auszahlungen eingerichtet hat, hat ein Konto bei Stripe, unter 18 auf die erziehungsberechtigte Person. Darauf kann noch Geld unterwegs sein: fällige Überweisungen oder Guthaben, das Stripe noch an die Bank zahlt. Schliesst Aera das Konto zu früh, kommt das Geld nicht an.
+  - **Laufende Mitgliedschaft als Fan:** Bezahlte Mitgliedschaften gibt es ab Abschnitt 19. Ob die Löschung sie sofort kündigt und ob für den angefangenen Monat etwas zurückkommt, sagt die PRD nicht.
+  - **Adresse der Seite:** Die Adresse (`aera…/anna-muster`) enthält oft den Namen. Gibt Aera sie frei, kann jemand anderes sie nehmen und sich als die Person ausgeben.
+  - **Daten Dritter:** Die Zustimmung der erziehungsberechtigten Person enthält deren Namen und E-Mail. Sie belegt, warum eine Seite unter 18 online war und an wen ausbezahlt wurde. Notizen des Teams über ein Mitglied (F-50) sind Daten über die gelöschte Person.
+- **Vorschlag:**
+  1. **Auszahlungskonto:** Gelöscht werden kann, sobald alles ausbezahlt ist (keine fällige Überweisung, kein Guthaben bei Stripe). Aera schliesst dann das Konto bei Stripe. Bis dahin sagt die Seite, warum es noch nicht geht.
+  2. **Laufende Mitgliedschaft:** Die Löschung kündigt sie sofort; für den angefangenen Zeitraum gibt es nichts zurück. Die Seite sagt das vor der Bestätigung.
+  3. **Adresse:** Sie bleibt gesperrt und führt ins Leere; niemand kann sie neu wählen.
+  4. **Zustimmung:** Sie bleibt mit dem Kontobuch für die Aufbewahrungsfrist erhalten. Ein offener Link zur Zustimmung hört sofort auf zu gelten.
+  5. **Notizen des Teams** über die Person werden mit dem Konto gelöscht.
+- **Bis zur Antwort:** Zu 1: Hat jemand ein Auszahlungskonto bei Stripe, lehnt der Server die Löschung ab und die Seite nennt den Grund. Zu 2: Läuft eine bezahlte Mitgliedschaft, lehnt der Server die Löschung ab (kommt erst mit Abschnitt 19 vor). Zu 3 bis 5: wie vorgeschlagen gebaut.
+- **Blockiert:** die Löschung eines Kontos mit Auszahlungskonto bei Stripe (1). Gebraucht vor Abschnitt 29 (Start).
 - **Antwort:** offen
 
 ## Zugänge und Dienste

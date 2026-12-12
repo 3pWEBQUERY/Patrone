@@ -1139,7 +1139,7 @@ function MemberRow({ member, onOpen }: { member: MemberView; onOpen: () => void 
     <tr>
       <td>
         <button type="button" className={styles.link} data-member={member.userId} onClick={onOpen}>
-          {member.email}
+          {member.email ?? t('deletedAccount')}
         </button>
       </td>
       <td>{member.tier.name ?? t('tierGone')}</td>
@@ -1152,7 +1152,7 @@ function MemberRow({ member, onOpen }: { member: MemberView; onOpen: () => void 
         )}
       </td>
       <td className={styles.hideS}>
-        {member.note === null ? (
+        {member.email === null ? null : member.note === null ? (
           <TextButton
             className={styles.noteButton}
             aria-label={t('writeNoteFor', { email: member.email })}
@@ -1196,6 +1196,8 @@ function MemberDialog({
   // Template: «7. Dezember», with the year where it is not this one.
   const date = useDay();
 
+  const deleted = member.email === null;
+
   // Template: the note takes the focus.
   useEffect(() => {
     document.getElementById(noteId)?.focus({ preventScroll: true });
@@ -1236,12 +1238,14 @@ function MemberDialog({
         // The toast would sit behind the dialog; it shows once it has closed.
         if (told.current !== null) toast.show(told.current);
       }}
-      title={member.email}
+      title={member.email ?? t('deletedAccount')}
       closeLabel={common('close')}
       actions={
-        <Button type="submit" form={formId} loading={saving}>
-          {t('saveNote')}
-        </Button>
+        deleted ? undefined : (
+          <Button type="submit" form={formId} loading={saving}>
+            {t('saveNote')}
+          </Button>
+        )
       }
     >
       <ul className={styles.facts}>
@@ -1271,25 +1275,29 @@ function MemberDialog({
           </span>
         </li>
       </ul>
-      <form id={formId} onSubmit={submit} noValidate>
-        <TextAreaField
-          id={noteId}
-          label={t('note')}
-          hint={t('noteHint')}
-          error={tooLong ? t('noteTooLong', { max: MEMBER_NOTE_MAX_LENGTH }) : undefined}
-          value={note}
-          rows={5}
-          onChange={(event) => {
-            setNote(event.target.value);
-            if (tooLong) setTooLong(memberNoteTooLong(normalizeMemberNote(event.target.value)));
-          }}
-        />
-        {problem !== null && (
-          <p className={styles.problem} role="alert">
-            {problem}
-          </p>
-        )}
-      </form>
+      {deleted ? (
+        <p className={styles.gone}>{t('deletedText')}</p>
+      ) : (
+        <form id={formId} onSubmit={submit} noValidate>
+          <TextAreaField
+            id={noteId}
+            label={t('note')}
+            hint={t('noteHint')}
+            error={tooLong ? t('noteTooLong', { max: MEMBER_NOTE_MAX_LENGTH }) : undefined}
+            value={note}
+            rows={5}
+            onChange={(event) => {
+              setNote(event.target.value);
+              if (tooLong) setTooLong(memberNoteTooLong(normalizeMemberNote(event.target.value)));
+            }}
+          />
+          {problem !== null && (
+            <p className={styles.problem} role="alert">
+              {problem}
+            </p>
+          )}
+        </form>
+      )}
     </Dialog>
   );
 }

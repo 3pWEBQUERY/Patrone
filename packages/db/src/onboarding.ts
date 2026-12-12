@@ -1,6 +1,6 @@
 import type { CalendarDate } from '@aera/domain';
 import { formatCalendarDate, parseCalendarDate } from '@aera/domain';
-import type { PrismaClient } from './generated/prisma/client.js';
+import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { writeAudit } from './audit.js';
 import { isUniqueViolation, translateDbError } from './errors.js';
 import { lockPage, unpublishPage } from './pages.js';
@@ -228,6 +228,39 @@ function median(values: number[]): number | null {
   // An even count has a value below the middle; the fallback only satisfies the type.
   const lower = sorted[middle - 1] ?? upper;
   return Math.round((lower + upper) / 2);
+}
+
+/**
+ * The creators a person owns, read inside the transaction of an account
+ * deletion (F-15), so that a creator opened meanwhile is not missed.
+ */
+export async function ownedCreatorIds(
+  tx: Prisma.TransactionClient,
+  userId: string,
+): Promise<string[]> {
+  const rows = await tx.creatorMember.findMany({
+    where: { userId, role: 'owner' },
+    select: { creatorId: true },
+    orderBy: { creatorId: 'asc' },
+  });
+  return rows.map((row) => row.creatorId);
+}
+
+/**
+ * Stops the open consent links of a person who deletes the account (F-15,
+ * F-54 point 4): the request is replaced by nothing, so its link no longer
+ * works. Given and revoked consents stay as they are, as records.
+ */
+export async function stopConsentRequests(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  at: Date,
+): Promise<number> {
+  const { count } = await tx.guardianConsent.updateMany({
+    where: { userId, status: 'requested', replacedAt: null },
+    data: { replacedAt: at },
+  });
+  return count;
 }
 
 export function createOnboarding(client: PrismaClient): Onboarding {

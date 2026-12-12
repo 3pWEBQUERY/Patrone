@@ -16,7 +16,7 @@ export interface MailAddress {
 }
 
 export interface MailDirectory {
-  /** Addresses and languages of these people; unknown ids are left out. */
+  /** Addresses and languages of these people; unknown ids and deleted accounts are left out. */
   addressesOf(userIds: readonly string[]): Promise<MailAddress[]>;
 }
 
@@ -26,7 +26,8 @@ export function createMailDirectory(client: PrismaClient): MailDirectory {
       const ids = [...new Set(userIds.filter(isUuid))];
       if (ids.length === 0) return [];
       const users = await client.user.findMany({
-        where: { id: { in: ids } },
+        // A deleted account receives nothing (F-15).
+        where: { id: { in: ids }, anonymizedAt: null },
         select: { id: true, email: true, locale: true },
       });
       return users.map((user) => ({ userId: user.id, email: user.email, locale: user.locale }));

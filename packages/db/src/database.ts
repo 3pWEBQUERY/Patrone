@@ -14,6 +14,7 @@ import { createModeration, type Moderation } from './moderation.js';
 import { createPlayback, type Playback } from './playback.js';
 import { createDataExports, type DataExports } from './exports.js';
 import { createPrivacy, type Privacy } from './privacy.js';
+import { createAccountDeletion, type AccountDeletion } from './deletion.js';
 import { createPayments, type Payments } from './payments.js';
 
 /**
@@ -75,6 +76,8 @@ export interface Database {
   readonly exports: DataExports;
   /** What is stored about a person, for their export (F-7, F-50). */
   readonly privacy: Privacy;
+  /** Deleting an account (F-7, F-15, F-54). */
+  readonly deletion: AccountDeletion;
   /** Provider events, due transfers and the reconciliation (section 18). */
   readonly payments: Payments;
   /**
@@ -120,6 +123,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     playback: createPlayback(client),
     exports: createDataExports(client),
     privacy: createPrivacy(client, accounts, onboarding),
+    deletion: createAccountDeletion(client),
     payments: createPayments(client),
     audit: (entry) => writeAudit(client, entry),
 

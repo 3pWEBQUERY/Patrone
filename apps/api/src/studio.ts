@@ -120,8 +120,11 @@ export async function studioOf(
 
 export const memberView = z.object({
   userId: z.string(),
-  /** Fans have no name yet (F-46); the e-mail address names them. */
-  email: z.string(),
+  /**
+   * Fans have no name yet (F-46); the e-mail address names them. Null for
+   * an account that was deleted (F-15): the views say «Gelöschtes Konto».
+   */
+  email: z.string().nullable(),
   /** The tier held now, or the one that ended last; no name once it is gone for good. */
   tier: z.object({ id: z.string(), name: z.string().nullable() }),
   since: z.date(),
@@ -197,7 +200,7 @@ export function membersCsv(locale: Locale, members: readonly MemberView[]): stri
   return toCsv([
     [texts.columnEmail, texts.columnTier, texts.columnSince, texts.columnStatus, texts.columnNote],
     ...members.map((member) => [
-      member.email,
+      member.email ?? texts.deletedAccount,
       member.tier.name ?? texts.tierGone,
       isoDay(member.since),
       member.status === 'active' ? texts.statusActive : texts.statusEnded,

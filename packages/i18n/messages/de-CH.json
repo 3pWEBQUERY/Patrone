@@ -900,6 +900,8 @@
       "noneNoTier": "Lege zuerst eine Stufe an. Danach können Fans Mitglied werden.",
       "more": "Mehr laden",
       "tierGone": "Gelöschte Stufe",
+      "deletedAccount": "Gelöschtes Konto",
+      "deletedText": "Dieses Konto wurde gelöscht. Was dein Team über die Person notiert hatte, ist mit dem Konto gelöscht worden.",
       "tier": "Stufe",
       "since": "Mitglied seit",
       "status": "Status",
@@ -921,7 +923,8 @@
       "columnNote": "Notiz",
       "statusActive": "Aktiv",
       "statusEnded": "Gekündigt",
-      "tierGone": "Gelöschte Stufe"
+      "tierGone": "Gelöschte Stufe",
+      "deletedAccount": "Gelöschtes Konto"
     },
     "nav": {
       "label": "Studio",
@@ -1493,6 +1496,39 @@
       "download": "Herunterladen",
       "downloadLabel": "Export vom {date} herunterladen",
       "studio": "Hast du eine Seite? Ihre Beiträge und Mitglieder lädst du im Studio unter «Einstellungen» herunter."
+    },
+    "deletion": {
+      "cardTitle": "Konto löschen",
+      "cardSub": "Löscht dein Konto mit allem, was nur dir gehört. Das lässt sich nicht rückgängig machen.",
+      "blockedTitle": "Das geht noch nicht:",
+      "blockers": {
+        "paid_members": "Auf deiner Seite laufen bezahlte Mitgliedschaften. Löschen geht, sobald keine mehr läuft.",
+        "payout_account": "Für deine Seite gibt es ein Auszahlungskonto bei Stripe. Es muss zuerst geschlossen werden, damit kein Geld verloren geht.",
+        "paid_membership": "Du hast eine laufende bezahlte Mitgliedschaft. Löschen geht, sobald sie beendet ist.",
+        "export_running": "Dein Datenexport wird gerade erstellt. Löschen geht, sobald er fertig ist."
+      },
+      "open": "Konto löschen",
+      "dialogTitle": "Konto endgültig löschen?",
+      "dialogLede": "Das lässt sich nicht rückgängig machen.",
+      "factSignIn": "Deine E-Mail-Adresse, deine Anmeldung, Passkeys und Einstellungen werden sofort gelöscht.",
+      "factHoldings": "Deine Mitgliedschaften und Käufe enden. Diese Inhalte kannst du danach nicht mehr ansehen.",
+      "factPage": "Deine Seite «{name}» ({host}) geht offline. Beiträge, Stufen, Produkte und Dateien werden nach {days, plural, one {einem Tag} other {# Tagen}} endgültig entfernt. Die Adresse kann niemand neu wählen.",
+      "factPageUnnamed": "Deine Seite {host} geht offline. Beiträge, Stufen, Produkte und Dateien werden nach {days, plural, one {einem Tag} other {# Tagen}} endgültig entfernt. Die Adresse kann niemand neu wählen.",
+      "factLedger": "Zahlungen und Belege bleiben ohne deinen Namen erhalten, so lange das Gesetz es verlangt.",
+      "factExport": "Willst du eine Kopie? Lade zuerst oben deinen Datenexport herunter.",
+      "confirmLabel": "Gib zur Bestätigung deine E-Mail-Adresse ein",
+      "confirmHint": "Deine Adresse: {email}",
+      "mismatch": "Die Adresse stimmt nicht mit deinem Konto überein.",
+      "confirm": "Konto endgültig löschen",
+      "blockedNow": "Inzwischen hält etwas die Löschung auf. Die Gründe stehen jetzt auf der Seite.",
+      "gone": "Deine Anmeldung gilt nicht mehr. Melde dich neu an und versuche es nochmals."
+    },
+    "deleted": {
+      "pageTitle": "Konto gelöscht",
+      "title": "Dein Konto",
+      "titleSecond": "ist gelöscht.",
+      "lede": "Deine E-Mail-Adresse, deine Anmeldung und deine Einstellungen sind gelöscht. Inhalte deiner Seite werden aus dem Papierkorb endgültig entfernt.",
+      "again": "Mit derselben Adresse kannst du jederzeit ein neues, leeres Konto eröffnen."
     }
   },
   "admin": {
@@ -1634,6 +1670,9 @@
       "lockState": "Sperre",
       "notLocked": "Nicht gesperrt",
       "lockedSince": "Gesperrt seit {date}",
+      "deletion": "Löschung",
+      "deletedOn": "Auf eigenen Wunsch gelöscht am {date}",
+      "deleted": "Gelöscht",
       "pages": "Seiten",
       "noPages": "Keine Seiten.",
       "draft": "Entwurf",

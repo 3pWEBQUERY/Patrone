@@ -31,7 +31,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | erledigt; Spalten Name und Herkunft der Mitglieder blockiert (F-46, F-48) |
 | 13 | Startseite und Entdeckungs-Feed | – | blockiert (F-01, F-28, F-29) |
 | 14 | Admin und Moderation | **13** | erledigt; Meldegründe, Erklärung, Widerspruch und Rückmeldung offen (F-49), automatische Upload-Prüfung blockiert (F-20) |
-| 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | erledigt bis auf die Kontolöschung (F-15, freigegeben) |
+| 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | erledigt (Löschung mit Auszahlungskonto wartet auf F-54) |
 | 16 | Video mit adaptivem Streaming | – | blockiert (F-22) |
 | 17 | Eigene Domain mit TLS | **12** | blockiert (F-23) |
 | | **HALT B** | | |
@@ -588,20 +588,31 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Die Löschung lässt das Kontobuch unverändert.
   - axe; Fotos.
 - **Hängt ab von:** 9; F-15.
-- **Stand:** erledigt bis auf die Kontolöschung (F-15) am 11.12.2026, Bericht `docs/berichte/15-fan-bereich.md`.
+- **Stand:** erledigt am 11.12.2026 (Bibliothek, Export; Bericht `docs/berichte/15-fan-bereich.md`) und am 12.12.2026 (Kontolöschung; Bericht `docs/berichte/15-kontoloeschung.md`).
   - **Gebaut:**
     - Bibliothek `/bibliothek` je Creator aus der einen Zugriffsprüfung: Mitgliedschaft mit Stufe, einzeln gekaufte Beiträge und Produkte, mit Links. Beendetes, Gesperrtes und Seiten, die man nicht findet, erscheinen nicht.
     - Fortsetzen: Audio und Video in Beiträgen merken sich die Stelle (alle 10 Sekunden und beim Anhalten); fertig ab den letzten 5 % oder 10 Sekunden. «Weiterhören» zeigt die letzten 10 nicht fertigen.
     - Datenexport `/konto/daten`: ZIP mit einer JSON-Datei je Bereich und Erklärung, geschrieben vom Worker, E-Mail wenn bereit, 7 Tage zum Herunterladen, danach gelöscht (Cron `data-exports`); höchstens einer gleichzeitig.
     - Navigation des Fan-Bereichs über Bibliothek, Benachrichtigungen, Sicherheit und Daten; «Deine Bibliothek» in der Fusszeile jeder Creator-Seite; «Bibliothek» und «Deine Daten» im Studio unter «Einstellungen › Konto». Damit ist der Punkt aus Abschnitt 10 erledigt.
+    - Kontolöschung nach F-15 auf `/konto/daten`, bestätigt mit der eigenen E-Mail-Adresse:
+      - Die Adresse wird zum Platzhalter; die Anmeldung geht, Rechte enden.
+      - Eigene Daten und Notizen eines Teams über die Person gehen.
+      - Eigene Seiten gehen offline, ihr Inhalt für 30 Tage in den Papierkorb.
+      - Das Kontobuch bleibt unverändert.
+      - Danach `/konto/geloescht`. Studio und Support-Ansicht zeigen «Gelöschtes Konto».
   - **Neu dazugekommen:**
     - Tabellen `playback_positions` und `data_exports`, eindeutiger Index auf `post_media`; Module `db.playback`, `db.exports`, `db.privacy`; `@aera/access` hat `holdingsOf` und `entitlementsOf`.
     - Einstellung `DATA_EXPORT_KEEP_DAYS`; Speicherschlüssel `exports/<Person>/<Export>.zip`; E-Mail `data_export_ready`.
     - Ein Link auf einen Beitrag (`#beitrag-<id>`) lädt in der Fan-Ansicht weitere Seiten nach, bis der Beitrag da ist (höchstens 20 Runden).
+    - Spalte `users.anonymized_at` mit Checks und Trigger (eine Löschung ist endgültig); Modul `db.deletion`; Routen `GET` und `POST /v1/me/deletion`.
   - **Anders als geplant:**
-    - Die Kontolöschung ist nicht gebaut; sie wartet auf F-15. Damit fehlt auch der Test «Die Löschung lässt das Kontobuch unverändert».
+    - Die Kontolöschung kam erst nach der Antwort auf F-15 dazu (12.12.2026), mit eigenem Bericht.
+    - Bis F-54 beantwortet ist, lehnt der Server die Löschung ab bei: bezahlten Mitgliedern der eigenen Seite, eigener bezahlter Mitgliedschaft, Auszahlungskonto bei Stripe, laufendem Export.
     - Der Weg nach der Anmeldung in die Bibliothek (F-50, Teil 1) ist nicht gebaut; die Anmeldung führt weiter wie bisher.
-  - **Offen daraus:** F-15 (Kontolöschung); F-50 (Weg nach der Anmeldung, vor Abschnitt 19 nötig, und Bestätigung des übrigen Vorschlags).
+  - **Offen daraus:**
+    - F-54: Auszahlungskonto, laufende Mitgliedschaft; gebraucht vor Abschnitt 29.
+    - F-50: Weg nach der Anmeldung, vor Abschnitt 19 nötig, und Bestätigung des übrigen Vorschlags.
+    - In Abschnitt 19 muss die Prüfung auf bezahlte Mitgliedschaften in die Transaktion der Löschung, oder der Checkout muss gelöschte Konten ablehnen.
 
 ### 16. Video mit adaptivem Streaming
 - **PRD:** I-6; M-4 (Ausschnitt).

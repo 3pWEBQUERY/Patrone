@@ -71,7 +71,8 @@ const ENTITLEMENTS: Rule = {
   allowed: {
     'packages/access/src/': 'the one access check (canAccess)',
     'packages/db/src/tenant.ts': 'creates the creator-bound delegates',
-    'packages/db/src/fans.ts': 'lists the creators of a fan for the access check',
+    'packages/db/src/fans.ts':
+      'lists the creators of a fan for the access check; ends what a deleted person holds (F-15)',
     'packages/db/src/members.ts': 'lists the members of a creator for the access check',
   },
 };

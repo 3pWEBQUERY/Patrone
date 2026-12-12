@@ -421,6 +421,13 @@
 .facts b {
   font-weight: 600;
 }
+/* A deleted account (F-15): no note field, only why. */
+.gone {
+  margin-top: 20px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--muted);
+}
 
 .onlyS {
   display: none;

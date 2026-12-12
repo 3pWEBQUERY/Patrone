@@ -313,6 +313,10 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
       }
       const member = await app.access.memberOf(requester, tenant.creatorId, userId);
       if (member === null) throw notFound();
+      // A deleted account (F-15) lost its notes; no new one is written about it.
+      if (member.email === null && text !== '') {
+        throw new ApiError(409, 'member_deleted', 'The account was deleted');
+      }
       if (text === '') {
         await tenant.memberNote.deleteMany({ where: { userId } });
       } else {

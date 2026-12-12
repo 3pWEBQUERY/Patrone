@@ -853,17 +853,18 @@ export function createModeration(client: PrismaClient): Moderation {
     stateOf: (target) => stateOf(client, target),
 
     async noticeOf(target) {
+      // A deleted account (F-15) has only a placeholder that receives nothing.
       const toNotice = (
-        user: { email: string; locale: string } | undefined,
+        user: { email: string; locale: string; anonymizedAt: Date | null } | undefined,
         name: string | null,
       ): LockNotice | null =>
-        user === undefined
+        user === undefined || user.anonymizedAt !== null
           ? null
           : { email: user.email, locale: user.locale === 'en' ? 'en' : 'de-CH', name };
       if (target.type === 'user') {
         const user = await client.user.findUnique({
           where: { id: target.id },
-          select: { email: true, locale: true },
+          select: { email: true, locale: true, anonymizedAt: true },
         });
         return toNotice(user ?? undefined, null);
       }
@@ -877,7 +878,7 @@ export function createModeration(client: PrismaClient): Moderation {
               where: { role: 'owner' },
               orderBy: { createdAt: 'asc' },
               take: 1,
-              select: { user: { select: { email: true, locale: true } } },
+              select: { user: { select: { email: true, locale: true, anonymizedAt: true } } },
             },
           },
         }),

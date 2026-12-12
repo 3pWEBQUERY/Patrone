@@ -23,6 +23,8 @@ export interface AccountUser {
   readonly platformRole: 'admin' | 'moderator' | null;
   /** Locked by the platform moderation (A-4): no sign-in and no session. */
   readonly lockedAt: Date | null;
+  /** Deleted on the person's request (F-15): the address is a placeholder. */
+  readonly anonymizedAt: Date | null;
   readonly createdAt: Date;
 }
 
@@ -249,6 +251,7 @@ const USER_FIELDS = {
   locale: true,
   platformRole: true,
   lockedAt: true,
+  anonymizedAt: true,
   createdAt: true,
 } as const;
 
@@ -258,6 +261,7 @@ interface UserRow {
   locale: string;
   platformRole: 'admin' | 'moderator' | null;
   lockedAt: Date | null;
+  anonymizedAt: Date | null;
   createdAt: Date;
 }
 
@@ -268,6 +272,7 @@ function toUser(row: UserRow): AccountUser {
     locale: row.locale === 'en' ? 'en' : 'de-CH',
     platformRole: row.platformRole,
     lockedAt: row.lockedAt,
+    anonymizedAt: row.anonymizedAt,
     createdAt: row.createdAt,
   };
 }
@@ -322,9 +327,39 @@ async function lockedAsStatus<T>(
   }
 }
 
-/** A locked account cannot sign in (A-4); the transaction is rolled back. */
+/**
+ * A locked account cannot sign in (A-4), and neither can a deleted one
+ * (F-15); the transaction is rolled back.
+ */
 function refuseLocked(user: UserRow): void {
-  if (user.lockedAt !== null) throw new AccountLockedError(user.id);
+  if (user.lockedAt !== null || user.anonymizedAt !== null) throw new AccountLockedError(user.id);
+}
+
+/**
+ * Removes how a person signs in, inside the transaction of an account
+ * deletion (F-15): sessions, passkeys, the authenticator app, Apple and
+ * Google, and the sign-in links sent to the address. Returns how many of
+ * each went, for the audit log.
+ */
+export async function forgetSignIn(
+  tx: Prisma.TransactionClient,
+  user: { readonly id: string; readonly email: string },
+): Promise<Record<'sessions' | 'passkeys' | 'totp' | 'oauth' | 'links', number>> {
+  const userId = user.id;
+  const [sessions, passkeys, totp, oauth, links] = [
+    await tx.session.deleteMany({ where: { userId } }),
+    await tx.passkey.deleteMany({ where: { userId } }),
+    await tx.totpFactor.deleteMany({ where: { userId } }),
+    await tx.oAuthIdentity.deleteMany({ where: { userId } }),
+    await tx.signInLink.deleteMany({ where: { email: normalizeEmail(user.email) } }),
+  ];
+  return {
+    sessions: sessions.count,
+    passkeys: passkeys.count,
+    totp: totp.count,
+    oauth: oauth.count,
+    links: links.count,
+  };
 }
 
 const sessionData = (userId: string, method: SignInMethod, session: NewSession, now: Date) => ({
@@ -612,8 +647,9 @@ export function createAccounts(client: PrismaClient): Accounts {
           revokedAt: null,
           expiresAt: { gt: now },
           lastSeenAt: { gt: new Date(now.getTime() - idleTimeoutMs) },
-          // A locked account has no session (A-4), whatever its cookie says.
-          user: { lockedAt: null },
+          // A locked account has no session (A-4), whatever its cookie says;
+          // a deleted one has none left (F-15).
+          user: { lockedAt: null, anonymizedAt: null },
         },
         select: {
           id: true,

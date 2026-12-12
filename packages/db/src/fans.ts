@@ -1,4 +1,4 @@
-import type { PrismaClient } from './generated/prisma/client.js';
+import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { isUuid } from './tenant.js';
 
 /**
@@ -77,4 +77,31 @@ export function createFans(client: PrismaClient): Fans {
       });
     },
   };
+}
+
+/**
+ * Ends what a deleted person still holds (F-15), inside the transaction of
+ * the deletion, so that no list counts them as a member any longer. The
+ * rows stay (trigger): what runs ends now; what has not begun is revoked,
+ * as an end may not lie before its start. Returns how many changed.
+ */
+export async function endEntitlementsOf(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  at: Date,
+): Promise<number> {
+  const running = await tx.entitlement.updateMany({
+    where: {
+      userId,
+      revokedAt: null,
+      startsAt: { lt: at },
+      OR: [{ endsAt: null }, { endsAt: { gt: at } }],
+    },
+    data: { endsAt: at },
+  });
+  const later = await tx.entitlement.updateMany({
+    where: { userId, revokedAt: null, startsAt: { gte: at } },
+    data: { revokedAt: at },
+  });
+  return running.count + later.count;
 }

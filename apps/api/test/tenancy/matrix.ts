@@ -1133,6 +1133,27 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'signed_in',
     probes: (world) => [{ method: 'HEAD', url: `/v1/me/exports/${world.a.exportId}/download` }],
   },
+  'GET /v1/me/deletion': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // What a deletion does to one's own account: never A's pages or address.
+    probes: () => [{ method: 'GET', url: '/v1/me/deletion' }],
+  },
+  'HEAD /v1/me/deletion': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/me/deletion' }],
+  },
+  'POST /v1/me/deletion': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    // Typing A's owner's or A's fan's address deletes no one: only one's
+    // own address counts, and only for one's own account.
+    probes: (world) => [
+      { method: 'POST', url: '/v1/me/deletion', payload: { confirm: world.a.ownerEmail } },
+      { method: 'POST', url: '/v1/me/deletion', payload: { confirm: world.a.fanEmail } },
+    ],
+  },
   'GET /v1/me/notifications': {
     tenancy: 'self',
     auth: 'signed_in',

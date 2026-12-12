@@ -900,6 +900,8 @@
       "noneNoTier": "Add a tier first. Then fans can become members.",
       "more": "Load more",
       "tierGone": "Deleted tier",
+      "deletedAccount": "Deleted account",
+      "deletedText": "This account was deleted. What your team had noted about the person was deleted with it.",
       "tier": "Tier",
       "since": "Member since",
       "status": "Status",
@@ -921,7 +923,8 @@
       "columnNote": "Note",
       "statusActive": "Active",
       "statusEnded": "Cancelled",
-      "tierGone": "Deleted tier"
+      "tierGone": "Deleted tier",
+      "deletedAccount": "Deleted account"
     },
     "nav": {
       "label": "Studio",
@@ -1493,6 +1496,39 @@
       "download": "Download",
       "downloadLabel": "Download the export of {date}",
       "studio": "Have a page? Download its posts and members in the studio under “Settings”."
+    },
+    "deletion": {
+      "cardTitle": "Delete account",
+      "cardSub": "Deletes your account with everything that is only yours. This cannot be undone.",
+      "blockedTitle": "Not possible yet:",
+      "blockers": {
+        "paid_members": "Paid memberships are running on your page. You can delete once none is running.",
+        "payout_account": "Your page has a payout account at Stripe. It has to be closed first so that no money is lost.",
+        "paid_membership": "You have a paid membership that is still running. You can delete once it has ended.",
+        "export_running": "Your data export is being created. You can delete once it is ready."
+      },
+      "open": "Delete account",
+      "dialogTitle": "Delete your account for good?",
+      "dialogLede": "This cannot be undone.",
+      "factSignIn": "Your e-mail address, your sign-in, passkeys and settings are deleted at once.",
+      "factHoldings": "Your memberships and purchases end. You can no longer see this content afterwards.",
+      "factPage": "Your page “{name}” ({host}) goes offline. Posts, tiers, products and files are removed for good after {days, plural, one {one day} other {# days}}. Nobody can choose the address again.",
+      "factPageUnnamed": "Your page {host} goes offline. Posts, tiers, products and files are removed for good after {days, plural, one {one day} other {# days}}. Nobody can choose the address again.",
+      "factLedger": "Payments and receipts are kept without your name for as long as the law requires.",
+      "factExport": "Want a copy? Download your data export above first.",
+      "confirmLabel": "Type your e-mail address to confirm",
+      "confirmHint": "Your address: {email}",
+      "mismatch": "This address does not match your account.",
+      "confirm": "Delete account for good",
+      "blockedNow": "Something now stops the deletion. The reasons are shown on the page.",
+      "gone": "Your sign-in is no longer valid. Sign in again and try once more."
+    },
+    "deleted": {
+      "pageTitle": "Account deleted",
+      "title": "Your account",
+      "titleSecond": "is deleted.",
+      "lede": "Your e-mail address, your sign-in and your settings are deleted. Content of your page is removed from the trash for good.",
+      "again": "You can open a new, empty account with the same address at any time."
     }
   },
   "admin": {
@@ -1634,6 +1670,9 @@
       "lockState": "Lock",
       "notLocked": "Not locked",
       "lockedSince": "Locked since {date}",
+      "deletion": "Deletion",
+      "deletedOn": "Deleted on request on {date}",
+      "deleted": "Deleted",
       "pages": "Pages",
       "noPages": "No pages.",
       "draft": "Draft",

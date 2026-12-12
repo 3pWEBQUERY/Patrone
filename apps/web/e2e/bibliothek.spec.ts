@@ -165,10 +165,12 @@ test.describe('Daten', () => {
     await expect(page.getByText(/liegt es 7 Tage hier zum Herunterladen\.$/)).toBeVisible();
     await expectNoBlockingFindings(page);
 
-    const ask = page.getByRole('button', { name: 'Export anfordern' });
+    // «Konto löschen» below has a status line of its own.
+    const card = page.getByRole('region', { name: 'Datenexport' });
+    const ask = card.getByRole('button', { name: 'Export anfordern' });
     await hydrated(ask);
     await ask.click();
-    await expect(page.getByRole('main').getByRole('status')).toHaveText(
+    await expect(card.getByRole('status')).toHaveText(
       'Export angefordert. Du bekommst eine E-Mail, sobald er bereit ist.',
     );
     // The worker writes it; the list asks again until it is ready.
@@ -178,7 +180,7 @@ test.describe('Daten', () => {
     await expect(row.getByText(/^Herunterladen bis .+ · \d+ KB$/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Export anfordern' })).toBeEnabled();
     // "Once it is ready" no longer holds.
-    await expect(page.getByRole('main').getByRole('status')).toHaveText('');
+    await expect(card.getByRole('status')).toHaveText('');
     await expectNoBlockingFindings(page);
 
     const mail = await mailText(email, 'Deine Daten sind bereit');

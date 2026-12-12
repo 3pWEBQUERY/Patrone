@@ -190,6 +190,8 @@ const accountView = z.object({
   createdAt: z.date(),
   platformRole: z.enum(['admin', 'moderator']).nullable(),
   lockedAt: z.date().nullable(),
+  /** When the person deleted the account (F-15); the address is then a placeholder. */
+  deletedAt: z.date().nullable(),
   factors: z.object({ passkeys: z.number().int(), totp: z.boolean() }),
   providers: z.array(z.enum(['apple', 'google'])),
   creators: z.array(
@@ -774,6 +776,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
         createdAt: user.createdAt,
         platformRole: user.platformRole,
         lockedAt: user.lockedAt,
+        deletedAt: user.anonymizedAt,
         factors,
         providers,
         creators,

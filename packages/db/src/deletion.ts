@@ -1,0 +1,227 @@
+import { DELETED_PAGE_NAME, deletedEmail } from '@aera/domain';
+import type { Prisma, PrismaClient } from './generated/prisma/client.js';
+import { forgetSignIn } from './accounts.js';
+import { writeAudit } from './audit.js';
+import { endEntitlementsOf } from './fans.js';
+import { ownedCreatorIds, stopConsentRequests } from './onboarding.js';
+import { lockPage, unpublishPage } from './pages.js';
+import { isUuid } from './tenant.js';
+
+/**
+ * Deleting an account (PRD F-7, section 12 «Datenschutz»; F-15, F-54).
+ *
+ * In one transaction:
+ * - the address becomes the placeholder `<id>@deleted.invalid`; birth date,
+ *   measurement consent and staff role go (check constraint on users);
+ * - sessions, passkeys, the authenticator app, Apple and Google and the
+ *   sign-in links go (accounts.ts);
+ * - what the person still holds ends (fans.ts); the rows stay;
+ * - their settings, saved spots and the notes of a team about them go;
+ *   a finished export expires at once (the cron job removes the file);
+ * - open consent links stop (onboarding.ts); given consents stay;
+ * - each page they own goes offline, its name, texts and pictures go, and
+ *   its posts, tiers, products, collections and files go to the trash,
+ *   from where the cron job removes them after the retention period.
+ *
+ * What stays, with the pseudonymous id: the ledger, entitlements, the
+ * creator row with its address (F-54 point 3), reports, the records of the
+ * moderation and the audit log. Nothing here writes to the ledger.
+ *
+ * A payout account at Stripe or an export still being written stops the
+ * deletion (F-54); both are checked again inside the transaction. Running
+ * paid memberships are a matter of the access check, which the caller asks
+ * first (F-13).
+ */
+
+export type DatabaseBlocker = 'payout_account' | 'export_running';
+
+export interface DeletionRequest {
+  readonly userId: string;
+  readonly at: Date;
+  readonly requestId?: string;
+}
+
+export type DeletionResult =
+  | { readonly status: 'deleted'; readonly creatorIds: readonly string[] }
+  /** No such account, or it is deleted already. */
+  | { readonly status: 'not_found' }
+  | { readonly status: 'refused'; readonly blockers: readonly DatabaseBlocker[] };
+
+export interface AccountDeletion {
+  /** What the database knows that stops a deletion; null for no such account. */
+  blockersOf(userId: string): Promise<DatabaseBlocker[] | null>;
+  deleteAccount(request: DeletionRequest): Promise<DeletionResult>;
+}
+
+/** Everything a deletion touched, for the audit log. */
+interface Removed {
+  readonly signIn: Record<string, number>;
+  readonly entitlementsEnded: number;
+  readonly consentLinksStopped: number;
+  readonly notes: number;
+  readonly settings: number;
+  readonly spots: number;
+  readonly exportsExpired: number;
+  readonly trashed: Record<'posts' | 'tiers' | 'products' | 'collections' | 'media', number>;
+}
+
+async function blockersIn(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  creatorIds: readonly string[],
+): Promise<DatabaseBlocker[]> {
+  const [payoutAccounts, pendingExports] = await Promise.all([
+    creatorIds.length === 0
+      ? Promise.resolve(0)
+      : tx.payoutAccount.count({ where: { creatorId: { in: [...creatorIds] } } }),
+    tx.dataExport.count({ where: { userId, status: { in: ['queued', 'running'] } } }),
+  ]);
+  const blockers: DatabaseBlocker[] = [];
+  if (payoutAccounts > 0) blockers.push('payout_account');
+  if (pendingExports > 0) blockers.push('export_running');
+  return blockers;
+}
+
+/** Takes a deleted person's pages offline and puts their content in the trash. */
+async function clearCreators(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  creatorIds: readonly string[],
+  request: DeletionRequest,
+): Promise<Removed['trashed']> {
+  const { at } = request;
+  if (creatorIds.length === 0) {
+    return { posts: 0, tiers: 0, products: 0, collections: 0, media: 0 };
+  }
+  for (const creatorId of creatorIds) {
+    // Publishing takes the same lock, so a page cannot go live meanwhile.
+    await lockPage(tx, creatorId);
+    await unpublishPage(tx, creatorId, {
+      at,
+      actor: { kind: 'user', userId },
+      reason: 'Konto gelöscht (F-15)',
+      ...(request.requestId === undefined ? {} : { requestId: request.requestId }),
+    });
+    await tx.page.updateMany({
+      where: { creatorId },
+      data: {
+        name: DELETED_PAGE_NAME,
+        tagline: '',
+        about: '',
+        glassText: '',
+        seoTitle: '',
+        seoDescription: '',
+        avatarId: null,
+        coverId: null,
+      },
+    });
+  }
+  const ids = [...creatorIds];
+  const live = { creatorId: { in: ids }, deletedAt: null };
+  const trash = { deletedAt: at };
+  const posts = await tx.post.updateMany({ where: live, data: trash });
+  const collections = await tx.collection.updateMany({ where: live, data: trash });
+  const products = await tx.product.updateMany({ where: live, data: trash });
+  const tiers = await tx.tier.updateMany({ where: live, data: trash });
+  const media = await tx.media.updateMany({ where: live, data: trash });
+  return {
+    posts: posts.count,
+    tiers: tiers.count,
+    products: products.count,
+    collections: collections.count,
+    media: media.count,
+  };
+}
+
+export function createAccountDeletion(client: PrismaClient): AccountDeletion {
+  return {
+    async blockersOf(userId) {
+      if (!isUuid(userId)) return null;
+      return client.$transaction(async (tx) => {
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { anonymizedAt: true },
+        });
+        if (user === null || user.anonymizedAt !== null) return null;
+        return blockersIn(tx, userId, await ownedCreatorIds(tx, userId));
+      });
+    },
+
+    async deleteAccount(request) {
+      const { userId, at } = request;
+      if (!isUuid(userId)) return { status: 'not_found' };
+      return client.$transaction(
+        async (tx): Promise<DeletionResult> => {
+          const user = await tx.user.findUnique({
+            where: { id: userId },
+            select: { email: true, anonymizedAt: true },
+          });
+          if (user === null || user.anonymizedAt !== null) return { status: 'not_found' };
+
+          const creatorIds = await ownedCreatorIds(tx, userId);
+          const blockers = await blockersIn(tx, userId, creatorIds);
+          if (blockers.length > 0) return { status: 'refused', blockers };
+
+          // The first write locks the row: a second deletion of the same
+          // account waits here and then finds it deleted.
+          const { count } = await tx.user.updateMany({
+            where: { id: userId, anonymizedAt: null },
+            data: {
+              email: deletedEmail(userId),
+              birthDate: null,
+              measurementConsentVersion: null,
+              measurementConsentedAt: null,
+              platformRole: null,
+              anonymizedAt: at,
+            },
+          });
+          if (count === 0) return { status: 'not_found' };
+          const signIn = await forgetSignIn(tx, { id: userId, email: user.email });
+          const entitlementsEnded = await endEntitlementsOf(tx, userId, at);
+          const consentLinksStopped = await stopConsentRequests(tx, userId, at);
+          const notes = await tx.memberNote.deleteMany({
+            where: {
+              OR: [
+                { userId },
+                { updatedByUserId: userId },
+                ...(creatorIds.length === 0 ? [] : [{ creatorId: { in: creatorIds } }]),
+              ],
+            },
+          });
+          const settings = await tx.notificationPref.deleteMany({ where: { userId } });
+          const spots = await tx.playbackPosition.deleteMany({ where: { userId } });
+          const exportsExpired = await tx.dataExport.updateMany({
+            where: {
+              userId,
+              status: 'ready',
+              OR: [{ expiresAt: null }, { expiresAt: { gt: at } }],
+            },
+            data: { expiresAt: at },
+          });
+          const trashed = await clearCreators(tx, userId, creatorIds, request);
+
+          const removed: Removed = {
+            signIn,
+            entitlementsEnded,
+            consentLinksStopped,
+            notes: notes.count,
+            settings: settings.count,
+            spots: spots.count,
+            exportsExpired: exportsExpired.count,
+            trashed,
+          };
+          await writeAudit(tx, {
+            actor: { kind: 'user', userId },
+            action: 'account.deleted',
+            target: { type: 'user', id: userId },
+            reason: 'Konto auf Wunsch gelöscht (F-15)',
+            ...(request.requestId === undefined ? {} : { requestId: request.requestId }),
+            metadata: { creators: creatorIds, ...removed },
+          });
+          return { status: 'deleted', creatorIds };
+        },
+        { timeout: 30_000 },
+      );
+    },
+  };
+}

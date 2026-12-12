@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { Display } from '@aera/ui';
 import { getTranslations } from 'next-intl/server';
-import { getExports, requireSession } from '../../../auth/server';
+import { getDeletion, getExports, requireSession } from '../../../auth/server';
+import { AccountDeletion } from '../../../components/account/AccountDeletion';
 import { AccountNav } from '../../../components/account/AccountNav';
 import { AuthShell } from '../../../components/auth/AuthShell';
 import styles from '../../../components/auth/auth.module.css';
@@ -13,18 +14,23 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * The export of the signed-in person's data (PRD F-7, section 12; F-50;
- * F-06: no template, built like «Sicherheit»). Deleting the account waits
- * for F-15.
+ * The export of the signed-in person's data and the deletion of the account
+ * (PRD F-7, section 12; F-15, F-50, F-54; F-06: no template, built like
+ * «Sicherheit»).
  */
 export default async function DataPage() {
   const session = await requireSession();
-  const [exports, t] = await Promise.all([getExports(), getTranslations('fanArea.data')]);
+  const [exports, deletion, t] = await Promise.all([
+    getExports(),
+    getDeletion(),
+    getTranslations('fanArea.data'),
+  ]);
   return (
     <AuthShell surface="desk" nav={<AccountNav current="data" />}>
       <Display second={t('titleSecond')}>{t('title')}</Display>
       <p className={styles.lede}>{t('lede')}</p>
       <DataExports csrfToken={session.csrfToken} initial={exports} />
+      <AccountDeletion csrfToken={session.csrfToken} initial={deletion} />
     </AuthShell>
   );
 }
