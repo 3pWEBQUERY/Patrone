@@ -874,7 +874,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - E2E gegen den lokalen Stripe-Ersatz, erweitert um Abos, Rechnungen und eine eigene Uhr für die Pause: Beitritt mit Karte und mit TWINT, zweites TWINT-Abo bei einem anderen Creator, Pause für einen Monat, Wechsel, Kündigung mit Angebot.
     - Fotos bei 390 und 1440 px, axe, Bericht.
     - Die Prüfung im Stripe-Testmodus mit Test Clocks folgt, sobald F-26 erfüllt ist; bis dahin steht sie als nicht gelaufen im Bericht.
-- **Stand:** in Arbeit (12.12.2026).
+- **Stand:** gebaut am 12.12.2026, Bericht `docs/berichte/20-mitgliedschaften.md`; geprüft gegen einen lokalen Stripe-Ersatz, der Abos, Rechnungen, Zeitpläne und eine eigene Uhr je Kunde kennt (statt Test Clocks). CI: wird nachgetragen. Die Prüfung im Stripe-Testmodus mit Test Clocks fehlt noch (F-26).
   - Gebaut und getestet: die Regeln in `domain` (`payments/memberships.ts`) und der Stripe-Anbieter für Abos (`payments/src/stripe-memberships.ts`), geprüft gegen den nachgebauten Stripe-Server; dazu der Speicher-Anbieter für die Tests der Apps.
   - Teil 1 fertig: Migration `20261212140000_mitgliedschaften` mit acht Tabellen, Prüfungen und Triggern (Plätze AE023, Stufe mit Mitgliedern AE024, Änderungsschutz AE022, Zugang nur für bezahlte Mitglieder) und das Modul `db/src/subscriptions.ts`. Belegnummern teilen sich den Zähler mit den Bestellungen (`receipts.ts`). 36 neue db-Tests, Abdeckung von `subscriptions.ts` 98.9 % der Zeilen und 95.6 % der Zweige.
   - Tests, die bisher einen Mitgliedschafts-Zugang von Hand anlegten (access, API, E2E Konto löschen), legen jetzt eine echte bezahlte Mitgliedschaft an (`payTestMembership`).
@@ -901,7 +901,14 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Belege gibt es angemeldet im Fan-Bereich; ein Gast sieht sie, sobald er sich mit dem Konto anmeldet, das die Zahlung angelegt hat. Ohne Aussteller (`RECEIPT_ISSUER_NAME`) antwortet der Beleg mit `503 receipts_unavailable`, wie bei Käufen.
     - Kündigungsgründe werden nur gezählt (`cancelReasonCounts`) und erst in Abschnitt 23 gezeigt.
   - Tests: 11 neue API-Tests (Studio 2, Belege 3 und 2, Fan-Ansicht 2, Stufe löschen 1, Onboarding 1), 2 db-Fälle, 1 access-Fall; die Testwelt der Mandantenmatrix hat jetzt eine bezahlte Mitgliedschaft von A mit Beleg, die Matrix 7 Routen mehr (221 grün). API 682 Tests grün (Abdeckung 98.5 % Anweisungen, 94.0 % Zweige, 99.3 % Zeilen), db 372, access 64 (99.3 % Anweisungen, 97.4 % Zweige), payments 83, worker 171; Typen, Lint und Format sauber. Ein erster voller Lauf brach ab, weil der Docker-Dienst an seinem Zeitlimit beendet wurde; nach dem Neustart lief alles durch.
-  - Als Nächstes: Teil 4 (Web), dann Teil 5 (Prüfung).
+  - Teil 4 fertig (Web):
+    - 4a: im Studio die Karte «Rabatt bei Kündigung» unter «Angebote» und die neuen Stände unter «Mitglieder».
+    - 4b: Fan-Ansicht mit freien Plätzen, «Ausgebucht», «Du bist Mitglied», «Stufe wechseln» und dem Dialog «Mitglied werden» (Zeitraum, E-Mail für Gäste, TWINT hinterlegt oder eingebetteter Checkout, Rückkehr nach TWINT, Mitgliederbeiträge öffnen sich ohne Neuladen).
+    - 4c: Fan-Bereich `/konto/mitgliedschaften` mit Pause, Wechsel, Kündigung mit Angebot, je mit «Rückgängig», Bestätigung der Bank über Stripe.js und Belegen; fünfter Eintrag in der Navigation «Dein Bereich».
+  - Teil 5 fertig (Prüfung):
+    - Der Stripe-Ersatz der Browser-Tests kennt Abos (`apps/api/test/e2e-stripe-billing.ts`): Kunden, Preise, Abos, Rechnungen, TWINT-Ermächtigungen, Gutscheine, Abo-Pläne mit Pausen und eine Uhr je Kunde; der Ersatz für Stripe.js eine Karte mit 3-D Secure.
+    - Fünf Browser-Tests (`mitgliedschaften.spec.ts`) für Beitritt mit Karte, zweites TWINT-Abo mit der Ermächtigung (Kriterium 3), Pause ohne Belastung (Kriterium 6), Wechsel mit 3-D Secure und Kündigung mit Angebot; Zugriff nach dem Beitritt unter 5 s (Kriterium 2). Fotos bei 390 und 1440 px.
+    - Gefunden und behoben: Die Navigation «Dein Bereich» passte mit fünf Einträgen bei 390 px nicht mehr (von der CI zu Teil 4c gefunden; sie bricht jetzt um), der Kopf einer Mitgliedschaft war auf dem Handy gequetscht, und vier API-Dateien lagen bei den Zweigen unter 90 % (vier neue Tests).
 
 ### 21. Zahlungsrettung
 - **PRD:** B-1.
