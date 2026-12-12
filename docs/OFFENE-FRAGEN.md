@@ -595,6 +595,12 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **So habe ich es verstanden:** Der Versand über einen echten Dienst wird jetzt gebaut. Weil in deiner Umgebung «Aera» ein Schlüssel für Resend liegt («Resend API Key (Einrichtung)»), baue ich Resend als ersten Dienst, hinter der bestehenden Schnittstelle des Pakets `email`. Lokal und in den Tests bleibt Mailpit.
   - **Bitte bestätigen:** ob Resend der gewünschte Dienst ist, und ob er die Anforderung aus dem Vorschlag erfüllt (Versandregion in der EU, Vertrag zur Auftragsbearbeitung). Falls «F-18» ein Schreibfehler für F-15 war, sag es mir; dann bleibt der Versand bei Mailpit.
   - **Offen bleibt:** die Absenderdomain (F-23). Ohne geprüfte eigene Domain verschickt Resend nichts an fremde Adressen.
+  - **Gebaut (12.12.2026, Bericht `docs/berichte/f-18-email-resend.md`):**
+    - Der Worker verschickt wahlweise über SMTP (lokal Mailpit) oder über die HTTP-Schnittstelle von Resend. Die Wahl trifft `MAIL_TRANSPORT=smtp|resend`; Standard ist `smtp`.
+    - Jeder Auftrag schickt einen festen Idempotenzschlüssel mit. Wiederholt der Worker einen Auftrag, verschickt Resend die E-Mail nicht ein zweites Mal.
+    - Lehnt Resend eine E-Mail ab (zum Beispiel ungültiger Absender oder Schlüssel), versucht es der Worker nicht weiter. Bei Überlast, Zeitüberschreitung oder Serverfehlern versucht er es später erneut.
+    - Geprüft ist das nur gegen einen lokalen Nachbau von Resend. Diese Umgebung erreicht `api.resend.com` nicht, und der Schlüssel liegt in der Umgebung «Aera».
+  - **Für die EU-Region:** Die Absenderdomain wird bei Resend in der Region `eu-west-1` (Irland) angelegt. Für den Code ändert sich dadurch nichts.
 
 ### F-19 Bot-Schutz
 - **Frage:** Welcher Bot-Schutz kommt bei Registrierung und Checkout zum Einsatz?

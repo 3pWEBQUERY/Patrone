@@ -12,12 +12,38 @@ export interface MailerOptions {
   readonly requireTls: boolean;
 }
 
+export interface SendOptions {
+  /**
+   * The same key for every attempt of one e-mail: a service that knows it
+   * (Resend) sends the e-mail once, however often a lost answer makes the
+   * worker try again. SMTP has no such thing and ignores it.
+   */
+  readonly idempotencyKey?: string;
+}
+
 export interface Mailer {
-  send(to: string, email: RenderedEmail): Promise<{ messageId: string }>;
+  send(to: string, email: RenderedEmail, options?: SendOptions): Promise<{ messageId: string }>;
   close(): void;
 }
 
-/** Sends over SMTP: locally to Mailpit, in production to the service of F-18. */
+/**
+ * The service refused this e-mail itself (an invalid address, a sender it
+ * does not accept): sending it again would be refused again. Every other
+ * failure is thrown as a plain Error, for the queue to try again.
+ *
+ * The message names the service's reason, never the recipient or content.
+ */
+export class MailRefusedError extends Error {
+  constructor(
+    readonly reason: string,
+    readonly status: number,
+  ) {
+    super(`e-mail refused: ${reason} (${status})`);
+    this.name = 'MailRefusedError';
+  }
+}
+
+/** Sends over SMTP: locally to Mailpit, in production to any SMTP service. */
 export function createMailer(options: MailerOptions): Mailer {
   const transport = nodemailer.createTransport({
     host: options.host,

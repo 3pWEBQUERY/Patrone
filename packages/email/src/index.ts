@@ -31,7 +31,14 @@ export {
   type PostMailJob,
   type SignInLinkMail,
 } from './jobs.js';
-export { createMailer, type Mailer, type MailerOptions } from './mailer.js';
+export {
+  createMailer,
+  MailRefusedError,
+  type Mailer,
+  type MailerOptions,
+  type SendOptions,
+} from './mailer.js';
+export { createResendMailer, type ResendMailerOptions } from './resend.js';
 export { renderEmail, type RenderedEmail } from './render.js';
 export {
   NOTIFICATION_KINDS,

@@ -410,11 +410,14 @@ describe('loadWorkerConfig', () => {
   it('reads Redis and SMTP; empty credentials count as none', () => {
     const config = loadWorkerConfig(workerEnv);
     expect(config.redisUrl).toBe(workerEnv.REDIS_URL);
-    expect(config.smtp).toEqual({
-      host: '127.0.0.1',
-      port: 1025,
-      from: 'Aera <hallo@aera.localhost>',
-      requireTls: false,
+    expect(config.mail).toEqual({
+      transport: 'smtp',
+      smtp: {
+        host: '127.0.0.1',
+        port: 1025,
+        from: 'Aera <hallo@aera.localhost>',
+        requireTls: false,
+      },
     });
     expect(config.concurrency).toBe(5);
     expect(config.emailLinkKey).toEqual(Buffer.from('cd'.repeat(32), 'hex'));
@@ -435,10 +438,9 @@ describe('loadWorkerConfig', () => {
       WORKER_CONCURRENCY: '2',
       S3_ENDPOINT: 'https://storage.example',
     });
-    expect(production.smtp).toMatchObject({
-      user: 'aera',
-      password: 'secret-value',
-      requireTls: true,
+    expect(production.mail).toMatchObject({
+      transport: 'smtp',
+      smtp: { user: 'aera', password: 'secret-value', requireTls: true },
     });
     expect(production.concurrency).toBe(2);
     expect(() => loadWorkerConfig({ ...workerEnv, SMTP_USER: 'aera' })).toThrow(
@@ -447,9 +449,70 @@ describe('loadWorkerConfig', () => {
   });
 
   it('needs a host, a port and a sender', () => {
-    expect(() =>
-      loadWorkerConfig({ ...workerEnv, SMTP_HOST: '', SMTP_PORT: '0', MAIL_FROM: '' }),
-    ).toThrow(/SMTP_HOST[\s\S]*SMTP_PORT[\s\S]*MAIL_FROM/);
+    expect(() => loadWorkerConfig({ ...workerEnv, SMTP_PORT: '0', MAIL_FROM: '' })).toThrow(
+      /SMTP_PORT[\s\S]*MAIL_FROM/,
+    );
+    expect(() => loadWorkerConfig({ ...workerEnv, SMTP_HOST: '', SMTP_PORT: '' })).toThrow(
+      /SMTP_HOST: required for MAIL_TRANSPORT=smtp[\s\S]*SMTP_PORT: required/,
+    );
+  });
+
+  describe('sending through Resend (F-18)', () => {
+    const key = `re_${'Ab1_'.repeat(6)}`;
+    const resendEnv = {
+      ...workerEnv,
+      MAIL_TRANSPORT: 'resend',
+      SMTP_HOST: '',
+      SMTP_PORT: '',
+      RESEND_API_KEY: key,
+    };
+
+    it('needs the key and no SMTP settings, and goes to api.resend.com', () => {
+      expect(loadWorkerConfig(resendEnv).mail).toEqual({
+        transport: 'resend',
+        resend: {
+          apiKey: key,
+          apiUrl: 'https://api.resend.com',
+          from: 'Aera <hallo@aera.localhost>',
+        },
+      });
+      expect(
+        loadWorkerConfig({ ...resendEnv, RESEND_API_URL: 'http://127.0.0.1:4010' }).mail,
+      ).toMatchObject({ resend: { apiUrl: 'http://127.0.0.1:4010' } });
+    });
+
+    it('refuses a missing or foreign key without echoing it', () => {
+      expect(() => loadWorkerConfig({ ...resendEnv, RESEND_API_KEY: '' })).toThrow(
+        /RESEND_API_KEY: required for MAIL_TRANSPORT=resend/,
+      );
+      const foreign = `sk_test_${'a1'.repeat(12)}`;
+      let message = '';
+      try {
+        loadWorkerConfig({ ...resendEnv, RESEND_API_KEY: foreign });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).toContain('RESEND_API_KEY: not a Resend key');
+      expect(message).not.toContain(foreign);
+    });
+
+    it('sends over https only in production', () => {
+      const production = {
+        ...resendEnv,
+        NODE_ENV: 'production',
+        S3_ENDPOINT: 'https://storage.example',
+      };
+      expect(loadWorkerConfig(production).mail.transport).toBe('resend');
+      expect(() =>
+        loadWorkerConfig({ ...production, RESEND_API_URL: 'http://127.0.0.1:4010' }),
+      ).toThrow(/RESEND_API_URL: must use https in production/);
+    });
+
+    it('takes only smtp or resend', () => {
+      expect(() => loadWorkerConfig({ ...workerEnv, MAIL_TRANSPORT: 'ses' })).toThrow(
+        /MAIL_TRANSPORT/,
+      );
+    });
   });
 
   it('cannot start without the virus scan', () => {

@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Queue, QueueEvents, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
+import { createServer, type IncomingHttpHeaders } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { ConfigError } from '@aera/config';
 import { EMAIL_QUEUE, PAYMENTS_QUEUE, QUEUE_PREFIX, type EmailJob } from '@aera/email';
 import type { PaymentProvider } from '@aera/payments';
 import { createMemoryProvider } from '@aera/payments/testing';
-import { startEmailWorker } from '../src/email-worker.js';
+import { emailIdempotencyKey, startEmailWorker } from '../src/email-worker.js';
 import { PAYMENTS_CONCURRENCY } from '../src/payments.js';
 import { startWorker, type RunningWorker } from '../src/run.js';
 
@@ -220,9 +222,105 @@ describe('the e-mail worker', () => {
     expect(stripe.concurrency).toMatchObject({ [PAYMENTS_QUEUE]: PAYMENTS_CONCURRENCY });
   });
 
+  it('gives every attempt of one job the same key, and other jobs other keys', () => {
+    const key = emailIdempotencyKey({ id: '41', timestamp: 1_797_000_000_000 });
+    expect(key).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(emailIdempotencyKey({ id: '41', timestamp: 1_797_000_000_000 })).toBe(key);
+    // Another job, or a queue counting anew from 41 later, gets another key.
+    expect(emailIdempotencyKey({ id: '42', timestamp: 1_797_000_000_000 })).not.toBe(key);
+    expect(emailIdempotencyKey({ id: '41', timestamp: 1_797_000_000_001 })).not.toBe(key);
+  });
+
   it('does not start with bad settings', async () => {
     await expect(
       startWorker({ env: { ...process.env, SMTP_HOST: '' }, logDestination: captureLog().stream }),
     ).rejects.toThrow(ConfigError);
+  });
+});
+
+/** A stand-in for Resend's API on localhost that answers as told. */
+async function resendStandIn(answers: { status: number; body: string }[]) {
+  const received: { headers: IncomingHttpHeaders; body: Record<string, unknown> }[] = [];
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      received.push({
+        headers: request.headers,
+        body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>,
+      });
+      const answer = answers.shift() ?? { status: 200, body: '{"id":"re-standin"}' };
+      response.writeHead(answer.status, { 'content-type': 'application/json' });
+      response.end(answer.body);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  cleanups.push(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, received };
+}
+
+describe('the e-mail worker with Resend (F-18)', () => {
+  const resendEnv = (url: string) => ({
+    ...process.env,
+    MAIL_TRANSPORT: 'resend',
+    RESEND_API_KEY: 're_worker_test_key',
+    RESEND_API_URL: url,
+  });
+
+  it('tries again after a fault with the same key, so the e-mail goes out once', async () => {
+    const resend = await resendStandIn([{ status: 500, body: '{"name":"application_error"}' }]);
+    const { prefix, queue, events } = await testQueue();
+    const log = captureLog();
+    await running(resendEnv(resend.url), prefix, log);
+
+    const to = `worker-${randomUUID()}@example.test`;
+    const token = `geheim${randomUUID().replaceAll('-', '')}`;
+    const job = await queue.add('sign_in_link', signInMail(to, token), {
+      attempts: 2,
+      backoff: { type: 'fixed', delay: 50 },
+    });
+    const result = (await job.waitUntilFinished(events, 20_000)) as { messageId: string };
+    expect(result.messageId).toBe('re-standin');
+
+    expect(resend.received).toHaveLength(2);
+    const keys = resend.received.map((request) => request.headers['idempotency-key']);
+    expect(keys[0]).toBe(emailIdempotencyKey(job));
+    expect(keys[1]).toBe(keys[0]);
+    expect(resend.received[0]?.headers.authorization).toBe('Bearer re_worker_test_key');
+    expect(resend.received[1]?.body).toMatchObject({
+      to: [to],
+      subject: 'Dein Link zum Anmelden',
+    });
+
+    const output = log.lines.join('');
+    expect(output).toContain('"mail":"resend"');
+    expect(output).toContain('e-mail sent');
+    for (const secret of [token, to, 're_worker_test_key']) expect(output).not.toContain(secret);
+  });
+
+  it('gives up at once when Resend refuses the e-mail itself', async () => {
+    const resend = await resendStandIn([
+      { status: 422, body: '{"name":"validation_error","message":"Invalid `to` field"}' },
+    ]);
+    const { prefix, queue, events } = await testQueue();
+    const log = captureLog();
+    await running(resendEnv(resend.url), prefix, log);
+
+    const to = `worker-${randomUUID()}@example.test`;
+    const job = await queue.add('sign_in_link', signInMail(to, 'abc'), {
+      attempts: 3,
+      backoff: { type: 'fixed', delay: 50 },
+    });
+    await expect(job.waitUntilFinished(events, 20_000)).rejects.toThrow(
+      'e-mail refused: validation_error (422)',
+    );
+    const failed = (await queue.getJob(job.id ?? '')) as Job;
+    expect(failed.attemptsMade).toBe(1);
+    expect(resend.received).toHaveLength(1);
+    await vi.waitFor(() => expect(log.lines.join('')).toContain('e-mail refused by the service'));
+    expect(log.lines.join('')).not.toContain(to);
   });
 });

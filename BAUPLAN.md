@@ -934,7 +934,7 @@ Damit sind alle 99 Anforderungen mit der Stufe 1 einem Abschnitt zugeordnet.
 | --- | --- | --- |
 | Ja zum Plan und Antworten auf `docs/OFFENE-FRAGEN.md` | Start von Abschnitt 1 | jetzt |
 | **Stripe-Testzugang:** Konto mit Connect als Plattform, TWINT und SEPA im Testmodus aktiv, Testschlüssel über den sicheren Weg der Umgebung (nie im Chat, nie im Repository), Freigabe von `api.stripe.com` im Netzwerk dieser Umgebung (F-26) | Abschnitte 18 bis 24 | HALT B |
-| **E-Mail-Dienst** (F-18) | echter Versand; lokal reicht Mailpit | spätestens HALT C |
+| **E-Mail-Dienst** (F-18): Resend ist gebaut (`MAIL_TRANSPORT=resend`). Es fehlen deine Bestätigung von Resend, eine bei Resend geprüfte Absenderdomain (F-23) und der Schlüssel in der Umgebung, in der gebaut wird | echter Versand; lokal reicht Mailpit | spätestens HALT C |
 | **Railway-Zugang** und Zustimmung | Abschnitt 29 | HALT C, nicht vorher |
 | **Cloudflare** mit Zone für die Domain und Cloudflare for SaaS; Domain (F-23) | Abschnitt 17 | sobald entschieden |
 | **Apple- und Google-Anmeldung** (F-24) | echter Test in Abschnitt 3 | vor Abschnitt 28 |

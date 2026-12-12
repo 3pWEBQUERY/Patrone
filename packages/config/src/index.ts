@@ -179,11 +179,19 @@ export const workerSchema = platformSchema.extend({
   REDIS_URL: apiSchema.shape.REDIS_URL,
   // Uploads: the worker records what it found in the file's row.
   DATABASE_URL: apiSchema.shape.DATABASE_URL,
-  // Outgoing e-mail: locally Mailpit, in production the service of F-18.
-  SMTP_HOST: z.string().min(1),
-  SMTP_PORT: z.coerce.number().int().min(1).max(65_535),
+  // Outgoing e-mail (F-18): over SMTP (locally Mailpit) or the HTTP API of
+  // Resend. The SMTP settings are needed for SMTP only, the key for Resend only.
+  MAIL_TRANSPORT: z.enum(['smtp', 'resend']).default('smtp'),
+  SMTP_HOST: optionalText,
+  SMTP_PORT: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(1).max(65_535).optional(),
+  ),
   SMTP_USER: optionalText,
   SMTP_PASSWORD: optionalText,
+  // Secret. Resend's keys start with re_; a key that may only send is enough.
+  RESEND_API_KEY: optionalText,
+  RESEND_API_URL: z.url().default('https://api.resend.com'),
   MAIL_FROM: z.string().min(3),
   EMAIL_LINK_SECRET: apiSchema.shape.EMAIL_LINK_SECRET,
   WORKER_CONCURRENCY: positiveInt.max(100).default(5),
@@ -341,11 +349,22 @@ export interface SmtpConfig {
   requireTls: boolean;
 }
 
+export interface ResendConfig {
+  /** Secret; never logged or echoed. */
+  apiKey: string;
+  apiUrl: string;
+  from: string;
+}
+
+/** How the worker sends e-mail (F-18). */
+export type MailConfig =
+  { transport: 'smtp'; smtp: SmtpConfig } | { transport: 'resend'; resend: ResendConfig };
+
 export interface WorkerConfig extends PlatformConfig {
   logLevel: WorkerEnv['LOG_LEVEL'];
   redisUrl: string;
   databaseUrl: string;
-  smtp: SmtpConfig;
+  mail: MailConfig;
   /** Signs the links in e-mails that end them (EMAIL_LINK_SECRET). */
   emailLinkKey: Buffer;
   concurrency: number;
@@ -617,24 +636,15 @@ export function loadCronConfig(env: Env = process.env): CronConfig {
 export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
   const parsed = parse(workerSchema, env);
   const issues: string[] = [];
-  if ((parsed.SMTP_USER === undefined) !== (parsed.SMTP_PASSWORD === undefined)) {
-    issues.push('SMTP_USER, SMTP_PASSWORD: set both or neither');
-  }
+  const mail = mailConfig(parsed, issues);
   const stripe = stripeConfig(parsed, { needsWebhookSecret: false }, issues);
-  if (issues.length > 0) throw new ConfigError(issues);
+  if (issues.length > 0 || mail === null) throw new ConfigError(issues);
   return {
     ...toPlatformConfig(parsed),
     logLevel: parsed.LOG_LEVEL,
     redisUrl: parsed.REDIS_URL,
     databaseUrl: parsed.DATABASE_URL,
-    smtp: {
-      host: parsed.SMTP_HOST,
-      port: parsed.SMTP_PORT,
-      ...(parsed.SMTP_USER === undefined ? {} : { user: parsed.SMTP_USER }),
-      ...(parsed.SMTP_PASSWORD === undefined ? {} : { password: parsed.SMTP_PASSWORD }),
-      from: parsed.MAIL_FROM,
-      requireTls: parsed.NODE_ENV === 'production',
-    },
+    mail,
     emailLinkKey: Buffer.from(parsed.EMAIL_LINK_SECRET, 'hex'),
     concurrency: parsed.WORKER_CONCURRENCY,
     storage: storageConfig(parsed),
@@ -642,6 +652,51 @@ export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
     clamav: { host: parsed.CLAMAV_HOST, port: parsed.CLAMAV_PORT },
     mediaConcurrency: parsed.MEDIA_CONCURRENCY,
     stripe,
+  };
+}
+
+/**
+ * The e-mail transport (F-18). SMTP needs host and port, and a login of user
+ * and password or none; Resend needs its key. In production every way out
+ * is encrypted. The key is never echoed in an error.
+ */
+function mailConfig(env: WorkerEnv, issues: string[]): MailConfig | null {
+  const production = env.NODE_ENV === 'production';
+  if (env.MAIL_TRANSPORT === 'resend') {
+    const before = issues.length;
+    if (env.RESEND_API_KEY === undefined) {
+      issues.push('RESEND_API_KEY: required for MAIL_TRANSPORT=resend');
+    } else if (!/^re_[A-Za-z0-9_]+$/.test(env.RESEND_API_KEY)) {
+      issues.push('RESEND_API_KEY: not a Resend key (re_…)');
+    }
+    if (production && new URL(env.RESEND_API_URL).protocol !== 'https:') {
+      issues.push('RESEND_API_URL: must use https in production');
+    }
+    if (issues.length > before || env.RESEND_API_KEY === undefined) return null;
+    return {
+      transport: 'resend',
+      resend: { apiKey: env.RESEND_API_KEY, apiUrl: env.RESEND_API_URL, from: env.MAIL_FROM },
+    };
+  }
+  const before = issues.length;
+  if (env.SMTP_HOST === undefined) issues.push('SMTP_HOST: required for MAIL_TRANSPORT=smtp');
+  if (env.SMTP_PORT === undefined) issues.push('SMTP_PORT: required for MAIL_TRANSPORT=smtp');
+  if ((env.SMTP_USER === undefined) !== (env.SMTP_PASSWORD === undefined)) {
+    issues.push('SMTP_USER, SMTP_PASSWORD: set both or neither');
+  }
+  if (issues.length > before || env.SMTP_HOST === undefined || env.SMTP_PORT === undefined) {
+    return null;
+  }
+  return {
+    transport: 'smtp',
+    smtp: {
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      ...(env.SMTP_USER === undefined ? {} : { user: env.SMTP_USER }),
+      ...(env.SMTP_PASSWORD === undefined ? {} : { password: env.SMTP_PASSWORD }),
+      from: env.MAIL_FROM,
+      requireTls: production,
+    },
   };
 }
 

@@ -3,7 +3,7 @@ import { pino, type DestinationStream } from 'pino';
 import { createPlatformAccess } from '@aera/access';
 import { loadWorkerConfig } from '@aera/config';
 import { createDatabase } from '@aera/db';
-import { QUEUE_PREFIX, createMailer } from '@aera/email';
+import { QUEUE_PREFIX, createMailer, createResendMailer } from '@aera/email';
 import { PLATFORM_TIME_ZONE } from '@aera/domain';
 import { createStripeProvider, type PaymentProvider } from '@aera/payments';
 import { createStorage } from '@aera/storage';
@@ -43,7 +43,10 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
   const logger = pino({ level: config.logLevel, base: { service: 'worker' } }, deps.logDestination);
   const prefix = deps.queuePrefix ?? QUEUE_PREFIX;
   const connection = new Redis(config.redisUrl, { maxRetriesPerRequest: null });
-  const mailer = createMailer(config.smtp);
+  const mailer =
+    config.mail.transport === 'resend'
+      ? createResendMailer(config.mail.resend)
+      : createMailer(config.mail.smtp);
   const db = createDatabase(config.databaseUrl);
   const storage = createStorage(config.storage);
 
@@ -129,6 +132,8 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
         ...(payments === null ? {} : { [payments.worker.name]: PAYMENTS_CONCURRENCY }),
       },
       payments: payments === null ? 'off: no STRIPE_SECRET_KEY' : 'on',
+      // Which way e-mail goes out (F-18); never the key.
+      mail: config.mail.transport,
     },
     'worker started',
   );

@@ -1,7 +1,18 @@
+import { createHash } from 'node:crypto';
 import { UnrecoverableError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
-import { EMAIL_QUEUE, emailJob, renderEmail, type Mailer } from '@aera/email';
+import { EMAIL_QUEUE, MailRefusedError, emailJob, renderEmail, type Mailer } from '@aera/email';
+
+/**
+ * One key for every attempt of one job: Resend sends the e-mail once, even
+ * when an answer was lost and BullMQ tries again (F-18). The job's creation
+ * time is part of it, so a queue that starts counting ids anew never meets
+ * a key that Resend still remembers. Hashed: fixed length, nothing readable.
+ */
+export function emailIdempotencyKey(job: Pick<Job, 'id' | 'timestamp'>): string {
+  return createHash('sha256').update(`aera-email\n${job.id}\n${job.timestamp}`).digest('base64url');
+}
 
 /**
  * Sends the e-mails the API queues. A job carries everything the e-mail
@@ -24,7 +35,23 @@ export function emailProcessor(
       );
       throw new UnrecoverableError('invalid e-mail job');
     }
-    const { messageId } = await mailer.send(parsed.data.to, renderEmail(parsed.data));
+    let messageId: string;
+    try {
+      ({ messageId } = await mailer.send(parsed.data.to, renderEmail(parsed.data), {
+        idempotencyKey: emailIdempotencyKey(job),
+      }));
+    } catch (error) {
+      if (error instanceof MailRefusedError) {
+        // The service refused this e-mail itself; another attempt would be
+        // refused again.
+        logger.error(
+          { jobId: job.id, kind: parsed.data.kind, reason: error.reason, status: error.status },
+          'e-mail refused by the service',
+        );
+        throw new UnrecoverableError(error.message);
+      }
+      throw error;
+    }
     logger.info(
       { jobId: job.id, kind: parsed.data.kind, attempt: job.attemptsMade + 1 },
       'e-mail sent',
