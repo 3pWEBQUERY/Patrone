@@ -47,7 +47,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 27 | Admin: Zahlungen, Auszahlungssperren, Kennzahlen | – | offen |
 | 28 | Abnahme Stufe 1: Zeitmessung, Mandanten- und Barrierefreiheitsprüfung, Qualität | **1, 15, 16** | offen |
 | | **HALT C** | | |
-| 29 | Bereitstellung auf Railway (nur nach Zustimmung) | – | offen |
+| 29 | Bereitstellung auf Railway (nur nach Zustimmung) | – | offen (Vorschau steht) |
 
 Die Reihenfolge folgt den Abhängigkeiten. Alles, was ohne Stripe geht, liegt vor HALT B. So bleibt Zeit, den Stripe-Testzugang einzurichten, ohne dass die Arbeit stockt. Blockierte Abschnitte (16, 17, 26) werden übersprungen und nachgeholt, sobald die Antwort da ist.
 
@@ -1049,7 +1049,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt.
   - Cloudflare davor. Wird ein öffentliches Bild (Profil, Titelbild) gelöscht, entfernt die API seine Adressen aus dem Cache; bis dahin bleibt es höchstens einen Tag (`max-age`) in Caches.
   - Staging im Stripe-Testmodus.
-- **Stand:** offen
+- **Stand:** offen. Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Sie deckt nicht den Umfang dieses Abschnitts ab (keine Produktion, kein Staging, keine Umgebungen je Pull Request, kein eigener Datenbank-Benutzer, keine Sicherungen, kein Cloudflare). Siehe `docs/berichte/vorschau-railway.md`.
 
 ---
 

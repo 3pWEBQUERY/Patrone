@@ -1,0 +1,63 @@
+# Bericht: Vorschau auf Railway
+
+**Datum:** 12.12.2026
+**Stand:** eingerichtet, noch nicht nutzbar. Vier geheime Werte fehlen; sie trägt Alexander selbst ein (siehe «Was noch fehlt»). Datenbank, Bucket, Redis und ClamAV laufen; die Oberfläche läuft, sobald der Build mit `/health` durch ist.
+
+Alexander hat am 12.12.2026 zugestimmt, Aera auf Railway online zu bringen, damit er sich den Stand ansehen kann («Wenn fertig ist, mach weiter und denk auch dran alles bei Railway online zu bringen. Ich will es mir anschauen!»). Das ist der Haltepunkt «Bevor auf Railway etwas angelegt wird». Diese Vorschau ist **nicht** Abschnitt 29: Es gibt keine Produktion, kein Staging, keine Umgebungen je Pull Request, keinen eigenen Datenbank-Benutzer, keine Sicherungen und kein Cloudflare. Es ist eine einzelne Umgebung zum Anschauen.
+
+## Was steht
+
+Projekt «Aera» auf Railway, Umgebung «vorschau», alles in der Region Amsterdam (`europe-west4-drams3a`, der Bucket in `ams`).
+
+| Dienst | Quelle | Aufgabe |
+| --- | --- | --- |
+| Postgres | Vorlage von Railway (Postgres 18) | Datenbank |
+| Redis | Vorlage von Railway (Redis 8.2) | Warteschlangen, Echtzeit, Anfragebegrenzung |
+| Bucket `aera-dateien` | Railway Buckets, privat | Dateien |
+| api | Repository, Zweig `claude/busy-bell-d98a0o` | API; vor jedem Start `migrate deploy` und das Einrichten des Buckets (CORS für die Web-Adresse) |
+| worker | Repository | E-Mails, Uploads mit Virenprüfung, Exporte |
+| web | Repository | Oberfläche unter `https://web-vorschau-b32233bf.up.railway.app` |
+| cron-5min | Repository | `publish-scheduled` alle 5 Minuten |
+| cron-stuendlich | Repository | `data-exports` stündlich |
+| cron-taeglich | Repository | `trash`, `uploads`, `sign-in-records`, `exchange-rates`, `onboarding-report` täglich um 15:13 UTC (nach dem Tageskurs der EZB) |
+| clamav | `clamav/clamav:stable` | Virenprüfung; aktualisiert seine Definitionen selbst (F-30) |
+| mailpit | `axllent/mailpit` | Fängt alle E-Mails ab; nichts geht an echte Postfächer |
+
+- **Produktionsmodus:** Alle Dienste laufen mit `NODE_ENV=production`. Damit gelten die Regeln für Produktion: Web nur über https, Dateien nur über https, E-Mail nur verschlüsselt, Stripe-Live-Schlüssel gesperrt.
+- **Ohne Stripe:** Es ist kein Schlüssel gesetzt. Auszahlung, Kauf und Mitgliedschaften zeigen ihre Hinweise «noch nicht möglich». Bezahlen lässt sich in der Vorschau nichts.
+- **E-Mail:** Der Worker schickt über SMTP an Mailpit, mit STARTTLS, wie es der Produktionsmodus verlangt. Das Zertifikat von Mailpit stammt aus einer eigenen, nur für diese Vorschau erzeugten Stelle; der Worker vertraut ihr über `NODE_EXTRA_CA_CERTS` (Variable `PREVIEW_MAIL_CA`). Der Schlüssel dieser Stelle ist gelöscht. Lokal geprüft: Ohne diese Stelle verweigert der Worker das Senden («unable to verify the first certificate»), mit ihr kommt die E-Mail in Mailpit an.
+- **Anmelden:** Der Anmeldelink kommt in Mailpit an. Die Oberfläche von Mailpit bekommt eine eigene Adresse mit Passwort. Wer das Passwort nicht hat, kann sich in der Vorschau nicht anmelden; die Vorschau ist damit faktisch privat.
+- **Code-Änderungen dafür:**
+  - Die API verlangte in Produktion Name und Adresse der Beleg-Ausstellerin (F-57) auch ohne Stripe. Ohne Stripe gibt es keinen Beleg; die Prüfung greift jetzt nur mit Stripe (`f9b7c46`, mit zwei Tests).
+  - Das Web hat eine Route `/health`, die nur meldet, dass Next.js antwortet. Railway prüft damit, ob ein neuer Stand bereit ist. Die Startseite `/` gibt es noch nicht (Abschnitt 13 ist blockiert, F-01, F-28, F-29), deshalb antwortet `/` mit «nicht gefunden». Die API prüft Railway wie bisher über `/v1/health`.
+- **Build des Web:** Turborepo gibt einem Build nur die Variablen weiter, die in `turbo.json` stehen. `next.config.ts` liest beim Build aber die Plattform-Konfiguration. Der Build-Befehl des Dienstes web lautet deshalb `pnpm turbo run build --filter=@aera/web... --env-mode=loose`. Auf Railway gibt es keinen Turborepo-Cache, der dadurch veralten könnte.
+- **Neu bauen:** Jeder Push auf den Zweig baut die betroffenen Dienste neu. Reine Änderungen an Dokumenten bauen nichts (Watch Patterns je Dienst).
+
+## Was noch fehlt
+
+1. **Vier geheime Werte.** Ich habe sie nicht in Railway gesetzt und nicht gelesen: Geheimnisse sollen nicht durch den Chat gehen. Sie sind zufällig erzeugt und liegen in einer Datei, die Alexander direkt bekommt (`vorschau-geheimnisse.txt` im Arbeitsordner der Sitzung, nicht im Repository). Er trägt sie im Dashboard von Railway ein (Projekt «Aera», Umgebung «vorschau», Dienst, «Variables»):
+   - `AUTH_ENCRYPTION_KEY` beim Dienst **api** (64 Hex-Zeichen).
+   - `EMAIL_LINK_SECRET` bei **api** und **worker**, an beiden Orten **derselbe** Wert (64 Hex-Zeichen).
+   - `MP_UI_AUTH` bei **mailpit**: `aera:<passwort>`; damit meldet er sich bei Mailpit an.
+   - `MAIL_TLS_KEY_B64` bei **mailpit**: der private Schlüssel zum Zertifikat in `MAIL_TLS_CERT`, Base64 in einer Zeile, damit er sich ohne Zeilenumbrüche einfügen lässt. Der Startbefehl von Mailpit schreibt ihn entschlüsselt in eine Datei mit Rechten nur für den Prozess und entfernt die Variable vor dem Start.
+
+   Wer die Werte lieber selbst erzeugt, nimmt für die ersten beiden `openssl rand -hex 32` und für das Passwort ein eigenes. Den Mail-Schlüssel gibt es nur in der Datei; ohne ihn bräuchte Mailpit ein neues Zertifikat und der Worker eine neue Stelle in `PREVIEW_MAIL_CA`.
+2. **Mailpit-Adresse:** Erst wenn `MP_UI_AUTH` gesetzt ist, bekommt Mailpit eine öffentliche Adresse. Ohne Passwort wären die Anmeldelinks für alle lesbar.
+3. **Öffentliche Creator-Seiten** (`<adresse>.<domain>`) brauchen eine Domain mit Unterdomains (F-23). Eine Adresse unter `up.railway.app` hat keine. In der Vorschau gehen Startseite, Anmelden, Onboarding, Mein Bereich mit Fan-Ansicht, Studio, Konto und Admin; die öffentliche Seite eines Creators unter eigener Unterdomain geht nicht.
+4. **Abschnitt 29** bleibt offen: Produktion und Staging, eigener Datenbank-Benutzer, Sicherungen, Cloudflare.
+
+## Prüfungen
+
+Erster Lauf am 12.12.2026 auf `f9b7c46`:
+
+| Dienst | Ergebnis |
+| --- | --- |
+| Postgres, Redis | laufen |
+| clamav | läuft; `freshclam` hat die Definitionen beim Start aktualisiert |
+| api | Build erfolgreich (tsup, 2.26 MB). Vor dem Start: alle Migrationen angewendet («All migrations have been successfully applied»), Bucket eingerichtet («bucket … ready; uploads allowed from https://web-vorschau-b32233bf.up.railway.app»). Start bricht ab mit `AUTH_ENCRYPTION_KEY` und `EMAIL_LINK_SECRET` fehlen, wie erwartet. |
+| worker | Build erfolgreich; Start bricht ab mit `EMAIL_LINK_SECRET` fehlt, wie erwartet. |
+| mailpit | Start bricht ab, weil der Schlüssel fehlt («failed to find any PEM data in key input»), wie erwartet. |
+| web | 1. Build fehlgeschlagen: `next.config.ts` bekam keine Variablen (Turborepo, siehe oben). 2. Build mit `--env-mode=loose` erfolgreich, Next.js startet («Ready in 371ms»); die Prüfung auf `/` schlug mit 404 fehl. Deshalb `/health`. |
+| cron-5min, cron-stuendlich, cron-taeglich | Build erfolgreich, warten auf ihren Zeitplan |
+
+Lokal: Test für `/health` (1/1 bestanden), `tsc` und `eslint` für das Web ohne Fehler.
