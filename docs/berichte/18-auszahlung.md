@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 18: Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung
 
 **Datum:** 12.12.2026
-**Stand:** gebaut und lokal geprüft, gegen einen nachgebauten Stripe-Server und einen lokalen Stripe-Ersatz. Die **Prüfung im Stripe-Testmodus ist nicht gelaufen**: Es gibt keinen Testschlüssel, und das Netz dieser Umgebung lässt `api.stripe.com` nicht durch (F-26). CI: folgt nach dem Push in einem eigenen Commit. Haltepunkt B ist für Abschnitt 18 aufgehoben (Freigabe vom 12.12.2026).
+**Stand:** gebaut und lokal geprüft, gegen einen nachgebauten Stripe-Server und einen lokalen Stripe-Ersatz. Die **Prüfung im Stripe-Testmodus ist nicht gelaufen**: Es gibt keinen Testschlüssel, und das Netz dieser Umgebung lässt `api.stripe.com` nicht durch (F-26). In der CI grün (Lauf 48944433131 auf `4a072f6`). Haltepunkt B ist für Abschnitt 18 aufgehoben (Freigabe vom 12.12.2026).
 
 Gebaut gegen PRD ON-10 (Auszahlung als Voraussetzung für bezahlte Angebote), A-1 (Stand der Identitätsprüfung bei Stripe), ST-5 (Saldo, Auszahlungsplan), Abschnitt 9 (Zahlungen, Plattformgebühr, Zahlungsgebühr ohne Aufschlag) und Abschnitt 11 (Webhooks); dazu F-09 (Konto unter 18 auf die erziehungsberechtigte Person). Die Vorlage «Mein Bereich» gibt den Checklistenpunkt «Auszahlung einrichten» mit seinem Dialog und im Studio den Bereich «Einnahmen» mit dem Auszahlungsrhythmus vor; der Rhythmus folgt der PRD (täglich, wöchentlich, monatlich). Der Abschnitt ging in zwei Commits: Teil 1 (`6a9c2d9`) das Backend, Teil 2 die Oberfläche, die Support-Ansicht, Bericht und Bauplan.
 
@@ -145,7 +145,12 @@ Dazu `veroeffentlichen.spec.ts` angepasst: Die Checkliste hat jetzt 4 Punkte, un
   - Lauf 3, nach der Behebung und ohne Änderungen während des Laufs: **130 von 130 bestanden** (4,8 Minuten).
 - **Fotos** (`pnpm --filter @aera/web report:photos auszahlung`): 2 von 2 bestanden.
 
-**CI:** folgt nach dem Push in einem eigenen Commit.
+**CI:**
+
+- **Lauf 48944433131 auf `4a072f6`: erfolgreich** im ersten Anlauf (31 Minuten).
+- Job «Lint, types, tests»: Formatierung, Lint, Typprüfung, Unit- und Integrationstests, Build und Start der gebauten Dienste.
+- Ende-zu-Ende-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px (26 Minuten).
+- Auch die CI prüft gegen den lokalen Stripe-Ersatz, nicht im Stripe-Testmodus (F-26).
 
 ## Ansichten im Browser (390 und 1440 px)
 
