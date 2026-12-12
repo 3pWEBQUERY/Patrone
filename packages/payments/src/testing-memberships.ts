@@ -1,0 +1,676 @@
+import { addMonths, isPauseMonths, type MembershipInterval } from '@aera/domain';
+import {
+  ProviderError,
+  type InvoicePayment,
+  type NewCustomer,
+  type NewMembershipCheckout,
+  type NewPlanPrice,
+  type NewSubscription,
+  type PaymentProvider,
+  type ProviderCheckout,
+  type ProviderInvoice,
+  type ProviderMandate,
+  type ProviderSubscription,
+} from './provider.js';
+import { retentionCouponId } from './stripe-memberships.js';
+
+/**
+ * For the tests of the apps only: memberships in memory (section 20). It
+ * keeps to what Stripe does where Aera depends on it, and lets a test move
+ * time on: renew, start and end a pause, carry out a planned change, end a
+ * cancelled membership.
+ *
+ * Amounts of changes are simplified: a change now charges the difference of
+ * the two prices; Stripe charges the difference for the rest of the period.
+ */
+
+type MembershipMethod =
+  | 'createCustomer'
+  | 'createPlanPrice'
+  | 'createMembershipCheckout'
+  | 'createSubscription'
+  | 'retrieveSubscription'
+  | 'changeSubscriptionNow'
+  | 'scheduleSubscriptionChange'
+  | 'schedulePause'
+  | 'endPause'
+  | 'releaseSchedule'
+  | 'cancelSubscription'
+  | 'undoCancel'
+  | 'applyDiscount'
+  | 'setPaymentMethod'
+  | 'retrieveInvoice'
+  | 'retrieveMandate';
+
+export interface MembershipContext {
+  readonly tag: string;
+  next(): number;
+  enter(method: MembershipMethod, input: unknown): void;
+  once<T>(key: string, make: () => T): T;
+  readonly checkouts: Map<string, ProviderCheckout>;
+}
+
+/** How a payment the memory provider makes ends. */
+export interface PaymentOptions {
+  readonly method?: string;
+  readonly fee?: number;
+  readonly tax?: number;
+  readonly at?: Date;
+  /** The payment fails: the invoice stays open. */
+  readonly fails?: boolean;
+}
+
+export interface MemoryMemberships {
+  readonly customers: Map<string, NewCustomer>;
+  readonly planPrices: Map<string, NewPlanPrice>;
+  readonly membershipCheckoutInputs: Map<string, NewMembershipCheckout>;
+  readonly subscriptions: Map<string, ProviderSubscription>;
+  readonly invoices: Map<string, ProviderInvoice>;
+  readonly mandates: Map<string, ProviderMandate>;
+  /** The next payment for a membership fails (once). */
+  declineNextPayment(): void;
+  /**
+   * Ends an open membership checkout as the fan would: paid (TWINT leaves a
+   * mandate), or expired. Returns the checkout and, if paid, its
+   * subscription and first invoice.
+   */
+  completeMembershipCheckout(
+    checkoutId: string,
+    end: PaymentOptions & { readonly kind: 'paid' | 'expired' },
+  ): {
+    readonly checkout: ProviderCheckout;
+    readonly subscription: ProviderSubscription | null;
+    readonly invoice: ProviderInvoice | null;
+  };
+  /** A new period begins and is charged; past due if the payment fails. */
+  renew(
+    subscriptionId: string,
+    options?: PaymentOptions,
+  ): { readonly subscription: ProviderSubscription; readonly invoice: ProviderInvoice };
+  /** The planned pause begins at the end of the period. */
+  startPause(subscriptionId: string): ProviderSubscription;
+  /** The pause ends as planned: charged, and active again once paid. */
+  finishPause(
+    subscriptionId: string,
+    options?: PaymentOptions,
+  ): { readonly subscription: ProviderSubscription; readonly invoice: ProviderInvoice };
+  /** The planned change to a cheaper plan comes into force with a new period. */
+  applyScheduledChange(
+    subscriptionId: string,
+    options?: PaymentOptions,
+  ): { readonly subscription: ProviderSubscription; readonly invoice: ProviderInvoice };
+  /** A cancelled membership reaches its end. */
+  endCancelled(subscriptionId: string): ProviderSubscription;
+  /** The payment waiting for a change to a dearer plan is made (or fails for good). */
+  settlePendingChange(subscriptionId: string, paid: boolean): ProviderSubscription;
+  /** Changes a subscription as Stripe or the fan would elsewhere. */
+  updateSubscription(
+    subscriptionId: string,
+    change: Partial<Omit<ProviderSubscription, 'id'>>,
+  ): ProviderSubscription;
+}
+
+type Methods = Pick<PaymentProvider, MembershipMethod>;
+
+function end(start: Date, interval: MembershipInterval): Date {
+  return addMonths(start, interval === 'year' ? 12 : 1);
+}
+
+export function memoryMemberships(context: MembershipContext): MemoryMemberships & Methods {
+  const customers = new Map<string, NewCustomer>();
+  const planPrices = new Map<string, NewPlanPrice>();
+  const membershipCheckoutInputs = new Map<string, NewMembershipCheckout>();
+  const subscriptions = new Map<string, ProviderSubscription>();
+  const invoices = new Map<string, ProviderInvoice>();
+  const mandates = new Map<string, ProviderMandate>();
+  let declineNext = false;
+
+  function ref(): string {
+    return `${context.tag}_${String(context.next())}`;
+  }
+
+  function subscription(id: string): ProviderSubscription {
+    const found = subscriptions.get(id);
+    if (found === undefined) {
+      throw new ProviderError('rejected', 'No such subscription', { code: 'resource_missing' });
+    }
+    return found;
+  }
+
+  function plan(priceId: string): NewPlanPrice {
+    const found = planPrices.get(priceId);
+    if (found === undefined) {
+      throw new ProviderError('rejected', 'No such price', { code: 'resource_missing' });
+    }
+    return found;
+  }
+
+  function save(next: ProviderSubscription): ProviderSubscription {
+    subscriptions.set(next.id, next);
+    return next;
+  }
+
+  function declined(options: PaymentOptions): boolean {
+    if (options.fails === true) return true;
+    if (!declineNext) return false;
+    declineNext = false;
+    return true;
+  }
+
+  /** An invoice for `amount`, paid unless the payment fails. */
+  function bill(
+    current: ProviderSubscription,
+    input: {
+      amount: number;
+      reason: string;
+      periodStart: Date;
+      periodEnd: Date;
+      priceId: string;
+      paid: boolean;
+    },
+    options: PaymentOptions,
+  ): ProviderInvoice {
+    const price = plan(input.priceId);
+    const number = ref();
+    const at = options.at ?? new Date();
+    const mandate = [...mandates.values()].find(
+      (entry) => entry.paymentMethodId === current.paymentMethodId && entry.status === 'active',
+    );
+    const payment: InvoicePayment | null = input.paid
+      ? {
+          paymentId: `pi_mem${number}`,
+          chargeId: `ch_mem${number}`,
+          method: options.method ?? mandate?.type ?? 'card',
+          tax: options.tax ?? 0,
+          fee: options.fee ?? 60,
+          paidAt: at,
+          paymentMethodId: current.paymentMethodId,
+          mandateId: mandate?.id ?? null,
+        }
+      : null;
+    const invoice: ProviderInvoice = {
+      id: `in_mem${number}`,
+      providerSubscriptionId: current.id,
+      subscriptionId: current.subscriptionId,
+      customerId: current.customerId,
+      status: input.paid ? 'paid' : 'open',
+      billingReason: input.reason,
+      number: `MEM-${number}`,
+      currency: price.currency,
+      total: input.amount,
+      amountPaid: input.paid ? input.amount : 0,
+      tax: options.tax ?? 0,
+      periodStart: input.periodStart,
+      periodEnd: input.periodEnd,
+      priceId: input.priceId,
+      clientSecret: input.paid ? null : `in_mem${number}_secret`,
+      payment,
+    };
+    invoices.set(invoice.id, invoice);
+    return invoice;
+  }
+
+  function discounted(current: ProviderSubscription, amount: number): number {
+    const coupon = current.couponIds[0];
+    const percent = coupon === undefined ? 0 : Number(coupon.split('-')[2]);
+    return Math.round((amount * (100 - percent)) / 100);
+  }
+
+  /** Starts a new period with `priceId` and charges it. */
+  function newPeriod(
+    current: ProviderSubscription,
+    priceId: string,
+    reason: string,
+    options: PaymentOptions,
+  ): { subscription: ProviderSubscription; invoice: ProviderInvoice } {
+    const price = plan(priceId);
+    const start = options.at ?? current.periodEnd ?? new Date();
+    const paid = !declined(options);
+    const invoice = bill(
+      current,
+      {
+        amount: discounted(current, price.amount),
+        reason,
+        periodStart: start,
+        periodEnd: end(start, price.interval),
+        priceId,
+        paid,
+      },
+      options,
+    );
+    return {
+      invoice,
+      subscription: save({
+        ...current,
+        priceId,
+        periodStart: start,
+        periodEnd: end(start, price.interval),
+        latestInvoiceId: invoice.id,
+        status: paid ? 'active' : current.status === 'paused' ? 'paused' : 'past_due',
+      }),
+    };
+  }
+
+  const methods: Methods = {
+    async createCustomer(input) {
+      context.enter('createCustomer', input);
+      return context.once(input.idempotencyKey, () => {
+        const id = `cus_mem${ref()}`;
+        customers.set(id, input);
+        return id;
+      });
+    },
+    async createPlanPrice(input) {
+      context.enter('createPlanPrice', input);
+      return context.once(input.idempotencyKey, () => {
+        const id = `price_mem${ref()}`;
+        planPrices.set(id, input);
+        return id;
+      });
+    },
+    async createMembershipCheckout(input) {
+      context.enter('createMembershipCheckout', input);
+      return context.once(input.idempotencyKey, () => {
+        const price = plan(input.providerPriceId);
+        const id = `cs_test_mem${ref()}`;
+        const created: ProviderCheckout = {
+          id,
+          clientSecret: `${id}_secret`,
+          status: 'open',
+          paid: false,
+          orderId: null,
+          subscriptionId: input.subscriptionId,
+          creatorId: input.creatorId,
+          providerSubscriptionId: null,
+          amount: price.amount,
+          currency: price.currency,
+          expiresAt: input.expiresAt,
+          payment: null,
+        };
+        context.checkouts.set(id, created);
+        membershipCheckoutInputs.set(id, input);
+        return created;
+      });
+    },
+    async createSubscription(input: NewSubscription) {
+      context.enter('createSubscription', input);
+      return context.once(input.idempotencyKey, () => {
+        const blank: ProviderSubscription = {
+          id: `sub_mem${ref()}`,
+          subscriptionId: input.subscriptionId,
+          creatorId: input.creatorId,
+          customerId: input.customerId,
+          status: 'incomplete',
+          itemId: `si_mem${ref()}`,
+          priceId: input.providerPriceId,
+          periodStart: null,
+          periodEnd: null,
+          cancelAt: null,
+          endedAt: null,
+          paymentMethodId: input.paymentMethodId,
+          pendingChange: null,
+          couponIds: [],
+          latestInvoiceId: null,
+          schedule: null,
+        };
+        const { subscription: created } = newPeriod(
+          blank,
+          input.providerPriceId,
+          'subscription_create',
+          { at: new Date() },
+        );
+        return save({
+          ...created,
+          status: created.status === 'active' ? 'active' : 'incomplete',
+        });
+      });
+    },
+    async retrieveSubscription(id) {
+      context.enter('retrieveSubscription', id);
+      return subscription(id);
+    },
+    async changeSubscriptionNow(input) {
+      context.enter('changeSubscriptionNow', input);
+      return context.once(input.idempotencyKey, () => {
+        const current = subscription(input.id);
+        const from = plan(current.priceId ?? input.priceId);
+        const to = plan(input.priceId);
+        const now = new Date();
+        const restart = from.interval !== to.interval;
+        const periodStart = restart ? now : (current.periodStart ?? now);
+        const periodEnd = restart ? end(now, to.interval) : (current.periodEnd ?? now);
+        const paid = !declined({});
+        const invoice = bill(
+          current,
+          {
+            amount: Math.max(to.amount - from.amount, 0),
+            reason: 'subscription_update',
+            periodStart: now,
+            periodEnd,
+            priceId: input.priceId,
+            paid,
+          },
+          { at: now },
+        );
+        return save(
+          paid
+            ? {
+                ...current,
+                priceId: input.priceId,
+                periodStart,
+                periodEnd,
+                schedule: null,
+                latestInvoiceId: invoice.id,
+              }
+            : {
+                ...current,
+                schedule: null,
+                pendingChange: {
+                  priceId: input.priceId,
+                  expiresAt: new Date(now.getTime() + 23 * 3600_000),
+                },
+                latestInvoiceId: invoice.id,
+              },
+        );
+      });
+    },
+    async scheduleSubscriptionChange(input) {
+      context.enter('scheduleSubscriptionChange', input);
+      const current = subscription(input.id);
+      if (current.periodEnd === null) {
+        throw new ProviderError('rejected', 'The subscription has no current period');
+      }
+      return save({
+        ...current,
+        schedule: {
+          id: current.schedule?.id ?? `sub_sched_mem${ref()}`,
+          status: 'active',
+          pause: null,
+          change: { priceId: input.priceId, startsAt: current.periodEnd },
+        },
+      });
+    },
+    async schedulePause(input) {
+      context.enter('schedulePause', input);
+      if (!isPauseMonths(input.months)) throw new RangeError('A pause lasts 1, 2 or 3 months');
+      const current = subscription(input.id);
+      if (current.periodEnd === null) {
+        throw new ProviderError('rejected', 'The subscription has no current period');
+      }
+      return save({
+        ...current,
+        schedule: {
+          id: current.schedule?.id ?? `sub_sched_mem${ref()}`,
+          status: 'active',
+          pause: {
+            key: `pause_mem${ref()}`,
+            pausesAt: current.periodEnd,
+            pauseStatus: 'scheduled',
+            resumesAt: addMonths(current.periodEnd, input.months),
+            resumeStatus: 'scheduled',
+          },
+          change: null,
+        },
+      });
+    },
+    async endPause(input) {
+      context.enter('endPause', input);
+      const current = subscription(input.id);
+      if (current.status === 'paused') {
+        const { subscription: resumed } = newPeriod(
+          current,
+          current.priceId ?? '',
+          'subscription_update',
+          {
+            at: new Date(),
+          },
+        );
+        const pause = current.schedule?.pause;
+        return save({
+          ...resumed,
+          schedule:
+            current.schedule === null || pause === undefined || pause === null
+              ? null
+              : {
+                  ...current.schedule,
+                  pause: {
+                    ...pause,
+                    resumesAt: new Date(),
+                    resumeStatus: resumed.status === 'active' ? 'succeeded' : 'pending',
+                  },
+                },
+        });
+      }
+      if (current.schedule?.pause?.pauseStatus !== 'scheduled') {
+        throw new ProviderError('rejected', 'The subscription has no pause to end', {
+          code: 'no_pause',
+        });
+      }
+      return save({ ...current, schedule: null });
+    },
+    async releaseSchedule(input) {
+      context.enter('releaseSchedule', input);
+      return save({ ...subscription(input.id), schedule: null });
+    },
+    async cancelSubscription(input) {
+      context.enter('cancelSubscription', input);
+      const current = subscription(input.id);
+      if (input.at === 'now') {
+        return save({ ...current, status: 'canceled', endedAt: new Date(), schedule: null });
+      }
+      if (current.periodEnd === null) {
+        throw new ProviderError('rejected', 'The subscription has no current period');
+      }
+      return save({ ...current, cancelAt: current.periodEnd, schedule: null });
+    },
+    async undoCancel(input) {
+      context.enter('undoCancel', input);
+      return save({ ...subscription(input.id), cancelAt: null });
+    },
+    async applyDiscount(input) {
+      context.enter('applyDiscount', input);
+      return save({
+        ...subscription(input.id),
+        couponIds: [retentionCouponId(input.percent, input.months)],
+      });
+    },
+    async setPaymentMethod(input) {
+      context.enter('setPaymentMethod', input);
+      return save({ ...subscription(input.id), paymentMethodId: input.paymentMethodId });
+    },
+    async retrieveInvoice(id) {
+      context.enter('retrieveInvoice', id);
+      const found = invoices.get(id);
+      if (found === undefined) {
+        throw new ProviderError('rejected', 'No such invoice', { code: 'resource_missing' });
+      }
+      return found;
+    },
+    async retrieveMandate(id) {
+      context.enter('retrieveMandate', id);
+      const found = mandates.get(id);
+      if (found === undefined) {
+        throw new ProviderError('rejected', 'No such mandate', { code: 'resource_missing' });
+      }
+      return found;
+    },
+  };
+
+  return {
+    ...methods,
+    customers,
+    planPrices,
+    membershipCheckoutInputs,
+    subscriptions,
+    invoices,
+    mandates,
+    declineNextPayment() {
+      declineNext = true;
+    },
+    completeMembershipCheckout(checkoutId, outcome) {
+      const open = context.checkouts.get(checkoutId);
+      const input = membershipCheckoutInputs.get(checkoutId);
+      if (open === undefined || input === undefined || open.status !== 'open') {
+        throw new Error(`Checkout ${checkoutId} is no open membership checkout`);
+      }
+      if (outcome.kind === 'expired') {
+        const expired: ProviderCheckout = { ...open, clientSecret: null, status: 'expired' };
+        context.checkouts.set(checkoutId, expired);
+        return { checkout: expired, subscription: null, invoice: null };
+      }
+      const method = outcome.method ?? 'card';
+      const paymentMethodId = `pm_mem${ref()}`;
+      if (method === 'twint') {
+        // A new mandate revokes the customer's earlier one, as TWINT does.
+        for (const mandate of mandates.values()) {
+          if (mandate.status === 'active')
+            mandates.set(mandate.id, { ...mandate, status: 'inactive' });
+        }
+        const mandate: ProviderMandate = {
+          id: `mandate_mem${ref()}`,
+          status: 'active',
+          paymentMethodId,
+          type: 'twint',
+        };
+        mandates.set(mandate.id, mandate);
+      }
+      const at = outcome.at ?? new Date();
+      const blank: ProviderSubscription = {
+        id: `sub_mem${ref()}`,
+        subscriptionId: input.subscriptionId,
+        creatorId: input.creatorId,
+        customerId: input.customerId,
+        status: 'incomplete',
+        itemId: `si_mem${ref()}`,
+        priceId: input.providerPriceId,
+        periodStart: null,
+        periodEnd: null,
+        cancelAt: null,
+        endedAt: null,
+        paymentMethodId,
+        pendingChange: null,
+        couponIds: [],
+        latestInvoiceId: null,
+        schedule: null,
+      };
+      const { subscription: created, invoice } = newPeriod(
+        blank,
+        input.providerPriceId,
+        'subscription_create',
+        { ...outcome, method, at, fails: false },
+      );
+      const checkout: ProviderCheckout = {
+        ...open,
+        clientSecret: null,
+        status: 'complete',
+        paid: true,
+        providerSubscriptionId: created.id,
+      };
+      context.checkouts.set(checkoutId, checkout);
+      return { checkout, subscription: created, invoice };
+    },
+    renew(subscriptionId, options = {}) {
+      const current = subscription(subscriptionId);
+      return newPeriod(current, current.priceId ?? '', 'subscription_cycle', options);
+    },
+    startPause(subscriptionId) {
+      const current = subscription(subscriptionId);
+      const pause = current.schedule?.pause;
+      if (current.schedule === null || pause === undefined || pause === null) {
+        throw new Error(`Subscription ${subscriptionId} has no planned pause`);
+      }
+      return save({
+        ...current,
+        status: 'paused',
+        periodEnd: pause.pausesAt,
+        schedule: { ...current.schedule, pause: { ...pause, pauseStatus: 'succeeded' } },
+      });
+    },
+    finishPause(subscriptionId, options = {}) {
+      const current = subscription(subscriptionId);
+      const pause = current.schedule?.pause;
+      if (
+        current.status !== 'paused' ||
+        current.schedule === null ||
+        pause === undefined ||
+        pause === null
+      ) {
+        throw new Error(`Subscription ${subscriptionId} is not paused by plan`);
+      }
+      const result = newPeriod(current, current.priceId ?? '', 'subscription_update', {
+        ...options,
+        at: options.at ?? pause.resumesAt ?? new Date(),
+      });
+      const resumed = save({
+        ...result.subscription,
+        schedule: {
+          ...current.schedule,
+          pause: {
+            ...pause,
+            resumeStatus: result.subscription.status === 'active' ? 'succeeded' : 'pending',
+          },
+        },
+      });
+      return { subscription: resumed, invoice: result.invoice };
+    },
+    applyScheduledChange(subscriptionId, options = {}) {
+      const current = subscription(subscriptionId);
+      const change = current.schedule?.change;
+      if (change === undefined || change === null) {
+        throw new Error(`Subscription ${subscriptionId} has no planned change`);
+      }
+      const result = newPeriod(
+        { ...current, schedule: null },
+        change.priceId,
+        'subscription_cycle',
+        {
+          ...options,
+          at: options.at ?? change.startsAt,
+        },
+      );
+      return result;
+    },
+    endCancelled(subscriptionId) {
+      const current = subscription(subscriptionId);
+      if (current.cancelAt === null)
+        throw new Error(`Subscription ${subscriptionId} is not cancelled`);
+      return save({ ...current, status: 'canceled', endedAt: current.cancelAt });
+    },
+    settlePendingChange(subscriptionId, paid) {
+      const current = subscription(subscriptionId);
+      if (current.pendingChange === null) {
+        throw new Error(`Subscription ${subscriptionId} has no pending change`);
+      }
+      const invoiceId = current.latestInvoiceId;
+      const open = invoiceId === null ? undefined : invoices.get(invoiceId);
+      if (open !== undefined && paid) {
+        invoices.set(open.id, {
+          ...open,
+          status: 'paid',
+          amountPaid: open.total,
+          clientSecret: null,
+          payment: {
+            paymentId: `pi_mem${ref()}`,
+            chargeId: `ch_mem${ref()}`,
+            method: 'card',
+            tax: open.tax,
+            fee: 60,
+            paidAt: new Date(),
+            paymentMethodId: current.paymentMethodId,
+            mandateId: null,
+          },
+        });
+      }
+      return save({
+        ...current,
+        ...(paid && current.pendingChange.priceId !== null
+          ? { priceId: current.pendingChange.priceId }
+          : {}),
+        pendingChange: null,
+      });
+    },
+    updateSubscription(subscriptionId, change) {
+      return save({ ...subscription(subscriptionId), ...change });
+    },
+  };
+}

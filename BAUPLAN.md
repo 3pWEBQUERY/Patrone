@@ -874,7 +874,9 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - E2E gegen den lokalen Stripe-Ersatz, erweitert um Abos, Rechnungen und eine eigene Uhr für die Pause: Beitritt mit Karte und mit TWINT, zweites TWINT-Abo bei einem anderen Creator, Pause für einen Monat, Wechsel, Kündigung mit Angebot.
     - Fotos bei 390 und 1440 px, axe, Bericht.
     - Die Prüfung im Stripe-Testmodus mit Test Clocks folgt, sobald F-26 erfüllt ist; bis dahin steht sie als nicht gelaufen im Bericht.
-- **Stand:** geplant am 12.12.2026, noch nicht gebaut.
+- **Stand:** in Arbeit (12.12.2026).
+  - Gebaut und getestet: die Regeln in `domain` (`payments/memberships.ts`) und der Stripe-Anbieter für Abos (`payments/src/stripe-memberships.ts`), geprüft gegen den nachgebauten Stripe-Server; dazu der Speicher-Anbieter für die Tests der Apps.
+  - Wartet auf Docker: Tabellen, Migration und `subscriptions.ts` (Teil 1), danach Worker, API und Web.
 
 ### 21. Zahlungsrettung
 - **PRD:** B-1.

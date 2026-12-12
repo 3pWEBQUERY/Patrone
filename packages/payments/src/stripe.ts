@@ -24,6 +24,22 @@ import {
   type ProviderPayoutStatus,
   type ProviderTransfer,
 } from './provider.js';
+import {
+  CREATOR_KEY,
+  HOLDER_KEY,
+  ORDER_KEY,
+  SUBSCRIPTION_KEY,
+  TRANSFER_KEY,
+  bookedPayment,
+  call,
+  idOf,
+  metadataValue,
+  paged,
+} from './stripe-common.js';
+import { membershipMethods } from './stripe-memberships.js';
+
+export { feeInPaymentCurrency, providerError } from './stripe-common.js';
+export { toInvoice, toSubscription } from './stripe-memberships.js';
 
 /**
  * The Stripe adapter (PRD section 9; F-26, F-09).
@@ -41,12 +57,6 @@ import {
  *   final price, tax included (F-56), dynamic payment methods (TWINT shows
  *   for CHF), no Adaptive Pricing, as Aera's prices are set per currency.
  */
-
-/** Metadata keys on Stripe objects; values are Aera ids only. */
-const CREATOR_KEY = 'aera_creator_id';
-const HOLDER_KEY = 'aera_holder';
-const TRANSFER_KEY = 'aera_transfer_id';
-const ORDER_KEY = 'aera_order_id';
 
 /** Stripe's label for this checkout flow in the Dashboard. */
 const CHECKOUT_FLOW = 'aera_einzelkauf_qzmwtrkx';
@@ -166,49 +176,11 @@ function stripeAmount(amount: bigint): number {
 
 const CHECKOUT_STATUSES: ReadonlySet<string> = new Set(['open', 'complete', 'expired']);
 
-function metadataValue(metadata: Stripe.Metadata | null, key: string): string | null {
-  const value = metadata?.[key];
-  return typeof value === 'string' && value !== '' ? value : null;
-}
-
-/**
- * Stripe's fee in minor units of the payment's currency. Stripe books in
- * the currency it settles in; when that differs, `exchange_rate` turns the
- * payment's currency into it, so the fee goes back at the same rate (F-52).
- * Exported for tests.
- */
-export function feeInPaymentCurrency(
-  transaction: Pick<Stripe.BalanceTransaction, 'fee' | 'currency' | 'exchange_rate'>,
-  currency: string,
-): number {
-  if (transaction.currency.toLowerCase() === currency.toLowerCase()) return transaction.fee;
-  if (transaction.exchange_rate === null || transaction.exchange_rate <= 0) {
-    throw new ProviderError(
-      'rejected',
-      `Stripe booked in ${transaction.currency} without an exchange rate`,
-    );
-  }
-  return Math.round(transaction.fee / transaction.exchange_rate);
-}
-
 function checkoutPayment(session: Stripe.Checkout.Session): CheckoutPayment | null {
-  const intent = session.payment_intent;
-  if (session.payment_status !== 'paid' || intent === null || typeof intent === 'string') {
-    return null;
-  }
-  const charge = intent.latest_charge;
-  if (charge === null || typeof charge === 'string' || charge.status !== 'succeeded') return null;
-  const transaction = charge.balance_transaction;
-  // Paid, but Stripe has not booked it yet: a later read finds it.
-  if (transaction === null || typeof transaction === 'string') return null;
-  return {
-    paymentId: intent.id,
-    chargeId: charge.id,
-    method: charge.payment_method_details?.type ?? null,
-    tax: session.total_details?.amount_tax ?? 0,
-    fee: feeInPaymentCurrency(transaction, charge.currency),
-    paidAt: new Date(charge.created * 1000),
-  };
+  if (session.payment_status !== 'paid') return null;
+  return (
+    bookedPayment(session.payment_intent, session.total_details?.amount_tax ?? 0)?.payment ?? null
+  );
 }
 
 /** Reads what Aera keeps of a checkout session. Exported for tests. */
@@ -222,54 +194,17 @@ export function toCheckout(session: Stripe.Checkout.Session): ProviderCheckout {
     clientSecret: status === 'open' ? session.client_secret : null,
     status,
     paid: session.payment_status === 'paid',
-    orderId: metadataValue(session.metadata, ORDER_KEY) ?? session.client_reference_id,
+    orderId:
+      metadataValue(session.metadata, ORDER_KEY) ??
+      (session.mode === 'payment' ? session.client_reference_id : null),
+    subscriptionId: metadataValue(session.metadata, SUBSCRIPTION_KEY),
     creatorId: metadataValue(session.metadata, CREATOR_KEY),
+    providerSubscriptionId: idOf(session.subscription),
     amount: session.amount_total,
     currency: session.currency === null ? null : session.currency.toUpperCase(),
     expiresAt: new Date(session.expires_at * 1000),
     payment: checkoutPayment(session),
   };
-}
-
-/** Turns Stripe's errors into ProviderError; anything else passes unchanged. */
-export function providerError(error: unknown): unknown {
-  if (!(error instanceof Stripe.errors.StripeError)) return error;
-  const options = { code: error.code ?? null, cause: error };
-  const message = `Stripe: ${error.message}`;
-  if (error instanceof Stripe.errors.StripeIdempotencyError) {
-    return new ProviderError('idempotency', message, options);
-  }
-  if (
-    error instanceof Stripe.errors.StripeAuthenticationError ||
-    error instanceof Stripe.errors.StripePermissionError
-  ) {
-    return new ProviderError('auth', message, options);
-  }
-  if (
-    error instanceof Stripe.errors.StripeRateLimitError ||
-    error instanceof Stripe.errors.StripeConnectionError ||
-    error instanceof Stripe.errors.StripeAPIError ||
-    (error.statusCode !== undefined && error.statusCode >= 500)
-  ) {
-    return new ProviderError('unavailable', message, options);
-  }
-  return new ProviderError('rejected', message, options);
-}
-
-async function call<T>(work: () => Promise<T>): Promise<T> {
-  try {
-    return await work();
-  } catch (error) {
-    throw providerError(error);
-  }
-}
-
-async function* paged<T, R>(list: AsyncIterable<T>, map: (item: T) => R): AsyncGenerator<R> {
-  try {
-    for await (const item of list) yield map(item);
-  } catch (error) {
-    throw providerError(error);
-  }
 }
 
 export function createStripeProvider(
@@ -292,6 +227,7 @@ export function createStripeProvider(
 
   return {
     livemode: config.livemode,
+    ...membershipMethods(stripe, toCheckout),
 
     createCheckout: (input: NewCheckout) =>
       call(async () => {

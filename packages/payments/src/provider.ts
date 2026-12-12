@@ -1,4 +1,9 @@
-import type { CapabilityStatus, PayoutHolder, PayoutInterval } from '@aera/domain';
+import type {
+  CapabilityStatus,
+  MembershipInterval,
+  PayoutHolder,
+  PayoutInterval,
+} from '@aera/domain';
 
 /**
  * What Aera needs from a payment provider (PRD section 9 and 11): the
@@ -157,7 +162,11 @@ export interface ProviderCheckout {
   readonly paid: boolean;
   /** Aera's ids, as stored with the checkout. */
   readonly orderId: string | null;
+  /** Aera's membership a checkout for a membership opens (section 20). */
+  readonly subscriptionId: string | null;
   readonly creatorId: string | null;
+  /** The provider's subscription, once a checkout for a membership completed. */
+  readonly providerSubscriptionId: string | null;
   readonly amount: number | null;
   readonly currency: string | null;
   readonly expiresAt: Date;
@@ -166,6 +175,183 @@ export interface ProviderCheckout {
    * booked, which a later read finds.
    */
   readonly payment: CheckoutPayment | null;
+}
+
+// ── Memberships (section 20) ──────────────────────────────────────────
+
+/**
+ * A fan's customer at the provider. A customer keeps one currency for its
+ * subscriptions, so a fan has one per currency.
+ */
+export interface NewCustomer {
+  readonly userId: string;
+  /** ISO 4217, upper case. */
+  readonly currency: string;
+  readonly email: string;
+  readonly locale: 'de-CH' | 'en';
+  readonly idempotencyKey: string;
+}
+
+/** A recurring price at the provider for one of Aera's prices of a tier. */
+export interface NewPlanPrice {
+  /** Aera's price; the provider's price never changes, as Aera's does not. */
+  readonly priceId: string;
+  readonly tierId: string;
+  readonly creatorId: string;
+  /** What the fan sees on the provider's pages, e.g. the tier and the page. */
+  readonly name: string;
+  /** Minor units, positive; tax included (F-56). */
+  readonly amount: number;
+  readonly currency: string;
+  readonly interval: MembershipInterval;
+  readonly idempotencyKey: string;
+}
+
+/** The embedded checkout in which a fan joins a tier. */
+export interface NewMembershipCheckout {
+  /** Aera's membership, waiting for this checkout. */
+  readonly subscriptionId: string;
+  readonly creatorId: string;
+  readonly customerId: string;
+  /** The provider's price (createPlanPrice). */
+  readonly providerPriceId: string;
+  readonly locale: 'de-CH' | 'en';
+  /** As for NewCheckout. */
+  readonly returnUrl: string;
+  readonly expiresAt: Date;
+  readonly automaticTax: boolean;
+  /**
+   * The fan has a TWINT mandate: TWINT is left out, as a second mandate
+   * would revoke the first (PRD section 9, F-64).
+   */
+  readonly excludeTwint: boolean;
+  readonly idempotencyKey: string;
+}
+
+/** A membership paid with a payment method the fan has given before (criterion 3). */
+export interface NewSubscription {
+  readonly subscriptionId: string;
+  readonly creatorId: string;
+  readonly customerId: string;
+  readonly providerPriceId: string;
+  readonly paymentMethodId: string;
+  readonly automaticTax: boolean;
+  readonly idempotencyKey: string;
+}
+
+export const PROVIDER_SUBSCRIPTION_STATUSES = [
+  'incomplete',
+  'incomplete_expired',
+  'trialing',
+  'active',
+  'past_due',
+  'unpaid',
+  'paused',
+  'canceled',
+] as const;
+export type ProviderSubscriptionStatus = (typeof PROVIDER_SUBSCRIPTION_STATUSES)[number];
+
+/** Where an action the provider plans stands. */
+export type ScheduledActionStatus =
+  | 'scheduled'
+  /** Waiting for the payment that resumes the membership. */
+  | 'pending'
+  | 'requires_action'
+  | 'succeeded'
+  | 'error';
+
+/** A pause the provider carries out on its own: it begins and ends at set times. */
+export interface ProviderPause {
+  /** The provider's key of the pause, to change it. */
+  readonly key: string;
+  readonly pausesAt: Date;
+  readonly pauseStatus: ScheduledActionStatus;
+  /** When billing starts again; null for a pause without end (section 21). */
+  readonly resumesAt: Date | null;
+  readonly resumeStatus: ScheduledActionStatus | null;
+}
+
+/** The provider's plan for a subscription: a pause or a change to come. */
+export interface ProviderSchedule {
+  readonly id: string;
+  readonly status: 'not_started' | 'active' | 'completed' | 'released' | 'canceled';
+  readonly pause: ProviderPause | null;
+  /** A change to another price at a set time (to a cheaper plan, F-61). */
+  readonly change: { readonly priceId: string; readonly startsAt: Date } | null;
+}
+
+export interface ProviderSubscription {
+  readonly id: string;
+  /** Aera's ids, as stored with the subscription. */
+  readonly subscriptionId: string | null;
+  readonly creatorId: string | null;
+  readonly customerId: string;
+  readonly status: ProviderSubscriptionStatus;
+  /** The one item: what the fan pays for. */
+  readonly itemId: string | null;
+  readonly priceId: string | null;
+  readonly periodStart: Date | null;
+  readonly periodEnd: Date | null;
+  /** When it ends as cancelled; null while it runs on. */
+  readonly cancelAt: Date | null;
+  readonly endedAt: Date | null;
+  readonly paymentMethodId: string | null;
+  /** A change to a dearer plan that waits for its payment (F-61, point 1). */
+  readonly pendingChange: { readonly priceId: string | null; readonly expiresAt: Date } | null;
+  /** The provider's coupons on the subscription. */
+  readonly couponIds: readonly string[];
+  readonly latestInvoiceId: string | null;
+  readonly schedule: ProviderSchedule | null;
+}
+
+export type ProviderInvoiceStatus = 'draft' | 'open' | 'paid' | 'uncollectible' | 'void';
+
+/** How an invoice was paid; with the mandate if the method keeps one (TWINT). */
+export interface InvoicePayment extends CheckoutPayment {
+  readonly paymentMethodId: string | null;
+  readonly mandateId: string | null;
+}
+
+export interface ProviderInvoice {
+  readonly id: string;
+  readonly providerSubscriptionId: string | null;
+  /** Aera's membership, as stored with the subscription when it was billed. */
+  readonly subscriptionId: string | null;
+  readonly customerId: string | null;
+  readonly status: ProviderInvoiceStatus;
+  /** The provider's reason, e.g. `subscription_create` or `subscription_cycle`. */
+  readonly billingReason: string | null;
+  /** The provider's invoice number. */
+  readonly number: string | null;
+  readonly currency: string;
+  /** Minor units, tax included, after discounts. */
+  readonly total: number;
+  readonly amountPaid: number;
+  readonly tax: number;
+  /** The span the invoice pays for, from its lines. */
+  readonly periodStart: Date | null;
+  readonly periodEnd: Date | null;
+  /** The price of the line that is not a proration, if there is one. */
+  readonly priceId: string | null;
+  /** For the browser to confirm a payment that needs the fan (3-D Secure, TWINT app). */
+  readonly clientSecret: string | null;
+  /** Set once paid and booked; null while not, which a later read finds. */
+  readonly payment: InvoicePayment | null;
+}
+
+/** A standing permission to charge a payment method again (TWINT). */
+export interface ProviderMandate {
+  readonly id: string;
+  readonly status: 'active' | 'inactive' | 'pending';
+  readonly paymentMethodId: string;
+  /** The provider's name of the payment method, e.g. `twint`. */
+  readonly type: string | null;
+}
+
+export interface SubscriptionAction {
+  /** The provider's subscription. */
+  readonly id: string;
+  readonly idempotencyKey: string;
 }
 
 /** An event as the provider announces it; thin, so it carries no state. */
@@ -207,6 +393,56 @@ export interface PaymentProvider {
   retrievePayout(accountId: string, payoutId: string): Promise<ProviderPayout>;
   /** Payouts of an account created at or after `from`, newest first. */
   listPayouts(accountId: string, from: Date): AsyncIterable<ProviderPayout>;
+  // Memberships (section 20).
+  /** Returns the provider's customer. */
+  createCustomer(input: NewCustomer): Promise<string>;
+  /** Returns the provider's price. */
+  createPlanPrice(input: NewPlanPrice): Promise<string>;
+  createMembershipCheckout(input: NewMembershipCheckout): Promise<ProviderCheckout>;
+  /** Charges the stored payment method at once (off session). */
+  createSubscription(input: NewSubscription): Promise<ProviderSubscription>;
+  retrieveSubscription(subscriptionId: string): Promise<ProviderSubscription>;
+  /**
+   * To a dearer plan now: the difference for the rest of the period is
+   * charged at once, and the change waits for that payment (F-61).
+   */
+  changeSubscriptionNow(
+    input: SubscriptionAction & { readonly priceId: string },
+  ): Promise<ProviderSubscription>;
+  /** To a cheaper plan at the end of the period (F-61); undone by releaseSchedule. */
+  scheduleSubscriptionChange(
+    input: SubscriptionAction & { readonly priceId: string; readonly interval: MembershipInterval },
+  ): Promise<ProviderSubscription>;
+  /**
+   * A pause from the end of the period for whole months; billing starts
+   * again once a payment succeeds (F-60).
+   */
+  schedulePause(
+    input: SubscriptionAction & { readonly months: number },
+  ): Promise<ProviderSubscription>;
+  /** «Pause beenden»: lifts a pause that has not begun, or resumes now. */
+  endPause(input: SubscriptionAction): Promise<ProviderSubscription>;
+  /** Drops the provider's plan: a waiting change, or what is left after a pause. */
+  releaseSchedule(input: SubscriptionAction): Promise<ProviderSubscription>;
+  /**
+   * At the end of the period, or now (paused or unpaid, F-62). Drops a
+   * plan that waits, as the membership ends.
+   */
+  cancelSubscription(
+    input: SubscriptionAction & { readonly at: 'period_end' | 'now' },
+  ): Promise<ProviderSubscription>;
+  /** «Mitgliedschaft fortsetzen». */
+  undoCancel(input: SubscriptionAction): Promise<ProviderSubscription>;
+  /** The discount on cancelling (F-04, F-62). */
+  applyDiscount(
+    input: SubscriptionAction & { readonly percent: number; readonly months: number },
+  ): Promise<ProviderSubscription>;
+  /** Moves the subscription to another payment method, e.g. a new TWINT mandate. */
+  setPaymentMethod(
+    input: SubscriptionAction & { readonly paymentMethodId: string },
+  ): Promise<ProviderSubscription>;
+  retrieveInvoice(invoiceId: string): Promise<ProviderInvoice>;
+  retrieveMandate(mandateId: string): Promise<ProviderMandate>;
   /** Checks the signature and reads the event; throws ProviderSignatureError. */
   parseEvent(payload: Buffer, signature: string): ProviderEvent;
 }

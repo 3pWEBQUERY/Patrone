@@ -240,6 +240,10 @@ export function v1CheckoutSession(overrides: {
   amount?: number | null;
   currency?: string | null;
   tax?: number | null;
+  /** A checkout for a membership (section 20). */
+  mode?: 'payment' | 'subscription';
+  subscriptionId?: string;
+  subscription?: string | null;
   paid?: {
     method?: string | null;
     chargeStatus?: string;
@@ -292,6 +296,9 @@ export function v1CheckoutSession(overrides: {
   const metadata: Record<string, string> = {};
   if (overrides.orderId !== null) metadata.aera_order_id = overrides.orderId ?? 'order-1';
   if (overrides.creatorId !== undefined) metadata.aera_creator_id = overrides.creatorId;
+  if (overrides.subscriptionId !== undefined) {
+    metadata.aera_subscription_id = overrides.subscriptionId;
+  }
   return {
     id,
     object: 'checkout.session',
@@ -302,8 +309,9 @@ export function v1CheckoutSession(overrides: {
     expires_at: 1_765_533_600,
     livemode: false,
     metadata,
-    mode: 'payment',
+    mode: overrides.mode ?? 'payment',
     payment_intent: intent,
+    subscription: overrides.subscription ?? null,
     payment_status: overrides.paymentStatus ?? (paid === undefined ? 'unpaid' : 'paid'),
     status,
     total_details:
@@ -311,5 +319,278 @@ export function v1CheckoutSession(overrides: {
         ? null
         : { amount_discount: 0, amount_shipping: 0, amount_tax: overrides.tax ?? 0 },
     ui_mode: 'embedded_page',
+  };
+}
+
+/** A subscription schedule with an optional pause and phases. */
+export function v1Schedule(overrides: {
+  id?: string;
+  status?: string;
+  pause?: {
+    key?: string;
+    pauseAt?: number;
+    pauseStatus?: string;
+    resume?: { at: number; status: string } | null;
+  } | null;
+  /** Phases as [start, end, price, discounts]; the first is the current one. */
+  phases?: { start: number; end: number; price: string; discounts?: unknown[] }[];
+  currentPhase?: { start: number; end: number } | null;
+}): Record<string, unknown> {
+  const phases = overrides.phases ?? [
+    { start: 1_765_530_000, end: 1_768_208_400, price: 'price_month' },
+  ];
+  const first = phases[0];
+  const pause = overrides.pause ?? null;
+  return {
+    id: overrides.id ?? 'sub_sched_1',
+    object: 'subscription_schedule',
+    status: overrides.status ?? 'active',
+    current_phase:
+      overrides.currentPhase === undefined
+        ? first === undefined
+          ? null
+          : { start_date: first.start, end_date: first.end }
+        : overrides.currentPhase === null
+          ? null
+          : { start_date: overrides.currentPhase.start, end_date: overrides.currentPhase.end },
+    end_behavior: 'release',
+    pause_schedules:
+      pause === null
+        ? []
+        : [
+            {
+              key: pause.key ?? 'ps_1',
+              pause: {
+                pause_at: pause.pauseAt ?? 1_768_208_400,
+                settings: null,
+                status: { type: pause.pauseStatus ?? 'scheduled' },
+              },
+              resume:
+                pause.resume === null
+                  ? null
+                  : {
+                      resume_at: pause.resume?.at ?? 1_770_886_800,
+                      settings: {},
+                      status: { type: pause.resume?.status ?? 'scheduled' },
+                    },
+            },
+          ],
+    phases: phases.map((phase) => ({
+      start_date: phase.start,
+      end_date: phase.end,
+      items: [{ price: phase.price, quantity: 1 }],
+      discounts: phase.discounts ?? [],
+    })),
+    subscription: 'sub_1',
+  };
+}
+
+/** A subscription as the adapter reads it, with schedule and discounts expanded. */
+export function v1Subscription(overrides: {
+  id?: string;
+  status?: string;
+  price?: string;
+  items?: boolean;
+  cancelAt?: number | null;
+  endedAt?: number | null;
+  paymentMethod?: string | null;
+  pendingPrice?: string | null;
+  coupons?: (string | null)[];
+  discountsAsIds?: boolean;
+  schedule?: Record<string, unknown> | string | null;
+  subscriptionId?: string;
+  creatorId?: string;
+  customerExpanded?: boolean;
+}): Record<string, unknown> {
+  const metadata: Record<string, string> = {};
+  if (overrides.subscriptionId !== undefined) {
+    metadata.aera_subscription_id = overrides.subscriptionId;
+  }
+  if (overrides.creatorId !== undefined) metadata.aera_creator_id = overrides.creatorId;
+  return {
+    id: overrides.id ?? 'sub_1',
+    object: 'subscription',
+    status: overrides.status ?? 'active',
+    customer: overrides.customerExpanded === true ? { id: 'cus_1', object: 'customer' } : 'cus_1',
+    metadata,
+    items: {
+      object: 'list',
+      data:
+        overrides.items === false
+          ? []
+          : [
+              {
+                id: 'si_1',
+                object: 'subscription_item',
+                current_period_start: 1_765_530_000,
+                current_period_end: 1_768_208_400,
+                price: { id: overrides.price ?? 'price_month', object: 'price' },
+              },
+            ],
+      has_more: false,
+      url: '/v1/subscription_items',
+    },
+    cancel_at: overrides.cancelAt ?? null,
+    cancel_at_period_end: false,
+    ended_at: overrides.endedAt ?? null,
+    default_payment_method:
+      overrides.paymentMethod === undefined ? 'pm_1' : overrides.paymentMethod,
+    pending_update:
+      overrides.pendingPrice === undefined
+        ? null
+        : {
+            expires_at: 1_765_616_400,
+            subscription_items:
+              overrides.pendingPrice === null
+                ? null
+                : [{ id: 'si_1', price: { id: overrides.pendingPrice } }],
+          },
+    discounts: (overrides.coupons ?? []).map((coupon, index) =>
+      overrides.discountsAsIds === true
+        ? `di_${String(index)}`
+        : { id: `di_${String(index)}`, object: 'discount', source: { type: 'coupon', coupon } },
+    ),
+    latest_invoice: 'in_1',
+    schedule: overrides.schedule ?? null,
+  };
+}
+
+/** An invoice with its lines; `paid` adds an invoice payment for pi_1. */
+export function v1Invoice(overrides: {
+  id?: string;
+  status?: string | null;
+  paid?: boolean;
+  subscription?: string | null;
+  subscriptionId?: string;
+  lines?: { start: number; end: number; price: string; proration: boolean }[];
+  taxes?: number[] | null;
+  secret?: string | null;
+  customer?: string | null;
+}): Record<string, unknown> {
+  const status = overrides.status === undefined ? 'paid' : overrides.status;
+  const paid = overrides.paid ?? status === 'paid';
+  const lines = overrides.lines ?? [
+    { start: 1_765_530_000, end: 1_768_208_400, price: 'price_month', proration: false },
+  ];
+  return {
+    id: overrides.id ?? 'in_1',
+    object: 'invoice',
+    status,
+    billing_reason: 'subscription_create',
+    number: 'AERA-0001',
+    currency: 'chf',
+    customer: overrides.customer === undefined ? 'cus_1' : overrides.customer,
+    total: 500,
+    amount_paid: paid ? 500 : 0,
+    total_taxes:
+      overrides.taxes === null
+        ? null
+        : (overrides.taxes ?? []).map((amount) => ({ amount, tax_behavior: 'inclusive' })),
+    parent:
+      overrides.subscription === null
+        ? null
+        : {
+            type: 'subscription_details',
+            subscription_details: {
+              subscription: overrides.subscription ?? 'sub_1',
+              metadata:
+                overrides.subscriptionId === undefined
+                  ? {}
+                  : { aera_subscription_id: overrides.subscriptionId },
+            },
+          },
+    lines: {
+      object: 'list',
+      data: lines.map((line, index) => ({
+        id: `il_${String(index)}`,
+        object: 'line_item',
+        period: { start: line.start, end: line.end },
+        parent: {
+          type: 'subscription_item_details',
+          subscription_item_details: { proration: line.proration, subscription_item: 'si_1' },
+        },
+        pricing: { type: 'price_details', price_details: { price: line.price, product: 'prod_1' } },
+      })),
+      has_more: false,
+      url: '/v1/invoices/in_1/lines',
+    },
+    confirmation_secret:
+      overrides.secret === null
+        ? null
+        : { client_secret: overrides.secret ?? 'in_1_secret_abc', type: 'payment_intent' },
+    payments: {
+      object: 'list',
+      data: paid
+        ? [
+            {
+              id: 'inpay_0',
+              object: 'invoice_payment',
+              status: 'canceled',
+              payment: { type: 'payment_intent', payment_intent: 'pi_0' },
+            },
+            {
+              id: 'inpay_1',
+              object: 'invoice_payment',
+              status: 'paid',
+              payment: { type: 'payment_intent', payment_intent: 'pi_1' },
+            },
+          ]
+        : [],
+      has_more: false,
+      url: '/v1/invoice_payments',
+    },
+  };
+}
+
+/** A succeeded payment intent with its charge and balance transaction expanded. */
+export function v1PaymentIntent(overrides: {
+  method?: string;
+  mandate?: string;
+  fee?: number;
+}): Record<string, unknown> {
+  const method = overrides.method ?? 'twint';
+  return {
+    id: 'pi_1',
+    object: 'payment_intent',
+    status: 'succeeded',
+    latest_charge: {
+      id: 'ch_1',
+      object: 'charge',
+      amount: 500,
+      balance_transaction: {
+        id: 'txn_1',
+        object: 'balance_transaction',
+        amount: 500,
+        currency: 'chf',
+        exchange_rate: null,
+        fee: overrides.fee ?? 45,
+      },
+      created: 1_765_530_100,
+      currency: 'chf',
+      payment_method: 'pm_1',
+      payment_method_details:
+        method === 'twint'
+          ? {
+              type: 'twint',
+              twint: overrides.mandate === undefined ? {} : { mandate: overrides.mandate },
+            }
+          : { type: method },
+      status: 'succeeded',
+    },
+  };
+}
+
+export function v1Mandate(overrides: {
+  status?: string;
+  paymentMethodExpanded?: boolean;
+}): Record<string, unknown> {
+  return {
+    id: 'mandate_1',
+    object: 'mandate',
+    status: overrides.status ?? 'active',
+    payment_method:
+      overrides.paymentMethodExpanded === true ? { id: 'pm_1', object: 'payment_method' } : 'pm_1',
+    payment_method_details: { type: 'twint', twint: {} },
+    type: 'multi_use',
   };
 }

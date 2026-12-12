@@ -16,6 +16,9 @@ import {
   type ProviderTransfer,
 } from './provider.js';
 import { createStripeProvider } from './stripe.js';
+import { memoryMemberships, type MemoryMemberships } from './testing-memberships.js';
+
+export type { MemoryMemberships, PaymentOptions } from './testing-memberships.js';
 
 /**
  * For the tests of the apps only: a payment provider in memory, whose
@@ -79,7 +82,7 @@ export type CheckoutEnd =
   | { readonly kind: 'pending' }
   | { readonly kind: 'expired' };
 
-export interface MemoryProvider extends PaymentProvider {
+export interface MemoryProvider extends PaymentProvider, MemoryMemberships {
   readonly checkouts: Map<string, ProviderCheckout>;
   /** What each checkout was opened with. */
   readonly checkoutInputs: Map<string, NewCheckout>;
@@ -157,7 +160,16 @@ export function createMemoryProvider(
     return value;
   }
 
+  const memberships = memoryMemberships({
+    tag,
+    next: () => ++sequence,
+    enter,
+    once,
+    checkouts,
+  });
+
   return {
+    ...memberships,
     livemode: options.livemode ?? false,
     checkouts,
     checkoutInputs,
@@ -196,7 +208,9 @@ export function createMemoryProvider(
           status: 'open',
           paid: false,
           orderId: input.orderId,
+          subscriptionId: null,
           creatorId: input.creatorId,
+          providerSubscriptionId: null,
           amount: input.amount,
           currency: input.currency,
           expiresAt: input.expiresAt,
