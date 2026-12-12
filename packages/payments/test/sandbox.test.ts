@@ -16,7 +16,12 @@ const key = process.env.STRIPE_SECRET_KEY || `sk_test_${'0'.repeat(24)}`;
 
 describe.skipIf(!enabled)('Stripe sandbox', () => {
   if (!/^(sk|rk)_test_/.test(key)) throw new Error('The sandbox test needs a test key');
-  const provider = createStripeProvider({ secretKey: key, webhookSecret: null, livemode: false });
+  const provider = createStripeProvider({
+    secretKey: key,
+    webhookSecret: null,
+    livemode: false,
+    endpoint: null,
+  });
   const creatorId = randomUUID();
 
   it('opens an account, links to its onboarding and sets the payout rhythm', async () => {

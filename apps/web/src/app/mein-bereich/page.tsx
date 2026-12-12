@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { Blocker } from '../../components/page/Blocker';
 import { MyArea } from '../../components/page/MyArea';
+import { payoutReturnOf } from '../../components/page/payouts';
 import { loadMyArea } from './load';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -13,11 +14,23 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-/** «Mein Bereich»: the creator's own page in edit mode (PRD MB-1 to MB-4). */
-export default async function MyAreaPage() {
-  const state = await loadMyArea();
+interface MyAreaPageProps {
+  searchParams: Promise<{ auszahlung?: string | string[] }>;
+}
+
+/**
+ * «Mein Bereich»: the creator's own page in edit mode (PRD MB-1 to MB-4).
+ * `?auszahlung=…` is the way back from the payment provider's pages.
+ */
+export default async function MyAreaPage({ searchParams }: MyAreaPageProps) {
+  const [state, { auszahlung }] = await Promise.all([loadMyArea(), searchParams]);
   if (state.kind === 'blocked') return <Blocker resumePath={state.resumePath} />;
   return (
-    <MyArea initial={state.page} csrfToken={state.csrfToken} secondFactor={state.secondFactor} />
+    <MyArea
+      initial={state.page}
+      csrfToken={state.csrfToken}
+      secondFactor={state.secondFactor}
+      payoutReturn={payoutReturnOf(auszahlung)}
+    />
   );
 }

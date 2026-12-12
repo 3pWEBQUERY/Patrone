@@ -31,6 +31,7 @@ import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -71,6 +72,14 @@ import { CollectionsDialog, type CollectionActions } from './CollectionsDialog';
 import { GlassDialog } from './GlassDialog';
 import { ConsentDialog, LaunchRail, PublishDialog } from './LaunchRail';
 import { LockNotices } from './LockNotices';
+import { PayoutDialog } from './PayoutDialog';
+import {
+  returnNotice,
+  withoutPayoutReturn,
+  type PayoutLinkView,
+  type PayoutReturn,
+  type PayoutsView,
+} from './payouts';
 import { editorIn, pageLink, readyToLaunch, withLaunch, type TaskAction } from './launch';
 import { EditorPosts } from './PostCards';
 import {
@@ -124,7 +133,7 @@ function withOffers(current: PageEditorView, server: PageEditorView): PageEditor
  * to going live.
  */
 type DialogKind =
-  OfferKind | 'post' | 'bulk' | 'glass' | 'collections' | 'seo' | 'publish' | 'consent';
+  OfferKind | 'post' | 'bulk' | 'glass' | 'collections' | 'seo' | 'publish' | 'consent' | 'payout';
 type PageChange = Partial<{
   name: string;
   tagline: string;
@@ -145,6 +154,8 @@ export interface MyAreaProps {
   initialMode?: 'page' | 'studio';
   /** The studio's area the address asks for. */
   initialArea?: StudioArea;
+  /** Back from the payment provider's pages (`?auszahlung=…`). */
+  payoutReturn?: PayoutReturn | null;
 }
 
 /**
@@ -168,6 +179,7 @@ function Editor({
   secondFactor,
   initialMode = 'page',
   initialArea = 'start',
+  payoutReturn = null,
 }: MyAreaProps) {
   const t = useTranslations('page');
   const studioT = useTranslations('studio');
@@ -887,8 +899,55 @@ function Editor({
       case 'consent':
         openDialog('consent', null);
         return;
+      case 'payout':
+        setPayoutProblem(null);
+        openDialog('payout', null);
+        return;
     }
   }
+
+  // ── Back from the payment provider (ON-10) ──────────────────────────
+  const [payoutProblem, setPayoutProblem] = useState<string | null>(null);
+  /** Counts the syncs with the provider: the studio's income area reloads after each. */
+  const [payoutsSynced, setPayoutsSynced] = useState(0);
+  const payoutReturnRef = useRef(payoutReturn);
+  const backFromProvider = useEffectEvent(() => {
+    const back = payoutReturnRef.current;
+    payoutReturnRef.current = null;
+    if (back === null) return;
+    // The address loses `?auszahlung=…`, so a reload does not do it again.
+    window.history.replaceState(null, '', withoutPayoutReturn(window.location.href));
+    const returnTo = mode === 'studio' ? 'studio' : 'page';
+    if (back === 'renew') {
+      // The link ran out or was used: a new one leads straight back (Stripe's advice).
+      void callApi<PayoutLinkView>(`${creatorBase}/payouts/link`, {
+        method: 'POST',
+        csrfToken,
+        body: { country: null, returnTo },
+      }).then((result) => {
+        if (result.ok) window.location.assign(result.data.url);
+        else {
+          setPayoutProblem(result.code);
+          openDialog('payout', null);
+        }
+      });
+      return;
+    }
+    void callApi<PayoutsView>(`${creatorBase}/payouts/sync`, { method: 'POST', csrfToken }).then(
+      async (result) => {
+        if (!result.ok) {
+          toast.show(launchT('payoutReturn.failed'));
+          return;
+        }
+        setPayoutsSynced((count) => count + 1);
+        const fresh = await callApi<PageEditorView['launch']>(`${creatorBase}/launch`);
+        if (fresh.ok) setView((current) => ({ ...current, launch: fresh.data }));
+        toast.show(launchT(`payoutReturn.${returnNotice(result.data)}`));
+      },
+    );
+  });
+  // Once, with the address the page was opened with; the ref keeps a second run out.
+  useEffect(() => backFromProvider(), []);
 
   /** Null once the page is live, else the API's code. */
   async function publish(): Promise<string | null> {
@@ -1094,6 +1153,7 @@ function Editor({
             onCopy={copyLink}
             onPage={() => void changeMode('page')}
             onAreasChanged={() => void reloadPage()}
+            payoutsSynced={payoutsSynced}
           />
         ) : (
           <div
@@ -1261,6 +1321,17 @@ function Editor({
         />
       )}
       {dialog?.kind === 'consent' && <ConsentDialog launch={view.launch} onClosed={dialogClosed} />}
+      {dialog?.kind === 'payout' && (
+        <PayoutDialog
+          creatorId={creatorId}
+          launch={view.launch}
+          csrfToken={csrfToken}
+          secondFactor={secondFactor}
+          returnTo={mode === 'studio' ? 'studio' : 'page'}
+          problem={payoutProblem}
+          onClosed={dialogClosed}
+        />
+      )}
       {dialog?.kind === 'seo' && (
         <SeoDialog
           seo={view.seo}

@@ -18,6 +18,7 @@ const config: StripeConfig = {
   secretKey: `sk_test_${'x1'.repeat(12)}`,
   webhookSecret: SECRET,
   livemode: false,
+  endpoint: null,
 };
 const CREATOR = '0193b5a0-0000-7000-8000-000000000001';
 

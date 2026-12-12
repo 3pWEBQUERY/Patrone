@@ -33,7 +33,12 @@ let provider: MemoryProvider;
 let test: TestApp;
 let offline: TestApp;
 
-const stripe = { secretKey: 'sk_test_memory', webhookSecret: TEST_WEBHOOK_SECRET, livemode: false };
+const stripe = {
+  secretKey: 'sk_test_memory',
+  webhookSecret: TEST_WEBHOOK_SECRET,
+  livemode: false,
+  endpoint: null,
+};
 
 beforeAll(async () => {
   testDb = await createTestDatabase();
@@ -341,19 +346,21 @@ describe('the payout account (ON-10)', () => {
     expect(callsOf('link').slice(-1)[0]?.input).toMatchObject({ purpose: 'update' });
   });
 
-  it('opens a new account when the provider rejected the old one', async () => {
+  it('opens no new account for a holder the provider rejected (F-53)', async () => {
     const { who, base, creatorId } = await creator();
     await ok(who, 'POST', `${base}/link`, { country: 'CH', returnTo: 'studio' });
     const first = await providerIdOf(creatorId);
     provider.updateAccount(first, { transfers: 'rejected', closed: true });
     expect((await ok<Payouts>(who, 'POST', `${base}/sync`)).account?.state).toBe('rejected');
-    await refused(who, 'POST', `${base}/link`, 400, 'country_required', { returnTo: 'studio' });
-    await ok(who, 'POST', `${base}/link`, { country: 'AT', returnTo: 'studio' });
-    const second = await providerIdOf(creatorId);
-    expect(second).not.toBe(first);
-    expect(callsOf('createAccount').slice(-1)[0]?.input).toMatchObject({
-      idempotencyKey: `payout-account/${creatorId}/2/AT`,
+    const opened = callsOf('createAccount').length;
+    const linked = callsOf('link').length;
+    await refused(who, 'POST', `${base}/link`, 409, 'payout_account_rejected', {
+      country: 'AT',
+      returnTo: 'studio',
     });
+    expect(callsOf('createAccount')).toHaveLength(opened);
+    expect(callsOf('link')).toHaveLength(linked);
+    expect(await providerIdOf(creatorId)).toBe(first);
   });
 
   it('leads to the provider overview only once details are given', async () => {

@@ -60,6 +60,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-48 | Kurzlinks und Herkunftsmessung | Kurzlinks und UTM (W-3) in 11 | vor 19 | offen |
 | F-49 | Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter | Meldegründe, Widerspruch und Rückmeldung an Meldende in 14; sonst nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
 | F-50 | Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport | Weg nach der Anmeldung in den Fan-Bereich (15); sonst nichts (Vorschlag gebaut, einstellbar) | vor 19 | offen |
+| F-51 | Wer gilt als neuer Creator (Verzögerung der Überweisung) | nichts (Vorschlag gebaut, einstellbar) | vor 19 | offen |
+| F-52 | Währung der Überweisungen und Konten in anderen Ländern | Prüfung im Stripe-Testmodus (18, 19); sonst nichts | vor 19 | offen |
+| F-53 | Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe | Weg nach einer Ablehnung durch Stripe und Anhalten der Überweisungen bei einer anderen Person (18) | vor 29 | offen |
 
 ---
 
@@ -504,6 +507,48 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** nur der Weg nach der Anmeldung (1). Gebraucht vor Abschnitt 19, wenn Fans kaufen.
 - **Antwort:** offen
 
+### F-51 Wer gilt als neuer Creator (Verzögerung der Überweisung)
+- **Frage:** Wie lange gilt ein Creator als «neu», so dass sein Anteil erst nach 7 Tagen überwiesen wird?
+- **Hintergrund:**
+  - PRD Abschnitt 9 und BAUPLAN Abschnitt 18 verlangen «Transfers, für neue Creator mit 7 Tagen Verzögerung (Konfiguration)». Die 7 Tage sind festgelegt, nicht aber, wann ein Creator nicht mehr neu ist.
+  - Die Verzögerung schützt vor Betrug und Rückbuchungen in der ersten Zeit, hält aber das Geld ehrlicher Creator zurück.
+- **Vorschlag:** Ein Creator gilt als neu bis 90 Tage nach seiner ersten Zahlung. Danach geht sein Anteil sofort nach der Zahlung an sein Konto. Beides ist Konfiguration (`NEW_CREATOR_TRANSFER_DELAY_DAYS=7`, `NEW_CREATOR_PERIOD_DAYS=90`); `0` schaltet die Verzögerung ab.
+- **Bis zur Antwort:** gebaut nach Vorschlag (einstellbar).
+- **Blockiert:** nichts. Gebraucht vor Abschnitt 19, wenn die ersten Zahlungen kommen.
+- **Antwort:** offen
+
+### F-52 Währung der Überweisungen und Konten in anderen Ländern
+- **Frage:** In welcher Währung gehen die Anteile an die Creator, und wer trägt die Umrechnung?
+- **Hintergrund:**
+  - Fans zahlen in CHF, EUR oder USD (F-10). Die Auszahlungskonten liegen in der Schweiz, Deutschland oder Österreich (`PAYOUT_COUNTRIES`); Stripe zahlt in der Währung des Bankkontos aus, also CHF oder EUR.
+  - Heute überweist Aera den Anteil in der Währung der Zahlung, mit der Belastung als Quelle (`source_transaction`). Ob Stripe das so annimmt, hängt von der Abrechnungswährung des Plattformkontos ab und davon, ob die Plattform in Konten anderer Länder überweisen darf. Beides hängt am Sitz der Plattform (PRD Abschnitt 2, Rechtsform) und lässt sich erst im Testmodus prüfen (F-26).
+  - Rechnet Stripe um, kostet das eine Gebühr. Die PRD sagt nicht, ob sie der Creator oder die Plattform trägt.
+- **Vorschlag:**
+  1. Der Anteil geht in der Währung der Zahlung. Rechnet Stripe beim Auszahlen auf die Bank um, trägt das der Creator, und das Studio zeigt es bei der Auszahlung.
+  2. Erlaubt Stripe die Überweisung in ein Konto eines anderen Landes nicht, gibt es Konten nur im Land der Plattform, bis du anders entscheidest. Das Land ist Konfiguration (`PAYOUT_COUNTRIES`).
+  3. Ich prüfe beides im Testmodus, sobald der Schlüssel wirkt, und trage hier ein, was Stripe sagt.
+- **Bis zur Antwort:** gebaut ist 1 ohne die Anzeige der Umrechnung (sie kommt mit den Zahlen der Einnahmen in Abschnitt 19). 2 und 3 warten auf den Testmodus.
+- **Blockiert:** die Prüfung im Testmodus in Abschnitt 18 und 19. Gebraucht vor Abschnitt 19.
+- **Antwort:** offen
+
+### F-53 Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe
+- **Frage:** Wie kommt die erziehungsberechtigte Person zu Stripe, und was geschieht, wenn Stripe ein Konto ablehnt?
+- **Hintergrund:**
+  - Nach F-09 lautet das Auszahlungskonto unter 18 auf die erziehungsberechtigte Person. Die Vorlage sagt: «Sie hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe», aber nicht, auf welchem Gerät. Heute öffnet der Creator Stripe auf dem eigenen Gerät, und die Person macht den Schritt mit ihm zusammen.
+  - Stripe prüft die Identität der Person. Ob ihr Name zu dem auf der Zustimmungsseite passt, prüft Aera nicht.
+  - Widerruft die Person die Zustimmung, geht die Seite sofort offline (F-09). Kommt danach eine Zustimmung von einer anderen Person, passt das Konto nicht mehr: Der Punkt «Auszahlung einrichten» gilt wieder als offen. Überweisungen gehen heute aber weiter an das bisherige Konto, auch für Geld, das schon verdient ist.
+  - Lehnt Stripe ein Konto ab, eröffnet Aera kein neues (Antwort 409 `payout_account_rejected`), sonst liesse sich die Prüfung mit einem neuen Konto umgehen. Das Studio sagt «Stripe hat das Konto abgelehnt». Einen Weg weiter gibt es nicht.
+  - Der Satz der Vorlage «Sie hinterlegt ihre Angaben» setzt eine Frau voraus. Die neuen Sätze daneben sind neutral («Stripe fragt nach den Angaben dieser Person»).
+- **Vorschlag:**
+  1. **Eigener Link:** Die erziehungsberechtigte Person bekommt einen Link per E-Mail, wie bei der Zustimmung, und richtet das Konto auf ihrem eigenen Gerät ein. Der gemeinsame Weg auf dem Gerät des Creators bleibt.
+  2. **Name:** Aera vergleicht den Namen, den Stripe geprüft hat, mit dem Namen der Zustimmung. Passt er nicht, sieht es die Moderation in der Support-Ansicht; gesperrt wird nichts automatisch.
+  3. **Neue Zustimmung:** Kommt die Zustimmung von einer anderen Person, stehen neue Überweisungen still, bis ein Konto auf die neue Person bereit ist. Was schon überwiesen ist, bleibt beim alten Konto.
+  4. **Ablehnung:** Das Studio nennt die Adresse des Supports. Ein Admin kann nach Prüfung ein neues Konto erlauben; das steht mit Grund im Protokoll.
+  5. **Wortlaut:** «Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.»
+- **Bis zur Antwort:** Zu 1: der gemeinsame Weg. Zu 2: Die Support-Ansicht zeigt Stand, Land und Inhaber des Kontos, aber nicht den Namen. Zu 3: Der Punkt der Checkliste gilt wieder als offen; die Überweisungen laufen weiter an das bisherige Konto. Zu 4: keine neuen Konten nach einer Ablehnung, ohne Weg über den Support. Zu 5: der Satz der Vorlage.
+- **Blockiert:** der Weg nach einer Ablehnung (4) und das Anhalten der Überweisungen bei einer anderen Person (3). Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
 ## Zugänge und Dienste
 
 ### F-17 Rechtstexte und Impressum
@@ -614,6 +659,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
     - Für Abschnitt 19 schaltest du in der Sandbox TWINT und SEPA-Lastschrift ein.
   - **Neue Umgebung:** Diese Sitzung läuft seit dem 12.12.2026 in der persönlichen Umgebung «patrone». Sie gehört zu diesem Repository, damit der Stripe-Schlüssel nicht in deiner Standard-Umgebung liegt, die alle deine Repositories nutzen.
   - **Bis der Schlüssel da ist:** Ich baue alles, was ohne Stripe prüfbar ist. Die Webhooks prüfe ich mit selbst signierten Ereignissen. Die Prüfung im Testmodus hole ich nach, sobald der Schlüssel wirkt; bis dahin steht sie im Bericht als nicht gelaufen.
+  - **Stand nach Abschnitt 18 (12.12.2026):** Kein Schlüssel ist eingetragen, und `api.stripe.com` ist weiter gesperrt. Die Prüfung im Testmodus ist **nicht gelaufen**. Der Adapter ist gegen einen nachgebauten Stripe-Server und im Browser gegen einen lokalen Stripe-Ersatz geprüft (Bericht `docs/berichte/18-auszahlung.md`). Der Test `packages/payments/test/sandbox.test.ts` läuft, sobald `STRIPE_SECRET_KEY` mit einem Sandbox-Schlüssel gesetzt ist.
+  - **Zusätzlich nötig, sobald die Sandbox da ist:** ein Ereignisziel (Event Destination) für `/webhooks/stripe` mit «Thin»-Ereignissen von der Plattform und den verbundenen Konten: `v2.core.account[…].updated` und die übrigen `v2.core.account`-Ereignisse, `v1.payout.*`, `v1.transfer.*`. Sein Signaturschlüssel (`whsec_…`) kommt als `STRIPE_WEBHOOK_SECRET` in die Umgebung, wie der Schlüssel. Braucht Stripe dafür zwei Ziele (eines für die Plattform, eines für die verbundenen Konten), braucht die API zwei Signaturschlüssel; heute nimmt sie einen.
 
 ---
 
@@ -638,6 +685,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Startwerte aus der PRD: Standard 5 %, Pro 2 %. Trinkgeld ebenfalls 5 %, bis du anders entscheidest.
   - Der Rechner liest die Sätze aus der Konfiguration.
   - Der Vergleich mit Patreon erscheint nur mit Quelle und Datum; ob er bleibt, entscheidest du.
+- **Noch offen aus Abschnitt 18:** Worauf wird die Gebühr gerechnet? Die PRD nennt eine «Plattformgebühr auf Web-Umsatz» von 5 %, sagt aber nicht, ob mit oder ohne Steuer. Die Vorschau im Onboarding rechnet die Gebühr vom Preis und kennt keine Steuer. Gebaut ist die Gebühr auf dem Betrag ohne Steuer, kaufmännisch auf die kleinste Einheit gerundet (`platformFeeOf`). Die Gebühr des Zahlungsanbieters geht ohne Aufschlag an den Creator weiter (PRD Abschnitt 2).
 - **Blockiert:** Gebührenrechner in Abschnitt 13
 - **Antwort:** offen
 

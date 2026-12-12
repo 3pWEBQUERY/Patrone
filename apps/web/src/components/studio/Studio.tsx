@@ -1,15 +1,19 @@
 'use client';
 
 import {
+  formatMoney,
   MEMBER_NOTE_MAX_LENGTH,
   memberNoteTooLong,
+  money,
   normalizeMemberNote,
   PAGE_COLORS,
   PLATFORM_TIME_ZONE,
   STUDIO_FEATURES,
   TIP_SETS,
   tipSetAmounts,
+  PAYOUT_INTERVALS,
   type Area,
+  type PayoutInterval,
   type StudioArea,
   type TipSetId,
 } from '@aera/domain';
@@ -58,6 +62,15 @@ import {
   type TierEditView,
 } from '../page/model';
 import { fileSizeText, mainMonthPrice, priceText, totalBytes } from '../page/offers';
+import {
+  accountNote,
+  calendarDay,
+  hasDashboard,
+  payoutStep,
+  type PayoutLinkView,
+  type PayoutsView,
+  type PayoutStatus,
+} from '../page/payouts';
 import { useAccessText, useDay } from '../page/PostCards';
 import { accessLabel, postDate } from '../page/posts';
 import {
@@ -117,6 +130,8 @@ export interface StudioProps {
   onPage: () => void;
   /** A function was switched: the page's sections follow it. */
   onAreasChanged: () => void;
+  /** Counts the syncs with the payment provider: the income area reloads after each. */
+  payoutsSynced: number;
 }
 
 /**
@@ -916,6 +931,8 @@ function MembersArea(props: PanelProps) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [open, setOpen] = useState<MemberView | null>(null);
   const last = useRef(0);
+  // The first member of a page loaded with «Mehr laden», focused once it is drawn.
+  const focusNext = useRef<string | null>(null);
   const told = useLatest(general);
   const base = `/v1/creators/${view.creatorId}/members`;
   const query = membersQuery(segment, asked, null);
@@ -937,6 +954,13 @@ function MembersArea(props: PanelProps) {
   }, [base, query, toast, told]);
   const loading = loadingMore || (page !== null && page.query !== query);
 
+  useEffect(() => {
+    const id = focusNext.current;
+    if (id === null) return;
+    focusNext.current = null;
+    document.querySelector<HTMLElement>(`[data-member="${id}"]`)?.focus();
+  }, [page]);
+
   async function more() {
     if (page?.next == null || loading) return;
     const call = ++last.current;
@@ -956,12 +980,7 @@ function MembersArea(props: PanelProps) {
       members: withMorePeople(page.members, result.data.members),
     });
     // The first new member takes the focus; «Mehr laden» may be gone.
-    const first = result.data.members[0];
-    if (first !== undefined) {
-      requestAnimationFrame(() =>
-        document.querySelector<HTMLElement>(`[data-member="${first.userId}"]`)?.focus(),
-      );
-    }
+    focusNext.current = result.data.members[0]?.userId ?? null;
   }
 
   function noteSaved(member: MemberView) {
@@ -1275,15 +1294,266 @@ function MemberDialog({
   );
 }
 
-// ── Income and insights: empty until the payments (sections 18 to 23) ─────
+// ── Income (ST-5): payouts from section 18, payments and figures from 19 to 23 ─
 
-function IncomeArea({ heading }: PanelProps) {
-  const t = useTranslations('studio');
+const PAYOUT_BADGES: Record<PayoutStatus, 'live' | 'default' | 'warn' | 'off'> = {
+  paid: 'live',
+  in_transit: 'default',
+  pending: 'default',
+  failed: 'warn',
+  canceled: 'off',
+};
+
+function IncomeArea(props: PanelProps) {
+  const { heading, view, csrfToken, secondFactor, onTask, payoutsSynced, general } = props;
+  const t = useTranslations('studio.income');
+  const studioT = useTranslations('studio');
+  const nav = useTranslations('studio.nav');
+  const format = useFormatter();
+  const locale = useLocale();
+  const toast = useToast();
+  const rhythmId = useId();
+  const [payouts, setPayouts] = useState<PayoutsView | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const base = `/v1/creators/${view.creatorId}/payouts`;
+
+  // Again after every way back from the provider, which changes the account.
+  useEffect(() => {
+    let current = true;
+    void callApi<PayoutsView>(base).then((result) => {
+      if (!current) return;
+      if (result.ok) {
+        setPayouts(result.data);
+        setFailed(false);
+      } else setFailed(true);
+    });
+    return () => {
+      current = false;
+    };
+  }, [base, payoutsSynced, attempt]);
+
+  const month = format.dateTime(new Date(), { month: 'long', timeZone: PLATFORM_TIME_ZONE });
+  const head = <Head heading={heading} title={nav('income')} />;
+  const payments = (
+    <Card title={t('payments')}>
+      <None title={t('none')}>{t('noneText')}</None>
+    </Card>
+  );
+
+  if (payouts === null) {
+    return (
+      <>
+        {head}
+        {failed ? (
+          <p className={styles.none} role="alert">
+            <b>{t('loadFailed')}</b>
+            <Button variant="line" size="small" onClick={() => setAttempt((count) => count + 1)}>
+              {studioT('retry')}
+            </Button>
+          </p>
+        ) : (
+          <Spinner label={t('payouts')} />
+        )}
+      </>
+    );
+  }
+
+  async function chooseInterval(interval: PayoutInterval) {
+    if (saving || payouts === null || interval === payouts.interval) return;
+    if (!secondFactor) {
+      toast.show(t('rhythmSecondFactor'));
+      return;
+    }
+    setSaving(true);
+    const result = await callApi<PayoutsView>(`${base}/interval`, {
+      method: 'PUT',
+      csrfToken,
+      body: { interval },
+    });
+    setSaving(false);
+    if (result.ok) {
+      setPayouts(result.data);
+      toast.show(t('rhythmSaved'));
+    } else toast.show(payoutError(result.code));
+  }
+
+  async function toDashboard() {
+    if (leaving) return;
+    if (!secondFactor) {
+      toast.show(t('rhythmSecondFactor'));
+      return;
+    }
+    setLeaving(true);
+    const result = await callApi<PayoutLinkView>(`${base}/dashboard`, {
+      method: 'POST',
+      csrfToken,
+    });
+    if (result.ok) {
+      window.location.assign(result.data.url);
+      return;
+    }
+    setLeaving(false);
+    toast.show(payoutError(result.code));
+  }
+
+  function payoutError(code: string): string {
+    return code === 'provider_unavailable' || code === 'provider_rejected'
+      ? t('providerFailed')
+      : general(code);
+  }
+
+  const step = payoutStep(payouts);
+  const account = payouts.account;
+  const note = account === null ? null : accountNote(account);
+  const ready = payouts.ready;
+  const regions = new Intl.DisplayNames([locale], { type: 'region' });
+  const day = (iso: string) =>
+    format.dateTime(new Date(iso), { dateStyle: 'medium', timeZone: PLATFORM_TIME_ZONE });
+
+  let band: ReactNode = null;
+  if (payouts.ownAccountDue && step !== 'done') {
+    band = (
+      <p className={styles.band}>
+        <span>{t('bandOwn')}</span>
+        <button type="button" data-task="payout" onClick={() => onTask('payout')}>
+          {t('bandOwnAction')}
+        </button>
+      </p>
+    );
+  } else if (!ready) {
+    band = (
+      <p className={styles.band}>
+        <span>{t('band')}</span>
+        {payouts.available && (
+          <button type="button" data-task="payout" onClick={() => onTask('payout')}>
+            {t('bandAction')}
+          </button>
+        )}
+      </p>
+    );
+  }
+
+  // Setting up is the band's action; the account row only corrects or shows the account.
+  let accountAction: ReactNode = null;
+  if (payouts.available) {
+    if (step === 'fix' || (account?.actionNeeded === true && step === 'done')) {
+      accountAction = (
+        <Button variant="line" size="small" onClick={() => onTask('payout')}>
+          {t('complete')}
+        </Button>
+      );
+    } else if (hasDashboard(account) && account?.state !== 'restricted') {
+      accountAction = (
+        <Button variant="line" size="small" loading={leaving} onClick={() => void toDashboard()}>
+          {t('dashboard')}
+        </Button>
+      );
+    }
+  }
+
   return (
     <>
-      <Head heading={heading} title={t('nav.income')} />
-      <Card title={t('income.payments')}>
-        <None title={t('income.none')}>{t('income.noneText')}</None>
+      {head}
+      {band}
+      <div className={styles.kpis}>
+        <Kpi
+          label={t('balance')}
+          value={NO_FIGURE}
+          note={ready ? t('balanceSince') : t('balanceOpen')}
+        />
+        <Kpi
+          label={t('next')}
+          value={
+            payouts.nextPayoutOn === null
+              ? t('nextOpen')
+              : format.dateTime(calendarDay(payouts.nextPayoutOn), {
+                  day: 'numeric',
+                  month: 'long',
+                  timeZone: 'UTC',
+                })
+          }
+          note={t(`intervalNotes.${payouts.interval}`)}
+        />
+        <Kpi label={t('netMonth', { month })} value={NO_FIGURE} note={t('netNote')} />
+      </div>
+      {payments}
+      <Card title={t('payouts')}>
+        <div className={styles.setting}>
+          <b>
+            <label htmlFor={rhythmId}>{t('rhythm')}</label>
+          </b>
+          <small id={`${rhythmId}-hint`}>{t('rhythmHint')}</small>
+          <select
+            id={rhythmId}
+            className={styles.select}
+            value={payouts.interval}
+            aria-describedby={`${rhythmId}-hint`}
+            disabled={saving}
+            onChange={(event) => void chooseInterval(event.target.value as PayoutInterval)}
+          >
+            {PAYOUT_INTERVALS.map((interval) => (
+              <option key={interval} value={interval}>
+                {t(`intervals.${interval}`)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className={styles.setting} data-payout-account={account?.state ?? 'none'}>
+          <b>{t('account')}</b>
+          <small>
+            {account === null || note === null
+              ? t('accountNone')
+              : [
+                  t(`accountNotes.${note}`, {
+                    date:
+                      account.deadline === null
+                        ? ''
+                        : format.dateTime(new Date(account.deadline), { dateStyle: 'long' }),
+                  }),
+                  t('accountIn', {
+                    code: account.country,
+                    country: regions.of(account.country) ?? account.country,
+                  }),
+                  account.holder === 'guardian' ? t('accountGuardian') : '',
+                ]
+                  .filter((part) => part !== '')
+                  .join(' ')}
+          </small>
+          {accountAction}
+        </div>
+        {payouts.payouts.length > 0 && (
+          <div className={styles.tableWrap}>
+            <table className={styles.grid}>
+              <thead>
+                <tr>
+                  <th scope="col">{t('date')}</th>
+                  <th scope="col">{t('status')}</th>
+                  <th scope="col" className={styles.num}>
+                    {t('amount')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {payouts.payouts.map((payout) => (
+                  <tr key={payout.id}>
+                    <td>{day(payout.arrivalAt)}</td>
+                    <td>
+                      <Badge tone={PAYOUT_BADGES[payout.status]}>
+                        {t(`statuses.${payout.status}`)}
+                      </Badge>
+                    </td>
+                    <td className={styles.num}>
+                      {formatMoney(money(BigInt(payout.amount), payout.currency), locale)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </>
   );

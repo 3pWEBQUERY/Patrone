@@ -196,18 +196,17 @@ export function createStripeProvider(
   config: StripeConfig,
   options: StripeProviderOptions = {},
 ): PaymentProvider {
+  // Tests point the client at a local server; the configuration refuses
+  // that in production and with a live key.
+  const endpoint = options.endpoint ?? config.endpoint;
   const stripe = new Stripe(config.secretKey, {
     apiVersion: '2026-11-18.endive',
     maxNetworkRetries: options.maxNetworkRetries ?? 2,
     timeout: 30_000,
     appInfo: { name: 'Aera' },
-    ...(options.endpoint === undefined
+    ...(endpoint === null
       ? {}
-      : {
-          host: options.endpoint.host,
-          port: options.endpoint.port,
-          protocol: options.endpoint.protocol,
-        }),
+      : { host: endpoint.host, port: endpoint.port, protocol: endpoint.protocol }),
   });
   const tolerance = options.signatureTolerance ?? 300;
 
@@ -223,7 +222,7 @@ export function createStripeProvider(
             dashboard: 'express',
             identity: {
               country: input.country.toLowerCase(),
-              // The person with parental responsibility holds it as herself (F-09).
+              // The person with parental responsibility holds it as an individual (F-09).
               ...(input.holder === 'guardian' ? { entity_type: 'individual' as const } : {}),
             },
             configuration: {

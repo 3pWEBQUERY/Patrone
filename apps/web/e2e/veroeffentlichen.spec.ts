@@ -10,8 +10,8 @@ import {
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 
-// A page that sells nothing yet: posts only, no first offer. Payouts come with
-// section 18, so a page with paid offers cannot go live before that.
+// A page that sells nothing yet: posts only, no first offer. It needs no
+// payout to go live; setting one up is open but not required.
 const FREE_PAGE = { noOffer: true, areas: { off: ['tips', 'shop'] } } as const;
 
 async function writePost(page: Page, creator: Creator, title: string): Promise<void> {
@@ -69,11 +69,11 @@ test.describe('Checkliste und Veröffentlichen', () => {
     const bar = page.getByRole('banner');
     await expect(bar.getByText('Entwurf', { exact: true })).toBeVisible();
 
-    // The checklist: the page exists, the look and the first post are open,
-    // payouts come later. Only the post is required.
+    // The checklist: the page exists, the look, the first post and the payout
+    // are open. Only the post is required.
     const rail = page.getByRole('complementary', { name: 'Checkliste' });
     await expect(rail.getByRole('heading', { name: /Bis deine Seite\s*live ist\./ })).toBeVisible();
-    await expect(rail.getByText('1 von 3 erledigt')).toBeVisible();
+    await expect(rail.getByText('1 von 4 erledigt')).toBeVisible();
     await expect(rail.getByText('1 Pflichtpunkt offen')).toBeVisible();
     await unfold(page, rail);
     const publish = rail.getByRole('button', { name: 'Seite veröffentlichen' });
@@ -81,8 +81,8 @@ test.describe('Checkliste und Veröffentlichen', () => {
     await expect(rail.getByText('Es fehlt noch: Ersten Beitrag veröffentlichen.')).toBeVisible();
     await expect(rail.getByText(`${creator.address}.`, { exact: false }).first()).toBeVisible();
     const payout = rail.getByRole('listitem').filter({ hasText: 'Auszahlung einrichten' });
-    await expect(payout.getByText('Kommt später', { exact: true })).toBeVisible();
-    await expect(payout.getByRole('button')).toHaveCount(0);
+    await expect(payout.getByText('Kommt später', { exact: true })).toHaveCount(0);
+    await expect(payout.getByRole('button')).toHaveCount(1);
     await expectNoBlockingFindings(page);
 
     // «Profilbild und Titelbild hochladen» leads to the cover.
@@ -99,7 +99,7 @@ test.describe('Checkliste und Veröffentlichen', () => {
     await post.getByLabel('Text', { exact: true }).fill('Hallo zusammen.');
     await post.getByRole('button', { name: 'Veröffentlichen' }).click();
     await expect(post).toBeHidden();
-    await expect(rail.getByText('2 von 3 erledigt')).toBeVisible();
+    await expect(rail.getByText('2 von 4 erledigt')).toBeVisible();
     await expect(rail.getByText('Bereit zum Start')).toBeVisible();
     await expect(
       rail.getByText(

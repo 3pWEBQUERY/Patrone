@@ -118,6 +118,26 @@ function accountOf(row: PayoutAccountRow) {
   };
 }
 
+/** Support (A-1): the identity check at the provider, read only. */
+export const supportPayoutView = z.object({
+  /** Where transfers go; null before the first account. */
+  account: accountView.nullable(),
+  /** The own account at 18, while payouts still go to the guardian. */
+  candidate: accountView.nullable(),
+});
+export type SupportPayoutView = z.infer<typeof supportPayoutView>;
+
+export async function supportPayoutOf(tenant: TenantDb): Promise<SupportPayoutView> {
+  const [current, candidate] = await Promise.all([
+    currentPayoutAccount(tenant),
+    candidatePayoutAccount(tenant),
+  ]);
+  return {
+    account: current === null ? null : accountOf(current),
+    candidate: candidate === null ? null : accountOf(candidate),
+  };
+}
+
 /** The consent that a guardian's account rests on: the latest one, if given. */
 async function givenConsentOf(tenant: TenantDb): Promise<{ id: string; email: string } | null> {
   const consent = await tenant.guardianConsent.findFirst({
@@ -241,13 +261,28 @@ async function accountForLink(
     candidatePayoutAccount(tenant),
   ]);
   const holder: PayoutHolder = payoutHolderFor(minor);
-  const usable = (row: PayoutAccountRow | null): row is PayoutAccountRow =>
-    row !== null && payoutAccountState(factsOf(row)) !== 'rejected';
+  /**
+   * The account the holder works on. One the provider rejected stays: a new
+   * account for the same holder would go around the provider's decision.
+   * What the creator can do then is open (F-53).
+   */
+  const kept = (row: PayoutAccountRow): PayoutAccountRow => {
+    if (payoutAccountState(factsOf(row)) === 'rejected') {
+      throw new ApiError(
+        409,
+        'payout_account_rejected',
+        'The payment provider rejected the account',
+      );
+    }
+    return row;
+  };
 
   // At 18 the creator's own account is made beside the guardian's (F-09).
   const ownDue = current !== null && needsOwnPayoutAccount(current.holder, minor);
-  if (ownDue && usable(candidate)) return candidate;
-  if (!ownDue && usable(current) && fits(current, minor, consent?.id ?? null)) return current;
+  if (ownDue && candidate !== null) return kept(candidate);
+  // Under 18 an account of another guardian does not fit: theirs is made.
+  if (!ownDue && current !== null && fits(current, minor, consent?.id ?? null))
+    return kept(current);
 
   const { country } = input;
   if (country === null) {

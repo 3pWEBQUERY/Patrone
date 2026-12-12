@@ -1,7 +1,7 @@
 'use client';
 
 import { Badge, Button, Card, Dialog, TextField, useToast } from '@aera/ui';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
 import { callApi } from '../../auth/api';
 import { pageUrl } from '../page/host';
@@ -300,6 +300,7 @@ function AccountCards({
                         ? creator.slug
                         : t('support.lockedSince', { date: when(creator.lockedAt) })}
                     </small>
+                    <PayoutFacts payout={creator.payout} />
                     <Button
                       variant="line"
                       size="small"
@@ -324,6 +325,52 @@ function AccountCards({
         </Card>
       </div>
     </div>
+  );
+}
+
+/**
+ * The payout account of a page and the holder's identity check at Stripe
+ * (A-1), as Stripe last reported it; read only.
+ */
+function PayoutFacts({ payout }: { payout: AccountView['creators'][number]['payout'] }) {
+  const t = useTranslations('admin.support');
+  const locale = useLocale();
+  const format = useFormatter();
+  const regions = new Intl.DisplayNames([locale], { type: 'region' });
+  const country = (code: string) => regions.of(code) ?? code;
+  const { account, candidate } = payout;
+  if (account === null) return <small>{t('payoutNone')}</small>;
+  return (
+    <>
+      <small>
+        {t('payoutLine', {
+          state: t(`payoutStates.${account.state}`),
+          code: account.country,
+          country: country(account.country),
+          holder: account.holder,
+        })}
+      </small>
+      {account.payoutsPaused && <small>{t('payoutPaused')}</small>}
+      {account.deadline !== null && (
+        <small>
+          {t('payoutDeadline', {
+            date: format.dateTime(new Date(account.deadline), { dateStyle: 'medium' }),
+          })}
+        </small>
+      )}
+      {account.reasons.length > 0 && (
+        <small>{t('payoutReasons', { codes: account.reasons.join(', ') })}</small>
+      )}
+      {candidate !== null && (
+        <small>
+          {t('payoutCandidate', {
+            state: t(`payoutStates.${candidate.state}`),
+            code: candidate.country,
+            country: country(candidate.country),
+          })}
+        </small>
+      )}
+    </>
   );
 }
 

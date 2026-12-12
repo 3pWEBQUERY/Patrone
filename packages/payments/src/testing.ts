@@ -83,6 +83,7 @@ export function createMemoryProvider(
     secretKey: 'sk_test_memory',
     webhookSecret: options.webhookSecret ?? TEST_WEBHOOK_SECRET,
     livemode: options.livemode ?? false,
+    endpoint: null,
   });
   const accounts = new Map<string, ProviderAccount>();
   const intervals = new Map<string, PayoutInterval>();

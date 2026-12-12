@@ -6,6 +6,7 @@ import { loadApiConfig } from '@aera/config';
 import {
   createPrismaClient,
   databaseFromClient,
+  openPayoutAccount,
   setPostRules,
   type Database,
   type PrismaClient,
@@ -825,6 +826,7 @@ describe('the support view (A-7)', () => {
           role: 'owner',
           slug: page.address,
           pageName: 'Atelier Nordlicht',
+          payout: { account: null, candidate: null },
         },
       ],
     });
@@ -847,6 +849,49 @@ describe('the support view (A-7)', () => {
       ['Rückfrage.', { found: true }],
       ['Suche.', { found: false }],
     ]);
+  });
+});
+
+describe('the identity check in the support view (A-1)', () => {
+  it('shows the payout account as the provider reports it, with its reasons', async () => {
+    const admin = await staff('admin');
+    const page = await livePage();
+    const deadline = new Date('2027-01-15T00:00:00.000Z');
+    await openPayoutAccount(db.forCreator(page.creatorId), {
+      providerAccountId: unique('acct'),
+      holder: 'creator',
+      guardianConsentId: null,
+      country: 'CH',
+      state: {
+        transfers: 'pending',
+        payouts: 'pending',
+        actionNeeded: true,
+        deadline,
+        reasons: ['requirements_past_due'],
+        closed: false,
+      },
+      candidate: false,
+      at: new Date(),
+    });
+    const view = await ok<{
+      creators: { payout: { account: Record<string, unknown> | null; candidate: null } }[];
+    }>(admin.who, 'POST', '/v1/admin/accounts/lookup', {
+      account: page.owner.email,
+      reason: 'Frage zur Auszahlung.',
+    });
+    expect(view.creators[0]?.payout).toEqual({
+      account: {
+        holder: 'creator',
+        country: 'CH',
+        state: 'incomplete',
+        payoutsPaused: false,
+        actionNeeded: true,
+        deadline: deadline.toISOString(),
+        reasons: ['requirements_past_due'],
+        syncedAt: expect.any(String),
+      },
+      candidate: null,
+    });
   });
 });
 

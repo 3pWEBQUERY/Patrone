@@ -146,11 +146,13 @@ describe('where an item leads', () => {
     expect(actionOf(item('post', false))).toBe('post');
     expect(actionOf(item('tiers', false))).toBe('tiers');
     expect(actionOf(item('consent', false))).toBe('consent');
+    expect(actionOf(item('payout', false, { required: true }))).toBe('payout');
   });
 
   it('leads nowhere from done items and what comes later', () => {
     expect(actionOf(item('look', true))).toBeNull();
     expect(actionOf(item('setup', true))).toBeNull();
+    expect(actionOf(item('payout', true))).toBeNull();
     expect(actionOf(item('payout', false, { later: true }))).toBeNull();
     expect(actionOf(item('patreon', false, { later: true }))).toBeNull();
     expect(actionOf(item('channel', false, { later: true }))).toBeNull();

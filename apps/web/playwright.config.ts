@@ -11,6 +11,15 @@ const CI = Boolean(process.env.CI);
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 const API_PORT = process.env.API_PORT ?? '4000';
 const ISSUER_PORT = '4455';
+const STRIPE_PORT = '4466';
+// Test values for the local Stripe stand-in, not secrets: it answers nothing else.
+const STRIPE_TEST_KEY = 'sk_test_e2eStandin';
+const stripeEnv = {
+  STRIPE_SECRET_KEY: STRIPE_TEST_KEY,
+  STRIPE_WEBHOOK_SECRET: 'whsec_e2eStandin',
+  STRIPE_ALLOW_LIVE: 'false',
+  STRIPE_API_ENDPOINT: `http://127.0.0.1:${STRIPE_PORT}`,
+};
 
 // Locally only Chromium is installed; CI runs Firefox and WebKit as well.
 const engines = CI
@@ -21,11 +30,12 @@ const engines = CI
     ]
   : [{ name: 'chromium', use: devices['Desktop Chrome'] }];
 
-// The API runs as configured in .env, with Google pointed at the local test
-// provider, and with the per-IP limits raised: every browser request reaches
+// The API runs as configured in .env, with Google and Stripe pointed at local
+// stand-ins, and with the per-IP limits raised: every browser request reaches
 // the API through the web server on 127.0.0.1.
 const apiEnv = {
   WEB_ORIGIN,
+  ...stripeEnv,
   GOOGLE_ISSUER: `http://127.0.0.1:${ISSUER_PORT}`,
   GOOGLE_CLIENT_ID: 'aera-google',
   GOOGLE_CLIENT_SECRET: 'google-test-secret',
@@ -62,6 +72,15 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
+      name: 'stripe stand-in',
+      command: 'pnpm exec tsx test/e2e-stripe.ts',
+      cwd: '../api',
+      url: `http://127.0.0.1:${STRIPE_PORT}/health`,
+      reuseExistingServer: false,
+      env: { E2E_STRIPE_PORT: STRIPE_PORT, E2E_STRIPE_KEY: STRIPE_TEST_KEY },
+      timeout: 60_000,
+    },
+    {
       name: 'api',
       command: 'pnpm exec tsx --env-file-if-exists=../../.env src/server.ts',
       cwd: '../api',
@@ -75,7 +94,7 @@ export default defineConfig({
       command: 'pnpm exec tsx --env-file-if-exists=../../.env src/main.ts',
       cwd: '../worker',
       wait: { stdout: /worker started/ },
-      env: { WEB_ORIGIN },
+      env: { WEB_ORIGIN, ...stripeEnv },
       timeout: 60_000,
     },
     {

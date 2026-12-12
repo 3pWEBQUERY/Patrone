@@ -513,12 +513,18 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
       STRIPE_SECRET_KEY: testKey,
       STRIPE_WEBHOOK_SECRET: signing,
     });
-    expect(config.stripe).toEqual({ secretKey: testKey, webhookSecret: signing, livemode: false });
+    expect(config.stripe).toEqual({
+      secretKey: testKey,
+      webhookSecret: signing,
+      livemode: false,
+      endpoint: null,
+    });
     const restricted = `rk_test_${'c3'.repeat(12)}`;
     expect(loadWorkerConfig({ ...workerEnv, STRIPE_SECRET_KEY: restricted }).stripe).toEqual({
       secretKey: restricted,
       webhookSecret: null,
       livemode: false,
+      endpoint: null,
     });
   });
 
@@ -566,5 +572,34 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
     expect(loadWorkerConfig({ ...production, STRIPE_ALLOW_LIVE: 'true' }).stripe?.livemode).toBe(
       true,
     );
+  });
+
+  it('points the client at a local stand-in only in tests and with a test key', () => {
+    const local = { ...workerEnv, STRIPE_SECRET_KEY: testKey };
+    expect(
+      loadWorkerConfig({ ...local, STRIPE_API_ENDPOINT: 'http://127.0.0.1:4410' }).stripe?.endpoint,
+    ).toEqual({ host: '127.0.0.1', port: 4410, protocol: 'http' });
+    expect(
+      loadWorkerConfig({ ...local, STRIPE_API_ENDPOINT: 'https://stripe.test' }).stripe?.endpoint,
+    ).toEqual({ host: 'stripe.test', port: 443, protocol: 'https' });
+    expect(
+      loadWorkerConfig({ ...local, STRIPE_API_ENDPOINT: 'http://stripe.test' }).stripe?.endpoint,
+    ).toEqual({ host: 'stripe.test', port: 80, protocol: 'http' });
+    expect(loadWorkerConfig({ ...local, STRIPE_API_ENDPOINT: '' }).stripe?.endpoint).toBeNull();
+    expect(
+      issuesOf(() => loadWorkerConfig({ ...local, STRIPE_API_ENDPOINT: 'ftp://stripe.test' })),
+    ).toContain('STRIPE_API_ENDPOINT');
+    expect(
+      issuesOf(() =>
+        loadWorkerConfig({
+          ...workerEnv,
+          NODE_ENV: 'production',
+          WEB_ORIGIN: `https://${platformEnv.PLATFORM_DOMAIN}`,
+          S3_ENDPOINT: 'https://storage.example',
+          STRIPE_SECRET_KEY: testKey,
+          STRIPE_API_ENDPOINT: 'http://127.0.0.1:4410',
+        }),
+      ),
+    ).toContain('STRIPE_API_ENDPOINT: only for tests');
   });
 });

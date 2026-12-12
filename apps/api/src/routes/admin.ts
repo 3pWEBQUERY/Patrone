@@ -24,6 +24,7 @@ import { viewerFor } from '@aera/access';
 import type { EmailOutbox } from '../email-outbox.js';
 import { ApiError } from '../errors.js';
 import { notFound } from '../page-view.js';
+import { supportPayoutOf, supportPayoutView } from '../payouts.js';
 import { staffOf } from '../staff.js';
 
 /**
@@ -199,6 +200,8 @@ const accountView = z.object({
       pageName: z.string().nullable(),
       publishedAt: z.date().nullable(),
       lockedAt: z.date().nullable(),
+      /** A-1: the payout account and the holder's identity check at the provider. */
+      payout: supportPayoutView,
     }),
   ),
   history: z.array(actionView),
@@ -741,7 +744,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
       const creators = await Promise.all(
         memberships.map(async ({ creatorId, role }) => {
           const tenant = db.forCreator(creatorId);
-          const [creator, page] = await Promise.all([
+          const [creator, page, payout] = await Promise.all([
             tenant.creator.findUniqueOrThrow({
               where: { id: creatorId },
               select: { slug: true, lockedAt: true },
@@ -750,6 +753,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
               where: { creatorId },
               select: { name: true, publishedAt: true },
             }),
+            supportPayoutOf(tenant),
           ]);
           return {
             creatorId,
@@ -758,6 +762,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
             pageName: page?.name ?? null,
             publishedAt: page?.publishedAt ?? null,
             lockedAt: creator.lockedAt,
+            payout,
           };
         }),
       );

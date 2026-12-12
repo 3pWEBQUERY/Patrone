@@ -114,6 +114,12 @@ export const paymentsSchema = z.object({
   STRIPE_WEBHOOK_SECRET: optionalText,
   // Live keys are refused unless this is true, and only in production.
   STRIPE_ALLOW_LIVE: flag.default(false),
+  // A local stand-in for Stripe's API, for the browser tests only: refused
+  // in production and with a live key.
+  STRIPE_API_ENDPOINT: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.url({ protocol: /^https?$/ }).optional(),
+  ),
 });
 
 /** 32 bytes as 64 hex characters; a secret, never logged. */
@@ -231,6 +237,8 @@ export interface StripeConfig {
   /** Signing secret of the event destination; the API needs it, others do not. */
   webhookSecret: string | null;
   livemode: boolean;
+  /** A local stand-in for Stripe's API (browser tests); null for Stripe itself. */
+  endpoint: { host: string; port: number; protocol: 'http' | 'https' } | null;
 }
 
 export interface StorageConfig {
@@ -467,7 +475,25 @@ function stripeConfig(
       issues.push('STRIPE_WEBHOOK_SECRET: expected a signing secret (whsec_)');
     }
   }
-  return { secretKey: key, webhookSecret: needsWebhookSecret ? (secret ?? null) : null, livemode };
+  let endpoint: StripeConfig['endpoint'] = null;
+  if (env.STRIPE_API_ENDPOINT !== undefined) {
+    if (env.NODE_ENV === 'production' || livemode) {
+      issues.push('STRIPE_API_ENDPOINT: only for tests, never in production or with a live key');
+    }
+    const url = new URL(env.STRIPE_API_ENDPOINT);
+    const protocol = url.protocol === 'https:' ? 'https' : 'http';
+    endpoint = {
+      host: url.hostname,
+      port: url.port === '' ? (protocol === 'https' ? 443 : 80) : Number(url.port),
+      protocol,
+    };
+  }
+  return {
+    secretKey: key,
+    webhookSecret: needsWebhookSecret ? (secret ?? null) : null,
+    livemode,
+    endpoint,
+  };
 }
 
 /** Reads the settings every service shares (web, api, worker, cron). */

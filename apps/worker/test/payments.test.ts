@@ -252,6 +252,22 @@ describe('account events (ON-10)', () => {
     expect(await processEvent(deps(), id)).toBe('skipped');
   });
 
+  it('ends with what the provider says now, in whatever order the events come (criterion 10)', async () => {
+    const { tenant, account } = await creatorWithAccount(PENDING);
+    // Stripe told of «pending», then of «active»; the events arrive the other way round.
+    const earlier = await accountEvent(account.providerAccountId);
+    provider.updateAccount(account.providerAccountId, ACTIVE);
+    const later = await accountEvent(account.providerAccountId);
+
+    expect(await processEvent(deps(), later)).toBe('processed');
+    expect(await processEvent(deps(), earlier)).toBe('processed');
+    const row = await tenant.payoutAccount.findUniqueOrThrow({ where: { id: account.id } });
+    expect(row.transfersStatus).toBe('active');
+    // Delivered twice, each is handled once.
+    expect(await processEvent(deps(), later)).toBe('skipped');
+    expect(await processEvent(deps(), earlier)).toBe('skipped');
+  });
+
   it('lets the own account take over at 18 once it may receive transfers (F-09)', async () => {
     const { creatorId, tenant, account: before } = await creatorWithAccount();
     const own = await withAccount(creatorId, PENDING, true);

@@ -31,7 +31,12 @@ beforeAll(async () => {
     {
       rateLimitPerMinute: 10_000,
       // Payments on, against a provider in memory: the routes do their real work.
-      stripe: { secretKey: 'sk_test_memory', webhookSecret: TEST_WEBHOOK_SECRET, livemode: false },
+      stripe: {
+        secretKey: 'sk_test_memory',
+        webhookSecret: TEST_WEBHOOK_SECRET,
+        livemode: false,
+        endpoint: null,
+      },
       auth: authConfig({
         limits: {
           linksPerAddressPerHour: 1_000,

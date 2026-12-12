@@ -1,0 +1,199 @@
+import type { PayoutInterval } from '@aera/domain';
+
+/**
+ * Payouts as the web shows them (apps/api/src/payouts.ts; PRD ON-10, ST-5,
+ * F-09): the view the API answers with, which step the creator is at, and
+ * the way back from the payment provider. The rules are the server's; here
+ * they are only shown.
+ */
+
+export type PayoutAccountStateView =
+  'incomplete' | 'verifying' | 'active' | 'restricted' | 'rejected';
+
+export interface PayoutAccountView {
+  readonly holder: 'creator' | 'guardian';
+  readonly country: string;
+  readonly state: PayoutAccountStateView;
+  /** Transfers arrive, but the provider holds them back from the bank. */
+  readonly payoutsPaused: boolean;
+  /** The provider waits for the holder to give or correct something. */
+  readonly actionNeeded: boolean;
+  readonly deadline: string | null;
+  readonly reasons: readonly string[];
+  readonly syncedAt: string | null;
+}
+
+export type PayoutStatus = 'pending' | 'in_transit' | 'paid' | 'failed' | 'canceled';
+
+export interface PayoutView {
+  readonly id: string;
+  /** Minor units; negative when the provider took money from the bank. */
+  readonly amount: number;
+  readonly currency: string;
+  readonly status: PayoutStatus;
+  readonly arrivalAt: string;
+  readonly failureCode: string | null;
+}
+
+/** GET /v1/creators/:id/payouts and the answers of …/sync and …/interval. */
+export interface PayoutsView {
+  /** The payment provider is configured on this platform. */
+  readonly available: boolean;
+  /** Who holds a new account: under 18 the guardian (F-09). */
+  readonly holder: 'creator' | 'guardian';
+  readonly blocked: 'consent_missing' | null;
+  readonly countries: readonly string[];
+  readonly account: PayoutAccountView | null;
+  /** At 18 with the guardian's account: the creator opens one of their own. */
+  readonly ownAccountDue: boolean;
+  readonly candidate: PayoutAccountView | null;
+  /** Transfers arrive: the checklist's «Auszahlung einrichten» is done. */
+  readonly ready: boolean;
+  readonly interval: PayoutInterval;
+  readonly appliedInterval: PayoutInterval | null;
+  /** YYYY-MM-DD in the platform's time zone, once transfers arrive. */
+  readonly nextPayoutOn: string | null;
+  readonly payouts: readonly PayoutView[];
+}
+
+/** The answer of …/payouts/link and …/payouts/dashboard. */
+export interface PayoutLinkView {
+  readonly url: string;
+  readonly expiresAt: string;
+}
+
+// ── The step the creator is at ─────────────────────────────────────────
+
+/**
+ * What the dialog «Auszahlung einrichten» offers:
+ * - `setup`: a new account (none yet, or the own one at 18);
+ * - `continue`: the details at the provider are not finished;
+ * - `fix`: the provider asks for more or holds the account back;
+ * - `check`: the provider is checking; the details can still be changed;
+ * - `done`: transfers arrive;
+ * - `rejected`: the provider will not work with the holder; what then is F-53;
+ * - `consent`: under 18 the guardian has to consent first;
+ * - `unavailable`: the platform has no payment provider yet.
+ */
+export type PayoutStep =
+  'setup' | 'continue' | 'fix' | 'check' | 'done' | 'rejected' | 'consent' | 'unavailable';
+
+/** The account a link leads into: at 18 the own one beside the guardian's. */
+export function accountInMaking(view: PayoutsView): PayoutAccountView | null {
+  return view.ownAccountDue ? view.candidate : view.account;
+}
+
+export function payoutStep(view: PayoutsView): PayoutStep {
+  if (!view.available) return 'unavailable';
+  if (view.ready && !view.ownAccountDue) return 'done';
+  if (view.blocked === 'consent_missing') return 'consent';
+  const account = accountInMaking(view);
+  if (account === null) return 'setup';
+  switch (account.state) {
+    case 'rejected':
+      return 'rejected';
+    case 'incomplete':
+      return 'continue';
+    case 'restricted':
+      return 'fix';
+    case 'verifying':
+      return account.actionNeeded ? 'fix' : 'check';
+    case 'active':
+      // Transfers arrive but the account does not fit the creator any more
+      // (another guardian consented): a new account is needed.
+      return account.actionNeeded ? 'fix' : 'setup';
+  }
+}
+
+/** A new account is opened: the provider needs to know its country. */
+export function asksCountry(step: PayoutStep): boolean {
+  return step === 'setup';
+}
+
+/**
+ * The country a new account is opened in, as chosen in the dialog: one of
+ * the platform's countries, or null until one is chosen. With only one
+ * country there is nothing to choose.
+ */
+export function chosenCountry(countries: readonly string[], chosen: string): string | null {
+  if (countries.length === 1) return countries[0] ?? null;
+  return countries.includes(chosen) ? chosen : null;
+}
+
+// ── The way back from the provider ─────────────────────────────────────
+
+/**
+ * The provider sends the holder back with `?auszahlung=zurueck` once they
+ * leave its pages, and with `?auszahlung=erneuern` when the link ran out
+ * or was used before.
+ */
+export type PayoutReturn = 'back' | 'renew';
+
+export function payoutReturnOf(value: string | readonly string[] | undefined): PayoutReturn | null {
+  const first = Array.isArray(value) ? value[0] : value;
+  if (first === 'zurueck') return 'back';
+  if (first === 'erneuern') return 'renew';
+  return null;
+}
+
+/** The address without `auszahlung`, as it stays once the return is handled. */
+export function withoutPayoutReturn(href: string): string {
+  const url = new URL(href);
+  url.searchParams.delete('auszahlung');
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+/** What the toast says after the way back, by the step the creator is at now. */
+export type ReturnNotice = 'ready' | 'checking' | 'unfinished' | 'needed';
+
+export function returnNotice(view: PayoutsView): ReturnNotice {
+  switch (payoutStep(view)) {
+    case 'done':
+      return 'ready';
+    case 'check':
+      return 'checking';
+    case 'fix':
+      return 'needed';
+    default:
+      return 'unfinished';
+  }
+}
+
+// ── The studio's card «Auszahlungen» ───────────────────────────────────
+
+/** How the account's state reads in the studio. */
+export type AccountNote =
+  | 'active'
+  | 'paused'
+  | 'verifying'
+  | 'incomplete'
+  | 'needed'
+  | 'neededBy'
+  | 'restricted'
+  | 'rejected';
+
+export function accountNote(account: PayoutAccountView): AccountNote {
+  if (account.state === 'rejected') return 'rejected';
+  if (account.actionNeeded) return account.deadline === null ? 'needed' : 'neededBy';
+  switch (account.state) {
+    case 'active':
+      return account.payoutsPaused ? 'paused' : 'active';
+    case 'verifying':
+      return 'verifying';
+    case 'incomplete':
+      return 'incomplete';
+    case 'restricted':
+      return 'restricted';
+  }
+}
+
+/** The provider's own overview opens once the holder has given their details. */
+export function hasDashboard(account: PayoutAccountView | null): boolean {
+  return account !== null && account.state !== 'incomplete' && account.state !== 'rejected';
+}
+
+/** The day of a payout or of the next one, without a time zone shift. */
+export function calendarDay(isoDay: string): Date {
+  const [year, month, day] = isoDay.split('-').map(Number);
+  return new Date(Date.UTC(year ?? 1970, (month ?? 1) - 1, day ?? 1, 12));
+}

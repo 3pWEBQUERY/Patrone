@@ -3,11 +3,13 @@ import { getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import { Blocker } from '../../../components/page/Blocker';
 import { MyArea } from '../../../components/page/MyArea';
+import { payoutReturnOf } from '../../../components/page/payouts';
 import { areaOfSlugs, STUDIO_PATH } from '../../../components/studio/model';
 import { loadMyArea } from '../../mein-bereich/load';
 
 interface StudioPageProps {
   params: Promise<{ bereich?: string[] }>;
+  searchParams: Promise<{ auszahlung?: string | string[] }>;
 }
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -26,9 +28,10 @@ export async function generateMetadata(): Promise<Metadata> {
 /**
  * The studio (PRD SN-1 to SN-3): «Mein Bereich» opened in the studio mode,
  * at the area the address names. An unknown area leads to the start.
+ * `?auszahlung=…` is the way back from the payment provider's pages.
  */
-export default async function StudioPage({ params }: StudioPageProps) {
-  const { bereich = [] } = await params;
+export default async function StudioPage({ params, searchParams }: StudioPageProps) {
+  const [{ bereich = [] }, { auszahlung }] = await Promise.all([params, searchParams]);
   const area = areaOfSlugs(bereich);
   if (area === null) redirect(STUDIO_PATH);
   const state = await loadMyArea();
@@ -40,6 +43,7 @@ export default async function StudioPage({ params }: StudioPageProps) {
       secondFactor={state.secondFactor}
       initialMode="studio"
       initialArea={area}
+      payoutReturn={payoutReturnOf(auszahlung)}
     />
   );
 }

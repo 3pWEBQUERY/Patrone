@@ -31,11 +31,11 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | erledigt; Spalten Name und Herkunft der Mitglieder blockiert (F-46, F-48) |
 | 13 | Startseite und Entdeckungs-Feed | – | blockiert (F-01, F-28, F-29) |
 | 14 | Admin und Moderation | **13** | erledigt; Meldegründe, Erklärung, Widerspruch und Rückmeldung offen (F-49), automatische Upload-Prüfung blockiert (F-20) |
-| 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | offen |
+| 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | erledigt bis auf die Kontolöschung (F-15, freigegeben) |
 | 16 | Video mit adaptivem Streaming | – | blockiert (F-22) |
 | 17 | Eigene Domain mit TLS | **12** | blockiert (F-23) |
 | | **HALT B** | | |
-| 18 | Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung | **10** | offen |
+| 18 | Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung | **10** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Weg nach einer Ablehnung offen (F-53) |
 | 19 | Checkout und Einmalkäufe | 2 (Teil) | offen |
 | 20 | Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung | **2, 3, 6** | offen |
 | 21 | Zahlungsrettung | **5** | offen |
@@ -624,7 +624,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
 - **Kriterien:** **12**.
 - **Stand:** blockiert (F-23)
 
-> **HALT B:** Vor Abschnitt 18 wird angehalten. Nötig sind der Stripe-Testzugang und die Netzwerkfreigabe (F-26).
+> **HALT B:** Vor Abschnitt 18 wird angehalten. Nötig sind der Stripe-Testzugang und die Netzwerkfreigabe (F-26). **Aufgehoben am 12.12.2026** für Abschnitt 18 («Abschnitt 18 freigegeben»); Testschlüssel und Netzwerkfreigabe fehlen weiter.
 
 ### 18. Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung
 - **Ziel:** Das Fundament für jedes Geld: Anbieter-Schnittstelle, Creator-Konten, Webhooks und Kontobuch-Buchungen.
@@ -650,7 +650,20 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Stripe-Testmodus für das Connect-Onboarding.
   - Abdeckung über 90 %.
 - **Kriterien:** **10**.
-- **Stand:** offen
+- **Stand:** erledigt am 12.12.2026, Bericht `docs/berichte/18-auszahlung.md`; Teil 1 (Backend) in `6a9c2d9`, Teil 2 (Oberfläche, Support, Bericht) danach.
+  - **Gebaut:**
+    - Paket `payments` mit `PaymentProvider`, Stripe-Adapter (Accounts v2 mit «recipient», getrennte Belastungen und Überweisungen, Idempotenz-Schlüssel auf jeder schreibenden Anfrage, «thin» Ereignisse) und einem Anbieter im Speicher für Tests.
+    - Tabellen `payout_accounts`, `stripe_events`, `transfers`, `payouts`, `reconciliations`; Konto unter 18 auf die erziehungsberechtigte Person, mit 18 ein eigenes Konto als Kandidat, das übernimmt, sobald Stripe Überweisungen zulässt (F-09).
+    - Buchungssätze für Zahlung (Brutto, Zahlungsgebühr, Steuer, Plattformgebühr, Creator-Anteil) und Überweisung; Eigenschaftstests «ergibt null».
+    - `/webhooks/stripe` mit Signatur, Eingang in `stripe_events` und Verarbeitung im Worker; Routen `/v1/creators/:id/payouts` (Stand, Link, Übersicht, Neu lesen, Rhythmus), alle mit zweitem Faktor.
+    - Worker: Ereignisse, Überweisungen alle 15 Minuten (für neue Creator 7 Tage später, F-51), Nachlauf stündlich, Abgleich täglich.
+    - Checklistenpunkt «Auszahlung einrichten» mit Dialog; Studio › Einnahmen mit Band, Konto, Rhythmus und Auszahlungen; Support-Ansicht mit dem Stand der Identitätsprüfung (A-1).
+    - Browser-Tests gegen einen lokalen Stripe-Ersatz (`apps/api/test/e2e-stripe.ts`, `STRIPE_API_ENDPOINT` nur für Tests).
+  - **Anders als geplant:**
+    - Die Prüfung im Stripe-Testmodus ist **nicht gelaufen**: kein Schlüssel, `api.stripe.com` gesperrt (F-26). Der Test `packages/payments/test/sandbox.test.ts` läuft, sobald der Schlüssel gesetzt ist.
+    - Stripe Tax und Radar sind nicht eingeschaltet: Beides wirkt erst auf Zahlungen und kommt mit Abschnitt 19.
+    - Der tägliche Abgleich läuft im Worker statt im Cron-Dienst, weil dort der Stripe-Zugang und die Warteschlange sind.
+  - **Offen daraus:** F-26 (Schlüssel, Netz, Ereignisziel), F-51 (neue Creator), F-52 (Währung der Überweisungen), F-53 (erziehungsberechtigte Person bei Stripe, Ablehnung durch Stripe), Nachtrag in F-28 (Gebühr ohne Steuer).
 
 ### 19. Checkout und Einmalkäufe
 - **Ziel:** Kaufen in höchstens drei Schritten, auch als Gast. Der Zugriff ist sofort da.

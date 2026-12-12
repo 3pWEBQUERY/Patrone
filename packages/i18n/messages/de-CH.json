@@ -364,6 +364,44 @@
         "nobody": "Du bist unter 18. Eine erziehungsberechtigte Person muss zustimmen, bevor deine Seite öffentlich wird. Gib die Person an, damit sie einen Link bekommt.",
         "again": "Person angeben",
         "later": "Später"
+      },
+      "payoutDialog": {
+        "title": "Auszahlung einrichten",
+        "lede": "Du hinterlegst deine Angaben und dein Bankkonto bei unserem Zahlungsanbieter Stripe.",
+        "ledeMinor": "Die Auszahlung läuft über {name}. Sie hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.",
+        "ledeOwn": "Du bist jetzt volljährig und richtest ein eigenes Auszahlungskonto ein. Bis es bereit ist, geht die Auszahlung weiter wie bisher.",
+        "guardianFallback": "deine erziehungsberechtigte Person",
+        "pointPerson": "Angaben zur Person oder Firma",
+        "pointId": "Ausweis für die Identitätsprüfung",
+        "pointBank": "Bankkonto für die Auszahlung",
+        "together": "Mach diesen Schritt zusammen mit {name}: Stripe fragt nach den Angaben dieser Person.",
+        "country": "Land des Bankkontos",
+        "countryHint": "Lässt sich später nicht mehr ändern.",
+        "countryChoose": "Land wählen",
+        "countryMissing": "Wähle das Land des Bankkontos.",
+        "setup": "Bei Stripe einrichten",
+        "continue": "Bei Stripe fortsetzen",
+        "fix": "Angaben bei Stripe ergänzen",
+        "check": "Angaben bei Stripe ansehen",
+        "later": "Später",
+        "continueNote": "Bei Stripe fehlen noch Angaben.",
+        "fixNote": "Stripe braucht noch Angaben.",
+        "fixNoteBy": "Stripe braucht noch Angaben, spätestens bis {date}.",
+        "checkNote": "Stripe prüft die Angaben. Sobald die Prüfung durch ist, ist dieser Schritt erledigt.",
+        "rejectedNote": "Stripe hat das Konto abgelehnt. Damit lässt sich die Auszahlung im Moment nicht einrichten.",
+        "consentNote": "Zuerst braucht es die Zustimmung von {name}. Danach lässt sich die Auszahlung einrichten.",
+        "secondFactor": "Für die Auszahlung brauchst du einen zweiten Faktor. Richte einen Passkey oder eine Authenticator-App ein.",
+        "opening": "Stripe wird geöffnet …",
+        "providerUnavailable": "Stripe antwortet gerade nicht. Versuche es gleich noch einmal.",
+        "providerRejected": "Stripe hat die Anfrage abgelehnt. Versuche es später noch einmal.",
+        "countryUnavailable": "In diesem Land bieten wir die Auszahlung noch nicht an."
+      },
+      "payoutReturn": {
+        "ready": "Auszahlung eingerichtet.",
+        "checking": "Stripe prüft die Angaben. Danach ist die Auszahlung bereit.",
+        "unfinished": "Die Auszahlung ist noch nicht fertig eingerichtet.",
+        "needed": "Stripe braucht noch Angaben.",
+        "failed": "Der Stand bei Stripe liess sich nicht laden. Lade die Seite gleich noch einmal."
       }
     },
     "seo": {
@@ -976,7 +1014,62 @@
     "income": {
       "payments": "Zahlungen",
       "none": "Noch keine Zahlungen",
-      "noneText": "Jede Zahlung erscheint hier mit Brutto, Gebühren und Netto."
+      "noneText": "Jede Zahlung erscheint hier mit Brutto, Gebühren und Netto.",
+      "band": "Die Auszahlung ist noch nicht eingerichtet. Dein Saldo sammelt sich an und wird erst danach überwiesen.",
+      "bandAction": "Auszahlung einrichten",
+      "bandOwn": "Du bist jetzt volljährig. Richte ein eigenes Auszahlungskonto ein. Bis dahin geht die Auszahlung weiter an deine erziehungsberechtigte Person.",
+      "bandOwnAction": "Eigenes Konto einrichten",
+      "balance": "Saldo",
+      "balanceOpen": "noch nicht ausgezahlt",
+      "balanceSince": "seit der letzten Auszahlung",
+      "next": "Nächste Auszahlung",
+      "nextOpen": "Offen",
+      "netMonth": "Netto im {month}",
+      "netNote": "nach allen Gebühren",
+      "noFigure": "Noch kein Betrag",
+      "payouts": "Auszahlungen",
+      "rhythm": "Rhythmus",
+      "rhythmHint": "So oft überweisen wir deinen Saldo.",
+      "rhythmSaved": "Rhythmus gespeichert.",
+      "rhythmSecondFactor": "Den Rhythmus änderst du mit einem zweiten Faktor. Richte einen Passkey oder eine Authenticator-App ein.",
+      "intervals": {
+        "daily": "Täglich",
+        "weekly": "Wöchentlich, montags",
+        "monthly": "Monatlich, am 1."
+      },
+      "intervalNotes": {
+        "daily": "täglich",
+        "weekly": "wöchentlich, montags",
+        "monthly": "monatlich, am 1."
+      },
+      "account": "Auszahlungskonto",
+      "accountIn": "Bankkonto in {code, select, CH {der Schweiz} other {{country}}}.",
+      "accountGuardian": "Läuft über deine erziehungsberechtigte Person.",
+      "accountNone": "Noch nicht eingerichtet.",
+      "accountNotes": {
+        "active": "Eingerichtet.",
+        "paused": "Stripe hält die Auszahlungen an.",
+        "verifying": "Stripe prüft die Angaben.",
+        "incomplete": "Noch nicht fertig eingerichtet.",
+        "needed": "Stripe braucht noch Angaben.",
+        "neededBy": "Stripe braucht noch Angaben, spätestens bis {date}.",
+        "restricted": "Stripe hat das Konto eingeschränkt.",
+        "rejected": "Stripe hat das Konto abgelehnt."
+      },
+      "dashboard": "Bei Stripe ansehen",
+      "complete": "Angaben ergänzen",
+      "date": "Datum",
+      "status": "Status",
+      "amount": "Betrag",
+      "statuses": {
+        "paid": "Ausgezahlt",
+        "in_transit": "Unterwegs",
+        "pending": "Ausstehend",
+        "failed": "Fehlgeschlagen",
+        "canceled": "Abgebrochen"
+      },
+      "loadFailed": "Die Auszahlung liess sich nicht laden.",
+      "providerFailed": "Stripe antwortet gerade nicht. Versuche es gleich noch einmal."
     },
     "insights": {
       "none": "Noch keine Zahlen",
@@ -1551,7 +1644,20 @@
       "unlockAccount": "Sperre aufheben",
       "lockPage": "Seite sperren",
       "unlockPage": "Sperre aufheben",
-      "own": "Das ist dein eigenes Konto."
+      "own": "Das ist dein eigenes Konto.",
+      "payoutNone": "Auszahlung: noch kein Konto bei Stripe.",
+      "payoutLine": "Auszahlung: {state} · Bankkonto in {code, select, CH {der Schweiz} other {{country}}} · {holder, select, guardian {auf die erziehungsberechtigte Person} other {auf die Person selbst}}",
+      "payoutCandidate": "Eigenes Konto ab 18: {state} · Bankkonto in {code, select, CH {der Schweiz} other {{country}}}",
+      "payoutStates": {
+        "incomplete": "Angaben bei Stripe unvollständig",
+        "verifying": "Stripe prüft die Identität",
+        "active": "Identität geprüft, Überweisungen möglich",
+        "restricted": "von Stripe eingeschränkt",
+        "rejected": "von Stripe abgelehnt"
+      },
+      "payoutPaused": "Stripe hält die Auszahlungen an die Bank an.",
+      "payoutDeadline": "Stripe braucht Angaben bis {date}.",
+      "payoutReasons": "Gründe von Stripe: {codes}"
     },
     "decision": {
       "lockUser": "Konto sperren",

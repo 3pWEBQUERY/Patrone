@@ -4,6 +4,7 @@ import {
   SYSTEM_MESSAGE_MAX_LENGTH as SYSTEM_MESSAGE_LIMIT,
 } from '@aera/domain';
 import type { IconName } from '@aera/ui';
+import type { PayoutAccountView } from '../page/payouts';
 
 /**
  * The admin area as the web shows it (apps/api/src/routes/admin.ts): the
@@ -158,6 +159,12 @@ export interface AccountView {
     readonly pageName: string | null;
     readonly publishedAt: string | null;
     readonly lockedAt: string | null;
+    /** A-1: the payout account and the holder's identity check at Stripe. */
+    readonly payout: {
+      readonly account: PayoutAccountView | null;
+      /** The own account at 18, while payouts still go to the guardian. */
+      readonly candidate: PayoutAccountView | null;
+    };
   }[];
   readonly history: readonly ActionView[];
 }

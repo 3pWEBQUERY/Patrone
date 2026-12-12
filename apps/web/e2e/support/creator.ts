@@ -41,6 +41,8 @@ export interface PageOptions {
   readonly areas?: { readonly on?: readonly string[]; readonly off?: readonly string[] };
   /** No first offer: the page sells nothing, so it needs no payout. */
   readonly noOffer?: boolean;
+  /** Under 18: the consent step asks this person (F-09). */
+  readonly guardian?: { readonly name: string; readonly email: string };
 }
 
 /**
@@ -71,10 +73,21 @@ export async function openPage(
   const state = await put('name', {
     name,
     address,
-    birthDate: { day: '07', month: '03', year: '1990' },
+    birthDate: {
+      day: '07',
+      month: '03',
+      year: options.guardian === undefined ? '1990' : String(new Date().getFullYear() - 16),
+    },
     measurementConsent: false,
     patreonMovePlanned: false,
   });
+  if (options.guardian !== undefined) {
+    await put('consent', {
+      guardianName: options.guardian.name,
+      guardianEmail: options.guardian.email,
+      locale: 'de-CH',
+    });
+  }
   await put('types', { types: options.types ?? ['music'] });
   await put('areas', { on: options.areas?.on ?? [], off: options.areas?.off ?? [] });
   await put('look', {

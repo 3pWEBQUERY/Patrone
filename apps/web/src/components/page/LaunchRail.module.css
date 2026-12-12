@@ -303,3 +303,8 @@ button.task:focus-visible {
   line-height: 1.45;
   color: var(--bad);
 }
+
+/* «Auszahlung einrichten»: the country of a new payout account. */
+.payoutCountry {
+  margin-top: 18px;
+}

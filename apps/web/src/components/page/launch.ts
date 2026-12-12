@@ -105,16 +105,18 @@ export function taskCopy(item: ChecklistItemView, launch: LaunchView): TaskCopy 
 }
 
 /**
- * Items that lead somewhere from the checklist. Payouts come with section 18,
- * the move from Patreon and linked channels with later sections: until then
- * they are `later` and lead nowhere.
+ * Items that lead somewhere from the checklist. Payouts wait while the
+ * platform has no payment provider; the move from Patreon and linked
+ * channels come with later sections. Until then they are `later` and lead
+ * nowhere.
  */
-export type TaskAction = 'look' | 'post' | 'tiers' | 'consent';
+export type TaskAction = 'look' | 'post' | 'tiers' | 'consent' | 'payout';
 const ACTIONS: ReadonlySet<ChecklistItemId> = new Set<TaskAction>([
   'look',
   'post',
   'tiers',
   'consent',
+  'payout',
 ]);
 
 /** What an open item leads to; `null` when it leads nowhere yet. */

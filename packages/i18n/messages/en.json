@@ -364,6 +364,44 @@
         "nobody": "You are under 18. A parent or guardian has to consent before your page goes public. Name the person so they get a link.",
         "again": "Name the person",
         "later": "Later"
+      },
+      "payoutDialog": {
+        "title": "Set up payouts",
+        "lede": "You give your details and your bank account to our payment provider Stripe.",
+        "ledeMinor": "Payouts run through {name}. They give their details and their bank account to our payment provider Stripe.",
+        "ledeOwn": "You are now of age and set up a payout account of your own. Until it is ready, payouts go on as before.",
+        "guardianFallback": "your parent or guardian",
+        "pointPerson": "Details of the person or company",
+        "pointId": "ID for the identity check",
+        "pointBank": "Bank account for payouts",
+        "together": "Do this step together with {name}: Stripe asks for their details.",
+        "country": "Country of the bank account",
+        "countryHint": "Cannot be changed later.",
+        "countryChoose": "Choose a country",
+        "countryMissing": "Choose the country of the bank account.",
+        "setup": "Set up with Stripe",
+        "continue": "Continue with Stripe",
+        "fix": "Complete details with Stripe",
+        "check": "View details with Stripe",
+        "later": "Later",
+        "continueNote": "Some details are still missing at Stripe.",
+        "fixNote": "Stripe needs more details.",
+        "fixNoteBy": "Stripe needs more details by {date}.",
+        "checkNote": "Stripe is checking the details. Once the check is through, this step is done.",
+        "rejectedNote": "Stripe turned down the account. Payouts cannot be set up for now.",
+        "consentNote": "{name} has to consent first. Payouts can be set up after that.",
+        "secondFactor": "Payouts need a second factor. Set up a passkey or an authenticator app.",
+        "opening": "Opening Stripe …",
+        "providerUnavailable": "Stripe is not answering right now. Try again in a moment.",
+        "providerRejected": "Stripe turned down the request. Try again later.",
+        "countryUnavailable": "We do not offer payouts in this country yet."
+      },
+      "payoutReturn": {
+        "ready": "Payouts set up.",
+        "checking": "Stripe is checking the details. Payouts are ready after that.",
+        "unfinished": "Payouts are not fully set up yet.",
+        "needed": "Stripe needs more details.",
+        "failed": "The state at Stripe could not be loaded. Reload the page in a moment."
       }
     },
     "seo": {
@@ -976,7 +1014,62 @@
     "income": {
       "payments": "Payments",
       "none": "No payments yet",
-      "noneText": "Every payment appears here with gross, fees and net."
+      "noneText": "Every payment appears here with gross, fees and net.",
+      "band": "Payouts are not set up yet. Your balance builds up and is only paid out after that.",
+      "bandAction": "Set up payouts",
+      "bandOwn": "You are now of age. Set up a payout account of your own. Until then, payouts keep going to your parent or guardian.",
+      "bandOwnAction": "Set up own account",
+      "balance": "Balance",
+      "balanceOpen": "not paid out yet",
+      "balanceSince": "since the last payout",
+      "next": "Next payout",
+      "nextOpen": "Open",
+      "netMonth": "Net in {month}",
+      "netNote": "after all fees",
+      "noFigure": "No amount yet",
+      "payouts": "Payouts",
+      "rhythm": "Schedule",
+      "rhythmHint": "How often we pay out your balance.",
+      "rhythmSaved": "Schedule saved.",
+      "rhythmSecondFactor": "Changing the schedule needs a second factor. Set up a passkey or an authenticator app.",
+      "intervals": {
+        "daily": "Daily",
+        "weekly": "Weekly, on Mondays",
+        "monthly": "Monthly, on the 1st"
+      },
+      "intervalNotes": {
+        "daily": "daily",
+        "weekly": "weekly, on Mondays",
+        "monthly": "monthly, on the 1st"
+      },
+      "account": "Payout account",
+      "accountIn": "Bank account in {code, select, other {{country}}}.",
+      "accountGuardian": "Runs through your parent or guardian.",
+      "accountNone": "Not set up yet.",
+      "accountNotes": {
+        "active": "Set up.",
+        "paused": "Stripe is holding payouts back.",
+        "verifying": "Stripe is checking the details.",
+        "incomplete": "Not fully set up yet.",
+        "needed": "Stripe needs more details.",
+        "neededBy": "Stripe needs more details by {date}.",
+        "restricted": "Stripe has restricted the account.",
+        "rejected": "Stripe turned down the account."
+      },
+      "dashboard": "View at Stripe",
+      "complete": "Complete details",
+      "date": "Date",
+      "status": "Status",
+      "amount": "Amount",
+      "statuses": {
+        "paid": "Paid out",
+        "in_transit": "On the way",
+        "pending": "Pending",
+        "failed": "Failed",
+        "canceled": "Canceled"
+      },
+      "loadFailed": "Payouts could not be loaded.",
+      "providerFailed": "Stripe is not answering right now. Try again in a moment."
     },
     "insights": {
       "none": "No figures yet",
@@ -1551,7 +1644,20 @@
       "unlockAccount": "Lift the lock",
       "lockPage": "Lock the page",
       "unlockPage": "Lift the lock",
-      "own": "This is your own account."
+      "own": "This is your own account.",
+      "payoutNone": "Payout: no Stripe account yet.",
+      "payoutLine": "Payout: {state} · bank account in {code, select, other {{country}}} · {holder, select, guardian {held by the parent or guardian} other {held by the person}}",
+      "payoutCandidate": "Own account at 18: {state} · bank account in {code, select, other {{country}}}",
+      "payoutStates": {
+        "incomplete": "details at Stripe incomplete",
+        "verifying": "Stripe is checking the identity",
+        "active": "identity checked, transfers possible",
+        "restricted": "restricted by Stripe",
+        "rejected": "rejected by Stripe"
+      },
+      "payoutPaused": "Stripe is holding back payouts to the bank.",
+      "payoutDeadline": "Stripe needs details by {date}.",
+      "payoutReasons": "Reasons from Stripe: {codes}"
     },
     "decision": {
       "lockUser": "Lock the account",
