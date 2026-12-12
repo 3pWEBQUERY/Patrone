@@ -34,13 +34,27 @@ import {
  * customers. A test moves it forward (/e2e/billing/clock); what falls due
  * on the way happens in order: a pause begins, a paused membership resumes
  * with a paid invoice, a period renews (with the next phase's price), a
- * cancellation takes effect.
+ * cancellation takes effect. A customer's clock may also start a month
+ * behind real time (/e2e/billing/behind), as a test clock created in the
+ * past does: the first renewal of a monthly membership then falls on real
+ * now, so that what Aera does on real time (the grace period of a failed
+ * renewal, access) lines up with the customer's time.
  *
  * Payments: a card pays at once; a card marked «authenticate» asks for
  * 3-D Secure on every payment outside the checkout, as Stripe's test card
  * 4000 0027 6000 3184 does. The stand-in's Stripe.js confirms such a
  * payment through /e2e/billing/intent/confirm. TWINT pays with its mandate
- * while the mandate is active.
+ * while the mandate is active. A test can make a payment method refuse
+ * every payment from a moment on (/e2e/billing/decline), as a blocked card
+ * or an empty account does.
+ *
+ * Failed renewals (section 21): Stripe keeps one payment intent per invoice
+ * and tries it again. The stand-in's Smart Retries try a renewal again 1, 3
+ * and 6 days after its first failure, on the customer's clock, with the
+ * subscription's payment method of that moment; after the last failed try
+ * the subscription is cancelled (the setting of F-66, point 1). An open
+ * invoice can be paid with another method (POST /v1/invoices/:id/pay); as
+ * at Stripe, only the first attempt and the automatic retries count.
  *
  * Simplifications, named: no taxes, no customer balance (a credit larger
  * than a change's charge is dropped), and a proration is computed on whole
@@ -56,7 +70,7 @@ interface Customer {
   readonly created: number;
   readonly metadata: Record<string, string>;
   readonly locales: readonly string[];
-  /** Seconds this customer's clock runs ahead of real time. */
+  /** Seconds this customer's clock runs ahead of real time (behind when negative). */
   ahead: number;
 }
 
@@ -77,6 +91,8 @@ interface PaymentMethod {
   readonly mandate: string | null;
   /** Asks for 3-D Secure on every payment outside the checkout. */
   readonly authenticate: boolean;
+  /** From this time on the customer's clock every payment with it is refused. */
+  declinesFrom: number | null;
 }
 
 interface Mandate {
@@ -96,17 +112,24 @@ interface Charge {
 
 type IntentStatus = 'requires_payment_method' | 'requires_action' | 'succeeded' | 'canceled';
 
+interface PaymentError {
+  readonly code: string;
+  readonly declineCode: string | null;
+}
+
 interface Intent {
   readonly id: string;
   readonly clientSecret: string;
   readonly amount: number;
   readonly currency: string;
   readonly customer: string;
-  readonly paymentMethod: string | null;
+  paymentMethod: string | null;
   readonly invoice: string;
   readonly created: number;
   status: IntentStatus;
   charge: Charge | null;
+  /** Why the latest attempt was refused; cleared when it succeeds. */
+  lastError: PaymentError | null;
 }
 
 interface Line {
@@ -143,6 +166,12 @@ interface Invoice {
   readonly purpose: Purpose;
   readonly intents: string[];
   status: 'open' | 'paid' | 'void';
+  /** The first attempt and the automatic retries, as Stripe counts them. */
+  attemptCount: number;
+  /** When the first attempt failed; the retries are counted from it. */
+  firstFailure: number | null;
+  /** The next automatic retry; null when none is left. */
+  nextAttempt: number | null;
 }
 
 interface Discount {
@@ -211,6 +240,14 @@ interface Coupon {
 
 const realNow = () => seconds(new Date());
 
+const DAY = 86_400;
+
+/** The stand-in's Smart Retries: days after the first failure of a renewal. */
+const RETRY_DAYS = [1, 3, 6] as const;
+
+/** Ways an invoice is paid: in a checkout, by Stripe itself, or through invoices.pay. */
+type Way = 'checkout' | 'automatic' | 'on_session' | 'off_session';
+
 const intervalOf = (value: string | undefined): Interval | null =>
   value === 'month' || value === 'year' ? value : null;
 
@@ -231,6 +268,8 @@ export function createBilling(outbox: Outbox) {
   const schedules = new Map<string, Schedule>();
   const coupons = new Map<string, Coupon>();
   let invoiceCount = 0;
+  /** E-mails whose next new customer starts its clock a month behind. */
+  const behind = new Set<string>();
 
   /** The time on a customer's clock. */
   const nowOf = (customerId: string) => realNow() + (customers.get(customerId)?.ahead ?? 0);
@@ -305,6 +344,9 @@ export function createBilling(outbox: Outbox) {
       purpose,
       intents: [],
       status: 'open',
+      attemptCount: 0,
+      firstFailure: null,
+      nextAttempt: null,
     };
     invoices.set(invoice.id, invoice);
     subscription.latestInvoice = invoice.id;
@@ -313,6 +355,7 @@ export function createBilling(outbox: Outbox) {
 
   function succeed(intent: Intent, method: PaymentMethod): void {
     intent.status = 'succeeded';
+    intent.lastError = null;
     intent.charge = {
       id: id('ch'),
       created: nowOf(intent.customer),
@@ -323,16 +366,12 @@ export function createBilling(outbox: Outbox) {
     };
   }
 
-  /**
-   * Collects an invoice from a payment method. In the checkout the fan is
-   * there: a card that asks for 3-D Secure has had it.
-   */
-  function collect(invoice: Invoice, methodId: string | null, inCheckout = false): void {
-    const amount = totalOf(invoice);
-    if (amount <= 0) {
-      invoice.status = 'paid';
-      settled(invoice);
-      return;
+  /** The invoice's payment intent: Stripe keeps one per invoice and tries it again. */
+  function intentFor(invoice: Invoice, amount: number, methodId: string | null): Intent {
+    const last = lastIntent(invoice);
+    if (last?.status === 'requires_payment_method' || last?.status === 'requires_action') {
+      last.paymentMethod = methodId;
+      return last;
     }
     const intentId = id('pi');
     const intent: Intent = {
@@ -346,19 +385,66 @@ export function createBilling(outbox: Outbox) {
       created: nowOf(invoice.customer),
       status: 'requires_payment_method',
       charge: null,
+      lastError: null,
     };
     intents.set(intent.id, intent);
     invoice.intents.push(intent.id);
-    const method = methodId === null ? undefined : methods.get(methodId);
-    if (method === undefined || method.customer !== invoice.customer) return;
-    if (method.mandate !== null && mandates.get(method.mandate)?.status !== 'active') return;
-    if (method.authenticate && !inCheckout) {
-      intent.status = 'requires_action';
+    return intent;
+  }
+
+  /** Why a payment with `method` is refused now; null when nothing stands in its way. */
+  function refusal(method: PaymentMethod, now: number): PaymentError | null {
+    if (method.mandate !== null && mandates.get(method.mandate)?.status !== 'active') {
+      return { code: 'payment_intent_mandate_invalid', declineCode: null };
+    }
+    if (method.declinesFrom !== null && method.declinesFrom <= now) {
+      return method.type === 'twint'
+        ? { code: 'payment_method_provider_decline', declineCode: null }
+        : { code: 'card_declined', declineCode: 'insufficient_funds' };
+    }
+    return null;
+  }
+
+  /** After a failed attempt of a renewal: the next retry, or none after the last. */
+  function scheduleRetry(invoice: Invoice, now: number): void {
+    if (invoice.purpose.kind !== 'cycle') return;
+    invoice.firstFailure ??= now;
+    const days = RETRY_DAYS[invoice.attemptCount - 1];
+    invoice.nextAttempt = days === undefined ? null : invoice.firstFailure + days * DAY;
+  }
+
+  /**
+   * Collects an invoice from a payment method. In the checkout the fan is
+   * there: a card that asks for 3-D Secure has had it. Only the first
+   * attempt and Stripe's own retries count, as at Stripe.
+   */
+  function collect(invoice: Invoice, methodId: string | null, way: Way = 'automatic'): void {
+    const amount = totalOf(invoice);
+    if (amount <= 0) {
+      invoice.status = 'paid';
+      settled(invoice);
       return;
     }
-    succeed(intent, method);
-    invoice.status = 'paid';
-    settled(invoice);
+    const intent = intentFor(invoice, amount, methodId);
+    const method = methodId === null ? undefined : methods.get(methodId);
+    if (method === undefined || method.customer !== invoice.customer) return;
+    const now = nowOf(invoice.customer);
+    const first = invoice.attemptCount === 0;
+    if (first || way === 'automatic') invoice.attemptCount += 1;
+    const refused = refusal(method, now);
+    if (refused !== null) {
+      intent.status = 'requires_payment_method';
+      intent.lastError = refused;
+    } else if (method.authenticate && way !== 'checkout') {
+      intent.status = 'requires_action';
+    } else {
+      succeed(intent, method);
+      invoice.status = 'paid';
+      invoice.nextAttempt = null;
+      settled(invoice);
+      return;
+    }
+    if (first || way === 'automatic') scheduleRetry(invoice, now);
   }
 
   /** What a paid invoice does to its subscription. */
@@ -369,7 +455,10 @@ export function createBilling(outbox: Outbox) {
     switch (purpose.kind) {
       case 'start':
       case 'cycle':
-        if (subscription.status === 'incomplete' || subscription.status === 'past_due') {
+        if (subscription.status === 'past_due') {
+          subscription.status = 'active';
+          subscriptionEvent(subscription, 'updated');
+        } else if (subscription.status === 'incomplete') {
           subscription.status = 'active';
         }
         return;
@@ -459,6 +548,18 @@ export function createBilling(outbox: Outbox) {
     tidySchedule(subscription, at);
   }
 
+  /**
+   * Stripe's retry of a failed renewal, with the subscription's payment
+   * method of now. After the last failed retry the subscription ends (F-66,
+   * point 1); its invoice stays open, as Stripe leaves it.
+   */
+  function retry(subscription: Subscription, invoice: Invoice, at: number): void {
+    invoice.nextAttempt = null;
+    collect(invoice, subscription.paymentMethod);
+    invoiceEvent(invoice);
+    if (invoice.status === 'open' && invoice.nextAttempt === null) end(subscription, at);
+  }
+
   function end(subscription: Subscription, at: number): void {
     subscription.status = 'canceled';
     subscription.endedAt = at;
@@ -489,6 +590,14 @@ export function createBilling(outbox: Outbox) {
         }
         if (periodEnd <= now) {
           due.push({ at: periodEnd, rank: 2, run: () => renew(subscription, periodEnd) });
+        }
+      }
+      if (subscription.status === 'past_due') {
+        for (const invoice of invoices.values()) {
+          const at = invoice.nextAttempt;
+          if (invoice.subscription !== subscription.id || invoice.status !== 'open') continue;
+          if (at === null || at > now) continue;
+          due.push({ at, rank: 2, run: () => retry(subscription, invoice, at) });
         }
       }
       if (
@@ -717,6 +826,15 @@ export function createBilling(outbox: Outbox) {
       livemode: false,
       next_action:
         intent.status === 'requires_action' ? { type: 'use_stripe_sdk', use_stripe_sdk: {} } : null,
+      last_payment_error:
+        intent.lastError === null
+          ? null
+          : {
+              type: intent.lastError.declineCode === null ? 'invalid_request_error' : 'card_error',
+              code: intent.lastError.code,
+              decline_code: intent.lastError.declineCode,
+              message: 'The stand-in refused the payment',
+            },
       latest_charge:
         charge === null
           ? null
@@ -745,6 +863,9 @@ export function createBilling(outbox: Outbox) {
       amount_due: total,
       amount_paid: invoice.status === 'paid' ? total : 0,
       amount_remaining: invoice.status === 'open' ? total : 0,
+      attempt_count: invoice.attemptCount,
+      attempted: invoice.attemptCount > 0,
+      next_payment_attempt: invoice.status === 'open' ? invoice.nextAttempt : null,
       total_taxes: [],
       parent: {
         type: 'subscription_details',
@@ -794,6 +915,7 @@ export function createBilling(outbox: Outbox) {
                   {
                     id: `inpay_${intent.id}`,
                     object: 'invoice_payment',
+                    created: intent.created,
                     status:
                       intent.status === 'succeeded'
                         ? 'paid'
@@ -821,7 +943,14 @@ export function createBilling(outbox: Outbox) {
       mandate = id('mandate');
       mandates.set(mandate, { id: mandate, paymentMethod: methodId, status: 'active' });
     }
-    const method: PaymentMethod = { id: methodId, customer, type, mandate, authenticate };
+    const method: PaymentMethod = {
+      id: methodId,
+      customer,
+      type,
+      mandate,
+      authenticate,
+      declinesFrom: null,
+    };
     methods.set(method.id, method);
     return method;
   }
@@ -887,7 +1016,7 @@ export function createBilling(outbox: Outbox) {
       metadata: input.metadata,
       paymentMethod: method.id,
     });
-    collect(invoice, method.id, true);
+    collect(invoice, method.id, 'checkout');
     subscriptionEvent(subscription, 'created');
     invoiceEvent(invoice);
     return subscription.id;
@@ -897,13 +1026,17 @@ export function createBilling(outbox: Outbox) {
 
   function createCustomer(call: Call): Reply {
     const form = nestedForm(call.form);
+    const email = text(form, 'email') ?? '';
+    const now = realNow();
+    // A month back on the calendar, so a month's period ends at real now.
+    const ahead = behind.delete(email) ? endOf(now, 'month', -1) - now : 0;
     const customer: Customer = {
       id: id('cus'),
-      email: text(form, 'email') ?? '',
-      created: realNow(),
+      email,
+      created: now + ahead,
       metadata: stringsOf(form.metadata),
       locales: entries(form.preferred_locales).filter((value) => typeof value === 'string'),
-      ahead: 0,
+      ahead,
     };
     customers.set(customer.id, customer);
     return {
@@ -1268,6 +1401,74 @@ export function createBilling(outbox: Outbox) {
     };
   }
 
+  /**
+   * Pays an open invoice now (section 21): with the payment method given,
+   * else the subscription's. A refusal and a payment that asks for 3-D
+   * Secure answer 402 as at Stripe, and the invoice stays open.
+   */
+  function payInvoice(call: Call, invoice: Invoice): Reply {
+    if (invoice.status === 'paid') {
+      return stripeError(
+        400,
+        'invalid_request_error',
+        'Invoice is already paid',
+        'invoice_already_paid',
+      );
+    }
+    if (invoice.status !== 'open') {
+      return stripeError(
+        400,
+        'invalid_request_error',
+        'You can only pay open invoices',
+        'invoice_not_open',
+      );
+    }
+    const form = nestedForm(call.form);
+    const methodId =
+      text(form, 'payment_method') ??
+      subscriptions.get(invoice.subscription)?.paymentMethod ??
+      null;
+    const method = methodId === null ? undefined : methods.get(methodId);
+    if (method === undefined || method.customer !== invoice.customer) {
+      return invalid('The payment method does not belong to the customer');
+    }
+    const mandate = text(form, 'mandate');
+    if (mandate !== undefined && mandate !== method.mandate) {
+      return invalid('The mandate does not belong to the payment method');
+    }
+    collect(
+      invoice,
+      method.id,
+      text(form, 'off_session') === 'true' ? 'off_session' : 'on_session',
+    );
+    invoiceEvent(invoice);
+    // collect() changed the status the checks above narrowed.
+    const status: Invoice['status'] = invoices.get(invoice.id)?.status ?? 'open';
+    if (status === 'paid') return { status: 200, body: invoiceJson(invoice, expandsOf(call)) };
+    const intent = lastIntent(invoice);
+    if (intent?.status === 'requires_action') {
+      return stripeError(
+        402,
+        'card_error',
+        'The payment needs the customer to confirm it',
+        'invoice_payment_intent_requires_action',
+      );
+    }
+    const refused = intent?.lastError ?? { code: 'card_declined', declineCode: null };
+    return {
+      status: 402,
+      body: {
+        error: {
+          type: 'card_error',
+          message: 'The payment was refused',
+          code: refused.code,
+          ...(refused.declineCode === null ? {} : { decline_code: refused.declineCode }),
+          payment_intent: intent === undefined ? null : intentJson(intent, new Set()),
+        },
+      },
+    };
+  }
+
   function voidInvoice(call: Call, invoice: Invoice): Reply {
     if (invoice.status !== 'open') return invalid('You can only void open invoices');
     invoice.status = 'void';
@@ -1333,11 +1534,12 @@ export function createBilling(outbox: Outbox) {
       return updateSchedule(call, schedule);
     }
 
-    const invoiceId = at(/^\/v1\/invoices\/([^/]+)(?:\/void)?$/);
+    const invoiceId = at(/^\/v1\/invoices\/([^/]+)(?:\/void|\/pay)?$/);
     if (invoiceId !== null) {
       const invoice = invoices.get(invoiceId);
       if (invoice === undefined) return missing('invoice');
       if (method === 'POST' && path.endsWith('/void')) return voidInvoice(call, invoice);
+      if (method === 'POST' && path.endsWith('/pay')) return payInvoice(call, invoice);
       if (method === 'GET') return { status: 200, body: invoiceJson(invoice, expandsOf(call)) };
       return null;
     }
@@ -1388,6 +1590,8 @@ export function createBilling(outbox: Outbox) {
       cancelAt: iso(subscription.cancelAt),
       clock: iso(nowOf(subscription.customer)),
       method: method?.type ?? null,
+      methodId: subscription.paymentMethod,
+      declining: method?.declinesFrom !== null && method?.declinesFrom !== undefined,
       mandate:
         method?.mandate === null || method?.mandate === undefined
           ? null
@@ -1414,6 +1618,8 @@ export function createBilling(outbox: Outbox) {
           billingReason: invoice.billingReason,
           total: totalOf(invoice),
           periodStart: iso(Math.min(...invoice.lines.map((line) => line.start))),
+          attemptCount: invoice.attemptCount,
+          nextAttempt: iso(invoice.status === 'open' ? invoice.nextAttempt : null),
         })),
     };
   }
@@ -1425,19 +1631,26 @@ export function createBilling(outbox: Outbox) {
     const invoice = invoices.get(intent.invoice);
     if (!pass || method === undefined || invoice === undefined || invoice.status !== 'open') {
       intent.status = 'requires_payment_method';
+      intent.lastError = { code: 'payment_intent_authentication_failure', declineCode: null };
       if (invoice !== undefined) invoiceEvent(invoice);
       return;
     }
     succeed(intent, method);
     invoice.status = 'paid';
+    invoice.nextAttempt = null;
     settled(invoice);
     invoiceEvent(invoice);
   }
 
   /**
    * - POST clock {membership, to}: moves the clock of the membership's
-   *   customer to 'period_end', 'resume' (a minute after) or a time in
-   *   seconds, and sends what happened on the way.
+   *   customer to 'period_end', 'resume', 'next_attempt' (the next retry of
+   *   an open invoice; each a minute after) or a time in seconds, and sends
+   *   what happened on the way.
+   * - POST decline {membership}: the membership's payment method of now
+   *   refuses every payment from the customer's now on.
+   * - POST behind {email}: the next customer created with this e-mail
+   *   starts its clock a month behind real time.
    * - GET state?membership=…: what the stand-in knows of the membership.
    * - GET intent?secret=…, POST intent/confirm {clientSecret, pass}: for
    *   the stand-in's Stripe.js (retrievePaymentIntent, handleNextAction).
@@ -1451,6 +1664,7 @@ export function createBilling(outbox: Outbox) {
     const action = url.pathname.slice('/e2e/billing/'.length);
     const input = (body === '' ? {} : JSON.parse(body)) as {
       membership?: string;
+      email?: string;
       to?: string | number;
       clientSecret?: string;
       pass?: boolean;
@@ -1491,20 +1705,52 @@ export function createBilling(outbox: Outbox) {
         return;
       }
       const pause = activeSchedule(subscription)?.pause ?? null;
+      const retryAt = [...invoices.values()]
+        .filter((invoice) => invoice.subscription === subscription.id && invoice.status === 'open')
+        .map((invoice) => invoice.nextAttempt)
+        .filter((at): at is number => at !== null)
+        .sort((a, b) => a - b)[0];
       const to =
         input.to === 'period_end'
           ? subscription.periodEnd + 60
           : input.to === 'resume' && pause !== null
             ? pause.resumeAt + 60
-            : typeof input.to === 'number'
-              ? input.to
-              : null;
+            : input.to === 'next_attempt' && retryAt !== undefined
+              ? retryAt + 60
+              : typeof input.to === 'number'
+                ? input.to
+                : null;
       if (to === null) {
-        json(response, 400, { error: 'to: period_end, resume or a time in seconds' });
+        json(response, 400, {
+          error: 'to: period_end, resume, next_attempt (when one is due) or a time in seconds',
+        });
         return;
       }
       advance(customer, to);
       await outbox.flush();
+      json(response, 200, stateOf(subscription));
+      return;
+    }
+    if (action === 'behind') {
+      if (typeof input.email !== 'string' || input.email === '') {
+        json(response, 400, { error: 'email is required' });
+        return;
+      }
+      behind.add(input.email);
+      json(response, 200, { email: input.email });
+      return;
+    }
+    if (action === 'decline') {
+      const subscription = ofMembership(input.membership ?? null);
+      const method =
+        subscription?.paymentMethod === null || subscription === undefined
+          ? undefined
+          : methods.get(subscription.paymentMethod);
+      if (subscription === undefined || method === undefined) {
+        json(response, 404, { error: 'No such membership or no payment method' });
+        return;
+      }
+      method.declinesFrom = nowOf(subscription.customer);
       json(response, 200, stateOf(subscription));
       return;
     }
@@ -1532,6 +1778,14 @@ export function createBilling(outbox: Outbox) {
     answer,
     testRoute,
     subscribeInCheckout,
+    /**
+     * A checkout in setup mode saves a payment method for the customer (with
+     * a mandate for TWINT); Aera then moves the subscription to it.
+     */
+    saveMethod: (customer: string, type: Method, authenticate: boolean) => {
+      const method = newMethod(customer, type, authenticate);
+      return { id: method.id, mandate: method.mandate };
+    },
     /** A price the checkout sells, by its id. */
     price: (priceId: string) => {
       const price = prices.get(priceId);

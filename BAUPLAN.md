@@ -36,9 +36,9 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 17 | Eigene Domain mit TLS | **12** | blockiert (F-23) |
 | | **HALT B** | | |
 | 18 | Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung | **10** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Weg nach einer Ablehnung offen (F-53) |
-| 19 | Checkout und Einmalkäufe | 2 (Teil) | in Arbeit |
-| 20 | Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung | **2, 3, 6** | offen |
-| 21 | Zahlungsrettung | **5** | offen |
+| 19 | Checkout und Einmalkäufe | 2 (Teil) | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
+| 20 | Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung | **2, 3, 6** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
+| 21 | Zahlungsrettung | **5** | in Arbeit (Teil 5) |
 | 22 | Erstattungen und Rückbuchungen | **9** | offen |
 | 23 | Einnahmen, Auswertungen, Export | **8, 14** | offen |
 | 24 | Postfach und bezahlte Nachrichten | **7** | offen |
@@ -954,7 +954,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Stripe-Ersatz: Zahlungsart, die ab einem Zeitpunkt abgelehnt wird; Wiederholversuche auf der Uhr des Kunden; Checkout im Modus `setup`; Rechnung bezahlen und annullieren.
     - E2E: Verlängerung schlägt fehl, E-Mail mit Link, Aufgabe im Studio, zweiter Versuch schlägt fehl, neue Zahlungsart über den Link ohne Anmeldung, bezahlt, Zugang ohne Unterbruch (Kriterium 5). Zweiter Fall: Erinnerung, Frist läuft ab, Mitgliedschaft endet, Zugang weg, E-Mail.
     - Fotos bei 390 und 1440 px, axe, Bericht.
-- **Stand:** in Arbeit.
+- **Stand:** in Arbeit: Teil 5 ohne die ganze Browser-Suite und die Fotos (laufen). Bericht `docs/berichte/21-zahlungsrettung.md` (Entwurf). Nicht gelaufen: die Prüfung im Stripe-Testmodus mit Test Clocks (F-26).
   - Teil 1 und 2 fertig (12.12.2026):
     - Migration `20261212160000_zahlungsrettung`, Modul `db/src/recoveries.ts`, Regeln in `domain/src/payments/recovery.ts`, `DUNNING_REMINDER_DAYS`.
     - Anbieter: Checkout für eine neue Zahlungsart, Rechnung bezahlen (mit und ohne Fan), `payWithNewMethod` mit festen Idempotenzschlüsseln.
@@ -994,7 +994,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - `components/recovery/model.test.ts` (14 Tests: Aufrufe über Link und angemeldet, Probleme, Rückkehr-Adresse, gemerkter Checkout).
     - Web gesamt 256 Unit-Tests grün; i18n (gleiche Schlüssel in beiden Sprachen) grün; `tsc`, ESLint und `next build` ohne Fehler.
     - Die Ansichten im Browser (390 und 1440 px, axe) prüft Teil 5 mit dem Stripe-Ersatz und echten Daten.
-  - Offen: Teil 5.
+  - Teil 5 (12.12.2026):
+    - Stripe-Ersatz: Zahlungsart, die ab einem Zeitpunkt ablehnt (mit Stripes Codes); Smart Retries nach 1, 3 und 6 Tagen auf der Uhr des Kunden, nach dem letzten das Abo gekündigt; `invoices.pay` und `void` mit Versuchen, nächstem Versuch und letztem Fehler; Checkout im Modus `setup`. Die Uhr eines Kunden kann einen Monat zurück beginnen (`/e2e/billing/behind`), damit die erste Verlängerung auf die echte Gegenwart fällt und die Zugangsprüfungen an der Rettung hängen, nicht an einer Uhr, die vorläuft.
+    - Browser-Tests `apps/web/e2e/zahlungsrettung.spec.ts`: Kriterium 5 (Link ohne Anmeldung, neue Karte, Zugang ohne Unterbruch, Studio) und Ablauf der Frist (Erinnerung, Ende, Zugang weg, E-Mail). axe auf allen neuen Ansichten.
+    - Benannte Vereinfachung: Der Test verschiebt die Frist in der Datenbank (Trigger für diese eine Transaktion aus) und startet den Lauf der Rettungen sofort.
+    - Fotos bei 390 und 1440 px: Spezifikation `apps/web/e2e/report/zahlungsrettung.spec.ts`; die Bilder folgen.
 
 ### 22. Erstattungen und Rückbuchungen
 - **PRD:** Abschnitt 9 (Erstattungen, Rückbuchungen).

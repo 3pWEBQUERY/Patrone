@@ -4,6 +4,7 @@ import { createBilling, type Method } from './e2e-stripe-billing.js';
 import {
   createOutbox,
   emptyList,
+  expandsOf,
   fieldsUnder,
   id,
   json,
@@ -36,7 +37,8 @@ import {
  * Memberships (section 20) live in e2e-stripe-billing.ts: customers, prices,
  * subscriptions, invoices, schedules with pauses, and a clock per customer.
  * A checkout in subscription mode is paid here and starts its subscription
- * there.
+ * there. A checkout in setup mode (section 21) saves a payment method there
+ * for its customer; its setup intent tells which.
  *
  * Anything else gets Stripe's error shape and a 404, so a test notices a call
  * it does not cover. The adapter itself is tested against recorded requests in
@@ -84,7 +86,7 @@ interface Link {
 
 interface Session {
   readonly id: string;
-  readonly mode: 'payment' | 'subscription';
+  readonly mode: 'payment' | 'subscription' | 'setup';
   readonly clientSecret: string;
   readonly created: number;
   readonly expiresAt: number;
@@ -101,6 +103,15 @@ interface Session {
     readonly metadata: Record<string, string>;
     readonly excludeTwint: boolean;
     subscription: string | null;
+  } | null;
+  /** A checkout in setup mode: whose method it saves, and its setup intent. */
+  readonly setup: {
+    readonly customer: string;
+    readonly excludeTwint: boolean;
+    readonly intent: string;
+    succeeded: boolean;
+    paymentMethod: string | null;
+    mandate: string | null;
   } | null;
   status: 'open' | 'complete' | 'expired';
   paid: boolean;
@@ -303,8 +314,26 @@ function updateBalanceSettings(call: Call): Reply {
   return { status: 200, body: balanceSettings(account) };
 }
 
+/** The setup intent of a checkout in setup mode, as Stripe returns it expanded. */
+function setupIntentJson(setup: NonNullable<Session['setup']>): Record<string, unknown> {
+  return {
+    id: setup.intent,
+    object: 'setup_intent',
+    status: setup.succeeded ? 'succeeded' : 'requires_payment_method',
+    customer: setup.customer,
+    payment_method: setup.paymentMethod,
+    mandate: setup.mandate,
+    usage: 'off_session',
+    livemode: false,
+  };
+}
+
 /** A session as Stripe returns it; expanded down to the balance transaction when asked. */
-function sessionJson(session: Session, expanded: boolean): Record<string, unknown> {
+function sessionJson(
+  session: Session,
+  expanded: boolean,
+  expandSetup = false,
+): Record<string, unknown> {
   const payment = session.payment;
   const intent =
     payment === null
@@ -345,10 +374,11 @@ function sessionJson(session: Session, expanded: boolean): Record<string, unknow
     mode: session.mode,
     ui_mode: 'embedded_page',
     status: session.status,
-    payment_status: session.paid ? 'paid' : 'unpaid',
+    payment_status:
+      session.mode === 'setup' ? 'no_payment_required' : session.paid ? 'paid' : 'unpaid',
     client_secret: session.status === 'open' ? session.clientSecret : null,
-    amount_subtotal: session.amount,
-    amount_total: session.amount,
+    amount_subtotal: session.mode === 'setup' ? null : session.amount,
+    amount_total: session.mode === 'setup' ? null : session.amount,
     currency: session.currency,
     client_reference_id: session.clientReference,
     customer_email: session.email,
@@ -358,16 +388,52 @@ function sessionJson(session: Session, expanded: boolean): Record<string, unknow
     return_url: session.returnUrl,
     total_details: { amount_discount: 0, amount_shipping: 0, amount_tax: 0 },
     payment_intent: intent,
-    customer: session.membership?.customer ?? null,
+    customer: session.membership?.customer ?? session.setup?.customer ?? null,
     subscription: session.membership?.subscription ?? null,
+    setup_intent:
+      session.setup === null
+        ? null
+        : expandSetup
+          ? setupIntentJson(session.setup)
+          : session.setup.intent,
   };
 }
 
-/** What a checkout sells: a price of its own (payment) or a price of Stripe Billing (subscription). */
+const excludesTwint = (form: URLSearchParams) =>
+  [...form.entries()].some(
+    ([key, value]) => key.startsWith('excluded_payment_method_types[') && value === 'twint',
+  );
+
+/**
+ * What a checkout sells: a price of its own (payment), a price of Stripe
+ * Billing (subscription), or nothing but a saved payment method (setup).
+ */
 function lineOf(
   form: URLSearchParams,
-): Pick<Session, 'mode' | 'amount' | 'currency' | 'membership'> | Reply {
+): Pick<Session, 'mode' | 'amount' | 'currency' | 'membership' | 'setup'> | Reply {
   const mode = form.get('mode');
+  if (mode === 'setup') {
+    const customer = form.get('customer') ?? '';
+    if (!billing.hasCustomer(customer)) return missing('customer');
+    const currency = form.get('currency');
+    if (currency === null) {
+      return stripeError(400, 'invalid_request_error', 'The stand-in needs the setup currency');
+    }
+    return {
+      mode,
+      amount: 0,
+      currency,
+      membership: null,
+      setup: {
+        customer,
+        excludeTwint: excludesTwint(form),
+        intent: id('seti'),
+        succeeded: false,
+        paymentMethod: null,
+        mandate: null,
+      },
+    };
+  }
   if (mode === 'subscription') {
     const priceId = form.get('line_items[0][price]') ?? '';
     const price = billing.price(priceId);
@@ -385,11 +451,10 @@ function lineOf(
         customer,
         price: priceId,
         metadata: stringsOf(part(nestedForm(form), 'subscription_data', 'metadata')),
-        excludeTwint: [...form.entries()].some(
-          ([key, value]) => key.startsWith('excluded_payment_method_types[') && value === 'twint',
-        ),
+        excludeTwint: excludesTwint(form),
         subscription: null,
       },
+      setup: null,
     };
   }
   const amount = Number(form.get('line_items[0][price_data][unit_amount]'));
@@ -405,7 +470,7 @@ function lineOf(
   if (!Number.isSafeInteger(amount) || amount <= 0 || currency === null) {
     return stripeError(400, 'invalid_request_error', 'A line item is needed');
   }
-  return { mode, amount: amount * quantity, currency, membership: null };
+  return { mode, amount: amount * quantity, currency, membership: null, setup: null };
 }
 
 function createSession(call: Call): Reply {
@@ -440,7 +505,10 @@ function createSession(call: Call): Reply {
     payment: null,
   };
   sessions.set(session.id, session);
-  return { status: 200, body: sessionJson(session, false) };
+  return {
+    status: 200,
+    body: sessionJson(session, false, expandsOf(call).has('setup_intent')),
+  };
 }
 
 /** Stripe ends an open session at once; one that is no longer open it refuses. */
@@ -458,11 +526,15 @@ function expireSession(sessionId: string): Reply {
 function retrieveSession(call: Call, sessionId: string): Reply {
   const session = sessions.get(sessionId);
   if (session === undefined) return missing('checkout.session');
-  const expanded = [...call.query.entries()].some(
-    ([key, value]) =>
-      key.startsWith('expand') && value === 'payment_intent.latest_charge.balance_transaction',
-  );
-  return { status: 200, body: sessionJson(session, expanded) };
+  const expands = expandsOf(call);
+  return {
+    status: 200,
+    body: sessionJson(
+      session,
+      expands.has('payment_intent.latest_charge.balance_transaction'),
+      expands.has('setup_intent'),
+    ),
+  };
 }
 
 /** The API calls; the path is without its query. */
@@ -689,6 +761,25 @@ async function testCheckout(
     const method: Method = body.method === 'twint' ? 'twint' : 'card';
     if (session.status !== 'open' || session.expiresAt <= seconds(new Date())) {
       json(response, 409, { error: 'The session is not open' });
+      return;
+    }
+    const setup = session.setup;
+    if (setup !== null) {
+      if (method === 'twint' && setup.excludeTwint) {
+        json(response, 409, { error: 'The checkout does not offer TWINT' });
+        return;
+      }
+      if (body.outcome === 'pending') {
+        json(response, 409, { error: 'The stand-in saves cards and TWINT only' });
+        return;
+      }
+      const saved = billing.saveMethod(setup.customer, method, body.outcome === 'authenticate');
+      setup.succeeded = true;
+      setup.paymentMethod = saved.id;
+      setup.mandate = saved.mandate;
+      session.status = 'complete';
+      await announce(session, 'completed');
+      json(response, 200, { redirect: method === 'twint' ? session.returnUrl : null });
       return;
     }
     const membership = session.membership;

@@ -163,6 +163,10 @@ export interface StandInMembership {
   readonly periodEnd: string;
   readonly cancelAt: string | null;
   readonly method: string | null;
+  /** The subscription's payment method; a new one after a recovery (section 21). */
+  readonly methodId: string | null;
+  /** Whether that method refuses payments (POST /e2e/billing/decline). */
+  readonly declining: boolean;
   readonly mandate: { readonly id: string; readonly status: string | null } | null;
   readonly pause: {
     readonly pausesAt: string;
@@ -173,9 +177,14 @@ export interface StandInMembership {
   readonly pending: boolean;
   readonly discount: { readonly percentOff: number; readonly until: string | null } | null;
   readonly invoices: readonly {
+    readonly id: string;
     readonly status: string;
     readonly billingReason: string;
     readonly total: number;
+    /** The first attempt and Stripe's retries (section 21). */
+    readonly attemptCount: number;
+    /** The next retry of an open invoice; null when none is left. */
+    readonly nextAttempt: string | null;
   }[];
 }
 
@@ -187,13 +196,14 @@ export async function standInState(page: Page, membershipId: string): Promise<St
 
 /**
  * Moves the clock of the membership's customer at the stand-in, like a
- * Stripe test clock: to the end of the paid period, or to the end of a pause.
- * Stripe's events go out on the way; Aera's worker takes them up after.
+ * Stripe test clock: to the end of the paid period, to the end of a pause,
+ * or to Stripe's next retry of a failed payment (section 21). Stripe's
+ * events go out on the way; Aera's worker takes them up after.
  */
 export async function moveClock(
   page: Page,
   membershipId: string,
-  to: 'period_end' | 'resume',
+  to: 'period_end' | 'resume' | 'next_attempt',
 ): Promise<StandInMembership> {
   const response = await page.request.post(`${STRIPE}/e2e/billing/clock`, {
     data: { membership: membershipId, to },
