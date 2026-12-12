@@ -525,6 +525,10 @@ function Editor({
     focus?: readonly string[];
     /** Said to screen readers besides the toast. */
     announce?: string;
+    /** What the server answered, shown once the dialog has closed over it. */
+    apply?: () => void;
+    /** Offered with the toast. */
+    undo?: () => void;
   } | null>(null);
   const creatorBase = `/v1/creators/${creatorId}`;
 
@@ -608,35 +612,37 @@ function Editor({
     const after = afterDialog.current;
     afterDialog.current = null;
     if (after === null) return;
+    after.apply?.();
     if (after.focus !== undefined) focusNext.current = after.focus;
     if (after.section !== undefined) setFlash(after.section);
-    toast.show(after.message);
+    toast.show(after.message, after.undo === undefined ? undefined : { undo: after.undo });
     if (after.announce !== undefined) toast.announce(after.announce);
   }
 
-  async function deleteOffer(kind: OfferKind, id: string) {
+  /**
+   * Deletes from the dialog, which waits for the answer: a tier with running
+   * memberships stays (F-63), and the dialog says why. Null once deleted.
+   */
+  async function deleteOffer(kind: OfferKind, id: string): Promise<string | null> {
     const path = `${creatorBase}/${OFFER_PATHS[kind]}/${id}`;
     // A tier answers with the posts it left without readers: they are drafts again.
     const result = await request<PageEditorView | { page: PageEditorView; demotedPosts: number }>(
       path,
       'DELETE',
     );
-    if (!result.ok) {
-      toast.show(general(result.code));
-      return;
-    }
+    if (!result.ok) return result.code;
     const { page: server, demotedPosts } =
       'demotedPosts' in result.data ? result.data : { page: result.data, demotedPosts: 0 };
-    // The card with the dialog's button is gone; the focus goes to adding one.
-    focusNext.current = [`[data-create="${kind}"]`, '[data-name]'];
-    showOffers(server);
-    const message =
-      kind === 'product'
-        ? offerT('productDeleted')
-        : demotedPosts > 0
-          ? postT('tierDeletedDemoted', { count: demotedPosts })
-          : offerT('tierDeleted');
-    toast.show(message, {
+    afterDialog.current = {
+      message:
+        kind === 'product'
+          ? offerT('productDeleted')
+          : demotedPosts > 0
+            ? postT('tierDeletedDemoted', { count: demotedPosts })
+            : offerT('tierDeleted'),
+      // The card with the dialog's button is gone; the focus goes to adding one.
+      focus: [`[data-create="${kind}"]`, '[data-name]'],
+      apply: () => showOffers(server),
       undo: () =>
         void request<PageEditorView>(`${path}/restore`, 'POST').then((restored) => {
           if (restored.ok) showOffers(restored.data);
@@ -647,7 +653,8 @@ function Editor({
                 : general(restored.code),
             );
         }),
-    });
+    };
+    return null;
   }
 
   // The worker checks the files of products; the cards say so until it is done.
@@ -1043,8 +1050,9 @@ function Editor({
   const editedProduct = view.products.find(
     (product) => dialog?.kind === 'product' && product.id === dialog.id,
   );
-  function deleteEdited(kind: OfferKind) {
-    if (dialog?.id !== null && dialog?.id !== undefined) void deleteOffer(kind, dialog.id);
+  function deleteEdited(kind: OfferKind): Promise<string | null> {
+    const id = dialog?.id;
+    return id === null || id === undefined ? Promise.resolve(null) : deleteOffer(kind, id);
   }
 
   // ── Studio: the same dialogs, tasks and settings as the page ─────────

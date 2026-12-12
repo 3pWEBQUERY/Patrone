@@ -417,7 +417,12 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       const { as } = request.query;
       const context = fanContext(request, found, as);
       const limited = loaded.offers.tiers.filter((tier) => tier.seatLimit !== null);
-      const [posts, collections, taken, mine] = await Promise.all([
+      // Whether the viewer can join with their TWINT mandate; not in «Ansehen als».
+      const payer =
+        as === undefined && loaded.sections.includes('membership')
+          ? (request.viewer?.user.id ?? null)
+          : null;
+      const [posts, collections, taken, mine, mandate] = await Promise.all([
         fanPosts(context, null),
         fanCollections(tenant, context.now),
         seatsTaken(
@@ -431,6 +436,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
               claimHash: request.purchaseClaim,
             })
           : null,
+        payer === null ? null : db.memberships.mandateOf(payer, 'twint'),
       ]);
       reply.header('cache-control', 'private, no-store');
       return fanViewOf(
@@ -439,7 +445,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         posts,
         collections,
         config.checkout.tipMessageMaxLength,
-        { seatsTaken: taken, mine },
+        { seatsTaken: taken, mine, twintMandate: mandate !== null },
       );
     },
   );

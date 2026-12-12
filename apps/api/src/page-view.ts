@@ -178,6 +178,8 @@ export interface FanMembership {
   readonly seatsTaken: ReadonlyMap<string, number>;
   /** The viewer's running membership; null for anyone else and in «Ansehen als». */
   readonly mine: MembershipRow | null;
+  /** The signed-in viewer has a TWINT mandate to join with at once (criterion 3). */
+  readonly twintMandate: boolean;
 }
 
 function viewerMembershipOf(
@@ -202,6 +204,8 @@ const fanSection = z.discriminatedUnion('kind', [
     kind: z.literal('membership'),
     tiers: z.array(tierSeatView),
     membership: viewerMembershipView.nullable(),
+    /** The signed-in viewer can join with their TWINT mandate, without the checkout. */
+    twintMandate: z.boolean(),
   }),
   z.object({
     kind: z.literal('posts'),
@@ -471,6 +475,7 @@ export function fanViewOf(
               kind: 'membership',
               tiers: tiers.map((tier) => ({ ...tier, seatsLeft: seatsLeft(tier.id) })),
               membership: viewerMembershipOf(membership.mine),
+              twintMandate: membership.twintMandate,
             },
           ];
         case 'posts':

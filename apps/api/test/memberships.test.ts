@@ -796,6 +796,7 @@ describe('the membership section fans see (E-1, M-10)', () => {
     kind: 'membership';
     tiers: { id: string; seatsLeft: number | null }[];
     membership: unknown;
+    twintMandate: boolean;
   };
   async function section(c: Club, viewer: Identity, query = ''): Promise<Section> {
     const response = await test.app.inject(
@@ -819,6 +820,7 @@ describe('the membership section fans see (E-1, M-10)', () => {
         { id: c.premium.id, seatsLeft: 1 },
       ],
       membership: null,
+      twintMandate: false,
     });
     const premiumSeats = async () => (await section(c, ANONYMOUS)).tiers[2]?.seatsLeft;
     // A fan on the way in holds the seat, as joining does, until the checkout runs out.
@@ -869,5 +871,16 @@ describe('the membership section fans see (E-1, M-10)', () => {
     const owner = await signIn(test, c.ownerEmail, { remoteAddress: nextAddress() });
     expect((await section(c, owner)).membership).toBeNull();
     expect((await section(c, owner, `?as=${c.basic.id}`)).membership).toBeNull();
+  });
+
+  it('tells a signed-in fan with a TWINT mandate, nobody else (criterion 3)', async () => {
+    const c = await club();
+    const payer = await fan();
+    expect((await section(c, payer)).twintMandate).toBe(false);
+    await mandateFor(payer.userId);
+    expect((await section(c, payer)).twintMandate).toBe(true);
+    expect((await section(c, await fan())).twintMandate).toBe(false);
+    expect((await section(c, ANONYMOUS)).twintMandate).toBe(false);
+    expect((await section(c, guest())).twintMandate).toBe(false);
   });
 });

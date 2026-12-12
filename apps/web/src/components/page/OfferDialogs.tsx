@@ -84,8 +84,11 @@ interface OfferDialogProps<Offer, Body> {
   offer: Offer | null;
   view: PageEditorView;
   onSave: SaveOffer<Body>;
-  /** Asked from the dialog's delete zone; the dialog closes. */
-  onDelete: () => void;
+  /**
+   * Asked from the dialog's delete zone: null once deleted, and the dialog
+   * closes; otherwise the API's code, and the dialog stays and says why.
+   */
+  onDelete: () => Promise<string | null>;
   /** The dialog has closed and given the focus back. */
   onClosed: () => void;
 }
@@ -567,8 +570,10 @@ interface OfferEditor<Form, Errors> {
   readonly setMore: (open: boolean) => void;
   readonly update: (next: Form) => void;
   readonly submit: (event: FormEvent<HTMLFormElement>) => void;
-  /** Closes the dialog; the delete zone uses it before deleting. */
+  /** Closes the dialog. */
   readonly close: () => void;
+  /** Deletes through the delete zone: closes once done, or shows the API's answer. */
+  readonly remove: (action: () => Promise<string | null>) => void;
   readonly ids: (key: string) => string;
   readonly formId: string;
   readonly focusAfter: (id: string) => void;
@@ -620,6 +625,16 @@ function useOfferEditor<Form, Body, Errors extends TierFormErrors | ProductFormE
       focus.current = id;
     },
     close: () => setOpen(false),
+    remove: (action) => {
+      if (saving) return;
+      setProblem(null);
+      setSaving(true);
+      void action().then((code) => {
+        setSaving(false);
+        if (code === null) setOpen(false);
+        else setProblem(code);
+      });
+    },
     update: (next) => {
       setForm(next);
       // Once a save was tried, the errors follow what is typed.
@@ -656,7 +671,7 @@ function useOfferEditor<Form, Body, Errors extends TierFormErrors | ProductFormE
 
 type DialogState = Pick<
   OfferEditor<unknown, unknown>,
-  'open' | 'saving' | 'problem' | 'formId' | 'submit' | 'close'
+  'open' | 'saving' | 'problem' | 'formId' | 'submit' | 'remove'
 >;
 
 function OfferDialog({
@@ -680,7 +695,7 @@ function OfferDialog({
   /** Locked by the moderation (A-4): it can only be deleted. */
   locked?: boolean;
   deletable: boolean;
-  onDelete: () => void;
+  onDelete: () => Promise<string | null>;
   onClosed: () => void;
   children: ReactNode;
 }) {
@@ -710,12 +725,7 @@ function OfferDialog({
           {deletable && (
             <>
               <DialogSpacer />
-              <DeleteZone
-                onDelete={() => {
-                  editor.close();
-                  onDelete();
-                }}
-              />
+              <DeleteZone onDelete={() => editor.remove(onDelete)} />
             </>
           )}
         </>
@@ -729,7 +739,9 @@ function OfferDialog({
               ? t('errors.freeTierExists')
               : problem === 'file_unavailable'
                 ? t('errors.fileUnavailable')
-                : general(problem)}
+                : problem === 'tier_has_members'
+                  ? t('errors.tierHasMembers')
+                  : general(problem)}
           </p>
         )}
       </form>

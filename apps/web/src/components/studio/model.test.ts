@@ -1,6 +1,8 @@
 import { STUDIO_AREAS } from '@aera/domain';
 import { describe, expect, it } from 'vitest';
 import {
+  checkDiscount,
+  discountFormOf,
   areaOfPath,
   areaOfSlugs,
   exportPath,
@@ -21,6 +23,9 @@ function member(userId: string, note: string | null = null): MemberView {
     since: '2026-12-01T10:00:00.000Z',
     status: 'active',
     endedAt: null,
+    endsAt: null,
+    canceledAt: null,
+    resumesAt: null,
     note,
   };
 }
@@ -108,5 +113,49 @@ describe('exports', () => {
     expect(exportPath('c-1', 'content', 'en')).toBe(
       '/v1/creators/c-1/exports/content.json?locale=en',
     );
+  });
+});
+
+describe('the discount on cancelling (F-04, F-62)', () => {
+  const view = {
+    on: true,
+    percent: 30,
+    months: 2,
+    percentMin: 5,
+    percentMax: 90,
+    monthsMin: 1,
+    monthsMax: 12,
+  };
+
+  it('starts from what is saved', () => {
+    expect(discountFormOf(view)).toEqual({ on: true, percent: '30', months: '2' });
+  });
+
+  it('saves whole numbers within the bounds', () => {
+    expect(checkDiscount({ on: false, percent: ' 90 ', months: '1' }, view)).toEqual({
+      ok: true,
+      body: { on: false, percent: 90, months: 1 },
+    });
+    expect(checkDiscount({ on: true, percent: '5', months: '12' }, view)).toMatchObject({
+      ok: true,
+    });
+  });
+
+  it('names the field out of its bounds or not a whole number', () => {
+    expect(checkDiscount({ on: true, percent: '4', months: '13' }, view)).toEqual({
+      ok: false,
+      percent: true,
+      months: true,
+    });
+    expect(checkDiscount({ on: true, percent: '12.5', months: '' }, view)).toEqual({
+      ok: false,
+      percent: true,
+      months: true,
+    });
+    expect(checkDiscount({ on: true, percent: '91', months: '3' }, view)).toEqual({
+      ok: false,
+      percent: true,
+      months: false,
+    });
   });
 });

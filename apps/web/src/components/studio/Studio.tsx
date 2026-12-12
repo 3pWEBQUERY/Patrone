@@ -30,6 +30,7 @@ import {
   SwitchRow,
   TextAreaField,
   TextButton,
+  TextField,
   useToast,
 } from '@aera/ui';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
@@ -74,6 +75,8 @@ import {
 import { useAccessText, useDay } from '../page/PostCards';
 import { accessLabel, postDate } from '../page/posts';
 import {
+  checkDiscount,
+  discountFormOf,
   exportPath,
   featureState,
   membersQuery,
@@ -82,8 +85,11 @@ import {
   STUDIO_ICONS,
   studioPath,
   withMorePeople,
+  type DiscountForm,
   type ExportKind,
+  type MembershipSettingsView,
   type MemberPageView,
+  type MemberStatus,
   type MemberView,
   type PostFilterKind,
   type StudioPostsView,
@@ -687,7 +693,7 @@ function StudioPosts({
 
 // ── Offers (E-1 to E-6 in the studio) ────────────────────────────────────
 
-function OffersArea({ heading, studio, view, onOpen, onTipSet }: PanelProps) {
+function OffersArea({ heading, studio, view, csrfToken, general, onOpen, onTipSet }: PanelProps) {
   const t = useTranslations('studio.offers');
   const nav = useTranslations('studio.nav');
   const on = (area: Area) => studio.areasOn.includes(area);
@@ -725,6 +731,9 @@ function OffersArea({ heading, studio, view, onOpen, onTipSet }: PanelProps) {
           )}
         </Card>
       )}
+      {on('membership') && (
+        <RetentionDiscount creatorId={view.creatorId} csrfToken={csrfToken} general={general} />
+      )}
       {on('shop') && (
         <Card title={t('products')} action={addProduct}>
           {view.products.length === 0 ? (
@@ -752,6 +761,153 @@ function OffersArea({ heading, studio, view, onOpen, onTipSet }: PanelProps) {
         </Card>
       )}
     </>
+  );
+}
+
+/**
+ * «Rabatt bei Kündigung» (F-04, F-62): members who cancel because it costs
+ * too much or content is missing are offered this discount, once per
+ * membership. The template has no such form; it is built from the studio's
+ * parts (switch rows, fields, buttons).
+ */
+function RetentionDiscount({
+  creatorId,
+  csrfToken,
+  general,
+}: {
+  creatorId: string;
+  csrfToken: string;
+  general: (code: string) => string;
+}) {
+  const t = useTranslations('studio.offers');
+  const studioT = useTranslations('studio');
+  const toast = useToast();
+  const path = `/v1/creators/${creatorId}/membership-settings`;
+  const [settings, setSettings] = useState<MembershipSettingsView | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [form, setForm] = useState<DiscountForm | null>(null);
+  const [wrong, setWrong] = useState({ percent: false, months: false });
+  const [saving, setSaving] = useState(false);
+  const percentField = useRef<HTMLInputElement>(null);
+  const monthsField = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let current = true;
+    void callApi<MembershipSettingsView>(path).then((result) => {
+      if (!current) return;
+      if (result.ok) {
+        setSettings(result.data);
+        setForm(discountFormOf(result.data.retentionDiscount));
+        setFailed(false);
+      } else setFailed(true);
+    });
+    return () => {
+      current = false;
+    };
+  }, [path, attempt]);
+
+  const card = (body: ReactNode) => (
+    <Card title={t('discountTitle')} sub={t('discountSub')}>
+      {body}
+    </Card>
+  );
+  if (settings === null || form === null) {
+    return card(
+      failed ? (
+        <p className={styles.none} role="alert">
+          <b>{t('discountLoadFailed')}</b>
+          <Button variant="line" size="small" onClick={() => setAttempt((count) => count + 1)}>
+            {studioT('retry')}
+          </Button>
+        </p>
+      ) : (
+        <Spinner label={t('discountTitle')} />
+      ),
+    );
+  }
+  const bounds = settings.retentionDiscount;
+
+  function showWrong(next: { percent: boolean; months: boolean }) {
+    setWrong(next);
+    (next.percent ? percentField : monthsField).current?.focus();
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || form === null) return;
+    const check = checkDiscount(form, bounds);
+    if (!check.ok) {
+      showWrong(check);
+      return;
+    }
+    setWrong({ percent: false, months: false });
+    setSaving(true);
+    const result = await callApi<MembershipSettingsView>(path, {
+      method: 'PUT',
+      csrfToken,
+      body: check.body,
+    });
+    setSaving(false);
+    if (result.ok) {
+      setSettings(result.data);
+      setForm(discountFormOf(result.data.retentionDiscount));
+      toast.show(t('discountSaved'));
+    } else if (result.code === 'discount_percent' || result.code === 'discount_months') {
+      showWrong({
+        percent: result.code === 'discount_percent',
+        months: result.code === 'discount_months',
+      });
+    } else toast.show(general(result.code));
+  }
+
+  const percentRange = { min: bounds.percentMin, max: bounds.percentMax };
+  const monthsRange = { min: bounds.monthsMin, max: bounds.monthsMax };
+  return card(
+    <form className={styles.discount} noValidate onSubmit={(event) => void save(event)}>
+      <div className={styles.features}>
+        <SwitchList>
+          <SwitchRow
+            label={t('discountOn')}
+            description={t('discountOnText')}
+            data-discount="on"
+            checked={form.on}
+            onChange={(event) => setForm({ ...form, on: event.target.checked })}
+          />
+        </SwitchList>
+      </div>
+      <div className={styles.discountFields}>
+        <TextField
+          ref={percentField}
+          label={t('discountPercent')}
+          hint={t('discountPercentHint', percentRange)}
+          error={wrong.percent ? t('discountPercentError', percentRange) : undefined}
+          inputMode="numeric"
+          autoComplete="off"
+          suffix={t('percentSuffix')}
+          data-discount="percent"
+          value={form.percent}
+          onChange={(event) => setForm({ ...form, percent: event.target.value })}
+        />
+        <TextField
+          ref={monthsField}
+          label={t('discountMonths')}
+          hint={t('discountMonthsHint', monthsRange)}
+          error={wrong.months ? t('discountMonthsError', monthsRange) : undefined}
+          inputMode="numeric"
+          autoComplete="off"
+          suffix={t('monthsSuffix')}
+          data-discount="months"
+          value={form.months}
+          onChange={(event) => setForm({ ...form, months: event.target.value })}
+        />
+      </div>
+      <div>
+        <Button type="submit" size="small" loading={saving}>
+          {t('saveDiscount')}
+        </Button>
+      </div>
+    </form>,
   );
 }
 
@@ -1132,6 +1288,48 @@ function useShortDay(): (iso: string) => string {
   };
 }
 
+/** The status as the template shows it: «Aktiv», «Zahlung offen», «Gekündigt»; and paused. */
+function MemberBadge({ status }: { status: MemberStatus }) {
+  const t = useTranslations('studio.members');
+  switch (status) {
+    case 'active':
+      return <Badge tone="live">{t('statusActive')}</Badge>;
+    case 'past_due':
+      return <Badge tone="warn">{t('statusPastDue')}</Badge>;
+    case 'paused':
+      return <Badge>{t('statusPaused')}</Badge>;
+    case 'canceled':
+    case 'ended':
+      return <Badge tone="off">{t('statusCancelled')}</Badge>;
+  }
+}
+
+/** The status in a member's details, with its dates. */
+function memberStatusText(
+  member: MemberView,
+  t: ReturnType<typeof useTranslations<'studio.members'>>,
+  date: (iso: string) => string,
+): string {
+  switch (member.status) {
+    case 'active':
+      return t('statusActive');
+    case 'past_due':
+      return t('statusPastDue');
+    case 'paused':
+      return member.resumesAt === null
+        ? t('statusPaused')
+        : t('pausedUntil', { date: date(member.resumesAt) });
+    case 'canceled':
+      return member.canceledAt === null || member.endsAt === null
+        ? t('statusCancelled')
+        : t('canceledOn', { date: date(member.canceledAt), end: date(member.endsAt) });
+    case 'ended':
+      return member.endedAt === null
+        ? t('statusCancelled')
+        : t('endedOn', { date: date(member.endedAt) });
+  }
+}
+
 function MemberRow({ member, onOpen }: { member: MemberView; onOpen: () => void }) {
   const t = useTranslations('studio.members');
   const shortDay = useShortDay();
@@ -1145,11 +1343,7 @@ function MemberRow({ member, onOpen }: { member: MemberView; onOpen: () => void 
       <td>{member.tier.name ?? t('tierGone')}</td>
       <td className={styles.hideS}>{shortDay(member.since)}</td>
       <td>
-        {member.status === 'active' ? (
-          <Badge tone="live">{t('statusActive')}</Badge>
-        ) : (
-          <Badge tone="off">{t('statusCancelled')}</Badge>
-        )}
+        <MemberBadge status={member.status} />
       </td>
       <td className={styles.hideS}>
         {member.email === null ? null : member.note === null ? (
@@ -1264,14 +1458,7 @@ function MemberDialog({
         <li>
           <Icon name="tick" />
           <span>
-            {t('status')}:{' '}
-            <b>
-              {member.status === 'active'
-                ? t('statusActive')
-                : member.endedAt === null
-                  ? t('statusCancelled')
-                  : t('endedOn', { date: date(member.endedAt) })}
-            </b>
+            {t('status')}: <b>{memberStatusText(member, t, date)}</b>
           </span>
         </li>
       </ul>

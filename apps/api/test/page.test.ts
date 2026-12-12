@@ -458,6 +458,7 @@ describe('the page as fans see it (S-1, V-5)', () => {
           },
         ],
         membership: null,
+        twintMandate: false,
       },
     ]);
     expect(page.currency).toBe('CHF');

@@ -37,6 +37,8 @@ export interface StudioPostsView extends PostPageView {
 
 export type PostFilterKind = 'all' | 'live' | 'drafts';
 
+export type MemberStatus = 'active' | 'past_due' | 'paused' | 'canceled' | 'ended';
+
 export interface MemberView {
   readonly userId: string;
   /**
@@ -47,8 +49,18 @@ export interface MemberView {
   /** No name once the tier is gone for good. */
   readonly tier: { readonly id: string; readonly name: string | null };
   readonly since: string;
-  readonly status: 'active' | 'ended';
+  /**
+   * «Aktiv», «Zahlung offen», «Gekündigt» as in the template, and paused
+   * (F-60). `canceled` runs until `endsAt`; `ended` has ended.
+   */
+  readonly status: MemberStatus;
   readonly endedAt: string | null;
+  /** When a cancelled membership ends. */
+  readonly endsAt: string | null;
+  /** When the member cancelled. */
+  readonly canceledAt: string | null;
+  /** When a pause ends. */
+  readonly resumesAt: string | null;
   readonly note: string | null;
 }
 
@@ -181,4 +193,54 @@ export function exportPath(creatorId: string, kind: ExportKind, locale: string):
   const file = kind === 'members' ? 'members.csv' : 'content.json';
   const query = new URLSearchParams({ locale });
   return `/v1/creators/${encodeURIComponent(creatorId)}/exports/${file}?${query.toString()}`;
+}
+
+// ── Discount on cancelling (F-04, F-62) ─────────────────────────────────
+
+/** The creator's discount on cancelling, with the bounds the API allows. */
+export interface RetentionDiscountView {
+  readonly on: boolean;
+  readonly percent: number;
+  readonly months: number;
+  readonly percentMin: number;
+  readonly percentMax: number;
+  readonly monthsMin: number;
+  readonly monthsMax: number;
+}
+
+export interface MembershipSettingsView {
+  readonly retentionDiscount: RetentionDiscountView;
+}
+
+/** The discount form as typed. */
+export interface DiscountForm {
+  readonly on: boolean;
+  readonly percent: string;
+  readonly months: string;
+}
+
+export function discountFormOf(view: RetentionDiscountView): DiscountForm {
+  return { on: view.on, percent: String(view.percent), months: String(view.months) };
+}
+
+/** A whole number within the bounds, or null. */
+function wholeWithin(text: string, min: number, max: number): number | null {
+  const trimmed = text.trim();
+  if (!/^\d{1,3}$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return value >= min && value <= max ? value : null;
+}
+
+export type DiscountCheck =
+  | { readonly ok: true; readonly body: { on: boolean; percent: number; months: number } }
+  | { readonly ok: false; readonly percent: boolean; readonly months: boolean };
+
+/** The body to save, or which field is out of its bounds. */
+export function checkDiscount(form: DiscountForm, view: RetentionDiscountView): DiscountCheck {
+  const percent = wholeWithin(form.percent, view.percentMin, view.percentMax);
+  const months = wholeWithin(form.months, view.monthsMin, view.monthsMax);
+  if (percent === null || months === null) {
+    return { ok: false, percent: percent === null, months: months === null };
+  }
+  return { ok: true, body: { on: form.on, percent, months } };
 }
