@@ -1,0 +1,316 @@
+/* «Mitgliedschaften» in the fan area (F-06: no template): the studio's cards on the desk. */
+.list {
+  display: grid;
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.ended {
+  margin-top: 28px;
+}
+
+.ended > h2 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+
+.ended > p {
+  margin-top: 2px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.ended .list {
+  margin-top: 12px;
+}
+
+.card {
+  min-width: 0;
+  padding: 18px 20px 20px;
+  border-radius: var(--corner-l);
+  background: var(--paper);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
+}
+
+.name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.name h2,
+.name h3 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+
+.name h2:focus-visible,
+.name h3:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.name small {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.open {
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.plan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-top: 14px;
+}
+
+.plan b {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.plan span {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.facts {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.facts li {
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.hint {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.problem {
+  margin-top: 10px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--bad);
+}
+
+/* Receipts */
+.receiptsToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.receiptsToggle svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.15s ease;
+}
+
+.receiptsToggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.receipts {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.receiptRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 16px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.receiptText {
+  display: grid;
+  min-width: 0;
+}
+
+.receiptText b {
+  font-size: 14.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.receiptText small,
+.receiptMore small {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.receiptAmount {
+  font-size: 14.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.receiptMore {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.receiptMore a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.receiptMore svg {
+  width: 16px;
+  height: 16px;
+}
+
+.wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* Dialogs */
+.form {
+  display: grid;
+  gap: 16px;
+}
+
+.note {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.plans {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.plans legend {
+  margin-bottom: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.planOption {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-s);
+  cursor: pointer;
+}
+
+.planOption:has(input:checked) {
+  border-color: var(--ink);
+}
+
+.planOption:has(input:disabled) {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.planOption input {
+  grid-row: span 2;
+  align-self: center;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.planOption b {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.planOption small {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.offer {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--corner-s);
+  background: var(--off-bg);
+}
+
+.offer h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.offer p {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.offer > div {
+  justify-self: start;
+}

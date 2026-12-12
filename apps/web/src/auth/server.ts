@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { loadPlatformConfig } from '@aera/config';
 import type { DeletionView } from '../components/account/deletion';
 import type { ExportsView, LibraryView, OrdersView } from '../components/library/model';
+import type { MyMembershipsView } from '../components/memberships/model';
 import type { NotificationChoicesView } from '../components/notifications/model';
 import type { OnboardingState } from '../components/onboarding/model';
 import type { PageEditorView, PublicPageView } from '../components/page/model';
@@ -63,6 +64,11 @@ export function getLibrary(): Promise<LibraryView> {
 /** The first page of what the signed-in person paid for (GET /v1/me/orders). */
 export function getOrders(): Promise<OrdersView> {
   return fromApi<OrdersView>('/v1/me/orders');
+}
+
+/** The signed-in person's memberships at all creators (GET /v1/me/subscriptions). */
+export function getMemberships(): Promise<MyMembershipsView> {
+  return fromApi<MyMembershipsView>('/v1/me/subscriptions');
 }
 
 /** The exports of the signed-in person's data (GET /v1/me/exports). */
