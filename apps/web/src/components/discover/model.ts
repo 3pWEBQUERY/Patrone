@@ -56,6 +56,12 @@ export interface WatchlistView {
   readonly cards: readonly DiscoverCard[];
 }
 
+/** The personal recommendation of the signed-in person (F-08, F-29). */
+export const RECOMMENDATION_API = '/v1/me/recommendation';
+
+/** Where the switch lives: «Daten» in the account, at its card. */
+export const RECOMMENDATION_SETTINGS_ID = 'empfehlung';
+
 export interface RecommendationView {
   readonly enabled: boolean;
   readonly version: string | null;

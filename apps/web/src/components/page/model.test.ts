@@ -56,6 +56,7 @@ const editor: PageEditorView = {
   priceTemplates: [],
   tips: { amounts: [300, 500, 1000], currency: 'CHF', tipSet: '3-5-10' },
   rates: null,
+  discovery: { listed: true, city: '' },
   settings: {
     domain: 'aera.localhost',
     pictureMaxBytes: 1,

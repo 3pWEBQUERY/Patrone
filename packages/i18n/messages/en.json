@@ -1817,10 +1817,11 @@
     "recommendation": {
       "title": "Personal recommendation",
       "sub": "Aera may measure how you get through the setup and recommend matching creators in the discovery feed. It counts profiles and categories you looked at, your saved creators and your memberships, never messages or amounts.",
-      "switch": "Personal recommendation",
+      "switch": "Recommend matching creators",
       "switchText": "Optional and pseudonymous, only on our own servers. Without it you see the creators who were active most recently first.",
       "on": "The personal recommendation is on.",
       "off": "The personal recommendation is off. What the feed learned about you is deleted.",
+      "history": "History",
       "clear": "Delete history",
       "clearText": "Deletes the profiles and categories you looked at. Saved creators and memberships stay.",
       "cleared": "{count, plural, =0 {There was no history.} one {One entry deleted.} other {# entries deleted.}}"

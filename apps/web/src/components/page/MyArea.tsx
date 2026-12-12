@@ -44,7 +44,7 @@ import { callApi, type ApiCall, type ApiResult } from '../../auth/api';
 import { priceText as plainAmount, type MediaRef, type MediaStatus } from '../onboarding/model';
 import { useGeneralError } from '../onboarding/steps/common';
 import { PICTURE_TYPES, type PicturePurpose } from '../onboarding/upload';
-import { Studio, type StudioDialog } from '../studio/Studio';
+import { Studio, type DiscoveryChange, type StudioDialog } from '../studio/Studio';
 import { areaOfPath, studioPath } from '../studio/model';
 import { CreatorBar, type Mode } from './CreatorBar';
 import { Avatar, Calls, Cover, FanPage, MadeWith, Tabs, TypesLine } from './FanPage';
@@ -143,6 +143,8 @@ type PageChange = Partial<{
   coverId: string | null;
   seoTitle: string;
   seoDescription: string;
+  discoverable: boolean;
+  city: string;
 }>;
 
 export interface MyAreaProps {
@@ -253,6 +255,7 @@ function Editor({
           accentColor: server.accentColor,
           avatar: server.avatar,
           cover: server.cover,
+          discovery: server.discovery,
         }));
       }
       return result.ok;
@@ -433,6 +436,25 @@ function Editor({
     setView((current) => ({ ...current, accentColor: hex }));
     void patch({ accentColor: hex });
   }
+
+  /** The studio's card «Entdecken»: the switch moves at once, back if the server refuses. */
+  const changeDiscovery = useCallback(
+    async (change: DiscoveryChange): Promise<boolean> => {
+      const listed = change.discoverable;
+      if (listed !== undefined) {
+        setView((current) => ({ ...current, discovery: { ...current.discovery, listed } }));
+      }
+      const ok = await patch(change);
+      if (!ok && listed !== undefined) {
+        setView((current) => ({
+          ...current,
+          discovery: { ...current.discovery, listed: !listed },
+        }));
+      }
+      return ok;
+    },
+    [patch],
+  );
 
   // ── Sections (MB-2) ─────────────────────────────────────────────────
   const [flash, setFlash] = useState<PageSection | null>(null);
@@ -1158,6 +1180,7 @@ function Editor({
             onTask={taskFromStudio}
             onTipSet={chooseTipSet}
             onColor={chooseColor}
+            onDiscovery={changeDiscovery}
             onCopy={copyLink}
             onPage={() => void changeMode('page')}
             onAreasChanged={() => void reloadPage()}

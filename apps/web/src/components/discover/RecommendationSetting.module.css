@@ -1,0 +1,46 @@
+/* «Persönliche Empfehlung» under «Daten» (F-08, F-29; F-06: no template). */
+.cards {
+  margin-top: 20px;
+  scroll-margin-top: 90px;
+}
+
+.history {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 14px;
+}
+
+.history small {
+  display: block;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.history b {
+  font-weight: 600;
+}
+
+.notice,
+.problem {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 550;
+}
+
+.notice {
+  color: var(--good);
+}
+
+.problem {
+  color: var(--bad);
+}
+
+/* Stays in the page, so that what it says later is read out. */
+.notice:empty {
+  margin: 0;
+}

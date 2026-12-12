@@ -1817,10 +1817,11 @@
     "recommendation": {
       "title": "Persönliche Empfehlung",
       "sub": "Aera darf messen, wie du durch die Einrichtung kommst, und dir im Entdecken-Feed passende Creator empfehlen. Dafür zählen angesehene Profile und Kategorien, deine Merkliste und deine Mitgliedschaften, nie Nachrichten oder Beträge.",
-      "switch": "Persönliche Empfehlung",
+      "switch": "Passende Creator empfehlen",
       "switchText": "Freiwillig und pseudonym, nur auf unseren eigenen Servern. Ohne sie siehst du zuerst die Creator, die zuletzt aktiv waren.",
       "on": "Die persönliche Empfehlung ist eingeschaltet.",
       "off": "Die persönliche Empfehlung ist ausgeschaltet. Was der Feed über dich gelernt hat, ist gelöscht.",
+      "history": "Verlauf",
       "clear": "Verlauf löschen",
       "clearText": "Löscht die angesehenen Profile und Kategorien. Merkliste und Mitgliedschaften bleiben.",
       "cleared": "{count, plural, =0 {Es gab keinen Verlauf.} one {Ein Eintrag gelöscht.} other {# Einträge gelöscht.}}"

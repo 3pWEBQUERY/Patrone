@@ -389,6 +389,13 @@ export interface PageEditorView {
   readonly priceTemplates: readonly PriceTemplate[];
   readonly tips: TipsView;
   readonly rates: RatesView;
+  /** How the page shows in the discovery feed (F-02, F-29). */
+  readonly discovery: {
+    /** Listed once live; false: the creator opted out. */
+    readonly listed: boolean;
+    /** The place on the card of the feed; empty for none. */
+    readonly city: string;
+  };
   readonly settings: {
     readonly domain: string;
     readonly pictureMaxBytes: number;

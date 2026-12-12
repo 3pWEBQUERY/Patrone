@@ -1,17 +1,20 @@
 'use client';
 
 import {
+  cityTooLong,
   formatMoney,
   MEMBER_NOTE_MAX_LENGTH,
   memberNoteTooLong,
   money,
   normalizeMemberNote,
+  PAGE_CITY_MAX_LENGTH,
   PAGE_COLORS,
   PLATFORM_TIME_ZONE,
   STUDIO_FEATURES,
   TIP_SETS,
   tipSetAmounts,
   PAYOUT_INTERVALS,
+  singleLine,
   type Area,
   type PayoutInterval,
   type StudioArea,
@@ -117,6 +120,12 @@ export type StudioDialog =
   | { kind: 'post'; post: PostEditView | null }
   | { kind: 'collections' };
 
+/** A change on the card «Entdecken» (F-29). */
+export interface DiscoveryChange {
+  readonly discoverable?: boolean;
+  readonly city?: string;
+}
+
 export interface StudioProps {
   view: PageEditorView;
   /** The area asked for; the studio shows the start while the navigation lacks it. */
@@ -131,6 +140,8 @@ export interface StudioProps {
   onTask: (action: TaskAction) => void;
   onTipSet: (id: TipSetId) => void;
   onColor: (hex: string) => void;
+  /** The card «Entdecken»: listed in the feed and the place on the card; true when saved. */
+  onDiscovery: (change: DiscoveryChange) => Promise<boolean>;
   onCopy: () => void;
   /** Back to the page in edit mode. */
   onPage: () => void;
@@ -1837,6 +1848,89 @@ function InsightsArea({ heading }: PanelProps) {
 
 // ── Settings (SN-2, SN-3, ST-6) ──────────────────────────────────────────
 
+/**
+ * The card «Entdecken» (F-29): every published page of an adult creator
+ * shows in the feed unless the creator opts out here; the place on the card
+ * is optional.
+ */
+function DiscoverySettings({
+  view,
+  onDiscovery,
+}: {
+  view: PageEditorView;
+  onDiscovery: (change: DiscoveryChange) => Promise<boolean>;
+}) {
+  const t = useTranslations('studio.settings');
+  const toast = useToast();
+  const cityField = useRef<HTMLInputElement>(null);
+  const [switching, setSwitching] = useState(false);
+  const [city, setCity] = useState(view.discovery.city);
+  const [tooLong, setTooLong] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  async function switchListed(listed: boolean) {
+    if (switching) return;
+    setSwitching(true);
+    const ok = await onDiscovery({ discoverable: listed });
+    setSwitching(false);
+    if (ok) toast.announce(t(listed ? 'discoverOn' : 'discoverOff'));
+  }
+
+  async function saveCity(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    if (cityTooLong(city)) {
+      setTooLong(true);
+      cityField.current?.focus();
+      return;
+    }
+    setTooLong(false);
+    const next = singleLine(city);
+    setSaving(true);
+    const ok = await onDiscovery({ city: next });
+    setSaving(false);
+    if (!ok) return;
+    setCity(next);
+    toast.show(t(next === '' ? 'cityRemoved' : 'citySaved'));
+  }
+
+  return (
+    <Card title={t('discover')} sub={t('discoverSub')}>
+      <div className={styles.features}>
+        <SwitchList>
+          <SwitchRow
+            label={t('discoverListed')}
+            description={t('discoverListedText')}
+            data-discover="listed"
+            checked={view.discovery.listed}
+            aria-busy={switching || undefined}
+            onChange={(event) => void switchListed(event.target.checked)}
+          />
+        </SwitchList>
+      </div>
+      <form className={styles.discount} noValidate onSubmit={(event) => void saveCity(event)}>
+        <div className={styles.discountFields}>
+          <TextField
+            ref={cityField}
+            label={t('city')}
+            hint={t('cityHint')}
+            error={tooLong ? t('cityTooLong', { max: PAGE_CITY_MAX_LENGTH }) : undefined}
+            autoComplete="address-level2"
+            data-discover="city"
+            value={city}
+            onChange={(event) => setCity(event.target.value)}
+          />
+        </div>
+        <div>
+          <Button type="submit" size="small" loading={saving}>
+            {t('saveCity')}
+          </Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
 function SettingsArea(props: PanelProps) {
   const { heading, studio, setStudio, view, csrfToken, general, secondFactor } = props;
   const t = useTranslations('studio.settings');
@@ -1943,6 +2037,7 @@ function SettingsArea(props: PanelProps) {
           </Button>
         </div>
       </Card>
+      <DiscoverySettings view={view} onDiscovery={props.onDiscovery} />
       <Card title={t('data')}>
         {!secondFactor && (
           <p className={styles.factor}>

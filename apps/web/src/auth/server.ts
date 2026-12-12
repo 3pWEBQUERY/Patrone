@@ -2,7 +2,13 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { loadPlatformConfig } from '@aera/config';
 import type { DeletionView } from '../components/account/deletion';
-import { feedPath, type DiscoverFeed, type FeedQuery } from '../components/discover/model';
+import {
+  feedPath,
+  RECOMMENDATION_API,
+  type DiscoverFeed,
+  type FeedQuery,
+  type RecommendationView,
+} from '../components/discover/model';
 import type { ExportsView, LibraryView, OrdersView } from '../components/library/model';
 import type { MyMembershipsView } from '../components/memberships/model';
 import type { NotificationChoicesView } from '../components/notifications/model';
@@ -80,6 +86,11 @@ export function getExports(): Promise<ExportsView> {
 /** What deleting the signed-in account does and what stops it (GET /v1/me/deletion). */
 export function getDeletion(): Promise<DeletionView> {
   return fromApi<DeletionView>('/v1/me/deletion');
+}
+
+/** Whether the personal recommendation of the feed is on (F-08, F-29). */
+export function getRecommendation(): Promise<RecommendationView> {
+  return fromApi<RecommendationView>(RECOMMENDATION_API);
 }
 
 /** Where the onboarding of the signed-in person stands (GET /v1/onboarding). */

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { callApi } from '../../auth/api';
+import { DATA_PATH } from '../library/model';
 import { cx, DISCOVER_SECTION_ID, SEARCH_INPUT_ID, useShell } from '../home/Shell';
 import {
   CATEGORY_FILTERS,
@@ -17,6 +18,7 @@ import {
   feedPath,
   HOME_FEED_SIZE,
   NO_FILTER,
+  RECOMMENDATION_SETTINGS_ID,
   SEARCH_DEBOUNCE_MS,
   searchText,
   type CategoryFilter,
@@ -206,7 +208,7 @@ export function Feed({ variant, initial, initialQuery }: FeedProps) {
         <p className={styles.order}>
           {personal ? d('orderPersonal') : d('orderRecent')}
           {shell.session.signedIn && (
-            <Link href="/konto/daten#empfehlung">{d('orderSettings')}</Link>
+            <Link href={`${DATA_PATH}#${RECOMMENDATION_SETTINGS_ID}`}>{d('orderSettings')}</Link>
           )}
         </p>
       )}
