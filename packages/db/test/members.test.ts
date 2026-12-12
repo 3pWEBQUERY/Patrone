@@ -375,6 +375,14 @@ describe('members with a membership (section 20)', () => {
       total: 5,
       matching: 2,
     });
+
+    // «Zahlung offen»: only the membership waiting for a failed renewal (section 21).
+    const pastDue = await ctx.db.members.list(page(creator.id, { segment: { kind: 'past_due' } }));
+    expect(pastDue.map((member) => member.userId)).toEqual([due.fan.id]);
+    expect(await ctx.db.members.count(filter(creator.id, { kind: 'past_due' }))).toEqual({
+      total: 5,
+      matching: 1,
+    });
   });
 });
 

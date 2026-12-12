@@ -773,4 +773,28 @@ describe('studio («Start»)', () => {
     // Through the link, the payment shows as recovered.
     expect((await link<View>('', failed.token)).status).toBe('recovered');
   });
+
+  it('names no address for an account deleted during the recovery (F-15)', async () => {
+    const c = await club();
+    const owner = await signIn(test, c.ownerEmail, { remoteAddress: nextAddress() });
+    const who = await fan();
+    const failed = await failing(c, who);
+    // After a pause the recovery gives no access, and nothing stops the deletion;
+    // here the database deletes the account directly.
+    const deleted = await db.deletion.deleteAccount({ userId: who.userId, at: new Date() });
+    expect(deleted.status).toBe('deleted');
+    const studio = await ok<{ recoveries: unknown[] }>(
+      owner,
+      'GET',
+      `/v1/creators/${c.creatorId}/studio`,
+    );
+    expect(studio.recoveries).toEqual([
+      expect.objectContaining({
+        id: failed.recovery.id,
+        userId: who.userId,
+        email: null,
+        tierName: 'Basis',
+      }),
+    ]);
+  });
 });

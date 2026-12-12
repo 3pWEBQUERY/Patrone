@@ -138,7 +138,7 @@ test.describe('Zahlungsrettung', () => {
     await expect(task).toBeVisible();
     await expect(task.getByText(`Noch ${graceDays} Tage`, { exact: true })).toBeVisible();
     await expect(
-      task.getByText(/^Fan, CHF\s5(\.00)?\. Danach endet die Mitgliedschaft\.$/),
+      task.getByText(/^Fan, CHF\s5\.00\. Danach endet die Mitgliedschaft\.$/),
     ).toBeVisible();
     await expectNoBlockingFindings(page);
     const view = task.getByRole('button', { name: `Mitglied ansehen: ${fan.email}` });

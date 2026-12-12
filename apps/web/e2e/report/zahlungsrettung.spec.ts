@@ -88,22 +88,25 @@ async function part(element: Locator, name: string, width: number) {
   });
 }
 
-async function openPrototype(page: Page) {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await serveFontsLocally(page);
-  await page.goto(prototype('Aera Mein Bereich'));
-  await page.addStyleTag({ content: HIDE_TOASTS_TEMPLATE });
-  await page.locator('input[name=mode][value=studio]').check({ force: true });
-  await page.locator('[data-demo-switch]').check({ force: true });
-  await page.waitForTimeout(300);
-}
-
 /** Goes to a tab of the prototype's studio, as its navigation does. */
 async function templateTab(page: Page, id: string) {
   await page.evaluate((tab) => {
     (window as unknown as { openTab(id: string): void }).openTab(tab);
   }, id);
   await page.waitForTimeout(200);
+}
+
+async function openPrototype(page: Page) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await serveFontsLocally(page);
+  await page.goto(prototype('Aera Mein Bereich'));
+  await page.addStyleTag({ content: HIDE_TOASTS_TEMPLATE });
+  await page.locator('input[name=mode][value=studio]').check({ force: true });
+  await page.waitForTimeout(300);
+  // The sample data are switched on under «Einstellungen».
+  await templateTab(page, 'settings');
+  await page.locator('[data-demo-switch]').check({ force: true });
+  await templateTab(page, 'start');
 }
 
 /** A member whose renewal failed: the recovery is open and its e-mail sent. */

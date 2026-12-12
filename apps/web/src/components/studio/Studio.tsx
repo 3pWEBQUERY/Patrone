@@ -459,8 +459,8 @@ function StartArea({ heading, studio, view, onTask, csrfToken }: PanelProps) {
                     <small>
                       {t('start.recoverySub', {
                         tier: recovery.tierName ?? membersT('tierGone'),
-                        amount: priceText(
-                          { amount: recovery.amount, currency: recovery.currency },
+                        amount: formatMoney(
+                          money(BigInt(recovery.amount), recovery.currency),
                           locale,
                         ),
                       })}
