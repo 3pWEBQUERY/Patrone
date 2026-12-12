@@ -587,3 +587,21 @@ export {
   type DeletionBlocker,
   type DeletionFacts,
 } from './library/deletion';
+export {
+  adultBornBy,
+  categoryWeights,
+  compareRecent,
+  DISCOVERY_CATEGORIES,
+  feeExample,
+  FeeExampleError,
+  isDiscoveryCategory,
+  listingProblem,
+  NO_SIGNALS,
+  recommend,
+  type DiscoveryCategory,
+  type FeedCandidate,
+  type FeeExample,
+  type ListingFacts,
+  type ListingProblem,
+  type Signals,
+} from './discovery/discovery';

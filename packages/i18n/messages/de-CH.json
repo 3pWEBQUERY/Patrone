@@ -2137,6 +2137,7 @@
         "activity": "Was das Protokoll über deine eigenen Aktionen festhält.",
         "uploads": "Angaben zu den Dateien, die du hochgeladen hast. Die Dateien selbst sind nicht im Archiv.",
         "playback": "Wo du in Audios und Videos stehen geblieben bist.",
+        "discover": "Deine Merkliste im Entdecken und, solange du der persönlichen Empfehlung zustimmst, welche Seiten und Kategorien du dort angesehen hast.",
         "exports": "Deine bisherigen Exporte."
       },
       "times": "Zeiten stehen in UTC (ISO 8601). Titel von Beiträgen und Namen von Produkten stehen nur dort, wo du sie noch sehen darfst.",

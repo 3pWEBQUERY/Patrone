@@ -186,6 +186,13 @@ export function archiveParts(
       address: address(row.creatorId),
       postTitle: titleOf(row.postId),
     })),
+    discover: {
+      watchlist: data.discover.watchlist.map((row) => ({
+        ...row,
+        address: address(row.creatorId),
+      })),
+      signals: data.discover.signals.map((row) => ({ ...row, address: address(row.creatorId) })),
+    },
     exports: data.exports,
   };
 }

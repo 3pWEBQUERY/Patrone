@@ -236,6 +236,16 @@ export interface AccessControl {
   /** The creators the viewer is a fan of; none for anyone else. */
   fanOf(viewer: Viewer): Promise<readonly string[]>;
   /**
+   * For the viewer's recommendation in the feed (F-29): how many other
+   * people who consent to the measurement chose each creator together with
+   * one of these, on their watch list or as a membership. Only numbers, and
+   * none for guests.
+   */
+  chosenTogether(
+    viewer: Viewer,
+    creatorIds: readonly string[],
+  ): Promise<ReadonlyMap<string, number>>;
+  /**
    * What the viewer holds now, for their library (F-4, F-50): their
    * entitlements in force, the oldest first. Whether a post or product is
    * still there to be seen, canAccessMany answers; none for anyone else.
@@ -827,6 +837,11 @@ export function createAccessControl({
     async fanOf(viewer) {
       if (viewer.kind !== 'user' || !isUuid(viewer.userId)) return [];
       return db.fans.creatorsOf(viewer.userId, now());
+    },
+
+    async chosenTogether(viewer, creatorIds) {
+      if (viewer.kind !== 'user' || !isUuid(viewer.userId)) return new Map();
+      return db.fans.chosenTogether(viewer.userId, creatorIds, now());
     },
 
     async holdingsOf(viewer) {

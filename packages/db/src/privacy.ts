@@ -136,6 +136,16 @@ export interface PersonalData {
     readonly positionMs: number;
     readonly updatedAt: Date;
   }[];
+  /** The watch list and what the feed learned, with consent (F-29). */
+  readonly discover: {
+    readonly watchlist: readonly { readonly creatorId: string; readonly createdAt: Date }[];
+    readonly signals: readonly {
+      readonly kind: 'profile' | 'category';
+      readonly creatorId: string | null;
+      readonly creatorType: string | null;
+      readonly createdAt: Date;
+    }[];
+  };
   readonly exports: readonly {
     readonly id: string;
     readonly status: string;
@@ -193,6 +203,8 @@ export function createPrivacy(
         activity,
         uploads,
         playback,
+        watchlist,
+        signals,
         exports,
       ] = await Promise.all([
         client.order.findMany({
@@ -319,6 +331,16 @@ export function createPrivacy(
           },
           orderBy: [{ updatedAt: 'asc' }, { mediaId: 'asc' }],
         }),
+        client.watchlistEntry.findMany({
+          where: { userId },
+          select: { creatorId: true, createdAt: true },
+          orderBy: [oldestFirst, { creatorId: 'asc' }],
+        }),
+        client.discoverySignal.findMany({
+          where: { userId },
+          select: { kind: true, creatorId: true, creatorType: true, createdAt: true },
+          orderBy: [oldestFirst, { id: 'asc' }],
+        }),
         client.dataExport.findMany({
           where: { userId },
           select: {
@@ -345,6 +367,8 @@ export function createPrivacy(
         ...activity.flatMap((row) => (row.creatorId === null ? [] : [row.creatorId])),
         ...uploads.map((row) => row.creatorId),
         ...playback.map((row) => row.creatorId),
+        ...watchlist.map((row) => row.creatorId),
+        ...signals.flatMap((row) => (row.creatorId === null ? [] : [row.creatorId])),
       ]);
       const addressRows =
         named.size === 0
@@ -375,6 +399,7 @@ export function createPrivacy(
         activity,
         uploads: uploads.map((row) => ({ ...row, byteSize: Number(row.byteSize) })),
         playback,
+        discover: { watchlist, signals },
         exports,
         addresses: new Map(addressRows.map((row) => [row.id, row.slug])),
       };

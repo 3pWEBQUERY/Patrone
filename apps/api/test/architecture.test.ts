@@ -72,7 +72,7 @@ const ENTITLEMENTS: Rule = {
     'packages/access/src/': 'the one access check (canAccess)',
     'packages/db/src/tenant.ts': 'creates the creator-bound delegates',
     'packages/db/src/fans.ts':
-      'lists the creators of a fan for the access check; ends what a deleted person holds (F-15)',
+      'lists the creators of a fan for the access check; ends what a deleted person holds (F-15); counts who also chose what for the recommendation (F-29)',
     'packages/db/src/members.ts': 'lists the members of a creator for the access check',
     'packages/db/src/orders.ts':
       'grants the entitlement of a paid order, in the transaction that books the payment',
@@ -105,6 +105,10 @@ const RAW_SQL: Rule = {
       'the sent transfers of all creators for the reconciliation, joined on creator_id, one bound statement',
     'packages/db/src/reversals.ts':
       'the share reversals still to make across creators for the sweep, joined on creator_id, one bound statement',
+    'packages/db/src/discovery.ts':
+      'the pages listed in the feed with their owner and newest public post, joined on creator_id, one bound statement (F-29)',
+    'packages/db/src/fans.ts':
+      'counts who also chose what across creators for the recommendation, only numbers, one bound statement (F-29)',
   },
 };
 
@@ -124,6 +128,8 @@ const CREATOR_TEAM: Rule = {
     'packages/db/src/tenant.ts': 'creates the creator-bound delegates',
     'packages/db/src/onboarding.ts':
       'adds the owner when a creator is opened; lists the creators of a user for access-control',
+    'packages/db/src/discovery.ts':
+      'reads whether the owner of a page may be listed in the feed (18, not locked, not deleted; F-29)',
   },
 };
 

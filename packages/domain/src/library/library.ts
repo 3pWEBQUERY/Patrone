@@ -125,6 +125,7 @@ export const EXPORT_PARTS = [
   'activity',
   'uploads',
   'playback',
+  'discover',
   'exports',
 ] as const;
 export type ExportPart = (typeof EXPORT_PARTS)[number];

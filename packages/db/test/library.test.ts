@@ -758,6 +758,7 @@ describe('what an export reads', () => {
       activity: [],
       uploads: [],
       playback: [],
+      discover: { watchlist: [], signals: [] },
       exports: [],
       addresses: new Map(),
     });

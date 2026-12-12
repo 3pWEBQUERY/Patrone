@@ -16,7 +16,9 @@ import { isUuid } from './tenant.js';
  * - sessions, passkeys, the authenticator app, Apple and Google and the
  *   sign-in links go (accounts.ts);
  * - what the person still holds ends (fans.ts); the rows stay;
- * - their settings, saved spots and the notes of a team about them go,
+ * - their settings, saved spots, watch list and the notes of a team about
+ *   them go (what the feed learned from them goes with the consent, by a
+ *   trigger on users),
  *   and so do the messages of their tips and an address they typed for a
  *   purchase as a guest that is still open (section 19);
  *   a finished export expires at once (the cron job removes the file);
@@ -63,6 +65,7 @@ interface Removed {
   readonly notes: number;
   readonly settings: number;
   readonly spots: number;
+  readonly watchlist: number;
   readonly tipMessages: number;
   readonly guestAddresses: number;
   readonly exportsExpired: number;
@@ -194,6 +197,7 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
           });
           const settings = await tx.notificationPref.deleteMany({ where: { userId } });
           const spots = await tx.playbackPosition.deleteMany({ where: { userId } });
+          const watchlist = await tx.watchlistEntry.deleteMany({ where: { userId } });
           const tipMessages = await tx.order.updateMany({
             where: { buyerId: userId, tipMessage: { not: null } },
             data: { tipMessage: null },
@@ -223,6 +227,7 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             notes: notes.count,
             settings: settings.count,
             spots: spots.count,
+            watchlist: watchlist.count,
             tipMessages: tipMessages.count,
             guestAddresses: guestOrders.count + guestMemberships.count,
             exportsExpired: exportsExpired.count,

@@ -303,6 +303,17 @@ export {
 } from './exports.js';
 export { createPrivacy, type PersonalData, type Privacy } from './privacy.js';
 export {
+  containsPattern,
+  createDiscovery,
+  SIGNALS_READ,
+  type Discovery,
+  type DiscoverySignalInput,
+  type LearnedSignals,
+  type ListedPage,
+  type ListedProfile,
+  type ListingQuery,
+} from './discovery.js';
+export {
   createAccountDeletion,
   type AccountDeletion,
   type DatabaseBlocker,

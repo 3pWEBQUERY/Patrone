@@ -58,6 +58,22 @@ export const platformSchema = z.object({
   // F-67: who bears the payment fee the provider keeps on a refunded or
   // disputed payment, and the provider's fee for a dispute. Until decided:
   // the platform, so a creator never gives back more than their share.
+  // F-28: the fee the calculator of the start page compares with. The
+  // template compares with «10 % Plattformgebühr» without a name; who charges
+  // it, the source and the day it was checked appear only with all three.
+  FEE_COMPARISON_BPS: basisPoints.default(1000),
+  FEE_COMPARISON_NAME: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().trim().min(1).max(40).optional(),
+  ),
+  FEE_COMPARISON_SOURCE_URL: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.url({ protocol: /^https$/ }).optional(),
+  ),
+  FEE_COMPARISON_AS_OF: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.iso.date().optional(),
+  ),
   REFUND_FEE_BEARER: z.enum(['platform', 'creator']).default('platform'),
   DISPUTE_FEE_BEARER: z.enum(['platform', 'creator']).default('platform'),
   // At most a year: the e-mails count the days left up to 366.
@@ -266,6 +282,14 @@ export interface PlatformConfig {
   fees: { standardBps: number; proBps: number; tipsBps: number };
   /** Who bears the provider's fees on refunds and disputes (F-67). */
   feeBearers: { refund: 'platform' | 'creator'; dispute: 'platform' | 'creator' };
+  /**
+   * The fee the calculator of the start page compares with (F-28); `named`
+   * says who charges it, with the source and the day it was checked.
+   */
+  feeComparison: {
+    bps: number;
+    named: { name: string; sourceUrl: string; asOf: string } | null;
+  };
   /** Grace period after a failed renewal, in days (B-1, F-66). */
   dunningGraceDays: number;
   /** Days before the end of the grace period that the reminder goes out (F-66). */
@@ -489,6 +513,17 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
   if (env.DUNNING_REMINDER_DAYS >= env.DUNNING_GRACE_DAYS) {
     throw new ConfigError(['DUNNING_REMINDER_DAYS: must be less than DUNNING_GRACE_DAYS']);
   }
+  const comparison = [
+    env.FEE_COMPARISON_NAME,
+    env.FEE_COMPARISON_SOURCE_URL,
+    env.FEE_COMPARISON_AS_OF,
+  ];
+  const given = comparison.filter((value) => value !== undefined).length;
+  if (given !== 0 && given !== comparison.length) {
+    throw new ConfigError([
+      'FEE_COMPARISON_NAME, FEE_COMPARISON_SOURCE_URL, FEE_COMPARISON_AS_OF: give all three or none',
+    ]);
+  }
   return {
     env: env.NODE_ENV,
     domain: env.PLATFORM_DOMAIN,
@@ -502,6 +537,19 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
       tipsBps: env.PLATFORM_FEE_TIPS_BPS,
     },
     feeBearers: { refund: env.REFUND_FEE_BEARER, dispute: env.DISPUTE_FEE_BEARER },
+    feeComparison: {
+      bps: env.FEE_COMPARISON_BPS,
+      named:
+        env.FEE_COMPARISON_NAME === undefined ||
+        env.FEE_COMPARISON_SOURCE_URL === undefined ||
+        env.FEE_COMPARISON_AS_OF === undefined
+          ? null
+          : {
+              name: env.FEE_COMPARISON_NAME,
+              sourceUrl: env.FEE_COMPARISON_SOURCE_URL,
+              asOf: env.FEE_COMPARISON_AS_OF,
+            },
+    },
     dunningGraceDays: env.DUNNING_GRACE_DAYS,
     dunningReminderDays: env.DUNNING_REMINDER_DAYS,
     newCreatorTransferDelayDays: env.NEW_CREATOR_TRANSFER_DELAY_DAYS,

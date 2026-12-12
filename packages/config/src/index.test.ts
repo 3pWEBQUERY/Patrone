@@ -97,6 +97,45 @@ describe('loadPlatformConfig', () => {
     );
   });
 
+  it('compares the calculator with 10 % and names nobody until told whom (F-28)', () => {
+    expect(loadPlatformConfig(platformEnv).feeComparison).toEqual({ bps: 1000, named: null });
+    const named = {
+      FEE_COMPARISON_BPS: '800',
+      FEE_COMPARISON_NAME: 'Beispiel',
+      FEE_COMPARISON_SOURCE_URL: 'https://example.org/pricing',
+      FEE_COMPARISON_AS_OF: '2026-12-01',
+    };
+    expect(loadPlatformConfig({ ...platformEnv, ...named }).feeComparison).toEqual({
+      bps: 800,
+      named: { name: 'Beispiel', sourceUrl: 'https://example.org/pricing', asOf: '2026-12-01' },
+    });
+    // Empty values count as not set, as in .env files.
+    expect(
+      loadPlatformConfig({
+        ...platformEnv,
+        FEE_COMPARISON_NAME: '',
+        FEE_COMPARISON_SOURCE_URL: '',
+        FEE_COMPARISON_AS_OF: '',
+      }).feeComparison.named,
+    ).toBeNull();
+    expect(() => loadPlatformConfig({ ...platformEnv, FEE_COMPARISON_NAME: 'Beispiel' })).toThrow(
+      'give all three or none',
+    );
+    expect(() =>
+      loadPlatformConfig({
+        ...platformEnv,
+        ...named,
+        FEE_COMPARISON_SOURCE_URL: 'http://example.org/pricing',
+      }),
+    ).toThrow('FEE_COMPARISON_SOURCE_URL');
+    expect(() =>
+      loadPlatformConfig({ ...platformEnv, ...named, FEE_COMPARISON_AS_OF: '1.12.2026' }),
+    ).toThrow('FEE_COMPARISON_AS_OF');
+    expect(() => loadPlatformConfig({ ...platformEnv, FEE_COMPARISON_BPS: '10001' })).toThrow(
+      'FEE_COMPARISON_BPS',
+    );
+  });
+
   it('wants the reminder of a payment recovery inside its grace period (F-66)', () => {
     expect(() => loadPlatformConfig({ ...platformEnv, DUNNING_REMINDER_DAYS: '7' })).toThrow(
       'DUNNING_REMINDER_DAYS',

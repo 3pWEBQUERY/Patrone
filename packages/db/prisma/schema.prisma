@@ -78,6 +78,8 @@ model User {
   paymentCustomers  PaymentCustomer[]
   paymentMandates   PaymentMandate[]
   refundsRequested  Refund[]
+  watchlist         WatchlistEntry[]
+  discoverySignals  DiscoverySignal[]
 
   @@map("users")
 }
@@ -260,6 +262,8 @@ model Creator {
   cancellations        SubscriptionCancellation[]
   paymentRecoveries    PaymentRecovery[]
   membershipSettings   MembershipSettings?
+  watchers             WatchlistEntry[]
+  discoverySignals     DiscoverySignal[]
 
   @@map("creators")
 }
@@ -616,6 +620,12 @@ model Page {
   /// One line, trimmed, at most 70 and 160 characters (check constraints).
   seoTitle             String    @default("") @map("seo_title")
   seoDescription       String    @default("") @map("seo_description")
+  /// Listed in the discovery feed once published (F-29); the creator can
+  /// opt out in the studio.
+  discoverable         Boolean   @default(true)
+  /// Where the creator works, shown in the feed (F-29); optional. One line,
+  /// trimmed, at most 60 characters (check constraint); empty for none.
+  city                 String    @default("")
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -2610,4 +2620,51 @@ model PaymentMandate {
 
   @@index([userId])
   @@map("payment_mandates")
+}
+
+// ── Discovery feed (section 13; F-02, F-29) ─────────────────────────────
+
+/// A creator on a person's watch list («Merkliste», F-29). Without an
+/// account the list lives on the device and is taken over at sign-in.
+model WatchlistEntry {
+  userId    String   @map("user_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([userId, creatorId])
+  @@index([creatorId])
+  @@map("watchlist_entries")
+}
+
+enum DiscoverySignalKind {
+  /// A page the person opened from the feed.
+  profile
+  /// A category the person filtered by.
+  category
+
+  @@map("discovery_signal_kind")
+}
+
+/// What a person looked at in the feed, for their personal recommendation
+/// (F-29). Written only while the person consents (F-08, trigger); deleted
+/// with the history, when the consent is withdrawn and with the account.
+model DiscoverySignal {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  userId      String              @map("user_id") @db.Uuid
+  kind        DiscoverySignalKind
+  /// The page opened; set exactly for `profile` (check constraint).
+  creatorId   String?             @map("creator_id") @db.Uuid
+  /// The category filtered by; set exactly for `category` (check constraint).
+  creatorType CreatorType?        @map("creator_type")
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator Creator? @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([creatorId])
+  @@map("discovery_signals")
 }

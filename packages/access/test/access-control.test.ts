@@ -822,6 +822,24 @@ describe('fansOf, readersOf and fanOf', () => {
     expect(await control().fanOf(user('kaputt'))).toEqual([]);
   });
 
+  it('counts who also chose what for the recommendation, only for a person (F-29)', async () => {
+    const p = await people();
+    const consent = { measurementConsentVersion: '2026-12', measurementConsentedAt: hours(-1) };
+    const viewer = (
+      await client.user.create({
+        data: { email: `viewer-${randomUUID()}@example.test`, ...consent },
+      })
+    ).id;
+    await client.user.update({ where: { id: p.member }, data: consent });
+    await db.discovery.save(p.member, world.b.creatorId, hours(-1));
+    await db.discovery.save(viewer, p.creatorId, hours(-1));
+
+    const counts = await control().chosenTogether(user(viewer), [p.creatorId]);
+    expect(counts).toEqual(new Map([[world.b.creatorId, 1]]));
+    expect(await control().chosenTogether(ANONYMOUS, [p.creatorId])).toEqual(new Map());
+    expect(await control().chosenTogether(user('kaputt'), [p.creatorId])).toEqual(new Map());
+  });
+
   it('gives a person what they hold now and everything they ever held, nobody else', async () => {
     const p = await people();
     const holdings = await control().holdingsOf(user(p.member));

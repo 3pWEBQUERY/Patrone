@@ -2137,6 +2137,7 @@
         "activity": "What the log holds about your own actions.",
         "uploads": "Details of the files you uploaded. The files themselves are not in the archive.",
         "playback": "Where you stopped in audio and video.",
+        "discover": "Your watch list in Discover and, while you agree to the personal recommendation, which pages and categories you looked at there.",
         "exports": "Your earlier exports."
       },
       "times": "Times are in UTC (ISO 8601). Post titles and product names appear only where you may still see them.",
