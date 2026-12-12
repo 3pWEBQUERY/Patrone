@@ -255,3 +255,15 @@ Dazu beim Bau:
 - Lauf 49029902090 auf `8354e31` (Teil 3b): **fehlgeschlagen**, `typecheck` im Paket i18n (Fehler 1).
 - Lauf 49031123215 auf `b7cb8fd` (Teil 3c): **abgebrochen**, weil `5d39c6a` gleich darauf folgte.
 - Lauf 49031292945 auf `5d39c6a`: siehe Nachtrag.
+
+### Nachtrag CI
+
+- Lauf 49031292945 auf `5d39c6a`: **abgebrochen**, weil `8f4b988` folgte.
+- Lauf 49033173264 auf `8f4b988`: **abgebrochen an der Zeitgrenze von 40 Minuten.** Bis dahin waren Typen, Lint und alle Unit-Tests grün und 414 von 498 Ende-zu-Ende-Fällen grün. Kein Fall war rot, die Zeit reichte nicht für alle drei Browser nacheinander.
+- Deshalb `29d8454`: Die Ende-zu-Ende-Tests laufen jetzt in einem eigenen Job je Browser, nach dem Job «Lint, types, tests».
+- Lauf 49037427732 auf `29d8454`: **grün** in 21 Minuten 51 Sekunden.
+  - «Lint, types, tests»: grün in 5 Min. 48 s (unter anderem API 742, db 465, domain 470, web 266).
+  - Chromium: 166 grün (10,3 Min.).
+  - Firefox: 156 grün, 10 übersprungen (11,6 Min.).
+  - Webkit: 156 grün, 10 übersprungen (14,3 Min.).
+  - In Firefox und Webkit übersprungen sind wie bisher zwei Arten von Fällen: der virtuelle Passkey-Authenticator, den es nur in Chromium gibt, und Seiten unter eigenem Host. Nur Chromium löst jeden Namen unter `localhost` selbst auf; die anderen bräuchten Einträge in `/etc/hosts`.
