@@ -920,6 +920,40 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Segment «Zahlung offen» bei den Mitgliedern im Studio (Vorlage; in Abschnitt 12 zurückgestellt). Den Stand «Zahlung offen» zeigt die Liste seit Abschnitt 20.
 - **Tests:** Ende-zu-Ende im Stripe-Testmodus mit Test Clock. Fehlgeschlagene Abbuchung, Wiederholung, E-Mail, neue Zahlungsart, Abo läuft ohne Unterbruch.
 - **Kriterien:** **5**.
+- **Plan (12.12.2026):**
+  - **Neue Frage:** F-66 (Zeitplan, Nachrichten, Ende, Link ohne Anmeldung). Ihr Vorschlag wird gebaut; Fristen sind Konfiguration.
+  - **Weiter offen:** F-26 (Stripe-Testmodus; geprüft wird gegen den Stripe-Ersatz), F-60 Punkt 3 (nach einer Pause gibt es während der Rettung keinen Zugang).
+  - **Was die Vorlage zeigt:** Studio › Start: «Zahlung von … ist fehlgeschlagen», «Noch N Tage», «Danach endet die Mitgliedschaft.», «Mitglied ansehen». Mitglieder: Stand und Segment «Zahlung offen». Einnahmen: «Fehlgeschlagen», «Gerettet», Kennzahl «Gerettete Zahlungen» (Summe, «N in 90 Tagen, nach erneutem Versuch»); diese drei zeigt Abschnitt 23.
+  - **Wie es bei Stripe abgebildet wird (aus Stripes Doku, 12.12.2026):**
+    - Die Wiederholversuche macht Stripe (Smart Retries). Zeitplan und Verhalten nach dem letzten Versuch stellt man nur im Dashboard ein, nicht über die API; die Einstellung steht in F-66.
+    - Stripes eigener Link zum Aktualisieren gilt nur für Karten, also nicht für TWINT. Aera hat deshalb eine eigene Seite.
+    - Neue Zahlungsart: eingebetteter Checkout im Modus `setup` mit Währung und dynamischen Zahlungsarten (TWINT geht im Modus `setup` seit API-Version 2026-05-27). Danach `default_payment_method` am Abo setzen und die offene Rechnung sofort bezahlen. Hat der Fan eine aktive TWINT-Ermächtigung, fehlt TWINT im Checkout (eine zweite Ermächtigung je Kunde lehnt Stripe ab); für ihn gibt es «Erneut versuchen» mit der gespeicherten Zahlungsart.
+    - Verlangt die Bank eine Bestätigung, bestätigt der Fan wie in Abschnitt 20 über Stripe.js.
+    - Ende nach der Karenz: zuerst die offene Rechnung annullieren (ist sie inzwischen bezahlt, lehnt Stripe ab, und die Mitgliedschaft ist gerettet), dann das Abo sofort kündigen. Ein gekündigtes Abo stoppt nur das automatische Einziehen; offene Rechnungen liessen sich sonst noch bezahlen.
+  - **Teil 1, Fundament:**
+    - Regeln in `domain`: Frist der Karenz ab dem ersten Fehlschlag; Zugang während der Rettung (bis zur Frist, wenn die Rechnung an bezahlte Zeit anschliesst; nach einer Pause keiner); wann die Erinnerung fällig ist; verbleibende Tage für das Studio; Kennzahl «gerettet».
+    - Konfiguration: `DUNNING_GRACE_DAYS` (gibt es, Startwert 7) und neu `DUNNING_REMINDER_DAYS` (Startwert 2, kleiner als die Karenz).
+    - Tabelle `payment_recoveries`, eine Zeile je fehlgeschlagener Rechnung: Mitgliedschaft, Mitglied, Betrag und Währung, Periode, ob sie an bezahlte Zeit anschliesst, erster und letzter Fehlschlag, Zahl der Versuche, nächster Versuch, Frist, Stand (offen, gerettet, beendet), Zeitpunkt des Abschlusses, Erinnerung verschickt, Hash des Links.
+    - db-Modul mit Mandantenfilter: Rettung öffnen oder fortschreiben, gerettet (in derselben Transaktion wie die Buchung der Rechnung), beendet, fällige Erinnerungen und Fristen, Suche über den Link, offene Rettungen eines Creators, Segment «Zahlung offen», Kennzahl.
+    - `membershipAccessUntil` bekommt die Frist der offenen Rettung; die Berechtigung (`ends_at`) folgt ihr.
+  - **Teil 2, Anbieter und Worker:**
+    - Im Anbieter: Checkout im Modus `setup`, Zahlungsart am Abo setzen, Rechnung bezahlen mit Ergebnis (bezahlt, Bestätigung nötig, abgelehnt), Versuche und nächster Versuch einer Rechnung.
+    - Worker: `invoice.payment_failed` einer Verlängerung öffnet oder fortschreibt die Rettung und schickt beim ersten Mal die E-Mail mit dem Link; `invoice.paid` schliesst sie als gerettet; `invoice.voided`, `marked_uncollectible` und das Ende des Abos schliessen sie als beendet; `checkout.session.completed` im Modus `setup` setzt die Zahlungsart und bezahlt, falls die Seite das nicht schon tat.
+    - Geplanter Lauf alle 15 Minuten in der Warteschlange `payments`: Erinnerungen, und nach der Frist annullieren, kündigen, E-Mail zum Ende.
+    - E-Mails (F-66): Zahlung fehlgeschlagen, Erinnerung, Mitgliedschaft beendet; de-CH und en.
+  - **Teil 3, API:**
+    - Über den Link, ohne Anmeldung: Stand der Rettung, Checkout für eine neue Zahlungsart, Anwenden nach dem Checkout, «Erneut versuchen». Der Link steht im Body, nicht in der Adresse, und wird begrenzt (Anfragebegrenzung).
+    - Angemeldet dasselbe unter `/v1/me/subscriptions/:id/recovery…`; `GET /v1/me/subscriptions` nennt die offene Rettung.
+    - Studio: offene Rettungen für «Start», Segment `past_due` bei den Mitgliedern, Kennzahl «gerettete Zahlungen» (für Abschnitt 23).
+    - Mandantenmatrix.
+  - **Teil 4, Web:**
+    - Seite `/zahlung` für den Link: Creator, Stufe, Betrag, Frist, «Zahlungsart aktualisieren» mit eingebettetem Checkout, «Erneut versuchen», Bestätigung der Bank, Ergebnis.
+    - Fan-Bereich «Mitgliedschaften»: Hinweis und dieselben Aktionen bei «Zahlung offen».
+    - Studio: Aufgabe auf «Start» wie in der Vorlage, Segment «Zahlung offen» bei den Mitgliedern.
+  - **Teil 5, Prüfung:**
+    - Stripe-Ersatz: Zahlungsart, die ab einem Zeitpunkt abgelehnt wird; Wiederholversuche auf der Uhr des Kunden; Checkout im Modus `setup`; Rechnung bezahlen und annullieren.
+    - E2E: Verlängerung schlägt fehl, E-Mail mit Link, Aufgabe im Studio, zweiter Versuch schlägt fehl, neue Zahlungsart über den Link ohne Anmeldung, bezahlt, Zugang ohne Unterbruch (Kriterium 5). Zweiter Fall: Erinnerung, Frist läuft ab, Mitgliedschaft endet, Zugang weg, E-Mail.
+    - Fotos bei 390 und 1440 px, axe, Bericht.
 - **Stand:** offen
 
 ### 22. Erstattungen und Rückbuchungen
@@ -943,7 +977,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Je Zahlung Brutto, Zahlungsgebühr, Plattformgebühr und Netto.
   - Saldo und Auszahlungen.
   - Wiederkehrender Monatsumsatz; Umsatz je Erlösart und Beitrag.
-  - Kündigungsrate, gerettete Zahlungen, Herkunft.
+  - Kündigungsrate, gerettete Zahlungen (Daten und Abfrage aus Abschnitt 21), Herkunft.
   - Auswertung je Beitrag.
   - Export für die Buchhaltung.
   - Vollständiger Export (Mitglieder, Inhalte, Umsätze).

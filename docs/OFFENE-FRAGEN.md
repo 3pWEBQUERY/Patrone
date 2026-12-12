@@ -75,6 +75,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-63 | Stufe mit Mitgliedern löschen | Löschen einer Stufe mit laufenden Abos (20) | vor 29 | offen |
 | F-64 | Mitglied werden als Gast, mit TWINT, und Nachrichten dazu | nichts (Vorschlag gebaut) | vor 29 | offen |
 | F-65 | Gast wird Mitglied, obwohl das Konto schon Mitglied ist | nichts (Vorschlag gebaut) | vor 29 | offen |
+| F-66 | Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung | nichts (Vorschlag gebaut) | vor 29 | offen |
 
 ---
 
@@ -748,6 +749,28 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Die E-Mail zum Beitritt weist darauf hin, wenn das Konto bei dieser Seite schon Mitglied ist, damit niemand unbemerkt doppelt zahlt.
   - Alternative: Die zweite Mitgliedschaft wird nach der Zahlung automatisch zum Periodenende gekündigt, und der Fan erhält eine E-Mail dazu.
 - **Bis zur Antwort:** Der Gastbeitritt wird nicht geprüft; beide Mitgliedschaften laufen und erscheinen im Fan-Bereich (Teil 4 von Abschnitt 20). Der Hinweis in der E-Mail ist noch nicht gebaut.
+- **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-66 Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung
+- **Frage:** Wie oft versucht Aera eine fehlgeschlagene Abbuchung erneut, welche Nachrichten bekommt das Mitglied, wann endet die Mitgliedschaft, und darf der Link in der E-Mail ohne Anmeldung zur neuen Zahlungsart führen?
+- **Hintergrund:**
+  - B-1: gestaffelte Wiederholversuche, eine Nachricht mit Ein-Klick-Aktualisierung der Zahlungsart, 7 Tage Karenz mit Zugriff. Kriterium 5: Nach der neuen Zahlungsart läuft das Abo ohne Unterbruch weiter. Die 7 Tage sind ein Beispielwert und müssen einstellbar sein.
+  - Die Vorlage zeigt im Studio «Noch N Tage» und «Danach endet die Mitgliedschaft.» Texte für das Mitglied hat sie nicht.
+  - Die Wiederholversuche macht Stripe (Smart Retries). Zeitplan, Stripes eigene E-Mails und was nach dem letzten Versuch geschieht, stellt man nur im Stripe-Dashboard ein, nicht über die API.
+  - Stripes eigener Link zum Aktualisieren gilt nur für Karten, nicht für TWINT.
+- **Vorschlag:**
+  1. **Stripe-Einstellung** (einmal im Dashboard, im Testmodus und später live): Smart Retries über 1 Woche; nach dem letzten Versuch das Abo kündigen; Stripes eigene E-Mails zu fehlgeschlagenen Zahlungen aus, weil Aera eigene schickt.
+  2. **Karenz:** 7 Tage ab dem ersten Fehlschlag (`DUNNING_GRACE_DAYS`). So lange behält das Mitglied den Zugang, wenn die Rechnung an bezahlte Zeit anschliesst. Nach einer Pause (F-60, Punkt 3) gibt es in dieser Zeit keinen Zugang.
+  3. **Ende:** Nach der Karenz beendet Aera die Mitgliedschaft selbst, auch wenn Stripe noch versuchen würde: offene Rechnung annullieren, Abo sofort kündigen. Wer wieder Mitglied werden will, tritt neu bei.
+  4. **Nachrichten an das Mitglied:**
+     - Beim ersten Fehlschlag: «Deine Zahlung an {Creator} ist fehlgeschlagen». Betrag, Stufe, Frist, Schaltfläche «Zahlungsart aktualisieren».
+     - 2 Tage vor der Frist, wenn noch offen (`DUNNING_REMINDER_DAYS`): «Noch 2 Tage: Deine Mitgliedschaft bei {Creator} endet am {Datum}», dieselbe Schaltfläche.
+     - Am Ende: «Deine Mitgliedschaft bei {Creator} ist beendet», mit «Seite öffnen».
+     - Keine E-Mail bei jedem weiteren Fehlschlag und keine bei Erfolg; der Beleg liegt im Fan-Bereich (F-64, Punkt 4).
+  5. **Link ohne Anmeldung:** Der Link in der E-Mail öffnet eine Seite ohne Anmeldung. Sie zeigt nur Creator, Stufe, Betrag und Frist und erlaubt nur zwei Dinge: eine neue Zahlungsart für genau diese Mitgliedschaft angeben oder die Zahlung erneut versuchen. Der Link gilt, solange die Rettung offen ist; danach führt er ins Leere. Die gespeicherte Zahlungsart zeigt die Seite nicht. Angemeldete Mitglieder finden dieselben Aktionen im Fan-Bereich.
+  6. **Creator:** keine E-Mail; die Aufgabe auf «Start» und das Segment «Zahlung offen» im Studio wie in der Vorlage.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut. Karenz und Erinnerung sind einstellbar (`DUNNING_GRACE_DAYS` 7, `DUNNING_REMINDER_DAYS` 2). Die Stripe-Einstellung aus Punkt 1 steht in der Anleitung für den Start (Abschnitt 29).
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
 - **Antwort:** offen
 
