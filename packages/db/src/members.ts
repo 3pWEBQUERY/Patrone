@@ -167,12 +167,15 @@ function matches(filter: MemberFilter): Prisma.Sql {
   const bySegment =
     segment.kind === 'new'
       ? Prisma.sql`m."since" >= ${filter.newSince}`
-      : segment.kind === 'ended'
-        ? // «Gekündigt»: no tier in force and none paused, or cancelled to its end.
-          Prisma.sql`((NOT m."active" AND s."status" IS NULL) OR s."cancel_at" IS NOT NULL)`
-        : segment.kind === 'tier'
-          ? Prisma.sql`m."tier_id" = ${segment.tierId}::uuid`
-          : Prisma.sql`TRUE`;
+      : segment.kind === 'past_due'
+        ? // «Zahlung offen»: the running membership waits for a failed renewal (section 21).
+          Prisma.sql`s."status" = 'past_due'`
+        : segment.kind === 'ended'
+          ? // «Gekündigt»: no tier in force and none paused, or cancelled to its end.
+            Prisma.sql`((NOT m."active" AND s."status" IS NULL) OR s."cancel_at" IS NOT NULL)`
+          : segment.kind === 'tier'
+            ? Prisma.sql`m."tier_id" = ${segment.tierId}::uuid`
+            : Prisma.sql`TRUE`;
   // E-mail addresses are stored in lower case (check constraint on users).
   // An empty search finds everyone, deleted accounts included.
   return Prisma.sql`(${bySegment}) AND strpos(COALESCE(${ADDRESS}, ''), ${search}) > 0`;

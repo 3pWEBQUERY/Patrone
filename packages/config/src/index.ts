@@ -55,7 +55,10 @@ export const platformSchema = z.object({
   PLATFORM_FEE_BPS: basisPoints,
   PLATFORM_FEE_PRO_BPS: basisPoints,
   PLATFORM_FEE_TIPS_BPS: basisPoints,
-  DUNNING_GRACE_DAYS: positiveInt,
+  // At most a year: the e-mails count the days left up to 366.
+  DUNNING_GRACE_DAYS: positiveInt.max(366),
+  // F-66: days before the end of the grace period that the reminder goes out.
+  DUNNING_REMINDER_DAYS: positiveInt,
   NEW_CREATOR_TRANSFER_DELAY_DAYS: z.coerce.number().int().min(0),
   // F-51: days after its first payment a creator counts as new.
   NEW_CREATOR_PERIOD_DAYS: z.coerce.number().int().min(0),
@@ -256,7 +259,10 @@ export interface PlatformConfig {
   currencies: readonly string[];
   defaultCurrency: string;
   fees: { standardBps: number; proBps: number; tipsBps: number };
+  /** Grace period after a failed renewal, in days (B-1, F-66). */
   dunningGraceDays: number;
+  /** Days before the end of the grace period that the reminder goes out (F-66). */
+  dunningReminderDays: number;
   newCreatorTransferDelayDays: number;
   /** Days after its first payment a creator counts as new (F-51). */
   newCreatorPeriodDays: number;
@@ -473,6 +479,9 @@ function parse<S extends z.ZodType>(schema: S, env: Env): z.output<S> {
 function toPlatformConfig(env: PlatformEnv): PlatformConfig {
   const [defaultCurrency] = env.CURRENCIES;
   if (defaultCurrency === undefined) throw new ConfigError(['CURRENCIES: empty']);
+  if (env.DUNNING_REMINDER_DAYS >= env.DUNNING_GRACE_DAYS) {
+    throw new ConfigError(['DUNNING_REMINDER_DAYS: must be less than DUNNING_GRACE_DAYS']);
+  }
   return {
     env: env.NODE_ENV,
     domain: env.PLATFORM_DOMAIN,
@@ -486,6 +495,7 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
       tipsBps: env.PLATFORM_FEE_TIPS_BPS,
     },
     dunningGraceDays: env.DUNNING_GRACE_DAYS,
+    dunningReminderDays: env.DUNNING_REMINDER_DAYS,
     newCreatorTransferDelayDays: env.NEW_CREATOR_TRANSFER_DELAY_DAYS,
     newCreatorPeriodDays: env.NEW_CREATOR_PERIOD_DAYS,
     payoutCountries: Object.freeze([...env.PAYOUT_COUNTRIES]),

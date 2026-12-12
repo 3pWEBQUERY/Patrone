@@ -215,6 +215,8 @@ export function createMemoryProvider(
           currency: input.currency,
           expiresAt: input.expiresAt,
           payment: null,
+          recoveryId: null,
+          setup: null,
         };
         checkouts.set(id, created);
         checkoutInputs.set(id, input);

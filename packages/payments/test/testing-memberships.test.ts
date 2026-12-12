@@ -275,4 +275,209 @@ describe('the memory provider for memberships', () => {
       subscription: null,
     });
   });
+
+  it('recovers a failed renewal: new method, retry, confirmation (section 21)', async () => {
+    const { provider, subscription, customerId } = await joined();
+    const failed = provider.renew(subscription.id, {
+      fails: true,
+      failureCode: 'insufficient_funds',
+      at: new Date('2027-01-12T09:00:00.000Z'),
+    });
+    expect(failed.subscription.status).toBe('past_due');
+    expect(failed.invoice).toMatchObject({
+      status: 'open',
+      attemptCount: 1,
+      nextAttemptAt: new Date('2027-01-15T09:00:00.000Z'),
+      attempt: { state: 'failed', failureCode: 'insufficient_funds' },
+    });
+
+    // The stored card keeps failing; the provider's retries tell it.
+    provider.setMethodBehaviour(subscription.paymentMethodId ?? '', 'declines');
+    const again = provider.retryInvoice(failed.invoice.id, {
+      at: new Date('2027-01-15T09:00:00.000Z'),
+    });
+    expect(again.invoice).toMatchObject({
+      attemptCount: 2,
+      nextAttemptAt: new Date('2027-01-18T09:00:00.000Z'),
+    });
+    expect(provider.retryInvoice(failed.invoice.id, { last: true }).invoice).toMatchObject({
+      attemptCount: 3,
+      nextAttemptAt: null,
+    });
+    expect(
+      await provider.payInvoice({
+        id: failed.invoice.id,
+        paymentMethodId: null,
+        mandateId: null,
+        onSession: true,
+        idempotencyKey: 'retry/1',
+      }),
+    ).toMatchObject({ outcome: 'declined', declineCode: 'card_declined' });
+
+    // A new card that wants 3-D Secure: confirmed on the page, failed off it.
+    const setup = await provider.createRecoveryCheckout({
+      recoveryId: 'recovery-1',
+      creatorId: CREATOR,
+      customerId,
+      currency: 'CHF',
+      locale: 'de-CH',
+      returnUrl: 'https://example.test/zahlung',
+      expiresAt: new Date(Date.now() + 3600_000),
+      excludeTwint: false,
+      idempotencyKey: 'recovery/1',
+    });
+    expect(setup).toMatchObject({
+      status: 'open',
+      recoveryId: 'recovery-1',
+      subscriptionId: null,
+      setup: { succeeded: false },
+    });
+    expect(await provider.retrieveCheckout(setup.id)).toEqual(setup);
+    const done = provider.completeRecoveryCheckout(setup.id, {
+      kind: 'set_up',
+      behaviour: 'needs_action',
+    });
+    const method = done.setup?.paymentMethodId ?? '';
+    expect(done).toMatchObject({ status: 'complete', setup: { succeeded: true, mandateId: null } });
+    expect(
+      await provider.payInvoice({
+        id: failed.invoice.id,
+        paymentMethodId: method,
+        mandateId: null,
+        onSession: false,
+        idempotencyKey: 'pay/off',
+      }),
+    ).toMatchObject({ outcome: 'declined', declineCode: 'authentication_required' });
+    const waiting = await provider.payInvoice({
+      id: failed.invoice.id,
+      paymentMethodId: method,
+      mandateId: null,
+      onSession: true,
+      idempotencyKey: 'pay/on',
+    });
+    expect(waiting).toMatchObject({
+      outcome: 'requires_action',
+      invoice: { clientSecret: failed.invoice.clientSecret, attempt: { state: 'requires_action' } },
+    });
+    expect(() => provider.confirmInvoicePayment(subscription.latestInvoiceId ?? '', true)).toThrow(
+      'waits for no confirmation',
+    );
+    expect(provider.confirmInvoicePayment(failed.invoice.id, false).invoice.attempt).toEqual({
+      state: 'failed',
+      failureCode: 'payment_intent_authentication_failure',
+    });
+    await provider.payInvoice({
+      id: failed.invoice.id,
+      paymentMethodId: method,
+      mandateId: null,
+      onSession: true,
+      idempotencyKey: 'pay/on/2',
+    });
+    await provider.setPaymentMethod({
+      id: subscription.id,
+      paymentMethodId: method,
+      idempotencyKey: 'm',
+    });
+    const paid = provider.confirmInvoicePayment(failed.invoice.id, true);
+    expect(paid.invoice).toMatchObject({
+      status: 'paid',
+      clientSecret: null,
+      attempt: null,
+      nextAttemptAt: null,
+      payment: { paymentMethodId: method, method: 'card' },
+    });
+    expect(paid.subscription.status).toBe('active');
+    expect(
+      await provider.payInvoice({
+        id: failed.invoice.id,
+        paymentMethodId: null,
+        mandateId: null,
+        onSession: true,
+        idempotencyKey: 'pay/again',
+      }),
+    ).toMatchObject({ outcome: 'paid', invoice: { status: 'paid' } });
+    expect(() => provider.retryInvoice(failed.invoice.id)).toThrow('is not open');
+  });
+
+  it('pays with a new TWINT mandate, ends the earlier one, and lets a recovery checkout expire', async () => {
+    const { provider, subscription, customerId } = await joined('twint');
+    const earlier = [...provider.mandates.values()][0];
+    const failed = provider.renew(subscription.id, { fails: true });
+    const input = {
+      recoveryId: 'recovery-2',
+      creatorId: CREATOR,
+      customerId,
+      currency: 'CHF',
+      locale: 'en' as const,
+      returnUrl: 'https://example.test/zahlung',
+      expiresAt: new Date(Date.now() + 3600_000),
+      excludeTwint: false,
+    };
+    const setup = await provider.createRecoveryCheckout({ ...input, idempotencyKey: 'r/1' });
+    const done = provider.completeRecoveryCheckout(setup.id, { kind: 'set_up', method: 'twint' });
+    expect(provider.mandates.get(earlier?.id ?? '')?.status).toBe('inactive');
+    const mandateId = done.setup?.mandateId ?? '';
+    expect(provider.mandates.get(mandateId)).toMatchObject({ status: 'active', type: 'twint' });
+    const result = await provider.payInvoice({
+      id: failed.invoice.id,
+      paymentMethodId: done.setup?.paymentMethodId ?? null,
+      mandateId,
+      onSession: true,
+      idempotencyKey: 'pay/twint',
+    });
+    expect(result).toMatchObject({
+      outcome: 'paid',
+      invoice: { payment: { method: 'twint', mandateId } },
+    });
+    // The subscription still names its old method until Aera moves it.
+    expect((await provider.retrieveSubscription(subscription.id)).status).toBe('active');
+    expect(() => provider.completeRecoveryCheckout(setup.id, { kind: 'expired' })).toThrow(
+      'no open recovery checkout',
+    );
+
+    const other = await provider.createRecoveryCheckout({ ...input, idempotencyKey: 'r/2' });
+    expect(provider.completeRecoveryCheckout(other.id, { kind: 'expired' })).toMatchObject({
+      status: 'expired',
+      clientSecret: null,
+    });
+    const membership = provider.membershipCheckoutInputs.keys().next().value ?? '';
+    expect(() => provider.completeRecoveryCheckout(membership, { kind: 'expired' })).toThrow(
+      'no open recovery checkout',
+    );
+  });
+
+  it('declines the next payment on request, and refuses an invoice that is not open', async () => {
+    const { provider, subscription } = await joined();
+    const failed = provider.renew(subscription.id, { fails: true });
+    provider.declineNextPayment();
+    expect(
+      await provider.payInvoice({
+        id: failed.invoice.id,
+        paymentMethodId: null,
+        mandateId: null,
+        onSession: true,
+        idempotencyKey: 'a',
+      }),
+    ).toMatchObject({ outcome: 'declined' });
+    const voided = await provider.voidInvoice({ id: failed.invoice.id, idempotencyKey: 'v' });
+    expect(voided).toMatchObject({ status: 'void', attempt: null, nextAttemptAt: null });
+    await expect(
+      provider.payInvoice({
+        id: failed.invoice.id,
+        paymentMethodId: null,
+        mandateId: null,
+        onSession: true,
+        idempotencyKey: 'b',
+      }),
+    ).rejects.toMatchObject({ kind: 'rejected', code: 'invoice_not_open' });
+    await expect(
+      provider.payInvoice({
+        id: 'in_missing',
+        paymentMethodId: null,
+        mandateId: null,
+        onSession: true,
+        idempotencyKey: 'c',
+      }),
+    ).rejects.toBeInstanceOf(ProviderError);
+  });
 });

@@ -1246,6 +1246,17 @@
       "button": "Manage membership",
       "signIn": "You can pause, change or cancel at any time under “Memberships” in your account. Sign in with this email address to do so.",
       "footer": "You’re getting this email because you’re a member on Aera with this address."
+    },
+    "paymentRecovery": {
+      "subject": "{event, select, failed {Your payment to {page} failed} reminder {{days, plural, one {# day} other {# days}} left: your membership with {page} ends on {date}} other {Your membership with {page} has ended}}",
+      "preview": "{tier}, {amount}",
+      "greeting": "Hello",
+      "body": "{event, select, failed {We couldn’t collect {amount} for your membership with {page} in the “{tier}” tier. We’ll try again over the next few days.} reminder {The payment of {amount} for your membership with {page} in the “{tier}” tier is still open.} other {The payment of {amount} for your membership with {page} in the “{tier}” tier didn’t come in, so the membership has ended.}}",
+      "fact": "{event, select, ended {You can become a member again at any time.} other {To keep your membership going, update your payment method by {date}. Otherwise the membership ends.}}",
+      "access": "Until then everything stays open to you.",
+      "button": "{event, select, ended {Open page} other {Update payment method}}",
+      "note": "The link works until the payment is settled. You can also change your payment method under “Memberships” in your account.",
+      "footer": "You’re getting this email because you’re a member on Aera with this address."
     }
   },
   "auth": {

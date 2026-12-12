@@ -507,10 +507,12 @@ describe('members (ST-4)', () => {
       total: 3,
       matching: 2,
     });
+    // «Zahlung offen» (section 21): none of these members is in payment recovery.
+    expect(await emails('?segment=past_due')).toEqual([]);
     await refused(
       m.who,
       'GET',
-      `/v1/creators/${m.creatorId}/members?segment=past_due`,
+      `/v1/creators/${m.creatorId}/members?segment=overdue`,
       400,
       'segment_invalid',
     );

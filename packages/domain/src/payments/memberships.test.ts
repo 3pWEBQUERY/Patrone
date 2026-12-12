@@ -371,6 +371,28 @@ describe('access of a membership', () => {
     expect(membershipAccessUntil(facts('past_due'))).toEqual(paidThrough);
   });
 
+  it('runs to the end of the grace period of an open recovery after a failed renewal', () => {
+    const deadline = at('2026-12-19T09:00:00.000Z');
+    expect(membershipAccessUntil(facts('past_due', { recoveryUntil: deadline }))).toEqual(deadline);
+    expect(membershipAccessUntil(facts('past_due', { recoveryUntil: null }))).toEqual(paidThrough);
+    // A grace that ends before the paid time does not shorten it.
+    const early = at('2026-12-01T09:00:00.000Z');
+    expect(membershipAccessUntil(facts('past_due', { recoveryUntil: early }))).toEqual(paidThrough);
+    expect(
+      membershipAccessUntil(facts('past_due', { paidThrough: null, recoveryUntil: deadline })),
+    ).toEqual(deadline);
+  });
+
+  it('gives no grace in a pause or to an ended membership', () => {
+    const deadline = at('2026-12-19T09:00:00.000Z');
+    expect(membershipAccessUntil(facts('paused', { recoveryUntil: deadline }))).toEqual(
+      paidThrough,
+    );
+    expect(membershipAccessUntil(facts('canceled', { recoveryUntil: deadline }))).toEqual(
+      paidThrough,
+    );
+  });
+
   it('stops when the membership ended, at the latest with what was paid', () => {
     const early = at('2026-12-01T09:00:00.000Z');
     expect(membershipAccessUntil(facts('canceled', { endedAt: early }))).toEqual(early);

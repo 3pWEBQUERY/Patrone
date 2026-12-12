@@ -59,6 +59,7 @@ const SCOPE_FIELD = {
   SubscriptionCancellation: 'creatorId',
   MembershipSettings: 'creatorId',
   ProviderPrice: 'creatorId',
+  PaymentRecovery: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -110,6 +111,7 @@ export const TENANT_DELEGATES = [
   'subscriptionCancellation',
   'membershipSettings',
   'providerPrice',
+  'paymentRecovery',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -158,6 +160,7 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   SubscriptionCancellation: 'creator',
   MembershipSettings: 'creator',
   ProviderPrice: 'price',
+  PaymentRecovery: 'creator',
 };
 
 /**
@@ -392,6 +395,7 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     subscriptionCancellation: restrict(client.subscriptionCancellation),
     membershipSettings: restrict(client.membershipSettings),
     providerPrice: restrict(client.providerPrice),
+    paymentRecovery: restrict(client.paymentRecovery),
   };
 }
 

@@ -3,13 +3,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { StripeConfig } from '@aera/config';
 import { ProviderError, type PaymentProvider } from '../src/index.js';
 import { createStripeProvider, toCheckout, toInvoice, toSubscription } from '../src/stripe.js';
-import { retentionCouponId, toMandate, toSchedule } from '../src/stripe-memberships.js';
+import {
+  payOutcome,
+  retentionCouponId,
+  toAttempt,
+  toMandate,
+  toSchedule,
+} from '../src/stripe-memberships.js';
 import {
   startFakeStripe,
   stripeError,
   v1CheckoutSession,
   v1Invoice,
   v1Mandate,
+  v1OpenIntent,
   v1PaymentIntent,
   v1Schedule,
   v1Subscription,
@@ -863,6 +870,9 @@ describe('invoices', () => {
         paymentMethodId: 'pm_1',
         mandateId: 'mandate_1',
       },
+      attemptCount: 1,
+      nextAttemptAt: null,
+      attempt: null,
     });
     const [read, intent] = fake.requests;
     expect([...(read?.query.entries() ?? [])]).toEqual([
@@ -957,5 +967,489 @@ describe('invoices', () => {
     expect(toInvoice(invoice({}), null).payment).toBeNull();
     expect(() => toInvoice(invoice({ status: null }), null)).toThrow(ProviderError);
     expect(() => toInvoice(invoice({ status: 'deleted' }), null)).toThrow(ProviderError);
+  });
+});
+
+describe('payment recovery (section 21)', () => {
+  const RECOVERY = '0193b5a0-0000-7000-8000-0000000000d1';
+  const intent = (overrides: Parameters<typeof v1OpenIntent>[0]) =>
+    v1OpenIntent(overrides) as unknown as Stripe.PaymentIntent;
+
+  it('reads where an unpaid invoice stands: the latest open payment, its reason, the next try', async () => {
+    fake.on('GET', '/v1/invoices/in_1', () =>
+      ok(
+        v1Invoice({
+          status: 'open',
+          attempts: 2,
+          nextAttempt: 1_765_800_000,
+          openPayments: [
+            { intent: 'pi_old', created: 1_765_530_000 },
+            { intent: 'pi_open', created: 1_765_600_000 },
+          ],
+        }),
+      ),
+    );
+    fake.on('GET', '/v1/payment_intents/pi_open', () => ok(v1OpenIntent({})));
+    expect(await provider.retrieveInvoice('in_1')).toMatchObject({
+      status: 'open',
+      payment: null,
+      attemptCount: 2,
+      nextAttemptAt: new Date(1_765_800_000_000),
+      attempt: { state: 'failed', failureCode: 'insufficient_funds' },
+    });
+    const intentRead = fake.requests.find((request) => request.path.includes('payment_intents'));
+    expect(intentRead?.path).toBe('/v1/payment_intents/pi_open');
+    expect([...(intentRead?.query.entries() ?? [])]).toEqual([]);
+  });
+
+  it('knows an unpaid invoice without a payment, and an uncollectible one', async () => {
+    fake.on('GET', '/v1/invoices/in_1', () => ok(v1Invoice({ status: 'open' })));
+    expect((await provider.retrieveInvoice('in_1')).attempt).toEqual({
+      state: 'pending',
+      failureCode: null,
+    });
+    fake.on('GET', '/v1/invoices/in_2', () =>
+      ok(
+        v1Invoice({
+          id: 'in_2',
+          status: 'uncollectible',
+          openPayments: [{ intent: 'pi_open', created: 1 }],
+        }),
+      ),
+    );
+    fake.on('GET', '/v1/payment_intents/pi_open', () =>
+      ok(v1OpenIntent({ error: { code: 'expired_card' } })),
+    );
+    expect((await provider.retrieveInvoice('in_2')).attempt).toEqual({
+      state: 'failed',
+      failureCode: 'expired_card',
+    });
+    expect(toInvoice(invoice({ status: 'void' }), null).attempt).toBeNull();
+  });
+
+  it('turns a payment intent into the state of the attempt', () => {
+    expect(toAttempt(null)).toEqual({ state: 'pending', failureCode: null });
+    expect(toAttempt(intent({ error: null }))).toEqual({ state: 'pending', failureCode: null });
+    expect(toAttempt(intent({ error: { code: 'card_declined' } }))).toEqual({
+      state: 'failed',
+      failureCode: 'card_declined',
+    });
+    expect(toAttempt(intent({ error: {} }))).toEqual({ state: 'failed', failureCode: null });
+    expect(
+      toAttempt(intent({ status: 'requires_action', error: { code: 'authentication_required' } })),
+    ).toEqual({ state: 'requires_action', failureCode: 'authentication_required' });
+    for (const status of ['processing', 'requires_capture', 'succeeded']) {
+      expect(toAttempt(intent({ status }))).toEqual({ state: 'processing', failureCode: null });
+    }
+    expect(toAttempt(intent({ status: 'requires_confirmation', error: null }))).toEqual({
+      state: 'pending',
+      failureCode: null,
+    });
+  });
+
+  it('says what paying came to', () => {
+    const base = toInvoice(invoice({ status: 'open' }), null);
+    expect(payOutcome(toInvoice(invoice({}), null))).toBe('paid');
+    expect(payOutcome({ ...base, attempt: { state: 'requires_action', failureCode: null } })).toBe(
+      'requires_action',
+    );
+    expect(payOutcome({ ...base, attempt: { state: 'processing', failureCode: null } })).toBe(
+      'processing',
+    );
+    expect(payOutcome({ ...base, attempt: { state: 'failed', failureCode: 'x' } })).toBe(
+      'declined',
+    );
+    expect(payOutcome({ ...base, attempt: null })).toBe('declined');
+  });
+
+  it('opens a checkout that saves a new payment method in the membership’s currency', async () => {
+    fake.on('POST', '/v1/checkout/sessions', () =>
+      ok(
+        v1CheckoutSession({
+          id: 'cs_rec_1',
+          mode: 'setup',
+          orderId: null,
+          reference: RECOVERY,
+          creatorId: CREATOR,
+          recoveryId: RECOVERY,
+          amount: null,
+          setupIntent: { status: 'requires_payment_method', paymentMethod: null },
+        }),
+      ),
+    );
+    const opened = await provider.createRecoveryCheckout({
+      recoveryId: RECOVERY,
+      creatorId: CREATOR,
+      customerId: 'cus_1',
+      currency: 'CHF',
+      locale: 'de-CH',
+      returnUrl: 'https://aera.test/zahlung?fertig=1',
+      expiresAt: new Date('2026-12-12T10:00:00.000Z'),
+      excludeTwint: true,
+      idempotencyKey: `recovery/${RECOVERY}/checkout/1`,
+    });
+    expect(opened).toMatchObject({
+      id: 'cs_rec_1',
+      status: 'open',
+      clientSecret: 'cs_rec_1_secret_abc',
+      orderId: null,
+      subscriptionId: null,
+      creatorId: CREATOR,
+      recoveryId: RECOVERY,
+      setup: { succeeded: false, paymentMethodId: null, mandateId: null },
+    });
+    expect(writes()).toEqual([
+      {
+        call: 'POST /v1/checkout/sessions',
+        key: `recovery/${RECOVERY}/checkout/1`,
+        body: {
+          mode: 'setup',
+          ui_mode: 'embedded_page',
+          redirect_on_completion: 'if_required',
+          return_url: 'https://aera.test/zahlung?fertig=1',
+          customer: 'cus_1',
+          currency: 'chf',
+          client_reference_id: RECOVERY,
+          metadata: { aera_recovery_id: RECOVERY, aera_creator_id: CREATOR },
+          setup_intent_data: { metadata: { aera_recovery_id: RECOVERY, aera_creator_id: CREATOR } },
+          locale: 'de',
+          expires_at: '1797069600',
+          excluded_payment_method_types: ['twint'],
+          integration_identifier: 'aera_zahlungsart_mxkqtwrb',
+          expand: ['setup_intent'],
+        },
+      },
+    ]);
+    const body = fake.requests[0]?.body as Record<string, unknown>;
+    expect(body).not.toHaveProperty('payment_method_types');
+
+    fake.requests.length = 0;
+    await provider.createRecoveryCheckout({
+      recoveryId: RECOVERY,
+      creatorId: CREATOR,
+      customerId: 'cus_1',
+      currency: 'EUR',
+      locale: 'en',
+      returnUrl: 'https://aera.test/zahlung',
+      expiresAt: new Date('2026-12-12T10:00:00.000Z'),
+      excludeTwint: false,
+      idempotencyKey: 'k',
+    });
+    expect(fake.requests[0]?.body).toMatchObject({ currency: 'eur', locale: 'en' });
+    expect(fake.requests[0]?.body).not.toHaveProperty('excluded_payment_method_types');
+  });
+
+  it('reads the payment method a completed setup checkout saved, with its mandate', () => {
+    const session = (overrides: Parameters<typeof v1CheckoutSession>[0]) =>
+      toCheckout(
+        v1CheckoutSession({
+          mode: 'setup',
+          status: 'complete',
+          orderId: null,
+          paymentStatus: 'no_payment_required',
+          recoveryId: RECOVERY,
+          ...overrides,
+        }) as unknown as Stripe.Checkout.Session,
+      );
+    expect(
+      session({ setupIntent: { paymentMethod: 'pm_twint', mandate: 'mandate_2' } }),
+    ).toMatchObject({
+      status: 'complete',
+      paid: false,
+      orderId: null,
+      recoveryId: RECOVERY,
+      setup: { succeeded: true, paymentMethodId: 'pm_twint', mandateId: 'mandate_2' },
+    });
+    expect(session({ setupIntent: { status: 'processing' } }).setup).toEqual({
+      succeeded: false,
+      paymentMethodId: 'pm_new',
+      mandateId: null,
+    });
+    expect(session({ setupIntent: null }).setup).toEqual({
+      succeeded: false,
+      paymentMethodId: null,
+      mandateId: null,
+    });
+    expect(() => session({ setupIntent: 'seti_1' })).toThrow(ProviderError);
+  });
+
+  /** Answers reads of in_1 with each body in turn, the last one from then on. */
+  function invoiceReads(...bodies: Record<string, unknown>[]): void {
+    let count = 0;
+    fake.on('GET', '/v1/invoices/in_1', () => ok(bodies[Math.min(count++, bodies.length - 1)]));
+  }
+
+  it('pays an open invoice with the new method and its mandate, the fan on the page', async () => {
+    invoiceReads(v1Invoice({ status: 'open' }), v1Invoice({ subscriptionId: MEMBERSHIP }));
+    fake.on('POST', '/v1/invoices/in_1/pay', () => ok(v1Invoice({})));
+    fake.on('GET', '/v1/payment_intents/pi_1', () => ok(v1PaymentIntent({ mandate: 'mandate_2' })));
+    const result = await provider.payInvoice({
+      id: 'in_1',
+      paymentMethodId: 'pm_twint',
+      mandateId: 'mandate_2',
+      onSession: true,
+      idempotencyKey: `recovery/${RECOVERY}/pay/1`,
+    });
+    expect(result).toMatchObject({
+      outcome: 'paid',
+      declineCode: null,
+      invoice: { status: 'paid', payment: { mandateId: 'mandate_2' } },
+    });
+    expect(writes()).toEqual([
+      {
+        call: 'POST /v1/invoices/in_1/pay',
+        key: `recovery/${RECOVERY}/pay/1`,
+        body: { payment_method: 'pm_twint', mandate: 'mandate_2', off_session: 'false' },
+      },
+    ]);
+  });
+
+  it('retries with the subscription’s own method, without the fan', async () => {
+    invoiceReads(v1Invoice({ status: 'open' }), v1Invoice({}));
+    fake.on('POST', '/v1/invoices/in_1/pay', () => ok(v1Invoice({})));
+    fake.on('GET', '/v1/payment_intents/pi_1', () => ok(v1PaymentIntent({ method: 'card' })));
+    await provider.payInvoice({
+      id: 'in_1',
+      paymentMethodId: null,
+      mandateId: null,
+      onSession: false,
+      idempotencyKey: 'k',
+    });
+    expect(writes()[0]?.body).toEqual({ off_session: 'true' });
+  });
+
+  it('gives a refusal as an outcome with Stripe’s reason', async () => {
+    const declined = v1Invoice({
+      status: 'open',
+      openPayments: [{ intent: 'pi_open', created: 1 }],
+    });
+    invoiceReads(v1Invoice({ status: 'open' }), declined);
+    fake.on('POST', '/v1/invoices/in_1/pay', () => ({
+      status: 402,
+      body: {
+        error: {
+          type: 'card_error',
+          message: 'Your card has insufficient funds.',
+          code: 'card_declined',
+          decline_code: 'insufficient_funds',
+        },
+      },
+    }));
+    fake.on('GET', '/v1/payment_intents/pi_open', () => ok(v1OpenIntent({})));
+    const result = await provider.payInvoice({
+      id: 'in_1',
+      paymentMethodId: 'pm_card',
+      mandateId: null,
+      onSession: true,
+      idempotencyKey: 'k',
+    });
+    expect(result).toMatchObject({
+      outcome: 'declined',
+      declineCode: 'insufficient_funds',
+      invoice: { status: 'open', attempt: { state: 'failed' } },
+    });
+
+    // Without a decline code, Stripe's code; without either, the attempt's reason.
+    fake.on('POST', '/v1/invoices/in_1/pay', () => stripeError(402, 'card_error', 'expired_card'));
+    invoiceReads(v1Invoice({ status: 'open' }), declined);
+    expect(
+      (
+        await provider.payInvoice({
+          id: 'in_1',
+          paymentMethodId: null,
+          mandateId: null,
+          onSession: false,
+          idempotencyKey: 'k2',
+        })
+      ).declineCode,
+    ).toBe('expired_card');
+    fake.on('POST', '/v1/invoices/in_1/pay', () => stripeError(402, 'card_error'));
+    invoiceReads(v1Invoice({ status: 'open' }), declined);
+    expect(
+      (
+        await provider.payInvoice({
+          id: 'in_1',
+          paymentMethodId: null,
+          mandateId: null,
+          onSession: false,
+          idempotencyKey: 'k3',
+        })
+      ).declineCode,
+    ).toBe('insufficient_funds');
+  });
+
+  it('hands the fan a payment that needs confirming, with the invoice’s secret', async () => {
+    const waiting = v1Invoice({
+      status: 'open',
+      openPayments: [{ intent: 'pi_open', created: 1 }],
+    });
+    invoiceReads(v1Invoice({ status: 'open' }), waiting);
+    fake.on('POST', '/v1/invoices/in_1/pay', () =>
+      stripeError(402, 'invalid_request_error', 'invoice_payment_intent_requires_action'),
+    );
+    fake.on('GET', '/v1/payment_intents/pi_open', () =>
+      ok(v1OpenIntent({ status: 'requires_action', error: null })),
+    );
+    expect(
+      await provider.payInvoice({
+        id: 'in_1',
+        paymentMethodId: 'pm_card',
+        mandateId: null,
+        onSession: true,
+        idempotencyKey: 'k',
+      }),
+    ).toMatchObject({
+      outcome: 'requires_action',
+      declineCode: null,
+      invoice: { clientSecret: 'in_1_secret_abc', attempt: { state: 'requires_action' } },
+    });
+
+    fake.on('GET', '/v1/payment_intents/pi_open', () => ok(v1OpenIntent({ status: 'processing' })));
+    fake.on('POST', '/v1/invoices/in_1/pay', () => ok(waiting));
+    invoiceReads(v1Invoice({ status: 'open' }), waiting);
+    expect(
+      (
+        await provider.payInvoice({
+          id: 'in_1',
+          paymentMethodId: null,
+          mandateId: null,
+          onSession: false,
+          idempotencyKey: 'k2',
+        })
+      ).outcome,
+    ).toBe('processing');
+  });
+
+  it('pays nothing twice, refuses an invoice that is not open, and passes other errors on', async () => {
+    invoiceReads(v1Invoice({}));
+    fake.on('GET', '/v1/payment_intents/pi_1', () => ok(v1PaymentIntent({})));
+    expect(
+      await provider.payInvoice({
+        id: 'in_1',
+        paymentMethodId: 'pm_card',
+        mandateId: null,
+        onSession: true,
+        idempotencyKey: 'k',
+      }),
+    ).toMatchObject({ outcome: 'paid', declineCode: null, invoice: { status: 'paid' } });
+    expect(writes()).toEqual([]);
+
+    invoiceReads(v1Invoice({ status: 'void' }));
+    await expect(
+      provider.payInvoice({
+        id: 'in_1',
+        paymentMethodId: null,
+        mandateId: null,
+        onSession: true,
+        idempotencyKey: 'k',
+      }),
+    ).rejects.toMatchObject({ kind: 'rejected', code: 'invoice_not_open' });
+    expect(writes()).toEqual([]);
+
+    // Paid by another attempt between the read and the payment.
+    invoiceReads(v1Invoice({ status: 'open' }), v1Invoice({}));
+    fake.on('POST', '/v1/invoices/in_1/pay', () =>
+      stripeError(400, 'invalid_request_error', 'invoice_not_open'),
+    );
+    expect(
+      await provider.payInvoice({
+        id: 'in_1',
+        paymentMethodId: null,
+        mandateId: null,
+        onSession: false,
+        idempotencyKey: 'k3',
+      }),
+    ).toMatchObject({ outcome: 'paid', declineCode: null });
+
+    invoiceReads(v1Invoice({ status: 'open' }));
+    fake.on('POST', '/v1/invoices/in_1/pay', () =>
+      stripeError(400, 'invalid_request_error', 'payment_method_unexpected_state'),
+    );
+    await expect(
+      provider.payInvoice({
+        id: 'in_1',
+        paymentMethodId: 'pm_gone',
+        mandateId: null,
+        onSession: true,
+        idempotencyKey: 'k4',
+      }),
+    ).rejects.toMatchObject({ kind: 'rejected', code: 'payment_method_unexpected_state' });
+    fake.on('POST', '/v1/invoices/in_1/pay', () => stripeError(500, 'api_error'));
+    await expect(
+      provider.payInvoice({
+        id: 'in_1',
+        paymentMethodId: null,
+        mandateId: null,
+        onSession: true,
+        idempotencyKey: 'k5',
+      }),
+    ).rejects.toMatchObject({ kind: 'unavailable' });
+  });
+});
+
+describe('paying with a new method', () => {
+  it('moves the subscription to the method, then pays with it, keys per attempt', async () => {
+    const { createMemoryProvider } = await import('../src/testing.js');
+    const { payWithNewMethod, recoveryCheckoutKey } = await import('../src/index.js');
+    expect(recoveryCheckoutKey('r1', 'cs_1')).toBe('recovery/r1/checkout/cs_1');
+    const memory = createMemoryProvider();
+    const customerId = await memory.createCustomer({
+      userId: USER,
+      currency: 'CHF',
+      email: 'fan@example.test',
+      locale: 'de-CH',
+      idempotencyKey: 'c',
+    });
+    const price = await memory.createPlanPrice({
+      priceId: 'p',
+      tierId: 't',
+      creatorId: CREATOR,
+      name: 'Basis',
+      amount: 500,
+      currency: 'CHF',
+      interval: 'month',
+      idempotencyKey: 'p',
+    });
+    const checkout = await memory.createMembershipCheckout({
+      subscriptionId: MEMBERSHIP,
+      creatorId: CREATOR,
+      customerId,
+      providerPriceId: price,
+      locale: 'de-CH',
+      returnUrl: 'https://aera.test/r',
+      expiresAt: new Date(Date.now() + 3_600_000),
+      automaticTax: false,
+      excludeTwint: false,
+      idempotencyKey: 'm',
+    });
+    const joined = memory.completeMembershipCheckout(checkout.id, { kind: 'paid' });
+    const subscriptionId = joined.subscription?.id ?? '';
+    const failed = memory.renew(subscriptionId, { fails: true });
+    const result = await payWithNewMethod(memory, {
+      providerSubscriptionId: subscriptionId,
+      providerInvoiceId: failed.invoice.id,
+      paymentMethodId: 'pm_new',
+      mandateId: null,
+      onSession: true,
+      key: 'recovery/r1/checkout/cs_1',
+    });
+    expect(result.outcome).toBe('paid');
+    expect((await memory.retrieveSubscription(subscriptionId)).paymentMethodId).toBe('pm_new');
+    expect(
+      memory.calls
+        .filter((entry) => entry.method === 'setPaymentMethod' || entry.method === 'payInvoice')
+        .map((entry) => (entry.input as { idempotencyKey: string }).idempotencyKey),
+    ).toEqual(['recovery/r1/checkout/cs_1/method', 'recovery/r1/checkout/cs_1/pay/on']);
+    await payWithNewMethod(memory, {
+      providerSubscriptionId: subscriptionId,
+      providerInvoiceId: failed.invoice.id,
+      paymentMethodId: 'pm_new',
+      mandateId: null,
+      onSession: false,
+      key: 'recovery/r1/checkout/cs_1',
+    });
+    expect(
+      (memory.calls.at(-1)?.input as { idempotencyKey: string } | undefined)?.idempotencyKey,
+    ).toBe('recovery/r1/checkout/cs_1/pay/off');
   });
 });

@@ -18,6 +18,7 @@ export {
   newPostMail,
   paymentsEventJobId,
   paymentsTransferJobId,
+  paymentRecoveryMail,
   paymentsJob,
   postMailJob,
   postMailJobId,
@@ -30,6 +31,7 @@ export {
   type MembershipNoticeMail,
   type ModerationNoticeMail,
   type NewPostMail,
+  type PaymentRecoveryMail,
   type PaymentsJob,
   type PostMailJob,
   type PurchaseReceiptMail,
@@ -51,3 +53,9 @@ export {
   type NotificationKind,
   type UnsubscribeTarget,
 } from './unsubscribe.js';
+export {
+  recoveryLinkUrl,
+  signRecoveryLink,
+  verifyRecoveryLink,
+  type RecoveryLinkTarget,
+} from './recovery-link.js';

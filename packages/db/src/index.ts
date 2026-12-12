@@ -155,6 +155,25 @@ export {
   type RetentionOfferKind,
 } from './subscriptions.js';
 export {
+  createRecoveries,
+  findRecovery,
+  loseRecovery,
+  markRecoveryMailed,
+  openRecoveries,
+  openRecoveryOf,
+  recordFailedInvoice,
+  recoveredSince,
+  RecoveryError,
+  type FailedInvoice,
+  type FailedInvoiceResult,
+  type LostRecovery,
+  type RecoveredFigure,
+  type Recoveries,
+  type RecoveryMail,
+  type RecoveryRef,
+  type RecoveryRow,
+} from './recoveries.js';
+export {
   AddressInUseError,
   createOnboarding,
   type BirthDateChange,

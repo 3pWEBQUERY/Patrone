@@ -110,6 +110,12 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
             newCreatorTransferDelayDays: config.newCreatorTransferDelayDays,
             newCreatorPeriodDays: config.newCreatorPeriodDays,
           },
+          recovery: {
+            graceDays: config.dunningGraceDays,
+            reminderDays: config.dunningReminderDays,
+            linkKey: config.emailLinkKey,
+            domain: config.domain,
+          },
           logger,
           now: () => new Date(),
           prefix,

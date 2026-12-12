@@ -933,7 +933,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Teil 1, Fundament:**
     - Regeln in `domain`: Frist der Karenz ab dem ersten Fehlschlag; Zugang während der Rettung (bis zur Frist, wenn die Rechnung an bezahlte Zeit anschliesst; nach einer Pause keiner); wann die Erinnerung fällig ist; verbleibende Tage für das Studio; Kennzahl «gerettet».
     - Konfiguration: `DUNNING_GRACE_DAYS` (gibt es, Startwert 7) und neu `DUNNING_REMINDER_DAYS` (Startwert 2, kleiner als die Karenz).
-    - Tabelle `payment_recoveries`, eine Zeile je fehlgeschlagener Rechnung: Mitgliedschaft, Mitglied, Betrag und Währung, Periode, ob sie an bezahlte Zeit anschliesst, erster und letzter Fehlschlag, Zahl der Versuche, nächster Versuch, Frist, Stand (offen, gerettet, beendet), Zeitpunkt des Abschlusses, Erinnerung verschickt, Hash des Links.
+    - Tabelle `payment_recoveries`, eine Zeile je fehlgeschlagener Rechnung: Mitgliedschaft, Mitglied, Betrag und Währung, Periode, ob sie an bezahlte Zeit anschliesst, erster und letzter Fehlschlag, Zahl der Versuche, nächster Versuch, Frist, Stand (offen, gerettet, beendet) mit Grund, Zeitpunkt des Abschlusses, welche E-Mails verschickt sind. Der Link in den E-Mails ist mit `EMAIL_LINK_SECRET` signiert (wie der Abmeldelink) und gilt nur, solange die Rettung offen ist.
     - db-Modul mit Mandantenfilter: Rettung öffnen oder fortschreiben, gerettet (in derselben Transaktion wie die Buchung der Rechnung), beendet, fällige Erinnerungen und Fristen, Suche über den Link, offene Rettungen eines Creators, Segment «Zahlung offen», Kennzahl.
     - `membershipAccessUntil` bekommt die Frist der offenen Rettung; die Berechtigung (`ends_at`) folgt ihr.
   - **Teil 2, Anbieter und Worker:**
@@ -954,7 +954,26 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Stripe-Ersatz: Zahlungsart, die ab einem Zeitpunkt abgelehnt wird; Wiederholversuche auf der Uhr des Kunden; Checkout im Modus `setup`; Rechnung bezahlen und annullieren.
     - E2E: Verlängerung schlägt fehl, E-Mail mit Link, Aufgabe im Studio, zweiter Versuch schlägt fehl, neue Zahlungsart über den Link ohne Anmeldung, bezahlt, Zugang ohne Unterbruch (Kriterium 5). Zweiter Fall: Erinnerung, Frist läuft ab, Mitgliedschaft endet, Zugang weg, E-Mail.
     - Fotos bei 390 und 1440 px, axe, Bericht.
-- **Stand:** offen
+- **Stand:** in Arbeit.
+  - Teil 1 und 2 fertig (12.12.2026):
+    - Migration `20261212160000_zahlungsrettung`, Modul `db/src/recoveries.ts`, Regeln in `domain/src/payments/recovery.ts`, `DUNNING_REMINDER_DAYS`.
+    - Anbieter: Checkout für eine neue Zahlungsart, Rechnung bezahlen (mit und ohne Fan), `payWithNewMethod` mit festen Idempotenzschlüsseln.
+    - Worker: Rettung aus `invoice.payment_failed`, `payment_action_required` und dem Abo-Ereignis; gerettet mit der Buchung; beendet bei Kündigung, Fristablauf oder wenn Stripe die Rechnung aufgibt. Checkout der neuen Zahlungsart; Nachzahlung ohne Fan nach 10 Minuten, falls die Seite nichts tat; Lauf alle 15 Minuten (erste E-Mail nachholen, Erinnerung, Frist, E-Mail zum Ende).
+    - E-Mails «Zahlung fehlgeschlagen», «Erinnerung», «Mitgliedschaft beendet» in de-CH und en, mit signiertem Link auf `/zahlung`.
+  - Tests:
+    - db, payments, config, domain und Worker grün.
+    - Docker lief nicht; db- und Worker-Tests liefen gegen ein lokales Postgres 16 und Redis.
+    - Nicht gelaufen sind die Tests, die ClamAV, Mailpit oder S3 brauchen; sie berühren Abschnitt 21 nicht.
+  - Abdeckung (Anweisungen / Zweige):
+
+    | Datei | Anweisungen | Zweige |
+    | --- | --- | --- |
+    | `db/src/recoveries.ts` | 98.8 % | 95.6 % |
+    | `payments` gesamt | 99.0 % | 97.5 % |
+    | `worker/src/recoveries.ts` | 97.7 % | 90.0 % |
+    | `worker/src/memberships.ts` | 93.9 % | 90.1 % |
+
+  - Offen: Teil 3 bis 5.
 
 ### 22. Erstattungen und Rückbuchungen
 - **PRD:** Abschnitt 9 (Erstattungen, Rückbuchungen).

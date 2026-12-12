@@ -11,6 +11,7 @@ import {
   ProviderError,
   ProviderSignatureError,
   type CheckoutPayment,
+  type CheckoutSetup,
   type CheckoutStatus,
   type LinkRequest,
   type NewAccount,
@@ -28,6 +29,7 @@ import {
   CREATOR_KEY,
   HOLDER_KEY,
   ORDER_KEY,
+  RECOVERY_KEY,
   SUBSCRIPTION_KEY,
   TRANSFER_KEY,
   bookedPayment,
@@ -61,7 +63,8 @@ export { toInvoice, toSubscription } from './stripe-memberships.js';
 /** Stripe's label for this checkout flow in the Dashboard. */
 const CHECKOUT_FLOW = 'aera_einzelkauf_qzmwtrkx';
 /** What a retrieved checkout needs to tell whether and how it was paid. */
-const CHECKOUT_EXPAND = ['payment_intent.latest_charge.balance_transaction'];
+// A checkout in setup mode (section 21) brings the payment method it saved.
+const CHECKOUT_EXPAND = ['payment_intent.latest_charge.balance_transaction', 'setup_intent'];
 
 /** Where a test points the client: a local server that speaks Stripe's API. */
 export interface StripeEndpoint {
@@ -183,6 +186,20 @@ function checkoutPayment(session: Stripe.Checkout.Session): CheckoutPayment | nu
   );
 }
 
+/** The payment method a checkout in setup mode saved; read with its setup intent expanded. */
+function checkoutSetup(session: Stripe.Checkout.Session): CheckoutSetup {
+  const intent = session.setup_intent;
+  if (intent === null) return { succeeded: false, paymentMethodId: null, mandateId: null };
+  if (typeof intent === 'string') {
+    throw new ProviderError('rejected', 'The checkout was read without its setup intent');
+  }
+  return {
+    succeeded: intent.status === 'succeeded',
+    paymentMethodId: idOf(intent.payment_method),
+    mandateId: idOf(intent.mandate),
+  };
+}
+
 /** Reads what Aera keeps of a checkout session. Exported for tests. */
 export function toCheckout(session: Stripe.Checkout.Session): ProviderCheckout {
   if (session.status === null || !CHECKOUT_STATUSES.has(session.status)) {
@@ -204,6 +221,8 @@ export function toCheckout(session: Stripe.Checkout.Session): ProviderCheckout {
     currency: session.currency === null ? null : session.currency.toUpperCase(),
     expiresAt: new Date(session.expires_at * 1000),
     payment: checkoutPayment(session),
+    recoveryId: metadataValue(session.metadata, RECOVERY_KEY),
+    setup: session.mode === 'setup' ? checkoutSetup(session) : null,
   };
 }
 

@@ -18,6 +18,7 @@ const platformEnv = {
   PLATFORM_FEE_PRO_BPS: '200',
   PLATFORM_FEE_TIPS_BPS: '500',
   DUNNING_GRACE_DAYS: '7',
+  DUNNING_REMINDER_DAYS: '2',
   NEW_CREATOR_TRANSFER_DELAY_DAYS: '7',
   PAID_MESSAGE_DEFAULT_PRICE_MINOR: '500',
   PAID_MESSAGE_DEFAULT_DEADLINE_HOURS: '72',
@@ -79,7 +80,24 @@ describe('loadPlatformConfig', () => {
     expect(config.defaultCurrency).toBe('CHF');
     expect(config.fees).toEqual({ standardBps: 500, proBps: 200, tipsBps: 500 });
     expect(config.dunningGraceDays).toBe(7);
+    expect(config.dunningReminderDays).toBe(2);
     expect(config.paidMessage).toEqual({ defaultPriceMinor: 500, defaultDeadlineHours: 72 });
+  });
+
+  it('wants the reminder of a payment recovery inside its grace period (F-66)', () => {
+    expect(() => loadPlatformConfig({ ...platformEnv, DUNNING_REMINDER_DAYS: '7' })).toThrow(
+      'DUNNING_REMINDER_DAYS',
+    );
+    expect(() => loadPlatformConfig({ ...platformEnv, DUNNING_REMINDER_DAYS: '0' })).toThrow(
+      ConfigError,
+    );
+    expect(
+      loadPlatformConfig({ ...platformEnv, DUNNING_GRACE_DAYS: '3', DUNNING_REMINDER_DAYS: '1' })
+        .dunningReminderDays,
+    ).toBe(1);
+    expect(() => loadPlatformConfig({ ...platformEnv, DUNNING_GRACE_DAYS: '367' })).toThrow(
+      'DUNNING_GRACE_DAYS',
+    );
   });
 
   it('rejects signed links that live longer than five minutes', () => {

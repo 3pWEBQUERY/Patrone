@@ -12,8 +12,11 @@ import {
   paymentsTransferJobId,
   postMailJob,
   postMailJobId,
+  recoveryLinkUrl,
   renderEmail,
+  signRecoveryLink,
   signUnsubscribe,
+  verifyRecoveryLink,
   verifyUnsubscribe,
   type EmailJob,
 } from '../src/index.js';
@@ -561,6 +564,141 @@ describe('membership e-mails (section 20, F-64)', () => {
     expect(emailJob.safeParse(notice({ date: 'bald' })).success).toBe(false);
     expect(emailJob.safeParse({ ...notice(), event: 'renewed' as Notice['event'] }).success).toBe(
       false,
+    );
+  });
+});
+
+describe('payment recovery e-mails (section 21, F-66)', () => {
+  type Recovery = Extract<EmailJob, { kind: 'payment_recovery' }>;
+  const recovery = (overrides: Partial<Recovery> = {}): Recovery => ({
+    kind: 'payment_recovery',
+    to: 'fan@example.test',
+    locale: 'de-CH',
+    event: 'failed',
+    pageName: 'Mara Lindqvist',
+    tierName: 'Unterstützer',
+    amount: 'CHF 5.00',
+    // Late evening in Zurich, already the next day in UTC.
+    deadline: '2026-12-19T23:30:00.000Z',
+    daysLeft: 7,
+    keepsAccess: true,
+    timeZone: 'Europe/Zurich',
+    url: 'https://aera.test/zahlung#token=abc',
+    ...overrides,
+  });
+
+  it('says the payment failed, until when to update it, and that access stays', () => {
+    const email = renderEmail(recovery());
+    expect(email.subject).toBe('Deine Zahlung an Mara Lindqvist ist fehlgeschlagen');
+    expect(email.text).toContain(
+      'Wir konnten CHF 5.00 für deine Mitgliedschaft bei Mara Lindqvist in der Stufe «Unterstützer» nicht abbuchen. Wir versuchen es in den nächsten Tagen erneut.',
+    );
+    expect(email.text).toContain(
+      'Damit deine Mitgliedschaft weiterläuft, aktualisiere deine Zahlungsart bis 20. Dezember 2026. Sonst endet die Mitgliedschaft. Bis dahin bleibt alles für dich offen.',
+    );
+    expect(email.text).toContain('Zahlungsart aktualisieren: https://aera.test/zahlung#token=abc');
+    expect(email.text).toContain('Der Link gilt, bis die Zahlung erledigt ist.');
+    expect(email.html).toContain('href="https://aera.test/zahlung#token=abc"');
+    expect(email.html).toContain('Unterstützer, CHF 5.00');
+  });
+
+  it('promises no access when the member has none during the recovery', () => {
+    const email = renderEmail(recovery({ keepsAccess: false }));
+    expect(email.text).not.toContain('Bis dahin bleibt alles für dich offen.');
+  });
+
+  it('reminds with the days left, and tells of the end', () => {
+    const reminder = renderEmail(recovery({ event: 'reminder', daysLeft: 2 }));
+    expect(reminder.subject).toBe(
+      'Noch 2 Tage: Deine Mitgliedschaft bei Mara Lindqvist endet am 20. Dezember 2026',
+    );
+    expect(reminder.text).toContain('ist noch offen.');
+    expect(renderEmail(recovery({ event: 'reminder', daysLeft: 1 })).subject).toMatch(
+      /^Noch 1 Tag: /,
+    );
+    const ended = renderEmail(
+      recovery({ event: 'ended', url: 'https://mara.aera.test/', keepsAccess: true }),
+    );
+    expect(ended.subject).toBe('Deine Mitgliedschaft bei Mara Lindqvist ist beendet');
+    expect(ended.text).toContain('Deshalb ist die Mitgliedschaft beendet.');
+    expect(ended.text).toContain('Du kannst jederzeit wieder Mitglied werden.');
+    expect(ended.text).toContain('Seite öffnen: https://mara.aera.test/');
+    expect(ended.text).not.toContain('Bis dahin bleibt alles');
+    expect(ended.text).not.toContain('Der Link gilt');
+  });
+
+  it('keeps markup of a name out of the HTML and speaks English', () => {
+    expect(renderEmail(recovery({ pageName: '<b>Mara</b>' })).html).toContain(
+      '&lt;b&gt;Mara&lt;/b&gt;',
+    );
+    const email = renderEmail(recovery({ locale: 'en', event: 'reminder', daysLeft: 1 }));
+    expect(email.subject).toBe(
+      '1 day left: your membership with Mara Lindqvist ends on December 20, 2026',
+    );
+    expect(email.text).toContain('Update payment method: https://aera.test/zahlung#token=abc');
+  });
+
+  it('is a job only with a known event, a date and whole days', () => {
+    expect(emailJob.safeParse(recovery()).success).toBe(true);
+    expect(emailJob.safeParse(recovery({ deadline: 'bald' })).success).toBe(false);
+    expect(emailJob.safeParse(recovery({ daysLeft: 0 })).success).toBe(false);
+    expect(emailJob.safeParse({ ...recovery(), event: 'paid' as Recovery['event'] }).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('the link of a payment recovery', () => {
+  const key = Buffer.alloc(32, 7);
+  const target = { recoveryId: randomUUID(), creatorId: randomUUID() };
+
+  it('names the recovery and its creator, signed', () => {
+    const token = signRecoveryLink(key, target);
+    expect(verifyRecoveryLink(key, token)).toEqual(target);
+    expect(verifyRecoveryLink(Buffer.alloc(32, 8), token)).toBeNull();
+    const upper = signRecoveryLink(key, {
+      recoveryId: target.recoveryId.toUpperCase(),
+      creatorId: target.creatorId,
+    });
+    expect(upper).toBe(token);
+  });
+
+  it('refuses anything else', () => {
+    const token = signRecoveryLink(key, target);
+    const [recovery = '', creator = '', signature = ''] = token.split('.');
+    const other = signRecoveryLink(key, { ...target, creatorId: randomUUID() });
+    for (const wrong of [
+      '',
+      'a.b.c',
+      `${recovery}.${creator}`,
+      `${recovery}.${creator}.${signature}.x`,
+      `${creator}.${recovery}.${signature}`,
+      `${recovery}.${other.split('.')[1]}.${signature}`,
+      `${recovery}.${creator}.${signature.slice(0, -1)}`,
+      `${recovery}.${creator}.${signature}=`,
+      'x'.repeat(201),
+    ]) {
+      expect(verifyRecoveryLink(key, wrong)).toBeNull();
+    }
+    // An unsubscribe token is no recovery link.
+    expect(
+      verifyRecoveryLink(
+        key,
+        signUnsubscribe(key, {
+          userId: target.recoveryId,
+          creatorId: target.creatorId,
+          kind: 'new_post',
+        }),
+      ),
+    ).toBeNull();
+    expect(() => signRecoveryLink(key, { recoveryId: 'x', creatorId: target.creatorId })).toThrow(
+      RangeError,
+    );
+  });
+
+  it('leads to /zahlung with the token in the fragment', () => {
+    expect(recoveryLinkUrl('https://aera.test', 'abc.def.ghi')).toBe(
+      'https://aera.test/zahlung#token=abc.def.ghi',
     );
   });
 });

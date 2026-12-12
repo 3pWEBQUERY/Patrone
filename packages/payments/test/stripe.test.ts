@@ -96,6 +96,8 @@ describe('the checkout (section 19)', () => {
       currency: 'CHF',
       expiresAt: new Date(1_765_533_600_000),
       payment: null,
+      recoveryId: null,
+      setup: null,
     });
     const metadata = { aera_order_id: ORDER, aera_creator_id: CREATOR };
     expect(last().body).toEqual({
@@ -175,9 +177,12 @@ describe('the checkout (section 19)', () => {
         fee: 75,
         paidAt: new Date(1_765_530_000_000),
       },
+      recoveryId: null,
+      setup: null,
     });
     expect(indexed(last().query, 'expand')).toEqual([
       'payment_intent.latest_charge.balance_transaction',
+      'setup_intent',
     ]);
   });
 

@@ -1,3 +1,4 @@
+import type { RecoverySettings } from '../src/membership-mail.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Queue, QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -66,6 +67,14 @@ const PLATFORM: CheckoutPlatform = {
   newCreatorPeriodDays: 90,
 };
 
+/** Payment recovery as configured by default (F-66); the link key is a test value. */
+const RECOVERY: RecoverySettings = {
+  graceDays: 7,
+  reminderDays: 2,
+  linkKey: Buffer.alloc(32, 7),
+  domain: 'aera.localhost',
+};
+
 let testDb: TestDatabase;
 let client: PrismaClient;
 let db: Database;
@@ -106,6 +115,7 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
       },
     },
     platform: PLATFORM,
+    recovery: RECOVERY,
     logger,
     now,
     ...overrides,
@@ -891,6 +901,7 @@ describe('queue', () => {
       db,
       provider,
       platform: PLATFORM,
+      recovery: RECOVERY,
       logger,
       now,
       prefix,

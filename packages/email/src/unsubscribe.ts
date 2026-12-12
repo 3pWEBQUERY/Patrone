@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { compactUuid as compact, expandUuid as expand, UUID } from './ids.js';
 
 /**
  * The link in every e-mail of a creator that ends those e-mails (I-8, RFC
@@ -15,19 +16,6 @@ export interface UnsubscribeTarget {
   readonly userId: string;
   readonly creatorId: string;
   readonly kind: NotificationKind;
-}
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-const compact = (uuid: string) =>
-  Buffer.from(uuid.replaceAll('-', ''), 'hex').toString('base64url');
-
-function expand(value: string): string | null {
-  if (!/^[A-Za-z0-9_-]{22}$/.test(value)) return null;
-  const hex = Buffer.from(value, 'base64url').toString('hex');
-  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-  // Only the one spelling counts: the signature covers the canonical form.
-  return UUID.test(uuid) && compact(uuid) === value ? uuid : null;
 }
 
 function mac(key: Buffer, target: UnsubscribeTarget): Buffer {

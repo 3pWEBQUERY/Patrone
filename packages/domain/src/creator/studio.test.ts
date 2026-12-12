@@ -71,11 +71,13 @@ describe('the members (ST-4)', () => {
     expect(parseMemberSegment('all')).toEqual({ kind: 'all' });
     expect(parseMemberSegment('new')).toEqual({ kind: 'new' });
     expect(parseMemberSegment('ended')).toEqual({ kind: 'ended' });
+    expect(parseMemberSegment('past_due')).toEqual({ kind: 'past_due' });
+    expect(memberSegmentKey({ kind: 'past_due' })).toBe('past_due');
     const id = '0192c3a4-5b6c-7d8e-9f01-23456789abcd';
     expect(parseMemberSegment(`tier:${id.toUpperCase()}`)).toEqual({ kind: 'tier', tierId: id });
     expect(memberSegmentKey({ kind: 'tier', tierId: id })).toBe(`tier:${id}`);
     expect(memberSegmentKey({ kind: 'new' })).toBe('new');
-    for (const wrong of ['', 'past_due', 'tier:', 'tier:abc', `tier:${id}x`, 'ALL']) {
+    for (const wrong of ['', 'pastdue', 'PAST_DUE', 'tier:', 'tier:abc', `tier:${id}x`, 'ALL']) {
       expect(parseMemberSegment(wrong)).toBeNull();
     }
   });

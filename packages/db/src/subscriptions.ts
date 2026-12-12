@@ -1,6 +1,7 @@
 import {
   isEndedSubscription,
   membershipAccessUntil,
+  recoveryAccessUntil,
   RETENTION_DISCOUNT_DEFAULT,
   retentionDiscountProblem,
   type CancelReason,
@@ -161,7 +162,7 @@ export class MembershipError extends Error {
 }
 
 /** Turns the database's refusal of a seat into `no_seat`; other errors as they are. */
-function seatRefusal(error: unknown): unknown {
+export function seatRefusal(error: unknown): unknown {
   const translated = translateDbError(error);
   if (translated instanceof DbRuleViolation && translated.rule === 'seatTaken') {
     return new MembershipError('no_seat', 'The tier has no free seat');
@@ -380,7 +381,11 @@ async function lockedMembership(tx: TenantModels, subscriptionId: string): Promi
  * Takes the row lock of a membership for the rest of the transaction; a
  * second delivery of the same event waits here until the first commits.
  */
-async function lock(tx: TenantModels, subscriptionId: string, at: Date): Promise<MembershipRow> {
+export async function lock(
+  tx: TenantModels,
+  subscriptionId: string,
+  at: Date,
+): Promise<MembershipRow> {
   const { count } = await tx.subscription.updateMany({
     where: { id: subscriptionId },
     data: { updatedAt: at },
@@ -459,7 +464,7 @@ async function tierOfPrice(
 }
 
 /** Writes the provider's state (and a payment's facts) and moves the entitlement after it. */
-async function applyState(
+export async function applyState(
   tx: TenantModels,
   row: MembershipRow,
   state: MembershipState,
@@ -578,17 +583,23 @@ async function endAt(tx: TenantModels, held: HeldEntitlement, end: Date, at: Dat
 /**
  * Moves the member's entitlement after the membership (section 20): to the
  * current tier from `tier_since` to `membershipAccessUntil`, an earlier
- * tier's ending at `tier_since`. Nothing before the first payment.
+ * tier's ending at `tier_since`. Nothing before the first payment. An open
+ * payment recovery keeps access to its deadline (section 21).
  */
-async function followAccess(tx: TenantModels, row: MembershipRow, at: Date): Promise<void> {
+export async function followAccess(tx: TenantModels, row: MembershipRow, at: Date): Promise<void> {
   const { userId, tierSince } = row;
   if (userId === null || row.startedAt === null || tierSince === null) return;
+  const recovery = await tx.paymentRecovery.findFirst({
+    where: { subscriptionId: row.id, status: 'open' },
+    select: { deadline: true, continuesPaidTime: true },
+  });
   const until = membershipAccessUntil({
     status: row.status,
     cancelAtPeriodEnd: row.cancelAt !== null,
     currentPeriodEnd: row.periodEnd,
     paidThrough: row.paidThrough,
     endedAt: row.endedAt,
+    recoveryUntil: recovery === null ? null : recoveryAccessUntil(recovery),
   });
   const held: HeldEntitlement[] = await tx.entitlement.findMany({
     where: { sourceType: 'subscription', sourceId: row.id, revokedAt: null },
@@ -787,6 +798,15 @@ export async function payMembershipInvoice(
           paidAt: invoice.paidAt,
         },
         select: PAYMENT,
+      });
+      // A renewal that failed first and is paid now: the recovery succeeded.
+      await tx.paymentRecovery.updateMany({
+        where: {
+          providerInvoiceId: invoice.providerInvoiceId,
+          subscriptionId: row.id,
+          status: 'open',
+        },
+        data: { status: 'recovered', closedAt: invoice.paidAt, updatedAt: state.at },
       });
       const membership = await applyState(
         tx,

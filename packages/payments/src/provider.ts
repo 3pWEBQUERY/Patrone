@@ -175,6 +175,19 @@ export interface ProviderCheckout {
    * booked, which a later read finds.
    */
   readonly payment: CheckoutPayment | null;
+  /** The payment recovery a checkout for a new payment method belongs to (section 21). */
+  readonly recoveryId: string | null;
+  /** What a checkout for a new payment method set up; null for a checkout that charges. */
+  readonly setup: CheckoutSetup | null;
+}
+
+/** The payment method a checkout in setup mode saved for later payments. */
+export interface CheckoutSetup {
+  /** The payment method can be charged; until then it is on its way or was refused. */
+  readonly succeeded: boolean;
+  readonly paymentMethodId: string | null;
+  /** The standing permission the method keeps (TWINT); null for a card. */
+  readonly mandateId: string | null;
 }
 
 // ── Memberships (section 20) ──────────────────────────────────────────
@@ -230,6 +243,25 @@ export interface NewMembershipCheckout {
 }
 
 /** A membership paid with a payment method the fan has given before (criterion 3). */
+/**
+ * A checkout in which a fan gives a new payment method for a membership
+ * whose payment failed (section 21). It charges nothing; the open invoice is
+ * paid with the method afterwards.
+ */
+export interface NewRecoveryCheckout {
+  readonly recoveryId: string;
+  readonly creatorId: string;
+  readonly customerId: string;
+  /** The membership's currency: it decides which payment methods are offered. */
+  readonly currency: string;
+  readonly locale: 'de-CH' | 'en';
+  readonly returnUrl: string;
+  readonly expiresAt: Date;
+  /** A fan with an active TWINT mandate cannot give a second one (F-64). */
+  readonly excludeTwint: boolean;
+  readonly idempotencyKey: string;
+}
+
 export interface NewSubscription {
   readonly subscriptionId: string;
   readonly creatorId: string;
@@ -338,6 +370,50 @@ export interface ProviderInvoice {
   readonly clientSecret: string | null;
   /** Set once paid and booked; null while not, which a later read finds. */
   readonly payment: InvoicePayment | null;
+  /**
+   * Attempts the provider made by its retry schedule; a payment the fan
+   * starts does not count after the first.
+   */
+  readonly attemptCount: number;
+  /** When the provider tries again by itself; null when it does not. */
+  readonly nextAttemptAt: Date | null;
+  /** The latest attempt of an invoice that is not paid; null for a paid or void one. */
+  readonly attempt: InvoiceAttempt | null;
+}
+
+/**
+ * Where the latest payment of an unpaid invoice stands: refused, waiting
+ * for the fan (3-D Secure, the TWINT app), on its way, or not tried yet.
+ */
+export type InvoiceAttemptState = 'failed' | 'requires_action' | 'processing' | 'pending';
+
+export interface InvoiceAttempt {
+  readonly state: InvoiceAttemptState;
+  /** The provider's reason for a refusal, e.g. `insufficient_funds`. */
+  readonly failureCode: string | null;
+}
+
+export interface InvoicePayInput {
+  /** The provider's invoice. */
+  readonly id: string;
+  /** Pays with this method; null pays with the subscription's. */
+  readonly paymentMethodId: string | null;
+  /** The mandate the method keeps (TWINT), if it keeps one. */
+  readonly mandateId: string | null;
+  /** The fan is on the page and can confirm (3-D Secure); false for a payment without them. */
+  readonly onSession: boolean;
+  readonly idempotencyKey: string;
+}
+
+/** How paying an invoice ended. */
+export type InvoicePayOutcome = 'paid' | 'requires_action' | 'processing' | 'declined';
+
+export interface InvoicePayResult {
+  readonly outcome: InvoicePayOutcome;
+  /** The invoice after the attempt; for `requires_action` its client secret lets the fan confirm. */
+  readonly invoice: ProviderInvoice;
+  /** The provider's reason for a refusal, e.g. `card_declined`. */
+  readonly declineCode: string | null;
 }
 
 /** A standing permission to charge a payment method again (TWINT). */
@@ -449,6 +525,14 @@ export interface PaymentProvider {
     input: SubscriptionAction & { readonly paymentMethodId: string },
   ): Promise<ProviderSubscription>;
   retrieveInvoice(invoiceId: string): Promise<ProviderInvoice>;
+  /** A checkout for a new payment method, for a membership whose payment failed (section 21). */
+  createRecoveryCheckout(input: NewRecoveryCheckout): Promise<ProviderCheckout>;
+  /**
+   * Pays an open invoice now. A refusal is an outcome, not an error; an
+   * invoice that is paid already comes back as paid, one that is void or
+   * uncollectible is refused (`rejected`, code `invoice_not_open`).
+   */
+  payInvoice(input: InvoicePayInput): Promise<InvoicePayResult>;
   /**
    * Voids an open invoice; a void one comes back as it is, a paid one is
    * refused (`rejected`). Voiding the first invoice of an incomplete

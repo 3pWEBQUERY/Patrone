@@ -1,3 +1,4 @@
+import type { RecoverySettings } from '../src/membership-mail.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Queue, QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -10,9 +11,11 @@ import {
   createPrismaClient,
   databaseFromClient,
   findMembership,
+  findRecovery,
   loadJournal,
   membershipPayments,
   openMembership,
+  openRecoveryOf,
   reserveChange,
   reservePending,
   saveProviderPrice,
@@ -22,6 +25,8 @@ import {
   type MembershipRow,
   type OrderBuyer,
   type PrismaClient,
+  type ProviderEventRow,
+  type RecoveryRef,
 } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { addMonths, formatMoney, money } from '@aera/domain';
@@ -29,12 +34,16 @@ import {
   EMAIL_QUEUE,
   membershipNoticeMail,
   PAYMENTS_QUEUE,
+  paymentRecoveryMail,
+  verifyRecoveryLink,
   type EmailJob,
   type PaymentsJob,
 } from '@aera/email';
 import {
   decodeMembershipChanged,
+  payWithNewMethod,
   ProviderError,
+  recoveryCheckoutKey,
   type MembershipChanged,
   type ProviderSubscription,
 } from '@aera/payments';
@@ -42,7 +51,9 @@ import { createMemoryProvider, type MemoryProvider } from '@aera/payments/testin
 import { yearInZurich, type CheckoutPlatform } from '../src/checkout.js';
 import type { QueuedJob } from '../src/data-export.js';
 import {
+  failedInvoiceOf,
   InvoiceNotBookedYet,
+  isFailedRenewal,
   isMembershipEvent,
   joinedMailJobId,
   membershipJournal,
@@ -50,7 +61,17 @@ import {
   membershipsUrl,
   seenChange,
 } from '../src/memberships.js';
+import { creatorPageUrl, recoveryMailJobId } from '../src/membership-mail.js';
 import { processEvent, startPaymentsWorker, type PaymentsDeps } from '../src/payments.js';
+import {
+  endExpiredRecovery,
+  FAIL_MAIL_LATE_MS,
+  payRecovery,
+  RECOVERY_PAY_DELAY_MS,
+  recoveryCheckoutEvent,
+  recoveryPayJobId,
+  sweepRecoveries,
+} from '../src/recoveries.js';
 
 /**
  * Memberships (section 20) against a database, a provider in memory and,
@@ -68,6 +89,14 @@ const PLATFORM: CheckoutPlatform = {
   fees: { standardBps: 500, tipsBps: 300 },
   newCreatorTransferDelayDays: 7,
   newCreatorPeriodDays: 90,
+};
+
+/** Payment recovery as configured by default (F-66); the link key is a test value. */
+const RECOVERY: RecoverySettings = {
+  graceDays: 7,
+  reminderDays: 2,
+  linkKey: Buffer.alloc(32, 7),
+  domain: 'aera.localhost',
 };
 
 let testDb: TestDatabase;
@@ -110,6 +139,7 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
       },
     },
     platform: PLATFORM,
+    recovery: RECOVERY,
     logger,
     now,
     ...overrides,
@@ -849,10 +879,11 @@ describe('a running membership', () => {
     const failed = provider.renew(subscription.id);
     expect(await deliver('v1.invoice.payment_failed', failed.invoice.id)).toEqual({
       outcome: 'processed',
-      note: 'Payment failed; payment recovery follows with section 21',
+      note: 'Payment failed; payment recovery opened',
     });
     expect((await rowOf(s, membership.id)).status).toBe('past_due');
     expect(await membershipPayments(s.tenant, membership.id)).toHaveLength(2);
+    expect(mails.map((job) => job.data.kind)).toEqual(['membership_notice', 'payment_recovery']);
     expect(announced).toHaveLength(3);
   });
 
@@ -1037,6 +1068,766 @@ describe('a running membership', () => {
       endedAt: subscription.periodEnd,
     });
     expect(announced).toHaveLength(3);
+  });
+});
+
+describe('payment recovery (section 21)', () => {
+  /** A member whose renewal at the end of the paid month is refused; the worker hears of it. */
+  async function failRenewal(s: Club) {
+    const joined = await member(s);
+    clock = renewalOf(joined.subscription);
+    provider.declineNextPayment();
+    const failed = provider.renew(joined.subscription.id, { at: clock });
+    const handled = await deliver('v1.invoice.payment_failed', failed.invoice.id);
+    return { ...joined, failed, handled };
+  }
+
+  function renewalOf(subscription: ProviderSubscription): Date {
+    if (subscription.periodEnd === null) throw new Error('no period');
+    return subscription.periodEnd;
+  }
+
+  /** The one access check, at a given moment. */
+  const canSeeAt = (s: Club, postId: string, at: Date) =>
+    createPlatformAccess({ db, now: () => at })
+      .canAccess(
+        { kind: 'user', userId: s.fan.id },
+        { creatorId: s.creatorId, type: 'post', id: postId },
+      )
+      .then((result) => result.allowed);
+
+  async function openOf(s: Club, subscriptionId: string) {
+    const recovery = await openRecoveryOf(s.tenant, subscriptionId);
+    if (recovery === null) throw new Error('no open recovery');
+    return recovery;
+  }
+
+  const mailsOf = (recoveryId: string) =>
+    mails.filter((job) => job.data.kind === 'payment_recovery' && job.id.endsWith(recoveryId));
+
+  it('opens with the failure, keeps access to the deadline and sends the link once', async () => {
+    const s = await club();
+    const { membership, failed, handled } = await failRenewal(s);
+    expect(handled).toEqual({
+      outcome: 'processed',
+      note: 'Payment failed; payment recovery opened',
+    });
+    const recovery = await openOf(s, membership.id);
+    expect(recovery).toMatchObject({
+      providerInvoiceId: failed.invoice.id,
+      amount: 500,
+      currency: 'CHF',
+      attemptCount: 1,
+      failureCode: 'card_declined',
+      continuesPaidTime: true,
+      firstFailedAt: clock,
+      deadline: new Date(clock.getTime() + 7 * DAY),
+      failMailedAt: clock,
+    });
+    expect((await rowOf(s, membership.id)).status).toBe('past_due');
+    // Access runs to the deadline, not further.
+    expect(await canSeeAt(s, s.membersPost.id, new Date(recovery.deadline.getTime() - HOUR))).toBe(
+      true,
+    );
+    expect(
+      await canSeeAt(s, s.membersPost.id, new Date(recovery.deadline.getTime() + 60_000)),
+    ).toBe(false);
+    const [mail] = mailsOf(recovery.id);
+    expect(mail?.id).toBe(recoveryMailJobId(recovery.id, 'failed'));
+    const data = paymentRecoveryMail.parse(mail?.data);
+    expect(data).toMatchObject({
+      to: s.fan.email,
+      locale: 'de-CH',
+      event: 'failed',
+      pageName: 'Mara Nord',
+      tierName: 'Basis',
+      amount: formatMoney(money(500, 'CHF'), 'de-CH'),
+      deadline: recovery.deadline.toISOString(),
+      daysLeft: 7,
+      keepsAccess: true,
+      timeZone: 'Europe/Zurich',
+    });
+    const url = new URL(data.url);
+    expect(url.origin + url.pathname).toBe('http://aera.localhost:3000/zahlung');
+    expect(verifyRecoveryLink(RECOVERY.linkKey, url.hash.replace('#token=', ''))).toEqual({
+      recoveryId: recovery.id,
+      creatorId: s.creatorId,
+    });
+
+    // The provider's next attempt fails too: the facts move on; deadline and e-mail stay.
+    clock = new Date(clock.getTime() + 3 * DAY);
+    provider.retryInvoice(failed.invoice.id, { fails: true, failureCode: 'insufficient_funds' });
+    expect(await deliver('v1.invoice.payment_failed', failed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Payment failed again; payment recovery updated',
+    });
+    expect(await openOf(s, membership.id)).toMatchObject({
+      id: recovery.id,
+      attemptCount: 2,
+      failureCode: 'insufficient_funds',
+      lastFailedAt: clock,
+      deadline: recovery.deadline,
+    });
+    expect(mailsOf(recovery.id)).toHaveLength(1);
+  });
+
+  it('opens from the subscription’s event too, which may come first', async () => {
+    const s = await club();
+    const joined = await member(s);
+    clock = renewalOf(joined.subscription);
+    provider.declineNextPayment();
+    const failed = provider.renew(joined.subscription.id, { at: clock });
+    expect(await deliver('v1.customer.subscription.updated', joined.subscription.id)).toEqual({
+      outcome: 'processed',
+      note: 'Payment failed; payment recovery opened',
+    });
+    const recovery = await openOf(s, joined.membership.id);
+    expect(recovery.providerInvoiceId).toBe(failed.invoice.id);
+    expect(await deliver('v1.invoice.payment_failed', failed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Payment failed again; payment recovery updated',
+    });
+    expect(await openOf(s, joined.membership.id)).toMatchObject({
+      id: recovery.id,
+      attemptCount: 1,
+      deadline: recovery.deadline,
+    });
+    expect(mailsOf(recovery.id)).toHaveLength(1);
+    // A further event about the subscription changes nothing.
+    expect(await deliver('v1.customer.subscription.updated', joined.subscription.id)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+  });
+
+  it('is recovered when a later attempt pays, and access runs on', async () => {
+    const s = await club();
+    const { membership, failed } = await failRenewal(s);
+    const recovery = await openOf(s, membership.id);
+    clock = new Date(clock.getTime() + 3 * DAY);
+    const retried = provider.retryInvoice(failed.invoice.id, { at: clock });
+    expect(await deliver('v1.invoice.paid', failed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(await openRecoveryOf(s.tenant, membership.id)).toBeNull();
+    expect(await findRecovery(s.tenant, recovery.id)).toMatchObject({
+      status: 'recovered',
+      lossReason: null,
+    });
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'active',
+      paidThrough: retried.subscription.periodEnd,
+    });
+    expect(await canSeeAt(s, s.membersPost.id, new Date(clock.getTime() + 20 * DAY))).toBe(true);
+  });
+
+  it('takes the new payment method from its checkout and pays with it if the page did not', async () => {
+    const s = await club();
+    const { membership, subscription, customerId } = await failRenewal(s);
+    const recovery = await openOf(s, membership.id);
+    const checkout = await provider.createRecoveryCheckout({
+      recoveryId: recovery.id,
+      creatorId: s.creatorId,
+      customerId,
+      currency: 'CHF',
+      locale: 'de-CH',
+      returnUrl: 'http://aera.localhost:3000/zahlung',
+      expiresAt: new Date(clock.getTime() + HOUR),
+      excludeTwint: false,
+      idempotencyKey: `recovery/${recovery.id}/checkout`,
+    });
+    clock = new Date(clock.getTime() + HOUR);
+    const done = provider.completeRecoveryCheckout(checkout.id, { kind: 'set_up' });
+    const queued: QueuedJob<PaymentsJob>[] = [];
+    const withJobs = deps({
+      jobs: {
+        async queue(jobs) {
+          queued.push(...jobs);
+        },
+      },
+    });
+    const eventId = await record('v1.checkout.session.completed', checkout.id);
+    expect(await processEvent(withJobs, eventId)).toBe('processed');
+    expect(subscriptionOf(subscription.id).paymentMethodId).toBe(done.setup?.paymentMethodId);
+    expect(queued).toEqual([
+      {
+        id: recoveryPayJobId(checkout.id),
+        data: {
+          kind: 'recovery_pay',
+          creatorId: s.creatorId,
+          recoveryId: recovery.id,
+          checkoutId: checkout.id,
+          since: clock.toISOString(),
+        },
+        delay: RECOVERY_PAY_DELAY_MS,
+      },
+    ]);
+    const job = queued[0]?.data;
+    if (job?.kind !== 'recovery_pay') throw new Error('no payment job');
+
+    clock = new Date(clock.getTime() + RECOVERY_PAY_DELAY_MS);
+    expect(await payRecovery(withJobs, job)).toBe('paid');
+    expect(await findRecovery(s.tenant, recovery.id)).toMatchObject({ status: 'recovered' });
+    expect((await rowOf(s, membership.id)).status).toBe('active');
+    const pays = provider.calls.filter((call) => call.method === 'payInvoice');
+    expect(pays.map((call) => (call.input as { idempotencyKey: string }).idempotencyKey)).toEqual([
+      `${recoveryCheckoutKey(recovery.id, checkout.id)}/pay/off`,
+    ]);
+    // Nothing left to pay a second time.
+    expect(await payRecovery(withJobs, job)).toBe('closed');
+  });
+
+  it('leaves it to the page when a payment with the new method failed since', async () => {
+    const s = await club();
+    const { membership, subscription, customerId, failed } = await failRenewal(s);
+    const recovery = await openOf(s, membership.id);
+    const checkout = await provider.createRecoveryCheckout({
+      recoveryId: recovery.id,
+      creatorId: s.creatorId,
+      customerId,
+      currency: 'CHF',
+      locale: 'de-CH',
+      returnUrl: 'http://aera.localhost:3000/zahlung',
+      expiresAt: new Date(clock.getTime() + HOUR),
+      excludeTwint: false,
+      idempotencyKey: `recovery/${recovery.id}/checkout`,
+    });
+    clock = new Date(clock.getTime() + HOUR);
+    const done = provider.completeRecoveryCheckout(checkout.id, {
+      kind: 'set_up',
+      behaviour: 'declines',
+    });
+    const since = clock.toISOString();
+    // The page pays with the fan present and the new card is refused as well.
+    const paid = await payWithNewMethod(provider, {
+      providerSubscriptionId: subscription.id,
+      providerInvoiceId: failed.invoice.id,
+      paymentMethodId: done.setup?.paymentMethodId ?? '',
+      mandateId: null,
+      onSession: true,
+      key: recoveryCheckoutKey(recovery.id, checkout.id),
+    });
+    expect(paid.outcome).toBe('declined');
+    expect((await deliver('v1.invoice.payment_failed', failed.invoice.id)).note).toBe(
+      'Payment failed again; payment recovery updated',
+    );
+    expect(
+      await payRecovery(deps(), {
+        kind: 'recovery_pay',
+        creatorId: s.creatorId,
+        recoveryId: recovery.id,
+        checkoutId: checkout.id,
+        since,
+      }),
+    ).toBe('tried');
+    expect(provider.calls.filter((call) => call.method === 'payInvoice')).toHaveLength(1);
+  });
+
+  it('reminds before the deadline and ends the membership at it, with the e-mail about the end', async () => {
+    const s = await club();
+    const { membership, subscription, failed } = await failRenewal(s);
+    const recovery = await openOf(s, membership.id);
+
+    clock = new Date(recovery.deadline.getTime() - 2 * DAY - HOUR);
+    await sweepRecoveries(deps());
+    expect(mailsOf(recovery.id).map((job) => job.id)).toEqual([
+      recoveryMailJobId(recovery.id, 'failed'),
+    ]);
+    clock = new Date(recovery.deadline.getTime() - 2 * DAY + HOUR);
+    await sweepRecoveries(deps());
+    await sweepRecoveries(deps());
+    const sent = mailsOf(recovery.id);
+    expect(sent.map((job) => job.id)).toEqual([
+      recoveryMailJobId(recovery.id, 'failed'),
+      recoveryMailJobId(recovery.id, 'reminder'),
+    ]);
+    expect(paymentRecoveryMail.parse(sent[1]?.data)).toMatchObject({
+      event: 'reminder',
+      daysLeft: 2,
+    });
+
+    clock = recovery.deadline;
+    await sweepRecoveries(deps());
+    expect(provider.invoices.get(failed.invoice.id)?.status).toBe('void');
+    expect(subscriptionOf(subscription.id).status).toBe('canceled');
+    expect(await findRecovery(s.tenant, recovery.id)).toMatchObject({
+      status: 'lost',
+      lossReason: 'deadline',
+      closedAt: clock,
+      endMailedAt: clock,
+    });
+    expect((await rowOf(s, membership.id)).status).toBe('canceled');
+    expect(await canSeeAt(s, s.membersPost.id, clock)).toBe(false);
+    const ended = mailsOf(recovery.id).at(-1);
+    expect(ended?.id).toBe(recoveryMailJobId(recovery.id, 'ended'));
+    const slug = (await client.creator.findUniqueOrThrow({ where: { id: s.creatorId } })).slug;
+    expect(paymentRecoveryMail.parse(ended?.data)).toMatchObject({
+      event: 'ended',
+      url: `http://${slug}.aera.localhost:3000/`,
+    });
+    // The keys keep a repeat from doing anything twice.
+    const voids = provider.calls.filter((call) => call.method === 'voidInvoice');
+    expect(voids.map((call) => (call.input as { idempotencyKey: string }).idempotencyKey)).toEqual([
+      `recovery/${recovery.id}/void`,
+    ]);
+    await sweepRecoveries(deps());
+    expect(mailsOf(recovery.id)).toHaveLength(3);
+  });
+
+  it('is lost when the provider gives the invoice up first, with the e-mail about the end', async () => {
+    const s = await club();
+    const { membership, failed } = await failRenewal(s);
+    const recovery = await openOf(s, membership.id);
+    clock = new Date(clock.getTime() + 2 * DAY);
+    await provider.voidInvoice({ id: failed.invoice.id, idempotencyKey: 'provider-gives-up' });
+    expect(await deliver('v1.invoice.voided', failed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Payment recovery lost',
+    });
+    expect(await findRecovery(s.tenant, recovery.id)).toMatchObject({
+      status: 'lost',
+      lossReason: 'provider',
+    });
+    // Nothing paid beyond the month before: access ended with it.
+    expect(await canSeeAt(s, s.membersPost.id, clock)).toBe(false);
+    expect(mailsOf(recovery.id).map((job) => job.id)).toEqual([
+      recoveryMailJobId(recovery.id, 'failed'),
+      recoveryMailJobId(recovery.id, 'ended'),
+    ]);
+  });
+
+  it('sends a first e-mail its event left unsent', async () => {
+    const s = await club();
+    const joined = await member(s);
+    clock = renewalOf(joined.subscription);
+    provider.declineNextPayment();
+    const failed = provider.renew(joined.subscription.id, { at: clock });
+    const eventId = await record('v1.invoice.payment_failed', failed.invoice.id);
+    const queueDown = deps({
+      emails: {
+        async queue() {
+          throw new Error('e-mail queue down');
+        },
+      },
+    });
+    await expect(processEvent(queueDown, eventId)).rejects.toThrow('e-mail queue down');
+    const recovery = await openOf(s, joined.membership.id);
+    expect(recovery.failMailedAt).toBeNull();
+
+    clock = new Date(recovery.createdAt.getTime() + FAIL_MAIL_LATE_MS - 1);
+    await sweepRecoveries(deps());
+    expect(mailsOf(recovery.id)).toEqual([]);
+    clock = new Date(recovery.createdAt.getTime() + FAIL_MAIL_LATE_MS);
+    await sweepRecoveries(deps());
+    expect(mailsOf(recovery.id).map((job) => job.id)).toEqual([
+      recoveryMailJobId(recovery.id, 'failed'),
+    ]);
+    expect((await findRecovery(s.tenant, recovery.id))?.failMailedAt).toEqual(clock);
+  });
+
+  // ── What goes otherwise ──────────────────────────────────────────────
+
+  /** Deps whose payments queue keeps what it is given. */
+  function withQueue(queued: QueuedJob<PaymentsJob>[], overrides: Partial<PaymentsDeps> = {}) {
+    return deps({
+      jobs: {
+        async queue(jobs) {
+          queued.push(...jobs);
+        },
+      },
+      ...overrides,
+    });
+  }
+
+  async function deliverWith(d: PaymentsDeps, type: string, objectId: string) {
+    const id = await record(type, objectId);
+    const outcome = await processEvent(d, id);
+    const row = await client.stripeEvent.findUniqueOrThrow({ where: { id } });
+    return { outcome, note: row.note };
+  }
+
+  function recoveryCheckout(s: Club, recoveryId: string, customerId: string) {
+    return provider.createRecoveryCheckout({
+      recoveryId,
+      creatorId: s.creatorId,
+      customerId,
+      currency: 'CHF',
+      locale: 'de-CH',
+      returnUrl: 'http://aera.localhost:3000/zahlung',
+      expiresAt: new Date(clock.getTime() + HOUR),
+      excludeTwint: false,
+      idempotencyKey: `recovery/${recoveryId}/checkout/${unique()}`,
+    });
+  }
+
+  const payJob = (s: Club, recoveryId: string, checkoutId: string, since: Date) =>
+    ({
+      kind: 'recovery_pay',
+      creatorId: s.creatorId,
+      recoveryId,
+      checkoutId,
+      since: since.toISOString(),
+    }) as const;
+
+  const callsOf = (method: string) => provider.calls.filter((call) => call.method === method);
+
+  /** The sweep over the given recoveries only: the database holds those of other tests too. */
+  function sweepOf(lists: {
+    readonly expired?: readonly RecoveryRef[];
+    readonly ended?: readonly RecoveryRef[];
+  }) {
+    return sweepRecoveries(
+      deps({
+        db: {
+          ...db,
+          recoveries: {
+            ...db.recoveries,
+            unmailedFailures: async () => [],
+            dueReminders: async () => [],
+            expired: async () => [...(lists.expired ?? [])],
+            unmailedEnds: async () => [...(lists.ended ?? [])],
+          },
+        },
+      }),
+    );
+  }
+
+  it('takes no checkout that is open, expired, set nothing up or names no recovery of Aera', async () => {
+    const s = await club();
+    const { membership, customerId, failed } = await failRenewal(s);
+    const recovery = await openOf(s, membership.id);
+    const checkout = await recoveryCheckout(s, recovery.id, customerId);
+    const queued: QueuedJob<PaymentsJob>[] = [];
+    const d = withQueue(queued);
+    expect(await deliverWith(d, 'v1.checkout.session.completed', checkout.id)).toEqual({
+      outcome: 'ignored',
+      note: 'The checkout is still open',
+    });
+    const event: ProviderEventRow = {
+      id: `evt_${unique()}`,
+      type: 'v1.checkout.session.completed',
+      livemode: false,
+      accountId: null,
+      relatedObjectId: checkout.id,
+      relatedObjectType: 'checkout.session',
+      occurredAt: clock,
+      receivedAt: clock,
+      status: 'received',
+      attempts: 0,
+      note: null,
+    };
+    const complete = { ...checkout, status: 'complete' as const };
+    expect(await recoveryCheckoutEvent(d, event, { ...complete, recoveryId: null })).toEqual({
+      outcome: 'ignored',
+      note: 'The checkout belongs to no payment recovery',
+    });
+    for (const odd of [{ recoveryId: randomUUID() }, { creatorId: randomUUID() }]) {
+      expect(await recoveryCheckoutEvent(d, event, { ...complete, ...odd })).toEqual({
+        outcome: 'ignored',
+        note: 'The checkout names a payment recovery Aera does not have',
+      });
+    }
+    expect(await recoveryCheckoutEvent(d, event, complete)).toEqual({
+      outcome: 'ignored',
+      note: 'The checkout set up no payment method',
+    });
+    expect(logged()).toContain('checkout for a new payment method set none up');
+    provider.completeRecoveryCheckout(checkout.id, { kind: 'expired' });
+    expect(await deliverWith(d, 'v1.checkout.session.completed', checkout.id)).toEqual({
+      outcome: 'processed',
+      note: 'Checkout for a new payment method expired',
+    });
+
+    // Recovered meanwhile: a later checkout moves nothing.
+    const later = await recoveryCheckout(s, recovery.id, customerId);
+    provider.retryInvoice(failed.invoice.id, { at: clock });
+    await deliver('v1.invoice.paid', failed.invoice.id);
+    provider.completeRecoveryCheckout(later.id, { kind: 'set_up' });
+    expect(await deliverWith(d, 'v1.checkout.session.completed', later.id)).toEqual({
+      outcome: 'processed',
+      note: 'The payment recovery is closed',
+    });
+    expect(queued).toEqual([]);
+    expect(setPaymentMethodCalls()).toEqual([]);
+  });
+
+  it('pays without the fan only what nothing else paid, tried or keeps waiting for', async () => {
+    const s = await club();
+    const { membership, customerId, failed } = await failRenewal(s);
+    const recovery = await openOf(s, membership.id);
+    const since = new Date(clock.getTime() + HOUR);
+    clock = since;
+
+    // A checkout that set nothing up, or that belongs to another recovery, gives no method.
+    const open = await recoveryCheckout(s, recovery.id, customerId);
+    expect(await payRecovery(deps(), payJob(s, recovery.id, open.id, since))).toBe('no_method');
+    expect(logged()).toContain('checkout of a recovery payment has no payment method for it');
+
+    // The fan confirms with their bank on the page: the worker leaves it waiting.
+    const checkout = await recoveryCheckout(s, recovery.id, customerId);
+    const done = provider.completeRecoveryCheckout(checkout.id, {
+      kind: 'set_up',
+      behaviour: 'needs_action',
+    });
+    const methodId = done.setup?.paymentMethodId ?? '';
+    const onPage = await payWithNewMethod(provider, {
+      providerSubscriptionId: failed.subscription.id,
+      providerInvoiceId: failed.invoice.id,
+      paymentMethodId: methodId,
+      mandateId: null,
+      onSession: true,
+      key: recoveryCheckoutKey(recovery.id, checkout.id),
+    });
+    expect(onPage.outcome).toBe('requires_action');
+    const job = payJob(s, recovery.id, checkout.id, since);
+    expect(await payRecovery(deps(), job)).toBe('tried');
+    expect(callsOf('payInvoice')).toHaveLength(1);
+
+    // The confirmation fails; paid without the fan, the method is refused too.
+    provider.confirmInvoicePayment(failed.invoice.id, false);
+    clock = new Date(clock.getTime() + RECOVERY_PAY_DELAY_MS);
+    expect(await payRecovery(deps(), job)).toBe('declined');
+    expect(await openOf(s, membership.id)).toMatchObject({
+      id: recovery.id,
+      lastFailedAt: clock,
+      failureCode: 'authentication_required',
+    });
+    // That failure is a try since the checkout: the job does nothing more.
+    expect(await payRecovery(deps(), job)).toBe('tried');
+
+    // A refusal of the request itself is left to the page and the provider's retry.
+    const second = await recoveryCheckout(s, recovery.id, customerId);
+    provider.completeRecoveryCheckout(second.id, { kind: 'set_up' });
+    clock = new Date(clock.getTime() + HOUR);
+    const secondJob = payJob(s, recovery.id, second.id, clock);
+    clock = new Date(clock.getTime() + RECOVERY_PAY_DELAY_MS);
+    provider.failNext(
+      'payInvoice',
+      new ProviderError('rejected', 'The payment method cannot be used', {
+        code: 'payment_method_unactivated',
+      }),
+    );
+    expect(await payRecovery(deps(), secondJob)).toBe('tried');
+    expect(logged()).toContain('recovery invoice could not be paid');
+    provider.failNext('payInvoice', new ProviderError('unavailable', 'Stripe is down'));
+    await expect(payRecovery(deps(), secondJob)).rejects.toThrow('Stripe is down');
+    expect((await openOf(s, membership.id)).status).toBe('open');
+
+    // The provider's own retry paid it before the job came: booked, nothing paid twice.
+    provider.setMethodBehaviour(
+      subscriptionOf(failed.subscription.id).paymentMethodId ?? '',
+      'pays',
+    );
+    provider.retryInvoice(failed.invoice.id, { at: clock });
+    const pays = callsOf('payInvoice').length;
+    expect(await payRecovery(deps(), secondJob)).toBe('paid');
+    expect(callsOf('payInvoice')).toHaveLength(pays);
+    expect(await findRecovery(s.tenant, recovery.id)).toMatchObject({ status: 'recovered' });
+    expect((await rowOf(s, membership.id)).status).toBe('active');
+  });
+
+  it('books what the page paid when only the subscription’s event comes', async () => {
+    const s = await club();
+    const { membership, customerId, failed } = await failRenewal(s);
+    const recovery = await openOf(s, membership.id);
+    const checkout = await recoveryCheckout(s, recovery.id, customerId);
+    const done = provider.completeRecoveryCheckout(checkout.id, { kind: 'set_up' });
+    await payWithNewMethod(provider, {
+      providerSubscriptionId: failed.subscription.id,
+      providerInvoiceId: failed.invoice.id,
+      paymentMethodId: done.setup?.paymentMethodId ?? '',
+      mandateId: null,
+      onSession: true,
+      key: recoveryCheckoutKey(recovery.id, checkout.id),
+    });
+    // The subscription names a later invoice now; the recovery's is fetched and booked.
+    provider.subscriptions.set(failed.subscription.id, {
+      ...subscriptionOf(failed.subscription.id),
+      latestInvoiceId: null,
+    });
+    expect(await deliver('v1.customer.subscription.updated', failed.subscription.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(await findRecovery(s.tenant, recovery.id)).toMatchObject({ status: 'recovered' });
+  });
+
+  it('ends at the deadline whatever the provider says, and books an invoice paid by then', async () => {
+    // Paid by the provider's retry without its event: booked at the deadline.
+    const a = await club();
+    const paidLate = await failRenewal(a);
+    const paidRecovery = await openOf(a, paidLate.membership.id);
+    provider.retryInvoice(paidLate.failed.invoice.id, { at: clock });
+    clock = paidRecovery.deadline;
+    expect(await sweepOf({ expired: [paidRecovery] })).toMatchObject({
+      paid: 1,
+      ended: 0,
+      errors: 0,
+    });
+    expect(await findRecovery(a.tenant, paidRecovery.id)).toMatchObject({ status: 'recovered' });
+    expect(callsOf('voidInvoice')).toEqual([]);
+    expect(callsOf('cancelSubscription')).toEqual([]);
+    expect(await endExpiredRecovery(deps(), paidRecovery)).toBe('skipped');
+    expect(await endExpiredRecovery(deps(), { ...paidRecovery, id: randomUUID() })).toBe('skipped');
+
+    // Not yet due; then the void fails once and is tried again by the next run.
+    const b = await club();
+    const late = await failRenewal(b);
+    const lateRecovery = await openOf(b, late.membership.id);
+    expect(await endExpiredRecovery(deps(), lateRecovery)).toBe('skipped');
+    clock = lateRecovery.deadline;
+    provider.failNext('voidInvoice', new ProviderError('unavailable', 'Stripe is down'));
+    expect(await sweepOf({ expired: [lateRecovery] })).toMatchObject({ ended: 0, errors: 1 });
+    expect(logged()).toContain(`"recoveryId":"${lateRecovery.id}"`);
+    expect(logged()).toContain('payment recovery step failed');
+    expect((await openOf(b, late.membership.id)).status).toBe('open');
+    // The provider refuses the void: the invoice is read again and the membership ends.
+    provider.failNext(
+      'voidInvoice',
+      new ProviderError('rejected', 'The invoice is open', { code: 'invoice_unexpected_state' }),
+    );
+    expect(await sweepOf({ expired: [lateRecovery] })).toMatchObject({ ended: 1, errors: 0 });
+    expect(logged()).toContain('invoice of an expired recovery not voided');
+    expect(subscriptionOf(late.subscription.id).status).toBe('canceled');
+    expect(await findRecovery(b.tenant, lateRecovery.id)).toMatchObject({
+      status: 'lost',
+      lossReason: 'deadline',
+    });
+
+    // Already ended at the provider: nothing to cancel there.
+    const c = await club();
+    const gone = await failRenewal(c);
+    const goneRecovery = await openOf(c, gone.membership.id);
+    await provider.cancelSubscription({
+      id: gone.subscription.id,
+      at: 'now',
+      idempotencyKey: unique(),
+    });
+    const cancels = callsOf('cancelSubscription').length;
+    clock = goneRecovery.deadline;
+    expect(await endExpiredRecovery(deps(), goneRecovery)).toBe('ended');
+    expect(callsOf('cancelSubscription')).toHaveLength(cancels);
+  });
+
+  it('sends the e-mail about the end a run left unsent, and notes what nobody can receive', async () => {
+    const s = await club();
+    const { membership } = await failRenewal(s);
+    const recovery = await openOf(s, membership.id);
+    clock = recovery.deadline;
+    const queueDown = deps({
+      emails: {
+        async queue() {
+          throw new Error('e-mail queue down');
+        },
+      },
+    });
+    await expect(endExpiredRecovery(queueDown, recovery)).rejects.toThrow('e-mail queue down');
+    expect(await findRecovery(s.tenant, recovery.id)).toMatchObject({
+      status: 'lost',
+      lossReason: 'deadline',
+      endMailedAt: null,
+    });
+    // The membership ended: its tier may go to the trash, and the e-mail still names it.
+    await client.tier.update({ where: { id: membership.tierId }, data: { deletedAt: clock } });
+    const unmailed = await db.recoveries.unmailedEnds(10_000);
+    expect(unmailed.map((ref) => ref.id)).toContain(recovery.id);
+    expect(
+      await sweepOf({ ended: unmailed.filter((ref) => ref.id === recovery.id) }),
+    ).toMatchObject({ endMails: 1, errors: 0 });
+    const ended = mailsOf(recovery.id).at(-1);
+    expect(ended?.id).toBe(recoveryMailJobId(recovery.id, 'ended'));
+    expect(paymentRecoveryMail.parse(ended?.data).tierName).toBe('Basis');
+
+    // A deleted account: noted as sent, so that no run tries again.
+    const t = await club();
+    const joined = await member(t);
+    clock = renewalOf(joined.subscription);
+    provider.declineNextPayment();
+    provider.renew(joined.subscription.id, { at: clock });
+    const nobody = deps({ db: { ...db, mail: { ...db.mail, addressesOf: async () => [] } } });
+    const failedAgain = provider.invoices.get(
+      subscriptionOf(joined.subscription.id).latestInvoiceId ?? '',
+    );
+    expect(
+      await processEvent(nobody, await record('v1.invoice.payment_failed', failedAgain?.id ?? '')),
+    ).toBe('processed');
+    const unsent = await openOf(t, joined.membership.id);
+    expect(unsent.failMailedAt).toEqual(clock);
+    expect(mailsOf(unsent.id)).toEqual([]);
+    expect(logged()).toContain('payment recovery e-mail not sent');
+  });
+
+  it('opens no recovery for a failed invoice it cannot hold, and says why', async () => {
+    for (const [change, logLine] of [
+      [{ currency: 'EUR' }, 'failed invoice lacks its period or differs from its membership'],
+      [{ amountPaid: 500 }, 'failed invoice not taken into payment recovery'],
+    ] as const) {
+      const s = await club();
+      const joined = await member(s);
+      clock = renewalOf(joined.subscription);
+      provider.declineNextPayment();
+      const failed = provider.renew(joined.subscription.id, { at: clock });
+      provider.invoices.set(failed.invoice.id, { ...failed.invoice, ...change });
+      const handled = await deliver('v1.invoice.payment_failed', failed.invoice.id);
+      expect(handled.outcome).toBe('processed');
+      expect(await openRecoveryOf(s.tenant, joined.membership.id)).toBeNull();
+      expect((await rowOf(s, joined.membership.id)).status).toBe('past_due');
+      expect(logged()).toContain(logLine);
+    }
+  });
+
+  it('knows a failed renewal, the facts a recovery keeps of it and the creator’s page', async () => {
+    expect(creatorPageUrl('https://aera.localhost', 'aera.localhost', 'mara')).toBe(
+      'https://mara.aera.localhost/',
+    );
+    const s = await club();
+    const { membership, failed } = await failRenewal(s);
+    const invoice = failed.invoice;
+    const subscription = subscriptionOf(failed.subscription.id);
+    expect(isFailedRenewal(invoice, subscription)).toBe(true);
+    const waiting = {
+      ...invoice,
+      attempt: { state: 'requires_action' as const, failureCode: null },
+    };
+    expect(isFailedRenewal(waiting, { ...subscription, status: 'unpaid' })).toBe(true);
+    expect(isFailedRenewal(invoice, { ...subscription, status: 'paused' })).toBe(true);
+    expect(isFailedRenewal({ ...invoice, status: 'paid' }, subscription)).toBe(false);
+    expect(isFailedRenewal(invoice, { ...subscription, latestInvoiceId: 'in_other' })).toBe(false);
+    expect(isFailedRenewal({ ...invoice, providerSubscriptionId: 'sub_other' }, subscription)).toBe(
+      false,
+    );
+    expect(isFailedRenewal({ ...invoice, attempt: null }, subscription)).toBe(false);
+    expect(isFailedRenewal(invoice, { ...subscription, status: 'active' })).toBe(false);
+
+    expect(
+      failedInvoiceOf(membership, subscription, { ...invoice, attemptCount: 0 }, clock),
+    ).toMatchObject({
+      attemptCount: 1,
+      failureCode: 'card_declined',
+    });
+    expect(
+      failedInvoiceOf(membership, subscription, { ...invoice, attempt: null }, clock)?.failureCode,
+    ).toBeNull();
+    expect(
+      failedInvoiceOf(
+        membership,
+        { ...subscription, periodStart: null },
+        { ...invoice, periodStart: null },
+        clock,
+      ),
+    ).toBeNull();
+    expect(
+      failedInvoiceOf(
+        membership,
+        { ...subscription, periodEnd: null },
+        { ...invoice, periodEnd: null },
+        clock,
+      ),
+    ).toBeNull();
+    expect(
+      failedInvoiceOf(membership, subscription, { ...invoice, currency: 'EUR' }, clock),
+    ).toBeNull();
   });
 });
 
@@ -1360,6 +2151,7 @@ describe('queue', () => {
       db,
       provider,
       platform: PLATFORM,
+      recovery: RECOVERY,
       logger,
       now,
       prefix,

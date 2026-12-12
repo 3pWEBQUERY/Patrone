@@ -6,19 +6,27 @@ import {
   expireMembership,
   findMembership,
   firstPaymentAt,
+  loseRecovery,
   markMembershipMailed,
   MembershipError,
   membershipPaymentKey,
+  openRecoveryOf,
   payMembershipInvoice,
   priceOfProviderPrice,
+  recordFailedInvoice,
+  RecoveryError,
   scheduleTransfer,
   type Database,
+  type FailedInvoice,
+  type FailedInvoiceResult,
+  type LostRecovery,
   type MandateRow,
   type MembershipPaymentRow,
   type MembershipRow,
   type MembershipState,
   type PaidInvoice,
   type ProviderEventRow,
+  type RecoveryRow,
   type TenantDb,
 } from '@aera/db';
 import {
@@ -47,6 +55,14 @@ import {
 } from '@aera/payments';
 import { yearInZurich, type CheckoutHandled, type CheckoutPlatform } from './checkout.js';
 import type { QueuedJob } from './data-export.js';
+import {
+  membershipsUrl,
+  sendRecoveryMail,
+  tierNameOf,
+  type RecoverySettings,
+} from './membership-mail.js';
+
+export { membershipsUrl } from './membership-mail.js';
 
 /**
  * Keeps memberships (section 20, PRD M-1 to M-6) in step with the
@@ -66,6 +82,13 @@ import type { QueuedJob } from './data-export.js';
  * The e-mails about a change, a pause and a cancellation go out from the
  * API, where the fan asks for them; changes the provider makes by itself
  * (renewals, the planned change coming into force) send none (F-64).
+ *
+ * A renewal whose payment failed opens a payment recovery (section 21,
+ * F-66) with the state the provider tells, in one transaction, and the
+ * e-mail about it goes out; a further failure moves its facts on. When the
+ * membership ends or the provider gives the invoice up, the recovery is
+ * lost and, for want of payment, the e-mail about the end goes out. The
+ * deadline itself is kept by the sweep in ./recoveries.ts.
  */
 
 export interface MembershipDeps {
@@ -76,6 +99,8 @@ export interface MembershipDeps {
   /** Tells the API that a membership changed, for the fan's open page. */
   readonly membershipEvents: { changed(event: MembershipChanged): Promise<void> };
   readonly platform: CheckoutPlatform;
+  /** Payment recovery (section 21): the grace period, the reminder and the link of the e-mails. */
+  readonly recovery: RecoverySettings;
   readonly logger: Logger;
   readonly now: () => Date;
 }
@@ -86,6 +111,7 @@ const ignored = (note: string): CheckoutHandled => ({ outcome: 'ignored', note }
 
 const INVOICE_EVENT_PREFIX = 'v1.invoice.';
 const INVOICE_FAILED = 'v1.invoice.payment_failed';
+const INVOICE_ACTION_REQUIRED = 'v1.invoice.payment_action_required';
 const SUBSCRIPTION_EVENT_PREFIX = 'v1.customer.subscription.';
 const MANDATE_UPDATED = 'v1.mandate.updated';
 
@@ -109,11 +135,6 @@ export class InvoiceNotBookedYet extends Error {
     super(`Invoice ${invoiceId} is paid, but its payment is not booked yet`);
     this.name = 'InvoiceNotBookedYet';
   }
-}
-
-/** The place in the web app where a member manages their memberships (F-64, point 4). */
-export function membershipsUrl(webOrigin: string): string {
-  return new URL('/konto/mitgliedschaften', webOrigin).toString();
 }
 
 /** The id of the e-mail about joining; the e-mail queue keeps it a day, against doubles. */
@@ -535,15 +556,6 @@ async function moveToMandate(
   }
 }
 
-/** Alive or in the trash: a membership keeps the name of its tier (F-59, F-63). */
-async function tierNameOf(tenant: TenantDb, tierId: string): Promise<string | null> {
-  const select = { name: true } as const;
-  const tier =
-    (await tenant.tier.findFirst({ where: { id: tierId }, select })) ??
-    (await tenant.tier.findFirst({ where: { id: tierId, deletedAt: { not: null } }, select }));
-  return tier?.name ?? null;
-}
-
 /** Queues the e-mail about joining, once, after the first payment (F-64, point 4). */
 async function sendJoined(
   deps: MembershipDeps,
@@ -617,22 +629,210 @@ async function afterPayment(
   }
 }
 
-// ── Settling a membership with the provider ────────────────────────────
+// ── Payment recovery (section 21) ──────────────────────────────────────
 
 /**
- * Books the paid invoices among `invoices` and the subscription's latest,
- * then takes over the provider's state; a membership whose first payment
- * never came expires.
+ * A renewal whose payment failed: the subscription's latest invoice, open
+ * after a refused attempt or one that waits for the fan, while the provider
+ * holds the subscription for it (past due, unpaid, or paused when the
+ * payment after a pause failed). A change to a dearer plan whose payment
+ * failed leaves the subscription active and is none.
  */
-async function settle(
+export function isFailedRenewal(
+  invoice: ProviderInvoice,
+  subscription: ProviderSubscription,
+): boolean {
+  return (
+    invoice.status === 'open' &&
+    invoice.id === subscription.latestInvoiceId &&
+    invoice.providerSubscriptionId === subscription.id &&
+    (invoice.attempt?.state === 'failed' || invoice.attempt?.state === 'requires_action') &&
+    (subscription.status === 'past_due' ||
+      subscription.status === 'unpaid' ||
+      subscription.status === 'paused')
+  );
+}
+
+/** The facts of a failed invoice as the recovery keeps them; null when the invoice lacks them. */
+export function failedInvoiceOf(
+  membership: Pick<MembershipRow, 'id' | 'currency'>,
+  subscription: ProviderSubscription,
+  invoice: ProviderInvoice,
+  failedAt: Date,
+): FailedInvoice | null {
+  const periodStart = invoice.periodStart ?? subscription.periodStart;
+  const periodEnd = invoice.periodEnd ?? subscription.periodEnd;
+  if (periodStart === null || periodEnd === null || invoice.currency !== membership.currency) {
+    return null;
+  }
+  return {
+    subscriptionId: membership.id,
+    providerInvoiceId: invoice.id,
+    amount: invoice.total - invoice.amountPaid,
+    periodStart,
+    periodEnd,
+    failedAt,
+    attemptCount: Math.max(1, invoice.attemptCount),
+    nextAttemptAt: invoice.nextAttemptAt,
+    failureCode: invoice.attempt?.failureCode ?? null,
+  };
+}
+
+const FAILURE_NOTES: Readonly<Record<FailedInvoiceResult['status'], string>> = {
+  opened: 'Payment failed; payment recovery opened',
+  updated: 'Payment failed again; payment recovery updated',
+  closed: 'Payment failed; its recovery is closed already',
+  other_open: 'Payment failed; another invoice of the membership is in recovery',
+  not_running: 'Payment failed; the membership is not running',
+};
+
+/** Seat first, as in takeState: a change into a full tier keeps Aera's plans. */
+async function withSeat<T>(
+  deps: MembershipDeps,
+  log: Record<string, unknown>,
+  run: (keepReservations: boolean) => Promise<T>,
+): Promise<T> {
+  try {
+    return await run(false);
+  } catch (error) {
+    if (!(error instanceof MembershipError) || error.code !== 'no_seat') throw error;
+    deps.logger.error(log, 'provider names a change into a full tier; Aera keeps its own plans');
+    return run(true);
+  }
+}
+
+async function recordFailure(
+  deps: MembershipDeps,
+  tenant: TenantDb,
+  failed: FailedInvoice,
+  state: MembershipState,
+  log: Record<string, unknown>,
+): Promise<FailedInvoiceResult | null> {
+  try {
+    return await withSeat(deps, log, (keepReservations) =>
+      recordFailedInvoice(tenant, failed, {
+        graceDays: deps.recovery.graceDays,
+        state,
+        ...(keepReservations ? { keepReservations } : {}),
+      }),
+    );
+  } catch (error) {
+    if (!(error instanceof RecoveryError)) throw error;
+    deps.logger.error(
+      { ...log, code: error.code, reason: error.message },
+      'failed invoice not taken into payment recovery',
+    );
+    return null;
+  }
+}
+
+interface Taken {
+  readonly membership: MembershipRow;
+  readonly note?: string;
+}
+
+/**
+ * Takes over the provider's state, with what it means for payment
+ * recovery: a failed renewal opens or moves on its recovery (always on a
+ * failure, else when no recovery holds this invoice yet, e.g. the
+ * subscription's event came first); an open recovery is lost when the
+ * membership ends, or when the provider voids or gives up its invoice.
+ */
+async function takeStateWithRecovery(
+  deps: MembershipDeps,
+  tenant: TenantDb,
+  membership: MembershipRow,
+  subscription: ProviderSubscription,
+  invoices: readonly ProviderInvoice[],
+  open: RecoveryRow | null,
+  state: MembershipState,
+  failedAt: Date | undefined,
+  log: Record<string, unknown>,
+): Promise<Taken> {
+  const latest = invoices.find((invoice) => invoice.id === subscription.latestInvoiceId);
+  if (
+    latest !== undefined &&
+    isFailedRenewal(latest, subscription) &&
+    (open?.providerInvoiceId !== latest.id || failedAt !== undefined)
+  ) {
+    const failed = failedInvoiceOf(membership, subscription, latest, failedAt ?? deps.now());
+    const recorded = failed === null ? null : await recordFailure(deps, tenant, failed, state, log);
+    if (failed === null) {
+      deps.logger.error(
+        { ...log, providerInvoiceId: latest.id, currency: latest.currency },
+        'failed invoice lacks its period or differs from its membership',
+      );
+    }
+    if (recorded !== null) {
+      if (recorded.status === 'opened' || recorded.status === 'updated') {
+        deps.logger.info(
+          {
+            ...log,
+            recoveryId: recorded.recovery.id,
+            attempts: recorded.recovery.attemptCount,
+          },
+          recorded.status === 'opened' ? 'payment recovery opened' : 'payment recovery updated',
+        );
+        await sendRecoveryMail(deps, tenant, recorded.recovery, recorded.membership, 'failed');
+      }
+      return { membership: recorded.membership, note: FAILURE_NOTES[recorded.status] };
+    }
+  }
+  if (open !== null) {
+    const invoice = invoices.find((candidate) => candidate.id === open.providerInvoiceId);
+    const ended = isEnded(state.status);
+    const givenUp = invoice?.status === 'void' || invoice?.status === 'uncollectible';
+    if (ended || givenUp) {
+      const lost: LostRecovery = await withSeat(deps, log, (keepReservations) =>
+        loseRecovery(tenant, {
+          subscriptionId: membership.id,
+          at: state.at,
+          ...(ended ? {} : { providerInvoiceId: open.providerInvoiceId }),
+          state,
+          ...(keepReservations ? { keepReservations } : {}),
+        }),
+      );
+      if (lost.status === 'lost') {
+        deps.logger.info(
+          { ...log, recoveryId: lost.recovery.id, reason: lost.recovery.lossReason },
+          'payment recovery lost',
+        );
+        await sendRecoveryMail(deps, tenant, lost.recovery, lost.membership, 'ended');
+        return { membership: lost.membership, note: 'Payment recovery lost' };
+      }
+      return { membership: lost.membership };
+    }
+  }
+  return { membership: await takeState(deps, tenant, membership.id, state, log) };
+}
+
+// ── Settling a membership with the provider ────────────────────────────
+
+export interface SettleOptions {
+  readonly note?: string;
+  /**
+   * This settling follows a failed payment at that moment: the recovery of
+   * a failed renewal takes its facts even if it is open already.
+   */
+  readonly failedAt?: Date;
+}
+
+/**
+ * Books the paid invoices among `invoices`, the subscription's latest and
+ * the one in recovery, then takes over the provider's state with what it
+ * means for payment recovery; a membership whose first payment never came
+ * expires.
+ */
+export async function settle(
   deps: MembershipDeps,
   tenant: TenantDb,
   membership: MembershipRow,
   subscription: ProviderSubscription,
   invoices: readonly ProviderInvoice[],
   log: Record<string, unknown>,
-  note?: string,
+  options: SettleOptions = {},
 ): Promise<CheckoutHandled> {
+  const { note } = options;
   let state: MembershipState;
   try {
     state = await membershipStateOf(tenant, subscription, deps.now());
@@ -645,6 +845,11 @@ async function settle(
   const latest = subscription.latestInvoiceId;
   if (latest !== null && !all.some((invoice) => invoice.id === latest)) {
     all.push(await deps.provider.retrieveInvoice(latest));
+  }
+  const open = await openRecoveryOf(tenant, membership.id);
+  if (open !== null && !all.some((invoice) => invoice.id === open.providerInvoiceId)) {
+    // Paid meanwhile, e.g. by the fan on the page: booked below.
+    all.push(await deps.provider.retrieveInvoice(open.providerInvoiceId));
   }
   const due = all.filter(
     (invoice) =>
@@ -674,14 +879,29 @@ async function settle(
     await afterPayment(deps, tenant, after, booked.result.payment, payment, log);
   }
   // A newly booked invoice took the state over with it; else it is taken here.
-  if (!paidNow) after = await takeState(deps, tenant, membership.id, state, log);
+  let taken: string | undefined;
+  if (!paidNow) {
+    const result = await takeStateWithRecovery(
+      deps,
+      tenant,
+      membership,
+      subscription,
+      all,
+      open,
+      state,
+      options.failedAt,
+      log,
+    );
+    after = result.membership;
+    taken = result.note;
+  }
   if (seenChange(membership, after)) await announce(deps, after, log);
   if (refusals.length > 0) return ignored(refusals.join('; '));
   if (paidNow) {
     deps.logger.info({ ...log, status: after.status }, 'membership paid');
     return processed(note ?? 'Paid');
   }
-  return processed(note);
+  return processed(note ?? taken);
 }
 
 function isEnded(status: SubscriptionStatus): boolean {
@@ -740,7 +960,7 @@ async function subscriptionSide(
   subscription: ProviderSubscription,
   invoices: readonly ProviderInvoice[],
   log: Record<string, unknown>,
-  note?: string,
+  options: SettleOptions = {},
 ): Promise<CheckoutHandled> {
   const found = await membershipOfSubscription(deps, subscription, log);
   if (found.kind === 'none') return ignored(found.note);
@@ -752,7 +972,7 @@ async function subscriptionSide(
     subscription,
     invoices,
     { ...log, subscriptionId: membership.id, creatorId: membership.creatorId },
-    note,
+    options,
   );
 }
 
@@ -793,9 +1013,12 @@ async function invoiceEvent(
     providerInvoiceId: invoice.id,
     providerSubscriptionId: subscription.id,
   };
-  let note =
-    event.type === INVOICE_FAILED && invoice.status === 'open'
-      ? 'Payment failed; payment recovery follows with section 21'
+  let note: string | undefined;
+  // A failure the event tells of, at the moment it happened (a late delivery keeps the deadline).
+  const failedAt =
+    (event.type === INVOICE_FAILED || event.type === INVOICE_ACTION_REQUIRED) &&
+    invoice.status === 'open'
+      ? new Date(Math.min(event.occurredAt.getTime(), deps.now().getTime()))
       : undefined;
   if (isFailedStart(event, invoice, subscription)) {
     const found = await membershipOfSubscription(deps, subscription, log);
@@ -817,7 +1040,10 @@ async function invoiceEvent(
       subscription = await deps.provider.retrieveSubscription(subscription.id);
     }
   }
-  return subscriptionSide(deps, subscription, [invoice], log, note);
+  return subscriptionSide(deps, subscription, [invoice], log, {
+    ...(note === undefined ? {} : { note }),
+    ...(failedAt === undefined ? {} : { failedAt }),
+  });
 }
 
 async function mandateEvent(

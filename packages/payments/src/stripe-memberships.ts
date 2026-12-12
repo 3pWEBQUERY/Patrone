@@ -3,9 +3,12 @@ import { isPauseMonths, type MembershipInterval } from '@aera/domain';
 import {
   PROVIDER_SUBSCRIPTION_STATUSES,
   ProviderError,
+  type InvoiceAttempt,
+  type InvoicePayOutcome,
   type NewCustomer,
   type NewMembershipCheckout,
   type NewPlanPrice,
+  type NewRecoveryCheckout,
   type NewSubscription,
   type PaymentProvider,
   type ProviderCheckout,
@@ -21,6 +24,7 @@ import {
 import {
   CREATOR_KEY,
   PRICE_KEY,
+  RECOVERY_KEY,
   SUBSCRIPTION_KEY,
   TIER_KEY,
   USER_KEY,
@@ -50,12 +54,17 @@ import {
  * - The discount on cancelling is a coupon per percent and months, shared
  *   by all creators, as coupons are the platform's (F-04, F-62).
  *
+ * - A payment that failed is recovered by Aera (section 21, F-66): a
+ *   checkout in setup mode saves a new payment method, which becomes the
+ *   subscription's, and the open invoice is paid with it at once.
+ *
  * Every step that writes sends an idempotency key derived from the
  * caller's, so a retry of a whole action repeats nothing.
  */
 
-/** Stripe's label for this checkout flow in the Dashboard. */
+/** Stripe's labels for these checkout flows in the Dashboard. */
 const MEMBERSHIP_FLOW = 'aera_mitgliedschaft_vhkpwqzn';
+const RECOVERY_FLOW = 'aera_zahlungsart_mxkqtwrb';
 const CURRENCY_KEY = 'aera_currency';
 const SUBSCRIPTION_EXPAND = ['schedule', 'discounts'];
 const INVOICE_EXPAND = ['payments', 'confirmation_secret'];
@@ -170,9 +179,39 @@ export function toSubscription(subscription: Stripe.Subscription): ProviderSubsc
   };
 }
 
+/** Stripe's codes; the SDK gives an empty string for one Stripe did not send. */
+function given(code: string | null | undefined): string | null {
+  return code === null || code === undefined || code === '' ? null : code;
+}
+
 /**
- * Reads what Aera keeps of an invoice; `intent` is the payment of a paid
- * invoice with its charge and balance transaction. Exported for tests.
+ * Where the latest payment of an unpaid invoice stands. Stripe keeps one
+ * payment intent for an invoice and tries it again; a refusal leaves it
+ * waiting for a payment method, with the reason. Exported for tests.
+ */
+export function toAttempt(intent: Stripe.PaymentIntent | null): InvoiceAttempt {
+  if (intent === null) return { state: 'pending', failureCode: null };
+  const error = intent.last_payment_error;
+  const failureCode = error === null ? null : (given(error.decline_code) ?? given(error.code));
+  switch (intent.status) {
+    case 'requires_action':
+      return { state: 'requires_action', failureCode };
+    // On its way, or paid with the invoice following in a moment.
+    case 'processing':
+    case 'requires_capture':
+    case 'succeeded':
+      return { state: 'processing', failureCode: null };
+    case 'requires_payment_method':
+      return { state: error === null ? 'pending' : 'failed', failureCode };
+    default:
+      return { state: 'pending', failureCode };
+  }
+}
+
+/**
+ * Reads what Aera keeps of an invoice. `intent` is the payment of a paid
+ * invoice with its charge and balance transaction, or the payment of an
+ * unpaid one as it stands. Exported for tests.
  */
 export function toInvoice(
   invoice: Stripe.Invoice,
@@ -210,7 +249,23 @@ export function toInvoice(
             paymentMethodId: booked.charge.payment_method,
             mandateId: booked.charge.payment_method_details?.twint?.mandate ?? null,
           },
+    attemptCount: invoice.attempt_count,
+    nextAttemptAt: fromSeconds(invoice.next_payment_attempt),
+    attempt: status === 'open' || status === 'uncollectible' ? toAttempt(intent) : null,
   };
+}
+
+/** What paying an invoice came to. Exported for tests. */
+export function payOutcome(invoice: ProviderInvoice): InvoicePayOutcome {
+  if (invoice.status === 'paid') return 'paid';
+  switch (invoice.attempt?.state) {
+    case 'requires_action':
+      return 'requires_action';
+    case 'processing':
+      return 'processing';
+    default:
+      return 'declined';
+  }
 }
 
 /** Reads what Aera keeps of a mandate. Exported for tests. */
@@ -249,6 +304,8 @@ type MembershipMethods = Pick<
   | 'applyDiscount'
   | 'setPaymentMethod'
   | 'retrieveInvoice'
+  | 'createRecoveryCheckout'
+  | 'payInvoice'
   | 'voidInvoice'
   | 'retrieveMandate'
 >;
@@ -285,6 +342,38 @@ export function membershipMethods(
 
   function locale(value: 'de-CH' | 'en'): 'de' | 'en' {
     return value === 'de-CH' ? 'de' : 'en';
+  }
+
+  /**
+   * Reads an invoice with the payment that tells where it stands: the paid
+   * one, booked, or the open one of an unpaid invoice.
+   */
+  async function readInvoice(id: string): Promise<ProviderInvoice> {
+    const invoice = await stripe.invoices.retrieve(id, { expand: INVOICE_EXPAND });
+    const entries = (invoice.payments?.data ?? []).filter(
+      (entry) => entry.payment.type === 'payment_intent',
+    );
+    if (invoice.status === 'paid') {
+      const paid = entries.find((entry) => entry.status === 'paid');
+      const intentId = idOf(paid?.payment.payment_intent);
+      const intent =
+        intentId === null
+          ? null
+          : await stripe.paymentIntents.retrieve(intentId, { expand: PAYMENT_EXPAND });
+      return toInvoice(invoice, intent);
+    }
+    if (invoice.status === 'open' || invoice.status === 'uncollectible') {
+      const open = entries
+        .filter((entry) => entry.status === 'open')
+        .reduce<(typeof entries)[number] | null>(
+          (latest, entry) => (latest === null || entry.created >= latest.created ? entry : latest),
+          null,
+        );
+      const intentId = idOf(open?.payment.payment_intent);
+      const intent = intentId === null ? null : await stripe.paymentIntents.retrieve(intentId);
+      return toInvoice(invoice, intent);
+    }
+    return toInvoice(invoice, null);
   }
 
   return {
@@ -615,21 +704,76 @@ export function membershipMethods(
         ),
       ),
 
-    retrieveInvoice: (id) =>
+    retrieveInvoice: (id) => call(() => readInvoice(id)),
+
+    createRecoveryCheckout: (input: NewRecoveryCheckout) =>
       call(async () => {
-        const invoice = await stripe.invoices.retrieve(id, { expand: INVOICE_EXPAND });
-        const paid =
-          invoice.status === 'paid'
-            ? invoice.payments?.data.find(
-                (entry) => entry.status === 'paid' && entry.payment.type === 'payment_intent',
-              )
-            : undefined;
-        const intentId = idOf(paid?.payment.payment_intent);
-        const intent =
-          intentId === null
-            ? null
-            : await stripe.paymentIntents.retrieve(intentId, { expand: PAYMENT_EXPAND });
-        return toInvoice(invoice, intent);
+        const metadata = { [RECOVERY_KEY]: input.recoveryId, [CREATOR_KEY]: input.creatorId };
+        const session = await stripe.checkout.sessions.create(
+          {
+            mode: 'setup',
+            ui_mode: 'embedded_page',
+            redirect_on_completion: 'if_required',
+            return_url: input.returnUrl,
+            customer: input.customerId,
+            // With the currency, Stripe offers the methods that can pay in it (TWINT in CHF).
+            currency: input.currency.toLowerCase(),
+            client_reference_id: input.recoveryId,
+            metadata,
+            setup_intent_data: { metadata },
+            locale: locale(input.locale),
+            expires_at: toSeconds(input.expiresAt),
+            ...(input.excludeTwint ? { excluded_payment_method_types: ['twint' as const] } : {}),
+            integration_identifier: RECOVERY_FLOW,
+            expand: ['setup_intent'],
+          },
+          { idempotencyKey: input.idempotencyKey },
+        );
+        return toCheckout(session);
+      }),
+
+    payInvoice: (input) =>
+      call(async () => {
+        const current = await stripe.invoices.retrieve(input.id);
+        if (current.status === 'paid') {
+          return { outcome: 'paid', invoice: await readInvoice(input.id), declineCode: null };
+        }
+        if (current.status !== 'open') {
+          throw new ProviderError('rejected', `The invoice is ${String(current.status)}`, {
+            code: 'invoice_not_open',
+          });
+        }
+        let declineCode: string | null = null;
+        try {
+          await stripe.invoices.pay(
+            input.id,
+            {
+              ...(input.paymentMethodId === null ? {} : { payment_method: input.paymentMethodId }),
+              ...(input.mandateId === null ? {} : { mandate: input.mandateId }),
+              off_session: !input.onSession,
+            },
+            { idempotencyKey: input.idempotencyKey },
+          );
+        } catch (error) {
+          if (!(error instanceof Stripe.errors.StripeError)) throw error;
+          // A refusal and a payment the fan must confirm both answer 402 and
+          // leave the invoice open; the invoice read below tells the rest.
+          if (error instanceof Stripe.errors.StripeCardError) {
+            if (error.code !== 'invoice_payment_intent_requires_action') {
+              declineCode = given(error.decline_code) ?? given(error.code);
+            }
+          } else if (error.code !== 'invoice_payment_intent_requires_action') {
+            // Paid meanwhile by another attempt (the fan's page and the worker both pay).
+            const now = await stripe.invoices.retrieve(input.id);
+            if (now.status !== 'paid') throw error;
+          }
+        }
+        const invoice = await readInvoice(input.id);
+        return {
+          outcome: payOutcome(invoice),
+          invoice,
+          declineCode: declineCode ?? invoice.attempt?.failureCode ?? null,
+        };
       }),
 
     // Nothing of a void invoice was paid; it needs no payment intent read.

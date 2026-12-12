@@ -257,6 +257,7 @@ model Creator {
   subscriptionPayments SubscriptionPayment[]
   subscriptionPauses   SubscriptionPause[]
   cancellations        SubscriptionCancellation[]
+  paymentRecoveries    PaymentRecovery[]
   membershipSettings   MembershipSettings?
 
   @@map("creators")
@@ -2096,6 +2097,7 @@ model Subscription {
   payments      SubscriptionPayment[]
   pauses        SubscriptionPause[]
   cancellations SubscriptionCancellation[]
+  recoveries    PaymentRecovery[]
 
   @@unique([id, creatorId])
   @@index([creatorId, status])
@@ -2199,6 +2201,74 @@ model SubscriptionCancellation {
   @@index([creatorId, createdAt])
   @@index([subscriptionId, creatorId])
   @@map("subscription_cancellations")
+}
+
+/// Where a payment recovery stands (section 21; `RECOVERY_STATUSES` in @aera/domain).
+enum RecoveryStatus {
+  open
+  recovered
+  lost
+
+  @@map("recovery_status")
+}
+
+/// Why a payment recovery was lost (`RECOVERY_LOSS_REASONS` in @aera/domain).
+enum RecoveryLossReason {
+  deadline
+  canceled
+  provider
+
+  @@map("recovery_loss_reason")
+}
+
+/// The recovery of one failed renewal of a membership (section 21; PRD B-1;
+/// F-66). The provider retries the invoice; Aera keeps the deadline of the
+/// grace period, whether the member keeps access until then, the e-mails
+/// and how it ended. At most one is open per membership (partial unique
+/// index). Only the provider's facts of an open recovery, its closing and
+/// its e-mails change (migration zahlungsrettung).
+model PaymentRecovery {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  creatorId         String              @map("creator_id") @db.Uuid
+  subscriptionId    String              @map("subscription_id") @db.Uuid
+  providerInvoiceId String              @unique @map("provider_invoice_id")
+  /// What the invoice asks for, tax included; minor units, positive.
+  amount            Int
+  currency          String              @db.Char(3)
+  /// The period the invoice bills.
+  periodStart       DateTime            @map("period_start") @db.Timestamptz(3)
+  periodEnd         DateTime            @map("period_end") @db.Timestamptz(3)
+  /// The invoice bills the period right after the paid time, so access runs
+  /// to the deadline (`continuesPaidTime` in @aera/domain).
+  continuesPaidTime Boolean             @map("continues_paid_time")
+  firstFailedAt     DateTime            @map("first_failed_at") @db.Timestamptz(3)
+  lastFailedAt      DateTime            @map("last_failed_at") @db.Timestamptz(3)
+  /// Attempts the provider made so far.
+  attemptCount      Int                 @map("attempt_count") @db.SmallInt
+  /// The provider's next attempt; null when it will not try again.
+  nextAttemptAt     DateTime?           @map("next_attempt_at") @db.Timestamptz(3)
+  /// The provider's code of the last failure, for support (e.g. card_declined).
+  failureCode       String?             @map("failure_code")
+  /// End of the grace period: the first failure plus DUNNING_GRACE_DAYS.
+  deadline          DateTime            @db.Timestamptz(3)
+  status            RecoveryStatus      @default(open)
+  lossReason        RecoveryLossReason? @map("loss_reason")
+  closedAt          DateTime?           @map("closed_at") @db.Timestamptz(3)
+  /// The e-mails of F-66, point 4; each is queued once.
+  failMailedAt      DateTime?           @map("fail_mailed_at") @db.Timestamptz(3)
+  remindedAt        DateTime?           @map("reminded_at") @db.Timestamptz(3)
+  endMailedAt       DateTime?           @map("end_mailed_at") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime            @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  creator      Creator      @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  subscription Subscription @relation(fields: [subscriptionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([creatorId, status, deadline])
+  @@index([creatorId, status, closedAt])
+  @@index([status, deadline])
+  @@index([subscriptionId, creatorId])
+  @@map("payment_recoveries")
 }
 
 /// A creator's settings for memberships. Without a row the defaults apply:

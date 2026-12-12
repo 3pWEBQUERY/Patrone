@@ -19,3 +19,4 @@ export {
   type AeraPriceOf,
   type ProviderMembershipState,
 } from './membership-state.js';
+export { payWithNewMethod, recoveryCheckoutKey } from './recovery.js';

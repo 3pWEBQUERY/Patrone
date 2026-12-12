@@ -148,6 +148,34 @@ export const membershipNoticeMail = z.object({
   url: link,
 });
 
+/**
+ * The e-mails of a payment recovery (section 21, F-66 point 4): the renewal
+ * failed, the reminder before the deadline, and the end for want of payment.
+ */
+export const paymentRecoveryMail = z.object({
+  kind: z.literal('payment_recovery'),
+  to: address,
+  locale: z.enum(locales),
+  event: z.enum(['failed', 'reminder', 'ended']),
+  pageName: z.string().min(1).max(60),
+  tierName: z.string().min(1).max(40),
+  /** Formatted for the locale, e.g. «CHF 5.00». */
+  amount: z.string().min(1).max(40),
+  /** End of the grace period. */
+  deadline: z.iso.datetime(),
+  /** Whole days left until then, as the studio counts them; for the reminder. */
+  daysLeft: z.number().int().min(1).max(366),
+  /** The member keeps access until the deadline (the invoice continues paid time). */
+  keepsAccess: z.boolean(),
+  /** The time zone the dates are shown in, e.g. Europe/Zurich. */
+  timeZone: z.string().min(1).max(64),
+  /**
+   * failed and reminder: the page for a new payment method; contains a
+   * secret, never logged. ended: the creator's page.
+   */
+  url: link,
+});
+
 export const emailJob = z.discriminatedUnion('kind', [
   signInLinkMail,
   guardianConsentMail,
@@ -156,6 +184,7 @@ export const emailJob = z.discriminatedUnion('kind', [
   dataExportReadyMail,
   purchaseReceiptMail,
   membershipNoticeMail,
+  paymentRecoveryMail,
 ]);
 
 export type EmailJob = z.infer<typeof emailJob>;
@@ -166,6 +195,7 @@ export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;
 export type DataExportReadyMail = z.infer<typeof dataExportReadyMail>;
 export type PurchaseReceiptMail = z.infer<typeof purchaseReceiptMail>;
 export type MembershipNoticeMail = z.infer<typeof membershipNoticeMail>;
+export type PaymentRecoveryMail = z.infer<typeof paymentRecoveryMail>;
 
 /**
  * The e-mails of a post go out from this queue: the worker finds the fans,
@@ -250,6 +280,23 @@ export const paymentsJob = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('reconcile') }),
   /** Queues events whose job was lost or failed. */
   z.object({ kind: z.literal('sweep') }),
+  /** Payment recovery (section 21): e-mails that are due and grace periods that ran out. */
+  z.object({ kind: z.literal('recoveries') }),
+  /**
+   * Pays a recovery's invoice with the payment method a fan set up, if
+   * nothing paid or tried it `since` then (section 21).
+   */
+  z.object({
+    kind: z.literal('recovery_pay'),
+    creatorId: uuid,
+    recoveryId: uuid,
+    checkoutId: z
+      .string()
+      .min(1)
+      .max(255)
+      .regex(/^cs_[A-Za-z0-9_]+$/),
+    since: z.iso.datetime(),
+  }),
 ]);
 
 export type PaymentsJob = z.infer<typeof paymentsJob>;

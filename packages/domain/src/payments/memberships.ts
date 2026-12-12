@@ -435,6 +435,11 @@ export interface MembershipAccessFacts {
   readonly paidThrough: Date | null;
   /** When the membership ended, if it did. */
   readonly endedAt: Date | null;
+  /**
+   * Until when an open payment recovery keeps access (section 21,
+   * `recoveryAccessUntil`); null or left out without one.
+   */
+  readonly recoveryUntil?: Date | null;
 }
 
 /**
@@ -445,7 +450,9 @@ export interface MembershipAccessFacts {
  *   first payment never came.
  * - Active: to the end of the current period; while a renewal is expected,
  *   for the allowance beyond it.
- * - Unpaid renewal and pause: to the end of what was paid for.
+ * - Unpaid renewal: to the end of what was paid for, or to the end of the
+ *   grace period of its recovery if that is later (B-1, section 21).
+ * - Pause: to the end of what was paid for.
  * - Ended: to the end, at the latest to the end of what was paid for.
  */
 export function membershipAccessUntil(
@@ -461,7 +468,12 @@ export function membershipAccessUntil(
       if (facts.cancelAtPeriodEnd) return facts.currentPeriodEnd;
       return new Date(facts.currentPeriodEnd.getTime() + allowanceHours * 3_600_000);
     }
-    case 'past_due':
+    case 'past_due': {
+      const { paidThrough } = facts;
+      const grace = facts.recoveryUntil ?? null;
+      if (grace === null) return paidThrough;
+      return paidThrough === null || grace.getTime() > paidThrough.getTime() ? grace : paidThrough;
+    }
     case 'paused':
       return facts.paidThrough;
     case 'canceled': {

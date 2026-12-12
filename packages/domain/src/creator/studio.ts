@@ -92,14 +92,18 @@ export const MEMBER_PAGE_SIZE = 50;
 export type MemberSegment =
   | { readonly kind: 'all' }
   | { readonly kind: 'new' }
+  /** «Zahlung offen»: a renewal failed and payment recovery runs (section 21). */
+  | { readonly kind: 'past_due' }
   | { readonly kind: 'ended' }
   | { readonly kind: 'tier'; readonly tierId: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** `all`, `new`, `ended` or `tier:<id>`; null for anything else. */
+/** `all`, `new`, `past_due`, `ended` or `tier:<id>`; null for anything else. */
 export function parseMemberSegment(text: string): MemberSegment | null {
-  if (text === 'all' || text === 'new' || text === 'ended') return { kind: text };
+  if (text === 'all' || text === 'new' || text === 'past_due' || text === 'ended') {
+    return { kind: text };
+  }
   const tierId = text.startsWith('tier:') ? text.slice(5).toLowerCase() : '';
   return UUID.test(tierId) ? { kind: 'tier', tierId } : null;
 }

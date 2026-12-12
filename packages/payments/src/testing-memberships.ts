@@ -2,9 +2,11 @@ import { addMonths, isPauseMonths, type MembershipInterval } from '@aera/domain'
 import {
   ProviderError,
   type InvoicePayment,
+  type InvoicePayResult,
   type NewCustomer,
   type NewMembershipCheckout,
   type NewPlanPrice,
+  type NewRecoveryCheckout,
   type NewSubscription,
   type PaymentProvider,
   type ProviderCheckout,
@@ -40,6 +42,8 @@ type MembershipMethod =
   | 'applyDiscount'
   | 'setPaymentMethod'
   | 'retrieveInvoice'
+  | 'createRecoveryCheckout'
+  | 'payInvoice'
   | 'voidInvoice'
   | 'retrieveMandate';
 
@@ -59,12 +63,21 @@ export interface PaymentOptions {
   readonly at?: Date;
   /** The payment fails: the invoice stays open. */
   readonly fails?: boolean;
+  /** Why it fails; `card_declined` unless given. */
+  readonly failureCode?: string;
 }
+
+/** Days until the stand-in tries a failed invoice again, as Smart Retries would. */
+export const MEMORY_RETRY_DAYS = 3;
+
+/** How a payment method the fan gives in a recovery checkout behaves when charged. */
+export type MemoryMethodBehaviour = 'pays' | 'declines' | 'needs_action';
 
 export interface MemoryMemberships {
   readonly customers: Map<string, NewCustomer>;
   readonly planPrices: Map<string, NewPlanPrice>;
   readonly membershipCheckoutInputs: Map<string, NewMembershipCheckout>;
+  readonly recoveryCheckoutInputs: Map<string, NewRecoveryCheckout>;
   readonly subscriptions: Map<string, ProviderSubscription>;
   readonly invoices: Map<string, ProviderInvoice>;
   readonly mandates: Map<string, ProviderMandate>;
@@ -104,6 +117,36 @@ export interface MemoryMemberships {
   endCancelled(subscriptionId: string): ProviderSubscription;
   /** The payment waiting for a change to a dearer plan is made (or fails for good). */
   settlePendingChange(subscriptionId: string, paid: boolean): ProviderSubscription;
+  /**
+   * Ends an open recovery checkout as the fan would: a payment method set up
+   * (TWINT leaves a mandate and ends the customer's earlier one), or
+   * expired. `behaviour` says how the method fares when charged.
+   */
+  completeRecoveryCheckout(
+    checkoutId: string,
+    end:
+      | {
+          readonly kind: 'set_up';
+          readonly method?: string;
+          readonly behaviour?: MemoryMethodBehaviour;
+        }
+      | { readonly kind: 'expired' },
+  ): ProviderCheckout;
+  /** Makes charges to a payment method behave so, e.g. a stored card that declines. */
+  setMethodBehaviour(paymentMethodId: string, behaviour: MemoryMethodBehaviour): void;
+  /**
+   * The provider tries a failed invoice again by its schedule: paid, or
+   * failed once more (and then tried again later, unless `last`).
+   */
+  retryInvoice(
+    invoiceId: string,
+    options?: PaymentOptions & { readonly last?: boolean },
+  ): { readonly subscription: ProviderSubscription; readonly invoice: ProviderInvoice };
+  /** The fan confirms (or fails to confirm) a payment that waits for them. */
+  confirmInvoicePayment(
+    invoiceId: string,
+    succeeded: boolean,
+  ): { readonly subscription: ProviderSubscription; readonly invoice: ProviderInvoice };
   /** Changes a subscription as Stripe or the fan would elsewhere. */
   updateSubscription(
     subscriptionId: string,
@@ -112,6 +155,8 @@ export interface MemoryMemberships {
 }
 
 type Methods = Pick<PaymentProvider, MembershipMethod>;
+
+const DAY = 86_400_000;
 
 function end(start: Date, interval: MembershipInterval): Date {
   return addMonths(start, interval === 'year' ? 12 : 1);
@@ -123,6 +168,8 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
   const membershipCheckoutInputs = new Map<string, NewMembershipCheckout>();
   const subscriptions = new Map<string, ProviderSubscription>();
   const invoices = new Map<string, ProviderInvoice>();
+  const recoveryCheckoutInputs = new Map<string, NewRecoveryCheckout>();
+  const behaviours = new Map<string, MemoryMethodBehaviour>();
   const mandates = new Map<string, ProviderMandate>();
   let declineNext = false;
 
@@ -206,9 +253,68 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
       priceId: input.priceId,
       clientSecret: input.paid ? null : `in_mem${number}_secret`,
       payment,
+      attemptCount: 1,
+      nextAttemptAt: input.paid ? null : new Date(at.getTime() + MEMORY_RETRY_DAYS * DAY),
+      attempt: input.paid
+        ? null
+        : { state: 'failed', failureCode: options.failureCode ?? 'card_declined' },
     };
     invoices.set(invoice.id, invoice);
     return invoice;
+  }
+
+  function invoiceOf(id: string): ProviderInvoice {
+    const found = invoices.get(id);
+    if (found === undefined) {
+      throw new ProviderError('rejected', 'No such invoice', { code: 'resource_missing' });
+    }
+    return found;
+  }
+
+  function behaviourOf(paymentMethodId: string | null): MemoryMethodBehaviour {
+    return paymentMethodId === null ? 'declines' : (behaviours.get(paymentMethodId) ?? 'pays');
+  }
+
+  /**
+   * An open invoice is paid with `paymentMethodId`; a subscription waiting
+   * for it (past due, or paused until it is paid) is active again.
+   */
+  function settleInvoice(
+    found: ProviderInvoice,
+    paymentMethodId: string | null,
+    at: Date,
+  ): { subscription: ProviderSubscription; invoice: ProviderInvoice } {
+    const number = ref();
+    const mandate = [...mandates.values()].find(
+      (entry) => entry.paymentMethodId === paymentMethodId && entry.status === 'active',
+    );
+    const paid: ProviderInvoice = {
+      ...found,
+      status: 'paid',
+      amountPaid: found.total,
+      clientSecret: null,
+      nextAttemptAt: null,
+      attempt: null,
+      payment: {
+        paymentId: `pi_mem${number}`,
+        chargeId: `ch_mem${number}`,
+        method: mandate?.type ?? 'card',
+        tax: found.tax,
+        fee: 60,
+        paidAt: at,
+        paymentMethodId,
+        mandateId: mandate?.id ?? null,
+      },
+    };
+    invoices.set(paid.id, paid);
+    const current = subscription(found.providerSubscriptionId ?? '');
+    const waiting =
+      current.latestInvoiceId === found.id &&
+      (current.status === 'past_due' || current.status === 'unpaid' || current.status === 'paused');
+    return {
+      invoice: paid,
+      subscription: waiting ? save({ ...current, status: 'active' }) : current,
+    };
   }
 
   function discounted(current: ProviderSubscription, amount: number): number {
@@ -287,6 +393,8 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
           currency: price.currency,
           expiresAt: input.expiresAt,
           payment: null,
+          recoveryId: null,
+          setup: null,
         };
         context.checkouts.set(id, created);
         membershipCheckoutInputs.set(id, input);
@@ -481,11 +589,66 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
     },
     async retrieveInvoice(id) {
       context.enter('retrieveInvoice', id);
-      const found = invoices.get(id);
-      if (found === undefined) {
-        throw new ProviderError('rejected', 'No such invoice', { code: 'resource_missing' });
-      }
-      return found;
+      return invoiceOf(id);
+    },
+    async createRecoveryCheckout(input) {
+      context.enter('createRecoveryCheckout', input);
+      return context.once(input.idempotencyKey, () => {
+        const id = `cs_test_rec${ref()}`;
+        const created: ProviderCheckout = {
+          id,
+          clientSecret: `${id}_secret`,
+          status: 'open',
+          paid: false,
+          orderId: null,
+          subscriptionId: null,
+          creatorId: input.creatorId,
+          providerSubscriptionId: null,
+          amount: null,
+          currency: input.currency,
+          expiresAt: input.expiresAt,
+          payment: null,
+          recoveryId: input.recoveryId,
+          setup: { succeeded: false, paymentMethodId: null, mandateId: null },
+        };
+        context.checkouts.set(id, created);
+        recoveryCheckoutInputs.set(id, input);
+        return created;
+      });
+    },
+    async payInvoice(input) {
+      context.enter('payInvoice', input);
+      return context.once(input.idempotencyKey, (): InvoicePayResult => {
+        const found = invoiceOf(input.id);
+        if (found.status === 'paid') return { outcome: 'paid', invoice: found, declineCode: null };
+        if (found.status !== 'open') {
+          throw new ProviderError('rejected', `The invoice is ${found.status}`, {
+            code: 'invoice_not_open',
+          });
+        }
+        const held = subscription(found.providerSubscriptionId ?? '');
+        const paymentMethodId = input.paymentMethodId ?? held.paymentMethodId;
+        const behaviour = declined({}) ? 'declines' : behaviourOf(paymentMethodId);
+        if (behaviour === 'pays') {
+          const { invoice } = settleInvoice(found, paymentMethodId, new Date());
+          return { outcome: 'paid', invoice, declineCode: null };
+        }
+        if (behaviour === 'needs_action' && input.onSession) {
+          const waiting: ProviderInvoice = {
+            ...found,
+            attempt: { state: 'requires_action', failureCode: 'authentication_required' },
+          };
+          invoices.set(waiting.id, waiting);
+          return { outcome: 'requires_action', invoice: waiting, declineCode: null };
+        }
+        const code = behaviour === 'needs_action' ? 'authentication_required' : 'card_declined';
+        const refused: ProviderInvoice = {
+          ...found,
+          attempt: { state: 'failed', failureCode: code },
+        };
+        invoices.set(refused.id, refused);
+        return { outcome: 'declined', invoice: refused, declineCode: code };
+      });
     },
     async voidInvoice(input) {
       context.enter('voidInvoice', input);
@@ -499,7 +662,13 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
           code: 'invoice_unexpected_state',
         });
       }
-      const voided: ProviderInvoice = { ...found, status: 'void', clientSecret: null };
+      const voided: ProviderInvoice = {
+        ...found,
+        status: 'void',
+        clientSecret: null,
+        nextAttemptAt: null,
+        attempt: null,
+      };
       invoices.set(voided.id, voided);
       const held =
         found.providerSubscriptionId === null
@@ -525,9 +694,81 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
     customers,
     planPrices,
     membershipCheckoutInputs,
+    recoveryCheckoutInputs,
     subscriptions,
     invoices,
     mandates,
+    completeRecoveryCheckout(checkoutId, outcome) {
+      const open = context.checkouts.get(checkoutId);
+      if (open === undefined || !recoveryCheckoutInputs.has(checkoutId) || open.status !== 'open') {
+        throw new Error(`Checkout ${checkoutId} is no open recovery checkout`);
+      }
+      if (outcome.kind === 'expired') {
+        const expired: ProviderCheckout = { ...open, clientSecret: null, status: 'expired' };
+        context.checkouts.set(checkoutId, expired);
+        return expired;
+      }
+      const paymentMethodId = `pm_mem${ref()}`;
+      behaviours.set(paymentMethodId, outcome.behaviour ?? 'pays');
+      let mandateId: string | null = null;
+      if (outcome.method === 'twint') {
+        // A new mandate revokes the customer's earlier one, as TWINT does.
+        for (const mandate of mandates.values()) {
+          if (mandate.status === 'active')
+            mandates.set(mandate.id, { ...mandate, status: 'inactive' });
+        }
+        mandateId = `mandate_mem${ref()}`;
+        mandates.set(mandateId, {
+          id: mandateId,
+          status: 'active',
+          paymentMethodId,
+          type: 'twint',
+        });
+      }
+      const done: ProviderCheckout = {
+        ...open,
+        clientSecret: null,
+        status: 'complete',
+        setup: { succeeded: true, paymentMethodId, mandateId },
+      };
+      context.checkouts.set(checkoutId, done);
+      return done;
+    },
+    setMethodBehaviour(paymentMethodId, behaviour) {
+      behaviours.set(paymentMethodId, behaviour);
+    },
+    retryInvoice(invoiceId, options = {}) {
+      const found = invoiceOf(invoiceId);
+      if (found.status !== 'open') throw new Error(`Invoice ${invoiceId} is not open`);
+      const held = subscription(found.providerSubscriptionId ?? '');
+      const at = options.at ?? new Date();
+      if (!declined(options) && behaviourOf(held.paymentMethodId) === 'pays') {
+        return settleInvoice(found, held.paymentMethodId, at);
+      }
+      const failed: ProviderInvoice = {
+        ...found,
+        attemptCount: found.attemptCount + 1,
+        nextAttemptAt:
+          options.last === true ? null : new Date(at.getTime() + MEMORY_RETRY_DAYS * DAY),
+        attempt: { state: 'failed', failureCode: options.failureCode ?? 'card_declined' },
+      };
+      invoices.set(failed.id, failed);
+      return { subscription: held, invoice: failed };
+    },
+    confirmInvoicePayment(invoiceId, succeeded) {
+      const found = invoiceOf(invoiceId);
+      if (found.status !== 'open' || found.attempt?.state !== 'requires_action') {
+        throw new Error(`Invoice ${invoiceId} waits for no confirmation`);
+      }
+      const held = subscription(found.providerSubscriptionId ?? '');
+      if (succeeded) return settleInvoice(found, held.paymentMethodId, new Date());
+      const failed: ProviderInvoice = {
+        ...found,
+        attempt: { state: 'failed', failureCode: 'payment_intent_authentication_failure' },
+      };
+      invoices.set(failed.id, failed);
+      return { subscription: held, invoice: failed };
+    },
     declineNextPayment() {
       declineNext = true;
     },
@@ -673,6 +914,8 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
           status: 'paid',
           amountPaid: open.total,
           clientSecret: null,
+          nextAttemptAt: null,
+          attempt: null,
           payment: {
             paymentId: `pi_mem${ref()}`,
             chargeId: `ch_mem${ref()}`,

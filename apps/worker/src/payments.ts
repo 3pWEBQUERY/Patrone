@@ -42,7 +42,14 @@ import {
 } from '@aera/payments';
 import { CHECKOUT_EVENT_PREFIX, checkoutEvent, type CheckoutPlatform } from './checkout.js';
 import type { QueuedJob } from './data-export.js';
+import type { RecoverySettings } from './membership-mail.js';
 import { isMembershipEvent, membershipCheckoutEvent, membershipEvent } from './memberships.js';
+import {
+  payRecovery,
+  RECOVERIES_EVERY_MS,
+  recoveryCheckoutEvent,
+  sweepRecoveries,
+} from './recoveries.js';
 
 /**
  * The payment layer's background work (PRD ON-10, ST-5, section 9 and 11):
@@ -58,6 +65,9 @@ import { isMembershipEvent, membershipCheckoutEvent, membershipEvent } from './m
  * - reconcile: daily, Aera's records are compared with the provider's;
  *   what can be mended is mended, the rest is kept as findings.
  * - sweep: hourly, events whose job was lost or failed are queued again.
+ * - recoveries: every few minutes, the e-mails and deadlines of payment
+ *   recovery (./recoveries.ts); recovery_pay: a fan's new payment method
+ *   pays the failed invoice if the page did not.
  */
 
 /** How often the due transfers are queued. */
@@ -111,6 +121,8 @@ export interface PaymentsDeps {
   /** Tells the API that a membership changed, for the fan's open page (section 20). */
   readonly membershipEvents: { changed(event: MembershipChanged): Promise<void> };
   readonly platform: CheckoutPlatform;
+  /** Payment recovery (section 21): the grace period, the reminder and the link of the e-mails. */
+  readonly recovery: RecoverySettings;
   readonly logger: Logger;
   readonly now: () => Date;
 }
@@ -396,12 +408,16 @@ async function transferEvent(deps: PaymentsDeps, event: ProviderEventRow): Promi
   return processed(confirmation.kind === 'confirmed' ? 'Marked sent and booked' : undefined);
 }
 
-/** A checkout of an order (./checkout.ts) or of a membership (./memberships.ts). */
+/**
+ * A checkout of an order (./checkout.ts), of a membership (./memberships.ts)
+ * or for a new payment method of a payment recovery (./recoveries.ts).
+ */
 async function anyCheckoutEvent(deps: PaymentsDeps, event: ProviderEventRow): Promise<Handled> {
   if (event.relatedObjectId === null || event.accountId !== null) {
     return ignored('The event names no checkout of the platform');
   }
   const checkout = await deps.provider.retrieveCheckout(event.relatedObjectId);
+  if (checkout.recoveryId !== null) return recoveryCheckoutEvent(deps, event, checkout);
   return checkout.subscriptionId === null
     ? checkoutEvent(deps, event, checkout)
     : membershipCheckoutEvent(deps, event, checkout);
@@ -787,6 +803,10 @@ export function paymentsProcessor(deps: PaymentsDeps): (job: Job) => Promise<unk
         return reconcile(deps);
       case 'sweep':
         return sweep(deps);
+      case 'recoveries':
+        return sweepRecoveries(deps);
+      case 'recovery_pay':
+        return payRecovery(deps, data);
     }
   };
 }
@@ -812,7 +832,10 @@ export interface PaymentsWorker {
   close(): Promise<void>;
 }
 
-/** Starts the consumer and its schedules: transfers, the sweep and the nightly reconciliation. */
+/**
+ * Starts the consumer and its schedules: transfers, the sweep, payment
+ * recovery and the nightly reconciliation.
+ */
 export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<PaymentsWorker> {
   const queue = new Queue<PaymentsJob>(PAYMENTS_QUEUE, {
     connection: deps.connection,
@@ -859,6 +882,7 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
             opts: {
               jobId: job.id,
               ...(job.data.kind === 'transfer' ? PAYMENTS_TRANSFER_JOB_OPTIONS : {}),
+              ...(job.delay === undefined ? {} : { delay: job.delay }),
             },
           })),
         );
@@ -888,6 +912,11 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
     'payments-transfers',
     { every: TRANSFERS_EVERY_MS },
     { name: 'transfers', data: { kind: 'transfers' } },
+  );
+  await queue.upsertJobScheduler(
+    'payments-recoveries',
+    { every: RECOVERIES_EVERY_MS },
+    { name: 'recoveries', data: { kind: 'recoveries' } },
   );
   await queue.upsertJobScheduler(
     'payments-reconcile',

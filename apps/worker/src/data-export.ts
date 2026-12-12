@@ -44,6 +44,8 @@ const DAY_SECONDS = 24 * 60 * 60;
 export interface QueuedJob<T> {
   readonly id: string;
   readonly data: T;
+  /** Milliseconds to wait before the job runs; none for at once. */
+  readonly delay?: number;
 }
 
 export interface DataExportDeps {

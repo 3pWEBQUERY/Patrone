@@ -240,8 +240,12 @@ export function v1CheckoutSession(overrides: {
   amount?: number | null;
   currency?: string | null;
   tax?: number | null;
-  /** A checkout for a membership (section 20). */
-  mode?: 'payment' | 'subscription';
+  /** A checkout for a membership (section 20) or for a new payment method (section 21). */
+  mode?: 'payment' | 'subscription' | 'setup';
+  recoveryId?: string;
+  /** The setup intent of a setup checkout; a string leaves it unexpanded. */
+  setupIntent?:
+    string | { status?: string; paymentMethod?: string | null; mandate?: string | null } | null;
   subscriptionId?: string;
   subscription?: string | null;
   paid?: {
@@ -299,6 +303,8 @@ export function v1CheckoutSession(overrides: {
   if (overrides.subscriptionId !== undefined) {
     metadata.aera_subscription_id = overrides.subscriptionId;
   }
+  if (overrides.recoveryId !== undefined) metadata.aera_recovery_id = overrides.recoveryId;
+  const setup = overrides.setupIntent;
   return {
     id,
     object: 'checkout.session',
@@ -312,6 +318,16 @@ export function v1CheckoutSession(overrides: {
     mode: overrides.mode ?? 'payment',
     payment_intent: intent,
     subscription: overrides.subscription ?? null,
+    setup_intent:
+      setup === undefined || setup === null || typeof setup === 'string'
+        ? (setup ?? null)
+        : {
+            id: 'seti_1',
+            object: 'setup_intent',
+            status: setup.status ?? 'succeeded',
+            payment_method: setup.paymentMethod === undefined ? 'pm_new' : setup.paymentMethod,
+            mandate: setup.mandate ?? null,
+          },
     payment_status: overrides.paymentStatus ?? (paid === undefined ? 'unpaid' : 'paid'),
     status,
     total_details:
@@ -466,6 +482,10 @@ export function v1Invoice(overrides: {
   taxes?: number[] | null;
   secret?: string | null;
   customer?: string | null;
+  attempts?: number;
+  nextAttempt?: number | null;
+  /** Open payment intents of an unpaid invoice, by id and creation time. */
+  openPayments?: { intent: string; created: number }[];
 }): Record<string, unknown> {
   const status = overrides.status === undefined ? 'paid' : overrides.status;
   const paid = overrides.paid ?? status === 'paid';
@@ -482,6 +502,8 @@ export function v1Invoice(overrides: {
     customer: overrides.customer === undefined ? 'cus_1' : overrides.customer,
     total: 500,
     amount_paid: paid ? 500 : 0,
+    attempt_count: overrides.attempts ?? 1,
+    next_payment_attempt: overrides.nextAttempt ?? null,
     total_taxes:
       overrides.taxes === null
         ? null
@@ -535,7 +557,13 @@ export function v1Invoice(overrides: {
               payment: { type: 'payment_intent', payment_intent: 'pi_1' },
             },
           ]
-        : [],
+        : (overrides.openPayments ?? []).map((entry, index) => ({
+            id: `inpay_open_${String(index)}`,
+            object: 'invoice_payment',
+            status: 'open',
+            created: entry.created,
+            payment: { type: 'payment_intent', payment_intent: entry.intent },
+          })),
       has_more: false,
       url: '/v1/invoice_payments',
     },
@@ -577,6 +605,27 @@ export function v1PaymentIntent(overrides: {
           : { type: method },
       status: 'succeeded',
     },
+  };
+}
+
+/** The payment intent of an unpaid invoice, as a failed or waiting attempt leaves it. */
+export function v1OpenIntent(overrides: {
+  id?: string;
+  status?: string;
+  error?: { code?: string; decline_code?: string } | null;
+}): Record<string, unknown> {
+  return {
+    id: overrides.id ?? 'pi_open',
+    object: 'payment_intent',
+    status: overrides.status ?? 'requires_payment_method',
+    last_payment_error:
+      overrides.error === null
+        ? null
+        : {
+            type: 'card_error',
+            ...(overrides.error ?? { code: 'card_declined', decline_code: 'insufficient_funds' }),
+          },
+    latest_charge: null,
   };
 }
 

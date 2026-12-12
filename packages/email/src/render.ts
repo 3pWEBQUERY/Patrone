@@ -362,6 +362,58 @@ function membershipNotice(
   return { subject: format(job.locale, texts.subject, values), text, html };
 }
 
+function paymentRecovery(
+  job: Extract<EmailJob, { kind: 'payment_recovery' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.paymentRecovery;
+  const values = {
+    event: job.event,
+    page: job.pageName,
+    tier: job.tierName,
+    amount: job.amount,
+    days: job.daysLeft,
+    date: new Intl.DateTimeFormat(job.locale, {
+      dateStyle: 'long',
+      timeZone: job.timeZone,
+    }).format(new Date(job.deadline)),
+  };
+  const open = job.event !== 'ended';
+  const body = format(job.locale, texts.body, values);
+  const fact = [
+    format(job.locale, texts.fact, values),
+    ...(open && job.keepsAccess ? [texts.access] : []),
+  ].join(' ');
+  const button = format(job.locale, texts.button, values);
+  const url = escapeHtml(job.url);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 24px">${escapeHtml(fact)}</p>`,
+      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(button)}</a></p>`,
+      ...(open ? [`<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.note)}</p>`] : []),
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    body,
+    '',
+    fact,
+    '',
+    `${button}: ${job.url}`,
+    ...(open ? ['', texts.note] : []),
+    '',
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
 /** Subject, plain text and HTML of an e-mail, in the language of the job. */
 export function renderEmail(job: EmailJob): RenderedEmail {
   const t = messages[job.locale].email;
@@ -380,5 +432,7 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return purchaseReceipt(job, t);
     case 'membership_notice':
       return membershipNotice(job, t);
+    case 'payment_recovery':
+      return paymentRecovery(job, t);
   }
 }

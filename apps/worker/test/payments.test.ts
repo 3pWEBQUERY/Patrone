@@ -1,3 +1,4 @@
+import type { RecoverySettings } from '../src/membership-mail.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Queue, QueueEvents, UnrecoverableError, type Job } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -72,6 +73,14 @@ const PLATFORM = {
   newCreatorPeriodDays: 90,
 } as const;
 
+/** Payment recovery as configured by default (F-66); the link key is a test value. */
+const RECOVERY: RecoverySettings = {
+  graceDays: 7,
+  reminderDays: 2,
+  linkKey: Buffer.alloc(32, 7),
+  domain: 'aera.localhost',
+};
+
 function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
   return {
     orderEvents: {
@@ -97,6 +106,7 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
       },
     },
     platform: PLATFORM,
+    recovery: RECOVERY,
     logger,
     now,
     ...overrides,
@@ -952,6 +962,7 @@ describe('queue', () => {
       db,
       provider,
       platform: PLATFORM,
+      recovery: RECOVERY,
       logger,
       now,
       prefix,
@@ -960,6 +971,7 @@ describe('queue', () => {
       const schedules = await queue.getJobSchedulers();
       expect(schedules.map((schedule) => schedule.key).sort()).toEqual([
         'payments-reconcile',
+        'payments-recoveries',
         'payments-sweep',
         'payments-transfers',
       ]);
