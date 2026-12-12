@@ -643,3 +643,99 @@ export function v1Mandate(overrides: {
     type: 'multi_use',
   };
 }
+
+export function v1Refund(overrides: {
+  id?: string;
+  amount?: number;
+  status?: string | null;
+  refundId?: string;
+  paymentIntent?: string | null;
+  failureReason?: string;
+  currency?: string;
+}): Record<string, unknown> {
+  return {
+    id: overrides.id ?? 're_test_1',
+    object: 'refund',
+    amount: overrides.amount ?? 1000,
+    charge: 'ch_test_1',
+    created: 1_765_530_000,
+    currency: overrides.currency ?? 'chf',
+    metadata: overrides.refundId === undefined ? {} : { aera_refund_id: overrides.refundId },
+    payment_intent: overrides.paymentIntent === undefined ? 'pi_test_1' : overrides.paymentIntent,
+    status: overrides.status === undefined ? 'pending' : overrides.status,
+    ...(overrides.failureReason === undefined ? {} : { failure_reason: overrides.failureReason }),
+  };
+}
+
+/** A balance transaction of a dispute: negative amounts withdraw, positive reinstate. */
+export function v1DisputeTransaction(overrides: {
+  amount: number;
+  fee?: number;
+  created?: number;
+  currency?: string;
+  exchangeRate?: number | null;
+}): Record<string, unknown> {
+  return {
+    id: `txn_${String(overrides.amount)}_${String(overrides.fee ?? 0)}`,
+    object: 'balance_transaction',
+    amount: overrides.amount,
+    created: overrides.created ?? 1_765_600_000,
+    currency: overrides.currency ?? 'chf',
+    exchange_rate: overrides.exchangeRate ?? null,
+    fee: overrides.fee ?? 0,
+    net: overrides.amount - (overrides.fee ?? 0),
+    reporting_category: overrides.amount < 0 ? 'dispute' : 'dispute_reversal',
+    type: 'adjustment',
+  };
+}
+
+export function v1Dispute(overrides: {
+  id?: string;
+  amount?: number;
+  status?: string;
+  reason?: string;
+  dueBy?: number | null;
+  paymentIntent?: string | null;
+  currency?: string;
+  transactions?: Record<string, unknown>[];
+}): Record<string, unknown> {
+  return {
+    id: overrides.id ?? 'dp_test_1',
+    object: 'dispute',
+    amount: overrides.amount ?? 1000,
+    balance_transactions: overrides.transactions ?? [],
+    charge: 'ch_test_1',
+    created: 1_765_590_000,
+    currency: overrides.currency ?? 'chf',
+    evidence_details: {
+      due_by: overrides.dueBy === undefined ? 1_766_800_000 : overrides.dueBy,
+      has_evidence: false,
+      past_due: false,
+      submission_count: 0,
+    },
+    is_charge_refundable: false,
+    livemode: false,
+    metadata: {},
+    payment_intent: overrides.paymentIntent === undefined ? 'pi_test_1' : overrides.paymentIntent,
+    reason: overrides.reason ?? 'fraudulent',
+    status: overrides.status ?? 'needs_response',
+  };
+}
+
+export function v1TransferReversal(overrides: {
+  id?: string;
+  amount?: number;
+  transfer?: string;
+  recoveryId?: string;
+}): Record<string, unknown> {
+  return {
+    id: overrides.id ?? 'trr_test_1',
+    object: 'transfer_reversal',
+    amount: overrides.amount ?? 500,
+    created: 1_765_600_000,
+    currency: 'chf',
+    metadata:
+      overrides.recoveryId === undefined ? {} : { aera_share_recovery_id: overrides.recoveryId },
+    transfer: overrides.transfer ?? 'tr_test_1',
+  };
+}

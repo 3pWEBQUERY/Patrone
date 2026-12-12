@@ -17,8 +17,15 @@ import {
 } from './provider.js';
 import { createStripeProvider } from './stripe.js';
 import { memoryMemberships, type MemoryMemberships } from './testing-memberships.js';
+import { memoryReversals, type MemoryPayment, type MemoryReversals } from './testing-reversals.js';
 
 export type { MemoryMemberships, PaymentOptions } from './testing-memberships.js';
+export {
+  MEMORY_DISPUTE_FEE,
+  type DisputeOpening,
+  type MemoryPayment,
+  type MemoryReversals,
+} from './testing-reversals.js';
 
 /**
  * For the tests of the apps only: a payment provider in memory, whose
@@ -82,7 +89,7 @@ export type CheckoutEnd =
   | { readonly kind: 'pending' }
   | { readonly kind: 'expired' };
 
-export interface MemoryProvider extends PaymentProvider, MemoryMemberships {
+export interface MemoryProvider extends PaymentProvider, MemoryMemberships, MemoryReversals {
   readonly checkouts: Map<string, ProviderCheckout>;
   /** What each checkout was opened with. */
   readonly checkoutInputs: Map<string, NewCheckout>;
@@ -168,8 +175,49 @@ export function createMemoryProvider(
     checkouts,
   });
 
+  /** Payments of checkouts and of membership invoices, as Stripe keeps their charges. */
+  function paymentOf(
+    of: { readonly paymentId: string } | { readonly chargeId: string },
+  ): MemoryPayment | null {
+    const matches = (payment: { readonly paymentId: string; readonly chargeId: string }) =>
+      'paymentId' in of ? payment.paymentId === of.paymentId : payment.chargeId === of.chargeId;
+    for (const session of checkouts.values()) {
+      const payment = session.payment;
+      if (payment !== null && matches(payment) && session.amount !== null) {
+        return {
+          paymentId: payment.paymentId,
+          chargeId: payment.chargeId,
+          amount: BigInt(session.amount),
+          currency: (session.currency ?? '').toUpperCase(),
+        };
+      }
+    }
+    for (const invoice of memberships.invoices.values()) {
+      const payment = invoice.payment;
+      if (payment !== null && matches(payment)) {
+        return {
+          paymentId: payment.paymentId,
+          chargeId: payment.chargeId,
+          amount: BigInt(invoice.amountPaid),
+          currency: invoice.currency.toUpperCase(),
+        };
+      }
+    }
+    return null;
+  }
+
+  const reversals = memoryReversals({
+    tag,
+    next: () => ++sequence,
+    enter,
+    once,
+    paymentOf,
+    transfers,
+  });
+
   return {
     ...memberships,
+    ...reversals,
     livemode: options.livemode ?? false,
     checkouts,
     checkoutInputs,

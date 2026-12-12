@@ -76,6 +76,8 @@ const ENTITLEMENTS: Rule = {
     'packages/db/src/members.ts': 'lists the members of a creator for the access check',
     'packages/db/src/orders.ts':
       'grants the entitlement of a paid order, in the transaction that books the payment',
+    'packages/db/src/reversals.ts':
+      'ends the entitlement of a refunded or lost purchase and grants it again after a won dispute, in the transaction that books it (section 22)',
     'packages/db/src/subscriptions.ts':
       'moves the entitlement of a membership with the payment and the provider’s state (section 20)',
   },
@@ -101,6 +103,8 @@ const RAW_SQL: Rule = {
       'the random draw of spot checks across creators (A-2), one bound statement',
     'packages/db/src/payments.ts':
       'the sent transfers of all creators for the reconciliation, joined on creator_id, one bound statement',
+    'packages/db/src/reversals.ts':
+      'the share reversals still to make across creators for the sweep, joined on creator_id, one bound statement',
   },
 };
 

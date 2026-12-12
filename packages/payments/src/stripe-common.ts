@@ -17,6 +17,8 @@ export const USER_KEY = 'aera_user_id';
 export const PRICE_KEY = 'aera_price_id';
 export const TIER_KEY = 'aera_tier_id';
 export const RECOVERY_KEY = 'aera_recovery_id';
+export const REFUND_KEY = 'aera_refund_id';
+export const SHARE_RECOVERY_KEY = 'aera_share_recovery_id';
 
 export function metadataValue(metadata: Stripe.Metadata | null, key: string): string | null {
   const value = metadata?.[key];

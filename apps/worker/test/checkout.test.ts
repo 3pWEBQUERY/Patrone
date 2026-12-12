@@ -67,6 +67,9 @@ const PLATFORM: CheckoutPlatform = {
   newCreatorPeriodDays: 90,
 };
 
+/** Who bears the provider's fees on refunds and disputes, as configured by default (F-67). */
+const FEE_BEARERS = { refund: 'platform', dispute: 'platform' } as const;
+
 /** Payment recovery as configured by default (F-66); the link key is a test value. */
 const RECOVERY: RecoverySettings = {
   graceDays: 7,
@@ -116,6 +119,7 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     },
     platform: PLATFORM,
     recovery: RECOVERY,
+    feeBearers: FEE_BEARERS,
     logger,
     now,
     ...overrides,
@@ -902,6 +906,7 @@ describe('queue', () => {
       provider,
       platform: PLATFORM,
       recovery: RECOVERY,
+      feeBearers: FEE_BEARERS,
       logger,
       now,
       prefix,

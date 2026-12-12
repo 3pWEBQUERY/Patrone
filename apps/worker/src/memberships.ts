@@ -908,6 +908,41 @@ function isEnded(status: SubscriptionStatus): boolean {
   return status === 'expired' || status === 'canceled';
 }
 
+/** The provider's states of a subscription that has ended for good. */
+export const ENDED_AT_PROVIDER: readonly ProviderSubscription['status'][] = [
+  'canceled',
+  'incomplete_expired',
+];
+
+/**
+ * Ends a membership now, without another charge (a full refund or a
+ * dispute, section 22): the provider cancels the subscription at once,
+ * and settling takes the end over. A subscription that already ended is
+ * only settled. `idempotencyKey` names the cause, so that asking again
+ * changes nothing.
+ */
+export async function endMembershipNow(
+  deps: MembershipDeps,
+  tenant: TenantDb,
+  subscriptionId: string,
+  idempotencyKey: string,
+  log: Record<string, unknown>,
+): Promise<'ended' | 'skipped'> {
+  const membership = await findMembership(tenant, subscriptionId);
+  if (membership?.providerSubscriptionId == null) return 'skipped';
+  let subscription = await deps.provider.retrieveSubscription(membership.providerSubscriptionId);
+  if (!ENDED_AT_PROVIDER.includes(subscription.status)) {
+    subscription = await deps.provider.cancelSubscription({
+      id: subscription.id,
+      at: 'now',
+      idempotencyKey,
+    });
+  }
+  await settle(deps, tenant, membership, subscription, [], { ...log, subscriptionId });
+  deps.logger.info({ ...log, subscriptionId }, 'membership ended now');
+  return 'ended';
+}
+
 // ── Events ─────────────────────────────────────────────────────────────
 
 /** A checkout in which a fan joins a tier (from the checkout events, read in ./payments.ts). */

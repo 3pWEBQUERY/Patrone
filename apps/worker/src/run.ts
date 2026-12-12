@@ -110,6 +110,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
             newCreatorTransferDelayDays: config.newCreatorTransferDelayDays,
             newCreatorPeriodDays: config.newCreatorPeriodDays,
           },
+          feeBearers: config.feeBearers,
           recovery: {
             graceDays: config.dunningGraceDays,
             reminderDays: config.dunningReminderDays,

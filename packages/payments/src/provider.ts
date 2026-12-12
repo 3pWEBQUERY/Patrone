@@ -432,6 +432,95 @@ export interface SubscriptionAction {
 }
 
 /** An event as the provider announces it; thin, so it carries no state. */
+// Refunds, disputes and transfer reversals (section 22).
+
+export interface NewRefund {
+  /** The provider's payment (Stripe: the PaymentIntent). */
+  readonly paymentId: string;
+  /** Minor units, positive. */
+  readonly amount: bigint;
+  /** ISO 4217, upper case; the provider refuses another than the payment's. */
+  readonly currency: string;
+  /** Aera's refund id, kept with the provider's refund. */
+  readonly refundId: string;
+  readonly creatorId: string;
+  readonly idempotencyKey: string;
+}
+
+/** Only `succeeded` is final money back; `failed` can follow it (the fan's bank refused). */
+export type ProviderRefundStatus =
+  'pending' | 'requires_action' | 'succeeded' | 'failed' | 'canceled';
+
+export interface ProviderRefund {
+  readonly id: string;
+  /** The provider's payment it refunds; null if it names none. */
+  readonly paymentId: string | null;
+  readonly amount: bigint;
+  readonly currency: string;
+  readonly status: ProviderRefundStatus;
+  /** Aera's refund, if Aera asked for it; null for one made in the provider's dashboard. */
+  readonly refundId: string | null;
+  /** The provider's reason once failed, e.g. `expired_or_canceled_card`. */
+  readonly failureReason: string | null;
+  readonly createdAt: Date;
+}
+
+export type ProviderDisputeOutcome = 'won' | 'lost' | 'closed';
+
+export interface ProviderDispute {
+  readonly id: string;
+  /** The provider's payment the fan disputes; null if it names none. */
+  readonly paymentId: string | null;
+  /** What the fan disputes; it can differ from the payment. */
+  readonly amount: bigint;
+  readonly currency: string;
+  /** The provider's reason, e.g. `fraudulent`. */
+  readonly reason: string;
+  /** The provider's own status, kept as it is, e.g. `needs_response`. */
+  readonly status: string;
+  /** An inquiry before a dispute: no money moves (Stripe: `warning_*`). */
+  readonly inquiry: boolean;
+  /** Null while it is open; `closed` for an inquiry that ended, or a dispute prevented. */
+  readonly outcome: ProviderDisputeOutcome | null;
+  readonly evidenceDueBy: Date | null;
+  /** When the money was taken from the platform; null while it was not. */
+  readonly withdrawnAt: Date | null;
+  /** When the money came back; null while it did not. */
+  readonly reinstatedAt: Date | null;
+  /**
+   * The provider's fees taken with the money, in minor units of the
+   * dispute's currency (converted at the provider's rate, F-52).
+   */
+  readonly fee: bigint;
+  /** The fees the provider gave back, in the same units. */
+  readonly feeReturned: bigint;
+  /** All fees of the dispute less those given back, in the same units. */
+  readonly netFee: bigint;
+  readonly createdAt: Date;
+}
+
+export interface NewTransferReversal {
+  /** The provider's transfer to take money back from. */
+  readonly transferId: string;
+  /** Minor units, positive, in the transfer's currency. */
+  readonly amount: bigint;
+  /** Aera's share recovery it is for. */
+  readonly recoveryId: string;
+  readonly creatorId: string;
+  readonly idempotencyKey: string;
+}
+
+export interface ProviderTransferReversal {
+  readonly id: string;
+  /** The provider's transfer it took money back from. */
+  readonly transferId: string;
+  readonly amount: bigint;
+  readonly currency: string;
+  /** Aera's share recovery, if Aera made it. */
+  readonly recoveryId: string | null;
+  readonly createdAt: Date;
+}
+
 export interface ProviderEvent {
   readonly id: string;
   readonly type: string;
@@ -543,6 +632,20 @@ export interface PaymentProvider {
     readonly idempotencyKey: string;
   }): Promise<ProviderInvoice>;
   retrieveMandate(mandateId: string): Promise<ProviderMandate>;
+  // Refunds, disputes and transfer reversals (section 22).
+  /** Refunds part or all of a payment; Aera books it once the provider reports `succeeded`. */
+  createRefund(input: NewRefund): Promise<ProviderRefund>;
+  retrieveRefund(refundId: string): Promise<ProviderRefund>;
+  /** The refunds of a payment, or of the charge of a payment, newest first. */
+  listRefunds(
+    of: { readonly paymentId: string } | { readonly chargeId: string },
+  ): AsyncIterable<ProviderRefund>;
+  /** A dispute with what it moved: money withdrawn and given back, fees. */
+  retrieveDispute(disputeId: string): Promise<ProviderDispute>;
+  /** Takes part of a transfer back from the creator's account. */
+  createTransferReversal(input: NewTransferReversal): Promise<ProviderTransferReversal>;
+  /** The reversals of a transfer, newest first. */
+  listTransferReversals(transferId: string): AsyncIterable<ProviderTransferReversal>;
   /** Checks the signature and reads the event; throws ProviderSignatureError. */
   parseEvent(payload: Buffer, signature: string): ProviderEvent;
 }

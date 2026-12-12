@@ -297,6 +297,12 @@ export const paymentsJob = z.discriminatedUnion('kind', [
       .regex(/^cs_[A-Za-z0-9_]+$/),
     since: z.iso.datetime(),
   }),
+  /** Refunds and transfer reversals still due (section 22): queues one job each. */
+  z.object({ kind: z.literal('reversals') }),
+  /** Sends one refund Aera asked for to the provider; one job per refund at a time. */
+  z.object({ kind: z.literal('refund'), creatorId: uuid, refundId: uuid }),
+  /** Takes a creator's share back with a transfer reversal; one job per recovery at a time. */
+  z.object({ kind: z.literal('transfer_reversal'), creatorId: uuid, recoveryId: uuid }),
 ]);
 
 export type PaymentsJob = z.infer<typeof paymentsJob>;
@@ -323,9 +329,20 @@ export function paymentsTransferJobId(transferId: string): string {
   return `transfer_${transferId}`;
 }
 
+/** One job per refund: while it waits or runs, the refund is not sent by another. */
+export function paymentsRefundJobId(refundId: string): string {
+  return `refund_${refundId}`;
+}
+
+/** One job per share recovery: its transfer reversal is not asked for twice at once. */
+export function paymentsReversalJobId(recoveryId: string): string {
+  return `transfer_reversal_${recoveryId}`;
+}
+
 /**
  * A transfer job gives up soon and is removed, so the next run of
- * `transfers` (every few minutes) queues it again.
+ * `transfers` (every few minutes) queues it again. Refund and transfer
+ * reversal jobs do the same with the run of `reversals`.
  */
 export const PAYMENTS_TRANSFER_JOB_OPTIONS = {
   attempts: 3,

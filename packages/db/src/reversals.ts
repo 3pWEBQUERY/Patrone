@@ -366,6 +366,24 @@ export async function refundableOf(tenant: TenantDb, paymentId: string): Promise
   return money(left > 0n ? left : 0n, facts.split.gross.currency);
 }
 
+/** The provider's id of a payment (Stripe: the PaymentIntent), to refund it. */
+export async function providerPaymentOf(
+  tenant: TenantModels,
+  paymentId: string,
+): Promise<string | null> {
+  if (!isUuid(paymentId)) return null;
+  const order = await tenant.order.findFirst({
+    where: { paymentId },
+    select: { providerPaymentId: true },
+  });
+  if (order !== null) return order.providerPaymentId;
+  const paid = await tenant.subscriptionPayment.findFirst({
+    where: { paymentId },
+    select: { providerPaymentId: true },
+  });
+  return paid?.providerPaymentId ?? null;
+}
+
 /** What a refund or a dispute does to access, for the caller to carry out. */
 export interface AccessEnd {
   /** The order whose purchase is locked now (already done here). */
@@ -700,7 +718,7 @@ export async function attachProviderRefund(
   return refund;
 }
 
-export interface ProviderRefund {
+export interface RefundReport {
   readonly paymentId: string;
   readonly providerRefundId: string;
   readonly amount: Money;
@@ -714,7 +732,7 @@ export interface ProviderRefund {
  */
 export async function recordProviderRefund(
   tenant: TenantDb,
-  input: ProviderRefund,
+  input: RefundReport,
 ): Promise<{ readonly created: boolean; readonly refund: RefundRow }> {
   const known = await tenant.refund.findFirst({
     where: { providerRefundId: input.providerRefundId },
@@ -954,6 +972,13 @@ export async function recordDispute(
 ): Promise<{ readonly created: boolean; readonly dispute: DisputeRow }> {
   const reason = input.reason.slice(0, 100) || 'general';
   const providerStatus = input.providerStatus.slice(0, 100) || 'unknown';
+  const { split } = await paymentFacts(tenant, input.paymentId);
+  if (input.amount.currency !== split.gross.currency || input.amount.amount <= 0n) {
+    throw new ReversalError(
+      'amount_invalid',
+      `A dispute is a positive amount in ${split.gross.currency}`,
+    );
+  }
   const update = async (): Promise<DisputeRow | null> => {
     const known = await tenant.dispute.findFirst({
       where: { providerDisputeId: input.providerDisputeId },
@@ -1313,6 +1338,32 @@ export async function refuseTransferReversal(
       select: RECOVERY,
     });
   });
+}
+
+/**
+ * The transfer reversal a recovery still asks for, with the provider's
+ * transfer to take it from; null if it asks for none (any more).
+ */
+export async function pendingReversalOf(
+  tenant: TenantModels,
+  recoveryId: string,
+): Promise<PendingReversal | null> {
+  const recovery = await findShareRecovery(tenant, recoveryId);
+  if (recovery === null || recovery.status !== 'open' || !hasPendingReversal(recovery)) {
+    return null;
+  }
+  const sent = await tenant.transfer.findFirst({
+    where: { paymentId: recovery.paymentId, kind: 'share', status: 'sent' },
+    select: { providerTransferId: true },
+  });
+  if (sent?.providerTransferId == null) return null;
+  return {
+    recoveryId: recovery.id,
+    creatorId: recovery.creatorId,
+    amount: recovery.reverseAmount,
+    currency: recovery.currency,
+    providerTransferId: sent.providerTransferId,
+  };
 }
 
 // ── Setting debts off against transfers ─────────────────────────────────

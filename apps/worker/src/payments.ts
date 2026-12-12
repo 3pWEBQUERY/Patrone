@@ -18,7 +18,7 @@ import {
   type TenantDb,
   type TransferRow,
 } from '@aera/db';
-import { PLATFORM_TIME_ZONE } from '@aera/domain';
+import { PLATFORM_TIME_ZONE, type FeeBearer } from '@aera/domain';
 import {
   EMAIL_QUEUE,
   PAYMENTS_JOB_OPTIONS,
@@ -44,6 +44,16 @@ import {
 import { CHECKOUT_EVENT_PREFIX, checkoutEvent, type CheckoutPlatform } from './checkout.js';
 import type { QueuedJob } from './data-export.js';
 import type { RecoverySettings } from './membership-mail.js';
+import { KEY_LIFETIME_MS, reasonOf } from './provider-calls.js';
+import {
+  bookTransferReversals,
+  isReversalEvent,
+  reversalEvent,
+  REVERSALS_EVERY_MS,
+  reverseShare,
+  sendRefund,
+  sweepReversals,
+} from './reversals.js';
 import { isMembershipEvent, membershipCheckoutEvent, membershipEvent } from './memberships.js';
 import {
   payRecovery,
@@ -69,6 +79,9 @@ import {
  * - recoveries: every few minutes, the e-mails and deadlines of payment
  *   recovery (./recoveries.ts); recovery_pay: a fan's new payment method
  *   pays the failed invoice if the page did not.
+ * - refunds and disputes (./reversals.ts): the events book them; refund
+ *   sends one refund to the provider, transfer_reversal takes a creator's
+ *   share back, and every few minutes reversals queues what is left.
  */
 
 /** How often the due transfers are queued. */
@@ -77,12 +90,8 @@ export const TRANSFERS_EVERY_MS = 15 * 60_000;
 export const TRANSFER_BATCH = 500;
 /** After this many refusals by the provider a transfer fails for good; a person looks. */
 export const MAX_TRANSFER_ATTEMPTS = 10;
-/**
- * Stripe keeps an idempotency key for at least 24 hours. A transfer due
- * longer than this may have been made under a key the provider has
- * forgotten: before making it, the worker looks for it.
- */
-export const KEY_LIFETIME_MS = 23 * 60 * 60_000;
+/** A transfer due longer than this may have been made under a forgotten key (./provider-calls.ts). */
+export { KEY_LIFETIME_MS } from './provider-calls.js';
 /** How often lost and failed events are queued again. */
 export const SWEEP_EVERY_MS = 60 * 60_000;
 /** An event job gives up after about half an hour (8 attempts); then the sweep takes over. */
@@ -124,16 +133,10 @@ export interface PaymentsDeps {
   readonly platform: CheckoutPlatform;
   /** Payment recovery (section 21): the grace period, the reminder and the link of the e-mails. */
   readonly recovery: RecoverySettings;
+  /** Who bears the provider's fees on refunds and disputes (section 22, F-67). */
+  readonly feeBearers: { readonly refund: FeeBearer; readonly dispute: FeeBearer };
   readonly logger: Logger;
   readonly now: () => Date;
-}
-
-/** The error's own words, for the log and the database; never a secret. */
-function reasonOf(error: unknown): string {
-  if (error instanceof ProviderError) {
-    return `${error.kind}${error.code === null ? '' : ` ${error.code}`}: ${error.message}`;
-  }
-  return error instanceof Error ? error.message : String(error);
 }
 
 // ── Accounts ──────────────────────────────────────────────────────────
@@ -412,14 +415,16 @@ async function transferEvent(deps: PaymentsDeps, event: ProviderEventRow): Promi
     case 'matches':
       break;
   }
-  if (made.amountReversed > 0n) {
-    deps.logger.warn(
-      { ...log, amountReversed: made.amountReversed.toString() },
-      'transfer reversed; reversals are booked with section 22',
-    );
-    return processed(`Reversed ${made.amountReversed.toString()}; not booked before section 22`);
-  }
-  return processed(confirmation.kind === 'confirmed' ? 'Marked sent and booked' : undefined);
+  const sentNote = confirmation.kind === 'confirmed' ? 'Marked sent and booked' : undefined;
+  if (made.amountReversed === 0n) return processed(sentNote);
+  // Section 22: reversals Aera made for its recoveries are booked; others are logged.
+  const reversals = await bookTransferReversals(deps, confirmation.transfer, made.id);
+  const notes = [
+    sentNote,
+    `Reversals: ${reversals.booked} booked`,
+    reversals.foreign === 0 ? undefined : `${reversals.foreign} made outside Aera`,
+  ];
+  return processed(notes.filter((note) => note !== undefined).join('; '));
 }
 
 /**
@@ -443,6 +448,7 @@ function handle(deps: PaymentsDeps, event: ProviderEventRow): Promise<Handled> {
   if (event.type.startsWith('v1.transfer.')) return transferEvent(deps, event);
   if (event.type.startsWith(CHECKOUT_EVENT_PREFIX)) return anyCheckoutEvent(deps, event);
   if (isMembershipEvent(event.type)) return membershipEvent(deps, event);
+  if (isReversalEvent(event.type)) return reversalEvent(deps, event);
   return Promise.resolve(ignored(`Aera does not use ${event.type}`));
 }
 
@@ -821,9 +827,22 @@ export function paymentsProcessor(deps: PaymentsDeps): (job: Job) => Promise<unk
         return sweepRecoveries(deps);
       case 'recovery_pay':
         return payRecovery(deps, data);
+      case 'reversals':
+        return sweepReversals(deps);
+      case 'refund':
+        return sendRefund(deps, data);
+      case 'transfer_reversal':
+        return reverseShare(deps, data);
     }
   };
 }
+
+/** Jobs that a scheduled run queues again; they give up soon. */
+const SHORT_JOBS: ReadonlySet<PaymentsJob['kind']> = new Set([
+  'transfer',
+  'refund',
+  'transfer_reversal',
+]);
 
 /** E-mails queued by this worker are kept a day under their id, against doubles. */
 const DAY_SECONDS = 24 * 60 * 60;
@@ -848,7 +867,7 @@ export interface PaymentsWorker {
 
 /**
  * Starts the consumer and its schedules: transfers, the sweep, payment
- * recovery and the nightly reconciliation.
+ * recovery, refunds and reversals, and the nightly reconciliation.
  */
 export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<PaymentsWorker> {
   const queue = new Queue<PaymentsJob>(PAYMENTS_QUEUE, {
@@ -895,7 +914,8 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
             data: job.data,
             opts: {
               jobId: job.id,
-              ...(job.data.kind === 'transfer' ? PAYMENTS_TRANSFER_JOB_OPTIONS : {}),
+              // Give up soon: the run of transfers or of reversals queues them again.
+              ...(SHORT_JOBS.has(job.data.kind) ? PAYMENTS_TRANSFER_JOB_OPTIONS : {}),
               ...(job.delay === undefined ? {} : { delay: job.delay }),
             },
           })),
@@ -931,6 +951,11 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
     'payments-recoveries',
     { every: RECOVERIES_EVERY_MS },
     { name: 'recoveries', data: { kind: 'recoveries' } },
+  );
+  await queue.upsertJobScheduler(
+    'payments-reversals',
+    { every: REVERSALS_EVERY_MS },
+    { name: 'reversals', data: { kind: 'reversals' } },
   );
   await queue.upsertJobScheduler(
     'payments-reconcile',

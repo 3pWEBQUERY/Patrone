@@ -74,6 +74,9 @@ const PLATFORM = {
   newCreatorPeriodDays: 90,
 } as const;
 
+/** Who bears the provider's fees on refunds and disputes, as configured by default (F-67). */
+const FEE_BEARERS = { refund: 'platform', dispute: 'platform' } as const;
+
 /** Payment recovery as configured by default (F-66); the link key is a test value. */
 const RECOVERY: RecoverySettings = {
   graceDays: 7,
@@ -108,6 +111,7 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     },
     platform: PLATFORM,
     recovery: RECOVERY,
+    feeBearers: FEE_BEARERS,
     logger,
     now,
     ...overrides,
@@ -623,14 +627,30 @@ describe('transfer events', () => {
     expect(await tenant.ledgerTransaction.count({ where: { kind: 'transfer' } })).toBe(1);
   });
 
-  it('notes a reversal, which section 22 books', async () => {
-    const { creatorId, account } = await creatorWithAccount();
+  it('books no reversal made outside Aera, and logs it for a person (section 22)', async () => {
+    const { creatorId, tenant, account } = await creatorWithAccount();
     const transfer = await dueTransfer(creatorId);
     const tr = await made(transfer, account.providerAccountId);
     provider.transfers.set(tr.id, { ...tr, amountReversed: 300n });
+    const reversal = { transferId: tr.id, amount: 100n, currency: 'CHF', createdAt: clock };
+    // In the dashboard, and with the id of a recovery that is not this payment's.
+    provider.transferReversals.set('trr_dashboard', {
+      ...reversal,
+      id: 'trr_dashboard',
+      recoveryId: null,
+    });
+    provider.transferReversals.set('trr_stranger', {
+      ...reversal,
+      id: 'trr_stranger',
+      recoveryId: randomUUID(),
+    });
     const id = await transferEvent(tr.id);
     expect(await processEvent(deps(), id)).toBe('processed');
-    expect((await db.payments.event(id))?.note).toBe('Reversed 300; not booked before section 22');
+    expect((await db.payments.event(id))?.note).toBe(
+      'Marked sent and booked; Reversals: 0 booked; 2 made outside Aera',
+    );
+    expect(logged()).toContain('transfer reversal made outside Aera');
+    expect(await tenant.ledgerTransaction.count({ where: { kind: 'transfer_reversal' } })).toBe(0);
   });
 
   it('books nothing for transfers it cannot match', async () => {
@@ -970,6 +990,7 @@ describe('queue', () => {
       provider,
       platform: PLATFORM,
       recovery: RECOVERY,
+      feeBearers: FEE_BEARERS,
       logger,
       now,
       prefix,
@@ -979,6 +1000,7 @@ describe('queue', () => {
       expect(schedules.map((schedule) => schedule.key).sort()).toEqual([
         'payments-reconcile',
         'payments-recoveries',
+        'payments-reversals',
         'payments-sweep',
         'payments-transfers',
       ]);

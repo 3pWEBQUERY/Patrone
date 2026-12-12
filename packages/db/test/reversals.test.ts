@@ -23,6 +23,8 @@ import {
   fixTransferAmount,
   markDisputeMailed,
   markRefundMailed,
+  pendingReversalOf,
+  providerPaymentOf,
   recordDispute,
   recordProviderRefund,
   recordTransferReversal,
@@ -1334,6 +1336,86 @@ describe('what is not there', () => {
       error: '',
     });
     expect(refused.reversalError).toBeNull();
+  });
+});
+
+describe('what the worker reads', () => {
+  it('finds the provider’s payment of an order and of a membership payment', async () => {
+    const s = await shop();
+    const { order, paymentId } = await buyPost(s);
+    expect(await providerPaymentOf(s.tenant, paymentId)).toBe(order.providerPaymentId);
+    const tier = await s.tenant.tier.create({
+      data: { creatorId: s.creator.id, name: 'Basis', position: 0 },
+    });
+    const price = await s.tenant.price.create({
+      data: {
+        creatorId: s.creator.id,
+        tierId: tier.id,
+        amount: 500,
+        currency: 'CHF',
+        interval: 'month',
+      },
+    });
+    const { payment } = await payTestMembership(
+      s.tenant,
+      { tierId: tier.id, priceId: price.id, userId: s.fan.id },
+      at,
+    );
+    expect(await providerPaymentOf(s.tenant, payment.paymentId)).toMatch(/^pi_test_/);
+    expect(await providerPaymentOf(s.tenant, someUuid())).toBeNull();
+    expect(await providerPaymentOf(s.tenant, 'nope')).toBeNull();
+    // Another creator sees none of it.
+    expect(await providerPaymentOf(ctx.db.forCreator(someUuid()), paymentId)).toBeNull();
+  });
+
+  it('names the transfer a recovery asks to take back from, until it is booked', async () => {
+    const s = await shop();
+    const { paymentId } = await buyPost(s);
+    const sent = await transferOf(s, paymentId, true);
+    const { recovery } = await refunded(s, paymentId, 500);
+    const id = recovery?.id as string;
+    expect(await pendingReversalOf(s.tenant, id)).toEqual({
+      recoveryId: id,
+      creatorId: s.creator.id,
+      amount: 450n,
+      currency: 'CHF',
+      providerTransferId: sent.providerTransferId,
+    });
+    expect(await pendingReversalOf(ctx.db.forCreator(someUuid()), id)).toBeNull();
+    await recordTransferReversal(s.tenant, { recoveryId: id, providerReversalId: ref('trr'), at });
+    expect(await pendingReversalOf(s.tenant, id)).toBeNull();
+    expect(await pendingReversalOf(s.tenant, someUuid())).toBeNull();
+  });
+
+  it('asks for no reversal while the share was not sent', async () => {
+    const s = await shop();
+    const { paymentId } = await buyPost(s);
+    await transferOf(s, paymentId, false);
+    const { recovery } = await refunded(s, paymentId, 500);
+    expect(recovery?.reverseAmount).toBe(0n);
+    expect(await pendingReversalOf(s.tenant, recovery?.id as string)).toBeNull();
+  });
+
+  it('records a dispute only in the payment’s currency and for a positive amount', async () => {
+    const s = await shop();
+    const { paymentId } = await buyPost(s);
+    const base = {
+      paymentId,
+      providerDisputeId: ref('dp_test'),
+      amount: money(500, 'CHF'),
+      reason: 'fraudulent',
+      providerStatus: 'needs_response',
+      evidenceDueBy: null,
+    };
+    await expect(
+      recordDispute(s.tenant, { ...base, amount: money(500, 'EUR') }),
+    ).rejects.toMatchObject({ code: 'amount_invalid' });
+    await expect(
+      recordDispute(s.tenant, { ...base, amount: money(0, 'CHF') }),
+    ).rejects.toMatchObject({ code: 'amount_invalid' });
+    await expect(recordDispute(ctx.db.forCreator(someUuid()), base)).rejects.toMatchObject({
+      code: 'not_a_payment',
+    });
   });
 });
 

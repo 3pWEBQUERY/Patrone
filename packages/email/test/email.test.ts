@@ -9,6 +9,8 @@ import {
   PAYMENTS_TRANSFER_JOB_OPTIONS,
   paymentsEventJobId,
   paymentsJob,
+  paymentsRefundJobId,
+  paymentsReversalJobId,
   paymentsTransferJobId,
   postMailJob,
   postMailJobId,
@@ -272,6 +274,25 @@ describe('payments jobs (section 18)', () => {
     expect(paymentsJob.safeParse({ kind: 'transfer', ...ids, transferId: 'x' }).success).toBe(
       false,
     );
+  });
+
+  it('name a refund to send and a share to take back (section 22)', () => {
+    const creatorId = randomUUID();
+    expect(paymentsJob.safeParse({ kind: 'reversals' }).success).toBe(true);
+    expect(
+      paymentsJob.safeParse({ kind: 'refund', creatorId, refundId: randomUUID() }).success,
+    ).toBe(true);
+    expect(
+      paymentsJob.safeParse({ kind: 'transfer_reversal', creatorId, recoveryId: randomUUID() })
+        .success,
+    ).toBe(true);
+    expect(paymentsJob.safeParse({ kind: 'refund', creatorId, refundId: 'r' }).success).toBe(false);
+    expect(
+      paymentsJob.safeParse({ kind: 'transfer_reversal', creatorId: 'c', recoveryId: randomUUID() })
+        .success,
+    ).toBe(false);
+    expect(paymentsRefundJobId('r')).toBe('refund_r');
+    expect(paymentsReversalJobId('s')).toBe('transfer_reversal_s');
   });
 
   it('are one per event and one per transfer', () => {

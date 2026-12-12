@@ -15,12 +15,11 @@ import {
   recoveryCheckoutKey,
   type ProviderCheckout,
   type ProviderInvoice,
-  type ProviderSubscription,
 } from '@aera/payments';
 import type { CheckoutHandled } from './checkout.js';
 import type { QueuedJob } from './data-export.js';
 import { sendRecoveryMail } from './membership-mail.js';
-import { settle, type MembershipDeps } from './memberships.js';
+import { ENDED_AT_PROVIDER, settle, type MembershipDeps } from './memberships.js';
 
 /**
  * Payment recovery in the background (section 21, F-66):
@@ -43,11 +42,6 @@ export const RECOVERY_BATCH = 200;
 export const FAIL_MAIL_LATE_MS = 60 * 60_000;
 /** After a new payment method, how long the worker leaves paying to the page. */
 export const RECOVERY_PAY_DELAY_MS = 10 * 60_000;
-
-const ENDED_AT_PROVIDER: readonly ProviderSubscription['status'][] = [
-  'canceled',
-  'incomplete_expired',
-];
 
 export interface RecoveryDeps extends MembershipDeps {
   /** Puts jobs into the payments queue; a job id it holds adds none. */

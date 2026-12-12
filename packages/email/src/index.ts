@@ -17,6 +17,8 @@ export {
   moderationNoticeMail,
   newPostMail,
   paymentsEventJobId,
+  paymentsRefundJobId,
+  paymentsReversalJobId,
   paymentsTransferJobId,
   paymentRecoveryMail,
   paymentsJob,

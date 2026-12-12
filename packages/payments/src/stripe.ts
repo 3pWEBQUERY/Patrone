@@ -39,6 +39,7 @@ import {
   paged,
 } from './stripe-common.js';
 import { membershipMethods } from './stripe-memberships.js';
+import { reversalMethods } from './stripe-reversals.js';
 
 export { feeInPaymentCurrency, providerError } from './stripe-common.js';
 export { toInvoice, toSubscription } from './stripe-memberships.js';
@@ -247,6 +248,7 @@ export function createStripeProvider(
   return {
     livemode: config.livemode,
     ...membershipMethods(stripe, toCheckout),
+    ...reversalMethods(stripe),
 
     createCheckout: (input: NewCheckout) =>
       call(async () => {
