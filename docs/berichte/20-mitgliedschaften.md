@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 20: Mitgliedschaften
 
 **Datum:** 12.12.2026
-**Stand:** gebaut und lokal geprüft, gegen einen lokalen Stripe-Ersatz, der jetzt auch Abos, Rechnungen, Zeitpläne und eine eigene Uhr kennt. Die **Prüfung im Stripe-Testmodus mit Test Clocks ist nicht gelaufen**: Es gibt keinen Testschlüssel, und das Netz dieser Umgebung lässt `api.stripe.com` und `js.stripe.com` nicht durch (F-26). CI: siehe unten.
+**Stand:** gebaut und lokal geprüft, gegen einen lokalen Stripe-Ersatz, der jetzt auch Abos, Rechnungen, Zeitpläne und eine eigene Uhr kennt. Die **Prüfung im Stripe-Testmodus mit Test Clocks ist nicht gelaufen**: Es gibt keinen Testschlüssel, und das Netz dieser Umgebung lässt `api.stripe.com` und `js.stripe.com` nicht durch (F-26). CI: erfolgreich, siehe unten.
 
 Gebaut gegen PRD E-1 (Kauf einer Mitgliedschaft), F-5 (Belege), B-2 (Pause), B-3 (Kündigung mit Angebot) und Abschnitt 9 (TWINT, Abos), mit den Abnahmekriterien **2, 3 und 6**. Die Vorlagen geben die Stufenkarten, «Mitglied werden» als Schaltfläche, den Rabatt im Studio unter «Angebote» und die Liste «Mitglieder» vor; der Beitritt selbst, der Fan-Bereich «Mitgliedschaften» und alle Dialoge darin haben keine Vorlage (F-06). Neue Fragen: F-60 bis F-65, alle als Vorschlag gebaut und wo nötig einstellbar. Der Abschnitt ging in dreizehn Commits:
 
@@ -19,7 +19,8 @@ Gebaut gegen PRD E-1 (Kauf einer Mitgliedschaft), F-5 (Belege), B-2 (Pause), B-3
 | 4b | `5651640` | Fan-Ansicht mit «Mitglied werden» |
 | 4c | `7372f57` | Fan-Bereich «Mitgliedschaften» |
 | 5 | `bdcb2d3` | Stripe-Ersatz für Abos, Browser-Tests, Fehler daraus, Fotos |
-| – | dieser | Bericht, Stand im BAUPLAN, Ergebnis der CI |
+| – | `8d0b7a7` | Bericht, Stand im BAUPLAN |
+| – | dieser | Ergebnis der CI |
 
 ## Kurz
 
@@ -186,7 +187,8 @@ Die API-Datei `app.ts`, die dieser Abschnitt um die neuen Routen, die Ereignisse
 
 **CI:**
 
-- **Lauf auf diesem Commit (Teil 5):** wird nach dem Push in einem eigenen Commit nachgetragen.
+- **Lauf 48990617832 auf `8d0b7a7` (Bericht, mit Teil 5): erfolgreich** (34 Minuten). Er prüft den Code von Teil 5 samt Bericht.
+- Lauf 48990069249 auf `bdcb2d3` (Teil 5) wurde abgebrochen, weil der Push des Berichts ihn ersetzte.
 - **Lauf 48986217056 auf `7372f57` (Teil 4c): fehlgeschlagen**, 409 bestanden, 3 fehlgeschlagen, 20 übersprungen (24 Minuten). Bei 390 px scheiterte der Test der Bibliothek (`bibliothek.spec.ts:27`) in Chromium, Firefox und WebKit, auch in der Wiederholung: Der Link «Daten» der Navigation «Dein Bereich» lag ganz ausserhalb des Bildschirms. Ursache war Teil 4c selbst, siehe Fehler 1. Behoben in `bdcb2d3`.
 - Lauf 48983561377 auf `2213887` (Teil 4a, mit 3c): **erfolgreich**.
 - Lauf 48980780186 auf `6533dc1`: **erfolgreich**.
