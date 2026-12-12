@@ -811,7 +811,70 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Pause für einen Monat ohne Belastung, danach automatisch aktiv.
   - Kündigung.
 - **Kriterien:** **2, 3, 6**.
-- **Stand:** offen
+- **Plan (12.12.2026):**
+  - **Neue Fragen:** F-60 (Pause), F-61 (Wechsel und neue Preise), F-62 (Kündigung: Gründe, Angebote, Rücknahme), F-63 (Stufe mit Mitgliedern löschen), F-64 (Gäste, TWINT, E-Mails). Ihre Vorschläge werden gebaut, einstellbar wo nötig. Bis F-63 beantwortet ist, lässt sich eine Stufe mit laufenden Abos nicht löschen.
+  - **Weiter offen:** F-13 (Seite offline nehmen bleibt mit laufenden Abos abgelehnt), F-26 (Stripe-Testmodus), F-54 (Kontolöschung als Fan bleibt abgelehnt, solange eine bezahlte Mitgliedschaft läuft; nach der Kündigung geht sie, sobald die Mitgliedschaft geendet hat).
+  - **Wie es bei Stripe abgebildet wird (aus Stripes Doku, 12.12.2026):**
+    - Je Fan und Währung ein Stripe-Kunde der Plattform: Ein Kunde kann keine zwei laufenden Abos in verschiedenen Währungen haben.
+    - Stufe und Preis bekommen bei Stripe je ein Produkt und einen Preis. Sie entstehen beim ersten Bedarf, mit Idempotenz-Schlüssel aus unserer ID; Preise ändern sich dort wie hier nie.
+    - Der erste Abschluss läuft über den eingebetteten Checkout im Modus `subscription` mit `billing_mode: flexible` und dynamischen Zahlungsarten.
+    - Ein weiteres TWINT-Abo entsteht ohne Checkout mit der gespeicherten Zahlungsart (Kriterium 3). Hat der Fan eine Ermächtigung, schliesst `excluded_payment_method_types` TWINT im Checkout aus.
+    - Pause als echte Pause von Stripe (Status `paused`, Pausenplan mit Ende, Fortsetzung erst nach bezahlter Rechnung), nicht als ausgesetzte Abbuchung.
+    - Wechsel nach oben sofort mit anteiliger Rechnung und `pending_if_incomplete`; Wechsel nach unten über einen Abo-Plan zum Periodenende.
+    - Kündigung mit `cancel_at_period_end`; der Rabatt als Stripe-Gutschein mit fester ID je Höhe und Dauer.
+    - «Thin»-Ereignisse: `v1.checkout.session.completed`, `v1.invoice.paid`, `v1.invoice.payment_failed`, `v1.customer.subscription.updated`, `.deleted`, `.paused`, `.resumed`, `v1.mandate.updated`. Der Worker liest Abo und Rechnung jedes Mal frisch beim Anbieter.
+  - **Teil 1, Fundament:**
+    - Regeln in `domain`:
+      - Plätze einer Stufe;
+      - Pause (Dauer, Häufigkeit, nur Monatsabo);
+      - Richtung eines Wechsels über den Monatswert;
+      - Grund und passendes Angebot;
+      - Grenzen des Rabatts;
+      - bis wann der Zugang gilt, aus dem Abo-Stand.
+    - Tabellen:
+      - `subscriptions` (Stufe, Preis, Stand, Periode, geplante Pause, geplanter Wechsel, Kündigung mit Grund, Rabatt erhalten);
+      - `subscription_payments` (je bezahlte Rechnung: Betrag, Periode, Belegnummer, Buchung);
+      - Stripe-Kunden je Fan und Währung;
+      - die TWINT-Ermächtigung je Fan (höchstens eine aktive);
+      - Stripe-Produkte und -Preise;
+      - Rabatt bei Kündigung je Creator (Startwert 30 % für 2 Monate, F-04).
+    - db-Modul `subscriptions.ts` mit Mandantenfilter. Eine bezahlte Rechnung bucht in einer Transaktion: Kontobuch (ergibt null), geplante Überweisung, Berechtigung (`subscription`), Belegnummer.
+    - Die Berechtigung folgt dem Abo:
+      - eine je Abo und Stufe;
+      - `ends_at` wandert mit der Periode;
+      - bei Pause, Ende und Wechsel wird sie gekürzt.
+    - Plätze werden beim Öffnen des Checkouts reserviert, unter Sperre der Stufe; ein abgelaufener Checkout gibt den Platz frei.
+  - **Teil 2, Anbieter und Worker:**
+    - Im Anbieter: Kunde, Produkt, Preis, Checkout im Modus `subscription`, Abo mit gespeicherter Zahlungsart, Wechsel, Pause und Fortsetzen, Kündigen und Zurücknehmen, Gutschein, Rechnung mit Gebühr aus der Balance Transaction, Ermächtigung.
+    - Webhook und Worker für die Ereignisse oben. Eine neue TWINT-Ermächtigung ersetzt die alte, und alle TWINT-Abos des Kontos ziehen um (F-64).
+    - Echtzeit-Meldung wie bei Bestellungen. E-Mails bei Beitritt, Wechsel, Pause und Kündigung (F-64).
+  - **Teil 3, API:**
+    - `POST /v1/creators/:creatorId/subscriptions`: Beitritt mit Checkout oder gespeichertem TWINT; Gäste wie F-55.
+    - Stand des Beitritts, auch über WebSocket.
+    - `GET /v1/me/subscriptions`; Pause, Pause beenden oder aufheben, Wechsel, Kündigung mit Grund, Angebot annehmen, Kündigung zurücknehmen.
+    - Belege je Zahlung als PDF.
+    - Studio:
+      - Einstellung «Rabatt bei Kündigung»;
+      - Stand der Mitglieder (Aktiv, Pausiert, Gekündigt am …);
+      - freie Plätze für Fans;
+      - `hasPayingMembers` zählt laufende Abos;
+      - `tier_has_members` beim Löschen (F-63);
+      - eine Stufe mit Verkäufen löscht das Onboarding nicht mehr.
+    - Mandantenmatrix.
+  - **Teil 4, Web:**
+    - Dialog «Mitglied werden» mit Monat oder Jahr, Währung, E-Mail für Gäste, «Mit TWINT bezahlen» und eingebettetem Checkout. Das Milchglas löst sich ohne Neuladen.
+    - Auf der Stufe: freie Plätze, «Ausgebucht», «Du bist Mitglied».
+    - Fan-Bereich «Mitgliedschaften»:
+      - Liste mit nächster Zahlung und Zahlungsart;
+      - Pausieren, Wechseln, Kündigen in je zwei Klicks;
+      - Rücknahme;
+      - Belege.
+    - Studio: Rabatt bei Kündigung unter «Angebote», neue Stände in «Mitglieder».
+  - **Teil 5, Prüfung:**
+    - E2E gegen den lokalen Stripe-Ersatz, erweitert um Abos, Rechnungen und eine eigene Uhr für die Pause: Beitritt mit Karte und mit TWINT, zweites TWINT-Abo bei einem anderen Creator, Pause für einen Monat, Wechsel, Kündigung mit Angebot.
+    - Fotos bei 390 und 1440 px, axe, Bericht.
+    - Die Prüfung im Stripe-Testmodus mit Test Clocks folgt, sobald F-26 erfüllt ist; bis dahin steht sie als nicht gelaufen im Bericht.
+- **Stand:** geplant am 12.12.2026, noch nicht gebaut.
 
 ### 21. Zahlungsrettung
 - **PRD:** B-1.

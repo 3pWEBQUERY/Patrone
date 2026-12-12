@@ -69,6 +69,11 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-57 | Beleg: Absender, Nummer, Inhalt | Belege mit echten Angaben (19) | vor 29 | offen |
 | F-58 | Trinkgeld: Nachricht, Name, Grenzen | nichts (Vorschlag gebaut, einstellbar) | vor 25 | offen |
 | F-59 | Was Käufer sehen, wenn der Creator Gekauftes löscht | Zugang zu gelöschten Käufen (19); sonst nichts | vor 29 | offen |
+| F-60 | Pause einer Mitgliedschaft | nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
+| F-61 | Stufenwechsel und neue Preise | nichts (Vorschlag gebaut) | vor 29 | offen |
+| F-62 | Kündigung: Gründe, Angebote, Rücknahme | nichts (Vorschlag gebaut) | vor 29 | offen |
+| F-63 | Stufe mit Mitgliedern löschen | Löschen einer Stufe mit laufenden Abos (20) | vor 29 | offen |
+| F-64 | Mitglied werden als Gast, mit TWINT, und Nachrichten dazu | nichts (Vorschlag gebaut) | vor 29 | offen |
 
 ---
 
@@ -647,6 +652,89 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** der Zugang zu gelöschten Käufen. Gebraucht vor Abschnitt 29 (Start).
 - **Antwort:** offen
 
+### F-60 Pause einer Mitgliedschaft
+- **Frage:** Wann beginnt eine Pause, was sieht das Mitglied währenddessen, und wie oft darf es pausieren?
+- **Hintergrund:**
+  - B-3: Mitglieder pausieren selbst für 1 bis 3 Monate. Kriterium 6: Wer einen Monat pausiert, wird nicht belastet und ist danach automatisch wieder aktiv.
+  - Die Vorlage hat keine Pause. Im Studio kennt sie nur die Stände «Aktiv», «Zahlung offen» und «Gekündigt».
+  - Bei Stripe gibt es eine echte Pause: Das Abo steht still, es entstehen keine Rechnungen, und am Ende beginnt mit der ersten Zahlung eine neue Periode. Stripes eigenes Kundenportal lässt jedes Abo höchstens einmal in 12 Monaten pausieren.
+- **Vorschlag:**
+  1. Die Pause beginnt am Ende der bezahlten Periode. Bis dahin hat das Mitglied vollen Zugang.
+  2. Während der Pause sieht es nur, was auch Follower sehen. Sein Platz in der Stufe bleibt ihm (Platzlimit).
+  3. Nach 1, 2 oder 3 Monaten (Wahl des Mitglieds) wird die Zahlungsart belastet, und eine neue Periode beginnt. Schlägt die Zahlung fehl, bleibt die Mitgliedschaft pausiert, und es gilt die Zahlungsrettung (Abschnitt 21).
+  4. «Pause beenden» geht jederzeit: Die Zahlung folgt sofort, der Zugang ist gleich wieder da.
+  5. Höchstens eine Pause in 12 Monaten je Mitgliedschaft (einstellbar).
+  6. Nur Monatsabos lassen sich pausieren. Ein Jahresabo lässt sich wechseln oder kündigen.
+  7. Eine geplante Pause lässt sich vor ihrem Beginn wieder aufheben.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut; die Zahl der Pausen in 12 Monaten ist einstellbar (`MEMBERSHIP_PAUSES_PER_YEAR`, 1).
+- **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-61 Stufenwechsel und neue Preise
+- **Frage:** Wann gilt ein Wechsel der Stufe oder vom Monats- zum Jahresabo, wie wird abgerechnet, und was zahlen bestehende Mitglieder, wenn der Creator den Preis ändert?
+- **Hintergrund:**
+  - F-5: Mitgliedschaft in zwei Klicks wechseln. PRD Abschnitt 9: Stufenwechsel und Jahresabo sind in Stripe Billing abgebildet. Wie abgerechnet wird, sagen PRD und Vorlage nicht.
+  - Preise sind versioniert (V-7): Ein neuer Preis ist ein neuer Eintrag; der alte bleibt.
+- **Vorschlag:**
+  1. **Teurer** (höhere Stufe oder vom Monats- zum Jahresabo): sofort. Für den Rest der laufenden Periode wird nur die Differenz belastet (anteilig). Der Zugang zur neuen Stufe gilt, sobald diese Zahlung durch ist; schlägt sie fehl, bleibt alles beim Alten.
+  2. **Günstiger** (tiefere Stufe oder vom Jahres- zum Monatsabo): am Ende der bezahlten Periode. Bis dahin bleibt die bisherige Stufe; der Wechsel lässt sich bis dahin zurücknehmen.
+  3. Eine volle Stufe nimmt auch per Wechsel niemanden auf.
+  4. Während einer Pause und nach einer Kündigung gibt es keinen Wechsel. Wer wechseln will, beendet zuerst die Pause oder nimmt die Kündigung zurück.
+  5. **Neuer Preis:** Bestehende Mitglieder zahlen weiter ihren bisherigen Preis. Der neue Preis gilt für neue Mitglieder und bei einem Wechsel.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut.
+- **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-62 Kündigung: Gründe, Angebote, Rücknahme
+- **Frage:** Welche Gründe stehen zur Wahl, welches Angebot passt zu welchem Grund, und wie oft gibt es den Rabatt?
+- **Hintergrund:**
+  - B-2: Der Kündigungsablauf fragt den Grund und bietet passend Pause, tiefere Stufe, Rabatt oder Jahresabo an. F-5: in zwei Klicks.
+  - F-04 ist beantwortet: Den Rabatt legt der Creator fest, Startwert 30 % für 2 Monate. Gründe, Zuordnung und Häufigkeit sagt niemand.
+- **Vorschlag:**
+  1. **Zwei Klicks:** «Mitgliedschaft kündigen» öffnet den Dialog, «Kündigung bestätigen» kündigt. Der Grund ist freiwillig; erst wenn einer gewählt ist, erscheint das passende Angebot.
+  2. **Gründe und Angebote:**
+
+     | Grund | Angebot |
+     | --- | --- |
+     | «Es ist mir gerade zu teuer» | tiefere Stufe, falls es eine gibt; sonst der Rabatt |
+     | «Ich habe gerade keine Zeit dafür» | Pause (nur Monatsabo, F-60) |
+     | «Ich zahle lieber einmal im Jahr» | Jahresabo, falls die Stufe einen Jahrespreis hat |
+     | «Mir fehlen Inhalte» | der Rabatt |
+     | «Etwas anderes» | kein Angebot |
+
+  3. **Rabatt:** Höhe 5 bis 90 %, Dauer 1 bis 12 Monate, vom Creator im Studio unter «Angebote» einstellbar und abschaltbar. Jede Mitgliedschaft bekommt ihn höchstens einmal.
+  4. **Wirkung:** Gekündigt wird auf das Ende der bezahlten Periode; bis dahin bleibt der Zugang. Bis dahin lässt sich die Kündigung mit «Mitgliedschaft fortsetzen» zurücknehmen. Wer während einer Pause kündigt, endet sofort, weil keine Periode bezahlt ist.
+  5. **Grund:** Er wird gespeichert und erscheint für den Creator nur gezählt in den Auswertungen (Abschnitt 23), nicht beim einzelnen Mitglied.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut.
+- **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-63 Stufe mit Mitgliedern löschen
+- **Frage:** Was geschieht mit zahlenden Mitgliedern, wenn der Creator ihre Stufe löscht?
+- **Hintergrund:**
+  - Die Vorlage regelt nur die Beiträge: Wird die letzte Stufe gelöscht, werden Beiträge für Mitglieder zum Entwurf. Gelöschte Stufen liegen 30 Tage im Papierkorb.
+  - Heute behält eine Stufe im Papierkorb ihre Mitglieder. Mit echten Abos liefe die Belastung weiter, während die Stufe auf der Seite fehlt.
+  - Die Frage ist verwandt mit F-13 (Seite offline nehmen).
+- **Vorschlag:** wie F-13: Die Stufe verschwindet sofort von der Seite, und niemand kann mehr beitreten. Alle Abos der Stufe enden am Ende ihrer bezahlten Periode; die Mitglieder erhalten eine Nachricht. «Rückgängig» stellt die Stufe wieder her und setzt die Abos fort, solange keines geendet hat.
+- **Bis zur Antwort:** Eine Stufe mit laufenden bezahlten Abos lässt sich nicht löschen (`tier_has_members`); der Dialog sagt, warum. Ohne Abos bleibt das Löschen wie bisher.
+- **Blockiert:** das Löschen einer Stufe mit Mitgliedern. Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-64 Mitglied werden als Gast, mit TWINT, und Nachrichten dazu
+- **Frage:** Können Gäste ohne Anmeldung Mitglied werden, wie wird die eine TWINT-Ermächtigung je Fan gehalten, und welche E-Mails gehören zur Mitgliedschaft?
+- **Hintergrund:**
+  - F-2: Gastkauf nur mit E-Mail. Eine Mitgliedschaft muss das Mitglied aber später pausieren, wechseln oder kündigen können.
+  - PRD Abschnitt 9: genau eine TWINT-Ermächtigung je Fan, genutzt für alle Abos bei allen Creatorn. Eine zweite Ermächtigung widerruft die erste, auch wenn sie aus einem anderen Checkout stammt. Kriterium 3: Ein zweites TWINT-Abo nutzt die bestehende Ermächtigung.
+  - Ob es zur Mitgliedschaft E-Mails gibt, sagen PRD und Vorlage nicht.
+- **Vorschlag:**
+  1. **Gäste** werden Mitglied wie beim Gastkauf (F-55): Die Mitgliedschaft gehört dem Konto mit dieser E-Mail; verwalten lässt sie sich nach der Anmeldung im Fan-Bereich.
+  2. **Angemeldete Fans mit TWINT-Ermächtigung** sehen «Mit TWINT bezahlen» und schliessen ohne Checkout mit der bestehenden Ermächtigung ab. Im Checkout fehlt TWINT dann, damit keine zweite Ermächtigung entsteht.
+  3. **Entsteht trotzdem eine neue Ermächtigung** (zum Beispiel als Gast), ersetzt sie die alte: Aera stellt alle TWINT-Abos des Kontos auf die neue um. Die alte ist dann ohnehin widerrufen.
+  4. **E-Mails:** je eine beim Beitritt, beim Wechsel, bei Pause und Kündigung, mit Link in den Fan-Bereich. Belege liegen dort als PDF (F-57); für die monatliche Abbuchung gibt es keine eigene E-Mail.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut.
+- **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
 ## Zugänge und Dienste
 
 ### F-17 Rechtstexte und Impressum
@@ -765,6 +853,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Bis der Schlüssel da ist:** Ich baue alles, was ohne Stripe prüfbar ist. Die Webhooks prüfe ich mit selbst signierten Ereignissen. Die Prüfung im Testmodus hole ich nach, sobald der Schlüssel wirkt; bis dahin steht sie im Bericht als nicht gelaufen.
   - **Stand nach Abschnitt 18 (12.12.2026):** Kein Schlüssel ist eingetragen, und `api.stripe.com` ist weiter gesperrt. Die Prüfung im Testmodus ist **nicht gelaufen**. Der Adapter ist gegen einen nachgebauten Stripe-Server und im Browser gegen einen lokalen Stripe-Ersatz geprüft (Bericht `docs/berichte/18-auszahlung.md`). Der Test `packages/payments/test/sandbox.test.ts` läuft, sobald `STRIPE_SECRET_KEY` mit einem Sandbox-Schlüssel gesetzt ist.
   - **Zusätzlich nötig, sobald die Sandbox da ist:** ein Ereignisziel (Event Destination) für `/webhooks/stripe` mit «Thin»-Ereignissen von der Plattform und den verbundenen Konten: `v2.core.account[…].updated` und die übrigen `v2.core.account`-Ereignisse, `v1.payout.*`, `v1.transfer.*` und, für Einzelkäufe (Abschnitt 19), von der Plattform `v1.checkout.session.completed`, `.async_payment_succeeded`, `.async_payment_failed` und `.expired`. Sein Signaturschlüssel (`whsec_…`) kommt als `STRIPE_WEBHOOK_SECRET` in die Umgebung, wie der Schlüssel. Braucht Stripe dafür zwei Ziele (eines für die Plattform, eines für die verbundenen Konten), braucht die API zwei Signaturschlüssel; heute nimmt sie einen.
+  - **Für Mitgliedschaften (Abschnitt 20)** kommen von der Plattform dazu: `v1.invoice.paid`, `v1.invoice.payment_failed`, `v1.customer.subscription.updated`, `.deleted`, `.paused`, `.resumed` und `v1.mandate.updated`. In der Sandbox braucht es ausserdem TWINT mit wiederkehrenden Zahlungen. Die Prüfung mit Test Clocks (Kriterien 2, 3 und 6) läuft, sobald der Schlüssel wirkt.
 
 ---
 
