@@ -198,7 +198,11 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             where: { buyerId: userId, tipMessage: { not: null } },
             data: { tipMessage: null },
           });
-          const guestAddresses = await tx.order.updateMany({
+          const guestOrders = await tx.order.updateMany({
+            where: { guestEmail: user.email },
+            data: { guestEmail: null },
+          });
+          const guestMemberships = await tx.subscription.updateMany({
             where: { guestEmail: user.email },
             data: { guestEmail: null },
           });
@@ -220,7 +224,7 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             settings: settings.count,
             spots: spots.count,
             tipMessages: tipMessages.count,
-            guestAddresses: guestAddresses.count,
+            guestAddresses: guestOrders.count + guestMemberships.count,
             exportsExpired: exportsExpired.count,
             trashed,
           };

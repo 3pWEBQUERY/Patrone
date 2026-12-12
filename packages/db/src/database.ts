@@ -17,6 +17,7 @@ import { createPrivacy, type Privacy } from './privacy.js';
 import { createAccountDeletion, type AccountDeletion } from './deletion.js';
 import { createPayments, type Payments } from './payments.js';
 import { createOrders, type Orders } from './orders.js';
+import { createMemberships, type Memberships } from './subscriptions.js';
 
 /**
  * Why platform code needs to read or write across creators. Every use is
@@ -83,6 +84,8 @@ export interface Database {
   readonly payments: Payments;
   /** The order behind a checkout session and the receipt numbers (section 19). */
   readonly orders: Orders;
+  /** Memberships across creators: lookups, a person's own, receipts, customers, mandates (section 20). */
+  readonly memberships: Memberships;
   /**
    * Writes one entry to the audit log, such as an export of members by the
    * creator's team (ST-6); before the work, so that failed attempts count.
@@ -129,6 +132,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     deletion: createAccountDeletion(client),
     payments: createPayments(client),
     orders: createOrders(client),
+    memberships: createMemberships(client),
     audit: (entry) => writeAudit(client, entry),
 
     async withPlatformAccess(access, work) {

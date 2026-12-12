@@ -76,6 +76,8 @@ const ENTITLEMENTS: Rule = {
     'packages/db/src/members.ts': 'lists the members of a creator for the access check',
     'packages/db/src/orders.ts':
       'grants the entitlement of a paid order, in the transaction that books the payment',
+    'packages/db/src/subscriptions.ts':
+      'moves the entitlement of a membership with the payment and the provider’s state (section 20)',
   },
 };
 

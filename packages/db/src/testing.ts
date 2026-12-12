@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import { money, paymentJournal, splitPayment } from '@aera/domain';
+import { addMonths, money, paymentJournal, splitPayment } from '@aera/domain';
 import {
   attachCheckoutSession,
   openOrder,
@@ -11,6 +11,15 @@ import {
   type NewOrder,
   type OrderRow,
 } from './orders.js';
+import {
+  attachMembershipCheckout,
+  attachProviderSubscription,
+  membershipPaymentKey,
+  openMembership,
+  payMembershipInvoice,
+  type MembershipPaymentRow,
+  type MembershipRow,
+} from './subscriptions.js';
 import type { TenantDb } from './tenant.js';
 
 /**
@@ -195,4 +204,71 @@ export async function payOpenTestOrder(
   });
   if (result.status !== 'paid') throw new Error(`order ${order.id} was paid already`);
   return result.order;
+}
+
+/**
+ * Opens a fan's membership and pays its first invoice by card the way the
+ * webhooks do, for tests that need a real member: 0.30 payment fee, 0.20
+ * platform fee, no tax, one period from `paidAt`.
+ */
+export async function payTestMembership(
+  tenant: TenantDb,
+  input: { readonly tierId: string; readonly priceId: string; readonly userId: string },
+  paidAt: Date = new Date(),
+): Promise<{ membership: MembershipRow; payment: MembershipPaymentRow }> {
+  const ref = `${Date.now().toString(36)}_${(checkoutSequence++).toString(36)}`;
+  const opened = await openMembership(tenant, {
+    tierId: input.tierId,
+    priceId: input.priceId,
+    buyer: { kind: 'user', userId: input.userId },
+    locale: 'de-CH',
+    providerCustomerId: `cus_test_${ref}`,
+  });
+  await attachMembershipCheckout(tenant, opened.id, `cs_test_${ref}`);
+  await attachProviderSubscription(tenant, opened.id, `sub_test_${ref}`);
+  const periodEnd = addMonths(paidAt, opened.interval === 'year' ? 12 : 1);
+  const invoiceId = `in_test_${ref}`;
+  const result = await payMembershipInvoice(
+    tenant,
+    {
+      subscriptionId: opened.id,
+      userId: null,
+      providerInvoiceId: invoiceId,
+      providerPaymentId: `pi_test_${ref}`,
+      providerChargeId: `ch_test_${ref}`,
+      paymentMethod: 'card',
+      billingReason: 'subscription_create',
+      priceId: opened.priceId,
+      amount: opened.amount,
+      periodStart: paidAt,
+      periodEnd,
+      paidAt,
+      journal: paymentJournal({
+        creatorId: tenant.creatorId,
+        idempotencyKey: membershipPaymentKey(invoiceId),
+        occurredAt: paidAt,
+        split: splitPayment({
+          gross: money(opened.amount, opened.currency),
+          tax: money(0, opened.currency),
+          paymentFee: money(30, opened.currency),
+          platformFee: money(20, opened.currency),
+        }),
+      }),
+    },
+    {
+      status: 'active',
+      priceId: opened.priceId,
+      periodStart: paidAt,
+      periodEnd,
+      cancelAt: null,
+      endedAt: null,
+      providerPaymentMethodId: `pm_test_${ref}`,
+      pause: null,
+      change: null,
+      pending: null,
+      at: paidAt,
+    },
+  );
+  if (result.status !== 'paid') throw new Error(`membership ${opened.id} was paid already`);
+  return { membership: result.membership, payment: result.payment };
 }

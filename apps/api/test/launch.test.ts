@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { Secret, TOTP } from 'otpauth';
 import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
-import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { createTestDatabase, payTestMembership, type TestDatabase } from '@aera/db/testing';
 import { GUARDIAN_CONSENT_TEXT_VERSION } from '@aera/domain';
 import { createTestApp, type TestApp } from './helpers.js';
 import { ANONYMOUS, as, lastMailTo, signIn, tokenOf, type Identity } from './sign-in.js';
@@ -407,17 +407,14 @@ describe('taking the page offline (F-13)', () => {
     const tier = await client.tier.create({
       data: { creatorId, kind: 'paid', name: 'Gold', position: 9 },
     });
-    await client.entitlement.create({
-      data: {
-        userId: fan.id,
-        creatorId,
-        resourceType: 'tier',
-        resourceId: tier.id,
-        sourceType: 'subscription',
-        sourceId: crypto.randomUUID(),
-        startsAt: new Date(Date.now() - 86_400_000),
-      },
+    const price = await client.price.create({
+      data: { creatorId, tierId: tier.id, amount: 500, currency: 'CHF', interval: 'month' },
     });
+    await payTestMembership(
+      db.forCreator(creatorId),
+      { tierId: tier.id, priceId: price.id, userId: fan.id },
+      new Date(Date.now() - 86_400_000),
+    );
     await refused(who, 'POST', `/v1/creators/${creatorId}/page/unpublish`, 409, 'members_active');
     expect((await send(ANONYMOUS, 'GET', `/v1/pages/${address}`)).statusCode).toBe(200);
   });

@@ -876,7 +876,9 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Die Prüfung im Stripe-Testmodus mit Test Clocks folgt, sobald F-26 erfüllt ist; bis dahin steht sie als nicht gelaufen im Bericht.
 - **Stand:** in Arbeit (12.12.2026).
   - Gebaut und getestet: die Regeln in `domain` (`payments/memberships.ts`) und der Stripe-Anbieter für Abos (`payments/src/stripe-memberships.ts`), geprüft gegen den nachgebauten Stripe-Server; dazu der Speicher-Anbieter für die Tests der Apps.
-  - Wartet auf Docker: Tabellen, Migration und `subscriptions.ts` (Teil 1), danach Worker, API und Web.
+  - Teil 1 fertig: Migration `20261212140000_mitgliedschaften` mit acht Tabellen, Prüfungen und Triggern (Plätze AE023, Stufe mit Mitgliedern AE024, Änderungsschutz AE022, Zugang nur für bezahlte Mitglieder) und das Modul `db/src/subscriptions.ts`. Belegnummern teilen sich den Zähler mit den Bestellungen (`receipts.ts`). 36 neue db-Tests, Abdeckung von `subscriptions.ts` 98.9 % der Zeilen und 95.6 % der Zweige.
+  - Tests, die bisher einen Mitgliedschafts-Zugang von Hand anlegten (access, API, E2E Konto löschen), legen jetzt eine echte bezahlte Mitgliedschaft an (`payTestMembership`).
+  - Als Nächstes: Worker und Webhooks (Teil 2b), dann API, Web und Prüfung.
 
 ### 21. Zahlungsrettung
 - **PRD:** B-1.

@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
-import { randomUUID } from 'node:crypto';
 import {
   createPrismaClient,
   databaseFromClient,
@@ -8,7 +7,7 @@ import {
   type Database,
   type PrismaClient,
 } from '@aera/db';
-import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
+import { createTestDatabase, payTestMembership, type TestDatabase } from '@aera/db/testing';
 import { createTestApp, type TestApp } from './helpers.js';
 import { ANONYMOUS, as, cookieNames, signIn, type Identity } from './sign-in.js';
 
@@ -98,18 +97,13 @@ async function creator(name: string) {
   return { who, creatorId: row.id, slug, tierId: tier.id, postId: post.id };
 }
 
+/** A paid membership that runs, as the payments make it (section 20). */
 async function subscribe(userId: string, creatorId: string, tierId: string) {
-  await client.entitlement.create({
-    data: {
-      userId,
-      creatorId,
-      resourceType: 'tier',
-      resourceId: tierId,
-      sourceType: 'subscription',
-      sourceId: randomUUID(),
-      startsAt: at(-DAY),
-    },
+  const tenant = db.forCreator(creatorId);
+  const price = await tenant.price.create({
+    data: { creatorId, tierId, amount: 500, currency: 'CHF', interval: 'month' },
   });
+  await payTestMembership(tenant, { tierId, priceId: price.id, userId }, at(-DAY));
 }
 
 interface DeletionBody {

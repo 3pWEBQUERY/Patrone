@@ -21,12 +21,22 @@ export const SOFT_DELETE_TABLES: readonly string[] = [
 ];
 
 /**
- * Rows the trash keeps for good (section 19): a post or a product someone
- * bought or started to buy, and the files of such a post or product. Their
- * orders name them, and a buyer's purchase must still say what was bought.
+ * Rows the trash keeps for good (sections 19 and 20): a post or a product
+ * someone bought or started to buy, and the files of such a post or
+ * product; a tier someone was or wanted to be a member of. Their orders and
+ * memberships name them, and a receipt must still say what was paid for.
  * `t` is the row being purged.
  */
 const KEEP: Readonly<Record<string, string>> = {
+  tiers: `NOT EXISTS (
+            SELECT 1 FROM "subscriptions" s WHERE s."tier_id" = t."id" AND s."creator_id" = t."creator_id")
+          AND NOT EXISTS (
+            SELECT 1 FROM "subscription_payments" sp
+            WHERE sp."tier_id" = t."id" AND sp."creator_id" = t."creator_id")
+          AND NOT EXISTS (
+            SELECT 1 FROM "subscriptions" s JOIN "prices" p
+              ON p."id" IN (s."change_price_id", s."pending_price_id") AND p."creator_id" = s."creator_id"
+            WHERE p."tier_id" = t."id" AND s."creator_id" = t."creator_id")`,
   posts: `NOT EXISTS (
             SELECT 1 FROM "orders" o WHERE o."post_id" = t."id" AND o."creator_id" = t."creator_id")`,
   products: `NOT EXISTS (

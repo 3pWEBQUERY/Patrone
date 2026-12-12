@@ -73,6 +73,10 @@ model User {
   playbackPositions PlaybackPosition[]
   dataExports       DataExport[]
   orders            Order[]
+  subscriptions     Subscription[]
+  subPayments       SubscriptionPayment[]
+  paymentCustomers  PaymentCustomer[]
+  paymentMandates   PaymentMandate[]
 
   @@map("users")
 }
@@ -249,6 +253,11 @@ model Creator {
   payoutAccounts       PayoutAccount[]
   payouts              Payout[]
   orders               Order[]
+  subscriptions        Subscription[]
+  subscriptionPayments SubscriptionPayment[]
+  subscriptionPauses   SubscriptionPause[]
+  cancellations        SubscriptionCancellation[]
+  membershipSettings   MembershipSettings?
 
   @@map("creators")
 }
@@ -360,16 +369,18 @@ model LedgerTransaction {
   /// added inside it.
   createdXact    Unsupported("xid8") @default(dbgenerated("pg_current_xact_id()")) @map("created_xact")
 
-  creator    Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  reverses   LedgerTransaction? @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  reversedBy LedgerTransaction? @relation("Reversal")
-  entries    LedgerEntry[]
+  creator             Creator              @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reverses            LedgerTransaction?   @relation("Reversal", fields: [reversesId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversedBy          LedgerTransaction?   @relation("Reversal")
+  entries             LedgerEntry[]
   /// For a payment: the transfer of the creator's share.
-  transfer   Transfer?          @relation("TransferPayment")
+  transfer            Transfer?            @relation("TransferPayment")
   /// For a transfer booking: the transfer it books.
-  transferOf Transfer?          @relation("TransferBooking")
+  transferOf          Transfer?            @relation("TransferBooking")
   /// For a payment booking: the order paid with it (section 19).
-  order      Order?
+  order               Order?
+  /// For a payment booking: the membership invoice paid with it (section 20).
+  subscriptionPayment SubscriptionPayment?
 
   @@unique([id, creatorId])
   @@index([creatorId, occurredAt])
@@ -764,12 +775,15 @@ model Tier {
   /// In the trash since; the template undoes a deletion.
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
 
-  creator      Creator              @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  prices       Price[]
-  onboarding   CreatorOnboarding[]
-  postRules    PostAccessRuleTier[]
-  postDefaults PostDefaultTier[]
-  demotedPosts Post[]
+  creator              Creator               @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  prices               Price[]
+  onboarding           CreatorOnboarding[]
+  postRules            PostAccessRuleTier[]
+  postDefaults         PostDefaultTier[]
+  demotedPosts         Post[]
+  /// Memberships whose current tier this is (section 20).
+  subscriptions        Subscription[]
+  subscriptionPayments SubscriptionPayment[]
 
   @@unique([creatorId, id])
   @@index([creatorId, position])
@@ -822,6 +836,13 @@ model Price {
   product Product? @relation(fields: [productId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
   post    Post?    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
   orders  Order[]
+
+  /// Memberships paying this price now, changing to it, or waiting for its payment (section 20).
+  subscriptions        Subscription[]        @relation("SubscriptionPrice")
+  changeSubscriptions  Subscription[]        @relation("SubscriptionChangePrice")
+  pendingSubscriptions Subscription[]        @relation("SubscriptionPendingPrice")
+  subscriptionPayments SubscriptionPayment[]
+  providerPrice        ProviderPrice?
 
   @@unique([id, creatorId])
   @@index([creatorId])
@@ -1948,4 +1969,307 @@ model ReceiptCounter {
   last Int
 
   @@map("receipt_counters")
+}
+
+// ── Memberships (section 20) ────────────────────────────────────────────
+
+/// See `SUBSCRIPTION_STATUSES` in @aera/domain; canceled and expired are final.
+enum SubscriptionStatus {
+  incomplete
+  active
+  past_due
+  paused
+  canceled
+  expired
+
+  @@map("subscription_status")
+}
+
+/// See `CANCEL_REASONS` in @aera/domain (F-62).
+enum CancelReason {
+  too_expensive
+  no_time
+  prefer_yearly
+  missing_content
+  other
+
+  @@map("cancel_reason")
+}
+
+/// What a member was offered instead of leaving (F-62, point 2).
+enum RetentionOfferKind {
+  lower_tier
+  pause
+  yearly
+  discount
+
+  @@map("retention_offer_kind")
+}
+
+/// How «Mitgliedschaft kündigen» ended: cancelled, or the member took the offer.
+enum CancellationOutcome {
+  canceled
+  offer_accepted
+
+  @@map("cancellation_outcome")
+}
+
+/// A fan's membership in a paid tier (PRD E-1, B-2, B-3, F-5; F-60 to F-64).
+/// Billing runs at the payment provider; this row keeps what Aera needs:
+/// tier and price, the state as last read from the provider, and what only
+/// Aera knows (guest, discount, e-mails). The member's entitlement to the
+/// tier follows it (`ends_at`, src/subscriptions.ts). Seats are held from
+/// the start of the checkout (trigger); rows are never deleted.
+model Subscription {
+  id                      String             @id @default(uuid(7)) @db.Uuid
+  creatorId               String             @map("creator_id") @db.Uuid
+  /// The member: from the start for a signed-in fan, from the first payment
+  /// on for a guest (F-64, point 1).
+  userId                  String?            @map("user_id") @db.Uuid
+  /// Joined without signing in (F-64, as F-55).
+  guest                   Boolean            @default(false)
+  /// The address a guest typed, lower case; kept until the first payment or
+  /// the end (check constraint).
+  guestEmail              String?            @map("guest_email")
+  /// SHA-256 of the key in the guest's browser that follows the checkout.
+  claimHash               Bytes?             @map("claim_hash")
+  /// Language of the e-mails about the membership: de-CH or en.
+  locale                  String             @default("de-CH")
+  /// The tier and the price paid now; the price is one of the tier's, in the
+  /// membership's currency (trigger). A member keeps their price when the
+  /// creator sets a new one (F-61, point 5).
+  tierId                  String             @map("tier_id") @db.Uuid
+  priceId                 String             @map("price_id") @db.Uuid
+  /// The price's amount and interval, kept here for the lists; minor units.
+  amount                  Int
+  /// ISO 4217; a membership keeps its currency.
+  currency                String             @db.Char(3)
+  interval                PriceInterval
+  /// Since when the current tier gives access; an earlier tier's access ends then.
+  tierSince               DateTime?          @map("tier_since") @db.Timestamptz(3)
+  status                  SubscriptionStatus @default(incomplete)
+  /// The provider's customer the membership is billed to.
+  providerCustomerId      String             @map("provider_customer_id")
+  /// The checkout of the first payment, if the member joined through one.
+  providerSessionId       String?            @unique @map("provider_session_id")
+  providerSubscriptionId  String?            @unique @map("provider_subscription_id")
+  /// How the member pays, as the provider names it (card, twint, …).
+  paymentMethod           String?            @map("payment_method")
+  providerPaymentMethodId String?            @map("provider_payment_method_id")
+  /// The billing period as the provider has it.
+  periodStart             DateTime?          @map("period_start") @db.Timestamptz(3)
+  periodEnd               DateTime?          @map("period_end") @db.Timestamptz(3)
+  /// End of the latest period that was paid for.
+  paidThrough             DateTime?          @map("paid_through") @db.Timestamptz(3)
+  /// The first payment.
+  startedAt               DateTime?          @map("started_at") @db.Timestamptz(3)
+  /// Cancelled: when it ends (F-62, point 4); null while it runs on.
+  cancelAt                DateTime?          @map("cancel_at") @db.Timestamptz(3)
+  endedAt                 DateTime?          @map("ended_at") @db.Timestamptz(3)
+  /// A pause the provider has planned or runs (F-60): it begins at
+  /// `pause_at`; billing starts again at `resume_at`.
+  pauseAt                 DateTime?          @map("pause_at") @db.Timestamptz(3)
+  resumeAt                DateTime?          @map("resume_at") @db.Timestamptz(3)
+  /// A change to a cheaper plan at the end of the period (F-61, point 2).
+  changePriceId           String?            @map("change_price_id") @db.Uuid
+  changeAt                DateTime?          @map("change_at") @db.Timestamptz(3)
+  /// A change to a dearer plan waiting for its payment (F-61, point 1).
+  pendingPriceId          String?            @map("pending_price_id") @db.Uuid
+  pendingUntil            DateTime?          @map("pending_until") @db.Timestamptz(3)
+  /// The discount on cancelling, once per membership (F-62, point 3).
+  discountPercent         Int?               @map("discount_percent") @db.SmallInt
+  discountMonths          Int?               @map("discount_months") @db.SmallInt
+  discountAt              DateTime?          @map("discount_at") @db.Timestamptz(3)
+  /// When the e-mail about joining was queued; it goes once (F-64, point 4).
+  joinedMailedAt          DateTime?          @map("joined_mailed_at") @db.Timestamptz(3)
+  /// When the state was last read from the provider.
+  syncedAt                DateTime?          @map("synced_at") @db.Timestamptz(3)
+  createdAt               DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator       Creator                    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user          User?                      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tier          Tier                       @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  price         Price                      @relation("SubscriptionPrice", fields: [priceId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  changePrice   Price?                     @relation("SubscriptionChangePrice", fields: [changePriceId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  pendingPrice  Price?                     @relation("SubscriptionPendingPrice", fields: [pendingPriceId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  payments      SubscriptionPayment[]
+  pauses        SubscriptionPause[]
+  cancellations SubscriptionCancellation[]
+
+  @@unique([id, creatorId])
+  @@index([creatorId, status])
+  @@index([tierId, creatorId])
+  @@index([priceId, creatorId])
+  @@index([changePriceId, creatorId])
+  @@index([pendingPriceId, creatorId])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@map("subscriptions")
+}
+
+/// One paid invoice of a membership: its booking, the period it pays for and
+/// its receipt number (F-57). Rows never change, but for the receipt number
+/// once (trigger).
+model SubscriptionPayment {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  creatorId         String   @map("creator_id") @db.Uuid
+  subscriptionId    String   @map("subscription_id") @db.Uuid
+  /// The member who paid.
+  userId            String   @map("user_id") @db.Uuid
+  /// What the invoice paid for.
+  tierId            String   @map("tier_id") @db.Uuid
+  priceId           String   @map("price_id") @db.Uuid
+  /// What the member paid, tax included (F-56); minor units, positive.
+  amount            Int
+  currency          String   @db.Char(3)
+  periodStart       DateTime @map("period_start") @db.Timestamptz(3)
+  periodEnd         DateTime @map("period_end") @db.Timestamptz(3)
+  /// The provider's reason, e.g. subscription_create, subscription_cycle.
+  billingReason     String   @map("billing_reason")
+  providerInvoiceId String   @unique @map("provider_invoice_id")
+  providerPaymentId String   @unique @map("provider_payment_id")
+  providerChargeId  String?  @map("provider_charge_id")
+  paymentMethod     String?  @map("payment_method")
+  /// The booking of the payment.
+  paymentId         String   @unique @map("payment_id") @db.Uuid
+  /// `2026-000123`, from the same counter as orders (F-57); after payment.
+  receiptNumber     String?  @unique @map("receipt_number")
+  paidAt            DateTime @map("paid_at") @db.Timestamptz(3)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator      Creator           @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  subscription Subscription      @relation(fields: [subscriptionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  user         User              @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tier         Tier              @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  price        Price             @relation(fields: [priceId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  payment      LedgerTransaction @relation(fields: [paymentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([paymentId, creatorId])
+  @@index([subscriptionId, creatorId, paidAt])
+  @@index([userId, paidAt])
+  @@index([creatorId, paidAt])
+  @@index([tierId, creatorId])
+  @@index([priceId, creatorId])
+  @@map("subscription_payments")
+}
+
+/// A pause a member planned (B-3, F-60): from the end of the paid period for
+/// 1 to 3 months. Counted for the limit per 12 months unless lifted before
+/// it began.
+model SubscriptionPause {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  creatorId      String    @map("creator_id") @db.Uuid
+  subscriptionId String    @map("subscription_id") @db.Uuid
+  months         Int       @db.SmallInt
+  startsAt       DateTime  @map("starts_at") @db.Timestamptz(3)
+  resumesAt      DateTime  @map("resumes_at") @db.Timestamptz(3)
+  /// Lifted before it began (F-60, point 7).
+  liftedAt       DateTime? @map("lifted_at") @db.Timestamptz(3)
+  /// Ended early with «Pause beenden» (F-60, point 4).
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator      Creator      @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  subscription Subscription @relation(fields: [subscriptionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([subscriptionId, creatorId, startsAt])
+  @@index([creatorId])
+  @@map("subscription_pauses")
+}
+
+/// One way through «Mitgliedschaft kündigen» (F-62): the reason the member
+/// gave, the offer shown and how it ended. The creator sees reasons only
+/// counted (point 5).
+model SubscriptionCancellation {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  creatorId      String              @map("creator_id") @db.Uuid
+  subscriptionId String              @map("subscription_id") @db.Uuid
+  /// Optional (F-62, point 1).
+  reason         CancelReason?
+  offer          RetentionOfferKind?
+  outcome        CancellationOutcome
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// «Mitgliedschaft fortsetzen» took the cancellation back (F-62, point 4).
+  undoneAt       DateTime?           @map("undone_at") @db.Timestamptz(3)
+
+  creator      Creator      @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  subscription Subscription @relation(fields: [subscriptionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([creatorId, createdAt])
+  @@index([subscriptionId, creatorId])
+  @@map("subscription_cancellations")
+}
+
+/// A creator's settings for memberships. Without a row the defaults apply:
+/// the discount on cancelling is on, 30 % for 2 months (F-04,
+/// `RETENTION_DISCOUNT_DEFAULT` in @aera/domain).
+model MembershipSettings {
+  creatorId           String   @id @map("creator_id") @db.Uuid
+  retentionDiscountOn Boolean  @default(true) @map("retention_discount_on")
+  /// 5 to 90 (check constraint, F-62 point 3).
+  retentionPercent    Int      @default(30) @map("retention_percent") @db.SmallInt
+  /// 1 to 12 (check constraint).
+  retentionMonths     Int      @default(2) @map("retention_months") @db.SmallInt
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("membership_settings")
+}
+
+/// The provider's recurring price for one of Aera's prices of a tier; made
+/// on first use, never changed, as Aera's price never changes.
+model ProviderPrice {
+  priceId         String   @id @map("price_id") @db.Uuid
+  creatorId       String   @map("creator_id") @db.Uuid
+  providerPriceId String   @unique @map("provider_price_id")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  price Price @relation(fields: [priceId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([priceId, creatorId])
+  @@index([creatorId])
+  @@map("provider_prices")
+}
+
+/// A fan's customer at the payment provider in one currency: a customer
+/// holds no memberships in two currencies. A signed-in fan joins on this one,
+/// so that a payment method given once serves again (criterion 3). A guest's
+/// checkout has a customer of its own (F-64). Platform data.
+model PaymentCustomer {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  userId             String   @map("user_id") @db.Uuid
+  currency           String   @db.Char(3)
+  providerCustomerId String   @unique @map("provider_customer_id")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userId, currency])
+  @@map("payment_customers")
+}
+
+/// A fan's standing permission to charge their TWINT account again (PRD
+/// section 9, F-64): at most one in use per fan (partial unique index), for
+/// all of their memberships at all creators. A new one replaces the old one.
+/// Platform data.
+model PaymentMandate {
+  id                      String    @id @default(uuid(7)) @db.Uuid
+  userId                  String    @map("user_id") @db.Uuid
+  /// The provider's name of the payment method: twint.
+  type                    String
+  providerMandateId       String    @unique @map("provider_mandate_id")
+  providerPaymentMethodId String    @map("provider_payment_method_id")
+  /// The customer the payment method belongs to.
+  providerCustomerId      String    @map("provider_customer_id")
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// No longer in use: `replaced` by a newer one, or `inactive` at the provider.
+  endedAt                 DateTime? @map("ended_at") @db.Timestamptz(3)
+  endReason               String?   @map("end_reason")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId])
+  @@map("payment_mandates")
 }

@@ -43,7 +43,14 @@ async function joined(method: 'card' | 'twint' = 'card') {
     at: new Date('2026-12-12T09:00:00.000Z'),
   });
   if (result.subscription === null || result.invoice === null) throw new Error('Not joined');
-  return { provider, customerId, price, checkout, ...result, subscription: result.subscription };
+  return {
+    provider,
+    customerId,
+    price,
+    checkout: result.checkout,
+    subscription: result.subscription,
+    invoice: result.invoice,
+  };
 }
 
 describe('the memory provider for memberships', () => {

@@ -23,11 +23,18 @@ export const DB_RULE_CODES = {
   lockChange: 'AE019',
   orderChange: 'AE020',
   licenseKeyHeld: 'AE021',
+  membershipChange: 'AE022',
+  seatTaken: 'AE023',
+  tierHasMembers: 'AE024',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;
 
-/** A rule of the database refused a write. Always a bug or an attack. */
+/**
+ * A rule of the database refused a write. Always a bug or an attack, but
+ * for `seatTaken` and `tierHasMembers`: those answer a fan or a creator
+ * who came second (E-1, F-63).
+ */
 export class DbRuleViolation extends Error {
   readonly rule: DbRule;
   readonly sqlState: string;

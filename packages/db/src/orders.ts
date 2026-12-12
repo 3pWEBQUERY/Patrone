@@ -1,12 +1,7 @@
-import {
-  receiptNumber,
-  type Journal,
-  type OrderKind,
-  type OrderStatus,
-  type PostedJournal,
-} from '@aera/domain';
+import { type Journal, type OrderKind, type OrderStatus, type PostedJournal } from '@aera/domain';
 import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { postJournalWith } from './ledger.js';
+import { ReceiptRace, takeReceiptNumber, withReceiptRetry } from './receipts.js';
 import { isUuid, type TenantDb, type TenantModels } from './tenant.js';
 
 /**
@@ -492,15 +487,7 @@ export function createOrders(client: PrismaClient): Orders {
       if (order.status !== 'paid') {
         throw new OrderError('not_payable', 'Only a paid order gets a receipt number');
       }
-      // The counter row is locked until commit: numbers go out one by one,
-      // and a rolled back assignment gives its number back.
-      const counter = await tx.receiptCounter.upsert({
-        where: { year: input.year },
-        create: { year: input.year, last: 1 },
-        update: { last: { increment: 1 } },
-        select: { last: true },
-      });
-      const number = receiptNumber(input.year, counter.last);
+      const number = await takeReceiptNumber(tx, input.year);
       const { count } = await tx.order.updateMany({
         where: { id: input.orderId, creatorId: input.creatorId, receiptNumber: null },
         data: { receiptNumber: number },
@@ -556,20 +543,7 @@ export function createOrders(client: PrismaClient): Orders {
       if (!isUuid(input.orderId) || !isUuid(input.creatorId)) {
         throw new OrderError('not_found', 'No such order of this creator');
       }
-      try {
-        return await assignOnce(input);
-      } catch (error) {
-        // The second try finds the number the other call gave.
-        if (error instanceof ReceiptRace) return assignOnce(input);
-        throw error;
-      }
+      return withReceiptRetry(() => assignOnce(input));
     },
   };
-}
-
-class ReceiptRace extends Error {
-  constructor() {
-    super('The order was numbered by another call');
-    this.name = 'ReceiptRace';
-  }
 }

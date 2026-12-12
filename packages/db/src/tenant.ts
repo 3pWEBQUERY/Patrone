@@ -53,6 +53,12 @@ const SCOPE_FIELD = {
   Transfer: 'creatorId',
   Payout: 'creatorId',
   Order: 'creatorId',
+  Subscription: 'creatorId',
+  SubscriptionPayment: 'creatorId',
+  SubscriptionPause: 'creatorId',
+  SubscriptionCancellation: 'creatorId',
+  MembershipSettings: 'creatorId',
+  ProviderPrice: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -98,6 +104,12 @@ export const TENANT_DELEGATES = [
   'transfer',
   'payout',
   'order',
+  'subscription',
+  'subscriptionPayment',
+  'subscriptionPause',
+  'subscriptionCancellation',
+  'membershipSettings',
+  'providerPrice',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -140,6 +152,12 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   Transfer: 'payment',
   Payout: 'creator',
   Order: 'creator',
+  Subscription: 'creator',
+  SubscriptionPayment: 'creator',
+  SubscriptionPause: 'creator',
+  SubscriptionCancellation: 'creator',
+  MembershipSettings: 'creator',
+  ProviderPrice: 'price',
 };
 
 /**
@@ -368,6 +386,12 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     transfer: restrict(client.transfer),
     payout: restrict(client.payout),
     order: restrict(client.order),
+    subscription: restrict(client.subscription),
+    subscriptionPayment: restrict(client.subscriptionPayment),
+    subscriptionPause: restrict(client.subscriptionPause),
+    subscriptionCancellation: restrict(client.subscriptionCancellation),
+    membershipSettings: restrict(client.membershipSettings),
+    providerPrice: restrict(client.providerPrice),
   };
 }
 

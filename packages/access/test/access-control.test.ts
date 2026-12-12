@@ -7,7 +7,12 @@ import {
   type Database,
   type PrismaClient,
 } from '@aera/db';
-import { createTestDatabase, payTestOrder, type TestDatabase } from '@aera/db/testing';
+import {
+  createTestDatabase,
+  payTestMembership,
+  payTestOrder,
+  type TestDatabase,
+} from '@aera/db/testing';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   createAccessControl,
@@ -859,6 +864,28 @@ describe('hasPayingMembers (F-13)', () => {
     sourceType: 'subscription' | 'order' | 'gift' | 'loyalty' | 'manual',
     period: { endsAt?: Date | null; revokedAt?: Date | null; startsAt?: Date } = {},
   ) {
+    if (sourceType === 'subscription') {
+      // A membership's access comes only from a paid membership (section 20).
+      const tenant = db.forCreator(creatorId);
+      const price =
+        (await tenant.price.findFirst({ where: { tierId, supersededAt: null } })) ??
+        (await tenant.price.create({
+          data: { creatorId, tierId, amount: 500, currency: 'CHF', interval: 'month' },
+        }));
+      const { membership } = await payTestMembership(
+        tenant,
+        { tierId, priceId: price.id, userId },
+        period.startsAt ?? hours(-24),
+      );
+      await client.entitlement.updateMany({
+        where: { sourceType: 'subscription', sourceId: membership.id },
+        data: {
+          ...(period.endsAt === undefined ? {} : { endsAt: period.endsAt }),
+          ...(period.revokedAt === undefined ? {} : { revokedAt: period.revokedAt }),
+        },
+      });
+      return;
+    }
     await client.entitlement.create({
       data: {
         userId,
@@ -879,7 +906,7 @@ describe('hasPayingMembers (F-13)', () => {
     expect(await control().hasPayingMembers(c.creatorId)).toBe(false);
     // A free tier, a membership given by hand or as a reward, an ended,
     // revoked or future one: none of them is paid for now.
-    await grantFrom(world.fan, c.creatorId, c.free, 'subscription');
+    await grantFrom(world.fan, c.creatorId, c.free, 'gift');
     await grantFrom(world.fan, c.creatorId, c.paid, 'manual');
     await grantFrom(world.fan, c.creatorId, c.paid, 'loyalty');
     await grantFrom(world.fan, c.creatorId, c.paid, 'subscription', { endsAt: hours(-1) });
@@ -896,9 +923,10 @@ describe('hasPayingMembers (F-13)', () => {
     expect(await control().hasPayingMembers(c.creatorId)).toBe(true);
   });
 
+  // A tier with running memberships cannot go to the trash (F-63); a gift can be in one.
   it('counts the members of a paid tier in the trash', async () => {
     const c = await withTiers();
-    await grantFrom(world.otherFan, c.creatorId, c.paid, 'subscription');
+    await grantFrom(world.otherFan, c.creatorId, c.paid, 'gift');
     await client.tier.update({ where: { id: c.paid }, data: { deletedAt: hours(-1) } });
     expect(await control().hasPayingMembers(c.creatorId)).toBe(true);
   });

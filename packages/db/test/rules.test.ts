@@ -380,7 +380,8 @@ describe('entitlements', () => {
         creatorId: creator.id,
         resourceType: 'tier',
         resourceId: someUuid(),
-        sourceType: 'subscription',
+        // A gift names its source and is checked by no other rule.
+        sourceType: 'gift',
         sourceId: someUuid(),
         startsAt: new Date('2026-12-01T00:00:00Z'),
       },

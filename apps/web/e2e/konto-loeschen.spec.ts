@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { createPrismaClient } from '@aera/db';
+import { createPrismaClient, databaseFromClient } from '@aera/db';
+import { payTestMembership } from '@aera/db/testing';
 import { expectNoBlockingFindings } from './support/axe';
 import { openPage, signUp, type Creator } from './support/creator';
 import { hydrated } from './support/hydration';
@@ -98,7 +99,7 @@ test.describe('Konto löschen', () => {
     const userId = await userIdOf(page);
     const db = createPrismaClient(databaseUrl(), { maxConnections: 1 });
     try {
-      // A paid membership that still runs, as the payments will make it (19).
+      // A paid membership that still runs, as the payments make it (section 20).
       const owner = await db.user.create({
         data: { email: `owner-${randomUUID()}@example.test` },
       });
@@ -111,17 +112,20 @@ test.describe('Konto löschen', () => {
       const tier = await db.tier.create({
         data: { creatorId: creator.id, kind: 'paid', name: 'Gold', position: 1 },
       });
-      await db.entitlement.create({
+      const price = await db.price.create({
         data: {
-          userId,
           creatorId: creator.id,
-          resourceType: 'tier',
-          resourceId: tier.id,
-          sourceType: 'subscription',
-          sourceId: randomUUID(),
-          startsAt: new Date(Date.now() - 60_000),
+          tierId: tier.id,
+          amount: 500,
+          currency: 'CHF',
+          interval: 'month',
         },
       });
+      await payTestMembership(
+        databaseFromClient(db).forCreator(creator.id),
+        { tierId: tier.id, priceId: price.id, userId },
+        new Date(Date.now() - 60_000),
+      );
     } finally {
       await db.$disconnect();
     }
