@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 21: Zahlungsrettung
 
 **Datum:** 12.12.2026
-**Stand:** fertig. Gebaut und lokal geprüft, gegen den lokalen Stripe-Ersatz. Er kennt jetzt abgelehnte Zahlungen, Stripes Wiederholversuche und den Checkout für eine neue Zahlungsart. Die **Prüfung im Stripe-Testmodus mit Test Clocks ist nicht gelaufen**: Es gibt keinen Testschlüssel, und das Netz dieser Umgebung lässt `api.stripe.com` und `js.stripe.com` nicht durch (F-26). CI: siehe unten.
+**Stand:** fertig. Gebaut und lokal geprüft, gegen den lokalen Stripe-Ersatz. Er kennt jetzt abgelehnte Zahlungen, Stripes Wiederholversuche und den Checkout für eine neue Zahlungsart. Die **Prüfung im Stripe-Testmodus mit Test Clocks ist nicht gelaufen**: Es gibt keinen Testschlüssel, und das Netz dieser Umgebung lässt `api.stripe.com` und `js.stripe.com` nicht durch (F-26). CI: erfolgreich (siehe unten).
 
 Gebaut gegen PRD B-1 (Zahlungsrettung), mit dem Abnahmekriterium **5**: Eine Zahlung schlägt fehl, der Fan bekommt den Link, aktualisiert die Karte ohne Anmeldung, und der Zugang bleibt ohne Unterbruch. Die Vorlage gibt die Aufgabe auf «Start» im Studio und das Segment «Zahlung offen» bei den Mitgliedern vor. Die Seite für den Link, die Texte an das Mitglied und den Ablauf mit Fristen hat sie nicht; dazu kam die Frage **F-66**, gebaut wie vorgeschlagen. Der Abschnitt ging in sechs Commits:
 
@@ -11,7 +11,7 @@ Gebaut gegen PRD B-1 (Zahlungsrettung), mit dem Abnahmekriterium **5**: Eine Zah
 | 1–2 | `53d2d2a` | Regeln, Tabelle `payment_recoveries`, db-Modul, Anbieter, Worker, E-Mails |
 | 3 | `4a840f2` | API für den Link, den Fan-Bereich und das Studio |
 | 4 | `b988140` | Web: Seite `/zahlung`, «Mitgliedschaften», Studio |
-| 5 | dieser | Stripe-Ersatz für die Rettung, Browser-Tests, Fotos, Bericht |
+| 5 | `d13b914` | Stripe-Ersatz für die Rettung, Browser-Tests, Fotos, Bericht |
 | – | folgt | Ergebnis der CI |
 
 ## Kurz
@@ -289,4 +289,5 @@ Keine davon greift einer offenen Frage vor; jede lässt sich ändern.
 
 ## CI
 
-(folgt)
+- Lauf 49011323692 auf `d13b914` (Abschnitt fertig): «Lint, types, tests» **erfolgreich** (18:39 bis 19:15 UTC).
+- Lauf 49008172238 auf `a299018` (Teil 5 in Arbeit): **erfolgreich**.
