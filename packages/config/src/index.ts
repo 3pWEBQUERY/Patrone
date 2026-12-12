@@ -585,8 +585,8 @@ const PUBLISHABLE_KEY = /^pk_(test|live)_[A-Za-z0-9]+$/;
 
 /**
  * The checkout settings of the API. With Stripe on, the browser needs the
- * publishable key of the same mode; in production the receipts need their
- * issuer.
+ * publishable key of the same mode; in production with Stripe the receipts
+ * need their issuer.
  */
 function checkoutConfig(
   env: z.output<typeof checkoutSchema> & { NODE_ENV: PlatformEnv['NODE_ENV'] },
@@ -608,12 +608,13 @@ function checkoutConfig(
       issues.push('STRIPE_PUBLISHABLE_KEY: must be of the same mode as STRIPE_SECRET_KEY');
     }
   }
-  if (env.NODE_ENV === 'production') {
+  // Receipts exist only for payments, so without Stripe there is none to issue.
+  if (env.NODE_ENV === 'production' && stripe !== null) {
     if (env.RECEIPT_ISSUER_NAME === undefined) {
-      issues.push('RECEIPT_ISSUER_NAME: required in production');
+      issues.push('RECEIPT_ISSUER_NAME: required in production with Stripe');
     }
     if (env.RECEIPT_ISSUER_ADDRESS === undefined) {
-      issues.push('RECEIPT_ISSUER_ADDRESS: required in production');
+      issues.push('RECEIPT_ISSUER_ADDRESS: required in production with Stripe');
     }
   }
   return {

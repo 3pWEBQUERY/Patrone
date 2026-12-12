@@ -779,19 +779,32 @@ describe('checkout settings (section 19, F-55 to F-58)', () => {
     ).toBe(`pk_live_${'c4'.repeat(12)}`);
   });
 
-  it('needs the issuer of the receipts in production (F-57)', () => {
+  it('needs the issuer of the receipts in production with Stripe (F-57)', () => {
     const production = {
-      ...apiEnv,
+      ...withStripe,
+      STRIPE_PUBLISHABLE_KEY: `pk_test_${'c4'.repeat(12)}`,
       NODE_ENV: 'production',
       WEB_ORIGIN: 'https://aera.localhost',
       S3_ENDPOINT: 'https://storage.example',
     };
     const issues = issuesOf({ ...production, RECEIPT_ISSUER_NAME: '' });
-    expect(issues).toContain('RECEIPT_ISSUER_NAME: required in production');
-    expect(issues).toContain('RECEIPT_ISSUER_ADDRESS: required in production');
+    expect(issues).toContain('RECEIPT_ISSUER_NAME: required in production with Stripe');
+    expect(issues).toContain('RECEIPT_ISSUER_ADDRESS: required in production with Stripe');
     expect(
       loadApiConfig({ ...production, RECEIPT_ISSUER_ADDRESS: 'Musterweg 1' }).checkout.receiptIssuer
         .address,
     ).toEqual(['Musterweg 1']);
+  });
+
+  it('starts in production without Stripe and without an issuer of receipts', () => {
+    const checkout = loadApiConfig({
+      ...apiEnv,
+      NODE_ENV: 'production',
+      WEB_ORIGIN: 'https://aera.localhost',
+      S3_ENDPOINT: 'https://storage.example',
+      RECEIPT_ISSUER_NAME: '',
+    }).checkout;
+    expect(checkout.publishableKey).toBeNull();
+    expect(checkout.receiptIssuer).toEqual({ name: null, address: [], vatId: null });
   });
 });

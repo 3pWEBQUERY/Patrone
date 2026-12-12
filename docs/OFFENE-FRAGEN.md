@@ -617,7 +617,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - PRD Abschnitt 9: Fans erhalten für jede Zahlung einen Beleg als PDF. Die Plattform ist Vertragspartnerin des Fans.
   - Für einen Beleg mit Steuer braucht es Name, Adresse und Steuernummer der Ausstellerin sowie eine fortlaufende Nummer. Name und Adresse hängen an der Rechtsform (PRD Abschnitt 2) und am Impressum (F-17).
 - **Vorschlag:**
-  - Ausstellerin ist die Betreiberin der Plattform. Name, Adresse und MWST-Nummer kommen aus der Konfiguration (`RECEIPT_ISSUER_NAME`, `RECEIPT_ISSUER_ADDRESS`, `RECEIPT_VAT_ID`). In Produktion sind Name und Adresse Pflicht.
+  - Ausstellerin ist die Betreiberin der Plattform. Name, Adresse und MWST-Nummer kommen aus der Konfiguration (`RECEIPT_ISSUER_NAME`, `RECEIPT_ISSUER_ADDRESS`, `RECEIPT_VAT_ID`). In Produktion sind Name und Adresse Pflicht, sobald Stripe eingeschaltet ist (ohne Stripe gibt es keine Zahlung und keinen Beleg).
   - Nummer: `<Jahr>-<laufende Nummer>`, zum Beispiel `2026-000123`, lückenlos über die ganze Plattform.
   - Inhalt: Datum, Nummer, Ausstellerin, E-Mail des Fans, was gekauft wurde und bei wem (Name der Seite), Betrag mit Währung, darin enthaltene Steuer mit Satz (sobald F-56 sie einschaltet), Zahlungsart.
   - Der Beleg liegt in der Bibliothek zum Herunterladen und hängt nicht an der E-Mail; die E-Mail nennt Betrag und Nummer und verlinkt ihn.
