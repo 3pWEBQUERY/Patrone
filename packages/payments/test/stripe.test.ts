@@ -2,7 +2,13 @@ import Stripe from 'stripe';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { StripeConfig } from '@aera/config';
 import { ProviderError, ProviderSignatureError, type PaymentProvider } from '../src/index.js';
-import { createStripeProvider, providerError, toProviderAccount } from '../src/stripe.js';
+import {
+  createStripeProvider,
+  feeInPaymentCurrency,
+  providerError,
+  toCheckout,
+  toProviderAccount,
+} from '../src/stripe.js';
 import {
   list,
   startFakeStripe,
@@ -10,6 +16,7 @@ import {
   v1Payout,
   v1Transfer,
   v2Account,
+  v1CheckoutSession,
   type FakeStripe,
 } from './fake-stripe.js';
 
@@ -50,6 +57,216 @@ const last = () => {
   if (request === undefined) throw new Error('No request');
   return request;
 };
+
+const ORDER = '0193b5a0-0000-7000-8000-0000000000a1';
+const session = (overrides: Parameters<typeof v1CheckoutSession>[0]) =>
+  v1CheckoutSession(overrides) as unknown as Stripe.Checkout.Session;
+
+describe('the checkout (section 19)', () => {
+  const checkout = {
+    orderId: ORDER,
+    creatorId: CREATOR,
+    description: 'Sample-Paket Vol. 1 – Mara',
+    amount: 1500,
+    currency: 'CHF',
+    email: 'fan@example.test',
+    locale: 'de-CH',
+    returnUrl: 'https://mara.aera.test/kauf?session={CHECKOUT_SESSION_ID}',
+    expiresAt: new Date('2026-12-12T10:00:00.000Z'),
+    automaticTax: false,
+    idempotencyKey: `checkout/${ORDER}`,
+  } as const;
+
+  it('opens an embedded checkout for the final price, with Aera’s ids and no list of methods', async () => {
+    fake.on('POST', '/v1/checkout/sessions', () => ({
+      status: 200,
+      body: v1CheckoutSession({ orderId: ORDER, creatorId: CREATOR }),
+    }));
+    const opened = await provider.createCheckout(checkout);
+    expect(opened).toEqual({
+      id: 'cs_test_1',
+      clientSecret: 'cs_test_1_secret_abc',
+      status: 'open',
+      paid: false,
+      orderId: ORDER,
+      creatorId: CREATOR,
+      amount: 1500,
+      currency: 'CHF',
+      expiresAt: new Date(1_765_533_600_000),
+      payment: null,
+    });
+    const metadata = { aera_order_id: ORDER, aera_creator_id: CREATOR };
+    expect(last().body).toEqual({
+      mode: 'payment',
+      ui_mode: 'embedded_page',
+      redirect_on_completion: 'if_required',
+      return_url: checkout.returnUrl,
+      line_items: [
+        {
+          quantity: '1',
+          price_data: {
+            currency: 'chf',
+            unit_amount: '1500',
+            tax_behavior: 'inclusive',
+            product_data: { name: 'Sample-Paket Vol. 1 – Mara' },
+          },
+        },
+      ],
+      customer_email: 'fan@example.test',
+      client_reference_id: ORDER,
+      metadata,
+      payment_intent_data: { metadata },
+      locale: 'de',
+      expires_at: String(Date.parse('2026-12-12T10:00:00.000Z') / 1000),
+      adaptive_pricing: { enabled: 'false' },
+      automatic_tax: { enabled: 'false' },
+      integration_identifier: 'aera_einzelkauf_qzmwtrkx',
+    });
+    expect(last().headers['idempotency-key']).toBe(`checkout/${ORDER}`);
+    expect(last().headers['stripe-version']).toBe('2026-11-18.endive');
+  });
+
+  it('asks Stripe Tax and English pages when told to', async () => {
+    fake.on('POST', '/v1/checkout/sessions', () => ({
+      status: 200,
+      body: v1CheckoutSession({}),
+    }));
+    await provider.createCheckout({ ...checkout, locale: 'en', automaticTax: true });
+    expect(last().body).toMatchObject({ locale: 'en', automatic_tax: { enabled: 'true' } });
+  });
+
+  it('refuses an amount that is no positive whole number, before asking Stripe', async () => {
+    for (const amount of [0, -100, 12.5, Number.MAX_SAFE_INTEGER + 1]) {
+      await expect(provider.createCheckout({ ...checkout, amount })).rejects.toThrow(RangeError);
+    }
+    expect(fake.requests).toEqual([]);
+  });
+
+  it('reads a paid checkout with the charge, the method and the fee Stripe booked', async () => {
+    fake.on('GET', '/v1/checkout/sessions/cs_test_1', () => ({
+      status: 200,
+      body: v1CheckoutSession({
+        status: 'complete',
+        orderId: ORDER,
+        creatorId: CREATOR,
+        tax: 112,
+        paid: { method: 'twint', fee: 75 },
+      }),
+    }));
+    expect(await provider.retrieveCheckout('cs_test_1')).toEqual({
+      id: 'cs_test_1',
+      clientSecret: null,
+      status: 'complete',
+      paid: true,
+      orderId: ORDER,
+      creatorId: CREATOR,
+      amount: 1500,
+      currency: 'CHF',
+      expiresAt: new Date(1_765_533_600_000),
+      payment: {
+        paymentId: 'pi_test_1',
+        chargeId: 'ch_test_1',
+        method: 'twint',
+        tax: 112,
+        fee: 75,
+        paidAt: new Date(1_765_530_000_000),
+      },
+    });
+    expect(indexed(last().query, 'expand')).toEqual([
+      'payment_intent.latest_charge.balance_transaction',
+    ]);
+  });
+
+  it('knows a payment still on its way, one not booked yet and an expired checkout', () => {
+    // Completed, but the money takes days, or failed: the event tells which.
+    expect(toCheckout(session({ status: 'complete' }))).toMatchObject({
+      status: 'complete',
+      paid: false,
+      payment: null,
+    });
+    expect(toCheckout(session({ status: 'complete', paid: { booked: false } }))).toMatchObject({
+      paid: true,
+      payment: null,
+    });
+    expect(
+      toCheckout(session({ status: 'complete', paid: { chargeStatus: 'pending' } })),
+    ).toMatchObject({ paid: true, payment: null });
+    expect(
+      toCheckout(session({ status: 'complete', paid: { intentAsId: true } })).payment,
+    ).toBeNull();
+    expect(
+      toCheckout(session({ status: 'complete', paid: { chargeAsId: true } })).payment,
+    ).toBeNull();
+    expect(
+      toCheckout(session({ status: 'complete', paymentStatus: 'unpaid', paid: { method: 'card' } }))
+        .payment,
+    ).toBeNull();
+    expect(toCheckout(session({ status: 'expired' }))).toMatchObject({
+      status: 'expired',
+      clientSecret: null,
+      paid: false,
+    });
+  });
+
+  it('takes the order from the reference without metadata, and tolerates missing details', () => {
+    expect(
+      toCheckout(
+        session({
+          orderId: null,
+          reference: ORDER,
+          amount: null,
+          currency: null,
+          tax: null,
+          status: 'complete',
+          paid: { method: null },
+        }),
+      ),
+    ).toMatchObject({
+      orderId: ORDER,
+      creatorId: null,
+      amount: null,
+      currency: null,
+      payment: { method: null, tax: 0 },
+    });
+    expect(toCheckout(session({ orderId: null, reference: null })).orderId).toBeNull();
+  });
+
+  it('refuses a status it does not know', () => {
+    for (const status of [null, 'archived']) {
+      expect(() => toCheckout(session({ status }))).toThrow(ProviderError);
+    }
+  });
+
+  it('gives the fee in the payment’s currency when Stripe settles in another one', () => {
+    expect(feeInPaymentCurrency({ fee: 75, currency: 'chf', exchange_rate: null }, 'CHF')).toBe(75);
+    // 1 EUR was 0.94 CHF: a fee of CHF 0.70 is EUR 0.74.
+    expect(feeInPaymentCurrency({ fee: 70, currency: 'chf', exchange_rate: 0.94 }, 'EUR')).toBe(74);
+    expect(
+      toCheckout(
+        session({
+          status: 'complete',
+          currency: 'eur',
+          paid: { fee: 70, settledIn: 'chf', exchangeRate: 0.94 },
+        }),
+      ).payment?.fee,
+    ).toBe(74);
+    for (const exchange_rate of [null, 0]) {
+      expect(() =>
+        feeInPaymentCurrency({ fee: 70, currency: 'chf', exchange_rate }, 'EUR'),
+      ).toThrow(ProviderError);
+    }
+  });
+
+  it('turns Stripe’s refusal of a checkout into a provider error', async () => {
+    fake.on('GET', '/v1/checkout/sessions/cs_missing', () =>
+      stripeError(404, 'invalid_request_error', 'resource_missing'),
+    );
+    await expect(provider.retrieveCheckout('cs_missing')).rejects.toMatchObject({
+      kind: 'rejected',
+      code: 'resource_missing',
+    });
+  });
+});
 
 describe('accounts', () => {
   it('opens a recipient account with the platform carrying fees and losses', async () => {

@@ -256,6 +256,62 @@ function dataExportReady(
   return { subject: texts.subject, text, html };
 }
 
+function purchaseReceipt(
+  job: Extract<EmailJob, { kind: 'purchase_receipt' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.purchaseReceipt;
+  const date = new Intl.DateTimeFormat(job.locale, {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone: job.timeZone,
+  }).format(new Date(job.paidAt));
+  const item =
+    job.item.kind === 'post' ? job.item.title : job.item.kind === 'product' ? job.item.name : '';
+  const values = {
+    kind: job.item.kind,
+    page: job.pageName,
+    item,
+    amount: job.amount,
+    number: job.receiptNumber,
+    date,
+  };
+  const body = format(job.locale, texts.body, values);
+  const facts = [
+    format(job.locale, texts.amount, values),
+    format(job.locale, texts.number, values),
+    format(job.locale, texts.date, values),
+  ];
+  const url = escapeHtml(job.url);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 24px">${facts.map(escapeHtml).join('<br>')}</p>`,
+      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
+      `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.signIn)}</p>`,
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    body,
+    '',
+    ...facts,
+    '',
+    `${texts.button}: ${job.url}`,
+    '',
+    texts.signIn,
+    '',
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
 /** Subject, plain text and HTML of an e-mail, in the language of the job. */
 export function renderEmail(job: EmailJob): RenderedEmail {
   const t = messages[job.locale].email;
@@ -270,5 +326,7 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return moderationNotice(job, t);
     case 'data_export_ready':
       return dataExportReady(job, t);
+    case 'purchase_receipt':
+      return purchaseReceipt(job, t);
   }
 }

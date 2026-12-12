@@ -1194,6 +1194,18 @@
       "signIn": "Zum Herunterladen meldest du dich an. Ohne Anmeldung kommt niemand an deine Daten.",
       "notYou": "Hast du keinen Export angefordert? Dann melde dich an und prüfe unter «Sicherheit», welche Geräte angemeldet sind.",
       "footer": "Du bekommst diese E-Mail, weil mit deinem Konto bei Aera ein Export deiner Daten angefordert wurde."
+    },
+    "purchaseReceipt": {
+      "subject": "{kind, select, tip {Dein Trinkgeld für {page}} other {Dein Kauf bei {page}}}",
+      "preview": "{amount}, Beleg {number}",
+      "greeting": "Hallo",
+      "body": "{kind, select, post {Danke! Du hast «{item}» von {page} gekauft. Der Beitrag ist jetzt für dich offen.} product {Danke! Du hast «{item}» von {page} gekauft.} other {Danke für dein Trinkgeld an {page}!}}",
+      "amount": "Betrag: {amount}",
+      "number": "Belegnummer: {number}",
+      "date": "Bezahlt am {date}",
+      "button": "Zur Bibliothek",
+      "signIn": "Den Beleg und alles, was du gekauft hast, findest du in deiner Bibliothek. Melde dich dafür mit dieser E-Mail-Adresse an.",
+      "footer": "Du bekommst diese E-Mail, weil mit dieser Adresse bei Aera bezahlt wurde."
     }
   },
   "auth": {

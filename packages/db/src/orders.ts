@@ -40,7 +40,7 @@ export interface OrderRow {
   readonly guest: boolean;
   readonly guestEmail: string | null;
   readonly tipMessage: string | null;
-  readonly locale: string;
+  readonly locale: OrderLocale;
   readonly status: OrderStatus;
   readonly providerSessionId: string | null;
   readonly providerPaymentId: string | null;
@@ -82,11 +82,15 @@ const ORDER = {
   licenseKey: { select: { id: true } },
 } as const;
 
-type StoredOrder = Omit<OrderRow, 'licenseKeyId'> & { licenseKey: { id: string } | null };
+type StoredOrder = Omit<OrderRow, 'licenseKeyId' | 'locale'> & {
+  locale: string;
+  licenseKey: { id: string } | null;
+};
 
 function toOrder(row: StoredOrder): OrderRow {
-  const { licenseKey, ...rest } = row;
-  return { ...rest, licenseKeyId: licenseKey?.id ?? null };
+  const { licenseKey, locale, ...rest } = row;
+  // The check constraint orders_locale allows these two only.
+  return { ...rest, locale: locale as OrderLocale, licenseKeyId: licenseKey?.id ?? null };
 }
 
 export class OrderError extends Error {
@@ -122,11 +126,14 @@ export type OrderBuyer =
       readonly claimHash: Uint8Array;
     };
 
+/** The language of the checkout and the receipt (check constraint orders_locale). */
+export type OrderLocale = 'de-CH' | 'en';
+
 interface NewOrderBase {
   readonly amount: number;
   readonly currency: string;
   readonly buyer: OrderBuyer;
-  readonly locale: 'de-CH' | 'en';
+  readonly locale: OrderLocale;
 }
 
 export type NewOrder =

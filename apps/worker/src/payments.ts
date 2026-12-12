@@ -18,15 +18,18 @@ import {
 } from '@aera/db';
 import { PLATFORM_TIME_ZONE } from '@aera/domain';
 import {
+  EMAIL_QUEUE,
   PAYMENTS_JOB_OPTIONS,
   PAYMENTS_QUEUE,
   PAYMENTS_TRANSFER_JOB_OPTIONS,
   paymentsEventJobId,
   paymentsJob,
   paymentsTransferJobId,
+  type EmailJob,
   type PaymentsJob,
 } from '@aera/email';
 import { ProviderError, type PaymentProvider, type ProviderTransfer } from '@aera/payments';
+import { CHECKOUT_EVENT_PREFIX, checkoutEvent, type CheckoutPlatform } from './checkout.js';
 import type { QueuedJob } from './data-export.js';
 
 /**
@@ -34,8 +37,8 @@ import type { QueuedJob } from './data-export.js';
  *
  * - events: the webhook stored a thin event; the worker reads the object it
  *   is about from the provider and keeps its state (accounts, payouts,
- *   transfers). The provider's word is read fresh, never taken from the
- *   event.
+ *   transfers, checkouts in ./checkout.ts). The provider's word is read
+ *   fresh, never taken from the event.
  * - transfers: every few minutes the due creator shares are queued, one job
  *   per transfer, and sent to the creator's current account. A transfer is
  *   booked in the ledger when the provider made it.
@@ -83,6 +86,9 @@ export interface PaymentsDeps {
   readonly provider: PaymentProvider;
   /** Puts jobs into the payments queue; a job id it holds adds none. */
   readonly jobs: { queue(jobs: readonly QueuedJob<PaymentsJob>[]): Promise<void> };
+  /** Puts e-mails into the e-mail queue (receipts); a job id it holds adds none. */
+  readonly emails: { queue(jobs: readonly QueuedJob<EmailJob>[]): Promise<void> };
+  readonly platform: CheckoutPlatform;
   readonly logger: Logger;
   readonly now: () => Date;
 }
@@ -372,6 +378,7 @@ function handle(deps: PaymentsDeps, event: ProviderEventRow): Promise<Handled> {
   if (ACCOUNT_EVENT.test(event.type)) return accountEvent(deps, event);
   if (event.type.startsWith('v1.payout.')) return payoutEvent(deps, event);
   if (event.type.startsWith('v1.transfer.')) return transferEvent(deps, event);
+  if (event.type.startsWith(CHECKOUT_EVENT_PREFIX)) return checkoutEvent(deps, event);
   return Promise.resolve(ignored(`Aera does not use ${event.type}`));
 }
 
@@ -721,7 +728,10 @@ export function paymentsProcessor(deps: PaymentsDeps): (job: Job) => Promise<unk
   };
 }
 
-export interface PaymentsWorkerDeps extends Omit<PaymentsDeps, 'jobs'> {
+/** E-mails queued by this worker are kept a day under their id, against doubles. */
+const DAY_SECONDS = 24 * 60 * 60;
+
+export interface PaymentsWorkerDeps extends Omit<PaymentsDeps, 'jobs' | 'emails'> {
   /** Its own connection, with maxRetriesPerRequest null (BullMQ blocks on it). */
   readonly connection: Redis;
   readonly prefix: string;
@@ -739,8 +749,25 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
     prefix: deps.prefix,
     defaultJobOptions: PAYMENTS_JOB_OPTIONS,
   });
+  const emailQueue = new Queue<EmailJob>(EMAIL_QUEUE, {
+    connection: deps.connection,
+    prefix: deps.prefix,
+    defaultJobOptions: {
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 5_000 },
+      removeOnComplete: { age: DAY_SECONDS },
+      removeOnFail: { age: DAY_SECONDS },
+    },
+  });
   const full: PaymentsDeps = {
     ...deps,
+    emails: {
+      async queue(jobs) {
+        await emailQueue.addBulk(
+          jobs.map((job) => ({ name: job.data.kind, data: job.data, opts: { jobId: job.id } })),
+        );
+      },
+    },
     jobs: {
       async queue(jobs) {
         await queue.addBulk(
@@ -790,6 +817,7 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
     async close() {
       await worker.close();
       await queue.close();
+      await emailQueue.close();
     },
   };
 }

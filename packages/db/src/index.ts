@@ -94,6 +94,7 @@ export {
   payOrder,
   type NewOrder,
   type OrderBuyer,
+  type OrderLocale,
   type OrderChange,
   type OrderPayment,
   type OrderRow,

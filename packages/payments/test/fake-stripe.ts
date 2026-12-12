@@ -224,3 +224,92 @@ export function stripeError(status: number, type: string, code?: string): Reply 
     body: { error: { type, message: `fake ${type}`, ...(code === undefined ? {} : { code }) } },
   };
 }
+
+/**
+ * A checkout session as Stripe returns it. `paid` expands the payment as
+ * the adapter asks for it; `booked: false` leaves the balance transaction
+ * unexpanded, as before Stripe has booked the charge.
+ */
+export function v1CheckoutSession(overrides: {
+  id?: string;
+  status?: string | null;
+  paymentStatus?: string;
+  orderId?: string | null;
+  creatorId?: string;
+  reference?: string | null;
+  amount?: number | null;
+  currency?: string | null;
+  tax?: number | null;
+  paid?: {
+    method?: string | null;
+    chargeStatus?: string;
+    fee?: number;
+    settledIn?: string;
+    exchangeRate?: number | null;
+    booked?: boolean;
+    intentAsId?: boolean;
+    chargeAsId?: boolean;
+  };
+}): Record<string, unknown> {
+  const id = overrides.id ?? 'cs_test_1';
+  const status = overrides.status === undefined ? 'open' : overrides.status;
+  const currency = overrides.currency === undefined ? 'chf' : overrides.currency;
+  const paid = overrides.paid;
+  const transaction =
+    paid?.booked === false
+      ? 'txn_test_1'
+      : {
+          id: 'txn_test_1',
+          object: 'balance_transaction',
+          amount: overrides.amount ?? 1500,
+          currency: paid?.settledIn ?? currency ?? 'chf',
+          exchange_rate: paid?.exchangeRate ?? null,
+          fee: paid?.fee ?? 75,
+          net: (overrides.amount ?? 1500) - (paid?.fee ?? 75),
+        };
+  const charge = {
+    id: 'ch_test_1',
+    object: 'charge',
+    amount: overrides.amount ?? 1500,
+    balance_transaction: transaction,
+    created: 1_765_530_000,
+    currency: currency ?? 'chf',
+    payment_method_details:
+      paid?.method === null ? null : { type: paid?.method ?? 'twint', twint: {} },
+    status: paid?.chargeStatus ?? 'succeeded',
+  };
+  const intent =
+    paid === undefined
+      ? null
+      : paid.intentAsId === true
+        ? 'pi_test_1'
+        : {
+            id: 'pi_test_1',
+            object: 'payment_intent',
+            latest_charge: paid.chargeAsId === true ? 'ch_test_1' : charge,
+            status: 'succeeded',
+          };
+  const metadata: Record<string, string> = {};
+  if (overrides.orderId !== null) metadata.aera_order_id = overrides.orderId ?? 'order-1';
+  if (overrides.creatorId !== undefined) metadata.aera_creator_id = overrides.creatorId;
+  return {
+    id,
+    object: 'checkout.session',
+    amount_total: overrides.amount === undefined ? 1500 : overrides.amount,
+    client_reference_id: overrides.reference === undefined ? 'order-1' : overrides.reference,
+    client_secret: `${id}_secret_abc`,
+    currency,
+    expires_at: 1_765_533_600,
+    livemode: false,
+    metadata,
+    mode: 'payment',
+    payment_intent: intent,
+    payment_status: overrides.paymentStatus ?? (paid === undefined ? 'unpaid' : 'paid'),
+    status,
+    total_details:
+      overrides.tax === null
+        ? null
+        : { amount_discount: 0, amount_shipping: 0, amount_tax: overrides.tax ?? 0 },
+    ui_mode: 'embedded_page',
+  };
+}

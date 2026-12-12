@@ -3,11 +3,14 @@ import Stripe from 'stripe';
 import type { PayoutInterval } from '@aera/domain';
 import {
   ProviderError,
+  type CheckoutPayment,
   type LinkRequest,
   type NewAccount,
+  type NewCheckout,
   type NewTransfer,
   type PaymentProvider,
   type ProviderAccount,
+  type ProviderCheckout,
   type ProviderEvent,
   type ProviderPayout,
   type ProviderTransfer,
@@ -58,7 +61,30 @@ export const TEST_WEBHOOK_SECRET = 'whsec_aera_test_only';
 
 type Method = keyof Omit<PaymentProvider, 'livemode' | 'parseEvent'>;
 
+/**
+ * How a checkout ends, as the fan and Stripe would end it: paid (and booked,
+ * unless `booked` is false), completed with a payment still on its way (or
+ * failed later: Stripe's session reads the same, the event tells), or
+ * expired.
+ */
+export type CheckoutEnd =
+  | {
+      readonly kind: 'paid';
+      readonly method?: string;
+      readonly fee?: number;
+      readonly tax?: number;
+      readonly paidAt?: Date;
+      readonly booked?: boolean;
+    }
+  | { readonly kind: 'pending' }
+  | { readonly kind: 'expired' };
+
 export interface MemoryProvider extends PaymentProvider {
+  readonly checkouts: Map<string, ProviderCheckout>;
+  /** What each checkout was opened with. */
+  readonly checkoutInputs: Map<string, NewCheckout>;
+  /** Ends an open checkout; returns it as a read would. */
+  endCheckout(id: string, end: CheckoutEnd): ProviderCheckout;
   readonly accounts: Map<string, ProviderAccount>;
   readonly intervals: Map<string, PayoutInterval>;
   readonly transfers: Map<string, ProviderTransfer>;
@@ -85,6 +111,8 @@ export function createMemoryProvider(
     livemode: options.livemode ?? false,
     endpoint: null,
   });
+  const checkouts = new Map<string, ProviderCheckout>();
+  const checkoutInputs = new Map<string, NewCheckout>();
   const accounts = new Map<string, ProviderAccount>();
   const intervals = new Map<string, PayoutInterval>();
   const transfers = new Map<string, ProviderTransfer>();
@@ -106,6 +134,14 @@ export function createMemoryProvider(
     }
   }
 
+  function checkout(id: string): ProviderCheckout {
+    const found = checkouts.get(id);
+    if (found === undefined) {
+      throw new ProviderError('rejected', 'No such checkout session', { code: 'resource_missing' });
+    }
+    return found;
+  }
+
   function account(id: string): ProviderAccount {
     const found = accounts.get(id);
     if (found === undefined) {
@@ -123,6 +159,58 @@ export function createMemoryProvider(
 
   return {
     livemode: options.livemode ?? false,
+    checkouts,
+    checkoutInputs,
+    endCheckout(id, end) {
+      const open = checkout(id);
+      if (open.status !== 'open') throw new Error(`Checkout ${id} is ${open.status} already`);
+      const ref = `${tag}_${++sequence}`;
+      const payment: CheckoutPayment | null =
+        end.kind === 'paid' && end.booked !== false
+          ? {
+              paymentId: `pi_mem${ref}`,
+              chargeId: `ch_mem${ref}`,
+              method: end.method ?? 'card',
+              tax: end.tax ?? 0,
+              fee: end.fee ?? 60,
+              paidAt: end.paidAt ?? new Date(),
+            }
+          : null;
+      const ended: ProviderCheckout = {
+        ...open,
+        clientSecret: null,
+        status: end.kind === 'expired' ? 'expired' : 'complete',
+        paid: end.kind === 'paid',
+        payment,
+      };
+      checkouts.set(id, ended);
+      return ended;
+    },
+    async createCheckout(input: NewCheckout) {
+      enter('createCheckout', input);
+      return once(input.idempotencyKey, () => {
+        const id = `cs_test_mem${tag}_${++sequence}`;
+        const created: ProviderCheckout = {
+          id,
+          clientSecret: `${id}_secret_${randomBytes(6).toString('hex')}`,
+          status: 'open',
+          paid: false,
+          orderId: input.orderId,
+          creatorId: input.creatorId,
+          amount: input.amount,
+          currency: input.currency,
+          expiresAt: input.expiresAt,
+          payment: null,
+        };
+        checkouts.set(id, created);
+        checkoutInputs.set(id, input);
+        return created;
+      });
+    },
+    async retrieveCheckout(id) {
+      enter('retrieveCheckout', id);
+      return checkout(id);
+    },
     accounts,
     intervals,
     transfers,

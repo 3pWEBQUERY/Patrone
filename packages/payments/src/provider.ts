@@ -1,9 +1,10 @@
 import type { CapabilityStatus, PayoutHolder, PayoutInterval } from '@aera/domain';
 
 /**
- * What Aera needs from a payment provider for payouts (PRD section 9 and
- * 11): accounts for creators, the links into the provider's own pages,
- * the payout rhythm, transfers of creator shares, payouts and events.
+ * What Aera needs from a payment provider (PRD section 9 and 11): the
+ * checkout in which fans pay, accounts for creators, the links into the
+ * provider's own pages, the payout rhythm, transfers of creator shares,
+ * payouts and events.
  * Stripe is the one provider (src/stripe.ts); tests use the same adapter
  * against a local server. Nothing outside this package talks to Stripe.
  */
@@ -103,6 +104,70 @@ export interface ProviderPayout {
   readonly createdAt: Date;
 }
 
+/** A one-off payment of a fan in the provider's embedded checkout (section 19). */
+export interface NewCheckout {
+  readonly orderId: string;
+  readonly creatorId: string;
+  /** What the fan sees they pay for, e.g. the post's title and the page's name. */
+  readonly description: string;
+  /** Minor units, positive; the final price, tax included (F-56). */
+  readonly amount: number;
+  /** ISO 4217, upper case. */
+  readonly currency: string;
+  /** Filled in and fixed in the checkout: the account's or the guest's address. */
+  readonly email: string;
+  readonly locale: 'de-CH' | 'en';
+  /**
+   * Where a payment method that leaves the page (TWINT) sends the fan back;
+   * the provider fills in `{CHECKOUT_SESSION_ID}`.
+   */
+  readonly returnUrl: string;
+  /** When the checkout ends unpaid; between 30 minutes and 24 hours ahead. */
+  readonly expiresAt: Date;
+  /** Stripe Tax (F-56); off until the registrations exist. */
+  readonly automaticTax: boolean;
+  readonly idempotencyKey: string;
+}
+
+export type CheckoutStatus = 'open' | 'complete' | 'expired';
+
+/** A succeeded payment, as the provider booked it. */
+export interface CheckoutPayment {
+  readonly paymentId: string;
+  /** The charge transfers to the creator draw from. */
+  readonly chargeId: string;
+  /** The provider's name of the payment method, e.g. `card` or `twint`. */
+  readonly method: string | null;
+  /** Tax within the amount, in minor units of the checkout's currency. */
+  readonly tax: number;
+  /**
+   * The provider's fee in minor units of the checkout's currency; converted
+   * at the provider's rate when it settles in another currency (F-52).
+   */
+  readonly fee: number;
+  readonly paidAt: Date;
+}
+
+export interface ProviderCheckout {
+  readonly id: string;
+  /** For the browser to show the embedded checkout; null once it is over. */
+  readonly clientSecret: string | null;
+  readonly status: CheckoutStatus;
+  /** The fan's money arrived (also for payment methods that take days). */
+  readonly paid: boolean;
+  /** Aera's ids, as stored with the checkout. */
+  readonly orderId: string | null;
+  readonly creatorId: string | null;
+  readonly amount: number | null;
+  readonly currency: string | null;
+  readonly expiresAt: Date;
+  /**
+   * Set once paid and booked by the provider; null while paid but not yet
+   * booked, which a later read finds.
+   */
+  readonly payment: CheckoutPayment | null;
+}
+
 /** An event as the provider announces it; thin, so it carries no state. */
 export interface ProviderEvent {
   readonly id: string;
@@ -118,6 +183,8 @@ export interface ProviderEvent {
 export interface PaymentProvider {
   /** True for real money (a live key); false for the sandbox. */
   readonly livemode: boolean;
+  createCheckout(input: NewCheckout): Promise<ProviderCheckout>;
+  retrieveCheckout(checkoutId: string): Promise<ProviderCheckout>;
   createAccount(input: NewAccount): Promise<ProviderAccount>;
   retrieveAccount(accountId: string): Promise<ProviderAccount>;
   /** Every account of the platform, for the reconciliation. */

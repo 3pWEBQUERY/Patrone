@@ -20,6 +20,7 @@ export {
   paymentsJob,
   postMailJob,
   postMailJobId,
+  purchaseReceiptMail,
   signInLinkMail,
   type DataExportJob,
   type DataExportReadyMail,
@@ -29,6 +30,7 @@ export {
   type NewPostMail,
   type PaymentsJob,
   type PostMailJob,
+  type PurchaseReceiptMail,
   type SignInLinkMail,
 } from './jobs.js';
 export {

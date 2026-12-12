@@ -10,11 +10,15 @@ import {
 import {
   ProviderError,
   ProviderSignatureError,
+  type CheckoutPayment,
+  type CheckoutStatus,
   type LinkRequest,
   type NewAccount,
+  type NewCheckout,
   type NewTransfer,
   type PaymentProvider,
   type ProviderAccount,
+  type ProviderCheckout,
   type ProviderEvent,
   type ProviderPayout,
   type ProviderPayoutStatus,
@@ -33,12 +37,21 @@ import {
  *   does, so a retry never does it twice.
  * - Events come thin: only ids. Whatever handles one reads the object again,
  *   so the order of delivery does not matter.
+ * - Fans pay in Stripe's embedded checkout (section 19): one line with the
+ *   final price, tax included (F-56), dynamic payment methods (TWINT shows
+ *   for CHF), no Adaptive Pricing, as Aera's prices are set per currency.
  */
 
 /** Metadata keys on Stripe objects; values are Aera ids only. */
 const CREATOR_KEY = 'aera_creator_id';
 const HOLDER_KEY = 'aera_holder';
 const TRANSFER_KEY = 'aera_transfer_id';
+const ORDER_KEY = 'aera_order_id';
+
+/** Stripe's label for this checkout flow in the Dashboard. */
+const CHECKOUT_FLOW = 'aera_einzelkauf_qzmwtrkx';
+/** What a retrieved checkout needs to tell whether and how it was paid. */
+const CHECKOUT_EXPAND = ['payment_intent.latest_charge.balance_transaction'];
 
 /** Where a test points the client: a local server that speaks Stripe's API. */
 export interface StripeEndpoint {
@@ -151,6 +164,73 @@ function stripeAmount(amount: bigint): number {
   return Number(amount);
 }
 
+const CHECKOUT_STATUSES: ReadonlySet<string> = new Set(['open', 'complete', 'expired']);
+
+function metadataValue(metadata: Stripe.Metadata | null, key: string): string | null {
+  const value = metadata?.[key];
+  return typeof value === 'string' && value !== '' ? value : null;
+}
+
+/**
+ * Stripe's fee in minor units of the payment's currency. Stripe books in
+ * the currency it settles in; when that differs, `exchange_rate` turns the
+ * payment's currency into it, so the fee goes back at the same rate (F-52).
+ * Exported for tests.
+ */
+export function feeInPaymentCurrency(
+  transaction: Pick<Stripe.BalanceTransaction, 'fee' | 'currency' | 'exchange_rate'>,
+  currency: string,
+): number {
+  if (transaction.currency.toLowerCase() === currency.toLowerCase()) return transaction.fee;
+  if (transaction.exchange_rate === null || transaction.exchange_rate <= 0) {
+    throw new ProviderError(
+      'rejected',
+      `Stripe booked in ${transaction.currency} without an exchange rate`,
+    );
+  }
+  return Math.round(transaction.fee / transaction.exchange_rate);
+}
+
+function checkoutPayment(session: Stripe.Checkout.Session): CheckoutPayment | null {
+  const intent = session.payment_intent;
+  if (session.payment_status !== 'paid' || intent === null || typeof intent === 'string') {
+    return null;
+  }
+  const charge = intent.latest_charge;
+  if (charge === null || typeof charge === 'string' || charge.status !== 'succeeded') return null;
+  const transaction = charge.balance_transaction;
+  // Paid, but Stripe has not booked it yet: a later read finds it.
+  if (transaction === null || typeof transaction === 'string') return null;
+  return {
+    paymentId: intent.id,
+    chargeId: charge.id,
+    method: charge.payment_method_details?.type ?? null,
+    tax: session.total_details?.amount_tax ?? 0,
+    fee: feeInPaymentCurrency(transaction, charge.currency),
+    paidAt: new Date(charge.created * 1000),
+  };
+}
+
+/** Reads what Aera keeps of a checkout session. Exported for tests. */
+export function toCheckout(session: Stripe.Checkout.Session): ProviderCheckout {
+  if (session.status === null || !CHECKOUT_STATUSES.has(session.status)) {
+    throw new ProviderError('rejected', `Unknown checkout status ${String(session.status)}`);
+  }
+  const status = session.status as CheckoutStatus;
+  return {
+    id: session.id,
+    clientSecret: status === 'open' ? session.client_secret : null,
+    status,
+    paid: session.payment_status === 'paid',
+    orderId: metadataValue(session.metadata, ORDER_KEY) ?? session.client_reference_id,
+    creatorId: metadataValue(session.metadata, CREATOR_KEY),
+    amount: session.amount_total,
+    currency: session.currency === null ? null : session.currency.toUpperCase(),
+    expiresAt: new Date(session.expires_at * 1000),
+    payment: checkoutPayment(session),
+  };
+}
+
 /** Turns Stripe's errors into ProviderError; anything else passes unchanged. */
 export function providerError(error: unknown): unknown {
   if (!(error instanceof Stripe.errors.StripeError)) return error;
@@ -212,6 +292,51 @@ export function createStripeProvider(
 
   return {
     livemode: config.livemode,
+
+    createCheckout: (input: NewCheckout) =>
+      call(async () => {
+        if (!Number.isSafeInteger(input.amount) || input.amount <= 0) {
+          throw new RangeError('A checkout needs a positive whole amount');
+        }
+        const metadata = { [ORDER_KEY]: input.orderId, [CREATOR_KEY]: input.creatorId };
+        const session = await stripe.checkout.sessions.create(
+          {
+            mode: 'payment',
+            ui_mode: 'embedded_page',
+            redirect_on_completion: 'if_required',
+            return_url: input.returnUrl,
+            line_items: [
+              {
+                quantity: 1,
+                price_data: {
+                  currency: input.currency.toLowerCase(),
+                  unit_amount: input.amount,
+                  tax_behavior: 'inclusive',
+                  product_data: { name: input.description },
+                },
+              },
+            ],
+            customer_email: input.email,
+            client_reference_id: input.orderId,
+            metadata,
+            payment_intent_data: { metadata },
+            locale: input.locale === 'de-CH' ? 'de' : 'en',
+            expires_at: Math.floor(input.expiresAt.getTime() / 1000),
+            adaptive_pricing: { enabled: false },
+            automatic_tax: { enabled: input.automaticTax },
+            integration_identifier: CHECKOUT_FLOW,
+          },
+          { idempotencyKey: input.idempotencyKey },
+        );
+        return toCheckout(session);
+      }),
+
+    retrieveCheckout: (checkoutId) =>
+      call(async () =>
+        toCheckout(
+          await stripe.checkout.sessions.retrieve(checkoutId, { expand: CHECKOUT_EXPAND }),
+        ),
+      ),
 
     createAccount: (input: NewAccount) =>
       call(async () => {

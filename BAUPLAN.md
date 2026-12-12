@@ -741,7 +741,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Der Papierkorb entfernt Gekauftes nicht endgültig (F-59).
     - Die Kontolöschung leert Trinkgeld-Nachrichten und Gast-Adressen.
     - Der Datenexport enthält die Käufe (`purchases.json`).
-  - Offen aus Teil 1: Checkout Session im Anbieter, Webhook, Erfüllung im Worker.
+  - Erledigt (12.12.2026), Rest von Teil 1:
+    - Checkout Session im Anbieter (`createCheckout`, `retrieveCheckout`): eingebettet, Preis inklusive Steuer, Stripe Tax schaltbar, Gebühr in der Währung der Zahlung (F-52).
+    - Erfüllung im Worker aus den vier Ereignissen `v1.checkout.session.*`, jedes Mal frisch beim Anbieter gelesen: bezahlen, Gast-Konto (F-55), Überweisung planen, Belegnummer (F-57), Kaufbestätigung per E-Mail (einmal).
+    - SEPA: erst «in Bearbeitung», dann bezahlt oder fehlgeschlagen; abgelaufene Checkouts beenden die Bestellung und geben den Lizenzschlüssel frei.
+    - Was nicht stimmt (Betrag, Währung, beendete Bestellung, Gebühren grösser als der Anteil), bleibt mit Grund im Ereignis stehen und wird als Fehler geloggt; nichts wird gebucht.
   - Neue Frage: F-59 (Gekauftes nach dem Löschen).
 
 ### 20. Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung

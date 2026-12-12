@@ -424,3 +424,68 @@ describe('mailer', () => {
     }
   });
 });
+
+describe('purchase receipt e-mail (section 19, F-57)', () => {
+  type Receipt = Extract<EmailJob, { kind: 'purchase_receipt' }>;
+  const receipt = (overrides: Partial<Receipt> = {}): Receipt => ({
+    kind: 'purchase_receipt',
+    to: 'fan@example.test',
+    locale: 'de-CH',
+    pageName: 'Mara Lindqvist',
+    item: { kind: 'product', name: 'Sample-Paket Vol. 1' },
+    amount: 'CHF 15.00',
+    receiptNumber: '2026-000042',
+    // Late evening in Zurich, already the next day in UTC.
+    paidAt: '2026-12-12T23:30:00.000Z',
+    timeZone: 'Europe/Zurich',
+    url: 'https://aera.test/bibliothek',
+    ...overrides,
+  });
+
+  it('names what was bought, the amount, the number and the day in Zurich', () => {
+    const email = renderEmail(receipt());
+    expect(email.subject).toBe('Dein Kauf bei Mara Lindqvist');
+    expect(email.text).toContain(
+      'Danke! Du hast «Sample-Paket Vol. 1» von Mara Lindqvist gekauft.',
+    );
+    expect(email.text).toContain('Betrag: CHF 15.00');
+    expect(email.text).toContain('Belegnummer: 2026-000042');
+    expect(email.text).toContain('Bezahlt am 13. Dezember 2026 um 00:30');
+    expect(email.text).toContain('Zur Bibliothek: https://aera.test/bibliothek');
+    expect(email.html).toContain('href="https://aera.test/bibliothek"');
+    expect(email.html).toContain('Betrag: CHF 15.00<br>Belegnummer: 2026-000042');
+    expect(email.headers).toBeUndefined();
+  });
+
+  it('opens a bought post and thanks for a tip', () => {
+    const post = renderEmail(receipt({ item: { kind: 'post', title: 'Die Spuren im Detail' } }));
+    expect(post.text).toContain('Der Beitrag ist jetzt für dich offen.');
+    const tip = renderEmail(receipt({ item: { kind: 'tip' } }));
+    expect(tip.subject).toBe('Dein Trinkgeld für Mara Lindqvist');
+    expect(tip.text).toContain('Danke für dein Trinkgeld an Mara Lindqvist!');
+  });
+
+  it('keeps markup of a title out of the HTML', () => {
+    const email = renderEmail(receipt({ item: { kind: 'post', title: '<b>Fett</b> & «so»' } }));
+    expect(email.html).toContain('&lt;b&gt;Fett&lt;/b&gt; &amp; «so»');
+    expect(email.html).not.toContain('<b>Fett</b>');
+  });
+
+  it('speaks English', () => {
+    const email = renderEmail(receipt({ locale: 'en', amount: 'CHF 15.00' }));
+    expect(email.subject).toBe('Your purchase from Mara Lindqvist');
+    expect(email.text).toContain(
+      'Thank you! You bought “Sample-Paket Vol. 1” from Mara Lindqvist.',
+    );
+    expect(email.text).toContain('Paid on December 13, 2026');
+    expect(renderEmail(receipt({ locale: 'en', item: { kind: 'tip' } })).subject).toBe(
+      'Your tip for Mara Lindqvist',
+    );
+  });
+
+  it('is a job only with a receipt number and a time', () => {
+    expect(emailJob.safeParse(receipt()).success).toBe(true);
+    expect(emailJob.safeParse(receipt({ receiptNumber: '42' })).success).toBe(false);
+    expect(emailJob.safeParse(receipt({ paidAt: 'gestern' })).success).toBe(false);
+  });
+});

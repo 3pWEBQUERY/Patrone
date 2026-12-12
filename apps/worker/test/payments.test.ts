@@ -61,6 +61,13 @@ const logLines: string[] = [];
 const logger = pino({ level: 'info' }, { write: (line: string) => void logLines.push(line) });
 let queued: QueuedJob<PaymentsJob>[] = [];
 
+const PLATFORM = {
+  webOrigin: 'http://aera.localhost:3000',
+  fees: { standardBps: 500, tipsBps: 500 },
+  newCreatorTransferDelayDays: 7,
+  newCreatorPeriodDays: 90,
+} as const;
+
 function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
   return {
     db,
@@ -70,6 +77,12 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
         queued.push(...jobs);
       },
     },
+    emails: {
+      async queue() {
+        throw new Error('No e-mail in these tests');
+      },
+    },
+    platform: PLATFORM,
     logger,
     now,
     ...overrides,
@@ -857,6 +870,7 @@ describe('queue', () => {
       connection,
       db,
       provider,
+      platform: PLATFORM,
       logger,
       now,
       prefix,

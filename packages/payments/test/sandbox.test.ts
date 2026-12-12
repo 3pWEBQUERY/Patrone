@@ -57,4 +57,25 @@ describe.skipIf(!enabled)('Stripe sandbox', () => {
     ).toBe('weekly');
     expect(await provider.payoutInterval(account.id)).toBe('weekly');
   });
+
+  it('opens an embedded checkout in CHF and reads it back unpaid', async () => {
+    const orderId = randomUUID();
+    const opened = await provider.createCheckout({
+      orderId,
+      creatorId,
+      description: 'Aera Sandbox – Einzelkauf',
+      amount: 500,
+      currency: 'CHF',
+      email: `sandbox-${orderId}@example.com`,
+      locale: 'de-CH',
+      returnUrl: 'https://example.com/kauf?session={CHECKOUT_SESSION_ID}',
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      automaticTax: false,
+      idempotencyKey: `sandbox-checkout/${orderId}`,
+    });
+    expect(opened).toMatchObject({ status: 'open', paid: false, orderId, amount: 500 });
+    expect(opened.clientSecret).toEqual(expect.any(String));
+    const read = await provider.retrieveCheckout(opened.id);
+    expect(read).toMatchObject({ id: opened.id, status: 'open', currency: 'CHF', payment: null });
+  });
 });

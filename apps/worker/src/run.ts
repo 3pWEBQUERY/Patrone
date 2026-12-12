@@ -104,6 +104,12 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
           connection,
           db,
           provider,
+          platform: {
+            webOrigin: config.webOrigin,
+            fees: config.fees,
+            newCreatorTransferDelayDays: config.newCreatorTransferDelayDays,
+            newCreatorPeriodDays: config.newCreatorPeriodDays,
+          },
           logger,
           now: () => new Date(),
           prefix,

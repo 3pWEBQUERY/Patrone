@@ -1194,6 +1194,18 @@
       "signIn": "You sign in to download it. Nobody gets to your data without signing in.",
       "notYou": "Didn’t ask for an export? Then sign in and check under “Security” which devices are signed in.",
       "footer": "You get this email because an export of your data was requested with your Aera account."
+    },
+    "purchaseReceipt": {
+      "subject": "{kind, select, tip {Your tip for {page}} other {Your purchase from {page}}}",
+      "preview": "{amount}, receipt {number}",
+      "greeting": "Hello",
+      "body": "{kind, select, post {Thank you! You bought “{item}” from {page}. The post is now open for you.} product {Thank you! You bought “{item}” from {page}.} other {Thank you for your tip to {page}!}}",
+      "amount": "Amount: {amount}",
+      "number": "Receipt number: {number}",
+      "date": "Paid on {date}",
+      "button": "Go to your library",
+      "signIn": "You’ll find the receipt and everything you bought in your library. Sign in with this email address to see it.",
+      "footer": "You’re getting this email because a payment was made on Aera with this address."
     }
   },
   "auth": {

@@ -97,12 +97,37 @@ export const dataExportReadyMail = z.object({
   timeZone: z.string().min(1).max(64),
 });
 
+/**
+ * A purchase or a tip was paid (section 19, F-57): what, from which page,
+ * the amount and the receipt's number. The receipt lies in the library; the
+ * link leads there, and the person signs in with this address to see it.
+ */
+export const purchaseReceiptMail = z.object({
+  kind: z.literal('purchase_receipt'),
+  to: address,
+  locale: z.enum(locales),
+  pageName: z.string().min(1).max(60),
+  item: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('post'), title: z.string().min(1).max(200) }),
+    z.object({ kind: z.literal('product'), name: z.string().min(1).max(200) }),
+    z.object({ kind: z.literal('tip') }),
+  ]),
+  /** Formatted for the locale, e.g. «CHF 15.00». */
+  amount: z.string().min(1).max(40),
+  receiptNumber: z.string().regex(/^[0-9]{4}-[0-9]{6,}$/),
+  paidAt: z.iso.datetime(),
+  /** The time zone the date is shown in, e.g. Europe/Zurich. */
+  timeZone: z.string().min(1).max(64),
+  url: link,
+});
+
 export const emailJob = z.discriminatedUnion('kind', [
   signInLinkMail,
   guardianConsentMail,
   newPostMail,
   moderationNoticeMail,
   dataExportReadyMail,
+  purchaseReceiptMail,
 ]);
 
 export type EmailJob = z.infer<typeof emailJob>;
@@ -111,6 +136,7 @@ export type GuardianConsentMail = z.infer<typeof guardianConsentMail>;
 export type NewPostMail = z.infer<typeof newPostMail>;
 export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;
 export type DataExportReadyMail = z.infer<typeof dataExportReadyMail>;
+export type PurchaseReceiptMail = z.infer<typeof purchaseReceiptMail>;
 
 /**
  * The e-mails of a post go out from this queue: the worker finds the fans,
