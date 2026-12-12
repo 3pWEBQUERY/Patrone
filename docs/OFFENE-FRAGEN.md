@@ -10,7 +10,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 
 | Nr. | Thema | Blockiert | Gebraucht bis | Stand |
 | --- | --- | --- | --- | --- |
-| F-01 | Bilder, Audio und Beispielgeschichten der Startseite | Teil von 13 | vor 13 | teilweise |
+| F-01 | Bilder, Audio und Beispielgeschichten der Startseite | nichts mehr | vor 13 | beantwortet |
 | F-02 | Entdeckungs-Feed gegen das Nicht-Ziel der PRD | nichts mehr | vor 13 | beantwortet |
 | F-03 | Kurse in Stufe 1 | Teile von 5, 6, 12 | vor 5 | beantwortet |
 | F-04 | Rabatte: Aktionen, Wechselrabatt, Rabatt bei Kündigung | Teile von 12, 20, 26 | vor 12 | beantwortet |
@@ -22,7 +22,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-10 | Währungen, Umrechnung, Rundung, Preisgrenzen | E-7 in 7 | vor 7 | beantwortet |
 | F-11 | Bezahlte Nachrichten: Standardfrist und Standardpreis | Teil von 24 | vor 24 | offen |
 | F-12 | Wie ein Creator in Stufe 1 zum Pro-Tarif kommt | S-7 in 11 | vor 11 | offen |
-| F-13 | Seite offline nehmen bei laufenden Mitgliedschaften | Teil von 11 | vor 19 | offen |
+| F-13 | Seite offline nehmen bei laufenden Mitgliedschaften | nichts mehr | vor 19 | beantwortet |
 | F-14 | Mindestalter 16 beim Gastkauf | Teil von 19 | vor 19 | offen |
 | F-15 | Kontolöschung gegen unveränderliches Kontobuch | nichts mehr (Creator mit laufenden Mitgliedschaften: F-13) | vor 15 | beantwortet |
 | F-16 | Milchglas nach dem Kauf mit TWINT | Teil von 19 | vor 19 | offen |
@@ -37,8 +37,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-25 | Patreon-API-Client und Testkonto | Abschnitt 26 | vor 26 | offen |
 | F-26 | Stripe-Testzugang und Netzwerkfreigabe | Prüfung im Stripe-Testmodus in 18 bis 24 | HALT B | teilweise |
 | F-27 | Englische Texte | nichts | laufend | offen |
-| F-28 | Gebühren: Startwerte, Trinkgeld, Vergleich mit Patreon | Gebührenrechner in 13 | vor 13 | offen |
-| F-29 | Entdeckungs-Feed: Einzelheiten | Feed in Abschnitt 13 | vor 13 | teilweise |
+| F-28 | Gebühren: Startwerte, Trinkgeld, Vergleich mit Patreon | nichts mehr (Grundlage der Gebühr: siehe unten) | vor 13 | beantwortet |
+| F-29 | Entdeckungs-Feed: Einzelheiten | nichts mehr | vor 13 | beantwortet |
 | F-30 | Netzwerkfreigabe für die Virenprüfung (ClamAV) | nichts mehr (läuft mit mitgelieferten Definitionen) | vor 29 | offen |
 | F-31 | Sprachwahl: Ort und Adressen | nichts (Übergangslösung läuft) | vor 13 | offen |
 | F-32 | Texte für Zustände ohne Vorlage | «Speichert …» in 5 und 6; Fehlerseite | vor 6 | offen |
@@ -92,6 +92,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** Teil von Abschnitt 13
 - **Seit 11.12.2026:** Die Hauptüberschrift der Startseite (`h1` im Hero-Film) besteht aus den Zeilen der vier Geschichten. Ohne Antwort hat die Startseite keine Überschrift; Abschnitt 13 wartet deshalb als Ganzes auf F-01 und F-29.
 - **Antwort (teilweise, 10.12.2026):** «Creator entdecken» wird ein echter Entdeckungs-Feed (F-02, F-29) und zeigt echte Creator, keine Beispielprofile. **Offen bleiben** die Rechte an den fünf Fotos und der Audiodatei sowie die Beispielgeschichten in Hero-Film, Hörclub und Mitgliedschafts-Pass. Dafür gilt weiter der Vorschlag oben.
+- **Antwort (12.12.2026):** Ja, der Vorschlag gilt. Alexander hat die Rechte an den fünf Fotos und der Audiodatei. Die Geschichten liegen als redaktioneller Inhalt in einer Datei und sind sichtbar als «Beispiel» markiert, bis echte Creator mit ihrer Zustimmung dort stehen.
 
 ### F-02 «Creator entdecken» gegen das Nicht-Ziel «kein Entdeckungs-Feed»
 - **Frage:** Wie weit darf «Creator entdecken» auf der Startseite gehen?
@@ -270,7 +271,13 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Mit Mitgliedschaften bleibt sie für Mitglieder sichtbar. Alle Abos enden automatisch zum Ende der bezahlten Periode, und die Mitglieder erhalten eine Nachricht. Für alle anderen ist sie sofort offline.
 - **Bis zur Antwort:** Eine Seite ohne laufende bezahlte Mitgliedschaft geht sofort offline; so steht es in Vorschlag und Vorlage. Mit laufenden bezahlten Mitgliedschaften lehnt der Server das Offline-Nehmen ab. Bezahlte Mitgliedschaften gibt es erst ab Abschnitt 19.
 - **Blockiert:** Teil von Abschnitt 11; gebraucht vor Abschnitt 19.
-- **Antwort:** offen
+- **Antwort (12.12.2026):**
+  - Der Creator kann das Offline-Nehmen aktivieren. Die Seite bleibt online, bis die letzte Mitgliedschaft ausgelaufen ist; dann geht sie von selbst offline.
+  - Während des Auslaufens sehen **nur Mitglieder** die Seite, für alle anderen ist sie sofort offline. Keine Mitgliedschaft verlängert sich mehr; Beitreten und Kaufen sind sofort gesperrt.
+  - Die Mitglieder bekommen eine Nachricht. Der Creator nimmt entweder die Nachricht, die Aera vorschlägt, oder schreibt eine eigene. Sie geht sofort oder geplant zu einem Datum hinaus.
+- **Von Claude ergänzt, bis Alexander anders entscheidet:**
+  - Der geplante Termin liegt spätestens beim frühesten Ende einer bezahlten Periode. So erfährt jedes Mitglied davon, bevor seine Mitgliedschaft endet.
+  - Bis zum Ende der letzten Mitgliedschaft kann der Creator das Offline-Nehmen zurücknehmen. Dann verlängern sich die Mitgliedschaften wieder wie vorher. Ist die Nachricht noch nicht hinaus, wird sie nicht mehr verschickt; war sie schon hinaus, bekommen die Mitglieder eine kurze Nachricht, dass ihre Mitgliedschaft weiterläuft.
 
 ### F-14 Mindestalter 16 beim Gastkauf
 - **Frage:** Wie wird das Mindestalter von 16 Jahren beim Gastkauf geprüft?
@@ -970,7 +977,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Der Vergleich mit Patreon erscheint nur mit Quelle und Datum; ob er bleibt, entscheidest du.
 - **Noch offen aus Abschnitt 18:** Worauf wird die Gebühr gerechnet? Die PRD nennt eine «Plattformgebühr auf Web-Umsatz» von 5 %, sagt aber nicht, ob mit oder ohne Steuer. Die Vorschau im Onboarding rechnet die Gebühr vom Preis und kennt keine Steuer. Gebaut ist die Gebühr auf dem Betrag ohne Steuer, kaufmännisch auf die kleinste Einheit gerundet (`platformFeeOf`). Die Gebühr des Zahlungsanbieters geht ohne Aufschlag an den Creator weiter (PRD Abschnitt 2).
 - **Blockiert:** Gebührenrechner in Abschnitt 13
-- **Antwort:** offen
+- **Antwort (12.12.2026):** Ja, der Vorschlag gilt: Standard 5 %, Pro 2 %, Trinkgeld 5 %, alles einstellbar. Der Vergleich mit Patreon bleibt, mit Quelle und Datum darunter; der Satz von Patreon ist ebenfalls Konfiguration.
+- **Weiter offen:** Worauf die Gebühr gerechnet wird (mit oder ohne Steuer), siehe oben. Gebaut bleibt die Gebühr auf dem Betrag ohne Steuer.
 
 ### F-29 Entdeckungs-Feed: Einzelheiten
 - **Frage:** Wie genau funktioniert der Entdeckungs-Feed aus F-02?
@@ -993,7 +1001,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Ort auf der Karte:** Er ist ein freiwilliges Feld im Profil. Ohne Angabe fehlt er.
   - **Umfang:** Die Startseite zeigt eine Auswahl. «Alle ansehen» öffnet die Seite «Entdecken» mit Suche, Kategorien und Blättern.
 - **Blockiert:** Feed in Abschnitt 13
-- **Antwort:** offen
+- **Antwort (12.12.2026):** Ja, alle Punkte wie vorgeschlagen, **aber ohne Sichtung**: Eine Seite erscheint gleich nach dem Veröffentlichen im Feed. Gesperrte Creator und Inhalte erscheinen nie.
+- **Hinweis zum Bau:** «Gefolgte Creator» gibt es erst, wenn F-41 beantwortet ist (die kostenlose Stufe ist abgeschaltet). Bis dahin nutzt die Empfehlung Mitgliedschaften, Merkliste sowie angesehene Profile und Kategorien.
 
 ### F-30 Netzwerkfreigabe für die Virenprüfung (ClamAV)
 - **Frage:** Darf diese Umgebung `database.clamav.net` erreichen?

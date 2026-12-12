@@ -29,7 +29,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 10 | Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen | – | erledigt; Kommentare und Serien blockiert (F-46, F-47) |
 | 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | erledigt; Kurzlinks und UTM blockiert (F-48) |
 | 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | erledigt; Spalten Name und Herkunft der Mitglieder blockiert (F-46, F-48) |
-| 13 | Startseite und Entdeckungs-Feed | – | blockiert (F-01, F-28, F-29) |
+| 13 | Startseite und Entdeckungs-Feed | – | in Arbeit |
 | 14 | Admin und Moderation | **13** | erledigt; Meldegründe, Erklärung, Widerspruch und Rückmeldung offen (F-49), automatische Upload-Prüfung blockiert (F-20) |
 | 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | erledigt (Löschung mit Auszahlungskonto wartet auf F-54) |
 | 16 | Video mit adaptivem Streaming | – | blockiert (F-22) |
@@ -38,6 +38,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 18 | Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung | **10** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Weg nach einer Ablehnung offen (F-53) |
 | 19 | Checkout und Einmalkäufe | 2 (Teil) | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 20 | Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung | **2, 3, 6** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
+| 20a | Seite auslaufen lassen: offline nehmen mit laufenden Mitgliedschaften (F-13) | – | offen |
 | 21 | Zahlungsrettung | **5** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 22 | Erstattungen und Rückbuchungen | **9** | in Arbeit |
 | 23 | Einnahmen, Auswertungen, Export | **8, 14** | offen |
@@ -527,12 +528,45 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Die Profil-Vorschau enthält nichts Gesperrtes (Rohantwort).
   - axe; Fotos; Lighthouse auf dem Handy-Profil.
 - **Hängt ab von:** 6, 9, 12; F-01, F-28, F-29.
-- **Stand:** blockiert seit 11.12.2026, weiter mit Abschnitt 14.
+- **Plan (12.12.2026, nach den Antworten auf F-01, F-28 und F-29):**
+  - **Teil 1, Fundament:**
+    - Regeln in `domain`:
+      - Wer im Feed erscheint: veröffentlichte Seite, nicht ausgetragen, Seite und Inhaber nicht gesperrt, Konto nicht gelöscht, Inhaber mindestens 18 und keine Seite im Auslaufen (Abschnitt 20a). Eine Sichtung gibt es nicht (F-29).
+      - Reihenfolge ohne Einwilligung: zuletzt aktiv zuerst, also nach dem neuesten öffentlichen Beitrag, dann nach der Veröffentlichung der Seite.
+      - Empfehlung mit Einwilligung (F-08): Punkte nur aus freigegebenen Signalen. Das sind Kategorien angesehener Profile und gefilterte Kategorien, gemerkte Creator, eigene Mitgliedschaften sowie zusammengefasst «Wer X hat, hat oft auch Y» aus Merklisten und Mitgliedschaften anderer Personen mit Einwilligung. Nachrichten und Beträge werden nie genutzt. «Gefolgte Creator» kommen mit F-41 dazu.
+      - Kategorien sind die Creator-Typen aus dem Onboarding; «Etwas anderes» erscheint nur unter «Alle».
+      - Gebührenrechner in Ganzzahlen, mit den Sätzen aus der Konfiguration.
+    - Konfiguration: Vergleichssatz des Rechners `FEE_COMPARISON_BPS` (Startwert 1000 wie die Vorlage). Dazu Name, Quelle und Datum des Vergleichs (`FEE_COMPARISON_NAME`, `FEE_COMPARISON_SOURCE_URL`, `FEE_COMPARISON_AS_OF`), alle drei oder keiner.
+    - Migration:
+      - `pages.discoverable` (Austragen, Startwert ja) und `pages.city` (Ort, freiwillig).
+      - Tabelle `watchlist_entries` (Merkliste mit Konto).
+      - Tabelle `discovery_signals` (angesehene Profile und Kategorien, nur mit Einwilligung geschrieben, gelöscht mit dem Verlauf oder dem Widerruf).
+    - db-Modul `discovery`.
+  - **Teil 2, API:**
+    - Feed mit Suche, Kategorie und Blättern; die Antwort sagt, ob die Reihenfolge persönlich ist.
+    - Profil-Vorschau mit dem neuesten öffentlichen Beitrag, geliefert über `canAccess`.
+    - Karten zu einer Liste von Creatorn, für die Merkliste ohne Konto.
+    - Merkliste mit Konto: lesen, merken, entfernen und die Merkliste vom Gerät übernehmen.
+    - Konto: persönliche Empfehlung ein und aus (das ist die Einwilligung aus F-08), Verlauf löschen.
+    - Studio: im Feed zeigen oder austragen, Ort.
+    - Mandantenmatrix.
+  - **Teil 3, Web:**
+    - Startseite `/` wie die Vorlage: Hero-Film mit den vier Geschichten, Laufband, Community, «Für Creator», «Sechs Wege», Hörclub, Mitgliedschafts-Pass, Gebührenrechner, «Creator entdecken», Schluss und Fusszeile. Geschichten, Porträts, Hörclub und Pass tragen sichtbar «Beispiel».
+    - Seite `/entdecken` mit Suche, Kategorien und «Mehr laden».
+    - Merkliste: mit Konto auf dem Server, ohne Konto auf dem Gerät; bei der Anmeldung übernommen.
+    - Studio › Einstellungen «Entdecken» und Konto «Persönliche Empfehlung».
+  - **Teil 4, Prüfung:** Tests wie oben, E2E, Fotos bei 390 und 1440 px, axe, Lighthouse auf dem Handy-Profil mit LCP, Bericht.
+  - **Geplante Abweichungen von der Vorlage:**
+    - Der Profil-Dialog bekommt «Seite öffnen»; der Prototyp führt nirgends zu einer echten Seite.
+    - Die Entwurfsdialoge «Deine Seite gestalten» und «Mein Studio» speichern im Prototyp im Browser. Im Produkt führen «Studio eröffnen», «Meine Seite gestalten» und «Seite erstellen» ins Onboarding, «Mein Studio» ins Studio.
+    - Die Abstimmung im Hörclub gilt nur für die Sitzung. Der Prototyp hat dafür schon den Text «… gilt für diese Sitzung».
+    - Der Rechner vergleicht wie die Vorlage mit «10 % Plattformgebühr». Patreon mit Quelle und Datum erscheint, sobald beides eingetragen ist: Die Seite von Patreon war aus der Bauumgebung nicht erreichbar, also ist die Zahl nicht geprüft.
+- **Stand:** in Arbeit seit 12.12.2026. Vorher blockiert seit 11.12.2026:
   - **Startseite (F-01):** Die Hauptüberschrift (`h1`) im Hero-Film setzt sich aus den Beispielgeschichten zusammen. Ohne sie hat die Seite keine Überschrift. Auch das Porträtband der Community, das Bild bei «Für Creator», der Hörclub und der Mitgliedschafts-Pass leben von Fotos, Audio und Beispielprofilen.
   - **Gebührenrechner (F-28):** Startwerte und der Vergleich mit Patreon sind offen.
   - **Entdeckungs-Feed (F-29):** Reihenfolge ohne Einwilligung, Signale der Empfehlung, Sichtung, Creator unter 18, Kategorien, Merkliste ohne Konto und die Seite «Entdecken» sind offen. Ohne Reihenfolge und ohne die Regel für Creator unter 18 lässt sich kein Feed zeigen.
   - Ohne diese Teile blieben Kopfleiste, Laufband, «Sechs Wege», Schluss und Fusszeile, also eine Seite ohne Überschrift. Gebaut wird der Abschnitt deshalb, sobald F-01 und F-29 beantwortet sind. Die Sperren aus Abschnitt 14 nutzt der Feed dann gleich mit.
-  - Unter `/` gibt es bis dahin keine Seite.
+  - Unter `/` gab es bis dahin keine Seite.
 
 ### 14. Admin und Moderation
 - **Ziel:** Meldungen bearbeiten, sperren und alles nachvollziehbar protokollieren.
@@ -909,6 +943,24 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Der Stripe-Ersatz der Browser-Tests kennt Abos (`apps/api/test/e2e-stripe-billing.ts`): Kunden, Preise, Abos, Rechnungen, TWINT-Ermächtigungen, Gutscheine, Abo-Pläne mit Pausen und eine Uhr je Kunde; der Ersatz für Stripe.js eine Karte mit 3-D Secure.
     - Fünf Browser-Tests (`mitgliedschaften.spec.ts`) für Beitritt mit Karte, zweites TWINT-Abo mit der Ermächtigung (Kriterium 3), Pause ohne Belastung (Kriterium 6), Wechsel mit 3-D Secure und Kündigung mit Angebot; Zugriff nach dem Beitritt unter 5 s (Kriterium 2). Fotos bei 390 und 1440 px.
     - Gefunden und behoben: Die Navigation «Dein Bereich» passte mit fünf Einträgen bei 390 px nicht mehr (von der CI zu Teil 4c gefunden; sie bricht jetzt um), der Kopf einer Mitgliedschaft war auf dem Handy gequetscht, und vier API-Dateien lagen bei den Zweigen unter 90 % (vier neue Tests).
+
+### 20a. Seite auslaufen lassen (F-13)
+- **Ziel:** Ein Creator kann seine Seite offline nehmen, auch wenn noch bezahlte Mitgliedschaften laufen.
+- **Entscheid (F-13, 12.12.2026):**
+  - Die Seite bleibt online, bis die letzte Mitgliedschaft ausgelaufen ist; dann geht sie von selbst offline.
+  - Bis dahin sehen nur Mitglieder die Seite. Keine Mitgliedschaft verlängert sich mehr, Beitreten und Kaufen sind sofort gesperrt.
+  - Die Mitglieder bekommen eine Nachricht: der Vorschlag von Aera oder ein eigener Text, sofort oder geplant.
+- **Von Claude ergänzt (in F-13 festgehalten):** Termin spätestens beim frühesten Ende einer bezahlten Periode; Zurücknehmen bis zum Ende der letzten Mitgliedschaft.
+- **Umfang:**
+  - Regeln in `domain`: Stand der Seite (online, läuft aus, offline), letzter Termin der Nachricht, Vorschlag der Nachricht.
+  - Migration: Tabelle `page_closures` (wann aktiviert, von wem, Nachricht, Termin, versendet, zurückgenommen, abgeschlossen) und je Mitgliedschaft, ob das Ende vom Auslaufen kommt.
+  - Zugriffsprüfung: Während des Auslaufens sehen nur das Team und Mitglieder mit laufender Mitgliedschaft die Seite. Feed, Suche, Link-Seite, Checkout, Beitritt und Trinkgeld sind gesperrt.
+  - Worker: alle Abos beim Anbieter auf das Ende der Periode stellen (idempotent), Nachricht zum Termin verschicken, Seite offline nehmen, sobald keine Mitgliedschaft mehr läuft. Beim Zurücknehmen nur die Abos wieder verlängern, die das Auslaufen beendet hätte.
+  - API und Web: «Seite offline nehmen» mit Nachricht, Termin und Bestätigung; Stand und «Offline-Nehmen zurücknehmen» in «Mein Bereich» und im Studio; Hinweis für Mitglieder auf der Seite und unter «Mitgliedschaften».
+  - E-Mails in de-CH und en.
+- **Tests:** Zugriff während des Auslaufens (Mitglied, früheres Mitglied, Gast, Team); kein Abo verlängert sich; Nachricht genau einmal und zum Termin; Seite geht nach dem letzten Ende offline; Zurücknehmen; Mandantenmatrix; E2E; Fotos; axe.
+- **Hängt ab von:** 11, 20.
+- **Stand:** offen
 
 ### 21. Zahlungsrettung
 - **PRD:** B-1.
