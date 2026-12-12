@@ -1,5 +1,6 @@
 import { buildJournal, money } from '@aera/domain';
 import {
+  openMembership,
   openOrder,
   postJournal,
   setPostCollections,
@@ -90,6 +91,10 @@ export interface World {
     readonly guestOrderId: string;
     readonly guestEmail: string;
     readonly tipMessage: string;
+    /** A fan's and a guest's memberships of A, waiting for the checkout (section 20). */
+    readonly membershipId: string;
+    readonly guestMembershipId: string;
+    readonly guestMemberEmail: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
@@ -128,7 +133,7 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   const tier = await tenantA.tier.create({
     data: { creatorId: creatorA.id, name: 'Geheimbund-Stufe-A', position: 0 },
   });
-  await tenantA.price.create({
+  const tierPrice = await tenantA.price.create({
     data: {
       creatorId: creatorA.id,
       tierId: tier.id,
@@ -438,6 +443,23 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     locale: 'de-CH',
   });
 
+  // A fan's and a guest's memberships of A, still at the checkout (section 20).
+  const membership = await openMembership(tenantA, {
+    tierId,
+    priceId: tierPrice.id,
+    buyer: { kind: 'user', userId: fanA.id },
+    locale: 'de-CH',
+    providerCustomerId: 'cus_geheim_fan_a',
+  });
+  const guestMemberEmail = 'gast-mitglied-von-a@example.test';
+  const guestMembership = await openMembership(tenantA, {
+    tierId,
+    priceId: tierPrice.id,
+    buyer: { kind: 'guest', email: guestMemberEmail, claimHash: hashToken(purchaseKey) },
+    locale: 'de-CH',
+    providerCustomerId: 'cus_geheim_gast_a',
+  });
+
   const ownerB = await client.user.create({ data: { email: 'inhaber-b@example.test' } });
   const { creatorId: creatorBId } = await db.onboarding.openCreator({
     userId: ownerB.id,
@@ -508,6 +530,9 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     guestOrderId: guestOrder.id,
     guestEmail,
     tipMessage,
+    membershipId: membership.id,
+    guestMembershipId: guestMembership.id,
+    guestMemberEmail,
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

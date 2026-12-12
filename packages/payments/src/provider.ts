@@ -184,7 +184,8 @@ export interface ProviderCheckout {
  * subscriptions, so a fan has one per currency.
  */
 export interface NewCustomer {
-  readonly userId: string;
+  /** The fan's account; null for a guest, who gets a customer of their own per checkout (F-64). */
+  readonly userId: string | null;
   /** ISO 4217, upper case. */
   readonly currency: string;
   readonly email: string;
@@ -371,6 +372,12 @@ export interface PaymentProvider {
   readonly livemode: boolean;
   createCheckout(input: NewCheckout): Promise<ProviderCheckout>;
   retrieveCheckout(checkoutId: string): Promise<ProviderCheckout>;
+  /**
+   * Ends an open checkout unpaid, so that what it holds is free again; one
+   * that has expired already comes back as it is. A completed checkout is
+   * refused (`rejected`).
+   */
+  expireCheckout(checkoutId: string): Promise<ProviderCheckout>;
   createAccount(input: NewAccount): Promise<ProviderAccount>;
   retrieveAccount(accountId: string): Promise<ProviderAccount>;
   /** Every account of the platform, for the reconciliation. */
@@ -442,6 +449,15 @@ export interface PaymentProvider {
     input: SubscriptionAction & { readonly paymentMethodId: string },
   ): Promise<ProviderSubscription>;
   retrieveInvoice(invoiceId: string): Promise<ProviderInvoice>;
+  /**
+   * Voids an open invoice; a void one comes back as it is, a paid one is
+   * refused (`rejected`). Voiding the first invoice of an incomplete
+   * subscription ends it as `incomplete_expired`, so nobody pays it later.
+   */
+  voidInvoice(input: {
+    readonly id: string;
+    readonly idempotencyKey: string;
+  }): Promise<ProviderInvoice>;
   retrieveMandate(mandateId: string): Promise<ProviderMandate>;
   /** Checks the signature and reads the event; throws ProviderSignatureError. */
   parseEvent(payload: Buffer, signature: string): ProviderEvent;

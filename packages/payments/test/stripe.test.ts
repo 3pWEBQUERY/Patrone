@@ -261,6 +261,47 @@ describe('the checkout (section 19)', () => {
     }
   });
 
+  it('ends an open checkout, keeps an expired one, and refuses a completed one', async () => {
+    fake.on('GET', '/v1/checkout/sessions/cs_test_1', () => ({
+      status: 200,
+      body: v1CheckoutSession({ orderId: ORDER, creatorId: CREATOR }),
+    }));
+    fake.on('POST', '/v1/checkout/sessions/cs_test_1/expire', () => ({
+      status: 200,
+      body: v1CheckoutSession({ status: 'expired', orderId: ORDER, creatorId: CREATOR }),
+    }));
+    expect(await provider.expireCheckout('cs_test_1')).toMatchObject({
+      id: 'cs_test_1',
+      status: 'expired',
+      clientSecret: null,
+      paid: false,
+    });
+    expect(fake.requests.map((request) => `${request.method} ${request.path}`)).toEqual([
+      'GET /v1/checkout/sessions/cs_test_1',
+      'POST /v1/checkout/sessions/cs_test_1/expire',
+    ]);
+
+    fake.requests.length = 0;
+    fake.on('GET', '/v1/checkout/sessions/cs_gone', () => ({
+      status: 200,
+      body: v1CheckoutSession({ id: 'cs_gone', status: 'expired', orderId: ORDER }),
+    }));
+    expect((await provider.expireCheckout('cs_gone')).status).toBe('expired');
+    expect(fake.requests).toHaveLength(1);
+
+    fake.on('GET', '/v1/checkout/sessions/cs_paid', () => ({
+      status: 200,
+      body: v1CheckoutSession({ id: 'cs_paid', status: 'complete', orderId: ORDER }),
+    }));
+    fake.on('POST', '/v1/checkout/sessions/cs_paid/expire', () =>
+      stripeError(400, 'invalid_request_error', 'checkout_session_complete'),
+    );
+    await expect(provider.expireCheckout('cs_paid')).rejects.toMatchObject({
+      kind: 'rejected',
+      code: 'checkout_session_complete',
+    });
+  });
+
   it('turns Stripe’s refusal of a checkout into a provider error', async () => {
     fake.on('GET', '/v1/checkout/sessions/cs_missing', () =>
       stripeError(404, 'invalid_request_error', 'resource_missing'),

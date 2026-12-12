@@ -274,6 +274,18 @@ export function createStripeProvider(
         ),
       ),
 
+    expireCheckout: (checkoutId) =>
+      call(async () => {
+        const session = await stripe.checkout.sessions.retrieve(checkoutId, {
+          expand: CHECKOUT_EXPAND,
+        });
+        if (session.status === 'expired') return toCheckout(session);
+        // Stripe refuses a session that is no longer open; so does this.
+        return toCheckout(
+          await stripe.checkout.sessions.expire(checkoutId, { expand: CHECKOUT_EXPAND }),
+        );
+      }),
+
     createAccount: (input: NewAccount) =>
       call(async () => {
         const account = await stripe.v2.core.accounts.create(

@@ -76,7 +76,7 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(56);
+    expect(world.markers).toHaveLength(59);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.collectionPost.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.postTag.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
@@ -92,6 +92,7 @@ describe('tenant matrix (criterion 15)', () => {
     expect(await client.payoutAccount.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.payout.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.order.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
+    expect(await client.subscription.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
   });
 
   for (const [key, entry] of Object.entries(MATRIX)) {
@@ -126,6 +127,20 @@ describe('tenant matrix (criterion 15)', () => {
       { id: world.a.guestOrderId, status: 'open' },
     ]);
     expect(await client.order.count()).toBe(2);
+  });
+
+  it('left A’s memberships as they were after all probes', async () => {
+    const memberships = await client.subscription.findMany({
+      where: { creatorId: world.a.creatorId },
+      select: { id: true, status: true },
+    });
+    expect(memberships).toEqual(
+      expect.arrayContaining([
+        { id: world.a.membershipId, status: 'incomplete' },
+        { id: world.a.guestMembershipId, status: 'incomplete' },
+      ]),
+    );
+    expect(await client.subscription.count()).toBe(2);
   });
 
   it('left A’s files where they were after all probes', async () => {

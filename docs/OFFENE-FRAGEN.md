@@ -74,6 +74,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-62 | Kündigung: Gründe, Angebote, Rücknahme | nichts (Vorschlag gebaut) | vor 29 | offen |
 | F-63 | Stufe mit Mitgliedern löschen | Löschen einer Stufe mit laufenden Abos (20) | vor 29 | offen |
 | F-64 | Mitglied werden als Gast, mit TWINT, und Nachrichten dazu | nichts (Vorschlag gebaut) | vor 29 | offen |
+| F-65 | Gast wird Mitglied, obwohl das Konto schon Mitglied ist | nichts (Vorschlag gebaut) | vor 29 | offen |
 
 ---
 
@@ -732,6 +733,21 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   3. **Entsteht trotzdem eine neue Ermächtigung** (zum Beispiel als Gast), ersetzt sie die alte: Aera stellt alle TWINT-Abos des Kontos auf die neue um. Die alte ist dann ohnehin widerrufen.
   4. **E-Mails:** je eine beim Beitritt, beim Wechsel, bei Pause und Kündigung, mit Link in den Fan-Bereich. Belege liegen dort als PDF (F-57); für die monatliche Abbuchung gibt es keine eigene E-Mail.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut.
+- **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-65 Gast wird Mitglied, obwohl das Konto schon Mitglied ist
+- **Frage:** Was geschieht, wenn jemand als Gast einer Seite beitritt, deren Mitglied das Konto mit dieser E-Mail schon ist?
+- **Hintergrund:**
+  - Angemeldet tritt ein Fan einer Seite nur einmal bei; ein zweiter Beitritt wird abgewiesen («Du bist schon Mitglied»).
+  - Ein Gast gibt nur eine E-Mail an (F-64, Punkt 1). Würde Aera beim Beitritt prüfen, ob diese Adresse schon Mitglied ist, und den Beitritt abweisen, könnte jede Person so herausfinden, ob eine fremde Adresse Mitglied einer Seite ist. Das darf nicht sein.
+  - Nach der Zahlung gehört die Mitgliedschaft dem Konto dieser Adresse (F-55). Das Konto hätte dann zwei laufende Mitgliedschaften bei derselben Seite, und beide würden belastet.
+- **Vorschlag:**
+  - Der Gastbeitritt bleibt ohne Prüfung möglich.
+  - Nach der Zahlung zeigt der Fan-Bereich beide Mitgliedschaften; eine lässt sich mit «Mitgliedschaft kündigen» beenden.
+  - Die E-Mail zum Beitritt weist darauf hin, wenn das Konto bei dieser Seite schon Mitglied ist, damit niemand unbemerkt doppelt zahlt.
+  - Alternative: Die zweite Mitgliedschaft wird nach der Zahlung automatisch zum Periodenende gekündigt, und der Fan erhält eine E-Mail dazu.
+- **Bis zur Antwort:** Der Gastbeitritt wird nicht geprüft; beide Mitgliedschaften laufen und erscheinen im Fan-Bereich (Teil 4 von Abschnitt 20). Der Hinweis in der E-Mail ist noch nicht gebaut.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
 - **Antwort:** offen
 

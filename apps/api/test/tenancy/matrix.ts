@@ -569,6 +569,84 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/orders/${world.a.orderId}/live` },
     ],
   },
+  'POST /v1/creators/:creatorId/subscriptions': {
+    tenancy: 'creator',
+    auth: 'public',
+    // Joining A's tier on A's page, which is a draft: no membership, no checkout.
+    probes: (world) => {
+      const url = `/v1/creators/${world.a.creatorId}/subscriptions`;
+      const common = {
+        tierId: world.a.tierId,
+        interval: 'month',
+        currency: 'CHF',
+        locale: 'de-CH',
+        returnUrl: `${loadApiConfig().webOrigin}/`,
+      };
+      return [
+        {
+          method: 'POST',
+          url,
+          payload: { ...common, email: 'mitglied@example.test', ageConfirmed: true },
+        },
+        { method: 'POST', url, payload: { ...common, pay: 'twint' } },
+      ];
+    },
+  },
+  'GET /v1/creators/:creatorId/subscriptions/:subscriptionId': {
+    tenancy: 'creator',
+    auth: 'public',
+    // A's memberships, also with the purchase key of another browser.
+    probes: (world) => {
+      const memberships = `/v1/creators/${world.a.creatorId}/subscriptions`;
+      const otherKey = { [purchaseKeyCookie(loadApiConfig()).name]: newToken() };
+      return [
+        { method: 'GET', url: `${memberships}/${world.a.membershipId}` },
+        { method: 'GET', url: `${memberships}/${world.a.guestMembershipId}`, cookies: otherKey },
+        {
+          method: 'GET',
+          url: `/v1/creators/${world.b.creatorId}/subscriptions/${world.a.membershipId}`,
+        },
+      ];
+    },
+  },
+  'HEAD /v1/creators/:creatorId/subscriptions/:subscriptionId': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => [
+      {
+        method: 'HEAD',
+        url: `/v1/creators/${world.a.creatorId}/subscriptions/${world.a.membershipId}`,
+      },
+    ],
+  },
+  'GET /v1/creators/:creatorId/subscriptions/:subscriptionId/live': {
+    tenancy: 'creator',
+    auth: 'public',
+    // The socket of A's memberships, asked for plainly; the upgrade itself is
+    // probed in memberships.test.ts.
+    probes: (world) => {
+      const memberships = `/v1/creators/${world.a.creatorId}/subscriptions`;
+      const otherKey = { [purchaseKeyCookie(loadApiConfig()).name]: newToken() };
+      return [
+        { method: 'GET', url: `${memberships}/${world.a.membershipId}/live` },
+        {
+          method: 'GET',
+          url: `${memberships}/${world.a.guestMembershipId}/live`,
+          cookies: otherKey,
+        },
+      ];
+    },
+  },
+  'HEAD /v1/creators/:creatorId/subscriptions/:subscriptionId/live': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) => [
+      {
+        method: 'HEAD',
+        url: `/v1/creators/${world.a.creatorId}/subscriptions/${world.a.membershipId}/live`,
+      },
+    ],
+  },
   'POST /v1/creators/:creatorId/payouts/link': {
     tenancy: 'creator',
     auth: 'second_factor',

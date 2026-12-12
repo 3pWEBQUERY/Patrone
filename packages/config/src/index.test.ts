@@ -676,6 +676,20 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
   });
 });
 
+describe('membership settings (section 20, F-60)', () => {
+  it('allows one pause in 12 months unless set otherwise, and at most 12', () => {
+    expect(loadApiConfig(apiEnv).memberships).toEqual({ pausesPerYear: 1 });
+    expect(
+      loadApiConfig({ ...apiEnv, MEMBERSHIP_PAUSES_PER_YEAR: '3' }).memberships.pausesPerYear,
+    ).toBe(3);
+    for (const value of ['0', '13', '1.5']) {
+      expect(() => loadApiConfig({ ...apiEnv, MEMBERSHIP_PAUSES_PER_YEAR: value })).toThrow(
+        ConfigError,
+      );
+    }
+  });
+});
+
 describe('checkout settings (section 19, F-55 to F-58)', () => {
   const testKey = `sk_test_${'a1'.repeat(12)}`;
   const liveKey = `sk_live_${'a1'.repeat(12)}`;

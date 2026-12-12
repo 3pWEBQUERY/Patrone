@@ -16,6 +16,7 @@ import {
   reserveChange,
   reservePending,
   saveProviderPrice,
+  seatsTaken,
   setPostRules,
   type Database,
   type MembershipRow,
@@ -725,6 +726,100 @@ describe('joining', () => {
       note: null,
     });
     expect(mails).toEqual([]);
+  });
+});
+
+describe('a first payment that fails', () => {
+  /** Joins Premium with a stored payment method, as the API does with a TWINT mandate. */
+  async function joinWithMandate(s: Club, subscriptionId?: string) {
+    const customerId = await customerOf(s.fan.id);
+    const opened =
+      subscriptionId === undefined
+        ? await openMembership(s.tenant, {
+            tierId: s.premium.id,
+            priceId: s.prices.premiumMonthly.id,
+            buyer: signedIn(s.fan.id),
+            locale: 'de-CH',
+            providerCustomerId: customerId,
+          })
+        : null;
+    provider.declineNextPayment();
+    const created = await provider.createSubscription({
+      subscriptionId: opened?.id ?? subscriptionId ?? '',
+      creatorId: s.creatorId,
+      customerId,
+      providerPriceId: s.prices.premiumMonthly.providerId,
+      paymentMethodId: 'pm_twint_saved',
+      automaticTax: false,
+      idempotencyKey: `subscription/${opened?.id ?? subscriptionId ?? ''}`,
+    });
+    if (opened !== null) await attachProviderSubscription(s.tenant, opened.id, created.id);
+    const invoiceId = created.latestInvoiceId ?? '';
+    return { opened, created, invoiceId };
+  }
+
+  it('ends the membership at once and frees its seat; the invoice cannot be paid later', async () => {
+    const s = await club({ premium: 1 });
+    const { opened, created, invoiceId } = await joinWithMandate(s);
+    expect(created.status).toBe('incomplete');
+    expect(await seatsTaken(s.tenant, [s.premium.id])).toEqual(new Map([[s.premium.id, 1]]));
+
+    expect(await deliver('v1.invoice.payment_failed', invoiceId)).toEqual({
+      outcome: 'processed',
+      note: 'Membership expired',
+    });
+    expect(provider.calls.filter((call) => call.method === 'voidInvoice')).toEqual([
+      {
+        method: 'voidInvoice',
+        input: { id: invoiceId, idempotencyKey: `invoice/${invoiceId}/void-failed-start` },
+      },
+    ]);
+    expect(provider.invoices.get(invoiceId)?.status).toBe('void');
+    expect(subscriptionOf(created.id).status).toBe('incomplete_expired');
+    expect(await rowOf(s, opened?.id ?? '')).toMatchObject({ status: 'expired', startedAt: null });
+    expect((await seatsTaken(s.tenant, [s.premium.id])).get(s.premium.id) ?? 0).toBe(0);
+    expect(announced.at(-1)).toEqual({ creatorId: s.creatorId, subscriptionId: opened?.id });
+    expect(mails).toEqual([]);
+
+    // Stripe sends the event again, and the subscription's own: nothing more happens.
+    const before = provider.calls.length;
+    expect(await deliver('v1.invoice.payment_failed', invoiceId)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect(await deliver('v1.customer.subscription.updated', created.id)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect(provider.calls.slice(before).map((call) => call.method)).not.toContain('voidInvoice');
+  });
+
+  it('keeps waiting when the provider will not void the invoice', async () => {
+    const s = await club();
+    const { opened, invoiceId } = await joinWithMandate(s);
+    provider.failNext(
+      'voidInvoice',
+      new ProviderError('rejected', 'The invoice is paid', { code: 'invoice_not_editable' }),
+    );
+    expect(await deliver('v1.invoice.payment_failed', invoiceId)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect((await rowOf(s, opened?.id ?? '')).status).toBe('incomplete');
+    expect(provider.invoices.get(invoiceId)?.status).toBe('open');
+
+    provider.failNext('voidInvoice', new ProviderError('unavailable', 'Stripe is away'));
+    await expect(deliver('v1.invoice.payment_failed', invoiceId)).rejects.toThrow('Stripe is away');
+  });
+
+  it('voids nothing of a subscription that names no membership of Aera', async () => {
+    const s = await club();
+    const { invoiceId } = await joinWithMandate(s, randomUUID());
+    expect(await deliver('v1.invoice.payment_failed', invoiceId)).toEqual({
+      outcome: 'ignored',
+      note: 'The subscription names a membership Aera does not have',
+    });
+    expect(provider.invoices.get(invoiceId)?.status).toBe('open');
   });
 });
 

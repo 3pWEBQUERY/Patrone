@@ -66,9 +66,9 @@ export interface EntitlementFact {
   readonly endsAt: Date | null;
   readonly revokedAt: Date | null;
   /**
-   * For a guest's browser (F-55): the purchase key hash of the order that
-   * created the entitlement. Only entitlements with the guest's own hash
-   * count for a guest.
+   * For a guest's browser (F-55, F-64): the purchase key hash of the order
+   * or membership that created the entitlement. Only entitlements with the
+   * guest's own hash count for a guest.
    */
   readonly claimHash?: string;
 }

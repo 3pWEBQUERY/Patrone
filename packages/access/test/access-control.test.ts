@@ -1170,6 +1170,68 @@ describe('a guest with a purchase (F-55)', () => {
     });
   });
 
+  it('opens the tier a guest joined to that browser while the membership runs (F-64)', async () => {
+    const c = await creator(`gast-mitglied-${randomUUID().slice(0, 8)}`);
+    const tenant = db.forCreator(c.creatorId);
+    const tier = await client.tier.create({
+      data: { creatorId: c.creatorId, kind: 'paid', name: 'Unterstützer', position: 0 },
+    });
+    const price = await tenant.price.create({
+      data: {
+        creatorId: c.creatorId,
+        tierId: tier.id,
+        amount: 500,
+        currency: 'CHF',
+        interval: 'month',
+      },
+    });
+    const forMembers = (
+      await tenant.post.create({ data: { creatorId: c.creatorId, title: 'Für Mitglieder' } })
+    ).id;
+    posts.set(forMembers, {
+      creatorId: c.creatorId,
+      rules: [{ kind: 'tiers', tierIds: [tier.id] }],
+    });
+    const account = (await client.user.create({ data: { email: `${randomUUID()}@example.test` } }))
+      .id;
+    const memberKey = 'mitglied-als-gast';
+    const { membership } = await payTestMembership(
+      tenant,
+      {
+        tierId: tier.id,
+        priceId: price.id,
+        userId: account,
+        guestClaimHash: Buffer.from(claimOf(memberKey), 'hex'),
+      },
+      hours(-48),
+    );
+    const ref = postOf(c.creatorId, forMembers);
+    const entitlement = await client.entitlement.findFirstOrThrow({
+      where: { sourceType: 'subscription', sourceId: membership.id },
+    });
+    expect(await control(30).canAccess(guest(claimOf(memberKey)), ref)).toEqual({
+      allowed: true,
+      via: 'entitlement',
+      entitlementId: entitlement.id,
+    });
+    // Joined two days ago: a browser keeps it as long as one that bought.
+    expect(await control(1).canAccess(guest(claimOf(memberKey)), ref)).toMatchObject({
+      allowed: false,
+    });
+    // Another browser, and the key of another purchase, see nothing.
+    for (const other of ['fremder-schluessel', key]) {
+      expect(await control(30).canAccess(guest(claimOf(other)), ref)).toEqual({
+        allowed: false,
+        reason: 'sign_in_required',
+      });
+    }
+    // Once the membership's access ends, the browser's ends too.
+    await client.entitlement.update({ where: { id: entitlement.id }, data: { endsAt: hours(-1) } });
+    expect(await control(30).canAccess(guest(claimOf(memberKey)), ref)).toMatchObject({
+      allowed: false,
+    });
+  });
+
   it('never makes a guest part of a team, a fan or a reader elsewhere', async () => {
     const access = control(30);
     const viewer = guest(claimOf(key));

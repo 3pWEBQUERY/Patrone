@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyRequest } from 'fastify';
 import { IntlMessageFormat } from 'intl-messageformat';
 import type { ApiConfig } from '@aera/config';
 import {
@@ -18,7 +18,6 @@ import {
 } from '@aera/db';
 import {
   amountToPay,
-  isDeletedEmail,
   ORDER_KINDS,
   ORDER_STATUSES,
   PLATFORM_TIME_ZONE,
@@ -31,11 +30,11 @@ import { locales, messages, type Locale } from '@aera/i18n';
 import type { PaymentProvider } from '@aera/payments';
 import { withinLimit, type Limiter } from '../auth/limiter.js';
 import { contentViewerOf, type PurchaseKeys } from '../auth/purchase-key.js';
-import { isPlatformOrigin } from '../auth/session.js';
+import { buyerOf, pageToBuyFrom, paymentsOf, returnUrlOf } from '../buying.js';
 import { digest } from '../auth/tokens.js';
 import { ApiError } from '../errors.js';
 import { fanOffers } from '../offers.js';
-import { loadPage, notFound, type LoadedPage } from '../page-view.js';
+import { notFound, type LoadedPage } from '../page-view.js';
 import { providerFailure } from '../payouts.js';
 import { fanPost, type FanContext } from '../posts.js';
 import { boughtViews, productFilesOf } from '../purchases.js';
@@ -161,61 +160,8 @@ function lineItem(
 }
 
 export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (app, deps) => {
-  const { config, db, provider, purchaseKeys, limiter, now } = deps;
+  const { config, db, purchaseKeys, limiter, now } = deps;
   const tenancy = { kind: 'creator' } as const;
-
-  /**
-   * The page as this viewer may buy from it: live and seen by them. Its
-   * team already sees everything; it does not pay itself.
-   */
-  async function shopOf(request: FastifyRequest, creatorId: string) {
-    const seen = await app.access.pageAccess(contentViewerOf(request), creatorId);
-    if (!seen.visible) throw notFound();
-    if (seen.role !== null) {
-      throw conflict('own_page', 'The team does not buy from its own page');
-    }
-    const tenant = db.forCreator(creatorId);
-    return { tenant, loaded: await loadPage(tenant, config.currencies) };
-  }
-
-  /** The return address on a page of the platform, with the order's id. */
-  function returnUrlOf(raw: string): URL {
-    let url: URL;
-    try {
-      url = new URL(raw);
-    } catch {
-      throw unprocessable('return_url_invalid', 'The return address is not a page of Aera');
-    }
-    if (!isPlatformOrigin(url.origin, config) || url.username !== '' || url.password !== '') {
-      throw unprocessable('return_url_invalid', 'The return address is not a page of Aera');
-    }
-    url.hash = '';
-    return url;
-  }
-
-  /** Who pays, with the address the checkout fills in. */
-  function buyerOf(
-    request: FastifyRequest,
-    reply: FastifyReply,
-    body: CheckoutBody,
-  ): { buyer: OrderBuyer; email: string } {
-    const { viewer } = request;
-    if (viewer !== null) {
-      // F-55, point 4: a signed-in fan buys with their account.
-      if (body.email !== null) {
-        throw unprocessable('email_not_allowed', 'Signed in, the account’s address is used');
-      }
-      return { buyer: { kind: 'user', userId: viewer.user.id }, email: viewer.user.email };
-    }
-    if (body.email === null || isDeletedEmail(body.email)) {
-      throw unprocessable('email_required', 'A guest buys with an e-mail address');
-    }
-    if (!body.ageConfirmed) {
-      throw unprocessable('age_not_confirmed', 'Confirm that you are at least 16');
-    }
-    const claimHash = purchaseKeys.issue(request, reply);
-    return { buyer: { kind: 'guest', email: body.email, claimHash }, email: body.email };
-  }
 
   /** The price in force of a post or product in a currency. */
   async function priceOf(
@@ -349,17 +295,16 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
     },
     async (request, reply) => {
       reply.header('cache-control', 'no-store');
-      const publishableKey = config.checkout.publishableKey;
-      if (provider === null || publishableKey === null) {
-        throw new ApiError(503, 'payments_unavailable', 'Payments are not set up yet');
-      }
-      // A session waiting for its second factor buys nothing yet.
-      if (request.viewer?.secondFactor === 'pending') {
-        throw new ApiError(403, 'second_factor_required', 'Confirm your second factor first');
-      }
+      const { provider, publishableKey } = paymentsOf(config, deps.provider, request);
       const { body } = request;
-      const returnUrl = returnUrlOf(body.returnUrl);
-      const { tenant, loaded } = await shopOf(request, request.params.creatorId);
+      const returnUrl = returnUrlOf(body.returnUrl, config);
+      const { tenant, loaded } = await pageToBuyFrom(
+        app,
+        db,
+        config,
+        request,
+        request.params.creatorId,
+      );
       const sale =
         body.kind === 'post'
           ? await postSale(request, tenant, loaded, body)
@@ -368,7 +313,7 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
             : tipSale(loaded, body);
       // Until F-19 (bot protection): one address cannot hold every licence key.
       await withinLimit(limiter, `checkout:ip:${digest(request.ip)}`, config.checkout.perIpPerHour);
-      const { buyer, email } = buyerOf(request, reply, body);
+      const { buyer, email } = buyerOf(request, reply, body, purchaseKeys);
 
       let order: OrderRow;
       try {

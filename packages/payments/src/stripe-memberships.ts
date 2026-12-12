@@ -249,6 +249,7 @@ type MembershipMethods = Pick<
   | 'applyDiscount'
   | 'setPaymentMethod'
   | 'retrieveInvoice'
+  | 'voidInvoice'
   | 'retrieveMandate'
 >;
 
@@ -293,7 +294,10 @@ export function membershipMethods(
           {
             email: input.email,
             preferred_locales: [locale(input.locale)],
-            metadata: { [USER_KEY]: input.userId, [CURRENCY_KEY]: input.currency.toUpperCase() },
+            metadata: {
+              ...(input.userId === null ? {} : { [USER_KEY]: input.userId }),
+              [CURRENCY_KEY]: input.currency.toUpperCase(),
+            },
           },
           { idempotencyKey: input.idempotencyKey },
         );
@@ -626,6 +630,19 @@ export function membershipMethods(
             ? null
             : await stripe.paymentIntents.retrieve(intentId, { expand: PAYMENT_EXPAND });
         return toInvoice(invoice, intent);
+      }),
+
+    // Nothing of a void invoice was paid; it needs no payment intent read.
+    voidInvoice: (input) =>
+      call(async () => {
+        const current = await stripe.invoices.retrieve(input.id, { expand: INVOICE_EXPAND });
+        if (current.status === 'void') return toInvoice(current, null);
+        const voided = await stripe.invoices.voidInvoice(
+          input.id,
+          { expand: INVOICE_EXPAND },
+          { idempotencyKey: input.idempotencyKey },
+        );
+        return toInvoice(voided, null);
       }),
 
     retrieveMandate: (id) => call(async () => toMandate(await stripe.mandates.retrieve(id))),

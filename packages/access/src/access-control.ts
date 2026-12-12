@@ -391,8 +391,9 @@ const NO_FACTS: Facts = Object.freeze({ entitlements: [], creatorRole: null });
 /**
  * The viewer's entitlements at a creator that can open these resources (any
  * tier, or the resources themselves), and the viewer's role there. A guest's
- * browser (F-55) has the entitlements of the orders paid with its purchase
- * key in the last `guestDays` days, and no role.
+ * browser (F-55) has the entitlements of the orders paid, and the
+ * memberships begun, with its purchase key in the last `guestDays` days,
+ * and no role.
  */
 async function factsOf(
   tenant: TenantDb,
@@ -431,17 +432,36 @@ async function factsOf(
     }
     case 'guest': {
       if (guestDays === null || !isClaimHash(viewer.claimHash)) return NO_FACTS;
-      const orders = await tenant.order.findMany({
-        where: {
-          claimHash: Uint8Array.from(Buffer.from(viewer.claimHash, 'hex')),
-          status: 'paid',
-          paidAt: { gte: new Date(at.getTime() - guestDays * DAY_MS) },
-        },
-        select: { id: true },
-      });
-      if (orders.length === 0) return NO_FACTS;
+      const claimHash = Uint8Array.from(Buffer.from(viewer.claimHash, 'hex'));
+      const since = new Date(at.getTime() - guestDays * DAY_MS);
+      const [orders, memberships] = await Promise.all([
+        tenant.order.findMany({
+          where: { claimHash, status: 'paid', paidAt: { gte: since } },
+          select: { id: true },
+        }),
+        // A guest who joined a tier (F-64): its access, for as long as it lasts.
+        tenant.subscription.findMany({
+          where: { claimHash, startedAt: { gte: since } },
+          select: { id: true },
+        }),
+      ]);
+      if (orders.length === 0 && memberships.length === 0) return NO_FACTS;
       const entitlements = await tenant.entitlement.findMany({
-        where: { sourceType: 'order', sourceId: { in: orders.map((order) => order.id) }, ...opens },
+        where: {
+          ...opens,
+          AND: [
+            ...opens.AND,
+            {
+              OR: [
+                { sourceType: 'order', sourceId: { in: orders.map((order) => order.id) } },
+                {
+                  sourceType: 'subscription',
+                  sourceId: { in: memberships.map((membership) => membership.id) },
+                },
+              ],
+            },
+          ],
+        },
         select: ENTITLEMENT_FACT,
       });
       return {

@@ -100,6 +100,16 @@ describe('customers and prices', () => {
       idempotencyKey: `customer/${USER}/EUR`,
     });
     expect(fake.requests.at(-1)?.body).toMatchObject({ preferred_locales: ['en'] });
+    // A guest's customer names no account.
+    await provider.createCustomer({
+      userId: null,
+      currency: 'CHF',
+      email: 'gast@example.test',
+      locale: 'de-CH',
+      idempotencyKey: 'customer/guest/1',
+    });
+    expect(fake.requests.at(-1)?.body).toMatchObject({ metadata: { aera_currency: 'CHF' } });
+    expect(JSON.stringify(fake.requests.at(-1)?.body)).not.toContain('aera_user_id');
   });
 
   it('makes a recurring price with tax included, and refuses amounts that are no whole number', async () => {
@@ -874,6 +884,36 @@ describe('invoices', () => {
       payment: null,
     });
     expect(fake.requests.map((request) => request.path)).toEqual(['/v1/invoices/in_1']);
+  });
+
+  it('voids an open invoice once, keeps a void one, and passes a refusal on', async () => {
+    fake.on('GET', '/v1/invoices/in_1', () => ok(v1Invoice({ status: 'open' })));
+    fake.on('POST', '/v1/invoices/in_1/void', () =>
+      ok({ ...v1Invoice({ status: 'void', secret: null }) }),
+    );
+    const voided = await provider.voidInvoice({ id: 'in_1', idempotencyKey: 'invoice/in_1/void' });
+    expect(voided).toMatchObject({ id: 'in_1', status: 'void', payment: null, clientSecret: null });
+    expect(writes()).toEqual([
+      { call: 'POST /v1/invoices/in_1/void', key: 'invoice/in_1/void', body: expect.anything() },
+    ]);
+    const [, write] = fake.requests;
+    expect(write?.body).toMatchObject({ expand: ['payments', 'confirmation_secret'] });
+
+    fake.requests.length = 0;
+    fake.on('GET', '/v1/invoices/in_2', () => ok(v1Invoice({ id: 'in_2', status: 'void' })));
+    expect(await provider.voidInvoice({ id: 'in_2', idempotencyKey: 'x' })).toMatchObject({
+      status: 'void',
+    });
+    expect(writes()).toEqual([]);
+
+    fake.on('GET', '/v1/invoices/in_3', () => ok(v1Invoice({ id: 'in_3' })));
+    fake.on('POST', '/v1/invoices/in_3/void', () =>
+      stripeError(400, 'invalid_request_error', 'invoice_not_editable'),
+    );
+    await expect(provider.voidInvoice({ id: 'in_3', idempotencyKey: 'y' })).rejects.toMatchObject({
+      kind: 'rejected',
+      code: 'invoice_not_editable',
+    });
   });
 
   it('reads the span from the lines, the plan from the line that is no proration', () => {

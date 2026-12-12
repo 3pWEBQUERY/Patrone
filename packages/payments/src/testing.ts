@@ -225,6 +225,19 @@ export function createMemoryProvider(
       enter('retrieveCheckout', id);
       return checkout(id);
     },
+    async expireCheckout(id) {
+      enter('expireCheckout', id);
+      const found = checkout(id);
+      if (found.status === 'expired') return found;
+      if (found.status !== 'open') {
+        throw new ProviderError('rejected', 'The checkout session is complete', {
+          code: 'checkout_session_complete',
+        });
+      }
+      const expired: ProviderCheckout = { ...found, clientSecret: null, status: 'expired' };
+      checkouts.set(id, expired);
+      return expired;
+    },
     accounts,
     intervals,
     transfers,

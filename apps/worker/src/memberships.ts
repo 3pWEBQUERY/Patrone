@@ -812,30 +812,68 @@ async function subscriptionSide(
   );
 }
 
+/**
+ * The first payment of a membership that never started failed, e.g. a TWINT
+ * mandate the fan's bank refused. Nobody is asked to pay it again: the fan
+ * joins anew in the checkout. Voiding the invoice ends the subscription at
+ * once (`incomplete_expired`), so the membership frees its seat now rather
+ * than after Stripe's 23 hours, and the invoice cannot be paid later. A
+ * payment that is still on its way fails no invoice and is left alone.
+ */
+function isFailedStart(
+  event: ProviderEventRow,
+  invoice: ProviderInvoice,
+  subscription: ProviderSubscription,
+): boolean {
+  return (
+    event.type === INVOICE_FAILED &&
+    invoice.status === 'open' &&
+    invoice.billingReason === 'subscription_create' &&
+    subscription.status === 'incomplete' &&
+    subscription.latestInvoiceId === invoice.id
+  );
+}
+
 async function invoiceEvent(
   deps: MembershipDeps,
   event: ProviderEventRow,
   invoiceId: string,
 ): Promise<CheckoutHandled> {
-  const invoice = await deps.provider.retrieveInvoice(invoiceId);
+  let invoice = await deps.provider.retrieveInvoice(invoiceId);
   if (invoice.providerSubscriptionId === null) {
     return ignored('The invoice belongs to no subscription');
   }
-  const subscription = await deps.provider.retrieveSubscription(invoice.providerSubscriptionId);
+  let subscription = await deps.provider.retrieveSubscription(invoice.providerSubscriptionId);
   const log = {
     eventId: event.id,
     providerInvoiceId: invoice.id,
     providerSubscriptionId: subscription.id,
   };
-  return subscriptionSide(
-    deps,
-    subscription,
-    [invoice],
-    log,
-    event.type === INVOICE_FAILED && invoice.status !== 'paid'
+  let note =
+    event.type === INVOICE_FAILED && invoice.status === 'open'
       ? 'Payment failed; payment recovery follows with section 21'
-      : undefined,
-  );
+      : undefined;
+  if (isFailedStart(event, invoice, subscription)) {
+    const found = await membershipOfSubscription(deps, subscription, log);
+    if (found.kind === 'none') return ignored(found.note);
+    if (found.membership.startedAt === null) {
+      try {
+        invoice = await deps.provider.voidInvoice({
+          id: invoice.id,
+          idempotencyKey: `invoice/${invoice.id}/void-failed-start`,
+        });
+        note = 'First payment failed; the membership ends';
+      } catch (error) {
+        // Paid meanwhile, after all: the fresh reads below book it.
+        if (!(error instanceof ProviderError && error.kind === 'rejected')) throw error;
+        deps.logger.warn({ ...log, err: error }, 'failed first invoice could not be voided');
+        invoice = await deps.provider.retrieveInvoice(invoice.id);
+        note = undefined;
+      }
+      subscription = await deps.provider.retrieveSubscription(subscription.id);
+    }
+  }
+  return subscriptionSide(deps, subscription, [invoice], log, note);
 }
 
 async function mandateEvent(

@@ -145,6 +145,12 @@ export const checkoutSchema = z.object({
   RECEIPT_VAT_ID: optionalText,
 });
 
+/** Memberships (section 20, F-60), for the API. */
+export const membershipSchema = z.object({
+  // F-60, point 5: pauses one membership may take in 12 months.
+  MEMBERSHIP_PAUSES_PER_YEAR: positiveInt.max(12).default(1),
+});
+
 /** 32 bytes as 64 hex characters; a secret, never logged. */
 const key256 = z.string().regex(/^[0-9a-f]{64}$/i, 'Expected 64 hex characters (32 bytes)');
 
@@ -184,6 +190,7 @@ export const apiSchema = platformSchema.extend({
   ...mediaSchema.shape,
   ...paymentsSchema.shape,
   ...checkoutSchema.shape,
+  ...membershipSchema.shape,
 });
 
 export const cronSchema = platformSchema.extend({
@@ -338,6 +345,13 @@ export interface ApiConfig extends PlatformConfig {
   moderation: ModerationConfig;
   stripe: StripeConfig | null;
   checkout: CheckoutConfig;
+  memberships: MembershipConfig;
+}
+
+/** Memberships (section 20); configuration, not code. */
+export interface MembershipConfig {
+  /** Pauses one membership may take in 12 months (F-60, point 5). */
+  pausesPerYear: number;
 }
 
 /** Who issues the receipts (F-57). */
@@ -719,6 +733,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
     },
     stripe,
     checkout,
+    memberships: { pausesPerYear: parsed.MEMBERSHIP_PAUSES_PER_YEAR },
   };
 }
 

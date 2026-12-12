@@ -40,6 +40,7 @@ type MembershipMethod =
   | 'applyDiscount'
   | 'setPaymentMethod'
   | 'retrieveInvoice'
+  | 'voidInvoice'
   | 'retrieveMandate';
 
 export interface MembershipContext {
@@ -485,6 +486,29 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
         throw new ProviderError('rejected', 'No such invoice', { code: 'resource_missing' });
       }
       return found;
+    },
+    async voidInvoice(input) {
+      context.enter('voidInvoice', input);
+      const found = invoices.get(input.id);
+      if (found === undefined) {
+        throw new ProviderError('rejected', 'No such invoice', { code: 'resource_missing' });
+      }
+      if (found.status === 'void') return found;
+      if (found.status !== 'open' && found.status !== 'uncollectible') {
+        throw new ProviderError('rejected', `The invoice is ${found.status}`, {
+          code: 'invoice_unexpected_state',
+        });
+      }
+      const voided: ProviderInvoice = { ...found, status: 'void', clientSecret: null };
+      invoices.set(voided.id, voided);
+      const held =
+        found.providerSubscriptionId === null
+          ? undefined
+          : subscriptions.get(found.providerSubscriptionId);
+      if (held?.status === 'incomplete' && held.latestInvoiceId === found.id) {
+        save({ ...held, status: 'incomplete_expired', endedAt: new Date() });
+      }
+      return voided;
     },
     async retrieveMandate(id) {
       context.enter('retrieveMandate', id);

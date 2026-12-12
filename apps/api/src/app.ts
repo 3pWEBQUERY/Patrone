@@ -16,7 +16,12 @@ import type { Redis } from 'ioredis';
 import type { ApiConfig } from '@aera/config';
 import { AccountLockedError, DbRuleViolation, TenantScopeError, type Database } from '@aera/db';
 import type { Storage } from '@aera/storage';
-import { createStripeProvider, ORDER_EVENTS_CHANNEL, type PaymentProvider } from '@aera/payments';
+import {
+  createStripeProvider,
+  MEMBERSHIP_EVENTS_CHANNEL,
+  ORDER_EVENTS_CHANNEL,
+  type PaymentProvider,
+} from '@aera/payments';
 import {
   createPlatformAccess,
   type AccessControl,
@@ -33,7 +38,12 @@ import type { DataExportJobs } from './data-export-jobs.js';
 import type { EmailOutbox } from './email-outbox.js';
 import { ApiError, TooManyAttemptsError, errorBody } from './errors.js';
 import type { MediaJobs } from './media-jobs.js';
-import { createRedisOrderEvents, type OrderEvents } from './order-events.js';
+import {
+  createRedisMembershipEvents,
+  createRedisOrderEvents,
+  type MembershipEvents,
+  type OrderEvents,
+} from './order-events.js';
 import type { PaymentJobs } from './payment-jobs.js';
 import type { PostMailJobs } from './post-mail-jobs.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
@@ -45,6 +55,7 @@ import { deletionRoutes } from './routes/deletion.js';
 import { healthRoutes } from './routes/health.js';
 import { libraryRoutes } from './routes/library.js';
 import { mediaRoutes } from './routes/media.js';
+import { membershipRoutes } from './routes/memberships.js';
 import { moderationRoutes } from './routes/moderation.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { oauthRoutes } from './routes/oauth.js';
@@ -107,6 +118,8 @@ export interface AppDeps {
   logStream?: { write(line: string): void };
   /** What the worker says about orders; defaults to Redis on ORDER_EVENTS_CHANNEL. */
   orderEvents?: OrderEvents;
+  /** What the worker says about memberships; defaults to Redis on MEMBERSHIP_EVENTS_CHANNEL. */
+  membershipEvents?: MembershipEvents;
   /** How often a page that waits for its order looks again by itself; tests shorten it. */
   orderRecheckMs?: number;
 }
@@ -141,6 +154,7 @@ export async function buildApp({
   oauth = createOAuthClients(config.oauth, now),
   logStream,
   orderEvents: givenOrderEvents,
+  membershipEvents: givenMembershipEvents,
   orderRecheckMs = RECHECK_MS,
 }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
@@ -308,6 +322,26 @@ export async function buildApp({
     createRedisOrderEvents(redis.duplicate({ lazyConnect: true }), ORDER_EVENTS_CHANNEL, app.log);
   if (givenOrderEvents === undefined) app.addHook('onClose', async () => orderEvents.close());
   await app.register(orderLiveRoutes, { config, db, orderEvents, recheckMs: orderRecheckMs });
+  const membershipEvents =
+    givenMembershipEvents ??
+    createRedisMembershipEvents(
+      redis.duplicate({ lazyConnect: true }),
+      MEMBERSHIP_EVENTS_CHANNEL,
+      app.log,
+    );
+  if (givenMembershipEvents === undefined) {
+    app.addHook('onClose', async () => membershipEvents.close());
+  }
+  await app.register(membershipRoutes, {
+    config,
+    db,
+    provider,
+    purchaseKeys,
+    limiter,
+    membershipEvents,
+    recheckMs: orderRecheckMs,
+    now,
+  });
   await app.register(offerRoutes, { config, db, jobs: mediaJobs, now });
   await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
   await app.register(collectionRoutes, { config, db, now });

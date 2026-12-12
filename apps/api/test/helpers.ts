@@ -13,7 +13,7 @@ import type { OAuthClients } from '../src/auth/oauth.js';
 import type { DataExportJobs } from '../src/data-export-jobs.js';
 import type { EmailOutbox } from '../src/email-outbox.js';
 import type { MediaJobs } from '../src/media-jobs.js';
-import type { OrderEvents } from '../src/order-events.js';
+import type { MembershipEvents, OrderEvents } from '../src/order-events.js';
 import type { PaymentJobs } from '../src/payment-jobs.js';
 import type { PaymentProvider } from '@aera/payments';
 import type { PostMailJobs } from '../src/post-mail-jobs.js';
@@ -155,6 +155,7 @@ export async function createTestApp(
     oauth?: OAuthClients;
     logStream?: { write(line: string): void };
     orderEvents?: OrderEvents;
+    membershipEvents?: MembershipEvents;
     orderRecheckMs?: number;
   } = {},
 ): Promise<TestApp> {
@@ -192,6 +193,7 @@ export async function createTestApp(
     ...(options.oauth ? { oauth: options.oauth } : {}),
     ...(options.logStream ? { logStream: options.logStream } : {}),
     ...(options.orderEvents ? { orderEvents: options.orderEvents } : {}),
+    ...(options.membershipEvents ? { membershipEvents: options.membershipEvents } : {}),
     ...(options.orderRecheckMs ? { orderRecheckMs: options.orderRecheckMs } : {}),
   });
   return {

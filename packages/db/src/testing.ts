@@ -213,26 +213,60 @@ export async function payOpenTestOrder(
  */
 export async function payTestMembership(
   tenant: TenantDb,
-  input: { readonly tierId: string; readonly priceId: string; readonly userId: string },
+  input: {
+    readonly tierId: string;
+    readonly priceId: string;
+    readonly userId: string;
+    /** Joined as a guest with this purchase key's hash (F-64); the account follows at the payment. */
+    readonly guestClaimHash?: Uint8Array;
+  },
   paidAt: Date = new Date(),
 ): Promise<{ membership: MembershipRow; payment: MembershipPaymentRow }> {
   const ref = `${Date.now().toString(36)}_${(checkoutSequence++).toString(36)}`;
   const opened = await openMembership(tenant, {
     tierId: input.tierId,
     priceId: input.priceId,
-    buyer: { kind: 'user', userId: input.userId },
+    buyer:
+      input.guestClaimHash === undefined
+        ? { kind: 'user', userId: input.userId }
+        : { kind: 'guest', email: `gast-${ref}@example.test`, claimHash: input.guestClaimHash },
     locale: 'de-CH',
     providerCustomerId: `cus_test_${ref}`,
   });
   await attachMembershipCheckout(tenant, opened.id, `cs_test_${ref}`);
-  await attachProviderSubscription(tenant, opened.id, `sub_test_${ref}`);
+  return payOpenTestMembership(
+    tenant,
+    opened,
+    paidAt,
+    input.guestClaimHash === undefined ? null : input.userId,
+  );
+}
+
+/**
+ * Pays the first invoice of a membership that waits for it, as the webhooks
+ * do (see payTestMembership), for tests that opened it through the API. A
+ * guest's membership goes to `guestAccountId`, the account the payment
+ * found or made for the address.
+ */
+export async function payOpenTestMembership(
+  tenant: TenantDb,
+  opened: Pick<MembershipRow, 'id' | 'amount' | 'currency' | 'interval' | 'priceId'> & {
+    readonly providerSubscriptionId: string | null;
+  },
+  paidAt: Date = new Date(),
+  guestAccountId: string | null = null,
+): Promise<{ membership: MembershipRow; payment: MembershipPaymentRow }> {
+  const ref = `${Date.now().toString(36)}_${(checkoutSequence++).toString(36)}`;
+  if (opened.providerSubscriptionId === null) {
+    await attachProviderSubscription(tenant, opened.id, `sub_test_${ref}`);
+  }
   const periodEnd = addMonths(paidAt, opened.interval === 'year' ? 12 : 1);
   const invoiceId = `in_test_${ref}`;
   const result = await payMembershipInvoice(
     tenant,
     {
       subscriptionId: opened.id,
-      userId: null,
+      userId: guestAccountId,
       providerInvoiceId: invoiceId,
       providerPaymentId: `pi_test_${ref}`,
       providerChargeId: `ch_test_${ref}`,
