@@ -28,6 +28,34 @@ export interface StudioView {
   };
   readonly posts: { readonly all: number; readonly live: number; readonly drafts: number };
   readonly productSales: readonly { readonly productId: string; readonly sales: number }[];
+  /** Failed renewals still open (section 21), soonest deadline first: tasks on «Start». */
+  readonly recoveries: readonly OpenRecovery[];
+  /** Payments recovered in the last 90 days, per currency; section 23 shows them. */
+  readonly recovered: {
+    readonly since: string;
+    readonly figures: readonly {
+      readonly currency: string;
+      readonly amount: number;
+      readonly count: number;
+    }[];
+  };
+}
+
+/** A failed payment of a member that can still be paid (template: «Zahlung von … ist fehlgeschlagen»). */
+export interface OpenRecovery {
+  readonly id: string;
+  readonly subscriptionId: string;
+  /** The member, for «Mitglied ansehen». */
+  readonly userId: string | null;
+  /** Null for an account that was deleted (F-15). */
+  readonly email: string | null;
+  readonly tierId: string;
+  readonly tierName: string | null;
+  readonly amount: number;
+  readonly currency: string;
+  readonly deadline: string;
+  /** «Noch N Tage», at least 1. */
+  readonly daysLeft: number;
 }
 
 /** GET …/studio/posts: a page of posts with how often each was bought. */

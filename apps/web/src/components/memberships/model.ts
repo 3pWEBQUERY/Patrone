@@ -60,6 +60,17 @@ export interface MyMembership {
   readonly change: (Plan & { readonly at: string }) | null;
   /** A change to a dearer plan that waits for its payment. */
   readonly pending: (Plan & { readonly until: string }) | null;
+  /**
+   * The open payment recovery (section 21): what is due, and the day the
+   * membership ends without it. «Zahlung nachholen» acts on it.
+   */
+  readonly recovery: {
+    readonly amount: number;
+    readonly currency: string;
+    readonly deadline: string;
+    readonly daysLeft: number;
+    readonly keepsAccess: boolean;
+  } | null;
   /** The discount on cancelling, while it runs. */
   readonly discount: {
     readonly percent: number;

@@ -983,7 +983,18 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - `apps/api/test/recoveries.test.ts` (14 Tests), Matrix, Mitgliedschaften und Studio grün.
     - Ganze API-Suite: 667 bestanden. 4 Fehlschläge kommen nur aus der Umgebung: 2 Matrix-Proben und 2 Testdateien brauchen S3; `access-instance` braucht eine migrierte Haupt-DB und ist gegen `aera_dev` grün.
   - Abdeckung API (Anweisungen / Zweige): `src/recoveries.ts` 96.6 % / 92.7 %, `src/routes/recoveries.ts` 100 % / 100 %, `src/routes/my-memberships.ts` 97.1 % / 90.6 %.
-  - Offen: Teil 4 und 5.
+  - Teil 4 fertig (12.12.2026):
+    - Seite `/zahlung` für den Link ohne Anmeldung: Creator, Stufe, Betrag, Frist mit verbleibenden Tagen, ob der Zugang bleibt. «Zahlungsart aktualisieren» öffnet den eingebetteten Checkout (Modus `setup`), «Erneut versuchen» zahlt mit der gespeicherten Zahlungsart. Verlangt die Bank eine Bestätigung, fragt Stripe.js danach. Ergebnisse: bezahlt, unterwegs, beendet, abgelehnt. Die Seite wird nicht indexiert und nennt keinen Referrer.
+    - Nach einer Zahlungsart, die die Seite verlässt (TWINT): Die Checkout-ID und der Link liegen im `sessionStorage` dieses Tabs. Zurück auf der Seite zahlt sie mit dem Checkout, löscht den Eintrag und stellt die Adresse wieder auf den Link. Tut sie es nicht, zahlt der Worker nach 10 Minuten (Teil 2).
+    - Fan-Bereich «Mitgliedschaften»: Bei offener Zahlung nennt die Karte Betrag, Frist und Zugang und hat «Zahlungsart aktualisieren» und «Erneut versuchen». Beide öffnen den Dialog «Zahlung nachholen» mit denselben Schritten; danach wird die Liste neu gelesen.
+    - Studio › Start: Aufgabe «Zahlung von … ist fehlgeschlagen» mit «Noch N Tage», Stufe, Betrag und «Danach endet die Mitgliedschaft.» wie in der Vorlage, vor den Aufgaben der Checkliste. «Mitglied ansehen» öffnet die Mitglied-Details. Mitglieder: Segment «Zahlung offen».
+    - Die Bestätigung der Bank (`confirmWithStripe`) liegt jetzt in `components/memberships/confirm.ts` und dient beiden.
+    - Texte de-CH und en (`recovery.*`, `studio.start.*`).
+  - Tests Teil 4:
+    - `components/recovery/model.test.ts` (14 Tests: Aufrufe über Link und angemeldet, Probleme, Rückkehr-Adresse, gemerkter Checkout).
+    - Web gesamt 256 Unit-Tests grün; i18n (gleiche Schlüssel in beiden Sprachen) grün; `tsc`, ESLint und `next build` ohne Fehler.
+    - Die Ansichten im Browser (390 und 1440 px, axe) prüft Teil 5 mit dem Stripe-Ersatz und echten Daten.
+  - Offen: Teil 5.
 
 ### 22. Erstattungen und Rückbuchungen
 - **PRD:** Abschnitt 9 (Erstattungen, Rückbuchungen).

@@ -969,7 +969,12 @@
       "allDoneText": "Im Moment wartet nichts auf dich.",
       "payments": "Letzte Zahlungen",
       "noPayments": "Noch keine Zahlungen",
-      "noPaymentsText": "Sie erscheinen hier, sobald Fans etwas kaufen."
+      "noPaymentsText": "Sie erscheinen hier, sobald Fans etwas kaufen.",
+      "recoveryTask": "Zahlung von {member} ist fehlgeschlagen",
+      "recoveryDue": "Noch {days, plural, one {# Tag} other {# Tage}}",
+      "recoverySub": "{tier}, {amount}. Danach endet die Mitgliedschaft.",
+      "viewMember": "Mitglied ansehen",
+      "memberLoadFailed": "Das Mitglied konnte nicht geladen werden."
     },
     "content": {
       "write": "Beitrag schreiben",
@@ -2223,6 +2228,80 @@
       "not_found": "Diese Stufe gibt es nicht mehr.",
       "provider_unavailable": "Der Zahlungsanbieter antwortet gerade nicht. Versuch es in ein paar Minuten noch einmal.",
       "provider_rejected": "Der Zahlungsanbieter hat den Beitritt abgelehnt. Versuch es später noch einmal."
+    }
+  },
+  "recovery": {
+    "pageTitle": "Zahlung nachholen",
+    "loading": "Zahlung wird geladen …",
+    "dialogTitle": "Zahlung nachholen",
+    "open": {
+      "title": "Deine Zahlung an {page}",
+      "second": "ist noch offen.",
+      "lede": "Wir konnten {amount} für deine Mitgliedschaft in der Stufe «{tier}» nicht abbuchen."
+    },
+    "summary": {
+      "label": "Offene Zahlung",
+      "page": "Creator",
+      "tier": "Stufe",
+      "amount": "Betrag",
+      "deadline": "Frist",
+      "deadlineValue": "{date}, noch {days, plural, one {# Tag} other {# Tage}}"
+    },
+    "deadlineText": "Aktualisiere deine Zahlungsart bis {date}. Sonst endet die Mitgliedschaft.",
+    "access": "Bis dahin bleibt alles für dich offen.",
+    "noAccess": "Bis die Zahlung da ist, sind die Inhalte für Mitglieder gesperrt.",
+    "update": "Zahlungsart aktualisieren",
+    "retry": "Erneut versuchen",
+    "confirm": "Zahlung bestätigen",
+    "confirmText": "Deine Bank möchte die Zahlung von dir bestätigen lassen.",
+    "confirming": "Zahlung wird bestätigt …",
+    "paying": "Zahlung läuft …",
+    "opening": "Checkout wird vorbereitet …",
+    "checkoutTitle": "Neue Zahlungsart",
+    "checkoutText": "Mit der neuen Zahlungsart buchen wir {amount} sofort ab. Sie gilt auch für die nächsten Zahlungen.",
+    "back": "Zurück",
+    "declined": "Die Zahlung ging wieder nicht durch. Gib eine andere Zahlungsart an oder versuche es später noch einmal.",
+    "declinedNew": "Die Bank hat die Zahlung mit der neuen Zahlungsart abgelehnt. Versuche es mit einer anderen.",
+    "notConfirmed": "Die Zahlung wurde nicht bestätigt. Es bleibt alles, wie es war.",
+    "confirmUnavailable": "Die Bestätigung konnte nicht geladen werden. Versuche es noch einmal.",
+    "processing": {
+      "title": "Deine Zahlung",
+      "second": "ist unterwegs.",
+      "lede": "Die Zahlung von {amount} an {page} wird gerade bearbeitet. Du musst nichts weiter tun."
+    },
+    "check": "Stand prüfen",
+    "paid": {
+      "title": "Danke!",
+      "second": "Deine Zahlung ist da.",
+      "lede": "Deine Mitgliedschaft bei {page} in der Stufe «{tier}» läuft ohne Unterbruch weiter."
+    },
+    "lost": {
+      "title": "Diese Zahlung",
+      "second": "ist nicht mehr offen.",
+      "lede": "Deine Mitgliedschaft bei {page} ist beendet. Du kannst jederzeit wieder Mitglied werden."
+    },
+    "openPage": "Seite öffnen",
+    "broken": {
+      "title": "Dieser Link",
+      "second": "funktioniert nicht.",
+      "text": "Öffne den Link aus der E-Mail noch einmal. Angemeldet findest du offene Zahlungen auch unter «Mitgliedschaften»."
+    },
+    "loadFailed": "Die Zahlung konnte nicht geladen werden.",
+    "tryAgain": "Noch einmal versuchen",
+    "memberships": "Mitgliedschaften öffnen",
+    "note": "Du kannst die Zahlungsart auch unter «Mitgliedschaften» in deinem Konto ändern.",
+    "card": {
+      "due": "{amount} sind offen. Aktualisiere deine Zahlungsart bis {date}, sonst endet die Mitgliedschaft."
+    },
+    "problems": {
+      "recovery_closed": "Diese Zahlung ist nicht mehr offen.",
+      "checkout_open": "Die neue Zahlungsart ist noch nicht bestätigt. Schliesse den Checkout zuerst ab.",
+      "no_payment_method": "Der Checkout hat keine Zahlungsart gespeichert. Versuche es noch einmal.",
+      "action_running": "Eine andere Zahlung ist gerade unterwegs. Versuche es gleich noch einmal.",
+      "not_found": "Diese Zahlung gibt es nicht mehr. Lade die Seite neu.",
+      "payments_unavailable": "Zahlungen sind gerade nicht möglich. Versuche es später noch einmal.",
+      "provider_unavailable": "Der Zahlungsdienst antwortet gerade nicht. Versuche es gleich noch einmal.",
+      "provider_rejected": "Der Zahlungsdienst hat die Zahlung abgelehnt."
     }
   }
 }

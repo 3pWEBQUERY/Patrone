@@ -969,7 +969,12 @@
       "allDoneText": "Nothing is waiting for you right now.",
       "payments": "Latest payments",
       "noPayments": "No payments yet",
-      "noPaymentsText": "They appear here as soon as fans buy something."
+      "noPaymentsText": "They appear here as soon as fans buy something.",
+      "recoveryTask": "Payment from {member} failed",
+      "recoveryDue": "{days, plural, one {# day} other {# days}} left",
+      "recoverySub": "{tier}, {amount}. After that the membership ends.",
+      "viewMember": "View member",
+      "memberLoadFailed": "The member could not be loaded."
     },
     "content": {
       "write": "Write a post",
@@ -2223,6 +2228,80 @@
       "not_found": "This tier no longer exists.",
       "provider_unavailable": "The payment provider is not answering right now. Try again in a few minutes.",
       "provider_rejected": "The payment provider declined the membership. Try again later."
+    }
+  },
+  "recovery": {
+    "pageTitle": "Settle payment",
+    "loading": "Loading payment …",
+    "dialogTitle": "Settle payment",
+    "open": {
+      "title": "Your payment to {page}",
+      "second": "is still open.",
+      "lede": "We couldn’t collect {amount} for your membership in the “{tier}” tier."
+    },
+    "summary": {
+      "label": "Open payment",
+      "page": "Creator",
+      "tier": "Tier",
+      "amount": "Amount",
+      "deadline": "Deadline",
+      "deadlineValue": "{date}, {days, plural, one {# day} other {# days}} left"
+    },
+    "deadlineText": "Update your payment method by {date}. Otherwise the membership ends.",
+    "access": "Until then everything stays open to you.",
+    "noAccess": "Until the payment is in, the members’ content is locked.",
+    "update": "Update payment method",
+    "retry": "Try again",
+    "confirm": "Confirm payment",
+    "confirmText": "Your bank wants you to confirm the payment.",
+    "confirming": "Confirming payment …",
+    "paying": "Paying …",
+    "opening": "Preparing checkout …",
+    "checkoutTitle": "New payment method",
+    "checkoutText": "With the new payment method we collect {amount} right away. It is used for the next payments too.",
+    "back": "Back",
+    "declined": "The payment didn’t go through again. Enter another payment method or try again later.",
+    "declinedNew": "The bank declined the payment with the new payment method. Try another one.",
+    "notConfirmed": "The payment wasn’t confirmed. Everything stays as it was.",
+    "confirmUnavailable": "The confirmation could not be loaded. Try again.",
+    "processing": {
+      "title": "Your payment",
+      "second": "is on its way.",
+      "lede": "The payment of {amount} to {page} is being processed. You don’t need to do anything else."
+    },
+    "check": "Check status",
+    "paid": {
+      "title": "Thank you!",
+      "second": "Your payment is in.",
+      "lede": "Your membership with {page} in the “{tier}” tier goes on without a break."
+    },
+    "lost": {
+      "title": "This payment",
+      "second": "is no longer open.",
+      "lede": "Your membership with {page} has ended. You can become a member again at any time."
+    },
+    "openPage": "Open page",
+    "broken": {
+      "title": "This link",
+      "second": "doesn’t work.",
+      "text": "Open the link from the email again. Signed in, you also find open payments under “Memberships”."
+    },
+    "loadFailed": "The payment could not be loaded.",
+    "tryAgain": "Try again",
+    "memberships": "Open memberships",
+    "note": "You can also change your payment method under “Memberships” in your account.",
+    "card": {
+      "due": "{amount} is open. Update your payment method by {date}, otherwise the membership ends."
+    },
+    "problems": {
+      "recovery_closed": "This payment is no longer open.",
+      "checkout_open": "The new payment method isn’t confirmed yet. Finish the checkout first.",
+      "no_payment_method": "The checkout saved no payment method. Try again.",
+      "action_running": "Another payment is on its way. Try again in a moment.",
+      "not_found": "This payment no longer exists. Reload the page.",
+      "payments_unavailable": "Payments aren’t possible right now. Try again later.",
+      "provider_unavailable": "The payment service isn’t responding. Try again in a moment.",
+      "provider_rejected": "The payment service declined the payment."
     }
   }
 }

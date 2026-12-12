@@ -15,11 +15,27 @@ import {
   type BadgeTone,
 } from '@aera/ui';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import { priceText } from '../page/offers';
 import { useDay } from '../page/PostCards';
+import {
+  isRecoveryReturn,
+  rememberedCheckout,
+  withoutRecoveryReturn,
+  type RememberedCheckout,
+} from '../recovery/model';
+import { RecoveryDialog } from '../recovery/Recovery';
+import { confirmWithStripe } from './confirm';
 import {
   actionPath,
   actionProblemOf,
@@ -28,10 +44,10 @@ import {
   firstChoice,
   membershipReceiptPath,
   membershipState,
+  MY_MEMBERSHIPS_API,
   offerPath,
   PAUSE_MONTHS,
   paymentsPath,
-  paymentStepOf,
   planKey,
   planPrice,
   plansPath,
@@ -81,6 +97,25 @@ type Opened = {
   readonly kind: 'pause' | 'endPause' | 'change' | 'cancel';
   readonly id: string;
 } | null;
+
+/** «Zahlung nachholen» (section 21): what a button asked for, or the checkout the member came back from. */
+interface Recovering {
+  readonly key: number;
+  readonly id: string;
+  readonly start: 'update' | 'retry' | null;
+  readonly pending: string | null;
+}
+
+/** The checkout of a recovery this tab came back from (TWINT), read once. */
+function readOwnReturn(): RememberedCheckout | null {
+  if (typeof window === 'undefined' || !isRecoveryReturn(window.location.href)) return null;
+  const remembered = rememberedCheckout(window.sessionStorage);
+  return remembered?.address.kind === 'own' ? remembered : null;
+}
+
+const NO_CHANGES = () => () => {};
+const ON_CLIENT = () => true;
+const ON_SERVER = () => false;
 
 /** What a finished action tells the member, and how to take it back. */
 interface Told {
@@ -137,6 +172,11 @@ function MembershipList({ initial, pageUrls, csrfToken }: MembershipsProps) {
   const [list, setList] = useState(initial.memberships);
   const [opened, setOpened] = useState<Opened>(null);
   const [paying, setPaying] = useState<Paying | null>(null);
+  const [recovering, setRecovering] = useState<Recovering | null>(null);
+  const [returned] = useState(readOwnReturn);
+  const [returnClosed, setReturnClosed] = useState(false);
+  // The return's dialog opens once the page is hydrated: the server knows nothing of it.
+  const hydrated = useSyncExternalStore(NO_CHANGES, ON_CLIENT, ON_SERVER);
   const [busy, setBusy] = useState<string | null>(null);
   const [problems, setProblems] = useState<Readonly<Record<string, string>>>({});
   const keys = useRef(0);
@@ -148,6 +188,14 @@ function MembershipList({ initial, pageUrls, csrfToken }: MembershipsProps) {
     focusIfLost(refocus.current);
     refocus.current = null;
   });
+
+  // Back from a payment method that left the page: the address loses the mark, the dialog pays.
+  useEffect(() => {
+    const href = window.location.href;
+    if (isRecoveryReturn(href)) {
+      window.history.replaceState(window.history.state, '', withoutRecoveryReturn(href));
+    }
+  }, []);
 
   const update = (changed: MyMembership) => setList((current) => withMembership(current, changed));
 
@@ -226,6 +274,27 @@ function MembershipList({ initial, pageUrls, csrfToken }: MembershipsProps) {
       ),
   };
 
+  /** Reads the list again once «Zahlung nachholen» closes: paying may have changed the membership. */
+  async function reload() {
+    const result = await callApi<MyMembershipsView>(MY_MEMBERSHIPS_API);
+    if (result.ok) setList(result.data.memberships);
+  }
+
+  const backFrom =
+    hydrated &&
+    !returnClosed &&
+    returned !== null &&
+    returned.address.kind === 'own' &&
+    list.some((m) => returned.address.kind === 'own' && m.id === returned.address.subscriptionId)
+      ? {
+          key: 0,
+          id: returned.address.subscriptionId,
+          start: null,
+          pending: returned.checkoutId,
+        }
+      : null;
+  const recovery: Recovering | null = recovering ?? backFrom;
+
   const { running, ended } = splitMemberships(list);
   const current = opened === null ? undefined : list.find((m) => m.id === opened.id);
   const close = () => {
@@ -250,6 +319,11 @@ function MembershipList({ initial, pageUrls, csrfToken }: MembershipsProps) {
       busy={busy === membership.id}
       problem={problems[membership.id] ?? null}
       onOpen={(kind) => setOpened({ kind, id: membership.id })}
+      onRecover={(start) => {
+        keys.current += 1;
+        setReturnClosed(true);
+        setRecovering({ key: keys.current, id: membership.id, start, pending: null });
+      }}
       quick={quickActions}
     />
   );
@@ -336,6 +410,22 @@ function MembershipList({ initial, pageUrls, csrfToken }: MembershipsProps) {
           }
         />
       )}
+      {recovery !== null && (
+        <RecoveryDialog
+          key={recovery.key}
+          subscriptionId={recovery.id}
+          csrfToken={csrfToken}
+          start={recovery.start}
+          pendingCheckout={recovery.pending}
+          pageUrl={pageUrlOf(recovery.id)}
+          onClose={() => {
+            focusIfLost(recovery.id);
+            setRecovering(null);
+            setReturnClosed(true);
+            void reload();
+          }}
+        />
+      )}
       {paying !== null && (
         <PaymentDialog
           key={paying.key}
@@ -380,6 +470,11 @@ function MembershipList({ initial, pageUrls, csrfToken }: MembershipsProps) {
   function dayOf(iso: string | null | undefined): string {
     return iso === null || iso === undefined ? '' : day(iso);
   }
+
+  function pageUrlOf(id: string): string | null {
+    const membership = list.find((m) => m.id === id);
+    return membership === undefined ? null : (pageUrls[membership.creatorId] ?? null);
+  }
 }
 
 // ── One membership ────────────────────────────────────────────────────
@@ -408,6 +503,7 @@ function MembershipCard({
   busy,
   problem,
   onOpen,
+  onRecover,
   quick,
 }: {
   membership: MyMembership;
@@ -416,9 +512,11 @@ function MembershipCard({
   busy: boolean;
   problem: string | null;
   onOpen: (kind: 'pause' | 'endPause' | 'change' | 'cancel') => void;
+  onRecover: (start: 'update' | 'retry') => void;
   quick: QuickActions;
 }) {
   const t = useTranslations('fanArea.memberships');
+  const r = useTranslations('recovery');
   const day = useDay();
   const money = useMoney();
   const state = membershipState(membership);
@@ -463,7 +561,11 @@ function MembershipCard({
     const resumeAt = membership.pause?.resumeAt ?? null;
     facts.push(resumeAt === null ? t('pausedOpen') : t('pausedUntil', { date: day(resumeAt) }));
   }
-  if (state === 'past_due') facts.push(t('pastDue'));
+  const { recovery } = membership;
+  if (recovery !== null) {
+    facts.push(r('card.due', { amount: money(recovery), date: day(recovery.deadline) }));
+    facts.push(recovery.keepsAccess ? r('access') : r('noAccess'));
+  } else if (state === 'past_due') facts.push(t('pastDue'));
   if (state === 'incomplete') facts.push(t('incompleteText'));
   if (membership.change !== null) {
     facts.push(
@@ -520,6 +622,29 @@ function MembershipCard({
       {label}
     </Button>
   );
+  if (recovery !== null) {
+    buttons.push(
+      <Button
+        key="recovery-update"
+        size="small"
+        disabled={busy}
+        aria-haspopup="dialog"
+        onClick={() => onRecover('update')}
+      >
+        {r('update')}
+      </Button>,
+      <Button
+        key="recovery-retry"
+        variant="line"
+        size="small"
+        disabled={busy}
+        aria-haspopup="dialog"
+        onClick={() => onRecover('retry')}
+      >
+        {r('retry')}
+      </Button>,
+    );
+  }
   if (membership.pending !== null) {
     buttons.push(quickButton(t('confirmPayment'), () => quick.confirmPending(membership)));
   }
@@ -1109,29 +1234,6 @@ function CancelDialog({
 }
 
 // ── A payment the bank wants confirmed ────────────────────────────────
-
-type Confirmed = 'settled' | 'failed' | 'unavailable';
-
-/** Stripe.js shows the bank's check (3-D Secure) for the open invoice. */
-async function confirmWithStripe(payment: PaymentToConfirm): Promise<Confirmed> {
-  try {
-    const { loadStripe } = await import('@stripe/stripe-js/pure');
-    const stripe = await loadStripe(payment.publishableKey);
-    if (stripe === null) return 'unavailable';
-    const found = await stripe.retrievePaymentIntent(payment.clientSecret);
-    if (found.error !== undefined) return 'unavailable';
-    let step = paymentStepOf(found.paymentIntent.status);
-    if (step === 'authenticate') {
-      const handled = await stripe.handleNextAction({ clientSecret: payment.clientSecret });
-      if (handled.error !== undefined) return 'failed';
-      const intent = 'paymentIntent' in handled ? handled.paymentIntent : undefined;
-      step = paymentStepOf(intent?.status ?? 'requires_payment_method');
-    }
-    return step === 'settled' ? 'settled' : 'failed';
-  } catch {
-    return 'unavailable';
-  }
-}
 
 function PaymentDialog({
   paying,

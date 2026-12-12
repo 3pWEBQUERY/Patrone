@@ -392,9 +392,14 @@ function Later({ name, text }: { name: string; text: string }) {
 
 // ── Start (ST-2) ─────────────────────────────────────────────────────────
 
-function StartArea({ heading, studio, view, onTask }: PanelProps) {
+function StartArea({ heading, studio, view, onTask, csrfToken }: PanelProps) {
   const t = useTranslations('studio');
+  const membersT = useTranslations('studio.members');
   const format = useFormatter();
+  const locale = useLocale();
+  const toast = useToast();
+  const [member, setMember] = useState<MemberView | null>(null);
+  const [loadingMember, setLoadingMember] = useState<string | null>(null);
   const host = pageHost(view.address, view.settings.domain);
   const texts = useTaskTexts(view.launch, host);
   const month = format.dateTime(new Date(studio.members.monthStart), {
@@ -405,6 +410,20 @@ function StartArea({ heading, studio, view, onTask }: PanelProps) {
     const action = actionOf(item);
     return action === null ? [] : [{ item, action }];
   });
+  const { recoveries } = studio;
+
+  /** «Mitglied ansehen»: the member's details, as in «Mitglieder». */
+  async function viewMember(userId: string) {
+    if (loadingMember !== null) return;
+    setLoadingMember(userId);
+    const result = await callApi<MemberView>(
+      `/v1/creators/${view.creatorId}/members/${encodeURIComponent(userId)}`,
+    );
+    setLoadingMember(null);
+    if (result.ok) setMember(result.data);
+    else toast.show(t('start.memberLoadFailed'));
+  }
+
   return (
     <>
       <Head heading={heading} title={t('nav.start')} />
@@ -420,10 +439,50 @@ function StartArea({ heading, studio, view, onTask }: PanelProps) {
       </div>
       <div className={styles.cols}>
         <Card title={t('start.tasks')}>
-          {tasks.length === 0 ? (
+          {tasks.length === 0 && recoveries.length === 0 ? (
             <None title={t('start.allDone')}>{t('start.allDoneText')}</None>
           ) : (
             <ul className={styles.todo}>
+              {/* Template: failed payments first, with the days left before the membership ends. */}
+              {recoveries.map((recovery) => {
+                const who = recovery.email ?? membersT('deletedAccount');
+                const text = t('start.recoveryTask', { member: who });
+                const { userId } = recovery;
+                return (
+                  <li key={`recovery-${recovery.id}`} data-recovery={recovery.id}>
+                    <b>
+                      {text}
+                      <span className={styles.due}>
+                        {t('start.recoveryDue', { days: recovery.daysLeft })}
+                      </span>
+                    </b>
+                    <small>
+                      {t('start.recoverySub', {
+                        tier: recovery.tierName ?? membersT('tierGone'),
+                        amount: priceText(
+                          { amount: recovery.amount, currency: recovery.currency },
+                          locale,
+                        ),
+                      })}
+                    </small>
+                    {userId === null ? (
+                      <span />
+                    ) : (
+                      <Button
+                        variant="line"
+                        size="small"
+                        data-member={userId}
+                        aria-haspopup="dialog"
+                        aria-label={`${t('start.viewMember')}: ${who}`}
+                        loading={loadingMember === userId}
+                        onClick={() => void viewMember(userId)}
+                      >
+                        {t('start.viewMember')}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
               {tasks.map(({ item, action }) => {
                 const { text, sub } = texts(item);
                 return (
@@ -452,6 +511,15 @@ function StartArea({ heading, studio, view, onTask }: PanelProps) {
           <None title={t('start.noPayments')}>{t('start.noPaymentsText')}</None>
         </Card>
       </div>
+      {member !== null && (
+        <MemberDialog
+          member={member}
+          creatorId={view.creatorId}
+          csrfToken={csrfToken}
+          onSaved={setMember}
+          onClosed={() => setMember(null)}
+        />
+      )}
     </>
   );
 }
@@ -1194,6 +1262,7 @@ function MembersArea(props: PanelProps) {
   const segments = [
     { value: 'all', label: t('filterAll') },
     { value: 'new', label: t('filterNew') },
+    { value: 'past_due', label: t('filterPastDue') },
     { value: 'ended', label: t('filterCancelled') },
     ...view.tiers.map((tier) => ({ value: `tier:${tier.id}`, label: tier.name })),
   ];
