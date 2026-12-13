@@ -593,22 +593,29 @@ describe('refunds', () => {
         amount: money(100, 'EUR'),
       }),
     ).rejects.toMatchObject({ code: 'amount_invalid' });
-    // Two that fit alone but not together: one is refused, whichever is second.
-    const racing = await Promise.allSettled([
-      recordProviderRefund(s.tenant, {
-        ...beyond,
-        providerRefundId: 're_one',
-        amount: money(150, 'CHF'),
-      }),
-      recordProviderRefund(s.tenant, {
-        ...beyond,
-        providerRefundId: 're_two',
-        amount: money(150, 'CHF'),
-      }),
+    // Four that fit alone but not together: only the first is recorded, the
+    // others are refused, under the creator's money lock.
+    const racing = await Promise.allSettled(
+      ['re_one', 're_two', 're_three', 're_four'].map((providerRefundId) =>
+        recordProviderRefund(s.tenant, { ...beyond, providerRefundId, amount: money(150, 'CHF') }),
+      ),
+    );
+    expect(racing.map((outcome) => outcome.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+      'rejected',
+      'rejected',
     ]);
-    expect(racing.map((outcome) => outcome.status).sort()).toEqual(['fulfilled', 'rejected']);
-    const refused = racing.find((outcome) => outcome.status === 'rejected');
-    expect(refused?.reason).toMatchObject({ code: 'too_much' });
+    for (const outcome of racing) {
+      if (outcome.status === 'rejected') {
+        expect(outcome.reason).toMatchObject({ code: 'too_much' });
+      }
+    }
+    const standing = await s.tenant.refund.aggregate({
+      where: { paymentId, status: { in: ['pending', 'succeeded'] } },
+      _sum: { amount: true },
+    });
+    expect(standing._sum.amount).toBe(450n);
   });
 
   it('fails and cancels pending refunds', async () => {

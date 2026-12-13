@@ -1076,30 +1076,43 @@ export async function recordProviderRefund(
       `A refund is a positive amount in ${split.gross.currency}`,
     );
   }
-  const standing = await tenant.refund.aggregate({
-    where: { paymentId: input.paymentId, status: { in: ['pending', 'succeeded'] } },
-    _sum: { amount: true },
-  });
   const tooMuch = () =>
     new ReversalError(
       'too_much',
       `The refunds would add up to more than the payment of ${split.gross.amount.toString()}`,
     );
-  if ((standing._sum.amount ?? 0n) + input.amount.amount > split.gross.amount) throw tooMuch();
+  const amount = input.amount;
   try {
-    const refund = await tenant.refund.create({
-      data: {
-        creatorId: tenant.creatorId,
-        paymentId: input.paymentId,
-        amount: input.amount.amount,
-        currency: input.amount.currency,
-        origin: 'provider',
-        providerRefundId: input.providerRefundId,
-      },
-      select: REFUND,
+    // Under the creator's money lock, as every other refund: two reports
+    // that fit alone but not together cannot both see the old sum.
+    return await tenant.transaction(async (tx) => {
+      await lockCreatorMoney(tx);
+      // The same report may have won the lock first.
+      const first = await tx.refund.findFirst({
+        where: { providerRefundId: input.providerRefundId },
+        select: REFUND,
+      });
+      if (first !== null) return { created: false, refund: first };
+      const standing = await tx.refund.aggregate({
+        where: { paymentId: input.paymentId, status: { in: ['pending', 'succeeded'] } },
+        _sum: { amount: true },
+      });
+      if ((standing._sum.amount ?? 0n) + amount.amount > split.gross.amount) throw tooMuch();
+      const refund = await tx.refund.create({
+        data: {
+          creatorId: tenant.creatorId,
+          paymentId: input.paymentId,
+          amount: amount.amount,
+          currency: amount.currency,
+          origin: 'provider',
+          providerRefundId: input.providerRefundId,
+        },
+        select: REFUND,
+      });
+      return { created: true, refund };
     });
-    return { created: true, refund };
   } catch (error) {
+    if (error instanceof ReversalError) throw error;
     if (isUniqueViolation(error, PROVIDER_REFUND_INDEX)) {
       const winner = await tenant.refund.findFirst({
         where: { providerRefundId: input.providerRefundId },
