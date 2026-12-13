@@ -2226,6 +2226,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Dabei gefunden, Fehler im Produkt:** Jede Antwort setzte die Reihenfolge der Abschnitte auf dem Bildschirm, auch wenn schon eine neuere Änderung unterwegs war. Bei zwei schnellen Klicks kam ein eben ausgeblendeter Abschnitt zurück, bis die zweite Antwort da war. Gespeichert wurde richtig, nur die Anzeige sprang. Behoben in `MyArea.tsx`: Solange Änderungen unterwegs sind, zeigt der Bildschirm die neueste; nach der letzten Antwort den Stand des Servers, nach einem Fehler den letzten bestätigten.
   - **Neuer Test** `mein-bereich.spec.ts` «keeps the newest order on screen while saves are on their way»: Er hält beide Anfragen an, lässt die erste durch und prüft, dass die neuere Reihenfolge stehen bleibt; danach auch nach dem Neuladen. Gegenprobe ohne die Korrektur: rot, «Shop» kam zurück.
   - **Tests:** lokal in Chromium bei 390 und 1440 px beide Abschnittstests je dreimal, 12 von 12. Die ganze Datei: 18 bestanden, **4 fehlgeschlagen**; die 4 sind «changes the pictures» und «sells a file and changes the main currency» in beiden Breiten, die eine Datei hochladen und ohne S3 nicht weiterkommen. Web-Unit-Tests 386 von 386, Architekturtest 8 von 8, Lint, Typen und Formatierung sauber. Firefox und WebKit laufen nur in der CI.
+- **CI für die Korrektur der Abschnitte: grün (Lauf 49133321786, Commit `c3faf3a`):**
+  - Unit-Tests: API 998, db 576, domain 582, worker 274, web 386, access 90, payments 130 und 2 übersprungen, email 111, cron 44, ui 63, config 60, storage 33, i18n 11, media 7.
+  - Chromium 218 bestanden; Firefox 208 bestanden und 10 übersprungen; WebKit 207 bestanden und 10 übersprungen.
+  - `mein-bereich.spec.ts:95` und `:157` in allen drei Browsern bei 390 und 1440 px im ersten Versuch grün.
+  - **1 wackelig:** Kriterium 5 (`zahlungsrettung.spec.ts:113`) bei webkit-1440. Im ersten Versuch war die Rettung «recovered», die Mitgliedschaft aber nach 15 Sekunden nicht wieder «aktiv» (Zeile 226); die Wiederholung war grün. In den 28 E2E-Jobs der letzten 10 Läufe der einzige Fehlschlag von Kriterium 5. Ursache: siehe den nächsten Eintrag.
 
 - **Stand:** fertig; Stufe 1 nicht abgenommen (siehe Schlussbericht). Weiter erst nach HALT C.
 

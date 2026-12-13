@@ -18,7 +18,8 @@ Danach kommt **HALT C**: Vor Abschnitt 29 (Railway) wird angehalten.
 | Korrektur | `033c8fe` | zwei Browser-Tests aus der CI für Teil 4 (siehe «CI») |
 | CI | `3f1988c` | Ergebnis der CI für Teil 4 (rot, behoben in `033c8fe`) |
 | CI | `61a222b` | Ergebnis der CI für Teil 5 und `033c8fe` (grün); Migration auf der Vorschau eingespielt |
-| Korrektur | dieser Commit | Abschnitte in «Mein Bereich»: Anzeige bei schnellen Klicks, wackeliger WebKit-Test (siehe «Fehler») |
+| Korrektur | `c3faf3a` | Abschnitte in «Mein Bereich»: Anzeige bei schnellen Klicks, wackeliger WebKit-Test (siehe «Fehler») |
+| CI | dieser Commit | Ergebnis der CI für `c3faf3a` (grün; Kriterium 5 in WebKit erst in der Wiederholung) |
 
 Die Einzelheiten der Teile 1 bis 4 stehen im BAUPLAN unter Abschnitt 28. Dieser Bericht fasst die Abnahme zusammen und beschreibt Teil 5 genauer.
 
@@ -205,4 +206,8 @@ Stufe 1 ist erst abgenommen, wenn alle 16 Kriterien erfüllt sind und das Tor «
   - Chromium 216 bestanden; Firefox 206 bestanden, 10 übersprungen; WebKit 205 bestanden, 10 übersprungen.
   - Die beiden Tests aus `033c8fe` (Veröffentlichen, Kriterium 7) sind in allen drei Browsern bei 390 und 1440 px im ersten Versuch grün.
   - In WebKit war wieder `mein-bereich.spec.ts:95` bei 1440 px erst in der Wiederholung grün, an derselben Stelle wie im Lauf davor: Nach dem Neuladen fehlte «Trinkgeld».
-- **Korrektur der Abschnitte (siehe «Fehler»):** Das Ergebnis wird nachgetragen.
+- **Korrektur der Abschnitte (siehe «Fehler»):** grün (Lauf 49133321786, Commit `c3faf3a`).
+  - Unit-Tests aller Pakete grün (API 998, db 576, domain 582, worker 274, web 386).
+  - Chromium 218 bestanden; Firefox 208 bestanden, 10 übersprungen; WebKit 207 bestanden, 10 übersprungen.
+  - Beide Abschnittstests von `mein-bereich.spec.ts` (Zeilen 95 und 157) sind in allen drei Browsern bei 390 und 1440 px im ersten Versuch grün.
+  - In WebKit bei 1440 px war Kriterium 5 (`zahlungsrettung.spec.ts:113`) erst in der Wiederholung grün. Im ersten Versuch war die Rettung «recovered», die Mitgliedschaft aber nach 15 Sekunden noch nicht wieder «aktiv» (Zeile 226). In den 28 E2E-Jobs der letzten 10 Läufe ist das der einzige Fehlschlag von Kriterium 5. Die Ursache ist ein Fehler im Worker, siehe den nächsten Commit.
