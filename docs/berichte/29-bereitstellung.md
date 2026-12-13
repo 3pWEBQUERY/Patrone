@@ -244,6 +244,15 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
 - Web 387 von 387 grün; `tsc` ohne Fehler in config, payments, api, worker, cron und web; ESLint und Prettier sauber; Architekturtest der api 8 von 8.
 - API lokal (`payouts`, Mandantenmatrix, Architektur): 350 grün, **2 rot**. Beide sind Bildrouten der Mandantenmatrix (GET und HEAD `…/media/:mediaId/files/:variant` für nicht Angemeldete), die mit 500 antworten, weil lokal kein S3 läuft. Ohne meine Änderungen schlagen dieselben zwei genauso fehl; in der CI mit S3 waren sie grün.
 
+### CI
+
+**CI für `3e5d6ef`** (Lauf 49176997048, mit `3befea8` und `24485b6`): **grün.**
+
+- «Lint, types, tests» in 7½ Minuten. Domain 582 von 582, API 1007 von 1007 (44 Dateien), Datenbank 591 von 591, Worker 289 von 289, Web 387 von 387, Cron 44 von 44, Konfiguration 73 von 73, Zahlungen 131 grün und 2 übersprungen (die Sandbox-Tests ohne Stripe-Schlüssel). Die Abdeckungsschwellen sind eingehalten.
+- Ende-zu-Ende in 18 Minuten: Chromium 220 grün; Firefox 210 grün, 10 übersprungen; WebKit 209 grün, 10 übersprungen, **1 wackelig**.
+- Der wackelige Test: `bibliothek.spec.ts` «lists what a fan holds and picks audio up where it stopped» bei 390 px in WebKit. Im ersten Versuch war die Seite 578 statt höchstens 390 px breit (`scrollWidth`), im zweiten grün. Bei 1440 px und in Chromium und Firefox war er grün. Die Ursache ist nicht gefunden: Lokal gibt es kein WebKit, und die CI behält keine Spuren der Browser-Tests. In Bibliothek, Navigation «Dein Bereich» und Titel steht kein Element mit fester Breite über 390 px (die Navigation bricht um, der Titel schneidet ab). Die Prüfung bleibt, wie sie ist. Tritt der Fehler wieder auf, kommt eine Spur des Tests dazu.
+- Damit sind die Weiterleitung der Stripe-Ereignisse über das Web und der zweite Signaturschlüssel in der CI geprüft.
+
 ### Offen
 
 - Für einen eingeschränkten Schlüssel (`rk_test_…`) fehlt noch die Liste der Rechte, die der Adapter braucht. Bis sie steht, geht auch ein geheimer Schlüssel der Sandbox (`sk_test_…`).
