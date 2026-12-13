@@ -1326,6 +1326,8 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - E-Mail: 81 bestanden, **3 fehlgeschlagen** (SMTP über Mailpit).
     - Cron: 12 bestanden, 3 Testdateien abgebrochen (S3), 23 übersprungen.
     - Typen (alle Pakete und Web) und ESLint fehlerfrei. Die Abrechnung wurde gerendert und angesehen (drei Seiten mit 70 Buchungen in CHF und EUR).
+  - **CI für Teil 2:**
+    - `2a94470`: **Grün** (Lauf 49056466460): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden.
 
 ### 24. Postfach und bezahlte Nachrichten
 - **PRD:** D-1 bis D-4; Abschnitt 2 (unter 18); Abschnitt 9 (Transfer nach Lieferung).
