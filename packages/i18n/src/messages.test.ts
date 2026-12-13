@@ -51,6 +51,13 @@ function text(locale: Locale, key: string): string {
 
 const german = catalog('de-CH');
 
+/**
+ * The catalog checks below parse thousands of texts. They collect what they find and compare it
+ * once, because one `expect` per text made the run several times slower on a busy CI runner.
+ * The time limit grows with the catalogs, so the ICU check states its own.
+ */
+const CATALOG_CHECK_TIMEOUT_MS = 30_000;
+
 describe('message catalogs', () => {
   it('have the same keys in every language', () => {
     for (const locale of locales) {
@@ -59,26 +66,48 @@ describe('message catalogs', () => {
   });
 
   it('contain no empty texts', () => {
+    const empty: string[] = [];
     for (const locale of locales) {
       for (const [key, value] of catalog(locale))
-        expect(value.trim(), `${locale} ${key}`).not.toBe('');
+        if (value.trim() === '') empty.push(`${locale} ${key}`);
     }
+    expect(empty).toEqual([]);
   });
 
-  it('parse as ICU messages with the same arguments in every language', () => {
-    for (const [key, value] of german) {
-      const expected = argumentsOf(value, 'de-CH');
+  it(
+    'parse as ICU messages with the same arguments in every language',
+    () => {
+      const parsed = (locale: Locale) => {
+        const out = new Map<string, string[]>();
+        for (const [key, value] of catalog(locale)) {
+          try {
+            out.set(key, argumentsOf(value, locale));
+          } catch (error) {
+            throw new Error(`${locale} ${key} is no ICU message`, { cause: error });
+          }
+        }
+        return out;
+      };
+      const expected = parsed('de-CH');
+      const differing: string[] = [];
       for (const locale of locales) {
-        expect(argumentsOf(text(locale, key), locale), `${locale} ${key}`).toEqual(expected);
+        const actual = locale === 'de-CH' ? expected : parsed(locale);
+        for (const [key, names] of expected) {
+          const found = actual.get(key) ?? [];
+          if (found.join(',') !== names.join(','))
+            differing.push(
+              `${locale} ${key}: [${found.join(', ')}] instead of [${names.join(', ')}]`,
+            );
+        }
       }
-    }
-  });
+      expect(differing).toEqual([]);
+    },
+    CATALOG_CHECK_TIMEOUT_MS,
+  );
 
   it('use Swiss spelling in German', () => {
-    for (const [key, value] of german) {
-      expect(value, key).not.toMatch(/ß/);
-      expect(value, key).not.toMatch(/[„“]/);
-    }
+    const offenders = [...german].filter(([, value]) => /ß|[„“]/.test(value)).map(([key]) => key);
+    expect(offenders).toEqual([]);
   });
 
   it('format the progress label', () => {

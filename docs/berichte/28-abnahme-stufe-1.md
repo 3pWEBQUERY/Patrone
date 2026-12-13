@@ -21,7 +21,8 @@ Danach kommt **HALT C**: Vor Abschnitt 29 (Railway) wird angehalten.
 | Korrektur | `c3faf3a` | Abschnitte in «Mein Bereich»: Anzeige bei schnellen Klicks, wackeliger WebKit-Test (siehe «Fehler») |
 | CI | `6ce132e` | Ergebnis der CI für `c3faf3a` (grün; Kriterium 5 in WebKit erst in der Wiederholung) |
 | Korrektur | `21072a9` | Mitgliedschaft blieb nach bezahlter Rettung «Zahlung offen» (Kriterium 5, siehe «Fehler») |
-| CI | dieser Commit | Ergebnis der CI für `21072a9` (rot: Zeitgrenze eines i18n-Tests, E2E nicht gelaufen) |
+| CI | `f7e5886` | Ergebnis der CI für `21072a9` (rot: Zeitgrenze eines i18n-Tests, E2E nicht gelaufen) |
+| Korrektur | dieser Commit | i18n-Test für die Kataloge schneller, mit eigener Zeitgrenze (siehe «CI») |
 
 Die Einzelheiten der Teile 1 bis 4 stehen im BAUPLAN unter Abschnitt 28. Dieser Bericht fasst die Abnahme zusammen und beschreibt Teil 5 genauer.
 
@@ -229,4 +230,7 @@ Stufe 1 ist erst abgenommen, wenn alle 16 Kriterien erfüllt sind und das Tor «
 - **Korrektur Kriterium 5 (siehe «Fehler»):** rot (Lauf 49138131338, Commit `21072a9`).
   - Fehlgeschlagen ist nur der i18n-Test «parse as ICU messages with the same arguments in every language». Er brauchte 5724 ms, die Grenze lag bei 5000 ms. Im grünen Lauf davor (49133321786) brauchte er 2015 ms, lokal läuft die ganze Datei in rund 0,3 Sekunden. Der Test parst jede der 3000 Nachrichten je Sprache und rief für jede ein eigenes `expect` auf; auf einem ausgelasteten Runner reichte das nicht mehr.
   - Danach brach Turbo ab. Bis dahin grün: storage 33, email 111, config 60, ui 63, web 386, domain 582, payments 130 und 2 übersprungen, media 7, i18n 10 von 11. API, db, worker, access und cron liefen nicht, die Browser-Tests wurden übersprungen. Die Korrektur von Kriterium 5 ist damit in der CI noch nicht geprüft.
-  - Mit der Korrektur von Kriterium 5 hat der Fehlschlag nichts zu tun; behoben im nächsten Commit.
+  - Mit der Korrektur von Kriterium 5 hat der Fehlschlag nichts zu tun; behoben im nächsten Commit:
+  - **Behoben** in `messages.test.ts`: Jede Nachricht wird einmal geparst (de-CH bisher zweimal). Die Prüfungen sammeln die Funde und vergleichen sie mit einem einzigen `expect`; eine Nachricht, die sich nicht parsen lässt, wird mit Sprache und Schlüssel gemeldet. Der ICU-Test hat eine eigene Zeitgrenze von 30 Sekunden, weil seine Arbeit mit den Katalogen wächst. Die Kataloge sind unverändert.
+  - **Gegenprobe:** Mit einem falschen Argument, einem leeren Text und einer kaputten Nachricht im englischen Katalog sowie einem «ß» im deutschen schlugen die drei Prüfungen fehl und nannten jeweils den Schlüssel. Danach wurden die Kataloge wiederhergestellt.
+  - **Tests:** i18n 11 von 11 in 274 ms; Lint, Typen und Formatierung sauber.
