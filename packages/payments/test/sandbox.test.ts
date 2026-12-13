@@ -19,6 +19,7 @@ describe.skipIf(!enabled)('Stripe sandbox', () => {
   const provider = createStripeProvider({
     secretKey: key,
     webhookSecret: null,
+    connectedWebhookSecret: null,
     livemode: false,
     endpoint: null,
   });

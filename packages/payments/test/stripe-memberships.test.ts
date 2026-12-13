@@ -27,6 +27,7 @@ import {
 const config: StripeConfig = {
   secretKey: `sk_test_${'m2'.repeat(12)}`,
   webhookSecret: `whsec_${'cd34'.repeat(8)}`,
+  connectedWebhookSecret: null,
   livemode: false,
   endpoint: null,
 };

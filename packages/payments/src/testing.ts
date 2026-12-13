@@ -125,6 +125,7 @@ export function createMemoryProvider(
   const signer = createStripeProvider({
     secretKey: 'sk_test_memory',
     webhookSecret: options.webhookSecret ?? TEST_WEBHOOK_SECRET,
+    connectedWebhookSecret: null,
     livemode: options.livemode ?? false,
     endpoint: null,
   });

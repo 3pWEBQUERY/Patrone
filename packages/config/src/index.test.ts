@@ -885,6 +885,7 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
     expect(config.stripe).toEqual({
       secretKey: testKey,
       webhookSecret: signing,
+      connectedWebhookSecret: null,
       livemode: false,
       endpoint: null,
     });
@@ -893,9 +894,65 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
     expect(loadWorkerConfig({ ...workerEnv, STRIPE_SECRET_KEY: restricted }).stripe).toEqual({
       secretKey: restricted,
       webhookSecret: null,
+      connectedWebhookSecret: null,
       livemode: false,
       endpoint: null,
     });
+  });
+
+  it('reads the signing secret of a second destination for connected accounts', () => {
+    const connected = `whsec_${'d4'.repeat(12)}`;
+    const stripe = {
+      ...apiEnv,
+      STRIPE_SECRET_KEY: testKey,
+      STRIPE_WEBHOOK_SECRET: signing,
+      STRIPE_PUBLISHABLE_KEY: publishable,
+    };
+    expect(
+      loadApiConfig({ ...stripe, STRIPE_WEBHOOK_SECRET_CONNECTED: connected }).stripe,
+    ).toMatchObject({ webhookSecret: signing, connectedWebhookSecret: connected });
+    // Empty is the same as unset, as for every optional value.
+    expect(
+      loadApiConfig({ ...stripe, STRIPE_WEBHOOK_SECRET_CONNECTED: '' }).stripe
+        ?.connectedWebhookSecret,
+    ).toBeNull();
+    // The worker reads no events, so it keeps neither secret.
+    expect(
+      loadWorkerConfig({
+        ...workerEnv,
+        STRIPE_SECRET_KEY: testKey,
+        STRIPE_WEBHOOK_SECRET_CONNECTED: connected,
+      }).stripe?.connectedWebhookSecret,
+    ).toBeNull();
+  });
+
+  it('wants the second signing secret only beside the first, distinct and well-formed', () => {
+    const connected = `whsec_${'d4'.repeat(12)}`;
+    const keyed = { ...apiEnv, STRIPE_SECRET_KEY: testKey, STRIPE_PUBLISHABLE_KEY: publishable };
+    expect(
+      issuesOf(() => loadApiConfig({ ...apiEnv, STRIPE_WEBHOOK_SECRET_CONNECTED: connected })),
+    ).toContain('set both or neither');
+    expect(
+      issuesOf(() => loadApiConfig({ ...keyed, STRIPE_WEBHOOK_SECRET_CONNECTED: connected })),
+    ).toContain('STRIPE_WEBHOOK_SECRET_CONNECTED: only together with STRIPE_WEBHOOK_SECRET');
+    expect(
+      issuesOf(() =>
+        loadApiConfig({
+          ...keyed,
+          STRIPE_WEBHOOK_SECRET: signing,
+          STRIPE_WEBHOOK_SECRET_CONNECTED: 'secret',
+        }),
+      ),
+    ).toContain('STRIPE_WEBHOOK_SECRET_CONNECTED: expected a signing secret');
+    expect(
+      issuesOf(() =>
+        loadApiConfig({
+          ...keyed,
+          STRIPE_WEBHOOK_SECRET: signing,
+          STRIPE_WEBHOOK_SECRET_CONNECTED: signing,
+        }),
+      ),
+    ).toContain('STRIPE_WEBHOOK_SECRET_CONNECTED: must differ from STRIPE_WEBHOOK_SECRET');
   });
 
   it('wants the API to have both or neither', () => {

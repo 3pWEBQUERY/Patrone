@@ -467,16 +467,27 @@ export function createStripeProvider(
       if (config.webhookSecret === null) {
         throw new ProviderSignatureError('No signing secret is configured');
       }
-      let event: Stripe.V2.Core.EventNotification;
-      try {
-        event = stripe.parseEventNotification(payload, signature, config.webhookSecret, tolerance);
-      } catch (error) {
-        if (error instanceof Stripe.errors.StripeSignatureVerificationError) {
-          throw new ProviderSignatureError('The signature does not match the payload');
+      // The platform's destination first, then the one for connected
+      // accounts, if there is one: an event is taken once either holds.
+      const secrets =
+        config.connectedWebhookSecret === null
+          ? [config.webhookSecret]
+          : [config.webhookSecret, config.connectedWebhookSecret];
+      let event: Stripe.V2.Core.EventNotification | undefined;
+      for (const secret of secrets) {
+        try {
+          event = stripe.parseEventNotification(payload, signature, secret, tolerance);
+          break;
+        } catch (error) {
+          if (error instanceof Stripe.errors.StripeSignatureVerificationError) continue;
+          // The JSON is read only once the signature holds.
+          if (error instanceof SyntaxError)
+            throw new ProviderSignatureError('The payload is no JSON');
+          throw error;
         }
-        if (error instanceof SyntaxError)
-          throw new ProviderSignatureError('The payload is no JSON');
-        throw error;
+      }
+      if (event === undefined) {
+        throw new ProviderSignatureError('The signature does not match the payload');
       }
       // A singleton such as the balance has a type but no id.
       const related =

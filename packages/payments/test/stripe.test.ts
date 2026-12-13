@@ -24,6 +24,7 @@ const SECRET = `whsec_${'ab12'.repeat(8)}`;
 const config: StripeConfig = {
   secretKey: `sk_test_${'x1'.repeat(12)}`,
   webhookSecret: SECRET,
+  connectedWebhookSecret: null,
   livemode: false,
   endpoint: null,
 };
@@ -865,6 +866,46 @@ describe('events', () => {
       ProviderSignatureError,
     );
     expect(() => provider.parseEvent(payload, 'kaputt')).toThrow(ProviderSignatureError);
+  });
+
+  it('takes events of a second destination for connected accounts with its own secret', () => {
+    const connected = `whsec_${'ef78'.repeat(8)}`;
+    const stranger = `whsec_${'9a9a'.repeat(8)}`;
+    const both = createStripeProvider({ ...config, connectedWebhookSecret: connected });
+    const payout = JSON.stringify({
+      id: 'evt_test_connected_payout',
+      object: 'v2.core.event',
+      type: 'v1.payout.failed',
+      created: '2026-12-13T09:00:00.000Z',
+      livemode: false,
+      context: 'acct_test_2',
+      related_object: { id: 'po_test_2', type: 'payout', url: '/v1/payouts/po_test_2' },
+    });
+    // Signed by either destination: the platform's or the connected accounts'.
+    expect(both.parseEvent(Buffer.from(payout), sign(payout, connected))).toMatchObject({
+      id: 'evt_test_connected_payout',
+      accountId: 'acct_test_2',
+    });
+    expect(both.parseEvent(Buffer.from(accountEvent), sign(accountEvent))).toMatchObject({
+      id: 'evt_test_account',
+    });
+    // A third secret, a changed payload or bad JSON stays refused.
+    expect(() => both.parseEvent(Buffer.from(payout), sign(payout, stranger))).toThrow(
+      /does not match/,
+    );
+    expect(() =>
+      both.parseEvent(
+        Buffer.from(payout.replace('acct_test_2', 'acct_evil')),
+        sign(payout, connected),
+      ),
+    ).toThrow(ProviderSignatureError);
+    expect(() => both.parseEvent(Buffer.from('{kein json'), sign('{kein json', connected))).toThrow(
+      /no JSON/,
+    );
+    // Without the second secret, its events are not taken.
+    expect(() => provider.parseEvent(Buffer.from(payout), sign(payout, connected))).toThrow(
+      ProviderSignatureError,
+    );
   });
 
   it('refuses a signed payload that is no JSON, and every event without a secret', () => {

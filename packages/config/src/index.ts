@@ -154,6 +154,10 @@ export const mediaSchema = z.object({
 export const paymentsSchema = z.object({
   STRIPE_SECRET_KEY: optionalText,
   STRIPE_WEBHOOK_SECRET: optionalText,
+  // A second event destination, for events from connected accounts (their
+  // payouts): Stripe's dashboard sends each scope to its own destination,
+  // each with its own signing secret. Optional, the API only.
+  STRIPE_WEBHOOK_SECRET_CONNECTED: optionalText,
   // Live keys are refused unless this is true, and only in production.
   STRIPE_ALLOW_LIVE: flag.default(false),
   // A local stand-in for Stripe's API, for the browser tests only: refused
@@ -434,6 +438,8 @@ export interface StripeConfig {
   secretKey: string;
   /** Signing secret of the event destination; the API needs it, others do not. */
   webhookSecret: string | null;
+  /** Signing secret of a second destination, for events from connected accounts; the API only. */
+  connectedWebhookSecret: string | null;
   livemode: boolean;
   /** A local stand-in for Stripe's API (browser tests); null for Stripe itself. */
   endpoint: { host: string; port: number; protocol: 'http' | 'https' } | null;
@@ -820,8 +826,9 @@ function stripeConfig(
 ): StripeConfig | null {
   const key = env.STRIPE_SECRET_KEY;
   const secret = env.STRIPE_WEBHOOK_SECRET;
+  const connected = env.STRIPE_WEBHOOK_SECRET_CONNECTED;
   if (key === undefined) {
-    if (needsWebhookSecret && secret !== undefined) {
+    if (needsWebhookSecret && (secret !== undefined || connected !== undefined)) {
       issues.push('STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET: set both or neither');
     }
     return null;
@@ -843,6 +850,16 @@ function stripeConfig(
     } else if (!secret.startsWith('whsec_')) {
       issues.push('STRIPE_WEBHOOK_SECRET: expected a signing secret (whsec_)');
     }
+    if (connected !== undefined) {
+      if (secret === undefined) {
+        issues.push('STRIPE_WEBHOOK_SECRET_CONNECTED: only together with STRIPE_WEBHOOK_SECRET');
+      } else if (!connected.startsWith('whsec_')) {
+        issues.push('STRIPE_WEBHOOK_SECRET_CONNECTED: expected a signing secret (whsec_)');
+      } else if (connected === secret) {
+        // Each destination has its own secret; the same one twice is a copy mistake.
+        issues.push('STRIPE_WEBHOOK_SECRET_CONNECTED: must differ from STRIPE_WEBHOOK_SECRET');
+      }
+    }
   }
   let endpoint: StripeConfig['endpoint'] = null;
   if (env.STRIPE_API_ENDPOINT !== undefined) {
@@ -860,6 +877,7 @@ function stripeConfig(
   return {
     secretKey: key,
     webhookSecret: needsWebhookSecret ? (secret ?? null) : null,
+    connectedWebhookSecret: needsWebhookSecret ? (connected ?? null) : null,
     livemode,
     endpoint,
   };

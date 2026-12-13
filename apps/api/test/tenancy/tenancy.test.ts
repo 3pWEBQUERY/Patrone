@@ -35,6 +35,7 @@ beforeAll(async () => {
       stripe: {
         secretKey: 'sk_test_memory',
         webhookSecret: TEST_WEBHOOK_SECRET,
+        connectedWebhookSecret: null,
         livemode: false,
         endpoint: null,
       },
