@@ -158,3 +158,9 @@ Weitere Prüfungen: `tsc` für api, worker, config und media ohne Fehler; ESLint
 - «Lint, types, tests» schlug im Paket `domain` fehl, Ende-zu-Ende wurde darum übersprungen. 2 von 582 Tests liefen in die Zeitgrenze von 5 s: in `src/payments/control.test.ts` die Eigenschaftstests «equals a plain sum over the bookings of every currency» (5495 ms) und «converts the same francs whether summed per line or per day» (5243 ms). Beide stammen aus Abschnitt 27; Teil 2 hat das Paket `domain` nicht verändert.
 - Ursache: In der CI testet turbo alle Pakete gleichzeitig auf einem gemeinsamen Rechner. Die Tests von `domain` laufen dort 15- bis 35-mal langsamer als lokal (Vergleich derselben Tests lokal mit Abdeckung und in der CI). Die beiden Tests sind mit rund 200 ms lokal die teuersten des Pakets, weil jeder 100 zufällige Buchungsverläufe mit den echten Buchungsregeln aufbaut. Schon im grünen Lauf für `d0e8b3a` brauchten sie 2362 und 2264 ms, also knapp die Hälfte der Grenze.
 - Behoben: `packages/domain/vitest.config.ts` setzt die Zeitgrenze auf 30 s, wie es die übrigen Pakete schon tun (`access`, `db`, `payments`, `storage`, `worker`, `cron` 30 s; `api`, `email` 15 s). Die Zahl der Fälle und die Prüfungen bleiben gleich. Lokal 582 von 582 grün, Abdeckung über der Schwelle.
+
+**CI für `a0ee971`** (Lauf 49173320196, mit `7f1d079`): **grün.**
+
+- «Lint, types, tests» in 8 Minuten. Domain 582 von 582 grün (mit der Zeitgrenze von 30 s), API 1007 von 1007 (44 Dateien, mit S3 und der Rolle `aera_test_app`), Worker 289 von 289, Datenbank 591 von 591, Cron 44 von 44, Web 387 von 387, Zahlungen 130 grün und 2 übersprungen (die Sandbox-Tests ohne Stripe-Schlüssel). Die Abdeckungsschwellen sind eingehalten.
+- Ende-zu-Ende: Chromium 220 grün; Firefox 210 grün, 10 übersprungen; WebKit 210 grün, 10 übersprungen. Kein Test wackelig.
+- Damit ist Teil 2 in der CI geprüft.
