@@ -2240,6 +2240,10 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Nur der i18n-Test «parse as ICU messages with the same arguments in every language» schlug fehl: Zeitgrenze überschritten (5724 ms bei 5000 ms; im Lauf davor 2015 ms, lokal unter einer Sekunde). Er parst 3000 Nachrichten je Sprache mit je einem `expect`.
   - Turbo brach danach ab: API, db, worker, access und cron liefen nicht, die Browser-Tests wurden übersprungen. Die Korrektur von Kriterium 5 ist in der CI noch nicht geprüft.
 - **Korrektur: i18n-Test der Kataloge (13.12.2026):** Jede Nachricht wird einmal geparst, die Funde werden gesammelt und mit einem `expect` verglichen, Parse-Fehler nennen Sprache und Schlüssel. Eigene Zeitgrenze von 30 Sekunden für den ICU-Test. Gegenprobe mit falschem Argument, leerem Text, kaputter Nachricht und «ß»: alle drei Prüfungen rot mit Schlüssel. i18n 11 von 11; Lint, Typen, Formatierung sauber.
+- **CI für die Korrektur von Kriterium 5 und den i18n-Test: grün (Lauf 49139097289, Commit `21514f8`):**
+  - Unit-Tests: API 998, db 576, domain 582, worker 277, web 386, access 90, payments 130 und 2 übersprungen, email 111, cron 44, ui 63, config 60, storage 33, i18n 11 (ICU-Test 881 ms), media 7.
+  - Chromium 218 bestanden; Firefox 208 und WebKit 208 bestanden, je 10 übersprungen. Kein Test wackelig; Kriterium 5 in allen drei Browsern bei beiden Breiten im ersten Versuch grün.
+  - Vorschau: alle sechs Dienste auf `21514f8` ausgeliefert.
 
 - **Stand:** fertig; Stufe 1 nicht abgenommen (siehe Schlussbericht). Weiter erst nach HALT C.
 

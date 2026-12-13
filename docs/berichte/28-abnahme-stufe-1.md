@@ -22,7 +22,8 @@ Danach kommt **HALT C**: Vor Abschnitt 29 (Railway) wird angehalten.
 | CI | `6ce132e` | Ergebnis der CI für `c3faf3a` (grün; Kriterium 5 in WebKit erst in der Wiederholung) |
 | Korrektur | `21072a9` | Mitgliedschaft blieb nach bezahlter Rettung «Zahlung offen» (Kriterium 5, siehe «Fehler») |
 | CI | `f7e5886` | Ergebnis der CI für `21072a9` (rot: Zeitgrenze eines i18n-Tests, E2E nicht gelaufen) |
-| Korrektur | dieser Commit | i18n-Test für die Kataloge schneller, mit eigener Zeitgrenze (siehe «CI») |
+| Korrektur | `21514f8` | i18n-Test für die Kataloge schneller, mit eigener Zeitgrenze (siehe «CI») |
+| CI | dieser Commit | Ergebnis der CI für `21514f8` (grün, kein Test wackelig); Vorschau auf `21514f8` |
 
 Die Einzelheiten der Teile 1 bis 4 stehen im BAUPLAN unter Abschnitt 28. Dieser Bericht fasst die Abnahme zusammen und beschreibt Teil 5 genauer.
 
@@ -32,6 +33,7 @@ Die Einzelheiten der Teile 1 bis 4 stehen im BAUPLAN unter Abschnitt 28. Dieser 
 - **Qualität:** API p95 75,6 ms mit 10'000 Mitgliedern (Ziel 300 ms). Zugriff nach Kauf höchstens 2,2 s (Ziel 5 s). Abdeckung aller Pakete mit Zahlungs- und Zugriffslogik über 90 %. LCP der Creator-Seite im Median 2,42 s (Ziel 2,5 s), aber **3 von 8 simulierten Läufen darüber**. Echtes Safari, Screenreader und die Verfügbarkeit von 99,9 % sind nicht geprüft.
 - **Überwachung:** Alarme bei Webhook-Rückstau und steigender Zahlungsfehlerquote sind gebaut, mit E-Mail an einstellbare Empfänger. Die Fehlererfassung bei einem Dienst wie Sentry ist nicht gebaut (F-21).
 - **Wiederherstellung:** Die erste Probe-Wiederherstellung **schlug fehl**. Eine Sicherung mit mindestens einer Nachricht im Postfach liess sich mit `pg_restore` nicht wiederherstellen. Behoben mit der Migration `20261213180000_wiederherstellung`; seither gelingt die Probe gegen die Entwicklungs- und die Lastdatenbank. Ein neuer Datenbanktest verhindert, dass der Fehler wiederkommt.
+- **Nach dem Schlussbericht gefunden:** zwei Fehler im Produkt, beide behoben und in der CI grün. «Mein Bereich» zeigte bei zwei schnellen Klicks kurz einen ausgeblendeten Abschnitt wieder. Eine Mitgliedschaft blieb nach bezahlter Rettung «Zahlung offen», wenn zwei Aufträge zur selben Mitgliedschaft gleichzeitig liefen (Kriterium 5). Einzelheiten unter «Fehler».
 
 ## Abnahmekriterien (PRD Abschnitt 13)
 
@@ -43,8 +45,8 @@ Für alle Kriterien mit Zahlung gilt: Die Tests laufen gegen den lokalen Stripe-
 | 2 | Mitgliedschaft mit Karte und TWINT; Zugriff innert 5 s | belegt gegen den Ersatz; Testmodus offen | `e2e/mitgliedschaften.spec.ts:80` und `:190`, `e2e/kauf.spec.ts:78` und `:178`, je mit Abbruch über 5 s. Höchster Wert 2221 ms (CI-Lauf 49115584251, Firefox 390 px, Beitritt mit TWINT). |
 | 3 | Zweites TWINT-Abo nutzt die bestehende Ermächtigung | belegt gegen den Ersatz; Testmodus offen | `e2e/mitgliedschaften.spec.ts:190`, `apps/api/test/memberships.test.ts:430`, `packages/payments/test/testing-memberships.test.ts:91` |
 | 4 | Beitrag mit Einzelpreis gesperrt; Datei nur mit gültigem signiertem Link | belegt (in der CI mit S3) | `apps/api/test/media.test.ts:615`, `apps/api/test/posts.test.ts:1725`, `packages/storage/test/storage.test.ts:150`. Lokal ohne S3 bricht `media.test.ts` ab. |
-| 5 | Zahlungsrettung; Abo läuft ohne Unterbruch weiter | belegt gegen den Ersatz; Testmodus offen | `e2e/zahlungsrettung.spec.ts:113`, `apps/worker/test/memberships.test.ts:1178`, `apps/api/test/recoveries.test.ts:387`. Die Wiederholversuche macht Stripe; gegen Stripe ist das nicht geprüft. |
-| 6 | Pause für einen Monat, danach automatisch aktiv | belegt gegen den Ersatz; Testmodus offen | `e2e/mitgliedschaften.spec.ts:284`, `packages/payments/test/testing-memberships.test.ts:114`, `apps/worker/test/memberships.test.ts:931` |
+| 5 | Zahlungsrettung; Abo läuft ohne Unterbruch weiter | belegt gegen den Ersatz; Testmodus offen | `e2e/zahlungsrettung.spec.ts:113`, `apps/worker/test/memberships.test.ts:1208`, `apps/api/test/recoveries.test.ts:387`. Die Wiederholversuche macht Stripe; gegen Stripe ist das nicht geprüft. |
+| 6 | Pause für einen Monat, danach automatisch aktiv | belegt gegen den Ersatz; Testmodus offen | `e2e/mitgliedschaften.spec.ts:284`, `packages/payments/test/testing-memberships.test.ts:114`, `apps/worker/test/memberships.test.ts:961` |
 | 7 | Bezahlte Nachricht ohne Antwort wird vollständig erstattet | belegt gegen den Ersatz; Testmodus offen | `e2e/postfach.spec.ts:88`, `apps/worker/test/inbox.test.ts:320` |
 | 8 | Brutto, Gebühren, Netto je Zahlung; Kontobuch je Zahlung null | Anzeige belegt gegen den Ersatz (die Zahlungsgebühr kommt im Test von ihm); die Regel «je Zahlung null» gilt in der Datenbank | `e2e/einnahmen.spec.ts:101`; die Datenbank weist eine unausgeglichene Buchung beim Commit ab (`packages/db/test/rules.test.ts:120`); Eigenschaftstests `packages/db/test/ledger.test.ts:167` und `packages/domain/src/payments/postings.test.ts:187`. |
 | 9 | Erstattung entzieht Zugriff und bucht den Creator-Anteil zurück | belegt gegen den Ersatz; Testmodus offen | `e2e/erstattungen.spec.ts:102`, `apps/worker/test/reversals.test.ts:487`, `apps/api/test/refunds.test.ts:786` |
@@ -234,3 +236,8 @@ Stufe 1 ist erst abgenommen, wenn alle 16 Kriterien erfüllt sind und das Tor «
   - **Behoben** in `messages.test.ts`: Jede Nachricht wird einmal geparst (de-CH bisher zweimal). Die Prüfungen sammeln die Funde und vergleichen sie mit einem einzigen `expect`; eine Nachricht, die sich nicht parsen lässt, wird mit Sprache und Schlüssel gemeldet. Der ICU-Test hat eine eigene Zeitgrenze von 30 Sekunden, weil seine Arbeit mit den Katalogen wächst. Die Kataloge sind unverändert.
   - **Gegenprobe:** Mit einem falschen Argument, einem leeren Text und einer kaputten Nachricht im englischen Katalog sowie einem «ß» im deutschen schlugen die drei Prüfungen fehl und nannten jeweils den Schlüssel. Danach wurden die Kataloge wiederhergestellt.
   - **Tests:** i18n 11 von 11 in 274 ms; Lint, Typen und Formatierung sauber.
+- **Korrektur Kriterium 5 und i18n-Test:** grün (Lauf 49139097289, Commit `21514f8`).
+  - Unit-Tests aller Pakete grün: API 998, db 576, domain 582, worker 277 (darin die drei neuen Tests), web 386, access 90, payments 130 und 2 übersprungen, email 111, cron 44, ui 63, config 60, storage 33, i18n 11, media 7. Der ICU-Test der Kataloge brauchte 881 ms.
+  - Chromium 218 bestanden; Firefox 208 bestanden und 10 übersprungen; WebKit 208 bestanden und 10 übersprungen. Kein Test wackelig, keine Wiederholung.
+  - Kriterium 5 (`zahlungsrettung.spec.ts:113`) in allen drei Browsern bei 390 und 1440 px im ersten Versuch grün.
+  - Die Vorschau hat `21514f8` auf allen sechs Diensten ausgeliefert, auch den Worker mit der Korrektur.
