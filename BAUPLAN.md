@@ -1299,7 +1299,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Typen in allen Paketen fehlerfrei.
   - **CI für Teil 1:**
     - `420746c`: **rot**. Die Architekturprüfung «Eigenes SQL nur, wo es geprüft ist» fand 18 Abfragen in `packages/db/src/income.ts` ohne Freigabe; 778 von 779 Tests bestanden, E2E übersprungen.
-    - `3a62e5c`: Freigabe mit Begründung in `architecture.test.ts` ergänzt. Ergebnis: steht nach dem Lauf in einem eigenen Commit.
+    - `3a62e5c`: Freigabe mit Begründung in `architecture.test.ts` ergänzt. **Grün** (Lauf 49054015014): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden.
   - **Teil 2 gebaut (13.12.2026):**
     - Anbieter: `retrieveBalance` liest den Stand des Stripe-Kontos des Creators, verfügbar und ausstehend, je Währung. Im Stripe-Anbieter über `balance.retrieve` für das verbundene Konto, im Ersatz aus Transfers, Transfer-Rückbuchungen und Auszahlungen.
     - Worker, Warteschlange `income`, mit zwei stündlichen Zeitplänen:
