@@ -1792,6 +1792,23 @@ export function createBilling(outbox: Outbox) {
       return price === undefined ? undefined : { amount: price.amount, currency: price.currency };
     },
     hasCustomer: (customerId: string) => customers.has(customerId),
+    /** An invoice's payment that went through, by its intent or charge (section 22). */
+    paidCharge: (
+      of: { readonly intent: string } | { readonly charge: string },
+    ): { intent: string; charge: string; amount: number; currency: string } | null => {
+      for (const intent of intents.values()) {
+        const charge = intent.charge;
+        if (intent.status !== 'succeeded' || charge === null) continue;
+        if ('intent' in of ? intent.id !== of.intent : charge.id !== of.charge) continue;
+        return {
+          intent: intent.id,
+          charge: charge.id,
+          amount: intent.amount,
+          currency: intent.currency,
+        };
+      }
+      return null;
+    },
   };
 }
 

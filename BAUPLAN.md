@@ -40,7 +40,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 20 | Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung | **2, 3, 6** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 20a | Seite auslaufen lassen: offline nehmen mit laufenden Mitgliedschaften (F-13) | – | fertig |
 | 21 | Zahlungsrettung | **5** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
-| 22 | Erstattungen und Rückbuchungen | **9** | in Arbeit |
+| 22 | Erstattungen und Rückbuchungen | **9** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 23 | Einnahmen, Auswertungen, Export | **8, 14** | offen |
 | 24 | Postfach und bezahlte Nachrichten | **7** | offen |
 | 25 | Stream-Alerts | – | offen |
@@ -1165,7 +1165,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Mitgliedschaft voll erstattet: Sie endet.
       - Rückbuchung verloren und gewonnen.
     - Fotos bei 390 und 1440 px, axe, Bericht.
-- **Stand:** in Arbeit. Teil 1 gebaut und lokal geprüft (domain 436, config 45, db 424, Worker-Zahlungen 29 Tests bestanden). Abweichungen vom Plan oben, im Bericht begründet:
+- **Stand:** fertig (13.12.2026), gegen den Stripe-Ersatz; die Prüfung im Stripe-Testmodus fehlt (F-26). Bericht: `docs/berichte/22-erstattungen.md`. Teil 1 gebaut und lokal geprüft (domain 436, config 45, db 424, Worker-Zahlungen 29 Tests bestanden). Abweichungen vom Plan oben, im Bericht begründet:
   - Ein Transfer wird nicht storniert, sondern bekommt vor dem ersten Versuch seinen festen Betrag (`send_amount`); nehmen offene Schulden alles, ist er `settled`.
   - Einbehalten und Verrechnen stehen in einer eigenen Tabelle `transfer_offsets`; eine Rückholung ist `open`, `settled` oder `lifted`. Eine Rückbuchung hat höchstens zwei Rückholungen (Anteil, Gebühr).
   - Ein gewonnener Streitfall schaltet einen Kauf mit einer neuen Berechtigung wieder frei; je Bestellung gilt höchstens eine, und eine zweite nur nach einem gewonnenen Streitfall.
@@ -1190,6 +1190,12 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Die Navigation hat jetzt sechs Bereiche; auf dem Handy gibt die Leiste unten jedem eine Spalte, lange Wörter brechen mit Trennstrich.
     - Fan-Bereich: Bibliothek › Käufe und Mitgliedschaften › Belege zeigen «Erstattet» oder «Teilweise erstattet», darunter jede Erstattung mit Betrag und Datum und «Gutschrift herunterladen» mit der Nummer (oder «Die Gutschrift wird gerade erstellt»).
     - Tests: Web-Unit-Tests 290 bestanden, davon neu 13 (Betrag lesen, Vorbelegung, Sperrgrund, Stand, Reihenfolge, Folgen für den Zugang, Pfade); i18n 11. Fotos bei 390 und 1440 px und axe folgen in Teil 5 mit den Ende-zu-Ende-Tests.
+    - CI für `24fa96f` (mit Teil 4): grün (Lauf 49047731059), alle vier Jobs.
+  - Teil 5 gebaut und lokal geprüft (13.12.2026):
+    - Stripe-Ersatz für Erstattungen (sofort, angehalten, fehlgeschlagen, aus dem Dashboard) und Rückbuchungen (Entnahme mit Gebühr CHF 15, gewonnen, verloren), mit Stripes Ereignissen (`apps/api/test/e2e-stripe-reversals.ts`).
+    - Browser-Tests `erstattungen.spec.ts` bei 390 und 1440 px, mit axe: Kriterium 9 (Kauf voll erstattet, Zugang weg, Anteil zurück, Kontobuch null), Teilerstattung mit Erstattung unterwegs, fehlgeschlagen und aus dem Dashboard, Mitgliedschaft voll erstattet, Rückbuchung verloren und gewonnen. 8 von 8 bestanden.
+    - Beim Durchsehen der Fotos gefunden und behoben: Ein geplanter Transfer zeigte im Admin-Bereich den vollen Anteil, obwohl ein Teil schon einbehalten war. Die Zahlung nennt jetzt je Transfer, was Schulden einbehalten (`withheld`), und die Ansicht zeigt den Betrag, der noch gesendet wird. Tests in db, API und im Browser.
+    - Tests: db 471 (Abdeckung 98,3 % Zeilen, 94,4 % Zweige), API 738 bestanden und 2 lokal rot ohne S3, payments 119, Worker-Erstattungen und -Zahlungen 66, web 290, domain 471. Fotos: 16 Bilder in `docs/berichte/bilder/22-erstattungen/`.
 
 
 ### 23. Einnahmen, Auswertungen, Export

@@ -1662,6 +1662,30 @@ describe('what the admin and the fan read', () => {
     expect(disputed?.refundable).toEqual(money(0, 'CHF'));
   });
 
+  it('shows what a planned transfer keeps back for debts, before and after it is fixed', async () => {
+    const s = await shop();
+    const { paymentId } = await buyPost(s);
+    const transfer = await transferOf(s, paymentId, false);
+    expect((await paymentRecordOf(s.tenant, paymentId))?.transfers).toEqual([
+      expect.objectContaining({ id: transfer.id, amount: 450n, sendAmount: null, withheld: 0n }),
+    ]);
+
+    // A part refunded before the transfer leaves: its share is kept from it at once.
+    await refunded(s, paymentId, 200);
+    expect((await paymentRecordOf(s.tenant, paymentId))?.transfers[0]).toMatchObject({
+      sendAmount: null,
+      status: 'scheduled',
+      withheld: 180n,
+    });
+
+    // Once the amount to send is fixed, what is kept is what was not sent.
+    await fixTransferAmount(s.tenant, transfer.id);
+    expect((await paymentRecordOf(s.tenant, paymentId))?.transfers[0]).toMatchObject({
+      sendAmount: 270n,
+      withheld: 180n,
+    });
+  });
+
   it('shows a membership payment, and nothing for what is no payment of this creator', async () => {
     const s = await shop();
     const tier = await s.tenant.tier.create({

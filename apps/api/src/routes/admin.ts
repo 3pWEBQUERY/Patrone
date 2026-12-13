@@ -13,11 +13,11 @@ import {
   type DisputeRow,
   type LockRef,
   type PaymentRecord,
+  type PaymentTransfer,
   type QueueItem,
   type RefundRow,
   type ShareRecoveryRow,
   type TargetState,
-  type TransferRow,
 } from '@aera/db';
 import {
   decisionProblem,
@@ -280,6 +280,8 @@ const transferView = z.object({
   amount: minor,
   /** What is sent once the creator's debts kept their part; null until fixed. */
   sendAmount: minor.nullable(),
+  /** What the creator's debts keep of it, as it stands (fixed once sendAmount is). */
+  withheld: z.number().int().nonnegative(),
   status: z.enum(['scheduled', 'sent', 'failed', 'settled']),
   dueAt: z.date(),
   sentAt: z.date().nullable(),
@@ -425,12 +427,13 @@ function partsOrNull(row: {
   };
 }
 
-function toTransferView(row: TransferRow): z.infer<typeof transferView> {
+function toTransferView(row: PaymentTransfer): z.infer<typeof transferView> {
   return {
     id: row.id,
     kind: row.kind,
     amount: Number(row.amount),
     sendAmount: row.sendAmount === null ? null : Number(row.sendAmount),
+    withheld: Number(row.withheld),
     status: row.status,
     dueAt: row.dueAt,
     sentAt: row.sentAt,

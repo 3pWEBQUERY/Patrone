@@ -178,7 +178,13 @@ interface PaymentView {
   parts: { tax: number; platformFee: number; paymentFee: number; creatorShare: number };
   refundable: number;
   disputeHeld: boolean;
-  transfers: { kind: string; amount: number; status: string }[];
+  transfers: {
+    kind: string;
+    amount: number;
+    sendAmount: number | null;
+    withheld: number;
+    status: string;
+  }[];
   refunds: {
     id: string;
     amount: number;
@@ -253,7 +259,9 @@ describe('finding a payment', () => {
       parts: { tax: 0, platformFee: 20, paymentFee: 30, creatorShare: 450 },
       refundable: 500,
       disputeHeld: false,
-      transfers: [{ kind: 'share', amount: 450, status: 'scheduled' }],
+      transfers: [
+        { kind: 'share', amount: 450, sendAmount: null, withheld: 0, status: 'scheduled' },
+      ],
       refunds: [],
       disputes: [],
       recoveries: [],
@@ -292,6 +300,12 @@ describe('finding a payment', () => {
   it('finds it by the number of a credit note, and names a deleted payer as deleted', async () => {
     const s = await sale();
     const admin = await staff('admin');
+    await scheduleTransfer(db, {
+      creatorId: s.creatorId,
+      paymentId: s.paymentId,
+      sourceChargeId: null,
+      dueAt: clock,
+    });
     const asked = await ok<RefundAnswer>(admin.who, 'POST', refundUrl(s), {
       amount: 200,
       reason: 'Teil der Datei fehlte',
@@ -330,7 +344,17 @@ describe('finding a payment', () => {
     expect(view.recoveries).toEqual([
       expect.objectContaining({ refundId: asked.refund.id, kind: 'share' }),
     ]);
+    // The transfer has not left: the refunded share is kept from it, and the view says so.
+    expect(view.transfers).toEqual([
+      expect.objectContaining({
+        amount: 450,
+        sendAmount: null,
+        withheld: 180,
+        status: 'scheduled',
+      }),
+    ]);
   });
+
   it('names a product, a guest’s tip and a refund made in the provider’s dashboard', async () => {
     const s = await sale();
     const admin = await staff('admin');

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createBilling, type Method } from './e2e-stripe-billing.js';
+import { createReversals, type PaidCharge } from './e2e-stripe-reversals.js';
 import {
   createOutbox,
   emptyList,
@@ -39,6 +40,8 @@ import {
  * A checkout in subscription mode is paid here and starts its subscription
  * there. A checkout in setup mode (section 21) saves a payment method there
  * for its customer; its setup intent tells which.
+ *
+ * Refunds and disputes (section 22) live in e2e-stripe-reversals.ts.
  *
  * Anything else gets Stripe's error shape and a 404, so a test notices a call
  * it does not cover. The adapter itself is tested against recorded requests in
@@ -131,6 +134,26 @@ const sessions = new Map<string, Session>();
 const replies = new Map<string, Reply>();
 const outbox = createOutbox({ url: webhookUrl, secret: webhookSecret });
 const billing = createBilling(outbox);
+
+/** A payment the stand-in took, by its intent or charge: a checkout's or an invoice's. */
+function paidCharge(
+  of: { readonly intent: string } | { readonly charge: string },
+): PaidCharge | null {
+  for (const session of sessions.values()) {
+    const payment = session.payment;
+    if (payment === null || !session.paid) continue;
+    if ('intent' in of ? payment.intent !== of.intent : payment.charge !== of.charge) continue;
+    return {
+      intent: payment.intent,
+      charge: payment.charge,
+      amount: session.amount,
+      currency: session.currency,
+    };
+  }
+  return billing.paidCharge(of);
+}
+
+const reversals = createReversals(outbox, paidCharge);
 
 /** A v2 account as Stripe returns it with the recipient configuration and requirements. */
 function v2Account(account: Account): Record<string, unknown> {
@@ -544,6 +567,8 @@ function answer(call: Call): Reply {
   const expiring = /^\/v1\/checkout\/sessions\/([^/]+)\/expire$/.exec(call.path);
   const billed = billing.answer(call);
   if (billed !== null) return billed;
+  const reversed = reversals.answer(call);
+  if (reversed !== null) return reversed;
   if (call.method === 'POST' && call.path === '/v1/checkout/sessions') return createSession(call);
   if (call.method === 'POST' && expiring !== null) return expireSession(expiring[1] ?? '');
   if (call.method === 'GET' && session !== null) return retrieveSession(call, session[1] ?? '');
@@ -855,9 +880,11 @@ const server = createServer((request, response) => {
     ? testCheckout(request, response, url)
     : url.pathname.startsWith('/e2e/billing/')
       ? billing.testRoute(request, response, url)
-      : isApi
-        ? api(request, response, url)
-        : pages(request, response, url);
+      : url.pathname.startsWith('/e2e/reversals/')
+        ? reversals.testRoute(request, response, url)
+        : isApi
+          ? api(request, response, url)
+          : pages(request, response, url);
   work.catch((error: unknown) => {
     process.stderr.write(`stripe stand-in: ${String(error)}\n`);
     if (!response.headersSent) response.writeHead(500, { 'content-type': 'application/json' });

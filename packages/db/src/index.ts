@@ -247,6 +247,7 @@ export {
   type PaymentNotice,
   type PaymentOwner,
   type PaymentRecord,
+  type PaymentTransfer,
   type PendingReversal,
   type RefundReport,
   type RefundOrigin,

@@ -427,17 +427,17 @@ function Transfers({ payment }: { payment: PaymentRecord }) {
           {transfers.map((transfer) => (
             <li key={transfer.id}>
               <b>
-                {amount(transfer.sendAmount ?? transfer.amount)}
+                {amount(transfer.amount - transfer.withheld)}
                 <Badge tone={TRANSFER_TONES[transfer.status]}>
                   {t(`transferStatus.${transfer.status}`)}
                 </Badge>
               </b>
               <small>{t(`transferKind.${transfer.kind}`)}</small>
-              {transfer.sendAmount !== null && transfer.sendAmount !== transfer.amount && (
+              {transfer.withheld > 0 && (
                 <small>
                   {t('offset', {
                     amount: amount(transfer.amount),
-                    kept: amount(transfer.amount - transfer.sendAmount),
+                    kept: amount(transfer.withheld),
                   })}
                 </small>
               )}

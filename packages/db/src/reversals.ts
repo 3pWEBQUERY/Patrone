@@ -506,10 +506,19 @@ export interface PaymentRecord {
   readonly refundable: Money;
   /** The provider holds the money of an open dispute; no refund until it closes. */
   readonly disputeHeld: boolean;
-  readonly transfers: readonly TransferRow[];
+  readonly transfers: readonly PaymentTransfer[];
   readonly refunds: readonly RefundRow[];
   readonly disputes: readonly DisputeRow[];
   readonly recoveries: readonly ShareRecoveryRow[];
+}
+
+/** A transfer of the payment with what the creator's debts keep of it. */
+export interface PaymentTransfer extends TransferRow {
+  /**
+   * Kept back for the creator's debts: fixed once the amount to send is
+   * fixed, until then the offsets that stand now (a lifted debt frees its part).
+   */
+  readonly withheld: bigint;
 }
 
 /** The payment with its transfers, refunds, disputes and recoveries; null for no payment of this creator. */
@@ -540,7 +549,17 @@ export async function paymentRecordOf(
   const [refundable, held, transfers, refunds, disputes, recoveries] = await Promise.all([
     refundableOf(tenant, paymentId),
     tenant.dispute.count({ where: { paymentId, withdrawalId: { not: null }, outcome: null } }),
-    transfersOfPayment(tenant, paymentId),
+    transfersOfPayment(tenant, paymentId).then((rows) =>
+      Promise.all(
+        rows.map(async (row) => ({
+          ...row,
+          withheld:
+            row.sendAmount === null
+              ? await withheldBy(tenant, { transferId: row.id })
+              : row.amount - row.sendAmount,
+        })),
+      ),
+    ),
     refundsOf(tenant, paymentId),
     disputesOf(tenant, paymentId),
     recoveriesOf(tenant, paymentId),

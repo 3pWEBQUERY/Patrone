@@ -238,6 +238,8 @@ export interface TransferView {
   readonly amount: number;
   /** What is sent once the creator's debts kept their part; null until fixed. */
   readonly sendAmount: number | null;
+  /** What the creator's debts keep of it, as it stands (fixed once sendAmount is). */
+  readonly withheld: number;
   readonly status: 'scheduled' | 'sent' | 'failed' | 'settled';
   readonly dueAt: string;
   readonly sentAt: string | null;
