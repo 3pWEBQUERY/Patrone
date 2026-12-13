@@ -269,4 +269,5 @@ Von der Vorlage:
 - Lauf 49054015014 auf `3a62e5c` (Teil 1): **erfolgreich**. Davor `420746c`: **rot** (Architekturprüfung, eigenes SQL ohne Freigabe).
 - Lauf 49056466460 auf `2a94470` (Teil 2): **erfolgreich**.
 - Lauf 49058484791 auf `df8ddb7` (Teil 3): **erfolgreich**.
-- Teil 4 (`1fd6486`) und Teil 5: siehe BAUPLAN; das Ergebnis wird dort nachgetragen.
+- Lauf 49060814000 auf `1fd6486` (Teil 4): **erfolgreich**, alle vier Jobs («Lint, types, tests» und die Browser-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px).
+- Teil 5 (`099d536`): siehe BAUPLAN; das Ergebnis wird dort nachgetragen.

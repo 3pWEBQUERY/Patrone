@@ -1399,6 +1399,8 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - E2E Chromium 390: `studio` und `veroeffentlichen` bestanden. In `mein-bereich` **2 fehlgeschlagen** (Bilder und Datei hochladen), weil lokal kein S3-Speicher läuft.
     - Typen und ESLint (Web und API) fehlerfrei.
     - Die Ansichten mit echten Zahlungen (Fotos 390 und 1440 px, axe) prüft Teil 5.
+  - **CI für Teil 4:**
+    - `1fd6486`: **Grün** (Lauf 49060814000): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden.
   - **Teil 5 gebaut (13.12.2026):**
     - Browser-Test `apps/web/e2e/einnahmen.spec.ts` (390 und 1440 px) gegen den Stripe-Ersatz: zwei Käufe, eine Mitgliedschaft, eine Teilerstattung aus dem Stripe-Dashboard.
       - Kriterium 8: Jede Buchung im Kontobuch ergibt null. Jede Zelle der Tabelle «Zahlungen» und der Dialog stimmen mit der Buchung überein. Start, Netto im Monat, Saldo und Auswertungen stimmen mit dem Kontobuch.
