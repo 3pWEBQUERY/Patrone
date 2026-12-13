@@ -1050,7 +1050,8 @@
       "recoveryDue": "{days, plural, one {# day} other {# days}} left",
       "recoverySub": "{tier}, {amount}. After that the membership ends.",
       "viewMember": "View member",
-      "memberLoadFailed": "The member could not be loaded."
+      "memberLoadFailed": "The member could not be loaded.",
+      "allIncome": "All income"
     },
     "content": {
       "write": "Write a post",
@@ -1182,11 +1183,93 @@
         "canceled": "Canceled"
       },
       "loadFailed": "Payouts could not be loaded.",
-      "providerFailed": "Stripe is not answering right now. Try again in a moment."
+      "providerFailed": "Stripe is not answering right now. Try again in a moment.",
+      "export": "Export payments",
+      "kinds": {
+        "all": "All",
+        "membership": "Membership",
+        "post": "Single purchase",
+        "product": "Product",
+        "tip": "Tip"
+      },
+      "filterLabel": "Filter payments",
+      "columns": {
+        "date": "Date",
+        "fan": "Fan",
+        "kind": "Type",
+        "gross": "Gross",
+        "tax": "Tax",
+        "paymentFee": "Payment fee",
+        "platformFee": "Platform fee",
+        "net": "Net"
+      },
+      "failedShort": ", failed",
+      "paidOn": "paid on {date}",
+      "badges": {
+        "failed": "Failed",
+        "lost": "Failed",
+        "recovered": "Recovered",
+        "refunded": "Refunded",
+        "partlyRefunded": "Partly refunded",
+        "dispute": "Dispute"
+      },
+      "more": "The latest {shown} of {count} payments. The export contains all of them.",
+      "paymentsLoadFailed": "The payments could not be loaded.",
+      "converted": "Amounts in other currencies are converted to {currency} at the ECB rate of the booking day.",
+      "missing": "Without amounts in {currencies}: there is no rate for these currencies yet.",
+      "balanceAlso": "plus {amounts}",
+      "balanceUnreachable": "Stripe is not responding right now. Only your share held at Aera is shown.",
+      "balanceFailed": "The balance could not be loaded.",
+      "dialog": {
+        "failed": "The payment failed, we will try again.",
+        "lost": "The payment failed, the membership has ended.",
+        "recovered": "Failed on the first attempt, paid on the second.",
+        "gross": "Gross",
+        "tax": "Tax",
+        "paymentFee": "Payment fee",
+        "platformFee": "Platform fee",
+        "net": "Net for you",
+        "bookedOn": "Booked on",
+        "paidOn": "Paid on",
+        "document": "Document number",
+        "method": "Payment method",
+        "message": "Message",
+        "refunded": "{state, select, full {Fully refunded.} other {Partly refunded.}}",
+        "dispute": "{state, select, open {The dispute is open.} won {The dispute was decided in your favour.} lost {The dispute was lost.} other {The dispute is closed.}}"
+      },
+      "statements": "Statements",
+      "statementsSub": "Every month a statement with all bookings as PDF.",
+      "statementsNone": "No statement yet",
+      "statementsNoneText": "On the 1st of each month, the previous month's statement appears here once there were bookings.",
+      "statementReady": "Ready since {date}",
+      "pdf": "Download PDF",
+      "statementSecondFactor": "Statements need a second factor. Set up a passkey or an authenticator app."
     },
     "insights": {
       "none": "No figures yet",
-      "noneText": "Recurring revenue, cancellations and origin fill up as soon as your page has income."
+      "noneText": "Recurring revenue, cancellations and origin fill up as soon as your page has income.",
+      "mrr": "Monthly recurring revenue",
+      "mrrNote": "{count, plural, one {# active member} other {# active members}}",
+      "churn": "Cancellation rate",
+      "churnNote": "{count, plural, one {# cancellation} other {# cancellations}} in 30 days",
+      "recovered": "Recovered payments",
+      "recoveredNote": "{count} in 90 days, after another attempt",
+      "chartLabel": "Monthly recurring revenue of the last six months",
+      "chartSub": "At the end of each month, the current month up to today. In {currency}.",
+      "asTable": "As a table",
+      "month": "Month",
+      "amount": "Amount",
+      "byKind": "Revenue by type",
+      "byKindSub": "Last 30 days, gross.",
+      "byKindNone": "No payments",
+      "byKindNoneText": "There was no revenue in the last 30 days.",
+      "share": "{name}, {percent}% share",
+      "byPost": "Revenue by post",
+      "byPostSub": "Single purchases since publication.",
+      "post": "Post",
+      "purchases": "Purchases",
+      "revenue": "Revenue",
+      "loadFailed": "The insights could not be loaded."
     },
     "settings": {
       "functions": "Functions",
@@ -1242,7 +1325,10 @@
       "cityTooLong": "The place is too long. At most {max} characters.",
       "saveCity": "Save place",
       "citySaved": "Place saved.",
-      "cityRemoved": "Place removed."
+      "cityRemoved": "Place removed.",
+      "exportPayments": "Export payments",
+      "exportPaymentsText": "Every payment with gross, fees and net as CSV.",
+      "noPaymentsToExport": "There are no payments to export yet."
     }
   },
   "email": {

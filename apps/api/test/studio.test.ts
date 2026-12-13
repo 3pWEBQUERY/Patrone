@@ -62,8 +62,6 @@ interface Studio {
   members: {
     active: number;
     total: number;
-    joinedThisMonth: number;
-    monthStart: string;
     byTier: { tierId: string; active: number }[];
   };
   posts: { all: number; live: number; drafts: number };
@@ -250,7 +248,7 @@ describe('the overview (SN-1, SN-2, ST-2)', () => {
     expect(studio.areasOpen).toEqual(['posts', 'membership', 'tips', 'shop', 'inbox', 'stream']);
     expect(studio.nav).toEqual(['start', 'content', 'income', 'insights', 'settings']);
     expect(studio.dock).toEqual(['start', 'content', 'income', 'insights']);
-    expect(studio.members).toMatchObject({ active: 0, total: 0, joinedThisMonth: 0, byTier: [] });
+    expect(studio.members).toEqual({ active: 0, total: 0, byTier: [] });
     expect(studio.posts).toEqual({ all: 0, live: 0, drafts: 0 });
 
     const streamer = await creator({ types: ['streamer'] });
@@ -302,11 +300,6 @@ describe('the overview (SN-1, SN-2, ST-2)', () => {
       total: 3,
       byTier: [{ tierId: gold.id, active: 2 }],
     });
-    // Joined this month in Zurich: the one from yesterday, unless the month just began.
-    const monthStart = new Date(studio.members.monthStart);
-    const yesterday = Date.now() - DAY;
-    expect(studio.members.joinedThisMonth).toBe(yesterday >= monthStart.getTime() ? 1 : 0);
-    expect(monthStart.getTime()).toBeLessThanOrEqual(Date.now());
     expect(studio.posts).toEqual({ all: 2, live: 1, drafts: 1 });
     expect(studio.productSales).toEqual([{ productId: product.id, sales: 2 }]);
   });

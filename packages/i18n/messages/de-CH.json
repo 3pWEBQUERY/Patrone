@@ -1050,7 +1050,8 @@
       "recoveryDue": "Noch {days, plural, one {# Tag} other {# Tage}}",
       "recoverySub": "{tier}, {amount}. Danach endet die Mitgliedschaft.",
       "viewMember": "Mitglied ansehen",
-      "memberLoadFailed": "Das Mitglied konnte nicht geladen werden."
+      "memberLoadFailed": "Das Mitglied konnte nicht geladen werden.",
+      "allIncome": "Alle Einnahmen"
     },
     "content": {
       "write": "Beitrag schreiben",
@@ -1182,11 +1183,93 @@
         "canceled": "Abgebrochen"
       },
       "loadFailed": "Die Auszahlung liess sich nicht laden.",
-      "providerFailed": "Stripe antwortet gerade nicht. Versuche es gleich noch einmal."
+      "providerFailed": "Stripe antwortet gerade nicht. Versuche es gleich noch einmal.",
+      "export": "Zahlungen exportieren",
+      "kinds": {
+        "all": "Alle",
+        "membership": "Mitgliedschaft",
+        "post": "Einzelkauf",
+        "product": "Produkt",
+        "tip": "Trinkgeld"
+      },
+      "filterLabel": "Zahlungen filtern",
+      "columns": {
+        "date": "Datum",
+        "fan": "Fan",
+        "kind": "Art",
+        "gross": "Brutto",
+        "tax": "Steuer",
+        "paymentFee": "Zahlungsgebühr",
+        "platformFee": "Plattformgebühr",
+        "net": "Netto"
+      },
+      "failedShort": ", fehlgeschlagen",
+      "paidOn": "bezahlt am {date}",
+      "badges": {
+        "failed": "Fehlgeschlagen",
+        "lost": "Fehlgeschlagen",
+        "recovered": "Gerettet",
+        "refunded": "Erstattet",
+        "partlyRefunded": "Teilweise erstattet",
+        "dispute": "Rückbuchung"
+      },
+      "more": "Die neuesten {shown} von {count} Zahlungen. Der Export enthält alle.",
+      "paymentsLoadFailed": "Die Zahlungen liessen sich nicht laden.",
+      "converted": "Beträge in anderen Währungen sind zum EZB-Kurs des Buchungstags in {currency} umgerechnet.",
+      "missing": "Ohne Beträge in {currencies}: Für diese Währungen fehlt noch ein Kurs.",
+      "balanceAlso": "dazu {amounts}",
+      "balanceUnreachable": "Stripe antwortet gerade nicht. Gezeigt ist nur dein Anteil bei Aera.",
+      "balanceFailed": "Der Saldo liess sich nicht laden.",
+      "dialog": {
+        "failed": "Die Zahlung ist fehlgeschlagen, wir versuchen es erneut.",
+        "lost": "Die Zahlung ist fehlgeschlagen, die Mitgliedschaft ist beendet.",
+        "recovered": "Beim ersten Versuch fehlgeschlagen, beim zweiten bezahlt.",
+        "gross": "Brutto",
+        "tax": "Steuer",
+        "paymentFee": "Zahlungsgebühr",
+        "platformFee": "Plattformgebühr",
+        "net": "Netto für dich",
+        "bookedOn": "Gebucht am",
+        "paidOn": "Bezahlt am",
+        "document": "Belegnummer",
+        "method": "Zahlungsart",
+        "message": "Nachricht",
+        "refunded": "{state, select, full {Vollständig erstattet.} other {Teilweise erstattet.}}",
+        "dispute": "{state, select, open {Die Rückbuchung ist offen.} won {Die Rückbuchung ist zu deinen Gunsten entschieden.} lost {Die Rückbuchung ist verloren.} other {Die Rückbuchung ist abgeschlossen.}}"
+      },
+      "statements": "Abrechnungen",
+      "statementsSub": "Jeden Monat eine Abrechnung mit allen Buchungen als PDF.",
+      "statementsNone": "Noch keine Abrechnung",
+      "statementsNoneText": "Am 1. jedes Monats erscheint hier die Abrechnung des Vormonats, sobald es Buchungen gab.",
+      "statementReady": "Bereit seit {date}",
+      "pdf": "PDF laden",
+      "statementSecondFactor": "Abrechnungen lädst du mit einem zweiten Faktor. Richte einen Passkey oder eine Authenticator-App ein."
     },
     "insights": {
       "none": "Noch keine Zahlen",
-      "noneText": "Wiederkehrender Umsatz, Kündigungen und Herkunft füllen sich, sobald deine Seite Einnahmen hat."
+      "noneText": "Wiederkehrender Umsatz, Kündigungen und Herkunft füllen sich, sobald deine Seite Einnahmen hat.",
+      "mrr": "Wiederkehrender Monatsumsatz",
+      "mrrNote": "{count, plural, one {# aktives Mitglied} other {# aktive Mitglieder}}",
+      "churn": "Kündigungsrate",
+      "churnNote": "{count, plural, one {# Kündigung} other {# Kündigungen}} in 30 Tagen",
+      "recovered": "Gerettete Zahlungen",
+      "recoveredNote": "{count} in 90 Tagen, nach erneutem Versuch",
+      "chartLabel": "Wiederkehrender Monatsumsatz der letzten sechs Monate",
+      "chartSub": "Stand am Monatsende, laufender Monat bis heute. In {currency}.",
+      "asTable": "Als Tabelle",
+      "month": "Monat",
+      "amount": "Betrag",
+      "byKind": "Umsatz nach Erlösart",
+      "byKindSub": "Letzte 30 Tage, brutto.",
+      "byKindNone": "Keine Zahlungen",
+      "byKindNoneText": "In den letzten 30 Tagen gab es keinen Umsatz.",
+      "share": "{name}, {percent} % Anteil",
+      "byPost": "Umsatz je Beitrag",
+      "byPostSub": "Einzelkäufe seit der Veröffentlichung.",
+      "post": "Beitrag",
+      "purchases": "Käufe",
+      "revenue": "Umsatz",
+      "loadFailed": "Die Auswertungen liessen sich nicht laden."
     },
     "settings": {
       "functions": "Funktionen",
@@ -1242,7 +1325,10 @@
       "cityTooLong": "Der Ort ist zu lang. Höchstens {max} Zeichen.",
       "saveCity": "Ort speichern",
       "citySaved": "Ort gespeichert.",
-      "cityRemoved": "Ort entfernt."
+      "cityRemoved": "Ort entfernt.",
+      "exportPayments": "Zahlungen exportieren",
+      "exportPaymentsText": "Jede Zahlung mit Brutto, Gebühren und Netto als CSV.",
+      "noPaymentsToExport": "Es gibt noch keine Zahlungen zum Exportieren."
     }
   },
   "email": {

@@ -18,6 +18,7 @@ import {
 import type { CSSProperties } from 'react';
 import type { MediaRef } from '../onboarding/model';
 import type { ClosureView } from './closure';
+import type { ConvertedView } from '../studio/income';
 
 /**
  * The page as the API describes it (apps/api/src/routes/page.ts): the
@@ -355,6 +356,11 @@ export interface LaunchView {
    * last membership ends. Null when it does not.
    */
   readonly closure: ClosureView | null;
+  /** The month so far, once the page is live (MB-9); null before. */
+  readonly figures: {
+    readonly revenueMonth: ConvertedView;
+    readonly newMembers: number;
+  } | null;
   /** What goes live, for the dialog «Seite veröffentlichen?». */
   readonly offer: {
     readonly livePosts: number;

@@ -81,7 +81,6 @@ import { accessLabel, postDate } from '../page/posts';
 import {
   checkDiscount,
   discountFormOf,
-  exportPath,
   featureState,
   membersQuery,
   notePreview,
@@ -90,7 +89,6 @@ import {
   studioPath,
   withMorePeople,
   type DiscountForm,
-  type ExportKind,
   type MembershipSettingsView,
   type MemberPageView,
   type MemberStatus,
@@ -99,10 +97,20 @@ import {
   type StudioPostsView,
   type StudioView,
 } from './model';
+import {
+  BalanceKpi,
+  ConvertedNote,
+  PaymentsCard,
+  RecentPayments,
+  StatementsCard,
+  useConverted,
+  useIncome,
+} from './Income';
+import type { IncomeFilter } from './income';
+import { InsightsArea } from './Insights';
+import { ExportLink, Head, Kpi, NO_FIGURE, None } from './parts';
 import styles from './Studio.module.css';
 
-/** Money figures come with the payments (sections 19 to 23); until then none is made up. */
-const NO_FIGURE = '–';
 /** Typing in the member search rests this long before the list is asked again. */
 const SEARCH_DELAY_MS = 250;
 
@@ -243,7 +251,14 @@ export function Studio(props: StudioProps) {
         {shown === 'live' && <LiveArea {...panel} />}
         {shown === 'members' && <MembersArea {...panel} />}
         {shown === 'income' && <IncomeArea {...panel} />}
-        {shown === 'insights' && <InsightsArea {...panel} />}
+        {shown === 'insights' && (
+          <InsightsArea
+            heading={heading}
+            creatorId={creatorId}
+            main={view.currency}
+            hasPayments={studio.recentPayments.length > 0}
+          />
+        )}
         {shown === 'settings' && <SettingsArea {...panel} />}
       </div>
     </div>
@@ -337,55 +352,6 @@ function Navigation({
   );
 }
 
-// ── Building blocks (template: head, kpi, none) ──────────────────────────
-
-function Head({
-  heading,
-  title,
-  action,
-}: {
-  heading: PanelProps['heading'];
-  title: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className={styles.head}>
-      <h1 ref={heading} tabIndex={-1}>
-        {title}
-      </h1>
-      {action}
-    </div>
-  );
-}
-
-function Kpi({ label, value, note }: { label: string; value: string; note?: string }) {
-  return (
-    <div className={styles.kpi}>
-      <span>{label}</span>
-      <b>{value}</b>
-      {note !== undefined && <small>{note}</small>}
-    </div>
-  );
-}
-
-function None({
-  title,
-  children,
-  action,
-}: {
-  title: string;
-  children: ReactNode;
-  action?: ReactNode;
-}) {
-  return (
-    <div className={styles.none}>
-      <b>{title}</b>
-      {children}
-      {action !== undefined && <div>{action}</div>}
-    </div>
-  );
-}
-
 function Later({ name, text }: { name: string; text: string }) {
   const t = useTranslations('studio.live');
   return (
@@ -404,7 +370,7 @@ function Later({ name, text }: { name: string; text: string }) {
 
 // ── Start (ST-2) ─────────────────────────────────────────────────────────
 
-function StartArea({ heading, studio, view, onTask, csrfToken }: PanelProps) {
+function StartArea({ heading, studio, view, onTask, onArea, csrfToken }: PanelProps) {
   const t = useTranslations('studio');
   const closureT = useTranslations('page.closure');
   const membersT = useTranslations('studio.members');
@@ -415,7 +381,9 @@ function StartArea({ heading, studio, view, onTask, csrfToken }: PanelProps) {
   const [loadingMember, setLoadingMember] = useState<string | null>(null);
   const host = pageHost(view.address, view.settings.domain);
   const texts = useTaskTexts(view.launch, host);
-  const month = format.dateTime(new Date(studio.members.monthStart), {
+  const converted = useConverted();
+  const { revenue } = studio;
+  const month = format.dateTime(new Date(revenue.monthStart), {
     month: 'long',
     timeZone: PLATFORM_TIME_ZONE,
   });
@@ -442,15 +410,16 @@ function StartArea({ heading, studio, view, onTask, csrfToken }: PanelProps) {
     <>
       <Head heading={heading} title={t('nav.start')} />
       <div className={styles.kpis}>
-        <Kpi label={t('start.revenueToday')} value={NO_FIGURE} />
-        <Kpi label={t('start.revenueMonth', { month })} value={NO_FIGURE} />
+        <Kpi label={t('start.revenueToday')} value={converted(revenue.today)} />
+        <Kpi label={t('start.revenueMonth', { month })} value={converted(revenue.month)} />
         <Kpi
           label={t('start.newMembers')}
-          value={format.number(studio.members.joinedThisMonth)}
+          value={format.number(revenue.newMembers)}
           note={t('start.newMembersNote', { month })}
         />
         <Kpi label={t('start.activeMembers')} value={format.number(studio.members.active)} />
       </div>
+      <ConvertedNote sums={[revenue.today, revenue.month]} main={view.currency} />
       <div className={styles.cols}>
         <Card title={t('start.tasks')}>
           {tasks.length === 0 && recoveries.length === 0 && closure === null ? (
@@ -537,9 +506,7 @@ function StartArea({ heading, studio, view, onTask, csrfToken }: PanelProps) {
             </ul>
           )}
         </Card>
-        <Card title={t('start.payments')}>
-          <None title={t('start.noPayments')}>{t('start.noPaymentsText')}</None>
-        </Card>
+        <RecentPayments payments={studio.recentPayments} onAll={() => onArea('income')} />
       </div>
       {member !== null && (
         <MemberDialog
@@ -1177,6 +1144,7 @@ function MembersArea(props: PanelProps) {
   const t = useTranslations('studio.members');
   const nav = useTranslations('studio.nav');
   const offersT = useTranslations('studio.offers');
+  const settingsT = useTranslations('studio.settings');
   const toast = useToast();
   const [segment, setSegment] = useState('all');
   const [search, setSearch] = useState('');
@@ -1254,7 +1222,7 @@ function MembersArea(props: PanelProps) {
     <ExportLink
       kind="members"
       creatorId={view.creatorId}
-      members={studio.members.total}
+      nothing={studio.members.total === 0 ? settingsT('noMembersToExport') : null}
       secondFactor={secondFactor}
       label={t('export')}
     />
@@ -1599,7 +1567,7 @@ const PAYOUT_BADGES: Record<PayoutStatus, 'live' | 'default' | 'warn' | 'off'> =
 };
 
 function IncomeArea(props: PanelProps) {
-  const { heading, view, csrfToken, secondFactor, onTask, payoutsSynced, general } = props;
+  const { heading, view, studio, csrfToken, secondFactor, onTask, payoutsSynced, general } = props;
   const t = useTranslations('studio.income');
   const studioT = useTranslations('studio');
   const nav = useTranslations('studio.nav');
@@ -1613,6 +1581,9 @@ function IncomeArea(props: PanelProps) {
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const base = `/v1/creators/${view.creatorId}/payouts`;
+  const [filter, setFilter] = useState<IncomeFilter>('all');
+  const income = useIncome(view.creatorId, filter);
+  const converted = useConverted();
 
   // Again after every way back from the provider, which changes the account.
   useEffect(() => {
@@ -1629,12 +1600,27 @@ function IncomeArea(props: PanelProps) {
     };
   }, [base, payoutsSynced, attempt]);
 
-  const month = format.dateTime(new Date(), { month: 'long', timeZone: PLATFORM_TIME_ZONE });
-  const head = <Head heading={heading} title={nav('income')} />;
-  const payments = (
-    <Card title={t('payments')}>
-      <None title={t('none')}>{t('noneText')}</None>
-    </Card>
+  const month = format.dateTime(new Date(studio.revenue.monthStart), {
+    month: 'long',
+    timeZone: PLATFORM_TIME_ZONE,
+  });
+  // Template: the export shows once there are payments.
+  const head = (
+    <Head
+      heading={heading}
+      title={nav('income')}
+      action={
+        studio.recentPayments.length > 0 ? (
+          <ExportLink
+            kind="payments"
+            creatorId={view.creatorId}
+            nothing={null}
+            secondFactor={secondFactor}
+            label={t('export')}
+          />
+        ) : undefined
+      }
+    />
   );
 
   if (payouts === null) {
@@ -1753,10 +1739,11 @@ function IncomeArea(props: PanelProps) {
       {head}
       {band}
       <div className={styles.kpis}>
-        <Kpi
-          label={t('balance')}
-          value={NO_FIGURE}
-          note={ready ? t('balanceSince') : t('balanceOpen')}
+        <BalanceKpi
+          creatorId={view.creatorId}
+          main={view.currency}
+          ready={ready}
+          synced={payoutsSynced}
         />
         <Kpi
           label={t('next')}
@@ -1771,9 +1758,22 @@ function IncomeArea(props: PanelProps) {
           }
           note={t(`intervalNotes.${payouts.interval}`)}
         />
-        <Kpi label={t('netMonth', { month })} value={NO_FIGURE} note={t('netNote')} />
+        <Kpi
+          label={t('netMonth', { month })}
+          value={income.view === null ? NO_FIGURE : converted(income.view.netMonth)}
+          busy={income.view === null && !income.failed}
+          note={t('netNote')}
+        />
       </div>
-      {payments}
+      {income.view !== null && <ConvertedNote sums={[income.view.netMonth]} main={view.currency} />}
+      <PaymentsCard
+        view={income.view}
+        filter={filter}
+        onFilter={setFilter}
+        busy={income.busy}
+        failed={income.failed}
+        onRetry={income.retry}
+      />
       <Card title={t('payouts')}>
         <div className={styles.setting}>
           <b>
@@ -1849,18 +1849,13 @@ function IncomeArea(props: PanelProps) {
           </div>
         )}
       </Card>
-    </>
-  );
-}
-
-function InsightsArea({ heading }: PanelProps) {
-  const t = useTranslations('studio');
-  return (
-    <>
-      <Head heading={heading} title={t('nav.insights')} />
-      <Card title={t('nav.insights')}>
-        <None title={t('insights.none')}>{t('insights.noneText')}</None>
-      </Card>
+      {income.view !== null && (
+        <StatementsCard
+          creatorId={view.creatorId}
+          statements={income.view.statements}
+          secondFactor={secondFactor}
+        />
+      )}
     </>
   );
 }
@@ -2071,9 +2066,22 @@ function SettingsArea(props: PanelProps) {
           <ExportLink
             kind="members"
             creatorId={view.creatorId}
-            members={studio.members.total}
+            nothing={studio.members.total === 0 ? t('noMembersToExport') : null}
             secondFactor={secondFactor}
             label={t('csv')}
+            subject={t('exportMembers')}
+          />
+        </div>
+        <div className={styles.setting}>
+          <b>{t('exportPayments')}</b>
+          <small>{t('exportPaymentsText')}</small>
+          <ExportLink
+            kind="payments"
+            creatorId={view.creatorId}
+            nothing={studio.recentPayments.length === 0 ? t('noPaymentsToExport') : null}
+            secondFactor={secondFactor}
+            label={t('csv')}
+            subject={t('exportPayments')}
           />
         </div>
         <div className={styles.setting}>
@@ -2082,9 +2090,10 @@ function SettingsArea(props: PanelProps) {
           <ExportLink
             kind="content"
             creatorId={view.creatorId}
-            members={studio.members.total}
+            nothing={null}
             secondFactor={secondFactor}
             label={t('json')}
+            subject={t('exportContent')}
           />
         </div>
       </Card>
@@ -2124,48 +2133,5 @@ function SettingsArea(props: PanelProps) {
         <Later name={t('api')} text={t('apiText')} />
       </Card>
     </>
-  );
-}
-
-/**
- * Downloads an export (ST-6): the server writes the file and names it. It
- * needs a second factor; without members there is nothing to export.
- */
-function ExportLink({
-  kind,
-  creatorId,
-  members,
-  secondFactor,
-  label,
-}: {
-  kind: ExportKind;
-  creatorId: string;
-  members: number;
-  secondFactor: boolean;
-  label: string;
-}) {
-  const t = useTranslations('studio.settings');
-  const locale = useLocale();
-  const toast = useToast();
-  return (
-    <ButtonLink
-      variant="line"
-      size="small"
-      icon="download"
-      href={exportPath(creatorId, kind, locale)}
-      download
-      data-export={kind}
-      onClick={(event) => {
-        if (!secondFactor) {
-          event.preventDefault();
-          toast.show(t('secondFactor'));
-        } else if (kind === 'members' && members === 0) {
-          event.preventDefault();
-          toast.show(t('noMembersToExport'));
-        } else toast.show(t('exportStarted'));
-      }}
-    >
-      {label}
-    </ButtonLink>
   );
 }

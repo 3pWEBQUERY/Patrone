@@ -31,6 +31,7 @@ const editor: PageEditorView = {
     progress: { done: 1, total: 1 },
     guardian: null,
     closure: null,
+    figures: null,
     offer: { livePosts: 0, draftPosts: 0, tiers: 0, products: 0, tips: true },
   },
   name: 'Mira',

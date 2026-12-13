@@ -96,8 +96,8 @@ test.describe('Studio', () => {
     await expect(navigation(page).getByRole('link', { name: 'Live' })).toHaveCount(0);
     await expect(navigation(page).getByRole('link', { name: 'Community' })).toHaveCount(0);
 
-    // Money comes with the payments: no figure is made up.
-    await expect(page.getByText('Umsatz heute').locator('..')).toContainText('–');
+    // The figures come from the ledger: nothing booked yet is CHF 0.00.
+    await expect(page.getByText('Umsatz heute').locator('..')).toContainText('CHF 0.00');
     await expect(page.getByText('Aktive Mitglieder').locator('..')).toContainText('0');
     await expect(page.getByText('Noch keine Zahlungen')).toBeVisible();
 
@@ -263,14 +263,14 @@ test.describe('Studio', () => {
     await expect(
       page.getByText(/Für Exporte brauchst du einen zweiten Faktor/).first(),
     ).toBeVisible();
-    await page.getByRole('link', { name: 'CSV laden' }).click();
+    await page.getByRole('link', { name: 'CSV laden: Mitglieder exportieren' }).click();
     await expect(toast(page, 'Für Exporte brauchst du einen zweiten Faktor')).toBeVisible();
 
     await setUpSecondFactor(page, creator);
     await page.reload();
     await expect(page.getByText(/Für Exporte brauchst du/)).toHaveCount(0);
     const csv = page.waitForEvent('download');
-    await page.getByRole('link', { name: 'CSV laden' }).click();
+    await page.getByRole('link', { name: 'CSV laden: Mitglieder exportieren' }).click();
     const members = await csv;
     expect(members.suggestedFilename()).toMatch(/^aera-mitglieder-\d{4}-\d{2}-\d{2}\.csv$/);
     const rows = (await readFile(await members.path(), 'utf8')).split('\r\n');
@@ -280,6 +280,10 @@ test.describe('Studio', () => {
     );
     expect(rows.find((row) => row.startsWith(`${otto};`))).toContain(';Gekündigt;');
     await expect(toast(page, 'Export gestartet.')).toBeVisible();
+
+    // Nothing paid yet: the payments export says so instead of an empty file.
+    await page.getByRole('link', { name: 'CSV laden: Zahlungen exportieren' }).click();
+    await expect(toast(page, 'Es gibt noch keine Zahlungen zum Exportieren.')).toBeVisible();
 
     const json = page.waitForEvent('download');
     await page.getByRole('link', { name: 'JSON laden' }).click();

@@ -1359,6 +1359,46 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Typen (alle Pakete und Web) und ESLint fehlerfrei.
   - **CI für Teil 3:**
     - `df8ddb7`: **Grün** (Lauf 49058484791): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden. Mit S3, ClamAV und Mailpit liefen dort auch die Tests, die lokal fehlen.
+  - **Teil 4 gebaut (13.12.2026):**
+    - Start:
+      - Kennzahlen «Umsatz heute», «Umsatz im {Monat}» und «Neue Mitglieder» aus dem Kontobuch, in der Hauptwährung, mit Fussnote zur Umrechnung.
+      - Karte «Letzte Zahlungen» mit den neuesten 5 Zahlungen und «Alle Einnahmen».
+    - Einnahmen:
+      - Kennzahlen: Saldo, getrennt geladen (Anteil bei Aera und Stripe, weitere Währungen klein darunter, Hinweis, wenn Stripe nicht antwortet), «Netto im {Monat}» und «Nächste Auszahlung».
+      - Tabelle mit Chips je Erlösart (nur Arten mit Buchungen, mit Anzahl). Die Ansicht bleibt stehen, während der nächste Filter lädt.
+      - Zeilen für Zahlungen, Erstattungen, Rückbuchungen, deren Gebühren und Rückgaben sowie fehlgeschlagene Rechnungen.
+      - Badges «Fehlgeschlagen», «Gerettet», «Erstattet», «Teilweise erstattet», «Rückbuchung».
+      - Gebucht und bezahlt: Weicht der Tag ab, steht «bezahlt am …» darunter (F-70, Punkt 2).
+      - Fussnote, wenn mehr als 40 Buchungen bestehen.
+      - Dialog je Zahlung: Brutto, Steuer, Zahlungs- und Plattformgebühr, «Netto für dich», Stand von Erstattung und Rückbuchung, Belegnummer, Zahlungsart, Trinkgeld-Nachricht.
+      - «Zahlungen exportieren» im Kopf.
+      - Karte «Abrechnungen» mit «PDF laden» je bereitem Monat. Ohne zweiten Faktor erscheint ein Hinweis.
+    - Auswertungen:
+      - Kennzahlen: wiederkehrender Monatsumsatz, Kündigungsrate, gerettete Zahlungen.
+      - Säulendiagramm über sechs Monate: Teilstriche nach der Skala der Vorlage, Tooltip bei Zeiger und Fokus, «Als Tabelle».
+      - «Umsatz nach Erlösart» als Balken mit Anteil.
+      - «Umsatz je Beitrag».
+      - Ohne Zahlungen der Leerzustand der Vorlage, ohne Abruf.
+    - Einstellungen › Daten: «Zahlungen exportieren» zwischen Mitgliedern und Inhalten. Ohne Zahlungen bzw. Mitglieder sagt ein Hinweis das, statt eine leere Datei zu laden. Jeder Download-Link hat einen eigenen Namen für Screenreader («CSV laden: Zahlungen exportieren»).
+    - Mein Bereich: Die Übersicht nach dem Livegang zeigt «Umsatz diesen Monat» und «Neue Mitglieder» aus dem Kontobuch.
+    - Bauteile `Head`, `None`, `Kpi` und `ExportLink` liegen jetzt in `studio/parts.tsx`. Die reinen Helfer stehen in `studio/income.ts`.
+  - **Abweichungen von der Vorlage (Teil 4):**
+    - Spalte «Steuer» nur, wenn eine Zeile Steuer hat (wie geplant).
+    - Im Dialog steht die Plattformgebühr ohne Prozentsatz und ohne den Satz zur Beispielgebühr. Der Satz ist nach PRD Abschnitt 2 offen.
+    - Prozente nach der Sprache formatiert («3.7%» in de-CH, wie `Intl` es tut), statt «3,7 %» wie in der Vorlage.
+    - Teilstriche des Diagramms mit bis zu zwei Nachkommastellen, damit kleine Beträge nicht dreimal «0» zeigen.
+    - Monat in Screenreader-Text und Tabelle «Als Tabelle» lang mit Jahr, damit sechs Monate über einen Jahreswechsel eindeutig sind.
+    - Der Export im Web lädt immer alle Zahlungen. Die API kann auch Monat und Jahr; die Vorlage hat dafür keine Auswahl.
+    - Karte «Abrechnungen» ist neu (F-71); die Vorlage hat sie nicht.
+    - Das Feld `members.joinedThisMonth` ist aus der Studio-Antwort entfernt; «Neue Mitglieder» kommt nur noch aus den Zahlungen (F-70, Punkt 11).
+    - Die Karte «Herkunft der Mitglieder» fehlt, bis F-48 beantwortet ist.
+  - **Tests Teil 4 (lokal):**
+    - Web: 26 neue Unit-Tests in `studio/income.test.ts`, dazu einer in `studio/model.test.ts` (Geld, Fussnote, Saldo, Liste mit Filter und Grenze 40, Art und Badge einer Buchung, Tage in Zürich, Skala des Diagramms auch für JPY, Anteile, Pfade). Web gesamt 28 Dateien, 316 Tests bestanden.
+    - API: `studio.test.ts`, `launch.test.ts` und `income.test.ts` 50 bestanden. i18n 11 bestanden.
+    - E2E Chromium 1440: `studio`, `veroeffentlichen`, `mitgliedschaften`, `zahlungsrettung`, `auszahlung`, `auslaufen` und `konto-loeschen` bestanden (24 Tests). Neu geprüft: «Umsatz heute» zeigt CHF 0.00, die Übersicht nach dem Livegang CHF 0.00 und 0, und der Zahlungsexport ohne Zahlungen zeigt den Hinweis.
+    - E2E Chromium 390: `studio` und `veroeffentlichen` bestanden. In `mein-bereich` **2 fehlgeschlagen** (Bilder und Datei hochladen), weil lokal kein S3-Speicher läuft.
+    - Typen und ESLint (Web und API) fehlerfrei.
+    - Die Ansichten mit echten Zahlungen (Fotos 390 und 1440 px, axe) prüft Teil 5.
 
 ### 24. Postfach und bezahlte Nachrichten
 - **PRD:** D-1 bis D-4; Abschnitt 2 (unter 18); Abschnitt 9 (Transfer nach Lieferung).

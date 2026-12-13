@@ -15,6 +15,7 @@ import {
   taskCopy,
   type TaskAction,
 } from './launch';
+import { ConvertedNote, useConverted } from '../studio/Income';
 import type { ChecklistItemView, LaunchView } from './model';
 import styles from './LaunchRail.module.css';
 
@@ -51,6 +52,8 @@ export function LaunchRail({
   unpublishing: boolean;
 }) {
   const t = useTranslations('page.launch');
+  const format = useFormatter();
+  const converted = useConverted();
   const bodyId = useId();
   const live = launch.status === 'live';
   const countable = launch.items.filter((item) => !item.later);
@@ -98,6 +101,7 @@ export function LaunchRail({
 
   if (live) {
     const pending = openTasks(launch);
+    const { figures } = launch;
     return (
       <aside className={styles.rail} data-open={open} aria-label={t('liveLabel')}>
         {top(t('liveTitle'), t('liveTitleSecond'))}
@@ -108,18 +112,26 @@ export function LaunchRail({
               {t('copy')}
             </Button>
           </div>
-          {/* Revenue and members come with payments (sections 19 and 23). */}
+          {/* The month so far (MB-9; section 23), in the main currency. */}
           <dl className={styles.figures}>
             <div>
               <dt>{t('revenue')}</dt>
               <dd>
-                <NoFigure label={t('noFigure')} />
+                {figures === null ? (
+                  <NoFigure label={t('noFigure')} />
+                ) : (
+                  converted(figures.revenueMonth)
+                )}
               </dd>
             </div>
             <div>
               <dt>{t('newMembers')}</dt>
               <dd>
-                <NoFigure label={t('noFigure')} />
+                {figures === null ? (
+                  <NoFigure label={t('noFigure')} />
+                ) : (
+                  format.number(figures.newMembers)
+                )}
               </dd>
             </div>
             <div>
@@ -127,6 +139,9 @@ export function LaunchRail({
               <dd>{pending.length}</dd>
             </div>
           </dl>
+          {figures !== null && (
+            <ConvertedNote sums={[figures.revenueMonth]} main={figures.revenueMonth.currency} />
+          )}
           {pending.length > 0 ? (
             <>
               <p className={styles.sub}>{t('pending')}</p>

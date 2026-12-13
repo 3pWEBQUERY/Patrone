@@ -556,3 +556,195 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ── Money (section 23) ── */
+.footnote {
+  margin-top: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.figures {
+  margin-top: 14px;
+}
+.paymentFacts {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+  font-size: 13.5px;
+}
+.paymentFacts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.paymentFacts dt {
+  color: var(--muted);
+}
+.paymentFacts dd {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+/* ── Insights (template: .chart, .meters, .as-table, .tip) ── */
+.chart {
+  position: relative;
+  margin-top: 6px;
+  padding-left: 44px;
+}
+.plot {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  height: 168px;
+}
+.gridline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--line);
+}
+.ticks {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 38px;
+  height: 168px;
+}
+.ticks span {
+  position: absolute;
+  left: 0;
+  width: 38px;
+  font-size: 11.5px;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  transform: translateY(50%);
+}
+.col {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 100%;
+}
+.col span {
+  display: block;
+  width: min(24px, 56%);
+  height: var(--h);
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  background: var(--ink);
+  transition: background-color 0.2s;
+}
+.col:is(:hover, :focus-visible) span {
+  background: #55537a;
+}
+.col:focus-visible {
+  outline: 0;
+}
+.col:focus-visible span {
+  outline: 3px solid #357cdb;
+  outline-offset: 2px;
+}
+.col b {
+  position: absolute;
+  bottom: calc(var(--h) + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.xlabels {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+.meters {
+  display: grid;
+  gap: 10px;
+  margin-top: 4px;
+}
+.meters li {
+  display: grid;
+  grid-template-columns: minmax(96px, 30%) 1fr auto;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+.meterTrack {
+  display: block;
+  height: 18px;
+  padding: 4px 0;
+  cursor: default;
+}
+.meterTrack i {
+  display: block;
+  height: 10px;
+  min-width: 2px;
+  border-radius: 0 4px 4px 0;
+  background: var(--ink);
+  transition: background-color 0.2s;
+}
+.meterTrack:is(:hover, :focus-visible) i {
+  background: #55537a;
+}
+.meterTrack:focus-visible {
+  outline: 3px solid #357cdb;
+  outline-offset: 2px;
+}
+.meterValue {
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.asTable {
+  margin-top: 12px;
+  font-size: 13.5px;
+}
+.asTable summary {
+  width: max-content;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+}
+.asTable table {
+  max-width: 320px;
+  margin-top: 8px;
+}
+.tip {
+  position: fixed;
+  z-index: 70;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 12.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+}
+.tip b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 900px) {
+  .meters li {
+    grid-template-columns: 1fr auto;
+    gap: 2px 12px;
+  }
+  .meterName {
+    grid-column: 1 / -1;
+  }
+}

@@ -113,6 +113,10 @@ describe('exports', () => {
     expect(exportPath('c-1', 'content', 'en')).toBe(
       '/v1/creators/c-1/exports/content.json?locale=en',
     );
+    // All payments: the server's default period.
+    expect(exportPath('c-1', 'payments', 'de-CH')).toBe(
+      '/v1/creators/c-1/exports/payments.csv?locale=de-CH',
+    );
   });
 });
 

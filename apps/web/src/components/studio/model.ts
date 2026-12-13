@@ -1,6 +1,7 @@
 import { ADULT_AREAS, LATER_AREAS, STUDIO_AREAS, type Area, type StudioArea } from '@aera/domain';
 import type { IconName } from '@aera/ui';
 import type { PostPageView } from '../page/model';
+import type { IncomeBookingView, RevenueView } from './income';
 
 /**
  * The studio as the web shows it (apps/api/src/studio.ts): the views the
@@ -22,12 +23,14 @@ export interface StudioView {
   readonly members: {
     readonly active: number;
     readonly total: number;
-    readonly joinedThisMonth: number;
-    readonly monthStart: string;
     readonly byTier: readonly { readonly tierId: string; readonly active: number }[];
   };
   readonly posts: { readonly all: number; readonly live: number; readonly drafts: number };
   readonly productSales: readonly { readonly productId: string; readonly sales: number }[];
+  /** Gross today and this month and the month's new members (ST-2; section 23). */
+  readonly revenue: RevenueView;
+  /** The latest payments, newest first (template: «Letzte Zahlungen»). */
+  readonly recentPayments: readonly IncomeBookingView[];
   /** Failed renewals still open (section 21), soonest deadline first: tasks on «Start». */
   readonly recoveries: readonly OpenRecovery[];
   /** Payments recovered in the last 90 days, per currency; section 23 shows them. */
@@ -214,11 +217,21 @@ export function withMorePeople(
 
 // ── Exports (ST-6) ─────────────────────────────────────────────────────
 
-export type ExportKind = 'members' | 'content';
+export type ExportKind = 'members' | 'payments' | 'content';
 
-/** Where the browser downloads an export; the server names the file. */
+const EXPORT_FILES: Record<ExportKind, string> = {
+  members: 'members.csv',
+  payments: 'payments.csv',
+  content: 'content.json',
+};
+
+/**
+ * Where the browser downloads an export; the server names the file. The
+ * payments go out whole (template: one button), though the server also
+ * takes a month or a year.
+ */
 export function exportPath(creatorId: string, kind: ExportKind, locale: string): string {
-  const file = kind === 'members' ? 'members.csv' : 'content.json';
+  const file = EXPORT_FILES[kind];
   const query = new URLSearchParams({ locale });
   return `/v1/creators/${encodeURIComponent(creatorId)}/exports/${file}?${query.toString()}`;
 }

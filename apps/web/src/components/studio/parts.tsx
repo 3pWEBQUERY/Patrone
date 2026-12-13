@@ -1,0 +1,123 @@
+'use client';
+
+import { ButtonLink, useToast } from '@aera/ui';
+import { useLocale, useTranslations } from 'next-intl';
+import type { ReactNode, RefObject } from 'react';
+import { exportPath, type ExportKind } from './model';
+import styles from './Studio.module.css';
+
+/** A figure that is not there (yet), as in the template's tables: «–». */
+export const NO_FIGURE = '–';
+
+// ── Building blocks (template: head, kpi, none) ──────────────────────────
+
+export function Head({
+  heading,
+  title,
+  action,
+}: {
+  heading: RefObject<HTMLHeadingElement | null>;
+  title: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className={styles.head}>
+      <h1 ref={heading} tabIndex={-1}>
+        {title}
+      </h1>
+      {action}
+    </div>
+  );
+}
+
+/**
+ * A key figure. `also` stands small under the value: another currency of
+ * the balance (F-70, point 5); `busy` while the value is still on its way.
+ */
+export function Kpi({
+  label,
+  value,
+  also,
+  note,
+  busy = false,
+}: {
+  label: string;
+  value: string;
+  also?: string | undefined;
+  note?: string;
+  busy?: boolean;
+}) {
+  return (
+    <div className={styles.kpi} aria-busy={busy || undefined}>
+      <span>{label}</span>
+      <b>{value}</b>
+      {also !== undefined && <small>{also}</small>}
+      {note !== undefined && <small>{note}</small>}
+    </div>
+  );
+}
+
+export function None({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className={styles.none}>
+      <b>{title}</b>
+      {children}
+      {action !== undefined && <div>{action}</div>}
+    </div>
+  );
+}
+
+/**
+ * Downloads an export (ST-6): the server writes the file and names it. It
+ * needs a second factor; `nothing` says why there is nothing to export yet.
+ */
+export function ExportLink({
+  kind,
+  creatorId,
+  nothing,
+  secondFactor,
+  label,
+  subject,
+}: {
+  kind: ExportKind;
+  creatorId: string;
+  nothing: string | null;
+  secondFactor: boolean;
+  label: string;
+  /** What the link exports, when the label alone repeats in a list. */
+  subject?: string | undefined;
+}) {
+  const t = useTranslations('studio.settings');
+  const locale = useLocale();
+  const toast = useToast();
+  return (
+    <ButtonLink
+      variant="line"
+      size="small"
+      icon="download"
+      href={exportPath(creatorId, kind, locale)}
+      download
+      aria-label={subject === undefined ? undefined : `${label}: ${subject}`}
+      data-export={kind}
+      onClick={(event) => {
+        if (!secondFactor) {
+          event.preventDefault();
+          toast.show(t('secondFactor'));
+        } else if (nothing !== null) {
+          event.preventDefault();
+          toast.show(nothing);
+        } else toast.show(t('exportStarted'));
+      }}
+    >
+      {label}
+    </ButtonLink>
+  );
+}

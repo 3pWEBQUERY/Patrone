@@ -140,10 +140,12 @@ test.describe('Checkliste und Veröffentlichen', () => {
     await expect(page.getByText('Deine Seite ist live.', { exact: true }).last()).toBeVisible();
     await expect(bar.getByText('Öffentlich', { exact: true })).toBeVisible();
 
-    // The overview: the link, figures that come with payments, what is left.
+    // The overview: the link, the figures from the ledger, what is left.
     const overview = page.getByRole('complementary', { name: 'Übersicht' });
     await expect(overview.getByRole('heading', { name: /Deine Seite\s*ist live\./ })).toBeVisible();
-    await expect(overview.getByText('Noch keine Zahlen')).toHaveCount(2);
+    await expect(overview.getByText('Noch keine Zahlen')).toHaveCount(0);
+    await expect(overview.getByText('Umsatz diesen Monat').locator('..')).toContainText('CHF 0.00');
+    await expect(overview.getByText('Neue Mitglieder').locator('..')).toContainText('0');
     await expect(overview.getByText('Das steht noch an')).toBeVisible();
     await expect(
       overview.getByRole('button', { name: /Profilbild und Titelbild hochladen/ }),

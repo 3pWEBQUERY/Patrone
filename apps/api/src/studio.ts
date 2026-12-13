@@ -48,9 +48,6 @@ export const studioView = z.object({
     active: z.number().int(),
     /** Everyone who ever held a tier here. */
     total: z.number().int(),
-    /** Members whose first tier started this month, in Zurich. */
-    joinedThisMonth: z.number().int(),
-    monthStart: z.date(),
     /** Members with a tier in force, by tier. */
     byTier: z.array(z.object({ tierId: z.string(), active: z.number().int() })),
   }),
@@ -154,8 +151,6 @@ export async function studioOf(
     members: {
       active: summary.active,
       total: counted.total,
-      joinedThisMonth: summary.joined,
-      monthStart,
       byTier: [...summary.activeByTier].map(([tierId, active]) => ({ tierId, active })),
     },
     posts: { all, live, drafts: all - live },
