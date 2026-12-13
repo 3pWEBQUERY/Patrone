@@ -30,7 +30,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-18 | E-Mail-Dienst | echter Versand ab der eigenen Domain (F-23) | vor 29 | teilweise |
 | F-19 | Bot-Schutz | Teil von 3 und 19 | vor 3 | offen |
 | F-20 | Dienst für die automatische Inhaltsprüfung | A-2 in 14 | vor 14 | offen |
-| F-21 | Fehlererfassung und Alarmempfänger | Teil von 28 | vor 28 | offen |
+| F-21 | Fehlererfassung und Alarmempfänger | Fehlererfassung in 28 (Alarme: Vorschlag wird gebaut, einstellbar) | vor 28 | offen |
 | F-22 | Video-Dienst | Abschnitt 16 | sobald möglich | offen |
 | F-23 | Domain und Cloudflare | Abschnitt 17 | sobald möglich | offen |
 | F-24 | Apple- und Google-Anmeldung | echter Test in 3 | vor 28 | offen |
@@ -899,7 +899,17 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:**
   - Sentry mit Datenregion EU.
   - Alarme gehen per E-Mail und Push an dich.
-- **Blockiert:** Teil von Abschnitt 28
+- **Ergänzung (13.12.2026), Schwellen der Alarme:** Die PRD nennt keine Werte. Alle Werte sind Konfiguration. Ich schlage diese Startwerte vor:
+  - **Webhook-Rückstau:** Alarm, wenn das älteste noch nicht verarbeitete Stripe-Ereignis länger als 15 Minuten wartet (`ALERT_WEBHOOK_BACKLOG_MINUTES=15`).
+  - **Zahlungsfehlerquote:** Fehlgeschlagene Zahlungen geteilt durch alle Zahlungsversuche.
+    - Versuche sind bezahlte und fehlgeschlagene Bestellungen sowie bezahlte und fehlgeschlagene Verlängerungen von Mitgliedschaften. Abgebrochene Checkouts zählen nicht.
+    - Alarm, wenn in den letzten 60 Minuten alle drei Bedingungen gelten: mindestens 20 Versuche, eine Quote von mindestens 10 %, und mindestens das Doppelte der Quote der 7 Tage davor.
+    - Variablen: `ALERT_PAYMENT_WINDOW_MINUTES=60`, `ALERT_PAYMENT_MIN_ATTEMPTS=20`, `ALERT_PAYMENT_FAILURE_FLOOR_BPS=1000`, `ALERT_PAYMENT_FAILURE_FACTOR=2`, `ALERT_PAYMENT_BASELINE_DAYS=7`.
+    - In der ersten Zeit mit wenigen Zahlungen wird dieser Alarm kaum je ausgelöst. Wer früher gewarnt werden will, senkt die Zahl der Versuche.
+  - Ein Alarm schliesst, sobald die Bedingung bei einer Prüfung nicht mehr gilt. Geprüft wird alle 5 Minuten.
+  - **Empfänger:** `ALERT_EMAILS` mit einer oder mehreren Adressen. Ohne Adresse stehen die Alarme nur im Log. Push braucht einen Dienst und ist nicht gebaut.
+- **In Abschnitt 28:** Die Alarme mit E-Mail werden nach diesem Vorschlag gebaut. Sentry (Fehlererfassung) wird nicht gebaut: Es braucht ein Konto und deinen Entscheid.
+- **Blockiert:** die Fehlererfassung in Abschnitt 28
 - **Antwort:** offen
 
 ### F-22 Video-Dienst

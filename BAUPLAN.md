@@ -1993,6 +1993,82 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Schlussbericht.
   - Die Verfügbarkeit von 99,9 % lässt sich erst im Betrieb messen. Hier werden Überwachung und Alarm eingerichtet und belegt.
 - **Kriterien:** **1, 15, 16** und die Gesamtabnahme.
+- **Plan (13.12.2026):**
+  - **Fragen:**
+    - F-21 bleibt offen (Dienst für die Fehlererfassung, Empfänger der Alarme). Ergänzt um einen Vorschlag für die Schwellen der Alarme. Gebaut wird der Vorschlag mit E-Mail an einstellbare Empfänger; ohne Empfänger stehen die Alarme nur im Log. Die Fehlererfassung bei einem Dienst wie Sentry braucht ein Konto und bleibt blockiert.
+    - Was die Prüfung im Stripe-Testmodus (F-26), Patreon (F-25), die eigene Domain (F-23), den Video-Dienst (F-22) und die echte Anmeldung mit Apple und Google (F-24) braucht, kann dieser Abschnitt nicht abnehmen. Der Schlussbericht nennt das je Kriterium.
+  - **Was es schon gibt:**
+    - Mandantenmatrix: Sie bricht ab, wenn eine Route fehlt oder doppelt steht (Abschnitt 2, gewachsen bis 27).
+    - axe-Prüfung `expectNoBlockingFindings` in den Browser-Tests jedes Abschnitts.
+    - Abdeckung von 90 % in der CI für API, Worker, Cron, domain, db, access, payments, email, storage und media.
+    - Strukturierte Logs (pino, JSON) in API, Worker und Cron.
+    - Lighthouse 12.8.2 (Abschnitt 13).
+    - Zeitmessung «Zugriff nach Kauf» in den Browser-Tests von 19 und 20.
+  - **Was fehlt:**
+    - Alarme bei Webhook-Rückstau und steigender Zahlungsfehlerquote.
+    - Ein Beleg, dass jede Seite und jeder Zustand mit axe geprüft ist.
+    - Der gemessene Lauf für Kriterium 1.
+    - LCP der Creator-Seite, Antwortzeiten mit 10'000 Mitgliedern, Edge und Safari.
+    - Eine Probe-Wiederherstellung.
+    - Der Schlussbericht.
+  - **Teil 1, Überwachung:**
+    - `domain`: Regeln der Alarme mit Eigenschaftstests.
+      - Webhook-Rückstau: das älteste noch nicht verarbeitete Ereignis (`received` oder `failed`) wartet länger als die Schwelle.
+      - Zahlungsfehlerquote: fehlgeschlagene Zahlungen geteilt durch alle Zahlungsversuche im letzten Fenster. Der Alarm kommt, wenn die Quote zugleich eine untere Grenze und ein Vielfaches der Quote der Tage davor erreicht und genug Versuche da sind.
+      - Zahlungsversuche sind bezahlte und fehlgeschlagene Bestellungen sowie bezahlte und fehlgeschlagene Verlängerungen. Fehlgeschlagene Verlängerungen kommen aus `payment_recoveries`. Abgelaufene Bestellungen zählen nicht; das sind abgebrochene Checkouts.
+    - Konfiguration: Empfänger (`ALERT_EMAILS`, leer heisst nur Log) und alle Schwellen, mit den Startwerten aus F-21.
+    - Migration: Tabelle `platform_alerts` der Plattform. Je Art ist höchstens ein Alarm offen. Ein Alarm wird genau einmal geschlossen und nie gelöscht. Werte und Zeitpunkte bleiben fürs Nachsehen.
+    - db-Modul `monitoring`: Messwerte über alle Seiten mit `withPlatformAccess`, Alarm öffnen und schliessen.
+    - Cron-Job `alerts` (alle 5 Minuten, eigener Dienst):
+      - Er öffnet und schliesst Alarme.
+      - Er schickt die E-Mail beim Öffnen und beim Schliessen direkt über den E-Mail-Dienst, ohne Warteschlange: Ein Rückstau kann gerade daher kommen, dass Worker oder Redis stehen.
+      - Er schreibt `alert.opened` und `alert.resolved` ins Log.
+    - E-Mail `platform_alert` in de-CH und en.
+    - Tests: domain, db, Cron mit einem E-Mail-Ersatz, Konfiguration.
+  - **Teil 2, Kriterien 15 und 16:**
+    - **15:**
+      - Prüfen, dass die Matrix jede Route der API abdeckt, auch Webhooks und `/health`.
+      - Neuer Architekturtest: Die Routen der Web-App (`route.ts`: Sitemap, robots.txt, `/health`) lesen keine Datenbank und fragen nur die API.
+      - Den Matrix-Lauf der CI mit S3 auswerten und im Bericht ausweisen.
+    - **16:**
+      - Neue Liste aller Seiten und ihrer Zustände in den Browser-Tests (`e2e/abnahme/seiten.ts`), je mit dem Test, der sie mit axe prüft.
+      - Ein Unit-Test bricht ab, wenn es eine `page.tsx` ohne Eintrag gibt.
+      - Neue Browser-Tests `e2e/abnahme/barrierefreiheit.spec.ts` für die Seiten und Zustände ohne axe-Prüfung: Leerzustände, Fehlerseiten, offene Dialoge, gesperrte und abgelaufene Links.
+      - Zusätzlich eine Tastatur-Prüfung der Hauptwege: Fokus sichtbar, keine Falle in Dialogen.
+  - **Teil 3, Kriterium 1:**
+    - Browser-Test `e2e/abnahme/kriterium-1.spec.ts` gegen den Stripe-Ersatz, in einem Zug:
+      - Registrierung über den E-Mail-Link (Mailpit).
+      - Onboarding.
+      - Stufe und Beitrag.
+      - Stripe-Anmeldung.
+      - Veröffentlichen.
+    - Gemessen werden die Dauer und die Zahl der Eingaben und Klicks. Er bricht ab, wenn der Lauf 15 Minuten überschreitet.
+    - Wie lange ein Mensch braucht, misst er nicht. Der Bericht nennt die Schritte und Eingaben, damit sich das abschätzen lässt.
+    - Im Stripe-Testmodus läuft er erst mit F-26.
+  - **Teil 4, Qualität:**
+    - **LCP der Creator-Seite:**
+      - Gemessen mit Lighthouse auf dem Handy-Profil, gegen den Produktions-Build (simuliert, 3 Läufe, und devtools).
+      - Liegt er über 2,5 s: Hebel umsetzen (Schriften vorab laden, Bild der Seite priorisieren) und neu messen.
+    - **API p95 mit 10'000 Mitgliedern:**
+      - Ein Werkzeug legt eine Seite mit 10'000 Mitgliedern, Beiträgen und Zahlungen an.
+      - k6 misst die Lesezugriffe: öffentliche Seite, Beiträge, Beitrag, Studio-Mitglieder, Studio-Start und Einnahmen, Bibliothek eines Mitglieds.
+      - Ziel: p95 unter 300 ms. Gemessen wird lokal; der Bericht nennt den Rechner.
+    - **Zugriff nach Kauf:** die Messwerte aus den Browser-Tests von 19 und 20, neu laufen lassen.
+    - **Browser:**
+      - In der CI laufen Chromium, WebKit und Firefox.
+      - Microsoft Edge wird von `packages.microsoft.com` installiert und läuft mit den Browser-Tests (`channel: 'msedge'`).
+      - Echtes Safari braucht einen Mac; das geht in dieser Umgebung nicht und steht im Bericht als nicht gelaufen.
+      - Von jedem Browser wird nur die aktuelle Version geprüft, nicht die zwei neuesten.
+    - **Abdeckung:** die Werte der CI je Paket ausweisen.
+  - **Teil 5, Wiederherstellung und Schlussbericht:**
+    - **Probe-Wiederherstellung:**
+      - Skript `tools/restore-drill.sh`: Sicherung mit `pg_dump`, Wiederherstellung in eine neue Datenbank, Vergleich der Zeilen je Tabelle, Kontobuch je Buchung null, Stand der Migrationen, danach Aufräumen.
+      - Es läuft lokal gegen die Entwicklungsdatenbank. Für die Probe je Quartal (PRD Abschnitt 12) ist es wiederverwendbar.
+    - **Schlussbericht** `docs/berichte/28-abnahme-stufe-1.md`:
+      - Alle 16 Kriterien mit Beleg oder dem Grund, warum sie nicht abgenommen sind.
+      - Die Qualitätstabelle mit Messwerten.
+      - Was für die Gesamtabnahme fehlt.
+    - Danach HALT C.
 - **Stand:** offen
 
 > **HALT C:** Bevor auf Railway etwas angelegt wird, wird angehalten.
