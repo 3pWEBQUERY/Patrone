@@ -109,6 +109,8 @@ const RAW_SQL: Rule = {
       'the pages listed in the feed with their owner and newest public post, joined on creator_id, one bound statement (F-29)',
     'packages/db/src/fans.ts':
       'counts who also chose what across creators for the recommendation, only numbers, one bound statement (F-29)',
+    'packages/db/src/income.ts':
+      'the income figures of one creator from the ledger, each statement bound and filtered on creator_id; the daily summary under a lock per creator; the creators behind and the statements of a month across creators for the worker, only ids (section 23)',
   },
 };
 
