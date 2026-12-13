@@ -1357,6 +1357,8 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - API gesamt: 788 bestanden, **2 fehlgeschlagen** (Mandantenmatrix für Mediendateien) und 2 Testdateien abgebrochen (`library`, `media`), alle wegen des fehlenden S3-Speichers; 39 übersprungen. Architekturprüfung grün.
     - db 488 bestanden, Abdeckung 98,0 % der Anweisungen und 94,6 % der Verzweigungen. domain 491 bestanden, i18n 11 bestanden.
     - Typen (alle Pakete und Web) und ESLint fehlerfrei.
+  - **CI für Teil 3:**
+    - `df8ddb7`: **Grün** (Lauf 49058484791): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden. Mit S3, ClamAV und Mailpit liefen dort auch die Tests, die lokal fehlen.
 
 ### 24. Postfach und bezahlte Nachrichten
 - **PRD:** D-1 bis D-4; Abschnitt 2 (unter 18); Abschnitt 9 (Transfer nach Lieferung).
