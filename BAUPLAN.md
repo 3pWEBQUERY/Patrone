@@ -1576,6 +1576,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - API: 790 bestanden, **2 fehlgeschlagen** (Mandantenmatrix für Mediendateien), 2 Dateien abgebrochen (`library`, `media`), alle wegen S3. 39 übersprungen. `notifications.test.ts` 17 bestanden.
     - E-Mail: 97 bestanden, **3 fehlgeschlagen** (Mailpit). i18n: 11 bestanden.
     - Lint und Typen in domain, access, db, email, i18n, worker, api und web fehlerfrei.
+  - **CI für Teil 2:** `e94b62f` **grün** (Lauf 49071992622): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden.
   - **Für die nächsten Teile vorgemerkt:**
     - Teil 3:
       - Postfach-Routen für Fan und Studio, Echtzeit über WebSocket, Aufträge `notify` nach jeder Nachricht.
