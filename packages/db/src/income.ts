@@ -5,6 +5,7 @@ import {
   formatCalendarDate,
   isCalendarDate,
   money,
+  monthBounds,
   REVENUE_KINDS,
   startOfDayIn,
   type BookingFigures,
@@ -198,6 +199,24 @@ export interface SummarizedDays {
  */
 export const DAY_SETTLE_MINUTES = 10;
 
+/** The last day that is closed at `now`: it ended DAY_SETTLE_MINUTES ago. */
+export function lastSettledDay(timeZone: string, now: Date): CalendarDate {
+  const settled = new Date(now.getTime() - DAY_SETTLE_MINUTES * 60_000);
+  return addDays(dayOf(timeZone, settled), -1);
+}
+
+/** A monthly statement that is ready (F-71). */
+export interface StatementRow {
+  /** The first day of the month. */
+  readonly month: CalendarDate;
+  readonly readyAt: Date;
+}
+
+/** A ready statement whose e-mail has not gone out yet (F-71, point 5). */
+export interface StatementDue extends StatementRow {
+  readonly creatorId: string;
+}
+
 export interface Income {
   /** Income bookings in booking order, with their figures. */
   bookings(query: BookingQuery): Promise<IncomeBooking[]>;
@@ -229,6 +248,32 @@ export interface Income {
   summarizeNext(creatorId: string, timeZone: string, now: Date): Promise<CalendarDate | null>;
   /** The summed-up days in [from, to] and how far the summary goes. */
   days(creatorId: string, from: CalendarDate, to: CalendarDate): Promise<SummarizedDays>;
+  /**
+   * Creators whose summary does not reach `through` yet, though they have a
+   * booking by its end in `timeZone`; in the order of their id and after
+   * `after`; across creators, for the worker.
+   */
+  creatorsBehind(
+    through: CalendarDate,
+    timeZone: string,
+    after: string | null,
+    limit: number,
+  ): Promise<string[]>;
+  /**
+   * Makes the statements of a month ready for every creator with a booking
+   * in it (F-71, point 3), once; returns how many were new. `month` is its
+   * first day; its bounds are midnight in `timeZone`.
+   */
+  prepareStatements(month: CalendarDate, timeZone: string, readyAt: Date): Promise<number>;
+  /** Ready statements whose e-mail has not gone out, oldest first; across creators. */
+  unmailedStatements(limit: number): Promise<StatementDue[]>;
+  /**
+   * Notes that a statement's e-mail is done with: queued, or there was
+   * nobody to write to; false if it was noted before.
+   */
+  markStatementMailed(creatorId: string, month: CalendarDate, at: Date): Promise<boolean>;
+  /** A creator's ready statements, newest first. */
+  statements(creatorId: string): Promise<StatementRow[]>;
 }
 
 // ── SQL ───────────────────────────────────────────────────────────────────
@@ -364,6 +409,16 @@ function checkCreator(creatorId: string): void {
 
 function checkLimit(limit: number): void {
   if (!Number.isInteger(limit) || limit < 1) throw new RangeError('A list needs a positive limit');
+}
+
+function checkDay(day: CalendarDate): void {
+  if (!isCalendarDate(day)) throw new RangeError('Not a calendar date');
+}
+
+function checkMonth(month: CalendarDate): void {
+  if (!isCalendarDate(month) || month.day !== 1) {
+    throw new RangeError('A month is given by its first day');
+  }
 }
 
 function checkPeriod(from: Date, to: Date): void {
@@ -886,9 +941,8 @@ export function createIncome(client: PrismaClient): Income {
 
     async days(creatorId, from, to) {
       checkCreator(creatorId);
-      if (!isCalendarDate(from) || !isCalendarDate(to)) {
-        throw new RangeError('Days are calendar dates');
-      }
+      checkDay(from);
+      checkDay(to);
       const [progress, rows] = await Promise.all([
         client.$queryRaw<{ through: Date }[]>`
           SELECT "through" FROM "analytics_progress" WHERE "creator_id" = ${creatorId}::uuid`,
@@ -906,6 +960,75 @@ export function createIncome(client: PrismaClient): Income {
         through: through === undefined ? null : calendarDateOf(through.through),
         rows: rows.map(toDayRow),
       };
+    },
+
+    async creatorsBehind(through, timeZone, after, limit) {
+      checkDay(through);
+      if (after !== null) checkCreator(after);
+      checkLimit(limit);
+      const end = startOfDayIn(timeZone, addDays(through, 1));
+      // Summed up part of the way, or never and with a booking by the end of `through`.
+      const rows = await client.$queryRaw<{ creator_id: string }[]>`
+        SELECT c."id" AS "creator_id"
+          FROM "creators" c
+          LEFT JOIN "analytics_progress" p ON p."creator_id" = c."id"
+         WHERE (p."through" < ${formatCalendarDate(through)}::date
+                OR (p."through" IS NULL AND EXISTS (
+                      SELECT 1 FROM "ledger_transactions" b
+                       WHERE b."creator_id" = c."id" AND b."created_at" < ${end})))
+           AND (${after}::uuid IS NULL OR c."id" > ${after}::uuid)
+         ORDER BY c."id"
+         LIMIT ${limit}`;
+      return rows.map((row) => row.creator_id);
+    },
+
+    async prepareStatements(month, timeZone, readyAt) {
+      checkMonth(month);
+      const { from, to } = monthBounds(timeZone, month);
+      if (readyAt.getTime() < to.getTime()) {
+        throw new RangeError('A statement is ready after its month');
+      }
+      return client.$executeRaw`
+        INSERT INTO "monthly_statements" ("creator_id", "month", "ready_at")
+        SELECT DISTINCT b."creator_id", ${formatCalendarDate(month)}::date, ${readyAt}::timestamptz
+          FROM "ledger_transactions" b
+         WHERE b."created_at" >= ${from} AND b."created_at" < ${to}
+        ON CONFLICT ("creator_id", "month") DO NOTHING`;
+    },
+
+    async unmailedStatements(limit) {
+      checkLimit(limit);
+      const rows = await client.monthlyStatement.findMany({
+        where: { mailedAt: null },
+        orderBy: [{ readyAt: 'asc' }, { creatorId: 'asc' }, { month: 'asc' }],
+        select: { creatorId: true, month: true, readyAt: true },
+        take: limit,
+      });
+      return rows.map((row) => ({
+        creatorId: row.creatorId,
+        month: calendarDateOf(row.month),
+        readyAt: row.readyAt,
+      }));
+    },
+
+    async markStatementMailed(creatorId, month, at) {
+      checkCreator(creatorId);
+      checkMonth(month);
+      const count = await client.$executeRaw`
+        UPDATE "monthly_statements" SET "mailed_at" = ${at}
+         WHERE "creator_id" = ${creatorId}::uuid AND "month" = ${formatCalendarDate(month)}::date
+           AND "mailed_at" IS NULL`;
+      return count === 1;
+    },
+
+    async statements(creatorId) {
+      checkCreator(creatorId);
+      const rows = await client.monthlyStatement.findMany({
+        where: { creatorId },
+        orderBy: { month: 'desc' },
+        select: { month: true, readyAt: true },
+      });
+      return rows.map((row) => ({ month: calendarDateOf(row.month), readyAt: row.readyAt }));
     },
   };
 }

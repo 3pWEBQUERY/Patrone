@@ -2821,7 +2821,8 @@ model MonthlyStatement {
   /// The first day of the month.
   month     DateTime  @db.Date
   readyAt   DateTime  @map("ready_at") @db.Timestamptz(3)
-  /// When the e-mail «Deine Abrechnung ist bereit» was queued; it goes once.
+  /// When the e-mail «Deine Abrechnung ist bereit» was queued, or found nobody
+  /// to write to (the owner's account is deleted); it goes once.
   mailedAt  DateTime? @map("mailed_at") @db.Timestamptz(3)
 
   creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)

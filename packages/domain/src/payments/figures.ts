@@ -1,5 +1,6 @@
 import {
   formatCalendarDate,
+  hourOfDayIn,
   isCalendarDate,
   startOfDayIn,
   todayIn,
@@ -281,3 +282,29 @@ export const MRR_CHART_MONTHS = 6;
 export const INCOME_ROWS_SHOWN = 40;
 /** Payments the studio's start shows (template: «Letzte Zahlungen»). */
 export const START_ROWS_SHOWN = 5;
+
+// ── The monthly statement (F-71) ─────────────────────────────────────────
+
+/** A month's statement is ready on the 1st of the next month at this hour (F-71, point 3). */
+export const STATEMENT_HOUR = 6;
+
+/** The instants a calendar month begins and ends in a time zone; the end is excluded. */
+export function monthBounds(timeZone: string, month: CalendarDate): { from: Date; to: Date } {
+  const first = { year: month.year, month: month.month, day: 1 };
+  return {
+    from: startOfDayIn(timeZone, first),
+    to: startOfDayIn(timeZone, addCalendarMonths(first, 1)),
+  };
+}
+
+/**
+ * The latest month whose statement is due at `now` (F-71, point 3): the
+ * last month from the 1st at 06:00 on, the one before until then. As the
+ * first day of the month.
+ */
+export function dueStatementMonth(timeZone: string, now: Date): CalendarDate {
+  const today = dayOf(timeZone, now);
+  const thisMonth = { year: today.year, month: today.month, day: 1 };
+  const readyAt = hourOfDayIn(timeZone, thisMonth, STATEMENT_HOUR);
+  return addCalendarMonths(thisMonth, now.getTime() >= readyAt.getTime() ? -1 : -2);
+}

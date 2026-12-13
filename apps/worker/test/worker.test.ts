@@ -5,7 +5,13 @@ import { randomUUID } from 'node:crypto';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { ConfigError } from '@aera/config';
-import { EMAIL_QUEUE, PAYMENTS_QUEUE, QUEUE_PREFIX, type EmailJob } from '@aera/email';
+import {
+  EMAIL_QUEUE,
+  INCOME_QUEUE,
+  PAYMENTS_QUEUE,
+  QUEUE_PREFIX,
+  type EmailJob,
+} from '@aera/email';
 import type { PaymentProvider } from '@aera/payments';
 import { createMemoryProvider } from '@aera/payments/testing';
 import { emailIdempotencyKey, startEmailWorker } from '../src/email-worker.js';
@@ -202,15 +208,19 @@ describe('the e-mail worker', () => {
     };
     cleanups.push(async () => {
       for (const prefix of prefixes) {
-        const queue = new Queue(PAYMENTS_QUEUE, { connection, prefix });
-        await queue.obliterate({ force: true });
-        await queue.close();
+        for (const name of [PAYMENTS_QUEUE, INCOME_QUEUE]) {
+          const queue = new Queue(name, { connection, prefix });
+          await queue.obliterate({ force: true });
+          await queue.close();
+        }
       }
     });
 
     const off = await start({ ...process.env, STRIPE_SECRET_KEY: '' });
     expect(off.payments).toBe('off: no STRIPE_SECRET_KEY');
     expect(off.queues).not.toContain(PAYMENTS_QUEUE);
+    // The income figures read the ledger only and run without a provider.
+    expect(off.queues).toContain(INCOME_QUEUE);
 
     const memory = await start({ ...process.env, STRIPE_SECRET_KEY: '' }, createMemoryProvider());
     expect(memory.payments).toBe('on');

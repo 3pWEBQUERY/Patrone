@@ -21,6 +21,8 @@ import {
   type ProviderAccount,
   type ProviderCheckout,
   type ProviderEvent,
+  type ProviderBalance,
+  type ProviderBalanceAmount,
   type ProviderPayout,
   type ProviderPayoutStatus,
   type ProviderTransfer,
@@ -163,6 +165,21 @@ function toPayout(payout: Stripe.Payout): ProviderPayout {
     arrivalAt: new Date(payout.arrival_date * 1000),
     failureCode: payout.failure_code ?? null,
     createdAt: new Date(payout.created * 1000),
+  };
+}
+
+function toBalanceAmounts(
+  amounts: readonly { readonly amount: number; readonly currency: string }[],
+): ProviderBalanceAmount[] {
+  return amounts
+    .map((entry) => ({ currency: entry.currency.toUpperCase(), amount: BigInt(entry.amount) }))
+    .sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
+function toBalance(balance: Stripe.Balance): ProviderBalance {
+  return {
+    available: toBalanceAmounts(balance.available),
+    pending: toBalanceAmounts(balance.pending),
   };
 }
 
@@ -442,6 +459,9 @@ export function createStripeProvider(
         ),
         toPayout,
       ),
+
+    retrieveBalance: (accountId) =>
+      call(async () => toBalance(await stripe.balance.retrieve({}, { stripeAccount: accountId }))),
 
     parseEvent(payload, signature): ProviderEvent {
       if (config.webhookSecret === null) {

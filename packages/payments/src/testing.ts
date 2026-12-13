@@ -12,6 +12,7 @@ import {
   type ProviderAccount,
   type ProviderCheckout,
   type ProviderEvent,
+  type ProviderBalanceAmount,
   type ProviderPayout,
   type ProviderTransfer,
 } from './provider.js';
@@ -100,6 +101,11 @@ export interface MemoryProvider extends PaymentProvider, MemoryMemberships, Memo
   readonly transfers: Map<string, ProviderTransfer>;
   /** Payouts by account. */
   readonly payouts: Map<string, ProviderPayout[]>;
+  /**
+   * What is on its way to each account and not available yet, as a test
+   * sets it; the available balance follows from transfers and payouts.
+   */
+  readonly pending: Map<string, ProviderBalanceAmount[]>;
   /** Every call with its input, in order. */
   readonly calls: { method: Method; input: unknown }[];
   /** Makes the next call of a method throw this error (once). */
@@ -127,6 +133,7 @@ export function createMemoryProvider(
   const intervals = new Map<string, PayoutInterval>();
   const transfers = new Map<string, ProviderTransfer>();
   const payouts = new Map<string, ProviderPayout[]>();
+  const pending = new Map<string, ProviderBalanceAmount[]>();
   const calls: MemoryProvider['calls'] = [];
   const failures = new Map<Method, ProviderError>();
   /** Idempotency keys and what they answered, as Stripe keeps them. */
@@ -292,6 +299,7 @@ export function createMemoryProvider(
     intervals,
     transfers,
     payouts,
+    pending,
     calls,
     failNext: (method, error) => void failures.set(method, error),
     updateAccount(id, change) {
@@ -401,6 +409,30 @@ export function createMemoryProvider(
           .filter((payout) => payout.createdAt >= from)
           .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()),
       );
+    },
+    async retrieveBalance(accountId) {
+      enter('retrieveBalance', accountId);
+      account(accountId);
+      // What was sent, less what was taken back and paid out to the bank.
+      const available = new Map<string, bigint>();
+      const add = (currency: string, amount: bigint) =>
+        available.set(currency, (available.get(currency) ?? 0n) + amount);
+      for (const transfer of transfers.values()) {
+        if (transfer.destination !== accountId) continue;
+        add(transfer.currency, transfer.amount - transfer.amountReversed);
+      }
+      for (const payout of payouts.get(accountId) ?? []) {
+        if (payout.status === 'failed' || payout.status === 'canceled') continue;
+        add(payout.currency, -payout.amount);
+      }
+      const byCurrency = (a: ProviderBalanceAmount, b: ProviderBalanceAmount) =>
+        a.currency.localeCompare(b.currency);
+      return {
+        available: [...available]
+          .map(([currency, amount]) => ({ currency, amount }))
+          .sort(byCurrency),
+        pending: [...(pending.get(accountId) ?? [])].sort(byCurrency),
+      };
     },
     parseEvent(payload: Buffer, signature: string): ProviderEvent {
       return signer.parseEvent(payload, signature);

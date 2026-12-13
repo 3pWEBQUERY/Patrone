@@ -9,6 +9,7 @@ import { createStripeProvider, type PaymentProvider } from '@aera/payments';
 import { createStorage } from '@aera/storage';
 import { startDataExportWorker } from './data-export.js';
 import { startEmailWorker } from './email-worker.js';
+import { INCOME_CONCURRENCY, startIncomeWorker } from './income.js';
 import { startMediaWorker } from './media-worker.js';
 import { PAYMENTS_CONCURRENCY, startPaymentsWorker } from './payments.js';
 import { startPostMailWorker } from './post-mail.js';
@@ -90,6 +91,15 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     now: () => new Date(),
     prefix,
   });
+  // Reads the ledger only, so it runs with or without a payment provider.
+  const income = await startIncomeWorker({
+    connection,
+    db,
+    platform: { webOrigin: config.webOrigin, timeZone: PLATFORM_TIME_ZONE },
+    logger,
+    now: () => new Date(),
+    prefix,
+  });
   // Without a key, events wait in the database and transfers stay scheduled.
   const provider =
     deps.paymentProvider !== undefined
@@ -127,6 +137,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     media.waitUntilReady(),
     postMail.worker.waitUntilReady(),
     dataExport.worker.waitUntilReady(),
+    income.worker.waitUntilReady(),
     payments?.worker.waitUntilReady(),
   ]);
   logger.info(
@@ -136,6 +147,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
         media.name,
         postMail.worker.name,
         dataExport.worker.name,
+        income.worker.name,
         ...(payments === null ? [] : [payments.worker.name]),
       ],
       concurrency: {
@@ -143,6 +155,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
         [media.name]: config.mediaConcurrency,
         [postMail.worker.name]: POST_MAIL_CONCURRENCY,
         [dataExport.worker.name]: 1,
+        [income.worker.name]: INCOME_CONCURRENCY,
         ...(payments === null ? {} : { [payments.worker.name]: PAYMENTS_CONCURRENCY }),
       },
       payments: payments === null ? 'off: no STRIPE_SECRET_KEY' : 'on',
@@ -159,6 +172,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
         media.close(),
         postMail.close(),
         dataExport.close(),
+        income.close(),
         payments?.close(),
       ]);
       mailer.close();

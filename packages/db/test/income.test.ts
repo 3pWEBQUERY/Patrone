@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addCalendarMonths,
   addDays,
   bookingFiguresOf,
   dayOf,
+  monthBounds,
   money,
   paymentJournal,
   splitPayment,
@@ -10,7 +12,12 @@ import {
   type CalendarDate,
   type FeeBearer,
 } from '@aera/domain';
-import { DAY_SETTLE_MINUTES, type AnalyticsDayRow, type IncomeBooking } from '../src/income.js';
+import {
+  DAY_SETTLE_MINUTES,
+  lastSettledDay,
+  type AnalyticsDayRow,
+  type IncomeBooking,
+} from '../src/income.js';
 import { accountBalances, loadJournal } from '../src/ledger.js';
 import {
   markTransferSent,
@@ -467,6 +474,17 @@ describe('income bookings', () => {
     });
     expect(total?.refunded).toBe(-200n);
     expect(total?.disputed).toBe(0n);
+    // The lines of the monthly statement add up to the share (F-71, point 1).
+    if (total === undefined) throw new Error('no total');
+    const grossOfPayments = Object.values(total.gross).reduce((a, b) => a + b, 0n);
+    expect(
+      grossOfPayments +
+        total.refunded +
+        total.disputed -
+        total.tax -
+        total.paymentFees -
+        total.platformFees,
+    ).toBe(total.net);
     expect(await ctx.db.income.counts(s.creator.id, null, null)).toMatchObject({
       all: 10,
       byKind: { post: 10 },
@@ -967,6 +985,119 @@ describe('daily summary', () => {
   });
 });
 
+describe('summaries and statements across creators', () => {
+  it('knows the last closed day, ten minutes after midnight in Zurich', () => {
+    // 00:05 on 14 December in Zurich: the 13th is not closed yet.
+    expect(lastSettledDay(TZ, new Date('2026-12-13T23:05:00Z'))).toEqual({
+      year: 2026,
+      month: 12,
+      day: 12,
+    });
+    expect(lastSettledDay(TZ, new Date('2026-12-13T23:10:00Z'))).toEqual({
+      year: 2026,
+      month: 12,
+      day: 13,
+    });
+  });
+
+  it('finds the creators whose summary is behind, page by page', async () => {
+    const behind = await studio();
+    await buyPost(behind);
+    await backdate(behind.creator.id, new Date(0), 3 * DAY);
+    const caughtUp = await studio();
+    await buyPost(caughtUp);
+    await backdate(caughtUp.creator.id, new Date(0), 3 * DAY);
+    const quiet = await studio();
+    // Booked today only: nothing to sum up before tomorrow.
+    const fresh = await studio();
+    await buyPost(fresh);
+    const through = lastSettledDay(TZ, new Date());
+    for (;;) {
+      if ((await ctx.db.income.summarizeNext(caughtUp.creator.id, TZ, new Date())) === null) break;
+    }
+    // Part of the way is still behind.
+    const partly = await studio();
+    await buyPost(partly);
+    await backdate(partly.creator.id, new Date(0), 3 * DAY);
+    expect(await ctx.db.income.summarizeNext(partly.creator.id, TZ, new Date())).not.toBeNull();
+
+    const ids = await ctx.db.income.creatorsBehind(through, TZ, null, 10_000);
+    expect(ids).toEqual(expect.arrayContaining([behind.creator.id, partly.creator.id]));
+    expect(ids).not.toContain(caughtUp.creator.id);
+    expect(ids).not.toContain(quiet.creator.id);
+    expect(ids).not.toContain(fresh.creator.id);
+    expect(ids).toEqual([...ids].sort());
+    // Page by page, each creator once.
+    const paged: string[] = [];
+    let after: string | null = null;
+    for (;;) {
+      const page: string[] = await ctx.db.income.creatorsBehind(through, TZ, after, 1);
+      const last = page.at(-1);
+      if (last === undefined) break;
+      expect(page).toHaveLength(1);
+      paged.push(...page);
+      after = last;
+    }
+    expect(paged).toEqual(ids);
+    await expect(ctx.db.income.creatorsBehind(through, TZ, null, 0)).rejects.toThrow(RangeError);
+    await expect(ctx.db.income.creatorsBehind(through, TZ, 'not-a-uuid', 1)).rejects.toThrow(
+      RangeError,
+    );
+    await expect(
+      ctx.db.income.creatorsBehind({ year: 2026, month: 2, day: 30 }, TZ, null, 1),
+    ).rejects.toThrow(RangeError);
+  });
+
+  it('makes a month’s statements ready once and notes each e-mail once', async () => {
+    // A month long past, so that no other test books into it.
+    const month = addCalendarMonths({ ...dayOf(TZ, new Date()), day: 1 }, -14);
+    const { from, to } = monthBounds(TZ, month);
+    const intoMonth = async (creatorId: string) => {
+      const now = Date.now();
+      await backdate(creatorId, new Date(0), now - (from.getTime() + 2 * DAY));
+    };
+    const named = await studio();
+    await buyPost(named);
+    await intoMonth(named.creator.id);
+    const plain = await studio();
+    await buyPost(plain);
+    await intoMonth(plain.creator.id);
+    const later = await studio();
+    await buyPost(later);
+
+    const readyAt = new Date(to.getTime() + 6 * HOUR);
+    expect(await ctx.db.income.prepareStatements(month, TZ, readyAt)).toBe(2);
+    expect(await ctx.db.income.prepareStatements(month, TZ, new Date())).toBe(0);
+    expect(await ctx.db.income.statements(named.creator.id)).toEqual([{ month, readyAt }]);
+    expect(await ctx.db.income.statements(later.creator.id)).toEqual([]);
+
+    const unmailed = await ctx.db.income.unmailedStatements(10_000);
+    const mine = unmailed.filter((row) =>
+      [named.creator.id, plain.creator.id].includes(row.creatorId),
+    );
+    expect(mine).toEqual(
+      [
+        { creatorId: named.creator.id, month, readyAt },
+        { creatorId: plain.creator.id, month, readyAt },
+      ].sort((a, b) => a.creatorId.localeCompare(b.creatorId)),
+    );
+    expect(await ctx.db.income.markStatementMailed(named.creator.id, month, new Date())).toBe(true);
+    expect(await ctx.db.income.markStatementMailed(named.creator.id, month, new Date())).toBe(
+      false,
+    );
+    expect(
+      (await ctx.db.income.unmailedStatements(10_000)).map((row) => row.creatorId),
+    ).not.toContain(named.creator.id);
+    expect(await ctx.db.income.unmailedStatements(1)).toHaveLength(1);
+
+    await expect(ctx.db.income.prepareStatements(month, TZ, from)).rejects.toThrow(RangeError);
+    await expect(
+      ctx.db.income.prepareStatements({ ...month, day: 2 }, TZ, readyAt),
+    ).rejects.toThrow(RangeError);
+    await expect(ctx.db.income.unmailedStatements(0)).rejects.toThrow(RangeError);
+  });
+});
+
 describe('tenancy', () => {
   it('reads one creator only and refuses anything but a creator id', async () => {
     const mine = await studio();
@@ -991,6 +1122,7 @@ describe('tenancy', () => {
     expect(await ctx.db.income.unpaidInvoices(c, 10)).toEqual([]);
     expect(await ctx.db.income.unpaidCount(c)).toBe(0);
     expect(await ctx.db.income.cancellations(c, from, to)).toBe(0);
+    expect(await ctx.db.income.statements(c)).toEqual([]);
     expect(await allBookings(theirs)).toHaveLength(2);
 
     const bad = 'not-a-uuid';
@@ -1016,6 +1148,8 @@ describe('tenancy', () => {
       income.heldShare(bad),
       income.firstBookingAt(bad),
       income.summarizeNext(bad, TZ, new Date()),
+      income.markStatementMailed(bad, { year: 2026, month: 11, day: 1 }, new Date()),
+      income.statements(bad),
       income.days(bad, dayOf(TZ, from), dayOf(TZ, to)),
     ];
     for (const refusal of refusals) await expect(refusal).rejects.toThrow(RangeError);

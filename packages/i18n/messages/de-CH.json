@@ -1375,6 +1375,15 @@
       "contest": "Aera kann die Rückbuchung bei der Bank anfechten. Gewinnt Aera, bekommst du deinen Anteil zurück.",
       "button": "Einnahmen ansehen",
       "footer": "Du bekommst diese E-Mail, weil du bei Aera eine Seite führst."
+    },
+    "statementReady": {
+      "subject": "Deine Abrechnung für {month} ist bereit",
+      "preview": "Du findest sie im Studio unter «Einnahmen».",
+      "greeting": "Hallo",
+      "body": "Die Abrechnung von {page} für {month} ist bereit. Sie zeigt deine Anteile und die Gebühren aller Buchungen des Monats.",
+      "where": "Du findest sie im Studio unter «Einnahmen» als PDF. Zum Laden meldest du dich an und bestätigst mit deinem zweiten Faktor.",
+      "button": "Abrechnung ansehen",
+      "footer": "Du bekommst diese E-Mail, weil du bei Aera eine Seite führst. Sie gehört zu deinem Vertrag und lässt sich nicht abbestellen."
     }
   },
   "auth": {
@@ -2483,6 +2492,39 @@
     "full": "Damit ist die ganze Zahlung erstattet.",
     "part": "Damit ist ein Teil der Zahlung erstattet.",
     "fileName": "Gutschrift-{number}.pdf"
+  },
+  "statement": {
+    "title": "Abrechnung",
+    "page": "Seite",
+    "period": "Zeitraum",
+    "readyAt": "Bereit seit",
+    "currency": "In {currency}",
+    "payments": "{count, plural, one {# Zahlung} other {# Zahlungen}}",
+    "gross": "{kind, select, membership {Mitgliedschaften} post {Beiträge} product {Produkte} other {Trinkgeld}}",
+    "refunded": "Erstattungen",
+    "disputed": "Rückbuchungen",
+    "tax": "Steuer",
+    "paymentFees": "Zahlungsgebühren",
+    "platformFees": "Plattformgebühr",
+    "net": "Dein Anteil",
+    "transferred": "Überwiesen auf dein Stripe-Konto",
+    "bookings": "Alle Buchungen des Monats",
+    "columns": {
+      "date": "Datum",
+      "number": "Beleg",
+      "kind": "Art",
+      "gross": "Brutto",
+      "deductions": "Steuer und Gebühren",
+      "net": "Anteil"
+    },
+    "kind": "{kind, select, payment {Zahlung} refund {Erstattung} dispute {Rückbuchung} disputeFee {Gebühr für Rückbuchung} refundReversed {Erstattung zurückgenommen} disputeReversed {Rückbuchung zurückgenommen} disputeFeeReversed {Gebühr für Rückbuchung zurückgenommen} other {Buchung}}",
+    "revenue": "{kind, select, membership {Mitgliedschaft} post {Beitrag} product {Produkt} other {Trinkgeld}}",
+    "none": "In diesem Monat gab es keine Zahlungen, Erstattungen oder Rückbuchungen.",
+    "counted": "Jede Buchung zählt an dem Tag, an dem Aera sie gebucht hat, in Zürcher Zeit.",
+    "payouts": "Die Auszahlungen von deinem Stripe-Konto auf die Bank findest du im Studio unter «Einnahmen».",
+    "notVat": "Diese Abrechnung ist keine Rechnung im Sinne der Mehrwertsteuer.",
+    "pages": "{page} / {pages}",
+    "fileName": "Abrechnung-{month}.pdf"
   },
   "join": {
     "title": "Mitglied werden",

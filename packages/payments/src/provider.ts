@@ -109,6 +109,22 @@ export interface ProviderPayout {
   readonly createdAt: Date;
 }
 
+/** An amount of an account's balance in one currency. */
+export interface ProviderBalanceAmount {
+  /** ISO 4217, upper case. */
+  readonly currency: string;
+  /** Minor units; negative when the account owes the provider. */
+  readonly amount: bigint;
+}
+
+/** What a connected account holds at the provider, by currency (section 23, F-70 point 5). */
+export interface ProviderBalance {
+  /** Can be paid out now. */
+  readonly available: readonly ProviderBalanceAmount[];
+  /** On its way, not available yet. */
+  readonly pending: readonly ProviderBalanceAmount[];
+}
+
 /** A one-off payment of a fan in the provider's embedded checkout (section 19). */
 export interface NewCheckout {
   readonly orderId: string;
@@ -565,6 +581,8 @@ export interface PaymentProvider {
   retrievePayout(accountId: string, payoutId: string): Promise<ProviderPayout>;
   /** Payouts of an account created at or after `from`, newest first. */
   listPayouts(accountId: string, from: Date): AsyncIterable<ProviderPayout>;
+  /** What a connected account holds, by currency in alphabetical order. */
+  retrieveBalance(accountId: string): Promise<ProviderBalance>;
   // Memberships (section 20).
   /** Returns the provider's customer. */
   createCustomer(input: NewCustomer): Promise<string>;

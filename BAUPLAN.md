@@ -1297,6 +1297,35 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - domain: 488 bestanden.
     - db: 484 bestanden, davon 13 in `income.test.ts`. Abdeckung db 98,0 % der Anweisungen und 94,7 % der Verzweigungen; `income.ts` 100 % der Zeilen und 98,7 % der Verzweigungen.
     - Typen in allen Paketen fehlerfrei.
+  - **CI für Teil 1:**
+    - `420746c`: **rot**. Die Architekturprüfung «Eigenes SQL nur, wo es geprüft ist» fand 18 Abfragen in `packages/db/src/income.ts` ohne Freigabe; 778 von 779 Tests bestanden, E2E übersprungen.
+    - `3a62e5c`: Freigabe mit Begründung in `architecture.test.ts` ergänzt. Ergebnis: steht nach dem Lauf in einem eigenen Commit.
+  - **Teil 2 gebaut (13.12.2026):**
+    - Anbieter: `retrieveBalance` liest den Stand des Stripe-Kontos des Creators, verfügbar und ausstehend, je Währung. Im Stripe-Anbieter über `balance.retrieve` für das verbundene Konto, im Ersatz aus Transfers, Transfer-Rückbuchungen und Auszahlungen.
+    - Worker, Warteschlange `income`, mit zwei stündlichen Zeitplänen:
+      - «Verdichten»: sucht seitenweise die Creator, deren Verdichtung hinter dem letzten abgeschlossenen Tag liegt (Tagesende plus 10 Minuten), und reiht je Creator und Zieltag einen Auftrag ein. Ein Auftrag holt bis zu 400 Tage nach.
+      - «Abrechnungen»: stellt ab dem 1. um 6 Uhr Zürcher Zeit die Abrechnungen des Vormonats bereit. Danach reiht er für jede bereite Abrechnung genau eine E-Mail an die Person ein, der die Seite gehört, und hält das fest.
+    - Abrechnung als PDF (`apps/api/src/statement.ts`, de-CH und en), aus dem Kontobuch:
+      - Absender wie auf den Belegen, Seite, Zeitraum, «Bereit seit».
+      - Je Währung: Zahlungen mit Brutto je Erlösart, Erstattungen, Rückbuchungen, Steuer, Zahlungsgebühren, Plattformgebühr, «Dein Anteil», «Überwiesen auf dein Stripe-Konto».
+      - Alle Buchungen des Monats mit Datum, Beleg, Art, Brutto, Steuer und Gebühren, Anteil; ohne Adresse oder Nachricht eines Fans. Auf jeder Seite wiederholt sich der Tabellenkopf; unten stehen Seitenzahlen.
+      - Hinweise zum Buchungstag, zu den Auszahlungen und zur Mehrwertsteuer.
+      - Für denselben Monat ist die Datei immer gleich.
+    - E-Mail «Deine Abrechnung ist bereit» in de-CH und en, mit Link zu den Einnahmen.
+    - Schrift und PDF-Sammeln teilen sich Beleg, Gutschrift und Abrechnung (`registerFonts`, `collect` in `receipt.ts`).
+  - **Abweichungen vom Plan (Teil 2):**
+    - Statt eines täglichen Cron-Laufs laufen Verdichtung und Abrechnungen als stündliche Zeitpläne im Worker. Ein verpasster Lauf (Ausfall, Neustart) wird beim nächsten nachgeholt; die Auftrags-ID verhindert doppelte Aufträge.
+    - Abrechnungen werden für den fälligen Monat und die zwei Monate davor bereitgestellt, damit ein Ausfall am Monatsanfang nichts verliert.
+    - Ist das Konto der Person, der die Seite gehört, gelöscht, oder hat der Creator keine Seite, gilt die E-Mail als erledigt und wird nicht nachgeschickt. Die Abrechnung bleibt bereit.
+    - Die Abrechnung wird nicht gespeichert, sondern bei jedem Abruf aus dem Kontobuch erzeugt. Abgeschlossene Monate ändern sich nicht (F-70, Punkt 2).
+  - **Tests Teil 2 (lokal; Docker ist aus, darum fehlen S3, ClamAV und Mailpit):**
+    - domain 491 bestanden; i18n 11 bestanden; payments 120 bestanden, 2 übersprungen (Stripe-Sandbox), `stripe.ts` 99,0 % der Zeilen.
+    - db 487 bestanden, Abdeckung 97,8 % der Anweisungen und 94,6 % der Verzweigungen; `income.ts` 100 % der Zeilen und 98,8 % der Verzweigungen. Neu geprüft: die Zeilen der Abrechnung ergeben zusammen den Anteil.
+    - Worker: 9 neue Tests für Verdichtung, Abrechnungen, E-Mails und Zeitpläne; `income.ts` 98,9 % der Zeilen und 92,6 % der Verzweigungen. Insgesamt 200 bestanden, **5 fehlgeschlagen** (3 ClamAV, 2 Mailpit), 39 übersprungen (S3).
+    - API: 8 neue Tests für die Abrechnung (Texte de-CH und en, PDF, mehrere Seiten, seitenweises Lesen), `statement.ts` 100 % der Zeilen. Insgesamt 746 bestanden, **2 fehlgeschlagen** und 3 Testdateien abgebrochen, alle wegen des fehlenden S3-Speichers; 39 übersprungen. Architekturprüfung grün.
+    - E-Mail: 81 bestanden, **3 fehlgeschlagen** (SMTP über Mailpit).
+    - Cron: 12 bestanden, 3 Testdateien abgebrochen (S3), 23 übersprungen.
+    - Typen (alle Pakete und Web) und ESLint fehlerfrei. Die Abrechnung wurde gerendert und angesehen (drei Seiten mit 70 Buchungen in CHF und EUR).
 
 ### 24. Postfach und bezahlte Nachrichten
 - **PRD:** D-1 bis D-4; Abschnitt 2 (unter 18); Abschnitt 9 (Transfer nach Lieferung).

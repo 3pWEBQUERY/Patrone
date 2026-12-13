@@ -495,6 +495,49 @@ function refundNotice(
   return { subject: format(job.locale, texts.subject, values), text, html };
 }
 
+/** «November 2026» for `2026-11`. */
+function monthName(locale: Locale, month: string): string {
+  const [year, number] = month.split('-').map(Number);
+  return new Intl.DateTimeFormat(locale, {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(year ?? 0, (number ?? 1) - 1, 1)));
+}
+
+function statementReady(
+  job: Extract<EmailJob, { kind: 'statement_ready' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.statementReady;
+  const values = { page: job.pageName, month: monthName(job.locale, job.month) };
+  const body = format(job.locale, texts.body, values);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 24px">${escapeHtml(texts.where)}</p>`,
+      button(job.url, texts.button),
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    body,
+    '',
+    texts.where,
+    '',
+    `${texts.button}: ${job.url}`,
+    '',
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
 function disputeNotice(
   job: Extract<EmailJob, { kind: 'dispute_notice' }>,
   t: Catalog,
@@ -634,5 +677,7 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return disputeNotice(job, t);
     case 'page_closing':
       return pageClosing(job, t);
+    case 'statement_ready':
+      return statementReady(job, t);
   }
 }

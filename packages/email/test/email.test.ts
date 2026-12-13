@@ -837,6 +837,45 @@ describe('dispute e-mail to the creator (section 22, F-67 point 8)', () => {
   });
 });
 
+describe('statement e-mail to the creator (section 23, F-71 point 5)', () => {
+  type Statement = Extract<EmailJob, { kind: 'statement_ready' }>;
+  const statement = (overrides: Partial<Statement> = {}): Statement => ({
+    kind: 'statement_ready',
+    to: 'mara@example.test',
+    locale: 'de-CH',
+    pageName: 'Mara Lindqvist',
+    month: '2026-11',
+    url: 'https://aera.test/studio/einnahmen',
+    ...overrides,
+  });
+
+  it('names the month and the page, and leads to the income without figures', () => {
+    const email = renderEmail(statement());
+    expect(email.subject).toBe('Deine Abrechnung für November 2026 ist bereit');
+    expect(email.text).toContain('Die Abrechnung von Mara Lindqvist für November 2026 ist bereit.');
+    expect(email.text).toContain('im Studio unter «Einnahmen» als PDF');
+    expect(email.text).toContain('Abrechnung ansehen: https://aera.test/studio/einnahmen');
+    expect(email.text).toContain('lässt sich nicht abbestellen');
+    expect(email.text).not.toMatch(/CHF|EUR|USD/);
+    expect(email.html).toContain('href="https://aera.test/studio/einnahmen"');
+  });
+
+  it('speaks English, keeps markup out and takes January of the next year', () => {
+    const english = renderEmail(statement({ locale: 'en', month: '2027-01' }));
+    expect(english.subject).toBe('Your statement for January 2027 is ready');
+    expect(english.text).toContain('You find it as a PDF in the studio under “Income”.');
+    const marked = renderEmail(statement({ pageName: 'Mara <b>L</b>' }));
+    expect(marked.html).toContain('Mara &lt;b&gt;L&lt;/b&gt;');
+  });
+
+  it('is a job only with a month as YYYY-MM', () => {
+    expect(emailJob.safeParse(statement()).success).toBe(true);
+    expect(emailJob.safeParse(statement({ month: '2026-13' })).success).toBe(false);
+    expect(emailJob.safeParse(statement({ month: 'November' })).success).toBe(false);
+    expect(emailJob.safeParse(statement({ url: 'javascript:alert(1)' })).success).toBe(false);
+  });
+});
+
 describe('the link of a payment recovery', () => {
   const key = Buffer.alloc(32, 7);
   const target = { recoveryId: randomUUID(), creatorId: randomUUID() };

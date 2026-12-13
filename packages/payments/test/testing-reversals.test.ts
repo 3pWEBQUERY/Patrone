@@ -211,6 +211,42 @@ describe('transfer reversals in memory', () => {
     expect((await all(provider.listTransferReversals(transfer.id))).map((r) => r.id)).toEqual([
       reversal.id,
     ]);
+
+    // The account's balance: what was sent, less what was taken back and paid out.
+    const payout = (id: string, amount: bigint, status: 'paid' | 'failed', currency = 'CHF') => ({
+      id,
+      amount,
+      currency,
+      status,
+      arrivalAt: new Date(),
+      failureCode: null,
+      createdAt: new Date(),
+    });
+    provider.payouts.set(account.id, [payout('po_1', 200n, 'paid'), payout('po_2', 50n, 'failed')]);
+    await provider.createTransfer({
+      amount: 900n,
+      currency: 'EUR',
+      destination: account.id,
+      sourceCharge: null,
+      transferId: 'aera-transfer-2',
+      creatorId: CREATOR,
+      idempotencyKey: 'transfer/2',
+    });
+    provider.pending.set(account.id, [
+      { currency: 'EUR', amount: 120n },
+      { currency: 'CHF', amount: 300n },
+    ]);
+    expect(await provider.retrieveBalance(account.id)).toEqual({
+      available: [
+        { currency: 'CHF', amount: 100n },
+        { currency: 'EUR', amount: 900n },
+      ],
+      pending: [
+        { currency: 'CHF', amount: 300n },
+        { currency: 'EUR', amount: 120n },
+      ],
+    });
+    await expect(provider.retrieveBalance('acct_none')).rejects.toBeInstanceOf(ProviderError);
   });
 
   it('fails a call once when told to', async () => {

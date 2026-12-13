@@ -1375,6 +1375,15 @@
       "contest": "Aera can contest the chargeback with the bank. If Aera wins, you get your share back.",
       "button": "View income",
       "footer": "You’re getting this email because you run a page on Aera."
+    },
+    "statementReady": {
+      "subject": "Your statement for {month} is ready",
+      "preview": "You find it in the studio under “Income”.",
+      "greeting": "Hello",
+      "body": "The statement of {page} for {month} is ready. It shows your shares and the fees of all bookings of the month.",
+      "where": "You find it as a PDF in the studio under “Income”. To download it, you sign in and confirm with your second factor.",
+      "button": "View statement",
+      "footer": "You get this email because you run a page on Aera. It is part of your contract and cannot be unsubscribed."
     }
   },
   "auth": {
@@ -2483,6 +2492,39 @@
     "full": "That refunds the whole payment.",
     "part": "That refunds part of the payment.",
     "fileName": "Credit-note-{number}.pdf"
+  },
+  "statement": {
+    "title": "Statement",
+    "page": "Page",
+    "period": "Period",
+    "readyAt": "Ready since",
+    "currency": "In {currency}",
+    "payments": "{count, plural, one {# payment} other {# payments}}",
+    "gross": "{kind, select, membership {Memberships} post {Posts} product {Products} other {Tips}}",
+    "refunded": "Refunds",
+    "disputed": "Disputes",
+    "tax": "Tax",
+    "paymentFees": "Payment fees",
+    "platformFees": "Platform fee",
+    "net": "Your share",
+    "transferred": "Transferred to your Stripe account",
+    "bookings": "All bookings of the month",
+    "columns": {
+      "date": "Date",
+      "number": "Receipt",
+      "kind": "Type",
+      "gross": "Gross",
+      "deductions": "Tax and fees",
+      "net": "Share"
+    },
+    "kind": "{kind, select, payment {Payment} refund {Refund} dispute {Dispute} disputeFee {Dispute fee} refundReversed {Refund reversed} disputeReversed {Dispute reversed} disputeFeeReversed {Dispute fee reversed} other {Booking}}",
+    "revenue": "{kind, select, membership {Membership} post {Post} product {Product} other {Tip}}",
+    "none": "There were no payments, refunds or disputes this month.",
+    "counted": "Each booking counts on the day Aera booked it, in Zurich time.",
+    "payouts": "You find the payouts from your Stripe account to your bank in the studio under “Income”.",
+    "notVat": "This statement is not an invoice for VAT purposes.",
+    "pages": "{page} / {pages}",
+    "fileName": "Statement-{month}.pdf"
   },
   "join": {
     "title": "Become a member",

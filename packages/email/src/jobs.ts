@@ -274,6 +274,23 @@ export const disputeNoticeMail = z.object({
   url: link,
 });
 
+/**
+ * A month's statement is ready (F-71, point 5): told to the page's owner,
+ * with a link to the studio's income, where it lies as PDF. The PDF is not
+ * attached, so that no money figures go by e-mail. The e-mail belongs to
+ * the contract and cannot be unsubscribed.
+ */
+export const statementReadyMail = z.object({
+  kind: z.literal('statement_ready'),
+  to: address,
+  locale: z.enum(locales),
+  pageName: z.string().min(1).max(60),
+  /** The month, as YYYY-MM. */
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  /** The studio's income. */
+  url: link,
+});
+
 export const emailJob = z.discriminatedUnion('kind', [
   signInLinkMail,
   guardianConsentMail,
@@ -286,6 +303,7 @@ export const emailJob = z.discriminatedUnion('kind', [
   refundNoticeMail,
   disputeNoticeMail,
   pageClosingMail,
+  statementReadyMail,
 ]);
 
 export type EmailJob = z.infer<typeof emailJob>;
@@ -300,6 +318,7 @@ export type PaymentRecoveryMail = z.infer<typeof paymentRecoveryMail>;
 export type RefundNoticeMail = z.infer<typeof refundNoticeMail>;
 export type DisputeNoticeMail = z.infer<typeof disputeNoticeMail>;
 export type PageClosingMail = z.infer<typeof pageClosingMail>;
+export type StatementReadyMail = z.infer<typeof statementReadyMail>;
 
 /**
  * The e-mails of a post go out from this queue: the worker finds the fans,
@@ -471,3 +490,44 @@ export const PAYMENTS_TRANSFER_JOB_OPTIONS = {
   removeOnComplete: true,
   removeOnFail: true,
 } as const;
+
+/**
+ * The daily summaries of the studio's figures and the monthly statements
+ * (section 23, F-70, F-71) are worked from this queue. An hourly
+ * `summaries` run queues a `summarize` job for each creator whose summary
+ * is behind, which catches up day by day; an hourly `statements` run makes
+ * the statements of the month that is due ready and queues their e-mails.
+ * Both runs find what is left to do, so a stop of the worker loses nothing.
+ */
+export const INCOME_QUEUE = 'income';
+
+export const incomeJob = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('summaries') }),
+  z.object({ kind: z.literal('summarize'), creatorId: uuid }),
+  z.object({ kind: z.literal('statements') }),
+]);
+
+export type IncomeJob = z.infer<typeof incomeJob>;
+
+/** Retries with backoff; the next run queues what is still left. */
+export const INCOME_JOB_OPTIONS = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 30_000 },
+  removeOnComplete: true,
+  // Jobs carry ids only.
+  removeOnFail: { age: 7 * 24 * 60 * 60 },
+} as const;
+
+/**
+ * One summary job per creator and day it is to reach (YYYY-MM-DD): the
+ * hourly sweep queues none while it waits or runs, and a job that failed
+ * for good is followed by the next day's, which catches up both days.
+ */
+export function incomeSummarizeJobId(creatorId: string, through: string): string {
+  return `summarize_${creatorId}_${through}`;
+}
+
+/** One e-mail per statement; the e-mail queue keeps the id a day, against doubles. */
+export function statementMailJobId(creatorId: string, month: string): string {
+  return `statement_ready_${creatorId}_${month}`;
+}

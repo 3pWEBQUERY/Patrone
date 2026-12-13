@@ -197,9 +197,26 @@ export function printable(text: string): string {
   return text.replace(SPACES_WITHOUT_GLYPH, ' ');
 }
 
-const INK = '#16151a';
-const MUTED = '#6b6873';
-const RULE = '#dcd9e0';
+export const INK = '#16151a';
+export const MUTED = '#6b6873';
+export const RULE = '#dcd9e0';
+
+/** The fonts of the templates, as `sans`, `sans-strong` and `serif-italic`. */
+export function registerFonts(doc: PDFKit.PDFDocument): void {
+  doc.registerFont('sans', `${FONTS}InstrumentSans-Regular.ttf`);
+  doc.registerFont('sans-strong', `${FONTS}InstrumentSans-SemiBold.ttf`);
+  doc.registerFont('serif-italic', `${FONTS}InstrumentSerif-Italic.ttf`);
+}
+
+/** Collects the bytes of a document until it ends. */
+export function collect(doc: PDFKit.PDFDocument): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+  return new Promise<Buffer>((resolve, reject) => {
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
+  });
+}
 
 /** Renders the receipt on one A4 page. */
 export function renderReceipt(content: ReceiptContent): Promise<Buffer> {
@@ -229,16 +246,8 @@ async function renderDocument(words: ReceiptText, author: string, issuedAt: Date
       ModDate: issuedAt,
     },
   });
-  doc.registerFont('sans', `${FONTS}InstrumentSans-Regular.ttf`);
-  doc.registerFont('sans-strong', `${FONTS}InstrumentSans-SemiBold.ttf`);
-  doc.registerFont('serif-italic', `${FONTS}InstrumentSerif-Italic.ttf`);
-
-  const chunks: Buffer[] = [];
-  doc.on('data', (chunk: Buffer) => chunks.push(chunk));
-  const done = new Promise<Buffer>((resolve, reject) => {
-    doc.on('end', () => resolve(Buffer.concat(chunks)));
-    doc.on('error', reject);
-  });
+  registerFonts(doc);
+  const done = collect(doc);
 
   const left = doc.page.margins.left;
   const width = doc.page.width - left - doc.page.margins.right;

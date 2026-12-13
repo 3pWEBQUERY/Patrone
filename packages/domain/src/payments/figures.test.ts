@@ -13,7 +13,9 @@ import {
   convertedSum,
   dayOf,
   daysBetween,
+  dueStatementMonth,
   lastDayOfMonth,
+  monthBounds,
   monthKey,
   monthlyRecurring,
   parseMonthKey,
@@ -27,7 +29,7 @@ import {
   takeParts,
   type FeeBearer,
 } from './reversals';
-import { startOfDayIn } from '../creator/age';
+import { hourOfDayIn, startOfDayIn } from '../creator/age';
 
 const creatorId = '0190f3a2-0000-7000-8000-000000000001';
 const at = new Date('2026-12-12T10:00:00Z');
@@ -314,5 +316,66 @@ describe('recurring revenue and churn', () => {
     expect(churnPermille(3, 0)).toBeNull();
     expect(() => churnPermille(-1, 4)).toThrow(RangeError);
     expect(() => churnPermille(1.5, 4)).toThrow(RangeError);
+  });
+});
+
+describe('monthly statement', () => {
+  const TZ = 'Europe/Zurich';
+
+  it('is due on the 1st at 06:00 in Zurich for the month before', () => {
+    // 1 December 2026, 06:00 in Zurich is 05:00 UTC (winter time).
+    const readyAt = new Date('2026-12-01T05:00:00Z');
+    expect(hourOfDayIn(TZ, { year: 2026, month: 12, day: 1 }, 6)).toEqual(readyAt);
+    expect(dueStatementMonth(TZ, readyAt)).toEqual({ year: 2026, month: 11, day: 1 });
+    expect(dueStatementMonth(TZ, new Date(readyAt.getTime() - 1))).toEqual({
+      year: 2026,
+      month: 10,
+      day: 1,
+    });
+    expect(dueStatementMonth(TZ, new Date('2026-12-31T22:59:59Z'))).toEqual({
+      year: 2026,
+      month: 11,
+      day: 1,
+    });
+    // In January the month before is December of the year before.
+    expect(dueStatementMonth(TZ, new Date('2027-01-01T05:00:00Z'))).toEqual({
+      year: 2026,
+      month: 12,
+      day: 1,
+    });
+    // Summer time: 1 July 06:00 in Zurich is 04:00 UTC.
+    expect(dueStatementMonth(TZ, new Date('2026-07-01T04:00:00Z'))).toEqual({
+      year: 2026,
+      month: 6,
+      day: 1,
+    });
+    expect(dueStatementMonth(TZ, new Date('2026-07-01T03:59:59Z'))).toEqual({
+      year: 2026,
+      month: 5,
+      day: 1,
+    });
+  });
+
+  it('bounds a month by midnight in Zurich, across a change of time', () => {
+    expect(monthBounds(TZ, { year: 2026, month: 3, day: 17 })).toEqual({
+      from: new Date('2026-02-28T23:00:00Z'),
+      to: new Date('2026-03-31T22:00:00Z'),
+    });
+    expect(monthBounds(TZ, { year: 2026, month: 12, day: 1 })).toEqual({
+      from: new Date('2026-11-30T23:00:00Z'),
+      to: new Date('2026-12-31T23:00:00Z'),
+    });
+  });
+
+  it('places a full hour on the wall clock, after the gap of a change of time', () => {
+    // 29 March 2026: the clocks in Zurich jump from 02:00 to 03:00.
+    expect(hourOfDayIn(TZ, { year: 2026, month: 3, day: 29 }, 1)).toEqual(
+      new Date('2026-03-29T00:00:00Z'),
+    );
+    expect(hourOfDayIn(TZ, { year: 2026, month: 3, day: 29 }, 3)).toEqual(
+      new Date('2026-03-29T01:00:00Z'),
+    );
+    expect(() => hourOfDayIn(TZ, { year: 2026, month: 3, day: 29 }, 24)).toThrow(RangeError);
+    expect(() => hourOfDayIn(TZ, { year: 2026, month: 2, day: 30 }, 6)).toThrow(RangeError);
   });
 });

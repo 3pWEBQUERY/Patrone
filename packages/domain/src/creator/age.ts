@@ -127,9 +127,19 @@ function offsetAt(timeZone: string, at: Date): number {
 
 /** The instant a calendar day begins in a time zone, e.g. Europe/Zurich. */
 export function startOfDayIn(timeZone: string, day: CalendarDate): Date {
+  return hourOfDayIn(timeZone, day, 0);
+}
+
+/**
+ * The instant the wall clock of a time zone shows a full hour on a
+ * calendar day, e.g. 06:00 in Zurich. An hour skipped by a change of time
+ * falls on the instant after the gap.
+ */
+export function hourOfDayIn(timeZone: string, day: CalendarDate, hour: number): Date {
   if (!isCalendarDate(day)) throw new RangeError('Not a calendar date');
-  const wall = Date.UTC(day.year, day.month - 1, day.day);
-  // The offset at midnight can differ from the one before; asking twice settles it.
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23) throw new RangeError('Not an hour');
+  const wall = Date.UTC(day.year, day.month - 1, day.day, hour);
+  // The offset at that hour can differ from the one before; asking twice settles it.
   let instant = wall - offsetAt(timeZone, new Date(wall));
   instant = wall - offsetAt(timeZone, new Date(instant));
   return new Date(instant);

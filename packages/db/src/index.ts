@@ -177,6 +177,7 @@ export {
 export {
   createIncome,
   DAY_SETTLE_MINUTES,
+  lastSettledDay,
   type AnalyticsDayRow,
   type BookingCounts,
   type BookingCursor,
@@ -191,6 +192,8 @@ export {
   type PostRevenue,
   type RecurringFigure,
   type RefundState,
+  type StatementDue,
+  type StatementRow,
   type SummarizedDays,
   type UnpaidInvoice,
 } from './income.js';

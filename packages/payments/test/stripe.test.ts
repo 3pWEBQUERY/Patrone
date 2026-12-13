@@ -703,6 +703,31 @@ describe('payouts', () => {
   });
 });
 
+describe('the balance of a connected account', () => {
+  it('reads what is available and pending, by currency', async () => {
+    fake.on('GET', '/v1/balance', () => ({
+      status: 200,
+      body: {
+        object: 'balance',
+        livemode: false,
+        available: [
+          { amount: 1_250, currency: 'eur', source_types: { card: 1_250 } },
+          { amount: -300, currency: 'chf', source_types: { card: -300 } },
+        ],
+        pending: [{ amount: 4_500, currency: 'chf', source_types: { card: 4_500 } }],
+      },
+    }));
+    expect(await provider.retrieveBalance('acct_test_1')).toEqual({
+      available: [
+        { currency: 'CHF', amount: -300n },
+        { currency: 'EUR', amount: 1_250n },
+      ],
+      pending: [{ currency: 'CHF', amount: 4_500n }],
+    });
+    expect(last().headers['stripe-account']).toBe('acct_test_1');
+  });
+});
+
 describe('errors', () => {
   const failWith = (reply: ReturnType<typeof stripeError>) => {
     fake.on('GET', '/v1/transfers/tr_fail', () => reply);
