@@ -1,0 +1,269 @@
+/* Stream alerts (BAUPLAN section 25): the studio's cards and the page /alerts. */
+
+/* ── The alert (template: .alert-pop), sized in em so the source can scale it ── */
+.pop {
+  display: flex;
+  align-items: center;
+  gap: 0.75em;
+  max-width: 92%;
+  padding: 0.75em 1.25em 0.75em 0.875em;
+  border-radius: 2.5em;
+  background: var(--alert-paper, var(--paper));
+  color: var(--alert-ink, var(--ink));
+  white-space: nowrap;
+}
+.pop b {
+  display: block;
+  font-size: 1em;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pop small {
+  display: block;
+  font-size: 0.8125em;
+  /* The template's muted grey fits only its own paper; the creator's colours
+     are checked as ink on paper (4.5:1), so the small line keeps the ink. */
+  color: var(--alert-ink, var(--ink));
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pop > span {
+  min-width: 0;
+}
+.popBars {
+  font-size: 1.625em;
+  color: var(--alert-accent, var(--accent));
+}
+.popImage {
+  flex: none;
+  width: auto;
+  height: 2.5em;
+  max-width: 5em;
+  object-fit: contain;
+}
+
+/* Template: the pop comes in from a little below and smaller, in 420 ms. */
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: translateY(20%) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.entering {
+  animation: popIn 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .entering {
+    animation: none;
+  }
+}
+
+/* ── Studio › Live › Vorschau (template: .alert-stage) ── */
+.stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 7;
+  min-height: 150px;
+  padding: 12px;
+  overflow: hidden;
+  border-radius: 3px 16px 3px 3px;
+  background: var(--ink);
+  /* The template's #8b879c, a shade lighter to read on the dark stage (WCAG 1.4.3). */
+  color: #a6a2b6;
+  font-size: 13.5px;
+  text-align: center;
+}
+.place {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  transform: translate(-50%, -50%);
+}
+.place[data-position='top'] {
+  top: 24%;
+}
+.place[data-position='middle'] {
+  top: 50%;
+}
+.place[data-position='bottom'] {
+  top: 76%;
+}
+.note {
+  margin-top: 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.note:empty {
+  display: none;
+}
+
+/* ── Fields of the cards ── */
+.banner {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 3px 14px 3px 3px;
+  background: var(--warn-bg);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+/* Template: .money with «CHF» in front, 130 px wide, 42 px high. */
+.money {
+  position: relative;
+  width: 130px;
+}
+.money span {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 14.5px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.money input {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px 0 48px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: #fff;
+  font: inherit;
+  font-size: 14.5px;
+  font-variant-numeric: tabular-nums;
+}
+.money input:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px #24233324;
+}
+.money input[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+.linkRow {
+  display: grid;
+  gap: 10px;
+  padding: 13px 0;
+}
+.linkField {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: #fff;
+  font: inherit;
+  font-size: 14px;
+}
+.linkField:focus {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px #24233324;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.colorField {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.colorField input[type='color'] {
+  width: 44px;
+  height: 36px;
+  padding: 2px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+.colorField input[type='color']:focus-visible {
+  outline: none;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px #24233324;
+}
+.colorField input[type='color']:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.accentChoice {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+}
+.accentChoice label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.file {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--muted);
+  text-align: right;
+}
+.fileName {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.volume input {
+  width: 150px;
+  accent-color: var(--ink);
+}
+.problem {
+  grid-column: 1 / -1;
+  font-size: 14px;
+  color: var(--bad);
+}
+
+@media (max-width: 560px) {
+  .file {
+    justify-items: start;
+    text-align: left;
+  }
+  .volume input {
+    width: 120px;
+  }
+}
+
+/* ── The page /alerts in OBS or Streamlabs: see-through, nothing to click ── */
+.source {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  /* The template's 16 px pop, scaled to the source's size. */
+  font-size: clamp(16px, 2.4vw, 46px);
+}
+.source .place[data-position='top'] {
+  top: 14%;
+}
+.source .place[data-position='bottom'] {
+  top: 86%;
+}

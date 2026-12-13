@@ -1743,7 +1743,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Ungültiges und erneuertes Token liefert nichts.
       - Testalert in Vorschau und Quelle.
     - Fotos 390 und 1440 px, axe, Bericht.
-- **Stand:** in Arbeit. Teil 1 gebaut und lokal geprüft (domain 543, config 48, db 543 Tests bestanden; Typen und Lint aller Pakete grün). Teil 2a (Zugriff, Worker, Cron) und Teil 2b (API) gebaut und lokal geprüft; Teil 3 (Web) folgt.
+- **Stand:** in Arbeit. Teil 1 gebaut und lokal geprüft (domain 543, config 48, db 543 Tests bestanden; Typen und Lint aller Pakete grün). Teil 2a (Zugriff, Worker, Cron), Teil 2b (API) und Teil 3 (Web) gebaut und lokal geprüft; Teil 4 (Browser-Tests der Auslöser, Fotos, Bericht) folgt.
   - **Teil 1 gebaut (13.12.2026):**
     - `domain` (`stream/alerts.ts`):
       - Einstellungen mit Startwerten der Vorlage: Mitgliedschaft und Trinkgeld an, Einzelkauf aus, Mindestbetrag 3, Dauer 6 s, Nachricht zeigen, Papier `#fbf7ef`, Tinte `#242333`, Akzent der Seite, Mitte, kein Bild, kein Ton, Lautstärke 100 %.
@@ -1802,6 +1802,25 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Tests: `stream-alerts.test.ts` 19, `stream-follow.test.ts` 17, `stream-alert-events.test.ts` 3, payments 2 neue. Abdeckung der neuen API-Dateien: 97.5 % Anweisungen, 94.3 % Zweige.
     - Lokal: api 929 bestanden, 2 rot (Medien-Dateien in der Matrix ohne S3, schon vorher so), `library` und `media` brechen ohne S3 ab wie bisher; payments 124 bestanden (2 übersprungen); Lint und Typen grün.
     - Abweichung vom Plan: Die Quelle fragt mit `GET` und dem Token im Header statt mit `POST` und Rumpf. Für unsichere Methoden verlangt die API eine Plattform-Origin und bei Sitzung einen CSRF-Token; eine Browser-Quelle hat keine Sitzung. Der Token steht so weiterhin in keiner Adresse und in keinem Log.
+  - **Teil 3 gebaut (13.12.2026): Web**
+    - Studio › Live (`components/stream/StudioAlerts.tsx`), Karten wie in der Vorlage:
+      - «Alerts»: Neues Mitglied, Trinkgeld, Einzelkauf, dazu «Nachricht zeigen» (F-58); «Trinkgeld ab» mit der Hauptwährung davor (liest «7.50» und «7,5», sagt den erlaubten Bereich); «Anzeigedauer» 4 bis 10 Sekunden.
+      - «Vorschau»: «Alert testen» fragt die API und nimmt die eingeschalteten Auslöser reihum. Die Statuszeile sagt, wie lange der Alert bleibt und ob ihn die Browser-Quelle auch zeigt.
+      - «Browser-Quelle»: Link erstellen; er steht nur direkt danach da, verdeckt bis «Link zeigen», mit «Link kopieren». Danach nur noch das Datum. Ein neuer Link braucht eine Bestätigung, weil der alte sofort endet.
+      - «Design und Ton»: Fläche und Schrift mit Kontrastprüfung (4.5:1), Akzent der Seite oder eigener, Position, Bild statt der vier Balken, eigener Ton mit «Ton anhören», Lautstärke. Bild und Ton laufen durch den bestehenden Upload mit Prüfung im Worker.
+      - Jede Änderung speichert sofort mit allen Einstellungen; Farben und Lautstärke erst, wenn der Regler 0.5 s ruht. Lehnt die API ab, geht die Änderung zurück und eine Meldung sagt warum.
+      - Hinweise, wenn «Stream» aus oder die Seite gesperrt ist. Die Karte «Kommt später» behält «Verknüpfte Kanäle» und «Eigene Streams».
+    - Seite `/alerts` (`components/stream/AlertSource.tsx`):
+      - Token aus dem Teil nach «#». Das Aussehen kommt per `GET` mit dem Token im Header, die Alerts über den Socket.
+      - Alerts erscheinen nacheinander, je für die gewählte Dauer, mit dem Ton in der gewählten Lautstärke. Animation wie in der Vorlage (420 ms), ohne bei reduzierter Bewegung. Position oben, Mitte oder unten.
+      - Das Aussehen wird neu gelesen, wenn das Studio etwas ändert und eine Minute bevor die Links für Bild und Ton ablaufen.
+      - Durchsichtig, ohne Sprunglink und ohne Band der Systemmeldungen: Der Proxy markiert die Anfrage (`x-aera-surface`, ein mitgeschickter Wert wird entfernt), das Layout liest die Markierung. `noindex`, `no-referrer`.
+    - Abweichungen von der Vorlage:
+      - «Mit Name, Betrag und Nachricht.» heisst «Mit Betrag und Nachricht.», und die Titel nennen keinen Namen («Neues Mitglied», «CHF 5 Trinkgeld», «Neuer Kauf»), weil es noch keine Anzeigenamen gibt (F-46).
+      - Die kleine Zeile im Alert hat die Schriftfarbe statt Grau: Mit eigenen Farben wäre Grau nicht lesbar.
+      - Der Text auf der dunklen Bühne ist etwas heller als in der Vorlage (`#a6a2b6` statt `#8b879c`), damit er den Kontrast erreicht.
+    - Hinweis: Die Sprache der Alerts folgt wie auf jeder Seite dem Browser der Quelle (Cookie, sonst `Accept-Language`).
+    - Tests: web 18 neue Unit-Tests für das Modell (`stream/model.test.ts`), alle 362 bestanden; i18n bestanden; Lint und Typen grün. Browser-Test `e2e/stream-alerts.spec.ts` (Einstellungen, Mindestbetrag, Test reihum, Link einmal und verdeckt, Quelle durchsichtig und ohne Band, Test erscheint in der Quelle und verschwindet nach der Dauer, neuer Link beendet den alten, axe) bei 390 und 1440 px bestanden; `studio.spec.ts` weiter grün.
 
 ### 26. Patreon-Import und «Creator wirbt Creator»
 - **PRD:** W-1, W-2.

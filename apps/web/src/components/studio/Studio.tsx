@@ -54,6 +54,7 @@ import { SECURITY_PATH } from '../../auth/session';
 import { inboxTask } from '../inbox/model';
 import { StudioInbox, useLiveInboxTask } from '../inbox/StudioInbox';
 import { useNow } from '../inbox/useNow';
+import { StudioAlerts } from '../stream/StudioAlerts';
 import { DATA_PATH, LIBRARY_PATH } from '../library/model';
 import { NOTIFICATIONS_PATH } from '../notifications/model';
 import { tipAmountsText } from '../onboarding/model';
@@ -1132,7 +1133,7 @@ function Products({
   );
 }
 
-// ── Community (D-1 to D-4) and live, which comes later ───────────────────
+// ── Community (D-1 to D-4) and live ──────────────────────────────────────
 
 /** The studio with the paid messages still open; the same studio when nothing changed. */
 function withInbox(
@@ -1161,13 +1162,13 @@ function CommunityArea({ heading, studio, setStudio, view, csrfToken }: PanelPro
   );
 }
 
-function LiveArea({ heading }: PanelProps) {
+function LiveArea({ heading, view, csrfToken }: PanelProps) {
   const t = useTranslations('studio');
   return (
     <>
       <Head heading={heading} title={t('nav.live')} />
+      <StudioAlerts view={view} csrfToken={csrfToken} />
       <Card title={t('live.later')}>
-        <Later name={t('live.alerts')} text={t('live.alertsText')} />
         <Later name={t('live.channels')} text={t('live.channelsText')} />
         <Later name={t('live.streams')} text={t('live.streamsText')} />
       </Card>
