@@ -1840,6 +1840,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - `postfach.spec.ts` Kriterium 7 (390 px): Die offene Unterhaltung zeigte nach dem Ablauf weiter «Frist abgelaufen, wird erstattet». Fehler im Produkt: Die Postfach-Seite las beim ersten «ready» ihres Sockets nicht nach, und eine Änderung zwischen ihrem ersten Lesen und dem Abo hörte niemand. Jetzt liest sie bei jedem «ready» nach (`components/inbox/model.ts`, Unit-Tests angepasst).
       - Lokal nach den Korrekturen (Chromium, 390 und 1440 px): `stream-alerts.spec.ts` und `postfach.spec.ts` 12 von 14, rot nur die zwei Anhang-Tests, die S3 brauchen; Web-Unit-Tests 362 von 362.
       - Unbeständig: `mein-bereich.spec.ts` «moves, hides and adds sections» in Firefox, im ersten Versuch rot und in der Wiederholung grün; so schon in Lauf 49092970637. Noch nicht untersucht.
+    - CI mit beiden Korrekturen: Lauf 49099792365 auf `2f2ff8b` grün («Lint, types, tests» und die E2E in Chromium, Firefox und WebKit). Ob ein Test erst in der Wiederholung bestand, ist von hier aus nicht zu sehen (Berichte lassen sich nicht laden); die Unbeständigkeit in Firefox bleibt offen.
 
 ### 26. Patreon-Import und «Creator wirbt Creator»
 - **PRD:** W-1, W-2.
