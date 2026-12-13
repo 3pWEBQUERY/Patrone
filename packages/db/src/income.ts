@@ -522,11 +522,18 @@ async function totalsWith(
        WHERE b."creator_id" = ${creatorId}::uuid
          AND b."kind" IN ('transfer', 'transfer_reversal') AND ${booked}
     )
-    SELECT e."currency", t."bucket", e."account"::text AS "account",
-           sum(e."amount")::bigint AS "amount", count(DISTINCT t."id")::int AS "bookings"
-      FROM t
-      JOIN "ledger_entries" e ON e."creator_id" = ${creatorId}::uuid AND e."transaction_id" = t."id"
-     GROUP BY e."currency", t."bucket", e."account"`;
+    -- First per booking, then per bucket: a booking counts once per account,
+    -- without sorting every entry for a distinct count (section 28, part 4).
+    SELECT x."currency", x."bucket", x."account",
+           sum(x."amount")::bigint AS "amount", count(*)::int AS "bookings"
+      FROM (
+        SELECT e."currency", t."bucket", e."account"::text AS "account", t."id",
+               sum(e."amount") AS "amount"
+          FROM t
+          JOIN "ledger_entries" e ON e."creator_id" = ${creatorId}::uuid AND e."transaction_id" = t."id"
+         GROUP BY e."currency", t."bucket", e."account", t."id"
+      ) x
+     GROUP BY x."currency", x."bucket", x."account"`;
   return toTotals(rows);
 }
 

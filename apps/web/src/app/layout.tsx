@@ -2,12 +2,14 @@ import '@aera/ui/global';
 import '../i18n/types';
 import type { Metadata, Viewport } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
-import { getLocale, getTranslations } from 'next-intl/server';
+import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
+import { PAGE_ADDRESS_HEADER } from '../components/page/host';
 import { STREAM_SOURCE_SURFACE, SURFACE_HEADER } from '../components/stream/surface';
 import { SkipLink } from '../components/system/SkipLink';
 import { SystemBand } from '../components/system/SystemBand';
+import { PAGE_HOST_NAMESPACES, pickMessages } from '../i18n/client-messages';
 
 export const metadata: Metadata = {
   title: 'Aera',
@@ -37,13 +39,19 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       </html>
     );
   }
+  // A creator's page (marked by src/proxy.ts) hands the browser only the texts
+  // its client components read; elsewhere the browser gets the whole catalogue.
+  const clientMessages =
+    requestHeaders.get(PAGE_ADDRESS_HEADER) === null
+      ? {}
+      : { messages: pickMessages(await getMessages(), PAGE_HOST_NAMESPACES) };
   return (
     <html lang={locale}>
       <body>
         {/* Every page names its main landmark id="main", as in the prototypes. */}
         <SkipLink label={t('skipToContent')} />
         <SystemBand />
-        <NextIntlClientProvider>{children}</NextIntlClientProvider>
+        <NextIntlClientProvider {...clientMessages}>{children}</NextIntlClientProvider>
       </body>
     </html>
   );

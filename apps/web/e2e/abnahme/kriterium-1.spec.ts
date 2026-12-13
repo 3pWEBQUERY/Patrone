@@ -185,6 +185,9 @@ test.describe('Abnahme Stufe 1', () => {
     await run.fill(page.getByLabel('Code aus der App'), app.codeAt(Date.now()));
     await run.click(page.getByRole('button', { name: 'App bestätigen' }));
     await expect(page.getByText('Authenticator-App eingerichtet.')).toBeVisible();
+    // The page then reads its state again, as a person sees it. Firefox and
+    // WebKit cancel a navigation that starts while that refresh commits.
+    await expect(page.getByText(/^Eingerichtet am /)).toBeVisible();
     // The account page has no link back; the person opens «Mein Bereich» again (F-77).
     await run.open(page, '/mein-bereich');
     run.done('Zweiter Faktor (Authenticator-App)');

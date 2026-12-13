@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TenantScopeError } from '../src/errors.js';
-import { scopeArgs } from '../src/tenant.js';
+import { scopeArgs, TENANT_DELEGATES } from '../src/tenant.js';
 import { createCreator, createUser, someUuid, useDatabase } from './helpers.js';
 
 const ctx = useDatabase();
@@ -208,6 +208,12 @@ describe('forCreator', () => {
     expect(Object.keys(tenant.entitlement)).not.toContain('$parent');
     expect('$parent' in tenant.entitlement).toBe(false);
     expect(Object.isFrozen(tenant)).toBe(true);
+    // Delegates are restricted on first use and then kept, unchangeable.
+    expect(tenant.entitlement).toBe(tenant.entitlement);
+    expect(Object.isFrozen(tenant.entitlement)).toBe(true);
+    expect(Object.keys(tenant).sort()).toEqual(
+      [...TENANT_DELEGATES, 'creatorId', 'transaction'].sort(),
+    );
   });
 
   it('keeps the binding inside a transaction', async () => {

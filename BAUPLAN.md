@@ -2129,7 +2129,72 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Browser: Chromium 216 von 216, darin `kriterium-1.spec.ts` bei 1440 und 390 px.
     - Firefox und WebKit je 204 bestanden, 10 übersprungen, **2 fehlgeschlagen**: `kriterium-1.spec.ts` bei 1440 und 390 px, auch in der Wiederholung. Nach «Authenticator-App eingerichtet.» liest die Kontoseite ihren Stand neu (`router.refresh()`). Der Test öffnete «Mein Bereich», bevor das fertig war; Firefox (`NS_BINDING_ABORTED`) und WebKit («interrupted by another navigation to /konto/sicherheit») brechen diese Navigation ab, Chromium nicht.
     - Behoben in Teil 4: Der Test wartet, bis die Seite «Eingerichtet am …» zeigt, wie es eine Person sieht. Im Produkt träfe das nur, wer im selben Augenblick eine Adresse eintippt; am Produkt ist nichts geändert.
-- **Stand:** Teile 1 bis 3 fertig; Teile 4 und 5 offen
+- **Teil 4 fertig (13.12.2026), Qualität:**
+  - **Messaufbau:** Alle Messungen liefen lokal auf einem Rechner mit 4 Kernen (Intel Xeon, 2,3 GHz) und 15 GB Speicher, mit Postgres 16 und Redis lokal. Docker ist aus, also ohne S3 und ClamAV. Nebenher belegten hängende Prozesse einer alten Docker-Postgres etwa 0,7 Kerne; sie gehören nicht zu dieser Sitzung und laufen weiter.
+  - **API p95 mit 10'000 Mitgliedern** (Ziel: 95 % der Lesezugriffe unter 300 ms):
+    - Werkzeug `apps/api/test/load/seed.ts`: Es baut die eigene Datenbank `aera_load` aus den Migrationen und verweigert jeden anderen Namen. Darin: eine veröffentlichte Seite mit einer Stufe, 200 Beiträge über 200 Tage (jeder zweite nur für Mitglieder) und 10'000 Mitglieder mit je einer bezahlten ersten Rechnung, gebucht wie vom Webhook (Kontobuch, Zugriffsrecht, Rechnung). Es meldet die Person der Seite (mit zweitem Faktor) und ein Mitglied an und schreibt die Sitzungen in eine Datei ausserhalb des Repositorys (Modus 0600).
+    - k6-Skript `apps/api/test/load/read.js`: 12 Lesewege in drei Gruppen mit fester Ankunftsrate. Besuch ohne Konto 40/s (Seite, Beiträge, öffentlicher Beitrag); Mitglied 20/s (Seite, Beitrag für Mitglieder mit Prüfung, dass der Teil für Mitglieder kommt, Bibliothek, Käufe); Studio 6/s (Start, Mitglieder, Beiträge, Einnahmen, Saldo, Auswertungen). Jeder Weg hat seine eigene Schwelle p95 unter 300 ms.
+    - Gemessen gegen den gebauten Server (`node dist/server.js`) mit hochgesetzter Anfragebegrenzung, k6 1.8.3, je 2 Minuten.
+    - **Erste Messung:** 66 Anfragen/s, p95 über alles 182 ms, p99 1032 ms. Zwei Wege über der Schwelle: Studio-Start p95 616 ms und Einnahmen 309 ms.
+    - **Profil der API unter Last:** 9,4 % der Zeit in `pickDelegates` und 11,4 % in `createTenantDb`. Jede Anfrage baute für alle 64 Tabellen eines Mandanten den eingeschränkten Zugriff, auch wenn sie nur zwei davon brauchte.
+    - **Hebel 1,** `packages/db/src/tenant.ts`: Eine Tabelle wird erst beim ersten Zugriff eingeschränkt und dann je Mandantenzugriff behalten. Das Objekt ist eingefroren; `creatorId` und `transaction` sind feste Eigenschaften. Die Trennung bleibt dieselbe: dieselben 64 Tabellen (aus `TENANT_DELEGATES`, gegen die alte Liste verglichen) und derselbe Filter. `tenant.test.ts` prüft neu, dass jeder Zugriff dasselbe Objekt liefert, dass es eingefroren ist und genau `TENANT_DELEGATES` plus `creatorId` und `transaction` trägt. Der Architekturtest braucht seine zwei Ausnahmen für `tenant.ts` nicht mehr.
+    - **Hebel 2,** `packages/db/src/income.ts` (`totalsWith`): Die Summen werden zuerst je Buchung und Konto gebildet, dann je Gruppe. Bei 10'000 Zahlungen sank die Abfrage von etwa 90 auf 50 ms.
+    - **Nachmessung** (66 Anfragen/s, 7923 Anfragen): p95 über alles 75,6 ms, p99 115 ms, keine Fehler, 8506 von 8506 Prüfungen, alle Schwellen eingehalten. p95 je Weg: Studio-Start 148, Auswertungen 136, Einnahmen 107, Mitglieder 68, Beitrag für Mitglieder 49, Seite 46, Beiträge 42, öffentlicher Beitrag 40, Bibliothek 38, Studio-Beiträge 24, Käufe 20, Saldo 15 ms.
+    - **Reserve:** Bei 1,5-facher Rate (98,8 Anfragen/s) p95 über alles 274 ms; Seite (346), Beitrag für Mitglieder (347) und Beiträge (319 ms) lagen über 300 ms. Bei doppelter Rate kamen nur 107 Anfragen/s zustande, p95 9,7 s. Eine Instanz der API trägt auf diesem Rechner also etwa 100 Lesezugriffe je Sekunde.
+    - **Grenzen:** Der Seed bucht alle Zahlungen auf heute; Einnahmen und Auswertungen rechnen damit über einen Spitzentag. Gemessen ist eine Instanz auf diesem Rechner, nicht Railway.
+  - **LCP der Creator-Seite** (Ziel: grösstes Element in unter 2,5 s auf dem Handy):
+    - Lighthouse 12.8.2 mit Handy-Profil gegen den Produktions-Build (`next build`, `next start`), mit der Seite aus `aera_load` («Mara Lindqvist», 21 Beiträge im HTML). Ohne S3 hat die Seite keine Bilder; das grösste Element ist der Titel.
+    - **Vorher:** simuliert in 3 Läufen LCP 3,2 / 2,6 / 3,1 s, Leistung 90 / 96 / 92; devtools LCP 1,6 s. Barrierefreiheit 100, Best Practices 96 (Favicon fehlt, F-68), SEO 100, CLS 0.
+    - **Befund:** Ohne Drosselung ist LCP gleich FCP; der Titel malt beim ersten Bild mit der Ersatzschrift. In der Simulation waren 86 % des LCP Verzögerung beim Malen. Das HTML hatte 221 KB, davon 154 KB für den ganzen Übersetzungskatalog (28 Bereiche, z. B. Studio 24 KB, Admin 21,7 KB, E-Mail 16,9 KB). Das Root-Layout gab ihn jeder Seite mit; die Creator-Seite braucht 12 Bereiche.
+    - **Gegenversuche** (simuliert): ohne Schrift LCP 2,3 s, ohne Skripte 2,1 s, nur mit gekürztem Katalog 2,8 / 2,8 / 2,4 s.
+    - **Hebel 1,** `apps/web/src/i18n/client-messages.ts` und `app/layout.tsx`: Auf einer Creator-Seite (erkannt an der Kopfzeile aus `src/proxy.ts`) bekommt der Browser nur die 12 Bereiche, die ihre Client-Bauteile lesen; alle anderen Seiten wie bisher den ganzen Katalog. `client-messages.test.ts` (6 Tests) folgt von den Einstiegen der Seite allen relativen Importen und sammelt die Bereiche aus `useTranslations` in Client-Modulen. Er bricht ab, wenn ein Bereich fehlt, einer überflüssig ist oder ein Aufruf seinen Bereich nicht lesbar nennt, und er erkennt solche Brüche an Beispielen. Das HTML der Creator-Seite hat jetzt 113 KB statt 221 KB, übertragen 23,8 KB statt 50 KB. Die Startseite ist unverändert.
+    - **Hebel 2,** `FanPage.tsx`: Das Titelbild lädt mit `fetchPriority="high"`. Das wirkt erst mit Bildern und ist lokal ohne S3 nicht gemessen.
+    - **Nachher:** simuliert in 8 Läufen LCP 2,42 / 2,91 / 2,42 / 2,76 / 3,03 / 2,41 / 2,41 / 2,31 s. **Median 2,42 s; 5 von 8 Läufen unter 2,5 s, 3 darüber** (bis 3,03 s). Leistung 93 bis 97; devtools LCP 1,7 s, Leistung 97. Barrierefreiheit 100, Best Practices 96, SEO 100.
+    - **Bewertung:** Das Ziel ist im Median erreicht, aber nicht in jedem simulierten Lauf. Der Rechner streut (Lighthouse-Benchmark 2178 bis 2821 zwischen den Läufen). Die Schrift vorab zu laden ist nicht umgesetzt: Es spart keine Bytes, und der Titel malt ohnehin mit der Ersatzschrift. Weitere Hebel, nicht umgesetzt: Dialoge erst bei Bedarf laden (im Versuch etwa −0,1 s) und eine kleinere Schriftdatei. Mit Titelbild lässt sich die Seite erst mit S3 messen.
+  - **Zugriff nach Kauf** (Ziel: aktiv innert 5 Sekunden): gemessen vom Klick auf «Mit Karte bezahlen» oder «Mit TWINT bezahlen» beim Stripe-Ersatz, bis der gesperrte Inhalt hinter dem Dialog ohne Neuladen offen ist. Die Tests brechen über 5 s ab. Werte aus dem CI-Lauf 49115584251 (Commit `47c3d5e`), in ms:
+
+    | Weg | Chromium 1440 | Chromium 390 | Firefox 1440 | Firefox 390 | WebKit 1440 | WebKit 390 |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | Kauf mit Karte, Gast | 268 | 364 | 687 | 247 | 314 | 206 |
+    | Kauf mit TWINT, angemeldet | 801 | 941 | 1540 | 862 | 853 | 950 |
+    | Beitritt mit Karte, angemeldet | 957 | 1005 | 689 | 672 | 925 | 440 |
+    | Beitritt mit TWINT, angemeldet | 1170 | 1030 | 2095 | 2221 | 1383 | 1295 |
+    | TWINT-Ermächtigung | 457 | 342 | 381 | 796 | 434 | 365 |
+
+    - Höchster Wert 2221 ms. Die Werte stehen im Protokoll der CI (`process.stdout`); dort sind sie nach Projekt getrennt. Lokal laufen die Kauf-Tests ohne S3 nicht, die Beitritte bei 1440 / 390 px: Karte 950 / 304, TWINT 1101 / 987, TWINT-Ermächtigung 393 / 211 ms.
+  - **Browser:**
+    - In der CI laufen Chromium, Firefox und WebKit (Playwright 1.63.0), je bei 1440 und 390 px.
+    - Neu in `playwright.config.ts`: `E2E_EDGE=1` schaltet ein installiertes Microsoft Edge dazu (`channel: 'msedge'`, Projekte `msedge-1440` und `msedge-390`). Lokal ist Edge 159.0.4402.55 aus `packages.microsoft.com` installiert.
+    - **Edge, ganze Suite einmal lokal** (Entwicklungsserver, 2 Worker, 17 min): 189 bestanden, **27 fehlgeschlagen** von 216.
+      - 26 davon sind dieselben 13 Tests bei beiden Breiten, alle wegen S3: `beitraege` 301 und 381, `bibliothek` 27 und 163, `kauf` 78, 178, 252 und 345, `mein-bereich` 168 und 353, `milchglas` 72, `onboarding` 24, `postfach` 306. Sie warten auf einen fertigen Upload oder Export, oder sie scheitern beim Aufbau mit `ECONNREFUSED 127.0.0.1:8333`.
+      - 1 bei 390 px: `stream-alerts.spec.ts` 123 lief in die Grenze von 30 s. Der Test zeigt einen Alert, der 6 s im Bild bleibt, hat zwei Seiten und drei axe-Prüfungen; in Edge dauerte er bei 1440 px 27 s. Beim Wiederholen schlug er einmal von zwei fehl, wieder an der Zeitgrenze. Er hat jetzt `test.slow()` wie sein Nachbartest; danach 9 von 9 (je dreimal Edge 390 und 1440 px, Chromium 390 px). Am Produkt ist nichts geändert.
+    - `kriterium-1.spec.ts` mit der Korrektur aus Teil 3 lokal 4 von 4 (Chromium und Edge, beide Breiten). Firefox und WebKit prüft erst die CI.
+    - **Nicht geprüft:** echtes Safari (braucht macOS; WebKit in Playwright ist der Ersatz) und Edge in der CI. Von jedem Browser lief nur die aktuelle Version, nicht die zwei neuesten aus PRD Abschnitt 12.
+  - **Abdeckung** (CI-Lauf 49115584251, Anweisungen / Zweige / Funktionen / Zeilen in %):
+
+    | Paket | Anweisungen | Zweige | Funktionen | Zeilen |
+    | --- | --- | --- | --- | --- |
+    | api | 98,10 | 93,63 | 98,73 | 99,16 |
+    | db | 97,73 | 94,07 | 99,41 | 98,27 |
+    | access | 99,13 | 97,97 | 100 | 100 |
+    | domain | 99,56 | 98,48 | 99,21 | 99,67 |
+    | payments | 98,89 | 96,36 | 100 | 99,47 |
+    | worker | 96,65 | 91,48 | 95,87 | 97,95 |
+    | cron | 98,62 | 91,61 | 96,42 | 99,19 |
+    | email | 99,48 | 97,40 | 97,70 | 99,45 |
+    | storage | 100 | 97,95 | 100 | 100 |
+    | media | 100 | 100 | 100 | 100 |
+
+    - Alle Pakete mit Zahlungs- und Zugriffslogik liegen über 90 %. config, i18n, ui und web haben keinen Abdeckungsbericht; web prüft seine Logik mit Unit- und Browser-Tests.
+  - **Tests:**
+    - db mit Abdeckung 573 von 573 (Anweisungen 97,64 %, Zweige 93,99 %); API 957 bestanden, **2 fehlgeschlagen**, 39 übersprungen: Die 2 roten sind die Mandantenmatrix für `GET` und `HEAD /v1/creators/:creatorId/media/:mediaId/files/:variant`, und `library.test.ts` und `media.test.ts` brechen ab, alle drei wegen `ECONNREFUSED 127.0.0.1:8333` (S3 fehlt; in der CI grün). Architekturtest 8 von 8; web 386 von 386 (neu `client-messages.test.ts` 6). Lint und Typen sauber in db, API und web.
+    - Browser lokal (Chromium, Entwicklungsserver):
+      - 1440 px mit mein-bereich, beitraege, milchglas, sammlungen und veroeffentlichen: 18 bestanden, **5 fehlgeschlagen**; alle 5 warten auf einen fertigen Upload (S3).
+      - 1440 px mit mitgliedschaften, moderation, postfach und auslaufen: 13 bestanden, **1 fehlgeschlagen** (Anhang im Postfach, Upload an S3).
+      - 390 px mit barrierefreiheit, kriterium-1 und veroeffentlichen: 11 von 11.
+      - kauf und mitgliedschaften bei 1440 und 390 px: 10 bestanden, **8 fehlgeschlagen**; alle Kauf-Tests scheitern schon beim Aufbau, wo sie eine Datei nach S3 hochladen (`e2e/support/shop.ts`, `ECONNREFUSED 127.0.0.1:8333`); die Mitgliedschaften sind grün.
+
+- **Stand:** Teile 1 bis 4 fertig; Teil 5 offen
 
 > **HALT C:** Bevor auf Railway etwas angelegt wird, wird angehalten.
 

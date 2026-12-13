@@ -123,6 +123,9 @@ test.describe('Stream-Alerts', () => {
   test('F-74: set, test, link and show in the browser source; a new link ends the old one', async ({
     page,
   }) => {
+    // Two pages, three accessibility checks and an alert that stays its six
+    // seconds on screen: in Edge this took 27 to 30 seconds.
+    test.slow();
     await openPage(page, 'stream-studio', { types: ['streamer'] });
     await page.goto('/studio/live');
     await expect(title(page, 'Live')).toBeVisible();

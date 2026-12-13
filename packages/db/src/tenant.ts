@@ -402,73 +402,29 @@ function restrict<D extends object>(delegate: D): Restricted<D> {
   return Object.freeze(methods) as Restricted<D>;
 }
 
+/**
+ * The creator tables of a bound client. Each delegate is restricted when it
+ * is first used and then kept: a request uses a few of the tables, and
+ * restricting all of them for every binding cost about a tenth of the API's
+ * time under load (section 28, part 4).
+ */
 function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels {
-  return {
-    creator: restrict(client.creator),
-    creatorMember: restrict(client.creatorMember),
-    entitlement: restrict(client.entitlement),
-    ledgerTransaction: restrict(client.ledgerTransaction),
-    ledgerEntry: restrict(client.ledgerEntry),
-    media: restrict(client.media),
-    page: restrict(client.page),
-    pageSection: restrict(client.pageSection),
-    theme: restrict(client.theme),
-    creatorOnboarding: restrict(client.creatorOnboarding),
-    guardianConsent: restrict(client.guardianConsent),
-    tier: restrict(client.tier),
-    price: restrict(client.price),
-    tipSettings: restrict(client.tipSettings),
-    product: restrict(client.product),
-    productFile: restrict(client.productFile),
-    licenseKey: restrict(client.licenseKey),
-    post: restrict(client.post),
-    postAccessRule: restrict(client.postAccessRule),
-    postAccessRuleTier: restrict(client.postAccessRuleTier),
-    postMedia: restrict(client.postMedia),
-    pollOption: restrict(client.pollOption),
-    pollVote: restrict(client.pollVote),
-    postDefaults: restrict(client.postDefaults),
-    postDefaultTier: restrict(client.postDefaultTier),
-    priceTemplate: restrict(client.priceTemplate),
-    priceTemplateAmount: restrict(client.priceTemplateAmount),
-    postTag: restrict(client.postTag),
-    collection: restrict(client.collection),
-    collectionPost: restrict(client.collectionPost),
-    postMailing: restrict(client.postMailing),
-    postMailingRecipient: restrict(client.postMailingRecipient),
-    notificationPref: restrict(client.notificationPref),
-    memberNote: restrict(client.memberNote),
-    playbackPosition: restrict(client.playbackPosition),
-    payoutAccount: restrict(client.payoutAccount),
-    transfer: restrict(client.transfer),
-    payout: restrict(client.payout),
-    order: restrict(client.order),
-    subscription: restrict(client.subscription),
-    subscriptionPayment: restrict(client.subscriptionPayment),
-    subscriptionPause: restrict(client.subscriptionPause),
-    subscriptionCancellation: restrict(client.subscriptionCancellation),
-    membershipSettings: restrict(client.membershipSettings),
-    providerPrice: restrict(client.providerPrice),
-    paymentRecovery: restrict(client.paymentRecovery),
-    refund: restrict(client.refund),
-    dispute: restrict(client.dispute),
-    shareRecovery: restrict(client.shareRecovery),
-    transferOffset: restrict(client.transferOffset),
-    pageClosure: restrict(client.pageClosure),
-    pageClosureMember: restrict(client.pageClosureMember),
-    analyticsDay: restrict(client.analyticsDay),
-    analyticsProgress: restrict(client.analyticsProgress),
-    monthlyStatement: restrict(client.monthlyStatement),
-    inboxSettings: restrict(client.inboxSettings),
-    conversation: restrict(client.conversation),
-    message: restrict(client.message),
-    messageAttachment: restrict(client.messageAttachment),
-    replyTemplate: restrict(client.replyTemplate),
-    inboxBlock: restrict(client.inboxBlock),
-    streamAlertSettings: restrict(client.streamAlertSettings),
-    streamAlert: restrict(client.streamAlert),
-    fraudWarning: restrict(client.fraudWarning),
-  };
+  const restricted = new Map<TenantDelegate, unknown>();
+  const models = {};
+  for (const name of TENANT_DELEGATES) {
+    Object.defineProperty(models, name, {
+      enumerable: true,
+      get: () => {
+        let delegate = restricted.get(name);
+        if (delegate === undefined) {
+          delegate = restrict(client[name]);
+          restricted.set(name, delegate);
+        }
+        return delegate;
+      },
+    });
+  }
+  return models as TenantModels;
 }
 
 export function isUuid(value: string): boolean {
@@ -479,10 +435,14 @@ export function isUuid(value: string): boolean {
 export function createTenantDb(base: PrismaClient, creatorId: string): TenantDb {
   if (!isUuid(creatorId)) throw new TenantScopeError('A creator context needs a creator id');
   const bound = bind(base, creatorId);
-  return Object.freeze({
-    creatorId,
-    ...pickDelegates(bound),
-    transaction: <T>(work: (tx: TenantModels) => Promise<T>) =>
-      bound.$transaction((tx) => work(pickDelegates(tx))),
+  const tenant = pickDelegates(bound);
+  Object.defineProperties(tenant, {
+    creatorId: { value: creatorId, enumerable: true },
+    transaction: {
+      value: <T>(work: (tx: TenantModels) => Promise<T>) =>
+        bound.$transaction((tx) => work(pickDelegates(tx))),
+      enumerable: true,
+    },
   });
+  return Object.freeze(tenant) as TenantDb;
 }

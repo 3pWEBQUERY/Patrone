@@ -23,13 +23,19 @@ const stripeEnv = {
 };
 
 // Locally only Chromium is installed; CI runs Firefox and WebKit as well.
-const engines = CI
-  ? [
-      { name: 'chromium', use: devices['Desktop Chrome'] },
-      { name: 'firefox', use: devices['Desktop Firefox'] },
-      { name: 'webkit', use: devices['Desktop Safari'] },
-    ]
-  : [{ name: 'chromium', use: devices['Desktop Chrome'] }];
+// E2E_EDGE=1 adds an installed Microsoft Edge (PRD section 12 names it).
+const engines = [
+  { name: 'chromium', use: devices['Desktop Chrome'] },
+  ...(CI
+    ? [
+        { name: 'firefox', use: devices['Desktop Firefox'] },
+        { name: 'webkit', use: devices['Desktop Safari'] },
+      ]
+    : []),
+  ...(process.env.E2E_EDGE === '1'
+    ? [{ name: 'msedge', use: { ...devices['Desktop Edge'], channel: 'msedge' } }]
+    : []),
+];
 
 // The API runs as configured in .env, with Google and Stripe pointed at local
 // stand-ins, and with the per-IP limits raised: every browser request reaches

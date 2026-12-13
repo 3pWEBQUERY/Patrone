@@ -246,7 +246,9 @@ export function Cover({
   return (
     <div className={styles.cover}>
       {source !== null && (
+        // The cover opens the page and is its largest picture: fetch it first (LCP).
         <img
+          fetchPriority="high"
           src={source.src}
           {...(source.srcSet === undefined
             ? {}

@@ -70,7 +70,6 @@ const ENTITLEMENTS: Rule = {
     /\.entitlement\b|\[\s*['"]entitlement['"]\s*\]|\b(from|join|update|into)\s+"?entitlements\b/i,
   allowed: {
     'packages/access/src/': 'the one access check (canAccess)',
-    'packages/db/src/tenant.ts': 'creates the creator-bound delegates',
     'packages/db/src/fans.ts':
       'lists the creators of a fan for the access check; ends what a deleted person holds (F-15); counts who also chose what for the recommendation (F-29)',
     'packages/db/src/members.ts': 'lists the members of a creator for the access check',
@@ -131,7 +130,6 @@ const CREATOR_TEAM: Rule = {
   pattern: /\.creatorMember\b|\b(from|join|update|into)\s+"?creator_members\b/i,
   allowed: {
     'packages/access/src/': 'actsFor and the team rule of canAccess',
-    'packages/db/src/tenant.ts': 'creates the creator-bound delegates',
     'packages/db/src/onboarding.ts':
       'adds the owner when a creator is opened; lists the creators of a user for access-control',
     'packages/db/src/discovery.ts':
