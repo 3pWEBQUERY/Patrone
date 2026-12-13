@@ -1181,6 +1181,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Zugriff (API-Ebene): Nach einer Teilerstattung bleibt der Beitrag offen, nach der vollen Erstattung ist er zu, und die Bibliothek nennt keinen Titel mehr. Eine Rückbuchung schliesst den Kauf, sobald Stripe das Geld abzieht; gewonnen ist er wieder offen. Das Kontobuch des Creators ergibt jedes Mal null.
     - Mandantenmatrix: die vier neuen Routen (mit `HEAD` sechs Einträge); Creator A hat dafür eine Teilerstattung mit Gutschrift.
     - Tests: API `refunds.test.ts` 12, `receipt.test.ts` 10 (3 neu), `checkout.test.ts` und `my-memberships.test.ts` 57, Matrix 255 von 257; db 470 (Abdeckung 98,3 % Zeilen, 94,5 % Zweige), domain 471. Lokal rot, weil der S3-Speicher fehlt: `library.test.ts`, `media.test.ts` und in der Matrix die beiden Proben auf Mediendateien.
+    - CI für `7a8fe50`: grün (Lauf 49045847471): «Lint, types, tests» und die Browser-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px. Damit sind auch die lokal roten Tests mit S3 grün.
   - Teil 4 gebaut und lokal geprüft (13.12.2026):
     - Admin-Bereich «Zahlungen» (`/admin/zahlungen`, nur Rolle `admin`; Moderation sieht ihn nicht):
       - Suche mit Beleg- oder Gutschrift-Nummer und dem Grund der Einsicht; ohne Treffer der Leerzustand «Keine Zahlung mit dieser Nummer».
