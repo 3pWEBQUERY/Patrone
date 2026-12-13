@@ -1,7 +1,12 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type WebSocket } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
-import { openPage } from './support/creator';
+import { openPage, pageOrigin, setUpSecondFactor, type Creator } from './support/creator';
 import { hydrated } from './support/hydration';
+import { sellPost } from './support/income';
+import { joinOnPage } from './support/memberships';
+import { setUpPayout } from './support/shop';
+import { newPerson } from './support/staff';
+import { PAY_WITH, useStripeStandIn } from './support/stripe-js';
 
 /**
  * Stream alerts (BAUPLAN section 25, F-74): the creator sets them in
@@ -15,17 +20,86 @@ function title(page: Page, name: string) {
   return page.getByRole('heading', { level: 1, name });
 }
 
+const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
+
+/** What the server sent the source: one alert, as the socket carried it. */
+interface HeardAlert {
+  readonly id: string;
+  readonly test: boolean;
+  readonly shown: { readonly kind: string } & Record<string, unknown>;
+}
+
+interface Source {
+  readonly page: Page;
+  readonly socket: WebSocket;
+  /** The alerts heard on the socket so far, in their order. */
+  readonly heard: HeardAlert[];
+}
+
 /** Opens the browser source as OBS would: a page of its own, waiting for its socket. */
-async function openSource(page: Page, link: string): Promise<Page> {
+async function openSource(page: Page, link: string): Promise<Source> {
   const source = await page.context().newPage();
-  const socket = source.waitForEvent('websocket', (ws) =>
+  const opened = source.waitForEvent('websocket', (ws) =>
     ws.url().endsWith('/v1/stream-alerts/live'),
   );
   await source.goto(link);
-  const ws = await socket;
+  const socket = await opened;
+  const heard: HeardAlert[] = [];
+  socket.on('framereceived', (frame) => {
+    const message = JSON.parse(String(frame.payload)) as { type: string } & HeardAlert;
+    if (message.type === 'alert') {
+      heard.push({ id: message.id, test: message.test, shown: message.shown });
+    }
+  });
   // The server answers the token with «ready»; alerts come after it.
-  await ws.waitForEvent('framereceived', (frame) => String(frame.payload).includes('"ready"'));
-  return source;
+  await socket.waitForEvent('framereceived', (frame) => String(frame.payload).includes('"ready"'));
+  return { page: source, socket, heard };
+}
+
+const headersOf = (creator: Creator) => ({ 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN });
+
+/** Changes the alert settings as the studio does: the whole settings, changed in part. */
+async function setAlerts(
+  page: Page,
+  creator: Creator,
+  change: Record<string, unknown>,
+): Promise<void> {
+  const path = `/v1/creators/${creator.creatorId}/stream-alerts`;
+  const read = await page.request.get(path);
+  expect(read.status(), 'GET stream-alerts').toBe(200);
+  const { settings } = (await read.json()) as { settings: Record<string, unknown> };
+  // The currency is the page's; the studio does not send it.
+  const body: Record<string, unknown> = { ...settings };
+  delete body.minTipCurrency;
+  const put = await page.request.put(path, {
+    headers: headersOf(creator),
+    data: { ...body, ...change },
+  });
+  expect(put.status(), 'PUT stream-alerts').toBe(200);
+}
+
+/** Makes the link of the browser source, as «Link erstellen» does. */
+async function makeLink(page: Page, creator: Creator): Promise<string> {
+  const response = await page.request.post(`/v1/creators/${creator.creatorId}/stream-alerts/link`, {
+    headers: headersOf(creator),
+  });
+  expect(response.status(), 'POST stream-alerts/link').toBe(200);
+  const { token } = (await response.json()) as { token: string };
+  return `${WEB_ORIGIN}/alerts#${token}`;
+}
+
+/** A fan tips on the page with a card; returns once the dialog thanks them. */
+async function tip(fan: Page, creator: Creator, amount: string, message: string): Promise<void> {
+  await fan.goto(`${pageOrigin(creator.address)}/`);
+  const own = fan.locator('#sec-tips').getByRole('button', { name: 'Eigener Betrag' });
+  await hydrated(own);
+  await own.click();
+  const dialog = fan.getByRole('dialog', { name: 'Trinkgeld geben' });
+  await dialog.getByLabel('Betrag', { exact: true }).fill(amount);
+  await dialog.getByLabel('Nachricht (freiwillig)').fill(message);
+  await dialog.getByRole('button', { name: 'Weiter zur Zahlung' }).click();
+  await dialog.getByRole('button', { name: PAY_WITH.card }).click();
+  await expect(fan.getByRole('dialog', { name: 'Danke für dein Trinkgeld' })).toBeVisible();
 }
 
 test.describe('Stream-Alerts', () => {
@@ -93,7 +167,7 @@ test.describe('Stream-Alerts', () => {
     await expectNoBlockingFindings(page);
 
     // The browser source: see-through, no band, no skip link, nothing to read.
-    const obs = await openSource(page, link);
+    const { page: obs } = await openSource(page, link);
     await expect(obs).toHaveTitle('Stream-Alerts');
     expect(
       await obs.evaluate(() => [
@@ -138,6 +212,94 @@ test.describe('Stream-Alerts', () => {
     );
     await obs.waitForTimeout(1_500);
     await expect(obs.getByText(/Trinkgeld|Neues Mitglied/)).toHaveCount(0);
+    await obs.close();
+  });
+
+  test('F-74 point 2: paid tips from the minimum, new members and purchases reach the source; «Stream» off ends it', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    // A streamer's page with the tier «Mitglied» at CHF 5, a post sold on its
+    // own for CHF 3 and tips; the payout is set up at the Stripe stand-in.
+    const creator = await openPage(page, 'stream-paid', { types: ['streamer'] });
+    await setUpSecondFactor(page, creator);
+    await setUpPayout(page, creator);
+    const post = await sellPost(page, creator);
+    const published = await page.request.post(`/v1/creators/${creator.creatorId}/page/publish`, {
+      headers: headersOf(creator),
+    });
+    expect(published.status(), 'publish').toBe(200);
+    // Purchases on (the template starts them off), tips from CHF 5.
+    await setAlerts(page, creator, { purchase: true, minTip: 500 });
+    const source = await openSource(page, await makeLink(page, creator));
+    const obs = source.page;
+
+    const fan = await newPerson(browser, 'stream-fan', page.viewportSize());
+    await useStripeStandIn(fan.page.context());
+
+    // A tip below the minimum raises no alert; one from it does, with its message.
+    await tip(fan.page, creator, '3', 'Zu wenig für einen Alert');
+    await tip(fan.page, creator, '7.50', 'Grüsse aus Bern!');
+    await expect(obs.getByText('CHF 7.50 Trinkgeld')).toBeVisible();
+    await expect(obs.getByText('«Grüsse aus Bern!»')).toBeVisible();
+    // The source shows the alert, never who paid.
+    await expect(obs.getByText(fan.email)).toHaveCount(0);
+    await expectNoBlockingFindings(obs);
+    await expect(obs.getByText('CHF 7.50 Trinkgeld')).toHaveCount(0, { timeout: 9_000 });
+
+    // The first payment of a membership: «Neues Mitglied» with the tier.
+    await joinOnPage(fan.page, { creator }, { name: 'Mitglied' }, 'card');
+    await expect(obs.getByText('Neues Mitglied')).toBeVisible();
+    await expect(obs.getByText('Mitglied', { exact: true })).toBeVisible();
+    await expect(obs.getByText('Neues Mitglied')).toHaveCount(0, { timeout: 9_000 });
+
+    // A post bought on its own.
+    await fan.page.goto(`${pageOrigin(creator.address)}/`);
+    const sold = fan.page.locator('#sec-posts article', {
+      has: fan.page.getByRole('heading', { name: post.title, level: 3, exact: true }),
+    });
+    const unlock = sold.getByRole('button', { name: 'Freischalten' });
+    await hydrated(unlock);
+    await unlock.click();
+    const dialog = fan.page.getByRole('dialog', { name: 'Beitrag freischalten' });
+    await dialog.getByRole('button', { name: PAY_WITH.card }).click();
+    await expect(sold.getByText(post.locked)).toBeVisible();
+    await expect(obs.getByText('Neuer Kauf')).toBeVisible();
+    await expect(obs.getByText('Einzelkauf auf deiner Seite')).toBeVisible();
+
+    // What the socket carried: three alerts, none for the small tip, no names.
+    expect(source.heard.map((alert) => [alert.test, alert.shown.kind])).toEqual([
+      [false, 'tip'],
+      [false, 'member'],
+      [false, 'purchase'],
+    ]);
+    expect(source.heard[0]?.shown).toEqual({
+      kind: 'tip',
+      amount: 750,
+      currency: 'CHF',
+      message: 'Grüsse aus Bern!',
+    });
+    expect(JSON.stringify(source.heard)).not.toContain(fan.email);
+
+    // «Stream» off: the next alert closes the source, which then waits.
+    const off = await page.request.put(`/v1/creators/${creator.creatorId}/areas/stream`, {
+      headers: headersOf(creator),
+      data: { on: false },
+    });
+    expect(off.status(), 'PUT areas/stream').toBe(200);
+    const closed = source.socket.waitForEvent('close');
+    await tip(fan.page, creator, '20', 'Während der Pause');
+    await closed;
+    await expect(obs.getByText('CHF 20 Trinkgeld')).toHaveCount(0);
+    expect(source.heard).toHaveLength(3);
+    // A link that holds no more is asked again after a minute, not at once.
+    const reopened = obs
+      .waitForEvent('websocket', { timeout: 5_000 })
+      .then(() => true)
+      .catch(() => false);
+    expect(await reopened).toBe(false);
+    await fan.page.context().close();
     await obs.close();
   });
 });

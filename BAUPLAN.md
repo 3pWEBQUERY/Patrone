@@ -41,9 +41,9 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 20a | Seite auslaufen lassen: offline nehmen mit laufenden Mitgliedschaften (F-13) | – | fertig |
 | 21 | Zahlungsrettung | **5** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 22 | Erstattungen und Rückbuchungen | **9** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
-| 23 | Einnahmen, Auswertungen, Export | **8, 14** | geplant (13.12.2026) |
-| 24 | Postfach und bezahlte Nachrichten | **7** | offen |
-| 25 | Stream-Alerts | – | offen |
+| 23 | Einnahmen, Auswertungen, Export | **8, 14** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
+| 24 | Postfach und bezahlte Nachrichten | **7** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
+| 25 | Stream-Alerts | – | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Namen im Alert warten auf F-46 |
 | 26 | Patreon-Import und «Creator wirbt Creator» | **11** | blockiert (F-25) |
 | 27 | Admin: Zahlungen, Auszahlungssperren, Kennzahlen | – | offen |
 | 28 | Abnahme Stufe 1: Zeitmessung, Mandanten- und Barrierefreiheitsprüfung, Qualität | **1, 15, 16** | offen |
@@ -1743,7 +1743,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Ungültiges und erneuertes Token liefert nichts.
       - Testalert in Vorschau und Quelle.
     - Fotos 390 und 1440 px, axe, Bericht.
-- **Stand:** in Arbeit. Teil 1 gebaut und lokal geprüft (domain 543, config 48, db 543 Tests bestanden; Typen und Lint aller Pakete grün). Teil 2a (Zugriff, Worker, Cron), Teil 2b (API) und Teil 3 (Web) gebaut und lokal geprüft; Teil 4 (Browser-Tests der Auslöser, Fotos, Bericht) folgt.
+- **Stand:** fertig (13.12.2026). Alle vier Teile gebaut und lokal geprüft, gegen den Stripe-Ersatz; Bericht `docs/berichte/25-stream-alerts.md`. Nicht gelaufen: die Prüfung im Stripe-Testmodus (F-26) und der Upload von Bild und Ton im Browser (lokal ohne S3). Offen: F-74, F-46, F-58.
   - **Teil 1 gebaut (13.12.2026):**
     - `domain` (`stream/alerts.ts`):
       - Einstellungen mit Startwerten der Vorlage: Mitgliedschaft und Trinkgeld an, Einzelkauf aus, Mindestbetrag 3, Dauer 6 s, Nachricht zeigen, Papier `#fbf7ef`, Tinte `#242333`, Akzent der Seite, Mitte, kein Bild, kein Ton, Lautstärke 100 %.
@@ -1821,6 +1821,18 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Der Text auf der dunklen Bühne ist etwas heller als in der Vorlage (`#a6a2b6` statt `#8b879c`), damit er den Kontrast erreicht.
     - Hinweis: Die Sprache der Alerts folgt wie auf jeder Seite dem Browser der Quelle (Cookie, sonst `Accept-Language`).
     - Tests: web 18 neue Unit-Tests für das Modell (`stream/model.test.ts`), alle 362 bestanden; i18n bestanden; Lint und Typen grün. Browser-Test `e2e/stream-alerts.spec.ts` (Einstellungen, Mindestbetrag, Test reihum, Link einmal und verdeckt, Quelle durchsichtig und ohne Band, Test erscheint in der Quelle und verschwindet nach der Dauer, neuer Link beendet den alten, axe) bei 390 und 1440 px bestanden; `studio.spec.ts` weiter grün.
+  - **Teil 4 gebaut (13.12.2026): Prüfung**
+    - Browser-Test `e2e/stream-alerts.spec.ts`, zweiter Fall (F-74 Punkt 2), gegen den Stripe-Ersatz:
+      - Szene: Seite vom Typ «Streamer» mit Stufe zu CHF 5, einem einzeln verkauften Beitrag und Auszahlung; Einzelkauf an, Mindestbetrag CHF 5, Link erstellt, Quelle offen. Ein angemeldeter Fan zahlt mit Karte.
+      - Trinkgeld CHF 3: kein Alert. Trinkgeld CHF 7.50 mit Nachricht: «CHF 7.50 Trinkgeld» und «Grüsse aus Bern!», ohne Adresse des Fans; axe auf der Quelle; der Alert geht nach der Dauer.
+      - Mitglied werden: «Neues Mitglied» mit der Stufe. Beitrag kaufen: «Neuer Kauf», «Einzelkauf auf deiner Seite».
+      - Über den Socket kamen genau drei Alerts (Trinkgeld mit 750 CHF-Rappen und Nachricht, Mitglied, Kauf), keiner mit einer Adresse.
+      - «Stream» aus: Das nächste Trinkgeld schliesst die Quelle; sie zeigt nichts und verbindet nicht sofort neu.
+    - Fotos `e2e/report/stream-alerts.spec.ts` bei 390 und 1440 px: Studio › Live mit Testalert neben der Vorlage, Karten «Browser-Quelle» und «Design und Ton», Quelle mit bezahltem Trinkgeld (für das Bild auf einem dunklen Ersatz-Hintergrund); axe ohne blockierende Befunde.
+    - Zwei Korrekturen an der Vorschau nach dem Vergleich mit der Vorlage (`Stream.module.css`):
+      - Der Alert auf der Bühne erbte 13.5px; jetzt hat er wie in der Vorlage 16px im Titel und 13px in der kleinen Zeile.
+      - Bei 390 px schob `min-height: 150px` über `aspect-ratio: 16/7` die Bühne rechts aus der Karte (auch in der Vorlage). Jetzt hält eine Zeile von mindestens 126px die Höhe, und die Breite folgt der Karte.
+    - Lokal: `stream-alerts.spec.ts` 4 von 4 (2 Fälle, 390 und 1440 px), zusammen mit `studio.spec.ts` 12 von 12; Fotos 2 von 2; Lint, Typen und Prettier grün.
 
 ### 26. Patreon-Import und «Creator wirbt Creator»
 - **PRD:** W-1, W-2.

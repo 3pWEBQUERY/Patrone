@@ -69,7 +69,11 @@
   display: grid;
   place-items: center;
   aspect-ratio: 16 / 7;
-  min-height: 150px;
+  /* The template's min-height of 150px would carry over through the ratio
+     as a width of 343px and push the stage out of a narrow card; a row of
+     at least 126px (150px with the padding) keeps the height and lets the
+     card's width win. */
+  grid-template-rows: minmax(126px, auto);
   padding: 12px;
   overflow: hidden;
   border-radius: 3px 16px 3px 3px;
@@ -86,6 +90,10 @@
   justify-content: center;
   width: 100%;
   transform: translate(-50%, -50%);
+}
+/* The template's pop: a 16px title and a 13px line, not the stage's 13.5px. */
+.stage .place {
+  font-size: 16px;
 }
 .place[data-position='top'] {
   top: 24%;
