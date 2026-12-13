@@ -2309,6 +2309,13 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt für Postgres.
     - Stripe-Testmodus vorbereitet. Die Schlüssel trägt Alexander selbst ein (F-26); bis dahin bleibt Bezahlen in Staging gesperrt wie heute.
     - Die Umgebung heisst danach «staging», wenn Railway das Umbenennen zulässt, ohne die Adressen zu ändern; sonst bleibt der Name, und der Bericht hält fest, dass «vorschau» das Staging ist.
+    - **Stand Teil 3 (13.12.2026): in Arbeit.**
+      - Cron-Jobs auf Railway ergänzt. Abweichung vom Plan: Es gibt keinen eigenen Dienst `cron-alarme`. Ein neuer Dienst bräuchte eine Kopie aller Variablen, auch des S3-Schlüssels, den ich weder lesen noch setzen darf. Deshalb laufen jetzt zwei Jobs je bestehendem Dienst, jeder für sich gestartet; schlägt einer fehl, läuft der andere trotzdem, und der Lauf gilt als fehlgeschlagen.
+        - `cron-5min` (alle 5 Minuten): zuerst `alerts`, dann `publish-scheduled`. So hält ein langsames Veröffentlichen den Alarm nicht auf.
+        - `cron-stuendlich` (Minute 7): `data-exports` und `stream-alerts`.
+        - `alerts` schreibt nur ins Log, solange `ALERT_EMAILS` leer ist.
+      - Tägliche, wöchentliche und monatliche Sicherung des Postgres-Volumes sind auf Railway schon eingeschaltet (letzte tägliche Sicherung 13.12.2026, 04:13 UTC, 890 MB, 6 Tage aufbewahrt).
+      - Datenbank-Benutzer: Die Passwörter für `aera_owner` und `aera_app` sind erzeugt und liegen in einer Datei, die nur Alexander und ich öffnen können. Alexander trägt sie als «Shared Variables» der Umgebung ein (`AERA_DB_OWNER_PASSWORD`, `AERA_DB_APP_PASSWORD`). Danach setze ich die Adressen nur aus Verweisen zusammen, etwa `postgresql://aera_app:${{shared.AERA_DB_APP_PASSWORD}}@${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}`, und stelle das `preDeploy` der api auf `deploy:database` um. Erst die api, danach worker und Cron-Dienste, damit nie ein Dienst mit einem Benutzer startet, den es noch nicht gibt. Vorher eine Sicherung von Hand.
   - **Teil 4, Umgebungen je Pull Request:** über die eingebaute Funktion von Railway mit Staging als Vorlage, mit eigener, leerer Datenbank je Pull Request. Geht das nicht ohne Zugang, den nur Alexander anlegen kann, kommt es als Frage in `docs/OFFENE-FRAGEN.md`.
   - **Teil 5, Sicherung und Probe:** Probe-Wiederherstellung auf Railway auf einen Zeitpunkt, mit Abgleich der Kontobuch-Summen wie in Abschnitt 28. Sicherung ausserhalb von Railway nach F-78: Der Job wird gebaut und lokal gegen den S3-Speicher getestet; ausgeliefert wird er, sobald das Ziel feststeht.
   - **Teil 6, Produktion:** wartet auf F-79.
