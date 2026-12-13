@@ -11,12 +11,21 @@ import {
   isAdminError,
   isLocked,
   messageState,
+  newestFirst,
   NO_AUDIT_FILTER,
+  paymentBadgesOf,
   queuePath,
   reportIdOf,
   reportPath,
+  refundAmountOf,
+  refundBlockOf,
+  refundConsequenceOf,
+  refundInput,
+  refundPath,
   reviewMediaPath,
   reviewVariant,
+  type DisputeView,
+  type RefundView,
   type SystemMessageView,
 } from './model';
 
@@ -27,6 +36,7 @@ describe('admin addresses', () => {
   it('gives every area its own path below /admin, the queue at /admin', () => {
     expect(adminPath('queue')).toBe('/admin');
     expect(adminPath('switches')).toBe('/admin/schalter');
+    expect(adminPath('payments')).toBe('/admin/zahlungen');
     expect(new Set(ADMIN_AREAS.map(adminPath)).size).toBe(ADMIN_AREAS.length);
     for (const area of ADMIN_AREAS) {
       const slugs = adminPath(area).split('/').slice(2);
@@ -143,5 +153,191 @@ describe('API errors of the admin', () => {
     expect(isAdminError('ends_in_past')).toBe(true);
     expect(isAdminError('rate_limited')).toBe(false);
     expect(isAdminError('unknown')).toBe(false);
+  });
+});
+
+describe('payments', () => {
+  it('reads a refund exactly as typed, never rounded', () => {
+    expect(refundAmountOf('12', 'CHF', 2000)).toEqual({ ok: true, amount: 1200 });
+    expect(refundAmountOf(' 12.5 ', 'CHF', 2000)).toEqual({ ok: true, amount: 1250 });
+    expect(refundAmountOf('12,05', 'CHF', 2000)).toEqual({ ok: true, amount: 1205 });
+    expect(refundAmountOf('12.', 'EUR', 2000)).toEqual({ ok: true, amount: 1200 });
+    expect(refundAmountOf("1'234.50", 'CHF', 200_000)).toEqual({ ok: true, amount: 123_450 });
+    expect(refundAmountOf('1’234.50', 'CHF', 200_000)).toEqual({ ok: true, amount: 123_450 });
+    expect(refundAmountOf('0.01', 'USD', 2000)).toEqual({ ok: true, amount: 1 });
+    // More decimals than the currency has would round someone's money.
+    expect(refundAmountOf('12.505', 'CHF', 2000)).toEqual({ ok: false, problem: 'amount_invalid' });
+    for (const typed of ['', ' ', '0', '0.00', '-5', '5-', 'abc', '1e3', '.5', '1.2.3']) {
+      expect(refundAmountOf(typed, 'CHF', 2000)).toEqual({ ok: false, problem: 'amount_invalid' });
+    }
+    expect(refundAmountOf('9'.repeat(20), 'CHF', Number.MAX_SAFE_INTEGER)).toEqual({
+      ok: false,
+      problem: 'amount_invalid',
+    });
+    expect(refundAmountOf('5', 'XYZ', 2000)).toEqual({ ok: false, problem: 'amount_invalid' });
+  });
+
+  it('refuses more than can still be refunded, and takes all of it', () => {
+    expect(refundAmountOf('20.00', 'CHF', 2000)).toEqual({ ok: true, amount: 2000 });
+    expect(refundAmountOf('20.05', 'CHF', 2000)).toEqual({ ok: false, problem: 'too_much' });
+    expect(refundAmountOf('1', 'CHF', 0)).toEqual({ ok: false, problem: 'too_much' });
+  });
+
+  it('starts the field at what can still be refunded, in the currency’s decimals', () => {
+    expect(refundInput(2000, 'CHF')).toBe('20.00');
+    expect(refundInput(1205, 'EUR')).toBe('12.05');
+    expect(refundInput(5, 'USD')).toBe('0.05');
+    expect(refundAmountOf(refundInput(123_456, 'CHF'), 'CHF', 123_456)).toEqual({
+      ok: true,
+      amount: 123_456,
+    });
+  });
+
+  it('says why a payment cannot be refunded now', () => {
+    expect(refundBlockOf({ refundable: 500, disputeHeld: false })).toBeNull();
+    expect(refundBlockOf({ refundable: 500, disputeHeld: true })).toBe('disputed');
+    expect(refundBlockOf({ refundable: 0, disputeHeld: false })).toBe('nothing_left');
+    expect(refundBlockOf({ refundable: 0, disputeHeld: true })).toBe('disputed');
+  });
+
+  const refundRow = (
+    id: string,
+    amount: number,
+    status: RefundView['status'],
+    createdAt = '2026-12-12T10:00:00.000Z',
+  ): RefundView => ({
+    id,
+    amount,
+    status,
+    origin: 'admin',
+    reason: 'Doppelt bezahlt',
+    requestedBy: null,
+    providerRefundId: null,
+    failureReason: null,
+    full: null,
+    endsAccess: null,
+    parts: null,
+    creditNoteNumber: null,
+    createdAt,
+    succeededAt: null,
+  });
+
+  const disputeRow = (
+    id: string,
+    outcome: DisputeView['outcome'],
+    createdAt: string,
+  ): DisputeView => ({
+    id,
+    providerDisputeId: `dp_${id}`,
+    amount: 2000,
+    reason: 'fraudulent',
+    providerStatus: outcome === null ? 'needs_response' : outcome,
+    evidenceDueBy: null,
+    withdrawn: true,
+    parts: null,
+    fee: null,
+    outcome,
+    closedAt: null,
+    createdAt,
+  });
+
+  it('heads a payment with its refunds and its newest dispute', () => {
+    const none = { gross: 2000, refunds: [], disputes: [] };
+    expect(paymentBadgesOf(none)).toEqual([]);
+    expect(paymentBadgesOf({ ...none, refunds: [refundRow('r1', 500, 'pending')] })).toEqual([
+      'refund_pending',
+    ]);
+    expect(
+      paymentBadgesOf({
+        ...none,
+        refunds: [refundRow('r1', 500, 'succeeded'), refundRow('r2', 500, 'pending')],
+      }),
+    ).toEqual(['partly_refunded']);
+    expect(
+      paymentBadgesOf({
+        ...none,
+        refunds: [
+          refundRow('r1', 500, 'succeeded'),
+          refundRow('r2', 1500, 'succeeded'),
+          refundRow('r3', 2000, 'failed'),
+        ],
+      }),
+    ).toEqual(['refunded']);
+    // A failed or canceled refund gave nothing back.
+    expect(
+      paymentBadgesOf({
+        ...none,
+        refunds: [refundRow('r1', 500, 'failed'), refundRow('r2', 500, 'canceled')],
+      }),
+    ).toEqual([]);
+    expect(
+      paymentBadgesOf({
+        ...none,
+        disputes: [
+          disputeRow('d1', 'lost', '2026-12-01T10:00:00.000Z'),
+          disputeRow('d2', null, '2026-12-10T10:00:00.000Z'),
+        ],
+      }),
+    ).toEqual(['dispute_open']);
+    expect(
+      paymentBadgesOf({ ...none, disputes: [disputeRow('d1', 'won', '2026-12-01T10:00:00.000Z')] }),
+    ).toEqual(['dispute_won']);
+    expect(
+      paymentBadgesOf({
+        ...none,
+        refunds: [refundRow('r1', 500, 'succeeded')],
+        disputes: [disputeRow('d1', 'lost', '2026-12-01T10:00:00.000Z')],
+      }),
+    ).toEqual(['partly_refunded', 'dispute_lost']);
+    // A dispute closed without a decision says nothing in the head.
+    expect(
+      paymentBadgesOf({
+        ...none,
+        disputes: [disputeRow('d1', 'closed', '2026-12-01T10:00:00.000Z')],
+      }),
+    ).toEqual([]);
+  });
+
+  it('lists newest first, the same moment by id', () => {
+    const rows = [
+      refundRow('a', 1, 'pending', '2026-12-10T10:00:00.000Z'),
+      refundRow('b', 1, 'pending', '2026-12-12T10:00:00.000Z'),
+      refundRow('c', 1, 'pending', '2026-12-12T10:00:00.000Z'),
+    ];
+    expect(newestFirst(rows).map((row) => row.id)).toEqual(['c', 'b', 'a']);
+    expect(rows.map((row) => row.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('says what a refund does to access (F-67)', () => {
+    expect(refundConsequenceOf('post', true)).toBe('purchase_ends');
+    expect(refundConsequenceOf('product', true)).toBe('purchase_ends');
+    expect(refundConsequenceOf('post', false)).toBe('access_stays');
+    expect(refundConsequenceOf('product', false)).toBe('access_stays');
+    expect(refundConsequenceOf('tip', true)).toBe('money_only');
+    expect(refundConsequenceOf('tip', false)).toBe('money_only');
+    expect(refundConsequenceOf('membership', true)).toBe('membership_may_end');
+    expect(refundConsequenceOf('membership', false)).toBe('membership_stays');
+  });
+
+  it('refunds at the payment of its creator', () => {
+    expect(refundPath({ creatorId: CREATOR, paymentId: USER })).toBe(
+      `/v1/admin/creators/${CREATOR}/payments/${USER}/refunds`,
+    );
+    expect(refundPath({ creatorId: 'a/b', paymentId: 'c d' })).toBe(
+      '/v1/admin/creators/a%2Fb/payments/c%20d/refunds',
+    );
+  });
+
+  it('explains the refund problems in its own words', () => {
+    for (const code of [
+      'number_missing',
+      'refund_reason_too_long',
+      'amount_invalid',
+      'too_much',
+      'disputed',
+      'request_key_used',
+    ]) {
+      expect(isAdminError(code)).toBe(true);
+    }
   });
 });

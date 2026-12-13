@@ -3,11 +3,12 @@
 import { Badge, Icon, ToastProvider, Wordmark } from '@aera/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import studio from '../studio/Studio.module.css';
 import own from './Admin.module.css';
 import { AuditArea } from './AuditArea';
 import { MessagesArea } from './MessagesArea';
+import { PaymentsArea } from './PaymentsArea';
 import { ADMIN_ICONS, adminPath, areasFor, type AdminArea, type PlatformRole } from './model';
 import { QueueArea, ReportArea } from './QueueArea';
 import { SupportArea } from './SupportArea';
@@ -74,6 +75,7 @@ function Shell({ role, userId, email, csrfToken, area, reportId, platform }: Adm
               <ReportArea key={reportId} {...panel} reportId={reportId} />
             ))}
           {area === 'support' && <SupportArea {...panel} />}
+          {area === 'payments' && <PaymentsArea {...panel} />}
           {area === 'switches' && <SwitchesArea {...panel} />}
           {area === 'messages' && <MessagesArea {...panel} />}
           {area === 'audit' && <AuditArea {...panel} />}
@@ -89,7 +91,7 @@ function Navigation({ areas, area }: { areas: readonly AdminArea[]; area: AdminA
   const link = (entry: AdminArea, short: boolean) => (
     <Link key={entry} href={adminPath(entry)} aria-current={entry === area ? 'page' : undefined}>
       <Icon name={ADMIN_ICONS[entry]} />
-      {/* «Systemmeldungen» does not fit a fifth of a phone: the dock says «System». */}
+      {/* «Systemmeldungen» does not fit a sixth of a phone: the dock says «System». */}
       {short && entry === 'messages' ? t('messagesShort') : t(entry)}
     </Link>
   );
@@ -98,7 +100,11 @@ function Navigation({ areas, area }: { areas: readonly AdminArea[]; area: AdminA
       <nav className={studio.side} aria-label={t('label')}>
         {areas.map((entry) => link(entry, false))}
       </nav>
-      <nav className={studio.dock} aria-label={t('label')}>
+      <nav
+        className={`${studio.dock} ${own.dock}`}
+        style={{ '--areas': areas.length } as CSSProperties}
+        aria-label={t('label')}
+      >
         {areas.map((entry) => link(entry, true))}
       </nav>
     </>

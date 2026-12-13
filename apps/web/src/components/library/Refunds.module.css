@@ -1,0 +1,39 @@
+/* The refunds of a payment, under its receipt (section 22). */
+.refunds {
+  display: grid;
+  flex-basis: 100%;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.refunds li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.refunds small {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.refunds a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.refunds svg {
+  width: 15px;
+  height: 15px;
+}
+.state {
+  display: flex;
+  margin-top: 6px;
+}

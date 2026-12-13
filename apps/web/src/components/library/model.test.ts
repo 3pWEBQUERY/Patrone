@@ -89,6 +89,8 @@ describe('purchases in the library', () => {
     paidAt: '2026-12-11T10:00:00.000Z',
     receiptNumber: null,
     licenseKey: null,
+    refunds: [],
+    refundedInFull: false,
   });
 
   it('asks for the purchases page by page', () => {

@@ -250,3 +250,20 @@
     margin-top: 6px;
   }
 }
+/* The state of a payment, above its facts. */
+.badges {
+  display: flex;
+  margin-bottom: 14px;
+}
+@media (max-width: 900px) {
+  /* The admin has six areas: the dock gives each a column, and a long word breaks. */
+  .dock {
+    grid-template-columns: repeat(var(--areas, 5), minmax(0, 1fr));
+  }
+  .dock a {
+    text-align: center;
+    line-height: 1.15;
+    hyphens: auto;
+    overflow-wrap: anywhere;
+  }
+}

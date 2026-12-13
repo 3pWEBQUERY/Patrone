@@ -104,6 +104,7 @@ export function ReasonField({
   hint,
   error,
   disabled,
+  maxLength = REASON_MAX_LENGTH,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -111,6 +112,8 @@ export function ReasonField({
   hint?: string;
   error?: string | null;
   disabled?: boolean;
+  /** The API's limit for this reason; a decision's by default. */
+  maxLength?: number;
 }) {
   return (
     <TextAreaField
@@ -119,7 +122,7 @@ export function ReasonField({
       error={error ?? undefined}
       value={value}
       rows={4}
-      maxLength={REASON_MAX_LENGTH}
+      maxLength={maxLength}
       required
       disabled={disabled}
       onChange={(event) => onChange(event.target.value)}

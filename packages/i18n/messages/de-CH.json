@@ -1899,6 +1899,13 @@
       "clear": "Verlauf löschen",
       "clearText": "Löscht die angesehenen Profile und Kategorien. Merkliste und Mitgliedschaften bleiben.",
       "cleared": "{count, plural, =0 {Es gab keinen Verlauf.} one {Ein Eintrag gelöscht.} other {# Einträge gelöscht.}}"
+    },
+    "refunds": {
+      "refunded": "Erstattet",
+      "partlyRefunded": "Teilweise erstattet",
+      "refundLine": "{amount} erstattet am {date}",
+      "creditNote": "Gutschrift herunterladen",
+      "creditNotePending": "Die Gutschrift wird gerade erstellt."
     }
   },
   "admin": {
@@ -1915,6 +1922,7 @@
       "label": "Admin-Bereich",
       "queue": "Warteschlange",
       "support": "Support",
+      "payments": "Zahlungen",
       "switches": "Schalter",
       "messages": "Systemmeldungen",
       "audit": "Protokoll",
@@ -2068,6 +2076,141 @@
       "payoutDeadline": "Stripe braucht Angaben bis {date}.",
       "payoutReasons": "Gründe von Stripe: {codes}"
     },
+    "payments": {
+      "title": "Zahlungen",
+      "lede": "Eine Zahlung mit allem, was danach kam. Jede Einsicht steht mit ihrem Grund im Protokoll.",
+      "find": "Zahlung suchen",
+      "number": "Nummer",
+      "numberHint": "Belegnummer oder Gutschrift-Nummer, wie sie auf dem PDF steht.",
+      "reason": "Grund der Einsicht",
+      "reasonHint": "Zum Beispiel die Anfrage, um die es geht.",
+      "look": "Zahlung ansehen",
+      "notFound": "Keine Zahlung mit dieser Nummer.",
+      "kind": {
+        "post": "Beitrag",
+        "product": "Produkt",
+        "tip": "Trinkgeld",
+        "membership": "Mitgliedschaft"
+      },
+      "kindGone": {
+        "post": "Beitrag (nicht mehr vorhanden)",
+        "product": "Produkt (nicht mehr vorhanden)",
+        "tip": "Trinkgeld",
+        "membership": "Mitgliedschaft (Stufe nicht mehr vorhanden)"
+      },
+      "refund": "Erstatten",
+      "badge": {
+        "refunded": "Erstattet",
+        "partly_refunded": "Teilweise erstattet",
+        "refund_pending": "Erstattung unterwegs",
+        "dispute_open": "Rückbuchung offen",
+        "dispute_won": "Rückbuchung gewonnen",
+        "dispute_lost": "Rückbuchung verloren"
+      },
+      "block": {
+        "disputed": "Eine offene Rückbuchung hält das Geld. Erstatten geht erst, wenn sie entschieden ist.",
+        "nothing_left": "Diese Zahlung ist ganz erstattet."
+      },
+      "page": "Seite",
+      "payer": "Bezahlt von",
+      "guest": "Gast ohne Konto",
+      "payerDeleted": "Konto gelöscht",
+      "deleted": "Gelöscht",
+      "paidAt": "Bezahlt am",
+      "period": "Zeitraum",
+      "periodRange": "{from} bis {until}",
+      "receiptNumber": "Belegnummer",
+      "noReceipt": "Noch keine",
+      "method": "Zahlungsart",
+      "methods": "{method, select, card {Karte} twint {TWINT} other {{method}}}",
+      "providerPayment": "Zahlung bei Stripe",
+      "unknown": "Nicht bekannt",
+      "money": "Betrag und Anteile",
+      "gross": "Bezahlt",
+      "parts": {
+        "tax": "Steuer",
+        "platformFee": "Gebühr von Aera",
+        "paymentFee": "Zahlungsgebühr",
+        "creatorShare": "Anteil der Seite"
+      },
+      "refundable": "Noch erstattbar",
+      "refunds": "Erstattungen",
+      "noRefunds": "Noch keine Erstattung.",
+      "refundStatus": {
+        "pending": "Unterwegs",
+        "succeeded": "Erstattet",
+        "failed": "Fehlgeschlagen",
+        "canceled": "Abgebrochen"
+      },
+      "full": "Ganze Zahlung",
+      "origin": {
+        "admin": "Vom Admin-Bereich am {date}",
+        "automatic": "Von Aera selbst am {date}",
+        "provider": "Im Stripe-Dashboard am {date}"
+      },
+      "requestedBy": "Von {email} am {date}",
+      "refundReason": "Grund: {reason}",
+      "succeededAt": "Von Stripe bestätigt am {date}",
+      "creditNote": "Gutschrift {number}",
+      "endsAccess": "Der Zugang endete mit dieser Erstattung.",
+      "failure": "Antwort von Stripe: {reason}",
+      "disputes": "Rückbuchungen",
+      "noDisputes": "Keine Rückbuchung.",
+      "outcome": {
+        "open": "Offen",
+        "won": "Gewonnen",
+        "lost": "Verloren",
+        "closed": "Abgeschlossen"
+      },
+      "disputeLine": "Grund bei Stripe: {reason} · Stand: {status} · seit {date}",
+      "evidenceDue": "Belege bis {date} bei Stripe einreichen",
+      "withdrawn": "Stripe hat das Geld abgezogen.",
+      "notWithdrawn": "Stripe hat noch kein Geld abgezogen.",
+      "disputeFee": "Gebühr der Rückbuchung: {amount}",
+      "transfers": "An die Seite",
+      "transfersSub": "Was an das Konto der Seite ging und was davon zurückgeholt wurde.",
+      "noTransfers": "Noch nichts überwiesen.",
+      "transferStatus": {
+        "scheduled": "Geplant",
+        "sent": "Überwiesen",
+        "failed": "Fehlgeschlagen",
+        "settled": "Verrechnet"
+      },
+      "transferKind": {
+        "share": "Anteil der Seite",
+        "recovery_return": "Rückgabe nach gewonnener Rückbuchung"
+      },
+      "offset": "Anteil {amount}, davon {kept} mit offenen Beträgen verrechnet",
+      "dueAt": "Geplant für {date}",
+      "sentAt": "Überwiesen am {date}",
+      "recoveries": "Zurückgeholt",
+      "recoveryStatus": {
+        "open": "Offen",
+        "settled": "Erledigt",
+        "lifted": "Aufgehoben"
+      },
+      "recoveryKind": {
+        "share": "Anteil der Seite",
+        "dispute_fee": "Gebühr der Rückbuchung"
+      },
+      "reversal": "{done, select, true {{amount} vom Transfer zurückgeholt} other {{amount} vom Transfer zurückzuholen}}",
+      "dialogTitle": "Zahlung erstatten",
+      "dialogLede": "Das Geld geht auf die Zahlungsart zurück, mit der bezahlt wurde. Eine Erstattung lässt sich nicht rückgängig machen.",
+      "amount": "Betrag in {currency}",
+      "amountHint": "Noch erstattbar: {amount}. Für einen Teil gib einen kleineren Betrag ein.",
+      "tooMuch": "Höchstens {amount} lassen sich noch erstatten.",
+      "refundReasonLabel": "Grund der Erstattung",
+      "refundReasonHint": "Bleibt bei Aera und steht im Protokoll. Die Gutschrift an den Fan nennt keinen Grund.",
+      "consequence": {
+        "purchase_ends": "Damit ist die ganze Zahlung erstattet: Der Zugang zum Kauf endet.",
+        "access_stays": "Ein Teil der Zahlung: Der Zugang zum Kauf bleibt.",
+        "money_only": "Ein Trinkgeld: Es geht nur das Geld zurück.",
+        "membership_may_end": "Damit ist die ganze Zahlung erstattet. Zahlte sie den laufenden Zeitraum, endet die Mitgliedschaft sofort.",
+        "membership_stays": "Ein Teil der Zahlung: Die Mitgliedschaft bleibt."
+      },
+      "confirm": "{amount} erstatten",
+      "refundedToast": "Erstattung über {amount} angefordert. Stripe bestätigt sie in Kürze."
+    },
     "decision": {
       "lockUser": "Konto sperren",
       "unlockUser": "Sperre des Kontos aufheben",
@@ -2167,7 +2310,13 @@
       "ends_before_start": "Das Ende liegt vor dem Beginn.",
       "ends_in_past": "Das Ende liegt in der Vergangenheit.",
       "account_missing": "Gib eine E-Mail-Adresse oder ID ein.",
-      "filter": "So kann das Protokoll nicht filtern. Prüfe die Eingabe."
+      "filter": "So kann das Protokoll nicht filtern. Prüfe die Eingabe.",
+      "number_missing": "Gib eine Beleg- oder Gutschrift-Nummer ein.",
+      "refund_reason_too_long": "Der Grund ist zu lang (höchstens 500 Zeichen).",
+      "amount_invalid": "Gib einen Betrag grösser als null ein, zum Beispiel 12.50.",
+      "too_much": "Das ist mehr, als sich noch erstatten lässt.",
+      "disputed": "Eine offene Rückbuchung hält das Geld. Erstatten geht erst, wenn sie entschieden ist.",
+      "request_key_used": "Diese Erstattung wurde schon mit anderen Angaben angefordert. Schliesse den Dialog und versuche es nochmals."
     }
   },
   "moderation": {

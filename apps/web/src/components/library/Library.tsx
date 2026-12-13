@@ -11,6 +11,8 @@ import { avatarSource, sectionAnchor } from '../page/model';
 import { fileSizeText, priceText } from '../page/offers';
 import { useDay } from '../page/PostCards';
 import { fileDownloadPath, receiptPath } from '../page/purchase';
+import { orderCreditNotePath } from './refunds';
+import { RefundList, RefundState } from './Refunds';
 import {
   clockText,
   ordersPath,
@@ -295,6 +297,7 @@ function OrderRow({ order }: { order: BoughtOrderView }) {
       <div className={styles.orderText}>
         <b id={titleId}>{title}</b>
         <small>{t('orderPaid', { page: order.pageName, date: day(order.paidAt) })}</small>
+        <RefundState payment={order} />
       </div>
       <span className={styles.orderAmount}>
         {priceText({ amount: order.amount, currency: order.currency }, locale)}
@@ -311,6 +314,11 @@ function OrderRow({ order }: { order: BoughtOrderView }) {
             <small>{order.receiptNumber}</small>
           </span>
         )}
+        <RefundList
+          payment={order}
+          creditNotePath={(refundId) => orderCreditNotePath(order.creatorId, order.id, refundId)}
+          describedBy={titleId}
+        />
         {order.licenseKey !== null && (
           <div className={styles.orderKey}>
             <small>{t('licenseKey')}</small>

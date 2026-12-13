@@ -28,6 +28,7 @@ import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import { priceText } from '../page/offers';
 import { useDay } from '../page/PostCards';
+import { RefundList, RefundState } from '../library/Refunds';
 import {
   isRecoveryReturn,
   rememberedCheckout,
@@ -42,6 +43,7 @@ import {
   CANCEL_REASONS,
   chosenPlan,
   firstChoice,
+  membershipCreditNotePath,
   membershipReceiptPath,
   membershipState,
   MY_MEMBERSHIPS_API,
@@ -818,6 +820,7 @@ function ReceiptRow({
       <div className={styles.receiptText}>
         <b id={titleId}>{text.period}</b>
         <small>{text.paid}</small>
+        <RefundState payment={payment} />
       </div>
       <span className={styles.receiptAmount}>{text.amount}</span>
       <div className={styles.receiptMore}>
@@ -832,6 +835,13 @@ function ReceiptRow({
             <small>{payment.receiptNumber}</small>
           </>
         )}
+        <RefundList
+          payment={payment}
+          creditNotePath={(refundId) =>
+            membershipCreditNotePath(membershipId, payment.id, refundId)
+          }
+          describedBy={titleId}
+        />
       </div>
     </li>
   );

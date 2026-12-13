@@ -1,3 +1,5 @@
+import type { Refunded } from './refunds';
+
 /**
  * The fan area (PRD F-4, F-7; F-50) as the API describes it
  * (apps/api/src/routes/library.ts): the library, resuming audio and video,
@@ -70,8 +72,8 @@ export interface LibraryView {
   readonly resume: readonly ResumeView[];
 }
 
-/** One paid order of the signed-in person (GET /v1/me/orders). */
-export interface BoughtOrderView {
+/** One paid order of the signed-in person (GET /v1/me/orders), with its refunds. */
+export interface BoughtOrderView extends Refunded {
   readonly id: string;
   readonly creatorId: string;
   readonly pageName: string;

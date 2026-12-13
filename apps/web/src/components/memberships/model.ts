@@ -5,6 +5,7 @@ import type {
   PauseProblem,
   SubscriptionStatus,
 } from '@aera/domain';
+import type { Refunded } from '../library/refunds';
 import type { Interval, Price } from '../page/model';
 
 /**
@@ -124,7 +125,8 @@ export type RetentionOffer =
   | { readonly kind: 'yearly'; readonly plan: Plan }
   | { readonly kind: 'discount'; readonly percent: number; readonly months: number };
 
-export interface MembershipPayment {
+/** A paid invoice of a membership, with its refunds (section 22). */
+export interface MembershipPayment extends Refunded {
   readonly id: string;
   readonly paidAt: string;
   readonly amount: number;
@@ -163,6 +165,13 @@ export function paymentsPath(id: string): string {
 
 export function membershipReceiptPath(id: string, paymentId: string): string {
   return `${paymentsPath(id)}/${encodeURIComponent(paymentId)}/receipt`;
+}
+
+/** The credit note of a refunded membership payment. */
+export function membershipCreditNotePath(id: string, paymentId: string, refundId: string): string {
+  return `${paymentsPath(id)}/${encodeURIComponent(paymentId)}/refunds/${encodeURIComponent(
+    refundId,
+  )}/credit-note`;
 }
 
 // ── The list ───────────────────────────────────────────────────────────

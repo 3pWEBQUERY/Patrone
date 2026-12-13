@@ -1899,6 +1899,13 @@
       "clear": "Delete history",
       "clearText": "Deletes the profiles and categories you looked at. Saved creators and memberships stay.",
       "cleared": "{count, plural, =0 {There was no history.} one {One entry deleted.} other {# entries deleted.}}"
+    },
+    "refunds": {
+      "refunded": "Refunded",
+      "partlyRefunded": "Partly refunded",
+      "refundLine": "{amount} refunded on {date}",
+      "creditNote": "Download credit note",
+      "creditNotePending": "The credit note is being made."
     }
   },
   "admin": {
@@ -1915,6 +1922,7 @@
       "label": "Admin area",
       "queue": "Queue",
       "support": "Support",
+      "payments": "Payments",
       "switches": "Switches",
       "messages": "System messages",
       "audit": "Log",
@@ -2068,6 +2076,141 @@
       "payoutDeadline": "Stripe needs details by {date}.",
       "payoutReasons": "Reasons from Stripe: {codes}"
     },
+    "payments": {
+      "title": "Payments",
+      "lede": "One payment with all that followed it. Each look is in the log with its reason.",
+      "find": "Find a payment",
+      "number": "Number",
+      "numberHint": "Receipt or credit note number, as it is on the PDF.",
+      "reason": "Reason for looking",
+      "reasonHint": "For example the request it is about.",
+      "look": "View payment",
+      "notFound": "No payment with this number.",
+      "kind": {
+        "post": "Post",
+        "product": "Product",
+        "tip": "Tip",
+        "membership": "Membership"
+      },
+      "kindGone": {
+        "post": "Post (no longer there)",
+        "product": "Product (no longer there)",
+        "tip": "Tip",
+        "membership": "Membership (tier no longer there)"
+      },
+      "refund": "Refund",
+      "badge": {
+        "refunded": "Refunded",
+        "partly_refunded": "Partly refunded",
+        "refund_pending": "Refund on its way",
+        "dispute_open": "Dispute open",
+        "dispute_won": "Dispute won",
+        "dispute_lost": "Dispute lost"
+      },
+      "block": {
+        "disputed": "An open dispute holds the money. A refund is possible once it is decided.",
+        "nothing_left": "This payment is refunded in full."
+      },
+      "page": "Page",
+      "payer": "Paid by",
+      "guest": "Guest without an account",
+      "payerDeleted": "Account deleted",
+      "deleted": "Deleted",
+      "paidAt": "Paid on",
+      "period": "Period",
+      "periodRange": "{from} to {until}",
+      "receiptNumber": "Receipt number",
+      "noReceipt": "None yet",
+      "method": "Payment method",
+      "methods": "{method, select, card {Card} twint {TWINT} other {{method}}}",
+      "providerPayment": "Payment at Stripe",
+      "unknown": "Not known",
+      "money": "Amount and shares",
+      "gross": "Paid",
+      "parts": {
+        "tax": "Tax",
+        "platformFee": "Aera's fee",
+        "paymentFee": "Payment fee",
+        "creatorShare": "The page's share"
+      },
+      "refundable": "Still refundable",
+      "refunds": "Refunds",
+      "noRefunds": "No refund yet.",
+      "refundStatus": {
+        "pending": "On its way",
+        "succeeded": "Refunded",
+        "failed": "Failed",
+        "canceled": "Canceled"
+      },
+      "full": "Whole payment",
+      "origin": {
+        "admin": "From the admin area on {date}",
+        "automatic": "By Aera itself on {date}",
+        "provider": "In the Stripe Dashboard on {date}"
+      },
+      "requestedBy": "By {email} on {date}",
+      "refundReason": "Reason: {reason}",
+      "succeededAt": "Confirmed by Stripe on {date}",
+      "creditNote": "Credit note {number}",
+      "endsAccess": "Access ended with this refund.",
+      "failure": "Stripe's answer: {reason}",
+      "disputes": "Disputes",
+      "noDisputes": "No dispute.",
+      "outcome": {
+        "open": "Open",
+        "won": "Won",
+        "lost": "Lost",
+        "closed": "Closed"
+      },
+      "disputeLine": "Reason at Stripe: {reason} · Status: {status} · since {date}",
+      "evidenceDue": "Submit evidence at Stripe by {date}",
+      "withdrawn": "Stripe has taken the money.",
+      "notWithdrawn": "Stripe has not taken any money yet.",
+      "disputeFee": "Dispute fee: {amount}",
+      "transfers": "To the page",
+      "transfersSub": "What went to the page's account and what was asked back from it.",
+      "noTransfers": "Nothing transferred yet.",
+      "transferStatus": {
+        "scheduled": "Scheduled",
+        "sent": "Transferred",
+        "failed": "Failed",
+        "settled": "Offset"
+      },
+      "transferKind": {
+        "share": "The page's share",
+        "recovery_return": "Returned after a won dispute"
+      },
+      "offset": "Share {amount}, of which {kept} offset against open amounts",
+      "dueAt": "Scheduled for {date}",
+      "sentAt": "Transferred on {date}",
+      "recoveries": "Asked back",
+      "recoveryStatus": {
+        "open": "Open",
+        "settled": "Done",
+        "lifted": "Lifted"
+      },
+      "recoveryKind": {
+        "share": "The page's share",
+        "dispute_fee": "Dispute fee"
+      },
+      "reversal": "{done, select, true {{amount} taken back from the transfer} other {{amount} to take back from the transfer}}",
+      "dialogTitle": "Refund payment",
+      "dialogLede": "The money goes back to the way it was paid. A refund cannot be undone.",
+      "amount": "Amount in {currency}",
+      "amountHint": "Still refundable: {amount}. For a part, enter a smaller amount.",
+      "tooMuch": "At most {amount} can still be refunded.",
+      "refundReasonLabel": "Reason for the refund",
+      "refundReasonHint": "Stays with Aera and is in the log. The fan's credit note gives no reason.",
+      "consequence": {
+        "purchase_ends": "This refunds the whole payment: access to the purchase ends.",
+        "access_stays": "A part of the payment: access to the purchase stays.",
+        "money_only": "A tip: only the money goes back.",
+        "membership_may_end": "This refunds the whole payment. If it paid the period that runs now, the membership ends at once.",
+        "membership_stays": "A part of the payment: the membership stays."
+      },
+      "confirm": "Refund {amount}",
+      "refundedToast": "Refund of {amount} requested. Stripe confirms it shortly."
+    },
     "decision": {
       "lockUser": "Lock the account",
       "unlockUser": "Lift the lock of the account",
@@ -2167,7 +2310,13 @@
       "ends_before_start": "The end is before the start.",
       "ends_in_past": "The end is in the past.",
       "account_missing": "Enter an email address or ID.",
-      "filter": "The log cannot filter like this. Check what you entered."
+      "filter": "The log cannot filter like this. Check what you entered.",
+      "number_missing": "Enter a receipt or credit note number.",
+      "refund_reason_too_long": "The reason is too long (at most 500 characters).",
+      "amount_invalid": "Enter an amount above zero, for example 12.50.",
+      "too_much": "That is more than can still be refunded.",
+      "disputed": "An open dispute holds the money. A refund is possible once it is decided.",
+      "request_key_used": "This refund was already asked for with other details. Close the dialog and try again."
     }
   },
   "moderation": {

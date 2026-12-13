@@ -1181,6 +1181,14 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Zugriff (API-Ebene): Nach einer Teilerstattung bleibt der Beitrag offen, nach der vollen Erstattung ist er zu, und die Bibliothek nennt keinen Titel mehr. Eine Rückbuchung schliesst den Kauf, sobald Stripe das Geld abzieht; gewonnen ist er wieder offen. Das Kontobuch des Creators ergibt jedes Mal null.
     - Mandantenmatrix: die vier neuen Routen (mit `HEAD` sechs Einträge); Creator A hat dafür eine Teilerstattung mit Gutschrift.
     - Tests: API `refunds.test.ts` 12, `receipt.test.ts` 10 (3 neu), `checkout.test.ts` und `my-memberships.test.ts` 57, Matrix 255 von 257; db 470 (Abdeckung 98,3 % Zeilen, 94,5 % Zweige), domain 471. Lokal rot, weil der S3-Speicher fehlt: `library.test.ts`, `media.test.ts` und in der Matrix die beiden Proben auf Mediendateien.
+  - Teil 4 gebaut und lokal geprüft (13.12.2026):
+    - Admin-Bereich «Zahlungen» (`/admin/zahlungen`, nur Rolle `admin`; Moderation sieht ihn nicht):
+      - Suche mit Beleg- oder Gutschrift-Nummer und dem Grund der Einsicht; ohne Treffer der Leerzustand «Keine Zahlung mit dieser Nummer».
+      - Ansicht: Gegenstand mit Stand («Erstattet», «Teilweise erstattet», «Erstattung unterwegs», «Rückbuchung offen/gewonnen/verloren»), Seite, Zahler (Gast, gelöschtes Konto), Zeitraum einer Mitgliedschaft, Belegnummer, Zahlungsart, Zahlung bei Stripe; Betrag mit Steuer, Gebühr von Aera, Zahlungsgebühr, Anteil der Seite und noch erstattbarem Betrag; Erstattungen, Rückbuchungen, Transfers an die Seite und Rückholungen, je mit Stand und Antwort von Stripe.
+      - «Erstatten»: Der Dialog ist die Bestätigung. Der Betrag ist mit allem vorbelegt, was noch erstattbar ist; er wird genau so gelesen, wie er getippt ist (mehr Nachkommastellen als die Währung werden abgelehnt, nie gerundet). Der Grund (höchstens 500 Zeichen) bleibt intern. Der Dialog sagt, was die Erstattung am Zugang ändert (F-67), und die Schaltfläche nennt den Betrag («CHF 12.00 erstatten»). Ein Anfrageschlüssel je Dialog verhindert eine doppelte Erstattung bei wiederholtem Klick. Gesperrt mit Begründung, wenn eine offene Rückbuchung das Geld hält oder alles erstattet ist.
+      - Die Navigation hat jetzt sechs Bereiche; auf dem Handy gibt die Leiste unten jedem eine Spalte, lange Wörter brechen mit Trennstrich.
+    - Fan-Bereich: Bibliothek › Käufe und Mitgliedschaften › Belege zeigen «Erstattet» oder «Teilweise erstattet», darunter jede Erstattung mit Betrag und Datum und «Gutschrift herunterladen» mit der Nummer (oder «Die Gutschrift wird gerade erstellt»).
+    - Tests: Web-Unit-Tests 290 bestanden, davon neu 13 (Betrag lesen, Vorbelegung, Sperrgrund, Stand, Reihenfolge, Folgen für den Zugang, Pfade); i18n 11. Fotos bei 390 und 1440 px und axe folgen in Teil 5 mit den Ende-zu-Ende-Tests.
 
 
 ### 23. Einnahmen, Auswertungen, Export

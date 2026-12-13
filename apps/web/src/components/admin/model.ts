@@ -1,7 +1,12 @@
 import {
   DECISION_MAX_LENGTH,
+  isCurrencyCode,
+  minorUnits,
+  money,
   PLATFORM_SWITCHES,
+  REFUND_REASON_MAX_LENGTH,
   SYSTEM_MESSAGE_MAX_LENGTH as SYSTEM_MESSAGE_LIMIT,
+  toDecimalString,
 } from '@aera/domain';
 import type { IconName } from '@aera/ui';
 import type { PayoutAccountView } from '../page/payouts';
@@ -217,9 +222,139 @@ export interface AuditPage {
   readonly next: AuditCursor | null;
 }
 
+// ── Payments (section 22) ────────────────────────────────────────────────
+
+/** Minor units of the payment's currency. */
+export interface PaymentParts {
+  readonly tax: number;
+  readonly platformFee: number;
+  readonly paymentFee: number;
+  readonly creatorShare: number;
+}
+
+export interface TransferView {
+  readonly id: string;
+  readonly kind: 'share' | 'recovery_return';
+  readonly amount: number;
+  /** What is sent once the creator's debts kept their part; null until fixed. */
+  readonly sendAmount: number | null;
+  readonly status: 'scheduled' | 'sent' | 'failed' | 'settled';
+  readonly dueAt: string;
+  readonly sentAt: string | null;
+  readonly providerTransferId: string | null;
+  readonly lastError: string | null;
+}
+
+export type RefundStatus = 'pending' | 'succeeded' | 'failed' | 'canceled';
+
+export interface RefundView {
+  readonly id: string;
+  readonly amount: number;
+  readonly status: RefundStatus;
+  readonly origin: 'admin' | 'automatic' | 'provider';
+  readonly reason: string | null;
+  /** The admin who asked for it. */
+  readonly requestedBy: Person | null;
+  readonly providerRefundId: string | null;
+  readonly failureReason: string | null;
+  /** Set once booked. */
+  readonly full: boolean | null;
+  readonly endsAccess: boolean | null;
+  readonly parts: PaymentParts | null;
+  readonly creditNoteNumber: string | null;
+  readonly createdAt: string;
+  readonly succeededAt: string | null;
+}
+
+export interface DisputeView {
+  readonly id: string;
+  readonly providerDisputeId: string;
+  readonly amount: number;
+  readonly reason: string;
+  readonly providerStatus: string;
+  readonly evidenceDueBy: string | null;
+  /** The provider took the money. */
+  readonly withdrawn: boolean;
+  readonly parts: PaymentParts | null;
+  readonly fee: number | null;
+  readonly outcome: 'won' | 'lost' | 'closed' | null;
+  readonly closedAt: string | null;
+  readonly createdAt: string;
+}
+
+export interface RecoveryView {
+  readonly id: string;
+  readonly kind: 'share' | 'dispute_fee';
+  readonly amount: number;
+  readonly status: 'open' | 'settled' | 'lifted';
+  readonly refundId: string | null;
+  readonly disputeId: string | null;
+  /** Asked back from the sent transfer with a transfer reversal. */
+  readonly reverseAmount: number;
+  readonly providerReversalId: string | null;
+  readonly reversed: boolean;
+  readonly reversalError: string | null;
+  readonly liftedAt: string | null;
+  readonly createdAt: string;
+}
+
+export type PaymentKind = 'post' | 'product' | 'tip' | 'membership';
+
+/** One payment with all that followed it (apps/api/src/routes/admin.ts). */
+export interface PaymentRecord {
+  readonly creatorId: string;
+  readonly paymentId: string;
+  readonly creator: { readonly slug: string; readonly pageName: string | null };
+  readonly kind: PaymentKind;
+  /** The post's title, the product's or the tier's name; null once gone. */
+  readonly itemName: string | null;
+  /** Who paid; null for a guest without an account. */
+  readonly payer: {
+    readonly id: string;
+    readonly email: string | null;
+    readonly deleted: boolean;
+  } | null;
+  readonly orderId: string | null;
+  readonly subscriptionId: string | null;
+  readonly period: { readonly start: string; readonly end: string } | null;
+  readonly paidAt: string;
+  readonly receiptNumber: string | null;
+  readonly providerPaymentId: string | null;
+  readonly paymentMethod: string | null;
+  readonly currency: string;
+  readonly gross: number;
+  readonly parts: PaymentParts;
+  /** What can still be refunded. */
+  readonly refundable: number;
+  /** The provider holds the money of an open dispute: no refund until it is decided. */
+  readonly disputeHeld: boolean;
+  readonly transfers: readonly TransferView[];
+  readonly refunds: readonly RefundView[];
+  readonly disputes: readonly DisputeView[];
+  readonly recoveries: readonly RecoveryView[];
+}
+
+/** POST /v1/admin/payments/lookup: which document the number named. */
+export interface FoundPayment extends PaymentRecord {
+  readonly document: 'receipt' | 'credit_note';
+}
+
+/** POST /v1/admin/creators/:creatorId/payments/:paymentId/refunds */
+export interface RefundResult {
+  readonly refund: RefundView;
+  readonly payment: PaymentRecord;
+}
+
 // ── Where each area lives ──────────────────────────────────────────────
 
-export const ADMIN_AREAS = ['queue', 'support', 'switches', 'messages', 'audit'] as const;
+export const ADMIN_AREAS = [
+  'queue',
+  'support',
+  'payments',
+  'switches',
+  'messages',
+  'audit',
+] as const;
 export type AdminArea = (typeof ADMIN_AREAS)[number];
 
 /** The admin area's start; every other area is a path below it. */
@@ -228,6 +363,7 @@ export const ADMIN_PATH = '/admin';
 const SLUGS: Record<AdminArea, string> = {
   queue: '',
   support: 'support',
+  payments: 'zahlungen',
   switches: 'schalter',
   messages: 'systemmeldungen',
   audit: 'protokoll',
@@ -236,6 +372,7 @@ const SLUGS: Record<AdminArea, string> = {
 export const ADMIN_ICONS: Record<AdminArea, IconName> = {
   queue: 'doc',
   support: 'person',
+  payments: 'coin',
   switches: 'gear',
   messages: 'talk',
   audit: 'file',
@@ -276,6 +413,12 @@ export const ADMIN_ERRORS = [
   'ends_before_start',
   'ends_in_past',
   'account_missing',
+  'number_missing',
+  'refund_reason_too_long',
+  'amount_invalid',
+  'too_much',
+  'disputed',
+  'request_key_used',
 ] as const;
 export type AdminError = (typeof ADMIN_ERRORS)[number];
 
@@ -391,4 +534,112 @@ export function fromLocalInput(value: string): string | null {
   if (value.trim() === '') return null;
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+// ── Payments ─────────────────────────────────────────────────────────────
+
+/** The longest receipt or credit note number the API looks for. */
+export const DOCUMENT_NUMBER_MAX_LENGTH = 32;
+/** The longest reason of a refund; it stays inside Aera, in the log. */
+export { REFUND_REASON_MAX_LENGTH };
+
+export type RefundAmountResult =
+  | { readonly ok: true; readonly amount: number }
+  | { readonly ok: false; readonly problem: 'amount_invalid' | 'too_much' };
+
+/**
+ * Reads a refund as typed: «12», «12.5», «12,50» or «1'234.50», in the
+ * payment's currency. More decimals than the currency has are refused, never
+ * rounded: what is refunded is exactly what the admin typed.
+ */
+export function refundAmountOf(text: string, code: string, refundable: number): RefundAmountResult {
+  if (!isCurrencyCode(code)) return { ok: false, problem: 'amount_invalid' };
+  const plain = text.trim().replace(/[\s'’]/g, '');
+  const match = /^(\d+)(?:[.,](\d*))?$/.exec(plain);
+  if (match === null) return { ok: false, problem: 'amount_invalid' };
+  const [, whole = '0', fraction = ''] = match;
+  const digits = minorUnits(code);
+  if (fraction.length > digits) return { ok: false, problem: 'amount_invalid' };
+  const amount = Number(BigInt(whole + fraction.padEnd(digits, '0')));
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    return { ok: false, problem: 'amount_invalid' };
+  }
+  if (amount > refundable) return { ok: false, problem: 'too_much' };
+  return { ok: true, amount };
+}
+
+/** An amount as the refund field shows it: «12.50», without sign or grouping. */
+export function refundInput(amount: number, code: string): string {
+  return toDecimalString(money(amount, code));
+}
+
+/** Why a payment cannot be refunded now; null when it can. */
+export function refundBlockOf(
+  payment: Pick<PaymentRecord, 'refundable' | 'disputeHeld'>,
+): 'disputed' | 'nothing_left' | null {
+  if (payment.disputeHeld) return 'disputed';
+  return payment.refundable <= 0 ? 'nothing_left' : null;
+}
+
+export type PaymentBadge =
+  | 'refunded'
+  | 'partly_refunded'
+  | 'refund_pending'
+  | 'dispute_open'
+  | 'dispute_won'
+  | 'dispute_lost';
+
+/** What the head of a payment says about it, at most one about refunds and one about disputes. */
+export function paymentBadgesOf(
+  payment: Pick<PaymentRecord, 'gross' | 'refunds' | 'disputes'>,
+): readonly PaymentBadge[] {
+  const badges: PaymentBadge[] = [];
+  const back = payment.refunds
+    .filter((refund) => refund.status === 'succeeded')
+    .reduce((total, refund) => total + refund.amount, 0);
+  if (back >= payment.gross && back > 0) badges.push('refunded');
+  else if (back > 0) badges.push('partly_refunded');
+  else if (payment.refunds.some((refund) => refund.status === 'pending')) {
+    badges.push('refund_pending');
+  }
+  // The newest dispute speaks; an older one is in the list below.
+  const dispute = [...payment.disputes].sort(
+    (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+  )[0];
+  if (dispute !== undefined) {
+    if (dispute.outcome === null) badges.push('dispute_open');
+    else if (dispute.outcome === 'won') badges.push('dispute_won');
+    else if (dispute.outcome === 'lost') badges.push('dispute_lost');
+  }
+  return badges;
+}
+
+/** Newest first, as the lists of a payment show them. */
+export function newestFirst<T extends { readonly id: string; readonly createdAt: string }>(
+  rows: readonly T[],
+): readonly T[] {
+  return [...rows].sort(
+    (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id),
+  );
+}
+
+export function refundPath(payment: Pick<PaymentRecord, 'creatorId' | 'paymentId'>): string {
+  return `/v1/admin/creators/${encodeURIComponent(payment.creatorId)}/payments/${encodeURIComponent(
+    payment.paymentId,
+  )}/refunds`;
+}
+
+export type RefundConsequence =
+  'purchase_ends' | 'access_stays' | 'money_only' | 'membership_may_end' | 'membership_stays';
+
+/**
+ * What the refund will do to access, as the dialog says it (F-67): a full
+ * refund ends a purchase, and the membership if it paid the period that runs
+ * now; a part, a tip or an older period only move money. A refund is full
+ * when it takes all that is still open.
+ */
+export function refundConsequenceOf(kind: PaymentKind, full: boolean): RefundConsequence {
+  if (kind === 'tip') return 'money_only';
+  if (kind === 'membership') return full ? 'membership_may_end' : 'membership_stays';
+  return full ? 'purchase_ends' : 'access_stays';
 }
