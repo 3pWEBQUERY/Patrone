@@ -98,6 +98,25 @@ export interface SignedIn {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether the session a long-lived socket was opened with still holds: not
+ * signed out, revoked, expired or idle past the timeout. The socket's own
+ * traffic does not count as use of the session.
+ */
+export async function sessionStillActive(
+  db: Pick<Database, 'accounts'>,
+  config: ApiConfig,
+  request: FastifyRequest,
+  at: Date,
+): Promise<boolean> {
+  const token = request.cookies[authCookies(config).session.name];
+  if (token === undefined || !isWellFormedToken(token)) return false;
+  const idleMs = config.auth.sessionIdleTimeoutDays * DAY_MS;
+  const session = await db.accounts.findActiveSession(hashToken(token), at, idleMs);
+  return session !== null && session.id === request.viewer?.sessionId;
+}
+
 /** lastSeenAt is written at most this often; it only feeds the idle timeout. */
 const TOUCH_INTERVAL_MS = 60 * 60 * 1000;
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);

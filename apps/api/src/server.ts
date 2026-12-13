@@ -6,6 +6,7 @@ import { createStorage } from '@aera/storage';
 import { buildApp } from './app.js';
 import { createQueueDataExportJobs } from './data-export-jobs.js';
 import { createQueueOutbox } from './email-outbox.js';
+import { createQueueInboxJobs } from './inbox-jobs.js';
 import { createQueueMediaJobs } from './media-jobs.js';
 import { createQueuePaymentJobs } from './payment-jobs.js';
 import { createQueuePostMailJobs } from './post-mail-jobs.js';
@@ -21,6 +22,7 @@ const mediaJobs = createQueueMediaJobs(queueRedis);
 const postMails = createQueuePostMailJobs(queueRedis);
 const exportJobs = createQueueDataExportJobs(queueRedis);
 const paymentJobs = createQueuePaymentJobs(queueRedis);
+const inboxJobs = createQueueInboxJobs(queueRedis);
 const storage = createStorage(config.storage);
 const app = await buildApp({
   config,
@@ -33,6 +35,7 @@ const app = await buildApp({
   postMails,
   exportJobs,
   paymentJobs,
+  inboxJobs,
 });
 
 let closing = false;
@@ -47,6 +50,7 @@ async function shutdown(signal: string): Promise<void> {
     await postMails.close();
     await exportJobs.close();
     await paymentJobs.close();
+    await inboxJobs.close();
     storage.close();
     await Promise.allSettled([pool.end(), redis.quit(), queueRedis.quit(), db.close()]);
     process.exit(0);

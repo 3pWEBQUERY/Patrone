@@ -16,6 +16,7 @@ import type { Redis } from 'ioredis';
 import type { ApiConfig } from '@aera/config';
 import { AccountLockedError, DbRuleViolation, TenantScopeError, type Database } from '@aera/db';
 import type { Storage } from '@aera/storage';
+import { INBOX_EVENTS_CHANNEL } from '@aera/email/inbox-events';
 import {
   createStripeProvider,
   MEMBERSHIP_EVENTS_CHANNEL,
@@ -38,6 +39,8 @@ import { installSessions } from './auth/session.js';
 import type { DataExportJobs } from './data-export-jobs.js';
 import type { EmailOutbox } from './email-outbox.js';
 import { ApiError, TooManyAttemptsError, errorBody } from './errors.js';
+import { createRedisInboxEvents, type InboxEvents } from './inbox-events.js';
+import type { InboxJobs } from './inbox-jobs.js';
 import type { MediaJobs } from './media-jobs.js';
 import {
   createRedisMembershipEvents,
@@ -55,6 +58,9 @@ import { collectionRoutes } from './routes/collections.js';
 import { deletionRoutes } from './routes/deletion.js';
 import { discoverRoutes } from './routes/discover.js';
 import { healthRoutes } from './routes/health.js';
+import { inboxRoutes } from './routes/inbox.js';
+import { INBOX_LIFETIME_MS, INBOX_RECHECK_MS, inboxLiveRoutes } from './routes/inbox-live.js';
+import { inboxStudioRoutes } from './routes/inbox-studio.js';
 import { libraryRoutes } from './routes/library.js';
 import { mediaRoutes } from './routes/media.js';
 import { membershipRoutes } from './routes/memberships.js';
@@ -102,6 +108,8 @@ export interface AppDeps {
   exportJobs: DataExportJobs;
   /** Where events of the payment provider go: the queue of the worker (tests record them). */
   paymentJobs: PaymentJobs;
+  /** Where the e-mails about conversations go: the queue of the worker (tests record them). */
+  inboxJobs: InboxJobs;
   /**
    * The payment provider; defaults to Stripe with the configured key, or none
    * without one (tests pass the adapter pointed at a local server).
@@ -129,6 +137,11 @@ export interface AppDeps {
   actionLocks?: ActionLocks;
   /** How often a page that waits for its order looks again by itself; tests shorten it. */
   orderRecheckMs?: number;
+  /** Word that a conversation changed; defaults to Redis on INBOX_EVENTS_CHANNEL. */
+  inboxEvents?: InboxEvents;
+  /** Heartbeat and lifetime of an inbox socket; tests shorten them. */
+  inboxRecheckMs?: number;
+  inboxLifetimeMs?: number;
 }
 
 class RateLimitError extends Error {
@@ -152,6 +165,7 @@ export async function buildApp({
   postMails,
   exportJobs,
   paymentJobs,
+  inboxJobs,
   provider = config.stripe === null ? null : createStripeProvider(config.stripe),
   resolvers = {},
   mediaHolders = [],
@@ -164,6 +178,9 @@ export async function buildApp({
   membershipEvents: givenMembershipEvents,
   actionLocks = createRedisActionLocks(redis, `${keyPrefix}action:`),
   orderRecheckMs = RECHECK_MS,
+  inboxEvents: givenInboxEvents,
+  inboxRecheckMs = INBOX_RECHECK_MS,
+  inboxLifetimeMs = INBOX_LIFETIME_MS,
 }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -378,6 +395,26 @@ export async function buildApp({
   await app.register(discoverRoutes, { db, now });
   await app.register(moderationRoutes, { config, db, limiter, now });
   await app.register(adminRoutes, { config, db, emails, storage, jobs: paymentJobs, now });
+  // Says over the shared connection; hears over one of its own, opened at the first page.
+  const inboxEvents =
+    givenInboxEvents ??
+    createRedisInboxEvents(
+      redis,
+      redis.duplicate({ lazyConnect: true }),
+      INBOX_EVENTS_CHANNEL,
+      app.log,
+    );
+  if (givenInboxEvents === undefined) app.addHook('onClose', async () => inboxEvents.close());
+  await app.register(inboxRoutes, { config, db, inboxJobs, inboxEvents, limiter, now });
+  await app.register(inboxStudioRoutes, { config, db, inboxJobs, inboxEvents, now });
+  await app.register(inboxLiveRoutes, {
+    config,
+    db,
+    inboxEvents,
+    recheckMs: inboxRecheckMs,
+    lifetimeMs: inboxLifetimeMs,
+    now,
+  });
 
   app.get(
     '/v1/openapi.json',

@@ -1455,3 +1455,131 @@ describe('account deletion', () => {
     expect(message).toEqual({ body: null, paidState: 'open' });
   });
 });
+
+describe('what a fan gets back', () => {
+  it('lists paid messages and attachments among the purchases, and the conversations in the export', async () => {
+    const s = await scene(72);
+    const paidMessage = await payMessage(s, at);
+    const picture = await readyMedia(s);
+    const sold = await answer(s, paidMessage.conversationId, later(HOUR), {
+      mediaId: picture.id,
+      prices: [fixed(300)],
+    });
+    const attachmentId = sold.message.attachment?.id ?? '';
+    const price = await s.tenant.price.findFirst({
+      where: { attachmentId, currency: 'CHF' },
+      select: { id: true },
+    });
+    const bought = await payTestOrder(
+      s.tenant,
+      {
+        kind: 'attachment',
+        attachmentId,
+        priceId: price?.id ?? '',
+        amount: 300,
+        currency: 'CHF',
+        buyer: { kind: 'user', userId: s.fan.id },
+        locale: 'de-CH',
+      },
+      later(2 * HOUR),
+    );
+    const rude = await writeAsFan(s.tenant, {
+      fanId: s.fan.id,
+      body: 'Eine Nachricht, die gegen die Regeln verstösst',
+      at: later(3 * HOUR),
+    });
+    const moderator = await ctx.client.user.create({
+      data: { email: `moderator-${ref('m')}@example.test`, platformRole: 'moderator' },
+    });
+    await ctx.db.moderation.lock({
+      target: { type: 'message', creatorId: s.creatorId, id: rude.id },
+      reason: 'Die Nachricht beleidigt.',
+      actorUserId: moderator.id,
+      now: later(4 * HOUR),
+      requestId: ref('req'),
+    });
+    // Someone else's conversation with the same page stays theirs.
+    const other = await createUser(ctx.client);
+    await writeAsFan(s.tenant, { fanId: other.id, body: 'Ich bin jemand anderes', at });
+
+    // «Käufe»: the attachment and the message, newest first, with their receipts.
+    const purchases = await ctx.db.orders.paidOf(s.fan.id, { after: null, limit: 10 });
+    expect(purchases).toEqual([
+      expect.objectContaining({
+        id: bought.id,
+        kind: 'attachment',
+        attachmentId,
+        postId: null,
+        productId: null,
+        amount: 300,
+        paidAt: later(2 * HOUR),
+      }),
+      expect.objectContaining({
+        id: paidMessage.order.id,
+        kind: 'message',
+        attachmentId: null,
+        amount: 500,
+        paymentId: paidMessage.paymentId,
+      }),
+    ]);
+
+    const data = await ctx.db.privacy.personalDataOf(s.fan.id);
+    expect(data?.conversations).toEqual([
+      {
+        id: paidMessage.conversationId,
+        creatorId: s.creatorId,
+        createdAt: expect.any(Date) as Date,
+        lastMessageAt: later(3 * HOUR),
+        messages: [
+          {
+            id: paidMessage.messageId,
+            author: 'fan',
+            body: 'Hallo, hast du einen Tipp für mich?',
+            lockedAt: null,
+            createdAt: at,
+            paid: {
+              orderId: paidMessage.order.id,
+              paidAt: at,
+              deadlineAt: later(72 * HOUR),
+              state: 'answered',
+              answeredAt: later(HOUR),
+            },
+            attachment: null,
+          },
+          {
+            id: sold.message.id,
+            author: 'creator',
+            body: 'Danke für deine Nachricht!',
+            lockedAt: null,
+            createdAt: later(HOUR),
+            paid: null,
+            attachment: { id: attachmentId, purpose: 'image', byteSize: 8192, paid: true },
+          },
+          {
+            id: rude.id,
+            author: 'fan',
+            body: null,
+            lockedAt: later(4 * HOUR),
+            createdAt: later(3 * HOUR),
+            paid: null,
+            attachment: null,
+          },
+        ],
+      },
+    ]);
+    // The lock of the message they wrote, with the reason they were sent.
+    expect(data?.moderation).toEqual([
+      {
+        kind: 'lock',
+        targetType: 'message',
+        targetId: rude.id,
+        creatorId: s.creatorId,
+        reason: 'Die Nachricht beleidigt.',
+        createdAt: expect.any(Date) as Date,
+      },
+    ]);
+    expect(data?.addresses.has(s.creatorId)).toBe(true);
+    // The team is no fan of its own page: its export holds no conversations.
+    expect((await ctx.db.privacy.personalDataOf(s.owner.id))?.conversations).toEqual([]);
+  });
+});

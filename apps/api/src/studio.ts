@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { AccessControl } from '@aera/access';
 import {
+  openPaidMessages,
   openRecoveries,
   recoveredSince,
   type Database,
@@ -81,6 +82,11 @@ export const studioView = z.object({
   ),
   /** Gross today and this month and the month's new members (ST-2; section 23). */
   revenue: revenueView,
+  /**
+   * Paid messages still open and in time, with the soonest deadline (F-73;
+   * template: «N bezahlte Nachrichten beantworten»).
+   */
+  inbox: z.object({ open: z.number().int(), nextDeadline: z.date().nullable() }),
   /** The latest payments, newest first (template: «Letzte Zahlungen»). */
   recentPayments: z.array(incomeBookingView),
   /** Payments recovered since `since` (the last 90 days), per currency. */
@@ -137,10 +143,11 @@ export async function studioOf(
   );
   const nav = studioNav(areas.on);
   const since = recoveredFigureSince(now);
-  const [recoveries, recovered, figures] = await Promise.all([
+  const [recoveries, recovered, figures, inbox] = await Promise.all([
     studioRecoveries(access, requester, tenant, now),
     recoveredSince(tenant, since),
     startFiguresOf(db, tenant, now),
+    openPaidMessages(tenant, now),
   ]);
   return {
     creatorId,
@@ -160,6 +167,7 @@ export async function studioOf(
     })),
     recoveries,
     revenue: figures.revenue,
+    inbox: { open: inbox.count, nextDeadline: inbox.nextDeadline },
     recentPayments: figures.recentPayments,
     recovered: { since, figures: recovered },
   };

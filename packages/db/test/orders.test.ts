@@ -703,6 +703,7 @@ describe('the purchases of a person', () => {
       kind: 'product',
       postId: null,
       productId: other.product.id,
+      attachmentId: null,
       amount: 1500,
       currency: 'CHF',
       paidAt: at,

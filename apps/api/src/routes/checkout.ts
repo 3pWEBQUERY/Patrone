@@ -6,6 +6,7 @@ import type { ApiConfig } from '@aera/config';
 import {
   attachCheckoutSession,
   endOrder,
+  findAttachment,
   findBuyerOrder,
   isUuid,
   openOrder,
@@ -29,11 +30,13 @@ import {
 import { EMAIL_PATTERN } from '@aera/email/jobs';
 import { locales, messages, type Locale } from '@aera/i18n';
 import type { PaymentProvider } from '@aera/payments';
+import { viewerFor } from '@aera/access';
 import { withinLimit, type Limiter } from '../auth/limiter.js';
 import { contentViewerOf, type PurchaseKeys } from '../auth/purchase-key.js';
 import { buyerOf, pageToBuyFrom, paymentsOf, returnUrlOf } from '../buying.js';
 import { digest } from '../auth/tokens.js';
 import { ApiError } from '../errors.js';
+import { messageText, savedInboxSettings } from '../inbox.js';
 import { fanOffers } from '../offers.js';
 import { notFound, type LoadedPage } from '../page-view.js';
 import { providerFailure } from '../payouts.js';
@@ -45,7 +48,8 @@ import { creditedRefund, documentIssuer, sendCreditNote } from '../refunds.js';
 /**
  * Buying from a creator's page (section 19; PRD F-2, F-3, E-3 to E-5):
  * a post on its own, a product or a tip, in the provider's embedded
- * checkout.
+ * checkout; and in the inbox (section 24; D-2, D-3) a paid message or an
+ * attachment of the team's answer, signed in only.
  *
  * - The server works out what is sold and for how much, from the page as
  *   this viewer sees it; the browser only names it and, for a flexible
@@ -112,6 +116,18 @@ const checkoutBody = z.discriminatedUnion('kind', [
     message: z.string().max(4000).nullable().default(null),
     ...common,
   }),
+  z.object({
+    kind: z.literal('message'),
+    /** The paid message (F-73 point 2); it reaches the page once paid. */
+    text: z.string().max(10_000),
+    ...common,
+  }),
+  z.object({
+    kind: z.literal('attachment'),
+    /** An attachment of the team's answer in the fan's own conversation (D-3). */
+    attachmentId: z.string(),
+    ...common,
+  }),
 ]);
 
 type CheckoutBody = z.infer<typeof checkoutBody>;
@@ -154,7 +170,7 @@ function amountOrThrow(result: CheckoutAmountResult): number {
 /** What the fan sees in the checkout: what they buy and from whom. */
 function lineItem(
   locale: Locale,
-  kind: 'post' | 'untitled' | 'product' | 'tip',
+  kind: 'post' | 'untitled' | 'product' | 'tip' | 'message' | 'attachment',
   item: string,
   page: string,
 ): string {
@@ -284,13 +300,92 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
     };
   }
 
+  /** The inbox is for signed-in fans only (F-73 point 1): the answer has to reach them. */
+  function signedInBuyer(request: FastifyRequest) {
+    if (request.viewer === null) throw new ApiError(401, 'unauthenticated', 'Sign in first');
+    return viewerFor(request.viewer) as { readonly kind: 'user'; readonly userId: string };
+  }
+
+  async function messageSale(
+    request: FastifyRequest,
+    tenant: TenantDb,
+    loaded: LoadedPage,
+    body: Extract<CheckoutBody, { kind: 'message' }>,
+  ): Promise<Sale> {
+    const viewer = signedInBuyer(request);
+    const terms = await app.access.writeTerms(viewer, tenant.creatorId);
+    if (terms === 'closed')
+      throw new ApiError(403, 'inbox_closed', 'You cannot write to this page');
+    if (terms === 'free') throw conflict('message_free', 'Writing to this page is free');
+    const text = messageText(body.text);
+    const settings = await savedInboxSettings(tenant, config, now());
+    const price = settings.prices.find((held) => held.currency === body.currency);
+    if (price === undefined) {
+      throw unprocessable('currency_unavailable', 'There is no price in this currency');
+    }
+    return {
+      order: (buyer) => ({
+        kind: 'message',
+        priceId: price.id,
+        messageBody: text,
+        amount: price.amount,
+        currency: price.currency,
+        buyer,
+        locale: body.locale,
+      }),
+      description: lineItem(body.locale, 'message', '', loaded.page.name),
+    };
+  }
+
+  async function attachmentSale(
+    request: FastifyRequest,
+    tenant: TenantDb,
+    loaded: LoadedPage,
+    body: Extract<CheckoutBody, { kind: 'attachment' }>,
+  ): Promise<Sale> {
+    const viewer = signedInBuyer(request);
+    const { creatorId } = tenant;
+    const attachment = await findAttachment(tenant, body.attachmentId);
+    // Only the fan of its conversation buys it, while they may read it (A-4).
+    if (attachment === null || attachment.fanId !== viewer.userId) throw notFound();
+    const side = await app.access.conversationAccess(viewer, creatorId, attachment.conversationId);
+    if (side === null || attachment.lockedAt !== null) throw notFound();
+    if (!attachment.paid) throw conflict('not_for_sale', 'This attachment is free');
+    const open = await app.access.canAccess(viewer, {
+      creatorId,
+      type: 'attachment',
+      id: attachment.id,
+    });
+    if (open.allowed) throw conflict('already_open', 'This attachment is open to you already');
+    const price = await tenant.price.findFirst({
+      where: { attachmentId: attachment.id, currency: body.currency, supersededAt: null },
+      select: { id: true, amount: true, currency: true },
+    });
+    if (price === null) {
+      throw unprocessable('currency_unavailable', 'There is no price in this currency');
+    }
+    return {
+      order: (buyer) => ({
+        kind: 'attachment',
+        attachmentId: attachment.id,
+        priceId: price.id,
+        amount: price.amount,
+        currency: price.currency.trim(),
+        buyer,
+        locale: body.locale,
+      }),
+      description: lineItem(body.locale, 'attachment', '', loaded.page.name),
+    };
+  }
+
   app.post(
     '/v1/creators/:creatorId/checkout',
     {
       config: { auth: 'public', tenancy },
       schema: {
         tags: ['Kauf'],
-        summary: 'Opens the checkout for a post, a product or a tip; also as a guest',
+        summary:
+          'Opens the checkout for a post, a product or a tip, also as a guest; for a paid message or attachment',
         params: creatorParams,
         body: checkoutBody,
         response: { 201: checkoutView },
@@ -308,12 +403,24 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
         request,
         request.params.creatorId,
       );
-      const sale =
-        body.kind === 'post'
-          ? await postSale(request, tenant, loaded, body)
-          : body.kind === 'product'
-            ? await productSale(tenant, loaded, body)
-            : tipSale(loaded, body);
+      let sale: Sale;
+      switch (body.kind) {
+        case 'post':
+          sale = await postSale(request, tenant, loaded, body);
+          break;
+        case 'product':
+          sale = await productSale(tenant, loaded, body);
+          break;
+        case 'tip':
+          sale = tipSale(loaded, body);
+          break;
+        case 'message':
+          sale = await messageSale(request, tenant, loaded, body);
+          break;
+        case 'attachment':
+          sale = await attachmentSale(request, tenant, loaded, body);
+          break;
+      }
       // Until F-19 (bot protection): one address cannot hold every licence key.
       await withinLimit(limiter, `checkout:ip:${digest(request.ip)}`, config.checkout.perIpPerHour);
       const { buyer, email } = buyerOf(request, reply, body, purchaseKeys);

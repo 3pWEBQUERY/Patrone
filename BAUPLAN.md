@@ -1577,15 +1577,51 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - E-Mail: 97 bestanden, **3 fehlgeschlagen** (Mailpit). i18n: 11 bestanden.
     - Lint und Typen in domain, access, db, email, i18n, worker, api und web fehlerfrei.
   - **CI für Teil 2:** `e94b62f` **grün** (Lauf 49071992622): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden.
+  - **Teil 3 gebaut (13.12.2026), API:**
+    - **Fan** (`routes/inbox.ts`, `inbox.ts`):
+      - `GET …/inbox/terms`: was Schreiben kostet (kostenlos, bezahlt oder geschlossen), mit Preis und Frist.
+      - `GET …/inbox/conversation` mit Blättern nach älteren Nachrichten; `POST …/inbox/messages` (kostenlos; bezahlt geht über den Checkout); `POST …/inbox/read`.
+      - `GET /v1/me/inbox`: die eigenen Unterhaltungen an allen Seiten.
+      - Checkout `kind: 'message'` (Text 2 bis 1200 Zeichen) und `kind: 'attachment'` (nur der Fan der Unterhaltung).
+      - Gesperrte Nachrichten liefern weder Text noch Anhang. Ein Anhang zeigt vor dem Kauf Art, Grösse und Preis, nie die Datei.
+      - Eine auslaufende Seite (Abschnitt 20a) verkauft nichts und ist nur für Mitglieder sichtbar. Eine offline genommene Seite bleibt für den Fan in seinen Unterhaltungen lesbar.
+    - **Studio** (`routes/inbox-studio.ts`):
+      - Postfach mit Filtern (alle, bezahlt, unbeantwortet, Frist läuft ab), Blättern und der Zahl offener bezahlter Nachrichten mit der nächsten Frist.
+      - Unterhaltung lesen und als gelesen markieren. Antworten mit Anhang, kostenlos oder mit festem Preis. Wer antwortet, markiert die Unterhaltung als gelesen.
+      - Einstellungen (wer schreibt, Frist, Preise), eigene E-Mails des Teammitglieds für `inbox_paid` und `inbox_free`, Vorlagen (höchstens 20, drei Schnellantworten), Sperren und Entsperren eines Fans.
+      - Das Team antwortet nur, wenn das Postfach an ist und die Seite nicht gesperrt ist (`inbox_closed`). Unter 18 lässt sich nichts einschalten und nichts speichern.
+      - Bezahlte Anhänge nur auf einer Seite, die verkauft (`page_draft`, `page_closing`).
+      - Eine Anhangsdatei darf in keinem Beitrag und keinem Produkt stehen, und umgekehrt (`attachment_unavailable`, `file_unavailable`). Eine schon angehängte Datei ergibt `attachment_used`.
+      - Die Studio-Übersicht hat das Feld `inbox` mit offenen bezahlten Nachrichten und der nächsten Frist (Aufgabe unter «Start»).
+    - **Echtzeit** (`routes/inbox-live.ts`): WebSocket `/v1/me/inbox/live` für den Fan und `/v1/creators/:creatorId/inbox/live` für das Team. Alle 30 Sekunden Ping und Prüfung von Sitzung und Team, nach 30 Minuten zu, höchstens 10 Sockets je Person. Über den Socket gehen nur Ids; die Seite liest neu über die Zugriffsprüfung.
+    - Nach jeder Nachricht ein Auftrag `notify` je Unterhaltung und Seite (`inbox-jobs.ts`); der Worker entscheidet über die E-Mail.
+    - **Melden:** `POST …/inbox/messages/:messageId/report` für alle, die die Unterhaltung lesen dürfen (Fan und Team). Ein Anhang wird mit seiner Nachricht gemeldet. Die Moderation sieht in `/v1/admin/content/message/…` nur diese Nachricht mit Anhang.
+    - **Bibliothek und «Käufe»:**
+      - `/v1/me/library` zeigt je Seite auch gekaufte Anhänge (Art, Name, Grösse, Datei). Kostenlose Anhänge bleiben in der Unterhaltung, denn die Bibliothek zeigt genau die Berechtigungen. Sperrt die Moderation die Nachricht, verschwindet der Anhang aus der Bibliothek.
+      - `/v1/me/orders` listet auch bezahlte Nachrichten und Anhänge, mit Beleg und Erstattungen. So findet der Fan Beleg und Gutschrift einer abgelaufenen Nachricht (Kriterium 7).
+    - **Datenexport** (F-73 Punkt 12): neuer Teil `conversations.json` mit den Unterhaltungen des Fans (Nachrichten, bezahlte Nachrichten mit Frist und Stand, Anhänge mit Art und Grösse, ohne Dateien). Gesperrte Nachrichten stehen ohne Text und Anhang. `moderation.json` enthält auch Sperren der Nachrichten, die die Person als Fan geschrieben hat. README in de-CH und en ergänzt.
+    - Mandantenmatrix: alle neuen Routen für Fan, Studio und Moderation, je GET und HEAD; Nachprüfung, dass keine Probe Daten von Creator A verändert hat (gelesen, Sperren, Meldungen, E-Mail-Einstellungen, Anhänge).
+  - **Abweichungen und Entscheide (Teil 3):**
+    - Die Startwerte für Preis und Frist werden beim ersten Checkout einer Nachricht gespeichert, damit die Bestellung auf einen Preis zeigt. Zwei gleichzeitige erste Checkouts speichern einmal.
+    - Teil 1 hatte bezahlte Nachrichten und Anhänge aus «Käufe» herausgenommen («bei der Unterhaltung»). Weil die Unterhaltung keine Belege zeigt, stehen sie jetzt doch in «Käufe».
+    - Nicht im Export: ob das Team den Fan gesperrt hat und wer im Team eine Nachricht geschrieben hat. Beides ist eigene Aufzeichnung des Teams wie die Notizen (F-50), und das Postfach des Fans sagt es auch nicht. In F-73 nachgetragen.
+  - **Tests Teil 3 (lokal; Docker ist aus, darum fehlen S3, ClamAV und Mailpit):**
+    - API:
+      - 880 bestanden, **2 fehlgeschlagen** (Mandantenmatrix für Mediendateien, S3), 2 Dateien abgebrochen (`library`, `media`; S3). 39 übersprungen.
+      - Neu: `inbox.test.ts` (29 Tests, Fan), `inbox-studio.test.ts` (20 Tests: Liste und Filter, Blättern, nur das Team, Unterhaltung, Antwort mit Transfer, Anhänge frei und bezahlt, abgewiesene Uploads, Verkauf nur auf verkaufender Seite, Postfach aus oder Seite gesperrt, Einstellungen, eigene E-Mails, unter 18, Vorlagen, Sperren, Melden, Prüfansicht, Bibliothek und «Käufe»), `inbox-events.test.ts` (4) und `inbox-follow.test.ts` (7).
+      - Mandantenmatrix: 295 bestanden, 2 fehlgeschlagen (S3, wie oben).
+      - Abdeckung API gesamt 96,4 % der Anweisungen, 90,5 % der Verzweigungen. `routes/inbox.ts` 94,7 %, `routes/inbox-studio.ts` 97,6 %, `routes/inbox-live.ts` 90,5 %, `inbox-events.ts` 100 %, `inbox-follow.ts` 97,7 %, `inbox-jobs.ts` 100 %, `inbox.ts` 88,1 % der Anweisungen (92 % der Zeilen; offen sind der Wettlauf zweier erster Checkouts und eine Fehlerumsetzung, die die Preisprüfung vorher abfängt). `routes/library.ts` lässt sich lokal nicht messen, weil `library.test.ts` S3 braucht.
+    - db: 518 bestanden, davon neu «what a fan gets back» (Käufe mit Nachricht und Anhang, Export mit Unterhaltungen und Sperre). Abdeckung db 97,8 % der Anweisungen, 94,2 % der Verzweigungen; `privacy.ts` 97,3 %, `orders.ts` 100 %, `inbox.ts` 97,6 %.
+    - Worker: 214 bestanden, **5 fehlgeschlagen** (3 ClamAV, 2 Mailpit), 2 Dateien abgebrochen (`data-export`, `media`; S3), 40 übersprungen. Der neue Exporttest mit Unterhaltungen läuft erst in der CI.
+    - domain: Exportteile 30 bestanden. i18n: 11 bestanden.
+    - Lint und Typen in domain, db, i18n, worker, api und web fehlerfrei.
   - **Für die nächsten Teile vorgemerkt:**
-    - Teil 3:
-      - Postfach-Routen für Fan und Studio, Echtzeit über WebSocket, Aufträge `notify` nach jeder Nachricht.
-      - Einstellungen des Teams für `inbox_paid` und `inbox_free` (Studio › Einstellungen › Benachrichtigungen).
-      - Melden von Nachrichten und die Admin-Prüfansicht dafür.
-      - Bibliothek und Datenexport mit Nachrichten und Anhängen.
     - Teil 4:
       - Bezeichnungen der neuen Erlösarten im Studio (Einnahmen) und im Admin-Bereich (Zahlungen).
       - Texte der Seite /abmelden für die neuen Arten.
+      - Der Web-Typ `StudioView` bekommt `inbox`.
+      - Konto › Bibliothek: gekaufte Anhänge; «Käufe»: bezahlte Nachrichten und Anhänge.
+      - Admin › Prüfansicht für gemeldete Nachrichten.
 
 ### 25. Stream-Alerts
 - **PRD:** SW-1.

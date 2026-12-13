@@ -117,6 +117,7 @@ export const EXPORT_PARTS = [
   'pages',
   'entitlements',
   'purchases',
+  'conversations',
   'polls',
   'emails',
   'notifications',

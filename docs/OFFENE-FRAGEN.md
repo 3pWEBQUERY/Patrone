@@ -1298,5 +1298,10 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Abrechnung:** Nachrichten und Anhänge sind eigene Erlösarten in Einnahmen, Auswertungen und Exporten.
   - **Moderation:** Die E-Mail zu einer gesperrten Nachricht geht an die Person, die sie geschrieben hat, Creator oder Fan.
   - **Fans im Postfach:** Bis F-46 beantwortet ist, erscheinen Fans im Postfach mit ihrer E-Mail-Adresse, wie in der Mitgliederliste.
+- **Ergänzt beim Bau (Abschnitt 24 Teil 3, 13.12.2026):**
+  - **Bibliothek:** Gekaufte Anhänge stehen in der Bibliothek der Seite, kostenlose nur in der Unterhaltung. Sperrt die Moderation die Nachricht, verschwindet ihr Anhang auch aus der Bibliothek.
+  - **«Käufe»:** Bezahlte Nachrichten und Anhänge stehen dort mit Beleg und Gutschrift, auch eine abgelaufene, erstattete Nachricht.
+  - **Datenexport (Punkt 12):** Der Export enthält die Unterhaltungen des Fans mit allen Nachrichten, auch den Antworten des Teams. Gesperrte Nachrichten stehen ohne Text und Anhang, Anhänge ohne Datei und Dateinamen. Nicht enthalten sind, ob das Team den Fan gesperrt hat und wer im Team geschrieben hat (eigene Aufzeichnung des Teams wie die Notizen, F-50).
+  - **Startwerte:** Hat der Creator nichts gespeichert, werden Preis und Frist aus der Konfiguration beim ersten Checkout einer Nachricht gespeichert.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29.
 - **Antwort:** offen

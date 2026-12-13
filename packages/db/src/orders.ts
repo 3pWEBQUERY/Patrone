@@ -491,23 +491,25 @@ export async function hasOrders(
 
 // ── Platform side ──────────────────────────────────────────────────────
 
-/** A paid order in the list of a person's purchases (library, F-57). */
+/**
+ * A paid order in the list of a person's purchases (library, F-57): a post,
+ * a product or a tip, and in the inbox a paid message or attachment, each
+ * with its receipt and refunds (section 24).
+ */
 export interface PaidOrderSummary {
   readonly id: string;
   readonly creatorId: string;
-  readonly kind: 'post' | 'product' | 'tip';
+  readonly kind: OrderKind;
   readonly postId: string | null;
   readonly productId: string | null;
+  /** Set exactly for an attachment. */
+  readonly attachmentId: string | null;
   readonly amount: number;
   readonly currency: string;
   readonly paidAt: Date;
   readonly receiptNumber: string | null;
   /** The booking of the payment, for its refunds (section 22). */
   readonly paymentId: string;
-}
-
-function isLibraryKind(kind: OrderKind): kind is PaidOrderSummary['kind'] {
-  return kind === 'post' || kind === 'product' || kind === 'tip';
 }
 
 /** Where the next page of purchases starts: after this one. */
@@ -574,8 +576,6 @@ export function createOrders(client: PrismaClient): Orders {
         where: {
           buyerId,
           status: 'paid',
-          // Messages and attachments are listed with their conversation.
-          kind: { in: ['post', 'product', 'tip'] },
           ...(after === null
             ? {}
             : {
@@ -593,6 +593,7 @@ export function createOrders(client: PrismaClient): Orders {
           kind: true,
           postId: true,
           productId: true,
+          attachmentId: true,
           amount: true,
           currency: true,
           paidAt: true,
@@ -600,12 +601,9 @@ export function createOrders(client: PrismaClient): Orders {
           paymentId: true,
         },
       });
-      // A paid order holds both (check constraint), and the filter keeps the
-      // kinds of the library; the types know neither.
-      return rows.flatMap(({ paidAt, paymentId, kind, ...row }) =>
-        paidAt === null || paymentId === null || !isLibraryKind(kind)
-          ? []
-          : [{ ...row, kind, paidAt, paymentId }],
+      // A paid order holds both (check constraint); the types do not know it.
+      return rows.flatMap(({ paidAt, paymentId, ...row }) =>
+        paidAt === null || paymentId === null ? [] : [{ ...row, paidAt, paymentId }],
       );
     },
 

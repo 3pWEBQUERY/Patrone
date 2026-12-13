@@ -26,6 +26,7 @@ import {
   isPlatformSwitch,
   CONTENT_TARGETS,
   LOCK_TARGETS,
+  MESSAGE_AUTHORS,
   money,
   normalizeModerationText,
   normalizeRefundReason,
@@ -33,7 +34,6 @@ import {
   PLATFORM_SWITCHES,
   REPORT_KINDS,
   REPORT_STATUSES,
-  REPORT_TARGETS,
   refundReasonProblem,
   reportDueAt,
   staffMay,
@@ -105,11 +105,11 @@ const lockRef = z.discriminatedUnion('type', [
   z.object({ type: z.literal('user'), id: z.uuid() }),
 ]);
 /**
- * Content the moderation opens to review it. A message is opened from its
- * report once the access check knows it (section 24, part 3).
+ * Content the moderation opens to review it. A message of the inbox only
+ * on its own, never its conversation (F-73 point 11).
  */
 const reviewRef = z.object({
-  type: z.enum(REPORT_TARGETS),
+  type: z.enum(CONTENT_TARGETS),
   creatorId: z.uuid(),
   id: z.uuid(),
 });
@@ -214,6 +214,17 @@ const reviewView = z.discriminatedUnion('type', [
     tagline: z.string(),
     about: z.string(),
     publishedAt: z.date().nullable(),
+    files: z.array(fileView),
+    lockedAt: z.date().nullable(),
+  }),
+  z.object({
+    type: z.literal('message'),
+    /** Who wrote it: the fan, or the page's team. */
+    author: z.enum(MESSAGE_AUTHORS),
+    /** Null once the sender's account is deleted (F-73 point 12). */
+    body: z.string().nullable(),
+    createdAt: z.date(),
+    /** Its attachment, if any. */
     files: z.array(fileView),
     lockedAt: z.date().nullable(),
   }),
@@ -1014,6 +1025,25 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
             ...rest,
             files: filesOf([avatar, cover].filter((file) => file !== null)),
             lockedAt: creator?.lockedAt ?? null,
+          };
+        }
+        case 'message': {
+          const message = await tenant.message.findUnique({
+            where: { id: target.id },
+            select: {
+              author: true,
+              body: true,
+              createdAt: true,
+              lockedAt: true,
+              attachment: { select: { media: { select: FILE_FIELDS } } },
+            },
+          });
+          if (message === null) throw notFound();
+          const { attachment, ...rest } = message;
+          return {
+            type: 'message' as const,
+            ...rest,
+            files: filesOf(attachment === null ? [] : [attachment.media]),
           };
         }
       }

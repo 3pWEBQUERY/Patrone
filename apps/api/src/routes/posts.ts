@@ -137,7 +137,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
     const ids = post.media.map((media) => media.mediaId);
     const purpose = purposeFor(post.kind);
     if (ids.length === 0 || purpose === null) return;
-    const [uploads, inPosts, inProducts] = await Promise.all([
+    const [uploads, inPosts, inProducts, inMessages] = await Promise.all([
       tenant.media.findMany({
         where: { id: { in: ids }, purpose, status: { in: [...ACCEPTED] } },
         select: { id: true },
@@ -147,8 +147,15 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
         select: { mediaId: true },
       }),
       tenant.productFile.findMany({ where: { mediaId: { in: ids } }, select: { mediaId: true } }),
+      // An attachment's file is seen only through its message (F-73 point 6).
+      tenant.messageAttachment.count({ where: { mediaId: { in: ids } } }),
     ]);
-    if (uploads.length !== ids.length || inPosts.length > 0 || inProducts.length > 0) {
+    if (
+      uploads.length !== ids.length ||
+      inPosts.length > 0 ||
+      inProducts.length > 0 ||
+      inMessages > 0
+    ) {
       throw unprocessable('media_unavailable', 'An upload is not available for this post');
     }
   }

@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { pino } from 'pino';
 import { createPlatformAccess } from '@aera/access';
 import {
+  answerConversation,
   createPrismaClient,
   databaseFromClient,
   openOrder,
@@ -14,6 +15,7 @@ import {
   type Database,
   type NewOrder,
   type PrismaClient,
+  writeAsFan,
 } from '@aera/db';
 import { createTestDatabase, payTestOrder, type TestDatabase } from '@aera/db/testing';
 import { EXPORT_PARTS } from '@aera/domain';
@@ -429,6 +431,87 @@ describe('the archive', () => {
     for (const secret of ['pi_test_', 'ch_test_', 'cs_test_', 'claimHash']) {
       expect(text).not.toContain(secret);
     }
+  });
+
+  it('holds the person’s conversations, without files and without what was locked', async () => {
+    const s = await scene();
+    const tenant = db.forCreator(s.creatorId);
+    const written = await writeAsFan(tenant, {
+      fanId: s.fan.id,
+      body: 'Wann kommt die nächste Folge?',
+      at: at(-2 * HOUR),
+    });
+    const picture = await tenant.media.create({
+      data: {
+        creatorId: s.creatorId,
+        uploadedBy: s.owner.id,
+        purpose: 'image',
+        status: 'ready',
+        fileName: 'skizze.jpg',
+        declaredType: 'image/jpeg',
+        contentType: 'image/jpeg',
+        byteSize: 4096n,
+        variants: [{ name: 'original', contentType: 'image/jpeg', byteSize: 4096 }],
+        createdAt: at(-3 * DAY),
+        uploadExpiresAt: at(-3 * DAY + HOUR),
+        processedAt: at(-3 * DAY + 2 * HOUR),
+      },
+    });
+    const answered = await answerConversation(tenant, {
+      conversationId: written.conversationId,
+      senderId: s.owner.id,
+      body: 'Nächste Woche, hier eine Skizze.',
+      at: at(-HOUR),
+      attachment: { mediaId: picture.id, prices: [] },
+      timing: { delayDays: 7, newCreatorDays: 30 },
+    });
+
+    const asked = await request(s.fan.id);
+    const { deps: d } = deps();
+    await buildExport(d, asked.id, { final: false });
+    const part = await partsOf(s.fan.id, asked.id);
+    expect(part('conversations')).toEqual([
+      {
+        id: written.conversationId,
+        creatorId: s.creatorId,
+        address: s.slug,
+        createdAt: expect.any(String) as string,
+        lastMessageAt: at(-HOUR).toISOString(),
+        messages: [
+          {
+            id: written.id,
+            author: 'fan',
+            body: 'Wann kommt die nächste Folge?',
+            lockedAt: null,
+            createdAt: at(-2 * HOUR).toISOString(),
+            paid: null,
+            attachment: null,
+          },
+          {
+            id: answered.message.id,
+            author: 'creator',
+            body: 'Nächste Woche, hier eine Skizze.',
+            lockedAt: null,
+            createdAt: at(-HOUR).toISOString(),
+            paid: null,
+            attachment: {
+              id: answered.message.attachment?.id,
+              purpose: 'image',
+              byteSize: 4096,
+              paid: false,
+            },
+          },
+        ],
+      },
+    ]);
+    // The file's name and the team member who wrote stay out.
+    const text = JSON.stringify(part('conversations'));
+    expect(text).not.toContain('skizze.jpg');
+    expect(text).not.toContain(s.owner.id);
+    // The page's team gets none of it: the conversation is the fan's.
+    const ownAsked = await request(s.owner.id);
+    await buildExport(d, ownAsked.id, { final: false });
+    expect((await partsOf(s.owner.id, ownAsked.id))('conversations')).toEqual([]);
   });
 
   it('gives the title once the person may see the post again', async () => {

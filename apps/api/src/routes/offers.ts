@@ -83,7 +83,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
     productId: string | null,
   ): Promise<void> {
     if (fileIds.length === 0) return;
-    const [files, used] = await Promise.all([
+    const [files, used, inMessages] = await Promise.all([
       tenant.media.findMany({
         where: { id: { in: [...fileIds] }, purpose: 'file', status: { in: [...ACCEPTED] } },
         select: { id: true },
@@ -95,8 +95,10 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
         },
         select: { mediaId: true },
       }),
+      // An attachment's file is seen only through its message (F-73 point 6).
+      tenant.messageAttachment.count({ where: { mediaId: { in: [...fileIds] } } }),
     ]);
-    if (files.length !== fileIds.length || used.length > 0) {
+    if (files.length !== fileIds.length || used.length > 0 || inMessages > 0) {
       throw unprocessable('file_unavailable', 'A file is not available for this product');
     }
   }

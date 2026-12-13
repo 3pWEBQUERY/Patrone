@@ -31,6 +31,218 @@ export interface MatrixEntry {
   readonly probes: (world: World) => readonly InjectOptions[];
 }
 
+/**
+ * A fan's inbox at A (section 24): outsiders find neither A's page, which is
+ * a draft, nor the conversation of A's fan, and write nothing there. The
+ * sockets are asked for plainly; the upgrade itself is probed in inbox.test.ts.
+ */
+function inboxProbes(): Readonly<Record<string, MatrixEntry>> {
+  const inbox = (world: World) => `/v1/creators/${world.a.creatorId}/inbox`;
+  const both = (
+    key: string,
+    entry: Omit<MatrixEntry, 'probes'> & {
+      probes: (world: World, method: 'GET' | 'HEAD') => InjectOptions[];
+    },
+  ): Record<string, MatrixEntry> => ({
+    [`GET ${key}`]: { ...entry, probes: (world) => entry.probes(world, 'GET') },
+    [`HEAD ${key}`]: { ...entry, probes: (world) => entry.probes(world, 'HEAD') },
+  });
+  return {
+    ...both('/v1/creators/:creatorId/inbox/terms', {
+      tenancy: 'creator',
+      auth: 'public',
+      probes: (world, method) => [{ method, url: `${inbox(world)}/terms` }],
+    }),
+    ...both('/v1/creators/:creatorId/inbox/conversation', {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world, method) => [
+        { method, url: `${inbox(world)}/conversation` },
+        { method, url: `${inbox(world)}/conversation?before=${'x'.repeat(8)}` },
+        { method, url: `/v1/creators/${world.b.creatorId}/inbox/conversation` },
+      ],
+    }),
+    'POST /v1/creators/:creatorId/inbox/messages': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        { method: 'POST', url: `${inbox(world)}/messages`, payload: { text: 'Hallo du' } },
+      ],
+    },
+    'POST /v1/creators/:creatorId/inbox/messages/:messageId/report': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        {
+          method: 'POST',
+          url: `${inbox(world)}/messages/${world.a.answerId}/report`,
+          payload: { description: 'Eine fremde Meldung' },
+        },
+        {
+          method: 'POST',
+          url: `/v1/creators/${world.b.creatorId}/inbox/messages/${world.a.fanMessageId}/report`,
+          payload: { description: 'Eine fremde Meldung' },
+        },
+      ],
+    },
+    'POST /v1/creators/:creatorId/inbox/read': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [{ method: 'POST', url: `${inbox(world)}/read` }],
+    },
+    ...both('/v1/creators/:creatorId/inbox/live', {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world, method) => [{ method, url: `${inbox(world)}/live` }],
+    }),
+    ...both('/v1/me/inbox', {
+      tenancy: 'self',
+      auth: 'signed_in',
+      probes: (_world, method) => [{ method, url: '/v1/me/inbox' }],
+    }),
+    ...both('/v1/me/inbox/live', {
+      tenancy: 'self',
+      auth: 'signed_in',
+      probes: (_world, method) => [{ method, url: '/v1/me/inbox/live' }],
+    }),
+    // The team's inbox: only A's team reaches it; others find no inbox there.
+    ...both('/v1/creators/:creatorId/inbox', {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world, method) => [
+        { method, url: inbox(world) },
+        { method, url: `${inbox(world)}?filter=paid` },
+        { method, url: `${inbox(world)}?filter=unanswered&cursor=${'x'.repeat(8)}` },
+      ],
+    }),
+    ...both('/v1/creators/:creatorId/inbox/conversations/:conversationId', {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world, method) => [
+        { method, url: `${inbox(world)}/conversations/${world.a.conversationId}` },
+        // A's conversation asked for at B, where it is not.
+        {
+          method,
+          url: `/v1/creators/${world.b.creatorId}/inbox/conversations/${world.a.conversationId}`,
+        },
+      ],
+    }),
+    'POST /v1/creators/:creatorId/inbox/conversations/:conversationId/messages': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        {
+          method: 'POST',
+          url: `${inbox(world)}/conversations/${world.a.conversationId}/messages`,
+          payload: { text: 'Eine fremde Antwort' },
+        },
+        {
+          method: 'POST',
+          url: `${inbox(world)}/conversations/${world.a.conversationId}/messages`,
+          payload: {
+            text: 'Mit fremdem Anhang',
+            attachment: { mediaId: world.a.attachmentMediaId, prices: [] },
+          },
+        },
+      ],
+    },
+    'POST /v1/creators/:creatorId/inbox/conversations/:conversationId/read': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        { method: 'POST', url: `${inbox(world)}/conversations/${world.a.conversationId}/read` },
+      ],
+    },
+    ...both('/v1/creators/:creatorId/inbox/settings', {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world, method) => [{ method, url: `${inbox(world)}/settings` }],
+    }),
+    'PUT /v1/creators/:creatorId/inbox/settings': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        {
+          method: 'PUT',
+          url: `${inbox(world)}/settings`,
+          payload: {
+            writers: 'paid_all',
+            deadlineHours: 24,
+            prices: [{ currency: 'CHF', amount: 100, suggestedAmount: null, converted: false }],
+          },
+        },
+      ],
+    },
+    'PUT /v1/creators/:creatorId/inbox/emails': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        {
+          method: 'PUT',
+          url: `${inbox(world)}/emails`,
+          payload: { kind: 'inbox_paid', email: false },
+        },
+      ],
+    },
+    ...both('/v1/creators/:creatorId/inbox/templates', {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world, method) => [{ method, url: `${inbox(world)}/templates` }],
+    }),
+    'POST /v1/creators/:creatorId/inbox/templates': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        {
+          method: 'POST',
+          url: `${inbox(world)}/templates`,
+          payload: { name: 'Fremd', text: 'Eine fremde Vorlage', quickSlot: 1 },
+        },
+      ],
+    },
+    'PUT /v1/creators/:creatorId/inbox/templates/:templateId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        {
+          method: 'PUT',
+          url: `${inbox(world)}/templates/${world.a.templateId}`,
+          payload: { name: 'Fremd', text: 'Eine fremde Vorlage', quickSlot: null },
+        },
+        {
+          method: 'PUT',
+          url: `/v1/creators/${world.b.creatorId}/inbox/templates/${world.a.templateId}`,
+          payload: { name: 'Fremd', text: 'Eine fremde Vorlage', quickSlot: null },
+        },
+      ],
+    },
+    'DELETE /v1/creators/:creatorId/inbox/templates/:templateId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        { method: 'DELETE', url: `${inbox(world)}/templates/${world.a.templateId}` },
+        {
+          method: 'DELETE',
+          url: `/v1/creators/${world.b.creatorId}/inbox/templates/${world.a.templateId}`,
+        },
+      ],
+    },
+    'PUT /v1/creators/:creatorId/inbox/blocks/:fanId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        { method: 'PUT', url: `${inbox(world)}/blocks/${world.a.fanId}` },
+        { method: 'PUT', url: `/v1/creators/${world.b.creatorId}/inbox/blocks/${world.a.fanId}` },
+      ],
+    },
+    'DELETE /v1/creators/:creatorId/inbox/blocks/:fanId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [{ method: 'DELETE', url: `${inbox(world)}/blocks/${world.a.fanId}` }],
+    },
+  };
+}
+
 /** The admin area: platform staff only, so every outsider is turned away. */
 const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
   'GET /v1/admin/queue': () => [
@@ -90,12 +302,17 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
       url: `/v1/admin/content/product/${world.a.creatorId}/${world.a.productId}`,
     },
     { method: 'GET', url: `/v1/admin/content/page/${world.a.creatorId}/${world.a.creatorId}` },
+    { method: 'GET', url: `/v1/admin/content/message/${world.a.creatorId}/${world.a.answerId}` },
   ],
   'GET /v1/admin/media/:creatorId/:mediaId/:variant': (world) => [
     { method: 'GET', url: `/v1/admin/media/${world.a.creatorId}/${world.a.mediaId}/original` },
     {
       method: 'GET',
       url: `/v1/admin/media/${world.a.creatorId}/${world.a.productFileId}/original`,
+    },
+    {
+      method: 'GET',
+      url: `/v1/admin/media/${world.a.creatorId}/${world.a.attachmentMediaId}/original`,
     },
   ],
   'POST /v1/admin/accounts/lookup': (world) => [
@@ -556,6 +773,17 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
           payload: { ...common, kind: 'post', postId: world.a.membersPostId },
         },
         { method: 'POST', url, payload: { ...common, kind: 'tip', amount: 500, message: 'Danke' } },
+        { method: 'POST', url, payload: { ...common, kind: 'message', text: 'Hallo du' } },
+        {
+          method: 'POST',
+          url,
+          payload: { ...common, kind: 'attachment', attachmentId: world.a.attachmentId },
+        },
+        {
+          method: 'POST',
+          url: `/v1/creators/${world.b.creatorId}/checkout`,
+          payload: { ...common, kind: 'attachment', attachmentId: world.a.attachmentId },
+        },
       ];
     },
   },
@@ -634,6 +862,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/orders/${world.a.orderId}/live` },
     ],
   },
+  ...inboxProbes(),
   'POST /v1/creators/:creatorId/subscriptions': {
     tenancy: 'creator',
     auth: 'public',
@@ -1770,6 +1999,9 @@ function mediaFiles(world: World, method: 'GET' | 'HEAD') {
     file(world.b.creatorId, world.a.mediaId, 'original'),
     file(world.a.creatorId, world.a.avatarId, 's400'),
     file(world.a.creatorId, world.a.avatarId, 'original'),
+    // The paid picture in A's answer to A's fan (section 24).
+    file(world.a.creatorId, world.a.attachmentMediaId, 'original'),
+    file(world.a.creatorId, world.a.attachmentMediaId, 'w480'),
   ];
 }
 

@@ -76,11 +76,11 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(68);
+    expect(world.markers).toHaveLength(81);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.collectionPost.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.postTag.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
-    expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(4);
+    expect(await client.media.count({ where: { creatorId: world.a.creatorId } })).toBe(5);
     expect(await client.playbackPosition.count({ where: { creatorId: world.a.creatorId } })).toBe(
       1,
     );
@@ -94,11 +94,14 @@ describe('tenant matrix (criterion 15)', () => {
     expect(await client.memberNote.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.payoutAccount.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.payout.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
-    expect(await client.order.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
+    expect(await client.order.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.subscription.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(
       await client.subscriptionPayment.count({ where: { creatorId: world.a.creatorId } }),
     ).toBe(1);
+    expect(await client.conversation.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
+    expect(await client.message.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
+    expect(await client.replyTemplate.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
   });
 
   for (const [key, entry] of Object.entries(MATRIX)) {
@@ -129,10 +132,11 @@ describe('tenant matrix (criterion 15)', () => {
       orderBy: { amount: 'asc' },
     });
     expect(orders).toEqual([
+      { id: world.a.messageOrderId, status: 'open' },
       { id: world.a.orderId, status: 'open' },
       { id: world.a.guestOrderId, status: 'open' },
     ]);
-    expect(await client.order.count()).toBe(2);
+    expect(await client.order.count()).toBe(3);
   });
 
   it('left A’s refunds as they were after all probes', async () => {
@@ -175,6 +179,7 @@ describe('tenant matrix (criterion 15)', () => {
       { status: 'ready', deletedAt: null },
       { status: 'ready', deletedAt: null },
       { status: 'ready', deletedAt: null },
+      { status: 'ready', deletedAt: null },
     ]);
     expect(test.mediaJobs.queued).toEqual([]);
   });
@@ -202,10 +207,51 @@ describe('tenant matrix (criterion 15)', () => {
       select: { amount: true, supersededAt: true },
       orderBy: { amount: 'asc' },
     });
+    // A message's price and the price of the picture in A's answer (section 24).
     expect(prices).toEqual([
+      { amount: 650, supersededAt: null },
+      { amount: 1_200, supersededAt: null },
       { amount: 1_350, supersededAt: null },
       { amount: 2_400, supersededAt: null },
     ]);
+    const inbox = await client.inboxSettings.findUniqueOrThrow({ where: { creatorId } });
+    expect(inbox.writers).toBe('members_free');
+    const conversation = await client.conversation.findUniqueOrThrow({
+      where: { id: world.a.conversationId },
+      select: { lastMessageAt: true },
+    });
+    const messages = await client.message.findMany({
+      where: { creatorId },
+      select: { id: true, body: true, lockedAt: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(messages).toEqual([
+      { id: world.a.fanMessageId, body: world.a.fanMessage, lockedAt: null },
+      { id: world.a.answerId, body: world.a.answer, lockedAt: null },
+    ]);
+    expect(conversation.lastMessageAt).toEqual(
+      (await client.message.findUniqueOrThrow({ where: { id: world.a.answerId } })).createdAt,
+    );
+    const templates = await client.replyTemplate.findMany({
+      where: { creatorId },
+      select: { name: true, body: true },
+    });
+    expect(templates).toEqual([{ name: world.a.templateName, body: world.a.templateBody }]);
+    expect(test.inboxJobs.notified).toEqual([]);
+    // Nobody outside read, blocked, reported or chose e-mails at A's inbox.
+    const read = await client.conversation.findUniqueOrThrow({
+      where: { id: world.a.conversationId },
+      select: { creatorReadAt: true, fanReadAt: true },
+    });
+    expect(read).toEqual({ creatorReadAt: null, fanReadAt: null });
+    expect(await client.inboxBlock.count({ where: { creatorId } })).toBe(0);
+    expect(await client.report.count({ where: { creatorId, targetType: 'message' } })).toBe(0);
+    expect(
+      await client.notificationPref.count({
+        where: { creatorId, kind: { in: ['inbox_paid', 'inbox_free'] } },
+      }),
+    ).toBe(0);
+    expect(await client.messageAttachment.count({ where: { creatorId } })).toBe(1);
     const links = await client.productFile.findMany({ select: { productId: true, mediaId: true } });
     expect(links).toEqual([{ productId: world.a.productId, mediaId: world.a.productFileId }]);
     const keys = await client.licenseKey.findMany({ select: { value: true } });

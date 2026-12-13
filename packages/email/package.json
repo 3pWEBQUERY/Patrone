@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./jobs": "./src/jobs.ts",
+    "./inbox-events": "./src/inbox-events.ts",
     "./unsubscribe": "./src/unsubscribe.ts",
     "./recovery-link": "./src/recovery-link.ts"
   },

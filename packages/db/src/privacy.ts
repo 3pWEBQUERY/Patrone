@@ -13,8 +13,10 @@ import { isUuid } from './tenant.js';
  * Left out on purpose:
  * - entitlements, which only the one access check reads (packages/access);
  *   the export asks it for them;
- * - what a creator's team notes about the person (member notes): it is the
- *   team's own record (F-50);
+ * - what a creator's team notes about the person (member notes), whether it
+ *   blocked them in the inbox, and which member of the team wrote a
+ *   message: the team's own record (F-50; the fan's inbox does not say
+ *   either);
  * - the pseudonymous onboarding measurement, which names no one;
  * - who in the moderation did something, and its notes on dismissed
  *   reports: only the reasons the person was sent;
@@ -61,6 +63,39 @@ export interface PersonalData {
     readonly paidAt: Date | null;
   }[];
   readonly consents: readonly AskedConsent[];
+  /**
+   * The person's conversations as a fan (D-1, F-73 point 12), oldest first,
+   * each with its messages oldest first. What the moderation locked keeps
+   * neither text nor attachment; an attachment comes without its file.
+   */
+  readonly conversations: readonly {
+    readonly id: string;
+    readonly creatorId: string;
+    readonly createdAt: Date;
+    readonly lastMessageAt: Date;
+    readonly messages: readonly {
+      readonly id: string;
+      readonly author: 'fan' | 'creator';
+      /** Null once the sender's account is deleted, or while the moderation locks it. */
+      readonly body: string | null;
+      readonly lockedAt: Date | null;
+      readonly createdAt: Date;
+      /** A paid message (D-2): its order, deadline and state; null for a free one. */
+      readonly paid: {
+        readonly orderId: string;
+        readonly paidAt: Date;
+        readonly deadlineAt: Date;
+        readonly state: 'open' | 'answered' | 'expired' | 'refunded';
+        readonly answeredAt: Date | null;
+      } | null;
+      readonly attachment: {
+        readonly id: string;
+        readonly purpose: string;
+        readonly byteSize: number;
+        readonly paid: boolean;
+      } | null;
+    }[];
+  }[];
   readonly pollVotes: readonly {
     readonly creatorId: string;
     readonly postId: string;
@@ -96,7 +131,10 @@ export interface PersonalData {
     readonly createdAt: Date;
     readonly closedAt: Date | null;
   }[];
-  /** Locks and unlocks of the account or of content of the person's creators. */
+  /**
+   * Locks and unlocks of the account, of content of the person's creators
+   * and of the messages they wrote as a fan.
+   */
   readonly moderation: readonly {
     readonly kind: 'lock' | 'unlock';
     readonly targetType: string;
@@ -161,6 +199,59 @@ export interface PersonalData {
   readonly addresses: ReadonlyMap<string, string>;
 }
 
+type ExportedMessage = PersonalData['conversations'][number]['messages'][number];
+
+/** A message as the export holds it: nothing of what the moderation locked. */
+function exportedMessage(row: {
+  readonly id: string;
+  readonly author: 'fan' | 'creator';
+  readonly body: string | null;
+  readonly lockedAt: Date | null;
+  readonly createdAt: Date;
+  readonly orderId: string | null;
+  readonly paidAt: Date | null;
+  readonly deadlineAt: Date | null;
+  readonly paidState: 'open' | 'answered' | 'expired' | 'refunded' | null;
+  readonly answeredAt: Date | null;
+  readonly attachment: {
+    readonly id: string;
+    readonly paid: boolean;
+    readonly media: { readonly purpose: string; readonly byteSize: bigint };
+  } | null;
+}): ExportedMessage {
+  const locked = row.lockedAt !== null;
+  return {
+    id: row.id,
+    author: row.author,
+    body: locked ? null : row.body,
+    lockedAt: row.lockedAt,
+    createdAt: row.createdAt,
+    // A paid message holds all of them (check constraint); the types do not know it.
+    paid:
+      row.orderId === null ||
+      row.paidAt === null ||
+      row.deadlineAt === null ||
+      row.paidState === null
+        ? null
+        : {
+            orderId: row.orderId,
+            paidAt: row.paidAt,
+            deadlineAt: row.deadlineAt,
+            state: row.paidState,
+            answeredAt: row.answeredAt,
+          },
+    attachment:
+      row.attachment === null || locked
+        ? null
+        : {
+            id: row.attachment.id,
+            purpose: row.attachment.media.purpose,
+            byteSize: Number(row.attachment.media.byteSize),
+            paid: row.attachment.paid,
+          },
+  };
+}
+
 export interface Privacy {
   /** Null for an account that does not exist. */
   personalDataOf(userId: string): Promise<PersonalData | null>;
@@ -194,9 +285,17 @@ export function createPrivacy(
       const { creators, consents } = await onboarding.ownCreatorsOf(userId);
       const ownCreatorIds = creators.map((creator) => creator.creatorId);
       const oldestFirst = { createdAt: 'asc' } as const;
+      // What the person wrote as a fan, for the locks of those messages.
+      const sentIds = (
+        await client.message.findMany({
+          where: { senderId: userId, author: 'fan' },
+          select: { id: true },
+        })
+      ).map((row) => row.id);
 
       const [
         purchases,
+        conversations,
         pollVotes,
         emails,
         notifications,
@@ -226,6 +325,38 @@ export function createPrivacy(
             tipMessage: true,
             createdAt: true,
             paidAt: true,
+          },
+          orderBy: [oldestFirst, { id: 'asc' }],
+        }),
+        client.conversation.findMany({
+          where: { fanId: userId },
+          select: {
+            id: true,
+            creatorId: true,
+            createdAt: true,
+            lastMessageAt: true,
+            messages: {
+              select: {
+                id: true,
+                author: true,
+                body: true,
+                lockedAt: true,
+                createdAt: true,
+                orderId: true,
+                paidAt: true,
+                deadlineAt: true,
+                paidState: true,
+                answeredAt: true,
+                attachment: {
+                  select: {
+                    id: true,
+                    paid: true,
+                    media: { select: { purpose: true, byteSize: true } },
+                  },
+                },
+              },
+              orderBy: [oldestFirst, { id: 'asc' }],
+            },
           },
           orderBy: [oldestFirst, { id: 'asc' }],
         }),
@@ -279,6 +410,9 @@ export function createPrivacy(
             OR: [
               { targetType: 'user', targetId: userId },
               ...(ownCreatorIds.length === 0 ? [] : [{ creatorId: { in: ownCreatorIds } }]),
+              ...(sentIds.length === 0
+                ? []
+                : [{ targetType: 'message' as const, targetId: { in: sentIds } }]),
             ],
           },
           select: {
@@ -363,6 +497,7 @@ export function createPrivacy(
         ...creators.map((row) => row.creatorId),
         ...consents.map((row) => row.creatorId),
         ...purchases.map((row) => row.creatorId),
+        ...conversations.map((row) => row.creatorId),
         ...pollVotes.map((row) => row.creatorId),
         ...emails.map((row) => row.creatorId),
         ...notifications.map((row) => row.creatorId),
@@ -390,6 +525,10 @@ export function createPrivacy(
         creators,
         consents,
         purchases,
+        conversations: conversations.map(({ messages, ...conversation }) => ({
+          ...conversation,
+          messages: messages.map(exportedMessage),
+        })),
         pollVotes,
         emails: emails.map(({ mailing, ...row }) => ({ ...row, postId: mailing.postId })),
         notifications,

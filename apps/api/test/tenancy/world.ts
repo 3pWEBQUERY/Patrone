@@ -7,6 +7,7 @@ import {
   PLATFORM_TIME_ZONE,
 } from '@aera/domain';
 import {
+  answerConversation,
   attachProviderRefund,
   completeRefund,
   openMembership,
@@ -17,6 +18,9 @@ import {
   setPostRules,
   setPostTags,
   requestRefund,
+  saveInboxSettings,
+  saveReplyTemplate,
+  writeAsFan,
   type Database,
   type PrismaClient,
 } from '@aera/db';
@@ -117,6 +121,22 @@ export interface World {
     readonly refundReason: string;
     readonly providerRefundId: string;
     readonly creditNoteNumber: string;
+    /** A's fan wrote to A, and A's team answered with a paid picture (section 24). */
+    readonly conversationId: string;
+    readonly fanMessageId: string;
+    readonly fanMessage: string;
+    readonly answerId: string;
+    readonly answer: string;
+    readonly attachmentId: string;
+    readonly attachmentMediaId: string;
+    readonly attachmentFileName: string;
+    /** A paid message of A's fan, still at the checkout: only the fan sees it. */
+    readonly messageOrderId: string;
+    readonly unpaidMessage: string;
+    /** A reply template of A's team (F-73 point 8). */
+    readonly templateId: string;
+    readonly templateName: string;
+    readonly templateBody: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
@@ -525,6 +545,70 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     },
   });
 
+  // A's inbox (section 24): A's fan wrote, A's team answered with a picture
+  // for CHF 12; a paid message of the fan waits at the checkout.
+  await saveInboxSettings(tenantA, {
+    writers: 'members_free',
+    deadlineHours: 72,
+    prices: [
+      {
+        currency: 'CHF',
+        interval: null,
+        kind: 'fixed',
+        amount: 650,
+        suggestedAmount: null,
+        converted: false,
+      },
+    ],
+    at: now,
+  });
+  const fanMessage = 'Geheime-Fan-Nachricht-an-A';
+  const written = await writeAsFan(tenantA, { fanId: fanA.id, body: fanMessage, at: now });
+  const attachmentMedia = await ready('image', 'Geheimer-Anhang-von-A.jpg', ['original', 'w480']);
+  const answerText = 'Geheime-Antwort-von-A';
+  const answered = await answerConversation(tenantA, {
+    conversationId: written.conversationId,
+    senderId: ownerA.id,
+    body: answerText,
+    at: new Date(now.getTime() + 1000),
+    attachment: {
+      mediaId: attachmentMedia.id,
+      prices: [
+        {
+          currency: 'CHF',
+          interval: null,
+          kind: 'fixed',
+          amount: 1_200,
+          suggestedAmount: null,
+          converted: false,
+        },
+      ],
+    },
+    timing: { delayDays: 7, newCreatorDays: 7 },
+  });
+  const attachmentId = answered.message.attachment?.id;
+  if (attachmentId === undefined) throw new Error('The answer lost its attachment');
+  const inboxPrice = await tenantA.price.findFirstOrThrow({
+    where: { inboxCreatorId: creatorA.id, currency: 'CHF', supersededAt: null },
+    select: { id: true },
+  });
+  const unpaidMessage = 'Geheime-unbezahlte-Nachricht-an-A';
+  const messageOrder = await openOrder(tenantA, {
+    kind: 'message',
+    priceId: inboxPrice.id,
+    messageBody: unpaidMessage,
+    amount: 650,
+    currency: 'CHF',
+    buyer: { kind: 'user', userId: fanA.id },
+    locale: 'de-CH',
+  });
+  const replyTemplate = await saveReplyTemplate(tenantA, {
+    templateId: null,
+    name: 'Geheime-Vorlage-A',
+    body: 'Geheimer-Vorlagentext-von-A',
+    quickSlot: 1,
+  });
+
   const ownerB = await client.user.create({ data: { email: 'inhaber-b@example.test' } });
   const { creatorId: creatorBId } = await db.onboarding.openCreator({
     userId: ownerB.id,
@@ -607,6 +691,19 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     refundReason,
     providerRefundId,
     creditNoteNumber,
+    conversationId: written.conversationId,
+    fanMessageId: written.id,
+    fanMessage,
+    answerId: answered.message.id,
+    answer: answerText,
+    attachmentId,
+    attachmentMediaId: attachmentMedia.id,
+    attachmentFileName: attachmentMedia.fileName,
+    messageOrderId: messageOrder.id,
+    unpaidMessage,
+    templateId: replyTemplate.id,
+    templateName: replyTemplate.name,
+    templateBody: replyTemplate.body,
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

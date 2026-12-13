@@ -11,6 +11,7 @@ import {
 import {
   CONTINUE_LIMIT,
   EXPORT_STATUSES,
+  ORDER_KINDS,
   SAVE_POSITION_EVERY_MS,
   exportFileName,
   isExportAvailable,
@@ -34,8 +35,10 @@ import { tierNames } from '../studio.js';
  * The fan area (PRD F-4, F-7; BAUPLAN section 15; F-50):
  *
  * - The library: per creator what the person holds now, as the one access
- *   check answers (memberships with their tier, single posts, products), on
- *   pages they can find. What the moderation locked does not appear.
+ *   check answers (memberships with their tier, single posts, products,
+ *   bought attachments of the inbox), on pages they can find. What the
+ *   moderation locked does not appear. «Käufe» lists every paid order with
+ *   its receipt and refunds, paid messages and attachments too.
  * - Resuming: audio and video remember the spot per person; «Weiterhören»
  *   lists the last ones not heard to the end that the person may still play.
  * - The export of their own data: asked for here, written by the worker,
@@ -81,6 +84,20 @@ const productPurchaseView = purchaseView.extend({
   files: z.array(z.object({ mediaId: z.string(), fileName: z.string(), byteSize: z.number() })),
 });
 
+/**
+ * An attachment the person bought in a conversation (D-3). Free ones are not
+ * held: they stay in the conversation (Konto › Postfach).
+ */
+const attachmentPurchaseView = z.object({
+  id: z.string(),
+  purpose: z.enum(['image', 'video', 'audio', 'file']),
+  fileName: z.string(),
+  byteSize: z.number(),
+  /** For /v1/creators/:creatorId/media/:mediaId/files/original. */
+  mediaId: z.string(),
+  since: z.date(),
+});
+
 const libraryCreator = z.object({
   creatorId: z.string(),
   pageName: z.string(),
@@ -91,6 +108,8 @@ const libraryCreator = z.object({
   memberships: z.array(membershipView),
   posts: z.array(purchaseView),
   products: z.array(productPurchaseView),
+  /** Bought attachments of the inbox, newest first. */
+  attachments: z.array(attachmentPurchaseView),
 });
 
 const resumeView = z.object({
@@ -116,8 +135,12 @@ const boughtOrderView = z.object({
   id: z.string(),
   creatorId: z.string(),
   pageName: z.string(),
-  kind: z.enum(['post', 'product', 'tip']),
-  /** Null for a tip, or where the buyer may no longer see what they bought. */
+  /** A message or an attachment is listed with its page; it opens in Konto › Postfach. */
+  kind: z.enum(ORDER_KINDS),
+  /**
+   * Null for a tip, a message or an attachment, or where the buyer may no
+   * longer see what they bought.
+   */
   title: z.string().nullable(),
   amount: z.number().int(),
   currency: z.string(),
@@ -185,6 +208,14 @@ const exportBody = z.object({ locale: z.enum(locales) });
 const exportParams = z.object({ exportId: z.string() });
 
 type LibraryCreator = z.infer<typeof libraryCreator>;
+type AttachmentPurpose = z.infer<typeof attachmentPurchaseView>['purpose'];
+
+/** The kind of an attachment's upload; a profile picture is never one (database rule). */
+function attachmentPurpose(purpose: string): AttachmentPurpose | null {
+  return purpose === 'image' || purpose === 'video' || purpose === 'audio' || purpose === 'file'
+    ? purpose
+    : null;
+}
 type Purchase = z.infer<typeof purchaseView>;
 
 /**
@@ -214,7 +245,7 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
   async function allowed(
     viewer: Viewer,
     creatorId: string,
-    type: 'post' | 'product',
+    type: 'post' | 'product' | 'attachment',
     ids: readonly string[],
   ): Promise<string[]> {
     if (ids.length === 0) return [];
@@ -247,6 +278,7 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
     const tiers = of('tier');
     const posts = of('post');
     const products = of('product');
+    const attachments = of('attachment');
 
     const names = await tierNames(tenant, [...tiers.keys()]);
     const memberships = [...tiers]
@@ -256,11 +288,12 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
       })
       .sort((a, b) => a.since.getTime() - b.since.getTime());
 
-    const [postIds, productIds] = await Promise.all([
+    const [postIds, productIds, attachmentIds] = await Promise.all([
       allowed(viewer, creatorId, 'post', [...posts.keys()]),
       allowed(viewer, creatorId, 'product', [...products.keys()]),
+      allowed(viewer, creatorId, 'attachment', [...attachments.keys()]),
     ]);
-    const [postRows, productRows, filesOf] = await Promise.all([
+    const [postRows, productRows, filesOf, attachmentRows] = await Promise.all([
       postIds.length === 0
         ? []
         : tenant.post.findMany({
@@ -274,6 +307,18 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
             select: { id: true, name: true },
           }),
       productFilesOf(tenant, productIds),
+      attachmentIds.length === 0
+        ? []
+        : tenant.messageAttachment.findMany({
+            where: {
+              id: { in: attachmentIds },
+              media: { status: 'ready', deletedAt: null },
+            },
+            select: {
+              id: true,
+              media: { select: { id: true, purpose: true, fileName: true, byteSize: true } },
+            },
+          }),
     ]);
     // Only what the access check allowed was read; the rest has no title here.
     const bought = (
@@ -303,9 +348,30 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
         productRows.map((row) => ({ id: row.id, title: row.name })),
         products,
       ).map((product) => ({ ...product, files: filesOf.get(product.id) ?? [] })),
+      attachments: attachmentRows
+        .flatMap((row) => {
+          const held = attachments.get(row.id);
+          const purpose = attachmentPurpose(row.media.purpose);
+          return held === undefined || purpose === null
+            ? []
+            : [
+                {
+                  id: row.id,
+                  purpose,
+                  fileName: row.media.fileName,
+                  byteSize: Number(row.media.byteSize),
+                  mediaId: row.media.id,
+                  since: held.since,
+                },
+              ];
+        })
+        .sort((a, b) => b.since.getTime() - a.since.getTime() || a.id.localeCompare(b.id)),
     };
     const empty =
-      entry.memberships.length === 0 && entry.posts.length === 0 && entry.products.length === 0;
+      entry.memberships.length === 0 &&
+      entry.posts.length === 0 &&
+      entry.products.length === 0 &&
+      entry.attachments.length === 0;
     return empty ? null : entry;
   }
 

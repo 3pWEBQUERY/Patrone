@@ -166,6 +166,7 @@ export function archiveParts(
       postTitle: row.postId === null ? null : titleOf(row.postId),
       productName: row.productId === null ? null : (productNames.get(row.productId) ?? null),
     })),
+    conversations: data.conversations.map((row) => ({ ...row, address: address(row.creatorId) })),
     polls: data.pollVotes.map((row) => ({
       ...row,
       address: address(row.creatorId),
