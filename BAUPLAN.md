@@ -1690,6 +1690,55 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Ereignis bis Anzeige.
   - Ungültiges Token liefert nichts.
   - Test-Alert.
+- **Plan (13.12.2026):**
+  - **Fragen:**
+    - F-74 neu (Browser-Quelle, Auslöser, was der Alert zeigt, Reihenfolge, Design, Ton, Test, gesperrte Seite): Der Vorschlag wird gebaut.
+    - F-46 (Anzeigenamen): Bis zur Antwort zeigt der Alert keinen Namen.
+    - F-58 (Nachricht zum Trinkgeld): Sie erscheint im Alert als Text, abschaltbar.
+  - **Was die Vorlage zeigt:**
+    - Studio › Live, Karte «Alerts»:
+      - Schalter «Neues Mitglied», «Trinkgeld» und «Einzelkauf» (an, an, aus).
+      - «Trinkgeld ab» in CHF (1 bis 500, Startwert 3).
+      - «Anzeigedauer» mit 4, 6, 8 oder 10 Sekunden (Startwert 6).
+    - Karte «Vorschau» mit Bühne und «Alert testen». Der Testalert wechselt zwischen den eingeschalteten Auslösern; ohne Auslöser steht ein Hinweis da.
+    - Karte «Kommt später» (verknüpfte Kanäle, eigene Streams; Stufe 2).
+    - Den Link für OBS, Design und Ton zeigt die Vorlage nicht. Sie kommen nach F-74 als eigene Karten im Stil der Vorlage dazu.
+  - **Grundsätze:**
+    - Ob ein Link gilt, entscheidet `@aera/access`, auch für den WebSocket und die Medien-Links der Quelle; gesperrte Seiten bekommen nichts.
+    - Ein Alert entsteht im Worker, erst wenn die Zahlung gebucht ist, und je Zahlung nur einmal (eindeutig je Bestellung oder erster Mitgliedschaftszahlung).
+    - Über Redis gehen nur Kennungen (`aera:stream-alerts:changed`); die API liest den Alert neu und schickt nur, was die Quelle zeigt: keine E-Mail-Adresse, keine Konto-Kennung.
+    - Das Token steht im Link hinter «#». Die Quelle schickt es im Rumpf einer Anfrage und als erste Nachricht über den WebSocket, nie in einer Adresse.
+  - **Teil 1, Fundament:**
+    - Regeln in `domain` (`stream`):
+      - Einstellungen mit Grenzen: Auslöser, Mindestbetrag 1 bis 500 in der Hauptwährung, Dauer 4/6/8/10 s, Nachricht zeigen, Farben mit Kontrastprüfung, Position, Bild, Ton und Lautstärke.
+      - Ob eine Zahlung einen Alert auslöst; Mindestbetrag in anderer Währung über den EZB-Kurs.
+      - Inhalt eines Alerts ohne Namen; der Testalert reihum.
+      - Token erzeugen und prüfen (Hash, gleichzeitiger Vergleich).
+    - Konfiguration: Nachholzeit (`STREAM_ALERT_REPLAY_SECONDS`, 120), Aufbewahrung, Grenzen für Bild und Ton.
+    - Migration:
+      - `stream_alert_settings`, je Seite eine Zeile, mit Token-Hash.
+      - `stream_alerts`, eindeutig je Quelle (Bestellung, Mitgliedschaftszahlung oder Test).
+      - Werte für das Audit.
+    - db-Modul `stream`, jede Abfrage mit `creator_id`: Einstellungen lesen und speichern, Link erneuern, Alert anlegen (idempotent), Alerts seit einem Zeitpunkt, Seite zum Token, Aufräumen.
+  - **Teil 2, Zugriff, Worker, API:**
+    - `@aera/access`: Quelle zum Token (Seite nicht gesperrt), Medien der Quelle.
+    - Worker: nach gebuchtem Trinkgeld oder Einzelkauf und nach der ersten Zahlung einer Mitgliedschaft den Alert anlegen und melden.
+    - Cron: alte Alerts löschen.
+    - API:
+      - Studio: Einstellungen lesen und speichern, Link zeigen und erneuern (Audit), Testalert. Nur für Inhaber und Team, Uploads über die bestehende Media-Pipeline.
+      - Quelle: `POST /v1/stream-alerts/source` (Einstellungen und kurzlebige Links für Bild und Ton) und `GET /v1/stream-alerts/live` als WebSocket. Ein ungültiges Token bekommt 404 oder wird ohne Daten geschlossen; ein erneuerter Link schliesst offene Quellen.
+      - Mandantenmatrix für die neuen Routen.
+  - **Teil 3, Web:**
+    - Studio › Live nach Vorlage («Alerts», «Vorschau», «Kommt später»), dazu «Browser-Quelle» sowie «Design und Ton».
+    - Seite `/alerts` für OBS: durchsichtig, ohne Bedienelemente, `noindex`; Alerts nacheinander, mit Bild, Ton und Animation der Vorlage (ohne Animation bei reduzierter Bewegung).
+  - **Teil 4, Prüfung:**
+    - Unit-, Datenbank- und API-Tests: Regeln, Idempotenz, Token, Matrix.
+    - E2E gegen den Stripe-Ersatz:
+      - Trinkgeld bis Anzeige in der offenen Quelle.
+      - Neues Mitglied, Einzelkauf.
+      - Ungültiges und erneuertes Token liefert nichts.
+      - Testalert in Vorschau und Quelle.
+    - Fotos 390 und 1440 px, axe, Bericht.
 - **Stand:** offen
 
 ### 26. Patreon-Import und «Creator wirbt Creator»

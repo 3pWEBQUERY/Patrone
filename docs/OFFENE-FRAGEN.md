@@ -83,6 +83,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-71 | Monatliche Abrechnung für Creator | nichts (Vorschlag gebaut); steuerliche Form an der Steuerrolle | vor 29 | offen |
 | F-72 | Aufrufe je Beitrag und Kaufquote (V-8) | Aufrufe und Kaufquote in 23 | vor 29 | offen |
 | F-73 | Postfach: wer schreibt, was eine Antwort ist, bezahlte Anhänge, Vorlagen | nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
+| F-74 | Stream-Alerts: Browser-Quelle, Name im Alert, eigenes Design und Ton | nichts (Vorschlag wird gebaut, einstellbar); Namen hängen an F-46 | vor 29 | offen |
 
 ---
 
@@ -1304,4 +1305,44 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Datenexport (Punkt 12):** Der Export enthält die Unterhaltungen des Fans mit allen Nachrichten, auch den Antworten des Teams. Gesperrte Nachrichten stehen ohne Text und Anhang, Anhänge ohne Datei und Dateinamen. Nicht enthalten sind, ob das Team den Fan gesperrt hat und wer im Team geschrieben hat (eigene Aufzeichnung des Teams wie die Notizen, F-50).
   - **Startwerte:** Hat der Creator nichts gespeichert, werden Preis und Frist aus der Konfiguration beim ersten Checkout einer Nachricht gespeichert.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29.
+- **Antwort:** offen
+
+### F-74 Stream-Alerts: Browser-Quelle, Name im Alert, eigenes Design und Ton
+- **Frage:** Wie kommt der Alert in OBS oder Streamlabs, was zeigt er von den Fans, und was heisst «eigenes Design und Ton»?
+- **Hintergrund:**
+  - SW-1 (Stufe 1): «Stream-Alerts als Browser-Quelle für OBS und Streamlabs: Trinkgeld, neue Mitglieder und Käufe mit eigenem Design und Ton.» Der BAUPLAN verlangt ein geheimes, erneuerbares Token, Mindestbetrag und Anzeigedauer.
+  - Die Vorlage zeigt im Studio unter «Live» die Karte «Alerts» mit drei Schaltern («Neues Mitglied», «Trinkgeld», «Einzelkauf»; an, an, aus), «Trinkgeld ab» (CHF 1 bis 500, Startwert 3) und «Anzeigedauer» (4, 6, 8 oder 10 Sekunden, Startwert 6). Daneben die Karte «Vorschau» mit «Alert testen» und die Karte «Kommt später» (verknüpfte Kanäle, eigene Streams).
+  - Die Vorlage zeigt keinen Link für die Browser-Quelle, keine Einstellungen für Design und Ton und keine Seite, die OBS lädt.
+  - Der Testalert der Vorlage nennt Personen («Lea Brunner ist jetzt Mitglied», «Noah Frei schickt CHF 5»). Ein Konto hat heute keinen Anzeigenamen (F-46); die E-Mail-Adresse darf nie im Stream erscheinen.
+  - Unter 18 bleiben Stream-Alerts offen (PRD Abschnitt 2).
+- **Vorschlag:**
+  1. **Browser-Quelle:**
+     - Eine eigene Karte «Browser-Quelle» unter «Live» mit dem Link, verdeckt bis «Link zeigen», dazu «Link kopieren» und «Neuen Link erstellen».
+     - Der Link enthält ein zufälliges Token (32 Byte) hinter «#», damit es in keinem Server- oder Proxy-Protokoll landet; gespeichert wird nur sein Hash.
+     - «Neuen Link erstellen» macht den alten sofort ungültig; offene Quellen mit dem alten Link verlieren die Verbindung. Der Wechsel steht im Audit-Protokoll.
+     - Den Link sehen die Person, der die Seite gehört, und das Team mit Zugang zum Studio.
+     - Die Seite hinter dem Link ist durchsichtig, ohne Bedienelemente und ohne Indexierung. Mit einem ungültigen Link zeigt sie nichts und bekommt nichts.
+  2. **Was einen Alert auslöst:**
+     - Neues Mitglied: die erste bezahlte Zahlung einer Mitgliedschaft, nicht die Verlängerungen.
+     - Trinkgeld: ein bezahltes Trinkgeld ab dem Mindestbetrag.
+     - Einzelkauf: ein bezahlter Beitrag oder ein bezahltes Produkt.
+     - Bezahlte Nachrichten und Anhänge lösen keinen Alert aus; sie sind privat (SW-3 kommt mit Stufe 2).
+     - Ausgelöst wird, wenn die Zahlung gebucht ist; Erstattungen nehmen einen gezeigten Alert nicht zurück.
+     - Der Mindestbetrag gilt in der Hauptwährung der Seite; Trinkgeld in anderen Währungen wird mit dem EZB-Kurs des Tages umgerechnet.
+  3. **Was der Alert zeigt:**
+     - Bis F-46 beantwortet ist, keinen Namen: «Neues Mitglied» mit dem Namen der Stufe; «CHF 5 Trinkgeld» mit der Nachricht in «»; «Neuer Kauf» mit «Einzelkauf auf deiner Seite».
+     - Mit Anzeigenamen (F-46) steht der Name vorne, wie in der Vorlage.
+     - Die Nachricht zum Trinkgeld (F-58, höchstens 200 Zeichen) erscheint als Text, nie als Link oder HTML. Ein Schalter «Nachricht zeigen» (Startwert an) blendet sie aus.
+  4. **Reihenfolge:** Alerts erscheinen nacheinander, jeder so lange wie eingestellt. Eine Quelle, die sich neu verbindet, holt Alerts der letzten 2 Minuten nach (`STREAM_ALERT_REPLAY_SECONDS`); ältere nicht.
+  5. **Eigenes Design** (Karte «Design und Ton»):
+     - Farben für Fläche, Schrift und Akzent (Startwerte wie in der Vorlage: Papier, Tinte, Akzent), mit Prüfung des Kontrasts zwischen Schrift und Fläche.
+     - Position: oben, Mitte (Startwert) oder unten.
+     - Ein eigenes Bild statt der vier Balken (JPG, PNG oder WebP wie alle Bilder, bis 2 MB), hochgeladen und geprüft wie andere Bilder.
+  6. **Eigener Ton:**
+     - Eine eigene Tondatei für alle Alerts (die Tonformate der Beiträge: MP3, M4A, WAV, FLAC oder OGG; bis 1 MB und 10 Sekunden), hochgeladen und geprüft wie andere Dateien, mit Lautstärke von 0 bis 100 %.
+     - Ohne eigene Datei gibt es keinen Ton; Aera liefert keinen eigenen Ton mit.
+  7. **«Alert testen»:** zeigt einen Testalert in der Vorschau und in jeder offenen Browser-Quelle, damit sich Bild und Ton in OBS prüfen lassen. Er nennt keine Person und reihum die eingeschalteten Auslöser: «Neues Mitglied» mit der ersten Stufe, «CHF 5 Trinkgeld» mit «Danke für den Stream!» (wie die Vorlage), «Neuer Kauf». Ohne eingeschalteten Auslöser der Hinweis der Vorlage.
+  8. **Gesperrte Seite** (Moderation, A-4): keine Alerts, auch keine Testalerts.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut; Nachholzeit, Grenzen für Bild und Ton sind einstellbar.
+- **Blockiert:** nichts (Vorschlag wird gebaut). Namen im Alert hängen an F-46. Gebraucht vor Abschnitt 29.
 - **Antwort:** offen
