@@ -40,7 +40,7 @@ import {
   type IncomeView,
   type RowBadge,
 } from './income';
-import { Kpi, NO_FIGURE, None } from './parts';
+import { Kpi, NO_FIGURE, None, ReadTable } from './parts';
 import styles from './Studio.module.css';
 
 /**
@@ -143,7 +143,7 @@ export function RecentPayments({
       {payments.length === 0 ? (
         <None title={t('start.noPayments')}>{t('start.noPaymentsText')}</None>
       ) : (
-        <div className={styles.tableWrap}>
+        <ReadTable title={t('start.payments')}>
           <table className={styles.grid} data-recent-payments>
             <tbody>
               {payments.map((payment) => (
@@ -166,7 +166,7 @@ export function RecentPayments({
               ))}
             </tbody>
           </table>
-        </div>
+        </ReadTable>
       )}
     </Card>
   );

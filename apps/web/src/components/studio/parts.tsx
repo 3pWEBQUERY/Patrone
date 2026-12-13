@@ -76,6 +76,20 @@ export function None({
 }
 
 /**
+ * A table without buttons or links that may scroll sideways on a phone: its
+ * frame takes the focus, so the keyboard can scroll it too, and it is named
+ * for screen readers (as `TableFrame` in the admin area).
+ */
+export function ReadTable({ title, children }: { title: string; children: ReactNode }) {
+  const t = useTranslations('studio');
+  return (
+    <div className={styles.tableWrap} role="region" aria-label={t('table', { title })} tabIndex={0}>
+      {children}
+    </div>
+  );
+}
+
+/**
  * Downloads an export (ST-6): the server writes the file and names it. It
  * needs a second factor; `nothing` says why there is nothing to export yet.
  */

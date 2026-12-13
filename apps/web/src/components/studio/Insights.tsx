@@ -22,7 +22,7 @@ import {
   type InsightsView,
 } from './income';
 import { ConvertedNote, useConverted } from './Income';
-import { Head, Kpi, NO_FIGURE, None } from './parts';
+import { Head, Kpi, NO_FIGURE, None, ReadTable } from './parts';
 import styles from './Studio.module.css';
 
 /**
@@ -178,7 +178,7 @@ function Figures({ view, main }: { view: InsightsView; main: string }) {
       </div>
       {view.byPost.length > 0 && (
         <Card title={t('byPost')} sub={t('byPostSub')}>
-          <div className={styles.tableWrap}>
+          <ReadTable title={t('byPost')}>
             <table className={styles.grid} data-by-post>
               <thead>
                 <tr>
@@ -201,7 +201,7 @@ function Figures({ view, main }: { view: InsightsView; main: string }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ReadTable>
         </Card>
       )}
     </Tips>

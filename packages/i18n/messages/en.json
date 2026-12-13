@@ -1050,6 +1050,7 @@
       "more": "More"
     },
     "metaTitle": "Studio · {name} – Aera",
+    "table": "{title} table",
     "loadFailed": "The studio could not be loaded.",
     "retry": "Try again",
     "start": {

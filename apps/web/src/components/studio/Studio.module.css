@@ -138,6 +138,10 @@
   overflow-x: auto;
   margin: 0 -6px;
 }
+.tableWrap:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
 .grid {
   width: 100%;
   border-collapse: collapse;

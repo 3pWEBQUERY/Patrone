@@ -111,7 +111,7 @@ import {
 } from './Income';
 import type { IncomeFilter } from './income';
 import { InsightsArea } from './Insights';
-import { ExportLink, Head, Kpi, NO_FIGURE, None } from './parts';
+import { ExportLink, Head, Kpi, NO_FIGURE, None, ReadTable } from './parts';
 import styles from './Studio.module.css';
 
 /** Typing in the member search rests this long before the list is asked again. */
@@ -604,7 +604,7 @@ function Collections({ collections }: { collections: readonly CollectionEditView
   const studioT = useTranslations('studio.content');
   if (collections.length === 0) return <p className={styles.none}>{t('empty')}</p>;
   return (
-    <div className={styles.tableWrap}>
+    <ReadTable title={t('title')}>
       <table className={styles.grid}>
         <thead>
           <tr>
@@ -624,7 +624,7 @@ function Collections({ collections }: { collections: readonly CollectionEditView
           ))}
         </tbody>
       </table>
-    </div>
+    </ReadTable>
   );
 }
 
@@ -1857,7 +1857,7 @@ function IncomeArea(props: PanelProps) {
           {accountAction}
         </div>
         {payouts.payouts.length > 0 && (
-          <div className={styles.tableWrap}>
+          <ReadTable title={t('payouts')}>
             <table className={styles.grid}>
               <thead>
                 <tr>
@@ -1884,7 +1884,7 @@ function IncomeArea(props: PanelProps) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ReadTable>
         )}
       </Card>
       {income.view !== null && (
