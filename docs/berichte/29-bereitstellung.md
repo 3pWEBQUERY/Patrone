@@ -82,7 +82,10 @@ Weitere Prüfungen: `tsc` für config, db, api, worker und cron ohne Fehler; ESL
   - Gefunden wurde der Marker `987654`, der Betrag einer Auszahlung von A. Die Matrix sucht jeden Marker als Text in Kopfzeilen und Antwort. Jede Antwort trägt eine zufällige UUID als `x-request-id`, und in 32 zufälligen Hex-Zeichen steckt eine bestimmte Folge von sechs Ziffern mit einer Wahrscheinlichkeit von etwa 1 zu 500 000. Bei einigen Tausend Antworten je Lauf trifft das gelegentlich zu. Ein Leck war es nicht: Die Route hat nichts von A geliefert.
   - Behoben in diesem Commit: Der Betrag hat jetzt acht Ziffern (`98765431`). Das macht einen Zufallstreffer 256-mal seltener. Die übrigen 81 Marker sind UUIDs oder lange Texte.
 
-**CI:** wird nach dem Push nachgetragen.
+**CI für `d0e8b3a`** (Lauf 49169483183): **grün.**
+
+- «Lint, types, tests» in 7 Minuten. API 1001 von 1001 grün (43 Dateien, mit S3 und der Rolle `aera_test_app`), Worker 277 von 277, Datenbank 591 von 591, Cron 44 von 44. Die Abdeckungsschwellen sind eingehalten.
+- Ende-zu-Ende: Chromium 220 grün; Firefox 210 grün, 10 übersprungen; WebKit 209 grün, 10 übersprungen, **1 wackelig**: `auth.spec.ts` «signs in with Google» bei 1440 px, im zweiten Versuch grün.
 
 ### Offen
 
