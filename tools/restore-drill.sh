@@ -34,6 +34,8 @@ done
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 migrations_dir="$repo_root/packages/db/prisma/migrations"
+# shellcheck source=tools/db-checks.sh
+. "$repo_root/tools/db-checks.sh"
 
 # The copy sits next to the source: same server, same parameters.
 base="${DATABASE_URL%%\?*}"
@@ -77,56 +79,6 @@ now_ms() {
 lines() { echo $(($(wc -l < "$1"))); }
 seconds_since() { awk -v start="$1" -v end="$(now_ms)" 'BEGIN { printf "%.1f", (end - start) / 1000 }'; }
 
-# Row text depends on these settings; both sides read with the same ones.
-SETTINGS="SET TIME ZONE 'UTC'; SET datestyle = 'ISO, YMD'; SET intervalstyle = 'postgres';
-SET extra_float_digits = 3; SET bytea_output = 'hex';"
-
-# One line per table: name|rows|checksum of all rows (order does not matter).
-TABLES_SQL="$(
-  cat << 'SQL'
-SELECT format(
-  'SELECT %L || ''|'' || count(*) || ''|'' || coalesce(md5(string_agg(md5(t::text), '''' ORDER BY md5(t::text))), ''-'') FROM %I.%I t',
-  n.nspname || '.' || c.relname, n.nspname, c.relname)
-FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE c.relkind IN ('r', 'p') AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
-ORDER BY n.nspname, c.relname
-\gexec
-SQL
-)"
-
-# One line per trigger, constraint, index and function of the schema:
-# kind|name|checksum without parentheses|checksum of the definition.
-# The database keeps expressions as trees and writes them out with
-# parentheses; pg_restore parses that text anew, which can flatten a nesting
-# (BETWEEN is stored as a nested AND). The rule is the same, the text is not,
-# so the definitions are compared without parentheses and a difference in
-# parentheses alone is reported by name, not failed. Such a difference could
-# in principle also move an AND against an OR: the names are printed so that
-# those definitions can be looked at.
-SCHEMA_SQL="$(
-  cat << 'SQL'
-SELECT kind || '|' || name || '|' || md5(translate(def, '()', '')) || '|' || md5(def) FROM (
-  SELECT 'trigger', n.nspname || '.' || c.relname || '.' || t.tgname,
-         t.tgenabled::text || ' ' || pg_get_triggerdef(t.oid)
-  FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE NOT t.tgisinternal AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
-  UNION ALL
-  SELECT 'constraint', con.conrelid::regclass::text || '.' || con.conname, pg_get_constraintdef(con.oid)
-  FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace
-  WHERE n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
-  UNION ALL
-  SELECT 'index', schemaname || '.' || indexname, indexdef
-  FROM pg_indexes WHERE schemaname <> 'information_schema' AND schemaname NOT LIKE 'pg\_%'
-  UNION ALL
-  SELECT 'function', n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
-         pg_get_functiondef(p.oid)
-  FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-  WHERE p.prokind IN ('f', 'p') AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
-) objects (kind, name, def)
-ORDER BY 1;
-SQL
-)"
-
 # The source is read in one repeatable-read transaction whose snapshot the dump
 # imports: the counts below and the dump see exactly the same rows.
 coproc SNAPSHOT { psql "$DATABASE_URL" -X -A -t -q -v ON_ERROR_STOP=1; }
@@ -142,7 +94,7 @@ snapshot_query() {
   die "the session on the source ended early"
 }
 
-snapshot_query "$SETTINGS BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY;" > /dev/null
+snapshot_query "$CHECK_SETTINGS BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY;" > /dev/null
 snapshot_query "SELECT pg_export_snapshot();" > "$work/snapshot"
 snapshot_id="$(< "$work/snapshot")"
 [[ $snapshot_id =~ ^[0-9A-F-]+$ ]] || die "the source returned no snapshot"
@@ -155,14 +107,13 @@ dump_seconds="$(seconds_since "$started")"
 dump_size="$(du -h "$dump" | cut -f1)"
 echo "  dump:       $dump_size in $dump_seconds s (pg_dump, custom format)"
 
-snapshot_query "$TABLES_SQL" > "$work/source-tables"
-snapshot_query "$SCHEMA_SQL" > "$work/source-schema"
+snapshot_query "$CHECK_TABLES_SQL" > "$work/source-tables"
+snapshot_query "$CHECK_SCHEMA_SQL" > "$work/source-schema"
 # A database set up without prisma migrate (a test or load database) has no
 # migration table; one deployed with it always has.
 source_has_migrations="$(snapshot_query "SELECT to_regclass('_prisma_migrations') IS NOT NULL;")"
 if [[ $source_has_migrations == t ]]; then
-  snapshot_query "SELECT migration_name || '|' || checksum FROM _prisma_migrations ORDER BY migration_name;" \
-    > "$work/source-migrations"
+  snapshot_query "$CHECK_MIGRATIONS_SQL" > "$work/source-migrations"
 fi
 snapshot_query "ROLLBACK;" > /dev/null
 
@@ -190,8 +141,8 @@ echo "  restore:    into $copy_db in $(seconds_since "$started") s (pg_restore, 
 failed=0
 
 {
-  echo "$SETTINGS"
-  echo "$TABLES_SQL"
+  echo "$CHECK_SETTINGS"
+  echo "$CHECK_TABLES_SQL"
 } | psql_copy > "$work/copy-tables"
 table_count="$(lines "$work/source-tables")"
 row_count="$(awk -F'|' '{ sum += $2 } END { print sum + 0 }' "$work/source-tables")"
@@ -203,7 +154,7 @@ else
   diff "$work/source-tables" "$work/copy-tables" | grep '^[<>]' | sed 's/^/                /' || true
 fi
 
-psql_copy -c "$SETTINGS" -c "$SCHEMA_SQL" > "$work/copy-schema"
+psql_copy -c "$CHECK_SETTINGS" -c "$CHECK_SCHEMA_SQL" > "$work/copy-schema"
 schema_count="$(lines "$work/source-schema")"
 cut -d'|' -f1-3 "$work/source-schema" > "$work/source-schema-rules"
 cut -d'|' -f1-3 "$work/copy-schema" > "$work/copy-schema-rules"
@@ -232,10 +183,8 @@ if [[ $source_has_migrations != t ]]; then
     echo "  migrations: none recorded (no table _prisma_migrations: the source was not set up with prisma migrate)"
   fi
 else
-  psql_copy -c "SELECT migration_name || '|' || checksum FROM _prisma_migrations ORDER BY migration_name;" \
-    > "$work/copy-migrations"
-  psql_copy -F '|' -c "SELECT count(*), count(*) FILTER (WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL),
-    coalesce(max(migration_name), '-') FROM _prisma_migrations" > "$work/copy-migration-state"
+  psql_copy -c "$CHECK_MIGRATIONS_SQL" > "$work/copy-migrations"
+  psql_copy -c "$CHECK_MIGRATION_STATE_SQL" > "$work/copy-migration-state"
   IFS='|' read -r applied unfinished latest < "$work/copy-migration-state"
   for dir in "$migrations_dir"/*/; do
     [[ -d $dir ]] && basename "$dir"
@@ -252,47 +201,8 @@ else
   fi
 fi
 
-psql_copy -F '|' -c "SELECT
-  (SELECT count(*) FROM ledger_transactions),
-  (SELECT count(*) FROM ledger_entries),
-  (SELECT count(*) FROM (SELECT 1 FROM ledger_entries GROUP BY transaction_id, currency
-                         HAVING sum(amount) <> 0) unbalanced),
-  (SELECT count(*) FROM ledger_transactions t
-    WHERE (SELECT count(*) FROM ledger_entries e WHERE e.transaction_id = t.id) < 2)" > "$work/ledger"
-IFS='|' read -r bookings entries unbalanced short < "$work/ledger"
-if ((unbalanced == 0 && short == 0)); then
-  echo "  ledger:     $bookings bookings, $entries entries; every booking has two entries or more and adds up to zero per currency"
-else
-  failed=1
-  echo "  ledger:     WRONG: $unbalanced booking currencies do not add up to zero, $short bookings have fewer than two entries"
-fi
-
-# The copy must still refuse to change the ledger (append only, code AE001).
-# Nothing is changed either way: a refused statement changes nothing, and an
-# accepted one would raise the error that rolls this block back.
-if psql_copy > /dev/null 2> "$work/guard-error" << 'SQL'; then
-DO $$
-BEGIN
-  BEGIN
-    TRUNCATE ledger_entries;
-    RAISE EXCEPTION 'ledger_entries accepted TRUNCATE' USING ERRCODE = 'P0001';
-  EXCEPTION WHEN SQLSTATE 'AE001' THEN NULL;
-  END;
-  IF EXISTS (SELECT 1 FROM ledger_entries) THEN
-    BEGIN
-      UPDATE ledger_entries SET amount = amount WHERE id = (SELECT id FROM ledger_entries LIMIT 1);
-      RAISE EXCEPTION 'ledger_entries accepted UPDATE' USING ERRCODE = 'P0001';
-    EXCEPTION WHEN SQLSTATE 'AE001' THEN NULL;
-    END;
-  END IF;
-END
-$$;
-SQL
-  echo "  guards:     the copy refuses to change or empty the ledger (AE001)"
-else
-  failed=1
-  echo "  guards:     WRONG: $(grep -o 'ledger_entries accepted [A-Z]*' "$work/guard-error" || echo 'the check did not run')"
-fi
+check_ledger psql_copy || failed=1
+check_guards psql_copy "$work/guard-error" || failed=1
 
 if ((failed)); then
   echo "Restore drill FAILED. The copy and the dump are removed."

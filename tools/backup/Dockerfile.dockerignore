@@ -1,0 +1,6 @@
+# Build context of tools/backup/Dockerfile: the scripts and the migrations only.
+*
+!tools/db-checks.sh
+!tools/restore-drill.sh
+!tools/backup/*.sh
+!packages/db/prisma/migrations
