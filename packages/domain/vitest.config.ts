@@ -3,6 +3,11 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
+    // The property tests run 100 random cases each. In CI every package is
+    // tested at once on a shared runner, where they run 15 to 35 times
+    // slower than on a free machine: the two over the figures of the
+    // platform take about 200 ms here and passed 5 s there (run 49172421853).
+    testTimeout: 30_000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],

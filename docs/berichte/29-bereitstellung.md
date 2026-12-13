@@ -150,3 +150,11 @@ Weitere Prüfungen: `tsc` für api, worker, config und media ohne Fehler; ESLint
 - Die eigene Kopie im Browser einer Person lässt sich nicht leeren. Sie bleibt höchstens einen Tag (`max-age`).
 - Ohne Zone gibt es nichts zu leeren; es bleibt beim Tag aus `max-age` in Caches zwischen Server und Browser.
 - Gegen das echte Cloudflare getestet ist das noch nicht. Das geht erst mit einer Zone (F-23).
+
+### CI
+
+**CI für `556aebd`** (Lauf 49172421853, mit `dd1eecd`): **rot.**
+
+- «Lint, types, tests» schlug im Paket `domain` fehl, Ende-zu-Ende wurde darum übersprungen. 2 von 582 Tests liefen in die Zeitgrenze von 5 s: in `src/payments/control.test.ts` die Eigenschaftstests «equals a plain sum over the bookings of every currency» (5495 ms) und «converts the same francs whether summed per line or per day» (5243 ms). Beide stammen aus Abschnitt 27; Teil 2 hat das Paket `domain` nicht verändert.
+- Ursache: In der CI testet turbo alle Pakete gleichzeitig auf einem gemeinsamen Rechner. Die Tests von `domain` laufen dort 15- bis 35-mal langsamer als lokal (Vergleich derselben Tests lokal mit Abdeckung und in der CI). Die beiden Tests sind mit rund 200 ms lokal die teuersten des Pakets, weil jeder 100 zufällige Buchungsverläufe mit den echten Buchungsregeln aufbaut. Schon im grünen Lauf für `d0e8b3a` brauchten sie 2362 und 2264 ms, also knapp die Hälfte der Grenze.
+- Behoben: `packages/domain/vitest.config.ts` setzt die Zeitgrenze auf 30 s, wie es die übrigen Pakete schon tun (`access`, `db`, `payments`, `storage`, `worker`, `cron` 30 s; `api`, `email` 15 s). Die Zahl der Fälle und die Prüfungen bleiben gleich. Lokal 582 von 582 grün, Abdeckung über der Schwelle.
