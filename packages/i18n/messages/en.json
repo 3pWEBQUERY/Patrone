@@ -2447,6 +2447,7 @@
       "queueSub": "Until it is released, the page’s transfers stay with Aera.",
       "count": "{count, plural, one {# page} other {# pages}}",
       "empty": "Empty",
+      "emptyQueue": "No page is waiting for its review.",
       "columnPage": "Page",
       "columnFirst": "First payment",
       "columnPayments": "Payments",
@@ -2472,7 +2473,7 @@
       "latest": "The latest {count}",
       "postStatus": "{status, select, draft {Draft} scheduled {Scheduled} published {Published} other {{status}}}",
       "review": "Review content",
-      "reviewOf": "Review {title}",
+      "reviewOf": "Review content: {title}",
       "payments": "Payments",
       "paymentsCount": "{count, plural, one {# payment} other {# payments}}",
       "firstAt": "First payment",
@@ -2803,7 +2804,7 @@
         "payment": "Payment"
       },
       "showPayment": "View payment",
-      "showPaymentOf": "View payment of {page}",
+      "showPaymentOf": "View payment: {page}",
       "noNumber": "No receipt number",
       "noDue": "–",
       "emptyDisputes": "No disputes.",
@@ -2825,7 +2826,8 @@
         "provider": "Stripe Dashboard"
       },
       "heldReview": "Review open",
-      "heldHold": "Held since {date}",
+      "heldHold": "Held",
+      "heldSince": "Since {date}",
       "openReviewOf": "{page}: open the decision",
       "nothingHeld": "Nothing"
     },

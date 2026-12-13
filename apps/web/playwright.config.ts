@@ -46,6 +46,8 @@ const apiEnv = {
   // Every test buys from the same address; the limit itself is tested in the API.
   CHECKOUTS_PER_IP_PER_HOUR: '10000',
   RATE_LIMIT_PER_MINUTE: '100000',
+  // Whom creators ask about held payouts (F-75, point 7); a test address.
+  SUPPORT_EMAIL: 'hilfe@aera.test',
 };
 
 export default defineConfig({

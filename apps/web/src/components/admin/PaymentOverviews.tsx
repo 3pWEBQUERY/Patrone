@@ -177,7 +177,7 @@ function PaymentLink({
   return (
     <>
       <Link
-        className={studio.link}
+        className={`${studio.link} ${own.rowLink}`}
         href={paymentsPath('find', receiptNumber)}
         aria-label={t('showPaymentOf', { page: pageName ?? slug })}
       >
@@ -210,7 +210,8 @@ function useDisputeColumns(): readonly Column<DisputeItem>[] {
           <Badge tone={OUTCOME_TONES[row.outcome ?? 'open']}>
             {t(`outcome.${row.outcome ?? 'open'}`)}
           </Badge>
-          <small>{row.providerStatus}</small>
+          {/* Stripe's own word for it; on a phone the badge says enough. */}
+          <small className={studio.hideS}>{row.providerStatus}</small>
         </>
       ),
     },
@@ -361,7 +362,8 @@ function HeldView() {
               <Badge tone="draft">{t('heldReview')}</Badge>
             ) : (
               <>
-                <Badge tone="warn">{t('heldHold', { date: when(row.hold.createdAt) })}</Badge>
+                <Badge tone="warn">{t('heldHold')}</Badge>
+                <small>{t('heldSince', { date: when(row.hold.createdAt) })}</small>
                 <small className={own.clip}>{row.hold.reason}</small>
               </>
             ),

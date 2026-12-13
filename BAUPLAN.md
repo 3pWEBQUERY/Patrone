@@ -45,7 +45,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 24 | Postfach und bezahlte Nachrichten | **7** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 25 | Stream-Alerts | – | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Namen im Alert warten auf F-46 |
 | 26 | Patreon-Import und «Creator wirbt Creator» | **11** | blockiert (F-25) |
-| 27 | Admin: Zahlungen, Auszahlungssperren, Kennzahlen | – | in Arbeit (Plan 13.12.2026) |
+| 27 | Admin: Zahlungen, Auszahlungssperren, Kennzahlen | – | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Frühwarnungen nicht im Browser geprüft |
 | 28 | Abnahme Stufe 1: Zeitmessung, Mandanten- und Barrierefreiheitsprüfung, Qualität | **1, 15, 16** | offen |
 | | **HALT C** | | |
 | 29 | Bereitstellung auf Railway (nur nach Zustimmung) | – | offen (Vorschau steht) |
@@ -1931,7 +1931,8 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Protokoll; Matrix.
     - E2E gegen den Stripe-Ersatz: Sichtung bis Überweisung, Anhalten mit E-Mail, Übersicht mit Rückbuchung, Erstattung und Frühwarnung, Kennzahlen.
     - Fotos 390 und 1440 px, axe, Bericht.
-- **Stand:** in Arbeit. Teil 1 fertig (13.12.2026):
+- **Stand:** fertig (13.12.2026). Alle vier Teile gebaut und lokal geprüft, gegen den Stripe-Ersatz; Bericht `docs/berichte/27-auszahlungskontrolle.md`. Nicht gelaufen: die Prüfung im Stripe-Testmodus (F-26) und Frühwarnungen im Browser (der Stripe-Ersatz der Browser-Tests erzeugt keine). Offen: F-75, F-53 Punkt 3.
+- **Teil 1 fertig (13.12.2026):**
   - `domain/payments/control.ts`: Wartegründe (`transferWaitsOf`, `transfersMayGo`), Zeiträume (`metricsWindows`), Kennzahlen (`platformMetricsOf`, `platformMetricsIn`); 17 Tests, darunter zwei Eigenschaftstests gegen eine einfache Summe der Buchungsregeln.
   - Migration `20261213140000_auszahlungskontrolle` mit Fehlercode AE029: Sichtung nur durch Personal und unveränderlich; Anhalten und Freigeben nur durch Admins, einmal, mit Begründung, nie gelöscht; Frühwarnungen nennen eine Zahlung der Seite, nur «noch abwendbar» ändert sich. Seiten mit gesendeter Überweisung gelten als gesichtet.
   - db-Modul `payoutControl` (Warteschlange, Freigeben, Anhalten, Freigeben der Auszahlung, Wartegründe, zurückgehaltene Beträge, Empfänger der E-Mail) und `recordFraudWarning`; Entscheide in derselben Transaktion wie der Protokolleintrag. Anhalten schliesst eine offene Sichtung ab.
@@ -1969,6 +1970,12 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Tests: web 374 von 374 (darunter neue Tests für Pfade, Reiter, Belegnummer, Entscheide je Rolle, Übersichten und den Grund des Wartens); API `admin-payouts` und Architekturtest 15 von 15 (neu: Stand nur für Admins, gleich wie nach dem Entscheid, ohne Protokolleintrag, 404 für unbekannte Seiten); Mandantenmatrix 323 bestanden, 2 rot wie erwartet (Medien-Dateien ohne S3); i18n 11 von 11. Typen und Lint sauber (web und API).
   - Noch offen für Teil 4: Ende-zu-Ende-Tests, Fotos bei 390 und 1440 px mit axe (auch die Navigation mit jetzt 7 Bereichen am Handy), Bericht.
 - **CI für Teil 3:** rot (Lauf 49107915953, Commit `d05a4a2`, darin `428f419`). «Lint, types, tests» schlug in `packages/db` fehl: Zwei Tests in `deletion.test.ts` (Abschnitt 18) legten Sitzungen auf einer festen Testzeit (12.12.2026) an; den Start setzte die Datenbank auf die echte Uhr, und seit dem 13.12.2026 um 12:00 UTC lag der Ablauf davor (`sessions_expiry_after_start`). Danach brach der Lauf die API-Tests ab, und die Ende-zu-Ende-Tests wurden übersprungen. Behoben in `f91297e`, zusammen mit `sign-in-records.test.ts`, das ab dem 23.12.2026 rot geworden wäre; am Produkt ändert sich nichts. Lokal danach db 564 von 564 bestanden, API rot nur wie erwartet (2 Medien-Dateien in der Mandantenmatrix ohne S3).
+- **Teil 4 fertig (13.12.2026), Prüfung:**
+  - Browser-Tests `e2e/auszahlungskontrolle.spec.ts` gegen den Stripe-Ersatz, bei 390 und 1440 px: Sichtung durch die Moderation bis zur Freigabe (A-1, mit dem gesperrten Teil des Beitrags durch die eine Zugriffsprüfung, ohne «Auszahlung anhalten» für die Moderation, Hinweis im Studio vorher und nachher); Anhalten und Freigeben durch einen Admin mit E-Mail (über Mailpit), Hinweis mit Begründung und Support-Adresse in Studio › Einnahmen und Reiter «Angehalten» (A-4); Rückbuchung, Teilerstattung und Betrugsverdacht über alle Seiten, Link zur Zahlung über die Belegnummer, Kennzahlen mit Wechsel des Zeitraums (A-6, A-8). axe an jeder dieser Stellen ohne blockierende Befunde. Chromium 6 von 6.
+  - Nicht im Browser: die Überweisung nach dem Freigeben (Worker- und Datenbanktests aus Teil 1 und 2a) und Frühwarnungen (Tests von Anbieter, Worker und API).
+  - Fotos `e2e/report/auszahlungskontrolle.spec.ts`: 12 Ansichten bei 390 und 1440 px in `docs/berichte/bilder/27-auszahlungskontrolle/`; Listen als Fensterausschnitt, weil die lokale Datenbank aus den Testläufen sehr viele Zeilen hat. Der negative Plattformerlös im Foto (CHF −183.56) stimmt auf den Rappen mit dem Kontobuch überein (Kosten der Rückbuchungen aus den Testläufen, F-67).
+  - Korrekturen aus den Fotos und axe: Navigation am Handy mit 7 Bereichen (Abstand und Schrift kleiner); Link «Zahlung ansehen» bricht nur zwischen Wörtern; Stripes Stand der Rückbuchung unter 900 px ausgeblendet; im Reiter «Angehalten» Plakette «Angehalten» und eine eigene Zeile «Seit {Datum}»; Namen von «Inhalt prüfen: {Titel}» und «Zahlung ansehen: {Seite}» beginnen mit der sichtbaren Beschriftung (WCAG 2.5.3); leere Warteschlange mit eigenem Satz statt «Leer».
+  - Tests: Nachbarn `moderation`, `auszahlung`, `erstattungen` bei 1440 px 10 von 10, `moderation` und `erstattungen` bei 390 px 7 von 7; Fotos 2 von 2; web 374 von 374; i18n 11 von 11; db 564 von 564; API 956 bestanden, 2 rot wie erwartet (Medien-Dateien ohne S3), `library` und `media` brechen ohne S3 ab; Architekturtest 7 von 7. Typen und Lint sauber.
 
 ### 28. Abnahme Stufe 1
 - **Umfang:**

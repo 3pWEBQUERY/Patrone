@@ -65,7 +65,7 @@ export function PayoutReviewsCard() {
       {list.rows === null ? (
         <Loading failed={list.failed} onRetry={list.retry} />
       ) : list.rows.length === 0 ? (
-        <None title={t('empty')} />
+        <None title={t('emptyQueue')} />
       ) : (
         <>
           <TableFrame label={t('queueTitle')}>

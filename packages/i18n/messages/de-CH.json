@@ -2447,6 +2447,7 @@
       "queueSub": "Bis zur Freigabe bleiben die Überweisungen der Seite bei Aera.",
       "count": "{count, plural, one {# Seite} other {# Seiten}}",
       "empty": "Leer",
+      "emptyQueue": "Keine Seite wartet auf die Sichtung.",
       "columnPage": "Seite",
       "columnFirst": "Erste Zahlung",
       "columnPayments": "Zahlungen",
@@ -2472,7 +2473,7 @@
       "latest": "Die neuesten {count}",
       "postStatus": "{status, select, draft {Entwurf} scheduled {Geplant} published {Veröffentlicht} other {{status}}}",
       "review": "Inhalt prüfen",
-      "reviewOf": "{title} prüfen",
+      "reviewOf": "Inhalt prüfen: {title}",
       "payments": "Zahlungen",
       "paymentsCount": "{count, plural, one {# Zahlung} other {# Zahlungen}}",
       "firstAt": "Erste Zahlung",
@@ -2803,7 +2804,7 @@
         "payment": "Zahlung"
       },
       "showPayment": "Zahlung ansehen",
-      "showPaymentOf": "Zahlung von {page} ansehen",
+      "showPaymentOf": "Zahlung ansehen: {page}",
       "noNumber": "Ohne Belegnummer",
       "noDue": "–",
       "emptyDisputes": "Keine Rückbuchungen.",
@@ -2825,7 +2826,8 @@
         "provider": "Stripe-Dashboard"
       },
       "heldReview": "Sichtung offen",
-      "heldHold": "Angehalten seit {date}",
+      "heldHold": "Angehalten",
+      "heldSince": "Seit {date}",
       "openReviewOf": "{page}: Entscheid öffnen",
       "nothingHeld": "Nichts"
     },

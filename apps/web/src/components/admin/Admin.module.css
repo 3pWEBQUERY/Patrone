@@ -267,16 +267,28 @@
   margin-bottom: 14px;
 }
 @media (max-width: 900px) {
-  /* The admin has six areas: the dock gives each a column, and a long word breaks. */
+  /*
+   * The admin has seven areas: the dock gives each a column, and a long word
+   * breaks where German hyphenates it. At a seventh of a phone the column
+   * keeps no inner padding, so «Warte-schlange» still breaks between its parts.
+   */
   .dock {
     grid-template-columns: repeat(var(--areas, 5), minmax(0, 1fr));
+    gap: 1px;
+    padding-inline: 4px;
   }
   .dock a {
+    padding-inline: 0;
+    font-size: 11px;
     text-align: center;
     line-height: 1.15;
     hyphens: auto;
     overflow-wrap: anywhere;
   }
+}
+/* A row's link to its payment breaks between its words only. */
+a.rowLink {
+  overflow-wrap: normal;
 }
 
 /* ── Views of «Zahlungen» (built like the tabs of the account area) ── */
