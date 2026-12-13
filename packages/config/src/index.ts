@@ -238,25 +238,11 @@ export const apiSchema = platformSchema.extend({
   ...membershipSchema.shape,
 });
 
-export const cronSchema = platformSchema.extend({
-  LOG_LEVEL: apiSchema.shape.LOG_LEVEL,
-  DATABASE_URL: apiSchema.shape.DATABASE_URL,
-  // Days expired sign-in links and ended sessions are kept (F-35).
-  SIGN_IN_RECORD_RETENTION_DAYS: positiveInt,
-  ...storageSchema.shape,
-  // Hours an upload that never finished, or was refused, is kept for its status.
-  MEDIA_UNFINISHED_RETENTION_HOURS: positiveInt,
-  // The daily reference rates of the ECB, for the conversion suggestion (F-10).
-  EXCHANGE_RATES_URL: z.url(),
-});
-
-export const workerSchema = platformSchema.extend({
-  LOG_LEVEL: apiSchema.shape.LOG_LEVEL,
-  REDIS_URL: apiSchema.shape.REDIS_URL,
-  // Uploads: the worker records what it found in the file's row.
-  DATABASE_URL: apiSchema.shape.DATABASE_URL,
-  // Outgoing e-mail (F-18): over SMTP (locally Mailpit) or the HTTP API of
-  // Resend. The SMTP settings are needed for SMTP only, the key for Resend only.
+/**
+ * Outgoing e-mail (F-18): over SMTP (locally Mailpit) or the HTTP API of
+ * Resend. The SMTP settings are needed for SMTP only, the key for Resend only.
+ */
+const mailSchema = z.object({
   MAIL_TRANSPORT: z.enum(['smtp', 'resend']).default('smtp'),
   SMTP_HOST: optionalText,
   SMTP_PORT: z.preprocess(
@@ -269,6 +255,85 @@ export const workerSchema = platformSchema.extend({
   RESEND_API_KEY: optionalText,
   RESEND_API_URL: z.url().default('https://api.resend.com'),
   MAIL_FROM: z.string().min(3),
+});
+
+/** «2» or «1.5»: a multiple, in hundredths (200, 150). */
+const factorHundredths = z
+  .string()
+  .regex(/^\d{1,3}(\.\d{1,2})?$/, 'a number such as 2 or 1.5')
+  .transform((value) => {
+    const [whole = '0', fraction = ''] = value.split('.');
+    return Number(whole) * 100 + Number(fraction.padEnd(2, '0'));
+  })
+  .pipe(z.number().int().min(100, 'at least 1'));
+
+/** Addresses separated by commas; empty means none. */
+const emailList = z
+  .preprocess((value) => (value === undefined ? '' : value), z.string())
+  .transform((value) =>
+    value
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => part !== ''),
+  )
+  .pipe(z.array(z.email()).max(20));
+
+/** An IANA time zone the runtime knows, e.g. Europe/Zurich. */
+const timeZone = z
+  .string()
+  .min(1)
+  .max(64)
+  .refine((value) => {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: value });
+      return true;
+    } catch {
+      return false;
+    }
+  }, 'an IANA time zone such as Europe/Zurich');
+
+/**
+ * Alarms (section 28; PRD section 12; F-21). The defaults are the starting
+ * values F-21 proposes; without addresses the alarms go to the log only.
+ */
+const alertSchema = z.object({
+  ALERT_EMAILS: emailList,
+  ALERT_LOCALE: z.enum(['de-CH', 'en']).default('de-CH'),
+  ALERT_TIME_ZONE: timeZone.default('Europe/Zurich'),
+  ALERT_WEBHOOK_BACKLOG_MINUTES: positiveInt.max(1440).default(15),
+  ALERT_PAYMENT_WINDOW_MINUTES: positiveInt.max(1440).default(60),
+  ALERT_PAYMENT_MIN_ATTEMPTS: positiveInt.default(20),
+  ALERT_PAYMENT_FAILURE_FLOOR_BPS: positiveInt.max(10_000).default(1000),
+  ALERT_PAYMENT_FAILURE_FACTOR: z.preprocess(
+    (value) => (value === '' || value === undefined ? '2' : value),
+    factorHundredths,
+  ),
+  ALERT_PAYMENT_BASELINE_DAYS: positiveInt.max(90).default(7),
+});
+
+export const cronSchema = platformSchema.extend({
+  LOG_LEVEL: apiSchema.shape.LOG_LEVEL,
+  DATABASE_URL: apiSchema.shape.DATABASE_URL,
+  // Days expired sign-in links and ended sessions are kept (F-35).
+  SIGN_IN_RECORD_RETENTION_DAYS: positiveInt,
+  ...storageSchema.shape,
+  // Hours an upload that never finished, or was refused, is kept for its status.
+  MEDIA_UNFINISHED_RETENTION_HOURS: positiveInt,
+  // The daily reference rates of the ECB, for the conversion suggestion (F-10).
+  EXCHANGE_RATES_URL: z.url(),
+  // The alarms send their e-mails themselves, without the queue: a backlog can
+  // come from a stopped worker or Redis. Needed only with ALERT_EMAILS.
+  ...mailSchema.shape,
+  MAIL_FROM: optionalText,
+  ...alertSchema.shape,
+});
+
+export const workerSchema = platformSchema.extend({
+  LOG_LEVEL: apiSchema.shape.LOG_LEVEL,
+  REDIS_URL: apiSchema.shape.REDIS_URL,
+  // Uploads: the worker records what it found in the file's row.
+  DATABASE_URL: apiSchema.shape.DATABASE_URL,
+  ...mailSchema.shape,
   EMAIL_LINK_SECRET: apiSchema.shape.EMAIL_LINK_SECRET,
   WORKER_CONCURRENCY: positiveInt.max(100).default(5),
   ...storageSchema.shape,
@@ -475,6 +540,24 @@ export interface ModerationConfig {
   spotCheckDueHours: number;
 }
 
+/** Alarms (section 28; F-21): who gets them and when they open. */
+export interface AlertConfig {
+  /** Empty: the alarms go to the log only. */
+  emails: readonly string[];
+  /** The language of the alarm e-mails. */
+  locale: 'de-CH' | 'en';
+  /** The time zone of the times in the alarm e-mails. */
+  timeZone: string;
+  webhookBacklogMinutes: number;
+  paymentWindowMinutes: number;
+  paymentMinAttempts: number;
+  /** 1000 = 10 %. */
+  paymentFailureFloorBps: number;
+  /** 200 = twice the rate before. */
+  paymentFailureFactorHundredths: number;
+  paymentBaselineDays: number;
+}
+
 export interface CronConfig extends PlatformConfig {
   logLevel: CronEnv['LOG_LEVEL'];
   databaseUrl: string;
@@ -483,6 +566,9 @@ export interface CronConfig extends PlatformConfig {
   mediaUnfinishedRetentionHours: number;
   /** Where the daily reference rates come from (F-10). */
   exchangeRatesUrl: string;
+  alerts: AlertConfig;
+  /** How the alarm e-mails go out; null without ALERT_EMAILS. */
+  mail: MailConfig | null;
 }
 
 export interface SmtpConfig {
@@ -891,9 +977,19 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
 /** Reads the settings of the cron service (scheduled jobs). */
 export function loadCronConfig(env: Env = process.env): CronConfig {
   const parsed = parse(cronSchema, env);
+  const issues: string[] = [];
   if (parsed.NODE_ENV === 'production' && !parsed.EXCHANGE_RATES_URL.startsWith('https:')) {
-    throw new ConfigError(['EXCHANGE_RATES_URL: must use https in production']);
+    issues.push('EXCHANGE_RATES_URL: must use https in production');
   }
+  let mail: MailConfig | null = null;
+  if (parsed.ALERT_EMAILS.length > 0) {
+    if (parsed.MAIL_FROM === undefined) {
+      issues.push('MAIL_FROM: required for ALERT_EMAILS');
+    } else {
+      mail = mailConfig({ ...parsed, MAIL_FROM: parsed.MAIL_FROM }, issues);
+    }
+  }
+  if (issues.length > 0) throw new ConfigError(issues);
   return {
     ...toPlatformConfig(parsed),
     logLevel: parsed.LOG_LEVEL,
@@ -902,6 +998,18 @@ export function loadCronConfig(env: Env = process.env): CronConfig {
     storage: storageConfig(parsed),
     mediaUnfinishedRetentionHours: parsed.MEDIA_UNFINISHED_RETENTION_HOURS,
     exchangeRatesUrl: parsed.EXCHANGE_RATES_URL,
+    alerts: {
+      emails: parsed.ALERT_EMAILS,
+      locale: parsed.ALERT_LOCALE,
+      timeZone: parsed.ALERT_TIME_ZONE,
+      webhookBacklogMinutes: parsed.ALERT_WEBHOOK_BACKLOG_MINUTES,
+      paymentWindowMinutes: parsed.ALERT_PAYMENT_WINDOW_MINUTES,
+      paymentMinAttempts: parsed.ALERT_PAYMENT_MIN_ATTEMPTS,
+      paymentFailureFloorBps: parsed.ALERT_PAYMENT_FAILURE_FLOOR_BPS,
+      paymentFailureFactorHundredths: parsed.ALERT_PAYMENT_FAILURE_FACTOR,
+      paymentBaselineDays: parsed.ALERT_PAYMENT_BASELINE_DAYS,
+    },
+    mail,
   };
 }
 
@@ -933,7 +1041,10 @@ export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
  * and password or none; Resend needs its key. In production every way out
  * is encrypted. The key is never echoed in an error.
  */
-function mailConfig(env: WorkerEnv, issues: string[]): MailConfig | null {
+function mailConfig(
+  env: z.output<typeof mailSchema> & { NODE_ENV: PlatformEnv['NODE_ENV'] },
+  issues: string[],
+): MailConfig | null {
   const production = env.NODE_ENV === 'production';
   if (env.MAIL_TRANSPORT === 'resend') {
     const before = issues.length;

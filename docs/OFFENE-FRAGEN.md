@@ -30,7 +30,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-18 | E-Mail-Dienst | echter Versand ab der eigenen Domain (F-23) | vor 29 | teilweise |
 | F-19 | Bot-Schutz | Teil von 3 und 19 | vor 3 | offen |
 | F-20 | Dienst für die automatische Inhaltsprüfung | A-2 in 14 | vor 14 | offen |
-| F-21 | Fehlererfassung und Alarmempfänger | Fehlererfassung in 28 (Alarme: Vorschlag wird gebaut, einstellbar) | vor 28 | offen |
+| F-21 | Fehlererfassung und Alarmempfänger | Fehlererfassung in 28 (Alarme nach dem Vorschlag gebaut, einstellbar) | vor 28 | offen |
 | F-22 | Video-Dienst | Abschnitt 16 | sobald möglich | offen |
 | F-23 | Domain und Cloudflare | Abschnitt 17 | sobald möglich | offen |
 | F-24 | Apple- und Google-Anmeldung | echter Test in 3 | vor 28 | offen |
@@ -909,6 +909,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Ein Alarm schliesst, sobald die Bedingung bei einer Prüfung nicht mehr gilt. Geprüft wird alle 5 Minuten.
   - **Empfänger:** `ALERT_EMAILS` mit einer oder mehreren Adressen. Ohne Adresse stehen die Alarme nur im Log. Push braucht einen Dienst und ist nicht gebaut.
 - **In Abschnitt 28:** Die Alarme mit E-Mail werden nach diesem Vorschlag gebaut. Sentry (Fehlererfassung) wird nicht gebaut: Es braucht ein Konto und deinen Entscheid.
+- **Gebaut (13.12.2026, Abschnitt 28 Teil 1):** Die Alarme mit E-Mail nach diesem Vorschlag, mit allen Variablen oben. Dazu gekommen sind zwei Einstellungen für die E-Mails: `ALERT_LOCALE=de-CH` (Sprache) und `ALERT_TIME_ZONE=Europe/Zurich` (Zeitzone der Zeiten). Mit Adressen in `ALERT_EMAILS` braucht der Cron-Dienst `MAIL_FROM` und einen E-Mail-Weg. Auf Railway ist nichts davon gesetzt; ohne Adresse stehen die Alarme nur im Log. Sentry und Push sind nicht gebaut.
 - **Blockiert:** die Fehlererfassung in Abschnitt 28
 - **Antwort:** offen
 

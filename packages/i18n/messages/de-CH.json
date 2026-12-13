@@ -1797,6 +1797,30 @@
       "button": "Antwort lesen",
       "footer": "Du bekommst diese E-Mail, weil du {page} auf Aera geschrieben hast.",
       "unsubscribe": "Keine E-Mails mehr zu Antworten von {page}"
+    },
+    "platformAlert": {
+      "subject": {
+        "opened": {
+          "webhook_backlog": "Alarm: Stripe-Ereignisse warten seit {oldest, plural, one {# Minute} other {# Minuten}}",
+          "payment_failures": "Alarm: {rate} der Zahlungen sind fehlgeschlagen"
+        },
+        "resolved": {
+          "webhook_backlog": "Behoben: Der Alarm wegen wartender Stripe-Ereignisse ist geschlossen",
+          "payment_failures": "Behoben: Der Alarm wegen fehlgeschlagener Zahlungen ist geschlossen"
+        }
+      },
+      "opened": "Der Alarm ist seit {at} offen.",
+      "resolved": "Der Alarm war vom {openedAt} bis zum {resolvedAt} offen. Er ist geschlossen, weil seine Bedingung bei der letzten Prüfung nicht mehr galt.",
+      "webhookBacklog": "{waiting, plural, =0 {Kein Ereignis von Stripe wartet auf die Verarbeitung.} one {# Ereignis von Stripe wartet auf die Verarbeitung, seit {oldest, plural, one {# Minute} other {# Minuten}}.} other {# Ereignisse von Stripe warten auf die Verarbeitung, das älteste seit {oldest, plural, one {# Minute} other {# Minuten}}.}} Der Alarm gilt, sobald eines länger als {threshold, plural, one {# Minute} other {# Minuten}} wartet.",
+      "windowPeriod": "{minutes, plural, one {In der letzten Minute} other {In den letzten # Minuten}}",
+      "baselinePeriod": "{days, plural, one {Am Tag davor} other {In den # Tagen davor}}",
+      "paymentFailures": "{attempts, plural, =0 {{period} gab es keine Zahlungen.} other {{period} {failures, plural, one {ist # von {attempts} Zahlungen} other {sind # von {attempts} Zahlungen}} fehlgeschlagen ({rate}).}}",
+      "paymentBaseline": "{attempts, plural, =0 {{period} gab es keine Zahlungen.} other {{period} waren es {failures} von {attempts} ({rate}).}}",
+      "check": {
+        "webhook_backlog": "Prüfe, ob der Worker läuft, und sieh in seinen Logs nach, warum Ereignisse liegen bleiben.",
+        "payment_failures": "Prüfe im Stripe-Dashboard, aus welchem Grund die Zahlungen fehlschlagen."
+      },
+      "footer": "Diese E-Mail kommt von Aera, weil deine Adresse für die Alarme der Plattform eingetragen ist (ALERT_EMAILS)."
     }
   },
   "auth": {

@@ -1,6 +1,7 @@
 import { pino, type DestinationStream } from 'pino';
 import { ConfigError, loadCronConfig, type CronConfig } from '@aera/config';
 import { createDatabase, type Database } from '@aera/db';
+import { createMailer, createResendMailer, type Mailer } from '@aera/email';
 import { createStorage, type Storage } from '@aera/storage';
 import { JOBS, type Job } from './jobs.js';
 
@@ -17,6 +18,8 @@ export interface CliDeps {
   readonly jobs?: Readonly<Record<string, Job>>;
   readonly openDatabase?: (config: CronConfig) => Database;
   readonly openStorage?: (config: CronConfig) => Storage;
+  /** How the alarm e-mails go out (config.mail is set); tests catch them. */
+  readonly openMailer?: (mail: NonNullable<CronConfig['mail']>) => Mailer;
   readonly now?: () => Date;
   readonly fetch?: typeof fetch;
 }
@@ -27,6 +30,10 @@ export function usage(jobs: Readonly<Record<string, Job>> = JOBS): string {
     ([name, job]) => `  ${name.padEnd(width)}  ${job.description}`,
   );
   return ['Usage: aera-cron <job>', '', 'Jobs:', ...lines, ''].join('\n');
+}
+
+function openMailer(mail: NonNullable<CronConfig['mail']>): Mailer {
+  return mail.transport === 'resend' ? createResendMailer(mail.resend) : createMailer(mail.smtp);
 }
 
 /** Runs one job and returns the exit code; never calls process.exit. */
@@ -62,17 +69,27 @@ export async function runCli(argv: readonly string[], deps: CliDeps): Promise<nu
     config,
   );
   const storage = (deps.openStorage ?? ((c) => createStorage(c.storage)))(config);
+  const mailer = config.mail === null ? null : (deps.openMailer ?? openMailer)(config.mail);
   const now = (deps.now ?? (() => new Date()))();
   const started = performance.now();
   logger.info({ at: now.toISOString() }, 'job started');
   try {
-    const result = await job.run({ config, db, storage, now, fetch: deps.fetch ?? fetch });
+    const result = await job.run({
+      config,
+      db,
+      storage,
+      now,
+      fetch: deps.fetch ?? fetch,
+      mailer,
+      logger,
+    });
     logger.info({ result, durationMs: Math.round(performance.now() - started) }, 'job finished');
     return EXIT.ok;
   } catch (error) {
     logger.error({ err: error, durationMs: Math.round(performance.now() - started) }, 'job failed');
     return EXIT.failed;
   } finally {
+    mailer?.close();
     storage.close();
     await db.close();
   }

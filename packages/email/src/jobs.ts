@@ -366,6 +366,56 @@ export const inboxAnswerMail = z.object({
   unsubscribeUrl: link,
 });
 
+/**
+ * An alarm of the platform opened or closed (section 28; PRD section 12;
+ * F-21), to one address of ALERT_EMAILS. The cron job `alerts` renders and
+ * sends it itself, not through this queue: an alarm about a stuck worker
+ * must not wait behind that worker.
+ */
+const count = z.number().int().min(0);
+const basisPoints = z.number().int().min(0).max(10_000);
+
+export const platformAlertReading = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('webhook_backlog'),
+    waiting: count,
+    /** Null when none waits. */
+    oldestMinutes: count.nullable(),
+    thresholdMinutes: z.number().int().min(1),
+  }),
+  z.object({
+    kind: z.literal('payment_failures'),
+    windowMinutes: z.number().int().min(1),
+    attempts: count,
+    failures: count,
+    /** Null without attempts. */
+    rateBps: basisPoints.nullable(),
+    baselineDays: z.number().int().min(1),
+    baselineAttempts: count,
+    baselineFailures: count,
+    baselineRateBps: basisPoints.nullable(),
+  }),
+]);
+
+export const platformAlertMail = z
+  .object({
+    kind: z.literal('platform_alert'),
+    to: address,
+    locale: z.enum(locales),
+    action: z.enum(['opened', 'resolved']),
+    openedAt: z.iso.datetime(),
+    /** When it was resolved; null while it is open. */
+    resolvedAt: z.iso.datetime().nullable(),
+    /** The time zone of the times in the e-mail (ALERT_TIME_ZONE). */
+    timeZone: z.string().min(1).max(64),
+    /** The reading that opened the alarm, or the one that resolved it. */
+    reading: platformAlertReading,
+  })
+  .refine((job) => (job.action === 'resolved') === (job.resolvedAt !== null), {
+    message: 'a resolution has its time, an opening none',
+    path: ['resolvedAt'],
+  });
+
 export const emailJob = z.discriminatedUnion('kind', [
   signInLinkMail,
   guardianConsentMail,
@@ -383,6 +433,7 @@ export const emailJob = z.discriminatedUnion('kind', [
   inboxPaidMail,
   inboxFreeMail,
   inboxAnswerMail,
+  platformAlertMail,
 ]);
 
 export type EmailJob = z.infer<typeof emailJob>;
@@ -402,6 +453,8 @@ export type StatementReadyMail = z.infer<typeof statementReadyMail>;
 export type InboxPaidMail = z.infer<typeof inboxPaidMail>;
 export type InboxFreeMail = z.infer<typeof inboxFreeMail>;
 export type InboxAnswerMail = z.infer<typeof inboxAnswerMail>;
+export type PlatformAlertMail = z.infer<typeof platformAlertMail>;
+export type PlatformAlertReading = z.infer<typeof platformAlertReading>;
 
 /**
  * The e-mails of a post go out from this queue: the worker finds the fans,

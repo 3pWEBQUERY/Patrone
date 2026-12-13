@@ -803,6 +803,88 @@ function inboxAnswer(job: Extract<EmailJob, { kind: 'inbox_answer' }>, t: Catalo
   });
 }
 
+/**
+ * An alarm of the platform to the people who run it (section 28, F-21): what
+ * was measured, since when, and where to look first. Times carry their zone,
+ * as the readers may sit elsewhere.
+ */
+function platformAlert(
+  job: Extract<EmailJob, { kind: 'platform_alert' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.platformAlert;
+  const { locale, reading } = job;
+  const percent = (bps: number | null) =>
+    bps === null
+      ? ''
+      : new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 }).format(
+          bps / 10_000,
+        );
+  const moment = (at: string) =>
+    new Intl.DateTimeFormat(locale, {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: job.timeZone,
+      timeZoneName: 'short',
+    }).format(new Date(at));
+
+  let when: string;
+  if (job.action === 'opened') {
+    when = format(locale, texts.opened, { at: moment(job.openedAt) });
+  } else {
+    if (job.resolvedAt === null) throw new Error('a resolved alarm needs its time');
+    when = format(locale, texts.resolved, {
+      openedAt: moment(job.openedAt),
+      resolvedAt: moment(job.resolvedAt),
+    });
+  }
+  let facts: string[];
+  let subjectValues: Record<string, string | number>;
+  if (reading.kind === 'webhook_backlog') {
+    const oldest = reading.oldestMinutes ?? 0;
+    facts = [
+      format(locale, texts.webhookBacklog, {
+        waiting: reading.waiting,
+        oldest,
+        threshold: reading.thresholdMinutes,
+      }),
+    ];
+    subjectValues = { oldest };
+  } else {
+    facts = [
+      format(locale, texts.paymentFailures, {
+        period: format(locale, texts.windowPeriod, { minutes: reading.windowMinutes }),
+        attempts: reading.attempts,
+        failures: reading.failures,
+        rate: percent(reading.rateBps),
+      }),
+      format(locale, texts.paymentBaseline, {
+        period: format(locale, texts.baselinePeriod, { days: reading.baselineDays }),
+        attempts: reading.baselineAttempts,
+        failures: reading.baselineFailures,
+        rate: percent(reading.baselineRateBps),
+      }),
+    ];
+    subjectValues = { rate: percent(reading.rateBps) };
+  }
+  const lines = [when, ...facts, ...(job.action === 'opened' ? [texts.check[reading.kind]] : [])];
+  const html = layout(
+    locale,
+    facts[0] ?? when,
+    lines.map((line) => `<p style="margin:0 0 16px">${escapeHtml(line)}</p>`).join('\n'),
+    texts.footer,
+  );
+  const text = [...lines.flatMap((line) => [line, '']), '—', texts.footer].join('\n');
+  return {
+    subject: format(locale, texts.subject[job.action][reading.kind], subjectValues),
+    text,
+    html,
+  };
+}
+
 /** Subject, plain text and HTML of an e-mail, in the language of the job. */
 export function renderEmail(job: EmailJob): RenderedEmail {
   const t = messages[job.locale].email;
@@ -839,5 +921,7 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return inboxFree(job, t);
     case 'inbox_answer':
       return inboxAnswer(job, t);
+    case 'platform_alert':
+      return platformAlert(job, t);
   }
 }

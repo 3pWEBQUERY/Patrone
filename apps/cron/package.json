@@ -16,6 +16,7 @@
     "@aera/config": "workspace:*",
     "@aera/db": "workspace:*",
     "@aera/domain": "workspace:*",
+    "@aera/email": "workspace:*",
     "@aera/media": "workspace:*",
     "@aera/storage": "workspace:*",
     "@aws-sdk/client-s3": "^3.1189.0",

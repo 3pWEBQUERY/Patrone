@@ -26,6 +26,7 @@ import { createClosures, type Closures } from './closures.js';
 import { createInbox, type Inbox } from './inbox.js';
 import { createStreamAlerts, type StreamAlerts } from './stream.js';
 import { createPayoutControl, type PayoutControl } from './payout-control.js';
+import { createMonitoring, type Monitoring } from './monitoring.js';
 
 /**
  * Why platform code needs to read or write across creators. Every use is
@@ -110,6 +111,8 @@ export interface Database {
   readonly streamAlerts: StreamAlerts;
   /** The review before the first payout, holds and why transfers wait (section 27, F-75). */
   readonly payoutControl: PayoutControl;
+  /** What the alarms measure across creators (numbers only) and the alarms themselves (section 28, F-21). */
+  readonly monitoring: Monitoring;
   /**
    * Writes one entry to the audit log, such as an export of members by the
    * creator's team (ST-6); before the work, so that failed attempts count.
@@ -165,6 +168,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     inbox: createInbox(client),
     streamAlerts: createStreamAlerts(client),
     payoutControl: createPayoutControl(client),
+    monitoring: createMonitoring(client),
     audit: (entry) => writeAudit(client, entry),
 
     async withPlatformAccess(access, work) {

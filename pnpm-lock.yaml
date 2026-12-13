@@ -171,6 +171,9 @@ importers:
       '@aera/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@aera/email':
+        specifier: workspace:*
+        version: link:../../packages/email
       '@aera/media':
         specifier: workspace:*
         version: link:../../packages/media

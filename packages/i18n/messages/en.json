@@ -1797,6 +1797,30 @@
       "button": "Read answer",
       "footer": "You get this email because you wrote to {page} on Aera.",
       "unsubscribe": "No more emails about answers from {page}"
+    },
+    "platformAlert": {
+      "subject": {
+        "opened": {
+          "webhook_backlog": "Alarm: Stripe events have been waiting for {oldest, plural, one {# minute} other {# minutes}}",
+          "payment_failures": "Alarm: {rate} of payments failed"
+        },
+        "resolved": {
+          "webhook_backlog": "Resolved: the alarm about waiting Stripe events is closed",
+          "payment_failures": "Resolved: the alarm about failed payments is closed"
+        }
+      },
+      "opened": "The alarm has been open since {at}.",
+      "resolved": "The alarm was open from {openedAt} to {resolvedAt}. It is closed because its condition no longer held at the last check.",
+      "webhookBacklog": "{waiting, plural, =0 {No Stripe event is waiting to be processed.} one {# Stripe event is waiting to be processed, for {oldest, plural, one {# minute} other {# minutes}}.} other {# Stripe events are waiting to be processed, the oldest for {oldest, plural, one {# minute} other {# minutes}}.}} The alarm holds once one waits longer than {threshold, plural, one {# minute} other {# minutes}}.",
+      "windowPeriod": "{minutes, plural, one {In the last minute} other {In the last # minutes}}",
+      "baselinePeriod": "{days, plural, one {In the day before} other {In the # days before}}",
+      "paymentFailures": "{attempts, plural, =0 {{period}, there were no payments.} other {{period}, {failures} of {attempts} payments failed ({rate}).}}",
+      "paymentBaseline": "{attempts, plural, =0 {{period}, there were no payments.} other {{period}, it was {failures} of {attempts} ({rate}).}}",
+      "check": {
+        "webhook_backlog": "Check that the worker runs, and look in its logs for why events are left waiting.",
+        "payment_failures": "Check in the Stripe Dashboard why the payments fail."
+      },
+      "footer": "This email comes from Aera because your address is set up for the platform’s alarms (ALERT_EMAILS)."
     }
   },
   "auth": {

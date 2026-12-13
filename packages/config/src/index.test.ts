@@ -517,6 +517,87 @@ describe('loadCronConfig', () => {
     ).toThrow(/EXCHANGE_RATES_URL: must use https in production/);
   });
 
+  it('starts the alarms with the values of F-21 and sends them to the log only', () => {
+    const config = loadCronConfig(cronEnv);
+    expect(config.alerts).toEqual({
+      emails: [],
+      locale: 'de-CH',
+      timeZone: 'Europe/Zurich',
+      webhookBacklogMinutes: 15,
+      paymentWindowMinutes: 60,
+      paymentMinAttempts: 20,
+      paymentFailureFloorBps: 1000,
+      paymentFailureFactorHundredths: 200,
+      paymentBaselineDays: 7,
+    });
+    expect(config.mail).toBeNull();
+    // Empty variables, as in .env, count as not set.
+    expect(
+      loadCronConfig({ ...cronEnv, ALERT_EMAILS: '', ALERT_PAYMENT_FAILURE_FACTOR: '' }).alerts,
+    ).toEqual(config.alerts);
+  });
+
+  it('reads the thresholds and a factor with hundredths', () => {
+    const alerts = loadCronConfig({
+      ...cronEnv,
+      ALERT_LOCALE: 'en',
+      ALERT_TIME_ZONE: 'America/New_York',
+      ALERT_WEBHOOK_BACKLOG_MINUTES: '5',
+      ALERT_PAYMENT_WINDOW_MINUTES: '30',
+      ALERT_PAYMENT_MIN_ATTEMPTS: '3',
+      ALERT_PAYMENT_FAILURE_FLOOR_BPS: '2500',
+      ALERT_PAYMENT_FAILURE_FACTOR: '1.5',
+      ALERT_PAYMENT_BASELINE_DAYS: '14',
+    }).alerts;
+    expect(alerts).toMatchObject({
+      locale: 'en',
+      timeZone: 'America/New_York',
+      webhookBacklogMinutes: 5,
+      paymentWindowMinutes: 30,
+      paymentMinAttempts: 3,
+      paymentFailureFloorBps: 2500,
+      paymentFailureFactorHundredths: 150,
+      paymentBaselineDays: 14,
+    });
+    expect(
+      loadCronConfig({ ...cronEnv, ALERT_PAYMENT_FAILURE_FACTOR: '3.05' }).alerts,
+    ).toMatchObject({ paymentFailureFactorHundredths: 305 });
+  });
+
+  it.each([
+    ['ALERT_PAYMENT_FAILURE_FACTOR', '0.9'],
+    ['ALERT_PAYMENT_FAILURE_FACTOR', '2,5'],
+    ['ALERT_PAYMENT_FAILURE_FACTOR', '1.234'],
+    ['ALERT_PAYMENT_FAILURE_FLOOR_BPS', '10001'],
+    ['ALERT_WEBHOOK_BACKLOG_MINUTES', '0'],
+    ['ALERT_LOCALE', 'fr'],
+    ['ALERT_TIME_ZONE', 'Mitteleuropa'],
+    ['ALERT_EMAILS', 'kein-name'],
+  ])('refuses %s=%s', (name, value) => {
+    expect(() => loadCronConfig({ ...cronEnv, [name]: value })).toThrow(new RegExp(name));
+  });
+
+  it('needs a way to send e-mail once there are recipients of the alarms', () => {
+    const recipients = { ...cronEnv, ALERT_EMAILS: ' betrieb@aera.test , zweite@aera.test ' };
+    expect(() => loadCronConfig(recipients)).toThrow(/MAIL_FROM: required for ALERT_EMAILS/);
+    expect(() => loadCronConfig({ ...recipients, MAIL_FROM: 'Aera <alarm@aera.test>' })).toThrow(
+      /SMTP_HOST: required/,
+    );
+    const config = loadCronConfig({
+      ...recipients,
+      MAIL_FROM: 'Aera <alarm@aera.test>',
+      SMTP_HOST: '127.0.0.1',
+      SMTP_PORT: '1025',
+    });
+    expect(config.alerts.emails).toEqual(['betrieb@aera.test', 'zweite@aera.test']);
+    expect(config.mail).toEqual({
+      transport: 'smtp',
+      smtp: { host: '127.0.0.1', port: 1025, from: 'Aera <alarm@aera.test>', requireTls: false },
+    });
+    // Without recipients the mail settings are not even read.
+    expect(loadCronConfig({ ...cronEnv, SMTP_HOST: '127.0.0.1' }).mail).toBeNull();
+  });
+
   it('needs the database and the bucket but neither Redis nor a port', () => {
     const config = loadCronConfig({ ...cronEnv, LOG_LEVEL: 'warn' });
     expect(config.databaseUrl).toBe(apiEnv.DATABASE_URL);

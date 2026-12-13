@@ -2070,7 +2070,16 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Die Qualitätstabelle mit Messwerten.
       - Was für die Gesamtabnahme fehlt.
     - Danach HALT C.
-- **Stand:** offen
+- **Teil 1 fertig (13.12.2026), Überwachung:**
+  - `domain`: Regeln der Alarme (`evaluateAlerts`, `alertChanges`, `paymentWindows`) mit Eigenschaftstests; die Quote wird in Basispunkten verglichen und gegen die Regel als Brüche geprüft.
+  - Konfiguration: `ALERT_EMAILS`, `ALERT_LOCALE`, `ALERT_TIME_ZONE` (neu, Zeitzone der Zeiten in den E-Mails, Standard Europe/Zurich), die Schwellen aus F-21. Mit Adressen braucht der Cron-Dienst `MAIL_FROM` und einen E-Mail-Weg (SMTP oder Resend); fehlt das, startet er nicht.
+  - Migration `20261213160000_alarme`: Tabelle `platform_alerts`; je Art höchstens ein offener Alarm (eindeutiger Teilindex), Art, Öffnung und Messwert unveränderlich, Schliessen und jede E-Mail genau einmal (Trigger, Fehler AE030), Messwerte mit CHECK auf ihre Form, kein Löschen. Indizes für die Messungen.
+  - db-Modul `monitoring`: Messwerte über alle Seiten, Alarme öffnen, schliessen, E-Mails vermerken. **Abweichung vom Plan:** Die Messwerte laufen nicht über `withPlatformAccess`, weil das bei jedem Lauf alle 5 Minuten einen Audit-Eintrag schriebe. Sie geben nur Zahlen zurück, keine Zeile einer Seite (wie die Zählungen der Empfehlung in Abschnitt 13).
+  - Cron-Job `alerts`: misst, öffnet und schliesst Alarme, schreibt `alert.opened` (Stufe error) und `alert.resolved` ins Log und schickt je Adresse eine E-Mail direkt über den E-Mail-Dienst, ohne Warteschlange. Schlägt der Versand fehl, schickt der nächste Lauf sie mit demselben Idempotenzschlüssel noch einmal. Ein Alarm, der zwischen zwei Läufen geöffnet und geschlossen wurde, wird ebenfalls gemeldet, aber nicht mehr, wenn das Schliessen über 24 Stunden zurückliegt. Laufen zwei Prüfungen gleichzeitig, öffnet und schliesst nur eine. Der Zeitplan alle 5 Minuten gehört zum Cron-Dienst auf Railway (Abschnitt 29).
+  - E-Mail `platform_alert` (Öffnen und Schliessen, beide Arten) in de-CH und en, mit Zeitpunkt in der eingestellten Zeitzone und den Messwerten.
+  - Tests: domain 582 von 582 (Abdeckung Anweisungen 99,56 %, Zweige 98,48 %); config 60 von 60; i18n 11 von 11; db 573 von 573 (neu `monitoring.test.ts` 9: Messwerte im Fenster und davor mit echten Bestellungen, Verlängerungen und Stripe-Ereignissen, Lebenszyklus, Fehler, jede Datenbankregel; Abdeckung db Anweisungen 97,63 %, Zweige 94,02 %); email 108 bestanden, **3 fehlgeschlagen** wie erwartet (Versand über Mailpit, lokal ohne Docker; neu 5 Tests der Alarm-E-Mail, alle grün); cron `alerts.test.ts` 8 von 8 (alerts.ts zu 100 % abgedeckt), Cron gesamt 20 bestanden, 24 übersprungen, `cli`, `data-exports` und `media-cleanup` brechen ohne S3 ab (wie vorher); worker 229 bestanden, **5 fehlgeschlagen** wie erwartet (ClamAV und Mailpit), `data-export` und `media` brechen ohne S3 ab; Architekturtest 7 von 7. Lint und Typen sauber in domain, config, db, email, cron, i18n, API, worker und web.
+  - Nicht gebaut: Fehlererfassung bei einem Dienst wie Sentry (F-21, braucht Konto und Entscheid) und Push.
+- **Stand:** Teil 1 fertig; Teile 2 bis 5 offen
 
 > **HALT C:** Bevor auf Railway etwas angelegt wird, wird angehalten.
 

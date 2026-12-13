@@ -545,3 +545,10 @@ export {
   type SignInRecordTable,
 } from './sign-in-records.js';
 export { Prisma } from './generated/prisma/client.js';
+export {
+  createMonitoring,
+  MonitoringError,
+  type AlertMail,
+  type Monitoring,
+  type PlatformAlertRow,
+} from './monitoring.js';

@@ -1,3 +1,4 @@
+import type { Logger } from 'pino';
 import type { CronConfig } from '@aera/config';
 import {
   publishScheduledPosts,
@@ -5,7 +6,9 @@ import {
   purgeStreamAlerts,
   type Database,
 } from '@aera/db';
+import type { Mailer } from '@aera/email';
 import type { Storage } from '@aera/storage';
+import { checkAlerts } from './alerts.js';
 import { deleteExpiredExports } from './data-exports.js';
 import { fetchExchangeRates } from './exchange-rates.js';
 import { clearUnfinishedUploads, emptyTrash } from './media-cleanup.js';
@@ -21,6 +24,9 @@ export interface JobContext {
   readonly now: Date;
   /** Reaches outside services; tests answer themselves. */
   readonly fetch: typeof fetch;
+  /** Sends the alarm e-mails; null without ALERT_EMAILS. */
+  readonly mailer: Mailer | null;
+  readonly logger: Logger;
 }
 
 export interface Job {
@@ -35,6 +41,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const ONBOARDING_REPORT_DAYS = 30;
 
 export const JOBS: Readonly<Record<string, Job>> = {
+  alerts: {
+    description:
+      'Opens and resolves the alarms on waiting Stripe events and failed payments, logs them and e-mails ALERT_EMAILS (PRD section 12, F-21). Every 5 minutes.',
+    async run({ config, db, mailer, logger, now }) {
+      return { ...(await checkAlerts({ db, config: config.alerts, mailer, logger, now })) };
+    },
+  },
   trash: {
     description:
       'Removes soft-deleted rows and their files after TRASH_RETENTION_DAYS (PRD sections 11, 12).',

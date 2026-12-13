@@ -2311,6 +2311,9 @@ model Order {
   @@index([attachmentId, creatorId])
   @@index([priceId, creatorId])
   @@index([status, createdAt])
+  /// The rate of failed payments (section 28): paid and failed orders in a window.
+  @@index([status, paidAt])
+  @@index([status, updatedAt])
   @@map("orders")
 }
 
@@ -2502,6 +2505,8 @@ model SubscriptionPayment {
   @@index([subscriptionId, creatorId, paidAt])
   @@index([userId, paidAt])
   @@index([creatorId, paidAt])
+  /// The rate of failed payments across creators (section 28).
+  @@index([paidAt])
   /// Recurring revenue: the periods running at an instant (section 23).
   @@index([creatorId, periodEnd])
   @@index([tierId, creatorId])
@@ -2620,6 +2625,8 @@ model PaymentRecovery {
   @@index([creatorId, status, deadline])
   @@index([creatorId, status, closedAt])
   @@index([status, deadline])
+  /// Failed renewals in a window, for the rate of failed payments (section 28).
+  @@index([firstFailedAt])
   @@index([subscriptionId, creatorId])
   @@map("payment_recoveries")
 }
@@ -3248,4 +3255,36 @@ model FraudWarning {
   @@index([paymentId, creatorId])
   @@index([warnedAt])
   @@map("fraud_warnings")
+}
+
+/// What an alarm of the platform is about (section 28; F-21).
+enum PlatformAlertKind {
+  /// The oldest provider event not yet processed waited too long.
+  webhook_backlog
+  /// The rate of failed payments is high and rising.
+  payment_failures
+
+  @@map("platform_alert_kind")
+}
+
+/// An alarm of the platform (section 28; PRD section 12, «Überwachung»;
+/// F-21). At most one is open per kind; it is resolved once and never
+/// deleted. Its readings hold numbers only, never data of a creator or a
+/// person. The e-mails go out after the row is written; a time that is still
+/// null tells the next check to send the e-mail again.
+model PlatformAlert {
+  id               String            @id @default(uuid()) @db.Uuid
+  kind             PlatformAlertKind
+  openedAt         DateTime          @map("opened_at") @db.Timestamptz(3)
+  /// What the check measured when the alarm opened.
+  openedReading    Json              @map("opened_reading")
+  /// When the e-mail about the opening went out; null until then, and without recipients.
+  openedMailedAt   DateTime?         @map("opened_mailed_at") @db.Timestamptz(3)
+  resolvedAt       DateTime?         @map("resolved_at") @db.Timestamptz(3)
+  resolvedReading  Json?             @map("resolved_reading")
+  resolvedMailedAt DateTime?         @map("resolved_mailed_at") @db.Timestamptz(3)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([kind, openedAt])
+  @@map("platform_alerts")
 }

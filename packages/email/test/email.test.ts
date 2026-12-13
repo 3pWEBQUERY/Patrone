@@ -1403,3 +1403,154 @@ describe('page closing e-mails (section 20a, F-13, F-69)', () => {
     );
   });
 });
+
+describe('alarm e-mail (section 28, F-21)', () => {
+  type Alarm = Extract<EmailJob, { kind: 'platform_alert' }>;
+  const backlog: Alarm['reading'] = {
+    kind: 'webhook_backlog',
+    waiting: 12,
+    oldestMinutes: 23,
+    thresholdMinutes: 15,
+  };
+  const failures: Alarm['reading'] = {
+    kind: 'payment_failures',
+    windowMinutes: 60,
+    attempts: 40,
+    failures: 9,
+    rateBps: 2250,
+    baselineDays: 7,
+    baselineAttempts: 3100,
+    baselineFailures: 124,
+    baselineRateBps: 400,
+  };
+  const alarm = (overrides: Partial<Alarm> = {}): Alarm => ({
+    kind: 'platform_alert',
+    to: 'betrieb@example.test',
+    locale: 'de-CH',
+    action: 'opened',
+    openedAt: '2026-12-13T13:05:00.000Z',
+    resolvedAt: null,
+    timeZone: 'Europe/Zurich',
+    reading: backlog,
+    ...overrides,
+  });
+
+  it('tells of waiting provider events, since when, and where to look', () => {
+    const email = renderEmail(alarm());
+    expect(email.subject).toBe('Alarm: Stripe-Ereignisse warten seit 23 Minuten');
+    expect(email.text).toContain('Der Alarm ist seit 13. Dezember 2026 um 14:05 MEZ offen.');
+    expect(email.text).toContain(
+      '12 Ereignisse von Stripe warten auf die Verarbeitung, das älteste seit 23 Minuten. Der Alarm gilt, sobald eines länger als 15 Minuten wartet.',
+    );
+    expect(email.text).toContain('Prüfe, ob der Worker läuft');
+    expect(email.text).toContain('(ALERT_EMAILS)');
+    expect(email.html).toContain('<html lang="de-CH">');
+    expect(email.html).toContain('das älteste seit 23 Minuten');
+    expect(email.headers).toBeUndefined();
+    expect(
+      renderEmail(alarm({ reading: { ...backlog, waiting: 1, oldestMinutes: 1 } })).text,
+    ).toContain('1 Ereignis von Stripe wartet auf die Verarbeitung, seit 1 Minute.');
+  });
+
+  it('tells of failed payments with the rate of the window and of the days before', () => {
+    const email = renderEmail(alarm({ reading: failures }));
+    expect(email.subject).toBe('Alarm: 22.5% der Zahlungen sind fehlgeschlagen');
+    expect(email.text).toContain(
+      'In den letzten 60 Minuten sind 9 von 40 Zahlungen fehlgeschlagen (22.5%).',
+    );
+    expect(email.text).toContain('In den 7 Tagen davor waren es 124 von 3100 (4%).');
+    expect(email.text).toContain('Prüfe im Stripe-Dashboard');
+    const quiet = renderEmail(
+      alarm({
+        reading: {
+          ...failures,
+          windowMinutes: 1,
+          attempts: 1,
+          failures: 1,
+          rateBps: 10_000,
+          baselineDays: 1,
+          baselineAttempts: 0,
+          baselineFailures: 0,
+          baselineRateBps: null,
+        },
+      }),
+    );
+    expect(quiet.text).toContain(
+      'In der letzten Minute ist 1 von 1 Zahlungen fehlgeschlagen (100%).',
+    );
+    expect(quiet.text).toContain('Am Tag davor gab es keine Zahlungen.');
+  });
+
+  it('tells of a resolution with how long the alarm was open, without the hint', () => {
+    const email = renderEmail(
+      alarm({
+        action: 'resolved',
+        resolvedAt: '2026-12-13T14:40:00.000Z',
+        reading: { ...backlog, waiting: 0, oldestMinutes: null },
+      }),
+    );
+    expect(email.subject).toBe(
+      'Behoben: Der Alarm wegen wartender Stripe-Ereignisse ist geschlossen',
+    );
+    expect(email.text).toContain(
+      'Der Alarm war vom 13. Dezember 2026 um 14:05 MEZ bis zum 13. Dezember 2026 um 15:40 MEZ offen.',
+    );
+    expect(email.text).toContain('Kein Ereignis von Stripe wartet auf die Verarbeitung.');
+    expect(email.text).not.toContain('Prüfe');
+    const payments = renderEmail(
+      alarm({
+        action: 'resolved',
+        resolvedAt: '2026-12-13T14:40:00.000Z',
+        reading: { ...failures, attempts: 0, failures: 0, rateBps: null },
+      }),
+    );
+    expect(payments.subject).toBe(
+      'Behoben: Der Alarm wegen fehlgeschlagener Zahlungen ist geschlossen',
+    );
+    expect(payments.text).toContain('In den letzten 60 Minuten gab es keine Zahlungen.');
+    expect(() => renderEmail(alarm({ action: 'resolved' }))).toThrow(/needs its time/);
+  });
+
+  it('speaks English, in the configured time zone', () => {
+    const email = renderEmail(
+      alarm({ locale: 'en', timeZone: 'America/New_York', reading: failures }),
+    );
+    expect(email.subject).toBe('Alarm: 22.5% of payments failed');
+    expect(email.text).toContain(
+      'The alarm has been open since December 13, 2026 at 08:05 AM EST.',
+    );
+    expect(email.text).toContain('In the last 60 minutes, 9 of 40 payments failed (22.5%).');
+    expect(email.text).toContain('In the 7 days before, it was 124 of 3100 (4%).');
+    expect(email.text).toContain('Check in the Stripe Dashboard');
+    const resolved = renderEmail(
+      alarm({ locale: 'en', action: 'resolved', resolvedAt: '2026-12-13T14:40:00.000Z' }),
+    );
+    expect(resolved.subject).toBe('Resolved: the alarm about waiting Stripe events is closed');
+    expect(resolved.text).toContain('It is closed because its condition no longer held');
+  });
+
+  it('accepts only a job with the numbers of its kind and a time when resolved', () => {
+    expect(emailJob.safeParse(alarm()).success).toBe(true);
+    expect(emailJob.safeParse(alarm({ reading: failures })).success).toBe(true);
+    expect(
+      emailJob.safeParse(alarm({ action: 'resolved', resolvedAt: '2026-12-13T14:40:00.000Z' }))
+        .success,
+    ).toBe(true);
+    expect(emailJob.safeParse(alarm({ action: 'resolved' })).success).toBe(false);
+    expect(emailJob.safeParse(alarm({ resolvedAt: '2026-12-13T14:40:00.000Z' })).success).toBe(
+      false,
+    );
+    expect(emailJob.safeParse(alarm({ openedAt: 'heute' })).success).toBe(false);
+    expect(emailJob.safeParse(alarm({ timeZone: '' })).success).toBe(false);
+    expect(
+      emailJob.safeParse({ ...alarm(), reading: { ...backlog, kind: 'payment_failures' } }).success,
+    ).toBe(false);
+    expect(emailJob.safeParse(alarm({ reading: { ...backlog, waiting: -1 } })).success).toBe(false);
+    expect(emailJob.safeParse(alarm({ reading: { ...failures, rateBps: 10_001 } })).success).toBe(
+      false,
+    );
+    expect(
+      emailJob.safeParse(alarm({ reading: { ...backlog, thresholdMinutes: 0 } })).success,
+    ).toBe(false);
+  });
+});

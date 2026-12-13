@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { pino } from 'pino';
 import { loadCronConfig } from '@aera/config';
 import { createDatabase, raiseTestStreamAlert, type Database } from '@aera/db';
 import { createStorage } from '@aera/storage';
@@ -184,7 +185,15 @@ describe('aera-cron', () => {
     const config = loadCronConfig({ ...deps.env, TRASH_RETENTION_DAYS: '45' });
     const storage = createStorage(config.storage);
     try {
-      const result = await JOBS.trash?.run({ config, db, storage, now: new Date(), fetch });
+      const result = await JOBS.trash?.run({
+        config,
+        db,
+        storage,
+        now: new Date(),
+        fetch,
+        mailer: null,
+        logger: pino({ level: 'silent' }),
+      });
       expect(result).toEqual({
         retentionDays: 45,
         tables: [
