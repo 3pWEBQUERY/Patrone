@@ -16,7 +16,8 @@ Danach kommt **HALT C**: Vor Abschnitt 29 (Railway) wird angehalten.
 | 4 | `f25706e` | Qualität gemessen: API p95 mit 10'000 Mitgliedern, LCP, Zugriff nach Kauf, Edge, Abdeckung |
 | 5 | `04c0677` | Probe-Wiederherstellung, Korrektur-Migration, Audit-Protokoll bei Kriterium 13, Schlussbericht |
 | Korrektur | `033c8fe` | zwei Browser-Tests aus der CI für Teil 4 (siehe «CI») |
-| CI | dieser Commit | Ergebnis der CI für Teil 4 (rot, behoben in `033c8fe`) |
+| CI | `3f1988c` | Ergebnis der CI für Teil 4 (rot, behoben in `033c8fe`) |
+| CI | dieser Commit | Ergebnis der CI für Teil 5 und `033c8fe` (grün); Migration auf der Vorschau eingespielt |
 
 Die Einzelheiten der Teile 1 bis 4 stehen im BAUPLAN unter Abschnitt 28. Dieser Bericht fasst die Abnahme zusammen und beschreibt Teil 5 genauer.
 
@@ -126,7 +127,7 @@ Beide mit Postgres 16.15 auf dem Rechner oben, je «Restore drill passed», dana
   - Der Test erkennt eine ungebundene Funktion, auch eine, die nur über eine andere erreicht wird.
   - Die drei Funktionen liefern mit leerem `search_path` die erwarteten Ergebnisse.
   - **Gegenprobe:** Ohne die Migration sind alle 3 Tests rot.
-- **Auf Railway:** Die API der Vorschau spielt vor jedem Start `migrate deploy` ein (Bericht `vorschau-railway.md`). Die Migration kommt also mit dem nächsten Ausliefern dorthin. Geprüft ist das noch nicht.
+- **Auf Railway:** Die API der Vorschau spielt vor jedem Start `migrate deploy` ein (Bericht `vorschau-railway.md`). Railway hat `3f1988c` ausgeliefert, und die API hat beim Start die Migration eingespielt («All migrations have been successfully applied», Log des Diensts `api`, 13.12.2026 15:36 UTC). Eine Probe-Wiederherstellung auf Railway ist das nicht; die kommt mit den Sicherungen in Abschnitt 29.
 
 ### Der Schemavergleich meldete Unterschiede, die keine sind (Teil 5, im Skript behoben)
 
@@ -189,4 +190,8 @@ Stufe 1 ist erst abgenommen, wenn alle 16 Kriterien erfüllt sind und das Tor «
   - Chromium bei 390 px: `veroeffentlichen.spec.ts` rot, weil der Test vor der Hydrierung klickte. Dazu im ersten Versuch ein `ECONNRESET` über den Entwicklungsserver, Ursache nicht geklärt.
   - Kriterium 7 (`postfach.spec.ts`) erst in der Wiederholung grün; die Ursache ist nicht belegt.
   - Beide Tests sind in `033c8fe` angepasst, am Produkt ist nichts geändert. Einzelheiten im BAUPLAN.
-- **Teil 5 und die Korrektur:** Das Ergebnis wird nachgetragen.
+- **Teil 5 und die Korrektur:** grün (Lauf 49128655011, Commit `3f1988c`).
+  - Unit-Tests aller Pakete grün, darin `restore.test.ts` 3 von 3 (db 576).
+  - Chromium 216 bestanden; Firefox 206 bestanden, 10 übersprungen; WebKit 205 bestanden, 10 übersprungen.
+  - Die beiden Tests aus `033c8fe` (Veröffentlichen, Kriterium 7) sind in allen drei Browsern bei 390 und 1440 px im ersten Versuch grün.
+  - In WebKit war wieder `mein-bereich.spec.ts:95` bei 1440 px erst in der Wiederholung grün, an derselben Stelle wie im Lauf davor: Nach dem Neuladen fehlte «Trinkgeld».

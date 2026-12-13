@@ -2216,6 +2216,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Kriterium 13:** `admin.test.ts` prüft nach der Sperre jetzt auch den Eintrag im Audit-Protokoll (wer, was, Seite, Begründung) und dass das Protokoll im Admin-Bereich ihn zeigt.
   - **Schlussbericht** `docs/berichte/28-abnahme-stufe-1.md`: alle 16 Kriterien mit Beleg oder Grund, Qualitätstabelle, Überwachung, Wiederherstellung und was für die Abnahme fehlt. **Stufe 1 ist nicht abgenommen:** 14 Kriterien sind belegt, aber nur gegen den Stripe-Ersatz (F-26); 11 (F-25) und 12 (F-23) sind nicht gebaut.
   - **Tests:** db 576 von 576 (neu `restore.test.ts` 3); API 957 bestanden, **2 fehlgeschlagen**, 39 übersprungen, wie in Teil 4 (Mandantenmatrix der Medien-Datei-Route; `library` und `media` brechen ab; alles ohne S3); `admin.test.ts` grün; Architekturtest 8 von 8; Lint, Typen und Formatierung sauber in db und API.
+- **CI für Teil 5 und `033c8fe`: grün** (Lauf 49128655011, Commit `3f1988c`):
+  - Lint, Typen und Unit-Tests aller Pakete grün: API 998 von 998, db 576 (darin `restore.test.ts` 3 von 3), domain 582, worker 274, web 386, access 90, payments 130 und 2 übersprungen, email 111, cron 44, ui 63, config 60, storage 33, i18n 11, media 7.
+  - Chromium 216 bestanden. Firefox 206 bestanden, 10 übersprungen. Die beiden Tests aus `033c8fe` (Veröffentlichen, Kriterium 7) sind in allen drei Browsern bei 390 und 1440 px grün.
+  - WebKit 205 bestanden, 10 übersprungen, 1 erst in der Wiederholung grün: wieder `mein-bereich.spec.ts:95` bei 1440 px, an derselben Stelle wie im Lauf 49124711570 (Zeile 140: nach dem Neuladen fehlt «Trinkgeld»). Ursache: siehe den nächsten Eintrag.
+  - **Vorschau auf Railway:** Railway hat `3f1988c` ausgeliefert. Die API hat beim Start die Migration `20261213180000_wiederherstellung` eingespielt («All migrations have been successfully applied», Log des Diensts `api`, 13.12.2026 15:36 UTC).
 
 - **Stand:** fertig; Stufe 1 nicht abgenommen (siehe Schlussbericht). Weiter erst nach HALT C.
 
