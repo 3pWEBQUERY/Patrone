@@ -1743,7 +1743,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Ungültiges und erneuertes Token liefert nichts.
       - Testalert in Vorschau und Quelle.
     - Fotos 390 und 1440 px, axe, Bericht.
-- **Stand:** in Arbeit. Teil 1 gebaut und lokal geprüft (domain 543, config 48, db 543 Tests bestanden; Typen und Lint aller Pakete grün). Teil 2a (Zugriff, Worker, Cron) gebaut und lokal geprüft; Teil 2b (API) folgt.
+- **Stand:** in Arbeit. Teil 1 gebaut und lokal geprüft (domain 543, config 48, db 543 Tests bestanden; Typen und Lint aller Pakete grün). Teil 2a (Zugriff, Worker, Cron) und Teil 2b (API) gebaut und lokal geprüft; Teil 3 (Web) folgt.
   - **Teil 1 gebaut (13.12.2026):**
     - `domain` (`stream/alerts.ts`):
       - Einstellungen mit Startwerten der Vorlage: Mitgliedschaft und Trinkgeld an, Einzelkauf aus, Mindestbetrag 3, Dauer 6 s, Nachricht zeigen, Papier `#fbf7ef`, Tinte `#242333`, Akzent der Seite, Mitte, kein Bild, kein Ton, Lautstärke 100 %.
@@ -1782,6 +1782,22 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - cron 1 neuer in `test/cli.test.ts`. Lokal ohne S3 bricht diese Datei wie bisher ab; der Job wurde lokal mit einer gleichwertigen Prüfung ohne Speicher-Vorbereitung bestätigt (2 Alerts, 1 gelöscht). Die CI führt den Test aus.
     - Lokal: access 90/90, payments 122 (2 übersprungen), worker 224 bestanden und 5 rot (die bekannten ohne ClamAV und S3), cron 12 bestanden (3 Dateien brechen ohne S3 ab, wie bisher); Lint und Typen grün.
     - Eigene Festlegung: Ist der Bereich «Stream» aus, bekommt die Quelle nichts (wie beim Postfach). Der Worker legt den Alert trotzdem an, wenn ein Link besteht; er verfällt nach der Aufbewahrungszeit.
+  - **Teil 2b gebaut (13.12.2026): API**
+    - Studio (nur Inhaber und Team, Bereich «Stream» an):
+      - `GET` und `PUT /v1/creators/:creatorId/stream-alerts`: Einstellungen mit Grenzen, Hauptwährung, Farbe der Seite, erster Stufe, Bild und Ton; ob ein Link besteht, nur mit seinem Zeitpunkt. Farben werden klein geschrieben gespeichert; Fehler kommen mit eigenem Code (`min_tip_invalid`, `contrast_too_low`, `image_invalid` …).
+      - `POST …/link`: neuer Link, der Token nur in dieser Antwort; der alte endet sofort. Audit `stream_alerts.link_renewed`.
+      - `POST …/test`: Testalert reihum wie in der Vorlage, höchstens 300 je Stunde und Seite. Ohne Link nur für die Vorschau im Studio; bei gesperrter Seite oder ausgeschaltetem Auslöser keiner.
+    - Quelle:
+      - `GET /v1/stream-alerts/source`: Aussehen (Dauer, Nachricht, Farben mit Akzent der Seite, Position, Lautstärke) und kurzlebige Links für Bild (`w480`, sonst das Original) und Ton. Signiert werden nur Medien, die `@aera/access` der Quelle zuteilt. `no-store`, `no-referrer`; höchstens 240 Anfragen je Stunde und Adresse.
+      - `GET /v1/stream-alerts/live` (WebSocket, nur von der eigenen Origin): Der Token kommt als erste Nachricht innert 10 s, sonst Schluss (4400). Danach Nachholung seit `STREAM_ALERT_REPLAY_SECONDS` oder ab dem letzten gezeigten Alert, dann jeder neue Alert sofort. Die Quelle bekommt je Alert nur Kennung, Art des Inhalts, Zeitpunkt und was gezeigt wird.
+      - Höchstens 10 offene Quellen je Seite (4429). Alle 30 s prüft die Quelle, ob der Link noch gilt, und holt Verpasstes nach; ein erneuerter Link, eine gesperrte Seite oder «Stream» aus schliessen sie (4404). Nach 30 Minuten schliesst der Server (1000), die Seite verbindet neu.
+      - Ein Rückblick von 10 s fängt Alerts auf, deren Transaktion später sichtbar wird als ein jüngerer; schon gesendete werden nicht doppelt geschickt.
+    - Redis-Kanal `aera:stream-alerts:changed` trägt jetzt auch `{creatorId, change: link|settings}`: Neue Einstellungen erreichen offene Quellen sofort, ein neuer Link schliesst sie sofort. Fällt die Meldung aus, bleibt die Änderung gespeichert und die Quelle merkt sie beim nächsten Blick.
+    - Der Header `x-stream-alert-token` wird in den Logs geschwärzt.
+    - Mandantenmatrix: 9 neue Einträge (Studio, Link, Test, Quelle mit fremdem, beinahe richtigem und ohne Token, WebSocket); A hat in der Welt einen Link und einen Testalert (82 Merkmale).
+    - Tests: `stream-alerts.test.ts` 19, `stream-follow.test.ts` 17, `stream-alert-events.test.ts` 3, payments 2 neue. Abdeckung der neuen API-Dateien: 97.5 % Anweisungen, 94.3 % Zweige.
+    - Lokal: api 929 bestanden, 2 rot (Medien-Dateien in der Matrix ohne S3, schon vorher so), `library` und `media` brechen ohne S3 ab wie bisher; payments 124 bestanden (2 übersprungen); Lint und Typen grün.
+    - Abweichung vom Plan: Die Quelle fragt mit `GET` und dem Token im Header statt mit `POST` und Rumpf. Für unsichere Methoden verlangt die API eine Plattform-Origin und bei Sitzung einen CSRF-Token; eine Browser-Quelle hat keine Sitzung. Der Token steht so weiterhin in keiner Adresse und in keinem Log.
 
 ### 26. Patreon-Import und «Creator wirbt Creator»
 - **PRD:** W-1, W-2.

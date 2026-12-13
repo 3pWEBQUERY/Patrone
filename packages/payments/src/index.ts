@@ -21,8 +21,12 @@ export {
 } from './membership-state.js';
 export { payWithNewMethod, recoveryCheckoutKey } from './recovery.js';
 export {
+  decodeStreamAlertEvent,
   decodeStreamAlertRaised,
   encodeStreamAlertRaised,
+  encodeStreamSourceChanged,
   STREAM_ALERT_EVENTS_CHANNEL,
+  type StreamAlertEvent,
   type StreamAlertRaised,
+  type StreamSourceChanged,
 } from './stream-alert-events.js';

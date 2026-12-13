@@ -32,6 +32,91 @@ export interface MatrixEntry {
 }
 
 /**
+ * A's stream alerts (section 25, F-74): only A's team reaches the studio;
+ * a browser source opens only with A's own token, which outsiders do not
+ * have. The socket is asked for plainly; the upgrade is probed in
+ * stream-alerts.test.ts.
+ */
+function streamProbes(): Readonly<Record<string, MatrixEntry>> {
+  const studio = (world: World) => `/v1/creators/${world.a.creatorId}/stream-alerts`;
+  const tokens = (world: World) => {
+    const real = world.streamToken;
+    return [
+      world.a.creatorId,
+      'A'.repeat(43),
+      `${real.slice(0, 42)}${real.endsWith('x') ? 'y' : 'x'}`,
+    ];
+  };
+  const settings = {
+    member: true,
+    tip: true,
+    purchase: false,
+    minTip: 300,
+    seconds: 6,
+    showMessage: true,
+    paper: '#14110f',
+    ink: '#fbf7ee',
+    accent: null,
+    position: 'top',
+    imageMediaId: null,
+    soundMediaId: null,
+    volume: 80,
+  };
+  const entries: Record<string, MatrixEntry> = {
+    'PUT /v1/creators/:creatorId/stream-alerts': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        { method: 'PUT', url: studio(world), payload: settings },
+        // A's picture chosen for B's alerts.
+        {
+          method: 'PUT',
+          url: `/v1/creators/${world.b.creatorId}/stream-alerts`,
+          payload: { ...settings, imageMediaId: world.a.mediaId },
+        },
+      ],
+    },
+    'POST /v1/creators/:creatorId/stream-alerts/link': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [{ method: 'POST', url: `${studio(world)}/link` }],
+    },
+    'POST /v1/creators/:creatorId/stream-alerts/test': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [
+        { method: 'POST', url: `${studio(world)}/test`, payload: { kind: 'tip' } },
+      ],
+    },
+  };
+  for (const method of ['GET', 'HEAD'] as const) {
+    entries[`${method} /v1/creators/:creatorId/stream-alerts`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) => [{ method, url: studio(world) }],
+    };
+    entries[`${method} /v1/stream-alerts/source`] = {
+      tenancy: 'link',
+      auth: 'public',
+      probes: (world) => [
+        { method, url: '/v1/stream-alerts/source' },
+        ...tokens(world).map((token) => ({
+          method,
+          url: '/v1/stream-alerts/source',
+          headers: { 'x-stream-alert-token': token },
+        })),
+      ],
+    };
+    entries[`${method} /v1/stream-alerts/live`] = {
+      tenancy: 'link',
+      auth: 'public',
+      probes: () => [{ method, url: '/v1/stream-alerts/live' }],
+    };
+  }
+  return entries;
+}
+
+/**
  * A fan's inbox at A (section 24): outsiders find neither A's page, which is
  * a draft, nor the conversation of A's fan, and write nothing there. The
  * sockets are asked for plainly; the upgrade itself is probed in inbox.test.ts.
@@ -863,6 +948,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     ],
   },
   ...inboxProbes(),
+  ...streamProbes(),
   'POST /v1/creators/:creatorId/subscriptions': {
     tenancy: 'creator',
     auth: 'public',

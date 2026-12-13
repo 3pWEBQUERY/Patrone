@@ -19,6 +19,7 @@ import type { MembershipEvents, OrderEvents } from '../src/order-events.js';
 import type { PaymentJobs } from '../src/payment-jobs.js';
 import type { PaymentProvider } from '@aera/payments';
 import type { PostMailJobs } from '../src/post-mail-jobs.js';
+import type { StreamAlertEvents } from '../src/stream-alert-events.js';
 
 /** The bucket of the API tests; nothing touches the development bucket. */
 export const TEST_BUCKET = 'aera-test-api';
@@ -202,6 +203,10 @@ export async function createTestApp(
     orderEvents?: OrderEvents;
     membershipEvents?: MembershipEvents;
     orderRecheckMs?: number;
+    streamAlertEvents?: StreamAlertEvents;
+    streamRecheckMs?: number;
+    streamLifetimeMs?: number;
+    streamHelloMs?: number;
   } = {},
 ): Promise<TestApp> {
   const config = testConfig(overrides);
@@ -245,6 +250,10 @@ export async function createTestApp(
     ...(options.inboxEvents ? { inboxEvents: options.inboxEvents } : {}),
     ...(options.inboxRecheckMs ? { inboxRecheckMs: options.inboxRecheckMs } : {}),
     ...(options.inboxLifetimeMs ? { inboxLifetimeMs: options.inboxLifetimeMs } : {}),
+    ...(options.streamAlertEvents ? { streamAlertEvents: options.streamAlertEvents } : {}),
+    ...(options.streamRecheckMs ? { streamRecheckMs: options.streamRecheckMs } : {}),
+    ...(options.streamLifetimeMs ? { streamLifetimeMs: options.streamLifetimeMs } : {}),
+    ...(options.streamHelloMs ? { streamHelloMs: options.streamHelloMs } : {}),
   });
   return {
     app,

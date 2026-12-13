@@ -21,6 +21,7 @@ import {
   createStripeProvider,
   MEMBERSHIP_EVENTS_CHANNEL,
   ORDER_EVENTS_CHANNEL,
+  STREAM_ALERT_EVENTS_CHANNEL,
   type PaymentProvider,
 } from '@aera/payments';
 import {
@@ -68,6 +69,13 @@ import { myMembershipRoutes } from './routes/my-memberships.js';
 import { moderationRoutes } from './routes/moderation.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { recoveryRoutes } from './routes/recoveries.js';
+import {
+  STREAM_HELLO_MS,
+  STREAM_LIFETIME_MS,
+  STREAM_RECHECK_MS,
+  streamAlertRoutes,
+} from './routes/stream-alerts.js';
+import { createRedisStreamAlertEvents, type StreamAlertEvents } from './stream-alert-events.js';
 import { oauthRoutes } from './routes/oauth.js';
 import { offerRoutes } from './routes/offers.js';
 import { orderLiveRoutes, RECHECK_MS } from './routes/order-live.js';
@@ -142,6 +150,12 @@ export interface AppDeps {
   /** Heartbeat and lifetime of an inbox socket; tests shorten them. */
   inboxRecheckMs?: number;
   inboxLifetimeMs?: number;
+  /** Word about stream alerts; defaults to Redis on STREAM_ALERT_EVENTS_CHANNEL. */
+  streamAlertEvents?: StreamAlertEvents;
+  /** Heartbeat, lifetime and wait for the hello of a browser source; tests shorten them. */
+  streamRecheckMs?: number;
+  streamLifetimeMs?: number;
+  streamHelloMs?: number;
 }
 
 class RateLimitError extends Error {
@@ -181,6 +195,10 @@ export async function buildApp({
   inboxEvents: givenInboxEvents,
   inboxRecheckMs = INBOX_RECHECK_MS,
   inboxLifetimeMs = INBOX_LIFETIME_MS,
+  streamAlertEvents: givenStreamAlertEvents,
+  streamRecheckMs = STREAM_RECHECK_MS,
+  streamLifetimeMs = STREAM_LIFETIME_MS,
+  streamHelloMs = STREAM_HELLO_MS,
 }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -191,6 +209,7 @@ export async function buildApp({
           'req.headers.authorization',
           'req.headers.cookie',
           'req.headers["x-csrf-token"]',
+          'req.headers["x-stream-alert-token"]',
           'res.headers["set-cookie"]',
         ],
         censor: '[redacted]',
@@ -413,6 +432,28 @@ export async function buildApp({
     inboxEvents,
     recheckMs: inboxRecheckMs,
     lifetimeMs: inboxLifetimeMs,
+    now,
+  });
+  const streamAlertEvents =
+    givenStreamAlertEvents ??
+    createRedisStreamAlertEvents(
+      redis,
+      redis.duplicate({ lazyConnect: true }),
+      STREAM_ALERT_EVENTS_CHANNEL,
+      app.log,
+    );
+  if (givenStreamAlertEvents === undefined) {
+    app.addHook('onClose', async () => streamAlertEvents.close());
+  }
+  await app.register(streamAlertRoutes, {
+    config,
+    db,
+    storage,
+    limiter,
+    streamAlertEvents,
+    recheckMs: streamRecheckMs,
+    lifetimeMs: streamLifetimeMs,
+    helloMs: streamHelloMs,
     now,
   });
 

@@ -13,6 +13,8 @@ import {
   openMembership,
   openOrder,
   postJournal,
+  raiseTestStreamAlert,
+  renewStreamAlertLink,
   setPostCollections,
   setPostMedia,
   setPostRules,
@@ -137,12 +139,16 @@ export interface World {
     readonly templateId: string;
     readonly templateName: string;
     readonly templateBody: string;
+    /** A test alert of A's stream (section 25, F-74). */
+    readonly streamAlertId: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
   readonly consentToken: string;
   /** The purchase key of the browser A's guest paid in; a secret, not a marker. */
   readonly purchaseKey: string;
+  /** The token of A's browser source for the stream; a secret, not a marker. */
+  readonly streamToken: string;
   /** Signs in during the probes; has no entitlement at A. */
   readonly outsiderFanEmail: string;
   /** Every value of A that an outsider must never see. */
@@ -609,6 +615,14 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     quickSlot: 1,
   });
 
+  const streamToken = newToken();
+  await renewStreamAlertLink(tenantA, {
+    tokenHash: new Uint8Array(hashToken(streamToken)),
+    at: new Date(),
+    mainCurrency: 'CHF',
+  });
+  const streamAlert = await raiseTestStreamAlert(tenantA, { kind: 'tip', at: new Date() });
+
   const ownerB = await client.user.create({ data: { email: 'inhaber-b@example.test' } });
   const { creatorId: creatorBId } = await db.onboarding.openCreator({
     userId: ownerB.id,
@@ -704,12 +718,14 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     templateId: replyTemplate.id,
     templateName: replyTemplate.name,
     templateBody: replyTemplate.body,
+    streamAlertId: streamAlert.id,
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },
     b: { creatorId: creatorB.id, ownerId: ownerB.id, ownerEmail: ownerB.email },
     consentToken,
     purchaseKey,
+    streamToken,
     outsiderFanEmail: 'fan-ohne-zugriff@example.test',
     markers: Object.values(a),
   };
