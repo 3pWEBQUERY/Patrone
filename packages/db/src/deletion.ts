@@ -67,6 +67,9 @@ interface Removed {
   readonly spots: number;
   readonly watchlist: number;
   readonly tipMessages: number;
+  /** Texts of inbox messages the person wrote, sent or waiting for payment (F-73 point 12). */
+  readonly messageTexts: number;
+  readonly inboxBlocks: number;
   readonly guestAddresses: number;
   readonly exportsExpired: number;
   readonly trashed: Record<'posts' | 'tiers' | 'products' | 'collections' | 'media', number>;
@@ -202,6 +205,16 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             where: { buyerId: userId, tipMessage: { not: null } },
             data: { tipMessage: null },
           });
+          // The trigger messages_guard lets a text go once the account is anonymised (above).
+          const sentTexts = await tx.message.updateMany({
+            where: { senderId: userId, body: { not: null } },
+            data: { body: null },
+          });
+          const waitingTexts = await tx.order.updateMany({
+            where: { buyerId: userId, messageBody: { not: null } },
+            data: { messageBody: null },
+          });
+          const inboxBlocks = await tx.inboxBlock.deleteMany({ where: { userId } });
           const guestOrders = await tx.order.updateMany({
             where: { guestEmail: user.email },
             data: { guestEmail: null },
@@ -229,6 +242,8 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             spots: spots.count,
             watchlist: watchlist.count,
             tipMessages: tipMessages.count,
+            messageTexts: sentTexts.count + waitingTexts.count,
+            inboxBlocks: inboxBlocks.count,
             guestAddresses: guestOrders.count + guestMemberships.count,
             exportsExpired: exportsExpired.count,
             trashed,

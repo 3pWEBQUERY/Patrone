@@ -82,6 +82,10 @@ model User {
   discoverySignals  DiscoverySignal[]
   closuresStarted   PageClosure[]          @relation("PageClosureRequestedBy")
   closuresWithdrawn PageClosure[]          @relation("PageClosureWithdrawnBy")
+  conversations     Conversation[]
+  messagesSent      Message[]
+  inboxBlocks       InboxBlock[]           @relation("InboxBlockOf")
+  inboxBlocksSet    InboxBlock[]           @relation("InboxBlockBy")
 
   @@map("users")
 }
@@ -271,6 +275,12 @@ model Creator {
   analyticsDays        AnalyticsDay[]
   analyticsProgress    AnalyticsProgress?
   monthlyStatements    MonthlyStatement[]
+  inboxSettings        InboxSettings?
+  conversations        Conversation[]
+  messages             Message[]
+  messageAttachments   MessageAttachment[]
+  replyTemplates       ReplyTemplate[]
+  inboxBlocks          InboxBlock[]
 
   @@map("creators")
 }
@@ -304,6 +314,8 @@ enum ResourceType {
   course
   live_event
   pass
+  /// A paid attachment of a message (D-3, section 24).
+  attachment
 
   @@map("resource_type")
 }
@@ -554,13 +566,15 @@ model Media {
   /// are removed for good after TRASH_RETENTION_DAYS.
   deletedAt       DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
-  creator  Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  uploader User          @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  avatarOf Page[]        @relation("PageAvatar")
-  coverOf  Page[]        @relation("PageCover")
-  products ProductFile[]
-  posts    PostMedia[]
-  reports  Report[]
+  creator    Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  uploader   User               @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  avatarOf   Page[]             @relation("PageAvatar")
+  coverOf    Page[]             @relation("PageCover")
+  products   ProductFile[]
+  posts      PostMedia[]
+  reports    Report[]
+  /// Sent with a message (section 24).
+  attachment MessageAttachment?
 
   /// Target of composite foreign keys from posts and products.
   @@unique([creatorId, id])
@@ -848,11 +862,15 @@ enum PriceKind {
 model Price {
   id              String         @id @default(uuid(7)) @db.Uuid
   creatorId       String         @map("creator_id") @db.Uuid
-  /// Exactly one of tier, product and post (check constraint).
+  /// Exactly one of tier, product, post, inbox and attachment (check constraint).
   tierId          String?        @map("tier_id") @db.Uuid
   productId       String?        @map("product_id") @db.Uuid
   /// A post sold on its own (E-3, V-2).
   postId          String?        @map("post_id") @db.Uuid
+  /// The price of a paid message (D-2, F-11); the creator's own id.
+  inboxCreatorId  String?        @map("inbox_creator_id") @db.Uuid
+  /// A paid attachment of a message (D-3); it never changes.
+  attachmentId    String?        @map("attachment_id") @db.Uuid
   kind            PriceKind      @default(fixed)
   /// Smallest unit of the currency, positive; the minimum of a flexible price.
   amount          Int
@@ -867,11 +885,13 @@ model Price {
   createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   supersededAt    DateTime?      @map("superseded_at") @db.Timestamptz(3)
 
-  creator Creator  @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  tier    Tier?    @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
-  product Product? @relation(fields: [productId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
-  post    Post?    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
-  orders  Order[]
+  creator    Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tier       Tier?              @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  product    Product?           @relation(fields: [productId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  post       Post?              @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  inbox      InboxSettings?     @relation(fields: [inboxCreatorId], references: [creatorId], onDelete: Restrict, onUpdate: Restrict)
+  attachment MessageAttachment? @relation(fields: [attachmentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  orders     Order[]
 
   /// Memberships paying this price now, changing to it, or waiting for its payment (section 20).
   subscriptions        Subscription[]        @relation("SubscriptionPrice")
@@ -885,6 +905,8 @@ model Price {
   @@index([tierId, creatorId])
   @@index([productId, creatorId])
   @@index([postId, creatorId])
+  @@index([inboxCreatorId])
+  @@index([attachmentId, creatorId])
   @@map("prices")
 }
 
@@ -1436,6 +1458,12 @@ model PostMailingRecipient {
 enum NotificationKind {
   /// New posts of the creator, as e-mail (I-8).
   new_post
+  /// To a fan: the creator answered in the inbox (F-73).
+  inbox_answer
+  /// To the team: a new paid message, and the reminder before its deadline (F-73).
+  inbox_paid
+  /// To the team: new free messages, at most one e-mail per conversation and interval (F-73).
+  inbox_free
 
   @@map("notification_kind")
 }
@@ -1490,6 +1518,8 @@ enum ModerationTarget {
   post
   product
   user
+  /// A message in the inbox, with its attachment (F-73).
+  message
 
   @@map("moderation_target")
 }
@@ -1987,6 +2017,8 @@ model Refund {
   booking  LedgerTransaction? @relation("RefundBooking", fields: [bookingId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
   admin    User?              @relation(fields: [requestedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
   recovery ShareRecovery?
+  /// Paid messages it refunded (section 24).
+  messages Message[]
 
   @@unique([id, creatorId])
   @@unique([bookingId, creatorId])
@@ -2167,6 +2199,10 @@ enum OrderKind {
   post
   product
   tip
+  /// A paid message to the creator (D-2, section 24).
+  message
+  /// A paid attachment of a message (D-3, section 24).
+  attachment
 
   @@map("order_kind")
 }
@@ -2195,6 +2231,8 @@ model Order {
   postId            String?     @map("post_id") @db.Uuid
   /// Set exactly for kind `product`.
   productId         String?     @map("product_id") @db.Uuid
+  /// Set exactly for kind `attachment` (section 24).
+  attachmentId      String?     @map("attachment_id") @db.Uuid
   /// The price in force when the checkout started; none for a tip.
   priceId           String?     @map("price_id") @db.Uuid
   /// What the fan pays, tax included (F-56); minor units, positive.
@@ -2212,6 +2250,10 @@ model Order {
   claimHash         Bytes?      @map("claim_hash")
   /// The message with a tip, one line (F-58).
   tipMessage        String?     @map("tip_message")
+  /// The text of a paid message while it waits for its payment (F-73); it
+  /// moves into the message when paid and goes when the order fails or
+  /// expires (check constraint).
+  messageBody       String?     @map("message_body")
   /// Language of the e-mail about the order: de-CH or en.
   locale            String      @default("de-CH")
   status            OrderStatus @default(open)
@@ -2238,7 +2280,10 @@ model Order {
   price      Price?             @relation(fields: [priceId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
   buyer      User?              @relation(fields: [buyerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   payment    LedgerTransaction? @relation(fields: [paymentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  attachment MessageAttachment? @relation(fields: [attachmentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
   licenseKey LicenseKey?
+  /// The paid message born from it (section 24).
+  message    Message?
 
   @@unique([id, creatorId])
   @@unique([paymentId, creatorId])
@@ -2246,6 +2291,7 @@ model Order {
   @@index([buyerId, createdAt])
   @@index([postId, creatorId])
   @@index([productId, creatorId])
+  @@index([attachmentId, creatorId])
   @@index([priceId, creatorId])
   @@index([status, createdAt])
   @@map("orders")
@@ -2773,6 +2819,8 @@ model AnalyticsDay {
   grossPost       BigInt   @default(0) @map("gross_post")
   grossProduct    BigInt   @default(0) @map("gross_product")
   grossTip        BigInt   @default(0) @map("gross_tip")
+  grossMessage    BigInt   @default(0) @map("gross_message")
+  grossAttachment BigInt   @default(0) @map("gross_attachment")
   /// Gross of refund bookings and of their reversals; signed (a failed
   /// refund reversed on a later day counts positive on that day).
   refunded        BigInt   @default(0)
@@ -2829,4 +2877,197 @@ model MonthlyStatement {
 
   @@id([creatorId, month])
   @@map("monthly_statements")
+}
+
+// ── Inbox (PRD D-1 to D-4; section 24; F-11, F-73) ─────────────────────
+
+/// Who may write to a creator: see INBOX_WRITERS in @aera/domain.
+enum InboxWriters {
+  paid_all
+  members_free
+  members_only
+
+  @@map("inbox_writers")
+}
+
+enum MessageAuthor {
+  fan
+  creator
+
+  @@map("message_author")
+}
+
+/// See PAID_MESSAGE_STATES in @aera/domain; only open moves on (trigger).
+enum PaidMessageState {
+  open
+  answered
+  expired
+  refunded
+
+  @@map("paid_message_state")
+}
+
+/// A creator's inbox (D-1, F-11, F-73). Without a row every fan writes
+/// against payment, at the price and with the deadline of the
+/// configuration. The price is in `prices` (owner inbox).
+model InboxSettings {
+  creatorId     String       @id @map("creator_id") @db.Uuid
+  writers       InboxWriters @default(paid_all)
+  /// Whole days (check constraint) within the bounds of the configuration;
+  /// a change counts for messages paid after it.
+  deadlineHours Int          @map("deadline_hours")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  prices  Price[]
+
+  @@map("inbox_settings")
+}
+
+/// One conversation per fan and page, begun by the fan (D-1, F-73).
+/// Conversations are never deleted; the latest message follows each new
+/// one (trigger).
+model Conversation {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  creatorId       String        @map("creator_id") @db.Uuid
+  fanId           String        @map("fan_id") @db.Uuid
+  /// When and by whom the latest message was written (filter «Unbeantwortet»).
+  lastMessageAt   DateTime      @map("last_message_at") @db.Timestamptz(3)
+  lastAuthor      MessageAuthor @map("last_author")
+  /// Up to when each side has read; null before the first look.
+  creatorReadAt   DateTime?     @map("creator_read_at") @db.Timestamptz(3)
+  fanReadAt       DateTime?     @map("fan_read_at") @db.Timestamptz(3)
+  /// The latest e-mail to the team about a free message, and to the fan
+  /// about an answer (F-73: at most one per interval).
+  creatorMailedAt DateTime?     @map("creator_mailed_at") @db.Timestamptz(3)
+  fanMailedAt     DateTime?     @map("fan_mailed_at") @db.Timestamptz(3)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator  Creator   @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  fan      User      @relation(fields: [fanId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  messages Message[]
+
+  @@unique([creatorId, fanId])
+  @@unique([id, creatorId])
+  @@index([creatorId, lastMessageAt])
+  @@index([fanId, lastMessageAt])
+  @@map("conversations")
+}
+
+/// A message (D-1 to D-3, F-73). Messages are only added; the text goes
+/// only with the sender's account (F-15). A paid message is born from its
+/// paid order with its deadline; only an open one moves on: answered by the
+/// creator's next message in time, expired and refunded, or refunded before
+/// an answer (trigger).
+model Message {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  creatorId      String            @map("creator_id") @db.Uuid
+  conversationId String            @map("conversation_id") @db.Uuid
+  author         MessageAuthor
+  /// The fan, or the member of the team who wrote for the page.
+  senderId       String            @map("sender_id") @db.Uuid
+  /// 2 to 1200 characters as typed; null once the sender's account is deleted.
+  body           String?
+  /// The paid order; set exactly for a paid message, with the payment's
+  /// time, the deadline and the state (check constraint).
+  orderId        String?           @map("order_id") @db.Uuid
+  paidAt         DateTime?         @map("paid_at") @db.Timestamptz(3)
+  deadlineAt     DateTime?         @map("deadline_at") @db.Timestamptz(3)
+  paidState      PaidMessageState? @map("paid_state")
+  /// The creator's message that answered it in time, and its time.
+  answerId       String?           @map("answer_id") @db.Uuid
+  answeredAt     DateTime?         @map("answered_at") @db.Timestamptz(3)
+  /// When the team was reminded of it (F-73); once.
+  remindedAt     DateTime?         @map("reminded_at") @db.Timestamptz(3)
+  /// The refund of an expired message, or of one refunded before an answer.
+  refundId       String?           @map("refund_id") @db.Uuid
+  /// Locked by the platform moderation (F-73 point 11): text and attachment
+  /// are gone for the fan. Changed only with moderation_actions.
+  lockedAt       DateTime?         @map("locked_at") @db.Timestamptz(3)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator      Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  conversation Conversation       @relation(fields: [conversationId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  sender       User               @relation(fields: [senderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  order        Order?             @relation(fields: [orderId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  answer       Message?           @relation("MessageAnswer", fields: [answerId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  answered     Message[]          @relation("MessageAnswer")
+  refund       Refund?            @relation(fields: [refundId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  attachment   MessageAttachment?
+
+  @@unique([id, creatorId])
+  @@unique([orderId, creatorId])
+  @@index([conversationId, createdAt])
+  @@index([creatorId, paidState, deadlineAt])
+  @@index([senderId])
+  @@index([answerId, creatorId])
+  @@index([refundId, creatorId])
+  @@map("messages")
+}
+
+/// What the creator sends with a message (D-3, F-73): a picture, video,
+/// audio or file, free or at a price set once. A paid one opens with an
+/// entitlement from its order; before, the fan sees kind, size and price.
+model MessageAttachment {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  messageId String   @map("message_id") @db.Uuid
+  mediaId   String   @map("media_id") @db.Uuid
+  /// Whether it has a price (rows in `prices`, owner attachment).
+  paid      Boolean
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  message Message @relation(fields: [messageId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  media   Media   @relation(fields: [creatorId, mediaId], references: [creatorId, id], onDelete: Restrict, onUpdate: Restrict)
+  prices  Price[]
+  orders  Order[]
+
+  @@unique([id, creatorId])
+  @@unique([messageId, creatorId])
+  @@unique([creatorId, mediaId])
+  @@map("message_attachments")
+}
+
+/// A reply template (D-4, F-73): up to 20 per creator, up to three of them
+/// as quick replies, which fill the answer in without sending it.
+model ReplyTemplate {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  /// One line, 1 to 60 characters.
+  name      String
+  /// 2 to 1200 characters, as a message.
+  body      String
+  /// 1 to 3 for a quick reply, in that order; null for none.
+  quickSlot Int?     @map("quick_slot") @db.SmallInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([id, creatorId])
+  @@unique([creatorId, quickSlot])
+  @@index([creatorId, createdAt])
+  @@map("reply_templates")
+}
+
+/// A fan the creator blocked (F-73 point 11): the fan cannot write any
+/// more; paid messages still open run on. Unblocking removes the row.
+model InboxBlock {
+  creatorId String   @map("creator_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  /// The member of the team who blocked.
+  blockedBy String   @map("blocked_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user    User    @relation("InboxBlockOf", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  by      User    @relation("InboxBlockBy", fields: [blockedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([creatorId, userId])
+  @@index([userId])
+  @@index([blockedBy])
+  @@map("inbox_blocks")
 }

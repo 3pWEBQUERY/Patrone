@@ -324,7 +324,9 @@ export async function saveWantedPayoutInterval(
 }
 
 /** When the creator was paid for the first time; null before (F-51). */
-export async function firstPaymentAt(tenant: TenantDb): Promise<Date | null> {
+export async function firstPaymentAt(
+  tenant: Pick<TenantModels, 'ledgerTransaction'>,
+): Promise<Date | null> {
   const first = await tenant.ledgerTransaction.findFirst({
     where: { kind: 'payment' },
     orderBy: { occurredAt: 'asc' },
@@ -419,32 +421,8 @@ export async function scheduleTransfer(
   },
 ): Promise<{ created: boolean; transfer: TransferRow }> {
   const tenant = db.forCreator(input.creatorId);
-  const payment = await loadJournal(tenant, input.paymentId);
-  if (payment === null || payment.kind !== 'payment') {
-    throw new TransferError('not_a_payment', 'Only a payment booking has a share to transfer');
-  }
-  const share = payment.lines.find((line) => line.account === 'creator_payable');
-  if (share === undefined || share.amount.amount >= 0n) {
-    throw new TransferError('no_share', 'The payment books no share for the creator');
-  }
-  const existing = await tenant.transfer.findFirst({
-    where: { paymentId: input.paymentId, kind: 'share' },
-    select: TRANSFER,
-  });
-  if (existing !== null) return { created: false, transfer: existing };
   try {
-    const transfer = await tenant.transfer.create({
-      data: {
-        creatorId: tenant.creatorId,
-        paymentId: input.paymentId,
-        amount: -share.amount.amount,
-        currency: share.amount.currency,
-        sourceChargeId: input.sourceChargeId,
-        dueAt: input.dueAt,
-      },
-      select: TRANSFER,
-    });
-    return { created: true, transfer };
+    return await tenant.transaction((tx) => planShareTransfer(tx, tenant.creatorId, input));
   } catch (error) {
     if (isUniqueViolation(error, TRANSFER_PAYMENT_INDEX)) {
       const winner = await tenant.transfer.findFirst({
@@ -455,6 +433,48 @@ export async function scheduleTransfer(
     }
     throw translateDbError(error);
   }
+}
+
+/**
+ * `scheduleTransfer` inside a transaction of the creator, for work that
+ * plans the share together with something else (an answer to a paid
+ * message, section 24). Two at the same moment: the unique index refuses
+ * the second, which then rolls back.
+ */
+export async function planShareTransfer(
+  tx: TenantModels,
+  creatorId: string,
+  input: {
+    readonly paymentId: string;
+    readonly sourceChargeId: string | null;
+    readonly dueAt: Date;
+  },
+): Promise<{ created: boolean; transfer: TransferRow }> {
+  const payment = await loadJournal(tx, input.paymentId);
+  if (payment === null || payment.kind !== 'payment') {
+    throw new TransferError('not_a_payment', 'Only a payment booking has a share to transfer');
+  }
+  const share = payment.lines.find((line) => line.account === 'creator_payable');
+  if (share === undefined || share.amount.amount >= 0n) {
+    throw new TransferError('no_share', 'The payment books no share for the creator');
+  }
+  const existing = await tx.transfer.findFirst({
+    where: { paymentId: input.paymentId, kind: 'share' },
+    select: TRANSFER,
+  });
+  if (existing !== null) return { created: false, transfer: existing };
+  const transfer = await tx.transfer.create({
+    data: {
+      creatorId,
+      paymentId: input.paymentId,
+      amount: -share.amount.amount,
+      currency: share.amount.currency,
+      sourceChargeId: input.sourceChargeId,
+      dueAt: input.dueAt,
+    },
+    select: TRANSFER,
+  });
+  return { created: true, transfer };
 }
 
 export async function findTransfer(

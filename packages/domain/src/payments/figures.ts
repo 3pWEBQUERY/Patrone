@@ -26,8 +26,19 @@ import { RATE_BASE_CURRENCY, RATE_SCALE, type ExchangeRates } from '../offers/pr
 
 // ── What a booking says ──────────────────────────────────────────────────
 
-/** What fans pay for (template: «Mitgliedschaft», «Beitrag», «Produkt», «Trinkgeld»). */
-export const REVENUE_KINDS = ['membership', 'post', 'product', 'tip'] as const;
+/**
+ * What fans pay for (template: «Mitgliedschaft», «Beitrag», «Produkt»,
+ * «Trinkgeld»), and in the inbox a paid message or attachment (section 24;
+ * PRD ST-3: revenue by kind).
+ */
+export const REVENUE_KINDS = [
+  'membership',
+  'post',
+  'product',
+  'tip',
+  'message',
+  'attachment',
+] as const;
 export type RevenueKind = (typeof REVENUE_KINDS)[number];
 
 /**

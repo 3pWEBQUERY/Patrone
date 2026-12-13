@@ -85,8 +85,18 @@ export const platformSchema = z.object({
   NEW_CREATOR_PERIOD_DAYS: z.coerce.number().int().min(0),
   // Countries a payout account can be opened in (PRD section 2: CH, DE, AT).
   PAYOUT_COUNTRIES: countryList,
+  // F-11, F-73: the price a creator starts with, in minor units of the page's
+  // currency, and the deadline in hours; each creator changes both.
   PAID_MESSAGE_DEFAULT_PRICE_MINOR: positiveInt,
   PAID_MESSAGE_DEFAULT_DEADLINE_HOURS: positiveInt,
+  // F-73: the deadlines a creator can choose, whole days from the first to the last.
+  PAID_MESSAGE_MIN_DEADLINE_HOURS: positiveInt.default(24),
+  PAID_MESSAGE_MAX_DEADLINE_HOURS: positiveInt.default(168),
+  // F-73: hours before the deadline that the creator is reminded.
+  PAID_MESSAGE_REMINDER_HOURS: positiveInt.default(12),
+  // F-73: at most one e-mail per conversation in this many minutes about free
+  // messages to the creator, and about answers to the fan.
+  INBOX_EMAIL_INTERVAL_MINUTES: positiveInt.default(60),
   // PRD section 12: signed links are valid for at most 5 minutes.
   SIGNED_URL_TTL_SECONDS: positiveInt.max(300),
   TRASH_RETENTION_DAYS: positiveInt,
@@ -299,7 +309,17 @@ export interface PlatformConfig {
   newCreatorPeriodDays: number;
   /** Countries a payout account can be opened in (ISO 3166-1 alpha-2). */
   payoutCountries: readonly string[];
-  paidMessage: { defaultPriceMinor: number; defaultDeadlineHours: number };
+  paidMessage: {
+    defaultPriceMinor: number;
+    defaultDeadlineHours: number;
+    /** The deadlines a creator can choose: whole days within these bounds (F-73). */
+    minDeadlineHours: number;
+    maxDeadlineHours: number;
+    /** Hours before the deadline that the creator is reminded (F-73). */
+    reminderHours: number;
+  };
+  /** At most one inbox e-mail per conversation in this many minutes (F-73). */
+  inboxEmailIntervalMinutes: number;
   signedUrlTtlSeconds: number;
   trashRetentionDays: number;
   /** Days a data export can be downloaded before it is deleted (F-50). */
@@ -513,6 +533,8 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
   if (env.DUNNING_REMINDER_DAYS >= env.DUNNING_GRACE_DAYS) {
     throw new ConfigError(['DUNNING_REMINDER_DAYS: must be less than DUNNING_GRACE_DAYS']);
   }
+  const deadlines = paidMessageProblems(env);
+  if (deadlines.length > 0) throw new ConfigError(deadlines);
   const comparison = [
     env.FEE_COMPARISON_NAME,
     env.FEE_COMPARISON_SOURCE_URL,
@@ -558,11 +580,39 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
     paidMessage: {
       defaultPriceMinor: env.PAID_MESSAGE_DEFAULT_PRICE_MINOR,
       defaultDeadlineHours: env.PAID_MESSAGE_DEFAULT_DEADLINE_HOURS,
+      minDeadlineHours: env.PAID_MESSAGE_MIN_DEADLINE_HOURS,
+      maxDeadlineHours: env.PAID_MESSAGE_MAX_DEADLINE_HOURS,
+      reminderHours: env.PAID_MESSAGE_REMINDER_HOURS,
     },
+    inboxEmailIntervalMinutes: env.INBOX_EMAIL_INTERVAL_MINUTES,
     signedUrlTtlSeconds: env.SIGNED_URL_TTL_SECONDS,
     trashRetentionDays: env.TRASH_RETENTION_DAYS,
     dataExportKeepDays: env.DATA_EXPORT_KEEP_DAYS,
   };
+}
+
+/**
+ * The deadlines of paid messages are whole days (F-73); the default is one of
+ * them, and the reminder goes out while the shortest deadline still runs.
+ */
+function paidMessageProblems(env: PlatformEnv): string[] {
+  const min = env.PAID_MESSAGE_MIN_DEADLINE_HOURS;
+  const max = env.PAID_MESSAGE_MAX_DEADLINE_HOURS;
+  const fallback = env.PAID_MESSAGE_DEFAULT_DEADLINE_HOURS;
+  const problems: string[] = [];
+  if (min % 24 !== 0 || max % 24 !== 0) {
+    problems.push('PAID_MESSAGE_MIN_DEADLINE_HOURS, PAID_MESSAGE_MAX_DEADLINE_HOURS: whole days');
+  }
+  if (max < min) {
+    problems.push('PAID_MESSAGE_MAX_DEADLINE_HOURS: must not be less than the minimum');
+  }
+  if (fallback % 24 !== 0 || fallback < min || fallback > max) {
+    problems.push('PAID_MESSAGE_DEFAULT_DEADLINE_HOURS: a whole day between minimum and maximum');
+  }
+  if (env.PAID_MESSAGE_REMINDER_HOURS >= min) {
+    problems.push('PAID_MESSAGE_REMINDER_HOURS: must be less than the shortest deadline');
+  }
+  return problems;
 }
 
 /** In production files travel over TLS only. */

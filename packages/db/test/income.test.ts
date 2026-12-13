@@ -351,11 +351,11 @@ describe('income bookings', () => {
     ).toEqual([]);
     expect(await ctx.db.income.counts(s.creator.id, null, null)).toEqual({
       all: 4,
-      byKind: { membership: 1, post: 1, product: 1, tip: 1 },
+      byKind: { membership: 1, post: 1, product: 1, tip: 1, message: 0, attachment: 0 },
     });
     expect(await ctx.db.income.counts(s.creator.id, later, null)).toEqual({
       all: 0,
-      byKind: { membership: 0, post: 0, product: 0, tip: 0 },
+      byKind: { membership: 0, post: 0, product: 0, tip: 0, message: 0, attachment: 0 },
     });
   });
 
@@ -463,7 +463,7 @@ describe('income bookings', () => {
     expect(total).toEqual({
       currency: 'CHF',
       payments: 3,
-      gross: { membership: 0n, post: 1500n, product: 0n, tip: 0n },
+      gross: { membership: 0n, post: 1500n, product: 0n, tip: 0n, message: 0n, attachment: 0n },
       refunded: sum(refundRows, (row) => row.figures.gross.amount),
       disputed: sum(disputeRows, (row) => row.figures.gross.amount),
       tax: sum(rows, (row) => row.figures.tax.amount),
@@ -624,7 +624,7 @@ describe('sums and shares', () => {
       {
         currency: 'CHF',
         payments: 0,
-        gross: { membership: 0n, post: 0n, product: 0n, tip: 0n },
+        gross: { membership: 0n, post: 0n, product: 0n, tip: 0n, message: 0n, attachment: 0n },
         refunded: 0n,
         disputed: 0n,
         tax: 0n,
@@ -907,7 +907,14 @@ describe('daily summary', () => {
         day,
         currency,
         payments: total?.payments ?? 0,
-        gross: total?.gross ?? { membership: 0n, post: 0n, product: 0n, tip: 0n },
+        gross: total?.gross ?? {
+          membership: 0n,
+          post: 0n,
+          product: 0n,
+          tip: 0n,
+          message: 0n,
+          attachment: 0n,
+        },
         refunded: total?.refunded ?? 0n,
         disputed: total?.disputed ?? 0n,
         tax: total?.tax ?? 0n,

@@ -1,3 +1,4 @@
+import type { EntitlementSource, ResourceType } from '@aera/domain';
 import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { isUuid } from './tenant.js';
 
@@ -30,9 +31,9 @@ export interface Fans {
 export interface HeldEntitlement {
   readonly id: string;
   readonly creatorId: string;
-  readonly resourceType: 'tier' | 'post' | 'product' | 'course' | 'live_event' | 'pass';
+  readonly resourceType: ResourceType;
   readonly resourceId: string;
-  readonly sourceType: 'subscription' | 'order' | 'gift' | 'loyalty' | 'manual';
+  readonly sourceType: EntitlementSource;
   readonly sourceId: string | null;
   readonly startsAt: Date;
   readonly endsAt: Date | null;

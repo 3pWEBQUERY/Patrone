@@ -82,7 +82,41 @@ describe('loadPlatformConfig', () => {
     expect(config.dunningGraceDays).toBe(7);
     expect(config.dunningReminderDays).toBe(2);
     expect(config.feeBearers).toEqual({ refund: 'platform', dispute: 'platform' });
-    expect(config.paidMessage).toEqual({ defaultPriceMinor: 500, defaultDeadlineHours: 72 });
+    expect(config.paidMessage).toEqual({
+      defaultPriceMinor: 500,
+      defaultDeadlineHours: 72,
+      minDeadlineHours: 24,
+      maxDeadlineHours: 168,
+      reminderHours: 12,
+    });
+    expect(config.inboxEmailIntervalMinutes).toBe(60);
+  });
+
+  it('keeps the deadlines of paid messages to whole days around the default (F-73)', () => {
+    const config = loadPlatformConfig({
+      ...platformEnv,
+      PAID_MESSAGE_MIN_DEADLINE_HOURS: '48',
+      PAID_MESSAGE_MAX_DEADLINE_HOURS: '96',
+      PAID_MESSAGE_REMINDER_HOURS: '6',
+      INBOX_EMAIL_INTERVAL_MINUTES: '30',
+    });
+    expect(config.paidMessage).toMatchObject({
+      minDeadlineHours: 48,
+      maxDeadlineHours: 96,
+      reminderHours: 6,
+    });
+    expect(config.inboxEmailIntervalMinutes).toBe(30);
+    const refused = [
+      { PAID_MESSAGE_MIN_DEADLINE_HOURS: '36' },
+      { PAID_MESSAGE_MAX_DEADLINE_HOURS: '100' },
+      { PAID_MESSAGE_MIN_DEADLINE_HOURS: '96', PAID_MESSAGE_MAX_DEADLINE_HOURS: '48' },
+      { PAID_MESSAGE_DEFAULT_DEADLINE_HOURS: '200' },
+      { PAID_MESSAGE_DEFAULT_DEADLINE_HOURS: '60' },
+      { PAID_MESSAGE_REMINDER_HOURS: '24' },
+    ];
+    for (const change of refused) {
+      expect(() => loadPlatformConfig({ ...platformEnv, ...change })).toThrow(ConfigError);
+    }
   });
 
   it('lets the fees of refunds and disputes fall on the creator only when configured (F-67)', () => {

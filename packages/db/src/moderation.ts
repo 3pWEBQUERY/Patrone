@@ -13,7 +13,8 @@ import { isUniqueViolation, translateDbError } from './errors.js';
  * action of the moderation is written to the audit log in its transaction.
  */
 
-export type ContentTargetType = 'page' | 'post' | 'product';
+/** A message is reported with its attachment (section 24, F-73 point 11). */
+export type ContentTargetType = 'page' | 'post' | 'product' | 'message';
 export type LockTargetType = ContentTargetType | 'user';
 
 /** Content of one creator. For a page the id is the creator's id. */
@@ -317,6 +318,15 @@ export function createModeration(client: PrismaClient): Moderation {
               ...around,
             };
       }
+      case 'message': {
+        const message = await db.message.findUnique({
+          where: { id_creatorId: { id: target.id, creatorId: target.creatorId } },
+          select: { lockedAt: true },
+        });
+        return message === null
+          ? { exists: false, deleted: false, lockedAt: null, ...around }
+          : { exists: true, deleted: false, lockedAt: message.lockedAt, ...around };
+      }
     }
   }
 
@@ -334,13 +344,19 @@ export function createModeration(client: PrismaClient): Moderation {
         };
   }
 
-  /** Content a person can see and so report: public, not in the trash, not locked. */
+  /**
+   * Content a person can see and so report: public, not in the trash, not
+   * locked. A message is seen in its conversation, whether the page is
+   * online or not; who may report it, the access check decides.
+   */
   async function reportable(tx: Tx, target: ContentRef): Promise<boolean> {
-    const page = await tx.page.findUnique({
-      where: { creatorId: target.creatorId },
-      select: { publishedAt: true },
-    });
-    if (page === null || page.publishedAt === null) return false;
+    if (target.type !== 'message') {
+      const page = await tx.page.findUnique({
+        where: { creatorId: target.creatorId },
+        select: { publishedAt: true },
+      });
+      if (page === null || page.publishedAt === null) return false;
+    }
     const state = await contentState(tx, target);
     if (state.pageLockedAt !== null || state.ownerLockedAt !== null) return false;
     if (!state.exists || state.deleted || state.lockedAt !== null) return false;
@@ -361,7 +377,8 @@ export function createModeration(client: PrismaClient): Moderation {
     const creatorIds = [...new Set(items.map((item) => item.creatorId))];
     const postKeys = items.filter((item) => item.targetType === 'post');
     const productKeys = items.filter((item) => item.targetType === 'product');
-    const [creators, posts, products] = await Promise.all([
+    const messageKeys = items.filter((item) => item.targetType === 'message');
+    const [creators, posts, products, messages] = await Promise.all([
       client.creator.findMany({
         where: { id: { in: creatorIds } },
         select: { id: true, slug: true, page: { select: { name: true } } },
@@ -380,6 +397,14 @@ export function createModeration(client: PrismaClient): Moderation {
             },
             select: { creatorId: true, id: true, name: true },
           }),
+      messageKeys.length === 0
+        ? []
+        : client.message.findMany({
+            where: {
+              OR: messageKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
+            },
+            select: { creatorId: true, id: true, body: true },
+          }),
     ]);
     const pages = new Map(
       creators.map((creator) => [
@@ -390,6 +415,13 @@ export function createModeration(client: PrismaClient): Moderation {
     const postTitles = new Map(posts.map((post) => [`${post.creatorId}/${post.id}`, post.title]));
     const productNames = new Map(
       products.map((product) => [`${product.creatorId}/${product.id}`, product.name]),
+    );
+    // A message has no title: the start of its text stands for it.
+    const messageStarts = new Map(
+      messages.map((message) => [
+        `${message.creatorId}/${message.id}`,
+        message.body === null ? null : excerpt(message.body),
+      ]),
     );
     return {
       pages,
@@ -402,6 +434,8 @@ export function createModeration(client: PrismaClient): Moderation {
             return postTitles.get(key) ?? null;
           case 'product':
             return productNames.get(key) ?? null;
+          case 'message':
+            return messageStarts.get(key) ?? null;
         }
       },
     };
@@ -528,6 +562,12 @@ export function createModeration(client: PrismaClient): Moderation {
           case 'product':
             await tx.product.update({
               where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
+              data: { lockedAt },
+            });
+            break;
+          case 'message':
+            await tx.message.update({
+              where: { id_creatorId: { id: target.id, creatorId: target.creatorId } },
               data: { lockedAt },
             });
             break;
@@ -868,6 +908,23 @@ export function createModeration(client: PrismaClient): Moderation {
         });
         return toNotice(user ?? undefined, null);
       }
+      // A message is told to the person who wrote it: a fan, or someone of
+      // the creator's team (F-73 point 11).
+      if (target.type === 'message') {
+        const [message, { title }] = await Promise.all([
+          client.message.findUnique({
+            where: { id_creatorId: { id: target.id, creatorId: target.creatorId } },
+            select: { sender: { select: { email: true, locale: true, anonymizedAt: true } } },
+          }),
+          titlesOf([{ creatorId: target.creatorId, targetType: 'message', targetId: target.id }]),
+        ]);
+        const name = title({
+          creatorId: target.creatorId,
+          targetType: 'message',
+          targetId: target.id,
+        });
+        return toNotice(message?.sender, name);
+      }
       // The owner is read to tell them; who acts for the creator is decided
       // by the access check alone.
       const [creator, { title }] = await Promise.all([
@@ -1057,6 +1114,15 @@ const SYSTEM_MESSAGE_FIELDS = {
 } as const;
 
 /** A lock closed the report between the read and the write. */
+/** How much of a message stands for it in the queue. */
+const EXCERPT_LENGTH = 80;
+
+function excerpt(text: string): string {
+  const line = text.replace(/\s+/g, ' ');
+  const chars = [...line];
+  return chars.length <= EXCERPT_LENGTH ? line : `${chars.slice(0, EXCERPT_LENGTH - 1).join('')}…`;
+}
+
 class ConcurrentCloseError extends Error {
   constructor() {
     super('The report was closed at the same time');

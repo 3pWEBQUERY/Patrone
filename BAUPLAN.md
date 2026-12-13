@@ -1493,6 +1493,65 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Sperre unter 18.
     - Fotos 390 und 1440 px, axe, Bericht.
 - **Stand:** in Arbeit.
+  - **Teil 1 gebaut (13.12.2026):**
+    - `domain` (`inbox`):
+      - Wer schreiben darf (F-73, Punkt 1): alle Fans gegen Bezahlung (Startwert), Mitglieder kostenlos und alle anderen gegen Bezahlung, oder nur Mitglieder kostenlos. Gesperrte Fans schreiben nicht.
+      - Grenzen für Text, Frist (ganze Tage), Vorlagen und Schnellantworten.
+      - Stand einer bezahlten Nachricht: offen, beantwortet, abgelaufen, erstattet. Bis die Zahlung gebucht ist, bleibt der Text bei der Bestellung; erst dann entsteht die Nachricht.
+      - Fälligkeit, «Frist läuft ab», Erinnerung, welche Nachrichten eine Antwort beantwortet, wann ihr Transfer fällig ist (`transferDueAfterAnswer`), Filter.
+    - Konfiguration:
+      - `PAID_MESSAGE_MIN_DEADLINE_HOURS` (24) und `PAID_MESSAGE_MAX_DEADLINE_HOURS` (168).
+      - `PAID_MESSAGE_REMINDER_HOURS` (12) und `INBOX_EMAIL_INTERVAL_MINUTES` (60).
+      - Dazu die bestehenden Startwerte für Preis und Frist. Die Startfrist muss eine der wählbaren Fristen sein.
+    - Migration `20261213100000_postfach_werte`:
+      - Bestellarten `message` und `attachment`.
+      - Ressource `attachment`.
+      - Meldeziel `message`.
+      - Benachrichtigungen `inbox_paid`, `inbox_free` und `inbox_answer`.
+    - Migration `20261213100100_postfach`:
+      - Sechs Tabellen: `inbox_settings`, `conversations`, `messages`, `message_attachments`, `reply_templates` und `inbox_blocks`.
+      - Trigger: Nachrichten werden nur ergänzt. Ein Stand geht nur vorwärts. Der Text verschwindet nur mit dem Konto. Eine bezahlte Nachricht passt zu ihrer Bestellung. Ein Anhang ändert sich nie. Höchstens 20 Vorlagen. Gesperrte Fans schreiben nicht.
+      - Die Prüfungen für Bestellungen, Berechtigungen und Preise kennen die neuen Arten.
+    - db-Modul `inbox`, jede Abfrage mit `creator_id`:
+      - Einstellungen und Preise.
+      - Unterhaltungen mit Filter und Cursor, für Creator und Fan. Nachrichten lesen und als gelesen markieren.
+      - Kostenlos schreiben. Eine bezahlte Nachricht entsteht erst mit der gebuchten Zahlung, aus dem Text der Bestellung, und ihre Frist beginnt dann (`openPaidMessage`).
+      - Antworten mit Anhang, kostenlos oder bezahlt: In einer Transaktion werden die offenen bezahlten Nachrichten beantwortet und ihre Transfers angesetzt.
+      - Fällige Fristen ablaufen lassen, mit automatischer, voller Erstattung. Fällige Erinnerungen.
+      - Vorlagen, Sperren und E-Mail-Bündelung.
+    - Die neuen Arten sind durchgezogen:
+      - Erstattungen und Rückbuchungen.
+      - Einnahmen: eigene Erlösarten `message` und `attachment`, in `analytics_daily` und in den Zählungen der API.
+      - Moderation, Kontolöschung, Datenauskunft und Beleg.
+      - Admin-Schemas und E-Mail-Arten.
+      - Der Worker setzt beim Checkout einer Nachricht keinen Transfer an.
+  - **Abweichungen vom Plan (Teil 1):**
+    - Jeder Upload lässt sich nur einmal anhängen, wie bei Beitrags- und Produktdateien. Wer dieselbe Datei nochmals senden will, lädt sie neu hoch (`attachment_used`). Die API in Teil 3 antwortet darauf verständlich.
+    - Erstattung oder Rückbuchung vor der Antwort schliesst die Nachricht (`refunded`), ohne Rückholung beim Creator. Vor der Antwort gibt es nur volle Erstattungen, danach auch teilweise.
+    - F-73 ist um diese Entscheide ergänzt.
+  - **Tests Teil 1 (lokal; Docker ist aus, darum fehlen S3, ClamAV und Mailpit):**
+    - domain: 517 bestanden, davon 26 in `inbox.test.ts`.
+    - db:
+      - 513 bestanden, davon 26 Datenbanktests in `inbox.test.ts`.
+      - Diese 26 prüfen: Einstellungen, freie und bezahlte Nachrichten, Transfer mit der Antwort, Ablauf mit Erstattung, Wettlauf von Antwort und Ablauf, Erstattung und Rückbuchung vor und nach der Antwort, Anhänge, Moderation, rohe SQL-Fälle gegen die Trigger, Vorlagen, Sperren, Listen, Mandanten und Kontolöschung.
+      - Abdeckung db: 97,7 % der Anweisungen, 94,0 % der Verzweigungen. `inbox.ts`: 97,5 % der Anweisungen, 92,4 % der Verzweigungen, 100 % der Funktionen.
+    - API:
+      - 788 bestanden, **2 fehlgeschlagen** (Mandantenmatrix für Mediendateien), 2 Dateien abgebrochen (`library`, `media`), alle wegen S3.
+      - 39 übersprungen. Architekturprüfung grün.
+    - Worker:
+      - 200 bestanden, **5 fehlgeschlagen** (3 ClamAV, 2 Mailpit), 2 Dateien abgebrochen (`data-export`, `media`; S3).
+      - 39 übersprungen.
+    - E-Mail: 85 bestanden, **3 fehlgeschlagen** (Mailpit). i18n 11 bestanden.
+    - Typen in allen Paketen fehlerfrei.
+  - **Für die nächsten Teile vorgemerkt:**
+    - Teil 2:
+      - Worker für Fristen und Erinnerungen.
+      - Erneute Erstattung, wenn eine Erstattung fehlschlägt oder eine Rückbuchung gewonnen ist (`owedToFan`).
+      - `@aera/access` für Unterhaltung und Anhang.
+    - Teil 3:
+      - Melden von Nachrichten und die Admin-Prüfansicht dafür.
+      - Bibliothek und Datenexport mit Nachrichten und Anhängen.
+    - Teil 4: Bezeichnungen der neuen Erlösarten im Studio (Einnahmen) und im Admin-Bereich (Zahlungen).
 
 ### 25. Stream-Alerts
 - **PRD:** SW-1.

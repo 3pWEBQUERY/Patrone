@@ -282,6 +282,8 @@ function purchaseReceipt(
     format(job.locale, texts.number, values),
     format(job.locale, texts.date, values),
   ];
+  const label = format(job.locale, texts.button, values);
+  const signIn = format(job.locale, texts.signIn, values);
   const url = escapeHtml(job.url);
   const html = layout(
     job.locale,
@@ -290,8 +292,8 @@ function purchaseReceipt(
       `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
       `<p style="margin:0 0 16px">${escapeHtml(body)}</p>`,
       `<p style="margin:0 0 24px">${facts.map(escapeHtml).join('<br>')}</p>`,
-      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
-      `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.signIn)}</p>`,
+      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(label)}</a></p>`,
+      `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(signIn)}</p>`,
     ].join('\n'),
     texts.footer,
   );
@@ -302,9 +304,9 @@ function purchaseReceipt(
     '',
     ...facts,
     '',
-    `${texts.button}: ${job.url}`,
+    `${label}: ${job.url}`,
     '',
-    texts.signIn,
+    signIn,
     '',
     '—',
     texts.footer,
@@ -414,7 +416,10 @@ function paymentRecovery(
   return { subject: format(job.locale, texts.subject, values), text, html };
 }
 
-/** The name a refund or a dispute gives what was paid for: the title, the product, or the tier. */
+/**
+ * The name a refund or a dispute gives what was paid for: the title, the
+ * product, or the tier; a tip, a message or an attachment has none.
+ */
 function paidItemName(item: Extract<EmailJob, { kind: 'refund_notice' }>['item']): string {
   switch (item.kind) {
     case 'post':
@@ -424,6 +429,8 @@ function paidItemName(item: Extract<EmailJob, { kind: 'refund_notice' }>['item']
     case 'membership':
       return item.tierName;
     case 'tip':
+    case 'message':
+    case 'attachment':
       return '';
   }
 }
@@ -559,7 +566,10 @@ function disputeNotice(
   const taken = [
     format(job.locale, texts.share, values),
     ...(job.fee === null ? [] : [format(job.locale, texts.fee, values)]),
-    ...(job.item.kind === 'tip' ? [] : [format(job.locale, texts.ends, values)]),
+    // A tip or a message gave no access, so nothing ends with it.
+    ...(job.item.kind === 'tip' || job.item.kind === 'message'
+      ? []
+      : [format(job.locale, texts.ends, values)]),
   ].join(' ');
   const html = layout(
     job.locale,

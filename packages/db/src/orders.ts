@@ -1,20 +1,25 @@
 import { type Journal, type OrderKind, type OrderStatus, type PostedJournal } from '@aera/domain';
 import type { Prisma, PrismaClient } from './generated/prisma/client.js';
+import { openPaidMessage } from './inbox.js';
 import { postJournalWith } from './ledger.js';
 import { ReceiptRace, takeReceiptNumber, withReceiptRetry } from './receipts.js';
 import { isUuid, type TenantDb, type TenantModels } from './tenant.js';
 
 /**
  * Orders of fans (section 19; PRD E-3 to E-6, F-2, F-3, F-5; F-55 to F-58):
- * a post on its own, a product or a tip.
+ * a post on its own, a product or a tip; in the inbox a paid message or a
+ * paid attachment (section 24; D-2, D-3).
  *
  * - An order opens before the checkout, with the amount the server worked
  *   out; a product with licence keys holds one free key from then on, so
  *   that two fans never pay for the last key.
  * - Paying books the payment, grants the entitlement and closes the order
  *   in one transaction of the creator; the database refuses a paid order
- *   without its booking or its entitlement (migration checkout).
- * - A failed or expired order lets go of its key and of a guest's address.
+ *   without its booking or its entitlement (migration checkout). A paid
+ *   message gets no entitlement: its text moves from the order into the
+ *   conversation, where its deadline starts (inbox.ts).
+ * - A failed or expired order lets go of its key, of a guest's address and
+ *   of the text of a message.
  * - The receipt number follows the payment, without gaps (F-57).
  *
  * Everything about one creator's orders goes through the creator's TenantDb.
@@ -28,6 +33,8 @@ export interface OrderRow {
   readonly kind: OrderKind;
   readonly postId: string | null;
   readonly productId: string | null;
+  /** Set exactly for an attachment (section 24). */
+  readonly attachmentId: string | null;
   readonly priceId: string | null;
   readonly amount: number;
   readonly currency: string;
@@ -56,6 +63,7 @@ const ORDER = {
   kind: true,
   postId: true,
   productId: true,
+  attachmentId: true,
   priceId: true,
   amount: true,
   currency: true,
@@ -138,7 +146,20 @@ export type NewOrder =
       readonly productId: string;
       readonly priceId: string;
     })
-  | (NewOrderBase & { readonly kind: 'tip'; readonly tipMessage: string | null });
+  | (NewOrderBase & { readonly kind: 'tip'; readonly tipMessage: string | null })
+  /** A paid message (D-2): its text waits in the order for the payment. */
+  | (NewOrderBase & {
+      readonly kind: 'message';
+      readonly priceId: string;
+      /** Normalised and checked by the caller (`messageTextProblem`). */
+      readonly messageBody: string;
+    })
+  /** A paid attachment (D-3), bought by the fan of its conversation. */
+  | (NewOrderBase & {
+      readonly kind: 'attachment';
+      readonly attachmentId: string;
+      readonly priceId: string;
+    });
 
 /** How the payment of an order is found in the ledger. */
 export function orderPaymentKey(orderId: string): string {
@@ -159,6 +180,7 @@ export async function openOrder(tenant: TenantDb, input: NewOrder): Promise<Orde
         kind: input.kind,
         postId: input.kind === 'post' ? input.postId : null,
         productId: input.kind === 'product' ? input.productId : null,
+        attachmentId: input.kind === 'attachment' ? input.attachmentId : null,
         priceId: input.kind === 'tip' ? null : input.priceId,
         amount: input.amount,
         currency: input.currency,
@@ -167,6 +189,7 @@ export async function openOrder(tenant: TenantDb, input: NewOrder): Promise<Orde
         guestEmail: input.buyer.kind === 'guest' ? input.buyer.email : null,
         claimHash: input.buyer.kind === 'guest' ? Uint8Array.from(input.buyer.claimHash) : null,
         tipMessage: input.kind === 'tip' ? input.tipMessage : null,
+        messageBody: input.kind === 'message' ? input.messageBody : null,
         locale: input.locale,
       },
       select: { id: true },
@@ -290,7 +313,8 @@ export async function markOrderProcessing(
 
 /**
  * The payment failed or the checkout ran out: the order ends, lets go of
- * its licence key and forgets the address a guest typed.
+ * its licence key and forgets the address a guest typed and the text of a
+ * message that never reached the creator.
  */
 export async function endOrder(
   tenant: TenantDb,
@@ -301,7 +325,7 @@ export async function endOrder(
       input.status === 'expired' ? ['open' as const] : ['open' as const, 'processing' as const];
     const { count } = await tx.order.updateMany({
       where: { id: input.orderId, status: { in: from } },
-      data: { status: input.status, guestEmail: null, updatedAt: input.at },
+      data: { status: input.status, guestEmail: null, messageBody: null, updatedAt: input.at },
     });
     if (count === 1) {
       await tx.licenseKey.updateMany({
@@ -333,9 +357,10 @@ export type PaidOrder =
 
 /**
  * Pays an order in one transaction: the booking of the payment, the
- * entitlement of the buyer (not for a tip), and the order itself. The key
- * the order holds is now sold. A failed or expired order is refused
- * (`not_payable`): that money needs a look by hand.
+ * entitlement of the buyer (not for a tip or a message), and the order
+ * itself. The key the order holds is now sold; a paid message joins its
+ * conversation, open with its deadline. A failed or expired order is
+ * refused (`not_payable`): that money needs a look by hand.
  */
 export async function payOrder(tenant: TenantDb, input: OrderPayment): Promise<PaidOrder> {
   const { journal } = input;
@@ -356,6 +381,13 @@ export async function payOrder(tenant: TenantDb, input: OrderPayment): Promise<P
     if (buyerId === null) {
       throw new OrderError('buyer_missing', 'A guest order needs the account of its buyer');
     }
+    // The text of a message moves into the conversation (check constraint
+    // orders_message_body: it stays with the order only while unpaid).
+    const text =
+      order.kind === 'message'
+        ? ((await tx.order.findFirst({ where: { id: order.id }, select: { messageBody: true } }))
+            ?.messageBody ?? null)
+        : null;
     const booked = await postJournalWith(tx, journal);
     await tx.order.update({
       where: { id: order.id },
@@ -368,20 +400,30 @@ export async function payOrder(tenant: TenantDb, input: OrderPayment): Promise<P
         providerChargeId: input.providerChargeId,
         paymentMethod: input.paymentMethod,
         guestEmail: null,
+        messageBody: null,
       },
     });
-    if (order.kind !== 'tip') {
-      const resourceId = order.kind === 'post' ? order.postId : order.productId;
+    const sold = soldResource(order);
+    if (sold !== null) {
       await tx.entitlement.create({
         data: {
           creatorId: tenant.creatorId,
           userId: buyerId,
-          resourceType: order.kind,
-          resourceId: resourceId as string,
+          resourceType: sold.type,
+          resourceId: sold.id,
           sourceType: 'order',
           sourceId: order.id,
           startsAt: input.paidAt,
         },
+      });
+    }
+    if (order.kind === 'message') {
+      await openPaidMessage(tx, {
+        creatorId: tenant.creatorId,
+        orderId: order.id,
+        fanId: buyerId,
+        body: text,
+        paidAt: input.paidAt,
       });
     }
     return {
@@ -418,6 +460,27 @@ export async function licenseKeyOf(tenant: TenantDb, orderId: string): Promise<s
   return key?.value ?? null;
 }
 
+/**
+ * What a paid order opens: its post, product or attachment. A tip opens
+ * nothing, and a message is answered, not opened. The check constraint
+ * orders_kind sets the id that goes with each kind.
+ */
+function soldResource(
+  order: OrderRow,
+): { readonly type: 'post' | 'product' | 'attachment'; readonly id: string } | null {
+  switch (order.kind) {
+    case 'post':
+      return order.postId === null ? null : { type: 'post', id: order.postId };
+    case 'product':
+      return order.productId === null ? null : { type: 'product', id: order.productId };
+    case 'attachment':
+      return order.attachmentId === null ? null : { type: 'attachment', id: order.attachmentId };
+    case 'tip':
+    case 'message':
+      return null;
+  }
+}
+
 /** Whether anyone ever started to buy this post or product; such rows stay (trash). */
 export async function hasOrders(
   tenant: TenantDb,
@@ -441,6 +504,10 @@ export interface PaidOrderSummary {
   readonly receiptNumber: string | null;
   /** The booking of the payment, for its refunds (section 22). */
   readonly paymentId: string;
+}
+
+function isLibraryKind(kind: OrderKind): kind is PaidOrderSummary['kind'] {
+  return kind === 'post' || kind === 'product' || kind === 'tip';
 }
 
 /** Where the next page of purchases starts: after this one. */
@@ -507,6 +574,8 @@ export function createOrders(client: PrismaClient): Orders {
         where: {
           buyerId,
           status: 'paid',
+          // Messages and attachments are listed with their conversation.
+          kind: { in: ['post', 'product', 'tip'] },
           ...(after === null
             ? {}
             : {
@@ -531,9 +600,12 @@ export function createOrders(client: PrismaClient): Orders {
           paymentId: true,
         },
       });
-      // A paid order holds both (check constraint); the types do not know it.
-      return rows.flatMap(({ paidAt, paymentId, ...row }) =>
-        paidAt === null || paymentId === null ? [] : [{ ...row, paidAt, paymentId }],
+      // A paid order holds both (check constraint), and the filter keeps the
+      // kinds of the library; the types know neither.
+      return rows.flatMap(({ paidAt, paymentId, kind, ...row }) =>
+        paidAt === null || paymentId === null || !isLibraryKind(kind)
+          ? []
+          : [{ ...row, kind, paidAt, paymentId }],
       );
     },
 

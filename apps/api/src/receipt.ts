@@ -31,7 +31,8 @@ export interface ReceiptContent {
   /** What was bought; a title only where the buyer may still see it. */
   readonly item:
     | { readonly kind: 'post' | 'product'; readonly title: string | null }
-    | { readonly kind: 'tip' }
+    /** A tip, or in the inbox a paid message or attachment (section 24): no title. */
+    | { readonly kind: 'tip' | 'message' | 'attachment' }
     | {
         readonly kind: 'membership';
         /** The tier the payment was for. */
@@ -61,7 +62,7 @@ export interface ReceiptText {
 }
 
 function itemKind(item: ReceiptContent['item']): string {
-  if (item.kind === 'tip' || item.kind === 'membership') return item.kind;
+  if (item.kind !== 'post' && item.kind !== 'product') return item.kind;
   if (item.title === null) return item.kind === 'post' ? 'untitledPost' : 'untitledProduct';
   return item.kind;
 }
@@ -76,7 +77,7 @@ export function receiptText(content: ReceiptContent): ReceiptText {
     timeZone: content.timeZone,
   });
   const { item } = content;
-  const title = item.kind === 'tip' ? '' : (item.title ?? '');
+  const title = 'title' in item ? (item.title ?? '') : '';
 
   const facts: [string, string][] = [
     [words.number, content.number],
@@ -148,7 +149,7 @@ export function creditNoteText(content: CreditNoteContent): ReceiptText {
     timeZone: content.timeZone,
   });
   const { item } = content;
-  const title = item.kind === 'tip' ? '' : (item.title ?? '');
+  const title = 'title' in item ? (item.title ?? '') : '';
 
   const facts: [string, string][] = [
     [words.number, content.number],

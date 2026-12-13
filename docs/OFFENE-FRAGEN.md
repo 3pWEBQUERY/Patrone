@@ -1276,5 +1276,21 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
       - Creator und Fan können eine Nachricht oder einen Anhang der Moderation melden (Abschnitt 14). Die Moderation sieht nur die gemeldete Nachricht.
   12. **Konto gelöscht:** Die Nachrichten eines gelöschten Kontos verlieren ihren Text («Gelöschtes Konto»). Zahlungen bleiben im Kontobuch. Der Datenexport eines Fans (Abschnitt 15) enthält seine Unterhaltungen.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut; Preis, Frist und wer schreiben darf sind je Creator einstellbar.
+- **Ergänzt beim Bau (Abschnitt 24 Teil 1, 13.12.2026):**
+  - Eine unbeantwortete bezahlte Nachricht bringt dem Creator nie Geld.
+  - **Erstattung oder Rückbuchung vor der Antwort** (durch den Support oder beim Zahlungsanbieter):
+    - Die Nachricht ist dann «erstattet», und eine spätere Antwort zahlt nichts mehr aus. Beim Creator wird nichts zurückgeholt.
+    - Vor der Antwort erstattet der Support nur den ganzen Betrag. Teilweise erstatten geht erst nach der Antwort, und dann wie bei einem Einzelkauf mit anteiliger Rückholung beim Creator.
+  - **Fehlgeschlagene Erstattung und gewonnene Rückbuchung:**
+    - Schlägt die automatische Erstattung fehl, oder gewinnt Aera die Rückbuchung einer unbeantworteten Nachricht, steht dem Fan das Geld weiter zu.
+    - Der Worker erstattet dann erneut (ab Teil 2). Die Gebühr einer Rückbuchung trägt weiter, wer in `DISPUTE_FEE_BEARER` steht (F-67).
+  - **Jede Datei nur einmal als Anhang:**
+    - Jede hochgeladene Datei lässt sich nur an eine Nachricht hängen, wie Dateien von Beiträgen und Produkten.
+    - Wer dieselbe Datei nochmals senden will, lädt sie neu hoch. Ein Anhang ändert sich nach dem Senden nicht mehr, auch nicht sein Preis.
+    - Nur fertig verarbeitete Bilder, Videos, Audio- und andere Dateien gehen als Anhang. Profilbilder gehen nicht.
+    - Bezahlte Anhänge haben einen festen Preis, keinen frei wählbaren.
+  - **Abrechnung:** Nachrichten und Anhänge sind eigene Erlösarten in Einnahmen, Auswertungen und Exporten.
+  - **Moderation:** Die E-Mail zu einer gesperrten Nachricht geht an die Person, die sie geschrieben hat, Creator oder Fan.
+  - **Fans im Postfach:** Bis F-46 beantwortet ist, erscheinen Fans im Postfach mit ihrer E-Mail-Adresse, wie in der Mitgliederliste.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29.
 - **Antwort:** offen

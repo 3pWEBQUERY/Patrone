@@ -398,6 +398,8 @@ interface DayRow {
   gross_post: bigint;
   gross_product: bigint;
   gross_tip: bigint;
+  gross_message: bigint;
+  gross_attachment: bigint;
   refunded: bigint;
   disputed: bigint;
   tax: bigint;
@@ -447,7 +449,14 @@ function calendarDateOf(date: Date): CalendarDate {
 }
 
 function zeroByKind<T>(zero: T): Record<RevenueKind, T> {
-  return { membership: zero, post: zero, product: zero, tip: zero };
+  return {
+    membership: zero,
+    post: zero,
+    product: zero,
+    tip: zero,
+    message: zero,
+    attachment: zero,
+  };
 }
 
 const lineOf = (row: {
@@ -660,6 +669,8 @@ function toDayRow(row: DayRow): AnalyticsDayRow {
       post: row.gross_post,
       product: row.gross_product,
       tip: row.gross_tip,
+      message: row.gross_message,
+      attachment: row.gross_attachment,
     },
     refunded: row.refunded,
     disputed: row.disputed,
@@ -945,13 +956,15 @@ export function createIncome(client: PrismaClient): Income {
           await tx.$executeRaw`
             INSERT INTO "analytics_daily" (
               "creator_id", "day", "currency", "payments", "gross_membership", "gross_post",
-              "gross_product", "gross_tip", "refunded", "disputed", "tax", "payment_fees",
+              "gross_product", "gross_tip", "gross_message", "gross_attachment", "refunded",
+              "disputed", "tax", "payment_fees",
               "platform_fees", "net", "transferred", "paying_members", "mrr_monthly", "mrr_yearly",
               "new_members")
             VALUES (
               ${creatorId}::uuid, ${date}::date, ${currency}, ${total.payments},
               ${total.gross.membership}, ${total.gross.post}, ${total.gross.product},
-              ${total.gross.tip}, ${total.refunded}, ${total.disputed}, ${total.tax},
+              ${total.gross.tip}, ${total.gross.message}, ${total.gross.attachment},
+              ${total.refunded}, ${total.disputed}, ${total.tax},
               ${total.paymentFees}, ${total.platformFees}, ${total.net}, ${total.transferred},
               ${running?.payingMembers ?? 0}, ${running?.monthly ?? 0n}, ${running?.yearly ?? 0n},
               ${fresh})`;
@@ -973,7 +986,7 @@ export function createIncome(client: PrismaClient): Income {
           SELECT "through" FROM "analytics_progress" WHERE "creator_id" = ${creatorId}::uuid`,
         client.$queryRaw<DayRow[]>`
           SELECT "day", "currency", "payments", "gross_membership", "gross_post", "gross_product",
-                 "gross_tip", "refunded", "disputed", "tax", "payment_fees", "platform_fees", "net",
+                 "gross_tip", "gross_message", "gross_attachment", "refunded", "disputed", "tax", "payment_fees", "platform_fees", "net",
                  "transferred", "paying_members", "mrr_monthly", "mrr_yearly", "new_members"
             FROM "analytics_daily"
            WHERE "creator_id" = ${creatorId}::uuid

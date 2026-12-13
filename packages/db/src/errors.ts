@@ -27,6 +27,8 @@ export const DB_RULE_CODES = {
   seatTaken: 'AE023',
   tierHasMembers: 'AE024',
   closureChange: 'AE025',
+  inboxChange: 'AE026',
+  templateLimit: 'AE027',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;

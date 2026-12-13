@@ -33,12 +33,20 @@ export function staffMay(role: PlatformRole | null, permission: StaffPermission)
 
 // ── Reports and locks ──────────────────────────────────────────────────
 
-/** What a person can report: a creator's page, a post, a product. */
+/**
+ * What a person can report from a page: a creator's page, a post, a
+ * product. A message of the inbox is reported from its conversation, where
+ * the access check decides who sees it (section 24, F-73 point 11).
+ */
 export const REPORT_TARGETS = ['page', 'post', 'product'] as const;
 export type ReportTarget = (typeof REPORT_TARGETS)[number];
 
+/** Content the moderation reviews and locks: what a page offers, and a message with its attachment. */
+export const CONTENT_TARGETS = [...REPORT_TARGETS, 'message'] as const;
+export type ContentTarget = (typeof CONTENT_TARGETS)[number];
+
 /** What the moderation can lock (A-4): content, and whole accounts. */
-export const LOCK_TARGETS = ['page', 'post', 'product', 'user'] as const;
+export const LOCK_TARGETS = [...CONTENT_TARGETS, 'user'] as const;
 export type LockTarget = (typeof LOCK_TARGETS)[number];
 
 /**

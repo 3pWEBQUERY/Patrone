@@ -19,6 +19,7 @@ import {
   type FeeBearer,
   type Money,
   type OpenParts,
+  type OrderKind,
   type OwnTransfer,
   type PaymentPurpose,
   type PaymentSplit,
@@ -217,7 +218,9 @@ export class ReversalError extends Error {
     /** The provider or a request names something other than what is stored. */
     | 'conflict'
     /** A transfer reversal is still under way; try again once it is booked or refused. */
-    | 'reversal_pending';
+    | 'reversal_pending'
+    /** A paid message that is not answered is refunded in full or not at all. */
+    | 'unanswered_in_full';
 
   constructor(code: ReversalError['code'], message: string) {
     super(message);
@@ -243,7 +246,7 @@ const PROVIDER_DISPUTE_INDEX = 'disputes_provider_dispute_id_key';
 // ── The payment ─────────────────────────────────────────────────────────
 
 /** Takes the creator's lock for the rest of the transaction. */
-async function lockCreatorMoney(tx: TenantModels): Promise<void> {
+export async function lockCreatorMoney(tx: TenantModels): Promise<void> {
   const { count } = await tx.creator.updateMany({ where: {}, data: { updatedAt: new Date() } });
   if (count === 0) throw new ReversalError('not_found', 'No such creator');
 }
@@ -253,7 +256,7 @@ export type PaymentOwner =
   | {
       readonly kind: 'order';
       readonly orderId: string;
-      readonly orderKind: 'post' | 'product' | 'tip';
+      readonly orderKind: OrderKind;
       readonly buyerId: string | null;
     }
   | {
@@ -293,11 +296,51 @@ async function paymentFacts(tx: TenantModels, paymentId: string): Promise<Paymen
   throw new ReversalError('not_a_payment', 'The payment belongs to no order and no membership');
 }
 
+/**
+ * A paid message opens nothing, like a tip: a refund changes its money and
+ * its state (`settleUnanswered`), never an entitlement. An attachment is a
+ * purchase like a post.
+ */
 function purposeOf(owner: PaymentOwner, at: Date): PaymentPurpose {
   if (owner.kind === 'order') {
-    return owner.orderKind === 'tip' ? { kind: 'tip' } : { kind: 'purchase' };
+    return owner.orderKind === 'tip' || owner.orderKind === 'message'
+      ? { kind: 'tip' }
+      : { kind: 'purchase' };
   }
   return { kind: 'membership', current: owner.periodStart <= at && at < owner.periodEnd };
+}
+
+/** Whether the payment is a paid message that was not answered (open, expired or refunded). */
+async function isUnansweredMessage(tx: TenantModels, owner: PaymentOwner): Promise<boolean> {
+  if (owner.kind !== 'order' || owner.orderKind !== 'message') return false;
+  const message = await tx.message.findFirst({
+    where: { orderId: owner.orderId },
+    select: { paidState: true },
+  });
+  // A paid message order always has its message (trigger orders_paid_message).
+  if (message === null) throw new ReversalError('conflict', 'A paid message without its message');
+  return message.paidState !== 'answered';
+}
+
+/**
+ * A paid message brings the creator money only once answered (D-2, F-73
+ * points 4 and 5): before that, its transfer is not even planned. A refund
+ * or a dispute of an unanswered message closes it for good (`refunded`,
+ * with the refund if there is one), and the creator gives nothing back.
+ * Returns whether the message was unanswered; the row lock of the update
+ * orders this against an answer at the same moment.
+ */
+async function settleUnanswered(
+  tx: TenantModels,
+  owner: PaymentOwner,
+  refundId: string | null,
+): Promise<boolean> {
+  if (owner.kind !== 'order' || owner.orderKind !== 'message') return false;
+  await tx.message.updateMany({
+    where: { orderId: owner.orderId, paidState: 'open' },
+    data: { paidState: 'refunded', refundId },
+  });
+  return isUnansweredMessage(tx, owner);
 }
 
 /** Summed parts; a sum over no rows is null. */
@@ -389,6 +432,8 @@ export type PaidItem =
   | { readonly kind: 'post'; readonly title: string }
   | { readonly kind: 'product'; readonly name: string }
   | { readonly kind: 'tip' }
+  | { readonly kind: 'message' }
+  | { readonly kind: 'attachment' }
   | { readonly kind: 'membership'; readonly tierName: string };
 
 /** Who paid for what, in which language, under which receipt: for the e-mails of section 22. */
@@ -454,6 +499,12 @@ export async function paymentNoticeOf(
         item = product === null ? null : { kind: 'product', name: product.name };
         break;
       }
+      case 'message':
+        item = { kind: 'message' };
+        break;
+      case 'attachment':
+        item = { kind: 'attachment' };
+        break;
     }
     return {
       payerId: order.buyerId,
@@ -904,36 +955,7 @@ export async function requestRefund(
   try {
     return await tenant.transaction(async (tx) => {
       await lockCreatorMoney(tx);
-      const facts = await paymentFacts(tx, input.paymentId);
-      const currency = facts.split.gross.currency;
-      if (input.amount.currency !== currency || input.amount.amount <= 0n) {
-        throw new ReversalError('amount_invalid', `A refund is a positive amount in ${currency}`);
-      }
-      const held = await tx.dispute.count({
-        where: { paymentId: input.paymentId, withdrawalId: { not: null }, outcome: null },
-      });
-      if (held > 0) {
-        throw new ReversalError('disputed', 'The provider holds the money of an open dispute');
-      }
-      const open = await openOf(tx, input.paymentId, facts.split);
-      const left = openAmount(open).amount - (await pendingRefunds(tx, input.paymentId));
-      if (input.amount.amount > left) {
-        throw new ReversalError('too_much', `Only ${left.toString()} can still be refunded`);
-      }
-      const refund = await tx.refund.create({
-        data: {
-          creatorId: tenant.creatorId,
-          paymentId: input.paymentId,
-          amount: input.amount.amount,
-          currency,
-          origin: input.origin,
-          requestedBy: input.requestedBy,
-          reason: input.reason,
-          requestKey: input.requestKey,
-        },
-        select: REFUND,
-      });
-      return { created: true, refund };
+      return { created: true, refund: await addRefund(tx, tenant.creatorId, input) };
     });
   } catch (error) {
     if (isUniqueViolation(error, REQUEST_KEY_INDEX)) {
@@ -943,6 +965,54 @@ export async function requestRefund(
     }
     throw translateDbError(error);
   }
+}
+
+/**
+ * The checks and the row of `requestRefund`, inside a transaction of the
+ * creator that holds the creator's money lock (`lockCreatorMoney`); for
+ * work that asks for a refund together with something else (the expiry
+ * of a paid message, section 24). `amount` null: all that is left.
+ */
+export async function addRefund(
+  tx: TenantModels,
+  creatorId: string,
+  input: Omit<RefundRequest, 'amount'> & { readonly amount: Money | null },
+): Promise<RefundRow> {
+  const facts = await paymentFacts(tx, input.paymentId);
+  const currency = facts.split.gross.currency;
+  const held = await tx.dispute.count({
+    where: { paymentId: input.paymentId, withdrawalId: { not: null }, outcome: null },
+  });
+  if (held > 0) {
+    throw new ReversalError('disputed', 'The provider holds the money of an open dispute');
+  }
+  const open = await openOf(tx, input.paymentId, facts.split);
+  const left = openAmount(open).amount - (await pendingRefunds(tx, input.paymentId));
+  if (input.amount !== null && (input.amount.currency !== currency || input.amount.amount <= 0n)) {
+    throw new ReversalError('amount_invalid', `A refund is a positive amount in ${currency}`);
+  }
+  const amount = input.amount?.amount ?? left;
+  if (amount > left || amount <= 0n) {
+    throw new ReversalError('too_much', `Only ${left.toString()} can still be refunded`);
+  }
+  // Its share was never planned for the creator, so nothing of it may
+  // stay behind for them (F-73 point 5).
+  if (amount < left && (await isUnansweredMessage(tx, facts.owner))) {
+    throw new ReversalError('unanswered_in_full', 'An unanswered message is refunded in full');
+  }
+  return tx.refund.create({
+    data: {
+      creatorId,
+      paymentId: input.paymentId,
+      amount,
+      currency,
+      origin: input.origin,
+      requestedBy: input.requestedBy,
+      reason: input.reason,
+      requestKey: input.requestKey,
+    },
+    select: REFUND,
+  });
 }
 
 /** The provider took the refund under its id; set once. */
@@ -1113,9 +1183,10 @@ export async function completeRefund(
     if (effect.revokePurchase && facts.owner.kind === 'order') {
       await lockPurchase(tx, facts.owner.orderId, input.at);
     }
+    const unanswered = await settleUnanswered(tx, facts.owner, refund.id);
     const owed = creatorOwes(parts, input.refundFeeBearer);
     const recovery =
-      owed.amount > 0n
+      owed.amount > 0n && !unanswered
         ? await openRecovery(tx, {
             creatorId: tenant.creatorId,
             paymentId: refund.paymentId,
@@ -1139,6 +1210,11 @@ export interface FailedRefund {
   readonly refund: RefundRow;
   /** For a refund that had succeeded: the share given back to the creator. */
   readonly returnTransfer: TransferRow | null;
+  /**
+   * The money of an unanswered paid message is back with the platform: the
+   * caller refunds it to the fan again, since the creator never earned it.
+   */
+  readonly owedToFan: boolean;
 }
 
 /**
@@ -1156,10 +1232,12 @@ export async function failRefund(
     const refund = await findRefund(tx, input.refundId);
     if (refund === null) throw new ReversalError('not_found', 'No such refund of this creator');
     if (refund.status === 'failed' || refund.status === 'canceled') {
-      return { status: 'already', refund, returnTransfer: null };
+      return { status: 'already', refund, returnTransfer: null, owedToFan: false };
     }
     let returnTransfer: TransferRow | null = null;
+    let owedToFan = false;
     if (refund.bookingId !== null) {
+      owedToFan = await isUnansweredMessage(tx, (await paymentFacts(tx, refund.paymentId)).owner);
       const recovery = await tx.shareRecovery.findFirst({
         where: { refundId: refund.id, status: { not: 'lifted' } },
         select: RECOVERY,
@@ -1172,7 +1250,7 @@ export async function failRefund(
       data: { status: 'failed', failureReason: reason },
       select: REFUND,
     });
-    return { status: 'failed', refund: failed, returnTransfer };
+    return { status: 'failed', refund: failed, returnTransfer, owedToFan };
   });
 }
 
@@ -1353,8 +1431,9 @@ export async function withdrawDispute(
       if (effect.revokePurchase && facts.owner.kind === 'order') {
         await lockPurchase(tx, facts.owner.orderId, input.at);
       }
+      const unanswered = await settleUnanswered(tx, facts.owner, null);
       const owed = creatorOwes(parts, input.refundFeeBearer);
-      if (owed.amount > 0n) {
+      if (owed.amount > 0n && !unanswered) {
         await openRecovery(tx, {
           creatorId: tenant.creatorId,
           paymentId: dispute.paymentId,
@@ -1418,6 +1497,11 @@ export interface ClosedDispute {
   readonly reopenedOrderId: string | null;
   /** What a won dispute gave back to the creator with transfers. */
   readonly returnTransfers: readonly TransferRow[];
+  /**
+   * A won dispute brought back the money of an unanswered paid message:
+   * the caller refunds it to the fan, since the creator never earned it.
+   */
+  readonly owedToFan: boolean;
 }
 
 /**
@@ -1442,11 +1526,19 @@ export async function closeDispute(
     const dispute = await findDispute(tx, input.disputeId);
     if (dispute === null) throw new ReversalError('not_found', 'No such dispute of this creator');
     if (dispute.outcome !== null) {
-      return { status: 'already', dispute, reopenedOrderId: null, returnTransfers: [] };
+      return {
+        status: 'already',
+        dispute,
+        reopenedOrderId: null,
+        returnTransfers: [],
+        owedToFan: false,
+      };
     }
     const returnTransfers: TransferRow[] = [];
     let reopenedOrderId: string | null = null;
+    let owedToFan = false;
     if (input.outcome === 'won' && dispute.withdrawalId !== null) {
+      owedToFan = await isUnansweredMessage(tx, (await paymentFacts(tx, dispute.paymentId)).owner);
       const recoveries = await tx.shareRecovery.findMany({
         where: { disputeId: dispute.id, status: { not: 'lifted' } },
         orderBy: { createdAt: 'asc' },
@@ -1476,7 +1568,7 @@ export async function closeDispute(
     if (input.outcome === 'won' && dispute.withdrawalId !== null) {
       reopenedOrderId = await reopenPurchase(tx, tenant.creatorId, dispute.paymentId, input.at);
     }
-    return { status: 'closed', dispute: closed, reopenedOrderId, returnTransfers };
+    return { status: 'closed', dispute: closed, reopenedOrderId, returnTransfers, owedToFan };
   });
 }
 
@@ -1502,8 +1594,15 @@ async function reopenPurchase(
   at: Date,
 ): Promise<string | null> {
   const order = await tx.order.findFirst({
-    where: { paymentId, kind: { in: ['post', 'product'] } },
-    select: { id: true, kind: true, buyerId: true, postId: true, productId: true },
+    where: { paymentId, kind: { in: ['post', 'product', 'attachment'] } },
+    select: {
+      id: true,
+      kind: true,
+      buyerId: true,
+      postId: true,
+      productId: true,
+      attachmentId: true,
+    },
   });
   if (order === null || order.buyerId === null) return null;
   const refunded = await tx.refund.count({
@@ -1514,14 +1613,20 @@ async function reopenPurchase(
     where: { sourceType: 'order', sourceId: order.id, revokedAt: null },
   });
   if (held > 0) return null;
-  const kind = order.kind === 'post' ? 'post' : 'product';
+  // The id of its kind is set (check orders_kind).
+  const resource =
+    order.kind === 'post'
+      ? { type: 'post' as const, id: order.postId }
+      : order.kind === 'product'
+        ? { type: 'product' as const, id: order.productId }
+        : { type: 'attachment' as const, id: order.attachmentId };
+  if (resource.id === null) return null;
   await tx.entitlement.create({
     data: {
       creatorId,
       userId: order.buyerId,
-      resourceType: kind,
-      // Set for its kind (check orders_kind).
-      resourceId: (kind === 'post' ? order.postId : order.productId) as string,
+      resourceType: resource.type,
+      resourceId: resource.id,
       sourceType: 'order',
       sourceId: order.id,
       startsAt: at,

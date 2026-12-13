@@ -482,7 +482,7 @@ describe('the income (ST-5)', () => {
     expect(answer.bookings[0]).toMatchObject({ gross: -200, paymentId: sold.paymentId });
     expect(answer.counts).toEqual({
       all: 5,
-      byKind: { membership: 1, post: 3, product: 1, tip: 0 },
+      byKind: { membership: 1, post: 3, product: 1, tip: 0, message: 0, attachment: 0 },
     });
     expect(answer.unpaid).toMatchObject({
       count: 1,

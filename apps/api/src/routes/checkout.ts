@@ -432,7 +432,10 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
     const title = bought.get(order.id)?.title ?? null;
     return {
       pageName: page.name,
-      item: order.kind === 'tip' ? { kind: 'tip' } : { kind: order.kind, title },
+      item:
+        order.kind === 'post' || order.kind === 'product'
+          ? { kind: order.kind, title }
+          : { kind: order.kind },
       buyerEmail: address?.email ?? null,
     };
   }

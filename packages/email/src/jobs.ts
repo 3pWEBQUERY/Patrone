@@ -64,7 +64,8 @@ export const newPostMail = z.object({
 
 /**
  * A lock or an unlock of the moderation (A-4), told to the person concerned
- * with the moderation's reason: the owner of the page, or the account.
+ * with the moderation's reason: the owner of the page, the account, or for
+ * a message of the inbox the person who wrote it (F-73 point 11).
  */
 export const moderationNoticeMail = z.object({
   kind: z.literal('moderation_notice'),
@@ -73,8 +74,8 @@ export const moderationNoticeMail = z.object({
   action: z.enum(['lock', 'unlock']),
   concerns: z.discriminatedUnion('type', [
     z.object({
-      type: z.enum(['page', 'post', 'product']),
-      /** The page's name, the post's title or the product's name. */
+      type: z.enum(['page', 'post', 'product', 'message']),
+      /** The page's name, the post's title, the product's name, or the start of the message. */
       name: z.string().min(1).max(200),
     }),
     z.object({ type: z.literal('account') }),
@@ -98,9 +99,11 @@ export const dataExportReadyMail = z.object({
 });
 
 /**
- * A purchase or a tip was paid (section 19, F-57): what, from which page,
- * the amount and the receipt's number. The receipt lies in the library; the
- * link leads there, and the person signs in with this address to see it.
+ * A purchase or a tip was paid (section 19, F-57), or a paid message or
+ * attachment (section 24): what, from which page, the amount and the
+ * receipt's number. The receipt lies in the library; the link leads there,
+ * or for a message or an attachment to the fan's inbox, and the person
+ * signs in with this address to see it.
  */
 export const purchaseReceiptMail = z.object({
   kind: z.literal('purchase_receipt'),
@@ -111,6 +114,10 @@ export const purchaseReceiptMail = z.object({
     z.object({ kind: z.literal('post'), title: z.string().min(1).max(200) }),
     z.object({ kind: z.literal('product'), name: z.string().min(1).max(200) }),
     z.object({ kind: z.literal('tip') }),
+    /** A paid message (section 24): its text is not repeated by e-mail. */
+    z.object({ kind: z.literal('message') }),
+    /** A paid attachment of a creator's answer (section 24). */
+    z.object({ kind: z.literal('attachment') }),
   ]),
   /** Formatted for the locale, e.g. «CHF 15.00». */
   amount: z.string().min(1).max(40),
@@ -221,6 +228,8 @@ const paidItem = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('product'), name: z.string().min(1).max(200) }),
   z.object({ kind: z.literal('tip') }),
   z.object({ kind: z.literal('membership'), tierName: z.string().min(1).max(40) }),
+  z.object({ kind: z.literal('message') }),
+  z.object({ kind: z.literal('attachment') }),
 ]);
 
 /**

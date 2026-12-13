@@ -578,6 +578,8 @@ export const incomeView = z.object({
       post: z.number().int(),
       product: z.number().int(),
       tip: z.number().int(),
+      message: z.number().int(),
+      attachment: z.number().int(),
     }),
   }),
   /** Failed membership invoices not paid (section 21), newest first. */

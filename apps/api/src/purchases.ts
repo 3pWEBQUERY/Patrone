@@ -1,18 +1,18 @@
 import type { AccessControl } from '@aera/access';
 import { licenseKeyOf, type Database, type TenantDb } from '@aera/db';
-import type { Viewer } from '@aera/domain';
+import type { OrderKind, Viewer } from '@aera/domain';
 
 /** What an order sold, as the order keeps it. */
 export interface SoldItem {
   readonly id: string;
-  readonly kind: 'post' | 'product' | 'tip';
+  readonly kind: OrderKind;
   readonly postId: string | null;
   readonly productId: string | null;
 }
 
 /** What a buyer sees of what they bought: its title and a licence key. */
 export interface BoughtView {
-  /** Null for a tip, or where the buyer may no longer see it. */
+  /** Null for a tip, a message or an attachment, or where the buyer may no longer see it. */
   readonly title: string | null;
   /** The licence key of a paid product order, while the product can be seen. */
   readonly licenseKey: string | null;

@@ -196,6 +196,19 @@ describe('moderation e-mail (A-4)', () => {
     expect(back.text).toContain('Du kannst dich wieder anmelden.');
   });
 
+  it('tells the writer of a message of the inbox (section 24, F-73 point 11)', () => {
+    const locked = renderEmail(notice({ concerns: { type: 'message', name: 'Hallo Mara, …' } }));
+    expect(locked.subject).toBe('Deine Nachricht «Hallo Mara, …» ist gesperrt');
+    expect(locked.text).toContain(
+      'Die Moderation von Aera hat deine Nachricht «Hallo Mara, …» gesperrt. Niemand sieht sie mehr, auch nicht ein Anhang, der zu ihr gehört.',
+    );
+    const back = renderEmail(
+      notice({ action: 'unlock', locale: 'en', concerns: { type: 'message', name: 'Hi' } }),
+    );
+    expect(back.subject).toBe('Your message “Hi” is unlocked');
+    expect(back.text).toContain('It shows again as it did before.');
+  });
+
   it('speaks English', () => {
     const email = renderEmail(notice({ locale: 'en', action: 'unlock' }));
     expect(email.subject).toBe('Your post “Neue <Demo>” is unlocked');
@@ -501,6 +514,32 @@ describe('purchase receipt e-mail (section 19, F-57)', () => {
     expect(tip.text).toContain('Danke für dein Trinkgeld an Mara Lindqvist!');
   });
 
+  it('confirms a paid message and an unlocked attachment, and leads to the inbox (section 24)', () => {
+    const inbox = 'https://aera.test/konto/postfach';
+    const message = renderEmail(receipt({ item: { kind: 'message' }, url: inbox }));
+    expect(message.subject).toBe('Deine Nachricht an Mara Lindqvist');
+    expect(message.text).toContain(
+      'Danke! Deine Nachricht an Mara Lindqvist ist bezahlt und angekommen. Antwortet Mara Lindqvist nicht innert der Frist, bekommst du den ganzen Betrag automatisch zurück.',
+    );
+    expect(message.text).toContain(`Zum Postfach: ${inbox}`);
+    expect(message.text).toContain(
+      'Die Antwort findest du in deinem Postfach, den Beleg in deiner Bibliothek.',
+    );
+    expect(message.html).toContain('>Zum Postfach</a>');
+
+    const attachment = renderEmail(receipt({ item: { kind: 'attachment' }, url: inbox }));
+    expect(attachment.subject).toBe('Dein Anhang von Mara Lindqvist');
+    expect(attachment.text).toContain(
+      'Danke! Du hast einen Anhang von Mara Lindqvist freigeschaltet.',
+    );
+    expect(attachment.text).toContain('Den Anhang findest du in deinem Postfach');
+
+    const english = renderEmail(receipt({ locale: 'en', item: { kind: 'message' }, url: inbox }));
+    expect(english.subject).toBe('Your message to Mara Lindqvist');
+    expect(english.text).toContain(`Go to your inbox: ${inbox}`);
+    expect(english.text).toContain('you get the whole amount back automatically.');
+  });
+
   it('keeps markup of a title out of the HTML', () => {
     const email = renderEmail(receipt({ item: { kind: 'post', title: '<b>Fett</b> & «so»' } }));
     expect(email.html).toContain('&lt;b&gt;Fett&lt;/b&gt; &amp; «so»');
@@ -747,6 +786,19 @@ describe('refund e-mail (section 22, F-67 point 8)', () => {
     expect(product.text).toContain('für «Preset-Paket» von Mara Lindqvist erstattet.');
   });
 
+  it('names a paid message and an attachment (section 24)', () => {
+    const message = renderEmail(refund({ item: { kind: 'message' }, ends: null }));
+    expect(message.text).toContain(
+      'Wir haben dir CHF 15.00 für deine Nachricht an Mara Lindqvist erstattet. Damit ist die ganze Zahlung erstattet.\n',
+    );
+    const attachment = renderEmail(refund({ item: { kind: 'attachment' } }));
+    expect(attachment.text).toContain(
+      'Wir haben dir CHF 15.00 für einen Anhang von Mara Lindqvist erstattet. Damit ist die ganze Zahlung erstattet. Der Kauf ist deshalb nicht mehr für dich offen.',
+    );
+    const english = renderEmail(refund({ locale: 'en', item: { kind: 'message' }, ends: null }));
+    expect(english.text).toContain('We’ve refunded CHF 15.00 for your message to Mara Lindqvist.');
+  });
+
   it('keeps markup of a title out of the HTML and speaks English', () => {
     const email = renderEmail(refund({ item: { kind: 'post', title: '<b>Neu</b>' } }));
     expect(email.html).toContain('&lt;b&gt;Neu&lt;/b&gt;');
@@ -817,6 +869,18 @@ describe('dispute e-mail to the creator (section 22, F-67 point 8)', () => {
     expect(tip.text).toContain('Dein Anteil von CHF 15.70 wird dir deshalb abgezogen.\n');
     const post = renderEmail(dispute({ item: { kind: 'post', title: 'Skizzenbuch' } }));
     expect(post.text).toContain('Sie war für «Skizzenbuch»');
+  });
+
+  it('names a paid message without an end of access, and an attachment with it (section 24)', () => {
+    const message = renderEmail(dispute({ item: { kind: 'message' } }));
+    expect(message.text).toContain('Sie war für eine bezahlte Nachricht und');
+    expect(message.text).toContain('Dein Anteil von CHF 15.70 wird dir deshalb abgezogen.\n');
+    const attachment = renderEmail(dispute({ item: { kind: 'attachment' } }));
+    expect(attachment.text).toContain('Sie war für einen Anhang und');
+    expect(attachment.text).toContain('Der Kauf ist für die Person gesperrt.');
+    expect(renderEmail(dispute({ locale: 'en', item: { kind: 'message' } })).text).toContain(
+      'It was for a paid message and',
+    );
   });
 
   it('keeps markup of a name out of the HTML and speaks English', () => {

@@ -24,10 +24,12 @@ import {
   isOverdue,
   isPlatformRole,
   isPlatformSwitch,
+  CONTENT_TARGETS,
   LOCK_TARGETS,
   money,
   normalizeModerationText,
   normalizeRefundReason,
+  ORDER_KINDS,
   PLATFORM_SWITCHES,
   REPORT_KINDS,
   REPORT_STATUSES,
@@ -94,7 +96,7 @@ const conflict = (code: string, message: string) => new ApiError(409, code, mess
 // ── Shapes ──────────────────────────────────────────────────────────────
 
 const contentRef = z.object({
-  type: z.enum(REPORT_TARGETS),
+  type: z.enum(CONTENT_TARGETS),
   creatorId: z.uuid(),
   id: z.uuid(),
 });
@@ -102,9 +104,18 @@ const lockRef = z.discriminatedUnion('type', [
   contentRef,
   z.object({ type: z.literal('user'), id: z.uuid() }),
 ]);
+/**
+ * Content the moderation opens to review it. A message is opened from its
+ * report once the access check knows it (section 24, part 3).
+ */
+const reviewRef = z.object({
+  type: z.enum(REPORT_TARGETS),
+  creatorId: z.uuid(),
+  id: z.uuid(),
+});
 
 const contentView = z.object({
-  type: z.enum(REPORT_TARGETS),
+  type: z.enum(CONTENT_TARGETS),
   creatorId: z.string(),
   id: z.string(),
 });
@@ -345,7 +356,7 @@ const paymentRecordView = z.object({
   creatorId: z.string(),
   paymentId: z.string(),
   creator: z.object({ slug: z.string(), pageName: z.string().nullable() }),
-  kind: z.enum(['post', 'product', 'tip', 'membership']),
+  kind: z.enum([...ORDER_KINDS, 'membership']),
   /** The post's title, the product's or the tier's name; null once gone, also from the trash. */
   itemName: z.string().nullable(),
   /** Who paid; null for a guest without an account. */
@@ -509,6 +520,8 @@ function itemNameOf(record: PaymentRecord): string | null {
     case 'membership':
       return item.tierName;
     case 'tip':
+    case 'message':
+    case 'attachment':
       return null;
   }
 }
@@ -922,7 +935,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
       schema: {
         tags: ['Admin'],
         summary: 'Reported or locked content as it is, for the moderation; each look is logged',
-        params: contentRef,
+        params: reviewRef,
         response: { 200: reviewView },
       },
     },

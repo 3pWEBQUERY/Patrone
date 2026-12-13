@@ -6,7 +6,15 @@
  */
 
 /** Resource types an entitlement can point to (PRD section 11). */
-export const RESOURCE_TYPES = ['tier', 'post', 'product', 'course', 'live_event', 'pass'] as const;
+export const RESOURCE_TYPES = [
+  'tier',
+  'post',
+  'product',
+  'course',
+  'live_event',
+  'pass',
+  'attachment',
+] as const;
 export type ResourceType = (typeof RESOURCE_TYPES)[number];
 
 /** What created an entitlement (PRD section 11). */

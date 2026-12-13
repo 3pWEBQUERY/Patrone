@@ -1,3 +1,4 @@
+import type { OrderKind } from '@aera/domain';
 import type { PrismaClient } from './generated/prisma/client.js';
 import type { Accounts, SignInRecords } from './accounts.js';
 import type { AskedConsent, Onboarding, OwnCreator } from './onboarding.js';
@@ -41,13 +42,14 @@ export interface PersonalData {
   };
   readonly signIn: SignInRecords;
   readonly creators: readonly OwnCreator[];
-  /** Purchases and tips (E-2, E-3, E-5), paid or not. */
+  /** Purchases and tips (E-2, E-3, E-5), paid messages and attachments (D-2, D-3), paid or not. */
   readonly purchases: readonly {
     readonly id: string;
     readonly creatorId: string;
-    readonly kind: 'post' | 'product' | 'tip';
+    readonly kind: OrderKind;
     readonly postId: string | null;
     readonly productId: string | null;
+    readonly attachmentId: string | null;
     /** Smallest unit of the currency. */
     readonly amount: number;
     readonly currency: string;
@@ -215,6 +217,7 @@ export function createPrivacy(
             kind: true,
             postId: true,
             productId: true,
+            attachmentId: true,
             amount: true,
             currency: true,
             status: true,

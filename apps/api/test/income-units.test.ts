@@ -34,7 +34,7 @@ function total(currency: string, net: bigint): PeriodTotal {
   return {
     currency,
     payments: 1,
-    gross: { membership: net, post: 0n, product: 0n, tip: 0n },
+    gross: { membership: net, post: 0n, product: 0n, tip: 0n, message: 0n, attachment: 0n },
     refunded: 0n,
     disputed: 0n,
     tax: 0n,

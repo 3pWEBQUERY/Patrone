@@ -1367,12 +1367,14 @@
           "page": "Your page “{name}” is locked",
           "post": "Your post “{name}” is locked",
           "product": "Your product “{name}” is locked",
+          "message": "Your message “{name}” is locked",
           "account": "Your Aera account is locked"
         },
         "unlock": {
           "page": "Your page “{name}” is unlocked",
           "post": "Your post “{name}” is unlocked",
           "product": "Your product “{name}” is unlocked",
+          "message": "Your message “{name}” is unlocked",
           "account": "Your Aera account is unlocked"
         }
       },
@@ -1381,12 +1383,14 @@
           "page": "Aera’s moderation has locked your page “{name}”. Fans no longer find it. You and your team still see it in “My area”.",
           "post": "Aera’s moderation has locked your post “{name}”. Nobody sees it any more, you included. You can delete it in “My area”.",
           "product": "Aera’s moderation has locked your product “{name}”. It is no longer offered, and nobody downloads its files any more. You can delete it in “My area”.",
+          "message": "Aera’s moderation has locked your message “{name}”. Nobody sees it any more, nor an attachment that belongs to it.",
           "account": "Aera’s moderation has locked your account. You can no longer sign in. If you have a page, fans no longer see it."
         },
         "unlock": {
           "page": "Aera’s moderation has lifted the lock of your page “{name}”. Fans see it again.",
           "post": "Aera’s moderation has lifted the lock of your post “{name}”. It shows again as it did before.",
           "product": "Aera’s moderation has lifted the lock of your product “{name}”. It is offered again.",
+          "message": "Aera’s moderation has lifted the lock of your message “{name}”. It shows again as it did before.",
           "account": "Aera’s moderation has lifted the lock of your account. You can sign in again."
         }
       },
@@ -1404,15 +1408,15 @@
       "footer": "You get this email because an export of your data was requested with your Aera account."
     },
     "purchaseReceipt": {
-      "subject": "{kind, select, tip {Your tip for {page}} other {Your purchase from {page}}}",
+      "subject": "{kind, select, tip {Your tip for {page}} message {Your message to {page}} attachment {Your attachment from {page}} other {Your purchase from {page}}}",
       "preview": "{amount}, receipt {number}",
       "greeting": "Hello",
-      "body": "{kind, select, post {Thank you! You bought “{item}” from {page}. The post is now open for you.} product {Thank you! You bought “{item}” from {page}.} other {Thank you for your tip to {page}!}}",
+      "body": "{kind, select, post {Thank you! You bought “{item}” from {page}. The post is now open for you.} product {Thank you! You bought “{item}” from {page}.} message {Thank you! Your message to {page} is paid and has arrived. If {page} doesn’t answer in time, you get the whole amount back automatically.} attachment {Thank you! You unlocked an attachment from {page}.} other {Thank you for your tip to {page}!}}",
       "amount": "Amount: {amount}",
       "number": "Receipt number: {number}",
       "date": "Paid on {date}",
-      "button": "Go to your library",
-      "signIn": "You’ll find the receipt and everything you bought in your library. Sign in with this email address to see it.",
+      "button": "{kind, select, message {Go to your inbox} attachment {Go to your inbox} other {Go to your library}}",
+      "signIn": "{kind, select, message {You’ll find the answer in your inbox and the receipt in your library. Sign in with this email address to see them.} attachment {You’ll find the attachment in your inbox and the receipt in your library. Sign in with this email address to see them.} other {You’ll find the receipt and everything you bought in your library. Sign in with this email address to see it.}}",
       "footer": "You’re getting this email because a payment was made on Aera with this address."
     },
     "membershipNotice": {
@@ -1453,7 +1457,7 @@
       "subject": "Your refund from {page}",
       "preview": "{amount}, credit note {number}",
       "greeting": "Hello",
-      "body": "{kind, select, tip {We’ve refunded {amount} for your tip to {page}.} membership {We’ve refunded {amount} for your membership with {page} in the “{item}” tier.} other {We’ve refunded {amount} for “{item}” from {page}.}}",
+      "body": "{kind, select, tip {We’ve refunded {amount} for your tip to {page}.} membership {We’ve refunded {amount} for your membership with {page} in the “{item}” tier.} message {We’ve refunded {amount} for your message to {page}.} attachment {We’ve refunded {amount} for an attachment from {page}.} other {We’ve refunded {amount} for “{item}” from {page}.}}",
       "full": "That refunds the whole payment.",
       "part": "That refunds part of the payment.",
       "ends": "{ends, select, purchase {So the purchase is no longer open to you.} other {So your membership has ended, and nothing more will be charged.}}",
@@ -1470,7 +1474,7 @@
       "subject": "A payment to {page} was charged back",
       "preview": "{share} of your share",
       "greeting": "Hello",
-      "body": "A payment of {amount} to {page} was charged back by the payer’s bank. It was {kind, select, tip {a tip} membership {for the membership in the “{item}” tier} other {for “{item}”}} and was paid on {paid}.",
+      "body": "A payment of {amount} to {page} was charged back by the payer’s bank. It was {kind, select, tip {a tip} membership {for the membership in the “{item}” tier} message {for a paid message} attachment {for an attachment} other {for “{item}”}} and was paid on {paid}.",
       "share": "Your share of {share} is therefore deducted.",
       "fee": "On top of that comes the chargeback fee of {fee}.",
       "ends": "{kind, select, membership {The membership has ended.} other {The purchase is locked for that person.}}",
@@ -2581,7 +2585,7 @@
     "method": "{method, select, card {Card} twint {TWINT} sepa_debit {SEPA Direct Debit} link {Link} other {{method}}}",
     "vatId": "VAT no. {vatId}",
     "description": "Description",
-    "item": "{kind, select, post {“{item}” by {page}} product {“{item}” by {page}} untitledPost {Post by {page}} untitledProduct {Product by {page}} membership {Membership “{item}” at {page}} other {Tip for {page}}}",
+    "item": "{kind, select, post {“{item}” by {page}} product {“{item}” by {page}} untitledPost {Post by {page}} untitledProduct {Product by {page}} membership {Membership “{item}” at {page}} message {Paid message to {page}} attachment {Attachment from {page}} other {Tip for {page}}}",
     "total": "Total",
     "fileName": "Receipt-{number}.pdf"
   },
@@ -2602,7 +2606,7 @@
     "readyAt": "Ready since",
     "currency": "In {currency}",
     "payments": "{count, plural, one {# payment} other {# payments}}",
-    "gross": "{kind, select, membership {Memberships} post {Posts} product {Products} other {Tips}}",
+    "gross": "{kind, select, membership {Memberships} post {Posts} product {Products} message {Paid messages} attachment {Attachments} other {Tips}}",
     "refunded": "Refunds",
     "disputed": "Disputes",
     "tax": "Tax",
@@ -2620,7 +2624,7 @@
       "net": "Share"
     },
     "kind": "{kind, select, payment {Payment} refund {Refund} dispute {Dispute} disputeFee {Dispute fee} refundReversed {Refund reversed} disputeReversed {Dispute reversed} disputeFeeReversed {Dispute fee reversed} other {Booking}}",
-    "revenue": "{kind, select, membership {Membership} post {Post} product {Product} other {Tip}}",
+    "revenue": "{kind, select, membership {Membership} post {Post} product {Product} message {Paid message} attachment {Attachment} other {Tip}}",
     "none": "There were no payments, refunds or disputes this month.",
     "counted": "Each booking counts on the day Aera booked it, in Zurich time.",
     "payouts": "You find the payouts from your Stripe account to your bank in the studio under “Income”.",

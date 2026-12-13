@@ -69,6 +69,12 @@ const SCOPE_FIELD = {
   AnalyticsDay: 'creatorId',
   AnalyticsProgress: 'creatorId',
   MonthlyStatement: 'creatorId',
+  InboxSettings: 'creatorId',
+  Conversation: 'creatorId',
+  Message: 'creatorId',
+  MessageAttachment: 'creatorId',
+  ReplyTemplate: 'creatorId',
+  InboxBlock: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -130,6 +136,12 @@ export const TENANT_DELEGATES = [
   'analyticsDay',
   'analyticsProgress',
   'monthlyStatement',
+  'inboxSettings',
+  'conversation',
+  'message',
+  'messageAttachment',
+  'replyTemplate',
+  'inboxBlock',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -188,6 +200,12 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   AnalyticsDay: 'creator',
   AnalyticsProgress: 'creator',
   MonthlyStatement: 'creator',
+  InboxSettings: 'creator',
+  Conversation: 'creator',
+  Message: 'creator',
+  MessageAttachment: 'creator',
+  ReplyTemplate: 'creator',
+  InboxBlock: 'creator',
 };
 
 /**
@@ -432,6 +450,12 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     analyticsDay: restrict(client.analyticsDay),
     analyticsProgress: restrict(client.analyticsProgress),
     monthlyStatement: restrict(client.monthlyStatement),
+    inboxSettings: restrict(client.inboxSettings),
+    conversation: restrict(client.conversation),
+    message: restrict(client.message),
+    messageAttachment: restrict(client.messageAttachment),
+    replyTemplate: restrict(client.replyTemplate),
+    inboxBlock: restrict(client.inboxBlock),
   };
 }
 

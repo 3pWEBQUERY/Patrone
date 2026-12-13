@@ -1367,12 +1367,14 @@
           "page": "Deine Seite «{name}» ist gesperrt",
           "post": "Dein Beitrag «{name}» ist gesperrt",
           "product": "Dein Produkt «{name}» ist gesperrt",
+          "message": "Deine Nachricht «{name}» ist gesperrt",
           "account": "Dein Konto bei Aera ist gesperrt"
         },
         "unlock": {
           "page": "Deine Seite «{name}» ist wieder freigegeben",
           "post": "Dein Beitrag «{name}» ist wieder freigegeben",
           "product": "Dein Produkt «{name}» ist wieder freigegeben",
+          "message": "Deine Nachricht «{name}» ist wieder freigegeben",
           "account": "Dein Konto bei Aera ist wieder freigegeben"
         }
       },
@@ -1381,12 +1383,14 @@
           "page": "Die Moderation von Aera hat deine Seite «{name}» gesperrt. Fans finden sie nicht mehr. Du und dein Team seht sie weiterhin in «Mein Bereich».",
           "post": "Die Moderation von Aera hat deinen Beitrag «{name}» gesperrt. Niemand sieht ihn mehr, auch du nicht. In «Mein Bereich» kannst du ihn löschen.",
           "product": "Die Moderation von Aera hat dein Produkt «{name}» gesperrt. Es wird nicht mehr angeboten, und niemand lädt seine Dateien mehr herunter. In «Mein Bereich» kannst du es löschen.",
+          "message": "Die Moderation von Aera hat deine Nachricht «{name}» gesperrt. Niemand sieht sie mehr, auch nicht ein Anhang, der zu ihr gehört.",
           "account": "Die Moderation von Aera hat dein Konto gesperrt. Du kannst dich nicht mehr anmelden. Hast du eine Seite, sehen Fans sie nicht mehr."
         },
         "unlock": {
           "page": "Die Moderation von Aera hat die Sperre deiner Seite «{name}» aufgehoben. Fans sehen sie wieder.",
           "post": "Die Moderation von Aera hat die Sperre deines Beitrags «{name}» aufgehoben. Er ist wieder zu sehen wie vor der Sperre.",
           "product": "Die Moderation von Aera hat die Sperre deines Produkts «{name}» aufgehoben. Es wird wieder angeboten.",
+          "message": "Die Moderation von Aera hat die Sperre deiner Nachricht «{name}» aufgehoben. Sie ist wieder zu sehen wie vor der Sperre.",
           "account": "Die Moderation von Aera hat die Sperre deines Kontos aufgehoben. Du kannst dich wieder anmelden."
         }
       },
@@ -1404,15 +1408,15 @@
       "footer": "Du bekommst diese E-Mail, weil mit deinem Konto bei Aera ein Export deiner Daten angefordert wurde."
     },
     "purchaseReceipt": {
-      "subject": "{kind, select, tip {Dein Trinkgeld für {page}} other {Dein Kauf bei {page}}}",
+      "subject": "{kind, select, tip {Dein Trinkgeld für {page}} message {Deine Nachricht an {page}} attachment {Dein Anhang von {page}} other {Dein Kauf bei {page}}}",
       "preview": "{amount}, Beleg {number}",
       "greeting": "Hallo",
-      "body": "{kind, select, post {Danke! Du hast «{item}» von {page} gekauft. Der Beitrag ist jetzt für dich offen.} product {Danke! Du hast «{item}» von {page} gekauft.} other {Danke für dein Trinkgeld an {page}!}}",
+      "body": "{kind, select, post {Danke! Du hast «{item}» von {page} gekauft. Der Beitrag ist jetzt für dich offen.} product {Danke! Du hast «{item}» von {page} gekauft.} message {Danke! Deine Nachricht an {page} ist bezahlt und angekommen. Antwortet {page} nicht innert der Frist, bekommst du den ganzen Betrag automatisch zurück.} attachment {Danke! Du hast einen Anhang von {page} freigeschaltet.} other {Danke für dein Trinkgeld an {page}!}}",
       "amount": "Betrag: {amount}",
       "number": "Belegnummer: {number}",
       "date": "Bezahlt am {date}",
-      "button": "Zur Bibliothek",
-      "signIn": "Den Beleg und alles, was du gekauft hast, findest du in deiner Bibliothek. Melde dich dafür mit dieser E-Mail-Adresse an.",
+      "button": "{kind, select, message {Zum Postfach} attachment {Zum Postfach} other {Zur Bibliothek}}",
+      "signIn": "{kind, select, message {Die Antwort findest du in deinem Postfach, den Beleg in deiner Bibliothek. Melde dich dafür mit dieser E-Mail-Adresse an.} attachment {Den Anhang findest du in deinem Postfach, den Beleg in deiner Bibliothek. Melde dich dafür mit dieser E-Mail-Adresse an.} other {Den Beleg und alles, was du gekauft hast, findest du in deiner Bibliothek. Melde dich dafür mit dieser E-Mail-Adresse an.}}",
       "footer": "Du bekommst diese E-Mail, weil mit dieser Adresse bei Aera bezahlt wurde."
     },
     "membershipNotice": {
@@ -1453,7 +1457,7 @@
       "subject": "Deine Erstattung von {page}",
       "preview": "{amount}, Gutschrift {number}",
       "greeting": "Hallo",
-      "body": "{kind, select, tip {Wir haben dir {amount} für dein Trinkgeld an {page} erstattet.} membership {Wir haben dir {amount} für deine Mitgliedschaft bei {page} in der Stufe «{item}» erstattet.} other {Wir haben dir {amount} für «{item}» von {page} erstattet.}}",
+      "body": "{kind, select, tip {Wir haben dir {amount} für dein Trinkgeld an {page} erstattet.} membership {Wir haben dir {amount} für deine Mitgliedschaft bei {page} in der Stufe «{item}» erstattet.} message {Wir haben dir {amount} für deine Nachricht an {page} erstattet.} attachment {Wir haben dir {amount} für einen Anhang von {page} erstattet.} other {Wir haben dir {amount} für «{item}» von {page} erstattet.}}",
       "full": "Damit ist die ganze Zahlung erstattet.",
       "part": "Damit ist ein Teil der Zahlung erstattet.",
       "ends": "{ends, select, purchase {Der Kauf ist deshalb nicht mehr für dich offen.} other {Deine Mitgliedschaft ist deshalb beendet, und es wird nichts mehr abgebucht.}}",
@@ -1470,7 +1474,7 @@
       "subject": "Eine Zahlung an {page} wurde zurückgebucht",
       "preview": "{share} von deinem Anteil",
       "greeting": "Hallo",
-      "body": "Eine Zahlung über {amount} an {page} wurde von der Bank der zahlenden Person zurückgebucht. Sie war {kind, select, tip {ein Trinkgeld} membership {für die Mitgliedschaft in der Stufe «{item}»} other {für «{item}»}} und wurde am {paid} bezahlt.",
+      "body": "Eine Zahlung über {amount} an {page} wurde von der Bank der zahlenden Person zurückgebucht. Sie war {kind, select, tip {ein Trinkgeld} membership {für die Mitgliedschaft in der Stufe «{item}»} message {für eine bezahlte Nachricht} attachment {für einen Anhang} other {für «{item}»}} und wurde am {paid} bezahlt.",
       "share": "Dein Anteil von {share} wird dir deshalb abgezogen.",
       "fee": "Dazu kommt die Gebühr der Rückbuchung von {fee}.",
       "ends": "{kind, select, membership {Die Mitgliedschaft ist beendet.} other {Der Kauf ist für die Person gesperrt.}}",
@@ -2581,7 +2585,7 @@
     "method": "{method, select, card {Karte} twint {TWINT} sepa_debit {SEPA-Lastschrift} link {Link} other {{method}}}",
     "vatId": "MWST-Nr. {vatId}",
     "description": "Beschreibung",
-    "item": "{kind, select, post {«{item}» von {page}} product {«{item}» von {page}} untitledPost {Beitrag von {page}} untitledProduct {Produkt von {page}} membership {Mitgliedschaft «{item}» bei {page}} other {Trinkgeld für {page}}}",
+    "item": "{kind, select, post {«{item}» von {page}} product {«{item}» von {page}} untitledPost {Beitrag von {page}} untitledProduct {Produkt von {page}} membership {Mitgliedschaft «{item}» bei {page}} message {Bezahlte Nachricht an {page}} attachment {Anhang von {page}} other {Trinkgeld für {page}}}",
     "total": "Total",
     "fileName": "Beleg-{number}.pdf"
   },
@@ -2602,7 +2606,7 @@
     "readyAt": "Bereit seit",
     "currency": "In {currency}",
     "payments": "{count, plural, one {# Zahlung} other {# Zahlungen}}",
-    "gross": "{kind, select, membership {Mitgliedschaften} post {Beiträge} product {Produkte} other {Trinkgeld}}",
+    "gross": "{kind, select, membership {Mitgliedschaften} post {Beiträge} product {Produkte} message {Bezahlte Nachrichten} attachment {Anhänge} other {Trinkgeld}}",
     "refunded": "Erstattungen",
     "disputed": "Rückbuchungen",
     "tax": "Steuer",
@@ -2620,7 +2624,7 @@
       "net": "Anteil"
     },
     "kind": "{kind, select, payment {Zahlung} refund {Erstattung} dispute {Rückbuchung} disputeFee {Gebühr für Rückbuchung} refundReversed {Erstattung zurückgenommen} disputeReversed {Rückbuchung zurückgenommen} disputeFeeReversed {Gebühr für Rückbuchung zurückgenommen} other {Buchung}}",
-    "revenue": "{kind, select, membership {Mitgliedschaft} post {Beitrag} product {Produkt} other {Trinkgeld}}",
+    "revenue": "{kind, select, membership {Mitgliedschaft} post {Beitrag} product {Produkt} message {Bezahlte Nachricht} attachment {Anhang} other {Trinkgeld}}",
     "none": "In diesem Monat gab es keine Zahlungen, Erstattungen oder Rückbuchungen.",
     "counted": "Jede Buchung zählt an dem Tag, an dem Aera sie gebucht hat, in Zürcher Zeit.",
     "payouts": "Die Auszahlungen von deinem Stripe-Konto auf die Bank findest du im Studio unter «Einnahmen».",

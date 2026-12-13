@@ -120,6 +120,11 @@ export function libraryUrl(webOrigin: string): string {
   return new URL('/bibliothek', webOrigin).toString();
 }
 
+/** The fan's inbox (section 24), where a paid message waits for its answer. */
+export function fanInboxUrl(webOrigin: string): string {
+  return new URL('/konto/postfach', webOrigin).toString();
+}
+
 /** The id of an order's receipt e-mail; the e-mail queue keeps it a day, against doubles. */
 export function receiptJobId(orderId: string): string {
   return `receipt_${orderId}`;
@@ -217,7 +222,10 @@ async function alsoTrashed<T>(
   return (await find({ id })) ?? (await find({ id, deletedAt: { not: null } }));
 }
 
-/** The post's title or the product's name, as the receipt names what was bought. */
+/**
+ * The post's title or the product's name, as the receipt names what was
+ * bought; a tip, a message or an attachment goes without a name.
+ */
 async function itemOf(
   tenant: TenantDb,
   order: OrderRow,
@@ -225,6 +233,10 @@ async function itemOf(
   switch (order.kind) {
     case 'tip':
       return { kind: 'tip' };
+    case 'message':
+      return { kind: 'message' };
+    case 'attachment':
+      return { kind: 'attachment' };
     case 'post': {
       const post = await alsoTrashed(
         (where) => tenant.post.findFirst({ where, select: { title: true } }),
@@ -271,14 +283,21 @@ async function sendReceipt(
     receiptNumber,
     paidAt: order.paidAt.toISOString(),
     timeZone: PLATFORM_TIME_ZONE,
-    url: libraryUrl(deps.platform.webOrigin),
+    url:
+      order.kind === 'message' || order.kind === 'attachment'
+        ? fanInboxUrl(deps.platform.webOrigin)
+        : libraryUrl(deps.platform.webOrigin),
   };
   await deps.emails.queue([{ id: receiptJobId(order.id), data: mail }]);
   await markOrderMailed(tenant, order.id, deps.now());
   return 'queued';
 }
 
-/** Steps 2 to 4 for a paid order; each finds itself done when it was. */
+/**
+ * Steps 2 to 4 for a paid order; each finds itself done when it was. A paid
+ * message gets its transfer with the answer (section 24, PRD section 9):
+ * until then the creator has delivered nothing.
+ */
 async function afterPayment(
   deps: CheckoutDeps,
   tenant: TenantDb,
@@ -290,17 +309,19 @@ async function afterPayment(
   if (buyerId === null || paidAt === null || paymentId === null) {
     throw new Error(`Order ${order.id} is paid without buyer, time or booking`);
   }
-  await scheduleTransfer(deps.db, {
-    creatorId: order.creatorId,
-    paymentId,
-    sourceChargeId: payment.chargeId,
-    dueAt: transferDueAt({
-      paidAt,
-      firstPaymentAt: (await firstPaymentAt(tenant)) ?? paidAt,
-      delayDays: deps.platform.newCreatorTransferDelayDays,
-      newCreatorDays: deps.platform.newCreatorPeriodDays,
-    }),
-  });
+  if (order.kind !== 'message') {
+    await scheduleTransfer(deps.db, {
+      creatorId: order.creatorId,
+      paymentId,
+      sourceChargeId: payment.chargeId,
+      dueAt: transferDueAt({
+        paidAt,
+        firstPaymentAt: (await firstPaymentAt(tenant)) ?? paidAt,
+        delayDays: deps.platform.newCreatorTransferDelayDays,
+        newCreatorDays: deps.platform.newCreatorPeriodDays,
+      }),
+    });
+  }
   const receiptNumber = await deps.db.orders.assignReceiptNumber({
     orderId: order.id,
     creatorId: order.creatorId,

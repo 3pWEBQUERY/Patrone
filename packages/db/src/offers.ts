@@ -23,10 +23,32 @@ export interface WantedPrice {
   readonly converted: boolean;
 }
 
-/** The tier, product or post, with its creator (the binding checks it is the bound one). */
+/**
+ * The tier, product, post, inbox (paid messages, section 24) or attachment,
+ * with its creator (the binding checks it is the bound one).
+ */
 export type PriceOwner = { readonly creatorId: string } & (
-  { readonly tierId: string } | { readonly productId: string } | { readonly postId: string }
+  | { readonly tierId: string }
+  | { readonly productId: string }
+  | { readonly postId: string }
+  | { readonly inboxCreatorId: string }
+  | { readonly attachmentId: string }
 );
+
+function ownerWhereOf(
+  owner: PriceOwner,
+):
+  | { tierId: string }
+  | { productId: string }
+  | { postId: string }
+  | { inboxCreatorId: string }
+  | { attachmentId: string } {
+  if ('tierId' in owner) return { tierId: owner.tierId };
+  if ('productId' in owner) return { productId: owner.productId };
+  if ('postId' in owner) return { postId: owner.postId };
+  if ('inboxCreatorId' in owner) return { inboxCreatorId: owner.inboxCreatorId };
+  return { attachmentId: owner.attachmentId };
+}
 
 export interface PriceSync {
   readonly added: number;
@@ -37,7 +59,8 @@ const keyOf = (price: { currency: string; interval: PriceInterval | null }) =>
   `${price.currency}/${price.interval ?? '-'}`;
 
 /**
- * Puts exactly the wanted prices in force for a tier, a product or a post. A price
+ * Puts exactly the wanted prices in force for a tier, a product, a post or
+ * the inbox; an attachment gets its prices once (the database keeps them). A price
  * that stays the same keeps its row; one that changes gets a new row and the
  * old one is marked as superseded at `at` (V-7: buyers keep what they paid).
  * Prices no longer wanted are superseded. Call it inside a transaction.
@@ -52,12 +75,7 @@ export async function syncPrices(
   if (keys.size !== wanted.length) {
     throw new RangeError('At most one price per currency and interval');
   }
-  const ownerWhere =
-    'tierId' in owner
-      ? { tierId: owner.tierId }
-      : 'productId' in owner
-        ? { productId: owner.productId }
-        : { postId: owner.postId };
+  const ownerWhere = ownerWhereOf(owner);
   const { creatorId } = owner;
   const current = await tx.price.findMany({
     where: { ...ownerWhere, supersededAt: null },

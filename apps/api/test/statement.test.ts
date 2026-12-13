@@ -57,6 +57,8 @@ const gross = (values: Partial<Record<RevenueKind, bigint>>) => ({
   post: 0n,
   product: 0n,
   tip: 0n,
+  message: 0n,
+  attachment: 0n,
   ...values,
 });
 

@@ -10,7 +10,8 @@ import { checkPrice, type OfferPriceProblem } from '../offers/prices';
  * or a tip.
  */
 
-export const ORDER_KINDS = ['post', 'product', 'tip'] as const;
+/** A message (D-2) and an attachment (D-3) are bought in the inbox (section 24). */
+export const ORDER_KINDS = ['post', 'product', 'tip', 'message', 'attachment'] as const;
 export type OrderKind = (typeof ORDER_KINDS)[number];
 
 export function isOrderKind(value: string): value is OrderKind {

@@ -225,7 +225,7 @@ describe('price rules', () => {
          VALUES ($1, $2, $3, 'flexible', 500, 800, 'CHF', 'month')`,
         [someUuid(), creatorId, tier.id],
       ),
-      'prices_flexible_not_for_tiers',
+      'prices_flexible_for_posts_and_products',
     );
     for (const [kind, suggested] of [
       ['flexible', null],
