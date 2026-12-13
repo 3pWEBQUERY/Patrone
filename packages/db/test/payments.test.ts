@@ -916,6 +916,16 @@ describe('transfers (separate charges and transfers)', () => {
     const ready = await creatorWithAccount();
     const waiting = await creatorWithAccount(pending);
     const none = await createCreator(ctx.client);
+    // Staff looked at all three before their first payout (section 27).
+    const admin = await ctx.client.user.create({
+      data: {
+        email: `admin-${randomBytes(4).toString('hex')}@example.test`,
+        platformRole: 'admin',
+      },
+    });
+    for (const creatorId of [ready.creator.id, waiting.creator.id, none.creator.id]) {
+      await ctx.db.payoutControl.release({ creatorId, actorUserId: admin.id });
+    }
     const due = new Date('2026-12-14T00:00:00.000Z');
     const plan = async (creatorId: string, key: string, dueAt = due) => {
       const payment = await bookPayment(creatorId, key);

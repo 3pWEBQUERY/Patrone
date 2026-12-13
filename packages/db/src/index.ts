@@ -507,6 +507,34 @@ export {
   type StreamAlertSettingsView,
   type StreamAlertSource,
 } from './stream.js';
+export {
+  createPayoutControl,
+  heldAmountsOf,
+  overviewDisputes,
+  overviewFraudWarnings,
+  overviewHeld,
+  overviewRefunds,
+  platformLedgerFigures,
+  recordFraudWarning,
+  type FraudWarningReport,
+  type FraudWarningRow,
+  type HoldResult,
+  type OverviewDispute,
+  type OverviewFraudWarning,
+  type OverviewHeld,
+  type OverviewPage,
+  type OverviewRefund,
+  type OverviewWindow,
+  type PayoutControl,
+  type PayoutControlView,
+  type PayoutDecision,
+  type PayoutHoldRow,
+  type PayoutNotice,
+  type PayoutReasonedDecision,
+  type PayoutReviewItem,
+  type PlatformLedgerFigures,
+  type ReleaseHoldResult,
+} from './payout-control.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
 export { purgeTrash, SOFT_DELETE_TABLES, type PurgeOptions, type PurgeResult } from './trash.js';
 export {

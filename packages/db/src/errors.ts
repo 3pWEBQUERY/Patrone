@@ -30,6 +30,7 @@ export const DB_RULE_CODES = {
   inboxChange: 'AE026',
   templateLimit: 'AE027',
   streamAlertChange: 'AE028',
+  payoutControlChange: 'AE029',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;

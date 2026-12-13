@@ -188,6 +188,14 @@ async function creator() {
   return { creatorId: row.id, tenant: db.forCreator(row.id) };
 }
 
+/** Staff looked at the page before its first payout (section 27, A-1). */
+async function reviewed(creatorId: string): Promise<void> {
+  const admin = await client.user.create({
+    data: { email: `admin-${unique()}@example.test`, platformRole: 'admin' },
+  });
+  await db.payoutControl.release({ creatorId, actorUserId: admin.id });
+}
+
 /** An account the provider opened for the creator, kept by Aera. */
 async function withAccount(
   creatorId: string,
@@ -425,6 +433,10 @@ describe('transfers (separate charges and transfers)', () => {
     const { creatorId } = await creatorWithAccount();
     const transfer = await dueTransfer(creatorId);
     await dueTransfer(creatorId, new Date(clock.getTime() + DAY));
+    // Before staff looked at the page, its transfers wait (section 27).
+    await queueDueTransfers(deps());
+    expect(queued.map((job) => job.id)).not.toContain(`transfer_${transfer.id}`);
+    await reviewed(creatorId);
     const result = await queueDueTransfers(deps());
     expect(result.queued).toBeGreaterThanOrEqual(1);
     expect(queued).toContainEqual({
@@ -1029,6 +1041,7 @@ describe('queue', () => {
       expect(await job.waitUntilFinished(events, 20_000)).toBe('processed');
 
       const transfer = await dueTransfer(creatorId);
+      await reviewed(creatorId);
       const batch = await queue.add('transfers', { kind: 'transfers' });
       expect(await batch.waitUntilFinished(events, 20_000)).toEqual({ queued: 1 });
       await expect

@@ -1888,13 +1888,15 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - `domain`:
       - Gründe, warum eine Überweisung wartet: `review`, `hold`, `locked`.
       - Prüfung der Begründung.
-      - Zeiträume der Kennzahlen (7, 30 oder 365 Tage in Zürcher Zeit, mit dem Zeitraum davor).
+      - Zeiträume der Kennzahlen (7 oder 30 Tage oder 12 Kalendermonate in Zürcher Zeit, mit dem Zeitraum davor).
       - Rechnung der Kennzahlen aus Buchungszeilen (Volumen, Erstattet, Zurückgebucht, Plattformerlös netto), mit Eigenschaftstest gegen eine einfache Summe.
     - Migration:
       - `payout_reviews`: je Seite höchstens eine Freigabe, unveränderlich.
       - `payout_holds`: Anhalten mit Begründung. Freigeben setzt die Felder genau einmal; höchstens ein offenes Anhalten je Seite.
       - `fraud_warnings`: Frühwarnungen von Stripe, je Warnung eine Zeile; nur «noch abwendbar» darf sich ändern.
       - Seiten mit einer schon gesendeten Überweisung gelten als gesichtet.
+      - `payout_reviews` und `payout_holds` sind Tabellen der Plattform; `fraud_warnings` gehört zur Seite und steht im Mandantenfilter.
+      - Index auf `ledger_transactions.created_at` für die Kennzahlen über alle Seiten.
       - Werte für Protokoll und E-Mail.
     - db-Modul `payoutControl`:
       - Warteschlange «Vor der ersten Auszahlung» mit Frist (früheste fällige Überweisung).
@@ -1908,7 +1910,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Worker:
       - `sendTransfer` prüft vor dem Aufruf bei Stripe; eine wartende Überweisung bleibt `scheduled`.
       - Ereignisse `radar.early_fraud_warning.created` und `.updated` werden der Zahlung zugeordnet und gespeichert.
-      - E-Mail beim Anhalten und Freigeben an die Person, der die Seite gehört, und an die erziehungsberechtigte Person, wenn das Konto auf sie lautet.
+    - E-Mail beim Anhalten und Freigeben an die Person, der die Seite gehört, und an die erziehungsberechtigte Person, wenn das Konto auf sie lautet. Die API schickt sie wie beim Sperren (`db.payoutControl.noticeOf`), nicht der Worker.
     - Stripe-Ersatz für Tests: Frühwarnung auslösen.
     - API:
       - Admin: Warteschlange «Vor der ersten Auszahlung» und Freigeben (Moderation und Admin); Anhalten und Freigeben; Übersicht (Rückbuchungen, Erstattungen, Betrugsverdacht, Angehalten); Kennzahlen.
@@ -1928,7 +1930,14 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Protokoll; Matrix.
     - E2E gegen den Stripe-Ersatz: Sichtung bis Überweisung, Anhalten mit E-Mail, Übersicht mit Rückbuchung, Erstattung und Frühwarnung, Kennzahlen.
     - Fotos 390 und 1440 px, axe, Bericht.
-- **Stand:** in Arbeit (Plan).
+- **Stand:** in Arbeit. Teil 1 fertig (13.12.2026):
+  - `domain/payments/control.ts`: Wartegründe (`transferWaitsOf`, `transfersMayGo`), Zeiträume (`metricsWindows`), Kennzahlen (`platformMetricsOf`, `platformMetricsIn`); 17 Tests, darunter zwei Eigenschaftstests gegen eine einfache Summe der Buchungsregeln.
+  - Migration `20261213140000_auszahlungskontrolle` mit Fehlercode AE029: Sichtung nur durch Personal und unveränderlich; Anhalten und Freigeben nur durch Admins, einmal, mit Begründung, nie gelöscht; Frühwarnungen nennen eine Zahlung der Seite, nur «noch abwendbar» ändert sich. Seiten mit gesendeter Überweisung gelten als gesichtet.
+  - db-Modul `payoutControl` (Warteschlange, Freigeben, Anhalten, Freigeben der Auszahlung, Wartegründe, zurückgehaltene Beträge, Empfänger der E-Mail) und `recordFraudWarning`; Entscheide in derselben Transaktion wie der Protokolleintrag. Anhalten schliesst eine offene Sichtung ab.
+  - Übersicht über alle Seiten (`overviewDisputes`, `overviewRefunds`, `overviewFraudWarnings`, `overviewHeld`) und `platformLedgerFigures` direkt aus `ledger_entries`, je über `withPlatformAccess` mit Protokoll.
+  - `dueTransfers` lässt nur Überweisungen gesichteter Seiten ohne offenes Anhalten und ohne Sperre von Seite oder Besitzerkonto durch.
+  - Tests: 20 neue Datenbanktests (Sperre verhindert den Transfer in allen vier Fällen, Protokoll, Regeln der Datenbank, gleichzeitige Entscheide, Kennzahlen gegen jede Zeile des Kontobuchs). Ein eigener Test führt die rückwirkende Sichtung der Migration so aus, wie sie damals lief, vor den Regeln der Sichtung; eine absichtlich falsche Bedingung lässt ihn fehlschlagen. db-Paket 563 von 563 bestanden (28 Dateien), `payout-control.ts` mit 99,3 % Anweisungen, 94,5 % Zweigen und 100 % Zeilen. Bestehende Tests für fällige Überweisungen (db und Worker) geben die Seite vorher frei.
+  - Übrige Suiten lokal ohne S3, ClamAV und Mailpit, rot nur wie erwartet: API 929 bestanden, 2 rot (Medien-Dateien in der Mandantenmatrix), `library` und `media` brechen ohne S3 ab; Worker 224 bestanden, 5 rot (ClamAV 3, `worker.test.ts` 2), `data-export` und `media` brechen ab. Typen von db, domain, Worker und API sauber; Lint sauber.
 
 ### 28. Abnahme Stufe 1
 - **Umfang:**

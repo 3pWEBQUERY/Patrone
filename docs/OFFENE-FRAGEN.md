@@ -1372,7 +1372,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
      - Die Frist ist der Tag, an dem die erste Überweisung fällig wird; bei neuen Creatorn sind das 7 Tage. Wer innert der Frist sichtet, verzögert also nichts.
      - Bis zur Freigabe bleibt jede Überweisung der Seite bei Aera, auch nach der Frist. Erstattungen und Rückbuchungen laufen normal.
      - Die Moderation und Admins sehen die Seite, ihre Beiträge und Produkte, den Stand des Auszahlungskontos und die bisherigen Zahlungen.
-     - Sie entscheiden «Freigeben» oder «Auszahlung anhalten» (mit Begründung, wie in Punkt 2). Sperren geht wie bisher.
+     - Sie entscheiden «Freigeben» oder «Auszahlung anhalten» (nur Admins, mit Begründung, wie in Punkt 2). Auch das Anhalten schliesst die Sichtung ab: Nach dem Freigeben der Auszahlung gehen die Überweisungen hinaus. Sperren geht wie bisher.
      - Eine Seite wird einmal gesichtet. Seiten, die vor diesem Abschnitt schon eine Überweisung bekommen haben, gelten als gesichtet.
      - Das Studio sagt bei den Einnahmen: «Vor der ersten Auszahlung schauen wir uns deine Seite kurz an.» Eine E-Mail gibt es dafür nicht.
   2. **Auszahlung anhalten (A-4):**
@@ -1388,7 +1388,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
      - Eine eigene E-Mail gibt es dafür nicht; die E-Mail zur Sperre gibt es schon.
   4. **Zahlungsübersicht (A-6), nur für Admins**, unter «Zahlungen» neben «Zahlung finden». Jede Liste führt zur bestehenden Ansicht der Zahlung, wo auch erstattet wird.
      - **Rückbuchungen:** alle, offene zuerst und nach Frist für Nachweise sortiert. Je Zeile: Seite, Betrag, Grund, Stand und Frist.
-     - **Erstattungen:** die letzten zuerst. Je Zeile: Seite, Betrag, wer erstattet hat (Creator, Admin, automatisch) und Stand.
+     - **Erstattungen:** die letzten zuerst. Je Zeile: Seite, Betrag, wie erstattet wurde (von einem Admin in Aera, von Aera automatisch oder im Dashboard von Stripe) und Stand.
      - **Betrugsverdacht:**
        - Frühwarnungen von Stripe Radar, mit dem Hinweis, ob eine Erstattung die Rückbuchung noch abwenden kann. Aera erstattet nicht von selbst.
        - Rückbuchungen mit dem Grund «fraudulent».
@@ -1396,7 +1396,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   5. **Plattform-Kennzahlen (A-8), nur für Admins:**
      - **Zeitraum:** letzte 7 Tage, 30 Tage (Startwert) oder 12 Monate, je mit dem Zeitraum davor zum Vergleich. Eine Buchung zählt am Tag, an dem Aera sie gebucht hat, in Zürcher Zeit (wie F-70).
      - **Zahlungsvolumen:** was Fans bezahlt haben, brutto mit Steuer. Erstattet und zurückgebucht stehen als eigene Zahlen daneben.
-     - **Plattformerlös:** die Plattformgebühren der Buchungen im Zeitraum, abzüglich der Gebühren, die bei Erstattungen und Rückbuchungen zurückgingen.
+     - **Plattformerlös:** die Plattformgebühren der Buchungen im Zeitraum, abzüglich der Gebühren, die bei Erstattungen und Rückbuchungen zurückgingen, und der Gebühren von Stripe, die die Plattform dabei trägt (F-67). Das ist genau, was das Konto der Plattformgebühren im Kontobuch im Zeitraum netto einnimmt.
      - **Aktive Creator:** Seiten mit mindestens einer gebuchten Zahlung im Zeitraum. Daneben die Zahl der veröffentlichten, nicht gesperrten Seiten.
      - **Währungen:** jede Währung genau und für sich. Darunter steht eine Summe in CHF, umgerechnet zum EZB-Kurs vom Tag der Buchung, mit Fussnote (wie F-70).
      - **Quelle:** Alle Beträge kommen direkt aus dem Kontobuch, nicht aus den Tageswerten der Creator.

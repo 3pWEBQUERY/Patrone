@@ -747,7 +747,12 @@ export interface Payments {
     after: string | null,
     limit: number,
   ): Promise<{ id: string; creatorId: string; providerAccountId: string; candidate: boolean }[]>;
-  /** Scheduled transfers due by `now` whose creator's account takes transfers. */
+  /**
+   * Scheduled transfers due by `now` whose creator's account takes
+   * transfers and whose page may be paid (domain `transfersMayGo`): staff
+   * reviewed it, no hold is open, and neither the page nor the account of
+   * its owner is locked (section 27, F-75).
+   */
   dueTransfers(now: Date, limit: number): Promise<{ id: string; creatorId: string }[]>;
   /** Transfers marked sent since `from`, for the reconciliation. */
   sentTransfers(from: Date): Promise<SentTransfer[]>;
@@ -873,6 +878,12 @@ export function createPayments(client: PrismaClient): Payments {
                   transfersStatus: 'active',
                 },
               },
+              // What `transfersMayGo` asks, as a filter; the worker asks
+              // again right before it calls the provider.
+              lockedAt: null,
+              payoutReview: { isNot: null },
+              payoutHolds: { none: { releasedAt: null } },
+              members: { none: { role: 'owner', user: { lockedAt: { not: null } } } },
             },
           },
         },

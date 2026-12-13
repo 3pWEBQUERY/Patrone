@@ -77,6 +77,7 @@ const SCOPE_FIELD = {
   InboxBlock: 'creatorId',
   StreamAlertSettings: 'creatorId',
   StreamAlert: 'creatorId',
+  FraudWarning: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -146,6 +147,7 @@ export const TENANT_DELEGATES = [
   'inboxBlock',
   'streamAlertSettings',
   'streamAlert',
+  'fraudWarning',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -212,6 +214,7 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   InboxBlock: 'creator',
   StreamAlertSettings: 'creator',
   StreamAlert: 'creator',
+  FraudWarning: 'creator',
 };
 
 /**
@@ -464,6 +467,7 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     inboxBlock: restrict(client.inboxBlock),
     streamAlertSettings: restrict(client.streamAlertSettings),
     streamAlert: restrict(client.streamAlert),
+    fraudWarning: restrict(client.fraudWarning),
   };
 }
 

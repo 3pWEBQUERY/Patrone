@@ -86,6 +86,9 @@ model User {
   messagesSent      Message[]
   inboxBlocks       InboxBlock[]           @relation("InboxBlockOf")
   inboxBlocksSet    InboxBlock[]           @relation("InboxBlockBy")
+  payoutReviews     PayoutReview[]         @relation("PayoutReviewBy")
+  payoutHolds       PayoutHold[]           @relation("PayoutHoldBy")
+  payoutReleases    PayoutHold[]           @relation("PayoutHoldReleasedBy")
 
   @@map("users")
 }
@@ -283,6 +286,9 @@ model Creator {
   inboxBlocks          InboxBlock[]
   streamAlertSettings  StreamAlertSettings?
   streamAlerts         StreamAlert[]
+  payoutReview         PayoutReview?
+  payoutHolds          PayoutHold[]
+  fraudWarnings        FraudWarning[]
 
   @@map("creators")
 }
@@ -418,6 +424,8 @@ model LedgerTransaction {
   shareRecoveries     ShareRecovery[]      @relation("RecoveryPayment")
   /// The alert a payment raised on stream (section 25).
   streamAlert         StreamAlert?
+  /// For a payment booking: Stripe Radar's early fraud warnings (section 27).
+  fraudWarnings       FraudWarning[]       @relation("FraudWarningPayment")
   /// For a refund booking: the refund it books.
   refundOf            Refund?              @relation("RefundBooking")
   /// For a dispute booking: the dispute whose money or fee it books.
@@ -430,6 +438,8 @@ model LedgerTransaction {
   @@index([creatorId, occurredAt])
   /// The income counts bookings by the day Aera recorded them (section 23).
   @@index([creatorId, createdAt])
+  /// The platform's figures count the bookings of all pages by that day (section 27).
+  @@index([createdAt])
   @@map("ledger_transactions")
 }
 
@@ -3163,4 +3173,79 @@ model StreamAlert {
   @@index([creatorId, createdAt])
   @@index([createdAt])
   @@map("stream_alerts")
+}
+
+// ── Control over payouts (section 27; PRD A-1, A-4, A-6; F-75) ──────────
+
+/// Staff looked at a page before its first transfer and released it (A-1;
+/// F-75, point 1). Until then its transfers wait. One per page; never
+/// changed. A page that had a transfer sent before section 27 counts as
+/// released, without a person (migration).
+model PayoutReview {
+  creatorId   String   @id @map("creator_id") @db.Uuid
+  /// Who released it; null exactly for the pages released by the migration.
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor   User?   @relation("PayoutReviewBy", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([actorUserId])
+  @@map("payout_reviews")
+}
+
+/// An admin held a page's payouts, with a reason sent to the person the page
+/// belongs to (A-4; F-75, point 2). While a hold is open no transfer of the
+/// page goes out. Releasing sets the release fields once; at most one open
+/// hold per page (partial unique index). Rows are never deleted.
+model PayoutHold {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  creatorId        String    @map("creator_id") @db.Uuid
+  /// 1 to 2000 characters, trimmed (check constraint).
+  reason           String
+  actorUserId      String    @map("actor_user_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Set together, once (check constraint, trigger).
+  releasedAt       DateTime? @map("released_at") @db.Timestamptz(3)
+  releaseReason    String?   @map("release_reason")
+  releasedByUserId String?   @map("released_by_user_id") @db.Uuid
+
+  creator    Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor      User    @relation("PayoutHoldBy", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  releasedBy User?   @relation("PayoutHoldReleasedBy", fields: [releasedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([creatorId, createdAt])
+  @@index([actorUserId])
+  @@index([releasedByUserId])
+  @@map("payout_holds")
+}
+
+/// An early fraud warning of Stripe Radar on a card payment (A-6; F-75,
+/// point 4): the card's issuer reported fraud before any dispute. Aera
+/// refunds nothing by itself. One row per warning; only `actionable`
+/// changes (trigger).
+model FraudWarning {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  creatorId         String   @map("creator_id") @db.Uuid
+  /// The payment booking of the charge warned about.
+  paymentId         String   @map("payment_id") @db.Uuid
+  /// The provider's warning, e.g. issfr_… .
+  providerWarningId String   @unique @map("provider_warning_id")
+  /// The issuer's kind of fraud as the provider names it, e.g.
+  /// made_with_stolen_card.
+  fraudType         String   @map("fraud_type")
+  /// Whether a refund can still prevent a dispute, as last reported.
+  actionable        Boolean
+  /// When the provider created the warning.
+  warnedAt          DateTime @map("warned_at") @db.Timestamptz(3)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator           @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payment LedgerTransaction @relation("FraudWarningPayment", fields: [paymentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([id, creatorId])
+  @@index([paymentId, creatorId])
+  @@index([warnedAt])
+  @@map("fraud_warnings")
 }
