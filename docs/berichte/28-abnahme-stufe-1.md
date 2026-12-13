@@ -14,7 +14,9 @@ Danach kommt **HALT C**: Vor Abschnitt 29 (Railway) wird angehalten.
 | 3 | `0942152` | Kriterium 1 als ein gemessener Ende-zu-Ende-Lauf |
 | CI | `2c5c7ea`, `780f7a8` | Ergebnis der CI für Teil 3 (rot, behoben in Teil 4) |
 | 4 | `f25706e` | Qualität gemessen: API p95 mit 10'000 Mitgliedern, LCP, Zugriff nach Kauf, Edge, Abdeckung |
-| 5 | dieser Commit | Probe-Wiederherstellung, Korrektur-Migration, Audit-Protokoll bei Kriterium 13, Schlussbericht |
+| 5 | `04c0677` | Probe-Wiederherstellung, Korrektur-Migration, Audit-Protokoll bei Kriterium 13, Schlussbericht |
+| Korrektur | `033c8fe` | zwei Browser-Tests aus der CI für Teil 4 (siehe «CI») |
+| CI | dieser Commit | Ergebnis der CI für Teil 4 (rot, behoben in `033c8fe`) |
 
 Die Einzelheiten der Teile 1 bis 4 stehen im BAUPLAN unter Abschnitt 28. Dieser Bericht fasst die Abnahme zusammen und beschreibt Teil 5 genauer.
 
@@ -179,4 +181,12 @@ Stufe 1 ist erst abgenommen, wenn alle 16 Kriterien erfüllt sind und das Tor «
 
 ## CI
 
-Teile 1 und 2: grün (Lauf 49115584251). Teil 3: rot in Firefox und WebKit (Lauf 49118926916), behoben in Teil 4. Das Ergebnis für Teil 4 (`f25706e`) und für diesen Commit wird nachgetragen.
+- **Teile 1 und 2:** grün (Lauf 49115584251).
+- **Teil 3:** rot in Firefox und WebKit (Lauf 49118926916), behoben in Teil 4.
+- **Teil 4:** rot (Lauf 49124711570, Commit `f25706e`).
+  - Unit-Tests aller Pakete grün.
+  - Firefox und WebKit grün, darin Kriterium 1 bei beiden Breiten. In WebKit war `mein-bereich.spec.ts:95` erst in der Wiederholung grün.
+  - Chromium bei 390 px: `veroeffentlichen.spec.ts` rot, weil der Test vor der Hydrierung klickte. Dazu im ersten Versuch ein `ECONNRESET` über den Entwicklungsserver, Ursache nicht geklärt.
+  - Kriterium 7 (`postfach.spec.ts`) erst in der Wiederholung grün; die Ursache ist nicht belegt.
+  - Beide Tests sind in `033c8fe` angepasst, am Produkt ist nichts geändert. Einzelheiten im BAUPLAN.
+- **Teil 5 und die Korrektur:** Das Ergebnis wird nachgetragen.

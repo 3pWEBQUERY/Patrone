@@ -2193,6 +2193,13 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - 1440 px mit mitgliedschaften, moderation, postfach und auslaufen: 13 bestanden, **1 fehlgeschlagen** (Anhang im Postfach, Upload an S3).
       - 390 px mit barrierefreiheit, kriterium-1 und veroeffentlichen: 11 von 11.
       - kauf und mitgliedschaften bei 1440 und 390 px: 10 bestanden, **8 fehlgeschlagen**; alle Kauf-Tests scheitern schon beim Aufbau, wo sie eine Datei nach S3 hochladen (`e2e/support/shop.ts`, `ECONNREFUSED 127.0.0.1:8333`); die Mitgliedschaften sind grün.
+- **CI für Teil 4: rot** (Lauf 49124711570, Commit `f25706e`):
+  - Lint, Typen und Unit-Tests aller Pakete grün: API 998 von 998, db 573, domain 582, worker 274, web 386, access 90, payments 130 und 2 übersprungen, email 111, cron 44, ui 63, config 60, storage 33, i18n 11, media 7.
+  - Firefox 206 bestanden, 10 übersprungen. WebKit 205 bestanden, 10 übersprungen, 1 erst in der Wiederholung grün (`mein-bereich.spec.ts:95` bei 1440 px). `kriterium-1.spec.ts` ist in beiden Browsern bei 1440 und 390 px grün; die Korrektur aus Teil 4 wirkt.
+  - Chromium 214 bestanden, **1 fehlgeschlagen**, 1 erst in der Wiederholung grün, alle bei 390 px:
+    - **Rot:** `veroeffentlichen.spec.ts` «leads through the checklist to a live page and back». Im ersten Versuch brach die Verbindung beim Einrichten des zweiten Faktors über den Entwicklungsserver ab (`ECONNRESET` auf `POST /v1/auth/totp`); die Ursache ist nicht geklärt. In der Wiederholung öffnete der Klick auf «Suchmaschinen» direkt nach dem Neuladen keinen Dialog. Der Test klickte, bevor React den Knopf übernommen hatte; so ein Klick erreicht keinen Handler.
+    - **Wackelig:** `postfach.spec.ts` Kriterium 7. Nach dem Ablauf der Frist zeigte die Seite nicht «Frist abgelaufen, wird erstattet». Belegt ist die Ursache nicht. Möglich ist sie: Der Worker läuft alle 5 Minuten selbst über das Postfach, und ein Lauf zwischen Fristablauf und Neuladen erstattet die Nachricht, bevor der Test hinsieht.
+  - Behoben in `033c8fe`, nur in den Tests: Der Veröffentlichen-Test wartet nach dem Neuladen mit `hydrated()`, wie die anderen Tests. Der Postfach-Test lässt an dieser Stelle auch den Stand «Erstattet, Frist abgelaufen» gelten; den Zwischenstand prüft der Unit-Test von `paidStanding`. Lokal danach beide Tests in Chromium bei 390 und 1440 px je 4 von 4; lokal waren sie auch vorher grün.
 - **Teil 5 fertig (13.12.2026), Wiederherstellung und Schlussbericht:**
   - **Probe-Wiederherstellung** mit dem neuen Skript `tools/restore-drill.sh`:
     - Die Sicherung (`pg_dump`) liest den Snapshot einer Lesetransaktion; alle Vergleichswerte der Quelle kommen aus demselben Snapshot.
