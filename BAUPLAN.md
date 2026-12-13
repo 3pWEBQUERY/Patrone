@@ -1543,6 +1543,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - 39 übersprungen.
     - E-Mail: 85 bestanden, **3 fehlgeschlagen** (Mailpit). i18n 11 bestanden.
     - Typen in allen Paketen fehlerfrei.
+  - **CI für Teil 1:** `4dbcb0c` **grün** (Lauf 49068549117): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden.
   - **Für die nächsten Teile vorgemerkt:**
     - Teil 2:
       - Worker für Fristen und Erinnerungen.
