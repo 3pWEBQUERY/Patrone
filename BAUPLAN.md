@@ -1616,6 +1616,9 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Worker: 214 bestanden, **5 fehlgeschlagen** (3 ClamAV, 2 Mailpit), 2 Dateien abgebrochen (`data-export`, `media`; S3), 40 übersprungen. Der neue Exporttest mit Unterhaltungen läuft erst in der CI.
     - domain: Exportteile 30 bestanden. i18n: 11 bestanden.
     - Lint und Typen in domain, db, i18n, worker, api und web fehlerfrei.
+  - **CI für Teil 3:**
+    - `8c3afd6`: **Rot** (Lauf 49076908430). `library.test.ts` erwartete das neue Feld `attachments` noch nicht; der Test läuft nur mit S3 und fiel darum lokal nicht auf.
+    - `4eb8821` (Test angepasst, dazu 422 `unanswered_in_full`): **Grün** (Lauf 49077499100): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden. Mit S3, ClamAV und Mailpit liefen dort auch die Tests, die lokal fehlen, darunter der Exporttest mit Unterhaltungen.
   - **Für die nächsten Teile vorgemerkt:**
     - Teil 4:
       - Bezeichnungen der neuen Erlösarten im Studio (Einnahmen) und im Admin-Bereich (Zahlungen).
