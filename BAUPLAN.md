@@ -2271,7 +2271,36 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt.
   - Cloudflare davor. Wird ein öffentliches Bild (Profil, Titelbild) gelöscht, entfernt die API seine Adressen aus dem Cache; bis dahin bleibt es höchstens einen Tag (`max-age`) in Caches.
   - Staging im Stripe-Testmodus.
-- **Stand:** offen. Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Sie deckt nicht den Umfang dieses Abschnitts ab (keine Produktion, kein Staging, keine Umgebungen je Pull Request, kein eigener Datenbank-Benutzer, keine Sicherungen, kein Cloudflare). Siehe `docs/berichte/vorschau-railway.md`.
+- **Freigabe:** am 13.12.2026 («FREIGABE ERTEILT!»), nach der Frage, ob ich Abschnitt 29 anfangen darf (HALT C). Sie gilt für das, was dieser Abschnitt auf Railway anlegt. Geheimnisse trägt Alexander weiterhin selbst ein; sie gehen nicht durch den Chat und nicht ins Repository.
+- **Plan (13.12.2026):**
+  - **Was es schon gibt (Vorschau, 12.12.2026):**
+    - Projekt «Aera» in der Region europe-west4 (Amsterdam), Bucket in Amsterdam.
+    - Umgebung «vorschau» mit api, web, worker, drei Cron-Diensten, Postgres 18, Redis, ClamAV mit `freshclam` und Mailpit. Sie folgt dem Arbeitszweig; Migrationen laufen vor dem Start (`preDeploy`).
+    - api und web mit Healthcheck, Watch Patterns je Dienst.
+  - **Was fehlt:**
+    - Ein eigener Datenbank-Benutzer für die Migrationen. Heute verbinden sich alle Dienste mit dem Besitzer der Datenbank. Der dürfte die Trigger des Kontobuchs abschalten.
+    - Die Cron-Jobs `alerts` (alle 5 Minuten, eigener Dienst, Abschnitt 28) und `stream-alerts` (stündlich, Abschnitt 25) laufen auf Railway noch nicht.
+    - Tägliche Sicherung mit Wiederherstellung auf einen Zeitpunkt, eine Probe-Wiederherstellung auf Railway, eine Sicherung ausserhalb von Railway (PRD Abschnitt 12 und Abschnitt 14, Risiko «Abhängigkeit von Railway»).
+    - Stripe-Testmodus, Produktion, Umgebungen je Pull Request, Cloudflare.
+  - **Teil 1, Datenbank-Benutzer (lokal gebaut und getestet):**
+    - Zwei Rollen: `aera_owner` besitzt Schema, Tabellen, Sequenzen und Funktionen und führt die Migrationen aus. `aera_app` darf nur lesen, einfügen, ändern und löschen, Sequenzen benutzen und Funktionen ausführen. Rechte auf künftige Tabellen kommen über `ALTER DEFAULT PRIVILEGES` der Rolle `aera_owner`.
+    - Skript `roles:setup` im Paket db. Es meldet sich mit einem Administrator der Datenbank an (`DATABASE_ADMIN_URL`), legt die Rollen an oder passt sie an, überträgt bestehende Objekte an `aera_owner` und setzt die Rechte. Es lässt sich beliebig oft ausführen. Die Passwörter kommen aus Variablen, nie aus dem Repository.
+    - `prisma.config.ts` nimmt für Migrationen `DATABASE_MIGRATION_URL`, wenn sie gesetzt ist; die Dienste nutzen `DATABASE_URL`.
+    - Datenbanktests gegen das lokale Postgres: `aera_app` kann Trigger nicht abschalten, `session_replication_role` nicht setzen, keine Tabelle löschen, leeren oder ändern und keine Rolle anlegen. Ein UPDATE auf `ledger_entries` scheitert weiter am Trigger. Lesen und Schreiben gehen. Eine Tabelle aus einer späteren Migration bekommt die Rechte von selbst.
+    - Row Level Security prüfen und das Ergebnis mit Vorschlag als Frage F-80 eintragen.
+  - **Teil 2, Cloudflare-Cache:** Wird ein öffentliches Bild gelöscht oder ersetzt, leert die API seine Adressen im Cache von Cloudflare. Gebaut hinter einer Schnittstelle mit `CLOUDFLARE_ZONE_ID` und Token, getestet gegen einen Nachbau der Cloudflare-API. Ohne Zone bleibt es bei höchstens einem Tag im Cache (`max-age`). Der echte Test hängt an F-23.
+  - **Teil 3, Staging:** Die Umgebung «vorschau» wird zu Staging ausgebaut, statt eine weitere Umgebung daneben zu stellen. So bleiben Alexanders Konto und die Daten erhalten, und die Kosten fallen nur einmal an.
+    - Datenbank-Benutzer aus Teil 1: `preDeploy` mit `DATABASE_MIGRATION_URL`, alle Dienste mit `aera_app`.
+    - Dienst `cron-alarme` für `alerts` alle 5 Minuten; `stream-alerts` stündlich zusätzlich zu `data-exports`.
+    - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt für Postgres.
+    - Stripe-Testmodus vorbereitet. Die Schlüssel trägt Alexander selbst ein (F-26); bis dahin bleibt Bezahlen in Staging gesperrt wie heute.
+    - Die Umgebung heisst danach «staging», wenn Railway das Umbenennen zulässt, ohne die Adressen zu ändern; sonst bleibt der Name, und der Bericht hält fest, dass «vorschau» das Staging ist.
+  - **Teil 4, Umgebungen je Pull Request:** über die eingebaute Funktion von Railway mit Staging als Vorlage, mit eigener, leerer Datenbank je Pull Request. Geht das nicht ohne Zugang, den nur Alexander anlegen kann, kommt es als Frage in `docs/OFFENE-FRAGEN.md`.
+  - **Teil 5, Sicherung und Probe:** Probe-Wiederherstellung auf Railway auf einen Zeitpunkt, mit Abgleich der Kontobuch-Summen wie in Abschnitt 28. Sicherung ausserhalb von Railway nach F-78: Der Job wird gebaut und lokal gegen den S3-Speicher getestet; ausgeliefert wird er, sobald das Ziel feststeht.
+  - **Teil 6, Produktion:** wartet auf F-79.
+  - **Bericht** `docs/berichte/29-bereitstellung.md` mit allem, was auf Railway angelegt ist, und einem Ablauf, nach dem die Produktion entsteht.
+  - **Neue Fragen:** F-78 (Sicherung ausserhalb von Railway), F-79 (Produktion vor Domain und Stripe-Freigabe), F-80 (Row Level Security, nach Teil 1).
+- **Stand:** in Arbeit (Plan, 13.12.2026). Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
 
 ---
 

@@ -87,6 +87,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-75 | Admin: Sichtung vor der ersten Auszahlung, Auszahlung anhalten, Zahlungsübersicht, Kennzahlen | nichts (Vorschlag wird gebaut) | vor 29 | offen |
 | F-76 | Wortlaut der Seiten «Seite nicht gefunden» und «Fehler» | nichts (Vorschlag wird gebaut) | vor 29 | offen |
 | F-77 | Weg zurück zu «Mein Bereich» nach dem zweiten Faktor | nichts | vor 29 | offen |
+| F-78 | Sicherung der Datenbank ausserhalb von Railway | Sicherung ausserhalb von Railway in 29 (Job wird gebaut, Ziel fehlt) | vor dem Start | offen |
+| F-79 | Produktion vor Domain, Rechtstexten und Stripe-Freigabe | Teil 6 von 29 (Produktion) | vor dem Start | offen |
 
 ---
 
@@ -1445,4 +1447,34 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   2. Nach «App bestätigen» oder einem neuen Passkey steht unter der Bestätigung eine Schaltfläche «Zurück zu Mein Bereich» bzw. «Zurück zum Studio». Ohne Herkunft bleibt die Seite wie heute.
 - **Bis zur Antwort:** nicht gebaut. Der Weg geht über den Browser.
 - **Blockiert:** nichts. Gebraucht vor Abschnitt 29.
+- **Antwort:** offen
+
+### F-78 Sicherung der Datenbank ausserhalb von Railway
+- **Frage:** Wohin geht die Sicherung der Datenbank ausserhalb von Railway, und wer hält den Schlüssel dazu?
+- **Hintergrund:**
+  - PRD Abschnitt 12 verlangt eine tägliche Sicherung mit Wiederherstellung auf einen Zeitpunkt und eine Probe-Wiederherstellung pro Quartal. Das bietet Railway selbst; die Sicherungen liegen dann aber bei Railway.
+  - Die Risikotabelle (PRD Abschnitt 14) nennt gegen einen Ausfall von Railway «Sicherungen ausserhalb von Railway». Dafür braucht es einen Speicher bei einem anderen Anbieter und Zugangsdaten, die nur du anlegen kannst.
+  - Die Datenbank enthält persönliche Daten und das Kontobuch. Die Sicherung muss deshalb verschlüsselt sein und in der Schweiz oder der EU liegen (PRD Abschnitt 12, Datenschutz).
+  - Die Dateien im Bucket nennt die PRD an dieser Stelle nicht. Sie bleiben dank der S3-Schnittstelle umziehbar, sind aber ohne eigene Sicherung bei einem Ausfall des Buckets verloren.
+- **Vorschlag:**
+  1. **Ablauf:** Ein Cron-Job sichert die Datenbank einmal täglich mit `pg_dump`, verschlüsselt die Datei mit einem öffentlichen Schlüssel und lädt sie in einen S3-Speicher ausserhalb von Railway. Den privaten Schlüssel hast nur du, offline. Wer an den Speicher kommt, kann die Sicherung ohne diesen Schlüssel nicht lesen.
+  2. **Aufbewahrung:** 30 Tagesstände und 12 Monatsstände. Der Speicher löscht ältere Stände selbst. Ein gelöschtes Konto steht damit noch bis zu einem Jahr in den Monatsständen. Das gehört in die Datenschutzerklärung (F-17).
+  3. **Anbieter:** einer mit S3-Schnittstelle und Rechenzentrum in der Schweiz (zum Beispiel Infomaniak oder Exoscale) oder Cloudflare R2 mit EU-Speicherort, sobald Cloudflare da ist (F-23). Du legst den Speicher und einen Zugang an, der nur hochladen darf, und trägst ihn in Railway ein.
+  4. **Probe:** Die Probe-Wiederherstellung pro Quartal (PRD Abschnitt 12) nimmt abwechselnd eine Sicherung von Railway und eine von ausserhalb.
+  5. **Bucket:** Die Dateien werden vorerst nicht ausserhalb gesichert. Willst du das, kommt eine nächtliche Kopie in denselben Speicher dazu.
+- **Bis zur Antwort:** Der Job wird gebaut und lokal gegen den S3-Speicher getestet. Ausgeliefert wird er erst, wenn Speicher und Schlüssel feststehen. Bis dahin gelten die Sicherungen von Railway.
+- **Blockiert:** die Sicherung ausserhalb von Railway in Abschnitt 29. Gebraucht vor dem Start.
+- **Antwort:** offen
+
+### F-79 Produktion vor Domain, Rechtstexten und Stripe-Freigabe
+- **Frage:** Soll die Produktion auf Railway schon jetzt entstehen, oder erst, wenn Domain, Rechtstexte und Stripe-Freigabe da sind?
+- **Hintergrund:**
+  - Abschnitt 29 nennt Produktion, Staging und Umgebungen je Pull Request. Deine Freigabe vom 13.12.2026 deckt das Anlegen.
+  - Öffentlich laufen darf die Produktion noch nicht: Es fehlen die Domain (F-23), die Rechtstexte (F-17) und die Freigabe durch Stripe (PRD Abschnitt 2). Ohne diese bliebe sie ohne öffentliche Adresse und ohne echte Zahlungen, also leer.
+  - Railway rechnet nach Verbrauch ab, auch ohne Besucher. Die Produktion hätte dieselben Dienste wie die Vorschau, mit ClamAV als grösstem Posten beim Arbeitsspeicher (in der Vorschau rund 1 GB, das Web rund 0,14 GB, Mittel über 24 Stunden). Für deinen ganzen Arbeitsbereich (alle 8 Projekte) stehen in dieser Abrechnungsperiode (30.11. bis 30.12.2026) bisher 33 USD an, hochgerechnet 60 USD. Das liegt schon über deiner Warnschwelle von 50 USD. Wie viel davon auf Aera fällt, kann ich mit meinen Werkzeugen nicht auslesen.
+- **Vorschlag:**
+  1. Jetzt entstehen Staging (die heutige Vorschau, ausgebaut) und die Umgebungen je Pull Request. Staging belegt den ganzen Aufbau: getrennte Datenbank-Benutzer, Migrationen vor dem Start, Sicherung mit Wiederherstellung auf einen Zeitpunkt, Probe-Wiederherstellung, Cron-Zeitpläne, ClamAV.
+  2. Die Produktion entsteht als Kopie von Staging, sobald Domain und Stripe-Freigabe da sind. Sie läuft dann auf einem geprüften Stand, nicht auf dem Arbeitszweig. Der Bericht zu Abschnitt 29 beschreibt dafür jeden Schritt.
+- **Bis zur Antwort:** keine Produktion angelegt.
+- **Blockiert:** Teil 6 von Abschnitt 29 (Produktion). Gebraucht vor dem Start.
 - **Antwort:** offen
