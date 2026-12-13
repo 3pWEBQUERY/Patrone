@@ -1492,7 +1492,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Bezahlter Anhang.
       - Sperre unter 18.
     - Fotos 390 und 1440 px, axe, Bericht.
-- **Stand:** fertig (13.12.2026), gegen den Stripe-Ersatz; die Prüfung im Stripe-Testmodus fehlt (F-26). Bericht: `docs/berichte/24-postfach.md`. Kriterium 7 belegt durch `apps/web/e2e/postfach.spec.ts`. Der Browser-Test für den bezahlten Anhang braucht S3 und läuft nur in der CI. CI für Teil 5 (`02e5987`) rot wegen eines Wettlaufs bei Erstattungen aus Abschnitt 22, behoben in `deec57f`; das Ergebnis der Browser-Tests kommt mit dem nächsten Lauf.
+- **Stand:** fertig (13.12.2026), gegen den Stripe-Ersatz; die Prüfung im Stripe-Testmodus fehlt (F-26). Bericht: `docs/berichte/24-postfach.md`. Kriterium 7 belegt durch `apps/web/e2e/postfach.spec.ts`. Der Browser-Test für den bezahlten Anhang braucht S3 und läuft nur in der CI. CI für Teil 5 (`02e5987`) rot wegen eines Wettlaufs bei Erstattungen aus Abschnitt 22, behoben in `deec57f`; der Lauf auf `0a1e5a2` ist grün, mit allen Browser-Tests (auch dem Anhang mit S3).
   - **Teil 1 gebaut (13.12.2026):**
     - `domain` (`inbox`):
       - Wer schreiben darf (F-73, Punkt 1): alle Fans gegen Bezahlung (Startwert), Mitglieder kostenlos und alle anderen gegen Bezahlung, oder nur Mitglieder kostenlos. Gesperrte Fans schreiben nicht.
@@ -1679,7 +1679,8 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Web-Unit-Tests 344 von 344, i18n 11 von 11, Lint und Typen in web und ui fehlerfrei.
   - **CI für Teil 5:**
     - `02e5987` (mit `f8cfddd` und `8c05588`): **Rot** (Lauf 49085740671). In «Lint, types, tests» fiel ein Datenbanktest aus Abschnitt 22 aus: Zwei gleichzeitige Erstattungen, die der Anbieter meldet und die nur einzeln in die Zahlung passen, wurden beide verbucht. `recordProviderRefund` prüfte die Summe ohne die Geldsperre des Creators, die jede andere Erstattung hält, und der Trigger sperrt auch nichts. Lokal trat der Wettlauf nicht auf. Die Browser-Tests liefen deshalb nicht.
-    - `deec57f` (Korrektur): Prüfung und Zeile in einer Transaktion unter `lockCreatorMoney`; dieselbe Meldung, die zuerst sperrt, wird zurückgegeben statt abgelehnt. Der Test lässt jetzt vier Meldungen gleichzeitig laufen und prüft, dass genau eine verbucht wird und die Summe stimmt. Lokal: `packages/db` `reversals.test.ts` 45 von 45, Worker `reversals.test.ts` 39 von 39. Das Ergebnis der CI wird nachgetragen.
+    - `deec57f` (Korrektur): Prüfung und Zeile in einer Transaktion unter `lockCreatorMoney`; dieselbe Meldung, die zuerst sperrt, wird zurückgegeben statt abgelehnt. Der Test lässt jetzt vier Meldungen gleichzeitig laufen und prüft, dass genau eine verbucht wird und die Summe stimmt. Lokal: `packages/db` `reversals.test.ts` 45 von 45, Worker `reversals.test.ts` 39 von 39.
+    - `0a1e5a2` (mit `deec57f`): **Grün** (Lauf 49086790680): «Lint, types, tests» bestanden; E2E bei 390 und 1440 px in Chromium 188 bestanden, in WebKit und Firefox je 178 bestanden und 10 übersprungen (die Passkey-Tests laufen nur in Chromium). Der Browser-Test für den bezahlten Anhang mit S3 ist in allen drei Browsern bestanden.
 
 ### 25. Stream-Alerts
 - **PRD:** SW-1.

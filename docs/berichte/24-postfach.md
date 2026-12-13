@@ -213,7 +213,7 @@ Von der Vorlage:
 ## Was offen bleibt
 
 - F-73 und F-11 (Antworten), F-46 (Namen der Fans), F-26 (Stripe-Testmodus).
-- Fotos mit S3 (Anhang in der Unterhaltung, Bibliothek und «Käufe» mit Anhang) und der Browser-Test für den Anhang lokal, sobald Docker wieder läuft.
+- Fotos mit S3 (Anhang in der Unterhaltung, Bibliothek und «Käufe» mit Anhang), sobald Docker wieder läuft. Der Browser-Test für den Anhang ist in der CI bestanden (Lauf 49086790680).
 - Docker auf diesem Rechner ist aus; bis zum Neustart laufen die Tests ohne S3, ClamAV und Mailpit.
 
 ## CI
@@ -223,4 +223,4 @@ Von der Vorlage:
 - Lauf 49076908430 auf `8c3afd6` (Teil 3): **rot** (`library.test.ts` erwartete das neue Feld `attachments` nicht; lief lokal wegen S3 nicht). Lauf 49077499100 auf `4eb8821` (Korrektur): **erfolgreich**.
 - Lauf 49083533759 auf `2b87a8b` (Teil 4): **rot**. «Lint, types, tests» erfolgreich; in Chromium, WebKit und Firefox je 2 fehlgeschlagen (Navigation des Kontobereichs, siehe Fehler), in Firefox dazu ein wackliger axe-Befund. Korrektur in `f8cfddd`.
 - Lauf 49085740671 auf `02e5987` (Teil 5 mit der Korrektur): **rot**. Die Browser-Tests liefen nicht, weil in «Lint, types, tests» ein Datenbanktest aus Abschnitt 22 ausfiel: Zwei gleichzeitig gemeldete Erstattungen des Anbieters, die nur einzeln in die Zahlung passen, wurden beide verbucht (`recordProviderRefund` ohne die Geldsperre des Creators). Lokal trat der Wettlauf nicht auf. Korrektur in `deec57f`: Prüfung und Zeile unter `lockCreatorMoney`; der Test lässt vier Meldungen gleichzeitig laufen.
-- Lauf auf `deec57f`: wird nachgetragen.
+- Lauf 49086790680 auf `0a1e5a2` (enthält `deec57f`): **erfolgreich**. «Lint, types, tests» bestanden; E2E bei 390 und 1440 px in Chromium 188 bestanden, in WebKit und Firefox je 178 bestanden und 10 übersprungen (Passkey-Tests nur in Chromium). «a paid attachment opens once it is bought» mit S3 ist in allen drei Browsern bestanden.
