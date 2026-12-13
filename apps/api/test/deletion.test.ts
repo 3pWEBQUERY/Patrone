@@ -245,8 +245,11 @@ describe('deleting one’s own account', () => {
 
   it('deletes a fan, ends the session and frees the address', async () => {
     const fan = await person();
+    const queued = test.mediaJobs.queued.length;
     const deleted = await remove(fan, `  ${fan.email.toUpperCase()} `);
     expect(deleted.statusCode).toBe(204);
+    // No page, no picture to empty from caches.
+    expect(test.mediaJobs.queued.length).toBe(queued);
     const cookie = deleted.cookies.find((one) => one.name === cookieNames(test).session);
     expect(cookie?.value).toBe('');
     expect(cookie?.maxAge).toBe(0);
@@ -280,8 +283,13 @@ describe('deleting one’s own account', () => {
     expect(
       (await test.app.inject({ method: 'GET', url: `/v1/pages/${mira.slug}` })).statusCode,
     ).toBe(200);
+    const queued = test.mediaJobs.queued.length;
     const deleted = await remove(mira.who, mira.who.email);
     expect(deleted.statusCode).toBe(204);
+    // The page's pictures leave the CDN's cache (section 29).
+    expect(test.mediaJobs.queued.slice(queued)).toEqual([
+      { kind: 'purge', creatorId: mira.creatorId, mediaId: null },
+    ]);
 
     const page = await client.page.findUniqueOrThrow({ where: { creatorId: mira.creatorId } });
     expect(page).toMatchObject({ name: 'Gelöschtes Konto', tagline: '', publishedAt: null });

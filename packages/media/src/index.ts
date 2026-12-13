@@ -20,3 +20,9 @@ export {
   type VariantSpec,
 } from './rules.js';
 export { MEDIA_QUEUE, mediaJob, processJobId, type MediaJob } from './jobs.js';
+export {
+  CACHE_TAG_HEADER,
+  creatorCacheTag,
+  mediaCacheTag,
+  publicPictureCacheTags,
+} from './cache.js';

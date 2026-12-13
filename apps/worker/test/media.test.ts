@@ -457,7 +457,7 @@ describe('the media queue', () => {
   const fakeJob = (data: unknown) => ({ id: 'x', name: 'process', data }) as Job;
 
   it('refuses a malformed job for good', async () => {
-    const run = mediaProcessor(deps);
+    const run = mediaProcessor({ ...deps, purger: null });
     for (const data of [{}, { kind: 'process', creatorId: 'abc', mediaId: randomUUID() }]) {
       await expect(run(fakeJob(data))).rejects.toThrow(UnrecoverableError);
     }
@@ -465,7 +465,7 @@ describe('the media queue', () => {
   });
 
   it('passes each kind of job to its step', async () => {
-    const run = mediaProcessor(deps);
+    const run = mediaProcessor({ ...deps, purger: null });
     const { ref } = await arrived('image', await picture({ width: 100, height: 100 }));
     expect(await run(fakeJob({ kind: 'process', ...ref }))).toMatchObject({ outcome: 'ready' });
     // Not deleted: its seven objects are where they belong.
@@ -481,7 +481,14 @@ describe('the media queue', () => {
     const queue = new Queue(MEDIA_QUEUE, { connection, prefix });
     const events = new QueueEvents(MEDIA_QUEUE, { connection: connection.duplicate(), prefix });
     await events.waitUntilReady();
-    const worker = startMediaWorker({ ...deps, ...overrides, connection, concurrency: 2, prefix });
+    const worker = startMediaWorker({
+      ...deps,
+      ...overrides,
+      purger: null,
+      connection,
+      concurrency: 2,
+      prefix,
+    });
     await worker.waitUntilReady();
     cleanups.push(async () => {
       await worker.close();

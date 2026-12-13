@@ -753,6 +753,54 @@ describe('locks and their reason (A-4)', () => {
   });
 });
 
+describe('emptying the CDN after a lock (section 29)', () => {
+  const purges = (from: number) =>
+    test.mediaJobs.queued.slice(from).filter((job) => job.kind === 'purge');
+
+  it('empties a locked page’s pictures, and nothing for content without them', async () => {
+    const moderator = await staff('moderator');
+    const page = await livePage();
+    const pageRef = { type: 'page', creatorId: page.creatorId, id: page.creatorId };
+
+    let from = test.mediaJobs.queued.length;
+    await ok(moderator.who, 'POST', '/v1/admin/locks', { target: postRef(page), reason: 'Bild.' });
+    await ok(moderator.who, 'POST', '/v1/admin/locks', {
+      target: { type: 'product', creatorId: page.creatorId, id: page.productId },
+      reason: 'Vorlage.',
+    });
+    expect(purges(from)).toEqual([]);
+
+    from = test.mediaJobs.queued.length;
+    await ok(moderator.who, 'POST', '/v1/admin/locks', { target: pageRef, reason: 'Falsch.' });
+    expect(purges(from)).toEqual([{ kind: 'purge', creatorId: page.creatorId, mediaId: null }]);
+
+    // Unlocking needs no purge: a refused picture was never cached.
+    from = test.mediaJobs.queued.length;
+    await ok(moderator.who, 'POST', '/v1/admin/unlocks', { target: pageRef, reason: 'Geklärt.' });
+    expect(purges(from)).toEqual([]);
+  });
+
+  it('empties the pictures of every page a locked account owns', async () => {
+    const moderator = await staff('moderator');
+    const page = await livePage();
+    const from = test.mediaJobs.queued.length;
+    await ok(moderator.who, 'POST', '/v1/admin/locks', {
+      target: { type: 'user', id: page.owner.id },
+      reason: 'Betrug.',
+    });
+    expect(purges(from)).toEqual([{ kind: 'purge', creatorId: page.creatorId, mediaId: null }]);
+
+    // An account without a page has no picture in caches.
+    const fan = await person();
+    const before = test.mediaJobs.queued.length;
+    await ok(moderator.who, 'POST', '/v1/admin/locks', {
+      target: { type: 'user', id: fan.id },
+      reason: 'Spam.',
+    });
+    expect(purges(before)).toEqual([]);
+  });
+});
+
 describe('looking at reported content (A-3)', () => {
   it('shows content under review whole, logs each look, and nothing else', async () => {
     const moderator = await staff('moderator');

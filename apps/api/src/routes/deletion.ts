@@ -11,6 +11,7 @@ import {
 } from '@aera/domain';
 import { viewerOf, type Sessions } from '../auth/session.js';
 import { ApiError } from '../errors.js';
+import { queuePurges, type MediaJobs } from '../media-jobs.js';
 
 /**
  * Deleting one's own account (PRD F-7, section 12 «Datenschutz»; F-15, F-54).
@@ -30,6 +31,8 @@ export interface DeletionRouteDeps {
   config: ApiConfig;
   db: Database;
   sessions: Sessions;
+  /** Empties the CDN's copies of the deleted pages' pictures (section 29). */
+  mediaJobs: MediaJobs;
   now: () => Date;
 }
 
@@ -61,7 +64,7 @@ const deletionBody = z.object({
 });
 
 export const deletionRoutes: FastifyPluginAsyncZod<DeletionRouteDeps> = async (app, deps) => {
-  const { config, db, sessions, now } = deps;
+  const { config, db, sessions, mediaJobs, now } = deps;
 
   /** Everything that stops the deletion of this account now; null if it is gone. */
   async function blockersOf(
@@ -154,6 +157,12 @@ export const deletionRoutes: FastifyPluginAsyncZod<DeletionRouteDeps> = async (a
         throw new ApiError(409, 'deletion_blocked', `Not yet: ${result.blockers.join(', ')}`);
       }
       request.log.info({ creators: result.creatorIds.length }, 'account deleted');
+      // The pages' pictures are in the trash now; caches must not keep them.
+      await queuePurges(
+        mediaJobs,
+        request.log,
+        result.creatorIds.map((creatorId) => ({ creatorId, mediaId: null })),
+      );
       sessions.end(reply);
       return reply.code(204).send(null);
     },

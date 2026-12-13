@@ -5,8 +5,11 @@ import type { ApiConfig } from '@aera/config';
 import type { Database, TenantDb } from '@aera/db';
 import { trashCutoff } from '@aera/domain';
 import {
+  CACHE_TAG_HEADER,
   isPicturePurpose,
+  isPublicPurpose,
   isPublicVariant,
+  publicPictureCacheTags,
   maxBytes,
   MEDIA_PURPOSES,
   PICTURE_TYPES,
@@ -19,7 +22,7 @@ import { contentViewerOf } from '../auth/purchase-key.js';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 import { requireSwitchOn } from '../switches.js';
-import type { MediaJobs } from '../media-jobs.js';
+import { queuePurges, type MediaJobs } from '../media-jobs.js';
 
 /**
  * Uploads and the files of a creator (PRD section 12).
@@ -47,7 +50,12 @@ export interface MediaRouteDeps {
  */
 const FILE_UPLOAD_TYPE = 'application/octet-stream';
 
-/** Public pictures: caches keep them a day. Each URL always holds the same bytes. */
+/**
+ * Public pictures: caches keep them a day. Each URL always holds the same
+ * bytes. When a picture goes away (deleted, page locked or deleted), the
+ * worker empties Cloudflare's copies by the `Cache-Tag` header (section 29);
+ * a browser's own copy runs out with max-age.
+ */
 const PUBLIC_CACHE = 'public, max-age=86400';
 const PRIVATE = 'private, no-store';
 
@@ -351,6 +359,9 @@ export const mediaRoutes: FastifyPluginAsyncZod<MediaRouteDeps> = async (app, de
         return reply.code(204).send(null);
       }
       await jobs.enqueue({ kind: 'relocate', creatorId, mediaId });
+      // Only profile and cover pictures are kept by caches (see the file route).
+      const { purpose } = await find(tenant, mediaId);
+      if (isPublicPurpose(purpose)) await queuePurges(jobs, request.log, [{ creatorId, mediaId }]);
       return reply.code(204).send(null);
     },
   );
@@ -433,6 +444,7 @@ export const mediaRoutes: FastifyPluginAsyncZod<MediaRouteDeps> = async (app, de
           .header('content-length', String(object.byteSize))
           .header('content-disposition', 'inline')
           .header('cache-control', PUBLIC_CACHE)
+          .header(CACHE_TAG_HEADER, publicPictureCacheTags(creatorId, mediaId))
           .send(object.body);
       }
 

@@ -2,25 +2,49 @@ import { UnrecoverableError, Worker, type Job } from 'bullmq';
 import type { Redis } from 'ioredis';
 import { MEDIA_QUEUE, mediaJob } from '@aera/media';
 import { processMedia, rejectMedia, type MediaDeps } from './media/process.js';
+import { CachePurgeRefusedError, purgeCachedPictures, type PurgeDeps } from './media/purge.js';
 import { relocateMedia } from './media/relocate.js';
 
+export interface MediaProcessorDeps extends MediaDeps, PurgeDeps {}
+
 /**
- * Checks uploads and moves files to and from the trash. Jobs carry ids
- * only; see packages/media/src/jobs.ts.
+ * Checks uploads, moves files to and from the trash and empties the CDN's
+ * copies of public pictures that went away. Jobs carry ids only; see
+ * packages/media/src/jobs.ts.
  */
-export function mediaProcessor(deps: MediaDeps): (job: Job) => Promise<unknown> {
+export function mediaProcessor(deps: MediaProcessorDeps): (job: Job) => Promise<unknown> {
   return async (job) => {
     const parsed = mediaJob.safeParse(job.data);
     if (!parsed.success) {
       deps.logger.error({ jobId: job.id, name: job.name }, 'media job is invalid');
       throw new UnrecoverableError('invalid media job');
     }
-    const { kind, ...ref } = parsed.data;
-    return kind === 'process' ? processMedia(deps, ref) : relocateMedia(deps, ref);
+    const data = parsed.data;
+    switch (data.kind) {
+      case 'process':
+        return processMedia(deps, data);
+      case 'relocate':
+        return relocateMedia(deps, data);
+      case 'purge':
+        try {
+          return await purgeCachedPictures(deps, data);
+        } catch (error) {
+          // A wrong token or zone does not mend itself; the picture then
+          // leaves caches when its max-age runs out.
+          if (error instanceof CachePurgeRefusedError) {
+            deps.logger.error(
+              { creatorId: data.creatorId, mediaId: data.mediaId, reason: error.message },
+              'cache purge refused',
+            );
+            throw new UnrecoverableError(error.message);
+          }
+          throw error;
+        }
+    }
   };
 }
 
-export interface MediaWorkerDeps extends MediaDeps {
+export interface MediaWorkerDeps extends MediaProcessorDeps {
   /** Its own connection, with maxRetriesPerRequest null (BullMQ blocks on it). */
   readonly connection: Redis;
   readonly concurrency: number;

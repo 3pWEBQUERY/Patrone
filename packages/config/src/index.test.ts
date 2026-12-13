@@ -754,6 +754,76 @@ describe('loadWorkerConfig', () => {
       /CLAMAV_HOST[\s\S]*CLAMAV_PORT/,
     );
   });
+
+  describe('Cloudflare cache (section 29)', () => {
+    const zoneId = '023e105f4ecef8ad9ca31a8372d0c353';
+    const token = 'Cf-test_token.value-0123456789abcdef';
+    const cdnEnv = { ...workerEnv, CLOUDFLARE_ZONE_ID: zoneId, CLOUDFLARE_API_TOKEN: token };
+
+    function messageOf(env: Record<string, string>): string {
+      try {
+        loadWorkerConfig(env);
+      } catch (error) {
+        return (error as Error).message;
+      }
+      return '';
+    }
+
+    it('is off without zone and token, empty values included', () => {
+      expect(loadWorkerConfig(workerEnv).cdn).toBeNull();
+      expect(
+        loadWorkerConfig({ ...workerEnv, CLOUDFLARE_ZONE_ID: '', CLOUDFLARE_API_TOKEN: '' }).cdn,
+      ).toBeNull();
+    });
+
+    it('reads zone and token and goes to api.cloudflare.com', () => {
+      expect(loadWorkerConfig(cdnEnv).cdn).toEqual({
+        zoneId,
+        apiToken: token,
+        apiUrl: 'https://api.cloudflare.com/client/v4',
+      });
+      expect(
+        loadWorkerConfig({ ...cdnEnv, CLOUDFLARE_API_URL: 'http://127.0.0.1:4020/v4/' }).cdn,
+      ).toMatchObject({ apiUrl: 'http://127.0.0.1:4020/v4' });
+    });
+
+    it('takes zone and token as a pair', () => {
+      expect(messageOf({ ...workerEnv, CLOUDFLARE_ZONE_ID: zoneId })).toContain(
+        'CLOUDFLARE_ZONE_ID, CLOUDFLARE_API_TOKEN: set both or neither',
+      );
+      const message = messageOf({ ...workerEnv, CLOUDFLARE_API_TOKEN: token });
+      expect(message).toContain('set both or neither');
+      expect(message).not.toContain(token);
+    });
+
+    it('refuses a zone id that is no zone id and a token with spaces, echoing neither', () => {
+      const zone = messageOf({ ...cdnEnv, CLOUDFLARE_ZONE_ID: '../accounts/x' });
+      expect(zone).toContain('CLOUDFLARE_ZONE_ID: not a zone id');
+      expect(zone).not.toContain('../accounts');
+      expect(messageOf({ ...cdnEnv, CLOUDFLARE_ZONE_ID: zoneId.toUpperCase() })).toContain(
+        'CLOUDFLARE_ZONE_ID: not a zone id',
+      );
+      const spaced = `${token} x`;
+      const message = messageOf({ ...cdnEnv, CLOUDFLARE_API_TOKEN: spaced });
+      expect(message).toContain('CLOUDFLARE_API_TOKEN: may hold printable characters only');
+      expect(message).not.toContain(token);
+      expect(messageOf({ ...cdnEnv, CLOUDFLARE_API_TOKEN: `${token}\n` })).toContain(
+        'CLOUDFLARE_API_TOKEN',
+      );
+    });
+
+    it('purges over https only in production', () => {
+      const production = {
+        ...cdnEnv,
+        NODE_ENV: 'production',
+        S3_ENDPOINT: 'https://storage.example',
+      };
+      expect(loadWorkerConfig(production).cdn?.zoneId).toBe(zoneId);
+      expect(messageOf({ ...production, CLOUDFLARE_API_URL: 'http://127.0.0.1:4020' })).toContain(
+        'CLOUDFLARE_API_URL: must use https in production',
+      );
+    });
+  });
 });
 
 describe('Stripe settings (PRD section 9, F-26)', () => {

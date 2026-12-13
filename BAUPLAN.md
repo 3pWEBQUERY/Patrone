@@ -2295,6 +2295,14 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - F-80 (Row Level Security) eingetragen, Vorschlag: nicht in Stufe 1.
       - Tests: siehe `docs/berichte/29-bereitstellung.md`.
   - **Teil 2, Cloudflare-Cache:** Wird ein öffentliches Bild gelöscht oder ersetzt, leert die API seine Adressen im Cache von Cloudflare. Gebaut hinter einer Schnittstelle mit `CLOUDFLARE_ZONE_ID` und Token, getestet gegen einen Nachbau der Cloudflare-API. Ohne Zone bleibt es bei höchstens einem Tag im Cache (`max-age`). Der echte Test hängt an F-23.
+    - **Stand Teil 2 (13.12.2026): gebaut, lokal geprüft.** Abweichend vom Plan leert nicht die API selbst, sondern der Worker: Die API reiht einen Auftrag `purge` in die Medien-Warteschlange ein, der Worker ruft Cloudflare und wiederholt bei Zeitüberschreitung, 429 und 5xx. So hängt keine Anfrage an Cloudflare, und ein Ausfall von Cloudflare geht nicht verloren.
+      - Geleert wird nach Cache-Tags, nicht nach Adressen: Jedes öffentliche Bild trägt `Cache-Tag: media-<id>,creator-<id>`. So trifft ein Auftrag alle Varianten eines Bildes oder alle Bilder einer Seite. Laut Cloudflare ist «Purge» das Richtige, wenn ein Inhalt nicht mehr ausgeliefert werden darf.
+      - Auslöser, mehr als im Plan: ein öffentliches Bild wird gelöscht (`media-<id>`); eine Seite oder ein Konto wird gesperrt (`creator-<id>` jeder eigenen Seite); ein Konto wird gelöscht (`creator-<id>` jeder eigenen Seite). Ein Bild wird nicht «ersetzt»: Ein neues Bild hat eine neue Adresse, das alte wird gelöscht.
+      - Fehlerantworten tragen jetzt `Cache-Control: no-store`, weil Cloudflare Antworten ohne diese Angabe je nach Status trotzdem speichert, eine 404 etwa für einige Minuten.
+      - `@aera/config`: `CLOUDFLARE_ZONE_ID` (32 Hex-Zeichen) und `CLOUDFLARE_API_TOKEN` (geheim, nur das Recht «Cache Purge»), beide oder keiner; `CLOUDFLARE_API_URL` in der Produktion nur mit https. Ohne Zone meldet der Worker beim Start, dass das Leeren aus ist.
+      - Lehnt Cloudflare ab (z. B. 403, falsches Token), wird nicht wiederholt; das Log nennt Status und Fehlercodes, nie das Token.
+      - Für F-23 festgehalten: Unsere Bildadressen haben keine Dateiendung. Cloudflare speichert sie deshalb nur mit einer Cache Rule («Eligible for cache») für `/v1/creators/*/media/*/files/*`. Die eigene Kopie im Browser bleibt bis zu einem Tag und lässt sich nicht leeren.
+      - Tests: siehe `docs/berichte/29-bereitstellung.md`.
   - **Teil 3, Staging:** Die Umgebung «vorschau» wird zu Staging ausgebaut, statt eine weitere Umgebung daneben zu stellen. So bleiben Alexanders Konto und die Daten erhalten, und die Kosten fallen nur einmal an.
     - Datenbank-Benutzer aus Teil 1: `preDeploy` mit `DATABASE_MIGRATION_URL`, alle Dienste mit `aera_app`.
     - Dienst `cron-alarme` für `alerts` alle 5 Minuten; `stream-alerts` stündlich zusätzlich zu `data-exports`.
@@ -2306,7 +2314,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Teil 6, Produktion:** wartet auf F-79.
   - **Bericht** `docs/berichte/29-bereitstellung.md` mit allem, was auf Railway angelegt ist, und einem Ablauf, nach dem die Produktion entsteht.
   - **Neue Fragen:** F-78 (Sicherung ausserhalb von Railway), F-79 (Produktion vor Domain und Stripe-Freigabe), F-80 (Row Level Security, nach Teil 1).
-- **Stand:** in Arbeit (Teil 1 gebaut, 13.12.2026). Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
+- **Stand:** in Arbeit (Teile 1 und 2 gebaut, 13.12.2026). Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
 
 ---
 

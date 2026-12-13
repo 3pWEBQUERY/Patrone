@@ -281,11 +281,17 @@ export async function buildApp({
     transform: jsonSchemaTransform,
   });
 
+  // No cache keeps an error: Cloudflare would otherwise hold a 404 by its
+  // status for minutes (section 29), e.g. for a picture still being checked.
   app.setNotFoundHandler((request, reply) =>
-    reply.code(404).send(errorBody('not_found', 'Route not found', request.id)),
+    reply
+      .code(404)
+      .header('cache-control', 'no-store')
+      .send(errorBody('not_found', 'Route not found', request.id)),
   );
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
+    reply.header('cache-control', 'no-store');
     if (hasZodFastifySchemaValidationErrors(error)) {
       const details = error.validation.map((issue) => ({
         path: issue.instancePath || '/',
@@ -410,11 +416,19 @@ export async function buildApp({
   await app.register(collectionRoutes, { config, db, now });
   await app.register(notificationRoutes, { config, db });
   await app.register(libraryRoutes, { config, db, storage, exportJobs, now });
-  await app.register(deletionRoutes, { config, db, sessions, now });
+  await app.register(deletionRoutes, { config, db, sessions, mediaJobs, now });
   await app.register(studioRoutes, { config, db, now });
   await app.register(discoverRoutes, { db, now });
   await app.register(moderationRoutes, { config, db, limiter, now });
-  await app.register(adminRoutes, { config, db, emails, storage, jobs: paymentJobs, now });
+  await app.register(adminRoutes, {
+    config,
+    db,
+    emails,
+    storage,
+    jobs: paymentJobs,
+    mediaJobs,
+    now,
+  });
   await app.register(adminPayoutRoutes, { config, db, emails, now });
   // Says over the shared connection; hears over one of its own, opened at the first page.
   const inboxEvents =

@@ -43,6 +43,7 @@ import { storedVariants } from '@aera/media';
 import { mediaKey, type Storage } from '@aera/storage';
 import { viewerFor } from '@aera/access';
 import type { EmailOutbox } from '../email-outbox.js';
+import { queuePurges, type MediaJobs } from '../media-jobs.js';
 import type { PaymentJobs } from '../payment-jobs.js';
 import { ApiError } from '../errors.js';
 import { notFound } from '../page-view.js';
@@ -75,6 +76,8 @@ export interface AdminRouteDeps {
   emails: EmailOutbox;
   storage: Storage;
   jobs: Pick<PaymentJobs, 'queueRefund'>;
+  /** Empties the CDN's copies of a locked page's pictures (section 29). */
+  mediaJobs: MediaJobs;
   now: () => Date;
 }
 
@@ -554,7 +557,7 @@ function checkedRefundReason(text: string): string {
 
 export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
   app,
-  { config, db, emails, storage, jobs, now },
+  { config, db, emails, storage, jobs, mediaJobs, now },
 ) => {
   const deadlines = {
     reportHours: config.moderation.reportDueHours,
@@ -724,6 +727,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
       case 'report_mismatch':
         throw conflict('report_mismatch', 'The report is closed or names something else');
       case 'done':
+        if (kind === 'lock') await purgeLockedPictures(request, target);
         return {
           actionId: result.actionId,
           closedReports: result.closedReports,
@@ -731,6 +735,29 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
           notified: await tell(kind, target, reason),
         };
     }
+  }
+
+  /**
+   * A locked page's profile and cover pictures are for its team only (A-4),
+   * so their copies leave Cloudflare's cache. Locking an account locks the
+   * pages it owns. Unlocking needs nothing: errors are never cached. Other
+   * content has no picture that caches keep.
+   */
+  async function purgeLockedPictures(request: FastifyRequest, target: LockRef): Promise<void> {
+    let creatorIds: string[];
+    if (target.type === 'page') {
+      creatorIds = [target.creatorId];
+    } else if (target.type === 'user') {
+      const { creators } = await db.onboarding.ownCreatorsOf(target.id);
+      creatorIds = creators.map((creator) => creator.creatorId);
+    } else {
+      return;
+    }
+    await queuePurges(
+      mediaJobs,
+      request.log,
+      creatorIds.map((creatorId) => ({ creatorId, mediaId: null })),
+    );
   }
 
   // ── Moderation ──────────────────────────────────────────────────────

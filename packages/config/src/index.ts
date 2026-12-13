@@ -257,6 +257,21 @@ const mailSchema = z.object({
   MAIL_FROM: z.string().min(3),
 });
 
+/**
+ * Cloudflare in front of the platform (section 29). With a zone and a token
+ * the worker empties the cached copies of a public picture that went away
+ * (deleted file, locked or deleted page); without them, a picture stays in
+ * caches until its `max-age` runs out, a day at most. Only the worker reads
+ * these, so the token lives in one service only.
+ */
+const cdnSchema = z.object({
+  // The zone's id, from its overview page in the Cloudflare dashboard.
+  CLOUDFLARE_ZONE_ID: optionalText,
+  // Secret. An API token with the permission «Cache Purge» on that zone, nothing else.
+  CLOUDFLARE_API_TOKEN: optionalText,
+  CLOUDFLARE_API_URL: z.url().default('https://api.cloudflare.com/client/v4'),
+});
+
 /** «2» or «1.5»: a multiple, in hundredths (200, 150). */
 const factorHundredths = z
   .string()
@@ -344,6 +359,7 @@ export const workerSchema = platformSchema.extend({
   // Uploads checked at the same time; pictures take memory while decoded.
   MEDIA_CONCURRENCY: positiveInt.max(16).default(2),
   ...paymentsSchema.shape,
+  ...cdnSchema.shape,
 });
 
 /** For `pnpm --filter @aera/storage setup`: the bucket and who may upload into it. */
@@ -592,6 +608,14 @@ export interface ResendConfig {
 export type MailConfig =
   { transport: 'smtp'; smtp: SmtpConfig } | { transport: 'resend'; resend: ResendConfig };
 
+/** Where the worker empties cached copies (section 29); see cdnSchema. */
+export interface CdnConfig {
+  readonly zoneId: string;
+  /** A secret, never logged. */
+  readonly apiToken: string;
+  readonly apiUrl: string;
+}
+
 export interface WorkerConfig extends PlatformConfig {
   logLevel: WorkerEnv['LOG_LEVEL'];
   redisUrl: string;
@@ -605,6 +629,8 @@ export interface WorkerConfig extends PlatformConfig {
   clamav: { host: string; port: number };
   mediaConcurrency: number;
   stripe: StripeConfig | null;
+  /** Null without Cloudflare: cached pictures then expire on their own. */
+  cdn: CdnConfig | null;
 }
 
 export interface StorageSetupConfig {
@@ -1042,6 +1068,7 @@ export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
   const issues: string[] = [];
   const mail = mailConfig(parsed, issues);
   const stripe = stripeConfig(parsed, { needsWebhookSecret: false }, issues);
+  const cdn = cdnConfig(parsed, issues);
   if (issues.length > 0 || mail === null) throw new ConfigError(issues);
   return {
     ...toPlatformConfig(parsed),
@@ -1056,7 +1083,39 @@ export function loadWorkerConfig(env: Env = process.env): WorkerConfig {
     clamav: { host: parsed.CLAMAV_HOST, port: parsed.CLAMAV_PORT },
     mediaConcurrency: parsed.MEDIA_CONCURRENCY,
     stripe,
+    cdn,
   };
+}
+
+/**
+ * Zone and token together or neither. The zone id goes into the request
+ * path, so it must be the 32 hexadecimal digits Cloudflare gives; the token
+ * goes into a header, so it may hold no spaces or control characters. In
+ * production the API is reached over https only. No value is echoed.
+ */
+function cdnConfig(
+  env: z.output<typeof cdnSchema> & { NODE_ENV: PlatformEnv['NODE_ENV'] },
+  issues: string[],
+): CdnConfig | null {
+  const zoneId = env.CLOUDFLARE_ZONE_ID;
+  const apiToken = env.CLOUDFLARE_API_TOKEN;
+  if (zoneId === undefined && apiToken === undefined) return null;
+  if (zoneId === undefined || apiToken === undefined) {
+    issues.push('CLOUDFLARE_ZONE_ID, CLOUDFLARE_API_TOKEN: set both or neither');
+    return null;
+  }
+  const before = issues.length;
+  if (!/^[0-9a-f]{32}$/.test(zoneId)) {
+    issues.push('CLOUDFLARE_ZONE_ID: not a zone id (32 hexadecimal digits)');
+  }
+  if (!/^[\x21-\x7e]+$/.test(apiToken)) {
+    issues.push('CLOUDFLARE_API_TOKEN: may hold printable characters only, no spaces');
+  }
+  if (env.NODE_ENV === 'production' && new URL(env.CLOUDFLARE_API_URL).protocol !== 'https:') {
+    issues.push('CLOUDFLARE_API_URL: must use https in production');
+  }
+  if (issues.length > before) return null;
+  return { zoneId, apiToken, apiUrl: env.CLOUDFLARE_API_URL.replace(/\/+$/, '') };
 }
 
 /**

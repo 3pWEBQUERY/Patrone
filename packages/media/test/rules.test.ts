@@ -15,6 +15,12 @@ import {
   VIDEO_TYPES,
 } from '../src/rules.js';
 import { mediaJob, processJobId } from '../src/jobs.js';
+import {
+  CACHE_TAG_HEADER,
+  creatorCacheTag,
+  mediaCacheTag,
+  publicPictureCacheTags,
+} from '../src/cache.js';
 
 const limits = { imageMaxBytes: 15 * 1024 * 1024, fileMaxBytes: 500 * 1024 * 1024 };
 
@@ -95,5 +101,41 @@ describe('media jobs', () => {
     expect(mediaJob.safeParse({ ...job, kind: 'delete' }).success).toBe(false);
     expect(mediaJob.safeParse({ ...job, mediaId: 'x' }).success).toBe(false);
     expect(processJobId(job.mediaId)).toBe('process-0193b4c6-1d2e-7f00-8a00-000000000002');
+    const relocate = { ...job, kind: 'relocate' };
+    expect(mediaJob.parse(relocate)).toEqual(relocate);
+    expect(mediaJob.safeParse({ ...job, mediaId: null }).success).toBe(false);
+  });
+
+  it('purge one file, or with no file every public picture of the creator', () => {
+    const file = {
+      kind: 'purge',
+      creatorId: '0193b4c6-1d2e-7f00-8a00-000000000001',
+      mediaId: '0193b4c6-1d2e-7f00-8a00-000000000002',
+    };
+    expect(mediaJob.parse(file)).toEqual(file);
+    expect(mediaJob.parse({ ...file, mediaId: null })).toEqual({ ...file, mediaId: null });
+    expect(mediaJob.safeParse({ kind: 'purge', creatorId: file.creatorId }).success).toBe(false);
+    expect(mediaJob.safeParse({ ...file, creatorId: 'creator' }).success).toBe(false);
+  });
+});
+
+describe('cache tags', () => {
+  const creatorId = '0193b4c6-1d2e-7f00-8a00-000000000001';
+  const mediaId = '0193b4c6-1d2e-7f00-8a00-000000000002';
+
+  it('name the file and the creator of a public picture', () => {
+    expect(mediaCacheTag(mediaId)).toBe(`media-${mediaId}`);
+    expect(creatorCacheTag(creatorId)).toBe(`creator-${creatorId}`);
+    expect(publicPictureCacheTags(creatorId, mediaId)).toBe(
+      `media-${mediaId},creator-${creatorId}`,
+    );
+    expect(CACHE_TAG_HEADER).toBe('cache-tag');
+  });
+
+  it('are printable ASCII without spaces, as Cloudflare asks', () => {
+    for (const tag of publicPictureCacheTags(creatorId, mediaId).split(',')) {
+      expect(tag).toMatch(/^[\x21-\x7e]+$/);
+      expect(tag.length).toBeLessThanOrEqual(1024);
+    }
   });
 });

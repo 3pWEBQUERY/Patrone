@@ -12,6 +12,7 @@ import { startEmailWorker } from './email-worker.js';
 import { INBOX_CONCURRENCY, startInboxWorker } from './inbox.js';
 import { INCOME_CONCURRENCY, startIncomeWorker } from './income.js';
 import { startMediaWorker } from './media-worker.js';
+import { createCloudflarePurger } from './media/purge.js';
 import { PAYMENTS_CONCURRENCY, startPaymentsWorker } from './payments.js';
 import { startPostMailWorker } from './post-mail.js';
 
@@ -68,6 +69,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
     logger,
     concurrency: config.mediaConcurrency,
     prefix,
+    purger: config.cdn === null ? null : createCloudflarePurger(config.cdn),
   });
   const postMail = await startPostMailWorker({
     connection,
@@ -180,6 +182,8 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
       payments: payments === null ? 'off: no STRIPE_SECRET_KEY' : 'on',
       // Which way e-mail goes out (F-18); never the key.
       mail: config.mail.transport,
+      // Section 29: whether deleted or locked pictures leave the CDN at once.
+      cachePurge: config.cdn === null ? 'off: no CLOUDFLARE_ZONE_ID' : 'cloudflare',
     },
     'worker started',
   );

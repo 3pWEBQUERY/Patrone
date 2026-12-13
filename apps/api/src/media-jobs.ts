@@ -4,12 +4,39 @@ import { QUEUE_PREFIX } from '@aera/email/jobs';
 import { MEDIA_QUEUE, mediaJob, processJobId, type MediaJob } from '@aera/media';
 
 /**
- * Hands uploads to the worker: checking a file that arrived, and moving the
- * objects of a deleted or restored file. A request never waits for either.
+ * Hands uploads to the worker: checking a file that arrived, moving the
+ * objects of a deleted or restored file, and emptying the CDN's copies of
+ * public pictures that went away. A request never waits for any of them.
  */
 export interface MediaJobs {
   enqueue(job: MediaJob): Promise<void>;
   close(): Promise<void>;
+}
+
+/** Where the worker empties cached copies: one file, or (null) a whole page. */
+export interface PurgeTarget {
+  readonly creatorId: string;
+  readonly mediaId: string | null;
+}
+
+/**
+ * Queues emptying the CDN's copies (section 29) once a change is stored. A
+ * failure is logged, not answered: the change stands, and the copies leave
+ * caches when their max-age runs out (a day). Without Cloudflare the worker
+ * ends the job at once.
+ */
+export async function queuePurges(
+  jobs: MediaJobs,
+  log: { error(details: object, message: string): void },
+  targets: readonly PurgeTarget[],
+): Promise<void> {
+  for (const target of targets) {
+    try {
+      await jobs.enqueue({ kind: 'purge', ...target });
+    } catch (error) {
+      log.error({ err: error, ...target }, 'could not queue cache purge');
+    }
+  }
 }
 
 const WEEK_SECONDS = 7 * 24 * 60 * 60;

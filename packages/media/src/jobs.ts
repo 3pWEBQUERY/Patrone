@@ -9,16 +9,23 @@ export const MEDIA_QUEUE = 'media';
 
 const uuid = z.uuid();
 
-export const mediaJob = z.object({
+const fileJob = z.object({ creatorId: uuid, mediaId: uuid });
+
+export const mediaJob = z.discriminatedUnion('kind', [
+  /** Check the upload and make the variants. */
+  fileJob.extend({ kind: z.literal('process') }),
   /**
-   * `process`: check the upload and make the variants.
-   * `relocate`: move the files to where the row says they belong, into the
-   * trash path or back (PRD section 12).
+   * Move the files to where the row says they belong, into the trash path
+   * or back (PRD section 12).
    */
-  kind: z.enum(['process', 'relocate']),
-  creatorId: uuid,
-  mediaId: uuid,
-});
+  fileJob.extend({ kind: z.literal('relocate') }),
+  /**
+   * Empty the CDN's cached copies of public pictures that went away: of one
+   * file, or with no file of every public picture of the creator (a locked
+   * or deleted page). See cache.ts.
+   */
+  z.object({ kind: z.literal('purge'), creatorId: uuid, mediaId: uuid.nullable() }),
+]);
 
 export type MediaJob = z.infer<typeof mediaJob>;
 

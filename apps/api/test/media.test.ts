@@ -6,7 +6,7 @@ import pg from 'pg';
 import type { AccessRule } from '@aera/domain';
 import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
-import { MEDIA_QUEUE, processJobId } from '@aera/media';
+import { MEDIA_QUEUE, processJobId, publicPictureCacheTags } from '@aera/media';
 import { mediaKey, uploadKey } from '@aera/storage';
 import type { MediaHolders, ResourceResolvers } from '@aera/access';
 import { createQueueMediaJobs } from '../src/media-jobs.js';
@@ -564,14 +564,23 @@ describe('getting a file', () => {
       'cache-control': 'public, max-age=86400',
       'content-disposition': 'inline',
       'x-content-type-options': 'nosniff',
+      // What a purge names when the picture goes away (section 29).
+      'cache-tag': publicPictureCacheTags(a.creatorId, avatar),
     });
     expect(response.headers['set-cookie']).toBeUndefined();
     // Signed in, the same answer.
     expect((await get(fan, fileUrl(a.creatorId, avatar, 's400'))).statusCode).toBe(200);
 
     // The original is not public: it may show more than the creator chose to.
-    expect((await get(ANONYMOUS, fileUrl(a.creatorId, avatar, 'original'))).statusCode).toBe(401);
-    expect((await get(fan, fileUrl(a.creatorId, avatar, 'original'))).statusCode).toBe(403);
+    // No cache may keep the refusal either.
+    for (const [who, status] of [
+      [ANONYMOUS, 401],
+      [fan, 403],
+    ] as const) {
+      const refused = await get(who, fileUrl(a.creatorId, avatar, 'original'));
+      expect(refused.statusCode).toBe(status);
+      expect(refused.headers['cache-control']).toBe('no-store');
+    }
     expect((await get(a.owner, fileUrl(a.creatorId, avatar, 'original'))).statusCode).toBe(302);
   });
 
