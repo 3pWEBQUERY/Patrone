@@ -2236,6 +2236,9 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Behoben:** Nach dem Speichern liest `settle()` die Subscription noch einmal und rechnet mit dem neuen Stand nochmals ab, solange der Anbieter etwas anderes sagt; nach drei Runden (`SETTLE_ROUNDS`) schlägt der Auftrag fehl und wird wiederholt. Nicht abgedeckt: Nach einer Aktion des Mitglieds übernimmt die API den Stand aus der Antwort des Anbieters ohne zweites Lesen; das folgende Ereignis rechnet der Worker mit Nachprüfung ab.
   - **Neue Tests** (Worker): der Ablauf aus der CI (ohne Korrektur rot), ein Ereignis mit einer Subscription von vor der Verlängerung, und eine Subscription, die sich dauernd ändert.
   - **Tests:** Worker `memberships`, `closures`, `reversals`, `payments` 135 von 135; `memberships.ts` 95,3 % der Anweisungen, 92,0 % der Verzweigungen. Ganze Worker-Suite 232 bestanden, **5 fehlgeschlagen** (3 ClamAV, 2 Mailpit), `data-export` und `media` abgebrochen (S3). E2E in Chromium bei 390 und 1440 px: `zahlungsrettung`, `mitgliedschaften`, `auslaufen` 16 von 16; `erstattungen`, `einnahmen` 10 von 10.
+- **CI für die Korrektur von Kriterium 5: rot (Lauf 49138131338, Commit `21072a9`):**
+  - Nur der i18n-Test «parse as ICU messages with the same arguments in every language» schlug fehl: Zeitgrenze überschritten (5724 ms bei 5000 ms; im Lauf davor 2015 ms, lokal unter einer Sekunde). Er parst 3000 Nachrichten je Sprache mit je einem `expect`.
+  - Turbo brach danach ab: API, db, worker, access und cron liefen nicht, die Browser-Tests wurden übersprungen. Die Korrektur von Kriterium 5 ist in der CI noch nicht geprüft.
 
 - **Stand:** fertig; Stufe 1 nicht abgenommen (siehe Schlussbericht). Weiter erst nach HALT C.
 

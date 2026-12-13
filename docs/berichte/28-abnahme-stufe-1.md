@@ -20,7 +20,8 @@ Danach kommt **HALT C**: Vor Abschnitt 29 (Railway) wird angehalten.
 | CI | `61a222b` | Ergebnis der CI für Teil 5 und `033c8fe` (grün); Migration auf der Vorschau eingespielt |
 | Korrektur | `c3faf3a` | Abschnitte in «Mein Bereich»: Anzeige bei schnellen Klicks, wackeliger WebKit-Test (siehe «Fehler») |
 | CI | `6ce132e` | Ergebnis der CI für `c3faf3a` (grün; Kriterium 5 in WebKit erst in der Wiederholung) |
-| Korrektur | dieser Commit | Mitgliedschaft blieb nach bezahlter Rettung «Zahlung offen» (Kriterium 5, siehe «Fehler») |
+| Korrektur | `21072a9` | Mitgliedschaft blieb nach bezahlter Rettung «Zahlung offen» (Kriterium 5, siehe «Fehler») |
+| CI | dieser Commit | Ergebnis der CI für `21072a9` (rot: Zeitgrenze eines i18n-Tests, E2E nicht gelaufen) |
 
 Die Einzelheiten der Teile 1 bis 4 stehen im BAUPLAN unter Abschnitt 28. Dieser Bericht fasst die Abnahme zusammen und beschreibt Teil 5 genauer.
 
@@ -225,4 +226,7 @@ Stufe 1 ist erst abgenommen, wenn alle 16 Kriterien erfüllt sind und das Tor «
   - Chromium 218 bestanden; Firefox 208 bestanden, 10 übersprungen; WebKit 207 bestanden, 10 übersprungen.
   - Beide Abschnittstests von `mein-bereich.spec.ts` (Zeilen 95 und 157) sind in allen drei Browsern bei 390 und 1440 px im ersten Versuch grün.
   - In WebKit bei 1440 px war Kriterium 5 (`zahlungsrettung.spec.ts:113`) erst in der Wiederholung grün. Im ersten Versuch war die Rettung «recovered», die Mitgliedschaft aber nach 15 Sekunden noch nicht wieder «aktiv» (Zeile 226). In den 28 E2E-Jobs der letzten 10 Läufe ist das der einzige Fehlschlag von Kriterium 5. Die Ursache ist ein Fehler im Worker (siehe «Fehler»).
-- **Korrektur Kriterium 5 (siehe «Fehler»):** Das Ergebnis wird nachgetragen.
+- **Korrektur Kriterium 5 (siehe «Fehler»):** rot (Lauf 49138131338, Commit `21072a9`).
+  - Fehlgeschlagen ist nur der i18n-Test «parse as ICU messages with the same arguments in every language». Er brauchte 5724 ms, die Grenze lag bei 5000 ms. Im grünen Lauf davor (49133321786) brauchte er 2015 ms, lokal läuft die ganze Datei in rund 0,3 Sekunden. Der Test parst jede der 3000 Nachrichten je Sprache und rief für jede ein eigenes `expect` auf; auf einem ausgelasteten Runner reichte das nicht mehr.
+  - Danach brach Turbo ab. Bis dahin grün: storage 33, email 111, config 60, ui 63, web 386, domain 582, payments 130 und 2 übersprungen, media 7, i18n 10 von 11. API, db, worker, access und cron liefen nicht, die Browser-Tests wurden übersprungen. Die Korrektur von Kriterium 5 ist damit in der CI noch nicht geprüft.
+  - Mit der Korrektur von Kriterium 5 hat der Fehlschlag nichts zu tun; behoben im nächsten Commit.
