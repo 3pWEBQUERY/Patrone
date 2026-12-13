@@ -2103,6 +2103,10 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Mit auth, studio und veroeffentlichen bei 1440 px 25 von 25.
       - Mit moderation, onboarding, sammlungen und Galerie bei 390 px 30 bestanden, **1 fehlgeschlagen**: `onboarding.spec.ts` «goes from the name to the draft as in the template» wartet auf das hochgeladene Bild. Dafür braucht es S3, und Docker ist lokal aus; im CI-Lauf 49112445704 ist der Test grün.
     - Firefox und WebKit laufen nur in der CI.
+  - **CI für Teile 1 und 2: grün** (Lauf 49115584251, Commit `47c3d5e`, darin `fc5c3bf` und `3ed217a`):
+    - Lint, Typen und Unit-Tests aller Pakete grün: API 998 von 998 in 42 Dateien (darin `tenancy.test.ts` 325 von 325 und der Architekturtest 8 von 8), db 573, domain 582, worker 274, web 380, access 90, payments 130 und 2 übersprungen (Sandbox ohne Schlüssel), email 111, cron 44, ui 63, config 60, storage 33, i18n 11, media 7.
+    - Browser: Chromium 214 bestanden; Firefox 204 bestanden und 10 übersprungen; WebKit 204 bestanden und 10 übersprungen; kein Test wiederholt.
+    - `barrierefreiheit.spec.ts` lief damit zum ersten Mal in Firefox und WebKit: in beiden Browsern bei 1440 und 390 px je 8 von 8.
 - **Teil 3 fertig (13.12.2026), Kriterium 1:**
   - **Browser-Test** `e2e/abnahme/kriterium-1.spec.ts`: Ein neuer Creator geht in einem Zug nur über die Seiten des Produkts von der E-Mail-Adresse bis zur veröffentlichten Seite:
     1. E-Mail-Adresse, Link aus der E-Mail (Mailpit).
