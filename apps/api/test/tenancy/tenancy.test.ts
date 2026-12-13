@@ -76,7 +76,7 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(63);
+    expect(world.markers).toHaveLength(68);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.collectionPost.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.postTag.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
@@ -86,8 +86,9 @@ describe('tenant matrix (criterion 15)', () => {
     );
     expect(await client.dataExport.count({ where: { userId: world.a.fanId } })).toBe(1);
     expect(await client.product.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
-    // A payment's two entries and the four of the paid membership's first invoice.
-    expect(await client.ledgerEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(6);
+    // A payment's two entries, the four of the paid membership's first invoice
+    // and the three of the part of it refunded.
+    expect(await client.ledgerEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(9);
     // The manual one and the paid membership's.
     expect(await client.entitlement.count({ where: { creatorId: world.a.creatorId } })).toBe(2);
     expect(await client.memberNote.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
@@ -132,6 +133,21 @@ describe('tenant matrix (criterion 15)', () => {
       { id: world.a.guestOrderId, status: 'open' },
     ]);
     expect(await client.order.count()).toBe(2);
+  });
+
+  it('left A’s refunds as they were after all probes', async () => {
+    const refunds = await client.refund.findMany({
+      select: { id: true, status: true, amount: true, creditNoteNumber: true },
+    });
+    expect(refunds).toEqual([
+      {
+        id: world.a.refundId,
+        status: 'succeeded',
+        amount: 100n,
+        creditNoteNumber: world.a.creditNoteNumber,
+      },
+    ]);
+    expect(test.paymentJobs.refunds).toEqual([]);
   });
 
   it('left A’s memberships as they were after all probes', async () => {

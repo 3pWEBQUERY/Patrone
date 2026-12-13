@@ -2,7 +2,12 @@ import { z } from 'zod';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { viewerFor } from '@aera/access';
 import type { ApiConfig } from '@aera/config';
-import type { DataExportRow, Database, HeldEntitlement } from '@aera/db';
+import {
+  refundsOfPayments,
+  type DataExportRow,
+  type Database,
+  type HeldEntitlement,
+} from '@aera/db';
 import {
   CONTINUE_LIMIT,
   EXPORT_STATUSES,
@@ -22,6 +27,7 @@ import type { DataExportJobs } from '../data-export-jobs.js';
 import { ApiError } from '../errors.js';
 import { cursorQuery, decodeCursor, encodeCursor } from '../posts.js';
 import { boughtViews, productFilesOf } from '../purchases.js';
+import { fanRefundsOf, fanRefundView, refundedInFull } from '../refunds.js';
 import { tierNames } from '../studio.js';
 
 /**
@@ -119,6 +125,10 @@ const boughtOrderView = z.object({
   /** For /v1/creators/:creatorId/orders/:id/receipt once numbered. */
   receiptNumber: z.string().nullable(),
   licenseKey: z.string().nullable(),
+  /** What went back to the buyer, oldest first (section 22). */
+  refunds: z.array(fanRefundView),
+  /** Whether all of it went back; the purchase then no longer opens anything. */
+  refundedInFull: z.boolean(),
 });
 
 const ordersView = z.object({
@@ -411,17 +421,16 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
       const perCreator = await Promise.all(
         creatorIds.map(async (creatorId) => {
           const tenant = db.forCreator(creatorId);
-          const [info, views] = await Promise.all([
+          const bought = page.filter((row) => row.creatorId === creatorId);
+          const [info, views, refunds] = await Promise.all([
             tenant.page.findUnique({ where: { creatorId }, select: { name: true } }),
-            boughtViews(
-              app.access,
-              db,
-              viewer,
-              creatorId,
-              page.filter((row) => row.creatorId === creatorId),
+            boughtViews(app.access, db, viewer, creatorId, bought),
+            refundsOfPayments(
+              tenant,
+              bought.map((row) => row.paymentId),
             ),
           ]);
-          return [creatorId, { pageName: info?.name ?? null, views }] as const;
+          return [creatorId, { pageName: info?.name ?? null, views, refunds }] as const;
         }),
       );
       const byCreator = new Map(perCreator);
@@ -429,6 +438,7 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
         const of = byCreator.get(row.creatorId);
         if (of === undefined || of.pageName === null) return [];
         const view = of.views.get(row.id);
+        const refunds = fanRefundsOf(of.refunds.get(row.paymentId));
         return [
           {
             id: row.id,
@@ -441,6 +451,8 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
             paidAt: row.paidAt,
             receiptNumber: row.receiptNumber,
             licenseKey: view?.licenseKey ?? null,
+            refunds,
+            refundedInFull: refundedInFull(refunds),
           },
         ];
       });

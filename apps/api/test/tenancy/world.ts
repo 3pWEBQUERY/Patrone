@@ -1,5 +1,7 @@
 import { buildJournal, money } from '@aera/domain';
 import {
+  attachProviderRefund,
+  completeRefund,
   openMembership,
   openOrder,
   postJournal,
@@ -7,6 +9,7 @@ import {
   setPostMedia,
   setPostRules,
   setPostTags,
+  requestRefund,
   type Database,
   type PrismaClient,
 } from '@aera/db';
@@ -101,6 +104,12 @@ export interface World {
     readonly paidMemberEmail: string;
     readonly membershipPaymentId: string;
     readonly membershipReceiptNumber: string;
+    /** A part of that invoice refunded, with its credit note (section 22). */
+    readonly membershipLedgerPaymentId: string;
+    readonly refundId: string;
+    readonly refundReason: string;
+    readonly providerRefundId: string;
+    readonly creditNoteNumber: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
@@ -477,6 +486,27 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     creatorId: creatorA.id,
     year: new Date().getUTCFullYear(),
   });
+  const refundReason = 'Geheimer Erstattungsgrund von A';
+  const { refund } = await requestRefund(tenantA, {
+    paymentId: paid.payment.paymentId,
+    amount: money(100, paid.payment.currency),
+    origin: 'admin',
+    requestedBy: ownerA.id,
+    reason: refundReason,
+    requestKey: null,
+  });
+  const providerRefundId = 're_geheim_a';
+  await attachProviderRefund(tenantA, { refundId: refund.id, providerRefundId });
+  await completeRefund(tenantA, {
+    refundId: refund.id,
+    at: new Date(),
+    refundFeeBearer: 'platform',
+  });
+  const creditNoteNumber = await db.reversals.assignCreditNoteNumber({
+    refundId: refund.id,
+    creatorId: creatorA.id,
+    year: new Date().getUTCFullYear(),
+  });
 
   const ownerB = await client.user.create({ data: { email: 'inhaber-b@example.test' } });
   const { creatorId: creatorBId } = await db.onboarding.openCreator({
@@ -555,6 +585,11 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     paidMemberEmail: paidMember.email,
     membershipPaymentId: paid.payment.id,
     membershipReceiptNumber,
+    membershipLedgerPaymentId: paid.payment.paymentId,
+    refundId: refund.id,
+    refundReason,
+    providerRefundId,
+    creditNoteNumber,
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

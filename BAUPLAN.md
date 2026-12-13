@@ -1169,6 +1169,18 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Ein Transfer wird nicht storniert, sondern bekommt vor dem ersten Versuch seinen festen Betrag (`send_amount`); nehmen offene Schulden alles, ist er `settled`.
   - Einbehalten und Verrechnen stehen in einer eigenen Tabelle `transfer_offsets`; eine Rückholung ist `open`, `settled` oder `lifted`. Eine Rückbuchung hat höchstens zwei Rückholungen (Anteil, Gebühr).
   - Ein gewonnener Streitfall schaltet einen Kauf mit einer neuen Berechtigung wieder frei; je Bestellung gilt höchstens eine, und eine zweite nur nach einem gewonnenen Streitfall.
+  - Teil 2 gebaut (Commits `5e4da24`, `81aa84b`, `e53c14b`): Anbieter, Worker, E-Mails mit Gutschrift, Abgleich.
+  - Teil 3 gebaut und lokal geprüft (13.12.2026):
+    - Admin (nur Rolle `admin` mit zweitem Faktor):
+      - `POST /v1/admin/payments/lookup` mit Grund und Nummer: findet die Zahlung über die Belegnummer eines Kaufs, einer Mitgliedschaftszahlung oder über die Gutschrift-Nummer. Antwort: Creator, Zahler (gelöschte Konten als gelöscht), Gegenstand, Anteile, noch erstattbarer Betrag, ob eine Rückbuchung das Geld hält, Transfers, Erstattungen, Rückbuchungen und Rückholungen. Jeder Blick steht im Audit-Protokoll, auch ein Fehlgriff (404).
+      - `POST /v1/admin/creators/:creatorId/payments/:paymentId/refunds` mit Betrag, Grund (höchstens 500 Zeichen) und Idempotenzschlüssel: 201 neu, 200 bei Wiederholung; 409 `request_key_used`, 409 `disputed`, 422 `too_much`. Eintrag im Audit-Protokoll; scheitert er, wird die Erstattung storniert. Danach geht sie an den Worker; ist die Warteschlange nicht erreichbar, holt sie der Lauf für nicht gesendete Erstattungen nach.
+      - Die Suche ist ein `POST`, weil der Grund im Körper steht (wie bei `accounts/lookup`).
+    - Fan:
+      - `GET /v1/me/orders` und `GET /v1/me/subscriptions/:id/payments` nennen je Zahlung die erfolgreichen Erstattungen (Betrag, Datum, ganz oder teilweise, Gutschrift-Nummer) und ob alles erstattet ist.
+      - Gutschrift als PDF: `GET /v1/creators/:creatorId/orders/:orderId/refunds/:refundId/credit-note` (Käufer, auch der Gast-Browser mit Kaufschlüssel) und `GET /v1/me/subscriptions/:id/payments/:paymentId/refunds/:refundId/credit-note`. 404, solange die Nummer fehlt; den Titel trägt sie wie der Beleg nur, wo der Käufer den Inhalt noch sehen darf.
+    - Zugriff (API-Ebene): Nach einer Teilerstattung bleibt der Beitrag offen, nach der vollen Erstattung ist er zu, und die Bibliothek nennt keinen Titel mehr. Eine Rückbuchung schliesst den Kauf, sobald Stripe das Geld abzieht; gewonnen ist er wieder offen. Das Kontobuch des Creators ergibt jedes Mal null.
+    - Mandantenmatrix: die vier neuen Routen (mit `HEAD` sechs Einträge); Creator A hat dafür eine Teilerstattung mit Gutschrift.
+    - Tests: API `refunds.test.ts` 12, `receipt.test.ts` 10 (3 neu), `checkout.test.ts` und `my-memberships.test.ts` 57, Matrix 255 von 257; db 470 (Abdeckung 98,3 % Zeilen, 94,5 % Zweige), domain 471. Lokal rot, weil der S3-Speicher fehlt: `library.test.ts`, `media.test.ts` und in der Matrix die beiden Proben auf Mediendateien.
 
 
 ### 23. Einnahmen, Auswertungen, Export

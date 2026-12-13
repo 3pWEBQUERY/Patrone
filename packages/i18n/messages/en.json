@@ -2325,6 +2325,16 @@
     "total": "Total",
     "fileName": "Receipt-{number}.pdf"
   },
+  "creditNote": {
+    "title": "Credit note",
+    "receipt": "For receipt",
+    "refundedTo": "Refunded to",
+    "item": "Refund: {item}",
+    "total": "Total refunded",
+    "full": "That refunds the whole payment.",
+    "part": "That refunds part of the payment.",
+    "fileName": "Credit-note-{number}.pdf"
+  },
   "join": {
     "title": "Become a member",
     "lede": "Tier “{tier}” at {page}",

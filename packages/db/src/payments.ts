@@ -11,7 +11,7 @@ import type { Database } from './database.js';
 import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { isUniqueViolation, translateDbError } from './errors.js';
 import { loadJournal, postJournal } from './ledger.js';
-import type { TenantDb, TenantModels } from './tenant.js';
+import { isUuid, type TenantDb, type TenantModels } from './tenant.js';
 
 /**
  * The payment layer's tables (PRD ON-10, A-1, ST-5; sections 9 and 11):
@@ -462,6 +462,19 @@ export async function findTransfer(
   transferId: string,
 ): Promise<TransferRow | null> {
   return tenant.transfer.findUnique({ where: { id: transferId }, select: TRANSFER });
+}
+
+/** The transfers of a payment: its share, and shares given back; oldest first. */
+export async function transfersOfPayment(
+  tenant: Pick<TenantModels, 'transfer'>,
+  paymentId: string,
+): Promise<TransferRow[]> {
+  if (!isUuid(paymentId)) return [];
+  return tenant.transfer.findMany({
+    where: { paymentId },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: TRANSFER,
+  });
 }
 
 /**

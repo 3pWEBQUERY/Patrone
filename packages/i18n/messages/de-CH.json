@@ -2325,6 +2325,16 @@
     "total": "Total",
     "fileName": "Beleg-{number}.pdf"
   },
+  "creditNote": {
+    "title": "Gutschrift",
+    "receipt": "Zum Beleg",
+    "refundedTo": "Zurück auf",
+    "item": "Erstattung: {item}",
+    "total": "Total erstattet",
+    "full": "Damit ist die ganze Zahlung erstattet.",
+    "part": "Damit ist ein Teil der Zahlung erstattet.",
+    "fileName": "Gutschrift-{number}.pdf"
+  },
   "join": {
     "title": "Mitglied werden",
     "lede": "Stufe «{tier}» bei {page}",

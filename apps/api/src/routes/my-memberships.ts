@@ -19,11 +19,13 @@ import {
   priceOfProviderPrice,
   recordCancellation,
   recordPause,
+  refundsOfPayments,
   reserveChange,
   reservePending,
   seatsTaken,
   undoCancellation,
   type Database,
+  type MembershipPaymentRow,
   type MembershipRow,
   type TenantDb,
 } from '@aera/db';
@@ -60,7 +62,6 @@ import { withinLimit, type Limiter } from '../auth/limiter.js';
 import { viewerOf } from '../auth/session.js';
 import { paymentsOf } from '../buying.js';
 import type { EmailOutbox } from '../email-outbox.js';
-import { ApiError } from '../errors.js';
 import {
   callProvider,
   conflict,
@@ -71,6 +72,14 @@ import {
 import { fanOffers } from '../offers.js';
 import { loadPage, notFound } from '../page-view.js';
 import { receiptText, renderReceipt, type ReceiptContent } from '../receipt.js';
+import {
+  creditedRefund,
+  documentIssuer,
+  fanRefundsOf,
+  fanRefundView,
+  refundedInFull,
+  sendCreditNote,
+} from '../refunds.js';
 import { tierNames } from '../studio.js';
 
 /**
@@ -123,6 +132,7 @@ const PAUSE_PROBLEMS = [
 const membershipParams = z.object({ subscriptionId: z.string() });
 
 const paymentParams = membershipParams.extend({ paymentId: z.string() });
+const refundParams = paymentParams.extend({ refundId: z.string() });
 
 /** A paid invoice of a membership: what it cost and the period it paid (F-64). */
 const paymentView = z.object({
@@ -138,6 +148,10 @@ const paymentView = z.object({
   paymentMethod: z.string().nullable(),
   /** For …/payments/:paymentId/receipt once numbered; numbering follows the payment shortly. */
   receiptNumber: z.string().nullable(),
+  /** What went back to the member, oldest first (section 22). */
+  refunds: z.array(fanRefundView),
+  /** Whether all of it went back. */
+  refundedInFull: z.boolean(),
 });
 
 const planView = z.object({
@@ -487,6 +501,31 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     const row = await findMembership(tenant, subscriptionId);
     if (row === null) throw notFound();
     return { tenant, row };
+  }
+
+  /** What a receipt or credit note says about a paid invoice: the page, the tier and period, the address. */
+  async function paymentFacts(
+    tenant: TenantDb,
+    payment: MembershipPaymentRow,
+  ): Promise<Pick<ReceiptContent, 'pageName' | 'item' | 'buyerEmail'>> {
+    const [page, names, [address]] = await Promise.all([
+      tenant.page.findUniqueOrThrow({
+        where: { creatorId: tenant.creatorId },
+        select: { name: true },
+      }),
+      tierNames(tenant, [payment.tierId]),
+      db.mail.addressesOf([payment.userId]),
+    ]);
+    return {
+      pageName: page.name,
+      item: {
+        kind: 'membership',
+        title: names.get(payment.tierId) ?? '',
+        periodStart: payment.periodStart,
+        periodEnd: payment.periodEnd,
+      },
+      buyerEmail: address?.email ?? null,
+    };
   }
 
   /**
@@ -1279,23 +1318,34 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
       const userId = viewerOf(request).user.id;
       const { tenant, row } = await own(userId, request.params.subscriptionId);
       const payments = await membershipPayments(tenant, row.id);
-      const names = await tierNames(
-        tenant,
-        payments.map((payment) => payment.tierId),
-      );
+      const [names, refunds] = await Promise.all([
+        tierNames(
+          tenant,
+          payments.map((payment) => payment.tierId),
+        ),
+        refundsOfPayments(
+          tenant,
+          payments.map((payment) => payment.paymentId),
+        ),
+      ]);
       reply.header('cache-control', PRIVATE);
       return {
-        payments: payments.map((payment) => ({
-          id: payment.id,
-          paidAt: payment.paidAt,
-          amount: payment.amount,
-          currency: payment.currency,
-          periodStart: payment.periodStart,
-          periodEnd: payment.periodEnd,
-          tierName: names.get(payment.tierId) ?? '',
-          paymentMethod: payment.paymentMethod,
-          receiptNumber: payment.receiptNumber,
-        })),
+        payments: payments.map((payment) => {
+          const back = fanRefundsOf(refunds.get(payment.paymentId));
+          return {
+            id: payment.id,
+            paidAt: payment.paidAt,
+            amount: payment.amount,
+            currency: payment.currency,
+            periodStart: payment.periodStart,
+            periodEnd: payment.periodEnd,
+            tierName: names.get(payment.tierId) ?? '',
+            paymentMethod: payment.paymentMethod,
+            receiptNumber: payment.receiptNumber,
+            refunds: back,
+            refundedInFull: refundedInFull(back),
+          };
+        }),
       };
     },
   );
@@ -1318,32 +1368,14 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
         (paid) => paid.id === request.params.paymentId,
       );
       if (payment === undefined || payment.receiptNumber === null) throw notFound();
-      const issuer = config.checkout.receiptIssuer;
-      if (issuer.name === null) {
-        throw new ApiError(503, 'receipts_unavailable', 'No issuer of receipts is configured');
-      }
-      const [page, names, [address]] = await Promise.all([
-        tenant.page.findUniqueOrThrow({
-          where: { creatorId: tenant.creatorId },
-          select: { name: true },
-        }),
-        tierNames(tenant, [payment.tierId]),
-        db.mail.addressesOf([payment.userId]),
-      ]);
+      const issuer = documentIssuer(config);
       const content: ReceiptContent = {
         locale: row.locale,
-        issuer: { ...issuer, name: issuer.name },
+        issuer,
         number: payment.receiptNumber,
         paidAt: payment.paidAt,
         timeZone: PLATFORM_TIME_ZONE,
-        buyerEmail: address?.email ?? null,
-        pageName: page.name,
-        item: {
-          kind: 'membership',
-          title: names.get(payment.tierId) ?? '',
-          periodStart: payment.periodStart,
-          periodEnd: payment.periodEnd,
-        },
+        ...(await paymentFacts(tenant, payment)),
         amount: payment.amount,
         currency: payment.currency,
         paymentMethod: payment.paymentMethod,
@@ -1353,6 +1385,44 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
         .header('content-type', 'application/pdf')
         .header('content-disposition', `attachment; filename="${receiptText(content).fileName}"`);
       return reply.send(pdf);
+    },
+  );
+
+  app.get(
+    '/v1/me/subscriptions/:subscriptionId/payments/:paymentId/refunds/:refundId/credit-note',
+    {
+      config: SELF,
+      schema: {
+        tags: ['Mitgliedschaft'],
+        summary: 'The credit note of a refund of one paid invoice of the membership as a PDF',
+        params: refundParams,
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', PRIVATE);
+      const userId = viewerOf(request).user.id;
+      const { tenant, row } = await own(userId, request.params.subscriptionId);
+      const payment = (await membershipPayments(tenant, row.id)).find(
+        (paid) => paid.id === request.params.paymentId,
+      );
+      if (payment === undefined) throw notFound();
+      const refunds = await refundsOfPayments(tenant, [payment.paymentId]);
+      const refund = creditedRefund(refunds.get(payment.paymentId), request.params.refundId);
+      if (refund === null) throw notFound();
+      const issuer = documentIssuer(config);
+      return sendCreditNote(reply, {
+        locale: row.locale,
+        issuer,
+        number: refund.creditNoteNumber,
+        refundedAt: refund.succeededAt,
+        timeZone: PLATFORM_TIME_ZONE,
+        receiptNumber: payment.receiptNumber,
+        ...(await paymentFacts(tenant, payment)),
+        amount: Number(refund.amount),
+        currency: refund.currency,
+        full: refund.full === true,
+        paymentMethod: payment.paymentMethod,
+      });
     },
   );
 };

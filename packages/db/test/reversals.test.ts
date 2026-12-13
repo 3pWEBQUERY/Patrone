@@ -24,6 +24,7 @@ import {
   markDisputeMailed,
   markRefundMailed,
   paymentNoticeOf,
+  paymentRecordOf,
   pendingReversalOf,
   providerPaymentOf,
   recordDispute,
@@ -33,6 +34,7 @@ import {
   recoveriesOf,
   refundableOf,
   refundsOf,
+  refundsOfPayments,
   refuseTransferReversal,
   requestRefund,
   withdrawDispute,
@@ -1534,6 +1536,197 @@ describe('what the worker reads', () => {
     await expect(recordDispute(ctx.db.forCreator(someUuid()), base)).rejects.toMatchObject({
       code: 'not_a_payment',
     });
+  });
+});
+
+describe('what the admin and the fan read', () => {
+  it('finds a payment by its receipt or credit note number, for every creator', async () => {
+    const s = await shop();
+    const { order, paymentId } = await buyPost(s);
+    const receipt = await ctx.db.orders.assignReceiptNumber({
+      orderId: order.id,
+      creatorId: s.creator.id,
+      year: 2026,
+    });
+    expect(await ctx.db.reversals.paymentByNumber(receipt)).toEqual({
+      creatorId: s.creator.id,
+      paymentId,
+      document: 'receipt',
+    });
+
+    const tier = await s.tenant.tier.create({
+      data: { creatorId: s.creator.id, name: 'Basis', position: 0 },
+    });
+    const price = await s.tenant.price.create({
+      data: {
+        creatorId: s.creator.id,
+        tierId: tier.id,
+        amount: 500,
+        currency: 'CHF',
+        interval: 'month',
+      },
+    });
+    const { payment } = await payTestMembership(
+      s.tenant,
+      { tierId: tier.id, priceId: price.id, userId: s.fan.id },
+      at,
+    );
+    const invoice = await ctx.db.memberships.assignReceiptNumber({
+      paymentId: payment.id,
+      creatorId: s.creator.id,
+      year: 2026,
+    });
+    expect(await ctx.db.reversals.paymentByNumber(invoice)).toEqual({
+      creatorId: s.creator.id,
+      paymentId: payment.paymentId,
+      document: 'receipt',
+    });
+
+    const { refund } = await refunded(s, paymentId, 200);
+    const note = await ctx.db.reversals.assignCreditNoteNumber({
+      refundId: refund.id,
+      creatorId: s.creator.id,
+      year: 2026,
+    });
+    expect(await ctx.db.reversals.paymentByNumber(note)).toEqual({
+      creatorId: s.creator.id,
+      paymentId,
+      document: 'credit_note',
+    });
+    expect(await ctx.db.reversals.paymentByNumber('2026-999999')).toBeNull();
+    expect(await ctx.db.reversals.paymentByNumber('')).toBeNull();
+  });
+
+  it('shows a payment with its parts, transfer, refunds, disputes and recoveries', async () => {
+    const s = await shop();
+    const { order, paymentId } = await buyPost(s);
+    await transferOf(s, paymentId, true);
+
+    const fresh = await paymentRecordOf(s.tenant, paymentId);
+    expect(fresh).toMatchObject({
+      paymentId,
+      owner: { kind: 'order', orderId: order.id, orderKind: 'post', buyerId: s.fan.id },
+      paidAt: at,
+      receiptNumber: null,
+      providerPaymentId: order.providerPaymentId,
+      paymentMethod: 'card',
+      item: { kind: 'post', title: 'Demo' },
+      refundable: money(500, 'CHF'),
+      disputeHeld: false,
+      refunds: [],
+      disputes: [],
+      recoveries: [],
+    });
+    expect(fresh?.split.gross).toEqual(money(500, 'CHF'));
+    expect(fresh?.split.creatorShare).toEqual(money(450, 'CHF'));
+    expect(fresh?.transfers).toHaveLength(1);
+    expect(fresh?.transfers[0]).toMatchObject({ kind: 'share', status: 'sent', amount: 450n });
+
+    const { refund } = await refunded(s, paymentId, 200);
+    const { refund: pending } = await requestRefund(s.tenant, {
+      paymentId,
+      amount: money(100, 'CHF'),
+      origin: 'admin',
+      requestedBy: s.owner.id,
+      reason: 'Kulanz',
+      requestKey: null,
+    });
+    const afterRefund = await paymentRecordOf(s.tenant, paymentId);
+    expect(afterRefund?.refunds.map((row) => [row.id, row.status])).toEqual([
+      [refund.id, 'succeeded'],
+      [pending.id, 'pending'],
+    ]);
+    expect(afterRefund?.refundable).toEqual(money(200, 'CHF'));
+    expect(afterRefund?.recoveries).toHaveLength(1);
+    expect(afterRefund?.recoveries[0]).toMatchObject({ refundId: refund.id, kind: 'share' });
+
+    await cancelRefund(s.tenant, pending.id);
+    const { dispute } = await recordDispute(s.tenant, {
+      paymentId,
+      providerDisputeId: ref('dp_test'),
+      amount: money(300, 'CHF'),
+      reason: 'fraudulent',
+      providerStatus: 'needs_response',
+      evidenceDueBy: null,
+    });
+    await withdrawDispute(s.tenant, {
+      disputeId: dispute.id,
+      at: later(2 * HOUR),
+      fee: money(1500, 'CHF'),
+      refundFeeBearer: 'platform',
+      disputeFeeBearer: 'platform',
+    });
+    const disputed = await paymentRecordOf(s.tenant, paymentId);
+    expect(disputed?.disputeHeld).toBe(true);
+    expect(disputed?.disputes.map((row) => row.id)).toEqual([dispute.id]);
+    expect(disputed?.refundable).toEqual(money(0, 'CHF'));
+  });
+
+  it('shows a membership payment, and nothing for what is no payment of this creator', async () => {
+    const s = await shop();
+    const tier = await s.tenant.tier.create({
+      data: { creatorId: s.creator.id, name: 'Basis', position: 0 },
+    });
+    const price = await s.tenant.price.create({
+      data: {
+        creatorId: s.creator.id,
+        tierId: tier.id,
+        amount: 500,
+        currency: 'CHF',
+        interval: 'month',
+      },
+    });
+    const { membership, payment } = await payTestMembership(
+      s.tenant,
+      { tierId: tier.id, priceId: price.id, userId: s.fan.id },
+      at,
+    );
+    const record = await paymentRecordOf(s.tenant, payment.paymentId);
+    expect(record).toMatchObject({
+      owner: {
+        kind: 'membership',
+        subscriptionId: membership.id,
+        userId: s.fan.id,
+        periodStart: payment.periodStart,
+        periodEnd: payment.periodEnd,
+      },
+      item: { kind: 'membership', tierName: 'Basis' },
+      paymentMethod: payment.paymentMethod,
+      providerPaymentId: expect.stringMatching(/^pi_test_/),
+      transfers: [],
+    });
+    expect(await paymentRecordOf(s.tenant, someUuid())).toBeNull();
+    expect(await paymentRecordOf(s.tenant, 'nope')).toBeNull();
+    // Another creator sees none of it (rule 4).
+    expect(await paymentRecordOf(ctx.db.forCreator(someUuid()), payment.paymentId)).toBeNull();
+  });
+
+  it('lists the refunds that went through, per payment, for the fan', async () => {
+    const s = await shop();
+    const first = await buyPost(s);
+    const second = await buyPost(s);
+    const { refund: a } = await refunded(s, first.paymentId, 100, 'platform', later(HOUR));
+    const { refund: b } = await refunded(s, first.paymentId, 150, 'platform', later(2 * HOUR));
+    await requestRefund(s.tenant, {
+      paymentId: second.paymentId,
+      amount: money(100, 'CHF'),
+      origin: 'admin',
+      requestedBy: s.owner.id,
+      reason: null,
+      requestKey: null,
+    });
+    const byPayment = await refundsOfPayments(s.tenant, [
+      first.paymentId,
+      second.paymentId,
+      first.paymentId,
+      'nope',
+    ]);
+    expect(byPayment.get(first.paymentId)?.map((row) => row.id)).toEqual([a.id, b.id]);
+    expect(byPayment.has(second.paymentId)).toBe(false);
+    expect((await refundsOfPayments(s.tenant, [])).size).toBe(0);
+    expect((await refundsOfPayments(ctx.db.forCreator(someUuid()), [first.paymentId])).size).toBe(
+      0,
+    );
   });
 });
 

@@ -707,6 +707,7 @@ describe('the purchases of a person', () => {
       currency: 'CHF',
       paidAt: at,
       receiptNumber: null,
+      paymentId: mine[1]?.paymentId,
     });
 
     const first = await ctx.db.orders.paidOf(s.fan.id, { after: null, limit: 2 });

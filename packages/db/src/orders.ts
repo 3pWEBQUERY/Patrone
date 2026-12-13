@@ -439,6 +439,8 @@ export interface PaidOrderSummary {
   readonly currency: string;
   readonly paidAt: Date;
   readonly receiptNumber: string | null;
+  /** The booking of the payment, for its refunds (section 22). */
+  readonly paymentId: string;
 }
 
 /** Where the next page of purchases starts: after this one. */
@@ -526,9 +528,13 @@ export function createOrders(client: PrismaClient): Orders {
           currency: true,
           paidAt: true,
           receiptNumber: true,
+          paymentId: true,
         },
       });
-      return rows.flatMap((row) => (row.paidAt === null ? [] : [{ ...row, paidAt: row.paidAt }]));
+      // A paid order holds both (check constraint); the types do not know it.
+      return rows.flatMap(({ paidAt, paymentId, ...row }) =>
+        paidAt === null || paymentId === null ? [] : [{ ...row, paidAt, paymentId }],
+      );
     },
 
     async bySession(sessionId) {

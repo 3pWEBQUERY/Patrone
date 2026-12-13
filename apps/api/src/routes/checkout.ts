@@ -10,6 +10,7 @@ import {
   isUuid,
   openOrder,
   OrderError,
+  refundsOfPayments,
   type Database,
   type NewOrder,
   type OrderBuyer,
@@ -38,7 +39,8 @@ import { notFound, type LoadedPage } from '../page-view.js';
 import { providerFailure } from '../payouts.js';
 import { fanPost, type FanContext } from '../posts.js';
 import { boughtViews, productFilesOf } from '../purchases.js';
-import { receiptText, renderReceipt } from '../receipt.js';
+import { receiptText, renderReceipt, type ReceiptContent } from '../receipt.js';
+import { creditedRefund, documentIssuer, sendCreditNote } from '../refunds.js';
 
 /**
  * Buying from a creator's page (section 19; PRD F-2, F-3, E-3 to E-5):
@@ -69,6 +71,7 @@ const MINUTE_MS = 60_000;
 
 const creatorParams = z.object({ creatorId: z.string() });
 const orderParams = creatorParams.extend({ orderId: z.string() });
+const refundParams = orderParams.extend({ refundId: z.string() });
 
 const amount = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
@@ -410,6 +413,45 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
     },
   );
 
+  /** What a receipt or credit note says about an order: the page, the title, the address. */
+  async function documentFacts(
+    request: FastifyRequest,
+    tenant: TenantDb,
+    order: OrderRow,
+  ): Promise<Pick<ReceiptContent, 'pageName' | 'item' | 'buyerEmail'>> {
+    const page = await tenant.page.findUnique({
+      where: { creatorId: tenant.creatorId },
+      select: { name: true },
+    });
+    if (page === null) throw notFound();
+    const [bought, [address]] = await Promise.all([
+      boughtViews(app.access, db, contentViewerOf(request), tenant.creatorId, [order]),
+      order.buyerId === null ? Promise.resolve([]) : db.mail.addressesOf([order.buyerId]),
+    ]);
+    // A title only where the buyer may still see what they bought.
+    const title = bought.get(order.id)?.title ?? null;
+    return {
+      pageName: page.name,
+      item: order.kind === 'tip' ? { kind: 'tip' } : { kind: order.kind, title },
+      buyerEmail: address?.email ?? null,
+    };
+  }
+
+  /** The buyer's own order, or 404: a signed-in buyer, or the guest browser with its key. */
+  async function buyersOrder(
+    request: FastifyRequest<{ Params: z.infer<typeof orderParams> }>,
+  ): Promise<{ tenant: TenantDb; order: OrderRow }> {
+    const { creatorId, orderId } = request.params;
+    if (!isUuid(creatorId)) throw notFound();
+    const tenant = db.forCreator(creatorId);
+    const order = await findBuyerOrder(tenant, orderId, {
+      userId: request.viewer?.user.id ?? null,
+      claimHash: request.purchaseClaim,
+    });
+    if (order === null) throw notFound();
+    return { tenant, order };
+  }
+
   app.get(
     '/v1/creators/:creatorId/orders/:orderId/receipt',
     {
@@ -422,36 +464,18 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
     },
     async (request, reply) => {
       reply.header('cache-control', 'private, no-store');
-      const { creatorId, orderId } = request.params;
-      if (!isUuid(creatorId)) throw notFound();
-      const tenant = db.forCreator(creatorId);
-      const order = await findBuyerOrder(tenant, orderId, {
-        userId: request.viewer?.user.id ?? null,
-        claimHash: request.purchaseClaim,
-      });
-      if (order?.status !== 'paid' || order.paidAt === null || order.receiptNumber === null) {
+      const { tenant, order } = await buyersOrder(request);
+      if (order.status !== 'paid' || order.paidAt === null || order.receiptNumber === null) {
         throw notFound();
       }
-      const issuer = config.checkout.receiptIssuer;
-      if (issuer.name === null) {
-        throw new ApiError(503, 'receipts_unavailable', 'No issuer of receipts is configured');
-      }
-      const page = await tenant.page.findUnique({ where: { creatorId }, select: { name: true } });
-      if (page === null) throw notFound();
-      const [bought, [address]] = await Promise.all([
-        boughtViews(app.access, db, contentViewerOf(request), creatorId, [order]),
-        order.buyerId === null ? Promise.resolve([]) : db.mail.addressesOf([order.buyerId]),
-      ]);
-      const title = bought.get(order.id)?.title ?? null;
-      const content = {
+      const issuer = documentIssuer(config);
+      const content: ReceiptContent = {
         locale: order.locale,
-        issuer: { ...issuer, name: issuer.name },
+        issuer,
         number: order.receiptNumber,
         paidAt: order.paidAt,
         timeZone: PLATFORM_TIME_ZONE,
-        buyerEmail: address?.email ?? null,
-        pageName: page.name,
-        item: order.kind === 'tip' ? { kind: 'tip' as const } : { kind: order.kind, title },
+        ...(await documentFacts(request, tenant, order)),
         amount: order.amount,
         currency: order.currency,
         paymentMethod: order.paymentMethod,
@@ -461,6 +485,40 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
         .header('content-type', 'application/pdf')
         .header('content-disposition', `attachment; filename="${receiptText(content).fileName}"`);
       return reply.send(pdf);
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/orders/:orderId/refunds/:refundId/credit-note',
+    {
+      config: { auth: 'public', tenancy },
+      schema: {
+        tags: ['Kauf'],
+        summary: 'The credit note of a refund of a paid order as a PDF, for its buyer (section 22)',
+        params: refundParams,
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { tenant, order } = await buyersOrder(request);
+      if (order.status !== 'paid' || order.paymentId === null) throw notFound();
+      const refunds = await refundsOfPayments(tenant, [order.paymentId]);
+      const refund = creditedRefund(refunds.get(order.paymentId), request.params.refundId);
+      if (refund === null) throw notFound();
+      const issuer = documentIssuer(config);
+      return sendCreditNote(reply, {
+        locale: order.locale,
+        issuer,
+        number: refund.creditNoteNumber,
+        refundedAt: refund.succeededAt,
+        timeZone: PLATFORM_TIME_ZONE,
+        receiptNumber: order.receiptNumber,
+        ...(await documentFacts(request, tenant, order)),
+        amount: Number(refund.amount),
+        currency: refund.currency,
+        full: refund.full === true,
+        paymentMethod: order.paymentMethod,
+      });
     },
   );
 };

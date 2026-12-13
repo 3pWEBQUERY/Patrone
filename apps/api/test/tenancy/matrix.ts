@@ -123,6 +123,25 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
   'POST /v1/admin/system-messages/:messageId/end': () => [
     { method: 'POST', url: `/v1/admin/system-messages/${randomUUID()}/end` },
   ],
+  'POST /v1/admin/payments/lookup': (world) => [
+    {
+      method: 'POST',
+      url: '/v1/admin/payments/lookup',
+      payload: { number: world.a.membershipReceiptNumber, reason: 'Support' },
+    },
+    {
+      method: 'POST',
+      url: '/v1/admin/payments/lookup',
+      payload: { number: world.a.creditNoteNumber, reason: 'Support' },
+    },
+  ],
+  'POST /v1/admin/creators/:creatorId/payments/:paymentId/refunds': (world) => [
+    {
+      method: 'POST',
+      url: `/v1/admin/creators/${world.a.creatorId}/payments/${world.a.membershipLedgerPaymentId}/refunds`,
+      payload: { amount: 100, reason: 'Kulanz', requestKey: randomUUID() },
+    },
+  ],
   'GET /v1/admin/audit': (world) => [
     { method: 'GET', url: '/v1/admin/audit' },
     { method: 'GET', url: `/v1/admin/audit?creatorId=${world.a.creatorId}` },
@@ -548,6 +567,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       },
     ],
   },
+  ...orderCreditNotes(),
   'GET /v1/creators/:creatorId/orders/:orderId/live': {
     tenancy: 'creator',
     auth: 'public',
@@ -1883,6 +1903,31 @@ function recoveryLinks(world: World): string[] {
   ];
 }
 
+/**
+ * The credit note of a refund through an order (section 22): A's refund
+ * through A's orders, with another browser's purchase key, and through B.
+ */
+function orderCreditNotes(): Record<string, MatrixEntry> {
+  const entries: Record<string, MatrixEntry> = {};
+  for (const method of ['GET', 'HEAD'] as const) {
+    entries[`${method} /v1/creators/:creatorId/orders/:orderId/refunds/:refundId/credit-note`] = {
+      tenancy: 'creator',
+      auth: 'public',
+      probes: (world) => {
+        const otherKey = { [purchaseKeyCookie(loadApiConfig()).name]: newToken() };
+        const note = (creatorId: string, orderId: string) =>
+          `/v1/creators/${creatorId}/orders/${orderId}/refunds/${world.a.refundId}/credit-note`;
+        return [
+          { method, url: note(world.a.creatorId, world.a.orderId) },
+          { method, url: note(world.a.creatorId, world.a.guestOrderId), cookies: otherKey },
+          { method, url: note(world.b.creatorId, world.a.orderId) },
+        ];
+      },
+    };
+  }
+  return entries;
+}
+
 /** A's member's receipts (F-64): the list and the PDF, by membership and payment. */
 function memberReceipts(): Record<string, MatrixEntry> {
   const entries: Record<string, MatrixEntry> = {};
@@ -1909,6 +1954,17 @@ function memberReceipts(): Record<string, MatrixEntry> {
           url: `/v1/me/subscriptions/${world.a.membershipId}/payments/${world.a.membershipPaymentId}/receipt`,
         },
       ],
+    };
+    entries[
+      `${method} /v1/me/subscriptions/:subscriptionId/payments/:paymentId/refunds/:refundId/credit-note`
+    ] = {
+      tenancy: 'self',
+      auth: 'signed_in',
+      probes: (world) =>
+        [world.a.paidMembershipId, world.a.membershipId].map((id) => ({
+          method,
+          url: `/v1/me/subscriptions/${id}/payments/${world.a.membershipPaymentId}/refunds/${world.a.refundId}/credit-note`,
+        })),
     };
   }
   return entries;

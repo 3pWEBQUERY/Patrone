@@ -8,6 +8,7 @@ import {
   paymentsClosureJobId,
   paymentsEventJobId,
   paymentsJob,
+  paymentsRefundJobId,
 } from '@aera/email/jobs';
 
 /**
@@ -20,10 +21,13 @@ import {
  * - A page that runs out, started or withdrawn (section 20a): the worker
  *   takes the closure a step on at once. A lost job is found by its run of
  *   `closures` within minutes.
+ * - A refund an admin asked for (section 22): the worker sends it to the
+ *   provider. A lost job is found by the worker's sweep of unsent refunds.
  */
 export interface PaymentJobs {
   queueEvent(eventId: string): Promise<void>;
   queueClosure(creatorId: string, closureId: string): Promise<void>;
+  queueRefund(creatorId: string, refundId: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -50,6 +54,11 @@ export function createQueuePaymentJobs(
         jobId: paymentsClosureJobId(closureId),
         ...PAYMENTS_TRANSFER_JOB_OPTIONS,
       });
+    },
+    async queueRefund(creatorId, refundId) {
+      const data = paymentsJob.parse({ kind: 'refund', creatorId, refundId });
+      // One job per refund: while it waits or runs, the refund is not sent twice.
+      await queue.add('refund', data, { jobId: paymentsRefundJobId(refundId) });
     },
     close: () => queue.close(),
   };

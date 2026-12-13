@@ -3,7 +3,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
-import { PAYMENTS_QUEUE, paymentsClosureJobId, paymentsEventJobId } from '@aera/email/jobs';
+import {
+  PAYMENTS_QUEUE,
+  paymentsClosureJobId,
+  paymentsEventJobId,
+  paymentsRefundJobId,
+} from '@aera/email/jobs';
 import { createQueuePaymentJobs } from '../src/payment-jobs.js';
 import { Secret, TOTP } from 'otpauth';
 import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
@@ -659,6 +664,18 @@ describe('the queue of provider events', () => {
       ]);
       expect(closures[0]?.opts).toMatchObject({ attempts: 3, removeOnFail: true });
       await expect(jobs.queueClosure('keine-id', closureId)).rejects.toThrow();
+
+      // A refund an admin asked for (section 22): one job per refund.
+      await queue.obliterate({ force: true });
+      const refundId = randomUUID();
+      await jobs.queueRefund(creatorId, refundId);
+      await jobs.queueRefund(creatorId, refundId);
+      const refunds = await queue.getJobs(['waiting', 'delayed']);
+      expect(refunds.map((job) => [job.id, job.name, job.data])).toEqual([
+        [paymentsRefundJobId(refundId), 'refund', { kind: 'refund', creatorId, refundId }],
+      ]);
+      expect(refunds[0]?.opts.attempts).toBe(8);
+      await expect(jobs.queueRefund(creatorId, 'keine-id')).rejects.toThrow();
     } finally {
       await queue.obliterate({ force: true });
       await queue.close();

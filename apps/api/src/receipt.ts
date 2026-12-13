@@ -7,7 +7,8 @@ import { messages, type Locale } from '@aera/i18n';
 
 /**
  * The receipt of a paid order or of a membership's payment as a PDF (PRD
- * section 9, F-57, F-64).
+ * section 9, F-57, F-64), and the credit note of a refund of it (section
+ * 22): the same page, with the refund's own number from the same counter.
  *
  * The words come from the messages of the order's locale; the layout
  * follows the templates: Instrument Sans, and the second title line in
@@ -54,6 +55,8 @@ export interface ReceiptText {
   readonly facts: readonly (readonly [string, string])[];
   readonly line: { readonly label: string; readonly description: string; readonly amount: string };
   readonly total: { readonly label: string; readonly amount: string };
+  /** A sentence under the total; a credit note says how much of the payment it refunds. */
+  readonly note: string | null;
   readonly fileName: string;
 }
 
@@ -107,7 +110,79 @@ export function receiptText(content: ReceiptContent): ReceiptText {
       amount,
     },
     total: { label: words.total, amount },
+    note: null,
     fileName: format(words.fileName, { number: content.number }),
+  };
+}
+
+/** The credit note of a refund that went through (section 22, F-57). */
+export interface CreditNoteContent {
+  readonly locale: Locale;
+  readonly issuer: ReceiptIssuer & { readonly name: string };
+  /** The credit note's own number. */
+  readonly number: string;
+  readonly refundedAt: Date;
+  readonly timeZone: string;
+  /** The receipt of the payment it refunds; null if that never got a number. */
+  readonly receiptNumber: string | null;
+  readonly buyerEmail: string | null;
+  readonly pageName: string;
+  readonly item: ReceiptContent['item'];
+  /** What was refunded, positive. */
+  readonly amount: number;
+  readonly currency: string;
+  /** Whether it took all that was left of the payment. */
+  readonly full: boolean;
+  /** The payment method the money went back to. */
+  readonly paymentMethod: string | null;
+}
+
+export function creditNoteText(content: CreditNoteContent): ReceiptText {
+  const words = messages[content.locale].receipt;
+  const note = messages[content.locale].creditNote;
+  const format = (message: string, values: Record<string, string> = {}) =>
+    String(new IntlMessageFormat(message, content.locale).format(values));
+  const amount = formatMoney(money(content.amount, content.currency), content.locale);
+  const dates = new Intl.DateTimeFormat(content.locale, {
+    dateStyle: 'long',
+    timeZone: content.timeZone,
+  });
+  const { item } = content;
+  const title = item.kind === 'tip' ? '' : (item.title ?? '');
+
+  const facts: [string, string][] = [
+    [words.number, content.number],
+    [words.date, dates.format(content.refundedAt)],
+  ];
+  if (content.receiptNumber !== null) facts.push([note.receipt, content.receiptNumber]);
+  if (item.kind === 'membership') {
+    facts.push([words.period, dates.formatRange(item.periodStart, item.periodEnd)]);
+  }
+  if (content.buyerEmail !== null) facts.push([words.buyer, content.buyerEmail]);
+  if (content.paymentMethod !== null) {
+    facts.push([note.refundedTo, format(words.method, { method: content.paymentMethod })]);
+  }
+  return {
+    title: note.title,
+    number: content.number,
+    issuer: [
+      content.issuer.name,
+      ...content.issuer.address,
+      ...(content.issuer.vatId === null
+        ? []
+        : [format(words.vatId, { vatId: content.issuer.vatId })]),
+    ],
+    facts,
+    line: {
+      label: words.description,
+      description: format(note.item, {
+        item: format(words.item, { kind: itemKind(item), item: title, page: content.pageName }),
+      }),
+      amount,
+    },
+    total: { label: note.total, amount },
+    note: content.full ? note.full : note.part,
+    fileName: format(note.fileName, { number: content.number }),
   };
 }
 
@@ -127,8 +202,17 @@ const MUTED = '#6b6873';
 const RULE = '#dcd9e0';
 
 /** Renders the receipt on one A4 page. */
-export async function renderReceipt(content: ReceiptContent): Promise<Buffer> {
-  const words = receiptText(content);
+export function renderReceipt(content: ReceiptContent): Promise<Buffer> {
+  return renderDocument(receiptText(content), content.issuer.name, content.paidAt);
+}
+
+/** Renders the credit note on one A4 page, laid out as the receipt. */
+export function renderCreditNote(content: CreditNoteContent): Promise<Buffer> {
+  return renderDocument(creditNoteText(content), content.issuer.name, content.refundedAt);
+}
+
+/** One document on one A4 page; `issuedAt` keeps the file the same whenever it is fetched. */
+async function renderDocument(words: ReceiptText, author: string, issuedAt: Date): Promise<Buffer> {
   const text: ReceiptText = {
     ...words,
     issuer: words.issuer.map(printable),
@@ -140,10 +224,9 @@ export async function renderReceipt(content: ReceiptContent): Promise<Buffer> {
     margin: 56,
     info: {
       Title: `${text.title} ${text.number}`,
-      Author: content.issuer.name,
-      // The same receipt is the same file, whenever it is fetched.
-      CreationDate: content.paidAt,
-      ModDate: content.paidAt,
+      Author: author,
+      CreationDate: issuedAt,
+      ModDate: issuedAt,
     },
   });
   doc.registerFont('sans', `${FONTS}InstrumentSans-Regular.ttf`);
@@ -207,6 +290,14 @@ export async function renderReceipt(content: ReceiptContent): Promise<Buffer> {
     width: amountWidth,
     align: 'right',
   });
+  if (text.note !== null) {
+    doc.moveDown(1.2);
+    doc
+      .font('sans')
+      .fontSize(10)
+      .fillColor(MUTED)
+      .text(printable(text.note), left, doc.y, { width });
+  }
 
   doc.end();
   return done;

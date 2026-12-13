@@ -14,6 +14,7 @@ import {
   disputeFeeJournal,
   disputeJournal,
   liftPlan,
+  normalizeRefundReason,
   offsetPlan,
   openAmount,
   openParts,
@@ -21,6 +22,8 @@ import {
   recoveryPlan,
   refundEffect,
   refundJournal,
+  REFUND_REASON_MAX_LENGTH,
+  refundReasonProblem,
   takeParts,
   takesAll,
   transferReversalJournal,
@@ -508,5 +511,17 @@ describe('liftPlan', () => {
         }),
       ),
     ).toBe('amount_too_high');
+  });
+});
+
+describe('the reason of a refund', () => {
+  it('keeps it on one line and checks its length in characters', () => {
+    expect(normalizeRefundReason('  Doppelt\n\r gekauft\t ')).toBe('Doppelt gekauft');
+    expect(refundReasonProblem(' \n ')).toBe('reason_missing');
+    expect(refundReasonProblem('Kulanz')).toBeNull();
+    expect(refundReasonProblem('x'.repeat(REFUND_REASON_MAX_LENGTH))).toBeNull();
+    expect(refundReasonProblem('x'.repeat(REFUND_REASON_MAX_LENGTH + 1))).toBe('reason_too_long');
+    // An emoji is one character, though two code units.
+    expect(refundReasonProblem('🙂'.repeat(REFUND_REASON_MAX_LENGTH))).toBeNull();
   });
 });

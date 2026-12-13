@@ -2,18 +2,37 @@ import { z } from 'zod';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
-import type { ActionSummary, Database, LockRef, QueueItem, TargetState } from '@aera/db';
+import {
+  cancelRefund,
+  isUuid,
+  paymentRecordOf,
+  requestRefund,
+  ReversalError,
+  type ActionSummary,
+  type Database,
+  type DisputeRow,
+  type LockRef,
+  type PaymentRecord,
+  type QueueItem,
+  type RefundRow,
+  type ShareRecoveryRow,
+  type TargetState,
+  type TransferRow,
+} from '@aera/db';
 import {
   decisionProblem,
   isOverdue,
   isPlatformRole,
   isPlatformSwitch,
   LOCK_TARGETS,
+  money,
   normalizeModerationText,
+  normalizeRefundReason,
   PLATFORM_SWITCHES,
   REPORT_KINDS,
   REPORT_STATUSES,
   REPORT_TARGETS,
+  refundReasonProblem,
   reportDueAt,
   staffMay,
   systemMessageProblems,
@@ -22,6 +41,7 @@ import { storedVariants } from '@aera/media';
 import { mediaKey, type Storage } from '@aera/storage';
 import { viewerFor } from '@aera/access';
 import type { EmailOutbox } from '../email-outbox.js';
+import type { PaymentJobs } from '../payment-jobs.js';
 import { ApiError } from '../errors.js';
 import { notFound } from '../page-view.js';
 import { supportPayoutOf, supportPayoutView } from '../payouts.js';
@@ -37,6 +57,10 @@ import { staffOf } from '../staff.js';
  *   and a look at reported or locked content through the one access check.
  * - Administration: the support view of an account (read-only, with a
  *   reason, logged), the switches, the system messages and the audit log.
+ * - Payments (section 22): a payment found by its receipt or credit note
+ *   number, with its parts, transfers, refunds, disputes and recoveries
+ *   (each look logged with its reason), and a refund of it, which the
+ *   worker then sends to the provider.
  *
  * Every action is written to the audit log in its transaction; every look
  * at an account, a report or content is written there too.
@@ -47,6 +71,7 @@ export interface AdminRouteDeps {
   db: Database;
   emails: EmailOutbox;
   storage: Storage;
+  jobs: Pick<PaymentJobs, 'queueRefund'>;
   now: () => Date;
 }
 
@@ -239,6 +264,118 @@ const auditView = z.object({
   metadata: z.unknown(),
 });
 
+/** Minor units of the payment's currency; at most what the payment had. */
+const minor = z.number().int();
+
+const partsView = z.object({
+  tax: minor,
+  platformFee: minor,
+  paymentFee: minor,
+  creatorShare: minor,
+});
+
+const transferView = z.object({
+  id: z.string(),
+  kind: z.enum(['share', 'recovery_return']),
+  amount: minor,
+  /** What is sent once the creator's debts kept their part; null until fixed. */
+  sendAmount: minor.nullable(),
+  status: z.enum(['scheduled', 'sent', 'failed', 'settled']),
+  dueAt: z.date(),
+  sentAt: z.date().nullable(),
+  providerTransferId: z.string().nullable(),
+  /** The provider's answer to the last failed attempt. */
+  lastError: z.string().nullable(),
+});
+
+const refundView = z.object({
+  id: z.string(),
+  amount: minor,
+  status: z.enum(['pending', 'succeeded', 'failed', 'canceled']),
+  origin: z.enum(['admin', 'automatic', 'provider']),
+  reason: z.string().nullable(),
+  /** The admin who asked for it. */
+  requestedBy: person.nullable(),
+  providerRefundId: z.string().nullable(),
+  failureReason: z.string().nullable(),
+  /** Set once booked. */
+  full: z.boolean().nullable(),
+  endsAccess: z.boolean().nullable(),
+  parts: partsView.nullable(),
+  creditNoteNumber: z.string().nullable(),
+  createdAt: z.date(),
+  succeededAt: z.date().nullable(),
+});
+
+const disputeView = z.object({
+  id: z.string(),
+  providerDisputeId: z.string(),
+  amount: minor,
+  reason: z.string(),
+  providerStatus: z.string(),
+  evidenceDueBy: z.date().nullable(),
+  /** The provider took the money. */
+  withdrawn: z.boolean(),
+  parts: partsView.nullable(),
+  fee: minor.nullable(),
+  outcome: z.enum(['won', 'lost', 'closed']).nullable(),
+  closedAt: z.date().nullable(),
+  createdAt: z.date(),
+});
+
+const recoveryView = z.object({
+  id: z.string(),
+  kind: z.enum(['share', 'dispute_fee']),
+  amount: minor,
+  status: z.enum(['open', 'settled', 'lifted']),
+  refundId: z.string().nullable(),
+  disputeId: z.string().nullable(),
+  /** Asked back from the sent transfer with a transfer reversal. */
+  reverseAmount: minor,
+  providerReversalId: z.string().nullable(),
+  reversed: z.boolean(),
+  reversalError: z.string().nullable(),
+  liftedAt: z.date().nullable(),
+  createdAt: z.date(),
+});
+
+const paymentRecordView = z.object({
+  creatorId: z.string(),
+  paymentId: z.string(),
+  creator: z.object({ slug: z.string(), pageName: z.string().nullable() }),
+  kind: z.enum(['post', 'product', 'tip', 'membership']),
+  /** The post's title, the product's or the tier's name; null once gone, also from the trash. */
+  itemName: z.string().nullable(),
+  /** Who paid; null for a guest without an account. */
+  payer: z
+    .object({
+      id: z.string(),
+      /** Null once the account is deleted (F-15). */
+      email: z.string().nullable(),
+      deleted: z.boolean(),
+    })
+    .nullable(),
+  orderId: z.string().nullable(),
+  subscriptionId: z.string().nullable(),
+  /** The period a membership payment paid. */
+  period: z.object({ start: z.date(), end: z.date() }).nullable(),
+  paidAt: z.date(),
+  receiptNumber: z.string().nullable(),
+  providerPaymentId: z.string().nullable(),
+  paymentMethod: z.string().nullable(),
+  currency: z.string(),
+  gross: minor,
+  parts: partsView,
+  /** What can still be refunded. */
+  refundable: minor,
+  /** The provider holds the money of an open dispute: no refund until it is decided. */
+  disputeHeld: z.boolean(),
+  transfers: z.array(transferView),
+  refunds: z.array(refundView),
+  disputes: z.array(disputeView),
+  recoveries: z.array(recoveryView),
+});
+
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 function toQueueView(item: QueueItem, now: Date): z.infer<typeof queueItemView> {
@@ -265,15 +402,217 @@ function checkedReason(text: string): string {
   return normalizeModerationText(text);
 }
 
+/** Booked parts, or null while a refund or a dispute is not booked. */
+function partsOrNull(row: {
+  readonly tax: bigint | null;
+  readonly platformFee: bigint | null;
+  readonly paymentFee: bigint | null;
+  readonly creatorShare: bigint | null;
+}): z.infer<typeof partsView> | null {
+  if (
+    row.tax === null ||
+    row.platformFee === null ||
+    row.paymentFee === null ||
+    row.creatorShare === null
+  ) {
+    return null;
+  }
+  return {
+    tax: Number(row.tax),
+    platformFee: Number(row.platformFee),
+    paymentFee: Number(row.paymentFee),
+    creatorShare: Number(row.creatorShare),
+  };
+}
+
+function toTransferView(row: TransferRow): z.infer<typeof transferView> {
+  return {
+    id: row.id,
+    kind: row.kind,
+    amount: Number(row.amount),
+    sendAmount: row.sendAmount === null ? null : Number(row.sendAmount),
+    status: row.status,
+    dueAt: row.dueAt,
+    sentAt: row.sentAt,
+    providerTransferId: row.providerTransferId,
+    lastError: row.lastError,
+  };
+}
+
+function toRefundView(
+  row: RefundRow,
+  people: ReadonlyMap<string, z.infer<typeof person>>,
+): z.infer<typeof refundView> {
+  return {
+    id: row.id,
+    amount: Number(row.amount),
+    status: row.status,
+    origin: row.origin,
+    reason: row.reason,
+    requestedBy: row.requestedBy === null ? null : (people.get(row.requestedBy) ?? null),
+    providerRefundId: row.providerRefundId,
+    failureReason: row.failureReason,
+    full: row.full,
+    endsAccess: row.endsAccess,
+    parts: partsOrNull(row),
+    creditNoteNumber: row.creditNoteNumber,
+    createdAt: row.createdAt,
+    succeededAt: row.succeededAt,
+  };
+}
+
+function toDisputeView(row: DisputeRow): z.infer<typeof disputeView> {
+  return {
+    id: row.id,
+    providerDisputeId: row.providerDisputeId,
+    amount: Number(row.amount),
+    reason: row.reason,
+    providerStatus: row.providerStatus,
+    evidenceDueBy: row.evidenceDueBy,
+    withdrawn: row.withdrawalId !== null,
+    parts: partsOrNull(row),
+    fee: row.fee === null ? null : Number(row.fee),
+    outcome: row.outcome,
+    closedAt: row.closedAt,
+    createdAt: row.createdAt,
+  };
+}
+
+function toRecoveryView(row: ShareRecoveryRow): z.infer<typeof recoveryView> {
+  return {
+    id: row.id,
+    kind: row.kind,
+    amount: Number(row.amount),
+    status: row.status,
+    refundId: row.refundId,
+    disputeId: row.disputeId,
+    reverseAmount: Number(row.reverseAmount),
+    providerReversalId: row.providerReversalId,
+    reversed: row.reversalBookingId !== null,
+    reversalError: row.reversalError,
+    liftedAt: row.liftedAt,
+    createdAt: row.createdAt,
+  };
+}
+
+function itemNameOf(record: PaymentRecord): string | null {
+  const { item } = record;
+  if (item === null) return null;
+  switch (item.kind) {
+    case 'post':
+      return item.title;
+    case 'product':
+      return item.name;
+    case 'membership':
+      return item.tierName;
+    case 'tip':
+      return null;
+  }
+}
+
+/** The refund's reason as stored, on one line; refused when empty or too long. */
+function checkedRefundReason(text: string): string {
+  const problem = refundReasonProblem(text);
+  if (problem === 'reason_missing') {
+    throw unprocessable(problem, 'Give the reason');
+  }
+  if (problem === 'reason_too_long') {
+    throw unprocessable(problem, 'The reason is too long');
+  }
+  return normalizeRefundReason(text);
+}
+
 export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
   app,
-  { config, db, emails, storage, now },
+  { config, db, emails, storage, jobs, now },
 ) => {
   const deadlines = {
     reportHours: config.moderation.reportDueHours,
     spotCheckHours: config.moderation.spotCheckDueHours,
   };
   const requestOf = (request: FastifyRequest) => ({ requestId: request.id });
+
+  /** The admin's view of one payment; null for no payment of this creator. */
+  async function paymentView(
+    creatorId: string,
+    paymentId: string,
+  ): Promise<z.infer<typeof paymentRecordView> | null> {
+    const tenant = db.forCreator(creatorId);
+    const record = await paymentRecordOf(tenant, paymentId);
+    if (record === null) return null;
+    const payerId = record.owner.kind === 'order' ? record.owner.buyerId : record.owner.userId;
+    const peopleIds = [
+      ...new Set(
+        record.refunds.flatMap((row) => (row.requestedBy === null ? [] : [row.requestedBy])),
+      ),
+    ];
+    const [creator, page, payer, staff] = await Promise.all([
+      tenant.creator.findUniqueOrThrow({ where: { id: creatorId }, select: { slug: true } }),
+      tenant.page.findUnique({ where: { creatorId }, select: { name: true } }),
+      payerId === null ? Promise.resolve(null) : db.accounts.findUser(payerId),
+      Promise.all(peopleIds.map((id) => db.accounts.findUser(id))),
+    ]);
+    const people = new Map(
+      staff.flatMap((user) =>
+        user === null ? [] : [[user.id, { id: user.id, email: user.email }]],
+      ),
+    );
+    const { split, owner } = record;
+    return {
+      creatorId,
+      paymentId,
+      creator: { slug: creator.slug, pageName: page?.name ?? null },
+      kind: owner.kind === 'order' ? owner.orderKind : 'membership',
+      itemName: itemNameOf(record),
+      payer:
+        payerId === null
+          ? null
+          : {
+              id: payerId,
+              email: payer === null || payer.anonymizedAt !== null ? null : payer.email,
+              deleted: payer === null || payer.anonymizedAt !== null,
+            },
+      orderId: owner.kind === 'order' ? owner.orderId : null,
+      subscriptionId: owner.kind === 'membership' ? owner.subscriptionId : null,
+      period:
+        owner.kind === 'membership' ? { start: owner.periodStart, end: owner.periodEnd } : null,
+      paidAt: record.paidAt,
+      receiptNumber: record.receiptNumber,
+      providerPaymentId: record.providerPaymentId,
+      paymentMethod: record.paymentMethod,
+      currency: split.gross.currency,
+      gross: Number(split.gross.amount),
+      parts: {
+        tax: Number(split.tax.amount),
+        platformFee: Number(split.platformFee.amount),
+        paymentFee: Number(split.paymentFee.amount),
+        creatorShare: Number(split.creatorShare.amount),
+      },
+      refundable: Number(record.refundable.amount),
+      disputeHeld: record.disputeHeld,
+      transfers: record.transfers.map(toTransferView),
+      refunds: record.refunds.map((row) => toRefundView(row, people)),
+      disputes: record.disputes.map(toDisputeView),
+      recoveries: record.recoveries.map(toRecoveryView),
+    };
+  }
+
+  /**
+   * Hands the refund to the worker at once. Should the queue be out of
+   * reach, the worker's sweep of unsent refunds finds it within minutes;
+   * the request does not fail for it.
+   */
+  async function queueRefund(request: FastifyRequest, refund: RefundRow) {
+    if (refund.status !== 'pending' || refund.providerRefundId !== null) return;
+    try {
+      await jobs.queueRefund(refund.creatorId, refund.id);
+    } catch (error) {
+      request.log.error(
+        { err: error, creatorId: refund.creatorId, refundId: refund.id },
+        'refund not queued',
+      );
+    }
+  }
 
   /** Tells the person concerned of a lock or an unlock, with the reason (A-4). */
   async function tell(action: 'lock' | 'unlock', target: LockRef, reason: string) {
@@ -782,6 +1121,137 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
         creators,
         history: history.map(toActionView),
       };
+    },
+  );
+
+  // ── Payments (section 22) ──────────────────────────────────────────────
+
+  app.post(
+    '/v1/admin/payments/lookup',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary:
+          'A payment found by its receipt or credit note number, with all that followed it; each look is logged with its reason',
+        body: reasonBody.extend({ number: z.string().trim().min(1).max(32) }),
+        response: {
+          200: paymentRecordView.extend({
+            /** Which document the number named. */
+            document: z.enum(['receipt', 'credit_note']),
+          }),
+        },
+      },
+    },
+    async (request, reply) => {
+      const reason = checkedReason(request.body.reason);
+      const { number } = request.body;
+      const found = await db.reversals.paymentByNumber(number);
+      await db.audit({
+        actor: { kind: 'user', userId: staffOf(request).userId },
+        action: 'support.payment_viewed',
+        target: found === null ? { type: 'payment' } : { type: 'payment', id: found.paymentId },
+        ...(found === null ? {} : { creatorId: found.creatorId }),
+        reason,
+        ...requestOf(request),
+        metadata: { number, found: found?.document ?? null },
+      });
+      if (found === null) throw notFound();
+      const view = await paymentView(found.creatorId, found.paymentId);
+      if (view === null) throw notFound();
+      reply.header('cache-control', PRIVATE);
+      return { ...view, document: found.document };
+    },
+  );
+
+  app.post(
+    '/v1/admin/creators/:creatorId/payments/:paymentId/refunds',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary:
+          'Refunds a payment in full or in part, with a reason; the same request key returns the first refund',
+        params: z.object({ creatorId: z.string(), paymentId: z.string() }),
+        body: z.object({
+          /** Minor units of the payment's currency. */
+          amount: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+          reason: z.string().max(10_000),
+          /** Made once per refund the admin means; a repeat returns its refund. */
+          requestKey: z.uuid(),
+        }),
+        response: {
+          200: z.object({ refund: refundView, payment: paymentRecordView }),
+          201: z.object({ refund: refundView, payment: paymentRecordView }),
+        },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, paymentId } = request.params;
+      const reason = checkedRefundReason(request.body.reason);
+      if (!isUuid(creatorId) || !isUuid(paymentId)) throw notFound();
+      const tenant = db.forCreator(creatorId);
+      const before = await paymentRecordOf(tenant, paymentId);
+      if (before === null) throw notFound();
+      const staff = staffOf(request);
+      let outcome: Awaited<ReturnType<typeof requestRefund>>;
+      try {
+        outcome = await requestRefund(tenant, {
+          paymentId,
+          amount: money(request.body.amount, before.split.gross.currency),
+          origin: 'admin',
+          requestedBy: staff.userId,
+          reason,
+          requestKey: `admin/${request.body.requestKey}`,
+        });
+      } catch (error) {
+        if (!(error instanceof ReversalError)) throw error;
+        switch (error.code) {
+          case 'too_much':
+            throw unprocessable('too_much', 'More than can still be refunded');
+          case 'amount_invalid':
+            throw unprocessable('amount_invalid', 'Give a positive amount');
+          case 'disputed':
+            throw conflict('disputed', 'The provider holds the money of an open dispute');
+          case 'conflict':
+            throw conflict('request_key_used', 'The request key was used for another refund');
+          default:
+            throw error;
+        }
+      }
+      const { created, refund } = outcome;
+      if (created) {
+        try {
+          await db.audit({
+            actor: { kind: 'user', userId: staff.userId },
+            action: 'payment.refund_requested',
+            target: { type: 'refund', id: refund.id },
+            creatorId,
+            reason,
+            ...requestOf(request),
+            metadata: {
+              paymentId,
+              amount: refund.amount.toString(),
+              currency: refund.currency,
+            },
+          });
+        } catch (error) {
+          // No refund leaves without its entry in the audit log.
+          await cancelRefund(tenant, refund.id);
+          throw error;
+        }
+      }
+      await queueRefund(request, refund);
+      const payment = await paymentView(creatorId, paymentId);
+      if (payment === null) throw notFound();
+      const requester = await db.accounts.findUser(staff.userId);
+      const people = new Map(
+        requester === null ? [] : [[requester.id, { id: requester.id, email: requester.email }]],
+      );
+      reply.header('cache-control', PRIVATE);
+      return reply
+        .code(created ? 201 : 200)
+        .send({ refund: toRefundView(refund, people), payment });
     },
   );
 

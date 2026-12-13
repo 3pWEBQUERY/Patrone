@@ -27,7 +27,7 @@ import {
 import type { PrismaClient } from './generated/prisma/client.js';
 import { isCheckViolation, isUniqueViolation, translateDbError } from './errors.js';
 import { loadJournal, postJournalWith } from './ledger.js';
-import { findTransfer, type TransferRow } from './payments.js';
+import { findTransfer, transfersOfPayment, type TransferRow } from './payments.js';
 import { takeReceiptNumber, ReceiptRace, withReceiptRetry } from './receipts.js';
 import { isUuid, type TenantDb, type TenantModels } from './tenant.js';
 
@@ -487,6 +487,82 @@ export async function paymentNoticeOf(
   };
 }
 
+/** A payment as the admin sees it (section 22, part 3): its parts and all that followed it. */
+export interface PaymentRecord {
+  readonly paymentId: string;
+  readonly owner: PaymentOwner;
+  /** What the fan paid and how it was split when booked. */
+  readonly split: PaymentSplit;
+  readonly paidAt: Date;
+  /** The receipt (F-57); null until it is numbered. */
+  readonly receiptNumber: string | null;
+  /** The provider's payment (Stripe: the PaymentIntent). */
+  readonly providerPaymentId: string | null;
+  /** How the fan paid, as the provider names it. */
+  readonly paymentMethod: string | null;
+  /** Null if what was paid for is gone, also from the trash. */
+  readonly item: PaidItem | null;
+  /** What can still be refunded: what is left, less the refunds pending. */
+  readonly refundable: Money;
+  /** The provider holds the money of an open dispute; no refund until it closes. */
+  readonly disputeHeld: boolean;
+  readonly transfers: readonly TransferRow[];
+  readonly refunds: readonly RefundRow[];
+  readonly disputes: readonly DisputeRow[];
+  readonly recoveries: readonly ShareRecoveryRow[];
+}
+
+/** The payment with its transfers, refunds, disputes and recoveries; null for no payment of this creator. */
+export async function paymentRecordOf(
+  tenant: TenantDb,
+  paymentId: string,
+): Promise<PaymentRecord | null> {
+  if (!isUuid(paymentId)) return null;
+  let facts: PaymentFacts;
+  try {
+    facts = await paymentFacts(tenant, paymentId);
+  } catch (error) {
+    if (error instanceof ReversalError && error.code === 'not_a_payment') return null;
+    throw error;
+  }
+  const notice = await paymentNoticeOf(tenant, paymentId);
+  if (notice === null) return null;
+  const source =
+    facts.owner.kind === 'order'
+      ? await tenant.order.findFirst({
+          where: { paymentId },
+          select: { providerPaymentId: true, paymentMethod: true },
+        })
+      : await tenant.subscriptionPayment.findFirst({
+          where: { paymentId },
+          select: { providerPaymentId: true, paymentMethod: true },
+        });
+  const [refundable, held, transfers, refunds, disputes, recoveries] = await Promise.all([
+    refundableOf(tenant, paymentId),
+    tenant.dispute.count({ where: { paymentId, withdrawalId: { not: null }, outcome: null } }),
+    transfersOfPayment(tenant, paymentId),
+    refundsOf(tenant, paymentId),
+    disputesOf(tenant, paymentId),
+    recoveriesOf(tenant, paymentId),
+  ]);
+  return {
+    paymentId,
+    owner: facts.owner,
+    split: facts.split,
+    paidAt: notice.paidAt,
+    receiptNumber: notice.receiptNumber,
+    providerPaymentId: source?.providerPaymentId ?? null,
+    paymentMethod: source?.paymentMethod ?? null,
+    item: notice.item,
+    refundable,
+    disputeHeld: held > 0,
+    transfers,
+    refunds,
+    disputes,
+    recoveries,
+  };
+}
+
 /** What a refund or a dispute does to access, for the caller to carry out. */
 export interface AccessEnd {
   /** The order whose purchase is locked now (already done here). */
@@ -744,6 +820,32 @@ export async function refundsOf(tenant: TenantModels, paymentId: string): Promis
     orderBy: { createdAt: 'asc' },
     select: REFUND,
   });
+}
+
+/**
+ * The refunds that went through, per payment, oldest first: what a fan sees
+ * of them in the library and with a membership's receipts. Pending, failed
+ * and canceled refunds are left out; the fan hears of a refund once it is
+ * done.
+ */
+export async function refundsOfPayments(
+  tenant: TenantModels,
+  paymentIds: readonly string[],
+): Promise<Map<string, RefundRow[]>> {
+  const ids = [...new Set(paymentIds.filter(isUuid))];
+  const byPayment = new Map<string, RefundRow[]>();
+  if (ids.length === 0) return byPayment;
+  const rows = await tenant.refund.findMany({
+    where: { paymentId: { in: ids }, status: 'succeeded' },
+    orderBy: [{ succeededAt: 'asc' }, { id: 'asc' }],
+    select: REFUND,
+  });
+  for (const row of rows) {
+    const list = byPayment.get(row.paymentId);
+    if (list === undefined) byPayment.set(row.paymentId, [row]);
+    else list.push(row);
+  }
+  return byPayment;
 }
 
 export interface RefundRequest {
@@ -1595,6 +1697,15 @@ export interface Reversals {
   pendingReversals(limit: number): Promise<PendingReversal[]>;
   /** Refunds asked for before `before` that the provider has not taken yet; for the sweep. */
   unsentRefunds(before: Date, limit: number): Promise<{ id: string; creatorId: string }[]>;
+  /**
+   * The payment behind a receipt number or a credit note number; both come
+   * from one counter without gaps (F-57), so a number names one document.
+   */
+  paymentByNumber(number: string): Promise<{
+    readonly creatorId: string;
+    readonly paymentId: string;
+    readonly document: 'receipt' | 'credit_note';
+  } | null>;
   /** Numbers the credit note of a booked refund, once (F-57's counter). */
   assignCreditNoteNumber(input: {
     readonly refundId: string;
@@ -1644,6 +1755,27 @@ export function createReversals(client: PrismaClient): Reversals {
         select: { creatorId: true, paymentId: true },
       });
       return paid ?? null;
+    },
+
+    async paymentByNumber(number) {
+      if (number.length === 0) return null;
+      const order = await client.order.findUnique({
+        where: { receiptNumber: number },
+        select: { creatorId: true, paymentId: true },
+      });
+      if (order?.paymentId != null) {
+        return { creatorId: order.creatorId, paymentId: order.paymentId, document: 'receipt' };
+      }
+      const paid = await client.subscriptionPayment.findUnique({
+        where: { receiptNumber: number },
+        select: { creatorId: true, paymentId: true },
+      });
+      if (paid !== null) return { ...paid, document: 'receipt' };
+      const refund = await client.refund.findUnique({
+        where: { creditNoteNumber: number },
+        select: { creatorId: true, paymentId: true },
+      });
+      return refund === null ? null : { ...refund, document: 'credit_note' };
     },
 
     async refundByProvider(providerRefundId) {

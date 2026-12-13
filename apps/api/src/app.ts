@@ -375,7 +375,7 @@ export async function buildApp({
   await app.register(studioRoutes, { config, db, now });
   await app.register(discoverRoutes, { db, now });
   await app.register(moderationRoutes, { config, db, limiter, now });
-  await app.register(adminRoutes, { config, db, emails, storage, now });
+  await app.register(adminRoutes, { config, db, emails, storage, jobs: paymentJobs, now });
 
   app.get(
     '/v1/openapi.json',

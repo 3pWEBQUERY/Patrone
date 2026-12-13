@@ -1085,6 +1085,8 @@ describe('receipts (F-64, point 6)', () => {
       tierName: 'Basis',
       paymentMethod: 'card',
       receiptNumber: null,
+      refunds: [],
+      refundedInFull: false,
     });
     // Not numbered yet: no receipt.
     expect((await call(who, 'GET', receipt(row.id, booked.id))).statusCode).toBe(404);

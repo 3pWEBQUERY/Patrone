@@ -67,6 +67,7 @@ export {
   disputeJournal,
   FEE_BEARERS,
   liftPlan,
+  normalizeRefundReason,
   offsetPlan,
   openAmount,
   openParts,
@@ -74,6 +75,8 @@ export {
   recoveryPlan,
   refundEffect,
   refundJournal,
+  REFUND_REASON_MAX_LENGTH,
+  refundReasonProblem,
   takeParts,
   takesAll,
   transferReversalJournal,
@@ -87,6 +90,7 @@ export {
   type PaymentPurpose,
   type RecoveryPlan,
   type RecoverySettlement,
+  type RefundReasonProblem,
   type TakenParts,
 } from './payments/reversals';
 export {

@@ -978,7 +978,13 @@ describe('what a buyer keeps (F-57)', () => {
     const response = await list();
     expect(response.statusCode, response.body).toBe(200);
     expect(response.headers['cache-control']).toBe('private, no-store');
-    const common = { creatorId: s.creatorId, pageName: 'Mara Lindqvist', currency: 'CHF' };
+    const common = {
+      creatorId: s.creatorId,
+      pageName: 'Mara Lindqvist',
+      currency: 'CHF',
+      refunds: [],
+      refundedInFull: false,
+    };
     expect(response.json()).toEqual({
       orders: [
         {

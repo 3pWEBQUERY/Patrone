@@ -472,3 +472,23 @@ export function liftPlan(settlement: RecoverySettlement): LiftPlan {
     cancelOpen: money(amount.amount - settled, amount.currency),
   };
 }
+
+// ── The admin's refund (section 22, part 3) ─────────────────────────────
+
+/** The longest reason of a refund, in characters (as the database checks it). */
+export const REFUND_REASON_MAX_LENGTH = 500;
+
+export type RefundReasonProblem = 'reason_missing' | 'reason_too_long';
+
+/** A refund's reason on one line: line breaks and runs of spaces become one space. */
+export function normalizeRefundReason(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** Why a reason cannot be stored as typed, or null. */
+export function refundReasonProblem(text: string): RefundReasonProblem | null {
+  const reason = normalizeRefundReason(text);
+  if (reason === '') return 'reason_missing';
+  // Counted as people see it: in characters, not code units.
+  return [...reason].length > REFUND_REASON_MAX_LENGTH ? 'reason_too_long' : null;
+}
