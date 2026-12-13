@@ -307,6 +307,7 @@ describe('the library', () => {
         ],
         posts: [],
         products: [],
+        attachments: [],
       },
       {
         creatorId: mira.creatorId,
@@ -325,6 +326,7 @@ describe('the library', () => {
         products: [
           { id: product.id, title: 'Sample-Paket', since: at(-3 * HOUR).toISOString(), files: [] },
         ],
+        attachments: [],
       },
     ]);
     expect(membership.id).toBeDefined();

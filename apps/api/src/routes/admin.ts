@@ -1259,6 +1259,9 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
             throw unprocessable('amount_invalid', 'Give a positive amount');
           case 'disputed':
             throw conflict('disputed', 'The provider holds the money of an open dispute');
+          case 'unanswered_in_full':
+            // Its share was never the creator's: only the whole amount goes back (F-73).
+            throw unprocessable('unanswered_in_full', 'An unanswered message is refunded in full');
           case 'conflict':
             throw conflict('request_key_used', 'The request key was used for another refund');
           default:

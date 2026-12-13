@@ -1185,3 +1185,48 @@ describe('the fan’s library and purchases', () => {
     ]);
   });
 });
+
+describe('the support refunds a paid message (F-73, section 22)', () => {
+  /** An admin with a second factor, as /konto/sicherheit sets it up. */
+  async function admin(): Promise<Identity> {
+    const email = `${unique('admin')}@example.test`;
+    await client.user.create({ data: { email, platformRole: 'admin' } });
+    const who = await signIn(test, email, { remoteAddress: nextAddress() });
+    const setup = await ok<{ secret: string }>(who, 'POST', '/v1/auth/totp');
+    const totp = new TOTP({ secret: Secret.fromBase32(setup.secret) });
+    await ok(who, 'POST', '/v1/auth/totp/confirm', {
+      code: totp.generate({ timestamp: clock.getTime() }),
+    });
+    return who;
+  }
+
+  it('refunds an unanswered message only in full, an answered one also in part', async () => {
+    const p = await page({ writers: 'paid_all' });
+    const f = await fan();
+    const staff = await admin();
+    const refundsOf = async (orderId: string) => {
+      const order = await findOrder(p.tenant, orderId);
+      return `/v1/admin/creators/${p.creatorId}/payments/${order?.paymentId ?? ''}/refunds`;
+    };
+    const refund = (amount: number) => ({
+      amount,
+      reason: 'Anfrage an den Support',
+      requestKey: randomUUID(),
+    });
+
+    const open = await paidMessage(p, f, 'Noch offen?', at(-3 * HOUR));
+    const openUrl = await refundsOf(open.orderId);
+    // A part would leave money that was never the creator's: refused, nothing stored.
+    await refused(await send(staff, 'POST', openUrl, refund(100)), 422, 'unanswered_in_full');
+    expect(await p.tenant.refund.count()).toBe(0);
+    const whole = await send(staff, 'POST', openUrl, refund(650));
+    expect(whole.statusCode, whole.body).toBe(201);
+
+    // Once answered, a part goes back as with a purchase.
+    const asked = await paidMessage(p, f, 'Und diese?', at(-2 * HOUR));
+    await answer(p, asked.conversationId, { text: 'Hier die Antwort.' });
+    const part = await send(staff, 'POST', await refundsOf(asked.orderId), refund(100));
+    expect(part.statusCode, part.body).toBe(201);
+    expect(part.json<{ payment: { refundable: number } }>().payment.refundable).toBe(550);
+  });
+});

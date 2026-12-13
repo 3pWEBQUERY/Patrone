@@ -1605,6 +1605,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Die Startwerte für Preis und Frist werden beim ersten Checkout einer Nachricht gespeichert, damit die Bestellung auf einen Preis zeigt. Zwei gleichzeitige erste Checkouts speichern einmal.
     - Teil 1 hatte bezahlte Nachrichten und Anhänge aus «Käufe» herausgenommen («bei der Unterhaltung»). Weil die Unterhaltung keine Belege zeigt, stehen sie jetzt doch in «Käufe».
     - Nicht im Export: ob das Team den Fan gesperrt hat und wer im Team eine Nachricht geschrieben hat. Beides ist eigene Aufzeichnung des Teams wie die Notizen (F-50), und das Postfach des Fans sagt es auch nicht. In F-73 nachgetragen.
+    - Nachgetragen nach der CI: Will der Admin-Bereich eine unbeantwortete Nachricht nur teilweise erstatten, antwortet die API mit 422 `unanswered_in_full` statt mit einem Serverfehler. Test dazu in `inbox-studio.test.ts`.
   - **Tests Teil 3 (lokal; Docker ist aus, darum fehlen S3, ClamAV und Mailpit):**
     - API:
       - 880 bestanden, **2 fehlgeschlagen** (Mandantenmatrix für Mediendateien, S3), 2 Dateien abgebrochen (`library`, `media`; S3). 39 übersprungen.
