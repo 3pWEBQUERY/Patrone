@@ -2123,7 +2123,12 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Je Schritt bei 1440 px (Eingaben/Klicks): Konto 1/2, Name und Geburtsdatum 4/1, Typ und Bereiche 0/3, Aussehen 0/2, erste Stufe 0/2, Beitrag 2/2, zweiter Faktor 1/5, Auszahlung 1/3, Veröffentlichen 0/2.
   - **Was das nicht misst:** wie lange ein Mensch braucht. Was er dazu liest und tippt, lässt sich aus den Schritten abschätzen. Nicht im Lauf sind die Angaben, die Stripe beim echten Onboarding verlangt (Person, Ausweis, Bankkonto); der Ersatz bestätigt sie mit einem Klick. Im Stripe-Testmodus läuft der Test erst mit F-26.
   - **Gefunden:** Nach dem zweiten Faktor führt von der Kontoseite kein Weg zurück zu «Mein Bereich»; der Test öffnet die Adresse und zählt das als einen Klick. Neue Frage F-77 mit Vorschlag, nicht gebaut.
-  - **Tests:** `kriterium-1.spec.ts` bei 1440 und 390 px: der erste Lauf rot an einer falschen Erwartung im Test (Preis «CHF 5.00» statt «CHF 5»), danach zweimal je 1 von 1; `abnahme.test.ts` 4 von 4; Lint und Typen sauber. Firefox und WebKit laufen nur in der CI; der Lauf wird nachgetragen.
+  - **Tests:** `kriterium-1.spec.ts` bei 1440 und 390 px: der erste Lauf rot an einer falschen Erwartung im Test (Preis «CHF 5.00» statt «CHF 5»), danach zweimal je 1 von 1; `abnahme.test.ts` 4 von 4; Lint und Typen sauber. Firefox und WebKit laufen nur in der CI.
+  - **CI für Teil 3: rot** (Lauf 49118926916, Commit `2c5c7ea`):
+    - Lint, Typen und Unit-Tests aller Pakete grün: API 998 von 998, db 573, domain 582, worker 274, web 380, access 90, payments 130 und 2 übersprungen, email 111, cron 44, ui 63, config 60, storage 33, i18n 11, media 7.
+    - Browser: Chromium 216 von 216, darin `kriterium-1.spec.ts` bei 1440 und 390 px.
+    - Firefox und WebKit je 204 bestanden, 10 übersprungen, **2 fehlgeschlagen**: `kriterium-1.spec.ts` bei 1440 und 390 px, auch in der Wiederholung. Nach «Authenticator-App eingerichtet.» liest die Kontoseite ihren Stand neu (`router.refresh()`). Der Test öffnete «Mein Bereich», bevor das fertig war; Firefox (`NS_BINDING_ABORTED`) und WebKit («interrupted by another navigation to /konto/sicherheit») brechen diese Navigation ab, Chromium nicht.
+    - Behoben in Teil 4: Der Test wartet, bis die Seite «Eingerichtet am …» zeigt, wie es eine Person sieht. Im Produkt träfe das nur, wer im selben Augenblick eine Adresse eintippt; am Produkt ist nichts geändert.
 - **Stand:** Teile 1 bis 3 fertig; Teile 4 und 5 offen
 
 > **HALT C:** Bevor auf Railway etwas angelegt wird, wird angehalten.
