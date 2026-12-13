@@ -1415,6 +1415,8 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Tests Teil 5 (lokal):**
     - `einnahmen.spec.ts` zuerst **fehlgeschlagen** (Fokus, zwei Schaltflächen «Schliessen»), dann bestanden. Nach den Korrekturen `einnahmen`, `studio` und `auszahlung` bei 390 und 1440 px: 16 von 16 bestanden.
     - Fotos 2 von 2 bestanden. Web 316 von 316 bestanden; Typen und ESLint fehlerfrei.
+  - **CI für Teil 5:**
+    - `099d536` und `7fb1ff4`: **Grün** (Lauf 49062849945 auf `7fb1ff4`): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden.
 
 ### 24. Postfach und bezahlte Nachrichten
 - **PRD:** D-1 bis D-4; Abschnitt 2 (unter 18); Abschnitt 9 (Transfer nach Lieferung).

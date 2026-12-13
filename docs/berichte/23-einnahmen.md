@@ -18,7 +18,7 @@ Die Vorlage «Mein Bereich» zeigt im Studio Start, Einnahmen, Auswertungen und 
 | 2 | `2a94470` | Saldo beim Anbieter, Worker «Tag verdichten», Abrechnung als PDF und E-Mail |
 | 3 | `df8ddb7`, `d8c2645` | API: Einnahmen, Saldo, Auswertungen, Zahlungsexport, Abrechnung, Mandantenmatrix; Ergebnis der CI |
 | 4 | `1fd6486` | Web: Start, Einnahmen, Auswertungen, Einstellungen › Daten, Übersicht nach dem Livegang |
-| 5 | folgt | Browser-Tests für die Kriterien 8 und 14, Fotos, axe, Korrekturen, Bericht |
+| 5 | `099d536`, `7fb1ff4` | Browser-Tests für die Kriterien 8 und 14, Fotos, axe, Korrekturen, Bericht; Ergebnis der CI |
 
 ## Kurz
 
@@ -270,4 +270,4 @@ Von der Vorlage:
 - Lauf 49056466460 auf `2a94470` (Teil 2): **erfolgreich**.
 - Lauf 49058484791 auf `df8ddb7` (Teil 3): **erfolgreich**.
 - Lauf 49060814000 auf `1fd6486` (Teil 4): **erfolgreich**, alle vier Jobs («Lint, types, tests» und die Browser-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px).
-- Teil 5 (`099d536`): siehe BAUPLAN; das Ergebnis wird dort nachgetragen.
+- Lauf 49062849945 auf `7fb1ff4` (Teil 5 mit `099d536`): **erfolgreich**, alle vier Jobs.
