@@ -1,8 +1,10 @@
 import {
+  messageTextProblem,
   parsePrice,
   priceInput,
   tipMessage,
   toMinorUnitsNumber,
+  type MessageTextProblem,
   type OrderStatus,
 } from '@aera/domain';
 import { EMAIL_PATTERN } from '../../auth/session';
@@ -11,11 +13,13 @@ import { priceIn } from './posts';
 
 /**
  * Buying once on a page (BAUPLAN section 19): a post on its own (E-3), a
- * product (E-6) or a tip with a message (E-5). The checkout has no template
- * (F-06); the dialog asks only what the API needs, in at most three steps:
- * the details (amount, a guest's address and age), the payment in Stripe's
- * embedded checkout, and the result. The server decides what is paid; the
- * browser only proposes an amount for a flexible price or a tip.
+ * product (E-6) or a tip with a message (E-5); in the inbox (section 24,
+ * F-73) a paid message or an attachment of the team's answer. The checkout
+ * has no template (F-06); the dialog asks only what the API needs, in at
+ * most three steps: the details (amount, a guest's address and age, the
+ * text of a message), the payment in Stripe's embedded checkout, and the
+ * result. The server decides what is paid; the browser only proposes an
+ * amount for a flexible price or a tip.
  */
 
 // ── What is bought ─────────────────────────────────────────────────────
@@ -46,6 +50,20 @@ export type PurchaseItem =
       /** One of the creator's amounts, or null for «Eigener Betrag». */
       readonly preset: number | null;
       readonly messageMaxLength: number;
+    }
+  | {
+      /** A paid message (F-73 point 2): it reaches the page once paid. Signed in only. */
+      readonly kind: 'message';
+      /** The price in the fan's currency, as the terms name it. */
+      readonly price: Price;
+      /** Hours the page has to answer before the money goes back. */
+      readonly deadlineHours: number;
+    }
+  | {
+      /** An attachment of the team's answer (F-73 point 6). Signed in only. */
+      readonly kind: 'attachment';
+      readonly attachmentId: string;
+      readonly price: Price;
     };
 
 /** A post sold on its own, in the currency the fan picked (F-10). */
@@ -91,15 +109,30 @@ export function currencyOf(item: PurchaseItem): string {
 
 /** The fan chooses the amount: a flexible price or a tip. */
 export function choosesAmount(item: PurchaseItem): boolean {
-  return item.kind === 'tip' || item.flexible;
+  switch (item.kind) {
+    case 'tip':
+      return true;
+    case 'post':
+    case 'product':
+      return item.flexible;
+    case 'message':
+    case 'attachment':
+      return false;
+  }
+}
+
+/** A guest may buy it with an address (F-55); the inbox is for signed-in fans only (F-73). */
+export function guestMayBuy(item: PurchaseItem): boolean {
+  return item.kind !== 'message' && item.kind !== 'attachment';
 }
 
 /**
  * Whether the first step asks anything. A signed-in fan buying at a fixed
- * price goes straight to the payment.
+ * price goes straight to the payment; a message always asks for its text.
  */
 export function asksDetails(item: PurchaseItem, signedIn: boolean): boolean {
-  return !signedIn || choosesAmount(item);
+  if (item.kind === 'message') return true;
+  return (!signedIn && guestMayBuy(item)) || choosesAmount(item);
 }
 
 // ── The details ────────────────────────────────────────────────────────
@@ -112,16 +145,18 @@ export interface PurchaseForm {
   readonly ageConfirmed: boolean;
   /** With a tip, one line (F-58). */
   readonly message: string;
+  /** The text of a paid message, 2 to 1200 characters (F-73 point 2). */
+  readonly text: string;
 }
 
 export function initialForm(item: PurchaseItem): PurchaseForm {
   let amount = '';
   if (item.kind === 'tip') {
     amount = item.preset === null ? '' : priceInput(item.preset, item.currency);
-  } else if (item.flexible) {
+  } else if ((item.kind === 'post' || item.kind === 'product') && item.flexible) {
     amount = priceInput(item.suggested ?? item.price.amount, item.price.currency);
   }
-  return { amount, email: '', ageConfirmed: false, message: '' };
+  return { amount, email: '', ageConfirmed: false, message: '', text: '' };
 }
 
 export type AmountProblem = 'required' | 'invalid' | 'too_low' | 'too_high' | 'below_minimum';
@@ -133,6 +168,7 @@ export interface FormProblems {
   readonly email?: EmailProblem;
   readonly age?: 'required';
   readonly message?: MessageProblem;
+  readonly text?: MessageTextProblem;
 }
 
 export type AmountResult =
@@ -144,7 +180,7 @@ export type AmountResult =
  * steps and limits of every price (F-10) and from the minimum on.
  */
 export function amountOf(item: PurchaseItem, typed: string): AmountResult {
-  if (item.kind !== 'tip' && !item.flexible) return { ok: true, amount: item.price.amount };
+  if (item.kind !== 'tip' && !choosesAmount(item)) return { ok: true, amount: item.price.amount };
   if (typed.trim() === '') return { ok: false, problem: 'required' };
   const parsed = parsePrice(typed, currencyOf(item));
   if (!parsed.ok) return { ok: false, problem: parsed.problem };
@@ -160,6 +196,8 @@ export type CheckoutRequest = (
   | { readonly kind: 'post'; readonly postId: string; readonly amount: number | null }
   | { readonly kind: 'product'; readonly productId: string; readonly amount: number | null }
   | { readonly kind: 'tip'; readonly amount: number; readonly message: string | null }
+  | { readonly kind: 'message'; readonly text: string }
+  | { readonly kind: 'attachment'; readonly attachmentId: string }
 ) & {
   readonly currency: string;
   readonly locale: string;
@@ -181,7 +219,8 @@ export function checkForm(
   const amount = amountOf(item, form.amount);
   if (!amount.ok) problems.amount = amount.problem;
   const email = form.email.trim();
-  if (!context.signedIn) {
+  const guest = !context.signedIn && guestMayBuy(item);
+  if (guest) {
     if (email === '') problems.email = 'required';
     else if (email.length > 254 || !EMAIL_PATTERN.test(email)) problems.email = 'invalid';
     if (!form.ageConfirmed) problems.age = 'required';
@@ -192,14 +231,18 @@ export function checkForm(
     if (checked.ok) message = checked.message;
     else problems.message = checked.problem;
   }
+  if (item.kind === 'message') {
+    const text = messageTextProblem(form.text);
+    if (text !== null) problems.text = text;
+  }
   if (!amount.ok || Object.keys(problems).length > 0) return { ok: false, problems };
 
   const common = {
     currency: currencyOf(item),
     locale: context.locale,
     returnUrl: context.returnUrl,
-    email: context.signedIn ? null : email,
-    ageConfirmed: context.signedIn ? false : form.ageConfirmed,
+    email: guest ? email : null,
+    ageConfirmed: guest ? form.ageConfirmed : false,
   };
   // A fixed price sends no amount of the fan's: the server knows it.
   const chosen = choosesAmount(item) ? amount.amount : null;
@@ -213,6 +256,13 @@ export function checkForm(
       break;
     case 'tip':
       request = { kind: 'tip', amount: amount.amount, message, ...common };
+      break;
+    case 'message':
+      // The server keeps the text as the rule normalises it; it is sent as written.
+      request = { kind: 'message', text: form.text, ...common };
+      break;
+    case 'attachment':
+      request = { kind: 'attachment', attachmentId: item.attachmentId, ...common };
       break;
   }
   return { ok: true, request, amount: amount.amount };
@@ -239,7 +289,7 @@ export interface OrderFile {
 /** GET /v1/creators/:creatorId/orders/:orderId, for its buyer only. */
 export interface OrderView {
   readonly id: string;
-  readonly kind: 'post' | 'product' | 'tip';
+  readonly kind: 'post' | 'product' | 'tip' | 'message' | 'attachment';
   readonly status: OrderStatus;
   readonly postId: string | null;
   readonly productId: string | null;
@@ -346,6 +396,10 @@ export function fieldProblemOf(code: string): FormProblems | null {
       return { message: 'not_one_line' };
     case 'message_too_long':
       return { message: 'too_long' };
+    case 'text_too_short':
+      return { text: 'too_short' };
+    case 'text_too_long':
+      return { text: 'too_long' };
     default:
       return null;
   }
@@ -363,6 +417,9 @@ export const PURCHASE_PROBLEMS = [
   'not_found',
   'provider_unavailable',
   'provider_rejected',
+  // The inbox (F-73): writing became free (a member now), or is closed for the fan.
+  'message_free',
+  'inbox_closed',
 ] as const;
 export type PurchaseProblem = (typeof PURCHASE_PROBLEMS)[number];
 

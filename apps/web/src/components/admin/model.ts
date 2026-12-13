@@ -20,7 +20,7 @@ import type { PayoutAccountView } from '../page/payouts';
 
 export type PlatformRole = 'admin' | 'moderator';
 
-export type ContentType = 'page' | 'post' | 'product';
+export type ContentType = 'page' | 'post' | 'product' | 'message';
 
 export interface ContentRef {
   readonly type: ContentType;
@@ -143,6 +143,17 @@ export type ReviewView =
       readonly tagline: string;
       readonly about: string;
       readonly publishedAt: string | null;
+      readonly files: readonly ReviewFile[];
+      readonly lockedAt: string | null;
+    }
+  | {
+      readonly type: 'message';
+      /** Who wrote it: the fan, or the page's team. */
+      readonly author: 'fan' | 'creator';
+      /** Null once the sender's account is deleted (F-73 point 12). */
+      readonly body: string | null;
+      readonly createdAt: string;
+      /** Its attachment, if any. */
       readonly files: readonly ReviewFile[];
       readonly lockedAt: string | null;
     };
@@ -300,7 +311,7 @@ export interface RecoveryView {
   readonly createdAt: string;
 }
 
-export type PaymentKind = 'post' | 'product' | 'tip' | 'membership';
+export type PaymentKind = 'post' | 'product' | 'tip' | 'message' | 'attachment' | 'membership';
 
 /** One payment with all that followed it (apps/api/src/routes/admin.ts). */
 export interface PaymentRecord {
@@ -308,7 +319,10 @@ export interface PaymentRecord {
   readonly paymentId: string;
   readonly creator: { readonly slug: string; readonly pageName: string | null };
   readonly kind: PaymentKind;
-  /** The post's title, the product's or the tier's name; null once gone. */
+  /**
+   * The post's title, the product's or the tier's name; null once gone, and
+   * always for a tip, a paid message or an attachment.
+   */
   readonly itemName: string | null;
   /** Who paid; null for a guest without an account. */
   readonly payer: {
@@ -421,6 +435,7 @@ export const ADMIN_ERRORS = [
   'too_much',
   'disputed',
   'request_key_used',
+  'unanswered_in_full',
 ] as const;
 export type AdminError = (typeof ADMIN_ERRORS)[number];
 
@@ -632,7 +647,12 @@ export function refundPath(payment: Pick<PaymentRecord, 'creatorId' | 'paymentId
 }
 
 export type RefundConsequence =
-  'purchase_ends' | 'access_stays' | 'money_only' | 'membership_may_end' | 'membership_stays';
+  | 'purchase_ends'
+  | 'access_stays'
+  | 'money_only'
+  | 'message_money'
+  | 'membership_may_end'
+  | 'membership_stays';
 
 /**
  * What the refund will do to access, as the dialog says it (F-67): a full
@@ -642,6 +662,9 @@ export type RefundConsequence =
  */
 export function refundConsequenceOf(kind: PaymentKind, full: boolean): RefundConsequence {
   if (kind === 'tip') return 'money_only';
+  // A paid message opens nothing; unanswered, it goes back whole or not at
+  // all (F-73), which the server checks. An attachment is a purchase.
+  if (kind === 'message') return 'message_money';
   if (kind === 'membership') return full ? 'membership_may_end' : 'membership_stays';
   return full ? 'purchase_ends' : 'access_stays';
 }

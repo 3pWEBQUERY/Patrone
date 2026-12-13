@@ -560,6 +560,9 @@ function RefundDialog({
       case 'amount_invalid':
         setErrors({ amount: amountProblem(result.code) });
         break;
+      case 'unanswered_in_full':
+        setErrors({ amount: problem(result.code) });
+        break;
       case 'reason_missing':
         setErrors({ reason: problem('reason_missing') });
         break;

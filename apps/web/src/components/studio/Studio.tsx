@@ -51,6 +51,9 @@ import {
 } from 'react';
 import { callApi } from '../../auth/api';
 import { SECURITY_PATH } from '../../auth/session';
+import { inboxTask } from '../inbox/model';
+import { StudioInbox, useLiveInboxTask } from '../inbox/StudioInbox';
+import { useNow } from '../inbox/useNow';
 import { DATA_PATH, LIBRARY_PATH } from '../library/model';
 import { NOTIFICATIONS_PATH } from '../notifications/model';
 import { tipAmountsText } from '../onboarding/model';
@@ -370,7 +373,7 @@ function Later({ name, text }: { name: string; text: string }) {
 
 // ── Start (ST-2) ─────────────────────────────────────────────────────────
 
-function StartArea({ heading, studio, view, onTask, onArea, csrfToken }: PanelProps) {
+function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken }: PanelProps) {
   const t = useTranslations('studio');
   const closureT = useTranslations('page.closure');
   const membersT = useTranslations('studio.members');
@@ -393,6 +396,12 @@ function StartArea({ heading, studio, view, onTask, onArea, csrfToken }: PanelPr
   });
   const { recoveries } = studio;
   const closure = view.launch.closure;
+  const now = useNow();
+  // Template: paid messages to answer, after the failed payments; live (F-73 point 10).
+  const inbox = inboxTask(studio.inbox, now);
+  useLiveInboxTask(view.creatorId, studio.areasOn.includes('inbox'), (open) =>
+    setStudio(withInbox(studio, open)),
+  );
 
   /** «Mitglied ansehen»: the member's details, as in «Mitglieder». */
   async function viewMember(userId: string) {
@@ -422,7 +431,7 @@ function StartArea({ heading, studio, view, onTask, onArea, csrfToken }: PanelPr
       <ConvertedNote sums={[revenue.today, revenue.month]} main={view.currency} />
       <div className={styles.cols}>
         <Card title={t('start.tasks')}>
-          {tasks.length === 0 && recoveries.length === 0 && closure === null ? (
+          {tasks.length === 0 && recoveries.length === 0 && closure === null && inbox === null ? (
             <None title={t('start.allDone')}>{t('start.allDoneText')}</None>
           ) : (
             <ul className={styles.todo}>
@@ -482,6 +491,22 @@ function StartArea({ heading, studio, view, onTask, onArea, csrfToken }: PanelPr
                   </li>
                 );
               })}
+              {inbox !== null && (
+                <li data-inbox-task>
+                  <b>
+                    {t('start.inboxTask', { count: inbox.count })}
+                    {inbox.hours !== null && (
+                      <span className={styles.due}>
+                        {t('start.inboxDue', { hours: inbox.hours })}
+                      </span>
+                    )}
+                  </b>
+                  <small>{t('start.inboxSub')}</small>
+                  <Button variant="line" size="small" onClick={() => onArea('community')}>
+                    {t('start.inboxOpen')}
+                  </Button>
+                </li>
+              )}
               {tasks.map(({ item, action }) => {
                 const { text, sub } = texts(item);
                 return (
@@ -1107,17 +1132,30 @@ function Products({
   );
 }
 
-// ── Community and live: what comes later ─────────────────────────────────
+// ── Community (D-1 to D-4) and live, which comes later ───────────────────
 
-function CommunityArea({ heading, studio }: PanelProps) {
+/** The studio with the paid messages still open; the same studio when nothing changed. */
+function withInbox(
+  studio: StudioView,
+  open: { readonly count: number; readonly nextDeadline: string | null },
+): StudioView {
+  const same = studio.inbox.open === open.count && studio.inbox.nextDeadline === open.nextDeadline;
+  return same
+    ? studio
+    : { ...studio, inbox: { open: open.count, nextDeadline: open.nextDeadline } };
+}
+
+function CommunityArea({ heading, studio, setStudio, view, csrfToken }: PanelProps) {
   const t = useTranslations('studio');
   return (
     <>
       <Head heading={heading} title={t('nav.community')} />
       {studio.areasOn.includes('inbox') && (
-        <Card title={t('community.inbox')} sub={t('community.inboxSub')}>
-          <None title={t('community.inboxLater')}>{t('community.inboxLaterText')}</None>
-        </Card>
+        <StudioInbox
+          view={view}
+          csrfToken={csrfToken}
+          onOpen={(open) => setStudio(withInbox(studio, open))}
+        />
       )}
     </>
   );

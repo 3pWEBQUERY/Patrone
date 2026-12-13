@@ -24,6 +24,7 @@ import { CurrencyPick, ProductCard, TierCard } from './OfferCards';
 import { fanCurrencies, priceText } from './offers';
 import { FanPosts, type FanPostsSource } from './PostCards';
 import { usePurchase } from './Purchasing';
+import { useWriting } from './Writing';
 import styles from './Page.module.css';
 
 /**
@@ -64,6 +65,8 @@ export function FanPage({
   // Fans see the main currency first and may pick another one with prices (F-10, F-39).
   const [currency, setCurrency] = useState(page.currency);
   const currencies = fanCurrencies(page);
+  // «Nachricht schreiben» where the access check lets the visitor write (section 24).
+  const writing = useWriting();
   return (
     <article className={styles.sheet} style={accentStyle(page.accentColor)} aria-label={page.name}>
       <PageClosingContext.Provider value={page.closing}>
@@ -77,7 +80,12 @@ export function FanPage({
           <h1 className={styles.name}>{page.name}</h1>
           <TypesLine types={page.types} />
           {page.tagline !== '' && <p className={styles.tagline}>{page.tagline}</p>}
-          <Calls calls={fanCalls(page)} />
+          <Calls
+            calls={fanCalls(page)}
+            {...(writing === null
+              ? {}
+              : { onWrite: () => writing.write(currency), writing: writing.busy })}
+          />
         </div>
         <Tabs sections={shown} />
         {sections.length === 0 ? (
@@ -283,9 +291,23 @@ export function TypesLine({ types }: { types: readonly CreatorType[] }) {
   return text === '' ? null : <p className={styles.types}>{text}</p>;
 }
 
-export function Calls({ calls }: { calls: readonly Call[] }) {
+/**
+ * The buttons below the name (template: renderHead). «Nachricht schreiben»
+ * comes last and is never the main one, as in the template.
+ */
+export function Calls({
+  calls,
+  onWrite,
+  writing = false,
+}: {
+  calls: readonly Call[];
+  /** Opens writing to the page; none where the visitor cannot write. */
+  onWrite?: () => void;
+  /** The terms of writing are being asked for. */
+  writing?: boolean;
+}) {
   const t = useTranslations('page');
-  if (calls.length === 0) return null;
+  if (calls.length === 0 && onWrite === undefined) return null;
   return (
     <div className={styles.calls}>
       {calls.map((call) => (
@@ -297,6 +319,17 @@ export function Calls({ calls }: { calls: readonly Call[] }) {
           {call.section === 'membership' ? t('join') : t('tip')}
         </a>
       ))}
+      {onWrite !== undefined && (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-busy={writing || undefined}
+          data-write
+          onClick={onWrite}
+        >
+          {t('writing.call')}
+        </button>
+      )}
     </div>
   );
 }

@@ -102,7 +102,11 @@ export function TextField({
   );
 }
 
-export type TextAreaFieldProps = FieldFrameProps & TextareaHTMLAttributes<HTMLTextAreaElement>;
+export type TextAreaFieldProps = FieldFrameProps &
+  TextareaHTMLAttributes<HTMLTextAreaElement> & {
+    /** The textarea, e.g. to focus it after a failed check or an insert. */
+    ref?: Ref<HTMLTextAreaElement>;
+  };
 
 /** Multi-line variant of TextField. */
 export function TextAreaField({

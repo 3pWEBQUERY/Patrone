@@ -1,7 +1,7 @@
 'use client';
 
-import { priceLimits } from '@aera/domain';
-import { Button, ButtonLink, Dialog, Icon, Spinner, TextField } from '@aera/ui';
+import { MESSAGE_TEXT_MAX, priceLimits } from '@aera/domain';
+import { Button, ButtonLink, Dialog, Icon, Spinner, TextAreaField, TextField } from '@aera/ui';
 import type { StripeEmbeddedCheckout } from '@stripe/stripe-js';
 import { useLocale, useTranslations } from 'next-intl';
 import {
@@ -29,6 +29,7 @@ import {
   currencyOf,
   fieldProblemOf,
   fileDownloadPath,
+  guestMayBuy,
   initialForm,
   liveOrderUrl,
   orderPath,
@@ -48,9 +49,9 @@ import {
 import styles from './Page.module.css';
 
 /**
- * Buying once on a page (BAUPLAN section 19, E-3, E-5, E-6): the buttons of
- * the fan view open one dialog with the details, Stripe's embedded checkout
- * and the result. The page follows the order until it is paid and opens a
+ * Buying once on a page (BAUPLAN section 19, E-3, E-5, E-6; a paid message
+ * of section 24): the buttons of the fan view open one dialog with the
+ * details, Stripe's embedded checkout and the result. The page follows the order until it is paid and opens a
  * bought post in place, without a reload (F-16); after TWINT it comes back
  * to the same page and picks the order up again. Only the page on its own
  * host sells: without this provider (the preview in «Mein Bereich», a page
@@ -104,12 +105,21 @@ export function Purchasing({
   creatorId,
   pageName,
   csrfToken,
+  inboxUrl,
+  onPaid,
   children,
 }: {
   creatorId: string;
   pageName: string;
   /** The signed-in visitor's token; a guest buys with an address (F-55). */
   csrfToken: string | null;
+  /**
+   * The fan's inbox (Konto › Postfach), where a paid message and its answer
+   * are; null in the inbox itself, where the dialog only closes.
+   */
+  inboxUrl: string | null;
+  /** Hears each paid order this page follows, for what it shows to change. */
+  onPaid?: (order: OrderView) => void;
   children: ReactNode;
 }) {
   // Back from TWINT (F-16): the address names the order until the fan leaves the dialog.
@@ -123,6 +133,10 @@ export function Purchasing({
   const [paidPosts, setPaidPosts] = useState<readonly string[]>([]);
   const [shownPost, setShownPost] = useState<{ readonly postId: string } | null>(null);
   const keys = useRef(0);
+  const paid = useRef(onPaid);
+  useEffect(() => {
+    paid.current = onPaid;
+  });
   /** A post to show once the dialog has closed and given focus back. */
   const showAfter = useRef<string | null>(null);
 
@@ -139,6 +153,7 @@ export function Purchasing({
       read: () => callApi<OrderView>(orderPath(creatorId, orderId)),
       onOrder: (order) => {
         setSeen({ orderId, order, missing: false });
+        if (order.status === 'paid') paid.current?.(order);
         const { postId } = order;
         if (order.status === 'paid' && postId !== null) {
           setPaidPosts((current) => (current.includes(postId) ? current : [...current, postId]));
@@ -206,6 +221,7 @@ export function Purchasing({
           creatorId={creatorId}
           pageName={pageName}
           csrfToken={csrfToken}
+          inboxUrl={inboxUrl}
           seen={seen !== null && seen.orderId === followed ? seen : null}
           onPaying={setChosen}
           onShowPost={(postId) => {
@@ -228,7 +244,13 @@ type Step =
   | { readonly kind: 'problem'; readonly message: string; readonly request: CheckoutRequest };
 
 /** A return from TWINT asks nothing: its order is paid or on its way. */
-const NO_FORM: PurchaseForm = { amount: '', email: '', ageConfirmed: false, message: '' };
+const NO_FORM: PurchaseForm = {
+  amount: '',
+  email: '',
+  ageConfirmed: false,
+  message: '',
+  text: '',
+};
 
 function firstStep(purchase: Purchase, request: CheckoutRequest | null): Step {
   if (purchase.orderId !== null) return { kind: 'result', orderId: purchase.orderId };
@@ -242,6 +264,7 @@ function PurchaseDialog({
   creatorId,
   pageName,
   csrfToken,
+  inboxUrl,
   seen,
   onPaying,
   onShowPost,
@@ -253,6 +276,7 @@ function PurchaseDialog({
   creatorId: string;
   pageName: string;
   csrfToken: string | null;
+  inboxUrl: string | null;
   seen: OrderSeen | null;
   /** The fan paid in the checkout: the page follows this order from now on. */
   onPaying: (orderId: string) => void;
@@ -291,6 +315,9 @@ function PurchaseDialog({
   const formRef = useRef<HTMLFormElement>(null);
   /** The form's first field takes the focus when the dialog opens on it. */
   const firstField = useRef<HTMLInputElement>(null);
+  /** A message's text is its first field. */
+  const textField = useRef<HTMLTextAreaElement>(null);
+  const itemKind = item?.kind ?? 'post';
   const focusError = useRef(false);
 
   useEffect(() => {
@@ -322,13 +349,14 @@ function PurchaseDialog({
         return;
       }
       const whole = purchaseProblemOf(result.code);
-      const message = whole === null ? general(result.code) : t(`problems.${whole}`);
+      const message =
+        whole === null ? general(result.code) : t(`problems.${whole}`, { kind: itemKind });
       if (details) {
         setProblem(message);
         setStep({ kind: 'details' });
       } else setStep({ kind: 'problem', message, request });
     });
-  }, [step, creatorId, csrfToken, details, general, t]);
+  }, [step, creatorId, csrfToken, details, general, t, itemKind]);
 
   useEffect(() => {
     if (!focusError.current) return;
@@ -433,8 +461,8 @@ function PurchaseDialog({
           )}
         </>
       );
-      actions =
-        postId !== null ? (
+      if (postId !== null) {
+        actions = (
           <>
             <Button variant="line" onClick={onClose}>
               {common('close')}
@@ -443,9 +471,20 @@ function PurchaseDialog({
               {t('dialog.showPost')}
             </Button>
           </>
-        ) : (
-          close
         );
+      } else if (order.kind === 'message' && inboxUrl !== null) {
+        // The answer comes to the fan's inbox, on the platform's host.
+        actions = (
+          <>
+            <Button variant="line" onClick={onClose}>
+              {common('close')}
+            </Button>
+            <ButtonLink variant="black" href={inboxUrl}>
+              {t('dialog.toInbox')}
+            </ButtonLink>
+          </>
+        );
+      } else actions = close;
     } else {
       title = t('dialog.failedTitle', { status: order.status });
       body = <p className={styles.purchaseText}>{t('dialog.failed')}</p>;
@@ -522,6 +561,23 @@ function PurchaseDialog({
           noValidate
           onSubmit={submit}
         >
+          {bought.kind === 'message' && (
+            <TextAreaField
+              ref={textField}
+              label={t('dialog.text')}
+              hint={t('dialog.textHint', { max: MESSAGE_TEXT_MAX, page: pageName })}
+              error={
+                problems.text === undefined
+                  ? undefined
+                  : t(`problems.text.${problems.text}`, { max: MESSAGE_TEXT_MAX })
+              }
+              rows={5}
+              required
+              disabled={busy}
+              value={form.text}
+              onChange={(event) => edit({ text: event.target.value }, 'text')}
+            />
+          )}
           {choosesAmount(bought) ? (
             <TextField
               ref={firstField}
@@ -557,12 +613,19 @@ function PurchaseDialog({
             />
           ) : (
             bought.kind !== 'tip' && (
-              <p className={styles.purchaseTotal}>
-                {t('dialog.total', { price: money(bought.price.amount, currency) })}
-              </p>
+              <div>
+                <p className={styles.purchaseTotal}>
+                  {t('dialog.total', { price: money(bought.price.amount, currency) })}
+                </p>
+                {bought.kind === 'message' && (
+                  <p className={styles.purchaseDeadline}>
+                    {t('dialog.deadline', { hours: bought.deadlineHours, page: pageName })}
+                  </p>
+                )}
+              </div>
             )
           )}
-          {!signedIn && (
+          {!signedIn && guestMayBuy(bought) && (
             <>
               <TextField
                 ref={choosesAmount(bought) ? null : firstField}
@@ -634,7 +697,7 @@ function PurchaseDialog({
     <Dialog
       open={open}
       onClose={onClosed}
-      initialFocusRef={firstField}
+      initialFocusRef={item?.kind === 'message' ? textField : firstField}
       title={title}
       {...(lede === undefined ? {} : { lede })}
       closeLabel={common('close')}

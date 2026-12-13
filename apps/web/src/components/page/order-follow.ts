@@ -20,8 +20,8 @@ export interface OrderSocket {
 export interface SocketEvents {
   /** A frame arrived; its data as the browser hands it over. */
   readonly message: (data: unknown) => void;
-  /** The socket closed, for whatever reason. */
-  readonly closed: () => void;
+  /** The socket closed, for whatever reason; with its close code where known. */
+  readonly closed: (code?: number) => void;
 }
 
 export interface OrderFollowDeps {
@@ -202,7 +202,7 @@ export function browserSocket(url: string) {
   return (events: SocketEvents): OrderSocket => {
     const socket = new WebSocket(url);
     socket.addEventListener('message', (event) => events.message(event.data));
-    socket.addEventListener('close', () => events.closed());
+    socket.addEventListener('close', (event) => events.closed(event.code));
     return {
       close: () => {
         if (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN) {

@@ -485,6 +485,7 @@ export function ReportArea({
 function ReviewCard({ target, drawnId }: { target: ContentRef; drawnId: string | null }) {
   const t = useTranslations('admin');
   const problem = useAdminError();
+  const when = useWhen();
   const [review, setReview] = useState<ReviewView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -547,11 +548,24 @@ function ReviewCard({ target, drawnId }: { target: ContentRef; drawnId: string |
               [t('review.name'), review.name],
               [t('review.description'), text(review.description)],
             ]
-          : [
-              [t('review.name'), review.name],
-              [t('review.tagline'), text(review.tagline)],
-              [t('review.about'), text(review.about)],
-            ];
+          : review.type === 'page'
+            ? [
+                [t('review.name'), review.name],
+                [t('review.tagline'), text(review.tagline)],
+                [t('review.about'), text(review.about)],
+              ]
+            : [
+                [t('review.author'), t('review.authorOf', { author: review.author })],
+                [t('review.written'), when(review.createdAt)],
+                [
+                  t('review.message'),
+                  review.body === null ? (
+                    <span className={own.quiet}>{t('review.senderDeleted')}</span>
+                  ) : (
+                    text(review.body)
+                  ),
+                ],
+              ];
     body = (
       <>
         <Facts rows={rows} />

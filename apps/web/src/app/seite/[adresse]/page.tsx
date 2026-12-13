@@ -3,7 +3,8 @@ import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
-import { getSession } from '../../../auth/server';
+import { getInboxTerms, getSession } from '../../../auth/server';
+import { fanInboxHref } from '../../../components/inbox/model';
 import { FanPage, MadeWith } from '../../../components/page/FanPage';
 import { LIBRARY_PATH, MEMBERSHIPS_PATH } from '../../../components/library/model';
 import { pageUrl } from '../../../components/page/host';
@@ -13,6 +14,7 @@ import { scriptJson, structuredData } from '../../../components/page/posts';
 import { Joining } from '../../../components/page/Joining';
 import { Purchasing } from '../../../components/page/Purchasing';
 import { ReportButton, Reporting } from '../../../components/page/Reporting';
+import { Writing } from '../../../components/page/Writing';
 import { previewOf } from '../../../components/page/seo';
 import styles from '../../../components/page/Page.module.css';
 import { loadPage } from './load';
@@ -67,6 +69,10 @@ export default async function PublicPage({ params }: PublicPageProps) {
   ]);
   const platform = loadPlatformConfig();
   const url = pageUrl(page.address, platform);
+  // Only a live page takes messages; the access check says whether this visitor may write.
+  const terms = page.status === 'live' ? await getInboxTerms(page.creatorId) : null;
+  const signInUrl = new URL(SIGN_IN_PATH, platform.webOrigin).href;
+  const inboxUrl = new URL(fanInboxHref(page.creatorId), platform.webOrigin).href;
   const preview = previewOf(page, t('publicTitle', { name: page.name }), url);
   const posts = page.sections.find((section) => section.kind === 'posts');
   const tiers = page.sections.find((section) => section.kind === 'membership');
@@ -122,7 +128,7 @@ export default async function PublicPage({ params }: PublicPageProps) {
         <Reporting
           creatorId={page.creatorId}
           csrfToken={session.signedIn ? session.csrfToken : null}
-          signInUrl={new URL(SIGN_IN_PATH, platform.webOrigin).href}
+          signInUrl={signInUrl}
         >
           {/* Only a live page sells and takes members; the team sees a draft without buying from it. */}
           {page.status === 'live' ? (
@@ -130,6 +136,7 @@ export default async function PublicPage({ params }: PublicPageProps) {
               creatorId={page.creatorId}
               pageName={page.name}
               csrfToken={session.signedIn ? session.csrfToken : null}
+              inboxUrl={inboxUrl}
             >
               <Joining
                 creatorId={page.creatorId}
@@ -138,7 +145,17 @@ export default async function PublicPage({ params }: PublicPageProps) {
                 twintMandate={tiers?.kind === 'membership' && tiers.twintMandate}
                 manageUrl={new URL(MEMBERSHIPS_PATH, platform.webOrigin).href}
               >
-                {fanPage}
+                <Writing
+                  creatorId={page.creatorId}
+                  pageName={page.name}
+                  main={page.currency}
+                  csrfToken={session.signedIn ? session.csrfToken : null}
+                  signInUrl={signInUrl}
+                  inboxUrl={inboxUrl}
+                  offered={terms !== null && terms.terms !== 'closed'}
+                >
+                  {fanPage}
+                </Writing>
               </Joining>
             </Purchasing>
           ) : (

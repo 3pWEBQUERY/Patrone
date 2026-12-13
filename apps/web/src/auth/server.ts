@@ -12,6 +12,7 @@ import {
 import type { ExportsView, LibraryView, OrdersView } from '../components/library/model';
 import type { MyMembershipsView } from '../components/memberships/model';
 import type { NotificationChoicesView } from '../components/notifications/model';
+import { inboxPaths, type InboxTermsView, type MyInboxView } from '../components/inbox/model';
 import type { OnboardingState } from '../components/onboarding/model';
 import type { PageEditorView, PublicPageView } from '../components/page/model';
 import {
@@ -73,6 +74,11 @@ export function getOrders(): Promise<OrdersView> {
   return fromApi<OrdersView>('/v1/me/orders');
 }
 
+/** The first page of the signed-in fan's conversations with pages (GET /v1/me/inbox). */
+export function getMyInbox(): Promise<MyInboxView> {
+  return fromApi<MyInboxView>(inboxPaths.mine());
+}
+
 /** The signed-in person's memberships at all creators (GET /v1/me/subscriptions). */
 export function getMemberships(): Promise<MyMembershipsView> {
   return fromApi<MyMembershipsView>('/v1/me/subscriptions');
@@ -113,6 +119,16 @@ export async function getPublicPage(address: string): Promise<PublicPageView | n
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);
   return (await response.json()) as PublicPageView;
+}
+
+/**
+ * What writing to a page costs the person asking (section 24): the one
+ * access check answers. Null when the API does not answer; then the page
+ * offers no writing rather than failing.
+ */
+export async function getInboxTerms(creatorId: string): Promise<InboxTermsView | null> {
+  const response = await askApi(inboxPaths.terms(creatorId));
+  return response.ok ? ((await response.json()) as InboxTermsView) : null;
 }
 
 /**

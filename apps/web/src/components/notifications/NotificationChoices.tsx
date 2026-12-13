@@ -6,6 +6,9 @@ import { useState } from 'react';
 import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import { choicePath, type CreatorChoice, type NotificationChoicesView } from './model';
+
+/** The kinds a fan chooses here: new posts, and the page's answers in the inbox. */
+type FanKind = 'new_post' | 'inbox_answer';
 import styles from './Notifications.module.css';
 
 export interface NotificationChoicesProps {
@@ -15,8 +18,9 @@ export interface NotificationChoicesProps {
 
 /**
  * Which e-mails a signed-in fan gets, creator by creator (I-8; F-06: no
- * template, built from the parts of «Sicherheit»). A change is saved at
- * once and can be taken back.
+ * template, built from the parts of «Sicherheit»): new posts, and the
+ * answers of pages the fan wrote to (section 24). A change is saved at once
+ * and can be taken back.
  */
 export function NotificationChoices(props: NotificationChoicesProps) {
   const common = useTranslations('common');
@@ -32,20 +36,25 @@ function Choices({ csrfToken, choices }: NotificationChoicesProps) {
   const general = useGeneralError();
   const toast = useToast();
   const [creators, setCreators] = useState<readonly CreatorChoice[]>(choices.creators);
-  const [problem, setProblem] = useState<string | null>(null);
+  /** What went wrong, shown in the card of the kind it was about. */
+  const [problem, setProblem] = useState<{ kind: FanKind; text: string } | null>(null);
 
   /**
    * The choice being saved, one at a time. The switch shows it at once and
    * falls back to what the server holds if saving fails.
    */
-  const [wanted, setWanted] = useState<{ creatorId: string; email: boolean } | null>(null);
+  const [wanted, setWanted] = useState<{
+    creatorId: string;
+    kind: FanKind;
+    email: boolean;
+  } | null>(null);
 
   /** Saves one choice; null once saved, else the API's code. */
-  async function save(creatorId: string, email: boolean): Promise<string | null> {
-    setWanted({ creatorId, email });
+  async function save(creatorId: string, kind: FanKind, email: boolean): Promise<string | null> {
+    setWanted({ creatorId, kind, email });
     const result = await callApi<NotificationChoicesView>(choicePath(creatorId), {
       method: 'PUT',
-      body: { kind: 'new_post', email },
+      body: { kind, email },
       csrfToken,
     });
     if (result.ok) setCreators(result.data.creators);
@@ -53,32 +62,44 @@ function Choices({ csrfToken, choices }: NotificationChoicesProps) {
     return result.ok ? null : result.code;
   }
 
-  async function change(creator: CreatorChoice, email: boolean) {
+  async function change(creator: CreatorChoice, kind: FanKind, email: boolean) {
     if (wanted !== null) return;
     setProblem(null);
-    const code = await save(creator.creatorId, email);
+    const code = await save(creator.creatorId, kind, email);
     if (code !== null) {
-      setProblem(general(code));
+      setProblem({ kind, text: general(code) });
       return;
     }
+    const words = kind === 'new_post' ? 'choices' : 'answers';
     const message = email
-      ? t('choices.on', { pageName: creator.pageName })
-      : t('choices.off', { pageName: creator.pageName });
+      ? t(`${words}.on`, { pageName: creator.pageName })
+      : t(`${words}.off`, { pageName: creator.pageName });
     toast.show(message, {
       undo: () =>
-        void save(creator.creatorId, !email).then((undoCode) => {
+        void save(creator.creatorId, kind, !email).then((undoCode) => {
           if (undoCode !== null) toast.show(general(undoCode));
         }),
     });
   }
 
-  const shown = (creator: CreatorChoice, newPost: { readonly email: boolean }) =>
-    wanted?.creatorId === creator.creatorId ? wanted.email : newPost.email;
-  // The creators whose new posts the fan can get; the answers of the inbox
-  // get their own card with the inbox (section 24, part 4).
+  const shown = (creator: CreatorChoice, kind: FanKind, choice: { readonly email: boolean }) =>
+    wanted?.creatorId === creator.creatorId && wanted.kind === kind ? wanted.email : choice.email;
+  const busy = (creator: CreatorChoice, kind: FanKind) =>
+    (wanted?.creatorId === creator.creatorId && wanted.kind === kind) || undefined;
+  // The creators whose new posts the fan can get.
   const fanOf = creators.flatMap((creator) =>
-    creator.newPost === null ? [] : [{ creator, newPost: creator.newPost }],
+    creator.newPost === null ? [] : [{ creator, choice: creator.newPost }],
   );
+  // The pages the fan wrote to, whose answers come by e-mail.
+  const wroteTo = creators.flatMap((creator) =>
+    creator.inboxAnswer === null ? [] : [{ creator, choice: creator.inboxAnswer }],
+  );
+  const errorLine = (kind: FanKind) =>
+    problem?.kind === kind ? (
+      <p className={styles.error} role="alert">
+        {problem.text}
+      </p>
+    ) : null;
 
   return (
     <div className={styles.cards}>
@@ -87,25 +108,39 @@ function Choices({ csrfToken, choices }: NotificationChoicesProps) {
           <p className={styles.empty}>{t('choices.empty')}</p>
         ) : (
           <ul className={styles.list}>
-            {fanOf.map(({ creator, newPost }) => (
+            {fanOf.map(({ creator, choice }) => (
               <li key={creator.creatorId}>
                 <SwitchRow
                   label={creator.pageName}
                   description={t('choices.newPost', { pageHost: creator.pageHost })}
-                  checked={shown(creator, newPost)}
-                  aria-busy={wanted?.creatorId === creator.creatorId || undefined}
-                  onChange={(event) => void change(creator, event.target.checked)}
+                  checked={shown(creator, 'new_post', choice)}
+                  aria-busy={busy(creator, 'new_post')}
+                  onChange={(event) => void change(creator, 'new_post', event.target.checked)}
                 />
               </li>
             ))}
           </ul>
         )}
-        {problem !== null && (
-          <p className={styles.error} role="alert">
-            {problem}
-          </p>
-        )}
+        {errorLine('new_post')}
       </Card>
+      {wroteTo.length > 0 && (
+        <Card title={t('answers.title')} sub={t('answers.sub')}>
+          <ul className={styles.list}>
+            {wroteTo.map(({ creator, choice }) => (
+              <li key={creator.creatorId}>
+                <SwitchRow
+                  label={creator.pageName}
+                  description={t('answers.answer', { pageHost: creator.pageHost })}
+                  checked={shown(creator, 'inbox_answer', choice)}
+                  aria-busy={busy(creator, 'inbox_answer')}
+                  onChange={(event) => void change(creator, 'inbox_answer', event.target.checked)}
+                />
+              </li>
+            ))}
+          </ul>
+          {errorLine('inbox_answer')}
+        </Card>
+      )}
     </div>
   );
 }

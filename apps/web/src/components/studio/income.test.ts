@@ -81,7 +81,10 @@ function income(over: Partial<IncomeView> = {}): IncomeView {
     monthStart: '2026-11-30T23:00:00.000Z',
     held: [],
     bookings: [],
-    counts: { all: 0, byKind: { membership: 0, post: 0, product: 0, tip: 0 } },
+    counts: {
+      all: 0,
+      byKind: { membership: 0, post: 0, product: 0, tip: 0, message: 0, attachment: 0 },
+    },
     unpaid: { invoices: [], count: 0 },
     statements: [],
     ...over,
@@ -183,7 +186,10 @@ describe('the list «Zahlungen»', () => {
 
   it('counts all bookings of the filter, beyond those shown', () => {
     const counted = income({
-      counts: { all: 52, byKind: { membership: 30, post: 22, product: 0, tip: 0 } },
+      counts: {
+        all: 52,
+        byKind: { membership: 30, post: 22, product: 0, tip: 0, message: 0, attachment: 0 },
+      },
     });
     expect(bookingCount(counted, 'all')).toBe(52);
     expect(bookingCount(counted, 'post')).toBe(22);

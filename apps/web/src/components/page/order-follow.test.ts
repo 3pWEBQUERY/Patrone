@@ -200,7 +200,7 @@ describe('following an order on the page (M-10)', () => {
 });
 
 describe('the browser’s socket', () => {
-  it('passes frames and the end on, and closes only a socket that is still there', () => {
+  it('passes frames and the end with its code on, and closes only a socket that is still there', () => {
     class FakeSocket extends EventTarget {
       static readonly CONNECTING = 0;
       static readonly OPEN = 1;
@@ -224,8 +224,9 @@ describe('the browser’s socket', () => {
       socket.close();
       expect(raw?.close).toHaveBeenCalledWith(1000);
       if (raw !== null) raw.readyState = 3;
-      raw?.dispatchEvent(new Event('close'));
+      raw?.dispatchEvent(Object.assign(new Event('close'), { code: 4404 }));
       expect(closed).toHaveBeenCalledTimes(1);
+      expect(closed).toHaveBeenCalledWith(4404);
       socket.close();
       expect(raw?.close).toHaveBeenCalledTimes(1);
     } finally {

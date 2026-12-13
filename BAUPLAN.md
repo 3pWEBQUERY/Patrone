@@ -1619,13 +1619,50 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **CI für Teil 3:**
     - `8c3afd6`: **Rot** (Lauf 49076908430). `library.test.ts` erwartete das neue Feld `attachments` noch nicht; der Test läuft nur mit S3 und fiel darum lokal nicht auf.
     - `4eb8821` (Test angepasst, dazu 422 `unanswered_in_full`): **Grün** (Lauf 49077499100): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden. Mit S3, ClamAV und Mailpit liefen dort auch die Tests, die lokal fehlen, darunter der Exporttest mit Unterhaltungen.
-  - **Für die nächsten Teile vorgemerkt:**
-    - Teil 4:
-      - Bezeichnungen der neuen Erlösarten im Studio (Einnahmen) und im Admin-Bereich (Zahlungen).
-      - Texte der Seite /abmelden für die neuen Arten.
-      - Der Web-Typ `StudioView` bekommt `inbox`.
-      - Konto › Bibliothek: gekaufte Anhänge; «Käufe»: bezahlte Nachrichten und Anhänge.
-      - Admin › Prüfansicht für gemeldete Nachrichten.
+  - **Teil 4 gebaut (13.12.2026), Web:**
+    - **Studio › Community** (`StudioInbox.tsx`) nach Vorlage:
+      - Liste der Unterhaltungen mit den Filtern alle, bezahlt, unbeantwortet und «Frist läuft ab», «Mehr laden» und «Noch N Std.» je offener bezahlter Nachricht.
+      - Eine Unterhaltung auf einmal (F-73): Nachrichten mit Stand, Antwortformular mit drei Schnellantworten, Anhang kostenlos oder mit festem Preis, Melden, Fan sperren.
+      - Karten «Einstellungen» (wer schreibt, Frist, Preise), «Deine E-Mails» und «Vorlagen» (höchstens 20).
+      - Neue Nachrichten erscheinen ohne Neuladen über den Socket des Teams.
+    - **Studio › Start:** Aufgabe «N bezahlte Nachrichten beantworten» mit der nächsten Frist, live nachgeführt.
+    - **Seite:** «Nachricht schreiben» unter dem Namen, wenn das Postfach an ist:
+      - Gäste werden zuerst zum Anmelden geschickt, damit die Antwort sie erreicht.
+      - Bezahlt: Dialog mit Text, Betrag und Frist, dann Embedded Checkout; nach der Zahlung «Nachricht gesendet» mit «Zum Postfach» (öffnet die Unterhaltung mit dieser Seite).
+      - Kostenlos für Mitglieder, wo die Seite das so eingestellt hat; geschlossen mit Hinweis.
+      - Der Kaufdialog (`purchase.ts`, `Purchasing.tsx`) kennt die Arten `message` und `attachment`; beide nur angemeldet.
+    - **Konto › Postfach** (`/konto/postfach`, neu in der Navigation des Kontobereichs):
+      - Alle Unterhaltungen mit allen Seiten, neueste zuerst, mit «Neu» bei ungelesener Antwort und «Noch N Std.» bei offener bezahlter Nachricht.
+      - Eine Unterhaltung geöffnet: Nachrichten mit Betrag und Stand (offen, beantwortet, Frist abgelaufen, erstattet), noch nicht bezahlte Nachrichten mit Hinweis, Anhänge mit Art, Grösse und Preis, «Freischalten» über den Kaufdialog oder «Öffnen», Melden.
+      - Weiterschreiben, wie die Seite es erlaubt: kostenlos mit Formular, bezahlt über den Kaufdialog (ohne «Zum Postfach», er schliesst nur), sonst ein Hinweis.
+      - Antworten und bezahlte Nachrichten erscheinen ohne Neuladen über `/v1/me/inbox/live`. Ein gekaufter Anhang frischt die Unterhaltung über den Bestellstand auf.
+      - `?seite=<creatorId>` öffnet die Unterhaltung direkt; die Adresse folgt dem Öffnen und Schliessen.
+    - **Konto › Benachrichtigungen:** Karte «Antworten» je Seite (Art `inbox_answer`). Die Seite /abmelden kennt die neuen Arten; die E-Mails des Teams verweisen dort auf Studio › Community.
+    - **Bibliothek und «Käufe»:** gekaufte Anhänge je Seite; bezahlte Nachrichten und Anhänge in «Käufe» mit Beleg und Erstattung.
+    - **Admin:** Prüfansicht für gemeldete Nachrichten (Absender, Zeit, Text, Anhang); «Zahlungen» kennt Nachricht und Anhang, mit der Folge «nur Geld» für eine Nachricht und der Meldung `unanswered_in_full`.
+    - **Studio › Einnahmen:** Bezeichnungen der Erlösarten Nachricht und Anhang.
+    - Texte in de-CH und en.
+  - **Abweichungen und Entscheide (Teil 4):**
+    - F-73: Die Liste zeigt je Unterhaltung «Öffnen» statt aller Fragen mit Formular wie die Vorlage.
+    - In der Liste des Studios steht «Bezahlt» ohne Betrag; der Betrag steht in der Unterhaltung.
+    - Kein «Rückgängig» im Toast nach einer Antwort: Eine Nachricht wird nur ergänzt (Teil 1).
+    - Zusätzliche Karten ohne Vorlage: «Einstellungen», «Deine E-Mails», «Vorlagen».
+    - F-46 ist offen: Fans erscheinen im Studio mit ihrer E-Mail-Adresse.
+    - Im Editor und in der Vorschau des Teams fehlt «Nachricht schreiben», weil das Team sich selbst nicht schreibt (`closed`).
+    - Gäste sehen bei «nur Mitglieder» keinen Knopf.
+    - «Mitglied werden» steht auch für Mitglieder, wie in der Vorlage.
+    - Ein gekaufter Anhang frischt nur den eigenen Tab auf; der Worker meldet beim Anhang keine Postfach-Änderung.
+    - Die Navigation des Kontobereichs hat sechs Einträge und bricht jetzt bei jeder Breite in eine zweite Zeile um statt zu scrollen. Bei 1440 px wurde «Daten» vorher abgeschnitten; der Fototest prüft jetzt, dass jeder Eintrag in der Navigation liegt.
+    - Nebenbei behoben: Sieben ältere Fototests blendeten Toasts mit einem Selektor aus, der nie griff (`Toast-module__toast`; Next setzt einen Hash dazwischen). Sie nutzen jetzt `[class*="Toast-module__"]` wie die übrigen.
+  - **Tests Teil 4 (lokal; Docker ist aus, darum fehlen S3 und ClamAV):**
+    - Web-Unit-Tests: 29 Dateien, 344 bestanden (neu u. a. `inbox/model.test.ts` mit 23 Tests, Fälle für Nachricht und Anhang in `purchase.test.ts`).
+    - Lint und Typen in web und ui fehlerfrei. i18n: 11 bestanden.
+    - Fototests `e2e/report/postfach.spec.ts` bei 390 und 1440 px: 6 bestanden (Studio › Community, Seite «Nachricht schreiben», Konto › Postfach), axe in jedem Schritt ohne blockierende Befunde.
+    - Die E2E-Dateien, die Teil 4 berührt (Mitgliedschaften, Studio, Moderation, Bauteile, Zahlungsrettung, Bibliothek), liefen beim Commit lokal noch. Ihr Ergebnis und das der CI werden nachgetragen. `kauf.spec.ts` und `bibliothek.spec.ts` brauchen S3 und laufen nur in der CI.
+  - **Für Teil 5 vorgemerkt:**
+    - E2E: Kriterium 7, Antwort setzt den Transfer an, nur Mitglieder, bezahlter Anhang mit «Freischalten» und «Öffnen», Sperre unter 18.
+    - Fotos mit S3 (in der CI): Anhänge in der Unterhaltung, Bibliothek mit Anhang, «Käufe» mit Nachricht und Anhang, Admin-Prüfansicht einer gemeldeten Nachricht.
+    - Bericht `docs/berichte/24-postfach.md`.
 
 ### 25. Stream-Alerts
 - **PRD:** SW-1.

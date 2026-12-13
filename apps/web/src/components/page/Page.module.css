@@ -121,7 +121,8 @@
   gap: 8px;
   margin-top: 18px;
 }
-.calls a {
+.calls a,
+.calls button {
   display: inline-flex;
   align-items: center;
   height: 42px;
@@ -134,7 +135,17 @@
     border-color 0.2s,
     transform 0.2s var(--ease);
 }
-.calls a:hover {
+.calls button {
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+.calls button[aria-busy='true'] {
+  cursor: progress;
+}
+.calls a:hover,
+.calls button:hover {
   border-color: var(--ink);
   transform: translateY(-1px);
 }
@@ -1212,6 +1223,12 @@
   line-height: 1.4;
   font-weight: 550;
   color: var(--bad);
+}
+.purchaseDeadline {
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--body-2);
 }
 .purchaseText {
   margin-top: 16px;

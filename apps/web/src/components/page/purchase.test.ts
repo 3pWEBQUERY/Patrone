@@ -37,6 +37,16 @@ const flexibleProduct: PurchaseItem = {
   suggested: 800,
 };
 const tip: PurchaseItem = { kind: 'tip', currency: 'CHF', preset: 500, messageMaxLength: 20 };
+const message: PurchaseItem = {
+  kind: 'message',
+  price: { amount: 500, currency: 'CHF' },
+  deadlineHours: 72,
+};
+const attachment: PurchaseItem = {
+  kind: 'attachment',
+  attachmentId: 'a1',
+  price: { amount: 300, currency: 'EUR' },
+};
 const context = { signedIn: false, locale: 'de-CH', returnUrl: 'https://mara.aera.test/' };
 
 describe('what a fan buys', () => {
@@ -142,7 +152,13 @@ describe('the amount', () => {
 });
 
 describe('the details', () => {
-  const guest = { amount: '', email: ' fan@example.test ', ageConfirmed: true, message: '' };
+  const guest = {
+    amount: '',
+    email: ' fan@example.test ',
+    ageConfirmed: true,
+    message: '',
+    text: '',
+  };
 
   it('sends a guest’s address and age, and no amount for a fixed price', () => {
     expect(checkForm(fixedPost, guest, context)).toEqual({
@@ -195,7 +211,7 @@ describe('the details', () => {
     expect(
       checkForm(
         tip,
-        { amount: '0', email: '', ageConfirmed: false, message: 'Zeile 1\nZeile 2' },
+        { amount: '0', email: '', ageConfirmed: false, message: 'Zeile 1\nZeile 2', text: '' },
         context,
       ),
     ).toEqual({
@@ -208,6 +224,77 @@ describe('the details', () => {
     expect(
       checkForm(fixedPost, { ...guest, email: `${'a'.repeat(250)}@example.test` }, context),
     ).toEqual({ ok: false, problems: { email: 'invalid' } });
+  });
+});
+
+describe('a paid message and an attachment (section 24)', () => {
+  const signedIn = { ...context, signedIn: true };
+  const empty = initialForm(message);
+
+  it('always asks for a message’s text, never for an address', () => {
+    expect(empty).toEqual({ amount: '', email: '', ageConfirmed: false, message: '', text: '' });
+    expect(asksDetails(message, true)).toBe(true);
+    expect(asksDetails(message, false)).toBe(true);
+    // An attachment is bought in the fan's own conversation: straight to the payment.
+    expect(asksDetails(attachment, true)).toBe(false);
+    expect(asksDetails(attachment, false)).toBe(false);
+  });
+
+  it('pays the price the terms name', () => {
+    expect(amountOf(message, '')).toEqual({ ok: true, amount: 500 });
+    expect(amountOf(attachment, '99')).toEqual({ ok: true, amount: 300 });
+  });
+
+  it('sends the text as written, without an address', () => {
+    expect(checkForm(message, { ...empty, text: '  Welche Gitarre?  ' }, signedIn)).toEqual({
+      ok: true,
+      amount: 500,
+      request: {
+        kind: 'message',
+        text: '  Welche Gitarre?  ',
+        currency: 'CHF',
+        locale: 'de-CH',
+        returnUrl: 'https://mara.aera.test/',
+        email: null,
+        ageConfirmed: false,
+      },
+    });
+    expect(checkForm(attachment, empty, signedIn)).toEqual({
+      ok: true,
+      amount: 300,
+      request: {
+        kind: 'attachment',
+        attachmentId: 'a1',
+        currency: 'EUR',
+        locale: 'de-CH',
+        returnUrl: 'https://mara.aera.test/',
+        email: null,
+        ageConfirmed: false,
+      },
+    });
+  });
+
+  it('holds the text to 2 to 1200 characters, and asks a guest for nothing else', () => {
+    expect(checkForm(message, { ...empty, text: ' a ' }, signedIn)).toEqual({
+      ok: false,
+      problems: { text: 'too_short' },
+    });
+    expect(checkForm(message, { ...empty, text: 'a'.repeat(1201) }, signedIn)).toEqual({
+      ok: false,
+      problems: { text: 'too_long' },
+    });
+    // Signed out, the server answers 401: the inbox is for signed-in fans (F-73).
+    expect(checkForm(message, { ...empty, text: 'Hallo' }, context)).toMatchObject({
+      ok: true,
+      request: { email: null, ageConfirmed: false },
+    });
+  });
+
+  it('knows the problems of the inbox', () => {
+    expect(fieldProblemOf('text_too_short')).toEqual({ text: 'too_short' });
+    expect(fieldProblemOf('text_too_long')).toEqual({ text: 'too_long' });
+    expect(purchaseProblemOf('message_free')).toBe('message_free');
+    expect(purchaseProblemOf('inbox_closed')).toBe('inbox_closed');
   });
 });
 

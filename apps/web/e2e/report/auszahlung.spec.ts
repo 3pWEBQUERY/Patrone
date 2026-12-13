@@ -17,7 +17,7 @@ const out = photoFolder('18-auszahlung');
 const widthOf = (info: { project: { use: { viewport?: { width: number } | null } } }) =>
   info.project.use.viewport?.width ?? 0;
 
-const HIDE_TOASTS_AERA = '[class*="Toast-module__toast"]{visibility:hidden !important}';
+const HIDE_TOASTS_AERA = '[class*="Toast-module__"]{visibility:hidden !important}';
 const HIDE_TOASTS_TEMPLATE = '#toast{visibility:hidden !important}';
 
 async function shot(page: Page, fullPage = true): Promise<Buffer> {

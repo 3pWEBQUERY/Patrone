@@ -1,15 +1,16 @@
 /* Built like the tabs of a page (Page.module.css .tabs); the current one is underlined. */
+/*
+ * Six areas are wider than the account column (and than a phone): they wrap
+ * onto a second line rather than scroll, so every area stays in sight and
+ * none is cut off, whatever the language.
+ */
 .nav {
   display: flex;
-  gap: 22px;
+  flex-wrap: wrap;
+  column-gap: 22px;
+  row-gap: 0;
   margin-top: 14px;
-  overflow-x: auto;
   border-bottom: 1px solid var(--line);
-  scrollbar-width: none;
-}
-
-.nav::-webkit-scrollbar {
-  display: none;
 }
 
 .nav a {
@@ -43,15 +44,9 @@
   transform: scaleX(1);
 }
 
-/*
- * Five areas do not fit beside each other on a phone. They wrap onto a
- * second line rather than scroll: every area stays in sight, none is cut off.
- */
 @media (max-width: 520px) {
   .nav {
-    flex-wrap: wrap;
     column-gap: 18px;
-    row-gap: 0;
   }
 
   .nav a {

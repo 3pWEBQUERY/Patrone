@@ -39,6 +39,20 @@ export interface ProductPurchaseView extends PurchaseView {
   readonly files: readonly BoughtFileView[];
 }
 
+/**
+ * An attachment the person bought in a conversation (D-3), downloaded
+ * through …/media/:mediaId/files/original. Free ones stay in the
+ * conversation (Konto › Postfach).
+ */
+export interface AttachmentPurchaseView {
+  readonly id: string;
+  readonly purpose: 'image' | 'video' | 'audio' | 'file';
+  readonly fileName: string;
+  readonly byteSize: number;
+  readonly mediaId: string;
+  readonly since: string;
+}
+
 export interface LibraryCreatorView {
   readonly creatorId: string;
   readonly pageName: string;
@@ -48,6 +62,8 @@ export interface LibraryCreatorView {
   readonly memberships: readonly MembershipView[];
   readonly posts: readonly PurchaseView[];
   readonly products: readonly ProductPurchaseView[];
+  /** Bought attachments of the inbox, newest first. */
+  readonly attachments: readonly AttachmentPurchaseView[];
 }
 
 export interface ResumeView {
@@ -77,8 +93,11 @@ export interface BoughtOrderView extends Refunded {
   readonly id: string;
   readonly creatorId: string;
   readonly pageName: string;
-  readonly kind: 'post' | 'product' | 'tip';
-  /** Null for a tip, or where the buyer may no longer see what they bought. */
+  readonly kind: 'post' | 'product' | 'tip' | 'message' | 'attachment';
+  /**
+   * Null for a tip, a paid message or an attachment, or where the buyer may
+   * no longer see what they bought.
+   */
   readonly title: string | null;
   readonly amount: number;
   readonly currency: string;

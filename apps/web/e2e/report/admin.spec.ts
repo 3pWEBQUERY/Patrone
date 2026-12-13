@@ -15,7 +15,7 @@ const widthOf = (info: { project: { use: { viewport?: { width: number } | null }
   info.project.use.viewport?.width ?? 0;
 
 // Toasts would lie over the panel.
-const HIDE_TOASTS = '[class*="Toast-module__toast"]{visibility:hidden !important}';
+const HIDE_TOASTS = '[class*="Toast-module__"]{visibility:hidden !important}';
 
 async function alone(page: Page, name: string, width: number, fullPage = true) {
   await page.evaluate(() => document.fonts.ready);

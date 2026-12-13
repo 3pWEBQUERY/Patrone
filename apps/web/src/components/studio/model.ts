@@ -42,6 +42,11 @@ export interface StudioView {
       readonly count: number;
     }[];
   };
+  /**
+   * Paid messages still to be answered and the soonest deadline (section 24;
+   * template: «N bezahlte Nachrichten beantworten»).
+   */
+  readonly inbox: { readonly open: number; readonly nextDeadline: string | null };
 }
 
 /** A failed payment of a member that can still be paid (template: «Zahlung von … ist fehlgeschlagen»). */

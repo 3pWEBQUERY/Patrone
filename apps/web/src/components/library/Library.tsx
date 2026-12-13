@@ -166,6 +166,20 @@ function CreatorCard({
         href={() => (pageUrl === null ? null : `${pageUrl}#${sectionAnchor('shop')}`)}
         more={(product) => <Files creatorId={creator.creatorId} files={product.files} />}
       />
+      {creator.attachments.length > 0 && (
+        <div className={styles.group}>
+          <h3>{t('attachments')}</h3>
+          <ul>
+            {creator.attachments.map((attachment) => (
+              <li key={attachment.id}>
+                <b>{t('attachment', { kind: attachment.purpose })}</b>
+                <small>{t('bought', { date: day(attachment.since) })}</small>
+                <Files creatorId={creator.creatorId} files={[attachment]} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
@@ -291,6 +305,8 @@ function OrderRow({ order }: { order: BoughtOrderView }) {
   const titleId = useId();
   let title: string;
   if (order.kind === 'tip') title = t('orderTip');
+  else if (order.kind === 'message') title = t('orderMessage');
+  else if (order.kind === 'attachment') title = t('orderAttachment');
   else title = order.title ?? t('orderGone');
   return (
     <li className={styles.order}>

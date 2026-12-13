@@ -6,6 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { callApi } from '../../auth/api';
 import { tokenOf } from '../guardian/token';
 import { useGeneralError } from '../onboarding/steps/common';
+import { studioPath } from '../studio/model';
 import styles from '../onboarding/Onboarding.module.css';
 import { linkPath, NOTIFICATIONS_PATH, type NotificationLinkView } from './model';
 
@@ -122,10 +123,10 @@ function Choice({ csrfToken }: { csrfToken: string | undefined }) {
       return;
     }
     if (email) {
-      toast.show(t('unsubscribe.resubscribed', { pageName: link.pageName }));
+      toast.show(t('unsubscribe.resubscribed', { pageName: link.pageName, kind: link.kind }));
       return;
     }
-    toast.show(t('unsubscribe.done', { pageName: link.pageName }), {
+    toast.show(t('unsubscribe.done', { pageName: link.pageName, kind: link.kind }), {
       undo: () =>
         void choose(true).then((code) => {
           if (code !== null) toast.show(general(code));
@@ -146,8 +147,16 @@ function Choice({ csrfToken }: { csrfToken: string | undefined }) {
       </Display>
       <p className={styles.lede}>
         {link.email
-          ? t('unsubscribe.ledeOn', { pageName: link.pageName, pageHost: link.pageHost })
-          : t('unsubscribe.ledeOff', { pageName: link.pageName, pageHost: link.pageHost })}
+          ? t('unsubscribe.ledeOn', {
+              pageName: link.pageName,
+              pageHost: link.pageHost,
+              kind: link.kind,
+            })
+          : t('unsubscribe.ledeOff', {
+              pageName: link.pageName,
+              pageHost: link.pageHost,
+              kind: link.kind,
+            })}
       </p>
       {problem !== null && (
         <p className={styles.errorBlock} role="alert">
@@ -165,7 +174,12 @@ function Choice({ csrfToken }: { csrfToken: string | undefined }) {
         </Button>
       </div>
       <p className={styles.note}>
-        <a href={NOTIFICATIONS_PATH}>{t('unsubscribe.manageAll')}</a>
+        {/* The team's e-mails about the inbox are chosen in the studio. */}
+        {link.kind === 'inbox_paid' || link.kind === 'inbox_free' ? (
+          <a href={studioPath('community')}>{t('unsubscribe.manageStudio')}</a>
+        ) : (
+          <a href={NOTIFICATIONS_PATH}>{t('unsubscribe.manageAll')}</a>
+        )}
       </p>
     </>
   );

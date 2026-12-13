@@ -16,7 +16,7 @@ import { photoFolder, prototype, serveFontsLocally } from './prototypes';
  */
 
 const out = photoFolder('23-einnahmen');
-const HIDE_TOASTS_AERA = '[class*="Toast-module__toast"]{visibility:hidden !important}';
+const HIDE_TOASTS_AERA = '[class*="Toast-module__"]{visibility:hidden !important}';
 const HIDE_TOASTS_TEMPLATE = '#toast{visibility:hidden !important}';
 
 const widthOf = (info: { project: { use: { viewport?: { width: number } | null } } }) =>

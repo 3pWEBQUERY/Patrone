@@ -131,8 +131,8 @@ export function postCard(page: Page, title: string): Locator {
  */
 export async function joinOnPage(
   page: Page,
-  scene: MembershipScene,
-  tier: SceneTier,
+  scene: Pick<MembershipScene, 'creator'>,
+  tier: Pick<SceneTier, 'name'>,
   way: 'card' | 'secureCard',
 ): Promise<string> {
   await page.goto(`${pageOrigin(scene.creator.address)}/`);

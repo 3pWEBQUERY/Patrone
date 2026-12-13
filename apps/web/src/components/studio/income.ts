@@ -1,4 +1,11 @@
-import { currency as toCurrency, minorUnits, money, type Money } from '@aera/domain';
+import {
+  currency as toCurrency,
+  minorUnits,
+  money,
+  REVENUE_KINDS,
+  type Money,
+  type RevenueKind,
+} from '@aera/domain';
 
 /**
  * The money of the studio as the web shows it (apps/api/src/income.ts):
@@ -6,11 +13,15 @@ import { currency as toCurrency, minorUnits, money, type Money } from '@aera/dom
  * figure is the server's; here it is only arranged.
  */
 
-export type RevenueKind = 'membership' | 'post' | 'product' | 'tip';
+export type { RevenueKind };
 export type IncomeBookingKind = 'payment' | 'refund' | 'dispute' | 'reversal';
 
-/** The kinds in the order of the template's chips: «Mitgliedschaft», «Einzelkauf», «Produkt», «Trinkgeld». */
-export const REVENUE_KIND_ORDER: readonly RevenueKind[] = ['membership', 'post', 'product', 'tip'];
+/**
+ * The kinds in the order of the template's chips: «Mitgliedschaft»,
+ * «Einzelkauf», «Produkt», «Trinkgeld», then the inbox's paid message and
+ * attachment (section 24), as the domain lists them.
+ */
+export const REVENUE_KIND_ORDER: readonly RevenueKind[] = REVENUE_KINDS;
 
 /** How many bookings «Einnahmen» lists (template: «Die neuesten 40 von N»). */
 export const INCOME_ROWS = 40;
