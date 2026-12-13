@@ -593,7 +593,14 @@ function answer(call: Call): Reply {
     const found = accounts.get(String(call.headers['stripe-account'] ?? ''));
     return found === undefined ? missing('account') : { status: 200, body: balanceSettings(found) };
   }
-  // The stand-in moves no money on from its charges, so there are no transfers or payouts.
+  // The stand-in moves no money on from its charges, so there are no transfers or payouts,
+  // and a connected account holds nothing.
+  if (call.method === 'GET' && call.path === '/v1/balance') {
+    const found = accounts.get(String(call.headers['stripe-account'] ?? ''));
+    return found === undefined
+      ? missing('account')
+      : { status: 200, body: { object: 'balance', livemode: false, available: [], pending: [] } };
+  }
   if (call.method === 'GET' && call.path === '/v1/transfers') {
     return { status: 200, body: emptyList('/v1/transfers') };
   }

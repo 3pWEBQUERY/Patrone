@@ -1285,7 +1285,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Kriterium 8: Käufe, Mitgliedschaft, Teilerstattung. Das Studio zeigt je Zahlung Brutto, Gebühren und Netto wie das Kontobuch, und jede Zahlung ergibt null.
       - Kriterium 14: Mitglieder, Inhalte und Zahlungen werden exportiert und gegen die Datenbank geprüft.
     - Fotos bei 390 und 1440 px, axe, Bericht.
-- **Stand:** in Arbeit.
+- **Stand:** fertig (13.12.2026), gegen den Stripe-Ersatz; die Prüfung im Stripe-Testmodus fehlt (F-26). Bericht: `docs/berichte/23-einnahmen.md`. Kriterien 8 und 14 belegt durch `apps/web/e2e/einnahmen.spec.ts`.
   - **Teil 1 gebaut (13.12.2026):**
     - `domain`: Zahlen einer Buchung für alle Buchungsarten, Umrechnung mit den EZB-Kursen, wiederkehrender Monatsumsatz, Kündigungsrate, Tages- und Monatsgrenzen in Zürcher Zeit (`startOfDayIn`).
     - Migration `20261213013201_einnahmen` mit `analytics_daily`, `analytics_progress` (bis zu welchem Tag verdichtet ist), `monthly_statements` und zwei Indizes für Abfragen nach Zeitraum.
@@ -1399,6 +1399,20 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - E2E Chromium 390: `studio` und `veroeffentlichen` bestanden. In `mein-bereich` **2 fehlgeschlagen** (Bilder und Datei hochladen), weil lokal kein S3-Speicher läuft.
     - Typen und ESLint (Web und API) fehlerfrei.
     - Die Ansichten mit echten Zahlungen (Fotos 390 und 1440 px, axe) prüft Teil 5.
+  - **Teil 5 gebaut (13.12.2026):**
+    - Browser-Test `apps/web/e2e/einnahmen.spec.ts` (390 und 1440 px) gegen den Stripe-Ersatz: zwei Käufe, eine Mitgliedschaft, eine Teilerstattung aus dem Stripe-Dashboard.
+      - Kriterium 8: Jede Buchung im Kontobuch ergibt null. Jede Zelle der Tabelle «Zahlungen» und der Dialog stimmen mit der Buchung überein. Start, Netto im Monat, Saldo und Auswertungen stimmen mit dem Kontobuch.
+      - Kriterium 14: `payments.csv` hat jede Buchung genau einmal, in der Reihenfolge und mit den Beträgen des Kontobuchs, die Summen stimmen. Mitglieder-CSV und Inhalte-JSON stimmen mit der Datenbank.
+      - axe auf Start, Einnahmen, Dialog und Auswertungen.
+    - Fotos `docs/berichte/bilder/23-einnahmen/` (Vorlage mit Beispieldaten neben Aera).
+    - Korrekturen:
+      - Fokus kehrt nach «Schliessen» zur Zeile zurück.
+      - `.onlyS` und `.hideS` mit `!important` wie in der Vorlage.
+      - Datum ohne Umbruch.
+      - Der Stripe-Ersatz kennt `GET /v1/balance`.
+  - **Tests Teil 5 (lokal):**
+    - `einnahmen.spec.ts` zuerst **fehlgeschlagen** (Fokus, zwei Schaltflächen «Schliessen»), dann bestanden. Nach den Korrekturen `einnahmen`, `studio` und `auszahlung` bei 390 und 1440 px: 16 von 16 bestanden.
+    - Fotos 2 von 2 bestanden. Web 316 von 316 bestanden; Typen und ESLint fehlerfrei.
 
 ### 24. Postfach und bezahlte Nachrichten
 - **PRD:** D-1 bis D-4; Abschnitt 2 (unter 18); Abschnitt 9 (Transfer nach Lieferung).

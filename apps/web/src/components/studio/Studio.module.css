@@ -429,8 +429,13 @@
   color: var(--muted);
 }
 
+/* Template: .only-s and .hide-s win over the table's own rules. */
 .onlyS {
-  display: none;
+  display: none !important;
+}
+/* Template: a date in a table stays on one line. */
+.day {
+  white-space: nowrap;
 }
 
 @media (max-width: 900px) {
@@ -485,10 +490,10 @@
     margin-top: 8px;
   }
   .hideS {
-    display: none;
+    display: none !important;
   }
   .onlyS {
-    display: block;
+    display: block !important;
   }
   .setting:has(.palette) {
     grid-template-columns: minmax(0, 1fr);

@@ -343,7 +343,7 @@ export function PaymentsCard({
               return (
                 <tr key={rowId(row)} data-row={rowId(row)}>
                   <td>
-                    {shortDay(rowDate(row))}
+                    <span className={styles.day}>{shortDay(rowDate(row))}</span>
                     {paidLater && (
                       <small>{t('paidOn', { date: shortDay(booking.occurredAt) })}</small>
                     )}
@@ -406,6 +406,7 @@ function PaymentDialog({ row, onClose }: { row: IncomeRow; onClose: () => void }
   const money = useMoney();
   const fan = useFan();
   const words = useRowWords();
+  const [open, setOpen] = useState(true);
   const longDay = (iso: string) =>
     format.dateTime(new Date(iso), { dateStyle: 'long', timeZone: PLATFORM_TIME_ZONE });
   const badge = rowBadge(row);
@@ -464,12 +465,13 @@ function PaymentDialog({ row, onClose }: { row: IncomeRow; onClose: () => void }
 
   return (
     <Dialog
-      open
+      open={open}
       onClose={onClose}
       title={titleOf(words(row))}
       lede={lede}
       closeLabel={common('close')}
-      actions={<Button onClick={onClose}>{common('close')}</Button>}
+      // Closing the dialog first gives the focus back to the row (template: modal).
+      actions={<Button onClick={() => setOpen(false)}>{common('close')}</Button>}
     >
       <table className={`${styles.grid} ${styles.figures}`} data-payment-figures>
         <tbody>
