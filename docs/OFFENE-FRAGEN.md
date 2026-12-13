@@ -84,6 +84,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-72 | Aufrufe je Beitrag und Kaufquote (V-8) | Aufrufe und Kaufquote in 23 | vor 29 | offen |
 | F-73 | Postfach: wer schreibt, was eine Antwort ist, bezahlte Anhänge, Vorlagen | nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
 | F-74 | Stream-Alerts: Browser-Quelle, Name im Alert, eigenes Design und Ton | nichts (Vorschlag wird gebaut, einstellbar); Namen hängen an F-46 | vor 29 | offen |
+| F-75 | Admin: Sichtung vor der ersten Auszahlung, Auszahlung anhalten, Zahlungsübersicht, Kennzahlen | nichts (Vorschlag wird gebaut) | vor 29 | offen |
 
 ---
 
@@ -1345,4 +1346,61 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   8. **Gesperrte Seite** (Moderation, A-4): keine Alerts, auch keine Testalerts.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut; Nachholzeit, Grenzen für Bild und Ton sind einstellbar.
 - **Blockiert:** nichts (Vorschlag wird gebaut). Namen im Alert hängen an F-46. Gebraucht vor Abschnitt 29.
+- **Antwort:** offen
+
+### F-75 Admin: Sichtung vor der ersten Auszahlung, Auszahlung anhalten, Zahlungsübersicht, Kennzahlen
+- **Frage:** Wann und wie wird eine Seite vor der ersten Auszahlung gesichtet, was hält eine Auszahlung an, was zählt als Betrugsverdacht, und wie sind die Plattform-Kennzahlen gerechnet?
+- **Hintergrund:**
+  - Die PRD verlangt in Stufe 1:
+    - A-1: «Sichtung der Seite vor der ersten Auszahlung».
+    - A-4: «Auszahlung anhalten, mit Begründung an den Betroffenen».
+    - A-6: «Zahlungsübersicht: Rückbuchungen, Erstattungen, Betrugsverdacht».
+    - A-8: «Plattform-Kennzahlen: Zahlungsvolumen, Plattformerlös, aktive Creator».
+
+    Weiter sagt sie nichts dazu, und eine Vorlage für den Admin-Bereich gibt es nicht (F-06).
+  - F-29 hat die Sichtung nur für den Entdeckungs-Feed gestrichen («ohne Sichtung»). Die Sichtung vor der ersten Auszahlung (A-1) bleibt.
+  - So läuft das Geld heute:
+    - Aera überweist den Anteil des Creators auf sein Stripe-Konto. Für neue Creator geschieht das 7 Tage nach der Zahlung, sonst sofort (F-51).
+    - Danach zahlt Stripe nach dem Rhythmus des Creators auf die Bank aus.
+    - Was schon überwiesen ist, liegt beim Creator; Aera holt es nur bei Erstattungen und Rückbuchungen zurück.
+  - Heute hält nichts eine Überweisung an. Auch eine gesperrte Seite oder ein gesperrtes Konto (A-4, Abschnitt 14) bekommt weiter Überweisungen.
+  - Stripe Radar prüft jede Kartenzahlung ohne eigene Einrichtung. Meldet eine Kartenfirma Betrug, bevor der Fan die Zahlung zurückbucht, schickt Stripe eine Frühwarnung (`radar.early_fraud_warning.created`). Aera verarbeitet diese Meldung heute nicht. Rückbuchungen speichert Aera mit dem Grund von Stripe, etwa «fraudulent».
+  - Nach F-49 gibt es zwei Rollen: Die Moderation sieht nur die Warteschlange, Admins sehen alles.
+- **Vorschlag:**
+  1. **Sichtung vor der ersten Auszahlung (A-1):**
+     - Sobald die erste Zahlung einer Seite gebucht ist, steht die Seite in der Warteschlange unter «Vor der ersten Auszahlung».
+     - Die Frist ist der Tag, an dem die erste Überweisung fällig wird; bei neuen Creatorn sind das 7 Tage. Wer innert der Frist sichtet, verzögert also nichts.
+     - Bis zur Freigabe bleibt jede Überweisung der Seite bei Aera, auch nach der Frist. Erstattungen und Rückbuchungen laufen normal.
+     - Die Moderation und Admins sehen die Seite, ihre Beiträge und Produkte, den Stand des Auszahlungskontos und die bisherigen Zahlungen.
+     - Sie entscheiden «Freigeben» oder «Auszahlung anhalten» (mit Begründung, wie in Punkt 2). Sperren geht wie bisher.
+     - Eine Seite wird einmal gesichtet. Seiten, die vor diesem Abschnitt schon eine Überweisung bekommen haben, gelten als gesichtet.
+     - Das Studio sagt bei den Einnahmen: «Vor der ersten Auszahlung schauen wir uns deine Seite kurz an.» Eine E-Mail gibt es dafür nicht.
+  2. **Auszahlung anhalten (A-4):**
+     - Nur Admins halten an und geben frei, immer mit Begründung (1 bis 2000 Zeichen, wie beim Sperren).
+     - Die Begründung geht per E-Mail an die Person, der die Seite gehört. Lautet das Auszahlungskonto auf die erziehungsberechtigte Person (unter 18), geht die E-Mail auch an sie.
+     - Solange angehalten ist, geht keine Überweisung hinaus. Fällige Überweisungen warten; Erstattungen und Rückbuchungen ziehen den Anteil weiter vom zurückgehaltenen Geld ab.
+     - «Auszahlung freigeben» braucht ebenfalls eine Begründung und schickt eine E-Mail. Die wartenden Überweisungen gehen danach beim nächsten Lauf hinaus.
+     - Was schon auf dem Stripe-Konto des Creators liegt, zahlt Stripe weiter nach Rhythmus aus. Anhalten wirkt auf die Überweisungen von Aera, nicht auf Stripe.
+     - Das Studio zeigt bei den Einnahmen «Deine Auszahlungen sind angehalten» mit der Begründung und der Adresse des Supports.
+  3. **Sperren hält Überweisungen an:**
+     - Ist die Seite oder das Konto der Person, der sie gehört, gesperrt, gehen keine Überweisungen hinaus.
+     - Nach dem Entsperren laufen sie weiter, ausser eine Auszahlung ist nach Punkt 2 angehalten.
+     - Eine eigene E-Mail gibt es dafür nicht; die E-Mail zur Sperre gibt es schon.
+  4. **Zahlungsübersicht (A-6), nur für Admins**, unter «Zahlungen» neben «Zahlung finden». Jede Liste führt zur bestehenden Ansicht der Zahlung, wo auch erstattet wird.
+     - **Rückbuchungen:** alle, offene zuerst und nach Frist für Nachweise sortiert. Je Zeile: Seite, Betrag, Grund, Stand und Frist.
+     - **Erstattungen:** die letzten zuerst. Je Zeile: Seite, Betrag, wer erstattet hat (Creator, Admin, automatisch) und Stand.
+     - **Betrugsverdacht:**
+       - Frühwarnungen von Stripe Radar, mit dem Hinweis, ob eine Erstattung die Rückbuchung noch abwenden kann. Aera erstattet nicht von selbst.
+       - Rückbuchungen mit dem Grund «fraudulent».
+     - **Angehalten:** Seiten mit angehaltener Auszahlung oder offener Sichtung, mit dem zurückgehaltenen Betrag je Währung.
+  5. **Plattform-Kennzahlen (A-8), nur für Admins:**
+     - **Zeitraum:** letzte 7 Tage, 30 Tage (Startwert) oder 12 Monate, je mit dem Zeitraum davor zum Vergleich. Eine Buchung zählt am Tag, an dem Aera sie gebucht hat, in Zürcher Zeit (wie F-70).
+     - **Zahlungsvolumen:** was Fans bezahlt haben, brutto mit Steuer. Erstattet und zurückgebucht stehen als eigene Zahlen daneben.
+     - **Plattformerlös:** die Plattformgebühren der Buchungen im Zeitraum, abzüglich der Gebühren, die bei Erstattungen und Rückbuchungen zurückgingen.
+     - **Aktive Creator:** Seiten mit mindestens einer gebuchten Zahlung im Zeitraum. Daneben die Zahl der veröffentlichten, nicht gesperrten Seiten.
+     - **Währungen:** jede Währung genau und für sich. Darunter steht eine Summe in CHF, umgerechnet zum EZB-Kurs vom Tag der Buchung, mit Fussnote (wie F-70).
+     - **Quelle:** Alle Beträge kommen direkt aus dem Kontobuch, nicht aus den Tageswerten der Creator.
+  6. **Protokoll:** Jede Freigabe, jedes Anhalten und Freigeben mit Begründung, und jeder Blick auf die Übersicht und die Kennzahlen.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut.
+- **Blockiert:** nichts (Vorschlag wird gebaut). F-53 Punkt 3 (Überweisungen anhalten, wenn die Zustimmung von einer anderen Person kommt) bleibt offen; das Anhalten aus Punkt 2 liesse sich dafür nutzen. Gebraucht vor Abschnitt 29.
 - **Antwort:** offen

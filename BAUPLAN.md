@@ -45,7 +45,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 24 | Postfach und bezahlte Nachrichten | **7** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 25 | Stream-Alerts | – | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Namen im Alert warten auf F-46 |
 | 26 | Patreon-Import und «Creator wirbt Creator» | **11** | blockiert (F-25) |
-| 27 | Admin: Zahlungen, Auszahlungssperren, Kennzahlen | – | offen |
+| 27 | Admin: Zahlungen, Auszahlungssperren, Kennzahlen | – | in Arbeit (Plan 13.12.2026) |
 | 28 | Abnahme Stufe 1: Zeitmessung, Mandanten- und Barrierefreiheitsprüfung, Qualität | **1, 15, 16** | offen |
 | | **HALT C** | | |
 | 29 | Bereitstellung auf Railway (nur nach Zustimmung) | – | offen (Vorschau steht) |
@@ -1861,7 +1861,69 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Die Sperre verhindert den Transfer.
   - Kennzahlen gegen das Kontobuch geprüft.
   - Audit-Eintrag.
-- **Stand:** offen
+- **Plan (13.12.2026):**
+  - **Fragen:** F-75 neu (Sichtung vor der ersten Auszahlung, Anhalten, Sperren hält Überweisungen an, Zahlungsübersicht, Kennzahlen): Der Vorschlag wird gebaut. F-53 Punkt 3 bleibt offen.
+  - **Was es schon gibt:**
+    - Moderation mit Sperren und E-Mail (Abschnitt 14).
+    - Support-Ansicht mit dem Stand des Auszahlungskontos (A-1, Abschnitt 18).
+    - «Zahlungen» mit Zahlung finden, ansehen und erstatten (Abschnitt 22).
+    - Unveränderliches Protokoll `audit_log`.
+  - **Was fehlt:**
+    - Nichts hält eine Überweisung an. Auch gesperrte Seiten und Konten bekommen heute Überweisungen.
+    - Es gibt keine Übersicht über alle Seiten, keine Frühwarnungen von Stripe Radar und keine plattformweiten Kennzahlen.
+  - **Grundsätze:**
+    - Ob eine Überweisung hinausgehen darf, entscheidet eine Regel in `domain` (Sichtung, Anhalten, Sperre der Seite oder des Kontos).
+      - `db.payments.dueTransfers` filtert danach.
+      - `sendTransfer` prüft unmittelbar vor dem Aufruf bei Stripe noch einmal.
+      - Eine Überweisung, die im Augenblick des Anhaltens schon bei Stripe angefragt ist, geht noch hinaus; das steht im Bericht.
+    - Anhalten und Sichten ändern nie eine Buchung. Das Geld bleibt als Anteil des Creators bei Aera, und Erstattungen und Rückbuchungen ziehen es wie bisher ab.
+    - Übersicht und Kennzahlen lesen über alle Seiten nur über `db.withPlatformAccess`, mit Protokoll. Die Kennzahlen kommen direkt aus `ledger_entries`.
+    - Sichten dürfen die Moderation und Admins. Anhalten, Freigeben, Übersicht und Kennzahlen sind nur für Admins.
+  - **Teil 1, Fundament:**
+    - `domain`:
+      - Gründe, warum eine Überweisung wartet: `review`, `hold`, `locked`.
+      - Prüfung der Begründung.
+      - Zeiträume der Kennzahlen (7, 30 oder 365 Tage in Zürcher Zeit, mit dem Zeitraum davor).
+      - Rechnung der Kennzahlen aus Buchungszeilen (Volumen, Erstattet, Zurückgebucht, Plattformerlös netto), mit Eigenschaftstest gegen eine einfache Summe.
+    - Migration:
+      - `payout_reviews`: je Seite höchstens eine Freigabe, unveränderlich.
+      - `payout_holds`: Anhalten mit Begründung. Freigeben setzt die Felder genau einmal; höchstens ein offenes Anhalten je Seite.
+      - `fraud_warnings`: Frühwarnungen von Stripe, je Warnung eine Zeile; nur «noch abwendbar» darf sich ändern.
+      - Seiten mit einer schon gesendeten Überweisung gelten als gesichtet.
+      - Werte für Protokoll und E-Mail.
+    - db-Modul `payoutControl`:
+      - Warteschlange «Vor der ersten Auszahlung» mit Frist (früheste fällige Überweisung).
+      - Freigeben; Anhalten und Freigeben einer Auszahlung, in derselben Transaktion wie der Protokolleintrag.
+      - Grund, warum die Überweisungen einer Seite warten.
+      - Zurückgehaltene Beträge je Währung.
+    - `dueTransfers` mit dem neuen Filter.
+    - Listen über alle Seiten: Rückbuchungen, Erstattungen, Betrugsverdacht, Angehalten.
+    - Kennzahlen aus dem Kontobuch.
+  - **Teil 2, Worker und API:**
+    - Worker:
+      - `sendTransfer` prüft vor dem Aufruf bei Stripe; eine wartende Überweisung bleibt `scheduled`.
+      - Ereignisse `radar.early_fraud_warning.created` und `.updated` werden der Zahlung zugeordnet und gespeichert.
+      - E-Mail beim Anhalten und Freigeben an die Person, der die Seite gehört, und an die erziehungsberechtigte Person, wenn das Konto auf sie lautet.
+    - Stripe-Ersatz für Tests: Frühwarnung auslösen.
+    - API:
+      - Admin: Warteschlange «Vor der ersten Auszahlung» und Freigeben (Moderation und Admin); Anhalten und Freigeben; Übersicht (Rückbuchungen, Erstattungen, Betrugsverdacht, Angehalten); Kennzahlen.
+      - Studio: der Stand der Auszahlungen sagt, ob und warum Überweisungen warten.
+      - Mandantenmatrix.
+  - **Teil 3, Web:**
+    - Warteschlange mit dem Teil «Vor der ersten Auszahlung» und einer Prüfansicht der Seite.
+    - «Zahlungen» mit Reitern im Pfad: «Zahlung finden», «Rückbuchungen», «Erstattungen», «Betrugsverdacht», «Angehalten».
+    - Neuer Bereich «Kennzahlen».
+    - Support-Ansicht: Stand von Sichtung und Anhalten, mit «Auszahlung anhalten» und «Auszahlung freigeben».
+    - Studio › Einnahmen: Hinweis zur Sichtung oder zum Anhalten.
+  - **Teil 4, Prüfung:**
+    - Datenbank-, Worker- und API-Tests:
+      - Die Sperre verhindert den Transfer: Sichtung offen, angehalten, Seite gesperrt, Konto gesperrt.
+      - Nach Freigabe gehen die wartenden Überweisungen hinaus.
+      - Kennzahlen gegen das Kontobuch geprüft.
+      - Protokoll; Matrix.
+    - E2E gegen den Stripe-Ersatz: Sichtung bis Überweisung, Anhalten mit E-Mail, Übersicht mit Rückbuchung, Erstattung und Frühwarnung, Kennzahlen.
+    - Fotos 390 und 1440 px, axe, Bericht.
+- **Stand:** in Arbeit (Plan).
 
 ### 28. Abnahme Stufe 1
 - **Umfang:**
