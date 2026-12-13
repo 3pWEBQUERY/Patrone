@@ -24,6 +24,7 @@ export type { MemoryMemberships, PaymentOptions } from './testing-memberships.js
 export {
   MEMORY_DISPUTE_FEE,
   type DisputeOpening,
+  type FraudWarningOpening,
   type MemoryPayment,
   type MemoryReversals,
 } from './testing-reversals.js';

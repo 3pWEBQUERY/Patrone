@@ -515,6 +515,21 @@ export interface ProviderDispute {
   readonly createdAt: Date;
 }
 
+/**
+ * An early fraud warning of Stripe Radar: the fan's card issuer reports a
+ * payment as fraud, usually before a dispute (section 27; F-75, point 4).
+ */
+export interface ProviderFraudWarning {
+  readonly id: string;
+  /** The provider's payment it is about; null if it names none. */
+  readonly paymentId: string | null;
+  /** The issuer's kind of fraud, e.g. `made_with_stolen_card`. */
+  readonly fraudType: string;
+  /** A refund can still prevent a dispute: none was opened, and the payment is not fully refunded. */
+  readonly actionable: boolean;
+  readonly createdAt: Date;
+}
+
 export interface NewTransferReversal {
   /** The provider's transfer to take money back from. */
   readonly transferId: string;
@@ -665,6 +680,8 @@ export interface PaymentProvider {
   retrieveDispute(disputeId: string): Promise<ProviderDispute>;
   /** The disputes opened since a time, newest first; for the reconciliation. */
   listDisputes(since: Date): AsyncIterable<ProviderDispute>;
+  /** An early fraud warning of Radar, with the payment it is about (section 27). */
+  retrieveFraudWarning(warningId: string): Promise<ProviderFraudWarning>;
   /** Takes part of a transfer back from the creator's account. */
   createTransferReversal(input: NewTransferReversal): Promise<ProviderTransferReversal>;
   /** The reversals of a transfer, newest first. */

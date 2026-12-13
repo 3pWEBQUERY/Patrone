@@ -25,6 +25,7 @@ import {
   overviewHeld,
   overviewRefunds,
   platformLedgerFigures,
+  FraudWarningMismatch,
   recordFraudWarning,
 } from '../src/payout-control.js';
 import {
@@ -694,7 +695,7 @@ describe('early fraud warnings (F-75, point 4)', () => {
     const other = await buy(s);
     await expect(
       recordFraudWarning(s.tenant, { ...report, paymentId: other.paymentId }),
-    ).rejects.toThrow('another payment');
+    ).rejects.toBeInstanceOf(FraudWarningMismatch);
     // A kind Stripe might add is kept as a word.
     const odd = await recordFraudWarning(s.tenant, {
       ...report,

@@ -5,6 +5,7 @@ import {
   type PaymentProvider,
   type ProviderDispute,
   type ProviderDisputeOutcome,
+  type ProviderFraudWarning,
   type ProviderRefund,
   type ProviderTransfer,
   type ProviderTransferReversal,
@@ -24,6 +25,7 @@ type ReversalMethod =
   | 'listRefunds'
   | 'retrieveDispute'
   | 'listDisputes'
+  | 'retrieveFraudWarning'
   | 'createTransferReversal'
   | 'listTransferReversals';
 
@@ -63,9 +65,24 @@ export interface DisputeOpening {
   readonly at?: Date;
 }
 
+export interface FraudWarningOpening {
+  readonly paymentId: string;
+  /** `made_with_stolen_card` unless given. */
+  readonly fraudType?: string;
+  readonly at?: Date;
+}
+
 export interface MemoryReversals {
   readonly refunds: Map<string, ProviderRefund>;
   readonly disputes: Map<string, ProviderDispute>;
+  /** As Radar made them; read through `retrieveFraudWarning`, which says whether they are still actionable. */
+  readonly fraudWarnings: Map<string, ProviderFraudWarning>;
+  /**
+   * The fan's card issuer reports a payment as fraud (Radar's early fraud
+   * warning). Like Stripe, the warning stops being actionable once the
+   * payment is disputed or fully refunded.
+   */
+  warnFraud(input: FraudWarningOpening): ProviderFraudWarning;
   readonly transferReversals: Map<string, ProviderTransferReversal>;
   /**
    * The bank answers a refund: it succeeds, fails (also after it
@@ -114,6 +131,7 @@ const newestFirst = <T extends { readonly createdAt: Date }>(items: readonly T[]
 export function memoryReversals(context: ReversalContext): MemoryReversals & Methods {
   const refunds = new Map<string, ProviderRefund>();
   const disputes = new Map<string, ProviderDispute>();
+  const fraudWarnings = new Map<string, ProviderFraudWarning>();
   const transferReversals = new Map<string, ProviderTransferReversal>();
 
   function ref(): string {
@@ -193,6 +211,16 @@ export function memoryReversals(context: ReversalContext): MemoryReversals & Met
     return created;
   }
 
+  /** Stripe's rule: actionable while the payment has no dispute and is not fully refunded. */
+  function warningAsNow(warning: ProviderFraudWarning): ProviderFraudWarning {
+    const paymentId = warning.paymentId;
+    if (paymentId === null) return warning;
+    const disputed = [...disputes.values()].some((dispute) => dispute.paymentId === paymentId);
+    const paid = context.paymentOf({ paymentId });
+    const fullyRefunded = paid !== null && refunded(paymentId) >= paid.amount;
+    return { ...warning, actionable: !disputed && !fullyRefunded };
+  }
+
   function withdrawn(dispute: ProviderDispute, fee: bigint, at: Date): ProviderDispute {
     return {
       ...dispute,
@@ -207,7 +235,21 @@ export function memoryReversals(context: ReversalContext): MemoryReversals & Met
   return {
     refunds,
     disputes,
+    fraudWarnings,
     transferReversals,
+
+    warnFraud(input) {
+      const paid = payment(input.paymentId);
+      const warning: ProviderFraudWarning = {
+        id: `issfr_mem${ref()}`,
+        paymentId: paid.paymentId,
+        fraudType: input.fraudType ?? 'made_with_stolen_card',
+        actionable: true,
+        createdAt: input.at ?? new Date(),
+      };
+      fraudWarnings.set(warning.id, warning);
+      return warningAsNow(warning);
+    },
 
     settleRefund(refundId, status, failureReason) {
       const refund = refundOf(refundId);
@@ -341,6 +383,17 @@ export function memoryReversals(context: ReversalContext): MemoryReversals & Met
     listDisputes(since) {
       context.enter('listDisputes', since);
       return each(newestFirst([...disputes.values()].filter((d) => d.createdAt >= since)));
+    },
+
+    async retrieveFraudWarning(warningId) {
+      context.enter('retrieveFraudWarning', warningId);
+      const found = fraudWarnings.get(warningId);
+      if (found === undefined) {
+        throw new ProviderError('rejected', 'No such early fraud warning', {
+          code: 'resource_missing',
+        });
+      }
+      return warningAsNow(found);
     },
 
     async createTransferReversal(input: NewTransferReversal) {

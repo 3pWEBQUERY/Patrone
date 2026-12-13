@@ -402,6 +402,14 @@ const WARNING = {
 
 const WARNING_INDEX = 'fraud_warnings_provider_warning_id_key';
 
+/** The provider's warning names another payment than the one it was recorded for: a person looks. */
+export class FraudWarningMismatch extends Error {
+  constructor() {
+    super('The early fraud warning was recorded for another payment');
+    this.name = 'FraudWarningMismatch';
+  }
+}
+
 /** Stripe's kind of fraud, kept as a lower-case word (check constraint). */
 function fraudTypeOf(value: string): string {
   const word = value
@@ -414,7 +422,7 @@ function fraudTypeOf(value: string): string {
 /**
  * Records an early fraud warning of the provider once, or says anew whether
  * a refund can still prevent a dispute. A warning about another payment
- * than the one first recorded is refused.
+ * than the one first recorded is refused (`FraudWarningMismatch`).
  */
 export async function recordFraudWarning(
   tenant: TenantDb,
@@ -426,9 +434,7 @@ export async function recordFraudWarning(
       select: WARNING,
     });
     if (known === null) return null;
-    if (known.paymentId !== input.paymentId) {
-      throw new Error('The early fraud warning was recorded for another payment');
-    }
+    if (known.paymentId !== input.paymentId) throw new FraudWarningMismatch();
     if (known.actionable === input.actionable) return known;
     return tenant.fraudWarning.update({
       where: { id: known.id },

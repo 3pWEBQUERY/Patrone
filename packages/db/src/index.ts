@@ -515,6 +515,7 @@ export {
   overviewHeld,
   overviewRefunds,
   platformLedgerFigures,
+  FraudWarningMismatch,
   recordFraudWarning,
   type FraudWarningReport,
   type FraudWarningRow,

@@ -58,6 +58,7 @@ import {
 } from './checkout.js';
 import { CLOSURES_EVERY_MS, runClosure, sweepClosures } from './closures.js';
 import type { QueuedJob } from './data-export.js';
+import { fraudWarningEvent, isFraudWarningEvent } from './fraud-warnings.js';
 import type { RecoverySettings } from './membership-mail.js';
 import { KEY_LIFETIME_MS, reasonOf } from './provider-calls.js';
 import {
@@ -90,8 +91,9 @@ import {
  *   ./memberships.ts). The provider's word is read fresh, never taken from
  *   the event.
  * - transfers: every few minutes the due creator shares are queued, one job
- *   per transfer, and sent to the creator's current account. A transfer is
- *   booked in the ledger when the provider made it.
+ *   per transfer, and sent to the creator's current account, unless the
+ *   platform holds the page's transfers (section 27: review, hold, lock).
+ *   A transfer is booked in the ledger when the provider made it.
  * - reconcile: daily, Aera's records are compared with the provider's
  *   (accounts, payouts, transfers with their reversals, refunds, disputes);
  *   what can be mended is mended, the rest is kept as findings.
@@ -102,6 +104,8 @@ import {
  * - refunds and disputes (./reversals.ts): the events book them; refund
  *   sends one refund to the provider, transfer_reversal takes a creator's
  *   share back, and every few minutes reversals queues what is left.
+ * - early fraud warnings of Radar (./fraud-warnings.ts): recorded for the
+ *   admin's overview (section 27).
  */
 
 /** How often the due transfers are queued. */
@@ -277,6 +281,11 @@ export type TransferOutcome =
   | 'settled'
   /** The creator's account cannot receive transfers now; it waits. */
   | 'waiting'
+  /**
+   * The platform holds the page's transfers (section 27: no review yet, an
+   * admin's hold, or a lock); it waits, its amount untouched.
+   */
+  | 'held'
   /** The provider refused or did not answer; the next run tries again. */
   | 'retry'
   /** The provider refused for good; a person looks. */
@@ -285,7 +294,8 @@ export type TransferOutcome =
   | 'duplicate';
 
 /**
- * Sends one transfer to the creator's current account. Before the first
+ * Sends one transfer to the creator's current account, unless the platform
+ * holds the page's transfers (section 27). Before the first
  * attempt, the amount to send is fixed: the creator's open debts take what
  * they can (F-67), and if they take all, nothing is sent. The idempotency key
  * carries the attempt number: a refused attempt is answered the same for
@@ -305,6 +315,14 @@ export async function sendTransfer(
     return 'waiting';
   }
   const log = { creatorId: input.creatorId, transferId: transfer.id };
+  // `dueTransfers` leaves these out already; asked again right before the
+  // provider, for a hold or a lock may have come since the job was queued.
+  // Before the amount is fixed, so that a held transfer books nothing.
+  const control = await deps.db.payoutControl.stateOf(input.creatorId);
+  if (control === null || control.waits.length > 0) {
+    deps.logger.info({ ...log, waits: control?.waits ?? [] }, 'transfer held by the platform');
+    return 'held';
+  }
   const fixed = await fixTransferAmount(tenant, transfer.id);
   if (fixed.status === 'settled') {
     deps.logger.info(log, 'transfer settled by open debts; nothing sent');
@@ -479,6 +497,7 @@ function handle(deps: PaymentsDeps, event: ProviderEventRow): Promise<Handled> {
   if (event.type.startsWith(CHECKOUT_EVENT_PREFIX)) return anyCheckoutEvent(deps, event);
   if (isMembershipEvent(event.type)) return membershipEvent(deps, event);
   if (isReversalEvent(event.type)) return reversalEvent(deps, event);
+  if (isFraudWarningEvent(event.type)) return fraudWarningEvent(deps, event);
   return Promise.resolve(ignored(`Aera does not use ${event.type}`));
 }
 

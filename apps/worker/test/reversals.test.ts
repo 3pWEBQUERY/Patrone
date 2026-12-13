@@ -22,6 +22,7 @@ import {
   openPayoutAccount,
   owedMessageRefundKey,
   paidMessageOf,
+  recordFraudWarning,
   recoveriesOf,
   requestRefund,
   saveInboxSettings,
@@ -60,6 +61,7 @@ import {
   type Finding,
   type PaymentsDeps,
 } from '../src/payments.js';
+import { isFraudWarningEvent } from '../src/fraud-warnings.js';
 import { KEY_LIFETIME_MS } from '../src/provider-calls.js';
 import { mailDispute, mailRefund } from '../src/reversal-mail.js';
 import {
@@ -339,10 +341,19 @@ async function messageBought(s: Shop) {
 }
 
 /** The share of the order went to the creator. */
+/** Staff looked at the page before its first payout (section 27, A-1). */
+async function reviewed(creatorId: string): Promise<void> {
+  const staff = await client.user.create({
+    data: { email: `admin-${unique()}@example.test`, platformRole: 'admin' },
+  });
+  await db.payoutControl.release({ creatorId, actorUserId: staff.id });
+}
+
 async function shareSent(s: Shop, order: { paymentId: string }) {
   const transfer = await s.tenant.transfer.findFirstOrThrow({
     where: { paymentId: order.paymentId, kind: 'share' },
   });
+  await reviewed(s.creatorId);
   expect(await sendTransfer(deps(), { creatorId: s.creatorId, transferId: transfer.id })).toBe(
     'sent',
   );
@@ -1083,6 +1094,105 @@ describe('disputes', () => {
 // ── Reconciliation ─────────────────────────────────────────────────────
 
 /** The findings of a run about these creators, or about no creator of Aera. */
+describe('early fraud warnings of Radar (section 27)', () => {
+  it('knows the provider events of early fraud warnings', () => {
+    expect(isFraudWarningEvent('v1.radar.early_fraud_warning.created')).toBe(true);
+    expect(isFraudWarningEvent('v1.radar.early_fraud_warning.updated')).toBe(true);
+    expect(isFraudWarningEvent('v1.radar.value_list.created')).toBe(false);
+    expect(isFraudWarningEvent('v1.charge.dispute.created')).toBe(false);
+  });
+
+  it('records a warning with its payment once, and keeps up whether it is actionable', async () => {
+    const s = await shop();
+    const order = await bought(s);
+    const warned = provider.warnFraud({
+      paymentId: order.providerPaymentId,
+      fraudType: 'made_with_stolen_card',
+      at: new Date(clock.getTime() - HOUR),
+    });
+
+    expect(await deliver('v1.radar.early_fraud_warning.created', warned.id)).toEqual({
+      outcome: 'processed',
+      note: 'Early fraud warning recorded',
+    });
+    const rows = () => s.tenant.fraudWarning.findMany();
+    expect(await rows()).toEqual([
+      expect.objectContaining({
+        creatorId: s.creatorId,
+        paymentId: order.paymentId,
+        providerWarningId: warned.id,
+        fraudType: 'made_with_stolen_card',
+        actionable: true,
+        warnedAt: new Date(clock.getTime() - HOUR),
+      }),
+    ]);
+    expect(logLines.join('')).toContain('early fraud warning recorded');
+    expect(await deliver('v1.radar.early_fraud_warning.created', warned.id)).toEqual({
+      outcome: 'processed',
+      note: 'Early fraud warning known; a refund can still prevent a dispute',
+    });
+
+    // The fan's bank opened a dispute: Stripe says the warning is no longer actionable.
+    provider.openDispute({ paymentId: order.providerPaymentId, inquiry: true });
+    expect(await deliver('v1.radar.early_fraud_warning.updated', warned.id)).toEqual({
+      outcome: 'processed',
+      note: 'Early fraud warning known; no longer actionable',
+    });
+    expect(await rows()).toEqual([expect.objectContaining({ actionable: false })]);
+    // Nothing is booked, refunded or held on a warning.
+    expect(await client.refund.count({ where: { creatorId: s.creatorId } })).toBe(0);
+    expect(await client.payoutHold.count({ where: { creatorId: s.creatorId } })).toBe(0);
+  });
+
+  it('ignores warnings of connected accounts, without a payment, or about others’ payments', async () => {
+    expect(await deliver('v1.radar.early_fraud_warning.created', 'issfr_x', 'acct_x')).toEqual({
+      outcome: 'ignored',
+      note: 'Not about a payment of the platform',
+    });
+    const s = await shop();
+    const order = await bought(s);
+    const bare = provider.warnFraud({ paymentId: order.providerPaymentId });
+    provider.fraudWarnings.set(bare.id, { ...bare, paymentId: null });
+    expect(await deliver('v1.radar.early_fraud_warning.created', bare.id)).toEqual({
+      outcome: 'ignored',
+      note: 'The warning names no payment',
+    });
+    const foreign = provider.warnFraud({ paymentId: order.providerPaymentId });
+    provider.fraudWarnings.set(foreign.id, { ...foreign, paymentId: 'pi_not_aeras' });
+    expect(await deliver('v1.radar.early_fraud_warning.created', foreign.id)).toEqual({
+      outcome: 'ignored',
+      note: 'Not a payment of Aera',
+    });
+    // The provider knows no such warning: its refusal is final.
+    const unknown = await deliver('v1.radar.early_fraud_warning.created', 'issfr_none');
+    expect(unknown.outcome).toBe('ignored');
+    expect(unknown.note).toMatch(/^Provider refused: /);
+    expect(await s.tenant.fraudWarning.count()).toBe(0);
+  });
+
+  it('leaves a warning that names another payment than recorded to a person', async () => {
+    const s = await shop();
+    const first = await bought(s);
+    const second = await bought(s);
+    const warned = provider.warnFraud({ paymentId: second.providerPaymentId });
+    await recordFraudWarning(s.tenant, {
+      paymentId: first.paymentId,
+      providerWarningId: warned.id,
+      fraudType: 'misc',
+      actionable: true,
+      warnedAt: clock,
+    });
+    expect(await deliver('v1.radar.early_fraud_warning.updated', warned.id)).toEqual({
+      outcome: 'ignored',
+      note: 'Needs a look by hand: the warning names another payment than recorded',
+    });
+    expect(logLines.join('')).toContain('early fraud warning names another payment than recorded');
+    expect(await s.tenant.fraudWarning.findMany()).toEqual([
+      expect.objectContaining({ paymentId: first.paymentId }),
+    ]);
+  });
+});
+
 const findingsOf = (findings: Finding[], ...creatorIds: string[]) =>
   findings.filter(
     (finding) =>

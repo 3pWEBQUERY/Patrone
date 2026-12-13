@@ -5,6 +5,7 @@ import type {
   PaymentProvider,
   ProviderDispute,
   ProviderDisputeOutcome,
+  ProviderFraudWarning,
   ProviderRefund,
   ProviderRefundStatus,
   ProviderTransferReversal,
@@ -145,6 +146,22 @@ export function toReversal(reversal: Stripe.TransferReversal): ProviderTransferR
   };
 }
 
+/**
+ * Exported for tests. The warning names its PaymentIntent; an older one
+ * that names only its charge takes the charge's (it is read expanded).
+ */
+export function toFraudWarning(warning: Stripe.Radar.EarlyFraudWarning): ProviderFraudWarning {
+  const fromCharge =
+    typeof warning.charge === 'string' ? null : idOf(warning.charge.payment_intent);
+  return {
+    id: warning.id,
+    paymentId: idOf(warning.payment_intent) ?? fromCharge,
+    fraudType: warning.fraud_type,
+    actionable: warning.actionable,
+    createdAt: new Date(warning.created * 1000),
+  };
+}
+
 type ReversalMethods = Pick<
   PaymentProvider,
   | 'createRefund'
@@ -152,6 +169,7 @@ type ReversalMethods = Pick<
   | 'listRefunds'
   | 'retrieveDispute'
   | 'listDisputes'
+  | 'retrieveFraudWarning'
   | 'createTransferReversal'
   | 'listTransferReversals'
 >;
@@ -193,6 +211,13 @@ export function reversalMethods(stripe: Stripe): ReversalMethods {
 
     listDisputes: (since) =>
       paged(stripe.disputes.list({ created: { gte: seconds(since) }, limit: 100 }), toDispute),
+
+    retrieveFraudWarning: (warningId) =>
+      call(async () =>
+        toFraudWarning(
+          await stripe.radar.earlyFraudWarnings.retrieve(warningId, { expand: ['charge'] }),
+        ),
+      ),
 
     createTransferReversal: (input: NewTransferReversal) =>
       call(async () => {

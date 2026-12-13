@@ -162,6 +162,45 @@ describe('disputes in memory', () => {
   });
 });
 
+describe('early fraud warnings in memory', () => {
+  it('warns about a payment, actionable until it is disputed', async () => {
+    const { provider, payment } = await paid();
+    const warned = provider.warnFraud({ paymentId: payment.paymentId, at: new Date(5_000) });
+    expect(warned).toEqual({
+      id: warned.id,
+      paymentId: payment.paymentId,
+      fraudType: 'made_with_stolen_card',
+      actionable: true,
+      createdAt: new Date(5_000),
+    });
+    expect(await provider.retrieveFraudWarning(warned.id)).toEqual(warned);
+    provider.openDispute({ paymentId: payment.paymentId });
+    expect(await provider.retrieveFraudWarning(warned.id)).toMatchObject({ actionable: false });
+  });
+
+  it('stops being actionable once the payment is fully refunded, not before', async () => {
+    const { provider, payment } = await paid(1000);
+    const warned = provider.warnFraud({
+      paymentId: payment.paymentId,
+      fraudType: 'unauthorized_use_of_card',
+    });
+    expect(warned.fraudType).toBe('unauthorized_use_of_card');
+    provider.refundInDashboard(payment.paymentId, { amount: 400n });
+    expect((await provider.retrieveFraudWarning(warned.id)).actionable).toBe(true);
+    provider.refundInDashboard(payment.paymentId);
+    expect((await provider.retrieveFraudWarning(warned.id)).actionable).toBe(false);
+  });
+
+  it('knows no warning it did not make, and warns about no unknown payment', async () => {
+    const { provider } = await paid();
+    await expect(provider.retrieveFraudWarning('issfr_none')).rejects.toMatchObject({
+      kind: 'rejected',
+      code: 'resource_missing',
+    });
+    expect(() => provider.warnFraud({ paymentId: 'pi_none' })).toThrow(ProviderError);
+  });
+});
+
 describe('transfer reversals in memory', () => {
   it('takes money back from a transfer, once per key, up to what it sent', async () => {
     const { provider } = await paid();

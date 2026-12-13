@@ -21,6 +21,7 @@ import {
   saveAppliedInterval,
   scheduleTransfer,
   type Database,
+  type LockRef,
   type PrismaClient,
   type TransferRow,
 } from '@aera/db';
@@ -185,7 +186,7 @@ async function creator() {
   const row = await client.creator.create({
     data: { slug: `c-${unique()}`, members: { create: { userId: owner.id, role: 'owner' } } },
   });
-  return { creatorId: row.id, tenant: db.forCreator(row.id) };
+  return { creatorId: row.id, ownerId: owner.id, tenant: db.forCreator(row.id) };
 }
 
 /** Staff looked at the page before its first payout (section 27, A-1). */
@@ -224,9 +225,15 @@ async function withAccount(
   return account;
 }
 
-async function creatorWithAccount(state: Partial<Omit<ProviderAccount, 'id'>> = ACTIVE) {
+/** A creator with an account; staff looked at the page unless `review` is false. */
+async function creatorWithAccount(
+  state: Partial<Omit<ProviderAccount, 'id'>> = ACTIVE,
+  review = true,
+) {
   const made = await creator();
-  return { ...made, account: await withAccount(made.creatorId, state) };
+  const account = await withAccount(made.creatorId, state);
+  if (review) await reviewed(made.creatorId);
+  return { ...made, account };
 }
 
 /** A paid CHF 10.00 whose CHF 8.90 for the creator are due at `dueAt`. */
@@ -430,7 +437,7 @@ describe('payout events (ST-5)', () => {
 
 describe('transfers (separate charges and transfers)', () => {
   it('queues each due transfer once, as a job of its own', async () => {
-    const { creatorId } = await creatorWithAccount();
+    const { creatorId } = await creatorWithAccount(ACTIVE, false);
     const transfer = await dueTransfer(creatorId);
     await dueTransfer(creatorId, new Date(clock.getTime() + DAY));
     // Before staff looked at the page, its transfers wait (section 27).
@@ -529,6 +536,70 @@ describe('transfers (separate charges and transfers)', () => {
       'waiting',
     );
     expect(provider.calls.filter((call) => call.method === 'createTransfer')).toEqual([]);
+  });
+
+  it('holds a transfer while the platform holds the page: no review, a hold or a lock', async () => {
+    const { creatorId, ownerId, tenant } = await creatorWithAccount(ACTIVE, false);
+    const transfer = await dueTransfer(creatorId);
+    const send = () => sendTransfer(deps(), { creatorId, transferId: transfer.id });
+    const untouched = async () =>
+      expect(await findTransfer(tenant, transfer.id)).toMatchObject({
+        status: 'scheduled',
+        sendAmount: null,
+        attempts: 0,
+      });
+    const admin = await client.user.create({
+      data: { email: `admin-${unique()}@example.test`, platformRole: 'admin' },
+    });
+    const moderator = await client.user.create({
+      data: { email: `mod-${unique()}@example.test`, platformRole: 'moderator' },
+    });
+    const lock = async (kind: 'lock' | 'unlock', target: LockRef) => {
+      const result = await db.moderation[kind]({
+        target,
+        reason: 'Prüfung der Auszahlung',
+        actorUserId: moderator.id,
+        now: new Date(),
+      });
+      expect(result.status).toBe('done');
+    };
+
+    // Staff have not looked at the page yet (A-1).
+    expect(await send()).toBe('held');
+    await untouched();
+    await db.payoutControl.release({ creatorId, actorUserId: admin.id });
+
+    // An admin holds its payouts (A-4).
+    const held = await db.payoutControl.hold({
+      creatorId,
+      actorUserId: admin.id,
+      reason: 'Verdacht auf Betrug',
+    });
+    expect(held.status).toBe('held');
+    expect(await send()).toBe('held');
+    await untouched();
+    await db.payoutControl.releaseHold({
+      creatorId,
+      actorUserId: admin.id,
+      reason: 'Geklärt',
+    });
+
+    // The page is locked, or the account of the person it belongs to.
+    const page: LockRef = { type: 'page', creatorId, id: creatorId };
+    await lock('lock', page);
+    expect(await send()).toBe('held');
+    await untouched();
+    await lock('unlock', page);
+    const owner: LockRef = { type: 'user', id: ownerId };
+    await lock('lock', owner);
+    expect(await send()).toBe('held');
+    await untouched();
+    await lock('unlock', owner);
+
+    expect(provider.calls.filter((call) => call.method === 'createTransfer')).toEqual([]);
+    expect(logged()).toContain('transfer held by the platform');
+    expect(await send()).toBe('sent');
+    expect(provider.transfers.size).toBe(1);
   });
 
   it('tries a refused transfer again under a new key, and gives up after the last attempt', async () => {
@@ -1041,7 +1112,6 @@ describe('queue', () => {
       expect(await job.waitUntilFinished(events, 20_000)).toBe('processed');
 
       const transfer = await dueTransfer(creatorId);
-      await reviewed(creatorId);
       const batch = await queue.add('transfers', { kind: 'transfers' });
       expect(await batch.waitUntilFinished(events, 20_000)).toEqual({ queued: 1 });
       await expect

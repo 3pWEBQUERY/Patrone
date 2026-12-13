@@ -3,13 +3,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { StripeConfig } from '@aera/config';
 import { ProviderError, type PaymentProvider } from '../src/index.js';
 import { createStripeProvider } from '../src/stripe.js';
-import { toDispute, toRefund, toReversal } from '../src/stripe-reversals.js';
+import { toDispute, toFraudWarning, toRefund, toReversal } from '../src/stripe-reversals.js';
 import {
   list,
   startFakeStripe,
   stripeError,
   v1Dispute,
   v1DisputeTransaction,
+  v1EarlyFraudWarning,
   v1Refund,
   v1TransferReversal,
   type FakeStripe,
@@ -285,6 +286,49 @@ describe('disputes', () => {
     expect(toDispute(dispute({ dueBy: 0 })).evidenceDueBy).toBeNull();
     expect(toDispute(dispute({ dueBy: null })).evidenceDueBy).toBeNull();
     expect(toDispute(dispute({ paymentIntent: null })).paymentId).toBeNull();
+  });
+});
+
+describe('early fraud warnings', () => {
+  const warning = (overrides: Parameters<typeof v1EarlyFraudWarning>[0]) =>
+    v1EarlyFraudWarning(overrides) as unknown as Stripe.Radar.EarlyFraudWarning;
+
+  it('reads a warning with its payment, the charge expanded', async () => {
+    fake.on('GET', '/v1/radar/early_fraud_warnings/issfr_test_1', () => ({
+      status: 200,
+      body: v1EarlyFraudWarning({ actionable: false, fraudType: 'unauthorized_use_of_card' }),
+    }));
+    expect(await provider.retrieveFraudWarning('issfr_test_1')).toEqual({
+      id: 'issfr_test_1',
+      paymentId: 'pi_test_1',
+      fraudType: 'unauthorized_use_of_card',
+      actionable: false,
+      createdAt: new Date(1_765_595_000_000),
+    });
+    expect(last().query.get('expand[0]')).toBe('charge');
+  });
+
+  it('takes the payment from the charge where the warning names none', () => {
+    const viaCharge = warning({
+      paymentIntent: null,
+      charge: { id: 'ch_test_1', object: 'charge', payment_intent: 'pi_test_9' },
+    });
+    expect(toFraudWarning(viaCharge).paymentId).toBe('pi_test_9');
+    expect(toFraudWarning(warning({ paymentIntent: null })).paymentId).toBeNull();
+    expect(
+      toFraudWarning(warning({ charge: { id: 'ch_test_1', payment_intent: 'pi_other' } }))
+        .paymentId,
+    ).toBe('pi_test_1');
+  });
+
+  it('turns Stripe’s refusal into a provider error', async () => {
+    fake.on('GET', '/v1/radar/early_fraud_warnings/issfr_gone', () =>
+      stripeError(404, 'invalid_request_error', 'resource_missing'),
+    );
+    await expect(provider.retrieveFraudWarning('issfr_gone')).rejects.toMatchObject({
+      kind: 'rejected',
+      code: 'resource_missing',
+    });
   });
 });
 

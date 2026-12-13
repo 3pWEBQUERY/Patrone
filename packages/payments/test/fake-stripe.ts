@@ -722,6 +722,30 @@ export function v1Dispute(overrides: {
   };
 }
 
+/** An early fraud warning of Radar; `charge` may be given expanded, as `expand[]=charge` returns it. */
+export function v1EarlyFraudWarning(overrides: {
+  id?: string;
+  actionable?: boolean;
+  fraudType?: string;
+  paymentIntent?: string | null;
+  charge?: string | Record<string, unknown>;
+}): Record<string, unknown> {
+  const warning: Record<string, unknown> = {
+    id: overrides.id ?? 'issfr_test_1',
+    object: 'radar.early_fraud_warning',
+    actionable: overrides.actionable ?? true,
+    charge: overrides.charge ?? 'ch_test_1',
+    created: 1_765_595_000,
+    fraud_type: overrides.fraudType ?? 'made_with_stolen_card',
+    livemode: false,
+  };
+  // Stripe leaves `payment_intent` out where the warning names none.
+  if (overrides.paymentIntent !== null) {
+    warning.payment_intent = overrides.paymentIntent ?? 'pi_test_1';
+  }
+  return warning;
+}
+
 export function v1TransferReversal(overrides: {
   id?: string;
   amount?: number;
