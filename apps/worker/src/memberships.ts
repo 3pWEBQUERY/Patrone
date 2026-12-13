@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Logger } from 'pino';
 import {
   applyMembershipState,
@@ -838,10 +839,23 @@ export interface SettleOptions {
 }
 
 /**
- * Books the paid invoices among `invoices`, the subscription's latest and
- * the one in recovery, then takes over the provider's state with what it
- * means for payment recovery; a membership whose first payment never came
- * expires.
+ * Rounds of settling one membership while the provider's state keeps
+ * changing under it; after the last, the job fails, and BullMQ or the
+ * sweep tries again.
+ */
+export const SETTLE_ROUNDS = 3;
+
+/**
+ * Settles a membership with the provider (see `settleOnce`), then reads
+ * the subscription again: while the provider says something else than the
+ * state just taken, it settles anew with what the provider says now.
+ *
+ * The state is taken from a subscription read before it is stored, and
+ * jobs about one membership run at once (PAYMENTS_CONCURRENCY): a job that
+ * read before a payment may store after the payment's own job, and its
+ * older state would stay (a recovered payment, and the member still past
+ * due). Read again after each store, the last store is always followed by
+ * a read that agrees with it.
  */
 export async function settle(
   deps: MembershipDeps,
@@ -851,6 +865,51 @@ export async function settle(
   invoices: readonly ProviderInvoice[],
   log: Record<string, unknown>,
   options: SettleOptions = {},
+): Promise<CheckoutHandled> {
+  const first = await settleOnce(deps, tenant, membership, subscription, invoices, log, options);
+  if (first.outcome === 'ignored') return first;
+  const notes = first.note === undefined ? [] : [first.note];
+  // The failure the first round took is not taken again.
+  const later: SettleOptions = {
+    ...(options.note === undefined ? {} : { note: options.note }),
+    ...(options.canceled === undefined ? {} : { canceled: options.canceled }),
+  };
+  let used = subscription;
+  for (let round = 1; ; round += 1) {
+    const fresh = await deps.provider.retrieveSubscription(used.id);
+    if (isDeepStrictEqual(fresh, used)) {
+      return processed(notes.length === 0 ? undefined : notes.join('; '));
+    }
+    if (round === SETTLE_ROUNDS) {
+      throw new Error(`Subscription ${used.id} kept changing while it was settled`);
+    }
+    deps.logger.info(
+      { ...log, round },
+      'subscription changed while it was settled; settling again',
+    );
+    const current = await findMembership(tenant, membership.id);
+    if (current === null) throw new Error(`Membership ${membership.id} is gone`);
+    const again = await settleOnce(deps, tenant, current, fresh, [], log, later);
+    if (again.outcome === 'ignored') return again;
+    if (again.note !== undefined && !notes.includes(again.note)) notes.push(again.note);
+    used = fresh;
+  }
+}
+
+/**
+ * Books the paid invoices among `invoices`, the subscription's latest and
+ * the one in recovery, then takes over the provider's state with what it
+ * means for payment recovery; a membership whose first payment never came
+ * expires.
+ */
+async function settleOnce(
+  deps: MembershipDeps,
+  tenant: TenantDb,
+  membership: MembershipRow,
+  subscription: ProviderSubscription,
+  invoices: readonly ProviderInvoice[],
+  log: Record<string, unknown>,
+  options: SettleOptions,
 ): Promise<CheckoutHandled> {
   const { note } = options;
   let state: MembershipState;

@@ -64,6 +64,7 @@ import {
   membershipStateOf,
   membershipsUrl,
   seenChange,
+  SETTLE_ROUNDS,
 } from '../src/memberships.js';
 import { creatorPageUrl, recoveryMailJobId } from '../src/membership-mail.js';
 import { processEvent, startPaymentsWorker, type PaymentsDeps } from '../src/payments.js';
@@ -905,6 +906,35 @@ describe('a running membership', () => {
     expect(announced).toHaveLength(3);
   });
 
+  it('settles again when the subscription it was given is older than the provider’s', async () => {
+    const s = await club();
+    const { membership, subscription } = await member(s);
+    const before = subscriptionOf(subscription.id);
+    const renewed = provider.renew(subscription.id);
+    // The job read the subscription before the renewal: the first round
+    // books nothing new; read again, the second books the renewal.
+    const read = provider.retrieveSubscription.bind(provider);
+    let reads = 0;
+    provider.retrieveSubscription = async (id) => {
+      reads += 1;
+      return reads === 1 ? before : read(id);
+    };
+    expect(await deliver('v1.customer.subscription.updated', subscription.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(reads).toBe(3);
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'active',
+      paidThrough: renewed.subscription.periodEnd,
+    });
+    const payments = await membershipPayments(s.tenant, membership.id);
+    expect(payments.map((payment) => payment.billingReason)).toEqual([
+      'subscription_cycle',
+      'subscription_create',
+    ]);
+  });
+
   it('books an invoice without its own price, period or reason by its subscription', async () => {
     const s = await club();
     const { membership, subscription } = await member(s);
@@ -1346,6 +1376,81 @@ describe('payment recovery (section 21)', () => {
     ]);
     // Nothing left to pay a second time.
     expect(await payRecovery(withJobs, job)).toBe('closed');
+  });
+
+  it('keeps the newer state when a job that read the subscription earlier stores last', async () => {
+    const s = await club();
+    const { membership, subscription, customerId, failed } = await failRenewal(s);
+    const recovery = await openOf(s, membership.id);
+    const checkout = await provider.createRecoveryCheckout({
+      recoveryId: recovery.id,
+      creatorId: s.creatorId,
+      customerId,
+      currency: 'CHF',
+      locale: 'de-CH',
+      returnUrl: 'http://aera.localhost:3000/zahlung',
+      expiresAt: new Date(clock.getTime() + HOUR),
+      excludeTwint: false,
+      idempotencyKey: `recovery/${recovery.id}/checkout`,
+    });
+    clock = new Date(clock.getTime() + HOUR);
+    provider.completeRecoveryCheckout(checkout.id, { kind: 'set_up' });
+    // The worker moves the subscription to the new method and holds what the
+    // provider answered: still past due. Before it stores that, the page pays
+    // with the new method, and the job of that payment's event stores first.
+    const moveTo = provider.setPaymentMethod.bind(provider);
+    let held: ProviderSubscription | null = null;
+    provider.setPaymentMethod = async (input) => {
+      const moved = await moveTo(input);
+      held = moved;
+      const paid = await provider.payInvoice({
+        id: failed.invoice.id,
+        paymentMethodId: input.paymentMethodId,
+        mandateId: null,
+        onSession: true,
+        idempotencyKey: `${recoveryCheckoutKey(recovery.id, checkout.id)}/pay/on`,
+      });
+      expect(paid.outcome).toBe('paid');
+      expect(await deliver('v1.invoice.paid', failed.invoice.id)).toEqual({
+        outcome: 'processed',
+        note: 'Paid',
+      });
+      expect((await rowOf(s, membership.id)).status).toBe('active');
+      return moved;
+    };
+    const eventId = await record('v1.checkout.session.completed', checkout.id);
+    expect(await processEvent(deps({ jobs: { async queue() {} } }), eventId)).toBe('processed');
+    expect(held).toMatchObject({ status: 'past_due' });
+    expect(await findRecovery(s.tenant, recovery.id)).toMatchObject({ status: 'recovered' });
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'active',
+      paidThrough: subscriptionOf(subscription.id).periodEnd,
+    });
+    expect(await canSeeAt(s, s.membersPost.id, new Date(clock.getTime() + 20 * DAY))).toBe(true);
+  });
+
+  it('fails the job, for BullMQ to try again, while the subscription keeps changing', async () => {
+    const s = await club();
+    const { membership, subscription } = await member(s);
+    const read = provider.retrieveSubscription.bind(provider);
+    let reads = 0;
+    provider.retrieveSubscription = async (id) => {
+      reads += 1;
+      return { ...(await read(id)), paymentMethodId: `pm_mem_moving${reads}` };
+    };
+    const id = await record('v1.customer.subscription.updated', subscription.id);
+    await expect(processEvent(deps(), id)).rejects.toThrow(
+      `Subscription ${subscription.id} kept changing while it was settled`,
+    );
+    // The event's own read, then one after each round.
+    expect(reads).toBe(1 + SETTLE_ROUNDS);
+    expect(await db.payments.event(id)).toMatchObject({ status: 'failed', attempts: 1 });
+    provider.retrieveSubscription = read;
+    expect(await processEvent(deps(), id)).toBe('processed');
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'active',
+      providerPaymentMethodId: subscriptionOf(subscription.id).paymentMethodId,
+    });
   });
 
   it('leaves it to the page when a payment with the new method failed since', async () => {

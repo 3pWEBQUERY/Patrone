@@ -19,7 +19,8 @@ Danach kommt **HALT C**: Vor Abschnitt 29 (Railway) wird angehalten.
 | CI | `3f1988c` | Ergebnis der CI für Teil 4 (rot, behoben in `033c8fe`) |
 | CI | `61a222b` | Ergebnis der CI für Teil 5 und `033c8fe` (grün); Migration auf der Vorschau eingespielt |
 | Korrektur | `c3faf3a` | Abschnitte in «Mein Bereich»: Anzeige bei schnellen Klicks, wackeliger WebKit-Test (siehe «Fehler») |
-| CI | dieser Commit | Ergebnis der CI für `c3faf3a` (grün; Kriterium 5 in WebKit erst in der Wiederholung) |
+| CI | `6ce132e` | Ergebnis der CI für `c3faf3a` (grün; Kriterium 5 in WebKit erst in der Wiederholung) |
+| Korrektur | dieser Commit | Mitgliedschaft blieb nach bezahlter Rettung «Zahlung offen» (Kriterium 5, siehe «Fehler») |
 
 Die Einzelheiten der Teile 1 bis 4 stehen im BAUPLAN unter Abschnitt 28. Dieser Bericht fasst die Abnahme zusammen und beschreibt Teil 5 genauer.
 
@@ -147,6 +148,18 @@ Beide mit Postgres 16.15 auf dem Rechner oben, je «Restore drill passed», dana
 - **Behoben** in `apps/web/src/components/page/MyArea.tsx`: Solange Änderungen unterwegs sind, zeigt der Bildschirm die neueste. Nach der letzten Antwort zeigt er den Stand des Servers, nach einem Fehler den letzten bestätigten.
 - **Neuer Test** «keeps the newest order on screen while saves are on their way»: Er hält beide Anfragen an, lässt die erste durch und prüft, dass die neuere Reihenfolge stehen bleibt. Ohne die Korrektur ist er rot.
 
+### Eine Mitgliedschaft blieb nach bezahlter Rettung «Zahlung offen» (nach Teil 5, behoben)
+
+- **Anlass:** Kriterium 5 war in der CI für `c3faf3a` bei webkit-1440 erst in der Wiederholung grün. Die Rettung war «recovered», die Mitgliedschaft nach 15 Sekunden aber nicht wieder «aktiv».
+- **Ursache im Worker:** `settle()` rechnet den Stand der Mitgliedschaft aus einer Subscription, die vorher gelesen wurde, liest die offene Rechnung aber frisch. Der Worker arbeitet bis zu vier Aufträge gleichzeitig ab (`PAYMENTS_CONCURRENCY`), auch zwei zur selben Mitgliedschaft. Beim Wechsel der Karte über den Link hält der Auftrag des Checkouts die Antwort von `setPaymentMethod`: noch «past_due». Bezahlt die Seite inzwischen, bucht der Auftrag dieser Zahlung zuerst und setzt «aktiv». Der Auftrag des Checkouts findet die Rechnung dann bezahlt und schon gebucht und speichert danach seinen älteren Stand «past_due». Kein weiteres Ereignis korrigiert das. Dasselbe kann jeder Auftrag, der vor einer Änderung beim Anbieter gelesen hat und danach speichert.
+- **Folge ohne Korrektur:** Bezahlt und gerettet, aber im Studio und im Fan-Bereich «Zahlung offen», bis zum nächsten Ereignis der Subscription.
+- **Behoben** in `apps/worker/src/memberships.ts`: Nach dem Speichern liest `settle()` die Subscription noch einmal. Sagt der Anbieter jetzt etwas anderes als das, woraus der Stand berechnet wurde, wird mit dem neuen Stand noch einmal abgerechnet. So folgt auf das letzte Speichern immer ein Lesen, das dazu passt. Ändert sich die Subscription auch nach drei Runden noch (`SETTLE_ROUNDS`), schlägt der Auftrag fehl, und BullMQ oder der Sweep versucht es später wieder. Eine Runde mehr nimmt den Fehlschlag aus der ersten Runde nicht noch einmal auf. Der Preis: ein Lesen beim Anbieter mehr je abgerechnete Mitgliedschaft.
+- **Nicht abgedeckt:** Nach einer Aktion eines Mitglieds (Pausieren, Kündigen, Wechseln) übernimmt die API den Stand aus der Antwort des Anbieters ohne zweites Lesen. Das Ereignis, das der Anbieter zu dieser Aktion schickt, rechnet der Worker danach mit der Nachprüfung ab.
+- **Neue Tests** in `apps/worker/test/memberships.test.ts`:
+  - «keeps the newer state when a job that read the subscription earlier stores last» stellt den Ablauf aus der CI nach. Ohne die Korrektur ist er rot (Rettung «recovered», Mitgliedschaft «past_due»).
+  - «settles again when the subscription it was given is older than the provider’s»: Ein Ereignis mit einer Subscription von vor der Verlängerung. Die zweite Runde bucht die Verlängerung.
+  - «fails the job, for BullMQ to try again, while the subscription keeps changing»: Nach drei Runden schlägt der Auftrag fehl, der nächste Versuch gelingt.
+
 ### Aus den Teilen 1 bis 4
 
 - **Sprunglink verlor den Token** (Teil 2, behoben): «Zum Inhalt» ersetzte auf `/zahlung`, `/zustimmung` und `/abmelden` das Fragment mit dem Token.
@@ -163,6 +176,7 @@ Beide mit Postgres 16.15 auf dem Rechner oben, je «Restore drill passed», dana
 - **Architekturtest:** 8 von 8.
 - **Lint, Typen und Formatierung:** sauber in `packages/db` und `apps/api`. `tools/restore-drill.sh` mit `bash -n`.
 - Die neue Migration ist in `aera_dev` mit `prisma migrate deploy` eingespielt. In `aera_load`, das keine Tabelle `_prisma_migrations` hat, ist sie direkt eingespielt.
+- **Korrektur nach Teil 5 (Kriterium 5):** Worker: die 3 neuen Tests grün, Gegenprobe ohne die Korrektur: der erste rot. `memberships`, `closures`, `reversals` und `payments` zusammen 135 von 135; `memberships.ts` 95,3 % der Anweisungen und 92,0 % der Verzweigungen. Die ganze Worker-Suite: 232 bestanden, **5 fehlgeschlagen** (3 ClamAV, 2 Mailpit), `data-export` und `media` brechen ohne S3 ab, wie vor der Änderung. Ende-zu-Ende in Chromium bei 390 und 1440 px: `zahlungsrettung`, `mitgliedschaften` und `auslaufen` 16 von 16, `erstattungen` und `einnahmen` 10 von 10. Lint, Typen und Formatierung sauber.
 - **Korrektur nach Teil 5 (Abschnitte):** lokal in Chromium bei 390 und 1440 px beide Abschnittstests je dreimal, 12 von 12. Gegenprobe ohne die Korrektur: der neue Test rot. Die ganze Datei `mein-bereich.spec.ts`: 18 bestanden, **4 fehlgeschlagen**, alle vier mit Datei-Upload, der ohne S3 nicht weiterkommt. Web-Unit-Tests 386 von 386, Architekturtest 8 von 8. Firefox und WebKit laufen nur in der CI.
 
 ## Was für die Abnahme fehlt
@@ -210,4 +224,5 @@ Stufe 1 ist erst abgenommen, wenn alle 16 Kriterien erfüllt sind und das Tor «
   - Unit-Tests aller Pakete grün (API 998, db 576, domain 582, worker 274, web 386).
   - Chromium 218 bestanden; Firefox 208 bestanden, 10 übersprungen; WebKit 207 bestanden, 10 übersprungen.
   - Beide Abschnittstests von `mein-bereich.spec.ts` (Zeilen 95 und 157) sind in allen drei Browsern bei 390 und 1440 px im ersten Versuch grün.
-  - In WebKit bei 1440 px war Kriterium 5 (`zahlungsrettung.spec.ts:113`) erst in der Wiederholung grün. Im ersten Versuch war die Rettung «recovered», die Mitgliedschaft aber nach 15 Sekunden noch nicht wieder «aktiv» (Zeile 226). In den 28 E2E-Jobs der letzten 10 Läufe ist das der einzige Fehlschlag von Kriterium 5. Die Ursache ist ein Fehler im Worker, siehe den nächsten Commit.
+  - In WebKit bei 1440 px war Kriterium 5 (`zahlungsrettung.spec.ts:113`) erst in der Wiederholung grün. Im ersten Versuch war die Rettung «recovered», die Mitgliedschaft aber nach 15 Sekunden noch nicht wieder «aktiv» (Zeile 226). In den 28 E2E-Jobs der letzten 10 Läufe ist das der einzige Fehlschlag von Kriterium 5. Die Ursache ist ein Fehler im Worker (siehe «Fehler»).
+- **Korrektur Kriterium 5 (siehe «Fehler»):** Das Ergebnis wird nachgetragen.
