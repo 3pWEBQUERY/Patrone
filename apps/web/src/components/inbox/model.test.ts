@@ -302,13 +302,15 @@ describe('hearing an inbox (F-73 point 10)', () => {
   const changed = (conversationId: string) =>
     JSON.stringify({ type: 'conversation', creatorId: 'c1', conversationId });
 
-  it('passes each changed conversation on; the first «ready» reads nothing', () => {
+  it('reads all once the first socket hears, then passes each changed conversation on', () => {
     const f = follow();
     try {
+      // A change between the page's own first read and the socket's «ready»
+      // is heard by nobody: the page reads again then.
       f.last().events.message(READY);
       f.last().events.message(changed('v1'));
       f.last().events.message('{"type":"other"}');
-      expect(f.changes).toEqual([{ creatorId: 'c1', conversationId: 'v1' }]);
+      expect(f.changes).toEqual([null, { creatorId: 'c1', conversationId: 'v1' }]);
     } finally {
       f.stop();
       vi.useRealTimers();
@@ -322,7 +324,7 @@ describe('hearing an inbox (F-73 point 10)', () => {
       f.last().events.closed(1000);
       expect(f.sockets).toHaveLength(2);
       f.last().events.message(READY);
-      expect(f.changes).toEqual([null]);
+      expect(f.changes).toEqual([null, null]);
     } finally {
       f.stop();
       vi.useRealTimers();
@@ -366,7 +368,8 @@ describe('hearing an inbox (F-73 point 10)', () => {
       expect(f.gone).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(60_000);
       expect(f.sockets).toHaveLength(1);
-      expect(f.changes).toEqual([]);
+      // Only the read on «ready»; nothing after the end.
+      expect(f.changes).toEqual([null]);
     } finally {
       f.stop();
       vi.useRealTimers();

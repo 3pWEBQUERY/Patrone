@@ -1835,6 +1835,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Bei 390 px schob `min-height: 150px` über `aspect-ratio: 16/7` die Bühne rechts aus der Karte (auch in der Vorlage). Jetzt hält eine Zeile von mindestens 126px die Höhe, und die Breite folgt der Karte.
     - Lokal: `stream-alerts.spec.ts` 4 von 4 (2 Fälle, 390 und 1440 px), zusammen mit `studio.spec.ts` 12 von 12; Fotos 2 von 2; Lint, Typen und Prettier grün.
     - CI für Teil 3 und 4: Lauf 49095244729 auf `7a817ba` **rot**. Ein Test aus Abschnitt 20a (`my-memberships.test.ts`) las die Uhr zweimal, sodass der Versand eine Millisekunde vor der Anfrage liegen konnte (`page_closures_send_at`). Behoben im Test; das Produkt war richtig.
+    - CI für Teil 3 und 4 mit dieser Korrektur: Lauf 49096042796 auf `7009126` **rot**, nur in Firefox. «Lint, types, tests» und die E2E in Chromium und WebKit grün. Zwei Fehlschläge, beide auch in der Wiederholung:
+      - `stream-alerts.spec.ts` F-74 Punkt 2 (390 und 1440 px): Die Quelle zeigte «Grüsse aus Bern!» richtig, der Test las den Socket-Frame aber als «GrÃ¼sse». Playwright reicht in Firefox einen Text-Frame als seine UTF-8-Bytes weiter, ein Zeichen je Byte. Behoben im Test; das Produkt war richtig.
+      - `postfach.spec.ts` Kriterium 7 (390 px): Die offene Unterhaltung zeigte nach dem Ablauf weiter «Frist abgelaufen, wird erstattet». Fehler im Produkt: Die Postfach-Seite las beim ersten «ready» ihres Sockets nicht nach, und eine Änderung zwischen ihrem ersten Lesen und dem Abo hörte niemand. Jetzt liest sie bei jedem «ready» nach (`components/inbox/model.ts`, Unit-Tests angepasst).
+      - Lokal nach den Korrekturen (Chromium, 390 und 1440 px): `stream-alerts.spec.ts` und `postfach.spec.ts` 12 von 14, rot nur die zwei Anhang-Tests, die S3 brauchen; Web-Unit-Tests 362 von 362.
+      - Unbeständig: `mein-bereich.spec.ts` «moves, hides and adds sections» in Firefox, im ersten Versuch rot und in der Wiederholung grün; so schon in Lauf 49092970637. Noch nicht untersucht.
 
 ### 26. Patreon-Import und «Creator wirbt Creator»
 - **PRD:** W-1, W-2.

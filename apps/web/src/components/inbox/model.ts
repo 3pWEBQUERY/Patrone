@@ -535,8 +535,10 @@ export interface InboxFollowDeps {
  * Hears an inbox while the page is open (F-73 point 10). The socket only
  * says which conversation changed; the page reads it afresh through the
  * access check. A socket that ends after its time opens again at once; one
- * that ends early, after a growing wait. A new socket says `ready`, and the
- * page reads everything again for what it missed meanwhile. Without a
+ * that ends early, after a growing wait. Each socket says `ready` once it
+ * hears the inbox, and the page reads everything again then: what changed
+ * before, even between the page's own first read and the first socket, would
+ * be missed otherwise. Without a
  * socket (none in the browser, too many open, or failing at the longest
  * wait), the page reads again on its own.
  */
@@ -545,8 +547,6 @@ export function followInbox(deps: InboxFollowDeps): () => void {
   let socket: OrderSocket | null = null;
   let timer: unknown = null;
   let failures = 0;
-  /** A socket ended: what the page shows may have missed a change. */
-  let missed = false;
 
   function stop() {
     if (stopped) return;
@@ -584,9 +584,7 @@ export function followInbox(deps: InboxFollowDeps): () => void {
           if (frame.type === 'ready') {
             ready = true;
             failures = 0;
-            // The first socket follows the page's own first read.
-            if (missed) deps.onChange(null);
-            missed = false;
+            deps.onChange(null);
             return;
           }
           deps.onChange({ creatorId: frame.creatorId, conversationId: frame.conversationId });
@@ -594,7 +592,6 @@ export function followInbox(deps: InboxFollowDeps): () => void {
         closed: (code) => {
           socket = null;
           if (stopped) return;
-          missed = true;
           if (code === CLOSE_GONE) {
             stop();
             deps.onGone();

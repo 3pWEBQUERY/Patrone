@@ -36,6 +36,23 @@ interface Source {
   readonly heard: HeardAlert[];
 }
 
+/**
+ * The text of a frame as the page reads it. Playwright's Firefox protocol
+ * hands a text frame over as its UTF-8 bytes, one character per byte
+ * («GrÃ¼sse»), while Chromium and WebKit hand over the decoded text. A string
+ * that is such a byte string decodes to UTF-8 without a replacement character
+ * and encodes back to the same bytes; decoded text with «ü» or anything beyond
+ * Latin-1 does not, so it stays as it is.
+ */
+function textOf(payload: string | Buffer): string {
+  if (typeof payload !== 'string') return payload.toString('utf8');
+  const codes = Array.from(payload, (char) => char.codePointAt(0) ?? 0);
+  if (!codes.some((code) => code >= 0x80) || codes.some((code) => code > 0xff)) return payload;
+  const decoded = Buffer.from(payload, 'latin1').toString('utf8');
+  const roundTrips = Buffer.from(decoded, 'utf8').toString('latin1') === payload;
+  return roundTrips && !decoded.includes('�') ? decoded : payload;
+}
+
 /** Opens the browser source as OBS would: a page of its own, waiting for its socket. */
 async function openSource(page: Page, link: string): Promise<Source> {
   const source = await page.context().newPage();
@@ -46,7 +63,7 @@ async function openSource(page: Page, link: string): Promise<Source> {
   const socket = await opened;
   const heard: HeardAlert[] = [];
   socket.on('framereceived', (frame) => {
-    const message = JSON.parse(String(frame.payload)) as { type: string } & HeardAlert;
+    const message = JSON.parse(textOf(frame.payload)) as { type: string } & HeardAlert;
     if (message.type === 'alert') {
       heard.push({ id: message.id, test: message.test, shown: message.shown });
     }

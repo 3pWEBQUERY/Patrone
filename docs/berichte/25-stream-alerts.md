@@ -141,6 +141,7 @@ Im Produkt:
 1. **Architekturtest in der CI (Teil 2a):** Das geprüfte Löschen alter Alerts in `packages/db/src/stream.ts` ist eine rohe SQL-Anweisung, die nicht auf der Liste des Tests stand. Die Datei steht jetzt mit Begründung auf der Liste (`f2b8281`); an der Anweisung änderte sich nichts.
 2. **Alert in der Vorschau zu klein (Teil 4):** Die Bühne setzt 13.5px für ihren Leertext, und der Alert erbte diese Grösse. Die Vorlage zeigt ihn mit 16px im Titel und 13px in der kleinen Zeile. Behoben: Der Alert auf der Bühne hat jetzt die Grösse der Vorlage.
 3. **Bühne breiter als die Karte bei 390 px (Teil 4):** Die Vorlage gibt der Bühne `aspect-ratio: 16/7` und `min-height: 150px`. Die Mindesthöhe wird über das Verhältnis zu einer Mindestbreite von 343px und schiebt die Bühne rechts aus der Karte. Das tut sie auch in der Vorlage. In Aera hält jetzt eine Zeile von mindestens 126px (150px mit Innenabstand) die Höhe, und die Breite folgt der Karte.
+4. **Postfach verpasst eine Änderung beim Öffnen (CI, Firefox 390 px):** Die offene Postfach-Seite las beim ersten «ready» ihres Sockets nicht nach. Änderte sich eine Unterhaltung zwischen dem ersten Lesen der Seite und dem Abo, hörte das niemand: Nach dem Ablauf einer bezahlten Nachricht blieb «Frist abgelaufen, wird erstattet» stehen, bis die Seite neu geladen wurde. Gefunden von Kriterium 7 in `postfach.spec.ts` (Abschnitt 24), sichtbar erst unter der Last der CI. Behoben in `apps/web/src/components/inbox/model.ts`: Die Seite liest bei jedem «ready» nach, auch beim ersten. Das kostet beim Öffnen eine Abfrage mehr.
 
 Im Test und in den Fotos:
 
@@ -148,6 +149,7 @@ Im Test und in den Fotos:
 2. In den Fotos fand «Neues Mitglied» zwei Stellen in der Karte «Vorschau»: den Alert und die Statuszeile («Testalert: Neues Mitglied. …»). Die Fotos suchen jetzt den genauen Text. Weil der Alert nur 6 Sekunden steht, wird Aera vor der Vorlage fotografiert.
 3. Die Foto-Szene liess sich nicht veröffentlichen, weil der veröffentlichte Beitrag fehlte. Eine Seite braucht einen; die Szene verkauft jetzt einen.
 4. Der dunkle Hintergrund hinter der Quelle (nur für das Foto) kam weder über einen zusätzlichen Stil noch über einen Stil am Element `html` im Bild an; das Bild blieb weiss. Jetzt wird die Quelle durchsichtig fotografiert und auf den Hintergrund gelegt.
+5. In Firefox las der Test den Socket-Frame mit «Grüsse aus Bern!» als «GrÃ¼sse aus Bern!», obwohl die Quelle den Text richtig zeigte. Playwright reicht in Firefox einen Text-Frame als seine UTF-8-Bytes weiter, ein Zeichen je Byte; Chromium und WebKit reichen den Text. Der Test dekodiert so einen Frame jetzt als UTF-8 (`textOf` in `stream-alerts.spec.ts`).
 
 ## Tests
 
@@ -237,3 +239,5 @@ Vom Plan:
 - Lauf 49090191512 auf `f2b8281`: **erfolgreich**. «Lint, types, tests» und die E2E in Chromium, Firefox und WebKit sind grün; `apps/cron/test/cli.test.ts` lief mit S3 (13 Tests).
 - Lauf 49092970637 auf `2281974` (Teil 2b): **erfolgreich**. «Lint, types, tests» und die E2E in Chromium, Firefox und WebKit sind grün.
 - Lauf 49095244729 auf `7a817ba` (Teil 3 und 4): **rot**. In «Lint, types, tests» schlug ein Test aus Abschnitt 20a fehl, die Browser-Tests liefen deshalb nicht. Der Test `apps/api/test/my-memberships.test.ts` las die Uhr zweimal, für den Versand und für die Anfrage. Lag die zweite Lesung eine Millisekunde später, war der Versand früher als die Anfrage, und die Datenbank lehnte das zu Recht ab (`page_closures_send_at`). Mit den Stream-Alerts hat das nichts zu tun. Der Test liest die Uhr jetzt einmal; der nächste Lauf wird nachgetragen.
+- Lauf 49096042796 auf `7009126` (Teil 3 und 4 mit der Korrektur aus `ab1b594`): **rot**, nur in Firefox. «Lint, types, tests» und die E2E in Chromium und WebKit sind grün. In Firefox schlugen zwei Tests fehl, beide auch in der Wiederholung: Fehler 4 im Produkt und Punkt 5 im Test (oben). Ein dritter Test war unbeständig: `mein-bereich.spec.ts` «moves, hides and adds sections», im ersten Versuch rot und in der Wiederholung grün, wie schon in Lauf 49092970637; noch nicht untersucht.
+  - Lokal nach den Korrekturen (Chromium, 390 und 1440 px): `stream-alerts.spec.ts` und `postfach.spec.ts` 12 von 14, rot nur die zwei Anhang-Tests, die S3 brauchen; Web-Unit-Tests 362 von 362. Der Lauf mit den Korrekturen wird nachgetragen.
