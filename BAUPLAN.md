@@ -1968,6 +1968,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Texte de-CH und en; Mandantenmatrix um die neue Route ergänzt.
   - Tests: web 374 von 374 (darunter neue Tests für Pfade, Reiter, Belegnummer, Entscheide je Rolle, Übersichten und den Grund des Wartens); API `admin-payouts` und Architekturtest 15 von 15 (neu: Stand nur für Admins, gleich wie nach dem Entscheid, ohne Protokolleintrag, 404 für unbekannte Seiten); Mandantenmatrix 323 bestanden, 2 rot wie erwartet (Medien-Dateien ohne S3); i18n 11 von 11. Typen und Lint sauber (web und API).
   - Noch offen für Teil 4: Ende-zu-Ende-Tests, Fotos bei 390 und 1440 px mit axe (auch die Navigation mit jetzt 7 Bereichen am Handy), Bericht.
+- **CI für Teil 3:** rot (Lauf 49107915953, Commit `d05a4a2`, darin `428f419`). «Lint, types, tests» schlug in `packages/db` fehl: Zwei Tests in `deletion.test.ts` (Abschnitt 18) legten Sitzungen auf einer festen Testzeit (12.12.2026) an; den Start setzte die Datenbank auf die echte Uhr, und seit dem 13.12.2026 um 12:00 UTC lag der Ablauf davor (`sessions_expiry_after_start`). Danach brach der Lauf die API-Tests ab, und die Ende-zu-Ende-Tests wurden übersprungen. Behoben in `f91297e`, zusammen mit `sign-in-records.test.ts`, das ab dem 23.12.2026 rot geworden wäre; am Produkt ändert sich nichts. Lokal danach db 564 von 564 bestanden, API rot nur wie erwartet (2 Medien-Dateien in der Mandantenmatrix ohne S3).
 
 ### 28. Abnahme Stufe 1
 - **Umfang:**
