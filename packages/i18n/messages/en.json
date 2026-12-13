@@ -1648,6 +1648,26 @@
       "reason": "The moderation’s reason",
       "footer": "This email comes from Aera because the moderation decided about your account or your content."
     },
+    "payoutNotice": {
+      "page": "{recipient, select, owner {your page} other {the page}}{named, select, yes { “{name}”} other {}}",
+      "subject": {
+        "hold": "Payouts of {page} are on hold",
+        "release": "Payouts of {page} are released again"
+      },
+      "body": {
+        "hold": "Aera has put the payouts of {page} on hold. While they are on hold, Aera does not transfer {recipient, select, owner {your share} other {the page’s share}} to the Stripe account; it stays with Aera. What is already on the Stripe account, Stripe keeps paying out to the bank on the chosen schedule.",
+        "release": "Aera has lifted the hold on the payouts of {page}."
+      },
+      "released": {
+        "go": "What was waiting, Aera transfers to the Stripe account in its next run.",
+        "locked": "Because {recipient, select, owner {your page or your account} other {the page or the account of the person who owns it}} is locked, the transfers keep waiting until the lock is lifted."
+      },
+      "reason": "Reason",
+      "footer": {
+        "owner": "This email comes from Aera because Aera decided about the payouts of your page.",
+        "guardian": "This email comes from Aera because the page’s payout account is in your name."
+      }
+    },
     "dataExportReady": {
       "subject": "Your data is ready",
       "preview": "You can download it until {date}.",

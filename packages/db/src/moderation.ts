@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { writeAudit } from './audit.js';
 import { revokeAllSessions } from './accounts.js';
 import { isUniqueViolation, translateDbError } from './errors.js';
+import { payoutDecisionOpen } from './payout-control.js';
 
 /**
  * The platform moderation (PRD A-2 to A-5, A-7, A-9, A-10): reports and their
@@ -236,7 +237,9 @@ export interface Moderation {
   stateOf(target: LockRef): Promise<TargetState>;
   /**
    * Whether the moderation has a reason to look at content: a report on it
-   * or an action of the moderation, open or closed.
+   * or an action of the moderation, open or closed; or, for a page, its
+   * posts and products, an open review before the first payout or a hold
+   * of its payouts (F-75, points 1 and 2).
    */
   underReview(target: ContentRef): Promise<boolean>;
   /** Whether an upload was drawn for a spot check. */
@@ -951,11 +954,15 @@ export function createModeration(client: PrismaClient): Moderation {
 
     async underReview(target) {
       const where = { creatorId: target.creatorId, targetType: target.type, targetId: target.id };
-      const [reports, actions] = await Promise.all([
+      const [reports, actions, payouts] = await Promise.all([
         client.report.count({ where }),
         client.moderationAction.count({ where }),
+        // A message is opened with a report on it only (F-73 point 11).
+        target.type === 'message'
+          ? Promise.resolve(false)
+          : payoutDecisionOpen(client, target.creatorId),
       ]);
-      return reports + actions > 0;
+      return reports + actions > 0 || payouts;
     },
 
     async drawnForCheck(creatorId, mediaId) {

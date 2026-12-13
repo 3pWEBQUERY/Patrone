@@ -47,6 +47,7 @@ import type { PaymentJobs } from '../payment-jobs.js';
 import { ApiError } from '../errors.js';
 import { notFound } from '../page-view.js';
 import { supportPayoutOf, supportPayoutView } from '../payouts.js';
+import { payoutControlOf, payoutControlView } from '../payout-control.js';
 import { staffOf } from '../staff.js';
 
 /**
@@ -251,6 +252,8 @@ const accountView = z.object({
       lockedAt: z.date().nullable(),
       /** A-1: the payout account and the holder's identity check at the provider. */
       payout: supportPayoutView,
+      /** Section 27: the review before the first payout, holds and why transfers wait. */
+      control: payoutControlView,
     }),
   ),
   history: z.array(actionView),
@@ -415,7 +418,7 @@ function toStateView(state: TargetState): z.infer<typeof stateView> {
 }
 
 /** The moderation's reason, as stored and sent; refused when empty or too long. */
-function checkedReason(text: string): string {
+export function checkedReason(text: string): string {
   const problem = decisionProblem(text);
   if (problem === 'reason_missing') {
     throw unprocessable(problem, 'Give the reason');
@@ -1131,7 +1134,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
       const creators = await Promise.all(
         memberships.map(async ({ creatorId, role }) => {
           const tenant = db.forCreator(creatorId);
-          const [creator, page, payout] = await Promise.all([
+          const [creator, page, payout, control] = await Promise.all([
             tenant.creator.findUniqueOrThrow({
               where: { id: creatorId },
               select: { slug: true, lockedAt: true },
@@ -1141,7 +1144,10 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
               select: { name: true, publishedAt: true },
             }),
             supportPayoutOf(tenant),
+            payoutControlOf(db, creatorId),
           ]);
+          if (control === null)
+            throw new Error(`The creator ${creatorId} vanished during the look`);
           return {
             creatorId,
             role,
@@ -1150,6 +1156,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
             publishedAt: page?.publishedAt ?? null,
             lockedAt: creator.lockedAt,
             payout,
+            control,
           };
         }),
       );

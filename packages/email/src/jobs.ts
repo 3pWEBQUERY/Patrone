@@ -84,6 +84,25 @@ export const moderationNoticeMail = z.object({
 });
 
 /**
+ * An admin held or released the payouts of a page (A-4; F-75, point 2),
+ * told with the admin's reason to the person who owns the page and, when
+ * the payout account is in their name, to the guardian (F-09).
+ */
+export const payoutNoticeMail = z.object({
+  kind: z.literal('payout_notice'),
+  to: address,
+  locale: z.enum(locales),
+  action: z.enum(['hold', 'release']),
+  /** The owner of the page, or the guardian who holds its payout account. */
+  recipient: z.enum(['owner', 'guardian']),
+  /** The page's name; null before the onboarding gave it one. */
+  pageName: z.string().min(1).max(200).nullable(),
+  /** After a release: a lock of the page or its owner still keeps the transfers waiting. */
+  stillLocked: z.boolean(),
+  reason: z.string().min(1).max(2000),
+});
+
+/**
  * A person's export of their own data is ready (F-7, F-50). The link leads
  * to the account's «Daten» page, where only the signed-in person downloads it.
  */
@@ -352,6 +371,7 @@ export const emailJob = z.discriminatedUnion('kind', [
   guardianConsentMail,
   newPostMail,
   moderationNoticeMail,
+  payoutNoticeMail,
   dataExportReadyMail,
   purchaseReceiptMail,
   membershipNoticeMail,
@@ -370,6 +390,7 @@ export type SignInLinkMail = z.infer<typeof signInLinkMail>;
 export type GuardianConsentMail = z.infer<typeof guardianConsentMail>;
 export type NewPostMail = z.infer<typeof newPostMail>;
 export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;
+export type PayoutNoticeMail = z.infer<typeof payoutNoticeMail>;
 export type DataExportReadyMail = z.infer<typeof dataExportReadyMail>;
 export type PurchaseReceiptMail = z.infer<typeof purchaseReceiptMail>;
 export type MembershipNoticeMail = z.infer<typeof membershipNoticeMail>;

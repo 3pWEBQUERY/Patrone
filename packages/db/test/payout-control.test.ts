@@ -181,6 +181,58 @@ function access(actorUserId: string, action: string): PlatformAccess {
   };
 }
 
+describe('content the moderation may open while payouts are decided on (F-75, points 1 and 2)', () => {
+  it('opens the page, its posts and products during the review and a hold, never a message', async () => {
+    const s = await shop();
+    const other = await shop('Andere Seite');
+    const admin = await staff();
+    const creatorId = s.creator.id;
+    const page = { type: 'page' as const, creatorId, id: creatorId };
+    const post = { type: 'post' as const, creatorId, id: s.post.id };
+    const product = { type: 'product' as const, creatorId, id: someUuid() };
+    const message = { type: 'message' as const, creatorId, id: someUuid() };
+    const underReview = (target: typeof page | typeof post | typeof product | typeof message) =>
+      ctx.db.moderation.underReview(target);
+
+    // Before the first payment there is nothing to decide on.
+    expect(await underReview(page)).toBe(false);
+    await buy(s);
+    await buy(other);
+    expect(await underReview(page)).toBe(true);
+    expect(await underReview(post)).toBe(true);
+    expect(await underReview(product)).toBe(true);
+    expect(await underReview(message)).toBe(false);
+
+    expect(await ctx.db.payoutControl.release({ creatorId, actorUserId: admin.id })).toBe(
+      'released',
+    );
+    expect(await underReview(page)).toBe(false);
+    expect(await underReview(post)).toBe(false);
+    // The other page's open review opens only that page.
+    expect(
+      await underReview({ type: 'page', creatorId: other.creator.id, id: other.creator.id }),
+    ).toBe(true);
+
+    const held = await ctx.db.payoutControl.hold({
+      creatorId,
+      actorUserId: admin.id,
+      reason: 'Belege der Käufe fehlen',
+    });
+    expect(held.status).toBe('held');
+    expect(await underReview(page)).toBe(true);
+    expect(await underReview(post)).toBe(true);
+    expect(await underReview(message)).toBe(false);
+
+    const released = await ctx.db.payoutControl.releaseHold({
+      creatorId,
+      actorUserId: admin.id,
+      reason: 'Belege sind da',
+    });
+    expect(released.status).toBe('released');
+    expect(await underReview(page)).toBe(false);
+  });
+});
+
 describe('the review before the first payout (A-1)', () => {
   it('lets staff release a page once, with an entry in the audit log', async () => {
     const s = await shop();

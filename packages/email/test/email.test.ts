@@ -237,6 +237,98 @@ describe('moderation e-mail (A-4)', () => {
   });
 });
 
+describe('payout e-mail (A-4; F-75, point 2)', () => {
+  type Notice = Extract<EmailJob, { kind: 'payout_notice' }>;
+  const notice = (overrides: Partial<Notice> = {}): Notice => ({
+    kind: 'payout_notice',
+    to: 'mara@example.test',
+    locale: 'de-CH',
+    action: 'hold',
+    recipient: 'owner',
+    pageName: 'Mara <Live>',
+    stillLocked: false,
+    reason: 'Wir prüfen zwei Rückbuchungen.\n\nBitte schick uns die Belege der Käufe.',
+    ...overrides,
+  });
+
+  it('tells the owner that payouts are held, what that means and why', () => {
+    const email = renderEmail(notice());
+    expect(email.subject).toBe('Die Auszahlungen deiner Seite «Mara <Live>» sind angehalten');
+    expect(email.text).toContain(
+      'Aera hat die Auszahlungen deiner Seite «Mara <Live>» angehalten. Solange sie angehalten sind, überweist Aera deinen Anteil nicht auf das Stripe-Konto; er bleibt bei Aera.',
+    );
+    expect(email.text).toContain('zahlt Stripe weiter im gewählten Rhythmus auf die Bank aus.');
+    expect(email.text).toContain(
+      'Begründung:\nWir prüfen zwei Rückbuchungen.\n\nBitte schick uns die Belege der Käufe.',
+    );
+    expect(email.text).toContain('weil Aera über die Auszahlungen deiner Seite entschieden hat.');
+    expect(email.html).toContain('Mara &lt;Live&gt;');
+    expect(email.html).not.toContain('<Live>');
+    expect(email.html).toContain(
+      '<p style="margin:0 0 16px">Bitte schick uns die Belege der Käufe.</p>',
+    );
+    expect(email.headers).toBeUndefined();
+  });
+
+  it('tells the guardian who holds the payout account, in their own words', () => {
+    const email = renderEmail(notice({ recipient: 'guardian', to: 'eltern@example.test' }));
+    expect(email.subject).toBe('Die Auszahlungen der Seite «Mara <Live>» sind angehalten');
+    expect(email.text).toContain('überweist Aera den Anteil der Seite nicht auf das Stripe-Konto');
+    expect(email.text).toContain('weil das Auszahlungskonto der Seite auf dich lautet.');
+    expect(email.text).not.toContain('deine');
+  });
+
+  it('tells of a release, and that a lock still keeps the transfers waiting', () => {
+    const back = renderEmail(notice({ action: 'release' }));
+    expect(back.subject).toBe(
+      'Die Auszahlungen deiner Seite «Mara <Live>» sind wieder freigegeben',
+    );
+    expect(back.text).toContain(
+      'Aera hat das Anhalten der Auszahlungen deiner Seite «Mara <Live>» aufgehoben.\n\nWas gewartet hat, überweist Aera beim nächsten Lauf auf das Stripe-Konto.',
+    );
+    const locked = renderEmail(notice({ action: 'release', stillLocked: true }));
+    expect(locked.text).toContain(
+      'Weil deine Seite oder dein Konto gesperrt ist, warten die Überweisungen weiter, bis die Sperre aufgehoben ist.',
+    );
+    expect(locked.text).not.toContain('beim nächsten Lauf');
+    const guardian = renderEmail(
+      notice({ action: 'release', stillLocked: true, recipient: 'guardian' }),
+    );
+    expect(guardian.text).toContain(
+      'Weil die Seite oder das Konto der Person, der sie gehört, gesperrt ist,',
+    );
+    // A hold says nothing of a lock: only the release tells whether one remains.
+    expect(renderEmail(notice({ stillLocked: true })).text).not.toContain('gesperrt');
+  });
+
+  it('names a page without a name plainly', () => {
+    const email = renderEmail(notice({ pageName: null }));
+    expect(email.subject).toBe('Die Auszahlungen deiner Seite sind angehalten');
+    expect(email.text).toContain('Aera hat die Auszahlungen deiner Seite angehalten.');
+  });
+
+  it('speaks English', () => {
+    const held = renderEmail(notice({ locale: 'en', recipient: 'guardian' }));
+    expect(held.subject).toBe('Payouts of the page “Mara <Live>” are on hold');
+    expect(held.text).toContain('Aera does not transfer the page’s share to the Stripe account');
+    expect(held.text).toContain('Reason:');
+    expect(held.text).toContain('because the page’s payout account is in your name.');
+    const back = renderEmail(notice({ locale: 'en', action: 'release', stillLocked: true }));
+    expect(back.subject).toBe('Payouts of your page “Mara <Live>” are released again');
+    expect(back.text).toContain('Because your page or your account is locked, the transfers keep');
+  });
+
+  it('is a job only with a reason, an action and a recipient', () => {
+    expect(emailJob.safeParse(notice()).success).toBe(true);
+    expect(emailJob.safeParse(notice({ reason: '' })).success).toBe(false);
+    expect(emailJob.safeParse(notice({ reason: 'x'.repeat(2001) })).success).toBe(false);
+    expect(emailJob.safeParse({ ...notice(), action: 'lock' }).success).toBe(false);
+    expect(emailJob.safeParse({ ...notice(), recipient: 'fan' }).success).toBe(false);
+    expect(emailJob.safeParse({ ...notice(), pageName: '' }).success).toBe(false);
+    expect(emailJob.safeParse({ ...notice(), stillLocked: undefined }).success).toBe(false);
+  });
+});
+
 describe('data export e-mail (F-50)', () => {
   type Ready = Extract<EmailJob, { kind: 'data_export_ready' }>;
   const ready = (overrides: Partial<Ready> = {}): Ready => ({

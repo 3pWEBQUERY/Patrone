@@ -26,6 +26,7 @@ import {
   payoutAccountState,
   payoutHolderFor,
   PLATFORM_TIME_ZONE,
+  TRANSFER_WAIT_REASONS,
   type PayoutHolder,
   type PayoutInterval,
 } from '@aera/domain';
@@ -87,6 +88,18 @@ export const payoutsView = z.object({
   appliedInterval: z.enum(PAYOUT_INTERVALS).nullable(),
   /** The next payout day (YYYY-MM-DD in Zurich), once transfers arrive. */
   nextPayoutOn: z.string().nullable(),
+  /**
+   * Whether and why Aera's transfers to the account wait (section 27; F-75,
+   * points 1 to 3). What is on the account already, the provider pays out.
+   */
+  control: z.object({
+    /** Empty when transfers go; `review` before the first payout, `hold`, `locked`. */
+    waits: z.array(z.enum(TRANSFER_WAIT_REASONS)),
+    /** An admin's hold with the reason the creator was told by e-mail. */
+    hold: z.object({ reason: z.string(), since: z.date() }).nullable(),
+    /** Where to ask about a hold (F-75, point 7); null while none is configured. */
+    supportEmail: z.string().nullable(),
+  }),
   payouts: z.array(
     z.object({
       id: z.string(),
@@ -173,13 +186,16 @@ function day(date: { year: number; month: number; day: number }): string {
 
 export async function payoutsViewOf(deps: PayoutDeps, tenant: TenantDb): Promise<PayoutsView> {
   const at = deps.now();
-  const [minor, current, candidate, interval, payouts] = await Promise.all([
+  const [minor, current, candidate, interval, payouts, control] = await Promise.all([
     creatorIsMinor(deps.db, tenant.creatorId, at),
     currentPayoutAccount(tenant),
     candidatePayoutAccount(tenant),
     wantedPayoutInterval(tenant),
     payoutsOf(tenant, PAYOUTS_SHOWN),
+    deps.db.payoutControl.stateOf(tenant.creatorId),
   ]);
+  // The creator is the tenant of this request: it exists while the request runs.
+  if (control === null) throw new Error(`No creator ${tenant.creatorId} for its payouts`);
   const consent = minor ? await givenConsentOf(tenant) : null;
   const ready =
     current !== null &&
@@ -197,6 +213,14 @@ export async function payoutsViewOf(deps: PayoutDeps, tenant: TenantDb): Promise
     interval,
     appliedInterval: current?.appliedInterval ?? null,
     nextPayoutOn: ready ? day(nextPayoutDay(interval, PLATFORM_TIME_ZONE, at)) : null,
+    control: {
+      waits: [...control.waits],
+      hold:
+        control.hold === null
+          ? null
+          : { reason: control.hold.reason, since: control.hold.createdAt },
+      supportEmail: deps.config.supportEmail,
+    },
     payouts: payouts.map((payout) => ({
       id: payout.id,
       amount: Number(payout.amount),

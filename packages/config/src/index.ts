@@ -228,6 +228,9 @@ export const apiSchema = platformSchema.extend({
   SPOT_CHECK_SIZE: positiveInt.max(500),
   SPOT_CHECK_DAYS: positiveInt,
   SPOT_CHECK_DUE_HOURS: positiveInt,
+  // F-75, point 7: where the Studio sends a creator whose payouts are held;
+  // without it the Studio gives the reason alone.
+  SUPPORT_EMAIL: z.preprocess((value) => (value === '' ? undefined : value), z.email().optional()),
   ...storageSchema.shape,
   ...mediaSchema.shape,
   ...paymentsSchema.shape,
@@ -418,6 +421,8 @@ export interface ApiConfig extends PlatformConfig {
   /** Checks the links in e-mails that end them (EMAIL_LINK_SECRET). */
   emailLinkKey: Buffer;
   moderation: ModerationConfig;
+  /** The support's address the Studio names (F-75, point 7); null while none is set. */
+  supportEmail: string | null;
   stripe: StripeConfig | null;
   checkout: CheckoutConfig;
   memberships: MembershipConfig;
@@ -876,6 +881,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
       spotCheckDays: parsed.SPOT_CHECK_DAYS,
       spotCheckDueHours: parsed.SPOT_CHECK_DUE_HOURS,
     },
+    supportEmail: parsed.SUPPORT_EMAIL ?? null,
     stripe,
     checkout,
     memberships: { pausesPerYear: parsed.MEMBERSHIP_PAUSES_PER_YEAR },

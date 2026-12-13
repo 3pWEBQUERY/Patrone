@@ -1402,6 +1402,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
      - **Währungen:** jede Währung genau und für sich. Darunter steht eine Summe in CHF, umgerechnet zum EZB-Kurs vom Tag der Buchung, mit Fussnote (wie F-70).
      - **Quelle:** Alle Beträge kommen direkt aus dem Kontobuch, nicht aus den Tageswerten der Creator.
   6. **Protokoll:** Jede Freigabe, jedes Anhalten und Freigeben mit Begründung, und jeder Blick auf die Übersicht und die Kennzahlen.
-- **Bis zur Antwort:** wie vorgeschlagen gebaut.
+  7. **Adresse des Supports** (nachgetragen am 13.12.2026): Punkt 2 nennt sie im Studio, aber es gibt sie noch nicht; weder PRD noch Vorlagen nennen eine. Sie ist Konfiguration wie die Domain: `SUPPORT_EMAIL`. Frage: Welche Adresse soll das sein? Sie liesse sich auch für F-53 Punkt 4 nutzen.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut. Zu 7: Ist `SUPPORT_EMAIL` leer, zeigt das Studio die Begründung ohne Adresse. Lokal steht in `.env.example` der Platzhalter `support@aera.localhost` (wie bei `MAIL_FROM`); auf Railway ist nichts gesetzt.
 - **Blockiert:** nichts (Vorschlag wird gebaut). F-53 Punkt 3 (Überweisungen anhalten, wenn die Zustimmung von einer anderen Person kommt) bleibt offen; das Anhalten aus Punkt 2 liesse sich dafür nutzen. Gebraucht vor Abschnitt 29.
 - **Antwort:** offen

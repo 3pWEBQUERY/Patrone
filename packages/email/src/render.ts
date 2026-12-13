@@ -215,6 +215,45 @@ function moderationNotice(
   return { subject: format(job.locale, texts.subject[job.action][type], values), text, html };
 }
 
+function payoutNotice(
+  job: Extract<EmailJob, { kind: 'payout_notice' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.payoutNotice;
+  const page = format(job.locale, texts.page, {
+    recipient: job.recipient,
+    named: job.pageName === null ? 'no' : 'yes',
+    name: job.pageName ?? '',
+  });
+  const values = { page, recipient: job.recipient };
+  const lines = [format(job.locale, texts.body[job.action], values)];
+  if (job.action === 'release') {
+    lines.push(format(job.locale, texts.released[job.stillLocked ? 'locked' : 'go'], values));
+  }
+  const reason = paragraphs(job.reason);
+  const footer = texts.footer[job.recipient];
+  const html = layout(
+    job.locale,
+    lines[0] ?? '',
+    [
+      ...lines.map((line) => `<p style="margin:0 0 16px">${escapeHtml(line)}</p>`),
+      `<p style="margin:8px 0 8px;font-weight:600">${escapeHtml(texts.reason)}</p>`,
+      ...reason.map(
+        (part) => `<p style="margin:0 0 16px">${escapeHtml(part).replaceAll('\n', '<br>')}</p>`,
+      ),
+    ].join('\n'),
+    footer,
+  );
+  const text = [
+    ...lines.flatMap((line) => [line, '']),
+    `${texts.reason}:`,
+    ...reason.flatMap((part) => [part, '']),
+    '—',
+    footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject[job.action], values), text, html };
+}
+
 function dataExportReady(
   job: Extract<EmailJob, { kind: 'data_export_ready' }>,
   t: Catalog,
@@ -776,6 +815,8 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return newPost(job, t);
     case 'moderation_notice':
       return moderationNotice(job, t);
+    case 'payout_notice':
+      return payoutNotice(job, t);
     case 'data_export_ready':
       return dataExportReady(job, t);
     case 'purchase_receipt':

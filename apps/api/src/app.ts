@@ -53,6 +53,7 @@ import type { PaymentJobs } from './payment-jobs.js';
 import type { PostMailJobs } from './post-mail-jobs.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './request-id.js';
 import { adminRoutes } from './routes/admin.js';
+import { adminPayoutRoutes } from './routes/admin-payouts.js';
 import { authRoutes } from './routes/auth.js';
 import { checkoutRoutes } from './routes/checkout.js';
 import { collectionRoutes } from './routes/collections.js';
@@ -414,6 +415,7 @@ export async function buildApp({
   await app.register(discoverRoutes, { db, now });
   await app.register(moderationRoutes, { config, db, limiter, now });
   await app.register(adminRoutes, { config, db, emails, storage, jobs: paymentJobs, now });
+  await app.register(adminPayoutRoutes, { config, db, emails, now });
   // Says over the shared connection; hears over one of its own, opened at the first page.
   const inboxEvents =
     givenInboxEvents ??

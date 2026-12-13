@@ -320,6 +320,17 @@ describe('loadApiConfig', () => {
     expect(() => loadApiConfig({ ...apiEnv, REPORT_DUE_HOURS: '0' })).toThrow(/REPORT_DUE_HOURS/);
   });
 
+  it('names the support only when an address is set (F-75, point 7)', () => {
+    expect(loadApiConfig(apiEnv).supportEmail).toBeNull();
+    expect(loadApiConfig({ ...apiEnv, SUPPORT_EMAIL: '' }).supportEmail).toBeNull();
+    expect(loadApiConfig({ ...apiEnv, SUPPORT_EMAIL: 'support@aera.localhost' }).supportEmail).toBe(
+      'support@aera.localhost',
+    );
+    expect(() => loadApiConfig({ ...apiEnv, SUPPORT_EMAIL: 'kein-support' })).toThrow(
+      /SUPPORT_EMAIL/,
+    );
+  });
+
   it('needs the web origin on the platform domain, and https in production', () => {
     expect(() => loadApiConfig({ ...apiEnv, WEB_ORIGIN: 'https://elsewhere.example' })).toThrow(
       /WEB_ORIGIN: must be PLATFORM_DOMAIN or one of its subdomains/,

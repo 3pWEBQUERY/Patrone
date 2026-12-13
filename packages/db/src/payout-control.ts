@@ -183,6 +183,27 @@ export async function heldAmountsOf(client: PrismaClient, creatorId: string): Pr
     .filter((amount) => amount.amount !== 0n);
 }
 
+/**
+ * Whether staff decide on the payouts of a page now: its review before the
+ * first payout is open, or an admin holds its payouts (F-75, points 1 and
+ * 2). The page, its posts and its products are then content the
+ * moderation may open (`moderation.underReview`).
+ */
+export async function payoutDecisionOpen(
+  client: PrismaClient,
+  creatorId: string,
+): Promise<boolean> {
+  const [hold, review, payment] = await Promise.all([
+    client.payoutHold.findFirst({ where: { creatorId, releasedAt: null }, select: { id: true } }),
+    client.payoutReview.findUnique({ where: { creatorId }, select: { creatorId: true } }),
+    client.ledgerTransaction.findFirst({
+      where: { creatorId, kind: 'payment' },
+      select: { id: true },
+    }),
+  ]);
+  return hold !== null || (review === null && payment !== null);
+}
+
 export function createPayoutControl(client: PrismaClient): PayoutControl {
   return {
     async stateOf(creatorId) {

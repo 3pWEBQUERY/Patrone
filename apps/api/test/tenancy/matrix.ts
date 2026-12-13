@@ -454,6 +454,44 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
     { method: 'GET', url: '/v1/admin/audit' },
     { method: 'GET', url: `/v1/admin/audit?creatorId=${world.a.creatorId}` },
   ],
+  // Section 27: review before the first payout, holds, overview, figures.
+  'GET /v1/admin/payout-reviews': () => [
+    { method: 'GET', url: '/v1/admin/payout-reviews' },
+    { method: 'GET', url: '/v1/admin/payout-reviews?offset=0&limit=5' },
+  ],
+  'GET /v1/admin/payout-reviews/:creatorId': (world) => [
+    { method: 'GET', url: `/v1/admin/payout-reviews/${world.a.creatorId}` },
+  ],
+  'POST /v1/admin/payout-reviews/:creatorId/release': (world) => [
+    { method: 'POST', url: `/v1/admin/payout-reviews/${world.a.creatorId}/release` },
+  ],
+  'POST /v1/admin/payouts/:creatorId/hold': (world) => [
+    {
+      method: 'POST',
+      url: `/v1/admin/payouts/${world.a.creatorId}/hold`,
+      payload: { reason: 'Prüfung' },
+    },
+  ],
+  'POST /v1/admin/payouts/:creatorId/release': (world) => [
+    {
+      method: 'POST',
+      url: `/v1/admin/payouts/${world.a.creatorId}/release`,
+      payload: { reason: 'Geklärt' },
+    },
+  ],
+  'GET /v1/admin/payments/disputes': () => [
+    { method: 'GET', url: '/v1/admin/payments/disputes' },
+    { method: 'GET', url: '/v1/admin/payments/disputes?fraudulent=true' },
+  ],
+  'GET /v1/admin/payments/refunds': () => [{ method: 'GET', url: '/v1/admin/payments/refunds' }],
+  'GET /v1/admin/payments/fraud-warnings': () => [
+    { method: 'GET', url: '/v1/admin/payments/fraud-warnings' },
+  ],
+  'GET /v1/admin/payments/held': () => [{ method: 'GET', url: '/v1/admin/payments/held' }],
+  'GET /v1/admin/metrics': () => [
+    { method: 'GET', url: '/v1/admin/metrics' },
+    { method: 'GET', url: '/v1/admin/metrics?period=12m' },
+  ],
 };
 
 /** GET routes answer HEAD as well; each is an entry of its own. */

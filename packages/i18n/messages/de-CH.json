@@ -1648,6 +1648,26 @@
       "reason": "Begründung der Moderation",
       "footer": "Diese E-Mail kommt von Aera, weil die Moderation über dein Konto oder deine Inhalte entschieden hat."
     },
+    "payoutNotice": {
+      "page": "{recipient, select, owner {deiner Seite} other {der Seite}}{named, select, yes { «{name}»} other {}}",
+      "subject": {
+        "hold": "Die Auszahlungen {page} sind angehalten",
+        "release": "Die Auszahlungen {page} sind wieder freigegeben"
+      },
+      "body": {
+        "hold": "Aera hat die Auszahlungen {page} angehalten. Solange sie angehalten sind, überweist Aera {recipient, select, owner {deinen Anteil} other {den Anteil der Seite}} nicht auf das Stripe-Konto; er bleibt bei Aera. Was schon auf dem Stripe-Konto liegt, zahlt Stripe weiter im gewählten Rhythmus auf die Bank aus.",
+        "release": "Aera hat das Anhalten der Auszahlungen {page} aufgehoben."
+      },
+      "released": {
+        "go": "Was gewartet hat, überweist Aera beim nächsten Lauf auf das Stripe-Konto.",
+        "locked": "Weil {recipient, select, owner {deine Seite oder dein Konto} other {die Seite oder das Konto der Person, der sie gehört,}} gesperrt ist, warten die Überweisungen weiter, bis die Sperre aufgehoben ist."
+      },
+      "reason": "Begründung",
+      "footer": {
+        "owner": "Diese E-Mail kommt von Aera, weil Aera über die Auszahlungen deiner Seite entschieden hat.",
+        "guardian": "Diese E-Mail kommt von Aera, weil das Auszahlungskonto der Seite auf dich lautet."
+      }
+    },
     "dataExportReady": {
       "subject": "Deine Daten sind bereit",
       "preview": "Du kannst sie bis zum {date} herunterladen.",
