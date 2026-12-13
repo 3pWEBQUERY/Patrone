@@ -17,7 +17,8 @@ Danach kommt **HALT C**: Vor Abschnitt 29 (Railway) wird angehalten.
 | 5 | `04c0677` | Probe-Wiederherstellung, Korrektur-Migration, Audit-Protokoll bei Kriterium 13, Schlussbericht |
 | Korrektur | `033c8fe` | zwei Browser-Tests aus der CI für Teil 4 (siehe «CI») |
 | CI | `3f1988c` | Ergebnis der CI für Teil 4 (rot, behoben in `033c8fe`) |
-| CI | dieser Commit | Ergebnis der CI für Teil 5 und `033c8fe` (grün); Migration auf der Vorschau eingespielt |
+| CI | `61a222b` | Ergebnis der CI für Teil 5 und `033c8fe` (grün); Migration auf der Vorschau eingespielt |
+| Korrektur | dieser Commit | Abschnitte in «Mein Bereich»: Anzeige bei schnellen Klicks, wackeliger WebKit-Test (siehe «Fehler») |
 
 Die Einzelheiten der Teile 1 bis 4 stehen im BAUPLAN unter Abschnitt 28. Dieser Bericht fasst die Abnahme zusammen und beschreibt Teil 5 genauer.
 
@@ -137,6 +138,14 @@ Beide mit Postgres 16.15 auf dem Rechner oben, je «Restore drill passed», dana
 - Alle drei enthalten in der Migration ein `BETWEEN`. Postgres speichert es als verschachteltes AND und schreibt es mit einem Klammerpaar mehr heraus. `pg_restore` liest diesen Text neu und macht die Verschachtelung flach. Die Regel ist dieselbe, der Text nicht. Geprüft an einer Hilfskopie, die danach gelöscht wurde.
 - **Im Skript:** Die Definitionen werden ohne Klammern verglichen. Objekte, deren Text nur in den Klammern abweicht, nennt die Probe mit Namen, statt sie zu verschweigen. Ein Vergleich ohne Klammern sähe auch ein verschobenes AND gegen OR nicht; deshalb stehen die Namen in der Ausgabe.
 
+### Eine ältere Antwort holte einen Abschnitt zurück (nach Teil 5, behoben)
+
+- **Anlass:** In WebKit war `mein-bereich.spec.ts:95` in zwei Läufen hintereinander erst in der Wiederholung grün. Beide Male fehlte nach dem Neuladen «Trinkgeld».
+- **Ursache im Test:** «Mein Bereich» schickt Änderungen der Reihe nach an den Server. «Trinkgeld» hinzufügen geht erst hinaus, wenn «Mitgliedschaft ausblenden» beantwortet ist. Der Test lud direkt danach neu und konnte so das letzte Speichern abbrechen. Er wartet jetzt auf diese Antwort.
+- **Dabei gefunden, im Produkt:** Jede Antwort setzte die Reihenfolge auf dem Bildschirm, auch wenn schon eine neuere Änderung unterwegs war. Bei zwei schnellen Klicks kam ein eben ausgeblendeter Abschnitt zurück, bis die zweite Antwort da war. Gespeichert wurde richtig, nur die Anzeige sprang.
+- **Behoben** in `apps/web/src/components/page/MyArea.tsx`: Solange Änderungen unterwegs sind, zeigt der Bildschirm die neueste. Nach der letzten Antwort zeigt er den Stand des Servers, nach einem Fehler den letzten bestätigten.
+- **Neuer Test** «keeps the newest order on screen while saves are on their way»: Er hält beide Anfragen an, lässt die erste durch und prüft, dass die neuere Reihenfolge stehen bleibt. Ohne die Korrektur ist er rot.
+
 ### Aus den Teilen 1 bis 4
 
 - **Sprunglink verlor den Token** (Teil 2, behoben): «Zum Inhalt» ersetzte auf `/zahlung`, `/zustimmung` und `/abmelden` das Fragment mit dem Token.
@@ -153,6 +162,7 @@ Beide mit Postgres 16.15 auf dem Rechner oben, je «Restore drill passed», dana
 - **Architekturtest:** 8 von 8.
 - **Lint, Typen und Formatierung:** sauber in `packages/db` und `apps/api`. `tools/restore-drill.sh` mit `bash -n`.
 - Die neue Migration ist in `aera_dev` mit `prisma migrate deploy` eingespielt. In `aera_load`, das keine Tabelle `_prisma_migrations` hat, ist sie direkt eingespielt.
+- **Korrektur nach Teil 5 (Abschnitte):** lokal in Chromium bei 390 und 1440 px beide Abschnittstests je dreimal, 12 von 12. Gegenprobe ohne die Korrektur: der neue Test rot. Die ganze Datei `mein-bereich.spec.ts`: 18 bestanden, **4 fehlgeschlagen**, alle vier mit Datei-Upload, der ohne S3 nicht weiterkommt. Web-Unit-Tests 386 von 386, Architekturtest 8 von 8. Firefox und WebKit laufen nur in der CI.
 
 ## Was für die Abnahme fehlt
 
@@ -195,3 +205,4 @@ Stufe 1 ist erst abgenommen, wenn alle 16 Kriterien erfüllt sind und das Tor «
   - Chromium 216 bestanden; Firefox 206 bestanden, 10 übersprungen; WebKit 205 bestanden, 10 übersprungen.
   - Die beiden Tests aus `033c8fe` (Veröffentlichen, Kriterium 7) sind in allen drei Browsern bei 390 und 1440 px im ersten Versuch grün.
   - In WebKit war wieder `mein-bereich.spec.ts:95` bei 1440 px erst in der Wiederholung grün, an derselben Stelle wie im Lauf davor: Nach dem Neuladen fehlte «Trinkgeld».
+- **Korrektur der Abschnitte (siehe «Fehler»):** Das Ergebnis wird nachgetragen.

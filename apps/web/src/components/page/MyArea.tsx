@@ -485,13 +485,27 @@ function Editor({
   });
   const flip = useFlip(view.sections);
 
+  /**
+   * Section changes still on their way, and the order the server holds. The
+   * saves go one after the other; the screen shows the newest change until
+   * the last of them is answered, so an older answer cannot take it back.
+   */
+  const sectionSaves = useRef<{ pending: number; held: readonly PageSection[] }>({
+    pending: 0,
+    held: [],
+  });
+
   /** Puts the sections in this order; undoes it on screen if that fails. */
   async function arrange(next: readonly PageSection[]): Promise<boolean> {
-    const before = view.sections;
+    const saves = sectionSaves.current;
+    if (saves.pending === 0) saves.held = view.sections;
+    saves.pending += 1;
     flip.capture();
     setView((current) => ({ ...current, sections: next }));
     const result = await send(`${base}/sections`, 'PUT', { sections: next });
-    setView((current) => ({ ...current, sections: result.ok ? result.data.sections : before }));
+    saves.pending -= 1;
+    if (result.ok) saves.held = result.data.sections;
+    if (saves.pending === 0) setView((current) => ({ ...current, sections: saves.held }));
     return result.ok;
   }
 

@@ -127,10 +127,22 @@ test.describe('Mein Bereich', () => {
       page.getByText('Trinkgeld ausgeblendet. Die Inhalte bleiben erhalten.'),
     ).toBeVisible();
     await expect(page.getByRole('link', { name: 'Trinkgeld geben' })).toHaveCount(0);
+    // Saves go one after the other, so adding «Trinkgeld» is sent only once
+    // hiding «Mitgliedschaft» is answered. The reload waits for that last save:
+    // reloading earlier can cancel it, and twice in CI WebKit found «Trinkgeld»
+    // missing after the reload.
+    const tipsAdded = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/page/sections') &&
+        response.request().method() === 'PUT' &&
+        (response.request().postDataJSON() as { sections: string[] }).sections.includes('tips') &&
+        response.ok(),
+    );
     await page.getByRole('button', { name: 'Mitgliedschaft ausblenden' }).click();
     await page.getByRole('button', { name: 'Trinkgeld', exact: true }).click();
     await expect(page.locator('[data-section=tips]')).toBeVisible();
     expect(await sectionOrder(page)).toEqual(['about', 'shop', 'posts', 'tips']);
+    await tipsAdded;
 
     // Courses and forum come later (F-03).
     await expect(page.getByRole('button', { name: /^Kurse/ })).toBeDisabled();
@@ -140,6 +152,46 @@ test.describe('Mein Bereich', () => {
     await expect(page.locator('[data-section=tips]')).toBeVisible();
     expect(await sectionOrder(page)).toEqual(['about', 'shop', 'posts', 'tips']);
     await expect(page.getByRole('button', { name: 'Mitgliedschaft', exact: true })).toBeEnabled();
+  });
+
+  test('keeps the newest order on screen while saves are on their way', async ({ page }) => {
+    await openMyArea(page, 'mb-quick');
+    expect(await sectionOrder(page)).toEqual(['about', 'membership', 'posts', 'shop', 'tips']);
+
+    // Both saves wait at the door until the test lets them through, so the
+    // answer to the first one comes while the second is still on its way.
+    let letFirstThrough = () => {};
+    let letSecondThrough = () => {};
+    const first = new Promise<void>((resolve) => (letFirstThrough = resolve));
+    const second = new Promise<void>((resolve) => (letSecondThrough = resolve));
+    await page.route('**/page/sections', async (route) => {
+      const { sections } = route.request().postDataJSON() as { sections: string[] };
+      await (sections.includes('shop') ? first : second);
+      await route.continue();
+    });
+
+    await page.getByRole('button', { name: 'Mitgliedschaft ausblenden' }).click();
+    await page.getByRole('button', { name: 'Shop ausblenden' }).click();
+    expect(await sectionOrder(page)).toEqual(['about', 'posts', 'tips']);
+
+    // The first answer still lists «Shop»; the screen keeps the newer order.
+    letFirstThrough();
+    await expect(
+      page.getByText('Mitgliedschaft ausgeblendet. Die Inhalte bleiben erhalten.'),
+    ).toBeVisible();
+    expect(await sectionOrder(page)).toEqual(['about', 'posts', 'tips']);
+
+    const lastSaved = page.waitForResponse(
+      (response) => response.url().endsWith('/page/sections') && response.ok(),
+    );
+    letSecondThrough();
+    await lastSaved;
+    expect(await sectionOrder(page)).toEqual(['about', 'posts', 'tips']);
+    await page.unroute('**/page/sections');
+
+    await page.reload();
+    await expect(page.locator('[data-section=posts]')).toBeVisible();
+    expect(await sectionOrder(page)).toEqual(['about', 'posts', 'tips']);
   });
 
   test('shows the page as fans see it', async ({ page }) => {
