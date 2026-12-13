@@ -20,7 +20,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-08 | Messung im Onboarding und Einwilligung | ON-11 in 5 | vor 5 | beantwortet |
 | F-09 | Erziehungsberechtigte Person und Stripe-Konto für Minderjährige | Teile von 5 und 18 | vor 5 | entschieden (Claude) |
 | F-10 | Währungen, Umrechnung, Rundung, Preisgrenzen | E-7 in 7 | vor 7 | beantwortet |
-| F-11 | Bezahlte Nachrichten: Standardfrist und Standardpreis | Teil von 24 | vor 24 | offen |
+| F-11 | Bezahlte Nachrichten: Standardfrist und Standardpreis | nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
 | F-12 | Wie ein Creator in Stufe 1 zum Pro-Tarif kommt | S-7 in 11 | vor 11 | offen |
 | F-13 | Seite offline nehmen bei laufenden Mitgliedschaften | nichts mehr | vor 19 | beantwortet |
 | F-14 | Mindestalter 16 beim Gastkauf | Teil von 19 | vor 19 | offen |
@@ -82,6 +82,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-70 | Einnahmen und Auswertungen: Währungen, Zeitraum, Saldo, Kennzahlen | nichts (Vorschlag gebaut) | vor 29 | offen |
 | F-71 | Monatliche Abrechnung für Creator | nichts (Vorschlag gebaut); steuerliche Form an der Steuerrolle | vor 29 | offen |
 | F-72 | Aufrufe je Beitrag und Kaufquote (V-8) | Aufrufe und Kaufquote in 23 | vor 29 | offen |
+| F-73 | Postfach: wer schreibt, was eine Antwort ist, bezahlte Anhänge, Vorlagen | nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
 
 ---
 
@@ -252,7 +253,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:**
   - Startwert CHF 5.
   - Frist 72 Stunden, einstellbar von 24 Stunden bis 7 Tage.
-- **Blockiert:** Teil von Abschnitt 24
+- **Bis zur Antwort (13.12.2026):** wie vorgeschlagen gebaut. Startwerte aus der Konfiguration (`PAID_MESSAGE_DEFAULT_PRICE_MINOR`, `PAID_MESSAGE_DEFAULT_DEADLINE_HOURS`); jeder Creator stellt Preis und Frist selbst ein (F-73).
+- **Blockiert:** nichts (Vorschlag gebaut, einstellbar). Gebraucht vor Abschnitt 29.
 - **Antwort:** offen
 
 ### F-12 Pro-Tarif in Stufe 1
@@ -1218,4 +1220,61 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   3. Die Tabelle «Umsatz je Beitrag» bekommt die Spalten «Aufrufe» und «Kaufquote».
 - **Bis zur Antwort:** Es wird nichts gezählt. «Umsatz je Beitrag» zeigt Käufe und Umsatz wie die Vorlage.
 - **Blockiert:** Aufrufe und Kaufquote (V-8) in Abschnitt 23. Gebraucht vor Abschnitt 29.
+- **Antwort:** offen
+
+### F-73 Postfach: wer schreibt, was eine Antwort ist, bezahlte Anhänge, Vorlagen
+- **Frage:** Wer darf einem Creator schreiben, und was kostet es? Was gilt als Antwort auf eine bezahlte Nachricht? Wie funktionieren bezahlte Anhänge, Filter, Vorlagen und Schnellantworten?
+- **Hintergrund:**
+  - D-1: «Der Creator legt fest, wer schreiben darf.» Welche Wahl er hat, sagen weder PRD noch Vorlage.
+  - D-2: Der Fan zahlt für eine Nachricht mit Antwortfrist; ohne Antwort wird automatisch erstattet. Kriterium 7: «vollständig erstattet». PRD Abschnitt 9: Der Transfer folgt erst nach der Lieferung.
+  - Die Vorlage zeigt im Studio unter «Community» nur bezahlte Nachrichten. Je Nachricht stehen da der Fan, «CHF 5.00 bezahlt», «Noch N Std.» oder «Beantwortet» und der Text, darunter das Antwortfeld (2 bis 1200 Zeichen, «Antwort senden», Toast «Antwort gesendet.»). Unter «Start» steht die Aufgabe «N bezahlte Nachrichten beantworten» mit «Postfach öffnen». Auf der Seite gibt es «Nachricht schreiben», ohne Ablauf dahinter. Für Fans gibt es keine Vorlage (F-06).
+  - D-3: Der Creator sendet Bild, Video oder Datei gesperrt, der Fan schaltet gegen Preis frei. D-4: Filter (bezahlt, unbeantwortet, Frist läuft ab), Vorlagen, Schnellantworten. Die Vorlage zeigt beides nicht.
+  - Unter 18 ist das Postfach in der Vorlage ganz geschlossen (seit Abschnitt 5 so gebaut). Damit gibt es unter 18 auch keine bezahlten Nachrichten und Anhänge (PRD Abschnitt 2).
+- **Vorschlag:**
+  1. **Wer schreiben darf** (Studio › Community, Karte «Einstellungen»), eine Wahl aus drei:
+     - «Alle Fans, gegen Bezahlung» (Startwert; so zeigt es die Vorlage),
+     - «Mitglieder kostenlos, alle anderen gegen Bezahlung»,
+     - «Nur Mitglieder, kostenlos».
+
+     Mitglied ist, wer gerade Zugang zu einer Stufe der Seite hat. Schreiben geht nur angemeldet, damit die Antwort den Fan erreicht. Eine Unterhaltung beginnt immer der Fan; Nachrichten an viele Fans sind D-5 (Stufe 2).
+  2. **Eine Unterhaltung je Fan und Seite.** Fans schreiben Text, 2 bis 1200 Zeichen, ohne Anhänge. Kostet das Schreiben, kostet jede Nachricht den Preis. Sie erreicht den Creator erst, wenn sie bezahlt ist; bis dahin sieht sie nur der Fan, als «Noch nicht bezahlt». Nachrichten lassen sich weder ändern noch löschen.
+  3. **Preis und Frist** (F-11):
+     - Startwerte CHF 5 und 72 Stunden.
+     - Der Creator stellt den Preis ein wie bei einem Einzelkauf (CHF 1 bis 999, in EUR und USD umgerechnet wie bei Beiträgen) und die Frist von 1 bis 7 Tagen.
+     - Änderungen gelten für neue Nachrichten.
+     - Die Frist beginnt, wenn die Zahlung gebucht ist.
+  4. **Antwort:**
+     - Die nächste Nachricht des Creators in der Unterhaltung beantwortet alle bezahlten Nachrichten des Fans, die dann noch offen sind.
+     - Erst dann wird der Anteil des Creators zur Überweisung angesetzt, frühestens nach der üblichen Verzögerung für neue Creator (7 Tage ab der Zahlung).
+     - Eine Antwort nach Ablauf der Frist zählt nicht; die Nachricht ist dann erstattet.
+  5. **Ohne Antwort:**
+     - Mit dem Ablauf der Frist erstattet Aera den vollen Betrag, mit Gutschrift und E-Mail wie jede Erstattung (Abschnitt 22). Die Zahlungsgebühr trägt die Plattform (F-67, `REFUND_FEE_BEARER`).
+     - Der Creator hat noch nichts bekommen, also wird nichts zurückgeholt.
+     - Im Postfach steht die Nachricht weiter, mit «Erstattet, Frist abgelaufen».
+  6. **Bezahlte Anhänge:**
+     - Der Creator hängt an eine Antwort ein Bild, ein Video, eine Audiodatei oder eine Datei, ohne Preis (frei) oder mit Preis wie bei einem Einzelkauf.
+     - Der Fan sieht Art, Grösse und Preis, nicht den Inhalt; der Server liefert ihn vor der Freischaltung nicht aus, auch nicht verschwommen.
+     - Der Fan schaltet ihn mit einem Kauf frei wie einen Beitrag. Der Anteil wird wie bei einem Einzelkauf überwiesen, und Erstattungen gelten wie dort.
+     - Anhänge gibt es in jeder Unterhaltung, auch in einer kostenlosen.
+  7. **Filter:**
+     - «Alle»
+     - «Bezahlt»
+     - «Unbeantwortet»: die letzte Nachricht ist vom Fan.
+     - «Frist läuft ab»: eine bezahlte Nachricht ist offen, und die Frist endet in weniger als 24 Stunden.
+  8. **Vorlagen und Schnellantworten:**
+     - Der Creator speichert bis zu 20 Vorlagen (Name bis 60 Zeichen, Text bis 1200).
+     - Im Antwortfeld fügt «Vorlage einfügen» eine davon ein.
+     - Bis zu drei, die er als Schnellantwort markiert, stehen als Chips unter dem Feld. Ein Klick fügt den Text ein, sendet ihn aber nicht.
+  9. **E-Mails** (unter «Benachrichtigungen» abbestellbar, F-6):
+     - Der Creator bekommt eine E-Mail zu jeder neuen bezahlten Nachricht und 12 Stunden vor Ablauf der Frist, wenn sie noch offen ist. Zu kostenlosen Nachrichten kommt höchstens eine E-Mail je Unterhaltung und Stunde.
+     - Der Fan bekommt eine E-Mail, wenn der Creator antwortet, höchstens eine je Unterhaltung und Stunde.
+  10. **Echtzeit:**
+      - Postfach im Studio, Unterhaltung des Fans und die Aufgabe unter «Start» aktualisieren sich über WebSocket.
+      - Ohne Verbindung gilt der Stand beim nächsten Laden.
+  11. **Sperren und Melden:**
+      - Der Creator kann einen Fan sperren; er kann dann nicht mehr schreiben. Offene bezahlte Nachrichten laufen weiter, bis sie beantwortet oder erstattet sind.
+      - Creator und Fan können eine Nachricht oder einen Anhang der Moderation melden (Abschnitt 14). Die Moderation sieht nur die gemeldete Nachricht.
+  12. **Konto gelöscht:** Die Nachrichten eines gelöschten Kontos verlieren ihren Text («Gelöschtes Konto»). Zahlungen bleiben im Kontobuch. Der Datenexport eines Fans (Abschnitt 15) enthält seine Unterhaltungen.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut; Preis, Frist und wer schreiben darf sind je Creator einstellbar.
+- **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29.
 - **Antwort:** offen

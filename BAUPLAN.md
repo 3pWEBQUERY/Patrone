@@ -1432,7 +1432,65 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Unter-18-Sperre.
   - Mandantenmatrix.
 - **Kriterien:** **7**.
-- **Stand:** offen
+- **Plan (13.12.2026):**
+  - **Fragen:**
+    - F-73 neu (wer schreiben darf, was eine Antwort ist, bezahlte Anhänge, Filter, Vorlagen, E-Mails, Sperren und Melden): Der Vorschlag wird gebaut.
+    - F-11 (Preis und Frist): Der Vorschlag wird gebaut, mit Startwerten aus der Konfiguration; jeder Creator stellt Preis und Frist selbst ein.
+    - F-26 (Stripe-Testmodus): Geprüft wird gegen den Stripe-Ersatz.
+  - **Was die Vorlage zeigt:**
+    - Studio › Community: Karte «Postfach» mit Fan, «CHF 5.00 bezahlt», «Noch N Std.» oder «Beantwortet», Text und Antwortfeld. Leerzustand «Noch keine Nachrichten».
+    - Studio › Start: Aufgabe «N bezahlte Nachrichten beantworten» mit «Noch N Std.» und «Postfach öffnen».
+    - Seite: «Nachricht schreiben» bei eingeschaltetem Postfach.
+    - Unter 18 ist das Postfach geschlossen (seit Abschnitt 5). Damit gilt die Sperre für alles Bezahlte im Postfach.
+    - Für Fans gibt es keine Vorlage (F-06).
+  - **Grundsätze:**
+    - Wer eine Unterhaltung sehen, in ihr schreiben oder einen Anhang öffnen darf, entscheidet `@aera/access`, auch für WebSocket und Medien-Links.
+    - Eine bezahlte Nachricht ist eine Bestellung wie ein Einzelkauf, nur ohne Berechtigung. Ihr Transfer wird erst mit der Antwort angesetzt.
+    - Die Erstattung bei Fristablauf läuft über `requestRefund` mit Herkunft `automatic` (Abschnitt 22). Sie ist voll, und es wird nichts zurückgeholt, weil der Creator nichts bekommen hat.
+    - Antwort und Fristablauf schliessen sich in der Datenbank aus: Wer die Zeile zuerst sperrt, gewinnt.
+  - **Teil 1, Fundament:**
+    - Regeln in `domain` (`inbox`):
+      - Wer schreiben darf, nach Einstellung und Mitgliedschaft: kostenlos, gegen Bezahlung oder gar nicht.
+      - Grenzen für Text, Preis (wie beim Einzelkauf), Frist und Vorlagen.
+      - Stand einer bezahlten Nachricht (wartet auf Zahlung, offen, beantwortet, erstattet), Fälligkeit, «Frist läuft ab», Erinnerung.
+      - Welche Nachrichten eine Antwort beantwortet; wann ihr Transfer fällig ist.
+      - Filter.
+    - Konfiguration: Grenzen der Frist und Vorlauf der Erinnerung, zu den bestehenden Startwerten für Preis und Frist.
+    - Migration:
+      - `inbox_settings`, `conversations`, `messages` (bezahlt mit Bestellung, Frist und Stand), `message_attachments`, `reply_templates`, `inbox_blocks`.
+      - Neue Werte: Bestellarten `message` und `attachment`, Ressource `attachment`, Meldeziel `message`, Benachrichtigungsarten.
+      - Prüfungen und Trigger: Nachrichten nur ergänzen; ein Stand geht nur vorwärts; der Text verschwindet nur mit dem Konto.
+    - db-Modul `inbox`, jede Abfrage mit `creator_id`:
+      - Unterhaltungen mit Filter und Cursor; Nachrichten lesen.
+      - Schreiben, kostenlos oder als bezahlte Nachricht, die auf die Zahlung wartet.
+      - Antworten: in einer Transaktion die offenen bezahlten Nachrichten beantworten und ihre Transfers ansetzen.
+      - Fällige Fristen holen; Einstellungen, Vorlagen und Sperren.
+  - **Teil 2, Zahlung, Zugriff, Worker, E-Mails:**
+    - Checkout für Nachricht und Anhang. Nach der Zahlung ist die Nachricht offen, und die Frist läuft; ein bezahlter Anhang bekommt eine Berechtigung.
+    - Erstattungen und Rückbuchungen kennen beide Arten (Folgen für den Zugang, Rückholung).
+    - `@aera/access`: Zugang zu Unterhaltung und Anhang, Recht zu schreiben.
+    - Worker: Fristen prüfen und erstatten, Erinnerungen.
+    - E-Mails: neue bezahlte Nachricht, Erinnerung, Antwort an den Fan, kostenlose Nachricht (gebündelt), in de-CH und en.
+    - Echtzeit über Redis (`aera:inbox:changed`).
+  - **Teil 3, API:**
+    - Fan: eigene Unterhaltungen, schreiben (kostenlos oder mit Checkout), Unterhaltung lesen, Echtzeit.
+    - Studio: Postfach mit Filter, Unterhaltung, Antworten mit Anhang, Einstellungen, Vorlagen, Sperren, Echtzeit, die Aufgabe für «Start».
+    - Melden einer Nachricht oder eines Anhangs.
+    - Mandantenmatrix für alle neuen Routen.
+  - **Teil 4, Web:**
+    - Studio › Community nach Vorlage, mit Filtern, Unterhaltung, Vorlagen und Schnellantworten, Anhängen und Einstellungen. Studio › Start mit der Aufgabe.
+    - Seite: «Nachricht schreiben» mit Dialog und Embedded Checkout.
+    - Konto › Postfach mit Unterhaltungen, Anhängen und Freischalten. Konto › Benachrichtigungen mit den neuen Arten.
+  - **Teil 5, Prüfung:**
+    - Unit- und Datenbanktests für Regeln, Stand, Wettlauf von Antwort und Frist, Buchungen.
+    - E2E gegen den Stripe-Ersatz:
+      - Kriterium 7: Frist läuft ab, volle Erstattung mit Gegenbuchung und Gutschrift.
+      - Antwort innert Frist setzt den Transfer an.
+      - Nur Mitglieder.
+      - Bezahlter Anhang.
+      - Sperre unter 18.
+    - Fotos 390 und 1440 px, axe, Bericht.
+- **Stand:** in Arbeit.
 
 ### 25. Stream-Alerts
 - **PRD:** SW-1.
