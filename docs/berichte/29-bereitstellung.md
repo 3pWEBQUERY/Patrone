@@ -249,3 +249,7 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
 - Für einen eingeschränkten Schlüssel (`rk_test_…`) fehlt noch die Liste der Rechte, die der Adapter braucht. Bis sie steht, geht auch ein geheimer Schlüssel der Sandbox (`sk_test_…`).
 - Die Prüfung im Stripe-Testmodus läuft, sobald die Schlüssel eingetragen sind (F-26).
 - Teil 4 (Umgebungen je Pull Request), Teil 5 (Probe-Wiederherstellung, F-78), Teil 6 (Produktion, F-79).
+
+## Teil 4: Umgebungen je Pull Request
+
+**Stand: wartet auf F-81.** Railway legt solche Umgebungen an, wenn die Funktion in den Projekteinstellungen unter «Environments» eingeschaltet ist. Keines meiner Werkzeuge kann das einschalten; der Weg über GitHub Actions bräuchte ein Railway-Token als Geheimnis im Repository. Ausserdem entstehen die Umgebungen nur für Pull Requests, und wir arbeiten heute auf einem Zweig ohne Pull Requests. Vorschlag in F-81: einschalten, sobald mit Pull Requests gearbeitet wird, mit der Vorschau als Vorlage und mit «Focused PR Environments». Mit dem ersten Pull Request prüfe ich dann, dass die Datenbank leer beginnt.

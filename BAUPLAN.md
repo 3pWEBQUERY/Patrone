@@ -2322,10 +2322,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Die Umgebung heisst weiter «vorschau»: Keines meiner Werkzeuge benennt eine Umgebung um. «vorschau» ist das Staging.
       - Tests und die Liste dessen, was Alexander für Stripe einträgt: `docs/berichte/29-bereitstellung.md`.
   - **Teil 4, Umgebungen je Pull Request:** über die eingebaute Funktion von Railway mit Staging als Vorlage, mit eigener, leerer Datenbank je Pull Request. Geht das nicht ohne Zugang, den nur Alexander anlegen kann, kommt es als Frage in `docs/OFFENE-FRAGEN.md`.
+    - **Stand Teil 4 (13.12.2026): wartet auf F-81.** Eingeschaltet wird die Funktion in den Projekteinstellungen von Railway; dafür habe ich kein Werkzeug. Ohne Pull Requests bliebe sie ungenutzt. Vorschlag: einschalten, sobald mit Pull Requests gearbeitet wird.
   - **Teil 5, Sicherung und Probe:** Probe-Wiederherstellung auf Railway auf einen Zeitpunkt, mit Abgleich der Kontobuch-Summen wie in Abschnitt 28. Sicherung ausserhalb von Railway nach F-78: Der Job wird gebaut und lokal gegen den S3-Speicher getestet; ausgeliefert wird er, sobald das Ziel feststeht.
   - **Teil 6, Produktion:** wartet auf F-79.
   - **Bericht** `docs/berichte/29-bereitstellung.md` mit allem, was auf Railway angelegt ist, und einem Ablauf, nach dem die Produktion entsteht.
-  - **Neue Fragen:** F-78 (Sicherung ausserhalb von Railway), F-79 (Produktion vor Domain und Stripe-Freigabe), F-80 (Row Level Security, nach Teil 1).
+  - **Neue Fragen:** F-78 (Sicherung ausserhalb von Railway), F-79 (Produktion vor Domain und Stripe-Freigabe), F-80 (Row Level Security, nach Teil 1), F-81 (Umgebungen je Pull Request, nach Teil 3).
 - **Stand:** in Arbeit (Teile 1 und 2 gebaut, Teil 3 auf Railway eingerichtet bis auf die Stripe-Schlüssel, 13.12.2026). Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
 
 ---

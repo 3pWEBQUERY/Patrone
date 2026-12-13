@@ -90,6 +90,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-78 | Sicherung der Datenbank ausserhalb von Railway | Sicherung ausserhalb von Railway in 29 (Job wird gebaut, Ziel fehlt) | vor dem Start | offen |
 | F-79 | Produktion vor Domain, Rechtstexten und Stripe-Freigabe | Teil 6 von 29 (Produktion) | vor dem Start | offen |
 | F-80 | Row Level Security in Postgres als zweite Sperre für Regel 4 | nichts (Vorschlag: nicht in Stufe 1) | vor Stufe 2 | offen |
+| F-81 | Umgebungen je Pull Request | Teil 4 von 29 | nicht für den Start nötig | offen |
 
 ---
 
@@ -1501,4 +1502,19 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   3. Wenn du die zusätzliche Sperre schon früher willst, beginnt sie mit den heikelsten Tabellen: Kontobuch, Freischaltungen und Postfach. Die Abläufe über alle Seiten bekommen dann einen eigenen Benutzer, der nur lesen darf.
 - **Bis zur Antwort:** keine Row Level Security. Nichts ist blockiert.
 - **Blockiert:** nichts. Gebraucht vor Stufe 2.
+- **Antwort:** offen
+
+### F-81 Umgebungen je Pull Request
+- **Frage:** Sollen die Umgebungen je Pull Request auf Railway jetzt eingeschaltet werden, obwohl wir heute ohne Pull Requests arbeiten?
+- **Hintergrund:**
+  - Abschnitt 29 nennt Umgebungen je Pull Request (Teil 4). Railway legt dann für jeden offenen Pull Request eine Kopie einer gewählten Umgebung an und entfernt sie wieder, wenn der Pull Request geschlossen wird. «Focused PR Environments» liefern in einem Monorepo nur die Dienste aus, die der Pull Request berührt.
+  - Eingeschaltet wird das in den Projekteinstellungen von Railway unter «Environments». Keines meiner Werkzeuge kann diese Einstellung setzen. Der andere Weg über GitHub Actions bräuchte ein Railway-Token als Geheimnis im Repository; das kannst nur du anlegen.
+  - Heute entsteht alles auf einem Arbeitszweig, und ich lege Pull Requests nur auf deinen Auftrag an. Ohne Pull Request entsteht auch keine solche Umgebung. Eingeschaltet bliebe die Funktion also ungenutzt.
+  - Jede dieser Umgebungen läuft mit echten Diensten und kostet wie die Vorschau, solange der Pull Request offen ist. ClamAV braucht dort rund 1 GB Arbeitsspeicher (F-79).
+  - Ob Railway beim Kopieren die Daten der Datenbank mitnimmt oder mit einer leeren Datenbank beginnt, ist nicht geprüft; die Doku war mit meinen Werkzeugen nicht vollständig lesbar. Für Aera muss es eine leere Datenbank sein, denn die Vorschau enthält echte Konten. Die Shared Variables (Datenbank-Passwörter, später die Stripe-Testschlüssel) würden mitkopiert.
+- **Vorschlag:**
+  1. Jetzt nicht einschalten. Solange wir ohne Pull Requests arbeiten, prüft die CI jeden Push, und die Vorschau zeigt den Stand des Arbeitszweigs.
+  2. Einschalten, sobald mit Pull Requests gearbeitet wird, spätestens wenn eine zweite Person am Code mitarbeitet. Dann mit der Vorschau als Vorlage und mit «Focused PR Environments». Mit dem ersten Pull Request prüfe ich, dass die Datenbank leer beginnt, die Rollen und Migrationen vor dem Start durchlaufen und keine Daten der Vorschau sichtbar sind.
+- **Bis zur Antwort:** keine Umgebungen je Pull Request.
+- **Blockiert:** Teil 4 von Abschnitt 29. Nicht nötig für den Start.
 - **Antwort:** offen
