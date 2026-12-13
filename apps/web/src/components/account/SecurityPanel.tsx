@@ -30,7 +30,8 @@ export interface SecurityPanelProps {
   secondFactor: SecondFactorState;
   csrfToken: string;
   factors: Factors;
-  sessions: SessionList['sessions'];
+  /** Null while staff still set up their factor: the API lists no devices then (F-07). */
+  sessions: SessionList['sessions'] | null;
 }
 
 /** Which removal waits for its confirmation in the dialog. */
@@ -344,45 +345,7 @@ function Panel({ secondFactor, csrfToken, factors, sessions }: SecurityPanelProp
         )}
       </Card>
 
-      <Card title={t('sessions.title')}>
-        <ul className={styles.list}>
-          {sessions.map((entry) => {
-            const device = describeDevice(entry.userAgent);
-            const name =
-              device === null ? t('sessions.unknownDevice') : t('sessions.device', { ...device });
-            return (
-              <li key={entry.id} className={styles.item}>
-                <div>
-                  <b>
-                    {name}
-                    {entry.current && <Badge tone="live">{t('sessions.thisDevice')}</Badge>}
-                  </b>
-                  <small>
-                    {t('sessions.since', {
-                      date: date(entry.createdAt),
-                      method: t(`sessions.methods.${entry.method}`),
-                    })}
-                  </small>
-                  <small>{t('sessions.seen', { date: date(entry.lastSeenAt) })}</small>
-                </div>
-                {!entry.current && (
-                  <TextButton
-                    disabled={working}
-                    aria-label={t('sessions.endLabel', { device: name })}
-                    onClick={() => void endSession(entry.id)}
-                  >
-                    {t('sessions.end')}
-                  </TextButton>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-        {errors.sessions !== undefined && (
-          <p className={styles.error} role="alert">
-            {errors.sessions}
-          </p>
-        )}
+      {sessions === null ? (
         <div className={styles.signOut}>
           <Button
             loading={busy === 'signOut'}
@@ -391,15 +354,65 @@ function Panel({ secondFactor, csrfToken, factors, sessions }: SecurityPanelProp
           >
             {auth('signOut')}
           </Button>
-          <Button
-            variant="line"
-            disabled={working}
-            onClick={() => setPending({ kind: 'everywhere' })}
-          >
-            {t('sessions.everywhere')}
-          </Button>
         </div>
-      </Card>
+      ) : (
+        <Card title={t('sessions.title')}>
+          <ul className={styles.list}>
+            {sessions.map((entry) => {
+              const device = describeDevice(entry.userAgent);
+              const name =
+                device === null ? t('sessions.unknownDevice') : t('sessions.device', { ...device });
+              return (
+                <li key={entry.id} className={styles.item}>
+                  <div>
+                    <b>
+                      {name}
+                      {entry.current && <Badge tone="live">{t('sessions.thisDevice')}</Badge>}
+                    </b>
+                    <small>
+                      {t('sessions.since', {
+                        date: date(entry.createdAt),
+                        method: t(`sessions.methods.${entry.method}`),
+                      })}
+                    </small>
+                    <small>{t('sessions.seen', { date: date(entry.lastSeenAt) })}</small>
+                  </div>
+                  {!entry.current && (
+                    <TextButton
+                      disabled={working}
+                      aria-label={t('sessions.endLabel', { device: name })}
+                      onClick={() => void endSession(entry.id)}
+                    >
+                      {t('sessions.end')}
+                    </TextButton>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          {errors.sessions !== undefined && (
+            <p className={styles.error} role="alert">
+              {errors.sessions}
+            </p>
+          )}
+          <div className={styles.signOut}>
+            <Button
+              loading={busy === 'signOut'}
+              disabled={working}
+              onClick={() => void signOut('/v1/auth/sign-out')}
+            >
+              {auth('signOut')}
+            </Button>
+            <Button
+              variant="line"
+              disabled={working}
+              onClick={() => setPending({ kind: 'everywhere' })}
+            >
+              {t('sessions.everywhere')}
+            </Button>
+          </div>
+        </Card>
+      )}
 
       <Dialog
         open={dialog !== null}

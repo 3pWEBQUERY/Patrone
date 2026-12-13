@@ -17,6 +17,7 @@ import type { OnboardingState } from '../components/onboarding/model';
 import type { PageEditorView, PublicPageView } from '../components/page/model';
 import {
   CONFIRM_PATH,
+  SECURITY_PATH,
   SIGN_IN_PATH,
   type Factors,
   type Providers,
@@ -181,15 +182,20 @@ export async function getSystemMessages(): Promise<readonly SystemMessage[]> {
 
 /**
  * The session of a page behind the sign-in. Without one the browser goes to
- * the sign-in page; with a second factor still to enter, to its confirmation.
+ * the sign-in page; with a second factor still to enter, to its confirmation;
+ * staff without a factor, to the security page that sets one up (F-07), the
+ * one page the API answers for them.
  */
 export async function requireSession(
-  options: { allowPending?: boolean } = {},
+  options: { allowPending?: boolean; allowFactorSetup?: boolean } = {},
 ): Promise<SignedInSession> {
   const session = await getSession();
   if (!session.signedIn) redirect(SIGN_IN_PATH);
   if (session.session.secondFactor === 'pending' && options.allowPending !== true) {
     redirect(CONFIRM_PATH);
+  }
+  if (session.session.secondFactor === 'setup_required' && options.allowFactorSetup !== true) {
+    redirect(SECURITY_PATH);
   }
   return session;
 }

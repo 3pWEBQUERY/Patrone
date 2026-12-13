@@ -14,13 +14,16 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Passkeys, the authenticator app and the signed-in devices of the account
- * (F-1, F-07; F-06: no template, built from the prototypes' parts).
+ * (F-1, F-07; F-06: no template, built from the prototypes' parts). Staff
+ * without a factor land here to set one up; until then the API lists no
+ * devices for them, and the page shows the factors alone.
  */
 export default async function SecurityPage() {
-  const session = await requireSession();
+  const session = await requireSession({ allowFactorSetup: true });
+  const setupRequired = session.session.secondFactor === 'setup_required';
   const [factors, sessions, t] = await Promise.all([
     getFactors(),
-    getSessions(),
+    setupRequired ? null : getSessions(),
     getTranslations('account'),
   ]);
   return (
@@ -33,7 +36,7 @@ export default async function SecurityPage() {
         secondFactor={session.session.secondFactor}
         csrfToken={session.csrfToken}
         factors={factors}
-        sessions={sessions.sessions}
+        sessions={sessions?.sessions ?? null}
       />
     </AuthShell>
   );

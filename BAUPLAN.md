@@ -2244,6 +2244,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Unit-Tests: API 998, db 576, domain 582, worker 277, web 386, access 90, payments 130 und 2 übersprungen, email 111, cron 44, ui 63, config 60, storage 33, i18n 11 (ICU-Test 881 ms), media 7.
   - Chromium 218 bestanden; Firefox 208 und WebKit 208 bestanden, je 10 übersprungen. Kein Test wackelig; Kriterium 5 in allen drei Browsern bei beiden Breiten im ersten Versuch grün.
   - Vorschau: alle sechs Dienste auf `21514f8` ausgeliefert.
+- **Korrektur: Admins ohne zweiten Faktor kamen nach der Anmeldung nicht weiter (13.12.2026, auf der Vorschau gefunden):**
+  - **Ursache:** Nach der Anmeldung schickte das Web Personal im Zustand `setup_required` nach `/anmelden/weiter`. Die Seite fragt das Onboarding ab, die API antwortet in diesem Zustand mit 403 (F-07), die Seite brach ab. Auch `/konto/sicherheit` hätte nicht geladen, weil sie die Geräte abfragt.
+  - **Behoben im Web, die API bleibt streng:** Ziel nach der Anmeldung und `/anmelden/weiter` führen zu `/konto/sicherheit`. `requireSession` leitet den Zustand von jeder anderen Seite dorthin (`allowFactorSetup` nur für die Sicherheitsseite). Die Sicherheitsseite zeigt in diesem Zustand Faktoren und «Abmelden» ohne Geräteliste; nach dem Einrichten eines Faktors die Geräte, und `/admin` ist offen.
+  - **Neuer Test** `auth.spec.ts` für Personal ohne Faktor, vom Link bis in den Admin-Bereich; Gegenprobe ohne Korrektur rot. Unit-Test des Ziels angepasst.
+  - **Tests:** Web-Unit 387 von 387. E2E in Chromium bei 390 und 1440 px: `auth` 24 von 24, `moderation` und `auszahlungskontrolle` 12 von 12 (erster Lauf rot, weil `aera.localhost` lokal in `/etc/hosts` fehlte; die CI setzt den Eintrag selbst). Lint, Typen, Formatierung sauber.
 
 - **Stand:** fertig; Stufe 1 nicht abgenommen (siehe Schlussbericht). Weiter erst nach HALT C.
 

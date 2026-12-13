@@ -60,9 +60,13 @@ export const SECURITY_PATH = '/konto/sicherheit';
 
 /**
  * Where a browser goes once it is signed in. A pending second factor comes
- * first; otherwise the continue page picks the step of the onboarding where
- * the person left off (and, from section 6, their own page).
+ * first; staff without a factor set it up before anything else (F-07: the
+ * API answers them nowhere else); otherwise the continue page picks the step
+ * of the onboarding where the person left off (and, from section 6, their
+ * own page).
  */
 export function destinationAfterSignIn(secondFactor: SecondFactorState): string {
-  return secondFactor === 'pending' ? CONFIRM_PATH : CONTINUE_PATH;
+  if (secondFactor === 'pending') return CONFIRM_PATH;
+  if (secondFactor === 'setup_required') return SECURITY_PATH;
+  return CONTINUE_PATH;
 }

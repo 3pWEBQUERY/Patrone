@@ -34,6 +34,19 @@ async function setRole(email: string, role: 'admin' | 'moderator'): Promise<void
   }
 }
 
+/**
+ * An account that holds a platform role before its first sign-in, as the
+ * command line leaves one that is made staff before signing in.
+ */
+export async function staffAccount(email: string, role: 'admin' | 'moderator'): Promise<void> {
+  const db = createPrismaClient(env('DATABASE_URL'), { maxConnections: 1 });
+  try {
+    await db.user.create({ data: { email, platformRole: role } });
+  } finally {
+    await db.$disconnect();
+  }
+}
+
 /** Signs a new person in, in its own browser context of the given size. */
 export async function newPerson(
   browser: Browser,

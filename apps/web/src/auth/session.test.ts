@@ -11,6 +11,9 @@ describe('the sign-in helpers', () => {
     expect(destinationAfterSignIn('pending')).toBe('/anmelden/bestaetigen');
     expect(destinationAfterSignIn('confirmed')).toBe('/anmelden/weiter');
     expect(destinationAfterSignIn('not_set_up')).toBe('/anmelden/weiter');
-    expect(destinationAfterSignIn('setup_required')).toBe('/anmelden/weiter');
+  });
+
+  it('send staff without a factor to set one up, where the API answers them (F-07)', () => {
+    expect(destinationAfterSignIn('setup_required')).toBe('/konto/sicherheit');
   });
 });

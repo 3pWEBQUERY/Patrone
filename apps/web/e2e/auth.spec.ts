@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
 import { freshAddress, signInLink } from './support/mail';
 import { addVirtualAuthenticator } from './support/passkey';
+import { staffAccount } from './support/staff';
 import { authenticatorApp } from './support/totp';
 
 // page.waitForURL also waits for the load event: from then on the page itself
@@ -189,6 +190,40 @@ test.describe('sign-in', () => {
     await code.fill(app.codeAt(setUpAt + 30_000));
     await page.getByRole('button', { name: 'Code bestätigen' }).click();
     await toSecurity(page);
+  });
+
+  test('leads staff without a factor to set one up, then into the admin area', async ({ page }) => {
+    const address = freshAddress('admin-ohne-faktor');
+    await staffAccount(address, 'admin');
+    await page.goto('/anmelden');
+    await requestLink(page, address);
+    await page.goto(await signInLink(address));
+    // The API answers staff without a factor nowhere but here (F-07).
+    await page.waitForURL(SECURITY);
+    await expect(
+      page.getByText(
+        'Als Admin brauchst du einen zweiten Faktor. Richte jetzt einen Passkey oder eine Authenticator-App ein.',
+      ),
+    ).toBeVisible();
+    await expect(sessions(page)).toHaveCount(0);
+    await expectNoBlockingFindings(page);
+
+    // Every other page behind the sign-in sends them back here.
+    for (const path of ['/anmelden/weiter', '/konto/daten', '/admin']) {
+      await page.goto(path);
+      await page.waitForURL(SECURITY);
+    }
+
+    await page.getByRole('button', { name: 'Authenticator-App einrichten' }).click();
+    const app = authenticatorApp(await page.locator('code').innerText());
+    await page.getByLabel('Code aus der App').fill(app.codeAt(Date.now()));
+    await page.getByRole('button', { name: 'App bestätigen' }).click();
+    await expect(page.getByText('Authenticator-App eingerichtet.')).toBeVisible();
+    // The session that set up the factor counts as confirmed: the devices show.
+    await expect(sessions(page)).toHaveCount(1);
+
+    await page.goto('/admin');
+    await expect(page.getByRole('navigation', { name: 'Admin-Bereich' })).toBeVisible();
   });
 
   test('signs in with Google', async ({ page }) => {
