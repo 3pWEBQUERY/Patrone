@@ -109,6 +109,7 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps & ClosureDeps
     },
     platform: PLATFORM,
     recovery: RECOVERY,
+    inbox: { linkKey: RECOVERY.linkKey, events: { async changed() {} } },
     feeBearers: { refund: 'platform', dispute: 'platform' },
     access: createPlatformAccess({ db, now }),
     locks: memoryLocks(),

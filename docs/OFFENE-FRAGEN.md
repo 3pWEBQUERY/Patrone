@@ -1282,8 +1282,14 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
     - Die Nachricht ist dann «erstattet», und eine spätere Antwort zahlt nichts mehr aus. Beim Creator wird nichts zurückgeholt.
     - Vor der Antwort erstattet der Support nur den ganzen Betrag. Teilweise erstatten geht erst nach der Antwort, und dann wie bei einem Einzelkauf mit anteiliger Rückholung beim Creator.
   - **Fehlgeschlagene Erstattung und gewonnene Rückbuchung:**
-    - Schlägt die automatische Erstattung fehl, oder gewinnt Aera die Rückbuchung einer unbeantworteten Nachricht, steht dem Fan das Geld weiter zu.
-    - Der Worker erstattet dann erneut (ab Teil 2). Die Gebühr einer Rückbuchung trägt weiter, wer in `DISPUTE_FEE_BEARER` steht (F-67).
+    - Schlägt die automatische Erstattung fehl, oder gewinnt Aera die Rückbuchung einer unbeantworteten Nachricht, steht dem Fan das Geld weiter zu. Der Creator bekommt es in keinem Fall.
+    - Die Gebühr einer Rückbuchung trägt weiter, wer in `DISPUTE_FEE_BEARER` steht (F-67).
+  - **Präzisiert in Teil 2 (13.12.2026):**
+    - **Gewonnene Rückbuchung:** In derselben Transaktion, die die Rückbuchung schliesst, setzt Aera die volle Erstattung an (Ursprung «automatisch», einmal je Rückbuchung). Der Worker schickt sie sofort an den Zahlungsanbieter; ginge der Auftrag verloren, schickt sie der Lauf, der alle 10 Minuten liegengebliebene Erstattungen sucht.
+      - Ist die Erstattung zum Ablauf der Frist noch unterwegs, deckt sie den Betrag. Dann wird nichts zusätzlich angesetzt.
+      - Hält eine zweite, offene Rückbuchung derselben Zahlung Geld zurück, setzt Aera nichts an. Der Worker schreibt einen Fehler ins Protokoll, und der Support erstattet von Hand.
+    - **Fehlgeschlagene oder abgelehnte Erstattung:** Sie wird nicht von selbst wiederholt, denn der Zahlungsanbieter würde sie erneut ablehnen. Der Worker schreibt einen Fehler mit Erstattung, Zahlung und Betrag ins Protokoll, und der Support erstattet von Hand.
+    - **Frage dazu:** Soll der Support für solche Fälle statt des Protokolls eine eigene Liste im Admin-Bereich bekommen? Vorschlag: ja, mit Abschnitt 27 (Übersicht über Rückbuchungen und Erstattungen).
   - **Jede Datei nur einmal als Anhang:**
     - Jede hochgeladene Datei lässt sich nur an eine Nachricht hängen, wie Dateien von Beiträgen und Produkten.
     - Wer dieselbe Datei nochmals senden will, lädt sie neu hoch. Ein Anhang ändert sich nach dem Senden nicht mehr, auch nicht sein Preis.

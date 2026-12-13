@@ -661,6 +661,109 @@ function pageClosing(job: Extract<EmailJob, { kind: 'page_closing' }>, t: Catalo
   return { subject: format(job.locale, texts.subject, values), text, html };
 }
 
+/** A moment in the job's language and time zone, e.g. «15. Dezember 2026 um 14:30». */
+function momentIn(locale: Locale, at: string, timeZone: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    timeZone,
+  }).format(new Date(at));
+}
+
+/**
+ * An e-mail of the inbox (F-73 point 9): a few lines, one button, and the
+ * link that ends this kind of e-mail from this page (RFC 8058).
+ */
+function inboxEmail(
+  job: { readonly locale: Locale; readonly url: string; readonly unsubscribeUrl: string },
+  parts: {
+    readonly subject: string;
+    readonly preview: string;
+    readonly greeting: string;
+    readonly lines: readonly string[];
+    readonly button: string;
+    readonly footer: string;
+    readonly unsubscribe: string;
+  },
+): RenderedEmail {
+  const html = layout(
+    job.locale,
+    parts.preview,
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(parts.greeting)}</p>`,
+      ...parts.lines.map((line) => `<p style="margin:0 0 16px">${escapeHtml(line)}</p>`),
+      button(job.url, parts.button),
+    ].join('\n'),
+    parts.footer,
+    ` <a href="${escapeHtml(job.unsubscribeUrl)}" style="color:${MUTED}">${escapeHtml(parts.unsubscribe)}</a>`,
+  );
+  const text = [
+    parts.greeting,
+    '',
+    ...parts.lines.flatMap((line) => [line, '']),
+    `${parts.button}: ${job.url}`,
+    '',
+    '—',
+    parts.footer,
+    `${parts.unsubscribe}: ${job.unsubscribeUrl}`,
+  ].join('\n');
+  return {
+    subject: parts.subject,
+    text,
+    html,
+    headers: {
+      'List-Unsubscribe': `<${job.unsubscribeUrl}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
+  };
+}
+
+function inboxPaid(job: Extract<EmailJob, { kind: 'inbox_paid' }>, t: Catalog): RenderedEmail {
+  const texts = t.inboxPaid;
+  const values = {
+    page: job.pageName,
+    amount: job.amount,
+    deadline: momentIn(job.locale, job.deadlineAt, job.timeZone),
+  };
+  return inboxEmail(job, {
+    subject: format(job.locale, job.reminder ? texts.subjectReminder : texts.subject, values),
+    preview: format(job.locale, texts.preview, values),
+    greeting: texts.greeting,
+    lines: [format(job.locale, job.reminder ? texts.bodyReminder : texts.body, values)],
+    button: texts.button,
+    footer: format(job.locale, texts.footer, values),
+    unsubscribe: texts.unsubscribe,
+  });
+}
+
+function inboxFree(job: Extract<EmailJob, { kind: 'inbox_free' }>, t: Catalog): RenderedEmail {
+  const texts = t.inboxFree;
+  const values = { page: job.pageName };
+  return inboxEmail(job, {
+    subject: format(job.locale, texts.subject, values),
+    preview: texts.preview,
+    greeting: texts.greeting,
+    lines: [format(job.locale, texts.body, values)],
+    button: texts.button,
+    footer: format(job.locale, texts.footer, values),
+    unsubscribe: texts.unsubscribe,
+  });
+}
+
+function inboxAnswer(job: Extract<EmailJob, { kind: 'inbox_answer' }>, t: Catalog): RenderedEmail {
+  const texts = t.inboxAnswer;
+  const values = { page: job.pageName };
+  return inboxEmail(job, {
+    subject: format(job.locale, texts.subject, values),
+    preview: texts.preview,
+    greeting: texts.greeting,
+    lines: [format(job.locale, texts.body, values), texts.signIn],
+    button: texts.button,
+    footer: format(job.locale, texts.footer, values),
+    unsubscribe: format(job.locale, texts.unsubscribe, values),
+  });
+}
+
 /** Subject, plain text and HTML of an e-mail, in the language of the job. */
 export function renderEmail(job: EmailJob): RenderedEmail {
   const t = messages[job.locale].email;
@@ -689,5 +792,11 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return pageClosing(job, t);
     case 'statement_ready':
       return statementReady(job, t);
+    case 'inbox_paid':
+      return inboxPaid(job, t);
+    case 'inbox_free':
+      return inboxFree(job, t);
+    case 'inbox_answer':
+      return inboxAnswer(job, t);
   }
 }

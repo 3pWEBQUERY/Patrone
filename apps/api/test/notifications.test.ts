@@ -3,7 +3,13 @@ import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
 import pg from 'pg';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
+import {
+  createPrismaClient,
+  databaseFromClient,
+  writeAsFan,
+  type Database,
+  type PrismaClient,
+} from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { POST_MAIL_QUEUE, postMailJobId } from '@aera/email/jobs';
 import { signUnsubscribe } from '@aera/email/unsubscribe';
@@ -310,9 +316,13 @@ describe('the link that ends the e-mails of a creator', () => {
     return { creatorId, address, fan, t, query: `?t=${encodeURIComponent(t)}` };
   }
 
-  const prefOf = (userId: string, creatorId: string) =>
+  const prefOf = (
+    userId: string,
+    creatorId: string,
+    kind: 'new_post' | 'inbox_answer' | 'inbox_paid' | 'inbox_free' = 'new_post',
+  ) =>
     db.forCreator(creatorId).notificationPref.findUnique({
-      where: { userId_creatorId_kind: { userId, creatorId, kind: 'new_post' } },
+      where: { userId_creatorId_kind: { userId, creatorId, kind } },
       select: { email: true },
     });
 
@@ -374,6 +384,43 @@ describe('the link that ends the e-mails of a creator', () => {
     expect(await prefOf(fan.userId, creatorId)).toEqual({ email: true });
   });
 
+  it('ends only the kind it names: answers to a fan, paid or free messages to the team (section 24)', async () => {
+    const { creatorId, address } = await creator();
+    const fan = await fanOf(creatorId);
+    const ownerId = await db.onboarding.ownerOf(creatorId);
+    if (ownerId === null) throw new Error('no owner');
+    const owner = { id: ownerId };
+    const linkFor = (userId: string, kind: 'inbox_answer' | 'inbox_paid' | 'inbox_free') =>
+      `?t=${encodeURIComponent(signUnsubscribe(test.config.emailLinkKey, { userId, creatorId, kind }))}`;
+
+    const answers = linkFor(fan.userId, 'inbox_answer');
+    expect(await ok(null, 'GET', `/v1/notifications/link${answers}`)).toEqual({
+      pageName: 'Mara Lindqvist',
+      pageHost: `${address}.${test.config.domain}`,
+      kind: 'inbox_answer',
+      email: true,
+    });
+    const response = await send(null, 'POST', `/v1/notifications/unsubscribe${answers}`);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json()).toMatchObject({ kind: 'inbox_answer', email: false });
+    expect(await prefOf(fan.userId, creatorId, 'inbox_answer')).toEqual({ email: false });
+    // The e-mails of new posts stay as they were.
+    expect(await prefOf(fan.userId, creatorId, 'new_post')).toBeNull();
+
+    const paid = linkFor(owner.id, 'inbox_paid');
+    expect(await ok(null, 'PUT', `/v1/notifications/link${paid}`, { email: false })).toMatchObject({
+      kind: 'inbox_paid',
+      email: false,
+    });
+    expect(await prefOf(owner.id, creatorId, 'inbox_paid')).toEqual({ email: false });
+    expect(await prefOf(owner.id, creatorId, 'inbox_free')).toBeNull();
+    const free = linkFor(owner.id, 'inbox_free');
+    expect(await ok(null, 'GET', `/v1/notifications/link${free}`)).toMatchObject({
+      kind: 'inbox_free',
+      email: true,
+    });
+  });
+
   it('finds nothing behind a link that is not one', async () => {
     const { creatorId, fan, t } = await linked();
     const target = { userId: fan.userId, creatorId, kind: 'new_post' } as const;
@@ -416,7 +463,8 @@ describe('the choices of a signed-in fan', () => {
       creatorId: string;
       pageName: string;
       pageHost: string;
-      newPost: { email: boolean };
+      newPost: { email: boolean } | null;
+      inboxAnswer: { email: boolean } | null;
     }[];
   }
 
@@ -429,7 +477,8 @@ describe('the choices of a signed-in fan', () => {
     expect(listed.creators.map((one) => one.creatorId).sort()).toEqual(
       [first.creatorId, second.creatorId].sort(),
     );
-    expect(listed.creators.every((one) => one.newPost.email)).toBe(true);
+    expect(listed.creators.every((one) => one.newPost?.email === true)).toBe(true);
+    expect(listed.creators.every((one) => one.inboxAnswer === null)).toBe(true);
     expect(listed.creators.find((one) => one.creatorId === first.creatorId)?.pageHost).toBe(
       `${first.address}.${test.config.domain}`,
     );
@@ -438,12 +487,12 @@ describe('the choices of a signed-in fan', () => {
       kind: 'new_post',
       email: false,
     });
-    expect(changed.creators.find((one) => one.creatorId === first.creatorId)?.newPost.email).toBe(
-      false,
-    );
-    expect(changed.creators.find((one) => one.creatorId === second.creatorId)?.newPost.email).toBe(
-      true,
-    );
+    expect(changed.creators.find((one) => one.creatorId === first.creatorId)?.newPost).toEqual({
+      email: false,
+    });
+    expect(changed.creators.find((one) => one.creatorId === second.creatorId)?.newPost).toEqual({
+      email: true,
+    });
 
     // A creator the fan is no fan of is not there.
     for (const creatorId of [other.creatorId, randomUUID(), 'kaputt']) {
@@ -453,6 +502,62 @@ describe('the choices of a signed-in fan', () => {
       });
       expect(response.statusCode).toBe(404);
     }
+  });
+
+  it('lists the answers where the fan wrote, and changes them on their own (section 24)', async () => {
+    const member = await creator();
+    const written = await creator();
+    const fan = await fanOf(member.creatorId);
+    for (const creatorId of [member.creatorId, written.creatorId]) {
+      await writeAsFan(db.forCreator(creatorId), { fanId: fan.userId, body: 'Hallo', at: clock });
+    }
+    const listed = await ok<Choices>(fan, 'GET', '/v1/me/notifications');
+    const byId = (choices: Choices, creatorId: string) =>
+      choices.creators.find((one) => one.creatorId === creatorId);
+    expect(byId(listed, member.creatorId)).toMatchObject({
+      newPost: { email: true },
+      inboxAnswer: { email: true },
+    });
+    // Written to, but no fan: answers only.
+    expect(byId(listed, written.creatorId)).toMatchObject({
+      newPost: null,
+      inboxAnswer: { email: true },
+    });
+
+    const changed = await ok<Choices>(fan, 'PUT', `/v1/me/notifications/${written.creatorId}`, {
+      kind: 'inbox_answer',
+      email: false,
+    });
+    expect(byId(changed, written.creatorId)?.inboxAnswer).toEqual({ email: false });
+    const kept = await ok<Choices>(fan, 'PUT', `/v1/me/notifications/${member.creatorId}`, {
+      kind: 'inbox_answer',
+      email: false,
+    });
+    expect(byId(kept, member.creatorId)).toMatchObject({
+      newPost: { email: true },
+      inboxAnswer: { email: false },
+    });
+
+    // New posts only where a fan, answers only where written; the team's
+    // kinds are chosen in the studio.
+    const refused: [string, string][] = [
+      [written.creatorId, 'new_post'],
+      [member.creatorId, 'inbox_paid'],
+      [member.creatorId, 'inbox_free'],
+    ];
+    for (const [creatorId, kind] of refused) {
+      const response = await send(fan, 'PUT', `/v1/me/notifications/${creatorId}`, {
+        kind,
+        email: false,
+      });
+      expect(response.statusCode, `${kind} ${response.body}`).toBe(kind === 'new_post' ? 404 : 400);
+    }
+    const other = await fanOf();
+    const response = await send(other, 'PUT', `/v1/me/notifications/${written.creatorId}`, {
+      kind: 'inbox_answer',
+      email: false,
+    });
+    expect(response.statusCode).toBe(404);
   });
 
   it('is for signed-in fans only', async () => {

@@ -238,6 +238,8 @@ export const disputeFeeKey = (disputeId: string) => `dispute:${disputeId}:fee`;
 export const disputeReinstatedKey = (disputeId: string) => `dispute:${disputeId}:reinstated`;
 export const disputeFeeReturnedKey = (disputeId: string) => `dispute:${disputeId}:fee-returned`;
 export const transferReversalKey = (recoveryId: string) => `transfer-reversal:${recoveryId}`;
+/** The request key of the refund a won dispute owes the fan of an unanswered message. */
+export const owedMessageRefundKey = (disputeId: string) => `message-owed:dispute:${disputeId}`;
 
 const REQUEST_KEY_INDEX = 'refunds_request_key_key';
 const PROVIDER_REFUND_INDEX = 'refunds_provider_refund_id_key';
@@ -1211,8 +1213,10 @@ export interface FailedRefund {
   /** For a refund that had succeeded: the share given back to the creator. */
   readonly returnTransfer: TransferRow | null;
   /**
-   * The money of an unanswered paid message is back with the platform: the
-   * caller refunds it to the fan again, since the creator never earned it.
+   * The refund was of an unanswered paid message, whose money the creator
+   * never earned: it stays with the platform, owed to the fan. A refund
+   * the provider refused would be refused again, so the caller reports it
+   * and support pays it back by hand.
    */
   readonly owedToFan: boolean;
 }
@@ -1235,9 +1239,11 @@ export async function failRefund(
       return { status: 'already', refund, returnTransfer: null, owedToFan: false };
     }
     let returnTransfer: TransferRow | null = null;
-    let owedToFan = false;
+    const owedToFan = await isUnansweredMessage(
+      tx,
+      (await paymentFacts(tx, refund.paymentId)).owner,
+    );
     if (refund.bookingId !== null) {
-      owedToFan = await isUnansweredMessage(tx, (await paymentFacts(tx, refund.paymentId)).owner);
       const recovery = await tx.shareRecovery.findFirst({
         where: { refundId: refund.id, status: { not: 'lifted' } },
         select: RECOVERY,
@@ -1498,10 +1504,16 @@ export interface ClosedDispute {
   /** What a won dispute gave back to the creator with transfers. */
   readonly returnTransfers: readonly TransferRow[];
   /**
-   * A won dispute brought back the money of an unanswered paid message:
-   * the caller refunds it to the fan, since the creator never earned it.
+   * A won dispute brought back the money of an unanswered paid message,
+   * which the creator never earned: it is owed to the fan.
    */
   readonly owedToFan: boolean;
+  /**
+   * The automatic full refund set for it in the same transaction, for the
+   * caller to send. Null with `owedToFan` while another dispute holds the
+   * money: then the caller reports it for support.
+   */
+  readonly owedRefund: RefundRow | null;
 }
 
 /**
@@ -1532,13 +1544,13 @@ export async function closeDispute(
         reopenedOrderId: null,
         returnTransfers: [],
         owedToFan: false,
+        owedRefund: null,
       };
     }
     const returnTransfers: TransferRow[] = [];
     let reopenedOrderId: string | null = null;
-    let owedToFan = false;
+    let owed: OwedMessage = { owedToFan: false, owedRefund: null };
     if (input.outcome === 'won' && dispute.withdrawalId !== null) {
-      owedToFan = await isUnansweredMessage(tx, (await paymentFacts(tx, dispute.paymentId)).owner);
       const recoveries = await tx.shareRecovery.findMany({
         where: { disputeId: dispute.id, status: { not: 'lifted' } },
         orderBy: { createdAt: 'asc' },
@@ -1567,9 +1579,48 @@ export async function closeDispute(
     // After the outcome is stored: the database opens a purchase again only after a won dispute.
     if (input.outcome === 'won' && dispute.withdrawalId !== null) {
       reopenedOrderId = await reopenPurchase(tx, tenant.creatorId, dispute.paymentId, input.at);
+      owed = await refundOwedMessage(tx, tenant.creatorId, dispute.paymentId, dispute.id);
     }
-    return { status: 'closed', dispute: closed, reopenedOrderId, returnTransfers, owedToFan };
+    return { status: 'closed', dispute: closed, reopenedOrderId, returnTransfers, ...owed };
   });
+}
+
+interface OwedMessage {
+  readonly owedToFan: boolean;
+  readonly owedRefund: RefundRow | null;
+}
+
+/**
+ * A won dispute of an unanswered paid message brings its money back to the
+ * platform, but the creator never earned it (F-73 point 5): it goes back to
+ * the fan as an automatic full refund. Nothing is owed when refunds already
+ * gave it all back. Runs after the outcome is stored, so this dispute no
+ * longer holds the money; another open one leaves it to support.
+ */
+async function refundOwedMessage(
+  tx: TenantModels,
+  creatorId: string,
+  paymentId: string,
+  disputeId: string,
+): Promise<OwedMessage> {
+  const facts = await paymentFacts(tx, paymentId);
+  if (!(await isUnansweredMessage(tx, facts.owner))) return { owedToFan: false, owedRefund: null };
+  const open = await openOf(tx, paymentId, facts.split);
+  const left = openAmount(open).amount - (await pendingRefunds(tx, paymentId));
+  if (left <= 0n) return { owedToFan: false, owedRefund: null };
+  const held = await tx.dispute.count({
+    where: { paymentId, withdrawalId: { not: null }, outcome: null },
+  });
+  if (held > 0) return { owedToFan: true, owedRefund: null };
+  const owedRefund = await addRefund(tx, creatorId, {
+    paymentId,
+    amount: null,
+    origin: 'automatic',
+    requestedBy: null,
+    reason: null,
+    requestKey: owedMessageRefundKey(disputeId),
+  });
+  return { owedToFan: true, owedRefund };
 }
 
 async function reverseBooking(

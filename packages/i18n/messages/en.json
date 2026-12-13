@@ -1490,6 +1490,36 @@
       "where": "You find it as a PDF in the studio under “Income”. To download it, you sign in and confirm with your second factor.",
       "button": "View statement",
       "footer": "You get this email because you run a page on Aera. It is part of your contract and cannot be unsubscribed."
+    },
+    "inboxPaid": {
+      "subject": "New paid message to {page}",
+      "subjectReminder": "Still open: paid message to {page}",
+      "preview": "Answer by {deadline}, or it is refunded.",
+      "greeting": "Hello",
+      "body": "A fan wrote to {page} and paid {amount}. Answer by {deadline}. Your answer releases your share; without an answer, Aera refunds the full amount to the fan.",
+      "bodyReminder": "A paid message to {page} ({amount}) is still waiting for your answer. The deadline ends on {deadline}. Without an answer, Aera refunds the full amount to the fan.",
+      "button": "Open inbox",
+      "footer": "You get this email because you run the page {page} on Aera.",
+      "unsubscribe": "No more emails about paid messages"
+    },
+    "inboxFree": {
+      "subject": "New message to {page}",
+      "preview": "Read and answer it in the inbox of your studio.",
+      "greeting": "Hello",
+      "body": "A fan wrote to {page}. Read and answer the message in the inbox of your studio.",
+      "button": "Open inbox",
+      "footer": "You get this email because you run the page {page} on Aera.",
+      "unsubscribe": "No more emails about free messages"
+    },
+    "inboxAnswer": {
+      "subject": "{page} answered you",
+      "preview": "You find the answer in your inbox on Aera.",
+      "greeting": "Hello",
+      "body": "{page} answered your message. You find the answer in your inbox on Aera.",
+      "signIn": "Sign in with this email address to read it.",
+      "button": "Read answer",
+      "footer": "You get this email because you wrote to {page} on Aera.",
+      "unsubscribe": "No more emails about answers from {page}"
     }
   },
   "auth": {

@@ -3,8 +3,11 @@
  * them (apps/api/src/routes/notifications.ts).
  */
 
-/** The kinds of e-mail a fan can turn off; section 10 has new posts. */
-export type NotificationKind = 'new_post';
+/**
+ * The kinds of e-mail one can turn off: new posts (section 10), and in the
+ * inbox (section 24) answers to a fan and new messages to the team.
+ */
+export type NotificationKind = 'new_post' | 'inbox_answer' | 'inbox_paid' | 'inbox_free';
 
 /** GET /v1/notifications/link: the creator and the choice an e-mail's link is about. */
 export interface NotificationLinkView {
@@ -19,7 +22,10 @@ export interface CreatorChoice {
   readonly creatorId: string;
   readonly pageName: string;
   readonly pageHost: string;
-  readonly newPost: { readonly email: boolean };
+  /** Null where the fan is no fan of the creator. */
+  readonly newPost: { readonly email: boolean } | null;
+  /** Null where the fan never wrote to the creator (the inbox, section 24). */
+  readonly inboxAnswer: { readonly email: boolean } | null;
 }
 
 export interface NotificationChoicesView {

@@ -300,6 +300,53 @@ export const statementReadyMail = z.object({
   url: link,
 });
 
+/**
+ * The inbox (section 24, F-73 point 9). No text of a message goes by
+ * e-mail: it stays in the inbox, behind sign-in, where the moderation can
+ * act on it. Each kind can be ended with its own link (F-6).
+ *
+ * A new paid message, or the reminder before its deadline while it is
+ * still open, to the page's owner: the amount and when the deadline ends.
+ */
+export const inboxPaidMail = z.object({
+  kind: z.literal('inbox_paid'),
+  to: address,
+  locale: z.enum(locales),
+  pageName: z.string().min(1).max(60),
+  /** The reminder before the deadline, rather than the news of the message. */
+  reminder: z.boolean(),
+  /** Formatted for the locale, e.g. «CHF 5.00». */
+  amount: z.string().min(1).max(40),
+  deadlineAt: z.iso.datetime(),
+  /** The time zone the deadline is shown in, e.g. Europe/Zurich. */
+  timeZone: z.string().min(1).max(64),
+  /** The studio's inbox. */
+  url: link,
+  unsubscribeUrl: link,
+});
+
+/** New free messages in a conversation, to the page's owner; at most one per interval. */
+export const inboxFreeMail = z.object({
+  kind: z.literal('inbox_free'),
+  to: address,
+  locale: z.enum(locales),
+  pageName: z.string().min(1).max(60),
+  /** The studio's inbox. */
+  url: link,
+  unsubscribeUrl: link,
+});
+
+/** The creator answered, to the fan; at most one per conversation and interval. */
+export const inboxAnswerMail = z.object({
+  kind: z.literal('inbox_answer'),
+  to: address,
+  locale: z.enum(locales),
+  pageName: z.string().min(1).max(60),
+  /** The fan's inbox. */
+  url: link,
+  unsubscribeUrl: link,
+});
+
 export const emailJob = z.discriminatedUnion('kind', [
   signInLinkMail,
   guardianConsentMail,
@@ -313,6 +360,9 @@ export const emailJob = z.discriminatedUnion('kind', [
   disputeNoticeMail,
   pageClosingMail,
   statementReadyMail,
+  inboxPaidMail,
+  inboxFreeMail,
+  inboxAnswerMail,
 ]);
 
 export type EmailJob = z.infer<typeof emailJob>;
@@ -328,6 +378,9 @@ export type RefundNoticeMail = z.infer<typeof refundNoticeMail>;
 export type DisputeNoticeMail = z.infer<typeof disputeNoticeMail>;
 export type PageClosingMail = z.infer<typeof pageClosingMail>;
 export type StatementReadyMail = z.infer<typeof statementReadyMail>;
+export type InboxPaidMail = z.infer<typeof inboxPaidMail>;
+export type InboxFreeMail = z.infer<typeof inboxFreeMail>;
+export type InboxAnswerMail = z.infer<typeof inboxAnswerMail>;
 
 /**
  * The e-mails of a post go out from this queue: the worker finds the fans,
@@ -539,4 +592,70 @@ export function incomeSummarizeJobId(creatorId: string, through: string): string
 /** One e-mail per statement; the e-mail queue keeps the id a day, against doubles. */
 export function statementMailJobId(creatorId: string, month: string): string {
   return `statement_ready_${creatorId}_${month}`;
+}
+
+/**
+ * The inbox (section 24, F-73) is worked from this queue, with or without a
+ * payment provider:
+ * - `sweep`, every few minutes: queues an `expire` job for each paid
+ *   message whose deadline passed, and tells the page's owner of each open
+ *   one whose deadline is near (once per message);
+ * - `expire`: the message expires with its full refund, which the payments
+ *   queue sends;
+ * - `notify`: an e-mail about a conversation to the page's owner (free
+ *   messages) or the fan (an answer), at most one per conversation and
+ *   interval; the API queues it after a message.
+ * Every step finds itself done when it was, so a stop of the worker loses
+ * nothing: the next sweep finds what is left.
+ */
+export const INBOX_QUEUE = 'inbox';
+
+export const inboxJob = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('sweep') }),
+  z.object({ kind: z.literal('expire'), creatorId: uuid, messageId: uuid }),
+  z.object({
+    kind: z.literal('notify'),
+    creatorId: uuid,
+    conversationId: uuid,
+    /** Whom the e-mail is for: the page's owner, or the fan of the conversation. */
+    to: z.enum(['creator', 'fan']),
+  }),
+]);
+
+export type InboxJob = z.infer<typeof inboxJob>;
+
+/** Retries with backoff; the next sweep queues what is still due. */
+export const INBOX_JOB_OPTIONS = {
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 10_000 },
+  removeOnComplete: true,
+  // Jobs carry ids only.
+  removeOnFail: { age: 7 * 24 * 60 * 60 },
+} as const;
+
+/** One expiry job per message: the sweep queues none while one waits or runs. */
+export function inboxExpireJobId(messageId: string): string {
+  return `expire_${messageId}`;
+}
+
+/**
+ * One notify job per conversation and side while it waits: further messages
+ * in the meantime are told by the same e-mail.
+ */
+export function inboxNotifyJobId(conversationId: string, to: 'creator' | 'fan'): string {
+  return `notify_${to}_${conversationId}`;
+}
+
+/** The e-mail of a new paid message, or of its reminder; the e-mail queue keeps the id a day. */
+export function inboxPaidMailJobId(messageId: string, reminder: boolean): string {
+  return `${reminder ? 'inbox_reminder' : 'inbox_paid'}_${messageId}`;
+}
+
+/** The e-mail a notify job claimed at this moment (claimConversationMail). */
+export function inboxNoticeMailJobId(
+  conversationId: string,
+  to: 'creator' | 'fan',
+  claimedAt: Date,
+): string {
+  return `inbox_${to}_${conversationId}_${claimedAt.getTime()}`;
 }

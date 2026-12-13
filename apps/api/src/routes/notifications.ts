@@ -2,22 +2,30 @@ import { z } from 'zod';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { ApiConfig } from '@aera/config';
 import type { Database } from '@aera/db';
-import { NOTIFICATION_KINDS, verifyUnsubscribe } from '@aera/email/unsubscribe';
+import {
+  FAN_NOTIFICATION_KINDS,
+  NOTIFICATION_KINDS,
+  verifyUnsubscribe,
+  type NotificationKind,
+} from '@aera/email/unsubscribe';
 import { viewerFor } from '@aera/access';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 
 /**
- * Which e-mails a fan gets from each creator, per kind (PRD F-6). Without a
- * choice an e-mail goes out; for now there is one kind, new posts (I-8).
+ * Which e-mails a person gets about each creator, per kind (PRD F-6).
+ * Without a choice an e-mail goes out. The kinds: new posts (I-8) and the
+ * answers of the inbox to a fan; new paid and free messages to the team of
+ * a page (section 24, F-73 point 9).
  *
- * - The link at the end of every post e-mail ends these e-mails from that
- *   creator without signing in. Opened in a browser it leads to the page
+ * - The link at the end of every such e-mail ends this kind of e-mail about
+ *   that creator without signing in. Opened in a browser it leads to the page
  *   that asks first, since mail scanners open links; mail programs end them
  *   with one POST (RFC 8058). The link names the fan, the creator and the
  *   kind, signed with EMAIL_LINK_SECRET (packages/email/src/unsubscribe.ts).
  * - Signed in, a fan sees and changes the choices for each creator they are
- *   a fan of.
+ *   a fan of (new posts) or wrote to (answers). The team's own choices are
+ *   made in the studio.
  */
 
 export interface NotificationRouteDeps {
@@ -29,7 +37,8 @@ const LINK = {
   auth: 'public',
   tenancy: {
     kind: 'link',
-    reason: 'A fan opens the link at the end of a post e-mail, signed for them and one creator',
+    reason:
+      'A person opens the link at the end of an e-mail, signed for them, one creator and one kind',
   },
 } as const;
 
@@ -48,18 +57,22 @@ const linkView = z.object({
 
 const linkBody = z.object({ email: z.boolean() });
 
+const choice = z.object({ email: z.boolean() });
+
 const creatorChoices = z.object({
   creatorId: z.string(),
   pageName: z.string(),
   pageHost: z.string(),
-  /** E-mails of new posts. */
-  newPost: z.object({ email: z.boolean() }),
+  /** E-mails of new posts; null where the viewer is no fan of the creator. */
+  newPost: choice.nullable(),
+  /** E-mails of answers in the inbox; null where the viewer never wrote to the creator. */
+  inboxAnswer: choice.nullable(),
 });
 
 const choicesView = z.object({ creators: z.array(creatorChoices) });
 
 const choiceParams = z.object({ creatorId: z.string() });
-const choiceBody = z.object({ kind: z.enum(NOTIFICATION_KINDS), email: z.boolean() });
+const choiceBody = z.object({ kind: z.enum(FAN_NOTIFICATION_KINDS), email: z.boolean() });
 
 const notFound = () => new ApiError(404, 'not_found', 'Not found');
 
@@ -97,18 +110,27 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
       : { pageName: page.name, pageHost: `${page.creator.slug}.${config.domain}` };
   }
 
-  async function emailOn(userId: string, creatorId: string): Promise<boolean> {
+  async function emailOn(
+    userId: string,
+    creatorId: string,
+    kind: NotificationKind,
+  ): Promise<boolean> {
     const pref = await db.forCreator(creatorId).notificationPref.findUnique({
-      where: { userId_creatorId_kind: { userId, creatorId, kind: 'new_post' } },
+      where: { userId_creatorId_kind: { userId, creatorId, kind } },
       select: { email: true },
     });
     return pref?.email ?? true;
   }
 
-  async function choose(userId: string, creatorId: string, email: boolean): Promise<void> {
+  async function choose(
+    userId: string,
+    creatorId: string,
+    kind: NotificationKind,
+    email: boolean,
+  ): Promise<void> {
     await db.forCreator(creatorId).notificationPref.upsert({
-      where: { userId_creatorId_kind: { userId, creatorId, kind: 'new_post' } },
-      create: { userId, creatorId, kind: 'new_post', email },
+      where: { userId_creatorId_kind: { userId, creatorId, kind } },
+      create: { userId, creatorId, kind, email },
       update: { email },
     });
   }
@@ -137,7 +159,7 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
       },
       schema: {
         tags: ['Benachrichtigungen'],
-        summary: 'The link of a post e-mail in a browser: on to the page that asks first',
+        summary: 'The link of an e-mail in a browser: on to the page that asks first',
         querystring: linkQuery,
       },
     },
@@ -157,14 +179,14 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
       config: LINK,
       schema: {
         tags: ['Benachrichtigungen'],
-        summary: 'Ends these e-mails from this creator with one click (RFC 8058)',
+        summary: 'Ends this kind of e-mail about this creator with one click (RFC 8058)',
         querystring: linkQuery,
         response: { 200: linkView },
       },
     },
     async (request) => {
       const { target, page } = await linkOf(request.query.t);
-      await choose(target.userId, target.creatorId, false);
+      await choose(target.userId, target.creatorId, target.kind, false);
       return { ...page, kind: target.kind, email: false };
     },
   );
@@ -175,7 +197,7 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
       config: LINK,
       schema: {
         tags: ['Benachrichtigungen'],
-        summary: 'The creator and the choice a link of a post e-mail is about',
+        summary: 'The creator, the kind and the choice a link of an e-mail is about',
         querystring: linkQuery,
         response: { 200: linkView },
       },
@@ -185,7 +207,7 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
       return {
         ...page,
         kind: target.kind,
-        email: await emailOn(target.userId, target.creatorId),
+        email: await emailOn(target.userId, target.creatorId, target.kind),
       };
     },
   );
@@ -196,7 +218,7 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
       config: LINK,
       schema: {
         tags: ['Benachrichtigungen'],
-        summary: 'Ends these e-mails from this creator, or takes them back («Rückgängig»)',
+        summary: 'Ends this kind of e-mail about this creator, or takes it back («Rückgängig»)',
         querystring: linkQuery,
         body: linkBody,
         response: { 200: linkView },
@@ -204,20 +226,39 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
     },
     async (request) => {
       const { target, page } = await linkOf(request.query.t);
-      await choose(target.userId, target.creatorId, request.body.email);
+      await choose(target.userId, target.creatorId, target.kind, request.body.email);
       return { ...page, kind: target.kind, email: request.body.email };
     },
   );
 
-  /** The choices of a signed-in fan, for every creator they are a fan of. */
+  /** The creators the person is a fan of, and those they wrote to. */
+  async function creatorsOf(userId: string) {
+    const [fanOf, wroteTo] = await Promise.all([
+      app.access.fanOf(viewerFor({ user: { id: userId } })),
+      db.inbox.creatorsWrittenTo(userId),
+    ]);
+    return { fanOf: new Set(fanOf), wroteTo: new Set(wroteTo) };
+  }
+
+  /** The choices of a signed-in fan, for every creator they are a fan of or wrote to. */
   async function choicesOf(userId: string): Promise<z.infer<typeof choicesView>> {
-    const creatorIds = await app.access.fanOf(viewerFor({ user: { id: userId } }));
+    const { fanOf, wroteTo } = await creatorsOf(userId);
     const creators = await Promise.all(
-      creatorIds.map(async (creatorId) => {
+      [...new Set([...fanOf, ...wroteTo])].map(async (creatorId) => {
         const page = await pageOf(creatorId);
-        return page === null
-          ? []
-          : [{ creatorId, ...page, newPost: { email: await emailOn(userId, creatorId) } }];
+        if (page === null) return [];
+        const [newPost, inboxAnswer] = await Promise.all([
+          fanOf.has(creatorId) ? emailOn(userId, creatorId, 'new_post') : null,
+          wroteTo.has(creatorId) ? emailOn(userId, creatorId, 'inbox_answer') : null,
+        ]);
+        return [
+          {
+            creatorId,
+            ...page,
+            newPost: newPost === null ? null : { email: newPost },
+            inboxAnswer: inboxAnswer === null ? null : { email: inboxAnswer },
+          },
+        ];
       }),
     );
     return {
@@ -236,7 +277,7 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
       config: SELF,
       schema: {
         tags: ['Benachrichtigungen'],
-        summary: 'Which e-mails the signed-in fan gets from each creator',
+        summary: 'Which e-mails the signed-in fan gets about each creator',
         response: { 200: choicesView },
       },
     },
@@ -249,7 +290,7 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
       config: SELF,
       schema: {
         tags: ['Benachrichtigungen'],
-        summary: 'Turns one kind of e-mail from one creator on or off',
+        summary: 'Turns one kind of e-mail about one creator on or off',
         params: choiceParams,
         body: choiceBody,
         response: { 200: choicesView },
@@ -258,10 +299,12 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
     async (request) => {
       const userId = viewerOf(request).user.id;
       const { creatorId } = request.params;
-      const fanOf = await app.access.fanOf(viewerFor({ user: { id: userId } }));
-      // Only where the viewer is a fan; any other creator is not there.
-      if (!fanOf.includes(creatorId)) throw notFound();
-      await choose(userId, creatorId, request.body.email);
+      const { kind, email } = request.body;
+      const { fanOf, wroteTo } = await creatorsOf(userId);
+      // New posts only where the viewer is a fan, answers only where they
+      // wrote; any other creator is not there.
+      if (!(kind === 'new_post' ? fanOf : wroteTo).has(creatorId)) throw notFound();
+      await choose(userId, creatorId, kind, email);
       return choicesOf(userId);
     },
   );

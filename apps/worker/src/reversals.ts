@@ -17,6 +17,7 @@ import {
   withdrawDispute,
   type AccessEnd,
   type DisputeRow,
+  type FailedRefund,
   type PendingReversal,
   type ProviderEventRow,
   type RefundRow,
@@ -88,6 +89,25 @@ interface Taken<Row> {
 const processed = (note?: string): CheckoutHandled =>
   note === undefined ? { outcome: 'processed' } : { outcome: 'processed', note };
 const ignored = (note: string): CheckoutHandled => ({ outcome: 'ignored', note });
+
+/**
+ * A refund of an unanswered paid message failed: the money stays with the
+ * platform, owed to the fan (F-73 point 5). The provider would refuse it
+ * again, so support pays it back by hand; the log is how they learn of it.
+ */
+function reportOwed(deps: ReversalDeps, failed: FailedRefund, log: Record<string, unknown>): void {
+  if (!failed.owedToFan) return;
+  deps.logger.error(
+    {
+      ...log,
+      refundId: failed.refund.id,
+      paymentId: failed.refund.paymentId,
+      amount: failed.refund.amount.toString(),
+      currency: failed.refund.currency,
+    },
+    'fan is owed the money of an unanswered paid message; refund by hand',
+  );
+}
 
 /**
  * Errors of the database that the same event meets again each time: kept
@@ -189,6 +209,7 @@ async function takeRefund(
       });
       if (failed.status === 'already') return as(processed(), failed.refund);
       deps.logger.warn({ ...log, reason: made.failureReason }, 'refund failed');
+      reportOwed(deps, failed, log);
       return as(
         processed(
           refund.bookingId === null
@@ -268,12 +289,13 @@ export async function sendRefund(
   const log = { creatorId: input.creatorId, refundId: refund.id };
   const providerPaymentId = await providerPaymentOf(tenant, refund.paymentId);
   if (providerPaymentId === null) {
-    await failRefund(tenant, {
+    const failed = await failRefund(tenant, {
       refundId: refund.id,
       reason: 'The payment has no payment at the provider',
       at: deps.now(),
     });
     deps.logger.error(log, 'refund of a payment without a provider payment');
+    reportOwed(deps, failed, log);
     return 'failed';
   }
   let made: ProviderRefund | null = null;
@@ -291,8 +313,13 @@ export async function sendRefund(
     });
   } catch (error) {
     if (!isRefusal(error)) throw error;
-    await failRefund(tenant, { refundId: refund.id, reason: reasonOf(error), at: deps.now() });
+    const failed = await failRefund(tenant, {
+      refundId: refund.id,
+      reason: reasonOf(error),
+      at: deps.now(),
+    });
     deps.logger.warn({ ...log, reason: reasonOf(error) }, 'refund refused by the provider');
+    reportOwed(deps, failed, log);
     return 'failed';
   }
   await attachProviderRefund(tenant, { refundId: refund.id, providerRefundId: made.id });
@@ -434,6 +461,24 @@ async function takeDispute(
       creatorId: tenant.creatorId,
       orderId: closed.reopenedOrderId,
     });
+  }
+  if (closed.owedRefund !== null) {
+    // The money of an unanswered message is back: the fan gets it, not the creator (F-73 point 5).
+    await deps.jobs.queue([
+      {
+        id: paymentsRefundJobId(closed.owedRefund.id),
+        data: { kind: 'refund', creatorId: tenant.creatorId, refundId: closed.owedRefund.id },
+      },
+    ]);
+    deps.logger.info(
+      { ...log, refundId: closed.owedRefund.id },
+      'won dispute of an unanswered paid message refunded to the fan',
+    );
+  } else if (closed.owedToFan) {
+    deps.logger.error(
+      { ...log, paymentId: closed.dispute.paymentId },
+      'fan is owed the money of an unanswered paid message; refund by hand',
+    );
   }
   if (closed.status === 'already') return { handled: processed(note), row: closed.dispute };
   const gap = feeGap(closed.dispute, made, feeReturned);

@@ -5,7 +5,17 @@ import {
   DATA_EXPORT_JOB_OPTIONS,
   dataExportJob,
   dataExportJobId,
+  decodeInboxChanged,
   emailJob,
+  encodeInboxChanged,
+  FAN_NOTIFICATION_KINDS,
+  INBOX_EVENTS_CHANNEL,
+  inboxExpireJobId,
+  inboxJob,
+  inboxNoticeMailJobId,
+  inboxNotifyJobId,
+  inboxPaidMailJobId,
+  NOTIFICATION_KINDS,
   PAYMENTS_TRANSFER_JOB_OPTIONS,
   paymentsClosureJobId,
   paymentsEventJobId,
@@ -19,6 +29,7 @@ import {
   renderEmail,
   signRecoveryLink,
   signUnsubscribe,
+  TEAM_NOTIFICATION_KINDS,
   verifyRecoveryLink,
   verifyUnsubscribe,
   type EmailJob,
@@ -937,6 +948,227 @@ describe('statement e-mail to the creator (section 23, F-71 point 5)', () => {
     expect(emailJob.safeParse(statement({ month: '2026-13' })).success).toBe(false);
     expect(emailJob.safeParse(statement({ month: 'November' })).success).toBe(false);
     expect(emailJob.safeParse(statement({ url: 'javascript:alert(1)' })).success).toBe(false);
+  });
+});
+
+describe('inbox e-mails (section 24, F-73 point 9)', () => {
+  type Paid = Extract<EmailJob, { kind: 'inbox_paid' }>;
+  type Free = Extract<EmailJob, { kind: 'inbox_free' }>;
+  type Answer = Extract<EmailJob, { kind: 'inbox_answer' }>;
+  const unsubscribeUrl = 'https://aera.test/v1/notifications/unsubscribe?t=abc';
+  const paid = (overrides: Partial<Paid> = {}): Paid => ({
+    kind: 'inbox_paid',
+    to: 'mara@example.test',
+    locale: 'de-CH',
+    pageName: 'Mara Lindqvist',
+    reminder: false,
+    amount: 'CHF 5.00',
+    deadlineAt: '2026-12-15T13:30:00.000Z',
+    timeZone: 'Europe/Zurich',
+    url: 'https://aera.test/studio/community',
+    unsubscribeUrl,
+    ...overrides,
+  });
+  const free = (overrides: Partial<Free> = {}): Free => ({
+    kind: 'inbox_free',
+    to: 'mara@example.test',
+    locale: 'de-CH',
+    pageName: 'Mara Lindqvist',
+    url: 'https://aera.test/studio/community',
+    unsubscribeUrl,
+    ...overrides,
+  });
+  const answer = (overrides: Partial<Answer> = {}): Answer => ({
+    kind: 'inbox_answer',
+    to: 'lea@example.test',
+    locale: 'de-CH',
+    pageName: 'Mara Lindqvist',
+    url: 'https://aera.test/konto/postfach',
+    unsubscribeUrl,
+    ...overrides,
+  });
+  const headers = {
+    'List-Unsubscribe': `<${unsubscribeUrl}>`,
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  };
+
+  it('tells the owner of a paid message, the amount and the deadline in Zurich', () => {
+    const email = renderEmail(paid());
+    expect(email.subject).toBe('Neue bezahlte Nachricht an Mara Lindqvist');
+    expect(email.text).toContain(
+      'Ein Fan hat Mara Lindqvist eine Nachricht geschrieben und CHF 5.00 bezahlt.',
+    );
+    expect(email.text).toContain('Antworte bis 15. Dezember 2026 um 14:30.');
+    expect(email.text).toContain('ohne Antwort erstattet Aera dem Fan den vollen Betrag.');
+    expect(email.text).toContain('Postfach öffnen: https://aera.test/studio/community');
+    expect(email.text).toContain(`Keine E-Mails mehr zu bezahlten Nachrichten: ${unsubscribeUrl}`);
+    expect(email.html).toContain('href="https://aera.test/studio/community"');
+    expect(email.html).toContain(`href="${unsubscribeUrl}"`);
+    expect(email.headers).toEqual(headers);
+  });
+
+  it('reminds of an open paid message before its deadline', () => {
+    const email = renderEmail(paid({ reminder: true }));
+    expect(email.subject).toBe('Noch offen: bezahlte Nachricht an Mara Lindqvist');
+    expect(email.text).toContain(
+      'Eine bezahlte Nachricht an Mara Lindqvist (CHF 5.00) wartet noch auf deine Antwort. Die Frist endet am 15. Dezember 2026 um 14:30.',
+    );
+    expect(email.text).not.toContain('bezahlt. Antworte');
+  });
+
+  it('tells the owner of free messages, and a fan of an answer, without any text of a message', () => {
+    const notice = renderEmail(free());
+    expect(notice.subject).toBe('Neue Nachricht an Mara Lindqvist');
+    expect(notice.text).toContain('Ein Fan hat Mara Lindqvist geschrieben.');
+    expect(notice.text).toContain(
+      `Keine E-Mails mehr zu kostenlosen Nachrichten: ${unsubscribeUrl}`,
+    );
+    expect(notice.headers).toEqual(headers);
+    const answered = renderEmail(answer());
+    expect(answered.subject).toBe('Mara Lindqvist hat dir geantwortet');
+    expect(answered.text).toContain('Mara Lindqvist hat auf deine Nachricht geantwortet.');
+    expect(answered.text).toContain('Melde dich mit dieser E-Mail-Adresse an, um sie zu lesen.');
+    expect(answered.text).toContain('Antwort lesen: https://aera.test/konto/postfach');
+    expect(answered.text).toContain(
+      `Keine E-Mails mehr zu Antworten von Mara Lindqvist: ${unsubscribeUrl}`,
+    );
+    expect(answered.headers).toEqual(headers);
+    // The jobs carry no text of a message at all.
+    expect(Object.keys(answer())).not.toContain('text');
+    expect(Object.keys(free())).not.toContain('text');
+  });
+
+  it('keeps markup of a name out of the HTML', () => {
+    for (const email of [
+      renderEmail(paid({ pageName: 'Mara <b>L</b>' })),
+      renderEmail(free({ pageName: 'Mara <b>L</b>' })),
+      renderEmail(answer({ pageName: 'Mara <b>L</b>' })),
+    ]) {
+      expect(email.html).toContain('Mara &lt;b&gt;L&lt;/b&gt;');
+      expect(email.html).not.toContain('<b>L</b>');
+    }
+  });
+
+  it('speaks English', () => {
+    const english = renderEmail(paid({ locale: 'en', amount: 'CHF 5.00' }));
+    expect(english.subject).toBe('New paid message to Mara Lindqvist');
+    expect(english.text).toContain('Answer by December 15, 2026 at 2:30');
+    const reminder = renderEmail(paid({ locale: 'en', reminder: true, timeZone: 'UTC' }));
+    expect(reminder.subject).toBe('Still open: paid message to Mara Lindqvist');
+    expect(reminder.text).toContain('The deadline ends on December 15, 2026 at 1:30');
+    expect(renderEmail(free({ locale: 'en' })).text).toContain(
+      'No more emails about free messages',
+    );
+    const answered = renderEmail(answer({ locale: 'en' }));
+    expect(answered.subject).toBe('Mara Lindqvist answered you');
+    expect(answered.text).toContain('No more emails about answers from Mara Lindqvist');
+  });
+
+  it('are jobs only with web links, a real deadline and a way out', () => {
+    expect(emailJob.safeParse(paid()).success).toBe(true);
+    expect(emailJob.safeParse(free()).success).toBe(true);
+    expect(emailJob.safeParse(answer()).success).toBe(true);
+    expect(emailJob.safeParse(paid({ deadlineAt: 'morgen' })).success).toBe(false);
+    expect(emailJob.safeParse({ ...paid(), reminder: undefined }).success).toBe(false);
+    expect(emailJob.safeParse(free({ url: 'javascript:alert(1)' })).success).toBe(false);
+    expect(emailJob.safeParse(answer({ unsubscribeUrl: 'javascript:alert(1)' })).success).toBe(
+      false,
+    );
+    expect(emailJob.safeParse({ ...answer(), unsubscribeUrl: undefined }).success).toBe(false);
+    expect(emailJob.safeParse(answer({ pageName: '' })).success).toBe(false);
+  });
+});
+
+describe('inbox jobs (section 24)', () => {
+  const creatorId = randomUUID();
+  const messageId = randomUUID();
+  const conversationId = randomUUID();
+
+  it('name the sweep, a message that expires, or a conversation and its side', () => {
+    expect(inboxJob.safeParse({ kind: 'sweep' }).success).toBe(true);
+    expect(inboxJob.safeParse({ kind: 'expire', creatorId, messageId }).success).toBe(true);
+    expect(
+      inboxJob.safeParse({ kind: 'notify', creatorId, conversationId, to: 'creator' }).success,
+    ).toBe(true);
+    expect(
+      inboxJob.safeParse({ kind: 'notify', creatorId, conversationId, to: 'fan' }).success,
+    ).toBe(true);
+    expect(
+      inboxJob.safeParse({ kind: 'notify', creatorId, conversationId, to: 'team' }).success,
+    ).toBe(false);
+    expect(inboxJob.safeParse({ kind: 'expire', creatorId, messageId: 'm1' }).success).toBe(false);
+    expect(inboxJob.safeParse({ kind: 'expire', messageId }).success).toBe(false);
+    expect(inboxJob.safeParse({ kind: 'other' }).success).toBe(false);
+  });
+
+  it('are one per message, per conversation and side, and per claimed moment', () => {
+    expect(inboxExpireJobId(messageId)).toBe(`expire_${messageId}`);
+    expect(inboxNotifyJobId(conversationId, 'creator')).not.toBe(
+      inboxNotifyJobId(conversationId, 'fan'),
+    );
+    expect(inboxPaidMailJobId(messageId, false)).toBe(`inbox_paid_${messageId}`);
+    expect(inboxPaidMailJobId(messageId, true)).toBe(`inbox_reminder_${messageId}`);
+    const at = new Date('2026-12-13T10:00:00Z');
+    expect(inboxNoticeMailJobId(conversationId, 'fan', at)).toBe(
+      inboxNoticeMailJobId(conversationId, 'fan', new Date(at)),
+    );
+    expect(inboxNoticeMailJobId(conversationId, 'fan', at)).not.toBe(
+      inboxNoticeMailJobId(conversationId, 'fan', new Date(at.getTime() + 1)),
+    );
+    expect(inboxNoticeMailJobId(conversationId, 'fan', at)).not.toBe(
+      inboxNoticeMailJobId(conversationId, 'creator', at),
+    );
+    // BullMQ refuses a custom id with a colon.
+    for (const id of [
+      inboxExpireJobId(messageId),
+      inboxNotifyJobId(conversationId, 'fan'),
+      inboxPaidMailJobId(messageId, true),
+      inboxNoticeMailJobId(conversationId, 'creator', at),
+    ]) {
+      expect(id).not.toContain(':');
+    }
+  });
+});
+
+describe('inbox events (section 24, F-73 point 10)', () => {
+  const event = { creatorId: randomUUID(), conversationId: randomUUID(), fanId: randomUUID() };
+
+  it('name the conversation and its two sides, and nothing more', () => {
+    expect(INBOX_EVENTS_CHANNEL).toBe('aera:inbox:changed');
+    const message = encodeInboxChanged({ ...event, body: 'geheim' } as typeof event);
+    expect(message).not.toContain('geheim');
+    expect(decodeInboxChanged(message)).toEqual(event);
+  });
+
+  it('refuse a message that is not one', () => {
+    expect(decodeInboxChanged('kein json')).toBeNull();
+    expect(decodeInboxChanged('null')).toBeNull();
+    expect(decodeInboxChanged('"text"')).toBeNull();
+    expect(decodeInboxChanged(JSON.stringify({ ...event, fanId: 'jemand' }))).toBeNull();
+    expect(decodeInboxChanged(JSON.stringify({ ...event, creatorId: 7 }))).toBeNull();
+    expect(
+      decodeInboxChanged(JSON.stringify({ creatorId: event.creatorId, fanId: event.fanId })),
+    ).toBeNull();
+  });
+});
+
+describe('the kinds of e-mail one can end (F-6, section 24)', () => {
+  it('are the fan’s and the team’s, each once', () => {
+    expect([...FAN_NOTIFICATION_KINDS, ...TEAM_NOTIFICATION_KINDS].sort()).toEqual(
+      [...NOTIFICATION_KINDS].sort(),
+    );
+  });
+
+  it('are signed and read back for each kind of the inbox', () => {
+    const key = Buffer.alloc(32, 7);
+    for (const kind of NOTIFICATION_KINDS) {
+      const target = { userId: randomUUID(), creatorId: randomUUID(), kind };
+      const token = signUnsubscribe(key, target);
+      expect(verifyUnsubscribe(key, token)).toEqual(target);
+      const swapped = kind === 'inbox_paid' ? 'inbox_free' : 'inbox_paid';
+      const parts = token.split('.');
+      expect(verifyUnsubscribe(key, [parts[0], parts[1], swapped, parts[3]].join('.'))).toBeNull();
+    }
   });
 });
 

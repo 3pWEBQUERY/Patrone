@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ApiConfig } from '@aera/config';
 import type { Database, TenantDb } from '@aera/db';
+import { creatorIsMinor, ownerIsMinor } from '@aera/access';
 import {
   areaChoices,
   areasOn,
@@ -8,11 +9,8 @@ import {
   CHECKLIST_ITEMS,
   hasPaidOffers,
   isLive,
-  isMinor,
   missingForLaunch,
-  PLATFORM_TIME_ZONE,
   progressOf,
-  todayIn,
   type ChecklistItem,
 } from '@aera/domain';
 import { closureView, openClosureViewOf } from './closure.js';
@@ -74,18 +72,11 @@ export type LaunchView = z.infer<typeof launchView>;
 
 const NOT_FREE = ['members', 'tiers', 'purchase'] as const;
 
-/** Whether the owner of the creator is under 18 today, in Zurich. */
-async function ownerIsMinor(db: Database, owner: string | null, now: Date): Promise<boolean> {
-  const details = owner === null ? null : await db.onboarding.personalDetails(owner);
-  return details?.birthDate == null
-    ? false
-    : isMinor(details.birthDate, todayIn(PLATFORM_TIME_ZONE, now));
-}
-
-/** The same for a creator: under 18, the inbox stays closed (PRD section 2). */
-export async function creatorIsMinor(db: Database, creatorId: string, now: Date): Promise<boolean> {
-  return ownerIsMinor(db, await db.onboarding.ownerOf(creatorId), now);
-}
+/**
+ * Whether the creator's owner is under 18 today, in Zurich: the inbox
+ * stays closed (PRD section 2). The access check decides the same way.
+ */
+export { creatorIsMinor };
 
 /**
  * Payouts can be set up once the payment provider is configured (section

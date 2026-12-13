@@ -1544,15 +1544,47 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - E-Mail: 85 bestanden, **3 fehlgeschlagen** (Mailpit). i18n 11 bestanden.
     - Typen in allen Paketen fehlerfrei.
   - **CI für Teil 1:** `4dbcb0c` **grün** (Lauf 49068549117): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden.
+  - **Teil 2 gebaut (13.12.2026):**
+    - **Zugriff** (`domain`, `@aera/access`):
+      - Neue Regel «Person» im Zugriffsentscheid: Eine Ressource ist für genau eine Person da (der Anhang für den Fan seiner Unterhaltung).
+      - `conversationAccess`: Eine Unterhaltung liest das Team der Seite immer, der Fan nur seine eigene und nur, solange die Seite nicht gesperrt ist (A-4). Alle anderen bekommen nichts, auch nicht, ob es sie gibt.
+      - `writeTerms`: Was Schreiben kostet (kostenlos, bezahlt oder geschlossen), nach Einstellung, Mitgliedschaft, Sperre durch den Creator und Alter. Unter 18 ist das Postfach geschlossen.
+      - Anhänge: Gesperrt gelieferte Anhänge öffnet nur, wer sie gekauft hat; eine gesperrte Nachricht nimmt ihren Anhang für alle mit. Die Dateien eines Anhangs gehen nur über den Anhang.
+      - `launch.ts` der API fragt «unter 18» jetzt über `@aera/access` (`creatorIsMinor`, `ownerIsMinor`).
+    - **Bezahlte Nachricht nach der Zahlung** (Worker, Checkout): Die Nachricht ist offen, die Frist läuft, und ein Transfer wird nicht angesetzt. Die Person, der die Seite gehört, bekommt die E-Mail «neue bezahlte Nachricht» mit Betrag und Frist; die offenen Seiten hören es über `aera:inbox:changed`.
+    - **Warteschlange `inbox`** (Worker, neu):
+      - Alle 5 Minuten ein Lauf: ein Auftrag «ablaufen lassen» je abgelaufener Frist und die Erinnerung 12 Stunden vor Ablauf (`PAID_MESSAGE_REMINDER_HOURS`), einmal je Nachricht.
+      - Ablauf: Die Nachricht läuft mit ihrer vollen, automatischen Erstattung ab; die Warteschlange `payments` schickt die Erstattung an den Anbieter.
+      - E-Mail je Unterhaltung: kostenlose Nachrichten an das Team, Antworten an den Fan, höchstens eine je Seite und Unterhaltung in `INBOX_EMAIL_INTERVAL_MINUTES` (60), nur wenn ungelesen. Teil 3 reiht diese Aufträge nach jeder Nachricht ein.
+      - Keine E-Mail enthält den Text einer Nachricht. Wer eine Art abbestellt hat (F-6) oder kein Konto mehr hat (F-15), bekommt nichts; die Erinnerung gilt trotzdem als erledigt.
+    - **E-Mails** `inbox_paid` (mit Erinnerung), `inbox_free` und `inbox_answer` in de-CH und en, jede mit Link zum Abbestellen. Links: Studio › Community für das Team, Konto › Postfach für den Fan.
+    - **Konto › Benachrichtigungen:** Je Seite stehen die Schalter, die für die Person gelten: neue Beiträge, wenn sie Fan der Seite ist, und Antworten, wenn sie der Seite geschrieben hat. Der Link zum Abbestellen beendet genau eine Art für genau eine Seite.
+    - **Gewonnene Rückbuchung und fehlgeschlagene Erstattung** einer unbeantworteten Nachricht (F-73, präzisiert):
+      - Gewonnen: In derselben Transaktion wird die volle Erstattung an den Fan angesetzt, einmal je Rückbuchung. Der Worker schickt sie sofort; der Lauf alle 10 Minuten fängt einen verlorenen Auftrag auf.
+      - Eine ausstehende Erstattung zum Fristablauf deckt den Betrag schon. Hält eine zweite Rückbuchung Geld zurück, schreibt der Worker einen Fehler ins Protokoll für den Support.
+      - Fehlgeschlagen oder abgelehnt: kein automatischer neuer Versuch (der Anbieter würde wieder ablehnen). Fehler im Protokoll mit Erstattung, Zahlung und Betrag; der Support erstattet von Hand.
+  - **Abweichungen vom Plan (Teil 2):**
+    - Der Plan sah «erneute Erstattung» bei fehlgeschlagener Erstattung vor. Gebaut ist der Hinweis an den Support, weil eine abgelehnte Erstattung beim Anbieter wieder abgelehnt würde. Die Frage nach einer Liste im Admin-Bereich steht in F-73.
+    - Die API-Teile (Postfach-Routen, Einstellungen des Teams für `inbox_paid` und `inbox_free`, Echtzeit-Abonnent, Aufträge nach Nachrichten) kommen mit Teil 3.
+  - **Tests Teil 2 (lokal; Docker ist aus, darum fehlen S3, ClamAV und Mailpit):**
+    - domain: 518 bestanden.
+    - access: 85 bestanden, davon 17 neu in `inbox.test.ts`. Abdeckung 99,1 % der Anweisungen, 97,9 % der Verzweigungen.
+    - db: 517 bestanden. Neu sind die Fälle zur gewonnenen Rückbuchung (Erstattung an den Fan; nichts, wenn beantwortet, verloren oder schon unterwegs; Hinweis bei zweiter Rückbuchung), zur abgelehnten Erstattung einer abgelaufenen Nachricht und zu `paidMessageOf`. Abdeckung db: 97,7 % der Anweisungen, 94,0 % der Verzweigungen; `inbox.ts` 97,6 % und 92,7 %, `reversals.ts` 95,4 % und 93,1 %.
+    - Worker:
+      - 214 bestanden, **5 fehlgeschlagen** (3 ClamAV, 2 Mailpit), 2 Dateien abgebrochen (`data-export`, `media`; S3). 39 übersprungen.
+      - Neu: `inbox.test.ts` (10 Tests: Erinnerung einmal, abbestellt oder Konto gelöscht, beantwortet; Ablauf mit Erstattung und Ereignis; nichts mehr zu erstatten; fremde Seite; E-Mail je Unterhaltung mit Intervall, gelesen, abbestellt, Konto gelöscht, fremde Seite; ungültiger Auftrag; Lauf auf BullMQ bis zum Erstattungsauftrag in `payments`). 2 neue Fälle in `checkout.test.ts`, 2 in `reversals.test.ts`.
+    - API: 790 bestanden, **2 fehlgeschlagen** (Mandantenmatrix für Mediendateien), 2 Dateien abgebrochen (`library`, `media`), alle wegen S3. 39 übersprungen. `notifications.test.ts` 17 bestanden.
+    - E-Mail: 97 bestanden, **3 fehlgeschlagen** (Mailpit). i18n: 11 bestanden.
+    - Lint und Typen in domain, access, db, email, i18n, worker, api und web fehlerfrei.
   - **Für die nächsten Teile vorgemerkt:**
-    - Teil 2:
-      - Worker für Fristen und Erinnerungen.
-      - Erneute Erstattung, wenn eine Erstattung fehlschlägt oder eine Rückbuchung gewonnen ist (`owedToFan`).
-      - `@aera/access` für Unterhaltung und Anhang.
     - Teil 3:
+      - Postfach-Routen für Fan und Studio, Echtzeit über WebSocket, Aufträge `notify` nach jeder Nachricht.
+      - Einstellungen des Teams für `inbox_paid` und `inbox_free` (Studio › Einstellungen › Benachrichtigungen).
       - Melden von Nachrichten und die Admin-Prüfansicht dafür.
       - Bibliothek und Datenexport mit Nachrichten und Anhängen.
-    - Teil 4: Bezeichnungen der neuen Erlösarten im Studio (Einnahmen) und im Admin-Bereich (Zahlungen).
+    - Teil 4:
+      - Bezeichnungen der neuen Erlösarten im Studio (Einnahmen) und im Admin-Bereich (Zahlungen).
+      - Texte der Seite /abmelden für die neuen Arten.
 
 ### 25. Stream-Alerts
 - **PRD:** SW-1.

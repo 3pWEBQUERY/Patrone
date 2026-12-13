@@ -1490,6 +1490,36 @@
       "where": "Du findest sie im Studio unter «Einnahmen» als PDF. Zum Laden meldest du dich an und bestätigst mit deinem zweiten Faktor.",
       "button": "Abrechnung ansehen",
       "footer": "Du bekommst diese E-Mail, weil du bei Aera eine Seite führst. Sie gehört zu deinem Vertrag und lässt sich nicht abbestellen."
+    },
+    "inboxPaid": {
+      "subject": "Neue bezahlte Nachricht an {page}",
+      "subjectReminder": "Noch offen: bezahlte Nachricht an {page}",
+      "preview": "Antworte bis {deadline}, sonst wird sie erstattet.",
+      "greeting": "Hallo",
+      "body": "Ein Fan hat {page} eine Nachricht geschrieben und {amount} bezahlt. Antworte bis {deadline}. Mit deiner Antwort wird dein Anteil überwiesen; ohne Antwort erstattet Aera dem Fan den vollen Betrag.",
+      "bodyReminder": "Eine bezahlte Nachricht an {page} ({amount}) wartet noch auf deine Antwort. Die Frist endet am {deadline}. Ohne Antwort erstattet Aera dem Fan den vollen Betrag.",
+      "button": "Postfach öffnen",
+      "footer": "Du bekommst diese E-Mail, weil du bei Aera die Seite {page} führst.",
+      "unsubscribe": "Keine E-Mails mehr zu bezahlten Nachrichten"
+    },
+    "inboxFree": {
+      "subject": "Neue Nachricht an {page}",
+      "preview": "Im Postfach im Studio liest und beantwortest du sie.",
+      "greeting": "Hallo",
+      "body": "Ein Fan hat {page} geschrieben. Im Postfach im Studio liest und beantwortest du die Nachricht.",
+      "button": "Postfach öffnen",
+      "footer": "Du bekommst diese E-Mail, weil du bei Aera die Seite {page} führst.",
+      "unsubscribe": "Keine E-Mails mehr zu kostenlosen Nachrichten"
+    },
+    "inboxAnswer": {
+      "subject": "{page} hat dir geantwortet",
+      "preview": "Die Antwort findest du in deinem Postfach bei Aera.",
+      "greeting": "Hallo",
+      "body": "{page} hat auf deine Nachricht geantwortet. Du findest die Antwort in deinem Postfach bei Aera.",
+      "signIn": "Melde dich mit dieser E-Mail-Adresse an, um sie zu lesen.",
+      "button": "Antwort lesen",
+      "footer": "Du bekommst diese E-Mail, weil du {page} auf Aera geschrieben hast.",
+      "unsubscribe": "Keine E-Mails mehr zu Antworten von {page}"
     }
   },
   "auth": {

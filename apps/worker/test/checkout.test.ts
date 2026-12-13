@@ -13,6 +13,7 @@ import {
   findOrder,
   loadJournal,
   openOrder,
+  saveInboxSettings,
   setPostRules,
   type Database,
   type NewOrder,
@@ -25,9 +26,13 @@ import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { deletedEmail, formatMoney, money } from '@aera/domain';
 import {
   EMAIL_QUEUE,
+  inboxPaidMail,
+  inboxPaidMailJobId,
   PAYMENTS_QUEUE,
   purchaseReceiptMail,
+  verifyUnsubscribe,
   type EmailJob,
+  type InboxChanged,
   type PaymentsJob,
 } from '@aera/email';
 import {
@@ -90,6 +95,7 @@ const logLines: string[] = [];
 const logger = pino({ level: 'info' }, { write: (line: string) => void logLines.push(line) });
 let mails: QueuedJob<EmailJob>[] = [];
 let announced: OrderChanged[] = [];
+let inboxHeard: InboxChanged[] = [];
 
 function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
   return {
@@ -120,6 +126,14 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     },
     platform: PLATFORM,
     recovery: RECOVERY,
+    inbox: {
+      linkKey: RECOVERY.linkKey,
+      events: {
+        async changed(event) {
+          inboxHeard.push(event);
+        },
+      },
+    },
     feeBearers: FEE_BEARERS,
     access: createPlatformAccess({ db }),
     locks: memoryLocks(),
@@ -145,6 +159,7 @@ beforeEach(() => {
   clock = new Date();
   mails = [];
   announced = [];
+  inboxHeard = [];
   logLines.length = 0;
 });
 
@@ -225,6 +240,36 @@ const productOrder = (s: Shop, buyer: OrderBuyer = signedIn(s)): NewOrder => ({
   buyer,
   locale: 'en',
 });
+
+/** A message to the page at CHF 5.00, its answer due within 72 hours (section 24). */
+async function messageOrder(s: Shop, buyer: OrderBuyer = signedIn(s)): Promise<NewOrder> {
+  const settings = await saveInboxSettings(s.tenant, {
+    writers: 'paid_all',
+    deadlineHours: 72,
+    prices: [
+      {
+        currency: 'CHF',
+        interval: null,
+        kind: 'fixed',
+        amount: 500,
+        suggestedAmount: null,
+        converted: false,
+      },
+    ],
+    at: new Date(clock.getTime() - DAY),
+  });
+  const [price] = settings.prices;
+  if (price === undefined) throw new Error('the inbox has its price');
+  return {
+    kind: 'message',
+    priceId: price.id,
+    messageBody: 'Hallo, hast du einen Tipp für mich?',
+    amount: 500,
+    currency: 'CHF',
+    buyer,
+    locale: 'de-CH',
+  };
+}
 
 const tipOrder = (s: Shop, buyer: OrderBuyer = signedIn(s)): NewOrder => ({
   kind: 'tip',
@@ -513,6 +558,82 @@ describe('paid checkouts (KA-1, KA-2)', () => {
       item: { kind: 'tip' },
       amount: formatMoney(money(1000, 'CHF'), 'de-CH'),
     });
+  });
+
+  it('opens a paid message without a transfer and tells the page’s owner of its deadline (section 24)', async () => {
+    const s = await shop();
+    const { order, checkoutId } = await opened(s, await messageOrder(s));
+    const paidAt = new Date(clock.getTime() - 60_000);
+    provider.endCheckout(checkoutId, { kind: 'paid', fee: 45, paidAt });
+    expect(await handle('completed', checkoutId)).toEqual({ outcome: 'processed', note: 'Paid' });
+
+    const paid = await orderOf(s, order.id);
+    // The creator's share waits for the answer (F-73 point 4).
+    expect(await s.tenant.transfer.count({ where: { paymentId: paid.paymentId as string } })).toBe(
+      0,
+    );
+    const message = await s.tenant.message.findFirstOrThrow({
+      where: { orderId: order.id },
+      select: { id: true, conversationId: true, deadlineAt: true, paidState: true },
+    });
+    expect(message).toMatchObject({
+      paidState: 'open',
+      deadlineAt: new Date(paidAt.getTime() + 72 * HOUR),
+    });
+    expect(inboxHeard).toEqual([
+      { creatorId: s.creatorId, conversationId: message.conversationId, fanId: s.fan.id },
+    ]);
+
+    expect(mails.map((mail) => mail.id)).toEqual([
+      receiptJobId(order.id),
+      inboxPaidMailJobId(message.id, false),
+    ]);
+    expect(mails[0]?.data).toMatchObject({
+      item: { kind: 'message' },
+      url: 'http://aera.localhost:3000/konto/postfach',
+    });
+    const owner = await client.creatorMember.findFirstOrThrow({
+      where: { creatorId: s.creatorId, role: 'owner' },
+      select: { user: { select: { id: true, email: true } } },
+    });
+    const news = inboxPaidMail.parse(mails[1]?.data);
+    expect(news).toMatchObject({
+      kind: 'inbox_paid',
+      to: owner.user.email,
+      pageName: 'Mara Nord',
+      reminder: false,
+      amount: formatMoney(money(500, 'CHF'), news.locale),
+      deadlineAt: new Date(paidAt.getTime() + 72 * HOUR).toISOString(),
+      timeZone: 'Europe/Zurich',
+      url: 'http://aera.localhost:3000/studio/community',
+    });
+    // Its link ends these e-mails of this page for the owner, and no other kind.
+    const token = new URL(news.unsubscribeUrl).searchParams.get('t') ?? '';
+    expect(verifyUnsubscribe(RECOVERY.linkKey, token)).toEqual({
+      userId: owner.user.id,
+      creatorId: s.creatorId,
+      kind: 'inbox_paid',
+    });
+
+    // The event again: nothing more is sent.
+    await handle('async_payment_succeeded', checkoutId);
+    expect(mails).toHaveLength(2);
+  });
+
+  it('tells no owner who ended the e-mails of paid messages (F-6), yet the open pages hear of it', async () => {
+    const s = await shop();
+    const ownerId = await db.onboarding.ownerOf(s.creatorId);
+    if (ownerId === null) throw new Error('the page has its owner');
+    await s.tenant.notificationPref.create({
+      data: { userId: ownerId, creatorId: s.creatorId, kind: 'inbox_paid', email: false },
+    });
+    const { order, checkoutId } = await opened(s, await messageOrder(s));
+    provider.endCheckout(checkoutId, { kind: 'paid' });
+    await handle('completed', checkoutId);
+    expect(mails.map((mail) => mail.id)).toEqual([receiptJobId(order.id)]);
+    expect(logged()).toContain('no e-mail of a paid message');
+    expect(logged()).toContain('switched_off');
+    expect(inboxHeard).toHaveLength(1);
   });
 
   it('names what was bought even when the creator moved it to the trash meanwhile (F-59)', async () => {

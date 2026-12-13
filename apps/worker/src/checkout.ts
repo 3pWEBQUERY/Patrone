@@ -2,12 +2,14 @@ import type { Logger } from 'pino';
 import {
   attachCheckoutSession,
   endOrder,
+  findConversation,
   findOrder,
   firstPaymentAt,
   markOrderMailed,
   markOrderProcessing,
   OrderError,
   orderPaymentKey,
+  paidMessageOf,
   payOrder,
   scheduleTransfer,
   type Database,
@@ -27,7 +29,12 @@ import {
   type CheckoutOutcome,
   type Journal,
 } from '@aera/domain';
-import type { EmailJob, PurchaseReceiptMail } from '@aera/email';
+import {
+  inboxPaidMailJobId,
+  type EmailJob,
+  type InboxChanged,
+  type PurchaseReceiptMail,
+} from '@aera/email';
 import type {
   CheckoutPayment,
   OrderChanged,
@@ -35,6 +42,7 @@ import type {
   ProviderCheckout,
 } from '@aera/payments';
 import type { QueuedJob } from './data-export.js';
+import { announceInbox, fanInboxUrl, paidMessageMail } from './inbox-mail.js';
 
 /**
  * Fulfils one-off purchases and tips (section 19, PRD KA-1 to KA-4) from
@@ -46,7 +54,8 @@ import type { QueuedJob } from './data-export.js';
  *    one transaction (`payOrder`); a guest gets an account (F-55);
  * 2. plans the transfer of the creator's share (section 18);
  * 3. gives the order its receipt number (F-57);
- * 4. queues the receipt e-mail, once.
+ * 4. queues the receipt e-mail, once;
+ * 5. for a paid message: tells the page's owner and both open pages.
  * If the worker stops half-way, the event is handled again and the steps
  * that were done find themselves done.
  */
@@ -66,9 +75,18 @@ export interface CheckoutDeps {
   readonly emails: { queue(jobs: readonly QueuedJob<EmailJob>[]): Promise<void> };
   /** Tells the API that an order changed, for the buyer's open page (M-10). */
   readonly orderEvents: { changed(event: OrderChanged): Promise<void> };
+  /** The inbox (section 24): signs the e-mails' unsubscribe links, tells the open pages. */
+  readonly inbox: InboxLink;
   readonly platform: CheckoutPlatform;
   readonly logger: Logger;
   readonly now: () => Date;
+}
+
+export interface InboxLink {
+  /** Signs the unsubscribe links (EMAIL_LINK_SECRET). */
+  readonly linkKey: Buffer;
+  /** Tells the API that a conversation changed (aera:inbox:changed). */
+  readonly events: { changed(event: InboxChanged): Promise<void> };
 }
 
 export interface CheckoutHandled {
@@ -118,11 +136,6 @@ export function checkoutOutcome(
 /** The place in the web app where a buyer finds what they bought and their receipts. */
 export function libraryUrl(webOrigin: string): string {
   return new URL('/bibliothek', webOrigin).toString();
-}
-
-/** The fan's inbox (section 24), where a paid message waits for its answer. */
-export function fanInboxUrl(webOrigin: string): string {
-  return new URL('/konto/postfach', webOrigin).toString();
 }
 
 /** The id of an order's receipt e-mail; the e-mail queue keeps it a day, against doubles. */
@@ -330,6 +343,46 @@ async function afterPayment(
   if (order.mailedAt === null) {
     const sent = await sendReceipt(deps, tenant, { ...order, buyerId, paidAt }, receiptNumber, log);
     if (sent === 'no_address') deps.logger.info(log, 'no receipt e-mail: the account is deleted');
+  }
+  if (order.kind === 'message') await tellOfPaidMessage(deps, tenant, order, log);
+}
+
+/**
+ * Step 5: the page's owner hears of the new paid message, with its deadline
+ * (F-73 point 9), and both sides' open pages show it. Repeated with the
+ * event, the e-mail queue holds its id against a second one; a message no
+ * longer open needs no news.
+ */
+async function tellOfPaidMessage(
+  deps: CheckoutDeps,
+  tenant: TenantDb,
+  order: OrderRow,
+  log: Record<string, unknown>,
+): Promise<void> {
+  const message = await paidMessageOf(tenant, order.id);
+  // A paid message order always has its message (trigger orders_paid_message).
+  if (message === null) throw new Error(`Paid message order ${order.id} has no message`);
+  const mail = await paidMessageMail(
+    { db: deps.db, linkKey: deps.inbox.linkKey, platform: deps.platform, logger: deps.logger },
+    tenant,
+    message,
+    false,
+  );
+  if (typeof mail === 'string') {
+    deps.logger.info(
+      { ...log, messageId: message.id, reason: mail },
+      'no e-mail of a paid message',
+    );
+  } else {
+    await deps.emails.queue([{ id: inboxPaidMailJobId(message.id, false), data: mail }]);
+  }
+  const conversation = await findConversation(tenant, message.conversationId);
+  if (conversation !== null) {
+    await announceInbox(deps.inbox.events, deps.logger, {
+      creatorId: order.creatorId,
+      conversationId: message.conversationId,
+      fanId: conversation.fanId,
+    });
   }
 }
 

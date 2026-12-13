@@ -1,12 +1,16 @@
 import {
   ANONYMOUS,
+  INBOX_WRITERS_DEFAULT,
   PAID_SOURCES,
+  areaChoices,
   decideAccess,
   holdsPaidTier,
+  isAreaOn,
   isClaimHash,
   isPlatformRole,
   newMembersSince,
   staffMay,
+  writeTermsOf,
   type MemberSegment,
   type AccessDecision,
   type AccessRule,
@@ -14,6 +18,7 @@ import {
   type EntitlementFact,
   type ResourceType,
   type Viewer,
+  type WriteTerms,
 } from '@aera/domain';
 import {
   hasRunningMemberships,
@@ -27,6 +32,7 @@ import {
   type TenantDb,
 } from '@aera/db';
 import { isPublicVariant } from '@aera/media';
+import { creatorIsMinor } from './inbox.js';
 
 /**
  * The one access check of the platform (CLAUDE.md, rule 1). API routes, media
@@ -155,6 +161,14 @@ export interface PageAccess {
   readonly closing: boolean;
 }
 
+/**
+ * From which side a signed-in person reads a conversation of the inbox
+ * (section 24): the fan whose conversation it is, or the team of the page.
+ */
+export type ConversationSide =
+  | { readonly side: 'fan'; readonly fanId: string }
+  | { readonly side: 'team'; readonly role: CreatorRole; readonly fanId: string };
+
 export interface AccessControl {
   canAccess(viewer: Viewer, resource: ResourceRef): Promise<AccessResult>;
   /**
@@ -271,6 +285,26 @@ export interface AccessControl {
   ): Promise<readonly { readonly creatorId: string; readonly role: CreatorRole }[]>;
   /** Whether the viewer finds the creator's page, and in which role. */
   pageAccess(viewer: Viewer, creatorId: string): Promise<PageAccess>;
+  /**
+   * Who reads a conversation of the inbox (section 24, F-73): the team of
+   * the page always, the fan whose conversation it is while the page is not
+   * locked (A-4); null for everyone else, and for a conversation the page
+   * does not have. The API, the WebSocket and the worker ask here.
+   */
+  conversationAccess(
+    viewer: Viewer,
+    creatorId: string,
+    conversationId: string,
+  ): Promise<ConversationSide | null>;
+  /**
+   * What writing to the creator costs the viewer (D-1, F-73 point 1):
+   * `closed` where the page is not found, the inbox is off or closed (under
+   * 18, PRD section 2), for the team itself and for a blocked fan;
+   * otherwise free or paid, by the creator's setting and whether the viewer
+   * holds a paid tier there. Someone not signed in gets the terms of a fan
+   * without a membership; writing needs signing in, which the route asks.
+   */
+  writeTerms(viewer: Viewer, creatorId: string): Promise<WriteTerms>;
   /**
    * Platform staff reviewing content that was reported or acted on (A-3,
    * A-4), locked or not. Each review is written to the audit log before it
@@ -947,6 +981,52 @@ export function createAccessControl({
       return { visible, role, locked, closing };
     },
 
+    async conversationAccess(viewer, creatorId, conversationId) {
+      if (viewer.kind !== 'user' || !isUuid(viewer.userId)) return null;
+      if (!isUuid(creatorId) || !isUuid(conversationId)) return null;
+      const tenant = db.forCreator(creatorId);
+      const [conversation, role, locked] = await Promise.all([
+        tenant.conversation.findFirst({ where: { id: conversationId }, select: { fanId: true } }),
+        roleIn(tenant, viewer.userId),
+        pageLocked(tenant),
+      ]);
+      if (conversation === null) return null;
+      const { fanId } = conversation;
+      if (role !== null) return { side: 'team', role, fanId };
+      // On a locked page the conversation is gone for the fan, as the page.
+      return fanId === viewer.userId && !locked ? { side: 'fan', fanId } : null;
+    },
+
+    async writeTerms(viewer, creatorId) {
+      if (!isUuid(creatorId) || !wellFormed(viewer)) return 'closed';
+      const tenant = db.forCreator(creatorId);
+      const at = now();
+      const [page, creator, settings, minor] = await Promise.all([
+        access.pageAccess(viewer, creatorId),
+        tenant.creator.findUnique({
+          where: { id: creatorId },
+          select: { types: true, areasOn: true, areasOff: true },
+        }),
+        tenant.inboxSettings.findFirst({ select: { writers: true } }),
+        creatorIsMinor(db, creatorId, at),
+      ]);
+      // The team does not write to its own page as a fan.
+      if (!page.visible || page.role !== null || creator === null) return 'closed';
+      const choices = areaChoices(creator.areasOn, creator.areasOff);
+      if (!isAreaOn('inbox', creator.types, choices, { minor })) return 'closed';
+      const writers = settings?.writers ?? INBOX_WRITERS_DEFAULT;
+      if (viewer.kind !== 'user') return writeTermsOf(writers, { member: false, blocked: false });
+      const [facts, tiers, blocks] = await Promise.all([
+        factsOf(tenant, viewer, 'tier', [], at, guestDays),
+        paidTierIds(tenant),
+        tenant.inboxBlock.count({ where: { userId: viewer.userId } }),
+      ]);
+      return writeTermsOf(writers, {
+        member: holdsPaidTier(viewer, facts.entitlements, creatorId, tiers, at),
+        blocked: blocks > 0,
+      });
+    },
+
     async review(viewer, target, requestId) {
       if (!isUuid(target.creatorId) || !isUuid(target.id) || !(await isModerator(viewer))) {
         return NOT_FOUND;
@@ -973,11 +1053,16 @@ export function createAccessControl({
       if (await db.moderation.drawnForCheck(file.creatorId, file.mediaId)) {
         return recordReview(viewer, target, requestId);
       }
-      const [held, pictureOf] = await Promise.all([
+      const [held, pictureOf, attachments] = await Promise.all([
         Promise.all(mediaHolders.map((holders) => holders(tenant, file.mediaId, file.variant))),
         tenant.page.findFirst({
           where: { OR: [{ avatarId: file.mediaId }, { coverId: file.mediaId }] },
           select: { creatorId: true },
+        }),
+        // An attachment is reported with its message (F-73 point 11).
+        tenant.messageAttachment.findMany({
+          where: { mediaId: file.mediaId },
+          select: { messageId: true },
         }),
       ]);
       const contents: ContentRef[] = [
@@ -991,6 +1076,11 @@ export function createAccessControl({
         ...(pictureOf === null
           ? []
           : [{ type: 'page' as const, creatorId: file.creatorId, id: file.creatorId }]),
+        ...attachments.map((attachment) => ({
+          type: 'message' as const,
+          creatorId: file.creatorId,
+          id: attachment.messageId,
+        })),
       ];
       for (const content of contents) {
         if (await db.moderation.underReview(content)) {

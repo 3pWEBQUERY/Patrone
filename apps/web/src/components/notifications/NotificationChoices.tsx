@@ -72,22 +72,27 @@ function Choices({ csrfToken, choices }: NotificationChoicesProps) {
     });
   }
 
-  const shown = (creator: CreatorChoice) =>
-    wanted?.creatorId === creator.creatorId ? wanted.email : creator.newPost.email;
+  const shown = (creator: CreatorChoice, newPost: { readonly email: boolean }) =>
+    wanted?.creatorId === creator.creatorId ? wanted.email : newPost.email;
+  // The creators whose new posts the fan can get; the answers of the inbox
+  // get their own card with the inbox (section 24, part 4).
+  const fanOf = creators.flatMap((creator) =>
+    creator.newPost === null ? [] : [{ creator, newPost: creator.newPost }],
+  );
 
   return (
     <div className={styles.cards}>
       <Card title={t('choices.title')} sub={t('choices.sub')}>
-        {creators.length === 0 ? (
+        {fanOf.length === 0 ? (
           <p className={styles.empty}>{t('choices.empty')}</p>
         ) : (
           <ul className={styles.list}>
-            {creators.map((creator) => (
+            {fanOf.map(({ creator, newPost }) => (
               <li key={creator.creatorId}>
                 <SwitchRow
                   label={creator.pageName}
                   description={t('choices.newPost', { pageHost: creator.pageHost })}
-                  checked={shown(creator)}
+                  checked={shown(creator, newPost)}
                   aria-busy={wanted?.creatorId === creator.creatorId || undefined}
                   onChange={(event) => void change(creator, event.target.checked)}
                 />

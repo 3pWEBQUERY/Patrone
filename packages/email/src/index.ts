@@ -11,6 +11,8 @@ export {
   EMAIL_QUEUE,
   INCOME_JOB_OPTIONS,
   INCOME_QUEUE,
+  INBOX_JOB_OPTIONS,
+  INBOX_QUEUE,
   PAYMENTS_JOB_OPTIONS,
   PAYMENTS_QUEUE,
   PAYMENTS_TRANSFER_JOB_OPTIONS,
@@ -23,6 +25,14 @@ export {
   guardianConsentMail,
   incomeJob,
   incomeSummarizeJobId,
+  inboxAnswerMail,
+  inboxExpireJobId,
+  inboxFreeMail,
+  inboxJob,
+  inboxNoticeMailJobId,
+  inboxNotifyJobId,
+  inboxPaidMail,
+  inboxPaidMailJobId,
   membershipNoticeMail,
   moderationNoticeMail,
   newPostMail,
@@ -47,6 +57,10 @@ export {
   type EmailJob,
   type GuardianConsentMail,
   type IncomeJob,
+  type InboxAnswerMail,
+  type InboxFreeMail,
+  type InboxJob,
+  type InboxPaidMail,
   type MembershipNoticeMail,
   type ModerationNoticeMail,
   type NewPostMail,
@@ -70,7 +84,9 @@ export {
 export { createResendMailer, type ResendMailerOptions } from './resend.js';
 export { renderEmail, type RenderedEmail } from './render.js';
 export {
+  FAN_NOTIFICATION_KINDS,
   NOTIFICATION_KINDS,
+  TEAM_NOTIFICATION_KINDS,
   signUnsubscribe,
   verifyUnsubscribe,
   type NotificationKind,
@@ -82,3 +98,9 @@ export {
   verifyRecoveryLink,
   type RecoveryLinkTarget,
 } from './recovery-link.js';
+export {
+  INBOX_EVENTS_CHANNEL,
+  decodeInboxChanged,
+  encodeInboxChanged,
+  type InboxChanged,
+} from './inbox-events.js';

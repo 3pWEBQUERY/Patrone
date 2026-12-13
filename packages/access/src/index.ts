@@ -7,6 +7,7 @@ export {
   type AccessResult,
   type BatchResolver,
   type BatchResolvers,
+  type ConversationSide,
   type MediaFileRef,
   type MediaHolder,
   type MediaHolders,
@@ -20,6 +21,13 @@ export {
   type ResourceResolver,
   type ResourceResolvers,
 } from './access-control.js';
+export {
+  attachmentMediaHolders,
+  creatorIsMinor,
+  inboxBatchResolvers,
+  inboxResolvers,
+  ownerIsMinor,
+} from './inbox.js';
 export { createPlatformAccess, type PlatformAccessDeps } from './platform.js';
 export {
   offerResolvers,

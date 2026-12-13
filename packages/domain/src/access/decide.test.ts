@@ -330,6 +330,59 @@ describe('decideAccess: decision table', () => {
     ).toEqual({ allowed: true, via: 'public' });
   });
 
+  it('opens a resource for one person to that signed-in person only (section 24)', () => {
+    const attachment = (rules: AccessRule[]): ProtectedResource => ({
+      type: 'attachment',
+      id: 'attachment-1',
+      creatorId: creatorA,
+      rules,
+    });
+    const forFan = attachment([{ kind: 'person', userId: fan.userId }]);
+    expect(decideAccess(facts({ resource: forFan }))).toEqual({ allowed: true, via: 'person' });
+    expect(
+      decideAccess(facts({ viewer: { kind: 'user', userId: 'fan-2' }, resource: forFan })),
+    ).toEqual({ allowed: false, reason: 'no_entitlement' });
+    expect(decideAccess(facts({ viewer: ANONYMOUS, resource: forFan }))).toEqual({
+      allowed: false,
+      reason: 'sign_in_required',
+    });
+    // A guest's key is no person, whatever it bought.
+    expect(
+      decideAccess(facts({ viewer: guest, resource: forFan, entitlements: [bought()] })),
+    ).toEqual({ allowed: false, reason: 'sign_in_required' });
+    // No entitlement opens it: not a tier, not one for the same id.
+    expect(
+      decideAccess(
+        facts({
+          viewer: { kind: 'user', userId: 'fan-2' },
+          resource: forFan,
+          entitlements: [
+            grant({ userId: 'fan-2' }),
+            grant({ userId: 'fan-2', resourceType: 'attachment', resourceId: 'attachment-1' }),
+          ],
+        }),
+      ),
+    ).toEqual({ allowed: false, reason: 'no_entitlement' });
+    // The team sees it as its own; a lock closes it for the person too.
+    expect(
+      decideAccess(
+        facts({
+          viewer: { kind: 'user', userId: 'owner-1' },
+          resource: forFan,
+          creatorRole: 'owner',
+        }),
+      ),
+    ).toEqual({ allowed: true, via: 'creator_team', role: 'owner' });
+    expect(decideAccess(facts({ resource: { ...forFan, locked: true } }))).toEqual({
+      allowed: false,
+      reason: 'locked',
+    });
+    expect(decideAccess(facts({ resource: { ...forFan, teamOnly: true } }))).toEqual({
+      allowed: false,
+      reason: 'locked',
+    });
+  });
+
   it('picks the earliest matching entitlement when several apply', () => {
     const decision = decideAccess(
       facts({
@@ -360,6 +413,7 @@ describe('decideAccess: properties', () => {
     fc.oneof(
       fc.constant<AccessRule>({ kind: 'followers' }),
       fc.constant<AccessRule>({ kind: 'purchase' }),
+      fc.constantFrom('fan-1', 'fan-2').map<AccessRule>((userId) => ({ kind: 'person', userId })),
       fc
         .subarray([tierGold, tierFollow])
         .map<AccessRule>((tierIds) => ({ kind: 'tiers', tierIds })),
@@ -372,6 +426,10 @@ describe('decideAccess: properties', () => {
       fc.property(fc.array(entitlementArb, { maxLength: 6 }), rulesArb, (entitlements, rules) => {
         const decision = decideAccess(facts({ resource: post(rules), entitlements }));
         if (!decision.allowed) return true;
+        // The one person a resource is for needs no entitlement.
+        if (decision.via === 'person') {
+          return rules.some((rule) => rule.kind === 'person' && rule.userId === fan.userId);
+        }
         if (decision.via !== 'entitlement') return false;
         const used = entitlements.find((entitlement) => entitlement.id === decision.entitlementId);
         return (

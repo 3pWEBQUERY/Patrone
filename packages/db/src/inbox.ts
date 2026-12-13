@@ -628,6 +628,16 @@ export async function findMessage(
   return row === null ? null : messageOf(row);
 }
 
+/** The message a paid order brought (D-2); null before payment and for other kinds of order. */
+export async function paidMessageOf(
+  tenant: Pick<TenantModels, 'message'>,
+  orderId: string,
+): Promise<MessageRow | null> {
+  if (!isUuid(orderId)) return null;
+  const row = await tenant.message.findFirst({ where: { orderId }, select: MESSAGE });
+  return row === null ? null : messageOf(row);
+}
+
 /** An attachment with its message and conversation, for the checkout and the access check. */
 export async function findAttachment(
   tenant: Pick<TenantModels, 'messageAttachment'>,
@@ -1135,6 +1145,11 @@ export interface Inbox {
     fanId: string,
     page: { readonly after: ConversationCursor | null; readonly limit: number },
   ): Promise<FanConversation[]>;
+  /**
+   * The creators the fan has a conversation with, in id order: where they
+   * choose the e-mails of answers (Konto › Benachrichtigungen, F-6).
+   */
+  creatorsWrittenTo(fanId: string): Promise<string[]>;
   /** Open paid messages whose deadline passed, the oldest first. */
   dueDeadlines(now: Date, limit: number): Promise<DuePaidMessage[]>;
   /** Open paid messages not yet reminded of, within `leadHours` of their deadline. */
@@ -1152,6 +1167,17 @@ function dueOf(
 
 export function createInbox(client: PrismaClient): Inbox {
   return {
+    async creatorsWrittenTo(fanId) {
+      if (!isUuid(fanId)) return [];
+      const rows = await client.conversation.findMany({
+        where: { fanId },
+        select: { creatorId: true },
+        orderBy: { creatorId: 'asc' },
+      });
+      // One conversation per fan and creator (conversations_fan_unique).
+      return rows.map((row) => row.creatorId);
+    },
+
     async conversationsOfFan(fanId, page) {
       if (!isUuid(fanId)) return [];
       const rows = await client.conversation.findMany({

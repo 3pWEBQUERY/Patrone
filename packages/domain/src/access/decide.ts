@@ -44,7 +44,13 @@ export type AccessRule =
   /** Holders of one of these tiers. */
   | { readonly kind: 'tiers'; readonly tierIds: readonly string[] }
   /** Buyers of this very resource. */
-  | { readonly kind: 'purchase' };
+  | { readonly kind: 'purchase' }
+  /**
+   * This one signed-in person, without any entitlement: the fan of a
+   * conversation of the inbox for what the creator sent them free of charge
+   * (section 24, D-3).
+   */
+  | { readonly kind: 'person'; readonly userId: string };
 
 /**
  * What the access check decides on: everything an entitlement can point to,
@@ -128,6 +134,8 @@ export type AccessDecision =
   | { readonly allowed: true; readonly via: 'public' }
   | { readonly allowed: true; readonly via: 'creator_team'; readonly role: CreatorRole }
   | { readonly allowed: true; readonly via: 'entitlement'; readonly entitlementId: string }
+  /** The one person a resource is for ({@link AccessRule} `person`). */
+  | { readonly allowed: true; readonly via: 'person' }
   /** Platform staff reviewing reported or locked content (A-3, A-4). */
   | { readonly allowed: true; readonly via: 'moderation' }
   | { readonly allowed: false; readonly reason: 'sign_in_required' | 'no_entitlement' | 'locked' };
@@ -154,6 +162,8 @@ function matches(rule: AccessRule, entitlement: EntitlementFact, resource: Prote
       return entitlement.resourceType === 'tier' && rule.tierIds.includes(entitlement.resourceId);
     case 'purchase':
       return entitlement.resourceType === resource.type && entitlement.resourceId === resource.id;
+    case 'person':
+      return false;
   }
 }
 
@@ -229,6 +239,13 @@ export function decideAccess(facts: AccessFacts): AccessDecision {
   }
   if (role === 'owner') {
     return { allowed: true, via: 'creator_team', role };
+  }
+  // Only a signed-in person is a person: never a guest's purchase key.
+  if (
+    viewer.kind === 'user' &&
+    resource.rules.some((rule) => rule.kind === 'person' && rule.userId === viewer.userId)
+  ) {
+    return { allowed: true, via: 'person' };
   }
 
   const usable = usableOf(viewer, facts.entitlements, resource.creatorId, now)

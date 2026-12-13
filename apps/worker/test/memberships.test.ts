@@ -144,6 +144,7 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     },
     platform: PLATFORM,
     recovery: RECOVERY,
+    inbox: { linkKey: RECOVERY.linkKey, events: { async changed() {} } },
     feeBearers: FEE_BEARERS,
     access: createPlatformAccess({ db }),
     locks: memoryLocks(),

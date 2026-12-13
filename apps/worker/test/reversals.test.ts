@@ -10,6 +10,7 @@ import {
   attachMembershipCheckout,
   createPrismaClient,
   databaseFromClient,
+  expirePaidMessage,
   findDispute,
   findMembership,
   findOrder,
@@ -19,11 +20,15 @@ import {
   openMembership,
   openOrder,
   openPayoutAccount,
+  owedMessageRefundKey,
+  paidMessageOf,
   recoveriesOf,
   requestRefund,
+  saveInboxSettings,
   saveProviderPrice,
   setPostRules,
   type Database,
+  type NewOrder,
   type OrderRow,
   type PrismaClient,
   type RefundRow,
@@ -31,7 +36,7 @@ import {
 } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { deletedEmail, formatMoney, money } from '@aera/domain';
-import type { EmailJob, PaymentsJob } from '@aera/email';
+import { paymentsRefundJobId, type EmailJob, type PaymentsJob } from '@aera/email';
 import {
   ProviderError,
   type MembershipChanged,
@@ -134,6 +139,7 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     },
     platform: PLATFORM,
     recovery: RECOVERY,
+    inbox: { linkKey: RECOVERY.linkKey, events: { async changed() {} } },
     feeBearers: FEE_BEARERS,
     access: createPlatformAccess({ db }),
     locks: memoryLocks(),
@@ -257,11 +263,10 @@ async function deliver(
   return { outcome, note: row.note };
 }
 
-/** The fan bought the post for CHF 5.00; the order is paid and booked. */
+/** The fan bought the post for CHF 5.00 (or what `input` names); the order is paid and booked. */
 async function bought(
   s: Shop,
-): Promise<OrderRow & { paymentId: string; providerPaymentId: string }> {
-  const order = await openOrder(s.tenant, {
+  input: NewOrder = {
     kind: 'post',
     postId: s.post.id,
     priceId: s.price.id,
@@ -269,7 +274,9 @@ async function bought(
     currency: 'CHF',
     buyer: { kind: 'user', userId: s.fan.id },
     locale: 'de-CH',
-  });
+  },
+): Promise<OrderRow & { paymentId: string; providerPaymentId: string }> {
+  const order = await openOrder(s.tenant, input);
   const checkout = await provider.createCheckout({
     orderId: order.id,
     creatorId: s.creatorId,
@@ -290,6 +297,44 @@ async function bought(
   if (paid?.paymentId == null || paid.providerPaymentId === null) throw new Error('not paid');
   announced = [];
   return { ...paid, paymentId: paid.paymentId, providerPaymentId: paid.providerPaymentId };
+}
+
+/**
+ * The fan paid a message of CHF 5.00 to the page (section 24), its answer
+ * due within 72 hours of the payment; nobody answered it.
+ */
+async function messageBought(s: Shop) {
+  const settings = await saveInboxSettings(s.tenant, {
+    writers: 'paid_all',
+    deadlineHours: 72,
+    prices: [
+      {
+        currency: 'CHF',
+        interval: null,
+        kind: 'fixed',
+        amount: 500,
+        suggestedAmount: null,
+        converted: false,
+      },
+    ],
+    at: new Date(clock.getTime() - DAY),
+  });
+  const [price] = settings.prices;
+  if (price === undefined) throw new Error('the inbox has its price');
+  const order = await bought(s, {
+    kind: 'message',
+    priceId: price.id,
+    messageBody: 'Hallo, hast du einen Tipp für mich?',
+    amount: 500,
+    currency: 'CHF',
+    buyer: { kind: 'user', userId: s.fan.id },
+    locale: 'de-CH',
+  });
+  const message = await paidMessageOf(s.tenant, order.id);
+  if (message?.paid == null) throw new Error('a paid message order has its message');
+  expect(message.paid.state).toBe('open');
+  mails = [];
+  return { order, message, deadlineAt: message.paid.deadlineAt };
 }
 
 /** The share of the order went to the creator. */
@@ -666,6 +711,41 @@ describe('refunds', () => {
     expect(await canSee(s, s.post.id)).toBe(true);
   });
 
+  it('leaves the money of an expired message to support when the provider refuses its refund (F-73)', async () => {
+    const s = await shop();
+    const { message, deadlineAt } = await messageBought(s);
+    const expired = await expirePaidMessage(s.tenant, {
+      messageId: message.id,
+      at: new Date(deadlineAt.getTime() + 60_000),
+    });
+    if (expired.status !== 'expired') throw new Error('the message is due');
+    provider.failNext(
+      'createRefund',
+      new ProviderError('rejected', 'Stripe: charge disputed', { code: 'charge_disputed' }),
+    );
+    expect(await sendRefund(deps(), { creatorId: s.creatorId, refundId: expired.refund.id })).toBe(
+      'failed',
+    );
+    expect(await refundOf(s.tenant, expired.refund.id)).toMatchObject({
+      status: 'failed',
+      origin: 'automatic',
+    });
+    // Not asked again by itself: the provider would refuse again. Support pays it back by hand.
+    expect(queued.filter((job) => job.data.kind === 'refund')).toEqual([]);
+    const owed = logLines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .find(
+        (line) =>
+          line.msg === 'fan is owed the money of an unanswered paid message; refund by hand',
+      );
+    expect(owed).toMatchObject({
+      refundId: expired.refund.id,
+      paymentId: expired.refund.paymentId,
+      amount: '500',
+      currency: 'CHF',
+    });
+  });
+
   it('keeps the key when the provider did not answer, or still works on it', async () => {
     const s = await shop();
     const order = await bought(s);
@@ -886,6 +966,50 @@ describe('disputes', () => {
     // Withdrawal and fee booked back.
     expect(await s.tenant.ledgerTransaction.count({ where: { kind: 'reversal' } })).toBe(2);
     expect(await ledgerOf(s.tenant)).toMatchObject({ total: 0n });
+  });
+
+  it('gives the fan the money of an unanswered message back once its dispute is won (F-73)', async () => {
+    const s = await shop();
+    const { order } = await messageBought(s);
+    const opened = provider.openDispute({ paymentId: order.providerPaymentId });
+    expect((await deliver('v1.charge.dispute.created', opened.id)).outcome).toBe('processed');
+    provider.decideDispute(opened.id, 'won', { feeReturned: MEMORY_DISPUTE_FEE });
+    expect(await deliver('v1.charge.dispute.funds_reinstated', opened.id)).toEqual({
+      outcome: 'processed',
+      note: 'Dispute won',
+    });
+    const [dispute] = await s.tenant.dispute.findMany({ where: { paymentId: order.paymentId } });
+    if (dispute === undefined) throw new Error('the dispute is recorded');
+    const owed = await s.tenant.refund.findFirstOrThrow({
+      where: { requestKey: owedMessageRefundKey(dispute.id) },
+    });
+    expect(owed).toMatchObject({
+      paymentId: order.paymentId,
+      amount: 500n,
+      origin: 'automatic',
+      status: 'pending',
+    });
+    expect(queued).toContainEqual({
+      id: paymentsRefundJobId(owed.id),
+      data: { kind: 'refund', creatorId: s.creatorId, refundId: owed.id },
+    });
+    expect(logged()).toContain('won dispute of an unanswered paid message refunded to the fan');
+    expect(logged()).not.toContain('refund by hand');
+
+    // The same event again asks for nothing more.
+    queued = [];
+    expect((await deliver('v1.charge.dispute.funds_reinstated', opened.id)).outcome).toBe(
+      'processed',
+    );
+    expect(await s.tenant.refund.count({ where: { paymentId: order.paymentId } })).toBe(1);
+
+    // The refund goes to the bank and is booked: the creator keeps nothing of it.
+    expect(await sendRefund(deps(), { creatorId: s.creatorId, refundId: owed.id })).toBe('sent');
+    const sent = await refundOf(s.tenant, owed.id);
+    provider.settleRefund(sent.providerRefundId as string, 'succeeded');
+    await deliver('v1.refund.updated', sent.providerRefundId as string);
+    expect(await refundOf(s.tenant, owed.id)).toMatchObject({ status: 'succeeded' });
+    expect(await ledgerOf(s.tenant)).toMatchObject({ total: 0n, creatorPayable: 0n });
   });
 
   it('logs a fee of the provider that Aera did not book', async () => {

@@ -20,6 +20,7 @@ import {
   markReminded,
   messagesOf,
   openPaidMessages,
+  paidMessageOf,
   replyTemplatesOf,
   saveInboxSettings,
   saveReplyTemplate,
@@ -35,6 +36,7 @@ import {
   closeDispute,
   completeRefund,
   failRefund,
+  owedMessageRefundKey,
   recordDispute,
   requestRefund,
   withdrawDispute,
@@ -541,6 +543,10 @@ describe('paid messages', () => {
     expect(await findMessage(s.tenant, paid.messageId)).toMatchObject({
       paid: { state: 'expired', refundId: expired.refund.id },
     });
+    // The worker finds the message from its paid order.
+    expect((await paidMessageOf(s.tenant, paid.order.id))?.id).toBe(paid.messageId);
+    expect(await paidMessageOf(s.tenant, someUuid())).toBeNull();
+    expect(await paidMessageOf(s.tenant, 'x')).toBeNull();
     expect(
       await expirePaidMessage(s.tenant, { messageId: paid.messageId, at: later(25 * HOUR) }),
     ).toEqual({ status: 'not_due' });
@@ -640,6 +646,36 @@ describe('paid messages', () => {
     expect((await findMessage(s.tenant, paid.messageId))?.paid?.state).toBe('refunded');
   });
 
+  it('owes the fan the money of an expired message when the provider refuses its refund', async () => {
+    const s = await scene(24);
+    const paid = await payMessage(s, at);
+    const expired = await expirePaidMessage(s.tenant, {
+      messageId: paid.messageId,
+      at: later(24 * HOUR),
+    });
+    if (expired.status !== 'expired') throw new Error('expected the expiry');
+    const failed = await failRefund(s.tenant, {
+      refundId: expired.refund.id,
+      reason: 'charge_disputed',
+      at: later(25 * HOUR),
+    });
+    expect(failed).toMatchObject({
+      status: 'failed',
+      owedToFan: true,
+      returnTransfer: null,
+      refund: { status: 'failed', bookingId: null },
+    });
+    expect((await findMessage(s.tenant, paid.messageId))?.paid?.state).toBe('expired');
+    expect(await transfersOf(s, paid.paymentId)).toEqual([]);
+    expect(
+      await failRefund(s.tenant, {
+        refundId: expired.refund.id,
+        reason: 'x',
+        at: later(26 * HOUR),
+      }),
+    ).toMatchObject({ status: 'already', owedToFan: false });
+  });
+
   it('refunds part of an answered message, which takes the share back as for any sale', async () => {
     const s = await scene(72);
     const paid = await payMessage(s, at);
@@ -672,24 +708,38 @@ describe('paid messages', () => {
     expect(failed.owedToFan).toBe(false);
   });
 
-  it('closes an unanswered message on a dispute and owes the fan when the dispute is won', async () => {
-    const s = await scene(72);
-    const paid = await payMessage(s, at);
+  async function disputeOf(s: Scene, paymentId: string, when: Date, amount = 500) {
     const { dispute } = await recordDispute(s.tenant, {
-      paymentId: paid.paymentId,
+      paymentId,
       providerDisputeId: ref('dp_test'),
-      amount: money(500, 'CHF'),
+      amount: money(amount, 'CHF'),
       reason: 'fraudulent',
       providerStatus: 'needs_response',
       evidenceDueBy: later(14 * DAY),
     });
     const withdrawn = await withdrawDispute(s.tenant, {
       disputeId: dispute.id,
-      at: later(HOUR),
+      at: when,
       fee: money(1500, 'CHF'),
       refundFeeBearer: 'creator',
       disputeFeeBearer: 'platform',
     });
+    return { dispute, withdrawn };
+  }
+
+  const won = (s: Scene, disputeId: string, when: Date) =>
+    closeDispute(s.tenant, {
+      disputeId,
+      outcome: 'won',
+      providerStatus: 'won',
+      at: when,
+      feeReturned: true,
+    });
+
+  it('closes an unanswered message on a dispute and refunds the fan when the dispute is won', async () => {
+    const s = await scene(72);
+    const paid = await payMessage(s, at);
+    const { dispute, withdrawn } = await disputeOf(s, paid.paymentId, later(HOUR));
     expect(withdrawn.recoveries).toEqual([]);
     expect((await findMessage(s.tenant, paid.messageId))?.paid).toMatchObject({
       state: 'refunded',
@@ -698,14 +748,101 @@ describe('paid messages', () => {
     const due = await ctx.db.inbox.dueDeadlines(later(72 * HOUR), 100);
     expect(due.map((d) => d.messageId)).not.toContain(paid.messageId);
 
-    const closed = await closeDispute(s.tenant, {
-      disputeId: dispute.id,
-      outcome: 'won',
-      providerStatus: 'won',
-      at: later(10 * DAY),
-      feeReturned: true,
+    // The creator never earned it: the money the provider gave back goes to the fan.
+    const closed = await won(s, dispute.id, later(10 * DAY));
+    expect(closed).toMatchObject({
+      status: 'closed',
+      owedToFan: true,
+      returnTransfers: [],
+      owedRefund: {
+        paymentId: paid.paymentId,
+        amount: 500n,
+        currency: 'CHF',
+        origin: 'automatic',
+        requestedBy: null,
+        status: 'pending',
+      },
     });
-    expect(closed).toMatchObject({ status: 'closed', owedToFan: true });
+    const owed = closed.owedRefund;
+    if (owed === null) throw new Error('expected the owed refund');
+    const stored = await s.tenant.refund.findFirst({
+      where: { id: owed.id },
+      select: { requestKey: true },
+    });
+    expect(stored?.requestKey).toBe(owedMessageRefundKey(dispute.id));
+    expect(await won(s, dispute.id, later(11 * DAY))).toMatchObject({
+      status: 'already',
+      owedToFan: false,
+      owedRefund: null,
+    });
+
+    // Sent, it is booked from the platform alone; the creator gives nothing back.
+    await attachProviderRefund(s.tenant, { refundId: owed.id, providerRefundId: ref('re_test') });
+    const done = await completeRefund(s.tenant, {
+      refundId: owed.id,
+      at: later(10 * DAY + HOUR),
+      refundFeeBearer: 'platform',
+    });
+    expect(done).toMatchObject({ status: 'booked', recovery: null });
+    expect(await transfersOf(s, paid.paymentId)).toEqual([]);
+  });
+
+  it('owes the fan nothing after a won dispute when the message was answered or lost', async () => {
+    const s = await scene(72);
+    const answered = await payMessage(s, at);
+    await answer(s, answered.conversationId, later(HOUR));
+    const first = await disputeOf(s, answered.paymentId, later(2 * HOUR));
+    expect(await won(s, first.dispute.id, later(10 * DAY))).toMatchObject({
+      status: 'closed',
+      owedToFan: false,
+      owedRefund: null,
+    });
+
+    const other = await scene(72);
+    const open = await payMessage(other, at);
+    const second = await disputeOf(other, open.paymentId, later(HOUR));
+    expect(
+      await closeDispute(other.tenant, {
+        disputeId: second.dispute.id,
+        outcome: 'lost',
+        providerStatus: 'lost',
+        at: later(10 * DAY),
+        feeReturned: false,
+      }),
+    ).toMatchObject({ status: 'closed', owedToFan: false, owedRefund: null });
+  });
+
+  it('owes the fan nothing more after a won dispute while the refund of its expiry is pending', async () => {
+    const s = await scene(72);
+    const paid = await payMessage(s, at);
+    const expired = await expirePaidMessage(s.tenant, {
+      messageId: paid.messageId,
+      at: later(72 * HOUR),
+    });
+    expect(expired.status).toBe('expired');
+    const { dispute } = await disputeOf(s, paid.paymentId, later(73 * HOUR));
+    expect(await won(s, dispute.id, later(10 * DAY))).toMatchObject({
+      status: 'closed',
+      owedToFan: false,
+      owedRefund: null,
+    });
+  });
+
+  it('leaves the money owed to the fan for support while another dispute holds it', async () => {
+    const s = await scene(72);
+    const paid = await payMessage(s, at);
+    // Two disputes of parts of the payment (F-67): the second still holds its part.
+    const first = await disputeOf(s, paid.paymentId, later(HOUR), 200);
+    const second = await disputeOf(s, paid.paymentId, later(2 * HOUR), 300);
+    expect(await won(s, first.dispute.id, later(10 * DAY))).toMatchObject({
+      status: 'closed',
+      owedToFan: true,
+      owedRefund: null,
+    });
+    expect((await won(s, second.dispute.id, later(11 * DAY))).owedRefund).toMatchObject({
+      amount: 500n,
+      origin: 'automatic',
+    });
   });
 
   it('reminds the team once, within the lead time before the deadline', async () => {
@@ -1229,6 +1366,12 @@ describe('lists', () => {
     const read = await ctx.db.inbox.conversationsOfFan(three.id, { after: null, limit: 10 });
     expect(read.find((c) => c.creatorId === s.creatorId)?.unread).toBe(false);
     expect(await ctx.db.inbox.conversationsOfFan('x', { after: null, limit: 10 })).toEqual([]);
+    // Where the fan wrote, for their choice of answer e-mails (F-6).
+    expect(await ctx.db.inbox.creatorsWrittenTo(three.id)).toEqual(
+      [s.creatorId, elsewhere.creatorId].sort(),
+    );
+    expect(await ctx.db.inbox.creatorsWrittenTo(someUuid())).toEqual([]);
+    expect(await ctx.db.inbox.creatorsWrittenTo('x')).toEqual([]);
     await expect(
       inboxPage(s.tenant, { filter: 'all', now, after: null, limit: 0 }),
     ).rejects.toBeInstanceOf(RangeError);
