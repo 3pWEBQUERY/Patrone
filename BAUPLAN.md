@@ -1782,6 +1782,10 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - cron 1 neuer in `test/cli.test.ts`. Lokal ohne S3 bricht diese Datei wie bisher ab; der Job wurde lokal mit einer gleichwertigen Prüfung ohne Speicher-Vorbereitung bestätigt (2 Alerts, 1 gelöscht). Die CI führt den Test aus.
     - Lokal: access 90/90, payments 122 (2 übersprungen), worker 224 bestanden und 5 rot (die bekannten ohne ClamAV und S3), cron 12 bestanden (3 Dateien brechen ohne S3 ab, wie bisher); Lint und Typen grün.
     - Eigene Festlegung: Ist der Bereich «Stream» aus, bekommt die Quelle nichts (wie beim Postfach). Der Worker legt den Alert trotzdem an, wenn ein Link besteht; er verfällt nach der Aufbewahrungszeit.
+    - CI für Teil 1 und 2a:
+      - Lauf 49089110233 auf `d0c343d` war **rot**: Der Architekturtest fand in `packages/db/src/stream.ts` eine rohe SQL-Anweisung (das geprüfte Löschen alter Alerts), die nicht auf seiner Liste stand.
+      - Behoben in `f2b8281`: Die Datei steht mit Begründung auf der Liste; an der Anweisung selbst änderte sich nichts.
+      - Lauf 49090191512 auf `f2b8281`: «Lint, types, tests» und die E2E in Chromium, Firefox und WebKit grün. `apps/cron/test/cli.test.ts` lief mit S3 durch (13 Tests), und der Job `stream-alerts` wurde einmal gestartet (0 gelöscht).
   - **Teil 2b gebaut (13.12.2026): API**
     - Studio (nur Inhaber und Team, Bereich «Stream» an):
       - `GET` und `PUT /v1/creators/:creatorId/stream-alerts`: Einstellungen mit Grenzen, Hauptwährung, Farbe der Seite, erster Stufe, Bild und Ton; ob ein Link besteht, nur mit seinem Zeitpunkt. Farben werden klein geschrieben gespeichert; Fehler kommen mit eigenem Code (`min_tip_invalid`, `contrast_too_low`, `image_invalid` …).
