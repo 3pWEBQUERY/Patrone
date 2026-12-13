@@ -33,7 +33,7 @@ Die Einzelheiten der Teile 1 bis 4 stehen im BAUPLAN unter Abschnitt 28. Dieser 
 - **Qualität:** API p95 75,6 ms mit 10'000 Mitgliedern (Ziel 300 ms). Zugriff nach Kauf höchstens 2,2 s (Ziel 5 s). Abdeckung aller Pakete mit Zahlungs- und Zugriffslogik über 90 %. LCP der Creator-Seite im Median 2,42 s (Ziel 2,5 s), aber **3 von 8 simulierten Läufen darüber**. Echtes Safari, Screenreader und die Verfügbarkeit von 99,9 % sind nicht geprüft.
 - **Überwachung:** Alarme bei Webhook-Rückstau und steigender Zahlungsfehlerquote sind gebaut, mit E-Mail an einstellbare Empfänger. Die Fehlererfassung bei einem Dienst wie Sentry ist nicht gebaut (F-21).
 - **Wiederherstellung:** Die erste Probe-Wiederherstellung **schlug fehl**. Eine Sicherung mit mindestens einer Nachricht im Postfach liess sich mit `pg_restore` nicht wiederherstellen. Behoben mit der Migration `20261213180000_wiederherstellung`; seither gelingt die Probe gegen die Entwicklungs- und die Lastdatenbank. Ein neuer Datenbanktest verhindert, dass der Fehler wiederkommt.
-- **Nach dem Schlussbericht gefunden:** drei Fehler im Produkt, alle behoben. «Mein Bereich» zeigte bei zwei schnellen Klicks kurz einen ausgeblendeten Abschnitt wieder. Eine Mitgliedschaft blieb nach bezahlter Rettung «Zahlung offen», wenn zwei Aufträge zur selben Mitgliedschaft gleichzeitig liefen (Kriterium 5). Beide sind in der CI grün. Auf der Vorschau zeigte sich der dritte: Ein Admin ohne zweiten Faktor landete nach dem Anmeldelink auf einer Fehlerseite statt beim Einrichten des Faktors. Einzelheiten unter «Fehler».
+- **Nach dem Schlussbericht gefunden:** drei Fehler im Produkt, alle behoben. «Mein Bereich» zeigte bei zwei schnellen Klicks kurz einen ausgeblendeten Abschnitt wieder. Eine Mitgliedschaft blieb nach bezahlter Rettung «Zahlung offen», wenn zwei Aufträge zur selben Mitgliedschaft gleichzeitig liefen (Kriterium 5). Auf der Vorschau zeigte sich der dritte: Ein Admin ohne zweiten Faktor landete nach dem Anmeldelink auf einer Fehlerseite statt beim Einrichten des Faktors. Alle drei Korrekturen sind in der CI grün. Einzelheiten unter «Fehler».
 
 ## Abnahmekriterien (PRD Abschnitt 13)
 
@@ -252,3 +252,9 @@ Stufe 1 ist erst abgenommen, wenn alle 16 Kriterien erfüllt sind und das Tor «
   - Chromium 218 bestanden; Firefox 208 bestanden und 10 übersprungen; WebKit 208 bestanden und 10 übersprungen. Kein Test wackelig, keine Wiederholung.
   - Kriterium 5 (`zahlungsrettung.spec.ts:113`) in allen drei Browsern bei 390 und 1440 px im ersten Versuch grün.
   - Die Vorschau hat `21514f8` auf allen sechs Diensten ausgeliefert, auch den Worker mit der Korrektur.
+- **Korrektur Admins ohne zweiten Faktor (siehe «Fehler»):** grün (Lauf 49162420459, Commit `c9d2ccb`).
+  - Unit-Tests aller Pakete grün: API 998, db 576, domain 582, worker 277, web 387, access 90, payments 130 und 2 übersprungen, email 111, cron 44, ui 63, config 60, storage 33, i18n 11, media 7.
+  - Chromium 220 bestanden. Firefox 210 bestanden und 10 übersprungen. WebKit 209 bestanden, 10 übersprungen, **1 wackelig**.
+  - Der neue Test für Personal ohne Faktor ist in allen drei Browsern bei 390 und 1440 px im ersten Versuch grün.
+  - **Wackelig:** `veroeffentlichen.spec.ts:70` bei webkit-390, erst in der Wiederholung grün. Im ersten Versuch brach `POST /v1/auth/totp` beim Einrichten des Faktors eines Creators mit `ECONNRESET` ab, also die Verbindung über den Entwicklungsserver zur API, bevor eine Antwort kam. Derselbe Fehler trat in Teil 4 bei Chromium auf; die Ursache ist weiter nicht geklärt. Die Korrektur ändert an diesem Weg nichts: Der Creator hat den Zustand `not_set_up`, und die Route ist unverändert.
+  - Die Vorschau hat das Web mit `c9d2ccb` ausgeliefert (Status SUCCESS).

@@ -2249,6 +2249,11 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Behoben im Web, die API bleibt streng:** Ziel nach der Anmeldung und `/anmelden/weiter` führen zu `/konto/sicherheit`. `requireSession` leitet den Zustand von jeder anderen Seite dorthin (`allowFactorSetup` nur für die Sicherheitsseite). Die Sicherheitsseite zeigt in diesem Zustand Faktoren und «Abmelden» ohne Geräteliste; nach dem Einrichten eines Faktors die Geräte, und `/admin` ist offen.
   - **Neuer Test** `auth.spec.ts` für Personal ohne Faktor, vom Link bis in den Admin-Bereich; Gegenprobe ohne Korrektur rot. Unit-Test des Ziels angepasst.
   - **Tests:** Web-Unit 387 von 387. E2E in Chromium bei 390 und 1440 px: `auth` 24 von 24, `moderation` und `auszahlungskontrolle` 12 von 12 (erster Lauf rot, weil `aera.localhost` lokal in `/etc/hosts` fehlte; die CI setzt den Eintrag selbst). Lint, Typen, Formatierung sauber.
+- **CI für die Korrektur der Admins ohne Faktor: grün (Lauf 49162420459, Commit `c9d2ccb`):**
+  - Unit-Tests: API 998, db 576, domain 582, worker 277, web 387, access 90, payments 130 und 2 übersprungen, email 111, cron 44, ui 63, config 60, storage 33, i18n 11, media 7.
+  - Chromium 220 bestanden; Firefox 210 bestanden und 10 übersprungen; WebKit 209 bestanden, 10 übersprungen, **1 wackelig**. Der neue Test in allen drei Browsern bei beiden Breiten im ersten Versuch grün.
+  - **Wackelig:** `veroeffentlichen.spec.ts:70` bei webkit-390: `POST /v1/auth/totp` über den Entwicklungsserver mit `ECONNRESET` abgebrochen, Wiederholung grün. Wie in Teil 4 bei Chromium, Ursache nicht geklärt; die Korrektur berührt diesen Weg nicht.
+  - Vorschau: Web auf `c9d2ccb` ausgeliefert.
 
 - **Stand:** fertig; Stufe 1 nicht abgenommen (siehe Schlussbericht). Weiter erst nach HALT C.
 
