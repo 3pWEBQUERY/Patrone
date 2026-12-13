@@ -3523,5 +3523,20 @@
     "orderSettings": "Set up the recommendation",
     "watchlist": "Saved",
     "home": "To the home page"
+  },
+  "notFound": {
+    "pageTitle": "Page not found",
+    "title": "This page",
+    "titleSecond": "doesn’t exist.",
+    "lede": "The link may be out of date, or the page may not be online right now. Check the address or start on the home page.",
+    "home": "Open the home page"
+  },
+  "errorPage": {
+    "pageTitle": "Error",
+    "title": "That",
+    "titleSecond": "didn’t work.",
+    "lede": "This page couldn’t be loaded just now. Try again or start on the home page.",
+    "retry": "Try again",
+    "home": "Open the home page"
   }
 }

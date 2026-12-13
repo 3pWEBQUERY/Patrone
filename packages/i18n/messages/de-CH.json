@@ -3523,5 +3523,20 @@
     "orderSettings": "Empfehlung einstellen",
     "watchlist": "Merkliste",
     "home": "Zur Startseite"
+  },
+  "notFound": {
+    "pageTitle": "Seite nicht gefunden",
+    "title": "Diese Seite",
+    "titleSecond": "gibt es nicht.",
+    "lede": "Vielleicht ist der Link veraltet oder die Seite gerade nicht online. Prüfe die Adresse oder fang auf der Startseite an.",
+    "home": "Startseite öffnen"
+  },
+  "errorPage": {
+    "pageTitle": "Fehler",
+    "title": "Das hat",
+    "titleSecond": "nicht geklappt.",
+    "lede": "Diese Seite liess sich gerade nicht laden. Versuch es noch einmal oder fang auf der Startseite an.",
+    "retry": "Noch einmal versuchen",
+    "home": "Startseite öffnen"
   }
 }

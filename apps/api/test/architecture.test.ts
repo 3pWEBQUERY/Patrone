@@ -139,6 +139,28 @@ const CREATOR_TEAM: Rule = {
   },
 };
 
+/**
+ * Criterion 15 (section 28): the web app holds no data of its own. Pages and
+ * its route handlers (the sitemap and robots.txt of a page, /health) ask the
+ * API, which filters on creator_id and runs the one access check; nothing in
+ * apps/web/src reaches the database, the queues, the file storage or the
+ * payment provider. Tests may compare against the rules of other packages.
+ */
+const WEB_DATA_ACCESS =
+  /\b(from|import)\s*\(?\s*['"](@aera\/(db|access|payments|storage|email|media)|pg|@prisma\/[^'"]*|bullmq|ioredis|redis|stripe)(\/[^'"]*)?['"]|\brequire\(\s*['"](@aera\/(db|access|payments|storage|email|media)|pg|bullmq|ioredis|redis|stripe)\b|process\.env\.(DATABASE_URL|REDIS_URL|STRIPE_SECRET_KEY|S3_)/;
+
+function webDataAccess(sources: { path: string; text: string }[]): string[] {
+  return sources
+    .filter(({ path }) => path.startsWith('apps/web/src/') && !/\.test\.tsx?$/.test(path))
+    .flatMap(({ path, text }) =>
+      text
+        .split('\n')
+        .map((line, index) => ({ line, index }))
+        .filter(({ line }) => WEB_DATA_ACCESS.test(line))
+        .map(({ index }) => `${path}:${index + 1}`),
+    );
+}
+
 const RULES: Readonly<Record<string, Rule>> = {
   'rule 1: only the access check reads entitlements': ENTITLEMENTS,
   'rule 1: only the access check decides who acts for a creator': CREATOR_TEAM,
@@ -170,6 +192,14 @@ describe('architecture rules (CLAUDE.md)', () => {
     });
   }
 
+  it('the web app reaches data only through the API (criterion 15)', () => {
+    const handlers = files
+      .map(({ path }) => path)
+      .filter((path) => path.startsWith('apps/web/src/') && /\/route\.tsx?$/.test(path));
+    expect(handlers.length).toBeGreaterThan(0);
+    expect(webDataAccess(files)).toEqual([]);
+  });
+
   it('would notice a break', () => {
     const fake = [
       { path: 'apps/api/src/routes/posts.ts', text: 'await tenant.entitlement.findMany()' },
@@ -183,5 +213,23 @@ describe('architecture rules (CLAUDE.md)', () => {
       { path: 'apps/cron/src/x.ts', text: "await c.query('INSERT INTO ledger_entries …')" },
     ];
     expect(offenders(LEDGER_WRITES, sql)).toEqual(['apps/cron/src/x.ts:1']);
+    const web = [
+      {
+        path: 'apps/web/src/app/x/route.ts',
+        text: "import { createPrismaClient } from '@aera/db';",
+      },
+      { path: 'apps/web/src/app/y/page.tsx', text: "const pg = await import('pg');" },
+      { path: 'apps/web/src/app/z/route.ts', text: 'const url = process.env.DATABASE_URL;' },
+      { path: 'apps/web/src/auth/a.test.ts', text: "import { X } from '@aera/email/jobs';" },
+      {
+        path: 'apps/web/src/app/b/page.tsx',
+        text: "import { loadStripe } from '@stripe/stripe-js';",
+      },
+    ];
+    expect(webDataAccess(web)).toEqual([
+      'apps/web/src/app/x/route.ts:1',
+      'apps/web/src/app/y/page.tsx:1',
+      'apps/web/src/app/z/route.ts:1',
+    ]);
   });
 });

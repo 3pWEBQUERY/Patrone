@@ -85,6 +85,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-73 | Postfach: wer schreibt, was eine Antwort ist, bezahlte Anhänge, Vorlagen | nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
 | F-74 | Stream-Alerts: Browser-Quelle, Name im Alert, eigenes Design und Ton | nichts (Vorschlag wird gebaut, einstellbar); Namen hängen an F-46 | vor 29 | offen |
 | F-75 | Admin: Sichtung vor der ersten Auszahlung, Auszahlung anhalten, Zahlungsübersicht, Kennzahlen | nichts (Vorschlag wird gebaut) | vor 29 | offen |
+| F-76 | Wortlaut der Seiten «Seite nicht gefunden» und «Fehler» | nichts (Vorschlag wird gebaut) | vor 29 | offen |
 
 ---
 
@@ -1416,4 +1417,17 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   7. **Adresse des Supports** (nachgetragen am 13.12.2026): Punkt 2 nennt sie im Studio, aber es gibt sie noch nicht; weder PRD noch Vorlagen nennen eine. Sie ist Konfiguration wie die Domain: `SUPPORT_EMAIL`. Frage: Welche Adresse soll das sein? Sie liesse sich auch für F-53 Punkt 4 nutzen.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut. Zu 7: Ist `SUPPORT_EMAIL` leer, zeigt das Studio die Begründung ohne Adresse. Lokal steht in `.env.example` der Platzhalter `support@aera.localhost` (wie bei `MAIL_FROM`); auf Railway ist nichts gesetzt.
 - **Blockiert:** nichts (Vorschlag wird gebaut). F-53 Punkt 3 (Überweisungen anhalten, wenn die Zustimmung von einer anderen Person kommt) bleibt offen; das Anhalten aus Punkt 2 liesse sich dafür nutzen. Gebraucht vor Abschnitt 29.
+- **Antwort:** offen
+
+### F-76 Wortlaut der Seiten «Seite nicht gefunden» und «Fehler»
+- **Frage:** Was sagen die Seite für Adressen, die ins Leere führen, und die Seite für einen Fehler beim Laden?
+- **Hintergrund:**
+  - Bisher zeigte Next für beides seine eigene englische Standardseite. Die Fehlerseite hat dort keine Sprachangabe, das ist ein Befund der Barrierefreiheit (Kriterium 16).
+  - Weder die PRD noch die Vorlagen haben einen Wortlaut für diese Seiten.
+  - Die 404-Seite gilt auch für Seiten, die nicht online sind, für Entwürfe, die jemand nicht sehen darf, und für den Admin-Bereich ohne Rolle. Sie darf deshalb nichts über das Gesuchte verraten.
+- **Vorschlag** (im Rahmen der Anmeldeseiten, mit Wortmarke, in de-CH und en):
+  1. **Seite nicht gefunden:** «Diese Seite / gibt es nicht.» und «Vielleicht ist der Link veraltet oder die Seite gerade nicht online. Prüfe die Adresse oder fang auf der Startseite an.», Schaltfläche «Startseite öffnen». Titel im Browser «Seite nicht gefunden – Aera». Suchmaschinen nehmen sie nicht auf.
+  2. **Fehler:** «Das hat / nicht geklappt.» (wie bei einem fehlgeschlagenen Anmeldelink) und «Diese Seite liess sich gerade nicht laden. Versuch es noch einmal oder fang auf der Startseite an.», Schaltflächen «Noch einmal versuchen» und «Startseite öffnen». Titel «Fehler – Aera». Die Ursache nennt sie nicht; der Server schreibt sie ins Log.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut (Abschnitt 28 Teil 2).
+- **Blockiert:** nichts (Vorschlag wird gebaut). Gebraucht vor Abschnitt 29.
 - **Antwort:** offen

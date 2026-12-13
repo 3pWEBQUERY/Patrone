@@ -6,6 +6,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { headers } from 'next/headers';
 import type { ReactNode } from 'react';
 import { STREAM_SOURCE_SURFACE, SURFACE_HEADER } from '../components/stream/surface';
+import { SkipLink } from '../components/system/SkipLink';
 import { SystemBand } from '../components/system/SystemBand';
 
 export const metadata: Metadata = {
@@ -40,9 +41,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang={locale}>
       <body>
         {/* Every page names its main landmark id="main", as in the prototypes. */}
-        <a href="#main" className="skip-link">
-          {t('skipToContent')}
-        </a>
+        <SkipLink label={t('skipToContent')} />
         <SystemBand />
         <NextIntlClientProvider>{children}</NextIntlClientProvider>
       </body>

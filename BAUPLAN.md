@@ -2079,7 +2079,30 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - E-Mail `platform_alert` (Öffnen und Schliessen, beide Arten) in de-CH und en, mit Zeitpunkt in der eingestellten Zeitzone und den Messwerten.
   - Tests: domain 582 von 582 (Abdeckung Anweisungen 99,56 %, Zweige 98,48 %); config 60 von 60; i18n 11 von 11; db 573 von 573 (neu `monitoring.test.ts` 9: Messwerte im Fenster und davor mit echten Bestellungen, Verlängerungen und Stripe-Ereignissen, Lebenszyklus, Fehler, jede Datenbankregel; Abdeckung db Anweisungen 97,63 %, Zweige 94,02 %); email 108 bestanden, **3 fehlgeschlagen** wie erwartet (Versand über Mailpit, lokal ohne Docker; neu 5 Tests der Alarm-E-Mail, alle grün); cron `alerts.test.ts` 8 von 8 (alerts.ts zu 100 % abgedeckt), Cron gesamt 20 bestanden, 24 übersprungen, `cli`, `data-exports` und `media-cleanup` brechen ohne S3 ab (wie vorher); worker 229 bestanden, **5 fehlgeschlagen** wie erwartet (ClamAV und Mailpit), `data-export` und `media` brechen ohne S3 ab; Architekturtest 7 von 7. Lint und Typen sauber in domain, config, db, email, cron, i18n, API, worker und web.
   - Nicht gebaut: Fehlererfassung bei einem Dienst wie Sentry (F-21, braucht Konto und Entscheid) und Push.
-- **Stand:** Teil 1 fertig; Teile 2 bis 5 offen
+- **Teil 2 fertig (13.12.2026), Kriterien 15 und 16:**
+  - **15, Mandantenmatrix:** Die Matrix prüft jede registrierte Route der API, auch `GET` und `HEAD /v1/health` und `POST /webhooks/stripe`. Routen nur für Tests gibt es nicht; `app.ts` registriert alle Routen ohne Bedingung. Im CI-Lauf 49112445704 (Commit `ab73f4f`, mit S3) lief `test/tenancy/tenancy.test.ts` mit 325 Tests grün, darin 317 Tests der Matrix: 306 Routen, je von drei Aussenstehenden geprüft (ohne Anmeldung, als Creator B, als fremder Fan), dazu der Test, dass die Matrix genau die registrierten Routen enthält, und die Prüfungen, dass nach allen Proben die Daten von Creator A unverändert sind. Die API hatte in diesem Lauf 997 von 997 Tests grün.
+  - **15, Web-App:** Neuer Architekturtest «the web app reaches data only through the API (criterion 15)»: Kein Code unter `apps/web/src` ausser Tests importiert `@aera/db`, `access`, `payments`, `storage`, `email` oder `media`, `pg`, Prisma, BullMQ, Redis oder Stripe, und keiner liest `DATABASE_URL`, `REDIS_URL`, `STRIPE_SECRET_KEY` oder `S3_*`. Die drei Route-Handler (`/health`, Sitemap und robots.txt der Seiten) fragen nur die API. Er erkennt einen Import der Datenbank, einen dynamischen Import von `pg` und das Lesen von `DATABASE_URL`, und er lässt Tests und Code ohne Datenzugriff durch (5 Beispiele in «would notice a break»).
+  - **16, Liste aller Seiten:** `e2e/abnahme/seiten.ts` nennt für jede der 25 `page.tsx` und für `not-found.tsx` die Zustände und je den Browser-Test, der sie mit axe prüft (zusammen 87 Zustände). `/anmelden/weiter` zeigt nichts und leitet nur weiter; dort steht der Test, der der Weiterleitung folgt. Der Unit-Test `src/abnahme.test.ts` bricht ab, wenn eine Seite ohne Eintrag ist, ein Eintrag zu einer Seite gehört, die es nicht mehr gibt, ein genannter Test fehlt oder keine axe-Prüfung aufruft (direkt oder über eine Hilfsfunktion seiner Datei). Er erkennt einen Test ohne axe und einen erfundenen Titel.
+  - **16, neue Browser-Tests** `e2e/abnahme/barrierefreiheit.spec.ts` (8 Tests), für die Zustände, die noch kein Test mit axe prüfte:
+    - die 404-Seite für eine unbekannte Adresse und einen unbekannten Seiten-Host, auf Deutsch und Englisch (`lang`, Titel);
+    - alle Bereiche des Studios einer neuen Seite, leer (Mitglieder, Einnahmen, Auswertungen mit ihren Leerzuständen);
+    - der eigene Bereich einer neuen Person, leer (Bibliothek, Mitgliedschaften, Postfach, Benachrichtigungen, Daten, Sicherheit);
+    - der Entdecken-Feed ohne Treffer;
+    - unvollständige und kaputte Links (`/anmelden/link`, `/zustimmung`, `/zahlung`, `/abmelden`);
+    - Anmelden nur mit der Tastatur: Sprunglink, jeder Halt im Hauptinhalt mit gezeichnetem Fokus, Absenden mit Enter;
+    - der Sprunglink auf Seiten mit Token im Fragment;
+    - Fokus im Dialog «Neue Stufe», geöffnet über das Menü mit der Tastatur: Tab und Shift+Tab verlassen den Dialog nie, Escape gibt den Fokus an «Erstellen» zurück.
+  - **Behobener Fehler (gefunden mit dem Tastaturtest):** Der Sprunglink «Zum Inhalt» war ein Link auf `#main`. Auf `/zahlung#token=…`, `/zustimmung#token=…` und `/abmelden#token=…` ersetzte er das Fragment, und die Seite verlor den Token. Neu setzt `SkipLink` den Fokus direkt in den Hauptinhalt; die Adresse bleibt, und der nächste Tab beginnt in jedem Browser im Hauptinhalt. Ohne JavaScript wirkt weiter `#main`.
+  - **Neu: 404-Seite und Fehlerseite.** Bisher zeigte Next für beides seine englische Standardseite; die Fehlerseite hat dort keine Sprachangabe. `not-found.tsx` (im Rahmen der Anmeldeseiten, nennt nichts über das Gesuchte, Suchmaschinen nehmen sie nicht auf) und `error.tsx` mit «Noch einmal versuchen» und «Startseite öffnen», beide in de-CH und en. Die Wortlaute stammen weder aus der PRD noch aus den Vorlagen: F-76. Die Fehlerseite prüft kein Browser-Test, weil sich ohne eine Route nur für Tests kein Fehler beim Laden auslösen lässt; `ErrorView.test.ts` prüft ihr Markup (Titel, eine Überschrift, `main#main`, Schaltfläche und Link, beide Sprachen).
+  - **Tests:**
+    - web 380 von 380 (neu `abnahme.test.ts` 4, `ErrorView.test.ts` 2); i18n 11 von 11; ui 63 von 63; Architekturtest 8 von 8. Lint und Typen sauber in web und API.
+    - Browser, lokal nur Chromium:
+      - `barrierefreiheit.spec.ts` bei 1440 und 390 px je 7 von 7, vor dem Sprunglink-Test.
+      - Mit Sprunglink-Test und der Galerie bei 1440 px 21 von 21.
+      - Mit auth, studio und veroeffentlichen bei 1440 px 25 von 25.
+      - Mit moderation, onboarding, sammlungen und Galerie bei 390 px 30 bestanden, **1 fehlgeschlagen**: `onboarding.spec.ts` «goes from the name to the draft as in the template» wartet auf das hochgeladene Bild. Dafür braucht es S3, und Docker ist lokal aus; im CI-Lauf 49112445704 ist der Test grün.
+    - Firefox und WebKit laufen nur in der CI.
+- **Stand:** Teile 1 und 2 fertig; Teile 3 bis 5 offen
 
 > **HALT C:** Bevor auf Railway etwas angelegt wird, wird angehalten.
 

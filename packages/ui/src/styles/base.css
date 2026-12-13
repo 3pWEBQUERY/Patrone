@@ -79,6 +79,10 @@ button {
 .skip-link:focus {
   transform: none;
 }
+/* The skip link focuses the main landmark; it is no control, so no ring. */
+main[tabindex='-1']:focus {
+  outline: none;
+}
 body:has(dialog[open]) {
   overflow: hidden;
 }
