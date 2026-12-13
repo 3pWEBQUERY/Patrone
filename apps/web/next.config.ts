@@ -26,8 +26,15 @@ const config: NextConfig = {
   // The browser talks to the API on the web origin, so the session cookie,
   // the origin check and the OAuth callbacks all see one site. The API origin
   // is read when the app is built and when it starts.
+  //
+  // Stripe's events reach the API the same way: the API has no public address
+  // of its own. The body is streamed through as it arrived, so the signature
+  // the API checks still holds (the browser tests send every event this way).
   async rewrites() {
-    return [{ source: '/v1/:path*', destination: `${apiOrigin}/v1/:path*` }];
+    return [
+      { source: '/v1/:path*', destination: `${apiOrigin}/v1/:path*` },
+      { source: '/webhooks/stripe', destination: `${apiOrigin}/webhooks/stripe` },
+    ];
   },
 };
 

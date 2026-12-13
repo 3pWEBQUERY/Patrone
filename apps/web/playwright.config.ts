@@ -93,7 +93,9 @@ export default defineConfig({
       env: {
         E2E_STRIPE_PORT: STRIPE_PORT,
         E2E_STRIPE_KEY: STRIPE_TEST_KEY,
-        E2E_STRIPE_WEBHOOK_URL: `http://127.0.0.1:${API_PORT}/webhooks/stripe`,
+        // Through the web server, as on Railway, where the API has no public
+        // address: every paid test then also proves the body arrives as signed.
+        E2E_STRIPE_WEBHOOK_URL: `http://127.0.0.1:3000/webhooks/stripe`,
         E2E_STRIPE_WEBHOOK_SECRET: STRIPE_WEBHOOK_SECRET,
       },
       timeout: 60_000,
