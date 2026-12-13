@@ -24,13 +24,14 @@ import {
   type Viewer,
 } from '@aera/domain';
 import { messages, type Locale } from '@aera/i18n';
+import { incomeBookingView, revenueView, startFiguresOf } from './income.js';
 import { liveAt } from './posts.js';
 
 /**
  * The studio (PRD SN-1 to SN-3, ST-2, ST-4, ST-6) as its team sees it: the
  * functions switched on and the areas they show, the figures of the start,
- * the members and the exports. Money figures follow with the payments
- * (sections 19 to 23); until then the studio shows none, never made-up ones.
+ * the members and the exports. The money figures come from the ledger
+ * (section 23, `income.ts`).
  */
 
 export const studioView = z.object({
@@ -81,7 +82,11 @@ export const studioView = z.object({
       daysLeft: z.number().int(),
     }),
   ),
-  /** Payments recovered since `since` (the last 90 days), per currency; section 23 shows them. */
+  /** Gross today and this month and the month's new members (ST-2; section 23). */
+  revenue: revenueView,
+  /** The latest payments, newest first (template: «Letzte Zahlungen»). */
+  recentPayments: z.array(incomeBookingView),
+  /** Payments recovered since `since` (the last 90 days), per currency. */
   recovered: z.object({
     since: z.date(),
     figures: z.array(
@@ -111,6 +116,7 @@ export async function studioAreas(tenant: TenantDb, minor: boolean) {
 
 export async function studioOf(
   access: AccessControl,
+  db: Pick<Database, 'income' | 'exchangeRates'>,
   requester: Viewer,
   tenant: TenantDb,
   minor: boolean,
@@ -134,9 +140,10 @@ export async function studioOf(
   );
   const nav = studioNav(areas.on);
   const since = recoveredFigureSince(now);
-  const [recoveries, recovered] = await Promise.all([
+  const [recoveries, recovered, figures] = await Promise.all([
     studioRecoveries(access, requester, tenant, now),
     recoveredSince(tenant, since),
+    startFiguresOf(db, tenant, now),
   ]);
   return {
     creatorId,
@@ -157,6 +164,8 @@ export async function studioOf(
       sales: sales.get(product.id) ?? 0,
     })),
     recoveries,
+    revenue: figures.revenue,
+    recentPayments: figures.recentPayments,
     recovered: { since, figures: recovered },
   };
 }
@@ -342,22 +351,32 @@ export async function allMembers(
   return found.map((member) => memberViewOf(member, names));
 }
 
-/** Whom the audit log names for an export. */
+/** What the audit log says of each export, and why. */
+const EXPORT_AUDIT = {
+  members: { action: 'creator.members_exported', reason: 'Mitglieder exportiert' },
+  content: { action: 'creator.content_exported', reason: 'Inhalte exportiert' },
+  payments: { action: 'creator.payments_exported', reason: 'Zahlungen exportiert' },
+  statement: { action: 'creator.statement_downloaded', reason: 'Abrechnung geladen' },
+} as const;
+
+/** Whom the audit log names for an export; `period` says which months it held. */
 export async function auditExport(
   db: Database,
   entry: {
     readonly userId: string;
     readonly creatorId: string;
-    readonly kind: 'members' | 'content';
+    readonly kind: keyof typeof EXPORT_AUDIT;
     readonly requestId: string;
+    readonly period?: string;
   },
 ): Promise<void> {
+  const { action, reason } = EXPORT_AUDIT[entry.kind];
   await db.audit({
     actor: { kind: 'user', userId: entry.userId },
-    action: entry.kind === 'members' ? 'creator.members_exported' : 'creator.content_exported',
+    action,
     target: { type: 'creator', id: entry.creatorId },
     creatorId: entry.creatorId,
-    reason: entry.kind === 'members' ? 'Mitglieder exportiert' : 'Inhalte exportiert',
+    reason: entry.period === undefined ? reason : `${reason} (${entry.period})`,
     requestId: entry.requestId,
   });
 }

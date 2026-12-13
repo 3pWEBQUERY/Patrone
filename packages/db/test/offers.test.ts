@@ -521,6 +521,44 @@ describe('reference rates', () => {
     );
   });
 
+  it('hands out the days of a period with the latest day before it', async () => {
+    const day = (date: string, chf: bigint) => ({
+      date,
+      perEuro: new Map([
+        ['CHF', chf],
+        ['USD', 1_050_000n],
+      ]),
+    });
+    expect(await ctx.db.exchangeRates.between('2026-11-01', '2026-11-30')).toEqual([]);
+    for (const rates of [
+      day('2026-10-30', 930_000n),
+      day('2026-11-02', 931_000n),
+      day('2026-11-03', 932_000n),
+      day('2026-12-01', 940_000n),
+    ]) {
+      await ctx.db.exchangeRates.store(rates);
+    }
+    // 1 November is a Sunday: the Friday before holds.
+    expect(await ctx.db.exchangeRates.between('2026-11-01', '2026-11-30')).toEqual([
+      day('2026-10-30', 930_000n),
+      day('2026-11-02', 931_000n),
+      day('2026-11-03', 932_000n),
+    ]);
+    // A period that starts on a day with rates needs none before it.
+    expect(
+      (await ctx.db.exchangeRates.between('2026-11-02', '2026-11-02')).map((rates) => rates.date),
+    ).toEqual(['2026-11-02']);
+    // Before the first day stored there is nothing to hand out.
+    expect(await ctx.db.exchangeRates.between('2026-01-01', '2026-01-31')).toEqual([]);
+    expect(await ctx.db.exchangeRates.between('2026-11-30', '2026-11-01')).toEqual([]);
+    await expect(ctx.db.exchangeRates.between('1.11.2026', '2026-11-30')).rejects.toThrow(
+      RangeError,
+    );
+    await expect(ctx.db.exchangeRates.between('2026-11-01', '30.11.2026')).rejects.toThrow(
+      RangeError,
+    );
+  });
+
   it('never changes a stored rate', async () => {
     await ctx.db.exchangeRates.store({ date: '2026-12-01', perEuro: new Map([['GBP', 843_150n]]) });
     await expectRule(

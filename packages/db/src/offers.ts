@@ -128,6 +128,12 @@ export interface ExchangeRateStore {
    * rows never change); returns how many rates were new.
    */
   store(rates: ExchangeRates): Promise<number>;
+  /**
+   * The rates of every day stored in [from, to], with the latest day before
+   * `from` (weekends and holidays have none); oldest first, for converting
+   * the bookings of a period (F-70, point 1). Dates are YYYY-MM-DD.
+   */
+  between(from: string, to: string): Promise<ExchangeRates[]>;
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -158,6 +164,32 @@ export function createExchangeRateStore(client: PrismaClient): ExchangeRateStore
         skipDuplicates: true,
       });
       return result.count;
+    },
+
+    async between(from, to) {
+      if (!DATE.test(from)) throw new RangeError(`Invalid date: ${from}`);
+      if (!DATE.test(to)) throw new RangeError(`Invalid date: ${to}`);
+      const start = new Date(`${from}T00:00:00.000Z`);
+      const end = new Date(`${to}T00:00:00.000Z`);
+      if (end.getTime() < start.getTime()) return [];
+      const before = await client.exchangeRate.findFirst({
+        where: { date: { lte: start } },
+        orderBy: { date: 'desc' },
+        select: { date: true },
+      });
+      const rows = await client.exchangeRate.findMany({
+        where: { date: { gte: before?.date ?? start, lte: end } },
+        orderBy: [{ date: 'asc' }, { currency: 'asc' }],
+        select: { date: true, currency: true, rateMicros: true },
+      });
+      const days = new Map<string, Map<string, bigint>>();
+      for (const row of rows) {
+        const date = row.date.toISOString().slice(0, 10);
+        const perEuro = days.get(date) ?? new Map<string, bigint>();
+        perEuro.set(row.currency.trim(), row.rateMicros);
+        days.set(date, perEuro);
+      }
+      return [...days].map(([date, perEuro]) => ({ date, perEuro }));
     },
   };
 }

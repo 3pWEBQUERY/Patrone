@@ -64,8 +64,8 @@ import {
  * The studio (PRD SN-1 to SN-3, ST-2, ST-4, ST-6), for the creator's team.
  *
  * - The overview says which functions are on, which areas the navigation
- *   and the phone's dock show, and the members' figures. Money figures come
- *   with the payments; there are none to show before.
+ *   and the phone's dock show, the members' figures, the revenue and the
+ *   latest payments (section 23).
  * - Switching a function off hides it and deletes nothing (SN-3); for a
  *   section of the page it leaves the page too, and comes back in its place.
  * - Members are whoever holds or held a tier; the list, its segments and the
@@ -160,6 +160,7 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
     const at = now();
     return studioOf(
       app.access,
+      db,
       requester,
       tenant,
       await creatorIsMinor(db, tenant.creatorId, at),

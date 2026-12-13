@@ -16,6 +16,7 @@ import {
   type ChecklistItem,
 } from '@aera/domain';
 import { closureView, openClosureViewOf } from './closure.js';
+import { convertedView, revenueOf } from './income.js';
 import { payoutReadyOf } from './payouts.js';
 
 /**
@@ -54,6 +55,12 @@ export const launchView = z.object({
       revokedAt: z.date().nullable(),
     })
     .nullable(),
+  /**
+   * Once live (template: «Umsatz diesen Monat», «Neue Mitglieder»): gross
+   * of the month in the main currency and the memberships whose first
+   * payment was booked in it (F-70, points 3 and 11). Null for a draft.
+   */
+  figures: z.object({ revenueMonth: convertedView, newMembers: z.number().int() }).nullable(),
   /** What goes live, for the dialog «Seite veröffentlichen?». */
   offer: z.object({
     livePosts: z.number().int(),
@@ -123,9 +130,10 @@ export async function launchOf(
         where: { accessRules: { some: { supersededAt: null, kind: { in: [...NOT_FREE] } } } },
       }),
     ]);
-  const [minor, closure] = await Promise.all([
+  const [minor, closure, revenue] = await Promise.all([
     ownerIsMinor(db, owner, now),
     openClosureViewOf(tenant, now),
+    page.publishedAt === null ? null : revenueOf(db, tenant, now),
   ]);
   const payoutReady = await payoutReadyOf(tenant, minor);
   const areas = areasOn(creator.types, areaChoices(creator.areasOn, creator.areasOff), { minor });
@@ -160,6 +168,8 @@ export async function launchOf(
             revokedAt: consent.revokedAt,
           }
         : null,
+    figures:
+      revenue === null ? null : { revenueMonth: revenue.month, newMembers: revenue.newMembers },
     offer: {
       livePosts,
       draftPosts: posts.length - livePosts,

@@ -477,6 +477,32 @@ export async function recoveredSince(tenant: TenantDb, since: Date): Promise<Rec
   }));
 }
 
+/** One payment recovered after a failure: what it brought in and when (F-70, point 9). */
+export interface RecoveredPayment {
+  readonly currency: string;
+  /** Minor units. */
+  readonly amount: number;
+  /** When the invoice was paid after all; its day gives the rate it converts at. */
+  readonly closedAt: Date;
+}
+
+/** The payments recovered since a moment, oldest first, to convert each at its day's rate. */
+export async function recoveredPaymentsSince(
+  tenant: TenantDb,
+  since: Date,
+): Promise<RecoveredPayment[]> {
+  const rows = await tenant.paymentRecovery.findMany({
+    where: { status: 'recovered', closedAt: { gte: since } },
+    orderBy: [{ closedAt: 'asc' }, { id: 'asc' }],
+    select: { currency: true, amount: true, closedAt: true },
+  });
+  return rows.flatMap((row) =>
+    row.closedAt === null
+      ? []
+      : [{ currency: row.currency, amount: row.amount, closedAt: row.closedAt }],
+  );
+}
+
 // ── Across creators (the worker's sweep) ───────────────────────────────
 
 /** Where a recovery is: enough to open the creator's TenantDb. */

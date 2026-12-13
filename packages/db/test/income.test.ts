@@ -673,7 +673,10 @@ describe('sums and shares', () => {
     const otherPrice = await s.tenant.price.create({
       data: { creatorId: s.creator.id, postId: other.id, amount: 800, currency: 'CHF' },
     });
+    const before = new Date(Date.now() - 1000);
     await buyPost(s);
+    // A purchase booked two days ago counts on its own day.
+    await backdate(s.creator.id, before, 2 * DAY);
     await buyPost(s, (await createUser(ctx.client)).id);
     await payTestOrder(s.tenant, {
       kind: 'post',
@@ -684,13 +687,39 @@ describe('sums and shares', () => {
       buyer: user(s.fan.id),
       locale: 'de-CH',
     });
-    expect(await ctx.db.income.revenueByPost(s.creator.id, null, null)).toEqual([
-      { postId: s.post.id, title: 'Demo', currency: 'CHF', purchases: 2, gross: 1000n },
-      { postId: other.id, title: 'Zwei', currency: 'CHF', purchases: 1, gross: 800n },
-    ]);
+    const today = dayOf(TZ, new Date());
+    const earlier = dayOf(TZ, new Date(before.getTime() - 2 * DAY + 1000));
+    const rows = await ctx.db.income.revenueByPost(s.creator.id, null, null, TZ);
+    expect(rows).toEqual(
+      [
+        {
+          postId: s.post.id,
+          title: 'Demo',
+          day: earlier,
+          currency: 'CHF',
+          purchases: 1,
+          gross: 500n,
+        },
+        {
+          postId: s.post.id,
+          title: 'Demo',
+          day: today,
+          currency: 'CHF',
+          purchases: 1,
+          gross: 500n,
+        },
+        { postId: other.id, title: 'Zwei', day: today, currency: 'CHF', purchases: 1, gross: 800n },
+      ].sort((a, b) => (a.postId === b.postId ? 0 : a.postId < b.postId ? -1 : 1)),
+    );
     expect(
-      await ctx.db.income.revenueByPost(s.creator.id, new Date(Date.now() + HOUR), null),
+      await ctx.db.income.revenueByPost(s.creator.id, new Date(Date.now() - DAY), null, TZ),
+    ).toHaveLength(2);
+    expect(
+      await ctx.db.income.revenueByPost(s.creator.id, new Date(Date.now() + HOUR), null, TZ),
     ).toEqual([]);
+    await expect(
+      ctx.db.income.revenueByPost(s.creator.id, null, null, 'Mars/Olympus'),
+    ).rejects.toThrow(RangeError);
   });
 });
 
@@ -1117,7 +1146,7 @@ describe('tenancy', () => {
     expect(await ctx.db.income.totals(c, from, to)).toEqual([]);
     expect(await ctx.db.income.recurringAt(c, new Date())).toEqual([]);
     expect(await ctx.db.income.newMembers(c, from, to)).toEqual([]);
-    expect(await ctx.db.income.revenueByPost(c, null, null)).toEqual([]);
+    expect(await ctx.db.income.revenueByPost(c, null, null, TZ)).toEqual([]);
     expect(await ctx.db.income.heldShare(c)).toEqual([]);
     expect(await ctx.db.income.unpaidInvoices(c, 10)).toEqual([]);
     expect(await ctx.db.income.unpaidCount(c)).toBe(0);
@@ -1144,7 +1173,7 @@ describe('tenancy', () => {
       income.recurringAt(bad, from),
       income.newMembers(bad, from, to),
       income.cancellations(bad, from, to),
-      income.revenueByPost(bad, null, null),
+      income.revenueByPost(bad, null, null, TZ),
       income.heldShare(bad),
       income.firstBookingAt(bad),
       income.summarizeNext(bad, TZ, new Date()),

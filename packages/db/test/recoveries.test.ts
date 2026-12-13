@@ -9,6 +9,7 @@ import {
   openRecoveries,
   openRecoveryOf,
   recordFailedInvoice,
+  recoveredPaymentsSince,
   recoveredSince,
   type FailedInvoice,
   type RecoveryRow,
@@ -392,6 +393,10 @@ describe('the end of a recovery', () => {
       { currency: 'CHF', amount: 500, count: 1 },
     ]);
     expect(await recoveredSince(s.tenant, afterRenewal(4 * DAY))).toEqual([]);
+    expect(await recoveredPaymentsSince(s.tenant, at)).toEqual([
+      { currency: 'CHF', amount: 500, closedAt: paidAt },
+    ]);
+    expect(await recoveredPaymentsSince(s.tenant, afterRenewal(4 * DAY))).toEqual([]);
   });
 
   it('is lost at the deadline when Aera ends the membership', async () => {

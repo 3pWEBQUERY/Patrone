@@ -110,8 +110,8 @@ export interface StatementText {
   readonly fileName: string;
 }
 
-/** The message key of what a booking is. */
-function kindKey(booking: IncomeBooking): string {
+/** The message key of what a booking is (`statement.kind`); the export uses it too. */
+export function kindKey(booking: IncomeBooking): string {
   switch (booking.kind) {
     case 'payment':
     case 'refund':

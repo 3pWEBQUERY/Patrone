@@ -1,4 +1,11 @@
-import { buildJournal, money } from '@aera/domain';
+import {
+  addCalendarMonths,
+  buildJournal,
+  dayOf,
+  formatCalendarDate,
+  money,
+  PLATFORM_TIME_ZONE,
+} from '@aera/domain';
 import {
   attachProviderRefund,
   completeRefund,
@@ -506,6 +513,16 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     refundId: refund.id,
     creatorId: creatorA.id,
     year: new Date().getUTCFullYear(),
+  });
+  // A's statement for last month is ready (section 23): only A's team with
+  // a second factor may download it.
+  const lastMonth = addCalendarMonths(dayOf(PLATFORM_TIME_ZONE, new Date()), -1);
+  await client.monthlyStatement.create({
+    data: {
+      creatorId: creatorA.id,
+      month: new Date(`${formatCalendarDate(lastMonth)}T00:00:00Z`),
+      readyAt: new Date(),
+    },
   });
 
   const ownerB = await client.user.create({ data: { email: 'inhaber-b@example.test' } });

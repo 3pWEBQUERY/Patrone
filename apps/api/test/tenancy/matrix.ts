@@ -1,7 +1,13 @@
 import type { InjectOptions } from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { loadApiConfig } from '@aera/config';
-import { GUARDIAN_CONSENT_TEXT_VERSION } from '@aera/domain';
+import {
+  addCalendarMonths,
+  dayOf,
+  GUARDIAN_CONSENT_TEXT_VERSION,
+  monthKey,
+  PLATFORM_TIME_ZONE,
+} from '@aera/domain';
 import { signRecoveryLink } from '@aera/email/recovery-link';
 import { signUnsubscribe } from '@aera/email/unsubscribe';
 import { purchaseKeyCookie } from '../../src/auth/purchase-key.js';
@@ -487,6 +493,44 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'signed_in',
     probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/payouts` }],
   },
+  'GET /v1/creators/:creatorId/income': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/income` },
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/income?kind=membership` },
+    ],
+  },
+  'HEAD /v1/creators/:creatorId/income': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/income` },
+      { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/income?kind=membership` },
+    ],
+  },
+  'GET /v1/creators/:creatorId/income/balance': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'GET', url: `/v1/creators/${world.a.creatorId}/income/balance` }],
+  },
+  'HEAD /v1/creators/:creatorId/income/balance': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/income/balance` },
+    ],
+  },
+  'GET /v1/creators/:creatorId/insights': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'GET', url: `/v1/creators/${world.a.creatorId}/insights` }],
+  },
+  'HEAD /v1/creators/:creatorId/insights': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/insights` }],
+  },
   'POST /v1/creators/:creatorId/checkout': {
     tenancy: 'creator',
     auth: 'public',
@@ -874,6 +918,44 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'second_factor',
     probes: (world) => [
       { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/exports/content.json` },
+    ],
+  },
+  'GET /v1/creators/:creatorId/exports/payments.csv': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    probes: (world) => [
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/exports/payments.csv` },
+      {
+        method: 'GET',
+        url: `/v1/creators/${world.a.creatorId}/exports/payments.csv?period=all&locale=en`,
+      },
+    ],
+  },
+  'HEAD /v1/creators/:creatorId/exports/payments.csv': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    probes: (world) => [
+      { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/exports/payments.csv` },
+      {
+        method: 'HEAD',
+        url: `/v1/creators/${world.a.creatorId}/exports/payments.csv?period=all&locale=en`,
+      },
+    ],
+  },
+  'GET /v1/creators/:creatorId/statements/:month': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    // The month before this one, the newest month a statement can be ready for.
+    probes: (world) => [
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/statements/${previousMonth()}` },
+    ],
+  },
+  'HEAD /v1/creators/:creatorId/statements/:month': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    // The month before this one, the newest month a statement can be ready for.
+    probes: (world) => [
+      { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/statements/${previousMonth()}` },
     ],
   },
   'GET /v1/pages/:address': {
@@ -1628,6 +1710,11 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
  * key, with a changed signature, for someone who does not exist, or no link
  * at all. A real link is the fan's own, sent in a post e-mail.
  */
+/** The month before this one in Zurich, as `YYYY-MM`. */
+function previousMonth(): string {
+  return monthKey(addCalendarMonths(dayOf(PLATFORM_TIME_ZONE, new Date()), -1));
+}
+
 function unsubscribeLinks(world: World, method: 'GET' | 'HEAD' | 'POST' | 'PUT', path: string) {
   const target = { userId: world.a.fanId, creatorId: world.a.creatorId, kind: 'new_post' } as const;
   const key = loadApiConfig().emailLinkKey;

@@ -168,10 +168,12 @@ export interface CurrencyAmount {
   readonly amount: bigint;
 }
 
-/** What one post earned with purchases, in one currency. */
+/** What one post earned with purchases on one day, in one currency. */
 export interface PostRevenue {
   readonly postId: string;
   readonly title: string;
+  /** The day the purchases were booked on, in the time zone asked for. */
+  readonly day: CalendarDate;
   readonly currency: string;
   readonly purchases: number;
   readonly gross: bigint;
@@ -234,8 +236,17 @@ export interface Income {
   newMembers(creatorId: string, from: Date, to: Date): Promise<CurrencyCount[]>;
   /** Cancellations by members in [from, to) that were not undone (F-70, point 8). */
   cancellations(creatorId: string, from: Date, to: Date): Promise<number>;
-  /** Purchases of posts booked in [from, to), by post and currency; gross first. */
-  revenueByPost(creatorId: string, from: Date | null, to: Date | null): Promise<PostRevenue[]>;
+  /**
+   * Purchases of posts booked in [from, to), by post, day in `timeZone` and
+   * currency, so each day converts at its own rate (F-70, point 1); by post,
+   * then day and currency.
+   */
+  revenueByPost(
+    creatorId: string,
+    from: Date | null,
+    to: Date | null,
+    timeZone: string,
+  ): Promise<PostRevenue[]>;
   /** The creator's share Aera still holds, by currency (F-70, point 5). */
   heldShare(creatorId: string): Promise<CurrencyAmount[]>;
   /** When the creator's first booking was made; null for none. */
@@ -405,6 +416,11 @@ type Runner = Pick<PrismaClient, '$queryRaw'>;
 
 function checkCreator(creatorId: string): void {
   if (!isUuid(creatorId)) throw new RangeError('The income needs a creator id');
+}
+
+function checkTimeZone(timeZone: string): void {
+  // Throws a RangeError for a zone the runtime does not know.
+  new Intl.DateTimeFormat('en', { timeZone });
 }
 
 function checkLimit(limit: number): void {
@@ -833,13 +849,21 @@ export function createIncome(client: PrismaClient): Income {
       });
     },
 
-    async revenueByPost(creatorId, from, to) {
+    async revenueByPost(creatorId, from, to, timeZone) {
       checkCreator(creatorId);
+      checkTimeZone(timeZone);
       const rows = await client.$queryRaw<
-        { post_id: string; title: string; currency: string; purchases: number; gross: bigint }[]
+        {
+          post_id: string;
+          title: string;
+          day: Date;
+          currency: string;
+          purchases: number;
+          gross: bigint;
+        }[]
       >`
-        SELECT o."post_id", po."title", e."currency", count(*)::int AS "purchases",
-               sum(e."amount")::bigint AS "gross"
+        SELECT o."post_id", po."title", (b."created_at" AT TIME ZONE ${timeZone})::date AS "day",
+               e."currency", count(*)::int AS "purchases", sum(e."amount")::bigint AS "gross"
           FROM "orders" o
           JOIN "ledger_transactions" b ON b."creator_id" = o."creator_id" AND b."id" = o."payment_id"
           JOIN "ledger_entries" e
@@ -848,11 +872,12 @@ export function createIncome(client: PrismaClient): Income {
           JOIN "posts" po ON po."creator_id" = o."creator_id" AND po."id" = o."post_id"
          WHERE o."creator_id" = ${creatorId}::uuid AND o."kind" = 'post'
            AND ${range(Prisma.sql`b."created_at"`, from, to)}
-         GROUP BY o."post_id", po."title", e."currency"
-         ORDER BY "gross" DESC, o."post_id", e."currency"`;
+         GROUP BY o."post_id", po."title", "day", e."currency"
+         ORDER BY o."post_id", "day", e."currency"`;
       return rows.map((row) => ({
         postId: row.post_id,
         title: row.title,
+        day: calendarDateOf(row.day),
         currency: row.currency,
         purchases: row.purchases,
         gross: row.gross,

@@ -41,9 +41,9 @@ beforeAll(async () => {
       checkout: { ...loadApiConfig().checkout, publishableKey: 'pk_test_memory' },
       auth: authConfig({
         limits: {
-          linksPerAddressPerHour: 1_000,
-          requestsPerIpPerHour: 1_000,
-          secondFactorAttemptsPerAccountPerHour: 1_000,
+          linksPerAddressPerHour: 10_000,
+          requestsPerIpPerHour: 10_000,
+          secondFactorAttemptsPerAccountPerHour: 10_000,
         },
       }),
     },

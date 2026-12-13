@@ -112,6 +112,12 @@ describe('the CSV of the exports (ST-6)', () => {
     }
     expect(csvCell('mira@example.test')).toBe('mira@example.test');
     expect(csvCell('a=b')).toBe('a=b');
+    // A refund's amount stays a number for the spreadsheet.
+    expect(csvCell('-12.30')).toBe('-12.30');
+    expect(csvCell('-1234')).toBe('-1234');
+    for (const formula of ['-12.30+1', '-1e5', '-.5', '-12.']) {
+      expect(csvCell(formula)).toBe(`'${formula}`);
+    }
   });
 
   it('quotes separators, quotes and line breaks', () => {

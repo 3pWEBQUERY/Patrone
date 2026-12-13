@@ -1328,6 +1328,35 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Typen (alle Pakete und Web) und ESLint fehlerfrei. Die Abrechnung wurde gerendert und angesehen (drei Seiten mit 70 Buchungen in CHF und EUR).
   - **CI für Teil 2:**
     - `2a94470`: **Grün** (Lauf 49056466460): «Lint, types, tests» sowie E2E in Chromium, WebKit und Firefox bei 390 und 1440 px bestanden.
+  - **Teil 3 gebaut (13.12.2026):**
+    - Modul `apps/api/src/income.ts`:
+      - Summen über mehrere Währungen in der Hauptwährung der Seite. Jeder Tag wird mit dem EZB-Kurs dieses Tages umgerechnet (F-70, Punkt 1). Die Antwort sagt, ob umgerechnet wurde und für welche Währungen ein Kurs fehlte.
+      - Tage, die der Worker verdichtet hat, kommen aus `analytics_daily`. Die übrigen Tage, heute immer, werden Tag für Tag aus dem Kontobuch gerechnet.
+      - Beträge gehen als Ganzzahl hinaus; über 2^53 wird abgelehnt statt gerundet.
+    - Studio-Übersicht: Umsatz heute und im Monat (brutto), neue Mitglieder im Monat, die letzten 5 Zahlungen. Die Übersicht nach dem Livegang zeigt «Umsatz diesen Monat» und «Neue Mitglieder», sobald die Seite live ist; vorher keine Zahlen.
+    - `GET …/income?kind=`:
+      - Netto im Monat und der Anteil bei Aera je Währung, die Hauptwährung zuerst.
+      - Die neuesten 40 Buchungen, nach Erlösart gefiltert, mit der Gesamtzahl je Art.
+      - Fehlgeschlagene Rechnungen und die bereiten Abrechnungen.
+    - `GET …/income/balance`: der Anteil bei Aera und der Stand des Stripe-Kontos (verfügbar und ausstehend). Ohne Konto heisst der Stand `no_account`, ohne Stripe `unavailable`. Antwortet Stripe nicht, ist der Stand `unreachable` und wird protokolliert; der Anteil bei Aera bleibt sichtbar.
+    - `GET …/insights`:
+      - Wiederkehrender Monatsumsatz heute und am Ende der letzten fünf Monate (sechs Säulen), zahlende Mitglieder.
+      - Kündigungsrate über 30 Tage, gerettete Zahlungen der letzten 90 Tage.
+      - Umsatz nach Erlösart über 30 Tage, Umsatz je Beitrag; beides absteigend.
+    - `GET …/exports/payments.csv?period=all|JJJJ|JJJJ-MM&locale=` (zweiter Faktor, Audit «Zahlungen exportiert (Zeitraum)»): eine Zeile je Buchung des Kontobuchs, älteste zuerst, je in ihrer Währung. 14 Spalten: gebucht am, bezahlt am, Beleg, Art, Fan, Gegenstand, Währung, Brutto, Steuer, Zahlungsgebühr, Plattformgebühr, Anteil, Zahlungsart, Kennung bei Stripe. Gelöschte Konten stehen als «Gelöschtes Konto».
+    - `GET …/statements/:month?locale=` (zweiter Faktor, Audit «Abrechnung geladen»): das PDF aus Teil 2, nur für bereite Monate.
+    - Alle Routen mit `cache-control: private, no-store`. Mandantenmatrix um die fünf Routen (je GET und HEAD) ergänzt. Creator A hat dort jetzt eine bereite Abrechnung, damit die Prüfung auf echte Daten zielt.
+  - **Abweichungen vom Plan (Teil 3):**
+    - «Neue Mitglieder» in Start und Übersicht nach dem Livegang kommen jetzt aus den Mitgliedschaftszahlungen des Monats (F-70, Punkt 11). Das bisherige Feld `members.joinedThisMonth` bleibt, bis das Web in Teil 4 umgestellt ist.
+    - CSV: Eine einfache negative Zahl bekommt kein vorangestelltes Apostroph mehr, damit Tabellenprogramme mit ihr rechnen. Der Schutz vor Formeln bleibt für alles andere.
+    - Umsatz je Beitrag zählt über die ganze Zeit, nicht nur über 30 Tage; die Vorlage nennt keinen Zeitraum.
+    - Der Mandantentest erlaubt mehr Anmeldungen je Stunde (10 000 statt 1 000). Mit den neuen Einträgen schlug sonst die eigene Grenze des Tests an.
+  - **Tests Teil 3 (lokal; Docker ist aus, darum fehlen S3, ClamAV und Mailpit):**
+    - API, 13 neue Tests gegen die Datenbank in `income.test.ts`. Jede Zahl ist gegen das Kontobuch abgeglichen; verdichtete Tage ergeben dasselbe wie live gerechnete. Dazu 19 Unit-Tests in `income-units.test.ts` für Randfälle (Tage, Kurse, seitenweises Lesen, Zeiträume, Dateinamen, leere CSV-Zellen).
+    - Abdeckung der neuen Dateien: 98,7 % der Anweisungen, 100 % der Zeilen und 94,9 % der Verzweigungen. Einzeln: `income.ts` 92,1 %, `payments-export.ts` 100 %, `routes/income.ts` 91,7 % der Verzweigungen.
+    - API gesamt: 788 bestanden, **2 fehlgeschlagen** (Mandantenmatrix für Mediendateien) und 2 Testdateien abgebrochen (`library`, `media`), alle wegen des fehlenden S3-Speichers; 39 übersprungen. Architekturprüfung grün.
+    - db 488 bestanden, Abdeckung 98,0 % der Anweisungen und 94,6 % der Verzweigungen. domain 491 bestanden, i18n 11 bestanden.
+    - Typen (alle Pakete und Web) und ESLint fehlerfrei.
 
 ### 24. Postfach und bezahlte Nachrichten
 - **PRD:** D-1 bis D-4; Abschnitt 2 (unter 18); Abschnitt 9 (Transfer nach Lieferung).

@@ -163,6 +163,7 @@ export {
   openRecoveryOf,
   recordFailedInvoice,
   recoveredSince,
+  recoveredPaymentsSince,
   RecoveryError,
   type FailedInvoice,
   type FailedInvoiceResult,

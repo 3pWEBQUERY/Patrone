@@ -132,10 +132,13 @@ export function memberNoteTooLong(note: string): boolean {
 /**
  * A cell a spreadsheet would run as a formula, starting with = + - @, a tab
  * or a carriage return, gets an apostrophe in front (template; OWASP «CSV
- * Injection»). Cells with a separator, a quote or a line break are quoted.
+ * Injection»); a plain negative number is left as it is. Cells with a
+ * separator, a quote or a line break are quoted.
  */
 export function csvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  // A plain negative number, e.g. a refund of -12.30, is no formula and stays a number.
+  const formula = /^[=+\-@\t\r]/.test(value) && !/^-\d+(\.\d+)?$/.test(value);
+  const safe = formula ? `'${value}` : value;
   return /[";\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
