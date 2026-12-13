@@ -1834,6 +1834,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Der Alert auf der Bühne erbte 13.5px; jetzt hat er wie in der Vorlage 16px im Titel und 13px in der kleinen Zeile.
       - Bei 390 px schob `min-height: 150px` über `aspect-ratio: 16/7` die Bühne rechts aus der Karte (auch in der Vorlage). Jetzt hält eine Zeile von mindestens 126px die Höhe, und die Breite folgt der Karte.
     - Lokal: `stream-alerts.spec.ts` 4 von 4 (2 Fälle, 390 und 1440 px), zusammen mit `studio.spec.ts` 12 von 12; Fotos 2 von 2; Lint, Typen und Prettier grün.
+    - CI für Teil 3 und 4: Lauf 49095244729 auf `7a817ba` **rot**. Ein Test aus Abschnitt 20a (`my-memberships.test.ts`) las die Uhr zweimal, sodass der Versand eine Millisekunde vor der Anfrage liegen konnte (`page_closures_send_at`). Behoben im Test; das Produkt war richtig.
 
 ### 26. Patreon-Import und «Creator wirbt Creator»
 - **PRD:** W-1, W-2.

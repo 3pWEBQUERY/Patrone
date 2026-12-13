@@ -236,4 +236,4 @@ Vom Plan:
 - Lauf 49089110233 auf `d0c343d` (Teil 1 und 2a): **rot**. Der Architekturtest fand eine rohe SQL-Anweisung (siehe Fehler 1). Korrektur in `f2b8281`.
 - Lauf 49090191512 auf `f2b8281`: **erfolgreich**. «Lint, types, tests» und die E2E in Chromium, Firefox und WebKit sind grün; `apps/cron/test/cli.test.ts` lief mit S3 (13 Tests).
 - Lauf 49092970637 auf `2281974` (Teil 2b): **erfolgreich**. «Lint, types, tests» und die E2E in Chromium, Firefox und WebKit sind grün.
-- Teil 3 und 4 (`0793091`, `5009cba`): wird nachgetragen.
+- Lauf 49095244729 auf `7a817ba` (Teil 3 und 4): **rot**. In «Lint, types, tests» schlug ein Test aus Abschnitt 20a fehl, die Browser-Tests liefen deshalb nicht. Der Test `apps/api/test/my-memberships.test.ts` las die Uhr zweimal, für den Versand und für die Anfrage. Lag die zweite Lesung eine Millisekunde später, war der Versand früher als die Anfrage, und die Datenbank lehnte das zu Recht ab (`page_closures_send_at`). Mit den Stream-Alerts hat das nichts zu tun. Der Test liest die Uhr jetzt einmal; der nächste Lauf wird nachgetragen.

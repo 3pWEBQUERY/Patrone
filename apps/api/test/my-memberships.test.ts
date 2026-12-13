@@ -961,10 +961,12 @@ describe('while the page runs out (F-13, F-69)', () => {
       where: { creatorId: c.creatorId, role: 'owner' },
     });
     const owner = { kind: 'user', userId: ownerId } as const;
+    // One reading of the clock: sending may not come before the request.
+    const now = new Date();
     const started = await db.closures.start(c.creatorId, {
       message: { kind: 'suggested' },
-      sendAt: new Date(),
-      at: new Date(),
+      sendAt: now,
+      at: now,
       actor: owner,
     });
     if (started.kind !== 'started') throw new Error(`not started: ${started.kind}`);
