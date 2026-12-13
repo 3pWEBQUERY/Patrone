@@ -5,12 +5,14 @@ import { useFormatter, useTranslations } from 'next-intl';
 import type { ReactNode, RefObject } from 'react';
 import { useGeneralError } from '../onboarding/steps/common';
 import styles from '../studio/Studio.module.css';
-import { isAdminError, REASON_MAX_LENGTH, type ActionView } from './model';
+import { isAdminError, REASON_MAX_LENGTH, type ActionView, type PlatformRole } from './model';
 import own from './Admin.module.css';
 
 /** What every area of the admin gets from the shell. */
 export interface AreaProps {
   heading: RefObject<HTMLHeadingElement | null>;
+  /** What the signed-in person may do is the server's to decide; here it only hides buttons. */
+  role: PlatformRole;
   /** The signed-in person: nobody locks their own account. */
   userId: string;
   csrfToken: string;

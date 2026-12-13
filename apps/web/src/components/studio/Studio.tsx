@@ -75,6 +75,7 @@ import {
   accountNote,
   calendarDay,
   hasDashboard,
+  mainWaitOf,
   payoutStep,
   type PayoutLinkView,
   type PayoutsView,
@@ -1597,6 +1598,35 @@ function MemberDialog({
 
 // ── Income (ST-5): payouts from section 18, payments and figures from 19 to 23 ─
 
+/**
+ * Why the transfers wait, when they do (F-75, point 3): the admin's hold
+ * with its reason and whom to ask first, then a lock, then the short look
+ * before the first payout.
+ */
+function TransferWaitNotice({ control }: { control: PayoutsView['control'] }) {
+  const t = useTranslations('studio.income');
+  const wait = mainWaitOf(control.waits);
+  if (wait === null) return null;
+  if (wait === 'review') return <p className={styles.waitQuiet}>{t('waitReview')}</p>;
+  if (wait === 'locked') return <p className={styles.band}>{t('waitLocked')}</p>;
+  const { hold, supportEmail } = control;
+  return (
+    <div className={styles.wait}>
+      <b>{t('waitHold')}</b>
+      {hold !== null && <p>{t('waitHoldReason', { reason: hold.reason })}</p>}
+      {supportEmail !== null && (
+        <span>
+          {t.rich('waitHoldSupport', {
+            email: supportEmail,
+            mail: (chunks) => <a href={`mailto:${supportEmail}`}>{chunks}</a>,
+          })}
+        </span>
+      )}
+      <small>{t('waitHoldNote')}</small>
+    </div>
+  );
+}
+
 const PAYOUT_BADGES: Record<PayoutStatus, 'live' | 'default' | 'warn' | 'off'> = {
   paid: 'live',
   in_transit: 'default',
@@ -1777,6 +1807,7 @@ function IncomeArea(props: PanelProps) {
     <>
       {head}
       {band}
+      <TransferWaitNotice control={payouts.control} />
       <div className={styles.kpis}>
         <BalanceKpi
           creatorId={view.creatorId}

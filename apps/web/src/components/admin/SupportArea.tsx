@@ -1,7 +1,7 @@
 'use client';
 
 import { Badge, Button, Card, Dialog, TextField, useToast } from '@aera/ui';
-import { useFormatter, useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
 import { callApi } from '../../auth/api';
 import { pageUrl } from '../page/host';
@@ -18,7 +18,16 @@ import {
   useWhen,
   type AreaProps,
 } from './common';
-import type { AccountView, ActionView, LockResult, LockRef, TargetState } from './model';
+import {
+  payoutControlPath,
+  type AccountView,
+  type ActionView,
+  type LockResult,
+  type LockRef,
+  type PayoutControlView,
+  type TargetState,
+} from './model';
+import { ControlFacts, HoldDialog, PayoutFacts, type HoldDecision } from './PayoutParts';
 
 type PageRef = { type: 'page'; creatorId: string; id: string };
 
@@ -50,6 +59,7 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
   const [found, setFound] = useState<AccountView | null>(null);
   const [missing, setMissing] = useState(false);
   const [decision, setDecision] = useState<Decision | null>(null);
+  const [holding, setHolding] = useState<HoldDecision | null>(null);
 
   async function look(event: FormEvent) {
     event.preventDefault();
@@ -79,6 +89,25 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
     }
   }
 
+  function withControl(creatorId: string, control: PayoutControlView) {
+    setFound((current) =>
+      current === null
+        ? current
+        : {
+            ...current,
+            creators: current.creators.map((creator) =>
+              creator.creatorId === creatorId ? { ...creator, control } : creator,
+            ),
+          },
+    );
+  }
+
+  /** A page's payout state after a decision: a lock or a hold changes whether transfers go out. */
+  async function refreshControl(creatorId: string) {
+    const result = await callApi<{ control: PayoutControlView }>(payoutControlPath(creatorId));
+    if (result.ok) withControl(creatorId, result.data.control);
+  }
+
   /** After a decision: the state and history of what changed, without a new look. */
   async function refresh(target: Decision['target']) {
     const result = await callApi<{ state: TargetState; history: ActionView[] }>(
@@ -86,6 +115,11 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
     );
     if (!result.ok) return;
     const { state, history } = result.data;
+    const affected =
+      target.type === 'user'
+        ? (found?.creators.map((creator) => creator.creatorId) ?? [])
+        : [target.creatorId];
+    for (const creatorId of affected) void refreshControl(creatorId);
     setFound((current) => {
       if (current === null) return current;
       if (target.type === 'user') return { ...current, lockedAt: state.lockedAt, history };
@@ -150,6 +184,7 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
           own={found.id === userId}
           platform={platform}
           onDecide={setDecision}
+          onHold={setHolding}
         />
       )}
       {decision !== null && (
@@ -169,6 +204,21 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
           }}
         />
       )}
+      {holding !== null && (
+        <HoldDialog
+          decision={holding}
+          csrfToken={csrfToken}
+          onClose={() => setHolding(null)}
+          onDone={(result) => {
+            setHolding(null);
+            withControl(holding.creatorId, result.control);
+          }}
+          onFailed={() => {
+            setHolding(null);
+            void refreshControl(holding.creatorId);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -178,13 +228,17 @@ function AccountCards({
   own: isOwn,
   platform,
   onDecide,
+  onHold,
 }: {
   account: AccountView;
   own: boolean;
   platform: AreaProps['platform'];
   onDecide: (decision: Decision) => void;
+  onHold: (decision: HoldDecision) => void;
 }) {
   const t = useTranslations('admin');
+  const control = useTranslations('admin.payoutControl');
+  const decide = useTranslations('admin.payoutDecision');
   const language = useTranslations('language');
   const when = useWhen();
   const user = { type: 'user', id: account.id } as const;
@@ -325,6 +379,25 @@ function AccountCards({
                     >
                       {creator.lockedAt === null ? t('support.lockPage') : t('support.unlockPage')}
                     </Button>
+                    <div className={own.payoutBlock}>
+                      <h3 className={own.subhead}>{control('title')}</h3>
+                      <ControlFacts control={creator.control} />
+                      <div className={`${own.actions} ${own.after}`}>
+                        <Button
+                          variant="line"
+                          size="small"
+                          onClick={() =>
+                            onHold({
+                              kind: creator.control.hold === null ? 'hold' : 'release_hold',
+                              creatorId: creator.creatorId,
+                              name,
+                            })
+                          }
+                        >
+                          {creator.control.hold === null ? decide('hold') : decide('release')}
+                        </Button>
+                      </div>
+                    </div>
                   </li>
                 );
               })}
@@ -336,52 +409,6 @@ function AccountCards({
         </Card>
       </div>
     </div>
-  );
-}
-
-/**
- * The payout account of a page and the holder's identity check at Stripe
- * (A-1), as Stripe last reported it; read only.
- */
-function PayoutFacts({ payout }: { payout: AccountView['creators'][number]['payout'] }) {
-  const t = useTranslations('admin.support');
-  const locale = useLocale();
-  const format = useFormatter();
-  const regions = new Intl.DisplayNames([locale], { type: 'region' });
-  const country = (code: string) => regions.of(code) ?? code;
-  const { account, candidate } = payout;
-  if (account === null) return <small>{t('payoutNone')}</small>;
-  return (
-    <>
-      <small>
-        {t('payoutLine', {
-          state: t(`payoutStates.${account.state}`),
-          code: account.country,
-          country: country(account.country),
-          holder: account.holder,
-        })}
-      </small>
-      {account.payoutsPaused && <small>{t('payoutPaused')}</small>}
-      {account.deadline !== null && (
-        <small>
-          {t('payoutDeadline', {
-            date: format.dateTime(new Date(account.deadline), { dateStyle: 'medium' }),
-          })}
-        </small>
-      )}
-      {account.reasons.length > 0 && (
-        <small>{t('payoutReasons', { codes: account.reasons.join(', ') })}</small>
-      )}
-      {candidate !== null && (
-        <small>
-          {t('payoutCandidate', {
-            state: t(`payoutStates.${candidate.state}`),
-            code: candidate.country,
-            country: country(candidate.country),
-          })}
-        </small>
-      )}
-    </>
   );
 }
 

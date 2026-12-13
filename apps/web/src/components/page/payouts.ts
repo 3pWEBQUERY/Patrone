@@ -1,4 +1,6 @@
-import type { PayoutInterval } from '@aera/domain';
+import type { PayoutInterval, TRANSFER_WAIT_REASONS } from '@aera/domain';
+
+export type TransferWait = (typeof TRANSFER_WAIT_REASONS)[number];
 
 /**
  * Payouts as the web shows them (apps/api/src/payouts.ts; PRD ON-10, ST-5,
@@ -53,6 +55,18 @@ export interface PayoutsView {
   readonly appliedInterval: PayoutInterval | null;
   /** YYYY-MM-DD in the platform's time zone, once transfers arrive. */
   readonly nextPayoutOn: string | null;
+  /**
+   * Whether and why Aera's transfers to the account wait (section 27; F-75,
+   * points 1 to 3). What is on the account already, the provider pays out.
+   */
+  readonly control: {
+    /** Empty when transfers go. */
+    readonly waits: readonly TransferWait[];
+    /** An admin's hold with the reason the creator was told by e-mail. */
+    readonly hold: { readonly reason: string; readonly since: string } | null;
+    /** Where to ask about a hold (F-75, point 7); null while none is configured. */
+    readonly supportEmail: string | null;
+  };
   readonly payouts: readonly PayoutView[];
 }
 
@@ -103,6 +117,17 @@ export function payoutStep(view: PayoutsView): PayoutStep {
       // (another guardian consented): a new account is needed.
       return account.actionNeeded ? 'fix' : 'setup';
   }
+}
+
+/**
+ * The one reason a page's transfers wait that is worth saying first: an
+ * admin's hold (it has a reason and outlasts the rest), then a lock, then
+ * the review before the first payout (F-75); null when they may go.
+ */
+export function mainWaitOf(waits: readonly TransferWait[]): TransferWait | null {
+  if (waits.includes('hold')) return 'hold';
+  if (waits.includes('locked')) return 'locked';
+  return waits.includes('review') ? 'review' : null;
 }
 
 /** A new account is opened: the provider needs to know its country. */

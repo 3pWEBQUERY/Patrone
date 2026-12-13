@@ -18,6 +18,7 @@ import {
   useWhen,
   type AreaProps,
 } from './common';
+import { PaymentOverview, PaymentTabs } from './PaymentOverviews';
 import {
   DOCUMENT_NUMBER_MAX_LENGTH,
   newestFirst,
@@ -31,6 +32,7 @@ import {
   type FoundPayment,
   type PaymentBadge,
   type PaymentRecord,
+  type PaymentTab,
   type RefundResult,
 } from './model';
 
@@ -50,17 +52,53 @@ function useAmount(currency: string): (amount: number) => string {
 }
 
 /**
- * Payments (section 22, F-67): one payment found by its receipt or credit
- * note number, with its parts, the transfers to the creator, refunds,
- * disputes and what was asked back. Each look is in the log with its
- * reason; a refund needs its own reason and a confirmation.
+ * Payments (sections 22 and 27; F-67, F-75 point 4): «Zahlung finden» and
+ * the overviews across pages, each view with its own path.
  */
-export function PaymentsArea({ heading, csrfToken, platform }: AreaProps) {
+export function PaymentsArea({
+  heading,
+  csrfToken,
+  platform,
+  tab,
+  number,
+}: AreaProps & { tab: PaymentTab; number: string }) {
+  const t = useTranslations('admin.payments');
+  return (
+    <>
+      <Head heading={heading} title={t('title')} />
+      <PaymentTabs current={tab} />
+      {tab === 'find' ? (
+        <FindPayment csrfToken={csrfToken} platform={platform} initial={number} />
+      ) : (
+        <>
+          <Lede>{t('overviewLede')}</Lede>
+          <PaymentOverview tab={tab} />
+        </>
+      )}
+    </>
+  );
+}
+
+/**
+ * One payment found by its receipt or credit note number, with its parts,
+ * the transfers to the creator, refunds, disputes and what was asked back.
+ * Each look is in the log with its reason; a refund needs its own reason and
+ * a confirmation. A list of «Zahlungen» fills the number in.
+ */
+function FindPayment({
+  csrfToken,
+  platform,
+  initial,
+}: {
+  csrfToken: string;
+  platform: AreaProps['platform'];
+  initial: string;
+}) {
   const t = useTranslations('admin.payments');
   const toast = useToast();
   const locale = useLocale();
   const problem = useAdminError();
-  const [number, setNumber] = useState('');
+  const [number, setNumber] = useState(initial);
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<{ number?: string; reason?: string }>({});
   const [busy, setBusy] = useState(false);
@@ -98,7 +136,6 @@ export function PaymentsArea({ heading, csrfToken, platform }: AreaProps) {
 
   return (
     <>
-      <Head heading={heading} title={t('title')} />
       <Lede>{t('lede')}</Lede>
       <Card title={t('find')}>
         <form className={own.form} noValidate onSubmit={(event) => void look(event)}>

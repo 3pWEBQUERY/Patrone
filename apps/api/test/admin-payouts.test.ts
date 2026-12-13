@@ -305,6 +305,7 @@ const queue = (who: Identity) =>
 const reviewUrl = (creatorId: string) => `/v1/admin/payout-reviews/${creatorId}`;
 const holdUrl = (creatorId: string) => `/v1/admin/payouts/${creatorId}/hold`;
 const releaseUrl = (creatorId: string) => `/v1/admin/payouts/${creatorId}/release`;
+const controlUrl = (creatorId: string) => `/v1/admin/payouts/${creatorId}`;
 
 describe('who decides on payouts (F-75)', () => {
   it('lets moderation review and release, and only admins hold, see the overview and the figures', async () => {
@@ -324,6 +325,7 @@ describe('who decides on payouts (F-75)', () => {
       ['GET', '/v1/admin/payments/fraud-warnings'],
       ['GET', '/v1/admin/payments/held'],
       ['GET', '/v1/admin/metrics'],
+      ['GET', controlUrl(s.creatorId)],
       ['POST', holdUrl(s.creatorId), { reason: 'Prüfung' }],
       ['POST', releaseUrl(s.creatorId), { reason: 'Geklärt' }],
     ];
@@ -531,6 +533,13 @@ describe('holding payouts (A-4; F-75, points 2 and 3)', () => {
       hold: { reason, since: held.control.hold?.createdAt },
       supportEmail: SUPPORT,
     });
+    // The support view reads the same state after the decision, without a look in the log.
+    const looks = await client.auditLog.count();
+    expect(
+      (await ok<{ control: ControlView }>(admin.who, 'GET', controlUrl(s.creatorId))).control,
+    ).toEqual(held.control);
+    expect(await client.auditLog.count()).toBe(looks);
+    await refused(admin.who, 'GET', controlUrl(randomUUID()), 404, 'not_found');
     // While the hold is open, staff may look at the page.
     expect(
       (await ok<{ control: ControlView }>(admin.who, 'GET', reviewUrl(s.creatorId))).control.hold

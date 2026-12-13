@@ -465,6 +465,9 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
   'POST /v1/admin/payout-reviews/:creatorId/release': (world) => [
     { method: 'POST', url: `/v1/admin/payout-reviews/${world.a.creatorId}/release` },
   ],
+  'GET /v1/admin/payouts/:creatorId': (world) => [
+    { method: 'GET', url: `/v1/admin/payouts/${world.a.creatorId}` },
+  ],
   'POST /v1/admin/payouts/:creatorId/hold': (world) => [
     {
       method: 'POST',

@@ -458,6 +458,29 @@ export const adminPayoutRoutes: FastifyPluginAsyncZod<AdminPayoutRouteDeps> = as
 
   // ── Holding payouts (A-4) ──────────────────────────────────────────
 
+  /**
+   * The payout state of one page, as the support view shows it after a
+   * decision (like `/v1/admin/targets` for locks): not a look at the page,
+   * so not logged as one.
+   */
+  app.get(
+    '/v1/admin/payouts/:creatorId',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary: "A page's payout state: review, locks, hold and what Aera holds back",
+        params: creatorParams,
+        response: { 200: z.object({ control: payoutControlView }) },
+      },
+    },
+    async (request, reply) => {
+      const control = await controlOf(request.params.creatorId);
+      reply.header('cache-control', PRIVATE);
+      return { control };
+    },
+  );
+
   app.post(
     '/v1/admin/payouts/:creatorId/hold',
     {

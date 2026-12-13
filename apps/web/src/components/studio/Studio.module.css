@@ -532,6 +532,42 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+/* Why the transfers wait (F-75): the hold with its reason, or the look before the first payout. */
+.wait {
+  display: grid;
+  gap: 3px;
+  padding: 10px 14px 11px;
+  margin-bottom: 18px;
+  border-radius: 3px 14px 3px 3px;
+  background: #ffd9c4;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.wait b {
+  font-weight: 600;
+}
+.wait p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wait a {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wait small {
+  font-size: 12.5px;
+  color: #5b4a42;
+}
+.waitQuiet {
+  padding: 9px 14px;
+  margin-bottom: 18px;
+  border-radius: 3px 14px 3px 3px;
+  background: var(--paper);
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
 .select {
   max-width: 320px;
   height: 40px;

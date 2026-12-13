@@ -6,6 +6,7 @@ import {
   calendarDay,
   chosenCountry,
   hasDashboard,
+  mainWaitOf,
   payoutReturnOf,
   payoutStep,
   returnNotice,
@@ -38,6 +39,7 @@ const view = (change: Partial<PayoutsView> = {}): PayoutsView => ({
   interval: 'weekly',
   appliedInterval: null,
   nextPayoutOn: null,
+  control: { waits: [], hold: null, supportEmail: null },
   payouts: [],
   ...change,
 });
@@ -177,5 +179,18 @@ describe('the studio card «Auszahlungen»', () => {
   it('keeps a payout day the day it is', () => {
     const day = calendarDay('2026-12-14');
     expect(day.toISOString()).toBe('2026-12-14T12:00:00.000Z');
+  });
+});
+
+describe('why the transfers wait (F-75)', () => {
+  it('says nothing while transfers may go', () => {
+    expect(mainWaitOf(view().control.waits)).toBeNull();
+  });
+
+  it('names a hold first, then a lock, then the review', () => {
+    expect(mainWaitOf(['review'])).toBe('review');
+    expect(mainWaitOf(['review', 'locked'])).toBe('locked');
+    expect(mainWaitOf(['locked', 'hold'])).toBe('hold');
+    expect(mainWaitOf(['hold', 'locked', 'review'])).toBe('hold');
   });
 });

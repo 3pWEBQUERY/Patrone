@@ -1,15 +1,18 @@
 import {
   DECISION_MAX_LENGTH,
+  DEFAULT_PLATFORM_METRICS_PERIOD,
   isCurrencyCode,
   minorUnits,
   money,
+  PLATFORM_METRICS_PERIODS,
   PLATFORM_SWITCHES,
   REFUND_REASON_MAX_LENGTH,
   SYSTEM_MESSAGE_MAX_LENGTH as SYSTEM_MESSAGE_LIMIT,
   toDecimalString,
 } from '@aera/domain';
 import type { IconName } from '@aera/ui';
-import type { PayoutAccountView } from '../page/payouts';
+import type { PayoutAccountView, TransferWait } from '../page/payouts';
+import type { ConvertedView } from '../studio/income';
 
 /**
  * The admin area as the web shows it (apps/api/src/routes/admin.ts): the
@@ -183,6 +186,8 @@ export interface AccountView {
       /** The own account at 18, while payouts still go to the guardian. */
       readonly candidate: PayoutAccountView | null;
     };
+    /** Section 27: why the transfers of the page wait, if they do. */
+    readonly control: PayoutControlView;
   }[];
   readonly history: readonly ActionView[];
 }
@@ -361,12 +366,204 @@ export interface RefundResult {
   readonly payment: PaymentRecord;
 }
 
+// ── Payouts: review, holds, overview and figures (section 27, F-75) ──────
+
+export type TransferWaitReason = TransferWait;
+
+/** An amount in the minor units of its currency. */
+export interface MoneyView {
+  readonly amount: number;
+  readonly currency: string;
+}
+
+export interface PayoutHoldView {
+  readonly id: string;
+  readonly reason: string;
+  readonly createdAt: string;
+  /** Null once the admin's account is deleted (F-15). */
+  readonly heldBy: Person | null;
+  readonly releasedAt: string | null;
+  readonly releaseReason: string | null;
+  readonly releasedBy: Person | null;
+}
+
+/** Why the transfers of a page wait (apps/api/src/payout-control.ts). */
+export interface PayoutControlView {
+  /** When staff released the page; null while its review is open. */
+  readonly reviewedAt: string | null;
+  /** Every reason the transfers wait now; empty when they may go. */
+  readonly waits: readonly TransferWaitReason[];
+  readonly pageLocked: boolean;
+  readonly ownerLocked: boolean;
+  readonly hold: PayoutHoldView | null;
+  /** The latest holds, open or released, the latest first. */
+  readonly holds: readonly PayoutHoldView[];
+  /** The creator's share Aera holds for the page, per currency. */
+  readonly held: readonly MoneyView[];
+}
+
+/** GET /v1/admin/payout-reviews */
+export interface PayoutReviewItem {
+  readonly creatorId: string;
+  readonly slug: string;
+  readonly pageName: string | null;
+  readonly firstPaymentAt: string;
+  readonly payments: number;
+  /** When the first waiting transfer falls due; null while none waits. */
+  readonly deadline: string | null;
+  readonly overdue: boolean;
+}
+
+export interface ListPage<T> {
+  readonly items: readonly T[];
+  readonly total: number;
+}
+
+/** GET /v1/admin/payout-reviews/:creatorId */
+export interface PageReview {
+  readonly creatorId: string;
+  readonly slug: string;
+  readonly page: {
+    readonly name: string;
+    readonly tagline: string;
+    readonly about: string;
+    readonly publishedAt: string | null;
+  } | null;
+  readonly lockedAt: string | null;
+  readonly posts: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly kind: string;
+    readonly status: string;
+    readonly publishedAt: string | null;
+    readonly lockedAt: string | null;
+  }[];
+  readonly products: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly lockedAt: string | null;
+  }[];
+  readonly payments: {
+    readonly count: number;
+    readonly firstAt: string | null;
+    readonly paid: readonly MoneyView[];
+  };
+  readonly deadline: string | null;
+  readonly payout: AccountView['creators'][number]['payout'];
+  readonly control: PayoutControlView;
+}
+
+/** Who was told of a hold or its release by e-mail. */
+export interface PayoutNotified {
+  readonly owner: boolean;
+  readonly guardian: boolean;
+}
+
+/** POST /v1/admin/payouts/:creatorId/hold and …/release */
+export interface PayoutDecisionResult {
+  readonly control: PayoutControlView;
+  readonly notified: PayoutNotified;
+}
+
+interface PaymentRef {
+  readonly creatorId: string;
+  readonly slug: string;
+  readonly pageName: string | null;
+  readonly paymentId: string;
+  /** Leads to the payment in «Zahlung finden»; null for a payment without one. */
+  readonly receiptNumber: string | null;
+}
+
+/** GET /v1/admin/payments/disputes */
+export interface DisputeItem extends PaymentRef {
+  readonly id: string;
+  readonly amount: MoneyView;
+  readonly reason: string;
+  readonly providerStatus: string;
+  readonly evidenceDueBy: string | null;
+  readonly outcome: 'won' | 'lost' | 'closed' | null;
+  readonly openedAt: string;
+  readonly closedAt: string | null;
+}
+
+/** GET /v1/admin/payments/refunds */
+export interface RefundItem extends PaymentRef {
+  readonly id: string;
+  readonly amount: MoneyView;
+  readonly origin: RefundView['origin'];
+  readonly status: RefundStatus;
+  readonly requestedAt: string;
+  readonly succeededAt: string | null;
+}
+
+/** GET /v1/admin/payments/fraud-warnings */
+export interface FraudWarningItem extends PaymentRef {
+  readonly id: string;
+  readonly fraudType: string;
+  /** A full refund can still prevent a dispute; Aera does not refund by itself. */
+  readonly actionable: boolean;
+  readonly warnedAt: string;
+  readonly amount: MoneyView;
+  readonly refunded: MoneyView;
+}
+
+/** GET /v1/admin/payments/held */
+export interface HeldItem {
+  readonly creatorId: string;
+  readonly slug: string;
+  readonly pageName: string | null;
+  readonly hold: { readonly reason: string; readonly createdAt: string } | null;
+  readonly reviewOpen: boolean;
+  readonly held: readonly MoneyView[];
+}
+
+export const METRICS_PERIODS = PLATFORM_METRICS_PERIODS;
+export type MetricsPeriod = (typeof METRICS_PERIODS)[number];
+export const DEFAULT_METRICS_PERIOD: MetricsPeriod = DEFAULT_PLATFORM_METRICS_PERIOD;
+
+export interface MetricsFigures {
+  readonly volume: number;
+  readonly refunded: number;
+  readonly disputed: number;
+  readonly platformRevenue: number;
+}
+
+export type MetricsFigure = keyof MetricsFigures;
+/** The figures in the order the area shows them (F-75, point 5). */
+export const METRICS_FIGURES: readonly MetricsFigure[] = [
+  'volume',
+  'refunded',
+  'disputed',
+  'platformRevenue',
+];
+
+/** GET /v1/admin/metrics */
+export interface MetricsView {
+  readonly period: MetricsPeriod;
+  /** Days in Zurich time, both ends included (YYYY-MM-DD). */
+  readonly current: { readonly from: string; readonly to: string };
+  readonly previous: { readonly from: string; readonly to: string };
+  readonly currencies: readonly {
+    readonly currency: string;
+    readonly current: MetricsFigures;
+    readonly previous: MetricsFigures;
+  }[];
+  /** All currencies in the main currency at the ECB rate of each booking's day (F-70). */
+  readonly total: {
+    readonly current: Record<MetricsFigure, ConvertedView>;
+    readonly previous: Record<MetricsFigure, ConvertedView>;
+  };
+  readonly activeCreators: { readonly current: number; readonly previous: number };
+  readonly publishedPages: number;
+}
+
 // ── Where each area lives ──────────────────────────────────────────────
 
 export const ADMIN_AREAS = [
   'queue',
   'support',
   'payments',
+  'metrics',
   'switches',
   'messages',
   'audit',
@@ -380,6 +577,7 @@ const SLUGS: Record<AdminArea, string> = {
   queue: '',
   support: 'support',
   payments: 'zahlungen',
+  metrics: 'kennzahlen',
   switches: 'schalter',
   messages: 'systemmeldungen',
   audit: 'protokoll',
@@ -389,6 +587,7 @@ export const ADMIN_ICONS: Record<AdminArea, IconName> = {
   queue: 'doc',
   support: 'person',
   payments: 'coin',
+  metrics: 'chart',
   switches: 'gear',
   messages: 'talk',
   audit: 'file',
@@ -404,11 +603,57 @@ export function adminPath(area: AdminArea): string {
   return slug === '' ? ADMIN_PATH : `${ADMIN_PATH}/${slug}`;
 }
 
-/** The area of a path below /admin: `[]` is the queue; an unknown or deeper path is null. */
+/**
+ * The views of «Zahlungen» (F-75, point 4): one payment by its number, and
+ * the overviews across pages. Each is a path of its own, so a reload or a
+ * link lands on the same one.
+ */
+export const PAYMENT_TABS = ['find', 'disputes', 'refunds', 'fraud', 'held'] as const;
+export type PaymentTab = (typeof PAYMENT_TABS)[number];
+
+const TAB_SLUGS: Record<PaymentTab, string> = {
+  find: '',
+  disputes: 'rueckbuchungen',
+  refunds: 'erstattungen',
+  fraud: 'betrugsverdacht',
+  held: 'angehalten',
+};
+
+/** The query parameter that fills in the number of «Zahlung finden». */
+export const NUMBER_PARAM = 'nummer';
+
+/** Where a view of «Zahlungen» lives; «Zahlung finden» may come with a number to look for. */
+export function paymentsPath(tab: PaymentTab, number?: string): string {
+  const slug = TAB_SLUGS[tab];
+  const path = slug === '' ? adminPath('payments') : `${adminPath('payments')}/${slug}`;
+  if (tab !== 'find' || number === undefined) return path;
+  return `${path}?${new URLSearchParams({ [NUMBER_PARAM]: number }).toString()}`;
+}
+
+/** The view of «Zahlungen» a path names; null for a path that is not one. */
+export function paymentTabOfSlugs(slugs: readonly string[]): PaymentTab | null {
+  if (slugs[0] !== SLUGS.payments) return null;
+  if (slugs.length === 1) return 'find';
+  if (slugs.length > 2) return null;
+  return PAYMENT_TABS.find((tab) => TAB_SLUGS[tab] !== '' && TAB_SLUGS[tab] === slugs[1]) ?? null;
+}
+
+/**
+ * The area of a path below /admin: `[]` is the queue; the views of
+ * «Zahlungen» are one level deeper. An unknown or deeper path is null.
+ */
 export function adminAreaOfSlugs(slugs: readonly string[]): AdminArea | null {
   if (slugs.length === 0) return 'queue';
+  if (paymentTabOfSlugs(slugs) !== null) return 'payments';
   if (slugs.length > 1) return null;
   return ADMIN_AREAS.find((area) => SLUGS[area] !== '' && SLUGS[area] === slugs[0]) ?? null;
+}
+
+/** A number typed into the address as the API would take it; anything else is none. */
+export function documentNumberOf(value: string | readonly string[] | undefined): string {
+  if (typeof value !== 'string') return '';
+  const number = value.trim();
+  return number.length > 0 && number.length <= DOCUMENT_NUMBER_MAX_LENGTH ? number : '';
 }
 
 /** API codes the admin explains in its own words; the rest get the general text. */
@@ -436,6 +681,9 @@ export const ADMIN_ERRORS = [
   'disputed',
   'request_key_used',
   'unanswered_in_full',
+  'already_reviewed',
+  'already_held',
+  'not_held',
 ] as const;
 export type AdminError = (typeof ADMIN_ERRORS)[number];
 
@@ -514,6 +762,14 @@ export function reportIdOf(value: string | readonly string[] | undefined): strin
   return typeof value === 'string' && UUID.test(value) ? value.toLowerCase() : null;
 }
 
+/** The query parameter that opens the review of a page before its first payout (A-1). */
+export const PAYOUT_REVIEW_PARAM = 'auszahlung';
+
+/** Where the review of a page before its first payout opens: the queue with the page's id. */
+export function payoutReviewPath(creatorId: string): string {
+  return `${ADMIN_PATH}?${PAYOUT_REVIEW_PARAM}=${encodeURIComponent(creatorId)}`;
+}
+
 export function contentPath(target: ContentRef): string {
   return `/v1/admin/content/${target.type}/${target.creatorId}/${target.id}`;
 }
@@ -551,6 +807,92 @@ export function fromLocalInput(value: string): string | null {
   if (value.trim() === '') return null;
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+// ── Payouts: the rules of the lists and decisions (section 27) ───────────
+
+/** Rows per page of the overviews and of the payout reviews. */
+export const OVERVIEW_PAGE_SIZE = 50;
+
+/** The lists across pages and where the API answers them. */
+export type OverviewList =
+  'reviews' | 'disputes' | 'fraudDisputes' | 'refunds' | 'fraudWarnings' | 'held';
+
+const OVERVIEW_PATHS: Record<OverviewList, string> = {
+  reviews: '/v1/admin/payout-reviews',
+  disputes: '/v1/admin/payments/disputes',
+  fraudDisputes: '/v1/admin/payments/disputes',
+  refunds: '/v1/admin/payments/refunds',
+  fraudWarnings: '/v1/admin/payments/fraud-warnings',
+  held: '/v1/admin/payments/held',
+};
+
+export function overviewPath(list: OverviewList, offset: number): string {
+  const query = new URLSearchParams({
+    offset: String(offset),
+    limit: String(OVERVIEW_PAGE_SIZE),
+  });
+  // «Betrugsverdacht» shows the disputes the provider names as fraud.
+  if (list === 'fraudDisputes') query.set('fraudulent', 'true');
+  return `${OVERVIEW_PATHS[list]}?${query.toString()}`;
+}
+
+/** Adds the next page to a list; a row that moved while paging shows once. */
+export function withMoreOf<T>(
+  rows: readonly T[],
+  more: readonly T[],
+  keyOf: (row: T) => string,
+): T[] {
+  const seen = new Set(rows.map(keyOf));
+  return [...rows, ...more.filter((row) => !seen.has(keyOf(row)))];
+}
+
+export function payoutReviewApiPath(creatorId: string): string {
+  return `/v1/admin/payout-reviews/${encodeURIComponent(creatorId)}`;
+}
+
+/** A page's payout state, as the support view reloads it after a decision. */
+export function payoutControlPath(creatorId: string): string {
+  return `/v1/admin/payouts/${encodeURIComponent(creatorId)}`;
+}
+
+export type PayoutDecision = 'release_review' | 'hold' | 'release_hold';
+
+/**
+ * What staff may decide on a page's payouts (F-75, points 1 and 2): the
+ * moderation releases a page after its review; only the admin holds and
+ * releases payouts. The server checks it again.
+ */
+export function payoutDecisionsFor(
+  role: PlatformRole,
+  control: Pick<PayoutControlView, 'reviewedAt' | 'hold'>,
+): readonly PayoutDecision[] {
+  const decisions: PayoutDecision[] = [];
+  if (control.reviewedAt === null) decisions.push('release_review');
+  if (role === 'admin') decisions.push(control.hold === null ? 'hold' : 'release_hold');
+  return decisions;
+}
+
+export function payoutDecisionPath(decision: PayoutDecision, creatorId: string): string {
+  const id = encodeURIComponent(creatorId);
+  if (decision === 'release_review') return `/v1/admin/payout-reviews/${id}/release`;
+  return `/v1/admin/payouts/${id}/${decision === 'hold' ? 'hold' : 'release'}`;
+}
+
+/** Who got the e-mail about a hold or its release, as the confirmation says it. */
+export function notifiedOf(notified: PayoutNotified): 'both' | 'owner' | 'guardian' | 'none' {
+  if (notified.owner && notified.guardian) return 'both';
+  if (notified.owner) return 'owner';
+  return notified.guardian ? 'guardian' : 'none';
+}
+
+export function metricsPath(period: MetricsPeriod): string {
+  return `/v1/admin/metrics?${new URLSearchParams({ period }).toString()}`;
+}
+
+/** Currencies a sum in the main currency had to leave out, without repeats, in order. */
+export function missingCurrencies(sums: readonly Pick<ConvertedView, 'missing'>[]): string[] {
+  return [...new Set(sums.flatMap((sum) => sum.missing))].sort();
 }
 
 // ── Payments ─────────────────────────────────────────────────────────────

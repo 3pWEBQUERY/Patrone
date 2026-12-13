@@ -9,6 +9,10 @@ import {
   ADMIN_PATH,
   adminAreaOfSlugs,
   areasFor,
+  documentNumberOf,
+  NUMBER_PARAM,
+  paymentTabOfSlugs,
+  PAYOUT_REVIEW_PARAM,
   REPORT_PARAM,
   reportIdOf,
 } from '../../../components/admin/model';
@@ -24,8 +28,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * The admin area (PRD A-1 to A-9, F-49): the queue for the moderation, and
- * support, switches, system messages and the log for the admin. Without a
+ * The admin area (PRD A-1 to A-9, F-49, F-75): the queue with the reviews
+ * before a first payout for the moderation, and support, payments, figures,
+ * switches, system messages and the log for the admin. Without a
  * platform role the area does not exist; a role needs a confirmed second
  * factor (F-07). The API checks all of it again on every call.
  */
@@ -38,6 +43,10 @@ export default async function AdminPage({ params, searchParams }: AdminPageProps
   const area = adminAreaOfSlugs(bereich);
   if (area === null || !areasFor(role).includes(area)) redirect(ADMIN_PATH);
   const platform = loadPlatformConfig();
+  // The queue opens one report or one page's review at a time; a report first.
+  const reportId = area === 'queue' ? reportIdOf(query[REPORT_PARAM]) : null;
+  const payoutReviewId =
+    area === 'queue' && reportId === null ? reportIdOf(query[PAYOUT_REVIEW_PARAM]) : null;
   return (
     <Admin
       role={role}
@@ -45,7 +54,10 @@ export default async function AdminPage({ params, searchParams }: AdminPageProps
       email={session.user.email}
       csrfToken={session.csrfToken}
       area={area}
-      reportId={area === 'queue' ? reportIdOf(query[REPORT_PARAM]) : null}
+      paymentTab={paymentTabOfSlugs(bereich) ?? 'find'}
+      number={documentNumberOf(query[NUMBER_PARAM])}
+      reportId={reportId}
+      payoutReviewId={payoutReviewId}
       platform={{ domain: platform.domain, webOrigin: platform.webOrigin }}
     />
   );

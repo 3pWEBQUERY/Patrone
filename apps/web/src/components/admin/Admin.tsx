@@ -8,8 +8,17 @@ import studio from '../studio/Studio.module.css';
 import own from './Admin.module.css';
 import { AuditArea } from './AuditArea';
 import { MessagesArea } from './MessagesArea';
+import { MetricsArea } from './MetricsArea';
 import { PaymentsArea } from './PaymentsArea';
-import { ADMIN_ICONS, adminPath, areasFor, type AdminArea, type PlatformRole } from './model';
+import { PayoutReviewArea } from './PayoutReviewArea';
+import {
+  ADMIN_ICONS,
+  adminPath,
+  areasFor,
+  type AdminArea,
+  type PaymentTab,
+  type PlatformRole,
+} from './model';
 import { QueueArea, ReportArea } from './QueueArea';
 import { SupportArea } from './SupportArea';
 import { SwitchesArea } from './SwitchesArea';
@@ -20,14 +29,21 @@ export interface AdminProps {
   email: string;
   csrfToken: string;
   area: AdminArea;
+  /** The view of «Zahlungen»; «Zahlung finden» elsewhere. */
+  paymentTab: PaymentTab;
+  /** The number «Zahlung finden» starts with; empty for none. */
+  number: string;
   /** The report the queue opens, if any. */
   reportId: string | null;
+  /** The page whose review before the first payout the queue opens, if any. */
+  payoutReviewId: string | null;
   platform: { domain: string; webOrigin: string };
 }
 
 /**
  * The admin area (PRD A-1 to A-9; F-06: no template, built from the studio's
  * parts): Aera's dark bar, the studio's navigation and one area at a time.
+ * «Zahlungen» has views of its own, each with its path (F-75, point 4).
  */
 export function Admin(props: AdminProps) {
   const common = useTranslations('common');
@@ -38,10 +54,21 @@ export function Admin(props: AdminProps) {
   );
 }
 
-function Shell({ role, userId, email, csrfToken, area, reportId, platform }: AdminProps) {
+function Shell({
+  role,
+  userId,
+  email,
+  csrfToken,
+  area,
+  paymentTab,
+  number,
+  reportId,
+  payoutReviewId,
+  platform,
+}: AdminProps) {
   const t = useTranslations('admin');
   const areas = areasFor(role);
-  const view = reportId ?? area;
+  const view = reportId ?? payoutReviewId ?? (area === 'payments' ? `${area}/${paymentTab}` : area);
 
   // A new area or report: its title takes the focus, as in the studio.
   const heading = useRef<HTMLHeadingElement>(null);
@@ -54,7 +81,7 @@ function Shell({ role, userId, email, csrfToken, area, reportId, platform }: Adm
     heading.current?.focus({ preventScroll: true });
   }, [view]);
 
-  const panel = { heading, userId, csrfToken, platform };
+  const panel = { heading, role, userId, csrfToken, platform };
   return (
     <div className={own.admin}>
       <header className={own.bar}>
@@ -69,13 +96,23 @@ function Shell({ role, userId, email, csrfToken, area, reportId, platform }: Adm
         {areas.length > 1 && <Navigation areas={areas} area={area} />}
         <main id="main" className={studio.main}>
           {area === 'queue' &&
-            (reportId === null ? (
-              <QueueArea {...panel} />
-            ) : (
+            (reportId !== null ? (
               <ReportArea key={reportId} {...panel} reportId={reportId} />
+            ) : payoutReviewId !== null ? (
+              <PayoutReviewArea key={payoutReviewId} {...panel} creatorId={payoutReviewId} />
+            ) : (
+              <QueueArea {...panel} />
             ))}
           {area === 'support' && <SupportArea {...panel} />}
-          {area === 'payments' && <PaymentsArea {...panel} />}
+          {area === 'payments' && (
+            <PaymentsArea
+              key={`${paymentTab}/${number}`}
+              {...panel}
+              tab={paymentTab}
+              number={number}
+            />
+          )}
+          {area === 'metrics' && <MetricsArea {...panel} />}
           {area === 'switches' && <SwitchesArea {...panel} />}
           {area === 'messages' && <MessagesArea {...panel} />}
           {area === 'audit' && <AuditArea {...panel} />}

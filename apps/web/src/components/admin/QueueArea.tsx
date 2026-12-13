@@ -3,7 +3,7 @@
 import { Badge, Button, Card, Icon, SegmentedControl, useToast } from '@aera/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { callApi } from '../../auth/api';
 import { pageUrl } from '../page/host';
 import studio from '../studio/Studio.module.css';
@@ -20,21 +20,17 @@ import {
   useWhen,
   type AreaProps,
 } from './common';
+import { PayoutReviewsCard } from './PayoutReviewArea';
+import { ReviewCard } from './ReviewCard';
 import {
   ADMIN_PATH,
-  contentPath,
   isLocked,
   queuePath,
   reportPath,
-  reviewMediaPath,
-  reviewVariant,
-  type ContentRef,
   type LockResult,
   type QueueItem,
   type QueuePage,
   type ReportDetail,
-  type ReviewFile,
-  type ReviewView,
 } from './model';
 
 type QueueStatus = 'open' | 'closed';
@@ -45,7 +41,7 @@ function withMore(items: readonly QueueItem[], more: readonly QueueItem[]): Queu
   return [...items, ...more.filter((item) => !seen.has(item.id))];
 }
 
-// ── The queue (A-2, A-3) ─────────────────────────────────────────────────
+// ── The queue (A-1 to A-3) ───────────────────────────────────────────────
 
 export function QueueArea({ heading, csrfToken }: AreaProps) {
   const t = useTranslations('admin');
@@ -120,6 +116,7 @@ export function QueueArea({ heading, csrfToken }: AreaProps) {
           </Button>
         }
       />
+      <PayoutReviewsCard />
       <div className={studio.tools}>
         <SegmentedControl<QueueStatus>
           legend={<span className="sr-only">{t('queue.filter')}</span>}
@@ -477,147 +474,5 @@ export function ReportArea({
         </div>
       </div>
     </>
-  );
-}
-
-// ── The content as it is (A-3): each look is in the log ──────────────────
-
-function ReviewCard({ target, drawnId }: { target: ContentRef; drawnId: string | null }) {
-  const t = useTranslations('admin');
-  const problem = useAdminError();
-  const when = useWhen();
-  const [review, setReview] = useState<ReviewView | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const path = contentPath(target);
-
-  useEffect(() => {
-    let current = true;
-    void callApi<ReviewView>(path).then((result) => {
-      if (!current) return;
-      if (result.ok) setReview(result.data);
-      else setError(result.code);
-    });
-    return () => {
-      current = false;
-    };
-  }, [path, attempt]);
-
-  const text = (value: string) =>
-    value.trim() === '' ? (
-      <span className={own.quiet}>{t('review.empty')}</span>
-    ) : (
-      <span className={own.text}>{value}</span>
-    );
-
-  let body;
-  if (review === null) {
-    body =
-      error === 'not_found' ? (
-        <None title={problem(error)} />
-      ) : (
-        <Loading
-          failed={error !== null}
-          onRetry={() => {
-            setError(null);
-            setAttempt((count) => count + 1);
-          }}
-        />
-      );
-  } else {
-    const rows: (readonly [string, ReactNode] | null)[] =
-      review.type === 'post'
-        ? [
-            [t('review.postTitle'), review.title],
-            [t('review.free'), text(review.freeBody)],
-            [t('review.locked'), text(review.lockedBody)],
-            review.linkUrl === null ? null : [t('review.link'), review.linkUrl],
-            review.pollOptions.length === 0
-              ? null
-              : [
-                  t('review.poll'),
-                  <ul key="poll">
-                    {review.pollOptions.map((option, index) => (
-                      <li key={index}>{option}</li>
-                    ))}
-                  </ul>,
-                ],
-          ]
-        : review.type === 'product'
-          ? [
-              [t('review.name'), review.name],
-              [t('review.description'), text(review.description)],
-            ]
-          : review.type === 'page'
-            ? [
-                [t('review.name'), review.name],
-                [t('review.tagline'), text(review.tagline)],
-                [t('review.about'), text(review.about)],
-              ]
-            : [
-                [t('review.author'), t('review.authorOf', { author: review.author })],
-                [t('review.written'), when(review.createdAt)],
-                [
-                  t('review.message'),
-                  review.body === null ? (
-                    <span className={own.quiet}>{t('review.senderDeleted')}</span>
-                  ) : (
-                    text(review.body)
-                  ),
-                ],
-              ];
-    body = (
-      <>
-        <Facts rows={rows} />
-        <h3 className={own.subhead}>{t('review.files')}</h3>
-        <Files files={review.files} target={target} drawnId={drawnId} />
-      </>
-    );
-  }
-
-  return (
-    <Card title={t('review.title')} sub={t('report.reviewNote')}>
-      {body}
-    </Card>
-  );
-}
-
-function Files({
-  files,
-  target,
-  drawnId,
-}: {
-  files: readonly ReviewFile[];
-  target: ContentRef;
-  drawnId: string | null;
-}) {
-  const t = useTranslations('admin.review');
-  if (files.length === 0) return <p className={own.quiet}>{t('noFiles')}</p>;
-  return (
-    <ul className={own.files}>
-      {files.map((file) => {
-        const variant = reviewVariant(file);
-        return (
-          <li key={file.id}>
-            <b>
-              {file.fileName}
-              {file.id === drawnId && <Badge tone="draft">{t('drawn')}</Badge>}
-            </b>
-            <small>{file.contentType ?? file.purpose}</small>
-            {variant !== null && (
-              <a
-                className={studio.link}
-                href={reviewMediaPath(target.creatorId, file.id, variant)}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={t('openLabel', { name: file.fileName })}
-              >
-                {t('open')}
-              </a>
-            )}
-          </li>
-        );
-      })}
-    </ul>
   );
 }

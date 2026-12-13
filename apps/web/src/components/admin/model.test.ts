@@ -7,13 +7,27 @@ import {
   auditFilterProblem,
   auditPath,
   contentPath,
+  documentNumberOf,
   fromLocalInput,
   isAdminError,
   isLocked,
   messageState,
+  metricsPath,
+  missingCurrencies,
   newestFirst,
   NO_AUDIT_FILTER,
+  notifiedOf,
+  OVERVIEW_PAGE_SIZE,
+  overviewPath,
+  PAYMENT_TABS,
   paymentBadgesOf,
+  paymentsPath,
+  paymentTabOfSlugs,
+  payoutControlPath,
+  payoutDecisionPath,
+  payoutDecisionsFor,
+  payoutReviewApiPath,
+  payoutReviewPath,
   queuePath,
   reportIdOf,
   reportPath,
@@ -24,6 +38,7 @@ import {
   refundPath,
   reviewMediaPath,
   reviewVariant,
+  withMoreOf,
   type DisputeView,
   type RefundView,
   type SystemMessageView,
@@ -48,11 +63,47 @@ describe('admin addresses', () => {
     expect(adminAreaOfSlugs(['geheim'])).toBeNull();
     expect(adminAreaOfSlugs([''])).toBeNull();
     expect(adminAreaOfSlugs(['support', 'mehr'])).toBeNull();
+    expect(adminAreaOfSlugs(['zahlungen', 'geheim'])).toBeNull();
+    expect(adminAreaOfSlugs(['zahlungen', 'angehalten', 'mehr'])).toBeNull();
+    expect(adminAreaOfSlugs(['kennzahlen', 'angehalten'])).toBeNull();
   });
 
   it('shows a moderator the queue only, and the admin everything', () => {
     expect(areasFor('moderator')).toEqual(['queue']);
     expect(areasFor('admin')).toEqual(ADMIN_AREAS);
+    expect(areasFor('admin')).toContain('metrics');
+  });
+
+  it('gives every view of «Zahlungen» its own path, «Zahlung finden» the area itself', () => {
+    expect(paymentsPath('find')).toBe('/admin/zahlungen');
+    expect(paymentsPath('disputes')).toBe('/admin/zahlungen/rueckbuchungen');
+    expect(paymentsPath('held')).toBe('/admin/zahlungen/angehalten');
+    expect(new Set(PAYMENT_TABS.map((tab) => paymentsPath(tab))).size).toBe(PAYMENT_TABS.length);
+    for (const tab of PAYMENT_TABS) {
+      const slugs = paymentsPath(tab).split('/').slice(2);
+      expect(adminAreaOfSlugs(slugs)).toBe('payments');
+      expect(paymentTabOfSlugs(slugs)).toBe(tab);
+    }
+    expect(paymentTabOfSlugs([])).toBeNull();
+    expect(paymentTabOfSlugs(['support'])).toBeNull();
+    expect(paymentTabOfSlugs(['zahlungen', ''])).toBeNull();
+  });
+
+  it('leads to a payment by its number, and reads the number back from the address', () => {
+    expect(paymentsPath('find', 'R-2026-000042')).toBe('/admin/zahlungen?nummer=R-2026-000042');
+    expect(paymentsPath('find', 'A B')).toBe('/admin/zahlungen?nummer=A+B');
+    // Only «Zahlung finden» takes a number.
+    expect(paymentsPath('refunds', 'R-2026-000042')).toBe('/admin/zahlungen/erstattungen');
+    expect(documentNumberOf(' R-2026-000042 ')).toBe('R-2026-000042');
+    expect(documentNumberOf(undefined)).toBe('');
+    expect(documentNumberOf(['R-1', 'R-2'])).toBe('');
+    expect(documentNumberOf('   ')).toBe('');
+    expect(documentNumberOf('R'.repeat(33))).toBe('');
+  });
+
+  it('opens the review of a page before its first payout in the queue', () => {
+    expect(payoutReviewPath(CREATOR)).toBe(`/admin?auszahlung=${CREATOR}`);
+    expect(payoutReviewApiPath(CREATOR)).toBe(`/v1/admin/payout-reviews/${CREATOR}`);
   });
 });
 
@@ -148,6 +199,12 @@ describe('a report in the queue', () => {
 });
 
 describe('API errors of the admin', () => {
+  it('explains the payout decisions in its own words', () => {
+    for (const code of ['already_reviewed', 'already_held', 'not_held']) {
+      expect(isAdminError(code)).toBe(true);
+    }
+  });
+
   it('knows its own codes and leaves the rest to the general text', () => {
     expect(isAdminError('already_locked')).toBe(true);
     expect(isAdminError('ends_in_past')).toBe(true);
@@ -339,5 +396,84 @@ describe('payments', () => {
     ]) {
       expect(isAdminError(code)).toBe(true);
     }
+  });
+});
+
+describe('payouts: review, holds, overview (F-75)', () => {
+  it('asks for a page of each list, the fraud disputes with their filter', () => {
+    expect(overviewPath('reviews', 0)).toBe(
+      `/v1/admin/payout-reviews?offset=0&limit=${OVERVIEW_PAGE_SIZE}`,
+    );
+    expect(overviewPath('disputes', 50)).toBe('/v1/admin/payments/disputes?offset=50&limit=50');
+    expect(overviewPath('fraudDisputes', 0)).toBe(
+      '/v1/admin/payments/disputes?offset=0&limit=50&fraudulent=true',
+    );
+    expect(overviewPath('refunds', 0)).toBe('/v1/admin/payments/refunds?offset=0&limit=50');
+    expect(overviewPath('fraudWarnings', 0)).toBe(
+      '/v1/admin/payments/fraud-warnings?offset=0&limit=50',
+    );
+    expect(overviewPath('held', 100)).toBe('/v1/admin/payments/held?offset=100&limit=50');
+  });
+
+  it('adds the next page, a row that moved while paging once', () => {
+    const rows = [{ creatorId: 'a' }, { creatorId: 'b' }];
+    const more = [{ creatorId: 'b' }, { creatorId: 'c' }];
+    expect(withMoreOf(rows, more, (row) => row.creatorId)).toEqual([
+      { creatorId: 'a' },
+      { creatorId: 'b' },
+      { creatorId: 'c' },
+    ]);
+  });
+
+  it('lets the moderation release a page after its review, and only the admin hold', () => {
+    const hold = {
+      id: 'h',
+      reason: 'Prüfung',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      heldBy: null,
+      releasedAt: null,
+      releaseReason: null,
+      releasedBy: null,
+    };
+    expect(payoutDecisionsFor('moderator', { reviewedAt: null, hold: null })).toEqual([
+      'release_review',
+    ]);
+    expect(payoutDecisionsFor('moderator', { reviewedAt: '2026-12-01', hold: null })).toEqual([]);
+    expect(payoutDecisionsFor('moderator', { reviewedAt: '2026-12-01', hold })).toEqual([]);
+    expect(payoutDecisionsFor('admin', { reviewedAt: null, hold: null })).toEqual([
+      'release_review',
+      'hold',
+    ]);
+    expect(payoutDecisionsFor('admin', { reviewedAt: '2026-12-01', hold: null })).toEqual(['hold']);
+    expect(payoutDecisionsFor('admin', { reviewedAt: '2026-12-01', hold })).toEqual([
+      'release_hold',
+    ]);
+  });
+
+  it('sends each decision to its route', () => {
+    expect(payoutDecisionPath('release_review', CREATOR)).toBe(
+      `/v1/admin/payout-reviews/${CREATOR}/release`,
+    );
+    expect(payoutDecisionPath('hold', CREATOR)).toBe(`/v1/admin/payouts/${CREATOR}/hold`);
+    expect(payoutControlPath(CREATOR)).toBe(`/v1/admin/payouts/${CREATOR}`);
+    expect(payoutDecisionPath('release_hold', CREATOR)).toBe(
+      `/v1/admin/payouts/${CREATOR}/release`,
+    );
+  });
+
+  it('says who got the e-mail', () => {
+    expect(notifiedOf({ owner: true, guardian: true })).toBe('both');
+    expect(notifiedOf({ owner: true, guardian: false })).toBe('owner');
+    expect(notifiedOf({ owner: false, guardian: true })).toBe('guardian');
+    expect(notifiedOf({ owner: false, guardian: false })).toBe('none');
+  });
+
+  it('asks for the figures of a period and lists the currencies a total left out once', () => {
+    expect(metricsPath('30d')).toBe('/v1/admin/metrics?period=30d');
+    expect(metricsPath('12m')).toBe('/v1/admin/metrics?period=12m');
+    expect(
+      missingCurrencies([{ missing: ['USD'] }, { missing: [] }, { missing: ['EUR', 'USD'] }]),
+    ).toEqual(['EUR', 'USD']);
+    expect(missingCurrencies([])).toEqual([]);
   });
 });
