@@ -62,7 +62,9 @@ function heading(page: Page, name: string): Locator {
  */
 async function linkInCard(card: Locator, name: string): Promise<Locator> {
   const link = card.getByRole('link', { name, exact: true });
-  await expect(card.getByRole('table').or(card.getByText(/^Keine/))).toBeVisible();
+  // The table, or the card's empty state («Keine Seite …»); a cell such as
+  // «Keine Überweisung fällig» is part of the table.
+  await expect(card.getByRole('table').or(card.getByText(/^Keine Seite /))).toBeVisible();
   for (let round = 0; round < 30 && !(await link.isVisible()); round += 1) {
     const more = card.getByRole('button', { name: 'Mehr laden' });
     if (!(await more.isVisible())) break;
