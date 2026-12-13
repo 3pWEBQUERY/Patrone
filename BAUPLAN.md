@@ -2309,19 +2309,24 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt für Postgres.
     - Stripe-Testmodus vorbereitet. Die Schlüssel trägt Alexander selbst ein (F-26); bis dahin bleibt Bezahlen in Staging gesperrt wie heute.
     - Die Umgebung heisst danach «staging», wenn Railway das Umbenennen zulässt, ohne die Adressen zu ändern; sonst bleibt der Name, und der Bericht hält fest, dass «vorschau» das Staging ist.
-    - **Stand Teil 3 (13.12.2026): in Arbeit.**
+    - **Stand Teil 3 (13.12.2026): eingerichtet; es fehlen nur die Stripe-Schlüssel und die Absenderangaben der Belege (F-26, F-57), die Alexander einträgt.**
       - Cron-Jobs auf Railway ergänzt. Abweichung vom Plan: Es gibt keinen eigenen Dienst `cron-alarme`. Ein neuer Dienst bräuchte eine Kopie aller Variablen, auch des S3-Schlüssels, den ich weder lesen noch setzen darf. Deshalb laufen jetzt zwei Jobs je bestehendem Dienst, jeder für sich gestartet; schlägt einer fehl, läuft der andere trotzdem, und der Lauf gilt als fehlgeschlagen.
         - `cron-5min` (alle 5 Minuten): zuerst `alerts`, dann `publish-scheduled`. So hält ein langsames Veröffentlichen den Alarm nicht auf.
         - `cron-stuendlich` (Minute 7): `data-exports` und `stream-alerts`.
         - `alerts` schreibt nur ins Log, solange `ALERT_EMAILS` leer ist.
       - Tägliche, wöchentliche und monatliche Sicherung des Postgres-Volumes sind auf Railway schon eingeschaltet (letzte tägliche Sicherung 13.12.2026, 04:13 UTC, 890 MB, 6 Tage aufbewahrt).
       - Datenbank-Benutzer: Die Passwörter für `aera_owner` und `aera_app` sind erzeugt und liegen in einer Datei, die nur Alexander und ich öffnen können. Alexander trägt sie als «Shared Variables» der Umgebung ein (`AERA_DB_OWNER_PASSWORD`, `AERA_DB_APP_PASSWORD`). Danach setze ich die Adressen nur aus Verweisen zusammen, etwa `postgresql://aera_app:${{shared.AERA_DB_APP_PASSWORD}}@${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}`, und stelle das `preDeploy` der api auf `deploy:database` um. Erst die api, danach worker und Cron-Dienste, damit nie ein Dienst mit einem Benutzer startet, den es noch nicht gibt. Vorher eine Sicherung von Hand.
+      - Umgestellt am 13.12.2026: Alexander hat die beiden Passwörter eingetragen, die api läuft mit `deploy:database` vor dem Start (Deployment `98d5e489`: Rollen angelegt, 228 Objekte an `aera_owner`, 32 Migrationen, nichts offen), worker und Cron-Dienste mit `aera_app`. Der Start der api entfernt die beiden mächtigeren Adressen (`env -u`). Drei Versuche davor schlugen im Schritt vor dem Start fehl, ohne dass die Vorschau ausfiel (Bericht).
+      - Wiederherstellung auf einen Zeitpunkt (PITR) für Postgres eingeschaltet: pgBackRest, erste Vollsicherung 37,8 MB, laufende WAL-Archivierung in den Bucket «Postgres-PITR».
+      - Stripe-Ereignisse: Die api hat keine öffentliche Adresse; das Web reicht `/webhooks/stripe` unverändert weiter (`3befea8`). Für die Auszahlungen der verbundenen Konten braucht Stripe ein zweites Ereignisziel mit eigenem Signaturschlüssel; die api nimmt ihn als `STRIPE_WEBHOOK_SECRET_CONNECTED` (`24485b6`). F-26 um die Ereignisse für Erstattungen und Rückbuchungen ergänzt, die dort fehlten.
+      - Die Umgebung heisst weiter «vorschau»: Keines meiner Werkzeuge benennt eine Umgebung um. «vorschau» ist das Staging.
+      - Tests und die Liste dessen, was Alexander für Stripe einträgt: `docs/berichte/29-bereitstellung.md`.
   - **Teil 4, Umgebungen je Pull Request:** über die eingebaute Funktion von Railway mit Staging als Vorlage, mit eigener, leerer Datenbank je Pull Request. Geht das nicht ohne Zugang, den nur Alexander anlegen kann, kommt es als Frage in `docs/OFFENE-FRAGEN.md`.
   - **Teil 5, Sicherung und Probe:** Probe-Wiederherstellung auf Railway auf einen Zeitpunkt, mit Abgleich der Kontobuch-Summen wie in Abschnitt 28. Sicherung ausserhalb von Railway nach F-78: Der Job wird gebaut und lokal gegen den S3-Speicher getestet; ausgeliefert wird er, sobald das Ziel feststeht.
   - **Teil 6, Produktion:** wartet auf F-79.
   - **Bericht** `docs/berichte/29-bereitstellung.md` mit allem, was auf Railway angelegt ist, und einem Ablauf, nach dem die Produktion entsteht.
   - **Neue Fragen:** F-78 (Sicherung ausserhalb von Railway), F-79 (Produktion vor Domain und Stripe-Freigabe), F-80 (Row Level Security, nach Teil 1).
-- **Stand:** in Arbeit (Teile 1 und 2 gebaut, 13.12.2026). Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
+- **Stand:** in Arbeit (Teile 1 und 2 gebaut, Teil 3 auf Railway eingerichtet bis auf die Stripe-Schlüssel, 13.12.2026). Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
 
 ---
 

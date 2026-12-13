@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 29: Bereitstellung auf Railway
 
 **Datum:** 13.12.2026
-**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und lokal geprüft. Auf Railway ist noch nichts davon ausgeliefert: Teil 1 folgt mit Teil 3, Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). CI: siehe unten.
+**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Es fehlen nur die Stripe-Schlüssel und die Absenderangaben der Belege, die Alexander einträgt (F-26, F-57). Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23).
 
 Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BAUPLAN unter Abschnitt 29. Neue Fragen: **F-78** (Sicherung ausserhalb von Railway), **F-79** (Produktion vor Domain, Rechtstexten und Stripe-Freigabe), **F-80** (Row Level Security).
 
@@ -9,7 +9,8 @@ Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BA
 | --- | --- | --- |
 | Plan | `c523c3a` | Plan im BAUPLAN, Freigabe, Fragen F-78 und F-79 |
 | 1 | `d0e8b3a` | Datenbank-Benutzer `aera_owner` und `aera_app`, Skript `deploy:database`, Tests mit der eingeschränkten Rolle, Frage F-80; längerer Marker in der Mandantenmatrix (siehe «Fehler») |
-| 2 | dieser Commit | Cache-Tags auf öffentlichen Bildern, Auftrag `purge` von der API an den Worker, Leeren über die Cloudflare-API, Fehlerantworten mit `no-store` |
+| 2 | `dd1eecd` | Cache-Tags auf öffentlichen Bildern, Auftrag `purge` von der API an den Worker, Leeren über die Cloudflare-API, Fehlerantworten mit `no-store` |
+| 3 | `3befea8`, `24485b6` und Railway | Stripe-Ereignisse über das Web an die api, zweiter Signaturschlüssel; auf Railway Datenbank-Benutzer, Cron-Jobs, PITR |
 
 ## Teil 1: Getrennte Datenbank-Benutzer
 
@@ -91,6 +92,7 @@ Weitere Prüfungen: `tsc` für config, db, api, worker und cron ohne Fehler; ESL
 
 - Auf Railway ausgeliefert wird Teil 1 mit Teil 3. Dafür bekommt der api-Dienst `DATABASE_ADMIN_URL` (Superuser) und `DATABASE_MIGRATION_URL` (`aera_owner`) nur für den Schritt vor dem Start. Alle Dienste verbinden sich mit `aera_app`.
 - Die beiden Passwörter dürfen nicht durch den Chat gehen. Wie sie in Railway kommen, klärt Teil 3. Lässt Railway sie nicht selbst erzeugen, trägt Alexander sie ein.
+- **Erledigt in Teil 3 (13.12.2026):** auf Railway ausgeliefert; die Passwörter hat Alexander als Shared Variables eingetragen.
 - Eine Wiederherstellung mit `pg_restore` in einen anderen Server braucht dort zuerst die beiden Rollen. Das kommt in die Probe-Wiederherstellung (Teil 5).
 
 ## Teil 2: Cloudflare-Cache leeren
@@ -164,3 +166,86 @@ Weitere Prüfungen: `tsc` für api, worker, config und media ohne Fehler; ESLint
 - «Lint, types, tests» in 8 Minuten. Domain 582 von 582 grün (mit der Zeitgrenze von 30 s), API 1007 von 1007 (44 Dateien, mit S3 und der Rolle `aera_test_app`), Worker 289 von 289, Datenbank 591 von 591, Cron 44 von 44, Web 387 von 387, Zahlungen 130 grün und 2 übersprungen (die Sandbox-Tests ohne Stripe-Schlüssel). Die Abdeckungsschwellen sind eingehalten.
 - Ende-zu-Ende: Chromium 220 grün; Firefox 210 grün, 10 übersprungen; WebKit 210 grün, 10 übersprungen. Kein Test wackelig.
 - Damit ist Teil 2 in der CI geprüft.
+
+## Teil 3: Staging auf Railway
+
+Die Umgebung «vorschau» ist das Staging. Eine zweite Umgebung daneben gibt es nicht, so bleiben das Konto und die Daten erhalten. Umbenennen in «staging» kann ich nicht: Keines meiner Werkzeuge für Railway benennt eine Umgebung um. Der Name bleibt also, und dieser Bericht hält fest, dass «vorschau» das Staging ist. Ob ein Umbenennen im Dashboard die Adressen ändern würde, ist nicht geprüft.
+
+### Was auf Railway geändert ist (13.12.2026)
+
+**Datenbank-Benutzer aus Teil 1:**
+
+- Alexander hat die Passwörter als Shared Variables `AERA_DB_OWNER_PASSWORD` und `AERA_DB_APP_PASSWORD` eingetragen. Sie gingen nicht durch den Chat. Die Adressen der Dienste setzen sich nur aus Verweisen zusammen, etwa `postgresql://aera_app:${{shared.AERA_DB_APP_PASSWORD}}@${{Postgres.PGHOST}}:${{Postgres.PGPORT}}/${{Postgres.PGDATABASE}}`.
+- api:
+  - `DATABASE_ADMIN_URL` (Verweis auf den Superuser von Postgres), `DATABASE_MIGRATION_URL` (`aera_owner`) und `DATABASE_URL` (`aera_app`).
+  - Vor dem Start: `pnpm --filter @aera/db deploy:database && pnpm --filter @aera/storage bucket:setup`.
+  - Start: `env -u DATABASE_ADMIN_URL -u DATABASE_MIGRATION_URL node apps/api/dist/server.js`. Der laufende Server kennt die beiden mächtigeren Adressen also nicht.
+- worker und die drei Cron-Dienste: nur `DATABASE_URL` mit `aera_app`. Umgestellt erst, als die api mit den neuen Rollen lief, damit kein Dienst mit einem Benutzer startet, den es noch nicht gibt.
+- Vorher eine Sicherung des Postgres-Volumes von Hand (`6924026e-…`, 932 MB).
+- Log des Schritts vor dem Start (Deployment `98d5e489`): «created aera_owner, aera_app, password set for aera_owner, aera_app, 0 memberships revoked, 228 objects handed to the owner», dann «32 migrations found», «No pending migrations to apply», danach beim zweiten Durchgang der Rechte nichts mehr zu tun. Der Healthcheck der api fragt Postgres und Redis ab und war grün.
+- Danach: worker «worker started» ohne Fehler; `cron-5min` mit `aera_app` um 22:50 grün (`alerts`: nichts offen, `publish-scheduled`: 0 veröffentlicht).
+
+**Cron-Jobs:** Abweichend vom Plan gibt es keinen eigenen Dienst `cron-alarme` (Begründung im BAUPLAN). Jeder Dienst startet seine Jobs einzeln; schlägt einer fehl, laufen die übrigen trotzdem, und der Lauf gilt als fehlgeschlagen.
+
+| Dienst | Zeitplan (UTC) | Jobs |
+| --- | --- | --- |
+| `cron-5min` | alle 5 Minuten | `alerts`, `publish-scheduled` |
+| `cron-stuendlich` | Minute 7 | `data-exports`, `stream-alerts` |
+| `cron-taeglich` | 15:13 | `trash`, `uploads`, `sign-in-records`, `exchange-rates`, `onboarding-report` |
+
+Geprüft am Log: `cron-stuendlich` lief um 23:08:30 (Railway startet etwas verzögert), `data-exports` in 304 ms (nichts abgelaufen), `stream-alerts` in 119 ms (0 gelöscht). `alerts` schreibt nur ins Log, solange `ALERT_EMAILS` leer ist.
+
+**Sicherung und Wiederherstellung auf einen Zeitpunkt (PITR):**
+
+- Die tägliche, wöchentliche und monatliche Sicherung des Volumes war schon eingeschaltet.
+- Neu: PITR für Postgres. Railway legt dafür einen Bucket «Postgres-PITR» (Amsterdam) und die Variablen `WAL_ARCHIVE_*` an. Das Image bleibt `postgres-ssl:18`. Laut Railway gibt es keine eigene Gebühr; abgerechnet wird über zwei bestehende Zähler.
+- Übernommen mit Postgres-Deployment `9bfab528`. Log: pgBackRest 2.60.1, Vollsicherung `20261213-225408F` mit 37,8 MB in 78 s, danach laufende Archivierung der WAL-Segmente. Aufbewahrung: 4 Vollsicherungen, 14 differentielle; wöchentlich eine Vollsicherung, täglich eine differentielle.
+- Postgres war für einige Sekunden weg (wieder bereit um 22:54:02). `cron-5min` lief um 22:55 ohne Fehler; api und worker haben keinen Fehler geloggt. Der Datenbank-Adapter verwirft beim nächsten Zugriff Verbindungen, die der Neustart getrennt hat.
+- Eine Probe-Wiederherstellung folgt in Teil 5.
+
+**Stripe-Ereignisse über das Web (`3befea8`):** Die api hat keine öffentliche Adresse. Das Web reicht `/webhooks/stripe` jetzt wie `/v1` unverändert an die api weiter (`next.config.ts`), der Proxy des Webs lässt den Pfad unberührt. Stripe schickt seine Ereignisse also an `https://<Web-Domain>/webhooks/stripe`.
+
+- Probe mit einem Echo-Server statt der api, mit `next dev` und mit `next build` und `next start`: Ein Body mit Umlauten, CRLF und Tabs (111 Byte), einer mit 700 KB und `{}` kamen bytegleich an, mit derselben Kopfzeile `Stripe-Signature` und demselben Content-Type. Eine 400 der api kam beim Absender an. `/webhooks/other` gibt 404. Auf dem Host einer Creator-Seite wird gleich weitergeleitet.
+- Die Browser-Tests schicken jedes Stripe-Ereignis jetzt über den Web-Server (`E2E_STRIPE_WEBHOOK_URL`). Jeder bezahlte Ende-zu-Ende-Test belegt damit auch, dass die Signatur nach der Weiterleitung noch stimmt.
+
+**Zweiter Signaturschlüssel (`24485b6`):** Laut Stripe-Doku wählt jedes Ereignisziel einen Bereich: «Your account» oder «Connected accounts». Die Auszahlungen der verbundenen Konten (`v1.payout.*`) kommen nur über ein Ziel mit «Connected accounts», und jedes Ziel hat einen eigenen Signaturschlüssel. Die api nimmt jetzt neben `STRIPE_WEBHOOK_SECRET` einen zweiten, `STRIPE_WEBHOOK_SECRET_CONNECTED`, und prüft ein Ereignis gegen beide. Die Konfiguration will ihn nur neben dem ersten, verschieden davon und im Format `whsec_`; der worker liest ihn nicht.
+
+### Fehlschläge beim Ausliefern der api
+
+Dreimal schlug der Schritt vor dem Start fehl. Weil der Start dann gar nicht beginnt, lief das alte Deployment weiter; die Vorschau war nie weg.
+
+1. **`808a02a6`:** Railway hat mit `redeploy` die alten Einstellungen genommen, also den alten Schritt `migrate:deploy`, aber schon die neue `DATABASE_MIGRATION_URL`. Den Benutzer `aera_owner` gab es noch nicht: «P1000: Authentication failed». Gelernt: Neue Befehle wirken erst mit dem neuesten Commit (`latestCommit`) oder einem Push.
+2. **`5692e67c`:** Mit dem neuesten Commit lief `deploy:database`, aber die Shared Variables waren im Dashboard nur vorgemerkt und noch nicht übernommen. Die Verweise ergaben leere Passwörter. Die Prüfung der Konfiguration hielt an, bevor etwas an der Datenbank geschah: «DATABASE_MIGRATION_URL: the password must be 16 to 128 printable ASCII characters» (Exit 78). Gelernt: Vorgemerkte Variablen wirken erst nach dem Übernehmen.
+3. **`fad71ba5`:** Das Übernehmen der Variablen löste selbst ein neues Deployment aus, wieder mit den alten Einstellungen, wieder «P1000».
+4. **`98d5e489`:** neuester Commit mit übernommenen Variablen, grün.
+
+### Stripe im Staging: was Alexander einträgt
+
+Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schlüssel gehen nicht durch den Chat. Vorschlag: als Shared Variables der Umgebung «vorschau», danach setze ich in den Diensten nur Verweise darauf.
+
+| Variable | Dienst | Inhalt |
+| --- | --- | --- |
+| `STRIPE_SECRET_KEY` | api, worker | Schlüssel der Sandbox, `sk_test_…` oder besser eingeschränkt `rk_test_…` |
+| `STRIPE_PUBLISHABLE_KEY` | api | `pk_test_…` derselben Sandbox (nicht geheim) |
+| `STRIPE_WEBHOOK_SECRET` | api | Signaturschlüssel des Ziels «Your account» |
+| `STRIPE_WEBHOOK_SECRET_CONNECTED` | api | Signaturschlüssel des Ziels «Connected accounts» |
+| `RECEIPT_ISSUER_NAME`, `RECEIPT_ISSUER_ADDRESS` | api | Absender der Belege (F-57); `RECEIPT_VAT_ID` wahlweise |
+
+- `STRIPE_ALLOW_LIVE` ist ohne Angabe `false`, `STRIPE_TAX` ohne Angabe `off` (F-56). Beides bleibt so.
+- **Wichtig:** Alle Dienste laufen mit `NODE_ENV=production`. Mit einem Stripe-Schlüssel, aber ohne `RECEIPT_ISSUER_NAME` und `RECEIPT_ISSUER_ADDRESS` bricht die api beim Start an der Prüfung der Konfiguration ab. Weil ihr Healthcheck dann nie grün wird, bliebe das alte Deployment aktiv. Die Angaben gehören Alexander (F-57) und werden nicht erfunden.
+- **Zwei Ereignisziele** in der Sandbox, beide mit «Thin»-Ereignissen und derselben Adresse `https://web-vorschau-b32233bf.up.railway.app/webhooks/stripe`:
+  - «Your account»: die Ereignisse aus F-26 ausser `v1.payout.*`: Konten (`v2.core.account[…]`), `v1.transfer.*`, Checkout, Rechnungen, Abos, Ermächtigungen, Erstattungen, Rückbuchungen und Radar. Beim Abgleich mit dem Worker fehlten in F-26 die Ereignisse für Erstattungen und Rückbuchungen aus Abschnitt 22; sie sind nachgetragen.
+  - «Connected accounts»: `v1.payout.*`.
+
+### Tests
+
+- Konfiguration 73 von 73 grün (neu: der zweite Schlüssel wird gelesen, ein leerer gilt als nicht gesetzt, der worker bekommt keinen; er gilt nur neben dem ersten, verschieden davon und im Format `whsec_`).
+- Zahlungen 131 grün, 2 übersprungen wie bisher. Neu: Ein Auszahlungsereignis eines verbundenen Kontos mit dem zweiten Schlüssel wird angenommen, eines der Plattform weiterhin mit dem ersten. Abgelehnt werden ein dritter Schlüssel, ein veränderter Body und ein Body ohne JSON; ohne zweiten Schlüssel wird das Ereignis abgelehnt. Abdeckung: Anweisungen 98,9 %, Zweige 96,4 %, Funktionen 100 %, Zeilen 99,5 %.
+- Web 387 von 387 grün; `tsc` ohne Fehler in config, payments, api, worker, cron und web; ESLint und Prettier sauber; Architekturtest der api 8 von 8.
+- API lokal (`payouts`, Mandantenmatrix, Architektur): 350 grün, **2 rot**. Beide sind Bildrouten der Mandantenmatrix (GET und HEAD `…/media/:mediaId/files/:variant` für nicht Angemeldete), die mit 500 antworten, weil lokal kein S3 läuft. Ohne meine Änderungen schlagen dieselben zwei genauso fehl; in der CI mit S3 waren sie grün.
+
+### Offen
+
+- Für einen eingeschränkten Schlüssel (`rk_test_…`) fehlt noch die Liste der Rechte, die der Adapter braucht. Bis sie steht, geht auch ein geheimer Schlüssel der Sandbox (`sk_test_…`).
+- Die Prüfung im Stripe-Testmodus läuft, sobald die Schlüssel eingetragen sind (F-26).
+- Teil 4 (Umgebungen je Pull Request), Teil 5 (Probe-Wiederherstellung, F-78), Teil 6 (Produktion, F-79).
