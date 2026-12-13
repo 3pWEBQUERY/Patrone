@@ -281,6 +281,8 @@ model Creator {
   messageAttachments   MessageAttachment[]
   replyTemplates       ReplyTemplate[]
   inboxBlocks          InboxBlock[]
+  streamAlertSettings  StreamAlertSettings?
+  streamAlerts         StreamAlert[]
 
   @@map("creators")
 }
@@ -414,6 +416,8 @@ model LedgerTransaction {
   refunds             Refund[]             @relation("RefundPayment")
   disputes            Dispute[]            @relation("DisputePayment")
   shareRecoveries     ShareRecovery[]      @relation("RecoveryPayment")
+  /// The alert a payment raised on stream (section 25).
+  streamAlert         StreamAlert?
   /// For a refund booking: the refund it books.
   refundOf            Refund?              @relation("RefundBooking")
   /// For a dispute booking: the dispute whose money or fee it books.
@@ -566,15 +570,18 @@ model Media {
   /// are removed for good after TRASH_RETENTION_DAYS.
   deletedAt       DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
-  creator    Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  uploader   User               @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  avatarOf   Page[]             @relation("PageAvatar")
-  coverOf    Page[]             @relation("PageCover")
-  products   ProductFile[]
-  posts      PostMedia[]
-  reports    Report[]
+  creator      Creator               @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  uploader     User                  @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  avatarOf     Page[]                @relation("PageAvatar")
+  coverOf      Page[]                @relation("PageCover")
+  products     ProductFile[]
+  posts        PostMedia[]
+  reports      Report[]
   /// Sent with a message (section 24).
-  attachment MessageAttachment?
+  attachment   MessageAttachment?
+  /// The picture and the sound of a page's stream alerts (section 25).
+  alertImageOf StreamAlertSettings[] @relation("StreamAlertImage")
+  alertSoundOf StreamAlertSettings[] @relation("StreamAlertSound")
 
   /// Target of composite foreign keys from posts and products.
   @@unique([creatorId, id])
@@ -3070,4 +3077,90 @@ model InboxBlock {
   @@index([userId])
   @@index([blockedBy])
   @@map("inbox_blocks")
+}
+
+// ── Stream alerts (section 25; PRD SW-1; F-74) ─────────────────────────
+
+/// See STREAM_ALERT_KINDS in @aera/domain.
+enum StreamAlertKind {
+  member
+  tip
+  purchase
+
+  @@map("stream_alert_kind")
+}
+
+enum StreamAlertPosition {
+  top
+  middle
+  bottom
+
+  @@map("stream_alert_position")
+}
+
+/// A page's stream alerts (SW-1, F-74). Without a row the template's start
+/// applies and there is no browser source. The link holds a token; only its
+/// SHA-256 is kept, and a new link replaces it at once.
+model StreamAlertSettings {
+  creatorId      String              @id @map("creator_id") @db.Uuid
+  member         Boolean             @default(true)
+  tip            Boolean             @default(true)
+  purchase       Boolean             @default(false)
+  /// The smallest tip that raises an alert, in minor units of its currency
+  /// (the page's main currency when it was set).
+  minTip         Int                 @map("min_tip")
+  minTipCurrency String              @map("min_tip_currency") @db.Char(3)
+  /// 4, 6, 8 or 10 (check constraint).
+  seconds        Int                 @default(6)
+  showMessage    Boolean             @default(true) @map("show_message")
+  /// #rrggbb (check constraint); null accent: the page's colour.
+  paper          String              @db.Char(7)
+  ink            String              @db.Char(7)
+  accent         String?             @db.Char(7)
+  position       StreamAlertPosition @default(middle)
+  /// A picture in place of the four bars (purpose image; trigger).
+  imageMediaId   String?             @map("image_media_id") @db.Uuid
+  /// A sound for every alert (purpose audio; trigger).
+  soundMediaId   String?             @map("sound_media_id") @db.Uuid
+  /// 0 to 100 percent (check constraint).
+  volume         Int                 @default(100)
+  /// SHA-256 of the browser source's token; null until a link is made.
+  tokenHash      Bytes?              @unique @map("token_hash")
+  /// When the link in use was made; a source opened before it closes.
+  tokenIssuedAt  DateTime?           @map("token_issued_at") @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  image   Media?  @relation("StreamAlertImage", fields: [creatorId, imageMediaId], references: [creatorId, id], onDelete: SetNull, onUpdate: Restrict)
+  sound   Media?  @relation("StreamAlertSound", fields: [creatorId, soundMediaId], references: [creatorId, id], onDelete: SetNull, onUpdate: Restrict)
+
+  @@index([creatorId, imageMediaId])
+  @@index([creatorId, soundMediaId])
+  @@map("stream_alert_settings")
+}
+
+/// One alert for a page's browser sources (F-74): raised by the worker once
+/// per booked payment, or by a test of the studio. Never changed; deleted
+/// after STREAM_ALERT_KEEP_HOURS. A real alert reads what it shows from its
+/// payment, so no copy of a fan's words is kept here.
+model StreamAlert {
+  id        String          @id @default(uuid(7)) @db.Uuid
+  creatorId String          @map("creator_id") @db.Uuid
+  kind      StreamAlertKind
+  /// A test of the studio; it has no payment (check constraint).
+  test      Boolean         @default(false)
+  /// The booked payment: a tip, a post or product, or a membership's first
+  /// payment (trigger); one alert per payment.
+  paymentId String?         @map("payment_id") @db.Uuid
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator            @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payment LedgerTransaction? @relation(fields: [paymentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  /// One alert per payment; the payment belongs to the page.
+  @@unique([paymentId, creatorId])
+  @@index([creatorId, createdAt])
+  @@index([createdAt])
+  @@map("stream_alerts")
 }

@@ -1742,7 +1742,28 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Ungültiges und erneuertes Token liefert nichts.
       - Testalert in Vorschau und Quelle.
     - Fotos 390 und 1440 px, axe, Bericht.
-- **Stand:** offen
+- **Stand:** in Arbeit. Teil 1 gebaut und lokal geprüft (domain 543, config 48, db 543 Tests bestanden; Typen und Lint aller Pakete grün).
+  - **Teil 1 gebaut (13.12.2026):**
+    - `domain` (`stream/alerts.ts`):
+      - Einstellungen mit Startwerten der Vorlage: Mitgliedschaft und Trinkgeld an, Einzelkauf aus, Mindestbetrag 3, Dauer 6 s, Nachricht zeigen, Papier `#fbf7ef`, Tinte `#242333`, Akzent der Seite, Mitte, kein Bild, kein Ton, Lautstärke 100 %.
+      - Prüfung in fester Reihenfolge: Mindestbetrag 1 bis 500 Einheiten der Hauptwährung, Dauer 4/6/8/10 s, Farben `#rrggbb`, Kontrast Tinte zu Papier mindestens 4.5 (WCAG, `contrastRatio` neu in `creator/look.ts`), Position, Lautstärke 0 bis 100.
+      - Der Mindestbetrag merkt sich seine Währung. Ein Trinkgeld in anderer Währung wird über den EZB-Kurs exakt mit Ganzzahlen verglichen; ohne Kurs zählt es.
+      - Ob eine Zahlung einen Alert auslöst; erste Zahlung einer Mitgliedschaft (`startedAt` gleich `paidAt`).
+      - Inhalt eines Alerts ohne Namen; Nachricht nur als Text und nur, wenn sie gezeigt wird. Testalert wie in der Vorlage (erste Stufe, mindestens 5 Einheiten, Einzelkauf), keiner für einen ausgeschalteten Auslöser. Nachholzeit.
+    - Konfiguration: `STREAM_ALERT_REPLAY_SECONDS` (120), `STREAM_ALERT_KEEP_HOURS` (24, länger als die Nachholzeit), `STREAM_ALERT_IMAGE_MAX_BYTES` (2 MB), `STREAM_ALERT_SOUND_MAX_BYTES` (1 MB), `STREAM_ALERT_SOUND_MAX_SECONDS` (10).
+    - Migration `20261213120000_stream_alerts`:
+      - `stream_alert_settings`, je Seite eine Zeile, mit Token-Hash (eindeutig, 32 Byte, nur zusammen mit dem Zeitpunkt).
+      - `stream_alerts`, eindeutig je Zahlung; ein Test hat keine Zahlung.
+      - Fehlercode `AE028`: Bild ist ein fertiges Bild der Seite, Ton fertiges Audio; ein Alert ändert sich nie und nennt eine gebuchte Zahlung seiner Art (Mitgliedschaftszahlung, Trinkgeld, Beitrag oder Produkt; keine Nachrichten und Anhänge).
+      - Ein endgültig gelöschtes Bild oder ein Ton fällt aus den Einstellungen (`SET NULL`).
+    - db-Modul `stream`, jede Abfrage mit `creator_id`:
+      - Einstellungen lesen (Startwerte, bis gespeichert) und speichern. Ein neu gewähltes Bild oder ein Ton wird in derselben Transaktion gegen Zweck, Stand und Grenzen geprüft; ein Bild im Papierkorb gilt beim Lesen als keins.
+      - Link erneuern: Der alte endet sofort; die ersten Einstellungen werden dabei mit Startwerten angelegt.
+      - Alert je Zahlung anlegen, idempotent; Testalert; Alerts seit einem Zeitpunkt oder nach einem Cursor, älteste zuerst.
+      - Was die Quelle zeigt, gelesen aus der Zahlung: Stufe, Trinkgeld mit Nachricht, Einzelkauf. Ein Alert speichert keine Kopie; eine Nachricht, die mit dem Konto ging, erscheint nicht mehr.
+      - Über alle Seiten: die Seite zum Token (`db.streamAlerts.sourceByToken`) und das Aufräumen mit einem Audit-Eintrag je Lauf (`stream_alerts.purge`).
+    - Tests: domain 25 neue (mit Eigenschaftstest für die Umrechnung), config 1 neuer, db 25 neue (`test/stream.test.ts`: Grenzen, Bild und Ton, Link, Idempotenz, falsche Art, fremde Seite, Unveränderlichkeit, Nachholung, Anzeige, Aufräumen).
+    - Abweichung vom Plan: Token erzeugen, hashen und prüfen kommt nicht in `domain`, sondern nutzt in Teil 2 die bestehenden Helfer der API (`auth/tokens.ts`). Gesucht wird über den eindeutigen Hash, ein Vergleich im Klartext entfällt.
 
 ### 26. Patreon-Import und «Creator wirbt Creator»
 - **PRD:** W-1, W-2.

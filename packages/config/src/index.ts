@@ -97,6 +97,14 @@ export const platformSchema = z.object({
   // F-73: at most one e-mail per conversation in this many minutes about free
   // messages to the creator, and about answers to the fan.
   INBOX_EMAIL_INTERVAL_MINUTES: positiveInt.default(60),
+  // F-74: a browser source that connects anew still gets the alerts of this
+  // many seconds; alerts are kept this many hours, then deleted.
+  STREAM_ALERT_REPLAY_SECONDS: z.coerce.number().int().min(0).max(3600).default(120),
+  STREAM_ALERT_KEEP_HOURS: positiveInt.max(720).default(24),
+  // F-74: the creator's own picture and sound of the alerts.
+  STREAM_ALERT_IMAGE_MAX_BYTES: positiveInt.default(2_097_152),
+  STREAM_ALERT_SOUND_MAX_BYTES: positiveInt.default(1_048_576),
+  STREAM_ALERT_SOUND_MAX_SECONDS: positiveInt.max(60).default(10),
   // PRD section 12: signed links are valid for at most 5 minutes.
   SIGNED_URL_TTL_SECONDS: positiveInt.max(300),
   TRASH_RETENTION_DAYS: positiveInt,
@@ -320,6 +328,16 @@ export interface PlatformConfig {
   };
   /** At most one inbox e-mail per conversation in this many minutes (F-73). */
   inboxEmailIntervalMinutes: number;
+  /** Stream alerts (F-74). */
+  streamAlerts: {
+    /** A source that connects anew still gets the alerts of this many seconds. */
+    replaySeconds: number;
+    /** Alerts are deleted after this many hours. */
+    keepHours: number;
+    imageMaxBytes: number;
+    soundMaxBytes: number;
+    soundMaxSeconds: number;
+  };
   signedUrlTtlSeconds: number;
   trashRetentionDays: number;
   /** Days a data export can be downloaded before it is deleted (F-50). */
@@ -535,6 +553,9 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
   }
   const deadlines = paidMessageProblems(env);
   if (deadlines.length > 0) throw new ConfigError(deadlines);
+  if (env.STREAM_ALERT_KEEP_HOURS * 3600 <= env.STREAM_ALERT_REPLAY_SECONDS) {
+    throw new ConfigError(['STREAM_ALERT_KEEP_HOURS: must be longer than the replay']);
+  }
   const comparison = [
     env.FEE_COMPARISON_NAME,
     env.FEE_COMPARISON_SOURCE_URL,
@@ -585,6 +606,13 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
       reminderHours: env.PAID_MESSAGE_REMINDER_HOURS,
     },
     inboxEmailIntervalMinutes: env.INBOX_EMAIL_INTERVAL_MINUTES,
+    streamAlerts: {
+      replaySeconds: env.STREAM_ALERT_REPLAY_SECONDS,
+      keepHours: env.STREAM_ALERT_KEEP_HOURS,
+      imageMaxBytes: env.STREAM_ALERT_IMAGE_MAX_BYTES,
+      soundMaxBytes: env.STREAM_ALERT_SOUND_MAX_BYTES,
+      soundMaxSeconds: env.STREAM_ALERT_SOUND_MAX_SECONDS,
+    },
     signedUrlTtlSeconds: env.SIGNED_URL_TTL_SECONDS,
     trashRetentionDays: env.TRASH_RETENTION_DAYS,
     dataExportKeepDays: env.DATA_EXPORT_KEEP_DAYS,

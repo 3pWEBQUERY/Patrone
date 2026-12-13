@@ -24,6 +24,7 @@ import { createIncome, type Income } from './income.js';
 import { createDiscovery, type Discovery } from './discovery.js';
 import { createClosures, type Closures } from './closures.js';
 import { createInbox, type Inbox } from './inbox.js';
+import { createStreamAlerts, type StreamAlerts } from './stream.js';
 
 /**
  * Why platform code needs to read or write across creators. Every use is
@@ -104,6 +105,8 @@ export interface Database {
   readonly closures: Closures;
   /** A fan's own conversations and the deadlines and reminders due across creators (section 24). */
   readonly inbox: Inbox;
+  /** The page behind the link of a browser source for stream alerts (section 25, F-74). */
+  readonly streamAlerts: StreamAlerts;
   /**
    * Writes one entry to the audit log, such as an export of members by the
    * creator's team (ST-6); before the work, so that failed attempts count.
@@ -157,6 +160,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     discovery: createDiscovery(client),
     closures: createClosures(client),
     inbox: createInbox(client),
+    streamAlerts: createStreamAlerts(client),
     audit: (entry) => writeAudit(client, entry),
 
     async withPlatformAccess(access, work) {

@@ -90,6 +90,37 @@ describe('loadPlatformConfig', () => {
       reminderHours: 12,
     });
     expect(config.inboxEmailIntervalMinutes).toBe(60);
+    expect(config.streamAlerts).toEqual({
+      replaySeconds: 120,
+      keepHours: 24,
+      imageMaxBytes: 2_097_152,
+      soundMaxBytes: 1_048_576,
+      soundMaxSeconds: 10,
+    });
+  });
+
+  it('keeps stream alerts longer than a source replays them (F-74)', () => {
+    const config = loadPlatformConfig({
+      ...platformEnv,
+      STREAM_ALERT_REPLAY_SECONDS: '0',
+      STREAM_ALERT_KEEP_HOURS: '1',
+      STREAM_ALERT_SOUND_MAX_SECONDS: '5',
+    });
+    expect(config.streamAlerts).toMatchObject({
+      replaySeconds: 0,
+      keepHours: 1,
+      soundMaxSeconds: 5,
+    });
+    expect(() =>
+      loadPlatformConfig({
+        ...platformEnv,
+        STREAM_ALERT_REPLAY_SECONDS: '3600',
+        STREAM_ALERT_KEEP_HOURS: '1',
+      }),
+    ).toThrow(/STREAM_ALERT_KEEP_HOURS/);
+    expect(() =>
+      loadPlatformConfig({ ...platformEnv, STREAM_ALERT_REPLAY_SECONDS: '3601' }),
+    ).toThrow(/STREAM_ALERT_REPLAY_SECONDS/);
   });
 
   it('keeps the deadlines of paid messages to whole days around the default (F-73)', () => {

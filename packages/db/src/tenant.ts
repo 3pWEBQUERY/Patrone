@@ -75,6 +75,8 @@ const SCOPE_FIELD = {
   MessageAttachment: 'creatorId',
   ReplyTemplate: 'creatorId',
   InboxBlock: 'creatorId',
+  StreamAlertSettings: 'creatorId',
+  StreamAlert: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -142,6 +144,8 @@ export const TENANT_DELEGATES = [
   'messageAttachment',
   'replyTemplate',
   'inboxBlock',
+  'streamAlertSettings',
+  'streamAlert',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -206,6 +210,8 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   MessageAttachment: 'creator',
   ReplyTemplate: 'creator',
   InboxBlock: 'creator',
+  StreamAlertSettings: 'creator',
+  StreamAlert: 'creator',
 };
 
 /**
@@ -456,6 +462,8 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     messageAttachment: restrict(client.messageAttachment),
     replyTemplate: restrict(client.replyTemplate),
     inboxBlock: restrict(client.inboxBlock),
+    streamAlertSettings: restrict(client.streamAlertSettings),
+    streamAlert: restrict(client.streamAlert),
   };
 }
 

@@ -487,6 +487,26 @@ export {
   type TemplateInput,
   type TransferTiming,
 } from './inbox.js';
+export {
+  createStreamAlerts,
+  purgeStreamAlerts,
+  raiseStreamAlert,
+  raiseTestStreamAlert,
+  renewStreamAlertLink,
+  saveStreamAlertSettings,
+  shownStreamAlerts,
+  STREAM_ALERTS_PAGE,
+  StreamAlertError,
+  streamAlertSettingsOf,
+  streamAlertsAfter,
+  type StreamAlertCursor,
+  type StreamAlertMediaLimits,
+  type StreamAlertPurgeOptions,
+  type StreamAlertRow,
+  type StreamAlerts,
+  type StreamAlertSettingsView,
+  type StreamAlertSource,
+} from './stream.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
 export { purgeTrash, SOFT_DELETE_TABLES, type PurgeOptions, type PurgeResult } from './trash.js';
 export {
