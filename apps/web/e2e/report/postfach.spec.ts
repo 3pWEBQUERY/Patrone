@@ -6,13 +6,17 @@ import {
   answer,
   conversationIdOf,
   inboxScene,
+  orderOfMessage,
+  passDeadline,
   payForMessage,
   personOn,
   setWriters,
+  sweepInbox,
   writeFree,
 } from '../support/inbox';
 import { joinOnPage } from '../support/memberships';
-import { newPerson } from '../support/staff';
+import { paidOrder, untilRefunds } from '../support/reversals';
+import { makeStaff, newPerson } from '../support/staff';
 // Not a React hook: the alias keeps the hooks rule off this file.
 import { PAY_WITH, useStripeStandIn as serveStripeJs } from '../support/stripe-js';
 import { photoFolder, prototype, serveFontsLocally } from './prototypes';
@@ -58,13 +62,14 @@ async function pair(page: Page, name: string, width: number, template: Buffer, a
   await sheet.close();
 }
 
-async function alone(page: Page, name: string, width: number) {
+/** A dialog's backdrop only covers the window, so dialogs are taken without `fullPage`. */
+async function alone(page: Page, name: string, width: number, fullPage = true) {
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({
     path: `${out}${name}-${width}-aera.jpg`,
     type: 'jpeg',
     quality: 82,
-    fullPage: true,
+    fullPage,
     caret: 'initial',
   });
 }
@@ -191,7 +196,7 @@ test('the fan writes from the page', async ({ page, browser }, info) => {
   ).toBeVisible();
   await expect(signIn.getByRole('link', { name: 'Anmelden' })).toBeVisible();
   await expectNoBlockingFindings(guest);
-  await alone(guest, 'gast', width);
+  await alone(guest, 'gast', width, false);
   await guestContext.close();
 
   // A signed-in fan pays for the message; it reaches the page once paid.
@@ -219,7 +224,7 @@ test('the fan writes from the page', async ({ page, browser }, info) => {
   const text = dialog.getByRole('textbox', { name: 'Deine Nachricht' });
   await expect(text).toBeFocused();
   await expectNoBlockingFindings(fan);
-  await alone(fan, 'schreiben', width);
+  await alone(fan, 'schreiben', width, false);
   const toPayment = dialog.getByRole('button', { name: 'Weiter zur Zahlung' });
   await toPayment.click();
   await expect(dialog.getByText('Schreib zuerst eine Nachricht.')).toBeVisible();
@@ -241,7 +246,7 @@ test('the fan writes from the page', async ({ page, browser }, info) => {
     new RegExp(`/konto/postfach\\?seite=${creator.creatorId}$`),
   );
   await expectNoBlockingFindings(fan);
-  await alone(fan, 'gesendet', width);
+  await alone(fan, 'gesendet', width, false);
   // The paid message is in the fan's conversation with the page.
   await expect
     .poll(async () => {
@@ -272,7 +277,7 @@ test('the fan writes from the page', async ({ page, browser }, info) => {
   await expect(free.getByText('Du bezahlst')).toHaveCount(0);
   await free.getByRole('textbox', { name: 'Deine Nachricht' }).fill('Danke für das neue Lied!');
   await expectNoBlockingFindings(member);
-  await alone(member, 'kostenlos', width);
+  await alone(member, 'kostenlos', width, false);
   await free.getByRole('button', { name: 'Nachricht senden' }).click();
   const freeSent = member.getByRole('dialog', { name: 'Nachricht gesendet' });
   await expect(
@@ -406,4 +411,95 @@ test('the fan’s inbox in the account', async ({ page, browser }, info) => {
   await expect(form).toHaveValue('');
   await expectNoBlockingFindings(at);
   await alone(at, 'konto-kostenlos', width);
+});
+
+test('the refund after the deadline and the moderation', async ({ page, browser }, info) => {
+  test.slow();
+  const width = widthOf(info);
+  const viewport = { width, height: width === 390 ? 844 : 900 };
+  const { creator } = await inboxScene(page, `postfach-frist-${width}`);
+  const person = await newPerson(browser, `frist-${width}`, viewport);
+  const fan = await personOn(person.page);
+
+  // The first question waits three days for nothing and is refunded in full.
+  const expiring = await payForMessage(fan, creator, 'Gibt es das Album auch auf Vinyl?');
+  const first = await paidOrder(await orderOfMessage(expiring));
+  await passDeadline(expiring);
+  await sweepInbox();
+  await untilRefunds(
+    first.paymentId,
+    (refunds) => refunds[0]?.status === 'succeeded' && refunds[0].creditNoteNumber !== null,
+    'the expired question is refunded with a credit note',
+  );
+  // The second one is answered in time.
+  const answered = await payForMessage(fan, creator, 'Spielst du das neue Lied auch live?');
+  const second = await paidOrder(await orderOfMessage(answered));
+  const reply = 'Ja, zum ersten Mal am Konzert in Luzern.';
+  await answer(page, creator, await conversationIdOf(creator, fan.userId), reply);
+
+  const at = person.page;
+  await at.emulateMedia({ reducedMotion: 'reduce' });
+  await at.goto(`/konto/postfach?seite=${creator.creatorId}`);
+  await at.addStyleTag({ content: HIDE_TOASTS_AERA });
+  const messages = at.getByRole('list', { name: `Unterhaltung mit ${creator.name}` });
+  await expect(messages.getByText('Erstattet, Frist abgelaufen', { exact: true })).toBeVisible();
+  await expect(messages.getByText('Beantwortet', { exact: true })).toBeVisible();
+  await expect(messages.getByText(reply)).toBeVisible();
+  await expectNoBlockingFindings(at);
+  await alone(at, 'konto-erstattet', width);
+
+  // «Käufe»: the refunded question with its credit note, the answered one with its receipt.
+  await at.goto('/bibliothek');
+  await at.addStyleTag({ content: HIDE_TOASTS_AERA });
+  const purchases = at.getByRole('region', { name: 'Käufe' });
+  const refundedRow = purchases
+    .getByRole('listitem')
+    .filter({ has: at.getByText(first.receiptNumber, { exact: true }) });
+  await expect(refundedRow.getByText('Erstattet', { exact: true })).toBeVisible();
+  await expect(refundedRow.getByRole('link', { name: 'Gutschrift herunterladen' })).toBeVisible();
+  await expect(
+    purchases
+      .getByRole('listitem')
+      .filter({ has: at.getByText(second.receiptNumber, { exact: true }) }),
+  ).toContainText('Bezahlte Nachricht');
+  await expectNoBlockingFindings(at);
+  await alone(at, 'kaeufe', width);
+
+  // The fan reports the page's answer.
+  await at.goto(`/konto/postfach?seite=${creator.creatorId}`);
+  await at.addStyleTag({ content: HIDE_TOASTS_AERA });
+  const fromPage = messages.locator('[data-author="creator"]').filter({ hasText: reply });
+  const report = fromPage.getByRole('button', { name: /^Nachricht vom .+ melden$/ });
+  await hydrated(report);
+  await report.click();
+  const dialog = at.getByRole('dialog', { name: 'Nachricht melden' });
+  await dialog
+    .getByLabel('Was ist das Problem?')
+    .fill('Die Antwort verspricht ein Konzert, das es nicht gibt.');
+  await expectNoBlockingFindings(at);
+  await alone(at, 'melden', width, false);
+  await dialog.getByRole('button', { name: 'Meldung senden' }).click();
+  await expect(dialog.getByText('Danke. Die Moderation prüft deine Meldung.')).toBeVisible();
+
+  // The moderation reviews it: who wrote it, when, and the text.
+  const moderator = await newPerson(browser, `frist-moderation-${width}`, viewport);
+  const staff = await makeStaff(moderator.page, moderator.email, 'moderator');
+  await staff.page.emulateMedia({ reducedMotion: 'reduce' });
+  await staff.page.goto('/admin');
+  // The queue names the message by its start and the page beside it.
+  await staff.page
+    .getByRole('row')
+    .filter({ hasText: creator.name })
+    .getByRole('link', { name: /^Ja, zum ersten Mal am Konzert/ })
+    .click();
+  await expect(
+    staff.page.getByRole('heading', { level: 1, name: 'Meldung', exact: true }),
+  ).toBeVisible();
+  await staff.page.getByRole('button', { name: 'Inhalt prüfen' }).click();
+  const review = staff.page.getByRole('region', { name: 'Prüfung' });
+  await expect(review.getByText('Team der Seite', { exact: true })).toBeVisible();
+  await expect(review.getByText(reply)).toBeVisible();
+  await staff.page.addStyleTag({ content: HIDE_TOASTS_AERA });
+  await expectNoBlockingFindings(staff.page);
+  await alone(staff.page, 'admin-pruefung', width);
 });

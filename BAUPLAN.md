@@ -1492,7 +1492,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Bezahlter Anhang.
       - Sperre unter 18.
     - Fotos 390 und 1440 px, axe, Bericht.
-- **Stand:** in Arbeit.
+- **Stand:** fertig (13.12.2026), gegen den Stripe-Ersatz; die Prüfung im Stripe-Testmodus fehlt (F-26). Bericht: `docs/berichte/24-postfach.md`. Kriterium 7 belegt durch `apps/web/e2e/postfach.spec.ts`. Der Browser-Test für den bezahlten Anhang braucht S3 und läuft nur in der CI; CI für Teil 5 wird nachgetragen.
   - **Teil 1 gebaut (13.12.2026):**
     - `domain` (`inbox`):
       - Wer schreiben darf (F-73, Punkt 1): alle Fans gegen Bezahlung (Startwert), Mitglieder kostenlos und alle anderen gegen Bezahlung, oder nur Mitglieder kostenlos. Gesperrte Fans schreiben nicht.
@@ -1662,10 +1662,21 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **CI für Teil 4:**
     - `2b87a8b`: **Rot** (Lauf 49083533759). «Lint, types, tests» grün. In Chromium, WebKit und Firefox je 2 fehlgeschlagen: `bibliothek.spec.ts` erwartete in der Navigation des Kontobereichs noch 5 Einträge statt 6 (mit «Postfach»). Lokal fiel das nicht auf, weil der Test vorher am fehlenden S3 scheitert. Dazu in Firefox bei 390 px ein wackliger axe-Befund auf Studio › Start (`scrollable-region-focusable`, im zweiten Versuch bestanden): Die Tabelle «Letzte Zahlungen» kann seitlich scrollen, hat aber keinen fokussierbaren Inhalt.
     - `f8cfddd` (Korrektur): Der Test zählt 6 Einträge. Die vier Studio-Tabellen ohne Schaltflächen und Links (Letzte Zahlungen, Umsatz je Beitrag, Sammlungen, Auszahlungen) nehmen jetzt den Fokus und heissen «Tabelle: …», wie `TableFrame` im Admin-Bereich. Lokal: Lint, Typen, Web-Unit-Tests (344), i18n (11) und die Browser-Tests `einnahmen`, `studio` und `auszahlung` bei 390 und 1440 px (16 von 16) bestanden. Das Ergebnis der CI kommt mit Teil 5.
-  - **Für Teil 5 vorgemerkt:**
-    - E2E: Kriterium 7, Antwort setzt den Transfer an, nur Mitglieder, bezahlter Anhang mit «Freischalten» und «Öffnen», Sperre unter 18.
-    - Fotos mit S3 (in der CI): Anhänge in der Unterhaltung, Bibliothek mit Anhang, «Käufe» mit Nachricht und Anhang, Admin-Prüfansicht einer gemeldeten Nachricht.
-    - Bericht `docs/berichte/24-postfach.md`.
+  - **Teil 5 gebaut (13.12.2026), Prüfung:**
+    - **Browser-Test `apps/web/e2e/postfach.spec.ts`** gegen den Stripe-Ersatz, bei 390 und 1440 px. Die Helfer, die den Stand in der Datenbank lesen und die Uhr einer Nachricht vorstellen, liegen in `apps/web/e2e/support/inbox.ts`.
+      - **Kriterium 7:** Ein Fan zahlt eine Nachricht über «Nachricht schreiben» und den Embedded Checkout. Vorher kein Transfer. Der Test stellt Erstellung, Zahlung und Frist zurück; nach dem Lauf des Workers gibt es eine volle, automatische Erstattung mit Gutschrift, beim Anbieter erstattet. Kontobuch ausgeglichen (`payment`, `refund`), Anteil des Creators null, kein Transfer. Konto › Postfach zeigt «Erstattet, Frist abgelaufen» ohne Neuladen; «Käufe» mit «Erstattet» und Gutschrift-PDF; E-Mail mit Gutschrift-Nummer.
+      - **Antwort in der Frist:** Studio antwortet, die Antwort erscheint beim Fan ohne Neuladen, «Beantwortet». Ein Transfer `share`, `scheduled`, über den Anteil des Creators, fällig frühestens mit der Antwort. Nach dem Lauf des Workers keine Erstattung.
+      - **Nur Mitglieder:** Gast und Nicht-Mitglied ohne Knopf; die API antwortet für das Nicht-Mitglied mit `closed` und 403 `inbox_closed`. Ein Mitglied schreibt kostenlos; keine zweite Buchung.
+      - **Bezahlter Anhang:** vorher Art und Preis, keine Datei (403 oder 404); «Freischalten» im Kaufdialog; danach «Audio öffnen», Datei lädt, Bibliothek und «Käufe» mit Anhang. Braucht S3.
+      - **Unter 18:** Onboarding mit Postfach 422, Einstellungen `open: false`, Einschalten 422, Speichern 403; Schalter in Studio › Einstellungen deaktiviert mit «Ab 18 Jahren».
+      - axe in jedem Fall.
+    - **Fotos** (`e2e/report/postfach.spec.ts`), neu: Erstattung und Antwort in Konto › Postfach, «Käufe» mit Erstattung und Gutschrift, Dialog «Nachricht melden», Admin-Prüfansicht der gemeldeten Antwort. Die fünf Dialogfotos zeigen jetzt das Fenster statt der ganzen Seite, weil der Hintergrund eines Dialogs im Ganzseiten-Foto nur die Höhe des Fensters abdeckte.
+  - **Abweichungen (Teil 5):**
+    - Die Fotos mit S3 (Anhang in der Unterhaltung, Bibliothek und «Käufe» mit Anhang) fehlen; lokal läuft kein S3. Den Ablauf prüft der Browser-Test in der CI.
+  - **Tests Teil 5 (lokal; Docker ist aus, darum fehlen S3, ClamAV und Mailpit):**
+    - `postfach.spec.ts`: erster Lauf **4 bestanden, 6 fehlgeschlagen** (zwei Fehler im Test: doppelter Text im Studio, Onboarding unter 18 als Teil der Szene; dazu der Anhang wegen S3). Nach den Korrekturen **8 bestanden, 2 fehlgeschlagen**: «a paid attachment opens once it is bought» bei 390 und 1440 px, Upload an S3 mit `ECONNREFUSED 127.0.0.1:8333`.
+    - Fotos `report/postfach`: 8 von 8 bestanden, axe in jedem Schritt ohne blockierende Befunde.
+    - Web-Unit-Tests 344 von 344, i18n 11 von 11, Lint und Typen in web und ui fehlerfrei.
 
 ### 25. Stream-Alerts
 - **PRD:** SW-1.

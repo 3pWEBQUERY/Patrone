@@ -1,5 +1,7 @@
 import { createPrismaClient } from '@aera/db';
+import { INBOX_QUEUE, QUEUE_PREFIX } from '@aera/email/jobs';
 import { expect, type Page } from '@playwright/test';
+import { Queue } from 'bullmq';
 import { openPage, pageOrigin, setUpSecondFactor, type Creator } from './creator';
 import { setUpPayout } from './shop';
 
@@ -206,4 +208,114 @@ export async function answer(
     { headers: headersOf(creator.csrfToken), data: { text, attachment: null } },
   );
   expect(sent.status(), `answer: ${await sent.text()}`).toBe(201);
+}
+
+/** The paid order of a paid message. */
+export async function orderOfMessage(messageId: string): Promise<string> {
+  const db = createPrismaClient(env('DATABASE_URL'), { maxConnections: 1 });
+  try {
+    const row = await db.message.findUniqueOrThrow({
+      where: { id: messageId },
+      select: { orderId: true },
+    });
+    if (row.orderId === null) throw new Error(`message ${messageId} is not paid`);
+    return row.orderId;
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+/**
+ * Lets the deadline of a paid message pass: it ended a minute ago. The
+ * trigger aera_message_guard keeps a message's times fixed, as it must in
+ * the product. The test stands in for the days passing: for this one
+ * transaction it switches the triggers off (session_replication_role, which
+ * needs the superuser that local Docker Compose and CI use) and moves the
+ * message's creation, payment and deadline back by the same span, so the
+ * check constraints keep holding.
+ */
+export async function passDeadline(messageId: string): Promise<void> {
+  const db = createPrismaClient(env('DATABASE_URL'), { maxConnections: 1 });
+  try {
+    const message = await db.message.findUniqueOrThrow({
+      where: { id: messageId },
+      select: { createdAt: true, paidAt: true, deadlineAt: true },
+    });
+    const { createdAt, paidAt, deadlineAt } = message;
+    if (paidAt === null || deadlineAt === null) {
+      throw new Error(`message ${messageId} has no deadline`);
+    }
+    const back = deadlineAt.getTime() - (Date.now() - 60_000);
+    const earlier = (at: Date) => new Date(at.getTime() - back);
+    await db.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = 'replica'`);
+      await tx.$executeRaw`
+        UPDATE messages
+           SET created_at = ${earlier(createdAt)}, paid_at = ${earlier(paidAt)},
+               deadline_at = ${earlier(deadlineAt)}
+         WHERE id = ${messageId}::uuid`;
+    });
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+/** Runs the worker's inbox sweep now, as its schedule does every few minutes. */
+export async function sweepInbox(): Promise<void> {
+  const queue = new Queue(INBOX_QUEUE, {
+    connection: { url: env('REDIS_URL'), maxRetriesPerRequest: null },
+    prefix: QUEUE_PREFIX,
+  });
+  try {
+    await queue.add('sweep', { kind: 'sweep' }, { removeOnComplete: true, removeOnFail: true });
+  } finally {
+    await queue.close();
+  }
+}
+
+export interface TransferRecord {
+  readonly kind: string;
+  readonly status: string;
+  readonly amount: bigint;
+  readonly currency: string;
+  readonly dueAt: Date;
+}
+
+/** The transfers Aera planned for a payment, the oldest first. */
+export async function transfersOf(paymentId: string): Promise<TransferRecord[]> {
+  const db = createPrismaClient(env('DATABASE_URL'), { maxConnections: 1 });
+  try {
+    return await db.transfer.findMany({
+      where: { paymentId },
+      orderBy: { createdAt: 'asc' },
+      select: { kind: true, status: true, amount: true, currency: true, dueAt: true },
+    });
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+/** The team answers with an attachment for sale at `amount` in the page's currency. */
+export async function answerWithAttachment(
+  page: Page,
+  creator: Creator,
+  conversationId: string,
+  text: string,
+  mediaId: string,
+  amount: number,
+): Promise<void> {
+  const sent = await page.request.post(
+    `/v1/creators/${creator.creatorId}/inbox/conversations/${conversationId}/messages`,
+    {
+      headers: headersOf(creator.csrfToken),
+      data: {
+        text,
+        attachment: {
+          mediaId,
+          prices: [{ currency: 'CHF', amount, suggestedAmount: null, converted: false }],
+        },
+      },
+    },
+  );
+  expect(sent.status(), `answer with an attachment: ${await sent.text()}`).toBe(201);
 }
