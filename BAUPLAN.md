@@ -41,7 +41,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 20a | Seite auslaufen lassen: offline nehmen mit laufenden Mitgliedschaften (F-13) | – | fertig |
 | 21 | Zahlungsrettung | **5** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 22 | Erstattungen und Rückbuchungen | **9** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
-| 23 | Einnahmen, Auswertungen, Export | **8, 14** | offen |
+| 23 | Einnahmen, Auswertungen, Export | **8, 14** | geplant (13.12.2026) |
 | 24 | Postfach und bezahlte Nachrichten | **7** | offen |
 | 25 | Stream-Alerts | – | offen |
 | 26 | Patreon-Import und «Creator wirbt Creator» | **11** | blockiert (F-25) |
@@ -1218,6 +1218,72 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Export vollständig gegen die Datenbank geprüft.
   - Mandantenmatrix; axe; Fotos.
 - **Kriterien:** **8, 14**.
+- **Plan (13.12.2026):**
+  - **Neue Fragen:**
+    - F-70 (Währungen, Zeitraum, Saldo, Kennzahlen, Spalten des Exports) und F-71 (monatliche Abrechnung): Ihr Vorschlag wird gebaut.
+    - F-72 (Aufrufe je Beitrag und Kaufquote, V-8): Bis zur Antwort wird nichts gezählt.
+  - **Weiter offen:**
+    - F-48 (Herkunft, W-3): Die Karte «Herkunft der Mitglieder» und der Umsatz je Kanal fehlen bis zur Antwort.
+    - F-26 (Stripe-Testmodus): Geprüft wird gegen den Stripe-Ersatz.
+    - F-56 und F-57 (Steuer, Beleg), Steuerrolle (PRD Abschnitt 2).
+  - **Was die Vorlage zeigt:**
+    - Studio › Start: vier Kennzahlen und «Letzte Zahlungen».
+    - Studio › Einnahmen: Saldo, Nächste Auszahlung, Netto im Monat, Tabelle «Zahlungen» mit Chips nach Art und den neuesten 40, Export.
+    - Studio › Auswertungen: drei Kennzahlen, Säulendiagramm mit «Als Tabelle», «Umsatz nach Erlösart», «Herkunft der Mitglieder», «Umsatz je Beitrag».
+    - Einstellungen › Daten: «Zahlungen exportieren».
+    - Die Abrechnung zeigt keine Vorlage (F-71).
+  - **Grundsätze:**
+    - Alle Geldzahlen kommen aus dem Kontobuch (`ledger_entries`), die Mitgliederzahlen aus `subscription_payments` und `subscription_cancellations`.
+    - Eine Buchung zählt am Tag, an dem Aera sie gebucht hat, in Zürcher Zeit (F-70, Punkt 2). Abgeschlossene Tage und Monate ändern sich nie mehr.
+    - `analytics_daily` ist eine Verdichtung, keine Quelle. Fehlt ein Tag, rechnet die API ihn aus dem Kontobuch; ein Test prüft, dass beide gleich sind.
+  - **Teil 1, Fundament:**
+    - Regeln in `domain`:
+      - Umrechnung in die Hauptwährung mit den EZB-Kursen, in Ganzzahlen, kaufmännisch gerundet.
+      - Zahlen einer Buchung (Brutto, Steuer, Zahlungsgebühr, Plattformgebühr, Netto) für jede Buchungsart.
+      - Wiederkehrender Monatsumsatz (Jahresabo mit einem Zwölftel, einmal gerundet) und Kündigungsrate.
+      - Tages- und Monatsgrenzen in Zürcher Zeit.
+    - Migration:
+      - Tabelle `analytics_daily` je Creator, Tag und Währung: Brutto je Erlösart, Zahl der Zahlungen, Erstattungen, Rückbuchungen, Steuer, Gebühren, Netto, Überweisungen, zahlende Mitglieder und wiederkehrender Monatsumsatz am Tagesende, neue Mitglieder, Kündigungen, gerettete Zahlungen.
+      - Tabelle `monthly_statements`: welche Abrechnung bereit ist und wann die E-Mail ging.
+    - db-Modul `income` mit Mandantenfilter:
+      - Buchungen eines Zeitraums mit Zahlen, Fan, Gegenstand, Belegnummer, Trinkgeld-Nachricht (F-58) und Stand (gerettet, erstattet, Rückbuchung).
+      - Fehlgeschlagene Rechnungen aus der Zahlungsrettung als eigene Zeilen.
+      - Summen eines Zeitraums aus dem Kontobuch; Tag verdichten und lesen.
+      - Wiederkehrender Monatsumsatz an einem Zeitpunkt, Kündigungen, Umsatz je Beitrag.
+      - Anteil, der noch bei Aera liegt.
+      - Zeilen für Export und Abrechnung.
+  - **Teil 2, Anbieter, Worker, Abrechnung:**
+    - Anbieter: Stand des Stripe-Kontos des Creators (verfügbar und ausstehend, je Währung), im Stripe-Anbieter und im Ersatz.
+    - Worker: Auftrag «Tag verdichten» je Creator, der fehlende Tage seit der ersten Zahlung nachholt.
+    - Cron: Verdichtung täglich nach Mitternacht; am 1. des Monats die Abrechnungen des Vormonats bereitstellen und die E-Mail einreihen, je Creator und Monat genau einmal.
+    - Abrechnung als PDF (de-CH und en), aus dem Kontobuch erzeugt.
+    - E-Mail «Deine Abrechnung ist bereit» in de-CH und en.
+  - **Teil 3, API** (Team des Creators; Exporte und Abrechnung mit zweitem Faktor und Audit-Protokoll):
+    - Studio-Übersicht: Umsatz heute und im Monat, die letzten 5 Zahlungen. Dieselben Zahlen für die Übersicht nach dem Livegang (MB-9, Abschnitt 11).
+    - `GET …/income`: Netto im Monat, Anteil bei Aera, Zahlungen nach Art (die neuesten 40, dazu die Gesamtzahl) und die bereiten Abrechnungen.
+    - `GET …/income/balance`: Stand des Stripe-Kontos, getrennt, damit Einnahmen nicht auf Stripe warten.
+    - `GET …/insights`: Monatsumsatz heute und am Ende der letzten sechs Monate, zahlende Mitglieder, Kündigungsrate, gerettete Zahlungen, Umsatz nach Erlösart (30 Tage), Umsatz je Beitrag.
+    - `GET …/exports/payments.csv` (Monat, Jahr oder alles) und `GET …/statements/:month` (PDF).
+    - Mandantenmatrix für alle neuen Routen.
+  - **Teil 4, Web:**
+    - Start: Kennzahlen und «Letzte Zahlungen» mit «Alle Einnahmen».
+    - Einnahmen:
+      - Band ohne Auszahlung; Kennzahlen.
+      - Tabelle mit Chips, Badges «Fehlgeschlagen», «Gerettet», «Erstattet», «Rückbuchung» und Trinkgeld-Nachricht.
+      - Spalte «Steuer» nur, wenn eine Zeile Steuer hat (Abweichung von der Vorlage, sonst gehen die Spalten nicht auf).
+      - «Zahlungen exportieren»; Karte «Abrechnungen».
+    - Auswertungen: Kennzahlen, Säulendiagramm mit «Als Tabelle», «Umsatz nach Erlösart», «Umsatz je Beitrag»; Fussnote zur Umrechnung.
+    - Einstellungen › Daten: «Zahlungen exportieren». Mein Bereich: Zahlen der Übersicht nach dem Livegang.
+  - **Teil 5, Prüfung:**
+    - Unit-Tests:
+      - Jede Kennzahl gegen das Kontobuch.
+      - Verdichtung gleich der Rechnung aus dem Kontobuch.
+      - Export vollständig gegen die Datenbank: jede Buchung genau einmal, Summen gleich.
+      - Abrechnung gegen das Kontobuch.
+    - E2E gegen den Stripe-Ersatz:
+      - Kriterium 8: Käufe, Mitgliedschaft, Teilerstattung. Das Studio zeigt je Zahlung Brutto, Gebühren und Netto wie das Kontobuch, und jede Zahlung ergibt null.
+      - Kriterium 14: Mitglieder, Inhalte und Zahlungen werden exportiert und gegen die Datenbank geprüft.
+    - Fotos bei 390 und 1440 px, axe, Bericht.
 - **Stand:** offen
 
 ### 24. Postfach und bezahlte Nachrichten

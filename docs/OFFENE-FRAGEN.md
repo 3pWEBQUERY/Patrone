@@ -79,6 +79,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-67 | Erstattungen und Rückbuchungen: wer erstattet, Teilbeträge, Gebühren, Zugang | nichts (Vorschlag gebaut, Gebühren einstellbar) | vor 29 | offen |
 | F-68 | Favicon und App-Symbol | nichts (ohne Symbol gebaut) | vor dem Livegang | offen |
 | F-69 | Auslaufen einer Seite: pausierte und unbezahlte Mitgliedschaften, Zurücknehmen | nichts (Vorschlag gebaut) | vor 29 | offen |
+| F-70 | Einnahmen und Auswertungen: Währungen, Zeitraum, Saldo, Kennzahlen | nichts (Vorschlag gebaut) | vor 29 | offen |
+| F-71 | Monatliche Abrechnung für Creator | nichts (Vorschlag gebaut); steuerliche Form an der Steuerrolle | vor 29 | offen |
+| F-72 | Aufrufe je Beitrag und Kaufquote (V-8) | Aufrufe und Kaufquote in 23 | vor 29 | offen |
 
 ---
 
@@ -1155,4 +1158,60 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   7. **Ende:** Geht die Seite von selbst offline, bekommt der Creator keine E-Mail; «Mein Bereich» und das Studio zeigen den Stand. Die Nachricht lässt sich nach dem Start nicht mehr ändern; dafür das Offline-Nehmen zurücknehmen und neu starten.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-70 Einnahmen und Auswertungen: Währungen, Zeitraum, Saldo, Kennzahlen
+- **Frage:** Wie werden Zahlungen in mehreren Währungen zusammengezählt, nach welchem Datum zählt eine Buchung, was ist der Saldo, und wie sind Umsatz, Netto, wiederkehrender Monatsumsatz und Kündigungsrate genau gerechnet?
+- **Hintergrund:**
+  - Fans zahlen in CHF, EUR oder USD (F-10), und das Kontobuch bucht jede Zahlung in ihrer Währung. Die Vorlage zeigt alle Zahlen in CHF, weil der Prototyp nur eine Währung kennt.
+  - Eine Zahlung hat zwei Zeitpunkte: wann der Fan zahlte und wann Aera sie buchte (meist Sekunden später, bei einer verspäteten Meldung von Stripe auch Tage). Zählt das Zahlungsdatum, ändern sich abgeschlossene Tage und Monate nachträglich.
+  - Der Anteil des Creators liegt an zwei Orten: bei Aera bis zur Überweisung (für neue Creator 7 Tage) und danach auf dem Stripe-Konto, bis Stripe auf die Bank auszahlt. Stripe kann dabei umrechnen (F-52).
+  - Die Vorlage rechnet den Saldo als Netto seit der letzten Auszahlung, die Kündigungsrate als Kündigungen der letzten 30 Tage geteilt durch die aktiven Mitglieder vor 30 Tagen und den wiederkehrenden Monatsumsatz aus den Preisen der aktiven Mitglieder. Erstattungen kennt sie nicht.
+- **Vorschlag:**
+  1. **Währungen:** Kennzahlen, Diagramm, «Umsatz nach Erlösart» und «Umsatz je Beitrag» stehen in der Hauptwährung der Seite. Beträge in anderen Währungen werden zum Referenzkurs der EZB vom Tag der Buchung umgerechnet (an Tagen ohne Kurs gilt der letzte davor) und auf die kleinste Einheit gerundet. Eine Fussnote sagt das. Die Tabelle der Zahlungen, der Export und die Abrechnung zeigen jede Buchung genau und in ihrer Währung.
+  2. **Zeitraum:** Eine Buchung zählt an dem Tag, an dem Aera sie gebucht hat, in Zürcher Zeit. Abgeschlossene Tage und Monate ändern sich so nie mehr; eine verspätete Buchung zählt am Tag ihres Eingangs. Die Tabelle zeigt beide Daten.
+  3. **Umsatz** (heute, im Monat, nach Erlösart, je Beitrag): was Fans bezahlt haben, brutto mit Steuer. Erstattungen und Rückbuchungen ziehen den Umsatz nicht ab; sie stehen in der Tabelle als eigene Zeilen.
+  4. **Netto im Monat:** was dem Creator aus den Buchungen des Monats bleibt, direkt aus dem Kontobuch: die Anteile aus Zahlungen minus die zurückgeholten Anteile aus Erstattungen und Rückbuchungen, samt Gebühr, wenn der Creator sie trägt (F-67).
+  5. **Saldo:** was der Creator verdient und noch nicht auf der Bank hat, je Währung. Das ist der Anteil, der noch bei Aera liegt (aus dem Kontobuch), plus der Stand des Stripe-Kontos (verfügbar und ausstehend), den Aera beim Öffnen der Einnahmen bei Stripe abfragt. Ist Stripe nicht erreichbar, steht nur der erste Teil da, mit Hinweis. Ohne Auszahlungskonto gibt es nur den ersten Teil («noch nicht ausgezahlt», wie in der Vorlage). Eine zweite Währung steht klein unter der ersten.
+  6. **Nächste Auszahlung:** das Datum aus dem Rhythmus (Abschnitt 18), ohne Betrag, wie in der Vorlage.
+  7. **Wiederkehrender Monatsumsatz** an einem Tag: die Summe der bezahlten Mitgliedschaftsperioden, die diesen Tag einschliessen, auf einen Monat gerechnet (ein Jahresabo zählt mit einem Zwölftel), mit Rabatt und ohne voll erstattete Perioden. Pausierte und unbezahlte Mitgliedschaften zählen nicht. «N aktive Mitglieder» darunter sind genau diese Mitgliedschaften. Das Diagramm zeigt den Stand am Ende jedes der letzten sechs Monate, für den laufenden Monat den Stand heute.
+  8. **Kündigungsrate:** Kündigungen der letzten 30 Tage (durch das Mitglied, nicht zurückgenommen; nicht das Auslaufen der Seite und keine Erstattung) geteilt durch die aktiven Mitglieder vor 30 Tagen, wie in Punkt 7 gezählt. Ohne Mitglieder vor 30 Tagen steht «–».
+  9. **Gerettete Zahlungen:** Summe und Zahl der Rechnungen, die in den letzten 90 Tagen nach einem erneuten Versuch bezahlt wurden (Abschnitt 21), umgerechnet wie in Punkt 1.
+  10. **Export «Zahlungen» (CSV, für die Buchhaltung):** eine Zeile je Buchung, also Zahlung, Erstattung, Rückbuchung, Rückgabe nach gewonnener Rückbuchung und Storno einer gescheiterten Erstattung. Spalten: gebucht am, bezahlt am, Belegnummer (Beleg oder Gutschrift), Art, Fan (E-Mail; «Gelöschtes Konto», wenn gelöscht), Gegenstand, Währung, Brutto, Steuer, Zahlungsgebühr, Plattformgebühr, Netto, Zahlungsart und Kennung bei Stripe. Wahlweise für einen Monat, ein Jahr oder alles.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut.
+- **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29.
+- **Antwort:** offen
+
+### F-71 Monatliche Abrechnung für Creator
+- **Frage:** Was steht in der monatlichen Abrechnung, wann kommt sie, und wie erhält sie der Creator?
+- **Hintergrund:**
+  - PRD Abschnitt 9: «Der Creator erhält monatlich eine Abrechnung über seine Anteile und Gebühren.» Keine Vorlage zeigt sie.
+  - Ob die Abrechnung steuerlich eine Gutschrift ist (die Plattform verkauft an den Fan, der Creator liefert an die Plattform), hängt an der Steuerrolle (PRD Abschnitt 2). Das muss eine Treuhandstelle bestätigen.
+- **Vorschlag:**
+  1. **Inhalt, je Währung:**
+     - Zahlungen mit Zahl, Brutto, Steuer, Zahlungsgebühr, Plattformgebühr und Anteil.
+     - Erstattungen und Rückbuchungen mit zurückgeholten Anteilen und Gebühren.
+     - Netto und die Überweisungen auf das Stripe-Konto im Monat. Die Auszahlungen auf die Bank führt Stripe; sie stehen im Studio, nicht in der Abrechnung.
+     - Eine Liste aller Buchungen des Monats mit Datum, Belegnummer, Art und Beträgen, ohne Namen oder Adressen von Fans.
+     - Absender wie auf den Belegen (F-57). Ein Satz sagt, dass die Abrechnung keine Rechnung im Sinne der Mehrwertsteuer ist, bis die Treuhandstelle anderes sagt.
+  2. **Zeitraum:** die Buchungen, die Aera im Kalendermonat gebucht hat (F-70, Punkt 2). Eine Abrechnung ändert sich deshalb nie mehr. Aera erzeugt sie bei jedem Abruf neu aus dem Kontobuch, statt sie abzulegen.
+  3. **Zeitpunkt:** ab dem 1. des Folgemonats, 06:00 Zürcher Zeit, für jeden Creator mit mindestens einer Buchung im Monat.
+  4. **Ablage:** Studio › Einnahmen, Karte «Abrechnungen», je Monat als PDF zum Laden. Wie die Exporte braucht das den zweiten Faktor und steht im Audit-Protokoll.
+  5. **Nachricht:** am 1. eine E-Mail an die Inhaberin oder den Inhaber der Seite: «Deine Abrechnung für November ist bereit», mit Link ins Studio. Die PDF hängt nicht an, damit keine Geldzahlen per E-Mail gehen. Die E-Mail lässt sich nicht abbestellen, weil sie zum Vertrag gehört.
+- **Bis zur Antwort:** wie vorgeschlagen gebaut. Der Satz zur Mehrwertsteuer bleibt, bis die Treuhandstelle antwortet.
+- **Blockiert:** nichts (Vorschlag gebaut); die steuerliche Form hängt an der Steuerrolle (PRD Abschnitt 2). Gebraucht vor Abschnitt 29.
+- **Antwort:** offen
+
+### F-72 Aufrufe je Beitrag und Kaufquote (V-8)
+- **Frage:** Darf Aera zählen, wie oft ein Beitrag aufgerufen wird? Und wie wird der Anteil der Vorschau-Besucher berechnet, die kaufen?
+- **Hintergrund:**
+  - V-8 verlangt je Beitrag Aufrufe, den Anteil der Vorschau-Besucher, die kaufen, Umsatz und Herkunft.
+  - PRD Abschnitt 12: «Messung des Nutzerverhaltens nur mit Einwilligung.» Besucher der Seiten sind meist nicht angemeldet. Eine Einwilligung gibt es heute nur im Konto (F-08).
+  - Die Vorlage zeigt je Beitrag nur Käufe und Umsatz. Die Herkunft hängt an F-48.
+- **Vorschlag:**
+  1. Aufrufe werden auf dem Server gezählt, nur als Zähler je Beitrag und Tag, ohne Cookie, ohne IP-Adresse und ohne Kennung der Person. Aufrufe des Teams und erkennbarer Bots zählen nicht. Ein solcher Zähler misst keine Person; ob er trotzdem eine Einwilligung braucht, klärt die Fachperson für die Rechtstexte (F-17).
+  2. Vorschau-Aufrufe sind Aufrufe von Personen ohne Zugang, die also die Vorschau sehen. Die Kaufquote ist die Zahl der Käufe des Beitrags geteilt durch seine Vorschau-Aufrufe im selben Zeitraum. Das ist eine Näherung, weil Aera Aufrufe und Käufe nicht derselben Person zuordnet.
+  3. Die Tabelle «Umsatz je Beitrag» bekommt die Spalten «Aufrufe» und «Kaufquote».
+- **Bis zur Antwort:** Es wird nichts gezählt. «Umsatz je Beitrag» zeigt Käufe und Umsatz wie die Vorlage.
+- **Blockiert:** Aufrufe und Kaufquote (V-8) in Abschnitt 23. Gebraucht vor Abschnitt 29.
 - **Antwort:** offen
