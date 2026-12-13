@@ -193,4 +193,4 @@ Keine davon greift einer offenen Frage vor; jede lässt sich ändern.
 
 - Lauf 49045847471 auf `7a8fe50` (Teil 3): **erfolgreich**, alle vier Jobs.
 - Lauf 49047731059 auf `24fa96f` (Teil 4 und Ergebnis von Teil 3): **erfolgreich**, alle vier Jobs («Lint, types, tests» und die Browser-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px).
-- Lauf auf dem Commit von Teil 5: siehe Nachtrag.
+- Lauf 49049694082 auf `681bf96` (Teil 5): **erfolgreich**, alle vier Jobs.

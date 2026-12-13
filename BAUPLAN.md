@@ -1196,6 +1196,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Browser-Tests `erstattungen.spec.ts` bei 390 und 1440 px, mit axe: Kriterium 9 (Kauf voll erstattet, Zugang weg, Anteil zurück, Kontobuch null), Teilerstattung mit Erstattung unterwegs, fehlgeschlagen und aus dem Dashboard, Mitgliedschaft voll erstattet, Rückbuchung verloren und gewonnen. 8 von 8 bestanden.
     - Beim Durchsehen der Fotos gefunden und behoben: Ein geplanter Transfer zeigte im Admin-Bereich den vollen Anteil, obwohl ein Teil schon einbehalten war. Die Zahlung nennt jetzt je Transfer, was Schulden einbehalten (`withheld`), und die Ansicht zeigt den Betrag, der noch gesendet wird. Tests in db, API und im Browser.
     - Tests: db 471 (Abdeckung 98,3 % Zeilen, 94,4 % Zweige), API 738 bestanden und 2 lokal rot ohne S3, payments 119, Worker-Erstattungen und -Zahlungen 66, web 290, domain 471. Fotos: 16 Bilder in `docs/berichte/bilder/22-erstattungen/`.
+    - CI für `681bf96` (Teil 5): grün (Lauf 49049694082), alle vier Jobs.
 
 
 ### 23. Einnahmen, Auswertungen, Export
