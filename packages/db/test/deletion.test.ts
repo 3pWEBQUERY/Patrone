@@ -94,7 +94,15 @@ async function holds(userId: string, creatorId: string, tierId: string, startsAt
 /** Everything a person signs in with. */
 async function signInRecords(user: { id: string; email: string }) {
   await ctx.client.session.create({
-    data: { userId: user.id, tokenHash: hash(), method: 'email_link', expiresAt: at(DAY) },
+    // Started on the test's clock: the database's default would be today's.
+    data: {
+      userId: user.id,
+      tokenHash: hash(),
+      method: 'email_link',
+      createdAt: at(-MINUTE),
+      lastSeenAt: at(-MINUTE),
+      expiresAt: at(DAY),
+    },
   });
   await ctx.client.passkey.create({
     data: {
@@ -251,7 +259,14 @@ describe('deleting a fan account (F-15)', () => {
     const fan = await createUser(ctx.client);
     const token = hash();
     await ctx.client.session.create({
-      data: { userId: fan.id, tokenHash: token, method: 'email_link', expiresAt: at(DAY) },
+      data: {
+        userId: fan.id,
+        tokenHash: token,
+        method: 'email_link',
+        createdAt: at(-MINUTE),
+        lastSeenAt: at(-MINUTE),
+        expiresAt: at(DAY),
+      },
     });
     expect(await ctx.db.accounts.findActiveSession(token, NOW, DAY)).not.toBeNull();
 

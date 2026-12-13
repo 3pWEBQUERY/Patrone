@@ -24,7 +24,16 @@ async function link(expiresAt: Date) {
 
 async function session(userId: string, expiresAt: Date, revokedAt: Date | null = null) {
   return ctx.client.session.create({
-    data: { userId, tokenHash: token(), method: 'email_link', expiresAt, revokedAt },
+    // Started on the test's clock, before every end below: the database's
+    // default would be today's and could come after an expiry.
+    data: {
+      userId,
+      tokenHash: token(),
+      method: 'email_link',
+      createdAt: daysAgo(40),
+      expiresAt,
+      revokedAt,
+    },
   });
 }
 
