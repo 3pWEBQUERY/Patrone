@@ -2193,8 +2193,24 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - 1440 px mit mitgliedschaften, moderation, postfach und auslaufen: 13 bestanden, **1 fehlgeschlagen** (Anhang im Postfach, Upload an S3).
       - 390 px mit barrierefreiheit, kriterium-1 und veroeffentlichen: 11 von 11.
       - kauf und mitgliedschaften bei 1440 und 390 px: 10 bestanden, **8 fehlgeschlagen**; alle Kauf-Tests scheitern schon beim Aufbau, wo sie eine Datei nach S3 hochladen (`e2e/support/shop.ts`, `ECONNREFUSED 127.0.0.1:8333`); die Mitgliedschaften sind grün.
+- **Teil 5 fertig (13.12.2026), Wiederherstellung und Schlussbericht:**
+  - **Probe-Wiederherstellung** mit dem neuen Skript `tools/restore-drill.sh`:
+    - Die Sicherung (`pg_dump`) liest den Snapshot einer Lesetransaktion; alle Vergleichswerte der Quelle kommen aus demselben Snapshot.
+    - Wiederherstellung mit `pg_restore` in eine neue Datenbank daneben, in einer Transaktion.
+    - Vergleich: Tabellen (Zeilen und Prüfsumme), Trigger, Constraints, Indizes und Funktionen, Migrationen (gleich, fertig, wie im Repository), Kontobuch (jede Buchung mindestens zwei Einträge und je Währung null), Schutz vor `TRUNCATE` und `UPDATE` (AE001).
+    - Danach löscht es Kopie und Sicherung, auch nach einem Fehler. Es gibt nur Namen und Zahlen aus.
+  - **Behobener Fehler:** Die erste Probe brach in `pg_restore` an der Tabelle `messages` ab. Der Constraint `messages_body` ruft `aera_message_text`, und diese rief `aera_clean_text` ohne Schema. `pg_restore` setzt `search_path` leer, also fand Postgres die Funktion beim Laden der ersten Nachricht nicht. Jede Sicherung mit mindestens einer Nachricht wäre so nicht wiederherstellbar gewesen.
+    - Migration `20261213180000_wiederherstellung`: Die drei Funktionen, die Constraints erreichen (`aera_valid_lines`, `aera_clean_text`, `aera_message_text`), haben jetzt einen SQL-Standard-Körper (`RETURN …`), den Postgres beim Anlegen bindet. Der Wortlaut der Regeln ist unverändert.
+    - Neuer Test `packages/db/test/restore.test.ts` (3): Jede Funktion, die ein Constraint, Standardwert, Index oder Typ erreicht (auch über andere Funktionen), ist gebunden oder setzt ihren `search_path` fest; der Test erkennt eine ungebundene, auch eine nur mittelbar erreichte; die drei Funktionen rechnen mit leerem `search_path` richtig. Ohne die Migration sind alle 3 rot.
+  - **Schemavergleich:** Danach meldete die Probe noch drei Unterschiede (`ledger_transactions_key_format`, `member_notes_text_valid`, `aera_clean_text`). Alle drei haben in der Migration ein `BETWEEN`, das Postgres als verschachteltes AND speichert; `pg_restore` liest den Text neu und macht die Verschachtelung flach. Das Skript vergleicht die Definitionen darum ohne Klammern und nennt die Objekte, die nur in den Klammern abweichen, mit Namen.
+  - **Ergebnis:**
+    - `aera_dev`: 1,9 MB in 0,2 s gesichert, in 0,5 s wiederhergestellt; 89 Tabellen und 25'307 Zeilen gleich; 1098 Schema-Objekte gleich; 32 Migrationen wie im Repository; 652 Buchungen und 2436 Einträge, alle null; Schutz wirkt. Gesamt 1,3 s.
+    - `aera_load`: 3,9 MB in 0,6 s, Wiederherstellung 0,9 s; 88 Tabellen und 90'520 Zeilen gleich; 1096 Objekte gleich; keine Migrationstabelle (Last-Seed); 10'000 Buchungen und 40'000 Einträge, alle null. Gesamt 2,5 s.
+  - **Kriterium 13:** `admin.test.ts` prüft nach der Sperre jetzt auch den Eintrag im Audit-Protokoll (wer, was, Seite, Begründung) und dass das Protokoll im Admin-Bereich ihn zeigt.
+  - **Schlussbericht** `docs/berichte/28-abnahme-stufe-1.md`: alle 16 Kriterien mit Beleg oder Grund, Qualitätstabelle, Überwachung, Wiederherstellung und was für die Abnahme fehlt. **Stufe 1 ist nicht abgenommen:** 14 Kriterien sind belegt, aber nur gegen den Stripe-Ersatz (F-26); 11 (F-25) und 12 (F-23) sind nicht gebaut.
+  - **Tests:** db 576 von 576 (neu `restore.test.ts` 3); API 957 bestanden, **2 fehlgeschlagen**, 39 übersprungen, wie in Teil 4 (Mandantenmatrix der Medien-Datei-Route; `library` und `media` brechen ab; alles ohne S3); `admin.test.ts` grün; Architekturtest 8 von 8; Lint, Typen und Formatierung sauber in db und API.
 
-- **Stand:** Teile 1 bis 4 fertig; Teil 5 offen
+- **Stand:** fertig; Stufe 1 nicht abgenommen (siehe Schlussbericht). Weiter erst nach HALT C.
 
 > **HALT C:** Bevor auf Railway etwas angelegt wird, wird angehalten.
 

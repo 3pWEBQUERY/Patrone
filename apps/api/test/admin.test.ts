@@ -571,6 +571,25 @@ describe('locks and their reason (A-4)', () => {
       expect(await ids(who, search)).toEqual([]);
       expect((await send(who, 'GET', file)).statusCode).toBe(404);
     }
+    // The lock is in the audit log with who, what and why, and the admin's
+    // log shows it (criterion 13).
+    expect(await auditOf('moderation.lock', page.postId)).toMatchObject([
+      {
+        actorUserId: moderator.id,
+        targetType: 'post',
+        creatorId: page.creatorId,
+        reason: 'Fremdes Bild.',
+      },
+    ]);
+    const admin = await staff('admin');
+    const logged = await ok<{ entries: { action: string; actorUserId: string; reason: string }[] }>(
+      admin.who,
+      'GET',
+      `/v1/admin/audit?action=moderation.lock&actorUserId=${moderator.id}`,
+    );
+    expect(logged.entries).toMatchObject([
+      { action: 'moderation.lock', actorUserId: moderator.id, reason: 'Fremdes Bild.' },
+    ]);
 
     // A locked page is gone for everyone but its team, with its uploads.
     await ok(moderator.who, 'POST', '/v1/admin/unlocks', {
