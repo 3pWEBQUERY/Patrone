@@ -235,4 +235,5 @@ Vom Plan:
 
 - Lauf 49089110233 auf `d0c343d` (Teil 1 und 2a): **rot**. Der Architekturtest fand eine rohe SQL-Anweisung (siehe Fehler 1). Korrektur in `f2b8281`.
 - Lauf 49090191512 auf `f2b8281`: **erfolgreich**. «Lint, types, tests» und die E2E in Chromium, Firefox und WebKit sind grün; `apps/cron/test/cli.test.ts` lief mit S3 (13 Tests).
-- Lauf 49092970637 auf `2281974` (Teil 2b): wird nachgetragen.
+- Lauf 49092970637 auf `2281974` (Teil 2b): **erfolgreich**. «Lint, types, tests» und die E2E in Chromium, Firefox und WebKit sind grün.
+- Teil 3 und 4 (`0793091`, `5009cba`): wird nachgetragen.

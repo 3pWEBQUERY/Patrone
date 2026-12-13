@@ -1802,6 +1802,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Tests: `stream-alerts.test.ts` 19, `stream-follow.test.ts` 17, `stream-alert-events.test.ts` 3, payments 2 neue. Abdeckung der neuen API-Dateien: 97.5 % Anweisungen, 94.3 % Zweige.
     - Lokal: api 929 bestanden, 2 rot (Medien-Dateien in der Matrix ohne S3, schon vorher so), `library` und `media` brechen ohne S3 ab wie bisher; payments 124 bestanden (2 übersprungen); Lint und Typen grün.
     - Abweichung vom Plan: Die Quelle fragt mit `GET` und dem Token im Header statt mit `POST` und Rumpf. Für unsichere Methoden verlangt die API eine Plattform-Origin und bei Sitzung einen CSRF-Token; eine Browser-Quelle hat keine Sitzung. Der Token steht so weiterhin in keiner Adresse und in keinem Log.
+    - CI für Teil 2b: Lauf 49092970637 auf `2281974` grün («Lint, types, tests» und die E2E in Chromium, Firefox und WebKit).
   - **Teil 3 gebaut (13.12.2026): Web**
     - Studio › Live (`components/stream/StudioAlerts.tsx`), Karten wie in der Vorlage:
       - «Alerts»: Neues Mitglied, Trinkgeld, Einzelkauf, dazu «Nachricht zeigen» (F-58); «Trinkgeld ab» mit der Hauptwährung davor (liest «7.50» und «7,5», sagt den erlaubten Bereich); «Anzeigedauer» 4 bis 10 Sekunden.
