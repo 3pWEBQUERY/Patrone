@@ -2103,7 +2103,24 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Mit auth, studio und veroeffentlichen bei 1440 px 25 von 25.
       - Mit moderation, onboarding, sammlungen und Galerie bei 390 px 30 bestanden, **1 fehlgeschlagen**: `onboarding.spec.ts` «goes from the name to the draft as in the template» wartet auf das hochgeladene Bild. Dafür braucht es S3, und Docker ist lokal aus; im CI-Lauf 49112445704 ist der Test grün.
     - Firefox und WebKit laufen nur in der CI.
-- **Stand:** Teile 1 und 2 fertig; Teile 3 bis 5 offen
+- **Teil 3 fertig (13.12.2026), Kriterium 1:**
+  - **Browser-Test** `e2e/abnahme/kriterium-1.spec.ts`: Ein neuer Creator geht in einem Zug nur über die Seiten des Produkts von der E-Mail-Adresse bis zur veröffentlichten Seite:
+    1. E-Mail-Adresse, Link aus der E-Mail (Mailpit).
+    2. Onboarding: Name (die Adresse folgt daraus), Geburtsdatum, ein Typ, die vorgeschlagenen Bereiche, eine Farbe, die erste Stufe «Mitglied» zu CHF 5 wie vorgeschlagen, «Zu meiner Seite». Bilder sind freiwillig und fehlen.
+    3. Erster Beitrag aus der Checkliste.
+    4. Die Auszahlung verlangt zuerst den zweiten Faktor: Authenticator-App auf der Kontoseite.
+    5. Auszahlung bei Stripe (Land Schweiz, Einrichtung beim Stripe-Ersatz, zurück mit «Auszahlung eingerichtet.»).
+    6. «Seite veröffentlichen», «Jetzt veröffentlichen».
+    - Danach sieht ein Besuch ohne Anmeldung die Seite mit Name, Stufe und Beitrag.
+  - **Gemessen** werden die Dauer und jede Eingabe und jeder Klick, je Schritt. Die Werte stehen als Anhang `kriterium-1.json` und als Anmerkung am Test. Der Test bricht nach 15 Minuten ab und prüft die Dauer am Ende.
+  - **Ergebnis lokal** (Chromium, Entwicklungsserver, 13.12.2026):
+    - 1440 px: 12,9 s; 9 Eingaben und 22 Klicks.
+    - 390 px: 13,4 s; 9 Eingaben und 25 Klicks. Die drei Klicks mehr klappen die Checkliste auf, wie in der Vorlage.
+    - Je Schritt bei 1440 px (Eingaben/Klicks): Konto 1/2, Name und Geburtsdatum 4/1, Typ und Bereiche 0/3, Aussehen 0/2, erste Stufe 0/2, Beitrag 2/2, zweiter Faktor 1/5, Auszahlung 1/3, Veröffentlichen 0/2.
+  - **Was das nicht misst:** wie lange ein Mensch braucht. Was er dazu liest und tippt, lässt sich aus den Schritten abschätzen. Nicht im Lauf sind die Angaben, die Stripe beim echten Onboarding verlangt (Person, Ausweis, Bankkonto); der Ersatz bestätigt sie mit einem Klick. Im Stripe-Testmodus läuft der Test erst mit F-26.
+  - **Gefunden:** Nach dem zweiten Faktor führt von der Kontoseite kein Weg zurück zu «Mein Bereich»; der Test öffnet die Adresse und zählt das als einen Klick. Neue Frage F-77 mit Vorschlag, nicht gebaut.
+  - **Tests:** `kriterium-1.spec.ts` bei 1440 und 390 px: der erste Lauf rot an einer falschen Erwartung im Test (Preis «CHF 5.00» statt «CHF 5»), danach zweimal je 1 von 1; `abnahme.test.ts` 4 von 4; Lint und Typen sauber. Firefox und WebKit laufen nur in der CI; der Lauf wird nachgetragen.
+- **Stand:** Teile 1 bis 3 fertig; Teile 4 und 5 offen
 
 > **HALT C:** Bevor auf Railway etwas angelegt wird, wird angehalten.
 

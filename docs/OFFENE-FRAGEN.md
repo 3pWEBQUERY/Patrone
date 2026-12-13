@@ -86,6 +86,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-74 | Stream-Alerts: Browser-Quelle, Name im Alert, eigenes Design und Ton | nichts (Vorschlag wird gebaut, einstellbar); Namen hängen an F-46 | vor 29 | offen |
 | F-75 | Admin: Sichtung vor der ersten Auszahlung, Auszahlung anhalten, Zahlungsübersicht, Kennzahlen | nichts (Vorschlag wird gebaut) | vor 29 | offen |
 | F-76 | Wortlaut der Seiten «Seite nicht gefunden» und «Fehler» | nichts (Vorschlag wird gebaut) | vor 29 | offen |
+| F-77 | Weg zurück zu «Mein Bereich» nach dem zweiten Faktor | nichts | vor 29 | offen |
 
 ---
 
@@ -1430,4 +1431,18 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   2. **Fehler:** «Das hat / nicht geklappt.» (wie bei einem fehlgeschlagenen Anmeldelink) und «Diese Seite liess sich gerade nicht laden. Versuch es noch einmal oder fang auf der Startseite an.», Schaltflächen «Noch einmal versuchen» und «Startseite öffnen». Titel «Fehler – Aera». Die Ursache nennt sie nicht; der Server schreibt sie ins Log.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut (Abschnitt 28 Teil 2).
 - **Blockiert:** nichts (Vorschlag wird gebaut). Gebraucht vor Abschnitt 29.
+- **Antwort:** offen
+
+### F-77 Weg zurück zu «Mein Bereich» nach dem zweiten Faktor
+- **Frage:** Wie kommt der Creator nach dem Einrichten des zweiten Faktors zurück zu dem, was er gerade tun wollte?
+- **Hintergrund:**
+  - Auszahlung und Veröffentlichen verlangen einen zweiten Faktor (F-07). Fehlt er, führt der Dialog mit «Zweiten Faktor einrichten» auf `/konto/sicherheit`.
+  - Dort steht nach «App bestätigen» die Bestätigung «Authenticator-App eingerichtet.», aber kein Weg zurück. Die Navigation des Kontos führt zu Bibliothek, Mitgliedschaften, Postfach, Benachrichtigungen, Sicherheit und Daten, nicht zu «Mein Bereich» oder zum Studio. Es bleibt der Zurück-Knopf des Browsers oder die Adresse.
+  - Gefunden beim Lauf für Kriterium 1 (Abschnitt 28 Teil 3). Der Test öffnet «Mein Bereich» an dieser Stelle über die Adresse und zählt das als einen Klick.
+  - Weder die PRD noch die Vorlagen haben dafür einen Wortlaut. Die Kontoseite hat keine Vorlage (F-06).
+- **Vorschlag:**
+  1. Der Link «Zweiten Faktor einrichten» nimmt mit, woher er kommt: «Mein Bereich» oder Studio › Einnahmen. Erlaubt sind nur diese eigenen Pfade, damit der Parameter nicht auf fremde Seiten führen kann.
+  2. Nach «App bestätigen» oder einem neuen Passkey steht unter der Bestätigung eine Schaltfläche «Zurück zu Mein Bereich» bzw. «Zurück zum Studio». Ohne Herkunft bleibt die Seite wie heute.
+- **Bis zur Antwort:** nicht gebaut. Der Weg geht über den Browser.
+- **Blockiert:** nichts. Gebraucht vor Abschnitt 29.
 - **Antwort:** offen
