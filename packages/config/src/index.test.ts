@@ -4,6 +4,7 @@ import {
   loadApiConfig,
   loadCronConfig,
   loadPlatformConfig,
+  loadDatabaseRolesConfig,
   loadStorageSetupConfig,
   loadWorkerConfig,
 } from './index.js';
@@ -1033,5 +1034,106 @@ describe('checkout settings (section 19, F-55 to F-58)', () => {
     }).checkout;
     expect(checkout.publishableKey).toBeNull();
     expect(checkout.receiptIssuer).toEqual({ name: null, address: [], vatId: null });
+  });
+});
+
+describe('loadDatabaseRolesConfig', () => {
+  const ownerPassword = 'owner-Pass_word-0123456789';
+  const appPassword = 'app.Pass~word!0123456789';
+  const rolesEnv = {
+    DATABASE_ADMIN_URL: 'postgresql://postgres:admin-secret@db.internal:5432/railway',
+    DATABASE_MIGRATION_URL: `postgresql://aera_owner:${encodeURIComponent(ownerPassword)}@db.internal:5432/railway`,
+    DATABASE_URL: `postgresql://aera_app:${encodeURIComponent(appPassword)}@DB.internal/railway?sslmode=require`,
+  };
+
+  it('reads the two roles from the URLs of the migrations and the services', () => {
+    expect(loadDatabaseRolesConfig(rolesEnv)).toEqual({
+      adminUrl: rolesEnv.DATABASE_ADMIN_URL,
+      migrationUrl: rolesEnv.DATABASE_MIGRATION_URL,
+      database: 'railway',
+      owner: { name: 'aera_owner', password: ownerPassword },
+      app: { name: 'aera_app', password: appPassword },
+    });
+  });
+
+  it('wants all three URLs', () => {
+    expect(() => loadDatabaseRolesConfig({ ...rolesEnv, DATABASE_ADMIN_URL: undefined })).toThrow(
+      /DATABASE_ADMIN_URL/,
+    );
+    expect(() =>
+      loadDatabaseRolesConfig({ ...rolesEnv, DATABASE_MIGRATION_URL: 'redis://x:6379' }),
+    ).toThrow(/DATABASE_MIGRATION_URL: Expected a postgres URL/);
+  });
+
+  it('keeps the three on one server and one database', () => {
+    expect(() =>
+      loadDatabaseRolesConfig({
+        ...rolesEnv,
+        DATABASE_ADMIN_URL: 'postgresql://postgres:x@db.internal:5432/other',
+      }),
+    ).toThrow(/DATABASE_ADMIN_URL: must point to the same server and database/);
+    expect(() =>
+      loadDatabaseRolesConfig({
+        ...rolesEnv,
+        DATABASE_MIGRATION_URL: rolesEnv.DATABASE_MIGRATION_URL.replace(':5432', ':5433'),
+      }),
+    ).toThrow(/DATABASE_MIGRATION_URL: must point to the same server/);
+    expect(() =>
+      loadDatabaseRolesConfig({
+        ...rolesEnv,
+        DATABASE_URL: `postgresql://aera_app:${encodeURIComponent(appPassword)}@db.internal:5432/`,
+      }),
+    ).toThrow(/DATABASE_URL: names no database/);
+  });
+
+  it('wants three different users, none of them the superuser', () => {
+    expect(() =>
+      loadDatabaseRolesConfig({
+        ...rolesEnv,
+        DATABASE_URL: `postgresql://aera_owner:${encodeURIComponent(appPassword)}@db.internal/railway`,
+      }),
+    ).toThrow(/DATABASE_URL: the services must not connect as the owner/);
+    expect(() =>
+      loadDatabaseRolesConfig({
+        ...rolesEnv,
+        DATABASE_URL: `postgresql://postgres:${encodeURIComponent(appPassword)}@db.internal/railway`,
+      }),
+    ).toThrow(/DATABASE_URL: the services must not connect as the superuser/);
+    expect(() =>
+      loadDatabaseRolesConfig({
+        ...rolesEnv,
+        DATABASE_MIGRATION_URL: `postgresql://postgres:${encodeURIComponent(ownerPassword)}@db.internal/railway`,
+      }),
+    ).toThrow(/DATABASE_MIGRATION_URL: the owner must not be the superuser/);
+  });
+
+  it('takes plain lower-case role names only', () => {
+    expect(() =>
+      loadDatabaseRolesConfig({
+        ...rolesEnv,
+        DATABASE_URL: `postgresql://Aera-App:${encodeURIComponent(appPassword)}@db.internal/railway`,
+      }),
+    ).toThrow(/DATABASE_URL: the user must be a lower-case name/);
+  });
+
+  it('wants long printable passwords and never shows them', () => {
+    const short = 'postgresql://aera_app:short@db.internal/railway';
+    expect(() => loadDatabaseRolesConfig({ ...rolesEnv, DATABASE_URL: short })).toThrow(
+      /DATABASE_URL: the password must be 16 to 128 printable ASCII characters/,
+    );
+    const spaced = `postgresql://aera_app:${encodeURIComponent('with a space in it 0123')}@db.internal/railway`;
+    expect(() => loadDatabaseRolesConfig({ ...rolesEnv, DATABASE_URL: spaced })).toThrow(
+      /DATABASE_URL: the password/,
+    );
+    const broken = 'postgresql://aera_app:%E0%A4%A@db.internal/railway';
+    expect(() => loadDatabaseRolesConfig({ ...rolesEnv, DATABASE_URL: broken })).toThrow(
+      /DATABASE_URL: the password/,
+    );
+    try {
+      loadDatabaseRolesConfig({ ...rolesEnv, DATABASE_URL: short });
+    } catch (error) {
+      expect(String(error)).not.toContain('short');
+      expect(String(error)).not.toContain('admin-secret');
+    }
   });
 });

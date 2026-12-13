@@ -3,6 +3,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['test/**/*.test.ts'],
+    // The code under test connects with the services' role, which owns nothing (section 29).
+    env: { AERA_TEST_DATABASE_ROLE: 'app' },
     setupFiles: ['test/setup.ts'],
     // Integration tests talk to Redis and Mailpit from docker-compose.yml.
     testTimeout: 30_000,

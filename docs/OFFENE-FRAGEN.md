@@ -89,6 +89,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-77 | Weg zurück zu «Mein Bereich» nach dem zweiten Faktor | nichts | vor 29 | offen |
 | F-78 | Sicherung der Datenbank ausserhalb von Railway | Sicherung ausserhalb von Railway in 29 (Job wird gebaut, Ziel fehlt) | vor dem Start | offen |
 | F-79 | Produktion vor Domain, Rechtstexten und Stripe-Freigabe | Teil 6 von 29 (Produktion) | vor dem Start | offen |
+| F-80 | Row Level Security in Postgres als zweite Sperre für Regel 4 | nichts (Vorschlag: nicht in Stufe 1) | vor Stufe 2 | offen |
 
 ---
 
@@ -1477,4 +1478,26 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   2. Die Produktion entsteht als Kopie von Staging, sobald Domain und Stripe-Freigabe da sind. Sie läuft dann auf einem geprüften Stand, nicht auf dem Arbeitszweig. Der Bericht zu Abschnitt 29 beschreibt dafür jeden Schritt.
 - **Bis zur Antwort:** keine Produktion angelegt.
 - **Blockiert:** Teil 6 von Abschnitt 29 (Produktion). Gebraucht vor dem Start.
+- **Antwort:** offen
+
+### F-80 Row Level Security in Postgres als zweite Sperre für Regel 4
+- **Frage:** Soll die Datenbank selbst durchsetzen, dass jede Abfrage nur die Zeilen einer Creator-Seite sieht (Row Level Security), zusätzlich zum Schutz im Code?
+- **Hintergrund:**
+  - Regel 4 (jede Abfrage auf Creator-Daten filtert nach `creator_id`) wird heute im Code durchgesetzt, und zwar an vier Stellen:
+    1. Die Dienste kommen an Creator-Tabellen nur über einen Datenbank-Zugang, der an eine Creator-Seite gebunden ist. Er setzt den Filter selbst ein und verweigert Abfragen und Schreibvorgänge für eine andere Seite.
+    2. Verweise zwischen Creator-Tabellen enthalten `creator_id`. Verbundene Zeilen gehören deshalb immer derselben Seite.
+    3. Ein Architekturtest prüft bei jedem Push, dass kein Bereich diesen Weg umgeht.
+    4. Die Mandanten-Testmatrix (Kriterium 15) ruft jede Route als fremde Person auf.
+  - Seit Teil 1 von Abschnitt 29 laufen die Dienste ausserdem mit einem eigenen Datenbank-Benutzer, dem keine Tabelle gehört. Er kann die Schutzregeln der Datenbank nicht abschalten, zum Beispiel die Sperre gegen das Ändern des Kontobuchs.
+  - Row Level Security wäre eine fünfte Sperre, direkt in Postgres: Ohne passende Creator-Seite in der Verbindung lieferte die Datenbank keine Zeilen.
+  - Der Preis dafür:
+    - Jede Abfrage müsste in einer Transaktion laufen, die zuerst die Creator-Seite setzt. Das kostet bei jeder Anfrage einen zusätzlichen Weg zur Datenbank. Die gemessene Antwortzeit (PRD Abschnitt 12, im Bericht zu Abschnitt 28) würde neu gemessen.
+    - Einige Abläufe gehen bewusst über alle Seiten: der Entdecken-Feed, der Admin-Bereich, das Auszahlen, der Abgleich mit Stripe und die nächtlichen Aufräumjobs. Sie bräuchten einen Benutzer mit Ausnahme. Damit gäbe es wieder einen Zugang, der alles sieht.
+    - Das Schema hat 70 Tabellen mit einer `creator_id`. Jede bräuchte eine eigene Regel und Tests dazu.
+- **Vorschlag:**
+  1. In Stufe 1 keine Row Level Security. Der Schutz bleibt bei den vier Sperren im Code und beim eingeschränkten Datenbank-Benutzer.
+  2. Vor Stufe 2 wird das neu bewertet. Dann kommen Team-Mitglieder mit eigenen Rechten und mehr Abläufe über mehrere Seiten dazu.
+  3. Wenn du die zusätzliche Sperre schon früher willst, beginnt sie mit den heikelsten Tabellen: Kontobuch, Freischaltungen und Postfach. Die Abläufe über alle Seiten bekommen dann einen eigenen Benutzer, der nur lesen darf.
+- **Bis zur Antwort:** keine Row Level Security. Nichts ist blockiert.
+- **Blockiert:** nichts. Gebraucht vor Stufe 2.
 - **Antwort:** offen

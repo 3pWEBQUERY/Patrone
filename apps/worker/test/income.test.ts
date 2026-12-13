@@ -131,22 +131,29 @@ async function creatorWithTip(options: { locale?: string; page?: string | null }
   return { creatorId: creator.id, owner };
 }
 
-/** Moves a creator's bookings back by `ms`; the ledger refuses this outside tests. */
+/**
+ * Moves a creator's bookings back by `ms`; the ledger refuses this outside
+ * tests, and only the superuser may switch its trigger off.
+ */
 async function backdate(creatorId: string, ms: number) {
-  await client.$executeRawUnsafe(
-    `ALTER TABLE "ledger_transactions" DISABLE TRIGGER "ledger_transactions_append_only"`,
-  );
+  const admin = createPrismaClient(testDb.adminUrl, { maxConnections: 1 });
   try {
-    await client.$executeRawUnsafe(
-      `UPDATE "ledger_transactions" SET "created_at" = "created_at" - make_interval(secs => $2)
-        WHERE "creator_id" = $1::uuid`,
-      creatorId,
-      ms / 1000,
-    );
+    await admin.$transaction([
+      admin.$executeRawUnsafe(
+        `ALTER TABLE "ledger_transactions" DISABLE TRIGGER "ledger_transactions_append_only"`,
+      ),
+      admin.$executeRawUnsafe(
+        `UPDATE "ledger_transactions" SET "created_at" = "created_at" - make_interval(secs => $2)
+          WHERE "creator_id" = $1::uuid`,
+        creatorId,
+        ms / 1000,
+      ),
+      admin.$executeRawUnsafe(
+        `ALTER TABLE "ledger_transactions" ENABLE TRIGGER "ledger_transactions_append_only"`,
+      ),
+    ]);
   } finally {
-    await client.$executeRawUnsafe(
-      `ALTER TABLE "ledger_transactions" ENABLE TRIGGER "ledger_transactions_append_only"`,
-    );
+    await admin.$disconnect();
   }
 }
 

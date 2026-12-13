@@ -20,6 +20,7 @@ import {
   type MembershipPaymentRow,
   type MembershipRow,
 } from './subscriptions.js';
+import { prepareRoles, setupDatabaseRoles } from './roles.js';
 import type { TenantDb } from './tenant.js';
 
 /**
@@ -131,8 +132,41 @@ export async function prepareTestTemplate(): Promise<string> {
 
 export interface TestDatabase {
   readonly name: string;
+  /**
+   * What the code under test connects with: the services' role, which owns
+   * nothing, when AERA_TEST_DATABASE_ROLE=app (section 29); otherwise the
+   * superuser of DATABASE_URL.
+   */
   readonly url: string;
+  /** The superuser of DATABASE_URL, for fixtures that step around the rules on purpose. */
+  readonly adminUrl: string;
   drop(): Promise<void>;
+}
+
+/** The roles the tests use in place of the ones on Railway; names of their own, shared by all runs. */
+const TEST_OWNER = 'aera_test_owner';
+const TEST_APP = 'aera_test_app';
+
+/**
+ * A test role's password, derived from DATABASE_URL so that every run on the
+ * same server agrees on it without one being written down anywhere.
+ */
+function testRolePassword(role: string): string {
+  return createHash('sha256').update(`aera-test-role\0${role}\0${baseUrl()}`).digest('hex');
+}
+
+function asTestRole(url: string, role: string): string {
+  const parsed = new URL(url);
+  parsed.username = role;
+  parsed.password = testRolePassword(role);
+  return parsed.toString();
+}
+
+function wantsAppRole(): boolean {
+  const role = process.env.AERA_TEST_DATABASE_ROLE;
+  if (role === undefined || role === '' || role === 'admin') return false;
+  if (role === 'app') return true;
+  throw new Error('AERA_TEST_DATABASE_ROLE must be app or admin');
 }
 
 /** A fresh database with all migrations applied. */
@@ -142,14 +176,52 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   await withAdmin((admin) =>
     admin.query(`CREATE DATABASE ${quote(name)} TEMPLATE ${quote(template)}`),
   );
-  return {
-    name,
-    url: withDatabase(baseUrl(), name),
-    drop: () =>
-      withAdmin((admin) => admin.query(`DROP DATABASE IF EXISTS ${quote(name)} WITH (FORCE)`)).then(
-        () => undefined,
-      ),
-  };
+  const adminUrl = withDatabase(baseUrl(), name);
+  const drop = () =>
+    withAdmin((admin) => admin.query(`DROP DATABASE IF EXISTS ${quote(name)} WITH (FORCE)`)).then(
+      () => undefined,
+    );
+  if (!wantsAppRole()) return { name, url: adminUrl, adminUrl, drop };
+  try {
+    await prepareTestRoles();
+    // The same setup that runs before every deploy, on this database only.
+    await setupDatabaseRoles({
+      adminUrl,
+      migrationUrl: asTestRole(adminUrl, TEST_OWNER),
+      database: name,
+      owner: { name: TEST_OWNER, password: testRolePassword(TEST_OWNER) },
+      app: { name: TEST_APP, password: testRolePassword(TEST_APP) },
+    });
+  } catch (error) {
+    await drop();
+    throw error;
+  }
+  return { name, url: asTestRole(adminUrl, TEST_APP), adminUrl, drop };
+}
+
+let testRoles: Promise<void> | undefined;
+
+/**
+ * Creates the two test roles once per process, serialised with every other
+ * run on the server: roles belong to the whole server, and two runs creating
+ * the same role at once would collide.
+ */
+function prepareTestRoles(): Promise<void> {
+  testRoles ??= withAdmin(async (admin) => {
+    await admin.query('BEGIN');
+    try {
+      await admin.query("SELECT pg_advisory_xact_lock(hashtext('aera_test_template'))");
+      await prepareRoles(admin, [
+        { name: TEST_OWNER, password: testRolePassword(TEST_OWNER) },
+        { name: TEST_APP, password: testRolePassword(TEST_APP) },
+      ]);
+      await admin.query('COMMIT');
+    } catch (error) {
+      await admin.query('ROLLBACK');
+      throw error;
+    }
+  });
+  return testRoles;
 }
 
 let checkoutSequence = 0;

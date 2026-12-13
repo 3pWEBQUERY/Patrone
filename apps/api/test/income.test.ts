@@ -237,22 +237,30 @@ async function refund(s: Studio, paymentId: string | null, amount: number) {
   });
 }
 
-/** Moves every booking of a creator back in time, as if booked earlier. */
+/**
+ * Moves every booking of a creator back in time, as if booked earlier. Only
+ * the superuser may switch the ledger's trigger off, not the services' role.
+ */
 async function backdate(creatorId: string, ms: number) {
-  await client.$transaction([
-    client.$executeRawUnsafe(
+  const admin = new pg.Client({ connectionString: testDb.adminUrl });
+  await admin.connect();
+  try {
+    await admin.query('BEGIN');
+    await admin.query(
       `ALTER TABLE "ledger_transactions" DISABLE TRIGGER "ledger_transactions_append_only"`,
-    ),
-    client.$executeRawUnsafe(
+    );
+    await admin.query(
       `UPDATE "ledger_transactions" SET "created_at" = "created_at" - make_interval(secs => $2)
         WHERE "creator_id" = $1::uuid`,
-      creatorId,
-      ms / 1000,
-    ),
-    client.$executeRawUnsafe(
+      [creatorId, ms / 1000],
+    );
+    await admin.query(
       `ALTER TABLE "ledger_transactions" ENABLE TRIGGER "ledger_transactions_append_only"`,
-    ),
-  ]);
+    );
+    await admin.query('COMMIT');
+  } finally {
+    await admin.end();
+  }
 }
 
 const INCOME_KINDS = ['payment', 'refund', 'dispute', 'reversal'] as const;

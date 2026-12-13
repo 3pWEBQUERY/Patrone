@@ -14,7 +14,8 @@
     "migrate:deploy": "prisma migrate deploy",
     "lint": "eslint src test",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run --coverage"
+    "test": "vitest run --coverage",
+    "deploy:database": "tsx --env-file-if-exists=../../.env src/deploy-cli.ts"
   },
   "dependencies": {
     "@aera/config": "workspace:*",
@@ -28,6 +29,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "fast-check": "^4.11.0",
     "prisma": "7.10.1",
+    "tsx": "^4.23.15",
     "vitest": "^5.1.2"
   }
 }

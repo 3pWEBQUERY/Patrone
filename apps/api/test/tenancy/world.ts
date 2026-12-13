@@ -454,7 +454,9 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
       creatorId: creatorA.id,
       payoutAccountId: payoutAccount.id,
       providerPayoutId: 'po_GeheimeAuszahlungA',
-      amount: 987_654n,
+      // Eight digits: a shorter number turns up by chance in the random IDs of
+      // a response (x-request-id) often enough to fail the matrix now and then.
+      amount: 98_765_431n,
       currency: 'CHF',
       status: 'paid',
       arrivalAt: now,
@@ -688,7 +690,7 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     payoutReason: 'geheimer_grund_a',
     payoutId: payout.id,
     providerPayoutId: payout.providerPayoutId,
-    payoutAmount: '987654',
+    payoutAmount: '98765431',
     orderId: order.id,
     guestOrderId: guestOrder.id,
     guestEmail,

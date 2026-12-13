@@ -2288,6 +2288,12 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - `prisma.config.ts` nimmt für Migrationen `DATABASE_MIGRATION_URL`, wenn sie gesetzt ist; die Dienste nutzen `DATABASE_URL`.
     - Datenbanktests gegen das lokale Postgres: `aera_app` kann Trigger nicht abschalten, `session_replication_role` nicht setzen, keine Tabelle löschen, leeren oder ändern und keine Rolle anlegen. Ein UPDATE auf `ledger_entries` scheitert weiter am Trigger. Lesen und Schreiben gehen. Eine Tabelle aus einer späteren Migration bekommt die Rechte von selbst.
     - Row Level Security prüfen und das Ergebnis mit Vorschlag als Frage F-80 eintragen.
+    - **Stand Teil 1 (13.12.2026): gebaut, lokal geprüft.** Abweichend vom Plan heisst das Skript `deploy:database` und erledigt alles vor dem Start in einem Schritt: Rollen anlegen oder richten, `prisma migrate deploy` als `aera_owner`, danach die Rechte noch einmal setzen. So kann der Start nicht vergessen, die Rechte nach einer Migration nachzuziehen.
+      - `@aera/config` `loadDatabaseRolesConfig`: `DATABASE_ADMIN_URL`, `DATABASE_MIGRATION_URL` und `DATABASE_URL` müssen auf denselben Server und dieselbe Datenbank zeigen und drei verschiedene Benutzer nennen. Passwörter mit 16 bis 128 druckbaren Zeichen. Fehlermeldungen nennen nie einen Wert.
+      - `@aera/db` `roles.ts`: Das Passwort geht nur als SCRAM-Verifier an Postgres, nie im Klartext, also auch nicht in ein Log des Servers. Die Rollen haben weder Superuser- noch andere Sonderrechte, erben nichts und sind in keiner anderen Rolle Mitglied. Alles läuft in einer Transaktion unter einer Sperre. Ein zweiter Lauf ändert nichts. `aera_app` kommt nicht an `_prisma_migrations` und darf keine temporären Tabellen anlegen.
+      - Die Tests von API, Worker und Cron verbinden sich jetzt wie die Dienste auf Railway mit einer Rolle, der nichts gehört (`AERA_TEST_DATABASE_ROLE=app`). Nur zwei Testhilfen, die das Kontobuch zurückdatieren, nehmen bewusst den Superuser. Ein Wächtertest (`apps/api/test/database-role.test.ts`) schlägt fehl, sobald die Tests wieder mit mehr Rechten laufen.
+      - F-80 (Row Level Security) eingetragen, Vorschlag: nicht in Stufe 1.
+      - Tests: siehe `docs/berichte/29-bereitstellung.md`.
   - **Teil 2, Cloudflare-Cache:** Wird ein öffentliches Bild gelöscht oder ersetzt, leert die API seine Adressen im Cache von Cloudflare. Gebaut hinter einer Schnittstelle mit `CLOUDFLARE_ZONE_ID` und Token, getestet gegen einen Nachbau der Cloudflare-API. Ohne Zone bleibt es bei höchstens einem Tag im Cache (`max-age`). Der echte Test hängt an F-23.
   - **Teil 3, Staging:** Die Umgebung «vorschau» wird zu Staging ausgebaut, statt eine weitere Umgebung daneben zu stellen. So bleiben Alexanders Konto und die Daten erhalten, und die Kosten fallen nur einmal an.
     - Datenbank-Benutzer aus Teil 1: `preDeploy` mit `DATABASE_MIGRATION_URL`, alle Dienste mit `aera_app`.
@@ -2300,7 +2306,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Teil 6, Produktion:** wartet auf F-79.
   - **Bericht** `docs/berichte/29-bereitstellung.md` mit allem, was auf Railway angelegt ist, und einem Ablauf, nach dem die Produktion entsteht.
   - **Neue Fragen:** F-78 (Sicherung ausserhalb von Railway), F-79 (Produktion vor Domain und Stripe-Freigabe), F-80 (Row Level Security, nach Teil 1).
-- **Stand:** in Arbeit (Plan, 13.12.2026). Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
+- **Stand:** in Arbeit (Teil 1 gebaut, 13.12.2026). Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
 
 ---
 

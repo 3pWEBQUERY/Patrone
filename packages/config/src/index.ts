@@ -613,6 +613,29 @@ export interface StorageSetupConfig {
   webOrigin: string;
 }
 
+/** A database role that logs in with a password. */
+export interface DatabaseRole {
+  readonly name: string;
+  /** A secret, never logged. */
+  readonly password: string;
+}
+
+/**
+ * What the role setup needs (section 29): the services connect with a role
+ * that owns nothing, the migrations with the owner of the schema.
+ */
+export interface DatabaseRolesConfig {
+  /** A superuser of the server: creates the roles and hands every object to the owner. */
+  adminUrl: string;
+  /** The owner's connection, for the migrations. */
+  migrationUrl: string;
+  /** The database the three URLs point to. */
+  database: string;
+  owner: DatabaseRole;
+  /** The role in DATABASE_URL, the one the services connect with. */
+  app: DatabaseRole;
+}
+
 export class ConfigError extends Error {
   readonly issues: readonly string[];
 
@@ -1088,4 +1111,87 @@ function mailConfig(
 export function loadStorageSetupConfig(env: Env = process.env): StorageSetupConfig {
   const parsed = parse(storageSetupSchema, env);
   return { storage: storageConfig(parsed), webOrigin: parsed.WEB_ORIGIN };
+}
+
+const postgresUrl = apiSchema.shape.DATABASE_URL;
+
+const databaseRolesSchema = z.object({
+  DATABASE_ADMIN_URL: postgresUrl,
+  DATABASE_MIGRATION_URL: postgresUrl,
+  DATABASE_URL: postgresUrl,
+});
+
+/** Lower-case names only, so that a name never needs quoting to mean the same. */
+const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
+/**
+ * Printable ASCII without spaces: SASLprep leaves such a password as it is,
+ * so the SCRAM verifier the setup computes is the one the server expects.
+ */
+const ROLE_PASSWORD = /^[\x21-\x7e]{16,128}$/;
+
+function decoded(part: string): string | null {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return null;
+  }
+}
+
+/** Reads what the role setup needs; only names and rules are reported, never a value. */
+export function loadDatabaseRolesConfig(env: Env = process.env): DatabaseRolesConfig {
+  const parsed = parse(databaseRolesSchema, env);
+  const urls = {
+    DATABASE_ADMIN_URL: new URL(parsed.DATABASE_ADMIN_URL),
+    DATABASE_MIGRATION_URL: new URL(parsed.DATABASE_MIGRATION_URL),
+    DATABASE_URL: new URL(parsed.DATABASE_URL),
+  };
+  const issues: string[] = [];
+  const server = (url: URL) =>
+    `${url.hostname.toLowerCase()}:${url.port || '5432'}${decoded(url.pathname) ?? url.pathname}`;
+  const database = decoded(urls.DATABASE_URL.pathname.slice(1)) ?? '';
+  if (database === '') issues.push('DATABASE_URL: names no database');
+  for (const name of ['DATABASE_ADMIN_URL', 'DATABASE_MIGRATION_URL'] as const) {
+    if (server(urls[name]) !== server(urls.DATABASE_URL)) {
+      issues.push(`${name}: must point to the same server and database as DATABASE_URL`);
+    }
+  }
+  const users = {} as Record<keyof typeof urls, string>;
+  for (const [name, url] of Object.entries(urls) as [keyof typeof urls, URL][]) {
+    users[name] = decoded(url.username) ?? '';
+    if (!ROLE_NAME.test(users[name])) {
+      issues.push(`${name}: the user must be a lower-case name of letters, digits and _`);
+    }
+  }
+  if (users.DATABASE_MIGRATION_URL === users.DATABASE_ADMIN_URL) {
+    issues.push(
+      'DATABASE_MIGRATION_URL: the owner must not be the superuser of DATABASE_ADMIN_URL',
+    );
+  }
+  if (users.DATABASE_URL === users.DATABASE_ADMIN_URL) {
+    issues.push(
+      'DATABASE_URL: the services must not connect as the superuser of DATABASE_ADMIN_URL',
+    );
+  }
+  if (users.DATABASE_URL === users.DATABASE_MIGRATION_URL) {
+    issues.push(
+      'DATABASE_URL: the services must not connect as the owner of DATABASE_MIGRATION_URL',
+    );
+  }
+  const passwords = {} as Record<'DATABASE_MIGRATION_URL' | 'DATABASE_URL', string>;
+  for (const name of ['DATABASE_MIGRATION_URL', 'DATABASE_URL'] as const) {
+    passwords[name] = decoded(urls[name].password) ?? '';
+    if (!ROLE_PASSWORD.test(passwords[name])) {
+      issues.push(
+        `${name}: the password must be 16 to 128 printable ASCII characters without spaces`,
+      );
+    }
+  }
+  if (issues.length > 0) throw new ConfigError(issues);
+  return {
+    adminUrl: parsed.DATABASE_ADMIN_URL,
+    migrationUrl: parsed.DATABASE_MIGRATION_URL,
+    database,
+    owner: { name: users.DATABASE_MIGRATION_URL, password: passwords.DATABASE_MIGRATION_URL },
+    app: { name: users.DATABASE_URL, password: passwords.DATABASE_URL },
+  };
 }
