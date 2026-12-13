@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 20a: Seite auslaufen lassen
 
 **Datum:** 12.12.2026
-**Stand:** fertig. Gebaut und lokal geprüft, gegen den lokalen Stripe-Ersatz. Die **Prüfung im Stripe-Testmodus ist nicht gelaufen**: Es gibt keinen Testschlüssel, und das Netz dieser Umgebung lässt `api.stripe.com` nicht durch (F-26). CI: folgt.
+**Stand:** fertig. Gebaut und lokal geprüft, gegen den lokalen Stripe-Ersatz. Die **Prüfung im Stripe-Testmodus ist nicht gelaufen**: Es gibt keinen Testschlüssel, und das Netz dieser Umgebung lässt `api.stripe.com` nicht durch (F-26). CI: grün (Lauf 49042853153).
 
 Gebaut nach Alexanders Entscheid zu **F-13**: Ein Creator kann die Seite offline nehmen, auch wenn noch Fans für eine Mitgliedschaft zahlen. Die Seite bleibt dann online, bis die letzte Mitgliedschaft ausgelaufen ist. Die Mitglieder bekommen eine Nachricht, entweder den Vorschlag von Aera oder einen eigenen Text, sofort oder geplant. In der AskUserQuestion entschied Alexander «Nur Mitglieder»: Während des Auslaufens sehen nur noch die Mitglieder die Seite. Was weder er noch PRD oder Vorlage regelten, steht in **F-69** und ist wie vorgeschlagen gebaut. Die Vorlage hat nur den Knopf «Seite offline nehmen». Dialog, Leiste, Hinweise und E-Mails folgen ihren Bauteilen und ihrem Wortlaut.
 
@@ -12,8 +12,8 @@ Gebaut nach Alexanders Entscheid zu **F-13**: Ein Creator kann die Seite offline
 | 2 | `3a96d00` | Zugriff, Sperren, Worker, E-Mails |
 | 3 | `2bcd9df` | API mit Mandantenmatrix |
 | – | `1df7eeb` | Tests für die geteilten Sperren in `@aera/email` (CI war rot, siehe unten) |
-| 4 | dieser | Web, Browser-Tests, Fotos, Bericht |
-| – | folgt | Ergebnis der CI |
+| 4 | `042a7b1` | Web, Browser-Tests, Fotos, Bericht |
+| – | dieser | Ergebnis der CI |
 
 ## Kurz
 
@@ -149,4 +149,4 @@ Beim Vergleich aufgefallen:
 
 - **`2bcd9df` (Teil 3): rot.** Lauf 49040006116, Job «Lint, types, tests». Die Funktionsabdeckung von `@aera/email` lag bei 89,83 % und damit unter 90 %. `action-locks.ts` war in Teil 2 aus der API ins Paket gezogen worden, ohne eigenen Test, und `paymentsClosureJobId` war ungetestet.
 - **`1df7eeb`: grün.** Lauf 49040898690: «Lint, types, tests» und die Browser-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px. Neu sind die Tests für die Sperren gegen Redis und für den Auftrag `closure`; `@aera/email` hat jetzt 81 Tests, 100 % Funktionen.
-- **Dieser Commit:** folgt.
+- **`042a7b1` (Teil 4): grün.** Lauf 49042853153: «Lint, types, tests» und die Browser-Tests in Chromium, Firefox und WebKit bei 390 und 1440 px, darunter `e2e/auslaufen.spec.ts`. Damit sind auch die vier Tests in `mein-bereich.spec.ts` grün, die lokal ohne S3 rot waren.

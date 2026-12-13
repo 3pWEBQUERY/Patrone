@@ -980,7 +980,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - E-Mails de-CH und en: «Seite wird offline genommen» (Vorschlag oder eigener Text, dazu Ende der Mitgliedschaft) und «Seite bleibt online».
   - **Teil 3, API:** `GET`, `POST` (zweiter Faktor) und `DELETE` (zweiter Faktor) auf `/v1/creators/:creatorId/page/closure`, Vorschau der vorgeschlagenen Nachricht mit letztem Termin, Stand in Launch-Ansicht, Studio, Fan-Ansicht und «Mitgliedschaften»; Mandantenmatrix.
   - **Teil 4, Web:** Dialog «Seite offline nehmen» mit Nachricht (Vorschlag oder eigener Text), Termin und Bestätigung; Stand und «Offline-Nehmen zurücknehmen» in «Mein Bereich» und im Studio; Hinweis für Mitglieder auf der Seite und unter «Mitgliedschaften»; E2E mit dem Stripe-Ersatz, Fotos 390 und 1440 px, axe, Bericht.
-- **Stand:** fertig (12.12.2026). Bericht `docs/berichte/20a-auslaufen.md`. Nicht gelaufen: die Prüfung im Stripe-Testmodus (F-26).
+- **Stand:** fertig (12.12.2026). Bericht `docs/berichte/20a-auslaufen.md`. CI grün (Lauf 49042853153, Commit `042a7b1`). Nicht gelaufen: die Prüfung im Stripe-Testmodus (F-26).
   - Teil 4 fertig (12.12.2026):
     - Dialog «Seite offline nehmen?» mit Vorschlag oder eigenem Text (Zeichenzähler), «Sofort» oder «Geplant» bis zum letzten Termin, Fehlern am Feld und dem Weg zum zweiten Faktor. Dialog «Seite online lassen?».
     - Leiste «Deine Seite läuft aus.» in «Mein Bereich» mit laufenden Mitgliedschaften, «Offline spätestens», Stand der Nachricht und «Offline-Nehmen zurücknehmen»; Karte auf Studio › Start.
