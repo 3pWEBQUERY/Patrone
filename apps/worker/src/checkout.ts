@@ -40,9 +40,11 @@ import type {
   OrderChanged,
   PaymentProvider,
   ProviderCheckout,
+  StreamAlertRaised,
 } from '@aera/payments';
 import type { QueuedJob } from './data-export.js';
 import { announceInbox, fanInboxUrl, paidMessageMail } from './inbox-mail.js';
+import { raiseAlertOf } from './stream-alerts.js';
 
 /**
  * Fulfils one-off purchases and tips (section 19, PRD KA-1 to KA-4) from
@@ -77,6 +79,8 @@ export interface CheckoutDeps {
   readonly orderEvents: { changed(event: OrderChanged): Promise<void> };
   /** The inbox (section 24): signs the e-mails' unsubscribe links, tells the open pages. */
   readonly inbox: InboxLink;
+  /** Tells the API that a page has a new stream alert (section 25). */
+  readonly streamAlertEvents: { changed(event: StreamAlertRaised): Promise<void> };
   readonly platform: CheckoutPlatform;
   readonly logger: Logger;
   readonly now: () => Date;
@@ -307,9 +311,10 @@ async function sendReceipt(
 }
 
 /**
- * Steps 2 to 4 for a paid order; each finds itself done when it was. A paid
+ * Steps 2 to 6 for a paid order; each finds itself done when it was. A paid
  * message gets its transfer with the answer (section 24, PRD section 9):
- * until then the creator has delivered nothing.
+ * until then the creator has delivered nothing. Last, a tip or a purchase
+ * raises its stream alert (section 25).
  */
 async function afterPayment(
   deps: CheckoutDeps,
@@ -345,6 +350,17 @@ async function afterPayment(
     if (sent === 'no_address') deps.logger.info(log, 'no receipt e-mail: the account is deleted');
   }
   if (order.kind === 'message') await tellOfPaidMessage(deps, tenant, order, log);
+  if (order.kind === 'tip') {
+    await raiseAlertOf(
+      deps,
+      tenant,
+      paymentId,
+      { kind: 'tip', amount: order.amount, currency: order.currency },
+      log,
+    );
+  } else if (order.kind === 'post' || order.kind === 'product') {
+    await raiseAlertOf(deps, tenant, paymentId, { kind: 'purchase', item: order.kind }, log);
+  }
 }
 
 /**

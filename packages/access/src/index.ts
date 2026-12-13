@@ -20,6 +20,7 @@ export {
   type ResourceRef,
   type ResourceResolver,
   type ResourceResolvers,
+  type StreamAlertSourceAccess,
 } from './access-control.js';
 export {
   attachmentMediaHolders,

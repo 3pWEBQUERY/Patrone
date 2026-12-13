@@ -2,7 +2,7 @@ import type { RecoverySettings } from '../src/membership-mail.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Queue, QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { pino } from 'pino';
 import { createPlatformAccess } from '@aera/access';
 import {
@@ -13,7 +13,9 @@ import {
   findOrder,
   loadJournal,
   openOrder,
+  renewStreamAlertLink,
   saveInboxSettings,
+  saveStreamAlertSettings,
   setPostRules,
   type Database,
   type NewOrder,
@@ -23,7 +25,13 @@ import {
   type TenantDb,
 } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
-import { deletedEmail, formatMoney, money } from '@aera/domain';
+import {
+  defaultStreamAlertSettings,
+  deletedEmail,
+  formatMoney,
+  money,
+  type StreamAlertSettings,
+} from '@aera/domain';
 import {
   EMAIL_QUEUE,
   inboxPaidMail,
@@ -40,6 +48,7 @@ import {
   type NewCheckout,
   type OrderChanged,
   type ProviderCheckout,
+  type StreamAlertRaised,
 } from '@aera/payments';
 import { createMemoryProvider, type MemoryProvider } from '@aera/payments/testing';
 import { memoryLocks } from './locks.js';
@@ -95,6 +104,7 @@ const logLines: string[] = [];
 const logger = pino({ level: 'info' }, { write: (line: string) => void logLines.push(line) });
 let mails: QueuedJob<EmailJob>[] = [];
 let announced: OrderChanged[] = [];
+let alertsHeard: StreamAlertRaised[] = [];
 let inboxHeard: InboxChanged[] = [];
 
 function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
@@ -126,6 +136,11 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     },
     platform: PLATFORM,
     recovery: RECOVERY,
+    streamAlertEvents: {
+      async changed(event) {
+        alertsHeard.push(event);
+      },
+    },
     inbox: {
       linkKey: RECOVERY.linkKey,
       events: {
@@ -159,6 +174,7 @@ beforeEach(() => {
   clock = new Date();
   mails = [];
   announced = [];
+  alertsHeard = [];
   inboxHeard = [];
   logLines.length = 0;
 });
@@ -1008,6 +1024,172 @@ describe('what needs another attempt or a person', () => {
 
     const missing = await event('completed', 'cs_test_missing');
     expect(await processEvent(deps(), missing)).toBe('ignored');
+  });
+});
+
+describe('stream alerts (section 25)', () => {
+  /** Opens the browser source's link, with the triggers given on top of the starting values. */
+  async function streaming(s: Shop, change: Partial<StreamAlertSettings> = {}): Promise<void> {
+    await renewStreamAlertLink(s.tenant, {
+      tokenHash: randomBytes(32),
+      at: clock,
+      mainCurrency: 'CHF',
+    });
+    if (Object.keys(change).length === 0) return;
+    await saveStreamAlertSettings(
+      s.tenant,
+      { ...defaultStreamAlertSettings('CHF'), ...change },
+      { imageMaxBytes: 2_097_152, soundMaxBytes: 1_048_576, soundMaxSeconds: 10 },
+    );
+  }
+
+  async function paid(s: Shop, input: NewOrder): Promise<OrderRow> {
+    const { order, checkoutId } = await opened(s, input);
+    provider.endCheckout(checkoutId, { kind: 'paid' });
+    expect((await handle('completed', checkoutId)).outcome).toBe('processed');
+    return orderOf(s, order.id);
+  }
+
+  const alertsOf = (s: Shop) =>
+    s.tenant.streamAlert.findMany({
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, kind: true, paymentId: true, test: true, createdAt: true },
+    });
+
+  it('raises the alert of a tip once, and tells the open sources once', async () => {
+    const s = await shop();
+    await streaming(s);
+    const { order, checkoutId } = await opened(s, tipOrder(s));
+    provider.endCheckout(checkoutId, { kind: 'paid' });
+    await handle('completed', checkoutId);
+    const tip = await orderOf(s, order.id);
+
+    const alerts = await alertsOf(s);
+    expect(alerts).toEqual([
+      {
+        id: expect.any(String),
+        kind: 'tip',
+        paymentId: tip.paymentId,
+        test: false,
+        createdAt: clock,
+      },
+    ]);
+    expect(alertsHeard).toEqual([{ creatorId: s.creatorId, alertId: alerts[0]?.id }]);
+
+    // The same payment's events again: no second alert, no second word.
+    await handle('async_payment_succeeded', checkoutId);
+    await handle('completed', checkoutId);
+    expect(await alertsOf(s)).toHaveLength(1);
+    expect(alertsHeard).toHaveLength(1);
+  });
+
+  it('raises none while the page has no link for a browser source', async () => {
+    const s = await shop();
+    await paid(s, tipOrder(s));
+    expect(await alertsOf(s)).toEqual([]);
+    expect(alertsHeard).toEqual([]);
+  });
+
+  it('raises none for a tip below the minimum, or with the trigger off', async () => {
+    const s = await shop();
+    await streaming(s, { minTip: 1500 });
+    await paid(s, tipOrder(s));
+    expect(await alertsOf(s)).toEqual([]);
+
+    await streaming(s, { tip: false, minTip: 100 });
+    await paid(s, tipOrder(s));
+    expect(await alertsOf(s)).toEqual([]);
+
+    // From the minimum on, it shows.
+    await streaming(s, { minTip: 1000 });
+    await paid(s, tipOrder(s));
+    expect((await alertsOf(s)).map((alert) => alert.kind)).toEqual(['tip']);
+  });
+
+  it('compares a tip in another currency at the reference rates, exactly', async () => {
+    const s = await shop();
+    await streaming(s, { minTip: 300 });
+    // Shared by this file's tests: the only rates stored here.
+    await db.exchangeRates.store({
+      date: '2026-01-05',
+      perEuro: new Map([['CHF', 940_000n]]),
+    });
+    const eur = (amount: number): NewOrder => ({ ...tipOrder(s), amount, currency: 'EUR' });
+    // EUR 3.19 is CHF 2.9986: below CHF 3.00.
+    await paid(s, eur(319));
+    expect(await alertsOf(s)).toEqual([]);
+    // EUR 3.20 is CHF 3.008.
+    const enough = await paid(s, eur(320));
+    expect(await alertsOf(s)).toMatchObject([{ kind: 'tip', paymentId: enough.paymentId }]);
+  });
+
+  it('raises the alert of a post or product bought, once the creator switched it on', async () => {
+    const s = await shop();
+    await streaming(s);
+    // «Einzelkauf» is off to begin with (template).
+    await paid(s, postOrder(s));
+    expect(await alertsOf(s)).toEqual([]);
+
+    await streaming(s, { purchase: true });
+    const post = await paid(s, postOrder(s));
+    const product = await paid(s, productOrder(s, guest()));
+    expect(await alertsOf(s)).toMatchObject([
+      { kind: 'purchase', paymentId: post.paymentId },
+      { kind: 'purchase', paymentId: product.paymentId },
+    ]);
+    expect(alertsHeard).toHaveLength(2);
+  });
+
+  it('raises none for a paid message, whatever is switched on (F-74 point 2)', async () => {
+    const s = await shop();
+    await streaming(s, { purchase: true, minTip: 100 });
+    await paid(s, await messageOrder(s));
+    expect(await alertsOf(s)).toEqual([]);
+    expect(alertsHeard).toEqual([]);
+  });
+
+  it('keeps the alert and the payment when the word to the sources does not get through', async () => {
+    const s = await shop();
+    await streaming(s);
+    const { order, checkoutId } = await opened(s, tipOrder(s));
+    provider.endCheckout(checkoutId, { kind: 'paid' });
+    const id = await event('completed', checkoutId);
+    const silent = deps({
+      streamAlertEvents: {
+        async changed() {
+          throw new Error('redis is down');
+        },
+      },
+    });
+    expect(await processEvent(silent, id)).toBe('processed');
+    expect((await orderOf(s, order.id)).status).toBe('paid');
+    expect(await alertsOf(s)).toHaveLength(1);
+    expect(logged()).toContain('stream alert not announced');
+  });
+
+  it('never fails a payment for its alert: a fault is logged and the alert left out', async () => {
+    const s = await shop();
+    await streaming(s);
+    const { order, checkoutId } = await opened(s, { ...tipOrder(s), currency: 'EUR' });
+    provider.endCheckout(checkoutId, { kind: 'paid' });
+    const id = await event('completed', checkoutId);
+    const broken = deps({
+      db: {
+        ...db,
+        exchangeRates: {
+          ...db.exchangeRates,
+          async latest() {
+            throw new Error('rates unreadable');
+          },
+        },
+      },
+    });
+    expect(await processEvent(broken, id)).toBe('processed');
+    expect((await orderOf(s, order.id)).status).toBe('paid');
+    expect(mails).toHaveLength(1);
+    expect(await alertsOf(s)).toEqual([]);
+    expect(logged()).toContain('stream alert not raised');
+    expect(logged()).toContain('rates unreadable');
   });
 });
 

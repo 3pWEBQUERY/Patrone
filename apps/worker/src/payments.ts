@@ -39,13 +39,16 @@ import {
 import {
   encodeMembershipChanged,
   encodeOrderChanged,
+  encodeStreamAlertRaised,
   MEMBERSHIP_EVENTS_CHANNEL,
   ORDER_EVENTS_CHANNEL,
   ProviderError,
+  STREAM_ALERT_EVENTS_CHANNEL,
   type MembershipChanged,
   type OrderChanged,
   type PaymentProvider,
   type ProviderTransfer,
+  type StreamAlertRaised,
 } from '@aera/payments';
 import {
   CHECKOUT_EVENT_PREFIX,
@@ -151,6 +154,8 @@ export interface PaymentsDeps {
   readonly membershipEvents: { changed(event: MembershipChanged): Promise<void> };
   /** A paid message (section 24): its e-mail's unsubscribe link and the open pages. */
   readonly inbox: InboxLink;
+  /** Tells the API that a page has a new stream alert (section 25). */
+  readonly streamAlertEvents: { changed(event: StreamAlertRaised): Promise<void> };
   readonly platform: CheckoutPlatform;
   /** Payment recovery (section 21): the grace period, the reminder and the link of the e-mails. */
   readonly recovery: RecoverySettings;
@@ -922,7 +927,7 @@ const DAY_SECONDS = 24 * 60 * 60;
 
 export interface PaymentsWorkerDeps extends Omit<
   PaymentsDeps,
-  'jobs' | 'emails' | 'orderEvents' | 'membershipEvents' | 'locks' | 'inbox'
+  'jobs' | 'emails' | 'orderEvents' | 'membershipEvents' | 'locks' | 'inbox' | 'streamAlertEvents'
 > {
   /** Its own connection, with maxRetriesPerRequest null (BullMQ blocks on it). */
   readonly connection: Redis;
@@ -935,6 +940,8 @@ export interface PaymentsWorkerDeps extends Omit<
   readonly membershipChannel?: string;
   /** Where changes of conversations go; INBOX_EVENTS_CHANNEL unless a test sets another. */
   readonly inboxChannel?: string;
+  /** Where new stream alerts go; STREAM_ALERT_EVENTS_CHANNEL unless a test sets another. */
+  readonly streamAlertChannel?: string;
 }
 
 export interface PaymentsWorker {
@@ -966,6 +973,7 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
   const orderChannel = deps.orderChannel ?? ORDER_EVENTS_CHANNEL;
   const membershipChannel = deps.membershipChannel ?? MEMBERSHIP_EVENTS_CHANNEL;
   const inboxChannel = deps.inboxChannel ?? INBOX_EVENTS_CHANNEL;
+  const streamAlertChannel = deps.streamAlertChannel ?? STREAM_ALERT_EVENTS_CHANNEL;
   const full: PaymentsDeps = {
     ...deps,
     locks: createRedisActionLocks(deps.connection, deps.actionLockPrefix ?? ACTION_LOCK_PREFIX),
@@ -977,6 +985,11 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
     membershipEvents: {
       async changed(event) {
         await deps.connection.publish(membershipChannel, encodeMembershipChanged(event));
+      },
+    },
+    streamAlertEvents: {
+      async changed(event) {
+        await deps.connection.publish(streamAlertChannel, encodeStreamAlertRaised(event));
       },
     },
     // The links of e-mails are signed with the one key, as those of payment recovery.

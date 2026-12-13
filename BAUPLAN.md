@@ -1742,7 +1742,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Ungültiges und erneuertes Token liefert nichts.
       - Testalert in Vorschau und Quelle.
     - Fotos 390 und 1440 px, axe, Bericht.
-- **Stand:** in Arbeit. Teil 1 gebaut und lokal geprüft (domain 543, config 48, db 543 Tests bestanden; Typen und Lint aller Pakete grün).
+- **Stand:** in Arbeit. Teil 1 gebaut und lokal geprüft (domain 543, config 48, db 543 Tests bestanden; Typen und Lint aller Pakete grün). Teil 2a (Zugriff, Worker, Cron) gebaut und lokal geprüft; Teil 2b (API) folgt.
   - **Teil 1 gebaut (13.12.2026):**
     - `domain` (`stream/alerts.ts`):
       - Einstellungen mit Startwerten der Vorlage: Mitgliedschaft und Trinkgeld an, Einzelkauf aus, Mindestbetrag 3, Dauer 6 s, Nachricht zeigen, Papier `#fbf7ef`, Tinte `#242333`, Akzent der Seite, Mitte, kein Bild, kein Ton, Lautstärke 100 %.
@@ -1764,6 +1764,23 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Über alle Seiten: die Seite zum Token (`db.streamAlerts.sourceByToken`) und das Aufräumen mit einem Audit-Eintrag je Lauf (`stream_alerts.purge`).
     - Tests: domain 25 neue (mit Eigenschaftstest für die Umrechnung), config 1 neuer, db 25 neue (`test/stream.test.ts`: Grenzen, Bild und Ton, Link, Idempotenz, falsche Art, fremde Seite, Unveränderlichkeit, Nachholung, Anzeige, Aufräumen).
     - Abweichung vom Plan: Token erzeugen, hashen und prüfen kommt nicht in `domain`, sondern nutzt in Teil 2 die bestehenden Helfer der API (`auth/tokens.ts`). Gesucht wird über den eindeutigen Hash, ein Vergleich im Klartext entfällt.
+  - **Teil 2a gebaut (13.12.2026): Zugriff, Worker, Cron**
+    - `@aera/access`: `streamAlertSource(tokenHash)` liefert zur Quelle die Seite, den Zeitpunkt des Links und die Medien, die die Quelle laden darf (Bild und Ton der Einstellungen, nicht im Papierkorb). Nichts liefert sie bei unbekanntem oder altem Token, bei gesperrter Seite oder gesperrter Person, der die Seite gehört, und wenn der Bereich «Stream» aus ist (durch Wahl oder Creator-Typ).
+    - `@aera/payments`: Kanal `aera:stream-alerts:changed` mit `{creatorId, alertId}`; nur Kennungen, geprüft beim Lesen.
+    - Worker (`stream-alerts.ts`): Als letzter Schritt nach der Buchung legt er den Alert an:
+      - nach Trinkgeld ab dem Mindestbetrag (fremde Währung über den EZB-Kurs),
+      - nach Kauf eines Beitrags oder Produkts,
+      - nach der ersten Zahlung einer Mitgliedschaft (`isFirstMembershipPayment`, dieselbe Regel wie die Beitritts-E-Mail).
+      - Nachrichten und Anhänge lösen keinen aus.
+      - Ohne Link für eine Browser-Quelle entsteht kein Alert.
+      - Ein doppelt zugestelltes Ereignis legt keinen zweiten an und meldet nichts.
+      - Ein Fehler beim Alert wird geloggt und lässt die Zahlung nie fehlschlagen; schlägt nur die Meldung über Redis fehl, bleibt der Alert stehen und die Quelle findet ihn beim nächsten Blick.
+    - Cron-Job `stream-alerts`: löscht Alerts nach `STREAM_ALERT_KEEP_HOURS`, mit einem Audit-Eintrag je Lauf; in der CI wird er wie die anderen Jobs einmal gestartet. Zeitplan stündlich (Abschnitt 29).
+    - Tests:
+      - access 5 neue (`test/stream.test.ts`), payments 2 neue, worker 10 neue (Trinkgeld einmal und einmal gemeldet, ohne Link, unter dem Minimum und Auslöser aus, fremde Währung genau an der Grenze, Einzelkauf erst nach Einschalten, keine Nachricht, Meldung scheitert, Fehler beim Alert; erste Mitgliedschaftszahlung ja, Verlängerung nein, «Neues Mitglied» aus).
+      - cron 1 neuer in `test/cli.test.ts`. Lokal ohne S3 bricht diese Datei wie bisher ab; der Job wurde lokal mit einer gleichwertigen Prüfung ohne Speicher-Vorbereitung bestätigt (2 Alerts, 1 gelöscht). Die CI führt den Test aus.
+    - Lokal: access 90/90, payments 122 (2 übersprungen), worker 224 bestanden und 5 rot (die bekannten ohne ClamAV und S3), cron 12 bestanden (3 Dateien brechen ohne S3 ab, wie bisher); Lint und Typen grün.
+    - Eigene Festlegung: Ist der Bereich «Stream» aus, bekommt die Quelle nichts (wie beim Postfach). Der Worker legt den Alert trotzdem an, wenn ein Link besteht; er verfällt nach der Aufbewahrungszeit.
 
 ### 26. Patreon-Import und «Creator wirbt Creator»
 - **PRD:** W-1, W-2.
@@ -1819,7 +1836,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Dienste web, api, worker und cron; Postgres, Redis, Bucket je Umgebung.
   - Variablen je Umgebung.
   - Migrationen vor dem Start, mit einem eigenen Datenbank-Benutzer. Die Dienste verbinden sich mit einem Benutzer, dem die Tabellen nicht gehören und der Trigger nicht abschalten kann; zu prüfen ist zusätzlich Row Level Security.
-  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan: `trash`, `uploads`, `sign-in-records` und `exchange-rates` (Abschnitt 7, nach dem Tageskurs der EZB um etwa 16 Uhr) je einmal täglich; `publish-scheduled` (Abschnitt 8) alle 5 Minuten; dazu `onboarding-report` (wertet die letzten 30 Tage aus; den Zeitplan lege ich bei der Einrichtung fest).
+  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan: `trash`, `uploads`, `sign-in-records` und `exchange-rates` (Abschnitt 7, nach dem Tageskurs der EZB um etwa 16 Uhr) je einmal täglich; `publish-scheduled` (Abschnitt 8) alle 5 Minuten; `stream-alerts` (Abschnitt 25) stündlich; dazu `onboarding-report` (wertet die letzten 30 Tage aus; den Zeitplan lege ich bei der Einrichtung fest).
   - ClamAV als eigener Dienst, der seine Definitionen laufend aktualisiert (F-30).
   - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt.
   - Cloudflare davor. Wird ein öffentliches Bild (Profil, Titelbild) gelöscht, entfernt die API seine Adressen aus dem Cache; bis dahin bleibt es höchstens einen Tag (`max-age`) in Caches.

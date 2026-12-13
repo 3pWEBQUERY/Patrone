@@ -20,3 +20,9 @@ export {
   type ProviderMembershipState,
 } from './membership-state.js';
 export { payWithNewMethod, recoveryCheckoutKey } from './recovery.js';
+export {
+  decodeStreamAlertRaised,
+  encodeStreamAlertRaised,
+  STREAM_ALERT_EVENTS_CHANNEL,
+  type StreamAlertRaised,
+} from './stream-alert-events.js';

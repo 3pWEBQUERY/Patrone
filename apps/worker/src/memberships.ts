@@ -31,6 +31,7 @@ import {
 } from '@aera/db';
 import {
   formatMoney,
+  isFirstMembershipPayment,
   money,
   paymentJournal,
   PaymentRuleError,
@@ -52,9 +53,11 @@ import {
   type ProviderCheckout,
   type ProviderInvoice,
   type ProviderSubscription,
+  type StreamAlertRaised,
 } from '@aera/payments';
 import { yearInZurich, type CheckoutHandled, type CheckoutPlatform } from './checkout.js';
 import type { QueuedJob } from './data-export.js';
+import { raiseAlertOf } from './stream-alerts.js';
 import {
   membershipsUrl,
   sendRecoveryMail,
@@ -98,6 +101,8 @@ export interface MembershipDeps {
   readonly emails: { queue(jobs: readonly QueuedJob<EmailJob>[]): Promise<void> };
   /** Tells the API that a membership changed, for the fan's open page. */
   readonly membershipEvents: { changed(event: MembershipChanged): Promise<void> };
+  /** Tells the API that a page has a new stream alert (section 25). */
+  readonly streamAlertEvents: { changed(event: StreamAlertRaised): Promise<void> };
   readonly platform: CheckoutPlatform;
   /** Payment recovery (section 21): the grace period, the reminder and the link of the e-mails. */
   readonly recovery: RecoverySettings;
@@ -597,7 +602,10 @@ async function sendJoined(
   await markMembershipMailed(tenant, membership.id, deps.now());
 }
 
-/** Steps 2 to 5 for a paid invoice; each finds itself done when it was. */
+/**
+ * Steps 2 to 6 for a paid invoice; each finds itself done when it was. The
+ * first payment of a membership raises its stream alert last (section 25).
+ */
 async function afterPayment(
   deps: MembershipDeps,
   tenant: TenantDb,
@@ -623,10 +631,14 @@ async function afterPayment(
     year: yearInZurich(payment.paidAt),
   });
   await takeMandate(deps, payment.userId, membership, provided, log);
-  const first = membership.startedAt?.getTime() === payment.paidAt.getTime();
+  const first = isFirstMembershipPayment({
+    paidAt: payment.paidAt,
+    startedAt: membership.startedAt,
+  });
   if (first && membership.joinedMailedAt === null && membership.userId !== null) {
     await sendJoined(deps, tenant, { ...membership, userId: membership.userId }, log);
   }
+  if (first) await raiseAlertOf(deps, tenant, payment.paymentId, { kind: 'member' }, log);
 }
 
 // ── Payment recovery (section 21) ──────────────────────────────────────

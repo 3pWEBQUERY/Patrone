@@ -1,5 +1,10 @@
 import type { CronConfig } from '@aera/config';
-import { publishScheduledPosts, purgeSignInRecords, type Database } from '@aera/db';
+import {
+  publishScheduledPosts,
+  purgeSignInRecords,
+  purgeStreamAlerts,
+  type Database,
+} from '@aera/db';
 import type { Storage } from '@aera/storage';
 import { deleteExpiredExports } from './data-exports.js';
 import { fetchExchangeRates } from './exchange-rates.js';
@@ -66,6 +71,14 @@ export const JOBS: Readonly<Record<string, Job>> = {
       const retentionDays = config.signInRecordRetentionDays;
       const tables = await purgeSignInRecords(db, { now, retentionDays });
       return { retentionDays, tables };
+    },
+  },
+  'stream-alerts': {
+    description:
+      'Deletes stream alerts older than STREAM_ALERT_KEEP_HOURS: a browser source only replays the last STREAM_ALERT_REPLAY_SECONDS (F-74). Hourly.',
+    async run({ config, db, now }) {
+      const keepHours = config.streamAlerts.keepHours;
+      return { keepHours, deleted: await purgeStreamAlerts(db, { now, keepHours }) };
     },
   },
   'exchange-rates': {

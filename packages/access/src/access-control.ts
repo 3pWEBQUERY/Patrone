@@ -23,6 +23,7 @@ import {
 import {
   hasRunningMemberships,
   isUuid,
+  streamAlertSettingsOf,
   type ContentRef,
   type Database,
   type HeldEntitlement,
@@ -169,6 +170,18 @@ export type ConversationSide =
   | { readonly side: 'fan'; readonly fanId: string }
   | { readonly side: 'team'; readonly role: CreatorRole; readonly fanId: string };
 
+/**
+ * The page a browser source for stream alerts follows (section 25, F-74),
+ * and the files it may load.
+ */
+export interface StreamAlertSourceAccess {
+  readonly creatorId: string;
+  /** When the link in use was made; a source opened before has ended. */
+  readonly issuedAt: Date;
+  /** The picture and sound of the alerts: the only files the source loads. */
+  readonly media: readonly string[];
+}
+
 export interface AccessControl {
   canAccess(viewer: Viewer, resource: ResourceRef): Promise<AccessResult>;
   /**
@@ -305,6 +318,15 @@ export interface AccessControl {
    * without a membership; writing needs signing in, which the route asks.
    */
   writeTerms(viewer: Viewer, creatorId: string): Promise<WriteTerms>;
+  /**
+   * The page a browser source for stream alerts follows (section 25, F-74
+   * points 1 and 8): the one whose link in use has this token hash, while
+   * the page is not locked (A-4) and its area «Stream» is on; with the
+   * picture and sound of its alerts. Null for any other token. A source
+   * needs no account: the link is its key. The source's API and WebSocket
+   * ask here, and ask again while a source stays open.
+   */
+  streamAlertSource(tokenHash: Uint8Array): Promise<StreamAlertSourceAccess | null>;
   /**
    * Platform staff reviewing content that was reported or acted on (A-3,
    * A-4), locked or not. Each review is written to the audit log before it
@@ -1025,6 +1047,29 @@ export function createAccessControl({
         member: holdsPaidTier(viewer, facts.entitlements, creatorId, tiers, at),
         blocked: blocks > 0,
       });
+    },
+
+    async streamAlertSource(tokenHash) {
+      const source = await db.streamAlerts.sourceByToken(tokenHash);
+      if (source === null) return null;
+      const { creatorId } = source;
+      const tenant = db.forCreator(creatorId);
+      const [creator, locked, minor] = await Promise.all([
+        tenant.creator.findUnique({
+          where: { id: creatorId },
+          select: { types: true, areasOn: true, areasOff: true, currency: true },
+        }),
+        pageLocked(tenant),
+        creatorIsMinor(db, creatorId, now()),
+      ]);
+      if (creator === null || locked) return null;
+      const choices = areaChoices(creator.areasOn, creator.areasOff);
+      if (!isAreaOn('stream', creator.types, choices, { minor })) return null;
+      const { settings } = await streamAlertSettingsOf(tenant, creator.currency.trim());
+      const media = [settings.imageMediaId, settings.soundMediaId].flatMap((id) =>
+        id === null ? [] : [id],
+      );
+      return { creatorId, issuedAt: source.issuedAt, media };
     },
 
     async review(viewer, target, requestId) {

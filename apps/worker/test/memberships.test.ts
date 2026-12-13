@@ -2,7 +2,7 @@ import type { RecoverySettings } from '../src/membership-mail.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Queue, QueueEvents } from 'bullmq';
 import { Redis } from 'ioredis';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { pino } from 'pino';
 import { createPlatformAccess } from '@aera/access';
 import {
@@ -16,9 +16,11 @@ import {
   membershipPayments,
   openMembership,
   openRecoveryOf,
+  renewStreamAlertLink,
   reserveChange,
   reservePending,
   saveProviderPrice,
+  saveStreamAlertSettings,
   seatsTaken,
   setPostRules,
   type Database,
@@ -29,7 +31,7 @@ import {
   type RecoveryRef,
 } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
-import { addMonths, formatMoney, money } from '@aera/domain';
+import { addMonths, defaultStreamAlertSettings, formatMoney, money } from '@aera/domain';
 import {
   EMAIL_QUEUE,
   membershipNoticeMail,
@@ -46,6 +48,7 @@ import {
   recoveryCheckoutKey,
   type MembershipChanged,
   type ProviderSubscription,
+  type StreamAlertRaised,
 } from '@aera/payments';
 import { createMemoryProvider, type MemoryProvider } from '@aera/payments/testing';
 import { memoryLocks } from './locks.js';
@@ -114,6 +117,7 @@ const logLines: string[] = [];
 const logger = pino({ level: 'info' }, { write: (line: string) => void logLines.push(line) });
 let mails: QueuedJob<EmailJob>[] = [];
 let announced: MembershipChanged[] = [];
+let alertsHeard: StreamAlertRaised[] = [];
 
 function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
   return {
@@ -144,6 +148,11 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     },
     platform: PLATFORM,
     recovery: RECOVERY,
+    streamAlertEvents: {
+      async changed(event) {
+        alertsHeard.push(event);
+      },
+    },
     inbox: { linkKey: RECOVERY.linkKey, events: { async changed() {} } },
     feeBearers: FEE_BEARERS,
     access: createPlatformAccess({ db }),
@@ -170,6 +179,7 @@ beforeEach(() => {
   clock = new Date();
   mails = [];
   announced = [];
+  alertsHeard = [];
   logLines.length = 0;
 });
 
@@ -1076,6 +1086,58 @@ describe('a running membership', () => {
       endedAt: subscription.periodEnd,
     });
     expect(announced).toHaveLength(3);
+  });
+});
+
+describe('stream alerts (section 25)', () => {
+  const streaming = (s: Club) =>
+    renewStreamAlertLink(s.tenant, { tokenHash: randomBytes(32), at: clock, mainCurrency: 'CHF' });
+
+  const alertsOf = (s: Club) =>
+    s.tenant.streamAlert.findMany({
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, kind: true, paymentId: true },
+    });
+
+  it('raises the alert of a new member at the first payment only, once', async () => {
+    const s = await club();
+    await streaming(s);
+    const { membership, subscription, invoice, checkoutId } = await member(s);
+    const [first] = await membershipPayments(s.tenant, membership.id);
+    const alerts = await alertsOf(s);
+    expect(alerts).toEqual([
+      { id: expect.any(String), kind: 'member', paymentId: first?.paymentId },
+    ]);
+    expect(alertsHeard).toEqual([{ creatorId: s.creatorId, alertId: alerts[0]?.id }]);
+
+    // The first payment's events again: nothing more.
+    await deliver('v1.invoice.paid', invoice.id);
+    await deliver('v1.checkout.session.completed', checkoutId);
+    expect(await alertsOf(s)).toHaveLength(1);
+
+    // A renewal is no new member.
+    const renewed = provider.renew(subscription.id);
+    expect((await deliver('v1.invoice.paid', renewed.invoice.id)).outcome).toBe('processed');
+    expect(await membershipPayments(s.tenant, membership.id)).toHaveLength(2);
+    expect(await alertsOf(s)).toHaveLength(1);
+    expect(alertsHeard).toHaveLength(1);
+  });
+
+  it('raises none with «Neues Mitglied» off, or without a link for a browser source', async () => {
+    const s = await club();
+    await member(s);
+    expect(await alertsOf(s)).toEqual([]);
+
+    await streaming(s);
+    await saveStreamAlertSettings(
+      s.tenant,
+      { ...defaultStreamAlertSettings('CHF'), member: false },
+      { imageMaxBytes: 2_097_152, soundMaxBytes: 1_048_576, soundMaxSeconds: 10 },
+    );
+    const other = await client.user.create({ data: { email: `fan-${unique()}@example.test` } });
+    await member(s, { buyer: signedIn(other.id) });
+    expect(await alertsOf(s)).toEqual([]);
+    expect(alertsHeard).toEqual([]);
   });
 });
 

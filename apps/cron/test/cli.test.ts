@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadCronConfig } from '@aera/config';
-import { createDatabase, type Database } from '@aera/db';
+import { createDatabase, raiseTestStreamAlert, type Database } from '@aera/db';
 import { createStorage } from '@aera/storage';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { EXIT, runCli, usage, type CliDeps } from '../src/cli.js';
@@ -243,6 +243,41 @@ describe('aera-cron', () => {
         ],
       },
     });
+  });
+
+  it('deletes stream alerts after the configured hours (F-74)', async () => {
+    const db = createDatabase(testDb.url, { maxConnections: 1 });
+    try {
+      const creator = await db.withPlatformAccess(
+        {
+          actor: { kind: 'service', name: 'test' },
+          action: 'test.seed',
+          target: { type: 'table', id: 'creators' },
+          reason: 'Testdaten',
+        },
+        (client) => client.creator.create({ data: { slug: 'stream-alerts' } }),
+      );
+      const tenant = db.forCreator(creator.id);
+      const hour = 3_600_000;
+      for (const hoursAgo of [5, 1]) {
+        await raiseTestStreamAlert(tenant, {
+          kind: 'tip',
+          at: new Date(Date.now() - hoursAgo * hour),
+        });
+      }
+      const { deps, log } = harness({
+        env: { ...process.env, DATABASE_URL: testDb.url, STREAM_ALERT_KEEP_HOURS: '3' },
+      });
+      expect(await runCli(['stream-alerts'], deps)).toBe(EXIT.ok);
+      expect(log[1]).toMatchObject({
+        msg: 'job finished',
+        job: 'stream-alerts',
+        result: { keepHours: 3, deleted: 1 },
+      });
+      expect(await tenant.streamAlert.count()).toBe(1);
+    } finally {
+      await db.close();
+    }
   });
 
   it('reports the onboarding of the last 30 days, measured with consent only', async () => {
