@@ -111,6 +111,8 @@ const RAW_SQL: Rule = {
       'counts who also chose what across creators for the recommendation, only numbers, one bound statement (F-29)',
     'packages/db/src/income.ts':
       'the income figures of one creator from the ledger, each statement bound and filtered on creator_id; the daily summary under a lock per creator; the creators behind and the statements of a month across creators for the worker, only ids (section 23)',
+    'packages/db/src/stream.ts':
+      'the cron purge of stream alerts past STREAM_ALERT_KEEP_HOURS across creators, batched constant statement with bound values, under platform access with an audit entry (F-74)',
   },
 };
 
