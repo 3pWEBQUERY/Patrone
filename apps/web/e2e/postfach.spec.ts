@@ -133,9 +133,16 @@ test.describe('Postfach', () => {
     expect(await orderOfMessage(messageId)).toBe(orderId);
 
     // Three days pass without an answer; the worker's sweep finds the deadline.
+    // The page shows the deadline as passed. The worker sweeps on its own every
+    // five minutes, and so does a parallel test: if a sweep came between the
+    // deadline and the reload, the message is already refunded. Both are right;
+    // the state in between is checked in the unit tests (paidStanding).
     await passDeadline(messageId);
     await fan.reload();
-    await expect(mine.getByText('Frist abgelaufen, wird erstattet', { exact: true })).toBeVisible();
+    await expect(list).toBeVisible();
+    await expect(
+      mine.getByText(/^(Frist abgelaufen, wird erstattet|Erstattet, Frist abgelaufen)$/),
+    ).toBeVisible();
     await sweepInbox();
 
     // The whole amount goes back, with a credit note, and the open page learns it live.

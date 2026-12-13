@@ -7,6 +7,7 @@ import {
   setUpSecondFactor,
   type Creator,
 } from './support/creator';
+import { hydrated } from './support/hydration';
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 
@@ -58,6 +59,9 @@ async function unfold(page: Page, rail: Locator): Promise<void> {
   if ((page.viewportSize()?.width ?? 1440) > 1020) return;
   const toggle = rail.getByRole('button', { name: 'Checkliste ein- oder ausklappen' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  // It is called right after a reload: a click before React takes the button
+  // over reaches no handler.
+  await hydrated(toggle);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
@@ -187,6 +191,7 @@ test.describe('Checkliste und Veröffentlichen', () => {
     await expect(seo).toBeHidden();
     await expect(page.getByText('Gespeichert.', { exact: true }).last()).toBeVisible();
     await page.reload();
+    await hydrated(open);
     await open.click();
     await expect(seo.getByLabel('Titel')).toHaveValue('Mara spielt Cello');
     await expect(seo.getByLabel('Beschreibung')).toHaveValue('Neue Stücke jede Woche.');
