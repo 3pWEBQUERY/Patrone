@@ -1,5 +1,5 @@
 import type { Area } from './areas';
-import { todayIn } from './age';
+import { startOfDayIn, todayIn } from './age';
 
 /**
  * The studio (PRD SN-1 to SN-3, ST-2, ST-4, ST-6; the studio of the template
@@ -152,34 +152,5 @@ export function toCsv(rows: readonly (readonly string[])[]): string {
 /** The instant the current month began in a time zone, e.g. Europe/Zurich. */
 export function startOfMonthIn(timeZone: string, now: Date): Date {
   const today = todayIn(timeZone, now);
-  const wall = Date.UTC(today.year, today.month - 1, 1);
-  // The offset at midnight can differ from the one now; asking twice settles it.
-  let instant = wall - offsetAt(timeZone, new Date(wall));
-  instant = wall - offsetAt(timeZone, new Date(instant));
-  return new Date(instant);
-}
-
-/** How far the wall clock of a time zone is ahead of UTC at an instant, in ms. */
-function offsetAt(timeZone: string, at: Date): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(at);
-  const value = (type: Intl.DateTimeFormatPartTypes) =>
-    Number(parts.find((part) => part.type === type)?.value ?? Number.NaN);
-  const wall = Date.UTC(
-    value('year'),
-    value('month') - 1,
-    value('day'),
-    value('hour'),
-    value('minute'),
-    value('second'),
-  );
-  return wall - (at.getTime() - at.getUTCMilliseconds());
+  return startOfDayIn(timeZone, { year: today.year, month: today.month, day: 1 });
 }

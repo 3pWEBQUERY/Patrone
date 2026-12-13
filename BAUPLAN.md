@@ -1285,7 +1285,18 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - Kriterium 8: Käufe, Mitgliedschaft, Teilerstattung. Das Studio zeigt je Zahlung Brutto, Gebühren und Netto wie das Kontobuch, und jede Zahlung ergibt null.
       - Kriterium 14: Mitglieder, Inhalte und Zahlungen werden exportiert und gegen die Datenbank geprüft.
     - Fotos bei 390 und 1440 px, axe, Bericht.
-- **Stand:** offen
+- **Stand:** in Arbeit.
+  - **Teil 1 gebaut (13.12.2026):**
+    - `domain`: Zahlen einer Buchung für alle Buchungsarten, Umrechnung mit den EZB-Kursen, wiederkehrender Monatsumsatz, Kündigungsrate, Tages- und Monatsgrenzen in Zürcher Zeit (`startOfDayIn`).
+    - Migration `20261213013201_einnahmen` mit `analytics_daily`, `analytics_progress` (bis zu welchem Tag verdichtet ist), `monthly_statements` und zwei Indizes für Abfragen nach Zeitraum.
+    - db-Modul `income`: Buchungen mit Zahlen, Fan, Gegenstand, Beleg- oder Gutschrift-Nummer, Trinkgeld-Nachricht und Stand; offene und verlorene Rechnungen; Summen; Monatsumsatz an einem Zeitpunkt; neue Mitglieder; Kündigungen; Umsatz je Beitrag; Anteil bei Aera; Tag verdichten und lesen.
+  - **Abweichungen vom Plan:**
+    - Kündigungen und gerettete Zahlungen stehen nicht in `analytics_daily`. Sie werden bei jedem Abruf gerechnet, weil sich «nicht zurückgenommen» und «gerettet» nachträglich ändern können.
+    - F-70 ist ergänzt: Punkt 7 regelt Stufenwechsel und Rückbuchung, Punkt 11 die neuen Mitglieder.
+  - **Tests:**
+    - domain: 488 bestanden.
+    - db: 484 bestanden, davon 13 in `income.test.ts`. Abdeckung db 98,0 % der Anweisungen und 94,7 % der Verzweigungen; `income.ts` 100 % der Zeilen und 98,7 % der Verzweigungen.
+    - Typen in allen Paketen fehlerfrei.
 
 ### 24. Postfach und bezahlte Nachrichten
 - **PRD:** D-1 bis D-4; Abschnitt 2 (unter 18); Abschnitt 9 (Transfer nach Lieferung).

@@ -100,6 +100,41 @@ export function todayIn(timeZone: string, now: Date): CalendarDate {
   return { year: value('year'), month: value('month'), day: value('day') };
 }
 
+/** How far the wall clock of a time zone is ahead of UTC at an instant, in ms. */
+function offsetAt(timeZone: string, at: Date): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(at);
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((part) => part.type === type)?.value ?? Number.NaN);
+  const wall = Date.UTC(
+    value('year'),
+    value('month') - 1,
+    value('day'),
+    value('hour'),
+    value('minute'),
+    value('second'),
+  );
+  return wall - (at.getTime() - at.getUTCMilliseconds());
+}
+
+/** The instant a calendar day begins in a time zone, e.g. Europe/Zurich. */
+export function startOfDayIn(timeZone: string, day: CalendarDate): Date {
+  if (!isCalendarDate(day)) throw new RangeError('Not a calendar date');
+  const wall = Date.UTC(day.year, day.month - 1, day.day);
+  // The offset at midnight can differ from the one before; asking twice settles it.
+  let instant = wall - offsetAt(timeZone, new Date(wall));
+  instant = wall - offsetAt(timeZone, new Date(instant));
+  return new Date(instant);
+}
+
 /** As stored in a date column: YYYY-MM-DD. */
 export function formatCalendarDate(date: CalendarDate): string {
   const pad = (value: number, length: number) => String(value).padStart(length, '0');

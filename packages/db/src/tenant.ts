@@ -66,6 +66,9 @@ const SCOPE_FIELD = {
   TransferOffset: 'creatorId',
   PageClosure: 'creatorId',
   PageClosureMember: 'creatorId',
+  AnalyticsDay: 'creatorId',
+  AnalyticsProgress: 'creatorId',
+  MonthlyStatement: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -124,6 +127,9 @@ export const TENANT_DELEGATES = [
   'transferOffset',
   'pageClosure',
   'pageClosureMember',
+  'analyticsDay',
+  'analyticsProgress',
+  'monthlyStatement',
 ] as const;
 
 /** Name of the relation field that points to the creator, per model. */
@@ -179,6 +185,9 @@ const CREATOR_RELATION: Partial<Record<ScopedModel, string>> = {
   TransferOffset: 'transfer',
   PageClosure: 'creator',
   PageClosureMember: 'creator',
+  AnalyticsDay: 'creator',
+  AnalyticsProgress: 'creator',
+  MonthlyStatement: 'creator',
 };
 
 /**
@@ -420,6 +429,9 @@ function pickDelegates(client: Pick<BoundClient, TenantDelegate>): TenantModels 
     transferOffset: restrict(client.transferOffset),
     pageClosure: restrict(client.pageClosure),
     pageClosureMember: restrict(client.pageClosureMember),
+    analyticsDay: restrict(client.analyticsDay),
+    analyticsProgress: restrict(client.analyticsProgress),
+    monthlyStatement: restrict(client.monthlyStatement),
   };
 }
 

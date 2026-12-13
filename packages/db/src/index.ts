@@ -175,6 +175,26 @@ export {
   type RecoveryRow,
 } from './recoveries.js';
 export {
+  createIncome,
+  DAY_SETTLE_MINUTES,
+  type AnalyticsDayRow,
+  type BookingCounts,
+  type BookingCursor,
+  type BookingQuery,
+  type CurrencyAmount,
+  type CurrencyCount,
+  type DisputeState,
+  type Income,
+  type IncomeBooking,
+  type IncomeFan,
+  type PeriodTotal,
+  type PostRevenue,
+  type RecurringFigure,
+  type RefundState,
+  type SummarizedDays,
+  type UnpaidInvoice,
+} from './income.js';
+export {
   closureMembers,
   closureMessageOf,
   createClosures,

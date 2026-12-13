@@ -268,6 +268,9 @@ model Creator {
   discoverySignals     DiscoverySignal[]
   pageClosures         PageClosure[]
   pageClosureMembers   PageClosureMember[]
+  analyticsDays        AnalyticsDay[]
+  analyticsProgress    AnalyticsProgress?
+  monthlyStatements    MonthlyStatement[]
 
   @@map("creators")
 }
@@ -409,6 +412,8 @@ model LedgerTransaction {
 
   @@unique([id, creatorId])
   @@index([creatorId, occurredAt])
+  /// The income counts bookings by the day Aera recorded them (section 23).
+  @@index([creatorId, createdAt])
   @@map("ledger_transactions")
 }
 
@@ -2434,6 +2439,8 @@ model SubscriptionPayment {
   @@index([subscriptionId, creatorId, paidAt])
   @@index([userId, paidAt])
   @@index([creatorId, paidAt])
+  /// Recurring revenue: the periods running at an instant (section 23).
+  @@index([creatorId, periodEnd])
   @@index([tierId, creatorId])
   @@index([priceId, creatorId])
   @@map("subscription_payments")
@@ -2743,4 +2750,82 @@ model DiscoverySignal {
   @@index([userId, createdAt])
   @@index([creatorId])
   @@map("discovery_signals")
+}
+
+// ── Income and insights (section 23) ────────────────────────────────────
+
+/// One day of a creator's income and paying members, in one currency (PRD
+/// ST-2, ST-3, ST-5; F-70). A summary of the ledger and the membership
+/// payments, never a source: the API reads a day from here once the worker
+/// wrote it, and works it out from the ledger otherwise. A day counts the
+/// bookings Aera recorded on it in Zurich time (F-70, point 2), so a closed
+/// day never changes. Rows only for currencies with a figure.
+model AnalyticsDay {
+  creatorId       String   @map("creator_id") @db.Uuid
+  /// The day in Zurich.
+  day             DateTime @db.Date
+  /// ISO 4217, upper case.
+  currency        String   @db.Char(3)
+  /// Payment bookings of the day.
+  payments        Int      @default(0)
+  /// Their gross, tax included, by what was paid for; minor units.
+  grossMembership BigInt   @default(0) @map("gross_membership")
+  grossPost       BigInt   @default(0) @map("gross_post")
+  grossProduct    BigInt   @default(0) @map("gross_product")
+  grossTip        BigInt   @default(0) @map("gross_tip")
+  /// Gross of refund bookings and of their reversals; signed (a failed
+  /// refund reversed on a later day counts positive on that day).
+  refunded        BigInt   @default(0)
+  /// Gross of dispute bookings and of their reversals; signed.
+  disputed        BigInt   @default(0)
+  /// Over all income bookings of the day (payments, refunds, disputes and
+  /// their reversals), signed as in `bookingFiguresOf` of @aera/domain.
+  tax             BigInt   @default(0)
+  paymentFees     BigInt   @default(0) @map("payment_fees")
+  platformFees    BigInt   @default(0) @map("platform_fees")
+  net             BigInt   @default(0)
+  /// Transfers to the creator's Stripe account less transfer reversals.
+  transferred     BigInt   @default(0)
+  /// Memberships with a paid period running at the end of the day (F-70,
+  /// point 7), and the sums of those periods by how often their price runs.
+  payingMembers   Int      @default(0) @map("paying_members")
+  mrrMonthly      BigInt   @default(0) @map("mrr_monthly")
+  mrrYearly       BigInt   @default(0) @map("mrr_yearly")
+  /// Memberships whose first payment was booked on the day.
+  newMembers      Int      @default(0) @map("new_members")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([creatorId, day, currency])
+  @@map("analytics_daily")
+}
+
+/// The last day the worker wrote for a creator: every day up to it is in
+/// `analytics_daily`, a day without a row there had no figure.
+model AnalyticsProgress {
+  creatorId String   @id @map("creator_id") @db.Uuid
+  through   DateTime @db.Date
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("analytics_progress")
+}
+
+/// A creator's monthly statement (PRD section 9; F-71): ready from the 1st
+/// of the next month for a month with bookings. The PDF is made from the
+/// ledger at each download; the bookings of a closed month never change.
+model MonthlyStatement {
+  creatorId String    @map("creator_id") @db.Uuid
+  /// The first day of the month.
+  month     DateTime  @db.Date
+  readyAt   DateTime  @map("ready_at") @db.Timestamptz(3)
+  /// When the e-mail «Deine Abrechnung ist bereit» was queued; it goes once.
+  mailedAt  DateTime? @map("mailed_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([creatorId, month])
+  @@map("monthly_statements")
 }

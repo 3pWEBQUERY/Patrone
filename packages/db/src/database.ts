@@ -20,6 +20,7 @@ import { createOrders, type Orders } from './orders.js';
 import { createMemberships, type Memberships } from './subscriptions.js';
 import { createRecoveries, type Recoveries } from './recoveries.js';
 import { createReversals, type Reversals } from './reversals.js';
+import { createIncome, type Income } from './income.js';
 import { createDiscovery, type Discovery } from './discovery.js';
 import { createClosures, type Closures } from './closures.js';
 
@@ -94,6 +95,8 @@ export interface Database {
   readonly recoveries: Recoveries;
   /** Refunds, disputes and transfer reversals across creators, for provider events and the sweep (section 22). */
   readonly reversals: Reversals;
+  /** Income, insights and the daily summary of one creator at a time (section 23, F-70). */
+  readonly income: Income;
   /** The discovery feed, the watch list and what the feed learns with consent (F-29). */
   readonly discovery: Discovery;
   /** Pages that run out while memberships end (section 20a, F-13): start, withdraw, complete. */
@@ -147,6 +150,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     memberships: createMemberships(client),
     recoveries: createRecoveries(client),
     reversals: createReversals(client),
+    income: createIncome(client),
     discovery: createDiscovery(client),
     closures: createClosures(client),
     audit: (entry) => writeAudit(client, entry),
