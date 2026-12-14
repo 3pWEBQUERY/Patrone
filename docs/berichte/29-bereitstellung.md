@@ -268,6 +268,9 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
 
   Die Hinweise nennen weder Zeichen noch Länge des Werts. Die Signaturschlüssel prüft die api jetzt ebenso streng. Bisher genügte der Anfang `whsec_`: Ein Zeilenumbruch am Ende wäre durchgekommen, und danach wäre jedes Ereignis an der Signatur gescheitert.
 - **Befund nach dem Ausliefern dieses Commits (`cb3a7bc`, 11:51 UTC):** api und worker melden beide «the value is a publishable key (pk_)». In `STRIPE_SECRET_KEY` steht also der veröffentlichbare Schlüssel statt des geheimen. Der geheime steht im Dashboard der Sandbox unter Entwickler › API-Schlüssel, Abschnitt «Standardschlüssel», als «Secret key» mit `sk_test_…` und ist erst nach «Reveal test key» sichtbar. Die api bleibt auf `a6a4b26b`, der worker ausgefallen, bis der Wert ersetzt ist. Ob die zwei Signaturschlüssel stimmen, zeigt erst das nächste Ausliefern: Die Prüfung erreicht sie nur mit einem gültigen geheimen Schlüssel.
+- **Zweite Übernahme (12:03 UTC):** Alexander hat den geheimen Schlüssel ersetzt; auf seine Freigabe habe ich die Änderung übernommen.
+  - **worker: läuft wieder** (`33334cd6`, «worker started», `payments: on`, alle sieben Warteschlangen). Der Ausfall dauerte von 11:44 bis 12:03 UTC.
+  - **api: noch nicht.** Railway hat sie auf dem letzten laufenden Code-Stand (`efa4bf8`) neu gestartet, ein zweites Mal habe ich sie mit dem aktuellen Code gebaut (`7dcb93e1`). Beide Male nimmt sie den geheimen Schlüssel an, lehnt aber beide Signaturschlüssel ab: «the value is a secret or restricted key (sk_ or rk_)». In `STRIPE_WEBHOOK_SECRET` und `STRIPE_WEBHOOK_SECRET_CONNECTED` steht also ein API-Schlüssel statt des `whsec_…` des jeweiligen Ereignisziels. Die api bleibt auf `a6a4b26b` ohne Bezahlen, bis die zwei Werte ersetzt sind.
 
 ### Tests
 
