@@ -985,6 +985,12 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
     Die Tabelle steht im Bericht `docs/berichte/29-bereitstellung.md`, Teil 3.
   - **Nachtrag 14.12.2026:** Der Stripe-Konnektor sieht jetzt «Aera.so» im Testmodus und kein Live-Konto mehr. Die zwei Ereignisziele sind angelegt («Thin», `@self` mit 37 Ereignistypen und `@accounts` mit `v1.payout.*`), ohne dass ein Signaturschlüssel durch den Chat ging. **TWINT und SEPA-Lastschrift sind im Testmodus nicht verfügbar**; bitte im Dashboard unter Einstellungen › Zahlungsmethoden einschalten. Offen bei dir: API-Schlüssel, die zwei Signaturschlüssel (Workbench › Webhooks), Absenderangaben (F-57) und TWINT/SEPA.
   - **Nachtrag 14.12.2026, später:** TWINT und SEPA-Lastschrift sind jetzt im Testmodus verfügbar und eingeschaltet (erneut gelesen).
+  - **Nachtrag 14.12.2026, Übernahme:** Die Werte sind eingetragen und übernommen. Der geheime Schlüssel `STRIPE_SECRET_KEY` hat aber nicht die erwartete Form, darum starten api und worker damit nicht. Bitte in Railway (Umgebung «vorschau», Shared Variables) prüfen:
+    - Der Wert beginnt mit `sk_test_` oder `rk_test_`.
+    - Er hat kein Leerzeichen und keinen Zeilenumbruch, auch nicht am Ende.
+    - Er steht ohne Anführungszeichen und ohne `STRIPE_SECRET_KEY=` davor.
+
+    Dasselbe gilt für die zwei Signaturschlüssel (`whsec_…`). Nach dem nächsten Ausliefern nennt das Log die Art des Fehlers, ohne den Wert zu zeigen.
 
 ---
 

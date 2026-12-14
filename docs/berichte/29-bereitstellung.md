@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 29: Bereitstellung auf Railway
 
 **Datum:** 13. und 14.12.2026
-**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Es fehlen nur die Stripe-Schlüssel und die Absenderangaben der Belege, die Alexander als Shared Variables anlegt (F-26, F-57); die Verweise darauf sind in api und worker gesetzt. Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
+**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Die Stripe-Werte und die Absenderangaben sind als Shared Variables eingetragen (F-26, F-57). Beim Ausliefern am 14.12.2026 hatte der geheime Schlüssel aber nicht die erwartete Form. Die api läuft deshalb auf dem alten Stand ohne Bezahlen weiter, der worker ist ausgefallen, bis der Wert korrigiert ist (siehe Teil 3, «Übernahme der Stripe-Werte»). Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
 
 Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BAUPLAN unter Abschnitt 29. Neue Fragen: **F-78** (Sicherung ausserhalb von Railway), **F-79** (Produktion vor Domain, Rechtstexten und Stripe-Freigabe), **F-80** (Row Level Security).
 
@@ -249,9 +249,29 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
   - «Your account»: die Ereignisse aus F-26 ausser `v1.payout.*`: Konten (`v2.core.account[…]`), `v1.transfer.*`, Checkout, Rechnungen, Abos, Ermächtigungen, Erstattungen, Rückbuchungen und Radar. Beim Abgleich mit dem Worker fehlten in F-26 die Ereignisse für Erstattungen und Rückbuchungen aus Abschnitt 22; sie sind nachgetragen.
   - «Connected accounts»: `v1.payout.*`.
 
+### Übernahme der Stripe-Werte (14.12.2026): fehlgeschlagen
+
+- Alexander hat die Shared Variables in «vorschau» angelegt: alle aus der Tabelle oben ausser `RECEIPT_VAT_ID`. Sie bleibt leer; nach Alexander braucht es bis 100k Umsatz keine. Die Steuerrolle selbst bleibt nach PRD Abschnitt 2 offen. Ausserdem hat er beim worker fünf eigene Variablen angelegt (`RECEIPT_ISSUER_*`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET*`). Der worker liest sie nicht.
+- Auf seine Freigabe («Ja, übernimm das und liefere neu aus!») habe ich die vorgemerkten Änderungen um 11:43 UTC übernommen. Railway hat api und worker neu gebaut.
+- **Ergebnis: beide lehnen `STRIPE_SECRET_KEY` ab**, Meldung «expected a secret (sk_) or restricted (rk_) key». Der Wert hat nicht die Form `sk_test_…` oder `rk_test_…` aus Buchstaben und Ziffern. Ich habe ihn nicht gelesen; warum er nicht passt, ist offen.
+- **api:** Ihr Healthcheck wird nicht grün. Das alte Deployment (`a6a4b26b`) bleibt aktiv, Bezahlen bleibt aus wie vorher.
+- **worker: fällt aus.** Er hat keinen Healthcheck. Railway hat das alte Deployment abgelöst, das neue startet und bricht an der Konfiguration ab. Seit 11:44 UTC laufen auf der Vorschau keine Hintergrundaufträge: keine E-Mails (auch keine Anmeldelinks), keine Verarbeitung von Uploads.
+  - Mein Versuch, den Verweis des worker auf `STRIPE_SECRET_KEY` leer zu setzen, hat nicht gewirkt: Zwei weitere Deployments brachen mit derselben Meldung ab. Ich habe den Verweis `${{shared.STRIPE_SECRET_KEY}}` wiederhergestellt. So reicht nach der Korrektur des Werts ein neues Ausliefern.
+- **Änderung im Code (dieser Commit):** Die Prüfung sagt jetzt, *was* an einem Schlüssel nicht stimmt, ohne ihn zu zeigen. Mögliche Antworten:
+  - Leerzeichen oder Zeilenumbruch am Anfang oder Ende, oder mitten im Wert;
+  - in Anführungszeichen;
+  - beginnt mit einem Namen und «=»;
+  - ein Schlüssel der falschen Art (`pk_`, `whsec_`, `sk_` bzw. `rk_`);
+  - kein Modus nach dem Präfix;
+  - fremde Zeichen nach dem Präfix;
+  - ein Präfix, das Stripe nicht kennt.
+
+  Die Hinweise nennen weder Zeichen noch Länge des Werts. Die Signaturschlüssel prüft die api jetzt ebenso streng. Bisher genügte der Anfang `whsec_`: Ein Zeilenumbruch am Ende wäre durchgekommen, und danach wäre jedes Ereignis an der Signatur gescheitert.
+
 ### Tests
 
 - Konfiguration 73 von 73 grün (neu: der zweite Schlüssel wird gelesen, ein leerer gilt als nicht gesetzt, der worker bekommt keinen; er gilt nur neben dem ersten, verschieden davon und im Format `whsec_`).
+- Nach der Übernahme vom 14.12.2026: Konfiguration 75 von 75 grün. Neu: Für elf typische Fehler beim Einfügen nennt die Meldung die Art des Fehlers, nie den Wert. Ein Signaturschlüssel mit Zeilenumbruch und ein Veröffentlichungsschlüssel in Anführungszeichen werden abgelehnt, mit dem passenden Hinweis. Abdeckung: Anweisungen 99,7 %, Zweige 96,2 %, Funktionen 100 %, Zeilen 100 %. ESLint und `tsc` sauber in config, api, worker und cron.
 - Zahlungen 131 grün, 2 übersprungen wie bisher. Neu: Ein Auszahlungsereignis eines verbundenen Kontos mit dem zweiten Schlüssel wird angenommen, eines der Plattform weiterhin mit dem ersten. Abgelehnt werden ein dritter Schlüssel, ein veränderter Body und ein Body ohne JSON; ohne zweiten Schlüssel wird das Ereignis abgelehnt. Abdeckung: Anweisungen 98,9 %, Zweige 96,4 %, Funktionen 100 %, Zeilen 99,5 %.
 - Web 387 von 387 grün; `tsc` ohne Fehler in config, payments, api, worker, cron und web; ESLint und Prettier sauber; Architekturtest der api 8 von 8.
 - API lokal (`payouts`, Mandantenmatrix, Architektur): 350 grün, **2 rot**. Beide sind Bildrouten der Mandantenmatrix (GET und HEAD `…/media/:mediaId/files/:variant` für nicht Angemeldete), die mit 500 antworten, weil lokal kein S3 läuft. Ohne meine Änderungen schlagen dieselben zwei genauso fehl; in der CI mit S3 waren sie grün.

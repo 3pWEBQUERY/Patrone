@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ConfigError,
+  describeKeyMistake,
   loadApiConfig,
   loadCronConfig,
   loadPlatformConfig,
@@ -973,6 +974,63 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
     expect(
       issuesOf(() => loadWorkerConfig({ ...workerEnv, STRIPE_SECRET_KEY: 'pk_test_a1a1a1' })),
     ).toContain('STRIPE_SECRET_KEY: expected a secret');
+  });
+
+  it('says what is wrong with a pasted key by its shape, never by its value', () => {
+    const cases: [string, string][] = [
+      [`${testKey}\n`, 'spaces or line breaks at the start or end'],
+      [` ${testKey}`, 'spaces or line breaks at the start or end'],
+      [`sk_test_a1a1 a1a1`, 'contains spaces or line breaks'],
+      [`"${testKey}"`, 'wrapped in quotes'],
+      [`'${testKey}'`, 'wrapped in quotes'],
+      [`STRIPE_SECRET_KEY=${testKey}`, 'starts with a name'],
+      [publishable, 'publishable key (pk_)'],
+      [signing, 'signing secret (whsec_)'],
+      [`sk_org_${'a1'.repeat(12)}`, 'names no mode'],
+      [`sk_test_a1a1-a1a1`, 'characters after its prefix'],
+      [`mk_test_${'a1'.repeat(12)}`, 'does not start with a prefix Stripe uses'],
+    ];
+    for (const [value, hint] of cases) {
+      const issues = issuesOf(() => loadWorkerConfig({ ...workerEnv, STRIPE_SECRET_KEY: value }));
+      expect(issues).toContain('STRIPE_SECRET_KEY: expected a secret');
+      expect(issues).toContain(hint);
+      // Not even the fixture's distinct parts leak: the publishable key and
+      // the signing secret have their own markers.
+      expect(issues).not.toContain('c4c4');
+      expect(issues).not.toContain('b2b2');
+    }
+    expect(describeKeyMistake(testKey)).toBe(
+      'the value is a secret or restricted key (sk_ or rk_)',
+    );
+  });
+
+  it('refuses a signing secret or publishable key with a pasting mistake, and says which', () => {
+    const keyed = { ...apiEnv, STRIPE_SECRET_KEY: testKey, STRIPE_PUBLISHABLE_KEY: publishable };
+    const trailing = issuesOf(() =>
+      loadApiConfig({ ...keyed, STRIPE_WEBHOOK_SECRET: `${signing}\n` }),
+    );
+    expect(trailing).toContain('STRIPE_WEBHOOK_SECRET: expected a signing secret');
+    expect(trailing).toContain('at the start or end');
+    expect(trailing).not.toContain('b2b2');
+    const swapped = issuesOf(() =>
+      loadApiConfig({
+        ...keyed,
+        STRIPE_WEBHOOK_SECRET: signing,
+        STRIPE_WEBHOOK_SECRET_CONNECTED: testKey,
+      }),
+    );
+    expect(swapped).toContain('STRIPE_WEBHOOK_SECRET_CONNECTED: expected a signing secret');
+    expect(swapped).toContain('secret or restricted key');
+    const quoted = issuesOf(() =>
+      loadApiConfig({
+        ...keyed,
+        STRIPE_WEBHOOK_SECRET: signing,
+        STRIPE_PUBLISHABLE_KEY: `"${publishable}"`,
+      }),
+    );
+    expect(quoted).toContain('STRIPE_PUBLISHABLE_KEY: expected a publishable key');
+    expect(quoted).toContain('wrapped in quotes');
+    expect(quoted).not.toContain('c4c4');
   });
 
   it('refuses a live key outside production, and in production unless allowed', () => {

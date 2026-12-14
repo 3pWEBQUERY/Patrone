@@ -813,6 +813,33 @@ function mediaConfig(env: z.output<typeof mediaSchema>): MediaConfig {
 }
 
 const STRIPE_KEY = /^(sk|rk)_(test|live)_[A-Za-z0-9]+$/;
+const PUBLISHABLE_KEY = /^pk_(test|live)_[A-Za-z0-9]+$/;
+// Stripe's signing secrets: the prefix, then no space, line break or quote.
+const SIGNING_SECRET = /^whsec_[^\s"'`]+$/;
+
+/**
+ * What a value pasted where a Stripe key or signing secret belongs looks
+ * like, told by its shape alone: the value is never echoed, not even in
+ * part, so the hint names no character of it and not its length.
+ */
+export function describeKeyMistake(value: string): string {
+  if (value !== value.trim()) return 'the value has spaces or line breaks at the start or end';
+  if (/\s/.test(value)) return 'the value contains spaces or line breaks';
+  if (/^(["'`]).*\1$/s.test(value)) return 'the value is wrapped in quotes; enter it without them';
+  if (/^[A-Za-z][A-Za-z0-9_]*[=:]/.test(value)) {
+    return 'the value starts with a name and "=" or ":"; enter the key alone';
+  }
+  if (STRIPE_KEY.test(value)) return 'the value is a secret or restricted key (sk_ or rk_)';
+  if (PUBLISHABLE_KEY.test(value)) return 'the value is a publishable key (pk_)';
+  if (SIGNING_SECRET.test(value)) return 'the value is a signing secret (whsec_)';
+  if (/^(sk|rk|pk)_/.test(value) && !/^(sk|rk|pk)_(test|live)_/.test(value)) {
+    return 'the value names no mode (test_ or live_) after its prefix, so it is no key of one account';
+  }
+  if (/^((sk|rk|pk)_(test|live)_|whsec_)/.test(value)) {
+    return 'the value has characters after its prefix that a Stripe key does not have';
+  }
+  return 'the value does not start with a prefix Stripe uses (sk_, rk_, pk_ or whsec_)';
+}
 
 /**
  * The Stripe settings. Aera is built against test mode (CLAUDE.md): a live
@@ -835,7 +862,9 @@ function stripeConfig(
   }
   const match = STRIPE_KEY.exec(key);
   if (match === null) {
-    issues.push('STRIPE_SECRET_KEY: expected a secret (sk_) or restricted (rk_) key');
+    issues.push(
+      `STRIPE_SECRET_KEY: expected a secret (sk_) or restricted (rk_) key; ${describeKeyMistake(key)}`,
+    );
     return null;
   }
   const livemode = match[2] === 'live';
@@ -847,14 +876,18 @@ function stripeConfig(
   if (needsWebhookSecret) {
     if (secret === undefined) {
       issues.push('STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET: set both or neither');
-    } else if (!secret.startsWith('whsec_')) {
-      issues.push('STRIPE_WEBHOOK_SECRET: expected a signing secret (whsec_)');
+    } else if (!SIGNING_SECRET.test(secret)) {
+      issues.push(
+        `STRIPE_WEBHOOK_SECRET: expected a signing secret (whsec_); ${describeKeyMistake(secret)}`,
+      );
     }
     if (connected !== undefined) {
       if (secret === undefined) {
         issues.push('STRIPE_WEBHOOK_SECRET_CONNECTED: only together with STRIPE_WEBHOOK_SECRET');
-      } else if (!connected.startsWith('whsec_')) {
-        issues.push('STRIPE_WEBHOOK_SECRET_CONNECTED: expected a signing secret (whsec_)');
+      } else if (!SIGNING_SECRET.test(connected)) {
+        issues.push(
+          `STRIPE_WEBHOOK_SECRET_CONNECTED: expected a signing secret (whsec_); ${describeKeyMistake(connected)}`,
+        );
       } else if (connected === secret) {
         // Each destination has its own secret; the same one twice is a copy mistake.
         issues.push('STRIPE_WEBHOOK_SECRET_CONNECTED: must differ from STRIPE_WEBHOOK_SECRET');
@@ -883,8 +916,6 @@ function stripeConfig(
   };
 }
 
-const PUBLISHABLE_KEY = /^pk_(test|live)_[A-Za-z0-9]+$/;
-
 /**
  * The checkout settings of the API. With Stripe on, the browser needs the
  * publishable key of the same mode; in production with Stripe the receipts
@@ -905,7 +936,9 @@ function checkoutConfig(
   } else {
     const match = PUBLISHABLE_KEY.exec(publishable);
     if (match === null) {
-      issues.push('STRIPE_PUBLISHABLE_KEY: expected a publishable key (pk_)');
+      issues.push(
+        `STRIPE_PUBLISHABLE_KEY: expected a publishable key (pk_); ${describeKeyMistake(publishable)}`,
+      );
     } else if ((match[1] === 'live') !== stripe.livemode) {
       issues.push('STRIPE_PUBLISHABLE_KEY: must be of the same mode as STRIPE_SECRET_KEY');
     }
