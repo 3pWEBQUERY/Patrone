@@ -192,6 +192,48 @@ test.describe('Auszahlung', () => {
     await expect(page.getByText('Auszahlungsrhythmus: monthly')).toBeVisible();
   });
 
+  test('follows the account when Stripe takes the details in only later', async ({ page }) => {
+    test.slow();
+    const creator = await openMyArea(page, 'payout-later');
+    await setUpSecondFactor(page, creator);
+    await page.reload();
+    const rail = page.getByRole('complementary', { name: 'Checkliste' });
+    await unfold(page, rail);
+    const item = rail.getByRole('listitem').filter({ hasText: 'Auszahlung einrichten' });
+
+    // Every word a page says in a live region, from its start: none may come too early.
+    await page.addInitScript(() => {
+      const heard: string[] = [];
+      (window as unknown as { heard: string[] }).heard = heard;
+      new MutationObserver(() => {
+        for (const region of document.querySelectorAll('[role="status"], [role="alert"]')) {
+          const text = region.textContent?.trim() ?? '';
+          if (text !== '' && !heard.includes(text)) heard.push(text);
+        }
+      }).observe(document, { subtree: true, childList: true, characterData: true });
+    });
+
+    await rail.getByRole('button', { name: /Auszahlung einrichten/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Auszahlung einrichten' });
+    await dialog.getByLabel('Land des Bankkontos').selectOption({ label: 'Schweiz' });
+    await dialog.getByRole('button', { name: 'Bei Stripe einrichten' }).click();
+    await expect(stripeSetup(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Stripe braucht einen Moment' }).click();
+
+    // Back before Stripe took the details in: the page says nothing yet.
+    await expect(page).toHaveURL(/\/mein-bereich$/);
+    expect((await stripeAccounts(page, creator))[0]).toMatchObject({ active: false });
+
+    // Seconds later the page has the account, without being loaded again.
+    await expect(toast(page, 'Auszahlung eingerichtet.')).toBeVisible({ timeout: 15_000 });
+    await unfold(page, rail);
+    await expect(item.locator('[data-done="true"]')).toHaveCount(1);
+    const heard = await page.evaluate(() => (window as unknown as { heard: string[] }).heard);
+    expect(heard).not.toContain('Die Auszahlung ist noch nicht fertig eingerichtet.');
+    expect(heard).not.toContain('Stripe braucht noch Angaben.');
+    await expectNoBlockingFindings(page);
+  });
+
   test('runs the payout under 18 through the guardian after the consent', async ({
     page,
     browser,

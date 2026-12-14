@@ -5,6 +5,8 @@ import {
   asksCountry,
   calendarDay,
   chosenCountry,
+  followReturn,
+  followsAfterReturn,
   hasDashboard,
   mainWaitOf,
   payoutReturnOf,
@@ -149,6 +151,105 @@ describe('the way back from the provider', () => {
     expect(returnNotice(view({ account: account({ state: 'verifying' }) }))).toBe('checking');
     expect(returnNotice(view({ account: account({ state: 'restricted' }) }))).toBe('needed');
     expect(returnNotice(view({ account: account() }))).toBe('unfinished');
+  });
+});
+
+describe('following the account after the way back', () => {
+  const ready = view({ ready: true, account: account({ state: 'active' }) });
+  const needsMore = view({ account: account({ state: 'restricted', actionNeeded: true }) });
+  const checking = view({ account: account({ state: 'verifying' }) });
+  const unfinished = view({ account: account({ actionNeeded: true }) });
+  const timing = { everyMs: 3000, settleMs: 15_000, limitMs: 60_000 };
+
+  /** Runs the follow-up against `reads` (null: the look failed; past the end: as the last). */
+  async function follow(first: PayoutsView, reads: (PayoutsView | null)[], gone = Infinity) {
+    const events: string[] = [];
+    let looks = 0;
+    let elapsed = 0;
+    await followReturn(
+      {
+        read: () => {
+          const next = reads[Math.min(looks, reads.length - 1)] ?? null;
+          looks += 1;
+          return Promise.resolve(next);
+        },
+        wait: (ms) => {
+          elapsed += ms;
+          return Promise.resolve();
+        },
+        show: (shown) => events.push(`show ${payoutStep(shown)} @${elapsed}`),
+        say: (notice) => events.push(`say ${notice} @${elapsed}`),
+        alive: () => elapsed < gone,
+      },
+      first,
+      timing,
+    );
+    return { events, looks };
+  }
+
+  it('looks again only while Stripe may still change the step', () => {
+    expect(followsAfterReturn('continue')).toBe(true);
+    expect(followsAfterReturn('fix')).toBe(true);
+    expect(followsAfterReturn('check')).toBe(true);
+    for (const step of ['setup', 'done', 'rejected', 'consent', 'unavailable'] as const) {
+      expect(followsAfterReturn(step)).toBe(false);
+    }
+  });
+
+  it('says at once that payouts are set up, without looking again', async () => {
+    expect(await follow(ready, [])).toEqual({ events: ['say ready @0'], looks: 0 });
+  });
+
+  it('takes the state Stripe reaches seconds later, without «needs more» first', async () => {
+    // The preview on 14.12.2026: restricted on the way back, active eight seconds later.
+    const { events, looks } = await follow(needsMore, [needsMore, needsMore, ready]);
+    expect(events).toEqual(['show done @9000', 'say ready @9000']);
+    expect(looks).toBe(3);
+  });
+
+  it('says «needs more» once it stood long enough to be meant', async () => {
+    const { events } = await follow(needsMore, [needsMore]);
+    expect(events).toEqual(['say needed @15000']);
+  });
+
+  it('says «not finished» once it stood, as when the holder left the form early', async () => {
+    const { events } = await follow(unfinished, [unfinished, null, unfinished]);
+    expect(events).toEqual(['say unfinished @15000']);
+  });
+
+  it('counts the time a changed step stands from its change', async () => {
+    const { events } = await follow(unfinished, [unfinished, needsMore]);
+    expect(events).toEqual(['show fix @6000', 'say needed @21000']);
+  });
+
+  it('says at once that Stripe is checking, and then that payouts are set up', async () => {
+    const { events } = await follow(needsMore, [checking, checking, ready]);
+    expect(events).toEqual([
+      'show check @3000',
+      'say checking @3000',
+      'show done @9000',
+      'say ready @9000',
+    ]);
+  });
+
+  it('keeps looking while Stripe checks, until the limit', async () => {
+    const { events, looks } = await follow(checking, [checking]);
+    expect(events).toEqual(['say checking @0']);
+    expect(looks).toBe(20);
+  });
+
+  it('says «needs more» when the check ends with a question', async () => {
+    const { events } = await follow(checking, [checking, needsMore, needsMore]);
+    expect(events).toEqual(['say checking @0', 'show fix @6000', 'say needed @21000']);
+  });
+
+  it('stops without a word once the page is gone', async () => {
+    expect(await follow(needsMore, [needsMore, ready], 3000)).toEqual({ events: [], looks: 0 });
+  });
+
+  it('says how it stands at once where Stripe changes nothing more', async () => {
+    const rejected = view({ account: account({ state: 'rejected' }) });
+    expect(await follow(rejected, [])).toEqual({ events: ['say unfinished @0'], looks: 0 });
   });
 });
 

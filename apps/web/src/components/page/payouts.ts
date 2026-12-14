@@ -184,6 +184,100 @@ export function returnNotice(view: PayoutsView): ReturnNotice {
   }
 }
 
+// ── Following the account after the way back ───────────────────────────
+
+/**
+ * Stripe takes in what the holder just gave a few seconds after sending them
+ * back (on the preview, 14.12.2026: eight seconds), and only then its
+ * account says that transfers arrive. A single look on the way back can
+ * catch the state from before; so the page keeps looking while the step is
+ * one Stripe may still change.
+ */
+export function followsAfterReturn(step: PayoutStep): boolean {
+  return step === 'continue' || step === 'fix' || step === 'check';
+}
+
+export interface ReturnFollowing {
+  /** Reads the account at the provider again; null when that failed. */
+  read(): Promise<PayoutsView | null>;
+  wait(ms: number): Promise<void>;
+  /** The step changed: the page takes over this state. */
+  show(view: PayoutsView): void;
+  /** Says how it stands (the toast). */
+  say(notice: ReturnNotice): void;
+  /** False once the page is gone: then nothing more is read or said. */
+  alive(): boolean;
+}
+
+export interface ReturnTiming {
+  /** Between two looks. */
+  readonly everyMs: number;
+  /**
+   * How long «needs more» or «not finished» must stand before it is said:
+   * until then it may be the state from before the holder gave the details.
+   */
+  readonly settleMs: number;
+  /** After this the page stops looking; the worker keeps the state current. */
+  readonly limitMs: number;
+}
+
+export const RETURN_TIMING: ReturnTiming = { everyMs: 3000, settleMs: 15_000, limitMs: 60_000 };
+
+/**
+ * After the way back, from the first look `first` (already shown): says at
+ * once that payouts are set up or that Stripe is checking, holds back
+ * «needs more» and «not finished» until they stood `settleMs`, and shows
+ * each change of the step. Ends once the step is final, the held notice was
+ * said, the page is gone, or `limitMs` passed.
+ */
+export async function followReturn(
+  f: ReturnFollowing,
+  first: PayoutsView,
+  timing: ReturnTiming = RETURN_TIMING,
+): Promise<void> {
+  let current = first;
+  let step = payoutStep(first);
+  let said: ReturnNotice | null = null;
+  const sayOnce = (notice: ReturnNotice) => {
+    if (said === notice) return;
+    said = notice;
+    f.say(notice);
+  };
+  const saidAtOnce = (notice: ReturnNotice) => notice === 'ready' || notice === 'checking';
+
+  if (!followsAfterReturn(step)) {
+    sayOnce(returnNotice(first));
+    return;
+  }
+  if (saidAtOnce(returnNotice(first))) sayOnce(returnNotice(first));
+
+  let elapsed = 0;
+  let stoodSince = 0;
+  while (elapsed < timing.limitMs) {
+    await f.wait(timing.everyMs);
+    elapsed += timing.everyMs;
+    if (!f.alive()) return;
+    const next = await f.read();
+    if (!f.alive()) return;
+    if (next !== null && payoutStep(next) !== step) {
+      current = next;
+      step = payoutStep(next);
+      stoodSince = elapsed;
+      f.show(next);
+      if (!followsAfterReturn(step)) {
+        sayOnce(returnNotice(next));
+        return;
+      }
+      if (saidAtOnce(returnNotice(next))) sayOnce(returnNotice(next));
+    } else if (!saidAtOnce(returnNotice(current)) && elapsed - stoodSince >= timing.settleMs) {
+      // It stood long enough to be what Stripe really asks for.
+      sayOnce(returnNotice(current));
+      return;
+    }
+  }
+  sayOnce(returnNotice(current));
+}
+
 // ── The studio's card «Auszahlungen» ───────────────────────────────────
 
 /** How the account's state reads in the studio. */

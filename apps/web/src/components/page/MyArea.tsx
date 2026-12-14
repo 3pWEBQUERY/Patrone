@@ -76,7 +76,7 @@ import { ConsentDialog, LaunchRail, PublishDialog } from './LaunchRail';
 import { LockNotices } from './LockNotices';
 import { PayoutDialog } from './PayoutDialog';
 import {
-  returnNotice,
+  followReturn,
   withoutPayoutReturn,
   type PayoutLinkView,
   type PayoutReturn,
@@ -974,6 +974,14 @@ function Editor({
   /** Counts the syncs with the provider: the studio's income area reloads after each. */
   const [payoutsSynced, setPayoutsSynced] = useState(0);
   const payoutReturnRef = useRef(payoutReturn);
+  // While the page is there, it may keep following the account after the way back.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const backFromProvider = useEffectEvent(() => {
     const back = payoutReturnRef.current;
     payoutReturnRef.current = null;
@@ -996,18 +1004,35 @@ function Editor({
       });
       return;
     }
-    void callApi<PayoutsView>(`${creatorBase}/payouts/sync`, { method: 'POST', csrfToken }).then(
-      async (result) => {
-        if (!result.ok) {
-          toast.show(launchT('payoutReturn.failed'));
-          return;
-        }
-        setPayoutsSynced((count) => count + 1);
-        const fresh = await callApi<PageEditorView['launch']>(`${creatorBase}/launch`);
-        if (fresh.ok) setView((current) => ({ ...current, launch: fresh.data }));
-        toast.show(launchT(`payoutReturn.${returnNotice(result.data)}`));
-      },
-    );
+    const sync = () =>
+      callApi<PayoutsView>(`${creatorBase}/payouts/sync`, { method: 'POST', csrfToken });
+    /** The studio's income area and the checklist take over the new state. */
+    const showPayouts = async () => {
+      setPayoutsSynced((count) => count + 1);
+      const fresh = await callApi<PageEditorView['launch']>(`${creatorBase}/launch`);
+      if (fresh.ok) setView((current) => ({ ...current, launch: fresh.data }));
+    };
+    void sync().then(async (result) => {
+      if (!result.ok) {
+        toast.show(launchT('payoutReturn.failed'));
+        return;
+      }
+      await showPayouts();
+      // Stripe may take in the details a few seconds later: the page keeps looking.
+      await followReturn(
+        {
+          read: async () => {
+            const again = await sync();
+            return again.ok ? again.data : null;
+          },
+          wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+          show: () => void showPayouts(),
+          say: (notice) => toast.show(launchT(`payoutReturn.${notice}`)),
+          alive: () => mounted.current,
+        },
+        result.data,
+      );
+    });
   });
   // Once, with the address the page was opened with; the ref keeps a second run out.
   useEffect(() => backFromProvider(), []);

@@ -298,6 +298,23 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
   - Behoben in `326cc25`: Nur ein nicht leerer String gilt als Datum. Ohne Datum zeigt der Dialog «Stripe braucht noch Angaben.».
   - Der falsche Wert in der Datenbank der Vorschau wird beim nächsten Abgleich ersetzt: bei der Rückkehr von Stripe oder beim nächsten Ereignis des Kontos.
 
+### Rückkehr von Stripe: veralteter Hinweis (14.12.2026)
+
+- Nach `326cc25` hat Alexander die Auszahlung bei Stripe fertig eingerichtet. Die Verbindung hat geklappt. Zurück in «Mein Bereich» stand aber «Stripe braucht noch Angaben.», und erst nach dem Neuladen stimmte der Stand.
+- Was die Logs der Vorschau zeigen (UTC):
+  - 14:13:19 Rückkehr von Stripe.
+  - 14:13:20 Die Seite gleicht das Konto ab (`POST /payouts/sync`, 200). Stripe meldet zu diesem Zeitpunkt noch den alten Stand: eingeschränkt, Angaben fehlen. Die Seite zeigt deshalb «Stripe braucht noch Angaben.».
+  - 14:13:27 Stripe schickt die Ereignisse dazu: Anforderungen geändert, Fähigkeit «Auszahlungen» aktiv (zweimal). 14:13:28 verarbeitet sie der worker.
+  - 14:13:29 Alexander lädt neu, der Stand stimmt.
+- **Ursache:** Stripe verarbeitet die Angaben aus dem Formular nach der Rückkehr noch einige Sekunden weiter, hier etwa 8. Die Seite las den Stand nur einmal, direkt bei der Rückkehr, und blieb dabei. Der Code war in diesem Punkt richtig, die Annahme dahinter nicht.
+- **Behoben:** Nach der Rückkehr folgt die Seite dem Konto (`followReturn` in `apps/web/src/components/page/payouts.ts`, aufgerufen in `MyArea.tsx`):
+  - Ist die Auszahlung eingerichtet oder prüft Stripe die Angaben, sagt die Seite das sofort, wie bisher.
+  - Steht der Stand auf «weitermachen», «Angaben fehlen» oder «Stripe prüft», fragt die Seite alle 3 Sekunden neu nach, höchstens 60 Sekunden lang.
+  - «Stripe braucht noch Angaben.» und «Die Auszahlung ist noch nicht fertig eingerichtet.» erscheinen erst, wenn der Stand 15 Sekunden gleich geblieben ist. Wechselt er, beginnt die Wartezeit neu.
+  - Jeder neue Stand erscheint sofort in der Checkliste und im Studio, ohne Neuladen. Ist er endgültig (eingerichtet, abgelehnt), endet das Nachfragen.
+  - Wird die Seite verlassen, endet das Nachfragen ohne Meldung.
+- Der Ersatz für Stripe in den Ende-zu-Ende-Tests (`apps/api/test/e2e-stripe.ts`) hat dafür einen zweiten Knopf «Stripe braucht einen Moment»: Das Konto wird erst 6 Sekunden nach der Rückkehr aktiv. Ein Ereignis schickt der Ersatz dabei absichtlich nicht; die Seite muss dem Konto selbst folgen.
+
 ### Tests
 
 - Konfiguration 73 von 73 grün (neu: der zweite Schlüssel wird gelesen, ein leerer gilt als nicht gesetzt, der worker bekommt keinen; er gilt nur neben dem ersten, verschieden davon und im Format `whsec_`).
@@ -308,6 +325,11 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
   - API: neu `errors.test.ts` mit 5 Tests (Felder des Stripe-Fehlers, Schlüssel ersetzt, Kürzung, nur eine Ebene, keine Ursache). Neu in `payouts.test.ts`: Bei einer Ablehnung steht der Grund im Log und nicht in der Antwort. Was Stripe später verlangt, geht über das Formular `onboarding`. `payouts` und `errors` 25 von 25. Gegenprobe: Ohne den neuen Log-Aufruf im Error-Handler schlägt der Testfall «Log» fehl (1 rot); mit ihm ist er grün.
   - Zahlungen 132 grün, 2 übersprungen. Neu: Stripes Antwort `past_due` mit `time: null` ergibt kein Datum; mit dem alten Adapter wäre es der 1. Januar 1970. Abdeckung: Anweisungen 98,9 %, Zweige 96,4 %, Funktionen 100 %, Zeilen 99,5 %.
   - ESLint und `tsc` sauber in payments, api und worker, Architekturtest der api 8 von 8.
+- Rückkehr von Stripe:
+  - Web: `payouts.test.ts` 31 von 31, davon 11 neu (mit falscher Uhr): sofortige Meldung bei «eingerichtet», der Fall der Vorschau (zweimal «Angaben fehlen», dann eingerichtet, nach 9 Sekunden, ohne falsche Meldung), «Angaben fehlen» erst nach 15 Sekunden, auch wenn eine Abfrage fehlschlägt, Wartezeit ab dem letzten Wechsel, «Stripe prüft» bis zur Grenze von 60 Sekunden (20 Abfragen), verlassene Seite ohne Meldung und ohne Abfrage. Web insgesamt 398 von 398.
+  - Ende-zu-Ende (`auszahlung.spec.ts`, neu: «follows the account when Stripe takes the details in only later»): lokal in Chromium bei 1440 und 390 px 8 von 8 grün. Der Test prüft, dass «Auszahlung eingerichtet.» ohne Neuladen erscheint, der Punkt der Checkliste erledigt ist und keine der beiden falschen Meldungen je angezeigt wurde, und dass axe nichts Blockierendes findet. Firefox und WebKit gibt es lokal nicht, sie laufen in der CI.
+  - Gegenprobe: Mit `MyArea.tsx` aus dem Stand vor der Änderung schlägt der neue Ende-zu-Ende-Test fehl («Auszahlung eingerichtet.» erscheint nicht); mit der Änderung ist er grün.
+  - ESLint und `tsc` sauber in web und api, Prettier ausgeführt.
 - API lokal (`payouts`, Mandantenmatrix, Architektur): 350 grün, **2 rot**. Beide sind Bildrouten der Mandantenmatrix (GET und HEAD `…/media/:mediaId/files/:variant` für nicht Angemeldete), die mit 500 antworten, weil lokal kein S3 läuft. Ohne meine Änderungen schlagen dieselben zwei genauso fehl; in der CI mit S3 waren sie grün.
 
 ### CI
@@ -323,12 +345,14 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
 
 **CI für `4ddc135`** (Lauf 49291530295): grün, alle vier Jobs (Lint, Typen und Tests; Ende-zu-Ende in Chromium, Firefox und WebKit bei 390 und 1440 px). **CI für `326cc25`**, mit dem Doku-Commit `a89f323` gemeinsam gepusht (Lauf 49297961135): grün, alle vier Jobs. Auf der Vorschau laufen api und worker seit 13:33 UTC auf diesem Stand, mit Bezahlen.
 
+**CI für die Rückkehr von Stripe** (`followReturn`): steht aus.
+
 **CI für `8a83b34`** (Lauf 49271472328, nur Doku seit `3e5d6ef`): **grün.** «Lint, types, tests» in 6¼ Minuten, Ende-zu-Ende in Chromium, Firefox und WebKit grün (bis 11:29 UTC). Der Lauf für `a3e3bb0` (49270208555) wurde durch den neueren abgebrochen.
 
 ### Offen
 
 - Für einen eingeschränkten Schlüssel (`rk_test_…`) fehlt noch die Liste der Rechte, die der Adapter braucht. Bis sie steht, geht auch ein geheimer Schlüssel der Sandbox (`sk_test_…`).
-- Die Prüfung im Stripe-Testmodus (F-26): Die Schlüssel sind eingetragen und angenommen, Ereignisse kommen an. Offen sind das Einrichten der Auszahlung bis zum Ende (nach `326cc25`), Kauf, Mitgliedschaft, Kündigung und Zahlungsrettung auf der Vorschau.
+- Die Prüfung im Stripe-Testmodus (F-26): Die Schlüssel sind eingetragen und angenommen, Ereignisse kommen an. Die Auszahlung ist eingerichtet (14.12.2026, 14:13 UTC). Offen sind Kauf, Mitgliedschaft, Kündigung und Zahlungsrettung auf der Vorschau.
 - Teil 4 (Umgebungen je Pull Request), Teil 5 (Probe-Wiederherstellung, F-78), Teil 6 (Produktion, F-79).
 
 ## Teil 4: Umgebungen je Pull Request

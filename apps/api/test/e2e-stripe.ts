@@ -28,7 +28,8 @@ import {
  * accounts in memory and answers the calls the payout flow makes, in the
  * shapes Stripe uses (Accounts v2 as JSON, v1 as form data). Its setup page
  * stands in for Stripe's onboarding: one button marks the account active and
- * sends the browser back to the return URL, as Stripe does.
+ * sends the browser back to the return URL, as Stripe does; a second one
+ * activates it only a few seconds after the way back, as Stripe too may.
  *
  * It keeps checkout sessions too (section 19). The browser tests swap
  * Stripe.js for a small stand-in (apps/web/e2e/support/stripe-js.ts) whose
@@ -653,9 +654,12 @@ async function api(request: IncomingMessage, response: ServerResponse, url: URL)
   });
 }
 
+/** How long after the way back «Stripe braucht einen Moment» activates the account. */
+const ACTIVATES_LATER_MS = 6000;
+
 /** Stripe's hosted pages, reduced to what a browser test does on them. */
 async function pages(request: IncomingMessage, response: ServerResponse, url: URL): Promise<void> {
-  await readBody(request);
+  const form = new URLSearchParams(await readBody(request));
   const setup = /^\/setup\/([^/]+)$/.exec(url.pathname);
   const dashboard = /^\/dashboard\/([^/]+)$/.exec(url.pathname);
   const link = links.get((setup ?? dashboard)?.[1] ?? '');
@@ -685,7 +689,15 @@ async function pages(request: IncomingMessage, response: ServerResponse, url: UR
   }
   if (request.method === 'POST') {
     link.used = true;
-    account.active = true;
+    if (form.get('stripe') === 'later') {
+      // As on the preview (14.12.2026): Stripe takes in the details only
+      // seconds after sending the holder back.
+      setTimeout(() => {
+        account.active = true;
+      }, ACTIVATES_LATER_MS);
+    } else {
+      account.active = true;
+    }
     redirect(response, link.returnUrl);
     return;
   }
@@ -696,6 +708,8 @@ async function pages(request: IncomingMessage, response: ServerResponse, url: UR
     `<p>Konto ${escapeHtml(account.id)} für ${escapeHtml(account.displayName)} ` +
       `(${escapeHtml(account.country.toUpperCase())}).</p>` +
       `<form method="post"><button type="submit">Angaben bestätigen</button></form>` +
+      `<form method="post"><input type="hidden" name="stripe" value="later">` +
+      `<button type="submit">Stripe braucht einen Moment</button></form>` +
       `<p><a href="${escapeHtml(link.refreshUrl)}">Link ist abgelaufen</a></p>`,
   );
 }
