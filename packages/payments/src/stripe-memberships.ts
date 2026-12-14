@@ -310,9 +310,21 @@ type MembershipMethods = Pick<
   | 'retrieveMandate'
 >;
 
+/** How the names of the tests' clocks begin (F-82). */
+export const TEST_CLOCK_PREFIX = 'aera-e2e';
+
+/**
+ * The name of a customer's test clock (F-82): the tests find a fan's clock
+ * by it. Guests have no account; their clocks are only cleared away.
+ */
+export function testClockName(userId: string | null, currency: string): string {
+  return `${TEST_CLOCK_PREFIX} ${userId ?? 'guest'} ${currency.toUpperCase()}`;
+}
+
 export function membershipMethods(
   stripe: Stripe,
   toCheckout: (session: Stripe.Checkout.Session) => ProviderCheckout,
+  { testClocks }: { readonly testClocks: boolean },
 ): MembershipMethods {
   async function read(id: string): Promise<ProviderSubscription> {
     return toSubscription(await stripe.subscriptions.retrieve(id, { expand: SUBSCRIPTION_EXPAND }));
@@ -379,6 +391,18 @@ export function membershipMethods(
   return {
     createCustomer: (input: NewCustomer) =>
       call(async () => {
+        // In the tests against Stripe's test mode each customer runs on a
+        // clock of its own, which the tests move on (F-82). The name tells
+        // them whose it is; the same key keeps a retry to one clock.
+        const clock = testClocks
+          ? await stripe.testHelpers.testClocks.create(
+              {
+                frozen_time: toSeconds(new Date()),
+                name: testClockName(input.userId, input.currency),
+              },
+              { idempotencyKey: `${input.idempotencyKey}/clock` },
+            )
+          : null;
         const customer = await stripe.customers.create(
           {
             email: input.email,
@@ -387,6 +411,7 @@ export function membershipMethods(
               ...(input.userId === null ? {} : { [USER_KEY]: input.userId }),
               [CURRENCY_KEY]: input.currency.toUpperCase(),
             },
+            ...(clock === null ? {} : { test_clock: clock.id }),
           },
           { idempotencyKey: input.idempotencyKey },
         );

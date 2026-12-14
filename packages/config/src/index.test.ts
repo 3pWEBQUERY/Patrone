@@ -889,6 +889,7 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
       connectedWebhookSecret: null,
       livemode: false,
       endpoint: null,
+      testClocks: false,
     });
     expect(config.checkout.publishableKey).toBe(publishable);
     const restricted = `rk_test_${'c3'.repeat(12)}`;
@@ -898,6 +899,7 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
       connectedWebhookSecret: null,
       livemode: false,
       endpoint: null,
+      testClocks: false,
     });
   });
 
@@ -1086,6 +1088,32 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
         }),
       ),
     ).toContain('STRIPE_API_ENDPOINT: only for tests');
+  });
+
+  it('puts customers on test clocks only in tests and with a test key (F-82)', () => {
+    const local = { ...workerEnv, STRIPE_SECRET_KEY: testKey };
+    expect(loadWorkerConfig(local).stripe?.testClocks).toBe(false);
+    expect(loadWorkerConfig({ ...local, STRIPE_TEST_CLOCKS: 'true' }).stripe?.testClocks).toBe(
+      true,
+    );
+    expect(issuesOf(() => loadWorkerConfig({ ...local, STRIPE_TEST_CLOCKS: 'yes' }))).toContain(
+      'STRIPE_TEST_CLOCKS',
+    );
+    const production = {
+      ...workerEnv,
+      NODE_ENV: 'production',
+      WEB_ORIGIN: `https://${platformEnv.PLATFORM_DOMAIN}`,
+      S3_ENDPOINT: 'https://storage.example',
+      STRIPE_TEST_CLOCKS: 'true',
+    };
+    expect(
+      issuesOf(() => loadWorkerConfig({ ...production, STRIPE_SECRET_KEY: testKey })),
+    ).toContain('STRIPE_TEST_CLOCKS: only for tests');
+    expect(
+      issuesOf(() =>
+        loadWorkerConfig({ ...production, STRIPE_SECRET_KEY: liveKey, STRIPE_ALLOW_LIVE: 'true' }),
+      ),
+    ).toContain('STRIPE_TEST_CLOCKS: only for tests');
   });
 });
 

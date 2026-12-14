@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 29: Bereitstellung auf Railway
 
 **Datum:** 13. und 14.12.2026
-**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Die Stripe-Werte und die Absenderangaben sind als Shared Variables eingetragen (F-26, F-57). Seit 14.12.2026, 12:19 UTC laufen api und worker damit, Bezahlen ist auf der Vorschau eingeschaltet. Vorher waren zwei Werte falsch eingefügt; der worker fiel dabei 19 Minuten aus (siehe Teil 3, «Übernahme der Stripe-Werte»). Die erste Verbindung eines Kontos mit Stripe scheiterte an zwei Fehlern im Code, beide sind behoben (siehe Teil 3, «Erste Verbindung mit Stripe»). Seit 14.12.2026, 14:13 UTC ist Alexanders Auszahlung eingerichtet; der veraltete Hinweis danach ist behoben (siehe Teil 3, «Rückkehr von Stripe»). Die Prüfung im Stripe-Testmodus (F-26) steht noch aus; der Ablauf steht in Teil 3, die automatischen Tests gegen Stripe hängen an F-82. Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
+**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Die Stripe-Werte und die Absenderangaben sind als Shared Variables eingetragen (F-26, F-57). Seit 14.12.2026, 12:19 UTC laufen api und worker damit, Bezahlen ist auf der Vorschau eingeschaltet. Vorher waren zwei Werte falsch eingefügt; der worker fiel dabei 19 Minuten aus (siehe Teil 3, «Übernahme der Stripe-Werte»). Die erste Verbindung eines Kontos mit Stripe scheiterte an zwei Fehlern im Code, beide sind behoben (siehe Teil 3, «Erste Verbindung mit Stripe»). Seit 14.12.2026, 14:13 UTC ist Alexanders Auszahlung eingerichtet; der veraltete Hinweis danach ist behoben (siehe Teil 3, «Rückkehr von Stripe»). Die Prüfung im Stripe-Testmodus (F-26) steht noch aus; der Ablauf steht in Teil 3. Die automatischen Tests gegen Stripe sind gebaut (Teil 7, F-82); ihr erster Lauf wartet auf die Sandbox «Aera CI» und zwei Secrets in GitHub. Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
 
 Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BAUPLAN unter Abschnitt 29. Neue Fragen: **F-78** (Sicherung ausserhalb von Railway), **F-79** (Produktion vor Domain, Rechtstexten und Stripe-Freigabe), **F-80** (Row Level Security).
 
@@ -12,6 +12,7 @@ Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BA
 | 2 | `dd1eecd` | Cache-Tags auf öffentlichen Bildern, Auftrag `purge` von der API an den Worker, Leeren über die Cloudflare-API, Fehlerantworten mit `no-store` |
 | 3 | `3befea8`, `24485b6` und Railway | Stripe-Ereignisse über das Web an die api, zweiter Signaturschlüssel; auf Railway Datenbank-Benutzer, Cron-Jobs, PITR |
 | 5 | `f1a89c6`, Railway und der Commit nach `f1a89c6` | PITR-Prüfung, Sicherung ausserhalb von Railway mit Probe-Wiederherstellung, gemeinsame Prüfungen; Probe-Wiederherstellung auf Railway; zwei wackelige Browser-Tests behoben |
+| 7 | dieser Commit | Testuhren, Werkzeuge für den Testmodus, 6 Ende-zu-Ende-Tests gegen Stripe, Workflow mit der Stripe-CLI |
 
 ## Teil 1: Getrennte Datenbank-Benutzer
 
@@ -329,7 +330,7 @@ Was Stripe wirklich tut, zeigt erst Stripe selbst: Die Fehler vom 14.12.2026 tra
 6. **Kündigung:** Unter «Mitgliedschaften» «Mitgliedschaft kündigen». Erwartet: Sie läuft bis zum Ende der bezahlten Zeit und steht dann als gekündigt da.
 7. **TWINT (Kriterien 2 und 3):** Mit einem weiteren Fan-Konto (dritte E-Mail-Adresse) «Mitglied werden» und TWINT wählen; ein Fan tritt einer Seite nur einmal bei. Stripe zeigt eine Testseite, auf der die Zahlung bestätigt wird. Für Kriterium 3 (ein zweites TWINT-Abo nutzt die Ermächtigung) braucht es eine zweite Creator-Seite.
 
-Pause (Kriterium 6) und die Wiederholversuche von Stripe brauchen Zeit, die nur Test Clocks raffen. Die Ende-zu-Ende-Tests im Testmodus aus der Qualitätstabelle (PRD Abschnitt 12) brauchen einen eigenen Weg; dazu F-82.
+Pause (Kriterium 6) und die Wiederholversuche von Stripe brauchen Zeit, die nur Test Clocks raffen. Dafür gibt es die automatischen Tests in Teil 7 (F-82).
 
 ### Tests
 
@@ -468,3 +469,60 @@ Pause (Kriterium 6) und die Wiederholversuche von Stripe brauchen Zeit, die nur 
 
 - **F-78:** Speicher, Zugang und öffentlicher Schlüssel für die Sicherung ausserhalb von Railway. In F-78 steht jetzt, was Alexander dafür anlegt. Erst dann kommt der Job als Cron-Dienst auf Railway, mit einer ersten Probe-Wiederherstellung von dort.
 - Die nächste Probe-Wiederherstellung ist in einem Quartal fällig (PRD Abschnitt 12). Nach F-78 nimmt sie abwechselnd eine Sicherung von Railway und eine von ausserhalb.
+
+## Teil 7: Ende-zu-Ende-Tests im Stripe-Testmodus (F-82)
+
+Antwort auf F-82 am 14.12.2026: «Ja, bau die Tests in der CI mit eigener Sandbox» (Weg A). PRD Abschnitt 12 verlangt Checkout, Kündigung und Zahlungsrettung als Ende-zu-Ende-Tests im Stripe-Testmodus. Bisher liefen sie nur gegen den Ersatz für Stripe. Die Fehler vom 14.12.2026 auf der Vorschau (Teil 3) kannte der Ersatz nicht.
+
+### Was gebaut ist
+
+- **Testuhren:** Die neue Einstellung `STRIPE_TEST_CLOCKS` (Standard aus) gibt jedem neuen Stripe-Kunden eine eigene Testuhr mit dem Namen `aera-e2e <Konto> <Währung>`. Mit einem Live-Schlüssel oder in Produktion startet die Konfiguration damit nicht. Auf Railway ist nichts gesetzt.
+- **Werkzeuge für den Testmodus** in `@aera/payments/test-mode` (nur Testschlüssel; der Schlüssel erscheint in keiner Meldung):
+  - Konto freischalten: die Testwerte von Stripe für ein v2-Konto (Person, Adresse `address_full_match`, Annahme der Bedingungen), dann warten, bis Überweisungen aktiv sind; sonst ein Fehler mit dem, was Stripe noch will.
+  - Uhr eines Fans finden und vorrücken.
+  - Abo zu einer Mitgliedschaft lesen.
+  - Die nächste Zahlung ablehnen lassen (`pm_card_chargeCustomerFail` als Standard-Zahlungsart des Abos).
+  - Uhren der Tests aufräumen; mit der Uhr löscht Stripe ihre Kunden und Abos.
+- **Tests** in `apps/web/e2e/testmodus/zahlungen.spec.ts` (Chromium, 1440 px). Jeder Test richtet eine Seite ein: Creator mit zweitem Faktor, Auszahlung über Stripe, Stufe «Fan» für CHF 5 im Monat, ein Beitrag für Mitglieder.
+  1. Kauf als Gast mit Karte 4242: Vorher liefert der Server den gesperrten Teil nicht aus, danach ist er ohne Neuladen offen.
+  2. Beitritt mit Karte: «Willkommen als Mitglied», ein Beleg. Die Uhr wird über das Periodenende gerückt, dann gibt es den zweiten Beleg; die Mitgliedschaft bleibt aktiv.
+  3. Beitritt mit TWINT über Stripes Testseite: Rückkehr zur Seite, Mitgliedschaft aktiv, «Bezahlt mit TWINT».
+  4. Kündigung: Bei Stripe ist das Ende gesetzt, bis dahin bleibt alles offen; nach dem Vorrücken ist die Mitgliedschaft beendet und der Beitrag zu.
+  5. Zahlungsrettung (Kriterium 5): Die Verlängerung wird abgelehnt, die Mitgliedschaft steht auf «Zahlung offen», die E-Mail mit dem Link kommt. Über den Link, ohne Anmeldung, wird mit 4242 bezahlt. Danach ist die Mitgliedschaft wieder aktiv, mit zweitem Beleg, und der Beitrag bleibt offen.
+  6. Pause (Kriterium 6): Nach dem Periodenende ist die Mitgliedschaft pausiert, auch bei Stripe, ohne neue Zahlung. Nach dem Ende der Pause läuft sie weiter, mit zweitem Beleg.
+- **Ablauf:** `apps/web/playwright.stripe.config.ts` startet api, worker und web wie die übrigen Browser-Tests, aber ohne den Ersatz für Stripe und mit `STRIPE_TEST_CLOCKS=true`. Vor und nach den Tests räumt es die Testuhren auf. Die normale Suite lässt `e2e/testmodus` aus.
+- **Workflow** `.github/workflows/stripe-testmodus.yml`: Er läuft nachts um 02:17 UTC und von Hand (`workflow_dispatch`), immer nur einmal gleichzeitig und ohne Abbruch durch einen neueren Lauf.
+  1. Er prüft, dass beide Secrets gesetzt und Schlüssel einer Sandbox sind; sonst bricht er mit einer Meldung ab, die sagt, was fehlt.
+  2. Er startet Compose und die Migrationen wie die CI.
+  3. Er startet die Stripe-CLI als Docker-Image, festgelegt auf `v1.56.3` und Digest, mit `listen --all-thin`, Weiterleitung an `http://127.0.0.1:3000/webhooks/stripe`. Ihren Signaturschlüssel maskiert er und gibt ihn den Diensten.
+  4. Er zeigt am Ende, was die CLI weitergereicht hat, mit Schlüsseln ersetzt, und behält den Playwright-Bericht bei Fehlern 7 Tage.
+
+### Was Alexander tun muss
+
+1. Im Stripe-Dashboard eine neue Sandbox «Aera CI» anlegen. Dort wie in «Aera.so» einrichten: Connect als Plattform (Accounts v2, Branding), TWINT und SEPA-Lastschrift einschalten.
+2. In GitHub unter Settings › Secrets and variables › Actions zwei Repository-Secrets eintragen: `STRIPE_CI_SECRET_KEY` (geheimer Schlüssel der Sandbox, `sk_test_…`) und `STRIPE_CI_PUBLISHABLE_KEY` (`pk_test_…`). Nicht in den Chat.
+3. Danach starte ich den Workflow von Hand und bessere nach, was der erste Lauf zeigt.
+
+### Was erst der erste Lauf zeigt
+
+Diese Umgebung erreicht Stripe nicht. Die Tests gegen Stripe sind deshalb **noch nie gelaufen**. Unsicher sind:
+
+- ob Stripe die Annahme der Bedingungen per API für Konten mit Express-Dashboard annimmt, oder ob ein Konto ohne Stripes Formular nicht aktiv wird;
+- ob Stripe http-Adressen unter `*.aera.localhost` als `return_url` annimmt (für TWINT nötig);
+- ob die Selektoren in Stripes eingebettetem Checkout stimmen (Karte wählen, Felder, Knopf) und wie Stripes Testseite für TWINT heisst;
+- ob TWINT in einer Sandbox für Abos angeboten wird;
+- wie lange Stripe für Ereignisse und das Vorrücken der Uhren braucht (die Tests warten bis 90 Sekunden).
+
+Die Konten der Creator bleiben in der Sandbox; je Lauf sind es sechs. Stripe kann die Testdaten einer Sandbox im Dashboard löschen.
+
+### Tests
+
+- Konfiguration 76 von 76 grün. Neu: `STRIPE_TEST_CLOCKS` ist standardmässig aus, «true» schaltet sie ein, ein ungültiger Wert wird abgelehnt, in Produktion wird sie mit Test- und mit Live-Schlüssel abgelehnt.
+- Zahlungen 141 grün, 2 übersprungen (Sandbox-Tests ohne Schlüssel). Neu:
+  - `test-mode.test.ts` mit 8 Tests gegen den Fake von Stripe: nur Testschlüssel und der Schlüssel nie in der Meldung; Konto freischalten und warten; Fehler mit dem, was Stripe will; Uhr finden, zwei gleiche Namen ergeben einen Fehler; Vorrücken mit Fehler und mit Zeitablauf; Abo lesen; Karte ablehnen lassen; Aufräumen nur der eigenen Uhren vor dem Stichtag.
+  - Im Anbieter: Jeder Kunde bekommt mit der Einstellung eine eigene Uhr, mit eigenem Idempotenzschlüssel; ohne sie keine.
+  - Abdeckung gesamt: Anweisungen 98,7 %, Zweige 95,7 %, Zeilen 99,4 %; `test-mode.ts` 97,2 % der Anweisungen, 84,6 % der Zweige.
+- ESLint und `tsc` sauber in config, payments, api, worker und web; Prettier ausgeführt; Architekturtest der api 8 von 8.
+- `playwright test --list`: Die normale Suite hat weiterhin 222 Tests in 25 Dateien, ohne `testmodus`. Die neue Konfiguration findet die 6 Tests. Ohne Schlüssel bricht sie mit der Meldung ab, dass sie fehlen.
+- API lokal (`payouts`, Mandantenmatrix): 343 grün, **2 rot**. Es sind dieselben zwei Bildrouten wie in Teil 3: Sie antworten mit 500, weil lokal kein S3 läuft; der Docker-Daemon ist aus. In der CI mit S3 sind sie grün.
+- **Nicht gelaufen:** die 6 Tests gegen Stripe (siehe oben).

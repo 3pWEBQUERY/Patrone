@@ -35,7 +35,7 @@ import { PAY_WITH, useStripeStandIn } from './support/stripe-js';
  * e-mail. Stripe is the local stand-in with its own clock and retries
  * (apps/api/test/e2e-stripe-billing.ts); Aera's deadline runs on real time
  * and is moved in the database (support/recovery.ts). The check in Stripe's
- * test mode with test clocks waits for F-26.
+ * test mode with test clocks runs in e2e/testmodus (F-82).
  */
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';

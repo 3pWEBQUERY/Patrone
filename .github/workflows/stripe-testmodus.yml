@@ -1,0 +1,140 @@
+name: Stripe test mode
+
+# Checkout, cancellation, payment recovery and the pause against a Stripe
+# sandbox of their own ("Aera CI"), as PRD section 12 asks (BAUPLAN section
+# 29, part 7; F-82). Stripe itself takes the payments; its events reach the
+# API through the Stripe CLI. Runs every night and by hand, not on every
+# push: each run creates accounts and payments in the sandbox and takes a
+# while. The keys are repository secrets and never leave this job.
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+# One run at a time: the tests clear the sandbox's test clocks before and
+# after. A run that has started is never cut off.
+concurrency:
+  group: stripe-testmodus
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # Stripe's CLI, pinned by version and digest (Docker Hub: stripe/stripe-cli).
+  STRIPE_CLI_IMAGE: stripe/stripe-cli:v1.56.3@sha256:f4d6c76768863e4b59a5b6ab5a21ca6c3e2ff16cf28fd2a78e5a33bdbfa83c59
+
+jobs:
+  stripe:
+    name: End-to-end in Stripe's test mode (chromium, 1440 px)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_CI_SECRET_KEY }}
+      STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_CI_PUBLISHABLE_KEY }}
+    steps:
+      - name: Check that the sandbox's keys are there
+        run: |
+          missing=""
+          [ -n "$STRIPE_SECRET_KEY" ] || missing="$missing STRIPE_CI_SECRET_KEY"
+          [ -n "$STRIPE_PUBLISHABLE_KEY" ] || missing="$missing STRIPE_CI_PUBLISHABLE_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Repository secrets missing:$missing (Settings › Secrets and variables › Actions). They hold the keys of the sandbox «Aera CI»."
+            exit 1
+          fi
+          case "$STRIPE_SECRET_KEY" in
+            sk_test_* | rk_test_*) ;;
+            *) echo "::error::STRIPE_CI_SECRET_KEY is not a key of a sandbox (test mode)."; exit 1 ;;
+          esac
+          case "$STRIPE_PUBLISHABLE_KEY" in
+            pk_test_*) ;;
+            *) echo "::error::STRIPE_CI_PUBLISHABLE_KEY is not a key of a sandbox (test mode)."; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Create local environment with random secrets
+        run: node tools/create-local-env.mjs
+
+      - name: Start Postgres, Redis, storage, virus scan and mail
+        run: docker compose up -d --wait
+
+      - name: Create the bucket and allow uploads from the web origin
+        run: pnpm --filter @aera/storage bucket:setup
+
+      - name: Apply database migrations
+        run: pnpm --filter @aera/db migrate:deploy
+
+      - name: Install the browser for Playwright
+        working-directory: apps/web
+        run: |
+          for attempt in 1 2 3; do
+            if timeout 300 pnpm exec playwright install --with-deps chromium; then
+              exit 0
+            fi
+            echo "Browser install attempt $attempt failed or stalled."
+          done
+          exit 1
+
+      - name: Resolve the platform domain locally
+        run: echo '127.0.0.1 aera.localhost' | sudo tee -a /etc/hosts
+
+      # The CLI forwards the sandbox's thin events to the web server, as Stripe
+      # sends them to the web service on Railway. Its signing secret is new for
+      # each listener and stays masked.
+      - name: Forward Stripe's events to the API
+        env:
+          STRIPE_API_KEY: ${{ secrets.STRIPE_CI_SECRET_KEY }}
+        run: |
+          docker run --detach --name stripe-listen --network host --env STRIPE_API_KEY \
+            "$STRIPE_CLI_IMAGE" listen --all-thin \
+            --forward-to http://127.0.0.1:3000/webhooks/stripe
+          secret=""
+          for attempt in $(seq 1 45); do
+            secret=$(docker logs stripe-listen 2>&1 | grep -o -m 1 'whsec_[A-Za-z0-9]*' || true)
+            [ -n "$secret" ] && break
+            sleep 2
+          done
+          if [ -z "$secret" ]; then
+            echo "::error::The Stripe CLI gave no signing secret."
+            docker logs stripe-listen 2>&1 | sed -E 's/(sk|rk)_test_[A-Za-z0-9]+/[key]/g' | tail -n 40
+            exit 1
+          fi
+          echo "::add-mask::$secret"
+          echo "STRIPE_WEBHOOK_SECRET=$secret" >> "$GITHUB_ENV"
+
+      - name: End-to-end tests in Stripe's test mode
+        working-directory: apps/web
+        run: pnpm exec playwright test --config playwright.stripe.config.ts
+
+      - name: Show what the Stripe CLI forwarded
+        if: always()
+        run: |
+          docker logs stripe-listen 2>&1 \
+            | sed -E 's/whsec_[A-Za-z0-9]+/[secret]/g; s/(sk|rk)_test_[A-Za-z0-9]+/[key]/g' \
+            | tail -n 200 || true
+
+      - name: Keep the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-stripe
+          path: apps/web/playwright-report
+          retention-days: 7
+
+      - name: Stop services
+        if: always()
+        run: |
+          docker rm --force stripe-listen || true
+          docker compose down --volumes

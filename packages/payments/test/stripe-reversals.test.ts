@@ -22,6 +22,7 @@ const config: StripeConfig = {
   connectedWebhookSecret: null,
   livemode: false,
   endpoint: null,
+  testClocks: false,
 };
 const CREATOR = '0193b5a0-0000-7000-8000-000000000001';
 const REFUND = '0193b5a0-0000-7000-8000-0000000000e1';

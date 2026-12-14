@@ -128,6 +128,7 @@ export function createMemoryProvider(
     connectedWebhookSecret: null,
     livemode: options.livemode ?? false,
     endpoint: null,
+    testClocks: false,
   });
   const checkouts = new Map<string, ProviderCheckout>();
   const checkoutInputs = new Map<string, NewCheckout>();

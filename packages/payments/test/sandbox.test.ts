@@ -22,6 +22,7 @@ describe.skipIf(!enabled)('Stripe sandbox', () => {
     connectedWebhookSecret: null,
     livemode: false,
     endpoint: null,
+    testClocks: false,
   });
   const creatorId = randomUUID();
 

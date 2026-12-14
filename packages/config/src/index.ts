@@ -166,6 +166,10 @@ export const paymentsSchema = z.object({
     (value) => (value === '' ? undefined : value),
     z.url({ protocol: /^https?$/ }).optional(),
   ),
+  // Each new Stripe customer gets a test clock of its own, so the tests
+  // against Stripe's test mode can move a membership through time (F-82).
+  // Test keys only, never in production.
+  STRIPE_TEST_CLOCKS: flag.default(false),
 });
 
 /** The checkout of one-off purchases (section 19), for the API. */
@@ -443,6 +447,8 @@ export interface StripeConfig {
   livemode: boolean;
   /** A local stand-in for Stripe's API (browser tests); null for Stripe itself. */
   endpoint: { host: string; port: number; protocol: 'http' | 'https' } | null;
+  /** Each new customer on a test clock of its own (tests in Stripe's test mode, F-82). */
+  testClocks: boolean;
 }
 
 export interface StorageConfig {
@@ -907,12 +913,16 @@ function stripeConfig(
       protocol,
     };
   }
+  if (env.STRIPE_TEST_CLOCKS && (env.NODE_ENV === 'production' || livemode)) {
+    issues.push('STRIPE_TEST_CLOCKS: only for tests, never in production or with a live key');
+  }
   return {
     secretKey: key,
     webhookSecret: needsWebhookSecret ? (secret ?? null) : null,
     connectedWebhookSecret: needsWebhookSecret ? (connected ?? null) : null,
     livemode,
     endpoint,
+    testClocks: env.STRIPE_TEST_CLOCKS,
   };
 }
 

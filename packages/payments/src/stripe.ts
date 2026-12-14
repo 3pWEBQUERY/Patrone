@@ -266,7 +266,7 @@ export function createStripeProvider(
 
   return {
     livemode: config.livemode,
-    ...membershipMethods(stripe, toCheckout),
+    ...membershipMethods(stripe, toCheckout, { testClocks: config.testClocks }),
     ...reversalMethods(stripe),
 
     createCheckout: (input: NewCheckout) =>

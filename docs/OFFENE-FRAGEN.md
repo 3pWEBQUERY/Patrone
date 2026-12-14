@@ -91,7 +91,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-79 | Produktion vor Domain, Rechtstexten und Stripe-Freigabe | Teil 6 von 29 (Produktion) | vor dem Start | offen |
 | F-80 | Row Level Security in Postgres als zweite Sperre für Regel 4 | nichts (Vorschlag: nicht in Stufe 1) | vor Stufe 2 | offen |
 | F-81 | Umgebungen je Pull Request | Teil 4 von 29 | nicht für den Start nötig | offen |
-| F-82 | Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen | Tests im Testmodus aus PRD Abschnitt 12; Kriterien 5 und 6 im Testmodus | vor dem Start | offen |
+| F-82 | Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen | – (gebaut in 29 Teil 7; erster Lauf wartet auf die Sandbox «Aera CI» und zwei Secrets) | vor dem Start | beantwortet |
 
 ---
 
@@ -1568,4 +1568,5 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:** A. Dazu weiterhin die Prüfung von Hand auf der Vorschau (Bericht 29, Teil 3, «Prüfung im Testmodus auf der Vorschau: Ablauf»), einmal vor dem Start.
 - **Bis zur Antwort:** die Prüfung von Hand auf der Vorschau; die automatischen Tests im Testmodus fehlen.
 - **Blockiert:** die Ende-zu-Ende-Tests im Testmodus aus PRD Abschnitt 12; Kriterien 5 und 6 im Testmodus.
-- **Antwort:** offen
+- **Antwort (14.12.2026):** «Ja, bau die Tests in der CI mit eigener Sandbox» – Weg A.
+- **Umsetzung:** BAUPLAN Abschnitt 29, Teil 7. Der Workflow `.github/workflows/stripe-testmodus.yml` läuft nachts und von Hand. Damit er laufen kann, legt Alexander die Sandbox «Aera CI» an und trägt in GitHub zwei Repository-Secrets ein: `STRIPE_CI_SECRET_KEY` und `STRIPE_CI_PUBLISHABLE_KEY`. Ohne sie bricht der Lauf mit einer klaren Meldung ab. Die Prüfung von Hand auf der Vorschau bleibt, einmal vor dem Start.

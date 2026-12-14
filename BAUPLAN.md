@@ -2337,9 +2337,23 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
       - F-78 ergänzt um das, was Alexander anlegt: Schlüsselpaar mit `age-keygen`, Bucket mit Versionierung und Regeln für den Lebenszyklus, Zugang, der nur hochladen darf.
       - Tests: siehe `docs/berichte/29-bereitstellung.md`.
   - **Teil 6, Produktion:** wartet auf F-79.
+  - **Teil 7, Ende-zu-Ende-Tests im Stripe-Testmodus (F-82, Weg A; PRD Abschnitt 12):**
+    - **Plan:**
+      - Checkout, Kündigung und Zahlungsrettung laufen gegen Stripe selbst, in einer eigenen Sandbox «Aera CI». Dazu kommen der Kauf als Gast und die Pause (Kriterium 6).
+      - Die Tests laufen nachts und von Hand in einem eigenen Workflow, nicht bei jedem Push.
+      - Die Stripe-CLI reicht die Thin-Ereignisse der Sandbox an den Web-Server weiter.
+      - Jeder Kunde hängt an einer eigenen Testuhr (`STRIPE_TEST_CLOCKS`, nur mit Testschlüssel, nie in Produktion). So lassen sich Verlängerung, Ende, Rettung und Pause ohne Warten prüfen.
+      - Was eine Person neben dem Produkt bei Stripe tut (Angaben für das Konto, Zeit vorrücken), erledigt der Test mit dem Schlüssel der Sandbox.
+    - **Gebaut:**
+      - Konfiguration `STRIPE_TEST_CLOCKS`; der Anbieter legt mit ihr zu jedem Kunden eine Testuhr an.
+      - Werkzeuge für den Testmodus in `@aera/payments/test-mode`: Konto freischalten, Uhr finden und vorrücken, Abo lesen, die nächste Zahlung ablehnen lassen, Uhren aufräumen.
+      - `apps/web/e2e/testmodus/` mit 6 Tests: Kauf als Gast mit Karte; Beitritt mit Karte und automatische Verlängerung; Beitritt mit TWINT; Kündigung zum Periodenende; Zahlungsrettung über den Link in der E-Mail; Pause und Weiterlaufen.
+      - `apps/web/playwright.stripe.config.ts` und `.github/workflows/stripe-testmodus.yml`; die Stripe-CLI läuft als Image, festgelegt auf Version und Digest.
+    - **Abnahme:** Ein Lauf des Workflows ist grün. Kriterien 5 und 6 gelten dann auch im Testmodus als belegt.
+    - **Stand (14.12.2026):** gebaut, Unit-Tests grün; die Tests gegen Stripe sind noch nie gelaufen. Diese Umgebung erreicht Stripe nicht. Der erste Lauf wartet auf die Sandbox «Aera CI» und die zwei Secrets in GitHub (siehe F-82). Was erst dieser Lauf zeigt, steht im Bericht (Teil 7).
   - **Bericht** `docs/berichte/29-bereitstellung.md` mit allem, was auf Railway angelegt ist, und einem Ablauf, nach dem die Produktion entsteht.
   - **Neue Fragen:** F-78 (Sicherung ausserhalb von Railway), F-79 (Produktion vor Domain und Stripe-Freigabe), F-80 (Row Level Security, nach Teil 1), F-81 (Umgebungen je Pull Request, nach Teil 3).
-- **Stand:** in Arbeit. Teile 1 und 2 sind gebaut. Teil 3 ist auf Railway eingerichtet bis auf die Stripe-Schlüssel (13.12.2026). Teil 4 wartet auf F-81. In Teil 5 ist die Probe auf Railway bestanden; die Sicherung ausserhalb wartet auf F-78 (14.12.2026). Teil 6 wartet auf F-79. Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
+- **Stand:** in Arbeit. Teile 1 und 2 sind gebaut. Teil 3 ist auf Railway eingerichtet bis auf die Stripe-Schlüssel (13.12.2026). Teil 4 wartet auf F-81. In Teil 5 ist die Probe auf Railway bestanden; die Sicherung ausserhalb wartet auf F-78 (14.12.2026). Teil 6 wartet auf F-79. Teil 7 (Tests im Stripe-Testmodus, F-82) ist gebaut; der erste Lauf wartet auf die Sandbox «Aera CI» (14.12.2026). Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
 
 ---
 

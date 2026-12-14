@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./test-mode": "./src/test-mode.ts"
   },
   "scripts": {
     "lint": "eslint src test",

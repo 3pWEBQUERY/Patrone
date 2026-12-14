@@ -38,6 +38,7 @@ beforeAll(async () => {
         connectedWebhookSecret: null,
         livemode: false,
         endpoint: null,
+        testClocks: false,
       },
       checkout: { ...loadApiConfig().checkout, publishableKey: 'pk_test_memory' },
       auth: authConfig({

@@ -58,7 +58,8 @@ const apiEnv = {
 
 export default defineConfig({
   testDir: './e2e',
-  testIgnore: ['**/report/**'],
+  // e2e/testmodus runs against Stripe's sandbox (playwright.stripe.config.ts).
+  testIgnore: ['**/report/**', '**/testmodus/**'],
   fullyParallel: true,
   forbidOnly: CI,
   retries: CI ? 1 : 0,

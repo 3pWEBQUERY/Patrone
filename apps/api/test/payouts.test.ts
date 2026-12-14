@@ -44,6 +44,7 @@ const stripe = {
   connectedWebhookSecret: null,
   livemode: false,
   endpoint: null,
+  testClocks: false,
 };
 
 beforeAll(async () => {

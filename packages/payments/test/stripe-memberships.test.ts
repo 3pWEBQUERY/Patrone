@@ -30,6 +30,7 @@ const config: StripeConfig = {
   connectedWebhookSecret: null,
   livemode: false,
   endpoint: null,
+  testClocks: false,
 };
 const CREATOR = '0193b5a0-0000-7000-8000-000000000001';
 const MEMBERSHIP = '0193b5a0-0000-7000-8000-0000000000b1';
@@ -79,7 +80,7 @@ function reads(first: Record<string, unknown>, after = first): void {
 }
 
 describe('customers and prices', () => {
-  it('opens a customer per fan and currency, in the fan’s language', async () => {
+  it('opens a customer per fan and currency, in the fan’s language, on no test clock', async () => {
     fake.on('POST', '/v1/customers', () => ok({ id: 'cus_1', object: 'customer' }));
     const id = await provider.createCustomer({
       userId: USER,
@@ -118,6 +119,42 @@ describe('customers and prices', () => {
     });
     expect(fake.requests.at(-1)?.body).toMatchObject({ metadata: { aera_currency: 'CHF' } });
     expect(JSON.stringify(fake.requests.at(-1)?.body)).not.toContain('aera_user_id');
+  });
+
+  it('puts each customer on a test clock of its own when the tests ask for it (F-82)', async () => {
+    const clocked = createStripeProvider(
+      { ...config, testClocks: true },
+      {
+        endpoint: { host: '127.0.0.1', port: fake.port, protocol: 'http' },
+        maxNetworkRetries: 0,
+      },
+    );
+    fake.on('POST', '/v1/test_helpers/test_clocks', () =>
+      ok({ id: 'clock_1', object: 'test_helpers.test_clock', status: 'ready' }),
+    );
+    fake.on('POST', '/v1/customers', () => ok({ id: 'cus_1', object: 'customer' }));
+    const before = Math.floor(Date.now() / 1000);
+    await clocked.createCustomer({
+      userId: USER,
+      currency: 'chf',
+      email: 'fan@example.test',
+      locale: 'de-CH',
+      idempotencyKey: `customer/${USER}/CHF`,
+    });
+    const [clock, customer] = writes();
+    expect(clock).toMatchObject({
+      call: 'POST /v1/test_helpers/test_clocks',
+      key: `customer/${USER}/CHF/clock`,
+      body: { name: `aera-e2e ${USER} CHF` },
+    });
+    const frozen = Number((clock?.body as { frozen_time: string }).frozen_time);
+    expect(frozen).toBeGreaterThanOrEqual(before);
+    expect(frozen).toBeLessThanOrEqual(Math.floor(Date.now() / 1000));
+    expect(customer).toMatchObject({
+      call: 'POST /v1/customers',
+      key: `customer/${USER}/CHF`,
+      body: { test_clock: 'clock_1' },
+    });
   });
 
   it('makes a recurring price with tax included, and refuses amounts that are no whole number', async () => {
