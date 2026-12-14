@@ -526,3 +526,11 @@ Die Konten der Creator bleiben in der Sandbox; je Lauf sind es sechs. Stripe kan
 - `playwright test --list`: Die normale Suite hat weiterhin 222 Tests in 25 Dateien, ohne `testmodus`. Die neue Konfiguration findet die 6 Tests. Ohne Schlüssel bricht sie mit der Meldung ab, dass sie fehlen.
 - API lokal (`payouts`, Mandantenmatrix): 343 grün, **2 rot**. Es sind dieselben zwei Bildrouten wie in Teil 3: Sie antworten mit 500, weil lokal kein S3 läuft; der Docker-Daemon ist aus. In der CI mit S3 sind sie grün.
 - **Nicht gelaufen:** die 6 Tests gegen Stripe (siehe oben).
+
+### CI
+
+**CI für `4df57e2`** (geprüft mit dem Doku-Commit `93e71a9` in Lauf 49318383521): **rot in WebKit**, vor dem ersten Test.
+- «Lint, types, tests» grün in 7 Minuten. Ende-zu-Ende in Chromium (bis 15:34 UTC) und Firefox (bis 15:42 UTC) grün, bei 390 und 1440 px. Die normale Suite läuft damit ohne den Ordner `testmodus` weiter wie bisher.
+- WebKit scheiterte beim Installieren des Browsers. Der Ubuntu-Spiegel lieferte die 190 MB der Systempakete mit rund 1 MB/s. Der erste Versuch lief nach 300 Sekunden in seine Grenze. Sein `apt-get` lief weiter und hielt die dpkg-Sperre, darum scheiterten der zweite und der dritte Versuch sofort an der Sperre. Die Wiederholung war also wirkungslos.
+- **Behoben in `607b830`:** Spätere Versuche warten bis 10 Minuten auf die Sperre (`DPkg::Lock::Timeout`), jeder Versuch darf 10 Minuten dauern. Die Browser-Jobs haben 45 statt 30 Minuten; WebKit brauchte im Lauf davor 29. Gilt für die CI und den Workflow im Testmodus.
+- CI für `607b830`: steht aus.
