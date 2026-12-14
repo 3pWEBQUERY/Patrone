@@ -46,13 +46,18 @@ export interface NewAccount {
   readonly idempotencyKey: string;
 }
 
-/** Where a link into the provider's pages leads. */
+/**
+ * Where a link into the provider's pages leads. There is no separate form to
+ * correct given details: Stripe offers one only for accounts without a
+ * Stripe-hosted dashboard, and Aera's accounts have the Express dashboard.
+ */
 export type LinkPurpose =
-  /** Giving the details for a new account. */
+  /**
+   * Giving what the provider asks for: the details of a new account, the
+   * rest of them, or what it asks for later (Stripe's `account_onboarding`).
+   */
   | 'onboarding'
-  /** Giving or correcting details for an account that has them. */
-  | 'update'
-  /** The provider's own overview of the account (payouts, bank account). */
+  /** The provider's own overview of the account: payouts, bank account, details. */
   | 'dashboard';
 
 export interface LinkRequest {

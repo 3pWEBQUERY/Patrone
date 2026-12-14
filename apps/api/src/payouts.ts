@@ -352,7 +352,9 @@ async function accountForLink(
 
 /**
  * A link into the provider's pages where the holder gives their details:
- * for a new account (opened here), to go on with one, or to correct one.
+ * for a new account (opened here), to go on with one, or what the provider
+ * asks for later. It is the same form each time: Stripe allows no other for
+ * accounts with its Express dashboard, where given details are changed.
  */
 export async function onboardingLink(
   deps: PayoutDeps,
@@ -361,11 +363,10 @@ export async function onboardingLink(
 ): Promise<{ url: string; expiresAt: Date }> {
   const provider = providerOf(deps);
   const account = await accountForLink(deps, tenant, provider, input);
-  const state = payoutAccountState(factsOf(account));
   return callProvider(() =>
     provider.link({
       accountId: account.providerAccountId,
-      purpose: state === 'incomplete' ? 'onboarding' : 'update',
+      purpose: 'onboarding',
       refreshUrl: webUrl(deps.config, input.returnTo, 'erneuern'),
       returnUrl: webUrl(deps.config, input.returnTo, 'zurueck'),
       // A link is used once and runs out soon: each request gets a new one.

@@ -123,7 +123,8 @@ export function v2Account(overrides: {
   transfersDetails?: { code: string; resolution: string }[];
   payouts?: string;
   entries?: { awaiting_action_from: string; deadline: string }[];
-  deadline?: string;
+  /** null: past due without a date, as Stripe answers it. */
+  deadline?: string | null;
   closed?: boolean;
 }): Record<string, unknown> {
   return {
@@ -168,7 +169,14 @@ export function v2Account(overrides: {
       })),
       ...(overrides.deadline === undefined
         ? {}
-        : { summary: { minimum_deadline: { status: 'currently_due', time: overrides.deadline } } }),
+        : {
+            summary: {
+              minimum_deadline:
+                overrides.deadline === null
+                  ? { status: 'past_due', time: null }
+                  : { status: 'currently_due', time: overrides.deadline },
+            },
+          }),
     },
   };
 }

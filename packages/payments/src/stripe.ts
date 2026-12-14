@@ -111,7 +111,9 @@ export function toProviderAccount(account: Stripe.V2.Core.Account): ProviderAcco
     (entry) =>
       entry.awaiting_action_from === 'user' && entry.minimum_deadline.status !== 'eventually_due',
   );
-  const deadline = account.requirements?.summary?.minimum_deadline?.time;
+  // Typed as an optional string, but Stripe answers `time: null` when a
+  // requirement is past due without a date; null is not 1 January 1970.
+  const deadline: unknown = account.requirements?.summary?.minimum_deadline?.time;
   const creatorId = account.metadata?.[CREATOR_KEY];
   return {
     id: account.id,
@@ -119,7 +121,7 @@ export function toProviderAccount(account: Stripe.V2.Core.Account): ProviderAcco
     transfers: transfers.status,
     payouts: payouts.status,
     actionNeeded: userMustAct || transfers.provideInfo || payouts.provideInfo,
-    deadline: deadline === undefined ? null : new Date(deadline),
+    deadline: typeof deadline === 'string' && deadline !== '' ? new Date(deadline) : null,
     reasons: [...new Set([...transfers.reasons, ...payouts.reasons])].sort(),
     closed: account.closed === true,
   };
@@ -372,24 +374,15 @@ export function createStripeProvider(
                 type: 'account_dashboard',
                 account_dashboard: { refresh_url: request.refreshUrl },
               }
-            : request.purpose === 'update'
-              ? {
-                  type: 'account_update',
-                  account_update: {
-                    refresh_url: request.refreshUrl,
-                    return_url: request.returnUrl,
-                    collection_options: { fields: 'eventually_due' },
-                  },
-                }
-              : {
-                  type: 'account_onboarding',
-                  account_onboarding: {
-                    refresh_url: request.refreshUrl,
-                    return_url: request.returnUrl,
-                    // Everything at once, so payouts do not stop later for details.
-                    collection_options: { fields: 'eventually_due' },
-                  },
-                };
+            : {
+                type: 'account_onboarding',
+                account_onboarding: {
+                  refresh_url: request.refreshUrl,
+                  return_url: request.returnUrl,
+                  // Everything at once, so payouts do not stop later for details.
+                  collection_options: { fields: 'eventually_due' },
+                },
+              };
         const link = await stripe.v2.core.accountLinks.create(
           { account: request.accountId, use_case: useCase },
           { idempotencyKey: request.idempotencyKey },

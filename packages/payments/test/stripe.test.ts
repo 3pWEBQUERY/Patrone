@@ -434,6 +434,20 @@ describe('the state of an account', () => {
     expect(later.actionNeeded).toBe(false);
   });
 
+  it('keeps no date when Stripe names none for a past-due requirement', () => {
+    // As Stripe answered for a new account on the preview: past due, `time: null`.
+    const overdue = toProviderAccount(
+      v2Account({
+        transfers: 'restricted',
+        transfersDetails: [{ code: 'requirements_past_due', resolution: 'provide_info' }],
+        entries: [{ awaiting_action_from: 'user', deadline: 'past_due' }],
+        deadline: null,
+      }) as unknown as Stripe.V2.Core.Account,
+    );
+    expect(overdue.actionNeeded).toBe(true);
+    expect(overdue.deadline).toBeNull();
+  });
+
   it('takes Stripe asking for information as action needed and keeps the reasons', () => {
     const account = toProviderAccount(
       v2Account({
@@ -505,11 +519,7 @@ describe('links into Stripe', () => {
     expect(last().headers['idempotency-key']).toBe('link/1');
   });
 
-  it('asks for corrections and opens the dashboard', async () => {
-    await provider.link({ ...request, purpose: 'update' });
-    expect(last().body).toMatchObject({
-      use_case: { type: 'account_update', account_update: { return_url: request.returnUrl } },
-    });
+  it('opens the dashboard', async () => {
     await provider.link({ ...request, purpose: 'dashboard' });
     expect(last().body).toEqual({
       account: 'acct_test_1',

@@ -347,9 +347,10 @@ describe('the payout account (ON-10)', () => {
       reasons: ['requirements_past_due'],
     });
     expect(restricted.ready).toBe(false);
-    // To correct details the holder gets the update form.
+    // What Stripe asks for later goes through the same onboarding form:
+    // it allows no update form for accounts with the Express dashboard.
     await ok(who, 'POST', `${base}/link`, { returnTo: 'studio' });
-    expect(callsOf('link').slice(-1)[0]?.input).toMatchObject({ purpose: 'update' });
+    expect(callsOf('link').slice(-1)[0]?.input).toMatchObject({ purpose: 'onboarding' });
   });
 
   it('opens no new account for a holder the provider rejected (F-53)', async () => {
