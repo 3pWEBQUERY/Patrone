@@ -12,7 +12,7 @@ Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BA
 | 2 | `dd1eecd` | Cache-Tags auf öffentlichen Bildern, Auftrag `purge` von der API an den Worker, Leeren über die Cloudflare-API, Fehlerantworten mit `no-store` |
 | 3 | `3befea8`, `24485b6` und Railway | Stripe-Ereignisse über das Web an die api, zweiter Signaturschlüssel; auf Railway Datenbank-Benutzer, Cron-Jobs, PITR |
 | 5 | `f1a89c6`, Railway und der Commit nach `f1a89c6` | PITR-Prüfung, Sicherung ausserhalb von Railway mit Probe-Wiederherstellung, gemeinsame Prüfungen; Probe-Wiederherstellung auf Railway; zwei wackelige Browser-Tests behoben |
-| 7 | `4df57e2` | Testuhren, Werkzeuge für den Testmodus, 6 Ende-zu-Ende-Tests gegen Stripe, Workflow mit der Stripe-CLI |
+| 7 | `4df57e2`, `607b830` | Testuhren, Werkzeuge für den Testmodus, 6 Ende-zu-Ende-Tests gegen Stripe, Workflow mit der Stripe-CLI; Browser-Installation wartet auf die Sperre von apt, 45 Minuten für die Browser-Jobs |
 
 ## Teil 1: Getrennte Datenbank-Benutzer
 
@@ -533,4 +533,7 @@ Die Konten der Creator bleiben in der Sandbox; je Lauf sind es sechs. Stripe kan
 - «Lint, types, tests» grün in 7 Minuten. Ende-zu-Ende in Chromium (bis 15:34 UTC) und Firefox (bis 15:42 UTC) grün, bei 390 und 1440 px. Die normale Suite läuft damit ohne den Ordner `testmodus` weiter wie bisher.
 - WebKit scheiterte beim Installieren des Browsers. Der Ubuntu-Spiegel lieferte die 190 MB der Systempakete mit rund 1 MB/s. Der erste Versuch lief nach 300 Sekunden in seine Grenze. Sein `apt-get` lief weiter und hielt die dpkg-Sperre, darum scheiterten der zweite und der dritte Versuch sofort an der Sperre. Die Wiederholung war also wirkungslos.
 - **Behoben in `607b830`:** Spätere Versuche warten bis 10 Minuten auf die Sperre (`DPkg::Lock::Timeout`), jeder Versuch darf 10 Minuten dauern. Die Browser-Jobs haben 45 statt 30 Minuten; WebKit brauchte im Lauf davor 29. Gilt für die CI und den Workflow im Testmodus.
-- CI für `607b830`: steht aus.
+- **CI für `607b830`** (geprüft mit dem Doku-Commit `c2c44ea` in Lauf 49325557379): **grün in allen vier Jobs.**
+  - «Lint, types, tests» lief 10 Minuten.
+  - Chromium brauchte 14 Minuten, Firefox 26.
+  - WebKit lief von 15:54 bis 16:26 UTC, also 32½ Minuten. Die Installation des Browsers dauerte davon nur 37 Sekunden, der Spiegel war diesmal schnell. Mit der alten Grenze von 30 Minuten wäre der Job trotzdem abgebrochen. Die 45 Minuten sind also nötig.
