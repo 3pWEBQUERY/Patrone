@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 29: Bereitstellung auf Railway
 
 **Datum:** 13. und 14.12.2026
-**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Es fehlen nur die Stripe-Schlüssel und die Absenderangaben der Belege, die Alexander einträgt (F-26, F-57). Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
+**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Es fehlen nur die Stripe-Schlüssel und die Absenderangaben der Belege, die Alexander als Shared Variables anlegt (F-26, F-57); die Verweise darauf sind in api und worker gesetzt. Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
 
 Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BAUPLAN unter Abschnitt 29. Neue Fragen: **F-78** (Sicherung ausserhalb von Railway), **F-79** (Produktion vor Domain, Rechtstexten und Stripe-Freigabe), **F-80** (Row Level Security).
 
@@ -232,6 +232,8 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
 | `STRIPE_WEBHOOK_SECRET_CONNECTED` | api | Signaturschlüssel des Ziels «Connected accounts» |
 | `RECEIPT_ISSUER_NAME`, `RECEIPT_ISSUER_ADDRESS` | api | Absender der Belege (F-57); `RECEIPT_VAT_ID` wahlweise |
 
+- **Verweise gesetzt (14.12.2026):** Die Dienste verweisen schon auf diese Shared Variables. Die api hat alle sieben, der worker nur `STRIPE_SECRET_KEY`, zum Beispiel `STRIPE_SECRET_KEY=${{shared.STRIPE_SECRET_KEY}}`. Solange es die Shared Variables nicht gibt, sind die Verweise leer. Die Konfiguration behandelt leere Werte wie fehlende, darum bleibt Bezahlen aus wie bisher. Alexander legt also nur noch die Shared Variables in «vorschau» an. Danach werden api und worker neu ausgeliefert.
+- Die Schlüssel, die Signaturschlüssel und die zwei Ereignisziele entstehen in Alexanders Stripe-Sandbox. Das Stripe-Werkzeug dieser Sitzung ist nur für den Live-Modus angemeldet, darum wird es nicht benutzt. Der Abruf der Stripe-Konten wurde abgelehnt. Die Absenderangaben sind Alexanders eigene Daten.
 - `STRIPE_ALLOW_LIVE` ist ohne Angabe `false`, `STRIPE_TAX` ohne Angabe `off` (F-56). Beides bleibt so.
 - **Wichtig:** Alle Dienste laufen mit `NODE_ENV=production`. Mit einem Stripe-Schlüssel, aber ohne `RECEIPT_ISSUER_NAME` und `RECEIPT_ISSUER_ADDRESS` bricht die api beim Start an der Prüfung der Konfiguration ab. Weil ihr Healthcheck dann nie grün wird, bliebe das alte Deployment aktiv. Die Angaben gehören Alexander (F-57) und werden nicht erfunden.
 - **Zwei Ereignisziele** in der Sandbox, beide mit «Thin»-Ereignissen und derselben Adresse `https://web-vorschau-b32233bf.up.railway.app/webhooks/stripe`:

@@ -979,6 +979,10 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Für die Zahlungsrettung (Abschnitt 21)** kommen von der Plattform dazu: `v1.invoice.payment_action_required`, `v1.invoice.voided` und `v1.invoice.marked_uncollectible`. In den Billing-Einstellungen der Sandbox («Fehlgeschlagene Zahlungen verwalten») schlage ich vor: Wiederholversuche innerhalb der Karenz von 7 Tagen, und nach dem letzten Versuch das Abo «überfällig belassen». Aera beendet die Mitgliedschaft selbst bei Ablauf der Frist; kündigt Stripe vorher, endet sie früher und die Rettung gilt als vom Anbieter beendet.
   - **Für Erstattungen und Rückbuchungen (Abschnitt 22)** kommen von der Plattform dazu: `v1.refund.created`, `.updated` und `.failed`, `v1.charge.refunded`, `v1.charge.refund.updated` sowie `v1.charge.dispute.created`, `.updated`, `.funds_withdrawn`, `.funds_reinstated` und `.closed`. Nachgetragen am 13.12.2026 (Abschnitt 29): Der Worker verarbeitet sie seit Abschnitt 22, in dieser Liste fehlten sie.
   - **Für die Frühwarnungen von Radar (Abschnitt 27)** kommen von der Plattform dazu: `v1.radar.early_fraud_warning.created` und `.updated`. Der Worker liest die Warnung mit ausgeklapptem `charge` neu; der Schlüssel braucht dafür Leserechte auf Radar-Frühwarnungen.
+  - **Stand 14.12.2026 (Abschnitt 29, Staging):** Auf Railway verweisen api und worker schon auf die Shared Variables `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_SECRET_CONNECTED` und auf die Absenderangaben aus F-57. Solange es sie nicht gibt, bleibt Bezahlen aus. Was nur du tun kannst:
+    - die Sandbox-Schlüssel und die zwei Ereignisziele in deinem Stripe-Konto anlegen;
+    - die Werte als Shared Variables in «vorschau» eintragen.
+    Das Stripe-Werkzeug dieser Sitzung ist nur für den Live-Modus angemeldet, und der Abruf der Konten wurde abgelehnt. Die Tabelle steht im Bericht `docs/berichte/29-bereitstellung.md`, Teil 3.
 
 ---
 
