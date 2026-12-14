@@ -982,7 +982,8 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Stand 14.12.2026 (Abschnitt 29, Staging):** Auf Railway verweisen api und worker schon auf die Shared Variables `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_WEBHOOK_SECRET_CONNECTED` und auf die Absenderangaben aus F-57. Solange es sie nicht gibt, bleibt Bezahlen aus. Was nur du tun kannst:
     - die Sandbox-Schlüssel und die zwei Ereignisziele in deinem Stripe-Konto anlegen;
     - die Werte als Shared Variables in «vorschau» eintragen.
-    Das Stripe-Werkzeug dieser Sitzung ist nur für den Live-Modus angemeldet, und der Abruf der Konten wurde abgelehnt. Die Tabelle steht im Bericht `docs/berichte/29-bereitstellung.md`, Teil 3.
+    Die Tabelle steht im Bericht `docs/berichte/29-bereitstellung.md`, Teil 3.
+  - **Nachtrag 14.12.2026:** Der Stripe-Konnektor sieht jetzt «Aera.so» im Testmodus und kein Live-Konto mehr. Die zwei Ereignisziele sind angelegt («Thin», `@self` mit 37 Ereignistypen und `@accounts` mit `v1.payout.*`), ohne dass ein Signaturschlüssel durch den Chat ging. **TWINT und SEPA-Lastschrift sind im Testmodus nicht verfügbar**; bitte im Dashboard unter Einstellungen › Zahlungsmethoden einschalten. Offen bei dir: API-Schlüssel, die zwei Signaturschlüssel (Workbench › Webhooks), Absenderangaben (F-57) und TWINT/SEPA.
 
 ---
 

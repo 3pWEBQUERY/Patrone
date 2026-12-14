@@ -2309,7 +2309,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt für Postgres.
     - Stripe-Testmodus vorbereitet. Die Schlüssel trägt Alexander selbst ein (F-26); bis dahin bleibt Bezahlen in Staging gesperrt wie heute.
     - Die Umgebung heisst danach «staging», wenn Railway das Umbenennen zulässt, ohne die Adressen zu ändern; sonst bleibt der Name, und der Bericht hält fest, dass «vorschau» das Staging ist.
-    - **Stand Teil 3 (14.12.2026): eingerichtet; es fehlen nur die Stripe-Schlüssel und die Absenderangaben der Belege (F-26, F-57), die Alexander als Shared Variables in «vorschau» anlegt. Die Verweise darauf sind in api und worker gesetzt (14.12.2026).**
+    - **Stand Teil 3 (14.12.2026): eingerichtet; es fehlen nur die Stripe-Schlüssel und die Absenderangaben der Belege (F-26, F-57), die Alexander als Shared Variables in «vorschau» anlegt. Die Verweise darauf sind in api und worker gesetzt, die zwei Ereignisziele in der Stripe-Sandbox angelegt (14.12.2026). In der Sandbox fehlen noch TWINT und SEPA.**
       - Cron-Jobs auf Railway ergänzt. Abweichung vom Plan: Es gibt keinen eigenen Dienst `cron-alarme`. Ein neuer Dienst bräuchte eine Kopie aller Variablen, auch des S3-Schlüssels, den ich weder lesen noch setzen darf. Deshalb laufen jetzt zwei Jobs je bestehendem Dienst, jeder für sich gestartet; schlägt einer fehl, läuft der andere trotzdem, und der Lauf gilt als fehlgeschlagen.
         - `cron-5min` (alle 5 Minuten): zuerst `alerts`, dann `publish-scheduled`. So hält ein langsames Veröffentlichen den Alarm nicht auf.
         - `cron-stuendlich` (Minute 7): `data-exports` und `stream-alerts`.
