@@ -343,7 +343,15 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
   - Der Stripe-Ersatz sendet ein Ereignis noch einmal, wenn die Verbindung ohne Antwort abbricht, höchstens dreimal. Das macht Stripe auch. Es ist dasselbe Ereignis mit derselben ID; der Webhook nimmt es nur einmal auf. Eine Antwort ist endgültig, auch eine Fehlerantwort.
   - Die Abfragen in `expect.poll` laufen über `pollGet` (`apps/web/e2e/support/poll.ts`). Eine abgebrochene Verbindung zählt dort als «noch keine Antwort», jeder andere Fehler bleibt ein Fehler. Umgestellt sind alle zehn solchen Abfragen.
   - Geprüft habe ich das mit einem Server, der die erste Verbindung abbricht. Ergebnis: ein zweiter Versand mit derselben Ereignis-ID; eine Fehlerantwort ohne neuen Versand; Aufgeben nach drei Abbrüchen; `pollGet` liefert null und danach die Antwort, und ECONNREFUSED wird weiter gemeldet.
-  - Das Ergebnis der CI folgt im nächsten Commit.
+
+**CI für `b697e15`** (Lauf 49233632784, 14.12.2026): **grün**, alle vier Jobs.
+
+- «Lint, types, tests» in 9 Minuten mit denselben Zahlen wie zuvor:
+  - Domain 582, API 1007 (44 Dateien), Datenbank 591, Worker 289, Web 387, Cron 44, Konfiguration 73;
+  - Zahlungen 131 grün und 2 übersprungen.
+  - Probe-Wiederherstellung bestanden, `test-pitr-check.sh` 13 von 13, `test-offsite.sh` 14 von 14.
+- Ende-zu-Ende: Chromium 220 grün (14 Minuten); Firefox und WebKit je 210 grün und 10 übersprungen (je 17 Minuten).
+- **Kein Test wackelig**, auch nicht die zwei aus dem Lauf davor.
 
 ### Offen
 

@@ -2333,7 +2333,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
         - Das Image ist `tools/backup/Dockerfile`; ein neuer Schritt in der CI führt alle Prüfungen aus.
       - Probe auf Railway: Wiederherstellung auf 2026-12-13 23:30 UTC in einen eigenen Dienst. `pitr-check.sh` lief in einem Hilfsdienst und meldete «passed»: 32 Migrationen, 1692 Schemaobjekte gleich, `audit_log` bis zum Ziel gleich, AE001 greift. Das Kontobuch der Vorschau ist noch leer. Beide Dienste und das Volume sind danach gelöscht.
       - Abweichung vom Plan: Für die Sicherung ausserhalb nehme ich s3cmd statt rclone. rclone fragt das Objekt nach dem Hochladen ab, und das darf ein Schlüssel nicht, der nur hochladen darf.
-      - Dazu behoben: zwei wackelige Browser-Tests der CI, beide von abgebrochenen Verbindungen zum Dev-Server. Der Stripe-Ersatz sendet ein Ereignis noch einmal; Abfragen in `expect.poll` gehen über `pollGet`.
+      - Dazu behoben: zwei wackelige Browser-Tests der CI, beide von abgebrochenen Verbindungen zum Dev-Server. Der Stripe-Ersatz sendet ein Ereignis noch einmal; Abfragen in `expect.poll` gehen über `pollGet`. CI für `b697e15` grün (Lauf 49233632784), ohne wackelige Tests.
       - F-78 ergänzt um das, was Alexander anlegt: Schlüsselpaar mit `age-keygen`, Bucket mit Versionierung und Regeln für den Lebenszyklus, Zugang, der nur hochladen darf.
       - Tests: siehe `docs/berichte/29-bereitstellung.md`.
   - **Teil 6, Produktion:** wartet auf F-79.
