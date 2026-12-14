@@ -39,7 +39,7 @@ import { installPurchaseKeys } from './auth/purchase-key.js';
 import { installSessions } from './auth/session.js';
 import type { DataExportJobs } from './data-export-jobs.js';
 import type { EmailOutbox } from './email-outbox.js';
-import { ApiError, TooManyAttemptsError, errorBody } from './errors.js';
+import { ApiError, TooManyAttemptsError, causeForLog, errorBody } from './errors.js';
 import { createRedisInboxEvents, type InboxEvents } from './inbox-events.js';
 import type { InboxJobs } from './inbox-jobs.js';
 import type { MediaJobs } from './media-jobs.js';
@@ -326,6 +326,11 @@ export async function buildApp({
       return reply.code(500).send(errorBody('internal_error', 'Something went wrong', request.id));
     }
     if (error instanceof ApiError) {
+      // A failure on this side or at the payment provider: the client hears
+      // only the code, so the reason goes to the log for whoever looks into it.
+      if (error.statusCode >= 500 && error.cause !== undefined) {
+        request.log.error({ code: error.code, cause: causeForLog(error.cause) }, 'request failed');
+      }
       return reply.code(error.statusCode).send(errorBody(error.code, error.message, request.id));
     }
     const status = error.statusCode ?? 500;

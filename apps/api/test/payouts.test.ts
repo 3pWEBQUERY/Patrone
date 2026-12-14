@@ -397,6 +397,60 @@ describe('the payout account (ON-10)', () => {
     provider.failNext('retrieveAccount', new ProviderError('unavailable', 'down'));
     await refused(who, 'POST', `${base}/sync`, 502, 'provider_unavailable');
   });
+
+  it("writes the provider's reason to the log, which the client does not hear", async () => {
+    const lines: string[] = [];
+    const watched = await createTestApp(
+      { stripe, payoutCountries: ['CH', 'DE', 'AT'], logLevel: 'error' },
+      {
+        db,
+        pool: new pg.Pool({ connectionString: testDb.url, max: 2 }),
+        provider,
+        logStream: { write: (line) => void lines.push(line) },
+      },
+    );
+    try {
+      const { who, base } = await creator();
+      const stripeError = Object.assign(new Error('Not a valid URL'), {
+        type: 'StripeInvalidRequestError',
+        code: 'url_invalid',
+        param: 'return_url',
+        requestId: 'req_payout_link',
+        statusCode: 400,
+      });
+      provider.failNext(
+        'link',
+        new ProviderError('rejected', `Stripe: ${stripeError.message}`, {
+          code: stripeError.code,
+          cause: stripeError,
+        }),
+      );
+      const response = await send(watched, who, 'POST', `${base}/link`, {
+        country: 'CH',
+        returnTo: 'studio',
+      });
+      expect(response.statusCode).toBe(502);
+      expect(response.body).not.toContain('return_url');
+      const logged = lines
+        .map((line) => JSON.parse(line) as { msg?: string; code?: string; cause?: object })
+        .filter((entry) => entry.msg === 'request failed');
+      expect(logged).toEqual([
+        expect.objectContaining({
+          code: 'provider_rejected',
+          cause: expect.objectContaining({
+            kind: 'rejected',
+            code: 'url_invalid',
+            'provider.message': 'Not a valid URL',
+            'provider.param': 'return_url',
+            'provider.requestId': 'req_payout_link',
+            'provider.statusCode': 400,
+          }) as object,
+        }),
+      ]);
+    } finally {
+      await watched.close();
+    }
+  });
 });
 
 describe('creators under 18 (F-09)', () => {
