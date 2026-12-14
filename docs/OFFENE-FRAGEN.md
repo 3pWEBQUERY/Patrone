@@ -91,6 +91,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-79 | Produktion vor Domain, Rechtstexten und Stripe-Freigabe | Teil 6 von 29 (Produktion) | vor dem Start | offen |
 | F-80 | Row Level Security in Postgres als zweite Sperre für Regel 4 | nichts (Vorschlag: nicht in Stufe 1) | vor Stufe 2 | offen |
 | F-81 | Umgebungen je Pull Request | Teil 4 von 29 | nicht für den Start nötig | offen |
+| F-82 | Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen | Tests im Testmodus aus PRD Abschnitt 12; Kriterien 5 und 6 im Testmodus | vor dem Start | offen |
 
 ---
 
@@ -1552,4 +1553,19 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   2. Einschalten, sobald mit Pull Requests gearbeitet wird, spätestens wenn eine zweite Person am Code mitarbeitet. Dann mit der Vorschau als Vorlage und mit «Focused PR Environments». Mit dem ersten Pull Request prüfe ich, dass die Datenbank leer beginnt, die Rollen und Migrationen vor dem Start durchlaufen und keine Daten der Vorschau sichtbar sind.
 - **Bis zur Antwort:** keine Umgebungen je Pull Request.
 - **Blockiert:** Teil 4 von Abschnitt 29. Nicht nötig für den Start.
+- **Antwort:** offen
+
+### F-82 Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen
+- **Frage:** Wo sollen die automatischen Ende-zu-Ende-Tests gegen Stripes Testmodus laufen?
+- **Hintergrund:**
+  - PRD Abschnitt 12 verlangt Checkout, Kündigung und Zahlungsrettung als Ende-zu-Ende-Tests im Stripe-Testmodus. Heute laufen sie gegen einen Ersatz für Stripe. Am 14.12.2026 zeigten sich auf der Vorschau Fehler, die der Ersatz nicht kannte (Bericht 29, Teil 3).
+  - Diese Umgebung erreicht `api.stripe.com` nicht. Die CI auf GitHub und die Vorschau auf Railway erreichen Stripe.
+  - Zahlungsrettung und Pause (Kriterien 5 und 6) brauchen Zeit, die nur Test Clocks von Stripe raffen. Dafür muss jeder Stripe-Kunde im Test an einer Testuhr hängen. Die API braucht dazu eine Einstellung, die nur mit einem Testschlüssel wirkt; mit einem Live-Schlüssel startet die API damit nicht.
+  - Stripe empfiehlt getrennte Sandboxen für Entwicklung und CI.
+- **Möglichkeiten:**
+  - **A. In der CI auf GitHub, mit einer eigenen Sandbox «Aera CI».** Der Test startet den ganzen Stapel wie heute, nur mit Stripe statt dem Ersatz. Die Ereignisse holt die Stripe-CLI ab (`stripe listen`) und reicht sie an die lokale API weiter. Du legst die Sandbox an und trägst ihren geheimen Schlüssel als Secret im GitHub-Repository ein. Der Lauf ist langsamer und hängt an Stripe; darum läuft er nachts und von Hand, nicht bei jedem Push.
+  - **B. Gegen die Vorschau auf Railway.** Näher am Betrieb, mit den echten Ereigniszielen. Aber die Tests legen Konten, Seiten und Zahlungen in deiner Vorschau an, und der Test braucht das Passwort von Mailpit und einen Stripe-Schlüssel als Secret auf GitHub.
+- **Vorschlag:** A. Dazu weiterhin die Prüfung von Hand auf der Vorschau (Bericht 29, Teil 3, «Prüfung im Testmodus auf der Vorschau: Ablauf»), einmal vor dem Start.
+- **Bis zur Antwort:** die Prüfung von Hand auf der Vorschau; die automatischen Tests im Testmodus fehlen.
+- **Blockiert:** die Ende-zu-Ende-Tests im Testmodus aus PRD Abschnitt 12; Kriterien 5 und 6 im Testmodus.
 - **Antwort:** offen

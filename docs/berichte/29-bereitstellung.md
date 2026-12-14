@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 29: Bereitstellung auf Railway
 
 **Datum:** 13. und 14.12.2026
-**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Die Stripe-Werte und die Absenderangaben sind als Shared Variables eingetragen (F-26, F-57). Seit 14.12.2026, 12:19 UTC laufen api und worker damit, Bezahlen ist auf der Vorschau eingeschaltet. Vorher waren zwei Werte falsch eingefügt; der worker fiel dabei 19 Minuten aus (siehe Teil 3, «Übernahme der Stripe-Werte»). Die erste Verbindung eines Kontos mit Stripe scheiterte an zwei Fehlern im Code, beide sind behoben (siehe Teil 3, «Erste Verbindung mit Stripe»). Die Prüfung im Stripe-Testmodus (F-26) steht noch aus. Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
+**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Die Stripe-Werte und die Absenderangaben sind als Shared Variables eingetragen (F-26, F-57). Seit 14.12.2026, 12:19 UTC laufen api und worker damit, Bezahlen ist auf der Vorschau eingeschaltet. Vorher waren zwei Werte falsch eingefügt; der worker fiel dabei 19 Minuten aus (siehe Teil 3, «Übernahme der Stripe-Werte»). Die erste Verbindung eines Kontos mit Stripe scheiterte an zwei Fehlern im Code, beide sind behoben (siehe Teil 3, «Erste Verbindung mit Stripe»). Seit 14.12.2026, 14:13 UTC ist Alexanders Auszahlung eingerichtet; der veraltete Hinweis danach ist behoben (siehe Teil 3, «Rückkehr von Stripe»). Die Prüfung im Stripe-Testmodus (F-26) steht noch aus; der Ablauf steht in Teil 3, die automatischen Tests gegen Stripe hängen an F-82. Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
 
 Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BAUPLAN unter Abschnitt 29. Neue Fragen: **F-78** (Sicherung ausserhalb von Railway), **F-79** (Produktion vor Domain, Rechtstexten und Stripe-Freigabe), **F-80** (Row Level Security).
 
@@ -314,6 +314,22 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
   - Jeder neue Stand erscheint sofort in der Checkliste und im Studio, ohne Neuladen. Ist er endgültig (eingerichtet, abgelehnt), endet das Nachfragen.
   - Wird die Seite verlassen, endet das Nachfragen ohne Meldung.
 - Der Ersatz für Stripe in den Ende-zu-Ende-Tests (`apps/api/test/e2e-stripe.ts`) hat dafür einen zweiten Knopf «Stripe braucht einen Moment»: Das Konto wird erst 6 Sekunden nach der Rückkehr aktiv. Ein Ereignis schickt der Ersatz dabei absichtlich nicht; die Seite muss dem Konto selbst folgen.
+- Gegenprobe bei Stripe (14.12.2026, 14:35 UTC, über den Konnektor, Sandbox «Aera.so», nur gelesen): Die Sandbox hat ein verbundenes Konto, mit Konfiguration `recipient` und Express-Dashboard. Überweisungen (`stripe_transfers`) und Auszahlungen (`payouts`) sind aktiv, offene Anforderungen gibt es keine. Das Konto ist also eingerichtet.
+- api und web laufen seit 14:26 UTC mit der Korrektur auf der Vorschau.
+
+### Prüfung im Testmodus auf der Vorschau: Ablauf
+
+Was Stripe wirklich tut, zeigt erst Stripe selbst: Die Fehler vom 14.12.2026 traten gegen den Ersatz nicht auf. Darum folgt die Prüfung nach F-26 jetzt auf der Vorschau, mit der Sandbox «Aera.so». Die Schritte im Browser macht Alexander; ich lese dazu die Logs auf Railway und die Objekte in der Sandbox.
+
+1. **Seite bereit machen** (als Creator, in «Mein Bereich»): eine Stufe (z. B. CHF 5 im Monat), ein Produkt (z. B. CHF 3) und ein Beitrag nur für Mitglieder; dann «Seite veröffentlichen».
+2. **Als Fan anmelden:** In einem privaten Fenster die Seite öffnen und mit einer zweiten E-Mail-Adresse anmelden. Der Link kommt in Mailpit an.
+3. **Kauf (Kriterium 10, Checkout):** «Kaufen», Testkarte `4242 4242 4242 4242`, Ablaufdatum in der Zukunft, beliebige Prüfziffer. Erwartet: freigeschaltet ohne Neuladen, der Kauf in der Bibliothek, der Beleg als PDF.
+4. **Mitgliedschaft mit Karte (Kriterium 2):** «Mitglied werden» mit derselben Karte. Erwartet: Der Beitrag für Mitglieder ist innert 5 Sekunden offen, und unter «Mitgliedschaften» im Konto steht die Mitgliedschaft.
+5. **Zahlungsrettung (Kriterium 5):** Ich hänge in der Sandbox an diese Mitgliedschaft eine Testkarte, die jede Abbuchung ablehnt, und lasse Stripe sofort abbuchen. Erwartet: eine E-Mail mit dem Link zum Bezahlen. Mit `4242 4242 4242 4242` bezahlt, läuft die Mitgliedschaft ohne Unterbruch weiter.
+6. **Kündigung:** Unter «Mitgliedschaften» «Mitgliedschaft kündigen». Erwartet: Sie läuft bis zum Ende der bezahlten Zeit und steht dann als gekündigt da.
+7. **TWINT (Kriterien 2 und 3):** Mit einem weiteren Fan-Konto (dritte E-Mail-Adresse) «Mitglied werden» und TWINT wählen; ein Fan tritt einer Seite nur einmal bei. Stripe zeigt eine Testseite, auf der die Zahlung bestätigt wird. Für Kriterium 3 (ein zweites TWINT-Abo nutzt die Ermächtigung) braucht es eine zweite Creator-Seite.
+
+Pause (Kriterium 6) und die Wiederholversuche von Stripe brauchen Zeit, die nur Test Clocks raffen. Die Ende-zu-Ende-Tests im Testmodus aus der Qualitätstabelle (PRD Abschnitt 12) brauchen einen eigenen Weg; dazu F-82.
 
 ### Tests
 
