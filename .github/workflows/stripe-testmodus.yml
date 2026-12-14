@@ -79,8 +79,11 @@ jobs:
       - name: Install the browser for Playwright
         working-directory: apps/web
         run: |
+          # A stalled attempt is cut off, but its apt-get may run on and hold
+          # the dpkg lock: the next attempt waits for it instead of failing.
+          echo 'DPkg::Lock::Timeout "600";' | sudo tee /etc/apt/apt.conf.d/90-wait-for-lock
           for attempt in 1 2 3; do
-            if timeout 300 pnpm exec playwright install --with-deps chromium; then
+            if timeout 600 pnpm exec playwright install --with-deps chromium; then
               exit 0
             fi
             echo "Browser install attempt $attempt failed or stalled."
