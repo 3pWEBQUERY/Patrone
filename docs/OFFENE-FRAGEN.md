@@ -92,7 +92,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-80 | Row Level Security in Postgres als zweite Sperre für Regel 4 | nichts (Vorschlag: nicht in Stufe 1) | vor Stufe 2 | offen |
 | F-81 | Umgebungen je Pull Request | Teil 4 von 29 | nicht für den Start nötig | offen |
 | F-82 | Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen | – (gebaut in 29 Teil 7; erster Lauf wartet auf die Sandbox «Aera CI» und zwei Secrets) | vor dem Start | beantwortet |
-| F-83 | Neue Startseite: Abweichung von der Vorlage, KI-Bilder und -Filme | nichts (gebaut in 13a) | Punkt 1 vor dem Livegang | teilweise |
+| F-83 | Neue Startseite: Abweichung von der Vorlage, KI-Bilder und -Filme | nichts mehr (gebaut in 13a; der KI-Hinweis gehört in die Rechtstexte, F-17) | – | beantwortet |
 
 ---
 
@@ -861,6 +861,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Die Texte liefert eine Fachperson.
   - Ohne Texte geht nichts auf Railway (HALT C).
 - **Blockiert:** Abschnitt 29; Hinweise im Checkout (Abschnitt 19)
+- **Vorgemerkt für die Texte (F-83, 14.12.2026):** Die Bilder und Filme der Beispielprofile auf der Startseite sind mit KI erzeugt. Alexander will das nicht auf der Seite, sondern in den Nutzungsbedingungen oder einem anderen Rechtstext stehen haben. Die Fachperson prüft dabei, ob das genügt.
 - **Antwort:** offen
 
 ### F-18 E-Mail-Dienst
@@ -1586,4 +1587,14 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
      - **Vorschlag:** so lassen. Eine Plattform für Kreative sollte nicht verschweigen, wenn ihre eigenen Bilder aus einer Maschine kommen.
   3. **Abnahme von Stufe 1.** `CLAUDE.md` verlangt, dass die Startseite aussieht und sich bedient wie die Vorlage. Für `/` stimmt das nicht mehr.
      - **Vorschlag:** Für die Startseite gelten Bericht 13a und seine Fotos; für Kopfleiste, Menü, Profil-Dialog, Merkliste, Feed und Gebührenrechner gilt weiter die Vorlage. Auf dein Ja trage ich das in `CLAUDE.md` nach; bis dahin habe ich die Datei nicht geändert.
-- **Blockiert:** nichts im Bau. Punkt 1 muss vor dem Livegang beantwortet sein.
+- **Blockiert:** nichts mehr.
+- **Antwort (14.12.2026, im Chat):** «1. Ja ist freigegeben!, 2.nein soll nicht angezeigt werden, nur in AGBs oder so... 3. passe es so an das die gerade von dir erstellte seite als neue vorgabe gilt!!! Deploaye es, ich will die seite Live sehen!»
+  1. **Nutzungsrechte:** Alexander gibt die KI-Bilder und -Filme frei. Für diese Bilder gilt damit seine Freigabe statt des Lizenznachweises aus F-01.
+  2. **KI-Hinweis:** Die Startseite zeigt ihn nicht. Er gehört in die Nutzungsbedingungen oder einen anderen Rechtstext.
+  3. **Vorgabe:** Für die Startseite gilt die gebaute Seite, nicht mehr die Vorlage «Aera Startseite».
+  4. **Ausliefern:** Die Seite geht auf die Vorschau bei Railway.
+- **Umsetzung:**
+  - Der Satz «Ihre Bilder und Filme sind mit KI erzeugt.» ist aus dem Fuss entfernt (de-CH und en). «Mit «Beispiel» markierte Profile sind erfunden. Sie zeigen, was auf Aera möglich ist.» bleibt (F-01).
+  - Rechtstexte gibt es noch nicht (F-17). Der Hinweis ist dort vorgemerkt; ich schreibe keinen Rechtstext selbst. Ob ein Hinweis nur in den Nutzungsbedingungen genügt, soll die Fachperson dabei prüfen.
+  - `CLAUDE.md` nennt die gebaute Startseite als Vorgabe (Abschnitt «Startseite: die gebaute Seite ist die Vorgabe» und das Abnahmekriterium am Schluss).
+  - Ausgeliefert auf die Vorschau: Bericht `docs/berichte/13a-startseite.md`, «Nachtrag: Antworten und Vorschau».

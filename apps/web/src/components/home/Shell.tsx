@@ -24,7 +24,7 @@ import { ProfileView } from '../discover/ProfileView';
 import { WatchlistDialog } from '../discover/WatchlistDialog';
 import { ExampleView, MenuView, ResourcesView } from './HomeDialogs';
 import type { ExampleId } from './examples';
-import { useReducedMotion, useScrollFrame } from './motion';
+import { useHydrated, useReducedMotion, useScrollFrame } from './motion';
 import styles from './Home.module.css';
 
 /**
@@ -110,11 +110,23 @@ export interface ShellProps {
   readonly onHome: boolean;
 }
 
+/**
+ * Lays the scroll scenes out before the first paint, where motion is welcome.
+ * React sets the same attribute once it runs. Were it set only then, the page
+ * would grow by several windows after the browser has answered a link to a
+ * section or restored the place of an earlier visit, and the person would
+ * stand somewhere else.
+ */
+const SCENES_BEFORE_PAINT =
+  "if(!matchMedia('(prefers-reduced-motion: reduce)').matches)" +
+  "document.currentScript.parentElement.setAttribute('data-motion','on')";
+
 export function Shell({ children, session, platform, onHome }: ShellProps) {
   const t = useTranslations('home');
   const d = useTranslations('discover');
   const locale = useLocale() as Locale;
   const reduced = useReducedMotion();
+  const hydrated = useHydrated();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -337,8 +349,16 @@ export function Shell({ children, session, platform, onHome }: ShellProps) {
 
   return (
     <ShellContext.Provider value={api}>
-      {/* Scroll scenes are laid out only where motion is welcome and scripts run. */}
-      <div className={styles.root} id="oben" data-motion={reduced ? undefined : 'on'}>
+      {/* Scroll scenes are laid out only where motion is welcome and scripts run.
+          The script below has set the attribute before React does, hence no warning. */}
+      <div
+        className={styles.root}
+        id="oben"
+        data-motion={reduced ? undefined : 'on'}
+        suppressHydrationWarning
+      >
+        {/* Only in the page as the server sends it: React runs no script it renders itself. */}
+        {hydrated ? null : <script dangerouslySetInnerHTML={{ __html: SCENES_BEFORE_PAINT }} />}
         <Masthead solid={!onHome} />
         <main id="main">{children}</main>
         <Footer />

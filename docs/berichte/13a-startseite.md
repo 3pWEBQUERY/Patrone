@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 13a: Neue Startseite
 
 **Datum:** 14.12.2026
-**Stand:** gebaut und lokal geprüft. Die Startseite `/` ist eine Scroll-Seite mit eigenen Szenen und folgt nicht mehr der Vorlage «Aera Startseite». Offen ist **F-83**: die Nutzungsrechte an den mit KI erzeugten Bildern und Filmen, der KI-Hinweis im Fuss und was das für die Abnahme von Stufe 1 heisst. CI: siehe unten.
+**Stand:** gebaut und lokal geprüft. Die Startseite `/` ist eine Scroll-Seite mit eigenen Szenen und folgt nicht mehr der Vorlage «Aera Startseite». **F-83** ist beantwortet: Bilder und Filme sind freigegeben, der KI-Hinweis steht nicht auf der Seite, und die gebaute Seite ist die Vorgabe für `/` (siehe «Nachtrag: Antworten zu F-83»). CI: siehe unten.
 
 ## Auftrag
 
@@ -39,6 +39,7 @@ Das ist ein Entscheid von Alexander und geht der Vorlage vor. Er steht als **F-8
 
 - Drei Szenen folgen der Scroll-Position: der Hero (Balken zur Filmwand), der Leitsatz (Einfärben) und das Milchglas (Wischen). Ein Skript schreibt je Szene eine Zahl von 0 bis 1 in eine CSS-Variable; alles Weitere rechnet das Stylesheet. Die Rechnung steht in `scroll.ts` und ist ohne Browser getestet.
 - **Reduzierte Bewegung, kein Skript, niedriger Bildschirm:** Jede Szene ist dann ein gewöhnliches, vollständiges Layout. Die Balken bleiben Balken, der Leitsatz ist ganz eingefärbt, die Karten stehen als Liste untereinander, das Milchglas zeigt beide Zustände nebeneinander.
+- **Bevor die Skripte der App laufen:** Die Szenen sind schon ausgelegt und stehen im selben Ruhezustand. Die Seite ist damit von Anfang an so hoch wie später (siehe «Nachtrag: Die Seite wuchs nach dem Laden»).
 - **Filme:** fünf stumme Schleifen von je 5 Sekunden. Sie laden erst, wenn die Seite geladen ist, und laufen nur, solange ihre Szene zu sehen, der Tab vorn und kein Dialog offen ist. Mit reduzierter Bewegung oder Datensparmodus lädt kein Film; es bleibt das Standbild. Ein Knopf «Filme anhalten» / «Filme abspielen» steht im Hero und beim Milchglas (WCAG 2.2.2). Schmale Bildschirme bekommen kleinere Dateien (107 bis 206 KB statt 342 bis 690 KB).
 - Das Milchglas der Szene ist wie im Produkt eine eigene, kleine Datei und kein Weichzeichner über dem Original.
 
@@ -55,7 +56,7 @@ Das ist ein Entscheid von Alexander und geht der Vorlage vor. Er steht als **F-8
 - **Credits:** 59 (Stand vorher 414,84, nachher 355,84): 12 Bilder zu 0,75 und 5 Filme zu 10.
 - **Nachbearbeitung** mit ffmpeg: Zuschnitt, H.264 ohne Tonspur, je eine kleine Fassung.
 - **Geprüft von Hand:** Ich habe jedes Bild und jeden Film angesehen, auf Marken, lesbare Schrift und entstellte Hände oder Gesichter. Übrig geblieben ist nur der Fall oben.
-- **Kennzeichnung:** Jedes Beispiel trägt «Beispiel» (F-01). Im Fuss steht neu: «Mit «Beispiel» markierte Profile sind erfunden. Sie zeigen, was auf Aera möglich ist. Ihre Bilder und Filme sind mit KI erzeugt.»
+- **Kennzeichnung:** Jedes Beispiel trägt «Beispiel» (F-01). Im Fuss steht wie bisher: «Mit «Beispiel» markierte Profile sind erfunden. Sie zeigen, was auf Aera möglich ist.» Den Zusatz «Ihre Bilder und Filme sind mit KI erzeugt.» hat Alexander am 14.12.2026 gestrichen (F-83); er gehört in die Rechtstexte (F-17).
 - **Entfernt:** Die vier Fotos der Profile sind durch die neuen Ausschnitte gleichen Namens ersetzt. `zimmerlautstaerke-studio.jpg` und `nachtschicht.m4a` sind gelöscht, weil nichts sie mehr zeigt. In `vorlagen/` und im Git-Verlauf sind alle noch da.
 - **Netz:** Die Ergebnisse von Higgsfield liegen auf `d8j0ntlcm91z4.cloudfront.net`. Diesen Host hat Alexander für die Bauumgebung «patrone» freigegeben. Die fertige Seite lädt nichts von dort; alle Dateien liegen im Projekt.
 
@@ -81,7 +82,7 @@ Alles lokal am 14.12.2026. Diese Umgebung hat kein Docker: Postgres und Redis li
 | Unit-Tests `@aera/i18n` (gleiche Schlüssel in beiden Sprachen) | 11 von 11 bestanden |
 | TypeScript, ESLint, Prettier für `apps/web` und die Kataloge | ohne Befund |
 | Produktions-Build (`next build`) | erfolgreich |
-| Browser-Tests `startseite.spec.ts`, Chromium bei 1440 und 390 px | 12 von 12 bestanden |
+| Browser-Tests `startseite.spec.ts`, Chromium bei 1440 und 390 px | 16 von 16 bestanden (mit den zwei Tests aus dem Nachtrag; davor 12 von 12) |
 | Browser-Tests `entdecken.spec.ts`, Chromium bei 1440 und 390 px | 8 von 8 bestanden |
 | Browser-Tests `abnahme/barrierefreiheit.spec.ts`, Chromium bei 1440 und 390 px | 16 von 16 bestanden |
 | Übrige Browser-Tests | **lokal nicht gelaufen** (brauchen Speicher und Virenprüfung); sie laufen in der CI |
@@ -95,6 +96,8 @@ Alles lokal am 14.12.2026. Diese Umgebung hat kein Docker: Postgres und Redis li
 4. Die Filme laden nach der Seite und halten auf «Filme anhalten» alle an.
 5. Mit reduzierter Bewegung lädt kein Film, der Hero öffnet sich nicht, das Milchglas zeigt beide Zustände; axe. Auf «Filme abspielen» laden die Filme des Heros.
 6. Englisch aus der Browsersprache; axe.
+7. Neu im Nachtrag: Die Szenen sind ausgelegt, bevor ein Skript der App läuft; der Knopf für die Filme hält seinen Platz frei.
+8. Neu im Nachtrag: Ein Link auf einen Abschnitt («Mitgliedschaft», «Preise») von einer anderen Seite aus landet auf diesem Abschnitt.
 
 **Was die Tests gefunden haben** (alles behoben):
 
@@ -139,12 +142,61 @@ Lighthouse 12.8.2 gegen den Produktions-Build (`next start`) und die lokale API,
 
 ## Was offen bleibt
 
-1. **F-83:** Nutzungsrechte an den KI-Bildern und -Filmen (F-01 verlangt eine nachgewiesene Lizenz), der KI-Hinweis im Fuss, und was «sieht aus wie die Vorlage» für die Abnahme der Startseite jetzt heisst. `CLAUDE.md` habe ich nicht geändert.
+1. **F-83:** beantwortet am 14.12.2026, siehe Nachtrag. Offen bleibt daraus nur der KI-Hinweis in den Rechtstexten, die es noch nicht gibt (F-17).
 2. **Gerechneter LCP von 3,6 bis 4,2 s.** Hebel, nicht gebaut: die zwei Schriftdateien vorab laden (steht schon in Bericht 13 und betrifft jede Seite) und die drei kleineren Standbilder des Heros schmaler ausliefern.
 3. **Firefox, WebKit und die übrigen Browser-Tests** sind lokal nicht gelaufen. Massgebend ist die CI.
 4. **Leerer Feed:** Ohne veröffentlichte Seiten zeigt «Creator entdecken» wie bisher «Noch keine Creator im Feed.» Das Blatt ist dann kurz.
-5. **Railway:** nichts angelegt und nichts ausgeliefert. Laut `docs/berichte/vorschau-railway.md` folgt die Vorschau dem Zweig `claude/busy-bell-d98a0o`; dieser Abschnitt liegt auf `claude/stoic-curie-ln9z4h`.
+5. **Railway:** Alexander will die Seite auf der Vorschau sehen (14.12.2026). Die Vorschau folgt dem Zweig `claude/busy-bell-d98a0o`; dieser Abschnitt liegt auf `claude/stoic-curie-ln9z4h`. Wie die Auslieferung lief, steht im Nachtrag.
+
+## Nachtrag: Antworten zu F-83
+
+Alexander am 14.12.2026 im Chat: «1. Ja ist freigegeben!, 2.nein soll nicht angezeigt werden, nur in AGBs oder so... 3. passe es so an das die gerade von dir erstellte seite als neue vorgabe gilt!!! Deploaye es, ich will die seite Live sehen!»
+
+| Punkt | Antwort | Umsetzung |
+| --- | --- | --- |
+| 1 Nutzungsrechte | freigegeben | Für die KI-Bilder und -Filme gilt Alexanders Freigabe statt des Lizenznachweises aus F-01. Nichts zu bauen. |
+| 2 KI-Hinweis | nicht auf der Seite, nur in den AGB oder Ähnlichem | Der Satz «Ihre Bilder und Filme sind mit KI erzeugt.» ist aus dem Fuss entfernt (de-CH und en). Rechtstexte gibt es noch nicht; der Hinweis ist bei F-17 vorgemerkt. Ich schreibe keinen Rechtstext selbst. |
+| 3 Vorgabe | die gebaute Seite gilt | `CLAUDE.md`: neuer Abschnitt «Startseite: die gebaute Seite ist die Vorgabe», Hinweis in der Dateitabelle, Abnahmekriterium am Schluss angepasst. Vorgabe sind der Code, die Texte unter `home` und die Fotos dieses Berichts. |
+| Ausliefern | auf die Vorschau | siehe «Nachtrag: Vorschau auf Railway» |
+
+- **Fotos:** `fuss-390.jpg` und `fuss-1440.jpg` sind neu aufgenommen, weil der Fuss einen Satz weniger hat. Die Fotos sind jetzt die Vorgabe und müssen zum Stand passen.
+- **Zu Punkt 2:** Ob ein Hinweis nur in den Nutzungsbedingungen genügt, kann ich nicht beurteilen. Die Frage steht bei F-17 für die Fachperson.
+
+## Nachtrag: Die Seite wuchs nach dem Laden
+
+Gefunden am 14.12.2026 beim Neuaufnehmen der Fotos: Die Aufnahme der Filmwand scheiterte, weil sie die Höhe des Heros mass, bevor die Szenen ausgelegt waren. Dahinter steckte ein Fehler der Seite, nicht nur des Tests.
+
+- **Ursache:** Die Szenen wurden erst ausgelegt, nachdem die Skripte gestartet waren. Die Seite wuchs dabei nachträglich, bei 1440 px um rund 3900 px, bei 390 px um rund 1200 px.
+- **Folgen,** gemessen in Chromium vor der Korrektur:
+  - Ein Link auf einen Abschnitt von einer anderen Seite aus (`/#preise`, `/#entdecken`, `/#mitgliedschaft`, `/#community`; so verlinken Kopfleiste und Fuss von «Entdecken») landete 1250 bis 4120 px neben dem Abschnitt.
+  - Nach dem Neuladen mitten auf der Seite stand man je nach Stelle woanders.
+  - Der Knopf «Filme anhalten» beim Milchglas erschien erst mit den Skripten und schob auf schmalen Bildschirmen alles darunter um 58 px.
+- **Behoben:**
+  - Eine Zeile Skript direkt im Markup (`Shell.tsx`) setzt `data-motion`, bevor der Browser das erste Bild zeichnet, sofern keine reduzierte Bewegung verlangt ist. React setzt danach denselben Wert. Ohne Skript und mit reduzierter Bewegung ändert sich nichts.
+  - Der Knopf für die Filme hält seinen Platz von Anfang an frei. Bis die Skripte laufen, ist er unsichtbar und nicht bedienbar.
+- **Geprüft:**
+  - Die Seite ist vor und nach den Skripten gleich hoch, und jeder Abschnitt steht an derselben Stelle: 16 Kombinationen (Deutsch und Englisch, mit und ohne reduzierte Bewegung, 1440 × 900, 390 × 844, 360 × 740, 1280 × 600), am Entwicklungs- und am Produktions-Build.
+  - Fünf Abschnitts-Links bei 1440 und 390 px landen am Produktions-Build genau auf ihrem Abschnitt. Neuladen an drei Stellen bei beiden Breiten: dieselbe Stelle.
+  - Konsole am Produktions-Build ohne Meldung, auch beim Wechsel zwischen «Entdecken» und Startseite innerhalb der App.
+  - Mit blockierten Skripten sieht die Seite vollständig aus (Balken, eingefärbter Leitsatz, Milchglas halb gewischt).
+  - Zwei neue Browser-Tests (Punkte 7 und 8 oben). Ohne die Korrektur schlagen beide bei beiden Breiten fehl; das habe ich ausprobiert.
+  - Danach lokal: Unit-Tests 410 von 410, i18n 11 von 11, `startseite.spec.ts` 16 von 16, `entdecken.spec.ts` 8 von 8, `abnahme/barrierefreiheit.spec.ts` 16 von 16 (Chromium), Fotos 4 von 4, TypeScript, ESLint und Prettier ohne Befund, Produktions-Build erfolgreich.
+  - Lighthouse (Handy, je ein Lauf): gerechnet Leistung 86, LCP 3,9 s, CLS 0,001; mit echter Drosselung Leistung 91, LCP 1,7 s, TBT 340 ms. Barrierefreiheit 100, Best Practices 96, SEO 100. Das liegt im Bereich der Werte oben.
+- **Bleibt:**
+  - Bei kaltem Cache kann ein Abschnitts-Link um eine Textzeile danebenliegen (am Entwicklungs-Build bis 67 px gemessen), weil die Schriften während des weichen Scrollens nachladen. Das hängt am offenen Punkt «Schriften vorab laden».
+  - Wer «Bewegung reduzieren» umstellt, während die Seite offen ist, steht danach an einer anderen Stelle. Nicht behandelt.
+  - Eine spätere Content-Security-Policy muss diese eine Zeile Skript über ihren Hash erlauben.
+
+## Nachtrag: Vorschau auf Railway
+
+Alexander am 14.12.2026: «Deploaye es, ich will die seite Live sehen!» Die Vorschau gibt es seit dem 12.12.2026 (`docs/berichte/vorschau-railway.md`); neu angelegt wird nichts.
+
+- **Lage:** Alle Dienste der Vorschau folgen dem Zweig `claude/busy-bell-d98a0o`. Dieser Abschnitt liegt auf `claude/stoic-curie-ln9z4h`, der genau diesen Zweig fortsetzt. Auf `claude/busy-bell-d98a0o` darf diese Sitzung nicht schreiben.
+- **Weg:** Der Dienst **web** folgt ab jetzt `claude/stoic-curie-ln9z4h`. api, worker und die Cron-Dienste bleiben, wo sie sind; ihr Code ist auf beiden Zweigen derselbe.
+- **Stand bei diesem Commit:** noch nicht umgestellt. Das Ergebnis steht im nächsten Commit.
 
 ## CI
 
-Der Lauf zu diesem Commit steht noch aus; das Ergebnis trage ich hier nach.
+- Lauf 49402790859 zu `7ffa7bd`: abgebrochen, weil der Push von `b967081` ihn abgelöst hat. Kein Fehlschlag.
+- Lauf 49403098211 zu `b967081`: **alle vier Jobs grün** («Lint, types, tests» sowie die Browser-Tests in Chromium, Firefox und WebKit, je bei 390 und 1440 px).
+- Der Lauf zu diesem Commit (Antworten zu F-83 und die Korrektur oben) steht noch aus; das Ergebnis trage ich nach.

@@ -93,13 +93,16 @@ export function FilmToggle({ className }: { className?: string | undefined }) {
   const t = useTranslations('home.films');
   const films = useFilms();
   const hydrated = useHydrated();
-  if (!hydrated) return null;
+  // Until the scripts run the button could do nothing. It keeps its place, so
+  // nothing below it moves when it appears, and stays out of sight and reach.
   return (
     <button
       type="button"
       className={cx(styles.filmToggle, className)}
       aria-label={films.wanted ? t('pause') : t('play')}
       onClick={films.toggle}
+      disabled={!hydrated}
+      data-ready={hydrated ? 'true' : undefined}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
         {films.wanted ? <path d="M4 3h3v10H4zM9 3h3v10H9z" /> : <path d="M4.5 2.5v11l9-5.5z" />}

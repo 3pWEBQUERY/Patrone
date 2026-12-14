@@ -13,7 +13,7 @@ Aera ist eine Plattform, auf der Creator unter eigener Marke Geld verdienen: Mit
 | Pfad | Inhalt |
 | --- | --- |
 | `PRD.md` | Was die Plattform kann und wie sie gebaut ist. Dort heisst das Projekt noch «Creator-Plattform»; der Name ist **Aera**. |
-| `vorlagen/` | Drei klickbare HTML-Prototypen: `Aera Startseite.html`, `Aera Onboarding.html`, `Aera Mein Bereich.html` (Seite im Bearbeitungsmodus, Fan-Ansicht, Studio mit neun Bereichen). |
+| `vorlagen/` | Drei klickbare HTML-Prototypen: `Aera Startseite.html`, `Aera Onboarding.html`, `Aera Mein Bereich.html` (Seite im Bearbeitungsmodus, Fan-Ansicht, Studio mit neun Bereichen). Für die Startseite `/` gilt die gebaute Seite, nicht mehr die Vorlage (siehe «Startseite: die gebaute Seite ist die Vorgabe»). |
 | `BAUPLAN.md` | Abschnitte aller Stufen mit PRD-IDs, Ansichten, Tests, Abnahmekriterien und Stand. Gilt für alle Stufen (auch Stufe 2 bis 4 werden hier geplant). |
 | `docs/OFFENE-FRAGEN.md` | Fragen an Alexander, mit Vorschlag und Angabe, was davon blockiert ist. |
 | `docs/berichte/` | Ein Baubericht je Abschnitt. |
@@ -48,6 +48,17 @@ An diesen Stellen gilt der Prototyp, auch wo die PRD nichts oder anderes sagt. N
 ### Entscheide von Alexander
 
 Beantwortete Fragen in `docs/OFFENE-FRAGEN.md` sind Entscheide von Alexander und gehen PRD und Vorlage vor. Das gilt auch für Fragen, deren Entscheidung er Claude überlassen hat (Stand «entschieden (Claude)»). Der wichtigste Fall: **Es gibt einen plattformweiten Entdeckungs-Feed** (F-02, F-29), entgegen den Nicht-Zielen und Leitsatz 5 der PRD.
+
+### Startseite: die gebaute Seite ist die Vorgabe
+
+Für die Startseite `/` gilt die Vorlage `Aera Startseite.html` nicht mehr (Entscheid von Alexander vom 14.12.2026, F-83). Vorgabe ist die gebaute Scroll-Seite aus Abschnitt 13a:
+- **Aussehen und Bedienung:** der Code unter `apps/web/src/components/home/` und die Fotos in `docs/berichte/bilder/13a-startseite/` (390 px und 1440 px). Aufbau und Szenen beschreibt `docs/berichte/13a-startseite.md`.
+- **Wortlaut:** die Texte unter `home` in `packages/i18n/messages/`.
+- **Bilder und Filme:** die Dateien in `apps/web/public/beispiele/`. Sie sind mit KI erzeugt und von Alexander freigegeben. Die Startseite sagt das nicht; der Hinweis gehört in die Rechtstexte (F-17).
+
+Wer die Startseite ändert, vergleicht bei 390 px und 1440 px mit diesen Fotos und erneuert sie danach mit `pnpm --filter @aera/web report:photos startseite`.
+
+Die alte Vorlage bleibt im Ordner. Sie gilt weiter für den Entdeckungs-Feed unter `/entdecken` mit Creator-Karten, Profil-Vorschau und Merkliste. Farben, Schriften, die Ecke der Karten und die Wortmarke gelten wie bisher überall.
 
 ### Wenn etwas fehlt oder sich widerspricht
 
@@ -103,6 +114,6 @@ Dazwischen wird durchgearbeitet. Fehlt etwas (ein Schlüssel, eine Entscheidung,
 
 - Alle 16 Abnahmekriterien aus PRD Abschnitt 13 sind erfüllt, jedes belegt durch einen automatischen Test oder eine beschriebene Prüfung im Stripe-Testmodus.
 - Die Anforderungen der Tabelle «Qualität» in PRD Abschnitt 12 sind gemessen und im letzten Baubericht ausgewiesen.
-- Startseite, Onboarding, Mein Bereich, Fan-Ansicht und Studio sehen aus und bedienen sich wie die Vorlagen, mit echten Daten.
+- Onboarding, Mein Bereich, Fan-Ansicht und Studio sehen aus und bedienen sich wie die Vorlagen, mit echten Daten. Die Startseite sieht aus und bedient sich wie in Abschnitt 13a gebaut (F-83).
 
 Ist Stufe 1 abgenommen, wird Stufe 2 auf dieselbe Weise in `BAUPLAN.md` geplant und Alexander gezeigt, bevor weitergebaut wird. So geht es bis Stufe 4.

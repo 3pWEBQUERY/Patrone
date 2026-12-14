@@ -74,6 +74,9 @@
   background: #fff;
   color: #1b1a26;
 }
+.filmToggle:not([data-ready]) {
+  visibility: hidden;
+}
 .filmToggle svg {
   width: 16px;
   height: 16px;

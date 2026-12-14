@@ -168,6 +168,48 @@ test.describe('start page (section 13a)', () => {
     await expectNoBlockingFindings(page);
   });
 
+  test('the scenes are laid out before the scripts run, so the page does not grow later', async ({
+    page,
+  }) => {
+    // The page as the server sends it: no script of the app arrives.
+    await page.route(/\/_next\/static\/.*\.js(\?.*)?$/, (route) => route.abort());
+    await page.goto('/');
+    await expect(page.locator('#oben')).toHaveAttribute('data-motion', 'on');
+    const pinned = await hero(page).evaluate(
+      (node) => node.getBoundingClientRect().height > window.innerHeight * 1.5,
+    );
+    expect(pinned).toBe(true);
+
+    // The button for the films keeps its place until it can do something.
+    const toggle = glass(page).locator('button[disabled]');
+    await expect(toggle).toBeHidden();
+    expect((await toggle.boundingBox())?.height).toBe(44);
+  });
+
+  test('a link to a section lands on that section', async ({ page }) => {
+    for (const id of ['mitgliedschaft', 'preise']) {
+      // From another page, as the links in the masthead of «Entdecken» lead here.
+      await page.goto('/entdecken');
+      await page.goto(`/#${id}`);
+      await hydrated(bars(page).getByRole('button').first());
+      const aim = await page.evaluate(() =>
+        parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop),
+      );
+      // The page scrolls there smoothly. A webfont swapping in on the way can
+      // move the section by a line; a page that grew would miss it by windows.
+      await expect
+        .poll(
+          async () =>
+            Math.abs(
+              (await page.locator(`#${id}`).evaluate((node) => node.getBoundingClientRect().top)) -
+                aim,
+            ),
+          { timeout: 15_000 },
+        )
+        .toBeLessThan(120);
+    }
+  });
+
   test('the films load once the page has, and stop when the person stops them', async ({
     page,
     browserName,
