@@ -93,6 +93,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-81 | Umgebungen je Pull Request | Teil 4 von 29 | nicht für den Start nötig | offen |
 | F-82 | Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen | – (gebaut in 29 Teil 7; erster Lauf wartet auf die Sandbox «Aera CI» und zwei Secrets) | vor dem Start | beantwortet |
 | F-83 | Neue Startseite: Abweichung von der Vorlage, KI-Bilder und -Filme | nichts mehr (gebaut in 13a; der KI-Hinweis gehört in die Rechtstexte, F-17) | – | beantwortet |
+| F-84 | Zweige: Standardzweig auf den Stand der neuen Startseite bringen | nichts (web der Vorschau folgt solange dem Arbeitszweig) | vor der nächsten Arbeit an api, worker oder cron | offen |
 
 ---
 
@@ -1597,4 +1598,18 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Der Satz «Ihre Bilder und Filme sind mit KI erzeugt.» ist aus dem Fuss entfernt (de-CH und en). «Mit «Beispiel» markierte Profile sind erfunden. Sie zeigen, was auf Aera möglich ist.» bleibt (F-01).
   - Rechtstexte gibt es noch nicht (F-17). Der Hinweis ist dort vorgemerkt; ich schreibe keinen Rechtstext selbst. Ob ein Hinweis nur in den Nutzungsbedingungen genügt, soll die Fachperson dabei prüfen.
   - `CLAUDE.md` nennt die gebaute Startseite als Vorgabe (Abschnitt «Startseite: die gebaute Seite ist die Vorgabe» und das Abnahmekriterium am Schluss).
-  - Ausgeliefert auf die Vorschau: Bericht `docs/berichte/13a-startseite.md`, «Nachtrag: Antworten und Vorschau».
+  - Ausgeliefert auf die Vorschau am 14.12.2026: Bericht `docs/berichte/13a-startseite.md`, «Nachtrag: Vorschau auf Railway». Daraus folgt F-84.
+
+### F-84 Zweige: Standardzweig auf den Stand der neuen Startseite bringen
+- **Frage:** Soll `claude/busy-bell-d98a0o` auf den Stand von `claude/stoic-curie-ln9z4h` gebracht werden, und auf welchem Weg?
+- **Hintergrund:**
+  - `claude/busy-bell-d98a0o` ist der Standardzweig des Repositories, und alle Dienste der Vorschau folgten ihm. Die neue Startseite (13a) ist auf `claude/stoic-curie-ln9z4h` entstanden; auf einen anderen Zweig darf eine Sitzung ohne deine Erlaubnis nicht schreiben.
+  - Damit du die Seite sehen kannst, folgt der Dienst **web** der Vorschau seit dem 14.12.2026 `claude/stoic-curie-ln9z4h`. api, worker und die Cron-Dienste folgen weiter dem Standardzweig.
+  - `claude/stoic-curie-ln9z4h` setzt den Standardzweig nur fort. Er lässt sich ohne Konflikt vorziehen.
+  - Solange es zwei Zweige sind, baut ein Push auf den Standardzweig web nicht mehr. Wer dort weiterarbeitet, hat die neue Startseite nicht.
+- **Vorschlag:**
+  1. Ich ziehe den Standardzweig auf den Stand von `claude/stoic-curie-ln9z4h` vor, sobald dessen CI grün ist. Wenn du es lieber über einen Pull Request willst, lege ich ihn an.
+  2. Danach stelle ich web wieder auf den Standardzweig, so dass alle Dienste demselben Zweig folgen.
+- **Bis zur Antwort:** web folgt `claude/stoic-curie-ln9z4h`. Ich schreibe nicht auf den Standardzweig und lege keinen Pull Request an.
+- **Blockiert:** nichts. Vor der nächsten Arbeit an api, worker oder cron sollte es geklärt sein.
+- **Antwort:** offen

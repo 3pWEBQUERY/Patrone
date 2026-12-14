@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 13a: Neue Startseite
 
 **Datum:** 14.12.2026
-**Stand:** gebaut und lokal geprüft. Die Startseite `/` ist eine Scroll-Seite mit eigenen Szenen und folgt nicht mehr der Vorlage «Aera Startseite». **F-83** ist beantwortet: Bilder und Filme sind freigegeben, der KI-Hinweis steht nicht auf der Seite, und die gebaute Seite ist die Vorgabe für `/` (siehe «Nachtrag: Antworten zu F-83»). CI: siehe unten.
+**Stand:** gebaut, lokal geprüft und seit dem 14.12.2026 auf der Vorschau bei Railway. Die Startseite `/` ist eine Scroll-Seite mit eigenen Szenen und folgt nicht mehr der Vorlage «Aera Startseite». **F-83** ist beantwortet: Bilder und Filme sind freigegeben, der KI-Hinweis steht nicht auf der Seite, und die gebaute Seite ist die Vorgabe für `/` (siehe «Nachtrag: Antworten zu F-83»). CI: siehe unten.
 
 ## Auftrag
 
@@ -192,11 +192,21 @@ Gefunden am 14.12.2026 beim Neuaufnehmen der Fotos: Die Aufnahme der Filmwand sc
 Alexander am 14.12.2026: «Deploaye es, ich will die seite Live sehen!» Die Vorschau gibt es seit dem 12.12.2026 (`docs/berichte/vorschau-railway.md`); neu angelegt wird nichts.
 
 - **Lage:** Alle Dienste der Vorschau folgen dem Zweig `claude/busy-bell-d98a0o`. Dieser Abschnitt liegt auf `claude/stoic-curie-ln9z4h`, der genau diesen Zweig fortsetzt. Auf `claude/busy-bell-d98a0o` darf diese Sitzung nicht schreiben.
-- **Weg:** Der Dienst **web** folgt ab jetzt `claude/stoic-curie-ln9z4h`. api, worker und die Cron-Dienste bleiben, wo sie sind; ihr Code ist auf beiden Zweigen derselbe.
-- **Stand bei diesem Commit:** noch nicht umgestellt. Das Ergebnis steht im nächsten Commit.
+- **Weg:** Der Dienst **web** folgt seit dem 14.12.2026, 22:39 UTC, `claude/stoic-curie-ln9z4h`. api, worker und die Cron-Dienste bleiben, wo sie sind; ihr Code ist auf beiden Zweigen derselbe. Build-Befehl, Startbefehl, Prüfpfad `/health`, Watch Patterns und Variablen des Dienstes sind unverändert.
+- **Auslieferung:** Deployment `55cab8c3` mit dem Stand `04e320f`, Build und Start in 85 Sekunden, Status «SUCCESS». Adresse wie bisher: `https://web-vorschau-b32233bf.up.railway.app`.
+- **Live geprüft** aus dieser Sitzung mit Chromium bei 1440 × 900 und 390 × 844:
+  - `/`, `/entdecken`, `/health` und ein Bild antworten mit 200.
+  - Titel und Hauptüberschrift stimmen, die Szenen sind ausgelegt, vier Filme laden und laufen, kein seitliches Scrollen.
+  - Scrollen öffnet die Filmwand.
+  - Der Link `/#preise` von «Entdecken» aus landet genau auf dem Abschnitt.
+  - Im Fuss steht «Mit «Beispiel» markierte Profile sind erfunden. Sie zeigen, was auf Aera möglich ist.», ohne den KI-Satz.
+  - Konsole ohne Fehler, keine fehlgeschlagene Anfrage.
+  - Mit reduzierter Bewegung ruht die Seite und lädt keinen Film. Mit englischer Browsersprache ist sie englisch.
+- **Dafür geändert:** Die Adresse der Vorschau ist in der Cloud-Umgebung «patrone» erlaubt (von Alexander bestätigt). Vorher liess sich die Vorschau aus einer Sitzung nicht aufrufen.
+- **Offen:** web folgt jetzt einem anderen Zweig als die übrigen Dienste. Ein Push auf `claude/busy-bell-d98a0o` baut web nicht mehr. Wie die Zweige wieder zusammenkommen, fragt **F-84**.
 
 ## CI
 
 - Lauf 49402790859 zu `7ffa7bd`: abgebrochen, weil der Push von `b967081` ihn abgelöst hat. Kein Fehlschlag.
 - Lauf 49403098211 zu `b967081`: **alle vier Jobs grün** («Lint, types, tests» sowie die Browser-Tests in Chromium, Firefox und WebKit, je bei 390 und 1440 px).
-- Der Lauf zu diesem Commit (Antworten zu F-83 und die Korrektur oben) steht noch aus; das Ergebnis trage ich nach.
+- Lauf 49411027205 zu `04e320f` (Antworten zu F-83 und die Korrektur oben) lief noch, als dieser Nachtrag gepusht wurde, und wird davon abgelöst. Der Lauf zu diesem Commit prüft denselben Code; das Ergebnis trage ich nach.

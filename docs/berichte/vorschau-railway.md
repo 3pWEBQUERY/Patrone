@@ -69,3 +69,11 @@ Alexander meldete: `/` zeigt «404 – This page could not be found.», und api,
 - **404 auf `/`:** erwartet. Die Startseite ist Abschnitt 13 und blockiert (F-01, F-28, F-29). Einstieg ist `/anmelden` (Anmelden) oder `/start` (Onboarding).
 - **Abstürze:** Die Logs zeigen nur die fehlenden Werte: api `AUTH_ENCRYPTION_KEY` und `EMAIL_LINK_SECRET`, worker `EMAIL_LINK_SECRET`, mailpit den Schlüssel. Andere Fehler gibt es keine. Die Dienste starten, sobald die vier Werte gesetzt sind.
 - **Geändert:** Mailpit startet nur noch mit Passwort, und die Adresse `https://mailpit-vorschau.up.railway.app` ist angelegt. Alexander muss danach nichts mehr tun.
+
+## Nachtrag 14.12.2026: web folgt einem anderen Zweig
+
+Alexander wollte die neue Startseite (Abschnitt 13a) auf der Vorschau sehen. Sie liegt auf `claude/stoic-curie-ln9z4h`; auf `claude/busy-bell-d98a0o` durfte die Sitzung nicht schreiben.
+- **Geändert:** Der Dienst **web** folgt seit 22:39 UTC `claude/stoic-curie-ln9z4h`. Alle anderen Dienste folgen weiter `claude/busy-bell-d98a0o`. Sonst ist am Dienst nichts geändert.
+- **Folge:** Ein Push auf `claude/busy-bell-d98a0o` baut web nicht mehr; ein Push auf `claude/stoic-curie-ln9z4h` baut nur web.
+- **Zurückstellen:** in Railway beim Dienst web unter «Settings», «Source» den Zweig wählen, oder mich darum bitten. Wie die Zweige wieder zusammenkommen, fragt F-84.
+- **Prüfung:** Bericht `docs/berichte/13a-startseite.md`, «Nachtrag: Vorschau auf Railway».

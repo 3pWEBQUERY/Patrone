@@ -30,7 +30,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | erledigt; Kurzlinks und UTM blockiert (F-48) |
 | 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | erledigt; Spalten Name und Herkunft der Mitglieder blockiert (F-46, F-48) |
 | 13 | Startseite und Entdeckungs-Feed | – | erledigt; Favicon offen (F-68), Vergleich mit Patreon wartet auf Quelle und Datum (F-28) |
-| 13a | Neue Startseite als Scroll-Seite (Auftrag vom 14.12.2026, F-83) | – | erledigt; F-83 beantwortet, die gebaute Seite ist die Vorgabe für `/` |
+| 13a | Neue Startseite als Scroll-Seite (Auftrag vom 14.12.2026, F-83) | – | erledigt; F-83 beantwortet, die gebaute Seite ist die Vorgabe für `/`; auf der Vorschau (web folgt dem Arbeitszweig, F-84) |
 | 14 | Admin und Moderation | **13** | erledigt; Meldegründe, Erklärung, Widerspruch und Rückmeldung offen (F-49), automatische Upload-Prüfung blockiert (F-20) |
 | 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | erledigt (Löschung mit Auszahlungskonto wartet auf F-54) |
 | 16 | Video mit adaptivem Streaming | – | blockiert (F-22) |
@@ -599,7 +599,8 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Lighthouse (Handy): Barrierefreiheit und SEO 100, Best Practices 96 (F-68). LCP mit echter Drosselung 1,7 s, gerechnet 3,6 bis 4,2 s (alte Seite: 3,0 s und 2,8 bis 3,0 s).
   - Credits bei Higgsfield: 59.
   - F-83 beantwortet am 14.12.2026: Bilder und Filme freigegeben; der KI-Hinweis steht nicht auf der Seite; die gebaute Seite ist die Vorgabe für `/` (`CLAUDE.md`).
-  - Offen: der gerechnete LCP.
+  - Seit dem 14.12.2026 auf der Vorschau bei Railway: Der Dienst web folgt `claude/stoic-curie-ln9z4h`, Stand `04e320f`, live bei 1440 und 390 px geprüft (Bericht 13a, «Nachtrag: Vorschau auf Railway»).
+  - Offen: der gerechnete LCP; die Zweige wieder zusammenführen (F-84).
 
 ### 14. Admin und Moderation
 - **Ziel:** Meldungen bearbeiten, sperren und alles nachvollziehbar protokollieren.
