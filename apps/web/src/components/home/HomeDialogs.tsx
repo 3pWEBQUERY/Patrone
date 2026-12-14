@@ -5,8 +5,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { DISCOVER_PATH } from '../discover/model';
-import { CLUB_AUDIO, examplesFor, type ExampleId } from './examples';
-import { cx, focusPassSoon, useShell } from './Shell';
+import { examplesFor, type ExampleId } from './examples';
+import { cx, useShell } from './Shell';
 import styles from './Home.module.css';
 
 /** The «Beispiel» mark of F-01, wherever an example appears. */
@@ -26,8 +26,8 @@ export function ExampleView({ id }: { id: ExampleId }) {
         className={styles.modalCover}
         src={profile.photo}
         alt={profile.alt}
-        width={724}
-        height={543}
+        width={1200}
+        height={900}
         sizes="(max-width: 560px) 100vw, 520px"
       />
       <div className={styles.modalBody}>
@@ -48,33 +48,6 @@ export function ExampleView({ id }: { id: ExampleId }) {
         </details>
       </div>
     </>
-  );
-}
-
-/** «Beispielbeitrag öffnen»: the example post of the chosen tier, with the sound. */
-export function MemberView({ tier }: { tier: 0 | 1 }) {
-  const t = useTranslations('home.pass');
-  const shell = useShell();
-  const content = examplesFor(shell.locale);
-  const example = content.pass.tiers[tier];
-  const owner = content.profiles[content.club.profile];
-  return (
-    <div className={styles.modalBody}>
-      <div className={styles.kicker}>
-        <Bars />
-        {t('kicker', { name: owner.name, tier: example.name })}
-        <ExampleMark />
-      </div>
-      <h2 id={shell.dialogTitleId}>{example.title}</h2>
-      <p>{example.body}</p>
-      <audio
-        className={styles.memberAudio}
-        controls
-        preload="none"
-        aria-label={content.club.memberAudioLabel}
-        src={CLUB_AUDIO}
-      />
-    </div>
   );
 }
 
@@ -124,13 +97,7 @@ export function MenuView() {
         <Link href="/studio" onClick={shell.close}>
           {nav('studio')}
         </Link>
-        <a
-          href={shell.hrefTo('mitgliedschaft')}
-          onClick={() => {
-            shell.close();
-            if (shell.onHome) focusPassSoon();
-          }}
-        >
+        <a href={shell.hrefTo('mitgliedschaft')} onClick={shell.close}>
           {nav('membership')}
         </a>
         <button type="button" onClick={() => shell.open({ kind: 'resources' })}>

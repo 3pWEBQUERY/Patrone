@@ -1,0 +1,1009 @@
+/*
+ * The scroll scenes of the start page. Each section is a sheet of colour
+ * with the asymmetric corner that lies over the one before. Three scenes
+ * follow the scroll position through a custom property a script sets:
+ * the hero (--o), the statement (--p) and the frosted glass (--w). Without
+ * scripts or with reduced motion the properties keep the values below and
+ * every scene is an ordinary, complete layout.
+ *
+ * Tokens come from @aera/ui; --gutter and --sheet-r from Home.module.css.
+ */
+
+/* ───────── Sheets ───────── */
+.sheet {
+  position: relative;
+  margin-top: calc(-1 * var(--sheet-r));
+  border-radius: 0 var(--sheet-r) 0 0;
+  /* The next sheet lies over this strip. */
+  padding-bottom: var(--sheet-r);
+}
+.paperSheet {
+  background: var(--paper);
+  color: var(--ink);
+}
+.inkSheet {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.title {
+  font-size: clamp(46px, 6.6vw, 116px);
+}
+.title > :is(span, em) {
+  display: block;
+}
+.head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: clamp(22px, 5vw, 90px);
+  align-items: end;
+}
+.head > p {
+  max-width: 30em;
+  padding-bottom: 0.4em;
+}
+
+/* ───────── Films ───────── */
+.loop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 0.7s ease;
+}
+.loopOn {
+  opacity: 1;
+}
+.filmToggle {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid #ffffff80;
+  background: #1b1a2680;
+  color: #fff;
+  backdrop-filter: blur(8px);
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+.filmToggle:hover {
+  background: #fff;
+  color: #1b1a26;
+}
+.filmToggle svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+/* ───────── Hero ─────────
+ * The four bars of the wordmark as windows. --o runs from 0 (the bars as in
+ * the mark: 47, 100, 73 and 34 % high, slanted by 11°) to 1 (a wall of four
+ * films). Every bar moves between two boxes: --x0/--y0/--w0/--h0 and
+ * --x1/--y1/--w1/--h1. */
+.hero {
+  --o: 0;
+  --vs: 1vh;
+  --vl: 1vh;
+  position: relative;
+  padding-bottom: var(--sheet-r);
+  background: var(--ink);
+  color: #fff;
+}
+@supports (height: 1svh) {
+  .hero {
+    /* What is visible when the page opens, and the window at its tallest. */
+    --vs: 1svh;
+    --vl: 1lvh;
+  }
+}
+.heroStage {
+  position: relative;
+  height: calc(100 * var(--vs));
+  min-height: 560px;
+  overflow: hidden;
+}
+.heroStage::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  height: 170px;
+  background: linear-gradient(#12111acc, transparent);
+  opacity: var(--o);
+  pointer-events: none;
+}
+.heroCopy {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: var(--gutter);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 54%;
+  height: calc(100 * var(--vs));
+  min-height: 560px;
+  padding-top: 84px;
+  opacity: calc(1 - var(--o) * 2.4);
+  transform: translateY(calc(var(--o) * -6vh));
+}
+.hero[data-open] .heroCopy {
+  visibility: hidden;
+}
+.heroTitle {
+  font-size: clamp(44px, 5.7vw, 108px);
+}
+.heroTitle > :is(span, em) {
+  display: block;
+}
+.heroTitle em {
+  color: var(--peach);
+}
+.heroLede {
+  max-width: 29em;
+  margin-top: clamp(18px, 2.2vw, 34px);
+  font-size: clamp(17px, 1.45vw, 23px);
+  line-height: 1.42;
+  letter-spacing: -0.012em;
+  color: #dedbe8;
+}
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: clamp(22px, 2.6vw, 40px);
+}
+.peachPill {
+  background: var(--peach);
+  color: #1b1a26;
+}
+.peachPill:hover {
+  background: #ffc7aa;
+}
+.ghostPill {
+  border: 1px solid #ffffff8c;
+  color: #fff;
+}
+.ghostPill:hover {
+  background: #fff;
+  border-color: #fff;
+  color: #1b1a26;
+}
+
+.bars {
+  position: absolute;
+  inset: 0;
+}
+.bar {
+  --w0: 7.5%;
+  --w1: 25%;
+  --y1: 0px;
+  --h1: calc(100 * var(--vl));
+  --bh: calc(var(--h0) * (1 - var(--o)) + var(--h1) * var(--o));
+  position: absolute;
+  top: calc(var(--y0) * (1 - var(--o)) + var(--y1) * var(--o));
+  left: calc(var(--x0) * (1 - var(--o)) + var(--x1) * var(--o));
+  width: calc(var(--w0) * (1 - var(--o)) + var(--w1) * var(--o));
+  height: var(--bh);
+  overflow: hidden;
+  border-radius: calc(0.7vw * (1 - var(--o)));
+  background: #1b1a26;
+  color: #fff;
+  text-align: left;
+  transform: skewX(calc(-11deg * (1 - var(--o))));
+}
+/* The bars stand on one middle line, at 52 % of the visible height. */
+.bar:nth-child(1) {
+  --x0: 60%;
+  --x1: 0%;
+  --h0: calc(32.9 * var(--vs));
+  --y0: calc(35.55 * var(--vs));
+}
+.bar:nth-child(2) {
+  --x0: 69.7%;
+  --x1: 25%;
+  --h0: calc(70 * var(--vs));
+  --y0: calc(17 * var(--vs));
+}
+.bar:nth-child(3) {
+  --x0: 79.4%;
+  --x1: 50%;
+  --h0: calc(51.1 * var(--vs));
+  --y0: calc(26.45 * var(--vs));
+}
+.bar:nth-child(4) {
+  --x0: 89.1%;
+  --x1: 75%;
+  --h0: calc(23.8 * var(--vs));
+  --y0: calc(40.1 * var(--vs));
+}
+.bars .bar:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: -3px;
+}
+/* The film stands upright inside the slanted bar and reaches past both
+   sides by what the slant cuts off (half the height times tan 11°). */
+.barFilm {
+  position: absolute;
+  inset: 0 calc(-0.1 * var(--bh) * (1 - var(--o)));
+  transform: skewX(calc(11deg * (1 - var(--o))));
+}
+.barFilm img {
+  object-fit: cover;
+}
+.barFilm::after {
+  content: '';
+  position: absolute;
+  inset: 52% 0 0;
+  background: linear-gradient(transparent, #0d0c14d9);
+  opacity: var(--o);
+}
+.bar:hover .barFilm {
+  filter: brightness(1.12);
+}
+.barCap {
+  position: absolute;
+  right: 12px;
+  bottom: clamp(18px, 2.3vw, 34px);
+  left: clamp(14px, 1.7vw, 28px);
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  font-size: 14px;
+  opacity: calc((var(--o) - 0.72) * 3.6);
+  visibility: hidden;
+}
+.hero[data-open] .barCap {
+  visibility: visible;
+}
+.barCap b {
+  font-size: clamp(18px, 1.75vw, 27px);
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  line-height: 1.1;
+}
+.barCap > span:last-child {
+  margin-top: 6px;
+}
+.barsNote {
+  position: absolute;
+  z-index: 2;
+  top: calc(100 * var(--vs) - 50px);
+  right: calc(var(--gutter) + 58px);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13.5px;
+  color: #d3d0de;
+  opacity: calc(1 - var(--o) * 3);
+}
+.hero[data-open] .barsNote {
+  visibility: hidden;
+}
+.heroToggle {
+  position: absolute;
+  z-index: 3;
+  top: calc(100 * var(--vs) - 62px);
+  right: var(--gutter);
+}
+
+@media (min-height: 560px) {
+  /* The wall is open after four fifths of the way. The rest is a pause
+     before the next sheet lies over its lower edge. */
+  :global([data-motion='on']) .hero {
+    height: calc(100 * var(--vl) + 140 * var(--vs) + var(--sheet-r));
+    padding-bottom: 0;
+  }
+  :global([data-motion='on']) .heroStage {
+    position: sticky;
+    top: 0;
+    height: calc(100 * var(--vl));
+  }
+}
+
+/* ───────── Statement ───────── */
+.manifest {
+  background: var(--paper);
+  color: var(--ink);
+  padding-top: clamp(90px, 13vw, 210px);
+  padding-bottom: calc(clamp(90px, 13vw, 210px) + var(--sheet-r));
+}
+.statement {
+  --p: 1;
+  max-width: 21em;
+  font-size: clamp(29px, 4.3vw, 76px);
+  font-stretch: 86%;
+  line-height: 1.08;
+  letter-spacing: -0.042em;
+  text-wrap: pretty;
+}
+/* Word by word from grey (still 3:1 on paper) to full ink. */
+.statement > span {
+  opacity: clamp(0.54, calc((var(--p) * (var(--n) + 7) - var(--i)) / 7), 1);
+}
+
+/* ───────── Ways ───────── */
+.ways {
+  background: var(--sky);
+  padding-top: clamp(84px, 11vw, 170px);
+  padding-bottom: calc(clamp(56px, 7vw, 110px) + var(--sheet-r));
+}
+.deck {
+  --tab: 68px;
+  --deck-top: 16px;
+  display: grid;
+  gap: 16px;
+  margin-top: clamp(40px, 6vw, 92px);
+}
+.way {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.84fr);
+  min-height: 430px;
+  overflow: hidden;
+  border-radius: 6px 46px 6px 6px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.way[data-way='post'] {
+  background: var(--peach);
+}
+.way[data-way='tip'] {
+  background: var(--sage);
+}
+.way[data-way='message'] {
+  background: var(--plum);
+  color: var(--paper);
+}
+.way[data-way='product'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.wayText {
+  display: flex;
+  flex-direction: column;
+  padding: 0 clamp(20px, 3vw, 50px) clamp(22px, 3vw, 46px);
+}
+/* The card's name stands in the strip that stays visible under the next card. */
+.wayText h3 {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: var(--tab);
+  font-size: clamp(26px, 2.5vw, 38px);
+}
+.wayLede {
+  max-width: 15em;
+  margin-top: auto;
+  padding-top: 28px;
+  font-size: clamp(24px, 3vw, 50px);
+  font-stretch: 87%;
+  line-height: 1.1;
+  letter-spacing: -0.036em;
+  text-wrap: balance;
+}
+.wayOffer {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: clamp(18px, 2vw, 30px);
+  font-size: 15.5px;
+  line-height: 1.4;
+}
+.wayOffer b {
+  font-weight: 650;
+}
+.wayImage {
+  position: relative;
+  min-height: 260px;
+}
+.wayImage img {
+  object-fit: cover;
+}
+.waysNote {
+  margin-top: 26px;
+  font-size: 15px;
+  color: #3b4654;
+}
+
+@media (min-width: 900px) and (min-height: 700px) {
+  /* A block, not a grid: a sticky grid item may only move inside its own
+     row, a block child inside the whole list. */
+  :global([data-motion='on']) .deck {
+    display: block;
+  }
+  /* Every card ends at the same line once it sticks: its own height plus
+     the tabs of the cards after it. So the stack leaves in one piece. */
+  :global([data-motion='on']) .way {
+    position: sticky;
+    top: calc(var(--deck-top) + var(--i) * var(--tab));
+    height: min(600px, calc(100vh - var(--deck-top) - 4 * var(--tab) - 26px));
+    min-height: 0;
+    margin-bottom: calc((4 - var(--i)) * var(--tab));
+  }
+}
+
+/* ───────── Frosted glass ─────────
+ * --w runs from 0 (the post behind frosted glass) to 1 (the glass wiped
+ * off). At rest it stands at one half: both states side by side. */
+.glass {
+  --w: 0.5;
+  background: var(--plum);
+  color: var(--paper);
+}
+.glassStage {
+  padding-block: clamp(84px, 11vw, 170px) clamp(56px, 7vw, 110px);
+}
+.glassGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(28px, 6vw, 110px);
+  align-items: center;
+}
+.glassCopy > p {
+  max-width: 28em;
+  margin-top: clamp(20px, 2.4vw, 34px);
+  color: #e6e1ee;
+}
+.glassSteps {
+  margin-top: clamp(26px, 3.2vw, 48px);
+  border-top: 1px solid #ffffff33;
+}
+.glassSteps li {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 10em) minmax(0, 1fr);
+  gap: 6px 18px;
+  padding: 17px 0 17px 20px;
+  border-bottom: 1px solid #ffffff33;
+  font-size: 16.5px;
+  line-height: 1.42;
+  transition: opacity 0.35s;
+}
+.glassSteps li::before {
+  content: '';
+  position: absolute;
+  top: 19px;
+  bottom: 19px;
+  left: 2px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--peach);
+  transform: skewX(-11deg);
+  transition: opacity 0.35s;
+}
+.glassSteps b {
+  font-weight: 650;
+}
+/* The step that does not apply steps back (still above 4.5:1 on plum). */
+.glass[data-step='before'] .glassSteps li[data-step='after'],
+.glass[data-step='after'] .glassSteps li[data-step='before'] {
+  opacity: 0.64;
+}
+.glass[data-step='before'] .glassSteps li[data-step='after']::before,
+.glass[data-step='after'] .glassSteps li[data-step='before']::before {
+  opacity: 0;
+}
+.glassSide {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+.post {
+  width: min(100%, 580px);
+  padding: clamp(12px, 1.4vw, 20px);
+  border-radius: 6px 42px 6px 6px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 44px 90px -36px #0b0a12b3;
+}
+.postHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 6px 14px 4px;
+}
+.postHead img {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.postHead > span:nth-child(2) {
+  display: grid;
+  margin-right: auto;
+  font-size: 13.5px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+.postHead b {
+  font-size: 16px;
+  color: var(--ink);
+}
+.postMedia {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 4px 28px 4px 4px;
+  background: #2a2836;
+}
+.postMedia > img {
+  object-fit: cover;
+}
+.postOpen,
+.frostNote,
+.frostBuy {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 40px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+.postOpen {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  left: 12px;
+  padding: 7px 13px 7px 9px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.postOpen svg,
+.frostNote svg {
+  width: 16px;
+  height: 16px;
+}
+.frost {
+  --x: calc(-16% + 116% * var(--w));
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  overflow: hidden;
+  background: #cdc6c2;
+  /* The edge runs along the slant of the bars: 11° on a 4:3 picture. */
+  clip-path: polygon(calc(var(--x) + 14.6%) 0, 101% 0, 101% 100%, var(--x) 100%);
+}
+.frost > img {
+  position: absolute;
+  inset: -8%;
+  width: 116%;
+  max-width: none;
+  height: 116%;
+  object-fit: cover;
+  filter: blur(14px);
+}
+.frost::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #fbf7ef47;
+}
+.frostNote,
+.frostBuy {
+  position: relative;
+  z-index: 1;
+}
+.frostNote {
+  padding: 8px 14px 8px 10px;
+  background: var(--ink);
+  color: var(--paper);
+}
+.frostBuy {
+  min-height: 44px;
+  padding: 0 22px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 15px;
+}
+/* At rest the glass covers the right half only. Its note moves to the lower
+   right, where the slanted edge leaves the glass the most room. */
+.glass[data-step='both'] .frost {
+  place-content: end;
+  justify-items: end;
+  padding: 0 12px 14px 0;
+}
+.glass[data-step='both'] .frostNote {
+  max-width: 11.5em;
+  border-radius: 16px;
+  line-height: 1.25;
+}
+@media (max-width: 380px) {
+  .glass[data-step='both'] .frostNote {
+    gap: 5px;
+    padding: 7px 11px 7px 8px;
+    font-size: 12.5px;
+  }
+}
+.frostEdge {
+  position: absolute;
+  z-index: 3;
+  top: -3%;
+  bottom: -3%;
+  left: calc(-16% + 116% * var(--w) + 7.3%);
+  width: 4px;
+  margin-left: -2px;
+  border-radius: 2px;
+  background: var(--peach);
+  opacity: calc(min(var(--w), 1 - var(--w)) * 24);
+  transform: skewX(-11deg);
+}
+.postText {
+  display: grid;
+  gap: 6px;
+  padding: 16px 6px 8px;
+}
+.postText b {
+  font-size: clamp(19px, 1.65vw, 25px);
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  line-height: 1.18;
+}
+.postText span {
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.glassToggle {
+  justify-self: end;
+  margin-right: max(0px, calc((100% - 580px) / 2));
+}
+
+@media (min-width: 900px) and (min-height: 620px) {
+  :global([data-motion='on']) .glass {
+    height: 250vh;
+    padding-bottom: 0;
+  }
+  :global([data-motion='on']) .glassStage {
+    position: sticky;
+    top: 0;
+    display: grid;
+    align-items: center;
+    height: 100vh;
+    padding-block: 84px 20px;
+  }
+}
+
+/* ───────── Fans ───────── */
+.fans {
+  background: var(--sage);
+  padding-top: clamp(84px, 11vw, 170px);
+  padding-bottom: calc(clamp(56px, 7vw, 110px) + var(--sheet-r));
+}
+.fansGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: clamp(28px, 5vw, 92px);
+  align-items: end;
+}
+.fansCopy > p {
+  max-width: 27em;
+  margin-top: clamp(20px, 2.4vw, 34px);
+}
+.fansCopy > a {
+  margin-top: clamp(22px, 2.6vw, 38px);
+}
+.fansImage {
+  position: relative;
+  aspect-ratio: 3 / 2;
+  overflow: hidden;
+  border-radius: 8px 76px 8px 8px;
+  background: #aab394;
+}
+.fansImage img {
+  object-fit: cover;
+}
+.facts {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 clamp(20px, 3vw, 50px);
+  margin-top: clamp(30px, 4vw, 64px);
+}
+.facts li {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding-top: 18px;
+  border-top: 1px solid #24233359;
+}
+.facts b {
+  font-size: clamp(19px, 1.75vw, 27px);
+  font-weight: 550;
+  letter-spacing: -0.026em;
+  line-height: 1.15;
+}
+.facts span {
+  font-size: 16px;
+  line-height: 1.45;
+  color: #343642;
+}
+
+/* ───────── Studio ───────── */
+.studio {
+  background: var(--paper-2);
+  color: var(--ink);
+  padding-top: clamp(84px, 11vw, 170px);
+  padding-bottom: calc(clamp(56px, 7vw, 110px) + var(--sheet-r));
+}
+.studioGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: clamp(28px, 6vw, 110px);
+  align-items: start;
+}
+.studioHead > p {
+  max-width: 26em;
+  margin-top: clamp(20px, 2.4vw, 34px);
+}
+.ledger li {
+  display: grid;
+  grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+  gap: 6px 22px;
+  align-items: baseline;
+  padding: clamp(18px, 2vw, 28px) 0;
+  border-top: 1px solid #cfc6b6;
+}
+.ledger li:last-child {
+  border-bottom: 1px solid #cfc6b6;
+}
+.ledger h3 {
+  font-size: clamp(24px, 2.4vw, 38px);
+  font-stretch: 86%;
+  font-weight: 450;
+  letter-spacing: -0.04em;
+  line-height: 1.05;
+}
+.ledger p {
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+@media (min-width: 900px) {
+  .studioHead {
+    position: sticky;
+    top: 110px;
+  }
+}
+
+/* ───────── Start ───────── */
+.start {
+  background: var(--peach);
+  color: var(--ink);
+  padding-top: clamp(84px, 11vw, 170px);
+  padding-bottom: calc(clamp(64px, 8vw, 130px) + var(--sheet-r));
+}
+.steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(14px, 2vw, 34px);
+  margin-top: clamp(40px, 6vw, 92px);
+  counter-reset: step;
+}
+.steps li {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 2px solid var(--ink);
+  counter-increment: step;
+}
+.steps li::before {
+  content: counter(step);
+  font-family: var(--serif);
+  font-size: clamp(46px, 5.2vw, 84px);
+  font-style: italic;
+  line-height: 0.95;
+}
+.steps b {
+  font-size: clamp(17px, 1.4vw, 21px);
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+.steps span {
+  font-size: 15.5px;
+  line-height: 1.42;
+  color: #3a2f3a;
+}
+.startEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 26px;
+  margin-top: clamp(40px, 5vw, 78px);
+}
+.startEnd p {
+  font-size: 16px;
+  color: #3a2f3a;
+}
+.bigPill {
+  min-height: 62px;
+  padding: 0 36px;
+  font-size: 18px;
+}
+
+/* ───────── Narrow windows ───────── */
+@media (max-width: 1080px) {
+  .heroCopy {
+    padding-top: 72px;
+  }
+}
+@media (max-width: 899px) {
+  .head,
+  .glassGrid,
+  .fansGrid,
+  .studioGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .head {
+    align-items: start;
+  }
+  .way {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .wayImage {
+    order: -1;
+    aspect-ratio: 16 / 10;
+    min-height: 0;
+  }
+  .wayText h3 {
+    height: auto;
+    padding-top: 22px;
+  }
+  .wayLede {
+    margin-top: 0;
+    padding-top: 14px;
+  }
+  .glassGrid {
+    gap: 40px;
+  }
+  .fansImage {
+    order: -1;
+  }
+  .steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .steps li {
+    grid-template-columns: 1.6em minmax(0, 1fr);
+    gap: 2px 14px;
+    padding: 14px 0 18px;
+  }
+  .steps li::before {
+    grid-row: 1 / span 2;
+    font-size: 54px;
+  }
+}
+@media (max-width: 760px) {
+  .heroStage::after {
+    height: 110px;
+  }
+  .heroCopy {
+    justify-content: flex-start;
+    width: auto;
+    right: var(--gutter);
+    padding-top: 92px;
+  }
+  .heroTitle {
+    font-size: clamp(40px, 13vw, 74px);
+  }
+  .heroLede {
+    margin-top: 14px;
+    font-size: 16.5px;
+    line-height: 1.38;
+  }
+  .heroActions {
+    gap: 8px;
+    margin-top: 18px;
+  }
+  .heroActions > a {
+    min-height: 46px;
+    padding-inline: 18px;
+  }
+  /* The bars under the text, on a middle line at 77 %; opened, two by two. */
+  .bar {
+    --w0: 17%;
+    --w1: 50%;
+    --h1: calc(50 * var(--vl));
+    border-radius: calc(2vw * (1 - var(--o)));
+  }
+  .bar:nth-child(1) {
+    --x0: 8.5%;
+    --x1: 0%;
+    --h0: calc(15 * var(--vs));
+    --y0: calc(69.5 * var(--vs));
+  }
+  .bar:nth-child(2) {
+    --x0: 30.5%;
+    --x1: 50%;
+    --h0: calc(32 * var(--vs));
+    --y0: calc(61 * var(--vs));
+  }
+  .bar:nth-child(3) {
+    --x0: 52.5%;
+    --x1: 0%;
+    --y1: calc(50 * var(--vl));
+    --h0: calc(23.4 * var(--vs));
+    --y0: calc(65.3 * var(--vs));
+  }
+  .bar:nth-child(4) {
+    --x0: 74.5%;
+    --x1: 50%;
+    --y1: calc(50 * var(--vl));
+    --h0: calc(10.9 * var(--vs));
+    --y0: calc(71.55 * var(--vs));
+  }
+  .barCap {
+    right: 8px;
+    left: 12px;
+    font-size: 12.5px;
+  }
+  /* The lower row ends where the window does while the address bar shows. */
+  .bar:nth-child(n + 3) .barCap {
+    bottom: calc(100 * var(--vl) - 100 * var(--vs) + 18px);
+  }
+  .barsNote {
+    top: calc(100 * var(--vs) - 34px);
+    right: auto;
+    left: var(--gutter);
+    font-size: 12.5px;
+  }
+  .heroToggle {
+    top: calc(100 * var(--vs) - 54px);
+  }
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .facts li {
+    padding-block: 16px;
+  }
+  .ledger li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .glassSteps li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) and (max-height: 700px) {
+  .heroCopy {
+    padding-top: 78px;
+  }
+  .heroTitle {
+    font-size: clamp(34px, 11vw, 60px);
+  }
+  .heroLede {
+    margin-top: 10px;
+    font-size: 15px;
+  }
+  .heroActions {
+    margin-top: 12px;
+  }
+  .bar:nth-child(1) {
+    --h0: calc(11.3 * var(--vs));
+    --y0: calc(75.35 * var(--vs));
+  }
+  .bar:nth-child(2) {
+    --h0: calc(24 * var(--vs));
+    --y0: calc(69 * var(--vs));
+  }
+  .bar:nth-child(3) {
+    --h0: calc(17.5 * var(--vs));
+    --y0: calc(72.25 * var(--vs));
+  }
+  .bar:nth-child(4) {
+    --h0: calc(8.2 * var(--vs));
+    --y0: calc(76.9 * var(--vs));
+  }
+}

@@ -92,6 +92,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-80 | Row Level Security in Postgres als zweite Sperre für Regel 4 | nichts (Vorschlag: nicht in Stufe 1) | vor Stufe 2 | offen |
 | F-81 | Umgebungen je Pull Request | Teil 4 von 29 | nicht für den Start nötig | offen |
 | F-82 | Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen | – (gebaut in 29 Teil 7; erster Lauf wartet auf die Sandbox «Aera CI» und zwei Secrets) | vor dem Start | beantwortet |
+| F-83 | Neue Startseite: Abweichung von der Vorlage, KI-Bilder und -Filme | nichts (gebaut in 13a) | Punkt 1 vor dem Livegang | teilweise |
 
 ---
 
@@ -1570,3 +1571,19 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** die Ende-zu-Ende-Tests im Testmodus aus PRD Abschnitt 12; Kriterien 5 und 6 im Testmodus.
 - **Antwort (14.12.2026):** «Ja, bau die Tests in der CI mit eigener Sandbox» – Weg A.
 - **Umsetzung:** BAUPLAN Abschnitt 29, Teil 7. Der Workflow `.github/workflows/stripe-testmodus.yml` läuft nachts und von Hand. Damit er laufen kann, legt Alexander die Sandbox «Aera CI» an und trägt in GitHub zwei Repository-Secrets ein: `STRIPE_CI_SECRET_KEY` und `STRIPE_CI_PUBLISHABLE_KEY`. Ohne sie bricht der Lauf mit einer klaren Meldung ab. Die Prüfung von Hand auf der Vorschau bleibt, einmal vor dem Start.
+
+### F-83 Neue Startseite: Abweichung von der Vorlage, KI-Bilder und -Filme
+- **Auftrag (Alexander, 14.12.2026, im Chat):** «Erstelle für Aera eine neue Startseite! Verwende Higgsfield Konnektor mit HappyWan und Nano Banana 3, für die verwendung der Credits hast du von mir die freigabe! Die Seite soll eine Moderne Scroll Seite sein und angelehnt an die Patreon Seite sein, dazu sehr Professionell aussehen aber keine 1 zu 1 Kopie! Logo soll beibehalten werden! Da du die Seite kennst von den Funktionen und den Plänen, mach einfach was perfektes, wie du sie dir vorstellst!»
+- **Entschieden damit:** Die Startseite `/` folgt nicht mehr der Vorlage «Aera Startseite». Gebaut in Abschnitt 13a, Bericht `docs/berichte/13a-startseite.md`.
+- **Was ich dabei selbst festgelegt habe** (du hast es mir überlassen; sag, was du anders willst):
+  - Aufbau und Wortlaut der Seite (Bericht 13a, «Aufbau der Seite»). Sie nennt nur, was es in Stufe 1 gibt: fünf Wege statt sechs, keine Kurse, kein eigenes Live, keine Zahlen und keine Stimmen.
+  - Die vier Beispielprofile aus F-01 bleiben und tragen «Beispiel». Hero-Film, Laufband, Porträtband, Hörclub, Mitgliedschafts-Pass und Schlussabschnitt der Vorlage sind entfallen.
+  - Die fünf Fotos und die Audiodatei der Vorlage zeigt die Seite nicht mehr. Die vier Fotos der Profile sind durch KI-Bilder gleichen Namens ersetzt, `zimmerlautstaerke-studio.jpg` und `nachtschicht.m4a` gelöscht. In `vorlagen/` und im Git-Verlauf sind sie noch da.
+- **Offen sind drei Punkte:**
+  1. **Nutzungsrechte an den KI-Bildern und -Filmen.** F-01 sagt: Bilder nur mit nachgewiesener Lizenz. Für KI-Bilder gibt es keinen Lizenzgeber; es gelten die Nutzungsbedingungen von Higgsfield für deinen Tarif. Ich habe sie nicht geprüft und kann das nicht für dich bestätigen. Die erzeugten Menschen sind keine echten Personen.
+     - **Vorschlag:** Du prüfst, dass dein Tarif die kommerzielle Nutzung deckt, und schreibst es hier als Antwort hin. Bis dahin bleiben die Bilder auf dem Arbeitszweig und gehen nicht in den Livegang.
+  2. **KI-Hinweis.** Im Fuss steht neu: «Mit «Beispiel» markierte Profile sind erfunden. Sie zeigen, was auf Aera möglich ist. Ihre Bilder und Filme sind mit KI erzeugt.»
+     - **Vorschlag:** so lassen. Eine Plattform für Kreative sollte nicht verschweigen, wenn ihre eigenen Bilder aus einer Maschine kommen.
+  3. **Abnahme von Stufe 1.** `CLAUDE.md` verlangt, dass die Startseite aussieht und sich bedient wie die Vorlage. Für `/` stimmt das nicht mehr.
+     - **Vorschlag:** Für die Startseite gelten Bericht 13a und seine Fotos; für Kopfleiste, Menü, Profil-Dialog, Merkliste, Feed und Gebührenrechner gilt weiter die Vorlage. Auf dein Ja trage ich das in `CLAUDE.md` nach; bis dahin habe ich die Datei nicht geändert.
+- **Blockiert:** nichts im Bau. Punkt 1 muss vor dem Livegang beantwortet sein.

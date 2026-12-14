@@ -5,13 +5,16 @@ import { livePage } from '../support/staff';
 import { photoFolder, prototype, serveFontsLocally } from './prototypes';
 
 /**
- * Photos for docs/berichte/13-entdecken.md at 390 and 1440 px. The home
- * page stands section by section next to the prototype «Aera Startseite»
- * (both with reduced motion, so the film rests on its first story and the
- * reveals are shown); the profile and the watch list next to the
- * prototype's dialogs. /entdecken, the studio card «Entdecken» and the
- * account card «Persönliche Empfehlung» have no prototype and show Aera
- * alone. Run with `pnpm --filter @aera/web report:photos entdecken`.
+ * Photos for docs/berichte/13-entdecken.md at 390 and 1440 px. The two
+ * sections of the home page that still follow the prototype «Aera
+ * Startseite», the calculator and the feed, stand next to it (both with
+ * reduced motion); the profile and the watch list next to the prototype's
+ * dialogs. /entdecken, the studio card «Entdecken» and the account card
+ * «Persönliche Empfehlung» have no prototype and show Aera alone. The rest
+ * of the home page is the scroll page of section 13a and has its own photos
+ * (startseite.spec.ts); the photos «startseite-oben», «-community»,
+ * «-fuer-creator» and «-mitgliedschaft» in the folder show the page before
+ * it. Run with `pnpm --filter @aera/web report:photos entdecken`.
  */
 
 const out = photoFolder('13-entdecken');
@@ -75,8 +78,8 @@ async function openPrototype(page: Page) {
   await page.waitForTimeout(300);
 }
 
-/** The sections of the home page that both have, by the template's ids. */
-const SECTIONS = ['community', 'fuer-creator', 'mitgliedschaft', 'preise', 'entdecken'] as const;
+/** The sections of the home page that still follow the template, by its ids. */
+const SECTIONS = ['preise', 'entdecken'] as const;
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -106,7 +109,6 @@ test('the home page, /entdecken, the studio card and the account card', async ({
   await fan.goto('/');
   await fan.addStyleTag({ content: HIDE_TOASTS_AERA });
   await hydrated(fan.getByRole('searchbox', { name: 'Creator durchsuchen' }));
-  await pair(fan, 'startseite-oben', width, await shot(template), await shot(fan));
   for (const id of SECTIONS) {
     await pair(
       fan,

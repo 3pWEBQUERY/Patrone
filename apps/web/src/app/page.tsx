@@ -6,22 +6,16 @@ import type { Session } from '../auth/session';
 import { Feed } from '../components/discover/Feed';
 import { HOME_FEED_SIZE, NO_FILTER } from '../components/discover/model';
 import { Calculator } from '../components/home/Calculator';
-import { Film } from '../components/home/Film';
-import {
-  Community,
-  FinalCta,
-  ForCreators,
-  Listening,
-  Pass,
-  Ticker,
-  Ways,
-} from '../components/home/Sections';
+import { Films } from '../components/home/films';
+import { Glass } from '../components/home/Glass';
+import { Hero } from '../components/home/Hero';
+import { Fans, Manifest, Sheet, Start, StudioLedger, Ways } from '../components/home/Sections';
 import { Shell } from '../components/home/Shell';
 
 /**
- * The start page (template «Aera Startseite»): the examples of F-01 around
- * the real discovery feed (F-02, F-29) and the calculator with the configured
- * rates (F-28).
+ * The start page: a scroll page for creators and fans. The examples of F-01
+ * stand around the real discovery feed (F-02, F-29) and the calculator with
+ * the configured rates (F-28).
  */
 
 export const viewport: Viewport = { themeColor: '#242333' };
@@ -50,13 +44,16 @@ export default async function HomePage() {
       }
       platform={{ domain: config.domain, webOrigin: config.webOrigin }}
     >
-      <Film />
-      <Ticker />
-      <Community />
-      <ForCreators />
-      <Ways />
-      <Listening />
-      <Pass />
+      <Films>
+        <Hero />
+        <Manifest />
+        <Ways />
+        <Glass />
+      </Films>
+      <Fans />
+      <Sheet tone="paper">
+        <Feed variant="home" initial={feed} initialQuery={NO_FILTER} />
+      </Sheet>
       <Calculator
         rates={{
           aeraBps: config.fees.standardBps,
@@ -65,8 +62,8 @@ export default async function HomePage() {
         }}
         named={config.feeComparison.named}
       />
-      <Feed variant="home" initial={feed} initialQuery={NO_FILTER} />
-      <FinalCta />
+      <StudioLedger />
+      <Start />
     </Shell>
   );
 }

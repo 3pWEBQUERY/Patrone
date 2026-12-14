@@ -1,7 +1,7 @@
 'use client';
 
 import type { Locale } from '@aera/i18n';
-import { Icon, Wordmark } from '@aera/ui';
+import { Bars, Icon, Wordmark } from '@aera/ui';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import {
@@ -22,17 +22,17 @@ import { deviceWatchlist } from '../discover/deviceWatchlist';
 import { DISCOVER_PATH, toggled, type DiscoverCard, type WatchlistView } from '../discover/model';
 import { ProfileView } from '../discover/ProfileView';
 import { WatchlistDialog } from '../discover/WatchlistDialog';
-import { ExampleView, MemberView, MenuView, ResourcesView } from './HomeDialogs';
+import { ExampleView, MenuView, ResourcesView } from './HomeDialogs';
 import type { ExampleId } from './examples';
-import { useReducedMotion, useReveal, useScrollFrame } from './motion';
+import { useReducedMotion, useScrollFrame } from './motion';
 import styles from './Home.module.css';
 
 /**
- * The frame of the start page and of /entdecken, from the template «Aera
- * Startseite»: the masthead, the footer, one dialog for profiles, the watch
- * list and the menus, and the live region that tells what changed. It also
- * keeps the watch list (F-29): with an account on the server, without one on
- * the device; what the device kept moves into the account once signed in.
+ * The frame of the start page and of /entdecken: the masthead, the footer,
+ * one dialog for profiles, the watch list and the menus, and the live region
+ * that tells what changed. It also keeps the watch list (F-29): with an
+ * account on the server, without one on the device; what the device kept
+ * moves into the account once signed in.
  */
 
 export function cx(...names: Array<string | false | null | undefined>): string {
@@ -41,7 +41,6 @@ export function cx(...names: Array<string | false | null | undefined>): string {
 
 export type DialogView =
   | { readonly kind: 'example'; readonly id: ExampleId }
-  | { readonly kind: 'member'; readonly tier: 0 | 1 }
   | { readonly kind: 'profile'; readonly card: DiscoverCard }
   | { readonly kind: 'watchlist' }
   | { readonly kind: 'resources' }
@@ -107,7 +106,7 @@ export interface ShellProps {
   readonly children: ReactNode;
   readonly session: ShellSession;
   readonly platform: Platform;
-  /** The start page: anchors stay on the page and the masthead lies over the film. */
+  /** The start page: anchors stay on the page and the masthead lies over the hero. */
   readonly onHome: boolean;
 }
 
@@ -116,7 +115,6 @@ export function Shell({ children, session, platform, onHome }: ShellProps) {
   const d = useTranslations('discover');
   const locale = useLocale() as Locale;
   const reduced = useReducedMotion();
-  const rootRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -134,8 +132,6 @@ export function Shell({ children, session, platform, onHome }: ShellProps) {
   const deviceSaved = useMemo(() => new Set(deviceList), [deviceList]);
   const saved = session.signedIn ? accountSaved : deviceSaved;
   const personal = useRef(false);
-
-  useReveal(rootRef, styles.motion ?? '', styles.in ?? '');
 
   const announce = useCallback((text: string) => {
     // Cleared first, so the same sentence is read again.
@@ -258,7 +254,6 @@ export function Shell({ children, session, platform, onHome }: ShellProps) {
   }, [view]);
 
   function onClosed() {
-    dialogRef.current?.querySelectorAll('audio').forEach((player) => player.pause());
     setView(null);
     const back = opener.current;
     opener.current = null;
@@ -275,18 +270,6 @@ export function Shell({ children, session, platform, onHome }: ShellProps) {
       event.clientY > box.bottom;
     if (outside) close();
   }
-
-  // One sound at a time, as in the template.
-  useEffect(() => {
-    const onPlay = (event: Event) => {
-      if (!(event.target instanceof HTMLAudioElement)) return;
-      document.querySelectorAll('audio').forEach((player) => {
-        if (player !== event.target) player.pause();
-      });
-    };
-    document.addEventListener('play', onPlay, true);
-    return () => document.removeEventListener('play', onPlay, true);
-  }, []);
 
   const focusSearch = useCallback(() => {
     const input = document.getElementById(SEARCH_INPUT_ID);
@@ -354,7 +337,8 @@ export function Shell({ children, session, platform, onHome }: ShellProps) {
 
   return (
     <ShellContext.Provider value={api}>
-      <div ref={rootRef} className={styles.root} id="oben">
+      {/* Scroll scenes are laid out only where motion is welcome and scripts run. */}
+      <div className={styles.root} id="oben" data-motion={reduced ? undefined : 'on'}>
         <Masthead solid={!onHome} />
         <main id="main">{children}</main>
         <Footer />
@@ -388,8 +372,6 @@ function DialogContent({ view }: { view: DialogView }) {
   switch (view.kind) {
     case 'example':
       return <ExampleView id={view.id} />;
-    case 'member':
-      return <MemberView tier={view.tier} />;
     case 'profile':
       return <ProfileView key={view.card.creatorId} card={view.card} />;
     case 'watchlist':
@@ -401,17 +383,8 @@ function DialogContent({ view }: { view: DialogView }) {
   }
 }
 
-/**
- * «Mitgliedschaft» lands on the example pass with its chosen tier focused,
- * after the dialog (if one was open) has handed focus back.
- */
-export function focusPassSoon(): void {
-  window.setTimeout(() => {
-    document
-      .querySelector<HTMLInputElement>('#mitgliedschaft input[type="radio"]:checked')
-      ?.focus({ preventScroll: true });
-  }, 60);
-}
+/** The part of the start page the masthead lies over in white: the hero. */
+const OVER_SELECTOR = '[data-mast="over"]';
 
 function Masthead({ solid }: { solid: boolean }) {
   const t = useTranslations('home.nav');
@@ -423,7 +396,10 @@ function Masthead({ solid }: { solid: boolean }) {
 
   useScrollFrame(() => {
     const y = window.scrollY;
-    setScrolled(solid || y > 60);
+    const height = ref.current?.offsetHeight ?? 0;
+    // Over the hero the masthead stays clear, however far the hero's scene runs.
+    const over = document.querySelector(OVER_SELECTOR)?.getBoundingClientRect();
+    setScrolled(solid || (over === undefined ? y > 60 : over.bottom <= height));
     const focused = ref.current?.matches(':focus-within') === true;
     setAway(y > window.innerHeight * 0.8 && y > lastY.current && !focused);
     lastY.current = y;
@@ -435,9 +411,7 @@ function Masthead({ solid }: { solid: boolean }) {
         <nav className={styles.mastLinks} aria-label={t('label')}>
           <Link href={DISCOVER_PATH}>{t('creators')}</Link>
           <a href={shell.hrefTo('fuer-creator')}>{t('forCreators')}</a>
-          <a href={shell.hrefTo('mitgliedschaft')} onClick={() => shell.onHome && focusPassSoon()}>
-            {t('membership')}
-          </a>
+          <a href={shell.hrefTo('mitgliedschaft')}>{t('membership')}</a>
           <a href={shell.hrefTo('preise')}>{t('prices')}</a>
           <button type="button" onClick={() => shell.open({ kind: 'resources' })}>
             {t('resources')}
@@ -495,9 +469,7 @@ function Footer() {
         <div>
           <b>{t('studio')}</b>
           <Link href="/mein-bereich">{t('draft')}</Link>
-          <a href={shell.hrefTo('mitgliedschaft')} onClick={() => shell.onHome && focusPassSoon()}>
-            {nav('membership')}
-          </a>
+          <a href={shell.hrefTo('mitgliedschaft')}>{nav('membership')}</a>
           <a href={shell.hrefTo('preise')}>{nav('prices')}</a>
         </div>
         <div>
@@ -509,6 +481,9 @@ function Footer() {
         </div>
       </div>
       <small>{t('examples')}</small>
+      <div className={styles.footMark} aria-hidden="true">
+        <Bars />
+      </div>
     </footer>
   );
 }

@@ -46,6 +46,26 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'entdecken.spec.ts',
         test: 'the home page shows the feed and leads on to /entdecken',
       },
+      {
+        state: 'bars closed, all sections, German and English',
+        spec: 'startseite.spec.ts',
+        test: 'says what Aera is, names the five ways and leads into the onboarding',
+      },
+      {
+        state: 'example profile in its dialog',
+        spec: 'startseite.spec.ts',
+        test: 'an example profile opens from its bar and is marked as made up',
+      },
+      {
+        state: 'wall of films open, frosted glass wiped off',
+        spec: 'startseite.spec.ts',
+        test: 'scrolling opens the wall of films and wipes the frosted glass off',
+      },
+      {
+        state: 'every scene at rest with reduced motion',
+        spec: 'startseite.spec.ts',
+        test: 'with reduced motion every scene rests and no film loads until asked for',
+      },
     ],
   },
   {

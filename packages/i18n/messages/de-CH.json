@@ -3314,8 +3314,8 @@
     }
   },
   "home": {
-    "metaTitle": "Aera — Unabhängige Creator entdecken",
-    "metaDescription": "Entdecke unabhängige Musik, Fotografie, Kunst und Podcasts. Auf Aera kommst du den Menschen hinter der Arbeit näher.",
+    "metaTitle": "Aera – Verdiene mit deiner Arbeit, unter deinem Namen",
+    "metaDescription": "Mitgliedschaften, einzelne Beiträge, Trinkgeld, bezahlte Nachrichten und digitale Produkte auf deiner eigenen Seite. Für Fans: unabhängige Creator entdecken und unterstützen.",
     "example": "Beispiel",
     "close": "Schliessen",
     "nav": {
@@ -3331,99 +3331,85 @@
       "studio": "Mein Studio",
       "create": "Studio eröffnen"
     },
-    "film": {
-      "label": "Creator-Geschichten",
-      "choose": "Geschichte auswählen",
-      "story": "Geschichte {n} von {total}: {name}",
-      "prev": "Vorherige Geschichte",
-      "next": "Nächste Geschichte",
-      "pause": "Automatischen Wechsel pausieren",
-      "play": "Automatischen Wechsel starten",
-      "down": "Zur Community weiterblättern",
-      "spotlight": "Im Spotlight: {name}",
-      "counter": "{n} / {total}"
+    "hero": {
+      "title1": "Verdiene mit",
+      "title2": "deiner Arbeit.",
+      "title3": "Unter deinem Namen.",
+      "lede": "Mitgliedschaften, einzelne Beiträge, Trinkgeld, bezahlte Nachrichten und digitale Produkte: alles auf deiner Seite, mit einem Checkout.",
+      "start": "Studio eröffnen",
+      "discover": "Creator entdecken",
+      "films": "Vier Beispielprofile",
+      "filmsHint": "Vier erfundene Profile. Öffne eines.",
+      "open": "{name}, {place}, {example}. Profil öffnen"
     },
-    "ticker": {
-      "label": "Was es auf Aera gibt",
-      "words": [
-        "Musik",
-        "Fotografie",
-        "Kunst",
-        "Podcasts",
-        "Livestreams",
-        "Kurse",
-        "Foren",
-        "Werkstattbriefe",
-        "Hörproben"
-      ]
+    "films": {
+      "pause": "Filme anhalten",
+      "play": "Filme abspielen"
     },
-    "community": {
+    "manifest": {
+      "title": "Was Aera ist",
+      "text": "Aera stellt sich nicht zwischen dich und dein Publikum. Deine Seite trägt deinen Namen, deine Farbe und deine Preise. Bei jeder Zahlung siehst du, was ankommt, was Gebühr ist und wann ausgezahlt wird."
+    },
+    "ways": {
+      "title": "Fünf Wege,",
+      "titleSecond": "bezahlt zu werden.",
+      "lede": "Nicht jeder Fan will ein Abo. Auf Aera entscheidest du bei jedem Beitrag neu, was er kostet und wer ihn sieht.",
+      "items": {
+        "membership": {
+          "name": "Mitgliedschaft",
+          "text": "Stufen mit eigenen Vorteilen, monatlich oder jährlich. Mitglieder können pausieren, wechseln oder kündigen."
+        },
+        "post": {
+          "name": "Einzelner Beitrag",
+          "text": "Ein Beitrag, ein Preis. Fans schalten ihn ohne Abo frei, eine E-Mail-Adresse genügt."
+        },
+        "tip": {
+          "name": "Trinkgeld",
+          "text": "Ein Dankeschön mit Nachricht. Wenn du streamst, erscheint es als Alert im Bild."
+        },
+        "message": {
+          "name": "Bezahlte Nachricht",
+          "text": "Fans schreiben dir direkt. Antwortest du nicht innert deiner Frist, geht das Geld zurück."
+        },
+        "product": {
+          "name": "Digitales Produkt",
+          "text": "Samples, Presets, Vorlagen oder ein Druck als Datei. Einmal bezahlt, dann zum Herunterladen bereit."
+        }
+      },
+      "note": "Die Preise sind Beispiele. Du legst sie selbst fest. Kurse und eigene Livestreams folgen später."
+    },
+    "glass": {
+      "title": "Zeig, dass es",
+      "titleSecond": "mehr gibt.",
+      "lede": "Gesperrte Beiträge liegen hinter Milchglas. Fans sehen, dass dort etwas wartet. Das Original bleibt auf dem Server, bis jemand Zugang hat.",
+      "before": "Ohne Zugang",
+      "beforeText": "Titel, Vorschau und Preis sind sichtbar. Der Inhalt selbst nicht.",
+      "after": "Mit Zugang",
+      "afterText": "Nach dem Kauf oder mit der passenden Mitgliedschaft löst sich das Milchglas auf, ohne dass die Seite neu lädt.",
+      "figure": "Beispielbeitrag von {name}: ohne Zugang hinter Milchglas, mit Zugang sichtbar.",
+      "locked": "Für Mitglieder, einzeln {price}",
+      "unlock": "Freischalten",
+      "open": "Freigeschaltet"
+    },
+    "fans": {
       "title": "Zu Gast in",
       "titleSecond": "ihren Studios.",
       "lede": "Schon beim ersten Take dabei sein. Fragen stellen, bevor die Folge erscheint. Auf Aera teilen Kreative ihre Arbeit mit den Menschen, die sie möglich machen.",
-      "action": "Die Creator kennenlernen"
-    },
-    "forCreators": {
-      "title": "Was entsteht",
-      "titleSecond": "bei dir gerade?",
-      "lede": "Veröffentliche, was sonst auf deiner Festplatte bleibt. Eine unfertige Aufnahme, die erste Skizze oder das Gespräch nach der letzten Frage.",
-      "action": "Meine Seite gestalten",
-      "printFirst": "Ein Blatt.",
-      "printSecond": "Zwei Farben."
-    },
-    "ways": {
-      "title": "Sechs Wege,",
-      "titleSecond": "bezahlt zu werden.",
-      "lede": "Nicht jeder Fan will ein Abo. Auf Aera entscheidest du bei jedem Beitrag neu, was er kostet und wer ihn sieht.",
-      "list": [
-        {
-          "name": "Mitgliedschaft",
-          "eg": "ab CHF 3 im Monat",
-          "text": "Stufen mit eigenen Vorteilen, monatlich oder jährlich."
+      "action": "Die Creator kennenlernen",
+      "facts": {
+        "guest": {
+          "name": "Kaufen ohne Konto",
+          "text": "Für einen einzelnen Beitrag genügt deine E-Mail-Adresse."
         },
-        {
-          "name": "Einzelner Beitrag",
-          "eg": "einmal CHF 2",
-          "text": "Ein Beitrag, ein Preis. Fans schalten ihn ohne Abo frei."
+        "pay": {
+          "name": "Bezahlen, wie es dir passt",
+          "text": "Mit Karte, TWINT oder Lastschrift."
         },
-        {
-          "name": "Trinkgeld",
-          "eg": "frei wählbar",
-          "text": "Ein Dankeschön mit Nachricht, auch mitten im Stream."
-        },
-        {
-          "name": "Bezahlte Nachricht",
-          "eg": "CHF 5 pro Frage",
-          "text": "Fans schreiben dir direkt. Du antwortest innert deiner Frist."
-        },
-        {
-          "name": "Digitales Produkt",
-          "eg": "einmal CHF 12",
-          "text": "Samples, Presets, Vorlagen oder ein Druck als Datei."
-        },
-        {
-          "name": "Live mit Ticket",
-          "eg": "CHF 8 pro Abend",
-          "text": "Ein Konzert, eine Lesung oder eine Fragerunde."
+        "pause": {
+          "name": "Pausieren oder kündigen",
+          "text": "Jederzeit unter «Mitgliedschaften» in deinem Konto."
         }
-      ],
-      "note": "Die Preise sind Beispiele. Du legst sie selbst fest."
-    },
-    "club": {
-      "title": "Der erste Take",
-      "titleSecond": "gehört euch.",
-      "voteStart": "Probiere die Abstimmung auf diesem Gerät aus.",
-      "voted": "Deine Stimme für {choice} gilt für diese Sitzung."
-    },
-    "pass": {
-      "label": "Mitgliedschaft",
-      "title": "Ein Platz",
-      "titleSecond": "im Studio.",
-      "legend": "Mitgliedschaftsstufe auswählen",
-      "locked": "Mit dem Studio-Pass lesbar",
-      "open": "Beispielbeitrag öffnen",
-      "note": "Mitgliedschaftsvorschau, ohne Buchung",
-      "kicker": "{name}, {tier}"
+      }
     },
     "calc": {
       "title": "Was bei dir",
@@ -3443,6 +3429,50 @@
       "note": "Beispielrechnung vor Zahlungsgebühren und Steuern.",
       "source": "Gebühr von {name}: {rate}, Stand {date}.",
       "sourceLink": "Quelle"
+    },
+    "studio": {
+      "title": "Dein Studio",
+      "titleSecond": "rechnet offen ab.",
+      "lede": "Kein Guthaben, das irgendwo liegt, und keine Summe ohne Herkunft. Im Studio siehst du jede Zahlung einzeln.",
+      "rows": {
+        "income": {
+          "name": "Einnahmen",
+          "text": "Jede Zahlung mit Brutto, Zahlungsgebühr, Plattformgebühr und Netto."
+        },
+        "payout": {
+          "name": "Auszahlung",
+          "text": "Täglich, wöchentlich oder monatlich auf dein Konto."
+        },
+        "recovery": {
+          "name": "Zahlungsrettung",
+          "text": "Schlägt eine Abbuchung fehl, versuchen wir es erneut und bitten das Mitglied um eine neue Zahlungsart."
+        },
+        "inbox": {
+          "name": "Postfach",
+          "text": "Nachrichten und bezahlte Fragen an einem Ort, mit Frist."
+        },
+        "alerts": {
+          "name": "Stream-Alerts",
+          "text": "Neue Mitglieder, Käufe und Trinkgeld als Einblendung in OBS oder Streamlabs."
+        },
+        "export": {
+          "name": "Export",
+          "text": "Mitglieder und Zahlungen als CSV, deine Inhalte als Datei."
+        }
+      }
+    },
+    "start": {
+      "title": "Dein Studio steht",
+      "titleSecond": "in fünf Schritten.",
+      "steps": {
+        "name": "Wie deine Seite heisst und wo man sie findet.",
+        "types": "Musik, Kunst, Text, Stream oder etwas anderes.",
+        "areas": "Beiträge, Mitgliedschaft, Trinkgeld, Postfach, Shop.",
+        "look": "Profilbild, Titelbild und deine Farbe.",
+        "offer": "Eine erste Stufe oder ein Trinkgeld."
+      },
+      "action": "Studio eröffnen",
+      "note": "Deine Seite bleibt ein Entwurf, bis du sie veröffentlichst."
     },
     "profile": {
       "kicker": "{category}, {city}",
@@ -3476,12 +3506,6 @@
       "discover": "Entdecken",
       "watchlist": "Merkliste"
     },
-    "final": {
-      "before": "Womit fängst",
-      "you": "du",
-      "after": "an?",
-      "action": "Seite erstellen"
-    },
     "footer": {
       "creators": "Creator",
       "discover": "Entdecken",
@@ -3490,9 +3514,8 @@
       "draft": "Mein Entwurf",
       "about": "Über Aera",
       "community": "Community",
-      "examples": "Mit «Beispiel» markierte Profile sind erfunden. Sie zeigen, was auf Aera möglich ist."
-    },
-    "openHint": "Profil öffnen"
+      "examples": "Mit «Beispiel» markierte Profile sind erfunden. Sie zeigen, was auf Aera möglich ist. Ihre Bilder und Filme sind mit KI erzeugt."
+    }
   },
   "discover": {
     "title": "Creator entdecken",

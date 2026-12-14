@@ -14,9 +14,10 @@ import {
   type CalcRates,
 } from './calculator';
 import { useCountUp } from './motion';
-import { RevealTitle } from './Sections';
+import { Title } from './Sections';
 import { cx } from './Shell';
 import styles from './Home.module.css';
+import landing from './Landing.module.css';
 
 /** The named platform compared with, with its source (F-28); null for a plain rate. */
 export interface NamedComparison {
@@ -68,19 +69,13 @@ export function Calculator({ rates, named }: { rates: CalcRates; named: NamedCom
       : t('atNamed', { name: named.name, rate: otherRate });
 
   return (
-    <section id="preise" className={styles.calc} aria-labelledby="calc-title">
+    <section id="preise" className={cx(landing.sheet, styles.calc)} aria-labelledby="calc-title">
       <div className={cx(styles.wrap, styles.calcInner)}>
         <div>
-          <RevealTitle id="calc-title" first={t('title')} second={t('titleSecond')} />
-          <p className={styles.lede} data-reveal="soft" style={{ '--d': '160ms' } as CSSProperties}>
-            {t('lede', { rate: aeraRate })}
-          </p>
+          <Title id="calc-title" first={t('title')} second={t('titleSecond')} />
+          <p className={styles.lede}>{t('lede', { rate: aeraRate })}</p>
         </div>
-        <div
-          className={styles.calcPanel}
-          data-reveal="soft"
-          style={{ '--d': '100ms' } as CSSProperties}
-        >
+        <div className={styles.calcPanel}>
           <div className={styles.field}>
             <div className={styles.fieldHead}>
               <label htmlFor="calc-members">{t('members')}</label>

@@ -1,18 +1,11 @@
 'use client';
 
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type RefObject,
-} from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 /**
- * The movement of the start page, as the template's script has it: reveals
- * while scrolling, a number counting up, the reduced-motion and pointer
- * preferences. Every effect stands still for people who ask for less motion.
+ * The movement of the start page: the reduced-motion preference, a number
+ * counting up and a callback per scrolled frame. Every effect stands still
+ * for people who ask for less motion.
  */
 
 function mediaQuery(query: string) {
@@ -27,68 +20,21 @@ function mediaQuery(query: string) {
 }
 
 const reduce = mediaQuery('(prefers-reduced-motion: reduce)');
-const fine = mediaQuery('(hover: hover) and (pointer: fine)');
 
 /** The person asks for less motion; on the server, as if they did. */
 export function useReducedMotion(): boolean {
   return useSyncExternalStore(reduce.subscribe, reduce.snapshot, () => true);
 }
 
-/** A mouse or trackpad that hovers; false on the server and on touch screens. */
-export function useFinePointer(): boolean {
-  return useSyncExternalStore(fine.subscribe, fine.snapshot, () => false);
-}
+const never = () => () => {};
 
-/** useLayoutEffect in the browser, nothing on the server. */
-const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
-
-/**
- * Lets the elements with `data-reveal` inside the root appear once they
- * scroll into view: the root gets `motionClass`, each element `inClass`.
- * Without IntersectionObserver or with reduced motion everything simply shows.
- */
-export function useReveal(
-  root: RefObject<HTMLElement | null>,
-  motionClass: string,
-  inClass: string,
-): void {
-  const reduced = useReducedMotion();
-  useBrowserLayoutEffect(() => {
-    const element = root.current;
-    if (element === null || reduced || !('IntersectionObserver' in window)) return;
-    element.classList.add(motionClass);
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting) continue;
-          entry.target.classList.add(inClass);
-          observer.unobserve(entry.target);
-        }
-      },
-      { threshold: 0.18, rootMargin: '0px 0px -6% 0px' },
-    );
-    const watch = (target: Element) => {
-      if (!target.classList.contains(inClass)) observer.observe(target);
-    };
-    element.querySelectorAll('[data-reveal]').forEach(watch);
-    // Parts that appear later (a dialog's content does not reveal) are watched too.
-    const added = new MutationObserver((records) => {
-      for (const record of records) {
-        record.addedNodes.forEach((node) => {
-          if (!(node instanceof Element)) return;
-          if (node.matches('[data-reveal]')) watch(node);
-          node.querySelectorAll('[data-reveal]').forEach(watch);
-        });
-      }
-    });
-    added.observe(element, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-      added.disconnect();
-      element.classList.remove(motionClass);
-      element.querySelectorAll(`.${inClass}`).forEach((target) => target.classList.remove(inClass));
-    };
-  }, [root, motionClass, inClass, reduced]);
+/** False on the server and while the page hydrates, true from then on. */
+export function useHydrated(): boolean {
+  return useSyncExternalStore(
+    never,
+    () => true,
+    () => false,
+  );
 }
 
 const COUNT_MS = 280;
@@ -121,12 +67,18 @@ export function useCountUp(value: number): number {
   return shown;
 }
 
-/** Calls back once per frame while the page scrolls or resizes, and once at the start. */
-export function useScrollFrame(onFrame: () => void): void {
+/**
+ * Calls back once per frame while the page scrolls or resizes, once at the
+ * start, and again whenever `again` changes (e.g. the motion preference).
+ */
+export function useScrollFrame(onFrame: () => void, again?: unknown): void {
   const latest = useRef(onFrame);
   useEffect(() => {
     latest.current = onFrame;
   });
+  useEffect(() => {
+    latest.current();
+  }, [again]);
   useEffect(() => {
     let ticking = false;
     let frame = 0;
@@ -141,7 +93,6 @@ export function useScrollFrame(onFrame: () => void): void {
     };
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', schedule, { passive: true });
-    run();
     return () => {
       window.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);

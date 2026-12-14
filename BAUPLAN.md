@@ -30,6 +30,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | erledigt; Kurzlinks und UTM blockiert (F-48) |
 | 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | erledigt; Spalten Name und Herkunft der Mitglieder blockiert (F-46, F-48) |
 | 13 | Startseite und Entdeckungs-Feed | – | erledigt; Favicon offen (F-68), Vergleich mit Patreon wartet auf Quelle und Datum (F-28) |
+| 13a | Neue Startseite als Scroll-Seite (Auftrag vom 14.12.2026, F-83) | – | gebaut; Nutzungsrechte an den KI-Bildern, KI-Hinweis und Abnahme offen (F-83) |
 | 14 | Admin und Moderation | **13** | erledigt; Meldegründe, Erklärung, Widerspruch und Rückmeldung offen (F-49), automatische Upload-Prüfung blockiert (F-20) |
 | 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | erledigt (Löschung mit Auszahlungskonto wartet auf F-54) |
 | 16 | Video mit adaptivem Streaming | – | blockiert (F-22) |
@@ -562,6 +563,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Die Abstimmung im Hörclub gilt nur für die Sitzung. Der Prototyp hat dafür schon den Text «… gilt für diese Sitzung».
     - Der Rechner vergleicht wie die Vorlage mit «10 % Plattformgebühr». Patreon mit Quelle und Datum erscheint, sobald beides eingetragen ist: Die Seite von Patreon war aus der Bauumgebung nicht erreichbar, also ist die Zahl nicht geprüft.
 - **Stand:** fertig am 12.12.2026, Bericht `docs/berichte/13-entdecken.md`.
+  - Seit 14.12.2026 ist die Startseite selbst neu (Abschnitt 13a). Feed, Gebührenrechner, Profil-Dialog und Merkliste aus diesem Abschnitt bleiben.
   - Startseite, `/entdecken`, Studio «Entdecken» und Konto «Persönliche Empfehlung» sind gebaut, alle Tests oben sind gelaufen. Browser-Tests `entdecken.spec.ts`: 8 von 8 bestanden.
   - Lighthouse (Handy): Barrierefreiheit und SEO 100, Best Practices 96 (kein Favicon, F-68). LCP der Startseite 2,8 bis 3,0 s, wegen der Eintritts-Animation der Vorlage und der spät geladenen Schriften. Das Ziel von 2,5 s gilt für die Creator-Seite und wird mit der Qualität am Ende von Stufe 1 gemessen.
   - Offen: F-68, Quelle und Datum für Patreon (F-28), «Live mit Ticket» auf der Startseite (Bericht, «Was offen bleibt»). Seiten im Auslaufen bleiben mit Abschnitt 20a aus dem Feed.
@@ -571,6 +573,31 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Entdeckungs-Feed (F-29):** Reihenfolge ohne Einwilligung, Signale der Empfehlung, Sichtung, Creator unter 18, Kategorien, Merkliste ohne Konto und die Seite «Entdecken» sind offen. Ohne Reihenfolge und ohne die Regel für Creator unter 18 lässt sich kein Feed zeigen.
   - Ohne diese Teile blieben Kopfleiste, Laufband, «Sechs Wege», Schluss und Fusszeile, also eine Seite ohne Überschrift. Gebaut wird der Abschnitt deshalb, sobald F-01 und F-29 beantwortet sind. Die Sperren aus Abschnitt 14 nutzt der Feed dann gleich mit.
   - Unter `/` gab es bis dahin keine Seite.
+
+### 13a. Neue Startseite als Scroll-Seite (F-83)
+- **Ziel:** Eine neue Startseite `/`: eine moderne Scroll-Seite, angelehnt an die Seite von Patreon, aber keine Kopie, mit dem Logo von Aera.
+- **Entscheid (Alexander, 14.12.2026, im Chat; festgehalten in F-83):**
+  - Die Startseite folgt nicht mehr der Vorlage «Aera Startseite». Aufbau und Inhalt hat Alexander Claude überlassen.
+  - Bilder und Filme kommen über den Higgsfield-Konnektor mit Nano Banana 3 und Happy Wan; die Credits sind freigegeben.
+- **Von Claude festgelegt (in F-83 zur Bestätigung):**
+  - Die Seite zeigt nur, was es in Stufe 1 gibt: fünf Wege statt sechs, keine Kurse, kein eigenes Live. Keine erfundenen Zahlen und keine Stimmen.
+  - Die vier Beispielprofile aus F-01 bleiben und tragen «Beispiel». Ihre Bilder und Filme sind mit KI erzeugt; im Fuss steht das.
+  - Hero-Film, Laufband, Porträtband, Hörclub, Mitgliedschafts-Pass und Schlussabschnitt der Vorlage entfallen. Feed, Gebührenrechner, Kopfleiste, Menü, Profil-Dialog, Merkliste und Fuss bleiben.
+- **Umfang:**
+  - Hero: die vier Balken der Wortmarke als Fenster, die sich beim Scrollen zur Filmwand öffnen; jeder Balken öffnet sein Beispielprofil.
+  - Leitsatz, der sich beim Scrollen einfärbt.
+  - «Fünf Wege, bezahlt zu werden» als Kartenstapel.
+  - «Zeig, dass es mehr gibt»: ein Beispielbeitrag, von dem das Milchglas gewischt wird.
+  - Abschnitt für Fans, Feed, Gebührenrechner, «Dein Studio rechnet offen ab», die fünf Schritte des Onboardings, Fuss mit grosser Wortmarke.
+  - Ohne Skript, mit reduzierter Bewegung und auf niedrigen Bildschirmen ist jede Szene ein gewöhnliches Layout. Filme lassen sich anhalten und laden mit reduzierter Bewegung oder Datensparmodus nicht.
+  - Texte in de-CH und en.
+- **Tests:** Rechnung der Scroll-Szenen (Unit); Browser-Tests bei 1440 und 390 px für Inhalt, Beispielprofil mit Fokus, Filmwand, Milchglas, Filme anhalten, reduzierte Bewegung und Englisch; axe in jedem Zustand; Fotos; Lighthouse auf dem Handy-Profil.
+- **Hängt ab von:** 13; F-01, F-28, F-29.
+- **Stand:** gebaut am 14.12.2026, Bericht `docs/berichte/13a-startseite.md`.
+  - Lokal: Unit-Tests 410 von 410, Browser-Tests `startseite.spec.ts` 12 von 12, `entdecken.spec.ts` 8 von 8, `abnahme/barrierefreiheit.spec.ts` 16 von 16 (Chromium). Die übrigen Browser-Tests sowie Firefox und WebKit laufen nur in der CI.
+  - Lighthouse (Handy): Barrierefreiheit und SEO 100, Best Practices 96 (F-68). LCP mit echter Drosselung 1,7 s, gerechnet 3,6 bis 4,2 s (alte Seite: 3,0 s und 2,8 bis 3,0 s).
+  - Credits bei Higgsfield: 59.
+  - Offen: F-83 (Nutzungsrechte an den KI-Bildern und -Filmen vor dem Livegang, KI-Hinweis, Abnahme der Startseite), der gerechnete LCP.
 
 ### 14. Admin und Moderation
 - **Ziel:** Meldungen bearbeiten, sperren und alles nachvollziehbar protokollieren.

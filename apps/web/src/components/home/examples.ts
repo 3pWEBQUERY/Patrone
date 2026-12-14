@@ -2,87 +2,112 @@ import type { Locale } from '@aera/i18n';
 
 /**
  * The example profiles of the start page (F-01): editorial content kept in
- * this one file, not in the database. They are made up, the photos and the
- * sound are licensed to the platform, and the page marks every place they
- * appear as «Beispiel» until real creators stand there with their consent.
- * Real creators appear only in the discovery feed.
+ * this one file, not in the database. The people, their work and their prices
+ * are made up, and the page marks every place they appear as «Beispiel» until
+ * real creators stand there with their consent. Their pictures and short
+ * films are generated (F-83) and lie under /beispiele. Real creators appear
+ * only in the discovery feed.
  */
 
 export type ExampleId = 'mira' | 'yuna' | 'kobalt' | 'zimmer';
+
+/** A short silent loop with the still it starts and ends on. */
+export interface ExampleFilm {
+  readonly poster: string;
+  readonly video: string;
+  /** The same loop for narrow screens. */
+  readonly videoSmall: string;
+  /** Which part of the picture a narrow window shows. */
+  readonly position: string;
+}
 
 export interface ExampleProfile {
   readonly id: ExampleId;
   readonly name: string;
   readonly category: string;
   readonly city: string;
-  /** The square or landscape photo under /beispiele. */
+  /** The landscape photo (4:3) the profile opens with. */
   readonly photo: string;
   readonly alt: string;
-  readonly summary: string;
+  readonly film: ExampleFilm;
   readonly intro: string;
   readonly post: string;
   readonly excerpt: string;
   readonly member: string;
 }
 
-export interface ExampleStory {
+export type WayId = 'membership' | 'post' | 'tip' | 'message' | 'product';
+
+export const WAY_IDS: readonly WayId[] = ['membership', 'post', 'tip', 'message', 'product'];
+
+/** What one way of being paid could look like on an example profile. */
+export interface ExampleWay {
   readonly profile: ExampleId;
-  /** The three lines of the heading: the last one in serif italic. */
-  readonly lines: readonly [string, string, string];
-  readonly description: string;
-  /** The film's picture; the profile's photo unless the story has its own. */
-  readonly frame: { readonly src: string; readonly alt: string; readonly position: string };
+  readonly image: string;
+  readonly alt: string;
+  /** The offer and its price, e.g. «Studio-Pass, CHF 6 im Monat». */
+  readonly offer: string;
 }
 
 export interface ExampleContent {
   readonly profiles: Readonly<Record<ExampleId, ExampleProfile>>;
-  readonly stories: readonly ExampleStory[];
-  /** The order of the portraits in the community strip. */
-  readonly portraits: readonly ExampleId[];
-  readonly club: {
+  /** The four films of the hero, in the order of the wordmark's bars. */
+  readonly bars: readonly ExampleId[];
+  readonly ways: Readonly<Record<WayId, ExampleWay>>;
+  /** The locked post of the frosted-glass scene. */
+  readonly locked: {
     readonly profile: ExampleId;
-    readonly studio: string;
-    readonly track: string;
-    readonly trackNote: string;
-    readonly audioLabel: string;
-    readonly memberAudioLabel: string;
-    readonly lede: string;
-    readonly label: string;
-    readonly vote: { readonly question: string; readonly choices: readonly [string, string] };
+    readonly title: string;
+    readonly excerpt: string;
+    readonly price: string;
+    readonly image: string;
+    /** Its own small, blurred file: what a fan without access is sent. */
+    readonly frosted: string;
+    readonly film: Pick<ExampleFilm, 'video' | 'videoSmall'>;
   };
-  readonly pass: {
-    readonly lede: string;
-    readonly club: string;
-    readonly peekTitle: string;
-    readonly peekText: string;
-    readonly tiers: readonly [ExamplePassTier, ExamplePassTier];
-  };
+  readonly fan: { readonly image: string; readonly alt: string };
 }
 
-export interface ExamplePassTier {
-  readonly name: string;
-  readonly price: string;
-  readonly benefit: string;
-  readonly title: string;
-  readonly body: string;
+const FILES = '/beispiele';
+
+function film(name: string, position: string): ExampleFilm {
+  return {
+    poster: `${FILES}/${name}-hoch.jpg`,
+    video: `${FILES}/${name}.mp4`,
+    videoSmall: `${FILES}/${name}-klein.mp4`,
+    position,
+  };
 }
 
 const PHOTOS: Readonly<Record<ExampleId, string>> = {
-  mira: '/beispiele/mira-vale.jpg',
-  yuna: '/beispiele/yuna-park.jpg',
-  kobalt: '/beispiele/atelier-kobalt.jpg',
-  zimmer: '/beispiele/zimmerlautstaerke.jpg',
+  mira: `${FILES}/mira-vale.jpg`,
+  yuna: `${FILES}/yuna-park.jpg`,
+  kobalt: `${FILES}/atelier-kobalt.jpg`,
+  zimmer: `${FILES}/zimmerlautstaerke.jpg`,
 };
-export const FILM_PHOTO = '/beispiele/zimmerlautstaerke-studio.jpg';
 
-/** Where each story's picture comes from and which part of it the film shows. */
-const FRAMES = {
-  zimmer: { src: FILM_PHOTO, position: 'center 51%' },
-  mira: { src: PHOTOS.mira, position: 'center 35%' },
-  yuna: { src: PHOTOS.yuna, position: 'center 51%' },
-  kobalt: { src: PHOTOS.kobalt, position: 'center 51%' },
+const FILMS: Readonly<Record<ExampleId, ExampleFilm>> = {
+  mira: film('mira-vale', '42% 50%'),
+  yuna: film('yuna-park', '50% 50%'),
+  kobalt: film('atelier-kobalt', '58% 62%'),
+  zimmer: film('zimmerlautstaerke', '62% 42%'),
+};
+
+const WAY_IMAGES: Readonly<Record<WayId, string>> = {
+  membership: `${FILES}/weg-mitgliedschaft.jpg`,
+  post: `${FILES}/weg-beitrag.jpg`,
+  tip: `${FILES}/weg-trinkgeld.jpg`,
+  message: `${FILES}/weg-nachricht.jpg`,
+  product: `${FILES}/weg-produkt.jpg`,
+};
+
+const LOCKED_FILES = {
+  image: `${FILES}/kontaktbogen.jpg`,
+  frosted: `${FILES}/kontaktbogen-milchglas.jpg`,
+  film: { video: `${FILES}/kontaktbogen.mp4`, videoSmall: `${FILES}/kontaktbogen-klein.mp4` },
 } as const;
-export const CLUB_AUDIO = '/beispiele/nachtschicht.m4a';
+
+const FAN_IMAGE = `${FILES}/fan-tram.jpg`;
 
 const deCH: ExampleContent = {
   profiles: {
@@ -92,8 +117,8 @@ const deCH: ExampleContent = {
       category: 'Musik',
       city: 'Zürich',
       photo: PHOTOS.mira,
-      alt: 'Mira mit geschlossenen Augen und Kopfhörern vor einer orangefarbenen Studiowand.',
-      summary: 'Elektronische Musik zwischen Nachtbus und Tonstudio.',
+      alt: 'Mira sitzt mit Kopfhörern und geschlossenen Augen am Synthesizer, über ihr leuchtet eine Wandlampe.',
+      film: FILMS.mira,
       intro:
         'Ich sammle Geräusche auf dem Heimweg und baue daraus Tracks. Hier kannst du hören, woher eine Idee kommt, bevor sie auf einer Platte landet.',
       post: 'Wie ein Tram zum Bass wurde',
@@ -107,8 +132,8 @@ const deCH: ExampleContent = {
       category: 'Fotografie',
       city: 'Basel',
       photo: PHOTOS.yuna,
-      alt: 'Eine Fotografin mit analoger Kamera zwischen Betonfassaden.',
-      summary: 'Stadtgeschichten auf 35-mm-Film.',
+      alt: 'Yuna hält eine analoge Kamera vors Auge, hinter ihr ein Hof zwischen Betonfassaden.',
+      film: FILMS.yuna,
       intro:
         'Mich interessieren die Minuten, in denen eine Stadt kurz innehält. Ich fotografiere auf Film und zeige hier auch die Bilder, die es nie in eine Serie schaffen.',
       post: 'Drei Minuten an der Ecke',
@@ -122,8 +147,8 @@ const deCH: ExampleContent = {
       category: 'Kunst',
       city: 'Bern',
       photo: PHOTOS.kobalt,
-      alt: 'Eine Hand zieht kobaltblaue Farbe mit einer Rakel über ein Siebdruckmotiv.',
-      summary: 'Siebdruck, Farbversuche und schmutzige Hände.',
+      alt: 'Zwei Hände ziehen kobaltblaue Farbe mit einer Rakel über ein Sieb.',
+      film: FILMS.kobalt,
       intro:
         'In unserer Berner Werkstatt drucken wir kleine Editionen von Hand. Hier zeigen wir, was zwischen dem ersten Farbmuster und dem fertigen Blatt passiert.',
       post: 'Warum wir den Fehldruck behalten',
@@ -137,8 +162,8 @@ const deCH: ExampleContent = {
       category: 'Podcasts',
       city: 'Hamburg',
       photo: PHOTOS.zimmer,
-      alt: 'Zwei Podcaster im Gespräch vor einem Studiomikrofon.',
-      summary: 'Lange Gespräche über Musik und das Leben danach.',
+      alt: 'Zwei Podcaster lachen an einem Holztisch vor ihren Mikrofonen.',
+      film: FILMS.zimmer,
       intro:
         'Wir sind Joris und Finn. Nach der letzten Frage läuft unser Mikrofon oft noch weiter. Hier landen die Nachgespräche und die Notizen zu unseren Folgen.',
       post: 'Die Frage nach dem letzten Song',
@@ -147,78 +172,49 @@ const deCH: ExampleContent = {
       member: 'Nachgespräche, Hörerfragen und die Musikauswahl zu jeder Folge.',
     },
   },
-  stories: [
-    {
-      profile: 'zimmer',
-      lines: ['Wo', 'Gespräche', 'weitergehen.'],
-      description: 'spricht über das, was nach der letzten Frage kommt.',
-      frame: {
-        ...FRAMES.zimmer,
-        alt: 'Zwei Podcast-Hosts im Gespräch in einem holzgetäfelten Studio.',
-      },
-    },
-    {
+  bars: ['kobalt', 'mira', 'yuna', 'zimmer'],
+  ways: {
+    membership: {
       profile: 'mira',
-      lines: ['Wie', 'die Stadt', 'klingt.'],
-      description: 'macht aus dem Rauschen der Stadt elektronische Musik.',
-      frame: {
-        ...FRAMES.mira,
-        alt: 'Mira mit geschlossenen Augen und Kopfhörern vor einer orangefarbenen Studiowand.',
-      },
+      image: WAY_IMAGES.membership,
+      alt: 'Mira lächelt in ihrem Studio, die Kopfhörer um den Hals, eine Hand auf dem Keyboard.',
+      offer: 'Studio-Pass, CHF 6 im Monat',
     },
-    {
+    post: {
       profile: 'yuna',
-      lines: ['Ein', 'anderer', 'Blick.'],
-      description: 'sucht auf Basels Strassen nach dem richtigen Augenblick.',
-      frame: {
-        ...FRAMES.yuna,
-        alt: 'Eine Fotografin mit analoger Kamera zwischen Betonfassaden.',
-      },
+      image: WAY_IMAGES.post,
+      alt: 'Der Schatten eines Fahrrads fällt auf eine Betonwand, genau auf die Fuge.',
+      offer: '«Drei Minuten an der Ecke», CHF 2',
     },
-    {
+    tip: {
+      profile: 'zimmer',
+      image: WAY_IMAGES.tip,
+      alt: 'Zwei Mikrofone, Kaffeetassen und Kopfhörer auf einem Holztisch.',
+      offer: 'CHF 5 und ein Danke nach der Folge',
+    },
+    message: {
       profile: 'kobalt',
-      lines: ['Wenn', 'Farbe Form', 'annimmt.'],
-      description: 'zieht jede neue Edition von Hand.',
-      frame: {
-        ...FRAMES.kobalt,
-        alt: 'Eine Hand zieht kobaltblaue Farbe mit einer Rakel über ein Siebdruckmotiv.',
-      },
+      image: WAY_IMAGES.message,
+      alt: 'Farbgläser in Blau, Lachs und Grün neben frisch bedruckten Blättern auf dem Werkstatttisch.',
+      offer: 'Eine Frage zum Farbrezept, CHF 5',
     },
-  ],
-  portraits: ['yuna', 'mira', 'zimmer', 'kobalt'],
-  club: {
-    profile: 'mira',
-    label: 'Mira Vales Hörclub',
-    studio: 'Aus dem Studio in Zürich',
-    track: 'Nachtschicht',
-    trackNote: 'Rohfassung, 10 Sekunden',
-    audioLabel: 'Nachtschicht – zehnsekündige Hörprobe',
-    memberAudioLabel: 'Nachtschicht abspielen',
-    lede: 'Bevor Mira einen Track fertig mischt, spielt sie ihn ihrem Hörclub vor. Hör in den Loop und entscheide, welche Spur beim nächsten Mix mehr Raum bekommt.',
-    vote: { question: 'Welche Spur soll nach vorne?', choices: ['Bass', 'Synthesizer'] },
+    product: {
+      profile: 'mira',
+      image: WAY_IMAGES.product,
+      alt: 'Ein Aufnahmegerät mit Kopfhörern liegt nachts auf einem Tramsitz.',
+      offer: 'Sample-Paket «Nachtbus», CHF 12',
+    },
   },
-  pass: {
-    lede: 'So könnte Miras Mitgliedschaft aussehen. Wechsle die Stufe und sieh, was sich hinter dem Milchglas öffnet.',
-    club: 'Hörclub',
-    peekTitle: 'Mix-Notiz zu «Nachtschicht»',
-    peekText:
-      'Der Bass spielt dieselbe Figur zweimal. Beim ersten Durchgang liegt der Synthesizer eine Oktave darüber.',
-    tiers: [
-      {
-        name: 'Freier Zugang',
-        price: 'Kostenlos',
-        benefit: 'Öffentliche Studio-Notizen und kurze Hörproben.',
-        title: 'Die erste Nacht im neuen Studio',
-        body: 'Das Fenster geht zum Gleis raus. Auf der ersten Aufnahme hört man noch die letzte S-Bahn. Ich lasse sie drin. Unter «Nachtschicht» findest du zehn Sekunden aus der ersten Session.',
-      },
-      {
-        name: 'Studio-Pass',
-        price: 'CHF 6 / Monat',
-        benefit: 'Hörproben, Mix-Notizen und Abstimmungen zur nächsten Version.',
-        title: 'Nachtschicht · Mix-Notiz',
-        body: 'Der Bass spielt dieselbe Figur zweimal. Beim ersten Durchgang liegt der Synthesizer eine Oktave darüber. Erst beim zweiten darf er in die tiefen Töne rutschen. Hör darauf, wie sich das Gewicht der Figur verschiebt.',
-      },
-    ],
+  locked: {
+    profile: 'yuna',
+    title: 'Kontaktbogen: Drei Minuten an der Ecke',
+    excerpt: 'Alle Bilder der Rolle, mit meinen Markierungen und den zwei, die ich verworfen habe.',
+    price: 'CHF 2',
+    ...LOCKED_FILES,
+  },
+  fan: {
+    image: FAN_IMAGE,
+    alt: 'Eine Frau sitzt abends im Tram, hört über Kopfhörer zu und lächelt auf ihr Handy.',
   },
 };
 
@@ -228,8 +224,7 @@ const en: ExampleContent = {
       ...deCH.profiles.mira,
       category: 'Music',
       city: 'Zurich',
-      alt: 'Mira with closed eyes and headphones in front of an orange studio wall.',
-      summary: 'Electronic music between the night bus and the studio.',
+      alt: 'Mira sits at her synthesizer with headphones on and her eyes closed, a wall lamp glowing above her.',
       intro:
         'I collect sounds on my way home and build tracks from them. Here you can hear where an idea comes from before it ends up on a record.',
       post: 'How a tram became a bass line',
@@ -240,8 +235,7 @@ const en: ExampleContent = {
     yuna: {
       ...deCH.profiles.yuna,
       category: 'Photography',
-      alt: 'A photographer with an analogue camera between concrete facades.',
-      summary: 'City stories on 35 mm film.',
+      alt: 'Yuna raises an analogue camera to her eye, a courtyard between concrete facades behind her.',
       intro:
         'I am interested in the minutes when a city pauses for a moment. I shoot on film and also show the pictures here that never make it into a series.',
       post: 'Three minutes on the corner',
@@ -252,8 +246,7 @@ const en: ExampleContent = {
     kobalt: {
       ...deCH.profiles.kobalt,
       category: 'Art',
-      alt: 'A hand pulls cobalt blue ink across a screen print with a squeegee.',
-      summary: 'Screen printing, colour trials and dirty hands.',
+      alt: 'Two hands pull cobalt blue ink across a screen with a squeegee.',
       intro:
         'In our Bern workshop we print small editions by hand. Here we show what happens between the first colour sample and the finished sheet.',
       post: 'Why we keep the misprint',
@@ -264,8 +257,7 @@ const en: ExampleContent = {
     zimmer: {
       ...deCH.profiles.zimmer,
       category: 'Podcasts',
-      alt: 'Two podcasters in conversation in front of a studio microphone.',
-      summary: 'Long conversations about music and the life after.',
+      alt: 'Two podcasters laugh at a wooden table in front of their microphones.',
       intro:
         'We are Joris and Finn. After the last question our microphone often keeps running. This is where the after-talks and the notes on our episodes end up.',
       post: 'The question about the last song',
@@ -274,78 +266,42 @@ const en: ExampleContent = {
       member: 'After-talks, listener questions and the music for every episode.',
     },
   },
-  stories: [
-    {
-      profile: 'zimmer',
-      lines: ['Where', 'conversations', 'go on.'],
-      description: 'talks about what comes after the last question.',
-      frame: {
-        ...FRAMES.zimmer,
-        alt: 'Two podcast hosts talking in a wood-panelled studio.',
-      },
+  bars: deCH.bars,
+  ways: {
+    membership: {
+      ...deCH.ways.membership,
+      alt: 'Mira smiles in her studio, headphones around her neck, one hand on the keyboard.',
+      offer: 'Studio pass, CHF 6 a month',
     },
-    {
-      profile: 'mira',
-      lines: ['How', 'the city', 'sounds.'],
-      description: 'turns the noise of the city into electronic music.',
-      frame: {
-        ...FRAMES.mira,
-        alt: 'Mira with closed eyes and headphones in front of an orange studio wall.',
-      },
+    post: {
+      ...deCH.ways.post,
+      alt: 'The shadow of a bicycle falls on a concrete wall, right on the joint.',
+      offer: '“Three minutes on the corner”, CHF 2',
     },
-    {
-      profile: 'yuna',
-      lines: ['A', 'different', 'view.'],
-      description: 'looks for the right moment on the streets of Basel.',
-      frame: {
-        ...FRAMES.yuna,
-        alt: 'A photographer with an analogue camera between concrete facades.',
-      },
+    tip: {
+      ...deCH.ways.tip,
+      alt: 'Two microphones, coffee mugs and headphones on a wooden table.',
+      offer: 'CHF 5 and a thank-you after the episode',
     },
-    {
-      profile: 'kobalt',
-      lines: ['When', 'colour', 'takes shape.'],
-      description: 'pulls every new edition by hand.',
-      frame: {
-        ...FRAMES.kobalt,
-        alt: 'A hand pulls cobalt blue ink across a screen print with a squeegee.',
-      },
+    message: {
+      ...deCH.ways.message,
+      alt: 'Jars of blue, salmon and green ink next to freshly printed sheets on the workshop table.',
+      offer: 'A question about the ink recipe, CHF 5',
     },
-  ],
-  portraits: deCH.portraits,
-  club: {
-    ...deCH.club,
-    label: 'Mira Vale’s listening club',
-    studio: 'From the studio in Zurich',
-    track: 'Night Shift',
-    trackNote: 'Rough mix, 10 seconds',
-    audioLabel: 'Night Shift – ten-second preview',
-    memberAudioLabel: 'Play Night Shift',
-    lede: 'Before Mira finishes a mix, she plays it to her listening club. Listen to the loop and decide which track gets more room in the next mix.',
-    vote: { question: 'Which track should come forward?', choices: ['Bass', 'Synthesizer'] },
+    product: {
+      ...deCH.ways.product,
+      alt: 'A field recorder with headphones lies on a tram seat at night.',
+      offer: 'Sample pack “Night Bus”, CHF 12',
+    },
   },
-  pass: {
-    lede: 'This is what Mira’s membership could look like. Switch the tier and see what opens up behind the frosted glass.',
-    club: 'Listening club',
-    peekTitle: 'Mix note on “Night Shift”',
-    peekText:
-      'The bass plays the same figure twice. On the first pass the synthesizer sits an octave above it.',
-    tiers: [
-      {
-        name: 'Free access',
-        price: 'Free',
-        benefit: 'Public studio notes and short previews.',
-        title: 'The first night in the new studio',
-        body: 'The window faces the tracks. On the first recording you can still hear the last train. I am leaving it in. Under “Night Shift” you will find ten seconds from the first session.',
-      },
-      {
-        name: 'Studio pass',
-        price: 'CHF 6 / month',
-        benefit: 'Previews, mix notes and votes on the next version.',
-        title: 'Night Shift · mix note',
-        body: 'The bass plays the same figure twice. On the first pass the synthesizer sits an octave above it. Only on the second may it slide into the low notes. Listen to how the weight of the figure shifts.',
-      },
-    ],
+  locked: {
+    ...deCH.locked,
+    title: 'Contact sheet: Three minutes on the corner',
+    excerpt: 'Every frame of the roll, with my marks and the two I threw out.',
+  },
+  fan: {
+    ...deCH.fan,
+    alt: 'A woman sits on a tram in the evening, listening on earphones and smiling at her phone.',
   },
 };
 

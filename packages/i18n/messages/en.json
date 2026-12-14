@@ -3314,11 +3314,10 @@
     }
   },
   "home": {
-    "metaTitle": "Aera — Discover independent creators",
-    "metaDescription": "Discover independent music, photography, art and podcasts. On Aera you get closer to the people behind the work.",
+    "metaTitle": "Aera – Earn from your work, under your own name",
+    "metaDescription": "Memberships, single posts, tips, paid messages and digital products on a page of your own. For fans: discover and support independent creators.",
     "example": "Example",
     "close": "Close",
-    "openHint": "Open profile",
     "nav": {
       "label": "Main navigation",
       "creators": "Creators",
@@ -3332,99 +3331,85 @@
       "studio": "My studio",
       "create": "Open a studio"
     },
-    "film": {
-      "label": "Creator stories",
-      "choose": "Choose a story",
-      "story": "Story {n} of {total}: {name}",
-      "prev": "Previous story",
-      "next": "Next story",
-      "pause": "Pause the automatic change",
-      "play": "Start the automatic change",
-      "down": "Scroll on to the community",
-      "spotlight": "In the spotlight: {name}",
-      "counter": "{n} / {total}"
+    "hero": {
+      "title1": "Earn from",
+      "title2": "your work.",
+      "title3": "Under your own name.",
+      "lede": "Memberships, single posts, tips, paid messages and digital products: all on your page, with one checkout.",
+      "start": "Open a studio",
+      "discover": "Discover creators",
+      "films": "Four example profiles",
+      "filmsHint": "Four made-up profiles. Open one.",
+      "open": "{name}, {place}, {example}. Open profile"
     },
-    "ticker": {
-      "label": "What there is on Aera",
-      "words": [
-        "Music",
-        "Photography",
-        "Art",
-        "Podcasts",
-        "Livestreams",
-        "Courses",
-        "Forums",
-        "Workshop letters",
-        "Previews"
-      ]
+    "films": {
+      "pause": "Pause films",
+      "play": "Play films"
     },
-    "community": {
-      "title": "Guests in",
-      "titleSecond": "their studios.",
-      "lede": "Be there from the first take. Ask questions before the episode comes out. On Aera, creative people share their work with the people who make it possible.",
-      "action": "Meet the creators"
-    },
-    "forCreators": {
-      "title": "What are you",
-      "titleSecond": "working on?",
-      "lede": "Publish what would otherwise stay on your hard drive. An unfinished recording, the first sketch or the conversation after the last question.",
-      "action": "Design my page",
-      "printFirst": "One sheet.",
-      "printSecond": "Two colours."
+    "manifest": {
+      "title": "What Aera is",
+      "text": "Aera does not stand between you and your audience. Your page carries your name, your colour and your prices. For every payment you see what arrives, what is a fee and when it is paid out."
     },
     "ways": {
-      "title": "Six ways",
+      "title": "Five ways",
       "titleSecond": "to get paid.",
       "lede": "Not every fan wants a subscription. On Aera you decide for every post what it costs and who sees it.",
-      "list": [
-        {
+      "items": {
+        "membership": {
           "name": "Membership",
-          "eg": "from CHF 3 a month",
-          "text": "Tiers with their own benefits, monthly or yearly."
+          "text": "Tiers with their own benefits, monthly or yearly. Members can pause, switch or cancel."
         },
-        {
+        "post": {
           "name": "Single post",
-          "eg": "once CHF 2",
-          "text": "One post, one price. Fans unlock it without a subscription."
+          "text": "One post, one price. Fans unlock it without a subscription, an email address is enough."
         },
-        {
+        "tip": {
           "name": "Tip",
-          "eg": "any amount",
-          "text": "A thank-you with a message, even in the middle of a stream."
+          "text": "A thank-you with a message. When you stream, it shows up as an alert on screen."
         },
-        {
+        "message": {
           "name": "Paid message",
-          "eg": "CHF 5 per question",
-          "text": "Fans write to you directly. You answer within your deadline."
+          "text": "Fans write to you directly. If you do not answer within your deadline, the money goes back."
         },
-        {
+        "product": {
           "name": "Digital product",
-          "eg": "once CHF 12",
-          "text": "Samples, presets, templates or a print as a file."
-        },
-        {
-          "name": "Live with a ticket",
-          "eg": "CHF 8 per evening",
-          "text": "A concert, a reading or a Q&A."
+          "text": "Samples, presets, templates or a print as a file. Paid once, then ready to download."
         }
-      ],
-      "note": "The prices are examples. You set them yourself."
+      },
+      "note": "The prices are examples. You set them yourself. Courses and your own live streams follow later."
     },
-    "club": {
-      "title": "The first take",
-      "titleSecond": "is yours.",
-      "voteStart": "Try the vote on this device.",
-      "voted": "Your vote for {choice} counts for this session."
+    "glass": {
+      "title": "Show that there",
+      "titleSecond": "is more.",
+      "lede": "Locked posts lie behind frosted glass. Fans see that something is waiting there. The original stays on the server until someone has access.",
+      "before": "Without access",
+      "beforeText": "Title, preview and price are visible. The content itself is not.",
+      "after": "With access",
+      "afterText": "After the purchase, or with the right membership, the frosted glass dissolves without the page reloading.",
+      "figure": "Example post by {name}: behind frosted glass without access, visible with access.",
+      "locked": "For members, {price} on its own",
+      "unlock": "Unlock",
+      "open": "Unlocked"
     },
-    "pass": {
-      "label": "Membership",
-      "title": "A place",
-      "titleSecond": "in the studio.",
-      "legend": "Choose a membership tier",
-      "locked": "Readable with the studio pass",
-      "open": "Open the example post",
-      "note": "Membership preview, nothing is booked",
-      "kicker": "{name}, {tier}"
+    "fans": {
+      "title": "A guest in",
+      "titleSecond": "their studios.",
+      "lede": "Be there for the very first take. Ask questions before the episode comes out. On Aera, creative people share their work with the people who make it possible.",
+      "action": "Meet the creators",
+      "facts": {
+        "guest": {
+          "name": "Buy without an account",
+          "text": "For a single post your email address is enough."
+        },
+        "pay": {
+          "name": "Pay the way that suits you",
+          "text": "By card, TWINT or direct debit."
+        },
+        "pause": {
+          "name": "Pause or cancel",
+          "text": "At any time under “Memberships” in your account."
+        }
+      }
     },
     "calc": {
       "title": "What reaches",
@@ -3444,6 +3429,50 @@
       "note": "Example before payment fees and taxes.",
       "source": "Fee of {name}: {rate}, as of {date}.",
       "sourceLink": "Source"
+    },
+    "studio": {
+      "title": "Your studio",
+      "titleSecond": "keeps open books.",
+      "lede": "No balance that sits somewhere, and no sum without an origin. In the studio you see every single payment.",
+      "rows": {
+        "income": {
+          "name": "Income",
+          "text": "Every payment with gross, payment fee, platform fee and net."
+        },
+        "payout": {
+          "name": "Payout",
+          "text": "Daily, weekly or monthly to your account."
+        },
+        "recovery": {
+          "name": "Payment recovery",
+          "text": "If a charge fails, we try again and ask the member for a new payment method."
+        },
+        "inbox": {
+          "name": "Inbox",
+          "text": "Messages and paid questions in one place, with a deadline."
+        },
+        "alerts": {
+          "name": "Stream alerts",
+          "text": "New members, purchases and tips as an overlay in OBS or Streamlabs."
+        },
+        "export": {
+          "name": "Export",
+          "text": "Members and payments as CSV, your content as a file."
+        }
+      }
+    },
+    "start": {
+      "title": "Your studio is set up",
+      "titleSecond": "in five steps.",
+      "steps": {
+        "name": "What your page is called and where to find it.",
+        "types": "Music, art, text, stream or something else.",
+        "areas": "Posts, membership, tips, inbox, shop.",
+        "look": "Profile picture, cover picture and your colour.",
+        "offer": "A first tier or a tip."
+      },
+      "action": "Open a studio",
+      "note": "Your page stays a draft until you publish it."
     },
     "profile": {
       "kicker": "{category}, {city}",
@@ -3477,12 +3506,6 @@
       "discover": "Discover",
       "watchlist": "Saved"
     },
-    "final": {
-      "before": "Where do",
-      "you": "you",
-      "after": "start?",
-      "action": "Create a page"
-    },
     "footer": {
       "creators": "Creators",
       "discover": "Discover",
@@ -3491,7 +3514,7 @@
       "draft": "My page",
       "about": "About Aera",
       "community": "Community",
-      "examples": "Profiles marked “Example” are made up. They show what is possible on Aera."
+      "examples": "Profiles marked “Example” are made up. They show what is possible on Aera. Their pictures and films are AI-generated."
     }
   },
   "discover": {
