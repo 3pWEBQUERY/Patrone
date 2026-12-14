@@ -321,7 +321,7 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
 
 **CI für `d1eb7d7`** (Lauf 49285259714, mit dem Code von `cb3a7bc`): **grün.** «Lint, types, tests» sowie Ende-zu-Ende in Chromium, Firefox und WebKit (bis 12:56 UTC). Die Läufe für `cb3a7bc`, `676720a` und `7120e60` wurden durch die jeweils neueren abgebrochen.
 
-**CI für `4ddc135` und `326cc25`:** steht aus.
+**CI für `4ddc135`** (Lauf 49291530295): grün, alle vier Jobs (Lint, Typen und Tests; Ende-zu-Ende in Chromium, Firefox und WebKit bei 390 und 1440 px). **CI für `326cc25`**, mit dem Doku-Commit `a89f323` gemeinsam gepusht (Lauf 49297961135): grün, alle vier Jobs. Auf der Vorschau laufen api und worker seit 13:33 UTC auf diesem Stand, mit Bezahlen.
 
 **CI für `8a83b34`** (Lauf 49271472328, nur Doku seit `3e5d6ef`): **grün.** «Lint, types, tests» in 6¼ Minuten, Ende-zu-Ende in Chromium, Firefox und WebKit grün (bis 11:29 UTC). Der Lauf für `a3e3bb0` (49270208555) wurde durch den neueren abgebrochen.
 
