@@ -12,7 +12,7 @@ Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BA
 | 2 | `dd1eecd` | Cache-Tags auf öffentlichen Bildern, Auftrag `purge` von der API an den Worker, Leeren über die Cloudflare-API, Fehlerantworten mit `no-store` |
 | 3 | `3befea8`, `24485b6` und Railway | Stripe-Ereignisse über das Web an die api, zweiter Signaturschlüssel; auf Railway Datenbank-Benutzer, Cron-Jobs, PITR |
 | 5 | `f1a89c6`, Railway und der Commit nach `f1a89c6` | PITR-Prüfung, Sicherung ausserhalb von Railway mit Probe-Wiederherstellung, gemeinsame Prüfungen; Probe-Wiederherstellung auf Railway; zwei wackelige Browser-Tests behoben |
-| 7 | dieser Commit | Testuhren, Werkzeuge für den Testmodus, 6 Ende-zu-Ende-Tests gegen Stripe, Workflow mit der Stripe-CLI |
+| 7 | `4df57e2` | Testuhren, Werkzeuge für den Testmodus, 6 Ende-zu-Ende-Tests gegen Stripe, Workflow mit der Stripe-CLI |
 
 ## Teil 1: Getrennte Datenbank-Benutzer
 
@@ -362,7 +362,7 @@ Pause (Kriterium 6) und die Wiederholversuche von Stripe brauchen Zeit, die nur 
 
 **CI für `4ddc135`** (Lauf 49291530295): grün, alle vier Jobs (Lint, Typen und Tests; Ende-zu-Ende in Chromium, Firefox und WebKit bei 390 und 1440 px). **CI für `326cc25`**, mit dem Doku-Commit `a89f323` gemeinsam gepusht (Lauf 49297961135): grün, alle vier Jobs. Auf der Vorschau laufen api und worker seit 13:33 UTC auf diesem Stand, mit Bezahlen.
 
-**CI für die Rückkehr von Stripe** (`followReturn`): steht aus.
+**CI für die Rückkehr von Stripe** (`b61a7cc`, geprüft mit dem Doku-Commit `7f99ddf` in Lauf 49310735379): **grün.** «Lint, types, tests» in 6 Minuten; Ende-zu-Ende in Chromium und Firefox bis 15:01 UTC, in WebKit bis 15:11 UTC, alle bei 390 und 1440 px. Der Lauf 49308520209 für `b61a7cc` allein wurde durch den neueren abgebrochen; sein erster Job war grün. Damit ist auch der neue Ende-zu-Ende-Test «follows the account when Stripe takes the details in only later» in Firefox und WebKit geprüft.
 
 **CI für `8a83b34`** (Lauf 49271472328, nur Doku seit `3e5d6ef`): **grün.** «Lint, types, tests» in 6¼ Minuten, Ende-zu-Ende in Chromium, Firefox und WebKit grün (bis 11:29 UTC). Der Lauf für `a3e3bb0` (49270208555) wurde durch den neueren abgebrochen.
 
