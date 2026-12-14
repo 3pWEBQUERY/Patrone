@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 29: Bereitstellung auf Railway
 
 **Datum:** 13. und 14.12.2026
-**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Die Stripe-Werte und die Absenderangaben sind als Shared Variables eingetragen (F-26, F-57). Seit 14.12.2026, 12:19 UTC laufen api und worker damit, Bezahlen ist auf der Vorschau eingeschaltet. Vorher waren zwei Werte falsch eingefügt; der worker fiel dabei 19 Minuten aus (siehe Teil 3, «Übernahme der Stripe-Werte»). Die Prüfung im Stripe-Testmodus (F-26) steht noch aus. Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
+**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Die Stripe-Werte und die Absenderangaben sind als Shared Variables eingetragen (F-26, F-57). Seit 14.12.2026, 12:19 UTC laufen api und worker damit, Bezahlen ist auf der Vorschau eingeschaltet. Vorher waren zwei Werte falsch eingefügt; der worker fiel dabei 19 Minuten aus (siehe Teil 3, «Übernahme der Stripe-Werte»). Die erste Verbindung eines Kontos mit Stripe scheiterte an zwei Fehlern im Code, beide sind behoben (siehe Teil 3, «Erste Verbindung mit Stripe»). Die Prüfung im Stripe-Testmodus (F-26) steht noch aus. Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
 
 Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BAUPLAN unter Abschnitt 29. Neue Fragen: **F-78** (Sicherung ausserhalb von Railway), **F-79** (Produktion vor Domain, Rechtstexten und Stripe-Freigabe), **F-80** (Row Level Security).
 
@@ -277,12 +277,37 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
   - Alle Dienste der Vorschau stehen auf SUCCESS, nichts ist mehr vorgemerkt.
   - Ob Stripe-Ereignisse mit den Signaturschlüsseln ankommen, zeigt erst das erste Ereignis. Bis 12:20 UTC ist keines eingegangen, weil in der Sandbox noch nichts geschehen ist. Das prüft der erste Kauf nach F-26.
 
+### Erste Verbindung mit Stripe auf der Vorschau (14.12.2026): Fehler im Code
+
+- Alexander hat um 12:45 UTC in «Mein Bereich» «Mit Stripe verbinden» gewählt. Die Seite meldete «Stripe hat die Anfrage abgelehnt. Versuche es später noch einmal.». Die api antwortete nach 6 Sekunden mit 502 `provider_rejected`.
+- Was dabei geklappt hat:
+  - Stripe hat das Konto angelegt (Accounts v2, Konfiguration `recipient`, Express-Dashboard).
+  - Die fünf Ereignisse dazu kamen über die Weiterleitung an und wurden mit 200 gespeichert. **Die Signaturschlüssel auf der Vorschau stimmen also.**
+  - Gescheitert ist erst der nächste Schritt, der Link in Stripes Formular.
+- **Fehler 1: Der Grund fehlte im Log.** Bei einem `ApiError` schrieb der Error-Handler der api nichts ins Log, auch nicht bei 5xx mit einer Ursache. Behoben in `4ddc135`:
+  - Bei jedem 5xx mit Ursache steht eine Zeile «request failed» im Log, mit dem Code der api.
+  - Dazu kommen Name, Meldung, Art, Code, Typ, Parameter, Request-ID und HTTP-Status, vom `ProviderError` und vom Stripe-Fehler darunter.
+  - Gelesen werden nur diese Felder, keine Header und nicht die rohe Antwort. Was wie ein Schlüssel aussieht, wird ersetzt. Meldungen werden nach 500 Zeichen gekürzt.
+- **Stripes Grund**, nach dem Ausliefern von `4ddc135` beim zweiten Versuch (13:03 UTC): «You cannot create `account_update` type Account Links for this account. Valid types for this account are ["account_onboarding"].»
+- **Fehler 2: falsche Art von Link.** Die api verlangte `account_update`, sobald das Konto nicht mehr «unvollständig» war. Ein neues Konto meldet Stripe aber sofort als `restricted` mit `requirements_past_due`. So verlangte die api schon beim ersten Mal das Formular zum Ändern.
+  - Nach Stripes Doku («Onboard your connected account», Hinweis «Account Link type restriction») gibt es `account_update` nur für Konten, deren Angaben die Plattform selbst einholt. Für Konten mit einem Dashboard von Stripe gibt es ihn nie, und Aeras Konten haben das Express-Dashboard.
+  - Behoben in `326cc25`: Die api verlangt immer `account_onboarding`. Dieses Formular holt ein, was gerade fehlt, auch später.
+  - Die Art `update` ist aus der Schnittstelle zum Zahlungsanbieter entfernt. Gegebene Angaben ändern die Kontoinhabenden im Express-Dashboard, wie bisher über den Link «dashboard».
+- **Fehler 3: «spätestens bis 1. Januar 1970».** Für überfällige Angaben schickt Stripe `requirements.summary.minimum_deadline` mit `status: past_due` und `time: null`.
+  - Die Typen des SDK kennen nur einen String oder keinen Wert. Der Adapter prüfte nur auf «kein Wert», und `new Date(null)` ergibt den 1. Januar 1970.
+  - Behoben in `326cc25`: Nur ein nicht leerer String gilt als Datum. Ohne Datum zeigt der Dialog «Stripe braucht noch Angaben.».
+  - Der falsche Wert in der Datenbank der Vorschau wird beim nächsten Abgleich ersetzt: bei der Rückkehr von Stripe oder beim nächsten Ereignis des Kontos.
+
 ### Tests
 
 - Konfiguration 73 von 73 grün (neu: der zweite Schlüssel wird gelesen, ein leerer gilt als nicht gesetzt, der worker bekommt keinen; er gilt nur neben dem ersten, verschieden davon und im Format `whsec_`).
 - Nach der Übernahme vom 14.12.2026: Konfiguration 75 von 75 grün. Neu: Für elf typische Fehler beim Einfügen nennt die Meldung die Art des Fehlers, nie den Wert. Ein Signaturschlüssel mit Zeilenumbruch und ein Veröffentlichungsschlüssel in Anführungszeichen werden abgelehnt, mit dem passenden Hinweis. Abdeckung: Anweisungen 99,7 %, Zweige 96,2 %, Funktionen 100 %, Zeilen 100 %. ESLint und `tsc` sauber in config, api, worker und cron.
 - Zahlungen 131 grün, 2 übersprungen wie bisher. Neu: Ein Auszahlungsereignis eines verbundenen Kontos mit dem zweiten Schlüssel wird angenommen, eines der Plattform weiterhin mit dem ersten. Abgelehnt werden ein dritter Schlüssel, ein veränderter Body und ein Body ohne JSON; ohne zweiten Schlüssel wird das Ereignis abgelehnt. Abdeckung: Anweisungen 98,9 %, Zweige 96,4 %, Funktionen 100 %, Zeilen 99,5 %.
 - Web 387 von 387 grün; `tsc` ohne Fehler in config, payments, api, worker, cron und web; ESLint und Prettier sauber; Architekturtest der api 8 von 8.
+- Erste Verbindung mit Stripe (`4ddc135`, `326cc25`):
+  - API: neu `errors.test.ts` mit 5 Tests (Felder des Stripe-Fehlers, Schlüssel ersetzt, Kürzung, nur eine Ebene, keine Ursache). Neu in `payouts.test.ts`: Bei einer Ablehnung steht der Grund im Log und nicht in der Antwort. Was Stripe später verlangt, geht über das Formular `onboarding`. `payouts` und `errors` 25 von 25. Gegenprobe: Ohne den neuen Log-Aufruf im Error-Handler schlägt der Testfall «Log» fehl (1 rot); mit ihm ist er grün.
+  - Zahlungen 132 grün, 2 übersprungen. Neu: Stripes Antwort `past_due` mit `time: null` ergibt kein Datum; mit dem alten Adapter wäre es der 1. Januar 1970. Abdeckung: Anweisungen 98,9 %, Zweige 96,4 %, Funktionen 100 %, Zeilen 99,5 %.
+  - ESLint und `tsc` sauber in payments, api und worker, Architekturtest der api 8 von 8.
 - API lokal (`payouts`, Mandantenmatrix, Architektur): 350 grün, **2 rot**. Beide sind Bildrouten der Mandantenmatrix (GET und HEAD `…/media/:mediaId/files/:variant` für nicht Angemeldete), die mit 500 antworten, weil lokal kein S3 läuft. Ohne meine Änderungen schlagen dieselben zwei genauso fehl; in der CI mit S3 waren sie grün.
 
 ### CI
@@ -294,12 +319,16 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
 - Der wackelige Test: `bibliothek.spec.ts` «lists what a fan holds and picks audio up where it stopped» bei 390 px in WebKit. Im ersten Versuch war die Seite 578 statt höchstens 390 px breit (`scrollWidth`), im zweiten grün. Bei 1440 px und in Chromium und Firefox war er grün. Die Ursache ist nicht gefunden: Lokal gibt es kein WebKit, und die CI behält keine Spuren der Browser-Tests. In Bibliothek, Navigation «Dein Bereich» und Titel steht kein Element mit fester Breite über 390 px (die Navigation bricht um, der Titel schneidet ab). Die Prüfung bleibt, wie sie ist. Tritt der Fehler wieder auf, kommt eine Spur des Tests dazu.
 - Damit sind die Weiterleitung der Stripe-Ereignisse über das Web und der zweite Signaturschlüssel in der CI geprüft.
 
+**CI für `d1eb7d7`** (Lauf 49285259714, mit dem Code von `cb3a7bc`): **grün.** «Lint, types, tests» sowie Ende-zu-Ende in Chromium, Firefox und WebKit (bis 12:56 UTC). Die Läufe für `cb3a7bc`, `676720a` und `7120e60` wurden durch die jeweils neueren abgebrochen.
+
+**CI für `4ddc135` und `326cc25`:** steht aus.
+
 **CI für `8a83b34`** (Lauf 49271472328, nur Doku seit `3e5d6ef`): **grün.** «Lint, types, tests» in 6¼ Minuten, Ende-zu-Ende in Chromium, Firefox und WebKit grün (bis 11:29 UTC). Der Lauf für `a3e3bb0` (49270208555) wurde durch den neueren abgebrochen.
 
 ### Offen
 
 - Für einen eingeschränkten Schlüssel (`rk_test_…`) fehlt noch die Liste der Rechte, die der Adapter braucht. Bis sie steht, geht auch ein geheimer Schlüssel der Sandbox (`sk_test_…`).
-- Die Prüfung im Stripe-Testmodus (F-26): Die Schlüssel sind eingetragen und angenommen. Offen sind Kauf, Mitgliedschaft, Kündigung und Zahlungsrettung auf der Vorschau, dabei auch der Empfang der Ereignisse über beide Ziele.
+- Die Prüfung im Stripe-Testmodus (F-26): Die Schlüssel sind eingetragen und angenommen, Ereignisse kommen an. Offen sind das Einrichten der Auszahlung bis zum Ende (nach `326cc25`), Kauf, Mitgliedschaft, Kündigung und Zahlungsrettung auf der Vorschau.
 - Teil 4 (Umgebungen je Pull Request), Teil 5 (Probe-Wiederherstellung, F-78), Teil 6 (Produktion, F-79).
 
 ## Teil 4: Umgebungen je Pull Request
