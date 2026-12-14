@@ -993,6 +993,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
     Dasselbe gilt für die zwei Signaturschlüssel (`whsec_…`). Nach dem nächsten Ausliefern nennt das Log die Art des Fehlers, ohne den Wert zu zeigen.
   - **Nachtrag 14.12.2026, Befund:** Das Log nennt den Fehler: In `STRIPE_SECRET_KEY` steht der veröffentlichbare Schlüssel (`pk_test_…`). Der geheime Schlüssel steht in der Sandbox «Aera.so» unter Entwickler › API-Schlüssel, Abschnitt «Standardschlüssel», Zeile «Secret key» (`sk_test_…`, sichtbar nach «Reveal test key»). Er gehört in `STRIPE_SECRET_KEY`, der veröffentlichbare in `STRIPE_PUBLISHABLE_KEY`.
   - **Nachtrag 14.12.2026, 12:07 UTC:** Der geheime Schlüssel stimmt jetzt, der worker läuft wieder. Die api lehnt noch beide Signaturschlüssel ab: In `STRIPE_WEBHOOK_SECRET` und `STRIPE_WEBHOOK_SECRET_CONNECTED` steht ein API-Schlüssel (`sk_`/`rk_`). Die richtigen Werte stehen in Workbench › Webhooks beim jeweiligen Ereignisziel unter «Signing secret» (`whsec_…`): `aera-vorschau-plattform` für `STRIPE_WEBHOOK_SECRET`, `aera-vorschau-verbundene-konten` für `STRIPE_WEBHOOK_SECRET_CONNECTED`. Die zwei Werte sind verschieden.
+  - **Nachtrag 14.12.2026, 12:19 UTC:** Alle Stripe-Werte haben jetzt die richtige Form, api und worker laufen mit Bezahlen. Offen ist nur noch die Prüfung im Testmodus: Kauf, Mitgliedschaft, Kündigung und Zahlungsrettung auf der Vorschau, dabei auch der Empfang der Ereignisse über beide Ziele.
 
 ---
 

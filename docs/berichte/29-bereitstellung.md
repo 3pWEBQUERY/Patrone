@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 29: Bereitstellung auf Railway
 
 **Datum:** 13. und 14.12.2026
-**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Die Stripe-Werte und die Absenderangaben sind als Shared Variables eingetragen (F-26, F-57). Beim Ausliefern am 14.12.2026 hatte der geheime Schlüssel aber nicht die erwartete Form. Die api läuft deshalb auf dem alten Stand ohne Bezahlen weiter, der worker ist ausgefallen, bis der Wert korrigiert ist (siehe Teil 3, «Übernahme der Stripe-Werte»). Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
+**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Die Stripe-Werte und die Absenderangaben sind als Shared Variables eingetragen (F-26, F-57). Seit 14.12.2026, 12:19 UTC laufen api und worker damit, Bezahlen ist auf der Vorschau eingeschaltet. Vorher waren zwei Werte falsch eingefügt; der worker fiel dabei 19 Minuten aus (siehe Teil 3, «Übernahme der Stripe-Werte»). Die Prüfung im Stripe-Testmodus (F-26) steht noch aus. Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
 
 Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BAUPLAN unter Abschnitt 29. Neue Fragen: **F-78** (Sicherung ausserhalb von Railway), **F-79** (Produktion vor Domain, Rechtstexten und Stripe-Freigabe), **F-80** (Row Level Security).
 
@@ -249,7 +249,7 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
   - «Your account»: die Ereignisse aus F-26 ausser `v1.payout.*`: Konten (`v2.core.account[…]`), `v1.transfer.*`, Checkout, Rechnungen, Abos, Ermächtigungen, Erstattungen, Rückbuchungen und Radar. Beim Abgleich mit dem Worker fehlten in F-26 die Ereignisse für Erstattungen und Rückbuchungen aus Abschnitt 22; sie sind nachgetragen.
   - «Connected accounts»: `v1.payout.*`.
 
-### Übernahme der Stripe-Werte (14.12.2026): fehlgeschlagen
+### Übernahme der Stripe-Werte (14.12.2026): im dritten Anlauf gelungen
 
 - Alexander hat die Shared Variables in «vorschau» angelegt: alle aus der Tabelle oben ausser `RECEIPT_VAT_ID`. Sie bleibt leer; nach Alexander braucht es bis 100k Umsatz keine. Die Steuerrolle selbst bleibt nach PRD Abschnitt 2 offen. Ausserdem hat er beim worker fünf eigene Variablen angelegt (`RECEIPT_ISSUER_*`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET*`). Der worker liest sie nicht.
 - Auf seine Freigabe («Ja, übernimm das und liefere neu aus!») habe ich die vorgemerkten Änderungen um 11:43 UTC übernommen. Railway hat api und worker neu gebaut.
@@ -271,6 +271,11 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
 - **Zweite Übernahme (12:03 UTC):** Alexander hat den geheimen Schlüssel ersetzt; auf seine Freigabe habe ich die Änderung übernommen.
   - **worker: läuft wieder** (`33334cd6`, «worker started», `payments: on`, alle sieben Warteschlangen). Der Ausfall dauerte von 11:44 bis 12:03 UTC.
   - **api: noch nicht.** Railway hat sie auf dem letzten laufenden Code-Stand (`efa4bf8`) neu gestartet, ein zweites Mal habe ich sie mit dem aktuellen Code gebaut (`7dcb93e1`). Beide Male nimmt sie den geheimen Schlüssel an, lehnt aber beide Signaturschlüssel ab: «the value is a secret or restricted key (sk_ or rk_)». In `STRIPE_WEBHOOK_SECRET` und `STRIPE_WEBHOOK_SECRET_CONNECTED` steht also ein API-Schlüssel statt des `whsec_…` des jeweiligen Ereignisziels. Die api bleibt auf `a6a4b26b` ohne Bezahlen, bis die zwei Werte ersetzt sind.
+- **Dritte Übernahme (12:14 UTC):** Alexander hat die zwei Signaturschlüssel ersetzt; auf seine Freigabe habe ich die Änderung übernommen.
+  - Railway startete die api wieder auf `efa4bf8` (`f6ec0958`): «Server listening», Healthcheck grün.
+  - Danach habe ich sie mit dem aktuellen Code gebaut (`47f00a18`, Commit `7120e60`), damit die strengere Prüfung aus diesem Abschnitt gilt und api und worker denselben Stand haben. Auch damit: «Server listening», Healthcheck grün, keine Meldung zur Konfiguration. Geheimer Schlüssel, veröffentlichbarer Schlüssel und beide Signaturschlüssel haben also die richtige Form.
+  - Alle Dienste der Vorschau stehen auf SUCCESS, nichts ist mehr vorgemerkt.
+  - Ob Stripe-Ereignisse mit den Signaturschlüsseln ankommen, zeigt erst das erste Ereignis. Bis 12:20 UTC ist keines eingegangen, weil in der Sandbox noch nichts geschehen ist. Das prüft der erste Kauf nach F-26.
 
 ### Tests
 
@@ -294,7 +299,7 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
 ### Offen
 
 - Für einen eingeschränkten Schlüssel (`rk_test_…`) fehlt noch die Liste der Rechte, die der Adapter braucht. Bis sie steht, geht auch ein geheimer Schlüssel der Sandbox (`sk_test_…`).
-- Die Prüfung im Stripe-Testmodus läuft, sobald die Schlüssel eingetragen sind (F-26).
+- Die Prüfung im Stripe-Testmodus (F-26): Die Schlüssel sind eingetragen und angenommen. Offen sind Kauf, Mitgliedschaft, Kündigung und Zahlungsrettung auf der Vorschau, dabei auch der Empfang der Ereignisse über beide Ziele.
 - Teil 4 (Umgebungen je Pull Request), Teil 5 (Probe-Wiederherstellung, F-78), Teil 6 (Produktion, F-79).
 
 ## Teil 4: Umgebungen je Pull Request
