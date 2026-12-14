@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { pageOrigin } from '../support/creator';
 import { hydrated } from '../support/hydration';
 import { membershipScene, tierCard, untilAera } from '../support/memberships';
+import { pollGet } from '../support/poll';
 import { newPerson } from '../support/staff';
 import { PAY_WITH, useStripeStandIn } from '../support/stripe-js';
 import { photoFolder } from './prototypes';
@@ -106,8 +107,8 @@ test('joining, the fan area «Mitgliedschaften» and the studio', async ({ page,
   await expect
     .poll(
       async () => {
-        const view = await at.request.get(`${WEB_ORIGIN}/v1/pages/${second.creator.address}`);
-        return view.ok() && (await view.text()).includes('"twintMandate":true');
+        const view = await pollGet(at.request, `${WEB_ORIGIN}/v1/pages/${second.creator.address}`);
+        return view !== null && view.ok() && (await view.text()).includes('"twintMandate":true');
       },
       { timeout: 15_000 },
     )

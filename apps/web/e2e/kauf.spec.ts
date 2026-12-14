@@ -10,6 +10,7 @@ import { expectNoBlockingFindings } from './support/axe';
 import { pageOrigin } from './support/creator';
 import { hydrated } from './support/hydration';
 import { freshAddress, mailText } from './support/mail';
+import { pollGet } from './support/poll';
 import { shopScene } from './support/shop';
 import { newPerson } from './support/staff';
 import {
@@ -326,9 +327,11 @@ test.describe('Kauf', () => {
     await endSession(at, (await sessionOf(at, leftId)).id, 'expire');
     await expect
       .poll(async () => {
-        const order = await at.request.get(
+        const order = await pollGet(
+          at.request,
           `${WEB_ORIGIN}/v1/creators/${creator.creatorId}/orders/${leftId}`,
         );
+        if (order === null) return null;
         return ((await order.json()) as { status: string }).status;
       })
       .toBe('expired');

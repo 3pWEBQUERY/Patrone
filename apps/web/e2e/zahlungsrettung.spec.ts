@@ -3,6 +3,7 @@ import { expectNoBlockingFindings } from './support/axe';
 import { pageOrigin } from './support/creator';
 import { hydrated } from './support/hydration';
 import { mailText } from './support/mail';
+import { pollGet } from './support/poll';
 import {
   joinOnPage,
   membershipScene,
@@ -60,10 +61,11 @@ async function untilReceipts(page: Page, membershipId: string, count: number): P
   await expect
     .poll(
       async () => {
-        const response = await page.request.get(
+        const response = await pollGet(
+          page.request,
           `${WEB_ORIGIN}/v1/me/subscriptions/${membershipId}/payments`,
         );
-        if (!response.ok()) return -1;
+        if (response === null || !response.ok()) return -1;
         const { payments } = (await response.json()) as {
           payments: { receiptNumber: string | null }[];
         };

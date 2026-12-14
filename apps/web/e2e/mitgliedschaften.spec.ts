@@ -3,6 +3,7 @@ import { expectNoBlockingFindings } from './support/axe';
 import { pageOrigin } from './support/creator';
 import { hydrated } from './support/hydration';
 import { mailText } from './support/mail';
+import { pollGet } from './support/poll';
 import {
   joinOnPage,
   membershipScene,
@@ -62,10 +63,11 @@ async function untilReceipts(page: Page, membershipId: string, count: number): P
   await expect
     .poll(
       async () => {
-        const response = await page.request.get(
+        const response = await pollGet(
+          page.request,
           `${WEB_ORIGIN}/v1/me/subscriptions/${membershipId}/payments`,
         );
-        if (!response.ok()) return -1;
+        if (response === null || !response.ok()) return -1;
         const { payments } = (await response.json()) as {
           payments: { receiptNumber: string | null }[];
         };
@@ -233,8 +235,11 @@ test.describe('Mitgliedschaften', () => {
     await expect
       .poll(
         async () => {
-          const view = await at.request.get(`${WEB_ORIGIN}/v1/pages/${second.creator.address}`);
-          return view.ok() && (await view.text()).includes('"twintMandate":true');
+          const view = await pollGet(
+            at.request,
+            `${WEB_ORIGIN}/v1/pages/${second.creator.address}`,
+          );
+          return view !== null && view.ok() && (await view.text()).includes('"twintMandate":true');
         },
         { message: 'the other page offers the TWINT mandate', timeout: 15_000 },
       )

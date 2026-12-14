@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { signTestEvent, thinEvent } from '@aera/payments/testing';
 
 /**
@@ -145,6 +146,9 @@ export interface Webhook {
   readonly secret: string;
 }
 
+/** Pauses before each new send of an event whose connection failed. */
+const RESEND_AFTER_MS = [200, 600] as const;
+
 /**
  * Sends Stripe's thin events to the API's webhook, signed as Stripe signs
  * them, one after the other in the order they were queued. A call that
@@ -156,7 +160,30 @@ export function createOutbox(webhook: Webhook) {
 
   async function deliver(type: string, related: { id: string; type: string }): Promise<void> {
     const payload = thinEvent({ id: id('evt_test'), type, relatedObject: related });
-    const response = await fetch(webhook.url, {
+    const response = await post(payload);
+    if (!response.ok) throw new Error(`The webhook answered ${response.status} to ${type}`);
+  }
+
+  /**
+   * Posts one event. When the connection fails before an answer comes (the
+   * web server dropped a kept-alive socket), the same event goes again, as
+   * Stripe too sends an event again; the webhook takes an event once by its
+   * id. An answer, even an error, is final.
+   */
+  async function post(payload: string): Promise<Response> {
+    for (const wait of RESEND_AFTER_MS) {
+      try {
+        return await send(payload);
+      } catch (error) {
+        if (!(error instanceof TypeError)) throw error;
+        await delay(wait);
+      }
+    }
+    return send(payload);
+  }
+
+  function send(payload: string): Promise<Response> {
+    return fetch(webhook.url, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -164,7 +191,6 @@ export function createOutbox(webhook: Webhook) {
       },
       body: payload,
     });
-    if (!response.ok) throw new Error(`The webhook answered ${response.status} to ${type}`);
   }
 
   return {

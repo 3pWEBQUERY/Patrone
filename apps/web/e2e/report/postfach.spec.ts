@@ -15,6 +15,7 @@ import {
   writeFree,
 } from '../support/inbox';
 import { joinOnPage } from '../support/memberships';
+import { pollGet } from '../support/poll';
 import { paidOrder, untilRefunds } from '../support/reversals';
 import { makeStaff, newPerson } from '../support/staff';
 // Not a React hook: the alias keeps the hooks rule off this file.
@@ -250,10 +251,11 @@ test('the fan writes from the page', async ({ page, browser }, info) => {
   // The paid message is in the fan's conversation with the page.
   await expect
     .poll(async () => {
-      const response = await fan.request.get(
+      const response = await pollGet(
+        fan.request,
         `/v1/creators/${creator.creatorId}/inbox/conversation`,
       );
-      if (!response.ok()) return null;
+      if (response === null || !response.ok()) return null;
       const body = (await response.json()) as { messages: { body: string | null }[] };
       return body.messages.map((message) => message.body);
     })

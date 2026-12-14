@@ -2324,10 +2324,22 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Teil 4, Umgebungen je Pull Request:** über die eingebaute Funktion von Railway mit Staging als Vorlage, mit eigener, leerer Datenbank je Pull Request. Geht das nicht ohne Zugang, den nur Alexander anlegen kann, kommt es als Frage in `docs/OFFENE-FRAGEN.md`.
     - **Stand Teil 4 (13.12.2026): wartet auf F-81.** Eingeschaltet wird die Funktion in den Projekteinstellungen von Railway; dafür habe ich kein Werkzeug. Ohne Pull Requests bliebe sie ungenutzt. Vorschlag: einschalten, sobald mit Pull Requests gearbeitet wird.
   - **Teil 5, Sicherung und Probe:** Probe-Wiederherstellung auf Railway auf einen Zeitpunkt, mit Abgleich der Kontobuch-Summen wie in Abschnitt 28. Sicherung ausserhalb von Railway nach F-78: Der Job wird gebaut und lokal gegen den S3-Speicher getestet; ausgeliefert wird er, sobald das Ziel feststeht.
+    - **Stand Teil 5 (14.12.2026): Probe auf Railway bestanden; der Job für die Sicherung ausserhalb ist gebaut und geprüft und wartet auf F-78.**
+      - Werkzeuge (`f1a89c6`):
+        - `tools/backup/pitr-check.sh` vergleicht eine wiederhergestellte Datenbank mit der weitergelaufenen Quelle: Migrationen, Schema, Kontobuch und die nur ergänzten Tabellen bis zum Ziel, dazu die Sperre AE001.
+        - `tools/backup/offsite-backup.sh` macht `pg_dump`, verschlüsselt mit age und lädt mit s3cmd hoch, mit `.sha256` als Abschlussmarke.
+        - `tools/backup/offsite-restore-check.sh` prüft eine solche Sicherung.
+        - Gemeinsame Prüfungen liegen in `tools/db-checks.sh`.
+        - Das Image ist `tools/backup/Dockerfile`; ein neuer Schritt in der CI führt alle Prüfungen aus.
+      - Probe auf Railway: Wiederherstellung auf 2026-12-13 23:30 UTC in einen eigenen Dienst. `pitr-check.sh` lief in einem Hilfsdienst und meldete «passed»: 32 Migrationen, 1692 Schemaobjekte gleich, `audit_log` bis zum Ziel gleich, AE001 greift. Das Kontobuch der Vorschau ist noch leer. Beide Dienste und das Volume sind danach gelöscht.
+      - Abweichung vom Plan: Für die Sicherung ausserhalb nehme ich s3cmd statt rclone. rclone fragt das Objekt nach dem Hochladen ab, und das darf ein Schlüssel nicht, der nur hochladen darf.
+      - Dazu behoben: zwei wackelige Browser-Tests der CI, beide von abgebrochenen Verbindungen zum Dev-Server. Der Stripe-Ersatz sendet ein Ereignis noch einmal; Abfragen in `expect.poll` gehen über `pollGet`.
+      - F-78 ergänzt um das, was Alexander anlegt: Schlüsselpaar mit `age-keygen`, Bucket mit Versionierung und Regeln für den Lebenszyklus, Zugang, der nur hochladen darf.
+      - Tests: siehe `docs/berichte/29-bereitstellung.md`.
   - **Teil 6, Produktion:** wartet auf F-79.
   - **Bericht** `docs/berichte/29-bereitstellung.md` mit allem, was auf Railway angelegt ist, und einem Ablauf, nach dem die Produktion entsteht.
   - **Neue Fragen:** F-78 (Sicherung ausserhalb von Railway), F-79 (Produktion vor Domain und Stripe-Freigabe), F-80 (Row Level Security, nach Teil 1), F-81 (Umgebungen je Pull Request, nach Teil 3).
-- **Stand:** in Arbeit (Teile 1 und 2 gebaut, Teil 3 auf Railway eingerichtet bis auf die Stripe-Schlüssel, 13.12.2026). Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
+- **Stand:** in Arbeit. Teile 1 und 2 sind gebaut. Teil 3 ist auf Railway eingerichtet bis auf die Stripe-Schlüssel (13.12.2026). Teil 4 wartet auf F-81. In Teil 5 ist die Probe auf Railway bestanden; die Sicherung ausserhalb wartet auf F-78 (14.12.2026). Teil 6 wartet auf F-79. Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
 
 ---
 

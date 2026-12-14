@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { openPage, setUpSecondFactor, type Creator } from './creator';
 import { pdfDocument } from './image';
+import { pollGet } from './poll';
 
 /**
  * A live page that sells (BAUPLAN section 19): a post sold on its own behind
@@ -70,7 +71,8 @@ async function uploadFile(page: Page, creator: Creator, fileName: string): Promi
   await expect
     .poll(
       async () => {
-        const response = await page.request.get(`${base}/${media.id}`);
+        const response = await pollGet(page.request, `${base}/${media.id}`);
+        if (response === null) return null;
         return ((await response.json()) as { status: string }).status;
       },
       { message: `${fileName} is checked`, timeout: 60_000 },

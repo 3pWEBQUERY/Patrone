@@ -87,7 +87,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-75 | Admin: Sichtung vor der ersten Auszahlung, Auszahlung anhalten, Zahlungsübersicht, Kennzahlen | nichts (Vorschlag wird gebaut) | vor 29 | offen |
 | F-76 | Wortlaut der Seiten «Seite nicht gefunden» und «Fehler» | nichts (Vorschlag wird gebaut) | vor 29 | offen |
 | F-77 | Weg zurück zu «Mein Bereich» nach dem zweiten Faktor | nichts | vor 29 | offen |
-| F-78 | Sicherung der Datenbank ausserhalb von Railway | Sicherung ausserhalb von Railway in 29 (Job wird gebaut, Ziel fehlt) | vor dem Start | offen |
+| F-78 | Sicherung der Datenbank ausserhalb von Railway | Sicherung ausserhalb von Railway in 29 (Job gebaut und geprüft, Speicher und Schlüssel fehlen) | vor dem Start | offen |
 | F-79 | Produktion vor Domain, Rechtstexten und Stripe-Freigabe | Teil 6 von 29 (Produktion) | vor dem Start | offen |
 | F-80 | Row Level Security in Postgres als zweite Sperre für Regel 4 | nichts (Vorschlag: nicht in Stufe 1) | vor Stufe 2 | offen |
 | F-81 | Umgebungen je Pull Request | Teil 4 von 29 | nicht für den Start nötig | offen |
@@ -1466,6 +1466,24 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   4. **Probe:** Die Probe-Wiederherstellung pro Quartal (PRD Abschnitt 12) nimmt abwechselnd eine Sicherung von Railway und eine von ausserhalb.
   5. **Bucket:** Die Dateien werden vorerst nicht ausserhalb gesichert. Willst du das, kommt eine nächtliche Kopie in denselben Speicher dazu.
 - **Bis zur Antwort:** Der Job wird gebaut und lokal gegen den S3-Speicher getestet. Ausgeliefert wird er erst, wenn Speicher und Schlüssel feststehen. Bis dahin gelten die Sicherungen von Railway.
+- **Stand 14.12.2026:**
+  - **Gebaut und geprüft:** `tools/backup/offsite-backup.sh` mit Image `tools/backup/Dockerfile`, dazu `tools/backup/offsite-restore-check.sh`. Bericht zu Abschnitt 29, Teil 5.
+    - Der Job verschlüsselt mit age und lädt mit s3cmd hoch. rclone ging nicht, weil es nach dem Hochladen das Objekt abfragt; ein Schlüssel, der nur hochladen darf, kann das nicht.
+    - Ablage: `daily/aera-<Datenbank>-<Zeit>.dump.age`, am Ersten des Monats unter `monthly/`. Daneben liegt eine Datei `.sha256`, die zuletzt geschrieben wird. Erst mit ihr zählt eine Sicherung.
+    - Der Job löscht nichts. Das Löschen alter Stände übernimmt der Speicher.
+  - **Was du anlegst, wenn du dem Vorschlag folgst:**
+    1. **Schlüsselpaar** auf deinem eigenen Rechner: `age-keygen -o aera-sicherung.key`. Die Zeile «Public key: age1…» ist der öffentliche Schlüssel; den kannst du mir im Chat geben oder selbst in Railway eintragen (`BACKUP_AGE_RECIPIENT`). Die Datei `aera-sicherung.key` ist der private Schlüssel. Er gehört nicht auf Railway und nicht ins Repository. Bewahre ihn offline an zwei Orten auf, etwa im Passwort-Manager und auf einem USB-Stick. Ohne ihn ist keine Sicherung von ausserhalb lesbar.
+    2. **Bucket** bei einem Anbieter mit S3-Schnittstelle und Speicherort in der Schweiz oder der EU. Am besten mit eingeschalteter Versionierung oder mit Object Lock, damit ein gestohlener Zugang einen Stand nicht überschreiben kann.
+    3. **Regeln für den Lebenszyklus** im Bucket:
+       - `daily/` nach 30 Tagen löschen, `monthly/` nach 365 Tagen;
+       - abgebrochene Uploads in Teilen nach 1 Tag aufräumen;
+       - bei Versionierung alte Versionen nach 30 Tagen löschen.
+    4. **Zugang**, der nur hochladen darf (S3-Recht `s3:PutObject` auf diesen Bucket, nicht lesen, nicht auflisten, nicht löschen). Schlüssel-ID und Geheimnis trägst du selbst in Railway ein (`BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY`).
+    5. **Angaben ohne Geheimnis** für mich: Adresse des Speichers (https), Region und Name des Buckets.
+  - **Danach:**
+    - Ich lege auf Railway einen Cron-Dienst an, der einmal täglich in der Nacht läuft, mit der Rolle `aera_owner` als Verweis.
+    - Ich prüfe den ersten Lauf in den Logs und im Bucket.
+    - Dann machst du die erste Probe-Wiederherstellung auf deinem Rechner, mit dem privaten Schlüssel und dem lokalen Postgres aus Docker Compose. Die Anleitung steht im Kopf von `offsite-restore-check.sh`. Der private Schlüssel verlässt deinen Rechner dabei nicht.
 - **Blockiert:** die Sicherung ausserhalb von Railway in Abschnitt 29. Gebraucht vor dem Start.
 - **Antwort:** offen
 

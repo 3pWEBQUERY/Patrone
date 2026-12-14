@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 29: Bereitstellung auf Railway
 
-**Datum:** 13.12.2026
-**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Es fehlen nur die Stripe-Schlüssel und die Absenderangaben der Belege, die Alexander einträgt (F-26, F-57). Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23).
+**Datum:** 13. und 14.12.2026
+**Stand:** in Arbeit. Teil 1 (getrennte Datenbank-Benutzer) und Teil 2 (Cloudflare-Cache leeren) sind gebaut und in der CI grün. Teil 3 (Staging) ist auf Railway eingerichtet: Teil 1 läuft dort, dazu die Cron-Jobs, PITR für Postgres und die Weiterleitung der Stripe-Ereignisse. Es fehlen nur die Stripe-Schlüssel und die Absenderangaben der Belege, die Alexander einträgt (F-26, F-57). Teil 2 wirkt erst mit einer Cloudflare-Zone (F-23). Teil 4 wartet auf F-81. Teil 5: Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway bestanden, der Job für die Sicherung ausserhalb von Railway ist gebaut und geprüft und wartet auf Speicher und Schlüssel (F-78). Teil 6 (Produktion) wartet auf F-79.
 
 Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BAUPLAN unter Abschnitt 29. Neue Fragen: **F-78** (Sicherung ausserhalb von Railway), **F-79** (Produktion vor Domain, Rechtstexten und Stripe-Freigabe), **F-80** (Row Level Security).
 
@@ -11,6 +11,7 @@ Freigabe am 13.12.2026 («FREIGABE ERTEILT!») nach HALT C. Der Plan steht im BA
 | 1 | `d0e8b3a` | Datenbank-Benutzer `aera_owner` und `aera_app`, Skript `deploy:database`, Tests mit der eingeschränkten Rolle, Frage F-80; längerer Marker in der Mandantenmatrix (siehe «Fehler») |
 | 2 | `dd1eecd` | Cache-Tags auf öffentlichen Bildern, Auftrag `purge` von der API an den Worker, Leeren über die Cloudflare-API, Fehlerantworten mit `no-store` |
 | 3 | `3befea8`, `24485b6` und Railway | Stripe-Ereignisse über das Web an die api, zweiter Signaturschlüssel; auf Railway Datenbank-Benutzer, Cron-Jobs, PITR |
+| 5 | `f1a89c6`, Railway und der Commit nach `f1a89c6` | PITR-Prüfung, Sicherung ausserhalb von Railway mit Probe-Wiederherstellung, gemeinsame Prüfungen; Probe-Wiederherstellung auf Railway; zwei wackelige Browser-Tests behoben |
 
 ## Teil 1: Getrennte Datenbank-Benutzer
 
@@ -262,3 +263,89 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
 ## Teil 4: Umgebungen je Pull Request
 
 **Stand: wartet auf F-81.** Railway legt solche Umgebungen an, wenn die Funktion in den Projekteinstellungen unter «Environments» eingeschaltet ist. Keines meiner Werkzeuge kann das einschalten; der Weg über GitHub Actions bräuchte ein Railway-Token als Geheimnis im Repository. Ausserdem entstehen die Umgebungen nur für Pull Requests, und wir arbeiten heute auf einem Zweig ohne Pull Requests. Vorschlag in F-81: einschalten, sobald mit Pull Requests gearbeitet wird, mit der Vorschau als Vorlage und mit «Focused PR Environments». Mit dem ersten Pull Request prüfe ich dann, dass die Datenbank leer beginnt.
+
+## Teil 5: Probe-Wiederherstellung und Sicherung ausserhalb von Railway
+
+**Stand:** Die Probe-Wiederherstellung auf einen Zeitpunkt ist auf Railway gelaufen und bestanden. Der Job für die Sicherung ausserhalb von Railway ist gebaut und lokal und in der CI gegen einen S3-Ersatz geprüft. Ausgeliefert wird er erst, wenn Speicher und Schlüssel feststehen (F-78).
+
+### Was gebaut ist (`f1a89c6`)
+
+- `tools/db-checks.sh`: die Prüfungen, die alle Wiederherstellungen teilen. Dazu gehören Migrationen, Kontobuch und die Sperre AE001, ausserdem die Liste der Tabellen, die nur ergänzt werden: `ledger_transactions`, `ledger_entries`, `audit_log`, `moderation_actions` und `payout_reviews`. `tools/restore-drill.sh` aus Abschnitt 28 nutzt sie jetzt auch.
+- `tools/backup/pitr-check.sh` vergleicht eine auf einen Zeitpunkt wiederhergestellte Datenbank mit der Quelle, die seither weitergelaufen ist.
+  - Die Kopie muss ein anderer Server sein, aus der Recovery heraus und von derselben Hauptversion.
+  - Migrationen: gleich wie die der Quelle oder ein früherer Teil davon, alle abgeschlossen.
+  - Bei gleichen Migrationen sind Trigger, Constraints, Indizes und Funktionen Zeichen für Zeichen gleich.
+  - Das Kontobuch ist ausgeglichen.
+  - Jede Zeile der nur ergänzten Tabellen, die mehr als 15 Minuten vor dem Ziel liegt, steht unverändert in beiden Datenbanken. Jede neuere Zeile der Kopie steht unverändert in der Quelle, und keine Zeile der Kopie liegt nach dem Ziel. Die 15 Minuten decken Transaktionen ab, die vor dem Ziel begonnen und erst danach abgeschlossen haben.
+  - Die Kopie weist Änderungen am Kontobuch weiter ab (AE001).
+  - Beide Datenbanken werden nur gelesen. Ausgegeben werden Namen, Zahlen und Zeiten, keine Zeile mit Daten und keine Verbindungsangabe.
+- `tools/backup/offsite-backup.sh` ist der tägliche Job für F-78.
+  - Ablauf: `pg_dump` im Custom-Format, verschlüsselt mit `age` für einen öffentlichen Schlüssel, und direkt als Strom in einen S3-Speicher bei einem anderen Anbieter. Unverschlüsselt landet nichts auf einer Platte.
+  - Ablage: `daily/aera-<db>-<Zeit>.dump.age`, am Ersten des Monats unter `monthly/`.
+  - Die Datei `.sha256` wird zuletzt geschrieben. Erst mit ihr zählt eine Sicherung; ein abgebrochener Lauf hinterlässt höchstens eine Sicherung ohne sie.
+  - Der Job löscht nie etwas und braucht einen Schlüssel, der nur hochladen darf.
+  - Teile von 64 MiB, damit Sicherungen bis 625 GiB möglich sind.
+  - Geprüft wird die Konfiguration: der Schlüssel muss ein age-Schlüssel sein, ausser zur eigenen Maschine geht nur https, dazu die Namen von Bucket und Präfix.
+- `tools/backup/offsite-restore-check.sh` prüft eine solche Sicherung.
+  - Zuerst gegen ihre `.sha256`-Datei, dann wird sie mit dem privaten Schlüssel entschlüsselt.
+  - Sie wird in einer Transaktion in eine neue Datenbank eingespielt und dort wie oben geprüft.
+  - Danach werden die Kopie und die entschlüsselte Datei gelöscht, auch wenn eine Prüfung fehlschlägt.
+- `tools/backup/Dockerfile`: Image auf `postgres:18-trixie` (in der CI mit `PG_MAJOR=16`) mit age, s3cmd und den Skripten. Es läuft als Benutzer `postgres`.
+- `tools/backup/test-pitr-check.sh` und `tools/backup/test-offsite.sh` sind die Tests. In der CI laufen sie in einem neuen Schritt nach den Unit-Tests: Image bauen, dann Probe-Wiederherstellung, PITR-Prüfung und Sicherung ausserhalb.
+- **rclone ersetzt durch s3cmd:** rclone fragt ein Objekt nach dem Hochladen in Teilen noch einmal ab (HEAD). Mit einem Schlüssel, der nur hochladen darf, scheitert das, obwohl die Sicherung im Speicher liegt. s3cmd lädt nur hoch.
+
+### Tests
+
+- Lokal mit dem Stand von `f1a89c6`:
+  - `restore-drill.sh`: bestanden mit 89 Tabellen, 32 Migrationen, 730 Buchungen und 2718 Einträgen; AE001 greift.
+  - `test-pitr-check.sh`: 13 von 13. Eine treue Kopie besteht, mit und ohne Spielraum. Fehlschlagen müssen eine verlorene Buchung, ein geänderter Eintrag, eine unausgeglichene Buchung, eine Zeile nach dem Ziel, eine Kopie ohne Sperre AE001 und eine unvollständige Migration. Eine Kopie mit einer Migration weniger besteht ohne den Schemavergleich. Abgewiesen werden ein Ziel in der Zukunft, ein Ziel, das keine Zeit ist, und zweimal dieselbe Datenbank.
+  - `test-offsite.sh` gegen moto (S3-Ersatz) mit zufälligen Testschlüsseln: 14 von 14.
+    - Geprüft sind: Sicherung, Probe-Wiederherstellung, ein falscher Schlüssel, eine veränderte Datei, eine fehlende `.sha256`, eine nicht lesbare Datenbank und falsche Konfiguration.
+    - Kein Schlüssel steht im Log.
+  - Gegen moto mit IAM-Regeln: 16 von 16. Dazu kommt der Fall mit einem Schlüssel, der nur hochladen darf: Er schreibt eine gezählte Sicherung und darf den Bucket nicht auflisten.
+- Ein erster lokaler Lauf von «prints no key» schlug fehl. Der Fehler lag im Test: Ich hatte als Ersatzschlüssel das Wort «test» gesetzt, und das steht auch im Präfix `test/`. Mit zufälligen Schlüsseln grün.
+- shellcheck 0.9.0 über alle Skripte sauber, `bash -n` ohne Fehler.
+
+### Probe-Wiederherstellung auf Railway (13. und 14.12.2026)
+
+- Postgres auf Railway sichert seit 22:54:08 UTC am 13.12. mit pgBackRest in den Bucket `Postgres-PITR`. Die erste Vollsicherung ist `20261213-225408F`; frühere Zeitpunkte sind nicht wiederherstellbar.
+- Wiederhergestellt wurde auf **2026-12-13 23:30:00 UTC**, in einen neuen Dienst `postgres-probe-20261213` mit eigenem Volume. Der Dienst holte die Vollsicherung und spielte das Archiv bis zum Ziel nach.
+- Ein Hilfsdienst `pitr-pruefung` lief mit dem Image aus `tools/backup/Dockerfile` und führte `pitr-check.sh` gegen Quelle und Kopie aus. Für beide nutzte er die Rolle `aera_owner`; Passwort und Adressen kamen als Verweise auf die Variablen von Railway. Ergebnis vom 14.12., 07:07 UTC:
+  - Postgres 18, aus der Recovery heraus, Kopie und Quelle je 15 MB.
+  - Migrationen: 32, alle abgeschlossen, die letzte `20261213180000_wiederherstellung`, gleich wie in der Quelle.
+  - Schema: 1692 Trigger, Constraints, Indizes und Funktionen, alle gleich geschrieben.
+  - Kontobuch: 0 Buchungen. In der Vorschau gibt es noch keine Zahlungen, weil die Stripe-Schlüssel fehlen (F-26).
+  - `audit_log`: 425 Zeilen vor 23:15 gleich, dazu 3 neuere gleich in der Quelle. Die jüngste Zeile der Kopie ist von 23:25:47 UTC; die Quelle hat seither 107 mehr. Die übrigen nur ergänzten Tabellen sind leer.
+  - Die Kopie weist Änderungen am Kontobuch ab (AE001).
+  - **«Point-in-time restore check passed.»**
+- Danach habe ich den Hilfsdienst, den Dienst `postgres-probe-20261213` und dessen Volume gelöscht. In «vorschau» stehen wieder nur die Dienste aus Teil 3.
+- **Grenzen:**
+  - Auf Railway war das Kontobuch leer. Ein Kontobuch mit Buchungen prüfen die Probe-Wiederherstellung lokal (730 Buchungen) und `test-pitr-check.sh` mit eigens gebauten Fällen.
+  - Der wiederhergestellte Dienst lief wegen der Unterbrechung der Sitzung rund 7½ Stunden, bis die Prüfung lief. Künftig wird er gleich danach gelöscht.
+  - `describe-database` aus dem Railway-Werkzeug antwortete in dieser Zeit mit einem Formatfehler. Den Stand der Archivierung habe ich deshalb aus den Logs gelesen.
+
+### CI
+
+**CI für `f1a89c6`** (Lauf 49180331964): **grün**, alle vier Jobs.
+
+- «Lint, types, tests»: gleiche Zahlen wie in Teil 3. Im neuen Schritt:
+  - Probe-Wiederherstellung bestanden: 89 Tabellen, 32 Migrationen, die CI-Datenbank ohne Buchungen, AE001 greift.
+  - `test-pitr-check.sh` 13 von 13.
+  - `test-offsite.sh` 14 von 14; der Fall «nur hochladen» ist übersprungen, weil der S3-Ersatz der CI keine IAM-Regeln hat.
+- Ende-zu-Ende:
+  - Chromium: 220 grün.
+  - Firefox: 209 grün, 10 übersprungen, **1 wackelig**.
+  - WebKit: 209 grün, 10 übersprungen, **1 wackelig**.
+- Die zwei wackeligen Tests waren beim zweiten Versuch grün. Beide scheiterten an einer Verbindung, die der Dev-Server von Next schloss, während die nächste Anfrage darauf losging:
+  - Firefox, 390 px, `erstattungen.spec.ts` «a membership refunded in full ends at once»: Eine Abfrage in `untilAera` (`expect.poll`) endete mit `read ECONNRESET`. Wirft die Abfrage selbst, bricht `expect.poll` sofort ab und wartet nicht weiter.
+  - WebKit, 390 px, `erstattungen.spec.ts` «a dispute locks the purchase…»: Der Stripe-Ersatz konnte ein Ereignis nicht zustellen (`fetch failed`). Seit Teil 3 gehen die Ereignisse über den Web-Server an die api.
+- **Behoben in diesem Teil:**
+  - Der Stripe-Ersatz sendet ein Ereignis noch einmal, wenn die Verbindung ohne Antwort abbricht, höchstens dreimal. Das macht Stripe auch. Es ist dasselbe Ereignis mit derselben ID; der Webhook nimmt es nur einmal auf. Eine Antwort ist endgültig, auch eine Fehlerantwort.
+  - Die Abfragen in `expect.poll` laufen über `pollGet` (`apps/web/e2e/support/poll.ts`). Eine abgebrochene Verbindung zählt dort als «noch keine Antwort», jeder andere Fehler bleibt ein Fehler. Umgestellt sind alle zehn solchen Abfragen.
+  - Geprüft habe ich das mit einem Server, der die erste Verbindung abbricht. Ergebnis: ein zweiter Versand mit derselben Ereignis-ID; eine Fehlerantwort ohne neuen Versand; Aufgeben nach drei Abbrüchen; `pollGet` liefert null und danach die Antwort, und ECONNREFUSED wird weiter gemeldet.
+  - Das Ergebnis der CI folgt im nächsten Commit.
+
+### Offen
+
+- **F-78:** Speicher, Zugang und öffentlicher Schlüssel für die Sicherung ausserhalb von Railway. In F-78 steht jetzt, was Alexander dafür anlegt. Erst dann kommt der Job als Cron-Dienst auf Railway, mit einer ersten Probe-Wiederherstellung von dort.
+- Die nächste Probe-Wiederherstellung ist in einem Quartal fällig (PRD Abschnitt 12). Nach F-78 nimmt sie abwechselnd eine Sicherung von Railway und eine von ausserhalb.

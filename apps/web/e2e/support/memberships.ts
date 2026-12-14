@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { openPage, pageOrigin, setUpSecondFactor, type Creator } from './creator';
 import { hydrated } from './hydration';
+import { pollGet } from './poll';
 import { setUpPayout } from './shop';
 import { PAY_WITH } from './stripe-js';
 
@@ -230,8 +231,8 @@ export async function untilAera(
   await expect
     .poll(
       async () => {
-        const response = await page.request.get(`${WEB_ORIGIN}/v1/me/subscriptions`);
-        if (!response.ok()) return false;
+        const response = await pollGet(page.request, `${WEB_ORIGIN}/v1/me/subscriptions`);
+        if (response === null || !response.ok()) return false;
         const { memberships } = (await response.json()) as { memberships: MineSeen[] };
         const seen = memberships.find((membership) => membership.id === membershipId);
         return seen !== undefined && is(seen);

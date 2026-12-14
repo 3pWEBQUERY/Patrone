@@ -2,6 +2,7 @@ import { createPrismaClient } from '@aera/db';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { openPage, setUpSecondFactor, type Creator } from './creator';
 import { hydrated } from './hydration';
+import { pollGet } from './poll';
 
 /**
  * A live page for the fan area (BAUPLAN section 15): a free tier, a post
@@ -67,7 +68,8 @@ export async function uploadAudio(
   await expect
     .poll(
       async () => {
-        const response = await page.request.get(`${base}/${media.id}`);
+        const response = await pollGet(page.request, `${base}/${media.id}`);
+        if (response === null) return null;
         return ((await response.json()) as { status: string }).status;
       },
       { message: `${fileName} is checked`, timeout: 60_000 },

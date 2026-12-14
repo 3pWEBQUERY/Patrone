@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
 import { pageOrigin, signUp } from './support/creator';
 import { hydrated } from './support/hydration';
+import { pollGet } from './support/poll';
 import { livePage } from './support/staff';
 
 /**
@@ -108,7 +109,8 @@ test.describe('discovery feed (section 13)', () => {
     await fan.goto('/entdecken');
     await expect
       .poll(async () => {
-        const response = await fan.request.get('/v1/me/watchlist');
+        const response = await pollGet(fan.request, '/v1/me/watchlist');
+        if (response === null) return [];
         const body = (await response.json()) as FeedAnswer;
         return body.cards.map((entry) => entry.creatorId);
       })
