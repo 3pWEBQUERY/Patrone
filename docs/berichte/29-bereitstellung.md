@@ -267,6 +267,7 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
   - ein Präfix, das Stripe nicht kennt.
 
   Die Hinweise nennen weder Zeichen noch Länge des Werts. Die Signaturschlüssel prüft die api jetzt ebenso streng. Bisher genügte der Anfang `whsec_`: Ein Zeilenumbruch am Ende wäre durchgekommen, und danach wäre jedes Ereignis an der Signatur gescheitert.
+- **Befund nach dem Ausliefern dieses Commits (`cb3a7bc`, 11:51 UTC):** api und worker melden beide «the value is a publishable key (pk_)». In `STRIPE_SECRET_KEY` steht also der veröffentlichbare Schlüssel statt des geheimen. Der geheime steht im Dashboard der Sandbox unter Entwickler › API-Schlüssel, Abschnitt «Standardschlüssel», als «Secret key» mit `sk_test_…` und ist erst nach «Reveal test key» sichtbar. Die api bleibt auf `a6a4b26b`, der worker ausgefallen, bis der Wert ersetzt ist. Ob die zwei Signaturschlüssel stimmen, zeigt erst das nächste Ausliefern: Die Prüfung erreicht sie nur mit einem gültigen geheimen Schlüssel.
 
 ### Tests
 
@@ -284,6 +285,8 @@ Bezahlen bleibt im Staging gesperrt, bis die Schlüssel da sind (F-26). Die Schl
 - Ende-zu-Ende in 18 Minuten: Chromium 220 grün; Firefox 210 grün, 10 übersprungen; WebKit 209 grün, 10 übersprungen, **1 wackelig**.
 - Der wackelige Test: `bibliothek.spec.ts` «lists what a fan holds and picks audio up where it stopped» bei 390 px in WebKit. Im ersten Versuch war die Seite 578 statt höchstens 390 px breit (`scrollWidth`), im zweiten grün. Bei 1440 px und in Chromium und Firefox war er grün. Die Ursache ist nicht gefunden: Lokal gibt es kein WebKit, und die CI behält keine Spuren der Browser-Tests. In Bibliothek, Navigation «Dein Bereich» und Titel steht kein Element mit fester Breite über 390 px (die Navigation bricht um, der Titel schneidet ab). Die Prüfung bleibt, wie sie ist. Tritt der Fehler wieder auf, kommt eine Spur des Tests dazu.
 - Damit sind die Weiterleitung der Stripe-Ereignisse über das Web und der zweite Signaturschlüssel in der CI geprüft.
+
+**CI für `8a83b34`** (Lauf 49271472328, nur Doku seit `3e5d6ef`): **grün.** «Lint, types, tests» in 6¼ Minuten, Ende-zu-Ende in Chromium, Firefox und WebKit grün (bis 11:29 UTC). Der Lauf für `a3e3bb0` (49270208555) wurde durch den neueren abgebrochen.
 
 ### Offen
 

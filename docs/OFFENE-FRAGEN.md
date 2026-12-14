@@ -991,6 +991,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
     - Er steht ohne Anführungszeichen und ohne `STRIPE_SECRET_KEY=` davor.
 
     Dasselbe gilt für die zwei Signaturschlüssel (`whsec_…`). Nach dem nächsten Ausliefern nennt das Log die Art des Fehlers, ohne den Wert zu zeigen.
+  - **Nachtrag 14.12.2026, Befund:** Das Log nennt den Fehler: In `STRIPE_SECRET_KEY` steht der veröffentlichbare Schlüssel (`pk_test_…`). Der geheime Schlüssel steht in der Sandbox «Aera.so» unter Entwickler › API-Schlüssel, Abschnitt «Standardschlüssel», Zeile «Secret key» (`sk_test_…`, sichtbar nach «Reveal test key»). Er gehört in `STRIPE_SECRET_KEY`, der veröffentlichbare in `STRIPE_PUBLISHABLE_KEY`.
 
 ---
 
