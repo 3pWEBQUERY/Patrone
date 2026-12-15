@@ -259,6 +259,7 @@ describe('the form', () => {
             byteSize: 10,
             status: 'ready',
             locked: true,
+            description: 'Mara am Flügel',
           },
         ],
         linkUrl: null,
@@ -267,7 +268,14 @@ describe('the form', () => {
       settings,
     );
     expect(image.uploads).toEqual([
-      { id: 'm1', fileName: 'a.jpg', byteSize: 10, status: 'ready', locked: true },
+      {
+        id: 'm1',
+        fileName: 'a.jpg',
+        byteSize: 10,
+        status: 'ready',
+        locked: true,
+        description: 'Mara am Flügel',
+      },
     ]);
     expect(
       postForm(stored({ kind: 'link', linkUrl: 'https://x.ch/' }), noTemplates, settings).link,
@@ -287,7 +295,16 @@ describe('the form', () => {
   it('drops uploads of another sort when the kind changes', () => {
     const form = fresh({
       kind: 'image',
-      uploads: [{ id: 'm1', fileName: 'a.jpg', byteSize: 1, status: 'ready', locked: false }],
+      uploads: [
+        {
+          id: 'm1',
+          fileName: 'a.jpg',
+          byteSize: 1,
+          status: 'ready',
+          locked: false,
+          description: '',
+        },
+      ],
     });
     expect(changeKind(form, 'image')).toBe(form);
     expect(changeKind(form, 'audio').uploads).toEqual([]);
@@ -315,6 +332,7 @@ describe('the form', () => {
       byteSize: 1,
       status: 'ready' as const,
       locked: false,
+      description: '',
     };
     const form = fresh({ kind: 'image', uploads: [upload] });
     const closed = withAccess(form, { ...form.access, audience: 'members' });
@@ -420,20 +438,47 @@ describe('reading the form', () => {
 
   it('locks uploads only on posts that are not public', () => {
     const uploads = [
-      { id: 'm1', fileName: 'a.jpg', byteSize: 1, status: 'ready' as const, locked: true },
-      { id: 'm2', fileName: 'b.jpg', byteSize: 1, status: 'processing' as const, locked: false },
+      {
+        id: 'm1',
+        fileName: 'a.jpg',
+        byteSize: 1,
+        status: 'ready' as const,
+        locked: true,
+        description: '  Mara\n am Flügel ',
+      },
+      {
+        id: 'm2',
+        fileName: 'b.jpg',
+        byteSize: 1,
+        status: 'processing' as const,
+        locked: false,
+        description: ' ',
+      },
     ];
     expect(readPostForm(fresh({ kind: 'image', uploads }), settings, 'publish', now)).toMatchObject(
       {
         ok: true,
         body: {
           media: [
-            { id: 'm1', locked: false },
-            { id: 'm2', locked: false },
+            // F-43: one trimmed line; nothing typed is none.
+            { id: 'm1', locked: false, description: 'Mara am Flügel' },
+            { id: 'm2', locked: false, description: null },
           ],
         },
       },
     );
+    // Only pictures have a description.
+    expect(
+      readPostForm(
+        fresh({
+          kind: 'audio',
+          uploads: uploads.slice(0, 1).map((upload) => ({ ...upload, description: 'Ein Lied' })),
+        }),
+        settings,
+        'publish',
+        now,
+      ),
+    ).toMatchObject({ ok: true, body: { media: [{ id: 'm1', description: null }] } });
     const members = fresh({
       kind: 'image',
       uploads,

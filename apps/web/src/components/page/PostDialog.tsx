@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  IMAGE_DESCRIPTION_MAX_LENGTH,
   LINK_URL_MAX_LENGTH,
   POLL_OPTION_MAX_LENGTH,
   POLL_OPTIONS_MAX,
@@ -407,6 +408,7 @@ export function PostDialog({
               status: result.media.status,
               // A file of a closed post starts behind the glass.
               locked: current.access.audience !== 'public',
+              description: '',
             },
           ],
         }));
@@ -639,6 +641,27 @@ export function PostDialog({
                         />
                         <span id={ids(`lock-${upload.id}`)}>{t('locked')}</span>
                       </label>
+                    )}
+                    {purpose === 'image' && (
+                      <TextField
+                        className={styles.uploadDescription}
+                        label={t('imageDescription')}
+                        // The visible label first, then which picture it is for.
+                        aria-label={`${t('imageDescription')}, ${upload.fileName}`}
+                        hint={t('imageDescriptionHint')}
+                        value={upload.description}
+                        maxLength={IMAGE_DESCRIPTION_MAX_LENGTH}
+                        autoComplete="off"
+                        onChange={(event) => {
+                          const description = event.target.value;
+                          change((current) => ({
+                            ...current,
+                            uploads: current.uploads.map((entry) =>
+                              entry.id === upload.id ? { ...entry, description } : entry,
+                            ),
+                          }));
+                        }}
+                      />
                     )}
                     <IconButton
                       icon="cross"

@@ -57,3 +57,12 @@ Punkte 1 (Rechtstexte, zu F-17), 4 und 5 waren schon so gebaut. Neu:
   - API `onboarding.test.ts` (Sperre ab eingerichteter Auszahlung, gleiches Datum geht, anderes nicht, eine Änderung nach Freigabe; 29 bestanden), `admin.test.ts` (Ansicht, nur Admins, Grund nötig, 404, Protokoll; 25 bestanden), dazu Architektur, Löschung, App (35 bestanden).
   - Browser in Chromium 1440 und 390 px: neuer Fall in `auszahlung.spec.ts` (Auszahlung einrichten, Felder nur lesbar mit Hinweis und Mail-Link, Freigabe im Support mit Grund, danach wieder änderbar, Barrierefreiheit geprüft): 2 bestanden.
 - **Ansicht:** Schritt 1 und Support bei 390 und 1440 px angesehen. Die nur lesbaren Felder sehen aus wie die anderen; der Hinweis darunter erklärt es.
+
+## F-43 Beschreibung (Alternativtext) für Bilder in Beiträgen
+
+- **Gebaut:**
+  - Im Dialog «Beitrag» hat jedes Bild das Feld «Beschreibung (für Screenreader)» mit dem Hinweis «Freiwillig. Sag in einem Satz, was das Bild zeigt. Höchstens 300 Zeichen.» Der Name des Felds nennt für Screenreader auch die Datei («…, pult.png»).
+  - Gespeichert wird eine Zeile ohne Leerraum am Rand (`normalizeImageDescription`, `IMAGE_DESCRIPTION_MAX_LENGTH` in `packages/domain`); leer heisst keine. Spalte `post_media.description` mit Prüfung in der Datenbank (1 bis 300 Zeichen, eine Zeile; Migration `20261215100000_bildbeschreibung`). Die API lehnt zu lange Texte (`media_description_too_long`) und Beschreibungen bei anderen Dateien als Bildern ab (`media_description_not_allowed`).
+  - Die Fan-Ansicht liefert die Beschreibung nur mit dem Bild selbst. Ein gesperrtes Bild hinter Milchglas gibt sie nicht preis (Regel 4); es bleibt `alt=""` wie die verschwommene Vorschau. Ohne Beschreibung steht `alt=""` wie bisher.
+- **Tests:** API `posts.test.ts` (Zeile und Leerraum, ohne Feld keine, 300 Zeichen gehen, 301 nicht, nicht bei Audio; Gast sieht nur die Beschreibung des offenen Bilds und nichts vom gesperrten, Mitglied beide): 29 bestanden. Web `posts.test.ts` (Formular, gesendeter Text, nur bei Bildern): 44 bestanden, `src/components/page` 194. Browser in Chromium 1440 und 390 px: `beitraege.spec.ts` «shows pictures and a poll on the page itself» erweitert (Beschreibungen tippen, Barrierefreiheit, `alt` beim Gast und beim Mitglied): 2 bestanden.
+- **Ansicht:** Dialog bei 390 und 1440 px angesehen. Das Feld steht in der Zeile des Bilds unter Name und «Gesperrt».

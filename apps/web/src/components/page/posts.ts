@@ -1,4 +1,5 @@
 import {
+  normalizeImageDescription,
   glassTextProblem,
   joinBody,
   linkUrlProblem,
@@ -107,6 +108,8 @@ export interface PostUpload {
   readonly status: MediaFileStatus;
   /** V-4: opens only with the post. */
   readonly locked: boolean;
+  /** F-43: the description as typed; only pictures have one. */
+  readonly description: string;
 }
 
 export interface LaterForm {
@@ -258,12 +261,13 @@ export function postForm(
     title: post.title,
     text:
       post.access.audience === 'public' ? wholeBody(post.body) : joinBody(post.body, settings.mark),
-    uploads: post.media.map(({ id, fileName, byteSize, status, locked }) => ({
+    uploads: post.media.map(({ id, fileName, byteSize, status, locked, description }) => ({
       id,
       fileName,
       byteSize,
       status,
       locked,
+      description: description ?? '',
     })),
     answers: answers.length > 0 ? answers : ['', ''],
     link: post.linkUrl ?? '',
@@ -375,7 +379,11 @@ export interface PostBodyToSave {
   readonly kind: PostKind;
   readonly title: string;
   readonly body: PostBody;
-  readonly media: readonly { readonly id: string; readonly locked: boolean }[];
+  readonly media: readonly {
+    readonly id: string;
+    readonly locked: boolean;
+    readonly description: string | null;
+  }[];
   readonly pollOptions: readonly string[];
   readonly linkUrl: string | null;
   readonly access: AccessBody;
@@ -514,6 +522,8 @@ export function readPostForm(
         id: upload.id,
         // On a post everyone reads there is nothing to lock.
         locked: audience !== 'public' && upload.locked,
+        description:
+          purposeOf(kind) === 'image' ? normalizeImageDescription(upload.description) : null,
       })),
       pollOptions: answers,
       linkUrl: kind === 'link' ? link : null,

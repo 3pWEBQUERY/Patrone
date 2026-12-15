@@ -893,7 +893,9 @@
     "foundMore": "More than {count} posts found.",
     "noneFound": "No posts found.",
     "noneFoundText": "Try other words or reset the filters.",
-    "resetFilters": "Reset filters"
+    "resetFilters": "Reset filters",
+    "imageDescription": "Description (for screen readers)",
+    "imageDescriptionHint": "Optional. Say in one sentence what the picture shows. At most 300 characters."
   },
   "glass": {
     "open": "Set up frosted glass",

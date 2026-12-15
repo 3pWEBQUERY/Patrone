@@ -33,6 +33,8 @@ import {
   postAccessProblem,
   postBodyProblem,
   postMediaProblem,
+  imageDescriptionProblem,
+  normalizeImageDescription,
   postRules,
   postTitleProblem,
   PRICE_KINDS,
@@ -187,6 +189,8 @@ const postMediaView = z.object({
   status: z.enum(MEDIA_STATUSES),
   /** V-4: opens only with the post. */
   locked: z.boolean(),
+  /** F-43: what a picture shows, for screen readers; null without one. */
+  description: z.string().nullable(),
 });
 
 export const postEditView = z.object({
@@ -258,6 +262,8 @@ const fanMediaView = z.object({
   height: z.number().int().nullable(),
   /** The stored versions, for /v1/creators/:creatorId/media/:mediaId/files/:variant. */
   variants: z.array(z.string()),
+  /** F-43: the picture's text alternative; it comes only with the file. */
+  description: z.string().nullable(),
 });
 
 const fanPriceView = z.object({
@@ -393,6 +399,7 @@ const POST_SELECT = {
     orderBy: { position: 'asc' },
     select: {
       locked: true,
+      description: true,
       media: {
         select: {
           id: true,
@@ -450,9 +457,9 @@ const isPostPurpose = (purpose: string): purpose is (typeof POST_PURPOSES)[numbe
 
 /** Uploads still there (the trash is not shown), in their order. */
 function uploadsOf(row: PostRow) {
-  return row.media.flatMap(({ locked, media }) =>
+  return row.media.flatMap(({ locked, description, media }) =>
     media.deletedAt === null && isPostPurpose(media.purpose)
-      ? [{ ...media, purpose: media.purpose, locked }]
+      ? [{ ...media, purpose: media.purpose, locked, description }]
       : [],
   );
 }
@@ -498,6 +505,7 @@ function editViewOf(
       byteSize: Number(media.byteSize),
       status: media.status,
       locked: media.locked,
+      description: media.description,
     })),
     poll:
       row.kind === 'poll'
@@ -849,6 +857,7 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
           width: media.width,
           height: media.height,
           variants: storedVariants.parse(media.variants).map((variant) => variant.name),
+          description: media.description,
         })),
         lockedMedia: glass === null ? 0 : glass.lockedMedia ? lockedUploads.length : null,
         lockedPreviews:
@@ -977,7 +986,16 @@ export const postBody = z.object({
   title: z.string().max(1000),
   /** Split at the paywall mark by the editor (V-3). */
   body: z.object({ free: z.string().max(20_000), locked: z.string().max(20_000) }),
-  media: z.array(z.object({ id: z.uuid(), locked: z.boolean() })).max(40),
+  media: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        locked: z.boolean(),
+        /** F-43: only for pictures; empty counts as none. */
+        description: z.string().max(4000).nullable().default(null),
+      }),
+    )
+    .max(40),
   pollOptions: z.array(z.string().max(1000)).max(POLL_OPTIONS_MAX * 2),
   linkUrl: z.string().max(5000).nullable(),
   access: accessBody,
@@ -1020,7 +1038,11 @@ export interface CheckedPost extends CheckedAccess {
   readonly title: string;
   readonly freeBody: string;
   readonly lockedBody: string;
-  readonly media: readonly { readonly mediaId: string; readonly locked: boolean }[];
+  readonly media: readonly {
+    readonly mediaId: string;
+    readonly locked: boolean;
+    readonly description: string | null;
+  }[];
   readonly pollOptions: readonly string[];
   readonly linkUrl: string | null;
   readonly status: PostStatus;
@@ -1087,6 +1109,20 @@ export function checkPost(
   if (new Set(body.media.map((media) => media.id)).size !== body.media.length) {
     throw unprocessable('media_repeated', 'Each upload once');
   }
+  const media = body.media.map((upload) => ({
+    mediaId: upload.id,
+    locked: upload.locked,
+    description: normalizeImageDescription(upload.description),
+  }));
+  for (const upload of media) {
+    if (upload.description === null) continue;
+    if (purposeFor(kind) !== 'image') {
+      throw unprocessable('media_description_not_allowed', 'Only a picture has a description');
+    }
+    if (imageDescriptionProblem(upload.description) !== null) {
+      throw unprocessable('media_description_too_long', 'The description is too long');
+    }
+  }
 
   let pollOptions: string[] = [];
   if (kind === 'poll') {
@@ -1130,7 +1166,7 @@ export function checkPost(
     title,
     freeBody: parts.free,
     lockedBody: parts.locked,
-    media: body.media.map((media) => ({ mediaId: media.id, locked: media.locked })),
+    media,
     pollOptions,
     linkUrl,
     status: body.status,

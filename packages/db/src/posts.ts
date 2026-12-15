@@ -98,6 +98,8 @@ export interface PostUpload {
   readonly mediaId: string;
   /** V-4: opens only with the post. */
   readonly locked: boolean;
+  /** F-43: what a picture shows, for screen readers; none if left out. */
+  readonly description?: string | null;
 }
 
 /** Shows exactly these uploads in this order. Call it inside a transaction. */
@@ -119,6 +121,7 @@ export async function setPostMedia(
       creatorId,
       position,
       locked: upload.locked,
+      description: upload.description ?? null,
     })),
   });
 }

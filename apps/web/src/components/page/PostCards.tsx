@@ -1047,7 +1047,7 @@ function FanMedia({
           {images.map((item) => {
             const sources = imageSources(item, source(item));
             return (
-              // Pictures carry no description yet (F-43); the text around them speaks.
+              // F-43: without a description the picture is decoration; the text speaks.
               <img
                 key={item.id}
                 src={sources.src}
@@ -1057,7 +1057,7 @@ function FanMedia({
                 {...(item.width === null || item.height === null
                   ? {}
                   : { width: item.width, height: item.height })}
-                alt=""
+                alt={item.description ?? ''}
                 loading="lazy"
                 decoding="async"
               />

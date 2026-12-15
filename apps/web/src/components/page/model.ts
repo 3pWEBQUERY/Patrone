@@ -137,6 +137,8 @@ export interface PostMediaEdit {
   readonly status: MediaFileStatus;
   /** V-4: opens only with the post. */
   readonly locked: boolean;
+  /** F-43: what a picture shows, for screen readers; null without one. */
+  readonly description: string | null;
 }
 
 export interface PostEditView {
@@ -235,6 +237,8 @@ export interface PostFanMedia {
   readonly height: number | null;
   /** The stored versions, for /v1/creators/:creatorId/media/:mediaId/files/:variant. */
   readonly variants: readonly string[];
+  /** F-43: the picture's text alternative; null makes it decoration. */
+  readonly description: string | null;
 }
 
 /** A locked upload as the glass shows it; null fields are hidden. */

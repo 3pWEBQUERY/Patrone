@@ -1215,14 +1215,17 @@ model PostAccessRuleTier {
 /// An upload a post shows, in order. The upload's purpose matches the
 /// post's kind (trigger); each upload belongs to one post.
 model PostMedia {
-  postId    String   @map("post_id") @db.Uuid
-  mediaId   String   @map("media_id") @db.Uuid
-  creatorId String   @map("creator_id") @db.Uuid
-  position  Int
+  postId      String   @map("post_id") @db.Uuid
+  mediaId     String   @map("media_id") @db.Uuid
+  creatorId   String   @map("creator_id") @db.Uuid
+  position    Int
   /// V-4: a locked file opens only with the post; an open one to everyone
   /// who sees the post's card.
-  locked    Boolean  @default(true)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  locked      Boolean  @default(true)
+  /// F-43: what a picture shows, for screen readers; one line of 1 to 300
+  /// characters (check constraint), only for pictures. Served with the file.
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   post    Post    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)

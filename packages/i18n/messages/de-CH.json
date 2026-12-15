@@ -893,7 +893,9 @@
     "foundMore": "Mehr als {count} Beiträge gefunden.",
     "noneFound": "Keine Beiträge gefunden.",
     "noneFoundText": "Versuch es mit anderen Wörtern oder setze die Filter zurück.",
-    "resetFilters": "Filter zurücksetzen"
+    "resetFilters": "Filter zurücksetzen",
+    "imageDescription": "Beschreibung (für Screenreader)",
+    "imageDescriptionHint": "Freiwillig. Sag in einem Satz, was das Bild zeigt. Höchstens 300 Zeichen."
   },
   "glass": {
     "open": "Milchglas einstellen",

@@ -72,7 +72,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-40~~ | ~~Trinkgeld-Beträge in EUR und USD~~ | – | – | entschieden (Claude), erledigt |
 | F-41 | Wie Fans der kostenlosen Follower-Stufe beitreten | nichts (wird gebaut, Abschnitt 30) | vor 10 | entschieden (Claude), wird gebaut |
 | ~~F-42~~ | ~~Mehrere Paywall-Marken in einem Beitrag~~ | – | – | entschieden (Claude), erledigt |
-| F-43 | Beschreibung (Alternativtext) für Bilder in Beiträgen | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
+| ~~F-43~~ | ~~Beschreibung (Alternativtext) für Bilder in Beiträgen~~ | – | – | entschieden (Claude), erledigt |
 | F-44 | Was die «Länge des Anrisses» einstellt | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
 | F-45 | Standbild und Ausschnitt bei Video und Audio | Standbild und Ausschnitt (M-4) in 9 | vor 16 | offen |
 | F-46 | Kommentare: Name der Fans, Reaktionen, Anpinnen | nichts (wird gebaut, Abschnitt 30) | vor 14 | entschieden (Claude), wird gebaut |
@@ -434,7 +434,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nur mehrere Marken. Gebraucht vor Abschnitt 9 (Milchglas), weil dort die Antwort für Fans festgelegt wird.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: eine Marke, wie in der Vorlage. Mehrere Marken erst bei Bedarf, mit eigenem Entwurf. Die Übergangslösung bleibt.
 
-### F-43 Beschreibung (Alternativtext) für Bilder in Beiträgen
+### ~~F-43 Beschreibung (Alternativtext) für Bilder in Beiträgen~~
 - **Frage:** Sollen Creator zu jedem Bild in einem Beitrag eine kurze Beschreibung für Screenreader angeben können?
 - **Hintergrund:**
   - PRD Abschnitt 12 verlangt Barrierefreiheit nach WCAG 2.2 AA. Für Bilder mit Inhalt heisst das: eine Textalternative (Kriterium 1.1.1).
@@ -446,7 +446,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Bilder hinter Milchglas geben ihre Beschreibung erst frei, wenn der Fan den Beitrag lesen darf (Regel 4: nichts Gesperrtes ausliefern).
 - **Bis zur Antwort:** Kein Feld. Bilder stehen mit `alt=""`, und der Code verweist auf F-43.
 - **Blockiert:** nur die Bildbeschreibung. Gebraucht vor Abschnitt 11 (Veröffentlichen), damit Seiten nicht ohne sie online gehen.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### F-44 Was die «Länge des Anrisses» einstellt
 - **Frage:** Was genau stellt die «Länge des Anrisses» ein, die M-7 je Seite und je Beitrag verlangt?
