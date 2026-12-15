@@ -680,6 +680,61 @@ function disputeNotice(
   return { subject: format(job.locale, texts.subject, values), text, html };
 }
 
+function tierClosing(job: Extract<EmailJob, { kind: 'tier_closing' }>, t: Catalog): RenderedEmail {
+  const texts = t.tierClosing;
+  const values = {
+    event: job.event,
+    page: job.pageName,
+    tier: job.tierName,
+    access: job.access,
+    date:
+      job.date === null
+        ? ''
+        : new Intl.DateTimeFormat(job.locale, {
+            dateStyle: 'long',
+            timeZone: job.timeZone,
+          }).format(new Date(job.date)),
+  };
+  const lead = format(
+    job.locale,
+    job.event === 'closing'
+      ? texts.closing
+      : job.event === 'change_dropped'
+        ? texts.changeDropped
+        : texts.withdrawn,
+    values,
+  );
+  const fact = [
+    format(job.locale, texts.fact, values),
+    ...(job.event === 'closing' && job.access !== 'ended' ? [texts.noCharge] : []),
+  ].join(' ');
+  const url = escapeHtml(job.url);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(lead)}</p>`,
+      `<p style="margin:0 0 24px">${escapeHtml(fact)}</p>`,
+      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    lead,
+    '',
+    fact,
+    '',
+    `${texts.button}: ${job.url}`,
+    '',
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
 function pageClosing(job: Extract<EmailJob, { kind: 'page_closing' }>, t: Catalog): RenderedEmail {
   const texts = t.pageClosing;
   const values = {
@@ -956,6 +1011,8 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return disputeNotice(job, t);
     case 'page_closing':
       return pageClosing(job, t);
+    case 'tier_closing':
+      return tierClosing(job, t);
     case 'statement_ready':
       return statementReady(job, t);
     case 'inbox_paid':

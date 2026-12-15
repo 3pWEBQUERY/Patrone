@@ -57,6 +57,7 @@ import {
   type InboxLink,
 } from './checkout.js';
 import { CLOSURES_EVERY_MS, runClosure, sweepClosures } from './closures.js';
+import { TIER_CLOSURES_EVERY_MS, runTierClosure, sweepTierClosures } from './tier-closures.js';
 import type { QueuedJob } from './data-export.js';
 import { fraudWarningEvent, isFraudWarningEvent } from './fraud-warnings.js';
 import type { RecoverySettings } from './membership-mail.js';
@@ -929,6 +930,10 @@ export function paymentsProcessor(deps: PaymentsDeps): (job: Job) => Promise<unk
         return sweepClosures(deps);
       case 'closure':
         return runClosure(deps, data);
+      case 'tier_closures':
+        return sweepTierClosures(deps);
+      case 'tier_closure':
+        return runTierClosure(deps, data);
     }
   };
 }
@@ -939,6 +944,7 @@ const SHORT_JOBS: ReadonlySet<PaymentsJob['kind']> = new Set([
   'refund',
   'transfer_reversal',
   'closure',
+  'tier_closure',
 ]);
 
 /** E-mails queued by this worker are kept a day under their id, against doubles. */
@@ -1082,6 +1088,11 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
     'payments-closures',
     { every: CLOSURES_EVERY_MS },
     { name: 'closures', data: { kind: 'closures' } },
+  );
+  await queue.upsertJobScheduler(
+    'payments-tier-closures',
+    { every: TIER_CLOSURES_EVERY_MS },
+    { name: 'tier_closures', data: { kind: 'tier_closures' } },
   );
   await queue.upsertJobScheduler(
     'payments-reconcile',

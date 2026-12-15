@@ -663,7 +663,8 @@
       "logoUpload": "Logo hochladen",
       "logoChange": "Logo ersetzen",
       "logoRemove": "Logo entfernen"
-    }
+    },
+    "tierClosingNoticeMember": "Deine Stufe gibt es nicht mehr. Deine Mitgliedschaft verlängert sich nicht mehr; bis zu ihrem Ende bleibt alles für dich offen."
   },
   "offers": {
     "tierNew": "Neue Stufe",
@@ -715,8 +716,7 @@
       "fileUnavailable": "Eine Datei ist nicht mehr verfügbar. Lade sie noch einmal hoch.",
       "fileTooLarge": "Die Datei ist grösser als {size}. Nimm eine kleinere Datei.",
       "fileRejected": "Diese Datei können wir nicht verwenden. Versuch es mit einer anderen.",
-      "tooManyFiles": "Höchstens {max} Dateien je Produkt.",
-      "tierHasMembers": "Diese Stufe hat laufende Mitgliedschaften. Du kannst sie löschen, sobald keine mehr läuft."
+      "tooManyFiles": "Höchstens {max} Dateien je Produkt."
     },
     "more": "Weitere Einstellungen",
     "freeTier": "Kostenlose Stufe",
@@ -754,7 +754,14 @@
     "noMainPrice": "Noch kein Preis in {currency}.",
     "seatLimitCard": "Höchstens {count} Mitglieder",
     "fanCurrency": "Preise in",
-    "deleteKeepsProduct": "Wer das Produkt gekauft hat, behält es in der Bibliothek. Neu kaufen kann es niemand mehr."
+    "deleteKeepsProduct": "Wer das Produkt gekauft hat, behält es in der Bibliothek. Neu kaufen kann es niemand mehr.",
+    "tierDeletedEnding": "Stufe gelöscht. {count, plural, one {# Mitgliedschaft endet} other {# Mitgliedschaften enden}} am Ende der bezahlten Periode; die Mitglieder erhalten eine Nachricht.",
+    "tierKept": "Stufe behalten. Die Mitgliedschaften laufen weiter.",
+    "closingBadge": "Läuft aus",
+    "closingText": "Gelöscht. {count, plural, one {# Mitgliedschaft läuft} other {# Mitgliedschaften laufen}} noch bis spätestens am {date}. Neu beitreten kann niemand.",
+    "closingDone": "Gelöscht. Keine Mitgliedschaft läuft mehr; die Stufe verschwindet in Kürze.",
+    "keepTier": "Stufe behalten",
+    "deleteEndsMemberships": "{count, plural, one {# Mitgliedschaft endet} other {# Mitgliedschaften enden}} am Ende der bezahlten Periode, und die Mitglieder erhalten eine Nachricht. Bis dahin kannst du die Stufe behalten."
   },
   "posts": {
     "new": "Neuer Beitrag",
@@ -1976,6 +1983,18 @@
       "button": "Jetzt folgen",
       "leave": "Austreten kannst du jederzeit: auf der Seite, in deiner Bibliothek oder über den Abmeldelink in jeder E-Mail.",
       "notYou": "Wolltest du nicht folgen? Dann ignoriere diese E-Mail. Ohne den Link geschieht nichts."
+    },
+    "tierClosing": {
+      "subject": "{event, select, withdrawn {Die Stufe «{tier}» bei {page} bleibt} change_dropped {Dein Wechsel zu «{tier}» bei {page} fällt weg} other {Die Stufe «{tier}» bei {page} endet}}",
+      "preview": "{event, select, withdrawn {Die Stufe gibt es doch weiterhin.} change_dropped {Du bleibst in deiner bisherigen Stufe.} other {Eine Nachricht zu deiner Mitgliedschaft bei {page}}}",
+      "greeting": "Hallo",
+      "closing": "{page} hat die Stufe «{tier}» gelöscht. Danke, dass du sie als Mitglied unterstützt hast!",
+      "changeDropped": "{page} hat die Stufe «{tier}» gelöscht. Dein geplanter Wechsel in diese Stufe fällt deshalb weg, und du bleibst in deiner bisherigen Stufe.",
+      "withdrawn": "{page} behält die Stufe «{tier}» doch.",
+      "noCharge": "Deine Mitgliedschaft verlängert sich nicht mehr, und dir wird dafür nichts mehr abgebucht.",
+      "fact": "{access, select, ended {Deine Mitgliedschaft ist beendet.} renews {Deine Mitgliedschaft läuft wie bisher weiter. Nächste Zahlung am {date}.} other {Bis {date} bleibt alles für dich offen.}}",
+      "button": "Mitgliedschaft ansehen",
+      "footer": "Du bekommst diese E-Mail, weil du mit dieser Adresse bei Aera Mitglied bist."
     }
   },
   "auth": {
@@ -2471,10 +2490,13 @@
         "second_factor_required": "Bestätige zuerst deinen zweiten Faktor.",
         "provider_unavailable": "Der Zahlungsdienst antwortet gerade nicht. Versuche es gleich noch einmal.",
         "provider_rejected": "Der Zahlungsdienst hat die Änderung abgelehnt.",
-        "not_found": "Diese Mitgliedschaft gibt es nicht mehr. Lade die Seite neu."
+        "not_found": "Diese Mitgliedschaft gibt es nicht mehr. Lade die Seite neu.",
+        "page_closing": "Die Seite geht offline. Du kannst die Mitgliedschaft nur noch kündigen.",
+        "tier_closing": "Diese Stufe wurde gelöscht. Du kannst die Mitgliedschaft nur noch kündigen."
       },
       "pageClosing": "{page} geht offline. Deine Mitgliedschaft verlängert sich deshalb nicht mehr.",
-      "closingEnds": "Endet spätestens am {date}. Bis dahin bleibt alles für dich offen."
+      "closingEnds": "Endet spätestens am {date}. Bis dahin bleibt alles für dich offen.",
+      "tierClosing": "{page} hat die Stufe «{tier}» gelöscht. Deine Mitgliedschaft verlängert sich deshalb nicht mehr."
     },
     "inbox": {
       "pageTitle": "Postfach",

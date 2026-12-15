@@ -418,7 +418,7 @@ export async function buildApp({
     locks: actionLocks,
     now,
   });
-  await app.register(offerRoutes, { config, db, jobs: mediaJobs, now });
+  await app.register(offerRoutes, { config, db, jobs: mediaJobs, paymentJobs, now });
   await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
   await app.register(commentRoutes, { config, db, limiter, now });
   await app.register(followRoutes, { config, db, sessions, limiter, emails, now });

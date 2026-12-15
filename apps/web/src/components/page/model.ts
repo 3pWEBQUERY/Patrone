@@ -54,6 +54,21 @@ export interface TierEditView {
   readonly prices: readonly TierPrice[];
 }
 
+/** A tier as its team sees it: with its running paid memberships (F-63). */
+export interface TierEditorView extends TierEditView {
+  readonly members: number;
+}
+
+/** A paid tier deleted while memberships of it run (F-63). */
+export interface ClosingTierView {
+  readonly id: string;
+  readonly name: string;
+  /** Memberships of it still running. */
+  readonly members: number;
+  /** When the last of them ends at the latest; null once none runs. */
+  readonly endsBy: string | null;
+}
+
 export interface ProductPrice extends Price {
   /** With fans choosing: the suggested amount; `amount` is then the minimum. */
   readonly suggestedAmount: number | null;
@@ -442,7 +457,13 @@ export interface PageEditorView {
   readonly sections: readonly PageSection[];
   /** The main currency: prices are typed in it, the others are suggested. */
   readonly currency: string;
-  readonly tiers: readonly TierEditView[];
+  /** With the running paid memberships of each: deleting one with members ends them (F-63). */
+  readonly tiers: readonly TierEditorView[];
+  /**
+   * Paid tiers deleted while memberships of them ran (F-63): off the page
+   * until the last of those ends; «Stufe behalten» brings one back.
+   */
+  readonly closingTiers: readonly ClosingTierView[];
   readonly products: readonly ProductEditView[];
   /** The newest posts, drafts included; more with GET .../posts?cursor. */
   readonly posts: PostPageView;
@@ -668,6 +689,19 @@ export function fanSectionsOf(page: PublicPageView): readonly FanSection[] {
 export function isMemberOf(page: PublicPageView): boolean {
   return page.sections.some(
     (section) => section.kind === 'membership' && section.membership !== null,
+  );
+}
+
+/**
+ * The viewer's running membership is of a tier no longer on the page: it was
+ * deleted and runs out with the paid period (F-63).
+ */
+export function holdsDeletedTier(page: PublicPageView): boolean {
+  return page.sections.some(
+    (section) =>
+      section.kind === 'membership' &&
+      section.membership !== null &&
+      !section.tiers.some((tier) => tier.id === section.membership?.tierId),
   );
 }
 

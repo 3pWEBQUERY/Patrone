@@ -195,6 +195,7 @@ describe('the page in «Mein Bereich» (MB-1)', () => {
         benefits: [],
         seatLimit: null,
         prices: [{ currency: 'CHF', interval: 'month', amount: 600, converted: false }],
+        members: 0,
       },
     ]);
   });

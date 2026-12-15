@@ -203,6 +203,7 @@ function FanSectionBody({
         joined === null
           ? section.membership
           : { tierId: joined.tierId, status: 'active' as const, cancelAt: null };
+      const tierGone = mine !== null && !section.tiers.some((tier) => tier.id === mine.tierId);
       return (
         <div className={styles.tiers}>
           {section.tiers.map((tier) => {
@@ -221,6 +222,7 @@ function FanSectionBody({
                   join,
                   manageUrl: joining?.manageUrl ?? null,
                   follow: tier.kind === 'free' ? follow : null,
+                  tierGone,
                 }}
               />
             );

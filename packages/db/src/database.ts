@@ -23,6 +23,7 @@ import { createReversals, type Reversals } from './reversals.js';
 import { createIncome, type Income } from './income.js';
 import { createDiscovery, type Discovery } from './discovery.js';
 import { createClosures, type Closures } from './closures.js';
+import { createTierClosures, type TierClosures } from './tier-closures.js';
 import { createInbox, type Inbox } from './inbox.js';
 import { createStreamAlerts, type StreamAlerts } from './stream.js';
 import { createPayoutControl, type PayoutControl } from './payout-control.js';
@@ -105,6 +106,8 @@ export interface Database {
   readonly discovery: Discovery;
   /** Pages that run out while memberships end (section 20a, F-13): start, withdraw, complete. */
   readonly closures: Closures;
+  /** Paid tiers deleted while memberships of them run (F-63): start, withdraw, complete. */
+  readonly tierClosures: TierClosures;
   /** A fan's own conversations and the deadlines and reminders due across creators (section 24). */
   readonly inbox: Inbox;
   /** The page behind the link of a browser source for stream alerts (section 25, F-74). */
@@ -165,6 +168,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     income: createIncome(client),
     discovery: createDiscovery(client),
     closures: createClosures(client),
+    tierClosures: createTierClosures(client),
     inbox: createInbox(client),
     streamAlerts: createStreamAlerts(client),
     payoutControl: createPayoutControl(client),

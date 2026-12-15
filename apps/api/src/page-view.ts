@@ -4,10 +4,12 @@ import {
   CREATOR_PLANS,
   GLASS_SELECT,
   glassOfPage,
+  openTierClosures,
   ownSectionsOf,
   readFaq,
   readSectionOrder,
   readSectionSwitches,
+  runningByTier,
   writeSectionLayout,
   type Database,
   type MembershipRow,
@@ -165,7 +167,22 @@ export const editorView = z.object({
   sections: z.array(z.enum(PAGE_SECTIONS)),
   /** The main currency: prices are typed in it, the others are suggested (F-10). */
   currency: z.string(),
-  tiers: z.array(tierEditView),
+  /** With the running paid memberships of each: deleting one with members ends them (F-63). */
+  tiers: z.array(tierEditView.extend({ members: z.number().int() })),
+  /**
+   * Paid tiers deleted while memberships of them ran (F-63): off the page,
+   * until the last of those ends. «Stufe behalten» brings one back.
+   */
+  closingTiers: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      /** Memberships of it still running. */
+      members: z.number().int(),
+      /** When the last of them ends at the latest; null once none runs. */
+      endsBy: z.date().nullable(),
+    }),
+  ),
   products: z.array(productEditView),
   /** The newest posts, drafts included; more with GET .../posts?cursor. */
   posts: postPageView,
@@ -405,6 +422,37 @@ const picture = (
   } | null,
 ) => (media === null || media.deletedAt !== null ? null : { id: media.id, status: media.status });
 
+/** The paid tiers deleted while memberships of them run, the oldest deletion first (F-63). */
+async function closingTiersOf(tenant: TenantDb): Promise<EditorView['closingTiers']> {
+  const open = await openTierClosures(tenant);
+  if (open.length === 0) return [];
+  const ids = open.map((closure) => closure.tierId);
+  const [tiers, running] = await Promise.all([
+    tenant.tier.findMany({
+      where: { id: { in: ids }, deletedAt: { not: null } },
+      select: { id: true, name: true },
+    }),
+    tenant.subscription.findMany({
+      where: { tierId: { in: ids }, status: { in: [...RUNNING] } },
+      select: { tierId: true, cancelAt: true, periodEnd: true },
+    }),
+  ]);
+  const names = new Map(tiers.map((tier) => [tier.id, tier.name]));
+  return open.map((closure) => {
+    const of = running.filter((row) => row.tierId === closure.tierId);
+    const ends = of.flatMap((row) => {
+      const end = row.cancelAt ?? row.periodEnd;
+      return end === null ? [] : [end.getTime()];
+    });
+    return {
+      id: closure.tierId,
+      name: names.get(closure.tierId) ?? '',
+      members: of.length,
+      endsBy: ends.length === 0 ? null : new Date(Math.max(...ends)),
+    };
+  });
+}
+
 /** The page as its team edits it, with the latest reference rates. */
 export async function editorOf(
   config: ApiConfig,
@@ -413,7 +461,8 @@ export async function editorOf(
   now: Date,
   loaded?: LoadedPage,
 ): Promise<EditorView> {
-  const [page, rates, posts, defaults, templates, collections, launch] = await Promise.all([
+  const [page, rates, posts, defaults, templates, collections, launch, members, closing] =
+    await Promise.all([
     loaded ?? loadPage(tenant, config.currencies),
     db.exchangeRates.latest(),
     editorPosts(tenant, config.currencies, null),
@@ -453,6 +502,8 @@ export async function editorOf(
       },
     }),
     launchOf(db, tenant, now, config),
+    runningByTier(tenant),
+    closingTiersOf(tenant),
   ]);
   const { creator } = page;
   const rank = (code: string) => {
@@ -484,7 +535,8 @@ export async function editorOf(
     types: creator.types,
     sections: page.sections,
     currency: page.offers.currency,
-    tiers: page.offers.tiers,
+    tiers: page.offers.tiers.map((tier) => ({ ...tier, members: members.get(tier.id) ?? 0 })),
+    closingTiers: closing,
     products: page.offers.products,
     posts,
     glass: page.glass,

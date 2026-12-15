@@ -454,3 +454,65 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
   - Keine Vorlage zeigt den Tarif. Schalter und Dialog sind aus den Bauteilen von Studio und Admin gebaut.
   - Im Support-Bereich stehen «Seite sperren» und der neue Knopf jetzt nebeneinander unter den Angaben zur Seite, statt «Seite sperren» rechts daneben.
   - Wie ein Creator Pro selbst bucht und was Pro kostet, hängt am offenen Gebührenmodell (PRD Abschnitt 2) und bleibt offen.
+
+## F-63 Stufe mit Mitgliedern löschen
+
+- **Gebaut:**
+  - **Löschen:** Eine bezahlte Stufe mit laufenden Mitgliedschaften lässt sich jetzt löschen; `tier_has_members` gibt es nicht mehr.
+    - Sie verschwindet sofort von der Seite, und niemand kann ihr mehr beitreten.
+    - Der Dialog sagt vor «Ja, löschen», wie viele Mitgliedschaften am Ende der bezahlten Periode enden und dass die Mitglieder eine Nachricht erhalten.
+    - Die Meldung danach nennt die Zahl und bietet «Rückgängig».
+    - Ohne Mitglieder bleibt das Löschen wie bisher. Auch eine kostenlose Stufe wird wie bisher gelöscht.
+  - **Auslaufen:** Ein Lauf im Worker (`payments-tier-closures`, je Stufe der Auftrag `tier_closure`) übernimmt den Rest:
+    - Jedes Abo der Stufe kündigt er bei Stripe zum Periodenende.
+    - Ein geplanter Wechsel in diese Stufe wird aufgehoben; das Mitglied bleibt in seiner bisherigen Stufe.
+    - Jedes Mitglied erhält eine E-Mail: «Die Stufe «…» bei … endet» oder, beim aufgehobenen Wechsel, «Dein Wechsel zu «…» bei … fällt weg».
+    - Ist die letzte Mitgliedschaft beendet, ist die Stufe ganz weg. Erst dann werden Beiträge, die nur noch diese Stufe öffnete, wieder zum Entwurf (Festlegung aus der Vorlage).
+  - **Bis dahin:**
+    - Die Mitglieder lesen alle Beiträge der Stufe weiter. Die eine Zugriffsprüfung zählt dafür Stufen im Papierkorb mit offenem Auslaufen mit (`readerTiersOf`).
+    - Im Fan-Bereich steht «… hat die Stufe «…» gelöscht. Deine Mitgliedschaft verlängert sich deshalb nicht mehr.», dazu das Enddatum. Mitglieder können nur noch kündigen. Pausieren, Wechseln und Fortsetzen sind gesperrt, und die API weist sie mit `tier_closing` ab.
+    - Auf der Seite sieht das Mitglied den Hinweis «Deine Stufe gibt es nicht mehr …» mit «Mitgliedschaft ansehen». Bei den anderen Stufen stehen weder «Stufe wechseln» noch «Mitglied werden».
+  - **«Mein Bereich»:** Die Stufe bleibt im Abschnitt Mitgliedschaft als Karte «Läuft aus», mit der Zahl der laufenden Mitgliedschaften, dem spätesten Enddatum und «Stufe behalten».
+  - **Stufe behalten:** «Stufe behalten» oder «Rückgängig» holt die Stufe zurück auf die Seite, auch nach den 30 Tagen im Papierkorb, solange das Auslaufen offen ist.
+    - Der Lauf nimmt die Kündigungen bei Stripe zurück.
+    - Wer die erste Nachricht schon hatte, erhält «Die Stufe «…» bei … bleibt».
+    - Ein aufgehobener Wechsel bleibt aufgehoben; das Mitglied kann ihn neu planen.
+  - **Protokoll:** `tier.closing_started` und `tier.closing_withdrawn`.
+  - **Datenbank:**
+    - Migration `20261215190000_stufe_schliessen`: Tabellen `tier_closures` und `tier_closure_members`, Fehlercode AE034.
+    - Regeln in der Datenbank:
+      - Je Stufe ist höchstens ein Auslaufen offen.
+      - Abgeschlossen wird es erst, wenn kein Abo und kein offener Checkout die Stufe mehr hält.
+      - Jeder Schritt je Mitglied wird genau einmal festgehalten.
+      - Eine Stufe mit offenem Auslaufen kommt nur über «Stufe behalten» aus dem Papierkorb.
+- **Tests:**
+  - Datenbank 624 bestanden, neu 7: die Regeln oben, auch gegen direkte Änderungen.
+  - Zugriff 96 bestanden, neu 2: Während des Auslaufens lesen das Mitglied und wer die Stufe geschenkt bekam weiter, Fremde nicht. Nach dem Abschluss ist der Beitrag ein Entwurf und für niemanden mehr offen.
+  - E-Mail 117 bestanden, neu 4: die drei Nachrichten auf Deutsch und Englisch, und welche Angaben gelten.
+  - Worker 303 bestanden, neu 10:
+    - der ganze Lauf: 2 gekündigt, 1 Wechsel aufgehoben, 4 E-Mails;
+    - ein Checkout, der später doch bezahlt wird, wird ebenfalls gekündigt;
+    - ein Wechsel, der schon gegriffen hat, wird gekündigt statt aufgehoben;
+    - zurückgenommen: 1 fortgesetzt, 2 E-Mails;
+    - zurückgenommen, während ein Mitglied handelt: der Lauf wartet, setzt danach fort und schreibt;
+    - eine beendete Mitgliedschaft bleibt beendet und bekommt keine E-Mail «bleibt»; ein gelöschtes Konto bekommt keine E-Mail;
+    - zurückgenommen vor dem ersten Lauf, und während eines Laufs;
+    - ein abgebrochener Lauf wird fortgesetzt, ohne Stripe zweimal zu fragen;
+    - Sperre gegen doppelte Läufe, der regelmässige Lauf und ein unbekanntes Auslaufen.
+    - Die Zweigabdeckung des Workers liegt bei 90,33 % (Schwelle 90 %).
+  - API 1089 bestanden, neu: Löschen mit Mitgliedern, Zurückholen nach Ablauf der 30 Tage, Fan-Bereich während des Auslaufens (`tier_closing`).
+  - Web 434 bestanden.
+  - Lint und Typprüfung: 42 von 42 Aufgaben erfolgreich.
+  - Browser Chromium 1440 und 390 px, neuer Test `stufe-loeschen.spec.ts` (2 bestanden). Er prüft:
+    - Hinweis im Dialog, Meldung, Karte «Läuft aus»;
+    - E-Mail an das Mitglied; Stripe-Ersatz verlängert nicht mehr;
+    - Seite mit Hinweis, ohne die Stufe, Beitrag weiter lesbar;
+    - Fan-Bereich ohne Pausieren, Wechseln und Fortsetzen;
+    - «Stufe behalten»: E-Mail «bleibt», Stripe verlängert wieder, die Stufe ist zurück;
+    - axe ohne blockierende Befunde in Dialog, «Mein Bereich», Seite und Fan-Bereich.
+  - Ganzer Browser-Lauf: 288 bestanden (14,8 Minuten).
+  - Fotos: `bilder/30-entscheide/f63-loeschen-*.png`, `f63-mein-bereich-*.png`, `f63-fan-seite-*.png`, `f63-fan-mitgliedschaften-*.png` (je 390 und 1440 px).
+- **Abweichungen und Offenes:**
+  - Die Vorlage macht Beiträge für Mitglieder sofort zum Entwurf, wenn die letzte Stufe gelöscht wird. Mit laufenden Mitgliedschaften geschieht das erst, wenn die letzte endet. Sonst verlören zahlende Mitglieder ihre Beiträge vor dem Ende ihrer bezahlten Periode.
+  - Die Karte «Läuft aus» und die Hinweise zeigt keine Vorlage. Sie sind aus Stufenkarte, Merkmal und dem Hinweis von Abschnitt 20a gebaut.
+  - Der Link «Mitglied werden» im Kopf der Seite springt wie bisher auch für Mitglieder zum Abschnitt Mitgliedschaft. Das ist nicht neu.

@@ -12,6 +12,7 @@ import {
   glassOfPost,
   liveAndTrashed,
   loadPostRules,
+  readerTiersOf,
   type TenantModels,
 } from '@aera/db';
 import type {
@@ -93,7 +94,9 @@ export async function postOffersOf(tenant: TenantModels): Promise<PostOffers> {
  * opens a post but in the team's preview. On a live page, and in the
  * preview, a live post is open to whom its rules in force say; drafts and
  * posts not yet due are for the team only. A post in the trash that was
- * live is for those who bought it, and only them (F-59).
+ * live is for those who bought it, and only them (F-59). «Members» means
+ * the paid tiers on the page and those deleted that still have members
+ * until the last of those ends (F-63).
  */
 export const postBatchResolvers: BatchResolvers = {
   async post(tenant, ids, { now, preview }) {
@@ -111,7 +114,8 @@ export const postBatchResolvers: BatchResolvers = {
           },
         }),
       ),
-      postOffersOf(tenant),
+      // A tier deleted while it had members still opens its posts to them (F-63).
+      readerTiersOf(tenant),
       tenant.page.findUnique({
         where: { creatorId: tenant.creatorId },
         select: { publishedAt: true },

@@ -9,7 +9,7 @@ import { LanguageSwitch } from '../../../components/LanguageSwitch';
 import { FanPage, MadeWith } from '../../../components/page/FanPage';
 import { LIBRARY_PATH, MEMBERSHIPS_PATH } from '../../../components/library/model';
 import { pageUrl } from '../../../components/page/host';
-import { isMemberOf, MY_AREA_PATH } from '../../../components/page/model';
+import { holdsDeletedTier, isMemberOf, MY_AREA_PATH } from '../../../components/page/model';
 import { SIGN_IN_PATH } from '../../../auth/session';
 import { scriptJson, structuredData } from '../../../components/page/posts';
 import { Following } from '../../../components/page/Following';
@@ -128,6 +128,13 @@ export default async function PublicPage({ params }: PublicPageProps) {
           ) : (
             <span>{t('closingNotice')}</span>
           )}
+        </p>
+      )}
+      {/* The viewer's tier was deleted and runs out (F-63). */}
+      {!page.closing && holdsDeletedTier(page) && (
+        <p className={styles.notice}>
+          <span>{t('tierClosingNoticeMember')}</span>
+          <a href={new URL(MEMBERSHIPS_PATH, platform.webOrigin).href}>{t('closingManage')}</a>
         </p>
       )}
       <main id="main" className={styles.publicWork}>

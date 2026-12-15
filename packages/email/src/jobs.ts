@@ -258,6 +258,43 @@ export const pageClosingMail = z
     message: 'A membership renews only once the closure is withdrawn',
   });
 
+/**
+ * A paid tier deleted while memberships of it run (F-63): to a member, that
+ * the tier ends with their paid period (or ended); to a member who planned
+ * a change to it, that the change falls away and they stay where they are;
+ * and, should the creator take the deletion back after the message went
+ * out, that the tier stays.
+ */
+export const tierClosingMail = z
+  .object({
+    kind: z.literal('tier_closing'),
+    to: address,
+    locale: z.enum(locales),
+    event: z.enum(['closing', 'change_dropped', 'withdrawn']),
+    pageName: z.string().min(1).max(60),
+    /** The deleted tier. */
+    tierName: z.string().min(1).max(40),
+    /**
+     * until: the access ends on `date`; ended: it has ended; renews: the
+     * membership goes on, its next payment on `date` (withdrawn, or when a
+     * change falls away).
+     */
+    access: z.enum(['until', 'ended', 'renews']),
+    date: z.iso.datetime().nullable(),
+    /** The time zone the date is shown in, e.g. Europe/Zurich. */
+    timeZone: z.string().min(1).max(64),
+    /** The member's memberships in the fan area. */
+    url: link,
+  })
+  .refine((mail) => mail.access === 'ended' || mail.date !== null, {
+    path: ['date'],
+    message: 'A running membership needs its date',
+  })
+  .refine((mail) => mail.access !== 'renews' || mail.event !== 'closing', {
+    path: ['access'],
+    message: 'A membership of a tier that ends does not renew',
+  });
+
 const receiptNumber = z.string().regex(/^[0-9]{4}-[0-9]{6,}$/);
 
 /** What a payment was for, as a refund or a dispute names it. */
@@ -449,6 +486,7 @@ export const emailJob = z.discriminatedUnion('kind', [
   refundNoticeMail,
   disputeNoticeMail,
   pageClosingMail,
+  tierClosingMail,
   statementReadyMail,
   inboxPaidMail,
   inboxFreeMail,
@@ -470,6 +508,7 @@ export type PaymentRecoveryMail = z.infer<typeof paymentRecoveryMail>;
 export type RefundNoticeMail = z.infer<typeof refundNoticeMail>;
 export type DisputeNoticeMail = z.infer<typeof disputeNoticeMail>;
 export type PageClosingMail = z.infer<typeof pageClosingMail>;
+export type TierClosingMail = z.infer<typeof tierClosingMail>;
 export type StatementReadyMail = z.infer<typeof statementReadyMail>;
 export type InboxPaidMail = z.infer<typeof inboxPaidMail>;
 export type InboxFreeMail = z.infer<typeof inboxFreeMail>;
@@ -591,6 +630,14 @@ export const paymentsJob = z.discriminatedUnion('kind', [
    * lets them renew again. One job per closure at a time (its job id).
    */
   z.object({ kind: z.literal('closure'), creatorId: uuid, closureId: uuid }),
+  /** Tiers deleted with members (F-63): queues one `tier_closure` job for each with work left. */
+  z.object({ kind: z.literal('tier_closures') }),
+  /**
+   * Takes one tier closure a step on: cancels the memberships of the tier,
+   * lets go of changes to it, sends the messages, completes it once nobody
+   * holds the tier; withdrawn, lets them renew again. One job at a time.
+   */
+  z.object({ kind: z.literal('tier_closure'), creatorId: uuid, closureId: uuid }),
 ]);
 
 export type PaymentsJob = z.infer<typeof paymentsJob>;
@@ -633,6 +680,11 @@ export function paymentsReversalJobId(recoveryId: string): string {
  */
 export function paymentsClosureJobId(closureId: string): string {
   return `closure_${closureId}`;
+}
+
+/** One job per tier closure, as for a page (F-63). */
+export function paymentsTierClosureJobId(closureId: string): string {
+  return `tier_closure_${closureId}`;
 }
 
 /**

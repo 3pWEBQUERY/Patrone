@@ -1100,6 +1100,7 @@ describe('queue', () => {
         'payments-recoveries',
         'payments-reversals',
         'payments-sweep',
+        'payments-tier-closures',
         'payments-transfers',
       ]);
       const reconcile = schedules.find((schedule) => schedule.key === 'payments-reconcile');

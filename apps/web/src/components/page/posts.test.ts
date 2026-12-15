@@ -121,8 +121,24 @@ describe('who may read', () => {
   it('knows the paid tiers and whether there is a follower tier', () => {
     const offers = postOffersOf({
       tiers: [
-        { id: gold, kind: 'paid', name: 'Gold', benefits: [], seatLimit: null, prices: [] },
-        { id: 'f', kind: 'free', name: 'Follower', benefits: [], seatLimit: null, prices: [] },
+        {
+          id: gold,
+          kind: 'paid',
+          name: 'Gold',
+          benefits: [],
+          seatLimit: null,
+          prices: [],
+          members: 0,
+        },
+        {
+          id: 'f',
+          kind: 'free',
+          name: 'Follower',
+          benefits: [],
+          seatLimit: null,
+          prices: [],
+          members: 0,
+        },
       ],
     });
     expect(offers).toEqual({ paidTierIds: [gold], freeTier: true });

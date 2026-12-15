@@ -9,6 +9,7 @@ import {
   paymentsEventJobId,
   paymentsJob,
   paymentsRefundJobId,
+  paymentsTierClosureJobId,
 } from '@aera/email/jobs';
 
 /**
@@ -21,12 +22,15 @@ import {
  * - A page that runs out, started or withdrawn (section 20a): the worker
  *   takes the closure a step on at once. A lost job is found by its run of
  *   `closures` within minutes.
+ * - A paid tier deleted with members, or brought back (F-63): the same for
+ *   its closure, found by the run of `tier_closures` if lost.
  * - A refund an admin asked for (section 22): the worker sends it to the
  *   provider. A lost job is found by the worker's sweep of unsent refunds.
  */
 export interface PaymentJobs {
   queueEvent(eventId: string): Promise<void>;
   queueClosure(creatorId: string, closureId: string): Promise<void>;
+  queueTierClosure(creatorId: string, closureId: string): Promise<void>;
   queueRefund(creatorId: string, refundId: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -52,6 +56,13 @@ export function createQueuePaymentJobs(
       // One job per closure: one that waits or runs takes the change up, or the next run does.
       await queue.add('closure', data, {
         jobId: paymentsClosureJobId(closureId),
+        ...PAYMENTS_TRANSFER_JOB_OPTIONS,
+      });
+    },
+    async queueTierClosure(creatorId, closureId) {
+      const data = paymentsJob.parse({ kind: 'tier_closure', creatorId, closureId });
+      await queue.add('tier_closure', data, {
+        jobId: paymentsTierClosureJobId(closureId),
         ...PAYMENTS_TRANSFER_JOB_OPTIONS,
       });
     },

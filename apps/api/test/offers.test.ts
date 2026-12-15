@@ -73,7 +73,8 @@ interface ProductView {
 interface Editor {
   sections: string[];
   currency: string;
-  tiers: TierView[];
+  tiers: (TierView & { members: number })[];
+  closingTiers: { id: string; name: string; members: number; endsBy: string | null }[];
   products: ProductView[];
   tips: { amounts: number[]; currency: string; tipSet: string | null };
   rates: { date: string; perEuro: Record<string, number> } | null;
@@ -262,6 +263,7 @@ describe('tiers (E-1, E-7)', () => {
           { currency: 'CHF', interval: 'year', amount: 7000, converted: false },
           { currency: 'EUR', interval: 'month', amount: 750, converted: true },
         ],
+        members: 0,
       },
     ]);
   });
@@ -384,8 +386,71 @@ describe('tiers (E-1, E-7)', () => {
     expect((await send(who, 'POST', `${url}/restore`)).statusCode).toBe(200);
   });
 
-  it('keeps a tier with members, or with a fan on the way in (F-63)', async () => {
-    const { who, creatorId, address } = await creator();
+  it('deletes a tier with members: it closes, they end with their period (F-63)', async () => {
+    const { who, creatorId, address, userId } = await creator();
+    const { id } = await createTier(who, creatorId, paidTier());
+    const other = await createTier(who, creatorId, paidTier({ name: 'Backstage' }));
+    const price = await client.price.findFirstOrThrow({
+      where: { tierId: id, currency: 'CHF', interval: 'month', supersededAt: null },
+    });
+    const member = await client.user.create({
+      data: { email: `${unique('mitglied')}@example.test` },
+    });
+    const { membership } = await payTestMembership(db.forCreator(creatorId), {
+      tierId: id,
+      priceId: price.id,
+      userId: member.id,
+    });
+    const before = await editor(who, creatorId);
+    expect(before.tiers.find((tier) => tier.id === id)?.members).toBe(1);
+    expect(before.tiers.find((tier) => tier.id === other.id)?.members).toBe(0);
+    expect(before.closingTiers).toEqual([]);
+
+    const url = `/v1/creators/${creatorId}/tiers/${id}`;
+    const deleted = await send(who, 'DELETE', url);
+    expect(deleted.statusCode, deleted.body).toBe(200);
+    const body = deleted.json<{ page: Editor; demotedPosts: number; endingMemberships: number }>();
+    expect(body).toMatchObject({ demotedPosts: 0, endingMemberships: 1 });
+    expect(body.page.tiers.map((tier) => tier.id)).toEqual([other.id]);
+    expect(body.page.closingTiers).toEqual([
+      {
+        id,
+        name: 'Studio-Pass',
+        members: 1,
+        endsBy: membership.periodEnd?.toISOString(),
+      },
+    ]);
+    // Off the page for fans; handed to the worker; recorded.
+    const tiers = (await fanPage(who, address)).sections.find((s) => s.kind === 'membership');
+    expect(JSON.stringify(tiers)).not.toContain(id);
+    const closure = await client.tierClosure.findFirstOrThrow({ where: { tierId: id } });
+    expect(test.paymentJobs.tierClosures).toContain(`${creatorId}/${closure.id}`);
+    expect(closure).toMatchObject({ requestedBy: userId, withdrawnAt: null, completedAt: null });
+    // Twice is the same as once.
+    const again = await send(who, 'DELETE', url);
+    expect(again.json<{ endingMemberships: number }>().endingMemberships).toBe(0);
+    expect(await client.tierClosure.count({ where: { tierId: id } })).toBe(1);
+
+    // «Rückgängig»: back on the page, the closure withdrawn and handed to the worker.
+    const restored = await send(who, 'POST', `${url}/restore`);
+    expect(restored.statusCode, restored.body).toBe(200);
+    expect(
+      restored
+        .json<Editor>()
+        .tiers.map((tier) => tier.id)
+        .sort(),
+    ).toEqual([id, other.id].sort());
+    expect(restored.json<Editor>().closingTiers).toEqual([]);
+    const withdrawn = await client.tierClosure.findUniqueOrThrow({ where: { id: closure.id } });
+    expect(withdrawn.withdrawnBy).toBe(userId);
+    expect(test.paymentJobs.tierClosures.filter((job) => job.endsWith(closure.id))).toHaveLength(2);
+    // Deleted once more: a new closure.
+    expect((await send(who, 'DELETE', url)).statusCode).toBe(200);
+    expect(await client.tierClosure.count({ where: { tierId: id } })).toBe(2);
+  });
+
+  it('brings back a closing tier also past the retention period, as its members still hold it', async () => {
+    const { who, creatorId } = await creator();
     const { id } = await createTier(who, creatorId, paidTier());
     const price = await client.price.findFirstOrThrow({
       where: { tierId: id, currency: 'CHF', interval: 'month', supersededAt: null },
@@ -399,9 +464,21 @@ describe('tiers (E-1, E-7)', () => {
       userId: member.id,
     });
     const url = `/v1/creators/${creatorId}/tiers/${id}`;
-    await refused(who, 'DELETE', url, undefined, 409, 'tier_has_members');
-    expect((await client.tier.findUniqueOrThrow({ where: { id } })).deletedAt).toBeNull();
-    expect((await fanPage(who, address)).sections.map((s) => s.kind)).toContain('membership');
+    expect((await send(who, 'DELETE', url)).statusCode).toBe(200);
+    // A year in the trash: a yearly membership still runs.
+    const owner = new pg.Client({ connectionString: testDb.url });
+    await owner.connect();
+    try {
+      await owner.query(
+        `UPDATE tiers SET deleted_at = deleted_at - interval '365 days' WHERE id = $1`,
+        [id],
+      );
+    } finally {
+      await owner.end();
+    }
+    const restored = await send(who, 'POST', `${url}/restore`);
+    expect(restored.statusCode, restored.body).toBe(200);
+    expect(restored.json<Editor>().tiers.map((tier) => tier.id)).toEqual([id]);
   });
 
   it('cannot bring back a tier after the retention period, or a second free one', async () => {

@@ -531,9 +531,14 @@ function MembershipCard({
   }) => t('price', { price: money(plan), interval: plan.interval });
 
   const facts: ReactNode[] = [];
-  // The page goes offline (section 20a): said first, and nothing more is charged.
+  // The page goes offline (section 20a) or its tier was deleted (F-63): said
+  // first, and nothing more is charged.
+  const runsOut = membership.pageClosing || membership.tierClosing;
   if (membership.pageClosing) facts.push(t('pageClosing', { page: membership.pageName }));
-  const next = membership.pageClosing ? null : membership.nextPayment;
+  else if (membership.tierClosing) {
+    facts.push(t('tierClosing', { page: membership.pageName, tier: membership.tierName }));
+  }
+  const next = runsOut ? null : membership.nextPayment;
   if (next !== null) {
     facts.push(
       next.discountPercent === null
@@ -550,8 +555,8 @@ function MembershipCard({
   }
   if (state === 'canceling' && membership.cancelAt !== null) {
     facts.push(t('endsOn', { date: day(membership.cancelAt) }));
-  } else if (membership.pageClosing && membership.periodEnd !== null && state !== 'ended') {
-    // Until the page's run cancels it, the end of the paid period is the latest end.
+  } else if (runsOut && membership.periodEnd !== null && state !== 'ended') {
+    // Until the run cancels it, the end of the paid period is the latest end.
     facts.push(t('closingEnds', { date: day(membership.periodEnd) }));
   }
   if (state === 'pause_planned' && membership.pause !== null) {

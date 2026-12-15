@@ -58,49 +58,51 @@ model User {
   createdAt                 DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  memberships       CreatorMember[]
-  entitlements      Entitlement[]
-  auditEntries      AuditLog[]
-  flagChanges       FeatureFlag[]
-  sessions          Session[]
-  passkeys          Passkey[]
-  totpFactor        TotpFactor?
-  recoveryCodes     RecoveryCode[]
-  oauthIdentities   OAuthIdentity[]
-  uploads           Media[]
-  pollVotes         PollVote[]
-  comments          PostComment[]
-  hearts            PostHeart[]
+  memberships           CreatorMember[]
+  entitlements          Entitlement[]
+  auditEntries          AuditLog[]
+  flagChanges           FeatureFlag[]
+  sessions              Session[]
+  passkeys              Passkey[]
+  totpFactor            TotpFactor?
+  recoveryCodes         RecoveryCode[]
+  oauthIdentities       OAuthIdentity[]
+  uploads               Media[]
+  pollVotes             PollVote[]
+  comments              PostComment[]
+  hearts                PostHeart[]
   /// Pages the person follows (F-41).
-  follows           Follow[]
-  guardianConsents  GuardianConsent[]
-  mailings          PostMailingRecipient[]
-  notificationPrefs NotificationPref[]
-  memberNotes       MemberNote[]           @relation("MemberNoteAbout")
-  memberNotesBy     MemberNote[]           @relation("MemberNoteBy")
-  reports           Report[]               @relation("ReportBy")
-  reportsClosed     Report[]               @relation("ReportClosedBy")
-  moderationActions ModerationAction[]
-  systemMessages    SystemMessage[]
-  playbackPositions PlaybackPosition[]
-  dataExports       DataExport[]
-  orders            Order[]
-  subscriptions     Subscription[]
-  subPayments       SubscriptionPayment[]
-  paymentCustomers  PaymentCustomer[]
-  paymentMandates   PaymentMandate[]
-  refundsRequested  Refund[]
-  watchlist         WatchlistEntry[]
-  discoverySignals  DiscoverySignal[]
-  closuresStarted   PageClosure[]          @relation("PageClosureRequestedBy")
-  closuresWithdrawn PageClosure[]          @relation("PageClosureWithdrawnBy")
-  conversations     Conversation[]
-  messagesSent      Message[]
-  inboxBlocks       InboxBlock[]           @relation("InboxBlockOf")
-  inboxBlocksSet    InboxBlock[]           @relation("InboxBlockBy")
-  payoutReviews     PayoutReview[]         @relation("PayoutReviewBy")
-  payoutHolds       PayoutHold[]           @relation("PayoutHoldBy")
-  payoutReleases    PayoutHold[]           @relation("PayoutHoldReleasedBy")
+  follows               Follow[]
+  guardianConsents      GuardianConsent[]
+  mailings              PostMailingRecipient[]
+  notificationPrefs     NotificationPref[]
+  memberNotes           MemberNote[]           @relation("MemberNoteAbout")
+  memberNotesBy         MemberNote[]           @relation("MemberNoteBy")
+  reports               Report[]               @relation("ReportBy")
+  reportsClosed         Report[]               @relation("ReportClosedBy")
+  moderationActions     ModerationAction[]
+  systemMessages        SystemMessage[]
+  playbackPositions     PlaybackPosition[]
+  dataExports           DataExport[]
+  orders                Order[]
+  subscriptions         Subscription[]
+  subPayments           SubscriptionPayment[]
+  paymentCustomers      PaymentCustomer[]
+  paymentMandates       PaymentMandate[]
+  refundsRequested      Refund[]
+  watchlist             WatchlistEntry[]
+  discoverySignals      DiscoverySignal[]
+  closuresStarted       PageClosure[]          @relation("PageClosureRequestedBy")
+  closuresWithdrawn     PageClosure[]          @relation("PageClosureWithdrawnBy")
+  tierClosuresStarted   TierClosure[]          @relation("TierClosureRequestedBy")
+  tierClosuresWithdrawn TierClosure[]          @relation("TierClosureWithdrawnBy")
+  conversations         Conversation[]
+  messagesSent          Message[]
+  inboxBlocks           InboxBlock[]           @relation("InboxBlockOf")
+  inboxBlocksSet        InboxBlock[]           @relation("InboxBlockBy")
+  payoutReviews         PayoutReview[]         @relation("PayoutReviewBy")
+  payoutHolds           PayoutHold[]           @relation("PayoutHoldBy")
+  payoutReleases        PayoutHold[]           @relation("PayoutHoldReleasedBy")
 
   @@map("users")
 }
@@ -308,6 +310,8 @@ model Creator {
   discoverySignals     DiscoverySignal[]
   pageClosures         PageClosure[]
   pageClosureMembers   PageClosureMember[]
+  tierClosures         TierClosure[]
+  tierClosureMembers   TierClosureMember[]
   analyticsDays        AnalyticsDay[]
   analyticsProgress    AnalyticsProgress?
   monthlyStatements    MonthlyStatement[]
@@ -950,6 +954,8 @@ model Tier {
   subscriptionPayments SubscriptionPayment[]
   /// Fans on the free follower tier (F-41).
   follows              Follow[]
+  /// Deleted while it had members (F-63).
+  closures             TierClosure[]
 
   @@unique([creatorId, id])
   @@index([creatorId, position])
@@ -2689,6 +2695,7 @@ model Subscription {
   cancellations SubscriptionCancellation[]
   recoveries    PaymentRecovery[]
   closures      PageClosureMember[]
+  tierClosures  TierClosureMember[]
 
   @@unique([id, creatorId])
   @@index([creatorId, status])
@@ -2937,6 +2944,73 @@ model PageClosureMember {
   @@index([subscriptionId, creatorId])
   @@index([creatorId])
   @@map("page_closure_members")
+}
+
+/// A paid tier deleted while memberships of it ran (F-63): it left the page
+/// at once, and its memberships end at the end of their paid period. Once
+/// the last ended, posts nobody can read any more become drafts. Withdrawn
+/// («Rückgängig»), the tier comes back and the memberships renew again.
+model TierClosure {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  creatorId   String    @map("creator_id") @db.Uuid
+  tierId      String    @map("tier_id") @db.Uuid
+  requestedBy String    @map("requested_by") @db.Uuid
+  requestedAt DateTime  @map("requested_at") @db.Timestamptz(3)
+  /// «Rückgängig»: the tier is back.
+  withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz(3)
+  withdrawnBy String?   @map("withdrawn_by") @db.Uuid
+  /// No membership of the tier runs any more.
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  /// The worker has nothing left to do for it.
+  settledAt   DateTime? @map("settled_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator    Creator             @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tier       Tier                @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  requester  User                @relation("TierClosureRequestedBy", fields: [requestedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  withdrawer User?               @relation("TierClosureWithdrawnBy", fields: [withdrawnBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  members    TierClosureMember[]
+
+  @@unique([id, creatorId])
+  @@index([creatorId, tierId])
+  @@map("tier_closures")
+}
+
+/// What a tier closure does to one membership: a member of the tier is
+/// cancelled at the end of its period; one with a change to the tier
+/// planned loses the change and stays on its tier (F-63). Each step once.
+model TierClosureMember {
+  closureId         String          @map("closure_id") @db.Uuid
+  subscriptionId    String          @map("subscription_id") @db.Uuid
+  creatorId         String          @map("creator_id") @db.Uuid
+  role              TierClosureRole
+  addedAt           DateTime        @map("added_at") @db.Timestamptz(3)
+  /// A member: the closure cancels it, noted before the provider is asked.
+  canceledAt        DateTime?       @map("canceled_at") @db.Timestamptz(3)
+  /// A planned change to the tier: the provider let go of it.
+  releasedAt        DateTime?       @map("released_at") @db.Timestamptz(3)
+  /// Withdrawn: the provider let the membership renew again.
+  resumedAt         DateTime?       @map("resumed_at") @db.Timestamptz(3)
+  /// The e-mails: the tier ends (or the change falls away), and the tier stays.
+  closingMailedAt   DateTime?       @map("closing_mailed_at") @db.Timestamptz(3)
+  withdrawnMailedAt DateTime?       @map("withdrawn_mailed_at") @db.Timestamptz(3)
+
+  closure      TierClosure  @relation(fields: [closureId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  subscription Subscription @relation(fields: [subscriptionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  creator      Creator      @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([closureId, subscriptionId])
+  @@index([subscriptionId, creatorId])
+  @@index([creatorId])
+  @@map("tier_closure_members")
+}
+
+/// How a membership takes part in a tier closure (F-63).
+enum TierClosureRole {
+  member
+  changing
+
+  @@map("tier_closure_role")
 }
 
 /// A creator's settings for memberships. Without a row the defaults apply:

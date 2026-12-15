@@ -367,3 +367,63 @@ describe('a page that runs out', () => {
     });
   });
 });
+
+describe('a tier deleted with members (F-63)', () => {
+  it('keeps its posts open to its members until the closure completes, and not to others', async () => {
+    const page = await livePage('stufe-laeuft-aus');
+    const outsider = await person('aussen');
+    const started = await db.tierClosures.start(page.creatorId, page.tier, {
+      at: new Date(),
+      actor: { kind: 'user', userId: page.owner },
+    });
+    if (started.kind !== 'started') throw new Error(`Expected a closure, got ${started.kind}`);
+    const memberPost = postOf(page, page.memberPost);
+    // The tier is off the page, but its holders still read its posts.
+    expect(await access.canAccess(user(page.member), memberPost)).toMatchObject({
+      allowed: true,
+    });
+    expect(await access.canAccess(user(page.handPicked), memberPost)).toMatchObject({
+      allowed: true,
+    });
+    expect(
+      await access.canAccessMedia(user(page.member), file(page, page.memberPicture)),
+    ).toMatchObject({ allowed: true });
+    expect((await access.canAccess(user(outsider), memberPost)).allowed).toBe(false);
+    expect((await access.canAccess(ANONYMOUS, memberPost)).allowed).toBe(false);
+
+    // Brought back: the same.
+    await db.tierClosures.withdraw(page.creatorId, page.tier, {
+      at: new Date(),
+      actor: { kind: 'user', userId: page.owner },
+    });
+    expect((await access.canAccess(user(page.member), memberPost)).allowed).toBe(true);
+  });
+
+  it('closes the posts once the last membership has ended', async () => {
+    const page = await livePage('stufe-ist-aus');
+    const at = new Date();
+    const started = await db.tierClosures.start(page.creatorId, page.tier, {
+      at,
+      actor: { kind: 'user', userId: page.owner },
+    });
+    if (started.kind !== 'started') throw new Error(`Expected a closure, got ${started.kind}`);
+    const closure = started.closure.id;
+    // Not while the member still pays.
+    expect(await db.tierClosures.complete(page.creatorId, closure, at)).toBeNull();
+    await page.tenant.subscription.updateMany({
+      where: { userId: page.member },
+      data: { status: 'canceled', cancelAt: at, endedAt: at },
+    });
+    expect(await db.tierClosures.complete(page.creatorId, closure, at)).toEqual([page.memberPost]);
+    const memberPost = postOf(page, page.memberPost);
+    for (const viewer of [user(page.member), user(page.handPicked)]) {
+      expect((await access.canAccess(viewer, memberPost)).allowed).toBe(false);
+    }
+    expect(
+      await page.tenant.post.findFirstOrThrow({
+        where: { id: page.memberPost },
+        select: { status: true },
+      }),
+    ).toEqual({ status: 'draft' });
+  });
+});

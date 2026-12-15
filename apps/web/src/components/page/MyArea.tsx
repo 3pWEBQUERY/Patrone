@@ -72,7 +72,7 @@ import {
   type PostPageView,
   type PublicPageView,
 } from './model';
-import { ProductCard, TierCard } from './OfferCards';
+import { ClosingTierCard, ProductCard, TierCard } from './OfferCards';
 import { ProductDialog, TierDialog } from './OfferDialogs';
 import { priceText, type ProductBody, type TierBody } from './offers';
 import type { CollectionBody } from './collections';
@@ -126,6 +126,7 @@ function withOffers(current: PageEditorView, server: PageEditorView): PageEditor
     sections: server.sections,
     currency: server.currency,
     tiers: server.tiers,
+    closingTiers: server.closingTiers,
     products: server.products,
     posts: server.posts,
     postDefaults: server.postDefaults,
@@ -741,26 +742,34 @@ function Editor({
   }
 
   /**
-   * Deletes from the dialog, which waits for the answer: a tier with running
-   * memberships stays (F-63), and the dialog says why. Null once deleted.
+   * Deletes from the dialog, which waits for the answer; null once deleted.
+   * A tier with running memberships leaves the page at once, and they end
+   * with their paid period (F-63).
    */
   async function deleteOffer(kind: OfferKind, id: string): Promise<string | null> {
     const path = `${creatorBase}/${OFFER_PATHS[kind]}/${id}`;
-    // A tier answers with the posts it left without readers: they are drafts again.
-    const result = await request<PageEditorView | { page: PageEditorView; demotedPosts: number }>(
-      path,
-      'DELETE',
-    );
+    // A tier answers with the posts it left without readers: they are drafts
+    // again; and with the memberships that end now.
+    const result = await request<
+      PageEditorView | { page: PageEditorView; demotedPosts: number; endingMemberships: number }
+    >(path, 'DELETE');
     if (!result.ok) return result.code;
-    const { page: server, demotedPosts } =
-      'demotedPosts' in result.data ? result.data : { page: result.data, demotedPosts: 0 };
+    const {
+      page: server,
+      demotedPosts,
+      endingMemberships,
+    } = 'demotedPosts' in result.data
+      ? result.data
+      : { page: result.data, demotedPosts: 0, endingMemberships: 0 };
     afterDialog.current = {
       message:
         kind === 'product'
           ? offerT('productDeleted')
-          : demotedPosts > 0
-            ? postT('tierDeletedDemoted', { count: demotedPosts })
-            : offerT('tierDeleted'),
+          : endingMemberships > 0
+            ? offerT('tierDeletedEnding', { count: endingMemberships })
+            : demotedPosts > 0
+              ? postT('tierDeletedDemoted', { count: demotedPosts })
+              : offerT('tierDeleted'),
       // The card with the dialog's button is gone; the focus goes to adding one.
       focus: [`[data-create="${kind}"]`, '[data-name]'],
       apply: () => showOffers(server),
@@ -776,6 +785,23 @@ function Editor({
         }),
     };
     return null;
+  }
+
+  /** «Stufe behalten»: brings back a tier that runs out, its memberships go on (F-63). */
+  async function keepTier(id: string) {
+    const result = await request<PageEditorView>(
+      `${creatorBase}/${OFFER_PATHS.tier}/${id}/restore`,
+      'POST',
+    );
+    if (!result.ok) {
+      toast.show(
+        result.code === 'free_tier_exists' ? offerT('errors.freeTierExists') : general(result.code),
+      );
+      return;
+    }
+    showOffers(result.data);
+    setFlash('membership');
+    toast.show(offerT('tierKept'));
   }
 
   // The worker checks the files of products; the cards say so until it is done.
@@ -1614,6 +1640,7 @@ function Editor({
                       onAboutLeave={flushText}
                       onTipSet={chooseTipSet}
                       onOffer={openDialog}
+                      onKeepTier={(id) => void keepTier(id)}
                       onFaq={(id) => openDialog('faq', id)}
                       onFaqMove={moveFaq}
                       posts={
@@ -1798,6 +1825,7 @@ function SectionBody({
   onAboutLeave,
   onTipSet,
   onOffer,
+  onKeepTier,
   onFaq,
   onFaqMove,
   posts,
@@ -1810,6 +1838,8 @@ function SectionBody({
   onTipSet: (id: TipSetId) => void;
   /** Opens the dialog of a tier or product; null for a new one. */
   onOffer: (kind: OfferKind, id: string | null) => void;
+  /** «Stufe behalten» on a tier that runs out (F-63). */
+  onKeepTier: (id: string) => void;
   /** Opens the dialog of a question of the FAQ; null for a new one. */
   onFaq: (id: string | null) => void;
   onFaqMove: (id: string, delta: -1 | 1) => void;
@@ -1829,9 +1859,13 @@ function SectionBody({
           label={t('sections.about')}
         />
       );
-    case 'membership':
+    case 'membership': {
+      // Deleted tiers whose memberships still run (F-63), after the others.
+      const closing = view.closingTiers.map((tier) => (
+        <ClosingTierCard key={tier.id} tier={tier} onKeep={() => onKeepTier(tier.id)} />
+      ));
       if (view.tiers.length === 0) {
-        return (
+        const empty = (
           <EmptyState
             title={t('empty.tiersTitle')}
             action={
@@ -1849,6 +1883,13 @@ function SectionBody({
             {t('empty.tiersText')}
           </EmptyState>
         );
+        if (closing.length === 0) return empty;
+        return (
+          <>
+            {empty}
+            <div className={page.tiers}>{closing}</div>
+          </>
+        );
       }
       return (
         <div className={page.tiers}>
@@ -1861,6 +1902,7 @@ function SectionBody({
               onEdit={() => onOffer('tier', tier.id)}
             />
           ))}
+          {closing}
           <button
             className={page.tierAdd}
             type="button"
@@ -1874,6 +1916,7 @@ function SectionBody({
           </button>
         </div>
       );
+    }
     case 'posts':
       return posts;
     case 'shop':

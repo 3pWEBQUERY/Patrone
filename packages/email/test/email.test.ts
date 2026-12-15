@@ -1430,6 +1430,74 @@ describe('page closing e-mails (section 20a, F-13, F-69)', () => {
   });
 });
 
+describe('tier closing e-mails (F-63)', () => {
+  type Closing = Extract<EmailJob, { kind: 'tier_closing' }>;
+  const closing = (overrides: Partial<Closing> = {}): Closing => ({
+    kind: 'tier_closing',
+    to: 'fan@example.test',
+    locale: 'de-CH',
+    event: 'closing',
+    pageName: 'Mara Lindqvist',
+    tierName: 'Backstage',
+    access: 'until',
+    // Late evening in Zurich, already the next day in UTC.
+    date: '2026-12-19T23:30:00.000Z',
+    timeZone: 'Europe/Zurich',
+    url: 'https://aera.test/konto/mitgliedschaften',
+    ...overrides,
+  });
+
+  it('tells a member that the tier ends with the paid period, and nothing more is charged', () => {
+    const email = renderEmail(closing());
+    expect(email.subject).toBe('Die Stufe «Backstage» bei Mara Lindqvist endet');
+    expect(email.text).toContain(
+      'Mara Lindqvist hat die Stufe «Backstage» gelöscht. Danke, dass du sie als Mitglied unterstützt hast!',
+    );
+    expect(email.text).toContain(
+      'Bis 20. Dezember 2026 bleibt alles für dich offen. Deine Mitgliedschaft verlängert sich nicht mehr, und dir wird dafür nichts mehr abgebucht.',
+    );
+    expect(email.text).toContain(
+      'Mitgliedschaft ansehen: https://aera.test/konto/mitgliedschaften',
+    );
+    expect(email.html).toContain('Eine Nachricht zu deiner Mitgliedschaft bei Mara Lindqvist');
+    const ended = renderEmail(closing({ access: 'ended', date: null }));
+    expect(ended.text).toContain('Deine Mitgliedschaft ist beendet.');
+    expect(ended.text).not.toContain('abgebucht');
+  });
+
+  it('tells a member with a planned change that it falls away, and that the tier stays', () => {
+    const dropped = renderEmail(closing({ event: 'change_dropped', access: 'renews' }));
+    expect(dropped.subject).toBe('Dein Wechsel zu «Backstage» bei Mara Lindqvist fällt weg');
+    expect(dropped.text).toContain('du bleibst in deiner bisherigen Stufe.');
+    expect(dropped.text).toContain(
+      'Deine Mitgliedschaft läuft wie bisher weiter. Nächste Zahlung am 20. Dezember 2026.',
+    );
+    const kept = renderEmail(closing({ event: 'withdrawn', access: 'renews' }));
+    expect(kept.subject).toBe('Die Stufe «Backstage» bei Mara Lindqvist bleibt');
+    expect(kept.text).toContain('Mara Lindqvist behält die Stufe «Backstage» doch.');
+    expect(kept.text).not.toContain('abgebucht');
+  });
+
+  it('speaks English and escapes the names', () => {
+    const email = renderEmail(closing({ locale: 'en', tierName: '<b>VIP</b>' }));
+    expect(email.subject).toBe('The “<b>VIP</b>” tier at Mara Lindqvist is ending');
+    expect(email.text).toContain('Everything stays open to you until December 20, 2026.');
+    expect(email.html).toContain('&lt;b&gt;VIP&lt;/b&gt;');
+    expect(email.html).not.toContain('<b>VIP</b>');
+  });
+
+  it('is a job only with its date, a web link, and no renewal for a tier that ends', () => {
+    expect(emailJob.safeParse(closing()).success).toBe(true);
+    expect(emailJob.safeParse(closing({ url: 'javascript:alert(1)' })).success).toBe(false);
+    expect(emailJob.safeParse(closing({ tierName: '' })).success).toBe(false);
+    expect(emailJob.safeParse(closing({ access: 'until', date: null })).success).toBe(false);
+    expect(emailJob.safeParse(closing({ access: 'renews' })).success).toBe(false);
+    expect(emailJob.safeParse(closing({ event: 'withdrawn', access: 'renews' })).success).toBe(
+      true,
+    );
+  });
+});
+
 describe('alarm e-mail (section 28, F-21)', () => {
   type Alarm = Extract<EmailJob, { kind: 'platform_alert' }>;
   const backlog: Alarm['reading'] = {

@@ -48,6 +48,7 @@ const editor: PageEditorView = {
   sections: ['about', 'posts', 'shop', 'tips'],
   currency: 'CHF',
   tiers: [],
+  closingTiers: [],
   products: [],
   posts: { posts: [], next: null },
   collections: [],
@@ -145,6 +146,7 @@ describe('calls below the name', () => {
           benefits: [],
           seatLimit: null,
           prices: [],
+          members: 0,
         },
       ],
     };

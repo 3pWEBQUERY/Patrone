@@ -92,7 +92,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-60~~ | ~~Pause einer Mitgliedschaft~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-61~~ | ~~Stufenwechsel und neue Preise~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-62~~ | ~~Kündigung: Gründe, Angebote, Rücknahme~~ | – | – | entschieden (Claude), erledigt |
-| F-63 | Stufe mit Mitgliedern löschen | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-63~~ | ~~Stufe mit Mitgliedern löschen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-64~~ | ~~Mitglied werden als Gast, mit TWINT, und Nachrichten dazu~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-65~~ | ~~Gast wird Mitglied, obwohl das Konto schon Mitglied ist~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-66~~ | ~~Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung~~ | – | – | entschieden (Claude), erledigt |
@@ -759,7 +759,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut.
 
-### F-63 Stufe mit Mitgliedern löschen
+### ~~F-63 Stufe mit Mitgliedern löschen~~
 - **Frage:** Was geschieht mit zahlenden Mitgliedern, wenn der Creator ihre Stufe löscht?
 - **Hintergrund:**
   - Die Vorlage regelt nur die Beiträge: Wird die letzte Stufe gelöscht, werden Beiträge für Mitglieder zum Entwurf. Gelöschte Stufen liegen 30 Tage im Papierkorb.
@@ -768,7 +768,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Vorschlag:** wie F-13: Die Stufe verschwindet sofort von der Seite, und niemand kann mehr beitreten. Alle Abos der Stufe enden am Ende ihrer bezahlten Periode; die Mitglieder erhalten eine Nachricht. «Rückgängig» stellt die Stufe wieder her und setzt die Abos fort, solange keines geendet hat.
 - **Bis zur Antwort:** Eine Stufe mit laufenden bezahlten Abos lässt sich nicht löschen (`tier_has_members`); der Dialog sagt, warum. Ohne Abos bleibt das Löschen wie bisher.
 - **Blockiert:** das Löschen einer Stufe mit Mitgliedern. Gebraucht vor Abschnitt 29 (Start).
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-64 Mitglied werden als Gast, mit TWINT, und Nachrichten dazu~~
 - **Frage:** Können Gäste ohne Anmeldung Mitglied werden, wie wird die eine TWINT-Ermächtigung je Fan gehalten, und welche E-Mails gehören zur Mitgliedschaft?

@@ -663,7 +663,8 @@
       "logoUpload": "Upload logo",
       "logoChange": "Replace logo",
       "logoRemove": "Remove logo"
-    }
+    },
+    "tierClosingNoticeMember": "Your tier no longer exists. Your membership no longer renews; until it ends, everything stays open to you."
   },
   "offers": {
     "tierNew": "New tier",
@@ -715,8 +716,7 @@
       "fileUnavailable": "A file is no longer available. Upload it again.",
       "fileTooLarge": "The file is larger than {size}. Choose a smaller file.",
       "fileRejected": "We can't use this file. Try another one.",
-      "tooManyFiles": "At most {max} files per product.",
-      "tierHasMembers": "This tier has running memberships. You can delete it once none is running."
+      "tooManyFiles": "At most {max} files per product."
     },
     "more": "More settings",
     "freeTier": "Free tier",
@@ -754,7 +754,14 @@
     "noMainPrice": "No price in {currency} yet.",
     "seatLimitCard": "At most {count} members",
     "fanCurrency": "Prices in",
-    "deleteKeepsProduct": "Whoever bought the product keeps it in their library. Nobody can buy it any more."
+    "deleteKeepsProduct": "Whoever bought the product keeps it in their library. Nobody can buy it any more.",
+    "tierDeletedEnding": "Tier deleted. {count, plural, one {# membership ends} other {# memberships end}} with the paid period; the members get a message.",
+    "tierKept": "Tier kept. The memberships go on.",
+    "closingBadge": "Running out",
+    "closingText": "Deleted. {count, plural, one {# membership runs} other {# memberships run}} until {date} at the latest. Nobody can join any more.",
+    "closingDone": "Deleted. No membership runs any more; the tier disappears shortly.",
+    "keepTier": "Keep tier",
+    "deleteEndsMemberships": "{count, plural, one {# membership ends} other {# memberships end}} with the paid period, and the members get a message. Until then you can keep the tier."
   },
   "posts": {
     "new": "New post",
@@ -1976,6 +1983,18 @@
       "button": "Follow now",
       "leave": "You can leave at any time: on the page, in your library or with the unsubscribe link in every email.",
       "notYou": "Did you not want to follow? Then ignore this email. Without the link nothing happens."
+    },
+    "tierClosing": {
+      "subject": "{event, select, withdrawn {The “{tier}” tier at {page} is staying} change_dropped {Your change to “{tier}” at {page} won’t happen} other {The “{tier}” tier at {page} is ending}}",
+      "preview": "{event, select, withdrawn {The tier is staying after all.} change_dropped {You stay in your current tier.} other {A message about your membership with {page}}}",
+      "greeting": "Hello",
+      "closing": "{page} has deleted the “{tier}” tier. Thank you for supporting it as a member!",
+      "changeDropped": "{page} has deleted the “{tier}” tier. So your planned change to this tier won’t happen, and you stay in your current tier.",
+      "withdrawn": "{page} is keeping the “{tier}” tier after all.",
+      "noCharge": "Your membership won’t renew, and you won’t be charged for it again.",
+      "fact": "{access, select, ended {Your membership has ended.} renews {Your membership continues as before. Next payment on {date}.} other {Everything stays open to you until {date}.}}",
+      "button": "View membership",
+      "footer": "You’re getting this email because you’re a member on Aera with this address."
     }
   },
   "auth": {
@@ -2471,10 +2490,13 @@
         "second_factor_required": "Confirm your second factor first.",
         "provider_unavailable": "The payment service is not answering right now. Try again in a moment.",
         "provider_rejected": "The payment service refused the change.",
-        "not_found": "This membership no longer exists. Reload the page."
+        "not_found": "This membership no longer exists. Reload the page.",
+        "page_closing": "The page is going offline. You can only cancel the membership.",
+        "tier_closing": "This tier was deleted. You can only cancel the membership."
       },
       "pageClosing": "{page} is going offline. Your membership therefore no longer renews.",
-      "closingEnds": "Ends on {date} at the latest. Until then, everything stays open to you."
+      "closingEnds": "Ends on {date} at the latest. Until then, everything stays open to you.",
+      "tierClosing": "{page} has deleted the tier «{tier}». Your membership therefore no longer renews."
     },
     "inbox": {
       "pageTitle": "Inbox",

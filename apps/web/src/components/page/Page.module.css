@@ -303,6 +303,10 @@
   border-radius: var(--corner-m);
   background: var(--paper-2);
 }
+.tier[data-closing] {
+  border: 1px dashed var(--field);
+  background: transparent;
+}
 .tier h3 {
   font-size: 17px;
   font-weight: 600;

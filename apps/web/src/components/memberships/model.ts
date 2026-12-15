@@ -77,6 +77,11 @@ export interface MyMembership {
    * and the member may only cancel.
    */
   readonly pageClosing: boolean;
+  /**
+   * Its tier was deleted (F-63): the membership no longer renews, and the
+   * member may only cancel.
+   */
+  readonly tierClosing: boolean;
   /** The discount on cancelling, while it runs. */
   readonly discount: {
     readonly percent: number;
@@ -272,6 +277,8 @@ export const ACTION_PROBLEMS = [
   'provider_unavailable',
   'provider_rejected',
   'not_found',
+  'page_closing',
+  'tier_closing',
 ] as const;
 export type ActionProblem = (typeof ACTION_PROBLEMS)[number];
 
