@@ -4,9 +4,9 @@ import { Button, ButtonLink, Dialog, Icon, Spinner, TextButton } from '@aera/ui'
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState } from 'react';
 import { callApi } from '../../auth/api';
-import { SECURITY_PATH } from '../../auth/session';
+import { securityPathFrom } from '../../auth/return-path';
 import { useGeneralError } from '../onboarding/steps/common';
-import type { LaunchView } from './model';
+import { MY_AREA_PATH, type LaunchView } from './model';
 import {
   accountInMaking,
   asksCountry,
@@ -187,7 +187,7 @@ export function PayoutDialog({
           {view !== null &&
             leads &&
             (needsFactor ? (
-              <ButtonLink ref={setUp} href={SECURITY_PATH}>
+              <ButtonLink ref={setUp} href={securityPathFrom(MY_AREA_PATH)}>
                 {l('secondFactorAction')}
               </ButtonLink>
             ) : (

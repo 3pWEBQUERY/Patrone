@@ -13,3 +13,12 @@ Lokal laufen Postgres, Redis und Mailpit ohne Docker (die Sitzung hat keinen Doc
   - `src/proxy.ts` leitet die Symbole nicht auf Creator-Seiten um; sie sind auf jedem Host gleich.
 - **Tests:** `apps/web/e2e/symbol.spec.ts` (Verweise im Kopf der Seite, alle Dateien mit Status 200 und richtigem Typ, auch auf dem Host einer Creator-Seite). Chromium bei 1440 und 390 px: 4 bestanden.
 - **Lighthouse:** Der Fehler «favicon.ico 404» aus Abschnitt 13 entfällt; nicht neu gemessen.
+
+## F-77 Weg zurück nach dem zweiten Faktor
+
+- **Gebaut:**
+  - Jeder Link «Zweiten Faktor einrichten» nimmt mit, woher er kommt: aus «Mein Bereich» (Veröffentlichen, Auszahlung, Offline-Nehmen) `?zurueck=%2Fmein-bereich`, aus dem Studio (Einstellungen › Daten und › Konto) `?zurueck=%2Fstudio%2Feinstellungen`.
+  - `apps/web/src/auth/return-path.ts` lässt nur `/mein-bereich` und die Pfade der Studio-Bereiche zu, genau so geschrieben, wie das Studio sie schreibt. Alles andere (fremde Hosts, `//…`, Abfragen, unbekannte Bereiche) ergibt keinen Rückweg.
+  - Nach «App bestätigen» oder einem neuen Passkey steht in der Karte «Zweiter Faktor» die Schaltfläche «Zurück zu Mein Bereich» bzw. «Zurück zum Studio» (en: «Back to My area», «Back to the studio»). Ohne Herkunft bleibt die Seite wie bisher.
+- **Tests:** Unit `src/auth/return-path.test.ts` (3, mit 14 abgewiesenen Werten). Browser in Chromium 1440 px: zwei neue Fälle in `e2e/auth.spec.ts`; angepasst `auszahlung.spec.ts`, `veroeffentlichen.spec.ts` und `abnahme/kriterium-1.spec.ts`, das jetzt über «Zurück zu Mein Bereich» zurückkehrt statt über die Adresse. 21 bestanden.
+- **Ansicht:** keine neue; die Schaltfläche steht in der bestehenden Karte.

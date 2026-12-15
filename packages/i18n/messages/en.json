@@ -1944,7 +1944,9 @@
       "title": "Second factor",
       "not_set_up": "Set up a passkey or an authenticator app. Without a second factor you can't publish or set up payouts later.",
       "setup_required": "As an admin you need a second factor. Set up a passkey or an authenticator app now.",
-      "confirmed": "Your account is protected. With a passkey you sign in in one step. After a link, Apple or Google we ask for the second factor."
+      "confirmed": "Your account is protected. With a passkey you sign in in one step. After a link, Apple or Google we ask for the second factor.",
+      "backToMyArea": "Back to My area",
+      "backToStudio": "Back to the studio"
     },
     "passkeys": {
       "title": "Passkeys",

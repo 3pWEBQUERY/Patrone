@@ -106,7 +106,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-74~~ | ~~Stream-Alerts: Browser-Quelle, Name im Alert, eigenes Design und Ton~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-75~~ | ~~Admin: Sichtung vor der ersten Auszahlung, Auszahlung anhalten, Zahlungsübersicht, Kennzahlen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-76~~ | ~~Wortlaut der Seiten «Seite nicht gefunden» und «Fehler»~~ | – | – | entschieden (Claude), erledigt |
-| F-77 | Weg zurück zu «Mein Bereich» nach dem zweiten Faktor | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-77~~ | ~~Weg zurück zu «Mein Bereich» nach dem zweiten Faktor~~ | – | – | entschieden (Claude), erledigt |
 | F-78 | Sicherung der Datenbank ausserhalb von Railway | Sicherung ausserhalb von Railway in 29 (Job gebaut und geprüft, Speicher und Schlüssel fehlen) | vor dem Start | offen |
 | F-79 | Produktion vor Domain, Rechtstexten und Stripe-Freigabe | Teil 6 von 29 (Produktion) | vor dem Start | offen |
 | ~~F-80~~ | ~~Row Level Security in Postgres als zweite Sperre für Regel 4~~ | – | – | entschieden (Claude), erledigt |
@@ -1487,7 +1487,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nichts (Vorschlag wird gebaut). Gebraucht vor Abschnitt 29.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut.
 
-### F-77 Weg zurück zu «Mein Bereich» nach dem zweiten Faktor
+### ~~F-77 Weg zurück zu «Mein Bereich» nach dem zweiten Faktor~~
 - **Frage:** Wie kommt der Creator nach dem Einrichten des zweiten Faktors zurück zu dem, was er gerade tun wollte?
 - **Hintergrund:**
   - Auszahlung und Veröffentlichen verlangen einen zweiten Faktor (F-07). Fehlt er, führt der Dialog mit «Zweiten Faktor einrichten» auf `/konto/sicherheit`.
@@ -1499,7 +1499,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   2. Nach «App bestätigen» oder einem neuen Passkey steht unter der Bestätigung eine Schaltfläche «Zurück zu Mein Bereich» bzw. «Zurück zum Studio». Ohne Herkunft bleibt die Seite wie heute.
 - **Bis zur Antwort:** nicht gebaut. Der Weg geht über den Browser.
 - **Blockiert:** nichts. Gebraucht vor Abschnitt 29.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### F-78 Sicherung der Datenbank ausserhalb von Railway
 - **Frage:** Wohin geht die Sicherung der Datenbank ausserhalb von Railway, und wer hält den Schlüssel dazu?

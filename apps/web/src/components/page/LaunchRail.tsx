@@ -3,7 +3,7 @@
 import { Button, ButtonLink, Dialog, Icon, IconButton, TextButton } from '@aera/ui';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useId, useRef, useState, type ReactNode } from 'react';
-import { SECURITY_PATH } from '../../auth/session';
+import { securityPathFrom } from '../../auth/return-path';
 import { stepPath } from '../onboarding/model';
 import { useGeneralError } from '../onboarding/steps/common';
 import { closureMessageState, type ClosureView } from './closure';
@@ -16,7 +16,7 @@ import {
   type TaskAction,
 } from './launch';
 import { ConvertedNote, useConverted } from '../studio/Income';
-import type { ChecklistItemView, LaunchView } from './model';
+import { MY_AREA_PATH, type ChecklistItemView, type LaunchView } from './model';
 import styles from './LaunchRail.module.css';
 
 /**
@@ -451,7 +451,7 @@ export function PublishDialog({
       actions={
         <>
           {needsFactor ? (
-            <ButtonLink ref={setUp} href={SECURITY_PATH}>
+            <ButtonLink ref={setUp} href={securityPathFrom(MY_AREA_PATH)}>
               {l('secondFactorAction')}
             </ButtonLink>
           ) : (

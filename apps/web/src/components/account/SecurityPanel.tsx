@@ -4,6 +4,7 @@ import { startRegistration } from '@simplewebauthn/browser';
 import {
   Badge,
   Button,
+  ButtonLink,
   Card,
   Dialog,
   TextButton,
@@ -15,6 +16,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, useTransition, type FormEvent } from 'react';
 import { callApi } from '../../auth/api';
+import type { ReturnTarget } from '../../auth/return-path';
 import { describeDevice } from '../../auth/device';
 import {
   SIGN_IN_PATH,
@@ -32,6 +34,8 @@ export interface SecurityPanelProps {
   factors: Factors;
   /** Null while staff still set up their factor: the API lists no devices then (F-07). */
   sessions: SessionList['sessions'] | null;
+  /** Where the person came from to set up a factor, if anywhere (F-77). */
+  back?: ReturnTarget | null;
 }
 
 /** Which removal waits for its confirmation in the dialog. */
@@ -47,7 +51,7 @@ export function SecurityPanel(props: SecurityPanelProps) {
   );
 }
 
-function Panel({ secondFactor, csrfToken, factors, sessions }: SecurityPanelProps) {
+function Panel({ secondFactor, csrfToken, factors, sessions, back = null }: SecurityPanelProps) {
   const t = useTranslations('account');
   const auth = useTranslations('auth');
   const common = useTranslations('common');
@@ -63,6 +67,8 @@ function Panel({ secondFactor, csrfToken, factors, sessions }: SecurityPanelProp
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
+  /** A factor was added on this visit: the way back appears (F-77). */
+  const [added, setAdded] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
 
@@ -100,7 +106,10 @@ function Panel({ secondFactor, csrfToken, factors, sessions }: SecurityPanelProp
     }
     const result = await callApi('/v1/auth/passkeys', { method: 'POST', body: answer, csrfToken });
     setBusy(null);
-    if (result.ok) return reload(t('passkeys.addedToast'));
+    if (result.ok) {
+      setAdded(true);
+      return reload(t('passkeys.addedToast'));
+    }
     showError(
       'passkeys',
       result.code === 'passkey_exists' ? t('passkeys.exists') : messageFor(result.code),
@@ -139,6 +148,7 @@ function Panel({ secondFactor, csrfToken, factors, sessions }: SecurityPanelProp
     setBusy(null);
     if (result.ok) {
       setSetup(null);
+      setAdded(true);
       return reload(t('app.addedToast'));
     }
     if (result.code === 'code_invalid') {
@@ -217,7 +227,13 @@ function Panel({ secondFactor, csrfToken, factors, sessions }: SecurityPanelProp
       <Card
         title={t('factor.title')}
         sub={t(`factor.${secondFactor === 'pending' ? 'confirmed' : secondFactor}`)}
-      />
+      >
+        {added && back !== null && (
+          <ButtonLink href={back.href} variant="line" size="small">
+            {t(back.kind === 'myArea' ? 'factor.backToMyArea' : 'factor.backToStudio')}
+          </ButtonLink>
+        )}
+      </Card>
 
       <Card
         title={t('passkeys.title')}

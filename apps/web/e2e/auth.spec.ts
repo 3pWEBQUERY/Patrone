@@ -156,6 +156,38 @@ test.describe('sign-in', () => {
     await expect(page.getByText('Noch kein Passkey.')).toBeVisible();
   });
 
+  test('leads back to where the person came from once a factor is set up (F-77)', async ({
+    page,
+  }) => {
+    await signUp(page, 'back');
+    await page.goto('/konto/sicherheit?zurueck=%2Fstudio%2Feinstellungen');
+    await page.waitForURL(/zurueck=%2Fstudio%2Feinstellungen$/);
+    const back = page.getByRole('link', { name: 'Zurück zum Studio' });
+    // Only after a factor is added.
+    await expect(page.getByRole('button', { name: 'Authenticator-App einrichten' })).toBeVisible();
+    await expect(back).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Authenticator-App einrichten' }).click();
+    const app = authenticatorApp(await page.locator('code').innerText());
+    await page.getByLabel('Code aus der App').fill(app.codeAt(Date.now()));
+    await page.getByRole('button', { name: 'App bestätigen' }).click();
+    await expect(page.getByText('Authenticator-App eingerichtet.')).toBeVisible();
+    await expect(back).toHaveAttribute('href', '/studio/einstellungen');
+    await expectNoBlockingFindings(page);
+  });
+
+  test('ignores a way back that leads elsewhere (F-77)', async ({ page }) => {
+    await signUp(page, 'elsewhere');
+    await page.goto('/konto/sicherheit?zurueck=%2F%2Fevil.example%2Fmein-bereich');
+    await page.waitForURL(/\/konto\/sicherheit\?/);
+    await page.getByRole('button', { name: 'Authenticator-App einrichten' }).click();
+    const app = authenticatorApp(await page.locator('code').innerText());
+    await page.getByLabel('Code aus der App').fill(app.codeAt(Date.now()));
+    await page.getByRole('button', { name: 'App bestätigen' }).click();
+    await expect(page.getByText(/^Eingerichtet am/)).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Zurück/ })).toHaveCount(0);
+  });
+
   test('asks for the app code after a link', async ({ page }) => {
     const address = await signUp(page, 'app');
 

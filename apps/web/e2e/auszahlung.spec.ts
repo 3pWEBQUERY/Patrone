@@ -69,9 +69,10 @@ test.describe('Auszahlung', () => {
     await expect(
       dialog.getByText(/Für die Auszahlung brauchst du einen zweiten Faktor\./),
     ).toBeVisible();
+    // The link names where it came from, to lead back there (F-77).
     await expect(dialog.getByRole('link', { name: 'Zweiten Faktor einrichten' })).toHaveAttribute(
       'href',
-      '/konto/sicherheit',
+      '/konto/sicherheit?zurueck=%2Fmein-bereich',
     );
     await expect(dialog.getByRole('button', { name: 'Bei Stripe einrichten' })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Später' }).click();

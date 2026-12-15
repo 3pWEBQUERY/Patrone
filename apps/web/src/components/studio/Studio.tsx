@@ -50,7 +50,7 @@ import {
   type RefObject,
 } from 'react';
 import { callApi } from '../../auth/api';
-import { SECURITY_PATH } from '../../auth/session';
+import { securityPathFrom } from '../../auth/return-path';
 import { inboxTask } from '../inbox/model';
 import { StudioInbox, useLiveInboxTask } from '../inbox/StudioInbox';
 import { useNow } from '../inbox/useNow';
@@ -2127,7 +2127,7 @@ function SettingsArea(props: PanelProps) {
           <p className={styles.factor}>
             {t('secondFactor')}
             <br />
-            <a href={SECURITY_PATH}>{t('secondFactorAction')}</a>
+            <a href={securityPathFrom(studioPath('settings'))}>{t('secondFactorAction')}</a>
           </p>
         )}
         <div className={styles.setting}>
@@ -2178,7 +2178,7 @@ function SettingsArea(props: PanelProps) {
         <div className={styles.setting}>
           <b>{t('security')}</b>
           <small>{t('securityText')}</small>
-          <ButtonLink variant="line" size="small" href={SECURITY_PATH}>
+          <ButtonLink variant="line" size="small" href={securityPathFrom(studioPath('settings'))}>
             {t('open')}
           </ButtonLink>
         </div>

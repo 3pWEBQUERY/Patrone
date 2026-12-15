@@ -1944,7 +1944,9 @@
       "title": "Zweiter Faktor",
       "not_set_up": "Richte einen Passkey oder eine Authenticator-App ein. Ohne zweiten Faktor kannst du später nicht veröffentlichen und keine Auszahlung einrichten.",
       "setup_required": "Als Admin brauchst du einen zweiten Faktor. Richte jetzt einen Passkey oder eine Authenticator-App ein.",
-      "confirmed": "Dein Konto ist geschützt. Mit einem Passkey meldest du dich in einem Schritt an. Nach einem Link, Apple oder Google fragen wir nach dem zweiten Faktor."
+      "confirmed": "Dein Konto ist geschützt. Mit einem Passkey meldest du dich in einem Schritt an. Nach einem Link, Apple oder Google fragen wir nach dem zweiten Faktor.",
+      "backToMyArea": "Zurück zu Mein Bereich",
+      "backToStudio": "Zurück zum Studio"
     },
     "passkeys": {
       "title": "Passkeys",
