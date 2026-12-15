@@ -910,6 +910,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
           showDuration: false,
           showFileDetails: false,
           text: 'Übernommen',
+          teaser: 'long',
         },
       },
     ],

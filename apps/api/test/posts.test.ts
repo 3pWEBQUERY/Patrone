@@ -92,6 +92,7 @@ interface Glass {
   showDuration: boolean;
   showFileDetails: boolean;
   text: string;
+  teaser: string;
 }
 
 interface Editor {
@@ -1424,6 +1425,7 @@ describe('the frosted glass (section 9, M-1 to M-12)', () => {
     showDuration: true,
     showFileDetails: true,
     text: '',
+    teaser: 'none',
     ...overrides,
   });
   /** A picture as the worker leaves it: original, a large and three blurred versions. */
@@ -1788,6 +1790,86 @@ describe('the frosted glass (section 9, M-1 to M-12)', () => {
         'cursor_invalid',
       );
     }
+  });
+
+  it('lets the start of a post without the mark through, as long as set (F-44)', async () => {
+    const { who, creatorId, address } = await creator();
+    const tier = await paidTier(who, creatorId);
+    const sentence = (n: number) => `Satz ${n} erzählt vom Abend im Studio.`;
+    const text = Array.from({ length: 40 }, (_, i) => sentence(i + 1)).join(' ');
+    const { id } = await createPost(
+      who,
+      creatorId,
+      post({ title: 'Ohne Marke', body: { free: '', locked: text }, access: members }),
+    );
+    const { id: marked } = await createPost(
+      who,
+      creatorId,
+      post({ title: 'Mit Marke', body: { free: 'Oben frei.', locked: text }, access: members }),
+    );
+    const find = async (postId: string, as?: string) =>
+      (await fanPosts(who, address, as)).find((entry) => entry.id === postId);
+    const length = [...text].length;
+
+    // As before: without a teaser, all of it is locked.
+    expect(await find(id)).toMatchObject({
+      body: { free: '', locked: null },
+      lockedLength: length,
+    });
+
+    const url = `/v1/creators/${creatorId}/page/glass`;
+    const saved = await ok<Editor>(who, 'PUT', url, glass({ teaser: 'short' }));
+    expect(saved.glass.teaser).toBe('short');
+    await refused(who, 'PUT', url, glass({ teaser: 'alles' }), 400, 'validation_failed');
+    await refused(who, 'PUT', url, { ...glass(), teaser: undefined }, 400, 'validation_failed');
+
+    const short = await find(id);
+    expect(short?.body.locked).toBeNull();
+    expect(text.startsWith(short?.body.free ?? 'x')).toBe(true);
+    expect(short?.body.free.endsWith('Studio.')).toBe(true);
+    const shortLength = [...(short?.body.free ?? '')].length;
+    expect(shortLength).toBeGreaterThan(100);
+    expect(shortLength).toBeLessThanOrEqual(200);
+    // The placeholder lines stand for what is left behind the glass.
+    expect(short?.lockedLength).toBe(length - shortLength - 1);
+    // What lies beyond the teaser never leaves the server.
+    const guest = (await send(who, 'GET', `/v1/pages/${address}?as=guest`)).body;
+    expect(guest).toContain(sentence(2));
+    expect(guest).not.toContain(sentence(20));
+
+    // Longer with «long»; a post's own glass goes before the page's.
+    await ok(who, 'PUT', url, glass({ teaser: 'long' }));
+    const long = await find(id);
+    expect([...(long?.body.free ?? '')].length).toBeGreaterThan(shortLength);
+    expect([...(long?.body.free ?? '')].length).toBeLessThanOrEqual(500);
+    await ok(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/posts/${id}`,
+      post({
+        title: 'Ohne Marke',
+        body: { free: '', locked: text },
+        access: members,
+        glass: glass({ teaser: 'none' }),
+      }),
+    );
+    expect(await find(id)).toMatchObject({ body: { free: '' }, lockedLength: length });
+
+    // With the mark, the mark decides; a reader gets all of it; «only the title», nothing.
+    expect(await find(marked)).toMatchObject({ body: { free: 'Oben frei.', locked: null } });
+    expect((await find(marked, tier))?.body).toEqual({ free: 'Oben frei.', locked: text });
+    await ok(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/posts/${id}`,
+      post({
+        title: 'Ohne Marke',
+        body: { free: '', locked: text },
+        access: members,
+        visibility: 'title',
+      }),
+    );
+    expect(await find(id)).toMatchObject({ body: { free: '', locked: null }, lockedLength: 0 });
   });
 
   it('never puts what the glass hides into the answer, for any kind (BAUPLAN 9)', async () => {

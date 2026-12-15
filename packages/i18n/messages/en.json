@@ -1006,7 +1006,19 @@
       "hidden": "The post stays hidden until someone has access."
     },
     "ownGlass": "Own frosted glass for this post",
-    "ownGlassHint": "Without it, the frosted glass of the page applies."
+    "ownGlassHint": "Without it, the frosted glass of the page applies.",
+    "teaser": "Length of the teaser",
+    "teaserHint": "For posts without the mark {mark}. With the mark, the teaser is the text above it.",
+    "teasers": {
+      "none": "No teaser",
+      "short": "Short",
+      "long": "Long"
+    },
+    "teasersText": {
+      "none": "Without the mark, all of the text stays locked.",
+      "short": "About the first 200 characters, to the end of a sentence.",
+      "long": "About the first 500 characters, to the end of a sentence."
+    }
   },
   "collections": {
     "open": "Collections",

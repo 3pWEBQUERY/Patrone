@@ -15,6 +15,7 @@ import {
   type PostStatus,
   type PriceKind,
   type ProductKind,
+  type TeaserLength,
   type TierKind,
   type TipSetId,
 } from '@aera/domain';
@@ -127,6 +128,8 @@ export interface GlassSettings {
   readonly showFileDetails: boolean;
   /** The creator's words over the glass; empty for none. */
   readonly text: string;
+  /** How much of a post without the mark fans without access read (F-44). */
+  readonly teaser: TeaserLength;
 }
 
 /** What fans without access find (M-8). */

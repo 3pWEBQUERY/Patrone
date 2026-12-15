@@ -73,7 +73,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-41 | Wie Fans der kostenlosen Follower-Stufe beitreten | nichts (wird gebaut, Abschnitt 30) | vor 10 | entschieden (Claude), wird gebaut |
 | ~~F-42~~ | ~~Mehrere Paywall-Marken in einem Beitrag~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-43~~ | ~~Beschreibung (Alternativtext) für Bilder in Beiträgen~~ | – | – | entschieden (Claude), erledigt |
-| F-44 | Was die «Länge des Anrisses» einstellt | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
+| ~~F-44~~ | ~~Was die «Länge des Anrisses» einstellt~~ | – | – | entschieden (Claude), erledigt |
 | F-45 | Standbild und Ausschnitt bei Video und Audio | Standbild und Ausschnitt (M-4) in 9 | vor 16 | offen |
 | F-46 | Kommentare: Name der Fans, Reaktionen, Anpinnen | nichts (wird gebaut, Abschnitt 30) | vor 14 | entschieden (Claude), wird gebaut |
 | F-47 | Was eine Serie von einer Sammlung unterscheidet | nichts (wird gebaut, Abschnitt 30) | vor 12 | entschieden (Claude), wird gebaut |
@@ -448,7 +448,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nur die Bildbeschreibung. Gebraucht vor Abschnitt 11 (Veröffentlichen), damit Seiten nicht ohne sie online gehen.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
-### F-44 Was die «Länge des Anrisses» einstellt
+### ~~F-44 Was die «Länge des Anrisses» einstellt~~
 - **Frage:** Was genau stellt die «Länge des Anrisses» ein, die M-7 je Seite und je Beitrag verlangt?
 - **Hintergrund:**
   - Nach V-3 und M-2 ist der Anriss der Text über der Paywall-Marke. Seine Länge bestimmt also schon die Marke.
@@ -462,7 +462,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Der Server teilt den Text beim Speichern, so dass auch hier der gesperrte Teil nie ausgeliefert wird.
 - **Bis zur Antwort:** Kein Feld «Länge des Anrisses». Der Anriss ist der Text über der Marke; ohne Marke ist alles gesperrt.
 - **Blockiert:** nur die Anrisslänge in Abschnitt 9. Gebraucht vor Abschnitt 11 (Veröffentlichen).
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: Lesart 1. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: Lesart 1. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`). Abweichung: Der Server schneidet den Anriss bei jeder Auslieferung zu, statt den Text beim Speichern zu teilen; der gesperrte Teil verlässt den Server trotzdem nie.
 
 ### F-45 Standbild und Ausschnitt bei Video und Audio
 - **Frage:** Wer erzeugt das weichgezeichnete Standbild und den frei abspielbaren Ausschnitt für gesperrte Videos und Audios (M-4)?

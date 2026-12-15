@@ -1,6 +1,7 @@
 import type { AccessRule } from '../access/decide';
 import { singleLine } from '../creator/page';
 import { isLive, type PostStatus } from './posts';
+import type { TeaserLength } from './teaser';
 
 /**
  * The frosted glass over what a fan may not read yet (PRD I-3, M-1 to M-9).
@@ -36,6 +37,8 @@ export interface GlassSettings {
   readonly showFileDetails: boolean;
   /** Shown over the price; empty for none. */
   readonly text: string;
+  /** How much of a post without the mark a refused reader reads (F-44). */
+  readonly teaser: TeaserLength;
 }
 
 /** A page starts with everything visible and the strength of the template. */
@@ -47,6 +50,7 @@ export const DEFAULT_GLASS: GlassSettings = Object.freeze({
   showDuration: true,
   showFileDetails: true,
   text: '',
+  teaser: 'none',
 });
 
 export type GlassTextProblem = 'too_long';

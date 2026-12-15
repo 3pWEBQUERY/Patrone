@@ -894,6 +894,7 @@ describe('the frosted glass', () => {
     showDuration: true,
     showFileDetails: true,
     text: '',
+    teaser: 'none',
   };
 
   it('saves the words over the glass on one line, and not too many', () => {

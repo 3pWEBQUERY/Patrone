@@ -21,6 +21,7 @@ const none: GlassSettings = {
   showDuration: false,
   showFileDetails: false,
   text: '',
+  teaser: 'long',
 };
 
 describe('settings (M-7)', () => {
@@ -42,6 +43,7 @@ describe('settings (M-7)', () => {
       showDuration: true,
       showFileDetails: true,
       text: '',
+      teaser: 'none',
     });
   });
 

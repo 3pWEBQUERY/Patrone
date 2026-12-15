@@ -58,6 +58,7 @@ const editor: PageEditorView = {
     showDuration: true,
     showFileDetails: true,
     text: '',
+    teaser: 'none',
   },
   postDefaults: { audience: 'public', tierIds: [], single: false, priceTemplateId: null },
   priceTemplates: [],

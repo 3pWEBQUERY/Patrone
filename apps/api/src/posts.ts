@@ -38,6 +38,7 @@ import {
   postRules,
   postTitleProblem,
   PRICE_KINDS,
+  refusedBody,
   rulesInForce,
   scheduleProblem,
   sellsSingly,
@@ -46,6 +47,7 @@ import {
   tagKey,
   TAGS_PER_POST_MAX,
   tagsProblem,
+  TEASER_LENGTHS,
   type AccessRule,
   type GlassSettings,
   type PostAccessChoice,
@@ -67,7 +69,9 @@ import { checkSalePrices, salePrices, type TierEditView } from './offers.js';
  *
  * - The text is stored in two parts, above and below the paywall mark (V-3).
  *   A fan the check refuses gets the free part and only the length of the
- *   locked one; the locked text never leaves the server (rule 4).
+ *   locked one; the locked text never leaves the server (rule 4). Without a
+ *   mark, the teaser of the glass lets the start through, cut by the server
+ *   for each refused fan (F-44).
  * - Uploads are locked or open one by one (V-4). A refused fan gets the open
  *   ones, the number of the locked ones and their blurred previews (M-3).
  * - The frosted glass of the page, or a post's own, decides what else a
@@ -143,6 +147,8 @@ export const glassSettingsView = z.object({
   showFileDetails: z.boolean(),
   /** The creator's words over the glass; empty for none. */
   text: z.string(),
+  /** How much of a post without the mark a fan without access reads (F-44). */
+  teaser: z.enum(TEASER_LENGTHS),
 });
 
 export const glassSettingsBody = z.object({
@@ -153,6 +159,7 @@ export const glassSettingsBody = z.object({
   showDuration: z.boolean(),
   showFileDetails: z.boolean(),
   text: z.string().max(GLASS_TEXT_MAX_LENGTH * 4),
+  teaser: z.enum(TEASER_LENGTHS),
 });
 
 /** The settings a save holds, once the text is checked. */
@@ -815,6 +822,8 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
     const settings = effectiveGlass(context.glass, glassOfPost(row));
     // What the glass lets through; a reader of the post sees all of it.
     const glass = open ? null : glassView(row.visibility, settings);
+    // The free part above the mark; without a mark, the teaser (F-44).
+    const refused = refusedBody({ free: row.freeBody, locked: row.lockedBody }, settings.teaser);
     if (glass?.listed === false) return [];
     const uploads = uploadsOf(row).filter((media) => media.status === 'ready');
     const openUploads = uploads.filter((media) => !media.locked);
@@ -844,10 +853,10 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
                 text: settings.text,
               },
         body: {
-          free: glass === null || glass.teaser ? row.freeBody : '',
+          free: glass === null ? row.freeBody : glass.teaser ? refused.free : '',
           locked: open ? row.lockedBody : null,
         },
-        lockedLength: glass?.teaser === true ? [...row.lockedBody].length : 0,
+        lockedLength: glass?.teaser === true ? refused.lockedLength : 0,
         media: shown.map((media) => ({
           id: media.id,
           purpose: media.purpose,

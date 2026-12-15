@@ -176,6 +176,52 @@ test.describe('Milchglas', () => {
     await expect(fan.getByText('Die Geschichte dazu.')).toBeVisible();
   });
 
+  test('lets the start of a post without the mark through, as long as set (F-44)', async ({
+    page,
+  }) => {
+    const creator = await openMyArea(page, 'glass-teaser');
+    const sentence = (n: number) => `Satz ${n} erzählt vom Abend im Studio.`;
+    await writePost(page, creator, {
+      title: 'Ohne Marke',
+      locked: Array.from({ length: 40 }, (_, i) => sentence(i + 1)).join(' '),
+      audience: 'members',
+    });
+    await page.reload();
+    const section = editorPosts(page);
+    const fan = card(fanPosts(page), 'Ohne Marke');
+
+    // As in the template: without the mark, all of it is locked.
+    await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await expect(fan.locator('.paywall')).toBeVisible();
+    await expect(fan.getByText(sentence(1), { exact: false })).toHaveCount(0);
+    await page.getByRole('radio', { name: 'Seite' }).check();
+
+    const open = section.getByRole('button', { name: 'Milchglas einstellen' });
+    await open.click();
+    const glass = page.getByRole('dialog', { name: 'Milchglas' });
+    await expect(glass.getByRole('radio', { name: /^Kein Anriss/ })).toBeChecked();
+    await expect(
+      glass.getByText(
+        'Gilt für Beiträge ohne Marke [Ab hier gesperrt]. Mit Marke ist der Anriss der Text über der Marke.',
+      ),
+    ).toBeVisible();
+    await glass.getByRole('radio', { name: /^Kurz/ }).check();
+    await expectNoBlockingFindings(page);
+    await glass.getByRole('button', { name: 'Milchglas speichern' }).click();
+    await expect(glass).toBeHidden();
+
+    await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await expect(fan.getByText(sentence(1), { exact: false })).toBeVisible();
+    await expect(fan.locator('.paywall')).toBeVisible();
+    // The view as a fan comes from the server as a guest gets it; the API
+    // test shows that what lies beyond the teaser never leaves the server.
+    await expect(fan).not.toContainText(sentence(20));
+
+    // Members read all of it.
+    await page.getByLabel('Ansehen als').selectOption({ label: 'Mitglied, Mitglied' });
+    await expect(fan.getByText(sentence(40), { exact: false })).toBeVisible();
+  });
+
   test('keeps posts to the title or hidden, and views the page as a follower', async ({ page }) => {
     const creator = await openMyArea(page, 'glass-post');
     await addFollowerTier(page, creator);

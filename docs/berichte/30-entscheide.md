@@ -170,3 +170,22 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
 - **Tests:** Domäne 594 bestanden (neu: Währung je Land, Regionen der Browsersprache, Reihenfolge Wahl → Region → Hauptwährung). Web 427 bestanden (neu in `seo.test.ts`: Preise der Links-Seite in der Währung des Fans). Browser Chromium 1440 und 390 px: neues `waehrung.spec.ts` (Browser in Deutschland sieht EUR mit dem eigenen EUR-Preis, Wahl CHF bleibt nach Neuladen und auf der Links-Seite, Browser in den USA USD, Browser in Grossbritannien die Hauptwährung; Hinweis im Studio bei einem Konto in Deutschland, nichts ändert sich von selbst, «Auf EUR umstellen» stellt um und der Hinweis verschwindet; Barrierefreiheit): 4 bestanden. Beim ersten Lauf gefunden und behoben: Der Knopf im Studio rief einen falschen Pfad auf; bei 390 px war sein Text zu lang und ist jetzt kürzer. Ganze Browser-Suite danach: 272 bestanden, keiner fehlgeschlagen (14 Minuten).
 - **Ansicht:** bei 390 und 1440 px geprüft, Fotos in `bilder/30-entscheide/` (`waehrung-fan-*`, `waehrung-studio-*`).
 - **Offen:** nichts.
+
+## F-44 Was die «Länge des Anrisses» einstellt
+
+- **Gebaut (Lesart 1):**
+  - Im Dialog «Milchglas» (für die Seite und als eigenes Milchglas eines Beitrags) gibt es neu «Länge des Anrisses» mit «Kein Anriss» (Standard, wie bisher), «Kurz» (etwa 200 Zeichen) und «Lang» (etwa 500 Zeichen). Der Hinweis sagt: «Gilt für Beiträge ohne Marke [Ab hier gesperrt]. Mit Marke ist der Anriss der Text über der Marke.»
+  - Bei einem Beitrag ohne Marke bekommt ein Fan ohne Zugang den Anfang des Texts bis zum letzten Satzende innerhalb der Länge; ein Absatz zählt als Satzende. Fehlt ein Satzende in der zweiten Hälfte der Länge, wird am letzten Wortende gekürzt und «…» angehängt. Ein Anriss zeigt nie mehr als die Hälfte des Texts. Ein einzelnes Wort, das länger ist als die Länge, ergibt keinen Anriss statt eines halben Worts. Die Platzhalterzeilen darunter stehen für den Rest.
+  - Mit Marke gilt immer die Marke; «Nur den Titel» und «Nichts» zeigen weiter keinen Text. Wer den Beitrag lesen darf, bekommt ihn ganz.
+  - Dieselbe Regel gilt für die Beitrags-E-Mail an Fans ohne Zugang.
+  - Regeln in `packages/domain/src/posts/teaser.ts` (`teaserOf`, `refusedBody`). Datenbank: `pages.glass_teaser` (Standard `none`) und `posts.glass_teaser`, das zum eigenen Milchglas gehört (`posts_glass_whole` prüft jetzt acht Spalten; bestehende Beiträge mit eigenem Milchglas bekommen `none`). Migration `20261215140000_anriss`.
+- **Abweichung vom Vorschlag:** Der Vorschlag sagte, der Server teile den Text beim Speichern. Gebaut ist: Der Server schneidet den Anriss bei jeder Auslieferung an einen Fan ohne Zugang zu. Gespeichert bleibt der Text, wie der Creator ihn geschrieben hat. Sonst müsste eine Änderung am Milchglas der Seite alle Beiträge neu schreiben, und der Editor zeigte eine Marke, die niemand gesetzt hat. Das Ziel des Vorschlags gilt unverändert: Was hinter dem Anriss liegt, verlässt den Server nicht (API-Test prüft die rohe Antwort).
+- **Tests:**
+  - Domäne: 11 neue Tests (Satzende, Anführungszeichen und Absatz, Wortende mit «…», höchstens die Hälfte, kein halbes Wort, Zeichen statt Code-Einheiten, Marke geht vor).
+  - Datenbank: neu, dass Seite und Beitrag den Anriss speichern und das eigene Milchglas ohne Anriss abgewiesen wird.
+  - API: neuer Test (ohne Anriss alles gesperrt; «Kurz» und «Lang» mit Satzende und richtiger Restlänge; die rohe Antwort enthält Satz 20 nicht; das eigene Milchglas geht vor; mit Marke die Marke; Mitglied liest alles; «Nur den Titel» ohne Text; ungültige Werte 400).
+  - Worker: neuer Test für die Beitrags-E-Mail.
+  - Ergebnisse: Domäne, Datenbank, Worker und Web bestanden. Die API hatte beim ersten Lauf 1 Fehler in `media.test.ts`: Der Test schrieb das eigene Milchglas ohne die neue Spalte. Nach der Behebung: API 1040 bestanden.
+  - Browser Chromium 1440 und 390 px: neuer Test in `milchglas.spec.ts` (ohne Anriss kein Text, «Kurz» wählen, Fan sieht Satz 1 und nicht Satz 20, Mitglied liest alles; Barrierefreiheit): 2 bestanden. Ganze Browser-Suite danach: 274 bestanden, keiner fehlgeschlagen (15 Minuten). Beim ersten Lauf fiel die Prüfung auf den Seiteninhalt durch, weil «Mein Bereich» dem Creator den ganzen Text für den Editor mitgibt; geprüft wird jetzt die Karte in der Fan-Ansicht, die rohe Antwort an Gäste prüft der API-Test.
+- **Ansicht:** bei 390 und 1440 px geprüft, Fotos in `bilder/30-entscheide/` (`anriss-dialog-*`, `anriss-fan-*`).
+- **Offen:** nichts.

@@ -1006,7 +1006,19 @@
       "hidden": "Der Beitrag bleibt verborgen, bis jemand Zugang hat."
     },
     "ownGlass": "Eigenes Milchglas für diesen Beitrag",
-    "ownGlassHint": "Ohne gilt das Milchglas der Seite."
+    "ownGlassHint": "Ohne gilt das Milchglas der Seite.",
+    "teaser": "Länge des Anrisses",
+    "teaserHint": "Gilt für Beiträge ohne Marke {mark}. Mit Marke ist der Anriss der Text über der Marke.",
+    "teasers": {
+      "none": "Kein Anriss",
+      "short": "Kurz",
+      "long": "Lang"
+    },
+    "teasersText": {
+      "none": "Ohne Marke bleibt der ganze Text gesperrt.",
+      "short": "Etwa die ersten 200 Zeichen, bis zum Ende eines Satzes.",
+      "long": "Etwa die ersten 500 Zeichen, bis zum Ende eines Satzes."
+    }
   },
   "collections": {
     "open": "Sammlungen",

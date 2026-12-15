@@ -593,6 +593,14 @@ export {
   type PostVisibility,
 } from './posts/glass';
 export {
+  isTeaserLength,
+  refusedBody,
+  TEASER_CHARACTERS,
+  TEASER_LENGTHS,
+  teaserOf,
+  type TeaserLength,
+} from './posts/teaser';
+export {
   collectionDescriptionProblem,
   collectionTitleProblem,
   COLLECTION_DESCRIPTION_MAX_LENGTH,

@@ -466,6 +466,7 @@ describe('what fans find', () => {
           showDuration: true,
           showFileDetails: true,
           text: '',
+          teaser: 'none',
         },
       }),
     );
