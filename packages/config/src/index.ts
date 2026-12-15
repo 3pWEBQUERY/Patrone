@@ -237,6 +237,8 @@ export const apiSchema = platformSchema.extend({
   REPORTS_PER_USER_PER_HOUR: positiveInt,
   // F-46: comments one account may write per hour, against floods.
   COMMENTS_PER_USER_PER_HOUR: positiveInt.default(30),
+  // F-72: post views one IP address may report per hour; more are not counted.
+  POST_VIEWS_PER_IP_PER_HOUR: positiveInt.default(600),
   SPOT_CHECK_SIZE: positiveInt.max(500),
   SPOT_CHECK_DAYS: positiveInt,
   SPOT_CHECK_DUE_HOURS: positiveInt,
@@ -527,6 +529,8 @@ export interface ApiConfig extends PlatformConfig {
   moderation: ModerationConfig;
   /** Comments under posts (F-46). */
   comments: { perUserPerHour: number };
+  /** Views of posts (F-72): how many one IP address may report per hour. */
+  postViews: { perIpPerHour: number };
   /** The support's address the Studio names (F-75, point 7); null while none is set. */
   supportEmail: string | null;
   stripe: StripeConfig | null;
@@ -1097,6 +1101,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
       appealMonths: parsed.MODERATION_APPEAL_MONTHS,
     },
     comments: { perUserPerHour: parsed.COMMENTS_PER_USER_PER_HOUR },
+    postViews: { perIpPerHour: parsed.POST_VIEWS_PER_IP_PER_HOUR },
     supportEmail: parsed.SUPPORT_EMAIL ?? null,
     stripe,
     checkout,

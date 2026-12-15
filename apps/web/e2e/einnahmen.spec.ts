@@ -270,8 +270,13 @@ test.describe('Einnahmen', () => {
     const byPost = page.locator('table[data-by-post] tbody tr');
     await expect(byPost).toHaveCount(1);
     await expect(byPost).toContainText(sold.post.title);
-    await expect(byPost.locator('td').nth(1)).toHaveText('2');
-    await expect(byPost.locator('td').nth(2)).toHaveText(chfText(600n));
+    // Views (F-72): the buyers saw the preview on the page before they bought;
+    // how many cards a screen shows decides the exact count.
+    const views = Number(await byPost.locator('td').nth(1).textContent());
+    expect(views).toBeGreaterThanOrEqual(2);
+    await expect(byPost.locator('td').nth(2)).toHaveText('2');
+    await expect(byPost.locator('td').nth(3)).toHaveText(/^\d{1,3}[.,]\d\s?%$/);
+    await expect(byPost.locator('td').nth(4)).toHaveText(chfText(600n));
     await expectNoBlockingFindings(page);
 
     // Criterion 14: the payments export holds every booking once, as the

@@ -1488,6 +1488,23 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'public',
     probes: (world) => pagePost(world, 'HEAD'),
   },
+  'POST /v1/pages/:address/views': {
+    tenancy: 'creator',
+    auth: 'public',
+    // A's draft page counts nothing for an outsider; B's page not A's post.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/pages/${world.a.slug}/views`,
+        payload: { posts: [{ id: world.a.membersPostId, preview: true }] },
+      },
+      {
+        method: 'POST',
+        url: '/v1/pages/kanal-b/views',
+        payload: { posts: [{ id: world.a.membersPostId, preview: true }] },
+      },
+    ],
+  },
   'PUT /v1/creators/:creatorId/currency': {
     tenancy: 'creator',
     auth: 'signed_in',

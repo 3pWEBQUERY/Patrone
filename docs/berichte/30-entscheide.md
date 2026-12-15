@@ -638,3 +638,42 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
   - Für die Antwort auf einen Widerspruch gibt es keine Frist, weil keine festgelegt ist. Die Karte zeigt die ältesten zuerst.
   - Der Wortlaut der Erklärung beim Urheberrecht (Punkt 4) und die Prüfung der Meldegründe gegen die Inhaltsrichtlinie bleiben bei F-17.
   - Das Foto `bilder/14-admin-moderation/warteschlange-*` ist nicht erneuert: Die lokale Testdatenbank enthält Reste von hunderten Testläufen (632 Seiten vor der ersten Auszahlung), so dass das neue Foto nur Testdaten zeigt. Die neue Karte zeigen `widerspruch-admin-*.png`.
+
+## F-72 Aufrufe je Beitrag und Kaufquote
+
+- **Gebaut:**
+  - **Was ein Aufruf ist:** Aera hat keine eigene Seite für einen einzelnen Beitrag. Ein Aufruf ist deshalb eine Beitragskarte, die auf der Seite eines Creators gezeigt wird.
+    - Gezählt wird eine Karte, wenn mindestens die Hälfte von ihr sichtbar ist oder sie mindestens die halbe Bildschirmhöhe füllt (lange Beiträge).
+    - Jede Karte zählt einmal je Besuch. Der Browser speichert dafür nichts.
+    - Die Seite schickt die gezeigten Karten gesammelt nach 1,5 Sekunden an `POST /v1/pages/:address/views`, beim Verlassen der Seite sofort. Eine Meldung umfasst höchstens 50 Beiträge.
+    - In «Ansehen als» wird nichts gemeldet.
+  - **Was der Server zählt (Punkt 1):**
+    - Nur Zähler je Beitrag und Tag (Zeitzone Zürich), in der neuen Tabelle `post_view_days`: Aufrufe und davon Vorschau-Aufrufe. Kein Cookie, keine IP-Adresse, keine Kennung der Person.
+    - Aufrufe des Teams und von Programmen, die sich als Bot zu erkennen geben, zählen nicht. Die Erkennung prüft die Kennung des Browsers auf bekannte Wörter (bot, crawler, spider, Vorschau-Dienste usw.); eine leere Kennung zählt nicht.
+    - Gezählt werden nur veröffentlichte Beiträge der aufgerufenen Seite. Fremde oder unbekannte Beiträge werden still übergangen.
+    - Gegen aufgeblähte Zahlen gilt eine Grenze je IP-Adresse und Stunde (`POST_VIEWS_PER_IP_PER_HOUR`, Vorgabe 600). Die IP-Adresse steht dafür nur als Hashwert und nur eine Stunde lang im Zwischenspeicher, nie im Zähler. Fällt der Zwischenspeicher aus, wird nichts gezählt; die Seite funktioniert weiter.
+  - **Vorschau-Aufrufe und Kaufquote (Punkt 2):**
+    - Ob jemand die Vorschau sieht, entscheidet der Server mit der einen Zugriffsprüfung über `entitlements`.
+    - Die Karte meldet zusätzlich, ob sie beim Zeigen die Vorschau war. Grund: Wer kauft, hat den Zugang schon, bevor die gesammelte Meldung ankommt. Ohne diese Angabe zählte der Aufruf vor dem Kauf als ganzer Aufruf. Der Server glaubt diese Angabe nur in eine Richtung: Sie kann einen Aufruf zur Vorschau machen, nie einen Aufruf ohne Zugang zu einem ganzen.
+    - Die Kaufquote ist die Zahl der Einzelkäufe des Beitrags geteilt durch seine Vorschau-Aufrufe, beide seit dem ersten gezählten Tag. Gerundet auf eine Kommastelle, höchstens 100 %. Ohne Vorschau-Aufrufe steht «–».
+  - **Studio (Punkt 3):** Die Tabelle «Umsatz je Beitrag» unter Einnahmen hat die Spalten Beitrag, Aufrufe, Käufe, Kaufquote und Umsatz. Der Untertitel erklärt: «Die Kaufquote teilt die Käufe durch die Aufrufe der Vorschau, beide seit dem ersten gezählten Aufruf.»
+  - Datenbank: Migration `20261215220000_aufrufe` mit der Tabelle `post_view_days` und der Prüfregel `post_view_days_counts` (mindestens ein Aufruf, Vorschau-Aufrufe zwischen 0 und Aufrufen). Die Tabelle ist nach `creator_id` getrennt und gehört zum Mandanten; wird ein Beitrag gelöscht, gehen seine Zähler mit.
+  - Das eigene SQL in `packages/db/src/post-views.ts` ist in der Architekturregel 4 freigegeben: beide Anweisungen sind gebunden und filtern auf `creator_id`.
+- **Tests:**
+  - Datenbank 652 bestanden. Neu in `post-views.test.ts` (5 Tests): Zähler je Tag, Käufe nur seit dem ersten gezählten Tag, fremder Creator, ungültige Kennungen, Löschen mit dem Beitrag, Prüfregel.
+  - Domain 626 (Bot-Erkennung, Kaufquote mit Rundung und Grenzen), Konfiguration 79 bestanden.
+  - API 1119 bestanden. Neu in `post-views.test.ts` (4 Tests): Zählen mit Vorschau, auch wenn ein Mitglied «Vorschau» und ein Gast «ganz» meldet; Team, Bots und fremde Seiten zählen nicht; Grenze je IP-Adresse, auch mit ausgefallenem Zwischenspeicher; Entwurfsseite und falsche Anfragen. Die Kennzahlen im Studio zeigen Aufrufe und Kaufquote (`income.test.ts`). Die Matrix der Mandantentrennung führt den neuen Weg.
+  - Web 447 bestanden. Neu: Warteschlange der Aufrufe (einmal je Besuch, mit Vorschau-Angabe, in Paketen), Regel «halb sichtbar», Prozentanzeige.
+  - Lint, Typprüfung und Tests: zuerst 41 von 42 Aufgaben erfolgreich. Die Architekturregel 4 meldete das neue SQL in `post-views.ts`. Es ist geprüft und freigegeben, danach API 1119 von 1119 bestanden.
+  - Browser Chromium 1440 und 390 px:
+    - `einnahmen.spec.ts`: 2 bestanden. Zwei Fans sehen den Beitrag als Vorschau und kaufen ihn; das Studio zeigt mindestens 2 Aufrufe, 2 Käufe, eine Kaufquote und CHF 6.00. Zuerst schlug der Test fehl, weil der Aufruf erst nach dem Kauf ankam und als ganzer zählte (Quote «–»); daraus entstand die Vorschau-Angabe der Karte. Ein zweiter Fehlschlag kam vom Test selbst, der ein Leerzeichen vor «%» erwartete.
+    - Seiten mit Beitragskarten: `moderation`, `mitgliedschaften`, `kommentare` (18 bestanden) und `kauf`, `beitraege`, `milchglas`, `gallery`, `sammlungen` (62 bestanden).
+    - Die ganze Browser-Suite lief für F-72 nicht.
+  - Fotos: `bilder/30-entscheide/aufrufe-390.png` und `aufrufe-1440.png`.
+- **Abweichungen und Offenes:**
+  - Ob der Zähler eine Einwilligung braucht, bleibt bei F-17.
+  - Die Tabelle zeigt wie bisher nur Beiträge mit mindestens einem Einzelkauf. Beiträge mit Aufrufen ohne Kauf erscheinen nicht.
+  - Gezählt wird ab dem Tag, an dem diese Version läuft; frühere Aufrufe gibt es nicht.
+  - Die Bot-Erkennung ist eine Näherung: Programme, die sich als Browser ausgeben, zählen mit.
+  - Die Kaufquote bleibt eine Näherung (Punkt 2 der Frage): Aera ordnet Aufrufe und Käufe nicht derselben Person zu. Wer den Beitrag auf einem anderen Gerät kauft oder ihn über einen geteilten Link findet, verschiebt die Quote.
+  - Die Herkunft je Beitrag hängt an F-48.

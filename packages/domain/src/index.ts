@@ -856,3 +856,4 @@ export {
   type TimeWindow,
   type WebhookBacklog,
 } from './monitoring/alerts';
+export { isLikelyBot, POST_VIEWS_PER_REPORT, purchaseRatePermille } from './posts/views';

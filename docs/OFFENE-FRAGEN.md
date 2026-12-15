@@ -102,7 +102,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-69~~ | ~~Auslaufen einer Seite: pausierte und unbezahlte Mitgliedschaften, Zurücknehmen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-70~~ | ~~Einnahmen und Auswertungen: Währungen, Zeitraum, Saldo, Kennzahlen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-71~~ | ~~Monatliche Abrechnung für Creator~~ | – | – | entschieden (Claude), erledigt |
-| F-72 | Aufrufe je Beitrag und Kaufquote (V-8) | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-72~~ | ~~Aufrufe je Beitrag und Kaufquote (V-8)~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-73~~ | ~~Postfach: wer schreibt, was eine Antwort ist, bezahlte Anhänge, Vorlagen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-74~~ | ~~Stream-Alerts: Browser-Quelle, Name im Alert, eigenes Design und Ton~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-75~~ | ~~Admin: Sichtung vor der ersten Auszahlung, Auszahlung anhalten, Zahlungsübersicht, Kennzahlen~~ | – | – | entschieden (Claude), erledigt |
@@ -1280,7 +1280,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nichts (Vorschlag gebaut); die steuerliche Form hängt an der Steuerrolle (PRD Abschnitt 2). Gebraucht vor Abschnitt 29.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut. Der Satz zur Mehrwertsteuer bleibt, bis die Treuhandstelle die Steuerrolle bestätigt (PRD Abschnitt 2, F-56).
 
-### F-72 Aufrufe je Beitrag und Kaufquote (V-8)
+### ~~F-72 Aufrufe je Beitrag und Kaufquote (V-8)~~
 - **Frage:** Darf Aera zählen, wie oft ein Beitrag aufgerufen wird? Und wie wird der Anteil der Vorschau-Besucher berechnet, die kaufen?
 - **Hintergrund:**
   - V-8 verlangt je Beitrag Aufrufe, den Anteil der Vorschau-Besucher, die kaufen, Umsatz und Herkunft.
@@ -1292,7 +1292,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   3. Die Tabelle «Umsatz je Beitrag» bekommt die Spalten «Aufrufe» und «Kaufquote».
 - **Bis zur Antwort:** Es wird nichts gezählt. «Umsatz je Beitrag» zeigt Käufe und Umsatz wie die Vorlage.
 - **Blockiert:** Aufrufe und Kaufquote (V-8) in Abschnitt 23. Gebraucht vor Abschnitt 29.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Ob der Zähler eine Einwilligung braucht, prüft die Fachperson mit F-17. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Ob der Zähler eine Einwilligung braucht, prüft die Fachperson mit F-17. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-73 Postfach: wer schreibt, was eine Antwort ist, bezahlte Anhänge, Vorlagen~~
 - **Frage:** Wer darf einem Creator schreiben, und was kostet es? Was gilt als Antwort auf eine bezahlte Nachricht? Wie funktionieren bezahlte Anhänge, Filter, Vorlagen und Schnellantworten?

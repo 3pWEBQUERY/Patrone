@@ -5,6 +5,7 @@ import {
   bookingKindKey,
   chartScale,
   churnPercent,
+  purchaseRatePercent,
   convertedNote,
   deduction,
   incomeFilters,
@@ -269,6 +270,12 @@ describe('insights', () => {
     expect(churnPercent(37)).toBe(3.7);
     expect(churnPercent(0)).toBe(0);
     expect(churnPercent(null)).toBeNull();
+  });
+
+  it('shows the purchase rate of a post in percent with one decimal, or nothing (F-72)', () => {
+    expect(purchaseRatePercent(250)).toBe(25);
+    expect(purchaseRatePercent(1000)).toBe(100);
+    expect(purchaseRatePercent(null)).toBeNull();
   });
 
   it('reads a month key as a date within that month everywhere', () => {

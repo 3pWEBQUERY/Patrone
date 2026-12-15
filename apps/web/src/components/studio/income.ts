@@ -143,6 +143,10 @@ export interface InsightsView {
     readonly title: string;
     readonly purchases: number;
     readonly revenue: ConvertedView;
+    /** Times shown since views are counted (F-72). */
+    readonly views: number;
+    /** Purchases per preview view, per mille; null without preview views. */
+    readonly purchaseRatePermille: number | null;
   }[];
 }
 
@@ -291,6 +295,11 @@ export function zurichDay(iso: string): string {
 
 /** The churn as a percentage with one decimal; null shows «–». */
 export function churnPercent(permille: number | null): number | null {
+  return permille === null ? null : permille / 10;
+}
+
+/** The purchase rate of a post as a percentage with one decimal; null shows «–» (F-72). */
+export function purchaseRatePercent(permille: number | null): number | null {
   return permille === null ? null : permille / 10;
 }
 

@@ -15,6 +15,7 @@ import { callApi } from '../../auth/api';
 import {
   chartScale,
   churnPercent,
+  purchaseRatePercent,
   monthDate,
   partsOf,
   share,
@@ -103,6 +104,15 @@ function Figures({ view, main }: { view: InsightsView; main: string }) {
   const format = useFormatter();
   const converted = useConverted();
   const churn = churnPercent(view.churn.permille);
+  /** A percentage with one decimal, as the churn shows it; «–» without one. */
+  const percent = (value: number | null) =>
+    value === null
+      ? NO_FIGURE
+      : format.number(value / 100, {
+          style: 'percent',
+          minimumFractionDigits: 1,
+          maximumFractionDigits: 1,
+        });
   const month = (key: string, style: 'short' | 'long') =>
     style === 'short'
       ? // Template: «Jul», «Dez», without the abbreviation's dot.
@@ -127,15 +137,7 @@ function Figures({ view, main }: { view: InsightsView; main: string }) {
         />
         <Kpi
           label={t('churn')}
-          value={
-            churn === null
-              ? NO_FIGURE
-              : format.number(churn / 100, {
-                  style: 'percent',
-                  minimumFractionDigits: 1,
-                  maximumFractionDigits: 1,
-                })
-          }
+          value={percent(churn)}
           note={t('churnNote', { count: view.churn.cancellations })}
         />
         <Kpi
@@ -184,7 +186,13 @@ function Figures({ view, main }: { view: InsightsView; main: string }) {
                 <tr>
                   <th scope="col">{t('post')}</th>
                   <th scope="col" className={styles.num}>
+                    {t('views')}
+                  </th>
+                  <th scope="col" className={styles.num}>
                     {t('purchases')}
+                  </th>
+                  <th scope="col" className={styles.num}>
+                    {t('purchaseRate')}
                   </th>
                   <th scope="col" className={styles.num}>
                     {t('revenue')}
@@ -195,7 +203,11 @@ function Figures({ view, main }: { view: InsightsView; main: string }) {
                 {view.byPost.map((entry) => (
                   <tr key={entry.postId}>
                     <td>{entry.title}</td>
+                    <td className={styles.num}>{format.number(entry.views)}</td>
                     <td className={styles.num}>{format.number(entry.purchases)}</td>
+                    <td className={styles.num}>
+                      {percent(purchaseRatePercent(entry.purchaseRatePermille))}
+                    </td>
                     <td className={styles.num}>{converted(entry.revenue)}</td>
                   </tr>
                 ))}

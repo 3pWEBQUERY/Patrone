@@ -586,7 +586,14 @@ interface InsightsAnswer {
   churn: { permille: number | null; cancellations: number; membersBefore: number };
   recovered: { total: Converted; count: number };
   byKind: { kind: string; revenue: Converted }[];
-  byPost: { postId: string; title: string; purchases: number; revenue: Converted }[];
+  byPost: {
+    postId: string;
+    title: string;
+    purchases: number;
+    revenue: Converted;
+    views: number;
+    purchaseRatePermille: number | null;
+  }[];
 }
 
 describe('the insights (ST-3)', () => {
@@ -632,6 +639,15 @@ describe('the insights (ST-3)', () => {
       data: { status: 'recovered', closedAt: new Date() },
     });
 
+    // The first post was shown ten times today, eight times as a preview (F-72).
+    const [shown] = s.posts;
+    if (shown === undefined) throw new Error('no post');
+    await db.postViews.record(
+      s.creatorId,
+      Array.from({ length: 10 }, (_, index) => ({ postId: shown.post.id, preview: index < 8 })),
+      new Date(),
+    );
+
     const answer = await ok<InsightsAnswer>(s.who, `/v1/creators/${s.creatorId}/insights`);
     // CHF 7.00 a month and a twelfth of CHF 96.00 a year.
     expect(answer.mrr).toEqual(plain(700 + 800));
@@ -654,9 +670,24 @@ describe('the insights (ST-3)', () => {
       { kind: 'product', revenue: { amount: 950, currency: 'CHF', converted: true, missing: [] } },
     ]);
     const [first, second] = s.posts;
+    // Two purchases of eight preview views; the second post was never counted.
     expect(answer.byPost).toEqual([
-      { postId: first?.post.id, title: 'Studio-Session', purchases: 2, revenue: plain(1000) },
-      { postId: second?.post.id, title: 'Notenblatt', purchases: 1, revenue: plain(500) },
+      {
+        postId: first?.post.id,
+        title: 'Studio-Session',
+        purchases: 2,
+        revenue: plain(1000),
+        views: 10,
+        purchaseRatePermille: 250,
+      },
+      {
+        postId: second?.post.id,
+        title: 'Notenblatt',
+        purchases: 1,
+        revenue: plain(500),
+        views: 0,
+        purchaseRatePermille: null,
+      },
     ]);
   });
 
@@ -672,9 +703,31 @@ describe('the insights (ST-3)', () => {
     await backdate(s.creatorId, DAY);
     await buyPost(s, 0);
     const [first, second] = s.posts;
+    // Views counted from today on: the rate takes today's purchase only (F-72).
+    if (first !== undefined) {
+      await db.postViews.record(
+        s.creatorId,
+        Array.from({ length: 4 }, () => ({ postId: first.post.id, preview: true })),
+        new Date(),
+      );
+    }
     expect((await insights()).byPost).toEqual([
-      { postId: first?.post.id, title: 'Studio-Session', purchases: 2, revenue: plain(1000) },
-      { postId: second?.post.id, title: 'Notenblatt', purchases: 1, revenue: plain(500) },
+      {
+        postId: first?.post.id,
+        title: 'Studio-Session',
+        purchases: 2,
+        revenue: plain(1000),
+        views: 4,
+        purchaseRatePermille: 250,
+      },
+      {
+        postId: second?.post.id,
+        title: 'Notenblatt',
+        purchases: 1,
+        revenue: plain(500),
+        views: 0,
+        purchaseRatePermille: null,
+      },
     ]);
   });
 });

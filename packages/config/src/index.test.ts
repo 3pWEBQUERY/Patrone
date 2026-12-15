@@ -329,6 +329,16 @@ describe('loadApiConfig', () => {
     expect(() => loadApiConfig({ ...apiEnv, REPORT_DUE_HOURS: '0' })).toThrow(/REPORT_DUE_HOURS/);
   });
 
+  it('counts at most 600 post views of one IP address per hour unless set (F-72)', () => {
+    expect(loadApiConfig(apiEnv).postViews).toEqual({ perIpPerHour: 600 });
+    expect(loadApiConfig({ ...apiEnv, POST_VIEWS_PER_IP_PER_HOUR: '50' }).postViews).toEqual({
+      perIpPerHour: 50,
+    });
+    expect(() => loadApiConfig({ ...apiEnv, POST_VIEWS_PER_IP_PER_HOUR: '0' })).toThrow(
+      /POST_VIEWS_PER_IP_PER_HOUR/,
+    );
+  });
+
   it('limits the comments of one account per hour, 30 unless set (F-46)', () => {
     expect(loadApiConfig(apiEnv).comments).toEqual({ perUserPerHour: 30 });
     expect(loadApiConfig({ ...apiEnv, COMMENTS_PER_USER_PER_HOUR: '5' }).comments).toEqual({

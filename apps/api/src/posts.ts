@@ -924,8 +924,7 @@ export async function fanPosts(
     after = { at: found.publishedAt, id: afterId };
   }
   // Without a filter, the pinned posts come first and only there (F-46).
-  const unfiltered =
-    filter.terms.length === 0 && filter.tagKey === null && collectionId === null;
+  const unfiltered = filter.terms.length === 0 && filter.tagKey === null && collectionId === null;
   const pinned = unfiltered
     ? await findPosts(
         tenant,
@@ -971,13 +970,31 @@ export async function fanPost(context: FanContext, postId: string): Promise<Post
 }
 
 /**
+ * The live posts among `postIds` this viewer finds on the page, and whether
+ * they see only the preview (F-72): what a view counts as, by the same
+ * access check that showed them. Posts the viewer does not find are left out.
+ */
+export async function seenPosts(
+  context: FanContext,
+  postIds: readonly string[],
+): Promise<{ postId: string; preview: boolean }[]> {
+  const ids = [...new Set(postIds)];
+  if (ids.length === 0) return [];
+  const rows = await findPosts(
+    context.tenant,
+    { AND: [{ id: { in: ids } }, liveWhere(context.now)] },
+    [{ id: 'asc' }],
+    ids.length,
+  );
+  const views = await fanViewsOf(context, rows);
+  return views.map((view) => ({ postId: view.id, preview: !view.open }));
+}
+
+/**
  * A post in the trash that was live, as its buyer reads it in the library
  * (F-59); null when the access check does not open it to this viewer.
  */
-export async function boughtPost(
-  context: FanContext,
-  postId: string,
-): Promise<PostFanView | null> {
+export async function boughtPost(context: FanContext, postId: string): Promise<PostFanView | null> {
   const rows = await findPosts(
     context.tenant,
     { id: postId, ...IN_TRASH, AND: [liveWhere(context.now)] },

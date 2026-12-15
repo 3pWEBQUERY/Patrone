@@ -27,6 +27,7 @@ import {
   FAQ_QUESTION_MAX_LENGTH,
   faqEntryProblem,
   FIXED_SECTION,
+  isLikelyBot,
   isSectionOpen,
   normalizeAbout,
   normalizeColor,
@@ -36,6 +37,7 @@ import {
   PAGE_MODES,
   PAGE_SECTIONS,
   pageNameProblem,
+  POST_VIEWS_PER_REPORT,
   SEARCH_MAX_LENGTH,
   searchTerms,
   seoDescriptionTooLong,
@@ -48,7 +50,9 @@ import {
   type AreaChoices,
 } from '@aera/domain';
 import { viewerFor, type PreviewAs } from '@aera/access';
+import type { Limiter } from '../auth/limiter.js';
 import { contentViewerOf } from '../auth/purchase-key.js';
+import { digest } from '../auth/tokens.js';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 import {
@@ -69,6 +73,7 @@ import {
   fanPost,
   fanPosts,
   fanPostsView,
+  seenPosts,
   glassSettingsBody,
   postFanView,
   type FanContext,
@@ -96,6 +101,8 @@ import {
 export interface PageRouteDeps {
   config: ApiConfig;
   db: Database;
+  /** Holds the views one IP address reports per hour (F-72). */
+  limiter: Limiter;
   now: () => Date;
 }
 
@@ -155,6 +162,8 @@ const faqParams = z.object({ creatorId: z.string(), entryId: z.uuid() });
 const faqMoveBody = z.object({ delta: z.union([z.literal(-1), z.literal(1)]) });
 
 const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
+
+const HOUR_SECONDS = 60 * 60;
 
 export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps) => {
   const { config, db, now } = deps;
@@ -684,4 +693,79 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       return post;
     },
   );
+
+  app.post(
+    '/v1/pages/:address/views',
+    {
+      config: { auth: 'public', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Seite'],
+        summary: 'Counts the posts a visitor of the page was shown (F-72, V-8)',
+        params: addressParams,
+        body: z.object({
+          posts: z
+            .array(
+              z.object({
+                id: z.uuid(),
+                /** Whether the card showed the preview when it was shown. */
+                preview: z.boolean(),
+              }),
+            )
+            .min(1)
+            .max(POST_VIEWS_PER_REPORT),
+        }),
+        response: { 204: z.null() },
+      },
+    },
+    async (request, reply) => {
+      const found = await pageAt(request, request.params.address);
+      // The team and programs are not counted; the answer is the same for all,
+      // so it tells nobody whether they were.
+      if (!found.team && !isLikelyBot(request.headers['user-agent'])) {
+        // A preview shown before a purchase is reported once the post is open:
+        // the card says what it showed. A view counts as whole only when the
+        // access check opens the post now, so nobody makes a preview whole.
+        const shown = new Map<string, boolean>();
+        for (const post of request.body.posts) {
+          shown.set(post.id, (shown.get(post.id) ?? false) || post.preview);
+        }
+        const ids = [...shown.keys()];
+        const allowed = await viewsWithinLimit(request, ids.length);
+        if (allowed > 0) {
+          const context = fanContext(request, found, undefined);
+          const seen = await seenPosts(context, ids.slice(0, allowed));
+          await db.postViews.record(
+            found.tenant.creatorId,
+            seen.map((view) => ({
+              postId: view.postId,
+              preview: view.preview || shown.get(view.postId) === true,
+            })),
+            context.now,
+          );
+        }
+      }
+      return reply.code(204).send(null);
+    },
+  );
+
+  /**
+   * How many of `count` views this IP address may still report this hour.
+   * The address only names the limit's counter, as a digest, for an hour;
+   * the views themselves are counted without it. When the limit cannot be
+   * counted, nothing is.
+   */
+  async function viewsWithinLimit(request: FastifyRequest, count: number): Promise<number> {
+    const key = `post-views:${digest(request.ip)}`;
+    try {
+      const hits = await Promise.all(
+        Array.from({ length: count }, () =>
+          deps.limiter.hit(key, config.postViews.perIpPerHour, HOUR_SECONDS),
+        ),
+      );
+      return hits.filter((hit) => hit.allowed).length;
+    } catch (error) {
+      request.log.warn({ err: error }, 'The limit of post views could not be counted');
+      return 0;
+    }
+  }
 };

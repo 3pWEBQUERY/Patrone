@@ -1672,10 +1672,12 @@
       "byKindNoneText": "In den letzten 30 Tagen gab es keinen Umsatz.",
       "share": "{name}, {percent} % Anteil",
       "byPost": "Umsatz je Beitrag",
-      "byPostSub": "Einzelkäufe seit der Veröffentlichung.",
+      "byPostSub": "Einzelkäufe seit der Veröffentlichung. Die Kaufquote teilt die Käufe durch die Aufrufe der Vorschau, beide seit dem ersten gezählten Aufruf.",
       "post": "Beitrag",
       "purchases": "Käufe",
       "revenue": "Umsatz",
+      "views": "Aufrufe",
+      "purchaseRate": "Kaufquote",
       "loadFailed": "Die Auswertungen liessen sich nicht laden."
     },
     "settings": {

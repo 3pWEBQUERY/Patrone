@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -51,6 +52,7 @@ import {
   type AccessLabel,
   type PostFilter,
 } from './posts';
+import { useViewReports } from './views';
 import { postPurchase } from './purchase';
 import { useJoin } from './Joining';
 import { useFollow } from './Following';
@@ -463,6 +465,13 @@ export function FanPosts({
   const asked = useRef(0);
   const tagChipRef = useRef<HTMLButtonElement>(null);
   const focusTag = useRef(false);
+  // The posts shown are reported, each once a visit (F-72).
+  const shownList = useRef<HTMLDivElement>(null);
+  useViewReports(
+    shownList,
+    source,
+    useMemo(() => posts.map((post) => post.id), [posts]),
+  );
 
   useEffect(() => {
     if (!focusTag.current || tagChipRef.current === null) return;
@@ -817,7 +826,7 @@ export function FanPosts({
           {t('noneFoundText')}
         </EmptyState>
       ) : (
-        <div className={styles.posts} aria-busy={searching || undefined}>
+        <div ref={shownList} className={styles.posts} aria-busy={searching || undefined}>
           {posts.map((post) => (
             <FanPostCard
               key={post.id}
@@ -893,7 +902,13 @@ function FanPostCard({
     : post.body.free;
   return (
     // The post e-mail links here (I-8).
-    <article className={styles.post} data-post={post.id} id={postAnchor(post.id)}>
+    <article
+      className={styles.post}
+      data-post={post.id}
+      // What the card showed when it was shown, for the views (F-72).
+      data-preview={post.open ? undefined : 'true'}
+      id={postAnchor(post.id)}
+    >
       <div className={styles.postTop}>
         {/* The glass may hide the title (M-7). */}
         <h3>{post.title ?? <span className={styles.hiddenTitle}>{t('lockedTitle')}</span>}</h3>

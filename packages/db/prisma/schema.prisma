@@ -316,6 +316,7 @@ model Creator {
   tierClosures         TierClosure[]
   tierClosureMembers   TierClosureMember[]
   analyticsDays        AnalyticsDay[]
+  postViewDays         PostViewDay[]
   analyticsProgress    AnalyticsProgress?
   monthlyStatements    MonthlyStatement[]
   inboxSettings        InboxSettings?
@@ -1324,6 +1325,7 @@ model Post {
   collections CollectionPost[]
   mailing     PostMailing?
   orders      Order[]
+  viewDays    PostViewDay[]
 
   @@unique([creatorId, id])
   @@index([creatorId, status, publishedAt])
@@ -3688,4 +3690,25 @@ model PayoutSetupLink {
 
   @@index([creatorId])
   @@map("payout_setup_links")
+}
+
+/// How often a post was shown on its page, by day (F-72, V-8): counters
+/// only, with no cookie, no IP address and nothing that names a person. The
+/// team and recognisable bots are not counted. `preview_views` are the views
+/// by someone without access, who saw the preview.
+model PostViewDay {
+  postId       String   @map("post_id") @db.Uuid
+  creatorId    String   @map("creator_id") @db.Uuid
+  /// The day in Zurich.
+  day          DateTime @db.Date
+  /// At least 1 and at least `preview_views` (check constraints).
+  views        Int
+  previewViews Int      @map("preview_views")
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([postId, day])
+  @@index([creatorId, postId])
+  @@map("post_view_days")
 }

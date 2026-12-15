@@ -211,6 +211,12 @@ export {
   type UnpaidInvoice,
 } from './income.js';
 export {
+  createPostViews,
+  type PostViewTotal,
+  type PostViews,
+  type SeenPost,
+} from './post-views.js';
+export {
   closureMembers,
   closureMessageOf,
   createClosures,

@@ -1672,10 +1672,12 @@
       "byKindNoneText": "There was no revenue in the last 30 days.",
       "share": "{name}, {percent}% share",
       "byPost": "Revenue by post",
-      "byPostSub": "Single purchases since publication.",
+      "byPostSub": "Single purchases since publication. The purchase rate divides the purchases by the views of the preview, both since the first view counted.",
       "post": "Post",
       "purchases": "Purchases",
       "revenue": "Revenue",
+      "views": "Views",
+      "purchaseRate": "Purchase rate",
       "loadFailed": "The insights could not be loaded."
     },
     "settings": {

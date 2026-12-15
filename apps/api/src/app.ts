@@ -371,7 +371,7 @@ export async function buildApp({
   await app.register(mediaRoutes, { config, db, storage, jobs: mediaJobs, now });
   await app.register(onboardingRoutes, { config, db, emails, limiter, now });
   await app.register(guardianConsentRoutes, { config, db, now });
-  await app.register(pageRoutes, { config, db, now });
+  await app.register(pageRoutes, { config, db, limiter, now });
   await app.register(launchRoutes, { config, db, jobs: paymentJobs, now });
   await app.register(payoutRoutes, { config, db, provider, emails, limiter, now });
   await app.register(payoutSetupRoutes, { config, db, provider, limiter, now });
