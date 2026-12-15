@@ -200,7 +200,13 @@ describe('a report in the queue', () => {
 
 describe('API errors of the admin', () => {
   it('explains the payout decisions in its own words', () => {
-    for (const code of ['already_reviewed', 'already_held', 'not_held']) {
+    for (const code of [
+      'already_reviewed',
+      'already_held',
+      'not_held',
+      'not_rejected',
+      'already_allowed',
+    ]) {
       expect(isAdminError(code)).toBe(true);
     }
   });

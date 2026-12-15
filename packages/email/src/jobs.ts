@@ -53,6 +53,22 @@ export const guardianConsentMail = z.object({
   requester: address,
 });
 
+/**
+ * Sends the person with parental responsibility the link to set up the
+ * payout account on their own device (F-53, point 1).
+ */
+export const payoutSetupMail = z.object({
+  kind: z.literal('payout_setup'),
+  to: address,
+  locale: z.enum(locales),
+  /** Contains a secret; never logged. */
+  url: z.url({ protocol: /^https?$/ }),
+  pageName: z.string().min(1).max(60),
+  /** The address of the person under 18 who asks. */
+  requester: address,
+  validDays: z.number().int().positive(),
+});
+
 const link = z.url({ protocol: /^https?$/ });
 
 /**
@@ -476,6 +492,7 @@ export const emailJob = z.discriminatedUnion('kind', [
   signInLinkMail,
   followLinkMail,
   guardianConsentMail,
+  payoutSetupMail,
   newPostMail,
   moderationNoticeMail,
   payoutNoticeMail,
@@ -498,6 +515,7 @@ export type EmailJob = z.infer<typeof emailJob>;
 export type SignInLinkMail = z.infer<typeof signInLinkMail>;
 export type FollowLinkMail = z.infer<typeof followLinkMail>;
 export type GuardianConsentMail = z.infer<typeof guardianConsentMail>;
+export type PayoutSetupMail = z.infer<typeof payoutSetupMail>;
 export type NewPostMail = z.infer<typeof newPostMail>;
 export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;
 export type PayoutNoticeMail = z.infer<typeof payoutNoticeMail>;

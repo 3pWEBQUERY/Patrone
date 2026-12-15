@@ -516,3 +516,32 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
   - Die Vorlage macht Beiträge für Mitglieder sofort zum Entwurf, wenn die letzte Stufe gelöscht wird. Mit laufenden Mitgliedschaften geschieht das erst, wenn die letzte endet. Sonst verlören zahlende Mitglieder ihre Beiträge vor dem Ende ihrer bezahlten Periode.
   - Die Karte «Läuft aus» und die Hinweise zeigt keine Vorlage. Sie sind aus Stufenkarte, Merkmal und dem Hinweis von Abschnitt 20a gebaut.
   - Der Link «Mitglied werden» im Kopf der Seite springt wie bisher auch für Mitglieder zum Abschnitt Mitgliedschaft. Das ist nicht neu.
+
+## F-53 Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe
+
+- **Gebaut:**
+  - **Punkt 1, eigener Link:** Im Dialog «Auszahlung einrichten» steht unter 18 nach dem Land neu «Oder schick … einen Link per E-Mail».
+    - Der Link geht an die Adresse der Person, die zugestimmt hat. Er gilt 7 Tage (`PAYOUT_SETUP_LINK_DAYS`, höchstens 30). Ein neuer Link ersetzt den alten. Höchstens 5 Links je Stunde und Seite; das Senden verlangt den zweiten Faktor wie das Einrichten selbst.
+    - Die Seite `/auszahlung-einrichten` nennt die Seite und den Creator, fragt nach dem Land des Bankkontos und führt mit «Bei Stripe einrichten» zu Stripe. Zurück von Stripe gleicht sie den Stand ab und sagt, ob das Konto bereit ist.
+    - Der Schlüssel steht nur im Teil nach `#` und danach im Speicher des Tabs. Er geht weder an Stripe noch in Protokolle von Servern. In der Datenbank liegt nur sein Hash (`payout_setup_links`).
+    - Der Link gilt nicht mehr, sobald er ersetzt oder abgelaufen ist, die Zustimmung widerrufen oder ersetzt ist oder der Creator 18 geworden ist (410 `link_invalid`). Unbekannte Schlüssel bekommen 404.
+    - Der gemeinsame Weg auf dem Gerät des Creators bleibt.
+  - **Punkt 3, neue Zustimmung:** Lautet das Konto auf eine ersetzte Zustimmung, warten neue Überweisungen mit dem Grund «holder». Das Studio sagt: «Neue Überweisungen warten, bis das Auszahlungskonto auf … eingerichtet ist. Was schon überwiesen ist, bleibt beim bisherigen Konto.» Die Auszahlungskontrolle im Admin zeigt «Neue Zustimmung». Ist das Konto auf die neue Person bereit, laufen die Überweisungen weiter.
+  - **Punkt 4, Ablehnung:** Das Studio nennt nach einer Ablehnung die Adresse des Supports (`SUPPORT_EMAIL`, F-85). In der Support-Ansicht kann ein Admin mit Grund «Neues Konto erlauben» (`POST /v1/admin/payouts/:creatorId/new-account`, Moderation bekommt 403). Das steht als `payout.new_account_allowed` im Protokoll. Beim nächsten Schritt bei Stripe eröffnet Aera ein neues Konto; das abgelehnte bleibt.
+  - **Punkt 5, Wortlaut:** «Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.» im Dialog und in der E-Mail.
+  - **Datenbank:** Migration `20261215200000_auszahlung_link`: Tabelle `payout_setup_links` (höchstens ein offener Link je Seite, Ablauf nach Erstellung), Spalten `new_account_allowed_at` und `new_account_allowed_by` am Auszahlungskonto (nur zusammen). Dass nur ein abgelehntes Konto die Erlaubnis bekommt, prüft der Code, nicht die Datenbank.
+- **Nicht gebaut, Punkt 2 (Namensvergleich):** Stripe gibt die geprüften Angaben eines Kontos mit Express-Dashboard nicht heraus, sobald der erste Link zu Stripe erstellt ist («After you create an account link for an Express connected account, you can't read or update its KYC information.»). Aera kann den Namen also nicht vergleichen. Das ist jetzt Frage F-86.
+- **Tests:**
+  - Datenbank 632 bestanden, neu 8: Links öffnen, ersetzen und verwerfen; der Schlüssel findet Seite und Zustimmung; «Neues Konto erlauben» mit allen vier Antworten und Protokoll; die Regeln der Datenbank gegen direkte Änderungen.
+  - Domain 614 bestanden: der neue Wartegrund in der Reihenfolge und in der Eigenschaftsprüfung (Zweigabdeckung 97,6 %).
+  - Konfiguration 78, E-Mail 119 bestanden (neu: Gültigkeit des Links, E-Mail auf Deutsch und Englisch).
+  - API 1102 bestanden, neu 27 in `payouts.test.ts` (Link senden, Seite, Stripe, Abgleich, alle Fälle von 404 und 410, Grenzen; neue Zustimmung hält Überweisungen an; neues Konto nach Ablehnung) und 1 in `admin-payouts.test.ts`. Die Mandantenmatrix enthält die vier neuen Routen.
+  - Worker 303, Web 438 bestanden.
+  - Lint und Typprüfung: 42 von 42 Aufgaben erfolgreich.
+  - Browser Chromium 1440 und 390 px, neuer Test `auszahlung-link.spec.ts` (3 Fälle, 6 bestanden): der Weg der erziehungsberechtigten Person in einem zweiten Browser bis «bereit», das Warteband bei einer neuen Zustimmung, die Ablehnung mit «Neues Konto erlauben» und dem neuen Konto bei Stripe; axe ohne blockierende Befunde.
+  - Ganzer Browser-Lauf: 294 bestanden (15,2 Minuten).
+  - Fotos: `bilder/30-entscheide/f53-link-dialog-*.png`, `f53-link-seite-*.png`, `f53-link-fertig-*.png`, `f53-neue-person-*.png`, `f53-abgelehnt-*.png`, `f53-support-*.png` (je 390 und 1440 px).
+- **Abweichungen und Offenes:**
+  - Die Seite `/auszahlung-einrichten` zeigt keine Vorlage. Sie ist aus der Zustimmungsseite (gleicher Rahmen) und dem Dialog «Auszahlung einrichten» gebaut.
+  - «Andere Person» heisst: eine andere Zustimmung. Widerruft dieselbe Person und stimmt neu zu, richtet sie das Konto ebenfalls neu ein. Das folgt der bisherigen Regel, nach der ein Konto zu genau einer Zustimmung gehört.
+  - Stripe rät, Links zu Stripe nur angemeldeten Kontoinhabern zu geben. Die E-Mail enthält keinen Link zu Stripe, sondern einen zu Aera; den Link zu Stripe erstellt Aera erst auf Klick. Wer die E-Mail der Person liest, kann das Konto einrichten. Das ist dieselbe Annahme wie bei der Zustimmung selbst.

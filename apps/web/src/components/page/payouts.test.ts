@@ -9,11 +9,14 @@ import {
   followsAfterReturn,
   hasDashboard,
   mainWaitOf,
+  offersGuardianLink,
   payoutReturnOf,
   payoutStep,
   returnNotice,
+  setupStepOf,
   withoutPayoutReturn,
   type PayoutAccountView,
+  type PayoutSetupView,
   type PayoutsView,
 } from './payouts';
 
@@ -26,6 +29,7 @@ const account = (change: Partial<PayoutAccountView> = {}): PayoutAccountView => 
   deadline: null,
   reasons: [],
   syncedAt: null,
+  newAccountAllowed: false,
   ...change,
 });
 
@@ -35,6 +39,7 @@ const view = (change: Partial<PayoutsView> = {}): PayoutsView => ({
   blocked: null,
   countries: ['CH', 'DE', 'AT'],
   account: null,
+  guardian: null,
   ownAccountDue: false,
   candidate: null,
   ready: false,
@@ -293,5 +298,63 @@ describe('why the transfers wait (F-75)', () => {
     expect(mainWaitOf(['review', 'locked'])).toBe('locked');
     expect(mainWaitOf(['locked', 'hold'])).toBe('hold');
     expect(mainWaitOf(['hold', 'locked', 'review'])).toBe('hold');
+  });
+});
+
+describe('the guardian and a rejected account (F-53)', () => {
+  const guardian = { name: 'Eva', email: 'eva@example.test', link: null };
+
+  it('sets up a new account once an admin allowed it after a rejection', () => {
+    const rejected = account({ state: 'rejected' });
+    expect(payoutStep(view({ account: rejected }))).toBe('rejected');
+    expect(payoutStep(view({ account: { ...rejected, newAccountAllowed: true } }))).toBe('setup');
+  });
+
+  it('offers the link to the guardian while the account in their name is to be set up', () => {
+    const minor = view({ holder: 'guardian', guardian });
+    expect(offersGuardianLink(minor, 'setup')).toBe(true);
+    expect(offersGuardianLink(minor, 'continue')).toBe(true);
+    expect(offersGuardianLink(minor, 'fix')).toBe(true);
+    expect(offersGuardianLink(minor, 'check')).toBe(true);
+    expect(offersGuardianLink(minor, 'done')).toBe(false);
+    expect(offersGuardianLink(minor, 'rejected')).toBe(false);
+    expect(offersGuardianLink(view({ holder: 'guardian' }), 'setup')).toBe(false);
+    expect(offersGuardianLink(view({ guardian }), 'setup')).toBe(false);
+    expect(offersGuardianLink({ ...minor, ownAccountDue: true }, 'setup')).toBe(false);
+  });
+
+  it('says an account of a replaced person after a lock and before the review', () => {
+    expect(mainWaitOf(['holder', 'review'])).toBe('holder');
+    expect(mainWaitOf(['locked', 'holder'])).toBe('locked');
+  });
+});
+
+describe('the step on the page of the guardian link (F-53, point 1)', () => {
+  const setup = (change: Partial<PayoutSetupView> = {}): PayoutSetupView => ({
+    pageName: 'Mara',
+    guardianName: 'Eva',
+    expiresAt: '2026-12-22T10:00:00.000Z',
+    available: true,
+    countries: ['CH'],
+    account: null,
+    ready: false,
+    ...change,
+  });
+
+  it('follows the account in their name', () => {
+    expect(setupStepOf(setup({ available: false }))).toBe('unavailable');
+    expect(setupStepOf(setup())).toBe('setup');
+    expect(setupStepOf(setup({ ready: true, account: account({ state: 'active' }) }))).toBe('done');
+    expect(setupStepOf(setup({ account: account() }))).toBe('continue');
+    expect(setupStepOf(setup({ account: account({ state: 'restricted' }) }))).toBe('fix');
+    expect(setupStepOf(setup({ account: account({ state: 'verifying' }) }))).toBe('check');
+    expect(
+      setupStepOf(setup({ account: account({ state: 'verifying', actionNeeded: true }) })),
+    ).toBe('fix');
+    expect(setupStepOf(setup({ account: account({ state: 'active' }) }))).toBe('check');
+    expect(setupStepOf(setup({ account: account({ state: 'rejected' }) }))).toBe('rejected');
+    expect(
+      setupStepOf(setup({ account: account({ state: 'rejected', newAccountAllowed: true }) })),
+    ).toBe('setup');
   });
 });

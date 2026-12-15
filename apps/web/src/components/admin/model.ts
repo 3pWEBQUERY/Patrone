@@ -714,6 +714,8 @@ export const ADMIN_ERRORS = [
   'already_reviewed',
   'already_held',
   'not_held',
+  'not_rejected',
+  'already_allowed',
 ] as const;
 export type AdminError = (typeof ADMIN_ERRORS)[number];
 

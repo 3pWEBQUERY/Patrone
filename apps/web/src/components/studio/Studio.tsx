@@ -1612,12 +1612,27 @@ function MemberDialog({
  * with its reason and whom to ask first, then a lock, then the short look
  * before the first payout.
  */
-function TransferWaitNotice({ control }: { control: PayoutsView['control'] }) {
+function TransferWaitNotice({
+  control,
+  guardian,
+}: {
+  control: PayoutsView['control'];
+  guardian: PayoutsView['guardian'];
+}) {
   const t = useTranslations('studio.income');
+  const dialog = useTranslations('page.launch.payoutDialog');
   const wait = mainWaitOf(control.waits);
   if (wait === null) return null;
   if (wait === 'review') return <p className={styles.waitQuiet}>{t('waitReview')}</p>;
   if (wait === 'locked') return <p className={styles.band}>{t('waitLocked')}</p>;
+  // Another person consented (F-53, point 3).
+  if (wait === 'holder') {
+    return (
+      <p className={styles.band} data-wait="holder">
+        {t('waitHolder', { name: guardian?.name ?? dialog('guardianFallback') })}
+      </p>
+    );
+  }
   const { hold, supportEmail } = control;
   return (
     <div className={styles.wait}>
@@ -1825,7 +1840,7 @@ function IncomeArea(props: PanelProps) {
     <>
       {head}
       {band}
-      <TransferWaitNotice control={payouts.control} />
+      <TransferWaitNotice control={payouts.control} guardian={payouts.guardian} />
       <div className={styles.kpis}>
         <BalanceKpi
           creatorId={view.creatorId}
@@ -1900,6 +1915,14 @@ function IncomeArea(props: PanelProps) {
                     country: regions.of(account.country) ?? account.country,
                   }),
                   account.holder === 'guardian' ? t('accountGuardian') : '',
+                  // After a rejection: whom to ask, or that a new account is allowed (F-53, point 4).
+                  account.state !== 'rejected'
+                    ? ''
+                    : account.newAccountAllowed
+                      ? t('accountNewAllowed')
+                      : payouts.control.supportEmail === null
+                        ? ''
+                        : t('accountRejectedSupport', { email: payouts.control.supportEmail }),
                 ]
                   .filter((part) => part !== '')
                   .join(' ')}

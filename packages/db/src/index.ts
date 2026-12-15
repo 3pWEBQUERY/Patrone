@@ -581,6 +581,15 @@ export {
   type PlatformLedgerFigures,
   type ReleaseHoldResult,
 } from './payout-control.js';
+export {
+  dropPayoutSetupLink,
+  openPayoutSetupLink,
+  openPayoutSetupLinkOf,
+  type AllowNewAccountResult,
+  type PayoutSetup,
+  type PayoutSetupLinkRow,
+  type PayoutSetupLinkView,
+} from './payout-setup.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
 export {
   IN_TRASH,

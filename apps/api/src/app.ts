@@ -87,6 +87,7 @@ import { onboardingRoutes } from './routes/onboarding.js';
 import { pageRoutes } from './routes/page.js';
 import { incomeRoutes } from './routes/income.js';
 import { payoutRoutes } from './routes/payouts.js';
+import { payoutSetupRoutes } from './routes/payout-setup.js';
 import { stripeWebhookRoutes } from './routes/stripe-webhook.js';
 import { guardianConsentRoutes } from './routes/guardian-consent.js';
 import { launchRoutes } from './routes/launch.js';
@@ -371,7 +372,8 @@ export async function buildApp({
   await app.register(guardianConsentRoutes, { config, db, now });
   await app.register(pageRoutes, { config, db, now });
   await app.register(launchRoutes, { config, db, jobs: paymentJobs, now });
-  await app.register(payoutRoutes, { config, db, provider, now });
+  await app.register(payoutRoutes, { config, db, provider, emails, limiter, now });
+  await app.register(payoutSetupRoutes, { config, db, provider, limiter, now });
   await app.register(incomeRoutes, { config, db, provider, now });
   await app.register(stripeWebhookRoutes, { db, provider, jobs: paymentJobs });
   await app.register(checkoutRoutes, { config, db, provider, purchaseKeys, limiter, now });

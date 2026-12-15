@@ -11,7 +11,9 @@ import {
   accountInMaking,
   asksCountry,
   chosenCountry,
+  offersGuardianLink,
   payoutStep,
+  type GuardianLinkSent,
   type PayoutLinkView,
   type PayoutsView,
   type PayoutStep,
@@ -28,7 +30,9 @@ const FACTOR_CODES = new Set(['second_factor_setup_required', 'second_factor_req
  * The step «Auszahlung einrichten» (PRD ON-10, MB-5; template stepDialog;
  * F-09): what the provider asks for, then on to Stripe's own pages. The
  * holder gives their details and bank account there; Aera never sees the
- * bank account. Under 18 the guardian holds the account.
+ * bank account. Under 18 the guardian holds the account; they do this step
+ * together with the creator, or on their own device with a link the
+ * creator sends them by e-mail (F-53, point 1).
  */
 export function PayoutDialog({
   creatorId,
@@ -67,6 +71,9 @@ export function PayoutDialog({
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(firstProblem);
+  const [sending, setSending] = useState(false);
+  /** The link just sent to the guardian. */
+  const [sent, setSent] = useState<GuardianLinkSent | null>(null);
   const go = useRef<HTMLButtonElement>(null);
   const setUp = useRef<HTMLAnchorElement>(null);
   const later = useRef<HTMLButtonElement>(null);
@@ -92,7 +99,7 @@ export function PayoutDialog({
 
   const step: PayoutStep | null = view === null ? null : payoutStep(view);
   const minor = view?.holder === 'guardian';
-  const name = launch.guardian?.name ?? t('guardianFallback');
+  const name = view?.guardian?.name ?? launch.guardian?.name ?? t('guardianFallback');
   const account = view === null ? null : accountInMaking(view);
   const countries = view?.countries ?? [];
   const showsCountry = step !== null && (asksCountry(step) || countryAsked) && countries.length > 1;
@@ -115,6 +122,25 @@ export function PayoutDialog({
         return general(code);
     }
   }
+
+  /** Sends the guardian the link to set up the account on their own device (F-53, point 1). */
+  async function sendLink() {
+    if (sending) return;
+    setSending(true);
+    setProblem(null);
+    const result = await callApi<GuardianLinkSent>(
+      `/v1/creators/${creatorId}/payouts/guardian-link`,
+      { method: 'POST', csrfToken, body: { locale } },
+    );
+    setSending(false);
+    if (result.ok) setSent(result.data);
+    else if (FACTOR_CODES.has(result.code)) setNeedsFactor(true);
+    else setProblem(result.code);
+  }
+
+  const day = (iso: string) => format.dateTime(new Date(iso), { dateStyle: 'long' });
+  const linkOffered = view !== null && step !== null && offersGuardianLink(view, step);
+  const lastLink = sent ?? view?.guardian?.link ?? null;
 
   async function toStripe() {
     if (busy || leaving || view === null || step === null) return;
@@ -166,7 +192,12 @@ export function PayoutDialog({
         : t('fixNoteBy', {
             date: format.dateTime(new Date(account.deadline), { dateStyle: 'long' }),
           });
-  } else if (step === 'rejected') note = t('rejectedNote');
+  } else if (step === 'rejected') {
+    note =
+      view?.control.supportEmail == null
+        ? t('rejectedNote')
+        : t('rejectedSupport', { email: view.control.supportEmail });
+  } else if (step === 'setup' && account?.newAccountAllowed === true) note = t('newAllowedNote');
 
   const primary = leads && step !== null && (
     <Button ref={go} loading={busy || leaving} onClick={() => void toStripe()}>
@@ -260,6 +291,24 @@ export function PayoutDialog({
           )}
           {note !== null && <p className={styles.note}>{note}</p>}
           {needsFactor && leads && <p className={styles.note}>{t('secondFactor')}</p>}
+          {linkOffered && !needsFactor && (
+            <div className={styles.guardianLink} data-guardian-link>
+              <p className={styles.note}>{t('linkLede', { name })}</p>
+              {lastLink !== null && (
+                <p className={styles.note} role={sent === null ? undefined : 'status'}>
+                  {sent === null
+                    ? t('linkSentBefore', {
+                        sent: day(lastLink.sentAt),
+                        until: day(lastLink.expiresAt),
+                      })
+                    : t('linkSent', { email: sent.email, until: day(sent.expiresAt) })}
+                </p>
+              )}
+              <Button variant="line" size="small" loading={sending} onClick={() => void sendLink()}>
+                {lastLink === null ? t('linkSend', { name }) : t('linkSendAgain')}
+              </Button>
+            </div>
+          )}
           {leaving && (
             <p className={styles.note} role="status">
               {t('opening')}

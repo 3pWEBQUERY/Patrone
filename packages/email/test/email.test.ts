@@ -105,6 +105,40 @@ describe('consent e-mail', () => {
   });
 });
 
+describe('payout setup e-mail (F-53)', () => {
+  const setup = (locale: 'de-CH' | 'en' = 'de-CH'): EmailJob => ({
+    kind: 'payout_setup',
+    to: 'eva@example.test',
+    locale,
+    url: 'http://aera.localhost:3000/auszahlung-einrichten#token=abc',
+    pageName: 'Mara <Lindqvist>',
+    requester: 'mara@example.test',
+    validDays: 7,
+  });
+
+  it('says for which page, that the account is in their name, and how long the link works', () => {
+    const email = renderEmail(setup());
+    expect(email.subject).toBe('Auszahlung für «Mara <Lindqvist>» einrichten');
+    expect(email.text).toContain(
+      'Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.',
+    );
+    expect(email.text).toContain(
+      'Auszahlung einrichten: http://aera.localhost:3000/auszahlung-einrichten#token=abc',
+    );
+    expect(email.text).toContain('Der Link gilt 7 Tage.');
+    expect(email.html).toContain('Mara &lt;Lindqvist&gt;');
+    expect(email.html).not.toContain('<Lindqvist>');
+    expect(email.text).not.toContain('ß');
+  });
+
+  it('speaks English', () => {
+    const email = renderEmail(setup('en'));
+    expect(email.subject).toBe('Set up payouts for “Mara <Lindqvist>”');
+    expect(email.html).toContain('Set up payouts');
+    expect(email.text).toContain('valid for 7 days');
+  });
+});
+
 describe('post e-mail', () => {
   const mail = (
     overrides: Partial<Extract<EmailJob, { kind: 'new_post' }>> = {},
@@ -710,7 +744,9 @@ describe('membership e-mails (section 20, F-64)', () => {
     expect(renderEmail(notice()).text).not.toContain(warning);
     const email = renderEmail(notice({ alsoMember: true }));
     expect(email.text).toContain(warning);
-    expect(email.text).toContain('kündige eine der beiden unter «Mitgliedschaften» in deinem Konto.');
+    expect(email.text).toContain(
+      'kündige eine der beiden unter «Mitgliedschaften» in deinem Konto.',
+    );
     expect(email.html).toContain('Beide werden belastet.');
     const english = renderEmail(notice({ alsoMember: true, locale: 'en' }));
     expect(english.text).toContain(

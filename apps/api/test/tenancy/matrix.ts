@@ -496,6 +496,13 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
       payload: { reason: 'Prüfung' },
     },
   ],
+  'POST /v1/admin/payouts/:creatorId/new-account': (world) => [
+    {
+      method: 'POST',
+      url: `/v1/admin/payouts/${world.a.creatorId}/new-account`,
+      payload: { reason: 'Geprüft' },
+    },
+  ],
   'POST /v1/admin/payouts/:creatorId/release': (world) => [
     {
       method: 'POST',
@@ -1184,6 +1191,18 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
         method: 'POST',
         url: `/v1/creators/${world.a.creatorId}/payouts/link`,
         payload: { country: 'CH', returnTo: 'studio' },
+      },
+    ],
+  },
+  'POST /v1/creators/:creatorId/payouts/guardian-link': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    // A link for A's guardian, sent by an outsider.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/payouts/guardian-link`,
+        payload: { locale: 'de-CH' },
       },
     ],
   },
@@ -1959,6 +1978,30 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'public',
     probes: (world) => consentLinks(world, 'POST', '/revoke'),
   },
+  'GET /v1/payout-setup/:token': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => payoutSetupLinks(world, 'GET', ''),
+  },
+  'HEAD /v1/payout-setup/:token': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => payoutSetupLinks(world, 'HEAD', ''),
+  },
+  'POST /v1/payout-setup/:token/link': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) =>
+      payoutSetupLinks(world, 'POST', '/link').map((probe) => ({
+        ...probe,
+        payload: { country: 'CH' },
+      })),
+  },
+  'POST /v1/payout-setup/:token/sync': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => payoutSetupLinks(world, 'POST', '/sync'),
+  },
   'GET /v1/notifications/unsubscribe': {
     tenancy: 'none',
     auth: 'public',
@@ -2321,6 +2364,20 @@ function consentLinks(world: World, method: 'GET' | 'HEAD' | 'POST', suffix: str
   return [world.a.consentId, 'A'.repeat(43), almost].map((token) => ({
     method,
     url: `/v1/guardian-consents/${token}${suffix}`,
+  }));
+}
+
+/**
+ * Tokens that are not a payout setup link of A (F-53): A's id, a made-up
+ * token, and the token of A's consent request, which is another kind of
+ * link, with one character changed and as it is.
+ */
+function payoutSetupLinks(world: World, method: 'GET' | 'HEAD' | 'POST', suffix: string) {
+  const real = world.consentToken;
+  const almost = `${real.slice(0, 42)}${real.endsWith('x') ? 'y' : 'x'}`;
+  return [world.a.creatorId, 'A'.repeat(43), almost, real].map((token) => ({
+    method,
+    url: `/v1/payout-setup/${token}${suffix}`,
   }));
 }
 

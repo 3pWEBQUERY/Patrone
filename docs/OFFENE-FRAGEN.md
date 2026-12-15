@@ -25,6 +25,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-56, F-57 | Steuerrolle und Rechtsform (Treuhandstelle). |
 | F-78, F-79 | Speicher für die Sicherung, Produktion auf Railway. |
 | F-85 | Adresse des Supports. |
+| F-86 | Entscheiden, ob der Namensvergleich aus F-53 entfällt oder ob Aera die Angaben selbst erhebt. |
 
 ## Übersicht
 
@@ -82,7 +83,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-50~~ | ~~Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-51~~ | ~~Wer gilt als neuer Creator (Verzögerung der Überweisung)~~ | – | – | entschieden (Claude), erledigt |
 | F-52 | Währung der Überweisungen und Konten in anderen Ländern | Prüfung im Stripe-Testmodus (18, 19); sonst nichts | vor 19 | offen |
-| F-53 | Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-53~~ | ~~Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe~~ | – | – | entschieden (Claude), erledigt |
 | F-54 | Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft, Adresse, Daten Dritter | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
 | ~~F-55~~ | ~~Gastkauf: wem der Kauf gehört, wie der Gast ihn sofort sieht~~ | – | – | entschieden (Claude), erledigt |
 | F-56 | Preise mit oder ohne Steuer, Stripe Tax | Steuerausweis auf dem Beleg (19) | vor 29 | offen |
@@ -115,6 +116,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-83~~ | ~~Neue Startseite: Abweichung von der Vorlage, KI-Bilder und -Filme~~ | – | – | beantwortet |
 | ~~F-84~~ | ~~Zweige: Standardzweig auf den Stand der neuen Startseite bringen~~ | – | – | beantwortet |
 | F-85 | Adresse des Supports | Adresse in Studio und E-Mails (F-53, F-75) | vor 29 | offen |
+| F-86 | Namensvergleich beim Auszahlungskonto unter 18 | nichts | vor 29 | offen |
 
 ---
 
@@ -593,7 +595,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** die Prüfung im Testmodus in Abschnitt 18 und 19. Gebraucht vor Abschnitt 19.
 - **Antwort:** offen
 
-### F-53 Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe
+### ~~F-53 Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe~~
 - **Frage:** Wie kommt die erziehungsberechtigte Person zu Stripe, und was geschieht, wenn Stripe ein Konto ablehnt?
 - **Hintergrund:**
   - Nach F-09 lautet das Auszahlungskonto unter 18 auf die erziehungsberechtigte Person. Die Vorlage sagt: «Sie hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe», aber nicht, auf welchem Gerät. Heute öffnet der Creator Stripe auf dem eigenen Gerät, und die Person macht den Schritt mit ihm zusammen.
@@ -609,7 +611,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   5. **Wortlaut:** «Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.»
 - **Bis zur Antwort:** Zu 1: der gemeinsame Weg. Zu 2: Die Support-Ansicht zeigt Stand, Land und Inhaber des Kontos, aber nicht den Namen. Zu 3: Der Punkt der Checkliste gilt wieder als offen; die Überweisungen laufen weiter an das bisherige Konto. Zu 4: keine neuen Konten nach einer Ablehnung, ohne Weg über den Support. Zu 5: der Satz der Vorlage.
 - **Blockiert:** der Weg nach einer Ablehnung (4) und das Anhalten der Überweisungen bei einer anderen Person (3). Gebraucht vor Abschnitt 29 (Start).
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Die Adresse des Supports in Punkt 4 kommt aus F-85. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Die Adresse des Supports in Punkt 4 kommt aus F-85. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`). Punkt 2 (Namensvergleich) liess sich nicht bauen, weil Stripe den geprüften Namen nicht herausgibt; er steht jetzt als F-86.
 
 ### F-54 Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft, Adresse, Daten Dritter
 - **Frage:** Was geschieht bei der Kontolöschung (F-15) mit dem Auszahlungskonto bei Stripe, einer laufenden bezahlten Mitgliedschaft, der Adresse der Seite und den Daten anderer Personen?
@@ -1652,5 +1654,16 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Hintergrund:** Aus F-75, Punkt 7. Das Studio nennt sie bei angehaltenen Auszahlungen (F-75) und nach einer Ablehnung durch Stripe (F-53, Punkt 4). Weder PRD noch Vorlagen nennen eine Adresse. Sie hängt an der Domain (F-23).
 - **Vorschlag:** `support@<Domain>`, eingetragen als `SUPPORT_EMAIL`.
 - **Bis zur Antwort:** Ist `SUPPORT_EMAIL` leer, steht die Begründung ohne Adresse da. Lokal gilt der Platzhalter `support@aera.localhost`.
+- **Blockiert:** nichts. Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### F-86 Namensvergleich beim Auszahlungskonto unter 18
+- **Frage:** Soll Aera den Namen, den Stripe geprüft hat, mit dem Namen der Zustimmung vergleichen, wenn Stripe ihn nicht herausgibt?
+- **Hintergrund:**
+  - F-53 Punkt 2 sieht vor: Aera vergleicht den von Stripe geprüften Namen der erziehungsberechtigten Person mit dem Namen auf der Zustimmungsseite. Passt er nicht, sieht es die Moderation.
+  - Aera eröffnet Konten mit Express-Dashboard; Stripe erhebt und prüft die Angaben selbst. Stripe schreibt dazu: «After you create an account link for an Express connected account, you can't read or update its KYC information.» Nach dem ersten Link zu Stripe kann Aera den Namen also nicht mehr lesen.
+  - Lesen liesse sich der Name nur, wenn Aera die Angaben selbst erhebt und an Stripe gibt (Konten ohne Stripe-Dashboard, eigene Formulare) oder Stripe den Vergleich freigibt. Beides ändert, wer Ausweis- und Personendaten verarbeitet, und berührt die Rechtstexte (F-17).
+- **Vorschlag:** Der Namensvergleich entfällt. Stripe prüft die Identität der Person, die das Konto eröffnet; Aera prüft, dass das Konto zur Zustimmung gehört (F-53 Punkt 3) und dass der Link nur an die Adresse der Zustimmung geht (Punkt 1).
+- **Bis zur Antwort:** Kein Vergleich. Die Support-Ansicht zeigt Stand, Land und Inhaber des Kontos, aber nicht den Namen.
 - **Blockiert:** nichts. Gebraucht vor Abschnitt 29 (Start).
 - **Antwort:** offen

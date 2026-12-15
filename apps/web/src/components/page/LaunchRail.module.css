@@ -308,3 +308,13 @@ button.task:focus-visible {
 .payoutCountry {
   margin-top: 18px;
 }
+
+/* The link for the guardian's own device (F-53, point 1). */
+.guardianLink {
+  margin-top: 16px;
+  padding-top: 2px;
+  border-top: 1px solid var(--line);
+}
+.guardianLink > button {
+  margin-top: 12px;
+}

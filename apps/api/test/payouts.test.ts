@@ -83,6 +83,7 @@ interface Account {
   actionNeeded: boolean;
   deadline: string | null;
   reasons: string[];
+  newAccountAllowed: boolean;
 }
 
 interface Payouts {
@@ -91,6 +92,11 @@ interface Payouts {
   blocked: string | null;
   countries: string[];
   account: Account | null;
+  guardian: {
+    name: string;
+    email: string;
+    link: { sentAt: string; expiresAt: string } | null;
+  } | null;
   ownAccountDue: boolean;
   candidate: Account | null;
   ready: boolean;
@@ -527,6 +533,252 @@ describe('creators under 18 (F-09)', () => {
       ready: true,
     });
     expect(await providerIdOf(creatorId)).toBe(own);
+  });
+});
+
+describe("the guardian's own link (F-53, point 1)", () => {
+  interface Setup {
+    pageName: string;
+    guardianName: string;
+    expiresAt: string;
+    available: boolean;
+    countries: string[];
+    account: Account | null;
+    ready: boolean;
+  }
+  const setup = (token: string, method: Method = 'GET', suffix = '', payload?: object) =>
+    send(test, ANONYMOUS, method, `/v1/payout-setup/${token}${suffix}`, payload);
+
+  it('sends the link only under 18, with a given consent and a provider', async () => {
+    const adult = await creator();
+    await refused(adult.who, 'POST', `${adult.base}/guardian-link`, 409, 'guardian_not_needed', {
+      locale: 'de-CH',
+    });
+    const waiting = await creator({ minor: true, consent: false });
+    await refused(waiting.who, 'POST', `${waiting.base}/guardian-link`, 409, 'consent_required', {
+      locale: 'de-CH',
+    });
+    expect((await ok<Payouts>(waiting.who, 'GET', waiting.base)).guardian).toBeNull();
+    const { who, base } = await creator({ minor: true });
+    await refused(
+      who,
+      'POST',
+      `${base}/guardian-link`,
+      503,
+      'payments_unavailable',
+      { locale: 'de-CH' },
+      offline,
+    );
+  });
+
+  it('lets the guardian set up the account in their name on their own device', async () => {
+    const { who, base, creatorId, email, guardianEmail } = await creator({ minor: true });
+    const before = await ok<Payouts>(who, 'GET', base);
+    expect(before.guardian).toEqual({ name: 'Eva Lindqvist', email: guardianEmail, link: null });
+
+    const sent = await ok<{ email: string; sentAt: string; expiresAt: string }>(
+      who,
+      'POST',
+      `${base}/guardian-link`,
+      { locale: 'de-CH' },
+    );
+    expect(sent.email).toBe(guardianEmail);
+    // A week unless configured.
+    expect(new Date(sent.expiresAt).getTime() - new Date(sent.sentAt).getTime()).toBe(
+      7 * 24 * 60 * 60 * 1000,
+    );
+    const mail = lastMailTo(test, guardianEmail as string, 'payout_setup');
+    expect(mail).toMatchObject({ requester: email, pageName: 'Mara Lindqvist', validDays: 7 });
+    expect(mail.url).toMatch(/\/auszahlung-einrichten#token=/);
+    expect((await ok<Payouts>(who, 'GET', base)).guardian?.link).toEqual({
+      sentAt: sent.sentAt,
+      expiresAt: sent.expiresAt,
+    });
+
+    const token = tokenOf(mail);
+    const opened = await setup(token);
+    expect(opened.statusCode, opened.body).toBe(200);
+    expect(opened.headers['cache-control']).toBe('private, no-store');
+    expect(opened.json<Setup>()).toMatchObject({
+      pageName: 'Mara Lindqvist',
+      guardianName: 'Eva Lindqvist',
+      available: true,
+      countries: ['CH', 'DE', 'AT'],
+      account: null,
+      ready: false,
+    });
+
+    const country = await setup(token, 'POST', '/link', {});
+    expect(country.statusCode).toBe(400);
+    expect(country.json()).toMatchObject({ error: { code: 'country_required' } });
+    const link = await setup(token, 'POST', '/link', { country: 'ch' });
+    expect(link.statusCode, link.body).toBe(200);
+    const opening = callsOf('createAccount').slice(-1)[0]?.input;
+    expect(opening).toMatchObject({ holder: 'guardian', email: guardianEmail, country: 'CH' });
+    const linked = callsOf('link').slice(-1)[0]?.input as { returnUrl: string; refreshUrl: string };
+    // Back to the page of the link; the token stays in the browser.
+    expect(linked.returnUrl).toContain('/auszahlung-einrichten?auszahlung=zurueck');
+    expect(linked.refreshUrl).toContain('/auszahlung-einrichten?auszahlung=erneuern');
+    expect(`${linked.returnUrl}${linked.refreshUrl}`).not.toContain(token);
+
+    provider.updateAccount(await providerIdOf(creatorId), ACTIVE);
+    const synced = await setup(token, 'POST', '/sync');
+    expect(synced.json<Setup>()).toMatchObject({
+      account: { holder: 'guardian', state: 'active' },
+      ready: true,
+    });
+    // The creator sees it done, and the way together on the own device stays.
+    expect((await ok<Payouts>(who, 'GET', base)).ready).toBe(true);
+    await ok(who, 'POST', `${base}/link`, { returnTo: 'page' });
+    expect(callsOf('createAccount').filter((call) => call.input === opening)).toHaveLength(1);
+  });
+
+  it('stops a link when a newer one comes, it runs out, the consent goes or the creator is 18', async () => {
+    const { who, base, creatorId, userId, guardianEmail } = await creator({ minor: true });
+    const linkFor = async () => {
+      await ok(who, 'POST', `${base}/guardian-link`, { locale: 'en' });
+      return tokenOf(lastMailTo(test, guardianEmail as string, 'payout_setup'));
+    };
+    const gone = async (token: string) => {
+      for (const [method, suffix] of [
+        ['GET', ''],
+        ['POST', '/link'],
+        ['POST', '/sync'],
+      ] as const) {
+        const response = await setup(token, method, suffix, method === 'POST' ? {} : undefined);
+        expect(response.statusCode, response.body).toBe(410);
+        expect(response.json()).toMatchObject({ error: { code: 'link_invalid' } });
+      }
+    };
+    const first = await linkFor();
+    expect(lastMailTo(test, guardianEmail as string, 'payout_setup').locale).toBe('en');
+    const second = await linkFor();
+    await gone(first);
+    expect((await setup(second)).statusCode).toBe(200);
+
+    await client.payoutSetupLink.updateMany({
+      where: { creatorId, replacedAt: null },
+      data: { expiresAt: new Date(Date.now() - 1000), createdAt: new Date(Date.now() - 2000) },
+    });
+    await gone(second);
+    expect((await ok<Payouts>(who, 'GET', base)).guardian?.link).toBeNull();
+
+    const third = await linkFor();
+    await client.user.update({
+      where: { id: userId },
+      data: { birthDate: new Date('2000-01-01') },
+    });
+    await gone(third);
+    await client.user.update({
+      where: { id: userId },
+      data: { birthDate: new Date('2010-06-15') },
+    });
+    expect((await setup(third)).statusCode).toBe(200);
+
+    await client.guardianConsent.updateMany({
+      where: { creatorId, replacedAt: null },
+      data: { replacedAt: new Date() },
+    });
+    await gone(third);
+
+    for (const token of ['kurz', 'A'.repeat(43)]) {
+      expect((await setup(token)).statusCode).toBe(404);
+    }
+  });
+
+  it('takes the link back when its e-mail does not go out', async () => {
+    const { who, base, creatorId } = await creator({ minor: true });
+    const send = test.emails.send;
+    Object.assign(test.emails, {
+      send: async () => {
+        throw new Error('queue down');
+      },
+    });
+    try {
+      const response = await test.app.inject(
+        as(who, { method: 'POST', url: `${base}/guardian-link`, payload: { locale: 'de-CH' } }),
+      );
+      expect(response.statusCode).toBe(500);
+    } finally {
+      Object.assign(test.emails, { send });
+    }
+    expect(await client.payoutSetupLink.count({ where: { creatorId, replacedAt: null } })).toBe(0);
+  });
+});
+
+describe('a new person consents (F-53, point 3)', () => {
+  it("holds new transfers until an account in the new person's name is ready", async () => {
+    const { who, base, creatorId, userId } = await creator({ minor: true });
+    await ok(who, 'POST', `${base}/link`, { country: 'CH', returnTo: 'studio' });
+    provider.updateAccount(await providerIdOf(creatorId), ACTIVE);
+    const staff = await client.user.create({
+      data: { email: `${unique('staff')}@example.test`, platformRole: 'moderator' },
+    });
+    await client.payoutReview.create({ data: { creatorId, actorUserId: staff.id } });
+    const going = await ok<Payouts & { control: { waits: string[] } }>(who, 'POST', `${base}/sync`);
+    expect(going.control.waits).toEqual([]);
+
+    await client.guardianConsent.updateMany({
+      where: { creatorId, replacedAt: null },
+      data: { replacedAt: new Date() },
+    });
+    await client.guardianConsent.create({
+      data: {
+        creatorId,
+        userId,
+        guardianName: 'Jon Berg',
+        guardianEmail: `${unique('jon')}@example.test`,
+        tokenHash: new Uint8Array(32).map(() => Math.floor(Math.random() * 256)),
+        status: 'given',
+        givenAt: new Date(),
+        textVersion: GUARDIAN_CONSENT_TEXT_VERSION,
+      },
+    });
+    const waiting = await ok<Payouts & { control: { waits: string[] } }>(who, 'GET', base);
+    expect(waiting).toMatchObject({ ready: false, control: { waits: ['holder'] } });
+    expect(waiting.guardian?.name).toBe('Jon Berg');
+
+    await ok(who, 'POST', `${base}/link`, { country: 'CH', returnTo: 'studio' });
+    provider.updateAccount(await providerIdOf(creatorId), ACTIVE);
+    const again = await ok<Payouts & { control: { waits: string[] } }>(who, 'POST', `${base}/sync`);
+    expect(again).toMatchObject({ ready: true, control: { waits: [] } });
+  });
+});
+
+describe('a new account after a rejection (F-53, point 4)', () => {
+  it('opens a new account once an admin allowed it', async () => {
+    const { who, base, creatorId } = await creator();
+    await ok(who, 'POST', `${base}/link`, { country: 'CH', returnTo: 'studio' });
+    const first = await providerIdOf(creatorId);
+    provider.updateAccount(first, { transfers: 'rejected', closed: true });
+    const rejected = await ok<Payouts>(who, 'POST', `${base}/sync`);
+    expect(rejected.account).toMatchObject({ state: 'rejected', newAccountAllowed: false });
+    await refused(who, 'POST', `${base}/link`, 409, 'payout_account_rejected', {
+      returnTo: 'studio',
+    });
+
+    const admin = await client.user.create({
+      data: { email: `${unique('admin')}@example.test`, platformRole: 'admin' },
+    });
+    expect(
+      await db.payoutSetup.allowNewAccount({
+        creatorId,
+        actorUserId: admin.id,
+        reason: 'Geprüft',
+        at: new Date(),
+      }),
+    ).toBe('allowed');
+    expect((await ok<Payouts>(who, 'GET', base)).account?.newAccountAllowed).toBe(true);
+
+    await refused(who, 'POST', `${base}/link`, 400, 'country_required', { returnTo: 'studio' });
+    await ok(who, 'POST', `${base}/link`, { country: 'DE', returnTo: 'studio' });
+    const second = await providerIdOf(creatorId);
+    expect(second).not.toBe(first);
+    expect((await ok<Payouts>(who, 'GET', base)).account).toMatchObject({
+      state: 'incomplete',
+      country: 'DE',
+      newAccountAllowed: false,
+    });
   });
 });
 

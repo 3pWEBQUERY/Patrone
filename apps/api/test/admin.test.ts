@@ -1142,6 +1142,7 @@ describe('the identity check in the support view (A-1)', () => {
         deadline: deadline.toISOString(),
         reasons: ['requirements_past_due'],
         syncedAt: expect.any(String),
+        newAccountAllowed: false,
       },
       candidate: null,
     });

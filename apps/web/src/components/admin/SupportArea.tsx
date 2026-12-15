@@ -39,6 +39,21 @@ interface PlanChange {
   readonly plan: CreatorPlan;
 }
 
+/** A page whose rejected payout account may give way to a new one (F-53, point 4). */
+interface NewAccountChange {
+  readonly creatorId: string;
+  readonly name: string;
+}
+
+type SupportPayout = AccountView['creators'][number]['payout'];
+
+/** The provider rejected an account of the page, and no new one is allowed yet. */
+function mayAllowNewAccount(payout: SupportPayout): boolean {
+  return [payout.account, payout.candidate].some(
+    (row) => row !== null && row.state === 'rejected' && !row.newAccountAllowed,
+  );
+}
+
 interface Decision {
   readonly kind: 'lock' | 'unlock';
   readonly target: { type: 'user'; id: string } | PageRef;
@@ -70,6 +85,7 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
   const [holding, setHolding] = useState<HoldDecision | null>(null);
   const [unlocking, setUnlocking] = useState(false);
   const [planning, setPlanning] = useState<PlanChange | null>(null);
+  const [allowing, setAllowing] = useState<NewAccountChange | null>(null);
   const [resetting, setResetting] = useState(false);
 
   async function look(event: FormEvent) {
@@ -199,6 +215,29 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
           onUnlockBirthDate={() => setUnlocking(true)}
           onResetFactors={() => setResetting(true)}
           onPlan={setPlanning}
+          onNewAccount={setAllowing}
+        />
+      )}
+      {allowing !== null && (
+        <NewAccountDialog
+          change={allowing}
+          csrfToken={csrfToken}
+          onClose={() => setAllowing(null)}
+          onDone={(payout) => {
+            const { creatorId } = allowing;
+            setAllowing(null);
+            toast.show(t('newAccount.doneToast'));
+            setFound((current) =>
+              current === null
+                ? current
+                : {
+                    ...current,
+                    creators: current.creators.map((creator) =>
+                      creator.creatorId === creatorId ? { ...creator, payout } : creator,
+                    ),
+                  },
+            );
+          }}
         />
       )}
       {planning !== null && (
@@ -303,6 +342,7 @@ function AccountCards({
   onUnlockBirthDate,
   onResetFactors,
   onPlan,
+  onNewAccount,
 }: {
   account: AccountView;
   own: boolean;
@@ -312,6 +352,7 @@ function AccountCards({
   onUnlockBirthDate: () => void;
   onResetFactors: () => void;
   onPlan: (change: PlanChange) => void;
+  onNewAccount: (change: NewAccountChange) => void;
 }) {
   const t = useTranslations('admin');
   const format = useFormatter();
@@ -508,6 +549,15 @@ function AccountCards({
                       >
                         {creator.plan === 'pro' ? t('plan.toStandard') : t('plan.toPro')}
                       </Button>
+                      {mayAllowNewAccount(creator.payout) && (
+                        <Button
+                          variant="line"
+                          size="small"
+                          onClick={() => onNewAccount({ creatorId: creator.creatorId, name })}
+                        >
+                          {t('newAccount.action')}
+                        </Button>
+                      )}
                     </div>
                     <div className={own.payoutBlock}>
                       <h3 className={own.subhead}>{control('title')}</h3>
@@ -731,6 +781,77 @@ function PlanDialog({
           </Button>
           <Button variant="black" disabled={busy} onClick={() => void confirm()}>
             {toPro ? t('toPro') : t('toStandard')}
+          </Button>
+        </>
+      }
+    >
+      <p className={own.subject}>{change.name}</p>
+      <ReasonField
+        label={t('reason')}
+        hint={t('reasonHint')}
+        value={reason}
+        error={error}
+        disabled={busy}
+        onChange={(value) => {
+          setReason(value);
+          setError(null);
+        }}
+      />
+    </Dialog>
+  );
+}
+
+/**
+ * Allows a new payout account after the provider rejected one (F-53,
+ * point 4), with the reason for the log. The rejected account stays.
+ */
+function NewAccountDialog({
+  change,
+  csrfToken,
+  onClose,
+  onDone,
+}: {
+  change: NewAccountChange;
+  csrfToken: string;
+  onClose: () => void;
+  onDone: (payout: SupportPayout) => void;
+}) {
+  const t = useTranslations('admin.newAccount');
+  const common = useTranslations('common');
+  const problem = useAdminError();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function confirm() {
+    if (reason.trim() === '') {
+      setError(problem('reason_missing'));
+      return;
+    }
+    setBusy(true);
+    const result = await callApi<{ payout: SupportPayout }>(
+      `/v1/admin/payouts/${change.creatorId}/new-account`,
+      { method: 'POST', body: { reason }, csrfToken },
+    );
+    setBusy(false);
+    if (result.ok) onDone(result.data.payout);
+    else setError(problem(result.code));
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('title')}
+      lede={t('lede')}
+      closeLabel={common('close')}
+      actions={
+        <>
+          <Button variant="line" onClick={onClose}>
+            {common('cancel')}
+          </Button>
+          <Button variant="black" disabled={busy} onClick={() => void confirm()}>
+            {t('confirm')}
           </Button>
         </>
       }

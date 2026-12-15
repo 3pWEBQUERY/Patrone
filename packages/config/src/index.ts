@@ -85,6 +85,8 @@ export const platformSchema = z.object({
   NEW_CREATOR_PERIOD_DAYS: z.coerce.number().int().min(0),
   // Countries a payout account can be opened in (PRD section 2: CH, DE, AT).
   PAYOUT_COUNTRIES: countryList,
+  // F-53: how long the payout setup link of a person with parental responsibility works.
+  PAYOUT_SETUP_LINK_DAYS: positiveInt.max(30).default(7),
   // F-11, F-73: the price a creator starts with, in minor units of the page's
   // currency, and the deadline in hours; each creator changes both.
   PAID_MESSAGE_DEFAULT_PRICE_MINOR: positiveInt,
@@ -414,6 +416,8 @@ export interface PlatformConfig {
   newCreatorPeriodDays: number;
   /** Countries a payout account can be opened in (ISO 3166-1 alpha-2). */
   payoutCountries: readonly string[];
+  /** Days the payout setup link of a person with parental responsibility works (F-53). */
+  payoutSetupLinkDays: number;
   paidMessage: {
     defaultPriceMinor: number;
     defaultDeadlineHours: number;
@@ -759,6 +763,7 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
     newCreatorTransferDelayDays: env.NEW_CREATOR_TRANSFER_DELAY_DAYS,
     newCreatorPeriodDays: env.NEW_CREATOR_PERIOD_DAYS,
     payoutCountries: Object.freeze([...env.PAYOUT_COUNTRIES]),
+    payoutSetupLinkDays: env.PAYOUT_SETUP_LINK_DAYS,
     paidMessage: {
       defaultPriceMinor: env.PAID_MESSAGE_DEFAULT_PRICE_MINOR,
       defaultDeadlineHours: env.PAID_MESSAGE_DEFAULT_DEADLINE_HOURS,

@@ -375,7 +375,7 @@
       "payoutDialog": {
         "title": "Auszahlung einrichten",
         "lede": "Du hinterlegst deine Angaben und dein Bankkonto bei unserem Zahlungsanbieter Stripe.",
-        "ledeMinor": "Die Auszahlung läuft über {name}. Sie hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.",
+        "ledeMinor": "Die Auszahlung läuft über {name}. Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.",
         "ledeOwn": "Du bist jetzt volljährig und richtest ein eigenes Auszahlungskonto ein. Bis es bereit ist, geht die Auszahlung weiter wie bisher.",
         "guardianFallback": "deine erziehungsberechtigte Person",
         "pointPerson": "Angaben zur Person oder Firma",
@@ -401,7 +401,14 @@
         "opening": "Stripe wird geöffnet …",
         "providerUnavailable": "Stripe antwortet gerade nicht. Versuche es gleich noch einmal.",
         "providerRejected": "Stripe hat die Anfrage abgelehnt. Versuche es später noch einmal.",
-        "countryUnavailable": "In diesem Land bieten wir die Auszahlung noch nicht an."
+        "countryUnavailable": "In diesem Land bieten wir die Auszahlung noch nicht an.",
+        "linkLede": "Oder schick {name} einen Link per E-Mail. Damit richtet diese Person die Auszahlung auf dem eigenen Gerät ein.",
+        "linkSend": "Link an {name} senden",
+        "linkSendAgain": "Neuen Link senden",
+        "linkSent": "Link an {email} gesendet. Er gilt bis {until}.",
+        "linkSentBefore": "Am {sent} hast du einen Link gesendet. Er gilt bis {until}; ein neuer ersetzt ihn.",
+        "rejectedSupport": "Stripe hat das Konto abgelehnt. Damit lässt sich die Auszahlung im Moment nicht einrichten. Schreib an {email}: Nach einer Prüfung kann unser Team ein neues Konto erlauben.",
+        "newAllowedNote": "Stripe hat das bisherige Konto abgelehnt. Nach einer Prüfung hat unser Team ein neues Konto erlaubt."
       },
       "payoutReturn": {
         "ready": "Auszahlung eingerichtet.",
@@ -1640,7 +1647,10 @@
       "waitLocked": "Solange deine Seite oder dein Konto gesperrt ist, warten deine Auszahlungen.",
       "currencyHint": "Währung",
       "currencyHintText": "Dein Auszahlungskonto ist in {country}. Dort zahlt man in {suggested}; deine Hauptwährung ist {main}. Aera stellt sie nicht selbst um.",
-      "currencyHintAction": "Auf {currency} umstellen"
+      "currencyHintAction": "Auf {currency} umstellen",
+      "waitHolder": "Neue Überweisungen warten, bis das Auszahlungskonto auf {name} eingerichtet ist. Was schon überwiesen ist, bleibt beim bisherigen Konto.",
+      "accountNewAllowed": "Unser Team hat ein neues Konto erlaubt.",
+      "accountRejectedSupport": "Fragen dazu an {email}: Nach einer Prüfung kann unser Team ein neues Konto erlauben."
     },
     "insights": {
       "none": "Noch keine Zahlen",
@@ -1995,6 +2005,15 @@
       "fact": "{access, select, ended {Deine Mitgliedschaft ist beendet.} renews {Deine Mitgliedschaft läuft wie bisher weiter. Nächste Zahlung am {date}.} other {Bis {date} bleibt alles für dich offen.}}",
       "button": "Mitgliedschaft ansehen",
       "footer": "Du bekommst diese E-Mail, weil du mit dieser Adresse bei Aera Mitglied bist."
+    },
+    "payoutSetup": {
+      "subject": "Auszahlung für «{pageName}» einrichten",
+      "preview": "{requester} bittet dich, das Auszahlungskonto für «{pageName}» einzurichten.",
+      "greeting": "Hallo",
+      "body": "Du hast zugestimmt, dass {requester} auf Aera die Seite «{pageName}» führt. Weil die Person noch nicht 18 ist, lautet das Auszahlungskonto auf dich. Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe. Mit diesem Link machst du das auf deinem eigenen Gerät.",
+      "button": "Auszahlung einrichten",
+      "valid": "Der Link gilt {days} Tage. Danach kann {requester} dir einen neuen schicken.",
+      "notYou": "Kennst du die Person nicht oder hast du nicht zugestimmt? Dann ignoriere diese E-Mail. Ohne den Link geschieht nichts."
     }
   },
   "auth": {
@@ -2751,7 +2770,7 @@
       "title": "Stand der Auszahlung",
       "transfers": "Überweisungen",
       "go": "Gehen hinaus",
-      "wait": "{reason, select, review {Sichtung offen} hold {Angehalten} locked {Gesperrt} other {{reason}}}",
+      "wait": "{reason, select, review {Sichtung offen} hold {Angehalten} locked {Gesperrt} holder {Neue Zustimmung} other {{reason}}}",
       "review": "Sichtung",
       "reviewedAt": "Gesichtet am {date}",
       "reviewOpen": "Noch nicht gesichtet",
@@ -2901,7 +2920,8 @@
       },
       "payoutPaused": "Stripe hält die Auszahlungen an die Bank an.",
       "payoutDeadline": "Stripe braucht Angaben bis {date}.",
-      "payoutReasons": "Gründe von Stripe: {codes}"
+      "payoutReasons": "Gründe von Stripe: {codes}",
+      "payoutNewAllowed": "Ein neues Konto ist erlaubt."
     },
     "payments": {
       "title": "Zahlungen",
@@ -3232,7 +3252,9 @@
       "unanswered_in_full": "Eine unbeantwortete Nachricht lässt sich nur ganz erstatten. Gib den ganzen Betrag ein.",
       "already_reviewed": "Diese Seite ist schon freigegeben.",
       "already_held": "Die Auszahlungen dieser Seite sind schon angehalten.",
-      "not_held": "Die Auszahlungen dieser Seite sind nicht angehalten."
+      "not_held": "Die Auszahlungen dieser Seite sind nicht angehalten.",
+      "not_rejected": "Stripe hat kein Konto dieser Seite abgelehnt.",
+      "already_allowed": "Ein neues Konto ist schon erlaubt."
     },
     "birthDate": {
       "label": "Geburtsdatum",
@@ -3268,6 +3290,15 @@
       "reason": "Grund",
       "reasonHint": "Steht im Protokoll, der Creator bekommt ihn nicht.",
       "doneToast": "{plan, select, pro {Die Seite ist jetzt im Pro-Tarif.} other {Die Seite ist jetzt im Standard-Tarif.}}"
+    },
+    "newAccount": {
+      "action": "Neues Konto erlauben",
+      "title": "Neues Auszahlungskonto erlauben",
+      "lede": "Stripe hat das Auszahlungskonto abgelehnt. Erlaube ein neues Konto nur, wenn du den Fall geprüft hast. Das abgelehnte Konto bleibt; beim nächsten Schritt bei Stripe wird ein neues eröffnet.",
+      "confirm": "Neues Konto erlauben",
+      "reason": "Grund",
+      "reasonHint": "Steht im Protokoll, der Creator bekommt ihn nicht.",
+      "doneToast": "Ein neues Konto ist erlaubt."
     }
   },
   "moderation": {
@@ -3911,5 +3942,19 @@
       "sentHint": "Öffne ihn in diesem Browser. Kommt nichts an, schau im Spam-Ordner nach.",
       "done": "Fertig"
     }
+  },
+  "payoutSetup": {
+    "title": "Auszahlung einrichten",
+    "titleSecond": "für «{pageName}»",
+    "lede": "Hallo {guardianName}. Weil die Person hinter «{pageName}» noch nicht 18 ist, lautet das Auszahlungskonto auf dich. Du hinterlegst deine Angaben und dein Bankkonto bei unserem Zahlungsanbieter Stripe.",
+    "loading": "Link wird geprüft …",
+    "missing": "Dieser Link ist unvollständig. Öffne ihn direkt aus der E-Mail.",
+    "notFound": "Diesen Link gibt es nicht. Öffne ihn direkt aus der E-Mail.",
+    "gone": "Dieser Link gilt nicht mehr. Er ist abgelaufen oder wurde durch einen neueren ersetzt. Die Person, für die du zugestimmt hast, kann dir in Aera einen neuen schicken.",
+    "done": "Die Auszahlung ist eingerichtet. Du kannst diese Seite schliessen.",
+    "unavailable": "Die Auszahlung lässt sich im Moment nicht einrichten. Versuche es später noch einmal.",
+    "rejected": "Stripe hat das Konto abgelehnt. Damit lässt sich die Auszahlung im Moment nicht einrichten. Die Person, für die du zugestimmt hast, sieht in Aera, an wen sie sich wenden kann.",
+    "renew": "Der Link zu Stripe war abgelaufen. Öffne Stripe noch einmal.",
+    "valid": "Dieser Link gilt bis {date}."
   }
 }

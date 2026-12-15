@@ -595,6 +595,17 @@ export const PAGES: readonly PageEntry[] = [
     ],
   },
   {
+    page: 'auszahlung-einrichten/page.tsx',
+    states: [
+      {
+        state: 'the guardian sets up the payout account with their link (F-53)',
+        spec: 'auszahlung-link.spec.ts',
+        test: 'lets the guardian set up the account on their own device',
+      },
+      { state: 'link incomplete or unknown', spec: A11Y, test: BROKEN_LINKS },
+    ],
+  },
+  {
     page: 'zustimmung/page.tsx',
     states: [
       {

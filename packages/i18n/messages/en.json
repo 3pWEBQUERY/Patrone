@@ -375,7 +375,7 @@
       "payoutDialog": {
         "title": "Set up payouts",
         "lede": "You give your details and your bank account to our payment provider Stripe.",
-        "ledeMinor": "Payouts run through {name}. They give their details and their bank account to our payment provider Stripe.",
+        "ledeMinor": "Payouts go through {name}. This person gives their details and bank account to our payment provider Stripe.",
         "ledeOwn": "You are now of age and set up a payout account of your own. Until it is ready, payouts go on as before.",
         "guardianFallback": "your parent or guardian",
         "pointPerson": "Details of the person or company",
@@ -401,7 +401,14 @@
         "opening": "Opening Stripe …",
         "providerUnavailable": "Stripe is not answering right now. Try again in a moment.",
         "providerRejected": "Stripe turned down the request. Try again later.",
-        "countryUnavailable": "We do not offer payouts in this country yet."
+        "countryUnavailable": "We do not offer payouts in this country yet.",
+        "linkLede": "Or send {name} a link by email. With it, this person sets up payouts on their own device.",
+        "linkSend": "Send link to {name}",
+        "linkSendAgain": "Send a new link",
+        "linkSent": "Link sent to {email}. It is valid until {until}.",
+        "linkSentBefore": "You sent a link on {sent}. It is valid until {until}; a new one replaces it.",
+        "rejectedSupport": "Stripe rejected the account. Payouts cannot be set up for now. Write to {email}: after a review, our team can allow a new account.",
+        "newAllowedNote": "Stripe rejected the previous account. After a review, our team allowed a new one."
       },
       "payoutReturn": {
         "ready": "Payouts set up.",
@@ -1640,7 +1647,10 @@
       "waitLocked": "While your page or your account is locked, your payouts wait.",
       "currencyHint": "Currency",
       "currencyHintText": "Your payout account is in {country}. People there pay in {suggested}; your main currency is {main}. Aera does not switch it by itself.",
-      "currencyHintAction": "Switch to {currency}"
+      "currencyHintAction": "Switch to {currency}",
+      "waitHolder": "New transfers wait until the payout account in the name of {name} is set up. What was already transferred stays with the previous account.",
+      "accountNewAllowed": "Our team allowed a new account.",
+      "accountRejectedSupport": "Questions to {email}: after a review, our team can allow a new account."
     },
     "insights": {
       "none": "No figures yet",
@@ -1995,6 +2005,15 @@
       "fact": "{access, select, ended {Your membership has ended.} renews {Your membership continues as before. Next payment on {date}.} other {Everything stays open to you until {date}.}}",
       "button": "View membership",
       "footer": "You’re getting this email because you’re a member on Aera with this address."
+    },
+    "payoutSetup": {
+      "subject": "Set up payouts for “{pageName}”",
+      "preview": "{requester} asks you to set up the payout account for “{pageName}”.",
+      "greeting": "Hello",
+      "body": "You consented to {requester} running the page “{pageName}” on Aera. As this person is not yet 18, the payout account is in your name. This person gives their details and bank account to our payment provider Stripe. With this link you do that on your own device.",
+      "button": "Set up payouts",
+      "valid": "The link is valid for {days} days. After that, {requester} can send you a new one.",
+      "notYou": "Do you not know this person or did you not consent? Then ignore this email. Without the link nothing happens."
     }
   },
   "auth": {
@@ -2751,7 +2770,7 @@
       "title": "Payout status",
       "transfers": "Transfers",
       "go": "Going out",
-      "wait": "{reason, select, review {Review open} hold {Held} locked {Locked} other {{reason}}}",
+      "wait": "{reason, select, review {Review open} hold {Held} locked {Locked} holder {New consent} other {{reason}}}",
       "review": "Review",
       "reviewedAt": "Reviewed on {date}",
       "reviewOpen": "Not reviewed yet",
@@ -2901,7 +2920,8 @@
       },
       "payoutPaused": "Stripe is holding back payouts to the bank.",
       "payoutDeadline": "Stripe needs details by {date}.",
-      "payoutReasons": "Reasons from Stripe: {codes}"
+      "payoutReasons": "Reasons from Stripe: {codes}",
+      "payoutNewAllowed": "A new account is allowed."
     },
     "payments": {
       "title": "Payments",
@@ -3232,7 +3252,9 @@
       "unanswered_in_full": "An unanswered message can only be refunded in full. Enter the whole amount.",
       "already_reviewed": "This page has been released already.",
       "already_held": "The payouts of this page are held already.",
-      "not_held": "The payouts of this page are not held."
+      "not_held": "The payouts of this page are not held.",
+      "not_rejected": "Stripe has not rejected any account of this page.",
+      "already_allowed": "A new account is already allowed."
     },
     "birthDate": {
       "label": "Date of birth",
@@ -3268,6 +3290,15 @@
       "reason": "Reason",
       "reasonHint": "Kept in the log; the creator does not get it.",
       "doneToast": "{plan, select, pro {The page is now on the Pro plan.} other {The page is now on the Standard plan.}}"
+    },
+    "newAccount": {
+      "action": "Allow new account",
+      "title": "Allow a new payout account",
+      "lede": "Stripe rejected the payout account. Only allow a new account once you have reviewed the case. The rejected account stays; the next step at Stripe opens a new one.",
+      "confirm": "Allow new account",
+      "reason": "Reason",
+      "reasonHint": "Goes to the log; the creator does not get it.",
+      "doneToast": "A new account is allowed."
     }
   },
   "moderation": {
@@ -3911,5 +3942,19 @@
       "sentHint": "Open it in this browser. If nothing arrives, check your spam folder.",
       "done": "Done"
     }
+  },
+  "payoutSetup": {
+    "title": "Set up payouts",
+    "titleSecond": "for “{pageName}”",
+    "lede": "Hello {guardianName}. As the person behind “{pageName}” is not yet 18, the payout account is in your name. You give your details and bank account to our payment provider Stripe.",
+    "loading": "Checking the link …",
+    "missing": "This link is incomplete. Open it straight from the email.",
+    "notFound": "This link does not exist. Open it straight from the email.",
+    "gone": "This link no longer works. It has run out or a newer one replaced it. The person you consented for can send you a new one in Aera.",
+    "done": "Payouts are set up. You can close this page.",
+    "unavailable": "Payouts cannot be set up right now. Try again later.",
+    "rejected": "Stripe rejected the account. Payouts cannot be set up for now. The person you consented for sees in Aera whom to contact.",
+    "renew": "The link to Stripe had run out. Open Stripe once more.",
+    "valid": "This link is valid until {date}."
   }
 }

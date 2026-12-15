@@ -96,6 +96,7 @@ model User {
   closuresWithdrawn     PageClosure[]          @relation("PageClosureWithdrawnBy")
   tierClosuresStarted   TierClosure[]          @relation("TierClosureRequestedBy")
   tierClosuresWithdrawn TierClosure[]          @relation("TierClosureWithdrawnBy")
+  payoutAccountsAllowed PayoutAccount[]        @relation("PayoutAccountNewAllowedBy")
   conversations         Conversation[]
   messagesSent          Message[]
   inboxBlocks           InboxBlock[]           @relation("InboxBlockOf")
@@ -298,6 +299,7 @@ model Creator {
   moderationActions    ModerationAction[]
   playbackPositions    PlaybackPosition[]
   payoutAccounts       PayoutAccount[]
+  payoutSetupLinks     PayoutSetupLink[]
   payouts              Payout[]
   orders               Order[]
   subscriptions        Subscription[]
@@ -905,9 +907,10 @@ model GuardianConsent {
   createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  creator        Creator         @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  user           User            @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  payoutAccounts PayoutAccount[]
+  creator          Creator           @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user             User              @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payoutAccounts   PayoutAccount[]
+  payoutSetupLinks PayoutSetupLink[]
 
   @@unique([id, creatorId])
   @@index([creatorId])
@@ -2012,44 +2015,49 @@ enum PayoutInterval {
 /// keeps its history. Kept in step with the provider by its events and the
 /// daily reconciliation.
 model PayoutAccount {
-  id                String            @id @default(uuid(7)) @db.Uuid
-  creatorId         String            @map("creator_id") @db.Uuid
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  creatorId           String            @map("creator_id") @db.Uuid
   /// The provider's id of the account, e.g. acct_… at Stripe.
-  providerAccountId String            @unique @map("provider_account_id")
-  holder            PayoutHolder
+  providerAccountId   String            @unique @map("provider_account_id")
+  holder              PayoutHolder
   /// For a guardian's account: the consent of that person (check constraint).
-  guardianConsentId String?           @map("guardian_consent_id") @db.Uuid
+  guardianConsentId   String?           @map("guardian_consent_id") @db.Uuid
   /// ISO 3166-1 alpha-2, chosen when the account was opened (PAYOUT_COUNTRIES).
-  country           String            @db.Char(2)
+  country             String            @db.Char(2)
   /// May the account receive transfers; null until the provider said.
-  transfersStatus   CapabilityStatus? @map("transfers_status")
+  transfersStatus     CapabilityStatus? @map("transfers_status")
   /// May the account pay out to its bank; null until the provider said.
-  payoutsStatus     CapabilityStatus? @map("payouts_status")
+  payoutsStatus       CapabilityStatus? @map("payouts_status")
   /// The provider waits for the holder to give or correct something.
-  actionNeeded      Boolean           @default(false) @map("action_needed")
+  actionNeeded        Boolean           @default(false) @map("action_needed")
   /// When the earliest of those requirements falls due, if the provider set a date.
-  actionDeadline    DateTime?         @map("action_deadline") @db.Timestamptz(3)
+  actionDeadline      DateTime?         @map("action_deadline") @db.Timestamptz(3)
   /// The provider's reasons for a status other than active, e.g. requirements_past_due.
-  statusReasons     String[]          @default([]) @map("status_reasons")
+  statusReasons       String[]          @default([]) @map("status_reasons")
   /// The payout rhythm as the provider last confirmed it; null until then.
-  appliedInterval   PayoutInterval?   @map("applied_interval")
+  appliedInterval     PayoutInterval?   @map("applied_interval")
   /// When the state above was last read from the provider.
-  syncedAt          DateTime?         @map("synced_at") @db.Timestamptz(3)
+  syncedAt            DateTime?         @map("synced_at") @db.Timestamptz(3)
   /// The provider closed the account; it never comes back.
-  closedAt          DateTime?         @map("closed_at") @db.Timestamptz(3)
+  closedAt            DateTime?         @map("closed_at") @db.Timestamptz(3)
   /// Opened to take over from the current account once it may receive
   /// transfers; until then payouts keep going to the current one (F-09: the
   /// creator's own account at 18 after the guardian's).
-  candidate         Boolean           @default(false)
+  candidate           Boolean           @default(false)
   /// Another account of the creator took its place (e.g. their own at 18).
-  replacedAt        DateTime?         @map("replaced_at") @db.Timestamptz(3)
-  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  replacedAt          DateTime?         @map("replaced_at") @db.Timestamptz(3)
+  /// The provider rejected the account and an admin, after a look, allowed
+  /// a new one (F-53, point 4); both or neither (check constraint).
+  newAccountAllowedAt DateTime?         @map("new_account_allowed_at") @db.Timestamptz(3)
+  newAccountAllowedBy String?           @map("new_account_allowed_by") @db.Uuid
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  creator         Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  guardianConsent GuardianConsent? @relation(fields: [guardianConsentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  transfers       Transfer[]
-  payouts         Payout[]
+  creator           Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  guardianConsent   GuardianConsent? @relation(fields: [guardianConsentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  newAccountAllower User?            @relation("PayoutAccountNewAllowedBy", fields: [newAccountAllowedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  transfers         Transfer[]
+  payouts           Payout[]
 
   @@unique([id, creatorId])
   @@index([creatorId])
@@ -3598,4 +3606,26 @@ model PlatformAlert {
 
   @@index([kind, openedAt])
   @@map("platform_alerts")
+}
+
+/// A link for the person with parental responsibility to set up the payout
+/// account on their own device (F-53, point 1). Sent by e-mail to the
+/// address of the consent it rests on; a newer link replaces it, and it
+/// stops working once it expires or its consent no longer counts.
+model PayoutSetupLink {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  creatorId  String    @map("creator_id") @db.Uuid
+  consentId  String    @map("consent_id") @db.Uuid
+  /// SHA-256 of the token in the link.
+  tokenHash  Bytes     @unique @map("token_hash")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// A newer link was sent.
+  replacedAt DateTime? @map("replaced_at") @db.Timestamptz(3)
+
+  creator Creator         @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  consent GuardianConsent @relation(fields: [consentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([creatorId])
+  @@map("payout_setup_links")
 }

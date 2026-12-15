@@ -885,6 +885,14 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
     const config = loadPlatformConfig(platformEnv);
     expect(config.payoutCountries).toEqual(['CH', 'DE', 'AT']);
     expect(config.newCreatorPeriodDays).toBe(90);
+    // F-53: the payout setup link works a week unless configured.
+    expect(config.payoutSetupLinkDays).toBe(7);
+    expect(
+      loadPlatformConfig({ ...platformEnv, PAYOUT_SETUP_LINK_DAYS: '3' }).payoutSetupLinkDays,
+    ).toBe(3);
+    expect(() => loadPlatformConfig({ ...platformEnv, PAYOUT_SETUP_LINK_DAYS: '31' })).toThrow(
+      /PAYOUT_SETUP_LINK_DAYS/,
+    );
     expect(() => loadPlatformConfig({ ...platformEnv, PAYOUT_COUNTRIES: 'CH,Schweiz' })).toThrow(
       /PAYOUT_COUNTRIES/,
     );

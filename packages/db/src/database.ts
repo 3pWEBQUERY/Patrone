@@ -27,6 +27,7 @@ import { createTierClosures, type TierClosures } from './tier-closures.js';
 import { createInbox, type Inbox } from './inbox.js';
 import { createStreamAlerts, type StreamAlerts } from './stream.js';
 import { createPayoutControl, type PayoutControl } from './payout-control.js';
+import { createPayoutSetup, type PayoutSetup } from './payout-setup.js';
 import { createMonitoring, type Monitoring } from './monitoring.js';
 
 /**
@@ -114,6 +115,8 @@ export interface Database {
   readonly streamAlerts: StreamAlerts;
   /** The review before the first payout, holds and why transfers wait (section 27, F-75). */
   readonly payoutControl: PayoutControl;
+  /** The payout setup link of a guardian and a new account after a rejection (F-53). */
+  readonly payoutSetup: PayoutSetup;
   /** What the alarms measure across creators (numbers only) and the alarms themselves (section 28, F-21). */
   readonly monitoring: Monitoring;
   /**
@@ -172,6 +175,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     inbox: createInbox(client),
     streamAlerts: createStreamAlerts(client),
     payoutControl: createPayoutControl(client),
+    payoutSetup: createPayoutSetup(client),
     monitoring: createMonitoring(client),
     audit: (entry) => writeAudit(client, entry),
 

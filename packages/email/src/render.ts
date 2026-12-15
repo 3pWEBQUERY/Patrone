@@ -155,6 +155,41 @@ function guardianConsent(
   return { subject: format(job.locale, texts.subject, values), text, html };
 }
 
+function payoutSetup(job: Extract<EmailJob, { kind: 'payout_setup' }>, t: Catalog): RenderedEmail {
+  const values = { pageName: job.pageName, requester: job.requester, days: job.validDays };
+  const texts = t.payoutSetup;
+  const body = format(job.locale, texts.body, values);
+  const valid = format(job.locale, texts.valid, values);
+  const url = escapeHtml(job.url);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 24px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(valid)}</p>`,
+      `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.notYou)}</p>`,
+    ].join('\n'),
+    t.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    body,
+    '',
+    `${texts.button}: ${job.url}`,
+    '',
+    valid,
+    '',
+    texts.notYou,
+    '',
+    '—',
+    t.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
 /** Paragraphs of a post's text: blank lines part them, single breaks stay. */
 function paragraphs(text: string): string[] {
   return text
@@ -991,6 +1026,8 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return followLink(job, t);
     case 'guardian_consent':
       return guardianConsent(job, t);
+    case 'payout_setup':
+      return payoutSetup(job, t);
     case 'new_post':
       return newPost(job, t);
     case 'moderation_notice':

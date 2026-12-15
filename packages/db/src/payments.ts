@@ -42,6 +42,11 @@ export interface PayoutAccountRow {
   readonly candidate: boolean;
   readonly replacedAt: Date | null;
   readonly createdAt: Date;
+  /**
+   * The provider rejected the account and an admin allowed a new one
+   * (F-53, point 4); null otherwise.
+   */
+  readonly newAccountAllowedAt: Date | null;
 }
 
 /** What the provider says about an account, as the adapter reads it. */
@@ -54,7 +59,7 @@ export interface AccountState {
   readonly closed: boolean;
 }
 
-const ACCOUNT = {
+export const ACCOUNT_SELECT = {
   id: true,
   creatorId: true,
   providerAccountId: true,
@@ -72,7 +77,9 @@ const ACCOUNT = {
   candidate: true,
   replacedAt: true,
   createdAt: true,
+  newAccountAllowedAt: true,
 } as const;
+const ACCOUNT = ACCOUNT_SELECT;
 
 const PROVIDER_ACCOUNT_INDEX = 'payout_accounts_provider_account_id_key';
 const ONE_CURRENT_INDEX = 'payout_accounts_one_current';
@@ -876,6 +883,8 @@ export function createPayments(client: PrismaClient): Payments {
                   candidate: false,
                   closedAt: null,
                   transfersStatus: 'active',
+                  // Not held by a person whose consent another replaced (F-53, point 3).
+                  OR: [{ guardianConsentId: null }, { guardianConsent: { replacedAt: null } }],
                 },
               },
               // What `transfersMayGo` asks, as a filter; the worker asks

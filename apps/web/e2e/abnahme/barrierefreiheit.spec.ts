@@ -132,6 +132,14 @@ test.describe('Barrierefreiheit (Kriterium 16)', () => {
         path: '/zustimmung#token=gibt-es-nicht',
         shows: 'Diesen Link gibt es nicht. Öffne ihn direkt aus der E-Mail.',
       },
+      {
+        path: '/auszahlung-einrichten',
+        shows: 'Dieser Link ist unvollständig. Öffne ihn direkt aus der E-Mail.',
+      },
+      {
+        path: '/auszahlung-einrichten#token=gibt-es-nicht',
+        shows: 'Diesen Link gibt es nicht. Öffne ihn direkt aus der E-Mail.',
+      },
       { path: '/zahlung', shows: /Dieser Link\s*funktioniert nicht\./ },
       { path: '/zahlung#token=kaputt', shows: /Dieser Link\s*funktioniert nicht\./ },
       { path: '/abmelden', shows: /Dieser Link\s*gilt nicht\./ },

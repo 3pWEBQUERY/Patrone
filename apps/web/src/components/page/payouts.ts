@@ -23,6 +23,8 @@ export interface PayoutAccountView {
   readonly deadline: string | null;
   readonly reasons: readonly string[];
   readonly syncedAt: string | null;
+  /** The provider rejected it and an admin allowed a new account (F-53, point 4). */
+  readonly newAccountAllowed: boolean;
 }
 
 export type PayoutStatus = 'pending' | 'in_transit' | 'paid' | 'failed' | 'canceled';
@@ -46,6 +48,15 @@ export interface PayoutsView {
   readonly blocked: 'consent_missing' | null;
   readonly countries: readonly string[];
   readonly account: PayoutAccountView | null;
+  /**
+   * Under 18 with a given consent: the person the account is in the name
+   * of, and the link last sent to them while it works (F-53, point 1).
+   */
+  readonly guardian: {
+    readonly name: string;
+    readonly email: string;
+    readonly link: { readonly sentAt: string; readonly expiresAt: string } | null;
+  } | null;
   /** At 18 with the guardian's account: the creator opens one of their own. */
   readonly ownAccountDue: boolean;
   readonly candidate: PayoutAccountView | null;
@@ -76,6 +87,24 @@ export interface PayoutLinkView {
   readonly expiresAt: string;
 }
 
+/** The answer of …/payouts/guardian-link (F-53, point 1). */
+export interface GuardianLinkSent {
+  readonly email: string;
+  readonly sentAt: string;
+  readonly expiresAt: string;
+}
+
+/** GET /v1/payout-setup/:token: the page of the guardian's link (F-53, point 1). */
+export interface PayoutSetupView {
+  readonly pageName: string;
+  readonly guardianName: string;
+  readonly expiresAt: string;
+  readonly available: boolean;
+  readonly countries: readonly string[];
+  readonly account: PayoutAccountView | null;
+  readonly ready: boolean;
+}
+
 // ── The step the creator is at ─────────────────────────────────────────
 
 /**
@@ -85,7 +114,8 @@ export interface PayoutLinkView {
  * - `fix`: the provider asks for more or holds the account back;
  * - `check`: the provider is checking; the details can still be changed;
  * - `done`: transfers arrive;
- * - `rejected`: the provider will not work with the holder; what then is F-53;
+ * - `rejected`: the provider will not work with the holder; support can look
+ *   at it, and an admin allow a new account, which is `setup` again (F-53);
  * - `consent`: under 18 the guardian has to consent first;
  * - `unavailable`: the platform has no payment provider yet.
  */
@@ -105,7 +135,7 @@ export function payoutStep(view: PayoutsView): PayoutStep {
   if (account === null) return 'setup';
   switch (account.state) {
     case 'rejected':
-      return 'rejected';
+      return account.newAccountAllowed ? 'setup' : 'rejected';
     case 'incomplete':
       return 'continue';
     case 'restricted':
@@ -122,12 +152,51 @@ export function payoutStep(view: PayoutsView): PayoutStep {
 /**
  * The one reason a page's transfers wait that is worth saying first: an
  * admin's hold (it has a reason and outlasts the rest), then a lock, then
+ * an account of a person whose consent was replaced (F-53, point 3), then
  * the review before the first payout (F-75); null when they may go.
  */
 export function mainWaitOf(waits: readonly TransferWait[]): TransferWait | null {
   if (waits.includes('hold')) return 'hold';
   if (waits.includes('locked')) return 'locked';
+  if (waits.includes('holder')) return 'holder';
   return waits.includes('review') ? 'review' : null;
+}
+
+/**
+ * The guardian can get a link to set up the account on their own device
+ * (F-53, point 1): under 18, while the account in their name is still to
+ * be set up or finished. At 18 the creator's own account is made instead.
+ */
+export function offersGuardianLink(view: PayoutsView, step: PayoutStep): boolean {
+  return (
+    view.guardian !== null &&
+    view.holder === 'guardian' &&
+    !view.ownAccountDue &&
+    (step === 'setup' || step === 'continue' || step === 'fix' || step === 'check')
+  );
+}
+
+/**
+ * The step on the page of the guardian's link (F-53, point 1): the same
+ * steps as in the dialog, for the account in their name; no consent to wait
+ * for, as the link only works with one.
+ */
+export function setupStepOf(view: PayoutSetupView): PayoutStep {
+  if (!view.available) return 'unavailable';
+  if (view.ready) return 'done';
+  const account = view.account;
+  if (account === null) return 'setup';
+  switch (account.state) {
+    case 'rejected':
+      return account.newAccountAllowed ? 'setup' : 'rejected';
+    case 'incomplete':
+      return 'continue';
+    case 'restricted':
+      return 'fix';
+    case 'verifying':
+    case 'active':
+      return account.actionNeeded ? 'fix' : 'check';
+  }
 }
 
 /** A new account is opened: the provider needs to know its country. */

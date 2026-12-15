@@ -281,7 +281,7 @@ test.describe('Auszahlung', () => {
     await rail.getByRole('button', { name: /Auszahlung einrichten/ }).click();
     await expect(
       dialog.getByText(
-        'Die Auszahlung läuft über Eva Muster. Sie hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.',
+        'Die Auszahlung läuft über Eva Muster. Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.',
       ),
     ).toBeVisible();
     await expect(
