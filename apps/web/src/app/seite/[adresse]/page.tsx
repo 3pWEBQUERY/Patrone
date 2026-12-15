@@ -12,6 +12,7 @@ import { pageUrl } from '../../../components/page/host';
 import { isMemberOf, MY_AREA_PATH } from '../../../components/page/model';
 import { SIGN_IN_PATH } from '../../../auth/session';
 import { scriptJson, structuredData } from '../../../components/page/posts';
+import { Following } from '../../../components/page/Following';
 import { Joining } from '../../../components/page/Joining';
 import { Purchasing } from '../../../components/page/Purchasing';
 import { Commenting } from '../../../components/page/Comments';
@@ -152,17 +153,24 @@ export default async function PublicPage({ params }: PublicPageProps) {
                   twintMandate={tiers?.kind === 'membership' && tiers.twintMandate}
                   manageUrl={new URL(MEMBERSHIPS_PATH, platform.webOrigin).href}
                 >
-                  <Writing
+                  <Following
                     creatorId={page.creatorId}
                     pageName={page.name}
-                    main={page.currency}
                     csrfToken={session.signedIn ? session.csrfToken : null}
-                    signInUrl={signInUrl}
-                    inboxUrl={inboxUrl}
-                    offered={terms !== null && terms.terms !== 'closed'}
+                    initial={tiers?.kind === 'membership' && tiers.following}
                   >
-                    {fanPage}
-                  </Writing>
+                    <Writing
+                      creatorId={page.creatorId}
+                      pageName={page.name}
+                      main={page.currency}
+                      csrfToken={session.signedIn ? session.csrfToken : null}
+                      signInUrl={signInUrl}
+                      inboxUrl={inboxUrl}
+                      offered={terms !== null && terms.terms !== 'closed'}
+                    >
+                      {fanPage}
+                    </Writing>
+                  </Following>
                 </Joining>
               </Purchasing>
             ) : (

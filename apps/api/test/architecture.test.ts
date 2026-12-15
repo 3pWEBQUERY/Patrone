@@ -75,6 +75,8 @@ const ENTITLEMENTS: Rule = {
     'packages/db/src/members.ts': 'lists the members of a creator for the access check',
     'packages/db/src/orders.ts':
       'grants the entitlement of a paid order, in the transaction that books the payment',
+    'packages/db/src/follows.ts':
+      'grants and ends the entitlement of a follow of the free tier, with the follow (F-41)',
     'packages/db/src/reversals.ts':
       'ends the entitlement of a refunded or lost purchase and grants it again after a won dispute, in the transaction that books it (section 22)',
     'packages/db/src/subscriptions.ts':

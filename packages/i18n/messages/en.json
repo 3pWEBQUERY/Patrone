@@ -1960,6 +1960,15 @@
         "payment_failures": "Check in the Stripe Dashboard why the payments fail."
       },
       "footer": "This email comes from Aera because your address is set up for the platform’s alarms (ALERT_EMAILS)."
+    },
+    "followLink": {
+      "subject": "Confirm: you follow {pageName}",
+      "preview": "One click, and new posts from {pageName} arrive by email.",
+      "greeting": "Hello",
+      "body": "You would like to follow {pageName} on Aera. Confirm with this link; it also signs you in. New posts then arrive by email. The link is valid for {minutes} minutes and works once.",
+      "button": "Follow now",
+      "leave": "You can leave at any time: on the page, in your library or with the unsubscribe link in every email.",
+      "notYou": "Did you not want to follow? Then ignore this email. Without the link nothing happens."
     }
   },
   "auth": {
@@ -2242,7 +2251,10 @@
       "manage": "Open notifications",
       "brokenTitle": "This link",
       "brokenSecond": "is not valid.",
-      "broken": "Maybe it was not copied in full. Sign in and choose under «Notifications» which emails you get."
+      "broken": "Maybe it was not copied in full. Sign in and choose under «Notifications» which emails you get.",
+      "ledeOnFollow": "You follow {pageName} ({pageHost}) and get new posts by email. If you unsubscribe, you no longer follow the page: you will then not see posts for followers.",
+      "ledeOffFollow": "You no longer follow {pageName} ({pageHost}) and get no emails about new posts. You still see public posts on the page.",
+      "doneFollow": "You no longer follow {pageName}."
     }
   },
   "fanArea": {
@@ -3824,6 +3836,29 @@
         "too_short": "The name is too short. At least {min} characters.",
         "too_long": "The name is too long. At most {max} characters."
       }
+    }
+  },
+  "follow": {
+    "following": "You follow",
+    "followingText": "New posts arrive by email.",
+    "leave": "Stop following",
+    "followed": "You now follow {page}.",
+    "left": "You no longer follow {page}.",
+    "errors": {
+      "own_page": "You do not follow your own page.",
+      "no_free_tier": "This page no longer has a free tier.",
+      "page_closing": "This page is going offline and takes no one new."
+    },
+    "dialog": {
+      "title": "Follow {page}",
+      "lede": "Enter your email address. We send you a link; with it you confirm and get new posts by email.",
+      "email": "Email address",
+      "invalidEmail": "Enter a valid email address.",
+      "send": "Send link",
+      "sentTitle": "Check your inbox",
+      "sentText": "We sent a link to {email}. It is valid for {minutes} minutes.",
+      "sentHint": "Open it in this browser. If nothing arrives, check your spam folder.",
+      "done": "Done"
     }
   }
 }

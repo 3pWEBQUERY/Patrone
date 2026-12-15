@@ -1960,6 +1960,15 @@
         "payment_failures": "Prüfe im Stripe-Dashboard, aus welchem Grund die Zahlungen fehlschlagen."
       },
       "footer": "Diese E-Mail kommt von Aera, weil deine Adresse für die Alarme der Plattform eingetragen ist (ALERT_EMAILS)."
+    },
+    "followLink": {
+      "subject": "Bestätige: Du folgst {pageName}",
+      "preview": "Ein Klick, und neue Beiträge von {pageName} kommen per E-Mail.",
+      "greeting": "Hallo",
+      "body": "Du möchtest {pageName} auf Aera folgen. Bestätige es mit diesem Link; damit meldest du dich auch an. Neue Beiträge kommen dann per E-Mail. Der Link gilt {minutes} Minuten und nur einmal.",
+      "button": "Jetzt folgen",
+      "leave": "Austreten kannst du jederzeit: auf der Seite, in deiner Bibliothek oder über den Abmeldelink in jeder E-Mail.",
+      "notYou": "Wolltest du nicht folgen? Dann ignoriere diese E-Mail. Ohne den Link geschieht nichts."
     }
   },
   "auth": {
@@ -2242,7 +2251,10 @@
       "manage": "Benachrichtigungen öffnen",
       "brokenTitle": "Dieser Link",
       "brokenSecond": "gilt nicht.",
-      "broken": "Vielleicht wurde er nicht ganz kopiert. Melde dich an und wähle unter «Benachrichtigungen», welche E-Mails du bekommst."
+      "broken": "Vielleicht wurde er nicht ganz kopiert. Melde dich an und wähle unter «Benachrichtigungen», welche E-Mails du bekommst.",
+      "ledeOnFollow": "Du folgst {pageName} ({pageHost}) und bekommst neue Beiträge per E-Mail. Bestellst du sie ab, folgst du der Seite nicht mehr: Beiträge für Follower siehst du dann nicht mehr.",
+      "ledeOffFollow": "Du folgst {pageName} ({pageHost}) nicht mehr und bekommst keine E-Mails zu neuen Beiträgen. Öffentliche Beiträge siehst du weiterhin auf der Seite.",
+      "doneFollow": "Du folgst {pageName} nicht mehr."
     }
   },
   "fanArea": {
@@ -3824,6 +3836,29 @@
         "too_short": "Der Name ist zu kurz. Mindestens {min} Zeichen.",
         "too_long": "Der Name ist zu lang. Höchstens {max} Zeichen."
       }
+    }
+  },
+  "follow": {
+    "following": "Du folgst",
+    "followingText": "Neue Beiträge kommen per E-Mail.",
+    "leave": "Nicht mehr folgen",
+    "followed": "Du folgst jetzt {page}.",
+    "left": "Du folgst {page} nicht mehr.",
+    "errors": {
+      "own_page": "Deiner eigenen Seite folgst du nicht.",
+      "no_free_tier": "Diese Seite hat keine kostenlose Stufe mehr.",
+      "page_closing": "Diese Seite geht offline und nimmt niemanden mehr auf."
+    },
+    "dialog": {
+      "title": "{page} folgen",
+      "lede": "Gib deine E-Mail-Adresse ein. Wir schicken dir einen Link; damit bestätigst du und bekommst neue Beiträge per E-Mail.",
+      "email": "E-Mail-Adresse",
+      "invalidEmail": "Gib eine gültige E-Mail-Adresse ein.",
+      "send": "Link senden",
+      "sentTitle": "Schau in dein Postfach",
+      "sentText": "Wir haben dir einen Link an {email} geschickt. Er gilt {minutes} Minuten.",
+      "sentHint": "Öffne ihn in diesem Browser. Kommt nichts an, schau im Spam-Ordner nach.",
+      "done": "Fertig"
     }
   }
 }

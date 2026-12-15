@@ -460,6 +460,7 @@ describe('prices for fans', () => {
         ],
         membership: null,
         twintMandate: false,
+        following: false,
       },
       {
         kind: 'shop',

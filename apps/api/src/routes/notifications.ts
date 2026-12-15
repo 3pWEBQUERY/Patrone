@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { ApiConfig } from '@aera/config';
-import type { Database } from '@aera/db';
+import { endFollow, resumeFollowAfterLink, runningFollowOf, type Database } from '@aera/db';
 import {
   FAN_NOTIFICATION_KINDS,
   NOTIFICATION_KINDS,
   verifyUnsubscribe,
   type NotificationKind,
+  type UnsubscribeTarget,
 } from '@aera/email/unsubscribe';
 import { viewerFor } from '@aera/access';
 import { viewerOf } from '../auth/session.js';
@@ -31,6 +32,7 @@ import { ApiError } from '../errors.js';
 export interface NotificationRouteDeps {
   config: ApiConfig;
   db: Database;
+  now: () => Date;
 }
 
 const LINK = {
@@ -53,6 +55,13 @@ const linkView = z.object({
   pageHost: z.string(),
   kind: z.enum(NOTIFICATION_KINDS),
   email: z.boolean(),
+  /**
+   * The link ended the person's follow of the page (F-41): following is
+   * being on its e-mail list. «Rückgängig» starts it again.
+   */
+  leftFollow: z.boolean(),
+  /** The person follows the page now: ending the e-mails of new posts ends that too. */
+  following: z.boolean(),
 });
 
 const linkBody = z.object({ email: z.boolean() });
@@ -78,7 +87,7 @@ const notFound = () => new ApiError(404, 'not_found', 'Not found');
 
 export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = async (
   app,
-  { config, db },
+  { config, db, now },
 ) => {
   // Mail programs post the one-click form (RFC 8058); its content says
   // nothing more than the link, so it is read and dropped. Only this
@@ -135,6 +144,48 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
     });
   }
 
+  /**
+   * Whether the person's last follow of the page ended with the link, and
+   * they hold no tier there now (the access check says).
+   */
+  async function leftByLink(userId: string, creatorId: string): Promise<boolean> {
+    const [last, fanOf] = await Promise.all([
+      db.forCreator(creatorId).follow.findFirst({
+        where: { userId },
+        orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+        select: { endedBy: true },
+      }),
+      app.access.fanOf(viewerFor({ user: { id: userId } })),
+    ]);
+    return last?.endedBy === 'link' && !fanOf.includes(creatorId);
+  }
+
+  /**
+   * What the link changes: the choice, and for the e-mails of new posts the
+   * follow (F-41): ending them leaves the e-mail list; taking that back
+   * follows again, where the link had ended the follow.
+   */
+  async function chooseByLink(target: UnsubscribeTarget, email: boolean) {
+    const { userId, creatorId, kind } = target;
+    await choose(userId, creatorId, kind, email);
+    if (kind === 'new_post') {
+      const tenant = db.forCreator(creatorId);
+      if (email) await resumeFollowAfterLink(tenant, { userId, now: now() });
+      else await endFollow(tenant, { userId, now: now(), by: 'link' });
+    }
+    return followOf(target);
+  }
+
+  /** Whether the person follows the page, or the link ended that (F-41). */
+  async function followOf({ userId, creatorId, kind }: UnsubscribeTarget) {
+    if (kind !== 'new_post') return { leftFollow: false, following: false };
+    const [left, running] = await Promise.all([
+      leftByLink(userId, creatorId),
+      runningFollowOf(db.forCreator(creatorId), userId),
+    ]);
+    return { leftFollow: left, following: running !== null };
+  }
+
   /** The fan, creator and page a link names; anything else is not there. */
   async function linkOf(token: string) {
     const target = verifyUnsubscribe(config.emailLinkKey, token);
@@ -186,8 +237,8 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
     },
     async (request) => {
       const { target, page } = await linkOf(request.query.t);
-      await choose(target.userId, target.creatorId, target.kind, false);
-      return { ...page, kind: target.kind, email: false };
+      const follow = await chooseByLink(target, false);
+      return { ...page, kind: target.kind, email: false, ...follow };
     },
   );
 
@@ -204,11 +255,11 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
     },
     async (request) => {
       const { target, page } = await linkOf(request.query.t);
-      return {
-        ...page,
-        kind: target.kind,
-        email: await emailOn(target.userId, target.creatorId, target.kind),
-      };
+      const [email, follow] = await Promise.all([
+        emailOn(target.userId, target.creatorId, target.kind),
+        followOf(target),
+      ]);
+      return { ...page, kind: target.kind, email, ...follow };
     },
   );
 
@@ -226,8 +277,8 @@ export const notificationRoutes: FastifyPluginAsyncZod<NotificationRouteDeps> = 
     },
     async (request) => {
       const { target, page } = await linkOf(request.query.t);
-      await choose(target.userId, target.creatorId, target.kind, request.body.email);
-      return { ...page, kind: target.kind, email: request.body.email };
+      const follow = await chooseByLink(target, request.body.email);
+      return { ...page, kind: target.kind, email: request.body.email, ...follow };
     },
   );
 

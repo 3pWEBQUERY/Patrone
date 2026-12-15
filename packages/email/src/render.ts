@@ -84,6 +84,40 @@ function signInLink(job: Extract<EmailJob, { kind: 'sign_in_link' }>, t: Catalog
   return { subject: t.signInLink.subject, text, html };
 }
 
+function followLink(job: Extract<EmailJob, { kind: 'follow_link' }>, t: Catalog): RenderedEmail {
+  const values = { minutes: job.validMinutes, pageName: job.pageName };
+  const texts = t.followLink;
+  const body = format(job.locale, texts.body, values);
+  const url = escapeHtml(job.url);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 24px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(texts.leave)}</p>`,
+      `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.notYou)}</p>`,
+    ].join('\n'),
+    t.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    body,
+    '',
+    `${texts.button}: ${job.url}`,
+    '',
+    texts.leave,
+    '',
+    texts.notYou,
+    '',
+    '—',
+    t.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
 function guardianConsent(
   job: Extract<EmailJob, { kind: 'guardian_consent' }>,
   t: Catalog,
@@ -898,6 +932,8 @@ export function renderEmail(job: EmailJob): RenderedEmail {
   switch (job.kind) {
     case 'sign_in_link':
       return signInLink(job, t);
+    case 'follow_link':
+      return followLink(job, t);
     case 'guardian_consent':
       return guardianConsent(job, t);
     case 'new_post':

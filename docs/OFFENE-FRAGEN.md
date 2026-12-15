@@ -70,7 +70,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-38~~ | ~~Design der Seite: Schrift, Logo, dunkler Modus~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-39~~ | ~~Woher Aera das Land für die Währung kennt (Creator und Fans)~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-40~~ | ~~Trinkgeld-Beträge in EUR und USD~~ | – | – | entschieden (Claude), erledigt |
-| F-41 | Wie Fans der kostenlosen Follower-Stufe beitreten | nichts (wird gebaut, Abschnitt 30) | vor 10 | entschieden (Claude), wird gebaut |
+| ~~F-41~~ | ~~Wie Fans der kostenlosen Follower-Stufe beitreten~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-42~~ | ~~Mehrere Paywall-Marken in einem Beitrag~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-43~~ | ~~Beschreibung (Alternativtext) für Bilder in Beiträgen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-44~~ | ~~Was die «Länge des Anrisses» einstellt~~ | – | – | entschieden (Claude), erledigt |
@@ -405,7 +405,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** Trinkgeld in EUR und USD (Abschnitt 19). Gebraucht vor Abschnitt 19.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
-### F-41 Wie Fans der kostenlosen Follower-Stufe beitreten
+### ~~F-41 Wie Fans der kostenlosen Follower-Stufe beitreten~~
 - **Frage:** Wie wird ein Fan Follower, und wie hört er wieder auf?
 - **Hintergrund:**
   - PRD E-2 verlangt eine «kostenlose Follower-Stufe als E-Mail-Liste». Wie ein Fan beitritt, sagt die PRD nicht.
@@ -420,7 +420,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Gebaut wird das mit den Beitrags-E-Mails in Abschnitt 10.
 - **Bis zur Antwort:** Creator legen die kostenlose Stufe an und pflegen sie (Abschnitt 7). Fans sehen sie mit «Kostenlos», der Knopf «Mitglied werden» ist wie bei den bezahlten Stufen deaktiviert.
 - **Blockiert:** Beitreten und Austreten bei der Follower-Stufe. Gebraucht vor Abschnitt 10.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-42 Mehrere Paywall-Marken in einem Beitrag~~
 - **Frage:** Braucht ein Beitrag mehr als eine Paywall-Marke, und wenn ja, was sehen Fans zwischen zwei Marken?
@@ -1079,7 +1079,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - **Umfang:** Die Startseite zeigt eine Auswahl. «Alle ansehen» öffnet die Seite «Entdecken» mit Suche, Kategorien und Blättern.
 - **Blockiert:** Feed in Abschnitt 13
 - **Antwort (12.12.2026):** Ja, alle Punkte wie vorgeschlagen, **aber ohne Sichtung**: Eine Seite erscheint gleich nach dem Veröffentlichen im Feed. Gesperrte Creator und Inhalte erscheinen nie.
-- **Hinweis zum Bau:** «Gefolgte Creator» gibt es erst, wenn F-41 beantwortet ist (die kostenlose Stufe ist abgeschaltet). Bis dahin nutzt die Empfehlung Mitgliedschaften, Merkliste sowie angesehene Profile und Kategorien.
+- **Hinweis zum Bau:** Seit F-41 (15.12.2026) zählen gefolgte Creator mit: Ein Folgen ist ein Zugriffsrecht auf die kostenlose Stufe und geht wie eine Mitgliedschaft in die Empfehlung ein.
 
 ### ~~F-30 Netzwerkfreigabe für die Virenprüfung (ClamAV)~~
 - **Frage:** Darf diese Umgebung `database.clamav.net` erreichen?

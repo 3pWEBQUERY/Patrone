@@ -198,6 +198,19 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
           });
           if (count === 0) return { status: 'not_found' };
           const signIn = await forgetSignIn(tx, { id: userId, email: user.email });
+          // Their follows end with the account (F-41), the entitlements below.
+          const following = await tx.follow.findMany({
+            where: { userId, endedAt: null },
+            select: { id: true, startedAt: true },
+          });
+          for (const follow of following) {
+            // An end lies after the start, also for a follow of this very moment.
+            const end = new Date(Math.max(at.getTime(), follow.startedAt.getTime() + 1));
+            await tx.follow.update({
+              where: { id: follow.id },
+              data: { endedAt: end, endedBy: 'account' },
+            });
+          }
           const entitlementsEnded = await endEntitlementsOf(tx, userId, at);
           const consentLinksStopped = await stopConsentRequests(tx, userId, at);
           const notes = await tx.memberNote.deleteMany({

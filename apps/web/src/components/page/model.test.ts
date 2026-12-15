@@ -165,6 +165,7 @@ describe('calls below the name', () => {
             ],
             membership: null,
             twintMandate: false,
+            following: false,
           },
           {
             kind: 'tips',
@@ -199,6 +200,7 @@ describe('a page that runs out (section 20a; F-13, F-69)', () => {
       ? { id: 's', tierId: 't', interval: 'month', status: 'active', cancelAt: null }
       : null,
     twintMandate: false,
+    following: false,
   });
   const full: PublicPageView = {
     ...fan,

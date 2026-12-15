@@ -8,6 +8,7 @@ import { productPurchase } from './purchase';
 import { usePageClosing } from './Closing';
 import { usePurchase } from './Purchasing';
 import { ReportButton } from './Reporting';
+import { FollowFoot, type FollowState } from './Following';
 import styles from './Page.module.css';
 
 /**
@@ -28,10 +29,12 @@ export interface TierCardFan {
   readonly mine: Pick<ViewerMembership, 'status' | 'cancelAt'> | null;
   /** The viewer is a member of another tier on this page. */
   readonly elsewhere: boolean;
-  /** Opens «Mitglied werden»; null where nobody joins (the preview, the free tier, F-41). */
+  /** Opens «Mitglied werden» on a paid tier; null where nobody joins (the preview). */
   readonly join: (() => void) | null;
   /** The fan's memberships on the platform; null for a guest and in the preview. */
   readonly manageUrl: string | null;
+  /** Following the free tier (F-41); null where nobody follows. */
+  readonly follow?: FollowState | null;
 }
 
 export function TierCard({
@@ -141,6 +144,11 @@ export function TierCard({
     }
     // A page that runs out takes nobody new, and nobody changes the tier (F-69).
     if (closing) return null;
+    // The free tier is followed, not paid for (F-41); a member holds a tier already.
+    const follow = seen?.follow ?? null;
+    if (tier.kind === 'free' && follow !== null && seen?.elsewhere !== true) {
+      return <FollowFoot follow={follow} />;
+    }
     // A member changes the tier in «Mitgliedschaften» (F-61), not by joining twice.
     if (seen?.elsewhere === true && manageUrl !== null) {
       return (

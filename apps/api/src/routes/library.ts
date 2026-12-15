@@ -70,6 +70,8 @@ const membershipView = z.object({
   since: z.date(),
   /** Null while it runs on; the end of a membership that was ended. */
   until: z.date().nullable(),
+  /** The free tier, followed: «Nicht mehr folgen» ends it here (F-41). */
+  follow: z.boolean(),
 });
 
 const purchaseView = z.object({
@@ -284,7 +286,15 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
     const memberships = [...tiers]
       .flatMap(([tierId, held]) => {
         const tierName = names.get(tierId);
-        return tierName === undefined ? [] : [{ tierId, tierName, ...held }];
+        if (tierName === undefined) return [];
+        const follow = rows.some(
+          (row) =>
+            row.resourceId === tierId &&
+            row.sourceType === 'follow' &&
+            row.revokedAt === null &&
+            row.endsAt === null,
+        );
+        return [{ tierId, tierName, ...held, follow }];
       })
       .sort((a, b) => a.since.getTime() - b.since.getTime());
 

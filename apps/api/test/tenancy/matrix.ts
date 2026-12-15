@@ -1665,6 +1665,29 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     // A heart for A's poll, which would tell how many A's post has.
     probes: (world) => postProbes(world, 'PUT', world.a.pollPostId, '/heart', { hearted: true }),
   },
+  'PUT /v1/creators/:creatorId/follow': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Following A's page, which takes no outsider (F-41).
+    probes: (world) => [{ method: 'PUT', url: `/v1/creators/${world.a.creatorId}/follow` }],
+  },
+  'DELETE /v1/creators/:creatorId/follow': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'DELETE', url: `/v1/creators/${world.a.creatorId}/follow` }],
+  },
+  'POST /v1/creators/:creatorId/follow/link': {
+    tenancy: 'creator',
+    auth: 'public',
+    // A confirmation link for A's page, which would name it in the e-mail.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/follow/link`,
+        payload: { email: world.outsiderFanEmail, locale: 'de-CH' },
+      },
+    ],
+  },
   'PUT /v1/creators/:creatorId/posts/:postId/pin': {
     tenancy: 'creator',
     auth: 'signed_in',

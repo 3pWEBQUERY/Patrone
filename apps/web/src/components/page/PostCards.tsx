@@ -53,6 +53,7 @@ import {
 } from './posts';
 import { postPurchase } from './purchase';
 import { useJoin } from './Joining';
+import { useFollow } from './Following';
 import { usePageClosing } from './Closing';
 import { usePurchase } from './Purchasing';
 import { PostFoot } from './Comments';
@@ -581,6 +582,24 @@ export function FanPosts({
       gone = true;
     };
   }, [joinedId, source.address]);
+
+  // Following opens the follower posts in place; leaving locks them again (F-41).
+  const followTurn = useFollow()?.turn ?? 0;
+  useEffect(() => {
+    if (followTurn === 0) return;
+    let gone = false;
+    void (async () => {
+      for (const { id: postId } of list.current.posts) {
+        const result = await callApi<PostFanView>(pagePostPath(source.address, postId));
+        if (gone) return;
+        if (!result.ok) continue;
+        setPosts((current) => current.map((post) => (post.id === postId ? result.data : post)));
+      }
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [followTurn, source.address]);
 
   // «Beitrag ansehen» after paying: to the post, with focus on it.
   const shownPost = purchase?.shownPost ?? null;

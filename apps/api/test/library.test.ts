@@ -212,7 +212,13 @@ interface LibraryBody {
     pageName: string;
     pageHost: string;
     avatar: { id: string } | null;
-    memberships: { tierId: string; tierName: string; since: string; until: string | null }[];
+    memberships: {
+      tierId: string;
+      tierName: string;
+      since: string;
+      until: string | null;
+      follow: boolean;
+    }[];
     posts: { id: string; title: string; since: string }[];
     products: {
       id: string;
@@ -303,6 +309,7 @@ describe('the library', () => {
             tierName: 'Anton Berg Gold',
             since: at(-HOUR).toISOString(),
             until: at(7 * DAY).toISOString(),
+            follow: false,
           },
         ],
         posts: [],
@@ -320,6 +327,7 @@ describe('the library', () => {
             tierName: 'Mira Vale Gold',
             since: at(-DAY).toISOString(),
             until: null,
+            follow: false,
           },
         ],
         posts: [{ id: single.id, title: 'Einzeln gekauft', since: at(-2 * HOUR).toISOString() }],

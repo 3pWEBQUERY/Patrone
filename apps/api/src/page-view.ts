@@ -211,6 +211,8 @@ export interface FanMembership {
   readonly mine: MembershipRow | null;
   /** The signed-in viewer has a TWINT mandate to join with at once (criterion 3). */
   readonly twintMandate: boolean;
+  /** The signed-in viewer follows the page: its free tier (F-41); never in «Ansehen als». */
+  readonly following: boolean;
   /** The page runs out (section 20a), as the access check says. */
   readonly closing: boolean;
 }
@@ -239,6 +241,8 @@ const fanSection = z.discriminatedUnion('kind', [
     membership: viewerMembershipView.nullable(),
     /** The signed-in viewer can join with their TWINT mandate, without the checkout. */
     twintMandate: z.boolean(),
+    /** The signed-in viewer follows the page: «Du folgst» on the free tier (F-41). */
+    following: z.boolean(),
   }),
   z.object({
     kind: z.literal('posts'),
@@ -552,6 +556,7 @@ export function fanViewOf(
               tiers: tiers.map((tier) => ({ ...tier, seatsLeft: seatsLeft(tier.id) })),
               membership: viewerMembershipOf(membership.mine),
               twintMandate: membership.twintMandate,
+              following: membership.following,
             },
           ];
         case 'posts':

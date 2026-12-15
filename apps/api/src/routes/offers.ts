@@ -5,7 +5,9 @@ import type { ApiConfig } from '@aera/config';
 import {
   DbRuleViolation,
   demotePostsWithoutReaders,
+  endFollowsOfTier,
   restoreDemotedPosts,
+  resumeFollowsOfTier,
   syncPrices,
   translateDbError,
   type Database,
@@ -316,11 +318,14 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
       const tenant = await teamOf(request, creatorId);
       const demoted = await tenant
         .transaction(async (tx) => {
+          const at = now();
           const deleted = await tx.tier.updateMany({
             where: { id: tierId },
-            data: { deletedAt: now() },
+            data: { deletedAt: at },
           });
           if (deleted.count === 0) return null;
+          // Its followers leave with the free tier; «Rückgängig» brings them back (F-41).
+          await endFollowsOfTier(tx, tierId, at);
           // Template: posts for members turn back into drafts when the last
           // tier that opens them goes; restoring the tier publishes them again.
           return demotePostsWithoutReaders(tx, tierId, await postOffersOf(tx));
@@ -382,6 +387,9 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
           data: { deletedAt: null },
         });
         await restoreDemotedPosts(tx, tierId, now());
+        if (trashed.kind === 'free') {
+          await resumeFollowsOfTier(tx, creatorId, { tierId, deletedAt, now: now() });
+        }
       });
       return editorOf(config, db, tenant, now());
     },

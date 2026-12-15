@@ -297,3 +297,67 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
   - Herz und Nadel sind zwei neue Linien-Symbole im Stil der übrigen.
   - Beim ersten Foto stand das Feld im Namensdialog zu nah am Text; behoben.
 - **Offen:** nichts aus F-46. Die Grenze von 30 Kommentaren je Stunde ist ein Beispielwert.
+
+## F-41 Wie Fans der kostenlosen Follower-Stufe beitreten
+
+- **Gebaut:**
+  - **Folgen auf der Seite:**
+    - Auf der kostenlosen Stufe führt «Mitglied werden» nicht in einen Checkout. Ein angemeldeter Fan folgt mit einem Klick.
+    - Die Karte zeigt danach «Du folgst», «Neue Beiträge kommen per E-Mail.» und «Nicht mehr folgen».
+    - Beiträge für Follower öffnen sich sofort an Ort und Stelle. Nach «Nicht mehr folgen» schliessen sie sich wieder.
+    - Ein Screenreader hört «Du folgst jetzt …» oder «Du folgst … nicht mehr.».
+  - **Besucher ohne Konto:**
+    - «Mitglied werden» öffnet den Dialog «‹Seite› folgen». Er fragt nach der E-Mail-Adresse und prüft sie.
+    - Aera schickt die E-Mail «Bestätige: Du folgst ‹Seite›». Ihr Knopf «Jetzt folgen» meldet an und legt dabei das Konto an, wie die Anmeldung (Abschnitt 3). Dann folgt der Fan der Seite und landet wieder auf ihr.
+    - Ohne den Link geschieht nichts. Damit ist das Folgen per E-Mail bestätigt (Double-Opt-in).
+    - Ob das rechtlich nötig ist, bleibt eine Rechtsfrage (F-17). Gebaut ist die strengere Form.
+    - Der Link gilt nur im Browser, der ihn angefordert hat (F-33). Das Cookie dazu gilt für die Plattform-Domain, weil die Seite auf ihrer eigenen Adresse fragt und der Link auf der Plattform öffnet.
+    - Verlangt das Konto einen zweiten Faktor, kommt dieser zuerst. Danach folgt der Fan auf der Seite selbst.
+  - **Austreten:** Es gibt drei Wege.
+    - «Nicht mehr folgen» auf der Seite.
+    - «Nicht mehr folgen» in der Bibliothek, bei der Mitgliedschaft «Follower».
+    - Der Abmeldelink jeder Beitrags-E-Mail. Er sagt vorher: «Bestellst du sie ab, folgst du der Seite nicht mehr: Beiträge für Follower siehst du dann nicht mehr.» «Rückgängig» stellt das Folgen wieder her.
+    - Der Schalter unter Konto › Benachrichtigungen bleibt ein reiner E-Mail-Schalter. Wer dort die E-Mails ausschaltet, folgt weiter.
+  - **Regeln:**
+    - Das Zugriffsrecht hat die neue Herkunft «follow» (Regel 1). Diese Herkunft ist nicht bezahlt und zählt in keinem Umsatz.
+    - Wer schon eine Stufe der Seite hält, folgt nicht zusätzlich (`already_member`).
+    - Das Team folgt der eigenen Seite nicht. Wie bei bezahlten Stufen bleibt der Knopf stehen und sagt beim Klick «Deiner eigenen Seite folgst du nicht.».
+    - Eine Seite, die offline geht, nimmt niemanden mehr auf (F-69).
+    - Beim Folgen wird die E-Mail zu neuen Beiträgen eingeschaltet.
+    - Zwei gleichzeitige Klicks ergeben ein einziges Folgen.
+  - **Stufe gelöscht oder wiederhergestellt:**
+    - Löscht der Creator die kostenlose Stufe, enden alle Folgen dieser Stufe.
+    - Holt er sie aus dem Papierkorb zurück, folgen die Fans wieder, sofern sie inzwischen keine andere Stufe der Seite halten.
+    - Eine kostenlose Stufe, der je jemand gefolgt ist, leert der Papierkorb nicht endgültig, weil der Verlauf an ihr hängt.
+  - **Konto gelöscht:** Mit der Löschung des Kontos enden seine Folgen.
+  - **Entdecken:** Folgen sind Zugriffsrechte auf eine Stufe. Darum zählt die Empfehlung im Feed gefolgte Creator jetzt mit, wie F-29 es vorsieht.
+  - **Umsetzung:**
+    - Tabelle `follows` mit Prüfungen in der Datenbank:
+      - AE033: kein Löschen; ein Folgen beginnt nur auf einer kostenlosen, nicht gelöschten Stufe; es endet einmal.
+      - Je Fan und Seite läuft höchstens ein Folgen.
+      - Ein Zugriffsrecht mit Herkunft «follow» muss zu einem laufenden Folgen passen.
+    - Migrationen `20261215170000_folgen_werte` und `20261215170100_folgen`.
+    - `packages/db/src/follows.ts`.
+    - Routen in `apps/api/src/routes/follows.ts`, alle in der Mandanten-Matrix.
+    - Oberfläche in `apps/web/src/components/page/Following.tsx`.
+- **Tests:**
+  - Datenbank 616, Domäne 614, Zugriff 90, E-Mail 113, Worker 293, Konfiguration 78, Texte 11, Bauteile 65, Cron 44, Zahlungen 141 (2 übersprungen), Speicher 33, Medien 10 bestanden.
+  - API 1078 bestanden:
+    - neu `follows.test.ts` mit 10 Tests: Folgen und Austreten, Abweisungen (eigene Seite, keine kostenlose Stufe, Seite geht offline, schon Mitglied), zwei gleichzeitige Klicks, Link für Besucher samt Cookie für die Plattform-Domain, Abmeldelink und «Rückgängig», Bibliothek, Stufe löschen und wiederherstellen, Kontolöschung, Regeln der Datenbank;
+    - Mandanten-Matrix mit den drei neuen Endpunkten;
+    - Architekturregeln: `packages/db/src/follows.ts` ist als zweite Stelle nach den Bestellungen und Abos zugelassen, die Zugriffsrechte vergibt und beendet. Die Kontolöschung beendet Folgen ohne handgeschriebenes SQL.
+  - Web 433 bestanden.
+  - Lint und Typprüfung: 42 von 42 Aufgaben erfolgreich.
+  - Browser Chromium 1440 und 390 px, neuer Test `folgen.spec.ts` (4 bestanden). Er prüft:
+    - Das Team bekommt beim Klick die Abweisung.
+    - Ein Fan folgt, und der Beitrag für Follower öffnet sich. Das Folgen bleibt nach dem Neuladen.
+    - «Nicht mehr folgen» auf der Seite und in der Bibliothek.
+    - Der Abmeldelink mit «Rückgängig».
+    - Ein Besucher folgt mit dem Dialog, mit falscher und richtiger Adresse, und landet über den Link folgend auf der Seite.
+    - axe ohne blockierende Befunde in allen Zuständen.
+  - Ganzer Browser-Lauf: 282 bestanden (15,9 Minuten).
+  - Fotos: `bilder/30-entscheide/f41-folgen-*.png`, `f41-folgen-dialog-*.png`, `f41-link-gesendet-*.png`, `f41-bibliothek-*.png` (je 390 und 1440 px).
+- **Abweichungen und Offenes:**
+  - Keine Vorlage zeigt das Folgen. Die Ansichten sind aus den Bauteilen der Vorlagen gebaut: Karte der Stufe, Dialog, Bibliothek.
+  - Ob für die Follower-Liste ein Double-Opt-in rechtlich nötig ist, beantworten die Rechtstexte (F-17). Gebaut ist es mit Bestätigung durch den Link.
+  - Der Knopf oben auf der Seite heisst weiterhin «Mitglied werden» und springt zur Mitgliedschaft, auch für Follower und zahlende Mitglieder. So war es schon vorher.

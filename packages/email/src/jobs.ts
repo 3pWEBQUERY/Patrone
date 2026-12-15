@@ -25,6 +25,20 @@ export const signInLinkMail = z.object({
   validMinutes: z.number().int().positive(),
 });
 
+/**
+ * Confirms that the address wants to follow a page (E-2, F-41): the link
+ * signs in, creating the account on first use, and starts the follow.
+ */
+export const followLinkMail = z.object({
+  kind: z.literal('follow_link'),
+  to: address,
+  locale: z.enum(locales),
+  /** Contains a secret; never logged. */
+  url: z.url({ protocol: /^https?$/ }),
+  validMinutes: z.number().int().positive(),
+  pageName: z.string().min(1).max(60),
+});
+
 /** Asks a person with parental responsibility to consent (ON-9, F-09). */
 export const guardianConsentMail = z.object({
   kind: z.literal('guardian_consent'),
@@ -74,7 +88,7 @@ export const moderationNoticeMail = z.object({
   action: z.enum(['lock', 'unlock']),
   concerns: z.discriminatedUnion('type', [
     z.object({
-      type: z.enum(['page', 'post', 'product', 'message']),
+      type: z.enum(['page', 'post', 'product', 'message', 'comment']),
       /** The page's name, the post's title, the product's name, or the start of the message. */
       name: z.string().min(1).max(200),
     }),
@@ -423,6 +437,7 @@ export const platformAlertMail = z
 
 export const emailJob = z.discriminatedUnion('kind', [
   signInLinkMail,
+  followLinkMail,
   guardianConsentMail,
   newPostMail,
   moderationNoticeMail,
@@ -443,6 +458,7 @@ export const emailJob = z.discriminatedUnion('kind', [
 
 export type EmailJob = z.infer<typeof emailJob>;
 export type SignInLinkMail = z.infer<typeof signInLinkMail>;
+export type FollowLinkMail = z.infer<typeof followLinkMail>;
 export type GuardianConsentMail = z.infer<typeof guardianConsentMail>;
 export type NewPostMail = z.infer<typeof newPostMail>;
 export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;

@@ -3,10 +3,10 @@ import { createPrismaClient } from '@aera/db';
 import { signUnsubscribe } from '@aera/email/unsubscribe';
 
 /**
- * Fans for the tests. Joining a page needs the follower tier (F-41) or a
- * payment (sections 18 to 20), neither of which exists yet; until then a
- * test grants the membership itself, as the API's tests do (sourceType
- * «manual»). Only for tests.
+ * Fans for the tests. Joining a page takes a follow of the free tier
+ * (F-41, folgen.spec.ts) or a payment (sections 18 to 20); where a test only
+ * needs a member, it grants the membership itself, as the API's tests do
+ * (sourceType «manual»). Only for tests.
  */
 
 const DAY = 86_400_000;

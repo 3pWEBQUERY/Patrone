@@ -19,6 +19,8 @@ export interface MembershipView {
   readonly since: string;
   /** Null while it runs on; the end of a membership that was ended. */
   readonly until: string | null;
+  /** The free tier, followed: «Nicht mehr folgen» ends it here (F-41). */
+  readonly follow: boolean;
 }
 
 export interface PurchaseView {

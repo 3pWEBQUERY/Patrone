@@ -29,6 +29,7 @@ import {
 import { PageClosingContext } from './Closing';
 import { joinItem } from './join';
 import { useJoin } from './Joining';
+import { useFollow } from './Following';
 import { CurrencyPick, ProductCard, TierCard } from './OfferCards';
 import { fanCurrencies, priceText, rememberCurrency } from './offers';
 import { FanPosts, type FanPostsSource } from './PostCards';
@@ -183,6 +184,7 @@ function FanSectionBody({
   const locale = useLocale();
   const purchase = usePurchase();
   const joining = useJoin();
+  const follow = useFollow();
   switch (section.kind) {
     case 'about':
       return <Paragraphs text={section.text} />;
@@ -210,6 +212,7 @@ function FanSectionBody({
                   elsewhere: mine !== null && mine.tierId !== tier.id,
                   join,
                   manageUrl: joining?.manageUrl ?? null,
+                  follow: tier.kind === 'free' ? follow : null,
                 }}
               />
             );

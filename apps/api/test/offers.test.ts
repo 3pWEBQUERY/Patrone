@@ -543,6 +543,7 @@ describe('the membership as fans see it', () => {
       ],
       membership: null,
       twintMandate: false,
+      following: false,
     });
   });
 });

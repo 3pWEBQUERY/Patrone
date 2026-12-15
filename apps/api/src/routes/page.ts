@@ -8,6 +8,7 @@ import {
   isUuid,
   moveFaqEntry,
   saveFaqEntry,
+  runningFollowOf,
   runningMembershipOf,
   saveSectionLayout,
   seatsTaken,
@@ -569,7 +570,8 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         as === undefined && loaded.sections.includes('membership')
           ? (request.viewer?.user.id ?? null)
           : null;
-      const [posts, collections, taken, mine, mandate] = await Promise.all([
+      const follower = as === undefined ? (request.viewer?.user.id ?? null) : null;
+      const [posts, collections, taken, mine, mandate, follow] = await Promise.all([
         fanPosts(context, null),
         fanCollections(tenant, context.now),
         seatsTaken(
@@ -584,6 +586,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
             })
           : null,
         payer === null ? null : db.memberships.mandateOf(payer, 'twint'),
+        follower === null ? null : runningFollowOf(tenant, follower),
       ]);
       reply.header('cache-control', 'private, no-store');
       return fanViewOf(
@@ -592,7 +595,13 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         posts,
         collections,
         config.checkout.tipMessageMaxLength,
-        { seatsTaken: taken, mine, twintMandate: mandate !== null, closing: found.closing },
+        {
+          seatsTaken: taken,
+          mine,
+          twintMandate: mandate !== null,
+          following: follow !== null,
+          closing: found.closing,
+        },
         config.currencies,
       );
     },

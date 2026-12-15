@@ -352,6 +352,9 @@ describe('the link that ends the e-mails of a creator', () => {
       pageHost: `${address}.${test.config.domain}`,
       kind: 'new_post',
       email: false,
+      // The fan holds a tier but follows nothing (F-41).
+      leftFollow: false,
+      following: false,
     });
     expect(await prefOf(fan.userId, creatorId)).toEqual({ email: false });
 
@@ -399,6 +402,8 @@ describe('the link that ends the e-mails of a creator', () => {
       pageHost: `${address}.${test.config.domain}`,
       kind: 'inbox_answer',
       email: true,
+      leftFollow: false,
+      following: false,
     });
     const response = await send(null, 'POST', `/v1/notifications/unsubscribe${answers}`);
     expect(response.statusCode, response.body).toBe(200);

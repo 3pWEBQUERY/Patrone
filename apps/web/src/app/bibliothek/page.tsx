@@ -20,7 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
  * they can pick up again, and what they paid for with receipts (E-2).
  */
 export default async function LibraryPage() {
-  await requireSession();
+  const session = await requireSession();
   const [view, orders, t] = await Promise.all([
     getLibrary(),
     getOrders(),
@@ -36,7 +36,7 @@ export default async function LibraryPage() {
     <AuthShell surface="desk" nav={<AccountNav current="library" />}>
       <Display second={t('titleSecond')}>{t('title')}</Display>
       <p className={styles.lede}>{t('lede')}</p>
-      <Library view={view} orders={orders} pageUrls={pageUrls} />
+      <Library view={view} orders={orders} pageUrls={pageUrls} csrfToken={session.csrfToken} />
     </AuthShell>
   );
 }

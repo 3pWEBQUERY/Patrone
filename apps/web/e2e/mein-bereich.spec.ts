@@ -584,7 +584,7 @@ test.describe('tiers and products', () => {
     await page.getByRole('button', { name: 'Rückgängig' }).click();
     await expect(backstage).toBeVisible();
 
-    // Fans see the free tier first, prices in their currency, and cannot join yet.
+    // Fans see the free tier first, prices in their currency; the preview joins nothing.
     await page.getByRole('radio', { name: /Als Fan/ }).check();
     const fanMembership = page.locator('#sec-membership');
     await expect(fanMembership.getByRole('heading', { level: 3 }).first()).toHaveText('Follower');

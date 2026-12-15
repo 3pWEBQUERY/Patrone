@@ -355,6 +355,16 @@ export {
 } from './posts.js';
 export { createFans, type Fans, type HeldEntitlement } from './fans.js';
 export {
+  endFollow,
+  endFollowsOfTier,
+  resumeFollowAfterLink,
+  resumeFollowsOfTier,
+  runningFollowOf,
+  startFollow,
+  type FollowEndReason,
+  type StartFollow,
+} from './follows.js';
+export {
   createPlayback,
   type Playback,
   type PositionCursor,

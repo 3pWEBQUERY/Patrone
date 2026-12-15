@@ -71,6 +71,8 @@ model User {
   pollVotes         PollVote[]
   comments          PostComment[]
   hearts            PostHeart[]
+  /// Pages the person follows (F-41).
+  follows           Follow[]
   guardianConsents  GuardianConsent[]
   mailings          PostMailingRecipient[]
   notificationPrefs NotificationPref[]
@@ -276,6 +278,7 @@ model Creator {
   pollVotes            PollVote[]
   postComments         PostComment[]
   postHearts           PostHeart[]
+  follows              Follow[]
   postDefaults         PostDefaults?
   priceTemplates       PriceTemplate[]
   priceTemplateAmounts PriceTemplateAmount[]
@@ -361,6 +364,8 @@ enum EntitlementSource {
   gift
   loyalty
   manual
+  /// The free follower tier (E-2, F-41); source_id names the follow.
+  follow
 
   @@map("entitlement_source")
 }
@@ -937,10 +942,48 @@ model Tier {
   /// Memberships whose current tier this is (section 20).
   subscriptions        Subscription[]
   subscriptionPayments SubscriptionPayment[]
+  /// Fans on the free follower tier (F-41).
+  follows              Follow[]
 
   @@unique([creatorId, id])
   @@index([creatorId, position])
   @@map("tiers")
+}
+
+/// How a follow ended (F-41).
+enum FollowEnd {
+  /// The fan left: on the page or in the library.
+  fan
+  /// With the unsubscribe link of a post e-mail (I-8).
+  link
+  /// The account was deleted (F-15).
+  account
+  /// The free tier went to the trash; «Rückgängig» starts it again.
+  tier
+
+  @@map("follow_end")
+}
+
+/// A fan on the free follower tier, the e-mail list of a page (E-2, F-41).
+/// Its entitlement names it as source; at most one runs per fan and page.
+/// Only ended_at and ended_by change, once (trigger).
+model Follow {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  creatorId String     @map("creator_id") @db.Uuid
+  userId    String     @map("user_id") @db.Uuid
+  tierId    String     @map("tier_id") @db.Uuid
+  startedAt DateTime   @map("started_at") @db.Timestamptz(3)
+  endedAt   DateTime?  @map("ended_at") @db.Timestamptz(3)
+  endedBy   FollowEnd? @map("ended_by")
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tier    Tier    @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([creatorId, id])
+  @@index([creatorId, userId])
+  @@index([userId])
+  @@map("follows")
 }
 
 enum PriceInterval {

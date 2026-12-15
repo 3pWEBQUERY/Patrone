@@ -153,6 +153,7 @@ describe('the link page (S-5)', () => {
           ],
           membership: null,
           twintMandate: false,
+          following: false,
         },
         {
           kind: 'shop',

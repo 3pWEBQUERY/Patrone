@@ -313,3 +313,13 @@
   font-weight: 550;
   color: var(--bad);
 }
+
+/* «Nicht mehr folgen» and what it says afterwards (F-41). */
+.group li button {
+  justify-self: start;
+  margin-top: 4px;
+}
+
+.unfollowed {
+  color: var(--muted);
+}

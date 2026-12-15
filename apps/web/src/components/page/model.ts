@@ -521,6 +521,8 @@ export type FanSection =
       readonly membership: ViewerMembership | null;
       /** The signed-in viewer can join with their TWINT mandate (criterion 3). */
       readonly twintMandate: boolean;
+      /** The signed-in viewer follows the page: its free tier (F-41). */
+      readonly following: boolean;
     }
   | ({
       readonly kind: 'posts';
