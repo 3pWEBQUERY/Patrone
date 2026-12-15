@@ -52,6 +52,7 @@ interface Editor {
   currency: string;
   tiers: { id: string; name: string; prices: { currency: string; amount: number }[] }[];
   tips: { amounts: number[]; currency: string; tipSet: string | null };
+  faq: { id: string; question: string; answer: string }[];
   settings: { domain: string; pictureMaxBytes: number; currencies: string[] };
 }
 
@@ -100,7 +101,12 @@ async function creator(
   return { who, creatorId: opened.creator.id, address };
 }
 
-function send(who: Identity, method: 'GET' | 'PATCH' | 'PUT', url: string, payload?: object) {
+function send(
+  who: Identity,
+  method: 'GET' | 'PATCH' | 'PUT' | 'POST' | 'DELETE',
+  url: string,
+  payload?: object,
+) {
   return test.app.inject(as(who, { method, url, ...(payload ? { payload } : {}) }));
 }
 
@@ -352,7 +358,7 @@ describe('sections: moving, hiding and adding (MB-2, S-3)', () => {
     expect(stored.areasOn).toEqual(['tips']);
   });
 
-  it('keeps «Über mich» and refuses courses, the forum and repeats', async () => {
+  it('keeps «Über mich» and refuses courses, the forum, «Termine» and repeats', async () => {
     const { who, creatorId } = await creator();
     await refused(who, creatorId, '/sections', { sections: ['posts'] }, 'about_required');
     await refused(
@@ -376,10 +382,18 @@ describe('sections: moving, hiding and adding (MB-2, S-3)', () => {
       { sections: ['about', 'posts', 'posts'] },
       'sections_repeated',
     );
-    const faq = await send(who, 'PUT', `/v1/creators/${creatorId}/page/sections`, {
-      sections: ['about', 'faq'],
+    // «Termine» comes later (F-05).
+    await refused(
+      who,
+      creatorId,
+      '/sections',
+      { sections: ['about', 'events'] },
+      'section_unavailable',
+    );
+    const unknown = await send(who, 'PUT', `/v1/creators/${creatorId}/page/sections`, {
+      sections: ['about', 'calls'],
     });
-    expect(faq.statusCode).toBe(400);
+    expect(unknown.statusCode).toBe(400);
   });
 
   it('leaves the inbox and stream areas alone', async () => {
@@ -390,6 +404,163 @@ describe('sections: moving, hiding and adding (MB-2, S-3)', () => {
     expect(state.json<{ creator: { areasOn: string[] } }>().creator.areasOn).toEqual([
       'inbox',
       'stream',
+    ]);
+  });
+});
+
+describe('the FAQ (S-3, F-05)', () => {
+  const faqUrl = (creatorId: string, rest = '') => `/v1/creators/${creatorId}/page/faq${rest}`;
+
+  async function ask(who: Identity, creatorId: string, question: string, answer: string) {
+    const response = await send(who, 'POST', faqUrl(creatorId), { question, answer });
+    expect(response.statusCode, response.body).toBe(201);
+    return response.json<{ id: string; page: Editor }>();
+  }
+
+  it('is its own section: on and off by the page, never by an area', async () => {
+    const { who, creatorId } = await creator({ types: ['music'] });
+    const before = await editor(who, creatorId);
+    expect(before.sections).not.toContain('faq');
+    expect(before.faq).toEqual([]);
+
+    const on = await change(who, creatorId, '/sections', {
+      sections: [...before.sections, 'faq'],
+    });
+    expect(on.sections).toEqual([...before.sections, 'faq']);
+    const stored = await client.creator.findUniqueOrThrow({ where: { id: creatorId } });
+    const areas = { on: stored.areasOn, off: stored.areasOff };
+    expect(areas).toEqual({ on: [], off: [] });
+
+    // Moved to the top, it stays there; an area switched in the studio keeps it on.
+    const moved = await change(who, creatorId, '/sections', {
+      sections: ['faq', ...before.sections],
+    });
+    expect(moved.sections[0]).toBe('faq');
+    const studio = await send(who, 'PUT', `/v1/creators/${creatorId}/areas/membership`, {
+      on: true,
+    });
+    expect(studio.statusCode, studio.body).toBe(200);
+    expect((await editor(who, creatorId)).sections).toEqual([
+      'faq',
+      ...before.sections,
+      'membership',
+    ]);
+
+    const off = await change(who, creatorId, '/sections', { sections: before.sections });
+    expect(off.sections).not.toContain('faq');
+  });
+
+  it('adds, changes, moves and removes questions, kept after reading anew', async () => {
+    const { who, creatorId } = await creator();
+    const first = await ask(who, creatorId, '  Wie oft\n kommt   Neues? ', '\r\nJede Woche.\r\n');
+    expect(first.page.faq).toEqual([
+      { id: first.id, question: 'Wie oft kommt Neues?', answer: 'Jede Woche.' },
+    ]);
+    const second = await ask(who, creatorId, 'Kann ich kündigen?', 'Jederzeit.\n\nOhne Frist.');
+    expect((await editor(who, creatorId)).faq.map((entry) => entry.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
+
+    const changed = await send(who, 'PUT', faqUrl(creatorId, `/${first.id}`), {
+      question: 'Wie oft gibt es Neues?',
+      answer: 'Jeden Montag.',
+    });
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect(changed.json<Editor>().faq[0]).toEqual({
+      id: first.id,
+      question: 'Wie oft gibt es Neues?',
+      answer: 'Jeden Montag.',
+    });
+
+    const down = await send(who, 'POST', faqUrl(creatorId, `/${first.id}/move`), { delta: 1 });
+    expect(down.statusCode, down.body).toBe(200);
+    expect(down.json<Editor>().faq.map((entry) => entry.id)).toEqual([second.id, first.id]);
+    // Past the end nothing moves.
+    const past = await send(who, 'POST', faqUrl(creatorId, `/${first.id}/move`), { delta: 1 });
+    expect(past.json<Editor>().faq.map((entry) => entry.id)).toEqual([second.id, first.id]);
+    expect((await editor(who, creatorId)).faq.map((entry) => entry.id)).toEqual([
+      second.id,
+      first.id,
+    ]);
+
+    const removed = await send(who, 'DELETE', faqUrl(creatorId, `/${second.id}`));
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(removed.json<Editor>().faq.map((entry) => entry.id)).toEqual([first.id]);
+    const again = await send(who, 'DELETE', faqUrl(creatorId, `/${second.id}`));
+    expect(again.statusCode).toBe(404);
+    const gone = await send(who, 'PUT', faqUrl(creatorId, `/${second.id}`), {
+      question: 'Noch da?',
+      answer: 'Nein.',
+    });
+    expect(gone.statusCode).toBe(404);
+  });
+
+  it('refuses empty and overlong questions and answers, and more than the limit', async () => {
+    const { who, creatorId } = await creator();
+    const cases: [object, string][] = [
+      [{ question: ' ', answer: 'Ja.' }, 'faq_question_missing'],
+      [{ question: 'x'.repeat(201), answer: 'Ja.' }, 'faq_question_too_long'],
+      [{ question: 'Wer?', answer: '\n' }, 'faq_answer_missing'],
+      [{ question: 'Wer?', answer: 'x'.repeat(2001) }, 'faq_answer_too_long'],
+    ];
+    for (const [payload, code] of cases) {
+      const response = await send(who, 'POST', faqUrl(creatorId), payload);
+      expect(response.statusCode, code).toBe(422);
+      expect(response.json()).toMatchObject({ error: { code } });
+    }
+    await Promise.all(
+      Array.from({ length: 30 }, (_, index) =>
+        send(who, 'POST', faqUrl(creatorId), { question: `Frage ${index}?`, answer: 'Ja.' }),
+      ),
+    );
+    const full = await send(who, 'POST', faqUrl(creatorId), {
+      question: 'Eine zu viel?',
+      answer: 'Ja.',
+    });
+    expect(full.statusCode).toBe(422);
+    expect(full.json()).toMatchObject({ error: { code: 'faq_full' } });
+    expect((await editor(who, creatorId)).faq).toHaveLength(30);
+  });
+
+  it('shows fans the questions only while the FAQ is on the page and has one', async () => {
+    const { who, creatorId, address } = await creator({ types: ['music'] });
+    const before = await editor(who, creatorId);
+    await change(who, creatorId, '/sections', { sections: [...before.sections, 'faq'] });
+    const kinds = async () =>
+      (await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>().sections.map((s) => s.kind);
+    expect(await kinds()).not.toContain('faq');
+
+    const { id } = await ask(who, creatorId, 'Gibt es Noten?', 'Ja, im Shop.');
+    const page = (await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>();
+    expect(page.sections.find((section) => section.kind === 'faq')).toEqual({
+      kind: 'faq',
+      entries: [{ id, question: 'Gibt es Noten?', answer: 'Ja, im Shop.' }],
+    });
+
+    // Hidden, the questions stay but fans do not get them.
+    await change(who, creatorId, '/sections', { sections: before.sections });
+    const hidden = await send(who, 'GET', `/v1/pages/${address}`);
+    expect(hidden.body).not.toContain('Gibt es Noten?');
+    expect((await editor(who, creatorId)).faq).toHaveLength(1);
+  });
+
+  it('keeps one creator’s questions from another', async () => {
+    const a = await creator();
+    const b = await creator();
+    const { id } = await ask(a.who, a.creatorId, 'Nur bei A?', 'Ja.');
+    for (const [method, path, payload] of [
+      ['PUT', `/${id}`, { question: 'Von B?', answer: 'Ja.' }],
+      ['POST', `/${id}/move`, { delta: -1 }],
+      ['DELETE', `/${id}`, undefined],
+    ] as const) {
+      const own = await send(b.who, method, faqUrl(b.creatorId, path), payload);
+      expect(own.statusCode, `${method} ${path}`).toBe(404);
+      const foreign = await send(b.who, method, faqUrl(a.creatorId, path), payload);
+      expect(foreign.statusCode, `${method} ${path}`).toBe(404);
+    }
+    expect((await editor(a.who, a.creatorId)).faq).toEqual([
+      { id, question: 'Nur bei A?', answer: 'Ja.' },
     ]);
   });
 });

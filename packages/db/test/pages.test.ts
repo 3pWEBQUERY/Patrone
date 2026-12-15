@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_GLASS, PAGE_SECTIONS } from '@aera/domain';
+import { DEFAULT_GLASS, FAQ_MAX_ENTRIES, PAGE_SECTIONS } from '@aera/domain';
 import { GLASS_SELECT, glassColumns, glassOfPage } from '../src/glass.js';
-import { readSectionOrder, saveSectionLayout } from '../src/pages.js';
+import {
+  deleteFaqEntry,
+  moveFaqEntry,
+  readFaq,
+  readSectionOrder,
+  readSectionSwitches,
+  saveFaqEntry,
+  saveSectionLayout,
+} from '../src/pages.js';
 import { runSql, useDatabase } from './helpers.js';
 
 /**
@@ -97,6 +105,8 @@ describe('order of the sections', () => {
       'shop',
       'courses',
       'forum',
+      'events',
+      'faq',
     ]);
     const creator = await tenant.creator.findUniqueOrThrow({ where: { id: creatorId } });
     expect(creator.areasOn).toEqual(['tips']);
@@ -139,6 +149,8 @@ describe('order of the sections', () => {
       'shop',
       'courses',
       'forum',
+      'events',
+      'faq',
     ]);
   });
 
@@ -149,6 +161,107 @@ describe('order of the sections', () => {
       ctx.client.pageSection.create({ data: { creatorId: other.id, kind: 'about', position: 0 } }),
     ).rejects.toMatchObject({ code: 'P2003' });
     expect(creatorId).not.toBe(other.id);
+  });
+});
+
+describe('the FAQ (S-3, F-05)', () => {
+  it('is on the page exactly while the stored layout holds it', async () => {
+    const { tenant, creatorId } = await opened();
+    await expect(readSectionSwitches(tenant, creatorId, ['posts'])).resolves.toEqual({
+      areas: ['posts'],
+      own: [],
+    });
+    await saveSectionLayout(tenant, { shown: ['faq', 'about'], areasOn: [], areasOff: [] });
+    await expect(readSectionSwitches(tenant, creatorId, [])).resolves.toEqual({
+      areas: [],
+      own: ['faq'],
+    });
+    expect((await readSectionOrder(tenant)).slice(0, 2)).toEqual(['faq', 'about']);
+    await saveSectionLayout(tenant, { shown: ['about'], areasOn: [], areasOff: [] });
+    const page = await tenant.page.findUniqueOrThrow({ where: { creatorId } });
+    expect(page.faqShown).toBe(false);
+  });
+
+  it('adds at the end, changes, moves and removes questions', async () => {
+    const { tenant } = await opened();
+    const first = await saveFaqEntry(tenant, { id: null, question: 'Eins?', answer: 'Ja.' });
+    const second = await saveFaqEntry(tenant, { id: null, question: 'Zwei?', answer: 'Nein.' });
+    const third = await saveFaqEntry(tenant, {
+      id: null,
+      question: 'Drei?',
+      answer: 'Vielleicht.',
+    });
+    if (first.kind !== 'saved' || second.kind !== 'saved' || third.kind !== 'saved') {
+      throw new Error('not saved');
+    }
+    const ids = async () => (await readFaq(tenant)).map((entry) => entry.question);
+    await expect(ids()).resolves.toEqual(['Eins?', 'Zwei?', 'Drei?']);
+
+    await expect(
+      saveFaqEntry(tenant, { id: second.id, question: 'Zwei!', answer: 'Doch.' }),
+    ).resolves.toEqual({ kind: 'saved', id: second.id });
+    await expect(moveFaqEntry(tenant, third.id, -1)).resolves.toBe(true);
+    await expect(ids()).resolves.toEqual(['Eins?', 'Drei?', 'Zwei!']);
+    await expect(moveFaqEntry(tenant, first.id, -1)).resolves.toBe(true);
+    await expect(ids()).resolves.toEqual(['Eins?', 'Drei?', 'Zwei!']);
+
+    await expect(deleteFaqEntry(tenant, third.id)).resolves.toBe(true);
+    await expect(deleteFaqEntry(tenant, third.id)).resolves.toBe(false);
+    await expect(moveFaqEntry(tenant, third.id, 1)).resolves.toBe(false);
+    await expect(
+      saveFaqEntry(tenant, { id: third.id, question: 'Weg?', answer: 'Ja.' }),
+    ).resolves.toEqual({ kind: 'not_found' });
+    // A question added after a removal goes to the end.
+    await saveFaqEntry(tenant, { id: null, question: 'Vier?', answer: 'Ja.' });
+    await expect(ids()).resolves.toEqual(['Eins?', 'Zwei!', 'Vier?']);
+  });
+
+  it('holds no more questions than the limit, even when added at once', async () => {
+    const { tenant } = await opened();
+    const results = await Promise.all(
+      Array.from({ length: FAQ_MAX_ENTRIES + 3 }, (_, index) =>
+        saveFaqEntry(tenant, { id: null, question: `Frage ${index}?`, answer: 'Ja.' }),
+      ),
+    );
+    expect(results.filter((result) => result.kind === 'saved')).toHaveLength(FAQ_MAX_ENTRIES);
+    expect(results.filter((result) => result.kind === 'full')).toHaveLength(3);
+    await expect(readFaq(tenant)).resolves.toHaveLength(FAQ_MAX_ENTRIES);
+  });
+
+  it('keeps each creator’s questions to itself', async () => {
+    const a = await opened();
+    const b = await opened();
+    const saved = await saveFaqEntry(a.tenant, { id: null, question: 'Nur A?', answer: 'Ja.' });
+    if (saved.kind !== 'saved') throw new Error('not saved');
+    await expect(
+      saveFaqEntry(b.tenant, { id: saved.id, question: 'Von B?', answer: 'Ja.' }),
+    ).resolves.toEqual({ kind: 'not_found' });
+    await expect(moveFaqEntry(b.tenant, saved.id, 1)).resolves.toBe(false);
+    await expect(deleteFaqEntry(b.tenant, saved.id)).resolves.toBe(false);
+    await expect(readFaq(b.tenant)).resolves.toEqual([]);
+    await expect(readFaq(a.tenant)).resolves.toEqual([
+      { id: saved.id, question: 'Nur A?', answer: 'Ja.' },
+    ]);
+  });
+
+  it('keeps a question to one trimmed line and an answer within its length', async () => {
+    const { creatorId } = await opened();
+    const row = (question: string, answer: string, position = 0) =>
+      runSql(
+        ctx.url,
+        `INSERT INTO faq_entries (id, creator_id, position, question, answer, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, now())`,
+        [creatorId, position, question, answer],
+      );
+    await expectCheck(row(' Wie?', 'Ja.'), 'faq_entries_question_length');
+    await expectCheck(row('Wie\noft?', 'Ja.'), 'faq_entries_question_length');
+    await expectCheck(row('', 'Ja.'), 'faq_entries_question_length');
+    await expectCheck(row('x'.repeat(201), 'Ja.'), 'faq_entries_question_length');
+    await expectCheck(row('Wie?', ''), 'faq_entries_answer_length');
+    await expectCheck(row('Wie?', 'Ja.\n'), 'faq_entries_answer_length');
+    await expectCheck(row('Wie?', 'x'.repeat(2001)), 'faq_entries_answer_length');
+    await expectCheck(row('Wie?', 'Ja.', -1), 'faq_entries_position_positive');
+    await expect(row('x'.repeat(200), `Ja.\n\n${'x'.repeat(1995)}`)).resolves.toBeDefined();
   });
 });
 

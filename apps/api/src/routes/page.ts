@@ -3,8 +3,11 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
 import {
+  deleteFaqEntry,
   glassColumns,
   isUuid,
+  moveFaqEntry,
+  saveFaqEntry,
   runningMembershipOf,
   saveSectionLayout,
   seatsTaken,
@@ -17,10 +20,16 @@ import {
   AREAS,
   chooseArea,
   cityTooLong,
+  FAQ_ANSWER_MAX_LENGTH,
+  FAQ_MAX_ENTRIES,
+  FAQ_QUESTION_MAX_LENGTH,
+  faqEntryProblem,
   FIXED_SECTION,
   isSectionOpen,
   normalizeAbout,
   normalizeColor,
+  normalizeFaqAnswer,
+  normalizeFaqQuestion,
   PAGE_SECTIONS,
   pageNameProblem,
   SEARCH_MAX_LENGTH,
@@ -124,6 +133,14 @@ const sectionsBody = z.object({
 });
 
 const tipsBody = z.object({ tipSet: z.enum(TIP_SET_IDS) });
+
+/** A question of the FAQ (F-05); the limits are checked after normalizing. */
+const faqBody = z.object({
+  question: z.string().max(FAQ_QUESTION_MAX_LENGTH * 4),
+  answer: z.string().max(FAQ_ANSWER_MAX_LENGTH * 4),
+});
+const faqParams = z.object({ creatorId: z.string(), entryId: z.uuid() });
+const faqMoveBody = z.object({ delta: z.union([z.literal(-1), z.literal(1)]) });
 
 const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
 
@@ -334,6 +351,102 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         create: { creatorId, currency: code, amounts },
         update: { currency: code, amounts },
       });
+      return editorOf(config, db, tenant, now());
+    },
+  );
+
+  // ── The FAQ (S-3, F-05) ──────────────────────────────────────────────
+
+  /** A question and its answer as typed: checked and normalized, or a 422. */
+  function faqEntryOf(body: z.infer<typeof faqBody>): { question: string; answer: string } {
+    const problem = faqEntryProblem(body.question, body.answer);
+    if (problem !== null) throw unprocessable(`faq_${problem}`, 'The question is not complete');
+    return {
+      question: normalizeFaqQuestion(body.question),
+      answer: normalizeFaqAnswer(body.answer),
+    };
+  }
+
+  app.post(
+    '/v1/creators/:creatorId/page/faq',
+    {
+      config: team,
+      schema: {
+        tags: ['Seite'],
+        summary: 'Adds a question with its answer at the end of the FAQ',
+        params: creatorParams,
+        body: faqBody,
+        response: { 201: z.object({ id: z.string(), page: editorView }) },
+      },
+    },
+    async (request, reply) => {
+      const tenant = await teamOf(request, request.params.creatorId);
+      const entry = faqEntryOf(request.body);
+      const saved = await saveFaqEntry(tenant, { id: null, ...entry });
+      if (saved.kind === 'full') {
+        throw unprocessable('faq_full', `The FAQ holds up to ${FAQ_MAX_ENTRIES} questions`);
+      }
+      if (saved.kind !== 'saved') throw notFound();
+      reply.code(201);
+      return { id: saved.id, page: await editorOf(config, db, tenant, now()) };
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/page/faq/:entryId',
+    {
+      config: team,
+      schema: {
+        tags: ['Seite'],
+        summary: 'Changes a question of the FAQ or its answer',
+        params: faqParams,
+        body: faqBody,
+        response: { 200: editorView },
+      },
+    },
+    async (request) => {
+      const tenant = await teamOf(request, request.params.creatorId);
+      const entry = faqEntryOf(request.body);
+      const saved = await saveFaqEntry(tenant, { id: request.params.entryId, ...entry });
+      if (saved.kind !== 'saved') throw notFound();
+      return editorOf(config, db, tenant, now());
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/page/faq/:entryId/move',
+    {
+      config: team,
+      schema: {
+        tags: ['Seite'],
+        summary: 'Moves a question of the FAQ one place up or down',
+        params: faqParams,
+        body: faqMoveBody,
+        response: { 200: editorView },
+      },
+    },
+    async (request) => {
+      const tenant = await teamOf(request, request.params.creatorId);
+      const moved = await moveFaqEntry(tenant, request.params.entryId, request.body.delta);
+      if (!moved) throw notFound();
+      return editorOf(config, db, tenant, now());
+    },
+  );
+
+  app.delete(
+    '/v1/creators/:creatorId/page/faq/:entryId',
+    {
+      config: team,
+      schema: {
+        tags: ['Seite'],
+        summary: 'Removes a question from the FAQ',
+        params: faqParams,
+        response: { 200: editorView },
+      },
+    },
+    async (request) => {
+      const tenant = await teamOf(request, request.params.creatorId);
+      if (!(await deleteFaqEntry(tenant, request.params.entryId))) throw notFound();
       return editorOf(config, db, tenant, now());
     },
   );

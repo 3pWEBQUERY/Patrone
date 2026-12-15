@@ -682,6 +682,8 @@ model Page {
   /// Listed in the discovery feed once published (F-29); the creator can
   /// opt out in the studio.
   discoverable         Boolean   @default(true)
+  /// The FAQ is on the page (F-05). Its own switch: no area puts it there.
+  faqShown             Boolean   @default(false) @map("faq_shown")
   /// Where the creator works, shown in the feed (F-29); optional. One line,
   /// trimmed, at most 60 characters (check constraint); empty for none.
   city                 String    @default("")
@@ -692,6 +694,7 @@ model Page {
   avatar   Media?        @relation("PageAvatar", fields: [avatarId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   cover    Media?        @relation("PageCover", fields: [coverId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   sections PageSection[]
+  faq      FaqEntry[]
 
   @@index([avatarId])
   @@index([coverId])
@@ -706,8 +709,30 @@ enum PageSectionKind {
   tips
   courses
   forum
+  events
+  faq
 
   @@map("page_section_kind")
+}
+
+/// A question of the FAQ of a page with its answer (S-3, F-05), in the
+/// creator's order. The question is one line of up to 200 characters, the
+/// answer up to 2000; both trimmed and not empty (check constraints).
+model FaqEntry {
+  id        String   @id @default(uuid()) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  /// 0 for the first question (check constraint: not negative).
+  position  Int
+  question  String
+  answer    String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  page Page @relation(fields: [creatorId], references: [creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([creatorId, position])
+  @@index([creatorId])
+  @@map("faq_entries")
 }
 
 /// The order of the sections of a page (S-3, MB-2): a row per section,

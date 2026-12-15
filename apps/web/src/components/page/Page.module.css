@@ -236,6 +236,54 @@
   margin-top: 0.8em;
 }
 
+/* The FAQ (F-05): built from the cards' lines and corners; no template. */
+.faq {
+  display: grid;
+  border-top: 1px solid var(--line);
+}
+.faqItem {
+  border-bottom: 1px solid var(--line);
+}
+.faqItem summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 2px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.faqItem summary::-webkit-details-marker {
+  display: none;
+}
+.faqItem summary > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  transition: transform 0.2s;
+}
+.faqItem[open] summary > svg {
+  transform: rotate(180deg);
+}
+.faqItem summary:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.faqItem > .prose {
+  padding: 0 2px 18px;
+  color: var(--body-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .faqItem summary > svg {
+    transition: none;
+  }
+}
+
 .tiers {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));

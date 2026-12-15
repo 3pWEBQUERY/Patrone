@@ -59,6 +59,7 @@ const editor: PageEditorView = {
   postDefaults: { audience: 'public', tierIds: [], single: false, priceTemplateId: null },
   priceTemplates: [],
   tips: { amounts: [300, 500, 1000], currency: 'CHF', tipSet: '3-5-10' },
+  faq: [],
   rates: null,
   discovery: { listed: true, city: '' },
   settings: {
@@ -91,8 +92,11 @@ describe('sections', () => {
     expect(absentSections(['about', 'posts', 'tips'])).toEqual([
       'membership',
       'shop',
+      // F-05: the FAQ can be added; «Termine» comes later, with courses and the forum.
+      'faq',
       'courses',
       'forum',
+      'events',
     ]);
     expect(absentSections(['tips'])).not.toContain('about');
   });

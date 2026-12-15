@@ -1,5 +1,6 @@
 import {
   FIXED_SECTION,
+  isSectionOpen,
   PAGE_SECTIONS,
   readableOn,
   TAB_SECTIONS,
@@ -404,6 +405,8 @@ export interface PageEditorView {
   readonly postDefaults: PostDefaults;
   readonly priceTemplates: readonly PriceTemplate[];
   readonly tips: TipsView;
+  /** The questions of the FAQ in their order (F-05), also while it is hidden. */
+  readonly faq: readonly FaqEntry[];
   readonly rates: RatesView;
   /** How the page shows in the discovery feed (F-02, F-29). */
   readonly discovery: {
@@ -458,6 +461,13 @@ export interface ProductFanView {
   readonly buyable: boolean;
 }
 
+/** A question of the FAQ with its answer (F-05). */
+export interface FaqEntry {
+  readonly id: string;
+  readonly question: string;
+  readonly answer: string;
+}
+
 export type FanSection =
   | { readonly kind: 'about'; readonly text: string }
   | {
@@ -483,7 +493,8 @@ export type FanSection =
       readonly currencies: readonly string[];
       /** The longest message a fan may send along with a tip. */
       readonly messageMaxLength: number;
-    };
+    }
+  | { readonly kind: 'faq'; readonly entries: readonly FaqEntry[] };
 
 export interface PublicPageView {
   readonly creatorId: string;
@@ -526,9 +537,15 @@ export function sectionAnchor(section: PageSection): string {
   return `sec-${section}`;
 }
 
-/** Sections that can still be added, in their default order. */
+/**
+ * Sections that can still be added, in their default order: those a creator
+ * can add first, then those of a later stage («Kommt später»).
+ */
 export function absentSections(shown: readonly PageSection[]): PageSection[] {
-  return PAGE_SECTIONS.filter((section) => section !== FIXED_SECTION && !shown.includes(section));
+  const absent = PAGE_SECTIONS.filter(
+    (section) => section !== FIXED_SECTION && !shown.includes(section),
+  );
+  return [...absent.filter(isSectionOpen), ...absent.filter((section) => !isSectionOpen(section))];
 }
 
 /** Sections that also appear as a tab of the page. */

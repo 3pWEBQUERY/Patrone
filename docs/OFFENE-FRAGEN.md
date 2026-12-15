@@ -34,7 +34,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-02~~ | ~~Entdeckungs-Feed gegen das Nicht-Ziel der PRD~~ | – | – | beantwortet |
 | ~~F-03~~ | ~~Kurse in Stufe 1~~ | – | – | beantwortet |
 | ~~F-04~~ | ~~Rabatte: Aktionen, Wechselrabatt, Rabatt bei Kündigung~~ | – | – | beantwortet |
-| F-05 | Abschnitte des Baukastens | nichts (wird gebaut, Abschnitt 30) | vor 6 | entschieden (Claude), wird gebaut |
+| ~~F-05~~ | ~~Abschnitte des Baukastens~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-06~~ | ~~Ansichten ohne Vorlage und Felder über die Vorlage hinaus~~ | – | – | beantwortet |
 | ~~F-07~~ | ~~Zweiter Faktor: Art und Zeitpunkt~~ | – | – | beantwortet |
 | ~~F-08~~ | ~~Messung im Onboarding und Einwilligung~~ | – | – | beantwortet |
@@ -172,7 +172,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** Teile von Abschnitt 12, 20 und 26
 - **Antwort (10.12.2026):** Ja, der Vorschlag gilt, mit den Startwerten 20 % für 3 Monate und 30 % für 2 Monate.
 
-### F-05 Abschnitte des Baukastens
+### ~~F-05 Abschnitte des Baukastens~~
 - **Frage:** Welche Abschnitte bietet der Baukasten?
 - **Hintergrund:**
 
@@ -187,7 +187,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - FAQ kommt in Stufe 1 als zusätzlicher Abschnitt dazu, gebaut aus den vorhandenen Bauteilen.
   - Termine erscheinen als «Kommt später», bis Live und Calls da sind.
 - **Blockiert:** Teil von Abschnitt 6
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-06 Ansichten ohne Vorlage und Felder über die Vorlage hinaus~~
 - **Frage:** Wie sollen Ansichten aussehen, die die PRD verlangt, für die es aber keine Vorlage gibt?

@@ -837,6 +837,64 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       },
     ],
   },
+  'POST /v1/creators/:creatorId/page/faq': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/page/faq`,
+        payload: { question: 'Fremde Frage?', answer: 'Fremde Antwort' },
+      },
+    ],
+  },
+  'PUT /v1/creators/:creatorId/page/faq/:entryId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: `/v1/creators/${world.a.creatorId}/page/faq/${world.a.faqEntryId}`,
+        payload: { question: 'Fremde Frage?', answer: 'Fremde Antwort' },
+      },
+      {
+        // A's question through B's own page.
+        method: 'PUT',
+        url: `/v1/creators/${world.b.creatorId}/page/faq/${world.a.faqEntryId}`,
+        payload: { question: 'Fremde Frage?', answer: 'Fremde Antwort' },
+      },
+    ],
+  },
+  'POST /v1/creators/:creatorId/page/faq/:entryId/move': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/page/faq/${world.a.faqEntryId}/move`,
+        payload: { delta: 1 },
+      },
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.b.creatorId}/page/faq/${world.a.faqEntryId}/move`,
+        payload: { delta: -1 },
+      },
+    ],
+  },
+  'DELETE /v1/creators/:creatorId/page/faq/:entryId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'DELETE',
+        url: `/v1/creators/${world.a.creatorId}/page/faq/${world.a.faqEntryId}`,
+      },
+      {
+        method: 'DELETE',
+        url: `/v1/creators/${world.b.creatorId}/page/faq/${world.a.faqEntryId}`,
+      },
+    ],
+  },
   'PUT /v1/creators/:creatorId/page/glass': {
     tenancy: 'creator',
     auth: 'signed_in',

@@ -48,6 +48,10 @@ export interface World {
     /** Description and «Über mich» of A's page, a draft only A's team sees. */
     readonly pageTagline: string;
     readonly pageAbout: string;
+    /** A question of A's FAQ (F-05), on a page that hides the FAQ. */
+    readonly faqEntryId: string;
+    readonly faqQuestion: string;
+    readonly faqAnswer: string;
     /** The request for consent of A's guardian, and whom it asks. */
     readonly consentId: string;
     readonly guardianName: string;
@@ -176,6 +180,14 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     data: {
       tagline: 'Geheimrezepte-Kurzbeschreibung-A',
       about: 'Über-mich-Geheimtext-von-A',
+    },
+  });
+  const faqEntry = await tenantA.faqEntry.create({
+    data: {
+      creatorId: creatorA.id,
+      position: 0,
+      question: 'Geheime-FAQ-Frage-von-A?',
+      answer: 'Geheime-FAQ-Antwort-von-A',
     },
   });
   const tier = await tenantA.tier.create({
@@ -651,6 +663,9 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     pageName: 'Geheime Küche von A',
     pageTagline: page.tagline,
     pageAbout: page.about,
+    faqEntryId: faqEntry.id,
+    faqQuestion: faqEntry.question,
+    faqAnswer: faqEntry.answer,
     consentId: consent.id,
     guardianName: consent.guardianName,
     guardianEmail: consent.guardianEmail,

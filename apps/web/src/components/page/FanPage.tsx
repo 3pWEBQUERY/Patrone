@@ -7,7 +7,7 @@ import {
   type CreatorType,
   type PageSection,
 } from '@aera/domain';
-import { Bars } from '@aera/ui';
+import { Bars, Icon } from '@aera/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
 import {
@@ -21,6 +21,7 @@ import {
   tabsOf,
   type Call,
   type FanSection,
+  type FaqEntry,
   type PublicPageView,
 } from './model';
 import { PageClosingContext } from './Closing';
@@ -242,7 +243,29 @@ function FanSectionBody({
         </div>
       );
     }
+    case 'faq':
+      return <FaqList entries={section.entries} />;
   }
+}
+
+/**
+ * The questions of the FAQ (F-05), each opening its answer. Native
+ * disclosure: keyboard and screen readers work without any script.
+ */
+export function FaqList({ entries }: { entries: readonly FaqEntry[] }) {
+  return (
+    <div className={styles.faq}>
+      {entries.map((entry) => (
+        <details key={entry.id} className={styles.faqItem}>
+          <summary>
+            <span>{entry.question}</span>
+            <Icon name="chev" />
+          </summary>
+          <Paragraphs text={entry.answer} />
+        </details>
+      ))}
+    </div>
+  );
 }
 
 // ── Pieces shared with the editor ─────────────────────────────────────

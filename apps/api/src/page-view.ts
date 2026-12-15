@@ -3,7 +3,10 @@ import type { ApiConfig } from '@aera/config';
 import {
   GLASS_SELECT,
   glassOfPage,
+  ownSectionsOf,
+  readFaq,
   readSectionOrder,
+  readSectionSwitches,
   writeSectionLayout,
   type Database,
   type MembershipRow,
@@ -107,6 +110,9 @@ const discoveryView = z.object({
   city: z.string(),
 });
 
+/** A question of the FAQ with its answer (F-05). */
+const faqEntryView = z.object({ id: z.string(), question: z.string(), answer: z.string() });
+
 const tipsView = z.object({
   amounts: z.array(z.number().int()),
   currency: z.string(),
@@ -147,6 +153,8 @@ export const editorView = z.object({
   postDefaults: postDefaultsView,
   priceTemplates: z.array(priceTemplateView),
   tips: tipsView,
+  /** The questions of the FAQ in their order (F-05), also while it is hidden. */
+  faq: z.array(faqEntryView),
   /** The latest reference rates for the conversion suggestion; null before the first. */
   rates: ratesView,
   settings: z.object({
@@ -235,6 +243,7 @@ const fanSection = z.discriminatedUnion('kind', [
     /** The longest message a fan may send with a tip (F-58). */
     messageMaxLength: z.number().int(),
   }),
+  z.object({ kind: z.literal('faq'), entries: z.array(faqEntryView) }),
 ]);
 
 export const publicView = z.object({
@@ -273,7 +282,7 @@ export const notFound = () => new ApiError(404, 'not_found', 'Not found');
 export async function showSection(
   tx: TenantModels,
   creatorId: string,
-  section: Exclude<PageSection, 'about'>,
+  section: Extract<PageSection, 'membership' | 'posts' | 'shop'>,
 ): Promise<void> {
   const creator = await tx.creator.findUniqueOrThrow({
     where: { id: creatorId },
@@ -282,7 +291,7 @@ export async function showSection(
   const choices = areaChoices(creator.areasOn, creator.areasOff);
   const shown = sectionsOn(
     await readSectionOrder(tx),
-    areasOn(creator.types, choices, { minor: false }),
+    await readSectionSwitches(tx, creatorId, areasOn(creator.types, choices, { minor: false })),
   );
   if (shown.includes(section)) return;
   const next = chooseArea(creator.types, choices, section, true, { minor: false });
@@ -296,7 +305,7 @@ export async function showSection(
 /** Everything the editor and the fan view are made of. */
 export async function loadPage(tenant: TenantDb, currencies: readonly string[]) {
   const { creatorId } = tenant;
-  const [creator, page, theme, offers, tips, order] = await Promise.all([
+  const [creator, page, theme, offers, tips, order, faq] = await Promise.all([
     tenant.creator.findUniqueOrThrow({
       where: { id: creatorId },
       select: { slug: true, types: true, areasOn: true, areasOff: true },
@@ -312,6 +321,7 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
         seoDescription: true,
         discoverable: true,
         city: true,
+        faqShown: true,
         avatar: { select: { id: true, status: true, deletedAt: true } },
         cover: { select: { id: true, status: true, deletedAt: true } },
         ...GLASS_SELECT,
@@ -324,6 +334,7 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
       select: { amounts: true, currency: true },
     }),
     readSectionOrder(tenant),
+    readFaq(tenant),
   ]);
   if (page === null) throw notFound();
   const choices = areaChoices(creator.areasOn, creator.areasOff);
@@ -333,7 +344,11 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
     accentColor: theme?.accentColor ?? DEFAULT_PAGE_COLOR,
     glass: glassOfPage(page),
     choices,
-    sections: sectionsOn(order, areasOn(creator.types, choices, { minor: false })),
+    sections: sectionsOn(order, {
+      areas: areasOn(creator.types, choices, { minor: false }),
+      own: ownSectionsOf(page),
+    }),
+    faq,
     offers,
     tips: tipsOf(tips, offers.currency),
   };
@@ -452,6 +467,7 @@ export async function editorOf(
         ),
     })),
     tips: page.tips,
+    faq: page.faq.map(({ id, question, answer }) => ({ id, question, answer })),
     rates: ratesFor(rates, config.currencies),
     settings: {
       domain: config.domain,
@@ -485,6 +501,7 @@ export function fanViewOf(
     // More to load counts too: posts hidden from this viewer may leave a page empty.
     posts: posts.posts.length + (posts.next === null ? 0 : 1),
     products: products.length,
+    faq: loaded.faq.length,
   };
   const sections = loaded.sections
     .filter((section) => isVisibleForFans(section, content))
@@ -517,6 +534,13 @@ export function fanViewOf(
                 ...tipCurrencies.filter((code) => code !== loaded.tips.currency),
               ],
               messageMaxLength: tipMessageMaxLength,
+            },
+          ];
+        case 'faq':
+          return [
+            {
+              kind: 'faq',
+              entries: loaded.faq.map(({ id, question, answer }) => ({ id, question, answer })),
             },
           ];
         default:

@@ -152,6 +152,7 @@ export function linkEntries(
       case 'posts':
         return section.posts.length > 0 ? [{ kind: 'posts', anchor }] : [];
       case 'about':
+      case 'faq':
         return [];
     }
   });

@@ -506,7 +506,9 @@
       "shop": "Shop",
       "tips": "Trinkgeld",
       "courses": "Kurse",
-      "forum": "Forum"
+      "forum": "Forum",
+      "events": "Termine",
+      "faq": "FAQ"
     },
     "moveUp": "{name} nach oben schieben",
     "moveDown": "{name} nach unten schieben",
@@ -599,7 +601,33 @@
     },
     "closingNotice": "Diese Seite geht offline, sobald die letzte Mitgliedschaft endet. Beitreten, Kaufen und Trinkgeld sind nicht mehr möglich.",
     "closingNoticeMember": "Diese Seite geht offline. Deine Mitgliedschaft verlängert sich nicht mehr; bis zu ihrem Ende bleibt alles für dich offen.",
-    "closingManage": "Mitgliedschaft ansehen"
+    "closingManage": "Mitgliedschaft ansehen",
+    "faq": {
+      "emptyTitle": "Noch keine Fragen",
+      "emptyText": "Beantworte, was Fans oft wissen wollen: wie oft Neues kommt, was eine Stufe enthält oder wie man kündigt.",
+      "emptyAction": "Frage hinzufügen",
+      "add": "Frage hinzufügen",
+      "edit": "{question} bearbeiten",
+      "moveUp": "{question} nach oben schieben",
+      "moveDown": "{question} nach unten schieben",
+      "newTitle": "Frage hinzufügen",
+      "editTitle": "Frage bearbeiten",
+      "questionLabel": "Frage",
+      "questionPlaceholder": "Wie oft kommt etwas Neues?",
+      "answerLabel": "Antwort",
+      "save": "Frage speichern",
+      "saved": "Frage gespeichert.",
+      "deleted": "Frage gelöscht.",
+      "moved": "Frage verschoben.",
+      "full": "Die FAQ hat schon {max} Fragen. Lösch eine, bevor du eine neue hinzufügst.",
+      "limit": "{count} von {max} Fragen",
+      "errors": {
+        "questionMissing": "Schreib eine Frage.",
+        "questionTooLong": "Die Frage hat höchstens {max} Zeichen.",
+        "answerMissing": "Schreib eine Antwort.",
+        "answerTooLong": "Die Antwort hat höchstens {max} Zeichen."
+      }
+    }
   },
   "offers": {
     "tierNew": "Neue Stufe",

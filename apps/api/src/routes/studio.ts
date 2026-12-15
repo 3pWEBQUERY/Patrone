@@ -5,6 +5,7 @@ import type { ApiConfig } from '@aera/config';
 import {
   membershipSettingsOf,
   readSectionOrder,
+  readSectionSwitches,
   saveRetentionDiscount,
   writeSectionLayout,
   type Database,
@@ -214,7 +215,11 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
       await tenant.transaction(async (tx) => {
         const shown = sectionsOn(
           await readSectionOrder(tx),
-          areasOn(creator.types, choices, { minor: false }),
+          await readSectionSwitches(
+            tx,
+            tenant.creatorId,
+            areasOn(creator.types, choices, { minor: false }),
+          ),
         );
         await writeSectionLayout(tx, tenant.creatorId, {
           shown:

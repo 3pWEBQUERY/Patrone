@@ -1,7 +1,9 @@
 'use client';
 
 import {
+  FAQ_MAX_ENTRIES,
   FIXED_SECTION,
+  isSectionOpen,
   moveSection,
   PAGE_ABOUT_MAX_LENGTH,
   PAGE_COLORS,
@@ -9,6 +11,7 @@ import {
   PAGE_NAME_MIN_LENGTH,
   PAGE_TAGLINE_MAX_LENGTH,
   presetColor,
+  singleLine,
   TIP_SETS,
   tipSetAmounts,
   withoutSection,
@@ -96,6 +99,7 @@ import type { PostBodyToSave } from './posts';
 import { useMediaChecks } from './useMediaChecks';
 import { usePagePictures, usePictureProblem } from './usePagePictures';
 import { SeoDialog } from './SeoDialog';
+import { FaqDialog } from './FaqDialog';
 import page from './Page.module.css';
 import styles from './MyArea.module.css';
 
@@ -144,7 +148,8 @@ type DialogKind =
   | 'consent'
   | 'payout'
   | 'closure'
-  | 'withdrawClosure';
+  | 'withdrawClosure'
+  | 'faq';
 type PageChange = Partial<{
   name: string;
   tagline: string;
@@ -1221,6 +1226,57 @@ function Editor({
   const editedProduct = view.products.find(
     (product) => dialog?.kind === 'product' && product.id === dialog.id,
   );
+  // ── The FAQ (S-3, F-05) ──────────────────────────────────────────────
+  const faqBase = `${base}/faq`;
+
+  /** Saves a question from its dialog; null once saved, else the API's code. */
+  async function saveFaq(id: string | null, question: string, answer: string) {
+    const result =
+      id === null
+        ? await request<{ id: string; page: PageEditorView }>(faqBase, 'POST', {
+            question,
+            answer,
+          }).then((created) => (created.ok ? { ...created, data: created.data.page } : created))
+        : await request<PageEditorView>(`${faqBase}/${id}`, 'PUT', { question, answer });
+    if (!result.ok) return result.code;
+    const faq = result.data.faq;
+    afterDialog.current = {
+      message: t('faq.saved'),
+      section: 'faq',
+      apply: () => setView((current) => ({ ...current, faq })),
+    };
+    return null;
+  }
+
+  async function deleteFaq(id: string) {
+    const result = await request<PageEditorView>(`${faqBase}/${id}`, 'DELETE');
+    if (!result.ok) return result.code;
+    const faq = result.data.faq;
+    afterDialog.current = {
+      message: t('faq.deleted'),
+      focus: ['[data-create="faq"]'],
+      apply: () => setView((current) => ({ ...current, faq })),
+    };
+    return null;
+  }
+
+  function moveFaq(id: string, delta: -1 | 1) {
+    const before = view.faq;
+    const from = before.findIndex((entry) => entry.id === id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= before.length) return;
+    const next = [...before];
+    next.splice(to, 0, ...next.splice(from, 1));
+    // At the end the button is gone: the focus moves to the other one.
+    const again = to > 0 && to < next.length - 1;
+    focusNext.current = [`[data-faq-move="${again ? delta : -delta}"][data-faq="${id}"]`];
+    setView((current) => ({ ...current, faq: next }));
+    toast.announce(t('faq.moved'));
+    void send(`${faqBase}/${id}/move`, 'POST', { delta }).then((result) => {
+      setView((current) => ({ ...current, faq: result.ok ? result.data.faq : before }));
+    });
+  }
+
   function deleteEdited(kind: OfferKind): Promise<string | null> {
     const id = dialog?.id;
     return id === null || id === undefined ? Promise.resolve(null) : deleteOffer(kind, id);
@@ -1449,6 +1505,8 @@ function Editor({
                       onAboutLeave={flushText}
                       onTipSet={chooseTipSet}
                       onOffer={openDialog}
+                      onFaq={(id) => openDialog('faq', id)}
+                      onFaqMove={moveFaq}
                       posts={
                         <EditorPosts
                           posts={view.posts}
@@ -1579,6 +1637,15 @@ function Editor({
           onClosed={dialogClosed}
         />
       )}
+      {dialog?.kind === 'faq' && (
+        <FaqDialog
+          key={dialog.id ?? 'new'}
+          entry={view.faq.find((entry) => entry.id === dialog.id) ?? null}
+          onSave={(question, answer) => saveFaq(dialog.id, question, answer)}
+          onDelete={() => (dialog.id === null ? Promise.resolve(null) : deleteFaq(dialog.id))}
+          onClosed={dialogClosed}
+        />
+      )}
       {dialog?.kind === 'product' && (
         <ProductDialog
           key={dialog.id ?? 'new'}
@@ -1604,6 +1671,8 @@ function SectionBody({
   onAboutLeave,
   onTipSet,
   onOffer,
+  onFaq,
+  onFaqMove,
   posts,
 }: {
   section: PageSection;
@@ -1614,6 +1683,9 @@ function SectionBody({
   onTipSet: (id: TipSetId) => void;
   /** Opens the dialog of a tier or product; null for a new one. */
   onOffer: (kind: OfferKind, id: string | null) => void;
+  /** Opens the dialog of a question of the FAQ; null for a new one. */
+  onFaq: (id: string | null) => void;
+  onFaqMove: (id: string, delta: -1 | 1) => void;
   /** The section «Beiträge» with its cards. */
   posts: ReactNode;
 }) {
@@ -1751,11 +1823,105 @@ function SectionBody({
           </fieldset>
         </>
       );
+    case 'faq':
+      return <FaqEditor entries={view.faq} onEdit={onFaq} onMove={onFaqMove} />;
     case 'courses':
     case 'forum':
-      // Neither can be put on the page before its stage (F-03); the API refuses them.
+    case 'events':
+      // None can be put on the page before its stage (F-03, F-05); the API refuses them.
       return null;
   }
+}
+
+/** The questions of the FAQ in edit mode: each opens its dialog and moves (F-05). */
+function FaqEditor({
+  entries,
+  onEdit,
+  onMove,
+}: {
+  entries: PageEditorView['faq'];
+  onEdit: (id: string | null) => void;
+  onMove: (id: string, delta: -1 | 1) => void;
+}) {
+  const t = useTranslations('page.faq');
+  if (entries.length === 0) {
+    return (
+      <EmptyState
+        title={t('emptyTitle')}
+        action={
+          <Button
+            variant="line"
+            size="small"
+            icon="plus"
+            data-create="faq"
+            onClick={() => onEdit(null)}
+          >
+            {t('emptyAction')}
+          </Button>
+        }
+      >
+        {t('emptyText')}
+      </EmptyState>
+    );
+  }
+  const full = entries.length >= FAQ_MAX_ENTRIES;
+  return (
+    <div className={styles.faqEdit}>
+      <ol>
+        {entries.map((entry, index) => (
+          <li key={entry.id}>
+            <div className={styles.faqText}>
+              {/* The whole row opens the dialog; the name is the question (WCAG 2.5.3). */}
+              <button
+                type="button"
+                className={styles.faqOpen}
+                aria-label={t('edit', { question: entry.question })}
+                onClick={() => onEdit(entry.id)}
+              >
+                <strong>{entry.question}</strong>
+              </button>
+              <p>{singleLine(entry.answer)}</p>
+            </div>
+            <div className={styles.secTools}>
+              <IconButton
+                icon="up"
+                label={t('moveUp', { question: entry.question })}
+                data-faq={entry.id}
+                data-faq-move="-1"
+                disabled={index === 0}
+                onClick={() => onMove(entry.id, -1)}
+              />
+              <IconButton
+                icon="down"
+                label={t('moveDown', { question: entry.question })}
+                data-faq={entry.id}
+                data-faq-move="1"
+                disabled={index === entries.length - 1}
+                onClick={() => onMove(entry.id, 1)}
+              />
+            </div>
+          </li>
+        ))}
+      </ol>
+      <div className={styles.faqFoot}>
+        <Button
+          variant="line"
+          size="small"
+          icon="plus"
+          data-create="faq"
+          disabled={full}
+          onClick={() => onEdit(null)}
+        >
+          {t('add')}
+        </Button>
+        <span>
+          {full
+            ? t('full', { max: FAQ_MAX_ENTRIES })
+            : t('limit', { count: entries.length, max: FAQ_MAX_ENTRIES })}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function AddSections({
@@ -1772,7 +1938,7 @@ function AddSections({
     <div className={styles.addSection}>
       <span>{t('addSection')}</span>
       {absent.map((section) => {
-        const later = section === 'courses' || section === 'forum';
+        const later = !isSectionOpen(section);
         return (
           <button
             key={section}

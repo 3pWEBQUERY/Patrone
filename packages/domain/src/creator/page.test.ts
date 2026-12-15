@@ -1,16 +1,22 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { areasOn } from './areas';
+import { areasOn, type Area } from './areas';
 import {
   aboutTooLong,
   areaOf,
   chooseArea,
   completeOrder,
+  FAQ_ANSWER_MAX_LENGTH,
+  FAQ_QUESTION_MAX_LENGTH,
+  faqEntryProblem,
+  isOwnSection,
   isPageSection,
   isSectionOpen,
   isVisibleForFans,
   moveSection,
   normalizeAbout,
+  normalizeFaqAnswer,
+  normalizeFaqQuestion,
   PAGE_SECTIONS,
   sectionsOn,
   seoDescriptionTooLong,
@@ -20,10 +26,11 @@ import {
   cityTooLong,
   withoutSection,
   withSection,
+  type OwnSection,
   type PageSection,
 } from './page';
 
-const empty = { about: '', tiers: 0, posts: 0, products: 0 };
+const empty = { about: '', tiers: 0, posts: 0, products: 0, faq: 0 };
 
 describe('sections of the page', () => {
   it('knows the sections of the template in their default order', () => {
@@ -35,20 +42,29 @@ describe('sections of the page', () => {
       'tips',
       'courses',
       'forum',
+      'events',
+      'faq',
     ]);
     expect(isPageSection('shop')).toBe(true);
-    expect(isPageSection('faq')).toBe(false);
+    expect(isPageSection('faq')).toBe(true);
+    expect(isPageSection('calls')).toBe(false);
     expect(areaOf('about')).toBeNull();
     expect(areaOf('tips')).toBe('tips');
+    // F-05: the FAQ and «Termine» have no area of their own.
+    expect(areaOf('faq')).toBeNull();
+    expect(areaOf('events')).toBeNull();
+    expect(isOwnSection('faq')).toBe(true);
+    expect(isOwnSection('about')).toBe(false);
   });
 
-  it('opens every section but courses and the forum (F-03)', () => {
+  it('opens every section but courses, the forum (F-03) and «Termine» (F-05)', () => {
     expect(PAGE_SECTIONS.filter(isSectionOpen)).toEqual([
       'about',
       'membership',
       'posts',
       'shop',
       'tips',
+      'faq',
     ]);
   });
 
@@ -62,6 +78,8 @@ describe('sections of the page', () => {
       'shop',
       'courses',
       'forum',
+      'events',
+      'faq',
     ]);
     expect(completeOrder(['shop', 'shop', 'about'])).toEqual([
       'shop',
@@ -71,17 +89,32 @@ describe('sections of the page', () => {
       'tips',
       'courses',
       'forum',
+      'events',
+      'faq',
     ]);
   });
 
   it('puts «Über mich» and the sections whose area is on on the page', () => {
-    expect(sectionsOn([], ['posts', 'tips', 'inbox'])).toEqual(['about', 'posts', 'tips']);
-    expect(sectionsOn(['tips', 'posts', 'about'], ['posts', 'tips'])).toEqual([
+    const on = (areas: Area[], own: OwnSection[] = []) => ({ areas, own });
+    expect(sectionsOn([], on(['posts', 'tips', 'inbox']))).toEqual(['about', 'posts', 'tips']);
+    expect(sectionsOn(['tips', 'posts', 'about'], on(['posts', 'tips']))).toEqual([
       'tips',
       'posts',
       'about',
     ]);
-    expect(sectionsOn([], [])).toEqual(['about']);
+    expect(sectionsOn([], on([]))).toEqual(['about']);
+    // Areas of a later stage never put their section there.
+    expect(sectionsOn([], on(['courses', 'forum']))).toEqual(['about']);
+  });
+
+  it('puts the FAQ there by the page’s own switch, where the creator moved it (F-05)', () => {
+    expect(sectionsOn([], { areas: ['posts'], own: ['faq'] })).toEqual(['about', 'posts', 'faq']);
+    expect(sectionsOn(['faq', 'about'], { areas: ['posts'], own: ['faq'] })).toEqual([
+      'faq',
+      'about',
+      'posts',
+    ]);
+    expect(sectionsOn(['faq', 'about'], { areas: ['posts'], own: [] })).toEqual(['about', 'posts']);
   });
 });
 
@@ -220,5 +253,31 @@ describe('what fans see', () => {
     expect(isVisibleForFans('tips', empty)).toBe(true);
     expect(isVisibleForFans('courses', { ...empty, tiers: 3 })).toBe(false);
     expect(isVisibleForFans('forum', empty)).toBe(false);
+  });
+
+  it('shows the FAQ once it has a question, and «Termine» never (F-05)', () => {
+    expect(isVisibleForFans('faq', empty)).toBe(false);
+    expect(isVisibleForFans('faq', { ...empty, faq: 1 })).toBe(true);
+    expect(isVisibleForFans('events', { ...empty, faq: 1, tiers: 1 })).toBe(false);
+  });
+});
+
+describe('the FAQ (F-05)', () => {
+  it('needs a question and an answer within their lengths', () => {
+    expect(faqEntryProblem('Wie oft?', 'Jede Woche.')).toBeNull();
+    expect(faqEntryProblem('  \n ', 'Jede Woche.')).toBe('question_missing');
+    expect(faqEntryProblem('Wie oft?', ' \r\n ')).toBe('answer_missing');
+    expect(faqEntryProblem('x'.repeat(FAQ_QUESTION_MAX_LENGTH), 'a')).toBeNull();
+    expect(faqEntryProblem('x'.repeat(FAQ_QUESTION_MAX_LENGTH + 1), 'a')).toBe('question_too_long');
+    expect(faqEntryProblem('🎵'.repeat(FAQ_QUESTION_MAX_LENGTH), 'a')).toBeNull();
+    expect(faqEntryProblem('q', 'x'.repeat(FAQ_ANSWER_MAX_LENGTH))).toBeNull();
+    expect(faqEntryProblem('q', 'x'.repeat(FAQ_ANSWER_MAX_LENGTH + 1))).toBe('answer_too_long');
+  });
+
+  it('keeps a question on one line and the lines of an answer', () => {
+    expect(normalizeFaqQuestion('  Wie\n oft  kommt   etwas? ')).toBe('Wie oft kommt etwas?');
+    expect(normalizeFaqAnswer('\r\nJede Woche.\r\n\r\nMeist am Montag. \n')).toBe(
+      'Jede Woche.\n\nMeist am Montag.',
+    );
   });
 });

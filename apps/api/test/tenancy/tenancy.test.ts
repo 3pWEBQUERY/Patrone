@@ -78,7 +78,9 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    expect(world.markers).toHaveLength(82);
+    // F-05 added A's question with its answer (and its id).
+    expect(world.markers).toHaveLength(85);
+    expect(await client.faqEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.collectionPost.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.postTag.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
@@ -274,6 +276,24 @@ describe('tenant matrix (criterion 15)', () => {
     expect(theme.accentColor).toBe('#6b4a7a');
     expect(await client.pageSection.count({ where: { creatorId: world.a.creatorId } })).toBe(0);
     expect(await client.tipSettings.count({ where: { creatorId: world.a.creatorId } })).toBe(0);
+    // F-05: A's question stays as it was, and the FAQ stays hidden.
+    const faq = await client.faqEntry.findMany({
+      where: { creatorId: world.a.creatorId },
+      select: { id: true, position: true, question: true, answer: true },
+    });
+    expect(faq).toEqual([
+      {
+        id: world.a.faqEntryId,
+        position: 0,
+        question: world.a.faqQuestion,
+        answer: world.a.faqAnswer,
+      },
+    ]);
+    const shown = await client.page.findUniqueOrThrow({
+      where: { creatorId: world.a.creatorId },
+      select: { faqShown: true },
+    });
+    expect(shown.faqShown).toBe(false);
   });
 
   it('left A’s posts, answers, defaults and price templates as they were after all probes', async () => {

@@ -246,6 +246,97 @@ test.describe('Mein Bereich', () => {
     );
   });
 
+  test('adds the FAQ, asks and answers there, and shows it to fans (F-05)', async ({ page }) => {
+    await openMyArea(page, 'mb-faq');
+    // «Termine» comes with live and calls (F-05); the FAQ can be added now.
+    await expect(page.getByRole('button', { name: /^Termine/ })).toBeDisabled();
+    await expect(page.getByRole('button', { name: /^Termine/ })).toContainText('Kommt später');
+    await page.getByRole('button', { name: 'FAQ', exact: true }).click();
+    const faq = page.locator('[data-section=faq]');
+    await expect(faq.getByRole('heading', { name: 'FAQ', level: 2 })).toBeVisible();
+    await expect(faq.getByText('Noch keine Fragen')).toBeVisible();
+
+    // A question needs a question and an answer.
+    await faq.getByRole('button', { name: 'Frage hinzufügen' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Frage hinzufügen' });
+    await expect(dialog.getByRole('textbox', { name: 'Frage' })).toBeFocused();
+    await dialog.getByRole('button', { name: 'Frage speichern' }).click();
+    await expect(dialog.getByText('Schreib eine Frage.')).toBeVisible();
+    await dialog.getByRole('textbox', { name: 'Frage' }).fill('Wie oft kommt etwas Neues?');
+    await dialog.getByRole('button', { name: 'Frage speichern' }).click();
+    await expect(dialog.getByText('Schreib eine Antwort.')).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: 'Antwort' })).toBeFocused();
+    await dialog
+      .getByRole('textbox', { name: 'Antwort' })
+      .fill('Jeden Monat ein Song.\n\nManchmal zwei.');
+    await dialog.getByRole('button', { name: 'Frage speichern' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Frage gespeichert.')).toBeVisible();
+
+    await faq.getByRole('button', { name: 'Frage hinzufügen' }).click();
+    dialog = page.getByRole('dialog', { name: 'Frage hinzufügen' });
+    await dialog.getByRole('textbox', { name: 'Frage' }).fill('Kann ich jederzeit kündigen?');
+    await dialog.getByRole('textbox', { name: 'Antwort' }).fill('Ja, zum Ende des Monats.');
+    await dialog.getByRole('button', { name: 'Frage speichern' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(faq.getByText('2 von 30 Fragen')).toBeVisible();
+
+    // Moving keeps the focus on the question's other button at the top.
+    await faq
+      .getByRole('button', { name: 'Kann ich jederzeit kündigen? nach oben schieben' })
+      .click();
+    await expect(
+      faq.getByRole('button', { name: 'Kann ich jederzeit kündigen? nach unten schieben' }),
+    ).toBeFocused();
+    const questions = faq.locator('li strong');
+    await expect(questions).toHaveText([
+      'Kann ich jederzeit kündigen?',
+      'Wie oft kommt etwas Neues?',
+    ]);
+
+    // Changed in its dialog, kept after reading anew.
+    await faq.getByRole('button', { name: 'Wie oft kommt etwas Neues? bearbeiten' }).click();
+    dialog = page.getByRole('dialog', { name: 'Frage bearbeiten' });
+    await dialog.getByRole('textbox', { name: 'Frage' }).fill('Wie oft gibt es Neues?');
+    await dialog.getByRole('button', { name: 'Frage speichern' }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('[data-section=faq] li strong')).toHaveText([
+      'Kann ich jederzeit kündigen?',
+      'Wie oft gibt es Neues?',
+    ]);
+    await expectNoBlockingFindings(page);
+
+    // Fans open each answer on its own.
+    await page.getByRole('radio', { name: /Als Fan/ }).check();
+    const fanFaq = page.locator('#sec-faq');
+    await expect(fanFaq.getByRole('heading', { name: 'FAQ', level: 2 })).toBeVisible();
+    await expect(fanFaq.getByText('Jeden Monat ein Song.')).toBeHidden();
+    await fanFaq.getByText('Wie oft gibt es Neues?').click();
+    await expect(fanFaq.getByText('Jeden Monat ein Song.')).toBeVisible();
+    await expect(fanFaq.getByText('Manchmal zwei.')).toBeVisible();
+    await expect(fanFaq.getByText('Ja, zum Ende des Monats.')).toBeHidden();
+    await expectNoBlockingFindings(page);
+
+    // Deleted in its dialog; hidden, fans no longer see the FAQ.
+    await page.getByRole('radio', { name: 'Seite' }).check();
+    await page
+      .locator('[data-section=faq]')
+      .getByRole('button', { name: 'Kann ich jederzeit kündigen? bearbeiten' })
+      .click();
+    dialog = page.getByRole('dialog', { name: 'Frage bearbeiten' });
+    await dialog.getByRole('button', { name: 'Löschen' }).click();
+    await dialog.getByRole('button', { name: 'Ja, löschen' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Frage gelöscht.')).toBeVisible();
+    await expect(page.locator('[data-section=faq] li')).toHaveCount(1);
+    await page.getByRole('button', { name: 'FAQ ausblenden' }).click();
+    await expect(page.locator('[data-section=faq]')).toHaveCount(0);
+    await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await expect(page.getByRole('heading', { name: 'Mitgliedschaft', level: 2 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'FAQ', level: 2 })).toHaveCount(0);
+  });
+
   test('changes the pictures', async ({ page }) => {
     await openMyArea(page, 'mb-pictures');
     await page.getByLabel('Profilbild hochladen').setInputFiles({

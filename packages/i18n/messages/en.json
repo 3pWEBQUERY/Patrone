@@ -506,7 +506,9 @@
       "shop": "Shop",
       "tips": "Tips",
       "courses": "Courses",
-      "forum": "Forum"
+      "forum": "Forum",
+      "events": "Events",
+      "faq": "FAQ"
     },
     "moveUp": "Move {name} up",
     "moveDown": "Move {name} down",
@@ -599,7 +601,33 @@
     },
     "closingNotice": "This page goes offline as soon as the last membership ends. Joining, buying and tipping are no longer possible.",
     "closingNoticeMember": "This page is going offline. Your membership no longer renews; until it ends, everything stays open to you.",
-    "closingManage": "View membership"
+    "closingManage": "View membership",
+    "faq": {
+      "emptyTitle": "No questions yet",
+      "emptyText": "Answer what fans often want to know: how often something new comes out, what a tier includes or how to cancel.",
+      "emptyAction": "Add a question",
+      "add": "Add a question",
+      "edit": "Edit {question}",
+      "moveUp": "Move {question} up",
+      "moveDown": "Move {question} down",
+      "newTitle": "Add a question",
+      "editTitle": "Edit question",
+      "questionLabel": "Question",
+      "questionPlaceholder": "How often is there something new?",
+      "answerLabel": "Answer",
+      "save": "Save question",
+      "saved": "Question saved.",
+      "deleted": "Question deleted.",
+      "moved": "Question moved.",
+      "full": "The FAQ already has {max} questions. Delete one before adding a new one.",
+      "limit": "{count} of {max} questions",
+      "errors": {
+        "questionMissing": "Write a question.",
+        "questionTooLong": "The question has at most {max} characters.",
+        "answerMissing": "Write an answer.",
+        "answerTooLong": "The answer has at most {max} characters."
+      }
+    }
   },
   "offers": {
     "tierNew": "New tier",
