@@ -166,6 +166,7 @@ async function report(target: ContentRef) {
   const made = await db.moderation.report({
     target,
     kind: 'report',
+    reason: 'fraud',
     reporterUserId: staff.stranger,
     description: 'Das gehört nicht hierher.',
     now: new Date(),
