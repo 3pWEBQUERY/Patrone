@@ -108,7 +108,12 @@ describe('comments', () => {
     expect(await ruleOf(comment(s, { parentId: answer.id }))).toBe('commentChange');
 
     const other = await s.tenant.post.create({
-      data: { creatorId: s.creatorId, title: 'Andere', status: 'published', publishedAt: new Date() },
+      data: {
+        creatorId: s.creatorId,
+        title: 'Andere',
+        status: 'published',
+        publishedAt: new Date(),
+      },
     });
     const elsewhere = s.tenant.postComment.create({
       data: {
@@ -277,14 +282,16 @@ describe('a deleted account', () => {
 
     const user = await ctx.client.user.findUniqueOrThrow({ where: { id: s.fan.id } });
     expect(user.displayName).toBeNull();
-    expect(await s.tenant.postComment.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({
-      body: null,
-      removedAt: at,
-      pinnedAt: null,
-    });
-    expect(
-      (await s.tenant.postComment.findUniqueOrThrow({ where: { id: answer.id } })).body,
-    ).toBe('Danke dir!');
+    expect(await s.tenant.postComment.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject(
+      {
+        body: null,
+        removedAt: at,
+        pinnedAt: null,
+      },
+    );
+    expect((await s.tenant.postComment.findUniqueOrThrow({ where: { id: answer.id } })).body).toBe(
+      'Danke dir!',
+    );
     expect(await s.tenant.postHeart.count({ where: { userId: s.fan.id } })).toBe(0);
   });
 

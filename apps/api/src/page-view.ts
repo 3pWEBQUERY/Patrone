@@ -463,48 +463,48 @@ export async function editorOf(
 ): Promise<EditorView> {
   const [page, rates, posts, defaults, templates, collections, launch, members, closing] =
     await Promise.all([
-    loaded ?? loadPage(tenant, config.currencies),
-    db.exchangeRates.latest(),
-    editorPosts(tenant, config.currencies, null),
-    tenant.postDefaults.findUnique({
-      where: { creatorId: tenant.creatorId },
-      select: {
-        audience: true,
-        single: true,
-        priceTemplateId: true,
-        tiers: { select: { tierId: true } },
-      },
-    }),
-    tenant.priceTemplate.findMany({
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-      select: {
-        id: true,
-        name: true,
-        kind: true,
-        amounts: {
-          select: { currency: true, amount: true, suggestedAmount: true, converted: true },
+      loaded ?? loadPage(tenant, config.currencies),
+      db.exchangeRates.latest(),
+      editorPosts(tenant, config.currencies, null),
+      tenant.postDefaults.findUnique({
+        where: { creatorId: tenant.creatorId },
+        select: {
+          audience: true,
+          single: true,
+          priceTemplateId: true,
+          tiers: { select: { tierId: true } },
         },
-      },
-    }),
-    tenant.collection.findMany({
-      orderBy: [{ position: 'desc' }, { id: 'desc' }],
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        kind: true,
-        _count: { select: { posts: { where: { post: { deletedAt: null } } } } },
-        posts: {
-          where: { post: { deletedAt: null }, collection: { kind: 'series' } },
-          orderBy: [{ position: 'asc' }, { postId: 'asc' }],
-          select: { post: { select: { id: true, title: true, status: true } } },
+      }),
+      tenant.priceTemplate.findMany({
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          kind: true,
+          amounts: {
+            select: { currency: true, amount: true, suggestedAmount: true, converted: true },
+          },
         },
-      },
-    }),
-    launchOf(db, tenant, now, config),
-    runningByTier(tenant),
-    closingTiersOf(tenant),
-  ]);
+      }),
+      tenant.collection.findMany({
+        orderBy: [{ position: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          kind: true,
+          _count: { select: { posts: { where: { post: { deletedAt: null } } } } },
+          posts: {
+            where: { post: { deletedAt: null }, collection: { kind: 'series' } },
+            orderBy: [{ position: 'asc' }, { postId: 'asc' }],
+            select: { post: { select: { id: true, title: true, status: true } } },
+          },
+        },
+      }),
+      launchOf(db, tenant, now, config),
+      runningByTier(tenant),
+      closingTiersOf(tenant),
+    ]);
   const { creator } = page;
   const rank = (code: string) => {
     const at = config.currencies.indexOf(code);

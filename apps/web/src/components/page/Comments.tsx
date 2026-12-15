@@ -680,7 +680,12 @@ function NameDialog({
         </>
       }
     >
-      <form id={formId} className={styles.nameForm} noValidate onSubmit={(event) => void save(event)}>
+      <form
+        id={formId}
+        className={styles.nameForm}
+        noValidate
+        onSubmit={(event) => void save(event)}
+      >
         <TextField
           ref={field}
           label={t('field')}
