@@ -749,3 +749,10 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
   - Die Herkunft je Beitrag (Hinweis bei F-72) ist nicht gebaut. Gebaut ist der Umsatz je Kanal über alle Erlösarten.
   - Ob Cookie und Klickzähler eine Einwilligung brauchen, klärt weiter die Fachperson (F-17).
   - Nebenbei behoben: Ein Test des Datenexports im Worker brauchte seit F-49 einen Meldegrund. Er fiel erst auf, als die Vorlage der Test-Datenbank neu gebaut wurde. Frühere Gesamtläufe haben also womöglich mit einer älteren Vorlage geprüft.
+
+## Gesamtlauf der Browser-Tests nach Abschnitt 30
+
+- Am 15.12.2026 nach F-48 lief die ganze Browser-Suite in Chromium bei 1440 und 390 px: 297 von 298 Tests bestanden, 1 fehlgeschlagen (16,2 Minuten).
+- **Fehlgeschlagen:** `abnahme/barrierefreiheit.spec.ts`, «an address that leads nowhere shows its own page, in both languages» (1440 px). Es war der erste Test des Laufs. Der Seitenaufruf `/gibt-es-nicht` überschritt die 30 Sekunden (`net::ERR_ABORTED`). Der Container war vorher neu gestartet worden, und `next dev` kompilierte die Seiten noch zum ersten Mal.
+- **Gegenprobe:** Dieselbe Datei lief danach bei beiden Breiten je zweimal, also 32 Durchgänge, alle bestanden. Ein Fehler im Produkt ist damit nicht belegt. Eine Wiederholung in der CI auf GitHub bestätigt das unter sauberen Bedingungen.
+- Firefox und WebKit laufen nur in der CI.
