@@ -2594,8 +2594,8 @@
       "blockedTitle": "Das geht noch nicht:",
       "blockers": {
         "paid_members": "Auf deiner Seite laufen bezahlte Mitgliedschaften. Löschen geht, sobald keine mehr läuft.",
-        "payout_account": "Für deine Seite gibt es ein Auszahlungskonto bei Stripe. Es muss zuerst geschlossen werden, damit kein Geld verloren geht.",
-        "paid_membership": "Du hast eine laufende bezahlte Mitgliedschaft. Löschen geht, sobald sie beendet ist.",
+        "payout_pending": "Für deine Seite ist noch Geld unterwegs: eine Überweisung von Aera oder ein Guthaben bei Stripe, das noch an dein Bankkonto geht. Löschen geht, sobald alles ausbezahlt ist.",
+        "payout_unknown": "Wir können gerade nicht bei Stripe nachsehen, ob alles ausbezahlt ist. Versuch es in ein paar Minuten nochmals.",
         "export_running": "Dein Datenexport wird gerade erstellt. Löschen geht, sobald er fertig ist."
       },
       "open": "Konto löschen",
@@ -2603,6 +2603,8 @@
       "dialogLede": "Das lässt sich nicht rückgängig machen.",
       "factSignIn": "Deine E-Mail-Adresse, deine Anmeldung, Passkeys und Einstellungen werden sofort gelöscht.",
       "factHoldings": "Deine Mitgliedschaften und Käufe enden. Diese Inhalte kannst du danach nicht mehr ansehen.",
+      "factMemberships": "{count, plural, one {Deine laufende bezahlte Mitgliedschaft endet} other {Deine # laufenden bezahlten Mitgliedschaften enden}} sofort. Für den angefangenen Zeitraum bekommst du nichts zurück.",
+      "factPayout": "Dein Auszahlungskonto bei Stripe wird geschlossen.",
       "factPage": "Deine Seite «{name}» ({host}) geht offline. Beiträge, Stufen, Produkte und Dateien werden nach {days, plural, one {einem Tag} other {# Tagen}} endgültig entfernt. Die Adresse kann niemand neu wählen.",
       "factPageUnnamed": "Deine Seite {host} geht offline. Beiträge, Stufen, Produkte und Dateien werden nach {days, plural, one {einem Tag} other {# Tagen}} endgültig entfernt. Die Adresse kann niemand neu wählen.",
       "factLedger": "Zahlungen und Belege bleiben ohne deinen Namen erhalten, so lange das Gesetz es verlangt.",

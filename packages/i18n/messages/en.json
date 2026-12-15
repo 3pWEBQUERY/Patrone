@@ -2594,8 +2594,8 @@
       "blockedTitle": "Not possible yet:",
       "blockers": {
         "paid_members": "Paid memberships are running on your page. You can delete once none is running.",
-        "payout_account": "Your page has a payout account at Stripe. It has to be closed first so that no money is lost.",
-        "paid_membership": "You have a paid membership that is still running. You can delete once it has ended.",
+        "payout_pending": "Money is still on its way to your page: a transfer from Aera or a balance at Stripe that is still being paid to your bank account. You can delete once everything is paid out.",
+        "payout_unknown": "We can’t check with Stripe right now whether everything is paid out. Try again in a few minutes.",
         "export_running": "Your data export is being created. You can delete once it is ready."
       },
       "open": "Delete account",
@@ -2603,6 +2603,8 @@
       "dialogLede": "This cannot be undone.",
       "factSignIn": "Your e-mail address, your sign-in, passkeys and settings are deleted at once.",
       "factHoldings": "Your memberships and purchases end. You can no longer see this content afterwards.",
+      "factMemberships": "{count, plural, one {Your running paid membership ends} other {Your # running paid memberships end}} at once. You get nothing back for the period already begun.",
+      "factPayout": "Your payout account at Stripe will be closed.",
       "factPage": "Your page “{name}” ({host}) goes offline. Posts, tiers, products and files are removed for good after {days, plural, one {one day} other {# days}}. Nobody can choose the address again.",
       "factPageUnnamed": "Your page {host} goes offline. Posts, tiers, products and files are removed for good after {days, plural, one {one day} other {# days}}. Nobody can choose the address again.",
       "factLedger": "Payments and receipts are kept without your name for as long as the law requires.",

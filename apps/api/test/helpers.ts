@@ -115,6 +115,8 @@ export interface RecordingPaymentJobs extends PaymentJobs {
   readonly tierClosures: string[];
   /** Refunds handed to the worker, as `creatorId/refundId`. */
   readonly refunds: string[];
+  /** Runs for deleted accounts handed to the worker (F-54). */
+  deletedAccounts: number;
   /** Makes the next calls fail, as with Redis down. */
   failing: boolean;
 }
@@ -129,6 +131,7 @@ export function recordingPaymentJobs(): RecordingPaymentJobs {
     closures,
     tierClosures,
     refunds,
+    deletedAccounts: 0,
     failing: false,
     queueEvent: async (eventId) => {
       if (jobs.failing) throw new Error('queue unreachable');
@@ -145,6 +148,10 @@ export function recordingPaymentJobs(): RecordingPaymentJobs {
     queueRefund: async (creatorId, refundId) => {
       if (jobs.failing) throw new Error('queue unreachable');
       refunds.push(`${creatorId}/${refundId}`);
+    },
+    queueDeletedAccounts: async () => {
+      if (jobs.failing) throw new Error('queue unreachable');
+      jobs.deletedAccounts += 1;
     },
     close: async () => {},
   };

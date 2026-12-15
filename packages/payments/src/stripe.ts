@@ -456,6 +456,17 @@ export function createStripeProvider(
     retrieveBalance: (accountId) =>
       call(async () => toBalance(await stripe.balance.retrieve({}, { stripeAccount: accountId }))),
 
+    closeAccount: (accountId, idempotencyKey) =>
+      call(async () => {
+        // Every configuration of the account must be named, as a safeguard
+        // against closing the wrong one: Aera's accounts only receive transfers.
+        await stripe.v2.core.accounts.close(
+          accountId,
+          { applied_configurations: ['recipient'] },
+          { idempotencyKey },
+        );
+      }),
+
     parseEvent(payload, signature): ProviderEvent {
       if (config.webhookSecret === null) {
         throw new ProviderSignatureError('No signing secret is configured');

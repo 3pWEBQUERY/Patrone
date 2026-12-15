@@ -1096,6 +1096,7 @@ describe('queue', () => {
       const schedules = await queue.getJobSchedulers();
       expect(schedules.map((schedule) => schedule.key).sort()).toEqual([
         'payments-closures',
+        'payments-deleted-accounts',
         'payments-reconcile',
         'payments-recoveries',
         'payments-reversals',

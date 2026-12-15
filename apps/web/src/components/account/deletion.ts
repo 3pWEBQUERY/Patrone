@@ -21,6 +21,10 @@ export interface DeletionView {
     readonly pageHost: string;
   }[];
   readonly blockers: readonly DeletionBlocker[];
+  /** Memberships the person pays for: they end at once, without a refund (F-54). */
+  readonly runningMemberships: number;
+  /** Payout accounts at Stripe, closed after the deletion (F-54). */
+  readonly payoutAccounts: number;
   readonly trashDays: number;
 }
 

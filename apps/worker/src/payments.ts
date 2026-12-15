@@ -58,6 +58,7 @@ import {
 } from './checkout.js';
 import { CLOSURES_EVERY_MS, runClosure, sweepClosures } from './closures.js';
 import { TIER_CLOSURES_EVERY_MS, runTierClosure, sweepTierClosures } from './tier-closures.js';
+import { DELETED_ACCOUNTS_EVERY_MS, runDeletedAccounts } from './deleted-accounts.js';
 import type { QueuedJob } from './data-export.js';
 import { fraudWarningEvent, isFraudWarningEvent } from './fraud-warnings.js';
 import type { RecoverySettings } from './membership-mail.js';
@@ -107,6 +108,8 @@ import {
  *   share back, and every few minutes reversals queues what is left.
  * - early fraud warnings of Radar (./fraud-warnings.ts): recorded for the
  *   admin's overview (section 27).
+ * - deleted accounts (./deleted-accounts.ts, F-54): their memberships end at
+ *   the provider and their pages' payout accounts are closed there.
  */
 
 /** How often the due transfers are queued. */
@@ -934,6 +937,8 @@ export function paymentsProcessor(deps: PaymentsDeps): (job: Job) => Promise<unk
         return sweepTierClosures(deps);
       case 'tier_closure':
         return runTierClosure(deps, data);
+      case 'deleted_accounts':
+        return runDeletedAccounts(deps);
     }
   };
 }
@@ -1093,6 +1098,11 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
     'payments-tier-closures',
     { every: TIER_CLOSURES_EVERY_MS },
     { name: 'tier_closures', data: { kind: 'tier_closures' } },
+  );
+  await queue.upsertJobScheduler(
+    'payments-deleted-accounts',
+    { every: DELETED_ACCOUNTS_EVERY_MS },
+    { name: 'deleted_accounts', data: { kind: 'deleted_accounts' } },
   );
   await queue.upsertJobScheduler(
     'payments-reconcile',

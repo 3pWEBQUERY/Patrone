@@ -417,8 +417,10 @@ export {
   createAccountDeletion,
   type AccountDeletion,
   type DatabaseBlocker,
+  type DeletionLeftovers,
   type DeletionRequest,
   type DeletionResult,
+  type OpenPayoutAccount,
 } from './deletion.js';
 export {
   candidatePayoutAccount,

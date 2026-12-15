@@ -427,7 +427,15 @@ export async function buildApp({
   await app.register(collectionRoutes, { config, db, now });
   await app.register(notificationRoutes, { config, db, now });
   await app.register(libraryRoutes, { config, db, storage, exportJobs, now });
-  await app.register(deletionRoutes, { config, db, sessions, mediaJobs, now });
+  await app.register(deletionRoutes, {
+    config,
+    db,
+    sessions,
+    mediaJobs,
+    paymentJobs,
+    provider,
+    now,
+  });
   await app.register(studioRoutes, { config, db, now });
   await app.register(discoverRoutes, { db, now });
   await app.register(moderationRoutes, { config, db, limiter, now });

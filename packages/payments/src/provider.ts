@@ -603,6 +603,12 @@ export interface PaymentProvider {
   listPayouts(accountId: string, from: Date): AsyncIterable<ProviderPayout>;
   /** What a connected account holds, by currency in alphabetical order. */
   retrieveBalance(accountId: string): Promise<ProviderBalance>;
+  /**
+   * Closes a connected account for good, once its owner deleted their Aera
+   * account (F-54 point 1). The provider refuses (`rejected`) while the
+   * account still holds money; asked again later, it closes it then.
+   */
+  closeAccount(accountId: string, idempotencyKey: string): Promise<void>;
   // Memberships (section 20).
   /** Returns the provider's customer. */
   createCustomer(input: NewCustomer): Promise<string>;

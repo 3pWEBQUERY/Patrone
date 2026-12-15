@@ -12,6 +12,7 @@ import {
   type ProviderAccount,
   type ProviderCheckout,
   type ProviderEvent,
+  type ProviderBalance,
   type ProviderBalanceAmount,
   type ProviderPayout,
   type ProviderTransfer,
@@ -168,6 +169,30 @@ export function createMemoryProvider(
       throw new ProviderError('rejected', 'No such account', { code: 'resource_missing' });
     }
     return found;
+  }
+
+  /** What was sent, less what was taken back and paid out to the bank. */
+  function balanceOf(accountId: string): ProviderBalance {
+    account(accountId);
+    const available = new Map<string, bigint>();
+    const add = (currency: string, amount: bigint) =>
+      available.set(currency, (available.get(currency) ?? 0n) + amount);
+    for (const transfer of transfers.values()) {
+      if (transfer.destination !== accountId) continue;
+      add(transfer.currency, transfer.amount - transfer.amountReversed);
+    }
+    for (const payout of payouts.get(accountId) ?? []) {
+      if (payout.status === 'failed' || payout.status === 'canceled') continue;
+      add(payout.currency, -payout.amount);
+    }
+    const byCurrency = (a: ProviderBalanceAmount, b: ProviderBalanceAmount) =>
+      a.currency.localeCompare(b.currency);
+    return {
+      available: [...available]
+        .map(([currency, amount]) => ({ currency, amount }))
+        .sort(byCurrency),
+      pending: [...(pending.get(accountId) ?? [])].sort(byCurrency),
+    };
   }
 
   function once<T>(key: string, make: () => T): T {
@@ -415,27 +440,19 @@ export function createMemoryProvider(
     },
     async retrieveBalance(accountId) {
       enter('retrieveBalance', accountId);
-      account(accountId);
-      // What was sent, less what was taken back and paid out to the bank.
-      const available = new Map<string, bigint>();
-      const add = (currency: string, amount: bigint) =>
-        available.set(currency, (available.get(currency) ?? 0n) + amount);
-      for (const transfer of transfers.values()) {
-        if (transfer.destination !== accountId) continue;
-        add(transfer.currency, transfer.amount - transfer.amountReversed);
+      return balanceOf(accountId);
+    },
+    async closeAccount(accountId, idempotencyKey) {
+      enter('closeAccount', { accountId, idempotencyKey });
+      const found = account(accountId);
+      if (found.closed) return;
+      const { available, pending: waiting } = balanceOf(accountId);
+      if ([...available, ...waiting].some((entry) => entry.amount !== 0n)) {
+        throw new ProviderError('rejected', 'The account still holds money', {
+          code: 'balance_not_zero',
+        });
       }
-      for (const payout of payouts.get(accountId) ?? []) {
-        if (payout.status === 'failed' || payout.status === 'canceled') continue;
-        add(payout.currency, -payout.amount);
-      }
-      const byCurrency = (a: ProviderBalanceAmount, b: ProviderBalanceAmount) =>
-        a.currency.localeCompare(b.currency);
-      return {
-        available: [...available]
-          .map(([currency, amount]) => ({ currency, amount }))
-          .sort(byCurrency),
-        pending: [...(pending.get(accountId) ?? [])].sort(byCurrency),
-      };
+      accounts.set(accountId, { ...found, closed: true });
     },
     parseEvent(payload: Buffer, signature: string): ProviderEvent {
       return signer.parseEvent(payload, signature);

@@ -84,7 +84,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-51~~ | ~~Wer gilt als neuer Creator (Verzögerung der Überweisung)~~ | – | – | entschieden (Claude), erledigt |
 | F-52 | Währung der Überweisungen und Konten in anderen Ländern | Prüfung im Stripe-Testmodus (18, 19); sonst nichts | vor 19 | offen |
 | ~~F-53~~ | ~~Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe~~ | – | – | entschieden (Claude), erledigt |
-| F-54 | Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft, Adresse, Daten Dritter | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-54~~ | ~~Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft, Adresse, Daten Dritter~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-55~~ | ~~Gastkauf: wem der Kauf gehört, wie der Gast ihn sofort sieht~~ | – | – | entschieden (Claude), erledigt |
 | F-56 | Preise mit oder ohne Steuer, Stripe Tax | Steuerausweis auf dem Beleg (19) | vor 29 | offen |
 | F-57 | Beleg: Absender, Nummer, Inhalt | Belege mit echten Angaben (19) | vor 29 | offen |
@@ -613,7 +613,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** der Weg nach einer Ablehnung (4) und das Anhalten der Überweisungen bei einer anderen Person (3). Gebraucht vor Abschnitt 29 (Start).
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Die Adresse des Supports in Punkt 4 kommt aus F-85. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`). Punkt 2 (Namensvergleich) liess sich nicht bauen, weil Stripe den geprüften Namen nicht herausgibt; er steht jetzt als F-86.
 
-### F-54 Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft, Adresse, Daten Dritter
+### ~~F-54 Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft, Adresse, Daten Dritter~~
 - **Frage:** Was geschieht bei der Kontolöschung (F-15) mit dem Auszahlungskonto bei Stripe, einer laufenden bezahlten Mitgliedschaft, der Adresse der Seite und den Daten anderer Personen?
 - **Hintergrund:**
   - F-15 regelt Name, E-Mail, Profil, Kontobuch und Inhalte. Vier Fälle regelt es nicht.
@@ -629,7 +629,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   5. **Notizen des Teams** über die Person werden mit dem Konto gelöscht.
 - **Bis zur Antwort:** Zu 1: Hat jemand ein Auszahlungskonto bei Stripe, lehnt der Server die Löschung ab und die Seite nennt den Grund. Zu 2: Läuft eine bezahlte Mitgliedschaft, lehnt der Server die Löschung ab (kommt erst mit Abschnitt 19 vor). Zu 3 bis 5: wie vorgeschlagen gebaut.
 - **Blockiert:** die Löschung eines Kontos mit Auszahlungskonto bei Stripe (1). Gebraucht vor Abschnitt 29 (Start).
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-55 Gastkauf: wem der Kauf gehört und wie der Gast ihn sofort sieht~~
 - **Frage:** Wem gehört ein Kauf als Gast, und wie sieht der Gast das Gekaufte, ohne angemeldet zu sein?

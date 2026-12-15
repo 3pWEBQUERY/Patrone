@@ -133,6 +133,11 @@ export function AccountDeletion({
         <ul className={styles.facts}>
           <li>{t('factSignIn')}</li>
           <li>{t('factHoldings')}</li>
+          {view.runningMemberships > 0 && (
+            <li data-fact="memberships">
+              {t('factMemberships', { count: view.runningMemberships })}
+            </li>
+          )}
           {view.pages.map((page) => (
             <li key={page.creatorId}>
               {page.pageName === null
@@ -144,6 +149,7 @@ export function AccountDeletion({
                   })}
             </li>
           ))}
+          {view.payoutAccounts > 0 && <li data-fact="payout">{t('factPayout')}</li>}
           <li>{t('factLedger')}</li>
           <li>{t('factExport')}</li>
         </ul>

@@ -5,13 +5,15 @@ const view: DeletionView = {
   email: 'mira@example.test',
   pages: [],
   blockers: [],
+  runningMemberships: 0,
+  payoutAccounts: 0,
   trashDays: 30,
 };
 
 describe('deleting the account on «Daten»', () => {
   it('opens the dialog only while nothing stops the deletion', () => {
     expect(canDelete(view)).toBe(true);
-    expect(canDelete({ ...view, blockers: ['payout_account'] })).toBe(false);
+    expect(canDelete({ ...view, blockers: ['payout_pending'] })).toBe(false);
   });
 
   it('takes the own address, typed again, without case or blanks', () => {

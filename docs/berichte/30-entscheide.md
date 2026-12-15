@@ -545,3 +545,36 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
   - Die Seite `/auszahlung-einrichten` zeigt keine Vorlage. Sie ist aus der Zustimmungsseite (gleicher Rahmen) und dem Dialog «Auszahlung einrichten» gebaut.
   - «Andere Person» heisst: eine andere Zustimmung. Widerruft dieselbe Person und stimmt neu zu, richtet sie das Konto ebenfalls neu ein. Das folgt der bisherigen Regel, nach der ein Konto zu genau einer Zustimmung gehört.
   - Stripe rät, Links zu Stripe nur angemeldeten Kontoinhabern zu geben. Die E-Mail enthält keinen Link zu Stripe, sondern einen zu Aera; den Link zu Stripe erstellt Aera erst auf Klick. Wer die E-Mail der Person liest, kann das Konto einrichten. Das ist dieselbe Annahme wie bei der Zustimmung selbst.
+
+## F-54 Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft
+
+- **Gebaut:**
+  - **Punkt 1, Auszahlungskonto:** Ein Konto mit Auszahlungskonto bei Stripe lässt sich neu löschen, sobald alles ausbezahlt ist.
+    - Aera schuldet nichts mehr: keine fällige und keine fehlgeschlagene Überweisung an eine der eigenen Seiten. Sonst nennt die Seite den Grund «Für deine Seite ist noch Geld unterwegs …» (`payout_pending`).
+    - Stripe hält nichts mehr: Der Server fragt das Guthaben (verfügbar und unterwegs) jedes offenen Kontos ab. Ist es nicht null, gilt derselbe Grund. Stripe wird nur gefragt, wenn Aera selbst nichts mehr schuldet.
+    - Ist Stripe nicht erreichbar oder fehlt der Zahlungsanbieter, wartet die Löschung mit «Wir können gerade nicht bei Stripe nachsehen, ob alles ausbezahlt ist. Versuch es in ein paar Minuten nochmals.» (`payout_unknown`). Im Zweifel wird nicht gelöscht.
+    - Der Dialog sagt vor der Bestätigung: «Dein Auszahlungskonto bei Stripe wird geschlossen.»
+    - Nach der Löschung schliesst der Worker das Konto bei Stripe (`v2/core/accounts/:id/close` mit der Konfiguration `recipient`) und trägt `closedAt` ein. Lehnt Stripe ab, weil inzwischen doch Geld angekommen ist, versucht er es alle 15 Minuten wieder; Stripe zahlt das Geld im Rhythmus des Kontos aus.
+    - Ein offener Link für die erziehungsberechtigte Person (F-53) hört mit der Löschung auf zu gelten.
+  - **Punkt 2, laufende Mitgliedschaft:** Eigene bezahlte Mitgliedschaften halten die Löschung nicht mehr auf.
+    - Der Dialog sagt: «Deine laufende bezahlte Mitgliedschaft endet sofort. Für den angefangenen Zeitraum bekommst du nichts zurück.» (auch in der Mehrzahl).
+    - Der Zugriff endet in der Löschung selbst. Der Worker kündigt danach bei Stripe sofort, ohne Rückzahlung und ohne E-Mail (die Adresse ist ja gelöscht), unter derselben Sperre wie die übrigen Änderungen an Mitgliedschaften.
+    - Bezahlte Mitglieder auf der eigenen Seite halten die Löschung weiter auf (F-15).
+  - **Punkte 3 bis 5** (Adresse gesperrt, Zustimmung bleibt, Notizen des Teams gehen) waren schon gebaut.
+  - **Worker:** neuer Auftrag `deleted_accounts` in der Zahlungs-Warteschlange, alle 15 Minuten und sofort nach jeder Löschung. Er sucht Mitgliedschaften gelöschter Fans, die bei Stripe noch laufen, und offene Auszahlungskonten von Seiten gelöschter Creator, je höchstens 100. Ein Fehler bei einem Eintrag hält die anderen nicht auf.
+  - **Zahlungsanbieter:** `closeAccount` im Anbieter, in der Stripe-Anbindung, im Speicher-Anbieter der Tests und im Stripe-Ersatz der Browser-Tests. Der Speicher-Anbieter lehnt das Schliessen ab, solange Guthaben da ist, wie Stripe.
+  - Keine Migration nötig.
+- **Tests:**
+  - Datenbank 635 bestanden, neu 4: Geld unterwegs (fällige und fehlgeschlagene Überweisung halten auf, gesendete nicht), Liste der offenen Konten und Mitgliedschaften gelöschter Personen, Links der erziehungsberechtigten Person werden gestoppt.
+  - Domain 614, Zahlungen 141 (2 übersprungen, Zweigabdeckung 95,7 %), E-Mail 119 bestanden.
+  - Worker 312 bestanden, neu 9 in `deleted-accounts.test.ts`: Mitgliedschaft sofort beenden ohne Rückzahlung und E-Mail; warten, solange die Sperre gehalten wird; schon beendete Mitgliedschaft; Fehler beim Anbieter; Konto schliessen; warten, solange Geld da ist, und danach schliessen; schon geschlossenes Konto; Anbieter nicht erreichbar; Konten nicht gelöschter Creator bleiben. Zweigabdeckung 90,3 %.
+  - API 1104 bestanden: Guthaben bei Stripe hält auf, Stripe nicht erreichbar hält auf, Überweisung und Datenexport zusammen ohne Frage an Stripe, danach Löschung; App ohne Anbieter; eigene Mitgliedschaft endet und der Auftrag wird eingereiht; fällt die Warteschlange aus, wird trotzdem gelöscht.
+  - Web 438 bestanden.
+  - Lint, Typprüfung und Tests: 42 von 42 Aufgaben erfolgreich.
+  - Browser Chromium 1440 und 390 px, `konto-loeschen.spec.ts` 8 bestanden. Neu: eigene bezahlte Mitgliedschaft (Hinweis im Dialog, Löschung, Zugriff weg) und Auszahlungskonto (Geld unterwegs hält auf; nach der Überweisung wird gelöscht und das Konto im Stripe-Ersatz geschlossen).
+  - Fotos: `bilder/30-entscheide/f54-wartet-*.png`, `f54-konto-dialog-*.png`, `f54-mitgliedschaft-*.png` (je 390 und 1440 px).
+- **Abweichungen und Offenes:**
+  - Der Browser-Test der Mitgliedschaft prüft die Kündigung bei Stripe nicht, weil die Test-Mitgliedschaft dem Stripe-Ersatz nicht bekannt ist. Die Kündigung prüft der Worker-Test.
+  - Ein negatives Guthaben (zum Beispiel nach einer Rückbuchung) lässt Stripe das Konto nicht schliessen. Der Worker versucht es weiter und schreibt eine Warnung ins Protokoll; ein Admin muss sich das ansehen.
+  - Kommt nach der Löschung noch Geld für die Seite herein (eine späte Rückbuchung, die wieder aufgehoben wird), ginge eine Überweisung an ein geschlossenes Konto und schlüge fehl. Die Seite ist offline, neue Käufe gibt es nicht. Die Überweisung bleibt als fehlgeschlagen stehen; diesen seltenen Fall muss heute ein Admin von Hand lösen.
+  - Die Schlüssel gegen doppelte Ausführung bei Stripe gelten je Lauf des Workers. Das Schliessen und Kündigen ist bei Stripe ohnehin wiederholbar.

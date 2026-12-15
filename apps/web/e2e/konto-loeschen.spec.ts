@@ -1,11 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
-import { createPrismaClient, databaseFromClient } from '@aera/db';
+import {
+  createPrismaClient,
+  databaseFromClient,
+  markTransferSent,
+  postJournal,
+  scheduleTransfer,
+} from '@aera/db';
 import { payTestMembership } from '@aera/db/testing';
+import { money, paymentJournal, splitPayment } from '@aera/domain';
 import { expectNoBlockingFindings } from './support/axe';
-import { openPage, signUp, type Creator } from './support/creator';
+import { openPage, setUpSecondFactor, signUp, type Creator } from './support/creator';
 import { hydrated } from './support/hydration';
 import { grantTier, userIdOf } from './support/library';
+import { pollGet } from './support/poll';
+import { setUpPayout } from './support/shop';
 import { newPerson } from './support/staff';
 
 // Deleting one's own account under «Daten» (PRD F-7; F-15, F-54). No template
@@ -14,6 +23,7 @@ import { newPerson } from './support/staff';
 // cover what is deleted and what stays; here the person goes through it.
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+const STRIPE = 'http://127.0.0.1:4466';
 
 function databaseUrl(): string {
   const url = process.env.DATABASE_URL;
@@ -94,8 +104,8 @@ test.describe('Konto löschen', () => {
     expect(session.signedIn).toBe(false);
   });
 
-  test('names what stops it and offers no button meanwhile', async ({ page }) => {
-    await signUp(page, 'delete-blocked');
+  test('ends one’s own paid membership at once, and says so first (F-54)', async ({ page }) => {
+    await signUp(page, 'delete-member-paid');
     const userId = await userIdOf(page);
     const db = createPrismaClient(databaseUrl(), { maxConnections: 1 });
     try {
@@ -129,16 +139,107 @@ test.describe('Konto löschen', () => {
     } finally {
       await db.$disconnect();
     }
+    const dialog = await openDialog(page);
+    await expect(
+      dialog.getByText(
+        'Deine laufende bezahlte Mitgliedschaft endet sofort. Für den angefangenen Zeitraum bekommst du nichts zurück.',
+      ),
+    ).toBeVisible();
+    await expectNoBlockingFindings(page);
+  });
+
+  test('waits while money is on its way, then closes the payout account at Stripe (F-54)', async ({
+    page,
+  }) => {
+    test.slow();
+    const creator = await openPage(page, 'delete-payout', { name: 'Nora Bank' });
+    await setUpSecondFactor(page, creator);
+    await setUpPayout(page, creator);
+
+    // A share Aera still owes the page, due later.
+    const db = createPrismaClient(databaseUrl(), { maxConnections: 1 });
+    const database = databaseFromClient(db);
+    let transferId: string;
+    try {
+      const posted = await postJournal(
+        database,
+        paymentJournal({
+          creatorId: creator.creatorId,
+          idempotencyKey: `e2e-delete-${randomUUID()}`,
+          occurredAt: new Date(Date.now() - 60_000),
+          split: splitPayment({
+            gross: money(1000, 'CHF'),
+            tax: money(0, 'CHF'),
+            paymentFee: money(60, 'CHF'),
+            platformFee: money(50, 'CHF'),
+          }),
+        }),
+      );
+      const { transfer } = await scheduleTransfer(database, {
+        creatorId: creator.creatorId,
+        paymentId: posted.journal.id,
+        sourceChargeId: null,
+        dueAt: new Date(Date.now() + 30 * 24 * 60 * 60_000),
+      });
+      transferId = transfer.id;
+    } finally {
+      await db.$disconnect();
+    }
+
     await page.goto('/konto/daten');
     const card = page.getByRole('region', { name: 'Konto löschen' });
     await expect(card.getByText('Das geht noch nicht:')).toBeVisible();
     await expect(
-      card.getByText(
-        'Du hast eine laufende bezahlte Mitgliedschaft. Löschen geht, sobald sie beendet ist.',
-      ),
+      card.getByText(/^Für deine Seite ist noch Geld unterwegs: eine Überweisung von Aera/),
     ).toBeVisible();
     await expect(card.getByRole('button', { name: 'Konto löschen' })).toHaveCount(0);
     await expectNoBlockingFindings(page);
+
+    // Paid out: the transfer reached Stripe, which pays it on to the bank.
+    const after = createPrismaClient(databaseUrl(), { maxConnections: 1 });
+    try {
+      const transfer = await after.transfer.findUniqueOrThrow({ where: { id: transferId } });
+      const account = await after.payoutAccount.findFirstOrThrow({
+        where: { creatorId: creator.creatorId, closedAt: null },
+      });
+      await after.transfer.update({
+        where: { id: transferId },
+        data: { sendAmount: transfer.amount },
+      });
+      await markTransferSent(databaseFromClient(after), {
+        creatorId: creator.creatorId,
+        transferId,
+        payoutAccountId: account.id,
+        providerTransferId: `tr_e2e_${randomUUID().slice(0, 8)}`,
+        at: new Date(),
+      });
+    } finally {
+      await after.$disconnect();
+    }
+
+    const dialog = await openDialog(page);
+    await expect(
+      dialog.getByText('Dein Auszahlungskonto bei Stripe wird geschlossen.'),
+    ).toBeVisible();
+    await dialog.getByLabel('Gib zur Bestätigung deine E-Mail-Adresse ein').fill(creator.email);
+    await dialog.getByRole('button', { name: 'Konto endgültig löschen' }).click();
+    await page.waitForURL(/\/konto\/geloescht$/);
+
+    // The worker closes the account at Stripe.
+    await expect
+      .poll(
+        async () => {
+          const response = await pollGet(
+            page.request,
+            `${STRIPE}/e2e/accounts?creator=${creator.creatorId}`,
+          );
+          if (response === null) return null;
+          const accounts = (await response.json()) as { closed: boolean }[];
+          return accounts.map((account) => account.closed);
+        },
+        { message: 'the payout account is closed at Stripe', timeout: 60_000 },
+      )
+      .toEqual([true]);
   });
 
   test('takes a creator’s page down, and the studio shows a deleted member', async ({

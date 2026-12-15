@@ -12,8 +12,8 @@ import {
 
 const NONE: DeletionFacts = {
   ownsPageWithPaidMembers: false,
-  hasPayoutAccount: false,
-  holdsPaidMembership: false,
+  payoutPending: false,
+  payoutUnknown: false,
   exportRunning: false,
 };
 
@@ -24,8 +24,8 @@ describe('what stops a deletion (F-15, F-54)', () => {
 
   it.each([
     ['ownsPageWithPaidMembers', 'paid_members'],
-    ['hasPayoutAccount', 'payout_account'],
-    ['holdsPaidMembership', 'paid_membership'],
+    ['payoutPending', 'payout_pending'],
+    ['payoutUnknown', 'payout_unknown'],
     ['exportRunning', 'export_running'],
   ] as const)('names %s as %s', (fact, blocker) => {
     expect(deletionBlockers({ ...NONE, [fact]: true })).toEqual([blocker]);
@@ -36,8 +36,8 @@ describe('what stops a deletion (F-15, F-54)', () => {
       fc.property(fc.boolean(), fc.boolean(), fc.boolean(), fc.boolean(), (a, b, c, d) => {
         const found = deletionBlockers({
           ownsPageWithPaidMembers: a,
-          hasPayoutAccount: b,
-          holdsPaidMembership: c,
+          payoutPending: b,
+          payoutUnknown: c,
           exportRunning: d,
         });
         expect(found).toEqual(DELETION_BLOCKERS.filter((_, index) => [a, b, c, d][index]));

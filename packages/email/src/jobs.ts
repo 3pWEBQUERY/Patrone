@@ -656,6 +656,12 @@ export const paymentsJob = z.discriminatedUnion('kind', [
    * holds the tier; withdrawn, lets them renew again. One job at a time.
    */
   z.object({ kind: z.literal('tier_closure'), creatorId: uuid, closureId: uuid }),
+  /**
+   * What deleted accounts leave at the provider (F-54): ends their
+   * memberships that still renew, closes their pages' payout accounts.
+   * Scheduled, and queued by the API right after a deletion.
+   */
+  z.object({ kind: z.literal('deleted_accounts') }),
 ]);
 
 export type PaymentsJob = z.infer<typeof paymentsJob>;
@@ -704,6 +710,9 @@ export function paymentsClosureJobId(closureId: string): string {
 export function paymentsTierClosureJobId(closureId: string): string {
   return `tier_closure_${closureId}`;
 }
+
+/** One run for deleted accounts at a time: one queued while another waits adds none (F-54). */
+export const PAYMENTS_DELETED_ACCOUNTS_JOB_ID = 'deleted_accounts';
 
 /**
  * A transfer job gives up soon and is removed, so the next run of

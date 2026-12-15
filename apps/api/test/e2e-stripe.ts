@@ -77,6 +77,8 @@ interface Account {
   interval: Interval;
   weeklyDays: string[];
   monthlyDays: number[];
+  /** Closed once its owner deleted their Aera account (F-54); never again open. */
+  closed: boolean;
 }
 
 interface Link {
@@ -163,7 +165,7 @@ function v2Account(account: Account): Record<string, unknown> {
     id: account.id,
     object: 'v2.core.account',
     applied_configurations: ['recipient'],
-    closed: false,
+    closed: account.closed,
     contact_email: account.email,
     created: account.created,
     dashboard: 'express',
@@ -268,8 +270,25 @@ function createAccount(call: Call): Reply {
     interval: 'daily',
     weeklyDays: [],
     monthlyDays: [],
+    closed: false,
   };
   accounts.set(account.id, account);
+  return { status: 200, body: v2Account(account) };
+}
+
+/**
+ * Closes an account, as Stripe does once every configuration is named. The
+ * stand-in moves no money on, so an account never holds any that stops it.
+ */
+function closeAccount(call: Call, accountId: string): Reply {
+  const account = accounts.get(accountId);
+  if (account === undefined) return missing('account');
+  const body = call.json as { applied_configurations?: string[] };
+  const named = [...(body.applied_configurations ?? [])].sort().join(',');
+  if (named !== 'recipient') {
+    return stripeError(400, 'invalid_request_error', 'configs_must_match_to_close');
+  }
+  account.closed = true;
   return { status: 200, body: v2Account(account) };
 }
 
@@ -588,6 +607,8 @@ function answer(call: Call): Reply {
     const found = accounts.get(account[1] ?? '');
     return found === undefined ? missing('account') : { status: 200, body: v2Account(found) };
   }
+  const closing = /^\/v2\/core\/accounts\/([^/]+)\/close$/.exec(call.path);
+  if (call.method === 'POST' && closing !== null) return closeAccount(call, closing[1] ?? '');
   if (call.method === 'POST' && call.path === '/v2/core/account_links') return createLink(call);
   if (call.path === '/v1/balance_settings') {
     if (call.method === 'POST') return updateBalanceSettings(call);
@@ -727,6 +748,7 @@ function state(response: ServerResponse, url: URL): void {
       weeklyDays: account.weeklyDays,
       monthlyDays: account.monthlyDays,
       holder: account.metadata.aera_holder ?? null,
+      closed: account.closed,
     }));
   response.writeHead(200, { 'content-type': 'application/json' });
   response.end(JSON.stringify(found));

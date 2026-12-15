@@ -281,7 +281,7 @@ export const PAGES: readonly PageEntry[] = [
       {
         state: 'deletion blocked, with the reasons',
         spec: 'konto-loeschen.spec.ts',
-        test: 'names what stops it and offers no button meanwhile',
+        test: 'waits while money is on its way, then closes the payout account at Stripe (F-54)',
       },
     ],
   },

@@ -40,6 +40,7 @@ export {
   newPostMail,
   paymentsClosureJobId,
   paymentsTierClosureJobId,
+  PAYMENTS_DELETED_ACCOUNTS_JOB_ID,
   paymentsEventJobId,
   paymentsRefundJobId,
   paymentsReversalJobId,
