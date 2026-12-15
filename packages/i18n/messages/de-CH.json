@@ -1721,7 +1721,12 @@
       "noPaymentsToExport": "Es gibt noch keine Zahlungen zum Exportieren.",
       "look": "Schrift, Modus und Logo",
       "lookText": "Schrift «{font}», Modus «{mode}».",
-      "lookChange": "Aussehen ändern"
+      "lookChange": "Aussehen ändern",
+      "madeWith": "«Erstellt mit Aera» zeigen",
+      "madeWithText": "Der Hinweis im Fuss deiner Seite. Im Pro-Tarif kannst du ihn ausblenden.",
+      "pro": "Pro",
+      "madeWithOn": "Der Hinweis «Erstellt mit Aera» steht wieder auf deiner Seite.",
+      "madeWithOff": "Der Hinweis «Erstellt mit Aera» ist ausgeblendet."
     }
   },
   "email": {
@@ -3229,6 +3234,18 @@
       "reasonHint": "Wie du die Identität geprüft hast. Steht im Protokoll, die Person bekommt ihn nicht.",
       "confirm": "Zurücksetzen",
       "doneToast": "Zweiter Faktor zurückgesetzt. Die Person ist überall abgemeldet."
+    },
+    "plan": {
+      "pro": "Pro",
+      "toPro": "Auf Pro setzen",
+      "toStandard": "Auf Standard setzen",
+      "toProTitle": "Seite auf Pro setzen",
+      "toStandardTitle": "Seite auf Standard setzen",
+      "toProLede": "Im Pro-Tarif kann der Creator den Hinweis «Erstellt mit Aera» im Fuss der Seite ausblenden. Gebühren ändern sich dadurch nicht.",
+      "toStandardLede": "Die Seite zeigt den Hinweis «Erstellt mit Aera» wieder, auch wenn der Creator ihn ausgeblendet hat.",
+      "reason": "Grund",
+      "reasonHint": "Steht im Protokoll, der Creator bekommt ihn nicht.",
+      "doneToast": "{plan, select, pro {Die Seite ist jetzt im Pro-Tarif.} other {Die Seite ist jetzt im Standard-Tarif.}}"
     }
   },
   "moderation": {

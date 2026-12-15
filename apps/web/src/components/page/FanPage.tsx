@@ -158,14 +158,22 @@ export function FanPage({
 }
 
 /**
- * «Erstellt mit Aera» in the sheet's foot (PRD S-7). Until F-12 is answered
- * every page shows it, without a switch.
+ * «Erstellt mit Aera» in the sheet's foot (PRD S-7). Every page shows it; a
+ * creator on the Pro plan may hide it (F-12). The rest of the foot stays.
  */
-export function MadeWith({ home, children }: { home: string; children?: ReactNode }) {
+export function MadeWith({
+  home,
+  shown = true,
+  children,
+}: {
+  home: string;
+  shown?: boolean;
+  children?: ReactNode;
+}) {
   const t = useTranslations('page');
   return (
     <div className={styles.foot}>
-      <p>{t.rich('madeWith', { link: (text) => <a href={home}>{text}</a> })}</p>
+      {shown && <p>{t.rich('madeWith', { link: (text) => <a href={home}>{text}</a> })}</p>}
       {children}
     </div>
   );

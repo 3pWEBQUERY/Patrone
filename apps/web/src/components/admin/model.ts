@@ -11,6 +11,7 @@ import {
   toDecimalString,
 } from '@aera/domain';
 import type { IconName } from '@aera/ui';
+import type { CreatorPlan } from '../page/model';
 import type { PayoutAccountView, TransferWait } from '../page/payouts';
 import type { ConvertedView } from '../studio/income';
 
@@ -207,6 +208,8 @@ export interface AccountView {
     readonly pageName: string | null;
     readonly publishedAt: string | null;
     readonly lockedAt: string | null;
+    /** The plan (F-12); in stage 1 only an admin sets it. */
+    readonly plan: CreatorPlan;
     /** A-1: the payout account and the holder's identity check at Stripe. */
     readonly payout: {
       readonly account: PayoutAccountView | null;

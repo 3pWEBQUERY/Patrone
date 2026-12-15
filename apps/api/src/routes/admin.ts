@@ -4,6 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
 import {
   cancelRefund,
+  CREATOR_PLANS,
   isUuid,
   paymentRecordOf,
   requestRefund,
@@ -283,6 +284,8 @@ const accountView = z.object({
       pageName: z.string().nullable(),
       publishedAt: z.date().nullable(),
       lockedAt: z.date().nullable(),
+      /** The plan (F-12); in stage 1 only an admin sets it. */
+      plan: z.enum(CREATOR_PLANS),
       /** A-1: the payout account and the holder's identity check at the provider. */
       payout: supportPayoutView,
       /** Section 27: the review before the first payout, holds and why transfers wait. */
@@ -1222,7 +1225,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
           const [creator, page, payout, control] = await Promise.all([
             tenant.creator.findUniqueOrThrow({
               where: { id: creatorId },
-              select: { slug: true, lockedAt: true },
+              select: { slug: true, lockedAt: true, plan: true },
             }),
             tenant.page.findUnique({
               where: { creatorId },
@@ -1240,6 +1243,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
             pageName: page?.name ?? null,
             publishedAt: page?.publishedAt ?? null,
             lockedAt: creator.lockedAt,
+            plan: creator.plan,
             payout,
             control,
           };
@@ -1324,6 +1328,34 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
       });
       if (!reset) throw notFound();
       return { reset: true as const };
+    },
+  );
+
+  app.put(
+    '/v1/admin/creators/:creatorId/plan',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary:
+          'Sets the plan of a creator (F-12): in stage 1 only an admin does; logged with the reason',
+        params: z.object({ creatorId: z.uuid() }),
+        body: reasonBody.extend({ plan: z.enum(CREATOR_PLANS) }),
+        response: {
+          200: z.object({ plan: z.enum(CREATOR_PLANS), changed: z.boolean() }),
+        },
+      },
+    },
+    async (request) => {
+      const reason = checkedReason(request.body.reason);
+      const { plan } = request.body;
+      const result = await db.pages.setPlan(request.params.creatorId, plan, {
+        actorUserId: staffOf(request).userId,
+        reason,
+        ...requestOf(request),
+      });
+      if (result === null) throw notFound();
+      return { plan, changed: result.changed };
     },
   );
 

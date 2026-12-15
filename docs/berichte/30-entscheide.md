@@ -410,3 +410,47 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
   - Keine Vorlage zeigt Gelöschtes in der Bibliothek. Die Seite des Beitrags ist aus der Karte der Bibliothek und dem Text der Beitragskarte gebaut.
   - Der Hinweis beim Löschen steht über «Wirklich löschen?». Darunter läge er auf dem Handy ausserhalb des Dialogs.
   - Audio und Video eines gelöschten Beitrags merken sich die Hörposition nicht, und er erscheint nicht unter «Weiterhören». Die Position gehört zum Beitrag auf der Seite, und den gibt es nicht mehr.
+
+## F-12 Pro-Tarif in Stufe 1
+
+- **Gebaut:**
+  - **Tarif:** Jeder Creator hat einen Tarif, «Standard» oder «Pro». Neue Creator beginnen mit Standard. In Stufe 1 setzt nur ein Admin den Tarif. Selbst buchen kommt erst nach dem Entscheid über das Gebührenmodell (PRD Abschnitt 2). Der Tarif ändert keine Gebühren.
+  - **Admin › Support:**
+    - Jede Seite eines Kontos zeigt «Pro», wenn sie im Pro-Tarif ist.
+    - Neben «Seite sperren» steht «Auf Pro setzen» oder «Auf Standard setzen».
+    - Der Dialog verlangt einen Grund. Der Grund steht im Protokoll (`plan.changed`, mit altem und neuem Tarif); der Creator bekommt ihn nicht.
+    - Nur Admins dürfen das, Moderatoren nicht.
+  - **Studio › Einstellungen › Design:**
+    - Im Pro-Tarif gibt es den Schalter «Erstellt mit Aera» zeigen, mit dem Merkmal «Pro».
+    - Im Standard-Tarif gibt es keinen Schalter, und die Seite zeigt den Hinweis immer.
+  - **Die Seite:**
+    - Ist der Hinweis ausgeblendet, fehlt die Zeile «Erstellt mit Aera» im Fuss der Seite und der Link-Seite. «Deine Bibliothek», «Seite melden» und die Sprachwahl bleiben.
+    - Die Vorschau in «Mein Bereich» folgt derselben Regel.
+  - **Tarif endet:** Setzt ein Admin die Seite zurück auf Standard, zeigt sie den Hinweis sofort wieder. Die Wahl des Creators bleibt gespeichert und gilt wieder, falls die Seite erneut Pro wird.
+  - **Regeln:** Ausblenden verlangt Pro. Sonst antwortet die API mit `pro_required`. Einblenden geht immer.
+  - **Umsetzung:**
+    - Migration `20261215180000_tarif`: Aufzählung `creator_plan`, Spalten `creators.plan` und `pages.made_with`.
+    - `db.pages.setPlan` schreibt Tarif und Protokoll in einer Transaktion.
+    - Neue Route `PUT /v1/admin/creators/:creatorId/plan`, in der Mandanten-Matrix.
+    - `madeWith` an `PATCH /v1/creators/:creatorId/page`.
+    - `plan` und `madeWith` in der Ansicht von «Mein Bereich»; `madeWith` in der Fan-Ansicht.
+- **Tests:**
+  - Datenbank 617 bestanden, neu: Tarif beginnt bei Standard, jede Änderung steht im Protokoll, keine Änderung ohne Wechsel, unbekannter Creator.
+  - API 1087 bestanden, neu 3:
+    - Admin: Tarif im Support sichtbar; Moderator und Creator abgewiesen; Grund verlangt; unbekannte Seite 404; Protokoll.
+    - Seite: Standard zeigt den Hinweis und weist das Ausblenden mit `pro_required` ab; Pro blendet aus; zurück auf Standard zeigt ihn wieder, die Wahl bleibt; Fremde ändern nichts.
+  - Web 434 bestanden, neu: die Regel `madeWithShown`.
+  - Lint und Typprüfung: 42 von 42 Aufgaben erfolgreich.
+  - Browser Chromium 1440 und 390 px, neuer Test `tarif.spec.ts` (2 bestanden). Er prüft:
+    - Standard: Hinweis auf der Seite, kein Schalter im Studio.
+    - Admin setzt Pro; der Dialog verlangt einen Grund.
+    - Der Creator blendet aus; das bleibt nach dem Neuladen.
+    - Seite und Link-Seite ohne den Hinweis, der Rest des Fusses bleibt.
+    - Zurück auf Standard: der Hinweis ist wieder da, der Schalter weg.
+    - axe ohne blockierende Befunde im Dialog, im Support-Bereich und im Studio.
+  - Ganzer Browser-Lauf: 285 bestanden, 1 fehlgeschlagen (15,5 Minuten). Fehlgeschlagen ist `sprache.spec.ts` «switches on a creator page …» bei 390 px: axe fand direkt nach dem Sprachwechsel kein `<title>`. Einzeln lief derselbe Test 6-mal bei beiden Grössen grün. Ursache ist ein Wettlauf: Der Kopf der Seite folgt dem Wechsel einen Moment später. Der Test wartet jetzt auf den Titel, bevor axe prüft, und lief danach wieder grün.
+  - Fotos: `bilder/30-entscheide/f12-dialog-*.png`, `f12-support-*.png`, `f12-einstellungen-*.png`, `f12-seite-fuss-*.png` (je 390 und 1440 px).
+- **Abweichungen und Offenes:**
+  - Keine Vorlage zeigt den Tarif. Schalter und Dialog sind aus den Bauteilen von Studio und Admin gebaut.
+  - Im Support-Bereich stehen «Seite sperren» und der neue Knopf jetzt nebeneinander unter den Angaben zur Seite, statt «Seite sperren» rechts daneben.
+  - Wie ein Creator Pro selbst bucht und was Pro kostet, hängt am offenen Gebührenmodell (PRD Abschnitt 2) und bleibt offen.

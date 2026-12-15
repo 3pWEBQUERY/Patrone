@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ApiConfig } from '@aera/config';
 import {
+  CREATOR_PLANS,
   GLASS_SELECT,
   glassOfPage,
   ownSectionsOf,
@@ -11,6 +12,7 @@ import {
   type Database,
   type MembershipRow,
   type TenantDb,
+  type CreatorPlan,
   type TenantModels,
 } from '@aera/db';
 import {
@@ -142,6 +144,13 @@ export const editorView = z.object({
   /** Title and description for search engines; empty for the page's own (S-6). */
   seo: seoView,
   discovery: discoveryView,
+  /** The plan (F-12); in stage 1 only an admin sets it. */
+  plan: z.enum(CREATOR_PLANS),
+  /**
+   * «Erstellt mit Aera» in the foot (S-7), as the creator chose it. Only the
+   * Pro plan hides it; on the standard plan the page shows it all the same.
+   */
+  madeWith: z.boolean(),
   /** The checklist and what goes live (MB-5, MB-6, MB-8). */
   launch: launchView,
   accentColor: z.string(),
@@ -290,6 +299,8 @@ export const publicView = z.object({
    * nobody joins or buys any more until it goes offline.
    */
   closing: z.boolean(),
+  /** «Erstellt mit Aera» in the foot (S-7); only the Pro plan hides it (F-12). */
+  madeWith: z.boolean(),
   sections: z.array(fanSection),
 });
 
@@ -331,7 +342,7 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
   const [creator, page, theme, offers, tips, order, faq] = await Promise.all([
     tenant.creator.findUniqueOrThrow({
       where: { id: creatorId },
-      select: { slug: true, types: true, areasOn: true, areasOff: true },
+      select: { slug: true, types: true, areasOn: true, areasOff: true, plan: true },
     }),
     tenant.page.findUnique({
       where: { creatorId },
@@ -345,6 +356,7 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
         discoverable: true,
         city: true,
         faqShown: true,
+        madeWith: true,
         avatar: { select: { id: true, status: true, deletedAt: true } },
         cover: { select: { id: true, status: true, deletedAt: true } },
         logo: { select: { id: true, status: true, deletedAt: true } },
@@ -460,6 +472,8 @@ export async function editorOf(
     about: page.page.about,
     seo: { title: page.page.seoTitle, description: page.page.seoDescription },
     discovery: { listed: page.page.discoverable, city: page.page.city },
+    plan: creator.plan,
+    madeWith: page.page.madeWith,
     launch,
     accentColor: page.accentColor,
     avatar: picture(page.page.avatar),
@@ -609,8 +623,14 @@ export function fanViewOf(
     types: creator.types,
     currency: loaded.offers.currency,
     closing: membership.closing,
+    madeWith: madeWithShown(creator.plan, page.madeWith),
     sections,
   };
+}
+
+/** «Erstellt mit Aera» (S-7): every page shows it unless a Pro creator hid it (F-12). */
+export function madeWithShown(plan: CreatorPlan, chosen: boolean): boolean {
+  return plan !== 'pro' || chosen;
 }
 
 /**

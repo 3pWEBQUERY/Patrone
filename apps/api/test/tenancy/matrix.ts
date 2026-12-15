@@ -464,6 +464,13 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
       payload: { amount: 100, reason: 'Kulanz', requestKey: randomUUID() },
     },
   ],
+  'PUT /v1/admin/creators/:creatorId/plan': (world) => [
+    {
+      method: 'PUT',
+      url: `/v1/admin/creators/${world.a.creatorId}/plan`,
+      payload: { plan: 'pro', reason: 'Pro vereinbart' },
+    },
+  ],
   'GET /v1/admin/audit': (world) => [
     { method: 'GET', url: '/v1/admin/audit' },
     { method: 'GET', url: `/v1/admin/audit?creatorId=${world.a.creatorId}` },

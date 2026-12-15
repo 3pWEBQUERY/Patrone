@@ -134,6 +134,8 @@ const pageBody = z
     discoverable: z.boolean(),
     /** The place on the card of the feed; empty for none. */
     city: z.string().max(1000),
+    /** «Erstellt mit Aera» in the foot (S-7); hiding it needs the Pro plan (F-12). */
+    madeWith: z.boolean(),
   })
   .partial()
   .refine((body) => Object.keys(body).length > 0, { message: 'Change at least one field' });
@@ -191,7 +193,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       schema: {
         tags: ['Seite'],
         summary:
-          'Name, description, «Über mich», colour, font, light or dark, pictures and logo, search engine texts or the feed listing of the page',
+          'Name, description, «Über mich», colour, font, light or dark, pictures and logo, search engine texts, the feed listing or «Erstellt mit Aera» of the page',
         params: creatorParams,
         body: pageBody,
         response: { 200: editorView },
@@ -212,6 +214,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         seoDescription?: string;
         discoverable?: boolean;
         city?: string;
+        madeWith?: boolean;
       } = {};
 
       if (body.name !== undefined) {
@@ -247,6 +250,18 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         pageData.city = singleLine(body.city);
       }
       if (body.discoverable !== undefined) pageData.discoverable = body.discoverable;
+      if (body.madeWith !== undefined) {
+        if (!body.madeWith) {
+          const { plan } = await tenant.creator.findUniqueOrThrow({
+            where: { id: creatorId },
+            select: { plan: true },
+          });
+          if (plan !== 'pro') {
+            throw new ApiError(409, 'pro_required', 'Only the Pro plan hides «Erstellt mit Aera»');
+          }
+        }
+        pageData.madeWith = body.madeWith;
+      }
       let color: string | undefined;
       if (body.accentColor !== undefined) {
         const normalized = normalizeColor(body.accentColor);

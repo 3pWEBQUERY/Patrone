@@ -919,6 +919,65 @@ describe('the support view (A-7)', () => {
   });
 });
 
+describe('the plan in the support view (F-12)', () => {
+  it('shows the plan and lets an admin set it, with a reason in the log', async () => {
+    const admin = await staff('admin');
+    const moderator = await staff('moderator');
+    const page = await livePage();
+    const look = async () =>
+      (
+        await ok<{ creators: { creatorId: string; plan: string }[] }>(
+          admin.who,
+          'POST',
+          '/v1/admin/accounts/lookup',
+          { account: page.owner.email, reason: 'Tarif prüfen.' },
+        )
+      ).creators;
+    expect(await look()).toMatchObject([{ creatorId: page.creatorId, plan: 'standard' }]);
+
+    const url = `/v1/admin/creators/${page.creatorId}/plan`;
+    await refused(moderator.who, 'PUT', url, 403, 'staff_only', {
+      plan: 'pro',
+      reason: 'Vertrag vom 15.12.',
+    });
+    // The creator does not book Pro: the admin area turns them away at its door.
+    await refused(page.owner.who, 'PUT', url, 403, 'second_factor_setup_required', {
+      plan: 'pro',
+      reason: 'Selbst gebucht.',
+    });
+    await refused(admin.who, 'PUT', url, 422, 'reason_missing', { plan: 'pro', reason: ' ' });
+    await refused(
+      admin.who,
+      'PUT',
+      `/v1/admin/creators/${crypto.randomUUID()}/plan`,
+      404,
+      'not_found',
+      { plan: 'pro', reason: 'Vertrag vom 15.12.' },
+    );
+    expect(await ok(admin.who, 'PUT', url, { plan: 'pro', reason: 'Vertrag vom 15.12.' })).toEqual({
+      plan: 'pro',
+      changed: true,
+    });
+    expect(await ok(admin.who, 'PUT', url, { plan: 'pro', reason: 'Nochmals.' })).toEqual({
+      plan: 'pro',
+      changed: false,
+    });
+    expect(await look()).toMatchObject([{ creatorId: page.creatorId, plan: 'pro' }]);
+
+    const logged = await client.auditLog.findMany({
+      where: { action: 'plan.changed', targetId: page.creatorId },
+    });
+    expect(logged).toMatchObject([
+      {
+        actorUserId: admin.id,
+        creatorId: page.creatorId,
+        reason: 'Vertrag vom 15.12.',
+        metadata: { from: 'standard', to: 'pro' },
+      },
+    ]);
+  });
+});
+
 describe('the birth date in the support view (F-37)', () => {
   it('shows it, fixed once the payout is set up, and lets an admin allow one change', async () => {
     const admin = await staff('admin');

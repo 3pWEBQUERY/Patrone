@@ -33,7 +33,21 @@ export interface Pages {
   ): Promise<PublishOutcome>;
   /** See {@link unpublishPage}; in one transaction with its audit entry. */
   unpublish(creatorId: string, change: PublicationChange): Promise<boolean>;
+  /**
+   * Sets the plan of a creator (F-12): in stage 1 only an admin does, with a
+   * reason, in one transaction with its audit entry. Null when there is no
+   * such creator; `changed` is false when it already had the plan.
+   */
+  setPlan(
+    creatorId: string,
+    plan: CreatorPlan,
+    by: { readonly actorUserId: string; readonly reason: string; readonly requestId?: string },
+  ): Promise<{ readonly changed: boolean } | null>;
 }
+
+/** The plans of a creator (F-12). */
+export const CREATOR_PLANS = ['standard', 'pro'] as const;
+export type CreatorPlan = (typeof CREATOR_PLANS)[number];
 
 export interface PagePublication {
   readonly creatorId: string;
@@ -79,6 +93,32 @@ export function createPages(client: PrismaClient): Pages {
       }),
     unpublish: (creatorId, change) =>
       client.$transaction((tx) => unpublishPage(tx, creatorId, change)),
+    setPlan: (creatorId, plan, by) =>
+      client.$transaction(async (tx) => {
+        // Only a change counts: with two plans, the one before is the other.
+        const { count } = await tx.creator.updateMany({
+          where: { id: creatorId, plan: { not: plan } },
+          data: { plan },
+        });
+        if (count === 0) {
+          const exists = await tx.creator.findUnique({
+            where: { id: creatorId },
+            select: { id: true },
+          });
+          return exists === null ? null : { changed: false };
+        }
+        const before: CreatorPlan = plan === 'pro' ? 'standard' : 'pro';
+        await writeAudit(tx, {
+          actor: { kind: 'user', userId: by.actorUserId },
+          action: 'plan.changed',
+          target: { type: 'creator', id: creatorId },
+          creatorId,
+          reason: by.reason,
+          ...(by.requestId === undefined ? {} : { requestId: by.requestId }),
+          metadata: { from: before, to: plan },
+        });
+        return { changed: true };
+      }),
   };
 }
 

@@ -252,6 +252,9 @@ model Creator {
   /// How often the creator wants to be paid out (PRD ST-5); the payout
   /// account follows it once it exists (payout_accounts.applied_interval).
   payoutInterval PayoutInterval @default(weekly) @map("payout_interval")
+  /// The plan (F-12): in stage 1 only an admin sets it (A-9), logged with a
+  /// reason. Pro may hide «Erstellt mit Aera» (S-7).
+  plan           CreatorPlan    @default(standard)
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -706,6 +709,9 @@ model Page {
   /// Listed in the discovery feed once published (F-29); the creator can
   /// opt out in the studio.
   discoverable          Boolean      @default(true)
+  /// «Erstellt mit Aera» in the foot of the page (S-7): the creator's choice,
+  /// which only counts on the Pro plan (F-12). Kept when the plan ends.
+  madeWith              Boolean      @default(true) @map("made_with")
   /// The FAQ is on the page (F-05). Its own switch: no area puts it there.
   faqShown              Boolean      @default(false) @map("faq_shown")
   /// Where the creator works, shown in the feed (F-29); optional. One line,
@@ -1978,6 +1984,14 @@ enum CapabilityStatus {
 }
 
 /// How often the provider pays a creator's balance out (PRD ST-5).
+/// The plan of a creator (F-12).
+enum CreatorPlan {
+  standard
+  pro
+
+  @@map("creator_plan")
+}
+
 enum PayoutInterval {
   daily
   weekly

@@ -21,6 +21,7 @@ const page = (change: Partial<PublicPageView> = {}): PublicPageView => ({
   types: ['music'],
   currency: 'CHF',
   closing: false,
+  madeWith: true,
   sections: [],
   ...change,
 });

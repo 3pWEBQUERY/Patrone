@@ -9,6 +9,7 @@ import {
   fanSectionsOf,
   isMemberOf,
   lengthOf,
+  madeWithShown,
   oneLine,
   pageHost,
   paragraphsOf,
@@ -66,6 +67,8 @@ const editor: PageEditorView = {
   tips: { amounts: [300, 500, 1000], currency: 'CHF', tipSet: '3-5-10' },
   faq: [],
   rates: null,
+  plan: 'standard',
+  madeWith: true,
   discovery: { listed: true, city: '' },
   settings: {
     domain: 'aera.localhost',
@@ -92,6 +95,7 @@ const fan: PublicPageView = {
   types: ['music'],
   currency: 'CHF',
   closing: false,
+  madeWith: true,
   sections: [],
 };
 
@@ -267,5 +271,14 @@ describe('addresses and pictures', () => {
       srcSet:
         '/v1/creators/c1/media/m1/files/w900 900w, /v1/creators/c1/media/m1/files/w1800 1800w',
     });
+  });
+});
+
+describe('«Erstellt mit Aera» (S-7, F-12)', () => {
+  it('shows on every page; only a Pro creator hides it', () => {
+    expect(madeWithShown('standard', true)).toBe(true);
+    expect(madeWithShown('standard', false)).toBe(true);
+    expect(madeWithShown('pro', true)).toBe(true);
+    expect(madeWithShown('pro', false)).toBe(false);
   });
 });

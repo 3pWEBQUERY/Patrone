@@ -456,6 +456,10 @@ export interface PageEditorView {
   /** The questions of the FAQ in their order (F-05), also while it is hidden. */
   readonly faq: readonly FaqEntry[];
   readonly rates: RatesView;
+  /** The plan (F-12); in stage 1 only an admin sets it. */
+  readonly plan: CreatorPlan;
+  /** «Erstellt mit Aera» as the creator chose it; only Pro hides it (S-7, F-12). */
+  readonly madeWith: boolean;
   /** How the page shows in the discovery feed (F-02, F-29). */
   readonly discovery: {
     /** Listed once live; false: the creator opted out. */
@@ -569,7 +573,17 @@ export interface PublicPageView {
    * nobody joins, buys or tips any more until it goes offline.
    */
   readonly closing: boolean;
+  /** «Erstellt mit Aera» in the foot (S-7); false only when a Pro creator hid it (F-12). */
+  readonly madeWith: boolean;
   readonly sections: readonly FanSection[];
+}
+
+/** The plans of a creator (F-12). */
+export type CreatorPlan = 'standard' | 'pro';
+
+/** Whether the page shows «Erstellt mit Aera»: always, unless a Pro creator hid it. */
+export function madeWithShown(plan: CreatorPlan, chosen: boolean): boolean {
+  return plan !== 'pro' || chosen;
 }
 
 /** Where the creator works on the page. */

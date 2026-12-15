@@ -56,6 +56,8 @@ interface Editor {
   tiers: { id: string; name: string; prices: { currency: string; amount: number }[] }[];
   tips: { amounts: number[]; currency: string; tipSet: string | null };
   faq: { id: string; question: string; answer: string }[];
+  plan: string;
+  madeWith: boolean;
   settings: { domain: string; pictureMaxBytes: number; currencies: string[] };
 }
 
@@ -71,6 +73,7 @@ interface FanPage {
   font: string;
   mode: string;
   currency: string;
+  madeWith: boolean;
   sections: ({ kind: string } & Record<string, unknown>)[];
 }
 
@@ -761,5 +764,55 @@ describe('the page as fans see it (S-1, V-5)', () => {
     expect((await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>().logo).toEqual({
       id: logo.id,
     });
+  });
+});
+
+describe('«Erstellt mit Aera» and the plan (S-7, F-12)', () => {
+  it('shows the line on every page; only a Pro creator hides it, and it returns with standard', async () => {
+    const { who, creatorId, address } = await creator();
+    const fan = async () => {
+      const response = await send(who, 'GET', `/v1/pages/${address}`);
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<FanPage>();
+    };
+    expect(await editor(who, creatorId)).toMatchObject({ plan: 'standard', madeWith: true });
+    expect((await fan()).madeWith).toBe(true);
+
+    // On the standard plan the line stays.
+    const refusal = await send(who, 'PATCH', `/v1/creators/${creatorId}/page`, {
+      madeWith: false,
+    });
+    expect(refusal.statusCode, refusal.body).toBe(409);
+    expect(refusal.json()).toMatchObject({ error: { code: 'pro_required' } });
+    expect((await editor(who, creatorId)).madeWith).toBe(true);
+    // Showing it is always allowed.
+    expect((await change(who, creatorId, '', { madeWith: true })).madeWith).toBe(true);
+
+    await client.creator.update({ where: { id: creatorId }, data: { plan: 'pro' } });
+    expect(await change(who, creatorId, '', { madeWith: false })).toMatchObject({
+      plan: 'pro',
+      madeWith: false,
+    });
+    expect((await fan()).madeWith).toBe(false);
+
+    // The plan ends: the choice is kept, the page shows the line again.
+    await client.creator.update({ where: { id: creatorId }, data: { plan: 'standard' } });
+    expect(await editor(who, creatorId)).toMatchObject({ plan: 'standard', madeWith: false });
+    expect((await fan()).madeWith).toBe(true);
+  });
+
+  it('lets nobody outside the team change it', async () => {
+    const { creatorId } = await creator();
+    const other = await creator();
+    await client.creator.update({ where: { id: creatorId }, data: { plan: 'pro' } });
+    const response = await send(other.who, 'PATCH', `/v1/creators/${creatorId}/page`, {
+      madeWith: false,
+    });
+    expect(response.statusCode).toBe(404);
+    const page = await client.page.findUniqueOrThrow({
+      where: { creatorId },
+      select: { madeWith: true },
+    });
+    expect(page.madeWith).toBe(true);
   });
 });

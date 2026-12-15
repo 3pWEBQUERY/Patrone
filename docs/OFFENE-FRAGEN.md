@@ -41,7 +41,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-09~~ | ~~Erziehungsberechtigte Person und Stripe-Konto für Minderjährige~~ | – | – | entschieden (Claude) |
 | ~~F-10~~ | ~~Währungen, Umrechnung, Rundung, Preisgrenzen~~ | – | – | beantwortet |
 | ~~F-11~~ | ~~Bezahlte Nachrichten: Standardfrist und Standardpreis~~ | – | – | entschieden (Claude), erledigt |
-| F-12 | Wie ein Creator in Stufe 1 zum Pro-Tarif kommt | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
+| ~~F-12~~ | ~~Wie ein Creator in Stufe 1 zum Pro-Tarif kommt~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-13~~ | ~~Seite offline nehmen bei laufenden Mitgliedschaften~~ | – | – | beantwortet |
 | ~~F-14~~ | ~~Mindestalter 16 beim Gastkauf~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-15~~ | ~~Kontolöschung gegen unveränderliches Kontobuch~~ | – | – | beantwortet |
@@ -289,7 +289,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nichts (Vorschlag gebaut, einstellbar). Gebraucht vor Abschnitt 29.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: CHF 5 und 72 Stunden als Startwerte, je Creator einstellbar (Frist 1 bis 7 Tage, F-73). Gebaut.
 
-### F-12 Pro-Tarif in Stufe 1
+### ~~F-12 Pro-Tarif in Stufe 1~~
 - **Frage:** Wie wird ein Creator in Stufe 1 Pro?
 - **Hintergrund:**
   - S-7 macht den Hinweis «Erstellt mit …» im Pro-Tarif abschaltbar.
@@ -300,7 +300,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Pro selbst zu buchen kommt erst nach dem Entscheid über das Gebührenmodell.
 - **Bis zur Antwort:** Jede Seite zeigt den Hinweis «Erstellt mit Aera»; es gibt keinen Schalter dafür.
 - **Blockiert:** der Schalter aus S-7 in Abschnitt 11
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: Den Tarif setzt in Stufe 1 ein Admin; im Pro-Tarif lässt sich «Erstellt mit Aera» abschalten. Selbst buchen erst nach dem Entscheid über das Gebührenmodell. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: Den Tarif setzt in Stufe 1 ein Admin; im Pro-Tarif lässt sich «Erstellt mit Aera» abschalten. Selbst buchen erst nach dem Entscheid über das Gebührenmodell. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-13 Seite offline nehmen bei laufenden Mitgliedschaften~~
 - **Frage:** Was geschieht mit zahlenden Mitgliedern, wenn der Creator seine Seite offline nimmt?

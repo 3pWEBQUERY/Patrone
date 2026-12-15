@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
 import { callApi } from '../../auth/api';
 import { pageUrl } from '../page/host';
+import type { CreatorPlan } from '../page/model';
 import studio from '../studio/Studio.module.css';
 import own from './Admin.module.css';
 import {
@@ -30,6 +31,13 @@ import {
 import { ControlFacts, HoldDialog, PayoutFacts, type HoldDecision } from './PayoutParts';
 
 type PageRef = { type: 'page'; creatorId: string; id: string };
+
+/** A change of a creator's plan (F-12), asked in a dialog with its reason. */
+interface PlanChange {
+  readonly creatorId: string;
+  readonly name: string;
+  readonly plan: CreatorPlan;
+}
 
 interface Decision {
   readonly kind: 'lock' | 'unlock';
@@ -61,6 +69,7 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
   const [decision, setDecision] = useState<Decision | null>(null);
   const [holding, setHolding] = useState<HoldDecision | null>(null);
   const [unlocking, setUnlocking] = useState(false);
+  const [planning, setPlanning] = useState<PlanChange | null>(null);
   const [resetting, setResetting] = useState(false);
 
   async function look(event: FormEvent) {
@@ -189,6 +198,29 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
           onHold={setHolding}
           onUnlockBirthDate={() => setUnlocking(true)}
           onResetFactors={() => setResetting(true)}
+          onPlan={setPlanning}
+        />
+      )}
+      {planning !== null && (
+        <PlanDialog
+          change={planning}
+          csrfToken={csrfToken}
+          onClose={() => setPlanning(null)}
+          onDone={() => {
+            const { creatorId, plan } = planning;
+            setPlanning(null);
+            toast.show(t('plan.doneToast', { plan }));
+            setFound((current) =>
+              current === null
+                ? current
+                : {
+                    ...current,
+                    creators: current.creators.map((creator) =>
+                      creator.creatorId === creatorId ? { ...creator, plan } : creator,
+                    ),
+                  },
+            );
+          }}
         />
       )}
       {resetting && found !== null && (
@@ -270,6 +302,7 @@ function AccountCards({
   onHold,
   onUnlockBirthDate,
   onResetFactors,
+  onPlan,
 }: {
   account: AccountView;
   own: boolean;
@@ -278,6 +311,7 @@ function AccountCards({
   onHold: (decision: HoldDecision) => void;
   onUnlockBirthDate: () => void;
   onResetFactors: () => void;
+  onPlan: (change: PlanChange) => void;
 }) {
   const t = useTranslations('admin');
   const format = useFormatter();
@@ -437,6 +471,7 @@ function AccountCards({
                         {creator.publishedAt === null ? t('support.draft') : t('support.live')}
                       </Badge>
                       {creator.lockedAt !== null && <Badge tone="warn">{t('status.locked')}</Badge>}
+                      {creator.plan === 'pro' && <Badge>{t('plan.pro')}</Badge>}
                     </b>
                     <small>
                       {creator.lockedAt === null
@@ -444,19 +479,36 @@ function AccountCards({
                         : t('support.lockedSince', { date: when(creator.lockedAt) })}
                     </small>
                     <PayoutFacts payout={creator.payout} />
-                    <Button
-                      variant="line"
-                      size="small"
-                      onClick={() =>
-                        onDecide({
-                          kind: creator.lockedAt === null ? 'lock' : 'unlock',
-                          target: page,
-                          name,
-                        })
-                      }
-                    >
-                      {creator.lockedAt === null ? t('support.lockPage') : t('support.unlockPage')}
-                    </Button>
+                    <div className={`${own.actions} ${own.pageActions}`}>
+                      <Button
+                        variant="line"
+                        size="small"
+                        onClick={() =>
+                          onDecide({
+                            kind: creator.lockedAt === null ? 'lock' : 'unlock',
+                            target: page,
+                            name,
+                          })
+                        }
+                      >
+                        {creator.lockedAt === null
+                          ? t('support.lockPage')
+                          : t('support.unlockPage')}
+                      </Button>
+                      <Button
+                        variant="line"
+                        size="small"
+                        onClick={() =>
+                          onPlan({
+                            creatorId: creator.creatorId,
+                            name,
+                            plan: creator.plan === 'pro' ? 'standard' : 'pro',
+                          })
+                        }
+                      >
+                        {creator.plan === 'pro' ? t('plan.toStandard') : t('plan.toPro')}
+                      </Button>
+                    </div>
                     <div className={own.payoutBlock}>
                       <h3 className={own.subhead}>{control('title')}</h3>
                       <ControlFacts control={creator.control} />
@@ -615,6 +667,75 @@ function FactorResetDialog({
       }
     >
       <p className={own.subject}>{account.email}</p>
+      <ReasonField
+        label={t('reason')}
+        hint={t('reasonHint')}
+        value={reason}
+        error={error}
+        disabled={busy}
+        onChange={(value) => {
+          setReason(value);
+          setError(null);
+        }}
+      />
+    </Dialog>
+  );
+}
+
+/** Sets the plan of a page (F-12), with the reason for the log. */
+function PlanDialog({
+  change,
+  csrfToken,
+  onClose,
+  onDone,
+}: {
+  change: PlanChange;
+  csrfToken: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const t = useTranslations('admin.plan');
+  const common = useTranslations('common');
+  const problem = useAdminError();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const toPro = change.plan === 'pro';
+
+  async function confirm() {
+    if (reason.trim() === '') {
+      setError(problem('reason_missing'));
+      return;
+    }
+    setBusy(true);
+    const result = await callApi<{ plan: CreatorPlan; changed: boolean }>(
+      `/v1/admin/creators/${change.creatorId}/plan`,
+      { method: 'PUT', body: { plan: change.plan, reason }, csrfToken },
+    );
+    setBusy(false);
+    if (result.ok) onDone();
+    else setError(problem(result.code));
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={toPro ? t('toProTitle') : t('toStandardTitle')}
+      lede={toPro ? t('toProLede') : t('toStandardLede')}
+      closeLabel={common('close')}
+      actions={
+        <>
+          <Button variant="line" onClick={onClose}>
+            {common('cancel')}
+          </Button>
+          <Button variant="black" disabled={busy} onClick={() => void confirm()}>
+            {toPro ? t('toPro') : t('toStandard')}
+          </Button>
+        </>
+      }
+    >
+      <p className={own.subject}>{change.name}</p>
       <ReasonField
         label={t('reason')}
         hint={t('reasonHint')}

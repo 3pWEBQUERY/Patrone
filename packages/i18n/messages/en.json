@@ -1721,7 +1721,12 @@
       "noPaymentsToExport": "There are no payments to export yet.",
       "look": "Font, mode and logo",
       "lookText": "Font “{font}”, mode “{mode}”.",
-      "lookChange": "Change look"
+      "lookChange": "Change look",
+      "madeWith": "Show «Made with Aera»",
+      "madeWithText": "The note at the foot of your page. On the Pro plan you can hide it.",
+      "pro": "Pro",
+      "madeWithOn": "The «Made with Aera» note is back on your page.",
+      "madeWithOff": "The «Made with Aera» note is hidden."
     }
   },
   "email": {
@@ -3229,6 +3234,18 @@
       "reasonHint": "How you checked who they are. Goes into the log; the person does not get it.",
       "confirm": "Reset",
       "doneToast": "Second factor reset. The person is signed out everywhere."
+    },
+    "plan": {
+      "pro": "Pro",
+      "toPro": "Set to Pro",
+      "toStandard": "Set to Standard",
+      "toProTitle": "Set the page to Pro",
+      "toStandardTitle": "Set the page to Standard",
+      "toProLede": "On the Pro plan the creator can hide the «Made with Aera» note at the foot of the page. Fees do not change.",
+      "toStandardLede": "The page shows the «Made with Aera» note again, even if the creator hid it.",
+      "reason": "Reason",
+      "reasonHint": "Kept in the log; the creator does not get it.",
+      "doneToast": "{plan, select, pro {The page is now on the Pro plan.} other {The page is now on the Standard plan.}}"
     }
   },
   "moderation": {

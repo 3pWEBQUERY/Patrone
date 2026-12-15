@@ -160,6 +160,8 @@ export interface StudioProps {
   onColor: (hex: string) => void;
   /** The card «Entdecken»: listed in the feed and the place on the card; true when saved. */
   onDiscovery: (change: DiscoveryChange) => Promise<boolean>;
+  /** «Erstellt mit Aera» on the Pro plan (F-12); true when saved. */
+  onMadeWith: (shown: boolean) => Promise<boolean>;
   onCopy: () => void;
   /** Back to the page in edit mode. */
   onPage: () => void;
@@ -2055,6 +2057,43 @@ function DiscoverySettings({
   );
 }
 
+/** «Erstellt mit Aera» on the Pro plan (S-7, F-12); the standard plan has no switch. */
+function MadeWithSetting({
+  view,
+  onMadeWith,
+}: {
+  view: PageEditorView;
+  onMadeWith: (shown: boolean) => Promise<boolean>;
+}) {
+  const t = useTranslations('studio.settings');
+  const toast = useToast();
+  const [switching, setSwitching] = useState(false);
+
+  async function switchShown(shown: boolean) {
+    if (switching) return;
+    setSwitching(true);
+    const ok = await onMadeWith(shown);
+    setSwitching(false);
+    if (ok) toast.announce(t(shown ? 'madeWithOn' : 'madeWithOff'));
+  }
+
+  return (
+    <div className={styles.features}>
+      <SwitchList>
+        <SwitchRow
+          label={t('madeWith')}
+          description={t('madeWithText')}
+          note={t('pro')}
+          data-setting="made-with"
+          checked={view.madeWith}
+          aria-busy={switching || undefined}
+          onChange={(event) => void switchShown(event.target.checked)}
+        />
+      </SwitchList>
+    </div>
+  );
+}
+
 function SettingsArea(props: PanelProps) {
   const { heading, studio, setStudio, view, csrfToken, general, secondFactor } = props;
   const t = useTranslations('studio.settings');
@@ -2121,6 +2160,7 @@ function SettingsArea(props: PanelProps) {
         </div>
       </Card>
       <Card title={t('design')}>
+        {view.plan === 'pro' && <MadeWithSetting view={view} onMadeWith={props.onMadeWith} />}
         <div className={styles.setting}>
           <b>{t('color')}</b>
           <small>{t('colorText')}</small>

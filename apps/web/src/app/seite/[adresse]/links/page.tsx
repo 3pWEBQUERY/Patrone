@@ -136,7 +136,7 @@ export default async function LinkPage({ params }: LinkPageProps) {
               </li>
             </ul>
           </nav>
-          <MadeWith home={platform.webOrigin}>
+          <MadeWith home={platform.webOrigin} shown={page.madeWith}>
             <LanguageSwitch />
           </MadeWith>
         </article>

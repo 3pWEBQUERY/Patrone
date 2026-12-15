@@ -103,6 +103,8 @@ test.describe('language', () => {
     await expect(page.getByText('Made with')).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page).toHaveURL(`${pageOrigin(creator.address)}/`);
+    // The head follows the switch a moment later; axe looks once it has its title.
+    await expect(page).toHaveTitle(/\S/);
     await expectNoBlockingFindings(page);
 
     // The cookie holds for the whole domain: the account is English too.

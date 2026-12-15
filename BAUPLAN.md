@@ -459,7 +459,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Sperre auf der Zeile der Seite, die Veröffentlichen und Widerruf teilen.
   - **Anders als geplant:**
     - Kurzlinks und UTM (W-3) sind nicht gebaut (F-48).
-    - «Erstellt mit Aera» lässt sich nicht abschalten, bis F-12 beantwortet ist.
+    - «Erstellt mit Aera» lässt sich nicht abschalten, bis F-12 beantwortet ist. Nachtrag: Seit Abschnitt 30 setzt ein Admin den Pro-Tarif, und im Pro-Tarif lässt sich der Hinweis abschalten (F-12).
     - Der Punkt «Auszahlung einrichten» steht bis Abschnitt 18 als «Kommt später» da.
   - **Offen daraus:** F-12, F-13 (gebraucht vor 19), F-48 (gebraucht vor 19), F-41 (Beitreten zur Follower-Stufe).
 

@@ -380,3 +380,48 @@ describe('publishing a page (MB-8)', () => {
     await expectCheck(set('seo_description', 'Musik\r'), 'pages_seo_description_valid');
   });
 });
+
+describe('the plan of a creator (F-12)', () => {
+  it('starts on standard, shows «Erstellt mit Aera», and logs each change of plan', async () => {
+    const { creatorId, tenant } = await opened();
+    const admin = await ctx.client.user.create({ data: { email: `${address()}@example.test` } });
+    const creator = await tenant.creator.findUniqueOrThrow({
+      where: { id: creatorId },
+      select: { plan: true },
+    });
+    expect(creator.plan).toBe('standard');
+    const page = await tenant.page.findUniqueOrThrow({
+      where: { creatorId },
+      select: { madeWith: true },
+    });
+    expect(page.madeWith).toBe(true);
+
+    const by = { actorUserId: admin.id, reason: 'Pro vereinbart.' };
+    await expect(ctx.db.pages.setPlan(creatorId, 'pro', by)).resolves.toEqual({ changed: true });
+    await expect(ctx.db.pages.setPlan(creatorId, 'pro', by)).resolves.toEqual({ changed: false });
+    await expect(
+      ctx.db.pages.setPlan(creatorId, 'standard', { ...by, reason: 'Pro beendet.' }),
+    ).resolves.toEqual({ changed: true });
+    await expect(ctx.db.pages.setPlan(crypto.randomUUID(), 'pro', by)).resolves.toBeNull();
+
+    const logged = await ctx.client.auditLog.findMany({
+      where: { action: 'plan.changed', targetId: creatorId },
+      orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+      select: { actorUserId: true, creatorId: true, reason: true, metadata: true },
+    });
+    expect(logged).toEqual([
+      {
+        actorUserId: admin.id,
+        creatorId,
+        reason: 'Pro vereinbart.',
+        metadata: { from: 'standard', to: 'pro' },
+      },
+      {
+        actorUserId: admin.id,
+        creatorId,
+        reason: 'Pro beendet.',
+        metadata: { from: 'pro', to: 'standard' },
+      },
+    ]);
+  });
+});

@@ -91,7 +91,7 @@ export default async function PublicPage({ params }: PublicPageProps) {
     <FanPage
       page={page}
       foot={
-        <MadeWith home={platform.webOrigin}>
+        <MadeWith home={platform.webOrigin} shown={page.madeWith}>
           <span className={styles.footLinks}>
             {session.signedIn && (
               <a href={new URL(LIBRARY_PATH, platform.webOrigin).href}>{fanArea('pageLink')}</a>

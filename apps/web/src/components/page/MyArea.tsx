@@ -61,6 +61,7 @@ import {
   clip,
   editorCalls,
   lengthOf,
+  madeWithShown,
   MY_AREA_PATH,
   oneLine,
   pageHost,
@@ -169,6 +170,7 @@ type PageChange = Partial<{
   seoDescription: string;
   discoverable: boolean;
   city: string;
+  madeWith: boolean;
 }>;
 
 export interface MyAreaProps {
@@ -291,6 +293,7 @@ function Editor({
           avatar: server.avatar,
           cover: server.cover,
           discovery: server.discovery,
+          madeWith: server.madeWith,
         }));
       }
       return result.ok;
@@ -513,6 +516,17 @@ function Editor({
           discovery: { ...current.discovery, listed: !listed },
         }));
       }
+      return ok;
+    },
+    [patch],
+  );
+
+  /** «Erstellt mit Aera» on or off (F-12); the switch moves at once. */
+  const changeMadeWith = useCallback(
+    async (shown: boolean): Promise<boolean> => {
+      setView((current) => ({ ...current, madeWith: shown }));
+      const ok = await patch({ madeWith: shown });
+      if (!ok) setView((current) => ({ ...current, madeWith: !shown }));
       return ok;
     },
     [patch],
@@ -1456,6 +1470,7 @@ function Editor({
             onMainCurrency={changeMainCurrency}
             onColor={chooseColor}
             onDiscovery={changeDiscovery}
+            onMadeWith={changeMadeWith}
             onCopy={copyLink}
             onPage={() => void changeMode('page')}
             onAreasChanged={() => void reloadPage()}
@@ -1468,7 +1483,12 @@ function Editor({
             aria-busy={loadingFan || undefined}
           >
             {mode === 'fan' && fan !== null ? (
-              <FanPage page={fan} top={sheetBar(false)} foot={<MadeWith home="/" />} as={shownAs} />
+              <FanPage
+                page={fan}
+                top={sheetBar(false)}
+                foot={<MadeWith home="/" shown={fan.madeWith} />}
+                as={shownAs}
+              />
             ) : (
               <article className={page.sheet} aria-label={t('sheetLabel')} data-font={view.font}>
                 {sheetBar(true)}
@@ -1618,7 +1638,7 @@ function Editor({
                   </section>
                 ))}
                 <AddSections shown={view.sections} onAdd={add} />
-                <MadeWith home="/">
+                <MadeWith home="/" shown={madeWithShown(view.plan, view.madeWith)}>
                   <TextButton onClick={() => openDialog('seo', null)}>{seoT('open')}</TextButton>
                 </MadeWith>
               </article>

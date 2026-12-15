@@ -400,3 +400,9 @@ a.rowLink {
 .payoutBlock .subhead {
   margin-top: 12px;
 }
+
+/* A page's own actions in the support view: lock and plan (F-12), side by side. */
+.pageActions {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+}

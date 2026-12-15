@@ -441,6 +441,7 @@ describe('prices for fans', () => {
     types: [],
     currency: 'CHF',
     closing: false,
+    madeWith: true,
     sections: [
       { kind: 'about', text: 'Hallo' },
       {
