@@ -1,6 +1,7 @@
 import { loadPlatformConfig } from '@aera/config';
 import type { Metadata, Viewport } from 'next';
-import { getTranslations } from 'next-intl/server';
+import type { Locale } from '@aera/i18n';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { getDiscoverFeed, getSession } from '../auth/server';
 import type { Session } from '../auth/session';
 import { Feed } from '../components/discover/Feed';
@@ -10,6 +11,7 @@ import { Films } from '../components/home/films';
 import { Glass } from '../components/home/Glass';
 import { Hero } from '../components/home/Hero';
 import { Fans, Manifest, Sheet, Start, StudioLedger, Ways } from '../components/home/Sections';
+import { languageAlternates, localizedHref } from '../i18n/paths';
 import { Shell } from '../components/home/Shell';
 
 /**
@@ -21,8 +23,17 @@ import { Shell } from '../components/home/Shell';
 export const viewport: Viewport = { themeColor: '#242333' };
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations('home');
-  return { title: t('metaTitle'), description: t('metaDescription') };
+  const [t, locale] = await Promise.all([getTranslations('home'), getLocale()]);
+  const { webOrigin } = loadPlatformConfig();
+  // One address per language (F-31); search engines learn the other one.
+  return {
+    title: t('metaTitle'),
+    description: t('metaDescription'),
+    alternates: {
+      canonical: new URL(localizedHref('/', locale as Locale), webOrigin).href,
+      languages: languageAlternates('/', webOrigin),
+    },
+  };
 }
 
 const SIGNED_OUT: Session = { signedIn: false };

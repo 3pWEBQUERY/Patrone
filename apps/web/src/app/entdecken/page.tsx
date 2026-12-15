@@ -1,15 +1,30 @@
 import { loadPlatformConfig } from '@aera/config';
 import type { Metadata } from 'next';
-import { getTranslations } from 'next-intl/server';
+import type { Locale } from '@aera/i18n';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { getDiscoverFeed, getSession } from '../../auth/server';
 import type { Session } from '../../auth/session';
 import { Feed } from '../../components/discover/Feed';
-import { DISCOVER_PAGE_SIZE, queryFromSearch } from '../../components/discover/model';
+import {
+  DISCOVER_PAGE_SIZE,
+  DISCOVER_PATH,
+  queryFromSearch,
+} from '../../components/discover/model';
+import { languageAlternates, localizedHref } from '../../i18n/paths';
 import { Shell } from '../../components/home/Shell';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations('discover');
-  return { title: t('metaTitle'), description: t('metaDescription') };
+  const [t, locale] = await Promise.all([getTranslations('discover'), getLocale()]);
+  const { webOrigin } = loadPlatformConfig();
+  // One address per language (F-31); search engines learn the other one.
+  return {
+    title: t('metaTitle'),
+    description: t('metaDescription'),
+    alternates: {
+      canonical: new URL(localizedHref(DISCOVER_PATH, locale as Locale), webOrigin).href,
+      languages: languageAlternates(DISCOVER_PATH, webOrigin),
+    },
+  };
 }
 
 const SIGNED_OUT: Session = { signedIn: false };

@@ -16,7 +16,7 @@
     color 0.2s;
 }
 .switch button:hover {
-  background: #fff;
+  background: var(--surface);
 }
 .switch button[aria-current='true'] {
   background: var(--ink);

@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
+import { LanguageSwitch } from '../../../../components/LanguageSwitch';
 import { Avatar, Cover, MadeWith, PageName } from '../../../../components/page/FanPage';
 import { pageUrl } from '../../../../components/page/host';
 import {
@@ -133,7 +134,9 @@ export default async function LinkPage({ params }: LinkPageProps) {
               </li>
             </ul>
           </nav>
-          <MadeWith home={platform.webOrigin} />
+          <MadeWith home={platform.webOrigin}>
+            <LanguageSwitch />
+          </MadeWith>
         </article>
       </main>
     </div>

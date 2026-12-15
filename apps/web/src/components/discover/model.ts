@@ -1,4 +1,6 @@
 import { DISCOVERY_CATEGORIES, type CreatorType, type DiscoveryCategory } from '@aera/domain';
+import { defaultLocale, type Locale } from '@aera/i18n/locale';
+import { localizedHref } from '../../i18n/paths';
 import { avatarSource, coverSources } from '../page/model';
 
 /**
@@ -110,14 +112,14 @@ export function feedPath(query: FeedQuery, offset: number, limit: number): strin
   return `/v1/discover?${params.toString()}`;
 }
 
-/** The address of /entdecken for a filter, as people share it. */
-export function discoverHref(query: FeedQuery): string {
+/** The address of /entdecken for a filter, as people share it, in the page's language (F-31). */
+export function discoverHref(query: FeedQuery, locale: Locale = defaultLocale): string {
   const params = new URLSearchParams();
   const q = searchText(query.q);
   if (q !== '') params.set('suche', q);
   if (query.category !== 'all') params.set('kategorie', query.category);
   const search = params.toString();
-  return search === '' ? DISCOVER_PATH : `${DISCOVER_PATH}?${search}`;
+  return localizedHref(search === '' ? DISCOVER_PATH : `${DISCOVER_PATH}?${search}`, locale);
 }
 
 /** The filter in the address of /entdecken; anything unknown is ignored. */

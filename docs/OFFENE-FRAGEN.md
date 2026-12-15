@@ -60,7 +60,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-28~~ | ~~Gebühren: Startwerte, Trinkgeld, Vergleich mit Patreon~~ | – | – | beantwortet |
 | ~~F-29~~ | ~~Entdeckungs-Feed: Einzelheiten~~ | – | – | beantwortet |
 | ~~F-30~~ | ~~Netzwerkfreigabe für die Virenprüfung (ClamAV)~~ | – | – | entschieden (Claude), erledigt |
-| F-31 | Sprachwahl: Ort und Adressen | nichts (wird gebaut, Abschnitt 30) | vor 13 | entschieden (Claude), wird gebaut |
+| ~~F-31~~ | ~~Sprachwahl: Ort und Adressen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-32~~ | ~~Texte für Zustände ohne Vorlage~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-33~~ | ~~Anmeldelink in einem anderen Browser geöffnet~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-34~~ | ~~Zweiter Faktor verloren: Wiederherstellung~~ | – | – | entschieden (Claude), erledigt |
@@ -1100,7 +1100,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nichts mehr; die Aktualisierung in der Produktion gehört zu Abschnitt 29
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Die Freigabe ist nicht nötig. Lokal und in den Tests reichen die mitgelieferten Definitionen; in der Produktion aktualisiert ClamAV sie selbst (Abschnitt 29).
 
-### F-31 Sprachwahl: Ort und Adressen
+### ~~F-31 Sprachwahl: Ort und Adressen~~
 - **Frage:** Wo wählt man die Sprache, und bekommen die englischen Seiten eigene Adressen?
 - **Hintergrund:**
   - Die Vorlagen sind nur deutsch und zeigen keine Sprachwahl. Die PRD verlangt Deutsch und Englisch, sagt aber nicht, wie umgeschaltet wird.
@@ -1110,7 +1110,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - **Ort der Sprachwahl:** in der Fusszeile der Startseite und der Creator-Seiten sowie in den Konto-Einstellungen. Dort sitzt sie in vergleichbaren Produkten, und die Kopfzeilen der Vorlagen bleiben unverändert.
   - **Adressen:** Startseite und «Entdecken» bekommen eine englische Fassung unter `/en`. Creator-Seiten bleiben ohne Sprachpräfix, weil der Creator seine Texte in einer Sprache schreibt. Nur die Bedienelemente folgen der Wahl des Fans.
 - **Blockiert:** nichts; die Übergangslösung läuft. Gebraucht spätestens in Abschnitt 13.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. In den Konto-Einstellungen stand die Sprachwahl schon; neu gilt die Wahl für die ganze Domain, also auch auf den Creator-Seiten. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-32 Texte für Zustände ohne Vorlage~~
 - **Frage:** Wie lauten die Texte für drei Zustände, die die Vorlagen nicht kennen?

@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { getInboxTerms, getSession } from '../../../auth/server';
 import { fanInboxHref } from '../../../components/inbox/model';
+import { LanguageSwitch } from '../../../components/LanguageSwitch';
 import { FanPage, MadeWith } from '../../../components/page/FanPage';
 import { LIBRARY_PATH, MEMBERSHIPS_PATH } from '../../../components/library/model';
 import { pageUrl } from '../../../components/page/host';
@@ -95,6 +96,7 @@ export default async function PublicPage({ params }: PublicPageProps) {
               subject={{ type: 'page', id: page.creatorId, name: page.name }}
               label={moderation('reportPage')}
             />
+            <LanguageSwitch />
           </span>
         </MadeWith>
       }
