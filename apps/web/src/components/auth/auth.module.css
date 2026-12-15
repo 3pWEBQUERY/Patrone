@@ -89,3 +89,8 @@
     flex-wrap: wrap;
   }
 }
+
+/* «Als name@beispiel.ch anmelden?» (F-33): a long address breaks anywhere. */
+.address {
+  overflow-wrap: anywhere;
+}

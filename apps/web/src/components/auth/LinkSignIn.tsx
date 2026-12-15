@@ -15,18 +15,27 @@ import styles from './auth.module.css';
 
 type Outcome =
   | { kind: 'checking' }
-  | { kind: 'invalid' | 'used' | 'expired' | 'otherBrowser' | 'locked' }
+  | { kind: 'invalid' | 'used' | 'expired' | 'locked' }
+  /** Asked for in another browser: sign in here only once the person agrees (F-33). */
+  | { kind: 'confirm'; email: string }
   | { kind: 'failed'; error: AuthError };
+
+type Verified =
+  | { status: 'signed_in'; secondFactor: SecondFactorState }
+  | { status: 'confirm'; email: string };
 
 const OUTCOMES: Readonly<Record<string, Outcome>> = {
   link_invalid: { kind: 'invalid' },
   link_used: { kind: 'used' },
   link_expired: { kind: 'expired' },
-  link_other_browser: { kind: 'otherBrowser' },
   account_locked: { kind: 'locked' },
 };
 
-/** Reads the token from the fragment, signs in with it and moves on. */
+/**
+ * Reads the token from the fragment, signs in with it and moves on. In a
+ * browser other than the one that asked for the link, it first shows the
+ * address and signs in on «Hier anmelden» (F-33).
+ */
 export function LinkSignIn() {
   const t = useTranslations('auth');
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'checking' });
@@ -34,7 +43,7 @@ export function LinkSignIn() {
   const started = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
-  const verify = useCallback(async () => {
+  const verify = useCallback(async (confirm = false) => {
     setOutcome({ kind: 'checking' });
     if (token.current === null) {
       setOutcome({ kind: 'invalid' });
@@ -44,12 +53,16 @@ export function LinkSignIn() {
     // replaces that session.
     const current = await callApi<Session>('/v1/auth/session');
     const csrfToken = current.ok && current.data.signedIn ? current.data.csrfToken : undefined;
-    const result = await callApi<{ secondFactor: SecondFactorState }>('/v1/auth/link/verify', {
+    const result = await callApi<Verified>('/v1/auth/link/verify', {
       method: 'POST',
-      body: { token: token.current },
+      body: { token: token.current, confirm },
       csrfToken,
     });
     if (result.ok) {
+      if (result.data.status === 'confirm') {
+        setOutcome({ kind: 'confirm', email: result.data.email });
+        return;
+      }
       window.location.replace(destinationAfterSignIn(result.data.secondFactor));
       return;
     }
@@ -77,6 +90,27 @@ export function LinkSignIn() {
         <p className={styles.lede}>
           <Spinner />
         </p>
+      </div>
+    );
+  }
+
+  if (outcome.kind === 'confirm') {
+    return (
+      <div>
+        <Display
+          ref={heading}
+          tabIndex={-1}
+          className={styles.address}
+          second={t('link.confirmSecond')}
+        >
+          {t('link.confirmTitle', { email: outcome.email })}
+        </Display>
+        <p className={styles.lede}>{t('link.confirmText')}</p>
+        <div className={styles.actions}>
+          <Button size="large" onClick={() => void verify(true)}>
+            {t('link.confirm')}
+          </Button>
+        </div>
       </div>
     );
   }

@@ -334,7 +334,7 @@ describe('signing in with the link', () => {
     }
   });
 
-  it('does not work in another browser, and stays usable in the right one (F-33)', async () => {
+  it('asks first in another browser, and stays usable in the right one (F-33)', async () => {
     const email = unique('lea');
     const { nonce, token } = await requestLink(test, email);
     for (const cookies of [{}, { [cookieNames(test).link]: newToken() }]) {
@@ -344,9 +344,12 @@ describe('signing in with the link', () => {
         cookies,
         payload: { token },
       });
-      expect(response.statusCode).toBe(409);
-      expect(response.json().error.code).toBe('link_other_browser');
-      expect(response.body).not.toContain(email);
+      // Nothing happened yet: the page asks «Als … anmelden?».
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ status: 'confirm', email });
+      expect(response.cookies.some((cookie) => cookie.name === cookieNames(test).session)).toBe(
+        false,
+      );
     }
     const right = await test.app.inject({
       method: 'POST',
@@ -355,6 +358,37 @@ describe('signing in with the link', () => {
       payload: { token },
     });
     expect(right.statusCode).toBe(200);
+    expect(right.json()).toMatchObject({ status: 'signed_in' });
+  });
+
+  it('signs in in another browser once the person confirms, and only once (F-33)', async () => {
+    const email = unique('mia');
+    const { token } = await requestLink(test, email);
+    const confirmed = await test.app.inject({
+      method: 'POST',
+      url: '/v1/auth/link/verify',
+      payload: { token, confirm: true },
+    });
+    expect(confirmed.statusCode).toBe(200);
+    expect(confirmed.json()).toMatchObject({ status: 'signed_in', created: true });
+    expect(confirmed.cookies.some((cookie) => cookie.name === cookieNames(test).session)).toBe(
+      true,
+    );
+    const again = await test.app.inject({
+      method: 'POST',
+      url: '/v1/auth/link/verify',
+      payload: { token, confirm: true },
+    });
+    expect(again.statusCode).toBe(410);
+    expect(again.json().error.code).toBe('link_used');
+    // A wrong token reveals no address, confirmed or not.
+    const forged = await test.app.inject({
+      method: 'POST',
+      url: '/v1/auth/link/verify',
+      payload: { token: newToken(), confirm: true },
+    });
+    expect(forged.statusCode).toBe(400);
+    expect(forged.body).not.toContain(email);
   });
 
   it('ends the session the browser held before', async () => {

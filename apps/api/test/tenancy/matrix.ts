@@ -400,6 +400,13 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
       url: `/v1/admin/media/${world.a.creatorId}/${world.a.attachmentMediaId}/original`,
     },
   ],
+  'POST /v1/admin/accounts/:userId/birth-date/unlock': (world) => [
+    {
+      method: 'POST',
+      url: `/v1/admin/accounts/${world.a.ownerId}/birth-date/unlock`,
+      payload: { reason: 'Support' },
+    },
+  ],
   'POST /v1/admin/accounts/lookup': (world) => [
     {
       method: 'POST',
@@ -572,10 +579,20 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /v1/auth/link/verify': {
     tenancy: 'self',
     auth: 'public',
-    // A's own pending link, opened in the outsider's browser.
-    probes: (world) => [
-      { method: 'POST', url: '/v1/auth/link/verify', payload: { token: world.a.pendingLinkToken } },
-    ],
+    // Whoever holds A's link may sign in with it after seeing the address
+    // (F-33), like with any sign-in link; that is tested in auth.test.ts.
+    // An outsider without it tries a guessed token and one a letter off.
+    probes: (world) => {
+      const real = world.a.pendingLinkToken;
+      const near = `${real.slice(0, -1)}${real.endsWith('x') ? 'y' : 'x'}`;
+      return ['A'.repeat(real.length), near].flatMap((token) =>
+        [false, true].map((confirm) => ({
+          method: 'POST' as const,
+          url: '/v1/auth/link/verify',
+          payload: { token, confirm },
+        })),
+      );
+    },
   },
   'POST /v1/auth/sign-out': {
     tenancy: 'self',

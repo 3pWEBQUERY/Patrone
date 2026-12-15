@@ -80,3 +80,14 @@ Punkte 1 (Rechtstexte, zu F-17), 4 und 5 waren schon so gebaut. Neu:
   - Web `saving.test.ts` (Wiederholung mit Wartezeiten, Ablehnung ohne Wiederholung, bleibender Fehler, «Erneut versuchen», späterer Erfolg desselben Felds räumt den Fehler weg): 8 bestanden; Web gesamt 422 bestanden.
   - Browser in Chromium 1440 und 390 px: neue Fälle in `mein-bereich.spec.ts` (Verbindung weg beim Kurzbeschrieb, beide Meldungen, Barrierefreiheit, nach «Erneut versuchen» gespeichert und nach dem Neuladen da) und `onboarding.spec.ts` (dasselbe beim Creator-Typ): 4 bestanden. Zur Kontrolle liefen `mein-bereich`, `onboarding`, `gallery` und `veroeffentlichen` ganz: 66 bestanden.
 - **Ansicht:** Beide Fehlschläge bei 390 und 1440 px angesehen. Im Onboarding bricht der Text auf dem Handy auf drei Zeilen um; Sprachwahl und Wortmarke bleiben sichtbar.
+
+## F-33 Anmeldelink in einem anderen Browser
+
+- **Gebaut:**
+  - Im Browser, der den Link angefordert hat, meldet er sofort an (wie bisher).
+  - In einem anderen Browser oder auf einem anderen Gerät meldet der Link nicht mehr ab, sondern fragt: «Als name@beispiel.ch anmelden?» mit dem Hinweis «Du hast den Link in einem anderen Browser oder auf einem anderen Gerät angefordert. Melde dich nur an, wenn das deine Adresse ist.» und der Schaltfläche «Hier anmelden». Erst der Klick verbraucht den Link und meldet an. Mailfilter, die Links vorab öffnen, verbrauchen ihn so nicht.
+  - API: `POST /v1/auth/link/verify` nimmt `confirm` (Vorgabe `false`). Ohne Bestätigung antwortet sie in einem fremden Browser `200 {status: 'confirm', email}` statt bisher `409 link_other_browser`; die Adresse sieht nur, wer den Link hat. Mit `confirm: true` gilt der Link einmal, in welchem Browser auch immer (`signInWithLink({confirmed})` in `packages/db`, weiter in einer einzigen Anweisung, damit zwei Klicks nicht beide anmelden).
+  - Die alten Texte «Öffne den Link im selben Browser.» sind aus den Katalogen entfernt.
+- **Nachgetragen:** Die Mandanten-Matrix (`apps/api/test/tenancy/matrix.ts`) hatte für die Route aus F-37 (`POST /v1/admin/accounts/:userId/birth-date/unlock`) noch keinen Eintrag; der Test schlug deshalb seit dem F-37-Commit fehl. Eintrag ergänzt. Die Probe für den Anmeldelink arbeitet jetzt mit erratenen Tokens (wer den echten Link hat, darf anmelden).
+- **Tests:** DB `accounts.test.ts` (mit Bestätigung in fremdem Browser einmal, danach verbraucht, abgelaufen bleibt abgelaufen): 26 bestanden. API `auth.test.ts` und Mandanten-Matrix: 368 bestanden. Web 422 bestanden (Abnahmeliste der Seiten nachgeführt). Browser in Chromium 1440 und 390 px: `auth.spec.ts` ganz, 28 bestanden, darunter der umgebaute Fall (zwei fremde Browser sehen die Frage, das Öffnen verbraucht nichts, «Hier anmelden» meldet an, danach ist der Link überall verbraucht, Barrierefreiheit).
+- **Ansicht:** Frage bei 390 und 1440 px angesehen. Eine lange Adresse bricht im Titel um.

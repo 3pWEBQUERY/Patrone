@@ -192,9 +192,14 @@ export interface Accounts {
     expiresAt: Date;
   }): Promise<{ id: string }>;
   /** Uses a link once and signs in, creating the account on first use. */
+  /**
+   * Uses a sign-in link. Only in the browser that asked for it, unless
+   * `confirmed`: then the person saw the address and chose to sign in here (F-33).
+   */
   signInWithLink(input: {
     tokenHash: Uint8Array;
     browserHash: Uint8Array | null;
+    confirmed?: boolean;
     now: Date;
     session: NewSession;
   }): Promise<LinkSignIn>;
@@ -549,18 +554,20 @@ export function createAccounts(client: PrismaClient): Accounts {
       }
     },
 
-    async signInWithLink({ tokenHash, browserHash, now, session }) {
+    async signInWithLink({ tokenHash, browserHash, confirmed = false, now, session }) {
       return lockedAsStatus(
         signInTransaction(async (tx) => {
           // One statement decides who uses the link, so two clicks cannot both sign in.
           const used =
-            browserHash === null
+            browserHash === null && !confirmed
               ? 0
               : (
                   await tx.signInLink.updateMany({
                     where: {
                       tokenHash: bytes(tokenHash),
-                      browserHash: bytes(browserHash),
+                      ...(confirmed || browserHash === null
+                        ? {}
+                        : { browserHash: bytes(browserHash) }),
                       usedAt: null,
                       expiresAt: { gt: now },
                     },

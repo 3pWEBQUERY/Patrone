@@ -97,6 +97,40 @@ describe('sign-in links', () => {
     ).toEqual({ status: 'unknown' });
   });
 
+  it('works in another browser once the person confirmed it, still only once (F-33)', async () => {
+    const { email, token, browser } = await link();
+    const confirm = (browserHash: Uint8Array | null, now = minutes(1)) =>
+      ctx.db.accounts.signInWithLink({
+        tokenHash: token,
+        browserHash,
+        confirmed: true,
+        now,
+        session: newSession(),
+      });
+
+    expect(await confirm(null)).toMatchObject({ status: 'signed_in', user: { email } });
+    expect(await confirm(secret())).toEqual({ status: 'used' });
+    expect(
+      await ctx.db.accounts.signInWithLink({
+        tokenHash: token,
+        browserHash: browser,
+        now: minutes(1),
+        session: newSession(),
+      }),
+    ).toEqual({ status: 'used' });
+
+    const late = await link();
+    expect(
+      await ctx.db.accounts.signInWithLink({
+        tokenHash: late.token,
+        browserHash: secret(),
+        confirmed: true,
+        now: minutes(15),
+        session: newSession(),
+      }),
+    ).toEqual({ status: 'expired' });
+  });
+
   it('signs in exactly once when the same link is opened in parallel', async () => {
     const { token, browser } = await link();
     const results = await Promise.all(

@@ -98,23 +98,37 @@ test.describe('sign-in', () => {
     await expect(page).not.toHaveURL(/@/);
   });
 
-  test('uses a link once, and only in the browser that asked for it', async ({ page, browser }) => {
+  test('uses a link once, and asks first in another browser (F-33)', async ({ page, browser }) => {
     const address = await signUp(page, 'once');
     await page.goto(await signInLink(address));
     await expect(page.getByRole('heading', { name: 'Dieser Link ist verbraucht.' })).toBeVisible();
 
-    // A link asked for in one browser does not sign in another one.
+    // A link asked for in one browser does not sign in another one by itself:
+    // that one shows the address first, and opening it changes nothing.
     const asking = await (await browser.newContext({ locale: 'de-CH' })).newPage();
     await asking.goto('/anmelden');
     await requestLink(asking, address);
+    const link = await signInLink(address, 2);
+    const question = { name: `Als ${address} anmelden?` };
+    const scanner = await (await browser.newContext({ locale: 'de-CH' })).newPage();
+    await scanner.goto(link);
+    await expect(scanner.getByRole('heading', question)).toBeVisible();
     const elsewhere = await (await browser.newContext({ locale: 'de-CH' })).newPage();
-    await elsewhere.goto(await signInLink(address, 2));
-    await expect(
-      elsewhere.getByRole('heading', { name: 'Öffne den Link im selben Browser.' }),
-    ).toBeVisible();
+    await elsewhere.goto(link);
+    await expect(elsewhere.getByRole('heading', question)).toBeVisible();
+    await expect(elsewhere).not.toHaveURL(/token/);
     await expectNoBlockingFindings(elsewhere);
-    await elsewhere.getByRole('link', { name: 'Neuen Link anfordern' }).click();
-    await elsewhere.waitForURL(SIGN_IN);
+
+    // «Hier anmelden» signs in there; then the link is used up everywhere.
+    await elsewhere.getByRole('button', { name: 'Hier anmelden' }).click();
+    await elsewhere.waitForURL((url) => !url.pathname.startsWith('/anmelden/link'));
+    await expect(
+      await elsewhere.request.get('/v1/auth/session').then((r) => r.json()),
+    ).toMatchObject({ signedIn: true, user: { email: address } });
+    await asking.goto(link);
+    await expect(
+      asking.getByRole('heading', { name: 'Dieser Link ist verbraucht.' }),
+    ).toBeVisible();
   });
 
   test('shows a broken link as broken', async ({ page }) => {

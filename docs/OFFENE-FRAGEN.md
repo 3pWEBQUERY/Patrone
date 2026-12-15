@@ -62,7 +62,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-30~~ | ~~Netzwerkfreigabe für die Virenprüfung (ClamAV)~~ | – | – | entschieden (Claude), erledigt |
 | F-31 | Sprachwahl: Ort und Adressen | nichts (wird gebaut, Abschnitt 30) | vor 13 | entschieden (Claude), wird gebaut |
 | ~~F-32~~ | ~~Texte für Zustände ohne Vorlage~~ | – | – | entschieden (Claude), erledigt |
-| F-33 | Anmeldelink in einem anderen Browser geöffnet | nichts (wird gebaut, Abschnitt 30) | vor 5 | entschieden (Claude), wird gebaut |
+| ~~F-33~~ | ~~Anmeldelink in einem anderen Browser geöffnet~~ | – | – | entschieden (Claude), erledigt |
 | F-34 | Zweiter Faktor verloren: Wiederherstellung | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
 | ~~F-35~~ | ~~Aufbewahrung abgelaufener Anmeldelinks und Sitzungen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-36~~ | ~~Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen~~ | – | – | entschieden (Claude), erledigt |
@@ -1124,7 +1124,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Bis zur Antwort (Abschnitt 5):** Die Speicheranzeige im Onboarding zeigt nur «Gespeichert», wie die Vorlage. Scheitert eine Speicherung, steht unter den Feldern des Schritts der allgemeine Fehlertext, den es schon gibt («Keine Verbindung …» und andere aus `auth.errors`). «Speichert …» und die Wiederholung kommen erst mit der Antwort.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt für «Speichert …» und das Speichern mit Wiederholung. Für «Seite nicht gefunden» gilt F-76. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
-### F-33 Anmeldelink in einem anderen Browser geöffnet
+### ~~F-33 Anmeldelink in einem anderen Browser geöffnet~~
 - **Frage:** Was passiert, wenn jemand den Anmeldelink in einem anderen Browser oder auf einem anderen Gerät öffnet als dort, wo er ihn angefordert hat?
 - **Hintergrund:**
   - Der Bauplan sieht vor, dass der Link an das Gerät gebunden ist. Beim Anfordern merkt sich der Browser einen geheimen Wert in einem Cookie. Nur zusammen mit diesem Wert meldet der Link an.
@@ -1136,7 +1136,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - In einem anderen Browser zeigt die Seite «Als name@beispiel.ch anmelden?» mit der Schaltfläche «Hier anmelden». Erst der Klick meldet an. So sieht man, in welches Konto man kommt, und Mailfilter klicken nicht.
 - **Bis zur Antwort:** Ein Link meldet nur im Browser an, in dem er angefordert wurde. In einem anderen Browser erklärt die Seite das und bietet an, dort einen neuen Link anzufordern.
 - **Blockiert:** Anmeldung über zwei Geräte in Abschnitt 3
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### F-34 Zweiter Faktor verloren: Wiederherstellung
 - **Frage:** Wie kommt ein Creator wieder in sein Konto, wenn er Passkey und Authenticator-App verloren hat?

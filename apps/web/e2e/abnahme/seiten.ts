@@ -143,9 +143,9 @@ export const PAGES: readonly PageEntry[] = [
     page: 'anmelden/link/page.tsx',
     states: [
       {
-        state: 'opened in another browser',
+        state: 'opened in another browser: «Als … anmelden?» (F-33)',
         spec: 'auth.spec.ts',
-        test: 'uses a link once, and only in the browser that asked for it',
+        test: 'uses a link once, and asks first in another browser (F-33)',
       },
       { state: 'broken token', spec: 'auth.spec.ts', test: 'shows a broken link as broken' },
       { state: 'link without a token', spec: A11Y, test: BROKEN_LINKS },
