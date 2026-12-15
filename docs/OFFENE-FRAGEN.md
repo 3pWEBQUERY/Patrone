@@ -69,7 +69,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-37 | Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen» | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
 | F-38 | Design der Seite: Schrift, Logo, dunkler Modus | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
 | F-39 | Woher Aera das Land für die Währung kennt (Creator und Fans) | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
-| F-40 | Trinkgeld-Beträge in EUR und USD | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
+| ~~F-40~~ | ~~Trinkgeld-Beträge in EUR und USD~~ | – | – | entschieden (Claude), erledigt |
 | F-41 | Wie Fans der kostenlosen Follower-Stufe beitreten | nichts (wird gebaut, Abschnitt 30) | vor 10 | entschieden (Claude), wird gebaut |
 | ~~F-42~~ | ~~Mehrere Paywall-Marken in einem Beitrag~~ | – | – | entschieden (Claude), erledigt |
 | F-43 | Beschreibung (Alternativtext) für Bilder in Beiträgen | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
@@ -395,7 +395,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nur die automatische Wahl in Abschnitt 7. Gebraucht vor Abschnitt 19 (Checkout).
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
-### F-40 Trinkgeld-Beträge in EUR und USD
+### ~~F-40 Trinkgeld-Beträge in EUR und USD~~
 - **Frage:** Welche Beträge sehen Fans beim Trinkgeld, wenn sie in EUR oder USD zahlen?
 - **Hintergrund:**
   - Die Vorlage hat drei Sets in CHF (3, 5, 10; 5, 10, 20; 10, 25, 50) und den eigenen Betrag.
@@ -403,7 +403,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Vorschlag:** Ein Set gilt mit denselben Zahlen in jeder Währung (CHF 3, 5, 10 oder EUR 3, 5, 10 oder USD 3, 5, 10). Der eigene Betrag bleibt immer möglich.
 - **Bis zur Antwort:** Trinkgeld-Beträge stehen in der Hauptwährung des Creators.
 - **Blockiert:** Trinkgeld in EUR und USD (Abschnitt 19). Gebraucht vor Abschnitt 19.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### F-41 Wie Fans der kostenlosen Follower-Stufe beitreten
 - **Frage:** Wie wird ein Fan Follower, und wie hört er wieder auf?

@@ -463,6 +463,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         collections,
         config.checkout.tipMessageMaxLength,
         { seatsTaken: taken, mine, twintMandate: mandate !== null, closing: found.closing },
+        config.currencies,
       );
     },
   );

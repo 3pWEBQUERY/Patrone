@@ -682,10 +682,13 @@ describe('a tip', () => {
     const blank = await bought(who, s, { kind: 'tip', amount: 500, message: '   ' });
     expect((await orderOf(s, blank.opened.orderId)).tipMessage).toBeNull();
 
+    // F-40: a tip may be in any currency the platform takes, not only the main one.
+    const euro = await bought(who, s, { kind: 'tip', amount: 500, currency: 'EUR' });
+    expect(await orderOf(s, euro.opened.orderId)).toMatchObject({ amount: 500, currency: 'EUR' });
     await refused(
       who,
       s,
-      { kind: 'tip', amount: 500, currency: 'EUR' },
+      { kind: 'tip', amount: 500, currency: 'GBP' },
       422,
       'currency_unavailable',
     );

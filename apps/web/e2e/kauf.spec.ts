@@ -345,6 +345,38 @@ test.describe('Kauf', () => {
     await at.context().close();
   });
 
+  test('a tip in another currency keeps the numbers of the set (F-40)', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const { creator } = await shopScene(page, 'shop-tip-eur');
+    const fan = await newPerson(browser, 'tip-eur-fan', page.viewportSize());
+    const at = fan.page;
+    await useStripeStandIn(at.context());
+    await at.goto(`${pageOrigin(creator.address)}/`);
+    const tips = at.locator('#sec-tips');
+    await hydrated(tips.getByRole('button', { name: 'Eigener Betrag' }));
+    // The tips section offers every currency the platform takes.
+    await tips.getByLabel('Preise in').selectOption('EUR');
+    await expect(tips.getByRole('button', { name: /^CHF/ })).toHaveCount(0);
+    await tips.getByRole('button', { name: 'EUR 5', exact: true }).click();
+    const dialog = at.getByRole('dialog', { name: 'Trinkgeld geben' });
+    await expect(dialog.getByLabel('Betrag', { exact: true })).toHaveValue('5');
+    await expect(dialog.getByText('Von EUR 1 bis EUR 999.')).toBeVisible();
+    await expectNoBlockingFindings(at);
+    const opened = at.waitForResponse(isCheckout(creator.creatorId));
+    await dialog.getByRole('button', { name: 'Weiter zur Zahlung' }).click();
+    const response = await opened;
+    expect(response.status()).toBe(201);
+    expect(response.request().postDataJSON()).toMatchObject({
+      kind: 'tip',
+      amount: 500,
+      currency: 'EUR',
+    });
+    await at.context().close();
+  });
+
   test('the creator does not buy from their own page', async ({ page }) => {
     test.slow();
     const { creator } = await shopScene(page, 'shop-own');

@@ -22,3 +22,13 @@ Lokal laufen Postgres, Redis und Mailpit ohne Docker (die Sitzung hat keinen Doc
   - Nach «App bestätigen» oder einem neuen Passkey steht in der Karte «Zweiter Faktor» die Schaltfläche «Zurück zu Mein Bereich» bzw. «Zurück zum Studio» (en: «Back to My area», «Back to the studio»). Ohne Herkunft bleibt die Seite wie bisher.
 - **Tests:** Unit `src/auth/return-path.test.ts` (3, mit 14 abgewiesenen Werten). Browser in Chromium 1440 px: zwei neue Fälle in `e2e/auth.spec.ts`; angepasst `auszahlung.spec.ts`, `veroeffentlichen.spec.ts` und `abnahme/kriterium-1.spec.ts`, das jetzt über «Zurück zu Mein Bereich» zurückkehrt statt über die Adresse. 21 bestanden.
 - **Ansicht:** keine neue; die Schaltfläche steht in der bestehenden Karte.
+
+## F-40 Trinkgeld-Beträge in EUR und USD
+
+- **Gebaut:**
+  - Ein Set gilt mit denselben Zahlen in jeder Währung: CHF 3, 5, 10 sind EUR 3, 5, 10 und USD 3, 5, 10 (`tipAmountsIn` in `packages/domain/src/creator/offer.ts`).
+  - Die Seite liefert für Trinkgeld alle Währungen, die die Plattform nimmt (`CURRENCIES`), die Hauptwährung zuerst. Der Abschnitt «Trinkgeld» hat deshalb auch den Umschalter «Preise in»; er teilt die Wahl mit Mitgliedschaft und Shop.
+  - Der Checkout nimmt Trinkgeld in jeder dieser Währungen, mit den Grenzen aus F-10 (1 bis 999). Eine andere Währung lehnt er ab (`currency_unavailable`). Der eigene Betrag bleibt.
+- **Tests:** Domain (`creator.test.ts`, neu: dieselben Zahlen, auch bei Währungen ohne Rappen), API `checkout.test.ts` (Trinkgeld in EUR angenommen, GBP abgelehnt) und `page.test.ts`, Web `offers.test.ts`. Browser in Chromium 1440 und 390 px: neuer Fall «a tip in another currency keeps the numbers of the set» in `kauf.spec.ts`; alle 10 Fälle von `kauf.spec.ts` bestanden.
+- **Lokal neu:** Für Uploads in den Browser-Tests läuft SeaweedFS als einzelnes Programm, dazu ein kleiner Ersatz für clamd, der nur EICAR findet (ausserhalb des Repositorys; die CI nutzt das echte ClamAV).
+- **Ansicht:** kein neuer Aufbau; der bekannte Umschalter steht jetzt auch im Kopf des Abschnitts «Trinkgeld».

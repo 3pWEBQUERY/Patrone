@@ -1,6 +1,12 @@
 'use client';
 
-import { CREATOR_TYPES, initialsOf, type CreatorType, type PageSection } from '@aera/domain';
+import {
+  CREATOR_TYPES,
+  initialsOf,
+  tipAmountsIn,
+  type CreatorType,
+  type PageSection,
+} from '@aera/domain';
 import { Bars } from '@aera/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
@@ -102,7 +108,9 @@ export function FanPage({
             >
               <div className={styles.secHead}>
                 <h2 id={`${sectionAnchor(section.kind)}-h`}>{t(`sections.${section.kind}`)}</h2>
-                {(section.kind === 'membership' || section.kind === 'shop') && (
+                {(section.kind === 'membership' ||
+                  section.kind === 'shop' ||
+                  section.kind === 'tips') && (
                   <CurrencyPick value={currency} options={currencies} onChange={setCurrency} />
                 )}
               </div>
@@ -199,17 +207,20 @@ function FanSectionBody({
         </div>
       );
     case 'tips': {
-      // Tips are in the page's main currency (F-40); the dialog asks for the message (F-58).
+      // The same numbers in the currency the fan picked (F-40); the dialog
+      // asks for the message (F-58).
+      const tipCurrency = section.currencies.includes(currency) ? currency : section.currency;
+      const amounts = tipAmountsIn(section.amounts, section.currency, tipCurrency);
       const tip = (preset: number | null) =>
         purchase?.buy({
           kind: 'tip',
-          currency: section.currency,
+          currency: tipCurrency,
           preset,
           messageMaxLength: section.messageMaxLength,
         });
       return (
         <div className={styles.tipRow}>
-          {section.amounts.map((amount) => (
+          {amounts.map((amount) => (
             <button
               key={amount}
               type="button"
@@ -217,7 +228,7 @@ function FanSectionBody({
               aria-haspopup="dialog"
               onClick={() => tip(amount)}
             >
-              {priceText({ amount, currency: section.currency }, locale)}
+              {priceText({ amount, currency: tipCurrency }, locale)}
             </button>
           ))}
           <button

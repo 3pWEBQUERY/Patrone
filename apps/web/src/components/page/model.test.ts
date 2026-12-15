@@ -154,7 +154,13 @@ describe('calls below the name', () => {
             membership: null,
             twintMandate: false,
           },
-          { kind: 'tips', amounts: [300], currency: 'CHF', messageMaxLength: 200 },
+          {
+            kind: 'tips',
+            amounts: [300],
+            currency: 'CHF',
+            currencies: ['CHF'],
+            messageMaxLength: 200,
+          },
         ],
       }),
     ).toEqual([
@@ -190,7 +196,13 @@ describe('a page that runs out (section 20a; F-13, F-69)', () => {
       membership(true),
       { kind: 'shop', products: [] },
       { kind: 'posts', collections: [], next: null, posts: [] },
-      { kind: 'tips', amounts: [300], currency: 'CHF', messageMaxLength: 200 },
+      {
+        kind: 'tips',
+        amounts: [300],
+        currency: 'CHF',
+        currencies: ['CHF'],
+        messageMaxLength: 200,
+      },
     ],
   };
 

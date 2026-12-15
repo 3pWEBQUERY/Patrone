@@ -227,8 +227,11 @@ const fanSection = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('shop'), products: z.array(productFanView) }),
   z.object({
     kind: z.literal('tips'),
+    /** In the main currency; the same numbers hold in every other one (F-40). */
     amounts: z.array(z.number().int()),
     currency: z.string(),
+    /** The currencies a fan may tip in: those the platform takes. */
+    currencies: z.array(z.string()),
     /** The longest message a fan may send with a tip (F-58). */
     messageMaxLength: z.number().int(),
   }),
@@ -467,6 +470,7 @@ export function fanViewOf(
   collections: z.infer<typeof collectionFanView>[],
   tipMessageMaxLength: number,
   membership: FanMembership,
+  tipCurrencies: readonly string[],
 ): PublicView {
   const { creator, page } = loaded;
   const { tiers, products } = fanOffers(loaded.offers);
@@ -507,6 +511,11 @@ export function fanViewOf(
               kind: 'tips',
               amounts: loaded.tips.amounts,
               currency: loaded.tips.currency,
+              // The main currency first, then the others the platform takes.
+              currencies: [
+                loaded.tips.currency,
+                ...tipCurrencies.filter((code) => code !== loaded.tips.currency),
+              ],
               messageMaxLength: tipMessageMaxLength,
             },
           ];
@@ -538,7 +547,8 @@ export function fanViewOf(
 
 /**
  * The tip amounts of the creator: the template's first set in the main
- * currency until one is chosen (F-40: tips are in the main currency).
+ * currency until one is chosen. Fans tip in any currency the platform takes,
+ * with the same numbers (F-40).
  */
 function tipsOf(
   stored: { amounts: number[]; currency: string } | null,

@@ -93,12 +93,21 @@ export function tipSet(id: TipSetId): (typeof TIP_SETS)[number] {
 
 /**
  * The amounts of a set in a currency: the sets name whole amounts (3, 5,
- * 10), so they are the same numbers in every currency, in its minor units.
- * Tips are in the creator's main currency until F-40 is answered.
+ * 10), so they are the same numbers in every currency, in its minor units
+ * (F-40).
  */
 export function tipSetAmounts(id: TipSetId, code: string): number[] {
   const scale = 10 ** minorUnits(toCurrency(code));
   return tipSet(id).amounts.map((amount) => (amount / 100) * scale);
+}
+
+/**
+ * The tip amounts of a page in another currency, with the same numbers
+ * (F-40): CHF 3, 5, 10 are EUR 3, 5, 10, never a converted EUR 3.18.
+ */
+export function tipAmountsIn(amounts: readonly number[], from: string, to: string): number[] {
+  const scale = 10 ** minorUnits(toCurrency(to)) / 10 ** minorUnits(toCurrency(from));
+  return amounts.map((amount) => Math.round(amount * scale));
 }
 
 /** The set whose amounts these are in that currency; null for amounts of no set. */

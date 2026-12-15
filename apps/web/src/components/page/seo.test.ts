@@ -117,7 +117,13 @@ describe('the link page (S-5)', () => {
     const offers = page({
       sections: [
         { kind: 'about', text: 'Hallo' },
-        { kind: 'tips', amounts: [300], currency: 'CHF', messageMaxLength: 200 },
+        {
+          kind: 'tips',
+          amounts: [300],
+          currency: 'CHF',
+          currencies: ['CHF'],
+          messageMaxLength: 200,
+        },
         {
           kind: 'membership',
           tiers: [

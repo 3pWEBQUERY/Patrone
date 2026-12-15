@@ -353,6 +353,7 @@ export {
   TIER_PRICE_SUGGESTED,
   TIP_SETS,
   tipSet,
+  tipAmountsIn,
   tipSetAmounts,
   tipSetOf,
   type PriceProblem,

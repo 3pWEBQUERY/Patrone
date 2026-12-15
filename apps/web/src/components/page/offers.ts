@@ -601,12 +601,16 @@ export function totalBytes(files: readonly { readonly byteSize: number }[]): num
 
 // ── What fans see ──────────────────────────────────────────────────────
 
-/** The currencies a fan can pick: the main one first, then any other with a price. */
+/**
+ * The currencies a fan can pick: the main one first, then any other with a
+ * price, and with a tips section every currency a tip may be in (F-40).
+ */
 export function fanCurrencies(page: PublicPageView): string[] {
   const codes = new Set<string>([page.currency]);
   for (const section of page.sections) {
     for (const price of pricesOf(section)) codes.add(price.currency);
   }
+  for (const code of tipCurrenciesOf(page)) codes.add(code);
   return [...codes];
 }
 
@@ -614,6 +618,11 @@ function pricesOf(section: FanSection): readonly Price[] {
   if (section.kind === 'membership') return section.tiers.flatMap((tier) => tier.prices);
   if (section.kind === 'shop') return section.products.flatMap((product) => product.prices);
   return [];
+}
+
+/** The currencies of the tips section (F-40); none without one. */
+function tipCurrenciesOf(page: PublicPageView): readonly string[] {
+  return page.sections.flatMap((section) => (section.kind === 'tips' ? section.currencies : []));
 }
 
 /**

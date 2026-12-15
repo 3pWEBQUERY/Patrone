@@ -280,9 +280,9 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
 
   function tipSale(loaded: LoadedPage, body: Extract<CheckoutBody, { kind: 'tip' }>): Sale {
     if (!loaded.sections.includes('tips')) throw notFound();
-    // F-40: tips are in the creator's main currency.
-    if (body.currency !== loaded.tips.currency) {
-      throw unprocessable('currency_unavailable', 'Tips are in the main currency of the page');
+    // F-40: a tip may be in any currency the platform takes, with the same limits.
+    if (!config.currencies.includes(body.currency)) {
+      throw unprocessable('currency_unavailable', 'The platform takes no tips in this currency');
     }
     const toPay = amountOrThrow(tipAmount(body.amount, body.currency));
     const message = tipMessage(body.message, config.checkout.tipMessageMaxLength);

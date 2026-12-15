@@ -45,7 +45,7 @@ export type PurchaseItem =
     }
   | {
       readonly kind: 'tip';
-      /** Tips are in the main currency of the page (F-40). */
+      /** The currency the fan picked; the amounts keep their numbers in it (F-40). */
       readonly currency: string;
       /** One of the creator's amounts, or null for «Eigener Betrag». */
       readonly preset: number | null;

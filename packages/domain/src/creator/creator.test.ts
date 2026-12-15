@@ -25,6 +25,7 @@ import {
   netOfPlatformFee,
   parseTierPrice,
   stepTierPrice,
+  tipAmountsIn,
   tipSet,
   tipSetAmounts,
   tipSetOf,
@@ -262,6 +263,13 @@ describe('first offer', () => {
     expect(tipSetOf([3, 5, 10], 'JPY')).toBe('3-5-10');
     expect(tipSetOf([300, 500, 1000], 'JPY')).toBeNull();
     expect(tipSetOf([300, 500], 'CHF')).toBeNull();
+  });
+
+  it("keeps the numbers of a page's tips in another currency (F-40)", () => {
+    expect(tipAmountsIn([300, 500, 1000], 'CHF', 'EUR')).toEqual([300, 500, 1000]);
+    expect(tipAmountsIn([500, 1000, 2000], 'EUR', 'USD')).toEqual([500, 1000, 2000]);
+    expect(tipAmountsIn([300, 500, 1000], 'CHF', 'JPY')).toEqual([3, 5, 10]);
+    expect(tipAmountsIn([3, 5, 10], 'JPY', 'CHF')).toEqual([300, 500, 1000]);
   });
 });
 

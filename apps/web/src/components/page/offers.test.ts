@@ -473,13 +473,35 @@ describe('prices for fans', () => {
           },
         ],
       },
-      { kind: 'tips', amounts: [300], currency: 'CHF', messageMaxLength: 200 },
+      {
+        kind: 'tips',
+        amounts: [300],
+        currency: 'CHF',
+        currencies: ['CHF'],
+        messageMaxLength: 200,
+      },
     ],
   };
 
   it('offers the main currency first and every other one with a price', () => {
     expect(fanCurrencies(page)).toEqual(['CHF', 'USD', 'EUR']);
     expect(fanCurrencies({ ...page, sections: [] })).toEqual(['CHF']);
+  });
+
+  it('offers every currency a tip may be in (F-40)', () => {
+    const tipsOnly: PublicPageView = {
+      ...page,
+      sections: [
+        {
+          kind: 'tips',
+          amounts: [300],
+          currency: 'CHF',
+          currencies: ['CHF', 'EUR', 'USD'],
+          messageMaxLength: 200,
+        },
+      ],
+    };
+    expect(fanCurrencies(tipsOnly)).toEqual(['CHF', 'EUR', 'USD']);
   });
 
   it('shows the yearly price only in the currency of the monthly one', () => {

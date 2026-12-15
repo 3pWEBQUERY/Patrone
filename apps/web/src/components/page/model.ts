@@ -472,8 +472,11 @@ export type FanSection =
   | { readonly kind: 'shop'; readonly products: readonly ProductFanView[] }
   | {
       readonly kind: 'tips';
+      /** In the main currency; the same numbers hold in every other one (F-40). */
       readonly amounts: readonly number[];
       readonly currency: string;
+      /** The currencies a fan may tip in, the main one first. */
+      readonly currencies: readonly string[];
       /** The longest message a fan may send along with a tip. */
       readonly messageMaxLength: number;
     };
