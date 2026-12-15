@@ -575,6 +575,7 @@ describe('products (E-2, E-4, E-6)', () => {
       licenseKeys: ['KEY-1', 'KEY-2'],
       heldLicenseKeys: 0,
       lockedAt: null,
+      sold: false,
     });
   });
 
@@ -969,18 +970,29 @@ describe('access to tiers and products (rule 1)', () => {
     expect((await access.canAccessMedia(strangerViewer, fileRef)).allowed).toBe(false);
     expect((await access.canAccessMedia({ kind: 'anonymous' }, fileRef)).allowed).toBe(false);
 
-    // Deleted, they are not there for anyone.
+    // Deleted, the tier is not there for anyone; the product and its file
+    // stay for its buyer alone (F-59).
     await send(who, 'DELETE', `/v1/creators/${creatorId}/tiers/${tier.id}`);
     await send(who, 'DELETE', `/v1/creators/${creatorId}/products/${sold.id}`);
     expect(await access.canAccess(fanViewer, tierRef)).toEqual({
       allowed: false,
       reason: 'not_found',
     });
-    expect(await access.canAccess(fanViewer, productRef)).toEqual({
+    expect((await access.canAccess(fanViewer, productRef)).allowed).toBe(true);
+    expect((await access.canAccessMedia(fanViewer, fileRef)).allowed).toBe(true);
+    expect(await access.canAccess(strangerViewer, productRef)).toEqual({
       allowed: false,
       reason: 'not_found',
     });
-    expect((await access.canAccessMedia(fanViewer, fileRef)).allowed).toBe(false);
+    expect(await access.canAccessMedia(strangerViewer, fileRef)).toEqual({
+      allowed: false,
+      reason: 'not_found',
+    });
+    // Not even the team: the trash is served to nobody but buyers.
+    expect(await access.canAccessMedia({ kind: 'user', userId }, fileRef)).toEqual({
+      allowed: false,
+      reason: 'not_found',
+    });
   });
 });
 

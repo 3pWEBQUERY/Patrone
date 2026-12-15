@@ -9,7 +9,13 @@ import {
   type FeedQuery,
   type RecommendationView,
 } from '../components/discover/model';
-import type { ExportsView, LibraryView, OrdersView } from '../components/library/model';
+import {
+  boughtPostPath,
+  type BoughtPostView,
+  type ExportsView,
+  type LibraryView,
+  type OrdersView,
+} from '../components/library/model';
 import type { MyMembershipsView } from '../components/memberships/model';
 import type { NotificationChoicesView } from '../components/notifications/model';
 import { inboxPaths, type InboxTermsView, type MyInboxView } from '../components/inbox/model';
@@ -68,6 +74,18 @@ export function getNotificationChoices(): Promise<NotificationChoicesView> {
 /** What the signed-in person holds and can resume (GET /v1/me/library). */
 export function getLibrary(): Promise<LibraryView> {
   return fromApi<LibraryView>('/v1/me/library');
+}
+
+/** A bought post the creator deleted, as its buyer reads it (F-59); null when it is not theirs. */
+export async function getBoughtPost(
+  creatorId: string,
+  postId: string,
+): Promise<BoughtPostView | null> {
+  const path = boughtPostPath(creatorId, postId);
+  const response = await askApi(path);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+  return (await response.json()) as BoughtPostView;
 }
 
 /** The first page of what the signed-in person paid for (GET /v1/me/orders). */

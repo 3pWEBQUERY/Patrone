@@ -549,6 +549,7 @@ export function PostDialog({
                   setOpen(false);
                   onDelete();
                 }}
+                note={post.sold ? t('deleteKeepsPost') : undefined}
               />
             </>
           )}

@@ -15,6 +15,7 @@ import { orderCreditNotePath } from './refunds';
 import { RefundList, RefundState } from './Refunds';
 import {
   clockText,
+  boughtPostLink,
   ordersPath,
   percentOf,
   postLink,
@@ -225,12 +226,23 @@ function CreatorCard({
       <Purchases
         title={t('posts')}
         items={creator.posts}
-        href={(item) => (pageUrl === null ? null : postLink(pageUrl, item.id))}
+        // Deleted by the creator, a bought post is read here (F-59).
+        href={(item) =>
+          item.deleted
+            ? boughtPostLink(creator.creatorId, item.id)
+            : pageUrl === null
+              ? null
+              : postLink(pageUrl, item.id)
+        }
+        note={t('deleted')}
       />
       <Purchases
         title={t('products')}
         items={creator.products}
-        href={() => (pageUrl === null ? null : `${pageUrl}#${sectionAnchor('shop')}`)}
+        href={(item) =>
+          item.deleted || pageUrl === null ? null : `${pageUrl}#${sectionAnchor('shop')}`
+        }
+        note={t('deletedProduct')}
         more={(product) => <Files creatorId={creator.creatorId} files={product.files} />}
       />
       {creator.attachments.length > 0 && (
@@ -255,11 +267,14 @@ function Purchases<T extends PurchaseView>({
   title,
   items,
   href,
+  note,
   more,
 }: {
   title: string;
   items: readonly T[];
   href: (item: T) => string | null;
+  /** Said of a purchase the creator deleted (F-59). */
+  note: string;
   /** What comes with a purchase, e.g. a product's files. */
   more?: (item: T) => ReactNode;
 }) {
@@ -276,6 +291,7 @@ function Purchases<T extends PurchaseView>({
             <li key={item.id}>
               {link === null ? <b>{item.title}</b> : <a href={link}>{item.title}</a>}
               <small>{t('bought', { date: day(item.since) })}</small>
+              {item.deleted && <small>{note}</small>}
               {more?.(item)}
             </li>
           );

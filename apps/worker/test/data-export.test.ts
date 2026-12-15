@@ -388,7 +388,7 @@ describe('the archive', () => {
       clock,
     );
     const open = await openOrder(tenant, order(kept));
-    // The creator deleted one product: it keeps its row, but its name is not shown.
+    // The creator deleted one product: it stays its buyer's, with its name (F-59).
     await tenant.product.update({ where: { id: gone.id }, data: { deletedAt: clock } });
 
     const asked = await request(s.fan.id);
@@ -407,7 +407,7 @@ describe('the archive', () => {
         amount: 1500,
         tipMessage: null,
       }),
-      expect.objectContaining({ ...paid, productId: gone.id, productName: null }),
+      expect.objectContaining({ ...paid, productId: gone.id, productName: 'Altes Paket' }),
       expect.objectContaining({
         ...paid,
         kind: 'post',

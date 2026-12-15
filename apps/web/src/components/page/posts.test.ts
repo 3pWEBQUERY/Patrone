@@ -95,6 +95,7 @@ function stored(overrides: Partial<PostEditView> = {}): PostEditView {
     email: null,
     lockedAt: null,
     pinnedAt: null,
+    sold: false,
     createdAt: '2026-12-10T07:00:00.000Z',
     updatedAt: '2026-12-10T08:00:00.000Z',
     ...overrides,

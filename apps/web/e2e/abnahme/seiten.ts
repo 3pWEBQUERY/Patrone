@@ -220,6 +220,21 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'postfach.spec.ts',
         test: 'criterion 7: a paid message without an answer in time is refunded in full',
       },
+      {
+        state: 'a post and a product the creator deleted (F-59)',
+        spec: 'geloescht.spec.ts',
+        test: 'the buyer keeps a deleted post and product in the library',
+      },
+    ],
+  },
+  {
+    page: 'bibliothek/beitrag/[creatorId]/[postId]/page.tsx',
+    states: [
+      {
+        state: 'a bought post the creator deleted, read in full (F-59)',
+        spec: 'geloescht.spec.ts',
+        test: 'the buyer keeps a deleted post and product in the library',
+      },
     ],
   },
   {

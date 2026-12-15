@@ -943,9 +943,23 @@ describe('what a buyer keeps (F-57)', () => {
       }),
     );
     expect(download.statusCode, download.body).toBe(302);
-    // A product in the trash keeps its order, without its files.
+    // Deleted with its files, the product stays for its buyer (F-59).
     await s.tenant.product.update({ where: { id: s.pack.id }, data: { deletedAt: at(0) } });
-    expect((await read()).json()).toMatchObject({ status: 'paid', files: [] });
+    await s.tenant.media.update({
+      where: { id: file?.mediaId ?? '' },
+      data: { deletedAt: at(0) },
+    });
+    expect((await read()).json()).toMatchObject({
+      status: 'paid',
+      files: [{ mediaId: file?.mediaId, fileName: 'Samples.zip' }],
+    });
+    const kept = await test.app.inject(
+      as(browser, {
+        method: 'GET',
+        url: `/v1/creators/${s.creatorId}/media/${file?.mediaId}/files/original`,
+      }),
+    );
+    expect(kept.statusCode, kept.body).toBe(302);
   });
 
   it('gives the receipt to the guest browser that paid', async () => {
@@ -1025,18 +1039,20 @@ describe('what a buyer keeps (F-57)', () => {
     });
     expect(response.body).not.toContain(unpaid.opened.orderId);
 
-    // In the trash, the post keeps its place on the list, but not its title.
+    // Deleted, the post keeps its place and its title: it stays for its buyer (F-59).
     await s.tenant.post.update({ where: { id: s.sold.id }, data: { deletedAt: at(0) } });
     const later = (await list()).json<{ orders: { id: string; title: string | null }[] }>();
-    expect(later.orders.find((row) => row.id === post.opened.orderId)?.title).toBeNull();
-    // The same for a product, and its key stays hidden while it is there.
+    expect(later.orders.find((row) => row.id === post.opened.orderId)?.title).toBe(
+      'Studio-Session',
+    );
+    // The same for a product, with its key.
     await s.tenant.product.update({ where: { id: s.licence.id }, data: { deletedAt: at(0) } });
     const trashed = (await list()).json<{
       orders: { id: string; title: string | null; licenseKey: string | null }[];
     }>();
     expect(trashed.orders.find((row) => row.id === licence.opened.orderId)).toMatchObject({
-      title: null,
-      licenseKey: null,
+      title: 'Plugin-Lizenz',
+      licenseKey: 'LIZENZ-1',
     });
 
     // Nothing for anyone else; a cursor that is not one is refused.

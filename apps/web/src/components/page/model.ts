@@ -78,6 +78,8 @@ export interface ProductEditView {
   readonly licenseKeys: readonly string[];
   /** Locked by the moderation (A-4): fans no longer see it; the team may only delete it. */
   readonly lockedAt: string | null;
+  /** Someone bought it: deleted, it stays in their library (F-59). */
+  readonly sold: boolean;
 }
 
 /** One euro in each currency, in millionths; null before the first rates. */
@@ -189,6 +191,8 @@ export interface PostEditView {
   readonly lockedAt: string | null;
   /** Held at the top of «Beiträge» since (F-46); null when not pinned. */
   readonly pinnedAt: string | null;
+  /** Someone bought it on its own: deleted, it stays in their library (F-59). */
+  readonly sold: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

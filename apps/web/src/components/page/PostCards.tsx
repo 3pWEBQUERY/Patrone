@@ -122,7 +122,7 @@ function AccessBadge({ label }: { label: AccessLabel }) {
   return label.kind === 'public' ? <Badge>{text}</Badge> : <Badge icon="lock">{text}</Badge>;
 }
 
-function PostText({ text, className }: { text: string; className?: string }) {
+export function PostText({ text, className }: { text: string; className?: string }) {
   if (text === '') return null;
   return (
     <div className={[styles.postBody, className].filter(Boolean).join(' ')}>
@@ -1139,7 +1139,7 @@ function LockedMedia({
  * The files of a post. Audio and video remember where a signed-in visitor
  * stopped (F-4); in the editor's preview nobody is listening, so they don't.
  */
-function FanMedia({
+export function FanMedia({
   media,
   creatorId,
   postId,
@@ -1291,7 +1291,7 @@ function Poll({
   );
 }
 
-function PostLink({ url }: { url: string }) {
+export function PostLink({ url }: { url: string }) {
   const t = useTranslations('posts');
   let host = url;
   try {

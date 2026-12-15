@@ -375,6 +375,7 @@ export function ProductDialog({
       busy={uploads.length > 0}
       locked={product?.lockedAt != null}
       deletable={product !== null}
+      deleteNote={product?.sold === true ? t('deleteKeepsProduct') : undefined}
       onDelete={onDelete}
       onClosed={onClosed}
     >
@@ -682,6 +683,7 @@ function OfferDialog({
   busy = false,
   locked = false,
   deletable,
+  deleteNote,
   onDelete,
   onClosed,
   children,
@@ -695,6 +697,8 @@ function OfferDialog({
   /** Locked by the moderation (A-4): it can only be deleted. */
   locked?: boolean;
   deletable: boolean;
+  /** What stays once it is deleted (F-59). */
+  deleteNote?: string | undefined;
   onDelete: () => Promise<string | null>;
   onClosed: () => void;
   children: ReactNode;
@@ -725,7 +729,7 @@ function OfferDialog({
           {deletable && (
             <>
               <DialogSpacer />
-              <DeleteZone onDelete={() => editor.remove(onDelete)} />
+              <DeleteZone onDelete={() => editor.remove(onDelete)} note={deleteNote} />
             </>
           )}
         </>
@@ -749,8 +753,19 @@ function OfferDialog({
   );
 }
 
-/** «Löschen», then «Wirklich löschen?» with «Ja, löschen» and «Abbrechen» (template). */
-export function DeleteZone({ onDelete, label }: { onDelete: () => void; label?: string }) {
+/**
+ * «Löschen», then «Wirklich löschen?» with «Ja, löschen» and «Abbrechen»
+ * (template); `note` says what stays, e.g. for buyers (F-59).
+ */
+export function DeleteZone({
+  onDelete,
+  label,
+  note,
+}: {
+  onDelete: () => void;
+  label?: string;
+  note?: string | undefined;
+}) {
   const t = useTranslations('offers');
   const common = useTranslations('common');
   const [asking, setAsking] = useState(false);
@@ -776,6 +791,7 @@ export function DeleteZone({ onDelete, label }: { onDelete: () => void; label?: 
   return (
     <span className={styles.deleteZone}>
       <span>{t('deleteAsk')}</span>
+      {note !== undefined && <small className={styles.deleteNote}>{note}</small>}
       <TextButton danger onClick={onDelete}>
         {t('deleteYes')}
       </TextButton>

@@ -3,7 +3,13 @@ import { zipSync, strToU8 } from 'fflate';
 import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import type { AccessControl } from '@aera/access';
-import type { DataExportRow, Database, HeldEntitlement, PersonalData } from '@aera/db';
+import {
+  liveAndTrashed,
+  type DataExportRow,
+  type Database,
+  type HeldEntitlement,
+  type PersonalData,
+} from '@aera/db';
 import { EXPORT_PARTS, exportExpiresAt, type ExportPart, type Viewer } from '@aera/domain';
 import {
   DATA_EXPORT_JOB_OPTIONS,
@@ -97,15 +103,25 @@ async function visibleNames(
     const allowed = [...ids].filter((id) => decisions.get(id)?.allowed === true);
     if (allowed.length === 0) continue;
     const tenant = deps.db.forCreator(creatorId);
-    const where = { id: { in: allowed } };
+    // What the creator deleted since stays its buyer's, with its name (F-59).
     const rows =
       type === 'post'
-        ? (await tenant.post.findMany({ where, select: { id: true, title: true } })).map(
-            (row) => [row.id, row.title] as const,
-          )
-        : (await tenant.product.findMany({ where, select: { id: true, name: true } })).map(
-            (row) => [row.id, row.name] as const,
-          );
+        ? (
+            await liveAndTrashed((trash) =>
+              tenant.post.findMany({
+                where: { id: { in: allowed }, ...trash },
+                select: { id: true, title: true },
+              }),
+            )
+          ).map((row) => [row.id, row.title] as const)
+        : (
+            await liveAndTrashed((trash) =>
+              tenant.product.findMany({
+                where: { id: { in: allowed }, ...trash },
+                select: { id: true, name: true },
+              }),
+            )
+          ).map((row) => [row.id, row.name] as const);
     for (const [id, name] of rows) names.set(id, name);
   }
   return names;

@@ -3,6 +3,8 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { viewerFor } from '@aera/access';
 import type { ApiConfig } from '@aera/config';
 import {
+  isUuid,
+  liveAndTrashed,
   refundsOfPayments,
   type DataExportRow,
   type Database,
@@ -26,7 +28,8 @@ import { exportKey, type Storage } from '@aera/storage';
 import { viewerOf } from '../auth/session.js';
 import type { DataExportJobs } from '../data-export-jobs.js';
 import { ApiError } from '../errors.js';
-import { cursorQuery, decodeCursor, encodeCursor } from '../posts.js';
+import { loadPage } from '../page-view.js';
+import { boughtPost, cursorQuery, decodeCursor, encodeCursor, postFanView } from '../posts.js';
 import { boughtViews, productFilesOf } from '../purchases.js';
 import { fanRefundsOf, fanRefundView, refundedInFull } from '../refunds.js';
 import { tierNames } from '../studio.js';
@@ -78,6 +81,11 @@ const purchaseView = z.object({
   id: z.string(),
   title: z.string(),
   since: z.date(),
+  /**
+   * The creator deleted it: no longer on the page, kept for its buyers here
+   * (F-59). A post is then read in the library.
+   */
+  deleted: z.boolean(),
 });
 
 /** A bought product, with the files its buyer downloads (E-2). */
@@ -303,19 +311,24 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
       allowed(viewer, creatorId, 'product', [...products.keys()]),
       allowed(viewer, creatorId, 'attachment', [...attachments.keys()]),
     ]);
+    // What the creator deleted since stays for its buyers (F-59).
     const [postRows, productRows, filesOf, attachmentRows] = await Promise.all([
       postIds.length === 0
         ? []
-        : tenant.post.findMany({
-            where: { id: { in: postIds } },
-            select: { id: true, title: true },
-          }),
+        : liveAndTrashed((trash) =>
+            tenant.post.findMany({
+              where: { id: { in: postIds }, ...trash },
+              select: { id: true, title: true, deletedAt: true },
+            }),
+          ),
       productIds.length === 0
         ? []
-        : tenant.product.findMany({
-            where: { id: { in: productIds } },
-            select: { id: true, name: true },
-          }),
+        : liveAndTrashed((trash) =>
+            tenant.product.findMany({
+              where: { id: { in: productIds }, ...trash },
+              select: { id: true, name: true, deletedAt: true },
+            }),
+          ),
       productFilesOf(tenant, productIds),
       attachmentIds.length === 0
         ? []
@@ -332,14 +345,16 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
     ]);
     // Only what the access check allowed was read; the rest has no title here.
     const bought = (
-      found: readonly { id: string; title: string }[],
+      found: readonly { id: string; title: string; deletedAt: Date | null }[],
       held: ReadonlyMap<string, { since: Date }>,
     ): Purchase[] => {
-      const titles = new Map(found.map((row) => [row.id, row.title]));
+      const rowsById = new Map(found.map((row) => [row.id, row]));
       return [...held]
         .flatMap(([id, { since }]) => {
-          const title = titles.get(id);
-          return title === undefined ? [] : [{ id, title, since }];
+          const row = rowsById.get(id);
+          return row === undefined
+            ? []
+            : [{ id, title: row.title, since, deleted: row.deletedAt !== null }];
         })
         .sort((a, b) => b.since.getTime() - a.since.getTime() || a.id.localeCompare(b.id));
     };
@@ -355,7 +370,7 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
       memberships,
       posts: bought(postRows, posts),
       products: bought(
-        productRows.map((row) => ({ id: row.id, title: row.name })),
+        productRows.map((row) => ({ id: row.id, title: row.name, deletedAt: row.deletedAt })),
         products,
       ).map((product) => ({ ...product, files: filesOf.get(product.id) ?? [] })),
       attachments: attachmentRows
@@ -470,6 +485,48 @@ export const libraryRoutes: FastifyPluginAsyncZod<LibraryRouteDeps> = async (
         );
       reply.header('cache-control', PRIVATE);
       return { creators, resume };
+    },
+  );
+
+  app.get(
+    '/v1/me/library/creators/:creatorId/posts/:postId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Bibliothek'],
+        summary: 'A bought post the creator deleted, as its buyer reads it here (F-59)',
+        params: z.object({ creatorId: z.string(), postId: z.string() }),
+        response: {
+          200: z.object({ pageName: z.string(), pageHost: z.string(), post: postFanView }),
+        },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, postId } = request.params;
+      if (!isUuid(creatorId) || !isUuid(postId)) throw notFound();
+      const userId = viewerOf(request).user.id;
+      const viewer = viewerFor({ user: { id: userId } });
+      const page = await app.access.pageAccess(viewer, creatorId);
+      if (!page.visible) throw notFound();
+      const tenant = db.forCreator(creatorId);
+      const loaded = await loadPage(tenant, config.currencies);
+      // Only a post in the trash: one that is live is read on the page.
+      const post = await boughtPost(
+        {
+          tenant,
+          search: db.search,
+          decide: (ids) => app.access.canAccessMany(viewer, creatorId, 'post', ids),
+          tiers: loaded.offers.tiers,
+          glass: loaded.glass,
+          currencies: config.currencies,
+          voterId: null,
+          now: now(),
+        },
+        postId,
+      );
+      if (post === null) throw notFound();
+      reply.header('cache-control', PRIVATE);
+      return { pageName: loaded.page.name, pageHost: hostOf(loaded.creator.slug), post };
     },
   );
 

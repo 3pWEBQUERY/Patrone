@@ -753,7 +753,8 @@
     "orPerYear": "oder {price} im Jahr",
     "noMainPrice": "Noch kein Preis in {currency}.",
     "seatLimitCard": "Höchstens {count} Mitglieder",
-    "fanCurrency": "Preise in"
+    "fanCurrency": "Preise in",
+    "deleteKeepsProduct": "Wer das Produkt gekauft hat, behält es in der Bibliothek. Neu kaufen kann es niemand mehr."
   },
   "posts": {
     "new": "Neuer Beitrag",
@@ -976,7 +977,8 @@
     "unpin": "Nicht mehr anpinnen",
     "pinnedDone": "Beitrag angepinnt. Fans sehen ihn oben unter «Beiträge».",
     "unpinnedDone": "Beitrag nicht mehr angepinnt.",
-    "pinnedFull": "Es sind schon {max} Beiträge angepinnt. Löse zuerst einen davon."
+    "pinnedFull": "Es sind schon {max} Beiträge angepinnt. Löse zuerst einen davon.",
+    "deleteKeepsPost": "Wer den Beitrag gekauft hat, behält ihn in der Bibliothek. Neu kaufen kann ihn niemand mehr."
   },
   "glass": {
     "open": "Milchglas einstellen",
@@ -2299,7 +2301,9 @@
       "receipt": "Beleg herunterladen",
       "receiptPending": "Der Beleg wird gerade erstellt.",
       "licenseKey": "Lizenzschlüssel",
-      "moreOrders": "Weitere Käufe laden"
+      "moreOrders": "Weitere Käufe laden",
+      "deleted": "Nicht mehr auf der Seite. Er bleibt hier für dich.",
+      "deletedProduct": "Nicht mehr auf der Seite. Die Dateien bleiben hier für dich."
     },
     "memberships": {
       "pageTitle": "Mitgliedschaften",
@@ -2602,6 +2606,14 @@
         "too_short": "Der Name ist zu kurz. Mindestens {min} Zeichen.",
         "too_long": "Der Name ist zu lang. Höchstens {max} Zeichen."
       }
+    },
+    "boughtPost": {
+      "pageTitle": "Gekaufter Beitrag",
+      "untitled": "Beitrag",
+      "bought": "Gekauft bei {pageName}",
+      "lede": "{pageName} hat diesen Beitrag von der Seite genommen. Weil du ihn gekauft hast, bleibt er hier in deiner Bibliothek.",
+      "back": "Zurück zur Bibliothek",
+      "publishedOn": "Veröffentlicht am {date}"
     }
   },
   "admin": {

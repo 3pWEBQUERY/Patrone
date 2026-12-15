@@ -88,7 +88,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-56 | Preise mit oder ohne Steuer, Stripe Tax | Steuerausweis auf dem Beleg (19) | vor 29 | offen |
 | F-57 | Beleg: Absender, Nummer, Inhalt | Belege mit echten Angaben (19) | vor 29 | offen |
 | ~~F-58~~ | ~~Trinkgeld: Nachricht, Name, Grenzen~~ | – | – | entschieden (Claude), erledigt |
-| F-59 | Was Käufer sehen, wenn der Creator Gekauftes löscht | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-59~~ | ~~Was Käufer sehen, wenn der Creator Gekauftes löscht~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-60~~ | ~~Pause einer Mitgliedschaft~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-61~~ | ~~Stufenwechsel und neue Preise~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-62~~ | ~~Kündigung: Gründe, Angebote, Rücknahme~~ | – | – | entschieden (Claude), erledigt |
@@ -687,7 +687,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 25.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut.
 
-### F-59 Was Käufer sehen, wenn der Creator Gekauftes löscht
+### ~~F-59 Was Käufer sehen, wenn der Creator Gekauftes löscht~~
 - **Frage:** Behalten Fans den Zugang zu einem gekauften Beitrag oder Produkt, wenn der Creator ihn löscht?
 - **Hintergrund:**
   - Gelöschtes liegt 30 Tage im Papierkorb und ist in dieser Zeit für alle verborgen, auch für Käufer (Abschnitte 6 bis 8). Danach wird es endgültig entfernt.
@@ -700,7 +700,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Beiträge, Produkte und ihre Dateien mit einer Bestellung werden nach Ablauf des Papierkorbs nicht endgültig entfernt. Die Bestellungen und die Buchungen bleiben ohnehin.
   - Der Zugang bleibt wie bisher: Was im Papierkorb liegt, ist für alle verborgen, auch für Käufer. Ob es für Käufer sichtbar wird, entscheidet die Antwort.
 - **Blockiert:** der Zugang zu gelöschten Käufen. Gebraucht vor Abschnitt 29 (Start).
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-60 Pause einer Mitgliedschaft~~
 - **Frage:** Wann beginnt eine Pause, was sieht das Mitglied währenddessen, und wie oft darf es pausieren?

@@ -323,3 +323,28 @@
 .unfollowed {
   color: var(--muted);
 }
+
+/* A bought post the creator deleted (F-59) */
+.boughtPost {
+  display: grid;
+  gap: 14px;
+}
+
+.boughtNote {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--paper-2);
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.boughtDate {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.back {
+  justify-self: start;
+  margin-top: 16px;
+}

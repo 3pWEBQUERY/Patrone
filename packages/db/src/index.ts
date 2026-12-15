@@ -557,7 +557,14 @@ export {
   type ReleaseHoldResult,
 } from './payout-control.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
-export { purgeTrash, SOFT_DELETE_TABLES, type PurgeOptions, type PurgeResult } from './trash.js';
+export {
+  IN_TRASH,
+  liveAndTrashed,
+  purgeTrash,
+  SOFT_DELETE_TABLES,
+  type PurgeOptions,
+  type PurgeResult,
+} from './trash.js';
 export {
   purgeSignInRecords,
   type SignInPurgeOptions,

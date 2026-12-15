@@ -52,6 +52,22 @@ const KEEP: Readonly<Record<string, string>> = {
             WHERE m."media_id" = t."id")`,
 };
 
+/** The filter that reads rows in the trash only. */
+export const IN_TRASH = { deletedAt: { not: null } } as const;
+
+/**
+ * Rows live and in the trash alike (F-59: what was bought stays for its
+ * buyers). Reads twice, since a query that does not name `deletedAt` reads
+ * live rows only (tenant.ts); `find` spreads the filter it is given into its
+ * `where`.
+ */
+export async function liveAndTrashed<T>(
+  find: (trash: { readonly deletedAt?: { readonly not: null } }) => Promise<readonly T[]>,
+): Promise<T[]> {
+  const [live, trashed] = await Promise.all([find({}), find(IN_TRASH)]);
+  return [...live, ...trashed];
+}
+
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 
 export interface PurgeOptions {

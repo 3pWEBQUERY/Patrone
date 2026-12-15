@@ -1,3 +1,4 @@
+import type { PostFanView } from '../page/model';
 import type { Refunded } from './refunds';
 
 /**
@@ -27,6 +28,25 @@ export interface PurchaseView {
   readonly id: string;
   readonly title: string;
   readonly since: string;
+  /** The creator deleted it: off the page, kept here for its buyer (F-59). */
+  readonly deleted: boolean;
+}
+
+/** A bought post the creator deleted, as its buyer reads it in the library (F-59). */
+export interface BoughtPostView {
+  readonly pageName: string;
+  readonly pageHost: string;
+  readonly post: PostFanView;
+}
+
+/** Where the library reads a bought post the creator deleted (F-59). */
+export function boughtPostPath(creatorId: string, postId: string): string {
+  return `/v1/me/library/creators/${encodeURIComponent(creatorId)}/posts/${encodeURIComponent(postId)}`;
+}
+
+/** The library's own page of such a post. */
+export function boughtPostLink(creatorId: string, postId: string): string {
+  return `/bibliothek/beitrag/${encodeURIComponent(creatorId)}/${encodeURIComponent(postId)}`;
 }
 
 /** A file of a bought product, for …/media/:mediaId/files/original; checked files only. */

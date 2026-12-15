@@ -361,3 +361,52 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
   - Keine Vorlage zeigt das Folgen. Die Ansichten sind aus den Bauteilen der Vorlagen gebaut: Karte der Stufe, Dialog, Bibliothek.
   - Ob für die Follower-Liste ein Double-Opt-in rechtlich nötig ist, beantworten die Rechtstexte (F-17). Gebaut ist es mit Bestätigung durch den Link.
   - Der Knopf oben auf der Seite heisst weiterhin «Mitglied werden» und springt zur Mitgliedschaft, auch für Follower und zahlende Mitglieder. So war es schon vorher.
+
+## F-59 Was Käufer sehen, wenn der Creator Gekauftes löscht
+
+- **Gebaut:**
+  - **Für die Käufer:**
+    - Ein gekaufter Beitrag oder ein gekauftes Produkt, das der Creator löscht, verschwindet von der Seite und aus dem Shop, auch für die Käufer. Neu kaufen kann es niemand mehr.
+    - In der Bibliothek bleibt es stehen, mit dem Hinweis «Nicht mehr auf der Seite. Er bleibt hier für dich.» (Beitrag) oder «… Die Dateien bleiben hier für dich.» (Produkt).
+    - Ein solcher Beitrag öffnet sich auf einer eigenen Seite der Bibliothek, `/bibliothek/beitrag/‹Creator›/‹Beitrag›`: Titel, «Gekauft bei ‹Seite›», ein Satz, warum er hier steht, Datum, der ganze Text, Bilder, Audio, Video und Link. Darunter «Zurück zur Bibliothek».
+    - Die Dateien eines Produkts lassen sich weiter herunterladen. Lizenzschlüssel, Belege und die Liste «Käufe» bleiben wie bisher, mit dem alten Titel.
+    - Auch der Datenexport (Abschnitt 25) nennt gelöschte Käufe mit ihrem Titel.
+  - **Für den Creator:** Wer einen verkauften Beitrag oder ein verkauftes Produkt löscht, liest bei «Wirklich löschen?»: «Wer den Beitrag gekauft hat, behält ihn in der Bibliothek. Neu kaufen kann ihn niemand mehr.» (beim Produkt entsprechend). Ohne Verkauf erscheint der Satz nicht. Holt der Creator das Gelöschte aus dem Papierkorb zurück, steht es wieder normal auf der Seite.
+  - **Regeln:**
+    - Die Zugriffsprüfung bleibt die einzige Stelle, die entscheidet (Regel 1). Was im Papierkorb liegt, öffnet sie nur über ein gekauftes Zugriffsrecht. Eine Rolle im Team öffnet es nicht, auch nicht dem Creator. Eine Abweisung lautet dort «nicht gefunden», damit niemand erfährt, dass es den Inhalt gab.
+    - Gelöschtes zeigt nie eine Vorschau und nie Milchglas.
+    - Kommentare, Umfragen und die gemerkte Hörposition eines gelöschten Beitrags antworten mit «nicht gefunden». Der Beitrag ist von der Seite genommen; nur sein Inhalt bleibt den Käufern.
+    - Medien eines gelöschten Beitrags liegen im Papierkorb des Speichers. Die Datei-Route liefert sie den Käufern von dort aus.
+    - Der Papierkorb entfernt Verkauftes und seine Dateien nicht endgültig. Das war schon so (Abschnitte 6 bis 8) und bleibt.
+  - **Umsetzung:**
+    - `liveAndTrashed` und `IN_TRASH` in `packages/db/src/trash.ts`. Gelöschtes wird damit nur dort geladen, wo es ausdrücklich gebraucht wird.
+    - `trashed` an der aufgelösten Ressource in `packages/access` (`decideFound`). Die Auflöser für Beiträge, Produkte und Produktdateien laden Gelöschtes mit.
+    - Neue Route `GET /v1/me/library/creators/:creatorId/posts/:postId`, in der Mandanten-Matrix.
+    - `deleted` an jedem Kauf der Bibliothek, `sold` an Beitrag und Produkt im Bearbeiten.
+    - Seite `apps/web/src/app/bibliothek/beitrag/[creatorId]/[postId]/page.tsx` mit `BoughtPost.tsx`.
+- **Tests:**
+  - Zugriff 94 bestanden, neu 4: gelöschter Beitrag, gelöschtes Produkt und seine Dateien für Käufer offen; für Team und Fremde «nicht gefunden»; keine Vorschau.
+  - API 1083 bestanden. Neu oder geändert:
+    - Bibliothek: gelöschter Beitrag auf der neuen Route für den Käufer lesbar; Mitglied, Team, andere Seite und Besucher bekommen 404 oder 401; der Beitrag auf der Seite ist 404; nach dem Wiederherstellen ist er zurück. Gelöschtes Produkt mit Datei.
+    - Angebote: ein gelöschtes Produkt bleibt für den Käufer offen, samt Datei, für Fremde und Team nicht.
+    - Medien: eine Datei im Papierkorb geht an die Käufer ihres Beitrags, aus dem Papierkorb; der Creator bekommt 404.
+    - Checkout: ein gelöschtes Produkt behält Dateien, Download und Titel in der Liste der Käufe.
+    - Mandanten-Matrix mit der neuen Route.
+  - Worker 293 bestanden (der Export nennt das gelöschte Produkt mit Namen).
+  - Datenbank 616, Domäne 614, Web 433 bestanden.
+  - Lint und Typprüfung: 42 von 42 Aufgaben erfolgreich.
+  - Browser Chromium 1440 und 390 px, neuer Test `geloescht.spec.ts` (2 bestanden). Er prüft:
+    - Ein Fan kauft Beitrag und Produkt mit Karte.
+    - Der Creator sieht beim Löschen beider den Hinweis.
+    - Die Seite zeigt beides nicht mehr, auch dem Käufer nicht.
+    - Die Bibliothek zeigt beides mit Hinweis; die Datei lädt.
+    - Der Beitrag öffnet sich ganz auf der neuen Seite; «Zurück zur Bibliothek» führt zurück.
+    - Das Konto des Creators bekommt dort 404.
+    - axe ohne blockierende Befunde in allen Zuständen.
+  - Kriterium 16: Die neue Seite steht in `e2e/abnahme/seiten.ts`.
+  - Ganzer Browser-Lauf: 284 bestanden (15,5 Minuten).
+  - Fotos: `bilder/30-entscheide/f59-loeschen-hinweis-*.png`, `f59-bibliothek-*.png`, `f59-beitrag-*.png` (je 390 und 1440 px).
+- **Abweichungen und Offenes:**
+  - Keine Vorlage zeigt Gelöschtes in der Bibliothek. Die Seite des Beitrags ist aus der Karte der Bibliothek und dem Text der Beitragskarte gebaut.
+  - Der Hinweis beim Löschen steht über «Wirklich löschen?». Darunter läge er auf dem Handy ausserhalb des Dialogs.
+  - Audio und Video eines gelöschten Beitrags merken sich die Hörposition nicht, und er erscheint nicht unter «Weiterhören». Die Position gehört zum Beitrag auf der Seite, und den gibt es nicht mehr.

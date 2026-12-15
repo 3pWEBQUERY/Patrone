@@ -753,7 +753,8 @@
     "orPerYear": "or {price} a year",
     "noMainPrice": "No price in {currency} yet.",
     "seatLimitCard": "At most {count} members",
-    "fanCurrency": "Prices in"
+    "fanCurrency": "Prices in",
+    "deleteKeepsProduct": "Whoever bought the product keeps it in their library. Nobody can buy it any more."
   },
   "posts": {
     "new": "New post",
@@ -976,7 +977,8 @@
     "unpin": "Unpin",
     "pinnedDone": "Post pinned. Fans see it at the top of «Posts».",
     "unpinnedDone": "Post unpinned.",
-    "pinnedFull": "{max} posts are pinned already. Unpin one of them first."
+    "pinnedFull": "{max} posts are pinned already. Unpin one of them first.",
+    "deleteKeepsPost": "Whoever bought the post keeps it in their library. Nobody can buy it any more."
   },
   "glass": {
     "open": "Set up frosted glass",
@@ -2299,7 +2301,9 @@
       "receipt": "Download receipt",
       "receiptPending": "The receipt is being created.",
       "licenseKey": "Licence key",
-      "moreOrders": "Load more purchases"
+      "moreOrders": "Load more purchases",
+      "deleted": "No longer on the page. It stays here for you.",
+      "deletedProduct": "No longer on the page. The files stay here for you."
     },
     "memberships": {
       "pageTitle": "Memberships",
@@ -2602,6 +2606,14 @@
         "too_short": "The name is too short. At least {min} characters.",
         "too_long": "The name is too long. At most {max} characters."
       }
+    },
+    "boughtPost": {
+      "pageTitle": "Bought post",
+      "untitled": "Post",
+      "bought": "Bought from {pageName}",
+      "lede": "{pageName} took this post off their page. Because you bought it, it stays here in your library.",
+      "back": "Back to the library",
+      "publishedOn": "Published on {date}"
     }
   },
   "admin": {

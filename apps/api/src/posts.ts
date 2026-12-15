@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   GLASS_SELECT,
   glassOfPost,
+  IN_TRASH,
   isUuid,
   loadPostRules,
   type PostSearchHit,
@@ -223,6 +224,8 @@ export const postEditView = z.object({
   lockedAt: z.date().nullable(),
   /** Held at the top of «Beiträge» since (F-46). */
   pinnedAt: z.date().nullable(),
+  /** Someone bought it on its own: deleted, it stays for them in their library (F-59). */
+  sold: z.boolean(),
   access: accessView,
   /** What fans without access find: the post behind the glass, its title, or nothing (M-8). */
   visibility: z.enum(POST_VISIBILITIES),
@@ -442,6 +445,7 @@ const POST_SELECT = {
   ...GLASS_SELECT,
   createdAt: true,
   updatedAt: true,
+  deletedAt: true,
   prices: {
     where: { supersededAt: null },
     select: { currency: true, kind: true, amount: true, suggestedAmount: true, converted: true },
@@ -480,7 +484,13 @@ const POST_SELECT = {
     select: { collectionId: true },
   },
   mailing: { select: { state: true, sentAt: true, recipients: true } },
-  _count: { select: { hearts: true, comments: { where: SHOWN_COMMENT } } },
+  _count: {
+    select: {
+      hearts: true,
+      comments: { where: SHOWN_COMMENT },
+      orders: { where: { status: 'paid' } },
+    },
+  },
 } as const satisfies Prisma.PostSelect;
 
 type PostRow = Awaited<ReturnType<typeof findPosts>>[number];
@@ -507,10 +517,16 @@ function byCurrencies(currencies: readonly string[]) {
 const isPostPurpose = (purpose: string): purpose is (typeof POST_PURPOSES)[number] =>
   (POST_PURPOSES as readonly string[]).includes(purpose);
 
-/** Uploads still there (the trash is not shown), in their order. */
+/**
+ * Uploads still there (the trash is not shown), in their order. A post in
+ * the trash (F-59) has the uploads that went there with it.
+ */
 function uploadsOf(row: PostRow) {
+  const withPost = (deletedAt: Date | null) =>
+    deletedAt === null ||
+    (row.deletedAt !== null && deletedAt.getTime() === row.deletedAt.getTime());
   return row.media.flatMap(({ locked, description, media }) =>
-    media.deletedAt === null && isPostPurpose(media.purpose)
+    withPost(media.deletedAt) && isPostPurpose(media.purpose)
       ? [{ ...media, purpose: media.purpose, locked, description }]
       : [],
   );
@@ -539,6 +555,7 @@ function editViewOf(
     demotedWithTierId: row.demotedWithTierId,
     lockedAt: row.lockedAt,
     pinnedAt: row.pinnedAt,
+    sold: row._count.orders > 0,
     access: accessOf(rules),
     visibility: row.visibility,
     glass: glassOfPost(row),
@@ -951,6 +968,24 @@ export async function fanPost(context: FanContext, postId: string): Promise<Post
   );
   const [view] = await fanViewsOf(context, rows);
   return view ?? null;
+}
+
+/**
+ * A post in the trash that was live, as its buyer reads it in the library
+ * (F-59); null when the access check does not open it to this viewer.
+ */
+export async function boughtPost(
+  context: FanContext,
+  postId: string,
+): Promise<PostFanView | null> {
+  const rows = await findPosts(
+    context.tenant,
+    { id: postId, ...IN_TRASH, AND: [liveWhere(context.now)] },
+    [{ id: 'asc' }],
+    1,
+  );
+  const [view] = await fanViewsOf(context, rows);
+  return view?.open === true ? view : null;
 }
 
 /** The posts a viewer finds, in their order; hidden ones are left out (M-8). */

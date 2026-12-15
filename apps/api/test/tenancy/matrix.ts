@@ -2044,6 +2044,17 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'signed_in',
     probes: () => [{ method: 'HEAD', url: '/v1/me/library' }],
   },
+  'GET /v1/me/library/creators/:creatorId/posts/:postId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // A post of A read as a deleted purchase: neither at A nor through B.
+    probes: (world) => libraryPostProbes(world, 'GET'),
+  },
+  'HEAD /v1/me/library/creators/:creatorId/posts/:postId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => libraryPostProbes(world, 'HEAD'),
+  },
   'GET /v1/me/exports': {
     tenancy: 'self',
     auth: 'signed_in',
@@ -2467,6 +2478,14 @@ function postProbes(
     method,
     url: `/v1/creators/${creatorId}/posts/${postId}${suffix}`,
     ...(payload === undefined ? {} : { payload }),
+  }));
+}
+
+/** A's post for members as a bought post in the trash, at A and at the outsider's B (F-59). */
+function libraryPostProbes(world: World, method: 'GET' | 'HEAD'): InjectOptions[] {
+  return [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+    method,
+    url: `/v1/me/library/creators/${creatorId}/posts/${world.a.membersPostId}`,
   }));
 }
 

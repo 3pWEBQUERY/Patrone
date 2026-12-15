@@ -389,6 +389,182 @@ describe('posts on a live page', () => {
   });
 });
 
+describe('what was bought, in the trash (F-59)', () => {
+  it('keeps a post and its uploads for its buyers alone, and nobody else learns of it', async () => {
+    const { creatorId } = scene;
+    const tenant = db.forCreator(creatorId);
+    const reader = await client.user.create({ data: { email: 'leserin@example.test' } });
+    const members: PostRule = { kind: 'tiers', tierIds: [scene.paidTier], availableFrom: null };
+    const bought = await post(
+      creatorId,
+      { kind: 'image', status: 'published', publishedAt: new Date(now.getTime() - HOUR) },
+      [members, { kind: 'purchase', tierIds: [], availableFrom: null }],
+    );
+    const picture = await upload(creatorId, scene.owner, 'image');
+    await setPostMedia(tenant, creatorId, bought, [{ mediaId: picture, locked: true }]);
+    await tenant.entitlement.create({
+      data: {
+        userId: reader.id,
+        creatorId,
+        resourceType: 'post',
+        resourceId: bought,
+        sourceType: 'manual',
+        startsAt: new Date(now.getTime() - HOUR),
+      },
+    });
+    await tenant.page.update({
+      where: { creatorId },
+      data: { publishedAt: new Date(now.getTime() - HOUR) },
+    });
+    try {
+      // The post and its upload go to the trash together, as «Löschen» does.
+      await tenant.post.update({ where: { id: bought }, data: { deletedAt: now } });
+      await tenant.media.update({ where: { id: picture }, data: { deletedAt: now } });
+
+      const ref = { creatorId, type: 'post' as const, id: bought };
+      expect(await access.canAccess(user(reader.id), ref)).toMatchObject({ allowed: true });
+      expect(
+        (await access.canAccessMany(user(reader.id), creatorId, 'post', [bought])).get(bought),
+      ).toMatchObject({ allowed: true });
+      // A member, the team and a visitor: as if it were not there.
+      for (const viewer of [user(scene.fan), user(scene.owner), ANONYMOUS]) {
+        expect(await access.canAccess(viewer, ref)).toEqual({
+          allowed: false,
+          reason: 'not_found',
+        });
+      }
+      // The team's preview shows the page, and the trash is not on it.
+      const preview = await access.previewMany(
+        user(scene.owner),
+        { kind: 'member', tierId: scene.paidTier },
+        creatorId,
+        'post',
+        [bought],
+      );
+      expect(preview.get(bought)).toEqual({ allowed: false, reason: 'not_found' });
+
+      const file = (variant: string) => ({ creatorId, mediaId: picture, variant });
+      expect(await access.canAccessMedia(user(reader.id), file('original'))).toMatchObject({
+        allowed: true,
+      });
+      for (const viewer of [user(scene.fan), user(scene.owner), ANONYMOUS]) {
+        expect(await access.canAccessMedia(viewer, file('original'))).toEqual({
+          allowed: false,
+          reason: 'not_found',
+        });
+      }
+      // No card any more: the blurred preview is gone with the page's post.
+      expect(await access.canAccessMedia(ANONYMOUS, file('blur-2'))).toEqual({
+        allowed: false,
+        reason: 'not_found',
+      });
+    } finally {
+      await tenant.page.update({ where: { creatorId }, data: { publishedAt: null } });
+    }
+    // Offline, the page closes it as it closes everything.
+    expect(
+      await access.canAccess(user(reader.id), { creatorId, type: 'post', id: bought }),
+    ).toEqual({ allowed: false, reason: 'not_found' });
+  });
+
+  it('keeps a post in the trash closed that was never live', async () => {
+    const { creatorId } = scene;
+    const tenant = db.forCreator(creatorId);
+    const draft = await post(creatorId, {}, [
+      { kind: 'purchase', tierIds: [], availableFrom: null },
+    ]);
+    await tenant.entitlement.create({
+      data: {
+        userId: scene.buyer,
+        creatorId,
+        resourceType: 'post',
+        resourceId: draft,
+        sourceType: 'manual',
+        startsAt: new Date(now.getTime() - HOUR),
+      },
+    });
+    await tenant.page.update({
+      where: { creatorId },
+      data: { publishedAt: new Date(now.getTime() - HOUR) },
+    });
+    try {
+      await tenant.post.update({ where: { id: draft }, data: { deletedAt: now } });
+      expect(
+        await access.canAccess(user(scene.buyer), { creatorId, type: 'post', id: draft }),
+      ).toEqual({ allowed: false, reason: 'not_found' });
+    } finally {
+      await tenant.page.update({ where: { creatorId }, data: { publishedAt: null } });
+    }
+  });
+
+  it('keeps a product and its files for its buyers alone', async () => {
+    const { creatorId } = scene;
+    const tenant = db.forCreator(creatorId);
+    const product = await tenant.product.create({ data: { creatorId, name: 'Samples' } });
+    const sample = await upload(creatorId, scene.owner, 'file');
+    await tenant.productFile.create({
+      data: { productId: product.id, mediaId: sample, creatorId, position: 0 },
+    });
+    await tenant.entitlement.create({
+      data: {
+        userId: scene.buyer,
+        creatorId,
+        resourceType: 'product',
+        resourceId: product.id,
+        sourceType: 'manual',
+        startsAt: new Date(now.getTime() - HOUR),
+      },
+    });
+    await tenant.product.update({ where: { id: product.id }, data: { deletedAt: now } });
+    await tenant.media.update({ where: { id: sample }, data: { deletedAt: now } });
+
+    const ref = { creatorId, type: 'product' as const, id: product.id };
+    expect(await access.canAccess(user(scene.buyer), ref)).toMatchObject({ allowed: true });
+    expect(await access.canAccess(user(scene.owner), ref)).toEqual({
+      allowed: false,
+      reason: 'not_found',
+    });
+    expect(await access.canAccess(user(scene.fan), ref)).toEqual({
+      allowed: false,
+      reason: 'not_found',
+    });
+    const file = { creatorId, mediaId: sample, variant: 'original' };
+    expect(await access.canAccessMedia(user(scene.buyer), file)).toMatchObject({ allowed: true });
+    expect(await access.canAccessMedia(user(scene.owner), file)).toEqual({
+      allowed: false,
+      reason: 'not_found',
+    });
+  });
+
+  it('serves no file of the trash through a post that is still live', async () => {
+    const { creatorId } = scene;
+    const tenant = db.forCreator(creatorId);
+    const leftover = await upload(creatorId, scene.owner, 'image');
+    const open = await post(
+      creatorId,
+      { kind: 'image', status: 'published', publishedAt: new Date(now.getTime() - HOUR) },
+      [{ kind: 'public', tierIds: [], availableFrom: null }],
+    );
+    await setPostMedia(tenant, creatorId, open, [{ mediaId: leftover, locked: false }]);
+    await tenant.media.update({ where: { id: leftover }, data: { deletedAt: now } });
+    await tenant.page.update({
+      where: { creatorId },
+      data: { publishedAt: new Date(now.getTime() - HOUR) },
+    });
+    try {
+      expect(
+        await access.canAccessMedia(ANONYMOUS, {
+          creatorId,
+          mediaId: leftover,
+          variant: 'original',
+        }),
+      ).toEqual({ allowed: false, reason: 'not_found' });
+    } finally {
+      await tenant.page.update({ where: { creatorId }, data: { publishedAt: null } });
+    }
+  });
+});
+
 describe('createPlatformAccess', () => {
   it('lets a test put its own rules in place of the platform’s', async () => {
     const own = createPlatformAccess({
