@@ -93,7 +93,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-81 | Umgebungen je Pull Request | Teil 4 von 29 | nicht für den Start nötig | offen |
 | F-82 | Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen | – (gebaut in 29 Teil 7; erster Lauf wartet auf die Sandbox «Aera CI» und zwei Secrets) | vor dem Start | beantwortet |
 | F-83 | Neue Startseite: Abweichung von der Vorlage, KI-Bilder und -Filme | nichts mehr (gebaut in 13a; der KI-Hinweis gehört in die Rechtstexte, F-17) | – | beantwortet |
-| F-84 | Zweige: Standardzweig auf den Stand der neuen Startseite bringen | nichts (web der Vorschau folgt solange dem Arbeitszweig) | vor der nächsten Arbeit an api, worker oder cron | offen |
+| F-84 | Zweige: Standardzweig auf den Stand der neuen Startseite bringen | nichts mehr (Standardzweig vorgezogen, web folgt ihm wieder) | – | beantwortet |
 
 ---
 
@@ -1610,6 +1610,11 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:**
   1. Ich ziehe den Standardzweig auf den Stand von `claude/stoic-curie-ln9z4h` vor, sobald dessen CI grün ist. Wenn du es lieber über einen Pull Request willst, lege ich ihn an.
   2. Danach stelle ich web wieder auf den Standardzweig, so dass alle Dienste demselben Zweig folgen.
-- **Bis zur Antwort:** web folgt `claude/stoic-curie-ln9z4h`. Ich schreibe nicht auf den Standardzweig und lege keinen Pull Request an.
-- **Blockiert:** nichts. Vor der nächsten Arbeit an api, worker oder cron sollte es geklärt sein.
-- **Antwort:** offen
+- **Blockiert:** nichts mehr.
+- **Antwort (14.12.2026, im Chat):** «Standardzweig vorziehen»
+- **Umsetzung:**
+  - Die CI zum Stand `76bf9e7` auf `claude/stoic-curie-ln9z4h` war in allen vier Jobs grün (Lauf 49411779468). Danach ist `claude/busy-bell-d98a0o` am 14.12.2026 um 23:10 UTC auf `76bf9e7` vorgezogen worden: ein gewöhnlicher Push ohne Force, kein Pull Request.
+  - Die CI auf dem Standardzweig zum selben Stand ist ebenfalls in allen vier Jobs grün (Lauf 49416636931).
+  - Der Dienst **web** der Vorschau folgt seit dem 15.12.2026, 06:17 UTC, wieder `claude/busy-bell-d98a0o`. Alle Dienste folgen damit demselben Zweig.
+  - Einzelheiten und die Prüfung der Vorschau: `docs/berichte/vorschau-railway.md`, «Nachtrag 15.12.2026».
+  - Der Commit mit diesem Nachtrag (nur Berichte) liegt ebenfalls auf beiden Zweigen, damit sie gleich bleiben. Danach schreibe ich auf den Standardzweig nur wieder auf dein Wort.

@@ -75,5 +75,20 @@ Alexander meldete: `/` zeigt «404 – This page could not be found.», und api,
 Alexander wollte die neue Startseite (Abschnitt 13a) auf der Vorschau sehen. Sie liegt auf `claude/stoic-curie-ln9z4h`; auf `claude/busy-bell-d98a0o` durfte die Sitzung nicht schreiben.
 - **Geändert:** Der Dienst **web** folgt seit 22:39 UTC `claude/stoic-curie-ln9z4h`. Alle anderen Dienste folgen weiter `claude/busy-bell-d98a0o`. Sonst ist am Dienst nichts geändert.
 - **Folge:** Ein Push auf `claude/busy-bell-d98a0o` baut web nicht mehr; ein Push auf `claude/stoic-curie-ln9z4h` baut nur web.
-- **Zurückstellen:** in Railway beim Dienst web unter «Settings», «Source» den Zweig wählen, oder mich darum bitten. Wie die Zweige wieder zusammenkommen, fragt F-84.
+- **Zurückstellen:** in Railway beim Dienst web unter «Settings», «Source» den Zweig wählen, oder mich darum bitten. Wie die Zweige wieder zusammenkommen, fragt F-84. Erledigt am 15.12.2026, siehe den nächsten Nachtrag.
 - **Prüfung:** Bericht `docs/berichte/13a-startseite.md`, «Nachtrag: Vorschau auf Railway».
+
+## Nachtrag 15.12.2026: alle Dienste folgen wieder dem Standardzweig
+
+Alexander hat F-84 am 14.12.2026 mit «Standardzweig vorziehen» beantwortet.
+- **Standardzweig:** `claude/busy-bell-d98a0o` steht seit dem 14.12.2026, 23:10 UTC, auf `76bf9e7`, dem Stand von `claude/stoic-curie-ln9z4h`. Vorgezogen mit einem gewöhnlichen Push ohne Force, nachdem die CI zu diesem Stand in allen vier Jobs grün war (Lauf 49411779468). Die CI auf dem Standardzweig ist ebenfalls grün (Lauf 49416636931).
+- **Was der Push gebaut hat:** api, worker, cron-5min, cron-stuendlich und cron-taeglich, alle mit Status «SUCCESS». Ihr eigener Code ist unverändert; sie bauen, weil sich die Textkataloge unter `packages/i18n/` geändert haben und `packages/**` in ihren Watch Patterns steht.
+  - api: «No pending migrations to apply», Bucket bereit, `/v1/health` antwortet mit 200.
+- **web:** folgt seit dem 15.12.2026, 06:17 UTC, wieder `claude/busy-bell-d98a0o`. Zwischen dem Push und dem Zurückstellen lagen sieben Stunden, weil die Sitzung dazwischen unterbrochen war; web lief in dieser Zeit unverändert weiter. Railway hat beim Zurückstellen nicht neu gebaut (Status «SKIPPED»): Zwischen dem laufenden Stand `04e320f` und `76bf9e7` liegen nur Berichte. Es läuft weiter das Deployment `55cab8c3`. Sonst ist am Dienst nichts geändert.
+- **Live geprüft** am 15.12.2026 mit Chromium bei 1440 × 900 und 390 × 844:
+  - `/`, `/entdecken`, `/anmelden` und `/health` antworten mit 200.
+  - Die Szenen sind ausgelegt, vier Filme laufen, Scrollen öffnet die Filmwand, kein seitliches Scrollen.
+  - Der Link `/#preise` von «Entdecken» aus landet genau auf dem Abschnitt.
+  - Konsole ohne Fehler, keine fehlgeschlagene Anfrage.
+  - Mit reduzierter Bewegung ruht die Seite und lädt keinen Film. Mit englischer Browsersprache ist sie englisch.
+- **Gilt jetzt:** Ein Push auf `claude/busy-bell-d98a0o` baut jeden Dienst, dessen Watch Patterns er trifft. Ein Push auf `claude/stoic-curie-ln9z4h` baut nichts mehr.

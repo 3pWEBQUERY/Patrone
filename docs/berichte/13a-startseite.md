@@ -1,7 +1,7 @@
 # Baubericht Abschnitt 13a: Neue Startseite
 
 **Datum:** 14.12.2026
-**Stand:** gebaut, lokal geprüft und seit dem 14.12.2026 auf der Vorschau bei Railway. Die Startseite `/` ist eine Scroll-Seite mit eigenen Szenen und folgt nicht mehr der Vorlage «Aera Startseite». **F-83** ist beantwortet: Bilder und Filme sind freigegeben, der KI-Hinweis steht nicht auf der Seite, und die gebaute Seite ist die Vorgabe für `/` (siehe «Nachtrag: Antworten zu F-83»). CI: siehe unten.
+**Stand:** gebaut, lokal geprüft und seit dem 14.12.2026 auf der Vorschau bei Railway. Die Startseite `/` ist eine Scroll-Seite mit eigenen Szenen und folgt nicht mehr der Vorlage «Aera Startseite». **F-83** ist beantwortet: Bilder und Filme sind freigegeben, der KI-Hinweis steht nicht auf der Seite, und die gebaute Seite ist die Vorgabe für `/` (siehe «Nachtrag: Antworten zu F-83»). Die CI ist grün, auch in Firefox und WebKit (siehe «CI»). Der Standardzweig steht seit dem 14.12.2026 auf diesem Stand (F-84).
 
 ## Auftrag
 
@@ -203,10 +203,12 @@ Alexander am 14.12.2026: «Deploaye es, ich will die seite Live sehen!» Die Vor
   - Konsole ohne Fehler, keine fehlgeschlagene Anfrage.
   - Mit reduzierter Bewegung ruht die Seite und lädt keinen Film. Mit englischer Browsersprache ist sie englisch.
 - **Dafür geändert:** Die Adresse der Vorschau ist in der Cloud-Umgebung «patrone» erlaubt (von Alexander bestätigt). Vorher liess sich die Vorschau aus einer Sitzung nicht aufrufen.
-- **Offen:** web folgt jetzt einem anderen Zweig als die übrigen Dienste. Ein Push auf `claude/busy-bell-d98a0o` baut web nicht mehr. Wie die Zweige wieder zusammenkommen, fragt **F-84**.
+- **Erledigt am 15.12.2026:** web folgte vorübergehend einem anderen Zweig als die übrigen Dienste. Alexander hat F-84 mit «Standardzweig vorziehen» beantwortet; der Standardzweig steht auf dem Stand dieses Abschnitts, und web folgt ihm wieder (`docs/berichte/vorschau-railway.md`, «Nachtrag 15.12.2026»).
 
 ## CI
 
 - Lauf 49402790859 zu `7ffa7bd`: abgebrochen, weil der Push von `b967081` ihn abgelöst hat. Kein Fehlschlag.
 - Lauf 49403098211 zu `b967081`: **alle vier Jobs grün** («Lint, types, tests» sowie die Browser-Tests in Chromium, Firefox und WebKit, je bei 390 und 1440 px).
-- Lauf 49411027205 zu `04e320f` (Antworten zu F-83 und die Korrektur oben) lief noch, als dieser Nachtrag gepusht wurde, und wird davon abgelöst. Der Lauf zu diesem Commit prüft denselben Code; das Ergebnis trage ich nach.
+- Lauf 49411027205 zu `04e320f` (Antworten zu F-83 und die Korrektur oben): abgelöst vom Push von `76bf9e7`. Kein Fehlschlag.
+- Lauf 49411779468 zu `76bf9e7` (derselbe Code wie `04e320f`, dazu Berichte): **alle vier Jobs grün.** Die zwei neuen Browser-Tests zum Nachtrag «Die Seite wuchs nach dem Laden» sind damit auch in Firefox und WebKit bestanden, je bei 390 und 1440 px.
+- Lauf 49416636931 zu `76bf9e7` auf dem Standardzweig `claude/busy-bell-d98a0o`, nach dem Vorziehen (F-84): **alle vier Jobs grün.**

@@ -30,7 +30,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | erledigt; Kurzlinks und UTM blockiert (F-48) |
 | 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | erledigt; Spalten Name und Herkunft der Mitglieder blockiert (F-46, F-48) |
 | 13 | Startseite und Entdeckungs-Feed | – | erledigt; Favicon offen (F-68), Vergleich mit Patreon wartet auf Quelle und Datum (F-28) |
-| 13a | Neue Startseite als Scroll-Seite (Auftrag vom 14.12.2026, F-83) | – | erledigt; F-83 beantwortet, die gebaute Seite ist die Vorgabe für `/`; auf der Vorschau (web folgt dem Arbeitszweig, F-84) |
+| 13a | Neue Startseite als Scroll-Seite (Auftrag vom 14.12.2026, F-83) | – | erledigt; F-83 beantwortet, die gebaute Seite ist die Vorgabe für `/`; auf der Vorschau und auf dem Standardzweig (F-84) |
 | 14 | Admin und Moderation | **13** | erledigt; Meldegründe, Erklärung, Widerspruch und Rückmeldung offen (F-49), automatische Upload-Prüfung blockiert (F-20) |
 | 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | erledigt (Löschung mit Auszahlungskonto wartet auf F-54) |
 | 16 | Video mit adaptivem Streaming | – | blockiert (F-22) |
@@ -594,13 +594,14 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
 - **Tests:** Rechnung der Scroll-Szenen (Unit); Browser-Tests bei 1440 und 390 px für Inhalt, Beispielprofil mit Fokus, Filmwand, Milchglas, Filme anhalten, reduzierte Bewegung und Englisch; axe in jedem Zustand; Fotos; Lighthouse auf dem Handy-Profil.
 - **Hängt ab von:** 13; F-01, F-28, F-29.
 - **Stand:** gebaut am 14.12.2026, Bericht `docs/berichte/13a-startseite.md`.
-  - Lokal: Unit-Tests 410 von 410, Browser-Tests `startseite.spec.ts` 16 von 16, `entdecken.spec.ts` 8 von 8, `abnahme/barrierefreiheit.spec.ts` 16 von 16 (Chromium). Die übrigen Browser-Tests sowie Firefox und WebKit laufen nur in der CI; der Lauf zu `b967081` war in allen vier Jobs grün.
+  - Lokal: Unit-Tests 410 von 410, Browser-Tests `startseite.spec.ts` 16 von 16, `entdecken.spec.ts` 8 von 8, `abnahme/barrierefreiheit.spec.ts` 16 von 16 (Chromium). Die übrigen Browser-Tests sowie Firefox und WebKit laufen nur in der CI; die Läufe zu `b967081` und zum Stand mit dem Nachtrag (`76bf9e7`) waren in allen vier Jobs grün.
   - Nachtrag 14.12.2026: Die Szenen wurden erst nach dem Start der Skripte ausgelegt; Abschnitts-Links von anderen Seiten landeten dadurch daneben. Behoben, mit zwei neuen Browser-Tests (Bericht 13a, «Nachtrag: Die Seite wuchs nach dem Laden»).
   - Lighthouse (Handy): Barrierefreiheit und SEO 100, Best Practices 96 (F-68). LCP mit echter Drosselung 1,7 s, gerechnet 3,6 bis 4,2 s (alte Seite: 3,0 s und 2,8 bis 3,0 s).
   - Credits bei Higgsfield: 59.
   - F-83 beantwortet am 14.12.2026: Bilder und Filme freigegeben; der KI-Hinweis steht nicht auf der Seite; die gebaute Seite ist die Vorgabe für `/` (`CLAUDE.md`).
   - Seit dem 14.12.2026 auf der Vorschau bei Railway: Der Dienst web folgt `claude/stoic-curie-ln9z4h`, Stand `04e320f`, live bei 1440 und 390 px geprüft (Bericht 13a, «Nachtrag: Vorschau auf Railway»).
-  - Offen: der gerechnete LCP; die Zweige wieder zusammenführen (F-84).
+  - F-84 beantwortet («Standardzweig vorziehen»): `claude/busy-bell-d98a0o` steht seit dem 14.12.2026 auf dem Stand dieses Abschnitts, und web folgt ihm seit dem 15.12.2026 wieder (`docs/berichte/vorschau-railway.md`, «Nachtrag 15.12.2026»).
+  - Offen: der gerechnete LCP.
 
 ### 14. Admin und Moderation
 - **Ziel:** Meldungen bearbeiten, sperren und alles nachvollziehbar protokollieren.
