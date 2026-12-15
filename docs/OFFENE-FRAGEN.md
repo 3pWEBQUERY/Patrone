@@ -61,7 +61,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-29~~ | ~~Entdeckungs-Feed: Einzelheiten~~ | – | – | beantwortet |
 | ~~F-30~~ | ~~Netzwerkfreigabe für die Virenprüfung (ClamAV)~~ | – | – | entschieden (Claude), erledigt |
 | F-31 | Sprachwahl: Ort und Adressen | nichts (wird gebaut, Abschnitt 30) | vor 13 | entschieden (Claude), wird gebaut |
-| F-32 | Texte für Zustände ohne Vorlage | nichts (wird gebaut, Abschnitt 30) | vor 6 | entschieden (Claude), wird gebaut |
+| ~~F-32~~ | ~~Texte für Zustände ohne Vorlage~~ | – | – | entschieden (Claude), erledigt |
 | F-33 | Anmeldelink in einem anderen Browser geöffnet | nichts (wird gebaut, Abschnitt 30) | vor 5 | entschieden (Claude), wird gebaut |
 | F-34 | Zweiter Faktor verloren: Wiederherstellung | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
 | ~~F-35~~ | ~~Aufbewahrung abgelaufener Anmeldelinks und Sitzungen~~ | – | – | entschieden (Claude), erledigt |
@@ -1112,7 +1112,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nichts; die Übergangslösung läuft. Gebraucht spätestens in Abschnitt 13.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
-### F-32 Texte für Zustände ohne Vorlage
+### ~~F-32 Texte für Zustände ohne Vorlage~~
 - **Frage:** Wie lauten die Texte für drei Zustände, die die Vorlagen nicht kennen?
 - **Hintergrund:** Die Vorlagen speichern im Browser, deshalb zeigen sie nur «Gespeichert». Das Produkt speichert auf dem Server, und das kann dauern oder scheitern. Ausserdem braucht das Produkt eine Seite für Adressen, die es nicht gibt. Bis zur Antwort steht für diese Seite der Standardtext von Next.js.
 - **Vorschlag:**
@@ -1122,7 +1122,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Die Bauteil-Übersicht zeigt die ersten beiden Texte bereits, als Vorschlag gekennzeichnet. In die Textkataloge kommen sie erst nach deiner Antwort.
 - **Blockiert:** Speicheranzeige in Abschnitt 5 und 6; Fehlerseite
 - **Bis zur Antwort (Abschnitt 5):** Die Speicheranzeige im Onboarding zeigt nur «Gespeichert», wie die Vorlage. Scheitert eine Speicherung, steht unter den Feldern des Schritts der allgemeine Fehlertext, den es schon gibt («Keine Verbindung …» und andere aus `auth.errors`). «Speichert …» und die Wiederholung kommen erst mit der Antwort.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt für «Speichert …» und das Speichern mit Wiederholung. Für «Seite nicht gefunden» gilt F-76. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt für «Speichert …» und das Speichern mit Wiederholung. Für «Seite nicht gefunden» gilt F-76. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### F-33 Anmeldelink in einem anderen Browser geöffnet
 - **Frage:** Was passiert, wenn jemand den Anmeldelink in einem anderen Browser oder auf einem anderen Gerät öffnet als dort, wo er ihn angefordert hat?

@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page, type Route } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
 import { freshName, signUp } from './support/creator';
 import { pngPicture } from './support/image';
@@ -155,6 +155,30 @@ test.describe('onboarding', () => {
     // A step not reached yet leads back to where the onboarding stands.
     await other.goto('/start/angebot');
     await other.waitForURL(/\/start\/typ$/);
+  });
+
+  test('says when a tick was not saved and saves it on request (F-32)', async ({ page }) => {
+    await signUp(page, 'offline');
+    await fillStepOne(page, freshName(), ['01', '12', '1985']);
+    await next(page);
+    await page.waitForURL(/\/start\/typ$/);
+    // The connection drops: the step's answers do not reach the server.
+    const offline = (route: Route) => route.abort('internetdisconnected');
+    await page.route('**/v1/onboarding/types', offline);
+    await page.getByRole('checkbox', { name: /^Text/ }).check();
+    await expect(page.getByText('Nicht gespeichert. Wir versuchen es erneut.')).toBeVisible();
+    await expect(page.getByText('Nicht gespeichert. Prüfe deine Verbindung.')).toBeVisible({
+      timeout: 15_000,
+    });
+    const retry = page.getByRole('button', { name: 'Erneut versuchen' });
+    await expectNoBlockingFindings(page);
+
+    await page.unroute('**/v1/onboarding/types', offline);
+    await retry.click();
+    await expect(page.getByText('Gespeichert')).toBeVisible();
+    await expect(retry).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole('checkbox', { name: /^Text/ })).toBeChecked();
   });
 
   test('asks a parent to consent under 18', async ({ page, browser }) => {

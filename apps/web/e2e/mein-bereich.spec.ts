@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
 import { openMyArea, openPage, pageOrigin, signUp } from './support/creator';
 import { pdfDocument, pngPicture } from './support/image';
@@ -90,6 +90,35 @@ test.describe('Mein Bereich', () => {
     await expect(page.getByRole('button', { name: 'Farbe: Ziegel' })).toBeVisible();
     await expect(page.getByRole('radio', { name: '5, 10, 20' })).toBeChecked();
     await expect(page.getByText('CHF 20', { exact: true })).toBeVisible();
+  });
+
+  test('says when a change was not saved and saves it on request (F-32)', async ({ page }) => {
+    await openMyArea(page, 'mb-offline');
+    // The connection drops: every change of the page text fails.
+    const offline = (route: Route) =>
+      route.request().method() === 'PATCH' ? route.abort('internetdisconnected') : route.fallback();
+    await page.route('**/v1/creators/*/page', offline);
+
+    const tagline = page.getByRole('textbox', { name: 'Kurzbeschreibung' });
+    await tagline.click();
+    await tagline.fill('Lieder für unterwegs.');
+    await tagline.press('Enter');
+    // Tried again by itself first, then it asks the person, also on the phone.
+    await expect(page.getByText('Nicht gespeichert. Wir versuchen es erneut.')).toBeVisible();
+    await expect(page.getByText('Nicht gespeichert. Prüfe deine Verbindung.')).toBeVisible({
+      timeout: 15_000,
+    });
+    const retry = page.getByRole('button', { name: 'Erneut versuchen' });
+    await expect(retry).toBeVisible();
+    await expectNoBlockingFindings(page);
+
+    // Back online: one click saves what was typed.
+    await page.unroute('**/v1/creators/*/page', offline);
+    await retry.click();
+    await saved(page);
+    await expect(retry).toBeHidden();
+    await page.reload();
+    await expect(tagline).toHaveText('Lieder für unterwegs.');
   });
 
   test('moves, hides and adds sections', async ({ page }) => {

@@ -95,12 +95,33 @@
   min-width: 0;
 }
 /* SaveStatus on the dark bar */
-.barEnd > p[role='status'] {
+.barEnd > [data-save-state] p[role='status'] {
   color: #c9c5d6;
   white-space: nowrap;
 }
-.barEnd > p[role='status'] svg {
+.barEnd > [data-save-state] p[role='status'] svg {
   color: #9fd3b0;
+}
+/* A failed save (F-32): a strip under the bar, since the message and its
+   button need more room than the end of the bar has; light enough to read. */
+.barEnd > [data-save-state='error'],
+.barEnd > [data-save-state='failed'] {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  justify-content: center;
+  padding: 10px clamp(14px, 2.2vw, 28px);
+  background: var(--ink);
+  border-top: 1px solid #ffffff17;
+}
+/* Light enough to read on the dark bar. */
+.barEnd > [data-save-state='error'] p[role='status'],
+.barEnd > [data-save-state='failed'] p[role='status'] {
+  color: #ffb4a8;
+}
+.barEnd > [data-save-state] button {
+  color: var(--paper);
 }
 .status {
   display: flex;
@@ -602,13 +623,23 @@
     padding: 8px 6px;
   }
   /* Out of sight as in the template, but still announced. */
-  .barEnd > p[role='status'] {
+  .barEnd > [data-save-state] p[role='status'] {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+  /* A failed save is not kept out of sight (F-32). */
+  .barEnd > [data-save-state='error'] p[role='status'],
+  .barEnd > [data-save-state='failed'] p[role='status'] {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
   }
   .long {
     display: none;

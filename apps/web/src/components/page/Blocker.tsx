@@ -11,7 +11,7 @@ export function Blocker({ resumePath }: { resumePath: string }) {
   const t = useTranslations('page.blocker');
   return (
     <div className={styles.area}>
-      <CreatorBar mode="page" saved={false} locked />
+      <CreatorBar mode="page" save={null} locked />
       <main id="main" className={styles.blocker}>
         <Display as="h1" second={t('titleSecond')}>
           {t('title')}

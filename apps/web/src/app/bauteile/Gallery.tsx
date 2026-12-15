@@ -408,6 +408,12 @@ function Overlays({ address }: { address: string }) {
 
 function Progress() {
   const t = useTranslations();
+  const saveLabels = {
+    saving: t('common.saving'),
+    saved: t('common.saved'),
+    error: t('common.saveRetrying'),
+    failed: t('common.saveFailed'),
+  };
   const [current, setCurrent] = useState(1);
   const reached = 3;
   const steps = STEP_IDS.map((id) => ({ id, label: t(`onboarding.steps.${id}`) }));
@@ -434,11 +440,16 @@ function Progress() {
           </div>
         </Specimen>
         <Specimen label="Gespeichert">
-          <SaveStatus state="saved" labels={PROPOSED_SAVE_LABELS(t('common.saved'))} />
+          <SaveStatus state="saved" labels={saveLabels} />
         </Specimen>
-        <Specimen label="Speichert und Fehler (Texte nach F-32 offen)">
-          <SaveStatus state="saving" labels={PROPOSED_SAVE_LABELS(t('common.saved'))} />
-          <SaveStatus state="error" labels={PROPOSED_SAVE_LABELS(t('common.saved'))} />
+        <Specimen label="Speichert, versucht es erneut, fehlgeschlagen (F-32)">
+          <SaveStatus state="saving" labels={saveLabels} />
+          <SaveStatus state="error" labels={saveLabels} />
+          <SaveStatus
+            state="failed"
+            labels={saveLabels}
+            retry={{ label: t('common.saveRetry'), onClick: () => undefined }}
+          />
         </Specimen>
         <Specimen label="Ladezustand">
           <Spinner />
@@ -448,14 +459,6 @@ function Progress() {
     </Section>
   );
 }
-
-// The prototypes only know «Gespeichert». The other two texts are a proposal
-// in docs/OFFENE-FRAGEN.md (F-32) and live here, not in the product catalogs.
-const PROPOSED_SAVE_LABELS = (saved: string) => ({
-  saved,
-  saving: 'Speichert …',
-  error: 'Nicht gespeichert. Wir versuchen es erneut.',
-});
 
 function Brand() {
   const t = useTranslations();

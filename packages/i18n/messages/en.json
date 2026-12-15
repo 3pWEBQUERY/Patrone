@@ -8,7 +8,11 @@
     "next": "Continue",
     "back": "Back",
     "delete": "Delete",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "saving": "Saving …",
+    "saveRetrying": "Not saved. We’re trying again.",
+    "saveFailed": "Not saved. Check your connection.",
+    "saveRetry": "Try again"
   },
   "language": {
     "label": "Language",

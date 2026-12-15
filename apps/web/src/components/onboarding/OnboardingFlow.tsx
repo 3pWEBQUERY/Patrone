@@ -9,7 +9,7 @@ import {
   todayIn,
   type OnboardingStep,
 } from '@aera/domain';
-import { ProgressSegments, SaveStatus, Wordmark, type SaveState } from '@aera/ui';
+import { ProgressSegments, SaveStatus, Wordmark } from '@aera/ui';
 import { useTranslations } from 'next-intl';
 import { usePathname } from 'next/navigation';
 import {
@@ -39,6 +39,7 @@ import {
   type MediaStatus,
   type OnboardingState,
 } from './model';
+import { isTransient, useSaving } from '../saving';
 import { Stage, type StagePictures } from './Stage';
 import { rejectionProblem, uploadPicture, type PicturePurpose, type UploadProblem } from './upload';
 import { AreasStep } from './steps/AreasStep';
@@ -54,7 +55,6 @@ import styles from './Onboarding.module.css';
 export type SavingStep = Exclude<OnboardingStep, 'done'>;
 
 /** «Gespeichert» stays this long, as in the template. */
-const SAVED_VISIBLE_MS = 2200;
 /** How often and how long the page asks whether an uploaded picture is checked. */
 const PICTURE_POLL_MS = 1500;
 const PICTURE_POLL_TRIES = 120;
@@ -121,7 +121,8 @@ export function OnboardingFlow({
   const suggestedTierName = t('onboarding.offer.tierNameSuggested');
   const [server, setServerState] = useState(initial);
   const [drafts, setDraftsState] = useState(() => draftsFrom(initial, suggestedTierName));
-  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const saving = useSaving();
+  const { track } = saving;
   const [autosaveError, setAutosaveError] = useState<string | null>(null);
   const pathname = usePathname();
   const step = stepOfPathname(pathname) ?? initialStep;
@@ -157,18 +158,12 @@ export function OnboardingFlow({
     return run;
   }, []);
 
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(savedTimer.current), []);
-
   const apply = useCallback(
     (data: OnboardingState, saved: SavingStep) => {
       serverRef.current = data;
       setServer(data);
       setDrafts((previous) => draftsAfterSave(previous, data, saved, suggestedTierName));
       setAutosaveError(null);
-      setSaveState('saved');
-      clearTimeout(savedTimer.current);
-      savedTimer.current = setTimeout(() => setSaveState('idle'), SAVED_VISIBLE_MS);
     },
     [setDrafts, setServer, suggestedTierName],
   );
@@ -188,17 +183,20 @@ export function OnboardingFlow({
 
   const submit = useCallback(
     async (saving: SavingStep, body: object) => {
-      const result = await queue(() => put(saving, { ...body, continue: true }));
+      // «Weiter» is not repeated by itself: a failure is told under the step.
+      const result = await queue(() => track(() => put(saving, { ...body, continue: true })));
       if (result.ok) {
         apply(result.data, saving);
         go(nextStep(saving, result.data));
       }
       return result;
     },
-    [apply, go, put, queue],
+    [apply, go, put, queue, track],
   );
 
   const waiting = useRef(new Map<SavingStep, { body: object }>());
+  // «Erneut versuchen» sends the step's answers through the same way again.
+  const again = useRef<(saving: SavingStep, body: object) => void>(() => undefined);
   const autosave = useCallback(
     (saving: SavingStep, body: object) => {
       const queued = waiting.current.get(saving);
@@ -210,13 +208,20 @@ export function OnboardingFlow({
       waiting.current.set(saving, entry);
       void queue(async () => {
         waiting.current.delete(saving);
-        const result = await put(saving, { ...entry.body, continue: false });
+        const result = await track(() => put(saving, { ...entry.body, continue: false }), {
+          // F-32: tried again by itself; then «Erneut versuchen» sends it once more.
+          autosave: { key: saving, retry: () => again.current(saving, entry.body) },
+        });
         if (result.ok) apply(result.data, saving);
-        else setAutosaveError(result.code);
+        // A lost connection is told next to the wordmark, a refusal under the step.
+        else if (!isTransient(result)) setAutosaveError(result.code);
       });
     },
-    [apply, put, queue],
+    [apply, put, queue, track],
   );
+  useEffect(() => {
+    again.current = autosave;
+  }, [autosave]);
 
   // ── Pictures ────────────────────────────────────────────────────────
   const pictures = usePictures({ server, setServer, serverRef, draftsRef, autosave, csrfToken });
@@ -287,8 +292,14 @@ export function OnboardingFlow({
           <Wordmark size={27} />
           <div className={styles.topEnd}>
             <SaveStatus
-              state={saveState}
-              labels={{ saving: '', saved: t('common.saved'), error: '' }}
+              state={saving.state}
+              labels={{
+                saving: t('common.saving'),
+                saved: t('common.saved'),
+                error: t('common.saveRetrying'),
+                failed: t('common.saveFailed'),
+              }}
+              retry={{ label: t('common.saveRetry'), onClick: saving.retry }}
             />
             {languageSwitch}
           </div>

@@ -66,3 +66,17 @@ Punkte 1 (Rechtstexte, zu F-17), 4 und 5 waren schon so gebaut. Neu:
   - Die Fan-Ansicht liefert die Beschreibung nur mit dem Bild selbst. Ein gesperrtes Bild hinter Milchglas gibt sie nicht preis (Regel 4); es bleibt `alt=""` wie die verschwommene Vorschau. Ohne Beschreibung steht `alt=""` wie bisher.
 - **Tests:** API `posts.test.ts` (Zeile und Leerraum, ohne Feld keine, 300 Zeichen gehen, 301 nicht, nicht bei Audio; Gast sieht nur die Beschreibung des offenen Bilds und nichts vom gesperrten, Mitglied beide): 29 bestanden. Web `posts.test.ts` (Formular, gesendeter Text, nur bei Bildern): 44 bestanden, `src/components/page` 194. Browser in Chromium 1440 und 390 px: `beitraege.spec.ts` «shows pictures and a poll on the page itself» erweitert (Beschreibungen tippen, Barrierefreiheit, `alt` beim Gast und beim Mitglied): 2 bestanden.
 - **Ansicht:** Dialog bei 390 und 1440 px angesehen. Das Feld steht in der Zeile des Bilds unter Name und «Gesperrt».
+
+## F-32 Speichern: «Speichert …», Wiederholung, «Erneut versuchen»
+
+- **Gebaut:**
+  - Die Speicheranzeige (`SaveStatus` in `packages/ui`) kennt fünf Zustände: nichts, «Speichert …» (mit Spinner), «Gespeichert» (für gut zwei Sekunden), «Nicht gespeichert. Wir versuchen es erneut.» und «Nicht gespeichert. Prüfe deine Verbindung.» mit der Schaltfläche «Erneut versuchen». Die Texte stehen jetzt in den Katalogen unter `common` (de-CH und en); die Bauteil-Übersicht zeigt sie ohne Vorschlags-Kennzeichen.
+  - Gemeinsame Logik in `apps/web/src/components/saving.ts`: Scheitert eine Speicherung an der Verbindung oder am Server (keine Antwort, 408, 429, 5xx), versucht sie es nach 2 und nach 5 Sekunden noch einmal, also dreimal insgesamt. Danach bleibt «Prüfe deine Verbindung.» stehen, bis die Person «Erneut versuchen» drückt oder eine spätere Speicherung desselben Felds durchgeht. Eine Ablehnung (zum Beispiel ein zu kurzer Name) wird nicht wiederholt; sie erscheint wie bisher beim Feld.
+  - Wiederholt wird nur selbständiges Speichern: Texte auf der Seite in «Mein Bereich» und die Antworten im Onboarding, die ohne «Weiter» gesichert werden. «Erneut versuchen» schickt den letzten Stand der Eingabe. Schaltflächen wie «Weiter», «Veröffentlichen» oder Käufe werden nie von selbst wiederholt.
+  - «Mein Bereich»: Auf dem Handy bleibt «Gespeichert» unsichtbar und wird nur angesagt (wie in der Vorlage). Ein Fehlschlag erscheint auf jeder Breite als Streifen unter der dunklen Leiste, weil Meldung und Schaltfläche am Ende der Leiste keinen Platz haben, in einem Rot, das auf Dunkel lesbar ist.
+  - Onboarding: Die Meldung steht auf einer eigenen Zeile unter der Sprachwahl.
+- **Tests:**
+  - `packages/ui` (Fehlschlag mit Schaltfläche, Schaltfläche nur bei «Prüfe deine Verbindung.»): 65 bestanden.
+  - Web `saving.test.ts` (Wiederholung mit Wartezeiten, Ablehnung ohne Wiederholung, bleibender Fehler, «Erneut versuchen», späterer Erfolg desselben Felds räumt den Fehler weg): 8 bestanden; Web gesamt 422 bestanden.
+  - Browser in Chromium 1440 und 390 px: neue Fälle in `mein-bereich.spec.ts` (Verbindung weg beim Kurzbeschrieb, beide Meldungen, Barrierefreiheit, nach «Erneut versuchen» gespeichert und nach dem Neuladen da) und `onboarding.spec.ts` (dasselbe beim Creator-Typ): 4 bestanden. Zur Kontrolle liefen `mein-bereich`, `onboarding`, `gallery` und `veroeffentlichen` ganz: 66 bestanden.
+- **Ansicht:** Beide Fehlschläge bei 390 und 1440 px angesehen. Im Onboarding bricht der Text auf dem Handy auf drei Zeilen um; Sprachwahl und Wortmarke bleiben sichtbar.

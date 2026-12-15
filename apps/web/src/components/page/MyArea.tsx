@@ -46,6 +46,7 @@ import { useGeneralError } from '../onboarding/steps/common';
 import { PICTURE_TYPES, type PicturePurpose } from '../onboarding/upload';
 import { Studio, type DiscoveryChange, type StudioDialog } from '../studio/Studio';
 import { areaOfPath, studioPath } from '../studio/model';
+import { isTransient, useSaving, type TrackOptions } from '../saving';
 import { CreatorBar, type Mode } from './CreatorBar';
 import { Avatar, Calls, Cover, FanPage, MadeWith, Tabs, TypesLine } from './FanPage';
 import {
@@ -98,8 +99,6 @@ import { SeoDialog } from './SeoDialog';
 import page from './Page.module.css';
 import styles from './MyArea.module.css';
 
-/** «Gespeichert» stays this long, as in the template. */
-const SAVED_VISIBLE_MS = 2200;
 /** Typing is saved once it rests this long (template: saveSoon). */
 const TEXT_SAVE_DELAY_MS = 300;
 
@@ -209,7 +208,8 @@ function Editor({
   const [studioArea, setStudioArea] = useState<StudioArea>(initialArea);
   const [fan, setFan] = useState<PublicPageView | null>(null);
   const [loadingFan, setLoadingFan] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const saving = useSaving();
+  const { track } = saving;
   const { creatorId } = view;
   const base = `/v1/creators/${creatorId}/page`;
 
@@ -222,35 +222,45 @@ function Editor({
 
   // ── Saving: one request after the other, in the order of the changes ──
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(savedTimer.current), []);
 
   const request = useCallback(
-    <T,>(path: string, method: Method, body?: object): Promise<ApiResult<T>> => {
+    <T,>(
+      path: string,
+      method: Method,
+      body?: object,
+      options: TrackOptions = {},
+    ): Promise<ApiResult<T>> => {
       const job = () =>
         callApi<T>(path, { method, csrfToken, ...(body === undefined ? {} : { body }) });
-      const run = queue.current.then(job);
+      const run = queue.current.then(() => track(job, options));
       queue.current = run;
       return run.then((result) => {
         if (result.ok) {
           // Every change can tick off an item of the checklist (MB-6).
           const server = editorIn(result.data);
           if (server !== null) setView((current) => withLaunch(current, server));
-          setSaved(true);
-          clearTimeout(savedTimer.current);
-          savedTimer.current = setTimeout(() => setSaved(false), SAVED_VISIBLE_MS);
         }
         return result;
       });
     },
-    [csrfToken],
+    [csrfToken, track],
   );
 
-  /** Saves and tells about a failure in a toast. */
+  /**
+   * Saves and tells about a failure in a toast; a save on its own that lost
+   * the connection is told next to the wordmark instead (F-32).
+   */
   const send = useCallback(
-    (path: string, method: Method, body?: object): Promise<ApiResult<PageEditorView>> =>
-      request<PageEditorView>(path, method, body).then((result) => {
-        if (!result.ok) toast.show(general(result.code));
+    (
+      path: string,
+      method: Method,
+      body?: object,
+      options: TrackOptions = {},
+    ): Promise<ApiResult<PageEditorView>> =>
+      request<PageEditorView>(path, method, body, options).then((result) => {
+        if (!result.ok && !(options.autosave !== undefined && isTransient(result))) {
+          toast.show(general(result.code));
+        }
         return result;
       }),
     [general, request, toast],
@@ -258,8 +268,8 @@ function Editor({
 
   /** Saves page fields; the texts being typed stay as they are on screen. */
   const patch = useCallback(
-    async (change: PageChange): Promise<boolean> => {
-      const result = await send(base, 'PATCH', change);
+    async (change: PageChange, options: TrackOptions = {}): Promise<boolean> => {
+      const result = await send(base, 'PATCH', change, options);
       if (result.ok) {
         const server = result.data;
         setView((current) => ({
@@ -278,12 +288,26 @@ function Editor({
   // Texts are saved once typing rests, and at once when the field is left.
   const pendingText = useRef<Partial<Record<TextField, string>>>({});
   const textTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flushAgain = useRef<() => void>(() => undefined);
   const flushText = useCallback(() => {
     clearTimeout(textTimer.current);
     const change = pendingText.current;
     pendingText.current = {};
-    if (Object.keys(change).length > 0) void patch(change);
+    if (Object.keys(change).length === 0) return;
+    void patch(change, {
+      autosave: {
+        key: 'text',
+        // F-32: «Erneut versuchen» sends what failed, under anything typed since.
+        retry: () => {
+          pendingText.current = { ...change, ...pendingText.current };
+          flushAgain.current();
+        },
+      },
+    });
   }, [patch]);
+  useEffect(() => {
+    flushAgain.current = flushText;
+  }, [flushText]);
   const saveText = useCallback(
     (field: TextField, value: string) => {
       pendingText.current = { ...pendingText.current, [field]: value };
@@ -1262,7 +1286,7 @@ function Editor({
         mode={loadingFan ? 'fan' : mode}
         onMode={(next) => void changeMode(next)}
         onCreate={(kind) => openDialog(kind, null)}
-        saved={saved}
+        save={saving}
         live={view.status === 'live'}
         // One highlighted action per view: once the page can go live, «Erstellen» steps back.
         quietCreate={view.status === 'draft' && readyToLaunch(view.launch)}
