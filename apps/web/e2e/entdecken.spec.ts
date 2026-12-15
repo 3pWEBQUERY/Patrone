@@ -202,7 +202,7 @@ test.describe('discovery feed (section 13)', () => {
     await setting.getByRole('switch', { name: /^Passende Creator empfehlen/ }).uncheck();
     await expect(
       setting.getByText(
-        'Die persönliche Empfehlung ist ausgeschaltet. Was der Feed über dich gelernt hat, ist gelöscht.',
+        'Die persönliche Empfehlung ist ausgeschaltet. Was der Feed über dich gelernt hat, und die Kanäle deiner Käufe sind gelöscht.',
       ),
     ).toBeVisible();
     await expect(setting.getByRole('button', { name: 'Verlauf löschen' })).toHaveCount(0);

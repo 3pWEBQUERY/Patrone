@@ -18,6 +18,7 @@ import { Purchasing } from '../../../components/page/Purchasing';
 import { Commenting } from '../../../components/page/Comments';
 import { ReportButton, Reporting } from '../../../components/page/Reporting';
 import { Writing } from '../../../components/page/Writing';
+import { VisitReport } from '../../../components/page/Visit';
 import { previewOf } from '../../../components/page/seo';
 import styles from '../../../components/page/Page.module.css';
 import { fanCurrencyFor } from './currency';
@@ -111,6 +112,8 @@ export default async function PublicPage({ params }: PublicPageProps) {
   return (
     <div className={styles.public}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: scriptJson(data) }} />
+      {/* Where the visitor came from (F-48): a short link, utm_source, the referrer. */}
+      <VisitReport address={page.address} csrfToken={session.signedIn ? session.csrfToken : null} />
       {page.status === 'draft' && (
         <p className={styles.notice}>
           <span>{t('draftNotice')}</span>

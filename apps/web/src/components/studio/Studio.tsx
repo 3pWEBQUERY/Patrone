@@ -85,6 +85,7 @@ import {
 import { useAccessText, useDay } from '../page/PostCards';
 import { accessLabel, postDate } from '../page/posts';
 import {
+  channelText,
   checkDiscount,
   discountFormOf,
   featureState,
@@ -266,6 +267,9 @@ export function Studio(props: StudioProps) {
           <InsightsArea
             heading={heading}
             creatorId={creatorId}
+            csrfToken={props.csrfToken}
+            address={view.address}
+            domain={view.settings.domain}
             main={view.currency}
             hasPayments={studio.recentPayments.length > 0}
           />
@@ -1491,6 +1495,7 @@ function MemberDialog({
   onClosed: () => void;
 }) {
   const t = useTranslations('studio.members');
+  const channels = useTranslations('studio.channels');
   const common = useTranslations('common');
   const toast = useToast();
   const general = useGeneralError();
@@ -1575,6 +1580,12 @@ function MemberDialog({
           <Icon name="tick" />
           <span>
             {t('status')}: <b>{memberStatusText(member, t, date)}</b>
+          </span>
+        </li>
+        <li data-member-origin>
+          <Icon name="tick" />
+          <span>
+            {t('origin')}: <b>{channelText(member.origin, channels)}</b>
           </span>
         </li>
       </ul>

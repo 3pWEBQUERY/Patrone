@@ -97,6 +97,29 @@ export interface MemberView {
   /** When a pause ends. */
   readonly resumesAt: string | null;
   readonly note: string | null;
+  /** The channel the member came through before joining (F-48); null: not known. */
+  readonly origin: ChannelView;
+}
+
+/** A channel as the API hands it out (F-48); null where it is not known. */
+export type ChannelView = {
+  readonly kind: 'direct' | 'search' | 'named';
+  readonly name: string | null;
+} | null;
+
+/** A channel's name as shown: the creator's or the source's, else «Direkt», «Suche», «Unbekannt». */
+export function channelText(
+  channel: ChannelView,
+  t: (key: 'direct' | 'search' | 'unknown') => string,
+): string {
+  if (channel === null) return t('unknown');
+  if (channel.kind === 'named' && channel.name !== null) return channel.name;
+  return channel.kind === 'search' ? t('search') : t('direct');
+}
+
+/** A stable key for a channel in a list. */
+export function channelKey(channel: ChannelView): string {
+  return channel === null ? 'unknown' : `${channel.kind}:${channel.name ?? ''}`;
 }
 
 export interface MemberPageView {

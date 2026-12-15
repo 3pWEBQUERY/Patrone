@@ -9,10 +9,20 @@ import styles from './CopyKey.module.css';
 const COPIED_MS = 2_000;
 
 /**
- * A bought product's licence key: shown in full, selectable by hand, and
- * copied with one button where the browser offers the clipboard.
+ * A bought product's licence key, or a short link (F-48): shown in full,
+ * selectable by hand, and copied with one button where the browser offers
+ * the clipboard.
  */
-export function CopyKey({ value, className }: { value: string; className?: string | undefined }) {
+export function CopyKey({
+  value,
+  label,
+  className,
+}: {
+  value: string;
+  /** The button's text; «Schlüssel kopieren» by default. */
+  label?: string | undefined;
+  className?: string | undefined;
+}) {
   const t = useTranslations('checkout.dialog');
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | null>(null);
@@ -40,7 +50,7 @@ export function CopyKey({ value, className }: { value: string; className?: strin
     <p className={[styles.key, className].filter(Boolean).join(' ')}>
       <code>{value}</code>
       <Button variant="line" size="small" icon="copy" onClick={() => void copy()}>
-        {t('copyKey')}
+        {label ?? t('copyKey')}
       </Button>
       <span className={styles.copied} role="status">
         {copied ? t('copied') : ''}

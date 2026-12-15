@@ -39,6 +39,7 @@ import { ApiError } from '../errors.js';
 import { messageText, savedInboxSettings } from '../inbox.js';
 import { fanOffers } from '../offers.js';
 import { notFound, type LoadedPage } from '../page-view.js';
+import { noteOrigin, originCookie } from '../origins.js';
 import { providerFailure } from '../payouts.js';
 import { fanPost, type FanContext } from '../posts.js';
 import { boughtViews, productFilesOf } from '../purchases.js';
@@ -433,6 +434,12 @@ export const checkoutRoutes: FastifyPluginAsyncZod<CheckoutRouteDeps> = async (a
           throw conflict('sold_out', 'This product cannot be bought right now');
         }
         throw error;
+      }
+      // A purchase on the page keeps the channel the fan came through (F-48).
+      if (order.kind === 'post' || order.kind === 'product' || order.kind === 'tip') {
+        await noteOrigin(db, originCookie(config), request, tenant.creatorId, {
+          orderId: order.id,
+        });
       }
       returnUrl.searchParams.set('order', order.id);
       const expiresAt = new Date(now().getTime() + config.checkout.expiryMinutes * MINUTE_MS);

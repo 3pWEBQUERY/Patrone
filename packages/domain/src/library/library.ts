@@ -128,6 +128,7 @@ export const EXPORT_PARTS = [
   'uploads',
   'playback',
   'discover',
+  'origins',
   'exports',
 ] as const;
 export type ExportPart = (typeof EXPORT_PARTS)[number];

@@ -1,5 +1,6 @@
 'use client';
 
+import { MEASUREMENT_CONSENT_VERSION } from '@aera/domain';
 import { Card, SwitchList, SwitchRow, TextButton } from '@aera/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -13,7 +14,8 @@ import styles from './RecommendationSetting.module.css';
  * built like the other cards of the account). The switch is the consent to
  * the measurement; switched off, the server forgets what the feed learned.
  * «Verlauf löschen» forgets the opened profiles and categories and keeps the
- * consent.
+ * consent. A consent to an older text covers less (since F-48 the channel
+ * of a purchase too): it is offered for renewal.
  */
 export function RecommendationSetting({
   csrfToken,
@@ -25,6 +27,7 @@ export function RecommendationSetting({
   const t = useTranslations('fanArea.recommendation');
   const general = useGeneralError();
   const [enabled, setEnabled] = useState(initial.enabled);
+  const [version, setVersion] = useState(initial.version);
   const [switching, setSwitching] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [notice, setNotice] = useState('');
@@ -48,6 +51,7 @@ export function RecommendationSetting({
       return;
     }
     setEnabled(result.data.enabled);
+    setVersion(result.data.version);
     setNotice(t(result.data.enabled ? 'on' : 'off'));
   }
 
@@ -81,6 +85,17 @@ export function RecommendationSetting({
             onChange={(event) => void change(event.target.checked)}
           />
         </SwitchList>
+        {enabled && version !== MEASUREMENT_CONSENT_VERSION && (
+          <div className={styles.history} data-recommendation="renew">
+            <div>
+              <b>{t('renewTitle')}</b>
+              <small>{t('renewText')}</small>
+            </div>
+            <TextButton disabled={switching} onClick={() => void change(true)}>
+              {t('renew')}
+            </TextButton>
+          </div>
+        )}
         {enabled && (
           <div className={styles.history}>
             <div>

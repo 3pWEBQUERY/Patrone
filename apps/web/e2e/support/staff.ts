@@ -52,11 +52,14 @@ export async function newPerson(
   browser: Browser,
   label: string,
   viewport: { width: number; height: number } | null,
+  /** The browser's name; a context of its own says «HeadlessChrome», which counts as a program. */
+  userAgent?: string,
 ): Promise<{ page: Page; email: string }> {
   const context = await browser.newContext({
     baseURL: WEB_ORIGIN,
     locale: 'de-CH',
     ...(viewport === null ? {} : { viewport }),
+    ...(userAgent === undefined ? {} : { userAgent }),
   });
   const page = await context.newPage();
   const email = await signUp(page, label);

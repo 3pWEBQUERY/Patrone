@@ -78,8 +78,9 @@ describe('tenant matrix (criterion 15)', () => {
   });
 
   it('seeded creator A with the data the probes must not reveal', async () => {
-    // F-05 added A's question with its answer (and its id).
-    expect(world.markers).toHaveLength(87);
+    // F-05 added A's question with its answer (and its id); F-48 A's short link.
+    expect(world.markers).toHaveLength(90);
+    expect(await client.shortLink.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.faqEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);
     expect(await client.collectionPost.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
@@ -363,6 +364,17 @@ describe('tenant matrix (criterion 15)', () => {
     expect(await client.priceTemplate.findMany({ select: { id: true, name: true } })).toEqual([
       { id: world.a.priceTemplateId, name: world.a.priceTemplateName },
     ]);
+  });
+
+  it('left A’s short link as it was, without a click, after all probes (F-48)', async () => {
+    expect(
+      await client.shortLink.findMany({
+        where: { creatorId: world.a.creatorId },
+        select: { id: true, name: true },
+      }),
+    ).toEqual([{ id: world.a.shortLinkId, name: world.a.shortLinkName }]);
+    expect(await client.shortLinkClickDay.count()).toBe(0);
+    expect(await client.saleOrigin.count()).toBe(0);
   });
 
   it('left creator A signed in and A’s link unused after all probes', async () => {

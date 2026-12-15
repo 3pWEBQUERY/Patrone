@@ -105,6 +105,7 @@ model User {
   payoutReviews         PayoutReview[]         @relation("PayoutReviewBy")
   payoutHolds           PayoutHold[]           @relation("PayoutHoldBy")
   payoutReleases        PayoutHold[]           @relation("PayoutHoldReleasedBy")
+  saleOrigins           SaleOrigin[]
 
   @@map("users")
 }
@@ -317,6 +318,9 @@ model Creator {
   tierClosureMembers   TierClosureMember[]
   analyticsDays        AnalyticsDay[]
   postViewDays         PostViewDay[]
+  shortLinks           ShortLink[]
+  shortLinkClickDays   ShortLinkClickDay[]
+  saleOrigins          SaleOrigin[]
   analyticsProgress    AnalyticsProgress?
   monthlyStatements    MonthlyStatement[]
   inboxSettings        InboxSettings?
@@ -2615,6 +2619,8 @@ model Order {
   /// The paid message born from it (section 24).
   message    Message?
 
+  origin SaleOrigin?
+
   @@unique([id, creatorId])
   @@unique([paymentId, creatorId])
   @@index([creatorId, createdAt])
@@ -2766,6 +2772,7 @@ model Subscription {
   recoveries    PaymentRecovery[]
   closures      PageClosureMember[]
   tierClosures  TierClosureMember[]
+  origin        SaleOrigin?
 
   @@unique([id, creatorId])
   @@index([creatorId, status])
@@ -3711,4 +3718,78 @@ model PostViewDay {
   @@id([postId, day])
   @@index([creatorId, postId])
   @@map("post_view_days")
+}
+
+/// Where a channel comes from (F-48): «Direkt», «Suche», or a name.
+enum ChannelKind {
+  direct
+  search
+  named
+
+  @@map("channel_kind")
+}
+
+/// A short link of a creator (F-48, W-3): <address>.<domain>/k/<code> opens
+/// the page and names the channel, e.g. «Instagram». Deleting it ends the
+/// link; the channel of purchases made through it stays.
+model ShortLink {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  /// Seven letters and digits (check constraint), unique per creator.
+  code      String
+  /// The channel's name, 1 to 40 characters, trimmed (check constraint).
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator   Creator             @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  clickDays ShortLinkClickDay[]
+
+  @@unique([creatorId, code])
+  @@unique([id, creatorId])
+  @@map("short_links")
+}
+
+/// Clicks on a short link by day (F-48): counters only, with nothing that
+/// names a person; the team and recognisable bots are not counted.
+model ShortLinkClickDay {
+  linkId    String   @map("link_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  /// The day in Zurich.
+  day       DateTime @db.Date
+  /// At least 1 (check constraint).
+  clicks    Int
+
+  creator Creator   @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  link    ShortLink @relation(fields: [linkId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([linkId, day])
+  @@index([creatorId, linkId])
+  @@map("short_link_click_days")
+}
+
+/// The channel a fan came through before a purchase or a membership (F-48):
+/// kept only for a signed-in fan who consents to the measurement (F-08,
+/// trigger), deleted when the consent is withdrawn, never changed. Exactly
+/// one of order and membership; the fan is its buyer or member (trigger).
+model SaleOrigin {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  creatorId      String      @map("creator_id") @db.Uuid
+  userId         String      @map("user_id") @db.Uuid
+  orderId        String?     @map("order_id") @db.Uuid
+  subscriptionId String?     @map("subscription_id") @db.Uuid
+  channelKind    ChannelKind @map("channel_kind")
+  /// Only for `named`, 1 to 40 characters, trimmed (check constraint).
+  channelName    String?     @map("channel_name")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator      Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  order        Order?        @relation(fields: [orderId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  subscription Subscription? @relation(fields: [subscriptionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([orderId, creatorId])
+  @@unique([subscriptionId, creatorId])
+  @@index([creatorId, channelKind])
+  @@index([userId])
+  @@map("sale_origins")
 }

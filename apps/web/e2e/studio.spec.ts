@@ -236,6 +236,7 @@ test.describe('Studio', () => {
     const note = dialog.getByLabel('Notiz');
     await expect(note).toBeFocused();
     await expect(dialog.getByText('Aktiv', { exact: true })).toBeVisible();
+    await expect(dialog.locator('[data-member-origin]')).toHaveText('Herkunft: Unbekannt');
     await note.fill('x'.repeat(601));
     await dialog.getByRole('button', { name: 'Notiz speichern' }).click();
     await expect(dialog.getByText('Eine Notiz hat höchstens 600 Zeichen.')).toBeVisible();
@@ -281,9 +282,10 @@ test.describe('Studio', () => {
     const members = await csv;
     expect(members.suggestedFilename()).toMatch(/^aera-mitglieder-\d{4}-\d{2}-\d{2}\.csv$/);
     const rows = (await readFile(await members.path(), 'utf8')).split('\r\n');
-    expect(rows[0]).toBe('﻿Name;E-Mail;Stufe;Mitglied seit;Status;Notiz');
+    expect(rows[0]).toBe('﻿Name;E-Mail;Stufe;Mitglied seit;Status;Herkunft;Notiz');
+    // Without consent to the measurement, the origin stays empty (F-48).
     expect(rows.find((row) => row.startsWith(`;${ruth};`))).toMatch(
-      /;Mitglied;\d{4}-\d{2}-\d{2};Aktiv;Spielt selbst Bratsche\.$/,
+      /;Mitglied;\d{4}-\d{2}-\d{2};Aktiv;;Spielt selbst Bratsche\.$/,
     );
     expect(rows.find((row) => row.startsWith(`;${otto};`))).toContain(';Gekündigt;');
     expect(rows.find((row) => row.startsWith('Bea Muster;'))).toMatch(/^Bea Muster;bea-1-/);

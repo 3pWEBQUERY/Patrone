@@ -793,3 +793,28 @@
     grid-column: 1 / -1;
   }
 }
+
+/* ── Short links (F-48) ── */
+.shortLinkForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 12px;
+  margin-bottom: 14px;
+}
+.shortLinkForm > :first-child {
+  flex: 1 1 260px;
+}
+/* The button sits level with the field, below its label; on the phone it goes below. */
+.shortLinkForm > button {
+  margin-top: 26px;
+}
+@media (max-width: 600px) {
+  .shortLinkForm > button {
+    margin-top: 0;
+  }
+}
+.shortLinkCopy code {
+  padding: 4px 8px;
+  font-size: 13.5px;
+}

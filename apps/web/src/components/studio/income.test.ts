@@ -17,6 +17,7 @@ import {
   partsOf,
   rowBadge,
   share,
+  shortLinkUrl,
   showsTax,
   statementPath,
   zurichDay,
@@ -322,6 +323,15 @@ describe('paths', () => {
   it('downloads a month’s statement in the language of the page', () => {
     expect(statementPath('c-1', '2026-11', 'de-CH')).toBe(
       '/v1/creators/c-1/statements/2026-11?locale=de-CH',
+    );
+  });
+});
+
+describe('short links (F-48)', () => {
+  it('puts the code below /k/ of the page', () => {
+    expect(shortLinkUrl('https://mira.aera.ch/', 'abc2345')).toBe('https://mira.aera.ch/k/abc2345');
+    expect(shortLinkUrl('http://mira.aera.test:3000/', 'abc2345')).toBe(
+      'http://mira.aera.test:3000/k/abc2345',
     );
   });
 });

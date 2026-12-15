@@ -6,6 +6,7 @@ import {
   type Money,
   type RevenueKind,
 } from '@aera/domain';
+import type { ChannelView } from './model';
 
 /**
  * The money of the studio as the web shows it (apps/api/src/income.ts):
@@ -148,6 +149,32 @@ export interface InsightsView {
     /** Purchases per preview view, per mille; null without preview views. */
     readonly purchaseRatePermille: number | null;
   }[];
+  /** Active members by the channel they joined through (F-48), most first. */
+  readonly membersByChannel: readonly { readonly channel: ChannelView; readonly members: number }[];
+  /** Gross of the last 30 days by channel (F-48), largest first. */
+  readonly byChannel: readonly { readonly channel: ChannelView; readonly revenue: ConvertedView }[];
+}
+
+/** GET /v1/creators/:id/short-links (F-48). */
+export interface ShortLinkView {
+  readonly id: string;
+  readonly code: string;
+  readonly name: string;
+  readonly createdAt: string;
+  /** Clicks in the last 30 days, today included. */
+  readonly recentClicks: number;
+  readonly clicks: number;
+}
+
+export interface ShortLinksView {
+  readonly links: readonly ShortLinkView[];
+  /** How many short links a page keeps at most. */
+  readonly max: number;
+}
+
+/** A short link's address: <address>.<domain>/k/<code>. */
+export function shortLinkUrl(page: string, code: string): string {
+  return new URL(`k/${code}`, page).href;
 }
 
 /** «Mein Bereich» after going live: the month so far (MB-9). */

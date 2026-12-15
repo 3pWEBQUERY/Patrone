@@ -239,6 +239,10 @@ export const apiSchema = platformSchema.extend({
   COMMENTS_PER_USER_PER_HOUR: positiveInt.default(30),
   // F-72: post views one IP address may report per hour; more are not counted.
   POST_VIEWS_PER_IP_PER_HOUR: positiveInt.default(600),
+  // F-48: how long the browser keeps the channel before a purchase, in days.
+  ORIGIN_KEEP_DAYS: positiveInt.max(365).default(30),
+  // F-48: clicks on short links one IP address may make per hour; more are not counted.
+  SHORT_LINK_CLICKS_PER_IP_PER_HOUR: positiveInt.default(60),
   SPOT_CHECK_SIZE: positiveInt.max(500),
   SPOT_CHECK_DAYS: positiveInt,
   SPOT_CHECK_DUE_HOURS: positiveInt,
@@ -531,6 +535,12 @@ export interface ApiConfig extends PlatformConfig {
   comments: { perUserPerHour: number };
   /** Views of posts (F-72): how many one IP address may report per hour. */
   postViews: { perIpPerHour: number };
+  /**
+   * Where fans come from (F-48): how many days the browser keeps the channel
+   * before a purchase, and how many clicks on short links one IP address may
+   * make per hour.
+   */
+  origins: { keepDays: number; clicksPerIpPerHour: number };
   /** The support's address the Studio names (F-75, point 7); null while none is set. */
   supportEmail: string | null;
   stripe: StripeConfig | null;
@@ -1102,6 +1112,10 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
     },
     comments: { perUserPerHour: parsed.COMMENTS_PER_USER_PER_HOUR },
     postViews: { perIpPerHour: parsed.POST_VIEWS_PER_IP_PER_HOUR },
+    origins: {
+      keepDays: parsed.ORIGIN_KEEP_DAYS,
+      clicksPerIpPerHour: parsed.SHORT_LINK_CLICKS_PER_IP_PER_HOUR,
+    },
     supportEmail: parsed.SUPPORT_EMAIL ?? null,
     stripe,
     checkout,

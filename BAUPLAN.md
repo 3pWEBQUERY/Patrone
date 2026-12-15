@@ -2395,15 +2395,15 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
 
   | Teil | Fragen | Inhalt | Stand |
   | --- | --- | --- | --- |
-  | 1 | F-68, F-77, F-40, F-65, F-37, F-43, F-32 | Favicon; Rückweg nach dem zweiten Faktor; Trinkgeld-Beträge je Währung; Hinweis bei doppelter Mitgliedschaft; Geburtsdatum nach der Auszahlung fest, Messereignisse 90 Tage; Bildbeschreibung; «Speichert …» mit Wiederholung | offen |
-  | 2 | F-33, F-34, F-50 | Anmeldelink in einem anderen Browser; Wiederherstellungscodes; Weg nach der Anmeldung in den Fan-Bereich | offen |
-  | 3 | F-05, F-38, F-31, F-39 | FAQ und «Termine» im Baukasten; Schrift, Logo und dunkler Modus; Sprachwahl und `/en`; Währung aus der Browsersprache | offen |
-  | 4 | F-44, F-47, F-46, F-41, F-59 | Länge des Anrisses; Serien; Kommentare, Reaktionen und Anpinnen mit Anzeigename; Follower-Stufe; Zugang zu gelöschten Käufen | offen |
-  | 5 | F-12, F-63, F-53, F-54 | Pro-Tarif durch Admins; Stufe mit Mitgliedern löschen; Auszahlungskonto der erziehungsberechtigten Person und Ablehnung; Kontolöschung mit Auszahlungskonto | offen |
-  | 6 | F-49, F-72, F-48 | Meldegründe, Widerspruch und Rückmeldung; Aufrufe und Kaufquote; Kurzlinks und Herkunft | offen |
+  | 1 | F-68, F-77, F-40, F-65, F-37, F-43, F-32 | Favicon; Rückweg nach dem zweiten Faktor; Trinkgeld-Beträge je Währung; Hinweis bei doppelter Mitgliedschaft; Geburtsdatum nach der Auszahlung fest, Messereignisse 90 Tage; Bildbeschreibung; «Speichert …» mit Wiederholung | erledigt |
+  | 2 | F-33, F-34, F-50 | Anmeldelink in einem anderen Browser; Wiederherstellungscodes; Weg nach der Anmeldung in den Fan-Bereich | erledigt |
+  | 3 | F-05, F-38, F-31, F-39 | FAQ und «Termine» im Baukasten; Schrift, Logo und dunkler Modus; Sprachwahl und `/en`; Währung aus der Browsersprache | erledigt |
+  | 4 | F-44, F-47, F-46, F-41, F-59 | Länge des Anrisses; Serien; Kommentare, Reaktionen und Anpinnen mit Anzeigename; Follower-Stufe; Zugang zu gelöschten Käufen | erledigt |
+  | 5 | F-12, F-63, F-53, F-54 | Pro-Tarif durch Admins; Stufe mit Mitgliedern löschen; Auszahlungskonto der erziehungsberechtigten Person und Ablehnung; Kontolöschung mit Auszahlungskonto | erledigt |
+  | 6 | F-49, F-72, F-48 | Meldegründe, Widerspruch und Rückmeldung; Aufrufe und Kaufquote; Kurzlinks und Herkunft | erledigt |
 
 - **Nicht in diesem Abschnitt:** was nur Alexander lösen kann (Liste oben in `docs/OFFENE-FRAGEN.md`), und F-45, das an F-22 hängt.
-- **Stand:** in Arbeit (15.12.2026). 41 Fragen sind erledigt und durchgestrichen, 26 entschieden und im Bau, 18 warten auf Alexander (mit F-85 neu, F-45 hängt an F-22).
+- **Stand:** erledigt (15.12.2026). Alle 26 Fragen der sechs Teile sind gebaut, je mit Commit und Nachtrag im Bericht `docs/berichte/30-entscheide.md`, und in `docs/OFFENE-FRAGEN.md` durchgestrichen. Dort sind jetzt 67 Fragen erledigt; 19 warten auf Alexander (F-17 bis F-27, F-45, F-52, F-56, F-57, F-78, F-79, F-85, F-86), F-45 hängt an F-22.
 
 ---
 

@@ -677,3 +677,75 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
   - Die Bot-Erkennung ist eine Näherung: Programme, die sich als Browser ausgeben, zählen mit.
   - Die Kaufquote bleibt eine Näherung (Punkt 2 der Frage): Aera ordnet Aufrufe und Käufe nicht derselben Person zu. Wer den Beitrag auf einem anderen Gerät kauft oder ihn über einen geteilten Link findet, verschiebt die Quote.
   - Die Herkunft je Beitrag hängt an F-48.
+
+## F-48 Kurzlinks und Herkunft
+
+- **Gebaut:**
+  - **Kurzlinks:** Der Creator legt sie im Studio unter «Auswertungen» an, in der neuen Karte «Kurzlinks». Er gibt jedem Link den Namen eines Kanals, etwa «Instagram».
+    - Ein Link hat die Form `<adresse>.<domain>/k/<code>`. Der Code hat 7 Zeichen aus 31 gut lesbaren Buchstaben und Ziffern (ohne i, l, o, 0, 1).
+    - Die Karte zeigt je Link den Kanal, die Adresse mit «Link kopieren», die Klicks der letzten 30 Tage und alle Klicks. «Löschen» fragt vorher nach.
+    - Höchstens 100 Links je Seite (`SHORT_LINKS_PER_CREATOR`). Namen haben 1 bis 40 Zeichen.
+    - Die Karte steht auch ohne Einnahmen unter dem Leerzustand: Links werden vor dem ersten Kauf verteilt.
+  - **Weg eines Kurzlinks:**
+    - `/k/<code>` leitet mit 302 auf die Seite weiter und hängt `?k=<code>` an. Ein unbekannter Code führt ebenfalls auf die Seite.
+    - Die Seite meldet die Ankunft einmal je Seitenaufruf an `POST /v1/pages/:address/visit`: den Code, `utm_source` und die verweisende Seite. Danach nimmt sie `k` aus der Adresse. So zählt ein Neuladen oder ein kopierter Link nicht noch einmal.
+    - Die Weiterleitung selbst zählt nichts. Vorschau-Dienste, die nur die Adresse abrufen, zählen damit nicht.
+  - **Klicks:** Sie werden je Link und Tag gezählt (Tabelle `short_link_click_days`), ohne Bezug zu einer Person.
+    - Nicht gezählt werden das Team, Programme (dieselbe Erkennung wie bei F-72) und mehr als 60 Klicks je IP-Adresse und Stunde (`SHORT_LINK_CLICKS_PER_IP_PER_HOUR`, Beispielwert). Die IP-Adresse steht nur als Hashwert und nur eine Stunde im Zwischenspeicher.
+  - **Kanal:**
+    - Der Kurzlink nennt den Kanal mit seinem Namen. Ohne Kurzlink zählt `utm_source`. Sonst entscheidet die verweisende Seite: eine Suchmaschine gilt als «Suche», alles andere als «Direkt».
+    - Ein Schritt innerhalb der eigenen Seite ändert nichts.
+    - «Direkt» ersetzt keinen gemerkten Kanal. Sonst würde ein Neuladen oder ein Lesezeichen «Instagram» wieder löschen. Das ist meine Auslegung von «es zählt der letzte Kanal vor dem Kauf».
+  - **Merken nur mit Einwilligung** (Entscheid bis F-17):
+    - Den Kanal merkt sich nur der Browser eines angemeldeten Fans, der der Messung in ihrer neuen Fassung zustimmt.
+    - Gespeichert wird er in einem eigenen Cookie der Seite: HttpOnly, nur für den Host der Seite, nur an `/v1/` geschickt, 30 Tage (`ORIGIN_KEEP_DAYS`), ohne Kennung der Person.
+    - Bei allen anderen wird kein Cookie gesetzt, und ein altes wird gelöscht.
+  - **Herkunft eines Kaufs:** Beim Öffnen eines Einzelkaufs, eines Produkts, eines Trinkgelds oder einer Mitgliedschaft wird der Kanal aus dem Cookie in `sale_origins` festgehalten. Das geschieht nur, wenn die Einwilligung dann noch gilt.
+    - Die Datenbank prüft das selbst: Einwilligung, nicht anonymisiert, Käufer und Creator passen. Ein Eintrag lässt sich nicht ändern.
+    - Wird die Einwilligung zurückgezogen oder das Konto gelöscht, löscht die Datenbank die Herkunft aller Käufe dieser Person.
+    - Ein Fehler hier bricht keinen Kauf ab; er wird nur protokolliert.
+  - **Studio:**
+    - Unter «Auswertungen» gibt es die Karte «Herkunft der Mitglieder» (aktive Mitglieder nach Kanal, wie die Vorlage) und neu «Umsatz je Kanal» (letzte 30 Tage, brutto).
+    - Im Dialog zum Mitglied steht die Zeile «Herkunft», wie in der Vorlage. Der CSV-Export der Mitglieder hat die Spalte «Herkunft» zwischen Status und Notiz.
+    - Ohne bekannten Kanal steht «Unbekannt».
+  - **Einwilligung:**
+    - Die Fassung der Messung heisst neu `messung-2026-12b`. Die Texte im Onboarding und unter «Konto › Daten › Persönliche Empfehlung» nennen jetzt auch den Kanal eines Kaufs. Sie sagen auch, dass der Creator diesen Kanal sieht.
+    - Wer der alten Fassung zugestimmt hat, behält die Empfehlung, aber für ihn wird kein Kanal gemerkt. Er sieht «Zustimmung erneuern» mit einer Erklärung.
+    - Der Datenexport der Person enthält die Herkunft ihrer Käufe (Teil `origins`), und ihre Auskunft (`privacy.ts`) ebenfalls.
+  - **Datenbank:** Migration `20261215230000_herkunft` mit `short_links`, `short_link_click_days` und `sale_origins`.
+    - Dazu Prüfregeln (Code, Name, Klicks ≥ 1, genau ein Ziel) und drei Trigger (Einwilligung beim Anlegen, unveränderlich, Löschen beim Widerruf) mit dem Fehlercode AE036.
+    - Alle drei Tabellen gehören zum Mandanten.
+    - Das eigene SQL in `packages/db/src/origins.ts` ist in der Architekturregel 4 freigegeben: gebunden, auf `creator_id` gefiltert. Dazu kommt eine Sperre beim Anlegen, damit die Grenze von 100 Links auch bei gleichzeitigen Anfragen hält.
+- **Tests:**
+  - Domain 631 bestanden. Neu in `channel.test.ts`: Kanalnamen, Suchmaschinen, Ankunft, Cookie-Werte, Codes.
+  - Datenbank 660 bestanden. Neu in `origins.test.ts` (8 Tests): Links und Grenze, Klicks, Herkunft nur mit Einwilligung und passendem Käufer, unveränderlich, Löschen beim Widerruf, Mitglieder und Umsatz je Kanal, fremder Creator.
+  - Konfiguration 80, Worker 312 bestanden. Der Datenexport hat jetzt den Teil `origins`.
+  - API: neu `origins.test.ts` mit 11 Tests. Sie decken ab:
+    - Links im Studio und ihre Grenze, Zählen der Klicks samt Grenze je IP-Adresse;
+    - Cookie nur bei Einwilligung zur neuen Fassung;
+    - Reihenfolge von Kurzlink, `utm_source` und Suche, und dass «Direkt» einen gemerkten Kanal behält;
+    - Herkunft bei Kauf und Mitgliedschaft, und die Kennzahlen im Studio.
+    - Ausserdem: Die CSV-Erwartungen im Studio haben die neue Spalte, die Matrix der Mandantentrennung führt die vier neuen Wege, und Welt A hat einen Kurzlink, den B weder sieht noch anklickt.
+  - Web 455 bestanden. Neu: Ankunft und Weiterleitung (`visit.test.ts`), Kanalnamen und Adresse eines Kurzlinks.
+  - Lint, Typprüfung und Tests über alle Pakete: 42 von 42 Aufgaben erfolgreich, API 1136 von 1136 bestanden.
+  - Browser Chromium 1440 und 390 px:
+    - Neu `herkunft.spec.ts`. Der Creator legt einen Kurzlink an (zuerst ohne Namen: Fehlermeldung). Ein Gast und ein Fan mit Einwilligung kommen über ihn auf die Seite, und `k` verschwindet aus der Adresse. Der Fan lädt neu und tritt bei.
+    - Das Studio zeigt danach 2 Klicks, «Instagram 1» in «Herkunft der Mitglieder» und CHF 5.00 in «Umsatz je Kanal». Der Dialog zeigt «Herkunft: Instagram». Nach dem Löschen des Links bleibt die Herkunft.
+    - Bei 4 Wiederholungen je Breite: 8 bestanden.
+    - **Gefundener Fehler:** In der ersten Fassung schlug der Test bei 3 Wiederholungen zweimal fehl («Direkt» statt «Instagram»). Ursache: Die Meldung lief im Entwicklungsmodus doppelt. Die zweite Meldung kam schon ohne Code an und überholte die erste. Jetzt meldet die Seite nur einmal je Seitenaufruf.
+    - Erneut gelaufen: `studio`, `entdecken` (neue Texte, Spalte «Herkunft», «Herkunft: Unbekannt»), `einnahmen`, `mitgliedschaften`, `kauf` und `onboarding`, 50 bestanden.
+    - Die ganze Browser-Suite lief für F-48 nicht.
+  - Fotos:
+    - `bilder/30-entscheide/kurzlinks-390.png` und `kurzlinks-1440.png`;
+    - `herkunft-390.png`, `herkunft-umsatz-390.png` und `herkunft-1440.png`;
+    - `herkunft-mitglied-390.png` und `herkunft-mitglied-1440.png`.
+- **Abweichungen und Offenes:**
+  - Keine Vorlage zeigt Kurzlinks. Die Karte ist aus den Bauteilen des Studios gebaut (Feld, Tabelle wie «Umsatz je Beitrag», Bestätigung wie beim Löschen eines Kommentars).
+    - Auf dem Handy scrollt die Tabelle seitlich wie die anderen Tabellen des Studios.
+    - Die Adresse bricht in der Spalte «Link» um.
+  - Die Untertitel weichen bewusst von der Vorlage ab. Statt «Aktive Mitglieder nach erstem Kontakt» steht «nach dem Kanal, über den sie beigetreten sind», weil der letzte Kanal vor dem Kauf zählt.
+  - Gäste und Fans ohne (neue) Einwilligung bekommen keine Herkunft. Sie stehen als «Unbekannt» in den Zahlen. Bis F-17 entschieden ist, bleibt «Unbekannt» deshalb wohl der grösste Posten.
+  - Ein Verweis von instagram.com ohne Kurzlink zählt nach dem Vorschlag als «Direkt». Erkannt werden nur Suchmaschinen.
+  - Die Herkunft je Beitrag (Hinweis bei F-72) ist nicht gebaut. Gebaut ist der Umsatz je Kanal über alle Erlösarten.
+  - Ob Cookie und Klickzähler eine Einwilligung brauchen, klärt weiter die Fachperson (F-17).
+  - Nebenbei behoben: Ein Test des Datenexports im Worker brauchte seit F-49 einen Meldegrund. Er fiel erst auf, als die Vorlage der Test-Datenbank neu gebaut wurde. Frühere Gesamtläufe haben also womöglich mit einer älteren Vorlage geprüft.

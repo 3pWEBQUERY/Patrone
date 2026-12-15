@@ -78,7 +78,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-45 | Standbild und Ausschnitt bei Video und Audio | Standbild und Ausschnitt (M-4) in 9 | vor 16 | offen |
 | ~~F-46~~ | ~~Kommentare: Name der Fans, Reaktionen, Anpinnen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-47~~ | ~~Was eine Serie von einer Sammlung unterscheidet~~ | – | – | entschieden (Claude), erledigt |
-| F-48 | Kurzlinks und Herkunftsmessung | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
+| ~~F-48~~ | ~~Kurzlinks und Herkunftsmessung~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-49~~ | ~~Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-50~~ | ~~Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-51~~ | ~~Wer gilt als neuer Creator (Verzögerung der Überweisung)~~ | – | – | entschieden (Claude), erledigt |
@@ -513,7 +513,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** Serien (I-5) aus Abschnitt 10. Gebraucht vor Abschnitt 12 (Studio «Inhalte»).
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
-### F-48 Kurzlinks und Herkunftsmessung
+### ~~F-48 Kurzlinks und Herkunftsmessung~~
 - **Frage:** Wie sehen Kurzlinks aus, wer legt sie an, und wie wird die Herkunft eines Fans einem Kauf zugeordnet?
 - **Hintergrund:**
   - W-3 nennt Kurzlinks, UTM-Parameter und Umsatz je Kanal. Keine Vorlage zeigt Kurzlinks.
@@ -527,7 +527,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Bis zur Antwort:** Es gibt keine Kurzlinks, und die Seiten lesen keine UTM-Parameter.
 - **Blockiert:** Kurzlinks und UTM (W-3) aus Abschnitt 11, die Zuordnung zum Kauf in Abschnitt 19 und der Umsatz je Kanal in Abschnitt 23. Gebraucht vor Abschnitt 19.
 - **Seit Abschnitt 12 auch:** die Zeile «Herkunft» im Dialog zum Mitglied im Studio; sie fehlt bis zur Antwort.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Bis die Fachperson die Frage der Einwilligung klärt (F-17), merkt sich der Browser den Kanal nur bei angemeldeten Fans mit Einwilligung (F-08); Klicks auf Kurzlinks werden ohne Bezug zu einer Person gezählt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Bis die Fachperson die Frage der Einwilligung klärt (F-17), merkt sich der Browser den Kanal nur bei angemeldeten Fans mit Einwilligung (F-08); Klicks auf Kurzlinks werden ohne Bezug zu einer Person gezählt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-49 Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter~~
 - **Frage:** Wie genau laufen Meldungen und Sperren ab? Die PRD nennt Warteschlange, Fristen, Meldeweg für Urheberrecht, Begründung und Schalter (A-2 bis A-10), aber keine Einzelheiten. Keine Vorlage zeigt den Admin-Bereich.

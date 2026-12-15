@@ -217,6 +217,15 @@ export {
   type SeenPost,
 } from './post-views.js';
 export {
+  createOrigins,
+  type ChannelRevenue,
+  type MembersByChannel,
+  type NewShortLink,
+  type Origins,
+  type OriginTarget,
+  type ShortLinkRow,
+} from './origins.js';
+export {
   closureMembers,
   closureMessageOf,
   createClosures,

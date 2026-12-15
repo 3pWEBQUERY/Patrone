@@ -23,24 +23,33 @@ import {
   type InsightsView,
 } from './income';
 import { ConvertedNote, useConverted } from './Income';
+import { channelKey, channelText } from './model';
+import { ShortLinksCard } from './ShortLinks';
 import { Head, Kpi, NO_FIGURE, None, ReadTable } from './parts';
 import styles from './Studio.module.css';
 
 /**
  * «Auswertungen» (ST-3; F-70; template «Mein Bereich», studio): recurring
- * revenue, cancellations, rescued payments and where the money comes from.
- * «Herkunft der Mitglieder» waits for F-48.
+ * revenue, cancellations, rescued payments and where the money and the
+ * members come from (F-48), with the short links that name the channels.
  */
 export function InsightsArea({
   heading,
   creatorId,
+  csrfToken,
+  address,
+  domain,
   main,
   hasPayments,
 }: {
   heading: RefObject<HTMLHeadingElement | null>;
   creatorId: string;
+  csrfToken: string;
+  /** The page's address and domain, for the short links. */
+  address: string;
+  domain: string;
   main: string;
-  /** Without any payment the template shows the empty state alone. */
+  /** Without any payment the template shows the empty state, and the short links. */
   hasPayments: boolean;
 }) {
   const t = useTranslations('studio');
@@ -62,6 +71,9 @@ export function InsightsArea({
   }, [creatorId, hasPayments, attempt]);
 
   const head = <Head heading={heading} title={t('nav.insights')} />;
+  const links = (
+    <ShortLinksCard creatorId={creatorId} csrfToken={csrfToken} address={address} domain={domain} />
+  );
   if (!hasPayments) {
     return (
       <>
@@ -69,6 +81,7 @@ export function InsightsArea({
         <Card title={t('nav.insights')}>
           <None title={t('insights.none')}>{t('insights.noneText')}</None>
         </Card>
+        {links}
       </>
     );
   }
@@ -87,6 +100,7 @@ export function InsightsArea({
         ) : (
           <Spinner label={t('nav.insights')} />
         )}
+        {links}
       </>
     );
   }
@@ -94,6 +108,7 @@ export function InsightsArea({
     <>
       {head}
       <Figures view={result.view} main={main} />
+      {links}
     </>
   );
 }
@@ -101,6 +116,7 @@ export function InsightsArea({
 function Figures({ view, main }: { view: InsightsView; main: string }) {
   const t = useTranslations('studio.insights');
   const kinds = useTranslations('studio.income.kinds');
+  const channels = useTranslations('studio.channels');
   const format = useFormatter();
   const converted = useConverted();
   const churn = churnPercent(view.churn.permille);
@@ -124,6 +140,7 @@ function Figures({ view, main }: { view: InsightsView; main: string }) {
     ...view.months.map((entry) => entry.mrr),
     ...view.byKind.map((entry) => entry.revenue),
     ...view.byPost.map((entry) => entry.revenue),
+    ...view.byChannel.map((entry) => entry.revenue),
   ];
   const chart = view.mrr.amount > 0 || view.months.some((entry) => entry.mrr.amount > 0);
 
@@ -177,6 +194,30 @@ function Figures({ view, main }: { view: InsightsView; main: string }) {
             />
           )}
         </Card>
+        {view.membersByChannel.length > 0 && (
+          <Card title={t('byOrigin')} sub={t('byOriginSub')}>
+            <MeterList
+              rows={view.membersByChannel.map((entry) => ({
+                key: channelKey(entry.channel),
+                name: channelText(entry.channel, channels),
+                value: entry.members,
+                shown: format.number(entry.members),
+              }))}
+            />
+          </Card>
+        )}
+        {view.byChannel.length > 0 && (
+          <Card title={t('byChannel')} sub={t('byChannelSub')}>
+            <MeterList
+              rows={view.byChannel.map((entry) => ({
+                key: channelKey(entry.channel),
+                name: channelText(entry.channel, channels),
+                value: entry.revenue.amount,
+                shown: converted(entry.revenue),
+              }))}
+            />
+          </Card>
+        )}
       </div>
       {view.byPost.length > 0 && (
         <Card title={t('byPost')} sub={t('byPostSub')}>

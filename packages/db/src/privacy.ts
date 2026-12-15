@@ -216,6 +216,15 @@ export interface PersonalData {
       readonly createdAt: Date;
     }[];
   };
+  /** The channel the person came through before a purchase, with consent (F-48). */
+  readonly origins: readonly {
+    readonly creatorId: string;
+    readonly orderId: string | null;
+    readonly subscriptionId: string | null;
+    readonly channel: 'direct' | 'search' | 'named';
+    readonly name: string | null;
+    readonly createdAt: Date;
+  }[];
   readonly exports: readonly {
     readonly id: string;
     readonly status: string;
@@ -346,6 +355,7 @@ export function createPrivacy(
         playback,
         watchlist,
         signals,
+        origins,
         exports,
       ] = await Promise.all([
         client.order.findMany({
@@ -551,6 +561,18 @@ export function createPrivacy(
           select: { kind: true, creatorId: true, creatorType: true, createdAt: true },
           orderBy: [oldestFirst, { id: 'asc' }],
         }),
+        client.saleOrigin.findMany({
+          where: { userId },
+          select: {
+            creatorId: true,
+            orderId: true,
+            subscriptionId: true,
+            channelKind: true,
+            channelName: true,
+            createdAt: true,
+          },
+          orderBy: [oldestFirst, { id: 'asc' }],
+        }),
         client.dataExport.findMany({
           where: { userId },
           select: {
@@ -582,6 +604,7 @@ export function createPrivacy(
         ...playback.map((row) => row.creatorId),
         ...watchlist.map((row) => row.creatorId),
         ...signals.flatMap((row) => (row.creatorId === null ? [] : [row.creatorId])),
+        ...origins.map((row) => row.creatorId),
       ]);
       const addressRows =
         named.size === 0
@@ -630,6 +653,11 @@ export function createPrivacy(
         uploads: uploads.map((row) => ({ ...row, byteSize: Number(row.byteSize) })),
         playback,
         discover: { watchlist, signals },
+        origins: origins.map(({ channelKind, channelName, ...row }) => ({
+          ...row,
+          channel: channelKind,
+          name: channelName,
+        })),
         exports,
         addresses: new Map(addressRows.map((row) => [row.id, row.slug])),
       };

@@ -1,6 +1,8 @@
 import { STUDIO_AREAS } from '@aera/domain';
 import { describe, expect, it } from 'vitest';
 import {
+  channelKey,
+  channelText,
   checkDiscount,
   discountFormOf,
   areaOfPath,
@@ -28,6 +30,7 @@ function member(userId: string, note: string | null = null): MemberView {
     canceledAt: null,
     resumesAt: null,
     note,
+    origin: null,
   };
 }
 
@@ -162,5 +165,28 @@ describe('the discount on cancelling (F-04, F-62)', () => {
       percent: true,
       months: false,
     });
+  });
+});
+
+describe('channels (F-48)', () => {
+  const t = (key: 'direct' | 'search' | 'unknown') =>
+    ({ direct: 'Direkt', search: 'Suche', unknown: 'Unbekannt' })[key];
+
+  it('names a channel by its name, else «Direkt», «Suche» or «Unbekannt»', () => {
+    expect(channelText({ kind: 'named', name: 'Instagram' }, t)).toBe('Instagram');
+    expect(channelText({ kind: 'direct', name: null }, t)).toBe('Direkt');
+    expect(channelText({ kind: 'search', name: null }, t)).toBe('Suche');
+    expect(channelText(null, t)).toBe('Unbekannt');
+  });
+
+  it('keys each channel apart', () => {
+    const keys = [
+      channelKey({ kind: 'named', name: 'Instagram' }),
+      channelKey({ kind: 'named', name: 'Newsletter' }),
+      channelKey({ kind: 'direct', name: null }),
+      channelKey({ kind: 'search', name: null }),
+      channelKey(null),
+    ];
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });

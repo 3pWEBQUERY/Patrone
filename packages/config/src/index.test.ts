@@ -339,6 +339,19 @@ describe('loadApiConfig', () => {
     );
   });
 
+  it('keeps the channel 30 days and counts 60 clicks of one IP address per hour unless set (F-48)', () => {
+    expect(loadApiConfig(apiEnv).origins).toEqual({ keepDays: 30, clicksPerIpPerHour: 60 });
+    expect(
+      loadApiConfig({ ...apiEnv, ORIGIN_KEEP_DAYS: '7', SHORT_LINK_CLICKS_PER_IP_PER_HOUR: '5' })
+        .origins,
+    ).toEqual({ keepDays: 7, clicksPerIpPerHour: 5 });
+    expect(() => loadApiConfig({ ...apiEnv, ORIGIN_KEEP_DAYS: '0' })).toThrow(/ORIGIN_KEEP_DAYS/);
+    expect(() => loadApiConfig({ ...apiEnv, ORIGIN_KEEP_DAYS: '366' })).toThrow(/ORIGIN_KEEP_DAYS/);
+    expect(() => loadApiConfig({ ...apiEnv, SHORT_LINK_CLICKS_PER_IP_PER_HOUR: '0' })).toThrow(
+      /SHORT_LINK_CLICKS_PER_IP_PER_HOUR/,
+    );
+  });
+
   it('limits the comments of one account per hour, 30 unless set (F-46)', () => {
     expect(loadApiConfig(apiEnv).comments).toEqual({ perUserPerHour: 30 });
     expect(loadApiConfig({ ...apiEnv, COMMENTS_PER_USER_PER_HOUR: '5' }).comments).toEqual({

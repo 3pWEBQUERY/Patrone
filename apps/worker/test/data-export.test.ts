@@ -375,7 +375,7 @@ describe('the archive', () => {
       },
       clock,
     );
-    await payTestOrder(
+    const tip = await payTestOrder(
       tenant,
       {
         kind: 'tip',
@@ -387,6 +387,14 @@ describe('the archive', () => {
       },
       clock,
     );
+    // The fan consents to the measurement: the channel of the tip is theirs (F-48).
+    await db.onboarding.setMeasurementConsent(s.fan.id, { version: 'messung-test', at: clock });
+    await db.origins.record(
+      s.creatorId,
+      s.fan.id,
+      { orderId: tip.id },
+      { kind: 'named', name: 'Instagram' },
+    );
     const open = await openOrder(tenant, order(kept));
     // The creator deleted one product: it stays its buyer's, with its name (F-59).
     await tenant.product.update({ where: { id: gone.id }, data: { deletedAt: clock } });
@@ -395,6 +403,15 @@ describe('the archive', () => {
     const { deps: d } = deps();
     await buildExport(d, asked.id, { final: false });
     const part = await partsOf(s.fan.id, asked.id);
+    expect(part('origins')).toEqual([
+      expect.objectContaining({
+        orderId: tip.id,
+        subscriptionId: null,
+        channel: 'named',
+        name: 'Instagram',
+        address: s.slug,
+      }),
+    ]);
     const purchases = part('purchases');
     const paid = { status: 'paid', paymentMethod: 'card', address: s.slug, currency: 'CHF' };
     expect(purchases).toEqual([
@@ -592,6 +609,7 @@ describe('the archive', () => {
     await db.moderation.report({
       target: { type: 'post', creatorId: s.creatorId, id: s.poll.id },
       kind: 'report',
+      reason: 'fraud',
       reporterUserId: s.fan.id,
       description: 'Irreführend',
       now: at(-HOUR),

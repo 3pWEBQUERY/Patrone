@@ -146,6 +146,10 @@ export interface World {
     readonly templateId: string;
     readonly templateName: string;
     readonly templateBody: string;
+    /** A short link of A's page (F-48), with its code and the channel's name. */
+    readonly shortLinkId: string;
+    readonly shortLinkCode: string;
+    readonly shortLinkName: string;
     /** A test alert of A's stream (section 25, F-74). */
     readonly streamAlertId: string;
   };
@@ -644,6 +648,13 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     quickSlot: 1,
   });
 
+  const shortLink = await db.origins.createLink(
+    creatorA.id,
+    { code: 'zqxwvkt', name: 'Geheimer-Kanal-A' },
+    5,
+  );
+  if (shortLink.kind !== 'created') throw new Error('The short link of A was not made');
+
   const streamToken = newToken();
   await renewStreamAlertLink(tenantA, {
     tokenHash: new Uint8Array(hashToken(streamToken)),
@@ -752,6 +763,9 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     templateId: replyTemplate.id,
     templateName: replyTemplate.name,
     templateBody: replyTemplate.body,
+    shortLinkId: shortLink.link.id,
+    shortLinkCode: shortLink.link.code,
+    shortLinkName: shortLink.link.name,
     streamAlertId: streamAlert.id,
   };
   return {

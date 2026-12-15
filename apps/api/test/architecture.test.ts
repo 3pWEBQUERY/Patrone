@@ -116,6 +116,8 @@ const RAW_SQL: Rule = {
       'the income figures of one creator from the ledger, each statement bound and filtered on creator_id; the daily summary under a lock per creator; the creators behind and the statements of a month across creators for the worker, only ids (section 23)',
     'packages/db/src/stream.ts':
       'the cron purge of stream alerts past STREAM_ALERT_KEEP_HOURS across creators, batched constant statement with bound values, under platform access with an audit entry (F-74)',
+    'packages/db/src/origins.ts':
+      'short links with their clicks, the channels of purchases and memberships, the revenue by channel; every statement bound and filtered on creator_id, the lock per creator while a link is made (F-48)',
     'packages/db/src/post-views.ts':
       'the views of posts by day, counted in one statement per report and summed with the purchases since the first counted day; both bound and filtered on creator_id (F-72)',
     'packages/db/src/payout-control.ts':

@@ -22,6 +22,7 @@ import { createRecoveries, type Recoveries } from './recoveries.js';
 import { createReversals, type Reversals } from './reversals.js';
 import { createIncome, type Income } from './income.js';
 import { createPostViews, type PostViews } from './post-views.js';
+import { createOrigins, type Origins } from './origins.js';
 import { createDiscovery, type Discovery } from './discovery.js';
 import { createClosures, type Closures } from './closures.js';
 import { createTierClosures, type TierClosures } from './tier-closures.js';
@@ -106,6 +107,7 @@ export interface Database {
   readonly income: Income;
   /** Views of posts by day, counters only (F-72). */
   readonly postViews: PostViews;
+  readonly origins: Origins;
   /** The discovery feed, the watch list and what the feed learns with consent (F-29). */
   readonly discovery: Discovery;
   /** Pages that run out while memberships end (section 20a, F-13): start, withdraw, complete. */
@@ -173,6 +175,7 @@ export function databaseFromClient(client: PrismaClient): Database {
     reversals: createReversals(client),
     income: createIncome(client),
     postViews: createPostViews(client),
+    origins: createOrigins(client),
     discovery: createDiscovery(client),
     closures: createClosures(client),
     tierClosures: createTierClosures(client),

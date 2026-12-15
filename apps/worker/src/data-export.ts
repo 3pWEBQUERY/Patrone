@@ -222,6 +222,7 @@ export function archiveParts(
       })),
       signals: data.discover.signals.map((row) => ({ ...row, address: address(row.creatorId) })),
     },
+    origins: data.origins.map((row) => ({ ...row, address: address(row.creatorId) })),
     exports: data.exports,
   };
 }
@@ -244,9 +245,7 @@ async function writeArchive(
     ...data.emails,
     ...data.playback,
     ...data.purchases,
-  ].flatMap(
-    ({ creatorId, postId }) => (postId === null ? [] : [{ creatorId, id: postId }]),
-  );
+  ].flatMap(({ creatorId, postId }) => (postId === null ? [] : [{ creatorId, id: postId }]));
   const productRefs = data.purchases.flatMap(({ creatorId, productId }) =>
     productId === null ? [] : [{ creatorId, id: productId }],
   );

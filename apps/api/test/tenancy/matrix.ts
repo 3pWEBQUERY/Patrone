@@ -1505,6 +1505,58 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       },
     ],
   },
+  'POST /v1/pages/:address/visit': {
+    tenancy: 'creator',
+    auth: 'public',
+    // A's draft page counts no click; B's page does not know A's code.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/pages/${world.a.slug}/visit`,
+        payload: { link: world.a.shortLinkCode, source: null, referrer: null },
+      },
+      {
+        method: 'POST',
+        url: '/v1/pages/kanal-b/visit',
+        payload: { link: world.a.shortLinkCode, source: null, referrer: null },
+      },
+    ],
+  },
+  'GET /v1/creators/:creatorId/short-links': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'GET', url: `/v1/creators/${world.a.creatorId}/short-links` }],
+  },
+  'HEAD /v1/creators/:creatorId/short-links': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/short-links` }],
+  },
+  'POST /v1/creators/:creatorId/short-links': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/short-links`,
+        payload: { name: 'Fremder Kanal' },
+      },
+    ],
+  },
+  'DELETE /v1/creators/:creatorId/short-links/:linkId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'DELETE',
+        url: `/v1/creators/${world.a.creatorId}/short-links/${world.a.shortLinkId}`,
+      },
+      {
+        method: 'DELETE',
+        url: `/v1/creators/${world.b.creatorId}/short-links/${world.a.shortLinkId}`,
+      },
+    ],
+  },
   'PUT /v1/creators/:creatorId/currency': {
     tenancy: 'creator',
     auth: 'signed_in',

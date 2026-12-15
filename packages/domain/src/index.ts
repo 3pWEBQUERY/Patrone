@@ -857,3 +857,23 @@ export {
   type WebhookBacklog,
 } from './monitoring/alerts';
 export { isLikelyBot, POST_VIEWS_PER_REPORT, purchaseRatePermille } from './posts/views';
+export {
+  arrivalChannel,
+  CHANNEL_KINDS,
+  CHANNEL_NAME_MAX,
+  channelCookieValue,
+  channelName,
+  channelOfCookie,
+  DIRECT,
+  isSearchHost,
+  isShortLinkCode,
+  namedChannel,
+  SEARCH,
+  SHORT_LINK_ALPHABET,
+  SHORT_LINK_CODE_LENGTH,
+  SHORT_LINKS_PER_CREATOR,
+  shortLinkCode,
+  type Arrival,
+  type Channel,
+  type ChannelKind,
+} from './origins/channel';
