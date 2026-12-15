@@ -2297,7 +2297,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Dienste web, api, worker und cron; Postgres, Redis, Bucket je Umgebung.
   - Variablen je Umgebung.
   - Migrationen vor dem Start, mit einem eigenen Datenbank-Benutzer. Die Dienste verbinden sich mit einem Benutzer, dem die Tabellen nicht gehören und der Trigger nicht abschalten kann; zu prüfen ist zusätzlich Row Level Security.
-  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan: `trash`, `uploads`, `sign-in-records` und `exchange-rates` (Abschnitt 7, nach dem Tageskurs der EZB um etwa 16 Uhr) je einmal täglich; `publish-scheduled` (Abschnitt 8) alle 5 Minuten; `stream-alerts` (Abschnitt 25) stündlich; dazu `onboarding-report` (wertet die letzten 30 Tage aus; den Zeitplan lege ich bei der Einrichtung fest).
+  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan: `trash`, `uploads`, `sign-in-records` und `exchange-rates` (Abschnitt 7, nach dem Tageskurs der EZB um etwa 16 Uhr) je einmal täglich; `publish-scheduled` (Abschnitt 8) alle 5 Minuten; `stream-alerts` (Abschnitt 25) stündlich; `onboarding-report` täglich (wertet die letzten 30 Tage aus und löscht Messereignisse nach `ONBOARDING_EVENT_RETENTION_DAYS`, F-37).
   - ClamAV als eigener Dienst, der seine Definitionen laufend aktualisiert (F-30).
   - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt.
   - Cloudflare davor. Wird ein öffentliches Bild (Profil, Titelbild) gelöscht, entfernt die API seine Adressen aus dem Cache; bis dahin bleibt es höchstens einen Tag (`max-age`) in Caches.

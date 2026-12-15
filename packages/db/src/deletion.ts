@@ -179,6 +179,7 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             data: {
               email: deletedEmail(userId),
               birthDate: null,
+              birthDateUnlockedAt: null,
               measurementConsentVersion: null,
               measurementConsentedAt: null,
               platformRole: null,

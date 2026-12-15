@@ -339,6 +339,9 @@ export const cronSchema = platformSchema.extend({
   DATABASE_URL: apiSchema.shape.DATABASE_URL,
   // Days expired sign-in links and ended sessions are kept (F-35).
   SIGN_IN_RECORD_RETENTION_DAYS: positiveInt,
+  // F-37 point 3: days the onboarding measurement is kept; the cron job
+  // «onboarding-report» deletes older events. At least the report's 30 days.
+  ONBOARDING_EVENT_RETENTION_DAYS: positiveInt.min(30).max(3650).default(90),
   ...storageSchema.shape,
   // Hours an upload that never finished, or was refused, is kept for its status.
   MEDIA_UNFINISHED_RETENTION_HOURS: positiveInt,
@@ -590,6 +593,8 @@ export interface CronConfig extends PlatformConfig {
   logLevel: CronEnv['LOG_LEVEL'];
   databaseUrl: string;
   signInRecordRetentionDays: number;
+  /** Days onboarding events are kept before they are deleted (F-37). */
+  onboardingEventRetentionDays: number;
   storage: StorageConfig;
   mediaUnfinishedRetentionHours: number;
   /** Where the daily reference rates come from (F-10). */
@@ -1105,6 +1110,7 @@ export function loadCronConfig(env: Env = process.env): CronConfig {
     logLevel: parsed.LOG_LEVEL,
     databaseUrl: parsed.DATABASE_URL,
     signInRecordRetentionDays: parsed.SIGN_IN_RECORD_RETENTION_DAYS,
+    onboardingEventRetentionDays: parsed.ONBOARDING_EVENT_RETENTION_DAYS,
     storage: storageConfig(parsed),
     mediaUnfinishedRetentionHours: parsed.MEDIA_UNFINISHED_RETENTION_HOURS,
     exchangeRatesUrl: parsed.EXCHANGE_RATES_URL,

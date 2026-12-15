@@ -1,7 +1,7 @@
 'use client';
 
 import { Badge, Button, Card, Dialog, TextField, useToast } from '@aera/ui';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
 import { callApi } from '../../auth/api';
 import { pageUrl } from '../page/host';
@@ -60,6 +60,7 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
   const [missing, setMissing] = useState(false);
   const [decision, setDecision] = useState<Decision | null>(null);
   const [holding, setHolding] = useState<HoldDecision | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
 
   async function look(event: FormEvent) {
     event.preventDefault();
@@ -185,6 +186,23 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
           platform={platform}
           onDecide={setDecision}
           onHold={setHolding}
+          onUnlockBirthDate={() => setUnlocking(true)}
+        />
+      )}
+      {unlocking && found !== null && (
+        <BirthDateDialog
+          account={found}
+          csrfToken={csrfToken}
+          onClose={() => setUnlocking(false)}
+          onDone={() => {
+            setUnlocking(false);
+            toast.show(t('birthDate.unlockedToast'));
+            setFound((current) =>
+              current === null
+                ? current
+                : { ...current, birthDate: { ...current.birthDate, unlocked: true } },
+            );
+          }}
         />
       )}
       {decision !== null && (
@@ -229,14 +247,18 @@ function AccountCards({
   platform,
   onDecide,
   onHold,
+  onUnlockBirthDate,
 }: {
   account: AccountView;
   own: boolean;
   platform: AreaProps['platform'];
   onDecide: (decision: Decision) => void;
   onHold: (decision: HoldDecision) => void;
+  onUnlockBirthDate: () => void;
 }) {
   const t = useTranslations('admin');
+  const format = useFormatter();
+  const birth = account.birthDate;
   const control = useTranslations('admin.payoutControl');
   const decide = useTranslations('admin.payoutDecision');
   const language = useTranslations('language');
@@ -304,6 +326,27 @@ function AccountCards({
                 : account.providers
                     .map((provider) => (provider === 'apple' ? 'Apple' : 'Google'))
                     .join(', '),
+            ],
+            [
+              t('birthDate.label'),
+              <span key="birth" className={own.inline}>
+                {birth.date === null
+                  ? t('birthDate.none')
+                  : format.dateTime(new Date(`${birth.date}T00:00:00Z`), {
+                      dateStyle: 'long',
+                      timeZone: 'UTC',
+                    })}
+                {birth.unlocked ? (
+                  <Badge tone="warn">{t('birthDate.unlocked')}</Badge>
+                ) : (
+                  birth.fixed && <Badge>{t('birthDate.fixed')}</Badge>
+                )}
+                {birth.fixed && !birth.unlocked && !isOwn && (
+                  <Button variant="line" size="small" onClick={onUnlockBirthDate}>
+                    {t('birthDate.unlock')}
+                  </Button>
+                )}
+              </span>,
             ],
             [
               t('support.lockState'),
@@ -469,6 +512,74 @@ function DecisionDialog({
       <p className={own.subject}>{decision.name}</p>
       <ReasonField
         label={t('reason')}
+        value={reason}
+        error={error}
+        disabled={busy}
+        onChange={(value) => {
+          setReason(value);
+          setError(null);
+        }}
+      />
+    </Dialog>
+  );
+}
+
+/** Allows one more change of a fixed birth date (F-37), with the reason for the log. */
+function BirthDateDialog({
+  account,
+  csrfToken,
+  onClose,
+  onDone,
+}: {
+  account: AccountView;
+  csrfToken: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const t = useTranslations('admin.birthDate');
+  const common = useTranslations('common');
+  const problem = useAdminError();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function confirm() {
+    if (reason.trim() === '') {
+      setError(problem('reason_missing'));
+      return;
+    }
+    setBusy(true);
+    const result = await callApi<{ unlocked: true }>(
+      `/v1/admin/accounts/${account.id}/birth-date/unlock`,
+      { method: 'POST', body: { reason }, csrfToken },
+    );
+    setBusy(false);
+    if (result.ok) onDone();
+    else setError(problem(result.code));
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('dialogTitle')}
+      lede={t('dialogLede')}
+      closeLabel={common('close')}
+      actions={
+        <>
+          <Button variant="line" onClick={onClose}>
+            {common('cancel')}
+          </Button>
+          <Button variant="black" disabled={busy} onClick={() => void confirm()}>
+            {t('confirm')}
+          </Button>
+        </>
+      }
+    >
+      <p className={own.subject}>{account.email}</p>
+      <ReasonField
+        label={t('reason')}
+        hint={t('reasonHint')}
         value={reason}
         error={error}
         disabled={busy}

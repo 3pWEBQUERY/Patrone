@@ -35,6 +35,9 @@ model User {
   /// Asked in step 1 of the onboarding: Aera is from 16, under 18 with the
   /// consent of a person with parental responsibility (PRD section 2).
   birthDate                 DateTime?     @map("birth_date") @db.Date
+  /// Support allowed one more change of the birth date after the payout was
+  /// set up (F-37, point 2); the next change clears it.
+  birthDateUnlockedAt       DateTime?     @map("birth_date_unlocked_at") @db.Timestamptz(3)
   /// Consent to the pseudonymous measurement (F-08): the version of the
   /// question and when it was given. Both or neither (check constraint).
   measurementConsentVersion String?       @map("measurement_consent_version")

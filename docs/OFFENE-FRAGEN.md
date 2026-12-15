@@ -66,7 +66,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-34 | Zweiter Faktor verloren: Wiederherstellung | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
 | ~~F-35~~ | ~~Aufbewahrung abgelaufener Anmeldelinks und Sitzungen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-36~~ | ~~Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen~~ | – | – | entschieden (Claude), erledigt |
-| F-37 | Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen» | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
+| ~~F-37~~ | ~~Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen»~~ | – | – | entschieden (Claude), erledigt |
 | F-38 | Design der Seite: Schrift, Logo, dunkler Modus | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
 | F-39 | Woher Aera das Land für die Währung kennt (Creator und Fans) | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
 | ~~F-40~~ | ~~Trinkgeld-Beträge in EUR und USD~~ | – | – | entschieden (Claude), erledigt |
@@ -1179,7 +1179,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nichts; nur Liste und Wert ändern sich. Gebraucht vor Abschnitt 7, wo Produkte als Datei angelegt werden.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: die Liste oben und höchstens 500 MB, beides einstellbar. Gebaut.
 
-### F-37 Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen»
+### ~~F-37 Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen»~~
 - **Frage:** Fünf Punkte aus dem Onboarding (Abschnitt 5), die PRD und Vorlage nicht regeln.
   1. Wie lauten die Einwilligung zur Messung und die Erklärung der erziehungsberechtigten Person rechtlich richtig?
   2. Darf das Geburtsdatum nach dem ersten Speichern noch geändert werden?
@@ -1200,7 +1200,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   5. Die Texte bleiben, bis du sie änderst.
 - **Bis zur Antwort:** Gebaut sind 1, 4 und 5. Zu 2: änderbar, mit Audit-Protokoll, ohne Sperre. Zu 3: keine Frist.
 - **Blockiert:** nichts. Punkt 2 und 3 brauche ich vor Abschnitt 11 (Veröffentlichen), Punkt 1 vor dem Livegang.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Punkte 2 bis 5 gelten wie vorgeschlagen. Punkt 1 (rechtliche Prüfung der beiden Texte) gehört zu F-17. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Punkte 2 bis 5 gelten wie vorgeschlagen. Punkt 1 (rechtliche Prüfung der beiden Texte) gehört zu F-17. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-68 Favicon und App-Symbol~~
 - **Frage:** Welches Symbol zeigt der Browser-Tab, die Lesezeichen und der Startbildschirm des Handys für Aera?

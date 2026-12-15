@@ -178,7 +178,10 @@
       "measurement": "Aera may measure how you get through the setup and recommend creators to you in the discovery feed.",
       "measurementHint": "Optional and pseudonymous, only on our own servers. Without your yes we measure nothing.",
       "patreon": "Move from Patreon",
-      "patreonPlanned": "Move noted"
+      "patreonPlanned": "Move noted",
+      "birthDateFixed": "Your date of birth was checked when you set up payouts. If it is wrong, contact support.",
+      "birthDateFixedMail": "Your date of birth was checked when you set up payouts. If it is wrong, write to <mail>{email}</mail>.",
+      "birthDateLocked": "Your date of birth was checked when you set up payouts and can no longer be changed here."
     },
     "patreon": {
       "title": "Move from Patreon",
@@ -2997,6 +3000,19 @@
       "already_reviewed": "This page has been released already.",
       "already_held": "The payouts of this page are held already.",
       "not_held": "The payouts of this page are not held."
+    },
+    "birthDate": {
+      "label": "Date of birth",
+      "none": "Not given",
+      "fixed": "Fixed since payouts",
+      "unlocked": "One change allowed",
+      "unlock": "Allow a change",
+      "dialogTitle": "Allow a change of the date of birth",
+      "dialogLede": "The person can then change their date of birth once in the onboarding. Only allow this once you have checked the right date, for example with an ID. They change it at Stripe themselves.",
+      "reason": "Reason",
+      "reasonHint": "Goes to the log; the person does not get it.",
+      "confirm": "Allow the change",
+      "unlockedToast": "The person can now change their date of birth once."
     }
   },
   "moderation": {

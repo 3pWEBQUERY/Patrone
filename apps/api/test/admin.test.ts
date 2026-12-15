@@ -919,6 +919,63 @@ describe('the support view (A-7)', () => {
   });
 });
 
+describe('the birth date in the support view (F-37)', () => {
+  it('shows it, fixed once the payout is set up, and lets an admin allow one change', async () => {
+    const admin = await staff('admin');
+    const moderator = await staff('moderator');
+    const page = await livePage();
+    await client.user.update({
+      where: { id: page.owner.id },
+      data: { birthDate: new Date('1990-04-02T00:00:00Z') },
+    });
+    const look = () =>
+      ok<{ birthDate: { date: string | null; fixed: boolean; unlocked: boolean } }>(
+        admin.who,
+        'POST',
+        '/v1/admin/accounts/lookup',
+        { account: page.owner.email, reason: 'Korrektur des Geburtsdatums.' },
+      );
+    expect((await look()).birthDate).toEqual({ date: '1990-04-02', fixed: false, unlocked: false });
+    await openPayoutAccount(db.forCreator(page.creatorId), {
+      providerAccountId: unique('acct'),
+      holder: 'creator',
+      guardianConsentId: null,
+      country: 'CH',
+      state: {
+        transfers: 'active',
+        payouts: 'active',
+        actionNeeded: false,
+        deadline: null,
+        reasons: [],
+        closed: false,
+      },
+      candidate: false,
+      at: new Date(),
+    });
+    expect((await look()).birthDate).toEqual({ date: '1990-04-02', fixed: true, unlocked: false });
+
+    const url = `/v1/admin/accounts/${page.owner.id}/birth-date/unlock`;
+    await refused(moderator.who, 'POST', url, 403, 'staff_only', { reason: 'Ausweis geprüft.' });
+    await refused(admin.who, 'POST', url, 422, 'reason_missing', { reason: ' ' });
+    await refused(
+      admin.who,
+      'POST',
+      `/v1/admin/accounts/${crypto.randomUUID()}/birth-date/unlock`,
+      404,
+      'not_found',
+      { reason: 'Ausweis geprüft.' },
+    );
+    expect(await ok(admin.who, 'POST', url, { reason: 'Ausweis geprüft.' })).toEqual({
+      unlocked: true,
+    });
+    expect((await look()).birthDate).toEqual({ date: '1990-04-02', fixed: true, unlocked: true });
+    const logged = await client.auditLog.findFirstOrThrow({
+      where: { action: 'support.birth_date_unlocked', targetId: page.owner.id },
+    });
+    expect(logged).toMatchObject({ actorUserId: admin.id, reason: 'Ausweis geprüft.' });
+  });
+});
+
 describe('the identity check in the support view (A-1)', () => {
   it('shows the payout account as the provider reports it, with its reasons', async () => {
     const admin = await staff('admin');

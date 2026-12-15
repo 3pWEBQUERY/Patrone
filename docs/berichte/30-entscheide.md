@@ -41,3 +41,19 @@ Lokal laufen Postgres, Redis und Mailpit ohne Docker (die Sitzung hat keinen Doc
   - Prüfung `hasOtherBilledMembership` in `packages/db/src/subscriptions.ts` (gefiltert nach `creator_id` über den Mandanten); der Worker setzt das Feld `alsoMember` im Auftrag der E-Mail. Ältere Aufträge ohne das Feld gelten als «nein». Keine automatische Kündigung.
 - **Tests:** E-Mail (`packages/email/test/email.test.ts`: Hinweis nur mit Feld und nur beim Beitritt, de-CH und en, alter Auftrag) 113 bestanden. Worker (`apps/worker/test/memberships.test.ts`: Mitglied tritt als Gast mit derselben Adresse nochmals bei → zweite Mail mit Hinweis; ist die erste gekündigt oder beendet → kein Hinweis) 52 bestanden. API `my-memberships.test.ts` 25 bestanden.
 - **Ansicht:** keine.
+
+## F-37 Onboarding: Geburtsdatum und Aufbewahrung der Messung
+
+Punkte 1 (Rechtstexte, zu F-17), 4 und 5 waren schon so gebaut. Neu:
+
+- **Punkt 2, Geburtsdatum:**
+  - Sobald die Auszahlung eingerichtet ist (das aktuelle Auszahlungskonto nimmt Überweisungen an), bleibt das Geburtsdatum, wie es ist. Schritt 1 zeigt die drei Felder nur noch zum Lesen, mit dem Hinweis «Mit der Auszahlung ist dein Geburtsdatum geprüft. Stimmt es nicht, schreib an …» (Adresse aus `SUPPORT_EMAIL`, ohne Adresse «… wende dich an den Support.»). Name, Adresse und Messung lassen sich weiter ändern. Die API lehnt ein anderes Datum mit `409 birth_date_locked` ab.
+  - Support: Im Admin-Bereich zeigt «Support» bei jedem Konto das Geburtsdatum mit «Fest seit der Auszahlung». Ein Admin kann mit Grund «Änderung erlauben» (`POST /v1/admin/accounts/:userId/birth-date/unlock`, Eintrag `support.birth_date_unlocked` im Protokoll). Danach kann die Person das Datum in Schritt 1 genau einmal ändern, mit allen Folgen wie bisher (Zustimmung, Postfach unter 18, Eintrag `user.birth_date_changed`). Bei Stripe ändert sie es selbst.
+  - Neue Spalte `users.birth_date_unlocked_at` (Migration `20261215090000_geburtsdatum_freigabe`); die Kontolöschung leert sie mit.
+  - Lesart: «eingerichtet» heisst, das aktuelle Konto ist aktiv. Wird es später eingeschränkt, ist das Datum wieder frei. Ein Verlauf früherer Zustände fehlt dafür; Stripe hat das Datum dann ohnehin.
+- **Punkt 3, Messung:** Der Cron-Job `onboarding-report` löscht nach dem Bericht alle Messereignisse, die älter als `ONBOARDING_EVENT_RETENTION_DAYS` sind (Vorgabe 90, mindestens 30, weil der Bericht 30 Tage braucht). Der Job läuft täglich (in Abschnitt 29 nachgetragen).
+- **Tests:**
+  - Konfiguration (`packages/config`, 77 bestanden), Cron (`apps/cron/test/cli.test.ts`: 89 Tage alt bleibt, 91 Tage alt ist weg; 13 bestanden), DB (591 bestanden).
+  - API `onboarding.test.ts` (Sperre ab eingerichteter Auszahlung, gleiches Datum geht, anderes nicht, eine Änderung nach Freigabe; 29 bestanden), `admin.test.ts` (Ansicht, nur Admins, Grund nötig, 404, Protokoll; 25 bestanden), dazu Architektur, Löschung, App (35 bestanden).
+  - Browser in Chromium 1440 und 390 px: neuer Fall in `auszahlung.spec.ts` (Auszahlung einrichten, Felder nur lesbar mit Hinweis und Mail-Link, Freigabe im Support mit Grund, danach wieder änderbar, Barrierefreiheit geprüft): 2 bestanden.
+- **Ansicht:** Schritt 1 und Support bei 390 und 1440 px angesehen. Die nur lesbaren Felder sehen aus wie die anderen; der Hinweis darunter erklärt es.

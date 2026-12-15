@@ -24,3 +24,6 @@ test-results/
 
 # Generated Prisma client (pnpm install / prisma generate)
 packages/db/src/generated/
+
+# Local Redis snapshot
+dump.rdb

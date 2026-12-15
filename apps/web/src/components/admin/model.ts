@@ -173,6 +173,13 @@ export interface AccountView {
   readonly deletedAt: string | null;
   readonly factors: { readonly passkeys: number; readonly totp: boolean };
   readonly providers: readonly ('apple' | 'google')[];
+  /** F-37: fixed once a page's payout is set up; support can allow one change. */
+  readonly birthDate: {
+    /** YYYY-MM-DD as given in the onboarding. */
+    readonly date: string | null;
+    readonly fixed: boolean;
+    readonly unlocked: boolean;
+  };
   readonly creators: readonly {
     readonly creatorId: string;
     readonly role: string;

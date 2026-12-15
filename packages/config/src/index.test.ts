@@ -623,6 +623,19 @@ describe('loadCronConfig', () => {
       );
     }
   });
+
+  it('keeps the onboarding measurement 90 days unless set, never less than the report (F-37)', () => {
+    expect(loadCronConfig(cronEnv).onboardingEventRetentionDays).toBe(90);
+    expect(
+      loadCronConfig({ ...cronEnv, ONBOARDING_EVENT_RETENTION_DAYS: '30' })
+        .onboardingEventRetentionDays,
+    ).toBe(30);
+    for (const days of ['29', '0', '1.5']) {
+      expect(() => loadCronConfig({ ...cronEnv, ONBOARDING_EVENT_RETENTION_DAYS: days })).toThrow(
+        /ONBOARDING_EVENT_RETENTION_DAYS/,
+      );
+    }
+  });
 });
 
 describe('loadWorkerConfig', () => {

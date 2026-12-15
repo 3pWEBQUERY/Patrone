@@ -21,6 +21,7 @@ import {
 } from '@aera/db';
 import {
   decisionProblem,
+  formatCalendarDate,
   isOverdue,
   isPlatformRole,
   isPlatformSwitch,
@@ -47,7 +48,7 @@ import { queuePurges, type MediaJobs } from '../media-jobs.js';
 import type { PaymentJobs } from '../payment-jobs.js';
 import { ApiError } from '../errors.js';
 import { notFound } from '../page-view.js';
-import { supportPayoutOf, supportPayoutView } from '../payouts.js';
+import { birthDateLockedOf, supportPayoutOf, supportPayoutView } from '../payouts.js';
 import { payoutControlOf, payoutControlView } from '../payout-control.js';
 import { staffOf } from '../staff.js';
 
@@ -245,6 +246,15 @@ const accountView = z.object({
   deletedAt: z.date().nullable(),
   factors: z.object({ passkeys: z.number().int(), totp: z.boolean() }),
   providers: z.array(z.enum(['apple', 'google'])),
+  /**
+   * F-37 point 2: the date as given in the onboarding; fixed once a page's
+   * payout is set up, unless support allowed one more change.
+   */
+  birthDate: z.object({
+    date: z.string().nullable(),
+    fixed: z.boolean(),
+    unlocked: z.boolean(),
+  }),
   creators: z.array(
     z.object({
       creatorId: z.string(),
@@ -1152,12 +1162,16 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
         metadata: { found: user !== null },
       });
       if (user === null) throw notFound();
-      const [factors, providers, memberships, history] = await Promise.all([
+      const [factors, providers, memberships, history, details] = await Promise.all([
         db.accounts.factorsOf(user.id),
         db.accounts.providersOf(user.id),
         db.onboarding.creatorsOf(user.id),
         db.moderation.historyOf({ type: 'user', id: user.id }, 50),
+        db.onboarding.personalDetails(user.id),
       ]);
+      const fixed = await Promise.all(
+        memberships.map(({ creatorId }) => birthDateLockedOf(db.forCreator(creatorId), false)),
+      );
       const creators = await Promise.all(
         memberships.map(async ({ creatorId, role }) => {
           const tenant = db.forCreator(creatorId);
@@ -1198,9 +1212,43 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
         deletedAt: user.anonymizedAt,
         factors,
         providers,
+        birthDate: {
+          date:
+            details === null || details.birthDate === null
+              ? null
+              : formatCalendarDate(details.birthDate),
+          fixed: fixed.some(Boolean),
+          unlocked: details?.birthDateUnlocked ?? false,
+        },
         creators,
         history: history.map(toActionView),
       };
+    },
+  );
+
+  app.post(
+    '/v1/admin/accounts/:userId/birth-date/unlock',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary:
+          'Allows one more change of the birth date after the payout was set up (F-37); logged with the reason',
+        params: z.object({ userId: z.uuid() }),
+        body: reasonBody,
+        response: { 200: z.object({ unlocked: z.literal(true) }) },
+      },
+    },
+    async (request) => {
+      const reason = checkedReason(request.body.reason);
+      const unlocked = await db.onboarding.unlockBirthDate(request.params.userId, {
+        actorUserId: staffOf(request).userId,
+        reason,
+        at: now(),
+        ...requestOf(request),
+      });
+      if (!unlocked) throw notFound();
+      return { unlocked: true as const };
     },
   );
 

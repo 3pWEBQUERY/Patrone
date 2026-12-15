@@ -178,7 +178,10 @@
       "measurement": "Aera darf messen, wie du durch die Einrichtung kommst, und dir im Entdeckungs-Feed passende Creator empfehlen.",
       "measurementHint": "Freiwillig und pseudonym, nur auf unseren eigenen Servern. Ohne dein Ja messen wir nichts.",
       "patreon": "Von Patreon umziehen",
-      "patreonPlanned": "Umzug vorgemerkt"
+      "patreonPlanned": "Umzug vorgemerkt",
+      "birthDateFixed": "Mit der Auszahlung ist dein Geburtsdatum geprüft. Stimmt es nicht, wende dich an den Support.",
+      "birthDateFixedMail": "Mit der Auszahlung ist dein Geburtsdatum geprüft. Stimmt es nicht, schreib an <mail>{email}</mail>.",
+      "birthDateLocked": "Dein Geburtsdatum ist mit der Auszahlung geprüft und lässt sich hier nicht mehr ändern."
     },
     "patreon": {
       "title": "Von Patreon umziehen",
@@ -2997,6 +3000,19 @@
       "already_reviewed": "Diese Seite ist schon freigegeben.",
       "already_held": "Die Auszahlungen dieser Seite sind schon angehalten.",
       "not_held": "Die Auszahlungen dieser Seite sind nicht angehalten."
+    },
+    "birthDate": {
+      "label": "Geburtsdatum",
+      "none": "Nicht angegeben",
+      "fixed": "Fest seit der Auszahlung",
+      "unlocked": "Eine Änderung erlaubt",
+      "unlock": "Änderung erlauben",
+      "dialogTitle": "Änderung des Geburtsdatums erlauben",
+      "dialogLede": "Die Person kann ihr Geburtsdatum im Onboarding danach einmal ändern. Erlaube das nur, wenn du das richtige Datum geprüft hast, zum Beispiel mit einem Ausweis. Bei Stripe ändert sie es selbst.",
+      "reason": "Grund",
+      "reasonHint": "Steht im Protokoll, die Person bekommt ihn nicht.",
+      "confirm": "Änderung erlauben",
+      "unlockedToast": "Die Person kann ihr Geburtsdatum jetzt einmal ändern."
     }
   },
   "moderation": {

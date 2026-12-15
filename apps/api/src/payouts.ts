@@ -179,6 +179,17 @@ export async function payoutReadyOf(tenant: TenantDb, minor: boolean): Promise<b
   return fits(current, minor, consent?.id ?? null);
 }
 
+/**
+ * The birth date is fixed once the payout is set up: the provider has
+ * checked the holder by then (F-37, point 2). Support can allow one more
+ * change.
+ */
+export async function birthDateLockedOf(tenant: TenantDb, unlocked: boolean): Promise<boolean> {
+  if (unlocked) return false;
+  const current = await currentPayoutAccount(tenant);
+  return current !== null && isPayoutReady(factsOf(current));
+}
+
 function day(date: { year: number; month: number; day: number }): string {
   const pad = (value: number, length: number) => String(value).padStart(length, '0');
   return `${pad(date.year, 4)}-${pad(date.month, 2)}-${pad(date.day, 2)}`;
