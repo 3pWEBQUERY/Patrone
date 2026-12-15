@@ -210,6 +210,7 @@ export async function sendMembershipNotice(
       from: notice.from?.toISOString() ?? null,
       timeZone: PLATFORM_TIME_ZONE,
       url: membershipsUrl(deps.config),
+      alsoMember: false,
     };
     await deps.emails.send(mail);
   } catch (error) {

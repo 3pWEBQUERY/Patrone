@@ -302,6 +302,25 @@ export async function currentMembershipOf(
   return row === null ? null : toMembership(row);
 }
 
+/**
+ * Whether the person has another membership at this creator that runs and
+ * will be billed again: paid or paused, not cancelled. A guest who joins with
+ * the address of a member makes a second one (F-65); the e-mail about joining
+ * says so, so that nobody pays twice without noticing.
+ */
+export async function hasOtherBilledMembership(
+  tenant: TenantDb,
+  userId: string,
+  exceptId: string,
+): Promise<boolean> {
+  if (!isUuid(userId)) return false;
+  const row = await tenant.subscription.findFirst({
+    where: { userId, id: { not: exceptId }, status: { in: RUNNING_PAID }, cancelAt: null },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
 /** Notes the provider's checkout of an incomplete membership; once. */
 export async function attachMembershipCheckout(
   tenant: TenantDb,

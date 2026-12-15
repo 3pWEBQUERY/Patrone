@@ -628,6 +628,7 @@ describe('joining', () => {
       from: null,
       timeZone: 'Europe/Zurich',
       url: 'http://aera.localhost:3000/konto/mitgliedschaften',
+      alsoMember: false,
     });
     expect(announced).toEqual([{ creatorId: s.creatorId, subscriptionId: membership.id }]);
 
@@ -683,6 +684,45 @@ describe('joining', () => {
     expect(await canSee(s, account.id, s.membersPost.id)).toBe(true);
     expect(mails.map((mail) => mail.data)).toEqual([
       expect.objectContaining({ kind: 'membership_notice', to: email, event: 'joined' }),
+    ]);
+  });
+
+  it('warns a member who joins again as a guest that both are billed (F-65)', async () => {
+    const s = await club();
+    const first = await member(s);
+    // As a guest with the member's own address: nothing is checked before the payment.
+    const second = await member(s, { buyer: guest(s.fan.email), plan: 'premiumMonthly' });
+    expect(await rowOf(s, second.membership.id)).toMatchObject({
+      userId: s.fan.id,
+      status: 'active',
+    });
+    expect(await rowOf(s, first.membership.id)).toMatchObject({ status: 'active' });
+    expect(mails.map((mail) => membershipNoticeMail.parse(mail.data).alsoMember)).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  it('does not warn when the other membership is cancelled or ended (F-65)', async () => {
+    const s = await club();
+    const first = await member(s);
+    await s.tenant.subscription.update({
+      where: { id: first.membership.id },
+      data: { cancelAt: new Date(clock.getTime() + 20 * DAY) },
+    });
+    await member(s, { buyer: guest(s.fan.email) });
+    const t = await club();
+    const ended = await member(t);
+    await t.tenant.subscription.update({
+      where: { id: ended.membership.id },
+      data: { status: 'canceled', endedAt: clock },
+    });
+    await member(t, { buyer: guest(t.fan.email) });
+    expect(mails.map((mail) => membershipNoticeMail.parse(mail.data).alsoMember)).toEqual([
+      false,
+      false,
+      false,
+      false,
     ]);
   });
 

@@ -32,3 +32,12 @@ Lokal laufen Postgres, Redis und Mailpit ohne Docker (die Sitzung hat keinen Doc
 - **Tests:** Domain (`creator.test.ts`, neu: dieselben Zahlen, auch bei Währungen ohne Rappen), API `checkout.test.ts` (Trinkgeld in EUR angenommen, GBP abgelehnt) und `page.test.ts`, Web `offers.test.ts`. Browser in Chromium 1440 und 390 px: neuer Fall «a tip in another currency keeps the numbers of the set» in `kauf.spec.ts`; alle 10 Fälle von `kauf.spec.ts` bestanden.
 - **Lokal neu:** Für Uploads in den Browser-Tests läuft SeaweedFS als einzelnes Programm, dazu ein kleiner Ersatz für clamd, der nur EICAR findet (ausserhalb des Repositorys; die CI nutzt das echte ClamAV).
 - **Ansicht:** kein neuer Aufbau; der bekannte Umschalter steht jetzt auch im Kopf des Abschnitts «Trinkgeld».
+
+## F-65 Gast wird Mitglied, obwohl das Konto schon Mitglied ist
+
+- **Gebaut:**
+  - Der Gastbeitritt bleibt ohne Prüfung (sonst liesse sich herausfinden, ob eine fremde Adresse Mitglied ist). Nach der Zahlung gehören beide Mitgliedschaften dem Konto; der Fan-Bereich zeigt beide, jede lässt sich kündigen (wie bisher).
+  - Die E-Mail «Willkommen bei …» hat einen zusätzlichen, fett gesetzten Absatz, wenn das Konto bei derselben Seite noch eine andere Mitgliedschaft hat, die wieder belastet wird (aktiv, im Zahlungsverzug oder pausiert, nicht gekündigt): «Dein Konto hat bei {Seite} schon eine andere Mitgliedschaft. Beide werden belastet. Damit du nicht doppelt bezahlst, kündige eine der beiden unter «Mitgliedschaften» in deinem Konto.» (en ebenso).
+  - Prüfung `hasOtherBilledMembership` in `packages/db/src/subscriptions.ts` (gefiltert nach `creator_id` über den Mandanten); der Worker setzt das Feld `alsoMember` im Auftrag der E-Mail. Ältere Aufträge ohne das Feld gelten als «nein». Keine automatische Kündigung.
+- **Tests:** E-Mail (`packages/email/test/email.test.ts`: Hinweis nur mit Feld und nur beim Beitritt, de-CH und en, alter Auftrag) 113 bestanden. Worker (`apps/worker/test/memberships.test.ts`: Mitglied tritt als Gast mit derselben Adresse nochmals bei → zweite Mail mit Hinweis; ist die erste gekündigt oder beendet → kein Hinweis) 52 bestanden. API `my-memberships.test.ts` 25 bestanden.
+- **Ansicht:** keine.

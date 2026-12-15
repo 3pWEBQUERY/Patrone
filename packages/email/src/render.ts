@@ -373,6 +373,9 @@ function membershipNotice(
   };
   const body = format(job.locale, texts.body, values);
   const fact = format(job.locale, texts.fact, values);
+  // F-65: only the e-mail about joining warns of a second billed membership.
+  const twice =
+    job.event === 'joined' && job.alsoMember ? format(job.locale, texts.alsoMember, values) : null;
   const url = escapeHtml(job.url);
   const html = layout(
     job.locale,
@@ -381,6 +384,9 @@ function membershipNotice(
       `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
       `<p style="margin:0 0 16px">${escapeHtml(body)}</p>`,
       `<p style="margin:0 0 24px">${escapeHtml(fact)}</p>`,
+      ...(twice === null
+        ? []
+        : [`<p style="margin:0 0 24px;font-weight:600">${escapeHtml(twice)}</p>`]),
       `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
       `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.signIn)}</p>`,
     ].join('\n'),
@@ -393,6 +399,7 @@ function membershipNotice(
     '',
     fact,
     '',
+    ...(twice === null ? [] : [twice, '']),
     `${texts.button}: ${job.url}`,
     '',
     texts.signIn,

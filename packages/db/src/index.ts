@@ -117,6 +117,7 @@ export {
   findMemberMembership,
   findMembership,
   grantDiscount,
+  hasOtherBilledMembership,
   hasRunningMemberships,
   markMembershipMailed,
   MembershipError,

@@ -1705,7 +1705,8 @@
       "price": "{amount} {interval, select, year {im Jahr} other {im Monat}}",
       "button": "Mitgliedschaft verwalten",
       "signIn": "Pausieren, wechseln oder kündigen kannst du jederzeit unter «Mitgliedschaften» in deinem Konto. Melde dich dafür mit dieser E-Mail-Adresse an.",
-      "footer": "Du bekommst diese E-Mail, weil du mit dieser Adresse bei Aera Mitglied bist."
+      "footer": "Du bekommst diese E-Mail, weil du mit dieser Adresse bei Aera Mitglied bist.",
+      "alsoMember": "Dein Konto hat bei {page} schon eine andere Mitgliedschaft. Beide werden belastet. Damit du nicht doppelt bezahlst, kündige eine der beiden unter «Mitgliedschaften» in deinem Konto."
     },
     "paymentRecovery": {
       "subject": "{event, select, failed {Deine Zahlung an {page} ist fehlgeschlagen} reminder {Noch {days, plural, one {# Tag} other {# Tage}}: Deine Mitgliedschaft bei {page} endet am {date}} other {Deine Mitgliedschaft bei {page} ist beendet}}",

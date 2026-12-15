@@ -15,6 +15,7 @@ import {
   inboxNoticeMailJobId,
   inboxNotifyJobId,
   inboxPaidMailJobId,
+  membershipNoticeMail,
   NOTIFICATION_KINDS,
   PAYMENTS_TRANSFER_JOB_OPTIONS,
   paymentsClosureJobId,
@@ -684,6 +685,7 @@ describe('membership e-mails (section 20, F-64)', () => {
     from: null,
     timeZone: 'Europe/Zurich',
     url: 'https://aera.test/konto/mitgliedschaften',
+    alsoMember: false,
     ...overrides,
   });
 
@@ -700,6 +702,30 @@ describe('membership e-mails (section 20, F-64)', () => {
     expect(email.html).toContain('href="https://aera.test/konto/mitgliedschaften"');
     expect(email.html).toContain('Unterstützer, CHF 5.00 im Monat');
     expect(email.headers).toBeUndefined();
+  });
+
+  it('warns of a second membership at the page when the account has one (F-65)', () => {
+    const warning =
+      'Dein Konto hat bei Mara Lindqvist schon eine andere Mitgliedschaft. Beide werden belastet.';
+    expect(renderEmail(notice()).text).not.toContain(warning);
+    const email = renderEmail(notice({ alsoMember: true }));
+    expect(email.text).toContain(warning);
+    expect(email.text).toContain('kündige eine der beiden unter «Mitgliedschaften» in deinem Konto.');
+    expect(email.html).toContain('Beide werden belastet.');
+    const english = renderEmail(notice({ alsoMember: true, locale: 'en' }));
+    expect(english.text).toContain(
+      'Your account already has another membership with Mara Lindqvist. Both will be charged.',
+    );
+    // Only the e-mail about joining warns.
+    expect(renderEmail(notice({ alsoMember: true, event: 'changed' })).text).not.toContain(
+      'Beide werden belastet.',
+    );
+  });
+
+  it('reads an older job without the warning as none (F-65)', () => {
+    const older: Record<string, unknown> = { ...notice() };
+    delete older.alsoMember;
+    expect(membershipNoticeMail.parse(older).alsoMember).toBe(false);
   });
 
   it('names the new tier, the pause and the end of a cancelled membership', () => {

@@ -172,6 +172,11 @@ export const membershipNoticeMail = z.object({
   /** The time zone the dates are shown in, e.g. Europe/Zurich. */
   timeZone: z.string().min(1).max(64),
   url: link,
+  /**
+   * joined only: the account has another membership at this page that will be
+   * billed again, as when a guest joins with a member's address (F-65).
+   */
+  alsoMember: z.boolean().default(false),
 });
 
 /**

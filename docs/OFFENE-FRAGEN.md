@@ -94,7 +94,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-62~~ | ~~Kündigung: Gründe, Angebote, Rücknahme~~ | – | – | entschieden (Claude), erledigt |
 | F-63 | Stufe mit Mitgliedern löschen | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
 | ~~F-64~~ | ~~Mitglied werden als Gast, mit TWINT, und Nachrichten dazu~~ | – | – | entschieden (Claude), erledigt |
-| F-65 | Gast wird Mitglied, obwohl das Konto schon Mitglied ist | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-65~~ | ~~Gast wird Mitglied, obwohl das Konto schon Mitglied ist~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-66~~ | ~~Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-67~~ | ~~Erstattungen und Rückbuchungen: wer erstattet, Teilbeträge, Gebühren, Zugang~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-68~~ | ~~Favicon und App-Symbol~~ | – | – | entschieden (Claude), erledigt |
@@ -785,7 +785,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut.
 
-### F-65 Gast wird Mitglied, obwohl das Konto schon Mitglied ist
+### ~~F-65 Gast wird Mitglied, obwohl das Konto schon Mitglied ist~~
 - **Frage:** Was geschieht, wenn jemand als Gast einer Seite beitritt, deren Mitglied das Konto mit dieser E-Mail schon ist?
 - **Hintergrund:**
   - Angemeldet tritt ein Fan einer Seite nur einmal bei; ein zweiter Beitritt wird abgewiesen («Du bist schon Mitglied»).
@@ -798,7 +798,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Alternative: Die zweite Mitgliedschaft wird nach der Zahlung automatisch zum Periodenende gekündigt, und der Fan erhält eine E-Mail dazu.
 - **Bis zur Antwort:** Der Gastbeitritt wird nicht geprüft; beide Mitgliedschaften laufen und erscheinen im Fan-Bereich (Teil 4 von Abschnitt 20). Der Hinweis in der E-Mail ist noch nicht gebaut.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt (Hinweis in der E-Mail, keine automatische Kündigung). Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt (Hinweis in der E-Mail, keine automatische Kündigung). Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-66 Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung~~
 - **Frage:** Wie oft versucht Aera eine fehlgeschlagene Abbuchung erneut, welche Nachrichten bekommt das Mitglied, wann endet die Mitgliedschaft, und darf der Link in der E-Mail ohne Anmeldung zur neuen Zahlungsart führen?

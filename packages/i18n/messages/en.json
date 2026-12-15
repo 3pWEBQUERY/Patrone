@@ -1705,7 +1705,8 @@
       "price": "{amount} {interval, select, year {a year} other {a month}}",
       "button": "Manage membership",
       "signIn": "You can pause, change or cancel at any time under “Memberships” in your account. Sign in with this email address to do so.",
-      "footer": "You’re getting this email because you’re a member on Aera with this address."
+      "footer": "You’re getting this email because you’re a member on Aera with this address.",
+      "alsoMember": "Your account already has another membership with {page}. Both will be charged. So you don’t pay twice, cancel one of them under “Memberships” in your account."
     },
     "paymentRecovery": {
       "subject": "{event, select, failed {Your payment to {page} failed} reminder {{days, plural, one {# day} other {# days}} left: your membership with {page} ends on {date}} other {Your membership with {page} has ended}}",
