@@ -2,7 +2,8 @@ import { expect } from '@playwright/test';
 
 // Mailpit from Docker Compose catches every e-mail the worker sends.
 const MAIL_UI = `http://127.0.0.1:${process.env.MAIL_UI_PORT ?? '8025'}`;
-const SIGN_IN = /https?:\/\/\S+\/anmelden\/link#token=[\w-]+/g;
+// With the target of a link asked for on «/anmelden» (F-50), if any.
+const SIGN_IN = /https?:\/\/\S+\/anmelden\/link#token=[\w-]+(?:&ziel=\w+)?/g;
 const CONSENT = /https?:\/\/\S+\/zustimmung#token=[\w-]+/g;
 
 interface MailList {

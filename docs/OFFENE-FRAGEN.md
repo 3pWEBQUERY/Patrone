@@ -79,7 +79,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-47 | Was eine Serie von einer Sammlung unterscheidet | nichts (wird gebaut, Abschnitt 30) | vor 12 | entschieden (Claude), wird gebaut |
 | F-48 | Kurzlinks und Herkunftsmessung | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
 | F-49 | Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
-| F-50 | Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
+| ~~F-50~~ | ~~Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-51~~ | ~~Wer gilt als neuer Creator (Verzögerung der Überweisung)~~ | – | – | entschieden (Claude), erledigt |
 | F-52 | Währung der Überweisungen und Konten in anderen Ländern | Prüfung im Stripe-Testmodus (18, 19); sonst nichts | vor 19 | offen |
 | F-53 | Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
@@ -552,7 +552,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** Meldegründe, Erklärung beim Urheberrecht, Widerspruch und Rückmeldung an Meldende in Abschnitt 14. Gebraucht vor Abschnitt 29 (Start), weil die Pflichten der EU vor dem Start erfüllt sein müssen.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Punkte 1, 5 und 6 und die Grenze von 10 Meldungen je Konto und Stunde gelten wie vorgeschlagen; die übrigen Punkte sind gebaut. Der Wortlaut der Erklärung beim Urheberrecht (Punkt 4) und die Prüfung der Meldegründe gegen die Inhaltsrichtlinie gehören zu F-17. Wird gebaut (Abschnitt 30).
 
-### F-50 Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport
+### ~~F-50 Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport~~
 - **Frage:** Wie kommen Fans in ihren Bereich, was zeigt die Bibliothek, wann gilt etwas als fertig gehört, und was steht im Datenexport?
 - **Hintergrund:**
   - PRD F-4 verlangt eine Bibliothek «mit allen gekauften und abonnierten Inhalten, Fortsetzen an letzter Stelle», F-7 Datenexport und Kontolöschung im Konto, Abschnitt 12 Export und Löschung «innert 30 Tagen, im Konto selbst auslösbar». Keine Vorlage zeigt den Fan-Bereich (F-06).
@@ -567,7 +567,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - **Gebaut nach Vorschlag (einstellbar):** 2, 3 und 4.
   - **Gebaut ohne den offenen Teil:** zu 1 die Navigation des Fan-Bereichs, «Deine Bibliothek» auf den Creator-Seiten und der Weg aus «Mein Bereich» und dem Studio. Die Anmeldung führt weiter wie bisher.
 - **Blockiert:** nur der Weg nach der Anmeldung (1). Gebraucht vor Abschnitt 19, wenn Fans kaufen.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-51 Wer gilt als neuer Creator (Verzögerung der Überweisung)~~
 - **Frage:** Wie lange gilt ein Creator als «neu», so dass sein Anteil erst nach 7 Tagen überwiesen wird?

@@ -83,6 +83,25 @@ function setCookie(response: { cookies: { name: string }[] }, name: string) {
 }
 
 describe('asking for a sign-in link', () => {
+  it('marks a link asked for on «/anmelden» for the library (F-50)', async () => {
+    const email = unique('fan');
+    const response = await test.app.inject({
+      method: 'POST',
+      url: '/v1/auth/link',
+      payload: { email, locale: 'de-CH', intent: 'sign_in' },
+    });
+    expect(response.statusCode).toBe(202);
+    const hash = new URLSearchParams(new URL(lastMailTo(test, email).url).hash.slice(1));
+    expect(hash.get('ziel')).toBe('bibliothek');
+    expect(hash.get('token')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const odd = await test.app.inject({
+      method: 'POST',
+      url: '/v1/auth/link',
+      payload: { email, locale: 'de-CH', intent: 'elsewhere' },
+    });
+    expect(odd.statusCode).toBe(400);
+  });
+
   it('sends a link to the address and binds it to this browser', async () => {
     const email = unique('lea');
     const response = await test.app.inject({
@@ -98,6 +117,9 @@ describe('asking for a sign-in link', () => {
     expect(mail).toMatchObject({ kind: 'sign_in_link', to: email, locale: 'en' });
     expect(mail.validMinutes).toBe(test.config.auth.signInLinkTtlMinutes);
     expect(mail.url.startsWith(`${test.config.webOrigin}/anmelden/link#token=`)).toBe(true);
+
+    // From «/start» the link leads on to the onboarding, without a target.
+    expect(new URL(mail.url).hash).not.toContain('ziel');
 
     const cookie = setCookie(response, cookieNames(test).link);
     expect(cookie).toMatchObject({ httpOnly: true, sameSite: 'Lax', path: '/v1/auth/link' });

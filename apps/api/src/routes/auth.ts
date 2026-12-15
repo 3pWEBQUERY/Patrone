@@ -45,6 +45,11 @@ const sessionResponse = z.discriminatedUnion('signedIn', [
 const linkRequest = z.object({
   email: z.string().trim().toLowerCase().max(254).regex(EMAIL_PATTERN),
   locale: z.enum(locales),
+  /**
+   * `start`: from «/start», on to the onboarding. `sign_in`: from
+   * «/anmelden»; someone without a page of their own lands in the library (F-50).
+   */
+  intent: z.enum(['start', 'sign_in']).default('start'),
 });
 
 const linkVerify = z.object({
@@ -143,7 +148,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteDeps> = async (app, deps
       },
     },
     async (request, reply) => {
-      const { email, locale } = request.body;
+      const { email, locale, intent } = request.body;
       await limitIp(request.ip);
       await limit(`link:${digest(email)}`, limits.linksPerAddressPerHour);
 
@@ -163,7 +168,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteDeps> = async (app, deps
       });
       // The token travels in the fragment, so it never reaches a server log.
       const url = new URL('/anmelden/link', config.webOrigin);
-      url.hash = `token=${token}`;
+      url.hash = `token=${token}${intent === 'sign_in' ? '&ziel=bibliothek' : ''}`;
       await emails.send({
         kind: 'sign_in_link',
         to: email,

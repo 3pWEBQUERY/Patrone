@@ -6,9 +6,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { callApi } from '../../auth/api';
 import {
   SIGN_IN_PATH,
+  TARGET_PARAM,
   destinationAfterSignIn,
+  signInTargetOf,
   type SecondFactorState,
   type Session,
+  type SignInTarget,
 } from '../../auth/session';
 import { authError, type AuthError } from './errors';
 import styles from './auth.module.css';
@@ -21,8 +24,7 @@ type Outcome =
   | { kind: 'failed'; error: AuthError };
 
 type Verified =
-  | { status: 'signed_in'; secondFactor: SecondFactorState }
-  | { status: 'confirm'; email: string };
+  { status: 'signed_in'; secondFactor: SecondFactorState } | { status: 'confirm'; email: string };
 
 const OUTCOMES: Readonly<Record<string, Outcome>> = {
   link_invalid: { kind: 'invalid' },
@@ -40,6 +42,7 @@ export function LinkSignIn() {
   const t = useTranslations('auth');
   const [outcome, setOutcome] = useState<Outcome>({ kind: 'checking' });
   const token = useRef<string | null>(null);
+  const target = useRef<SignInTarget | null>(null);
   const started = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -63,7 +66,7 @@ export function LinkSignIn() {
         setOutcome({ kind: 'confirm', email: result.data.email });
         return;
       }
-      window.location.replace(destinationAfterSignIn(result.data.secondFactor));
+      window.location.replace(destinationAfterSignIn(result.data.secondFactor, target.current));
       return;
     }
     setOutcome(OUTCOMES[result.code] ?? { kind: 'failed', error: authError(result.code) });
@@ -73,7 +76,9 @@ export function LinkSignIn() {
     // Runs once, also under React's strict mode: a link signs in only once.
     if (started.current) return;
     started.current = true;
-    token.current = new URLSearchParams(window.location.hash.slice(1)).get('token');
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    token.current = fragment.get('token');
+    target.current = signInTargetOf(fragment.get(TARGET_PARAM));
     // The token leaves the address bar and the history right away.
     window.history.replaceState(null, '', window.location.pathname);
     void verify();

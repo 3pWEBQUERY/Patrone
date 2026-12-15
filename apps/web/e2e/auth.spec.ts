@@ -9,12 +9,15 @@ import { authenticatorApp } from './support/totp';
 // handles clicks and input (not the browser's plain form submission).
 const SECURITY = /\/konto\/sicherheit$/;
 const SIGN_IN = /\/anmelden$/;
-// Every sign-in leads to where the onboarding stands; for a new account, step 1.
+// A sign-in from «/start» leads to where the onboarding stands; for a new
+// account, step 1. From «/anmelden», someone who never began it lands in the
+// library (F-50).
 const ONBOARDING = /\/start\/name$/;
+const LIBRARY = /\/bibliothek$/;
 
-/** After signing in: the onboarding, then on to the account page. */
+/** After signing in: the onboarding or the library, then on to the account page. */
 async function toSecurity(page: Page): Promise<void> {
-  await page.waitForURL(ONBOARDING);
+  await page.waitForURL((url) => ONBOARDING.test(url.pathname) || LIBRARY.test(url.pathname));
   await page.goto('/konto/sicherheit');
   await page.waitForURL(SECURITY);
 }
@@ -78,6 +81,26 @@ test.describe('sign-in', () => {
     await expect(sessions(page)).toHaveCount(1);
     await expect(sessions(page)).toContainText('mit Link per E-Mail');
     await expectNoBlockingFindings(page);
+  });
+
+  test('leads a fan from «/anmelden» into the library, not the onboarding (F-50)', async ({
+    page,
+  }) => {
+    const address = freshAddress('fan-weg');
+    await page.goto('/anmelden');
+    await requestLink(page, address);
+    await page.goto(await signInLink(address));
+    await page.waitForURL(LIBRARY);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Bibliothek');
+    await expectNoBlockingFindings(page);
+
+    // From «/start», the same account goes on to the onboarding.
+    await page.goto('/konto/sicherheit');
+    await signOut(page);
+    await page.goto('/start');
+    await requestLink(page, address);
+    await page.goto(await signInLink(address, 2));
+    await page.waitForURL(ONBOARDING);
   });
 
   test('keeps an address entered before the page is ready', async ({ page }) => {
@@ -220,13 +243,13 @@ test.describe('sign-in', () => {
     await signOut(page);
     await requestLink(page, address);
     await page.goto(await signInLink(address, 2));
-    await page.waitForURL(/\/anmelden\/bestaetigen$/);
+    await page.waitForURL(/\/anmelden\/bestaetigen(\?|$)/);
     await expect(page.getByRole('heading', { name: 'Bestätige, dass du es bist.' })).toBeVisible();
     await expectNoBlockingFindings(page);
 
     // The account page stays closed until the second factor is confirmed.
     await page.goto('/konto/sicherheit');
-    await page.waitForURL(/\/anmelden\/bestaetigen$/);
+    await page.waitForURL(/\/anmelden\/bestaetigen(\?|$)/);
 
     const code = page.getByLabel('Code aus der Authenticator-App');
     await code.fill('000000');
@@ -262,7 +285,7 @@ test.describe('sign-in', () => {
     await signOut(page);
     await requestLink(page, address);
     await page.goto(await signInLink(address, 2));
-    await page.waitForURL(/\/anmelden\/bestaetigen$/);
+    await page.waitForURL(/\/anmelden\/bestaetigen(\?|$)/);
     await page.getByRole('button', { name: 'Wiederherstellungscode verwenden' }).click();
     const field = page.getByLabel('Wiederherstellungscode');
     await expect(field).toBeFocused();

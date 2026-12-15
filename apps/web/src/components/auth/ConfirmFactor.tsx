@@ -5,7 +5,7 @@ import { Button, TextButton, TextField } from '@aera/ui';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { callApi } from '../../auth/api';
-import { SIGN_IN_PATH, destinationAfterSignIn } from '../../auth/session';
+import { SIGN_IN_PATH, destinationAfterSignIn, type SignInTarget } from '../../auth/session';
 import { authError, passkeyError, type AuthError } from './errors';
 import styles from './auth.module.css';
 
@@ -14,6 +14,8 @@ export interface ConfirmFactorProps {
   passkey: boolean;
   authenticatorApp: boolean;
   csrfToken: string;
+  /** Where the sign-in may end instead of the onboarding (F-50). */
+  target?: SignInTarget | null;
 }
 
 const CODE_PATTERN = /^\d{6}$/;
@@ -22,7 +24,12 @@ const CODE_PATTERN = /^\d{6}$/;
  * Confirms a session with a passkey, a code from the authenticator app or,
  * when both are lost, a recovery code (F-34).
  */
-export function ConfirmFactor({ passkey, authenticatorApp, csrfToken }: ConfirmFactorProps) {
+export function ConfirmFactor({
+  passkey,
+  authenticatorApp,
+  csrfToken,
+  target = null,
+}: ConfirmFactorProps) {
   const t = useTranslations('auth');
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<'codeMissing' | 'code_invalid' | null>(null);
@@ -41,7 +48,7 @@ export function ConfirmFactor({ passkey, authenticatorApp, csrfToken }: ConfirmF
     const early = codeRef.current?.value ?? '';
     if (early !== '') setCode(early);
   }, []);
-  const confirmed = () => window.location.assign(destinationAfterSignIn('confirmed'));
+  const confirmed = () => window.location.assign(destinationAfterSignIn('confirmed', target));
 
   async function confirmWithPasskey() {
     setError(null);
