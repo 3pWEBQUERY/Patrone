@@ -31,7 +31,10 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Assets and the API (next.config.ts forwards /v1 and Stripe's events) are
-  // the same on every host; the events pass untouched, signed as they are.
-  matcher: ['/((?!_next/|v1/|webhooks/|favicon\\.ico).*)'],
+  // Assets, the app icons (F-68) and the API (next.config.ts forwards /v1 and
+  // Stripe's events) are the same on every host; the events pass untouched,
+  // signed as they are.
+  matcher: [
+    '/((?!_next/|v1/|webhooks/|icons/|favicon\\.ico|icon\\.svg|apple-icon\\.png|manifest\\.webmanifest).*)',
+  ],
 };

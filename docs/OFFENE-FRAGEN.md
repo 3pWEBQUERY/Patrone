@@ -97,7 +97,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-65 | Gast wird Mitglied, obwohl das Konto schon Mitglied ist | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
 | ~~F-66~~ | ~~Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-67~~ | ~~Erstattungen und Rückbuchungen: wer erstattet, Teilbeträge, Gebühren, Zugang~~ | – | – | entschieden (Claude), erledigt |
-| F-68 | Favicon und App-Symbol | nichts (wird gebaut, Abschnitt 30) | vor dem Livegang | entschieden (Claude), wird gebaut |
+| ~~F-68~~ | ~~Favicon und App-Symbol~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-69~~ | ~~Auslaufen einer Seite: pausierte und unbezahlte Mitgliedschaften, Zurücknehmen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-70~~ | ~~Einnahmen und Auswertungen: Währungen, Zeitraum, Saldo, Kennzahlen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-71~~ | ~~Monatliche Abrechnung für Creator~~ | – | – | entschieden (Claude), erledigt |
@@ -1202,7 +1202,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** nichts. Punkt 2 und 3 brauche ich vor Abschnitt 11 (Veröffentlichen), Punkt 1 vor dem Livegang.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Punkte 2 bis 5 gelten wie vorgeschlagen. Punkt 1 (rechtliche Prüfung der beiden Texte) gehört zu F-17. Wird gebaut (Abschnitt 30).
 
-### F-68 Favicon und App-Symbol
+### ~~F-68 Favicon und App-Symbol~~
 - **Frage:** Welches Symbol zeigt der Browser-Tab, die Lesezeichen und der Startbildschirm des Handys für Aera?
 - **Hintergrund:**
   - Keine der drei Vorlagen hat ein Favicon oder ein App-Symbol, und die PRD nennt keins.
@@ -1211,7 +1211,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Vorschlag:** Die vier Balken der Wortmarke in Tinte (`--ink`) auf dem hellen Grund der Karten, als SVG für den Tab und als PNG in 180 und 512 px für Handys und das Web-App-Manifest. Ein eigenes Symbol, etwa von einer Gestalterin oder einem Gestalter, ersetzt es später ohne Codeänderung.
 - **Bis zur Antwort:** Kein Symbol. Der Tab zeigt das Standardsymbol des Browsers.
 - **Blockiert:** nichts. Gebraucht vor dem Livegang.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-69 Auslaufen einer Seite: pausierte und unbezahlte Mitgliedschaften, Zurücknehmen~~
 - **Frage:** Wie gehen Mitgliedschaften aus, die beim Auslaufen der Seite (F-13) nicht einfach weiterlaufen: pausierte, unbezahlte, solche mit geplanter Pause oder geplantem Wechsel? Und was gilt während des Auslaufens und beim Zurücknehmen?
