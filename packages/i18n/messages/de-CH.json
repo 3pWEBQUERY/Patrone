@@ -1573,7 +1573,10 @@
       "waitHoldReason": "Begründung: {reason}",
       "waitHoldSupport": "Fragen dazu: <mail>{email}</mail>",
       "waitHoldNote": "Was schon auf deinem Stripe-Konto liegt, zahlt Stripe weiter aus.",
-      "waitLocked": "Solange deine Seite oder dein Konto gesperrt ist, warten deine Auszahlungen."
+      "waitLocked": "Solange deine Seite oder dein Konto gesperrt ist, warten deine Auszahlungen.",
+      "currencyHint": "Währung",
+      "currencyHintText": "Dein Auszahlungskonto ist in {country}. Dort zahlt man in {suggested}; deine Hauptwährung ist {main}. Aera stellt sie nicht selbst um.",
+      "currencyHintAction": "Auf {currency} umstellen"
     },
     "insights": {
       "none": "Noch keine Zahlen",

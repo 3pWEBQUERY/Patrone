@@ -122,6 +122,8 @@ export type LinkEntry =
  */
 export function linkEntries(
   page: Pick<PublicPageView, 'sections' | 'currency' | 'closing'>,
+  /** The fan's currency (F-39); a price without it shows in the main one. */
+  currency: string = page.currency,
 ): LinkEntry[] {
   // A page that runs out offers nothing new (section 20a): only its posts stay.
   const sections = page.closing
@@ -135,7 +137,10 @@ export function linkEntries(
           kind: 'tier',
           id: tier.id,
           name: tier.name,
-          price: tier.kind === 'free' ? null : mainMonthPrice(tier, page.currency),
+          price:
+            tier.kind === 'free'
+              ? null
+              : (mainMonthPrice(tier, currency) ?? mainMonthPrice(tier, page.currency)),
           anchor,
         }));
       case 'shop':
@@ -143,7 +148,7 @@ export function linkEntries(
           kind: 'product',
           id: product.id,
           name: product.name,
-          price: priceFor(product.prices, page.currency, page.currency),
+          price: priceFor(product.prices, currency, page.currency),
           flexible: product.priceKind === 'flexible',
           anchor,
         }));

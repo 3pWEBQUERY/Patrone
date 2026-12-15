@@ -30,7 +30,7 @@ import { PageClosingContext } from './Closing';
 import { joinItem } from './join';
 import { useJoin } from './Joining';
 import { CurrencyPick, ProductCard, TierCard } from './OfferCards';
-import { fanCurrencies, priceText } from './offers';
+import { fanCurrencies, priceText, rememberCurrency } from './offers';
 import { FanPosts, type FanPostsSource } from './PostCards';
 import { usePurchase } from './Purchasing';
 import { useWriting } from './Writing';
@@ -48,6 +48,7 @@ export function FanPage({
   foot,
   as,
   csrfToken,
+  fanCurrency,
 }: {
   page: PublicPageView;
   top?: ReactNode;
@@ -57,6 +58,8 @@ export function FanPage({
   as?: string;
   /** A signed-in visitor's token, to answer polls; none in the preview. */
   csrfToken?: string;
+  /** On the public page: the currency shown first and where the pick is kept (F-39). */
+  fanCurrency?: { initial: string; cookieDomain: string };
 }) {
   const t = useTranslations('page');
   const sections = fanSectionsOf(page);
@@ -71,8 +74,13 @@ export function FanPage({
     section.kind === 'membership' ? section.tiers : [],
   );
   const tierNames = new Map(tiers.map((tier) => [tier.id, tier.name]));
-  // Fans see the main currency first and may pick another one with prices (F-10, F-39).
-  const [currency, setCurrency] = useState(page.currency);
+  // Fans see the currency of their region or the main one first and may pick
+  // another one with prices; the pick is remembered (F-10, F-39).
+  const [currency, setCurrency] = useState(fanCurrency?.initial ?? page.currency);
+  const pickCurrency = (code: string) => {
+    setCurrency(code);
+    if (fanCurrency !== undefined) rememberCurrency(code, fanCurrency.cookieDomain);
+  };
   const currencies = fanCurrencies(page);
   // «Nachricht schreiben» where the access check lets the visitor write (section 24).
   const writing = useWriting();
@@ -122,7 +130,7 @@ export function FanPage({
                 {(section.kind === 'membership' ||
                   section.kind === 'shop' ||
                   section.kind === 'tips') && (
-                  <CurrencyPick value={currency} options={currencies} onChange={setCurrency} />
+                  <CurrencyPick value={currency} options={currencies} onChange={pickCurrency} />
                 )}
               </div>
               {section.kind === 'posts' ? (

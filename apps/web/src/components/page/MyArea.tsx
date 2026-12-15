@@ -607,6 +607,15 @@ function Editor({
     });
   }
 
+  /** The studio suggests the currency of the payout account's country (F-39). */
+  async function changeMainCurrency(code: string): Promise<boolean> {
+    const result = await send(`/v1/creators/${creatorId}/currency`, 'PUT', { currency: code });
+    if (!result.ok) return false;
+    showOffers(result.data);
+    toast.show(offerT('mainCurrencySaved', { currency: code }));
+    return true;
+  }
+
   // ── Tiers and products (PRD E-1 to E-6) ───────────────────────────────
   const [dialog, setDialog] = useState<{
     kind: DialogKind;
@@ -1407,6 +1416,7 @@ function Editor({
             onOpen={openFromStudio}
             onTask={taskFromStudio}
             onTipSet={chooseTipSet}
+            onMainCurrency={changeMainCurrency}
             onColor={chooseColor}
             onDiscovery={changeDiscovery}
             onCopy={copyLink}

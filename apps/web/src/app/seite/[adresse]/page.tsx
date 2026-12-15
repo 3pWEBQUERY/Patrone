@@ -18,6 +18,7 @@ import { ReportButton, Reporting } from '../../../components/page/Reporting';
 import { Writing } from '../../../components/page/Writing';
 import { previewOf } from '../../../components/page/seo';
 import styles from '../../../components/page/Page.module.css';
+import { fanCurrencyFor } from './currency';
 import { loadPage } from './load';
 
 interface PublicPageProps {
@@ -72,6 +73,7 @@ export default async function PublicPage({ params }: PublicPageProps) {
   const url = pageUrl(page.address, platform);
   // Only a live page takes messages; the access check says whether this visitor may write.
   const terms = page.status === 'live' ? await getInboxTerms(page.creatorId) : null;
+  const initialCurrency = await fanCurrencyFor(page);
   const signInUrl = new URL(SIGN_IN_PATH, platform.webOrigin).href;
   const inboxUrl = new URL(fanInboxHref(page.creatorId), platform.webOrigin).href;
   const preview = previewOf(page, t('publicTitle', { name: page.name }), url);
@@ -100,6 +102,7 @@ export default async function PublicPage({ params }: PublicPageProps) {
           </span>
         </MadeWith>
       }
+      fanCurrency={{ initial: initialCurrency, cookieDomain: platform.domain }}
       {...(session.signedIn ? { csrfToken: session.csrfToken } : {})}
     />
   );

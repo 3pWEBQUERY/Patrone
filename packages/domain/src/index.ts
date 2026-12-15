@@ -32,6 +32,7 @@ export {
   type RoundingMode,
 } from './money/money';
 export { formatMoney, type FormatMoneyOptions, type MoneyFormatStyle } from './money/format';
+export { currencyOfCountry, fanCurrencyOf, regionsOfLanguages } from './money/region';
 export {
   assertValidJournal,
   balanceByCurrency,

@@ -605,6 +605,15 @@ export function totalBytes(files: readonly { readonly byteSize: number }[]): num
  * The currencies a fan can pick: the main one first, then any other with a
  * price, and with a tips section every currency a tip may be in (F-40).
  */
+/** The currency a fan picked on a page; it holds for every page of the domain (F-39). */
+export const CURRENCY_COOKIE = 'aera-currency';
+
+/** Remembers the fan's currency for a year, on the platform's domain and all pages under it. */
+export function rememberCurrency(code: string, domain: string): void {
+  const secure = window.location.protocol === 'https:' ? '; secure' : '';
+  document.cookie = `${CURRENCY_COOKIE}=${encodeURIComponent(code)}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax; domain=${domain}${secure}`;
+}
+
 export function fanCurrencies(page: PublicPageView): string[] {
   const codes = new Set<string>([page.currency]);
   for (const section of page.sections) {

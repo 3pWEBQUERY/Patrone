@@ -17,6 +17,7 @@ import {
 import { priceText } from '../../../../components/page/offers';
 import { linkEntries, previewOf, type LinkEntry } from '../../../../components/page/seo';
 import styles from '../../../../components/page/Page.module.css';
+import { fanCurrencyFor } from '../currency';
 import { loadPage } from '../load';
 
 interface LinkPageProps {
@@ -56,6 +57,7 @@ export default async function LinkPage({ params }: LinkPageProps) {
   ]);
   const platform = loadPlatformConfig();
   const url = pageUrl(page.address, platform);
+  const currency = await fanCurrencyFor(page);
 
   const label = (entry: LinkEntry): { name: string; detail: string | null } => {
     switch (entry.kind) {
@@ -108,7 +110,7 @@ export default async function LinkPage({ params }: LinkPageProps) {
           </div>
           <nav className={styles.links} aria-label={t('links.label', { name: page.name })}>
             <ul>
-              {linkEntries(page).map((entry) => {
+              {linkEntries(page, currency).map((entry) => {
                 const { name, detail } = label(entry);
                 return (
                   <li

@@ -68,7 +68,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-36~~ | ~~Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-37~~ | ~~Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen»~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-38~~ | ~~Design der Seite: Schrift, Logo, dunkler Modus~~ | – | – | entschieden (Claude), erledigt |
-| F-39 | Woher Aera das Land für die Währung kennt (Creator und Fans) | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
+| ~~F-39~~ | ~~Woher Aera das Land für die Währung kennt (Creator und Fans)~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-40~~ | ~~Trinkgeld-Beträge in EUR und USD~~ | – | – | entschieden (Claude), erledigt |
 | F-41 | Wie Fans der kostenlosen Follower-Stufe beitreten | nichts (wird gebaut, Abschnitt 30) | vor 10 | entschieden (Claude), wird gebaut |
 | ~~F-42~~ | ~~Mehrere Paywall-Marken in einem Beitrag~~ | – | – | entschieden (Claude), erledigt |
@@ -372,7 +372,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** Teil von Abschnitt 6 (S-4 ausser Farbe). Gebraucht vor Abschnitt 11, weil das Design vor dem Veröffentlichen fertig sein soll.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, mit drei Abweichungen: Logos nur als PNG, JPG oder WebP, nicht als SVG (ein SVG kann Skripte und externe Verweise enthalten; es sicher auszuliefern bräuchte eine Bereinigung oder Umrechnung im Worker); der Dialog öffnet sich über einen eigenen Knopf «Aussehen» neben «Farbe»; beim Bearbeiten bleibt die Seite hell, den dunklen Modus zeigen Fan-Ansicht und öffentliche Seite. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
-### F-39 Woher Aera das Land für die Währung kennt (Creator und Fans)
+### ~~F-39 Woher Aera das Land für die Währung kennt (Creator und Fans)~~
 - **Frage:** Woran erkennt Aera das Land eines Creators und das Land eines Fans?
 - **Hintergrund:**
   - Nach F-10 ist die Hauptwährung eines Creators zuerst CHF für die Schweiz und sonst EUR, und Fans sehen die Währung ihres Landes.
@@ -393,7 +393,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Fans sehen die Hauptwährung des Creators und können umstellen.
   - Gebaut wird nur, was F-10 entscheidet, ohne automatische Wahl des Landes.
 - **Blockiert:** nur die automatische Wahl in Abschnitt 7. Gebraucht vor Abschnitt 19 (Checkout).
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-40 Trinkgeld-Beträge in EUR und USD~~
 - **Frage:** Welche Beträge sehen Fans beim Trinkgeld, wenn sie in EUR oder USD zahlen?

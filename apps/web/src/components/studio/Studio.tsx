@@ -5,6 +5,7 @@ import {
   formatMoney,
   MEMBER_NOTE_MAX_LENGTH,
   memberNoteTooLong,
+  currencyOfCountry,
   money,
   normalizeMemberNote,
   PAGE_CITY_MAX_LENGTH,
@@ -154,6 +155,8 @@ export interface StudioProps {
   /** An open task of the checklist: done on the page. */
   onTask: (action: TaskAction) => void;
   onTipSet: (id: TipSetId) => void;
+  /** Sets the main currency; true once saved. */
+  onMainCurrency: (code: string) => Promise<boolean>;
   onColor: (hex: string) => void;
   /** The card «Entdecken»: listed in the feed and the place on the card; true when saved. */
   onDiscovery: (change: DiscoveryChange) => Promise<boolean>;
@@ -1650,6 +1653,7 @@ function IncomeArea(props: PanelProps) {
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const base = `/v1/creators/${view.creatorId}/payouts`;
   const [filter, setFilter] = useState<IncomeFilter>('all');
   const income = useIncome(view.creatorId, filter);
@@ -1757,6 +1761,14 @@ function IncomeArea(props: PanelProps) {
 
   const step = payoutStep(payouts);
   const account = payouts.account;
+  // Aera suggests the currency of the account's country and never switches it itself (F-39).
+  const countryCurrency = account === null ? null : currencyOfCountry(account.country);
+  const suggested =
+    countryCurrency !== null &&
+    countryCurrency !== view.currency &&
+    view.settings.currencies.includes(countryCurrency)
+      ? countryCurrency
+      : null;
   const note = account === null ? null : accountNote(account);
   const ready = payouts.ready;
   const regions = new Intl.DisplayNames([locale], { type: 'region' });
@@ -1889,6 +1901,30 @@ function IncomeArea(props: PanelProps) {
           </small>
           {accountAction}
         </div>
+        {suggested !== null && account !== null && (
+          <div className={styles.setting} data-currency-hint={suggested}>
+            <b>{t('currencyHint')}</b>
+            <small>
+              {t('currencyHintText', {
+                country: regions.of(account.country) ?? account.country,
+                suggested,
+                main: view.currency,
+              })}
+            </small>
+            <Button
+              variant="line"
+              size="small"
+              disabled={switching}
+              aria-busy={switching || undefined}
+              onClick={() => {
+                setSwitching(true);
+                void props.onMainCurrency(suggested).finally(() => setSwitching(false));
+              }}
+            >
+              {t('currencyHintAction', { currency: suggested })}
+            </Button>
+          </div>
+        )}
         {payouts.payouts.length > 0 && (
           <ReadTable title={t('payouts')}>
             <table className={styles.grid}>

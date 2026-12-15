@@ -1573,7 +1573,10 @@
       "waitHoldReason": "Reason: {reason}",
       "waitHoldSupport": "Questions about it: <mail>{email}</mail>",
       "waitHoldNote": "What is on your Stripe account already, Stripe keeps paying out.",
-      "waitLocked": "While your page or your account is locked, your payouts wait."
+      "waitLocked": "While your page or your account is locked, your payouts wait.",
+      "currencyHint": "Currency",
+      "currencyHintText": "Your payout account is in {country}. People there pay in {suggested}; your main currency is {main}. Aera does not switch it by itself.",
+      "currencyHintAction": "Switch to {currency}"
     },
     "insights": {
       "none": "No figures yet",
