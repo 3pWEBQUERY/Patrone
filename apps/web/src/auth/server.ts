@@ -95,6 +95,11 @@ export function getDeletion(): Promise<DeletionView> {
   return fromApi<DeletionView>('/v1/me/deletion');
 }
 
+/** The name the signed-in person comments under (F-46); null until chosen. */
+export function getProfile(): Promise<{ displayName: string | null }> {
+  return fromApi<{ displayName: string | null }>('/v1/me/profile');
+}
+
 /** Whether the personal recommendation of the feed is on (F-08, F-29). */
 export function getRecommendation(): Promise<RecommendationView> {
   return fromApi<RecommendationView>(RECOMMENDATION_API);

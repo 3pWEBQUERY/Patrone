@@ -20,6 +20,7 @@ const none: GlassSettings = {
   showMediaCount: false,
   showDuration: false,
   showFileDetails: false,
+  showCommentCount: false,
   text: '',
   teaser: 'long',
 };
@@ -42,6 +43,7 @@ describe('settings (M-7)', () => {
       showMediaCount: true,
       showDuration: true,
       showFileDetails: true,
+      showCommentCount: true,
       text: '',
       teaser: 'none',
     });
@@ -73,6 +75,7 @@ describe('what a refused reader receives (M-2 to M-8)', () => {
       lockedMedia: true,
       duration: true,
       fileDetails: true,
+      commentCount: true,
       blur: 'blur-2',
     });
   });
@@ -87,6 +90,7 @@ describe('what a refused reader receives (M-2 to M-8)', () => {
       lockedMedia: false,
       duration: false,
       fileDetails: false,
+      commentCount: false,
       blur: 'blur-3',
     });
   });
@@ -96,6 +100,12 @@ describe('what a refused reader receives (M-2 to M-8)', () => {
     expect(view).toMatchObject({ lockedMedia: false, duration: false, fileDetails: false });
     expect(glassView('glass', { ...all, showDuration: false }).duration).toBe(false);
     expect(glassView('glass', { ...all, showFileDetails: false }).fileDetails).toBe(false);
+  });
+
+  it('shows the number of comments unless turned off (F-46)', () => {
+    expect(glassView('glass', all).commentCount).toBe(true);
+    expect(glassView('glass', { ...all, showCommentCount: false }).commentCount).toBe(false);
+    expect(glassView('hidden', all).commentCount).toBe(false);
   });
 
   it('shows only the title, with its date if allowed', () => {
@@ -108,9 +118,11 @@ describe('what a refused reader receives (M-2 to M-8)', () => {
       lockedMedia: false,
       duration: false,
       fileDetails: false,
+      commentCount: false,
       blur: 'blur-3',
     });
     expect(glassView('title', all).date).toBe(true);
+    expect(glassView('title', all).commentCount).toBe(true);
   });
 
   it('lists a hidden post not at all', () => {

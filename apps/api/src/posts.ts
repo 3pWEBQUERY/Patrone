@@ -24,6 +24,7 @@ import {
   normalizeBody,
   normalizeLinkUrl,
   normalizeTag,
+  PINNED_POSTS_MAX,
   POLL_OPTIONS_MAX,
   pollOptionsProblem,
   POST_AUDIENCES,
@@ -151,6 +152,8 @@ export const glassSettingsView = z.object({
   text: z.string(),
   /** How much of a post without the mark a fan without access reads (F-44). */
   teaser: z.enum(TEASER_LENGTHS),
+  /** How many comments the post has (F-46). */
+  showCommentCount: z.boolean(),
 });
 
 export const glassSettingsBody = z.object({
@@ -162,6 +165,7 @@ export const glassSettingsBody = z.object({
   showFileDetails: z.boolean(),
   text: z.string().max(GLASS_TEXT_MAX_LENGTH * 4),
   teaser: z.enum(TEASER_LENGTHS),
+  showCommentCount: z.boolean(),
 });
 
 /** The settings a save holds, once the text is checked. */
@@ -217,6 +221,8 @@ export const postEditView = z.object({
   demotedWithTierId: z.string().nullable(),
   /** Locked by the moderation (A-4): kept for the team to delete, shown to nobody. */
   lockedAt: z.date().nullable(),
+  /** Held at the top of «Beiträge» since (F-46). */
+  pinnedAt: z.date().nullable(),
   access: accessView,
   /** What fans without access find: the post behind the glass, its title, or nothing (M-8). */
   visibility: z.enum(POST_VISIBILITIES),
@@ -350,6 +356,15 @@ export const postFanView = z.object({
   linkUrl: z.string().nullable(),
   /** Keywords, where the title is shown; a filter finds the post by them. */
   tags: z.array(z.string()),
+  /** Held at the top of «Beiträge» by the creator (F-46). */
+  pinned: z.boolean(),
+  /**
+   * How many comments it has (F-46); null when the glass hides the number
+   * from a viewer without access.
+   */
+  comments: z.number().int().nullable(),
+  /** One heart per person (F-46); only for who may read the post. */
+  hearts: z.object({ count: z.number().int(), mine: z.boolean() }).nullable(),
   /**
    * Its place in a series (F-47), counted among the parts this viewer
    * finds; null when it is in none.
@@ -400,6 +415,16 @@ export type FanPostsView = z.infer<typeof fanPostsView>;
 
 // ── Loading ───────────────────────────────────────────────────────────
 
+/**
+ * A comment fans see (F-46): not deleted, not locked, and not answering a
+ * locked one. A deleted comment with answers keeps its place without text.
+ */
+export const SHOWN_COMMENT = {
+  removedAt: null,
+  lockedAt: null,
+  OR: [{ parentId: null }, { parent: { lockedAt: null } }],
+} as const satisfies Prisma.PostCommentWhereInput;
+
 const POST_SELECT = {
   id: true,
   kind: true,
@@ -411,6 +436,7 @@ const POST_SELECT = {
   publishedAt: true,
   demotedWithTierId: true,
   lockedAt: true,
+  pinnedAt: true,
   linkUrl: true,
   visibility: true,
   ...GLASS_SELECT,
@@ -454,6 +480,7 @@ const POST_SELECT = {
     select: { collectionId: true },
   },
   mailing: { select: { state: true, sentAt: true, recipients: true } },
+  _count: { select: { hearts: true, comments: { where: SHOWN_COMMENT } } },
 } as const satisfies Prisma.PostSelect;
 
 type PostRow = Awaited<ReturnType<typeof findPosts>>[number];
@@ -511,6 +538,7 @@ function editViewOf(
     publishedAt: row.publishedAt,
     demotedWithTierId: row.demotedWithTierId,
     lockedAt: row.lockedAt,
+    pinnedAt: row.pinnedAt,
     access: accessOf(rules),
     visibility: row.visibility,
     glass: glassOfPost(row),
@@ -618,7 +646,7 @@ export interface FanContext {
   /** The frosted glass of the page, for posts without their own. */
   readonly glass: GlassSettings;
   readonly currencies: readonly string[];
-  /** The viewer whose votes are shown; null for guests and previews. */
+  /** The viewer whose votes and hearts are shown; null for guests and previews. */
   readonly voterId: string | null;
   readonly now: Date;
 }
@@ -692,6 +720,8 @@ async function readRound(
   filter: FanFilter,
   after: PostCursor | null,
   size: number,
+  /** Posts shown at the top already: the pinned ones (F-46). */
+  excluded: readonly string[] = [],
 ): Promise<Round> {
   const { tenant, now } = context;
   let views: PostFanView[];
@@ -701,6 +731,7 @@ async function readRound(
     const where: Prisma.PostWhereInput = {
       AND: [
         liveWhere(now),
+        ...(excluded.length === 0 ? [] : [{ id: { notIn: [...excluded] } }]),
         ...(after === null ? [] : [afterWhere(after)]),
         ...(filter.tagKey === null ? [] : [{ tags: { some: { key: filter.tagKey } } }]),
         ...(filter.collectionId === null
@@ -875,7 +906,24 @@ export async function fanPosts(
     if (found?.publishedAt == null) throw invalidCursor();
     after = { at: found.publishedAt, id: afterId };
   }
-  return pageOf((from, size) => readRound(context, filter, from, size), after);
+  // Without a filter, the pinned posts come first and only there (F-46).
+  const unfiltered =
+    filter.terms.length === 0 && filter.tagKey === null && collectionId === null;
+  const pinned = unfiltered
+    ? await findPosts(
+        tenant,
+        { AND: [{ pinnedAt: { not: null } }, liveWhere(context.now)] },
+        [{ pinnedAt: 'desc' }, { id: 'desc' }],
+        PINNED_POSTS_MAX,
+      )
+    : [];
+  const excluded = pinned.map((row) => row.id);
+  const page = await pageOf(
+    (from, size) => readRound(context, filter, from, size, excluded),
+    after,
+  );
+  if (after !== null || pinned.length === 0) return page;
+  return { posts: [...(await fanViewsOf(context, pinned)), ...page.posts], next: page.next };
 }
 
 /**
@@ -910,7 +958,7 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
   const { tenant, tiers, currencies, voterId, now } = context;
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
-  const [decisions, rules, votes, series] = await Promise.all([
+  const [decisions, rules, votes, hearts, series] = await Promise.all([
     context.decide(ids),
     loadPostRules(tenant, ids),
     voterId === null
@@ -919,9 +967,16 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
           where: { userId: voterId, postId: { in: ids } },
           select: { postId: true, optionId: true },
         }),
+    voterId === null
+      ? Promise.resolve([])
+      : tenant.postHeart.findMany({
+          where: { userId: voterId, postId: { in: ids } },
+          select: { postId: true },
+        }),
     seriesOf(context, ids),
   ]);
   const myVotes = new Map(votes.map((vote) => [vote.postId, vote.optionId]));
+  const myHearts = new Set(hearts.map((heart) => heart.postId));
   const paidTiers = tiers.filter((tier) => tier.kind === 'paid');
   const paidTierIds = paidTiers.map((tier) => tier.id);
   const freeTier = tiers.some((tier) => tier.kind === 'free');
@@ -1030,6 +1085,9 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
             : null,
         linkUrl: open ? row.linkUrl : null,
         tags: glass === null || glass.title ? row.tags.map((entry) => entry.tag) : [],
+        pinned: row.pinnedAt !== null,
+        comments: glass === null || glass.commentCount ? row._count.comments : null,
+        hearts: open ? { count: row._count.hearts, mine: myHearts.has(row.id) } : null,
         series: series.get(row.id) ?? null,
         unlock: open
           ? null

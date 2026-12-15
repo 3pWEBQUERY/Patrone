@@ -170,6 +170,10 @@ export interface Accounts {
   factorsOf(userId: string): Promise<SecondFactors>;
   /** The providers an account signs in with (support view, A-7). */
   providersOf(userId: string): Promise<OAuthProvider[]>;
+  /** The name under the person's comments (F-46); null until chosen. */
+  displayNameOf(userId: string): Promise<string | null>;
+  /** Chooses or changes it; the name is checked and normalised by the caller. */
+  setDisplayName(userId: string, displayName: string): Promise<void>;
   /**
    * Everything stored about how a person signs in, for their data export
    * (F-7, F-50): without tokens, keys and secrets, which are no use to them
@@ -496,6 +500,22 @@ export function createAccounts(client: PrismaClient): Accounts {
     async findUser(id) {
       const row = await client.user.findUnique({ where: { id }, select: USER_FIELDS });
       return row ? toUser(row) : null;
+    },
+
+    async displayNameOf(userId) {
+      const row = await client.user.findUnique({
+        where: { id: userId },
+        select: { displayName: true },
+      });
+      return row?.displayName ?? null;
+    },
+
+    async setDisplayName(userId, displayName) {
+      // A deleted account keeps no name (users_anonymized_blank).
+      await client.user.updateMany({
+        where: { id: userId, anonymizedAt: null },
+        data: { displayName },
+      });
     },
 
     async findUserByEmail(email) {

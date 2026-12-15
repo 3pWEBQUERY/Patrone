@@ -12,6 +12,7 @@ import {
   PAGE_TAGLINE_MAX_LENGTH,
   presetColor,
   singleLine,
+  PINNED_POSTS_MAX,
   TIP_SETS,
   tipSetAmounts,
   withoutSection,
@@ -863,6 +864,32 @@ function Editor({
     });
   }
 
+  /** Holds a post at the top of «Beiträge» for fans, or lets it go (F-46). */
+  async function pinPost(id: string, pinned: boolean) {
+    const result = await request<{ pinnedAt: string | null }>(
+      `${creatorBase}/posts/${id}/pin`,
+      'PUT',
+      { pinned },
+    );
+    if (!result.ok) {
+      toast.show(
+        result.code === 'pinned_posts_full'
+          ? postT('pinnedFull', { max: PINNED_POSTS_MAX })
+          : general(result.code),
+      );
+      return;
+    }
+    const { pinnedAt } = result.data;
+    setView((current) => ({
+      ...current,
+      posts: {
+        ...current.posts,
+        posts: current.posts.posts.map((post) => (post.id === id ? { ...post, pinnedAt } : post)),
+      },
+    }));
+    toast.show(postT(pinnedAt === null ? 'unpinnedDone' : 'pinnedDone'));
+  }
+
   async function loadMore() {
     const cursor = view.posts.next;
     if (cursor === null || loadingMore) return;
@@ -1583,6 +1610,7 @@ function Editor({
                           onBulk={openBulk}
                           onGlass={() => openDialog('glass', null)}
                           onCollections={() => openDialog('collections', null)}
+                          onPin={(id, pinned) => void pinPost(id, pinned)}
                           onMore={() => void loadMore()}
                         />
                       }

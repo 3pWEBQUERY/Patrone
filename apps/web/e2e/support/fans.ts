@@ -41,6 +41,8 @@ export interface MemberSeed {
   readonly label: string;
   /** The membership ended a day ago: «Gekündigt». */
   readonly ended?: boolean;
+  /** The name chosen for comments (F-46); the list shows it before the address. */
+  readonly displayName?: string;
 }
 
 /**
@@ -58,7 +60,10 @@ export async function addMembers(
   const emails = seeds.map((seed, index) => `${seed.label}-${index}-${run}@example.test`);
   try {
     const users = await db.user.createManyAndReturn({
-      data: emails.map((email) => ({ email })),
+      data: emails.map((email, index) => ({
+        email,
+        displayName: seeds[index]?.displayName ?? null,
+      })),
       select: { id: true, email: true },
     });
     const ids = new Map(users.map((user) => [user.email, user.id]));

@@ -80,6 +80,7 @@ describe('members of a creator', () => {
     expect(await members.one(creator.id, upgraded.id, NOW)).toEqual({
       userId: upgraded.id,
       email: upgraded.email,
+      name: null,
       tierId: plus,
       since: daysAgo(90),
       active: true,
@@ -157,7 +158,7 @@ describe('members of a creator', () => {
     expect((await ctx.db.members.one(a.creator.id, fan.id, NOW))?.note).toBe('Zahlt jährlich');
   });
 
-  it('finds by segment and by part of the e-mail address', async () => {
+  it('finds by segment and by part of the e-mail address or the name', async () => {
     const { creator } = await createCreator(ctx.client);
     const [basic, plus] = [someUuid(), someUuid()];
     const tag = Date.now().toString(36);
@@ -179,6 +180,15 @@ describe('members of a creator', () => {
     // Characters with a meaning in LIKE are plain text here.
     expect(await found({ kind: 'all' }, '%')).toEqual([]);
     expect(await found({ kind: 'all' }, '_')).toEqual([]);
+    // The display name is found too, and shown in the list (F-46).
+    await ctx.client.user.update({ where: { id: ben.id }, data: { displayName: 'Bärbel Muster' } });
+    expect(await found({ kind: 'all' }, 'bärbel')).toEqual([ben.email]);
+    const listed = await ctx.db.members.list({
+      ...page(creator.id),
+      segment: { kind: 'all' },
+      search: 'muster',
+    });
+    expect(listed.map((m) => m.name)).toEqual(['Bärbel Muster']);
 
     expect(
       await ctx.db.members.count({

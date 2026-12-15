@@ -1349,7 +1349,7 @@ function MembersArea(props: PanelProps) {
             <table className={styles.grid}>
               <thead>
                 <tr>
-                  <th>{t('columnEmail')}</th>
+                  <th>{t('columnName')}</th>
                   <th>{t('columnTier')}</th>
                   <th className={styles.hideS}>{t('columnSince')}</th>
                   <th>{t('columnStatus')}</th>
@@ -1448,8 +1448,10 @@ function MemberRow({ member, onOpen }: { member: MemberView; onOpen: () => void 
     <tr>
       <td>
         <button type="button" className={styles.link} data-member={member.userId} onClick={onOpen}>
-          {member.email ?? t('deletedAccount')}
+          {member.email === null ? t('deletedAccount') : (member.name ?? member.email)}
         </button>
+        {/* Template: the name, with the e-mail address small below it (F-46). */}
+        {member.email !== null && member.name !== null && <small>{member.email}</small>}
       </td>
       <td>{member.tier.name ?? t('tierGone')}</td>
       <td className={styles.hideS}>{shortDay(member.since)}</td>
@@ -1460,7 +1462,7 @@ function MemberRow({ member, onOpen }: { member: MemberView; onOpen: () => void 
         {member.email === null ? null : member.note === null ? (
           <TextButton
             className={styles.noteButton}
-            aria-label={t('writeNoteFor', { email: member.email })}
+            aria-label={t('writeNoteFor', { email: member.name ?? member.email })}
             onClick={onOpen}
           >
             {t('writeNote')}
@@ -1543,7 +1545,8 @@ function MemberDialog({
         // The toast would sit behind the dialog; it shows once it has closed.
         if (told.current !== null) toast.show(told.current);
       }}
-      title={member.email ?? t('deletedAccount')}
+      title={member.email === null ? t('deletedAccount') : (member.name ?? member.email)}
+      lede={member.email !== null && member.name !== null ? member.email : undefined}
       closeLabel={common('close')}
       actions={
         deleted ? undefined : (

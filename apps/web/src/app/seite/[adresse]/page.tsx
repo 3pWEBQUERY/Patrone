@@ -14,6 +14,7 @@ import { SIGN_IN_PATH } from '../../../auth/session';
 import { scriptJson, structuredData } from '../../../components/page/posts';
 import { Joining } from '../../../components/page/Joining';
 import { Purchasing } from '../../../components/page/Purchasing';
+import { Commenting } from '../../../components/page/Comments';
 import { ReportButton, Reporting } from '../../../components/page/Reporting';
 import { Writing } from '../../../components/page/Writing';
 import { previewOf } from '../../../components/page/seo';
@@ -135,37 +136,39 @@ export default async function PublicPage({ params }: PublicPageProps) {
           csrfToken={session.signedIn ? session.csrfToken : null}
           signInUrl={signInUrl}
         >
-          {/* Only a live page sells and takes members; the team sees a draft without buying from it. */}
-          {page.status === 'live' ? (
-            <Purchasing
-              creatorId={page.creatorId}
-              pageName={page.name}
-              csrfToken={session.signedIn ? session.csrfToken : null}
-              inboxUrl={inboxUrl}
-            >
-              <Joining
+          <Commenting csrfToken={session.signedIn ? session.csrfToken : null} signInUrl={signInUrl}>
+            {/* Only a live page sells and takes members; the team sees a draft without buying from it. */}
+            {page.status === 'live' ? (
+              <Purchasing
                 creatorId={page.creatorId}
                 pageName={page.name}
                 csrfToken={session.signedIn ? session.csrfToken : null}
-                twintMandate={tiers?.kind === 'membership' && tiers.twintMandate}
-                manageUrl={new URL(MEMBERSHIPS_PATH, platform.webOrigin).href}
+                inboxUrl={inboxUrl}
               >
-                <Writing
+                <Joining
                   creatorId={page.creatorId}
                   pageName={page.name}
-                  main={page.currency}
                   csrfToken={session.signedIn ? session.csrfToken : null}
-                  signInUrl={signInUrl}
-                  inboxUrl={inboxUrl}
-                  offered={terms !== null && terms.terms !== 'closed'}
+                  twintMandate={tiers?.kind === 'membership' && tiers.twintMandate}
+                  manageUrl={new URL(MEMBERSHIPS_PATH, platform.webOrigin).href}
                 >
-                  {fanPage}
-                </Writing>
-              </Joining>
-            </Purchasing>
-          ) : (
-            fanPage
-          )}
+                  <Writing
+                    creatorId={page.creatorId}
+                    pageName={page.name}
+                    main={page.currency}
+                    csrfToken={session.signedIn ? session.csrfToken : null}
+                    signInUrl={signInUrl}
+                    inboxUrl={inboxUrl}
+                    offered={terms !== null && terms.terms !== 'closed'}
+                  >
+                    {fanPage}
+                  </Writing>
+                </Joining>
+              </Purchasing>
+            ) : (
+              fanPage
+            )}
+          </Commenting>
         </Reporting>
       </main>
     </div>

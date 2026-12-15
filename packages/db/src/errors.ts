@@ -31,6 +31,8 @@ export const DB_RULE_CODES = {
   templateLimit: 'AE027',
   streamAlertChange: 'AE028',
   payoutControlChange: 'AE029',
+  commentChange: 'AE031',
+  pinnedPostsFull: 'AE032',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;

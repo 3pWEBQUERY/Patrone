@@ -282,6 +282,7 @@ describe('the frosted glass of the page (M-7)', () => {
       showFileDetails: false,
       text: '  Neue   Folge jeden Freitag.  ',
       teaser: 'long' as const,
+      showCommentCount: false,
     };
     const saved = await tenant.page.update({
       where: { creatorId },

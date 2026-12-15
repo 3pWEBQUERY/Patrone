@@ -970,7 +970,13 @@
     "seriesPart": "Part {part} of {parts}",
     "seriesOf": "Part {part} of {parts} · {title}",
     "nextPart": "Next part",
-    "nextPartLabel": "Next part of “{title}”"
+    "nextPartLabel": "Next part of “{title}”",
+    "pinned": "Pinned",
+    "pin": "Pin to top",
+    "unpin": "Unpin",
+    "pinnedDone": "Post pinned. Fans see it at the top of «Posts».",
+    "unpinnedDone": "Post unpinned.",
+    "pinnedFull": "{max} posts are pinned already. Unpin one of them first."
   },
   "glass": {
     "open": "Set up frosted glass",
@@ -996,7 +1002,8 @@
       "showDate": "Date",
       "showMediaCount": "Number of locked files, with a blurred preview",
       "showDuration": "Length of video and audio",
-      "showFileDetails": "Name, type and size of files"
+      "showFileDetails": "Name, type and size of files",
+      "showCommentCount": "Number of comments"
     },
     "needsCount": "Length and file details only show with the number of locked files.",
     "save": "Save frosted glass",
@@ -1089,10 +1096,9 @@
       "statusCancelled": "Cancelled",
       "statusPaused": "Paused",
       "export": "Export list",
-      "search": "Email",
+      "search": "Name or e-mail",
       "searchLabel": "Search members",
       "segmentsLegend": "Filter members",
-      "columnEmail": "Email",
       "columnTier": "Tier",
       "columnSince": "Member since",
       "columnStatus": "Status",
@@ -1120,7 +1126,8 @@
       "noteTooLong": "A note has at most {max} characters.",
       "saveNote": "Save note",
       "noteSaved": "Note saved.",
-      "noteRemoved": "Note removed."
+      "noteRemoved": "Note removed.",
+      "columnName": "Name"
     },
     "export": {
       "membersFile": "aera-members-{day}.csv",
@@ -1151,7 +1158,8 @@
       "columnPlatformFee": "Platform fee",
       "columnNet": "Net",
       "columnMethod": "Payment method",
-      "columnReference": "Stripe ID"
+      "columnReference": "Stripe ID",
+      "columnName": "Name"
     },
     "nav": {
       "label": "Studio",
@@ -1487,7 +1495,10 @@
         "purchase": "New purchase",
         "purchaseText": "Single purchase on your page",
         "testMessage": "«Thanks for the stream!»",
-        "message": "«{message}»"
+        "message": "«{message}»",
+        "memberNamed": "{name} is now a member",
+        "tipNamed": "{name} sends {amount}",
+        "purchaseNamed": "{name} bought something"
       },
       "pageTitle": "Stream alerts"
     },
@@ -1748,14 +1759,16 @@
           "post": "Your post “{name}” is locked",
           "product": "Your product “{name}” is locked",
           "message": "Your message “{name}” is locked",
-          "account": "Your Aera account is locked"
+          "account": "Your Aera account is locked",
+          "comment": "Your comment “{name}” is locked"
         },
         "unlock": {
           "page": "Your page “{name}” is unlocked",
           "post": "Your post “{name}” is unlocked",
           "product": "Your product “{name}” is unlocked",
           "message": "Your message “{name}” is unlocked",
-          "account": "Your Aera account is unlocked"
+          "account": "Your Aera account is unlocked",
+          "comment": "Your comment “{name}” is released again"
         }
       },
       "body": {
@@ -1764,14 +1777,16 @@
           "post": "Aera’s moderation has locked your post “{name}”. Nobody sees it any more, you included. You can delete it in “My area”.",
           "product": "Aera’s moderation has locked your product “{name}”. It is no longer offered, and nobody downloads its files any more. You can delete it in “My area”.",
           "message": "Aera’s moderation has locked your message “{name}”. Nobody sees it any more, nor an attachment that belongs to it.",
-          "account": "Aera’s moderation has locked your account. You can no longer sign in. If you have a page, fans no longer see it."
+          "account": "Aera’s moderation has locked your account. You can no longer sign in. If you have a page, fans no longer see it.",
+          "comment": "The moderation of Aera locked your comment “{name}”. Nobody sees it any more, nor the answers to it."
         },
         "unlock": {
           "page": "Aera’s moderation has lifted the lock of your page “{name}”. Fans see it again.",
           "post": "Aera’s moderation has lifted the lock of your post “{name}”. It shows again as it did before.",
           "product": "Aera’s moderation has lifted the lock of your product “{name}”. It is offered again.",
           "message": "Aera’s moderation has lifted the lock of your message “{name}”. It shows again as it did before.",
-          "account": "Aera’s moderation has lifted the lock of your account. You can sign in again."
+          "account": "Aera’s moderation has lifted the lock of your account. You can sign in again.",
+          "comment": "The moderation of Aera lifted the lock of your comment “{name}”. It is shown again as before the lock."
         }
       },
       "reason": "The moderation’s reason",
@@ -2562,6 +2577,19 @@
       "refundLine": "{amount} refunded on {date}",
       "creditNote": "Download credit note",
       "creditNotePending": "The credit note is being made."
+    },
+    "displayName": {
+      "title": "Display name",
+      "sub": "Others see your comments under this name, with every creator.",
+      "subNone": "You have not chosen one yet. Aera asks for it at your first comment.",
+      "field": "Display name",
+      "hint": "{min} to {max} characters.",
+      "save": "Save name",
+      "saved": "Name saved.",
+      "errors": {
+        "too_short": "The name is too short. At least {min} characters.",
+        "too_long": "The name is too long. At most {max} characters."
+      }
     }
   },
   "admin": {
@@ -2590,7 +2618,8 @@
       "post": "Post",
       "product": "Product",
       "message": "Message",
-      "user": "Account"
+      "user": "Account",
+      "comment": "Comment"
     },
     "kind": {
       "report": "Report",
@@ -2766,7 +2795,11 @@
       "authorOf": "{author, select, fan {Fan} other {Team of the page}}",
       "written": "Written on",
       "message": "Message",
-      "senderDeleted": "The sender’s account is deleted. The text is no longer kept."
+      "senderDeleted": "The sender’s account is deleted. The text is no longer kept.",
+      "underPost": "Under the post",
+      "commentAuthorOf": "{author, select, fan {Fan} other {Team of the page}}{answer, select, yes {, as a reply} other {}}",
+      "comment": "Comment",
+      "commentDeleted": "The comment is deleted. Its text is no longer stored."
     },
     "support": {
       "title": "Support",
@@ -3181,7 +3214,8 @@
       "page": "Report the page",
       "post": "Report the post",
       "product": "Report the product",
-      "message": "Report message"
+      "message": "Report message",
+      "comment": "Report comment"
     },
     "lede": "Aera’s moderation checks every report. Only the moderation sees what you write.",
     "kind": "What is it about?",
@@ -3242,7 +3276,8 @@
         "uploads": "Details of the files you uploaded. The files themselves are not in the archive.",
         "playback": "Where you stopped in audio and video.",
         "discover": "Your watch list in Discover and, while you agree to the personal recommendation, which pages and categories you looked at there.",
-        "exports": "Your earlier exports."
+        "exports": "Your earlier exports.",
+        "comments": "Your comments with their post and page, deleted ones without their text, and the posts you gave a heart."
       },
       "times": "Times are in UTC (ISO 8601). Post titles and product names appear only where you may still see them.",
       "notIncluded": "Not included: notes a page’s team keeps about you, whether it blocked you in the inbox, who in the team wrote a message, and who in the moderation decided."
@@ -3739,5 +3774,56 @@
     "lede": "This page couldn’t be loaded just now. Try again or start on the home page.",
     "retry": "Try again",
     "home": "Open the home page"
+  },
+  "comments": {
+    "title": "Comments",
+    "heart": "{count, plural, one {heart} other {hearts}}",
+    "heartSignIn": "sign in and give a heart",
+    "count": "{count, plural, =0 {Comment} one {# comment} other {# comments}}",
+    "countLocked": "{count, plural, one {# comment} other {# comments}}",
+    "loading": "Loading comments …",
+    "empty": "No comments yet. Write the first one.",
+    "write": "Write a comment",
+    "send": "Send comment",
+    "answer": "Reply",
+    "answerField": "Reply to {name}",
+    "sendAnswer": "Send reply",
+    "sent": "Comment sent.",
+    "delete": "Delete",
+    "deleteTitle": "Delete the comment?",
+    "deleteText": "The comment disappears for everyone.",
+    "deleteTextAnswers": "The comment disappears for everyone. The replies to it stay.",
+    "deleteConfirm": "Delete comment",
+    "deleted": "Comment deleted.",
+    "removed": "This comment was deleted.",
+    "gone": "Deleted account",
+    "creator": "Creator",
+    "pinned": "Pinned",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "pinnedDone": "Comment pinned.",
+    "unpinned": "Comment unpinned.",
+    "more": "Load more comments",
+    "signIn": "Sign in to comment.",
+    "signInAction": "Sign in",
+    "reportName": "Comment by {name}",
+    "errors": {
+      "comment_empty": "Write something first.",
+      "comment_too_long": "The comment is too long. At most {max} characters.",
+      "comment_parent_unknown": "This comment no longer exists.",
+      "not_found": "This post or comment no longer exists.",
+      "no_access": "You no longer have access to this post."
+    },
+    "name": {
+      "title": "Choose your display name",
+      "lede": "Others see your comments under this name, with every creator. You can change it in your account under «Data».",
+      "field": "Display name",
+      "hint": "{min} to {max} characters.",
+      "save": "Save name and send",
+      "errors": {
+        "too_short": "The name is too short. At least {min} characters.",
+        "too_long": "The name is too long. At most {max} characters."
+      }
+    }
   }
 }

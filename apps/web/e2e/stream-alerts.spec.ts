@@ -288,7 +288,8 @@ test.describe('Stream-Alerts', () => {
     await expect(obs.getByText('Neuer Kauf')).toBeVisible();
     await expect(obs.getByText('Einzelkauf auf deiner Seite')).toBeVisible();
 
-    // What the socket carried: three alerts, none for the small tip, no names.
+    // What the socket carried: three alerts, none for the small tip; the fan
+    // chose no display name (F-46), so none is named, and never by address.
     expect(source.heard.map((alert) => [alert.test, alert.shown.kind])).toEqual([
       [false, 'tip'],
       [false, 'member'],
@@ -299,6 +300,7 @@ test.describe('Stream-Alerts', () => {
       amount: 750,
       currency: 'CHF',
       message: 'Grüsse aus Bern!',
+      name: null,
     });
     expect(JSON.stringify(source.heard)).not.toContain(fan.email);
 

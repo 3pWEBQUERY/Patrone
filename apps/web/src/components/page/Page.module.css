@@ -1534,3 +1534,157 @@
   --tile: #e0dcd6;
   color: var(--ink);
 }
+
+/* Hearts, comments and pins under a post (F-46; no template, F-06: built from
+   the post card's chips, text buttons and fields). */
+.pinMark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.pinMark svg {
+  width: 14px;
+  height: 14px;
+}
+.postFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.footButton,
+.footCount {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 4px 12px;
+  border-radius: 22px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--body-2);
+}
+.footButton {
+  border: 1px solid var(--field);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  text-decoration: none;
+}
+.footButton:hover {
+  border-color: var(--ink);
+}
+.footButton svg,
+.footCount svg {
+  width: 17px;
+  height: 17px;
+}
+.footButton[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+.footButton[aria-expanded='true'] {
+  border-color: var(--ink);
+}
+.comments {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+}
+.commentNote {
+  font-size: 14px;
+  color: var(--muted);
+}
+.commentProblem {
+  font-size: 14px;
+  color: var(--bad);
+}
+.commentList,
+.answerList {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.answerList {
+  margin-top: 12px;
+  padding-left: 16px;
+  border-left: 2px solid var(--line);
+}
+.comment {
+  display: grid;
+  gap: 4px;
+}
+.commentHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 14px;
+}
+.commentHead b {
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.commentHead time {
+  font-size: 13px;
+  color: var(--muted);
+}
+.commentBody {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--body-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.commentGone {
+  font-size: 14px;
+  font-style: italic;
+  color: var(--muted);
+}
+.commentActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  font-size: 13px;
+}
+.commentActions > button {
+  font-size: 13px;
+}
+.commentMore {
+  justify-self: start;
+}
+.commentSignIn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 14px;
+  color: var(--body-2);
+}
+.commentForm {
+  display: grid;
+  gap: 10px;
+}
+.commentFormActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.pinButton {
+  margin-left: auto;
+  padding: 2px;
+  font-size: 13px;
+}
+.nameForm {
+  margin-top: 16px;
+}

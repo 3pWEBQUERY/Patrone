@@ -212,10 +212,12 @@ async function studioRecoveries(
 export const memberView = z.object({
   userId: z.string(),
   /**
-   * Fans have no name yet (F-46); the e-mail address names them. Null for
-   * an account that was deleted (F-15): the views say «Gelöschtes Konto».
+   * The e-mail address; null for an account that was deleted (F-15): the
+   * views say «Gelöschtes Konto».
    */
   email: z.string().nullable(),
+  /** The display name the fan chose for comments (F-46); null until chosen. */
+  name: z.string().nullable(),
   /** The tier held now, or the one that ended last; no name once it is gone for good. */
   tier: z.object({ id: z.string(), name: z.string().nullable() }),
   since: z.date(),
@@ -273,6 +275,7 @@ export function memberViewOf(member: Member, names: ReadonlyMap<string, string>)
   return {
     userId: member.userId,
     email: member.email,
+    name: member.name,
     tier: { id: member.tierId, name: names.get(member.tierId) ?? null },
     since: member.since,
     status: memberStatus(member),
@@ -303,14 +306,22 @@ export function exportFileName(locale: Locale, kind: 'members' | 'content', now:
 }
 
 /**
- * The members as the template's CSV, without the name (F-46) and the origin
- * (it comes with the payments): e-mail, tier, member since, status, note.
+ * The members as the template's CSV, without the origin (it comes with the
+ * payments): name (F-46), e-mail, tier, member since, status, note.
  */
 export function membersCsv(locale: Locale, members: readonly MemberView[]): string {
   const texts = messages[locale].studio.export;
   return toCsv([
-    [texts.columnEmail, texts.columnTier, texts.columnSince, texts.columnStatus, texts.columnNote],
+    [
+      texts.columnName,
+      texts.columnEmail,
+      texts.columnTier,
+      texts.columnSince,
+      texts.columnStatus,
+      texts.columnNote,
+    ],
     ...members.map((member) => [
+      member.name ?? '',
       member.email ?? texts.deletedAccount,
       member.tier.name ?? texts.tierGone,
       isoDay(member.since),

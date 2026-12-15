@@ -249,15 +249,24 @@ export function testKindAt(
 /** The words of an alert, as keys of `studio.live.pop` and the values they take. */
 export type AlertLine =
   | { readonly key: 'member' | 'memberNoTier' | 'purchase' | 'purchaseText' | 'testMessage' }
+  | { readonly key: 'memberNamed' | 'purchaseNamed'; readonly name: string }
   | { readonly key: 'tip'; readonly amount: number; readonly currency: string }
+  | {
+      readonly key: 'tipNamed';
+      readonly name: string;
+      readonly amount: number;
+      readonly currency: string;
+    }
   | { readonly key: 'tier'; readonly tier: string }
   | { readonly key: 'message'; readonly message: string };
 
 /**
- * The two lines of an alert (template: title and small text). No name until
- * display names exist (F-46): «Neues Mitglied» with the tier, «CHF 5
- * Trinkgeld» with the message, «Neuer Kauf». A test's tip shows the
- * template's «Danke für den Stream!» where messages are shown.
+ * The two lines of an alert (template: title and small text). With the
+ * fan's display name (F-46) as the template words it: «Lea ist jetzt
+ * Mitglied», «Noah schickt CHF 5», «Mia hat etwas gekauft»; without one
+ * «Neues Mitglied», «CHF 5 Trinkgeld», «Neuer Kauf». The small line holds
+ * the tier, the message or «Einzelkauf auf deiner Seite». A test's tip
+ * shows the template's «Danke für den Stream!» where messages are shown.
  */
 export function alertLines(
   shown: StreamAlertShown,
@@ -266,13 +275,21 @@ export function alertLines(
   switch (shown.kind) {
     case 'member':
       return {
-        title: { key: 'member' },
+        title: shown.name === null ? { key: 'member' } : { key: 'memberNamed', name: shown.name },
         text: shown.tier === null ? { key: 'memberNoTier' } : { key: 'tier', tier: shown.tier },
       };
     case 'purchase':
-      return { title: { key: 'purchase' }, text: { key: 'purchaseText' } };
+      return {
+        title:
+          shown.name === null ? { key: 'purchase' } : { key: 'purchaseNamed', name: shown.name },
+        text: { key: 'purchaseText' },
+      };
     case 'tip': {
-      const title = { key: 'tip', amount: shown.amount, currency: shown.currency } as const;
+      const money = { amount: shown.amount, currency: shown.currency };
+      const title: AlertLine =
+        shown.name === null
+          ? { key: 'tip', ...money }
+          : { key: 'tipNamed', name: shown.name, ...money };
       if (shown.message !== null)
         return { title, text: { key: 'message', message: shown.message } };
       return { title, text: options.test && options.showMessage ? { key: 'testMessage' } : null };
@@ -297,10 +314,12 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function shownOf(value: unknown): StreamAlertShown | null {
   if (!isObject(value)) return null;
+  // The fan's display name (F-46); anything but text names nobody.
+  const name = typeof value.name === 'string' ? value.name : null;
   if (value.kind === 'member' && (value.tier === null || typeof value.tier === 'string')) {
-    return { kind: 'member', tier: value.tier };
+    return { kind: 'member', tier: value.tier, name };
   }
-  if (value.kind === 'purchase') return { kind: 'purchase' };
+  if (value.kind === 'purchase') return { kind: 'purchase', name };
   if (
     value.kind === 'tip' &&
     typeof value.amount === 'number' &&
@@ -308,7 +327,13 @@ function shownOf(value: unknown): StreamAlertShown | null {
     typeof value.currency === 'string' &&
     (value.message === null || typeof value.message === 'string')
   ) {
-    return { kind: 'tip', amount: value.amount, currency: value.currency, message: value.message };
+    return {
+      kind: 'tip',
+      amount: value.amount,
+      currency: value.currency,
+      message: value.message,
+      name,
+    };
   }
   return null;
 }

@@ -55,6 +55,7 @@ import { postPurchase } from './purchase';
 import { useJoin } from './Joining';
 import { usePageClosing } from './Closing';
 import { usePurchase } from './Purchasing';
+import { PostFoot } from './Comments';
 import { ReportButton } from './Reporting';
 import styles from './Page.module.css';
 
@@ -157,6 +158,8 @@ export interface EditorPostsProps {
   onGlass: () => void;
   /** «Sammlungen» (I-5). */
   onCollections: () => void;
+  /** Holds a published post at the top for fans, or lets it go (F-46). */
+  onPin: (id: string, pinned: boolean) => void;
 }
 
 /** The section «Beiträge» in edit mode: every post, drafts included, newest first. */
@@ -174,6 +177,7 @@ export function EditorPosts({
   onMore,
   onGlass,
   onCollections,
+  onPin,
 }: EditorPostsProps) {
   const t = useTranslations('posts');
   const pageT = useTranslations('page');
@@ -232,6 +236,7 @@ export function EditorPosts({
             selected={selection === null ? null : selection.has(post.id)}
             onSelect={(on) => onSelect(post.id, on)}
             onEdit={() => onEdit(post.id)}
+            onPin={(pinned) => onPin(post.id, pinned)}
           />
         ))}
       </div>
@@ -259,6 +264,7 @@ function EditorPostCard({
   selected,
   onSelect,
   onEdit,
+  onPin,
 }: {
   post: PostEditView;
   main: string;
@@ -267,6 +273,7 @@ function EditorPostCard({
   selected: boolean | null;
   onSelect: (on: boolean) => void;
   onEdit: () => void;
+  onPin: (pinned: boolean) => void;
 }) {
   const t = useTranslations('posts');
   const offersT = useTranslations('offers');
@@ -320,7 +327,24 @@ function EditorPostCard({
         {!open && post.visibility !== 'hidden' && post.glass !== null && (
           <Badge>{t('ownGlassBadge')}</Badge>
         )}
+        {post.pinnedAt !== null && (
+          <span className={styles.pinMark} data-pinned="">
+            <Icon name="pin" />
+            {t('pinned')}
+          </span>
+        )}
         <span>{day(postDate(post), post.status === 'scheduled')}</span>
+        {/* Only what fans can find stays at the top. */}
+        {selected === null && post.status === 'published' && post.lockedAt === null && (
+          <TextButton
+            className={styles.pinButton}
+            data-pin={post.pinnedAt === null ? 'on' : 'off'}
+            aria-describedby={titleId}
+            onClick={() => onPin(post.pinnedAt === null)}
+          >
+            {t(post.pinnedAt === null ? 'pin' : 'unpin')}
+          </TextButton>
+        )}
       </p>
       {post.tags.length > 0 && (
         <p className={styles.postTagLine}>{post.tags.map((tag) => t('tag', { tag })).join(' ')}</p>
@@ -856,6 +880,12 @@ function FanPostCard({
         <h3>{post.title ?? <span className={styles.hiddenTitle}>{t('lockedTitle')}</span>}</h3>
       </div>
       <p className={styles.postMeta}>
+        {post.pinned && (
+          <span className={styles.pinMark} data-pinned="">
+            <Icon name="pin" />
+            {t('pinned')}
+          </span>
+        )}
         <AccessBadge label={label} />
         {post.publishedAt !== null && (
           <time dateTime={post.publishedAt}>{day(post.publishedAt)}</time>
@@ -920,6 +950,7 @@ function FanPostCard({
           </a>
         </p>
       )}
+      <PostFoot post={post} creatorId={source.creatorId} />
     </article>
   );
 }

@@ -233,6 +233,8 @@ export const apiSchema = platformSchema.extend({
   // Moderation (A-2, A-3, A-5; F-49 proposals 2 and 8).
   REPORT_DUE_HOURS: positiveInt,
   REPORTS_PER_USER_PER_HOUR: positiveInt,
+  // F-46: comments one account may write per hour, against floods.
+  COMMENTS_PER_USER_PER_HOUR: positiveInt.default(30),
   SPOT_CHECK_SIZE: positiveInt.max(500),
   SPOT_CHECK_DAYS: positiveInt,
   SPOT_CHECK_DUE_HOURS: positiveInt,
@@ -517,6 +519,8 @@ export interface ApiConfig extends PlatformConfig {
   /** Checks the links in e-mails that end them (EMAIL_LINK_SECRET). */
   emailLinkKey: Buffer;
   moderation: ModerationConfig;
+  /** Comments under posts (F-46). */
+  comments: { perUserPerHour: number };
   /** The support's address the Studio names (F-75, point 7); null while none is set. */
   supportEmail: string | null;
   stripe: StripeConfig | null;
@@ -1082,6 +1086,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
       spotCheckDays: parsed.SPOT_CHECK_DAYS,
       spotCheckDueHours: parsed.SPOT_CHECK_DUE_HOURS,
     },
+    comments: { perUserPerHour: parsed.COMMENTS_PER_USER_PER_HOUR },
     supportEmail: parsed.SUPPORT_EMAIL ?? null,
     stripe,
     checkout,

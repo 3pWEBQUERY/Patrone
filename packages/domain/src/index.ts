@@ -601,6 +601,19 @@ export {
   type TeaserLength,
 } from './posts/teaser';
 export {
+  COMMENT_MAX_LENGTH,
+  COMMENTS_PAGE_SIZE,
+  commentProblem,
+  DISPLAY_NAME_MAX_LENGTH,
+  DISPLAY_NAME_MIN_LENGTH,
+  displayNameProblem,
+  normalizeComment,
+  normalizeDisplayName,
+  PINNED_POSTS_MAX,
+  type CommentProblem,
+  type DisplayNameProblem,
+} from './posts/comments';
+export {
   COLLECTION_KINDS,
   isCollectionKind,
   seriesOrderProblem,

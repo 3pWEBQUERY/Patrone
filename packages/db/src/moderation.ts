@@ -14,8 +14,11 @@ import { payoutDecisionOpen } from './payout-control.js';
  * action of the moderation is written to the audit log in its transaction.
  */
 
-/** A message is reported with its attachment (section 24, F-73 point 11). */
-export type ContentTargetType = 'page' | 'post' | 'product' | 'message';
+/**
+ * A message is reported with its attachment (section 24, F-73 point 11); a
+ * comment from under its post (F-46).
+ */
+export type ContentTargetType = 'page' | 'post' | 'product' | 'message' | 'comment';
 export type LockTargetType = ContentTargetType | 'user';
 
 /** Content of one creator. For a page the id is the creator's id. */
@@ -330,6 +333,25 @@ export function createModeration(client: PrismaClient): Moderation {
           ? { exists: false, deleted: false, lockedAt: null, ...around }
           : { exists: true, deleted: false, lockedAt: message.lockedAt, ...around };
       }
+      case 'comment': {
+        // A comment goes with its post: in the trash or locked, so is the comment.
+        const comment = await db.postComment.findUnique({
+          where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
+          select: {
+            removedAt: true,
+            lockedAt: true,
+            post: { select: { deletedAt: true, lockedAt: true } },
+          },
+        });
+        return comment === null
+          ? { exists: false, deleted: false, lockedAt: null, ...around }
+          : {
+              exists: true,
+              deleted: comment.removedAt !== null || comment.post.deletedAt !== null,
+              lockedAt: comment.lockedAt,
+              ...around,
+            };
+      }
     }
   }
 
@@ -363,6 +385,14 @@ export function createModeration(client: PrismaClient): Moderation {
     const state = await contentState(tx, target);
     if (state.pageLockedAt !== null || state.ownerLockedAt !== null) return false;
     if (!state.exists || state.deleted || state.lockedAt !== null) return false;
+    if (target.type === 'comment') {
+      // Seen under its post: only while the post is published and not locked.
+      const comment = await tx.postComment.findUnique({
+        where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
+        select: { post: { select: { status: true, lockedAt: true } } },
+      });
+      return comment?.post.status === 'published' && comment.post.lockedAt === null;
+    }
     if (target.type !== 'post') return true;
     const post = await tx.post.findUnique({
       where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
@@ -381,7 +411,8 @@ export function createModeration(client: PrismaClient): Moderation {
     const postKeys = items.filter((item) => item.targetType === 'post');
     const productKeys = items.filter((item) => item.targetType === 'product');
     const messageKeys = items.filter((item) => item.targetType === 'message');
-    const [creators, posts, products, messages] = await Promise.all([
+    const commentKeys = items.filter((item) => item.targetType === 'comment');
+    const [creators, posts, products, messages, comments] = await Promise.all([
       client.creator.findMany({
         where: { id: { in: creatorIds } },
         select: { id: true, slug: true, page: { select: { name: true } } },
@@ -408,6 +439,14 @@ export function createModeration(client: PrismaClient): Moderation {
             },
             select: { creatorId: true, id: true, body: true },
           }),
+      commentKeys.length === 0
+        ? []
+        : client.postComment.findMany({
+            where: {
+              OR: commentKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
+            },
+            select: { creatorId: true, id: true, body: true },
+          }),
     ]);
     const pages = new Map(
       creators.map((creator) => [
@@ -419,11 +458,17 @@ export function createModeration(client: PrismaClient): Moderation {
     const productNames = new Map(
       products.map((product) => [`${product.creatorId}/${product.id}`, product.name]),
     );
-    // A message has no title: the start of its text stands for it.
+    // A message or a comment has no title: the start of its text stands for it.
     const messageStarts = new Map(
       messages.map((message) => [
         `${message.creatorId}/${message.id}`,
         message.body === null ? null : excerpt(message.body),
+      ]),
+    );
+    const commentStarts = new Map(
+      comments.map((comment) => [
+        `${comment.creatorId}/${comment.id}`,
+        comment.body === null ? null : excerpt(comment.body),
       ]),
     );
     return {
@@ -439,6 +484,8 @@ export function createModeration(client: PrismaClient): Moderation {
             return productNames.get(key) ?? null;
           case 'message':
             return messageStarts.get(key) ?? null;
+          case 'comment':
+            return commentStarts.get(key) ?? null;
         }
       },
     };
@@ -572,6 +619,13 @@ export function createModeration(client: PrismaClient): Moderation {
             await tx.message.update({
               where: { id_creatorId: { id: target.id, creatorId: target.creatorId } },
               data: { lockedAt },
+            });
+            break;
+          case 'comment':
+            // A locked comment is held no longer (F-46).
+            await tx.postComment.update({
+              where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
+              data: kind === 'lock' ? { lockedAt, pinnedAt: null } : { lockedAt },
             });
             break;
         }
@@ -911,6 +965,22 @@ export function createModeration(client: PrismaClient): Moderation {
         });
         return toNotice(user ?? undefined, null);
       }
+      // A comment is told to the person who wrote it (F-46), as a message.
+      if (target.type === 'comment') {
+        const [comment, { title }] = await Promise.all([
+          client.postComment.findUnique({
+            where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
+            select: { author: { select: { email: true, locale: true, anonymizedAt: true } } },
+          }),
+          titlesOf([{ creatorId: target.creatorId, targetType: 'comment', targetId: target.id }]),
+        ]);
+        const name = title({
+          creatorId: target.creatorId,
+          targetType: 'comment',
+          targetId: target.id,
+        });
+        return toNotice(comment?.author, name);
+      }
       // A message is told to the person who wrote it: a fan, or someone of
       // the creator's team (F-73 point 11).
       if (target.type === 'message') {
@@ -957,8 +1027,8 @@ export function createModeration(client: PrismaClient): Moderation {
       const [reports, actions, payouts] = await Promise.all([
         client.report.count({ where }),
         client.moderationAction.count({ where }),
-        // A message is opened with a report on it only (F-73 point 11).
-        target.type === 'message'
+        // A message or a comment is opened with a report on it only (F-73 point 11).
+        target.type === 'message' || target.type === 'comment'
           ? Promise.resolve(false)
           : payoutDecisionOpen(client, target.creatorId),
       ]);

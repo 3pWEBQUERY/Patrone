@@ -786,6 +786,7 @@ describe('getting a file', () => {
         glassShowFileDetails: true,
         glassText: '',
         glassTeaser: 'none',
+        glassShowCommentCount: true,
       },
     });
     expect(await status(locked, 'blur-3')).toBe(302);

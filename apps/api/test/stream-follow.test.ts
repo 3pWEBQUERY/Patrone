@@ -87,7 +87,7 @@ function scene(
     async show(rows) {
       return rows
         .filter((row) => !(options.hidden ?? new Set()).has(row.id))
-        .map((row) => ({ alert: row, shown: { kind: 'purchase' as const } }));
+        .map((row) => ({ alert: row, shown: { kind: 'purchase' as const, name: null } }));
     },
     send: (message) => void sent.push(message),
     ping: () => void (pings += 1),
@@ -139,7 +139,7 @@ describe('following the alerts of one page for one browser source', () => {
       id: a.id,
       test: false,
       createdAt: a.createdAt.toISOString(),
-      shown: { kind: 'purchase' },
+      shown: { kind: 'purchase', name: null },
     });
   });
 
@@ -291,7 +291,9 @@ describe('following the alerts of one page for one browser source', () => {
       show: (rows) =>
         new Promise((resolve) => {
           gate.settle = () =>
-            resolve(rows.map((row) => ({ alert: row, shown: { kind: 'purchase' as const } })));
+            resolve(
+              rows.map((row) => ({ alert: row, shown: { kind: 'purchase' as const, name: null } })),
+            );
         }),
     });
     await followed.started;

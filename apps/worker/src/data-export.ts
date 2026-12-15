@@ -172,6 +172,18 @@ export function archiveParts(
       address: address(row.creatorId),
       postTitle: titleOf(row.postId),
     })),
+    comments: {
+      comments: data.comments.map((row) => ({
+        ...row,
+        address: address(row.creatorId),
+        postTitle: titleOf(row.postId),
+      })),
+      hearts: data.hearts.map((row) => ({
+        ...row,
+        address: address(row.creatorId),
+        postTitle: titleOf(row.postId),
+      })),
+    },
     emails: data.emails.map((row) => ({
       ...row,
       address: address(row.creatorId),
@@ -209,7 +221,14 @@ async function writeArchive(
     return { kind: 'gone' };
   }
   const viewer: Viewer = { kind: 'user', userId: claimed.userId };
-  const postRefs = [...data.pollVotes, ...data.emails, ...data.playback, ...data.purchases].flatMap(
+  const postRefs = [
+    ...data.pollVotes,
+    ...data.comments,
+    ...data.hearts,
+    ...data.emails,
+    ...data.playback,
+    ...data.purchases,
+  ].flatMap(
     ({ creatorId, postId }) => (postId === null ? [] : [{ creatorId, id: postId }]),
   );
   const productRefs = data.purchases.flatMap(({ creatorId, productId }) =>

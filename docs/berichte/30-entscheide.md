@@ -215,3 +215,85 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
   - Ganze Browser-Suite danach: 276 bestanden, keiner fehlgeschlagen (14,7 Minuten).
 - **Ansicht:** bei 390 und 1440 px geprüft, Fotos in `bilder/30-entscheide/` (`serie-anlegen-*`, `serie-reihenfolge-*`, `serie-fan-*`).
 - **Offen:** Ein Beitrag in einer Serie im Papierkorb, der danach in eine zweite Serie kommt, wäre nach dem Zurückholen der ersten in zwei Serien. Die Fan-Ansicht zeigt dann die erste. Das ist ein Randfall, und Daten gehen dabei nicht verloren.
+
+## F-46 Kommentare: Name der Fans, Reaktionen, Anpinnen
+
+- **Gebaut:**
+  - **Anzeigename:**
+    - Beim ersten Kommentar fragt der Dialog «Wähl deinen Anzeigenamen» nach einem Namen mit 2 bis 40 Zeichen. Danach wird der Kommentar gesendet.
+    - Der Name gilt bei allen Creatorn. Er lässt sich im Konto unter «Daten» in der neuen Karte «Anzeigename» ändern.
+    - Mit der Löschung des Kontos verschwindet er (Prüfung `users_anonymized_blank`).
+    - Endpunkte `GET` und `PUT /v1/me/profile`.
+  - **Kommentare:**
+    - Unter jedem Beitrag, den ein Fan ganz lesen darf, steht «Kommentieren» oder «3 Kommentare». Das öffnet die Kommentare darunter: der angepinnte zuerst, dann die ältesten zuerst, je 30 und dann «Weitere Kommentare laden».
+    - Schreiben kann, wer angemeldet ist und den Beitrag ganz lesen darf. Das entscheidet die eine Zugriffsprüfung (Regel 1). Wer den Beitrag nicht lesen darf, bekommt auch keine Kommentare (`no_access` oder 404).
+    - Ein Besucher ohne Konto liest mit und sieht «Melde dich an, um zu kommentieren.».
+    - Es gibt eine Ebene Antworten.
+    - Eigene Kommentare lassen sich löschen; das Team löscht jeden Kommentar unter seinen Beiträgen. Gelöscht wird nach einer Rückfrage. Ein gelöschter Kommentar mit Antworten bleibt als «Dieser Kommentar wurde gelöscht.» stehen.
+    - Das Team schreibt unter dem Namen der Seite, gekennzeichnet mit «Creator».
+    - Höchstens 2000 Zeichen.
+    - Grenze von 30 Kommentaren je Person und Stunde. Das ist ein Beispielwert, einstellbar mit `COMMENTS_PER_USER_PER_HOUR`.
+  - **Herz:**
+    - Ein Herz je Person und Beitrag, mit der Zahl daneben. Es gibt das Herz nur, wer den Beitrag lesen darf.
+    - Ohne Konto führt das Herz zur Anmeldung.
+  - **Anpinnen:**
+    - Das Team pinnt je Beitrag einen Kommentar an. Dieser steht oben mit «Angepinnt».
+    - In «Mein Bereich» hält «Oben anpinnen» bis zu drei veröffentlichte Beiträge oben unter «Beiträge». Fans sehen sie dort mit «Angepinnt», sonst nirgends doppelt.
+    - Ein vierter Beitrag wird abgewiesen (`pinned_posts_full`, Regel AE032 in der Datenbank).
+  - **Milchglas:** «Anzahl Kommentare» ist eine weitere Angabe im Milchglas (M-7), für die Seite und je Beitrag. Ist sie an, sehen Fans ohne Zugang die Zahl, sofern es Kommentare gibt.
+  - **Moderation:**
+    - Ein Kommentar lässt sich unter dem Beitrag melden, nur als Regelverstoss. Er kommt in die Warteschlange.
+    - Die Prüfung zeigt den Beitrag, wer geschrieben hat, das Datum und den Text.
+    - Gesperrt sehen ihn und seine Antworten niemand mehr. Die Person, die ihn geschrieben hat, bekommt die Nachricht der Moderation.
+  - **Namen an weiteren Stellen:**
+    - Die Mitgliederliste im Studio zeigt den Namen, die E-Mail-Adresse klein darunter, wie die Vorlage. Die Suche heisst «Name oder E-Mail» und findet beides. Der CSV-Export hat die Spalte «Name» vorne.
+    - Das Postfach des Teams nennt Fans ebenso mit dem Namen. Sein Code sagt, es nenne Fans wie die Mitgliederliste.
+    - Stream-Alerts nennen den Namen vorne, wie die Vorlage («Lea ist jetzt Mitglied», «Noah schickt CHF 5», «Mia hat etwas gekauft»). So war es in F-74 entschieden («Namen im Alert kommen mit F-46»).
+    - Testalerts und Fans ohne Namen bleiben ohne Namen. Die E-Mail-Adresse erscheint nie im Stream.
+  - **Daten:** Der Datenexport des Fans enthält seine Kommentare und Herzen. Bei der Löschung des Kontos verlieren seine Kommentare den Text, und seine Herzen gehen weg. Kommentare des Teams unter dem Namen der Seite bleiben.
+  - **Umsetzung:**
+    - Regeln in `packages/domain/src/posts/comments.ts`.
+    - Tabellen `post_comments` und `post_hearts` mit Prüfungen in der Datenbank (AE031: Antwort nur auf einen Kommentar desselben Beitrags, Löschen endgültig).
+    - Migrationen `20261215160000_kommentare_werte` und `20261215160100_kommentare`.
+    - Routen in `apps/api/src/routes/comments.ts`, alle in der Mandanten-Matrix.
+    - Oberfläche in `apps/web/src/components/page/Comments.tsx`.
+- **Tests:**
+  - Domäne 614 bestanden (neu: Name und Kommentar prüfen, Kommentarzahl im Milchglas, Testalerts ohne Namen).
+  - Datenbank 616 bestanden:
+    - neu `comments.test.ts` mit 12 Tests: Antworten, Löschen endgültig, Sperre, Grenze von drei angepinnten Beiträgen, Kontolöschung;
+    - Mitgliedersuche nach Name;
+    - Namen in Stream-Alerts und Postfach.
+  - API 1065 bestanden:
+    - neu `comments.test.ts` mit 11 Tests: Lesen nur mit Zugang, Name vor dem ersten Kommentar, Team als Seite, Löschen, Anpinnen, Herz, Melden, Seiten;
+    - Mandanten-Matrix mit allen neuen Endpunkten (345 bestanden);
+    - CSV mit Namen;
+    - Postfach mit Namen.
+  - Worker 293, E-Mail 113, Konfiguration 78, Texte 11, Bauteile 65 bestanden.
+  - Web 433 bestanden. Neu: die Kommentarliste beim Nachladen, Schreiben und Löschen, die Benennung der Alerts mit Namen und der Name in den Nachrichten der Quelle.
+  - Browser Chromium 1440 und 390 px, neuer Test `kommentare.spec.ts` (2 bestanden). Er prüft:
+    - Besucher ohne Konto;
+    - Herz;
+    - leerer Kommentar;
+    - Namensdialog mit zu kurzem Namen;
+    - Antwort des Teams mit «Creator»;
+    - Anpinnen;
+    - Melden ohne Wahl der Art;
+    - Löschen mit stehender Antwort;
+    - Name im Konto ändern;
+    - Beitrag oben anpinnen;
+    - Häkchen im Milchglas;
+    - Barrierefreiheit.
+  - `studio.spec.ts` prüft jetzt auch ein Mitglied mit Namen, die Suche danach und die CSV-Spalte.
+  - Voller Browserlauf (278 Tests, 14.4 min): 272 bestanden, 6 fehlgeschlagen.
+    - `einnahmen.spec.ts` las die Mitglieder-CSV noch ohne die neue Spalte «Name».
+    - `stream-alerts.spec.ts` erwartete das Feld `name` nicht.
+    - Beide Specs sind angepasst.
+    - Die zwei Fehler in `onboarding.spec.ts` bei 1440 px kamen von einem Neuaufbau der Seite mitten im Lauf: Während er lief, war eine Quelldatei geändert worden.
+    - Die drei Specs liefen danach einzeln bei 1440 und 390 px: 18 bestanden.
+  - Beim ersten Lauf fiel die Barrierefreiheit durch: Der Name des Herz-Knopfs begann nicht mit der sichtbaren Zahl. Der Knopf heisst jetzt nach seinem Inhalt («1 Herz»). Ein Schritt ins Studio fiel durch, weil die Testseite keine Stufe hat; dieser Teil steht jetzt in `studio.spec.ts`.
+- **Ansicht:**
+  - Bei 390 und 1440 px geprüft, Fotos in `bilder/30-entscheide/`: `f46-kommentare-fan-*`, `f46-kommentare-team-*`, `f46-anzeigename-dialog-*`, `f46-konto-anzeigename-*`, `f46-beitrag-angepinnt-*`, `f46-studio-mitglieder-*`.
+  - Keine Vorlage zeigt Kommentare. Sie sind nach F-06 aus den Bauteilen gebaut: Chips und Textknöpfe der Beitragskarte, Felder und Dialoge der Seite.
+  - Herz und Nadel sind zwei neue Linien-Symbole im Stil der übrigen.
+  - Beim ersten Foto stand das Feld im Namensdialog zu nah am Text; behoben.
+- **Offen:** nichts aus F-46. Die Grenze von 30 Kommentaren je Stunde ist ein Beispielwert.

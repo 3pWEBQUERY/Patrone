@@ -231,11 +231,10 @@ export interface ConversationFactsRow extends ConversationRow {
 
 /** One conversation in the team's inbox. */
 export interface InboxEntry extends ConversationFactsRow {
-  /**
-   * The fan's address, as the member list names fans until they have a
-   * name (F-46); null once the account is deleted.
-   */
+  /** The fan's address; null once the account is deleted. */
   readonly fanEmail: string | null;
+  /** The display name the fan chose (F-46), named first as in the member list; null until then. */
+  readonly fanName: string | null;
   /** The team blocked the fan (F-73 point 11). */
   readonly blocked: boolean;
 }
@@ -385,7 +384,7 @@ export async function inboxPage(
     take: pageLimit(input.limit),
     select: {
       ...CONVERSATION,
-      fan: { select: { email: true, anonymizedAt: true } },
+      fan: { select: { email: true, displayName: true, anonymizedAt: true } },
       messages: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: PREVIEW },
     },
   });
@@ -403,6 +402,7 @@ export async function inboxPage(
     preview: previewOf(messages),
     ...facts(row.id),
     fanEmail: fan.anonymizedAt === null ? fan.email : null,
+    fanName: fan.anonymizedAt === null ? fan.displayName : null,
     blocked: blocked.has(row.fanId),
   }));
 }

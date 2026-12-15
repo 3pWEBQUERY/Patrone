@@ -1,0 +1,10 @@
+/* «Anzeigename» under «Daten» (F-46; F-06: no template). */
+.form {
+  display: grid;
+  gap: 12px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+}

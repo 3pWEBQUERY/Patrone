@@ -69,6 +69,12 @@ interface Removed {
   readonly tipMessages: number;
   /** Texts of inbox messages the person wrote, sent or waiting for payment (F-73 point 12). */
   readonly messageTexts: number;
+  /**
+   * Comments the person wrote as a fan: their text goes, the answers keep
+   * their place (F-46).
+   */
+  readonly comments: number;
+  readonly hearts: number;
   readonly inboxBlocks: number;
   readonly guestAddresses: number;
   readonly exportsExpired: number;
@@ -186,6 +192,7 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
               measurementConsentVersion: null,
               measurementConsentedAt: null,
               platformRole: null,
+              displayName: null,
               anonymizedAt: at,
             },
           });
@@ -218,6 +225,12 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             where: { buyerId: userId, messageBody: { not: null } },
             data: { messageBody: null },
           });
+          // What the team wrote under the page's name stays the page's.
+          const comments = await tx.postComment.updateMany({
+            where: { authorId: userId, asCreator: false, removedAt: null },
+            data: { body: null, removedAt: at, pinnedAt: null },
+          });
+          const hearts = await tx.postHeart.deleteMany({ where: { userId } });
           const inboxBlocks = await tx.inboxBlock.deleteMany({ where: { userId } });
           const guestOrders = await tx.order.updateMany({
             where: { guestEmail: user.email },
@@ -247,6 +260,8 @@ export function createAccountDeletion(client: PrismaClient): AccountDeletion {
             watchlist: watchlist.count,
             tipMessages: tipMessages.count,
             messageTexts: sentTexts.count + waitingTexts.count,
+            comments: comments.count,
+            hearts: hearts.count,
             inboxBlocks: inboxBlocks.count,
             guestAddresses: guestOrders.count + guestMemberships.count,
             exportsExpired: exportsExpired.count,

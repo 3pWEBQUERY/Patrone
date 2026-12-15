@@ -41,8 +41,12 @@ export function staffMay(role: PlatformRole | null, permission: StaffPermission)
 export const REPORT_TARGETS = ['page', 'post', 'product'] as const;
 export type ReportTarget = (typeof REPORT_TARGETS)[number];
 
-/** Content the moderation reviews and locks: what a page offers, and a message with its attachment. */
-export const CONTENT_TARGETS = [...REPORT_TARGETS, 'message'] as const;
+/**
+ * Content the moderation reviews and locks: what a page offers, a message
+ * with its attachment, and a comment under a post (F-46). A comment is
+ * reported from under its post, where the access check decides who sees it.
+ */
+export const CONTENT_TARGETS = [...REPORT_TARGETS, 'message', 'comment'] as const;
 export type ContentTarget = (typeof CONTENT_TARGETS)[number];
 
 /** What the moderation can lock (A-4): content, and whole accounts. */

@@ -257,6 +257,7 @@ async function mailing(
             glassShowFileDetails: true,
             glassText: '',
             glassTeaser: options.glassTeaser ?? 'none',
+            glassShowCommentCount: true,
           }),
     },
   });

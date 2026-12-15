@@ -93,6 +93,7 @@ interface Glass {
   showFileDetails: boolean;
   text: string;
   teaser: string;
+  showCommentCount: boolean;
 }
 
 interface Editor {
@@ -1426,6 +1427,7 @@ describe('the frosted glass (section 9, M-1 to M-12)', () => {
     showFileDetails: true,
     text: '',
     teaser: 'none',
+    showCommentCount: true,
     ...overrides,
   });
   /** A picture as the worker leaves it: original, a large and three blurred versions. */

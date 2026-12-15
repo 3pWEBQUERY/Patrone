@@ -23,7 +23,7 @@ import type { ConvertedView } from '../studio/income';
 
 export type PlatformRole = 'admin' | 'moderator';
 
-export type ContentType = 'page' | 'post' | 'product' | 'message';
+export type ContentType = 'page' | 'post' | 'product' | 'message' | 'comment';
 
 export interface ContentRef {
   readonly type: ContentType;
@@ -157,6 +157,21 @@ export type ReviewView =
       readonly body: string | null;
       readonly createdAt: string;
       /** Its attachment, if any. */
+      readonly files: readonly ReviewFile[];
+      readonly lockedAt: string | null;
+    }
+  | {
+      readonly type: 'comment';
+      /** Written by a fan, or by the page's team under its name (F-46). */
+      readonly author: 'fan' | 'creator';
+      /** Null once deleted, also with the account of its author. */
+      readonly body: string | null;
+      readonly createdAt: string;
+      /** The post it stands under. */
+      readonly postId: string;
+      readonly postTitle: string;
+      /** An answer: the comment it answers. */
+      readonly parentId: string | null;
       readonly files: readonly ReviewFile[];
       readonly lockedAt: string | null;
     };

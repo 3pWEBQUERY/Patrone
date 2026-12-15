@@ -117,6 +117,10 @@ const paths = {
       <path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8" />
     </>
   ),
+  heart: (
+    <path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z" />
+  ),
+  pin: <path d="M9 4h6l-1 6 3.5 3.5h-11L10 10zM12 13.5V21" />,
 } satisfies Record<string, ReactElement>;
 
 export type IconName = keyof typeof paths;

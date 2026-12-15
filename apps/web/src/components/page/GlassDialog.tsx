@@ -29,6 +29,7 @@ const DETAILS = [
   'showMediaCount',
   'showDuration',
   'showFileDetails',
+  'showCommentCount',
 ] as const;
 type Detail = (typeof DETAILS)[number];
 

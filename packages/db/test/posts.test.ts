@@ -216,6 +216,14 @@ describe('posts', () => {
       }),
       'posts_glass_whole',
     );
+    // So does the number of comments (F-46).
+    await expectCheck(
+      tenant.post.update({
+        where: { id: row.id },
+        data: { ...glassColumns(own), glassShowCommentCount: null },
+      }),
+      'posts_glass_whole',
+    );
     await expectCheck(
       tenant.post.update({
         where: { id: row.id },

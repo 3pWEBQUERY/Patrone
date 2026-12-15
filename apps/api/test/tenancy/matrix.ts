@@ -911,6 +911,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
           showFileDetails: false,
           text: 'Übernommen',
           teaser: 'long',
+          showCommentCount: false,
         },
       },
     ],
@@ -1604,6 +1605,71 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     probes: (world) =>
       postProbes(world, 'PUT', world.a.pollPostId, '/vote', { optionId: world.a.pollOptionId }),
   },
+  'GET /v1/creators/:creatorId/posts/:postId/comments': {
+    tenancy: 'creator',
+    auth: 'public',
+    // The comments under A's poll on a draft page, read by anyone outside.
+    probes: (world) =>
+      [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+        method: 'GET' as const,
+        url: `/v1/creators/${creatorId}/posts/${world.a.pollPostId}/comments`,
+      })),
+  },
+  'HEAD /v1/creators/:creatorId/posts/:postId/comments': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) =>
+      [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+        method: 'HEAD' as const,
+        url: `/v1/creators/${creatorId}/posts/${world.a.pollPostId}/comments`,
+      })),
+  },
+  'POST /v1/creators/:creatorId/posts/:postId/comments': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Commenting under A's poll, or answering A's fan from one's own page.
+    probes: (world) => [
+      ...postProbes(world, 'POST', world.a.pollPostId, '/comments', { body: 'Hallo' }),
+      ...postProbes(world, 'POST', world.a.pollPostId, '/comments', {
+        body: 'Antwort',
+        parentId: world.a.commentId,
+      }),
+    ],
+  },
+  'DELETE /v1/creators/:creatorId/posts/:postId/comments/:commentId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Deleting the comment of A's fan.
+    probes: (world) =>
+      postProbes(world, 'DELETE', world.a.pollPostId, `/comments/${world.a.commentId}`),
+  },
+  'PUT /v1/creators/:creatorId/posts/:postId/comments/:commentId/pin': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) =>
+      postProbes(world, 'PUT', world.a.pollPostId, `/comments/${world.a.commentId}/pin`, {
+        pinned: true,
+      }),
+  },
+  'POST /v1/creators/:creatorId/posts/:postId/comments/:commentId/report': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) =>
+      postProbes(world, 'POST', world.a.pollPostId, `/comments/${world.a.commentId}/report`, {
+        description: 'Gemeldet',
+      }),
+  },
+  'PUT /v1/creators/:creatorId/posts/:postId/heart': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // A heart for A's poll, which would tell how many A's post has.
+    probes: (world) => postProbes(world, 'PUT', world.a.pollPostId, '/heart', { hearted: true }),
+  },
+  'PUT /v1/creators/:creatorId/posts/:postId/pin': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => postProbes(world, 'PUT', world.a.pollPostId, '/pin', { pinned: true }),
+  },
   'PUT /v1/creators/:creatorId/post-defaults': {
     tenancy: 'creator',
     auth: 'signed_in',
@@ -1904,6 +1970,21 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
         ...probe,
         payload: { email: false },
       })),
+  },
+  'GET /v1/me/profile': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'GET', url: '/v1/me/profile' }],
+  },
+  'HEAD /v1/me/profile': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/me/profile' }],
+  },
+  'PUT /v1/me/profile': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'PUT', url: '/v1/me/profile', payload: { displayName: 'Fremd' } }],
   },
   'GET /v1/me/orders': {
     tenancy: 'self',

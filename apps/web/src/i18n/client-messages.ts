@@ -17,6 +17,7 @@ export const PAGE_HOST_NAMESPACES = [
   'auth',
   'checkout',
   'collections',
+  'comments',
   'common',
   'errorPage',
   'glass',

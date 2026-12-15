@@ -515,6 +515,8 @@ describe('the replay', () => {
 describe('what a source shows', () => {
   it('reads the tier, the tip with its message and a purchase from the payments', async () => {
     const s = await studio();
+    // The fan who tips and buys chose a name for comments (F-46); the member did not.
+    await ctx.client.user.update({ where: { id: s.fan.id }, data: { displayName: 'Noah Frei' } });
     const alerts = [
       (await raiseStreamAlert(s.tenant, { kind: 'member', paymentId: await join(s), at })).alert,
       (await raiseStreamAlert(s.tenant, { kind: 'tip', paymentId: await tip(s, 700), at })).alert,
@@ -523,9 +525,15 @@ describe('what a source shows', () => {
     ];
     const shown = await shownStreamAlerts(s.tenant, alerts, settings(), { firstTier: 'Basis' });
     expect(shown.map((row) => row.shown)).toEqual([
-      { kind: 'member', tier: 'Basis' },
-      { kind: 'tip', amount: 700, currency: 'CHF', message: 'Danke für den Stream!' },
-      { kind: 'purchase' },
+      { kind: 'member', tier: 'Basis', name: null },
+      {
+        kind: 'tip',
+        amount: 700,
+        currency: 'CHF',
+        message: 'Danke für den Stream!',
+        name: 'Noah Frei',
+      },
+      { kind: 'purchase', name: 'Noah Frei' },
     ]);
     expect(shown.map((row) => row.alert.id)).toEqual(alerts.map((alert) => alert.id));
   });
@@ -544,7 +552,13 @@ describe('what a source shows', () => {
       settings({ showMessage: false }),
       { firstTier: null },
     );
-    expect(hidden[0]?.shown).toEqual({ kind: 'tip', amount: 500, currency: 'CHF', message: null });
+    expect(hidden[0]?.shown).toEqual({
+      kind: 'tip',
+      amount: 500,
+      currency: 'CHF',
+      message: null,
+      name: null,
+    });
     const none = await shownStreamAlerts(s.tenant, [without], settings(), { firstTier: null });
     expect(none[0]?.shown).toMatchObject({ message: null });
   });
@@ -569,8 +583,9 @@ describe('what a source shows', () => {
       firstTier: 'Basis',
     });
     expect(shown.map((row) => row.shown)).toEqual([
-      { kind: 'member', tier: 'Basis' },
-      { kind: 'tip', amount: 800, currency: 'CHF', message: null },
+      // A test carries no fan's name.
+      { kind: 'member', tier: 'Basis', name: null },
+      { kind: 'tip', amount: 800, currency: 'CHF', message: null, name: null },
     ]);
   });
 });

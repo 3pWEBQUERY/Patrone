@@ -39,6 +39,8 @@ export interface Member {
   readonly userId: string;
   /** Null for an account that was deleted (F-15): the placeholder names no one. */
   readonly email: string | null;
+  /** The display name under comments (F-46); null until chosen and once the account is deleted. */
+  readonly name: string | null;
   /** The tier held now (the one taken last), or the one that ended last. */
   readonly tierId: string;
   /** The start of the first tier at this creator. */
@@ -86,6 +88,7 @@ export interface Members {
 interface Row {
   user_id: string;
   email: string | null;
+  name: string | null;
   tier_id: string;
   since: Date;
   active: boolean;
@@ -157,7 +160,7 @@ function withPeople(creatorId: string): Prisma.Sql {
 
 /** The columns of a member, from "m", "u", "n" and "s". */
 const COLUMNS = Prisma.sql`
-        m."user_id", ${ADDRESS} AS "email", m."tier_id", m."since", m."active", m."ended_at",
+        m."user_id", ${ADDRESS} AS "email", u."display_name" AS "name", m."tier_id", m."since", m."active", m."ended_at",
         n."text" AS "note", s."status" AS "membership_status", s."cancel_at", s."canceled_at",
         s."resume_at"`;
 
@@ -176,15 +179,18 @@ function matches(filter: MemberFilter): Prisma.Sql {
           : segment.kind === 'tier'
             ? Prisma.sql`m."tier_id" = ${segment.tierId}::uuid`
             : Prisma.sql`TRUE`;
-  // E-mail addresses are stored in lower case (check constraint on users).
-  // An empty search finds everyone, deleted accounts included.
-  return Prisma.sql`(${bySegment}) AND strpos(COALESCE(${ADDRESS}, ''), ${search}) > 0`;
+  // E-mail addresses are stored in lower case (check constraint on users);
+  // the display name is searched in lower case too (F-46). An empty search
+  // finds everyone, deleted accounts included.
+  return Prisma.sql`(${bySegment}) AND (strpos(COALESCE(${ADDRESS}, ''), ${search}) > 0
+    OR strpos(lower(COALESCE(u."display_name", '')), ${search}) > 0)`;
 }
 
 function toMember(row: Row): Member {
   return {
     userId: row.user_id,
     email: row.email,
+    name: row.name,
     tierId: row.tier_id,
     since: row.since,
     active: row.active,

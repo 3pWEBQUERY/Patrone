@@ -77,11 +77,10 @@ export type MemberStatus = 'active' | 'past_due' | 'paused' | 'canceled' | 'ende
 
 export interface MemberView {
   readonly userId: string;
-  /**
-   * Fans have no name yet (F-46); the e-mail address names them. Null for
-   * an account that was deleted (F-15): shown as «Gelöschtes Konto».
-   */
+  /** Null for an account that was deleted (F-15): shown as «Gelöschtes Konto». */
   readonly email: string | null;
+  /** The display name the fan chose for comments (F-46); the e-mail address names them until then. */
+  readonly name: string | null;
   /** No name once the tier is gone for good. */
   readonly tier: { readonly id: string; readonly name: string | null };
   readonly since: string;

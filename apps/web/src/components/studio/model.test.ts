@@ -19,6 +19,7 @@ function member(userId: string, note: string | null = null): MemberView {
   return {
     userId,
     email: `${userId}@example.test`,
+    name: null,
     tier: { id: 'tier', name: 'Fans' },
     since: '2026-12-01T10:00:00.000Z',
     status: 'active',

@@ -330,8 +330,9 @@ test.describe('Einnahmen', () => {
     const memberships = await membershipsOf(creator.creatorId);
     expect(memberRows).toHaveLength(memberships.length);
     expect(memberships).toEqual([{ email: member.email, tier: 'Fan', status: 'active' }]);
-    expect(memberRows[0]?.slice(0, 2)).toEqual([member.email, 'Fan']);
-    expect(memberRows[0]?.[3]).toBe('Aktiv');
+    // Name (none chosen, F-46), e-mail, tier, since, status.
+    expect(memberRows[0]?.slice(0, 3)).toEqual(['', member.email, 'Fan']);
+    expect(memberRows[0]?.[4]).toBe('Aktiv');
 
     const contentJson = page.waitForEvent('download');
     await page.getByRole('link', { name: 'JSON laden: Inhalte exportieren' }).click();

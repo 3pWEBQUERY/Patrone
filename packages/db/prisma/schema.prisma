@@ -51,6 +51,10 @@ model User {
   /// The row stays for the ledger and the records; set once, never cleared
   /// (trigger).
   anonymizedAt              DateTime?     @map("anonymized_at") @db.Timestamptz(3)
+  /// The name others see under a comment (F-46): asked at the first comment,
+  /// the same with every creator. 2 to 40 characters, one line, trimmed
+  /// (check constraint); null until chosen and once the account is deleted.
+  displayName               String?       @map("display_name")
   createdAt                 DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -65,6 +69,8 @@ model User {
   oauthIdentities   OAuthIdentity[]
   uploads           Media[]
   pollVotes         PollVote[]
+  comments          PostComment[]
+  hearts            PostHeart[]
   guardianConsents  GuardianConsent[]
   mailings          PostMailingRecipient[]
   notificationPrefs NotificationPref[]
@@ -268,6 +274,8 @@ model Creator {
   postMedia            PostMedia[]
   pollOptions          PollOption[]
   pollVotes            PollVote[]
+  postComments         PostComment[]
+  postHearts           PostHeart[]
   postDefaults         PostDefaults?
   priceTemplates       PriceTemplate[]
   priceTemplateAmounts PriceTemplateAmount[]
@@ -653,51 +661,53 @@ enum Area {
 /// The page of a creator. Created as a draft with step 1 of the onboarding;
 /// section 11 adds publishing.
 model Page {
-  creatorId            String       @id @map("creator_id") @db.Uuid
+  creatorId             String       @id @map("creator_id") @db.Uuid
   /// 2 to 60 characters, trimmed (check constraint).
-  name                 String
+  name                  String
   /// One line under the name, up to 140 characters, trimmed (check constraint).
-  tagline              String       @default("")
+  tagline               String       @default("")
   /// «Über mich», up to 1200 characters (check constraint).
-  about                String       @default("")
+  about                 String       @default("")
   /// Profile and cover picture of the creator (trigger: same creator, right
   /// purpose). A file removed for good leaves the page without it.
-  avatarId             String?      @map("avatar_id") @db.Uuid
-  coverId              String?      @map("cover_id") @db.Uuid
+  avatarId              String?      @map("avatar_id") @db.Uuid
+  coverId               String?      @map("cover_id") @db.Uuid
   /// The logo in place of the name in the head of the page (F-38; trigger:
   /// same creator, right purpose). The name stays for screen readers.
-  logoId               String?      @map("logo_id") @db.Uuid
+  logoId                String?      @map("logo_id") @db.Uuid
   /// The frosted glass of the page's posts (M-7); a post can have its own.
   /// Strength 1 to 3 (check constraint), matching the blurred variants.
-  glassStrength        Int          @default(2) @map("glass_strength") @db.SmallInt
-  glassShowTitle       Boolean      @default(true) @map("glass_show_title")
-  glassShowDate        Boolean      @default(true) @map("glass_show_date")
-  glassShowMediaCount  Boolean      @default(true) @map("glass_show_media_count")
-  glassShowDuration    Boolean      @default(true) @map("glass_show_duration")
-  glassShowFileDetails Boolean      @default(true) @map("glass_show_file_details")
+  glassStrength         Int          @default(2) @map("glass_strength") @db.SmallInt
+  glassShowTitle        Boolean      @default(true) @map("glass_show_title")
+  glassShowDate         Boolean      @default(true) @map("glass_show_date")
+  glassShowMediaCount   Boolean      @default(true) @map("glass_show_media_count")
+  glassShowDuration     Boolean      @default(true) @map("glass_show_duration")
+  glassShowFileDetails  Boolean      @default(true) @map("glass_show_file_details")
   /// The creator's words over the glass (M-9): one line, trimmed, at most 120
   /// characters (check constraint); empty for none.
-  glassText            String       @default("") @map("glass_text")
+  glassText             String       @default("") @map("glass_text")
   /// How much of a post without the paywall mark a reader without access
   /// reads (F-44); with a mark, the part above it.
-  glassTeaser          TeaserLength @default(none) @map("glass_teaser")
+  glassTeaser           TeaserLength @default(none) @map("glass_teaser")
+  /// Whether a reader without access sees how many comments a post has (F-46).
+  glassShowCommentCount Boolean      @default(true) @map("glass_show_comment_count")
   /// When the page went live (MB-8); null while it is a draft, which only its
   /// team sees (S-1). Taking it offline sets it back to null.
-  publishedAt          DateTime?    @map("published_at") @db.Timestamptz(3)
+  publishedAt           DateTime?    @map("published_at") @db.Timestamptz(3)
   /// What search engines show (S-6); empty for the name and the description.
   /// One line, trimmed, at most 70 and 160 characters (check constraints).
-  seoTitle             String       @default("") @map("seo_title")
-  seoDescription       String       @default("") @map("seo_description")
+  seoTitle              String       @default("") @map("seo_title")
+  seoDescription        String       @default("") @map("seo_description")
   /// Listed in the discovery feed once published (F-29); the creator can
   /// opt out in the studio.
-  discoverable         Boolean      @default(true)
+  discoverable          Boolean      @default(true)
   /// The FAQ is on the page (F-05). Its own switch: no area puts it there.
-  faqShown             Boolean      @default(false) @map("faq_shown")
+  faqShown              Boolean      @default(false) @map("faq_shown")
   /// Where the creator works, shown in the feed (F-29); optional. One line,
   /// trimmed, at most 60 characters (check constraint); empty for none.
-  city                 String       @default("")
-  createdAt            DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  city                  String       @default("")
+  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   creator  Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   avatar   Media?        @relation("PageAvatar", fields: [avatarId], references: [id], onDelete: SetNull, onUpdate: Restrict)
@@ -1189,52 +1199,56 @@ enum PostAudience {
 /// to read, below it locked; the mark itself depends on the language and is
 /// not stored. Who may read it is in post_access_rules.
 model Post {
-  id                   String                   @id @default(uuid(7)) @db.Uuid
-  creatorId            String                   @map("creator_id") @db.Uuid
-  kind                 PostKind                 @default(text)
+  id                    String                   @id @default(uuid(7)) @db.Uuid
+  creatorId             String                   @map("creator_id") @db.Uuid
+  kind                  PostKind                 @default(text)
   /// 1 to 120 characters, one line, trimmed (check constraint, as in the template).
-  title                String
+  title                 String
   /// Above the mark. Both parts trimmed, \n line breaks, together at most
   /// 8000 characters (check constraint, as in the template).
-  freeBody             String                   @default("") @map("free_body")
+  freeBody              String                   @default("") @map("free_body")
   /// Below the mark; never sent to someone the access check refuses.
-  lockedBody           String                   @default("") @map("locked_body")
-  status               PostStatus               @default(draft)
+  lockedBody            String                   @default("") @map("locked_body")
+  status                PostStatus               @default(draft)
   /// Set when scheduled; a draft keeps it only after a demotion (see below).
-  publishAt            DateTime?                @map("publish_at") @db.Timestamptz(3)
+  publishAt             DateTime?                @map("publish_at") @db.Timestamptz(3)
   /// When it last went live; kept while it is a draft again.
-  publishedAt          DateTime?                @map("published_at") @db.Timestamptz(3)
+  publishedAt           DateTime?                @map("published_at") @db.Timestamptz(3)
   /// Set exactly for link posts: http or https, at most 2048 characters.
-  linkUrl              String?                  @map("link_url")
+  linkUrl               String?                  @map("link_url")
   /// Template rule: when the deletion of this tier left the post without
   /// readers, it became a draft; restoring the tier publishes it again.
-  demotedWithTierId    String?                  @map("demoted_with_tier_id") @db.Uuid
+  demotedWithTierId     String?                  @map("demoted_with_tier_id") @db.Uuid
   /// What a reader without access finds (M-8).
-  visibility           PostVisibility           @default(glass)
+  visibility            PostVisibility           @default(glass)
   /// The post's own glass (M-7): all set or all null, then the page's
   /// counts (check constraint); the same rules as on pages.
-  glassStrength        Int?                     @map("glass_strength") @db.SmallInt
-  glassShowTitle       Boolean?                 @map("glass_show_title")
-  glassShowDate        Boolean?                 @map("glass_show_date")
-  glassShowMediaCount  Boolean?                 @map("glass_show_media_count")
-  glassShowDuration    Boolean?                 @map("glass_show_duration")
-  glassShowFileDetails Boolean?                 @map("glass_show_file_details")
-  glassText            String?                  @map("glass_text")
-  glassTeaser          TeaserLength?            @map("glass_teaser")
+  glassStrength         Int?                     @map("glass_strength") @db.SmallInt
+  glassShowTitle        Boolean?                 @map("glass_show_title")
+  glassShowDate         Boolean?                 @map("glass_show_date")
+  glassShowMediaCount   Boolean?                 @map("glass_show_media_count")
+  glassShowDuration     Boolean?                 @map("glass_show_duration")
+  glassShowFileDetails  Boolean?                 @map("glass_show_file_details")
+  glassText             String?                  @map("glass_text")
+  glassTeaser           TeaserLength?            @map("glass_teaser")
+  glassShowCommentCount Boolean?                 @map("glass_show_comment_count")
+  /// Held at the top of «Beiträge» since (F-46); at most three per creator
+  /// (trigger).
+  pinnedAt              DateTime?                @map("pinned_at") @db.Timestamptz(3)
   /// Words of the title, of the part above the mark and of the part below it,
   /// for the search over a creator's posts (I-5). Generated by Postgres from
   /// the text (migration sammlungen); the search reads them in
   /// src/search.ts and decides per reader which of them count.
-  searchTitle          Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, title)")) @map("search_title")
-  searchFree           Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, free_body)")) @map("search_free")
-  searchLocked         Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, locked_body)")) @map("search_locked")
-  createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  searchTitle           Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, title)")) @map("search_title")
+  searchFree            Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, free_body)")) @map("search_free")
+  searchLocked          Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, locked_body)")) @map("search_locked")
+  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// In the trash since; the template undoes a deletion.
-  deletedAt            DateTime?                @map("deleted_at") @db.Timestamptz(3)
+  deletedAt             DateTime?                @map("deleted_at") @db.Timestamptz(3)
   /// Locked by the platform moderation (A-4): nobody sees it or its uploads,
   /// not even the team. Changed only with moderation_actions.
-  lockedAt             DateTime?                @map("locked_at") @db.Timestamptz(3)
+  lockedAt              DateTime?                @map("locked_at") @db.Timestamptz(3)
 
   creator     Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// When the tier leaves the trash for good, only this column becomes null
@@ -1244,6 +1258,8 @@ model Post {
   media       PostMedia[]
   pollOptions PollOption[]
   pollVotes   PollVote[]
+  comments    PostComment[]
+  hearts      PostHeart[]
   prices      Price[]
   tags        PostTag[]
   collections CollectionPost[]
@@ -1365,6 +1381,63 @@ model PollVote {
   @@index([userId])
   @@index([creatorId])
   @@map("poll_votes")
+}
+
+/// A comment under a post (F-46, PRD I-7). Who may read the post wholly may
+/// read and write its comments; the access check decides. One level of
+/// answers (trigger). Deleting keeps the row without its text, so that the
+/// answers keep their place.
+model PostComment {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  creatorId String    @map("creator_id") @db.Uuid
+  postId    String    @map("post_id") @db.Uuid
+  /// The person who wrote it; with `asCreator` someone of the team.
+  authorId  String    @map("author_id") @db.Uuid
+  /// Written by the team under the name of the page, marked «Creator».
+  asCreator Boolean   @map("as_creator")
+  /// The comment it answers; never an answer itself (trigger).
+  parentId  String?   @map("parent_id") @db.Uuid
+  /// 1 to 2000 characters, trimmed, \n line breaks (check constraint); null
+  /// exactly once deleted.
+  body      String?
+  /// Deleted by its author, the team or the deletion of the account; final,
+  /// so not the trash (deleted_at), which the trash job empties.
+  removedAt DateTime? @map("removed_at") @db.Timestamptz(3)
+  /// Held at the top of the comments since; one per post, never an answer.
+  pinnedAt  DateTime? @map("pinned_at") @db.Timestamptz(3)
+  /// Locked by the platform moderation (A-4): nobody sees it. Changed only
+  /// with moderation_actions.
+  lockedAt  DateTime? @map("locked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post          @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  author  User          @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  parent  PostComment?  @relation("CommentAnswers", fields: [parentId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  answers PostComment[] @relation("CommentAnswers")
+
+  @@unique([creatorId, id])
+  @@index([postId, createdAt])
+  @@index([parentId, creatorId])
+  @@index([authorId])
+  @@map("post_comments")
+}
+
+/// A heart for a post (F-46): one per person and post.
+model PostHeart {
+  postId    String   @map("post_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([postId, userId])
+  @@index([userId])
+  @@index([creatorId])
+  @@map("post_hearts")
 }
 
 /// What a new post starts with (V-6, «Standardwerte je Seite»). No row: the
@@ -1642,6 +1715,8 @@ enum ModerationTarget {
   user
   /// A message in the inbox, with its attachment (F-73).
   message
+  /// A comment under a post (F-46).
+  comment
 
   @@map("moderation_target")
 }

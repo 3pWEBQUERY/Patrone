@@ -1329,6 +1329,7 @@ describe('lists', () => {
     const byFan = new Map(page.concat(next).map((e) => [e.fanId, e]));
     expect(byFan.get(three.id)).toMatchObject({
       fanEmail: three.email,
+      fanName: null,
       blocked: false,
       hasPaid: false,
       openDeadlines: [],

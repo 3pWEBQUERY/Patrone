@@ -80,6 +80,7 @@ import { createRedisStreamAlertEvents, type StreamAlertEvents } from './stream-a
 import { oauthRoutes } from './routes/oauth.js';
 import { offerRoutes } from './routes/offers.js';
 import { orderLiveRoutes, RECHECK_MS } from './routes/order-live.js';
+import { commentRoutes } from './routes/comments.js';
 import { postRoutes } from './routes/posts.js';
 import { onboardingRoutes } from './routes/onboarding.js';
 import { pageRoutes } from './routes/page.js';
@@ -418,6 +419,7 @@ export async function buildApp({
   });
   await app.register(offerRoutes, { config, db, jobs: mediaJobs, now });
   await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
+  await app.register(commentRoutes, { config, db, limiter, now });
   await app.register(collectionRoutes, { config, db, now });
   await app.register(notificationRoutes, { config, db });
   await app.register(libraryRoutes, { config, db, storage, exportJobs, now });

@@ -75,7 +75,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-43~~ | ~~Beschreibung (Alternativtext) für Bilder in Beiträgen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-44~~ | ~~Was die «Länge des Anrisses» einstellt~~ | – | – | entschieden (Claude), erledigt |
 | F-45 | Standbild und Ausschnitt bei Video und Audio | Standbild und Ausschnitt (M-4) in 9 | vor 16 | offen |
-| F-46 | Kommentare: Name der Fans, Reaktionen, Anpinnen | nichts (wird gebaut, Abschnitt 30) | vor 14 | entschieden (Claude), wird gebaut |
+| ~~F-46~~ | ~~Kommentare: Name der Fans, Reaktionen, Anpinnen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-47~~ | ~~Was eine Serie von einer Sammlung unterscheidet~~ | – | – | entschieden (Claude), erledigt |
 | F-48 | Kurzlinks und Herkunftsmessung | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
 | F-49 | Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
@@ -482,7 +482,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** Standbild und Ausschnitt (M-4) aus Abschnitt 9. Gebraucht vor Abschnitt 16.
 - **Antwort:** offen
 
-### F-46 Kommentare: Name der Fans, Reaktionen, Anpinnen
+### ~~F-46 Kommentare: Name der Fans, Reaktionen, Anpinnen~~
 - **Frage:** Unter welchem Namen kommentieren Fans, welche Reaktionen gibt es, und was wird angepinnt?
 - **Hintergrund:**
   - I-7 verlangt Kommentare, Reaktionen und Anpinnen in Stufe 1. Keine Vorlage zeigt sie. Die Ansicht lässt sich nach F-06 aus den Bauteilen ableiten, aber drei Punkte betreffen die Funktion:
@@ -498,7 +498,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Bis zur Antwort:** keine Kommentare, keine Reaktionen und kein Anpinnen; im Milchglas keine Kommentarzahl.
 - **Blockiert:** Kommentare, Reaktionen und Anpinnen (I-7) und die Kommentarzahl im Milchglas (M-7). Gebraucht vor Abschnitt 14, weil die Moderation Kommentare prüft.
 - **Seit Abschnitt 12 auch:** die Spalte «Name» der Mitgliederliste im Studio. Bis zur Antwort zeigt sie die E-Mail-Adresse, die Suche heisst «E-Mail».
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-47 Was eine Serie von einer Sammlung unterscheidet~~
 - **Frage:** Was ist eine Serie, und worin unterscheidet sie sich von einer Sammlung?

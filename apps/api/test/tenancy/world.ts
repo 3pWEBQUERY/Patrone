@@ -80,6 +80,9 @@ export interface World {
     readonly pollTitle: string;
     readonly pollOptionId: string;
     readonly pollOptionLabel: string;
+    /** A comment of A's fan under the poll (F-46). */
+    readonly commentId: string;
+    readonly commentBody: string;
     /** A saved price for posts. */
     readonly priceTemplateId: string;
     readonly priceTemplateName: string;
@@ -391,6 +394,18 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   await tenantA.pollVote.create({
     data: { creatorId: creatorA.id, postId: pollPost.id, userId: fanA.id, optionId: pollOption.id },
   });
+  const comment = await tenantA.postComment.create({
+    data: {
+      creatorId: creatorA.id,
+      postId: pollPost.id,
+      authorId: fanA.id,
+      asCreator: false,
+      body: 'Geheimer-Kommentar-A',
+    },
+  });
+  await tenantA.postHeart.create({
+    data: { creatorId: creatorA.id, postId: pollPost.id, userId: fanA.id },
+  });
   // An audio post for members; A's fan stopped in it and exported their data.
   const audio = await client.media.create({
     data: {
@@ -689,6 +704,8 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     pollTitle: pollPost.title,
     pollOptionId: pollOption.id,
     pollOptionLabel: pollOption.label,
+    commentId: comment.id,
+    commentBody: 'Geheimer-Kommentar-A',
     priceTemplateId: template.id,
     priceTemplateName: template.name,
     collectionId: collection.id,

@@ -38,6 +38,8 @@ export interface PersonalData {
     readonly birthDate: string | null;
     readonly measurementConsentVersion: string | null;
     readonly measurementConsentedAt: Date | null;
+    /** The name under comments (F-46). */
+    readonly displayName: string | null;
     readonly lockedAt: Date | null;
     readonly createdAt: Date;
     readonly updatedAt: Date;
@@ -102,6 +104,24 @@ export interface PersonalData {
     readonly optionId: string;
     readonly createdAt: Date;
     readonly updatedAt: Date;
+  }[];
+  /** Comments the person wrote (F-46); a deleted one without its text. */
+  readonly comments: readonly {
+    readonly id: string;
+    readonly creatorId: string;
+    readonly postId: string;
+    readonly parentId: string | null;
+    readonly asCreator: boolean;
+    readonly body: string | null;
+    readonly createdAt: Date;
+    readonly removedAt: Date | null;
+    readonly lockedAt: Date | null;
+  }[];
+  /** Posts the person gave a heart (F-46). */
+  readonly hearts: readonly {
+    readonly creatorId: string;
+    readonly postId: string;
+    readonly createdAt: Date;
   }[];
   /** Post e-mails (I-8): the whole post, or what its card shows. */
   readonly emails: readonly {
@@ -275,6 +295,7 @@ export function createPrivacy(
           birthDate: true,
           measurementConsentVersion: true,
           measurementConsentedAt: true,
+          displayName: true,
           lockedAt: true,
           createdAt: true,
           updatedAt: true,
@@ -292,11 +313,20 @@ export function createPrivacy(
           select: { id: true },
         })
       ).map((row) => row.id);
+      // And the comments they wrote as a fan (F-46).
+      const commentIds = (
+        await client.postComment.findMany({
+          where: { authorId: userId, asCreator: false },
+          select: { id: true },
+        })
+      ).map((row) => row.id);
 
       const [
         purchases,
         conversations,
         pollVotes,
+        comments,
+        hearts,
         emails,
         notifications,
         reports,
@@ -371,6 +401,26 @@ export function createPrivacy(
           },
           orderBy: [oldestFirst, { postId: 'asc' }],
         }),
+        client.postComment.findMany({
+          where: { authorId: userId },
+          select: {
+            id: true,
+            creatorId: true,
+            postId: true,
+            parentId: true,
+            asCreator: true,
+            body: true,
+            createdAt: true,
+            removedAt: true,
+            lockedAt: true,
+          },
+          orderBy: [oldestFirst, { id: 'asc' }],
+        }),
+        client.postHeart.findMany({
+          where: { userId },
+          select: { creatorId: true, postId: true, createdAt: true },
+          orderBy: [oldestFirst, { postId: 'asc' }],
+        }),
         client.postMailingRecipient.findMany({
           where: { userId },
           select: {
@@ -413,6 +463,9 @@ export function createPrivacy(
               ...(sentIds.length === 0
                 ? []
                 : [{ targetType: 'message' as const, targetId: { in: sentIds } }]),
+              ...(commentIds.length === 0
+                ? []
+                : [{ targetType: 'comment' as const, targetId: { in: commentIds } }]),
             ],
           },
           select: {
@@ -499,6 +552,8 @@ export function createPrivacy(
         ...purchases.map((row) => row.creatorId),
         ...conversations.map((row) => row.creatorId),
         ...pollVotes.map((row) => row.creatorId),
+        ...comments.map((row) => row.creatorId),
+        ...hearts.map((row) => row.creatorId),
         ...emails.map((row) => row.creatorId),
         ...notifications.map((row) => row.creatorId),
         ...reports.map((row) => row.creatorId),
@@ -530,6 +585,8 @@ export function createPrivacy(
           messages: messages.map(exportedMessage),
         })),
         pollVotes,
+        comments,
+        hearts,
         emails: emails.map(({ mailing, ...row }) => ({ ...row, postId: mailing.postId })),
         notifications,
         reports,

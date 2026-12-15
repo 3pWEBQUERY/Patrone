@@ -30,14 +30,23 @@ import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import styles from './Page.module.css';
 
-/** What a fan can report (A-3, A-5): the page, a post or a product of it. */
-export interface ReportSubject {
-  readonly type: 'page' | 'post' | 'product';
-  /** For the page, the creator's id. */
-  readonly id: string;
-  /** How the fan knows it: the page's name, the post's title or the product's name. */
-  readonly name: string;
-}
+/** What a fan can report (A-3, A-5): the page, a post, a product or a comment of it. */
+export type ReportSubject =
+  | {
+      readonly type: 'page' | 'post' | 'product';
+      /** For the page, the creator's id. */
+      readonly id: string;
+      /** How the fan knows it: the page's name, the post's title or the product's name. */
+      readonly name: string;
+    }
+  | {
+      /** A comment under a post (F-46); reported from under it, as a report only. */
+      readonly type: 'comment';
+      readonly id: string;
+      readonly postId: string;
+      /** Whose comment it is. */
+      readonly name: string;
+    };
 
 type Open = (subject: ReportSubject) => void;
 
@@ -152,6 +161,8 @@ function ReportDialog({
   const common = useTranslations('common');
   const general = useGeneralError();
   const [kind, setKind] = useState<Kind>('report');
+  // A comment is reported for its content; a claim of rights goes with the post.
+  const kinds = subject.type !== 'comment';
   const [fields, setFields] = useState<Fields>({ description: '', rightsHolder: '', work: '' });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [problem, setProblem] = useState<string | null>(null);
@@ -182,11 +193,17 @@ function ReportDialog({
     setProblem(null);
     if (Object.keys(found).length > 0) return;
     setBusy(true);
-    const result = await callApi('/v1/reports', {
-      method: 'POST',
-      body: { ...input, target: { type: subject.type, creatorId, id: subject.id } },
-      csrfToken,
-    });
+    const result =
+      subject.type === 'comment'
+        ? await callApi(
+            `/v1/creators/${creatorId}/posts/${subject.postId}/comments/${subject.id}/report`,
+            { method: 'POST', body: { description: fields.description }, csrfToken },
+          )
+        : await callApi('/v1/reports', {
+            method: 'POST',
+            body: { ...input, target: { type: subject.type, creatorId, id: subject.id } },
+            csrfToken,
+          });
     setBusy(false);
     if (result.ok) {
       setSent(true);
@@ -241,19 +258,21 @@ function ReportDialog({
         noValidate
         onSubmit={(event) => void send(event)}
       >
-        <ChipGroup<Kind>
-          legend={t('kind')}
-          options={[
-            { value: 'report', label: t('kindReport') },
-            { value: 'copyright', label: t('kindCopyright') },
-          ]}
-          value={kind}
-          onChange={(next) => {
-            setKind(next);
-            setErrors({});
-            setProblem(null);
-          }}
-        />
+        {kinds && (
+          <ChipGroup<Kind>
+            legend={t('kind')}
+            options={[
+              { value: 'report', label: t('kindReport') },
+              { value: 'copyright', label: t('kindCopyright') },
+            ]}
+            value={kind}
+            onChange={(next) => {
+              setKind(next);
+              setErrors({});
+              setProblem(null);
+            }}
+          />
+        )}
         <TextAreaField
           label={t('description')}
           hint={t('descriptionHint')}

@@ -322,6 +322,16 @@ describe('loadApiConfig', () => {
     expect(() => loadApiConfig({ ...apiEnv, REPORT_DUE_HOURS: '0' })).toThrow(/REPORT_DUE_HOURS/);
   });
 
+  it('limits the comments of one account per hour, 30 unless set (F-46)', () => {
+    expect(loadApiConfig(apiEnv).comments).toEqual({ perUserPerHour: 30 });
+    expect(loadApiConfig({ ...apiEnv, COMMENTS_PER_USER_PER_HOUR: '5' }).comments).toEqual({
+      perUserPerHour: 5,
+    });
+    expect(() => loadApiConfig({ ...apiEnv, COMMENTS_PER_USER_PER_HOUR: '0' })).toThrow(
+      /COMMENTS_PER_USER_PER_HOUR/,
+    );
+  });
+
   it('names the support only when an address is set (F-75, point 7)', () => {
     expect(loadApiConfig(apiEnv).supportEmail).toBeNull();
     expect(loadApiConfig({ ...apiEnv, SUPPORT_EMAIL: '' }).supportEmail).toBeNull();

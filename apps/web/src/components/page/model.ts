@@ -127,6 +127,8 @@ export interface GlassSettings {
   readonly showDuration: boolean;
   /** Name, type and size of a locked file. */
   readonly showFileDetails: boolean;
+  /** How many comments a post has (F-46). */
+  readonly showCommentCount: boolean;
   /** The creator's words over the glass; empty for none. */
   readonly text: string;
   /** How much of a post without the mark fans without access read (F-44). */
@@ -185,6 +187,8 @@ export interface PostEditView {
   readonly email: PostEmail | null;
   /** Locked by the moderation (A-4): fans no longer see it; the team may only delete it. */
   readonly lockedAt: string | null;
+  /** Held at the top of «Beiträge» since (F-46); null when not pinned. */
+  readonly pinnedAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -341,6 +345,12 @@ export interface PostFanView {
   readonly linkUrl: string | null;
   /** Keywords, where the title is shown. */
   readonly tags: readonly string[];
+  /** Held at the top of «Beiträge» by the creator (F-46). */
+  readonly pinned: boolean;
+  /** How many comments it has; null when the glass hides the number. */
+  readonly comments: number | null;
+  /** One heart per person; only for who may read the post. */
+  readonly hearts: { readonly count: number; readonly mine: boolean } | null;
   /** Its place in a series; null when in none. */
   readonly series: PostSeriesView | null;
   /** Null when open. */

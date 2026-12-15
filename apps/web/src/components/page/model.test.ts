@@ -57,6 +57,7 @@ const editor: PageEditorView = {
     showMediaCount: true,
     showDuration: true,
     showFileDetails: true,
+    showCommentCount: true,
     text: '',
     teaser: 'none',
   },

@@ -233,6 +233,21 @@ const reviewView = z.discriminatedUnion('type', [
     files: z.array(fileView),
     lockedAt: z.date().nullable(),
   }),
+  z.object({
+    type: z.literal('comment'),
+    /** Written by a fan, or by the page's team under its name (F-46). */
+    author: z.enum(['fan', 'creator']),
+    /** Null once deleted, also with the account of its author. */
+    body: z.string().nullable(),
+    createdAt: z.date(),
+    /** The post it stands under. */
+    postId: z.string(),
+    postTitle: z.string(),
+    /** An answer: the comment it answers. */
+    parentId: z.string().nullable(),
+    files: z.array(fileView),
+    lockedAt: z.date().nullable(),
+  }),
 ]);
 
 const accountView = z.object({
@@ -1089,6 +1104,29 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
             type: 'message' as const,
             ...rest,
             files: filesOf(attachment === null ? [] : [attachment.media]),
+          };
+        }
+        case 'comment': {
+          const comment = await tenant.postComment.findUnique({
+            where: { id: target.id },
+            select: {
+              asCreator: true,
+              body: true,
+              createdAt: true,
+              postId: true,
+              parentId: true,
+              lockedAt: true,
+              post: { select: { title: true } },
+            },
+          });
+          if (comment === null) throw notFound();
+          const { asCreator, post, ...rest } = comment;
+          return {
+            type: 'comment' as const,
+            ...rest,
+            author: asCreator ? ('creator' as const) : ('fan' as const),
+            postTitle: post.title,
+            files: [],
           };
         }
       }

@@ -94,6 +94,7 @@ function stored(overrides: Partial<PostEditView> = {}): PostEditView {
     collectionIds: [],
     email: null,
     lockedAt: null,
+    pinnedAt: null,
     createdAt: '2026-12-10T07:00:00.000Z',
     updatedAt: '2026-12-10T08:00:00.000Z',
     ...overrides,
@@ -900,6 +901,7 @@ describe('the frosted glass', () => {
     showMediaCount: true,
     showDuration: true,
     showFileDetails: true,
+    showCommentCount: true,
     text: '',
     teaser: 'none',
   };
@@ -997,6 +999,9 @@ describe('the frosted glass', () => {
     poll: null,
     linkUrl: null,
     tags: [],
+    pinned: false,
+    comments: null,
+    hearts: null,
     series: null,
     unlock: { tierPrices: [], followers: true, single: null, later: null },
   };

@@ -970,7 +970,13 @@
     "seriesPart": "Teil {part} von {parts}",
     "seriesOf": "Teil {part} von {parts} · {title}",
     "nextPart": "Nächster Teil",
-    "nextPartLabel": "Nächster Teil von «{title}»"
+    "nextPartLabel": "Nächster Teil von «{title}»",
+    "pinned": "Angepinnt",
+    "pin": "Oben anpinnen",
+    "unpin": "Nicht mehr anpinnen",
+    "pinnedDone": "Beitrag angepinnt. Fans sehen ihn oben unter «Beiträge».",
+    "unpinnedDone": "Beitrag nicht mehr angepinnt.",
+    "pinnedFull": "Es sind schon {max} Beiträge angepinnt. Löse zuerst einen davon."
   },
   "glass": {
     "open": "Milchglas einstellen",
@@ -996,7 +1002,8 @@
       "showDate": "Datum",
       "showMediaCount": "Anzahl gesperrter Dateien, mit unscharfer Vorschau",
       "showDuration": "Dauer von Video und Audio",
-      "showFileDetails": "Name, Typ und Grösse von Dateien"
+      "showFileDetails": "Name, Typ und Grösse von Dateien",
+      "showCommentCount": "Anzahl Kommentare"
     },
     "needsCount": "Dauer und Dateiangaben zeigen sich nur mit der Anzahl gesperrter Dateien.",
     "save": "Milchglas speichern",
@@ -1089,10 +1096,9 @@
       "statusCancelled": "Gekündigt",
       "statusPaused": "Pausiert",
       "export": "Liste exportieren",
-      "search": "E-Mail",
+      "search": "Name oder E-Mail",
       "searchLabel": "Mitglieder durchsuchen",
       "segmentsLegend": "Mitglieder filtern",
-      "columnEmail": "E-Mail",
       "columnTier": "Stufe",
       "columnSince": "Mitglied seit",
       "columnStatus": "Status",
@@ -1120,7 +1126,8 @@
       "noteTooLong": "Eine Notiz hat höchstens {max} Zeichen.",
       "saveNote": "Notiz speichern",
       "noteSaved": "Notiz gespeichert.",
-      "noteRemoved": "Notiz entfernt."
+      "noteRemoved": "Notiz entfernt.",
+      "columnName": "Name"
     },
     "export": {
       "membersFile": "aera-mitglieder-{day}.csv",
@@ -1151,7 +1158,8 @@
       "columnPlatformFee": "Plattformgebühr",
       "columnNet": "Netto",
       "columnMethod": "Zahlungsart",
-      "columnReference": "Kennung bei Stripe"
+      "columnReference": "Kennung bei Stripe",
+      "columnName": "Name"
     },
     "nav": {
       "label": "Studio",
@@ -1487,7 +1495,10 @@
         "purchase": "Neuer Kauf",
         "purchaseText": "Einzelkauf auf deiner Seite",
         "testMessage": "«Danke für den Stream!»",
-        "message": "«{message}»"
+        "message": "«{message}»",
+        "memberNamed": "{name} ist jetzt Mitglied",
+        "tipNamed": "{name} schickt {amount}",
+        "purchaseNamed": "{name} hat etwas gekauft"
       },
       "pageTitle": "Stream-Alerts"
     },
@@ -1748,14 +1759,16 @@
           "post": "Dein Beitrag «{name}» ist gesperrt",
           "product": "Dein Produkt «{name}» ist gesperrt",
           "message": "Deine Nachricht «{name}» ist gesperrt",
-          "account": "Dein Konto bei Aera ist gesperrt"
+          "account": "Dein Konto bei Aera ist gesperrt",
+          "comment": "Dein Kommentar «{name}» ist gesperrt"
         },
         "unlock": {
           "page": "Deine Seite «{name}» ist wieder freigegeben",
           "post": "Dein Beitrag «{name}» ist wieder freigegeben",
           "product": "Dein Produkt «{name}» ist wieder freigegeben",
           "message": "Deine Nachricht «{name}» ist wieder freigegeben",
-          "account": "Dein Konto bei Aera ist wieder freigegeben"
+          "account": "Dein Konto bei Aera ist wieder freigegeben",
+          "comment": "Dein Kommentar «{name}» ist wieder freigegeben"
         }
       },
       "body": {
@@ -1764,14 +1777,16 @@
           "post": "Die Moderation von Aera hat deinen Beitrag «{name}» gesperrt. Niemand sieht ihn mehr, auch du nicht. In «Mein Bereich» kannst du ihn löschen.",
           "product": "Die Moderation von Aera hat dein Produkt «{name}» gesperrt. Es wird nicht mehr angeboten, und niemand lädt seine Dateien mehr herunter. In «Mein Bereich» kannst du es löschen.",
           "message": "Die Moderation von Aera hat deine Nachricht «{name}» gesperrt. Niemand sieht sie mehr, auch nicht ein Anhang, der zu ihr gehört.",
-          "account": "Die Moderation von Aera hat dein Konto gesperrt. Du kannst dich nicht mehr anmelden. Hast du eine Seite, sehen Fans sie nicht mehr."
+          "account": "Die Moderation von Aera hat dein Konto gesperrt. Du kannst dich nicht mehr anmelden. Hast du eine Seite, sehen Fans sie nicht mehr.",
+          "comment": "Die Moderation von Aera hat deinen Kommentar «{name}» gesperrt. Niemand sieht ihn mehr, auch nicht die Antworten darauf."
         },
         "unlock": {
           "page": "Die Moderation von Aera hat die Sperre deiner Seite «{name}» aufgehoben. Fans sehen sie wieder.",
           "post": "Die Moderation von Aera hat die Sperre deines Beitrags «{name}» aufgehoben. Er ist wieder zu sehen wie vor der Sperre.",
           "product": "Die Moderation von Aera hat die Sperre deines Produkts «{name}» aufgehoben. Es wird wieder angeboten.",
           "message": "Die Moderation von Aera hat die Sperre deiner Nachricht «{name}» aufgehoben. Sie ist wieder zu sehen wie vor der Sperre.",
-          "account": "Die Moderation von Aera hat die Sperre deines Kontos aufgehoben. Du kannst dich wieder anmelden."
+          "account": "Die Moderation von Aera hat die Sperre deines Kontos aufgehoben. Du kannst dich wieder anmelden.",
+          "comment": "Die Moderation von Aera hat die Sperre deines Kommentars «{name}» aufgehoben. Er ist wieder zu sehen wie vor der Sperre."
         }
       },
       "reason": "Begründung der Moderation",
@@ -2562,6 +2577,19 @@
       "refundLine": "{amount} erstattet am {date}",
       "creditNote": "Gutschrift herunterladen",
       "creditNotePending": "Die Gutschrift wird gerade erstellt."
+    },
+    "displayName": {
+      "title": "Anzeigename",
+      "sub": "Unter diesem Namen sehen andere deine Kommentare, bei allen Creatorn.",
+      "subNone": "Du hast noch keinen gewählt. Aera fragt beim ersten Kommentar danach.",
+      "field": "Anzeigename",
+      "hint": "{min} bis {max} Zeichen.",
+      "save": "Namen speichern",
+      "saved": "Name gespeichert.",
+      "errors": {
+        "too_short": "Der Name ist zu kurz. Mindestens {min} Zeichen.",
+        "too_long": "Der Name ist zu lang. Höchstens {max} Zeichen."
+      }
     }
   },
   "admin": {
@@ -2590,7 +2618,8 @@
       "post": "Beitrag",
       "product": "Produkt",
       "message": "Nachricht",
-      "user": "Konto"
+      "user": "Konto",
+      "comment": "Kommentar"
     },
     "kind": {
       "report": "Meldung",
@@ -2766,7 +2795,11 @@
       "authorOf": "{author, select, fan {Fan} other {Team der Seite}}",
       "written": "Geschrieben am",
       "message": "Nachricht",
-      "senderDeleted": "Das Konto der absendenden Person ist gelöscht. Der Text ist nicht mehr gespeichert."
+      "senderDeleted": "Das Konto der absendenden Person ist gelöscht. Der Text ist nicht mehr gespeichert.",
+      "underPost": "Unter dem Beitrag",
+      "commentAuthorOf": "{author, select, fan {Fan} other {Team der Seite}}{answer, select, yes {, als Antwort} other {}}",
+      "comment": "Kommentar",
+      "commentDeleted": "Der Kommentar ist gelöscht. Der Text ist nicht mehr gespeichert."
     },
     "support": {
       "title": "Support",
@@ -3181,7 +3214,8 @@
       "page": "Seite melden",
       "post": "Beitrag melden",
       "product": "Produkt melden",
-      "message": "Nachricht melden"
+      "message": "Nachricht melden",
+      "comment": "Kommentar melden"
     },
     "lede": "Die Moderation von Aera prüft jede Meldung. Was du schreibst, sieht nur sie.",
     "kind": "Worum geht es?",
@@ -3242,7 +3276,8 @@
         "uploads": "Angaben zu den Dateien, die du hochgeladen hast. Die Dateien selbst sind nicht im Archiv.",
         "playback": "Wo du in Audios und Videos stehen geblieben bist.",
         "discover": "Deine Merkliste im Entdecken und, solange du der persönlichen Empfehlung zustimmst, welche Seiten und Kategorien du dort angesehen hast.",
-        "exports": "Deine bisherigen Exporte."
+        "exports": "Deine bisherigen Exporte.",
+        "comments": "Deine Kommentare mit Beitrag und Seite, gelöschte ohne Text, und die Beiträge, denen du ein Herz gegeben hast."
       },
       "times": "Zeiten stehen in UTC (ISO 8601). Titel von Beiträgen und Namen von Produkten stehen nur dort, wo du sie noch sehen darfst.",
       "notIncluded": "Nicht enthalten: Notizen, die das Team einer Seite über dich führt, ob es dich im Postfach gesperrt hat, wer im Team eine Nachricht geschrieben hat, und wer in der Moderation entschieden hat."
@@ -3739,5 +3774,56 @@
     "lede": "Diese Seite liess sich gerade nicht laden. Versuch es noch einmal oder fang auf der Startseite an.",
     "retry": "Noch einmal versuchen",
     "home": "Startseite öffnen"
+  },
+  "comments": {
+    "title": "Kommentare",
+    "heart": "{count, plural, one {Herz} other {Herzen}}",
+    "heartSignIn": "anmelden und Herz geben",
+    "count": "{count, plural, =0 {Kommentieren} one {# Kommentar} other {# Kommentare}}",
+    "countLocked": "{count, plural, one {# Kommentar} other {# Kommentare}}",
+    "loading": "Kommentare werden geladen …",
+    "empty": "Noch keine Kommentare. Schreib den ersten.",
+    "write": "Kommentar schreiben",
+    "send": "Kommentar senden",
+    "answer": "Antworten",
+    "answerField": "Antwort an {name}",
+    "sendAnswer": "Antwort senden",
+    "sent": "Kommentar gesendet.",
+    "delete": "Löschen",
+    "deleteTitle": "Kommentar löschen?",
+    "deleteText": "Der Kommentar verschwindet für alle.",
+    "deleteTextAnswers": "Der Kommentar verschwindet für alle. Die Antworten darauf bleiben stehen.",
+    "deleteConfirm": "Kommentar löschen",
+    "deleted": "Kommentar gelöscht.",
+    "removed": "Dieser Kommentar wurde gelöscht.",
+    "gone": "Gelöschtes Konto",
+    "creator": "Creator",
+    "pinned": "Angepinnt",
+    "pin": "Anpinnen",
+    "unpin": "Nicht mehr anpinnen",
+    "pinnedDone": "Kommentar angepinnt.",
+    "unpinned": "Kommentar nicht mehr angepinnt.",
+    "more": "Weitere Kommentare laden",
+    "signIn": "Melde dich an, um zu kommentieren.",
+    "signInAction": "Anmelden",
+    "reportName": "Kommentar von {name}",
+    "errors": {
+      "comment_empty": "Schreib zuerst etwas.",
+      "comment_too_long": "Der Kommentar ist zu lang. Höchstens {max} Zeichen.",
+      "comment_parent_unknown": "Diesen Kommentar gibt es nicht mehr.",
+      "not_found": "Diesen Beitrag oder Kommentar gibt es nicht mehr.",
+      "no_access": "Du hast keinen Zugang mehr zu diesem Beitrag."
+    },
+    "name": {
+      "title": "Wähl deinen Anzeigenamen",
+      "lede": "Unter diesem Namen sehen andere deine Kommentare, bei allen Creatorn. Ändern kannst du ihn im Konto unter «Daten».",
+      "field": "Anzeigename",
+      "hint": "{min} bis {max} Zeichen.",
+      "save": "Namen speichern und senden",
+      "errors": {
+        "too_short": "Der Name ist zu kurz. Mindestens {min} Zeichen.",
+        "too_long": "Der Name ist zu lang. Höchstens {max} Zeichen."
+      }
+    }
   }
 }

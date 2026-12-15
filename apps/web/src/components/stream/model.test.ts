@@ -116,29 +116,55 @@ describe('the studio’s form', () => {
 describe('what an alert says', () => {
   const quiet = { test: false, showMessage: true };
 
-  it('names no person: the tier, the tip with its message, the purchase', () => {
-    expect(alertLines({ kind: 'member', tier: 'Gold' }, quiet)).toEqual({
+  it('names no person without a display name: the tier, the tip with its message, the purchase', () => {
+    expect(alertLines({ kind: 'member', tier: 'Gold', name: null }, quiet)).toEqual({
       title: { key: 'member' },
       text: { key: 'tier', tier: 'Gold' },
     });
-    expect(alertLines({ kind: 'member', tier: null }, quiet).text).toEqual({ key: 'memberNoTier' });
-    expect(alertLines({ kind: 'purchase' }, quiet)).toEqual({
+    expect(alertLines({ kind: 'member', tier: null, name: null }, quiet).text).toEqual({
+      key: 'memberNoTier',
+    });
+    expect(alertLines({ kind: 'purchase', name: null }, quiet)).toEqual({
       title: { key: 'purchase' },
       text: { key: 'purchaseText' },
     });
     expect(
-      alertLines({ kind: 'tip', amount: 500, currency: 'CHF', message: 'Hallo' }, quiet),
+      alertLines(
+        { kind: 'tip', amount: 500, currency: 'CHF', message: 'Hallo', name: null },
+        quiet,
+      ),
     ).toEqual({
       title: { key: 'tip', amount: 500, currency: 'CHF' },
       text: { key: 'message', message: 'Hallo' },
     });
     expect(
-      alertLines({ kind: 'tip', amount: 500, currency: 'CHF', message: null }, quiet).text,
+      alertLines({ kind: 'tip', amount: 500, currency: 'CHF', message: null, name: null }, quiet)
+        .text,
     ).toBeNull();
   });
 
+  it('puts the display name first, as the template does (F-46)', () => {
+    expect(alertLines({ kind: 'member', tier: 'Gold', name: 'Lea' }, quiet)).toEqual({
+      title: { key: 'memberNamed', name: 'Lea' },
+      text: { key: 'tier', tier: 'Gold' },
+    });
+    expect(
+      alertLines(
+        { kind: 'tip', amount: 500, currency: 'CHF', message: 'Hallo', name: 'Noah' },
+        quiet,
+      ),
+    ).toEqual({
+      title: { key: 'tipNamed', name: 'Noah', amount: 500, currency: 'CHF' },
+      text: { key: 'message', message: 'Hallo' },
+    });
+    expect(alertLines({ kind: 'purchase', name: 'Mia' }, quiet).title).toEqual({
+      key: 'purchaseNamed',
+      name: 'Mia',
+    });
+  });
+
   it('gives a test tip the template’s thanks, only where messages are shown', () => {
-    const tip = { kind: 'tip', amount: 500, currency: 'CHF', message: null } as const;
+    const tip = { kind: 'tip', amount: 500, currency: 'CHF', message: null, name: null } as const;
     expect(alertLines(tip, { test: true, showMessage: true }).text).toEqual({ key: 'testMessage' });
     expect(alertLines(tip, { test: true, showMessage: false }).text).toBeNull();
   });
@@ -150,16 +176,23 @@ describe('the frames of the socket', () => {
     id: 'a1',
     test: false,
     createdAt: '2026-12-13T10:00:00.000Z',
-    shown: { kind: 'tip', amount: 300, currency: 'CHF', message: null },
+    shown: { kind: 'tip', amount: 300, currency: 'CHF', message: null, name: 'Noah' },
   };
 
   it('reads ready, settings and alerts', () => {
     expect(sourceMessage('{"type":"ready"}')).toEqual({ type: 'ready' });
     expect(sourceMessage('{"type":"settings"}')).toEqual({ type: 'settings' });
     expect(sourceMessage(JSON.stringify(alert))).toEqual(alert);
-    for (const shown of [{ kind: 'member', tier: 'Gold' }, { kind: 'purchase' }]) {
+    for (const shown of [
+      { kind: 'member', tier: 'Gold', name: null },
+      { kind: 'purchase', name: 'Mia' },
+    ]) {
       expect(sourceMessage(JSON.stringify({ ...alert, shown }))).toEqual({ ...alert, shown });
     }
+    // A name that is not text names nobody.
+    expect(
+      sourceMessage(JSON.stringify({ ...alert, shown: { kind: 'purchase', name: 7 } })),
+    ).toEqual({ ...alert, shown: { kind: 'purchase', name: null } });
   });
 
   it('lets go of anything else', () => {
@@ -343,7 +376,7 @@ describe('the queue of a source', () => {
       id,
       test: true,
       createdAt: '2026-12-13T10:00:00.000Z',
-      shown: { kind: 'purchase' },
+      shown: { kind: 'purchase', name: null },
     });
     const queue = withQueued(withQueued([], alert('a')), alert('b'));
     expect(withQueued(queue, alert('a')).map((a) => a.id)).toEqual(['a', 'b']);
