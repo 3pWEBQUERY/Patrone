@@ -578,3 +578,63 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
   - Ein negatives Guthaben (zum Beispiel nach einer Rückbuchung) lässt Stripe das Konto nicht schliessen. Der Worker versucht es weiter und schreibt eine Warnung ins Protokoll; ein Admin muss sich das ansehen.
   - Kommt nach der Löschung noch Geld für die Seite herein (eine späte Rückbuchung, die wieder aufgehoben wird), ginge eine Überweisung an ein geschlossenes Konto und schlüge fehl. Die Seite ist offline, neue Käufe gibt es nicht. Die Überweisung bleibt als fehlgeschlagen stehen; diesen seltenen Fall muss heute ein Admin von Hand lösen.
   - Die Schlüssel gegen doppelte Ausführung bei Stripe gelten je Lauf des Workers. Das Schliessen und Kündigen ist bei Stripe ohnehin wiederholbar.
+
+## F-49 Moderation: Meldegründe, Widerspruch, Rückmeldung an Meldende
+
+- **Gebaut:**
+  - **Punkt 1, Meldegründe:** Wer eine Seite, einen Beitrag, ein Produkt, einen Kommentar oder eine Nachricht meldet, wählt unter «Was trifft zu?» einen Grund: «Verboten oder gefährlich», «Belästigung oder Hass», «Sexuelle Inhalte», «Betrug oder Spam» oder «Etwas anderes». Die Beschreibung bleibt Pflicht.
+    - Ohne Grund sagt der Dialog «Wähle aus, was zutrifft.»; die API lehnt eine Meldung ohne oder mit unbekanntem Grund ab.
+    - Eine Meldung zum Urheberrecht hat keinen Grund. Die Datenbank hält das mit einer Regel fest (`reports_reason_for_report`): Eine Meldung hat einen Grund, eine Urheberrechtsmeldung keinen.
+    - Die Moderation sieht den Grund in der Meldung unter «Grund der Meldung». Er steht auch im Datenexport der meldenden Person.
+    - **Bestehende Meldungen** haben bei der Migration den Grund «Etwas anderes» bekommen, weil ihr wirklicher Grund nicht bekannt ist.
+  - **Punkt 5, Widerspruch:** Die E-Mail einer Sperre enthält neu: «Bist du nicht einverstanden? Dann lege bis am … Widerspruch ein. …» und den Knopf «Widerspruch einlegen».
+    - Der Knopf führt mit einem persönlichen Link auf die neue Seite `/widerspruch`. Der Schlüssel steht nur im Fragment des Links; die Datenbank speichert nur seinen Hashwert (wie bei den übrigen Links aus E-Mails).
+    - Ein Widerspruch ist möglich, solange die Sperre gilt, höchstens 6 Monate lang. Die Frist ist einstellbar (`MODERATION_APPEAL_MONTHS`, 1 bis 60) und endet bei kurzen Monaten am Monatsende.
+    - Die Seite zeigt, was gesperrt ist, seit wann, die Begründung der Moderation und die Frist. Darunter steht das Feld «Warum ist die Sperre falsch?» mit höchstens 2000 Zeichen.
+    - Je Sperre gibt es einen Widerspruch. Danach zeigt die Seite «Dein Widerspruch ist eingegangen» mit dem eigenen Text und später die Antwort der Moderation. Weitere Zustände: Frist abgelaufen, Sperre schon aufgehoben, Link ungültig. Mit einem Link sind höchstens 10 Versuche je Stunde möglich.
+    - Im Admin-Bereich zeigt die Warteschlange die Karte «Widersprüche», älteste zuerst.
+    - Eine andere Person der Moderation als die, die gesperrt hat, entscheidet mit Begründung:
+      - «Sperre aufheben» hebt die Sperre auf und schickt die bisherige E-Mail zur Aufhebung.
+      - «Sperre bestätigen» schickt die E-Mail «Dein Widerspruch: … bleibt gesperrt» mit der Begründung.
+      - Wer gesperrt hat, sieht den Widerspruch mit dem Hinweis «Du hast gesperrt. Über den Widerspruch entscheidet eine andere Person der Moderation.»
+    - Hebt jemand die Sperre auf anderem Weg auf, gilt ein eingegangener Widerspruch als gutgeheissen. Das gilt auch für die Person, die gesperrt hat; die eigene Sperre aufheben darf sie immer.
+    - Eine neue Sperre bekommt einen neuen Link.
+    - Beide Entscheide stehen im Protokoll (`moderation.appeal_granted`, `moderation.appeal_rejected`). Ein eingegangener Widerspruch steht im Datenexport der betroffenen Person.
+    - Die Datenbank schützt die Widersprüche mit einem Trigger (Regel `AE035`):
+      - nur zu Sperren, und zuerst nicht eingereicht;
+      - Schlüssel, Sperre und Frist unveränderlich;
+      - einmal eingereicht, einmal entschieden;
+      - kein Löschen und kein `TRUNCATE`;
+      - eine Ablehnung durch die Person, die gesperrt hat, wird abgewiesen.
+  - **Punkt 6, Rückmeldung an Meldende:** Schliesst eine Sperre oder eine Ablehnung Meldungen, bekommt jede meldende Person die E-Mail «Deine Meldung ist bearbeitet».
+    - Sie sagt, ob gesperrt wurde oder nicht, mit dem Satz «Die Begründung erfährt nur, wen die Entscheidung betrifft.»
+    - Die Begründung steht nicht darin. Gelöschte Konten bekommen nichts.
+    - Ein Fehler beim Versand macht den Entscheid nicht rückgängig und wird protokolliert.
+  - Die Grenze von 10 Meldungen je Konto und Stunde war schon gebaut und bleibt.
+  - Migration `20261215210000_widerspruch`: Aufzählungen `report_reason` und `AppealOutcome`, Spalte `reports.reason`, Tabelle `moderation_appeals` mit Prüfregeln und Trigger.
+- **Tests:**
+  - Datenbank 647 bestanden. Neu in `appeals.test.ts` (12 Tests):
+    - Ansicht, einmal einreichen, abgelaufen, aufgehoben, neue Sperre mit eigenem Widerspruch;
+    - Ablehnung (auch durch die Person, die gesperrt hat), Gutheissen hebt auf, Aufheben durch die Person, die gesperrt hat;
+    - Entscheid, wenn der Inhalt gelöscht ist; unbekannter oder nicht eingereichter Widerspruch; Kontosperre;
+    - Regeln der Datenbank; Empfänger der Rückmeldung.
+    - Dazu Prüfungen der Regel für Meldegründe und der Datenexport mit Widerspruch.
+  - Domain 623, Konfiguration 78, E-Mail 122 (neu: Knopf «Widerspruch einlegen», E-Mails zum Widerspruch und zur Meldung), i18n 11 bestanden.
+  - API 1114 bestanden. Neu: Grund ist Pflicht; Sperre mit Widerspruchslink und Rückmeldung an Meldende; Ablehnung ohne Begründung an Meldende; drei Tests zu Widersprüchen (einreichen, entscheiden, gleiche Person). Die Matrix der Mandantentrennung führt die neuen Wege.
+  - Web 443 bestanden. Neu: Modell der Widerspruchsseite und der Widersprüche im Admin-Bereich; die Seite `/widerspruch` steht in der Liste von Kriterium 16.
+  - Worker 312, Zahlungen 141 (2 übersprungen), übrige Pakete bestanden.
+  - Lint, Typprüfung und Tests: zuerst 41 von 42 Aufgaben erfolgreich. Ein Test zum Datenexport in `inbox.test.ts` erwartete das neue Feld `appeal` noch nicht; er ist angepasst, danach Datenbank 647 von 647 bestanden.
+  - Browser Chromium 1440 und 390 px:
+    - `moderation.spec.ts` und `abnahme/barrierefreiheit.spec.ts`: 22 bestanden. Der Moderationstest prüft neu den ganzen Weg: Grund wählen, Sperre, Rückmeldung an die meldende Person ohne Begründung, Widerspruch über den Link aus der E-Mail, Hinweis an die Person, die gesperrt hat, Entscheid durch eine zweite Person, Antwort auf der Seite, Beitrag wieder sichtbar. Jeder Zustand ist mit axe geprüft; die kaputten Links von `/widerspruch` stehen im Test der Barrierefreiheit.
+    - `kommentare.spec.ts`: 2 bestanden.
+    - Fotoläufe Postfach und Admin: bestanden.
+    - Die ganze Browser-Suite lief für F-49 nicht.
+  - Fotos:
+    - `bilder/30-entscheide/meldegrund-*.png`, `widerspruch-offen-*.png`, `widerspruch-eingegangen-*.png`, `widerspruch-admin-*.png`, `widerspruch-entschieden-*.png` (je 390 und 1440 px);
+    - erneuert: `bilder/24-postfach/melden-*-aera.jpg`.
+- **Abweichungen und Offenes:**
+  - **Link statt Formular im Konto:** Der Vorschlag nannte ein Formular im Konto. Ein gesperrtes Konto kann sich aber nicht anmelden, deshalb läuft der Widerspruch über den persönlichen Link aus der E-Mail der Sperre. Geht die E-Mail verloren, gibt es heute keinen Weg, den Link neu zu schicken.
+  - **Alexander allein in der Moderation:** Über einen Widerspruch gegen eine eigene Sperre kann er nicht ablehnend entscheiden. Dafür braucht es eine zweite Person mit Rolle Moderation oder Admin. Gutheissen, also die eigene Sperre aufheben, kann er selbst.
+  - Für die Antwort auf einen Widerspruch gibt es keine Frist, weil keine festgelegt ist. Die Karte zeigt die ältesten zuerst.
+  - Der Wortlaut der Erklärung beim Urheberrecht (Punkt 4) und die Prüfung der Meldegründe gegen die Inhaltsrichtlinie bleiben bei F-17.
+  - Das Foto `bilder/14-admin-moderation/warteschlange-*` ist nicht erneuert: Die lokale Testdatenbank enthält Reste von hunderten Testläufen (632 Seiten vor der ersten Auszahlung), so dass das neue Foto nur Testdaten zeigt. Die neue Karte zeigen `widerspruch-admin-*.png`.

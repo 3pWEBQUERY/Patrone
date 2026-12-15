@@ -3,6 +3,7 @@ import { writeAudit } from './audit.js';
 import { revokeAllSessions } from './accounts.js';
 import { isUniqueViolation, translateDbError } from './errors.js';
 import { payoutDecisionOpen } from './payout-control.js';
+import { createAppeals, type Appeals } from './appeals.js';
 
 /**
  * The platform moderation (PRD A-2 to A-5, A-7, A-9, A-10): reports and their
@@ -30,10 +31,15 @@ export interface ContentRef {
 
 export type LockRef = ContentRef | { readonly type: 'user'; readonly id: string };
 
+/** Why a person reports content (F-49, point 1). */
+export type ReportReasonValue = 'illegal' | 'harassment' | 'sexual' | 'fraud' | 'other';
+
 export interface NewReport {
   readonly target: ContentRef;
   readonly kind: 'report' | 'copyright';
   readonly reporterUserId: string;
+  /** Set exactly for a report of a person (F-49, point 1). */
+  readonly reason?: ReportReasonValue;
   /** Checked by the domain rules before (reportProblems); trimmed. */
   readonly description: string;
   /** Set exactly for copyright (A-5). */
@@ -59,6 +65,8 @@ export interface QueueItem {
   readonly targetTitle: string | null;
   readonly creatorSlug: string;
   readonly pageName: string | null;
+  /** The reason a person named; null for copyright and spot checks. */
+  readonly reason: ReportReasonValue | null;
   readonly description: string | null;
   readonly createdAt: Date;
   readonly dueAt: Date;
@@ -110,6 +118,11 @@ export interface LockInput {
   readonly actorUserId: string;
   /** The report the lock answers, if any; it must be open and name the target. */
   readonly reportId?: string;
+  /**
+   * With a lock: the appeal it opens (F-49, point 5), by the hash of the key
+   * the person concerned gets by e-mail.
+   */
+  readonly appeal?: { readonly tokenHash: Uint8Array; readonly expiresAt: Date };
   readonly now: Date;
   readonly requestId?: string;
 }
@@ -122,6 +135,8 @@ export type LockResult =
       readonly closedReports: number;
       /** Sessions a lock of an account ended. */
       readonly endedSessions: number;
+      /** Filed appeals against the lock that an unlock granted (F-49). */
+      readonly grantedAppeals: number;
     }
   | { readonly status: 'not_found' | 'already' | 'report_mismatch' };
 
@@ -137,6 +152,19 @@ export interface DismissInput {
 export type DismissResult =
   | { readonly status: 'done'; readonly actionId: string }
   | { readonly status: 'not_found' | 'closed' };
+
+/**
+ * A person whose report an action closed, to be told so (F-49, point 6):
+ * locked or dismissed, without the moderation's reason.
+ */
+export interface ReportClosedNotice {
+  readonly email: string;
+  readonly locale: 'de-CH' | 'en';
+  readonly outcome: 'locked' | 'dismissed';
+  readonly type: ContentTargetType;
+  /** What was reported, as the queue names it; null once it is gone. */
+  readonly name: string | null;
+}
 
 export interface SpotCheckDraw {
   readonly now: Date;
@@ -230,6 +258,10 @@ export interface Moderation {
   dismiss(input: DismissInput): Promise<DismissResult>;
   /** Every lock, unlock and dismissal of one target, newest first. */
   historyOf(target: LockRef, limit: number): Promise<ActionSummary[]>;
+  /** Appeals against locks (F-49, point 5). */
+  readonly appeals: Appeals;
+  /** The people whose reports this lock or dismissal closed (F-49, point 6). */
+  closedReportNotices(actionId: string): Promise<ReportClosedNotice[]>;
   lockNotices(creatorId: string): Promise<LockNotices>;
   /**
    * Whom a lock is told, with its reason: the account itself, or the owner
@@ -498,6 +530,7 @@ export function createModeration(client: PrismaClient): Moderation {
     creatorId: true,
     targetType: true,
     targetId: true,
+    reason: true,
     description: true,
     createdAt: true,
     dueAt: true,
@@ -525,6 +558,7 @@ export function createModeration(client: PrismaClient): Moderation {
         targetTitle: title(ref),
         creatorSlug: page?.slug ?? '',
         pageName: page?.name ?? null,
+        reason: row.reason,
         description: row.description,
         createdAt: row.createdAt,
         dueAt: row.dueAt,
@@ -558,7 +592,7 @@ export function createModeration(client: PrismaClient): Moderation {
 
   /** Writes the action and the lock column in one transaction (A-4). */
   async function changeLock(kind: 'lock' | 'unlock', input: LockInput): Promise<LockResult> {
-    const { target, reason, actorUserId, reportId, now, requestId } = input;
+    const { target, reason, actorUserId, reportId, appeal, now, requestId } = input;
     try {
       return await client.$transaction(async (tx) => {
         const state = await stateOf(tx, target);
@@ -593,6 +627,43 @@ export function createModeration(client: PrismaClient): Moderation {
           },
           select: { id: true },
         });
+        if (kind === 'lock' && appeal !== undefined) {
+          await tx.moderationAppeal.create({
+            data: {
+              actionId: action.id,
+              tokenHash: Uint8Array.from(appeal.tokenHash),
+              createdAt: now,
+              expiresAt: appeal.expiresAt,
+            },
+          });
+        }
+        // An unlock grants the appeals filed against the target's locks.
+        const grantedAppeals =
+          kind === 'unlock'
+            ? (
+                await tx.moderationAppeal.updateMany({
+                  where: {
+                    filedAt: { not: null },
+                    decidedAt: null,
+                    action:
+                      target.type === 'user'
+                        ? { kind: 'lock', targetType: 'user', targetId: target.id }
+                        : {
+                            kind: 'lock',
+                            creatorId: target.creatorId,
+                            targetType: target.type,
+                            targetId: target.id,
+                          },
+                  },
+                  data: {
+                    outcome: 'granted',
+                    decidedAt: now,
+                    decidedBy: actorUserId,
+                    decisionReason: reason,
+                  },
+                })
+              ).count
+            : 0;
         const lockedAt = kind === 'lock' ? now : null;
         let endedSessions = 0;
         switch (target.type) {
@@ -661,16 +732,31 @@ export function createModeration(client: PrismaClient): Moderation {
             reportId: reportId ?? null,
             closedReports,
             endedSessions,
+            ...(kind === 'lock' ? { appeal: appeal !== undefined } : { grantedAppeals }),
           },
         });
-        return { status: 'done', actionId: action.id, closedReports, endedSessions } as const;
+        return {
+          status: 'done',
+          actionId: action.id,
+          closedReports,
+          endedSessions,
+          grantedAppeals,
+        } as const;
       });
     } catch (error) {
       throw translateDbError(error);
     }
   }
 
+  const appeals = createAppeals(client, {
+    titlesOf,
+    stateOf: (target) => stateOf(client, target),
+    unlock: (input) => changeLock('unlock', input),
+  });
+
   return {
+    appeals,
+
     async report(input) {
       const { target, kind, reporterUserId, description, now, dueAt } = input;
       try {
@@ -683,6 +769,7 @@ export function createModeration(client: PrismaClient): Moderation {
               targetId: target.id,
               kind,
               reporterUserId,
+              reason: kind === 'report' ? (input.reason ?? null) : null,
               description,
               rightsHolder: kind === 'copyright' ? (input.rightsHolder ?? null) : null,
               work: kind === 'copyright' ? (input.work ?? null) : null,
@@ -904,6 +991,40 @@ export function createModeration(client: PrismaClient): Moderation {
     },
 
     historyOf: history,
+
+    async closedReportNotices(actionId) {
+      const rows = await client.report.findMany({
+        where: { closedByActionId: actionId, reporterUserId: { not: null } },
+        select: {
+          creatorId: true,
+          targetType: true,
+          targetId: true,
+          status: true,
+          reporter: { select: { email: true, locale: true, anonymizedAt: true } },
+        },
+        orderBy: { id: 'asc' },
+      });
+      const content = rows.map((row) => ({
+        creatorId: row.creatorId,
+        targetType: row.targetType as ContentTargetType,
+        targetId: row.targetId,
+      }));
+      const { title } = await titlesOf(content);
+      const notices: ReportClosedNotice[] = [];
+      rows.forEach((row, index) => {
+        // A deleted account (F-15) receives nothing.
+        if (row.reporter === null || row.reporter.anonymizedAt !== null) return;
+        const ref = content[index] as (typeof content)[number];
+        notices.push({
+          email: row.reporter.email,
+          locale: row.reporter.locale === 'en' ? 'en' : 'de-CH',
+          outcome: row.status === 'locked' ? 'locked' : 'dismissed',
+          type: ref.targetType,
+          name: title(ref),
+        });
+      });
+      return notices;
+    },
 
     async lockNotices(creatorId) {
       const [creator, posts, products] = await Promise.all([

@@ -224,3 +224,10 @@
     grid-column: 1;
   }
 }
+
+/* The report of a message: the reasons above the description (F-49). */
+.reportForm {
+  display: grid;
+  gap: 16px;
+  margin-top: 14px;
+}

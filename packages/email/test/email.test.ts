@@ -1306,6 +1306,95 @@ describe('inbox events (section 24, F-73 point 10)', () => {
   });
 });
 
+describe('appeals and the answer to reports (F-49, points 5 and 6)', () => {
+  type Notice = Extract<EmailJob, { kind: 'moderation_notice' }>;
+  const lock = (overrides: Partial<Notice> = {}): Notice => ({
+    kind: 'moderation_notice',
+    to: 'mara@example.test',
+    locale: 'de-CH',
+    action: 'lock',
+    concerns: { type: 'post', name: 'Neue Demo' },
+    reason: 'Fremde Musik ohne Rechte.',
+    appeal: {
+      url: 'https://aera.localhost/widerspruch#abc',
+      expiresAt: '2027-06-15T12:00:00.000Z',
+      timeZone: 'Europe/Zurich',
+    },
+    ...overrides,
+  });
+
+  it('offers the appeal with a lock, and until when', () => {
+    const email = renderEmail(lock());
+    expect(email.text).toContain(
+      'Bist du nicht einverstanden? Dann lege bis am 15. Juni 2027 Widerspruch ein. Eine andere Person der Moderation prüft ihn und antwortet dir per E-Mail.',
+    );
+    expect(email.text).toContain('Widerspruch einlegen: https://aera.localhost/widerspruch#abc');
+    expect(email.html).toContain('href="https://aera.localhost/widerspruch#abc"');
+    const en = renderEmail(lock({ locale: 'en' }));
+    expect(en.text).toContain('Then appeal by June 15, 2027.');
+    // An unlock has nothing to appeal.
+    expect(renderEmail(lock({ action: 'unlock' })).text).not.toContain('Widerspruch');
+    expect(renderEmail(lock({ appeal: undefined })).text).not.toContain('Widerspruch');
+    expect(emailJob.safeParse(lock()).success).toBe(true);
+    const appeal = { ...(lock().appeal as NonNullable<Notice['appeal']>) };
+    expect(
+      emailJob.safeParse(lock({ appeal: { ...appeal, url: 'javascript:alert(1)' } })).success,
+    ).toBe(false);
+  });
+
+  it('tells the person concerned that the lock stays, with the reason', () => {
+    const job = {
+      kind: 'appeal_rejected' as const,
+      to: 'mara@example.test',
+      locale: 'de-CH' as const,
+      concerns: { type: 'post' as const, name: 'Neue <Demo>' },
+      reason: 'Die Rechte liegen beim Label.',
+    };
+    expect(emailJob.safeParse(job).success).toBe(true);
+    const email = renderEmail(job);
+    expect(email.subject).toBe('Dein Widerspruch: dein Beitrag bleibt gesperrt');
+    expect(email.text).toContain(
+      'Die Moderation von Aera hat deinen Widerspruch geprüft. Dein Beitrag «Neue <Demo>» bleibt gesperrt.',
+    );
+    expect(email.text).toContain('Begründung der Moderation:\nDie Rechte liegen beim Label.');
+    expect(email.html).toContain('Neue &lt;Demo&gt;');
+    const account = renderEmail({ ...job, locale: 'en', concerns: { type: 'account' } });
+    expect(account.subject).toBe('Your appeal: your account stays locked');
+    expect(account.text).toContain('Your account stays locked.');
+  });
+
+  it('answers the person who reported, without the reason', () => {
+    const job = {
+      kind: 'report_closed' as const,
+      to: 'fan@example.test',
+      locale: 'de-CH' as const,
+      outcome: 'locked' as const,
+      concerns: { type: 'post' as const, name: 'Neue Demo' },
+    };
+    expect(emailJob.safeParse(job).success).toBe(true);
+    const locked = renderEmail(job);
+    expect(locked.subject).toBe('Deine Meldung ist bearbeitet');
+    expect(locked.text).toContain(
+      'Danke für deine Meldung. Die Moderation von Aera hat den Beitrag «Neue Demo» gesperrt.',
+    );
+    expect(locked.text).toContain('Die Begründung erfährt nur, wen die Entscheidung betrifft.');
+    expect(
+      renderEmail({ ...job, outcome: 'dismissed', concerns: { type: 'comment', name: null } }).text,
+    ).toContain('Die Moderation von Aera hat den Kommentar geprüft und nichts gesperrt.');
+    const en = renderEmail({
+      ...job,
+      locale: 'en',
+      outcome: 'dismissed',
+      concerns: { type: 'page', name: 'Mara' },
+    });
+    expect(en.subject).toBe('Your report has been dealt with');
+    expect(en.text).toContain(
+      'The moderation of Aera reviewed the page “Mara” and locked nothing.',
+    );
+    expect(emailJob.safeParse({ ...job, outcome: 'open' }).success).toBe(false);
+  });
+});
+
 describe('the kinds of e-mail one can end (F-6, section 24)', () => {
   it('are the fan’s and the team’s, each once', () => {
     expect([...FAN_NOTIFICATION_KINDS, ...TEAM_NOTIFICATION_KINDS].sort()).toEqual(

@@ -79,7 +79,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-46~~ | ~~Kommentare: Name der Fans, Reaktionen, Anpinnen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-47~~ | ~~Was eine Serie von einer Sammlung unterscheidet~~ | – | – | entschieden (Claude), erledigt |
 | F-48 | Kurzlinks und Herkunftsmessung | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
-| F-49 | Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-49~~ | ~~Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-50~~ | ~~Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-51~~ | ~~Wer gilt als neuer Creator (Verzögerung der Überweisung)~~ | – | – | entschieden (Claude), erledigt |
 | F-52 | Währung der Überweisungen und Konten in anderen Ländern | Prüfung im Stripe-Testmodus (18, 19); sonst nichts | vor 19 | offen |
@@ -529,7 +529,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Seit Abschnitt 12 auch:** die Zeile «Herkunft» im Dialog zum Mitglied im Studio; sie fehlt bis zur Antwort.
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Bis die Fachperson die Frage der Einwilligung klärt (F-17), merkt sich der Browser den Kanal nur bei angemeldeten Fans mit Einwilligung (F-08); Klicks auf Kurzlinks werden ohne Bezug zu einer Person gezählt. Wird gebaut (Abschnitt 30).
 
-### F-49 Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter
+### ~~F-49 Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter~~
 - **Frage:** Wie genau laufen Meldungen und Sperren ab? Die PRD nennt Warteschlange, Fristen, Meldeweg für Urheberrecht, Begründung und Schalter (A-2 bis A-10), aber keine Einzelheiten. Keine Vorlage zeigt den Admin-Bereich.
 - **Hintergrund:**
   - Die PRD zählt die «Pflichten als Hosting-Plattform in der EU (Meldeweg, Begründung von Sperren, Transparenz)» zu den Punkten, die eine Fachperson klärt (Abschnitt 12, Recht). Die Gründe einer Meldung folgen aus der Inhaltsrichtlinie, die noch fehlt (F-17).
@@ -552,7 +552,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - **Nicht gebaut:** die Rückmeldung an Meldende (6).
   - **Zusätzlich, weder in der PRD noch im Vorschlag:** höchstens 10 Meldungen je Konto und Stunde (`REPORTS_PER_USER_PER_HOUR`), gegen Massenmeldungen. Einstellbar; passt der Wert?
 - **Blockiert:** Meldegründe, Erklärung beim Urheberrecht, Widerspruch und Rückmeldung an Meldende in Abschnitt 14. Gebraucht vor Abschnitt 29 (Start), weil die Pflichten der EU vor dem Start erfüllt sein müssen.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Punkte 1, 5 und 6 und die Grenze von 10 Meldungen je Konto und Stunde gelten wie vorgeschlagen; die übrigen Punkte sind gebaut. Der Wortlaut der Erklärung beim Urheberrecht (Punkt 4) und die Prüfung der Meldegründe gegen die Inhaltsrichtlinie gehören zu F-17. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Punkte 1, 5 und 6 und die Grenze von 10 Meldungen je Konto und Stunde gelten wie vorgeschlagen; die übrigen Punkte sind gebaut. Der Wortlaut der Erklärung beim Urheberrecht (Punkt 4) und die Prüfung der Meldegründe gegen die Inhaltsrichtlinie gehören zu F-17. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-50 Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport~~
 - **Frage:** Wie kommen Fans in ihren Bereich, was zeigt die Bibliothek, wann gilt etwas als fertig gehört, und was steht im Datenexport?

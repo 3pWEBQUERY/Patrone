@@ -973,7 +973,11 @@ describe('reporting a message (F-73 point 11)', () => {
     p: Page,
     messageId: string,
     description = 'Das ist beleidigend.',
-  ) => send(who, 'POST', `${p.inbox}/messages/${messageId}/report`, { description });
+  ) =>
+    send(who, 'POST', `${p.inbox}/messages/${messageId}/report`, {
+      reason: 'harassment',
+      description,
+    });
 
   it('lets the fan and the team report; the moderation sees that message only', async () => {
     const p = await page();

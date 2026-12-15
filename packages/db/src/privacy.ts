@@ -144,6 +144,8 @@ export interface PersonalData {
     readonly targetType: string;
     readonly targetId: string;
     readonly kind: string;
+    /** The reason the person chose (F-49, point 1); null for copyright. */
+    readonly reason: string | null;
     readonly description: string | null;
     readonly rightsHolder: string | null;
     readonly work: string | null;
@@ -162,6 +164,14 @@ export interface PersonalData {
     readonly creatorId: string | null;
     readonly reason: string;
     readonly createdAt: Date;
+    /** The appeal against a lock, once filed (F-49, point 5). */
+    readonly appeal: {
+      readonly text: string;
+      readonly filedAt: Date;
+      readonly outcome: 'granted' | 'rejected' | null;
+      readonly decidedAt: Date | null;
+      readonly decisionReason: string | null;
+    } | null;
   }[];
   /** What the audit log holds of the person's own actions. */
   readonly activity: readonly {
@@ -445,6 +455,7 @@ export function createPrivacy(
             targetType: true,
             targetId: true,
             kind: true,
+            reason: true,
             description: true,
             rightsHolder: true,
             work: true,
@@ -475,6 +486,15 @@ export function createPrivacy(
             creatorId: true,
             reason: true,
             createdAt: true,
+            appeal: {
+              select: {
+                text: true,
+                filedAt: true,
+                outcome: true,
+                decidedAt: true,
+                decisionReason: true,
+              },
+            },
           },
           orderBy: [oldestFirst, { id: 'asc' }],
         }),
@@ -594,6 +614,17 @@ export function createPrivacy(
           ...row,
           // Only locks and unlocks are read above.
           kind: row.kind === 'unlock' ? 'unlock' : 'lock',
+          // An appeal the person did not file is only its key: nothing of theirs.
+          appeal:
+            row.appeal?.text == null || row.appeal.filedAt === null
+              ? null
+              : {
+                  text: row.appeal.text,
+                  filedAt: row.appeal.filedAt,
+                  outcome: row.appeal.outcome,
+                  decidedAt: row.appeal.decidedAt,
+                  decisionReason: row.appeal.decisionReason,
+                },
         })),
         activity,
         uploads: uploads.map((row) => ({ ...row, byteSize: Number(row.byteSize) })),

@@ -606,6 +606,17 @@ export const PAGES: readonly PageEntry[] = [
     ],
   },
   {
+    page: 'widerspruch/page.tsx',
+    states: [
+      {
+        state: 'the appeal against a lock with the link of its e-mail, filed and answered (F-49)',
+        spec: 'moderation.spec.ts',
+        test: 'a fan reports a post, the moderation locks it and the team learns why',
+      },
+      { state: 'link incomplete or unknown', spec: A11Y, test: BROKEN_LINKS },
+    ],
+  },
+  {
     page: 'zustimmung/page.tsx',
     states: [
       {

@@ -1814,7 +1814,25 @@
         }
       },
       "reason": "The moderation’s reason",
-      "footer": "This email comes from Aera because the moderation decided about your account or your content."
+      "footer": "This email comes from Aera because the moderation decided about your account or your content.",
+      "appeal": {
+        "text": "Do you disagree? Then appeal by {date}. Another person of the moderation reviews it and answers you by e-mail.",
+        "button": "Appeal"
+      }
+    },
+    "appealRejected": {
+      "subject": "Your appeal: {type, select, page {your page stays} post {your post stays} product {your product stays} message {your message stays} comment {your comment stays} other {your account stays}} locked",
+      "body": "The moderation of Aera reviewed your appeal. {type, select, page {Your page “{name}”} post {Your post “{name}”} product {Your product “{name}”} message {Your message “{name}”} comment {Your comment “{name}”} other {Your account}} stays locked.",
+      "reason": "The moderation’s reason"
+    },
+    "reportClosed": {
+      "subject": "Your report has been dealt with",
+      "body": {
+        "locked": "Thank you for your report. The moderation of Aera locked {type, select, page {the page} post {the post} product {the product} message {the message} other {the comment}}{named, select, yes { “{name}”} other {}}.",
+        "dismissed": "Thank you for your report. The moderation of Aera reviewed {type, select, page {the page} post {the post} product {the product} message {the message} other {the comment}}{named, select, yes { “{name}”} other {}} and locked nothing."
+      },
+      "private": "Only the person the decision concerns learns its reason.",
+      "footer": "This e-mail comes from Aera because you reported something to the moderation."
     },
     "payoutNotice": {
       "page": "{recipient, select, owner {your page} other {the page}}{named, select, yes { “{name}”} other {}}",
@@ -2703,6 +2721,13 @@
       "locked": "Locked",
       "dismissed": "No lock"
     },
+    "reason": {
+      "illegal": "Illegal or dangerous",
+      "harassment": "Harassment or hate",
+      "sexual": "Sexual content",
+      "fraud": "Fraud or spam",
+      "other": "Something else"
+    },
     "queue": {
       "title": "Queue",
       "filter": "Reports",
@@ -2721,6 +2746,24 @@
       "gone": "No longer there",
       "overdue": "Overdue",
       "more": "Load more"
+    },
+    "appeals": {
+      "title": "Appeals",
+      "sub": "Someone other than the person who locked decides. The reason goes to the person concerned by e-mail.",
+      "count": "{count, plural, one {# open} other {# open}}",
+      "empty": "No open appeals.",
+      "locked": "Locked",
+      "lockedBy": "by {email} on {date}",
+      "lockReason": "Reason of the lock",
+      "filed": "Appeal received",
+      "text": "Appeal",
+      "lifted": "Lock lifted",
+      "reasonHint": "Goes word for word to the person concerned by e-mail.",
+      "grant": "Lift the lock",
+      "reject": "Confirm the lock",
+      "ownLock": "You locked this. Another person of the moderation decides the appeal.",
+      "grantedToast": "Lock lifted. {notified, select, true {The person concerned is informed by e-mail.} other {There was nobody to inform.}}",
+      "rejectedToast": "Lock confirmed. {notified, select, true {The person concerned is informed by e-mail.} other {There was nobody to inform.}}"
     },
     "payoutReview": {
       "queueTitle": "Before the first payout",
@@ -2807,6 +2850,7 @@
       "received": "Received",
       "due": "Due",
       "reporter": "Reported by",
+      "reportReason": "Reason of the report",
       "spotCheck": "Spot check of the moderation",
       "rightsHolder": "Rights holder",
       "work": "Work",
@@ -3256,7 +3300,9 @@
       "already_held": "The payouts of this page are held already.",
       "not_held": "The payouts of this page are not held.",
       "not_rejected": "Stripe has not rejected any account of this page.",
-      "already_allowed": "A new account is already allowed."
+      "already_allowed": "A new account is already allowed.",
+      "same_person": "Another person decides the appeal against your own lock.",
+      "appeal_decided": "This appeal is decided already."
     },
     "birthDate": {
       "label": "Date of birth",
@@ -3317,6 +3363,14 @@
     "kind": "What is it about?",
     "kindReport": "It breaks the rules",
     "kindCopyright": "It infringes my copyright",
+    "reasonLegend": "What applies?",
+    "reasons": {
+      "illegal": "Illegal or dangerous",
+      "harassment": "Harassment or hate",
+      "sexual": "Sexual content",
+      "fraud": "Fraud or spam",
+      "other": "Something else"
+    },
     "description": "What is the problem?",
     "descriptionHint": "Describe as exactly as you can what is wrong.",
     "rightsHolder": "Who holds the rights?",
@@ -3333,6 +3387,7 @@
       "rights_holder_too_long": "The name is too long (at most 200 characters).",
       "work_missing": "Say which work is concerned.",
       "work_too_long": "The work is described too long (at most 500 characters).",
+      "reason_missing": "Choose what applies.",
       "already_reported": "You have reported this already. The moderation is checking it.",
       "not_found": "This content no longer exists.",
       "rate_limited": "You have sent many reports in a short time. Try again later."
@@ -3958,5 +4013,38 @@
     "rejected": "Stripe rejected the account. Payouts cannot be set up for now. The person you consented for sees in Aera whom to contact.",
     "renew": "The link to Stripe had run out. Open Stripe once more.",
     "valid": "This link is valid until {date}."
+  },
+  "appeal": {
+    "metaTitle": "Appeal against a lock",
+    "title": "Appeal against a lock",
+    "lede": "The moderation of Aera locked {type, select, page {your page} post {your post} product {your product} message {your message} comment {your comment} other {your account}}. If you disagree, tell us here why.",
+    "what": "Locked",
+    "account": "Your account",
+    "since": "Locked on",
+    "reason": "The moderation’s reason",
+    "until": "You can appeal until",
+    "text": "Why is the lock wrong?",
+    "textHint": "Another person of the moderation reads this and answers you by e-mail.",
+    "send": "Send the appeal",
+    "filedTitle": "Your appeal has arrived",
+    "filed": "Another person of the moderation reviews it and answers you by e-mail.",
+    "yourText": "Your appeal of {date}",
+    "grantedTitle": "The lock is lifted",
+    "rejectedTitle": "The lock stays",
+    "decision": "The moderation’s reason of {date}",
+    "expiredTitle": "The time is up",
+    "expired": "An appeal was possible until {date}.",
+    "liftedTitle": "The lock is lifted",
+    "lifted": "The moderation has lifted the lock already. There is nothing left to appeal.",
+    "invalidTitle": "This link does not work",
+    "invalid": "Check that you opened the whole link of the e-mail.",
+    "loadFailed": "That did not work. Try again.",
+    "retry": "Try again",
+    "errors": {
+      "text_missing": "Write why the lock is wrong.",
+      "text_too_long": "The text is too long (at most 2000 characters).",
+      "appeal_closed": "An appeal is no longer possible.",
+      "rate_limited": "Too many tries. Try again in an hour."
+    }
   }
 }

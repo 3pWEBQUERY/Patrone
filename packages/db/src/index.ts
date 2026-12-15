@@ -49,12 +49,22 @@ export type {
   NewReport,
   NewSystemMessage,
   QueueItem,
+  ReportClosedNotice,
   ReportDetail,
+  ReportReasonValue,
   ReportResult,
   SpotCheckDraw,
   SystemMessageRow,
   TargetState,
 } from './moderation.js';
+export type {
+  AppealQueueItem,
+  AppealView,
+  Appeals,
+  DecideAppealInput,
+  DecideAppealResult,
+  FileAppealResult,
+} from './appeals.js';
 export {
   AuditInputError,
   validateAuditEntry,

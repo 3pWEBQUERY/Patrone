@@ -261,6 +261,60 @@ function moderationNotice(
   const values = { name: job.concerns.type === 'account' ? '' : job.concerns.name };
   const body = format(job.locale, texts.body[job.action][type], values);
   const reason = paragraphs(job.reason);
+  // Only a lock can be appealed (F-49, point 5).
+  const appeal =
+    job.action === 'lock' && job.appeal !== undefined
+      ? {
+          url: job.appeal.url,
+          text: format(job.locale, texts.appeal.text, {
+            date: new Intl.DateTimeFormat(job.locale, {
+              dateStyle: 'long',
+              timeZone: job.appeal.timeZone,
+            }).format(new Date(job.appeal.expiresAt)),
+          }),
+        }
+      : null;
+  const html = layout(
+    job.locale,
+    body,
+    [
+      `<p style="margin:0 0 24px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 8px;font-weight:600">${escapeHtml(texts.reason)}</p>`,
+      ...reason.map(
+        (part) => `<p style="margin:0 0 16px">${escapeHtml(part).replaceAll('\n', '<br>')}</p>`,
+      ),
+      ...(appeal === null
+        ? []
+        : [
+            `<p style="margin:8px 0 16px">${escapeHtml(appeal.text)}</p>`,
+            button(appeal.url, texts.appeal.button),
+          ]),
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    body,
+    '',
+    `${texts.reason}:`,
+    ...reason.flatMap((part) => [part, '']),
+    ...(appeal === null ? [] : [appeal.text, `${texts.appeal.button}: ${appeal.url}`, '']),
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject[job.action][type], values), text, html };
+}
+
+function appealRejected(
+  job: Extract<EmailJob, { kind: 'appeal_rejected' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.appealRejected;
+  const values = {
+    type: job.concerns.type,
+    name: job.concerns.type === 'account' ? '' : job.concerns.name,
+  };
+  const body = format(job.locale, texts.body, values);
+  const reason = paragraphs(job.reason);
   const html = layout(
     job.locale,
     body,
@@ -271,7 +325,7 @@ function moderationNotice(
         (part) => `<p style="margin:0 0 16px">${escapeHtml(part).replaceAll('\n', '<br>')}</p>`,
       ),
     ].join('\n'),
-    texts.footer,
+    t.moderationNotice.footer,
   );
   const text = [
     body,
@@ -279,9 +333,33 @@ function moderationNotice(
     `${texts.reason}:`,
     ...reason.flatMap((part) => [part, '']),
     '—',
-    texts.footer,
+    t.moderationNotice.footer,
   ].join('\n');
-  return { subject: format(job.locale, texts.subject[job.action][type], values), text, html };
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
+function reportClosed(
+  job: Extract<EmailJob, { kind: 'report_closed' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.reportClosed;
+  const values = {
+    type: job.concerns.type,
+    named: job.concerns.name === null ? 'no' : 'yes',
+    name: job.concerns.name ?? '',
+  };
+  const body = format(job.locale, texts.body[job.outcome], values);
+  const html = layout(
+    job.locale,
+    body,
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.private)}</p>`,
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [body, '', texts.private, '', '—', texts.footer].join('\n');
+  return { subject: texts.subject, text, html };
 }
 
 function payoutNotice(
@@ -1032,6 +1110,10 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return newPost(job, t);
     case 'moderation_notice':
       return moderationNotice(job, t);
+    case 'appeal_rejected':
+      return appealRejected(job, t);
+    case 'report_closed':
+      return reportClosed(job, t);
     case 'payout_notice':
       return payoutNotice(job, t);
     case 'data_export_ready':

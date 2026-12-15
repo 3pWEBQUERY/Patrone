@@ -1,0 +1,54 @@
+/* The page of an appeal against a lock (F-49, point 5) */
+
+.facts {
+  display: grid;
+  gap: 10px;
+  margin-top: 26px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-m);
+}
+.facts > div {
+  display: grid;
+  grid-template-columns: minmax(120px, 34%) 1fr;
+  gap: 12px;
+}
+.facts dt {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.facts dd {
+  min-width: 0;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.quote {
+  margin-top: 22px;
+}
+.quote h2 {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.quote p {
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.form {
+  margin-top: 28px;
+}
+
+@media (max-width: 560px) {
+  .facts > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}

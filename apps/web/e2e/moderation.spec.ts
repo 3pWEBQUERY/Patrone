@@ -50,6 +50,8 @@ test.describe('moderation (A-2 to A-5)', () => {
     await expect(dialog.getByText(title, { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Meldung senden' }).click();
     await expect(dialog.getByText('Beschreibe, was nicht stimmt.')).toBeVisible();
+    // A report says which of the reasons applies (F-49, point 1).
+    await expect(dialog.getByText('Wähle aus, was zutrifft.')).toBeVisible();
     // The notice of a rights holder asks for more.
     await dialog.getByRole('radio', { name: 'Es verletzt mein Urheberrecht' }).check();
     await expect(dialog.getByLabel('Wem gehören die Rechte?')).toBeVisible();
@@ -57,6 +59,7 @@ test.describe('moderation (A-2 to A-5)', () => {
     await expectNoBlockingFindings(fan.page);
     await dialog.getByRole('radio', { name: 'Es verstösst gegen die Regeln' }).check();
     await expect(dialog.getByLabel('Wem gehören die Rechte?')).toHaveCount(0);
+    await dialog.getByRole('radio', { name: 'Betrug oder Spam' }).check();
     await dialog
       .getByLabel('Was ist das Problem?')
       .fill('Der Beitrag nutzt meinen Song ohne Erlaubnis.');
@@ -66,6 +69,7 @@ test.describe('moderation (A-2 to A-5)', () => {
     await expect(dialog).toBeHidden();
     // The same report again waits for the first one.
     await card.getByRole('button', { name: `Beitrag melden: ${title}` }).click();
+    await dialog.getByRole('radio', { name: 'Etwas anderes' }).check();
     await dialog.getByLabel('Was ist das Problem?').fill('Noch einmal.');
     await dialog.getByRole('button', { name: 'Meldung senden' }).click();
     await expect(
@@ -87,6 +91,7 @@ test.describe('moderation (A-2 to A-5)', () => {
       staff.page.getByText('Der Beitrag nutzt meinen Song ohne Erlaubnis.'),
     ).toBeVisible();
     await expect(staff.page.getByText('Für Fans sichtbar')).toBeVisible();
+    await expect(staff.page.getByText('Betrug oder Spam')).toBeVisible();
     await staff.page.getByRole('button', { name: 'Inhalt prüfen' }).click();
     const review = staff.page.getByRole('region', { name: 'Prüfung' });
     await expect(review.getByText('Der erste Ton.')).toBeVisible();
@@ -115,6 +120,10 @@ test.describe('moderation (A-2 to A-5)', () => {
     // The creator learns why, by e-mail and in «Mein Bereich»; editing is closed.
     const mail = await mailText(creator.email, `Dein Beitrag «${title}» ist gesperrt`);
     expect(mail).toContain('Der Beitrag verwendet Musik, an der du keine Rechte hast.');
+    // The reporter learns that it was locked, not why (F-49, point 6).
+    const closed = await mailText(fan.email, 'Deine Meldung ist bearbeitet');
+    expect(closed).toContain(`hat den Beitrag «${title}» gesperrt`);
+    expect(closed).not.toContain('Der Beitrag verwendet Musik');
     await page.goto('/mein-bereich');
     const notice = page.getByRole('region', { name: 'Von der Moderation gesperrt' });
     await expect(notice.getByText(`Beitrag «${title}»`)).toBeVisible();
@@ -136,8 +145,66 @@ test.describe('moderation (A-2 to A-5)', () => {
     // Fans no longer see it.
     await fan.page.reload();
     await expect(fan.page.getByRole('heading', { name: title })).toHaveCount(0);
+
+    // The creator appeals with the link of the e-mail (F-49, point 5).
+    const appealLink = /https?:\/\/\S+\/widerspruch#token=\S+/.exec(mail)?.[0];
+    expect(appealLink).toBeDefined();
+    await page.goto(appealLink ?? '');
+    await expect(heading(page, 'Widerspruch gegen eine Sperre')).toBeVisible();
+    await expect(page.getByText(`«${title}»`)).toBeVisible();
+    await expect(
+      page.getByText('Der Beitrag verwendet Musik, an der du keine Rechte hast.'),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Widerspruch senden' }).click();
+    await expect(page.getByText('Schreibe, warum die Sperre falsch ist.')).toBeVisible();
+    await expectNoBlockingFindings(page);
+    await page
+      .getByLabel('Warum ist die Sperre falsch?')
+      .fill('Die Musik habe ich selbst geschrieben und eingespielt.');
+    await page.getByRole('button', { name: 'Widerspruch senden' }).click();
+    await expect(heading(page, 'Dein Widerspruch ist eingegangen')).toBeVisible();
+    await expect(
+      page.getByText('Die Musik habe ich selbst geschrieben und eingespielt.'),
+    ).toBeVisible();
+    await expectNoBlockingFindings(page);
+
+    // The person who locked sees the appeal, but another one decides.
+    await staff.page.goto('/admin');
+    const appeals = staff.page.getByRole('region', { name: 'Widersprüche' });
+    const ownAppeal = appeals.getByRole('article', { name: `Beitrag: ${title}` });
+    await expect(
+      ownAppeal.getByText('Die Musik habe ich selbst geschrieben und eingespielt.'),
+    ).toBeVisible();
+    await expect(
+      ownAppeal.getByText(
+        'Du hast gesperrt. Über den Widerspruch entscheidet eine andere Person der Moderation.',
+      ),
+    ).toBeVisible();
+    await expect(ownAppeal.getByRole('button', { name: 'Sperre aufheben' })).toHaveCount(0);
+    const second = await newPerson(browser, 'mod-second', viewport);
+    const other = await makeStaff(second.page, second.email, 'moderator');
+    await other.page.goto('/admin');
+    const decide = other.page
+      .getByRole('region', { name: 'Widersprüche' })
+      .getByRole('article', { name: `Beitrag: ${title}` });
+    await expect(decide.getByText(staff.email)).toBeVisible();
+    await expectNoBlockingFindings(other.page);
+    await decide.getByLabel('Begründung').fill('Die Rechte an der Musik sind belegt.');
+    await decide.getByRole('button', { name: 'Sperre aufheben' }).click();
+    await expect(
+      toast(other.page, 'Sperre aufgehoben. Die betroffene Person ist per E-Mail informiert.'),
+    ).toBeVisible();
+    await expect(decide).toHaveCount(0);
+
+    // The page of the link shows the answer; fans see the post again.
+    await page.reload();
+    await expect(heading(page, 'Die Sperre ist aufgehoben')).toBeVisible();
+    await expect(page.getByText('Die Rechte an der Musik sind belegt.')).toBeVisible();
+    await fan.page.reload();
+    await expect(fan.page.getByRole('heading', { name: title })).toBeVisible();
     await fan.page.context().close();
     await staff.page.context().close();
+    await other.page.context().close();
   });
 });
 

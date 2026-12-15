@@ -475,6 +475,7 @@ test('the refund after the deadline and the moderation', async ({ page, browser 
   await hydrated(report);
   await report.click();
   const dialog = at.getByRole('dialog', { name: 'Nachricht melden' });
+  await dialog.getByRole('radio', { name: 'Betrug oder Spam' }).check();
   await dialog
     .getByLabel('Was ist das Problem?')
     .fill('Die Antwort verspricht ein Konzert, das es nicht gibt.');

@@ -81,6 +81,7 @@ model User {
   reports               Report[]               @relation("ReportBy")
   reportsClosed         Report[]               @relation("ReportClosedBy")
   moderationActions     ModerationAction[]
+  appealsDecided        ModerationAppeal[]     @relation("AppealDecidedBy")
   systemMessages        SystemMessage[]
   playbackPositions     PlaybackPosition[]
   dataExports           DataExport[]
@@ -1800,6 +1801,32 @@ enum ReportStatus {
   @@map("report_status")
 }
 
+/// Why a person reports content (F-49, point 1), after the content policy.
+enum ReportReason {
+  /// «Verboten oder gefährlich»
+  illegal
+  /// «Belästigung oder Hass»
+  harassment
+  /// «Sexuelle Inhalte»
+  sexual
+  /// «Betrug oder Spam»
+  fraud
+  /// «Etwas anderes»
+  other
+
+  @@map("report_reason")
+}
+
+/// How the moderation decided an appeal (F-49, point 5).
+enum AppealOutcome {
+  /// The lock was lifted.
+  granted
+  /// The lock stays.
+  rejected
+
+  @@map("appeal_outcome")
+}
+
 enum ModerationActionKind {
   lock
   unlock
@@ -1826,6 +1853,8 @@ model Report {
   mediaId          String?          @map("media_id") @db.Uuid
   /// What the person writes; null exactly for a spot check.
   description      String?
+  /// Set exactly for a report of a person (F-49, point 1; check constraint).
+  reason           ReportReason?
   /// Set exactly for copyright (A-5).
   rightsHolder     String?          @map("rights_holder")
   work             String?
@@ -1875,16 +1904,47 @@ model ModerationAction {
   /// in the transaction of its action (migration moderation).
   createdXact Unsupported("xid8")  @default(dbgenerated("pg_current_xact_id()")) @map("created_xact")
 
-  actor   User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  creator Creator? @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  report  Report?  @relation("ActionReport", fields: [reportId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  closing Report[] @relation("ReportClosedByAction")
+  actor   User              @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator Creator?          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  report  Report?           @relation("ActionReport", fields: [reportId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  closing Report[]          @relation("ReportClosedByAction")
+  appeal  ModerationAppeal?
 
   @@index([targetType, targetId, createdAt])
   @@index([creatorId, createdAt])
   @@index([actorUserId, createdAt])
   @@index([reportId])
   @@map("moderation_actions")
+}
+
+/**
+ * The appeal against a lock (F-49, point 5). Made with the lock: the person
+ * concerned gets a link with its key by e-mail, and can file one appeal
+ * while the lock holds, up to its expiry. Another person of the moderation
+ * than the one who locked decides it; an unlock grants it.
+ */
+model ModerationAppeal {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  /// The lock it answers (a trigger checks the kind).
+  actionId       String         @unique @map("action_id") @db.Uuid
+  /// SHA-256 of the key in the e-mail; the key itself is never stored.
+  tokenHash      Bytes          @unique @map("token_hash")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime       @map("expires_at") @db.Timestamptz(3)
+  /// What the person writes; set once, with filedAt (check constraint).
+  text           String?
+  filedAt        DateTime?      @map("filed_at") @db.Timestamptz(3)
+  /// The decision; all four together, only once filed (check constraint).
+  outcome        AppealOutcome?
+  decidedAt      DateTime?      @map("decided_at") @db.Timestamptz(3)
+  decidedBy      String?        @map("decided_by") @db.Uuid
+  decisionReason String?        @map("decision_reason")
+
+  action  ModerationAction @relation(fields: [actionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decider User?            @relation("AppealDecidedBy", fields: [decidedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([decidedBy])
+  @@map("moderation_appeals")
 }
 
 /**

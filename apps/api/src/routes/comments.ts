@@ -15,6 +15,7 @@ import {
   normalizeModerationText,
   PINNED_POSTS_MAX,
   reportDueAt,
+  REPORT_REASONS,
   reportProblems,
 } from '@aera/domain';
 import { viewerFor, type AccessResult } from '@aera/access';
@@ -101,7 +102,11 @@ const newComment = z.object({
   parentId: z.uuid().optional(),
 });
 
-const reportBody = z.object({ description: z.string().max(8000) });
+const reportBody = z.object({
+  /** Why it is reported (F-49, point 1). */
+  reason: z.enum(REPORT_REASONS),
+  description: z.string().max(8000),
+});
 const profileView = z.object({ displayName: z.string().nullable() });
 const profileBody = z.object({ displayName: z.string().max(DISPLAY_NAME_MAX_LENGTH * 4) });
 
@@ -446,13 +451,18 @@ export const commentRoutes: FastifyPluginAsyncZod<CommentRouteDeps> = async (app
           })
         : null;
       if (comment === null) throw notFound();
-      const [problem] = reportProblems({ kind: 'report', description: request.body.description });
+      const [problem] = reportProblems({
+        kind: 'report',
+        reason: request.body.reason,
+        description: request.body.description,
+      });
       if (problem !== undefined) throw new ApiError(422, problem, 'Check the report');
       await withinLimit(limiter, `report:${userId}`, config.moderation.reportsPerUserPerHour);
       const at = now();
       const result = await db.moderation.report({
         target: { type: 'comment', creatorId, id: comment.id },
         kind: 'report',
+        reason: request.body.reason,
         reporterUserId: userId,
         description: normalizeModerationText(request.body.description),
         now: at,

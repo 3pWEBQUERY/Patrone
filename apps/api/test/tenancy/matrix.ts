@@ -161,12 +161,12 @@ function inboxProbes(): Readonly<Record<string, MatrixEntry>> {
         {
           method: 'POST',
           url: `${inbox(world)}/messages/${world.a.answerId}/report`,
-          payload: { description: 'Eine fremde Meldung' },
+          payload: { reason: 'other', description: 'Eine fremde Meldung' },
         },
         {
           method: 'POST',
           url: `/v1/creators/${world.b.creatorId}/inbox/messages/${world.a.fanMessageId}/report`,
-          payload: { description: 'Eine fremde Meldung' },
+          payload: { reason: 'other', description: 'Eine fremde Meldung' },
         },
       ],
     },
@@ -377,6 +377,17 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
     },
   ],
   'POST /v1/admin/spot-checks': () => [{ method: 'POST', url: '/v1/admin/spot-checks' }],
+  'GET /v1/admin/appeals': () => [
+    { method: 'GET', url: '/v1/admin/appeals' },
+    { method: 'GET', url: '/v1/admin/appeals?status=decided' },
+  ],
+  'POST /v1/admin/appeals/:appealId/decide': () => [
+    {
+      method: 'POST',
+      url: `/v1/admin/appeals/${randomUUID()}/decide`,
+      payload: { outcome: 'rejected', reason: 'Die Sperre bleibt.' },
+    },
+  ],
   'GET /v1/admin/content/:type/:creatorId/:id': (world) => [
     {
       method: 'GET',
@@ -1682,6 +1693,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'signed_in',
     probes: (world) =>
       postProbes(world, 'POST', world.a.pollPostId, `/comments/${world.a.commentId}/report`, {
+        reason: 'harassment',
         description: 'Gemeldet',
       }),
   },
@@ -2002,6 +2014,25 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'public',
     probes: (world) => payoutSetupLinks(world, 'POST', '/sync'),
   },
+  'GET /v1/appeals/:token': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => appealLinks(world, 'GET'),
+  },
+  'HEAD /v1/appeals/:token': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => appealLinks(world, 'HEAD'),
+  },
+  'POST /v1/appeals/:token': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) =>
+      appealLinks(world, 'POST').map((probe) => ({
+        ...probe,
+        payload: { text: 'Bitte prüft das nochmals.' },
+      })),
+  },
   'GET /v1/notifications/unsubscribe': {
     tenancy: 'none',
     auth: 'public',
@@ -2291,6 +2322,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
         payload: {
           kind: 'report',
           target: { type: 'post', creatorId: world.a.creatorId, id: world.a.membersPostId },
+          reason: 'other',
           description: 'Bitte prüfen.',
         },
       },
@@ -2378,6 +2410,20 @@ function payoutSetupLinks(world: World, method: 'GET' | 'HEAD' | 'POST', suffix:
   return [world.a.creatorId, 'A'.repeat(43), almost, real].map((token) => ({
     method,
     url: `/v1/payout-setup/${token}${suffix}`,
+  }));
+}
+
+/**
+ * Tokens that are not the appeal of a lock (F-49): A's id, a made-up
+ * token, and the token of A's consent request, which is another kind of
+ * link, with one character changed and as it is.
+ */
+function appealLinks(world: World, method: 'GET' | 'HEAD' | 'POST') {
+  const real = world.consentToken;
+  const almost = `${real.slice(0, 42)}${real.endsWith('x') ? 'y' : 'x'}`;
+  return [world.a.creatorId, 'A'.repeat(43), almost, real].map((token) => ({
+    method,
+    url: `/v1/appeals/${token}`,
   }));
 }
 

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   ADMIN_AREAS,
+  appealsPath,
+  mayDecideAppeal,
+  type AppealItem,
   adminAreaOfSlugs,
   adminPath,
   areasFor,
@@ -111,6 +114,21 @@ describe('admin requests', () => {
   it('asks for a page of the queue', () => {
     expect(queuePath('open', 0)).toBe('/v1/admin/queue?status=open&offset=0&limit=50');
     expect(queuePath('closed', 50)).toBe('/v1/admin/queue?status=closed&offset=50&limit=50');
+  });
+
+  it('asks for a page of the appeals (F-49, point 5)', () => {
+    expect(appealsPath('open', 0)).toBe('/v1/admin/appeals?status=open&offset=0&limit=50');
+    expect(appealsPath('decided', 50)).toBe('/v1/admin/appeals?status=decided&offset=50&limit=50');
+  });
+
+  it('leaves an appeal to anyone of the moderation but the person who locked', () => {
+    const appeal = {
+      lockedBy: { id: 'mod-1', email: 'mod@example.test' },
+      outcome: null,
+    } as unknown as AppealItem;
+    expect(mayDecideAppeal(appeal, 'mod-2')).toBe(true);
+    expect(mayDecideAppeal(appeal, 'mod-1')).toBe(false);
+    expect(mayDecideAppeal({ ...appeal, outcome: 'rejected' }, 'mod-2')).toBe(false);
   });
 
   it('sends only the audit filters that are filled in, with the cursor', () => {

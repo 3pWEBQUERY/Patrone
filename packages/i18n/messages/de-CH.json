@@ -1814,7 +1814,25 @@
         }
       },
       "reason": "Begründung der Moderation",
-      "footer": "Diese E-Mail kommt von Aera, weil die Moderation über dein Konto oder deine Inhalte entschieden hat."
+      "footer": "Diese E-Mail kommt von Aera, weil die Moderation über dein Konto oder deine Inhalte entschieden hat.",
+      "appeal": {
+        "text": "Bist du nicht einverstanden? Dann lege bis am {date} Widerspruch ein. Eine andere Person der Moderation prüft ihn und antwortet dir per E-Mail.",
+        "button": "Widerspruch einlegen"
+      }
+    },
+    "appealRejected": {
+      "subject": "Dein Widerspruch: {type, select, page {deine Seite} post {dein Beitrag} product {dein Produkt} message {deine Nachricht} comment {dein Kommentar} other {dein Konto}} bleibt gesperrt",
+      "body": "Die Moderation von Aera hat deinen Widerspruch geprüft. {type, select, page {Deine Seite «{name}»} post {Dein Beitrag «{name}»} product {Dein Produkt «{name}»} message {Deine Nachricht «{name}»} comment {Dein Kommentar «{name}»} other {Dein Konto}} bleibt gesperrt.",
+      "reason": "Begründung der Moderation"
+    },
+    "reportClosed": {
+      "subject": "Deine Meldung ist bearbeitet",
+      "body": {
+        "locked": "Danke für deine Meldung. Die Moderation von Aera hat {type, select, page {die Seite} post {den Beitrag} product {das Produkt} message {die Nachricht} other {den Kommentar}}{named, select, yes { «{name}»} other {}} gesperrt.",
+        "dismissed": "Danke für deine Meldung. Die Moderation von Aera hat {type, select, page {die Seite} post {den Beitrag} product {das Produkt} message {die Nachricht} other {den Kommentar}}{named, select, yes { «{name}»} other {}} geprüft und nichts gesperrt."
+      },
+      "private": "Die Begründung erfährt nur, wen die Entscheidung betrifft.",
+      "footer": "Diese E-Mail kommt von Aera, weil du der Moderation etwas gemeldet hast."
     },
     "payoutNotice": {
       "page": "{recipient, select, owner {deiner Seite} other {der Seite}}{named, select, yes { «{name}»} other {}}",
@@ -2703,6 +2721,13 @@
       "locked": "Gesperrt",
       "dismissed": "Ohne Sperre"
     },
+    "reason": {
+      "illegal": "Verboten oder gefährlich",
+      "harassment": "Belästigung oder Hass",
+      "sexual": "Sexuelle Inhalte",
+      "fraud": "Betrug oder Spam",
+      "other": "Etwas anderes"
+    },
     "queue": {
       "title": "Warteschlange",
       "filter": "Meldungen",
@@ -2721,6 +2746,24 @@
       "gone": "Nicht mehr vorhanden",
       "overdue": "Überfällig",
       "more": "Mehr laden"
+    },
+    "appeals": {
+      "title": "Widersprüche",
+      "sub": "Eine andere Person als die, die gesperrt hat, entscheidet. Die Begründung geht per E-Mail an die betroffene Person.",
+      "count": "{count, plural, one {# offen} other {# offen}}",
+      "empty": "Keine offenen Widersprüche.",
+      "locked": "Gesperrt",
+      "lockedBy": "von {email} am {date}",
+      "lockReason": "Begründung der Sperre",
+      "filed": "Widerspruch eingegangen",
+      "text": "Widerspruch",
+      "lifted": "Sperre aufgehoben",
+      "reasonHint": "Geht wörtlich per E-Mail an die betroffene Person.",
+      "grant": "Sperre aufheben",
+      "reject": "Sperre bestätigen",
+      "ownLock": "Du hast gesperrt. Über den Widerspruch entscheidet eine andere Person der Moderation.",
+      "grantedToast": "Sperre aufgehoben. {notified, select, true {Die betroffene Person ist per E-Mail informiert.} other {Es gab niemanden zu informieren.}}",
+      "rejectedToast": "Sperre bestätigt. {notified, select, true {Die betroffene Person ist per E-Mail informiert.} other {Es gab niemanden zu informieren.}}"
     },
     "payoutReview": {
       "queueTitle": "Vor der ersten Auszahlung",
@@ -2807,6 +2850,7 @@
       "received": "Eingegangen",
       "due": "Frist",
       "reporter": "Gemeldet von",
+      "reportReason": "Grund der Meldung",
       "spotCheck": "Stichprobe der Moderation",
       "rightsHolder": "Rechteinhaber",
       "work": "Werk",
@@ -3256,7 +3300,9 @@
       "already_held": "Die Auszahlungen dieser Seite sind schon angehalten.",
       "not_held": "Die Auszahlungen dieser Seite sind nicht angehalten.",
       "not_rejected": "Stripe hat kein Konto dieser Seite abgelehnt.",
-      "already_allowed": "Ein neues Konto ist schon erlaubt."
+      "already_allowed": "Ein neues Konto ist schon erlaubt.",
+      "same_person": "Über den Widerspruch gegen deine eigene Sperre entscheidet eine andere Person.",
+      "appeal_decided": "Über diesen Widerspruch ist schon entschieden."
     },
     "birthDate": {
       "label": "Geburtsdatum",
@@ -3317,6 +3363,14 @@
     "kind": "Worum geht es?",
     "kindReport": "Es verstösst gegen die Regeln",
     "kindCopyright": "Es verletzt mein Urheberrecht",
+    "reasonLegend": "Was trifft zu?",
+    "reasons": {
+      "illegal": "Verboten oder gefährlich",
+      "harassment": "Belästigung oder Hass",
+      "sexual": "Sexuelle Inhalte",
+      "fraud": "Betrug oder Spam",
+      "other": "Etwas anderes"
+    },
     "description": "Was ist das Problem?",
     "descriptionHint": "Beschreibe so genau wie möglich, was nicht stimmt.",
     "rightsHolder": "Wem gehören die Rechte?",
@@ -3333,6 +3387,7 @@
       "rights_holder_too_long": "Der Name ist zu lang (höchstens 200 Zeichen).",
       "work_missing": "Gib an, welches Werk betroffen ist.",
       "work_too_long": "Die Angabe zum Werk ist zu lang (höchstens 500 Zeichen).",
+      "reason_missing": "Wähle aus, was zutrifft.",
       "already_reported": "Du hast das schon gemeldet. Die Moderation prüft es.",
       "not_found": "Diesen Inhalt gibt es nicht mehr.",
       "rate_limited": "Du hast in kurzer Zeit viele Meldungen geschickt. Versuch es später wieder."
@@ -3958,5 +4013,38 @@
     "rejected": "Stripe hat das Konto abgelehnt. Damit lässt sich die Auszahlung im Moment nicht einrichten. Die Person, für die du zugestimmt hast, sieht in Aera, an wen sie sich wenden kann.",
     "renew": "Der Link zu Stripe war abgelaufen. Öffne Stripe noch einmal.",
     "valid": "Dieser Link gilt bis {date}."
+  },
+  "appeal": {
+    "metaTitle": "Widerspruch gegen eine Sperre",
+    "title": "Widerspruch gegen eine Sperre",
+    "lede": "Die Moderation von Aera hat {type, select, page {deine Seite} post {deinen Beitrag} product {dein Produkt} message {deine Nachricht} comment {deinen Kommentar} other {dein Konto}} gesperrt. Bist du nicht einverstanden? Dann schreibe uns hier, warum.",
+    "what": "Gesperrt",
+    "account": "Dein Konto",
+    "since": "Gesperrt am",
+    "reason": "Begründung der Moderation",
+    "until": "Widerspruch möglich bis",
+    "text": "Warum ist die Sperre falsch?",
+    "textHint": "Eine andere Person der Moderation liest das und antwortet dir per E-Mail.",
+    "send": "Widerspruch senden",
+    "filedTitle": "Dein Widerspruch ist eingegangen",
+    "filed": "Eine andere Person der Moderation prüft ihn und antwortet dir per E-Mail.",
+    "yourText": "Dein Widerspruch vom {date}",
+    "grantedTitle": "Die Sperre ist aufgehoben",
+    "rejectedTitle": "Die Sperre bleibt",
+    "decision": "Begründung der Moderation vom {date}",
+    "expiredTitle": "Die Frist ist abgelaufen",
+    "expired": "Ein Widerspruch war bis am {date} möglich.",
+    "liftedTitle": "Die Sperre ist aufgehoben",
+    "lifted": "Die Moderation hat die Sperre schon aufgehoben. Es gibt nichts mehr zu widersprechen.",
+    "invalidTitle": "Dieser Link gilt nicht",
+    "invalid": "Prüfe, ob du den ganzen Link aus der E-Mail geöffnet hast.",
+    "loadFailed": "Das hat nicht geklappt. Versuch es nochmals.",
+    "retry": "Nochmals versuchen",
+    "errors": {
+      "text_missing": "Schreibe, warum die Sperre falsch ist.",
+      "text_too_long": "Der Text ist zu lang (höchstens 2000 Zeichen).",
+      "appeal_closed": "Ein Widerspruch ist nicht mehr möglich.",
+      "rate_limited": "Zu viele Versuche. Versuch es in einer Stunde nochmals."
+    }
   }
 }

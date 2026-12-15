@@ -240,6 +240,8 @@ export const apiSchema = platformSchema.extend({
   SPOT_CHECK_SIZE: positiveInt.max(500),
   SPOT_CHECK_DAYS: positiveInt,
   SPOT_CHECK_DUE_HOURS: positiveInt,
+  // F-49, point 5: months the person concerned has to appeal a lock.
+  MODERATION_APPEAL_MONTHS: positiveInt.max(60).default(6),
   // F-75, point 7: where the Studio sends a creator whose payouts are held;
   // without it the Studio gives the reason alone.
   SUPPORT_EMAIL: z.preprocess((value) => (value === '' ? undefined : value), z.email().optional()),
@@ -577,6 +579,8 @@ export interface ModerationConfig {
   spotCheckDays: number;
   /** Hours the moderation has for a drawn upload. */
   spotCheckDueHours: number;
+  /** Months the person concerned has to appeal a lock (F-49, point 5). */
+  appealMonths: number;
 }
 
 /** Alarms (section 28; F-21): who gets them and when they open. */
@@ -1090,6 +1094,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
       spotCheckSize: parsed.SPOT_CHECK_SIZE,
       spotCheckDays: parsed.SPOT_CHECK_DAYS,
       spotCheckDueHours: parsed.SPOT_CHECK_DUE_HOURS,
+      appealMonths: parsed.MODERATION_APPEAL_MONTHS,
     },
     comments: { perUserPerHour: parsed.COMMENTS_PER_USER_PER_HOUR },
     supportEmail: parsed.SUPPORT_EMAIL ?? null,

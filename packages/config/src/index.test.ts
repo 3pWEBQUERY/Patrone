@@ -317,7 +317,14 @@ describe('loadApiConfig', () => {
       spotCheckSize: 10,
       spotCheckDays: 7,
       spotCheckDueHours: 168,
+      appealMonths: 6,
     });
+    expect(
+      loadApiConfig({ ...apiEnv, MODERATION_APPEAL_MONTHS: '3' }).moderation.appealMonths,
+    ).toBe(3);
+    expect(() => loadApiConfig({ ...apiEnv, MODERATION_APPEAL_MONTHS: '0' })).toThrow(
+      /MODERATION_APPEAL_MONTHS/,
+    );
     expect(() => loadApiConfig({ ...apiEnv, SPOT_CHECK_SIZE: '501' })).toThrow(/SPOT_CHECK_SIZE/);
     expect(() => loadApiConfig({ ...apiEnv, REPORT_DUE_HOURS: '0' })).toThrow(/REPORT_DUE_HOURS/);
   });

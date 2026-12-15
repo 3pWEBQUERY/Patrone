@@ -487,11 +487,12 @@ describe('comments', () => {
       leo.who,
       'POST',
       `${url}/${rude.id}/report`,
-      { description: '' },
+      { reason: 'harassment', description: '' },
       422,
       'description_missing',
     );
     const report = await send(leo.who, 'POST', `${url}/${rude.id}/report`, {
+      reason: 'harassment',
       description: 'Beleidigend.',
     });
     expect(report.statusCode, report.body).toBe(201);
@@ -499,7 +500,7 @@ describe('comments', () => {
       leo.who,
       'POST',
       `${url}/${rude.id}/report`,
-      { description: 'Nochmals.' },
+      { reason: 'harassment', description: 'Nochmals.' },
       409,
       'already_reported',
     );

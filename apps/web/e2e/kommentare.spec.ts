@@ -98,8 +98,11 @@ test.describe('Kommentare, Herzen und Anpinnen (F-46)', () => {
     await expect(theirs.getByRole('button', { name: 'Nicht mehr anpinnen' })).toBeVisible();
     await theirs.getByRole('button', { name: 'Kommentar melden: Kommentar von Ruth' }).click();
     const report = page.getByRole('dialog', { name: 'Kommentar melden' });
-    // A comment is reported for its content only.
-    await expect(report.getByRole('radio')).toHaveCount(0);
+    // A comment is reported for its content only, with one of the reasons (F-49).
+    await expect(report.getByRole('radio', { name: 'Es verletzt mein Urheberrecht' })).toHaveCount(
+      0,
+    );
+    await report.getByRole('radio', { name: 'Betrug oder Spam' }).check();
     await report.getByLabel('Was ist das Problem?').fill('Das ist Werbung für eine andere Seite.');
     await report.getByRole('button', { name: 'Meldung senden' }).click();
     await expect(report.getByText('Danke. Die Moderation prüft deine Meldung.')).toBeVisible();

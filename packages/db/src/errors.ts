@@ -35,6 +35,7 @@ export const DB_RULE_CODES = {
   pinnedPostsFull: 'AE032',
   followChange: 'AE033',
   tierClosureChange: 'AE034',
+  appealChange: 'AE035',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;

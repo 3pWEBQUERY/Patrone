@@ -143,6 +143,14 @@ test.describe('Barrierefreiheit (Kriterium 16)', () => {
       { path: '/zahlung', shows: /Dieser Link\s*funktioniert nicht\./ },
       { path: '/zahlung#token=kaputt', shows: /Dieser Link\s*funktioniert nicht\./ },
       { path: '/abmelden', shows: /Dieser Link\s*gilt nicht\./ },
+      {
+        path: '/widerspruch',
+        shows: 'Prüfe, ob du den ganzen Link aus der E-Mail geöffnet hast.',
+      },
+      {
+        path: '/widerspruch#token=gibt-es-nicht',
+        shows: 'Prüfe, ob du den ganzen Link aus der E-Mail geöffnet hast.',
+      },
     ];
     for (const { path, shows } of links) {
       await page.goto(path);

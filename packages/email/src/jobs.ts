@@ -111,6 +111,57 @@ export const moderationNoticeMail = z.object({
     z.object({ type: z.literal('account') }),
   ]),
   reason: z.string().min(1).max(2000),
+  /**
+   * With a lock: the link to appeal it and until when (F-49, point 5). The
+   * key is in the part after `#`; a locked account cannot sign in.
+   */
+  appeal: z
+    .object({
+      url: link,
+      /** ISO 8601. */
+      expiresAt: z.iso.datetime({ offset: true }),
+      timeZone: z.string().min(1).max(64),
+    })
+    .optional(),
+});
+
+/** What an e-mail of the moderation names: content by its name, or the account. */
+const moderationConcerns = z.discriminatedUnion('type', [
+  z.object({
+    type: z.enum(['page', 'post', 'product', 'message', 'comment']),
+    name: z.string().min(1).max(200),
+  }),
+  z.object({ type: z.literal('account') }),
+]);
+
+/**
+ * The moderation decided an appeal against its lock and keeps the lock
+ * (F-49, point 5), with the reason of the person who decided. A granted
+ * appeal lifts the lock; that is told by the moderation notice of the unlock.
+ */
+export const appealRejectedMail = z.object({
+  kind: z.literal('appeal_rejected'),
+  to: address,
+  locale: z.enum(locales),
+  concerns: moderationConcerns,
+  reason: z.string().min(1).max(2000),
+});
+
+/**
+ * A report a person sent is dealt with (F-49, point 6): what they reported
+ * is locked, or nothing was locked. Without the moderation's reason: that is
+ * for the person concerned only.
+ */
+export const reportClosedMail = z.object({
+  kind: z.literal('report_closed'),
+  to: address,
+  locale: z.enum(locales),
+  outcome: z.enum(['locked', 'dismissed']),
+  concerns: z.object({
+    type: z.enum(['page', 'post', 'product', 'message', 'comment']),
+    /** Null once the content is gone: the e-mail then says «what you reported». */
+    name: z.string().min(1).max(200).nullable(),
+  }),
 });
 
 /**
@@ -495,6 +546,8 @@ export const emailJob = z.discriminatedUnion('kind', [
   payoutSetupMail,
   newPostMail,
   moderationNoticeMail,
+  appealRejectedMail,
+  reportClosedMail,
   payoutNoticeMail,
   dataExportReadyMail,
   purchaseReceiptMail,
@@ -518,6 +571,8 @@ export type GuardianConsentMail = z.infer<typeof guardianConsentMail>;
 export type PayoutSetupMail = z.infer<typeof payoutSetupMail>;
 export type NewPostMail = z.infer<typeof newPostMail>;
 export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;
+export type AppealRejectedMail = z.infer<typeof appealRejectedMail>;
+export type ReportClosedMail = z.infer<typeof reportClosedMail>;
 export type PayoutNoticeMail = z.infer<typeof payoutNoticeMail>;
 export type DataExportReadyMail = z.infer<typeof dataExportReadyMail>;
 export type PurchaseReceiptMail = z.infer<typeof purchaseReceiptMail>;

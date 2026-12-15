@@ -68,6 +68,7 @@ import { mediaRoutes } from './routes/media.js';
 import { membershipRoutes } from './routes/memberships.js';
 import { myMembershipRoutes } from './routes/my-memberships.js';
 import { moderationRoutes } from './routes/moderation.js';
+import { appealRoutes } from './routes/appeals.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { recoveryRoutes } from './routes/recoveries.js';
 import {
@@ -439,6 +440,7 @@ export async function buildApp({
   await app.register(studioRoutes, { config, db, now });
   await app.register(discoverRoutes, { db, now });
   await app.register(moderationRoutes, { config, db, limiter, now });
+  await app.register(appealRoutes, { db, limiter, now });
   await app.register(adminRoutes, {
     config,
     db,

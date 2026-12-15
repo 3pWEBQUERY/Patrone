@@ -9,6 +9,8 @@ import {
   REFUND_REASON_MAX_LENGTH,
   SYSTEM_MESSAGE_MAX_LENGTH as SYSTEM_MESSAGE_LIMIT,
   toDecimalString,
+  type AppealOutcome,
+  type ReportReason,
 } from '@aera/domain';
 import type { IconName } from '@aera/ui';
 import type { CreatorPlan } from '../page/model';
@@ -48,6 +50,8 @@ export interface QueueItem {
   readonly targetTitle: string | null;
   readonly creatorSlug: string;
   readonly pageName: string | null;
+  /** The reason a person named (F-49, point 1); null for copyright and spot checks. */
+  readonly reason: ReportReason | null;
   readonly description: string | null;
   readonly createdAt: string;
   readonly dueAt: string;
@@ -734,6 +738,49 @@ export const AUDIT_PAGE_SIZE = 50;
 export const REASON_MAX_LENGTH = DECISION_MAX_LENGTH;
 /** The longest line of a system message. */
 export const SYSTEM_MESSAGE_MAX_LENGTH = SYSTEM_MESSAGE_LIMIT;
+
+/** An appeal against a lock (F-49, point 5), as the moderation sees it. */
+export interface AppealItem {
+  readonly id: string;
+  readonly target: LockRef;
+  /** The page's name, the post's title, …; null for an account or once gone. */
+  readonly targetName: string | null;
+  readonly creatorSlug: string | null;
+  readonly pageName: string | null;
+  readonly lockReason: string;
+  readonly lockedAt: string;
+  readonly lockedBy: { readonly id: string; readonly email: string };
+  /** The lock it answers still holds. */
+  readonly lockHolds: boolean;
+  readonly text: string;
+  readonly filedAt: string;
+  readonly outcome: AppealOutcome | null;
+  readonly decidedAt: string | null;
+  readonly decidedBy: { readonly id: string; readonly email: string } | null;
+  readonly decisionReason: string | null;
+}
+
+export interface AppealPage {
+  readonly items: readonly AppealItem[];
+  readonly total: number;
+}
+
+export function appealsPath(status: 'open' | 'decided', offset: number): string {
+  const query = new URLSearchParams({
+    status,
+    offset: String(offset),
+    limit: String(QUEUE_PAGE_SIZE),
+  });
+  return `/v1/admin/appeals?${query.toString()}`;
+}
+
+/**
+ * Who may decide an appeal: anyone of the moderation but the person who
+ * locked (F-49, point 5). The API checks it again.
+ */
+export function mayDecideAppeal(appeal: AppealItem, userId: string): boolean {
+  return appeal.outcome === null && appeal.lockedBy.id !== userId;
+}
 
 export function queuePath(status: 'open' | 'closed', offset: number): string {
   const query = new URLSearchParams({
