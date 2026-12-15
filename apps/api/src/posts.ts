@@ -13,6 +13,7 @@ import {
 } from '@aera/db';
 import {
   choiceFromRules,
+  COLLECTION_KINDS,
   COLLECTIONS_MAX,
   effectiveGlass,
   GLASS_TEXT_MAX_LENGTH,
@@ -42,6 +43,7 @@ import {
   rulesInForce,
   scheduleProblem,
   sellsSingly,
+  seriesPart,
   singleLine,
   TAG_MAX_LENGTH,
   tagKey,
@@ -348,6 +350,20 @@ export const postFanView = z.object({
   linkUrl: z.string().nullable(),
   /** Keywords, where the title is shown; a filter finds the post by them. */
   tags: z.array(z.string()),
+  /**
+   * Its place in a series (F-47), counted among the parts this viewer
+   * finds; null when it is in none.
+   */
+  series: z
+    .object({
+      id: z.string(),
+      title: z.string(),
+      part: z.number().int(),
+      parts: z.number().int(),
+      /** The part after it; null for the last. */
+      next: z.string().nullable(),
+    })
+    .nullable(),
   /** How a closed post opens; null when open. */
   unlock: z
     .object({
@@ -375,6 +391,8 @@ export const collectionFanView = z.object({
   id: z.string(),
   title: z.string(),
   description: z.string(),
+  /** A series lists its parts in order (F-47). */
+  kind: z.enum(COLLECTION_KINDS),
 });
 
 export type PostFanView = z.infer<typeof postFanView>;
@@ -627,9 +645,16 @@ export interface FanFilter {
   /** The key of a keyword. */
   readonly tagKey: string | null;
   readonly collectionId: string | null;
+  /** The collection is a series: its parts in their order, unless searched (F-47). */
+  readonly inOrder: boolean;
 }
 
-export const NO_FILTER: FanFilter = { terms: [], tagKey: null, collectionId: null };
+export const NO_FILTER: FanFilter = {
+  terms: [],
+  tagKey: null,
+  collectionId: null,
+  inOrder: false,
+};
 
 /** One round of reading: the posts this viewer finds, and where it ended. */
 interface Round {
@@ -722,9 +747,98 @@ async function readRound(
   return { views, last, read };
 }
 
+/** Where the parts of a series were read to: the place and the post (F-47). */
+interface PartCursor {
+  readonly position: number;
+  readonly id: string;
+}
+
+/**
+ * The parts of a series this viewer finds, in the creator's order, after
+ * `after`. Ties in the place (two parts added at once) go by the post.
+ */
+async function readSeriesRound(
+  context: FanContext,
+  filter: FanFilter & { readonly collectionId: string },
+  after: PartCursor | null,
+  size: number,
+): Promise<{ views: PostFanView[]; last: PartCursor | null; read: number }> {
+  const { tenant, now } = context;
+  const parts = await tenant.collectionPost.findMany({
+    where: {
+      collectionId: filter.collectionId,
+      collection: { deletedAt: null },
+      post: { AND: [{ deletedAt: null }, liveWhere(now)] },
+      ...(after === null
+        ? {}
+        : {
+            OR: [
+              { position: { gt: after.position } },
+              { position: after.position, postId: { gt: after.id } },
+            ],
+          }),
+    },
+    orderBy: [{ position: 'asc' }, { postId: 'asc' }],
+    take: size,
+    select: { postId: true, position: true },
+  });
+  const ids = parts.map((part) => part.postId);
+  const rows = await findPosts(
+    tenant,
+    { AND: [{ id: { in: ids } }, liveWhere(now)] },
+    NEWEST_FIRST,
+    size,
+  );
+  const place = new Map(ids.map((id, index) => [id, index]));
+  rows.sort((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0));
+  let views = await fanViewsOf(context, rows);
+  const { tagKey: key } = filter;
+  if (key !== null) views = views.filter((view) => view.tags.some((tag) => tagKey(tag) === key));
+  const end = parts.at(-1);
+  return {
+    views,
+    last: end === undefined ? null : { position: end.position, id: end.postId },
+    read: parts.length,
+  };
+}
+
+/**
+ * Reads round by round until a page is full: a round may find posts this
+ * viewer does not see. The cursor is the last post shown, or the last one
+ * read when the rounds ran out.
+ */
+async function pageOf<C extends { readonly id: string }>(
+  read: (
+    after: C | null,
+    size: number,
+  ) => Promise<{ views: PostFanView[]; last: C | null; read: number }>,
+  start: C | null,
+): Promise<FanPostsView> {
+  let after = start;
+  const shown: PostFanView[] = [];
+  let more = true;
+  for (let round = 0; round < FAN_ROUNDS && more && shown.length <= POSTS_PAGE_SIZE; round += 1) {
+    const size = round === 0 ? POSTS_PAGE_SIZE + 1 : FAN_ROUND_SIZE;
+    const result = await read(after, size);
+    shown.push(...result.views);
+    more = result.read === size && result.last !== null;
+    if (result.last !== null) after = result.last;
+  }
+  const posts = shown.slice(0, POSTS_PAGE_SIZE);
+  let next: string | null = null;
+  const end = posts.at(-1);
+  if (shown.length > POSTS_PAGE_SIZE && end !== undefined) next = encodeFanCursor(end.id);
+  // Every post read so far was looked at; the next page goes on after the last.
+  else if (more && after !== null) next = encodeFanCursor(after.id);
+  return { posts, next };
+}
+
+const invalidCursor = () => new ApiError(400, 'cursor_invalid', 'The cursor is not valid');
+
 /**
  * The live posts of a creator as fans see them, the newest first, narrowed
- * by a search, a keyword or a collection.
+ * by a search, a keyword or a collection; the parts of a series in their
+ * order (F-47).
  */
 export async function fanPosts(
   context: FanContext,
@@ -732,6 +846,23 @@ export async function fanPosts(
   filter: FanFilter = NO_FILTER,
 ): Promise<FanPostsView> {
   const { tenant } = context;
+  const { collectionId } = filter;
+  if (filter.inOrder && filter.terms.length === 0 && collectionId !== null) {
+    let after: PartCursor | null = null;
+    if (afterId !== null) {
+      // The part the page before ended with, also if it went to the trash since.
+      const found = await tenant.collectionPost.findFirst({
+        where: { collectionId, postId: afterId },
+        select: { position: true },
+      });
+      if (found === null) throw invalidCursor();
+      after = { position: found.position, id: afterId };
+    }
+    return pageOf(
+      (from, size) => readSeriesRound(context, { ...filter, collectionId }, from, size),
+      after,
+    );
+  }
   let after: PostCursor | null = null;
   if (afterId !== null) {
     // The post the page before ended with, also if it went to the trash since.
@@ -741,27 +872,10 @@ export async function fanPosts(
         where: { id: afterId, deletedAt: { not: null } },
         select: { publishedAt: true },
       }));
-    if (found?.publishedAt == null) {
-      throw new ApiError(400, 'cursor_invalid', 'The cursor is not valid');
-    }
+    if (found?.publishedAt == null) throw invalidCursor();
     after = { at: found.publishedAt, id: afterId };
   }
-  const shown: PostFanView[] = [];
-  let more = true;
-  for (let round = 0; round < FAN_ROUNDS && more && shown.length <= POSTS_PAGE_SIZE; round += 1) {
-    const size = round === 0 ? POSTS_PAGE_SIZE + 1 : FAN_ROUND_SIZE;
-    const { views, last, read } = await readRound(context, filter, after, size);
-    shown.push(...views);
-    more = read === size && last !== null;
-    if (last !== null) after = last;
-  }
-  const posts = shown.slice(0, POSTS_PAGE_SIZE);
-  let next: string | null = null;
-  const end = posts.at(-1);
-  if (shown.length > POSTS_PAGE_SIZE && end !== undefined) next = encodeFanCursor(end.id);
-  // Every post read so far was looked at; the next page goes on after the last.
-  else if (more && after !== null) next = encodeFanCursor(after.id);
-  return { posts, next };
+  return pageOf((from, size) => readRound(context, filter, from, size), after);
 }
 
 /**
@@ -775,7 +889,7 @@ export function fanCollections(
   return tenant.collection.findMany({
     where: { posts: { some: { post: { AND: [{ deletedAt: null }, liveWhere(now)] } } } },
     orderBy: [{ position: 'desc' }, { id: 'desc' }],
-    select: { id: true, title: true, description: true },
+    select: { id: true, title: true, description: true, kind: true },
   });
 }
 
@@ -796,7 +910,7 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
   const { tenant, tiers, currencies, voterId, now } = context;
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
-  const [decisions, rules, votes] = await Promise.all([
+  const [decisions, rules, votes, series] = await Promise.all([
     context.decide(ids),
     loadPostRules(tenant, ids),
     voterId === null
@@ -805,6 +919,7 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
           where: { userId: voterId, postId: { in: ids } },
           select: { postId: true, optionId: true },
         }),
+    seriesOf(context, ids),
   ]);
   const myVotes = new Map(votes.map((vote) => [vote.postId, vote.optionId]));
   const paidTiers = tiers.filter((tier) => tier.kind === 'paid');
@@ -915,12 +1030,66 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
             : null,
         linkUrl: open ? row.linkUrl : null,
         tags: glass === null || glass.title ? row.tags.map((entry) => entry.tag) : [],
+        series: series.get(row.id) ?? null,
         unlock: open
           ? null
           : unlockOf(row, inForce, choice, { paidTiers, paidTierIds, freeTier, order, now }),
       },
     ];
   });
+}
+
+type SeriesView = NonNullable<PostFanView['series']>;
+
+/**
+ * Where the posts stand in their series (F-47), among the parts this viewer
+ * finds: a part hidden from them (M-8) is not counted, so the numbers do
+ * not tell of it. A post is in one series at most; should one be in two (a
+ * series back from the trash), the first counts.
+ */
+async function seriesOf(
+  context: FanContext,
+  ids: readonly string[],
+): Promise<Map<string, SeriesView>> {
+  const { tenant, now } = context;
+  const found = new Map<string, SeriesView>();
+  const memberships = await tenant.collectionPost.findMany({
+    where: {
+      postId: { in: [...ids] },
+      collection: { kind: 'series', deletedAt: null },
+    },
+    orderBy: { collectionId: 'asc' },
+    select: { postId: true, collectionId: true, collection: { select: { title: true } } },
+  });
+  if (memberships.length === 0) return found;
+  const seriesIds = [...new Set(memberships.map((entry) => entry.collectionId))];
+  const parts = await tenant.collectionPost.findMany({
+    where: {
+      collectionId: { in: seriesIds },
+      post: { AND: [{ deletedAt: null }, { publishedAt: { not: null } }, liveWhere(now)] },
+    },
+    orderBy: [{ position: 'asc' }, { postId: 'asc' }],
+    select: { collectionId: true, postId: true, post: { select: { visibility: true } } },
+  });
+  const decisions = await context.decide([...new Set(parts.map((part) => part.postId))]);
+  const listed = new Map<string, string[]>();
+  for (const part of parts) {
+    const decision = decisions.get(part.postId);
+    if (decision === undefined || isHidden(decision)) continue;
+    if (!decision.allowed && part.post.visibility === 'hidden') continue;
+    listed.set(part.collectionId, [...(listed.get(part.collectionId) ?? []), part.postId]);
+  }
+  for (const entry of memberships) {
+    if (found.has(entry.postId)) continue;
+    const place = seriesPart(listed.get(entry.collectionId) ?? [], entry.postId);
+    if (place === null) continue;
+    found.set(entry.postId, {
+      id: entry.collectionId,
+      title: entry.collection.title,
+      ...place,
+    });
+  }
+  return found;
 }
 
 /** A post the access check does not know for this viewer, or locked for everyone. */

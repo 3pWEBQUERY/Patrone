@@ -566,7 +566,7 @@ export function FanPosts({
     void reach(shownPost.postId, { focus: true }, () => false);
   }, [shownPost, reach]);
 
-  async function find(wanted: PostFilter) {
+  async function find(wanted: PostFilter): Promise<FanPostsView | null> {
     const ticket = ++asked.current;
     setFilter(wanted);
     setSearching(true);
@@ -577,14 +577,56 @@ export function FanPosts({
         ...(source.as === undefined ? {} : { as: source.as }),
       }),
     );
-    if (ticket !== asked.current) return;
+    if (ticket !== asked.current) return null;
     setSearching(false);
     if (!result.ok) {
       setProblem(general(result.code));
-      return;
+      return null;
     }
     setPosts(result.data.posts);
     setNext(result.data.next);
+    return result.data;
+  }
+
+  /**
+   * «Nächster Teil» (F-47): to the next part, with focus on it. Not shown,
+   * the series is shown in its order and loaded on until the part is there.
+   */
+  async function showPart(seriesId: string, postId: string) {
+    if (bringIntoView(postId, true)) return;
+    const wanted: PostFilter = { ...NO_POST_FILTER, collection: seriesId };
+    const same = filter.collection === seriesId && filter.q.trim() === '' && filter.tag === null;
+    let shown = posts;
+    let cursor = next;
+    if (!same) {
+      setTyped('');
+      const found = await find(wanted);
+      if (found === null) return;
+      shown = found.posts;
+      cursor = found.next;
+    }
+    const ticket = asked.current;
+    for (
+      let round = 0;
+      round < LINKED_POST_ROUNDS && cursor !== null && !shown.some((post) => post.id === postId);
+      round += 1
+    ) {
+      const result = await callApi<FanPostsView>(
+        postsPath(source.address, {
+          filter: wanted,
+          cursor,
+          ...(source.as === undefined ? {} : { as: source.as }),
+        }),
+      );
+      if (ticket !== asked.current || !result.ok) return;
+      const seen = new Set(shown.map((post) => post.id));
+      shown = [...shown, ...result.data.posts.filter((post) => !seen.has(post.id))];
+      cursor = result.data.next;
+    }
+    if (!shown.some((post) => post.id === postId)) return;
+    linked.current = { postId, focus: true };
+    setPosts(shown);
+    setNext(cursor);
   }
 
   async function more() {
@@ -744,6 +786,7 @@ export function FanPosts({
               membership={membership}
               activeTag={filter.tag}
               onTag={showTag}
+              onNextPart={(seriesId, postId) => void showPart(seriesId, postId)}
               onVoted={replace}
             />
           ))}
@@ -780,6 +823,7 @@ function FanPostCard({
   membership,
   activeTag,
   onTag,
+  onNextPart,
   onVoted,
 }: {
   post: PostFanView;
@@ -791,10 +835,13 @@ function FanPostCard({
   /** The keyword the posts are narrowed to. */
   activeTag: string | null;
   onTag: (tag: string) => void;
+  /** «Nächster Teil» of a series (F-47). */
+  onNextPart: (seriesId: string, postId: string) => void;
   onVoted: (post: PostFanView) => void;
 }) {
   const t = useTranslations('posts');
   const day = useDay();
+  const { series } = post;
   const prices = post.unlock?.single?.prices ?? [];
   const label = accessLabel(post, prices, { main, currency, tierNames });
   const locked = post.body.locked;
@@ -817,6 +864,11 @@ function FanPostCard({
           subject={{ type: 'post', id: post.id, name: post.title ?? t('lockedTitle') }}
         />
       </p>
+      {series !== null && (
+        <p className={styles.seriesLine} data-series={series.id}>
+          {t('seriesOf', { part: series.part, parts: series.parts, title: series.title })}
+        </p>
+      )}
       <PostText text={text} />
       <FanMedia
         media={post.media}
@@ -852,6 +904,21 @@ function FanPostCard({
             );
           })}
         </ul>
+      )}
+      {series?.next != null && (
+        <p className={styles.nextPart}>
+          <a
+            href={`#${postAnchor(series.next)}`}
+            aria-label={t('nextPartLabel', { title: series.title })}
+            onClick={(event) => {
+              event.preventDefault();
+              if (series.next !== null) onNextPart(series.id, series.next);
+            }}
+          >
+            {t('nextPart')}
+            <Icon name="right" />
+          </a>
+        </p>
       )}
     </article>
   );

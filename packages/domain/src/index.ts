@@ -601,6 +601,13 @@ export {
   type TeaserLength,
 } from './posts/teaser';
 export {
+  COLLECTION_KINDS,
+  isCollectionKind,
+  seriesOrderProblem,
+  seriesPart,
+  type CollectionKind,
+  type SeriesOrderProblem,
+  type SeriesPart,
   collectionDescriptionProblem,
   collectionTitleProblem,
   COLLECTION_DESCRIPTION_MAX_LENGTH,

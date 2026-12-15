@@ -615,17 +615,20 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       const found = await pageAt(request, request.params.address);
       const { tenant } = found;
       const after = cursor === undefined ? null : decodeFanCursor(cursor);
-      if (
-        collection !== undefined &&
-        (await tenant.collection.findUnique({ where: { id: collection } })) === null
-      ) {
-        throw notFound();
-      }
+      const chosen =
+        collection === undefined
+          ? null
+          : await tenant.collection.findUnique({
+              where: { id: collection },
+              select: { kind: true },
+            });
+      if (collection !== undefined && chosen === null) throw notFound();
       const key = tag === undefined ? '' : tagKey(tag);
       const filter: FanFilter = {
         terms: q === undefined ? [] : searchTerms(q),
         tagKey: key === '' ? null : key,
         collectionId: collection ?? null,
+        inOrder: chosen?.kind === 'series',
       };
       reply.header('cache-control', 'private, no-store');
       // Words without a letter or digit find nothing.

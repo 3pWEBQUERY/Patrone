@@ -240,6 +240,93 @@ test.describe('Sammlungen und Suche', () => {
     await expect(titles(fan)).toHaveText(['Studio-Tagebuch']);
     await expect(fan.getByText('Das Mischpult flüstert.')).toBeVisible();
   });
+
+  test('makes a series, puts its parts in order, and fans read on part by part (F-47)', async ({
+    page,
+  }) => {
+    const creator = await openMyArea(page, 'series');
+    const headers = { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN };
+    const made = await page.request.post(`/v1/creators/${creator.creatorId}/collections`, {
+      headers,
+      data: { title: 'Die Reise', description: '', kind: 'series' },
+    });
+    expect(made.status()).toBe(201);
+    const seriesId = ((await made.json()) as { id: string }).id;
+
+    // Three parts, written in this order.
+    for (const title of ['Teil eins', 'Teil zwei', 'Teil drei']) {
+      const response = await page.request.post(`/v1/creators/${creator.creatorId}/posts`, {
+        headers,
+        data: {
+          kind: 'text',
+          title,
+          body: { free: `${title} der Reise.`, locked: '' },
+          media: [],
+          pollOptions: [],
+          linkUrl: null,
+          access: { audience: 'public', tierIds: [], single: false, later: null },
+          priceKind: 'fixed',
+          prices: [],
+          status: 'published',
+          publishAt: null,
+          visibility: 'glass',
+          glass: null,
+          tags: [],
+          collectionIds: [seriesId],
+          email: false,
+        },
+      });
+      expect(response.status(), `POST ${title}`).toBe(201);
+    }
+    await page.reload();
+    const section = editorPosts(page);
+    const open = section.getByRole('button', { name: 'Sammlungen' });
+    await open.click();
+    const dialog = page.getByRole('dialog', { name: 'Sammlungen' });
+    await expect(dialog.getByText('Serie, 3 Teile')).toBeVisible();
+
+    // A series is chosen when it is made.
+    await dialog.getByRole('radio', { name: /^Serie/ }).check();
+    await dialog.getByLabel('Titel', { exact: true }).fill('Zweite Reise');
+    await expectNoBlockingFindings(page);
+    await dialog.getByRole('button', { name: 'Serie anlegen' }).click();
+    await expect(dialog.getByRole('status')).toHaveText('Serie angelegt.');
+    await expect(dialog.getByText('Serie, noch kein Teil')).toBeVisible();
+
+    // The order: «Teil drei» to the front; the focus stays with it.
+    await dialog.getByRole('button', { name: 'Reihenfolge von Die Reise ändern' }).click();
+    await expect(
+      dialog.getByRole('heading', { name: 'Reihenfolge von «Die Reise»' }),
+    ).toBeFocused();
+    const order = dialog.locator('[data-series-order] li b');
+    await expect(order).toHaveText(['1. Teil eins', '2. Teil zwei', '3. Teil drei']);
+    await expect(dialog.getByRole('button', { name: 'Teil eins nach oben' })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Teil drei nach oben' }).click();
+    await expect(dialog.getByRole('button', { name: 'Teil drei nach oben' })).toBeFocused();
+    await dialog.getByRole('button', { name: 'Teil drei nach oben' }).click();
+    await expect(dialog.getByRole('button', { name: 'Teil drei nach unten' })).toBeFocused();
+    await expect(order).toHaveText(['1. Teil drei', '2. Teil eins', '3. Teil zwei']);
+    await expectNoBlockingFindings(page);
+    await dialog.getByRole('button', { name: 'Reihenfolge speichern' }).click();
+    await expect(dialog.getByRole('status')).toHaveText('Reihenfolge gespeichert.');
+    await dialog.getByRole('button', { name: 'Schliessen' }).click();
+
+    // Fans: the place in the series, the series in its order, and on to the next part.
+    await page.getByRole('radio', { name: /Als Fan/ }).check();
+    const fans = fanPosts(page);
+    await expect(card(fans, 'Teil drei').getByText('Teil 1 von 3 · Die Reise')).toBeVisible();
+    await expect(card(fans, 'Teil zwei').getByText('Teil 3 von 3 · Die Reise')).toBeVisible();
+    await expect(
+      card(fans, 'Teil zwei').getByRole('link', { name: 'Nächster Teil von «Die Reise»' }),
+    ).toHaveCount(0);
+    await fans.getByRole('radio', { name: 'Die Reise' }).check();
+    await expect(titles(fans)).toHaveText(['Teil drei', 'Teil eins', 'Teil zwei']);
+    await card(fans, 'Teil drei')
+      .getByRole('link', { name: 'Nächster Teil von «Die Reise»' })
+      .click();
+    await expect(card(fans, 'Teil eins')).toBeFocused();
+    await expectNoBlockingFindings(page);
+  });
 });
 
 test.describe('Beitrags-E-Mails abbestellen', () => {

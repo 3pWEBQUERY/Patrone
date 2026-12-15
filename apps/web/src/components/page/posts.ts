@@ -297,8 +297,11 @@ export function withCollection(
   collectionId: string,
   on: boolean,
   order: readonly string[],
+  /** The series among them: a post is in one at most, a new one takes its place (F-47). */
+  series: readonly string[] = [],
 ): PostForm {
   const chosen = new Set(form.collectionIds);
+  if (on && series.includes(collectionId)) for (const id of series) chosen.delete(id);
   if (on) chosen.add(collectionId);
   else chosen.delete(collectionId);
   return { ...form, collectionIds: order.filter((id) => chosen.has(id)) };

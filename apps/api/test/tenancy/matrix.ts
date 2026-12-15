@@ -1672,6 +1672,12 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'signed_in',
     probes: (world) => collectionProbes(world, 'DELETE', ''),
   },
+  'PUT /v1/creators/:creatorId/collections/:collectionId/order': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) =>
+      collectionProbes(world, 'PUT', '/order', { postIds: [world.a.membersPostId] }),
+  },
   'POST /v1/creators/:creatorId/collections/:collectionId/restore': {
     tenancy: 'creator',
     auth: 'signed_in',

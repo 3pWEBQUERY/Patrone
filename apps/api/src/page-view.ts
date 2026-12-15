@@ -14,6 +14,8 @@ import {
   type TenantModels,
 } from '@aera/db';
 import {
+  COLLECTION_KINDS,
+  POST_STATUSES,
   areaChoices,
   AREAS,
   areasOn,
@@ -100,8 +102,12 @@ const collectionEditView = z.object({
   id: z.string(),
   title: z.string(),
   description: z.string(),
+  /** Newest first, or a series with parts in order (F-47). */
+  kind: z.enum(COLLECTION_KINDS),
   /** Posts in it, drafts included; the trash is not counted. */
   posts: z.number().int(),
+  /** The parts of a series in their order, drafts included; none for a collection. */
+  parts: z.array(z.object({ id: z.string(), title: z.string(), status: z.enum(POST_STATUSES) })),
 });
 
 const seoView = z.object({ title: z.string(), description: z.string() });
@@ -421,7 +427,13 @@ export async function editorOf(
         id: true,
         title: true,
         description: true,
+        kind: true,
         _count: { select: { posts: { where: { post: { deletedAt: null } } } } },
+        posts: {
+          where: { post: { deletedAt: null }, collection: { kind: 'series' } },
+          orderBy: [{ position: 'asc' }, { postId: 'asc' }],
+          select: { post: { select: { id: true, title: true, status: true } } },
+        },
       },
     }),
     launchOf(db, tenant, now, config),
@@ -462,7 +474,9 @@ export async function editorOf(
       id: collection.id,
       title: collection.title,
       description: collection.description,
+      kind: collection.kind,
       posts: collection._count.posts,
+      parts: collection.posts.map((part) => part.post),
     })),
     postDefaults: {
       audience: defaults?.audience ?? 'public',

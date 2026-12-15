@@ -226,6 +226,8 @@ function useSaveProblem(): (code: string) => string {
       case 'collection_unknown':
       case 'collections_repeated':
         return t('errors.collectionUnknown');
+      case 'series_one':
+        return t('errors.seriesOne');
       default:
         return general(code);
     }
@@ -854,6 +856,9 @@ export function PostDialog({
                   id,
                   on,
                   view.collections.map((collection) => collection.id),
+                  view.collections
+                    .filter((collection) => collection.kind === 'series')
+                    .map((collection) => collection.id),
                 ),
               )
             }
@@ -1015,7 +1020,10 @@ const VISIBILITIES = ['glass', 'title', 'hidden'] as const;
  * What fans without access find (M-8), and whether the post has its own
  * glass (M-7); without, the glass of the page counts.
  */
-/** The collections a post is in (I-5); they are made in the dialog «Sammlungen». */
+/**
+ * The collections a post is in (I-5); they are made in the dialog
+ * «Sammlungen». Of the series, one at most (F-47).
+ */
 function CollectionChoice({
   collections,
   chosen,
@@ -1026,6 +1034,7 @@ function CollectionChoice({
   onChange: (id: string, on: boolean) => void;
 }) {
   const t = useTranslations('posts');
+  const hasSeries = collections.some((collection) => collection.kind === 'series');
   return (
     <fieldset className={styles.fieldset}>
       <legend>{t('collections')}</legend>
@@ -1040,11 +1049,14 @@ function CollectionChoice({
                 checked={chosen.includes(collection.id)}
                 onChange={(event) => onChange(collection.id, event.target.checked)}
               />
-              {collection.title}
+              {collection.kind === 'series'
+                ? t('seriesChoice', { title: collection.title })
+                : collection.title}
             </label>
           ))}
         </div>
       )}
+      {hasSeries && <p className={styles.note}>{t('seriesOneHint')}</p>}
     </fieldset>
   );
 }

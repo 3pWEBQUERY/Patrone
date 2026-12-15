@@ -76,7 +76,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-44~~ | ~~Was die «Länge des Anrisses» einstellt~~ | – | – | entschieden (Claude), erledigt |
 | F-45 | Standbild und Ausschnitt bei Video und Audio | Standbild und Ausschnitt (M-4) in 9 | vor 16 | offen |
 | F-46 | Kommentare: Name der Fans, Reaktionen, Anpinnen | nichts (wird gebaut, Abschnitt 30) | vor 14 | entschieden (Claude), wird gebaut |
-| F-47 | Was eine Serie von einer Sammlung unterscheidet | nichts (wird gebaut, Abschnitt 30) | vor 12 | entschieden (Claude), wird gebaut |
+| ~~F-47~~ | ~~Was eine Serie von einer Sammlung unterscheidet~~ | – | – | entschieden (Claude), erledigt |
 | F-48 | Kurzlinks und Herkunftsmessung | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
 | F-49 | Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
 | ~~F-50~~ | ~~Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport~~ | – | – | entschieden (Claude), erledigt |
@@ -500,7 +500,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Seit Abschnitt 12 auch:** die Spalte «Name» der Mitgliederliste im Studio. Bis zur Antwort zeigt sie die E-Mail-Adresse, die Suche heisst «E-Mail».
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
-### F-47 Was eine Serie von einer Sammlung unterscheidet
+### ~~F-47 Was eine Serie von einer Sammlung unterscheidet~~
 - **Frage:** Was ist eine Serie, und worin unterscheidet sie sich von einer Sammlung?
 - **Hintergrund:**
   - I-5 nennt Sammlungen, Serien und Schlagworte. Die PRD erwähnt Serien sonst nur bei den Zielgruppen («Autoren und Journalisten»). Das Studio nennt unter «Inhalte» nur Sammlungen. Keine Vorlage zeigt eines davon.
@@ -509,7 +509,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Beim Anlegen wählt der Creator «Sammlung» (neueste zuerst) oder «Serie».
 - **Bis zur Antwort:** Es gibt Sammlungen (neueste zuerst) und Schlagworte, aber keine Serien.
 - **Blockiert:** Serien (I-5) aus Abschnitt 10. Gebraucht vor Abschnitt 12 (Studio «Inhalte»).
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### F-48 Kurzlinks und Herkunftsmessung
 - **Frage:** Wie sehen Kurzlinks aus, wer legt sie an, und wie wird die Herkunft eines Fans einem Kauf zugeordnet?

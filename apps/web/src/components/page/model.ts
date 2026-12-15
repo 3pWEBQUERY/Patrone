@@ -5,6 +5,7 @@ import {
   readableOn,
   TAB_SECTIONS,
   type ChecklistItemId,
+  type CollectionKind,
   type CreatorType,
   type LaterAudience,
   type PageFont,
@@ -200,8 +201,18 @@ export interface CollectionEditView {
   readonly id: string;
   readonly title: string;
   readonly description: string;
+  /** Newest first, or a series with its parts in order (F-47). */
+  readonly kind: CollectionKind;
   /** Posts in it, drafts included. */
   readonly posts: number;
+  /** The parts of a series in their order, drafts included; none for a collection. */
+  readonly parts: readonly SeriesPartView[];
+}
+
+export interface SeriesPartView {
+  readonly id: string;
+  readonly title: string;
+  readonly status: PostStatus;
 }
 
 /** A collection fans can narrow the posts to: only those with a live post. */
@@ -209,6 +220,17 @@ export interface CollectionFanView {
   readonly id: string;
   readonly title: string;
   readonly description: string;
+  readonly kind: CollectionKind;
+}
+
+/** Where a post stands in its series, among the parts this fan finds (F-47). */
+export interface PostSeriesView {
+  readonly id: string;
+  readonly title: string;
+  readonly part: number;
+  readonly parts: number;
+  /** The part after it; null for the last. */
+  readonly next: string | null;
 }
 
 export interface PostPageView {
@@ -319,6 +341,8 @@ export interface PostFanView {
   readonly linkUrl: string | null;
   /** Keywords, where the title is shown. */
   readonly tags: readonly string[];
+  /** Its place in a series; null when in none. */
+  readonly series: PostSeriesView | null;
   /** Null when open. */
   readonly unlock: PostUnlock | null;
 }

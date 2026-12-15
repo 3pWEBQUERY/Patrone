@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import {
+  COLLECTION_KINDS,
   collectionDescriptionProblem,
   collectionTitleProblem,
   COLLECTION_DESCRIPTION_MAX_LENGTH,
   COLLECTION_TITLE_MAX_LENGTH,
+  isCollectionKind,
   normalizeTag,
   prefixQuery,
   searchTerms,
+  seriesOrderProblem,
+  seriesPart,
   SEARCH_TERMS_MAX,
   TAG_MAX_LENGTH,
   tagKey,
@@ -102,5 +106,33 @@ describe('search', () => {
 
   it('asks for every word as the beginning of a word', () => {
     expect(prefixQuery(['analog', 'film'])).toBe('analog:* & film:*');
+  });
+});
+
+describe('series (F-47)', () => {
+  it('knows collections and series', () => {
+    expect(['collection', 'series', 'list'].filter(isCollectionKind)).toEqual([
+      'collection',
+      'series',
+    ]);
+    expect(COLLECTION_KINDS).toEqual(['collection', 'series']);
+  });
+
+  it('numbers the parts a reader finds and names the next', () => {
+    const parts = ['a', 'b', 'c'];
+    expect(seriesPart(parts, 'a')).toEqual({ part: 1, parts: 3, next: 'b' });
+    expect(seriesPart(parts, 'c')).toEqual({ part: 3, parts: 3, next: null });
+    // A part hidden from this reader is not among them: the numbers do not tell of it.
+    expect(seriesPart(['a', 'c'], 'c')).toEqual({ part: 2, parts: 2, next: null });
+    expect(seriesPart(parts, 'x')).toBeNull();
+  });
+
+  it('takes a new order with each part once and no other post', () => {
+    const current = ['a', 'b', 'c'];
+    expect(seriesOrderProblem(current, ['c', 'a', 'b'])).toBeNull();
+    expect(seriesOrderProblem(current, ['a', 'b'])).toBe('stale');
+    expect(seriesOrderProblem(current, ['a', 'b', 'b'])).toBe('stale');
+    expect(seriesOrderProblem(current, ['a', 'b', 'x'])).toBe('stale');
+    expect(seriesOrderProblem([], [])).toBeNull();
   });
 });

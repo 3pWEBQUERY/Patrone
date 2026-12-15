@@ -857,6 +857,30 @@
   font-size: 14px;
   color: var(--muted);
 }
+/* A part of a series (F-47): where it stands, and the way on. */
+.seriesLine {
+  margin-top: 6px;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--body-2);
+}
+.nextPart {
+  margin-top: 14px;
+}
+.nextPart a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.nextPart a:hover {
+  text-decoration-thickness: 2px;
+}
 .postTags {
   display: flex;
   flex-wrap: wrap;

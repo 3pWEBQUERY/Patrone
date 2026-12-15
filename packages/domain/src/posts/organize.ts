@@ -98,3 +98,50 @@ export function searchTerms(query: string): string[] {
 export function prefixQuery(terms: readonly string[]): string {
   return terms.map((term) => `${term}:*`).join(' & ');
 }
+
+// ── Series (I-5, F-47) ────────────────────────────────────────────────
+
+/**
+ * A collection lists its posts newest first. A series is a collection with
+ * an order the creator sets: fans see «Teil 2 von 5» and go on with
+ * «Nächster Teil». The kind is chosen when the collection is made.
+ */
+export const COLLECTION_KINDS = ['collection', 'series'] as const;
+export type CollectionKind = (typeof COLLECTION_KINDS)[number];
+
+export function isCollectionKind(value: string): value is CollectionKind {
+  return (COLLECTION_KINDS as readonly string[]).includes(value);
+}
+
+/** Where a post stands in a series, as one reader finds it. */
+export interface SeriesPart {
+  /** Counted from 1. */
+  readonly part: number;
+  readonly parts: number;
+  /** The part after it; null for the last. */
+  readonly next: string | null;
+}
+
+/**
+ * The place of a post among the parts a reader finds, in the creator's
+ * order. Parts a reader does not find (hidden from them) are not counted,
+ * so that the numbers do not tell of them; null if the post is not among
+ * them.
+ */
+export function seriesPart(parts: readonly string[], postId: string): SeriesPart | null {
+  const at = parts.indexOf(postId);
+  if (at < 0) return null;
+  return { part: at + 1, parts: parts.length, next: parts[at + 1] ?? null };
+}
+
+export type SeriesOrderProblem = 'stale';
+
+/** A new order holds each part of the series once, and no other post. */
+export function seriesOrderProblem(
+  current: readonly string[],
+  wanted: readonly string[],
+): SeriesOrderProblem | null {
+  if (wanted.length !== current.length || new Set(wanted).size !== wanted.length) return 'stale';
+  const known = new Set(current);
+  return wanted.every((id) => known.has(id)) ? null : 'stale';
+}

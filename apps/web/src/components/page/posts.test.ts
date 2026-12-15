@@ -696,6 +696,13 @@ describe('reading the form', () => {
       ok: true,
       body: { collectionIds: ['c3', 'c1'], email: true },
     });
+    // A post is in one series at most: a new one takes the place of the other (F-47).
+    const series = ['s1', 's2'];
+    const all = ['c1', 's1', 's2'];
+    let parts = withCollection(fresh(), 's1', true, all, series);
+    parts = withCollection(parts, 'c1', true, all, series);
+    parts = withCollection(parts, 's2', true, all, series);
+    expect(parts.collectionIds).toEqual(['c1', 's2']);
   });
 
   it('fills keywords, collections and the e-mail from the post; a sent e-mail stays', () => {
@@ -990,6 +997,7 @@ describe('the frosted glass', () => {
     poll: null,
     linkUrl: null,
     tags: [],
+    series: null,
     unlock: { tierPrices: [], followers: true, single: null, later: null },
   };
 

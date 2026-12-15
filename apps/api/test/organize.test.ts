@@ -53,7 +53,9 @@ interface Collection {
   id: string;
   title: string;
   description: string;
+  kind: string;
   posts: number;
+  parts: { id: string; title: string; status: string }[];
 }
 
 interface Editor {
@@ -67,6 +69,7 @@ interface FanPost {
   open: boolean;
   tags: string[];
   body: { free: string; locked: string | null };
+  series: { id: string; title: string; part: number; parts: number; next: string | null } | null;
 }
 
 interface FanPosts {
@@ -76,7 +79,7 @@ interface FanPosts {
 
 interface FanPage {
   sections: ({ kind: string } & Partial<FanPosts> & {
-      collections?: { id: string; title: string; description: string }[];
+      collections?: { id: string; title: string; description: string; kind: string }[];
     })[];
 }
 
@@ -214,7 +217,14 @@ describe('collections in «Mein Bereich»', () => {
     const { who, creatorId } = await creator();
     const recipes = await createCollection(who, creatorId, '  Rezepte ', ' Aus der Küche. ');
     expect(recipes.page.collections).toEqual([
-      { id: recipes.id, title: 'Rezepte', description: 'Aus der Küche.', posts: 0 },
+      {
+        id: recipes.id,
+        title: 'Rezepte',
+        description: 'Aus der Küche.',
+        kind: 'collection',
+        posts: 0,
+        parts: [],
+      },
     ]);
     const studio = await createCollection(who, creatorId, 'Studio');
     expect(studio.page.collections.map((entry) => entry.title)).toEqual(['Studio', 'Rezepte']);
@@ -501,8 +511,13 @@ describe('what fans find', () => {
     const page = await ok<FanPage>(who, 'GET', `/v1/pages/${address}?as=guest`);
     const section = page.sections.find((entry) => entry.kind === 'posts');
     expect(section?.collections).toEqual([
-      { id: collections.studio.id, title: 'Studio', description: '' },
-      { id: collections.archive.id, title: 'Archiv', description: 'Alles von früher.' },
+      { id: collections.studio.id, title: 'Studio', description: '', kind: 'collection' },
+      {
+        id: collections.archive.id,
+        title: 'Archiv',
+        description: 'Alles von früher.',
+        kind: 'collection',
+      },
     ]);
     const tagsOf = (found: FanPost[]) =>
       Object.fromEntries(found.map((entry) => [entry.id, entry.tags]));
@@ -644,5 +659,168 @@ describe('what fans find', () => {
     });
     expect(idsOf(second)).toEqual(newestFirst.slice(20));
     expect(second.next).toBeNull();
+  });
+});
+
+describe('series (F-47)', () => {
+  async function series(who: Identity, creatorId: string, title: string): Promise<string> {
+    const response = await send(who, 'POST', `/v1/creators/${creatorId}/collections`, {
+      title,
+      description: 'In fünf Teilen.',
+      kind: 'series',
+    });
+    expect(response.statusCode, response.body).toBe(201);
+    return response.json<{ id: string }>().id;
+  }
+
+  const partsOf = async (who: Identity, creatorId: string, id: string) =>
+    (await editor(who, creatorId)).collections.find((entry) => entry.id === id)?.parts;
+
+  it('are made as a series, keep the parts in an order the creator sets', async () => {
+    const { who, creatorId, address } = await creator();
+    const { id: plain } = await createCollection(who, creatorId, 'Rezepte');
+    const id = await series(who, creatorId, 'Die Reise');
+    const made = await editor(who, creatorId);
+    expect(made.collections.find((entry) => entry.id === plain)).toMatchObject({
+      kind: 'collection',
+      parts: [],
+    });
+    expect(made.collections.find((entry) => entry.id === id)).toMatchObject({
+      kind: 'series',
+      description: 'In fünf Teilen.',
+      parts: [],
+    });
+
+    const one = await createPost(who, creatorId, post({ title: 'Teil eins', collectionIds: [id] }));
+    const two = await createPost(who, creatorId, post({ title: 'Teil zwei', collectionIds: [id] }));
+    const three = await createPost(
+      who,
+      creatorId,
+      post({ title: 'Teil drei', collectionIds: [id, plain] }),
+    );
+    const draft = await createPost(
+      who,
+      creatorId,
+      post({ title: 'Entwurf', status: 'draft', collectionIds: [id] }),
+    );
+    // New parts go last; the editor lists drafts too.
+    expect(await partsOf(who, creatorId, id)).toEqual([
+      { id: one, title: 'Teil eins', status: 'published' },
+      { id: two, title: 'Teil zwei', status: 'published' },
+      { id: three, title: 'Teil drei', status: 'published' },
+      { id: draft, title: 'Entwurf', status: 'draft' },
+    ]);
+
+    // Fans find the parts in order, numbered among what they find, without the draft.
+    const inSeries = await findPosts(who, address, { as: 'guest', collection: id });
+    expect(idsOf(inSeries)).toEqual([one, two, three]);
+    expect(inSeries.posts.map((entry) => entry.series)).toEqual([
+      { id, title: 'Die Reise', part: 1, parts: 3, next: two },
+      { id, title: 'Die Reise', part: 2, parts: 3, next: three },
+      { id, title: 'Die Reise', part: 3, parts: 3, next: null },
+    ]);
+    // A collection stays newest first; the place in the series shows there too.
+    const inPlain = await findPosts(who, address, { as: 'guest', collection: plain });
+    expect(inPlain.posts.map((entry) => entry.series?.part)).toEqual([3]);
+    const all = await findPosts(who, address, { as: 'guest' });
+    expect(idsOf(all)).toEqual([three, two, one]);
+    const page = await ok<FanPage>(who, 'GET', `/v1/pages/${address}?as=guest`);
+    const section = page.sections.find((entry) => entry.kind === 'posts');
+    expect(section?.collections?.map((entry) => [entry.title, entry.kind])).toEqual([
+      ['Die Reise', 'series'],
+      ['Rezepte', 'collection'],
+    ]);
+
+    // A new order: each part once, as they are now.
+    const url = `/v1/creators/${creatorId}/collections/${id}/order`;
+    await ok(who, 'PUT', url, { postIds: [three, one, draft, two] });
+    const reordered = await findPosts(who, address, { as: 'guest', collection: id });
+    expect(idsOf(reordered)).toEqual([three, one, two]);
+    expect(reordered.posts[0]?.series).toMatchObject({ part: 1, parts: 3, next: one });
+    await refused(who, 'PUT', url, { postIds: [three, one, two] }, 409, 'series_order_stale');
+    await refused(
+      who,
+      'PUT',
+      url,
+      { postIds: [three, one, draft, two, two] },
+      409,
+      'series_order_stale',
+    );
+    await refused(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/collections/${plain}/order`,
+      { postIds: [three] },
+      409,
+      'collection_not_series',
+    );
+    await refused(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/collections/00000000-0000-7000-8000-000000000000/order`,
+      { postIds: [] },
+      404,
+      'not_found',
+    );
+
+    // A post is in one series at most.
+    const other = await series(who, creatorId, 'Zweite Reise');
+    await refused(
+      who,
+      'POST',
+      `/v1/creators/${creatorId}/posts`,
+      post({ collectionIds: [id, other] }),
+      422,
+      'series_one',
+    );
+  });
+
+  it('count only the parts a reader finds, and page through them in order', async () => {
+    const { who, creatorId, address } = await creator();
+    const tier = await paidTier(who, creatorId);
+    const id = await series(who, creatorId, 'Lange Reise');
+    const one = await createPost(who, creatorId, post({ title: 'Eins', collectionIds: [id] }));
+    // Hidden from those without access (M-8): not counted for them.
+    const hidden = await createPost(
+      who,
+      creatorId,
+      post({
+        title: 'Geheim',
+        access: members,
+        visibility: 'hidden',
+        body: { free: '', locked: 'Nur für Mitglieder.' },
+        collectionIds: [id],
+      }),
+    );
+    const three = await createPost(who, creatorId, post({ title: 'Drei', collectionIds: [id] }));
+    const guest = await findPosts(who, address, { as: 'guest', collection: id });
+    expect(idsOf(guest)).toEqual([one, three]);
+    expect(guest.posts[0]?.series).toMatchObject({ part: 1, parts: 2, next: three });
+    expect(JSON.stringify(guest)).not.toContain(hidden);
+    const member = await findPosts(who, address, { as: tier, collection: id });
+    expect(idsOf(member)).toEqual([one, hidden, three]);
+    expect(member.posts[0]?.series).toMatchObject({ part: 1, parts: 3, next: hidden });
+
+    // More parts than a page: the next page goes on in the series' order.
+    const more: string[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      more.push(
+        await createPost(who, creatorId, post({ title: `Teil ${i}`, collectionIds: [id] })),
+      );
+    }
+    const first = await findPosts(who, address, { as: 'guest', collection: id });
+    expect(idsOf(first)).toEqual([one, three, ...more.slice(0, 18)]);
+    expect(first.next).not.toBeNull();
+    const second = await findPosts(who, address, {
+      as: 'guest',
+      collection: id,
+      cursor: first.next ?? '',
+    });
+    expect(idsOf(second)).toEqual(more.slice(18));
+    expect(second.next).toBeNull();
+    expect(second.posts.at(-1)?.series).toMatchObject({ part: 22, parts: 22, next: null });
+    // A search in a series finds the newest first, as every search does.
+    const searched = await findPosts(who, address, { as: 'guest', collection: id, q: 'Teil' });
+    expect(searched.posts[0]?.id).toBe(more.at(-1));
   });
 });

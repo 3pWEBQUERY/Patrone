@@ -1466,18 +1466,21 @@ model PostTag {
 /// A collection of posts (I-5): the creator's own grouping, newest post
 /// first. Series (F-47) are not built yet.
 model Collection {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  creatorId   String    @map("creator_id") @db.Uuid
+  id          String         @id @default(uuid(7)) @db.Uuid
+  creatorId   String         @map("creator_id") @db.Uuid
   /// 1 to 60 characters, one line, trimmed (check constraint).
   title       String
   /// Up to 280 characters, trimmed (check constraint).
-  description String    @default("")
+  description String         @default("")
+  /// A collection lists its posts newest first; a series in the order the
+  /// creator sets, as parts (F-47). Chosen when it is made.
+  kind        CollectionKind @default(collection)
   /// The order of the collections on the page.
   position    Int
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// In the trash since; a deletion can be undone, the posts stay.
-  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+  deletedAt   DateTime?      @map("deleted_at") @db.Timestamptz(3)
 
   creator Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   posts   CollectionPost[]
@@ -1487,11 +1490,22 @@ model Collection {
   @@map("collections")
 }
 
-/// A post in a collection; a post can be in several.
+/// F-47: newest first, or the parts of a series in their order.
+enum CollectionKind {
+  collection
+  series
+
+  @@map("collection_kind")
+}
+
+/// A post in a collection; a post can be in several, in one series at most.
 model CollectionPost {
   collectionId String   @map("collection_id") @db.Uuid
   postId       String   @map("post_id") @db.Uuid
   creatorId    String   @map("creator_id") @db.Uuid
+  /// The place of the post in a series (F-47); new posts go last. Not
+  /// negative (check constraint).
+  position     Int      @default(0)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   creator    Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -1499,6 +1513,7 @@ model CollectionPost {
   post       Post       @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
 
   @@id([collectionId, postId])
+  @@index([collectionId, position])
   @@index([postId, creatorId])
   @@index([creatorId])
   @@map("collection_posts")

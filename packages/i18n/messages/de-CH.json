@@ -926,7 +926,8 @@
       "tagsTooLong": "Ein Schlagwort hat höchstens {max} Zeichen.",
       "tagsInvalid": "Schlagworte bestehen aus Buchstaben, Ziffern, Leerzeichen und Bindestrichen.",
       "tagsRepeated": "Jedes Schlagwort nur einmal.",
-      "collectionUnknown": "Eine der Sammlungen gibt es nicht mehr. Wähle die Sammlungen neu."
+      "collectionUnknown": "Eine der Sammlungen gibt es nicht mehr. Wähle die Sammlungen neu.",
+      "seriesOne": "Ein Beitrag ist in höchstens einer Serie. Wähle eine."
     },
     "editButton": "Bearbeiten",
     "deleted": "Beitrag gelöscht.",
@@ -963,7 +964,13 @@
     "noneFoundText": "Versuch es mit anderen Wörtern oder setze die Filter zurück.",
     "resetFilters": "Filter zurücksetzen",
     "imageDescription": "Beschreibung (für Screenreader)",
-    "imageDescriptionHint": "Freiwillig. Sag in einem Satz, was das Bild zeigt. Höchstens 300 Zeichen."
+    "imageDescriptionHint": "Freiwillig. Sag in einem Satz, was das Bild zeigt. Höchstens 300 Zeichen.",
+    "seriesChoice": "{title} (Serie)",
+    "seriesOneHint": "Ein Beitrag ist in höchstens einer Serie. Neue Teile kommen ans Ende.",
+    "seriesPart": "Teil {part} von {parts}",
+    "seriesOf": "Teil {part} von {parts} · {title}",
+    "nextPart": "Nächster Teil",
+    "nextPartLabel": "Nächster Teil von «{title}»"
   },
   "glass": {
     "open": "Milchglas einstellen",
@@ -1023,7 +1030,7 @@
   "collections": {
     "open": "Sammlungen",
     "title": "Sammlungen",
-    "lede": "Fasse Beiträge zusammen, etwa zu einem Thema. Fans wählen eine Sammlung und sehen nur ihre Beiträge. In eine Sammlung legst du einen Beitrag in seinen weiteren Einstellungen.",
+    "lede": "Fasse Beiträge zusammen, etwa zu einem Thema, oder als Serie in fester Reihenfolge. Fans wählen eine Sammlung und sehen nur ihre Beiträge. In eine Sammlung legst du einen Beitrag in seinen weiteren Einstellungen.",
     "empty": "Noch keine Sammlung.",
     "new": "Neue Sammlung",
     "edit": "Sammlung bearbeiten",
@@ -1044,7 +1051,32 @@
       "titleTooLong": "Der Titel hat höchstens {max} Zeichen.",
       "descriptionTooLong": "Die Beschreibung hat höchstens {max} Zeichen.",
       "titleTaken": "Eine Sammlung mit diesem Titel gibt es schon."
-    }
+    },
+    "kind": "Art",
+    "kinds": {
+      "collection": "Sammlung",
+      "series": "Serie"
+    },
+    "kindsText": {
+      "collection": "Die neuesten Beiträge zuerst.",
+      "series": "Teile in fester Reihenfolge. Fans sehen «Teil 2 von 5» und lesen mit «Nächster Teil» weiter."
+    },
+    "kindFixed": "Ob Sammlung oder Serie, bleibt, wie beim Anlegen gewählt.",
+    "parts": "{count, plural, =0 {Serie, noch kein Teil} one {Serie, # Teil} other {Serie, # Teile}}",
+    "orderLabel": "Reihenfolge von {title} ändern",
+    "orderTitle": "Reihenfolge von «{title}»",
+    "orderLede": "Fans lesen die Teile in dieser Reihenfolge. Entwürfe erscheinen erst, wenn sie veröffentlicht sind.",
+    "orderNone": "Noch kein Teil. Einen Beitrag legst du in seinen weiteren Einstellungen in die Serie.",
+    "partNumber": "{part}.",
+    "draft": "Entwurf",
+    "scheduled": "Geplant",
+    "up": "{title} nach oben",
+    "down": "{title} nach unten",
+    "orderSave": "Reihenfolge speichern",
+    "orderSaved": "Reihenfolge gespeichert.",
+    "orderStale": "Die Teile haben sich inzwischen geändert. Öffne die Reihenfolge noch einmal.",
+    "addSeries": "Serie anlegen",
+    "createdSeries": "Serie angelegt."
   },
   "studio": {
     "members": {

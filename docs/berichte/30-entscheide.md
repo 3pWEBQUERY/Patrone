@@ -189,3 +189,29 @@ Punkte 2 bis 4 (Bibliothek, Fortsetzen, Datenexport) und von Punkt 1 die Navigat
   - Browser Chromium 1440 und 390 px: neuer Test in `milchglas.spec.ts` (ohne Anriss kein Text, «Kurz» wählen, Fan sieht Satz 1 und nicht Satz 20, Mitglied liest alles; Barrierefreiheit): 2 bestanden. Ganze Browser-Suite danach: 274 bestanden, keiner fehlgeschlagen (15 Minuten). Beim ersten Lauf fiel die Prüfung auf den Seiteninhalt durch, weil «Mein Bereich» dem Creator den ganzen Text für den Editor mitgibt; geprüft wird jetzt die Karte in der Fan-Ansicht, die rohe Antwort an Gäste prüft der API-Test.
 - **Ansicht:** bei 390 und 1440 px geprüft, Fotos in `bilder/30-entscheide/` (`anriss-dialog-*`, `anriss-fan-*`).
 - **Offen:** nichts.
+
+## F-47 Was eine Serie von einer Sammlung unterscheidet
+
+- **Gebaut:**
+  - **Anlegen:** Im Dialog «Sammlungen» wählt der Creator beim Anlegen die Art: «Sammlung» (die neuesten Beiträge zuerst) oder «Serie» (Teile in fester Reihenfolge). Danach bleibt die Art, wie gewählt; beim Bearbeiten steht das als Hinweis da. Die Liste zeigt «Serie, 3 Teile».
+  - **Teile:** Ein Beitrag kommt wie bisher in seinen weiteren Einstellungen in eine Serie. Dort heisst sie «Die Reise (Serie)». Ein Beitrag ist in höchstens einer Serie; wer eine zweite wählt, ersetzt die erste, und die API weist zwei Serien mit `series_one` ab. Neue Teile kommen ans Ende.
+  - **Reihenfolge:** Bei einer Serie öffnet «Reihenfolge von … ändern» die nummerierten Teile mit «nach oben» und «nach unten». Der Fokus bleibt beim verschobenen Teil. Gespeichert wird mit «Reihenfolge speichern». Entwürfe und geplante Teile stehen mit ihrem Stand dabei. Hat sich die Serie inzwischen geändert, weist die API die Reihenfolge ab (`series_order_stale`), und der Dialog sagt das.
+  - **Fans:** Jede Karte eines Teils zeigt «Teil 2 von 5 · Die Reise» und, ausser beim letzten Teil, den Link «Nächster Teil». Er springt zum nächsten Teil und setzt den Fokus dorthin. Ist der Teil nicht geladen, zeigt die Seite die Serie und lädt nach, bis er da ist. Wählt ein Fan die Serie im Filter, stehen die Teile in ihrer Reihenfolge statt neueste zuerst, auch über mehrere Seiten. Eine Suche zeigt weiter die neuesten zuerst.
+  - **Zählen:** Gezählt werden nur die Teile, die dieser Fan findet. Ein Teil, der für ihn verborgen ist (M-8 «Nichts»), zählt nicht mit, damit die Zahlen ihn nicht verraten. Ein Mitglied sieht ihn und zählt ihn.
+  - **Umsetzung:**
+    - Regeln in `packages/domain/src/posts/organize.ts` (`seriesPart`, `seriesOrderProblem`).
+    - Datenbank: `collections.kind` und `collection_posts.position` mit Index. Die bestehenden Einträge sind nach dem Zeitpunkt des Hinzufügens nummeriert. Migration `20261215150000_serien`.
+    - Neuer Endpunkt `PUT /v1/creators/:creatorId/collections/:collectionId/order`, in der Mandanten-Matrix geprüft.
+- **Tests:**
+  - Domäne 608 bestanden (neu: Arten, Teilnummer unter dem, was ein Leser findet, Prüfung der Reihenfolge).
+  - Datenbank 604 bestanden (neu: neuer Teil ans Ende, Platz bleibt beim Speichern, Position nie negativ).
+  - API 1043 bestanden. Neu sind zwei Tests:
+    - Anlegen als Serie, Teile in Reihenfolge, Entwürfe im Editor und nicht bei Fans, neue Reihenfolge, veraltete oder doppelte Reihenfolge, Reihenfolge einer Sammlung, unbekannte Serie, zwei Serien je Beitrag.
+    - Verborgener Teil nicht gezählt und nicht genannt; 22 Teile über zwei Seiten in Reihenfolge; Suche in einer Serie.
+    - Mandanten-Matrix mit dem neuen Endpunkt.
+  - Worker 293 und Web 428 bestanden (neu: Teil verschieben, zweite Serie ersetzt die erste, Art beim Anlegen).
+  - Browser Chromium 1440 und 390 px, neuer Test in `sammlungen.spec.ts`: Serie anlegen, Teile ordnen mit Fokus, Fan sieht «Teil 1 von 3 · Die Reise», kein «Nächster Teil» beim letzten Teil, Filter in Reihenfolge, «Nächster Teil» setzt den Fokus, Barrierefreiheit. Ergebnis: 2 bestanden.
+  - Beim ersten Lauf fiel der Test durch, weil der Abschnitt «Beiträge» erst mit einem Beitrag erscheint; der Test legt jetzt zuerst die Serie und ihre Teile an.
+  - Ganze Browser-Suite danach: 276 bestanden, keiner fehlgeschlagen (14,7 Minuten).
+- **Ansicht:** bei 390 und 1440 px geprüft, Fotos in `bilder/30-entscheide/` (`serie-anlegen-*`, `serie-reihenfolge-*`, `serie-fan-*`).
+- **Offen:** Ein Beitrag in einer Serie im Papierkorb, der danach in eine zweite Serie kommt, wäre nach dem Zurückholen der ersten in zwei Serien. Die Fan-Ansicht zeigt dann die erste. Das ist ein Randfall, und Daten gehen dabei nicht verloren.

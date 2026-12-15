@@ -926,7 +926,8 @@
       "tagsTooLong": "A keyword has at most {max} characters.",
       "tagsInvalid": "Keywords consist of letters, digits, spaces and hyphens.",
       "tagsRepeated": "Each keyword only once.",
-      "collectionUnknown": "One of the collections no longer exists. Choose the collections again."
+      "collectionUnknown": "One of the collections no longer exists. Choose the collections again.",
+      "seriesOne": "A post is in one series at most. Choose one."
     },
     "editButton": "Edit",
     "deleted": "Post deleted.",
@@ -963,7 +964,13 @@
     "noneFoundText": "Try other words or reset the filters.",
     "resetFilters": "Reset filters",
     "imageDescription": "Description (for screen readers)",
-    "imageDescriptionHint": "Optional. Say in one sentence what the picture shows. At most 300 characters."
+    "imageDescriptionHint": "Optional. Say in one sentence what the picture shows. At most 300 characters.",
+    "seriesChoice": "{title} (series)",
+    "seriesOneHint": "A post is in one series at most. New parts go at the end.",
+    "seriesPart": "Part {part} of {parts}",
+    "seriesOf": "Part {part} of {parts} · {title}",
+    "nextPart": "Next part",
+    "nextPartLabel": "Next part of “{title}”"
   },
   "glass": {
     "open": "Set up frosted glass",
@@ -1023,7 +1030,7 @@
   "collections": {
     "open": "Collections",
     "title": "Collections",
-    "lede": "Group posts, for example by topic. Fans choose a collection and see only its posts. You put a post in a collection in its further settings.",
+    "lede": "Group posts, for example by topic, or as a series in a fixed order. Fans choose a collection and see only its posts. You put a post in a collection in its further settings.",
     "empty": "No collection yet.",
     "new": "New collection",
     "edit": "Edit collection",
@@ -1044,7 +1051,32 @@
       "titleTooLong": "The title has at most {max} characters.",
       "descriptionTooLong": "The description has at most {max} characters.",
       "titleTaken": "There is already a collection with this title."
-    }
+    },
+    "kind": "Kind",
+    "kinds": {
+      "collection": "Collection",
+      "series": "Series"
+    },
+    "kindsText": {
+      "collection": "The newest posts first.",
+      "series": "Parts in a fixed order. Fans see “Part 2 of 5” and read on with “Next part”."
+    },
+    "kindFixed": "Whether it is a collection or a series stays as chosen when it was made.",
+    "parts": "{count, plural, =0 {Series, no part yet} one {Series, # part} other {Series, # parts}}",
+    "orderLabel": "Change the order of {title}",
+    "orderTitle": "Order of “{title}”",
+    "orderLede": "Fans read the parts in this order. Drafts appear once they are published.",
+    "orderNone": "No part yet. You put a post in the series in its further settings.",
+    "partNumber": "{part}.",
+    "draft": "Draft",
+    "scheduled": "Scheduled",
+    "up": "Move {title} up",
+    "down": "Move {title} down",
+    "orderSave": "Save the order",
+    "orderSaved": "Order saved.",
+    "orderStale": "The parts have changed meanwhile. Open the order again.",
+    "addSeries": "Create series",
+    "createdSeries": "Series created."
   },
   "studio": {
     "members": {

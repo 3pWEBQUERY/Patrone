@@ -978,6 +978,16 @@ function Editor({
       showOffers(result.data);
       return null;
     },
+    order: async (id, postIds) => {
+      const result = await request<PageEditorView>(
+        `${creatorBase}/collections/${id}/order`,
+        'PUT',
+        { postIds },
+      );
+      if (!result.ok) return result.code;
+      showOffers(result.data);
+      return null;
+    },
   };
 
   // ── Going live (PRD MB-5 to MB-9, S-6) ────────────────────────────────
