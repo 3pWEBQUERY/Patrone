@@ -57,6 +57,9 @@ async function creatorWithContent() {
       publishedAt: at(-DAY),
     },
   });
+  await tenant.faqEntry.create({
+    data: { creatorId: creator.id, position: 0, question: 'Wo wohnst du?', answer: 'In Bern.' },
+  });
   const tier = await tenant.tier.create({
     data: { creatorId: creator.id, name: 'Unterstützer', position: 0 },
   });
@@ -418,8 +421,11 @@ describe('deleting a creator account (F-15)', () => {
       seoDescription: '',
       avatarId: null,
       coverId: null,
+      logoId: null,
       publishedAt: null,
     });
+    // F-05: the FAQ goes with «Über mich».
+    expect(await ctx.client.faqEntry.count({ where: { creatorId: creator.id } })).toBe(0);
     for (const [model, id] of [
       [ctx.client.media, picture.id],
       [ctx.client.tier, tier.id],

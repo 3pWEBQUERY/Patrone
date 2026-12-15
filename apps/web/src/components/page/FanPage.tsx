@@ -16,6 +16,8 @@ import {
   coverSources,
   fanCalls,
   fanSectionsOf,
+  logoSource,
+  lookAttributes,
   paragraphsOf,
   sectionAnchor,
   tabsOf,
@@ -75,7 +77,12 @@ export function FanPage({
   // «Nachricht schreiben» where the access check lets the visitor write (section 24).
   const writing = useWriting();
   return (
-    <article className={styles.sheet} style={accentStyle(page.accentColor)} aria-label={page.name}>
+    <article
+      className={styles.sheet}
+      style={accentStyle(page.accentColor)}
+      aria-label={page.name}
+      {...lookAttributes(page)}
+    >
       <PageClosingContext.Provider value={page.closing}>
         {top}
         <Cover source={page.cover === null ? null : coverSources(page.creatorId, page.cover.id)} />
@@ -84,7 +91,10 @@ export function FanPage({
             name={page.name}
             src={page.avatar === null ? null : avatarSource(page.creatorId, page.avatar.id)}
           />
-          <h1 className={styles.name}>{page.name}</h1>
+          <PageName
+            name={page.name}
+            logo={page.logo === null ? null : logoSource(page.creatorId, page.logo.id)}
+          />
           <TypesLine types={page.types} />
           {page.tagline !== '' && <p className={styles.tagline}>{page.tagline}</p>}
           <Calls
@@ -292,6 +302,18 @@ export function Cover({
       )}
       {children}
     </div>
+  );
+}
+
+/**
+ * The name in the head of the page; a logo stands in its place and carries
+ * the name for screen readers (F-38).
+ */
+export function PageName({ name, logo }: { name: string; logo: string | null }) {
+  return (
+    <h1 className={styles.name}>
+      {logo === null ? name : <img className={styles.logo} src={logo} alt={name} />}
+    </h1>
   );
 }
 

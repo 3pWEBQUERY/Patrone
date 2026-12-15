@@ -147,7 +147,7 @@ interface Variant {
 /** What the worker stores for a file that passed its check. */
 async function checked(
   creatorId: string,
-  purpose: 'avatar' | 'cover' | 'image' | 'file',
+  purpose: 'avatar' | 'cover' | 'image' | 'file' | 'logo',
   variants: readonly Variant[],
   options: { fileName?: string } = {},
 ): Promise<string> {
@@ -548,6 +548,20 @@ describe('getting a file', () => {
     `${base(creatorId)}/${mediaId}/files/${variant}`;
   const get = (who: Identity, url: string, cookies: Record<string, string> = {}) =>
     test.app.inject(as(who, { method: 'GET', url, cookies }));
+
+  it('serves the logo of a page like its profile picture: scaled, public (F-38)', async () => {
+    const small = bytes('Logo, 600 breit');
+    const logo = await checked(a.creatorId, 'logo', [
+      { name: 'original', contentType: 'image/png', body: bytes('ganzes Logo') },
+      { name: 'w600', contentType: 'image/webp', body: small },
+    ]);
+    const response = await get(ANONYMOUS, fileUrl(a.creatorId, logo, 'w600'));
+    expect(response.statusCode).toBe(200);
+    expect(response.rawPayload).toEqual(small);
+    expect(response.headers['cache-control']).toBe('public, max-age=86400');
+    expect((await get(ANONYMOUS, fileUrl(a.creatorId, logo, 'original'))).statusCode).toBe(401);
+    expect((await get(fan, fileUrl(a.creatorId, logo, 'original'))).statusCode).toBe(403);
+  });
 
   it('serves public pictures directly, for caches to keep', async () => {
     const small = bytes('quadratisches Profilbild');

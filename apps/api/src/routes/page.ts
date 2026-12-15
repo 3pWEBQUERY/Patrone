@@ -20,6 +20,7 @@ import {
   AREAS,
   chooseArea,
   cityTooLong,
+  DEFAULT_PAGE_COLOR,
   FAQ_ANSWER_MAX_LENGTH,
   FAQ_MAX_ENTRIES,
   FAQ_QUESTION_MAX_LENGTH,
@@ -30,6 +31,8 @@ import {
   normalizeColor,
   normalizeFaqAnswer,
   normalizeFaqQuestion,
+  PAGE_FONTS,
+  PAGE_MODES,
   PAGE_SECTIONS,
   pageNameProblem,
   SEARCH_MAX_LENGTH,
@@ -117,6 +120,12 @@ const pageBody = z
     accentColor: z.string().max(20),
     avatarId: z.uuid().nullable(),
     coverId: z.uuid().nullable(),
+    /** The logo in place of the name (F-38); null removes it. */
+    logoId: z.uuid().nullable(),
+    /** «Klar» or «Elegant» (F-38). */
+    font: z.enum(PAGE_FONTS),
+    /** «Hell», «Dunkel» or «Wie das Gerät» (F-38). */
+    mode: z.enum(PAGE_MODES),
     /** For search engines (S-6); empty for the page's name and description. */
     seoTitle: z.string().max(1000),
     seoDescription: z.string().max(1000),
@@ -181,7 +190,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       schema: {
         tags: ['Seite'],
         summary:
-          'Name, description, «Über mich», colour, pictures, search engine texts or the feed listing of the page',
+          'Name, description, «Über mich», colour, font, light or dark, pictures and logo, search engine texts or the feed listing of the page',
         params: creatorParams,
         body: pageBody,
         response: { 200: editorView },
@@ -197,6 +206,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         about?: string;
         avatarId?: string | null;
         coverId?: string | null;
+        logoId?: string | null;
         seoTitle?: string;
         seoDescription?: string;
         discoverable?: boolean;
@@ -242,9 +252,11 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         if (normalized === null) throw unprocessable('color_invalid', 'Choose a colour');
         color = normalized;
       }
+      const pictureFields = { avatar: 'avatarId', cover: 'coverId', logo: 'logoId' } as const;
       for (const [purpose, id] of [
         ['avatar', body.avatarId],
         ['cover', body.coverId],
+        ['logo', body.logoId],
       ] as const) {
         if (id === undefined) continue;
         if (id !== null) {
@@ -261,18 +273,23 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
             throw unprocessable('picture_unavailable', `The ${purpose} picture is not available`);
           }
         }
-        pageData[purpose === 'avatar' ? 'avatarId' : 'coverId'] = id;
+        pageData[pictureFields[purpose]] = id;
       }
 
       await tenant.transaction(async (tx) => {
         if (Object.keys(pageData).length > 0) {
           await tx.page.update({ where: { creatorId }, data: pageData });
         }
-        if (color !== undefined) {
+        const look = {
+          ...(color === undefined ? {} : { accentColor: color }),
+          ...(body.font === undefined ? {} : { font: body.font }),
+          ...(body.mode === undefined ? {} : { mode: body.mode }),
+        };
+        if (Object.keys(look).length > 0) {
           await tx.theme.upsert({
             where: { creatorId },
-            create: { creatorId, accentColor: color },
-            update: { accentColor: color },
+            create: { creatorId, accentColor: DEFAULT_PAGE_COLOR, ...look },
+            update: look,
           });
         }
       });

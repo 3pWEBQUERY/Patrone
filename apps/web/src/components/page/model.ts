@@ -7,6 +7,8 @@ import {
   type ChecklistItemId,
   type CreatorType,
   type LaterAudience,
+  type PageFont,
+  type PageMode,
   type PageSection,
   type PostAudience,
   type PostKind,
@@ -387,8 +389,13 @@ export interface PageEditorView {
   readonly tagline: string;
   readonly about: string;
   readonly accentColor: string;
+  /** The look of the page (F-38): «Klar» or «Elegant», light, dark or as the device. */
+  readonly font: PageFont;
+  readonly mode: PageMode;
   readonly avatar: MediaRef | null;
   readonly cover: MediaRef | null;
+  /** Stands in place of the name in the head of the page (F-38). */
+  readonly logo: MediaRef | null;
   readonly types: readonly CreatorType[];
   /** The sections on the page, in their order. */
   readonly sections: readonly PageSection[];
@@ -505,9 +512,12 @@ export interface PublicPageView {
   readonly name: string;
   readonly tagline: string;
   readonly accentColor: string;
+  readonly font: PageFont;
+  readonly mode: PageMode;
   /** Only pictures that passed the check. */
   readonly avatar: { readonly id: string } | null;
   readonly cover: { readonly id: string } | null;
+  readonly logo: { readonly id: string } | null;
   readonly types: readonly CreatorType[];
   /** The creator's main currency; fans may switch to another one with prices. */
   readonly currency: string;
@@ -636,6 +646,19 @@ export function coverSources(creatorId: string, mediaId: string): { src: string;
 
 export function avatarSource(creatorId: string, mediaId: string): string {
   return `/v1/creators/${creatorId}/media/${mediaId}/files/s400`;
+}
+
+/** The logo in the width the worker makes (packages/media, F-38). */
+export function logoSource(creatorId: string, mediaId: string): string {
+  return `/v1/creators/${creatorId}/media/${mediaId}/files/w600`;
+}
+
+/** The look of a page as attributes of its sheet; the CSS reads them (F-38). */
+export function lookAttributes(look: { font: PageFont; mode: PageMode }): {
+  'data-font': PageFont;
+  'data-mode': PageMode;
+} {
+  return { 'data-font': look.font, 'data-mode': look.mode };
 }
 
 /** A stored version of an upload; the API checks access and sends a signed link. */

@@ -337,6 +337,90 @@ test.describe('Mein Bereich', () => {
     await expect(page.getByRole('heading', { name: 'FAQ', level: 2 })).toHaveCount(0);
   });
 
+  test('changes font, mode and logo of the page (F-38)', async ({ page }) => {
+    const creator = await openMyArea(page, 'mb-look');
+    const sheet = page.getByRole('article', { name: 'Deine Seite' });
+    await page.getByRole('button', { name: 'Aussehen' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Aussehen deiner Seite' });
+    await expect(dialog.getByRole('radio', { name: /^Klar/ })).toBeFocused();
+    await expect(dialog.getByRole('radio', { name: /^Klar/ })).toBeChecked();
+    await expect(dialog.getByRole('radio', { name: /^Hell/ })).toBeChecked();
+    await expectNoBlockingFindings(page);
+
+    // Font and mode are saved at once; the editor shows the font and stays light.
+    const saved = () =>
+      page.waitForResponse(
+        (response) => response.url().endsWith('/page') && response.request().method() === 'PATCH',
+      );
+    let answer = saved();
+    await dialog.getByRole('radio', { name: /^Elegant/ }).check();
+    expect((await answer).status()).toBe(200);
+    await expect(sheet).toHaveAttribute('data-font', 'elegant');
+    await expect(sheet.getByRole('textbox', { name: 'Name deiner Seite' })).toHaveCSS(
+      'font-style',
+      'italic',
+    );
+    answer = saved();
+    await dialog.getByRole('radio', { name: /^Dunkel/ }).check();
+    expect((await answer).status()).toBe(200);
+    await expect(dialog.getByText('Beim Bearbeiten bleibt die Seite hell.')).toBeVisible();
+    await expect(sheet).toHaveCSS('background-color', 'rgb(251, 247, 239)');
+
+    // The logo: PNG with a transparent background.
+    await dialog.getByLabel('Logo hochladen').setInputFiles({
+      name: 'logo.png',
+      mimeType: 'image/png',
+      buffer: pngPicture(1200, 300, [251, 247, 239]),
+    });
+    await expect(page.getByText('Logo gespeichert.')).toBeVisible({ timeout: 60_000 });
+    await expect(dialog.getByRole('img', { name: 'Dein Logo' })).toBeVisible();
+    await expect(dialog.getByLabel('Logo ersetzen')).toBeAttached();
+    await dialog.getByRole('button', { name: 'Fertig' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(sheet.getByRole('img', { name: 'Dein Logo' })).toBeVisible();
+
+    // Fans see the dark page with the logo in place of the name, once checked.
+    await expect(async () => {
+      await page.reload();
+      await page.getByRole('radio', { name: /Als Fan/ }).check();
+      const fan = page.getByRole('article', { name: creator.name });
+      await expect(fan.getByRole('heading', { level: 1, name: creator.name })).toBeVisible();
+      await expect(fan.getByRole('heading', { level: 1 }).getByRole('img')).toBeVisible({
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 60_000 });
+    const fan = page.getByRole('article', { name: creator.name });
+    await expect(fan).toHaveAttribute('data-mode', 'dark');
+    await expect(fan).toHaveCSS('background-color', 'rgb(36, 35, 51)');
+    await expect(fan.getByRole('heading', { level: 2 }).first()).toHaveCSS('font-style', 'italic');
+    await expectNoBlockingFindings(page);
+
+    // The studio's card «Design» says what is set and opens the same dialog.
+    await page.goto('/studio/einstellungen');
+    await expect(page.getByText('Schrift «Elegant», Modus «Dunkel».')).toBeVisible();
+    await page.getByRole('button', { name: 'Aussehen ändern' }).click();
+    dialog = page.getByRole('dialog', { name: 'Aussehen deiner Seite' });
+    answer = saved();
+    await dialog.getByRole('radio', { name: /^Wie das Gerät/ }).check();
+    expect((await answer).status()).toBe(200);
+    answer = saved();
+    await dialog.getByRole('button', { name: 'Logo entfernen' }).click();
+    expect((await answer).status()).toBe(200);
+    await expect(dialog.getByRole('img', { name: 'Dein Logo' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Fertig' }).click();
+    await expect(page.getByText('Schrift «Elegant», Modus «Wie das Gerät».')).toBeVisible();
+
+    // «Wie das Gerät» follows the device; the name is back without the logo.
+    await page.goto('/mein-bereich');
+    await page.getByRole('radio', { name: /Als Fan/ }).check();
+    const fanAgain = page.getByRole('article', { name: creator.name });
+    await expect(fanAgain.getByRole('heading', { level: 1 })).toHaveText(creator.name);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(fanAgain).toHaveCSS('background-color', 'rgb(36, 35, 51)');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(fanAgain).toHaveCSS('background-color', 'rgb(251, 247, 239)');
+  });
+
   test('changes the pictures', async ({ page }) => {
     await openMyArea(page, 'mb-pictures');
     await page.getByLabel('Profilbild hochladen').setInputFiles({

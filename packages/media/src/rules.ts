@@ -7,21 +7,29 @@ import { z } from 'zod';
  * removed from pictures.
  */
 
-export const MEDIA_PURPOSES = ['avatar', 'cover', 'image', 'file', 'audio', 'video'] as const;
+export const MEDIA_PURPOSES = [
+  'avatar',
+  'cover',
+  'image',
+  'file',
+  'audio',
+  'video',
+  'logo',
+] as const;
 export type MediaPurpose = (typeof MEDIA_PURPOSES)[number];
 
 /**
- * Profile and cover pictures are public (PRD section 10: the API delivers
- * them, a cache keeps them). Everything else leaves the bucket only through
- * a signed link after the access check.
+ * Profile and cover pictures and the logo (F-38) are public (PRD section 10:
+ * the API delivers them, a cache keeps them). Everything else leaves the
+ * bucket only through a signed link after the access check.
  */
-const PUBLIC_PURPOSES: ReadonlySet<MediaPurpose> = new Set(['avatar', 'cover']);
+const PUBLIC_PURPOSES: ReadonlySet<MediaPurpose> = new Set(['avatar', 'cover', 'logo']);
 
 export function isPublicPurpose(purpose: MediaPurpose): boolean {
   return PUBLIC_PURPOSES.has(purpose);
 }
 
-const PICTURE_PURPOSES: ReadonlySet<MediaPurpose> = new Set(['avatar', 'cover', 'image']);
+const PICTURE_PURPOSES: ReadonlySet<MediaPurpose> = new Set(['avatar', 'cover', 'image', 'logo']);
 
 export function isPicturePurpose(purpose: MediaPurpose): boolean {
   return PICTURE_PURPOSES.has(purpose);
@@ -129,6 +137,11 @@ export const VARIANTS: Readonly<Record<MediaPurpose, readonly VariantSpec[]>> = 
   file: [],
   audio: [],
   video: [],
+  /**
+   * The logo in the head of the page (F-38), at most 600 px wide; WebP keeps
+   * the transparency of a PNG.
+   */
+  logo: [{ name: 'w600', fit: 'width', size: 600 }],
 };
 
 /**

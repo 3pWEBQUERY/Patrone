@@ -332,11 +332,19 @@ export {
 } from './creator/areas';
 export {
   DEFAULT_PAGE_COLOR,
+  DEFAULT_PAGE_FONT,
+  DEFAULT_PAGE_MODE,
+  isPageFont,
+  isPageMode,
   normalizeColor,
   PAGE_COLORS,
+  PAGE_FONTS,
+  PAGE_MODES,
   presetColor,
   contrastRatio,
   readableOn,
+  type PageFont,
+  type PageMode,
 } from './creator/look';
 export {
   checkTierPrice,

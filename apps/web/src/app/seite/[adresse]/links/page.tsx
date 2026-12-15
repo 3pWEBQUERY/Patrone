@@ -4,9 +4,15 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
-import { Avatar, Cover, MadeWith } from '../../../../components/page/FanPage';
+import { Avatar, Cover, MadeWith, PageName } from '../../../../components/page/FanPage';
 import { pageUrl } from '../../../../components/page/host';
-import { accentStyle, avatarSource, coverSources } from '../../../../components/page/model';
+import {
+  accentStyle,
+  avatarSource,
+  coverSources,
+  logoSource,
+  lookAttributes,
+} from '../../../../components/page/model';
 import { priceText } from '../../../../components/page/offers';
 import { linkEntries, previewOf, type LinkEntry } from '../../../../components/page/seo';
 import styles from '../../../../components/page/Page.module.css';
@@ -80,7 +86,11 @@ export default async function LinkPage({ params }: LinkPageProps) {
   return (
     <div className={styles.public}>
       <main id="main" className={styles.linksWork}>
-        <article className={styles.sheet} style={accentStyle(page.accentColor)}>
+        <article
+          className={styles.sheet}
+          style={accentStyle(page.accentColor)}
+          {...lookAttributes(page)}
+        >
           <Cover
             source={page.cover === null ? null : coverSources(page.creatorId, page.cover.id)}
           />
@@ -89,7 +99,10 @@ export default async function LinkPage({ params }: LinkPageProps) {
               name={page.name}
               src={page.avatar === null ? null : avatarSource(page.creatorId, page.avatar.id)}
             />
-            <h1 className={styles.name}>{page.name}</h1>
+            <PageName
+              name={page.name}
+              logo={page.logo === null ? null : logoSource(page.creatorId, page.logo.id)}
+            />
             {page.tagline !== '' && <p className={styles.tagline}>{page.tagline}</p>}
           </div>
           <nav className={styles.links} aria-label={t('links.label', { name: page.name })}>

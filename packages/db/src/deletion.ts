@@ -123,8 +123,11 @@ async function clearCreators(
         seoDescription: '',
         avatarId: null,
         coverId: null,
+        logoId: null,
       },
     });
+    // The questions of the FAQ are the creator's own words, like «Über mich» (F-05).
+    await tx.faqEntry.deleteMany({ where: { creatorId } });
   }
   const ids = [...creatorIds];
   const live = { creatorId: { in: ids }, deletedAt: null };

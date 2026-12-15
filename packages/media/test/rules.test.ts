@@ -26,7 +26,7 @@ const limits = { imageMaxBytes: 15 * 1024 * 1024, fileMaxBytes: 500 * 1024 * 102
 
 describe('upload rules', () => {
   it('take pictures as JPG, PNG or WebP up to the picture limit', () => {
-    for (const purpose of ['avatar', 'cover', 'image'] as const) {
+    for (const purpose of ['avatar', 'cover', 'image', 'logo'] as const) {
       expect(isPicturePurpose(purpose)).toBe(true);
       expect(acceptedTypes(purpose)).toEqual(['image/jpeg', 'image/png', 'image/webp']);
       expect(maxBytes(purpose, limits)).toBe(15 * 1024 * 1024);
@@ -56,7 +56,10 @@ describe('upload rules', () => {
   });
 
   it('make only profile and cover pictures public, never their original', () => {
-    expect(MEDIA_PURPOSES.filter(isPublicPurpose)).toEqual(['avatar', 'cover']);
+    expect(MEDIA_PURPOSES.filter(isPublicPurpose)).toEqual(['avatar', 'cover', 'logo']);
+    // F-38: the logo is public in its scaled version only.
+    expect(isPublicVariant('logo', 'w600')).toBe(true);
+    expect(isPublicVariant('logo', ORIGINAL)).toBe(false);
     expect(isPublicVariant('avatar', 's400')).toBe(true);
     expect(isPublicVariant('cover', 'w1800')).toBe(true);
     expect(isPublicVariant('avatar', ORIGINAL)).toBe(false);
@@ -69,6 +72,7 @@ describe('upload rules', () => {
     const blur = VARIANTS.image.filter((variant) => variant.fit === 'blur');
     expect(blur.map((variant) => variant.name)).toEqual(['blur-1', 'blur-2', 'blur-3']);
     expect(VARIANTS.avatar).toEqual([{ name: 's400', fit: 'square', size: 400 }]);
+    expect(VARIANTS.logo).toEqual([{ name: 'w600', fit: 'width', size: 600 }]);
     expect(Math.max(...VARIANTS.cover.map((variant) => variant.size))).toBe(1800);
     expect(VARIANTS.file).toEqual([]);
     const names = Object.values(VARIANTS).flatMap((list) => list.map((variant) => variant.name));

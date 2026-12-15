@@ -132,7 +132,8 @@ function useLatest<T>(value: T): RefObject<T> {
 export type StudioDialog =
   | { kind: 'tier' | 'product'; id: string | null }
   | { kind: 'post'; post: PostEditView | null }
-  | { kind: 'collections' };
+  | { kind: 'collections' }
+  | { kind: 'look' };
 
 /** A change on the card «Entdecken» (F-29). */
 export interface DiscoveryChange {
@@ -2021,6 +2022,7 @@ function SettingsArea(props: PanelProps) {
   const nav = useTranslations('studio.nav');
   const areasT = useTranslations('onboarding.areas');
   const colors = useTranslations('onboarding.look');
+  const lookT = useTranslations('page.look');
   const toast = useToast();
   const host = pageHost(view.address, view.settings.domain);
   const [busy, setBusy] = useState<Area | null>(null);
@@ -2103,6 +2105,18 @@ function SettingsArea(props: PanelProps) {
               </label>
             ))}
           </fieldset>
+        </div>
+        <div className={styles.setting}>
+          <b>{t('look')}</b>
+          <small>
+            {t('lookText', {
+              font: lookT(`fonts.${view.font}`),
+              mode: lookT(`modes.${view.mode}`),
+            })}
+          </small>
+          <Button variant="line" size="small" onClick={() => props.onOpen({ kind: 'look' })}>
+            {t('lookChange')}
+          </Button>
         </div>
         <div className={styles.setting}>
           <b>{t('pictures')}</b>

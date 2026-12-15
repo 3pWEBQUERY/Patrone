@@ -764,3 +764,64 @@
   font-size: 13.5px;
   line-height: 1.45;
 }
+
+/* The look of the page (F-38): its dialog and the logo above the name. */
+.fontSample[data-font='elegant'] {
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 20px;
+}
+.logoPreview {
+  display: flex;
+  align-items: center;
+  min-height: 84px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-s);
+  /* A check pattern shows where the logo is transparent. */
+  background: repeating-conic-gradient(#e9e2d4 0 25%, #fbf7ef 0 50%) 0 0 / 16px 16px;
+}
+.logoPreview img {
+  max-width: 100%;
+  max-height: 60px;
+  object-fit: contain;
+}
+.logoActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+.logoUpload {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--field);
+  border-radius: 30px;
+  background: var(--surface);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+.logoUpload:hover {
+  border-color: var(--ink);
+}
+.logoUpload:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.logoUpload svg {
+  width: 16px;
+  height: 16px;
+}
+.logoUpload[aria-busy='true'] {
+  cursor: progress;
+}
+.headLogo {
+  margin-top: 16px;
+}

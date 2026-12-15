@@ -20,8 +20,12 @@ import {
   chooseArea,
   CREATOR_TYPES,
   DEFAULT_PAGE_COLOR,
+  DEFAULT_PAGE_FONT,
+  DEFAULT_PAGE_MODE,
   isVisibleForFans,
   MEMBERSHIP_INTERVALS,
+  PAGE_FONTS,
+  PAGE_MODES,
   PAGE_SECTIONS,
   POST_AUDIENCES,
   PRICE_KINDS,
@@ -137,6 +141,10 @@ export const editorView = z.object({
   accentColor: z.string(),
   avatar: mediaRef.nullable(),
   cover: mediaRef.nullable(),
+  /** The logo in place of the name (F-38). */
+  logo: mediaRef.nullable(),
+  font: z.enum(PAGE_FONTS),
+  mode: z.enum(PAGE_MODES),
   types: z.array(z.enum(CREATOR_TYPES)),
   /** The sections on the page, in their order. */
   sections: z.array(z.enum(PAGE_SECTIONS)),
@@ -259,6 +267,11 @@ export const publicView = z.object({
   /** Pictures only once checked; fans never see one that is still processed. */
   avatar: z.object({ id: z.string() }).nullable(),
   cover: z.object({ id: z.string() }).nullable(),
+  /** In place of the name (F-38); the name stays for screen readers. */
+  logo: z.object({ id: z.string() }).nullable(),
+  /** «Klar» or «Elegant», and light, dark or as the device is (F-38). */
+  font: z.enum(PAGE_FONTS),
+  mode: z.enum(PAGE_MODES),
   types: z.array(z.enum(CREATOR_TYPES)),
   /** The creator's main currency; fans may pick another the creator has prices in. */
   currency: z.string(),
@@ -324,10 +337,14 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
         faqShown: true,
         avatar: { select: { id: true, status: true, deletedAt: true } },
         cover: { select: { id: true, status: true, deletedAt: true } },
+        logo: { select: { id: true, status: true, deletedAt: true } },
         ...GLASS_SELECT,
       },
     }),
-    tenant.theme.findUnique({ where: { creatorId }, select: { accentColor: true } }),
+    tenant.theme.findUnique({
+      where: { creatorId },
+      select: { accentColor: true, font: true, mode: true },
+    }),
     loadOffers(tenant, currencies),
     tenant.tipSettings.findUnique({
       where: { creatorId },
@@ -342,6 +359,8 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
     creator,
     page,
     accentColor: theme?.accentColor ?? DEFAULT_PAGE_COLOR,
+    font: theme?.font ?? DEFAULT_PAGE_FONT,
+    mode: theme?.mode ?? DEFAULT_PAGE_MODE,
     glass: glassOfPage(page),
     choices,
     sections: sectionsOn(order, {
@@ -429,6 +448,9 @@ export async function editorOf(
     accentColor: page.accentColor,
     avatar: picture(page.page.avatar),
     cover: picture(page.page.cover),
+    logo: picture(page.page.logo),
+    font: page.font,
+    mode: page.mode,
     types: creator.types,
     sections: page.sections,
     currency: page.offers.currency,
@@ -562,6 +584,9 @@ export function fanViewOf(
     accentColor: loaded.accentColor,
     avatar: ready(page.avatar),
     cover: ready(page.cover),
+    logo: ready(page.logo),
+    font: loaded.font,
+    mode: loaded.mode,
     types: creator.types,
     currency: loaded.offers.currency,
     closing: membership.closing,

@@ -536,6 +536,8 @@ enum MediaPurpose {
   audio
   /// Video of a post, delivered as a file until section 16 streams it.
   video
+  /// The logo in the head of a page (F-38).
+  logo
 
   @@map("media_purpose")
 }
@@ -603,6 +605,7 @@ model Media {
   uploader     User                  @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
   avatarOf     Page[]                @relation("PageAvatar")
   coverOf      Page[]                @relation("PageCover")
+  logoOf       Page[]                @relation("PageLogo")
   products     ProductFile[]
   posts        PostMedia[]
   reports      Report[]
@@ -661,6 +664,9 @@ model Page {
   /// purpose). A file removed for good leaves the page without it.
   avatarId             String?   @map("avatar_id") @db.Uuid
   coverId              String?   @map("cover_id") @db.Uuid
+  /// The logo in place of the name in the head of the page (F-38; trigger:
+  /// same creator, right purpose). The name stays for screen readers.
+  logoId               String?   @map("logo_id") @db.Uuid
   /// The frosted glass of the page's posts (M-7); a post can have its own.
   /// Strength 1 to 3 (check constraint), matching the blurred variants.
   glassStrength        Int       @default(2) @map("glass_strength") @db.SmallInt
@@ -693,12 +699,32 @@ model Page {
   creator  Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   avatar   Media?        @relation("PageAvatar", fields: [avatarId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   cover    Media?        @relation("PageCover", fields: [coverId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  logo     Media?        @relation("PageLogo", fields: [logoId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   sections PageSection[]
   faq      FaqEntry[]
 
   @@index([avatarId])
   @@index([coverId])
+  @@index([logoId])
   @@map("pages")
+}
+
+/// «Klar» (Instrument Sans) or «Elegant» (name and headings in Instrument
+/// Serif italic), F-38.
+enum PageFont {
+  clear
+  elegant
+
+  @@map("page_font")
+}
+
+/// «Hell», «Dunkel» or «Wie das Gerät» (F-38).
+enum PageMode {
+  light
+  dark
+  system
+
+  @@map("page_mode")
 }
 
 enum PageSectionKind {
@@ -753,11 +779,14 @@ model PageSection {
   @@map("page_sections")
 }
 
-/// The look of a page (ON-5). Section 6 adds font, logo and light or dark.
+/// The look of a page (ON-5, S-4): colour, font and light or dark (F-38).
+/// The logo is on the page, next to the other pictures.
 model Theme {
   creatorId   String   @id @map("creator_id") @db.Uuid
   /// #rrggbb in lower case (check constraint).
   accentColor String   @map("accent_color")
+  font        PageFont @default(clear)
+  mode        PageMode @default(light)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 

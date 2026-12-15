@@ -627,6 +627,42 @@
         "answerMissing": "Schreib eine Antwort.",
         "answerTooLong": "Die Antwort hat höchstens {max} Zeichen."
       }
+    },
+    "logoSaved": "Logo gespeichert.",
+    "logoRemoved": "Logo entfernt. Dein Name steht wieder im Kopf der Seite.",
+    "logoShown": "Dein Logo",
+    "lookSaved": "Aussehen gespeichert.",
+    "lookButton": "Aussehen",
+    "look": {
+      "title": "Aussehen deiner Seite",
+      "done": "Fertig",
+      "font": "Schrift",
+      "fonts": {
+        "clear": "Klar",
+        "elegant": "Elegant"
+      },
+      "fontsText": {
+        "clear": "Name und Titel schlicht und gerade.",
+        "elegant": "Name und Titel in kursiver Serifenschrift."
+      },
+      "mode": "Modus",
+      "modes": {
+        "light": "Hell",
+        "dark": "Dunkel",
+        "system": "Wie das Gerät"
+      },
+      "modesText": {
+        "light": "Helles Papier, dunkle Schrift.",
+        "dark": "Dunkler Grund, helle Schrift.",
+        "system": "Hell oder dunkel, wie Fans ihr Gerät eingestellt haben."
+      },
+      "modeHint": "Beim Bearbeiten bleibt die Seite hell. Wie sie dunkel aussieht, zeigt dir die Fan-Ansicht.",
+      "logo": "Logo",
+      "logoText": "Steht im Kopf der Seite an Stelle deines Namens. PNG, JPG oder WebP, am besten mit durchsichtigem Hintergrund.",
+      "logoPreview": "Dein Logo",
+      "logoUpload": "Logo hochladen",
+      "logoChange": "Logo ersetzen",
+      "logoRemove": "Logo entfernen"
     }
   },
   "offers": {
@@ -1622,7 +1658,10 @@
       "cityRemoved": "Ort entfernt.",
       "exportPayments": "Zahlungen exportieren",
       "exportPaymentsText": "Jede Zahlung mit Brutto, Gebühren und Netto als CSV.",
-      "noPaymentsToExport": "Es gibt noch keine Zahlungen zum Exportieren."
+      "noPaymentsToExport": "Es gibt noch keine Zahlungen zum Exportieren.",
+      "look": "Schrift, Modus und Logo",
+      "lookText": "Schrift «{font}», Modus «{mode}».",
+      "lookChange": "Aussehen ändern"
     }
   },
   "email": {

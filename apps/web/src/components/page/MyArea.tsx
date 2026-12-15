@@ -16,6 +16,8 @@ import {
   tipSetAmounts,
   withoutSection,
   withSection,
+  type PageFont,
+  type PageMode,
   type PageSection,
   type StudioArea,
   type TipSetId,
@@ -46,7 +48,7 @@ import {
 import { callApi, type ApiCall, type ApiResult } from '../../auth/api';
 import { priceText as plainAmount, type MediaRef, type MediaStatus } from '../onboarding/model';
 import { useGeneralError } from '../onboarding/steps/common';
-import { PICTURE_TYPES, type PicturePurpose } from '../onboarding/upload';
+import { PICTURE_TYPES, type PagePicturePurpose, type PicturePurpose } from '../onboarding/upload';
 import { Studio, type DiscoveryChange, type StudioDialog } from '../studio/Studio';
 import { areaOfPath, studioPath } from '../studio/model';
 import { isTransient, useSaving, type TrackOptions } from '../saving';
@@ -100,6 +102,7 @@ import { useMediaChecks } from './useMediaChecks';
 import { usePagePictures, usePictureProblem } from './usePagePictures';
 import { SeoDialog } from './SeoDialog';
 import { FaqDialog } from './FaqDialog';
+import { LookDialog } from './LookDialog';
 import page from './Page.module.css';
 import styles from './MyArea.module.css';
 
@@ -149,7 +152,8 @@ type DialogKind =
   | 'payout'
   | 'closure'
   | 'withdrawClosure'
-  | 'faq';
+  | 'faq'
+  | 'look';
 type PageChange = Partial<{
   name: string;
   tagline: string;
@@ -157,6 +161,9 @@ type PageChange = Partial<{
   accentColor: string;
   avatarId: string | null;
   coverId: string | null;
+  logoId: string | null;
+  font: PageFont;
+  mode: PageMode;
   seoTitle: string;
   seoDescription: string;
   discoverable: boolean;
@@ -440,22 +447,27 @@ function Editor({
   // ── Pictures and colour ─────────────────────────────────────────────
   const problemText = usePictureProblem(view.settings.pictureMaxBytes);
   const attach = useCallback(
-    (purpose: PicturePurpose, media: MediaRef | null) => {
+    (purpose: PagePicturePurpose, media: MediaRef | null) => {
       setView((current) => ({ ...current, [purpose]: media }));
+      const id = media?.id ?? null;
       return patch(
-        purpose === 'avatar' ? { avatarId: media?.id ?? null } : { coverId: media?.id ?? null },
+        purpose === 'avatar'
+          ? { avatarId: id }
+          : purpose === 'cover'
+            ? { coverId: id }
+            : { logoId: id },
       );
     },
     [patch],
   );
-  const checked = useCallback((purpose: PicturePurpose, id: string, status: MediaStatus) => {
+  const checked = useCallback((purpose: PagePicturePurpose, id: string, status: MediaStatus) => {
     setView((current) => {
       const picture = current[purpose];
       return picture?.id === id ? { ...current, [purpose]: { id, status } } : current;
     });
   }, []);
   const onPictureSaved = useCallback(
-    (purpose: PicturePurpose) => toast.show(t(purpose === 'avatar' ? 'avatarSaved' : 'coverSaved')),
+    (purpose: PagePicturePurpose) => toast.show(t(`${purpose}Saved`)),
     [t, toast],
   );
   const onPictureProblem = useCallback(
@@ -464,7 +476,7 @@ function Editor({
   );
   const pictures = usePagePictures({
     creatorId,
-    saved: { avatar: view.avatar, cover: view.cover },
+    saved: { avatar: view.avatar, cover: view.cover, logo: view.logo },
     maxBytes: view.settings.pictureMaxBytes,
     csrfToken,
     attach,
@@ -476,6 +488,14 @@ function Editor({
   function chooseColor(hex: string) {
     setView((current) => ({ ...current, accentColor: hex }));
     void patch({ accentColor: hex });
+  }
+
+  /** Font and mode of the page (F-38): saved at once, as the colours are. */
+  function chooseLook(change: { font: PageFont } | { mode: PageMode }) {
+    setView((current) => ({ ...current, ...change }));
+    void patch(change).then((ok) => {
+      if (ok) toast.announce(t('lookSaved'));
+    });
   }
 
   /** The studio's card «Entdecken»: the switch moves at once, back if the server refuses. */
@@ -1291,6 +1311,9 @@ function Editor({
       case 'collections':
         openDialog('collections', null);
         return;
+      case 'look':
+        openDialog('look', null);
+        return;
       case 'tier':
       case 'product':
         openDialog(request.kind, request.id);
@@ -1400,11 +1423,23 @@ function Editor({
             {mode === 'fan' && fan !== null ? (
               <FanPage page={fan} top={sheetBar(false)} foot={<MadeWith home="/" />} as={shownAs} />
             ) : (
-              <article className={page.sheet} aria-label={t('sheetLabel')}>
+              <article className={page.sheet} aria-label={t('sheetLabel')} data-font={view.font}>
                 {sheetBar(true)}
                 <Cover source={pictures.shown.cover}>
                   <div className={styles.coverTools}>
                     <Palette value={view.accentColor} onChange={chooseColor} />
+                    <button
+                      className={styles.chip}
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-label={t('lookButton')}
+                      onClick={() => openDialog('look', null)}
+                    >
+                      <Icon name="art" />
+                      <span className={styles.chipText} aria-hidden="true">
+                        {t('lookButton')}
+                      </span>
+                    </button>
                     <PictureInput
                       purpose="cover"
                       inputRef={coverInput}
@@ -1423,6 +1458,13 @@ function Editor({
                       onFile={(file) => pictures.choose('avatar', file)}
                     />
                   </Avatar>
+                  {pictures.shown.logo !== null && (
+                    <img
+                      className={[page.logo, styles.headLogo].join(' ')}
+                      src={pictures.shown.logo.src}
+                      alt={t('logoShown')}
+                    />
+                  )}
                   <EditableLine
                     as="h1"
                     className={page.name}
@@ -1643,6 +1685,23 @@ function Editor({
           entry={view.faq.find((entry) => entry.id === dialog.id) ?? null}
           onSave={(question, answer) => saveFaq(dialog.id, question, answer)}
           onDelete={() => (dialog.id === null ? Promise.resolve(null) : deleteFaq(dialog.id))}
+          onClosed={dialogClosed}
+        />
+      )}
+      {dialog?.kind === 'look' && (
+        <LookDialog
+          font={view.font}
+          mode={view.mode}
+          logo={pictures.shown.logo?.src ?? null}
+          logoBusy={pictures.busy.logo}
+          onFont={(font) => chooseLook({ font })}
+          onMode={(mode) => chooseLook({ mode })}
+          onLogo={(file) => pictures.choose('logo', file)}
+          onLogoRemove={() => {
+            void attach('logo', null).then((ok) => {
+              if (ok) toast.announce(t('logoRemoved'));
+            });
+          }}
           onClosed={dialogClosed}
         />
       )}

@@ -47,6 +47,9 @@ interface Editor {
   accentColor: string;
   avatar: { id: string; status: string } | null;
   cover: { id: string; status: string } | null;
+  logo: { id: string; status: string } | null;
+  font: string;
+  mode: string;
   types: string[];
   sections: string[];
   currency: string;
@@ -64,6 +67,9 @@ interface FanPage {
   accentColor: string;
   avatar: { id: string } | null;
   cover: { id: string } | null;
+  logo: { id: string } | null;
+  font: string;
+  mode: string;
   currency: string;
   sections: ({ kind: string } & Record<string, unknown>)[];
 }
@@ -242,7 +248,7 @@ describe('editing on the page (MB-2)', () => {
     const other = await creator();
     const picture = async (
       owner: string,
-      purpose: 'avatar' | 'cover',
+      purpose: 'avatar' | 'cover' | 'logo',
       status: 'processing' | 'rejected' = 'processing',
     ) => {
       const user = await client.creatorMember.findFirstOrThrow({ where: { creatorId: owner } });
@@ -291,6 +297,50 @@ describe('editing on the page (MB-2)', () => {
     const removed = await change(who, creatorId, '', { avatarId: null });
     expect(removed.avatar).toBeNull();
     expect(removed.cover).toEqual({ id: coverId, status: 'processing' });
+
+    // F-38: the logo is a picture of its own purpose.
+    const logoId = await picture(creatorId, 'logo');
+    const withLogo = await change(who, creatorId, '', { logoId });
+    expect(withLogo.logo).toEqual({ id: logoId, status: 'processing' });
+    expect((await editor(who, creatorId)).logo).toEqual({ id: logoId, status: 'processing' });
+    await refused(who, creatorId, '', { logoId: coverId }, 'picture_unavailable');
+    await refused(who, creatorId, '', { avatarId: logoId }, 'picture_unavailable');
+    await refused(
+      who,
+      creatorId,
+      '',
+      { logoId: await picture(other.creatorId, 'logo') },
+      'picture_unavailable',
+    );
+    expect((await change(who, creatorId, '', { logoId: null })).logo).toBeNull();
+  });
+
+  it('keeps font and light or dark, «Klar» and «Hell» at first (F-38)', async () => {
+    const { who, creatorId, address } = await creator();
+    const first = await editor(who, creatorId);
+    expect({ font: first.font, mode: first.mode }).toEqual({ font: 'clear', mode: 'light' });
+    const changed = await change(who, creatorId, '', { font: 'elegant', mode: 'dark' });
+    expect({ font: changed.font, mode: changed.mode }).toEqual({ font: 'elegant', mode: 'dark' });
+    // The colour stays as it was.
+    expect(changed.accentColor).toBe('#2c46b8');
+    const read = await editor(who, creatorId);
+    expect({ font: read.font, mode: read.mode, color: read.accentColor }).toEqual({
+      font: 'elegant',
+      mode: 'dark',
+      color: '#2c46b8',
+    });
+    const fan = (await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>();
+    expect({ font: fan.font, mode: fan.mode }).toEqual({ font: 'elegant', mode: 'dark' });
+    await change(who, creatorId, '', { mode: 'system', accentColor: '#C8553A' });
+    expect(await editor(who, creatorId)).toMatchObject({
+      font: 'elegant',
+      mode: 'system',
+      accentColor: '#c8553a',
+    });
+    for (const payload of [{ font: 'comic' }, { mode: 'dim' }]) {
+      const response = await send(who, 'PATCH', `/v1/creators/${creatorId}/page`, payload);
+      expect(response.statusCode).toBe(400);
+    }
   });
 
   it('refuses changes from outside the team and leaves the page alone', async () => {
@@ -679,6 +729,36 @@ describe('the page as fans see it (S-1, V-5)', () => {
     });
     expect((await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>().avatar).toEqual({
       id: media.id,
+    });
+
+    // F-38: the logo too, once checked.
+    const logo = await client.media.create({
+      data: {
+        creatorId,
+        uploadedBy: user.userId,
+        purpose: 'logo',
+        fileName: 'logo.png',
+        declaredType: 'image/png',
+        byteSize: 2048n,
+        uploadExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    await client.media.update({ where: { id: logo.id }, data: { status: 'processing' } });
+    await change(who, creatorId, '', { logoId: logo.id });
+    expect((await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>().logo).toBeNull();
+    await client.media.update({
+      where: { id: logo.id },
+      data: {
+        status: 'ready',
+        contentType: 'image/png',
+        width: 800,
+        height: 200,
+        processedAt: new Date(),
+        variants: [{ name: 'w600', contentType: 'image/webp', byteSize: 512 }],
+      },
+    });
+    expect((await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>().logo).toEqual({
+      id: logo.id,
     });
   });
 });

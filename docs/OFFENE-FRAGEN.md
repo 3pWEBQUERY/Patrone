@@ -67,7 +67,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-35~~ | ~~Aufbewahrung abgelaufener Anmeldelinks und Sitzungen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-36~~ | ~~Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-37~~ | ~~Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen»~~ | – | – | entschieden (Claude), erledigt |
-| F-38 | Design der Seite: Schrift, Logo, dunkler Modus | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
+| ~~F-38~~ | ~~Design der Seite: Schrift, Logo, dunkler Modus~~ | – | – | entschieden (Claude), erledigt |
 | F-39 | Woher Aera das Land für die Währung kennt (Creator und Fans) | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
 | ~~F-40~~ | ~~Trinkgeld-Beträge in EUR und USD~~ | – | – | entschieden (Claude), erledigt |
 | F-41 | Wie Fans der kostenlosen Follower-Stufe beitreten | nichts (wird gebaut, Abschnitt 30) | vor 10 | entschieden (Claude), wird gebaut |
@@ -355,7 +355,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 
 ---
 
-### F-38 Design der Seite: Schrift, Logo, dunkler Modus
+### ~~F-38 Design der Seite: Schrift, Logo, dunkler Modus~~
 - **Frage:** Welche Schriften, wo das Logo und wie der dunkle Modus? PRD S-4 verlangt für die Seite «Farben, Schrift, Logo, heller und dunkler Modus».
 - **Hintergrund:**
   - Die Vorlage hat nur die Farbe: sechs Farben und eine eigene, als Palette am Titelbild.
@@ -370,7 +370,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Alle drei Felder kommen hinter «Weitere Einstellungen» im Farbmenü und im Studio unter «Einstellungen» (Abschnitt 12).
 - **Bis zur Antwort:** Abschnitt 6 baut die Farbe nach der Vorlage. Schrift, Logo und dunkler Modus folgen mit der Antwort.
 - **Blockiert:** Teil von Abschnitt 6 (S-4 ausser Farbe). Gebraucht vor Abschnitt 11, weil das Design vor dem Veröffentlichen fertig sein soll.
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, mit drei Abweichungen: Logos nur als PNG, JPG oder WebP, nicht als SVG (ein SVG kann Skripte und externe Verweise enthalten; es sicher auszuliefern bräuchte eine Bereinigung oder Umrechnung im Worker); der Dialog öffnet sich über einen eigenen Knopf «Aussehen» neben «Farbe»; beim Bearbeiten bleibt die Seite hell, den dunklen Modus zeigen Fan-Ansicht und öffentliche Seite. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### F-39 Woher Aera das Land für die Währung kennt (Creator und Fans)
 - **Frage:** Woran erkennt Aera das Land eines Creators und das Land eines Fans?

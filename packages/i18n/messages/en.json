@@ -627,6 +627,42 @@
         "answerMissing": "Write an answer.",
         "answerTooLong": "The answer has at most {max} characters."
       }
+    },
+    "logoSaved": "Logo saved.",
+    "logoRemoved": "Logo removed. Your name is back in the head of the page.",
+    "logoShown": "Your logo",
+    "lookSaved": "Look saved.",
+    "lookButton": "Look",
+    "look": {
+      "title": "Look of your page",
+      "done": "Done",
+      "font": "Font",
+      "fonts": {
+        "clear": "Clear",
+        "elegant": "Elegant"
+      },
+      "fontsText": {
+        "clear": "Name and headings plain and upright.",
+        "elegant": "Name and headings in an italic serif."
+      },
+      "mode": "Mode",
+      "modes": {
+        "light": "Light",
+        "dark": "Dark",
+        "system": "Like the device"
+      },
+      "modesText": {
+        "light": "Light paper, dark text.",
+        "dark": "Dark background, light text.",
+        "system": "Light or dark, as fans set up their device."
+      },
+      "modeHint": "While you edit, the page stays light. The fan view shows how it looks in dark.",
+      "logo": "Logo",
+      "logoText": "Stands in the head of the page in place of your name. PNG, JPG or WebP, ideally with a transparent background.",
+      "logoPreview": "Your logo",
+      "logoUpload": "Upload logo",
+      "logoChange": "Replace logo",
+      "logoRemove": "Remove logo"
     }
   },
   "offers": {
@@ -1622,7 +1658,10 @@
       "cityRemoved": "Place removed.",
       "exportPayments": "Export payments",
       "exportPaymentsText": "Every payment with gross, fees and net as CSV.",
-      "noPaymentsToExport": "There are no payments to export yet."
+      "noPaymentsToExport": "There are no payments to export yet.",
+      "look": "Font, mode and logo",
+      "lookText": "Font “{font}”, mode “{mode}”.",
+      "lookChange": "Change look"
     }
   },
   "email": {
