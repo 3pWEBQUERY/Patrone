@@ -4,28 +4,48 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 
 **Stand:** «offen», «teilweise», «beantwortet» (Alexander hat entschieden) oder «entschieden (Claude)» (Alexander hat die Entscheidung Claude überlassen). Beantwortete Fragen gehen PRD und Vorlage vor.
 
+**Durchgestrichen** heisst erledigt: entschieden und gebaut. Der Entscheid gilt weiter und geht PRD und Vorlage vor. «entschieden (Claude), wird gebaut» heisst: Der Entscheid steht, der Bau folgt in Abschnitt 30 von `BAUPLAN.md`; danach wird die Frage durchgestrichen.
+
 **So beantwortest du sie:** Schreib unter «Antwort» deine Entscheidung, oder sag mir im Chat «F-03: ja» oder «F-03: anders, nämlich …». «Ja» heisst: der Vorschlag gilt.
+
+## Was nur du lösen kannst
+
+Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtstexten oder an einem Konto, das nur du anlegen kannst. Alles andere ist entschieden (Stand 15.12.2026).
+
+| Nr. | Was du tun musst |
+| --- | --- |
+| F-17 | Eine Fachperson für Rechtstexte und Impressum beauftragen. Gesammelte Punkte für sie stehen in F-17. |
+| F-18 | Bestätigen, dass Resend der E-Mail-Dienst bleibt (EU-Region, Vertrag zur Auftragsbearbeitung). |
+| F-19, F-20, F-21 | Dienste für Bot-Schutz, Inhaltsprüfung und Fehlererfassung wählen und Konten anlegen. |
+| F-22 | Video-Dienst wählen (Mux oder Cloudflare Stream). F-45 folgt daraus. |
+| F-23 | Domain und Cloudflare-Konto. |
+| F-24, F-25 | Zugänge für Apple, Google und Patreon. |
+| F-26, F-52 | Prüfung im Stripe-Testmodus; Sandbox «Aera CI» mit zwei Secrets für die nächtlichen Tests (F-82). |
+| F-27 | Wer die englischen Texte prüft. |
+| F-56, F-57 | Steuerrolle und Rechtsform (Treuhandstelle). |
+| F-78, F-79 | Speicher für die Sicherung, Produktion auf Railway. |
+| F-85 | Adresse des Supports. |
 
 ## Übersicht
 
 | Nr. | Thema | Blockiert | Gebraucht bis | Stand |
 | --- | --- | --- | --- | --- |
-| F-01 | Bilder, Audio und Beispielgeschichten der Startseite | nichts mehr | vor 13 | beantwortet |
-| F-02 | Entdeckungs-Feed gegen das Nicht-Ziel der PRD | nichts mehr | vor 13 | beantwortet |
-| F-03 | Kurse in Stufe 1 | Teile von 5, 6, 12 | vor 5 | beantwortet |
-| F-04 | Rabatte: Aktionen, Wechselrabatt, Rabatt bei Kündigung | Teile von 12, 20, 26 | vor 12 | beantwortet |
-| F-05 | Abschnitte des Baukastens | Teil von 6 | vor 6 | offen |
-| F-06 | Ansichten ohne Vorlage und Felder über die Vorlage hinaus | Teile von 6 bis 24 | vor 6 | beantwortet |
-| F-07 | Zweiter Faktor: Art und Zeitpunkt | Teil von 3 | vor 3 | beantwortet |
-| F-08 | Messung im Onboarding und Einwilligung | ON-11 in 5 | vor 5 | beantwortet |
-| F-09 | Erziehungsberechtigte Person und Stripe-Konto für Minderjährige | Teile von 5 und 18 | vor 5 | entschieden (Claude) |
-| F-10 | Währungen, Umrechnung, Rundung, Preisgrenzen | E-7 in 7 | vor 7 | beantwortet |
-| F-11 | Bezahlte Nachrichten: Standardfrist und Standardpreis | nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
-| F-12 | Wie ein Creator in Stufe 1 zum Pro-Tarif kommt | S-7 in 11 | vor 11 | offen |
-| F-13 | Seite offline nehmen bei laufenden Mitgliedschaften | nichts mehr | vor 19 | beantwortet |
-| F-14 | Mindestalter 16 beim Gastkauf | Teil von 19 | vor 19 | offen |
-| F-15 | Kontolöschung gegen unveränderliches Kontobuch | nichts mehr (Creator mit laufenden Mitgliedschaften: F-13) | vor 15 | beantwortet |
-| F-16 | Milchglas nach dem Kauf mit TWINT | Teil von 19 | vor 19 | offen |
+| ~~F-01~~ | ~~Bilder, Audio und Beispielgeschichten der Startseite~~ | – | – | beantwortet |
+| ~~F-02~~ | ~~Entdeckungs-Feed gegen das Nicht-Ziel der PRD~~ | – | – | beantwortet |
+| ~~F-03~~ | ~~Kurse in Stufe 1~~ | – | – | beantwortet |
+| ~~F-04~~ | ~~Rabatte: Aktionen, Wechselrabatt, Rabatt bei Kündigung~~ | – | – | beantwortet |
+| F-05 | Abschnitte des Baukastens | nichts (wird gebaut, Abschnitt 30) | vor 6 | entschieden (Claude), wird gebaut |
+| ~~F-06~~ | ~~Ansichten ohne Vorlage und Felder über die Vorlage hinaus~~ | – | – | beantwortet |
+| ~~F-07~~ | ~~Zweiter Faktor: Art und Zeitpunkt~~ | – | – | beantwortet |
+| ~~F-08~~ | ~~Messung im Onboarding und Einwilligung~~ | – | – | beantwortet |
+| ~~F-09~~ | ~~Erziehungsberechtigte Person und Stripe-Konto für Minderjährige~~ | – | – | entschieden (Claude) |
+| ~~F-10~~ | ~~Währungen, Umrechnung, Rundung, Preisgrenzen~~ | – | – | beantwortet |
+| ~~F-11~~ | ~~Bezahlte Nachrichten: Standardfrist und Standardpreis~~ | – | – | entschieden (Claude), erledigt |
+| F-12 | Wie ein Creator in Stufe 1 zum Pro-Tarif kommt | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
+| ~~F-13~~ | ~~Seite offline nehmen bei laufenden Mitgliedschaften~~ | – | – | beantwortet |
+| ~~F-14~~ | ~~Mindestalter 16 beim Gastkauf~~ | – | – | entschieden (Claude), erledigt |
+| ~~F-15~~ | ~~Kontolöschung gegen unveränderliches Kontobuch~~ | – | – | beantwortet |
+| ~~F-16~~ | ~~Milchglas nach dem Kauf mit TWINT~~ | – | – | entschieden (Claude), erledigt |
 | F-17 | Rechtstexte und Impressum | 29; Hinweise im Checkout (19) | vor 19 | offen |
 | F-18 | E-Mail-Dienst | echter Versand ab der eigenen Domain (F-23) | vor 29 | teilweise |
 | F-19 | Bot-Schutz | Teil von 3 und 19 | vor 3 | offen |
@@ -37,69 +57,70 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 | F-25 | Patreon-API-Client und Testkonto | Abschnitt 26 | vor 26 | offen |
 | F-26 | Stripe-Testzugang und Netzwerkfreigabe | Prüfung im Stripe-Testmodus in 18 bis 24 | HALT B | teilweise |
 | F-27 | Englische Texte | nichts | laufend | offen |
-| F-28 | Gebühren: Startwerte, Trinkgeld, Vergleich mit Patreon | nichts mehr (Grundlage der Gebühr: siehe unten) | vor 13 | beantwortet |
-| F-29 | Entdeckungs-Feed: Einzelheiten | nichts mehr | vor 13 | beantwortet |
-| F-30 | Netzwerkfreigabe für die Virenprüfung (ClamAV) | nichts mehr (läuft mit mitgelieferten Definitionen) | vor 29 | offen |
-| F-31 | Sprachwahl: Ort und Adressen | nichts (Übergangslösung läuft) | vor 13 | offen |
-| F-32 | Texte für Zustände ohne Vorlage | «Speichert …» in 5 und 6; Fehlerseite | vor 6 | offen |
-| F-33 | Anmeldelink in einem anderen Browser geöffnet | Anmeldung über zwei Geräte in 3 | vor 5 | offen |
-| F-34 | Zweiter Faktor verloren: Wiederherstellung | Wiederherstellung in 3 | vor 11 | offen |
-| F-35 | Aufbewahrung abgelaufener Anmeldelinks und Sitzungen | nichts (7 Tage, einstellbar) | vor 29 | offen |
-| F-36 | Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen | nichts (Vorschlag gebaut, einstellbar) | vor 7 | offen |
-| F-37 | Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen» | nichts (Vorschlag gebaut) | vor 11 | offen |
-| F-38 | Design der Seite: Schrift, Logo, dunkler Modus | Teil von 6 (S-4 ausser Farbe) | vor 11 | offen |
-| F-39 | Woher Aera das Land für die Währung kennt (Creator und Fans) | automatische Wahl der Währung in 7 | vor 19 | offen |
-| F-40 | Trinkgeld-Beträge in EUR und USD | Trinkgeld in EUR und USD (19) | vor 19 | offen |
-| F-41 | Wie Fans der kostenlosen Follower-Stufe beitreten | Beitreten und Austreten bei der Follower-Stufe (E-2) | vor 10 | offen |
-| F-42 | Mehrere Paywall-Marken in einem Beitrag | mehrere Marken (V-3) in 8 | vor 9 | offen |
-| F-43 | Beschreibung (Alternativtext) für Bilder in Beiträgen | Bildbeschreibung in 8 | vor 11 | offen |
-| F-44 | Was die «Länge des Anrisses» einstellt | Anrisslänge (M-7) in 9 | vor 11 | offen |
+| ~~F-28~~ | ~~Gebühren: Startwerte, Trinkgeld, Vergleich mit Patreon~~ | – | – | beantwortet |
+| ~~F-29~~ | ~~Entdeckungs-Feed: Einzelheiten~~ | – | – | beantwortet |
+| ~~F-30~~ | ~~Netzwerkfreigabe für die Virenprüfung (ClamAV)~~ | – | – | entschieden (Claude), erledigt |
+| F-31 | Sprachwahl: Ort und Adressen | nichts (wird gebaut, Abschnitt 30) | vor 13 | entschieden (Claude), wird gebaut |
+| F-32 | Texte für Zustände ohne Vorlage | nichts (wird gebaut, Abschnitt 30) | vor 6 | entschieden (Claude), wird gebaut |
+| F-33 | Anmeldelink in einem anderen Browser geöffnet | nichts (wird gebaut, Abschnitt 30) | vor 5 | entschieden (Claude), wird gebaut |
+| F-34 | Zweiter Faktor verloren: Wiederherstellung | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
+| ~~F-35~~ | ~~Aufbewahrung abgelaufener Anmeldelinks und Sitzungen~~ | – | – | entschieden (Claude), erledigt |
+| ~~F-36~~ | ~~Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen~~ | – | – | entschieden (Claude), erledigt |
+| F-37 | Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen» | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
+| F-38 | Design der Seite: Schrift, Logo, dunkler Modus | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
+| F-39 | Woher Aera das Land für die Währung kennt (Creator und Fans) | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
+| F-40 | Trinkgeld-Beträge in EUR und USD | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
+| F-41 | Wie Fans der kostenlosen Follower-Stufe beitreten | nichts (wird gebaut, Abschnitt 30) | vor 10 | entschieden (Claude), wird gebaut |
+| ~~F-42~~ | ~~Mehrere Paywall-Marken in einem Beitrag~~ | – | – | entschieden (Claude), erledigt |
+| F-43 | Beschreibung (Alternativtext) für Bilder in Beiträgen | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
+| F-44 | Was die «Länge des Anrisses» einstellt | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
 | F-45 | Standbild und Ausschnitt bei Video und Audio | Standbild und Ausschnitt (M-4) in 9 | vor 16 | offen |
-| F-46 | Kommentare: Name der Fans, Reaktionen, Anpinnen | Kommentare, Reaktionen und Anpinnen (I-7) in 10 | vor 14 | offen |
-| F-47 | Was eine Serie von einer Sammlung unterscheidet | Serien (I-5) in 10 | vor 12 | offen |
-| F-48 | Kurzlinks und Herkunftsmessung | Kurzlinks und UTM (W-3) in 11 | vor 19 | offen |
-| F-49 | Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter | Meldegründe, Widerspruch und Rückmeldung an Meldende in 14; sonst nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
-| F-50 | Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport | Weg nach der Anmeldung in den Fan-Bereich (15); sonst nichts (Vorschlag gebaut, einstellbar) | vor 19 | offen |
-| F-51 | Wer gilt als neuer Creator (Verzögerung der Überweisung) | nichts (Vorschlag gebaut, einstellbar) | vor 19 | offen |
+| F-46 | Kommentare: Name der Fans, Reaktionen, Anpinnen | nichts (wird gebaut, Abschnitt 30) | vor 14 | entschieden (Claude), wird gebaut |
+| F-47 | Was eine Serie von einer Sammlung unterscheidet | nichts (wird gebaut, Abschnitt 30) | vor 12 | entschieden (Claude), wird gebaut |
+| F-48 | Kurzlinks und Herkunftsmessung | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
+| F-49 | Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| F-50 | Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport | nichts (wird gebaut, Abschnitt 30) | vor 19 | entschieden (Claude), wird gebaut |
+| ~~F-51~~ | ~~Wer gilt als neuer Creator (Verzögerung der Überweisung)~~ | – | – | entschieden (Claude), erledigt |
 | F-52 | Währung der Überweisungen und Konten in anderen Ländern | Prüfung im Stripe-Testmodus (18, 19); sonst nichts | vor 19 | offen |
-| F-53 | Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe | Weg nach einer Ablehnung durch Stripe und Anhalten der Überweisungen bei einer anderen Person (18) | vor 29 | offen |
-| F-54 | Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft, Adresse, Daten Dritter | Löschung eines Kontos mit Auszahlungskonto bei Stripe (15); sonst nichts (Vorschlag gebaut) | vor 29 | offen |
-| F-55 | Gastkauf: wem der Kauf gehört, wie der Gast ihn sofort sieht | nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
+| F-53 | Auszahlungskonto: erziehungsberechtigte Person, Ablehnung durch Stripe | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| F-54 | Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft, Adresse, Daten Dritter | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-55~~ | ~~Gastkauf: wem der Kauf gehört, wie der Gast ihn sofort sieht~~ | – | – | entschieden (Claude), erledigt |
 | F-56 | Preise mit oder ohne Steuer, Stripe Tax | Steuerausweis auf dem Beleg (19) | vor 29 | offen |
 | F-57 | Beleg: Absender, Nummer, Inhalt | Belege mit echten Angaben (19) | vor 29 | offen |
-| F-58 | Trinkgeld: Nachricht, Name, Grenzen | nichts (Vorschlag gebaut, einstellbar) | vor 25 | offen |
-| F-59 | Was Käufer sehen, wenn der Creator Gekauftes löscht | Zugang zu gelöschten Käufen (19); sonst nichts | vor 29 | offen |
-| F-60 | Pause einer Mitgliedschaft | nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
-| F-61 | Stufenwechsel und neue Preise | nichts (Vorschlag gebaut) | vor 29 | offen |
-| F-62 | Kündigung: Gründe, Angebote, Rücknahme | nichts (Vorschlag gebaut) | vor 29 | offen |
-| F-63 | Stufe mit Mitgliedern löschen | Löschen einer Stufe mit laufenden Abos (20) | vor 29 | offen |
-| F-64 | Mitglied werden als Gast, mit TWINT, und Nachrichten dazu | nichts (Vorschlag gebaut) | vor 29 | offen |
-| F-65 | Gast wird Mitglied, obwohl das Konto schon Mitglied ist | nichts (Vorschlag gebaut) | vor 29 | offen |
-| F-66 | Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung | nichts (Vorschlag gebaut) | vor 29 | offen |
-| F-67 | Erstattungen und Rückbuchungen: wer erstattet, Teilbeträge, Gebühren, Zugang | nichts (Vorschlag gebaut, Gebühren einstellbar) | vor 29 | offen |
-| F-68 | Favicon und App-Symbol | nichts (ohne Symbol gebaut) | vor dem Livegang | offen |
-| F-69 | Auslaufen einer Seite: pausierte und unbezahlte Mitgliedschaften, Zurücknehmen | nichts (Vorschlag gebaut) | vor 29 | offen |
-| F-70 | Einnahmen und Auswertungen: Währungen, Zeitraum, Saldo, Kennzahlen | nichts (Vorschlag gebaut) | vor 29 | offen |
-| F-71 | Monatliche Abrechnung für Creator | nichts (Vorschlag gebaut); steuerliche Form an der Steuerrolle | vor 29 | offen |
-| F-72 | Aufrufe je Beitrag und Kaufquote (V-8) | Aufrufe und Kaufquote in 23 | vor 29 | offen |
-| F-73 | Postfach: wer schreibt, was eine Antwort ist, bezahlte Anhänge, Vorlagen | nichts (Vorschlag gebaut, einstellbar) | vor 29 | offen |
-| F-74 | Stream-Alerts: Browser-Quelle, Name im Alert, eigenes Design und Ton | nichts (Vorschlag wird gebaut, einstellbar); Namen hängen an F-46 | vor 29 | offen |
-| F-75 | Admin: Sichtung vor der ersten Auszahlung, Auszahlung anhalten, Zahlungsübersicht, Kennzahlen | nichts (Vorschlag wird gebaut) | vor 29 | offen |
-| F-76 | Wortlaut der Seiten «Seite nicht gefunden» und «Fehler» | nichts (Vorschlag wird gebaut) | vor 29 | offen |
-| F-77 | Weg zurück zu «Mein Bereich» nach dem zweiten Faktor | nichts | vor 29 | offen |
+| ~~F-58~~ | ~~Trinkgeld: Nachricht, Name, Grenzen~~ | – | – | entschieden (Claude), erledigt |
+| F-59 | Was Käufer sehen, wenn der Creator Gekauftes löscht | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-60~~ | ~~Pause einer Mitgliedschaft~~ | – | – | entschieden (Claude), erledigt |
+| ~~F-61~~ | ~~Stufenwechsel und neue Preise~~ | – | – | entschieden (Claude), erledigt |
+| ~~F-62~~ | ~~Kündigung: Gründe, Angebote, Rücknahme~~ | – | – | entschieden (Claude), erledigt |
+| F-63 | Stufe mit Mitgliedern löschen | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-64~~ | ~~Mitglied werden als Gast, mit TWINT, und Nachrichten dazu~~ | – | – | entschieden (Claude), erledigt |
+| F-65 | Gast wird Mitglied, obwohl das Konto schon Mitglied ist | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-66~~ | ~~Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung~~ | – | – | entschieden (Claude), erledigt |
+| ~~F-67~~ | ~~Erstattungen und Rückbuchungen: wer erstattet, Teilbeträge, Gebühren, Zugang~~ | – | – | entschieden (Claude), erledigt |
+| F-68 | Favicon und App-Symbol | nichts (wird gebaut, Abschnitt 30) | vor dem Livegang | entschieden (Claude), wird gebaut |
+| ~~F-69~~ | ~~Auslaufen einer Seite: pausierte und unbezahlte Mitgliedschaften, Zurücknehmen~~ | – | – | entschieden (Claude), erledigt |
+| ~~F-70~~ | ~~Einnahmen und Auswertungen: Währungen, Zeitraum, Saldo, Kennzahlen~~ | – | – | entschieden (Claude), erledigt |
+| ~~F-71~~ | ~~Monatliche Abrechnung für Creator~~ | – | – | entschieden (Claude), erledigt |
+| F-72 | Aufrufe je Beitrag und Kaufquote (V-8) | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
+| ~~F-73~~ | ~~Postfach: wer schreibt, was eine Antwort ist, bezahlte Anhänge, Vorlagen~~ | – | – | entschieden (Claude), erledigt |
+| ~~F-74~~ | ~~Stream-Alerts: Browser-Quelle, Name im Alert, eigenes Design und Ton~~ | – | – | entschieden (Claude), erledigt |
+| ~~F-75~~ | ~~Admin: Sichtung vor der ersten Auszahlung, Auszahlung anhalten, Zahlungsübersicht, Kennzahlen~~ | – | – | entschieden (Claude), erledigt |
+| ~~F-76~~ | ~~Wortlaut der Seiten «Seite nicht gefunden» und «Fehler»~~ | – | – | entschieden (Claude), erledigt |
+| F-77 | Weg zurück zu «Mein Bereich» nach dem zweiten Faktor | nichts (wird gebaut, Abschnitt 30) | vor 29 | entschieden (Claude), wird gebaut |
 | F-78 | Sicherung der Datenbank ausserhalb von Railway | Sicherung ausserhalb von Railway in 29 (Job gebaut und geprüft, Speicher und Schlüssel fehlen) | vor dem Start | offen |
 | F-79 | Produktion vor Domain, Rechtstexten und Stripe-Freigabe | Teil 6 von 29 (Produktion) | vor dem Start | offen |
-| F-80 | Row Level Security in Postgres als zweite Sperre für Regel 4 | nichts (Vorschlag: nicht in Stufe 1) | vor Stufe 2 | offen |
-| F-81 | Umgebungen je Pull Request | Teil 4 von 29 | nicht für den Start nötig | offen |
-| F-82 | Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen | – (gebaut in 29 Teil 7; erster Lauf wartet auf die Sandbox «Aera CI» und zwei Secrets) | vor dem Start | beantwortet |
-| F-83 | Neue Startseite: Abweichung von der Vorlage, KI-Bilder und -Filme | nichts mehr (gebaut in 13a; der KI-Hinweis gehört in die Rechtstexte, F-17) | – | beantwortet |
-| F-84 | Zweige: Standardzweig auf den Stand der neuen Startseite bringen | nichts mehr (Standardzweig vorgezogen, web folgt ihm wieder) | – | beantwortet |
+| ~~F-80~~ | ~~Row Level Security in Postgres als zweite Sperre für Regel 4~~ | – | – | entschieden (Claude), erledigt |
+| ~~F-81~~ | ~~Umgebungen je Pull Request~~ | – | – | entschieden (Claude), erledigt |
+| ~~F-82~~ | ~~Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen~~ | – | – | beantwortet |
+| ~~F-83~~ | ~~Neue Startseite: Abweichung von der Vorlage, KI-Bilder und -Filme~~ | – | – | beantwortet |
+| ~~F-84~~ | ~~Zweige: Standardzweig auf den Stand der neuen Startseite bringen~~ | – | – | beantwortet |
+| F-85 | Adresse des Supports | Adresse in Studio und E-Mails (F-53, F-75) | vor 29 | offen |
 
 ---
 
 ## Produkt und Inhalt
 
-### F-01 Bilder, Audio und Beispielgeschichten der Startseite
+### ~~F-01 Bilder, Audio und Beispielgeschichten der Startseite~~
 - **Frage:** Dürfen die fünf Fotos und die Audiodatei aus der Vorlage im Produkt verwendet werden? Und was geschieht mit den vier Profilen «Mira Vale», «Yuna Park», «Atelier Kobalt» und «Zimmerlautstärke»?
 - **Hintergrund:** Die Profile haben Namen, Städte und Texte, wirken also wie echte Creator. Im Produkt sind erfundene Daten nicht erlaubt.
 - **Vorschlag:**
@@ -111,7 +132,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Antwort (teilweise, 10.12.2026):** «Creator entdecken» wird ein echter Entdeckungs-Feed (F-02, F-29) und zeigt echte Creator, keine Beispielprofile. **Offen bleiben** die Rechte an den fünf Fotos und der Audiodatei sowie die Beispielgeschichten in Hero-Film, Hörclub und Mitgliedschafts-Pass. Dafür gilt weiter der Vorschlag oben.
 - **Antwort (12.12.2026):** Ja, der Vorschlag gilt. Alexander hat die Rechte an den fünf Fotos und der Audiodatei. Die Geschichten liegen als redaktioneller Inhalt in einer Datei und sind sichtbar als «Beispiel» markiert, bis echte Creator mit ihrer Zustimmung dort stehen.
 
-### F-02 «Creator entdecken» gegen das Nicht-Ziel «kein Entdeckungs-Feed»
+### ~~F-02 «Creator entdecken» gegen das Nicht-Ziel «kein Entdeckungs-Feed»~~
 - **Frage:** Wie weit darf «Creator entdecken» auf der Startseite gehen?
 - **Hintergrund:**
   - Die Vorlage hat Suche, Kategorien, Profil-Vorschau und eine Merkliste.
@@ -126,7 +147,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** nichts mehr; die Einzelheiten stehen in F-29
 - **Antwort (10.12.2026):** Es soll einen Entdeckungs-Feed geben. Das geht der PRD vor (Abschnitt 1, Nicht-Ziele und Leitsatz 5). Der Vorschlag oben gilt damit nicht.
 
-### F-03 Kurse in Stufe 1
+### ~~F-03 Kurse in Stufe 1~~
 - **Frage:** Sollen Kurse in Stufe 1 sichtbar sein?
 - **Hintergrund:**
   - In der Vorlage sind Kurse im Onboarding ein normaler Schalter, in «Mein Bereich» ein Abschnitt und im Studio ein Formular.
@@ -137,7 +158,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** Teile von Abschnitt 5 (Bereiche), 6 (Abschnitte) und 12 (Studio)
 - **Antwort (10.12.2026):** Ja, der Vorschlag gilt.
 
-### F-04 Rabatte
+### ~~F-04 Rabatte~~
 - **Frage:** Welche Rabatte gibt es in Stufe 1, und mit welchen Werten?
 - **Hintergrund:**
   - Das Studio der Vorlage hat «Aktionen» mit Rabattcodes (Code, Prozent, gültig bis). In der PRD sind Rabattcodes und Aktionen (E-10) Stufe 2.
@@ -166,9 +187,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - FAQ kommt in Stufe 1 als zusätzlicher Abschnitt dazu, gebaut aus den vorhandenen Bauteilen.
   - Termine erscheinen als «Kommt später», bis Live und Calls da sind.
 - **Blockiert:** Teil von Abschnitt 6
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
-### F-06 Ansichten ohne Vorlage und Felder über die Vorlage hinaus
+### ~~F-06 Ansichten ohne Vorlage und Felder über die Vorlage hinaus~~
 - **Frage:** Wie sollen Ansichten aussehen, die die PRD verlangt, für die es aber keine Vorlage gibt?
 - **Hintergrund:**
   - **Ansichten ohne Vorlage:**
@@ -193,7 +214,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** nichts, wenn der Vorschlag gilt. Sonst Teile der Abschnitte 6 bis 24.
 - **Antwort (10.12.2026):** Ja, der Vorschlag gilt.
 
-### F-07 Zweiter Faktor: Art und Zeitpunkt
+### ~~F-07 Zweiter Faktor: Art und Zeitpunkt~~
 - **Frage:** Welche Art von zweitem Faktor gilt, und wann wird er verlangt?
 - **Hintergrund:**
   - Die PRD verlangt einen zweiten Faktor für Creator und Admins, sagt aber nicht, welchen und wann.
@@ -205,7 +226,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** Teil von Abschnitt 3; die Sperre in Abschnitt 11
 - **Antwort (10.12.2026):** Ja, der Vorschlag gilt.
 
-### F-08 Messung im Onboarding und Einwilligung
+### ~~F-08 Messung im Onboarding und Einwilligung~~
 - **Frage:** Braucht die Messung im Onboarding eine Einwilligung?
 - **Hintergrund:** ON-11 verlangt eine Messung von Abbruch je Schritt und Zeit bis zum Entwurf. PRD Abschnitt 12 sagt: «Messung des Nutzerverhaltens nur mit Einwilligung».
 - **Vorschlag:**
@@ -216,7 +237,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** ON-11 in Abschnitt 5
 - **Antwort (10.12.2026):** Ja, der Vorschlag gilt. Dieselbe Einwilligung gilt auch für die persönliche Empfehlung im Entdeckungs-Feed (F-29).
 
-### F-09 Erziehungsberechtigte Person und Stripe-Konto für Minderjährige
+### ~~F-09 Erziehungsberechtigte Person und Stripe-Konto für Minderjährige~~
 - **Frage:** Wie wird die erziehungsberechtigte Person identifiziert, und welcher Stripe-Kontotyp gilt für Creator unter 18?
 - **Hintergrund:**
   - Laut PRD stimmt die Person zu «und wird identifiziert», bevor die Seite veröffentlicht wird. Wie, steht nicht da.
@@ -243,7 +264,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
     - Die Einschränkungen entfallen automatisch.
     - Der Creator wird aufgefordert, ein eigenes Auszahlungskonto einzurichten. Bis dahin geht die Auszahlung weiter an die Vertretung.
 
-### F-10 Währungen, Umrechnung, Rundung, Preisgrenzen
+### ~~F-10 Währungen, Umrechnung, Rundung, Preisgrenzen~~
 - **Frage:** Wie werden Preise in CHF, EUR und USD gebildet und angezeigt?
 - **Hintergrund:**
   - E-7 verlangt Preise je Währung mit Umrechnungsvorschlag. Offen sind die Hauptwährung, die Quelle der Kurse, die Rundung und die Grenzen.
@@ -258,7 +279,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** E-7 in Abschnitt 7
 - **Antwort (10.12.2026):** Ja, der Vorschlag gilt.
 
-### F-11 Bezahlte Nachrichten: Standardfrist und Standardpreis
+### ~~F-11 Bezahlte Nachrichten: Standardfrist und Standardpreis~~
 - **Frage:** Mit welcher Antwortfrist starten bezahlte Nachrichten?
 - **Hintergrund:** Der Preis von CHF 5 ist laut deiner Vorgabe ein Beispielwert und einstellbar. Eine Standardfrist für die Antwort nennen weder PRD noch Vorlage.
 - **Vorschlag:**
@@ -266,7 +287,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Frist 72 Stunden, einstellbar von 24 Stunden bis 7 Tage.
 - **Bis zur Antwort (13.12.2026):** wie vorgeschlagen gebaut. Startwerte aus der Konfiguration (`PAID_MESSAGE_DEFAULT_PRICE_MINOR`, `PAID_MESSAGE_DEFAULT_DEADLINE_HOURS`); jeder Creator stellt Preis und Frist selbst ein (F-73).
 - **Blockiert:** nichts (Vorschlag gebaut, einstellbar). Gebraucht vor Abschnitt 29.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: CHF 5 und 72 Stunden als Startwerte, je Creator einstellbar (Frist 1 bis 7 Tage, F-73). Gebaut.
 
 ### F-12 Pro-Tarif in Stufe 1
 - **Frage:** Wie wird ein Creator in Stufe 1 Pro?
@@ -279,9 +300,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Pro selbst zu buchen kommt erst nach dem Entscheid über das Gebührenmodell.
 - **Bis zur Antwort:** Jede Seite zeigt den Hinweis «Erstellt mit Aera»; es gibt keinen Schalter dafür.
 - **Blockiert:** der Schalter aus S-7 in Abschnitt 11
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: Den Tarif setzt in Stufe 1 ein Admin; im Pro-Tarif lässt sich «Erstellt mit Aera» abschalten. Selbst buchen erst nach dem Entscheid über das Gebührenmodell. Wird gebaut (Abschnitt 30).
 
-### F-13 Seite offline nehmen bei laufenden Mitgliedschaften
+### ~~F-13 Seite offline nehmen bei laufenden Mitgliedschaften~~
 - **Frage:** Was geschieht mit zahlenden Mitgliedern, wenn der Creator seine Seite offline nimmt?
 - **Hintergrund:** Die Vorlage erlaubt «Seite offline nehmen» jederzeit.
 - **Vorschlag:**
@@ -297,7 +318,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Der geplante Termin liegt spätestens beim frühesten Ende einer bezahlten Periode. So erfährt jedes Mitglied davon, bevor seine Mitgliedschaft endet.
   - Bis zum Ende der letzten Mitgliedschaft kann der Creator das Offline-Nehmen zurücknehmen. Dann verlängern sich die Mitgliedschaften wieder wie vorher. Ist die Nachricht noch nicht hinaus, wird sie nicht mehr verschickt; war sie schon hinaus, bekommen die Mitglieder eine kurze Nachricht, dass ihre Mitgliedschaft weiterläuft.
 
-### F-14 Mindestalter 16 beim Gastkauf
+### ~~F-14 Mindestalter 16 beim Gastkauf~~
 - **Frage:** Wie wird das Mindestalter von 16 Jahren beim Gastkauf geprüft?
 - **Hintergrund:** Fans müssen laut PRD mindestens 16 sein. Ein Gastkauf braucht aber nur eine E-Mail.
 - **Vorschlag:**
@@ -305,9 +326,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Es gibt keine Ausweisprüfung.
 - **Bis zur Antwort (ab Abschnitt 19):** wie vorgeschlagen gebaut, nur das Kästchen im Checkout; die Nutzungsbedingungen hängen an F-17.
 - **Blockiert:** Teil von Abschnitt 19
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: das Kästchen «Ich bin mindestens 16 Jahre alt» im Checkout, keine Ausweisprüfung. Gebaut. Der Satz in den Nutzungsbedingungen gehört zu F-17.
 
-### F-15 Kontolöschung gegen unveränderliches Kontobuch
+### ~~F-15 Kontolöschung gegen unveränderliches Kontobuch~~
 - **Frage:** Was heisst «Kontolöschung», wenn das Kontobuch nie geändert werden darf?
 - **Hintergrund:**
   - F-7 verlangt die Kontolöschung im Konto.
@@ -321,7 +342,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** nichts mehr; für Creator mit laufenden Mitgliedschaften gilt, was F-13 entscheidet.
 - **Antwort (12.12.2026):** «Kontolöschung soll auch gebaut werden.» Der Vorschlag gilt. Solange F-13 offen ist, lehnt der Server das Offline-Nehmen mit laufenden bezahlten Mitgliedschaften ab; ein solcher Creator kann sein Konto also erst löschen, wenn keine bezahlte Mitgliedschaft mehr läuft.
 
-### F-16 Milchglas nach dem Kauf mit TWINT
+### ~~F-16 Milchglas nach dem Kauf mit TWINT~~
 - **Frage:** Gilt M-10 als erfüllt, wenn die Bestätigung bei TWINT ausserhalb der Seite geschieht?
 - **Hintergrund:** M-10 verlangt, dass sich das Milchglas nach dem Kauf ohne Neuladen auflöst. Bei TWINT bestätigt der Fan aber in der TWINT-App oder auf einer Weiterleitungsseite.
 - **Vorschlag:**
@@ -330,7 +351,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Das gilt als erfüllt.
 - **Bis zur Antwort (ab Abschnitt 19):** wie vorgeschlagen gebaut.
 - **Blockiert:** Teil von Abschnitt 19
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt; M-10 ist damit auch bei TWINT erfüllt. Gebaut.
 
 ---
 
@@ -349,7 +370,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Alle drei Felder kommen hinter «Weitere Einstellungen» im Farbmenü und im Studio unter «Einstellungen» (Abschnitt 12).
 - **Bis zur Antwort:** Abschnitt 6 baut die Farbe nach der Vorlage. Schrift, Logo und dunkler Modus folgen mit der Antwort.
 - **Blockiert:** Teil von Abschnitt 6 (S-4 ausser Farbe). Gebraucht vor Abschnitt 11, weil das Design vor dem Veröffentlichen fertig sein soll.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
 ### F-39 Woher Aera das Land für die Währung kennt (Creator und Fans)
 - **Frage:** Woran erkennt Aera das Land eines Creators und das Land eines Fans?
@@ -372,7 +393,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Fans sehen die Hauptwährung des Creators und können umstellen.
   - Gebaut wird nur, was F-10 entscheidet, ohne automatische Wahl des Landes.
 - **Blockiert:** nur die automatische Wahl in Abschnitt 7. Gebraucht vor Abschnitt 19 (Checkout).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
 ### F-40 Trinkgeld-Beträge in EUR und USD
 - **Frage:** Welche Beträge sehen Fans beim Trinkgeld, wenn sie in EUR oder USD zahlen?
@@ -382,7 +403,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:** Ein Set gilt mit denselben Zahlen in jeder Währung (CHF 3, 5, 10 oder EUR 3, 5, 10 oder USD 3, 5, 10). Der eigene Betrag bleibt immer möglich.
 - **Bis zur Antwort:** Trinkgeld-Beträge stehen in der Hauptwährung des Creators.
 - **Blockiert:** Trinkgeld in EUR und USD (Abschnitt 19). Gebraucht vor Abschnitt 19.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
 ### F-41 Wie Fans der kostenlosen Follower-Stufe beitreten
 - **Frage:** Wie wird ein Fan Follower, und wie hört er wieder auf?
@@ -399,9 +420,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Gebaut wird das mit den Beitrags-E-Mails in Abschnitt 10.
 - **Bis zur Antwort:** Creator legen die kostenlose Stufe an und pflegen sie (Abschnitt 7). Fans sehen sie mit «Kostenlos», der Knopf «Mitglied werden» ist wie bei den bezahlten Stufen deaktiviert.
 - **Blockiert:** Beitreten und Austreten bei der Follower-Stufe. Gebraucht vor Abschnitt 10.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
-### F-42 Mehrere Paywall-Marken in einem Beitrag
+### ~~F-42 Mehrere Paywall-Marken in einem Beitrag~~
 - **Frage:** Braucht ein Beitrag mehr als eine Paywall-Marke, und wenn ja, was sehen Fans zwischen zwei Marken?
 - **Hintergrund:**
   - PRD V-3: «Alles darüber ist frei, alles darunter gesperrt; mehrere Marken für Teilabschnitte».
@@ -411,7 +432,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:** Es bleibt bei einer Marke, wie in der Vorlage. Wer einen Teil später freigeben will, nutzt «Später für mehr Fans öffnen» (I-4). Mehrere Marken kommen erst, wenn es dafür einen Bedarf gibt, mit eigenem Entwurf.
 - **Bis zur Antwort:** Eine Marke. «Paywall-Marke einfügen» setzt keine zweite und sagt: «Die Marke steht schon im Text. Verschiebe sie mit Ausschneiden und Einfügen.» Eine zweite, von Hand getippte Marke bleibt Text im gesperrten Teil.
 - **Blockiert:** nur mehrere Marken. Gebraucht vor Abschnitt 9 (Milchglas), weil dort die Antwort für Fans festgelegt wird.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: eine Marke, wie in der Vorlage. Mehrere Marken erst bei Bedarf, mit eigenem Entwurf. Die Übergangslösung bleibt.
 
 ### F-43 Beschreibung (Alternativtext) für Bilder in Beiträgen
 - **Frage:** Sollen Creator zu jedem Bild in einem Beitrag eine kurze Beschreibung für Screenreader angeben können?
@@ -425,7 +446,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Bilder hinter Milchglas geben ihre Beschreibung erst frei, wenn der Fan den Beitrag lesen darf (Regel 4: nichts Gesperrtes ausliefern).
 - **Bis zur Antwort:** Kein Feld. Bilder stehen mit `alt=""`, und der Code verweist auf F-43.
 - **Blockiert:** nur die Bildbeschreibung. Gebraucht vor Abschnitt 11 (Veröffentlichen), damit Seiten nicht ohne sie online gehen.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
 ### F-44 Was die «Länge des Anrisses» einstellt
 - **Frage:** Was genau stellt die «Länge des Anrisses» ein, die M-7 je Seite und je Beitrag verlangt?
@@ -441,7 +462,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Der Server teilt den Text beim Speichern, so dass auch hier der gesperrte Teil nie ausgeliefert wird.
 - **Bis zur Antwort:** Kein Feld «Länge des Anrisses». Der Anriss ist der Text über der Marke; ohne Marke ist alles gesperrt.
 - **Blockiert:** nur die Anrisslänge in Abschnitt 9. Gebraucht vor Abschnitt 11 (Veröffentlichen).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: Lesart 1. Wird gebaut (Abschnitt 30).
 
 ### F-45 Standbild und Ausschnitt bei Video und Audio
 - **Frage:** Wer erzeugt das weichgezeichnete Standbild und den frei abspielbaren Ausschnitt für gesperrte Videos und Audios (M-4)?
@@ -477,7 +498,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Bis zur Antwort:** keine Kommentare, keine Reaktionen und kein Anpinnen; im Milchglas keine Kommentarzahl.
 - **Blockiert:** Kommentare, Reaktionen und Anpinnen (I-7) und die Kommentarzahl im Milchglas (M-7). Gebraucht vor Abschnitt 14, weil die Moderation Kommentare prüft.
 - **Seit Abschnitt 12 auch:** die Spalte «Name» der Mitgliederliste im Studio. Bis zur Antwort zeigt sie die E-Mail-Adresse, die Suche heisst «E-Mail».
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
 ### F-47 Was eine Serie von einer Sammlung unterscheidet
 - **Frage:** Was ist eine Serie, und worin unterscheidet sie sich von einer Sammlung?
@@ -488,7 +509,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Beim Anlegen wählt der Creator «Sammlung» (neueste zuerst) oder «Serie».
 - **Bis zur Antwort:** Es gibt Sammlungen (neueste zuerst) und Schlagworte, aber keine Serien.
 - **Blockiert:** Serien (I-5) aus Abschnitt 10. Gebraucht vor Abschnitt 12 (Studio «Inhalte»).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
 ### F-48 Kurzlinks und Herkunftsmessung
 - **Frage:** Wie sehen Kurzlinks aus, wer legt sie an, und wie wird die Herkunft eines Fans einem Kauf zugeordnet?
@@ -504,7 +525,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Bis zur Antwort:** Es gibt keine Kurzlinks, und die Seiten lesen keine UTM-Parameter.
 - **Blockiert:** Kurzlinks und UTM (W-3) aus Abschnitt 11, die Zuordnung zum Kauf in Abschnitt 19 und der Umsatz je Kanal in Abschnitt 23. Gebraucht vor Abschnitt 19.
 - **Seit Abschnitt 12 auch:** die Zeile «Herkunft» im Dialog zum Mitglied im Studio; sie fehlt bis zur Antwort.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Bis die Fachperson die Frage der Einwilligung klärt (F-17), merkt sich der Browser den Kanal nur bei angemeldeten Fans mit Einwilligung (F-08); Klicks auf Kurzlinks werden ohne Bezug zu einer Person gezählt. Wird gebaut (Abschnitt 30).
 
 ### F-49 Moderation: Meldegründe, Fristen, Meldeweg, Widerspruch, Schalter
 - **Frage:** Wie genau laufen Meldungen und Sperren ab? Die PRD nennt Warteschlange, Fristen, Meldeweg für Urheberrecht, Begründung und Schalter (A-2 bis A-10), aber keine Einzelheiten. Keine Vorlage zeigt den Admin-Bereich.
@@ -529,7 +550,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Nicht gebaut:** die Rückmeldung an Meldende (6).
   - **Zusätzlich, weder in der PRD noch im Vorschlag:** höchstens 10 Meldungen je Konto und Stunde (`REPORTS_PER_USER_PER_HOUR`), gegen Massenmeldungen. Einstellbar; passt der Wert?
 - **Blockiert:** Meldegründe, Erklärung beim Urheberrecht, Widerspruch und Rückmeldung an Meldende in Abschnitt 14. Gebraucht vor Abschnitt 29 (Start), weil die Pflichten der EU vor dem Start erfüllt sein müssen.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Punkte 1, 5 und 6 und die Grenze von 10 Meldungen je Konto und Stunde gelten wie vorgeschlagen; die übrigen Punkte sind gebaut. Der Wortlaut der Erklärung beim Urheberrecht (Punkt 4) und die Prüfung der Meldegründe gegen die Inhaltsrichtlinie gehören zu F-17. Wird gebaut (Abschnitt 30).
 
 ### F-50 Fan-Bereich: Einstieg, Bibliothek, Fortsetzen, Datenexport
 - **Frage:** Wie kommen Fans in ihren Bereich, was zeigt die Bibliothek, wann gilt etwas als fertig gehört, und was steht im Datenexport?
@@ -546,9 +567,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Gebaut nach Vorschlag (einstellbar):** 2, 3 und 4.
   - **Gebaut ohne den offenen Teil:** zu 1 die Navigation des Fan-Bereichs, «Deine Bibliothek» auf den Creator-Seiten und der Weg aus «Mein Bereich» und dem Studio. Die Anmeldung führt weiter wie bisher.
 - **Blockiert:** nur der Weg nach der Anmeldung (1). Gebraucht vor Abschnitt 19, wenn Fans kaufen.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
-### F-51 Wer gilt als neuer Creator (Verzögerung der Überweisung)
+### ~~F-51 Wer gilt als neuer Creator (Verzögerung der Überweisung)~~
 - **Frage:** Wie lange gilt ein Creator als «neu», so dass sein Anteil erst nach 7 Tagen überwiesen wird?
 - **Hintergrund:**
   - PRD Abschnitt 9 und BAUPLAN Abschnitt 18 verlangen «Transfers, für neue Creator mit 7 Tagen Verzögerung (Konfiguration)». Die 7 Tage sind festgelegt, nicht aber, wann ein Creator nicht mehr neu ist.
@@ -556,7 +577,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:** Ein Creator gilt als neu bis 90 Tage nach seiner ersten Zahlung. Danach geht sein Anteil sofort nach der Zahlung an sein Konto. Beides ist Konfiguration (`NEW_CREATOR_TRANSFER_DELAY_DAYS=7`, `NEW_CREATOR_PERIOD_DAYS=90`); `0` schaltet die Verzögerung ab.
 - **Bis zur Antwort:** gebaut nach Vorschlag (einstellbar).
 - **Blockiert:** nichts. Gebraucht vor Abschnitt 19, wenn die ersten Zahlungen kommen.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: neu bis 90 Tage nach der ersten Zahlung, Verzögerung 7 Tage, beides einstellbar. Gebaut.
 
 ### F-52 Währung der Überweisungen und Konten in anderen Ländern
 - **Frage:** In welcher Währung gehen die Anteile an die Creator, und wer trägt die Umrechnung?
@@ -588,7 +609,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   5. **Wortlaut:** «Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.»
 - **Bis zur Antwort:** Zu 1: der gemeinsame Weg. Zu 2: Die Support-Ansicht zeigt Stand, Land und Inhaber des Kontos, aber nicht den Namen. Zu 3: Der Punkt der Checkliste gilt wieder als offen; die Überweisungen laufen weiter an das bisherige Konto. Zu 4: keine neuen Konten nach einer Ablehnung, ohne Weg über den Support. Zu 5: der Satz der Vorlage.
 - **Blockiert:** der Weg nach einer Ablehnung (4) und das Anhalten der Überweisungen bei einer anderen Person (3). Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Die Adresse des Supports in Punkt 4 kommt aus F-85. Wird gebaut (Abschnitt 30).
 
 ### F-54 Kontolöschung: Auszahlungskonto, laufende Mitgliedschaft, Adresse, Daten Dritter
 - **Frage:** Was geschieht bei der Kontolöschung (F-15) mit dem Auszahlungskonto bei Stripe, einer laufenden bezahlten Mitgliedschaft, der Adresse der Seite und den Daten anderer Personen?
@@ -606,9 +627,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   5. **Notizen des Teams** über die Person werden mit dem Konto gelöscht.
 - **Bis zur Antwort:** Zu 1: Hat jemand ein Auszahlungskonto bei Stripe, lehnt der Server die Löschung ab und die Seite nennt den Grund. Zu 2: Läuft eine bezahlte Mitgliedschaft, lehnt der Server die Löschung ab (kommt erst mit Abschnitt 19 vor). Zu 3 bis 5: wie vorgeschlagen gebaut.
 - **Blockiert:** die Löschung eines Kontos mit Auszahlungskonto bei Stripe (1). Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
-### F-55 Gastkauf: wem der Kauf gehört und wie der Gast ihn sofort sieht
+### ~~F-55 Gastkauf: wem der Kauf gehört und wie der Gast ihn sofort sieht~~
 - **Frage:** Wem gehört ein Kauf als Gast, und wie sieht der Gast das Gekaufte, ohne angemeldet zu sein?
 - **Hintergrund:**
   - F-2 erlaubt den Kauf nur mit E-Mail. Kriterium 2 verlangt den Zugriff sofort nach der Zahlung, M-10 ohne Neuladen.
@@ -622,7 +643,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Bis zur Antwort:** Punkte 1, 2 und 4 wie vorgeschlagen gebaut; die Dauer des Cookies ist einstellbar (`GUEST_PURCHASE_DAYS`).
 - **Abweichung bei Punkt 3 (Abschnitt 19):** Die E-Mail nach dem Kauf nennt Betrag und Belegnummer und führt mit «Zur Bibliothek» dorthin; wer nicht angemeldet ist, meldet sich dort wie sonst mit dem E-Mail-Link an. Ein Link, der direkt anmeldet, wäre in einer E-Mail, die aufbewahrt und weitergeleitet wird, eine dauerhafte Anmeldung; der E-Mail-Link der Anmeldung gilt nur kurz. Soll es trotzdem ein Link sein, der anmeldet (zum Beispiel nur einmal und nur 24 Stunden gültig)?
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, mit der Abweichung bei Punkt 3: Die E-Mail nach dem Kauf führt mit «Zur Bibliothek» dorthin und meldet nicht selbst an. Gebaut.
 
 ### F-56 Preise mit oder ohne Steuer, Stripe Tax
 - **Frage:** Sind die Preise der Creator Endpreise mit Steuer, und wann wird Stripe Tax eingeschaltet?
@@ -634,6 +655,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Preise sind Endpreise: Der Fan zahlt genau den angezeigten Preis, die Steuer ist darin enthalten (bei Stripe `tax_behavior: inclusive`). So verlangen es die Regeln für Preise gegenüber Konsumentinnen und Konsumenten in der Schweiz und der EU.
   - Stripe Tax bleibt aus, bis die Treuhandstelle die Rolle bestätigt und die Registrierungen bei Stripe eingetragen sind. Danach schaltet `STRIPE_TAX=on` es ein, ohne Änderung am Code.
   - Bis dahin bucht das Kontobuch die Steuer mit null. Die Plattformgebühr rechnet sich vom Betrag ohne Steuer (F-28).
+- **Dazu aus F-28:** ob die Plattformgebühr vom Betrag mit oder ohne Steuer gerechnet wird. Gebaut ist: ohne Steuer.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut; `STRIPE_TAX` ist aus.
 - **Blockiert:** der Steuerausweis auf dem Beleg. Gebraucht vor Abschnitt 29 (Start).
 - **Antwort:** offen
@@ -652,7 +674,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** Belege mit echten Angaben. Gebraucht vor Abschnitt 29 (Start).
 - **Antwort:** offen
 
-### F-58 Trinkgeld: Nachricht, Name, Grenzen
+### ~~F-58 Trinkgeld: Nachricht, Name, Grenzen~~
 - **Frage:** Wie lang darf die Nachricht zum Trinkgeld sein, wer sieht sie, und welche Beträge sind erlaubt?
 - **Hintergrund:**
   - E-5: Trinkgeld, einmalig, mit Nachricht. Die Vorlage zeigt die Beträge des Creators und «Eigener Betrag», aber kein Nachrichtenfeld.
@@ -663,7 +685,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Für den eigenen Betrag gelten dieselben Grenzen wie für Preise (F-10: 1 bis 999 in jeder Währung). TWINT nimmt dazu nur CHF.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut; die Länge ist einstellbar.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 25.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut.
 
 ### F-59 Was Käufer sehen, wenn der Creator Gekauftes löscht
 - **Frage:** Behalten Fans den Zugang zu einem gekauften Beitrag oder Produkt, wenn der Creator ihn löscht?
@@ -678,9 +700,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Beiträge, Produkte und ihre Dateien mit einer Bestellung werden nach Ablauf des Papierkorbs nicht endgültig entfernt. Die Bestellungen und die Buchungen bleiben ohnehin.
   - Der Zugang bleibt wie bisher: Was im Papierkorb liegt, ist für alle verborgen, auch für Käufer. Ob es für Käufer sichtbar wird, entscheidet die Antwort.
 - **Blockiert:** der Zugang zu gelöschten Käufen. Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
-### F-60 Pause einer Mitgliedschaft
+### ~~F-60 Pause einer Mitgliedschaft~~
 - **Frage:** Wann beginnt eine Pause, was sieht das Mitglied währenddessen, und wie oft darf es pausieren?
 - **Hintergrund:**
   - B-3: Mitglieder pausieren selbst für 1 bis 3 Monate. Kriterium 6: Wer einen Monat pausiert, wird nicht belastet und ist danach automatisch wieder aktiv.
@@ -696,9 +718,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   7. Eine geplante Pause lässt sich vor ihrem Beginn wieder aufheben.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut; die Zahl der Pausen in 12 Monaten ist einstellbar (`MEMBERSHIP_PAUSES_PER_YEAR`, 1).
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut.
 
-### F-61 Stufenwechsel und neue Preise
+### ~~F-61 Stufenwechsel und neue Preise~~
 - **Frage:** Wann gilt ein Wechsel der Stufe oder vom Monats- zum Jahresabo, wie wird abgerechnet, und was zahlen bestehende Mitglieder, wenn der Creator den Preis ändert?
 - **Hintergrund:**
   - F-5: Mitgliedschaft in zwei Klicks wechseln. PRD Abschnitt 9: Stufenwechsel und Jahresabo sind in Stripe Billing abgebildet. Wie abgerechnet wird, sagen PRD und Vorlage nicht.
@@ -711,9 +733,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   5. **Neuer Preis:** Bestehende Mitglieder zahlen weiter ihren bisherigen Preis. Der neue Preis gilt für neue Mitglieder und bei einem Wechsel.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut.
 
-### F-62 Kündigung: Gründe, Angebote, Rücknahme
+### ~~F-62 Kündigung: Gründe, Angebote, Rücknahme~~
 - **Frage:** Welche Gründe stehen zur Wahl, welches Angebot passt zu welchem Grund, und wie oft gibt es den Rabatt?
 - **Hintergrund:**
   - B-2: Der Kündigungsablauf fragt den Grund und bietet passend Pause, tiefere Stufe, Rabatt oder Jahresabo an. F-5: in zwei Klicks.
@@ -735,7 +757,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   5. **Grund:** Er wird gespeichert und erscheint für den Creator nur gezählt in den Auswertungen (Abschnitt 23), nicht beim einzelnen Mitglied.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut.
 
 ### F-63 Stufe mit Mitgliedern löschen
 - **Frage:** Was geschieht mit zahlenden Mitgliedern, wenn der Creator ihre Stufe löscht?
@@ -746,9 +768,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:** wie F-13: Die Stufe verschwindet sofort von der Seite, und niemand kann mehr beitreten. Alle Abos der Stufe enden am Ende ihrer bezahlten Periode; die Mitglieder erhalten eine Nachricht. «Rückgängig» stellt die Stufe wieder her und setzt die Abos fort, solange keines geendet hat.
 - **Bis zur Antwort:** Eine Stufe mit laufenden bezahlten Abos lässt sich nicht löschen (`tier_has_members`); der Dialog sagt, warum. Ohne Abos bleibt das Löschen wie bisher.
 - **Blockiert:** das Löschen einer Stufe mit Mitgliedern. Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
-### F-64 Mitglied werden als Gast, mit TWINT, und Nachrichten dazu
+### ~~F-64 Mitglied werden als Gast, mit TWINT, und Nachrichten dazu~~
 - **Frage:** Können Gäste ohne Anmeldung Mitglied werden, wie wird die eine TWINT-Ermächtigung je Fan gehalten, und welche E-Mails gehören zur Mitgliedschaft?
 - **Hintergrund:**
   - F-2: Gastkauf nur mit E-Mail. Eine Mitgliedschaft muss das Mitglied aber später pausieren, wechseln oder kündigen können.
@@ -761,7 +783,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   4. **E-Mails:** je eine beim Beitritt, beim Wechsel, bei Pause und Kündigung, mit Link in den Fan-Bereich. Belege liegen dort als PDF (F-57); für die monatliche Abbuchung gibt es keine eigene E-Mail.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut.
 
 ### F-65 Gast wird Mitglied, obwohl das Konto schon Mitglied ist
 - **Frage:** Was geschieht, wenn jemand als Gast einer Seite beitritt, deren Mitglied das Konto mit dieser E-Mail schon ist?
@@ -776,9 +798,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Alternative: Die zweite Mitgliedschaft wird nach der Zahlung automatisch zum Periodenende gekündigt, und der Fan erhält eine E-Mail dazu.
 - **Bis zur Antwort:** Der Gastbeitritt wird nicht geprüft; beide Mitgliedschaften laufen und erscheinen im Fan-Bereich (Teil 4 von Abschnitt 20). Der Hinweis in der E-Mail ist noch nicht gebaut.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt (Hinweis in der E-Mail, keine automatische Kündigung). Wird gebaut (Abschnitt 30).
 
-### F-66 Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung
+### ~~F-66 Zahlungsrettung: Zeitplan, Nachrichten und Link ohne Anmeldung~~
 - **Frage:** Wie oft versucht Aera eine fehlgeschlagene Abbuchung erneut, welche Nachrichten bekommt das Mitglied, wann endet die Mitgliedschaft, und darf der Link in der E-Mail ohne Anmeldung zur neuen Zahlungsart führen?
 - **Hintergrund:**
   - B-1: gestaffelte Wiederholversuche, eine Nachricht mit Ein-Klick-Aktualisierung der Zahlungsart, 7 Tage Karenz mit Zugriff. Kriterium 5: Nach der neuen Zahlungsart läuft das Abo ohne Unterbruch weiter. Die 7 Tage sind ein Beispielwert und müssen einstellbar sein.
@@ -798,9 +820,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   6. **Creator:** keine E-Mail; die Aufgabe auf «Start» und das Segment «Zahlung offen» im Studio wie in der Vorlage.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut. Karenz und Erinnerung sind einstellbar (`DUNNING_GRACE_DAYS` 7, `DUNNING_REMINDER_DAYS` 2). Die Stripe-Einstellung aus Punkt 1 steht in der Anleitung für den Start (Abschnitt 29).
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut. Die Einstellung bei Stripe macht Alexander im Dashboard, wie in F-26 unter «Für die Zahlungsrettung» beschrieben; sie steht in der Anleitung für den Start (Abschnitt 29).
 
-### F-67 Erstattungen und Rückbuchungen: wer erstattet, Teilbeträge, Gebühren, Zugang
+### ~~F-67 Erstattungen und Rückbuchungen: wer erstattet, Teilbeträge, Gebühren, Zugang~~
 - **Frage:** Wer darf eine Zahlung erstatten? Was geschieht bei einer Teilerstattung mit Zugang und Gebühren? Wer trägt die Gebühren, die Stripe bei Erstattungen und Rückbuchungen behält? Wie läuft eine Rückbuchung (Dispute) ab?
 - **Hintergrund:**
   - PRD Abschnitt 9: «Eine Erstattung entzieht das Zugriffsrecht und holt den Creator-Anteil zurück. Bei voller Erstattung verzichtet die Plattform auf ihre Gebühr.» und «Eine Rückbuchung belastet den Anteil des Creators.» Kriterium 9: «Eine Erstattung entzieht den Zugriff und bucht den Creator-Anteil zurück.» A-6 (Übersicht über Rückbuchungen und Erstattungen) baut Abschnitt 27.
@@ -847,7 +869,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
      - Erstattungen und Rückbuchungen zeigt das Studio unter «Einnahmen» (Abschnitt 23).
 - **Bis zur Antwort:** wie vorgeschlagen bauen; wer die Gebühren trägt, ist einstellbar.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start), zusammen mit dem Gebührenmodell.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut. Die Gebühren bei Erstattungen und Rückbuchungen trägt vorerst die Plattform (`REFUND_FEE_BEARER`, `DISPUTE_FEE_BEARER`). Mit dem Entscheid über das Gebührenmodell (PRD Abschnitt 2) werden die zwei Werte neu gesetzt; der Code bleibt.
 
 ## Zugänge und Dienste
 
@@ -862,6 +884,12 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Die Texte liefert eine Fachperson.
   - Ohne Texte geht nichts auf Railway (HALT C).
 - **Blockiert:** Abschnitt 29; Hinweise im Checkout (Abschnitt 19)
+- **Gesammelt für die Fachperson (15.12.2026):** Diese Punkte aus anderen Fragen gehören zu den Rechtstexten:
+  - Mindestalter 16 in den Nutzungsbedingungen (F-14).
+  - Einwilligung zur Messung und Erklärung der erziehungsberechtigten Person, Wortlaut prüfen (F-37, Punkt 1).
+  - Meldegründe gegen die Inhaltsrichtlinie und Wortlaut der Erklärung beim Urheberrecht (F-49).
+  - Ob Kanal-Cookie und Aufrufzähler eine Einwilligung brauchen (F-48, F-72).
+  - Monatsstände der Sicherung in der Datenschutzerklärung (F-78).
 - **Vorgemerkt für die Texte (F-83, 14.12.2026):** Die Bilder und Filme der Beispielprofile auf der Startseite sind mit KI erzeugt. Alexander will das nicht auf der Seite, sondern in den Nutzungsbedingungen oder einem anderen Rechtstext stehen haben. Die Fachperson prüft dabei, ob das genügt.
 - **Antwort:** offen
 
@@ -1014,7 +1042,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** nichts
 - **Antwort:** offen
 
-### F-28 Gebühren: Startwerte, Trinkgeld, Vergleich mit Patreon
+### ~~F-28 Gebühren: Startwerte, Trinkgeld, Vergleich mit Patreon~~
 - **Frage:** Mit welchen Gebühren startet die Konfiguration, und darf die Startseite mit Patreon vergleichen?
 - **Hintergrund:**
   - Die Gebührensätze sind Konfiguration, brauchen aber Startwerte.
@@ -1029,7 +1057,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Antwort (12.12.2026):** Ja, der Vorschlag gilt: Standard 5 %, Pro 2 %, Trinkgeld 5 %, alles einstellbar. Der Vergleich mit Patreon bleibt, mit Quelle und Datum darunter; der Satz von Patreon ist ebenfalls Konfiguration.
 - **Weiter offen:** Worauf die Gebühr gerechnet wird (mit oder ohne Steuer), siehe oben. Gebaut bleibt die Gebühr auf dem Betrag ohne Steuer.
 
-### F-29 Entdeckungs-Feed: Einzelheiten
+### ~~F-29 Entdeckungs-Feed: Einzelheiten~~
 - **Frage:** Wie genau funktioniert der Entdeckungs-Feed aus F-02?
 - **Beantwortet (10.12.2026):**
   - **Wer erscheint:** Alle veröffentlichten Seiten erscheinen automatisch. Der Creator kann sich in den Einstellungen austragen.
@@ -1053,7 +1081,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Antwort (12.12.2026):** Ja, alle Punkte wie vorgeschlagen, **aber ohne Sichtung**: Eine Seite erscheint gleich nach dem Veröffentlichen im Feed. Gesperrte Creator und Inhalte erscheinen nie.
 - **Hinweis zum Bau:** «Gefolgte Creator» gibt es erst, wenn F-41 beantwortet ist (die kostenlose Stufe ist abgeschaltet). Bis dahin nutzt die Empfehlung Mitgliedschaften, Merkliste sowie angesehene Profile und Kategorien.
 
-### F-30 Netzwerkfreigabe für die Virenprüfung (ClamAV)
+### ~~F-30 Netzwerkfreigabe für die Virenprüfung (ClamAV)~~
 - **Frage:** Darf diese Umgebung `database.clamav.net` erreichen?
 - **Hintergrund:**
   - Die PRD verlangt eine Virenprüfung der Uploads (Abschnitt 11, «Uploads»). Geplant ist ClamAV im Worker (Abschnitt 4).
@@ -1070,7 +1098,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - In der Produktion muss ClamAV seine Definitionen laufend aktualisieren. Das wird in Abschnitt 29 eingerichtet; Railway erreicht `database.clamav.net` ohne Freigabe.
   - Die Freigabe für diese Umgebung ist damit nicht mehr nötig. Sie würde nur die lokalen Definitionen aktuell halten.
 - **Blockiert:** nichts mehr; die Aktualisierung in der Produktion gehört zu Abschnitt 29
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Die Freigabe ist nicht nötig. Lokal und in den Tests reichen die mitgelieferten Definitionen; in der Produktion aktualisiert ClamAV sie selbst (Abschnitt 29).
 
 ### F-31 Sprachwahl: Ort und Adressen
 - **Frage:** Wo wählt man die Sprache, und bekommen die englischen Seiten eigene Adressen?
@@ -1082,7 +1110,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Ort der Sprachwahl:** in der Fusszeile der Startseite und der Creator-Seiten sowie in den Konto-Einstellungen. Dort sitzt sie in vergleichbaren Produkten, und die Kopfzeilen der Vorlagen bleiben unverändert.
   - **Adressen:** Startseite und «Entdecken» bekommen eine englische Fassung unter `/en`. Creator-Seiten bleiben ohne Sprachpräfix, weil der Creator seine Texte in einer Sprache schreibt. Nur die Bedienelemente folgen der Wahl des Fans.
 - **Blockiert:** nichts; die Übergangslösung läuft. Gebraucht spätestens in Abschnitt 13.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
 ### F-32 Texte für Zustände ohne Vorlage
 - **Frage:** Wie lauten die Texte für drei Zustände, die die Vorlagen nicht kennen?
@@ -1094,7 +1122,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Die Bauteil-Übersicht zeigt die ersten beiden Texte bereits, als Vorschlag gekennzeichnet. In die Textkataloge kommen sie erst nach deiner Antwort.
 - **Blockiert:** Speicheranzeige in Abschnitt 5 und 6; Fehlerseite
 - **Bis zur Antwort (Abschnitt 5):** Die Speicheranzeige im Onboarding zeigt nur «Gespeichert», wie die Vorlage. Scheitert eine Speicherung, steht unter den Feldern des Schritts der allgemeine Fehlertext, den es schon gibt («Keine Verbindung …» und andere aus `auth.errors`). «Speichert …» und die Wiederholung kommen erst mit der Antwort.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt für «Speichert …» und das Speichern mit Wiederholung. Für «Seite nicht gefunden» gilt F-76. Wird gebaut (Abschnitt 30).
 
 ### F-33 Anmeldelink in einem anderen Browser geöffnet
 - **Frage:** Was passiert, wenn jemand den Anmeldelink in einem anderen Browser oder auf einem anderen Gerät öffnet als dort, wo er ihn angefordert hat?
@@ -1108,7 +1136,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - In einem anderen Browser zeigt die Seite «Als name@beispiel.ch anmelden?» mit der Schaltfläche «Hier anmelden». Erst der Klick meldet an. So sieht man, in welches Konto man kommt, und Mailfilter klicken nicht.
 - **Bis zur Antwort:** Ein Link meldet nur im Browser an, in dem er angefordert wurde. In einem anderen Browser erklärt die Seite das und bietet an, dort einen neuen Link anzufordern.
 - **Blockiert:** Anmeldung über zwei Geräte in Abschnitt 3
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
 ### F-34 Zweiter Faktor verloren: Wiederherstellung
 - **Frage:** Wie kommt ein Creator wieder in sein Konto, wenn er Passkey und Authenticator-App verloren hat?
@@ -1121,9 +1149,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Ohne Codes hilft der Support nach einer Identitätsprüfung (Admin, Abschnitt 14). Das wird im Audit-Protokoll festgehalten.
 - **Bis zur Antwort:** Mehrere Passkeys und die Authenticator-App sind gebaut, Wiederherstellungscodes nicht.
 - **Blockiert:** Wiederherstellung in Abschnitt 3; spätestens vor dem Veröffentlichen in Abschnitt 11
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
-### F-35 Wie lange abgelaufene Anmeldelinks und Sitzungen aufbewahrt werden
+### ~~F-35 Wie lange abgelaufene Anmeldelinks und Sitzungen aufbewahrt werden~~
 - **Frage:** Nach wie vielen Tagen sollen abgelaufene Anmeldelinks und beendete Sitzungen gelöscht werden?
 - **Hintergrund:**
   - Ein Anmeldelink enthält die E-Mail-Adresse. Wer einen Link anfordert und ihn nie öffnet, hat kein Konto, seine Adresse liegt aber in der Datenbank.
@@ -1134,9 +1162,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:** 7 Tage. Der Cron-Job `sign-in-records` löscht täglich, was länger beendet ist.
 - **Bis zur Antwort:** Gebaut mit der Einstellung `SIGN_IN_RECORD_RETENTION_DAYS`, in `.env.example` mit 7 Tagen.
 - **Blockiert:** nichts; nur der Wert ändert sich
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: 7 Tage (`SIGN_IN_RECORD_RETENTION_DAYS`). Gebaut.
 
-### F-36 Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen
+### ~~F-36 Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen~~
 - **Frage:** Welche Dateitypen dürfen Creator als Datei hochladen (etwa für Produkte), und wie gross darf eine solche Datei sein?
 - **Hintergrund:**
   - Die PRD verlangt, dass Typ und Grösse jedes Uploads geprüft werden (Abschnitt 12, «Uploads»). Sie nennt weder eine Liste noch eine Grenze.
@@ -1149,7 +1177,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Eine Datei darf höchstens 500 MB gross sein. Die Grenze steht in `MEDIA_FILE_MAX_BYTES` und lässt sich einstellen. ClamAV ist auf 600 MB eingestellt (`docker-compose.yml`). Wird die Grenze darüber gehoben, muss ClamAV mit: Sonst scheitert die Prüfung grosser Dateien, und sie werden abgewiesen, nie ungeprüft angenommen.
 - **Bis zur Antwort:** Gebaut mit dieser Liste und 500 MB.
 - **Blockiert:** nichts; nur Liste und Wert ändern sich. Gebraucht vor Abschnitt 7, wo Produkte als Datei angelegt werden.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: die Liste oben und höchstens 500 MB, beides einstellbar. Gebaut.
 
 ### F-37 Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen»
 - **Frage:** Fünf Punkte aus dem Onboarding (Abschnitt 5), die PRD und Vorlage nicht regeln.
@@ -1172,7 +1200,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   5. Die Texte bleiben, bis du sie änderst.
 - **Bis zur Antwort:** Gebaut sind 1, 4 und 5. Zu 2: änderbar, mit Audit-Protokoll, ohne Sperre. Zu 3: keine Frist.
 - **Blockiert:** nichts. Punkt 2 und 3 brauche ich vor Abschnitt 11 (Veröffentlichen), Punkt 1 vor dem Livegang.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Punkte 2 bis 5 gelten wie vorgeschlagen. Punkt 1 (rechtliche Prüfung der beiden Texte) gehört zu F-17. Wird gebaut (Abschnitt 30).
 
 ### F-68 Favicon und App-Symbol
 - **Frage:** Welches Symbol zeigt der Browser-Tab, die Lesezeichen und der Startbildschirm des Handys für Aera?
@@ -1183,9 +1211,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Vorschlag:** Die vier Balken der Wortmarke in Tinte (`--ink`) auf dem hellen Grund der Karten, als SVG für den Tab und als PNG in 180 und 512 px für Handys und das Web-App-Manifest. Ein eigenes Symbol, etwa von einer Gestalterin oder einem Gestalter, ersetzt es später ohne Codeänderung.
 - **Bis zur Antwort:** Kein Symbol. Der Tab zeigt das Standardsymbol des Browsers.
 - **Blockiert:** nichts. Gebraucht vor dem Livegang.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
-### F-69 Auslaufen einer Seite: pausierte und unbezahlte Mitgliedschaften, Zurücknehmen
+### ~~F-69 Auslaufen einer Seite: pausierte und unbezahlte Mitgliedschaften, Zurücknehmen~~
 - **Frage:** Wie gehen Mitgliedschaften aus, die beim Auslaufen der Seite (F-13) nicht einfach weiterlaufen: pausierte, unbezahlte, solche mit geplanter Pause oder geplantem Wechsel? Und was gilt während des Auslaufens und beim Zurücknehmen?
 - **Hintergrund:**
   - F-13 legt fest, dass sich keine Mitgliedschaft mehr verlängert und nur Mitglieder die Seite sehen. Wie die Sonderfälle ausgehen, sagt F-13 nicht.
@@ -1202,9 +1230,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   7. **Ende:** Geht die Seite von selbst offline, bekommt der Creator keine E-Mail; «Mein Bereich» und das Studio zeigen den Stand. Die Nachricht lässt sich nach dem Start nicht mehr ändern; dafür das Offline-Nehmen zurücknehmen und neu starten.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut.
 
-### F-70 Einnahmen und Auswertungen: Währungen, Zeitraum, Saldo, Kennzahlen
+### ~~F-70 Einnahmen und Auswertungen: Währungen, Zeitraum, Saldo, Kennzahlen~~
 - **Frage:** Wie werden Zahlungen in mehreren Währungen zusammengezählt, nach welchem Datum zählt eine Buchung, was ist der Saldo, und wie sind Umsatz, Netto, wiederkehrender Monatsumsatz und Kündigungsrate genau gerechnet?
 - **Hintergrund:**
   - Fans zahlen in CHF, EUR oder USD (F-10), und das Kontobuch bucht jede Zahlung in ihrer Währung. Die Vorlage zeigt alle Zahlen in CHF, weil der Prototyp nur eine Währung kennt.
@@ -1228,9 +1256,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   11. **Neue Mitglieder:** Mitgliedschaften, deren erste Zahlung im Zeitraum gebucht wurde. Wer nach dem Ende wieder beitritt, hat eine neue Mitgliedschaft und zählt neu.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut.
 
-### F-71 Monatliche Abrechnung für Creator
+### ~~F-71 Monatliche Abrechnung für Creator~~
 - **Frage:** Was steht in der monatlichen Abrechnung, wann kommt sie, und wie erhält sie der Creator?
 - **Hintergrund:**
   - PRD Abschnitt 9: «Der Creator erhält monatlich eine Abrechnung über seine Anteile und Gebühren.» Keine Vorlage zeigt sie.
@@ -1248,7 +1276,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   5. **Nachricht:** am 1. eine E-Mail an die Inhaberin oder den Inhaber der Seite: «Deine Abrechnung für November ist bereit», mit Link ins Studio. Die PDF hängt nicht an, damit keine Geldzahlen per E-Mail gehen. Die E-Mail lässt sich nicht abbestellen, weil sie zum Vertrag gehört.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut. Der Satz zur Mehrwertsteuer bleibt, bis die Treuhandstelle antwortet.
 - **Blockiert:** nichts (Vorschlag gebaut); die steuerliche Form hängt an der Steuerrolle (PRD Abschnitt 2). Gebraucht vor Abschnitt 29.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut. Der Satz zur Mehrwertsteuer bleibt, bis die Treuhandstelle die Steuerrolle bestätigt (PRD Abschnitt 2, F-56).
 
 ### F-72 Aufrufe je Beitrag und Kaufquote (V-8)
 - **Frage:** Darf Aera zählen, wie oft ein Beitrag aufgerufen wird? Und wie wird der Anteil der Vorschau-Besucher berechnet, die kaufen?
@@ -1262,9 +1290,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   3. Die Tabelle «Umsatz je Beitrag» bekommt die Spalten «Aufrufe» und «Kaufquote».
 - **Bis zur Antwort:** Es wird nichts gezählt. «Umsatz je Beitrag» zeigt Käufe und Umsatz wie die Vorlage.
 - **Blockiert:** Aufrufe und Kaufquote (V-8) in Abschnitt 23. Gebraucht vor Abschnitt 29.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Ob der Zähler eine Einwilligung braucht, prüft die Fachperson mit F-17. Wird gebaut (Abschnitt 30).
 
-### F-73 Postfach: wer schreibt, was eine Antwort ist, bezahlte Anhänge, Vorlagen
+### ~~F-73 Postfach: wer schreibt, was eine Antwort ist, bezahlte Anhänge, Vorlagen~~
 - **Frage:** Wer darf einem Creator schreiben, und was kostet es? Was gilt als Antwort auf eine bezahlte Nachricht? Wie funktionieren bezahlte Anhänge, Filter, Vorlagen und Schnellantworten?
 - **Hintergrund:**
   - D-1: «Der Creator legt fest, wer schreiben darf.» Welche Wahl er hat, sagen weder PRD noch Vorlage.
@@ -1346,9 +1374,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - **Datenexport (Punkt 12):** Der Export enthält die Unterhaltungen des Fans mit allen Nachrichten, auch den Antworten des Teams. Gesperrte Nachrichten stehen ohne Text und Anhang, Anhänge ohne Datei und Dateinamen. Nicht enthalten sind, ob das Team den Fan gesperrt hat und wer im Team geschrieben hat (eigene Aufzeichnung des Teams wie die Notizen, F-50).
   - **Startwerte:** Hat der Creator nichts gespeichert, werden Preis und Frist aus der Konfiguration beim ersten Checkout einer Nachricht gespeichert.
 - **Blockiert:** nichts (Vorschlag gebaut). Gebraucht vor Abschnitt 29.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt mit den Ergänzungen beim Bau. Eine eigene Liste für fehlgeschlagene Erstattungen gibt es nicht: Sie stehen schon in der Zahlungsübersicht (Admin › Zahlungen › Erstattungen) mit dem Stand «Fehlgeschlagen». Der Eintrag im Protokoll bleibt.
 
-### F-74 Stream-Alerts: Browser-Quelle, Name im Alert, eigenes Design und Ton
+### ~~F-74 Stream-Alerts: Browser-Quelle, Name im Alert, eigenes Design und Ton~~
 - **Frage:** Wie kommt der Alert in OBS oder Streamlabs, was zeigt er von den Fans, und was heisst «eigenes Design und Ton»?
 - **Hintergrund:**
   - SW-1 (Stufe 1): «Stream-Alerts als Browser-Quelle für OBS und Streamlabs: Trinkgeld, neue Mitglieder und Käufe mit eigenem Design und Ton.» Der BAUPLAN verlangt ein geheimes, erneuerbares Token, Mindestbetrag und Anzeigedauer.
@@ -1386,9 +1414,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   8. **Gesperrte Seite** (Moderation, A-4): keine Alerts, auch keine Testalerts.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut; Nachholzeit, Grenzen für Bild und Ton sind einstellbar.
 - **Blockiert:** nichts (Vorschlag wird gebaut). Namen im Alert hängen an F-46. Gebraucht vor Abschnitt 29.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut. Namen im Alert kommen mit F-46.
 
-### F-75 Admin: Sichtung vor der ersten Auszahlung, Auszahlung anhalten, Zahlungsübersicht, Kennzahlen
+### ~~F-75 Admin: Sichtung vor der ersten Auszahlung, Auszahlung anhalten, Zahlungsübersicht, Kennzahlen~~
 - **Frage:** Wann und wie wird eine Seite vor der ersten Auszahlung gesichtet, was hält eine Auszahlung an, was zählt als Betrugsverdacht, und wie sind die Plattform-Kennzahlen gerechnet?
 - **Hintergrund:**
   - Die PRD verlangt in Stufe 1:
@@ -1444,9 +1472,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   7. **Adresse des Supports** (nachgetragen am 13.12.2026): Punkt 2 nennt sie im Studio, aber es gibt sie noch nicht; weder PRD noch Vorlagen nennen eine. Sie ist Konfiguration wie die Domain: `SUPPORT_EMAIL`. Frage: Welche Adresse soll das sein? Sie liesse sich auch für F-53 Punkt 4 nutzen.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut. Zu 7: Ist `SUPPORT_EMAIL` leer, zeigt das Studio die Begründung ohne Adresse. Lokal steht in `.env.example` der Platzhalter `support@aera.localhost` (wie bei `MAIL_FROM`); auf Railway ist nichts gesetzt.
 - **Blockiert:** nichts (Vorschlag wird gebaut). F-53 Punkt 3 (Überweisungen anhalten, wenn die Zustimmung von einer anderen Person kommt) bleibt offen; das Anhalten aus Punkt 2 liesse sich dafür nutzen. Gebraucht vor Abschnitt 29.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Punkte 1 bis 6 gelten wie gebaut. Punkt 7, die Adresse des Supports, kann nur Alexander festlegen; sie steht jetzt als F-85.
 
-### F-76 Wortlaut der Seiten «Seite nicht gefunden» und «Fehler»
+### ~~F-76 Wortlaut der Seiten «Seite nicht gefunden» und «Fehler»~~
 - **Frage:** Was sagen die Seite für Adressen, die ins Leere führen, und die Seite für einen Fehler beim Laden?
 - **Hintergrund:**
   - Bisher zeigte Next für beides seine eigene englische Standardseite. Die Fehlerseite hat dort keine Sprachangabe, das ist ein Befund der Barrierefreiheit (Kriterium 16).
@@ -1457,7 +1485,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   2. **Fehler:** «Das hat / nicht geklappt.» (wie bei einem fehlgeschlagenen Anmeldelink) und «Diese Seite liess sich gerade nicht laden. Versuch es noch einmal oder fang auf der Startseite an.», Schaltflächen «Noch einmal versuchen» und «Startseite öffnen». Titel «Fehler – Aera». Die Ursache nennt sie nicht; der Server schreibt sie ins Log.
 - **Bis zur Antwort:** wie vorgeschlagen gebaut (Abschnitt 28 Teil 2).
 - **Blockiert:** nichts (Vorschlag wird gebaut). Gebraucht vor Abschnitt 29.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt, wie gebaut.
 
 ### F-77 Weg zurück zu «Mein Bereich» nach dem zweiten Faktor
 - **Frage:** Wie kommt der Creator nach dem Einrichten des zweiten Faktors zurück zu dem, was er gerade tun wollte?
@@ -1471,7 +1499,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   2. Nach «App bestätigen» oder einem neuen Passkey steht unter der Bestätigung eine Schaltfläche «Zurück zu Mein Bereich» bzw. «Zurück zum Studio». Ohne Herkunft bleibt die Seite wie heute.
 - **Bis zur Antwort:** nicht gebaut. Der Weg geht über den Browser.
 - **Blockiert:** nichts. Gebraucht vor Abschnitt 29.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
 
 ### F-78 Sicherung der Datenbank ausserhalb von Railway
 - **Frage:** Wohin geht die Sicherung der Datenbank ausserhalb von Railway, und wer hält den Schlüssel dazu?
@@ -1521,7 +1549,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Blockiert:** Teil 6 von Abschnitt 29 (Produktion). Gebraucht vor dem Start.
 - **Antwort:** offen
 
-### F-80 Row Level Security in Postgres als zweite Sperre für Regel 4
+### ~~F-80 Row Level Security in Postgres als zweite Sperre für Regel 4~~
 - **Frage:** Soll die Datenbank selbst durchsetzen, dass jede Abfrage nur die Zeilen einer Creator-Seite sieht (Row Level Security), zusätzlich zum Schutz im Code?
 - **Hintergrund:**
   - Regel 4 (jede Abfrage auf Creator-Daten filtert nach `creator_id`) wird heute im Code durchgesetzt, und zwar an vier Stellen:
@@ -1541,9 +1569,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   3. Wenn du die zusätzliche Sperre schon früher willst, beginnt sie mit den heikelsten Tabellen: Kontobuch, Freischaltungen und Postfach. Die Abläufe über alle Seiten bekommen dann einen eigenen Benutzer, der nur lesen darf.
 - **Bis zur Antwort:** keine Row Level Security. Nichts ist blockiert.
 - **Blockiert:** nichts. Gebraucht vor Stufe 2.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: keine Row Level Security in Stufe 1. Neu bewertet wird sie bei der Planung von Stufe 2.
 
-### F-81 Umgebungen je Pull Request
+### ~~F-81 Umgebungen je Pull Request~~
 - **Frage:** Sollen die Umgebungen je Pull Request auf Railway jetzt eingeschaltet werden, obwohl wir heute ohne Pull Requests arbeiten?
 - **Hintergrund:**
   - Abschnitt 29 nennt Umgebungen je Pull Request (Teil 4). Railway legt dann für jeden offenen Pull Request eine Kopie einer gewählten Umgebung an und entfernt sie wieder, wenn der Pull Request geschlossen wird. «Focused PR Environments» liefern in einem Monorepo nur die Dienste aus, die der Pull Request berührt.
@@ -1556,9 +1584,9 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   2. Einschalten, sobald mit Pull Requests gearbeitet wird, spätestens wenn eine zweite Person am Code mitarbeitet. Dann mit der Vorschau als Vorlage und mit «Focused PR Environments». Mit dem ersten Pull Request prüfe ich, dass die Datenbank leer beginnt, die Rollen und Migrationen vor dem Start durchlaufen und keine Daten der Vorschau sichtbar sind.
 - **Bis zur Antwort:** keine Umgebungen je Pull Request.
 - **Blockiert:** Teil 4 von Abschnitt 29. Nicht nötig für den Start.
-- **Antwort:** offen
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt: jetzt nicht einschalten. Einschalten, sobald mit Pull Requests gearbeitet wird; dann mit der Prüfung aus Punkt 2.
 
-### F-82 Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen
+### ~~F-82 Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen~~
 - **Frage:** Wo sollen die automatischen Ende-zu-Ende-Tests gegen Stripes Testmodus laufen?
 - **Hintergrund:**
   - PRD Abschnitt 12 verlangt Checkout, Kündigung und Zahlungsrettung als Ende-zu-Ende-Tests im Stripe-Testmodus. Heute laufen sie gegen einen Ersatz für Stripe. Am 14.12.2026 zeigten sich auf der Vorschau Fehler, die der Ersatz nicht kannte (Bericht 29, Teil 3).
@@ -1574,7 +1602,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 - **Antwort (14.12.2026):** «Ja, bau die Tests in der CI mit eigener Sandbox» – Weg A.
 - **Umsetzung:** BAUPLAN Abschnitt 29, Teil 7. Der Workflow `.github/workflows/stripe-testmodus.yml` läuft nachts und von Hand. Damit er laufen kann, legt Alexander die Sandbox «Aera CI» an und trägt in GitHub zwei Repository-Secrets ein: `STRIPE_CI_SECRET_KEY` und `STRIPE_CI_PUBLISHABLE_KEY`. Ohne sie bricht der Lauf mit einer klaren Meldung ab. Die Prüfung von Hand auf der Vorschau bleibt, einmal vor dem Start.
 
-### F-83 Neue Startseite: Abweichung von der Vorlage, KI-Bilder und -Filme
+### ~~F-83 Neue Startseite: Abweichung von der Vorlage, KI-Bilder und -Filme~~
 - **Auftrag (Alexander, 14.12.2026, im Chat):** «Erstelle für Aera eine neue Startseite! Verwende Higgsfield Konnektor mit HappyWan und Nano Banana 3, für die verwendung der Credits hast du von mir die freigabe! Die Seite soll eine Moderne Scroll Seite sein und angelehnt an die Patreon Seite sein, dazu sehr Professionell aussehen aber keine 1 zu 1 Kopie! Logo soll beibehalten werden! Da du die Seite kennst von den Funktionen und den Plänen, mach einfach was perfektes, wie du sie dir vorstellst!»
 - **Entschieden damit:** Die Startseite `/` folgt nicht mehr der Vorlage «Aera Startseite». Gebaut in Abschnitt 13a, Bericht `docs/berichte/13a-startseite.md`.
 - **Was ich dabei selbst festgelegt habe** (du hast es mir überlassen; sag, was du anders willst):
@@ -1600,7 +1628,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - `CLAUDE.md` nennt die gebaute Startseite als Vorgabe (Abschnitt «Startseite: die gebaute Seite ist die Vorgabe» und das Abnahmekriterium am Schluss).
   - Ausgeliefert auf die Vorschau am 14.12.2026: Bericht `docs/berichte/13a-startseite.md`, «Nachtrag: Vorschau auf Railway». Daraus folgt F-84.
 
-### F-84 Zweige: Standardzweig auf den Stand der neuen Startseite bringen
+### ~~F-84 Zweige: Standardzweig auf den Stand der neuen Startseite bringen~~
 - **Frage:** Soll `claude/busy-bell-d98a0o` auf den Stand von `claude/stoic-curie-ln9z4h` gebracht werden, und auf welchem Weg?
 - **Hintergrund:**
   - `claude/busy-bell-d98a0o` ist der Standardzweig des Repositories, und alle Dienste der Vorschau folgten ihm. Die neue Startseite (13a) ist auf `claude/stoic-curie-ln9z4h` entstanden; auf einen anderen Zweig darf eine Sitzung ohne deine Erlaubnis nicht schreiben.
@@ -1618,3 +1646,11 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
   - Der Dienst **web** der Vorschau folgt seit dem 15.12.2026, 06:17 UTC, wieder `claude/busy-bell-d98a0o`. Alle Dienste folgen damit demselben Zweig.
   - Einzelheiten und die Prüfung der Vorschau: `docs/berichte/vorschau-railway.md`, «Nachtrag 15.12.2026».
   - Der Commit mit diesem Nachtrag (nur Berichte) liegt ebenfalls auf beiden Zweigen, damit sie gleich bleiben. Danach schreibe ich auf den Standardzweig nur wieder auf dein Wort.
+
+### F-85 Adresse des Supports
+- **Frage:** Unter welcher E-Mail-Adresse erreichen Creator und Fans den Support?
+- **Hintergrund:** Aus F-75, Punkt 7. Das Studio nennt sie bei angehaltenen Auszahlungen (F-75) und nach einer Ablehnung durch Stripe (F-53, Punkt 4). Weder PRD noch Vorlagen nennen eine Adresse. Sie hängt an der Domain (F-23).
+- **Vorschlag:** `support@<Domain>`, eingetragen als `SUPPORT_EMAIL`.
+- **Bis zur Antwort:** Ist `SUPPORT_EMAIL` leer, steht die Begründung ohne Adresse da. Lokal gilt der Platzhalter `support@aera.localhost`.
+- **Blockiert:** nichts. Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
