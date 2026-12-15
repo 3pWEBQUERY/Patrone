@@ -94,3 +94,10 @@
 .address {
   overflow-wrap: anywhere;
 }
+
+/* The recovery code under the other ways to confirm (F-34). */
+.recovery {
+  margin-top: 34px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}

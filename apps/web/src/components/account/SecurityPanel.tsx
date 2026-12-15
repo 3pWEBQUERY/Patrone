@@ -40,7 +40,11 @@ export interface SecurityPanelProps {
 
 /** Which removal waits for its confirmation in the dialog. */
 type Pending =
-  { kind: 'passkey'; id: string; name: string } | { kind: 'app' } | { kind: 'everywhere' } | null;
+  | { kind: 'passkey'; id: string; name: string }
+  | { kind: 'app' }
+  | { kind: 'everywhere' }
+  | { kind: 'codes' }
+  | null;
 
 export function SecurityPanel(props: SecurityPanelProps) {
   const common = useTranslations('common');
@@ -60,9 +64,12 @@ function Panel({ secondFactor, csrfToken, factors, sessions, back = null }: Secu
   const toast = useToast();
   const [refreshing, startRefresh] = useTransition();
   const [busy, setBusy] = useState<string | null>(null);
-  const [errors, setErrors] = useState<Partial<Record<'passkeys' | 'app' | 'sessions', string>>>(
-    {},
-  );
+  const [errors, setErrors] = useState<
+    Partial<Record<'passkeys' | 'app' | 'sessions' | 'codes', string>>
+  >({});
+  /** Recovery codes just made: shown once, until the person is done (F-34). */
+  const [codes, setCodes] = useState<readonly string[] | null>(null);
+  const codesRef = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState<Pending>(null);
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [code, setCode] = useState('');
@@ -74,7 +81,7 @@ function Panel({ secondFactor, csrfToken, factors, sessions, back = null }: Secu
 
   const date = (iso: string) => format.dateTime(new Date(iso), { dateStyle: 'long' });
   const working = busy !== null || refreshing;
-  const showError = (area: 'passkeys' | 'app' | 'sessions', message: string | null) =>
+  const showError = (area: 'passkeys' | 'app' | 'sessions' | 'codes', message: string | null) =>
     setErrors((current) => ({ ...current, [area]: message ?? undefined }));
   /** Reads the page again from the API after a change. */
   const reload = (message: string) => {
@@ -104,10 +111,15 @@ function Panel({ secondFactor, csrfToken, factors, sessions, back = null }: Secu
       showError('passkeys', auth(`errors.${passkeyError(cause)}`));
       return;
     }
-    const result = await callApi('/v1/auth/passkeys', { method: 'POST', body: answer, csrfToken });
+    const result = await callApi<{ recoveryCodes: string[] | null }>('/v1/auth/passkeys', {
+      method: 'POST',
+      body: answer,
+      csrfToken,
+    });
     setBusy(null);
     if (result.ok) {
       setAdded(true);
+      showCodes(result.data.recoveryCodes);
       return reload(t('passkeys.addedToast'));
     }
     showError(
@@ -140,7 +152,7 @@ function Panel({ secondFactor, csrfToken, factors, sessions, back = null }: Secu
       return;
     }
     setBusy('app');
-    const result = await callApi('/v1/auth/totp/confirm', {
+    const result = await callApi<{ recoveryCodes: string[] | null }>('/v1/auth/totp/confirm', {
       method: 'POST',
       body: { code: value },
       csrfToken,
@@ -149,6 +161,7 @@ function Panel({ secondFactor, csrfToken, factors, sessions, back = null }: Secu
     if (result.ok) {
       setSetup(null);
       setAdded(true);
+      showCodes(result.data.recoveryCodes);
       return reload(t('app.addedToast'));
     }
     if (result.code === 'code_invalid') {
@@ -157,6 +170,50 @@ function Panel({ secondFactor, csrfToken, factors, sessions, back = null }: Secu
     } else {
       setCodeError(messageFor(result.code));
     }
+  }
+
+  /** Shows new codes and moves there, so they are not missed. */
+  function showCodes(fresh: readonly string[] | null) {
+    if (fresh === null) return;
+    setCodes(fresh);
+    requestAnimationFrame(() => {
+      codesRef.current?.scrollIntoView({ block: 'center' });
+      codesRef.current?.focus();
+    });
+  }
+
+  async function renewCodes() {
+    showError('codes', null);
+    setBusy('codes');
+    const result = await callApi<{ recoveryCodes: string[] }>('/v1/auth/recovery-codes', {
+      method: 'POST',
+      csrfToken,
+    });
+    setBusy(null);
+    if (!result.ok) return showError('codes', messageFor(result.code));
+    showCodes(result.data.recoveryCodes);
+    reload(t('codes.renewedToast'));
+  }
+
+  async function copyCodes() {
+    if (codes === null) return;
+    try {
+      await navigator.clipboard.writeText(codes.join('\n'));
+      toast.show(t('codes.copied'));
+    } catch {
+      showError('codes', t('codes.copyFailed'));
+    }
+  }
+
+  function downloadCodes() {
+    if (codes === null) return;
+    const text = `${t('codes.fileIntro')}\n\n${codes.join('\n')}\n`;
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = t('codes.fileName');
+    anchor.click();
+    URL.revokeObjectURL(url);
   }
 
   async function endSession(id: string) {
@@ -184,6 +241,7 @@ function Panel({ secondFactor, csrfToken, factors, sessions, back = null }: Secu
     setPending(null);
     if (removal === null) return;
     if (removal.kind === 'everywhere') return signOut('/v1/auth/sign-out-everywhere');
+    if (removal.kind === 'codes') return renewCodes();
     const area = removal.kind === 'passkey' ? 'passkeys' : 'app';
     showError(area, null);
     setBusy(area);
@@ -215,13 +273,20 @@ function Panel({ secondFactor, csrfToken, factors, sessions, back = null }: Secu
               text: t('app.removeText'),
               confirm: t('app.removeConfirm'),
             }
-          : {
-              title: t('sessions.everywhereTitle'),
-              text: t('sessions.everywhereText'),
-              confirm: t('sessions.everywhereConfirm'),
-            };
+          : pending.kind === 'codes'
+            ? {
+                title: t('codes.renewTitle'),
+                text: t('codes.renewText'),
+                confirm: t('codes.renewConfirm'),
+              }
+            : {
+                title: t('sessions.everywhereTitle'),
+                text: t('sessions.everywhereText'),
+                confirm: t('sessions.everywhereConfirm'),
+              };
 
   const app = factors.authenticatorApp;
+  const hasFactor = factors.passkeys.length > 0 || app.set;
   return (
     <div className={styles.cards}>
       <Card
@@ -357,6 +422,66 @@ function Panel({ secondFactor, csrfToken, factors, sessions, back = null }: Secu
         {errors.app !== undefined && (
           <p className={styles.error} role="alert">
             {errors.app}
+          </p>
+        )}
+      </Card>
+
+      <Card
+        title={t('codes.title')}
+        sub={
+          factors.recoveryCodes.total === 0
+            ? t('codes.none')
+            : t('codes.left', {
+                left: factors.recoveryCodes.left,
+                total: factors.recoveryCodes.total,
+              })
+        }
+        action={
+          hasFactor && codes === null ? (
+            <Button
+              variant="line"
+              size="small"
+              loading={busy === 'codes'}
+              disabled={working}
+              // Replacing codes asks first; the first ones need no question.
+              onClick={() =>
+                factors.recoveryCodes.total === 0
+                  ? void renewCodes()
+                  : setPending({ kind: 'codes' })
+              }
+            >
+              {t(factors.recoveryCodes.total === 0 ? 'codes.make' : 'codes.renew')}
+            </Button>
+          ) : undefined
+        }
+      >
+        {codes !== null && (
+          <div ref={codesRef} tabIndex={-1} className={styles.codes}>
+            <p>{t('codes.intro')}</p>
+            <ol className={styles.codeList} aria-label={t('codes.listLabel')}>
+              {codes.map((code) => (
+                <li key={code}>
+                  <code>{code}</code>
+                </li>
+              ))}
+            </ol>
+            <div className={styles.row}>
+              <Button size="small" icon="copy" onClick={() => void copyCodes()}>
+                {t('codes.copy')}
+              </Button>
+              <Button size="small" variant="line" icon="download" onClick={downloadCodes}>
+                {t('codes.download')}
+              </Button>
+              <TextButton onClick={() => setCodes(null)}>{t('codes.done')}</TextButton>
+            </div>
+          </div>
+        )}
+        {factors.recoveryCodes.total > 0 && factors.recoveryCodes.left <= 3 && codes === null && (
+          <p className={styles.empty}>{t('codes.few')}</p>
+        )}
+        {errors.codes !== undefined && (
+          <p className={styles.error} role="alert">
+            {errors.codes}
           </p>
         )}
       </Card>

@@ -18,6 +18,12 @@ import type { SecretBox } from '../auth/secret-box.js';
 import { viewerOf, type Sessions } from '../auth/session.js';
 import { digest } from '../auth/tokens.js';
 import { ApiError } from '../errors.js';
+import {
+  hashRecoveryCode,
+  hashesOf,
+  newRecoveryCodes,
+  normalizeRecoveryCode,
+} from '../auth/recovery-codes.js';
 import { signedIn } from './auth.js';
 
 export interface SecondFactorDeps {
@@ -40,6 +46,13 @@ const TOTP_SECRET_BYTES = 20;
 const noContent = z.null().describe('No content');
 const confirmed = z.object({ secondFactor: z.literal('confirmed') });
 const code = z.object({ code: z.string().max(20) });
+/** Shown once, when the account got its first second factor (F-34); null otherwise. */
+const issuedCodes = z.array(z.string()).nullable();
+const recoveryCodeStatus = z.object({
+  left: z.number().int(),
+  total: z.number().int(),
+  createdAt: z.date().nullable(),
+});
 
 // The browser's answers as @simplewebauthn/browser returns them; the library
 // checks every field, the schema only keeps out what is not even shaped right.
@@ -81,6 +94,7 @@ const factorList = z.object({
     }),
   ),
   authenticatorApp: z.object({ set: z.boolean(), since: z.date().nullable() }),
+  recoveryCodes: recoveryCodeStatus,
 });
 
 const passkeyFailed = () =>
@@ -138,6 +152,18 @@ export const secondFactorRoutes: FastifyPluginAsyncZod<SecondFactorDeps> = async
     }
   }
 
+  /**
+   * After a factor was added: the account's first recovery codes, if it has
+   * none yet (F-34). Returns them once; only their hashes are kept.
+   */
+  async function firstCodes(userId: string, requestId: string): Promise<string[] | null> {
+    const codes = newRecoveryCodes();
+    const stored = await db.accounts.issueFirstRecoveryCodes(userId, hashesOf(codes), now(), {
+      requestId,
+    });
+    return stored ? codes : null;
+  }
+
   app.addHook('onSend', async (_request, reply) => {
     reply.header('cache-control', 'no-store');
   });
@@ -154,9 +180,10 @@ export const secondFactorRoutes: FastifyPluginAsyncZod<SecondFactorDeps> = async
     },
     async (request) => {
       const viewer = viewerOf(request);
-      const [passkeys, totp] = await Promise.all([
+      const [passkeys, totp, recoveryCodes] = await Promise.all([
         db.accounts.listPasskeys(viewer.user.id),
         db.accounts.findTotp(viewer.user.id),
+        db.accounts.recoveryCodesOf(viewer.user.id),
       ]);
       return {
         passkeys: passkeys.map(({ id, deviceType, backedUp, createdAt, lastUsedAt }) => ({
@@ -170,6 +197,7 @@ export const secondFactorRoutes: FastifyPluginAsyncZod<SecondFactorDeps> = async
           set: totp?.confirmedAt != null,
           since: totp?.confirmedAt ?? null,
         },
+        recoveryCodes,
       };
     },
   );
@@ -215,7 +243,7 @@ export const secondFactorRoutes: FastifyPluginAsyncZod<SecondFactorDeps> = async
         tags: ['Anmeldung'],
         summary: 'Adds the passkey the browser created',
         body: registrationResponse,
-        response: { 201: z.object({ id: z.string() }) },
+        response: { 201: z.object({ id: z.string(), recoveryCodes: issuedCodes }) },
       },
     },
     async (request, reply) => {
@@ -254,7 +282,8 @@ export const secondFactorRoutes: FastifyPluginAsyncZod<SecondFactorDeps> = async
       );
       // Whoever adds a factor in this session has just used it.
       await db.accounts.confirmSecondFactor(viewer.sessionId, now());
-      return reply.code(201).send({ id: passkey.id });
+      const recoveryCodes = await firstCodes(viewer.user.id, request.id);
+      return reply.code(201).send({ id: passkey.id, recoveryCodes });
     },
   );
 
@@ -461,6 +490,64 @@ export const secondFactorRoutes: FastifyPluginAsyncZod<SecondFactorDeps> = async
     },
   );
 
+  app.post(
+    '/v1/auth/second-factor/recovery-code',
+    {
+      config: { auth: 'pending_ok', tenancy: { kind: 'self' } },
+      schema: {
+        tags: ['Anmeldung'],
+        summary: 'Confirms this session with a recovery code; each works once (F-34)',
+        body: code.extend({ code: z.string().max(40) }),
+        response: { 200: confirmed.extend({ left: z.number().int() }) },
+      },
+    },
+    async (request) => {
+      const viewer = viewerOf(request);
+      await limitAccount(viewer.user.id);
+      const normalized = normalizeRecoveryCode(request.body.code);
+      const at = now();
+      if (
+        normalized === null ||
+        !(await db.accounts.useRecoveryCode(viewer.user.id, hashRecoveryCode(normalized), at, {
+          requestId: request.id,
+        }))
+      ) {
+        throw codeInvalid();
+      }
+      await db.accounts.confirmSecondFactor(viewer.sessionId, at);
+      const { left } = await db.accounts.recoveryCodesOf(viewer.user.id);
+      return { secondFactor: 'confirmed' as const, left };
+    },
+  );
+
+  // ── Recovery codes ──────────────────────────────────────────────────
+
+  app.post(
+    '/v1/auth/recovery-codes',
+    {
+      config: { auth: 'second_factor', tenancy: { kind: 'self' } },
+      schema: {
+        tags: ['Anmeldung'],
+        summary: 'Makes new recovery codes; the old ones stop working (F-34)',
+        response: { 200: z.object({ recoveryCodes: z.array(z.string()) }) },
+      },
+    },
+    async (request) => {
+      const viewer = viewerOf(request);
+      const factors = await db.accounts.factorsOf(viewer.user.id);
+      // A session confirmed by a passkey sign-in always has a factor; an
+      // account without one has nothing for codes to stand in for.
+      if (factors.passkeys === 0 && !factors.totp) {
+        throw new ApiError(409, 'no_second_factor', 'Set up a second factor first');
+      }
+      const codes = newRecoveryCodes();
+      await db.accounts.renewRecoveryCodes(viewer.user.id, hashesOf(codes), now(), {
+        requestId: request.id,
+      });
+      return { recoveryCodes: codes };
+    },
+  );
+
   // ── Setting up and removing the authenticator app ───────────────────
 
   app.post(
@@ -493,7 +580,7 @@ export const secondFactorRoutes: FastifyPluginAsyncZod<SecondFactorDeps> = async
         tags: ['Anmeldung'],
         summary: 'Finishes the setup with the first code of the app',
         body: code,
-        response: { 200: confirmed },
+        response: { 200: confirmed.extend({ recoveryCodes: issuedCodes }) },
       },
     },
     async (request) => {
@@ -512,7 +599,8 @@ export const secondFactorRoutes: FastifyPluginAsyncZod<SecondFactorDeps> = async
       if (step === null) throw codeInvalid();
       await db.accounts.confirmTotp(viewer.user.id, step, at, { requestId: request.id });
       await db.accounts.confirmSecondFactor(viewer.sessionId, at);
-      return { secondFactor: 'confirmed' as const };
+      const recoveryCodes = await firstCodes(viewer.user.id, request.id);
+      return { secondFactor: 'confirmed' as const, recoveryCodes };
     },
   );
 

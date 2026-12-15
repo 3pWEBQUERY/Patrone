@@ -1924,7 +1924,14 @@
       "codeHint": "Six digits. The app shows a new code every 30 seconds.",
       "codeMissing": "Enter the six digits from the app.",
       "confirmCode": "Confirm code",
-      "otherAccount": "Sign in with another account"
+      "otherAccount": "Sign in with another account",
+      "recovery": "Use a recovery code",
+      "recoveryCode": "Recovery code",
+      "recoveryHint": "One of the ten codes you got when you set it up. With or without dashes.",
+      "recoveryMissing": "Enter a recovery code.",
+      "recoveryInvalid": "This code doesn’t match or was used already.",
+      "confirmRecovery": "Confirm with code",
+      "noCodes": "No codes left? Support can help once they have checked that the account is yours."
     },
     "errors": {
       "provider_unavailable": "This sign-in isn't available right now. Sign in with a link by email.",
@@ -2017,6 +2024,27 @@
       "everywhereTitle": "Sign out on all devices?",
       "everywhereText": "You will be signed out everywhere, here too. Then sign in again.",
       "everywhereConfirm": "Sign out everywhere"
+    },
+    "codes": {
+      "title": "Recovery codes",
+      "none": "None yet. You get them with your first passkey or authenticator app.",
+      "left": "{left} of {total} left. Each code works once.",
+      "make": "Make codes",
+      "renew": "Make new codes",
+      "renewTitle": "Make new codes?",
+      "renewText": "Your current codes stop working.",
+      "renewConfirm": "Make codes",
+      "renewedToast": "New codes made.",
+      "intro": "Keep these codes somewhere safe, printed or in a password manager. If you lose your passkey and authenticator app, sign in with one of them. Each works once. We show them only now.",
+      "listLabel": "Your recovery codes",
+      "copy": "Copy codes",
+      "copied": "Codes copied.",
+      "copyFailed": "Copying didn’t work. Write the codes down or save them as a file.",
+      "download": "Save as file",
+      "fileName": "aera-recovery-codes.txt",
+      "fileIntro": "Aera – recovery codes. Each code works once.",
+      "done": "I’ve saved them",
+      "few": "Only a few codes are left. Make new ones while you can still sign in."
     }
   },
   "guardian": {
@@ -3020,6 +3048,16 @@
       "reasonHint": "Goes to the log; the person does not get it.",
       "confirm": "Allow the change",
       "unlockedToast": "The person can now change their date of birth once."
+    },
+    "factorReset": {
+      "codesLeft": "{left, plural, =0 {No codes left} one {# code left} other {# codes left}}",
+      "open": "Reset second factor",
+      "dialogTitle": "Reset second factor",
+      "dialogLede": "This removes every passkey, the authenticator app and the recovery codes and signs the person out on every device. They then sign in with the email link and set up a new second factor. Only do this once you have checked that the account is theirs, for example with an ID on a video call.",
+      "reason": "Reason and check",
+      "reasonHint": "How you checked who they are. Goes into the log; the person does not get it.",
+      "confirm": "Reset",
+      "doneToast": "Second factor reset. The person is signed out everywhere."
     }
   },
   "moderation": {

@@ -96,6 +96,8 @@ const RAW_SQL: Rule = {
     'packages/db/src/posts.ts': 'the cron publication of due posts, one bound statement',
     'packages/db/src/search.ts': 'the full-text search of one creator, one bound statement',
     'packages/db/src/members.ts': 'the members of one creator, one bound statement per call',
+    'packages/db/src/accounts.ts':
+      'the lock on one account while its recovery codes change (F-34), one bound statement',
     'packages/db/src/pages.ts':
       'the lock on one page that publishing and a withdrawn consent take turns on, one bound statement',
     'packages/db/src/moderation.ts':

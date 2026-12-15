@@ -447,6 +447,138 @@ describe('authenticator app', () => {
   });
 });
 
+describe('recovery codes (F-34)', () => {
+  const passkey = () => ({
+    credentialId: secret(),
+    publicKey: secret(),
+    counter: 0n,
+    transports: ['internal'],
+    deviceType: 'multiDevice' as const,
+    backedUp: true,
+  });
+  const codes = (n = 10) => Array.from({ length: n }, () => secret());
+
+  it('are issued once, used once each and renewed as a whole', async () => {
+    const user = await createUser(ctx.client);
+    const stranger = await createUser(ctx.client);
+    const first = codes();
+    expect(await ctx.db.accounts.recoveryCodesOf(user.id)).toEqual({
+      left: 0,
+      total: 0,
+      createdAt: null,
+    });
+    expect(
+      await ctx.db.accounts.issueFirstRecoveryCodes(user.id, first, at, { requestId: 'req-rc' }),
+    ).toBe(true);
+    // A second factor later brings no new codes.
+    expect(await ctx.db.accounts.issueFirstRecoveryCodes(user.id, codes(), minutes(1))).toBe(false);
+    expect(await ctx.db.accounts.recoveryCodesOf(user.id)).toEqual({
+      left: 10,
+      total: 10,
+      createdAt: at,
+    });
+
+    const [one, two] = first;
+    if (one === undefined || two === undefined) throw new Error('codes missing');
+    // Only the own account's codes, each once.
+    expect(await ctx.db.accounts.useRecoveryCode(stranger.id, one, minutes(2))).toBe(false);
+    expect(await ctx.db.accounts.useRecoveryCode(user.id, one, minutes(2))).toBe(true);
+    expect(await ctx.db.accounts.useRecoveryCode(user.id, one, minutes(3))).toBe(false);
+    expect(await ctx.db.accounts.useRecoveryCode(user.id, secret(), minutes(3))).toBe(false);
+    expect(await ctx.db.accounts.recoveryCodesOf(user.id)).toMatchObject({ left: 9, total: 10 });
+
+    const renewed = codes();
+    await ctx.db.accounts.renewRecoveryCodes(user.id, renewed, minutes(4));
+    expect(await ctx.db.accounts.useRecoveryCode(user.id, two, minutes(5))).toBe(false);
+    expect(await ctx.db.accounts.recoveryCodesOf(user.id)).toEqual({
+      left: 10,
+      total: 10,
+      createdAt: minutes(4),
+    });
+    const actions = await ctx.client.auditLog.findMany({
+      where: { actorUserId: user.id },
+      orderBy: { occurredAt: 'asc' },
+      select: { action: true, metadata: true },
+    });
+    expect(actions.map((entry) => entry.action)).toEqual([
+      'account.recovery_codes_created',
+      'account.recovery_code_used',
+      'account.recovery_codes_renewed',
+    ]);
+    expect(actions[1]?.metadata).toEqual({ left: 9 });
+  });
+
+  it('confirm one session only when two use the same code at once', async () => {
+    const user = await createUser(ctx.client);
+    const [code] = codes(1);
+    if (code === undefined) throw new Error('code missing');
+    await ctx.db.accounts.issueFirstRecoveryCodes(user.id, [code], at);
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () => ctx.db.accounts.useRecoveryCode(user.id, code, minutes(1))),
+    );
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+
+  it('go with the last second factor, and stay while one is left', async () => {
+    const user = await createUser(ctx.client);
+    const key = await ctx.db.accounts.addPasskey(user.id, passkey());
+    expect(await ctx.db.accounts.startTotp(user.id, secret(), at)).toBe(true);
+    expect(await ctx.db.accounts.confirmTotp(user.id, 1n, at)).toBe(true);
+    await ctx.db.accounts.issueFirstRecoveryCodes(user.id, codes(), at);
+    await ctx.db.accounts.removeTotp(user.id);
+    expect((await ctx.db.accounts.recoveryCodesOf(user.id)).total).toBe(10);
+    await ctx.db.accounts.removePasskey(user.id, key.id);
+    expect((await ctx.db.accounts.recoveryCodesOf(user.id)).total).toBe(0);
+  });
+
+  it('are reset by support with every factor and session, written to the audit log', async () => {
+    const user = await createUser(ctx.client);
+    const admin = await createUser(ctx.client);
+    await ctx.db.accounts.addPasskey(user.id, passkey());
+    await ctx.db.accounts.startTotp(user.id, secret(), at);
+    await ctx.db.accounts.confirmTotp(user.id, 1n, at);
+    await ctx.db.accounts.issueFirstRecoveryCodes(user.id, codes(), at);
+    const session = newSession();
+    await ctx.client.session.create({
+      data: {
+        userId: user.id,
+        tokenHash: Buffer.from(session.tokenHash),
+        method: 'email_link',
+        createdAt: at,
+        lastSeenAt: at,
+        expiresAt: session.expiresAt,
+      },
+    });
+
+    expect(
+      await ctx.db.accounts.resetSecondFactor(user.id, {
+        actorUserId: admin.id,
+        reason: 'Ausweis per Video geprüft',
+        at: minutes(1),
+        requestId: 'req-reset',
+      }),
+    ).toBe(true);
+    expect(await ctx.db.accounts.factorsOf(user.id)).toMatchObject({ passkeys: 0, totp: false });
+    expect((await ctx.db.accounts.recoveryCodesOf(user.id)).total).toBe(0);
+    expect(await ctx.client.session.count({ where: { userId: user.id, revokedAt: null } })).toBe(0);
+    expect(
+      await ctx.client.auditLog.findFirst({ where: { requestId: 'req-reset' } }),
+    ).toMatchObject({
+      actorUserId: admin.id,
+      action: 'support.second_factor_reset',
+      reason: 'Ausweis per Video geprüft',
+      metadata: { passkeys: 1, totp: 1, recoveryCodes: 10, sessions: 1 },
+    });
+    expect(
+      await ctx.db.accounts.resetSecondFactor(someUuid(), {
+        actorUserId: admin.id,
+        reason: 'Grund',
+        at: minutes(2),
+      }),
+    ).toBe(false);
+  });
+});
+
 describe('locked accounts (A-4)', () => {
   const passkey = () => ({
     credentialId: secret(),

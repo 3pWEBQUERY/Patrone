@@ -1924,7 +1924,14 @@
       "codeHint": "Sechs Ziffern. Die App zeigt alle 30 Sekunden einen neuen Code.",
       "codeMissing": "Gib die sechs Ziffern aus der App ein.",
       "confirmCode": "Code bestätigen",
-      "otherAccount": "Mit anderem Konto anmelden"
+      "otherAccount": "Mit anderem Konto anmelden",
+      "recovery": "Wiederherstellungscode verwenden",
+      "recoveryCode": "Wiederherstellungscode",
+      "recoveryHint": "Einer der zehn Codes, die du beim Einrichten bekommen hast. Mit oder ohne Bindestriche.",
+      "recoveryMissing": "Gib einen Wiederherstellungscode ein.",
+      "recoveryInvalid": "Dieser Code passt nicht oder wurde schon verwendet.",
+      "confirmRecovery": "Mit Code bestätigen",
+      "noCodes": "Keine Codes mehr? Dann hilft dir der Support, sobald er geprüft hat, dass das Konto dir gehört."
     },
     "errors": {
       "provider_unavailable": "Diese Anmeldung ist gerade nicht verfügbar. Melde dich mit einem Link per E-Mail an.",
@@ -2017,6 +2024,27 @@
       "everywhereTitle": "Auf allen Geräten abmelden?",
       "everywhereText": "Du wirst überall abgemeldet, auch hier. Danach meldest du dich neu an.",
       "everywhereConfirm": "Überall abmelden"
+    },
+    "codes": {
+      "title": "Wiederherstellungscodes",
+      "none": "Noch keine. Du bekommst sie mit deinem ersten Passkey oder der Authenticator-App.",
+      "left": "Noch {left} von {total} übrig. Jeder Code funktioniert einmal.",
+      "make": "Codes erzeugen",
+      "renew": "Neue Codes erzeugen",
+      "renewTitle": "Neue Codes erzeugen?",
+      "renewText": "Die bisherigen Codes funktionieren danach nicht mehr.",
+      "renewConfirm": "Codes erzeugen",
+      "renewedToast": "Neue Codes erzeugt.",
+      "intro": "Bewahre diese Codes sicher auf, zum Beispiel ausgedruckt oder im Passwortmanager. Verlierst du Passkey und Authenticator-App, meldest du dich mit einem davon an. Jeder funktioniert einmal. Wir zeigen sie nur jetzt.",
+      "listLabel": "Deine Wiederherstellungscodes",
+      "copy": "Codes kopieren",
+      "copied": "Codes kopiert.",
+      "copyFailed": "Kopieren hat nicht geklappt. Schreib die Codes ab oder speichere sie als Datei.",
+      "download": "Als Datei speichern",
+      "fileName": "aera-wiederherstellungscodes.txt",
+      "fileIntro": "Aera – Wiederherstellungscodes. Jeder Code funktioniert einmal.",
+      "done": "Ich habe sie gespeichert",
+      "few": "Dir bleiben nur noch wenige Codes. Erzeuge neue, solange du dich anmelden kannst."
     }
   },
   "guardian": {
@@ -3020,6 +3048,16 @@
       "reasonHint": "Steht im Protokoll, die Person bekommt ihn nicht.",
       "confirm": "Änderung erlauben",
       "unlockedToast": "Die Person kann ihr Geburtsdatum jetzt einmal ändern."
+    },
+    "factorReset": {
+      "codesLeft": "{left, plural, =0 {Keine Codes übrig} one {# Code übrig} other {# Codes übrig}}",
+      "open": "Zweiten Faktor zurücksetzen",
+      "dialogTitle": "Zweiten Faktor zurücksetzen",
+      "dialogLede": "Das entfernt alle Passkeys, die Authenticator-App und die Wiederherstellungscodes und meldet die Person auf allen Geräten ab. Danach meldet sie sich mit dem Link per E-Mail an und richtet einen neuen zweiten Faktor ein. Tu das nur, wenn du geprüft hast, dass das Konto ihr gehört, zum Beispiel mit einem Ausweis im Videoanruf.",
+      "reason": "Grund und Prüfung",
+      "reasonHint": "Wie du die Identität geprüft hast. Steht im Protokoll, die Person bekommt ihn nicht.",
+      "confirm": "Zurücksetzen",
+      "doneToast": "Zweiter Faktor zurückgesetzt. Die Person ist überall abgemeldet."
     }
   },
   "moderation": {

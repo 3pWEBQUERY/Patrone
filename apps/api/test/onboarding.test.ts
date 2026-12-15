@@ -199,6 +199,8 @@ describe('the state of the onboarding', () => {
         priceMax: 99_900,
         pictureMaxBytes: test.config.media.imageMaxBytes,
         measurementConsentVersion: MEASUREMENT_CONSENT_VERSION,
+        // Where step 1 points once the birth date is fixed (F-37).
+        supportEmail: test.config.supportEmail,
       },
     });
   });

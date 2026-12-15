@@ -260,6 +260,48 @@ export interface Accounts {
   /** Accepts a step once; false if this or a later step was used before. */
   useTotpStep(userId: string, step: bigint): Promise<boolean>;
   removeTotp(userId: string, context?: AuditContext): Promise<boolean>;
+
+  /**
+   * Stores the first recovery codes of an account (F-34), only if it has none
+   * yet: right after its first second factor. False if it had codes already.
+   */
+  issueFirstRecoveryCodes(
+    userId: string,
+    codeHashes: readonly Uint8Array[],
+    now: Date,
+    context?: AuditContext,
+  ): Promise<boolean>;
+  /** Replaces all codes; the old ones stop working. Needs a second factor (API). */
+  renewRecoveryCodes(
+    userId: string,
+    codeHashes: readonly Uint8Array[],
+    now: Date,
+    context?: AuditContext,
+  ): Promise<void>;
+  recoveryCodesOf(userId: string): Promise<RecoveryCodeStatus>;
+  /** Uses a code once; false for an unknown or used one. */
+  useRecoveryCode(
+    userId: string,
+    codeHash: Uint8Array,
+    now: Date,
+    context?: AuditContext,
+  ): Promise<boolean>;
+  /**
+   * Support, after checking who the person is (F-34): removes every passkey,
+   * the authenticator app and the recovery codes, and signs out every device.
+   */
+  resetSecondFactor(
+    userId: string,
+    by: { actorUserId: string; reason: string; at: Date } & AuditContext,
+  ): Promise<boolean>;
+}
+
+export interface RecoveryCodeStatus {
+  /** Codes still usable. */
+  readonly left: number;
+  readonly total: number;
+  /** When the current codes were made; null without codes. */
+  readonly createdAt: Date | null;
 }
 
 const USER_FIELDS = {
@@ -354,19 +396,20 @@ function refuseLocked(user: UserRow): void {
 
 /**
  * Removes how a person signs in, inside the transaction of an account
- * deletion (F-15): sessions, passkeys, the authenticator app, Apple and
- * Google, and the sign-in links sent to the address. Returns how many of
+ * deletion (F-15): sessions, passkeys, the authenticator app, the recovery
+ * codes, Apple and Google, and the sign-in links sent to the address. Returns how many of
  * each went, for the audit log.
  */
 export async function forgetSignIn(
   tx: Prisma.TransactionClient,
   user: { readonly id: string; readonly email: string },
-): Promise<Record<'sessions' | 'passkeys' | 'totp' | 'oauth' | 'links', number>> {
+): Promise<Record<'sessions' | 'passkeys' | 'totp' | 'recoveryCodes' | 'oauth' | 'links', number>> {
   const userId = user.id;
-  const [sessions, passkeys, totp, oauth, links] = [
+  const [sessions, passkeys, totp, recoveryCodes, oauth, links] = [
     await tx.session.deleteMany({ where: { userId } }),
     await tx.passkey.deleteMany({ where: { userId } }),
     await tx.totpFactor.deleteMany({ where: { userId } }),
+    await tx.recoveryCode.deleteMany({ where: { userId } }),
     await tx.oAuthIdentity.deleteMany({ where: { userId } }),
     await tx.signInLink.deleteMany({ where: { email: normalizeEmail(user.email) } }),
   ];
@@ -374,6 +417,7 @@ export async function forgetSignIn(
     sessions: sessions.count,
     passkeys: passkeys.count,
     totp: totp.count,
+    recoveryCodes: recoveryCodes.count,
     oauth: oauth.count,
     links: links.count,
   };
@@ -391,6 +435,26 @@ const sessionData = (userId: string, method: SignInMethod, session: NewSession, 
 });
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+/**
+ * Without any second factor the codes confirm nothing (F-34): they go, and
+ * the next first factor brings new ones.
+ */
+async function dropCodesWithoutFactor(tx: Prisma.TransactionClient, userId: string) {
+  const [passkeys, totp] = await Promise.all([
+    tx.passkey.count({ where: { userId } }),
+    tx.totpFactor.count({ where: { userId, confirmedAt: { not: null } } }),
+  ]);
+  if (passkeys + totp === 0) await tx.recoveryCode.deleteMany({ where: { userId } });
+}
+
+/** Holds the account's row for the rest of the transaction, so its codes change one at a time. */
+async function lockUser(tx: Prisma.TransactionClient, userId: string) {
+  await tx.$queryRaw`SELECT 1 FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+}
+
+const codeRows = (userId: string, codeHashes: readonly Uint8Array[], now: Date) =>
+  codeHashes.map((hash) => ({ userId, codeHash: bytes(hash), createdAt: now }));
 
 export function createAccounts(client: PrismaClient): Accounts {
   /** Finds or creates the account of an address; safe against parallel sign-ups. */
@@ -795,6 +859,7 @@ export function createAccounts(client: PrismaClient): Accounts {
       return client.$transaction(async (tx) => {
         const result = await tx.passkey.deleteMany({ where: { id: passkeyId, userId } });
         if (result.count === 0) return false;
+        await dropCodesWithoutFactor(tx, userId);
         await writeAudit(tx, {
           actor: { kind: 'user', userId },
           action: 'account.passkey_removed',
@@ -868,6 +933,7 @@ export function createAccounts(client: PrismaClient): Accounts {
         });
         if (!existing) return false;
         await tx.totpFactor.delete({ where: { userId } });
+        await dropCodesWithoutFactor(tx, userId);
         if (existing.confirmedAt) {
           await writeAudit(tx, {
             actor: { kind: 'user', userId },
@@ -877,6 +943,106 @@ export function createAccounts(client: PrismaClient): Accounts {
             ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
           });
         }
+        return true;
+      });
+    },
+
+    async issueFirstRecoveryCodes(userId, codeHashes, now, context = {}) {
+      return client.$transaction(async (tx) => {
+        await lockUser(tx, userId);
+        if ((await tx.recoveryCode.count({ where: { userId } })) > 0) return false;
+        await tx.recoveryCode.createMany({ data: codeRows(userId, codeHashes, now) });
+        await writeAudit(tx, {
+          actor: { kind: 'user', userId },
+          action: 'account.recovery_codes_created',
+          target: { type: 'user', id: userId },
+          reason: 'Wiederherstellungscodes erzeugt',
+          ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+          metadata: { count: codeHashes.length },
+        });
+        return true;
+      });
+    },
+
+    async renewRecoveryCodes(userId, codeHashes, now, context = {}) {
+      await client.$transaction(async (tx) => {
+        await lockUser(tx, userId);
+        await tx.recoveryCode.deleteMany({ where: { userId } });
+        await tx.recoveryCode.createMany({ data: codeRows(userId, codeHashes, now) });
+        await writeAudit(tx, {
+          actor: { kind: 'user', userId },
+          action: 'account.recovery_codes_renewed',
+          target: { type: 'user', id: userId },
+          reason: 'Neue Wiederherstellungscodes erzeugt',
+          ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+          metadata: { count: codeHashes.length },
+        });
+      });
+    },
+
+    async recoveryCodesOf(userId) {
+      const rows = await client.recoveryCode.findMany({
+        where: { userId },
+        select: { createdAt: true, usedAt: true },
+      });
+      return {
+        left: rows.filter((row) => row.usedAt === null).length,
+        total: rows.length,
+        createdAt: rows.length === 0 ? null : (rows[0]?.createdAt ?? null),
+      };
+    },
+
+    async useRecoveryCode(userId, codeHash, now, context = {}) {
+      return client.$transaction(async (tx) => {
+        // One statement decides, so a code cannot confirm two sessions.
+        const { count } = await tx.recoveryCode.updateMany({
+          where: { userId, codeHash: bytes(codeHash), usedAt: null },
+          data: { usedAt: now },
+        });
+        if (count === 0) return false;
+        const left = await tx.recoveryCode.count({ where: { userId, usedAt: null } });
+        await writeAudit(tx, {
+          actor: { kind: 'user', userId },
+          action: 'account.recovery_code_used',
+          target: { type: 'user', id: userId },
+          reason: 'Anmeldung mit Wiederherstellungscode bestätigt',
+          ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+          metadata: { left },
+        });
+        return true;
+      });
+    },
+
+    async resetSecondFactor(userId, by) {
+      return client.$transaction(async (tx) => {
+        await lockUser(tx, userId);
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { anonymizedAt: true },
+        });
+        if (user === null || user.anonymizedAt !== null) return false;
+        const [passkeys, totp, codes, sessions] = [
+          await tx.passkey.deleteMany({ where: { userId } }),
+          await tx.totpFactor.deleteMany({ where: { userId } }),
+          await tx.recoveryCode.deleteMany({ where: { userId } }),
+          await tx.session.updateMany({
+            where: { userId, revokedAt: null },
+            data: { revokedAt: by.at },
+          }),
+        ];
+        await writeAudit(tx, {
+          actor: { kind: 'user', userId: by.actorUserId },
+          action: 'support.second_factor_reset',
+          target: { type: 'user', id: userId },
+          reason: by.reason,
+          ...(by.requestId === undefined ? {} : { requestId: by.requestId }),
+          metadata: {
+            passkeys: passkeys.count,
+            totp: totp.count,
+            recoveryCodes: codes.count,
+            sessions: sessions.count,
+          },
+        });
         return true;
       });
     },

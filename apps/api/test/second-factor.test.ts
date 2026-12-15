@@ -436,7 +436,9 @@ describe('the authenticator app', () => {
     const confirm = await call(lea, 'POST', '/v1/auth/totp/confirm', {
       code: totp.generate({ timestamp: clock.getTime() }),
     });
-    expect(confirm.json()).toEqual({ secondFactor: 'confirmed' });
+    // The first factor brings the recovery codes (F-34).
+    expect(confirm.json()).toMatchObject({ secondFactor: 'confirmed' });
+    expect(confirm.json().recoveryCodes).toHaveLength(10);
     expect(await stateOf(lea)).toBe('confirmed');
     expect((await call(lea, 'GET', '/v1/auth/factors')).json().authenticatorApp).toEqual({
       set: true,
@@ -520,6 +522,131 @@ describe('removing a factor', () => {
       expect(lastApp.json().error.code).toBe('last_factor');
     },
   );
+});
+
+describe('recovery codes (F-34)', () => {
+  const CODE = /^[a-hjkmnp-z2-9]{4}(-[a-hjkmnp-z2-9]{4}){3}$/;
+
+  it('come once with the first factor, and not with the next one', async () => {
+    const email = unique('lea');
+    const lea = await signIn(test, email);
+    const { response } = await addPasskey(lea);
+    const codes: string[] = response.json().recoveryCodes;
+    expect(codes).toHaveLength(10);
+    for (const code of codes) expect(code).toMatch(CODE);
+    expect(new Set(codes).size).toBe(10);
+    expect((await addPasskey(lea)).response.json().recoveryCodes).toBeNull();
+    const app = await call(lea, 'POST', '/v1/auth/totp');
+    const totp = new TOTP({ secret: Secret.fromBase32(app.json().secret) });
+    const confirm = await call(lea, 'POST', '/v1/auth/totp/confirm', {
+      code: totp.generate({ timestamp: clock.getTime() }),
+    });
+    expect(confirm.json()).toEqual({ secondFactor: 'confirmed', recoveryCodes: null });
+    expect((await call(lea, 'GET', '/v1/auth/factors')).json().recoveryCodes).toEqual({
+      left: 10,
+      total: 10,
+      createdAt: clock.toISOString(),
+    });
+    // Only hashes are stored.
+    const user = await client.user.findUniqueOrThrow({ where: { email } });
+    const rows = await client.recoveryCode.findMany({ where: { userId: user.id } });
+    for (const row of rows) {
+      for (const code of codes) expect(Buffer.from(row.codeHash).toString()).not.toContain(code);
+    }
+  });
+
+  it('confirm a sign-in once each, typed in any way', async () => {
+    const email = unique('lea');
+    const { response } = await addPasskey(await signIn(test, email));
+    const [first, second] = response.json().recoveryCodes as string[];
+    if (first === undefined || second === undefined) throw new Error('codes missing');
+
+    const laptop = await signIn(test, email);
+    for (const wrong of ['abcd-efgh-jkmn-pqrs', 'kurz', '0000-0000-0000-0000']) {
+      const refused = await call(laptop, 'POST', '/v1/auth/second-factor/recovery-code', {
+        code: wrong,
+      });
+      expect(refused.statusCode, wrong).toBe(400);
+      expect(refused.json().error.code).toBe('code_invalid');
+    }
+    const typed = ` ${first.toUpperCase().replaceAll('-', ' ')} `;
+    const right = await call(laptop, 'POST', '/v1/auth/second-factor/recovery-code', {
+      code: typed,
+    });
+    expect(right.statusCode).toBe(200);
+    expect(right.json()).toEqual({ secondFactor: 'confirmed', left: 9 });
+    expect(await stateOf(laptop)).toBe('confirmed');
+
+    const phone = await signIn(test, email);
+    const again = await call(phone, 'POST', '/v1/auth/second-factor/recovery-code', {
+      code: first,
+    });
+    expect(again.json().error.code).toBe('code_invalid');
+    expect(await stateOf(phone)).toBe('pending');
+    // Someone else's code does not work either.
+    const other = unique('noah');
+    await addPasskey(await signIn(test, other));
+    const noah = await signIn(test, other);
+    const foreign = await call(noah, 'POST', '/v1/auth/second-factor/recovery-code', {
+      code: second,
+    });
+    expect(foreign.json().error.code).toBe('code_invalid');
+  });
+
+  it('count against the attempts per account and hour', async () => {
+    await test.close();
+    test = await app({
+      auth: authConfig({
+        limits: { ...authConfig().limits, secondFactorAttemptsPerAccountPerHour: 2 },
+      }),
+    });
+    const email = unique('lea');
+    const { response } = await addPasskey(await signIn(test, email));
+    const [code] = response.json().recoveryCodes as string[];
+    const pending = await signIn(test, email);
+    for (let i = 0; i < 2; i += 1) {
+      await call(pending, 'POST', '/v1/auth/second-factor/recovery-code', { code: 'falsch' });
+    }
+    const blocked = await call(pending, 'POST', '/v1/auth/second-factor/recovery-code', { code });
+    expect(blocked.statusCode).toBe(429);
+    expect(await stateOf(pending)).toBe('pending');
+  });
+
+  it('are renewed with a confirmed second factor; the old ones stop working', async () => {
+    const email = unique('lea');
+    const lea = await signIn(test, email);
+    const { response } = await addPasskey(lea);
+    const [old] = response.json().recoveryCodes as string[];
+    const renewed = await call(lea, 'POST', '/v1/auth/recovery-codes');
+    expect(renewed.statusCode).toBe(200);
+    const fresh: string[] = renewed.json().recoveryCodes;
+    expect(fresh).toHaveLength(10);
+    expect(fresh).not.toContain(old);
+
+    const pending = await signIn(test, email);
+    expect(
+      (await call(pending, 'POST', '/v1/auth/second-factor/recovery-code', { code: old })).json()
+        .error.code,
+    ).toBe('code_invalid');
+    // Not before the session is confirmed, and not without a factor.
+    expect((await call(pending, 'POST', '/v1/auth/recovery-codes')).statusCode).toBe(403);
+    const none = await signIn(test, unique('noah'));
+    expect((await call(none, 'POST', '/v1/auth/recovery-codes')).statusCode).toBe(403);
+    expect(
+      await client.auditLog.count({ where: { action: 'account.recovery_codes_renewed' } }),
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('go with the last factor, and a new first factor brings new ones', async () => {
+    const email = unique('lea');
+    const lea = await signIn(test, email);
+    const { response } = await addPasskey(lea);
+    expect(response.json().recoveryCodes).toHaveLength(10);
+    const removed = await call(lea, 'DELETE', `/v1/auth/passkeys/${response.json().id}`);
+    expect(removed.statusCode).toBe(204);
+    expect((await call(lea, 'GET', '/v1/auth/factors')).json().recoveryCodes.total).toBe(0);
+    expect((await addPasskey(lea)).response.json().recoveryCodes).toHaveLength(10);
+  });
 });
 
 describe('the sealed secret', () => {

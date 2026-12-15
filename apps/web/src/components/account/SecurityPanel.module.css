@@ -104,3 +104,36 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* The recovery codes, shown once (F-34). */
+.codes {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border-radius: var(--corner-s);
+  background: var(--warn-bg);
+}
+.codes:focus {
+  outline: none;
+}
+.codes p {
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.codeList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  gap: 8px 28px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.codeList code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+@media (max-width: 520px) {
+  .codeList {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -30,6 +30,12 @@ export interface Factors {
     readonly lastUsedAt: string | null;
   }[];
   readonly authenticatorApp: { readonly set: boolean; readonly since: string | null };
+  /** One-time codes for a lost second factor (F-34). */
+  readonly recoveryCodes: {
+    readonly left: number;
+    readonly total: number;
+    readonly createdAt: string | null;
+  };
 }
 
 /** GET /v1/auth/sessions; dates as ISO strings. */

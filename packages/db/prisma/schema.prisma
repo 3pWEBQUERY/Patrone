@@ -61,6 +61,7 @@ model User {
   sessions          Session[]
   passkeys          Passkey[]
   totpFactor        TotpFactor?
+  recoveryCodes     RecoveryCode[]
   oauthIdentities   OAuthIdentity[]
   uploads           Media[]
   pollVotes         PollVote[]
@@ -181,6 +182,21 @@ model TotpFactor {
   user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@map("totp_factors")
+}
+
+/// One-time codes to confirm a sign-in when every second factor is lost (F-34).
+/// Only a SHA-256 hash of each code is kept; the person sees the codes once.
+model RecoveryCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  Bytes     @map("code_hash")
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userId, codeHash])
+  @@map("recovery_codes")
 }
 
 enum OAuthProvider {

@@ -407,6 +407,13 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
       payload: { reason: 'Support' },
     },
   ],
+  'POST /v1/admin/accounts/:userId/second-factor/reset': (world) => [
+    {
+      method: 'POST',
+      url: `/v1/admin/accounts/${world.a.ownerId}/second-factor/reset`,
+      payload: { reason: 'Support' },
+    },
+  ],
   'POST /v1/admin/accounts/lookup': (world) => [
     {
       method: 'POST',
@@ -691,6 +698,22 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     probes: () => [
       { method: 'POST', url: '/v1/auth/second-factor/totp', payload: { code: '123456' } },
     ],
+  },
+  'POST /v1/auth/second-factor/recovery-code': {
+    tenancy: 'self',
+    auth: 'pending_ok',
+    probes: () => [
+      {
+        method: 'POST',
+        url: '/v1/auth/second-factor/recovery-code',
+        payload: { code: 'abcd-efgh-jkmn-pqrs' },
+      },
+    ],
+  },
+  'POST /v1/auth/recovery-codes': {
+    tenancy: 'self',
+    auth: 'second_factor',
+    probes: () => [{ method: 'POST', url: '/v1/auth/recovery-codes' }],
   },
   'POST /v1/auth/totp': {
     tenancy: 'self',

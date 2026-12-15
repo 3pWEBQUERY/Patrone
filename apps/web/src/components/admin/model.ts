@@ -171,7 +171,12 @@ export interface AccountView {
   readonly lockedAt: string | null;
   /** Deleted on the person's request (F-15); the address is a placeholder. */
   readonly deletedAt: string | null;
-  readonly factors: { readonly passkeys: number; readonly totp: boolean };
+  readonly factors: {
+    readonly passkeys: number;
+    readonly totp: boolean;
+    /** Recovery codes still usable (F-34). */
+    readonly recoveryCodesLeft: number;
+  };
   readonly providers: readonly ('apple' | 'google')[];
   /** F-37: fixed once a page's payout is set up; support can allow one change. */
   readonly birthDate: {

@@ -63,7 +63,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-31 | Sprachwahl: Ort und Adressen | nichts (wird gebaut, Abschnitt 30) | vor 13 | entschieden (Claude), wird gebaut |
 | ~~F-32~~ | ~~Texte für Zustände ohne Vorlage~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-33~~ | ~~Anmeldelink in einem anderen Browser geöffnet~~ | – | – | entschieden (Claude), erledigt |
-| F-34 | Zweiter Faktor verloren: Wiederherstellung | nichts (wird gebaut, Abschnitt 30) | vor 11 | entschieden (Claude), wird gebaut |
+| ~~F-34~~ | ~~Zweiter Faktor verloren: Wiederherstellung~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-35~~ | ~~Aufbewahrung abgelaufener Anmeldelinks und Sitzungen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-36~~ | ~~Erlaubte Dateitypen und Grösse für Dateien zum Herunterladen~~ | – | – | entschieden (Claude), erledigt |
 | ~~F-37~~ | ~~Onboarding: Rechtstexte, Geburtsdatum, Aufbewahrung der Messung, «Neu beginnen»~~ | – | – | entschieden (Claude), erledigt |
@@ -1138,7 +1138,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Blockiert:** Anmeldung über zwei Geräte in Abschnitt 3
 - **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
-### F-34 Zweiter Faktor verloren: Wiederherstellung
+### ~~F-34 Zweiter Faktor verloren: Wiederherstellung~~
 - **Frage:** Wie kommt ein Creator wieder in sein Konto, wenn er Passkey und Authenticator-App verloren hat?
 - **Hintergrund:**
   - Nach F-07 richtet ein Creator vor dem Veröffentlichen einen Passkey oder eine Authenticator-App ein. Ich lese F-07 und die PRD («Zweiter Faktor ist Pflicht») so: Ist ein zweiter Faktor eingerichtet, verlangt jede Anmeldung per E-Mail-Link, Apple oder Google ihn zusätzlich. Eine Anmeldung mit Passkey reicht allein.
@@ -1149,7 +1149,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - Ohne Codes hilft der Support nach einer Identitätsprüfung (Admin, Abschnitt 14). Das wird im Audit-Protokoll festgehalten.
 - **Bis zur Antwort:** Mehrere Passkeys und die Authenticator-App sind gebaut, Wiederherstellungscodes nicht.
 - **Blockiert:** Wiederherstellung in Abschnitt 3; spätestens vor dem Veröffentlichen in Abschnitt 11
-- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Wird gebaut (Abschnitt 30).
+- **Entscheid (15.12.2026, Alexander hat die Entscheidung Claude überlassen):** Der Vorschlag gilt. Gebaut am 15.12.2026 (Abschnitt 30, Bericht `docs/berichte/30-entscheide.md`).
 
 ### ~~F-35 Wie lange abgelaufene Anmeldelinks und Sitzungen aufbewahrt werden~~
 - **Frage:** Nach wie vielen Tagen sollen abgelaufene Anmeldelinks und beendete Sitzungen gelöscht werden?

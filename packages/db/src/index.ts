@@ -13,6 +13,7 @@ export {
   type PlatformRoleChange,
   type PlatformRoleResult,
   type PurchaseAccount,
+  type RecoveryCodeStatus,
   type SecondFactors,
   type SessionSummary,
   type SignInMethod,

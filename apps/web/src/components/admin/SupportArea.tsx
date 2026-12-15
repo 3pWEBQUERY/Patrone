@@ -61,6 +61,7 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
   const [decision, setDecision] = useState<Decision | null>(null);
   const [holding, setHolding] = useState<HoldDecision | null>(null);
   const [unlocking, setUnlocking] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   async function look(event: FormEvent) {
     event.preventDefault();
@@ -187,6 +188,26 @@ export function SupportArea({ heading, userId, csrfToken, platform }: AreaProps)
           onDecide={setDecision}
           onHold={setHolding}
           onUnlockBirthDate={() => setUnlocking(true)}
+          onResetFactors={() => setResetting(true)}
+        />
+      )}
+      {resetting && found !== null && (
+        <FactorResetDialog
+          account={found}
+          csrfToken={csrfToken}
+          onClose={() => setResetting(false)}
+          onDone={() => {
+            setResetting(false);
+            toast.show(t('factorReset.doneToast'));
+            setFound((current) =>
+              current === null
+                ? current
+                : {
+                    ...current,
+                    factors: { passkeys: 0, totp: false, recoveryCodesLeft: 0 },
+                  },
+            );
+          }}
         />
       )}
       {unlocking && found !== null && (
@@ -248,6 +269,7 @@ function AccountCards({
   onDecide,
   onHold,
   onUnlockBirthDate,
+  onResetFactors,
 }: {
   account: AccountView;
   own: boolean;
@@ -255,6 +277,7 @@ function AccountCards({
   onDecide: (decision: Decision) => void;
   onHold: (decision: HoldDecision) => void;
   onUnlockBirthDate: () => void;
+  onResetFactors: () => void;
 }) {
   const t = useTranslations('admin');
   const format = useFormatter();
@@ -314,10 +337,22 @@ function AccountCards({
             ],
             [
               t('support.factors'),
-              t('support.factorList', {
-                passkeys: account.factors.passkeys,
-                totp: account.factors.totp ? 'true' : 'false',
-              }),
+              <span key="factors" className={own.inline}>
+                {t('support.factorList', {
+                  passkeys: account.factors.passkeys,
+                  totp: account.factors.totp ? 'true' : 'false',
+                })}
+                {(account.factors.passkeys > 0 || account.factors.totp) && (
+                  <Badge>
+                    {t('factorReset.codesLeft', { left: account.factors.recoveryCodesLeft })}
+                  </Badge>
+                )}
+                {(account.factors.passkeys > 0 || account.factors.totp) && !isOwn && (
+                  <Button variant="line" size="small" onClick={onResetFactors}>
+                    {t('factorReset.open')}
+                  </Button>
+                )}
+              </span>,
             ],
             [
               t('support.providers'),
@@ -512,6 +547,77 @@ function DecisionDialog({
       <p className={own.subject}>{decision.name}</p>
       <ReasonField
         label={t('reason')}
+        value={reason}
+        error={error}
+        disabled={busy}
+        onChange={(value) => {
+          setReason(value);
+          setError(null);
+        }}
+      />
+    </Dialog>
+  );
+}
+
+/**
+ * Removes every second factor of a person who lost them and their recovery
+ * codes (F-34), after support checked who they are; the reason goes to the log.
+ */
+function FactorResetDialog({
+  account,
+  csrfToken,
+  onClose,
+  onDone,
+}: {
+  account: AccountView;
+  csrfToken: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const t = useTranslations('admin.factorReset');
+  const common = useTranslations('common');
+  const problem = useAdminError();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function confirm() {
+    if (reason.trim() === '') {
+      setError(problem('reason_missing'));
+      return;
+    }
+    setBusy(true);
+    const result = await callApi<{ reset: true }>(
+      `/v1/admin/accounts/${account.id}/second-factor/reset`,
+      { method: 'POST', body: { reason }, csrfToken },
+    );
+    setBusy(false);
+    if (result.ok) onDone();
+    else setError(problem(result.code));
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('dialogTitle')}
+      lede={t('dialogLede')}
+      closeLabel={common('close')}
+      actions={
+        <>
+          <Button variant="line" onClick={onClose}>
+            {common('cancel')}
+          </Button>
+          <Button variant="black" disabled={busy} onClick={() => void confirm()}>
+            {t('confirm')}
+          </Button>
+        </>
+      }
+    >
+      <p className={own.subject}>{account.email}</p>
+      <ReasonField
+        label={t('reason')}
+        hint={t('reasonHint')}
         value={reason}
         error={error}
         disabled={busy}

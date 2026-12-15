@@ -886,7 +886,7 @@ describe('the support view (A-7)', () => {
     });
     expect(byEmail).toMatchObject({
       id: page.owner.id,
-      factors: { passkeys: 0, totp: false },
+      factors: { passkeys: 0, totp: false, recoveryCodesLeft: 0 },
       creators: [
         {
           creatorId: page.creatorId,
@@ -973,6 +973,76 @@ describe('the birth date in the support view (F-37)', () => {
       where: { action: 'support.birth_date_unlocked', targetId: page.owner.id },
     });
     expect(logged).toMatchObject({ actorUserId: admin.id, reason: 'Ausweis geprüft.' });
+  });
+});
+
+describe('a lost second factor in the support view (F-34)', () => {
+  it('shows the factors and lets an admin reset them after an identity check', async () => {
+    const admin = await staff('admin');
+    const other = await staff('admin');
+    const moderator = await staff('moderator');
+    const page = await livePage();
+    const userId = page.owner.id;
+    await client.passkey.create({
+      data: {
+        userId,
+        credentialId: Buffer.from(crypto.randomUUID()),
+        publicKey: Buffer.from('key'),
+        counter: 0n,
+        transports: [],
+        deviceType: 'multiDevice',
+        backedUp: true,
+      },
+    });
+    await db.accounts.issueFirstRecoveryCodes(
+      userId,
+      Array.from({ length: 10 }, () =>
+        new Uint8Array(32).map(() => Math.floor(Math.random() * 256)),
+      ),
+      new Date(),
+    );
+    const look = () =>
+      ok<{ factors: { passkeys: number; totp: boolean; recoveryCodesLeft: number } }>(
+        admin.who,
+        'POST',
+        '/v1/admin/accounts/lookup',
+        { account: page.owner.email, reason: 'Gerät verloren.' },
+      );
+    expect((await look()).factors).toEqual({ passkeys: 1, totp: false, recoveryCodesLeft: 10 });
+
+    const url = `/v1/admin/accounts/${userId}/second-factor/reset`;
+    const reason = { reason: 'Ausweis per Videoanruf geprüft.' };
+    await refused(moderator.who, 'POST', url, 403, 'staff_only', reason);
+    await refused(admin.who, 'POST', url, 422, 'reason_missing', { reason: ' ' });
+    await refused(
+      admin.who,
+      'POST',
+      `/v1/admin/accounts/${crypto.randomUUID()}/second-factor/reset`,
+      404,
+      'not_found',
+      reason,
+    );
+    // Nobody resets their own way in.
+    await refused(
+      admin.who,
+      'POST',
+      `/v1/admin/accounts/${admin.id}/second-factor/reset`,
+      409,
+      'own_account',
+      reason,
+    );
+    expect(await ok(admin.who, 'POST', url, reason)).toEqual({ reset: true });
+    expect((await look()).factors).toEqual({ passkeys: 0, totp: false, recoveryCodesLeft: 0 });
+    // Every device of the person is signed out.
+    expect(await client.session.count({ where: { userId, revokedAt: null } })).toBe(0);
+    const logged = await client.auditLog.findFirstOrThrow({
+      where: { action: 'support.second_factor_reset', targetId: userId },
+    });
+    expect(logged).toMatchObject({ actorUserId: admin.id, reason: reason.reason });
+    // The other admin can do it for the first one.
+    expect(
+      await ok(other.who, 'POST', `/v1/admin/accounts/${admin.id}/second-factor/reset`, reason),
+    ).toEqual({ reset: true });
   });
 });
 

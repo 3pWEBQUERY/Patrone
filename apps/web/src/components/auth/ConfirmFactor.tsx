@@ -18,14 +18,22 @@ export interface ConfirmFactorProps {
 
 const CODE_PATTERN = /^\d{6}$/;
 
-/** Confirms a session with a passkey or a code from the authenticator app. */
+/**
+ * Confirms a session with a passkey, a code from the authenticator app or,
+ * when both are lost, a recovery code (F-34).
+ */
 export function ConfirmFactor({ passkey, authenticatorApp, csrfToken }: ConfirmFactorProps) {
   const t = useTranslations('auth');
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<'codeMissing' | 'code_invalid' | null>(null);
   const [error, setError] = useState<AuthError | null>(null);
-  const [busy, setBusy] = useState<'passkey' | 'code' | 'signOut' | null>(null);
+  const [busy, setBusy] = useState<'passkey' | 'code' | 'recovery' | 'signOut' | null>(null);
   const codeRef = useRef<HTMLInputElement>(null);
+  const [recovery, setRecovery] = useState<string | null>(null);
+  const [recoveryError, setRecoveryError] = useState<'recoveryMissing' | 'recoveryInvalid' | null>(
+    null,
+  );
+  const recoveryRef = useRef<HTMLInputElement>(null);
 
   // A code typed before the page was ready is in the field but not yet in the
   // state: take it over.
@@ -87,6 +95,38 @@ export function ConfirmFactor({ passkey, authenticatorApp, csrfToken }: ConfirmF
     if (result.code === 'code_invalid') {
       setCodeError('code_invalid');
       codeRef.current?.select();
+    } else {
+      setError(authError(result.code));
+    }
+  }
+
+  function openRecovery() {
+    setError(null);
+    setRecovery('');
+    requestAnimationFrame(() => recoveryRef.current?.focus());
+  }
+
+  async function confirmWithRecovery(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    const value = (recoveryRef.current?.value ?? recovery ?? '').trim();
+    if (value === '') {
+      setRecoveryError('recoveryMissing');
+      recoveryRef.current?.focus();
+      return;
+    }
+    setRecoveryError(null);
+    setBusy('recovery');
+    const result = await callApi('/v1/auth/second-factor/recovery-code', {
+      method: 'POST',
+      body: { code: value },
+      csrfToken,
+    });
+    if (result.ok) return confirmed();
+    setBusy(null);
+    if (result.code === 'code_invalid' || result.code === 'validation_failed') {
+      setRecoveryError('recoveryInvalid');
+      recoveryRef.current?.select();
     } else {
       setError(authError(result.code));
     }
@@ -155,6 +195,48 @@ export function ConfirmFactor({ passkey, authenticatorApp, csrfToken }: ConfirmF
               {t('confirm.confirmCode')}
             </Button>
           </div>
+        </form>
+      )}
+      {recovery === null ? (
+        <p className={styles.footer}>
+          <TextButton onClick={openRecovery} disabled={busy !== null}>
+            {t('confirm.recovery')}
+          </TextButton>
+        </p>
+      ) : (
+        <form
+          method="post"
+          noValidate
+          className={styles.recovery}
+          onSubmit={(event) => void confirmWithRecovery(event)}
+        >
+          <TextField
+            ref={recoveryRef}
+            size="large"
+            label={t('confirm.recoveryCode')}
+            hint={t('confirm.recoveryHint')}
+            error={recoveryError === null ? undefined : t(`confirm.${recoveryError}`)}
+            name="recovery"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={40}
+            value={recovery}
+            onChange={(event) => setRecovery(event.target.value)}
+          />
+          <div className={styles.actions}>
+            <Button
+              type="submit"
+              size="large"
+              wide
+              variant="line"
+              loading={busy === 'recovery'}
+              disabled={busy !== null}
+            >
+              {t('confirm.confirmRecovery')}
+            </Button>
+          </div>
+          <p className={styles.hint}>{t('confirm.noCodes')}</p>
         </form>
       )}
       <p className={styles.footer}>

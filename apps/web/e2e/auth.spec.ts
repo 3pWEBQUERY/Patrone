@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
 import { freshAddress, signInLink } from './support/mail';
 import { addVirtualAuthenticator } from './support/passkey';
-import { staffAccount } from './support/staff';
+import { makeStaff, newPerson, openAdminArea, staffAccount } from './support/staff';
 import { authenticatorApp } from './support/totp';
 
 // page.waitForURL also waits for the load event: from then on the page itself
@@ -236,6 +236,100 @@ test.describe('sign-in', () => {
     await code.fill(app.codeAt(setUpAt + 30_000));
     await page.getByRole('button', { name: 'Code bestätigen' }).click();
     await toSecurity(page);
+  });
+
+  test('signs in with a recovery code once both factors are lost (F-34)', async ({
+    page,
+    browser,
+  }) => {
+    const address = await signUp(page, 'codes');
+    await page.getByRole('button', { name: 'Authenticator-App einrichten' }).click();
+    const app = authenticatorApp(await page.locator('code').innerText());
+    await page.getByLabel('Code aus der App').fill(app.codeAt(Date.now()));
+    await page.getByRole('button', { name: 'App bestätigen' }).click();
+
+    // The first factor brings ten codes, shown once.
+    const list = page.getByRole('list', { name: 'Deine Wiederherstellungscodes' });
+    await expect(list.getByRole('listitem')).toHaveCount(10);
+    await expect(
+      page.getByText('Noch 10 von 10 übrig. Jeder Code funktioniert einmal.'),
+    ).toBeVisible();
+    await expectNoBlockingFindings(page);
+    const codes = await list.getByRole('listitem').allInnerTexts();
+    await page.getByRole('button', { name: 'Ich habe sie gespeichert' }).click();
+    await expect(list).toHaveCount(0);
+
+    await signOut(page);
+    await requestLink(page, address);
+    await page.goto(await signInLink(address, 2));
+    await page.waitForURL(/\/anmelden\/bestaetigen$/);
+    await page.getByRole('button', { name: 'Wiederherstellungscode verwenden' }).click();
+    const field = page.getByLabel('Wiederherstellungscode');
+    await expect(field).toBeFocused();
+    await page.getByRole('button', { name: 'Mit Code bestätigen' }).click();
+    await expect(page.getByText('Gib einen Wiederherstellungscode ein.')).toBeVisible();
+    await field.fill('abcd-efgh-jkmn-pqrs');
+    await page.getByRole('button', { name: 'Mit Code bestätigen' }).click();
+    await expect(
+      page.getByText('Dieser Code passt nicht oder wurde schon verwendet.'),
+    ).toBeVisible();
+    await expectNoBlockingFindings(page);
+    // Typed in capitals and without dashes, it still works.
+    await field.fill((codes[0] ?? '').replaceAll('-', '').toUpperCase());
+    await page.getByRole('button', { name: 'Mit Code bestätigen' }).click();
+    await toSecurity(page);
+    await expect(
+      page.getByText('Noch 9 von 10 übrig. Jeder Code funktioniert einmal.'),
+    ).toBeVisible();
+
+    // New codes replace the old ones, after a question.
+    await page.getByRole('button', { name: 'Neue Codes erzeugen' }).click();
+    const renew = page.getByRole('dialog', { name: 'Neue Codes erzeugen?' });
+    await renew.getByRole('button', { name: 'Codes erzeugen' }).click();
+    await expect(list.getByRole('listitem')).toHaveCount(10);
+    await expect(list).not.toContainText(codes[1] ?? '');
+    await expect(
+      page.getByText('Noch 10 von 10 übrig. Jeder Code funktioniert einmal.'),
+    ).toBeVisible();
+
+    // Without codes, support resets the factor after checking who it is.
+    const person = await newPerson(browser, 'codes-support', page.viewportSize());
+    const admin = await makeStaff(person.page, person.email, 'admin');
+    await admin.page.goto('/admin');
+    await openAdminArea(admin.page, 'Support');
+    await admin.page.getByRole('textbox', { name: 'Konto' }).fill(address);
+    await admin.page.getByLabel('Grund der Einsicht').fill('Gerät verloren');
+    await admin.page.getByRole('button', { name: 'Konto ansehen' }).click();
+    await expect(admin.page.getByText('10 Codes übrig')).toBeVisible();
+    await admin.page.getByRole('button', { name: 'Zweiten Faktor zurücksetzen' }).click();
+    const reset = admin.page.getByRole('dialog', { name: 'Zweiten Faktor zurücksetzen' });
+    await reset.getByRole('button', { name: 'Zurücksetzen' }).click();
+    await expect(reset.getByText('Gib eine Begründung an.')).toBeVisible();
+    await reset.getByLabel('Grund und Prüfung').fill('Ausweis im Videoanruf geprüft');
+    await expectNoBlockingFindings(admin.page);
+    await reset.getByRole('button', { name: 'Zurücksetzen' }).click();
+    await expect(reset).toBeHidden();
+    await expect(
+      admin.page.getByRole('status').filter({
+        hasText: 'Zweiter Faktor zurückgesetzt. Die Person ist überall abgemeldet.',
+      }),
+    ).toBeVisible();
+    await expect(
+      admin.page.getByRole('button', { name: 'Zweiten Faktor zurücksetzen' }),
+    ).toHaveCount(0);
+    await admin.page.context().close();
+
+    // The person is signed out and gets in with a link alone.
+    await page.reload();
+    await page.waitForURL(SIGN_IN);
+    await requestLink(page, address);
+    await page.goto(await signInLink(address, 3));
+    await toSecurity(page);
+    await expect(
+      page.getByText(
+        'Noch keine. Du bekommst sie mit deinem ersten Passkey oder der Authenticator-App.',
+      ),
+    ).toBeVisible();
   });
 
   test('leads staff without a factor to set one up, then into the admin area', async ({ page }) => {

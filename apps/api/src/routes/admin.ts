@@ -244,7 +244,12 @@ const accountView = z.object({
   lockedAt: z.date().nullable(),
   /** When the person deleted the account (F-15); the address is then a placeholder. */
   deletedAt: z.date().nullable(),
-  factors: z.object({ passkeys: z.number().int(), totp: z.boolean() }),
+  /** With the recovery codes still usable (F-34). */
+  factors: z.object({
+    passkeys: z.number().int(),
+    totp: z.boolean(),
+    recoveryCodesLeft: z.number().int(),
+  }),
   providers: z.array(z.enum(['apple', 'google'])),
   /**
    * F-37 point 2: the date as given in the onboarding; fixed once a page's
@@ -1162,8 +1167,9 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
         metadata: { found: user !== null },
       });
       if (user === null) throw notFound();
-      const [factors, providers, memberships, history, details] = await Promise.all([
+      const [secondFactors, codes, providers, memberships, history, details] = await Promise.all([
         db.accounts.factorsOf(user.id),
+        db.accounts.recoveryCodesOf(user.id),
         db.accounts.providersOf(user.id),
         db.onboarding.creatorsOf(user.id),
         db.moderation.historyOf({ type: 'user', id: user.id }, 50),
@@ -1210,7 +1216,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
         platformRole: user.platformRole,
         lockedAt: user.lockedAt,
         deletedAt: user.anonymizedAt,
-        factors,
+        factors: { ...secondFactors, recoveryCodesLeft: codes.left },
         providers,
         birthDate: {
           date:
@@ -1249,6 +1255,37 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
       });
       if (!unlocked) throw notFound();
       return { unlocked: true as const };
+    },
+  );
+
+  app.post(
+    '/v1/admin/accounts/:userId/second-factor/reset',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary:
+          'Removes every second factor and recovery code and signs out every device, after the person proved who they are (F-34); logged with the reason',
+        params: z.object({ userId: z.uuid() }),
+        body: reasonBody,
+        response: { 200: z.object({ reset: z.literal(true) }) },
+      },
+    },
+    async (request) => {
+      const reason = checkedReason(request.body.reason);
+      const staff = staffOf(request);
+      // Support never resets its own way in: another admin does.
+      if (staff.userId === request.params.userId) {
+        throw new ApiError(409, 'own_account', 'Another admin resets your second factor');
+      }
+      const reset = await db.accounts.resetSecondFactor(request.params.userId, {
+        actorUserId: staff.userId,
+        reason,
+        at: now(),
+        ...requestOf(request),
+      });
+      if (!reset) throw notFound();
+      return { reset: true as const };
     },
   );
 
