@@ -160,6 +160,35 @@ describe('SaveStatus', () => {
     expect(status).toHaveClass('on');
     expect(status.classList.contains('error')).toBe(state === 'error');
   });
+
+  it('offers to try again once saving failed for good (F-32)', async () => {
+    const onClick = vi.fn();
+    render(
+      <SaveStatus
+        state="failed"
+        labels={{ ...labels, failed: 'Prüfe deine Verbindung.' }}
+        retry={{ label: 'Erneut versuchen', onClick }}
+      />,
+    );
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Prüfe deine Verbindung.');
+    expect(status).toHaveClass('error');
+    // The button stays out of the live region, so it is not read out each time.
+    expect(status).not.toContainElement(screen.getByRole('button'));
+    await userEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+    expect(onClick).toHaveBeenCalledOnce();
+  });
+
+  it('shows no button while it still tries by itself', () => {
+    render(
+      <SaveStatus
+        state="error"
+        labels={labels}
+        retry={{ label: 'Erneut versuchen', onClick() {} }}
+      />,
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+  });
 });
 
 describe('Badge and StatusDot', () => {

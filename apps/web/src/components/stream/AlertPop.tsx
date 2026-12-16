@@ -18,6 +18,14 @@ export function useAlertWords(): (line: AlertLine) => string {
         return t('tip', {
           amount: priceText({ amount: line.amount, currency: line.currency }, locale),
         });
+      case 'tipNamed':
+        return t('tipNamed', {
+          name: line.name,
+          amount: priceText({ amount: line.amount, currency: line.currency }, locale),
+        });
+      case 'memberNamed':
+      case 'purchaseNamed':
+        return t(line.key, { name: line.name });
       case 'tier':
         return line.tier;
       case 'message':

@@ -41,6 +41,7 @@ const WAIT_TONES: Record<TransferWaitReason, BadgeTone> = {
   review: 'draft',
   hold: 'warn',
   locked: 'warn',
+  holder: 'warn',
 };
 
 /** Why the transfers wait, one badge per reason; «Gehen hinaus» when they may go. */
@@ -172,6 +173,7 @@ export function PayoutFacts({ payout }: { payout: AccountView['creators'][number
       {account.reasons.length > 0 && (
         <small>{t('payoutReasons', { codes: account.reasons.join(', ') })}</small>
       )}
+      {account.newAccountAllowed && <small>{t('payoutNewAllowed')}</small>}
       {candidate !== null && (
         <small>
           {t('payoutCandidate', {

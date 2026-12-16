@@ -5,18 +5,23 @@ import { notFound } from 'next/navigation';
 import { cache } from 'react';
 import { getInboxTerms, getSession } from '../../../auth/server';
 import { fanInboxHref } from '../../../components/inbox/model';
+import { LanguageSwitch } from '../../../components/LanguageSwitch';
 import { FanPage, MadeWith } from '../../../components/page/FanPage';
 import { LIBRARY_PATH, MEMBERSHIPS_PATH } from '../../../components/library/model';
 import { pageUrl } from '../../../components/page/host';
-import { isMemberOf, MY_AREA_PATH } from '../../../components/page/model';
+import { holdsDeletedTier, isMemberOf, MY_AREA_PATH } from '../../../components/page/model';
 import { SIGN_IN_PATH } from '../../../auth/session';
 import { scriptJson, structuredData } from '../../../components/page/posts';
+import { Following } from '../../../components/page/Following';
 import { Joining } from '../../../components/page/Joining';
 import { Purchasing } from '../../../components/page/Purchasing';
+import { Commenting } from '../../../components/page/Comments';
 import { ReportButton, Reporting } from '../../../components/page/Reporting';
 import { Writing } from '../../../components/page/Writing';
+import { VisitReport } from '../../../components/page/Visit';
 import { previewOf } from '../../../components/page/seo';
 import styles from '../../../components/page/Page.module.css';
+import { fanCurrencyFor } from './currency';
 import { loadPage } from './load';
 
 interface PublicPageProps {
@@ -71,6 +76,7 @@ export default async function PublicPage({ params }: PublicPageProps) {
   const url = pageUrl(page.address, platform);
   // Only a live page takes messages; the access check says whether this visitor may write.
   const terms = page.status === 'live' ? await getInboxTerms(page.creatorId) : null;
+  const initialCurrency = await fanCurrencyFor(page);
   const signInUrl = new URL(SIGN_IN_PATH, platform.webOrigin).href;
   const inboxUrl = new URL(fanInboxHref(page.creatorId), platform.webOrigin).href;
   const preview = previewOf(page, t('publicTitle', { name: page.name }), url);
@@ -86,7 +92,7 @@ export default async function PublicPage({ params }: PublicPageProps) {
     <FanPage
       page={page}
       foot={
-        <MadeWith home={platform.webOrigin}>
+        <MadeWith home={platform.webOrigin} shown={page.madeWith}>
           <span className={styles.footLinks}>
             {session.signedIn && (
               <a href={new URL(LIBRARY_PATH, platform.webOrigin).href}>{fanArea('pageLink')}</a>
@@ -95,15 +101,19 @@ export default async function PublicPage({ params }: PublicPageProps) {
               subject={{ type: 'page', id: page.creatorId, name: page.name }}
               label={moderation('reportPage')}
             />
+            <LanguageSwitch />
           </span>
         </MadeWith>
       }
+      fanCurrency={{ initial: initialCurrency, cookieDomain: platform.domain }}
       {...(session.signedIn ? { csrfToken: session.csrfToken } : {})}
     />
   );
   return (
     <div className={styles.public}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: scriptJson(data) }} />
+      {/* Where the visitor came from (F-48): a short link, utm_source, the referrer. */}
+      <VisitReport address={page.address} csrfToken={session.signedIn ? session.csrfToken : null} />
       {page.status === 'draft' && (
         <p className={styles.notice}>
           <span>{t('draftNotice')}</span>
@@ -123,6 +133,13 @@ export default async function PublicPage({ params }: PublicPageProps) {
           )}
         </p>
       )}
+      {/* The viewer's tier was deleted and runs out (F-63). */}
+      {!page.closing && holdsDeletedTier(page) && (
+        <p className={styles.notice}>
+          <span>{t('tierClosingNoticeMember')}</span>
+          <a href={new URL(MEMBERSHIPS_PATH, platform.webOrigin).href}>{t('closingManage')}</a>
+        </p>
+      )}
       <main id="main" className={styles.publicWork}>
         {/* Signed in, a visitor may answer polls and report; the session covers the page's host. */}
         <Reporting
@@ -130,37 +147,46 @@ export default async function PublicPage({ params }: PublicPageProps) {
           csrfToken={session.signedIn ? session.csrfToken : null}
           signInUrl={signInUrl}
         >
-          {/* Only a live page sells and takes members; the team sees a draft without buying from it. */}
-          {page.status === 'live' ? (
-            <Purchasing
-              creatorId={page.creatorId}
-              pageName={page.name}
-              csrfToken={session.signedIn ? session.csrfToken : null}
-              inboxUrl={inboxUrl}
-            >
-              <Joining
+          <Commenting csrfToken={session.signedIn ? session.csrfToken : null} signInUrl={signInUrl}>
+            {/* Only a live page sells and takes members; the team sees a draft without buying from it. */}
+            {page.status === 'live' ? (
+              <Purchasing
                 creatorId={page.creatorId}
                 pageName={page.name}
                 csrfToken={session.signedIn ? session.csrfToken : null}
-                twintMandate={tiers?.kind === 'membership' && tiers.twintMandate}
-                manageUrl={new URL(MEMBERSHIPS_PATH, platform.webOrigin).href}
+                inboxUrl={inboxUrl}
               >
-                <Writing
+                <Joining
                   creatorId={page.creatorId}
                   pageName={page.name}
-                  main={page.currency}
                   csrfToken={session.signedIn ? session.csrfToken : null}
-                  signInUrl={signInUrl}
-                  inboxUrl={inboxUrl}
-                  offered={terms !== null && terms.terms !== 'closed'}
+                  twintMandate={tiers?.kind === 'membership' && tiers.twintMandate}
+                  manageUrl={new URL(MEMBERSHIPS_PATH, platform.webOrigin).href}
                 >
-                  {fanPage}
-                </Writing>
-              </Joining>
-            </Purchasing>
-          ) : (
-            fanPage
-          )}
+                  <Following
+                    creatorId={page.creatorId}
+                    pageName={page.name}
+                    csrfToken={session.signedIn ? session.csrfToken : null}
+                    initial={tiers?.kind === 'membership' && tiers.following}
+                  >
+                    <Writing
+                      creatorId={page.creatorId}
+                      pageName={page.name}
+                      main={page.currency}
+                      csrfToken={session.signedIn ? session.csrfToken : null}
+                      signInUrl={signInUrl}
+                      inboxUrl={inboxUrl}
+                      offered={terms !== null && terms.terms !== 'closed'}
+                    >
+                      {fanPage}
+                    </Writing>
+                  </Following>
+                </Joining>
+              </Purchasing>
+            ) : (
+              fanPage
+            )}
+          </Commenting>
         </Reporting>
       </main>
     </div>

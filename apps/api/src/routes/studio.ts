@@ -5,6 +5,7 @@ import type { ApiConfig } from '@aera/config';
 import {
   membershipSettingsOf,
   readSectionOrder,
+  readSectionSwitches,
   saveRetentionDiscount,
   writeSectionLayout,
   type Database,
@@ -214,7 +215,11 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
       await tenant.transaction(async (tx) => {
         const shown = sectionsOn(
           await readSectionOrder(tx),
-          areasOn(creator.types, choices, { minor: false }),
+          await readSectionSwitches(
+            tx,
+            tenant.creatorId,
+            areasOn(creator.types, choices, { minor: false }),
+          ),
         );
         await writeSectionLayout(tx, tenant.creatorId, {
           shown:
@@ -308,9 +313,13 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
         tenant,
         shown.map((member) => member.tierId),
       );
+      const origins = await db.origins.ofMembers(
+        tenant.creatorId,
+        shown.map((member) => member.userId),
+      );
       const last = shown.at(-1);
       return {
-        members: shown.map((member) => memberViewOf(member, names)),
+        members: shown.map((member) => memberViewOf(member, names, origins)),
         next:
           found.length > MEMBER_PAGE_SIZE && last !== undefined
             ? encodeCursor({ at: last.since, id: last.userId })
@@ -335,7 +344,11 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
       const { tenant, requester } = await teamOf(request, request.params.creatorId);
       const member = await app.access.memberOf(requester, tenant.creatorId, request.params.userId);
       if (member === null) throw notFound();
-      return memberViewOf(member, await tierNames(tenant, [member.tierId]));
+      return memberViewOf(
+        member,
+        await tierNames(tenant, [member.tierId]),
+        await db.origins.ofMembers(tenant.creatorId, [member.userId]),
+      );
     },
   );
 
@@ -376,6 +389,7 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
       return memberViewOf(
         { ...member, note: text === '' ? null : text },
         await tierNames(tenant, [member.tierId]),
+        await db.origins.ofMembers(tenant.creatorId, [userId]),
       );
     },
   );
@@ -402,7 +416,7 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
         kind: 'members',
         requestId: request.id,
       });
-      const members = await allMembers(app.access, requester, tenant);
+      const members = await allMembers(app.access, requester, tenant, db.origins);
       const { locale } = request.query;
       return reply
         .header('cache-control', 'private, no-store')

@@ -21,11 +21,15 @@ import { createMemberships, type Memberships } from './subscriptions.js';
 import { createRecoveries, type Recoveries } from './recoveries.js';
 import { createReversals, type Reversals } from './reversals.js';
 import { createIncome, type Income } from './income.js';
+import { createPostViews, type PostViews } from './post-views.js';
+import { createOrigins, type Origins } from './origins.js';
 import { createDiscovery, type Discovery } from './discovery.js';
 import { createClosures, type Closures } from './closures.js';
+import { createTierClosures, type TierClosures } from './tier-closures.js';
 import { createInbox, type Inbox } from './inbox.js';
 import { createStreamAlerts, type StreamAlerts } from './stream.js';
 import { createPayoutControl, type PayoutControl } from './payout-control.js';
+import { createPayoutSetup, type PayoutSetup } from './payout-setup.js';
 import { createMonitoring, type Monitoring } from './monitoring.js';
 
 /**
@@ -101,16 +105,23 @@ export interface Database {
   readonly reversals: Reversals;
   /** Income, insights and the daily summary of one creator at a time (section 23, F-70). */
   readonly income: Income;
+  /** Views of posts by day, counters only (F-72). */
+  readonly postViews: PostViews;
+  readonly origins: Origins;
   /** The discovery feed, the watch list and what the feed learns with consent (F-29). */
   readonly discovery: Discovery;
   /** Pages that run out while memberships end (section 20a, F-13): start, withdraw, complete. */
   readonly closures: Closures;
+  /** Paid tiers deleted while memberships of them run (F-63): start, withdraw, complete. */
+  readonly tierClosures: TierClosures;
   /** A fan's own conversations and the deadlines and reminders due across creators (section 24). */
   readonly inbox: Inbox;
   /** The page behind the link of a browser source for stream alerts (section 25, F-74). */
   readonly streamAlerts: StreamAlerts;
   /** The review before the first payout, holds and why transfers wait (section 27, F-75). */
   readonly payoutControl: PayoutControl;
+  /** The payout setup link of a guardian and a new account after a rejection (F-53). */
+  readonly payoutSetup: PayoutSetup;
   /** What the alarms measure across creators (numbers only) and the alarms themselves (section 28, F-21). */
   readonly monitoring: Monitoring;
   /**
@@ -163,11 +174,15 @@ export function databaseFromClient(client: PrismaClient): Database {
     recoveries: createRecoveries(client),
     reversals: createReversals(client),
     income: createIncome(client),
+    postViews: createPostViews(client),
+    origins: createOrigins(client),
     discovery: createDiscovery(client),
     closures: createClosures(client),
+    tierClosures: createTierClosures(client),
     inbox: createInbox(client),
     streamAlerts: createStreamAlerts(client),
     payoutControl: createPayoutControl(client),
+    payoutSetup: createPayoutSetup(client),
     monitoring: createMonitoring(client),
     audit: (entry) => writeAudit(client, entry),
 

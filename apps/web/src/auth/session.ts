@@ -30,6 +30,12 @@ export interface Factors {
     readonly lastUsedAt: string | null;
   }[];
   readonly authenticatorApp: { readonly set: boolean; readonly since: string | null };
+  /** One-time codes for a lost second factor (F-34). */
+  readonly recoveryCodes: {
+    readonly left: number;
+    readonly total: number;
+    readonly createdAt: string | null;
+  };
 }
 
 /** GET /v1/auth/sessions; dates as ISO strings. */
@@ -65,8 +71,22 @@ export const SECURITY_PATH = '/konto/sicherheit';
  * of the onboarding where the person left off (and, from section 6, their
  * own page).
  */
-export function destinationAfterSignIn(secondFactor: SecondFactorState): string {
-  if (secondFactor === 'pending') return CONFIRM_PATH;
+export function destinationAfterSignIn(
+  secondFactor: SecondFactorState,
+  target: SignInTarget | null = null,
+): string {
+  // From «/anmelden», someone without a page of their own lands in the library (F-50).
+  const search = target === null ? '' : `?${TARGET_PARAM}=${target}`;
+  if (secondFactor === 'pending') return `${CONFIRM_PATH}${search}`;
   if (secondFactor === 'setup_required') return SECURITY_PATH;
-  return CONTINUE_PATH;
+  return `${CONTINUE_PATH}${search}`;
+}
+
+/** Where a sign-in on «/anmelden» may end instead of the onboarding (F-50). */
+export type SignInTarget = 'bibliothek';
+export const TARGET_PARAM = 'ziel';
+
+/** Reads the target from a query or fragment value; anything else is none. */
+export function signInTargetOf(value: unknown): SignInTarget | null {
+  return value === 'bibliothek' ? 'bibliothek' : null;
 }

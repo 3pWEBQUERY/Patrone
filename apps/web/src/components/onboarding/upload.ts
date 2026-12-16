@@ -6,6 +6,9 @@ export const PICTURE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 
 export type PicturePurpose = 'avatar' | 'cover';
 
+/** Pictures of the page: the two of the onboarding and the logo of its design (F-38). */
+export type PagePicturePurpose = PicturePurpose | 'logo';
+
 export type UploadProblem =
   'wrong_type' | 'too_large' | 'unreadable' | 'rejected' | 'network' | 'unknown';
 
@@ -52,13 +55,13 @@ interface UploadStart {
 }
 
 /**
- * Uploads a profile or cover picture (BAUPLAN section 4): the API signs a
+ * Uploads a profile or cover picture (BAUPLAN section 4) or a logo (F-38): the API signs a
  * link, the browser puts the file into the bucket, and the API hands it to
  * the worker, which checks it and makes the variants.
  */
 export async function uploadPicture(options: {
   creatorId: string;
-  purpose: PicturePurpose;
+  purpose: PagePicturePurpose;
   file: File;
   maxBytes: number;
   csrfToken: string;
@@ -122,7 +125,7 @@ function fileNameOf(file: File, fallback: string): string {
 
 async function uploadMedia(options: {
   creatorId: string;
-  purpose: PicturePurpose | PostUploadPurpose;
+  purpose: PagePicturePurpose | PostUploadPurpose;
   file: File;
   contentType: string;
   csrfToken: string;

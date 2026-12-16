@@ -45,6 +45,7 @@ describe('why transfers wait', () => {
     held: false,
     pageLocked: false,
     ownerLocked: false,
+    holderReplaced: false,
   };
 
   it('lets the transfers of a reviewed page go when nothing holds them', () => {
@@ -57,17 +58,31 @@ describe('why transfers wait', () => {
     expect(transferWaitsOf({ ...clear, held: true })).toEqual(['hold']);
     expect(transferWaitsOf({ ...clear, pageLocked: true })).toEqual(['locked']);
     expect(transferWaitsOf({ ...clear, ownerLocked: true })).toEqual(['locked']);
+    expect(transferWaitsOf({ ...clear, holderReplaced: true })).toEqual(['holder']);
     expect(
-      transferWaitsOf({ reviewed: false, held: true, pageLocked: true, ownerLocked: true }),
-    ).toEqual(['hold', 'locked', 'review']);
+      transferWaitsOf({
+        reviewed: false,
+        held: true,
+        pageLocked: true,
+        ownerLocked: true,
+        holderReplaced: true,
+      }),
+    ).toEqual(['hold', 'locked', 'holder', 'review']);
   });
 
   it('never lets a transfer go while any reason holds (property)', () => {
     fc.assert(
-      fc.property(fc.boolean(), fc.boolean(), fc.boolean(), fc.boolean(), (r, h, p, o) => {
-        const state = { reviewed: r, held: h, pageLocked: p, ownerLocked: o };
-        expect(transfersMayGo(state)).toBe(r && !h && !p && !o);
-      }),
+      fc.property(
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        (r, h, p, o, g) => {
+          const state = { reviewed: r, held: h, pageLocked: p, ownerLocked: o, holderReplaced: g };
+          expect(transfersMayGo(state)).toBe(r && !h && !p && !o && !g);
+        },
+      ),
     );
   });
 

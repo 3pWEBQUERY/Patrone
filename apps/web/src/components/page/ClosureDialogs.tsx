@@ -3,7 +3,7 @@
 import { Button, ButtonLink, Dialog, Icon, TextAreaField, TextButton, TextField } from '@aera/ui';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useId, useRef, useState, type FormEvent } from 'react';
-import { SECURITY_PATH } from '../../auth/session';
+import { securityPathFrom } from '../../auth/return-path';
 import { useGeneralError } from '../onboarding/steps/common';
 import {
   canPlanClosure,
@@ -19,6 +19,7 @@ import {
   type ClosureStart,
   type ClosureView,
 } from './closure';
+import { MY_AREA_PATH } from './model';
 import { toLocalInput } from './posts';
 import styles from './LaunchRail.module.css';
 import offerStyles from './OfferDialogs.module.css';
@@ -156,7 +157,7 @@ export function ClosureDialog({
       actions={
         <>
           {needsFactor ? (
-            <ButtonLink ref={setUp} href={SECURITY_PATH}>
+            <ButtonLink ref={setUp} href={securityPathFrom(MY_AREA_PATH)}>
               {l('secondFactorAction')}
             </ButtonLink>
           ) : (
@@ -340,7 +341,7 @@ export function WithdrawClosureDialog({
       actions={
         <>
           {needsFactor ? (
-            <ButtonLink ref={setUp} href={SECURITY_PATH}>
+            <ButtonLink ref={setUp} href={securityPathFrom(MY_AREA_PATH)}>
               {l('secondFactorAction')}
             </ButtonLink>
           ) : (

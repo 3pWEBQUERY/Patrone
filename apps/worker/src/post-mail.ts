@@ -3,7 +3,14 @@ import type { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 import type { AccessControl } from '@aera/access';
 import { GLASS_SELECT, duePostMailings, glassOfPage, glassOfPost, type Database } from '@aera/db';
-import { effectiveGlass, glassView, isLive, wholeBody, type GlassView } from '@aera/domain';
+import {
+  effectiveGlass,
+  glassView,
+  isLive,
+  refusedBody,
+  wholeBody,
+  type GlassView,
+} from '@aera/domain';
 import {
   EMAIL_QUEUE,
   POST_MAIL_QUEUE,
@@ -99,6 +106,8 @@ interface LoadedPost {
   readonly locked: string;
   /** What the glass shows of it to a fan who may not read it. */
   readonly glass: GlassView;
+  /** The text such a fan reads: above the mark, else the teaser (F-44). */
+  readonly refusedText: string;
 }
 
 /** Sends the e-mails of one mailing; safe to run again for the same one. */
@@ -168,12 +177,15 @@ export async function sendMailing(
     lease = at;
   };
 
+  const settings = effectiveGlass(glassOfPage(page), glassOfPost(post));
   const loaded: LoadedPost = {
     id: post.id,
     title: post.title,
     free: post.freeBody,
     locked: post.lockedBody,
-    glass: glassView(post.visibility, effectiveGlass(glassOfPage(page), glassOfPost(post))),
+    glass: glassView(post.visibility, settings),
+    refusedText: refusedBody({ free: post.freeBody, locked: post.lockedBody }, settings.teaser)
+      .free,
   };
   try {
     await chooseRecipients(deps, creatorId, mailingId, loaded, renew);
@@ -290,7 +302,7 @@ async function queueEmails(
         text: whole
           ? wholeBody({ free: post.free, locked: post.locked })
           : post.glass.teaser
-            ? post.free
+            ? post.refusedText
             : '',
         whole,
         postUrl: link,

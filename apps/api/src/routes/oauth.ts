@@ -48,7 +48,11 @@ export const OAUTH_ERRORS = [
 export type OAuthError = (typeof OAUTH_ERRORS)[number];
 
 const provider = z.object({ provider: z.enum(['apple', 'google']) });
-const start = z.object({ locale: z.enum(locales) });
+const start = z.object({
+  locale: z.enum(locales),
+  /** As for the e-mail link: from «/anmelden», a fan may land in the library (F-50). */
+  intent: z.enum(['start', 'sign_in']).default('start'),
+});
 // The answer of the provider. Its own checks run in openid-client; the
 // schema only keeps out what is not even shaped right.
 const callbackQuery = z.looseObject({
@@ -69,6 +73,7 @@ const pending = z.object({
   nonce: z.string(),
   locale: z.enum(locales),
   browser: z.string(),
+  intent: z.enum(['start', 'sign_in']).default('start'),
 });
 
 /**
@@ -167,6 +172,7 @@ export const oauthRoutes: FastifyPluginAsyncZod<OAuthRouteDeps> = async (app, de
         nonce,
         locale: request.query.locale,
         browser: digest(browser),
+        intent: request.query.intent,
       };
       await redis.set(stateKey(state), JSON.stringify(value), 'EX', OAUTH_MAX_AGE_SECONDS);
       const target = await client.authorizationUrl({
@@ -231,7 +237,10 @@ export const oauthRoutes: FastifyPluginAsyncZod<OAuthRouteDeps> = async (app, de
       now: at,
     });
     // The page reads the session and asks for a second factor if the account has one.
-    return toWeb(reply, '/anmelden/weiter', result.created ? { neu: '1' } : {});
+    return toWeb(reply, '/anmelden/weiter', {
+      ...(result.created ? { neu: '1' } : {}),
+      ...(flow.intent === 'sign_in' ? { ziel: 'bibliothek' } : {}),
+    });
   }
 
   app.get(

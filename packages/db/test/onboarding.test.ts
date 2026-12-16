@@ -540,7 +540,7 @@ describe('pictures of a page', () => {
   async function picture(
     creatorId: string,
     uploadedBy: string,
-    purpose: 'avatar' | 'cover' | 'image',
+    purpose: 'avatar' | 'cover' | 'image' | 'logo',
   ) {
     return ctx.db.forCreator(creatorId).media.create({
       data: {
@@ -582,6 +582,43 @@ describe('pictures of a page', () => {
         creatorId,
       ]),
     ).rejects.toMatchObject({ code: 'AE008' });
+  });
+
+  it('shows only a logo of its own creator, made as a logo (F-38)', async () => {
+    const { user, creatorId, tenant } = await opened();
+    const logo = await picture(creatorId, user.id, 'logo');
+    const avatar = await picture(creatorId, user.id, 'avatar');
+    const other = await createCreator(ctx.client);
+    const foreign = await picture(other.creator.id, other.owner.id, 'logo');
+
+    await tenant.page.update({ where: { creatorId }, data: { logoId: logo.id } });
+    expect((await tenant.page.findUniqueOrThrow({ where: { creatorId } })).logoId).toBe(logo.id);
+    for (const data of [{ logoId: avatar.id }, { avatarId: logo.id }, { logoId: foreign.id }]) {
+      await expectRule(tenant.page.update({ where: { creatorId }, data }), 'pageMedia');
+    }
+    await expect(
+      runSql(ctx.url, 'UPDATE pages SET logo_id = $1 WHERE creator_id = $2', [
+        foreign.id,
+        creatorId,
+      ]),
+    ).rejects.toMatchObject({ code: 'AE008' });
+    // Removed for good, the logo leaves the page.
+    await runSql(ctx.url, 'UPDATE pages SET logo_id = NULL WHERE creator_id = $1', [creatorId]);
+    expect((await tenant.page.findUniqueOrThrow({ where: { creatorId } })).logoId).toBeNull();
+  });
+
+  it('keeps font and light or dark of the page, «Klar» and «Hell» at first (F-38)', async () => {
+    const { creatorId, tenant } = await opened();
+    const theme = await tenant.theme.findUniqueOrThrow({ where: { creatorId } });
+    expect({ font: theme.font, mode: theme.mode }).toEqual({ font: 'clear', mode: 'light' });
+    const changed = await tenant.theme.update({
+      where: { creatorId },
+      data: { font: 'elegant', mode: 'system' },
+    });
+    expect({ font: changed.font, mode: changed.mode }).toEqual({ font: 'elegant', mode: 'system' });
+    await expect(
+      runSql(ctx.url, "UPDATE themes SET mode = 'dim' WHERE creator_id = $1", [creatorId]),
+    ).rejects.toMatchObject({ code: '22P02' });
   });
 });
 

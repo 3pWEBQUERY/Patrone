@@ -218,6 +218,7 @@ interface View {
   pending: { tierId: string; until: string } | null;
   discount: { percent: number; months: number; until: string } | null;
   pageClosing: boolean;
+  tierClosing: boolean;
   actions: {
     pause: { allowed: boolean; problem: string | null };
     endPause: 'lift' | 'resume' | null;
@@ -343,6 +344,7 @@ describe('the list (B-1)', () => {
       pending: null,
       discount: null,
       pageClosing: false,
+      tierClosing: false,
       recovery: null,
       actions: {
         pause: { allowed: true, problem: null },
@@ -1254,5 +1256,68 @@ describe('around every action', () => {
     expect(response.statusCode).toBe(503);
     // Nothing happened meanwhile.
     expect((await rowOf(c, row.id)).cancelAt).toBeNull();
+  });
+});
+
+describe('while the tier is deleted with members (F-63)', () => {
+  it('lets its members only cancel, and allows all again once brought back', async () => {
+    const c = await club();
+    const who = await fan();
+    const row = await member(c, who);
+    const elsewhere = await fan();
+    const other = await member(c, elsewhere, { tierId: c.plus.id });
+    const { userId: ownerId } = await client.creatorMember.findFirstOrThrow({
+      where: { creatorId: c.creatorId, role: 'owner' },
+    });
+    const owner = { kind: 'user', userId: ownerId } as const;
+    const started = await db.tierClosures.start(c.creatorId, row.tierId, {
+      at: new Date(),
+      actor: owner,
+    });
+    if (started.kind !== 'started') throw new Error(`not started: ${started.kind}`);
+
+    const listed = (await listOf(who)).find((entry) => entry.id === row.id);
+    expect(listed).toMatchObject({ pageClosing: false, tierClosing: true, tierName: 'Basis' });
+    expect(listed?.actions).toEqual({
+      pause: { allowed: false, problem: null },
+      endPause: null,
+      change: false,
+      takeBackChange: false,
+      cancel: 'period_end',
+      undoCancel: false,
+    });
+    await refused(who, 'POST', url(row.id, '/pause'), 409, 'tier_closing', { months: 1 });
+    await refused(who, 'POST', url(row.id, '/change'), 409, 'tier_closing', {
+      tierId: c.plus.id,
+      interval: 'month',
+    });
+    await refused(who, 'POST', url(row.id, '/offer'), 409, 'tier_closing', {
+      reason: 'too_expensive',
+      kind: 'discount',
+    });
+    const offer = await call(who, 'GET', url(row.id, '/offer?reason=too_expensive'));
+    expect(offer.json()).toEqual({ offer: null });
+    // A member of another tier is not touched, and cannot change to the deleted one.
+    const untouched = (await listOf(elsewhere)).find((entry) => entry.id === other.id);
+    expect(untouched).toMatchObject({ tierClosing: false });
+    expect(untouched?.actions.pause.allowed).toBe(true);
+    const plans = await call(elsewhere, 'GET', url(other.id, '/plans'));
+    expect(JSON.stringify(plans.json())).not.toContain(row.tierId);
+
+    const { membership } = await acted(who, 'POST', url(row.id, '/cancel'), { reason: 'other' });
+    expect(membership.cancelAt).toBe(iso(row.periodEnd));
+    await refused(who, 'DELETE', url(row.id, '/cancel'), 409, 'tier_closing');
+
+    // Brought back: the member may act again.
+    const withdrawn = await db.tierClosures.withdraw(c.creatorId, row.tierId, {
+      at: new Date(),
+      actor: owner,
+    });
+    expect(withdrawn.kind).toBe('withdrawn');
+    const reopened = (await listOf(who)).find((entry) => entry.id === row.id);
+    expect(reopened?.tierClosing).toBe(false);
+    expect(reopened?.actions.undoCancel).toBe(true);
+    const back = await acted(who, 'DELETE', url(row.id, '/cancel'));
+    expect(back.membership.cancelAt).toBeNull();
   });
 });

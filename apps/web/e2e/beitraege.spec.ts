@@ -321,6 +321,14 @@ test.describe('Beiträge', () => {
     await expect(pictures.getByText(/raum\.png, /)).toBeVisible({ timeout: 60_000 });
     await expect(pictures.getByText('Wird geprüft …')).toHaveCount(0, { timeout: 60_000 });
     await pictures.getByRole('checkbox', { name: /^Gesperrt pult\.png/ }).uncheck();
+    // F-43: a description for screen readers, for each picture on its own.
+    await pictures
+      .getByRole('textbox', { name: 'Beschreibung (für Screenreader), pult.png' })
+      .fill('Mischpult mit blauen Reglern');
+    await pictures
+      .getByRole('textbox', { name: 'Beschreibung (für Screenreader), raum.png' })
+      .fill('Aufnahmeraum mit rotem Licht');
+    await expectNoBlockingFindings(page);
     await pictures.getByRole('button', { name: 'Veröffentlichen' }).click();
     await expect(pictures).toBeHidden();
     await expect(
@@ -335,9 +343,14 @@ test.describe('Beiträge', () => {
     await expect(guest.locator('img')).toHaveCount(2);
     await expect(blurred).toHaveCount(1);
     await expect(guest.getByText('Dazu 1 gesperrte Datei.')).toBeVisible();
+    // The open picture says what it shows; the locked one gives nothing away.
+    await expect(guest.getByRole('img', { name: 'Mischpult mit blauen Reglern' })).toBeVisible();
+    await expect(blurred).toHaveAttribute('alt', '');
+    await expect(guest.getByText('Aufnahmeraum mit rotem Licht')).toHaveCount(0);
     await page.getByLabel('Ansehen als').selectOption({ label: 'Mitglied, Mitglied' });
     await expect(blurred).toHaveCount(0);
     await expect(guest.locator('img')).toHaveCount(2);
+    await expect(guest.getByRole('img', { name: 'Aufnahmeraum mit rotem Licht' })).toBeVisible();
     await page.getByRole('radio', { name: 'Seite' }).check();
 
     // A poll for everyone.

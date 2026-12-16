@@ -270,8 +270,13 @@ test.describe('Einnahmen', () => {
     const byPost = page.locator('table[data-by-post] tbody tr');
     await expect(byPost).toHaveCount(1);
     await expect(byPost).toContainText(sold.post.title);
-    await expect(byPost.locator('td').nth(1)).toHaveText('2');
-    await expect(byPost.locator('td').nth(2)).toHaveText(chfText(600n));
+    // Views (F-72): the buyers saw the preview on the page before they bought;
+    // how many cards a screen shows decides the exact count.
+    const views = Number(await byPost.locator('td').nth(1).textContent());
+    expect(views).toBeGreaterThanOrEqual(2);
+    await expect(byPost.locator('td').nth(2)).toHaveText('2');
+    await expect(byPost.locator('td').nth(3)).toHaveText(/^\d{1,3}[.,]\d\s?%$/);
+    await expect(byPost.locator('td').nth(4)).toHaveText(chfText(600n));
     await expectNoBlockingFindings(page);
 
     // Criterion 14: the payments export holds every booking once, as the
@@ -330,8 +335,9 @@ test.describe('Einnahmen', () => {
     const memberships = await membershipsOf(creator.creatorId);
     expect(memberRows).toHaveLength(memberships.length);
     expect(memberships).toEqual([{ email: member.email, tier: 'Fan', status: 'active' }]);
-    expect(memberRows[0]?.slice(0, 2)).toEqual([member.email, 'Fan']);
-    expect(memberRows[0]?.[3]).toBe('Aktiv');
+    // Name (none chosen, F-46), e-mail, tier, since, status.
+    expect(memberRows[0]?.slice(0, 3)).toEqual(['', member.email, 'Fan']);
+    expect(memberRows[0]?.[4]).toBe('Aktiv');
 
     const contentJson = page.waitForEvent('download');
     await page.getByRole('link', { name: 'JSON laden: Inhalte exportieren' }).click();

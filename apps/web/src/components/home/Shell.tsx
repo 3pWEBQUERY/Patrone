@@ -18,6 +18,8 @@ import {
   type ReactNode,
 } from 'react';
 import { callApi } from '../../auth/api';
+import { localizedHref } from '../../i18n/paths';
+import { LanguageForm } from '../LanguageForm';
 import { deviceWatchlist } from '../discover/deviceWatchlist';
 import { DISCOVER_PATH, toggled, type DiscoverCard, type WatchlistView } from '../discover/model';
 import { ProfileView } from '../discover/ProfileView';
@@ -88,6 +90,8 @@ export interface ShellApi {
   focusSearch(): void;
   /** A part of the start page: an anchor there, the start page with it elsewhere. */
   hrefTo(hash: string): string;
+  /** A path of the platform in the language of this page (F-31: / and /entdecken have /en). */
+  pathTo(path: string): string;
 }
 
 const ShellContext = createContext<ShellApi | null>(null);
@@ -286,7 +290,7 @@ export function Shell({ children, session, platform, onHome }: ShellProps) {
   const focusSearch = useCallback(() => {
     const input = document.getElementById(SEARCH_INPUT_ID);
     if (input === null) {
-      window.location.assign(DISCOVER_PATH);
+      window.location.assign(localizedHref(DISCOVER_PATH, locale));
       return;
     }
     document
@@ -300,9 +304,13 @@ export function Shell({ children, session, platform, onHome }: ShellProps) {
     } else {
       input.focus({ preventScroll: true });
     }
-  }, [reduced]);
+  }, [reduced, locale]);
 
-  const hrefTo = useCallback((hash: string) => (onHome ? `#${hash}` : `/#${hash}`), [onHome]);
+  const hrefTo = useCallback(
+    (hash: string) => (onHome ? `#${hash}` : localizedHref(`/#${hash}`, locale)),
+    [onHome, locale],
+  );
+  const pathTo = useCallback((path: string) => localizedHref(path, locale), [locale]);
 
   const api = useMemo<ShellApi>(
     () => ({
@@ -324,6 +332,7 @@ export function Shell({ children, session, platform, onHome }: ShellProps) {
       signal,
       focusSearch,
       hrefTo,
+      pathTo,
     }),
     [
       onHome,
@@ -344,6 +353,7 @@ export function Shell({ children, session, platform, onHome }: ShellProps) {
       signal,
       focusSearch,
       hrefTo,
+      pathTo,
     ],
   );
 
@@ -429,7 +439,7 @@ function Masthead({ solid }: { solid: boolean }) {
     <header ref={ref} className={cx(styles.mast, scrolled && styles.scrolled, away && styles.away)}>
       <div className={styles.mastInner}>
         <nav className={styles.mastLinks} aria-label={t('label')}>
-          <Link href={DISCOVER_PATH}>{t('creators')}</Link>
+          <Link href={shell.pathTo(DISCOVER_PATH)}>{t('creators')}</Link>
           <a href={shell.hrefTo('fuer-creator')}>{t('forCreators')}</a>
           <a href={shell.hrefTo('mitgliedschaft')}>{t('membership')}</a>
           <a href={shell.hrefTo('preise')}>{t('prices')}</a>
@@ -445,7 +455,7 @@ function Masthead({ solid }: { solid: boolean }) {
         >
           <Icon name="menu" className={styles.icon} />
         </button>
-        <Link className={styles.wordmark} href="/" aria-label={t('home')}>
+        <Link className={styles.wordmark} href={shell.pathTo('/')} aria-label={t('home')}>
           <Wordmark />
         </Link>
         <div className={styles.headTools}>
@@ -472,16 +482,19 @@ function Masthead({ solid }: { solid: boolean }) {
 function Footer() {
   const t = useTranslations('home.footer');
   const nav = useTranslations('home.nav');
+  const language = useTranslations('language');
   const shell = useShell();
+  // Without JavaScript the switch leads to the page itself; with it, LanguageForm adds the search.
+  const here = shell.onHome ? '/' : DISCOVER_PATH;
   return (
     <footer className={styles.footer}>
       <div className={styles.footerNav}>
-        <Link href="/" className={styles.footWord} aria-label={nav('home')}>
+        <Link href={shell.pathTo('/')} className={styles.footWord} aria-label={nav('home')}>
           <Wordmark />
         </Link>
         <div>
           <b>{t('creators')}</b>
-          <Link href={DISCOVER_PATH}>{t('discover')}</Link>
+          <Link href={shell.pathTo(DISCOVER_PATH)}>{t('discover')}</Link>
           <button type="button" onClick={() => shell.open({ kind: 'watchlist' })}>
             {t('watchlist')}
           </button>
@@ -500,7 +513,18 @@ function Footer() {
           </button>
         </div>
       </div>
-      <small>{t('examples')}</small>
+      <div className={styles.footBottom}>
+        <small>{t('examples')}</small>
+        <LanguageForm
+          current={shell.locale}
+          label={language('label')}
+          names={{ 'de-CH': language('de-CH'), en: language('en') }}
+          next={{
+            'de-CH': localizedHref(here, 'de-CH'),
+            en: localizedHref(here, 'en'),
+          }}
+        />
+      </div>
       <div className={styles.footMark} aria-hidden="true">
         <Bars />
       </div>

@@ -162,10 +162,11 @@ const PURCHASE: PostRule[] = [{ kind: 'purchase', tierIds: [], availableFrom: nu
 
 async function upload(
   scene: Scene,
-  purpose: 'audio' | 'video' | 'image' | 'avatar',
+  purpose: 'audio' | 'video' | 'image' | 'avatar' | 'file',
   durationMs: number | null = 600_000,
 ) {
   const picture = purpose === 'image' || purpose === 'avatar';
+  const timed = purpose === 'audio' || purpose === 'video';
   return scene.tenant.media.create({
     data: {
       creatorId: scene.creatorId,
@@ -176,7 +177,7 @@ async function upload(
       declaredType: picture ? 'image/jpeg' : 'audio/mpeg',
       contentType: picture ? 'image/jpeg' : 'audio/mpeg',
       byteSize: 8192n,
-      durationMs: picture ? null : durationMs,
+      durationMs: timed ? durationMs : null,
       variants: [{ name: 'original', contentType: 'audio/mpeg', byteSize: 8192 }],
       createdAt: at(-3 * DAY),
       uploadExpiresAt: at(-3 * DAY + HOUR),
@@ -212,12 +213,19 @@ interface LibraryBody {
     pageName: string;
     pageHost: string;
     avatar: { id: string } | null;
-    memberships: { tierId: string; tierName: string; since: string; until: string | null }[];
-    posts: { id: string; title: string; since: string }[];
+    memberships: {
+      tierId: string;
+      tierName: string;
+      since: string;
+      until: string | null;
+      follow: boolean;
+    }[];
+    posts: { id: string; title: string; since: string; deleted: boolean }[];
     products: {
       id: string;
       title: string;
       since: string;
+      deleted: boolean;
       files: { mediaId: string; fileName: string; byteSize: number }[];
     }[];
   }[];
@@ -303,6 +311,7 @@ describe('the library', () => {
             tierName: 'Anton Berg Gold',
             since: at(-HOUR).toISOString(),
             until: at(7 * DAY).toISOString(),
+            follow: false,
           },
         ],
         posts: [],
@@ -320,11 +329,25 @@ describe('the library', () => {
             tierName: 'Mira Vale Gold',
             since: at(-DAY).toISOString(),
             until: null,
+            follow: false,
           },
         ],
-        posts: [{ id: single.id, title: 'Einzeln gekauft', since: at(-2 * HOUR).toISOString() }],
+        posts: [
+          {
+            id: single.id,
+            title: 'Einzeln gekauft',
+            since: at(-2 * HOUR).toISOString(),
+            deleted: false,
+          },
+        ],
         products: [
-          { id: product.id, title: 'Sample-Paket', since: at(-3 * HOUR).toISOString(), files: [] },
+          {
+            id: product.id,
+            title: 'Sample-Paket',
+            since: at(-3 * HOUR).toISOString(),
+            deleted: false,
+            files: [],
+          },
         ],
         attachments: [],
       },
@@ -422,6 +445,148 @@ describe('the library', () => {
       }),
     );
     expect(refused.statusCode).toBe(403);
+  });
+
+  it('keeps a bought post the creator deleted for its buyer, to read here only (F-59)', async () => {
+    const buyer = await person();
+    const member = await person();
+    const scene = await creator('Nora Wald');
+    const bought = await post(scene, 'Session im Keller', [...MEMBERS, ...PURCHASE]);
+    await scene.tenant.post.update({
+      where: { id: bought.id },
+      data: { freeBody: 'Der Anfang.', lockedBody: 'Der Rest, nur für Käufer.' },
+    });
+    const take = await upload(scene, 'audio');
+    const earlier = await upload(scene, 'audio');
+    await setPostMedia(scene.tenant, scene.creatorId, bought.id, [
+      { mediaId: take.id, locked: true },
+      { mediaId: earlier.id, locked: true },
+    ]);
+    await grant(buyer.userId, scene, { type: 'post', id: bought.id });
+    await grant(member.userId, scene, { type: 'tier', id: scene.tierId });
+    const read = (who: Identity, creatorId = scene.creatorId, postId = bought.id) =>
+      test.app.inject(
+        as(who, { method: 'GET', url: `/v1/me/library/creators/${creatorId}/posts/${postId}` }),
+      );
+    const download = (who: Identity, mediaId: string) =>
+      test.app.inject(
+        as(who, {
+          method: 'GET',
+          url: `/v1/creators/${scene.creatorId}/media/${mediaId}/files/original`,
+        }),
+      );
+
+    // Live, it is read on the page, not here.
+    expect((await library(buyer)).creators[0]?.posts).toEqual([
+      expect.objectContaining({ id: bought.id, deleted: false }),
+    ]);
+    expect((await read(buyer)).statusCode).toBe(404);
+
+    // An upload removed earlier stays in the trash; the post and the rest go
+    // there together, as «Löschen» does.
+    await scene.tenant.media.update({ where: { id: earlier.id }, data: { deletedAt: at(-HOUR) } });
+    await scene.tenant.post.update({ where: { id: bought.id }, data: { deletedAt: at(0) } });
+    await scene.tenant.media.update({ where: { id: take.id }, data: { deletedAt: at(0) } });
+
+    expect((await library(buyer)).creators[0]?.posts).toEqual([
+      {
+        id: bought.id,
+        title: 'Session im Keller',
+        since: at(-HOUR).toISOString(),
+        deleted: true,
+      },
+    ]);
+    const response = await read(buyer);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    const body = response.json<{
+      pageName: string;
+      pageHost: string;
+      post: { id: string; open: boolean; body: unknown; media: { id: string }[] };
+    }>();
+    expect(body).toMatchObject({
+      pageName: 'Nora Wald',
+      pageHost: `${scene.slug}.${test.config.domain}`,
+      post: {
+        id: bought.id,
+        open: true,
+        body: { free: 'Der Anfang.', locked: 'Der Rest, nur für Käufer.' },
+      },
+    });
+    expect(body.post.media.map((item) => item.id)).toEqual([take.id]);
+    expect((await download(buyer, take.id)).statusCode).toBe(302);
+
+    // A member of the tier, the team and another creator's address: nothing.
+    expect((await library(member)).creators[0]?.posts).toEqual([]);
+    expect((await read(member)).statusCode).toBe(404);
+    expect((await download(member, take.id)).statusCode).toBe(404);
+    const other = await creator('Andere Seite');
+    expect((await read(buyer, other.creatorId)).statusCode).toBe(404);
+    expect((await read(buyer, scene.creatorId, 'kein-beitrag')).statusCode).toBe(404);
+    expect(
+      (
+        await test.app.inject({
+          method: 'GET',
+          url: `/v1/me/library/creators/${scene.creatorId}/posts/${bought.id}`,
+        })
+      ).statusCode,
+    ).toBe(401);
+    // Not on the page any more.
+    const onPage = await test.app.inject(
+      as(buyer, { method: 'GET', url: `/v1/pages/${scene.slug}/posts/${bought.id}` }),
+    );
+    expect(onPage.statusCode).toBe(404);
+
+    // Back from the trash, it is on the page again and read there.
+    await scene.tenant.post.updateMany({
+      where: { id: bought.id, deletedAt: { not: null } },
+      data: { deletedAt: null },
+    });
+    await scene.tenant.media.updateMany({
+      where: { id: take.id, deletedAt: { not: null } },
+      data: { deletedAt: null },
+    });
+    expect((await library(buyer)).creators[0]?.posts).toEqual([
+      expect.objectContaining({ id: bought.id, deleted: false }),
+    ]);
+    expect((await read(buyer)).statusCode).toBe(404);
+  });
+
+  it('keeps a bought product the creator deleted, with the files that went with it (F-59)', async () => {
+    const buyer = await person();
+    const scene = await creator('Theo Hall');
+    const product = await scene.tenant.product.create({
+      data: { creatorId: scene.creatorId, name: 'Drum-Kit' },
+    });
+    const kit = await upload(scene, 'file');
+    const old = await upload(scene, 'file');
+    await scene.tenant.productFile.createMany({
+      data: [
+        { productId: product.id, mediaId: kit.id, creatorId: scene.creatorId, position: 0 },
+        { productId: product.id, mediaId: old.id, creatorId: scene.creatorId, position: 1 },
+      ],
+    });
+    await grant(buyer.userId, scene, { type: 'product', id: product.id });
+    await scene.tenant.media.update({ where: { id: old.id }, data: { deletedAt: at(-HOUR) } });
+    await scene.tenant.product.update({ where: { id: product.id }, data: { deletedAt: at(0) } });
+    await scene.tenant.media.update({ where: { id: kit.id }, data: { deletedAt: at(0) } });
+
+    expect((await library(buyer)).creators[0]?.products).toEqual([
+      {
+        id: product.id,
+        title: 'Drum-Kit',
+        since: at(-HOUR).toISOString(),
+        deleted: true,
+        files: [{ mediaId: kit.id, fileName: kit.fileName, byteSize: 8192 }],
+      },
+    ]);
+    const download = await test.app.inject(
+      as(buyer, {
+        method: 'GET',
+        url: `/v1/creators/${scene.creatorId}/media/${kit.id}/files/original`,
+      }),
+    );
+    expect(download.statusCode, download.body).toBe(302);
   });
 
   it('names a membership of a tier in the trash, and shows a page’s ready picture', async () => {

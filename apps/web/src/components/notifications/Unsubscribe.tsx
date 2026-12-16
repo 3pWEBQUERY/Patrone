@@ -126,7 +126,10 @@ function Choice({ csrfToken }: { csrfToken: string | undefined }) {
       toast.show(t('unsubscribe.resubscribed', { pageName: link.pageName, kind: link.kind }));
       return;
     }
-    toast.show(t('unsubscribe.done', { pageName: link.pageName, kind: link.kind }), {
+    const done = link.following
+      ? t('unsubscribe.doneFollow', { pageName: link.pageName })
+      : t('unsubscribe.done', { pageName: link.pageName, kind: link.kind });
+    toast.show(done, {
       undo: () =>
         void choose(true).then((code) => {
           if (code !== null) toast.show(general(code));
@@ -146,17 +149,22 @@ function Choice({ csrfToken }: { csrfToken: string | undefined }) {
         {link.email ? t('unsubscribe.titleOn') : t('unsubscribe.titleOff')}
       </Display>
       <p className={styles.lede}>
+        {/* For a follower, the e-mails of new posts are the follow (F-41). */}
         {link.email
-          ? t('unsubscribe.ledeOn', {
-              pageName: link.pageName,
-              pageHost: link.pageHost,
-              kind: link.kind,
-            })
-          : t('unsubscribe.ledeOff', {
-              pageName: link.pageName,
-              pageHost: link.pageHost,
-              kind: link.kind,
-            })}
+          ? link.following
+            ? t('unsubscribe.ledeOnFollow', { pageName: link.pageName, pageHost: link.pageHost })
+            : t('unsubscribe.ledeOn', {
+                pageName: link.pageName,
+                pageHost: link.pageHost,
+                kind: link.kind,
+              })
+          : link.leftFollow
+            ? t('unsubscribe.ledeOffFollow', { pageName: link.pageName, pageHost: link.pageHost })
+            : t('unsubscribe.ledeOff', {
+                pageName: link.pageName,
+                pageHost: link.pageHost,
+                kind: link.kind,
+              })}
       </p>
       {problem !== null && (
         <p className={styles.errorBlock} role="alert">

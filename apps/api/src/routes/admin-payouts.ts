@@ -522,6 +522,46 @@ export const adminPayoutRoutes: FastifyPluginAsyncZod<AdminPayoutRouteDeps> = as
     },
   );
 
+  /**
+   * The payment provider rejected the payout account: after looking at the
+   * case, an admin allows a new one, with the reason in the audit log
+   * (F-53, point 4). The rejected account stays; the next link the holder
+   * asks for opens a new one.
+   */
+  app.post(
+    '/v1/admin/payouts/:creatorId/new-account',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary:
+          'Allows a new payout account after the provider rejected one; logged with a reason',
+        params: creatorParams,
+        body: reasonBody,
+        response: { 200: z.object({ payout: supportPayoutView }) },
+      },
+    },
+    async (request) => {
+      const { creatorId } = request.params;
+      const reason = checkedReason(request.body.reason);
+      const result = await db.payoutSetup.allowNewAccount({
+        creatorId,
+        actorUserId: staffOf(request).userId,
+        reason,
+        at: now(),
+        ...requestOf(request),
+      });
+      if (result === 'not_found') throw notFound();
+      if (result === 'not_rejected') {
+        throw conflict('not_rejected', 'No payout account of this page is rejected');
+      }
+      if (result === 'already') {
+        throw conflict('already_allowed', 'A new account was allowed before');
+      }
+      return { payout: await supportPayoutOf(db.forCreator(creatorId)) };
+    },
+  );
+
   app.post(
     '/v1/admin/payouts/:creatorId/release',
     {

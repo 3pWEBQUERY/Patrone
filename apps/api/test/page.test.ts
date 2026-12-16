@@ -47,11 +47,17 @@ interface Editor {
   accentColor: string;
   avatar: { id: string; status: string } | null;
   cover: { id: string; status: string } | null;
+  logo: { id: string; status: string } | null;
+  font: string;
+  mode: string;
   types: string[];
   sections: string[];
   currency: string;
   tiers: { id: string; name: string; prices: { currency: string; amount: number }[] }[];
   tips: { amounts: number[]; currency: string; tipSet: string | null };
+  faq: { id: string; question: string; answer: string }[];
+  plan: string;
+  madeWith: boolean;
   settings: { domain: string; pictureMaxBytes: number; currencies: string[] };
 }
 
@@ -63,7 +69,11 @@ interface FanPage {
   accentColor: string;
   avatar: { id: string } | null;
   cover: { id: string } | null;
+  logo: { id: string } | null;
+  font: string;
+  mode: string;
   currency: string;
+  madeWith: boolean;
   sections: ({ kind: string } & Record<string, unknown>)[];
 }
 
@@ -100,7 +110,12 @@ async function creator(
   return { who, creatorId: opened.creator.id, address };
 }
 
-function send(who: Identity, method: 'GET' | 'PATCH' | 'PUT', url: string, payload?: object) {
+function send(
+  who: Identity,
+  method: 'GET' | 'PATCH' | 'PUT' | 'POST' | 'DELETE',
+  url: string,
+  payload?: object,
+) {
   return test.app.inject(as(who, { method, url, ...(payload ? { payload } : {}) }));
 }
 
@@ -180,6 +195,7 @@ describe('the page in «Mein Bereich» (MB-1)', () => {
         benefits: [],
         seatLimit: null,
         prices: [{ currency: 'CHF', interval: 'month', amount: 600, converted: false }],
+        members: 0,
       },
     ]);
   });
@@ -236,7 +252,7 @@ describe('editing on the page (MB-2)', () => {
     const other = await creator();
     const picture = async (
       owner: string,
-      purpose: 'avatar' | 'cover',
+      purpose: 'avatar' | 'cover' | 'logo',
       status: 'processing' | 'rejected' = 'processing',
     ) => {
       const user = await client.creatorMember.findFirstOrThrow({ where: { creatorId: owner } });
@@ -285,6 +301,50 @@ describe('editing on the page (MB-2)', () => {
     const removed = await change(who, creatorId, '', { avatarId: null });
     expect(removed.avatar).toBeNull();
     expect(removed.cover).toEqual({ id: coverId, status: 'processing' });
+
+    // F-38: the logo is a picture of its own purpose.
+    const logoId = await picture(creatorId, 'logo');
+    const withLogo = await change(who, creatorId, '', { logoId });
+    expect(withLogo.logo).toEqual({ id: logoId, status: 'processing' });
+    expect((await editor(who, creatorId)).logo).toEqual({ id: logoId, status: 'processing' });
+    await refused(who, creatorId, '', { logoId: coverId }, 'picture_unavailable');
+    await refused(who, creatorId, '', { avatarId: logoId }, 'picture_unavailable');
+    await refused(
+      who,
+      creatorId,
+      '',
+      { logoId: await picture(other.creatorId, 'logo') },
+      'picture_unavailable',
+    );
+    expect((await change(who, creatorId, '', { logoId: null })).logo).toBeNull();
+  });
+
+  it('keeps font and light or dark, «Klar» and «Hell» at first (F-38)', async () => {
+    const { who, creatorId, address } = await creator();
+    const first = await editor(who, creatorId);
+    expect({ font: first.font, mode: first.mode }).toEqual({ font: 'clear', mode: 'light' });
+    const changed = await change(who, creatorId, '', { font: 'elegant', mode: 'dark' });
+    expect({ font: changed.font, mode: changed.mode }).toEqual({ font: 'elegant', mode: 'dark' });
+    // The colour stays as it was.
+    expect(changed.accentColor).toBe('#2c46b8');
+    const read = await editor(who, creatorId);
+    expect({ font: read.font, mode: read.mode, color: read.accentColor }).toEqual({
+      font: 'elegant',
+      mode: 'dark',
+      color: '#2c46b8',
+    });
+    const fan = (await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>();
+    expect({ font: fan.font, mode: fan.mode }).toEqual({ font: 'elegant', mode: 'dark' });
+    await change(who, creatorId, '', { mode: 'system', accentColor: '#C8553A' });
+    expect(await editor(who, creatorId)).toMatchObject({
+      font: 'elegant',
+      mode: 'system',
+      accentColor: '#c8553a',
+    });
+    for (const payload of [{ font: 'comic' }, { mode: 'dim' }]) {
+      const response = await send(who, 'PATCH', `/v1/creators/${creatorId}/page`, payload);
+      expect(response.statusCode).toBe(400);
+    }
   });
 
   it('refuses changes from outside the team and leaves the page alone', async () => {
@@ -352,7 +412,7 @@ describe('sections: moving, hiding and adding (MB-2, S-3)', () => {
     expect(stored.areasOn).toEqual(['tips']);
   });
 
-  it('keeps «Über mich» and refuses courses, the forum and repeats', async () => {
+  it('keeps «Über mich» and refuses courses, the forum, «Termine» and repeats', async () => {
     const { who, creatorId } = await creator();
     await refused(who, creatorId, '/sections', { sections: ['posts'] }, 'about_required');
     await refused(
@@ -376,10 +436,18 @@ describe('sections: moving, hiding and adding (MB-2, S-3)', () => {
       { sections: ['about', 'posts', 'posts'] },
       'sections_repeated',
     );
-    const faq = await send(who, 'PUT', `/v1/creators/${creatorId}/page/sections`, {
-      sections: ['about', 'faq'],
+    // «Termine» comes later (F-05).
+    await refused(
+      who,
+      creatorId,
+      '/sections',
+      { sections: ['about', 'events'] },
+      'section_unavailable',
+    );
+    const unknown = await send(who, 'PUT', `/v1/creators/${creatorId}/page/sections`, {
+      sections: ['about', 'calls'],
     });
-    expect(faq.statusCode).toBe(400);
+    expect(unknown.statusCode).toBe(400);
   });
 
   it('leaves the inbox and stream areas alone', async () => {
@@ -390,6 +458,163 @@ describe('sections: moving, hiding and adding (MB-2, S-3)', () => {
     expect(state.json<{ creator: { areasOn: string[] } }>().creator.areasOn).toEqual([
       'inbox',
       'stream',
+    ]);
+  });
+});
+
+describe('the FAQ (S-3, F-05)', () => {
+  const faqUrl = (creatorId: string, rest = '') => `/v1/creators/${creatorId}/page/faq${rest}`;
+
+  async function ask(who: Identity, creatorId: string, question: string, answer: string) {
+    const response = await send(who, 'POST', faqUrl(creatorId), { question, answer });
+    expect(response.statusCode, response.body).toBe(201);
+    return response.json<{ id: string; page: Editor }>();
+  }
+
+  it('is its own section: on and off by the page, never by an area', async () => {
+    const { who, creatorId } = await creator({ types: ['music'] });
+    const before = await editor(who, creatorId);
+    expect(before.sections).not.toContain('faq');
+    expect(before.faq).toEqual([]);
+
+    const on = await change(who, creatorId, '/sections', {
+      sections: [...before.sections, 'faq'],
+    });
+    expect(on.sections).toEqual([...before.sections, 'faq']);
+    const stored = await client.creator.findUniqueOrThrow({ where: { id: creatorId } });
+    const areas = { on: stored.areasOn, off: stored.areasOff };
+    expect(areas).toEqual({ on: [], off: [] });
+
+    // Moved to the top, it stays there; an area switched in the studio keeps it on.
+    const moved = await change(who, creatorId, '/sections', {
+      sections: ['faq', ...before.sections],
+    });
+    expect(moved.sections[0]).toBe('faq');
+    const studio = await send(who, 'PUT', `/v1/creators/${creatorId}/areas/membership`, {
+      on: true,
+    });
+    expect(studio.statusCode, studio.body).toBe(200);
+    expect((await editor(who, creatorId)).sections).toEqual([
+      'faq',
+      ...before.sections,
+      'membership',
+    ]);
+
+    const off = await change(who, creatorId, '/sections', { sections: before.sections });
+    expect(off.sections).not.toContain('faq');
+  });
+
+  it('adds, changes, moves and removes questions, kept after reading anew', async () => {
+    const { who, creatorId } = await creator();
+    const first = await ask(who, creatorId, '  Wie oft\n kommt   Neues? ', '\r\nJede Woche.\r\n');
+    expect(first.page.faq).toEqual([
+      { id: first.id, question: 'Wie oft kommt Neues?', answer: 'Jede Woche.' },
+    ]);
+    const second = await ask(who, creatorId, 'Kann ich kündigen?', 'Jederzeit.\n\nOhne Frist.');
+    expect((await editor(who, creatorId)).faq.map((entry) => entry.id)).toEqual([
+      first.id,
+      second.id,
+    ]);
+
+    const changed = await send(who, 'PUT', faqUrl(creatorId, `/${first.id}`), {
+      question: 'Wie oft gibt es Neues?',
+      answer: 'Jeden Montag.',
+    });
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect(changed.json<Editor>().faq[0]).toEqual({
+      id: first.id,
+      question: 'Wie oft gibt es Neues?',
+      answer: 'Jeden Montag.',
+    });
+
+    const down = await send(who, 'POST', faqUrl(creatorId, `/${first.id}/move`), { delta: 1 });
+    expect(down.statusCode, down.body).toBe(200);
+    expect(down.json<Editor>().faq.map((entry) => entry.id)).toEqual([second.id, first.id]);
+    // Past the end nothing moves.
+    const past = await send(who, 'POST', faqUrl(creatorId, `/${first.id}/move`), { delta: 1 });
+    expect(past.json<Editor>().faq.map((entry) => entry.id)).toEqual([second.id, first.id]);
+    expect((await editor(who, creatorId)).faq.map((entry) => entry.id)).toEqual([
+      second.id,
+      first.id,
+    ]);
+
+    const removed = await send(who, 'DELETE', faqUrl(creatorId, `/${second.id}`));
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(removed.json<Editor>().faq.map((entry) => entry.id)).toEqual([first.id]);
+    const again = await send(who, 'DELETE', faqUrl(creatorId, `/${second.id}`));
+    expect(again.statusCode).toBe(404);
+    const gone = await send(who, 'PUT', faqUrl(creatorId, `/${second.id}`), {
+      question: 'Noch da?',
+      answer: 'Nein.',
+    });
+    expect(gone.statusCode).toBe(404);
+  });
+
+  it('refuses empty and overlong questions and answers, and more than the limit', async () => {
+    const { who, creatorId } = await creator();
+    const cases: [object, string][] = [
+      [{ question: ' ', answer: 'Ja.' }, 'faq_question_missing'],
+      [{ question: 'x'.repeat(201), answer: 'Ja.' }, 'faq_question_too_long'],
+      [{ question: 'Wer?', answer: '\n' }, 'faq_answer_missing'],
+      [{ question: 'Wer?', answer: 'x'.repeat(2001) }, 'faq_answer_too_long'],
+    ];
+    for (const [payload, code] of cases) {
+      const response = await send(who, 'POST', faqUrl(creatorId), payload);
+      expect(response.statusCode, code).toBe(422);
+      expect(response.json()).toMatchObject({ error: { code } });
+    }
+    await Promise.all(
+      Array.from({ length: 30 }, (_, index) =>
+        send(who, 'POST', faqUrl(creatorId), { question: `Frage ${index}?`, answer: 'Ja.' }),
+      ),
+    );
+    const full = await send(who, 'POST', faqUrl(creatorId), {
+      question: 'Eine zu viel?',
+      answer: 'Ja.',
+    });
+    expect(full.statusCode).toBe(422);
+    expect(full.json()).toMatchObject({ error: { code: 'faq_full' } });
+    expect((await editor(who, creatorId)).faq).toHaveLength(30);
+  });
+
+  it('shows fans the questions only while the FAQ is on the page and has one', async () => {
+    const { who, creatorId, address } = await creator({ types: ['music'] });
+    const before = await editor(who, creatorId);
+    await change(who, creatorId, '/sections', { sections: [...before.sections, 'faq'] });
+    const kinds = async () =>
+      (await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>().sections.map((s) => s.kind);
+    expect(await kinds()).not.toContain('faq');
+
+    const { id } = await ask(who, creatorId, 'Gibt es Noten?', 'Ja, im Shop.');
+    const page = (await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>();
+    expect(page.sections.find((section) => section.kind === 'faq')).toEqual({
+      kind: 'faq',
+      entries: [{ id, question: 'Gibt es Noten?', answer: 'Ja, im Shop.' }],
+    });
+
+    // Hidden, the questions stay but fans do not get them.
+    await change(who, creatorId, '/sections', { sections: before.sections });
+    const hidden = await send(who, 'GET', `/v1/pages/${address}`);
+    expect(hidden.body).not.toContain('Gibt es Noten?');
+    expect((await editor(who, creatorId)).faq).toHaveLength(1);
+  });
+
+  it('keeps one creator’s questions from another', async () => {
+    const a = await creator();
+    const b = await creator();
+    const { id } = await ask(a.who, a.creatorId, 'Nur bei A?', 'Ja.');
+    for (const [method, path, payload] of [
+      ['PUT', `/${id}`, { question: 'Von B?', answer: 'Ja.' }],
+      ['POST', `/${id}/move`, { delta: -1 }],
+      ['DELETE', `/${id}`, undefined],
+    ] as const) {
+      const own = await send(b.who, method, faqUrl(b.creatorId, path), payload);
+      expect(own.statusCode, `${method} ${path}`).toBe(404);
+      const foreign = await send(b.who, method, faqUrl(a.creatorId, path), payload);
+      expect(foreign.statusCode, `${method} ${path}`).toBe(404);
+    }
+    expect((await editor(a.who, a.creatorId)).faq).toEqual([
+      { id, question: 'Nur bei A?', answer: 'Ja.' },
     ]);
   });
 });
@@ -444,7 +669,13 @@ describe('the page as fans see it (S-1, V-5)', () => {
     });
     // «Über mich» is empty, posts and shop have nothing yet.
     expect(page.sections).toEqual([
-      { kind: 'tips', amounts: [300, 500, 1000], currency: 'CHF', messageMaxLength: 200 },
+      {
+        kind: 'tips',
+        amounts: [300, 500, 1000],
+        currency: 'CHF',
+        currencies: ['CHF', 'EUR', 'USD'],
+        messageMaxLength: 200,
+      },
       {
         kind: 'membership',
         tiers: [
@@ -459,6 +690,7 @@ describe('the page as fans see it (S-1, V-5)', () => {
         ],
         membership: null,
         twintMandate: false,
+        following: false,
       },
     ]);
     expect(page.currency).toBe('CHF');
@@ -503,5 +735,85 @@ describe('the page as fans see it (S-1, V-5)', () => {
     expect((await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>().avatar).toEqual({
       id: media.id,
     });
+
+    // F-38: the logo too, once checked.
+    const logo = await client.media.create({
+      data: {
+        creatorId,
+        uploadedBy: user.userId,
+        purpose: 'logo',
+        fileName: 'logo.png',
+        declaredType: 'image/png',
+        byteSize: 2048n,
+        uploadExpiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    await client.media.update({ where: { id: logo.id }, data: { status: 'processing' } });
+    await change(who, creatorId, '', { logoId: logo.id });
+    expect((await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>().logo).toBeNull();
+    await client.media.update({
+      where: { id: logo.id },
+      data: {
+        status: 'ready',
+        contentType: 'image/png',
+        width: 800,
+        height: 200,
+        processedAt: new Date(),
+        variants: [{ name: 'w600', contentType: 'image/webp', byteSize: 512 }],
+      },
+    });
+    expect((await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>().logo).toEqual({
+      id: logo.id,
+    });
+  });
+});
+
+describe('«Erstellt mit Aera» and the plan (S-7, F-12)', () => {
+  it('shows the line on every page; only a Pro creator hides it, and it returns with standard', async () => {
+    const { who, creatorId, address } = await creator();
+    const fan = async () => {
+      const response = await send(who, 'GET', `/v1/pages/${address}`);
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<FanPage>();
+    };
+    expect(await editor(who, creatorId)).toMatchObject({ plan: 'standard', madeWith: true });
+    expect((await fan()).madeWith).toBe(true);
+
+    // On the standard plan the line stays.
+    const refusal = await send(who, 'PATCH', `/v1/creators/${creatorId}/page`, {
+      madeWith: false,
+    });
+    expect(refusal.statusCode, refusal.body).toBe(409);
+    expect(refusal.json()).toMatchObject({ error: { code: 'pro_required' } });
+    expect((await editor(who, creatorId)).madeWith).toBe(true);
+    // Showing it is always allowed.
+    expect((await change(who, creatorId, '', { madeWith: true })).madeWith).toBe(true);
+
+    await client.creator.update({ where: { id: creatorId }, data: { plan: 'pro' } });
+    expect(await change(who, creatorId, '', { madeWith: false })).toMatchObject({
+      plan: 'pro',
+      madeWith: false,
+    });
+    expect((await fan()).madeWith).toBe(false);
+
+    // The plan ends: the choice is kept, the page shows the line again.
+    await client.creator.update({ where: { id: creatorId }, data: { plan: 'standard' } });
+    expect(await editor(who, creatorId)).toMatchObject({ plan: 'standard', madeWith: false });
+    expect((await fan()).madeWith).toBe(true);
+  });
+
+  it('lets nobody outside the team change it', async () => {
+    const { creatorId } = await creator();
+    const other = await creator();
+    await client.creator.update({ where: { id: creatorId }, data: { plan: 'pro' } });
+    const response = await send(other.who, 'PATCH', `/v1/creators/${creatorId}/page`, {
+      madeWith: false,
+    });
+    expect(response.statusCode).toBe(404);
+    const page = await client.page.findUniqueOrThrow({
+      where: { creatorId },
+      select: { madeWith: true },
+    });
+    expect(page.madeWith).toBe(true);
   });
 });

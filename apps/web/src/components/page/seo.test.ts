@@ -15,9 +15,13 @@ const page = (change: Partial<PublicPageView> = {}): PublicPageView => ({
   accentColor: '#ffb38c',
   avatar: null,
   cover: null,
+  logo: null,
+  font: 'clear',
+  mode: 'light',
   types: ['music'],
   currency: 'CHF',
   closing: false,
+  madeWith: true,
   sections: [],
   ...change,
 });
@@ -117,7 +121,13 @@ describe('the link page (S-5)', () => {
     const offers = page({
       sections: [
         { kind: 'about', text: 'Hallo' },
-        { kind: 'tips', amounts: [300], currency: 'CHF', messageMaxLength: 200 },
+        {
+          kind: 'tips',
+          amounts: [300],
+          currency: 'CHF',
+          currencies: ['CHF'],
+          messageMaxLength: 200,
+        },
         {
           kind: 'membership',
           tiers: [
@@ -144,6 +154,7 @@ describe('the link page (S-5)', () => {
           ],
           membership: null,
           twintMandate: false,
+          following: false,
         },
         {
           kind: 'shop',
@@ -190,6 +201,13 @@ describe('the link page (S-5)', () => {
       },
       { kind: 'posts', anchor: '#sec-posts' },
     ]);
+    // In the fan's currency where an offer has a price in it, else the main one (F-39).
+    const inDollars = linkEntries(offers, 'USD');
+    expect(inDollars[2]).toMatchObject({ price: { currency: 'USD', amount: 600 } });
+    expect(inDollars[3]).toMatchObject({ price: { currency: 'CHF', amount: 800 } });
+    const inEuros = linkEntries(offers, 'EUR');
+    expect(inEuros[2]).toMatchObject({ price: { currency: 'CHF', amount: 500 } });
+    expect(inEuros[3]).toMatchObject({ price: { currency: 'EUR', amount: 900 } });
   });
 
   it('leaves out posts nobody sees', () => {

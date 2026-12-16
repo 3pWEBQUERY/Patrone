@@ -8,6 +8,7 @@ import {
   type Income,
   type IncomeBooking,
   type PeriodTotal,
+  type PostViewTotal,
   type TenantDb,
   type UnpaidInvoice,
 } from '@aera/db';
@@ -17,6 +18,7 @@ import {
   chartMonths,
   CHURN_WINDOW_DAYS,
   churnPermille,
+  purchaseRatePermille,
   convertedSum,
   dayOf,
   daysBetween,
@@ -38,7 +40,9 @@ import {
   type DatedAmount,
   type ExchangeRates,
   type RevenueKind,
+  type Channel,
 } from '@aera/domain';
+import { channelView, type ChannelView } from './origins.js';
 import type { PaymentProvider, ProviderBalanceAmount } from '@aera/payments';
 
 /**
@@ -324,6 +328,15 @@ export async function revenueOf(db: FiguresDb, tenant: TenantDb, now: Date): Pro
   };
 }
 
+/**
+ * Purchases per preview view of one post (F-72): the purchases booked since
+ * the first counted day, so both cover the same period.
+ */
+function rateOf(total: PostViewTotal | undefined): number | null {
+  if (total === undefined) return null;
+  return purchaseRatePermille(total.purchasesSince, total.previewViews);
+}
+
 /** The studio's start: the revenue and the latest payments. */
 export async function startFiguresOf(
   db: FiguresDb,
@@ -372,8 +385,22 @@ export const insightsView = z.object({
       title: z.string(),
       purchases: z.number().int(),
       revenue: convertedView,
+      /** Times the post was shown since views are counted (F-72); 0 before. */
+      views: z.number().int(),
+      /**
+       * Purchases per preview view in per mille, of the same period, at most
+       * 1000; null without preview views.
+       */
+      purchaseRatePermille: z.number().int().nullable(),
     }),
   ),
+  /**
+   * Running memberships by the channel their member came through (F-48),
+   * most first; `channel` null where it is not known (no consent).
+   */
+  membersByChannel: z.array(z.object({ channel: channelView, members: z.number().int() })),
+  /** Gross of the last 30 days by channel (F-48), largest first; null: not known. */
+  byChannel: z.array(z.object({ channel: channelView, revenue: convertedView })),
 });
 export type InsightsView = z.infer<typeof insightsView>;
 
@@ -426,8 +453,40 @@ interface PostGroup {
   readonly amounts: DatedAmount[];
 }
 
+/** A channel's key for grouping: its kind, and the name of a named one. */
+function channelKey(channel: Channel | null): string {
+  return channel === null ? '' : `${channel.kind}:${channel.name ?? ''}`;
+}
+
+/** The revenue of the last 30 days by channel, each day at its own rate. */
+async function revenueByChannel(
+  db: FiguresDb & Pick<Database, 'origins'>,
+  creatorId: string,
+  main: string,
+  today: CalendarDate,
+  now: Date,
+): Promise<{ channel: ChannelView; revenue: ConvertedView }[]> {
+  const timeZone = PLATFORM_TIME_ZONE;
+  const from = startOfDayIn(timeZone, addDays(today, 1 - REVENUE_WINDOW_DAYS));
+  const rows = await db.origins.revenueByChannel(creatorId, from, now, timeZone);
+  const groups = new Map<
+    string,
+    { key: string; channel: Channel | null; amounts: DatedAmount[] }
+  >();
+  for (const row of rows) {
+    const key = channelKey(row.channel);
+    const group = groups.get(key) ?? { key, channel: row.channel, amounts: [] };
+    group.amounts.push({ day: row.day, amount: money(row.gross, row.currency) });
+    groups.set(key, group);
+  }
+  return (await ranked(db, main, [...groups.values()])).map((group) => ({
+    channel: group.channel,
+    revenue: group.sum,
+  }));
+}
+
 export async function insightsOf(
-  db: FiguresDb,
+  db: FiguresDb & Pick<Database, 'postViews' | 'origins'>,
   tenant: TenantDb,
   now: Date,
 ): Promise<InsightsView> {
@@ -455,6 +514,13 @@ export async function insightsOf(
       now,
     ),
     db.income.revenueByPost(creatorId, null, null, timeZone),
+  ]);
+  const views = new Map(
+    (await db.postViews.totals(creatorId)).map((total) => [total.postId, total]),
+  );
+  const [membersByChannel, byChannel] = await Promise.all([
+    db.origins.membersByChannel(creatorId),
+    revenueByChannel(db, creatorId, main, today, now),
   ]);
   const current = months.at(-1);
   if (current === undefined) throw new Error('The chart has no months');
@@ -510,7 +576,11 @@ export async function insightsOf(
       title: entry.title,
       purchases: entry.purchases,
       revenue: entry.sum,
+      views: views.get(entry.key)?.views ?? 0,
+      purchaseRatePermille: rateOf(views.get(entry.key)),
     })),
+    membersByChannel,
+    byChannel,
   };
 }
 

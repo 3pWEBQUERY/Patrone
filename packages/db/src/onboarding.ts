@@ -26,6 +26,8 @@ export interface PersonalDetails {
   readonly email: string;
   readonly createdAt: Date;
   readonly birthDate: CalendarDate | null;
+  /** Support allowed one more change after the payout was set up (F-37). */
+  readonly birthDateUnlocked: boolean;
   readonly measurementConsent: MeasurementConsent | null;
 }
 
@@ -135,6 +137,14 @@ export interface Onboarding {
   personalDetails(userId: string): Promise<PersonalDetails | null>;
   setBirthDate(userId: string, date: CalendarDate, change?: BirthDateChange): Promise<void>;
   /**
+   * Support allows one more change of the birth date (F-37, point 2), with
+   * the reason in the audit log; false if there is no such account.
+   */
+  unlockBirthDate(
+    userId: string,
+    by: { actorUserId: string; reason: string; at: Date; requestId?: string },
+  ): Promise<boolean>;
+  /**
    * Gives (with a version) or withdraws (null) the consent to measure. A
    * withdrawal also ends the measurement of the person's onboarding and
    * deletes it, and the feed forgets its signals (F-08, F-29).
@@ -174,6 +184,8 @@ export interface Onboarding {
   /** Removes everything measured under a pseudonym, once consent is withdrawn. */
   forgetSubject(subject: string): Promise<number>;
   funnel(range: { from: Date; to: Date }): Promise<OnboardingFunnel>;
+  /** Deletes the events measured before this time (F-37, point 3); returns how many. */
+  purgeEventsBefore(before: Date): Promise<number>;
 }
 
 const LINK_FIELDS = {
@@ -279,6 +291,7 @@ export function createOnboarding(client: PrismaClient): Onboarding {
           email: true,
           createdAt: true,
           birthDate: true,
+          birthDateUnlockedAt: true,
           measurementConsentVersion: true,
           measurementConsentedAt: true,
         },
@@ -292,6 +305,7 @@ export function createOnboarding(client: PrismaClient): Onboarding {
           row.birthDate === null
             ? null
             : parseCalendarDate(row.birthDate.toISOString().slice(0, 10)),
+        birthDateUnlocked: row.birthDateUnlockedAt !== null,
         measurementConsent:
           row.measurementConsentVersion !== null && row.measurementConsentedAt !== null
             ? { version: row.measurementConsentVersion, at: row.measurementConsentedAt }
@@ -299,11 +313,33 @@ export function createOnboarding(client: PrismaClient): Onboarding {
       };
     },
 
+    async unlockBirthDate(userId, by) {
+      return client.$transaction(async (tx) => {
+        const { count } = await tx.user.updateMany({
+          where: { id: userId, anonymizedAt: null },
+          data: { birthDateUnlockedAt: by.at },
+        });
+        if (count === 0) return false;
+        await writeAudit(tx, {
+          actor: { kind: 'user', userId: by.actorUserId },
+          action: 'support.birth_date_unlocked',
+          target: { type: 'user', id: userId },
+          reason: by.reason,
+          ...(by.requestId === undefined ? {} : { requestId: by.requestId }),
+        });
+        return true;
+      });
+    },
+
     async setBirthDate(userId, date, change = {}) {
       await client.$transaction(async (tx) => {
         await tx.user.update({
           where: { id: userId },
-          data: { birthDate: new Date(`${formatCalendarDate(date)}T00:00:00Z`) },
+          // A change uses up what support allowed (F-37).
+          data: {
+            birthDate: new Date(`${formatCalendarDate(date)}T00:00:00Z`),
+            birthDateUnlockedAt: null,
+          },
         });
         if (change.changed === undefined) return;
         await writeAudit(tx, {
@@ -593,6 +629,13 @@ export function createOnboarding(client: PrismaClient): Onboarding {
 
     async forgetSubject(subject) {
       const { count } = await client.onboardingEvent.deleteMany({ where: { subject } });
+      return count;
+    },
+
+    async purgeEventsBefore(before) {
+      const { count } = await client.onboardingEvent.deleteMany({
+        where: { occurredAt: { lt: before } },
+      });
       return count;
     },
 

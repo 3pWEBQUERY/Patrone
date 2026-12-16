@@ -84,6 +84,40 @@ function signInLink(job: Extract<EmailJob, { kind: 'sign_in_link' }>, t: Catalog
   return { subject: t.signInLink.subject, text, html };
 }
 
+function followLink(job: Extract<EmailJob, { kind: 'follow_link' }>, t: Catalog): RenderedEmail {
+  const values = { minutes: job.validMinutes, pageName: job.pageName };
+  const texts = t.followLink;
+  const body = format(job.locale, texts.body, values);
+  const url = escapeHtml(job.url);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 24px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(texts.leave)}</p>`,
+      `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.notYou)}</p>`,
+    ].join('\n'),
+    t.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    body,
+    '',
+    `${texts.button}: ${job.url}`,
+    '',
+    texts.leave,
+    '',
+    texts.notYou,
+    '',
+    '—',
+    t.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
 function guardianConsent(
   job: Extract<EmailJob, { kind: 'guardian_consent' }>,
   t: Catalog,
@@ -112,6 +146,41 @@ function guardianConsent(
     `${texts.button}: ${job.url}`,
     '',
     texts.keep,
+    '',
+    texts.notYou,
+    '',
+    '—',
+    t.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
+function payoutSetup(job: Extract<EmailJob, { kind: 'payout_setup' }>, t: Catalog): RenderedEmail {
+  const values = { pageName: job.pageName, requester: job.requester, days: job.validDays };
+  const texts = t.payoutSetup;
+  const body = format(job.locale, texts.body, values);
+  const valid = format(job.locale, texts.valid, values);
+  const url = escapeHtml(job.url);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 24px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(valid)}</p>`,
+      `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.notYou)}</p>`,
+    ].join('\n'),
+    t.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    body,
+    '',
+    `${texts.button}: ${job.url}`,
+    '',
+    valid,
     '',
     texts.notYou,
     '',
@@ -192,6 +261,60 @@ function moderationNotice(
   const values = { name: job.concerns.type === 'account' ? '' : job.concerns.name };
   const body = format(job.locale, texts.body[job.action][type], values);
   const reason = paragraphs(job.reason);
+  // Only a lock can be appealed (F-49, point 5).
+  const appeal =
+    job.action === 'lock' && job.appeal !== undefined
+      ? {
+          url: job.appeal.url,
+          text: format(job.locale, texts.appeal.text, {
+            date: new Intl.DateTimeFormat(job.locale, {
+              dateStyle: 'long',
+              timeZone: job.appeal.timeZone,
+            }).format(new Date(job.appeal.expiresAt)),
+          }),
+        }
+      : null;
+  const html = layout(
+    job.locale,
+    body,
+    [
+      `<p style="margin:0 0 24px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 8px;font-weight:600">${escapeHtml(texts.reason)}</p>`,
+      ...reason.map(
+        (part) => `<p style="margin:0 0 16px">${escapeHtml(part).replaceAll('\n', '<br>')}</p>`,
+      ),
+      ...(appeal === null
+        ? []
+        : [
+            `<p style="margin:8px 0 16px">${escapeHtml(appeal.text)}</p>`,
+            button(appeal.url, texts.appeal.button),
+          ]),
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    body,
+    '',
+    `${texts.reason}:`,
+    ...reason.flatMap((part) => [part, '']),
+    ...(appeal === null ? [] : [appeal.text, `${texts.appeal.button}: ${appeal.url}`, '']),
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject[job.action][type], values), text, html };
+}
+
+function appealRejected(
+  job: Extract<EmailJob, { kind: 'appeal_rejected' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.appealRejected;
+  const values = {
+    type: job.concerns.type,
+    name: job.concerns.type === 'account' ? '' : job.concerns.name,
+  };
+  const body = format(job.locale, texts.body, values);
+  const reason = paragraphs(job.reason);
   const html = layout(
     job.locale,
     body,
@@ -202,7 +325,7 @@ function moderationNotice(
         (part) => `<p style="margin:0 0 16px">${escapeHtml(part).replaceAll('\n', '<br>')}</p>`,
       ),
     ].join('\n'),
-    texts.footer,
+    t.moderationNotice.footer,
   );
   const text = [
     body,
@@ -210,9 +333,33 @@ function moderationNotice(
     `${texts.reason}:`,
     ...reason.flatMap((part) => [part, '']),
     '—',
-    texts.footer,
+    t.moderationNotice.footer,
   ].join('\n');
-  return { subject: format(job.locale, texts.subject[job.action][type], values), text, html };
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
+function reportClosed(
+  job: Extract<EmailJob, { kind: 'report_closed' }>,
+  t: Catalog,
+): RenderedEmail {
+  const texts = t.reportClosed;
+  const values = {
+    type: job.concerns.type,
+    named: job.concerns.name === null ? 'no' : 'yes',
+    name: job.concerns.name ?? '',
+  };
+  const body = format(job.locale, texts.body[job.outcome], values);
+  const html = layout(
+    job.locale,
+    body,
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(body)}</p>`,
+      `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.private)}</p>`,
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [body, '', texts.private, '', '—', texts.footer].join('\n');
+  return { subject: texts.subject, text, html };
 }
 
 function payoutNotice(
@@ -373,6 +520,9 @@ function membershipNotice(
   };
   const body = format(job.locale, texts.body, values);
   const fact = format(job.locale, texts.fact, values);
+  // F-65: only the e-mail about joining warns of a second billed membership.
+  const twice =
+    job.event === 'joined' && job.alsoMember ? format(job.locale, texts.alsoMember, values) : null;
   const url = escapeHtml(job.url);
   const html = layout(
     job.locale,
@@ -381,6 +531,9 @@ function membershipNotice(
       `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
       `<p style="margin:0 0 16px">${escapeHtml(body)}</p>`,
       `<p style="margin:0 0 24px">${escapeHtml(fact)}</p>`,
+      ...(twice === null
+        ? []
+        : [`<p style="margin:0 0 24px;font-weight:600">${escapeHtml(twice)}</p>`]),
       `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
       `<p style="margin:0 0 24px;color:${MUTED}">${escapeHtml(texts.signIn)}</p>`,
     ].join('\n'),
@@ -393,6 +546,7 @@ function membershipNotice(
     '',
     fact,
     '',
+    ...(twice === null ? [] : [twice, '']),
     `${texts.button}: ${job.url}`,
     '',
     texts.signIn,
@@ -630,6 +784,61 @@ function disputeNotice(
     taken,
     '',
     texts.contest,
+    '',
+    `${texts.button}: ${job.url}`,
+    '',
+    '—',
+    texts.footer,
+  ].join('\n');
+  return { subject: format(job.locale, texts.subject, values), text, html };
+}
+
+function tierClosing(job: Extract<EmailJob, { kind: 'tier_closing' }>, t: Catalog): RenderedEmail {
+  const texts = t.tierClosing;
+  const values = {
+    event: job.event,
+    page: job.pageName,
+    tier: job.tierName,
+    access: job.access,
+    date:
+      job.date === null
+        ? ''
+        : new Intl.DateTimeFormat(job.locale, {
+            dateStyle: 'long',
+            timeZone: job.timeZone,
+          }).format(new Date(job.date)),
+  };
+  const lead = format(
+    job.locale,
+    job.event === 'closing'
+      ? texts.closing
+      : job.event === 'change_dropped'
+        ? texts.changeDropped
+        : texts.withdrawn,
+    values,
+  );
+  const fact = [
+    format(job.locale, texts.fact, values),
+    ...(job.event === 'closing' && job.access !== 'ended' ? [texts.noCharge] : []),
+  ].join(' ');
+  const url = escapeHtml(job.url);
+  const html = layout(
+    job.locale,
+    format(job.locale, texts.preview, values),
+    [
+      `<p style="margin:0 0 16px">${escapeHtml(texts.greeting)}</p>`,
+      `<p style="margin:0 0 16px">${escapeHtml(lead)}</p>`,
+      `<p style="margin:0 0 24px">${escapeHtml(fact)}</p>`,
+      `<p style="margin:0 0 24px"><a href="${url}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`,
+    ].join('\n'),
+    texts.footer,
+  );
+  const text = [
+    texts.greeting,
+    '',
+    lead,
+    '',
+    fact,
     '',
     `${texts.button}: ${job.url}`,
     '',
@@ -891,12 +1100,20 @@ export function renderEmail(job: EmailJob): RenderedEmail {
   switch (job.kind) {
     case 'sign_in_link':
       return signInLink(job, t);
+    case 'follow_link':
+      return followLink(job, t);
     case 'guardian_consent':
       return guardianConsent(job, t);
+    case 'payout_setup':
+      return payoutSetup(job, t);
     case 'new_post':
       return newPost(job, t);
     case 'moderation_notice':
       return moderationNotice(job, t);
+    case 'appeal_rejected':
+      return appealRejected(job, t);
+    case 'report_closed':
+      return reportClosed(job, t);
     case 'payout_notice':
       return payoutNotice(job, t);
     case 'data_export_ready':
@@ -913,6 +1130,8 @@ export function renderEmail(job: EmailJob): RenderedEmail {
       return disputeNotice(job, t);
     case 'page_closing':
       return pageClosing(job, t);
+    case 'tier_closing':
+      return tierClosing(job, t);
     case 'statement_ready':
       return statementReady(job, t);
     case 'inbox_paid':

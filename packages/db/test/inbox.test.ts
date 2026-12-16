@@ -1329,6 +1329,7 @@ describe('lists', () => {
     const byFan = new Map(page.concat(next).map((e) => [e.fanId, e]));
     expect(byFan.get(three.id)).toMatchObject({
       fanEmail: three.email,
+      fanName: null,
       blocked: false,
       hasPaid: false,
       openDeadlines: [],
@@ -1576,6 +1577,8 @@ describe('what a fan gets back', () => {
         creatorId: s.creatorId,
         reason: 'Die Nachricht beleidigt.',
         createdAt: expect.any(Date) as Date,
+        // Not appealed (F-49): the export names no appeal.
+        appeal: null,
       },
     ]);
     expect(data?.addresses.has(s.creatorId)).toBe(true);

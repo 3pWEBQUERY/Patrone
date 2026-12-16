@@ -436,7 +436,7 @@ describe('the studio’s stream alerts (F-74)', () => {
     const tip = await send(owner, 'POST', `${p.url}/test`, { kind: 'tip' });
     expect(tip.statusCode, tip.body).toBe(200);
     expect(tip.json()).toEqual({
-      shown: { kind: 'tip', amount: 500, currency: 'CHF', message: null },
+      shown: { kind: 'tip', amount: 500, currency: 'CHF', message: null, name: null },
       sentToSources: false,
     });
     expect(await client.streamAlert.count({ where: { creatorId: p.creatorId } })).toBe(0);
@@ -445,7 +445,7 @@ describe('the studio’s stream alerts (F-74)', () => {
     const ear = await hearing();
     const member = await send(owner, 'POST', `${p.url}/test`, { kind: 'member' });
     expect(member.json()).toEqual({
-      shown: { kind: 'member', tier: 'Gold' },
+      shown: { kind: 'member', tier: 'Gold', name: null },
       sentToSources: true,
     });
     const raised = await client.streamAlert.findMany({ where: { creatorId: p.creatorId } });
@@ -465,7 +465,10 @@ describe('the studio’s stream alerts (F-74)', () => {
     const owner = await team(p);
     expect((await studio(owner, p)).firstTier).toBeNull();
     const member = await send(owner, 'POST', `${p.url}/test`, { kind: 'member' });
-    expect(member.json()).toEqual({ shown: { kind: 'member', tier: null }, sentToSources: false });
+    expect(member.json()).toEqual({
+      shown: { kind: 'member', tier: null, name: null },
+      sentToSources: false,
+    });
   });
 
   it('keeps the creator’s change when the word to the sources does not get through', async () => {
@@ -613,7 +616,7 @@ describe('the alerts a browser source hears', () => {
 
   const ready = { type: 'ready' };
 
-  it('gets the alerts of the replay, then each new one, and never a name', async () => {
+  it('gets the alerts of the replay, then each new one, and never an address', async () => {
     const p = await page();
     const owner = await team(p);
     const { token } = await newLink(owner, p);
@@ -634,7 +637,7 @@ describe('the alerts a browser source hears', () => {
         id: recent.id,
         test: true,
         createdAt: at(-10 * SECOND).toISOString(),
-        shown: { kind: 'tip', amount: 500, currency: 'CHF', message: null },
+        shown: { kind: 'tip', amount: 500, currency: 'CHF', message: null, name: null },
       },
     ]);
     expect(live.alerts().map((m) => m.id)).not.toContain(old.id);

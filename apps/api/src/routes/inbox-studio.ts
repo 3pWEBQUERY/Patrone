@@ -112,8 +112,10 @@ const openView = z.object({
 const entryView = z.object({
   id: z.string(),
   fanId: z.string(),
-  /** As the member list names fans (F-46); null once the account is deleted. */
+  /** Null once the account is deleted. */
   fanEmail: z.string().nullable(),
+  /** The display name the fan chose (F-46), named first as in the member list; null until then. */
+  fanName: z.string().nullable(),
   blocked: z.boolean(),
   lastMessageAt: z.date(),
   lastAuthor: z.enum(MESSAGE_AUTHORS),
@@ -140,6 +142,7 @@ const teamConversationView = z.object({
     id: z.string(),
     fanId: z.string(),
     fanEmail: z.string().nullable(),
+    fanName: z.string().nullable(),
     blocked: z.boolean(),
     lastMessageAt: z.date(),
   }),
@@ -282,12 +285,13 @@ export const inboxStudioRoutes: FastifyPluginAsyncZod<InboxStudioRouteDeps> = as
     const [fan, blocks] = await Promise.all([
       tenant.conversation.findFirst({
         where: { fanId },
-        select: { fan: { select: { email: true, anonymizedAt: true } } },
+        select: { fan: { select: { email: true, displayName: true, anonymizedAt: true } } },
       }),
       tenant.inboxBlock.count({ where: { userId: fanId } }),
     ]);
     return {
       fanEmail: fan === null || fan.fan.anonymizedAt !== null ? null : fan.fan.email,
+      fanName: fan === null || fan.fan.anonymizedAt !== null ? null : fan.fan.displayName,
       blocked: blocks > 0,
     };
   }
@@ -425,6 +429,7 @@ export const inboxStudioRoutes: FastifyPluginAsyncZod<InboxStudioRouteDeps> = as
           id: row.id,
           fanId: row.fanId,
           fanEmail: row.fanEmail,
+          fanName: row.fanName,
           blocked: row.blocked,
           lastMessageAt: row.lastMessageAt,
           lastAuthor: row.lastAuthor,
@@ -474,6 +479,7 @@ export const inboxStudioRoutes: FastifyPluginAsyncZod<InboxStudioRouteDeps> = as
           id: conversation.id,
           fanId: conversation.fanId,
           fanEmail: facts.fanEmail,
+          fanName: facts.fanName,
           blocked: facts.blocked,
           lastMessageAt: conversation.lastMessageAt,
         },

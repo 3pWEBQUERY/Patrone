@@ -15,6 +15,10 @@ export interface NotificationLinkView {
   readonly pageHost: string;
   readonly kind: NotificationKind;
   readonly email: boolean;
+  /** The link ended the person's follow of the page (F-41). */
+  readonly leftFollow: boolean;
+  /** The person follows the page: ending the e-mails of new posts ends that too. */
+  readonly following: boolean;
 }
 
 /** One creator in GET /v1/me/notifications. */

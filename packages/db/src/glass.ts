@@ -1,4 +1,4 @@
-import { isGlassStrength, singleLine, type GlassSettings } from '@aera/domain';
+import { isGlassStrength, singleLine, type GlassSettings, type TeaserLength } from '@aera/domain';
 
 /**
  * The frosted glass as stored (migration milchglas): on the page always, on
@@ -15,6 +15,8 @@ export interface GlassColumns {
   readonly glassShowDuration: boolean;
   readonly glassShowFileDetails: boolean;
   readonly glassText: string;
+  readonly glassTeaser: TeaserLength;
+  readonly glassShowCommentCount: boolean;
 }
 
 export type StoredPostGlass = { readonly [K in keyof GlassColumns]: GlassColumns[K] | null };
@@ -28,6 +30,8 @@ export const GLASS_SELECT = {
   glassShowDuration: true,
   glassShowFileDetails: true,
   glassText: true,
+  glassTeaser: true,
+  glassShowCommentCount: true,
 } as const;
 
 export function glassOfPage(row: GlassColumns): GlassSettings {
@@ -41,6 +45,8 @@ export function glassOfPage(row: GlassColumns): GlassSettings {
     showDuration: row.glassShowDuration,
     showFileDetails: row.glassShowFileDetails,
     text: row.glassText,
+    teaser: row.glassTeaser,
+    showCommentCount: row.glassShowCommentCount,
   };
 }
 
@@ -53,7 +59,9 @@ export function glassOfPost(row: StoredPostGlass): GlassSettings | null {
     row.glassShowMediaCount === null ||
     row.glassShowDuration === null ||
     row.glassShowFileDetails === null ||
-    row.glassText === null
+    row.glassText === null ||
+    row.glassTeaser === null ||
+    row.glassShowCommentCount === null
   ) {
     return null;
   }
@@ -65,6 +73,8 @@ export function glassOfPost(row: StoredPostGlass): GlassSettings | null {
     glassShowDuration: row.glassShowDuration,
     glassShowFileDetails: row.glassShowFileDetails,
     glassText: row.glassText,
+    glassTeaser: row.glassTeaser,
+    glassShowCommentCount: row.glassShowCommentCount,
   });
 }
 
@@ -81,6 +91,8 @@ export function glassColumns(settings: GlassSettings | null): StoredPostGlass {
       glassShowDuration: null,
       glassShowFileDetails: null,
       glassText: null,
+      glassTeaser: null,
+      glassShowCommentCount: null,
     };
   }
   return {
@@ -91,5 +103,7 @@ export function glassColumns(settings: GlassSettings | null): StoredPostGlass {
     glassShowDuration: settings.showDuration,
     glassShowFileDetails: settings.showFileDetails,
     glassText: singleLine(settings.text),
+    glassTeaser: settings.teaser,
+    glassShowCommentCount: settings.showCommentCount,
   };
 }

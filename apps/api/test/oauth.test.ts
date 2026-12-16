@@ -108,10 +108,11 @@ async function start(
   provider: 'google' | 'apple',
   browser?: string,
   on: TestApp = test,
+  intent?: 'start' | 'sign_in',
 ): Promise<{ statusCode: number; location: string; browser: string | undefined }> {
   const response = await on.app.inject({
     method: 'GET',
-    url: `/v1/auth/oauth/${provider}?locale=en`,
+    url: `/v1/auth/oauth/${provider}?locale=en${intent === undefined ? '' : `&intent=${intent}`}`,
     ...(browser === undefined ? {} : { cookies: { [oauthCookie()]: browser } }),
   });
   return {
@@ -158,10 +159,10 @@ async function callback(
 async function signInWith(
   provider: 'google' | 'apple',
   sub: string,
-  options: { identity?: Identity; on?: TestApp } = {},
+  options: { identity?: Identity; on?: TestApp; intent?: 'start' | 'sign_in' } = {},
 ) {
   const on = options.on ?? test;
-  const begun = await start(provider, undefined, on);
+  const begun = await start(provider, undefined, on, options.intent);
   expect(begun.statusCode).toBe(302);
   const answer = await answerAtProvider(begun.location, { subject: sub });
   const identity = options.identity ?? { name: 'browser', cookies: {}, headers: {} };
@@ -357,6 +358,9 @@ describe('signing in with Google', () => {
     const second = await signInWith('google', sub);
     expect(redirectOf(second.response).href).toBe(`${web}/anmelden/weiter`);
     expect((await sessionInfo(sessionOf(second.response))).user.id).toBe(firstUser);
+    // From «/anmelden»: the web may lead a fan into the library (F-50).
+    const third = await signInWith('google', sub, { intent: 'sign_in' });
+    expect(redirectOf(third.response).href).toBe(`${web}/anmelden/weiter?ziel=bibliothek`);
   });
 
   it('joins an existing account by its confirmed address and records it', async () => {

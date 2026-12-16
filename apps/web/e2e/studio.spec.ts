@@ -186,7 +186,8 @@ test.describe('Studio', () => {
     const tier = await firstTier(page, creator);
     const emails = await addMembers(creator.creatorId, tier, [
       { label: 'ruth' },
-      ...Array.from({ length: 51 }, () => ({ label: 'fan' })),
+      { label: 'bea', displayName: 'Bea Muster' },
+      ...Array.from({ length: 50 }, () => ({ label: 'fan' })),
       { label: 'otto', ended: true },
     ]);
     const [ruth] = emails;
@@ -213,6 +214,12 @@ test.describe('Studio', () => {
     const search = page.getByRole('searchbox', { name: 'Mitglieder durchsuchen' });
     await search.fill('ruth-');
     await expect(page.getByText('1 von 53 angezeigt')).toBeVisible();
+    // A fan with a display name (F-46): the name, the address small below; found by both.
+    const bea = page.getByRole('row').filter({ hasText: 'Bea Muster' });
+    await search.fill('bea m');
+    await expect(page.getByText('1 von 53 angezeigt')).toBeVisible();
+    await expect(bea.getByRole('button', { name: 'Bea Muster', exact: true })).toBeVisible();
+    await expect(bea.getByText(/^bea-1-.*@example\.test$/)).toBeVisible();
     await search.fill('niemand-hier');
     await expect(page.getByText('Niemand gefunden')).toBeVisible();
     await search.fill('');
@@ -229,6 +236,7 @@ test.describe('Studio', () => {
     const note = dialog.getByLabel('Notiz');
     await expect(note).toBeFocused();
     await expect(dialog.getByText('Aktiv', { exact: true })).toBeVisible();
+    await expect(dialog.locator('[data-member-origin]')).toHaveText('Herkunft: Unbekannt');
     await note.fill('x'.repeat(601));
     await dialog.getByRole('button', { name: 'Notiz speichern' }).click();
     await expect(dialog.getByText('Eine Notiz hat höchstens 600 Zeichen.')).toBeVisible();
@@ -274,11 +282,13 @@ test.describe('Studio', () => {
     const members = await csv;
     expect(members.suggestedFilename()).toMatch(/^aera-mitglieder-\d{4}-\d{2}-\d{2}\.csv$/);
     const rows = (await readFile(await members.path(), 'utf8')).split('\r\n');
-    expect(rows[0]).toBe('﻿E-Mail;Stufe;Mitglied seit;Status;Notiz');
-    expect(rows.find((row) => row.startsWith(`${ruth};`))).toMatch(
-      /;Mitglied;\d{4}-\d{2}-\d{2};Aktiv;Spielt selbst Bratsche\.$/,
+    expect(rows[0]).toBe('﻿Name;E-Mail;Stufe;Mitglied seit;Status;Herkunft;Notiz');
+    // Without consent to the measurement, the origin stays empty (F-48).
+    expect(rows.find((row) => row.startsWith(`;${ruth};`))).toMatch(
+      /;Mitglied;\d{4}-\d{2}-\d{2};Aktiv;;Spielt selbst Bratsche\.$/,
     );
-    expect(rows.find((row) => row.startsWith(`${otto};`))).toContain(';Gekündigt;');
+    expect(rows.find((row) => row.startsWith(`;${otto};`))).toContain(';Gekündigt;');
+    expect(rows.find((row) => row.startsWith('Bea Muster;'))).toMatch(/^Bea Muster;bea-1-/);
     await expect(toast(page, 'Export gestartet.')).toBeVisible();
 
     // Nothing paid yet: the payments export says so instead of an empty file.

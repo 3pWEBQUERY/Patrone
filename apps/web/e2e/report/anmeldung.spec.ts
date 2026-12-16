@@ -110,6 +110,6 @@ test('account security and the second factor', async ({ page, context }, info) =
 
   await requestLink(page, address);
   await page.goto(await signInLink(address, 2));
-  await page.waitForURL(/\/anmelden\/bestaetigen$/);
+  await page.waitForURL(/\/anmelden\/bestaetigen(\?|$)/);
   await photo(page, 'bestaetigen', 'aera', width);
 });

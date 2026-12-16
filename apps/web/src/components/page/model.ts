@@ -1,17 +1,22 @@
 import {
   FIXED_SECTION,
+  isSectionOpen,
   PAGE_SECTIONS,
   readableOn,
   TAB_SECTIONS,
   type ChecklistItemId,
+  type CollectionKind,
   type CreatorType,
   type LaterAudience,
+  type PageFont,
+  type PageMode,
   type PageSection,
   type PostAudience,
   type PostKind,
   type PostStatus,
   type PriceKind,
   type ProductKind,
+  type TeaserLength,
   type TierKind,
   type TipSetId,
 } from '@aera/domain';
@@ -49,6 +54,21 @@ export interface TierEditView {
   readonly prices: readonly TierPrice[];
 }
 
+/** A tier as its team sees it: with its running paid memberships (F-63). */
+export interface TierEditorView extends TierEditView {
+  readonly members: number;
+}
+
+/** A paid tier deleted while memberships of it run (F-63). */
+export interface ClosingTierView {
+  readonly id: string;
+  readonly name: string;
+  /** Memberships of it still running. */
+  readonly members: number;
+  /** When the last of them ends at the latest; null once none runs. */
+  readonly endsBy: string | null;
+}
+
 export interface ProductPrice extends Price {
   /** With fans choosing: the suggested amount; `amount` is then the minimum. */
   readonly suggestedAmount: number | null;
@@ -73,6 +93,8 @@ export interface ProductEditView {
   readonly licenseKeys: readonly string[];
   /** Locked by the moderation (A-4): fans no longer see it; the team may only delete it. */
   readonly lockedAt: string | null;
+  /** Someone bought it: deleted, it stays in their library (F-59). */
+  readonly sold: boolean;
 }
 
 /** One euro in each currency, in millionths; null before the first rates. */
@@ -122,8 +144,12 @@ export interface GlassSettings {
   readonly showDuration: boolean;
   /** Name, type and size of a locked file. */
   readonly showFileDetails: boolean;
+  /** How many comments a post has (F-46). */
+  readonly showCommentCount: boolean;
   /** The creator's words over the glass; empty for none. */
   readonly text: string;
+  /** How much of a post without the mark fans without access read (F-44). */
+  readonly teaser: TeaserLength;
 }
 
 /** What fans without access find (M-8). */
@@ -137,6 +163,8 @@ export interface PostMediaEdit {
   readonly status: MediaFileStatus;
   /** V-4: opens only with the post. */
   readonly locked: boolean;
+  /** F-43: what a picture shows, for screen readers; null without one. */
+  readonly description: string | null;
 }
 
 export interface PostEditView {
@@ -176,6 +204,10 @@ export interface PostEditView {
   readonly email: PostEmail | null;
   /** Locked by the moderation (A-4): fans no longer see it; the team may only delete it. */
   readonly lockedAt: string | null;
+  /** Held at the top of «Beiträge» since (F-46); null when not pinned. */
+  readonly pinnedAt: string | null;
+  /** Someone bought it on its own: deleted, it stays in their library (F-59). */
+  readonly sold: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -192,8 +224,18 @@ export interface CollectionEditView {
   readonly id: string;
   readonly title: string;
   readonly description: string;
+  /** Newest first, or a series with its parts in order (F-47). */
+  readonly kind: CollectionKind;
   /** Posts in it, drafts included. */
   readonly posts: number;
+  /** The parts of a series in their order, drafts included; none for a collection. */
+  readonly parts: readonly SeriesPartView[];
+}
+
+export interface SeriesPartView {
+  readonly id: string;
+  readonly title: string;
+  readonly status: PostStatus;
 }
 
 /** A collection fans can narrow the posts to: only those with a live post. */
@@ -201,6 +243,17 @@ export interface CollectionFanView {
   readonly id: string;
   readonly title: string;
   readonly description: string;
+  readonly kind: CollectionKind;
+}
+
+/** Where a post stands in its series, among the parts this fan finds (F-47). */
+export interface PostSeriesView {
+  readonly id: string;
+  readonly title: string;
+  readonly part: number;
+  readonly parts: number;
+  /** The part after it; null for the last. */
+  readonly next: string | null;
 }
 
 export interface PostPageView {
@@ -235,6 +288,8 @@ export interface PostFanMedia {
   readonly height: number | null;
   /** The stored versions, for /v1/creators/:creatorId/media/:mediaId/files/:variant. */
   readonly variants: readonly string[];
+  /** F-43: the picture's text alternative; null makes it decoration. */
+  readonly description: string | null;
 }
 
 /** A locked upload as the glass shows it; null fields are hidden. */
@@ -309,6 +364,14 @@ export interface PostFanView {
   readonly linkUrl: string | null;
   /** Keywords, where the title is shown. */
   readonly tags: readonly string[];
+  /** Held at the top of «Beiträge» by the creator (F-46). */
+  readonly pinned: boolean;
+  /** How many comments it has; null when the glass hides the number. */
+  readonly comments: number | null;
+  /** One heart per person; only for who may read the post. */
+  readonly hearts: { readonly count: number; readonly mine: boolean } | null;
+  /** Its place in a series; null when in none. */
+  readonly series: PostSeriesView | null;
   /** Null when open. */
   readonly unlock: PostUnlock | null;
 }
@@ -382,14 +445,25 @@ export interface PageEditorView {
   readonly tagline: string;
   readonly about: string;
   readonly accentColor: string;
+  /** The look of the page (F-38): «Klar» or «Elegant», light, dark or as the device. */
+  readonly font: PageFont;
+  readonly mode: PageMode;
   readonly avatar: MediaRef | null;
   readonly cover: MediaRef | null;
+  /** Stands in place of the name in the head of the page (F-38). */
+  readonly logo: MediaRef | null;
   readonly types: readonly CreatorType[];
   /** The sections on the page, in their order. */
   readonly sections: readonly PageSection[];
   /** The main currency: prices are typed in it, the others are suggested. */
   readonly currency: string;
-  readonly tiers: readonly TierEditView[];
+  /** With the running paid memberships of each: deleting one with members ends them (F-63). */
+  readonly tiers: readonly TierEditorView[];
+  /**
+   * Paid tiers deleted while memberships of them ran (F-63): off the page
+   * until the last of those ends; «Stufe behalten» brings one back.
+   */
+  readonly closingTiers: readonly ClosingTierView[];
   readonly products: readonly ProductEditView[];
   /** The newest posts, drafts included; more with GET .../posts?cursor. */
   readonly posts: PostPageView;
@@ -400,7 +474,13 @@ export interface PageEditorView {
   readonly postDefaults: PostDefaults;
   readonly priceTemplates: readonly PriceTemplate[];
   readonly tips: TipsView;
+  /** The questions of the FAQ in their order (F-05), also while it is hidden. */
+  readonly faq: readonly FaqEntry[];
   readonly rates: RatesView;
+  /** The plan (F-12); in stage 1 only an admin sets it. */
+  readonly plan: CreatorPlan;
+  /** «Erstellt mit Aera» as the creator chose it; only Pro hides it (S-7, F-12). */
+  readonly madeWith: boolean;
   /** How the page shows in the discovery feed (F-02, F-29). */
   readonly discovery: {
     /** Listed once live; false: the creator opted out. */
@@ -454,6 +534,13 @@ export interface ProductFanView {
   readonly buyable: boolean;
 }
 
+/** A question of the FAQ with its answer (F-05). */
+export interface FaqEntry {
+  readonly id: string;
+  readonly question: string;
+  readonly answer: string;
+}
+
 export type FanSection =
   | { readonly kind: 'about'; readonly text: string }
   | {
@@ -463,6 +550,8 @@ export type FanSection =
       readonly membership: ViewerMembership | null;
       /** The signed-in viewer can join with their TWINT mandate (criterion 3). */
       readonly twintMandate: boolean;
+      /** The signed-in viewer follows the page: its free tier (F-41). */
+      readonly following: boolean;
     }
   | ({
       readonly kind: 'posts';
@@ -472,11 +561,15 @@ export type FanSection =
   | { readonly kind: 'shop'; readonly products: readonly ProductFanView[] }
   | {
       readonly kind: 'tips';
+      /** In the main currency; the same numbers hold in every other one (F-40). */
       readonly amounts: readonly number[];
       readonly currency: string;
+      /** The currencies a fan may tip in, the main one first. */
+      readonly currencies: readonly string[];
       /** The longest message a fan may send along with a tip. */
       readonly messageMaxLength: number;
-    };
+    }
+  | { readonly kind: 'faq'; readonly entries: readonly FaqEntry[] };
 
 export interface PublicPageView {
   readonly creatorId: string;
@@ -487,9 +580,12 @@ export interface PublicPageView {
   readonly name: string;
   readonly tagline: string;
   readonly accentColor: string;
+  readonly font: PageFont;
+  readonly mode: PageMode;
   /** Only pictures that passed the check. */
   readonly avatar: { readonly id: string } | null;
   readonly cover: { readonly id: string } | null;
+  readonly logo: { readonly id: string } | null;
   readonly types: readonly CreatorType[];
   /** The creator's main currency; fans may switch to another one with prices. */
   readonly currency: string;
@@ -498,7 +594,17 @@ export interface PublicPageView {
    * nobody joins, buys or tips any more until it goes offline.
    */
   readonly closing: boolean;
+  /** «Erstellt mit Aera» in the foot (S-7); false only when a Pro creator hid it (F-12). */
+  readonly madeWith: boolean;
   readonly sections: readonly FanSection[];
+}
+
+/** The plans of a creator (F-12). */
+export type CreatorPlan = 'standard' | 'pro';
+
+/** Whether the page shows «Erstellt mit Aera»: always, unless a Pro creator hid it. */
+export function madeWithShown(plan: CreatorPlan, chosen: boolean): boolean {
+  return plan !== 'pro' || chosen;
 }
 
 /** Where the creator works on the page. */
@@ -519,9 +625,15 @@ export function sectionAnchor(section: PageSection): string {
   return `sec-${section}`;
 }
 
-/** Sections that can still be added, in their default order. */
+/**
+ * Sections that can still be added, in their default order: those a creator
+ * can add first, then those of a later stage («Kommt später»).
+ */
 export function absentSections(shown: readonly PageSection[]): PageSection[] {
-  return PAGE_SECTIONS.filter((section) => section !== FIXED_SECTION && !shown.includes(section));
+  const absent = PAGE_SECTIONS.filter(
+    (section) => section !== FIXED_SECTION && !shown.includes(section),
+  );
+  return [...absent.filter(isSectionOpen), ...absent.filter((section) => !isSectionOpen(section))];
 }
 
 /** Sections that also appear as a tab of the page. */
@@ -580,6 +692,19 @@ export function isMemberOf(page: PublicPageView): boolean {
   );
 }
 
+/**
+ * The viewer's running membership is of a tier no longer on the page: it was
+ * deleted and runs out with the paid period (F-63).
+ */
+export function holdsDeletedTier(page: PublicPageView): boolean {
+  return page.sections.some(
+    (section) =>
+      section.kind === 'membership' &&
+      section.membership !== null &&
+      !section.tiers.some((tier) => tier.id === section.membership?.tierId),
+  );
+}
+
 /** Text in paragraphs: a blank line starts a new one, a line break stays one. */
 export function paragraphsOf(text: string): string[][] {
   return text
@@ -612,6 +737,19 @@ export function coverSources(creatorId: string, mediaId: string): { src: string;
 
 export function avatarSource(creatorId: string, mediaId: string): string {
   return `/v1/creators/${creatorId}/media/${mediaId}/files/s400`;
+}
+
+/** The logo in the width the worker makes (packages/media, F-38). */
+export function logoSource(creatorId: string, mediaId: string): string {
+  return `/v1/creators/${creatorId}/media/${mediaId}/files/w600`;
+}
+
+/** The look of a page as attributes of its sheet; the CSS reads them (F-38). */
+export function lookAttributes(look: { font: PageFont; mode: PageMode }): {
+  'data-font': PageFont;
+  'data-mode': PageMode;
+} {
+  return { 'data-font': look.font, 'data-mode': look.mode };
 }
 
 /** A stored version of an upload; the API checks access and sends a signed link. */

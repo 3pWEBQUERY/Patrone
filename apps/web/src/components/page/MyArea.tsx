@@ -1,7 +1,9 @@
 'use client';
 
 import {
+  FAQ_MAX_ENTRIES,
   FIXED_SECTION,
+  isSectionOpen,
   moveSection,
   PAGE_ABOUT_MAX_LENGTH,
   PAGE_COLORS,
@@ -9,10 +11,14 @@ import {
   PAGE_NAME_MIN_LENGTH,
   PAGE_TAGLINE_MAX_LENGTH,
   presetColor,
+  singleLine,
+  PINNED_POSTS_MAX,
   TIP_SETS,
   tipSetAmounts,
   withoutSection,
   withSection,
+  type PageFont,
+  type PageMode,
   type PageSection,
   type StudioArea,
   type TipSetId,
@@ -43,9 +49,10 @@ import {
 import { callApi, type ApiCall, type ApiResult } from '../../auth/api';
 import { priceText as plainAmount, type MediaRef, type MediaStatus } from '../onboarding/model';
 import { useGeneralError } from '../onboarding/steps/common';
-import { PICTURE_TYPES, type PicturePurpose } from '../onboarding/upload';
+import { PICTURE_TYPES, type PagePicturePurpose, type PicturePurpose } from '../onboarding/upload';
 import { Studio, type DiscoveryChange, type StudioDialog } from '../studio/Studio';
 import { areaOfPath, studioPath } from '../studio/model';
+import { isTransient, useSaving, type TrackOptions } from '../saving';
 import { CreatorBar, type Mode } from './CreatorBar';
 import { Avatar, Calls, Cover, FanPage, MadeWith, Tabs, TypesLine } from './FanPage';
 import {
@@ -54,6 +61,7 @@ import {
   clip,
   editorCalls,
   lengthOf,
+  madeWithShown,
   MY_AREA_PATH,
   oneLine,
   pageHost,
@@ -64,7 +72,7 @@ import {
   type PostPageView,
   type PublicPageView,
 } from './model';
-import { ProductCard, TierCard } from './OfferCards';
+import { ClosingTierCard, ProductCard, TierCard } from './OfferCards';
 import { ProductDialog, TierDialog } from './OfferDialogs';
 import { priceText, type ProductBody, type TierBody } from './offers';
 import type { CollectionBody } from './collections';
@@ -95,11 +103,11 @@ import type { PostBodyToSave } from './posts';
 import { useMediaChecks } from './useMediaChecks';
 import { usePagePictures, usePictureProblem } from './usePagePictures';
 import { SeoDialog } from './SeoDialog';
+import { FaqDialog } from './FaqDialog';
+import { LookDialog } from './LookDialog';
 import page from './Page.module.css';
 import styles from './MyArea.module.css';
 
-/** «Gespeichert» stays this long, as in the template. */
-const SAVED_VISIBLE_MS = 2200;
 /** Typing is saved once it rests this long (template: saveSoon). */
 const TEXT_SAVE_DELAY_MS = 300;
 
@@ -118,6 +126,7 @@ function withOffers(current: PageEditorView, server: PageEditorView): PageEditor
     sections: server.sections,
     currency: server.currency,
     tiers: server.tiers,
+    closingTiers: server.closingTiers,
     products: server.products,
     posts: server.posts,
     postDefaults: server.postDefaults,
@@ -145,7 +154,9 @@ type DialogKind =
   | 'consent'
   | 'payout'
   | 'closure'
-  | 'withdrawClosure';
+  | 'withdrawClosure'
+  | 'faq'
+  | 'look';
 type PageChange = Partial<{
   name: string;
   tagline: string;
@@ -153,10 +164,14 @@ type PageChange = Partial<{
   accentColor: string;
   avatarId: string | null;
   coverId: string | null;
+  logoId: string | null;
+  font: PageFont;
+  mode: PageMode;
   seoTitle: string;
   seoDescription: string;
   discoverable: boolean;
   city: string;
+  madeWith: boolean;
 }>;
 
 export interface MyAreaProps {
@@ -209,7 +224,8 @@ function Editor({
   const [studioArea, setStudioArea] = useState<StudioArea>(initialArea);
   const [fan, setFan] = useState<PublicPageView | null>(null);
   const [loadingFan, setLoadingFan] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const saving = useSaving();
+  const { track } = saving;
   const { creatorId } = view;
   const base = `/v1/creators/${creatorId}/page`;
 
@@ -222,35 +238,45 @@ function Editor({
 
   // ── Saving: one request after the other, in the order of the changes ──
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(savedTimer.current), []);
 
   const request = useCallback(
-    <T,>(path: string, method: Method, body?: object): Promise<ApiResult<T>> => {
+    <T,>(
+      path: string,
+      method: Method,
+      body?: object,
+      options: TrackOptions = {},
+    ): Promise<ApiResult<T>> => {
       const job = () =>
         callApi<T>(path, { method, csrfToken, ...(body === undefined ? {} : { body }) });
-      const run = queue.current.then(job);
+      const run = queue.current.then(() => track(job, options));
       queue.current = run;
       return run.then((result) => {
         if (result.ok) {
           // Every change can tick off an item of the checklist (MB-6).
           const server = editorIn(result.data);
           if (server !== null) setView((current) => withLaunch(current, server));
-          setSaved(true);
-          clearTimeout(savedTimer.current);
-          savedTimer.current = setTimeout(() => setSaved(false), SAVED_VISIBLE_MS);
         }
         return result;
       });
     },
-    [csrfToken],
+    [csrfToken, track],
   );
 
-  /** Saves and tells about a failure in a toast. */
+  /**
+   * Saves and tells about a failure in a toast; a save on its own that lost
+   * the connection is told next to the wordmark instead (F-32).
+   */
   const send = useCallback(
-    (path: string, method: Method, body?: object): Promise<ApiResult<PageEditorView>> =>
-      request<PageEditorView>(path, method, body).then((result) => {
-        if (!result.ok) toast.show(general(result.code));
+    (
+      path: string,
+      method: Method,
+      body?: object,
+      options: TrackOptions = {},
+    ): Promise<ApiResult<PageEditorView>> =>
+      request<PageEditorView>(path, method, body, options).then((result) => {
+        if (!result.ok && !(options.autosave !== undefined && isTransient(result))) {
+          toast.show(general(result.code));
+        }
         return result;
       }),
     [general, request, toast],
@@ -258,8 +284,8 @@ function Editor({
 
   /** Saves page fields; the texts being typed stay as they are on screen. */
   const patch = useCallback(
-    async (change: PageChange): Promise<boolean> => {
-      const result = await send(base, 'PATCH', change);
+    async (change: PageChange, options: TrackOptions = {}): Promise<boolean> => {
+      const result = await send(base, 'PATCH', change, options);
       if (result.ok) {
         const server = result.data;
         setView((current) => ({
@@ -268,6 +294,7 @@ function Editor({
           avatar: server.avatar,
           cover: server.cover,
           discovery: server.discovery,
+          madeWith: server.madeWith,
         }));
       }
       return result.ok;
@@ -278,12 +305,26 @@ function Editor({
   // Texts are saved once typing rests, and at once when the field is left.
   const pendingText = useRef<Partial<Record<TextField, string>>>({});
   const textTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flushAgain = useRef<() => void>(() => undefined);
   const flushText = useCallback(() => {
     clearTimeout(textTimer.current);
     const change = pendingText.current;
     pendingText.current = {};
-    if (Object.keys(change).length > 0) void patch(change);
+    if (Object.keys(change).length === 0) return;
+    void patch(change, {
+      autosave: {
+        key: 'text',
+        // F-32: «Erneut versuchen» sends what failed, under anything typed since.
+        retry: () => {
+          pendingText.current = { ...change, ...pendingText.current };
+          flushAgain.current();
+        },
+      },
+    });
   }, [patch]);
+  useEffect(() => {
+    flushAgain.current = flushText;
+  }, [flushText]);
   const saveText = useCallback(
     (field: TextField, value: string) => {
       pendingText.current = { ...pendingText.current, [field]: value };
@@ -411,22 +452,27 @@ function Editor({
   // ── Pictures and colour ─────────────────────────────────────────────
   const problemText = usePictureProblem(view.settings.pictureMaxBytes);
   const attach = useCallback(
-    (purpose: PicturePurpose, media: MediaRef | null) => {
+    (purpose: PagePicturePurpose, media: MediaRef | null) => {
       setView((current) => ({ ...current, [purpose]: media }));
+      const id = media?.id ?? null;
       return patch(
-        purpose === 'avatar' ? { avatarId: media?.id ?? null } : { coverId: media?.id ?? null },
+        purpose === 'avatar'
+          ? { avatarId: id }
+          : purpose === 'cover'
+            ? { coverId: id }
+            : { logoId: id },
       );
     },
     [patch],
   );
-  const checked = useCallback((purpose: PicturePurpose, id: string, status: MediaStatus) => {
+  const checked = useCallback((purpose: PagePicturePurpose, id: string, status: MediaStatus) => {
     setView((current) => {
       const picture = current[purpose];
       return picture?.id === id ? { ...current, [purpose]: { id, status } } : current;
     });
   }, []);
   const onPictureSaved = useCallback(
-    (purpose: PicturePurpose) => toast.show(t(purpose === 'avatar' ? 'avatarSaved' : 'coverSaved')),
+    (purpose: PagePicturePurpose) => toast.show(t(`${purpose}Saved`)),
     [t, toast],
   );
   const onPictureProblem = useCallback(
@@ -435,7 +481,7 @@ function Editor({
   );
   const pictures = usePagePictures({
     creatorId,
-    saved: { avatar: view.avatar, cover: view.cover },
+    saved: { avatar: view.avatar, cover: view.cover, logo: view.logo },
     maxBytes: view.settings.pictureMaxBytes,
     csrfToken,
     attach,
@@ -447,6 +493,14 @@ function Editor({
   function chooseColor(hex: string) {
     setView((current) => ({ ...current, accentColor: hex }));
     void patch({ accentColor: hex });
+  }
+
+  /** Font and mode of the page (F-38): saved at once, as the colours are. */
+  function chooseLook(change: { font: PageFont } | { mode: PageMode }) {
+    setView((current) => ({ ...current, ...change }));
+    void patch(change).then((ok) => {
+      if (ok) toast.announce(t('lookSaved'));
+    });
   }
 
   /** The studio's card «Entdecken»: the switch moves at once, back if the server refuses. */
@@ -463,6 +517,17 @@ function Editor({
           discovery: { ...current.discovery, listed: !listed },
         }));
       }
+      return ok;
+    },
+    [patch],
+  );
+
+  /** «Erstellt mit Aera» on or off (F-12); the switch moves at once. */
+  const changeMadeWith = useCallback(
+    async (shown: boolean): Promise<boolean> => {
+      setView((current) => ({ ...current, madeWith: shown }));
+      const ok = await patch({ madeWith: shown });
+      if (!ok) setView((current) => ({ ...current, madeWith: !shown }));
       return ok;
     },
     [patch],
@@ -556,6 +621,15 @@ function Editor({
     void send(`${base}/tips`, 'PUT', { tipSet: id }).then((result) => {
       setView((current) => ({ ...current, tips: result.ok ? result.data.tips : before }));
     });
+  }
+
+  /** The studio suggests the currency of the payout account's country (F-39). */
+  async function changeMainCurrency(code: string): Promise<boolean> {
+    const result = await send(`/v1/creators/${creatorId}/currency`, 'PUT', { currency: code });
+    if (!result.ok) return false;
+    showOffers(result.data);
+    toast.show(offerT('mainCurrencySaved', { currency: code }));
+    return true;
   }
 
   // ── Tiers and products (PRD E-1 to E-6) ───────────────────────────────
@@ -668,26 +742,34 @@ function Editor({
   }
 
   /**
-   * Deletes from the dialog, which waits for the answer: a tier with running
-   * memberships stays (F-63), and the dialog says why. Null once deleted.
+   * Deletes from the dialog, which waits for the answer; null once deleted.
+   * A tier with running memberships leaves the page at once, and they end
+   * with their paid period (F-63).
    */
   async function deleteOffer(kind: OfferKind, id: string): Promise<string | null> {
     const path = `${creatorBase}/${OFFER_PATHS[kind]}/${id}`;
-    // A tier answers with the posts it left without readers: they are drafts again.
-    const result = await request<PageEditorView | { page: PageEditorView; demotedPosts: number }>(
-      path,
-      'DELETE',
-    );
+    // A tier answers with the posts it left without readers: they are drafts
+    // again; and with the memberships that end now.
+    const result = await request<
+      PageEditorView | { page: PageEditorView; demotedPosts: number; endingMemberships: number }
+    >(path, 'DELETE');
     if (!result.ok) return result.code;
-    const { page: server, demotedPosts } =
-      'demotedPosts' in result.data ? result.data : { page: result.data, demotedPosts: 0 };
+    const {
+      page: server,
+      demotedPosts,
+      endingMemberships,
+    } = 'demotedPosts' in result.data
+      ? result.data
+      : { page: result.data, demotedPosts: 0, endingMemberships: 0 };
     afterDialog.current = {
       message:
         kind === 'product'
           ? offerT('productDeleted')
-          : demotedPosts > 0
-            ? postT('tierDeletedDemoted', { count: demotedPosts })
-            : offerT('tierDeleted'),
+          : endingMemberships > 0
+            ? offerT('tierDeletedEnding', { count: endingMemberships })
+            : demotedPosts > 0
+              ? postT('tierDeletedDemoted', { count: demotedPosts })
+              : offerT('tierDeleted'),
       // The card with the dialog's button is gone; the focus goes to adding one.
       focus: [`[data-create="${kind}"]`, '[data-name]'],
       apply: () => showOffers(server),
@@ -703,6 +785,23 @@ function Editor({
         }),
     };
     return null;
+  }
+
+  /** «Stufe behalten»: brings back a tier that runs out, its memberships go on (F-63). */
+  async function keepTier(id: string) {
+    const result = await request<PageEditorView>(
+      `${creatorBase}/${OFFER_PATHS.tier}/${id}/restore`,
+      'POST',
+    );
+    if (!result.ok) {
+      toast.show(
+        result.code === 'free_tier_exists' ? offerT('errors.freeTierExists') : general(result.code),
+      );
+      return;
+    }
+    showOffers(result.data);
+    setFlash('membership');
+    toast.show(offerT('tierKept'));
   }
 
   // The worker checks the files of products; the cards say so until it is done.
@@ -803,6 +902,32 @@ function Editor({
           else toast.show(general(restored.code));
         }),
     });
+  }
+
+  /** Holds a post at the top of «Beiträge» for fans, or lets it go (F-46). */
+  async function pinPost(id: string, pinned: boolean) {
+    const result = await request<{ pinnedAt: string | null }>(
+      `${creatorBase}/posts/${id}/pin`,
+      'PUT',
+      { pinned },
+    );
+    if (!result.ok) {
+      toast.show(
+        result.code === 'pinned_posts_full'
+          ? postT('pinnedFull', { max: PINNED_POSTS_MAX })
+          : general(result.code),
+      );
+      return;
+    }
+    const { pinnedAt } = result.data;
+    setView((current) => ({
+      ...current,
+      posts: {
+        ...current.posts,
+        posts: current.posts.posts.map((post) => (post.id === id ? { ...post, pinnedAt } : post)),
+      },
+    }));
+    toast.show(postT(pinnedAt === null ? 'unpinnedDone' : 'pinnedDone'));
   }
 
   async function loadMore() {
@@ -915,6 +1040,16 @@ function Editor({
       const result = await request<PageEditorView>(
         `${creatorBase}/collections/${id}/restore`,
         'POST',
+      );
+      if (!result.ok) return result.code;
+      showOffers(result.data);
+      return null;
+    },
+    order: async (id, postIds) => {
+      const result = await request<PageEditorView>(
+        `${creatorBase}/collections/${id}/order`,
+        'PUT',
+        { postIds },
       );
       if (!result.ok) return result.code;
       showOffers(result.data);
@@ -1197,6 +1332,57 @@ function Editor({
   const editedProduct = view.products.find(
     (product) => dialog?.kind === 'product' && product.id === dialog.id,
   );
+  // ── The FAQ (S-3, F-05) ──────────────────────────────────────────────
+  const faqBase = `${base}/faq`;
+
+  /** Saves a question from its dialog; null once saved, else the API's code. */
+  async function saveFaq(id: string | null, question: string, answer: string) {
+    const result =
+      id === null
+        ? await request<{ id: string; page: PageEditorView }>(faqBase, 'POST', {
+            question,
+            answer,
+          }).then((created) => (created.ok ? { ...created, data: created.data.page } : created))
+        : await request<PageEditorView>(`${faqBase}/${id}`, 'PUT', { question, answer });
+    if (!result.ok) return result.code;
+    const faq = result.data.faq;
+    afterDialog.current = {
+      message: t('faq.saved'),
+      section: 'faq',
+      apply: () => setView((current) => ({ ...current, faq })),
+    };
+    return null;
+  }
+
+  async function deleteFaq(id: string) {
+    const result = await request<PageEditorView>(`${faqBase}/${id}`, 'DELETE');
+    if (!result.ok) return result.code;
+    const faq = result.data.faq;
+    afterDialog.current = {
+      message: t('faq.deleted'),
+      focus: ['[data-create="faq"]'],
+      apply: () => setView((current) => ({ ...current, faq })),
+    };
+    return null;
+  }
+
+  function moveFaq(id: string, delta: -1 | 1) {
+    const before = view.faq;
+    const from = before.findIndex((entry) => entry.id === id);
+    const to = from + delta;
+    if (from < 0 || to < 0 || to >= before.length) return;
+    const next = [...before];
+    next.splice(to, 0, ...next.splice(from, 1));
+    // At the end the button is gone: the focus moves to the other one.
+    const again = to > 0 && to < next.length - 1;
+    focusNext.current = [`[data-faq-move="${again ? delta : -delta}"][data-faq="${id}"]`];
+    setView((current) => ({ ...current, faq: next }));
+    toast.announce(t('faq.moved'));
+    void send(`${faqBase}/${id}/move`, 'POST', { delta }).then((result) => {
+      setView((current) => ({ ...current, faq: result.ok ? result.data.faq : before }));
+    });
+  }
+
   function deleteEdited(kind: OfferKind): Promise<string | null> {
     const id = dialog?.id;
     return id === null || id === undefined ? Promise.resolve(null) : deleteOffer(kind, id);
@@ -1210,6 +1396,9 @@ function Editor({
         return;
       case 'collections':
         openDialog('collections', null);
+        return;
+      case 'look':
+        openDialog('look', null);
         return;
       case 'tier':
       case 'product':
@@ -1262,7 +1451,7 @@ function Editor({
         mode={loadingFan ? 'fan' : mode}
         onMode={(next) => void changeMode(next)}
         onCreate={(kind) => openDialog(kind, null)}
-        saved={saved}
+        save={saving}
         live={view.status === 'live'}
         // One highlighted action per view: once the page can go live, «Erstellen» steps back.
         quietCreate={view.status === 'draft' && readyToLaunch(view.launch)}
@@ -1304,8 +1493,10 @@ function Editor({
             onOpen={openFromStudio}
             onTask={taskFromStudio}
             onTipSet={chooseTipSet}
+            onMainCurrency={changeMainCurrency}
             onColor={chooseColor}
             onDiscovery={changeDiscovery}
+            onMadeWith={changeMadeWith}
             onCopy={copyLink}
             onPage={() => void changeMode('page')}
             onAreasChanged={() => void reloadPage()}
@@ -1318,13 +1509,30 @@ function Editor({
             aria-busy={loadingFan || undefined}
           >
             {mode === 'fan' && fan !== null ? (
-              <FanPage page={fan} top={sheetBar(false)} foot={<MadeWith home="/" />} as={shownAs} />
+              <FanPage
+                page={fan}
+                top={sheetBar(false)}
+                foot={<MadeWith home="/" shown={fan.madeWith} />}
+                as={shownAs}
+              />
             ) : (
-              <article className={page.sheet} aria-label={t('sheetLabel')}>
+              <article className={page.sheet} aria-label={t('sheetLabel')} data-font={view.font}>
                 {sheetBar(true)}
                 <Cover source={pictures.shown.cover}>
                   <div className={styles.coverTools}>
                     <Palette value={view.accentColor} onChange={chooseColor} />
+                    <button
+                      className={styles.chip}
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-label={t('lookButton')}
+                      onClick={() => openDialog('look', null)}
+                    >
+                      <Icon name="art" />
+                      <span className={styles.chipText} aria-hidden="true">
+                        {t('lookButton')}
+                      </span>
+                    </button>
                     <PictureInput
                       purpose="cover"
                       inputRef={coverInput}
@@ -1343,6 +1551,13 @@ function Editor({
                       onFile={(file) => pictures.choose('avatar', file)}
                     />
                   </Avatar>
+                  {pictures.shown.logo !== null && (
+                    <img
+                      className={[page.logo, styles.headLogo].join(' ')}
+                      src={pictures.shown.logo.src}
+                      alt={t('logoShown')}
+                    />
+                  )}
                   <EditableLine
                     as="h1"
                     className={page.name}
@@ -1425,6 +1640,9 @@ function Editor({
                       onAboutLeave={flushText}
                       onTipSet={chooseTipSet}
                       onOffer={openDialog}
+                      onKeepTier={(id) => void keepTier(id)}
+                      onFaq={(id) => openDialog('faq', id)}
+                      onFaqMove={moveFaq}
                       posts={
                         <EditorPosts
                           posts={view.posts}
@@ -1439,6 +1657,7 @@ function Editor({
                           onBulk={openBulk}
                           onGlass={() => openDialog('glass', null)}
                           onCollections={() => openDialog('collections', null)}
+                          onPin={(id, pinned) => void pinPost(id, pinned)}
                           onMore={() => void loadMore()}
                         />
                       }
@@ -1446,7 +1665,7 @@ function Editor({
                   </section>
                 ))}
                 <AddSections shown={view.sections} onAdd={add} />
-                <MadeWith home="/">
+                <MadeWith home="/" shown={madeWithShown(view.plan, view.madeWith)}>
                   <TextButton onClick={() => openDialog('seo', null)}>{seoT('open')}</TextButton>
                 </MadeWith>
               </article>
@@ -1555,6 +1774,32 @@ function Editor({
           onClosed={dialogClosed}
         />
       )}
+      {dialog?.kind === 'faq' && (
+        <FaqDialog
+          key={dialog.id ?? 'new'}
+          entry={view.faq.find((entry) => entry.id === dialog.id) ?? null}
+          onSave={(question, answer) => saveFaq(dialog.id, question, answer)}
+          onDelete={() => (dialog.id === null ? Promise.resolve(null) : deleteFaq(dialog.id))}
+          onClosed={dialogClosed}
+        />
+      )}
+      {dialog?.kind === 'look' && (
+        <LookDialog
+          font={view.font}
+          mode={view.mode}
+          logo={pictures.shown.logo?.src ?? null}
+          logoBusy={pictures.busy.logo}
+          onFont={(font) => chooseLook({ font })}
+          onMode={(mode) => chooseLook({ mode })}
+          onLogo={(file) => pictures.choose('logo', file)}
+          onLogoRemove={() => {
+            void attach('logo', null).then((ok) => {
+              if (ok) toast.announce(t('logoRemoved'));
+            });
+          }}
+          onClosed={dialogClosed}
+        />
+      )}
       {dialog?.kind === 'product' && (
         <ProductDialog
           key={dialog.id ?? 'new'}
@@ -1580,6 +1825,9 @@ function SectionBody({
   onAboutLeave,
   onTipSet,
   onOffer,
+  onKeepTier,
+  onFaq,
+  onFaqMove,
   posts,
 }: {
   section: PageSection;
@@ -1590,6 +1838,11 @@ function SectionBody({
   onTipSet: (id: TipSetId) => void;
   /** Opens the dialog of a tier or product; null for a new one. */
   onOffer: (kind: OfferKind, id: string | null) => void;
+  /** «Stufe behalten» on a tier that runs out (F-63). */
+  onKeepTier: (id: string) => void;
+  /** Opens the dialog of a question of the FAQ; null for a new one. */
+  onFaq: (id: string | null) => void;
+  onFaqMove: (id: string, delta: -1 | 1) => void;
   /** The section «Beiträge» with its cards. */
   posts: ReactNode;
 }) {
@@ -1606,9 +1859,13 @@ function SectionBody({
           label={t('sections.about')}
         />
       );
-    case 'membership':
+    case 'membership': {
+      // Deleted tiers whose memberships still run (F-63), after the others.
+      const closing = view.closingTiers.map((tier) => (
+        <ClosingTierCard key={tier.id} tier={tier} onKeep={() => onKeepTier(tier.id)} />
+      ));
       if (view.tiers.length === 0) {
-        return (
+        const empty = (
           <EmptyState
             title={t('empty.tiersTitle')}
             action={
@@ -1626,6 +1883,13 @@ function SectionBody({
             {t('empty.tiersText')}
           </EmptyState>
         );
+        if (closing.length === 0) return empty;
+        return (
+          <>
+            {empty}
+            <div className={page.tiers}>{closing}</div>
+          </>
+        );
       }
       return (
         <div className={page.tiers}>
@@ -1638,6 +1902,7 @@ function SectionBody({
               onEdit={() => onOffer('tier', tier.id)}
             />
           ))}
+          {closing}
           <button
             className={page.tierAdd}
             type="button"
@@ -1651,6 +1916,7 @@ function SectionBody({
           </button>
         </div>
       );
+    }
     case 'posts':
       return posts;
     case 'shop':
@@ -1727,11 +1993,105 @@ function SectionBody({
           </fieldset>
         </>
       );
+    case 'faq':
+      return <FaqEditor entries={view.faq} onEdit={onFaq} onMove={onFaqMove} />;
     case 'courses':
     case 'forum':
-      // Neither can be put on the page before its stage (F-03); the API refuses them.
+    case 'events':
+      // None can be put on the page before its stage (F-03, F-05); the API refuses them.
       return null;
   }
+}
+
+/** The questions of the FAQ in edit mode: each opens its dialog and moves (F-05). */
+function FaqEditor({
+  entries,
+  onEdit,
+  onMove,
+}: {
+  entries: PageEditorView['faq'];
+  onEdit: (id: string | null) => void;
+  onMove: (id: string, delta: -1 | 1) => void;
+}) {
+  const t = useTranslations('page.faq');
+  if (entries.length === 0) {
+    return (
+      <EmptyState
+        title={t('emptyTitle')}
+        action={
+          <Button
+            variant="line"
+            size="small"
+            icon="plus"
+            data-create="faq"
+            onClick={() => onEdit(null)}
+          >
+            {t('emptyAction')}
+          </Button>
+        }
+      >
+        {t('emptyText')}
+      </EmptyState>
+    );
+  }
+  const full = entries.length >= FAQ_MAX_ENTRIES;
+  return (
+    <div className={styles.faqEdit}>
+      <ol>
+        {entries.map((entry, index) => (
+          <li key={entry.id}>
+            <div className={styles.faqText}>
+              {/* The whole row opens the dialog; the name is the question (WCAG 2.5.3). */}
+              <button
+                type="button"
+                className={styles.faqOpen}
+                aria-label={t('edit', { question: entry.question })}
+                onClick={() => onEdit(entry.id)}
+              >
+                <strong>{entry.question}</strong>
+              </button>
+              <p>{singleLine(entry.answer)}</p>
+            </div>
+            <div className={styles.secTools}>
+              <IconButton
+                icon="up"
+                label={t('moveUp', { question: entry.question })}
+                data-faq={entry.id}
+                data-faq-move="-1"
+                disabled={index === 0}
+                onClick={() => onMove(entry.id, -1)}
+              />
+              <IconButton
+                icon="down"
+                label={t('moveDown', { question: entry.question })}
+                data-faq={entry.id}
+                data-faq-move="1"
+                disabled={index === entries.length - 1}
+                onClick={() => onMove(entry.id, 1)}
+              />
+            </div>
+          </li>
+        ))}
+      </ol>
+      <div className={styles.faqFoot}>
+        <Button
+          variant="line"
+          size="small"
+          icon="plus"
+          data-create="faq"
+          disabled={full}
+          onClick={() => onEdit(null)}
+        >
+          {t('add')}
+        </Button>
+        <span>
+          {full
+            ? t('full', { max: FAQ_MAX_ENTRIES })
+            : t('limit', { count: entries.length, max: FAQ_MAX_ENTRIES })}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 function AddSections({
@@ -1748,7 +2108,7 @@ function AddSections({
     <div className={styles.addSection}>
       <span>{t('addSection')}</span>
       {absent.map((section) => {
-        const later = section === 'courses' || section === 'forum';
+        const later = !isSectionOpen(section);
         return (
           <button
             key={section}

@@ -25,6 +25,20 @@ export const signInLinkMail = z.object({
   validMinutes: z.number().int().positive(),
 });
 
+/**
+ * Confirms that the address wants to follow a page (E-2, F-41): the link
+ * signs in, creating the account on first use, and starts the follow.
+ */
+export const followLinkMail = z.object({
+  kind: z.literal('follow_link'),
+  to: address,
+  locale: z.enum(locales),
+  /** Contains a secret; never logged. */
+  url: z.url({ protocol: /^https?$/ }),
+  validMinutes: z.number().int().positive(),
+  pageName: z.string().min(1).max(60),
+});
+
 /** Asks a person with parental responsibility to consent (ON-9, F-09). */
 export const guardianConsentMail = z.object({
   kind: z.literal('guardian_consent'),
@@ -37,6 +51,22 @@ export const guardianConsentMail = z.object({
   pageHost: z.string().min(1).max(300),
   /** The address of the person under 18 who asks. */
   requester: address,
+});
+
+/**
+ * Sends the person with parental responsibility the link to set up the
+ * payout account on their own device (F-53, point 1).
+ */
+export const payoutSetupMail = z.object({
+  kind: z.literal('payout_setup'),
+  to: address,
+  locale: z.enum(locales),
+  /** Contains a secret; never logged. */
+  url: z.url({ protocol: /^https?$/ }),
+  pageName: z.string().min(1).max(60),
+  /** The address of the person under 18 who asks. */
+  requester: address,
+  validDays: z.number().int().positive(),
 });
 
 const link = z.url({ protocol: /^https?$/ });
@@ -74,13 +104,64 @@ export const moderationNoticeMail = z.object({
   action: z.enum(['lock', 'unlock']),
   concerns: z.discriminatedUnion('type', [
     z.object({
-      type: z.enum(['page', 'post', 'product', 'message']),
+      type: z.enum(['page', 'post', 'product', 'message', 'comment']),
       /** The page's name, the post's title, the product's name, or the start of the message. */
       name: z.string().min(1).max(200),
     }),
     z.object({ type: z.literal('account') }),
   ]),
   reason: z.string().min(1).max(2000),
+  /**
+   * With a lock: the link to appeal it and until when (F-49, point 5). The
+   * key is in the part after `#`; a locked account cannot sign in.
+   */
+  appeal: z
+    .object({
+      url: link,
+      /** ISO 8601. */
+      expiresAt: z.iso.datetime({ offset: true }),
+      timeZone: z.string().min(1).max(64),
+    })
+    .optional(),
+});
+
+/** What an e-mail of the moderation names: content by its name, or the account. */
+const moderationConcerns = z.discriminatedUnion('type', [
+  z.object({
+    type: z.enum(['page', 'post', 'product', 'message', 'comment']),
+    name: z.string().min(1).max(200),
+  }),
+  z.object({ type: z.literal('account') }),
+]);
+
+/**
+ * The moderation decided an appeal against its lock and keeps the lock
+ * (F-49, point 5), with the reason of the person who decided. A granted
+ * appeal lifts the lock; that is told by the moderation notice of the unlock.
+ */
+export const appealRejectedMail = z.object({
+  kind: z.literal('appeal_rejected'),
+  to: address,
+  locale: z.enum(locales),
+  concerns: moderationConcerns,
+  reason: z.string().min(1).max(2000),
+});
+
+/**
+ * A report a person sent is dealt with (F-49, point 6): what they reported
+ * is locked, or nothing was locked. Without the moderation's reason: that is
+ * for the person concerned only.
+ */
+export const reportClosedMail = z.object({
+  kind: z.literal('report_closed'),
+  to: address,
+  locale: z.enum(locales),
+  outcome: z.enum(['locked', 'dismissed']),
+  concerns: z.object({
+    type: z.enum(['page', 'post', 'product', 'message', 'comment']),
+    /** Null once the content is gone: the e-mail then says «what you reported». */
+    name: z.string().min(1).max(200).nullable(),
+  }),
 });
 
 /**
@@ -172,6 +253,11 @@ export const membershipNoticeMail = z.object({
   /** The time zone the dates are shown in, e.g. Europe/Zurich. */
   timeZone: z.string().min(1).max(64),
   url: link,
+  /**
+   * joined only: the account has another membership at this page that will be
+   * billed again, as when a guest joins with a member's address (F-65).
+   */
+  alsoMember: z.boolean().default(false),
 });
 
 /**
@@ -237,6 +323,43 @@ export const pageClosingMail = z
   .refine((mail) => mail.access !== 'renews' || mail.event === 'withdrawn', {
     path: ['access'],
     message: 'A membership renews only once the closure is withdrawn',
+  });
+
+/**
+ * A paid tier deleted while memberships of it run (F-63): to a member, that
+ * the tier ends with their paid period (or ended); to a member who planned
+ * a change to it, that the change falls away and they stay where they are;
+ * and, should the creator take the deletion back after the message went
+ * out, that the tier stays.
+ */
+export const tierClosingMail = z
+  .object({
+    kind: z.literal('tier_closing'),
+    to: address,
+    locale: z.enum(locales),
+    event: z.enum(['closing', 'change_dropped', 'withdrawn']),
+    pageName: z.string().min(1).max(60),
+    /** The deleted tier. */
+    tierName: z.string().min(1).max(40),
+    /**
+     * until: the access ends on `date`; ended: it has ended; renews: the
+     * membership goes on, its next payment on `date` (withdrawn, or when a
+     * change falls away).
+     */
+    access: z.enum(['until', 'ended', 'renews']),
+    date: z.iso.datetime().nullable(),
+    /** The time zone the date is shown in, e.g. Europe/Zurich. */
+    timeZone: z.string().min(1).max(64),
+    /** The member's memberships in the fan area. */
+    url: link,
+  })
+  .refine((mail) => mail.access === 'ended' || mail.date !== null, {
+    path: ['date'],
+    message: 'A running membership needs its date',
+  })
+  .refine((mail) => mail.access !== 'renews' || mail.event !== 'closing', {
+    path: ['access'],
+    message: 'A membership of a tier that ends does not renew',
   });
 
 const receiptNumber = z.string().regex(/^[0-9]{4}-[0-9]{6,}$/);
@@ -418,9 +541,13 @@ export const platformAlertMail = z
 
 export const emailJob = z.discriminatedUnion('kind', [
   signInLinkMail,
+  followLinkMail,
   guardianConsentMail,
+  payoutSetupMail,
   newPostMail,
   moderationNoticeMail,
+  appealRejectedMail,
+  reportClosedMail,
   payoutNoticeMail,
   dataExportReadyMail,
   purchaseReceiptMail,
@@ -429,6 +556,7 @@ export const emailJob = z.discriminatedUnion('kind', [
   refundNoticeMail,
   disputeNoticeMail,
   pageClosingMail,
+  tierClosingMail,
   statementReadyMail,
   inboxPaidMail,
   inboxFreeMail,
@@ -438,9 +566,13 @@ export const emailJob = z.discriminatedUnion('kind', [
 
 export type EmailJob = z.infer<typeof emailJob>;
 export type SignInLinkMail = z.infer<typeof signInLinkMail>;
+export type FollowLinkMail = z.infer<typeof followLinkMail>;
 export type GuardianConsentMail = z.infer<typeof guardianConsentMail>;
+export type PayoutSetupMail = z.infer<typeof payoutSetupMail>;
 export type NewPostMail = z.infer<typeof newPostMail>;
 export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;
+export type AppealRejectedMail = z.infer<typeof appealRejectedMail>;
+export type ReportClosedMail = z.infer<typeof reportClosedMail>;
 export type PayoutNoticeMail = z.infer<typeof payoutNoticeMail>;
 export type DataExportReadyMail = z.infer<typeof dataExportReadyMail>;
 export type PurchaseReceiptMail = z.infer<typeof purchaseReceiptMail>;
@@ -449,6 +581,7 @@ export type PaymentRecoveryMail = z.infer<typeof paymentRecoveryMail>;
 export type RefundNoticeMail = z.infer<typeof refundNoticeMail>;
 export type DisputeNoticeMail = z.infer<typeof disputeNoticeMail>;
 export type PageClosingMail = z.infer<typeof pageClosingMail>;
+export type TierClosingMail = z.infer<typeof tierClosingMail>;
 export type StatementReadyMail = z.infer<typeof statementReadyMail>;
 export type InboxPaidMail = z.infer<typeof inboxPaidMail>;
 export type InboxFreeMail = z.infer<typeof inboxFreeMail>;
@@ -570,6 +703,20 @@ export const paymentsJob = z.discriminatedUnion('kind', [
    * lets them renew again. One job per closure at a time (its job id).
    */
   z.object({ kind: z.literal('closure'), creatorId: uuid, closureId: uuid }),
+  /** Tiers deleted with members (F-63): queues one `tier_closure` job for each with work left. */
+  z.object({ kind: z.literal('tier_closures') }),
+  /**
+   * Takes one tier closure a step on: cancels the memberships of the tier,
+   * lets go of changes to it, sends the messages, completes it once nobody
+   * holds the tier; withdrawn, lets them renew again. One job at a time.
+   */
+  z.object({ kind: z.literal('tier_closure'), creatorId: uuid, closureId: uuid }),
+  /**
+   * What deleted accounts leave at the provider (F-54): ends their
+   * memberships that still renew, closes their pages' payout accounts.
+   * Scheduled, and queued by the API right after a deletion.
+   */
+  z.object({ kind: z.literal('deleted_accounts') }),
 ]);
 
 export type PaymentsJob = z.infer<typeof paymentsJob>;
@@ -613,6 +760,14 @@ export function paymentsReversalJobId(recoveryId: string): string {
 export function paymentsClosureJobId(closureId: string): string {
   return `closure_${closureId}`;
 }
+
+/** One job per tier closure, as for a page (F-63). */
+export function paymentsTierClosureJobId(closureId: string): string {
+  return `tier_closure_${closureId}`;
+}
+
+/** One run for deleted accounts at a time: one queued while another waits adds none (F-54). */
+export const PAYMENTS_DELETED_ACCOUNTS_JOB_ID = 'deleted_accounts';
 
 /**
  * A transfer job gives up soon and is removed, so the next run of

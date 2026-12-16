@@ -216,6 +216,9 @@ interface PostOptions {
   readonly publishAt?: Date | null;
   readonly deletedAt?: Date | null;
   readonly glassShowTitle?: boolean;
+  readonly glassTeaser?: 'none' | 'short' | 'long';
+  readonly freeBody?: string;
+  readonly lockedBody?: string;
 }
 
 const FREE = 'Oben für alle sichtbar.';
@@ -231,8 +234,8 @@ async function mailing(
     data: {
       creatorId: w.creatorId,
       title: 'Neue Demo',
-      freeBody: FREE,
-      lockedBody: LOCKED,
+      freeBody: options.freeBody ?? FREE,
+      lockedBody: options.lockedBody ?? LOCKED,
       status,
       publishAt: options.publishAt ?? null,
       publishedAt:
@@ -243,16 +246,18 @@ async function mailing(
             : null,
       visibility: options.visibility ?? 'glass',
       deletedAt: options.deletedAt ?? null,
-      ...(options.glassShowTitle === undefined
+      ...(options.glassShowTitle === undefined && options.glassTeaser === undefined
         ? {}
         : {
             glassStrength: 2,
-            glassShowTitle: options.glassShowTitle,
+            glassShowTitle: options.glassShowTitle ?? true,
             glassShowDate: true,
             glassShowMediaCount: true,
             glassShowDuration: true,
             glassShowFileDetails: true,
             glassText: '',
+            glassTeaser: options.glassTeaser ?? 'none',
+            glassShowCommentCount: true,
           }),
     },
   });
@@ -371,6 +376,32 @@ describe('who gets the e-mail of a post', () => {
     // The owner, a member too, may read it as anyone may, and gets none.
     expect(rows.map((row) => row.userId)).toEqual([w.member, w.follower, w.english].sort());
     expect(rows.every((row) => row.whole)).toBe(true);
+  });
+
+  it('sends the teaser of a post without the mark to fans who may not read it (F-44)', async () => {
+    const w = await world();
+    const sentence = (n: number) => `Satz ${n} erzählt vom Abend im Studio.`;
+    const text = Array.from({ length: 30 }, (_, i) => sentence(i + 1)).join(' ');
+    const none = await mailing(w, { freeBody: '', lockedBody: text });
+    const first = deps();
+    await sendMailing(first.deps, { creatorId: w.creatorId, mailingId: none.mailingId });
+    expect(mailsOf(first.sent).find((mail) => !mail.whole)).toMatchObject({ text: '' });
+
+    const short = await mailing(w, { freeBody: '', lockedBody: text, glassTeaser: 'short' });
+    const second = deps();
+    await sendMailing(second.deps, { creatorId: w.creatorId, mailingId: short.mailingId });
+    const card = mailsOf(second.sent).find((mail) => !mail.whole);
+    expect(text.startsWith(card?.text ?? 'x')).toBe(true);
+    expect(card?.text.endsWith('Studio.')).toBe(true);
+    expect([...(card?.text ?? '')].length).toBeLessThanOrEqual(200);
+    expect(JSON.stringify(card)).not.toContain(sentence(10));
+    expect(mailsOf(second.sent).find((mail) => mail.whole)?.text).toBe(text);
+
+    // With the mark, the part above it, whatever the teaser.
+    const marked = await mailing(w, { glassTeaser: 'long' });
+    const third = deps();
+    await sendMailing(third.deps, { creatorId: w.creatorId, mailingId: marked.mailingId });
+    expect(mailsOf(third.sent).find((mail) => !mail.whole)).toMatchObject({ text: FREE });
   });
 
   it('leaves out the title where the glass hides it, and fans of a title-only post', async () => {

@@ -71,7 +71,13 @@ interface PostView {
   };
   priceKind: string;
   prices: { currency: string; amount: number; suggestedAmount: number | null }[];
-  media: { id: string; purpose: string; locked: boolean; status: string }[];
+  media: {
+    id: string;
+    purpose: string;
+    locked: boolean;
+    status: string;
+    description: string | null;
+  }[];
   poll: { options: { id: string; label: string; votes: number }[]; votes: number } | null;
   linkUrl: string | null;
   visibility: string;
@@ -86,6 +92,8 @@ interface Glass {
   showDuration: boolean;
   showFileDetails: boolean;
   text: string;
+  teaser: string;
+  showCommentCount: boolean;
 }
 
 interface Editor {
@@ -118,7 +126,7 @@ interface FanPost {
   audience: string;
   body: { free: string; locked: string | null };
   lockedLength: number;
-  media: { id: string; variants: string[] }[];
+  media: { id: string; variants: string[]; description: string | null }[];
   lockedMedia: number | null;
   poll: {
     options: { id: string; label: string; votes: number | null }[];
@@ -936,6 +944,61 @@ describe('who may read (V-1, V-2, V-4), through the one access check', () => {
     ).toEqual({ allowed: false, reason: 'not_found' });
   });
 
+  it('keeps a picture’s description for screen readers, one line of up to 300 (F-43)', async () => {
+    const { who, creatorId, userId } = await creator();
+    const image = await upload(creatorId, userId, 'image');
+    const other = await upload(creatorId, userId, 'image');
+    const { id, saved } = await createPost(
+      who,
+      creatorId,
+      post({
+        kind: 'image',
+        media: [
+          { id: image, locked: false, description: '  Mara am Flügel,\n  im Abendlicht  ' },
+          { id: other, locked: false, description: '   ' },
+        ],
+      }),
+    );
+    expect(saved.media.map((media) => media.description)).toEqual([
+      'Mara am Flügel, im Abendlicht',
+      null,
+    ]);
+    const url = `/v1/creators/${creatorId}/posts/${id}`;
+    // Without the field, as before: no description.
+    const plain = await ok<Editor>(
+      who,
+      'PUT',
+      url,
+      post({ kind: 'image', media: [{ id: image, locked: false }] }),
+    );
+    expect(plain.posts.posts.find((entry) => entry.id === id)?.media).toMatchObject([
+      { id: image, description: null },
+    ]);
+    await refused(
+      who,
+      'PUT',
+      url,
+      post({ kind: 'image', media: [{ id: image, locked: false, description: 'x'.repeat(301) }] }),
+      422,
+      'media_description_too_long',
+    );
+    await ok(
+      who,
+      'PUT',
+      url,
+      post({ kind: 'image', media: [{ id: image, locked: false, description: 'ü'.repeat(300) }] }),
+    );
+    const audio = await upload(creatorId, userId, 'audio');
+    await refused(
+      who,
+      'POST',
+      `/v1/creators/${creatorId}/posts`,
+      post({ kind: 'audio', media: [{ id: audio, locked: true, description: 'Ein Lied' }] }),
+      422,
+      'media_description_not_allowed',
+    );
+  });
+
   it('serves a post’s uploads through the post only', async () => {
     const { who, creatorId, userId } = await creator();
     const image = await upload(creatorId, userId, 'image');
@@ -1363,6 +1426,8 @@ describe('the frosted glass (section 9, M-1 to M-12)', () => {
     showDuration: true,
     showFileDetails: true,
     text: '',
+    teaser: 'none',
+    showCommentCount: true,
     ...overrides,
   });
   /** A picture as the worker leaves it: original, a large and three blurred versions. */
@@ -1470,8 +1535,8 @@ describe('the frosted glass (section 9, M-1 to M-12)', () => {
         )
       ).id;
     const gallery = await make('Galerie', 'image', [
-      { id: openImage, locked: false },
-      { id: lockedImage, locked: true },
+      { id: openImage, locked: false, description: 'Skizze der Bühne' },
+      { id: lockedImage, locked: true, description: 'Probe im Studio' },
     ]);
     await make('Film', 'video', [{ id: video, locked: true }]);
     await make('Hörprobe', 'audio', [{ id: audio, locked: true }]);
@@ -1501,6 +1566,9 @@ describe('the frosted glass (section 9, M-1 to M-12)', () => {
       ],
     });
     expect(guest.Galerie?.media.map((media) => media.id)).toEqual([openImage]);
+    // F-43: a description comes only with its picture.
+    expect(guest.Galerie?.media.map((media) => media.description)).toEqual(['Skizze der Bühne']);
+    expect(JSON.stringify(guest.Galerie)).not.toContain('Probe im Studio');
     expect(guest.Film?.lockedPreviews).toEqual([
       { purpose: 'video', picture: null, durationMs: 90_500, file: null },
     ]);
@@ -1528,6 +1596,10 @@ describe('the frosted glass (section 9, M-1 to M-12)', () => {
       lockedPreviews: [],
     });
     expect(member.Galerie?.media.map((media) => media.id)).toEqual([openImage, lockedImage]);
+    expect(member.Galerie?.media.map((media) => media.description)).toEqual([
+      'Skizze der Bühne',
+      'Probe im Studio',
+    ]);
 
     // Less through the glass of the page: details go, then the files and their number.
     await ok(
@@ -1720,6 +1792,86 @@ describe('the frosted glass (section 9, M-1 to M-12)', () => {
         'cursor_invalid',
       );
     }
+  });
+
+  it('lets the start of a post without the mark through, as long as set (F-44)', async () => {
+    const { who, creatorId, address } = await creator();
+    const tier = await paidTier(who, creatorId);
+    const sentence = (n: number) => `Satz ${n} erzählt vom Abend im Studio.`;
+    const text = Array.from({ length: 40 }, (_, i) => sentence(i + 1)).join(' ');
+    const { id } = await createPost(
+      who,
+      creatorId,
+      post({ title: 'Ohne Marke', body: { free: '', locked: text }, access: members }),
+    );
+    const { id: marked } = await createPost(
+      who,
+      creatorId,
+      post({ title: 'Mit Marke', body: { free: 'Oben frei.', locked: text }, access: members }),
+    );
+    const find = async (postId: string, as?: string) =>
+      (await fanPosts(who, address, as)).find((entry) => entry.id === postId);
+    const length = [...text].length;
+
+    // As before: without a teaser, all of it is locked.
+    expect(await find(id)).toMatchObject({
+      body: { free: '', locked: null },
+      lockedLength: length,
+    });
+
+    const url = `/v1/creators/${creatorId}/page/glass`;
+    const saved = await ok<Editor>(who, 'PUT', url, glass({ teaser: 'short' }));
+    expect(saved.glass.teaser).toBe('short');
+    await refused(who, 'PUT', url, glass({ teaser: 'alles' }), 400, 'validation_failed');
+    await refused(who, 'PUT', url, { ...glass(), teaser: undefined }, 400, 'validation_failed');
+
+    const short = await find(id);
+    expect(short?.body.locked).toBeNull();
+    expect(text.startsWith(short?.body.free ?? 'x')).toBe(true);
+    expect(short?.body.free.endsWith('Studio.')).toBe(true);
+    const shortLength = [...(short?.body.free ?? '')].length;
+    expect(shortLength).toBeGreaterThan(100);
+    expect(shortLength).toBeLessThanOrEqual(200);
+    // The placeholder lines stand for what is left behind the glass.
+    expect(short?.lockedLength).toBe(length - shortLength - 1);
+    // What lies beyond the teaser never leaves the server.
+    const guest = (await send(who, 'GET', `/v1/pages/${address}?as=guest`)).body;
+    expect(guest).toContain(sentence(2));
+    expect(guest).not.toContain(sentence(20));
+
+    // Longer with «long»; a post's own glass goes before the page's.
+    await ok(who, 'PUT', url, glass({ teaser: 'long' }));
+    const long = await find(id);
+    expect([...(long?.body.free ?? '')].length).toBeGreaterThan(shortLength);
+    expect([...(long?.body.free ?? '')].length).toBeLessThanOrEqual(500);
+    await ok(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/posts/${id}`,
+      post({
+        title: 'Ohne Marke',
+        body: { free: '', locked: text },
+        access: members,
+        glass: glass({ teaser: 'none' }),
+      }),
+    );
+    expect(await find(id)).toMatchObject({ body: { free: '' }, lockedLength: length });
+
+    // With the mark, the mark decides; a reader gets all of it; «only the title», nothing.
+    expect(await find(marked)).toMatchObject({ body: { free: 'Oben frei.', locked: null } });
+    expect((await find(marked, tier))?.body).toEqual({ free: 'Oben frei.', locked: text });
+    await ok(
+      who,
+      'PUT',
+      `/v1/creators/${creatorId}/posts/${id}`,
+      post({
+        title: 'Ohne Marke',
+        body: { free: '', locked: text },
+        access: members,
+        visibility: 'title',
+      }),
+    );
+    expect(await find(id)).toMatchObject({ body: { free: '', locked: null }, lockedLength: 0 });
   });
 
   it('never puts what the glass hides into the answer, for any kind (BAUPLAN 9)', async () => {

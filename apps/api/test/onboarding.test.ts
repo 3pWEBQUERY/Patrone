@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
-import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
+import {
+  createPrismaClient,
+  databaseFromClient,
+  openPayoutAccount,
+  type Database,
+  type PrismaClient,
+} from '@aera/db';
 import { createTestDatabase, payTestMembership, type TestDatabase } from '@aera/db/testing';
 import { GUARDIAN_CONSENT_TEXT_VERSION, MEASUREMENT_CONSENT_VERSION } from '@aera/domain';
 import { createTestApp, type TestApp } from './helpers.js';
@@ -54,7 +60,13 @@ const ADULT = { day: '2', month: '4', year: '1990' };
 const MINOR = { day: '15', month: '06', year: '2009' };
 
 interface State {
-  person: { email: string; birthDate: unknown; minor: boolean | null; measurementConsent: boolean };
+  person: {
+    email: string;
+    birthDate: unknown;
+    birthDateLocked: boolean;
+    minor: boolean | null;
+    measurementConsent: boolean;
+  };
   creator: {
     id: string;
     address: string;
@@ -170,7 +182,13 @@ describe('the state of the onboarding', () => {
     const response = await send(who, 'GET', '/v1/onboarding');
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({
-      person: { email, birthDate: null, minor: null, measurementConsent: false },
+      person: {
+        email,
+        birthDate: null,
+        birthDateLocked: false,
+        minor: null,
+        measurementConsent: false,
+      },
       creator: null,
       resume: 'name',
       settings: {
@@ -181,6 +199,8 @@ describe('the state of the onboarding', () => {
         priceMax: 99_900,
         pictureMaxBytes: test.config.media.imageMaxBytes,
         measurementConsentVersion: MEASUREMENT_CONSENT_VERSION,
+        // Where step 1 points once the birth date is fixed (F-37).
+        supportEmail: test.config.supportEmail,
       },
     });
   });
@@ -783,6 +803,78 @@ describe('under 18 (ON-9, F-09)', () => {
       consent('Eva Lindqvist', `${unique('eva')}@example.test`),
       429,
       'rate_limited',
+    );
+  });
+
+  it('keeps the birth date once the payout is set up; support allows one change (F-37)', async () => {
+    const { who, address, email, creatorId, state } = await opened();
+    expect(state.person.birthDateLocked).toBe(false);
+    const ready = {
+      transfers: 'active',
+      payouts: 'active',
+      actionNeeded: false,
+      deadline: null,
+      reasons: [],
+      closed: false,
+    } as const;
+    // Not yet set up: the date can still change.
+    await openPayoutAccount(db.forCreator(creatorId), {
+      providerAccountId: unique('acct'),
+      holder: 'creator',
+      guardianConsentId: null,
+      country: 'CH',
+      state: { ...ready, transfers: 'pending', payouts: 'pending', actionNeeded: true },
+      candidate: false,
+      at: clock,
+    });
+    const changed = await step(
+      who,
+      'name',
+      nameStep(address, { birthDate: { ...ADULT, day: '3' } }),
+    );
+    expect(changed.person).toMatchObject({ birthDate: { day: 3 }, birthDateLocked: false });
+
+    await client.payoutAccount.updateMany({
+      where: { creatorId },
+      data: { transfersStatus: 'active', payoutsStatus: 'active', actionNeeded: false },
+    });
+    const locked = (await send(who, 'GET', '/v1/onboarding')).json<State>();
+    expect(locked.person.birthDateLocked).toBe(true);
+    // The rest of step 1 still changes; the same date passes.
+    const renamed = await step(
+      who,
+      'name',
+      nameStep(address, { name: 'Mara N.', birthDate: { ...ADULT, day: '3' } }),
+    );
+    expect(renamed.creator?.name).toBe('Mara N.');
+    await expectRefusal(
+      who,
+      'name',
+      nameStep(address, { birthDate: ADULT }),
+      409,
+      'birth_date_locked',
+    );
+
+    // Support allows one more change; it is used up by it.
+    const user = await client.user.findUniqueOrThrow({ where: { email } });
+    expect(
+      await db.onboarding.unlockBirthDate(user.id, {
+        actorUserId: user.id,
+        reason: 'Ausweis geprüft',
+        at: clock,
+      }),
+    ).toBe(true);
+    expect((await send(who, 'GET', '/v1/onboarding')).json<State>().person.birthDateLocked).toBe(
+      false,
+    );
+    const corrected = await step(who, 'name', nameStep(address, { birthDate: ADULT }));
+    expect(corrected.person).toMatchObject({ birthDate: { day: 2 }, birthDateLocked: true });
+    await expectRefusal(
+      who,
+      'name',
+      nameStep(address, { birthDate: { ...ADULT, day: '4' } }),
+      409,
+      'birth_date_locked',
     );
   });
 

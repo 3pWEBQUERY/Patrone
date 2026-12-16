@@ -3,11 +3,17 @@ import pg from 'pg';
 import {
   createPrismaClient,
   databaseFromClient,
+  markTransferSent,
   openPayoutAccount,
+  postJournal,
+  scheduleTransfer,
   type Database,
   type PrismaClient,
 } from '@aera/db';
 import { createTestDatabase, payTestMembership, type TestDatabase } from '@aera/db/testing';
+import { money, paymentJournal, splitPayment } from '@aera/domain';
+import { ProviderError } from '@aera/payments';
+import { createMemoryProvider } from '@aera/payments/testing';
 import { createTestApp, type TestApp } from './helpers.js';
 import { ANONYMOUS, as, cookieNames, signIn, type Identity } from './sign-in.js';
 
@@ -25,6 +31,7 @@ let testDb: TestDatabase;
 let client: PrismaClient;
 let db: Database;
 let test: TestApp;
+const provider = createMemoryProvider();
 const clock = new Date('2026-12-12T09:00:00.000Z');
 const at = (offset: number) => new Date(clock.getTime() + offset);
 
@@ -37,6 +44,7 @@ beforeAll(async () => {
     {
       db,
       pool: new pg.Pool({ connectionString: testDb.url, max: 2 }),
+      provider,
       now: () => clock,
     },
   );
@@ -110,6 +118,8 @@ interface DeletionBody {
   email: string;
   pages: { creatorId: string; pageName: string | null; pageHost: string }[];
   blockers: string[];
+  runningMemberships: number;
+  payoutAccounts: number;
   trashDays: number;
 }
 
@@ -133,6 +143,8 @@ describe('what a deletion does and what stops it (F-15, F-54)', () => {
       email: fan.email,
       pages: [],
       blockers: [],
+      runningMemberships: 0,
+      payoutAccounts: 0,
       trashDays: test.config.trashRetentionDays,
     });
   });
@@ -149,24 +161,29 @@ describe('what a deletion does and what stops it (F-15, F-54)', () => {
         },
       ],
       blockers: [],
+      runningMemberships: 0,
+      payoutAccounts: 0,
       trashDays: test.config.trashRetentionDays,
     });
   });
 
-  it('is stopped by paid members of one’s page and by one’s own paid membership', async () => {
+  it('is stopped by paid members of one’s page; one’s own membership only ends (point 2)', async () => {
     const mira = await creator('Mira Paid');
     const fan = await person();
     await subscribe(fan.userId, mira.creatorId, mira.tierId);
     expect((await state(mira.who)).blockers).toEqual(['paid_members']);
-    expect((await state(fan)).blockers).toEqual(['paid_membership']);
+    const refused = await remove(mira.who, mira.who.email);
+    expect(refused.statusCode).toBe(409);
+    expect(errorCode(refused)).toBe('deletion_blocked');
 
-    for (const who of [mira.who, fan]) {
-      const refused = await remove(who, who.email);
-      expect(refused.statusCode).toBe(409);
-      expect(errorCode(refused)).toBe('deletion_blocked');
-    }
-    const kept = await client.user.findUniqueOrThrow({ where: { id: fan.userId } });
-    expect(kept).toMatchObject({ email: fan.email, anonymizedAt: null });
+    // The page says before the confirmation that it ends at once.
+    expect(await state(fan)).toMatchObject({ blockers: [], runningMemberships: 1 });
+    const runs = test.paymentJobs.deletedAccounts;
+    expect((await remove(fan, fan.email)).statusCode).toBe(204);
+    // The worker ends it at Stripe.
+    expect(test.paymentJobs.deletedAccounts).toBe(runs + 1);
+    const gone = await client.user.findUniqueOrThrow({ where: { id: fan.userId } });
+    expect(gone.anonymizedAt).toEqual(clock);
   });
 
   it('is not stopped by a membership that was given for free', async () => {
@@ -186,30 +203,134 @@ describe('what a deletion does and what stops it (F-15, F-54)', () => {
     expect((await state(mira.who)).blockers).toEqual([]);
   });
 
-  it('is stopped by a payout account and by an export being written', async () => {
+  it('waits until the pages are paid out, then leaves the account to be closed (point 1)', async () => {
     const mira = await creator('Mira Payout');
-    await openPayoutAccount(db.forCreator(mira.creatorId), {
-      providerAccountId: `acct_${unique('x')}`,
+    const opened = await provider.createAccount({
+      creatorId: mira.creatorId,
+      holder: 'creator',
+      country: 'CH',
+      email: mira.who.email,
+      displayName: 'Mira Payout',
+      locale: 'de-CH',
+      idempotencyKey: `account/${mira.creatorId}`,
+    });
+    const { account } = await openPayoutAccount(db.forCreator(mira.creatorId), {
+      providerAccountId: opened.id,
       holder: 'creator',
       guardianConsentId: null,
       country: 'CH',
       candidate: false,
-      state: {
-        transfers: 'pending',
-        payouts: 'pending',
-        actionNeeded: true,
-        deadline: null,
-        reasons: [],
-        closed: false,
-      },
+      state: opened,
       at: clock,
     });
-    await client.dataExport.create({ data: { userId: mira.who.userId, locale: 'de-CH' } });
-    expect((await state(mira.who)).blockers).toEqual(['payout_account', 'export_running']);
+    // An account that holds nothing stops nothing; it is closed afterwards.
+    expect(await state(mira.who)).toMatchObject({ blockers: [], payoutAccounts: 1 });
+
+    // Stripe still holds money for it, on its way to the bank.
+    provider.pending.set(opened.id, [{ currency: 'EUR', amount: 1200n }]);
+    expect((await state(mira.who)).blockers).toEqual(['payout_pending']);
     const refused = await remove(mira.who, mira.who.email);
     expect(refused.statusCode).toBe(409);
+    expect(errorCode(refused)).toBe('deletion_blocked');
     const page = await client.page.findUniqueOrThrow({ where: { creatorId: mira.creatorId } });
     expect(page).toMatchObject({ name: 'Mira Payout', publishedAt: at(-DAY) });
+    provider.pending.delete(opened.id);
+
+    // Stripe does not answer: nobody can tell, so it waits.
+    provider.failNext('retrieveBalance', new ProviderError('unavailable', 'Stripe is down'));
+    expect((await state(mira.who)).blockers).toEqual(['payout_unknown']);
+
+    // Aera still owes the page a share: Stripe is not even asked.
+    const posted = await postJournal(
+      db,
+      paymentJournal({
+        creatorId: mira.creatorId,
+        idempotencyKey: unique('payment'),
+        occurredAt: at(-DAY),
+        split: splitPayment({
+          gross: money(1000, 'CHF'),
+          tax: money(0, 'CHF'),
+          paymentFee: money(60, 'CHF'),
+          platformFee: money(50, 'CHF'),
+        }),
+      }),
+    );
+    const { transfer } = await scheduleTransfer(db, {
+      creatorId: mira.creatorId,
+      paymentId: posted.journal.id,
+      sourceChargeId: null,
+      dueAt: at(DAY),
+    });
+    await client.dataExport.create({ data: { userId: mira.who.userId, locale: 'de-CH' } });
+    const asked = provider.calls.length;
+    expect((await state(mira.who)).blockers).toEqual(['payout_pending', 'export_running']);
+    expect(provider.calls.slice(asked)).toEqual([]);
+
+    // Sent to Stripe and the export written: the deletion goes through.
+    await client.transfer.update({
+      where: { id: transfer.id },
+      data: { sendAmount: transfer.amount },
+    });
+    await markTransferSent(db, {
+      creatorId: mira.creatorId,
+      transferId: transfer.id,
+      payoutAccountId: account.id,
+      providerTransferId: `tr_${unique('x')}`,
+      at: clock,
+    });
+    await client.dataExport.deleteMany({ where: { userId: mira.who.userId } });
+    expect((await state(mira.who)).blockers).toEqual([]);
+    const runs = test.paymentJobs.deletedAccounts;
+    expect((await remove(mira.who, mira.who.email)).statusCode).toBe(204);
+    expect(test.paymentJobs.deletedAccounts).toBe(runs + 1);
+  });
+
+  it('waits when Aera has no way to ask Stripe about a payout account', async () => {
+    const lonely = await createTestApp(
+      { rateLimitPerMinute: 5000, logLevel: 'warn' },
+      {
+        db,
+        pool: new pg.Pool({ connectionString: testDb.url, max: 2 }),
+        provider: null,
+        now: () => clock,
+      },
+    );
+    await lonely.app.ready();
+    try {
+      const mira = await creator('Mira Lonely');
+      await openPayoutAccount(db.forCreator(mira.creatorId), {
+        providerAccountId: `acct_${unique('x')}`,
+        holder: 'creator',
+        guardianConsentId: null,
+        country: 'CH',
+        candidate: false,
+        state: {
+          transfers: 'pending',
+          payouts: 'pending',
+          actionNeeded: true,
+          deadline: null,
+          reasons: [],
+          closed: false,
+        },
+        at: clock,
+      });
+      const response = await lonely.app.inject(
+        as(mira.who, { method: 'GET', url: '/v1/me/deletion' }),
+      );
+      expect(response.json<DeletionBody>().blockers).toEqual(['payout_unknown']);
+    } finally {
+      await lonely.close();
+    }
+  });
+
+  it('deletes even when the run for Stripe cannot be queued; the schedule takes it', async () => {
+    const fan = await person();
+    test.paymentJobs.failing = true;
+    try {
+      expect((await remove(fan, fan.email)).statusCode).toBe(204);
+    } finally {
+      test.paymentJobs.failing = false;
+    }
   });
 });
 

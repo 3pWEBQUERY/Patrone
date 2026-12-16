@@ -20,6 +20,7 @@ import {
   useWhen,
   type AreaProps,
 } from './common';
+import { AppealsCard } from './AppealsCard';
 import { PayoutReviewsCard } from './PayoutReviewArea';
 import { ReviewCard } from './ReviewCard';
 import {
@@ -43,7 +44,7 @@ function withMore(items: readonly QueueItem[], more: readonly QueueItem[]): Queu
 
 // ── The queue (A-1 to A-3) ───────────────────────────────────────────────
 
-export function QueueArea({ heading, csrfToken }: AreaProps) {
+export function QueueArea({ heading, csrfToken, userId }: AreaProps) {
   const t = useTranslations('admin');
   const toast = useToast();
   const problem = useAdminError();
@@ -117,6 +118,7 @@ export function QueueArea({ heading, csrfToken }: AreaProps) {
         }
       />
       <PayoutReviewsCard />
+      <AppealsCard csrfToken={csrfToken} userId={userId} />
       <div className={studio.tools}>
         <SegmentedControl<QueueStatus>
           legend={<span className="sr-only">{t('queue.filter')}</span>}
@@ -392,6 +394,9 @@ export function ReportArea({
                 report.kind === 'spot_check'
                   ? [t('report.reporter'), t('report.spotCheck')]
                   : [t('report.reporter'), report.reporter?.email ?? '–'],
+                report.reason === null
+                  ? null
+                  : [t('report.reportReason'), t(`reason.${report.reason}`)],
                 report.rightsHolder === null
                   ? null
                   : [t('report.rightsHolder'), report.rightsHolder],

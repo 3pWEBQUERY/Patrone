@@ -6,8 +6,21 @@ import {
   isLive,
   rulesInForce,
 } from '@aera/domain';
-import { GLASS_SELECT, glassOfPage, glassOfPost, loadPostRules, type TenantModels } from '@aera/db';
-import type { BatchResolvers, MediaHolders, ResourceResolvers } from './access-control.js';
+import {
+  GLASS_SELECT,
+  glassOfPage,
+  glassOfPost,
+  liveAndTrashed,
+  loadPostRules,
+  readerTiersOf,
+  type TenantModels,
+} from '@aera/db';
+import type {
+  BatchResolvers,
+  MediaHolders,
+  ResolvedResource,
+  ResourceResolvers,
+} from './access-control.js';
 
 /**
  * The rules of each resource type, as the one access check asks them: tiers
@@ -19,8 +32,9 @@ import type { BatchResolvers, MediaHolders, ResourceResolvers } from './access-c
 
 /**
  * What a tier and a product grant: a tier is for its members, a product for
- * whoever bought it. Deleted ones are not there. The one access check asks
- * these; nothing else decides.
+ * whoever bought it. Deleted tiers are not there; a deleted product stays
+ * for its buyers (F-59). The one access check asks these; nothing else
+ * decides.
  */
 export const offerResolvers: ResourceResolvers = {
   async tier(tenant, id) {
@@ -28,22 +42,30 @@ export const offerResolvers: ResourceResolvers = {
     return tier === null ? null : { rules: [{ kind: 'tiers', tierIds: [tier.id] }] };
   },
   async product(tenant, id) {
-    const product = await tenant.product.findUnique({
-      where: { id },
-      select: { lockedAt: true },
-    });
-    return product === null
+    const [product] = await liveAndTrashed((trash) =>
+      tenant.product.findMany({
+        where: { id, ...trash },
+        select: { lockedAt: true, deletedAt: true },
+      }),
+    );
+    return product === undefined
       ? null
-      : { rules: [{ kind: 'purchase' }], locked: product.lockedAt !== null };
+      : {
+          rules: [{ kind: 'purchase' }],
+          locked: product.lockedAt !== null,
+          ...(product.deletedAt === null ? {} : { trashed: true }),
+        };
   },
 };
 
-/** The files of a product are for whoever may have the product. */
+/** The files of a product are for whoever may have the product, also in the trash (F-59). */
 export const productFileHolders: MediaHolders = async (tenant, mediaId) => {
-  const products = await tenant.product.findMany({
-    where: { files: { some: { mediaId } } },
-    select: { id: true, lockedAt: true },
-  });
+  const products = await liveAndTrashed((trash) =>
+    tenant.product.findMany({
+      where: { files: { some: { mediaId } }, ...trash },
+      select: { id: true, lockedAt: true },
+    }),
+  );
   return products.map((product) => ({
     type: 'product' as const,
     id: product.id,
@@ -71,16 +93,29 @@ export async function postOffersOf(tenant: TenantModels): Promise<PostOffers> {
  * Who may read posts. A draft page is for its team only (S-1): there no rule
  * opens a post but in the team's preview. On a live page, and in the
  * preview, a live post is open to whom its rules in force say; drafts and
- * posts not yet due are for the team only.
+ * posts not yet due are for the team only. A post in the trash that was
+ * live is for those who bought it, and only them (F-59). «Members» means
+ * the paid tiers on the page and those deleted that still have members
+ * until the last of those ends (F-63).
  */
 export const postBatchResolvers: BatchResolvers = {
   async post(tenant, ids, { now, preview }) {
     const [posts, offers, page] = await Promise.all([
-      tenant.post.findMany({
-        where: { id: { in: [...ids] } },
-        select: { id: true, status: true, publishAt: true, visibility: true, lockedAt: true },
-      }),
-      postOffersOf(tenant),
+      liveAndTrashed((trash) =>
+        tenant.post.findMany({
+          where: { id: { in: [...ids] }, ...trash },
+          select: {
+            id: true,
+            status: true,
+            publishAt: true,
+            visibility: true,
+            lockedAt: true,
+            deletedAt: true,
+          },
+        }),
+      ),
+      // A tier deleted while it had members still opens its posts to them (F-63).
+      readerTiersOf(tenant),
       tenant.page.findUnique({
         where: { creatorId: tenant.creatorId },
         select: { publishedAt: true },
@@ -93,17 +128,27 @@ export const postBatchResolvers: BatchResolvers = {
       posts.map((post) => post.id),
     );
     return new Map(
-      posts.map((post) => [
-        post.id,
-        {
-          rules:
-            open && isLive(post, now)
-              ? rulesInForce(rules.get(post.id) ?? [], offers.paidTierIds, now)
-              : [],
-          card: cardRules(post, open, now),
-          locked: post.lockedAt !== null,
-        },
-      ]),
+      posts.map((post): [string, ResolvedResource] => {
+        const live = open && isLive(post, now);
+        if (post.deletedAt !== null) {
+          return [
+            post.id,
+            {
+              rules: live ? [{ kind: 'purchase' }] : [],
+              locked: post.lockedAt !== null,
+              trashed: true,
+            },
+          ];
+        }
+        return [
+          post.id,
+          {
+            rules: live ? rulesInForce(rules.get(post.id) ?? [], offers.paidTierIds, now) : [],
+            card: cardRules(post, open, now),
+            locked: post.lockedAt !== null,
+          },
+        ];
+      }),
     );
   },
 };

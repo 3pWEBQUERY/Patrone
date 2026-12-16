@@ -214,15 +214,22 @@ export function createPayoutControl(client: PrismaClient): PayoutControl {
           payoutReview: { select: { createdAt: true } },
           payoutHolds: { where: { releasedAt: null }, select: HOLD, take: 1 },
           members: { where: { role: 'owner' }, select: { user: { select: { lockedAt: true } } } },
+          payoutAccounts: {
+            where: { replacedAt: null, candidate: false },
+            select: { guardianConsent: { select: { replacedAt: true } } },
+            take: 1,
+          },
         },
       });
       if (creator === null) return null;
       const hold = creator.payoutHolds[0] ?? null;
+      const consent = creator.payoutAccounts[0]?.guardianConsent ?? null;
       const state = {
         reviewed: creator.payoutReview !== null,
         held: hold !== null,
         pageLocked: creator.lockedAt !== null,
         ownerLocked: creator.members.some((member) => member.user.lockedAt !== null),
+        holderReplaced: consent !== null && consent.replacedAt !== null,
       };
       return {
         reviewedAt: creator.payoutReview?.createdAt ?? null,

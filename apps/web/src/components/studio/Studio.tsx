@@ -5,6 +5,7 @@ import {
   formatMoney,
   MEMBER_NOTE_MAX_LENGTH,
   memberNoteTooLong,
+  currencyOfCountry,
   money,
   normalizeMemberNote,
   PAGE_CITY_MAX_LENGTH,
@@ -50,7 +51,7 @@ import {
   type RefObject,
 } from 'react';
 import { callApi } from '../../auth/api';
-import { SECURITY_PATH } from '../../auth/session';
+import { securityPathFrom } from '../../auth/return-path';
 import { inboxTask } from '../inbox/model';
 import { StudioInbox, useLiveInboxTask } from '../inbox/StudioInbox';
 import { useNow } from '../inbox/useNow';
@@ -84,6 +85,7 @@ import {
 import { useAccessText, useDay } from '../page/PostCards';
 import { accessLabel, postDate } from '../page/posts';
 import {
+  channelText,
   checkDiscount,
   discountFormOf,
   featureState,
@@ -132,7 +134,8 @@ function useLatest<T>(value: T): RefObject<T> {
 export type StudioDialog =
   | { kind: 'tier' | 'product'; id: string | null }
   | { kind: 'post'; post: PostEditView | null }
-  | { kind: 'collections' };
+  | { kind: 'collections' }
+  | { kind: 'look' };
 
 /** A change on the card «Entdecken» (F-29). */
 export interface DiscoveryChange {
@@ -153,9 +156,13 @@ export interface StudioProps {
   /** An open task of the checklist: done on the page. */
   onTask: (action: TaskAction) => void;
   onTipSet: (id: TipSetId) => void;
+  /** Sets the main currency; true once saved. */
+  onMainCurrency: (code: string) => Promise<boolean>;
   onColor: (hex: string) => void;
   /** The card «Entdecken»: listed in the feed and the place on the card; true when saved. */
   onDiscovery: (change: DiscoveryChange) => Promise<boolean>;
+  /** «Erstellt mit Aera» on the Pro plan (F-12); true when saved. */
+  onMadeWith: (shown: boolean) => Promise<boolean>;
   onCopy: () => void;
   /** Back to the page in edit mode. */
   onPage: () => void;
@@ -260,6 +267,9 @@ export function Studio(props: StudioProps) {
           <InsightsArea
             heading={heading}
             creatorId={creatorId}
+            csrfToken={props.csrfToken}
+            address={view.address}
+            domain={view.settings.domain}
             main={view.currency}
             hasPayments={studio.recentPayments.length > 0}
           />
@@ -1345,7 +1355,7 @@ function MembersArea(props: PanelProps) {
             <table className={styles.grid}>
               <thead>
                 <tr>
-                  <th>{t('columnEmail')}</th>
+                  <th>{t('columnName')}</th>
                   <th>{t('columnTier')}</th>
                   <th className={styles.hideS}>{t('columnSince')}</th>
                   <th>{t('columnStatus')}</th>
@@ -1444,8 +1454,10 @@ function MemberRow({ member, onOpen }: { member: MemberView; onOpen: () => void 
     <tr>
       <td>
         <button type="button" className={styles.link} data-member={member.userId} onClick={onOpen}>
-          {member.email ?? t('deletedAccount')}
+          {member.email === null ? t('deletedAccount') : (member.name ?? member.email)}
         </button>
+        {/* Template: the name, with the e-mail address small below it (F-46). */}
+        {member.email !== null && member.name !== null && <small>{member.email}</small>}
       </td>
       <td>{member.tier.name ?? t('tierGone')}</td>
       <td className={styles.hideS}>{shortDay(member.since)}</td>
@@ -1456,7 +1468,7 @@ function MemberRow({ member, onOpen }: { member: MemberView; onOpen: () => void 
         {member.email === null ? null : member.note === null ? (
           <TextButton
             className={styles.noteButton}
-            aria-label={t('writeNoteFor', { email: member.email })}
+            aria-label={t('writeNoteFor', { email: member.name ?? member.email })}
             onClick={onOpen}
           >
             {t('writeNote')}
@@ -1483,6 +1495,7 @@ function MemberDialog({
   onClosed: () => void;
 }) {
   const t = useTranslations('studio.members');
+  const channels = useTranslations('studio.channels');
   const common = useTranslations('common');
   const toast = useToast();
   const general = useGeneralError();
@@ -1539,7 +1552,8 @@ function MemberDialog({
         // The toast would sit behind the dialog; it shows once it has closed.
         if (told.current !== null) toast.show(told.current);
       }}
-      title={member.email ?? t('deletedAccount')}
+      title={member.email === null ? t('deletedAccount') : (member.name ?? member.email)}
+      lede={member.email !== null && member.name !== null ? member.email : undefined}
       closeLabel={common('close')}
       actions={
         deleted ? undefined : (
@@ -1566,6 +1580,12 @@ function MemberDialog({
           <Icon name="tick" />
           <span>
             {t('status')}: <b>{memberStatusText(member, t, date)}</b>
+          </span>
+        </li>
+        <li data-member-origin>
+          <Icon name="tick" />
+          <span>
+            {t('origin')}: <b>{channelText(member.origin, channels)}</b>
           </span>
         </li>
       </ul>
@@ -1603,12 +1623,27 @@ function MemberDialog({
  * with its reason and whom to ask first, then a lock, then the short look
  * before the first payout.
  */
-function TransferWaitNotice({ control }: { control: PayoutsView['control'] }) {
+function TransferWaitNotice({
+  control,
+  guardian,
+}: {
+  control: PayoutsView['control'];
+  guardian: PayoutsView['guardian'];
+}) {
   const t = useTranslations('studio.income');
+  const dialog = useTranslations('page.launch.payoutDialog');
   const wait = mainWaitOf(control.waits);
   if (wait === null) return null;
   if (wait === 'review') return <p className={styles.waitQuiet}>{t('waitReview')}</p>;
   if (wait === 'locked') return <p className={styles.band}>{t('waitLocked')}</p>;
+  // Another person consented (F-53, point 3).
+  if (wait === 'holder') {
+    return (
+      <p className={styles.band} data-wait="holder">
+        {t('waitHolder', { name: guardian?.name ?? dialog('guardianFallback') })}
+      </p>
+    );
+  }
   const { hold, supportEmail } = control;
   return (
     <div className={styles.wait}>
@@ -1649,6 +1684,7 @@ function IncomeArea(props: PanelProps) {
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const base = `/v1/creators/${view.creatorId}/payouts`;
   const [filter, setFilter] = useState<IncomeFilter>('all');
   const income = useIncome(view.creatorId, filter);
@@ -1756,6 +1792,14 @@ function IncomeArea(props: PanelProps) {
 
   const step = payoutStep(payouts);
   const account = payouts.account;
+  // Aera suggests the currency of the account's country and never switches it itself (F-39).
+  const countryCurrency = account === null ? null : currencyOfCountry(account.country);
+  const suggested =
+    countryCurrency !== null &&
+    countryCurrency !== view.currency &&
+    view.settings.currencies.includes(countryCurrency)
+      ? countryCurrency
+      : null;
   const note = account === null ? null : accountNote(account);
   const ready = payouts.ready;
   const regions = new Intl.DisplayNames([locale], { type: 'region' });
@@ -1807,7 +1851,7 @@ function IncomeArea(props: PanelProps) {
     <>
       {head}
       {band}
-      <TransferWaitNotice control={payouts.control} />
+      <TransferWaitNotice control={payouts.control} guardian={payouts.guardian} />
       <div className={styles.kpis}>
         <BalanceKpi
           creatorId={view.creatorId}
@@ -1882,12 +1926,44 @@ function IncomeArea(props: PanelProps) {
                     country: regions.of(account.country) ?? account.country,
                   }),
                   account.holder === 'guardian' ? t('accountGuardian') : '',
+                  // After a rejection: whom to ask, or that a new account is allowed (F-53, point 4).
+                  account.state !== 'rejected'
+                    ? ''
+                    : account.newAccountAllowed
+                      ? t('accountNewAllowed')
+                      : payouts.control.supportEmail === null
+                        ? ''
+                        : t('accountRejectedSupport', { email: payouts.control.supportEmail }),
                 ]
                   .filter((part) => part !== '')
                   .join(' ')}
           </small>
           {accountAction}
         </div>
+        {suggested !== null && account !== null && (
+          <div className={styles.setting} data-currency-hint={suggested}>
+            <b>{t('currencyHint')}</b>
+            <small>
+              {t('currencyHintText', {
+                country: regions.of(account.country) ?? account.country,
+                suggested,
+                main: view.currency,
+              })}
+            </small>
+            <Button
+              variant="line"
+              size="small"
+              disabled={switching}
+              aria-busy={switching || undefined}
+              onClick={() => {
+                setSwitching(true);
+                void props.onMainCurrency(suggested).finally(() => setSwitching(false));
+              }}
+            >
+              {t('currencyHintAction', { currency: suggested })}
+            </Button>
+          </div>
+        )}
         {payouts.payouts.length > 0 && (
           <ReadTable title={t('payouts')}>
             <table className={styles.grid}>
@@ -2015,12 +2091,50 @@ function DiscoverySettings({
   );
 }
 
+/** «Erstellt mit Aera» on the Pro plan (S-7, F-12); the standard plan has no switch. */
+function MadeWithSetting({
+  view,
+  onMadeWith,
+}: {
+  view: PageEditorView;
+  onMadeWith: (shown: boolean) => Promise<boolean>;
+}) {
+  const t = useTranslations('studio.settings');
+  const toast = useToast();
+  const [switching, setSwitching] = useState(false);
+
+  async function switchShown(shown: boolean) {
+    if (switching) return;
+    setSwitching(true);
+    const ok = await onMadeWith(shown);
+    setSwitching(false);
+    if (ok) toast.announce(t(shown ? 'madeWithOn' : 'madeWithOff'));
+  }
+
+  return (
+    <div className={styles.features}>
+      <SwitchList>
+        <SwitchRow
+          label={t('madeWith')}
+          description={t('madeWithText')}
+          note={t('pro')}
+          data-setting="made-with"
+          checked={view.madeWith}
+          aria-busy={switching || undefined}
+          onChange={(event) => void switchShown(event.target.checked)}
+        />
+      </SwitchList>
+    </div>
+  );
+}
+
 function SettingsArea(props: PanelProps) {
   const { heading, studio, setStudio, view, csrfToken, general, secondFactor } = props;
   const t = useTranslations('studio.settings');
   const nav = useTranslations('studio.nav');
   const areasT = useTranslations('onboarding.areas');
   const colors = useTranslations('onboarding.look');
+  const lookT = useTranslations('page.look');
   const toast = useToast();
   const host = pageHost(view.address, view.settings.domain);
   const [busy, setBusy] = useState<Area | null>(null);
@@ -2080,6 +2194,7 @@ function SettingsArea(props: PanelProps) {
         </div>
       </Card>
       <Card title={t('design')}>
+        {view.plan === 'pro' && <MadeWithSetting view={view} onMadeWith={props.onMadeWith} />}
         <div className={styles.setting}>
           <b>{t('color')}</b>
           <small>{t('colorText')}</small>
@@ -2105,6 +2220,18 @@ function SettingsArea(props: PanelProps) {
           </fieldset>
         </div>
         <div className={styles.setting}>
+          <b>{t('look')}</b>
+          <small>
+            {t('lookText', {
+              font: lookT(`fonts.${view.font}`),
+              mode: lookT(`modes.${view.mode}`),
+            })}
+          </small>
+          <Button variant="line" size="small" onClick={() => props.onOpen({ kind: 'look' })}>
+            {t('lookChange')}
+          </Button>
+        </div>
+        <div className={styles.setting}>
           <b>{t('pictures')}</b>
           <small>{t('picturesText')}</small>
           <Button variant="line" size="small" onClick={props.onPage}>
@@ -2127,7 +2254,7 @@ function SettingsArea(props: PanelProps) {
           <p className={styles.factor}>
             {t('secondFactor')}
             <br />
-            <a href={SECURITY_PATH}>{t('secondFactorAction')}</a>
+            <a href={securityPathFrom(studioPath('settings'))}>{t('secondFactorAction')}</a>
           </p>
         )}
         <div className={styles.setting}>
@@ -2178,7 +2305,7 @@ function SettingsArea(props: PanelProps) {
         <div className={styles.setting}>
           <b>{t('security')}</b>
           <small>{t('securityText')}</small>
-          <ButtonLink variant="line" size="small" href={SECURITY_PATH}>
+          <ButtonLink variant="line" size="small" href={securityPathFrom(studioPath('settings'))}>
             {t('open')}
           </ButtonLink>
         </div>

@@ -8,7 +8,11 @@
     "next": "Weiter",
     "back": "Zurück",
     "delete": "Löschen",
-    "cancel": "Abbrechen"
+    "cancel": "Abbrechen",
+    "saving": "Speichert …",
+    "saveRetrying": "Nicht gespeichert. Wir versuchen es erneut.",
+    "saveFailed": "Nicht gespeichert. Prüfe deine Verbindung.",
+    "saveRetry": "Erneut versuchen"
   },
   "language": {
     "label": "Sprache",
@@ -175,10 +179,13 @@
       "birthDateMissing": "Gib dein Geburtsdatum ein.",
       "birthDateInvalid": "Dieses Datum gibt es nicht. Prüfe Tag, Monat und Jahr.",
       "tooYoung": "Aera ist ab 16 Jahren. Du kannst dein Studio eröffnen, sobald du 16 bist.",
-      "measurement": "Aera darf messen, wie du durch die Einrichtung kommst, und dir im Entdeckungs-Feed passende Creator empfehlen.",
-      "measurementHint": "Freiwillig und pseudonym, nur auf unseren eigenen Servern. Ohne dein Ja messen wir nichts.",
+      "measurement": "Aera darf messen, wie du durch die Einrichtung kommst, dir im Entdeckungs-Feed passende Creator empfehlen und bei einem Kauf festhalten, über welchen Kanal du auf die Seite gekommen bist.",
+      "measurementHint": "Freiwillig, nur auf unseren eigenen Servern. Den Kanal eines Kaufs sieht der Creator, alles andere bleibt pseudonym. Ohne dein Ja messen wir nichts.",
       "patreon": "Von Patreon umziehen",
-      "patreonPlanned": "Umzug vorgemerkt"
+      "patreonPlanned": "Umzug vorgemerkt",
+      "birthDateFixed": "Mit der Auszahlung ist dein Geburtsdatum geprüft. Stimmt es nicht, wende dich an den Support.",
+      "birthDateFixedMail": "Mit der Auszahlung ist dein Geburtsdatum geprüft. Stimmt es nicht, schreib an <mail>{email}</mail>.",
+      "birthDateLocked": "Dein Geburtsdatum ist mit der Auszahlung geprüft und lässt sich hier nicht mehr ändern."
     },
     "patreon": {
       "title": "Von Patreon umziehen",
@@ -368,7 +375,7 @@
       "payoutDialog": {
         "title": "Auszahlung einrichten",
         "lede": "Du hinterlegst deine Angaben und dein Bankkonto bei unserem Zahlungsanbieter Stripe.",
-        "ledeMinor": "Die Auszahlung läuft über {name}. Sie hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.",
+        "ledeMinor": "Die Auszahlung läuft über {name}. Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.",
         "ledeOwn": "Du bist jetzt volljährig und richtest ein eigenes Auszahlungskonto ein. Bis es bereit ist, geht die Auszahlung weiter wie bisher.",
         "guardianFallback": "deine erziehungsberechtigte Person",
         "pointPerson": "Angaben zur Person oder Firma",
@@ -394,7 +401,14 @@
         "opening": "Stripe wird geöffnet …",
         "providerUnavailable": "Stripe antwortet gerade nicht. Versuche es gleich noch einmal.",
         "providerRejected": "Stripe hat die Anfrage abgelehnt. Versuche es später noch einmal.",
-        "countryUnavailable": "In diesem Land bieten wir die Auszahlung noch nicht an."
+        "countryUnavailable": "In diesem Land bieten wir die Auszahlung noch nicht an.",
+        "linkLede": "Oder schick {name} einen Link per E-Mail. Damit richtet diese Person die Auszahlung auf dem eigenen Gerät ein.",
+        "linkSend": "Link an {name} senden",
+        "linkSendAgain": "Neuen Link senden",
+        "linkSent": "Link an {email} gesendet. Er gilt bis {until}.",
+        "linkSentBefore": "Am {sent} hast du einen Link gesendet. Er gilt bis {until}; ein neuer ersetzt ihn.",
+        "rejectedSupport": "Stripe hat das Konto abgelehnt. Damit lässt sich die Auszahlung im Moment nicht einrichten. Schreib an {email}: Nach einer Prüfung kann unser Team ein neues Konto erlauben.",
+        "newAllowedNote": "Stripe hat das bisherige Konto abgelehnt. Nach einer Prüfung hat unser Team ein neues Konto erlaubt."
       },
       "payoutReturn": {
         "ready": "Auszahlung eingerichtet.",
@@ -499,7 +513,9 @@
       "shop": "Shop",
       "tips": "Trinkgeld",
       "courses": "Kurse",
-      "forum": "Forum"
+      "forum": "Forum",
+      "events": "Termine",
+      "faq": "FAQ"
     },
     "moveUp": "{name} nach oben schieben",
     "moveDown": "{name} nach unten schieben",
@@ -592,7 +608,70 @@
     },
     "closingNotice": "Diese Seite geht offline, sobald die letzte Mitgliedschaft endet. Beitreten, Kaufen und Trinkgeld sind nicht mehr möglich.",
     "closingNoticeMember": "Diese Seite geht offline. Deine Mitgliedschaft verlängert sich nicht mehr; bis zu ihrem Ende bleibt alles für dich offen.",
-    "closingManage": "Mitgliedschaft ansehen"
+    "closingManage": "Mitgliedschaft ansehen",
+    "faq": {
+      "emptyTitle": "Noch keine Fragen",
+      "emptyText": "Beantworte, was Fans oft wissen wollen: wie oft Neues kommt, was eine Stufe enthält oder wie man kündigt.",
+      "emptyAction": "Frage hinzufügen",
+      "add": "Frage hinzufügen",
+      "edit": "{question} bearbeiten",
+      "moveUp": "{question} nach oben schieben",
+      "moveDown": "{question} nach unten schieben",
+      "newTitle": "Frage hinzufügen",
+      "editTitle": "Frage bearbeiten",
+      "questionLabel": "Frage",
+      "questionPlaceholder": "Wie oft kommt etwas Neues?",
+      "answerLabel": "Antwort",
+      "save": "Frage speichern",
+      "saved": "Frage gespeichert.",
+      "deleted": "Frage gelöscht.",
+      "moved": "Frage verschoben.",
+      "full": "Die FAQ hat schon {max} Fragen. Lösch eine, bevor du eine neue hinzufügst.",
+      "limit": "{count} von {max} Fragen",
+      "errors": {
+        "questionMissing": "Schreib eine Frage.",
+        "questionTooLong": "Die Frage hat höchstens {max} Zeichen.",
+        "answerMissing": "Schreib eine Antwort.",
+        "answerTooLong": "Die Antwort hat höchstens {max} Zeichen."
+      }
+    },
+    "logoSaved": "Logo gespeichert.",
+    "logoRemoved": "Logo entfernt. Dein Name steht wieder im Kopf der Seite.",
+    "logoShown": "Dein Logo",
+    "lookSaved": "Aussehen gespeichert.",
+    "lookButton": "Aussehen",
+    "look": {
+      "title": "Aussehen deiner Seite",
+      "done": "Fertig",
+      "font": "Schrift",
+      "fonts": {
+        "clear": "Klar",
+        "elegant": "Elegant"
+      },
+      "fontsText": {
+        "clear": "Name und Titel schlicht und gerade.",
+        "elegant": "Name und Titel in kursiver Serifenschrift."
+      },
+      "mode": "Modus",
+      "modes": {
+        "light": "Hell",
+        "dark": "Dunkel",
+        "system": "Wie das Gerät"
+      },
+      "modesText": {
+        "light": "Helles Papier, dunkle Schrift.",
+        "dark": "Dunkler Grund, helle Schrift.",
+        "system": "Hell oder dunkel, wie Fans ihr Gerät eingestellt haben."
+      },
+      "modeHint": "Beim Bearbeiten bleibt die Seite hell. Wie sie dunkel aussieht, zeigt dir die Fan-Ansicht.",
+      "logo": "Logo",
+      "logoText": "Steht im Kopf der Seite an Stelle deines Namens. PNG, JPG oder WebP, am besten mit durchsichtigem Hintergrund.",
+      "logoPreview": "Dein Logo",
+      "logoUpload": "Logo hochladen",
+      "logoChange": "Logo ersetzen",
+      "logoRemove": "Logo entfernen"
+    },
+    "tierClosingNoticeMember": "Deine Stufe gibt es nicht mehr. Deine Mitgliedschaft verlängert sich nicht mehr; bis zu ihrem Ende bleibt alles für dich offen."
   },
   "offers": {
     "tierNew": "Neue Stufe",
@@ -644,8 +723,7 @@
       "fileUnavailable": "Eine Datei ist nicht mehr verfügbar. Lade sie noch einmal hoch.",
       "fileTooLarge": "Die Datei ist grösser als {size}. Nimm eine kleinere Datei.",
       "fileRejected": "Diese Datei können wir nicht verwenden. Versuch es mit einer anderen.",
-      "tooManyFiles": "Höchstens {max} Dateien je Produkt.",
-      "tierHasMembers": "Diese Stufe hat laufende Mitgliedschaften. Du kannst sie löschen, sobald keine mehr läuft."
+      "tooManyFiles": "Höchstens {max} Dateien je Produkt."
     },
     "more": "Weitere Einstellungen",
     "freeTier": "Kostenlose Stufe",
@@ -682,7 +760,15 @@
     "orPerYear": "oder {price} im Jahr",
     "noMainPrice": "Noch kein Preis in {currency}.",
     "seatLimitCard": "Höchstens {count} Mitglieder",
-    "fanCurrency": "Preise in"
+    "fanCurrency": "Preise in",
+    "deleteKeepsProduct": "Wer das Produkt gekauft hat, behält es in der Bibliothek. Neu kaufen kann es niemand mehr.",
+    "tierDeletedEnding": "Stufe gelöscht. {count, plural, one {# Mitgliedschaft endet} other {# Mitgliedschaften enden}} am Ende der bezahlten Periode; die Mitglieder erhalten eine Nachricht.",
+    "tierKept": "Stufe behalten. Die Mitgliedschaften laufen weiter.",
+    "closingBadge": "Läuft aus",
+    "closingText": "Gelöscht. {count, plural, one {# Mitgliedschaft läuft} other {# Mitgliedschaften laufen}} noch bis spätestens am {date}. Neu beitreten kann niemand.",
+    "closingDone": "Gelöscht. Keine Mitgliedschaft läuft mehr; die Stufe verschwindet in Kürze.",
+    "keepTier": "Stufe behalten",
+    "deleteEndsMemberships": "{count, plural, one {# Mitgliedschaft endet} other {# Mitgliedschaften enden}} am Ende der bezahlten Periode, und die Mitglieder erhalten eine Nachricht. Bis dahin kannst du die Stufe behalten."
   },
   "posts": {
     "new": "Neuer Beitrag",
@@ -855,7 +941,8 @@
       "tagsTooLong": "Ein Schlagwort hat höchstens {max} Zeichen.",
       "tagsInvalid": "Schlagworte bestehen aus Buchstaben, Ziffern, Leerzeichen und Bindestrichen.",
       "tagsRepeated": "Jedes Schlagwort nur einmal.",
-      "collectionUnknown": "Eine der Sammlungen gibt es nicht mehr. Wähle die Sammlungen neu."
+      "collectionUnknown": "Eine der Sammlungen gibt es nicht mehr. Wähle die Sammlungen neu.",
+      "seriesOne": "Ein Beitrag ist in höchstens einer Serie. Wähle eine."
     },
     "editButton": "Bearbeiten",
     "deleted": "Beitrag gelöscht.",
@@ -890,7 +977,22 @@
     "foundMore": "Mehr als {count} Beiträge gefunden.",
     "noneFound": "Keine Beiträge gefunden.",
     "noneFoundText": "Versuch es mit anderen Wörtern oder setze die Filter zurück.",
-    "resetFilters": "Filter zurücksetzen"
+    "resetFilters": "Filter zurücksetzen",
+    "imageDescription": "Beschreibung (für Screenreader)",
+    "imageDescriptionHint": "Freiwillig. Sag in einem Satz, was das Bild zeigt. Höchstens 300 Zeichen.",
+    "seriesChoice": "{title} (Serie)",
+    "seriesOneHint": "Ein Beitrag ist in höchstens einer Serie. Neue Teile kommen ans Ende.",
+    "seriesPart": "Teil {part} von {parts}",
+    "seriesOf": "Teil {part} von {parts} · {title}",
+    "nextPart": "Nächster Teil",
+    "nextPartLabel": "Nächster Teil von «{title}»",
+    "pinned": "Angepinnt",
+    "pin": "Oben anpinnen",
+    "unpin": "Nicht mehr anpinnen",
+    "pinnedDone": "Beitrag angepinnt. Fans sehen ihn oben unter «Beiträge».",
+    "unpinnedDone": "Beitrag nicht mehr angepinnt.",
+    "pinnedFull": "Es sind schon {max} Beiträge angepinnt. Löse zuerst einen davon.",
+    "deleteKeepsPost": "Wer den Beitrag gekauft hat, behält ihn in der Bibliothek. Neu kaufen kann ihn niemand mehr."
   },
   "glass": {
     "open": "Milchglas einstellen",
@@ -916,7 +1018,8 @@
       "showDate": "Datum",
       "showMediaCount": "Anzahl gesperrter Dateien, mit unscharfer Vorschau",
       "showDuration": "Dauer von Video und Audio",
-      "showFileDetails": "Name, Typ und Grösse von Dateien"
+      "showFileDetails": "Name, Typ und Grösse von Dateien",
+      "showCommentCount": "Anzahl Kommentare"
     },
     "needsCount": "Dauer und Dateiangaben zeigen sich nur mit der Anzahl gesperrter Dateien.",
     "save": "Milchglas speichern",
@@ -933,12 +1036,24 @@
       "hidden": "Der Beitrag bleibt verborgen, bis jemand Zugang hat."
     },
     "ownGlass": "Eigenes Milchglas für diesen Beitrag",
-    "ownGlassHint": "Ohne gilt das Milchglas der Seite."
+    "ownGlassHint": "Ohne gilt das Milchglas der Seite.",
+    "teaser": "Länge des Anrisses",
+    "teaserHint": "Gilt für Beiträge ohne Marke {mark}. Mit Marke ist der Anriss der Text über der Marke.",
+    "teasers": {
+      "none": "Kein Anriss",
+      "short": "Kurz",
+      "long": "Lang"
+    },
+    "teasersText": {
+      "none": "Ohne Marke bleibt der ganze Text gesperrt.",
+      "short": "Etwa die ersten 200 Zeichen, bis zum Ende eines Satzes.",
+      "long": "Etwa die ersten 500 Zeichen, bis zum Ende eines Satzes."
+    }
   },
   "collections": {
     "open": "Sammlungen",
     "title": "Sammlungen",
-    "lede": "Fasse Beiträge zusammen, etwa zu einem Thema. Fans wählen eine Sammlung und sehen nur ihre Beiträge. In eine Sammlung legst du einen Beitrag in seinen weiteren Einstellungen.",
+    "lede": "Fasse Beiträge zusammen, etwa zu einem Thema, oder als Serie in fester Reihenfolge. Fans wählen eine Sammlung und sehen nur ihre Beiträge. In eine Sammlung legst du einen Beitrag in seinen weiteren Einstellungen.",
     "empty": "Noch keine Sammlung.",
     "new": "Neue Sammlung",
     "edit": "Sammlung bearbeiten",
@@ -959,7 +1074,32 @@
       "titleTooLong": "Der Titel hat höchstens {max} Zeichen.",
       "descriptionTooLong": "Die Beschreibung hat höchstens {max} Zeichen.",
       "titleTaken": "Eine Sammlung mit diesem Titel gibt es schon."
-    }
+    },
+    "kind": "Art",
+    "kinds": {
+      "collection": "Sammlung",
+      "series": "Serie"
+    },
+    "kindsText": {
+      "collection": "Die neuesten Beiträge zuerst.",
+      "series": "Teile in fester Reihenfolge. Fans sehen «Teil 2 von 5» und lesen mit «Nächster Teil» weiter."
+    },
+    "kindFixed": "Ob Sammlung oder Serie, bleibt, wie beim Anlegen gewählt.",
+    "parts": "{count, plural, =0 {Serie, noch kein Teil} one {Serie, # Teil} other {Serie, # Teile}}",
+    "orderLabel": "Reihenfolge von {title} ändern",
+    "orderTitle": "Reihenfolge von «{title}»",
+    "orderLede": "Fans lesen die Teile in dieser Reihenfolge. Entwürfe erscheinen erst, wenn sie veröffentlicht sind.",
+    "orderNone": "Noch kein Teil. Einen Beitrag legst du in seinen weiteren Einstellungen in die Serie.",
+    "partNumber": "{part}.",
+    "draft": "Entwurf",
+    "scheduled": "Geplant",
+    "up": "{title} nach oben",
+    "down": "{title} nach unten",
+    "orderSave": "Reihenfolge speichern",
+    "orderSaved": "Reihenfolge gespeichert.",
+    "orderStale": "Die Teile haben sich inzwischen geändert. Öffne die Reihenfolge noch einmal.",
+    "addSeries": "Serie anlegen",
+    "createdSeries": "Serie angelegt."
   },
   "studio": {
     "members": {
@@ -972,10 +1112,9 @@
       "statusCancelled": "Gekündigt",
       "statusPaused": "Pausiert",
       "export": "Liste exportieren",
-      "search": "E-Mail",
+      "search": "Name oder E-Mail",
       "searchLabel": "Mitglieder durchsuchen",
       "segmentsLegend": "Mitglieder filtern",
-      "columnEmail": "E-Mail",
       "columnTier": "Stufe",
       "columnSince": "Mitglied seit",
       "columnStatus": "Status",
@@ -995,6 +1134,7 @@
       "tier": "Stufe",
       "since": "Mitglied seit",
       "status": "Status",
+      "origin": "Herkunft",
       "endedOn": "Gekündigt am {date}",
       "pausedUntil": "Pausiert bis {date}",
       "canceledOn": "Gekündigt am {date}, endet am {end}",
@@ -1003,7 +1143,8 @@
       "noteTooLong": "Eine Notiz hat höchstens {max} Zeichen.",
       "saveNote": "Notiz speichern",
       "noteSaved": "Notiz gespeichert.",
-      "noteRemoved": "Notiz entfernt."
+      "noteRemoved": "Notiz entfernt.",
+      "columnName": "Name"
     },
     "export": {
       "membersFile": "aera-mitglieder-{day}.csv",
@@ -1012,6 +1153,7 @@
       "columnTier": "Stufe",
       "columnSince": "Mitglied seit",
       "columnStatus": "Status",
+      "columnOrigin": "Herkunft",
       "columnNote": "Notiz",
       "statusActive": "Aktiv",
       "statusEnded": "Gekündigt",
@@ -1034,7 +1176,8 @@
       "columnPlatformFee": "Plattformgebühr",
       "columnNet": "Netto",
       "columnMethod": "Zahlungsart",
-      "columnReference": "Kennung bei Stripe"
+      "columnReference": "Kennung bei Stripe",
+      "columnName": "Name"
     },
     "nav": {
       "label": "Studio",
@@ -1370,7 +1513,10 @@
         "purchase": "Neuer Kauf",
         "purchaseText": "Einzelkauf auf deiner Seite",
         "testMessage": "«Danke für den Stream!»",
-        "message": "«{message}»"
+        "message": "«{message}»",
+        "memberNamed": "{name} ist jetzt Mitglied",
+        "tipNamed": "{name} schickt {amount}",
+        "purchaseNamed": "{name} hat etwas gekauft"
       },
       "pageTitle": "Stream-Alerts"
     },
@@ -1500,7 +1646,13 @@
       "waitHoldReason": "Begründung: {reason}",
       "waitHoldSupport": "Fragen dazu: <mail>{email}</mail>",
       "waitHoldNote": "Was schon auf deinem Stripe-Konto liegt, zahlt Stripe weiter aus.",
-      "waitLocked": "Solange deine Seite oder dein Konto gesperrt ist, warten deine Auszahlungen."
+      "waitLocked": "Solange deine Seite oder dein Konto gesperrt ist, warten deine Auszahlungen.",
+      "currencyHint": "Währung",
+      "currencyHintText": "Dein Auszahlungskonto ist in {country}. Dort zahlt man in {suggested}; deine Hauptwährung ist {main}. Aera stellt sie nicht selbst um.",
+      "currencyHintAction": "Auf {currency} umstellen",
+      "waitHolder": "Neue Überweisungen warten, bis das Auszahlungskonto auf {name} eingerichtet ist. Was schon überwiesen ist, bleibt beim bisherigen Konto.",
+      "accountNewAllowed": "Unser Team hat ein neues Konto erlaubt.",
+      "accountRejectedSupport": "Fragen dazu an {email}: Nach einer Prüfung kann unser Team ein neues Konto erlauben."
     },
     "insights": {
       "none": "Noch keine Zahlen",
@@ -1520,13 +1672,44 @@
       "byKindSub": "Letzte 30 Tage, brutto.",
       "byKindNone": "Keine Zahlungen",
       "byKindNoneText": "In den letzten 30 Tagen gab es keinen Umsatz.",
+      "byOrigin": "Herkunft der Mitglieder",
+      "byOriginSub": "Aktive Mitglieder nach dem Kanal, über den sie beigetreten sind.",
+      "byChannel": "Umsatz je Kanal",
+      "byChannelSub": "Letzte 30 Tage, brutto, nach dem Kanal vor dem Kauf.",
       "share": "{name}, {percent} % Anteil",
       "byPost": "Umsatz je Beitrag",
-      "byPostSub": "Einzelkäufe seit der Veröffentlichung.",
+      "byPostSub": "Einzelkäufe seit der Veröffentlichung. Die Kaufquote teilt die Käufe durch die Aufrufe der Vorschau, beide seit dem ersten gezählten Aufruf.",
       "post": "Beitrag",
       "purchases": "Käufe",
       "revenue": "Umsatz",
+      "views": "Aufrufe",
+      "purchaseRate": "Kaufquote",
       "loadFailed": "Die Auswertungen liessen sich nicht laden."
+    },
+    "shortLinks": {
+      "title": "Kurzlinks",
+      "sub": "Ein Link je Kanal, etwa für Instagram oder deinen Newsletter. Wir zählen die Klicks und ordnen Käufe dem Kanal zu, sobald Fans der Messung zugestimmt haben.",
+      "name": "Kanal",
+      "nameHint": "Zum Beispiel Instagram. Höchstens 40 Zeichen.",
+      "create": "Kurzlink anlegen",
+      "created": "Kurzlink für {name} angelegt.",
+      "nameError": "Gib dem Kanal einen Namen mit 1 bis 40 Zeichen.",
+      "full": "Du hast bereits {max} Kurzlinks. Lösche zuerst einen.",
+      "none": "Noch keine Kurzlinks",
+      "noneText": "Lege für jeden Kanal einen Kurzlink an und teile ihn dort. So siehst du, woher deine Fans kommen.",
+      "channel": "Kanal",
+      "link": "Link",
+      "recentClicks": "Klicks (30 Tage)",
+      "clicks": "Klicks gesamt",
+      "actions": "Aktionen",
+      "copy": "Link kopieren",
+      "delete": "Löschen",
+      "deleteFor": "Kurzlink für {name} löschen",
+      "deleteTitle": "Kurzlink für {name} löschen?",
+      "deleteText": "Wer den Link noch hat, kommt weiter auf deine Seite, aber ohne Kanal. Die gezählten Klicks gehen verloren; die Herkunft bisheriger Käufe bleibt.",
+      "deleteConfirm": "Kurzlink löschen",
+      "deleted": "Kurzlink für {name} gelöscht.",
+      "loadFailed": "Die Kurzlinks liessen sich nicht laden."
     },
     "settings": {
       "functions": "Funktionen",
@@ -1585,7 +1768,20 @@
       "cityRemoved": "Ort entfernt.",
       "exportPayments": "Zahlungen exportieren",
       "exportPaymentsText": "Jede Zahlung mit Brutto, Gebühren und Netto als CSV.",
-      "noPaymentsToExport": "Es gibt noch keine Zahlungen zum Exportieren."
+      "noPaymentsToExport": "Es gibt noch keine Zahlungen zum Exportieren.",
+      "look": "Schrift, Modus und Logo",
+      "lookText": "Schrift «{font}», Modus «{mode}».",
+      "lookChange": "Aussehen ändern",
+      "madeWith": "«Erstellt mit Aera» zeigen",
+      "madeWithText": "Der Hinweis im Fuss deiner Seite. Im Pro-Tarif kannst du ihn ausblenden.",
+      "pro": "Pro",
+      "madeWithOn": "Der Hinweis «Erstellt mit Aera» steht wieder auf deiner Seite.",
+      "madeWithOff": "Der Hinweis «Erstellt mit Aera» ist ausgeblendet."
+    },
+    "channels": {
+      "direct": "Direkt",
+      "search": "Suche",
+      "unknown": "Unbekannt"
     }
   },
   "email": {
@@ -1625,14 +1821,16 @@
           "post": "Dein Beitrag «{name}» ist gesperrt",
           "product": "Dein Produkt «{name}» ist gesperrt",
           "message": "Deine Nachricht «{name}» ist gesperrt",
-          "account": "Dein Konto bei Aera ist gesperrt"
+          "account": "Dein Konto bei Aera ist gesperrt",
+          "comment": "Dein Kommentar «{name}» ist gesperrt"
         },
         "unlock": {
           "page": "Deine Seite «{name}» ist wieder freigegeben",
           "post": "Dein Beitrag «{name}» ist wieder freigegeben",
           "product": "Dein Produkt «{name}» ist wieder freigegeben",
           "message": "Deine Nachricht «{name}» ist wieder freigegeben",
-          "account": "Dein Konto bei Aera ist wieder freigegeben"
+          "account": "Dein Konto bei Aera ist wieder freigegeben",
+          "comment": "Dein Kommentar «{name}» ist wieder freigegeben"
         }
       },
       "body": {
@@ -1641,18 +1839,38 @@
           "post": "Die Moderation von Aera hat deinen Beitrag «{name}» gesperrt. Niemand sieht ihn mehr, auch du nicht. In «Mein Bereich» kannst du ihn löschen.",
           "product": "Die Moderation von Aera hat dein Produkt «{name}» gesperrt. Es wird nicht mehr angeboten, und niemand lädt seine Dateien mehr herunter. In «Mein Bereich» kannst du es löschen.",
           "message": "Die Moderation von Aera hat deine Nachricht «{name}» gesperrt. Niemand sieht sie mehr, auch nicht ein Anhang, der zu ihr gehört.",
-          "account": "Die Moderation von Aera hat dein Konto gesperrt. Du kannst dich nicht mehr anmelden. Hast du eine Seite, sehen Fans sie nicht mehr."
+          "account": "Die Moderation von Aera hat dein Konto gesperrt. Du kannst dich nicht mehr anmelden. Hast du eine Seite, sehen Fans sie nicht mehr.",
+          "comment": "Die Moderation von Aera hat deinen Kommentar «{name}» gesperrt. Niemand sieht ihn mehr, auch nicht die Antworten darauf."
         },
         "unlock": {
           "page": "Die Moderation von Aera hat die Sperre deiner Seite «{name}» aufgehoben. Fans sehen sie wieder.",
           "post": "Die Moderation von Aera hat die Sperre deines Beitrags «{name}» aufgehoben. Er ist wieder zu sehen wie vor der Sperre.",
           "product": "Die Moderation von Aera hat die Sperre deines Produkts «{name}» aufgehoben. Es wird wieder angeboten.",
           "message": "Die Moderation von Aera hat die Sperre deiner Nachricht «{name}» aufgehoben. Sie ist wieder zu sehen wie vor der Sperre.",
-          "account": "Die Moderation von Aera hat die Sperre deines Kontos aufgehoben. Du kannst dich wieder anmelden."
+          "account": "Die Moderation von Aera hat die Sperre deines Kontos aufgehoben. Du kannst dich wieder anmelden.",
+          "comment": "Die Moderation von Aera hat die Sperre deines Kommentars «{name}» aufgehoben. Er ist wieder zu sehen wie vor der Sperre."
         }
       },
       "reason": "Begründung der Moderation",
-      "footer": "Diese E-Mail kommt von Aera, weil die Moderation über dein Konto oder deine Inhalte entschieden hat."
+      "footer": "Diese E-Mail kommt von Aera, weil die Moderation über dein Konto oder deine Inhalte entschieden hat.",
+      "appeal": {
+        "text": "Bist du nicht einverstanden? Dann lege bis am {date} Widerspruch ein. Eine andere Person der Moderation prüft ihn und antwortet dir per E-Mail.",
+        "button": "Widerspruch einlegen"
+      }
+    },
+    "appealRejected": {
+      "subject": "Dein Widerspruch: {type, select, page {deine Seite} post {dein Beitrag} product {dein Produkt} message {deine Nachricht} comment {dein Kommentar} other {dein Konto}} bleibt gesperrt",
+      "body": "Die Moderation von Aera hat deinen Widerspruch geprüft. {type, select, page {Deine Seite «{name}»} post {Dein Beitrag «{name}»} product {Dein Produkt «{name}»} message {Deine Nachricht «{name}»} comment {Dein Kommentar «{name}»} other {Dein Konto}} bleibt gesperrt.",
+      "reason": "Begründung der Moderation"
+    },
+    "reportClosed": {
+      "subject": "Deine Meldung ist bearbeitet",
+      "body": {
+        "locked": "Danke für deine Meldung. Die Moderation von Aera hat {type, select, page {die Seite} post {den Beitrag} product {das Produkt} message {die Nachricht} other {den Kommentar}}{named, select, yes { «{name}»} other {}} gesperrt.",
+        "dismissed": "Danke für deine Meldung. Die Moderation von Aera hat {type, select, page {die Seite} post {den Beitrag} product {das Produkt} message {die Nachricht} other {den Kommentar}}{named, select, yes { «{name}»} other {}} geprüft und nichts gesperrt."
+      },
+      "private": "Die Begründung erfährt nur, wen die Entscheidung betrifft.",
+      "footer": "Diese E-Mail kommt von Aera, weil du der Moderation etwas gemeldet hast."
     },
     "payoutNotice": {
       "page": "{recipient, select, owner {deiner Seite} other {der Seite}}{named, select, yes { «{name}»} other {}}",
@@ -1705,7 +1923,8 @@
       "price": "{amount} {interval, select, year {im Jahr} other {im Monat}}",
       "button": "Mitgliedschaft verwalten",
       "signIn": "Pausieren, wechseln oder kündigen kannst du jederzeit unter «Mitgliedschaften» in deinem Konto. Melde dich dafür mit dieser E-Mail-Adresse an.",
-      "footer": "Du bekommst diese E-Mail, weil du mit dieser Adresse bei Aera Mitglied bist."
+      "footer": "Du bekommst diese E-Mail, weil du mit dieser Adresse bei Aera Mitglied bist.",
+      "alsoMember": "Dein Konto hat bei {page} schon eine andere Mitgliedschaft. Beide werden belastet. Damit du nicht doppelt bezahlst, kündige eine der beiden unter «Mitgliedschaften» in deinem Konto."
     },
     "paymentRecovery": {
       "subject": "{event, select, failed {Deine Zahlung an {page} ist fehlgeschlagen} reminder {Noch {days, plural, one {# Tag} other {# Tage}}: Deine Mitgliedschaft bei {page} endet am {date}} other {Deine Mitgliedschaft bei {page} ist beendet}}",
@@ -1821,6 +2040,36 @@
         "payment_failures": "Prüfe im Stripe-Dashboard, aus welchem Grund die Zahlungen fehlschlagen."
       },
       "footer": "Diese E-Mail kommt von Aera, weil deine Adresse für die Alarme der Plattform eingetragen ist (ALERT_EMAILS)."
+    },
+    "followLink": {
+      "subject": "Bestätige: Du folgst {pageName}",
+      "preview": "Ein Klick, und neue Beiträge von {pageName} kommen per E-Mail.",
+      "greeting": "Hallo",
+      "body": "Du möchtest {pageName} auf Aera folgen. Bestätige es mit diesem Link; damit meldest du dich auch an. Neue Beiträge kommen dann per E-Mail. Der Link gilt {minutes} Minuten und nur einmal.",
+      "button": "Jetzt folgen",
+      "leave": "Austreten kannst du jederzeit: auf der Seite, in deiner Bibliothek oder über den Abmeldelink in jeder E-Mail.",
+      "notYou": "Wolltest du nicht folgen? Dann ignoriere diese E-Mail. Ohne den Link geschieht nichts."
+    },
+    "tierClosing": {
+      "subject": "{event, select, withdrawn {Die Stufe «{tier}» bei {page} bleibt} change_dropped {Dein Wechsel zu «{tier}» bei {page} fällt weg} other {Die Stufe «{tier}» bei {page} endet}}",
+      "preview": "{event, select, withdrawn {Die Stufe gibt es doch weiterhin.} change_dropped {Du bleibst in deiner bisherigen Stufe.} other {Eine Nachricht zu deiner Mitgliedschaft bei {page}}}",
+      "greeting": "Hallo",
+      "closing": "{page} hat die Stufe «{tier}» gelöscht. Danke, dass du sie als Mitglied unterstützt hast!",
+      "changeDropped": "{page} hat die Stufe «{tier}» gelöscht. Dein geplanter Wechsel in diese Stufe fällt deshalb weg, und du bleibst in deiner bisherigen Stufe.",
+      "withdrawn": "{page} behält die Stufe «{tier}» doch.",
+      "noCharge": "Deine Mitgliedschaft verlängert sich nicht mehr, und dir wird dafür nichts mehr abgebucht.",
+      "fact": "{access, select, ended {Deine Mitgliedschaft ist beendet.} renews {Deine Mitgliedschaft läuft wie bisher weiter. Nächste Zahlung am {date}.} other {Bis {date} bleibt alles für dich offen.}}",
+      "button": "Mitgliedschaft ansehen",
+      "footer": "Du bekommst diese E-Mail, weil du mit dieser Adresse bei Aera Mitglied bist."
+    },
+    "payoutSetup": {
+      "subject": "Auszahlung für «{pageName}» einrichten",
+      "preview": "{requester} bittet dich, das Auszahlungskonto für «{pageName}» einzurichten.",
+      "greeting": "Hallo",
+      "body": "Du hast zugestimmt, dass {requester} auf Aera die Seite «{pageName}» führt. Weil die Person noch nicht 18 ist, lautet das Auszahlungskonto auf dich. Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe. Mit diesem Link machst du das auf deinem eigenen Gerät.",
+      "button": "Auszahlung einrichten",
+      "valid": "Der Link gilt {days} Tage. Danach kann {requester} dir einen neuen schicken.",
+      "notYou": "Kennst du die Person nicht oder hast du nicht zugestimmt? Dann ignoriere diese E-Mail. Ohne den Link geschieht nichts."
     }
   },
   "auth": {
@@ -1892,9 +2141,10 @@
       "expiredTitle": "Dieser Link",
       "expiredSecond": "ist abgelaufen.",
       "expiredText": "Ein Link gilt nur kurz. Fordere einen neuen an.",
-      "otherBrowserTitle": "Öffne den Link",
-      "otherBrowserSecond": "im selben Browser.",
-      "otherBrowserText": "Du hast ihn in einem anderen Browser oder auf einem anderen Gerät angefordert. Fordere hier einen neuen an, dann meldest du dich in diesem Browser an.",
+      "confirmTitle": "Als {email}",
+      "confirmSecond": "anmelden?",
+      "confirmText": "Du hast den Link in einem anderen Browser oder auf einem anderen Gerät angefordert. Melde dich nur an, wenn das deine Adresse ist.",
+      "confirm": "Hier anmelden",
       "lockedTitle": "Dieses Konto",
       "lockedSecond": "ist gesperrt.",
       "lockedText": "Den Grund haben wir dir per E-Mail geschickt.",
@@ -1913,7 +2163,14 @@
       "codeHint": "Sechs Ziffern. Die App zeigt alle 30 Sekunden einen neuen Code.",
       "codeMissing": "Gib die sechs Ziffern aus der App ein.",
       "confirmCode": "Code bestätigen",
-      "otherAccount": "Mit anderem Konto anmelden"
+      "otherAccount": "Mit anderem Konto anmelden",
+      "recovery": "Wiederherstellungscode verwenden",
+      "recoveryCode": "Wiederherstellungscode",
+      "recoveryHint": "Einer der zehn Codes, die du beim Einrichten bekommen hast. Mit oder ohne Bindestriche.",
+      "recoveryMissing": "Gib einen Wiederherstellungscode ein.",
+      "recoveryInvalid": "Dieser Code passt nicht oder wurde schon verwendet.",
+      "confirmRecovery": "Mit Code bestätigen",
+      "noCodes": "Keine Codes mehr? Dann hilft dir der Support, sobald er geprüft hat, dass das Konto dir gehört."
     },
     "errors": {
       "provider_unavailable": "Diese Anmeldung ist gerade nicht verfügbar. Melde dich mit einem Link per E-Mail an.",
@@ -1944,7 +2201,9 @@
       "title": "Zweiter Faktor",
       "not_set_up": "Richte einen Passkey oder eine Authenticator-App ein. Ohne zweiten Faktor kannst du später nicht veröffentlichen und keine Auszahlung einrichten.",
       "setup_required": "Als Admin brauchst du einen zweiten Faktor. Richte jetzt einen Passkey oder eine Authenticator-App ein.",
-      "confirmed": "Dein Konto ist geschützt. Mit einem Passkey meldest du dich in einem Schritt an. Nach einem Link, Apple oder Google fragen wir nach dem zweiten Faktor."
+      "confirmed": "Dein Konto ist geschützt. Mit einem Passkey meldest du dich in einem Schritt an. Nach einem Link, Apple oder Google fragen wir nach dem zweiten Faktor.",
+      "backToMyArea": "Zurück zu Mein Bereich",
+      "backToStudio": "Zurück zum Studio"
     },
     "passkeys": {
       "title": "Passkeys",
@@ -2004,6 +2263,27 @@
       "everywhereTitle": "Auf allen Geräten abmelden?",
       "everywhereText": "Du wirst überall abgemeldet, auch hier. Danach meldest du dich neu an.",
       "everywhereConfirm": "Überall abmelden"
+    },
+    "codes": {
+      "title": "Wiederherstellungscodes",
+      "none": "Noch keine. Du bekommst sie mit deinem ersten Passkey oder der Authenticator-App.",
+      "left": "Noch {left} von {total} übrig. Jeder Code funktioniert einmal.",
+      "make": "Codes erzeugen",
+      "renew": "Neue Codes erzeugen",
+      "renewTitle": "Neue Codes erzeugen?",
+      "renewText": "Die bisherigen Codes funktionieren danach nicht mehr.",
+      "renewConfirm": "Codes erzeugen",
+      "renewedToast": "Neue Codes erzeugt.",
+      "intro": "Bewahre diese Codes sicher auf, zum Beispiel ausgedruckt oder im Passwortmanager. Verlierst du Passkey und Authenticator-App, meldest du dich mit einem davon an. Jeder funktioniert einmal. Wir zeigen sie nur jetzt.",
+      "listLabel": "Deine Wiederherstellungscodes",
+      "copy": "Codes kopieren",
+      "copied": "Codes kopiert.",
+      "copyFailed": "Kopieren hat nicht geklappt. Schreib die Codes ab oder speichere sie als Datei.",
+      "download": "Als Datei speichern",
+      "fileName": "aera-wiederherstellungscodes.txt",
+      "fileIntro": "Aera – Wiederherstellungscodes. Jeder Code funktioniert einmal.",
+      "done": "Ich habe sie gespeichert",
+      "few": "Dir bleiben nur noch wenige Codes. Erzeuge neue, solange du dich anmelden kannst."
     }
   },
   "guardian": {
@@ -2072,7 +2352,10 @@
       "manage": "Benachrichtigungen öffnen",
       "brokenTitle": "Dieser Link",
       "brokenSecond": "gilt nicht.",
-      "broken": "Vielleicht wurde er nicht ganz kopiert. Melde dich an und wähle unter «Benachrichtigungen», welche E-Mails du bekommst."
+      "broken": "Vielleicht wurde er nicht ganz kopiert. Melde dich an und wähle unter «Benachrichtigungen», welche E-Mails du bekommst.",
+      "ledeOnFollow": "Du folgst {pageName} ({pageHost}) und bekommst neue Beiträge per E-Mail. Bestellst du sie ab, folgst du der Seite nicht mehr: Beiträge für Follower siehst du dann nicht mehr.",
+      "ledeOffFollow": "Du folgst {pageName} ({pageHost}) nicht mehr und bekommst keine E-Mails zu neuen Beiträgen. Öffentliche Beiträge siehst du weiterhin auf der Seite.",
+      "doneFollow": "Du folgst {pageName} nicht mehr."
     }
   },
   "fanArea": {
@@ -2117,7 +2400,9 @@
       "receipt": "Beleg herunterladen",
       "receiptPending": "Der Beleg wird gerade erstellt.",
       "licenseKey": "Lizenzschlüssel",
-      "moreOrders": "Weitere Käufe laden"
+      "moreOrders": "Weitere Käufe laden",
+      "deleted": "Nicht mehr auf der Seite. Er bleibt hier für dich.",
+      "deletedProduct": "Nicht mehr auf der Seite. Die Dateien bleiben hier für dich."
     },
     "memberships": {
       "pageTitle": "Mitgliedschaften",
@@ -2280,10 +2565,13 @@
         "second_factor_required": "Bestätige zuerst deinen zweiten Faktor.",
         "provider_unavailable": "Der Zahlungsdienst antwortet gerade nicht. Versuche es gleich noch einmal.",
         "provider_rejected": "Der Zahlungsdienst hat die Änderung abgelehnt.",
-        "not_found": "Diese Mitgliedschaft gibt es nicht mehr. Lade die Seite neu."
+        "not_found": "Diese Mitgliedschaft gibt es nicht mehr. Lade die Seite neu.",
+        "page_closing": "Die Seite geht offline. Du kannst die Mitgliedschaft nur noch kündigen.",
+        "tier_closing": "Diese Stufe wurde gelöscht. Du kannst die Mitgliedschaft nur noch kündigen."
       },
       "pageClosing": "{page} geht offline. Deine Mitgliedschaft verlängert sich deshalb nicht mehr.",
-      "closingEnds": "Endet spätestens am {date}. Bis dahin bleibt alles für dich offen."
+      "closingEnds": "Endet spätestens am {date}. Bis dahin bleibt alles für dich offen.",
+      "tierClosing": "{page} hat die Stufe «{tier}» gelöscht. Deine Mitgliedschaft verlängert sich deshalb nicht mehr."
     },
     "inbox": {
       "pageTitle": "Postfach",
@@ -2362,8 +2650,8 @@
       "blockedTitle": "Das geht noch nicht:",
       "blockers": {
         "paid_members": "Auf deiner Seite laufen bezahlte Mitgliedschaften. Löschen geht, sobald keine mehr läuft.",
-        "payout_account": "Für deine Seite gibt es ein Auszahlungskonto bei Stripe. Es muss zuerst geschlossen werden, damit kein Geld verloren geht.",
-        "paid_membership": "Du hast eine laufende bezahlte Mitgliedschaft. Löschen geht, sobald sie beendet ist.",
+        "payout_pending": "Für deine Seite ist noch Geld unterwegs: eine Überweisung von Aera oder ein Guthaben bei Stripe, das noch an dein Bankkonto geht. Löschen geht, sobald alles ausbezahlt ist.",
+        "payout_unknown": "Wir können gerade nicht bei Stripe nachsehen, ob alles ausbezahlt ist. Versuch es in ein paar Minuten nochmals.",
         "export_running": "Dein Datenexport wird gerade erstellt. Löschen geht, sobald er fertig ist."
       },
       "open": "Konto löschen",
@@ -2371,6 +2659,8 @@
       "dialogLede": "Das lässt sich nicht rückgängig machen.",
       "factSignIn": "Deine E-Mail-Adresse, deine Anmeldung, Passkeys und Einstellungen werden sofort gelöscht.",
       "factHoldings": "Deine Mitgliedschaften und Käufe enden. Diese Inhalte kannst du danach nicht mehr ansehen.",
+      "factMemberships": "{count, plural, one {Deine laufende bezahlte Mitgliedschaft endet} other {Deine # laufenden bezahlten Mitgliedschaften enden}} sofort. Für den angefangenen Zeitraum bekommst du nichts zurück.",
+      "factPayout": "Dein Auszahlungskonto bei Stripe wird geschlossen.",
       "factPage": "Deine Seite «{name}» ({host}) geht offline. Beiträge, Stufen, Produkte und Dateien werden nach {days, plural, one {einem Tag} other {# Tagen}} endgültig entfernt. Die Adresse kann niemand neu wählen.",
       "factPageUnnamed": "Deine Seite {host} geht offline. Beiträge, Stufen, Produkte und Dateien werden nach {days, plural, one {einem Tag} other {# Tagen}} endgültig entfernt. Die Adresse kann niemand neu wählen.",
       "factLedger": "Zahlungen und Belege bleiben ohne deinen Namen erhalten, so lange das Gesetz es verlangt.",
@@ -2391,11 +2681,14 @@
     },
     "recommendation": {
       "title": "Persönliche Empfehlung",
-      "sub": "Aera darf messen, wie du durch die Einrichtung kommst, und dir im Entdecken-Feed passende Creator empfehlen. Dafür zählen angesehene Profile und Kategorien, deine Merkliste und deine Mitgliedschaften, nie Nachrichten oder Beträge.",
+      "sub": "Aera darf messen, wie du durch die Einrichtung kommst, dir im Entdecken-Feed passende Creator empfehlen und bei einem Kauf festhalten, über welchen Kanal du auf die Seite gekommen bist. Dafür zählen angesehene Profile und Kategorien, deine Merkliste, deine Mitgliedschaften und dieser Kanal, nie Nachrichten oder Beträge.",
       "switch": "Passende Creator empfehlen",
-      "switchText": "Freiwillig und pseudonym, nur auf unseren eigenen Servern. Ohne sie siehst du zuerst die Creator, die zuletzt aktiv waren.",
+      "switchText": "Freiwillig, nur auf unseren eigenen Servern. Den Kanal eines Kaufs sieht der Creator, alles andere bleibt pseudonym. Ohne sie siehst du zuerst die Creator, die zuletzt aktiv waren.",
       "on": "Die persönliche Empfehlung ist eingeschaltet.",
-      "off": "Die persönliche Empfehlung ist ausgeschaltet. Was der Feed über dich gelernt hat, ist gelöscht.",
+      "off": "Die persönliche Empfehlung ist ausgeschaltet. Was der Feed über dich gelernt hat, und die Kanäle deiner Käufe sind gelöscht.",
+      "renewTitle": "Zustimmung erneuern",
+      "renewText": "Die Messung umfasst neu auch den Kanal, über den du vor einem Kauf auf eine Seite kommst. Bisher gilt deine Zustimmung nur für die Empfehlung.",
+      "renew": "Zustimmung erneuern",
       "history": "Verlauf",
       "clear": "Verlauf löschen",
       "clearText": "Löscht die angesehenen Profile und Kategorien. Merkliste und Mitgliedschaften bleiben.",
@@ -2407,6 +2700,27 @@
       "refundLine": "{amount} erstattet am {date}",
       "creditNote": "Gutschrift herunterladen",
       "creditNotePending": "Die Gutschrift wird gerade erstellt."
+    },
+    "displayName": {
+      "title": "Anzeigename",
+      "sub": "Unter diesem Namen sehen andere deine Kommentare, bei allen Creatorn.",
+      "subNone": "Du hast noch keinen gewählt. Aera fragt beim ersten Kommentar danach.",
+      "field": "Anzeigename",
+      "hint": "{min} bis {max} Zeichen.",
+      "save": "Namen speichern",
+      "saved": "Name gespeichert.",
+      "errors": {
+        "too_short": "Der Name ist zu kurz. Mindestens {min} Zeichen.",
+        "too_long": "Der Name ist zu lang. Höchstens {max} Zeichen."
+      }
+    },
+    "boughtPost": {
+      "pageTitle": "Gekaufter Beitrag",
+      "untitled": "Beitrag",
+      "bought": "Gekauft bei {pageName}",
+      "lede": "{pageName} hat diesen Beitrag von der Seite genommen. Weil du ihn gekauft hast, bleibt er hier in deiner Bibliothek.",
+      "back": "Zurück zur Bibliothek",
+      "publishedOn": "Veröffentlicht am {date}"
     }
   },
   "admin": {
@@ -2435,7 +2749,8 @@
       "post": "Beitrag",
       "product": "Produkt",
       "message": "Nachricht",
-      "user": "Konto"
+      "user": "Konto",
+      "comment": "Kommentar"
     },
     "kind": {
       "report": "Meldung",
@@ -2446,6 +2761,13 @@
       "open": "Offen",
       "locked": "Gesperrt",
       "dismissed": "Ohne Sperre"
+    },
+    "reason": {
+      "illegal": "Verboten oder gefährlich",
+      "harassment": "Belästigung oder Hass",
+      "sexual": "Sexuelle Inhalte",
+      "fraud": "Betrug oder Spam",
+      "other": "Etwas anderes"
     },
     "queue": {
       "title": "Warteschlange",
@@ -2465,6 +2787,24 @@
       "gone": "Nicht mehr vorhanden",
       "overdue": "Überfällig",
       "more": "Mehr laden"
+    },
+    "appeals": {
+      "title": "Widersprüche",
+      "sub": "Eine andere Person als die, die gesperrt hat, entscheidet. Die Begründung geht per E-Mail an die betroffene Person.",
+      "count": "{count, plural, one {# offen} other {# offen}}",
+      "empty": "Keine offenen Widersprüche.",
+      "locked": "Gesperrt",
+      "lockedBy": "von {email} am {date}",
+      "lockReason": "Begründung der Sperre",
+      "filed": "Widerspruch eingegangen",
+      "text": "Widerspruch",
+      "lifted": "Sperre aufgehoben",
+      "reasonHint": "Geht wörtlich per E-Mail an die betroffene Person.",
+      "grant": "Sperre aufheben",
+      "reject": "Sperre bestätigen",
+      "ownLock": "Du hast gesperrt. Über den Widerspruch entscheidet eine andere Person der Moderation.",
+      "grantedToast": "Sperre aufgehoben. {notified, select, true {Die betroffene Person ist per E-Mail informiert.} other {Es gab niemanden zu informieren.}}",
+      "rejectedToast": "Sperre bestätigt. {notified, select, true {Die betroffene Person ist per E-Mail informiert.} other {Es gab niemanden zu informieren.}}"
     },
     "payoutReview": {
       "queueTitle": "Vor der ersten Auszahlung",
@@ -2516,7 +2856,7 @@
       "title": "Stand der Auszahlung",
       "transfers": "Überweisungen",
       "go": "Gehen hinaus",
-      "wait": "{reason, select, review {Sichtung offen} hold {Angehalten} locked {Gesperrt} other {{reason}}}",
+      "wait": "{reason, select, review {Sichtung offen} hold {Angehalten} locked {Gesperrt} holder {Neue Zustimmung} other {{reason}}}",
       "review": "Sichtung",
       "reviewedAt": "Gesichtet am {date}",
       "reviewOpen": "Noch nicht gesichtet",
@@ -2551,6 +2891,7 @@
       "received": "Eingegangen",
       "due": "Frist",
       "reporter": "Gemeldet von",
+      "reportReason": "Grund der Meldung",
       "spotCheck": "Stichprobe der Moderation",
       "rightsHolder": "Rechteinhaber",
       "work": "Werk",
@@ -2611,7 +2952,11 @@
       "authorOf": "{author, select, fan {Fan} other {Team der Seite}}",
       "written": "Geschrieben am",
       "message": "Nachricht",
-      "senderDeleted": "Das Konto der absendenden Person ist gelöscht. Der Text ist nicht mehr gespeichert."
+      "senderDeleted": "Das Konto der absendenden Person ist gelöscht. Der Text ist nicht mehr gespeichert.",
+      "underPost": "Unter dem Beitrag",
+      "commentAuthorOf": "{author, select, fan {Fan} other {Team der Seite}}{answer, select, yes {, als Antwort} other {}}",
+      "comment": "Kommentar",
+      "commentDeleted": "Der Kommentar ist gelöscht. Der Text ist nicht mehr gespeichert."
     },
     "support": {
       "title": "Support",
@@ -2662,7 +3007,8 @@
       },
       "payoutPaused": "Stripe hält die Auszahlungen an die Bank an.",
       "payoutDeadline": "Stripe braucht Angaben bis {date}.",
-      "payoutReasons": "Gründe von Stripe: {codes}"
+      "payoutReasons": "Gründe von Stripe: {codes}",
+      "payoutNewAllowed": "Ein neues Konto ist erlaubt."
     },
     "payments": {
       "title": "Zahlungen",
@@ -2993,7 +3339,55 @@
       "unanswered_in_full": "Eine unbeantwortete Nachricht lässt sich nur ganz erstatten. Gib den ganzen Betrag ein.",
       "already_reviewed": "Diese Seite ist schon freigegeben.",
       "already_held": "Die Auszahlungen dieser Seite sind schon angehalten.",
-      "not_held": "Die Auszahlungen dieser Seite sind nicht angehalten."
+      "not_held": "Die Auszahlungen dieser Seite sind nicht angehalten.",
+      "not_rejected": "Stripe hat kein Konto dieser Seite abgelehnt.",
+      "already_allowed": "Ein neues Konto ist schon erlaubt.",
+      "same_person": "Über den Widerspruch gegen deine eigene Sperre entscheidet eine andere Person.",
+      "appeal_decided": "Über diesen Widerspruch ist schon entschieden."
+    },
+    "birthDate": {
+      "label": "Geburtsdatum",
+      "none": "Nicht angegeben",
+      "fixed": "Fest seit der Auszahlung",
+      "unlocked": "Eine Änderung erlaubt",
+      "unlock": "Änderung erlauben",
+      "dialogTitle": "Änderung des Geburtsdatums erlauben",
+      "dialogLede": "Die Person kann ihr Geburtsdatum im Onboarding danach einmal ändern. Erlaube das nur, wenn du das richtige Datum geprüft hast, zum Beispiel mit einem Ausweis. Bei Stripe ändert sie es selbst.",
+      "reason": "Grund",
+      "reasonHint": "Steht im Protokoll, die Person bekommt ihn nicht.",
+      "confirm": "Änderung erlauben",
+      "unlockedToast": "Die Person kann ihr Geburtsdatum jetzt einmal ändern."
+    },
+    "factorReset": {
+      "codesLeft": "{left, plural, =0 {Keine Codes übrig} one {# Code übrig} other {# Codes übrig}}",
+      "open": "Zweiten Faktor zurücksetzen",
+      "dialogTitle": "Zweiten Faktor zurücksetzen",
+      "dialogLede": "Das entfernt alle Passkeys, die Authenticator-App und die Wiederherstellungscodes und meldet die Person auf allen Geräten ab. Danach meldet sie sich mit dem Link per E-Mail an und richtet einen neuen zweiten Faktor ein. Tu das nur, wenn du geprüft hast, dass das Konto ihr gehört, zum Beispiel mit einem Ausweis im Videoanruf.",
+      "reason": "Grund und Prüfung",
+      "reasonHint": "Wie du die Identität geprüft hast. Steht im Protokoll, die Person bekommt ihn nicht.",
+      "confirm": "Zurücksetzen",
+      "doneToast": "Zweiter Faktor zurückgesetzt. Die Person ist überall abgemeldet."
+    },
+    "plan": {
+      "pro": "Pro",
+      "toPro": "Auf Pro setzen",
+      "toStandard": "Auf Standard setzen",
+      "toProTitle": "Seite auf Pro setzen",
+      "toStandardTitle": "Seite auf Standard setzen",
+      "toProLede": "Im Pro-Tarif kann der Creator den Hinweis «Erstellt mit Aera» im Fuss der Seite ausblenden. Gebühren ändern sich dadurch nicht.",
+      "toStandardLede": "Die Seite zeigt den Hinweis «Erstellt mit Aera» wieder, auch wenn der Creator ihn ausgeblendet hat.",
+      "reason": "Grund",
+      "reasonHint": "Steht im Protokoll, der Creator bekommt ihn nicht.",
+      "doneToast": "{plan, select, pro {Die Seite ist jetzt im Pro-Tarif.} other {Die Seite ist jetzt im Standard-Tarif.}}"
+    },
+    "newAccount": {
+      "action": "Neues Konto erlauben",
+      "title": "Neues Auszahlungskonto erlauben",
+      "lede": "Stripe hat das Auszahlungskonto abgelehnt. Erlaube ein neues Konto nur, wenn du den Fall geprüft hast. Das abgelehnte Konto bleibt; beim nächsten Schritt bei Stripe wird ein neues eröffnet.",
+      "confirm": "Neues Konto erlauben",
+      "reason": "Grund",
+      "reasonHint": "Steht im Protokoll, der Creator bekommt ihn nicht.",
+      "doneToast": "Ein neues Konto ist erlaubt."
     }
   },
   "moderation": {
@@ -3003,12 +3397,21 @@
       "page": "Seite melden",
       "post": "Beitrag melden",
       "product": "Produkt melden",
-      "message": "Nachricht melden"
+      "message": "Nachricht melden",
+      "comment": "Kommentar melden"
     },
     "lede": "Die Moderation von Aera prüft jede Meldung. Was du schreibst, sieht nur sie.",
     "kind": "Worum geht es?",
     "kindReport": "Es verstösst gegen die Regeln",
     "kindCopyright": "Es verletzt mein Urheberrecht",
+    "reasonLegend": "Was trifft zu?",
+    "reasons": {
+      "illegal": "Verboten oder gefährlich",
+      "harassment": "Belästigung oder Hass",
+      "sexual": "Sexuelle Inhalte",
+      "fraud": "Betrug oder Spam",
+      "other": "Etwas anderes"
+    },
     "description": "Was ist das Problem?",
     "descriptionHint": "Beschreibe so genau wie möglich, was nicht stimmt.",
     "rightsHolder": "Wem gehören die Rechte?",
@@ -3025,6 +3428,7 @@
       "rights_holder_too_long": "Der Name ist zu lang (höchstens 200 Zeichen).",
       "work_missing": "Gib an, welches Werk betroffen ist.",
       "work_too_long": "Die Angabe zum Werk ist zu lang (höchstens 500 Zeichen).",
+      "reason_missing": "Wähle aus, was zutrifft.",
       "already_reported": "Du hast das schon gemeldet. Die Moderation prüft es.",
       "not_found": "Diesen Inhalt gibt es nicht mehr.",
       "rate_limited": "Du hast in kurzer Zeit viele Meldungen geschickt. Versuch es später wieder."
@@ -3064,7 +3468,9 @@
         "uploads": "Angaben zu den Dateien, die du hochgeladen hast. Die Dateien selbst sind nicht im Archiv.",
         "playback": "Wo du in Audios und Videos stehen geblieben bist.",
         "discover": "Deine Merkliste im Entdecken und, solange du der persönlichen Empfehlung zustimmst, welche Seiten und Kategorien du dort angesehen hast.",
-        "exports": "Deine bisherigen Exporte."
+        "origins": "Solange du der Messung zustimmst: über welchen Kanal du vor einem Kauf oder einer Mitgliedschaft auf eine Seite gekommen bist.",
+        "exports": "Deine bisherigen Exporte.",
+        "comments": "Deine Kommentare mit Beitrag und Seite, gelöschte ohne Text, und die Beiträge, denen du ein Herz gegeben hast."
       },
       "times": "Zeiten stehen in UTC (ISO 8601). Titel von Beiträgen und Namen von Produkten stehen nur dort, wo du sie noch sehen darfst.",
       "notIncluded": "Nicht enthalten: Notizen, die das Team einer Seite über dich führt, ob es dich im Postfach gesperrt hat, wer im Team eine Nachricht geschrieben hat, und wer in der Moderation entschieden hat."
@@ -3561,5 +3967,126 @@
     "lede": "Diese Seite liess sich gerade nicht laden. Versuch es noch einmal oder fang auf der Startseite an.",
     "retry": "Noch einmal versuchen",
     "home": "Startseite öffnen"
+  },
+  "comments": {
+    "title": "Kommentare",
+    "heart": "{count, plural, one {Herz} other {Herzen}}",
+    "heartSignIn": "anmelden und Herz geben",
+    "count": "{count, plural, =0 {Kommentieren} one {# Kommentar} other {# Kommentare}}",
+    "countLocked": "{count, plural, one {# Kommentar} other {# Kommentare}}",
+    "loading": "Kommentare werden geladen …",
+    "empty": "Noch keine Kommentare. Schreib den ersten.",
+    "write": "Kommentar schreiben",
+    "send": "Kommentar senden",
+    "answer": "Antworten",
+    "answerField": "Antwort an {name}",
+    "sendAnswer": "Antwort senden",
+    "sent": "Kommentar gesendet.",
+    "delete": "Löschen",
+    "deleteTitle": "Kommentar löschen?",
+    "deleteText": "Der Kommentar verschwindet für alle.",
+    "deleteTextAnswers": "Der Kommentar verschwindet für alle. Die Antworten darauf bleiben stehen.",
+    "deleteConfirm": "Kommentar löschen",
+    "deleted": "Kommentar gelöscht.",
+    "removed": "Dieser Kommentar wurde gelöscht.",
+    "gone": "Gelöschtes Konto",
+    "creator": "Creator",
+    "pinned": "Angepinnt",
+    "pin": "Anpinnen",
+    "unpin": "Nicht mehr anpinnen",
+    "pinnedDone": "Kommentar angepinnt.",
+    "unpinned": "Kommentar nicht mehr angepinnt.",
+    "more": "Weitere Kommentare laden",
+    "signIn": "Melde dich an, um zu kommentieren.",
+    "signInAction": "Anmelden",
+    "reportName": "Kommentar von {name}",
+    "errors": {
+      "comment_empty": "Schreib zuerst etwas.",
+      "comment_too_long": "Der Kommentar ist zu lang. Höchstens {max} Zeichen.",
+      "comment_parent_unknown": "Diesen Kommentar gibt es nicht mehr.",
+      "not_found": "Diesen Beitrag oder Kommentar gibt es nicht mehr.",
+      "no_access": "Du hast keinen Zugang mehr zu diesem Beitrag."
+    },
+    "name": {
+      "title": "Wähl deinen Anzeigenamen",
+      "lede": "Unter diesem Namen sehen andere deine Kommentare, bei allen Creatorn. Ändern kannst du ihn im Konto unter «Daten».",
+      "field": "Anzeigename",
+      "hint": "{min} bis {max} Zeichen.",
+      "save": "Namen speichern und senden",
+      "errors": {
+        "too_short": "Der Name ist zu kurz. Mindestens {min} Zeichen.",
+        "too_long": "Der Name ist zu lang. Höchstens {max} Zeichen."
+      }
+    }
+  },
+  "follow": {
+    "following": "Du folgst",
+    "followingText": "Neue Beiträge kommen per E-Mail.",
+    "leave": "Nicht mehr folgen",
+    "followed": "Du folgst jetzt {page}.",
+    "left": "Du folgst {page} nicht mehr.",
+    "errors": {
+      "own_page": "Deiner eigenen Seite folgst du nicht.",
+      "no_free_tier": "Diese Seite hat keine kostenlose Stufe mehr.",
+      "page_closing": "Diese Seite geht offline und nimmt niemanden mehr auf."
+    },
+    "dialog": {
+      "title": "{page} folgen",
+      "lede": "Gib deine E-Mail-Adresse ein. Wir schicken dir einen Link; damit bestätigst du und bekommst neue Beiträge per E-Mail.",
+      "email": "E-Mail-Adresse",
+      "invalidEmail": "Gib eine gültige E-Mail-Adresse ein.",
+      "send": "Link senden",
+      "sentTitle": "Schau in dein Postfach",
+      "sentText": "Wir haben dir einen Link an {email} geschickt. Er gilt {minutes} Minuten.",
+      "sentHint": "Öffne ihn in diesem Browser. Kommt nichts an, schau im Spam-Ordner nach.",
+      "done": "Fertig"
+    }
+  },
+  "payoutSetup": {
+    "title": "Auszahlung einrichten",
+    "titleSecond": "für «{pageName}»",
+    "lede": "Hallo {guardianName}. Weil die Person hinter «{pageName}» noch nicht 18 ist, lautet das Auszahlungskonto auf dich. Du hinterlegst deine Angaben und dein Bankkonto bei unserem Zahlungsanbieter Stripe.",
+    "loading": "Link wird geprüft …",
+    "missing": "Dieser Link ist unvollständig. Öffne ihn direkt aus der E-Mail.",
+    "notFound": "Diesen Link gibt es nicht. Öffne ihn direkt aus der E-Mail.",
+    "gone": "Dieser Link gilt nicht mehr. Er ist abgelaufen oder wurde durch einen neueren ersetzt. Die Person, für die du zugestimmt hast, kann dir in Aera einen neuen schicken.",
+    "done": "Die Auszahlung ist eingerichtet. Du kannst diese Seite schliessen.",
+    "unavailable": "Die Auszahlung lässt sich im Moment nicht einrichten. Versuche es später noch einmal.",
+    "rejected": "Stripe hat das Konto abgelehnt. Damit lässt sich die Auszahlung im Moment nicht einrichten. Die Person, für die du zugestimmt hast, sieht in Aera, an wen sie sich wenden kann.",
+    "renew": "Der Link zu Stripe war abgelaufen. Öffne Stripe noch einmal.",
+    "valid": "Dieser Link gilt bis {date}."
+  },
+  "appeal": {
+    "metaTitle": "Widerspruch gegen eine Sperre",
+    "title": "Widerspruch gegen eine Sperre",
+    "lede": "Die Moderation von Aera hat {type, select, page {deine Seite} post {deinen Beitrag} product {dein Produkt} message {deine Nachricht} comment {deinen Kommentar} other {dein Konto}} gesperrt. Bist du nicht einverstanden? Dann schreibe uns hier, warum.",
+    "what": "Gesperrt",
+    "account": "Dein Konto",
+    "since": "Gesperrt am",
+    "reason": "Begründung der Moderation",
+    "until": "Widerspruch möglich bis",
+    "text": "Warum ist die Sperre falsch?",
+    "textHint": "Eine andere Person der Moderation liest das und antwortet dir per E-Mail.",
+    "send": "Widerspruch senden",
+    "filedTitle": "Dein Widerspruch ist eingegangen",
+    "filed": "Eine andere Person der Moderation prüft ihn und antwortet dir per E-Mail.",
+    "yourText": "Dein Widerspruch vom {date}",
+    "grantedTitle": "Die Sperre ist aufgehoben",
+    "rejectedTitle": "Die Sperre bleibt",
+    "decision": "Begründung der Moderation vom {date}",
+    "expiredTitle": "Die Frist ist abgelaufen",
+    "expired": "Ein Widerspruch war bis am {date} möglich.",
+    "liftedTitle": "Die Sperre ist aufgehoben",
+    "lifted": "Die Moderation hat die Sperre schon aufgehoben. Es gibt nichts mehr zu widersprechen.",
+    "invalidTitle": "Dieser Link gilt nicht",
+    "invalid": "Prüfe, ob du den ganzen Link aus der E-Mail geöffnet hast.",
+    "loadFailed": "Das hat nicht geklappt. Versuch es nochmals.",
+    "retry": "Nochmals versuchen",
+    "errors": {
+      "text_missing": "Schreibe, warum die Sperre falsch ist.",
+      "text_too_long": "Der Text ist zu lang (höchstens 2000 Zeichen).",
+      "appeal_closed": "Ein Widerspruch ist nicht mehr möglich.",
+      "rate_limited": "Zu viele Versuche. Versuch es in einer Stunde nochmals."
+    }
   }
 }

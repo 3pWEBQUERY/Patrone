@@ -1,24 +1,37 @@
 import { z } from 'zod';
 import type { ApiConfig } from '@aera/config';
 import {
+  CREATOR_PLANS,
   GLASS_SELECT,
   glassOfPage,
+  openTierClosures,
+  ownSectionsOf,
+  readFaq,
   readSectionOrder,
+  readSectionSwitches,
+  runningByTier,
   writeSectionLayout,
   type Database,
   type MembershipRow,
   type TenantDb,
+  type CreatorPlan,
   type TenantModels,
 } from '@aera/db';
 import {
+  COLLECTION_KINDS,
+  POST_STATUSES,
   areaChoices,
   AREAS,
   areasOn,
   chooseArea,
   CREATOR_TYPES,
   DEFAULT_PAGE_COLOR,
+  DEFAULT_PAGE_FONT,
+  DEFAULT_PAGE_MODE,
   isVisibleForFans,
   MEMBERSHIP_INTERVALS,
+  PAGE_FONTS,
+  PAGE_MODES,
   PAGE_SECTIONS,
   POST_AUDIENCES,
   PRICE_KINDS,
@@ -93,8 +106,12 @@ const collectionEditView = z.object({
   id: z.string(),
   title: z.string(),
   description: z.string(),
+  /** Newest first, or a series with parts in order (F-47). */
+  kind: z.enum(COLLECTION_KINDS),
   /** Posts in it, drafts included; the trash is not counted. */
   posts: z.number().int(),
+  /** The parts of a series in their order, drafts included; none for a collection. */
+  parts: z.array(z.object({ id: z.string(), title: z.string(), status: z.enum(POST_STATUSES) })),
 });
 
 const seoView = z.object({ title: z.string(), description: z.string() });
@@ -106,6 +123,9 @@ const discoveryView = z.object({
   /** The place on the card; empty for none. */
   city: z.string(),
 });
+
+/** A question of the FAQ with its answer (F-05). */
+const faqEntryView = z.object({ id: z.string(), question: z.string(), answer: z.string() });
 
 const tipsView = z.object({
   amounts: z.array(z.number().int()),
@@ -126,17 +146,43 @@ export const editorView = z.object({
   /** Title and description for search engines; empty for the page's own (S-6). */
   seo: seoView,
   discovery: discoveryView,
+  /** The plan (F-12); in stage 1 only an admin sets it. */
+  plan: z.enum(CREATOR_PLANS),
+  /**
+   * «Erstellt mit Aera» in the foot (S-7), as the creator chose it. Only the
+   * Pro plan hides it; on the standard plan the page shows it all the same.
+   */
+  madeWith: z.boolean(),
   /** The checklist and what goes live (MB-5, MB-6, MB-8). */
   launch: launchView,
   accentColor: z.string(),
   avatar: mediaRef.nullable(),
   cover: mediaRef.nullable(),
+  /** The logo in place of the name (F-38). */
+  logo: mediaRef.nullable(),
+  font: z.enum(PAGE_FONTS),
+  mode: z.enum(PAGE_MODES),
   types: z.array(z.enum(CREATOR_TYPES)),
   /** The sections on the page, in their order. */
   sections: z.array(z.enum(PAGE_SECTIONS)),
   /** The main currency: prices are typed in it, the others are suggested (F-10). */
   currency: z.string(),
-  tiers: z.array(tierEditView),
+  /** With the running paid memberships of each: deleting one with members ends them (F-63). */
+  tiers: z.array(tierEditView.extend({ members: z.number().int() })),
+  /**
+   * Paid tiers deleted while memberships of them ran (F-63): off the page,
+   * until the last of those ends. «Stufe behalten» brings one back.
+   */
+  closingTiers: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      /** Memberships of it still running. */
+      members: z.number().int(),
+      /** When the last of them ends at the latest; null once none runs. */
+      endsBy: z.date().nullable(),
+    }),
+  ),
   products: z.array(productEditView),
   /** The newest posts, drafts included; more with GET .../posts?cursor. */
   posts: postPageView,
@@ -147,6 +193,8 @@ export const editorView = z.object({
   postDefaults: postDefaultsView,
   priceTemplates: z.array(priceTemplateView),
   tips: tipsView,
+  /** The questions of the FAQ in their order (F-05), also while it is hidden. */
+  faq: z.array(faqEntryView),
   /** The latest reference rates for the conversion suggestion; null before the first. */
   rates: ratesView,
   settings: z.object({
@@ -189,6 +237,8 @@ export interface FanMembership {
   readonly mine: MembershipRow | null;
   /** The signed-in viewer has a TWINT mandate to join with at once (criterion 3). */
   readonly twintMandate: boolean;
+  /** The signed-in viewer follows the page: its free tier (F-41); never in «Ansehen als». */
+  readonly following: boolean;
   /** The page runs out (section 20a), as the access check says. */
   readonly closing: boolean;
 }
@@ -217,6 +267,8 @@ const fanSection = z.discriminatedUnion('kind', [
     membership: viewerMembershipView.nullable(),
     /** The signed-in viewer can join with their TWINT mandate, without the checkout. */
     twintMandate: z.boolean(),
+    /** The signed-in viewer follows the page: «Du folgst» on the free tier (F-41). */
+    following: z.boolean(),
   }),
   z.object({
     kind: z.literal('posts'),
@@ -227,11 +279,15 @@ const fanSection = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('shop'), products: z.array(productFanView) }),
   z.object({
     kind: z.literal('tips'),
+    /** In the main currency; the same numbers hold in every other one (F-40). */
     amounts: z.array(z.number().int()),
     currency: z.string(),
+    /** The currencies a fan may tip in: those the platform takes. */
+    currencies: z.array(z.string()),
     /** The longest message a fan may send with a tip (F-58). */
     messageMaxLength: z.number().int(),
   }),
+  z.object({ kind: z.literal('faq'), entries: z.array(faqEntryView) }),
 ]);
 
 export const publicView = z.object({
@@ -247,6 +303,11 @@ export const publicView = z.object({
   /** Pictures only once checked; fans never see one that is still processed. */
   avatar: z.object({ id: z.string() }).nullable(),
   cover: z.object({ id: z.string() }).nullable(),
+  /** In place of the name (F-38); the name stays for screen readers. */
+  logo: z.object({ id: z.string() }).nullable(),
+  /** «Klar» or «Elegant», and light, dark or as the device is (F-38). */
+  font: z.enum(PAGE_FONTS),
+  mode: z.enum(PAGE_MODES),
   types: z.array(z.enum(CREATOR_TYPES)),
   /** The creator's main currency; fans may pick another the creator has prices in. */
   currency: z.string(),
@@ -255,6 +316,8 @@ export const publicView = z.object({
    * nobody joins or buys any more until it goes offline.
    */
   closing: z.boolean(),
+  /** «Erstellt mit Aera» in the foot (S-7); only the Pro plan hides it (F-12). */
+  madeWith: z.boolean(),
   sections: z.array(fanSection),
 });
 
@@ -270,7 +333,7 @@ export const notFound = () => new ApiError(404, 'not_found', 'Not found');
 export async function showSection(
   tx: TenantModels,
   creatorId: string,
-  section: Exclude<PageSection, 'about'>,
+  section: Extract<PageSection, 'membership' | 'posts' | 'shop'>,
 ): Promise<void> {
   const creator = await tx.creator.findUniqueOrThrow({
     where: { id: creatorId },
@@ -279,7 +342,7 @@ export async function showSection(
   const choices = areaChoices(creator.areasOn, creator.areasOff);
   const shown = sectionsOn(
     await readSectionOrder(tx),
-    areasOn(creator.types, choices, { minor: false }),
+    await readSectionSwitches(tx, creatorId, areasOn(creator.types, choices, { minor: false })),
   );
   if (shown.includes(section)) return;
   const next = chooseArea(creator.types, choices, section, true, { minor: false });
@@ -293,10 +356,10 @@ export async function showSection(
 /** Everything the editor and the fan view are made of. */
 export async function loadPage(tenant: TenantDb, currencies: readonly string[]) {
   const { creatorId } = tenant;
-  const [creator, page, theme, offers, tips, order] = await Promise.all([
+  const [creator, page, theme, offers, tips, order, faq] = await Promise.all([
     tenant.creator.findUniqueOrThrow({
       where: { id: creatorId },
-      select: { slug: true, types: true, areasOn: true, areasOff: true },
+      select: { slug: true, types: true, areasOn: true, areasOff: true, plan: true },
     }),
     tenant.page.findUnique({
       where: { creatorId },
@@ -309,18 +372,25 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
         seoDescription: true,
         discoverable: true,
         city: true,
+        faqShown: true,
+        madeWith: true,
         avatar: { select: { id: true, status: true, deletedAt: true } },
         cover: { select: { id: true, status: true, deletedAt: true } },
+        logo: { select: { id: true, status: true, deletedAt: true } },
         ...GLASS_SELECT,
       },
     }),
-    tenant.theme.findUnique({ where: { creatorId }, select: { accentColor: true } }),
+    tenant.theme.findUnique({
+      where: { creatorId },
+      select: { accentColor: true, font: true, mode: true },
+    }),
     loadOffers(tenant, currencies),
     tenant.tipSettings.findUnique({
       where: { creatorId },
       select: { amounts: true, currency: true },
     }),
     readSectionOrder(tenant),
+    readFaq(tenant),
   ]);
   if (page === null) throw notFound();
   const choices = areaChoices(creator.areasOn, creator.areasOff);
@@ -328,9 +398,15 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
     creator,
     page,
     accentColor: theme?.accentColor ?? DEFAULT_PAGE_COLOR,
+    font: theme?.font ?? DEFAULT_PAGE_FONT,
+    mode: theme?.mode ?? DEFAULT_PAGE_MODE,
     glass: glassOfPage(page),
     choices,
-    sections: sectionsOn(order, areasOn(creator.types, choices, { minor: false })),
+    sections: sectionsOn(order, {
+      areas: areasOn(creator.types, choices, { minor: false }),
+      own: ownSectionsOf(page),
+    }),
+    faq,
     offers,
     tips: tipsOf(tips, offers.currency),
   };
@@ -346,6 +422,37 @@ const picture = (
   } | null,
 ) => (media === null || media.deletedAt !== null ? null : { id: media.id, status: media.status });
 
+/** The paid tiers deleted while memberships of them run, the oldest deletion first (F-63). */
+async function closingTiersOf(tenant: TenantDb): Promise<EditorView['closingTiers']> {
+  const open = await openTierClosures(tenant);
+  if (open.length === 0) return [];
+  const ids = open.map((closure) => closure.tierId);
+  const [tiers, running] = await Promise.all([
+    tenant.tier.findMany({
+      where: { id: { in: ids }, deletedAt: { not: null } },
+      select: { id: true, name: true },
+    }),
+    tenant.subscription.findMany({
+      where: { tierId: { in: ids }, status: { in: [...RUNNING] } },
+      select: { tierId: true, cancelAt: true, periodEnd: true },
+    }),
+  ]);
+  const names = new Map(tiers.map((tier) => [tier.id, tier.name]));
+  return open.map((closure) => {
+    const of = running.filter((row) => row.tierId === closure.tierId);
+    const ends = of.flatMap((row) => {
+      const end = row.cancelAt ?? row.periodEnd;
+      return end === null ? [] : [end.getTime()];
+    });
+    return {
+      id: closure.tierId,
+      name: names.get(closure.tierId) ?? '',
+      members: of.length,
+      endsBy: ends.length === 0 ? null : new Date(Math.max(...ends)),
+    };
+  });
+}
+
 /** The page as its team edits it, with the latest reference rates. */
 export async function editorOf(
   config: ApiConfig,
@@ -354,41 +461,50 @@ export async function editorOf(
   now: Date,
   loaded?: LoadedPage,
 ): Promise<EditorView> {
-  const [page, rates, posts, defaults, templates, collections, launch] = await Promise.all([
-    loaded ?? loadPage(tenant, config.currencies),
-    db.exchangeRates.latest(),
-    editorPosts(tenant, config.currencies, null),
-    tenant.postDefaults.findUnique({
-      where: { creatorId: tenant.creatorId },
-      select: {
-        audience: true,
-        single: true,
-        priceTemplateId: true,
-        tiers: { select: { tierId: true } },
-      },
-    }),
-    tenant.priceTemplate.findMany({
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-      select: {
-        id: true,
-        name: true,
-        kind: true,
-        amounts: {
-          select: { currency: true, amount: true, suggestedAmount: true, converted: true },
+  const [page, rates, posts, defaults, templates, collections, launch, members, closing] =
+    await Promise.all([
+      loaded ?? loadPage(tenant, config.currencies),
+      db.exchangeRates.latest(),
+      editorPosts(tenant, config.currencies, null),
+      tenant.postDefaults.findUnique({
+        where: { creatorId: tenant.creatorId },
+        select: {
+          audience: true,
+          single: true,
+          priceTemplateId: true,
+          tiers: { select: { tierId: true } },
         },
-      },
-    }),
-    tenant.collection.findMany({
-      orderBy: [{ position: 'desc' }, { id: 'desc' }],
-      select: {
-        id: true,
-        title: true,
-        description: true,
-        _count: { select: { posts: { where: { post: { deletedAt: null } } } } },
-      },
-    }),
-    launchOf(db, tenant, now, config),
-  ]);
+      }),
+      tenant.priceTemplate.findMany({
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          kind: true,
+          amounts: {
+            select: { currency: true, amount: true, suggestedAmount: true, converted: true },
+          },
+        },
+      }),
+      tenant.collection.findMany({
+        orderBy: [{ position: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          kind: true,
+          _count: { select: { posts: { where: { post: { deletedAt: null } } } } },
+          posts: {
+            where: { post: { deletedAt: null }, collection: { kind: 'series' } },
+            orderBy: [{ position: 'asc' }, { postId: 'asc' }],
+            select: { post: { select: { id: true, title: true, status: true } } },
+          },
+        },
+      }),
+      launchOf(db, tenant, now, config),
+      runningByTier(tenant),
+      closingTiersOf(tenant),
+    ]);
   const { creator } = page;
   const rank = (code: string) => {
     const at = config.currencies.indexOf(code);
@@ -407,14 +523,20 @@ export async function editorOf(
     about: page.page.about,
     seo: { title: page.page.seoTitle, description: page.page.seoDescription },
     discovery: { listed: page.page.discoverable, city: page.page.city },
+    plan: creator.plan,
+    madeWith: page.page.madeWith,
     launch,
     accentColor: page.accentColor,
     avatar: picture(page.page.avatar),
     cover: picture(page.page.cover),
+    logo: picture(page.page.logo),
+    font: page.font,
+    mode: page.mode,
     types: creator.types,
     sections: page.sections,
     currency: page.offers.currency,
-    tiers: page.offers.tiers,
+    tiers: page.offers.tiers.map((tier) => ({ ...tier, members: members.get(tier.id) ?? 0 })),
+    closingTiers: closing,
     products: page.offers.products,
     posts,
     glass: page.glass,
@@ -422,7 +544,9 @@ export async function editorOf(
       id: collection.id,
       title: collection.title,
       description: collection.description,
+      kind: collection.kind,
       posts: collection._count.posts,
+      parts: collection.posts.map((part) => part.post),
     })),
     postDefaults: {
       audience: defaults?.audience ?? 'public',
@@ -449,6 +573,7 @@ export async function editorOf(
         ),
     })),
     tips: page.tips,
+    faq: page.faq.map(({ id, question, answer }) => ({ id, question, answer })),
     rates: ratesFor(rates, config.currencies),
     settings: {
       domain: config.domain,
@@ -467,6 +592,7 @@ export function fanViewOf(
   collections: z.infer<typeof collectionFanView>[],
   tipMessageMaxLength: number,
   membership: FanMembership,
+  tipCurrencies: readonly string[],
 ): PublicView {
   const { creator, page } = loaded;
   const { tiers, products } = fanOffers(loaded.offers);
@@ -481,6 +607,7 @@ export function fanViewOf(
     // More to load counts too: posts hidden from this viewer may leave a page empty.
     posts: posts.posts.length + (posts.next === null ? 0 : 1),
     products: products.length,
+    faq: loaded.faq.length,
   };
   const sections = loaded.sections
     .filter((section) => isVisibleForFans(section, content))
@@ -495,6 +622,7 @@ export function fanViewOf(
               tiers: tiers.map((tier) => ({ ...tier, seatsLeft: seatsLeft(tier.id) })),
               membership: viewerMembershipOf(membership.mine),
               twintMandate: membership.twintMandate,
+              following: membership.following,
             },
           ];
         case 'posts':
@@ -507,7 +635,19 @@ export function fanViewOf(
               kind: 'tips',
               amounts: loaded.tips.amounts,
               currency: loaded.tips.currency,
+              // The main currency first, then the others the platform takes.
+              currencies: [
+                loaded.tips.currency,
+                ...tipCurrencies.filter((code) => code !== loaded.tips.currency),
+              ],
               messageMaxLength: tipMessageMaxLength,
+            },
+          ];
+        case 'faq':
+          return [
+            {
+              kind: 'faq',
+              entries: loaded.faq.map(({ id, question, answer }) => ({ id, question, answer })),
             },
           ];
         default:
@@ -529,16 +669,26 @@ export function fanViewOf(
     accentColor: loaded.accentColor,
     avatar: ready(page.avatar),
     cover: ready(page.cover),
+    logo: ready(page.logo),
+    font: loaded.font,
+    mode: loaded.mode,
     types: creator.types,
     currency: loaded.offers.currency,
     closing: membership.closing,
+    madeWith: madeWithShown(creator.plan, page.madeWith),
     sections,
   };
 }
 
+/** «Erstellt mit Aera» (S-7): every page shows it unless a Pro creator hid it (F-12). */
+export function madeWithShown(plan: CreatorPlan, chosen: boolean): boolean {
+  return plan !== 'pro' || chosen;
+}
+
 /**
  * The tip amounts of the creator: the template's first set in the main
- * currency until one is chosen (F-40: tips are in the main currency).
+ * currency until one is chosen. Fans tip in any currency the platform takes,
+ * with the same numbers (F-40).
  */
 function tipsOf(
   stored: { amounts: number[]; currency: string } | null,

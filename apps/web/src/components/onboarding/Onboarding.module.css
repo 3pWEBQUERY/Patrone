@@ -2,8 +2,20 @@
 
 .topEnd {
   display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  justify-content: flex-end;
+  gap: 10px 14px;
+  min-width: 0;
+}
+/* A failed save (F-32) takes a line of its own under the language switch. */
+.topEnd > [data-save-state='error'],
+.topEnd > [data-save-state='failed'] {
+  order: 1;
+  flex-basis: 100%;
+  justify-content: flex-end;
+  text-align: right;
 }
 
 .step {

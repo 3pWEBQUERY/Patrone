@@ -32,6 +32,7 @@ const SETTINGS: OnboardingState['settings'] = {
   priceMax: 99_900,
   pictureMaxBytes: 10 * 1024 * 1024,
   measurementConsentVersion: 'messung-2026-12',
+  supportEmail: null,
 };
 
 function creator(overrides: Partial<CreatorView> = {}): CreatorView {
@@ -62,6 +63,7 @@ function state(
     person: {
       email: 'mara@example.test',
       birthDate: minor === null ? null : { year: minor ? 2010 : 1990, month: 3, day: 7 },
+      birthDateLocked: false,
       minor,
       measurementConsent: true,
     },

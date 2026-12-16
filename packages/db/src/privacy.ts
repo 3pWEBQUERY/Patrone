@@ -38,6 +38,8 @@ export interface PersonalData {
     readonly birthDate: string | null;
     readonly measurementConsentVersion: string | null;
     readonly measurementConsentedAt: Date | null;
+    /** The name under comments (F-46). */
+    readonly displayName: string | null;
     readonly lockedAt: Date | null;
     readonly createdAt: Date;
     readonly updatedAt: Date;
@@ -103,6 +105,24 @@ export interface PersonalData {
     readonly createdAt: Date;
     readonly updatedAt: Date;
   }[];
+  /** Comments the person wrote (F-46); a deleted one without its text. */
+  readonly comments: readonly {
+    readonly id: string;
+    readonly creatorId: string;
+    readonly postId: string;
+    readonly parentId: string | null;
+    readonly asCreator: boolean;
+    readonly body: string | null;
+    readonly createdAt: Date;
+    readonly removedAt: Date | null;
+    readonly lockedAt: Date | null;
+  }[];
+  /** Posts the person gave a heart (F-46). */
+  readonly hearts: readonly {
+    readonly creatorId: string;
+    readonly postId: string;
+    readonly createdAt: Date;
+  }[];
   /** Post e-mails (I-8): the whole post, or what its card shows. */
   readonly emails: readonly {
     readonly creatorId: string;
@@ -124,6 +144,8 @@ export interface PersonalData {
     readonly targetType: string;
     readonly targetId: string;
     readonly kind: string;
+    /** The reason the person chose (F-49, point 1); null for copyright. */
+    readonly reason: string | null;
     readonly description: string | null;
     readonly rightsHolder: string | null;
     readonly work: string | null;
@@ -142,6 +164,14 @@ export interface PersonalData {
     readonly creatorId: string | null;
     readonly reason: string;
     readonly createdAt: Date;
+    /** The appeal against a lock, once filed (F-49, point 5). */
+    readonly appeal: {
+      readonly text: string;
+      readonly filedAt: Date;
+      readonly outcome: 'granted' | 'rejected' | null;
+      readonly decidedAt: Date | null;
+      readonly decisionReason: string | null;
+    } | null;
   }[];
   /** What the audit log holds of the person's own actions. */
   readonly activity: readonly {
@@ -186,6 +216,15 @@ export interface PersonalData {
       readonly createdAt: Date;
     }[];
   };
+  /** The channel the person came through before a purchase, with consent (F-48). */
+  readonly origins: readonly {
+    readonly creatorId: string;
+    readonly orderId: string | null;
+    readonly subscriptionId: string | null;
+    readonly channel: 'direct' | 'search' | 'named';
+    readonly name: string | null;
+    readonly createdAt: Date;
+  }[];
   readonly exports: readonly {
     readonly id: string;
     readonly status: string;
@@ -275,6 +314,7 @@ export function createPrivacy(
           birthDate: true,
           measurementConsentVersion: true,
           measurementConsentedAt: true,
+          displayName: true,
           lockedAt: true,
           createdAt: true,
           updatedAt: true,
@@ -292,11 +332,20 @@ export function createPrivacy(
           select: { id: true },
         })
       ).map((row) => row.id);
+      // And the comments they wrote as a fan (F-46).
+      const commentIds = (
+        await client.postComment.findMany({
+          where: { authorId: userId, asCreator: false },
+          select: { id: true },
+        })
+      ).map((row) => row.id);
 
       const [
         purchases,
         conversations,
         pollVotes,
+        comments,
+        hearts,
         emails,
         notifications,
         reports,
@@ -306,6 +355,7 @@ export function createPrivacy(
         playback,
         watchlist,
         signals,
+        origins,
         exports,
       ] = await Promise.all([
         client.order.findMany({
@@ -371,6 +421,26 @@ export function createPrivacy(
           },
           orderBy: [oldestFirst, { postId: 'asc' }],
         }),
+        client.postComment.findMany({
+          where: { authorId: userId },
+          select: {
+            id: true,
+            creatorId: true,
+            postId: true,
+            parentId: true,
+            asCreator: true,
+            body: true,
+            createdAt: true,
+            removedAt: true,
+            lockedAt: true,
+          },
+          orderBy: [oldestFirst, { id: 'asc' }],
+        }),
+        client.postHeart.findMany({
+          where: { userId },
+          select: { creatorId: true, postId: true, createdAt: true },
+          orderBy: [oldestFirst, { postId: 'asc' }],
+        }),
         client.postMailingRecipient.findMany({
           where: { userId },
           select: {
@@ -395,6 +465,7 @@ export function createPrivacy(
             targetType: true,
             targetId: true,
             kind: true,
+            reason: true,
             description: true,
             rightsHolder: true,
             work: true,
@@ -413,6 +484,9 @@ export function createPrivacy(
               ...(sentIds.length === 0
                 ? []
                 : [{ targetType: 'message' as const, targetId: { in: sentIds } }]),
+              ...(commentIds.length === 0
+                ? []
+                : [{ targetType: 'comment' as const, targetId: { in: commentIds } }]),
             ],
           },
           select: {
@@ -422,6 +496,15 @@ export function createPrivacy(
             creatorId: true,
             reason: true,
             createdAt: true,
+            appeal: {
+              select: {
+                text: true,
+                filedAt: true,
+                outcome: true,
+                decidedAt: true,
+                decisionReason: true,
+              },
+            },
           },
           orderBy: [oldestFirst, { id: 'asc' }],
         }),
@@ -478,6 +561,18 @@ export function createPrivacy(
           select: { kind: true, creatorId: true, creatorType: true, createdAt: true },
           orderBy: [oldestFirst, { id: 'asc' }],
         }),
+        client.saleOrigin.findMany({
+          where: { userId },
+          select: {
+            creatorId: true,
+            orderId: true,
+            subscriptionId: true,
+            channelKind: true,
+            channelName: true,
+            createdAt: true,
+          },
+          orderBy: [oldestFirst, { id: 'asc' }],
+        }),
         client.dataExport.findMany({
           where: { userId },
           select: {
@@ -499,6 +594,8 @@ export function createPrivacy(
         ...purchases.map((row) => row.creatorId),
         ...conversations.map((row) => row.creatorId),
         ...pollVotes.map((row) => row.creatorId),
+        ...comments.map((row) => row.creatorId),
+        ...hearts.map((row) => row.creatorId),
         ...emails.map((row) => row.creatorId),
         ...notifications.map((row) => row.creatorId),
         ...reports.map((row) => row.creatorId),
@@ -507,6 +604,7 @@ export function createPrivacy(
         ...playback.map((row) => row.creatorId),
         ...watchlist.map((row) => row.creatorId),
         ...signals.flatMap((row) => (row.creatorId === null ? [] : [row.creatorId])),
+        ...origins.map((row) => row.creatorId),
       ]);
       const addressRows =
         named.size === 0
@@ -530,6 +628,8 @@ export function createPrivacy(
           messages: messages.map(exportedMessage),
         })),
         pollVotes,
+        comments,
+        hearts,
         emails: emails.map(({ mailing, ...row }) => ({ ...row, postId: mailing.postId })),
         notifications,
         reports,
@@ -537,11 +637,27 @@ export function createPrivacy(
           ...row,
           // Only locks and unlocks are read above.
           kind: row.kind === 'unlock' ? 'unlock' : 'lock',
+          // An appeal the person did not file is only its key: nothing of theirs.
+          appeal:
+            row.appeal?.text == null || row.appeal.filedAt === null
+              ? null
+              : {
+                  text: row.appeal.text,
+                  filedAt: row.appeal.filedAt,
+                  outcome: row.appeal.outcome,
+                  decidedAt: row.appeal.decidedAt,
+                  decisionReason: row.appeal.decisionReason,
+                },
         })),
         activity,
         uploads: uploads.map((row) => ({ ...row, byteSize: Number(row.byteSize) })),
         playback,
         discover: { watchlist, signals },
+        origins: origins.map(({ channelKind, channelName, ...row }) => ({
+          ...row,
+          channel: channelKind,
+          name: channelName,
+        })),
         exports,
         addresses: new Map(addressRows.map((row) => [row.id, row.slug])),
       };

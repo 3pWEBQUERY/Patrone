@@ -35,6 +35,9 @@ model User {
   /// Asked in step 1 of the onboarding: Aera is from 16, under 18 with the
   /// consent of a person with parental responsibility (PRD section 2).
   birthDate                 DateTime?     @map("birth_date") @db.Date
+  /// Support allowed one more change of the birth date after the payout was
+  /// set up (F-37, point 2); the next change clears it.
+  birthDateUnlockedAt       DateTime?     @map("birth_date_unlocked_at") @db.Timestamptz(3)
   /// Consent to the pseudonymous measurement (F-08): the version of the
   /// question and when it was given. Both or neither (check constraint).
   measurementConsentVersion String?       @map("measurement_consent_version")
@@ -48,47 +51,61 @@ model User {
   /// The row stays for the ledger and the records; set once, never cleared
   /// (trigger).
   anonymizedAt              DateTime?     @map("anonymized_at") @db.Timestamptz(3)
+  /// The name others see under a comment (F-46): asked at the first comment,
+  /// the same with every creator. 2 to 40 characters, one line, trimmed
+  /// (check constraint); null until chosen and once the account is deleted.
+  displayName               String?       @map("display_name")
   createdAt                 DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                 DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  memberships       CreatorMember[]
-  entitlements      Entitlement[]
-  auditEntries      AuditLog[]
-  flagChanges       FeatureFlag[]
-  sessions          Session[]
-  passkeys          Passkey[]
-  totpFactor        TotpFactor?
-  oauthIdentities   OAuthIdentity[]
-  uploads           Media[]
-  pollVotes         PollVote[]
-  guardianConsents  GuardianConsent[]
-  mailings          PostMailingRecipient[]
-  notificationPrefs NotificationPref[]
-  memberNotes       MemberNote[]           @relation("MemberNoteAbout")
-  memberNotesBy     MemberNote[]           @relation("MemberNoteBy")
-  reports           Report[]               @relation("ReportBy")
-  reportsClosed     Report[]               @relation("ReportClosedBy")
-  moderationActions ModerationAction[]
-  systemMessages    SystemMessage[]
-  playbackPositions PlaybackPosition[]
-  dataExports       DataExport[]
-  orders            Order[]
-  subscriptions     Subscription[]
-  subPayments       SubscriptionPayment[]
-  paymentCustomers  PaymentCustomer[]
-  paymentMandates   PaymentMandate[]
-  refundsRequested  Refund[]
-  watchlist         WatchlistEntry[]
-  discoverySignals  DiscoverySignal[]
-  closuresStarted   PageClosure[]          @relation("PageClosureRequestedBy")
-  closuresWithdrawn PageClosure[]          @relation("PageClosureWithdrawnBy")
-  conversations     Conversation[]
-  messagesSent      Message[]
-  inboxBlocks       InboxBlock[]           @relation("InboxBlockOf")
-  inboxBlocksSet    InboxBlock[]           @relation("InboxBlockBy")
-  payoutReviews     PayoutReview[]         @relation("PayoutReviewBy")
-  payoutHolds       PayoutHold[]           @relation("PayoutHoldBy")
-  payoutReleases    PayoutHold[]           @relation("PayoutHoldReleasedBy")
+  memberships           CreatorMember[]
+  entitlements          Entitlement[]
+  auditEntries          AuditLog[]
+  flagChanges           FeatureFlag[]
+  sessions              Session[]
+  passkeys              Passkey[]
+  totpFactor            TotpFactor?
+  recoveryCodes         RecoveryCode[]
+  oauthIdentities       OAuthIdentity[]
+  uploads               Media[]
+  pollVotes             PollVote[]
+  comments              PostComment[]
+  hearts                PostHeart[]
+  /// Pages the person follows (F-41).
+  follows               Follow[]
+  guardianConsents      GuardianConsent[]
+  mailings              PostMailingRecipient[]
+  notificationPrefs     NotificationPref[]
+  memberNotes           MemberNote[]           @relation("MemberNoteAbout")
+  memberNotesBy         MemberNote[]           @relation("MemberNoteBy")
+  reports               Report[]               @relation("ReportBy")
+  reportsClosed         Report[]               @relation("ReportClosedBy")
+  moderationActions     ModerationAction[]
+  appealsDecided        ModerationAppeal[]     @relation("AppealDecidedBy")
+  systemMessages        SystemMessage[]
+  playbackPositions     PlaybackPosition[]
+  dataExports           DataExport[]
+  orders                Order[]
+  subscriptions         Subscription[]
+  subPayments           SubscriptionPayment[]
+  paymentCustomers      PaymentCustomer[]
+  paymentMandates       PaymentMandate[]
+  refundsRequested      Refund[]
+  watchlist             WatchlistEntry[]
+  discoverySignals      DiscoverySignal[]
+  closuresStarted       PageClosure[]          @relation("PageClosureRequestedBy")
+  closuresWithdrawn     PageClosure[]          @relation("PageClosureWithdrawnBy")
+  tierClosuresStarted   TierClosure[]          @relation("TierClosureRequestedBy")
+  tierClosuresWithdrawn TierClosure[]          @relation("TierClosureWithdrawnBy")
+  payoutAccountsAllowed PayoutAccount[]        @relation("PayoutAccountNewAllowedBy")
+  conversations         Conversation[]
+  messagesSent          Message[]
+  inboxBlocks           InboxBlock[]           @relation("InboxBlockOf")
+  inboxBlocksSet        InboxBlock[]           @relation("InboxBlockBy")
+  payoutReviews         PayoutReview[]         @relation("PayoutReviewBy")
+  payoutHolds           PayoutHold[]           @relation("PayoutHoldBy")
+  payoutReleases        PayoutHold[]           @relation("PayoutHoldReleasedBy")
+  saleOrigins           SaleOrigin[]
 
   @@map("users")
 }
@@ -180,6 +197,21 @@ model TotpFactor {
   @@map("totp_factors")
 }
 
+/// One-time codes to confirm a sign-in when every second factor is lost (F-34).
+/// Only a SHA-256 hash of each code is kept; the person sees the codes once.
+model RecoveryCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  Bytes     @map("code_hash")
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userId, codeHash])
+  @@map("recovery_codes")
+}
+
 enum OAuthProvider {
   apple
   google
@@ -225,6 +257,9 @@ model Creator {
   /// How often the creator wants to be paid out (PRD ST-5); the payout
   /// account follows it once it exists (payout_accounts.applied_interval).
   payoutInterval PayoutInterval @default(weekly) @map("payout_interval")
+  /// The plan (F-12): in stage 1 only an admin sets it (A-9), logged with a
+  /// reason. Pro may hide «Erstellt mit Aera» (S-7).
+  plan           CreatorPlan    @default(standard)
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -249,6 +284,9 @@ model Creator {
   postMedia            PostMedia[]
   pollOptions          PollOption[]
   pollVotes            PollVote[]
+  postComments         PostComment[]
+  postHearts           PostHeart[]
+  follows              Follow[]
   postDefaults         PostDefaults?
   priceTemplates       PriceTemplate[]
   priceTemplateAmounts PriceTemplateAmount[]
@@ -263,6 +301,7 @@ model Creator {
   moderationActions    ModerationAction[]
   playbackPositions    PlaybackPosition[]
   payoutAccounts       PayoutAccount[]
+  payoutSetupLinks     PayoutSetupLink[]
   payouts              Payout[]
   orders               Order[]
   subscriptions        Subscription[]
@@ -275,7 +314,13 @@ model Creator {
   discoverySignals     DiscoverySignal[]
   pageClosures         PageClosure[]
   pageClosureMembers   PageClosureMember[]
+  tierClosures         TierClosure[]
+  tierClosureMembers   TierClosureMember[]
   analyticsDays        AnalyticsDay[]
+  postViewDays         PostViewDay[]
+  shortLinks           ShortLink[]
+  shortLinkClickDays   ShortLinkClickDay[]
+  saleOrigins          SaleOrigin[]
   analyticsProgress    AnalyticsProgress?
   monthlyStatements    MonthlyStatement[]
   inboxSettings        InboxSettings?
@@ -334,6 +379,8 @@ enum EntitlementSource {
   gift
   loyalty
   manual
+  /// The free follower tier (E-2, F-41); source_id names the follow.
+  follow
 
   @@map("entitlement_source")
 }
@@ -517,6 +564,8 @@ enum MediaPurpose {
   audio
   /// Video of a post, delivered as a file until section 16 streams it.
   video
+  /// The logo in the head of a page (F-38).
+  logo
 
   @@map("media_purpose")
 }
@@ -584,6 +633,7 @@ model Media {
   uploader     User                  @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
   avatarOf     Page[]                @relation("PageAvatar")
   coverOf      Page[]                @relation("PageCover")
+  logoOf       Page[]                @relation("PageLogo")
   products     ProductFile[]
   posts        PostMedia[]
   reports      Report[]
@@ -631,52 +681,86 @@ enum Area {
 /// The page of a creator. Created as a draft with step 1 of the onboarding;
 /// section 11 adds publishing.
 model Page {
-  creatorId            String    @id @map("creator_id") @db.Uuid
+  creatorId             String       @id @map("creator_id") @db.Uuid
   /// 2 to 60 characters, trimmed (check constraint).
-  name                 String
+  name                  String
   /// One line under the name, up to 140 characters, trimmed (check constraint).
-  tagline              String    @default("")
+  tagline               String       @default("")
   /// «Über mich», up to 1200 characters (check constraint).
-  about                String    @default("")
+  about                 String       @default("")
   /// Profile and cover picture of the creator (trigger: same creator, right
   /// purpose). A file removed for good leaves the page without it.
-  avatarId             String?   @map("avatar_id") @db.Uuid
-  coverId              String?   @map("cover_id") @db.Uuid
+  avatarId              String?      @map("avatar_id") @db.Uuid
+  coverId               String?      @map("cover_id") @db.Uuid
+  /// The logo in place of the name in the head of the page (F-38; trigger:
+  /// same creator, right purpose). The name stays for screen readers.
+  logoId                String?      @map("logo_id") @db.Uuid
   /// The frosted glass of the page's posts (M-7); a post can have its own.
   /// Strength 1 to 3 (check constraint), matching the blurred variants.
-  glassStrength        Int       @default(2) @map("glass_strength") @db.SmallInt
-  glassShowTitle       Boolean   @default(true) @map("glass_show_title")
-  glassShowDate        Boolean   @default(true) @map("glass_show_date")
-  glassShowMediaCount  Boolean   @default(true) @map("glass_show_media_count")
-  glassShowDuration    Boolean   @default(true) @map("glass_show_duration")
-  glassShowFileDetails Boolean   @default(true) @map("glass_show_file_details")
+  glassStrength         Int          @default(2) @map("glass_strength") @db.SmallInt
+  glassShowTitle        Boolean      @default(true) @map("glass_show_title")
+  glassShowDate         Boolean      @default(true) @map("glass_show_date")
+  glassShowMediaCount   Boolean      @default(true) @map("glass_show_media_count")
+  glassShowDuration     Boolean      @default(true) @map("glass_show_duration")
+  glassShowFileDetails  Boolean      @default(true) @map("glass_show_file_details")
   /// The creator's words over the glass (M-9): one line, trimmed, at most 120
   /// characters (check constraint); empty for none.
-  glassText            String    @default("") @map("glass_text")
+  glassText             String       @default("") @map("glass_text")
+  /// How much of a post without the paywall mark a reader without access
+  /// reads (F-44); with a mark, the part above it.
+  glassTeaser           TeaserLength @default(none) @map("glass_teaser")
+  /// Whether a reader without access sees how many comments a post has (F-46).
+  glassShowCommentCount Boolean      @default(true) @map("glass_show_comment_count")
   /// When the page went live (MB-8); null while it is a draft, which only its
   /// team sees (S-1). Taking it offline sets it back to null.
-  publishedAt          DateTime? @map("published_at") @db.Timestamptz(3)
+  publishedAt           DateTime?    @map("published_at") @db.Timestamptz(3)
   /// What search engines show (S-6); empty for the name and the description.
   /// One line, trimmed, at most 70 and 160 characters (check constraints).
-  seoTitle             String    @default("") @map("seo_title")
-  seoDescription       String    @default("") @map("seo_description")
+  seoTitle              String       @default("") @map("seo_title")
+  seoDescription        String       @default("") @map("seo_description")
   /// Listed in the discovery feed once published (F-29); the creator can
   /// opt out in the studio.
-  discoverable         Boolean   @default(true)
+  discoverable          Boolean      @default(true)
+  /// «Erstellt mit Aera» in the foot of the page (S-7): the creator's choice,
+  /// which only counts on the Pro plan (F-12). Kept when the plan ends.
+  madeWith              Boolean      @default(true) @map("made_with")
+  /// The FAQ is on the page (F-05). Its own switch: no area puts it there.
+  faqShown              Boolean      @default(false) @map("faq_shown")
   /// Where the creator works, shown in the feed (F-29); optional. One line,
   /// trimmed, at most 60 characters (check constraint); empty for none.
-  city                 String    @default("")
-  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  city                  String       @default("")
+  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   creator  Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   avatar   Media?        @relation("PageAvatar", fields: [avatarId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   cover    Media?        @relation("PageCover", fields: [coverId], references: [id], onDelete: SetNull, onUpdate: Restrict)
+  logo     Media?        @relation("PageLogo", fields: [logoId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   sections PageSection[]
+  faq      FaqEntry[]
 
   @@index([avatarId])
   @@index([coverId])
+  @@index([logoId])
   @@map("pages")
+}
+
+/// «Klar» (Instrument Sans) or «Elegant» (name and headings in Instrument
+/// Serif italic), F-38.
+enum PageFont {
+  clear
+  elegant
+
+  @@map("page_font")
+}
+
+/// «Hell», «Dunkel» or «Wie das Gerät» (F-38).
+enum PageMode {
+  light
+  dark
+  system
+
+  @@map("page_mode")
 }
 
 enum PageSectionKind {
@@ -687,8 +771,30 @@ enum PageSectionKind {
   tips
   courses
   forum
+  events
+  faq
 
   @@map("page_section_kind")
+}
+
+/// A question of the FAQ of a page with its answer (S-3, F-05), in the
+/// creator's order. The question is one line of up to 200 characters, the
+/// answer up to 2000; both trimmed and not empty (check constraints).
+model FaqEntry {
+  id        String   @id @default(uuid()) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  /// 0 for the first question (check constraint: not negative).
+  position  Int
+  question  String
+  answer    String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  page Page @relation(fields: [creatorId], references: [creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([creatorId, position])
+  @@index([creatorId])
+  @@map("faq_entries")
 }
 
 /// The order of the sections of a page (S-3, MB-2): a row per section,
@@ -709,11 +815,14 @@ model PageSection {
   @@map("page_sections")
 }
 
-/// The look of a page (ON-5). Section 6 adds font, logo and light or dark.
+/// The look of a page (ON-5, S-4): colour, font and light or dark (F-38).
+/// The logo is on the page, next to the other pictures.
 model Theme {
   creatorId   String   @id @map("creator_id") @db.Uuid
   /// #rrggbb in lower case (check constraint).
   accentColor String   @map("accent_color")
+  font        PageFont @default(clear)
+  mode        PageMode @default(light)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -804,9 +913,10 @@ model GuardianConsent {
   createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  creator        Creator         @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  user           User            @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  payoutAccounts PayoutAccount[]
+  creator          Creator           @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user             User              @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payoutAccounts   PayoutAccount[]
+  payoutSetupLinks PayoutSetupLink[]
 
   @@unique([id, creatorId])
   @@index([creatorId])
@@ -851,10 +961,50 @@ model Tier {
   /// Memberships whose current tier this is (section 20).
   subscriptions        Subscription[]
   subscriptionPayments SubscriptionPayment[]
+  /// Fans on the free follower tier (F-41).
+  follows              Follow[]
+  /// Deleted while it had members (F-63).
+  closures             TierClosure[]
 
   @@unique([creatorId, id])
   @@index([creatorId, position])
   @@map("tiers")
+}
+
+/// How a follow ended (F-41).
+enum FollowEnd {
+  /// The fan left: on the page or in the library.
+  fan
+  /// With the unsubscribe link of a post e-mail (I-8).
+  link
+  /// The account was deleted (F-15).
+  account
+  /// The free tier went to the trash; «Rückgängig» starts it again.
+  tier
+
+  @@map("follow_end")
+}
+
+/// A fan on the free follower tier, the e-mail list of a page (E-2, F-41).
+/// Its entitlement names it as source; at most one runs per fan and page.
+/// Only ended_at and ended_by change, once (trigger).
+model Follow {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  creatorId String     @map("creator_id") @db.Uuid
+  userId    String     @map("user_id") @db.Uuid
+  tierId    String     @map("tier_id") @db.Uuid
+  startedAt DateTime   @map("started_at") @db.Timestamptz(3)
+  endedAt   DateTime?  @map("ended_at") @db.Timestamptz(3)
+  endedBy   FollowEnd? @map("ended_by")
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tier    Tier    @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([creatorId, id])
+  @@index([creatorId, userId])
+  @@index([userId])
+  @@map("follows")
 }
 
 enum PriceInterval {
@@ -1078,6 +1228,16 @@ enum PostStatus {
   @@map("post_status")
 }
 
+/// F-44: the start of a post without the mark that readers without access
+/// read: none, about 200 or about 500 characters.
+enum TeaserLength {
+  none
+  short
+  long
+
+  @@map("teaser_length")
+}
+
 /// M-8: behind the glass, only the title, or hidden from readers without access.
 enum PostVisibility {
   glass
@@ -1103,51 +1263,56 @@ enum PostAudience {
 /// to read, below it locked; the mark itself depends on the language and is
 /// not stored. Who may read it is in post_access_rules.
 model Post {
-  id                   String                   @id @default(uuid(7)) @db.Uuid
-  creatorId            String                   @map("creator_id") @db.Uuid
-  kind                 PostKind                 @default(text)
+  id                    String                   @id @default(uuid(7)) @db.Uuid
+  creatorId             String                   @map("creator_id") @db.Uuid
+  kind                  PostKind                 @default(text)
   /// 1 to 120 characters, one line, trimmed (check constraint, as in the template).
-  title                String
+  title                 String
   /// Above the mark. Both parts trimmed, \n line breaks, together at most
   /// 8000 characters (check constraint, as in the template).
-  freeBody             String                   @default("") @map("free_body")
+  freeBody              String                   @default("") @map("free_body")
   /// Below the mark; never sent to someone the access check refuses.
-  lockedBody           String                   @default("") @map("locked_body")
-  status               PostStatus               @default(draft)
+  lockedBody            String                   @default("") @map("locked_body")
+  status                PostStatus               @default(draft)
   /// Set when scheduled; a draft keeps it only after a demotion (see below).
-  publishAt            DateTime?                @map("publish_at") @db.Timestamptz(3)
+  publishAt             DateTime?                @map("publish_at") @db.Timestamptz(3)
   /// When it last went live; kept while it is a draft again.
-  publishedAt          DateTime?                @map("published_at") @db.Timestamptz(3)
+  publishedAt           DateTime?                @map("published_at") @db.Timestamptz(3)
   /// Set exactly for link posts: http or https, at most 2048 characters.
-  linkUrl              String?                  @map("link_url")
+  linkUrl               String?                  @map("link_url")
   /// Template rule: when the deletion of this tier left the post without
   /// readers, it became a draft; restoring the tier publishes it again.
-  demotedWithTierId    String?                  @map("demoted_with_tier_id") @db.Uuid
+  demotedWithTierId     String?                  @map("demoted_with_tier_id") @db.Uuid
   /// What a reader without access finds (M-8).
-  visibility           PostVisibility           @default(glass)
+  visibility            PostVisibility           @default(glass)
   /// The post's own glass (M-7): all set or all null, then the page's
   /// counts (check constraint); the same rules as on pages.
-  glassStrength        Int?                     @map("glass_strength") @db.SmallInt
-  glassShowTitle       Boolean?                 @map("glass_show_title")
-  glassShowDate        Boolean?                 @map("glass_show_date")
-  glassShowMediaCount  Boolean?                 @map("glass_show_media_count")
-  glassShowDuration    Boolean?                 @map("glass_show_duration")
-  glassShowFileDetails Boolean?                 @map("glass_show_file_details")
-  glassText            String?                  @map("glass_text")
+  glassStrength         Int?                     @map("glass_strength") @db.SmallInt
+  glassShowTitle        Boolean?                 @map("glass_show_title")
+  glassShowDate         Boolean?                 @map("glass_show_date")
+  glassShowMediaCount   Boolean?                 @map("glass_show_media_count")
+  glassShowDuration     Boolean?                 @map("glass_show_duration")
+  glassShowFileDetails  Boolean?                 @map("glass_show_file_details")
+  glassText             String?                  @map("glass_text")
+  glassTeaser           TeaserLength?            @map("glass_teaser")
+  glassShowCommentCount Boolean?                 @map("glass_show_comment_count")
+  /// Held at the top of «Beiträge» since (F-46); at most three per creator
+  /// (trigger).
+  pinnedAt              DateTime?                @map("pinned_at") @db.Timestamptz(3)
   /// Words of the title, of the part above the mark and of the part below it,
   /// for the search over a creator's posts (I-5). Generated by Postgres from
   /// the text (migration sammlungen); the search reads them in
   /// src/search.ts and decides per reader which of them count.
-  searchTitle          Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, title)")) @map("search_title")
-  searchFree           Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, free_body)")) @map("search_free")
-  searchLocked         Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, locked_body)")) @map("search_locked")
-  createdAt            DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt            DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
+  searchTitle           Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, title)")) @map("search_title")
+  searchFree            Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, free_body)")) @map("search_free")
+  searchLocked          Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, locked_body)")) @map("search_locked")
+  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// In the trash since; the template undoes a deletion.
-  deletedAt            DateTime?                @map("deleted_at") @db.Timestamptz(3)
+  deletedAt             DateTime?                @map("deleted_at") @db.Timestamptz(3)
   /// Locked by the platform moderation (A-4): nobody sees it or its uploads,
   /// not even the team. Changed only with moderation_actions.
-  lockedAt             DateTime?                @map("locked_at") @db.Timestamptz(3)
+  lockedAt              DateTime?                @map("locked_at") @db.Timestamptz(3)
 
   creator     Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   /// When the tier leaves the trash for good, only this column becomes null
@@ -1157,11 +1322,14 @@ model Post {
   media       PostMedia[]
   pollOptions PollOption[]
   pollVotes   PollVote[]
+  comments    PostComment[]
+  hearts      PostHeart[]
   prices      Price[]
   tags        PostTag[]
   collections CollectionPost[]
   mailing     PostMailing?
   orders      Order[]
+  viewDays    PostViewDay[]
 
   @@unique([creatorId, id])
   @@index([creatorId, status, publishedAt])
@@ -1212,14 +1380,17 @@ model PostAccessRuleTier {
 /// An upload a post shows, in order. The upload's purpose matches the
 /// post's kind (trigger); each upload belongs to one post.
 model PostMedia {
-  postId    String   @map("post_id") @db.Uuid
-  mediaId   String   @map("media_id") @db.Uuid
-  creatorId String   @map("creator_id") @db.Uuid
-  position  Int
+  postId      String   @map("post_id") @db.Uuid
+  mediaId     String   @map("media_id") @db.Uuid
+  creatorId   String   @map("creator_id") @db.Uuid
+  position    Int
   /// V-4: a locked file opens only with the post; an open one to everyone
   /// who sees the post's card.
-  locked    Boolean  @default(true)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  locked      Boolean  @default(true)
+  /// F-43: what a picture shows, for screen readers; one line of 1 to 300
+  /// characters (check constraint), only for pictures. Served with the file.
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   post    Post    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
@@ -1275,6 +1446,63 @@ model PollVote {
   @@index([userId])
   @@index([creatorId])
   @@map("poll_votes")
+}
+
+/// A comment under a post (F-46, PRD I-7). Who may read the post wholly may
+/// read and write its comments; the access check decides. One level of
+/// answers (trigger). Deleting keeps the row without its text, so that the
+/// answers keep their place.
+model PostComment {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  creatorId String    @map("creator_id") @db.Uuid
+  postId    String    @map("post_id") @db.Uuid
+  /// The person who wrote it; with `asCreator` someone of the team.
+  authorId  String    @map("author_id") @db.Uuid
+  /// Written by the team under the name of the page, marked «Creator».
+  asCreator Boolean   @map("as_creator")
+  /// The comment it answers; never an answer itself (trigger).
+  parentId  String?   @map("parent_id") @db.Uuid
+  /// 1 to 2000 characters, trimmed, \n line breaks (check constraint); null
+  /// exactly once deleted.
+  body      String?
+  /// Deleted by its author, the team or the deletion of the account; final,
+  /// so not the trash (deleted_at), which the trash job empties.
+  removedAt DateTime? @map("removed_at") @db.Timestamptz(3)
+  /// Held at the top of the comments since; one per post, never an answer.
+  pinnedAt  DateTime? @map("pinned_at") @db.Timestamptz(3)
+  /// Locked by the platform moderation (A-4): nobody sees it. Changed only
+  /// with moderation_actions.
+  lockedAt  DateTime? @map("locked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post          @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  author  User          @relation(fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  parent  PostComment?  @relation("CommentAnswers", fields: [parentId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  answers PostComment[] @relation("CommentAnswers")
+
+  @@unique([creatorId, id])
+  @@index([postId, createdAt])
+  @@index([parentId, creatorId])
+  @@index([authorId])
+  @@map("post_comments")
+}
+
+/// A heart for a post (F-46): one per person and post.
+model PostHeart {
+  postId    String   @map("post_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([postId, userId])
+  @@index([userId])
+  @@index([creatorId])
+  @@map("post_hearts")
 }
 
 /// What a new post starts with (V-6, «Standardwerte je Seite»). No row: the
@@ -1376,18 +1604,21 @@ model PostTag {
 /// A collection of posts (I-5): the creator's own grouping, newest post
 /// first. Series (F-47) are not built yet.
 model Collection {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  creatorId   String    @map("creator_id") @db.Uuid
+  id          String         @id @default(uuid(7)) @db.Uuid
+  creatorId   String         @map("creator_id") @db.Uuid
   /// 1 to 60 characters, one line, trimmed (check constraint).
   title       String
   /// Up to 280 characters, trimmed (check constraint).
-  description String    @default("")
+  description String         @default("")
+  /// A collection lists its posts newest first; a series in the order the
+  /// creator sets, as parts (F-47). Chosen when it is made.
+  kind        CollectionKind @default(collection)
   /// The order of the collections on the page.
   position    Int
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// In the trash since; a deletion can be undone, the posts stay.
-  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+  deletedAt   DateTime?      @map("deleted_at") @db.Timestamptz(3)
 
   creator Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   posts   CollectionPost[]
@@ -1397,11 +1628,22 @@ model Collection {
   @@map("collections")
 }
 
-/// A post in a collection; a post can be in several.
+/// F-47: newest first, or the parts of a series in their order.
+enum CollectionKind {
+  collection
+  series
+
+  @@map("collection_kind")
+}
+
+/// A post in a collection; a post can be in several, in one series at most.
 model CollectionPost {
   collectionId String   @map("collection_id") @db.Uuid
   postId       String   @map("post_id") @db.Uuid
   creatorId    String   @map("creator_id") @db.Uuid
+  /// The place of the post in a series (F-47); new posts go last. Not
+  /// negative (check constraint).
+  position     Int      @default(0)
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   creator    Creator    @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -1409,6 +1651,7 @@ model CollectionPost {
   post       Post       @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
 
   @@id([collectionId, postId])
+  @@index([collectionId, position])
   @@index([postId, creatorId])
   @@index([creatorId])
   @@map("collection_posts")
@@ -1537,6 +1780,8 @@ enum ModerationTarget {
   user
   /// A message in the inbox, with its attachment (F-73).
   message
+  /// A comment under a post (F-46).
+  comment
 
   @@map("moderation_target")
 }
@@ -1560,6 +1805,32 @@ enum ReportStatus {
   dismissed
 
   @@map("report_status")
+}
+
+/// Why a person reports content (F-49, point 1), after the content policy.
+enum ReportReason {
+  /// «Verboten oder gefährlich»
+  illegal
+  /// «Belästigung oder Hass»
+  harassment
+  /// «Sexuelle Inhalte»
+  sexual
+  /// «Betrug oder Spam»
+  fraud
+  /// «Etwas anderes»
+  other
+
+  @@map("report_reason")
+}
+
+/// How the moderation decided an appeal (F-49, point 5).
+enum AppealOutcome {
+  /// The lock was lifted.
+  granted
+  /// The lock stays.
+  rejected
+
+  @@map("appeal_outcome")
 }
 
 enum ModerationActionKind {
@@ -1588,6 +1859,8 @@ model Report {
   mediaId          String?          @map("media_id") @db.Uuid
   /// What the person writes; null exactly for a spot check.
   description      String?
+  /// Set exactly for a report of a person (F-49, point 1; check constraint).
+  reason           ReportReason?
   /// Set exactly for copyright (A-5).
   rightsHolder     String?          @map("rights_holder")
   work             String?
@@ -1637,16 +1910,47 @@ model ModerationAction {
   /// in the transaction of its action (migration moderation).
   createdXact Unsupported("xid8")  @default(dbgenerated("pg_current_xact_id()")) @map("created_xact")
 
-  actor   User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  creator Creator? @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  report  Report?  @relation("ActionReport", fields: [reportId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  closing Report[] @relation("ReportClosedByAction")
+  actor   User              @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  creator Creator?          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  report  Report?           @relation("ActionReport", fields: [reportId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  closing Report[]          @relation("ReportClosedByAction")
+  appeal  ModerationAppeal?
 
   @@index([targetType, targetId, createdAt])
   @@index([creatorId, createdAt])
   @@index([actorUserId, createdAt])
   @@index([reportId])
   @@map("moderation_actions")
+}
+
+/**
+ * The appeal against a lock (F-49, point 5). Made with the lock: the person
+ * concerned gets a link with its key by e-mail, and can file one appeal
+ * while the lock holds, up to its expiry. Another person of the moderation
+ * than the one who locked decides it; an unlock grants it.
+ */
+model ModerationAppeal {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  /// The lock it answers (a trigger checks the kind).
+  actionId       String         @unique @map("action_id") @db.Uuid
+  /// SHA-256 of the key in the e-mail; the key itself is never stored.
+  tokenHash      Bytes          @unique @map("token_hash")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime       @map("expires_at") @db.Timestamptz(3)
+  /// What the person writes; set once, with filedAt (check constraint).
+  text           String?
+  filedAt        DateTime?      @map("filed_at") @db.Timestamptz(3)
+  /// The decision; all four together, only once filed (check constraint).
+  outcome        AppealOutcome?
+  decidedAt      DateTime?      @map("decided_at") @db.Timestamptz(3)
+  decidedBy      String?        @map("decided_by") @db.Uuid
+  decisionReason String?        @map("decision_reason")
+
+  action  ModerationAction @relation(fields: [actionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  decider User?            @relation("AppealDecidedBy", fields: [decidedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([decidedBy])
+  @@map("moderation_appeals")
 }
 
 /**
@@ -1755,6 +2059,14 @@ enum CapabilityStatus {
 }
 
 /// How often the provider pays a creator's balance out (PRD ST-5).
+/// The plan of a creator (F-12).
+enum CreatorPlan {
+  standard
+  pro
+
+  @@map("creator_plan")
+}
+
 enum PayoutInterval {
   daily
   weekly
@@ -1769,44 +2081,49 @@ enum PayoutInterval {
 /// keeps its history. Kept in step with the provider by its events and the
 /// daily reconciliation.
 model PayoutAccount {
-  id                String            @id @default(uuid(7)) @db.Uuid
-  creatorId         String            @map("creator_id") @db.Uuid
+  id                  String            @id @default(uuid(7)) @db.Uuid
+  creatorId           String            @map("creator_id") @db.Uuid
   /// The provider's id of the account, e.g. acct_… at Stripe.
-  providerAccountId String            @unique @map("provider_account_id")
-  holder            PayoutHolder
+  providerAccountId   String            @unique @map("provider_account_id")
+  holder              PayoutHolder
   /// For a guardian's account: the consent of that person (check constraint).
-  guardianConsentId String?           @map("guardian_consent_id") @db.Uuid
+  guardianConsentId   String?           @map("guardian_consent_id") @db.Uuid
   /// ISO 3166-1 alpha-2, chosen when the account was opened (PAYOUT_COUNTRIES).
-  country           String            @db.Char(2)
+  country             String            @db.Char(2)
   /// May the account receive transfers; null until the provider said.
-  transfersStatus   CapabilityStatus? @map("transfers_status")
+  transfersStatus     CapabilityStatus? @map("transfers_status")
   /// May the account pay out to its bank; null until the provider said.
-  payoutsStatus     CapabilityStatus? @map("payouts_status")
+  payoutsStatus       CapabilityStatus? @map("payouts_status")
   /// The provider waits for the holder to give or correct something.
-  actionNeeded      Boolean           @default(false) @map("action_needed")
+  actionNeeded        Boolean           @default(false) @map("action_needed")
   /// When the earliest of those requirements falls due, if the provider set a date.
-  actionDeadline    DateTime?         @map("action_deadline") @db.Timestamptz(3)
+  actionDeadline      DateTime?         @map("action_deadline") @db.Timestamptz(3)
   /// The provider's reasons for a status other than active, e.g. requirements_past_due.
-  statusReasons     String[]          @default([]) @map("status_reasons")
+  statusReasons       String[]          @default([]) @map("status_reasons")
   /// The payout rhythm as the provider last confirmed it; null until then.
-  appliedInterval   PayoutInterval?   @map("applied_interval")
+  appliedInterval     PayoutInterval?   @map("applied_interval")
   /// When the state above was last read from the provider.
-  syncedAt          DateTime?         @map("synced_at") @db.Timestamptz(3)
+  syncedAt            DateTime?         @map("synced_at") @db.Timestamptz(3)
   /// The provider closed the account; it never comes back.
-  closedAt          DateTime?         @map("closed_at") @db.Timestamptz(3)
+  closedAt            DateTime?         @map("closed_at") @db.Timestamptz(3)
   /// Opened to take over from the current account once it may receive
   /// transfers; until then payouts keep going to the current one (F-09: the
   /// creator's own account at 18 after the guardian's).
-  candidate         Boolean           @default(false)
+  candidate           Boolean           @default(false)
   /// Another account of the creator took its place (e.g. their own at 18).
-  replacedAt        DateTime?         @map("replaced_at") @db.Timestamptz(3)
-  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  replacedAt          DateTime?         @map("replaced_at") @db.Timestamptz(3)
+  /// The provider rejected the account and an admin, after a look, allowed
+  /// a new one (F-53, point 4); both or neither (check constraint).
+  newAccountAllowedAt DateTime?         @map("new_account_allowed_at") @db.Timestamptz(3)
+  newAccountAllowedBy String?           @map("new_account_allowed_by") @db.Uuid
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  creator         Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  guardianConsent GuardianConsent? @relation(fields: [guardianConsentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
-  transfers       Transfer[]
-  payouts         Payout[]
+  creator           Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  guardianConsent   GuardianConsent? @relation(fields: [guardianConsentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  newAccountAllower User?            @relation("PayoutAccountNewAllowedBy", fields: [newAccountAllowedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  transfers         Transfer[]
+  payouts           Payout[]
 
   @@unique([id, creatorId])
   @@index([creatorId])
@@ -2302,6 +2619,8 @@ model Order {
   /// The paid message born from it (section 24).
   message    Message?
 
+  origin SaleOrigin?
+
   @@unique([id, creatorId])
   @@unique([paymentId, creatorId])
   @@index([creatorId, createdAt])
@@ -2452,6 +2771,8 @@ model Subscription {
   cancellations SubscriptionCancellation[]
   recoveries    PaymentRecovery[]
   closures      PageClosureMember[]
+  tierClosures  TierClosureMember[]
+  origin        SaleOrigin?
 
   @@unique([id, creatorId])
   @@index([creatorId, status])
@@ -2700,6 +3021,73 @@ model PageClosureMember {
   @@index([subscriptionId, creatorId])
   @@index([creatorId])
   @@map("page_closure_members")
+}
+
+/// A paid tier deleted while memberships of it ran (F-63): it left the page
+/// at once, and its memberships end at the end of their paid period. Once
+/// the last ended, posts nobody can read any more become drafts. Withdrawn
+/// («Rückgängig»), the tier comes back and the memberships renew again.
+model TierClosure {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  creatorId   String    @map("creator_id") @db.Uuid
+  tierId      String    @map("tier_id") @db.Uuid
+  requestedBy String    @map("requested_by") @db.Uuid
+  requestedAt DateTime  @map("requested_at") @db.Timestamptz(3)
+  /// «Rückgängig»: the tier is back.
+  withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz(3)
+  withdrawnBy String?   @map("withdrawn_by") @db.Uuid
+  /// No membership of the tier runs any more.
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  /// The worker has nothing left to do for it.
+  settledAt   DateTime? @map("settled_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator    Creator             @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tier       Tier                @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  requester  User                @relation("TierClosureRequestedBy", fields: [requestedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  withdrawer User?               @relation("TierClosureWithdrawnBy", fields: [withdrawnBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  members    TierClosureMember[]
+
+  @@unique([id, creatorId])
+  @@index([creatorId, tierId])
+  @@map("tier_closures")
+}
+
+/// What a tier closure does to one membership: a member of the tier is
+/// cancelled at the end of its period; one with a change to the tier
+/// planned loses the change and stays on its tier (F-63). Each step once.
+model TierClosureMember {
+  closureId         String          @map("closure_id") @db.Uuid
+  subscriptionId    String          @map("subscription_id") @db.Uuid
+  creatorId         String          @map("creator_id") @db.Uuid
+  role              TierClosureRole
+  addedAt           DateTime        @map("added_at") @db.Timestamptz(3)
+  /// A member: the closure cancels it, noted before the provider is asked.
+  canceledAt        DateTime?       @map("canceled_at") @db.Timestamptz(3)
+  /// A planned change to the tier: the provider let go of it.
+  releasedAt        DateTime?       @map("released_at") @db.Timestamptz(3)
+  /// Withdrawn: the provider let the membership renew again.
+  resumedAt         DateTime?       @map("resumed_at") @db.Timestamptz(3)
+  /// The e-mails: the tier ends (or the change falls away), and the tier stays.
+  closingMailedAt   DateTime?       @map("closing_mailed_at") @db.Timestamptz(3)
+  withdrawnMailedAt DateTime?       @map("withdrawn_mailed_at") @db.Timestamptz(3)
+
+  closure      TierClosure  @relation(fields: [closureId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  subscription Subscription @relation(fields: [subscriptionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  creator      Creator      @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([closureId, subscriptionId])
+  @@index([subscriptionId, creatorId])
+  @@index([creatorId])
+  @@map("tier_closure_members")
+}
+
+/// How a membership takes part in a tier closure (F-63).
+enum TierClosureRole {
+  member
+  changing
+
+  @@map("tier_closure_role")
 }
 
 /// A creator's settings for memberships. Without a row the defaults apply:
@@ -3287,4 +3675,121 @@ model PlatformAlert {
 
   @@index([kind, openedAt])
   @@map("platform_alerts")
+}
+
+/// A link for the person with parental responsibility to set up the payout
+/// account on their own device (F-53, point 1). Sent by e-mail to the
+/// address of the consent it rests on; a newer link replaces it, and it
+/// stops working once it expires or its consent no longer counts.
+model PayoutSetupLink {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  creatorId  String    @map("creator_id") @db.Uuid
+  consentId  String    @map("consent_id") @db.Uuid
+  /// SHA-256 of the token in the link.
+  tokenHash  Bytes     @unique @map("token_hash")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// A newer link was sent.
+  replacedAt DateTime? @map("replaced_at") @db.Timestamptz(3)
+
+  creator Creator         @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  consent GuardianConsent @relation(fields: [consentId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([creatorId])
+  @@map("payout_setup_links")
+}
+
+/// How often a post was shown on its page, by day (F-72, V-8): counters
+/// only, with no cookie, no IP address and nothing that names a person. The
+/// team and recognisable bots are not counted. `preview_views` are the views
+/// by someone without access, who saw the preview.
+model PostViewDay {
+  postId       String   @map("post_id") @db.Uuid
+  creatorId    String   @map("creator_id") @db.Uuid
+  /// The day in Zurich.
+  day          DateTime @db.Date
+  /// At least 1 and at least `preview_views` (check constraints).
+  views        Int
+  previewViews Int      @map("preview_views")
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  post    Post    @relation(fields: [postId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([postId, day])
+  @@index([creatorId, postId])
+  @@map("post_view_days")
+}
+
+/// Where a channel comes from (F-48): «Direkt», «Suche», or a name.
+enum ChannelKind {
+  direct
+  search
+  named
+
+  @@map("channel_kind")
+}
+
+/// A short link of a creator (F-48, W-3): <address>.<domain>/k/<code> opens
+/// the page and names the channel, e.g. «Instagram». Deleting it ends the
+/// link; the channel of purchases made through it stays.
+model ShortLink {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  /// Seven letters and digits (check constraint), unique per creator.
+  code      String
+  /// The channel's name, 1 to 40 characters, trimmed (check constraint).
+  name      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator   Creator             @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  clickDays ShortLinkClickDay[]
+
+  @@unique([creatorId, code])
+  @@unique([id, creatorId])
+  @@map("short_links")
+}
+
+/// Clicks on a short link by day (F-48): counters only, with nothing that
+/// names a person; the team and recognisable bots are not counted.
+model ShortLinkClickDay {
+  linkId    String   @map("link_id") @db.Uuid
+  creatorId String   @map("creator_id") @db.Uuid
+  /// The day in Zurich.
+  day       DateTime @db.Date
+  /// At least 1 (check constraint).
+  clicks    Int
+
+  creator Creator   @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  link    ShortLink @relation(fields: [linkId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([linkId, day])
+  @@index([creatorId, linkId])
+  @@map("short_link_click_days")
+}
+
+/// The channel a fan came through before a purchase or a membership (F-48):
+/// kept only for a signed-in fan who consents to the measurement (F-08,
+/// trigger), deleted when the consent is withdrawn, never changed. Exactly
+/// one of order and membership; the fan is its buyer or member (trigger).
+model SaleOrigin {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  creatorId      String      @map("creator_id") @db.Uuid
+  userId         String      @map("user_id") @db.Uuid
+  orderId        String?     @map("order_id") @db.Uuid
+  subscriptionId String?     @map("subscription_id") @db.Uuid
+  channelKind    ChannelKind @map("channel_kind")
+  /// Only for `named`, 1 to 40 characters, trimmed (check constraint).
+  channelName    String?     @map("channel_name")
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator      Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  order        Order?        @relation(fields: [orderId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  subscription Subscription? @relation(fields: [subscriptionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([orderId, creatorId])
+  @@unique([subscriptionId, creatorId])
+  @@index([creatorId, channelKind])
+  @@index([userId])
+  @@map("sale_origins")
 }

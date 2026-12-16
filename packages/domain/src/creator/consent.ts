@@ -4,8 +4,12 @@
  * F-09). The wording itself lives in the message catalogs of @aera/i18n.
  */
 
-/** The short question of step 1: pseudonymous measurement on our own server (F-08). */
-export const MEASUREMENT_CONSENT_VERSION = 'messung-2026-12';
+/**
+ * The short question of step 1 and the personal recommendation: measurement
+ * on our own server (F-08). `b` adds the channel of a purchase (F-48); only a
+ * consent to this version lets it be kept.
+ */
+export const MEASUREMENT_CONSENT_VERSION = 'messung-2026-12b';
 
 /** The declaration of the person with parental responsibility (F-09). */
 export const GUARDIAN_CONSENT_TEXT_VERSION = 'zustimmung-2026-12';

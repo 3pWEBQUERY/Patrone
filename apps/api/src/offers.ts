@@ -83,6 +83,8 @@ export const productEditView = z.object({
   heldLicenseKeys: z.number().int(),
   /** Locked by the moderation (A-4): kept for the team, offered to nobody. */
   lockedAt: z.date().nullable(),
+  /** Someone bought it: deleted, it stays for them in their library (F-59). */
+  sold: z.boolean(),
 });
 
 /** One euro in each currency, in millionths, as the bank published it. */
@@ -168,6 +170,7 @@ export async function loadOffers(tenant: TenantDb, currencies: readonly string[]
         },
         licenseKeys: { orderBy: { createdAt: 'asc' }, select: { value: true, orderId: true } },
         lockedAt: true,
+        _count: { select: { orders: { where: { status: 'paid' } } } },
       },
     }),
   ]);
@@ -250,6 +253,7 @@ export async function loadOffers(tenant: TenantDb, currencies: readonly string[]
       licenseKeys,
       heldLicenseKeys,
       lockedAt: product.lockedAt,
+      sold: product._count.orders > 0,
     };
   });
 

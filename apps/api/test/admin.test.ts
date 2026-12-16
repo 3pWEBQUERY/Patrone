@@ -196,6 +196,7 @@ async function report(
   return ok<{ id: string; dueAt: string }>(who, 'POST', '/v1/reports', {
     kind: 'report',
     target,
+    reason: 'harassment',
     description,
   });
 }
@@ -273,6 +274,7 @@ describe('reporting content (A-3, A-5)', () => {
     await refused(fan.who, 'POST', '/v1/reports', 409, 'already_reported', {
       kind: 'report',
       target: postRef(page),
+      reason: 'harassment',
       description: 'Nochmals.',
     });
     const stored = await client.report.findUniqueOrThrow({ where: { id: created.id } });
@@ -280,8 +282,34 @@ describe('reporting content (A-3, A-5)', () => {
       kind: 'report',
       status: 'open',
       reporterUserId: fan.id,
+      reason: 'harassment',
       description: 'Das verstösst gegen die Regeln.',
     });
+  });
+
+  it('asks for one of the reasons of the content policy (F-49, point 1)', async () => {
+    const page = await livePage();
+    const fan = await person();
+    for (const reason of [undefined, 'spam']) {
+      const response = await send(fan.who, 'POST', '/v1/reports', {
+        kind: 'report',
+        target: postRef(page),
+        ...(reason === undefined ? {} : { reason }),
+        description: 'Ohne Grund.',
+      });
+      expect(response.statusCode).toBe(400);
+    }
+    // A notice of copyright names no reason.
+    const created = await ok<{ id: string }>(fan.who, 'POST', '/v1/reports', {
+      kind: 'copyright',
+      target: postRef(page),
+      description: 'Mein Lied.',
+      rightsHolder: 'Fan',
+      work: 'Lied',
+    });
+    expect(
+      (await client.report.findUniqueOrThrow({ where: { id: created.id } })).reason,
+    ).toBeNull();
   });
 
   it('takes a notice of a rights holder with the holder and the work', async () => {
@@ -316,11 +344,13 @@ describe('reporting content (A-3, A-5)', () => {
     await refused(fan.who, 'POST', '/v1/reports', 422, 'description_missing', {
       kind: 'report',
       target: postRef(page),
+      reason: 'harassment',
       description: ' \n ',
     });
     const anonymous = await send(ANONYMOUS, 'POST', '/v1/reports', {
       kind: 'report',
       target: postRef(page),
+      reason: 'harassment',
       description: 'Ohne Konto.',
     });
     expect(anonymous.statusCode).toBe(401);
@@ -328,11 +358,13 @@ describe('reporting content (A-3, A-5)', () => {
     await refused(fan.who, 'POST', '/v1/reports', 404, 'not_found', {
       kind: 'report',
       target: { type: 'post', creatorId: page.creatorId, id: draft },
+      reason: 'harassment',
       description: 'Ein Entwurf.',
     });
     await refused(fan.who, 'POST', '/v1/reports', 404, 'not_found', {
       kind: 'report',
       target: { type: 'post', creatorId: randomUUID(), id: page.postId },
+      reason: 'harassment',
       description: 'Falsche Seite.',
     });
   });
@@ -347,6 +379,7 @@ describe('reporting content (A-3, A-5)', () => {
     const response = await send(fan.who, 'POST', '/v1/reports', {
       kind: 'report',
       target: postRef(page),
+      reason: 'harassment',
       description: 'Eine zu viel.',
     });
     expect(response.statusCode).toBe(429);
@@ -380,6 +413,7 @@ describe('the queue and a report (A-3)', () => {
     const late = await db.moderation.report({
       target: { type: 'product', creatorId: page.creatorId, id: page.productId },
       kind: 'report',
+      reason: 'fraud',
       reporterUserId: fan.id,
       description: 'Schon lange offen.',
       now: new Date(Date.now() - 48 * 3_600_000),
@@ -421,10 +455,25 @@ describe('the queue and a report (A-3)', () => {
   it('closes a report without a lock, once', async () => {
     const moderator = await staff('moderator');
     const page = await livePage();
-    const created = await report((await person()).who, postRef(page));
+    const reporter = await person();
+    const created = await report(reporter.who, postRef(page));
     const url = `/v1/admin/reports/${created.id}/dismiss`;
     await refused(moderator.who, 'POST', url, 422, 'reason_missing', { reason: '  ' });
     await ok(moderator.who, 'POST', url, { reason: 'Kein Verstoss gegen die Regeln.' });
+    // The person who reported learns that nothing was locked, not why (F-49, point 6).
+    const answer = test.emails.sent.filter(
+      (job) => job.to === reporter.email && job.kind !== 'sign_in_link',
+    );
+    expect(answer).toEqual([
+      {
+        kind: 'report_closed',
+        to: reporter.email,
+        locale: 'de-CH',
+        outcome: 'dismissed',
+        concerns: { type: 'post', name: expect.any(String) },
+      },
+    ]);
+    expect(JSON.stringify(answer)).not.toContain('Kein Verstoss');
     await refused(moderator.who, 'POST', url, 409, 'report_closed', { reason: 'Nochmals.' });
     await refused(
       moderator.who,
@@ -469,11 +518,179 @@ interface LockResult {
   notified: boolean;
 }
 
+describe('appeals against a lock (F-49, point 5)', () => {
+  /** Locks the page's post and returns the key of its appeal from the e-mail. */
+  async function lockWithAppeal(moderator: { who: Identity }) {
+    const page = await livePage();
+    await ok(moderator.who, 'POST', '/v1/admin/locks', {
+      target: postRef(page),
+      reason: 'Fremde Musik ohne Rechte.',
+    });
+    const mail = mailsTo(page.owner.email).at(-1);
+    const url = new URL(mail?.appeal?.url ?? 'http://x/');
+    const token = new URLSearchParams(url.hash.slice(1)).get('token') ?? '';
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    return { page, token };
+  }
+
+  it('lets the person concerned file one appeal with the link of the e-mail', async () => {
+    const moderator = await staff('moderator');
+    const { page, token } = await lockWithAppeal(moderator);
+    const view = await ok<{ state: string; targetName: string; lockReason: string }>(
+      ANONYMOUS,
+      'GET',
+      `/v1/appeals/${token}`,
+    );
+    expect(view).toMatchObject({
+      target: { type: 'post' },
+      state: 'open',
+      targetName: 'Skizzen aus dem Norden',
+      lockReason: 'Fremde Musik ohne Rechte.',
+      text: null,
+    });
+    expect(JSON.stringify(view)).not.toContain(moderator.email);
+    await refused(ANONYMOUS, 'POST', `/v1/appeals/${token}`, 422, 'text_missing', {
+      text: ' ',
+    });
+    const filed = await send(ANONYMOUS, 'POST', `/v1/appeals/${token}`, {
+      text: '  Die Musik ist von mir.\r\n',
+    });
+    expect(filed.statusCode, filed.body).toBe(201);
+    expect(filed.json()).toMatchObject({ state: 'filed', text: 'Die Musik ist von mir.' });
+    await refused(ANONYMOUS, 'POST', `/v1/appeals/${token}`, 409, 'appeal_closed', {
+      text: 'Noch einmal.',
+    });
+    await refused(ANONYMOUS, 'GET', `/v1/appeals/${'A'.repeat(43)}`, 404, 'not_found');
+    await refused(ANONYMOUS, 'GET', `/v1/appeals/kurz`, 404, 'not_found');
+
+    const queue = await ok<{ items: { id: string; text: string; lockedBy: { id: string } }[] }>(
+      moderator.who,
+      'GET',
+      '/v1/admin/appeals?limit=100',
+    );
+    const appeal = queue.items.find(
+      (item) => item.text === 'Die Musik ist von mir.' && item.lockedBy.id === moderator.id,
+    );
+    expect(appeal).toMatchObject({
+      target: postRef(page),
+      pageName: expect.any(String),
+      lockHolds: true,
+      outcome: null,
+    });
+
+    // Not by the person who locked.
+    await refused(
+      moderator.who,
+      'POST',
+      `/v1/admin/appeals/${appeal?.id}/decide`,
+      409,
+      'same_person',
+      { outcome: 'rejected', reason: 'Bleibt.' },
+    );
+    const other = await staff('moderator');
+    await refused(
+      other.who,
+      'POST',
+      `/v1/admin/appeals/${appeal?.id}/decide`,
+      422,
+      'reason_missing',
+      {
+        outcome: 'rejected',
+        reason: ' ',
+      },
+    );
+    expect(
+      await ok(other.who, 'POST', `/v1/admin/appeals/${appeal?.id}/decide`, {
+        outcome: 'rejected',
+        reason: 'Die Rechte liegen beim Label.',
+      }),
+    ).toEqual({ unlocked: false, notified: true });
+    expect(test.emails.sent.filter((job) => job.to === page.owner.email).at(-1)).toEqual({
+      kind: 'appeal_rejected',
+      to: page.owner.email,
+      locale: 'de-CH',
+      concerns: { type: 'post', name: 'Skizzen aus dem Norden' },
+      reason: 'Die Rechte liegen beim Label.',
+    });
+    await refused(
+      other.who,
+      'POST',
+      `/v1/admin/appeals/${appeal?.id}/decide`,
+      409,
+      'appeal_decided',
+      {
+        outcome: 'granted',
+        reason: 'Doch.',
+      },
+    );
+    expect(await ok(ANONYMOUS, 'GET', `/v1/appeals/${token}`)).toMatchObject({
+      state: 'decided',
+      outcome: 'rejected',
+      decisionReason: 'Die Rechte liegen beim Label.',
+    });
+    await refused(other.who, 'POST', `/v1/admin/appeals/${randomUUID()}/decide`, 404, 'not_found', {
+      outcome: 'rejected',
+      reason: 'Gibt es nicht.',
+    });
+  });
+
+  it('lifts the lock when another person grants the appeal', async () => {
+    const moderator = await staff('moderator');
+    const { page, token } = await lockWithAppeal(moderator);
+    await ok(ANONYMOUS, 'POST', `/v1/appeals/${token}`, { text: 'Die Musik ist von mir.' });
+    const admin = await staff('admin');
+    const queue = await ok<{ items: { id: string; text: string; lockedBy: { id: string } }[] }>(
+      admin.who,
+      'GET',
+      '/v1/admin/appeals?limit=100',
+    );
+    const appeal = queue.items.find((item) => item.lockedBy.id === moderator.id);
+    expect(
+      await ok(admin.who, 'POST', `/v1/admin/appeals/${appeal?.id}/decide`, {
+        outcome: 'granted',
+        reason: 'Die Lizenz liegt vor.',
+      }),
+    ).toEqual({ unlocked: true, notified: true });
+    expect(mailsTo(page.owner.email).at(-1)).toMatchObject({
+      action: 'unlock',
+      reason: 'Die Lizenz liegt vor.',
+    });
+    const post = await client.post.findUniqueOrThrow({ where: { id: page.postId } });
+    expect(post.lockedAt).toBeNull();
+    expect(await ok(ANONYMOUS, 'GET', `/v1/appeals/${token}`)).toMatchObject({
+      state: 'decided',
+      outcome: 'granted',
+    });
+    const decided = await ok<{ items: { id: string; decidedBy: { id: string } }[] }>(
+      admin.who,
+      'GET',
+      '/v1/admin/appeals?status=decided&limit=100',
+    );
+    expect(decided.items.find((item) => item.id === appeal?.id)).toMatchObject({
+      decidedBy: { id: admin.id },
+    });
+  });
+
+  it('closes the appeal once the lock is lifted another way', async () => {
+    const moderator = await staff('moderator');
+    const { page, token } = await lockWithAppeal(moderator);
+    await ok(moderator.who, 'POST', '/v1/admin/unlocks', {
+      target: postRef(page),
+      reason: 'Versehen.',
+    });
+    expect(await ok(ANONYMOUS, 'GET', `/v1/appeals/${token}`)).toMatchObject({ state: 'lifted' });
+    await refused(ANONYMOUS, 'POST', `/v1/appeals/${token}`, 409, 'appeal_closed', {
+      text: 'Zu spät.',
+    });
+  });
+});
+
 describe('locks and their reason (A-4)', () => {
   it('locks a reported post, tells the owner why, and lifts the lock again', async () => {
     const moderator = await staff('moderator');
     const page = await livePage('en');
-    const reported = await report((await person()).who, postRef(page));
+    const reporter = await person();
+    const reported = await report(reporter.who, postRef(page));
 
     const locked = await ok<LockResult>(moderator.who, 'POST', '/v1/admin/locks', {
       target: postRef(page),
@@ -488,6 +705,20 @@ describe('locks and their reason (A-4)', () => {
       action: 'lock',
       concerns: { type: 'post', name: 'Skizzen aus dem Norden' },
       reason: 'Das Bild zeigt eine fremde Person ohne Zustimmung.',
+      // The link to appeal the lock (F-49, point 5), with its key after `#`.
+      appeal: {
+        url: expect.stringMatching(/^http.+\/widerspruch#token=[A-Za-z0-9_-]{43}$/),
+        expiresAt: expect.any(String),
+        timeZone: 'Europe/Zurich',
+      },
+    });
+    // The person who reported learns that it is dealt with, without the reason.
+    expect(test.emails.sent.filter((job) => job.to === reporter.email).at(-1)).toEqual({
+      kind: 'report_closed',
+      to: reporter.email,
+      locale: 'de-CH',
+      outcome: 'locked',
+      concerns: { type: 'post', name: 'Skizzen aus dem Norden' },
     });
     await refused(moderator.who, 'POST', '/v1/admin/locks', 409, 'already_locked', {
       target: postRef(page),
@@ -886,7 +1117,7 @@ describe('the support view (A-7)', () => {
     });
     expect(byEmail).toMatchObject({
       id: page.owner.id,
-      factors: { passkeys: 0, totp: false },
+      factors: { passkeys: 0, totp: false, recoveryCodesLeft: 0 },
       creators: [
         {
           creatorId: page.creatorId,
@@ -916,6 +1147,192 @@ describe('the support view (A-7)', () => {
       ['Rückfrage.', { found: true }],
       ['Suche.', { found: false }],
     ]);
+  });
+});
+
+describe('the plan in the support view (F-12)', () => {
+  it('shows the plan and lets an admin set it, with a reason in the log', async () => {
+    const admin = await staff('admin');
+    const moderator = await staff('moderator');
+    const page = await livePage();
+    const look = async () =>
+      (
+        await ok<{ creators: { creatorId: string; plan: string }[] }>(
+          admin.who,
+          'POST',
+          '/v1/admin/accounts/lookup',
+          { account: page.owner.email, reason: 'Tarif prüfen.' },
+        )
+      ).creators;
+    expect(await look()).toMatchObject([{ creatorId: page.creatorId, plan: 'standard' }]);
+
+    const url = `/v1/admin/creators/${page.creatorId}/plan`;
+    await refused(moderator.who, 'PUT', url, 403, 'staff_only', {
+      plan: 'pro',
+      reason: 'Vertrag vom 15.12.',
+    });
+    // The creator does not book Pro: the admin area turns them away at its door.
+    await refused(page.owner.who, 'PUT', url, 403, 'second_factor_setup_required', {
+      plan: 'pro',
+      reason: 'Selbst gebucht.',
+    });
+    await refused(admin.who, 'PUT', url, 422, 'reason_missing', { plan: 'pro', reason: ' ' });
+    await refused(
+      admin.who,
+      'PUT',
+      `/v1/admin/creators/${crypto.randomUUID()}/plan`,
+      404,
+      'not_found',
+      { plan: 'pro', reason: 'Vertrag vom 15.12.' },
+    );
+    expect(await ok(admin.who, 'PUT', url, { plan: 'pro', reason: 'Vertrag vom 15.12.' })).toEqual({
+      plan: 'pro',
+      changed: true,
+    });
+    expect(await ok(admin.who, 'PUT', url, { plan: 'pro', reason: 'Nochmals.' })).toEqual({
+      plan: 'pro',
+      changed: false,
+    });
+    expect(await look()).toMatchObject([{ creatorId: page.creatorId, plan: 'pro' }]);
+
+    const logged = await client.auditLog.findMany({
+      where: { action: 'plan.changed', targetId: page.creatorId },
+    });
+    expect(logged).toMatchObject([
+      {
+        actorUserId: admin.id,
+        creatorId: page.creatorId,
+        reason: 'Vertrag vom 15.12.',
+        metadata: { from: 'standard', to: 'pro' },
+      },
+    ]);
+  });
+});
+
+describe('the birth date in the support view (F-37)', () => {
+  it('shows it, fixed once the payout is set up, and lets an admin allow one change', async () => {
+    const admin = await staff('admin');
+    const moderator = await staff('moderator');
+    const page = await livePage();
+    await client.user.update({
+      where: { id: page.owner.id },
+      data: { birthDate: new Date('1990-04-02T00:00:00Z') },
+    });
+    const look = () =>
+      ok<{ birthDate: { date: string | null; fixed: boolean; unlocked: boolean } }>(
+        admin.who,
+        'POST',
+        '/v1/admin/accounts/lookup',
+        { account: page.owner.email, reason: 'Korrektur des Geburtsdatums.' },
+      );
+    expect((await look()).birthDate).toEqual({ date: '1990-04-02', fixed: false, unlocked: false });
+    await openPayoutAccount(db.forCreator(page.creatorId), {
+      providerAccountId: unique('acct'),
+      holder: 'creator',
+      guardianConsentId: null,
+      country: 'CH',
+      state: {
+        transfers: 'active',
+        payouts: 'active',
+        actionNeeded: false,
+        deadline: null,
+        reasons: [],
+        closed: false,
+      },
+      candidate: false,
+      at: new Date(),
+    });
+    expect((await look()).birthDate).toEqual({ date: '1990-04-02', fixed: true, unlocked: false });
+
+    const url = `/v1/admin/accounts/${page.owner.id}/birth-date/unlock`;
+    await refused(moderator.who, 'POST', url, 403, 'staff_only', { reason: 'Ausweis geprüft.' });
+    await refused(admin.who, 'POST', url, 422, 'reason_missing', { reason: ' ' });
+    await refused(
+      admin.who,
+      'POST',
+      `/v1/admin/accounts/${crypto.randomUUID()}/birth-date/unlock`,
+      404,
+      'not_found',
+      { reason: 'Ausweis geprüft.' },
+    );
+    expect(await ok(admin.who, 'POST', url, { reason: 'Ausweis geprüft.' })).toEqual({
+      unlocked: true,
+    });
+    expect((await look()).birthDate).toEqual({ date: '1990-04-02', fixed: true, unlocked: true });
+    const logged = await client.auditLog.findFirstOrThrow({
+      where: { action: 'support.birth_date_unlocked', targetId: page.owner.id },
+    });
+    expect(logged).toMatchObject({ actorUserId: admin.id, reason: 'Ausweis geprüft.' });
+  });
+});
+
+describe('a lost second factor in the support view (F-34)', () => {
+  it('shows the factors and lets an admin reset them after an identity check', async () => {
+    const admin = await staff('admin');
+    const other = await staff('admin');
+    const moderator = await staff('moderator');
+    const page = await livePage();
+    const userId = page.owner.id;
+    await client.passkey.create({
+      data: {
+        userId,
+        credentialId: Buffer.from(crypto.randomUUID()),
+        publicKey: Buffer.from('key'),
+        counter: 0n,
+        transports: [],
+        deviceType: 'multiDevice',
+        backedUp: true,
+      },
+    });
+    await db.accounts.issueFirstRecoveryCodes(
+      userId,
+      Array.from({ length: 10 }, () =>
+        new Uint8Array(32).map(() => Math.floor(Math.random() * 256)),
+      ),
+      new Date(),
+    );
+    const look = () =>
+      ok<{ factors: { passkeys: number; totp: boolean; recoveryCodesLeft: number } }>(
+        admin.who,
+        'POST',
+        '/v1/admin/accounts/lookup',
+        { account: page.owner.email, reason: 'Gerät verloren.' },
+      );
+    expect((await look()).factors).toEqual({ passkeys: 1, totp: false, recoveryCodesLeft: 10 });
+
+    const url = `/v1/admin/accounts/${userId}/second-factor/reset`;
+    const reason = { reason: 'Ausweis per Videoanruf geprüft.' };
+    await refused(moderator.who, 'POST', url, 403, 'staff_only', reason);
+    await refused(admin.who, 'POST', url, 422, 'reason_missing', { reason: ' ' });
+    await refused(
+      admin.who,
+      'POST',
+      `/v1/admin/accounts/${crypto.randomUUID()}/second-factor/reset`,
+      404,
+      'not_found',
+      reason,
+    );
+    // Nobody resets their own way in.
+    await refused(
+      admin.who,
+      'POST',
+      `/v1/admin/accounts/${admin.id}/second-factor/reset`,
+      409,
+      'own_account',
+      reason,
+    );
+    expect(await ok(admin.who, 'POST', url, reason)).toEqual({ reset: true });
+    expect((await look()).factors).toEqual({ passkeys: 0, totp: false, recoveryCodesLeft: 0 });
+    // Every device of the person is signed out.
+    expect(await client.session.count({ where: { userId, revokedAt: null } })).toBe(0);
+    const logged = await client.auditLog.findFirstOrThrow({
+      where: { action: 'support.second_factor_reset', targetId: userId },
+    });
+    expect(logged).toMatchObject({ actorUserId: admin.id, reason: reason.reason });
+    // The other admin can do it for the first one.
+    expect(
+      await ok(other.who, 'POST', `/v1/admin/accounts/${admin.id}/second-factor/reset`, reason),
+    ).toEqual({ reset: true });
   });
 });
 
@@ -956,6 +1373,7 @@ describe('the identity check in the support view (A-1)', () => {
         deadline: deadline.toISOString(),
         reasons: ['requirements_past_due'],
         syncedAt: expect.any(String),
+        newAccountAllowed: false,
       },
       candidate: null,
     });

@@ -1,7 +1,7 @@
 'use client';
 
 import { initialsOf } from '@aera/domain';
-import { Button, ButtonLink, Card, EmptyState, Icon } from '@aera/ui';
+import { Button, ButtonLink, Card, EmptyState, Icon, TextButton } from '@aera/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode } from 'react';
 import { callApi } from '../../auth/api';
@@ -15,6 +15,7 @@ import { orderCreditNotePath } from './refunds';
 import { RefundList, RefundState } from './Refunds';
 import {
   clockText,
+  boughtPostLink,
   ordersPath,
   percentOf,
   postLink,
@@ -35,6 +36,8 @@ export interface LibraryProps {
   readonly orders: OrdersView;
   /** The link to each creator's page, by creator id. */
   readonly pageUrls: Readonly<Record<string, string>>;
+  /** The signed-in person's token, to stop following a page (F-41). */
+  readonly csrfToken: string;
 }
 
 /**
@@ -44,7 +47,7 @@ export interface LibraryProps {
  * creator's page; it decides there again what may be seen. Files download
  * through the same access check.
  */
-export function Library({ view, orders, pageUrls }: LibraryProps) {
+export function Library({ view, orders, pageUrls, csrfToken }: LibraryProps) {
   const t = useTranslations('fanArea.library');
   const urlOf = (creatorId: string) => pageUrls[creatorId] ?? null;
   if (view.creators.length === 0 && view.resume.length === 0 && orders.orders.length === 0) {
@@ -66,10 +69,66 @@ export function Library({ view, orders, pageUrls }: LibraryProps) {
         </Card>
       )}
       {view.creators.map((creator) => (
-        <CreatorCard key={creator.creatorId} creator={creator} pageUrl={urlOf(creator.creatorId)} />
+        <CreatorCard
+          key={creator.creatorId}
+          creator={creator}
+          pageUrl={urlOf(creator.creatorId)}
+          csrfToken={csrfToken}
+        />
       ))}
       {orders.orders.length > 0 && <Orders initial={orders} />}
     </div>
+  );
+}
+
+/** «Nicht mehr folgen»: leaves the free tier and the e-mail list of the page (F-41). */
+function Unfollow({
+  creatorId,
+  pageName,
+  csrfToken,
+}: {
+  creatorId: string;
+  pageName: string;
+  csrfToken: string;
+}) {
+  const t = useTranslations('follow');
+  const general = useGeneralError();
+  const [state, setState] = useState<'following' | 'busy' | 'left'>('following');
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function leave() {
+    setState('busy');
+    setProblem(null);
+    const result = await callApi(`/v1/creators/${creatorId}/follow`, {
+      method: 'DELETE',
+      csrfToken,
+    });
+    if (result.ok || result.code === 'not_found') {
+      setState('left');
+      return;
+    }
+    setState('following');
+    setProblem(general(result.code));
+  }
+
+  if (state === 'left') {
+    return (
+      <small className={styles.unfollowed} role="status">
+        {t('left', { page: pageName })}
+      </small>
+    );
+  }
+  return (
+    <>
+      <TextButton onClick={() => void leave()} disabled={state === 'busy'} data-unfollow>
+        {t('leave')}
+      </TextButton>
+      {problem !== null && (
+        <small className={styles.problem} role="alert">
+          {problem}
+        </small>
+      )}
+    </>
   );
 }
 
@@ -107,9 +166,11 @@ function ResumeRow({ item, pageUrl }: { item: ResumeView; pageUrl: string | null
 function CreatorCard({
   creator,
   pageUrl,
+  csrfToken,
 }: {
   creator: LibraryCreatorView;
   pageUrl: string | null;
+  csrfToken: string;
 }) {
   const t = useTranslations('fanArea.library');
   const day = useDay();
@@ -150,6 +211,13 @@ function CreatorCard({
                         until: day(membership.until),
                       })}
                 </small>
+                {membership.follow && (
+                  <Unfollow
+                    creatorId={creator.creatorId}
+                    pageName={creator.pageName}
+                    csrfToken={csrfToken}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -158,12 +226,23 @@ function CreatorCard({
       <Purchases
         title={t('posts')}
         items={creator.posts}
-        href={(item) => (pageUrl === null ? null : postLink(pageUrl, item.id))}
+        // Deleted by the creator, a bought post is read here (F-59).
+        href={(item) =>
+          item.deleted
+            ? boughtPostLink(creator.creatorId, item.id)
+            : pageUrl === null
+              ? null
+              : postLink(pageUrl, item.id)
+        }
+        note={t('deleted')}
       />
       <Purchases
         title={t('products')}
         items={creator.products}
-        href={() => (pageUrl === null ? null : `${pageUrl}#${sectionAnchor('shop')}`)}
+        href={(item) =>
+          item.deleted || pageUrl === null ? null : `${pageUrl}#${sectionAnchor('shop')}`
+        }
+        note={t('deletedProduct')}
         more={(product) => <Files creatorId={creator.creatorId} files={product.files} />}
       />
       {creator.attachments.length > 0 && (
@@ -188,11 +267,14 @@ function Purchases<T extends PurchaseView>({
   title,
   items,
   href,
+  note,
   more,
 }: {
   title: string;
   items: readonly T[];
   href: (item: T) => string | null;
+  /** Said of a purchase the creator deleted (F-59). */
+  note: string;
   /** What comes with a purchase, e.g. a product's files. */
   more?: (item: T) => ReactNode;
 }) {
@@ -209,6 +291,7 @@ function Purchases<T extends PurchaseView>({
             <li key={item.id}>
               {link === null ? <b>{item.title}</b> : <a href={link}>{item.title}</a>}
               <small>{t('bought', { date: day(item.since) })}</small>
+              {item.deleted && <small>{note}</small>}
               {more?.(item)}
             </li>
           );

@@ -401,7 +401,8 @@ function ConversationRow({
 }) {
   const t = useTranslations('studio.community');
   const when = useWhen();
-  const fan = entry.fanEmail ?? t('deletedFan');
+  // As the member list: the chosen name, the address small beside it (F-46).
+  const fan = entry.fanEmail === null ? t('deletedFan') : (entry.fanName ?? entry.fanEmail);
   const hours = soonestHours(entry.openDeadlines, now);
   let preview: string | null = null;
   if (entry.preview !== null) {
@@ -418,6 +419,7 @@ function ConversationRow({
     <li className={styles.msg} data-conversation={entry.id}>
       <p className={styles.top}>
         <b>{fan}</b>
+        {entry.fanName !== null && entry.fanEmail !== null && <small>{entry.fanEmail}</small>}
         {entry.unread && <Badge tone="warn">{t('unread')}</Badge>}
         {entry.hasPaid && <Badge>{t('hasPaid')}</Badge>}
         {hours !== null && (
@@ -596,8 +598,8 @@ function Conversation({
   }
 
   const { conversation } = state;
-  const fan = conversation.fanEmail ?? t('deletedFan');
   const deleted = conversation.fanEmail === null;
+  const fan = deleted ? t('deletedFan') : (conversation.fanName ?? conversation.fanEmail);
 
   return (
     <div>

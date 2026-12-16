@@ -17,8 +17,18 @@ export const RESOURCE_TYPES = [
 ] as const;
 export type ResourceType = (typeof RESOURCE_TYPES)[number];
 
-/** What created an entitlement (PRD section 11). */
-export const ENTITLEMENT_SOURCES = ['subscription', 'order', 'gift', 'loyalty', 'manual'] as const;
+/**
+ * What created an entitlement (PRD section 11). `follow`: a fan joined the
+ * free follower tier (E-2, F-41); it is never paid for.
+ */
+export const ENTITLEMENT_SOURCES = [
+  'subscription',
+  'order',
+  'gift',
+  'loyalty',
+  'manual',
+  'follow',
+] as const;
 export type EntitlementSource = (typeof ENTITLEMENT_SOURCES)[number];
 
 /** Entitlements someone paid money for; loyalty and manual ones are given. */

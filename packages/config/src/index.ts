@@ -85,6 +85,8 @@ export const platformSchema = z.object({
   NEW_CREATOR_PERIOD_DAYS: z.coerce.number().int().min(0),
   // Countries a payout account can be opened in (PRD section 2: CH, DE, AT).
   PAYOUT_COUNTRIES: countryList,
+  // F-53: how long the payout setup link of a person with parental responsibility works.
+  PAYOUT_SETUP_LINK_DAYS: positiveInt.max(30).default(7),
   // F-11, F-73: the price a creator starts with, in minor units of the page's
   // currency, and the deadline in hours; each creator changes both.
   PAID_MESSAGE_DEFAULT_PRICE_MINOR: positiveInt,
@@ -233,9 +235,19 @@ export const apiSchema = platformSchema.extend({
   // Moderation (A-2, A-3, A-5; F-49 proposals 2 and 8).
   REPORT_DUE_HOURS: positiveInt,
   REPORTS_PER_USER_PER_HOUR: positiveInt,
+  // F-46: comments one account may write per hour, against floods.
+  COMMENTS_PER_USER_PER_HOUR: positiveInt.default(30),
+  // F-72: post views one IP address may report per hour; more are not counted.
+  POST_VIEWS_PER_IP_PER_HOUR: positiveInt.default(600),
+  // F-48: how long the browser keeps the channel before a purchase, in days.
+  ORIGIN_KEEP_DAYS: positiveInt.max(365).default(30),
+  // F-48: clicks on short links one IP address may make per hour; more are not counted.
+  SHORT_LINK_CLICKS_PER_IP_PER_HOUR: positiveInt.default(60),
   SPOT_CHECK_SIZE: positiveInt.max(500),
   SPOT_CHECK_DAYS: positiveInt,
   SPOT_CHECK_DUE_HOURS: positiveInt,
+  // F-49, point 5: months the person concerned has to appeal a lock.
+  MODERATION_APPEAL_MONTHS: positiveInt.max(60).default(6),
   // F-75, point 7: where the Studio sends a creator whose payouts are held;
   // without it the Studio gives the reason alone.
   SUPPORT_EMAIL: z.preprocess((value) => (value === '' ? undefined : value), z.email().optional()),
@@ -339,6 +351,9 @@ export const cronSchema = platformSchema.extend({
   DATABASE_URL: apiSchema.shape.DATABASE_URL,
   // Days expired sign-in links and ended sessions are kept (F-35).
   SIGN_IN_RECORD_RETENTION_DAYS: positiveInt,
+  // F-37 point 3: days the onboarding measurement is kept; the cron job
+  // «onboarding-report» deletes older events. At least the report's 30 days.
+  ONBOARDING_EVENT_RETENTION_DAYS: positiveInt.min(30).max(3650).default(90),
   ...storageSchema.shape,
   // Hours an upload that never finished, or was refused, is kept for its status.
   MEDIA_UNFINISHED_RETENTION_HOURS: positiveInt,
@@ -409,6 +424,8 @@ export interface PlatformConfig {
   newCreatorPeriodDays: number;
   /** Countries a payout account can be opened in (ISO 3166-1 alpha-2). */
   payoutCountries: readonly string[];
+  /** Days the payout setup link of a person with parental responsibility works (F-53). */
+  payoutSetupLinkDays: number;
   paidMessage: {
     defaultPriceMinor: number;
     defaultDeadlineHours: number;
@@ -514,6 +531,16 @@ export interface ApiConfig extends PlatformConfig {
   /** Checks the links in e-mails that end them (EMAIL_LINK_SECRET). */
   emailLinkKey: Buffer;
   moderation: ModerationConfig;
+  /** Comments under posts (F-46). */
+  comments: { perUserPerHour: number };
+  /** Views of posts (F-72): how many one IP address may report per hour. */
+  postViews: { perIpPerHour: number };
+  /**
+   * Where fans come from (F-48): how many days the browser keeps the channel
+   * before a purchase, and how many clicks on short links one IP address may
+   * make per hour.
+   */
+  origins: { keepDays: number; clicksPerIpPerHour: number };
   /** The support's address the Studio names (F-75, point 7); null while none is set. */
   supportEmail: string | null;
   stripe: StripeConfig | null;
@@ -566,6 +593,8 @@ export interface ModerationConfig {
   spotCheckDays: number;
   /** Hours the moderation has for a drawn upload. */
   spotCheckDueHours: number;
+  /** Months the person concerned has to appeal a lock (F-49, point 5). */
+  appealMonths: number;
 }
 
 /** Alarms (section 28; F-21): who gets them and when they open. */
@@ -590,6 +619,8 @@ export interface CronConfig extends PlatformConfig {
   logLevel: CronEnv['LOG_LEVEL'];
   databaseUrl: string;
   signInRecordRetentionDays: number;
+  /** Days onboarding events are kept before they are deleted (F-37). */
+  onboardingEventRetentionDays: number;
   storage: StorageConfig;
   mediaUnfinishedRetentionHours: number;
   /** Where the daily reference rates come from (F-10). */
@@ -750,6 +781,7 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
     newCreatorTransferDelayDays: env.NEW_CREATOR_TRANSFER_DELAY_DAYS,
     newCreatorPeriodDays: env.NEW_CREATOR_PERIOD_DAYS,
     payoutCountries: Object.freeze([...env.PAYOUT_COUNTRIES]),
+    payoutSetupLinkDays: env.PAYOUT_SETUP_LINK_DAYS,
     paidMessage: {
       defaultPriceMinor: env.PAID_MESSAGE_DEFAULT_PRICE_MINOR,
       defaultDeadlineHours: env.PAID_MESSAGE_DEFAULT_DEADLINE_HOURS,
@@ -1076,6 +1108,13 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
       spotCheckSize: parsed.SPOT_CHECK_SIZE,
       spotCheckDays: parsed.SPOT_CHECK_DAYS,
       spotCheckDueHours: parsed.SPOT_CHECK_DUE_HOURS,
+      appealMonths: parsed.MODERATION_APPEAL_MONTHS,
+    },
+    comments: { perUserPerHour: parsed.COMMENTS_PER_USER_PER_HOUR },
+    postViews: { perIpPerHour: parsed.POST_VIEWS_PER_IP_PER_HOUR },
+    origins: {
+      keepDays: parsed.ORIGIN_KEEP_DAYS,
+      clicksPerIpPerHour: parsed.SHORT_LINK_CLICKS_PER_IP_PER_HOUR,
     },
     supportEmail: parsed.SUPPORT_EMAIL ?? null,
     stripe,
@@ -1105,6 +1144,7 @@ export function loadCronConfig(env: Env = process.env): CronConfig {
     logLevel: parsed.LOG_LEVEL,
     databaseUrl: parsed.DATABASE_URL,
     signInRecordRetentionDays: parsed.SIGN_IN_RECORD_RETENTION_DAYS,
+    onboardingEventRetentionDays: parsed.ONBOARDING_EVENT_RETENTION_DAYS,
     storage: storageConfig(parsed),
     mediaUnfinishedRetentionHours: parsed.MEDIA_UNFINISHED_RETENTION_HOURS,
     exchangeRatesUrl: parsed.EXCHANGE_RATES_URL,

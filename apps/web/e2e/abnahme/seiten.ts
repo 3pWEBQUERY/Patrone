@@ -103,6 +103,11 @@ export const PAGES: readonly PageEntry[] = [
         test: 'the admin looks up an account, shows a system message and reads the log',
       },
       {
+        state: 'support resets a lost second factor (F-34)',
+        spec: 'auth.spec.ts',
+        test: 'signs in with a recovery code once both factors are lost (F-34)',
+      },
+      {
         state: 'review before the first payout',
         spec: 'auszahlungskontrolle.spec.ts',
         test: 'the moderation looks at a page before its first payout and releases it (A-1)',
@@ -137,15 +142,20 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'auth.spec.ts',
         test: 'asks for the app code after a link',
       },
+      {
+        state: 'a recovery code, wrong and right (F-34)',
+        spec: 'auth.spec.ts',
+        test: 'signs in with a recovery code once both factors are lost (F-34)',
+      },
     ],
   },
   {
     page: 'anmelden/link/page.tsx',
     states: [
       {
-        state: 'opened in another browser',
+        state: 'opened in another browser: «Als … anmelden?» (F-33)',
         spec: 'auth.spec.ts',
-        test: 'uses a link once, and only in the browser that asked for it',
+        test: 'uses a link once, and asks first in another browser (F-33)',
       },
       { state: 'broken token', spec: 'auth.spec.ts', test: 'shows a broken link as broken' },
       { state: 'link without a token', spec: A11Y, test: BROKEN_LINKS },
@@ -210,6 +220,21 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'postfach.spec.ts',
         test: 'criterion 7: a paid message without an answer in time is refunded in full',
       },
+      {
+        state: 'a post and a product the creator deleted (F-59)',
+        spec: 'geloescht.spec.ts',
+        test: 'the buyer keeps a deleted post and product in the library',
+      },
+    ],
+  },
+  {
+    page: 'bibliothek/beitrag/[creatorId]/[postId]/page.tsx',
+    states: [
+      {
+        state: 'a bought post the creator deleted, read in full (F-59)',
+        spec: 'geloescht.spec.ts',
+        test: 'the buyer keeps a deleted post and product in the library',
+      },
     ],
   },
   {
@@ -256,7 +281,7 @@ export const PAGES: readonly PageEntry[] = [
       {
         state: 'deletion blocked, with the reasons',
         spec: 'konto-loeschen.spec.ts',
-        test: 'names what stops it and offers no button meanwhile',
+        test: 'waits while money is on its way, then closes the payout account at Stripe (F-54)',
       },
     ],
   },
@@ -345,6 +370,11 @@ export const PAGES: readonly PageEntry[] = [
         state: 'setting up the authenticator app',
         spec: 'auth.spec.ts',
         test: 'asks for the app code after a link',
+      },
+      {
+        state: 'the recovery codes, shown once (F-34)',
+        spec: 'auth.spec.ts',
+        test: 'signs in with a recovery code once both factors are lost (F-34)',
       },
       {
         state: 'a passkey and the dialog to remove it',
@@ -562,6 +592,28 @@ export const PAGES: readonly PageEntry[] = [
         test: 'the grace period runs out: reminder, the end, access gone, e-mail',
       },
       { state: 'link without a token, broken token', spec: A11Y, test: BROKEN_LINKS },
+    ],
+  },
+  {
+    page: 'auszahlung-einrichten/page.tsx',
+    states: [
+      {
+        state: 'the guardian sets up the payout account with their link (F-53)',
+        spec: 'auszahlung-link.spec.ts',
+        test: 'lets the guardian set up the account on their own device',
+      },
+      { state: 'link incomplete or unknown', spec: A11Y, test: BROKEN_LINKS },
+    ],
+  },
+  {
+    page: 'widerspruch/page.tsx',
+    states: [
+      {
+        state: 'the appeal against a lock with the link of its e-mail, filed and answered (F-49)',
+        spec: 'moderation.spec.ts',
+        test: 'a fan reports a post, the moderation locks it and the team learns why',
+      },
+      { state: 'link incomplete or unknown', spec: A11Y, test: BROKEN_LINKS },
     ],
   },
   {

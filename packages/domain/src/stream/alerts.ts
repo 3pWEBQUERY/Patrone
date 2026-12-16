@@ -242,11 +242,11 @@ export function isFirstMembershipPayment(payment: {
 // ── What an alert shows (F-74, point 3) ───────────────────────────────
 
 /**
- * The facts a browser source gets for one alert; the page words them. No
- * name, no account, no address: until display names exist (F-46) none
- * reaches a stream.
+ * The facts a browser source gets for one alert; the page words them. Of the
+ * fan only the display name they chose (F-46), never an account or an
+ * address.
  */
-export type StreamAlertShown =
+export type StreamAlertShown = (
   | {
       readonly kind: 'member';
       /** The tier's name; null when the tier is gone (template: «Neue Mitgliedschaft»). */
@@ -259,7 +259,14 @@ export type StreamAlertShown =
       /** The fan's message, as text; null when there is none or it is not shown. */
       readonly message: string | null;
     }
-  | { readonly kind: 'purchase' };
+  | { readonly kind: 'purchase' }
+) & {
+  /**
+   * The display name of the fan who paid (F-46, F-74 point 3); null without
+   * one, for a guest, a deleted account and a test.
+   */
+  readonly name: string | null;
+};
 
 /** The message as the source shows it: only when the creator shows messages, and only text. */
 export function shownTipMessage(message: string | null, showMessage: boolean): string | null {
@@ -282,12 +289,13 @@ export function testAlert(
   if (!settings[kind]) return null;
   switch (kind) {
     case 'member':
-      return { kind, tier: page.firstTier };
+      return { kind, tier: page.firstTier, name: null };
     case 'purchase':
-      return { kind };
+      return { kind, name: null };
     case 'tip':
       return {
         kind,
+        name: null,
         amount: Math.max(settings.minTip, TEST_TIP_MAJOR * unitOf(settings.minTipCurrency)),
         currency: settings.minTipCurrency,
         // A test carries no fan's words; the source shows the template's

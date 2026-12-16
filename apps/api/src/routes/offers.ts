@@ -5,18 +5,24 @@ import type { ApiConfig } from '@aera/config';
 import {
   DbRuleViolation,
   demotePostsWithoutReaders,
+  endFollowsOfTier,
+  openTierClosureOf,
+  readerTiersOf,
   restoreDemotedPosts,
+  resumeFollowsOfTier,
   syncPrices,
+  tierHeld,
   translateDbError,
   type Database,
   type TenantDb,
   type TenantModels,
 } from '@aera/db';
 import { tipSetAmounts, tipSetOf, TIP_SETS, trashCutoff } from '@aera/domain';
-import { postOffersOf, viewerFor } from '@aera/access';
+import { viewerFor } from '@aera/access';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 import type { MediaJobs } from '../media-jobs.js';
+import type { PaymentJobs } from '../payment-jobs.js';
 import { checkProduct, checkTier, productBody, tierBody } from '../offers.js';
 import { editorOf, editorView, notFound, showSection } from '../page-view.js';
 
@@ -30,6 +36,10 @@ import { editorOf, editorView, notFound, showSection } from '../page-view.js';
  *   out again until the retention period is over.
  * - Template rule: when a deleted tier leaves posts without readers, they
  *   become drafts again; restoring the tier publishes them again.
+ * - A paid tier with members (F-63) leaves the page at once, but its
+ *   members keep it until their paid period ends: the worker cancels them
+ *   and tells them, and the posts become drafts only once the last ended.
+ *   «Rückgängig» brings it back, and the memberships renew again.
  * - A changed price never touches what a buyer paid: it gets a new row and
  *   the old one is superseded (V-7).
  * - Nothing here can be bought yet: checkout comes with Stripe (section 19).
@@ -40,6 +50,8 @@ export interface OfferRouteDeps {
   db: Database;
   /** Moves the files of a deleted or restored product. */
   jobs: MediaJobs;
+  /** Hands a tier deleted with members, or brought back, to the worker (F-63). */
+  paymentJobs: Pick<PaymentJobs, 'queueTierClosure'>;
   now: () => Date;
 }
 
@@ -49,14 +61,21 @@ const productParams = z.object({ creatorId: z.string(), productId: z.string() })
 const currencyBody = z.object({ currency: z.string().max(3) });
 
 const created = z.object({ id: z.string(), page: editorView });
-/** For the toast of the template: «… Mitglieder-Beiträge sind wieder Entwurf.» */
-const tierDeleted = z.object({ page: editorView, demotedPosts: z.number().int() });
+/**
+ * For the toast of the template: «… Mitglieder-Beiträge sind wieder
+ * Entwurf.», or how many memberships end with their period (F-63).
+ */
+const tierDeleted = z.object({
+  page: editorView,
+  demotedPosts: z.number().int(),
+  endingMemberships: z.number().int(),
+});
 
 const TRASHED = { deletedAt: { not: null } } as const;
 const ACCEPTED = ['processing', 'ready'] as const;
 
 export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, deps) => {
-  const { config, db, jobs, now } = deps;
+  const { config, db, jobs, paymentJobs, now } = deps;
   const team = { auth: 'signed_in', tenancy: { kind: 'creator' } } as const;
   const conflict = (code: string, message: string) => new ApiError(409, code, message);
   const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
@@ -300,13 +319,60 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
     },
   );
 
+  /**
+   * Hands a tier closure to the worker at once. Should the queue be out of
+   * reach, the worker's run of `tier_closures` finds it within minutes; the
+   * request does not fail for it.
+   */
+  async function queueTierClosure(request: FastifyRequest, creatorId: string, closureId: string) {
+    try {
+      await paymentJobs.queueTierClosure(creatorId, closureId);
+    } catch (error) {
+      request.log.error({ err: error, creatorId, closureId }, 'tier closure not queued');
+    }
+  }
+
+  /**
+   * Deletes a tier nobody holds: to the trash, its followers leave with a
+   * free tier (F-41), and posts nobody can read any more become drafts.
+   * Null when it was in the trash already; `held` when somebody came to
+   * hold it in between.
+   */
+  async function trashTier(
+    tenant: TenantDb,
+    tierId: string,
+  ): Promise<{ readonly demoted: string[] } | 'held' | null> {
+    return tenant
+      .transaction(async (tx) => {
+        const at = now();
+        const deleted = await tx.tier.updateMany({
+          where: { id: tierId },
+          data: { deletedAt: at },
+        });
+        if (deleted.count === 0) return null;
+        // Its followers leave with the free tier; «Rückgängig» brings them back (F-41).
+        await endFollowsOfTier(tx, tierId, at);
+        // Template: posts for members turn back into drafts when the last
+        // tier that opens them goes; restoring the tier publishes them again.
+        return { demoted: await demotePostsWithoutReaders(tx, tierId, await readerTiersOf(tx)) };
+      })
+      .catch((error: unknown) => {
+        // A member or a checkout came in between: the tier closes instead (F-63).
+        const refused = translateDbError(error);
+        if (refused instanceof DbRuleViolation && refused.rule === 'tierHasMembers') {
+          return 'held' as const;
+        }
+        throw error;
+      });
+  }
+
   app.delete(
     '/v1/creators/:creatorId/tiers/:tierId',
     {
       config: team,
       schema: {
         tags: ['Angebote'],
-        summary: 'Moves a tier to the trash; posts nobody could read any more become drafts',
+        summary: 'Moves a tier to the trash; with members, they end with their paid period (F-63)',
         params: tierParams,
         response: { 200: tierDeleted },
       },
@@ -314,35 +380,41 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
     async (request) => {
       const { creatorId, tierId } = request.params;
       const tenant = await teamOf(request, creatorId);
-      const demoted = await tenant
-        .transaction(async (tx) => {
-          const deleted = await tx.tier.updateMany({
-            where: { id: tierId },
-            data: { deletedAt: now() },
-          });
-          if (deleted.count === 0) return null;
-          // Template: posts for members turn back into drafts when the last
-          // tier that opens them goes; restoring the tier publishes them again.
-          return demotePostsWithoutReaders(tx, tierId, await postOffersOf(tx));
-        })
-        .catch((error: unknown) => {
-          // F-63, until answered: the database keeps a tier with members, or
-          // with fans on their way in, out of the trash.
-          const refused = translateDbError(error);
-          if (refused instanceof DbRuleViolation && refused.rule === 'tierHasMembers') {
-            throw conflict('tier_has_members', 'The tier has members and cannot be deleted');
-          }
-          throw error;
-        });
-      if (demoted === null) {
+      const answer = async (demoted: number, ending: number) => ({
+        page: await editorOf(config, db, tenant, now()),
+        demotedPosts: demoted,
+        endingMemberships: ending,
+      });
+      const tier = await tenant.tier.findUnique({ where: { id: tierId }, select: { kind: true } });
+      if (tier === null) {
         // Already in the trash: nothing to do.
         const trashed = await tenant.tier.findFirst({ where: { id: tierId, ...TRASHED } });
         if (trashed === null) throw notFound();
+        return answer(0, 0);
       }
-      return {
-        page: await editorOf(config, db, tenant, now()),
-        demotedPosts: demoted?.length ?? 0,
-      };
+      if (tier.kind === 'free' || !(await tierHeld(tenant, tierId))) {
+        const trashed = await trashTier(tenant, tierId);
+        if (trashed === null) return answer(0, 0);
+        if (trashed !== 'held') return answer(trashed.demoted.length, 0);
+      }
+      // Members hold it: it closes (F-63).
+      const started = await db.tierClosures.start(creatorId, tierId, {
+        at: now(),
+        actor: { kind: 'user', userId: viewerOf(request).user.id },
+        requestId: request.id,
+      });
+      if (started.kind === 'not_found') {
+        // Deleted by another request in between.
+        if ((await tenant.tier.findFirst({ where: { id: tierId, ...TRASHED } })) === null) {
+          throw notFound();
+        }
+        return answer(0, 0);
+      }
+      await queueTierClosure(request, creatorId, started.closure.id);
+      const ending = await tenant.subscription.count({
+        where: { tierId, status: { in: ['active', 'past_due', 'paused'] } },
+      });
+      return answer(0, ending);
     },
   );
 
@@ -352,7 +424,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
       config: team,
       schema: {
         tags: ['Angebote'],
-        summary: 'Takes a tier out of the trash («Rückgängig»)',
+        summary: 'Takes a tier out of the trash («Rückgängig»); its memberships renew again (F-63)',
         params: tierParams,
         response: { 200: editorView },
       },
@@ -360,6 +432,19 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
     async (request) => {
       const { creatorId, tierId } = request.params;
       const tenant = await teamOf(request, creatorId);
+      // Deleted with members (F-63): the closure is withdrawn with it, also past the
+      // retention period, as its members still hold it.
+      if ((await openTierClosureOf(tenant, tierId)) !== null) {
+        const withdrawn = await db.tierClosures.withdraw(creatorId, tierId, {
+          at: now(),
+          actor: { kind: 'user', userId: viewerOf(request).user.id },
+          requestId: request.id,
+        });
+        if (withdrawn.kind === 'withdrawn') {
+          await queueTierClosure(request, creatorId, withdrawn.closure.id);
+        }
+        return editorOf(config, db, tenant, now());
+      }
       const trashed = await tenant.tier.findFirst({
         where: { id: tierId, ...TRASHED },
         select: { kind: true, deletedAt: true },
@@ -382,6 +467,9 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
           data: { deletedAt: null },
         });
         await restoreDemotedPosts(tx, tierId, now());
+        if (trashed.kind === 'free') {
+          await resumeFollowsOfTier(tx, creatorId, { tierId, deletedAt, now: now() });
+        }
       });
       return editorOf(config, db, tenant, now());
     },

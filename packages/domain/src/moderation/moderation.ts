@@ -41,8 +41,12 @@ export function staffMay(role: PlatformRole | null, permission: StaffPermission)
 export const REPORT_TARGETS = ['page', 'post', 'product'] as const;
 export type ReportTarget = (typeof REPORT_TARGETS)[number];
 
-/** Content the moderation reviews and locks: what a page offers, and a message with its attachment. */
-export const CONTENT_TARGETS = [...REPORT_TARGETS, 'message'] as const;
+/**
+ * Content the moderation reviews and locks: what a page offers, a message
+ * with its attachment, and a comment under a post (F-46). A comment is
+ * reported from under its post, where the access check decides who sees it.
+ */
+export const CONTENT_TARGETS = [...REPORT_TARGETS, 'message', 'comment'] as const;
 export type ContentTarget = (typeof CONTENT_TARGETS)[number];
 
 /** What the moderation can lock (A-4): content, and whole accounts. */
@@ -59,6 +63,18 @@ export type ReportKind = (typeof REPORT_KINDS)[number];
 /** Open until someone locks the target or dismisses the report. */
 export const REPORT_STATUSES = ['open', 'locked', 'dismissed'] as const;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+/**
+ * Why a person reports content (F-49, point 1), after the content policy:
+ * «Verboten oder gefährlich», «Belästigung oder Hass», «Sexuelle Inhalte»,
+ * «Betrug oder Spam», «Etwas anderes». A description always goes with it.
+ */
+export const REPORT_REASONS = ['illegal', 'harassment', 'sexual', 'fraud', 'other'] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+export function isReportReason(value: string): value is ReportReason {
+  return (REPORT_REASONS as readonly string[]).includes(value);
+}
 
 /** What a person writes about the problem. */
 export const REPORT_TEXT_MAX_LENGTH = 2000;
@@ -80,7 +96,12 @@ function longerThan(text: string, max: number): boolean {
 }
 
 export type ReportInput =
-  | { readonly kind: 'report'; readonly description: string }
+  | {
+      readonly kind: 'report';
+      /** Null until the person chose one. */
+      readonly reason: ReportReason | null;
+      readonly description: string;
+    }
   | {
       readonly kind: 'copyright';
       readonly description: string;
@@ -89,6 +110,7 @@ export type ReportInput =
     };
 
 export type ReportProblem =
+  | 'reason_missing'
   | 'description_missing'
   | 'description_too_long'
   | 'rights_holder_missing'
@@ -99,6 +121,7 @@ export type ReportProblem =
 /** What keeps a report from being sent, field by field; empty when it can go. */
 export function reportProblems(input: ReportInput): ReportProblem[] {
   const problems: ReportProblem[] = [];
+  if (input.kind === 'report' && input.reason === null) problems.push('reason_missing');
   const check = (
     value: string,
     max: number,
@@ -129,6 +152,52 @@ export function decisionProblem(reason: string): DecisionProblem | null {
   const text = normalizeModerationText(reason);
   if (text === '') return 'reason_missing';
   return longerThan(text, DECISION_MAX_LENGTH) ? 'reason_too_long' : null;
+}
+
+// ── Appeals (F-49, point 5) ─────────────────────────────────────────────
+
+/** What the person concerned writes against a lock. */
+export const APPEAL_TEXT_MAX_LENGTH = 2000;
+
+/** Allowed: the lock is lifted. Rejected: it stays. */
+export const APPEAL_OUTCOMES = ['granted', 'rejected'] as const;
+export type AppealOutcome = (typeof APPEAL_OUTCOMES)[number];
+
+export type AppealProblem = 'text_missing' | 'text_too_long';
+
+export function appealProblem(text: string): AppealProblem | null {
+  const value = normalizeModerationText(text);
+  if (value === '') return 'text_missing';
+  return longerThan(value, APPEAL_TEXT_MAX_LENGTH) ? 'text_too_long' : null;
+}
+
+/**
+ * Until when the person concerned can appeal a lock: the same day of the
+ * month, this many months later (configuration, 6 by the proposal). A day the
+ * month lacks becomes its last day (31 August, 6 months: 28 or 29 February).
+ */
+export function appealExpiresAt(lockedAt: Date, months: number): Date {
+  const target = new Date(lockedAt.getTime());
+  const day = target.getUTCDate();
+  target.setUTCDate(1);
+  target.setUTCMonth(target.getUTCMonth() + months);
+  const last = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  target.setUTCDate(Math.min(day, last));
+  return target;
+}
+
+/**
+ * Whether an appeal can still be filed: within its time, and while the lock
+ * it answers holds. Filed once; a decided one is done.
+ */
+export function appealOpen(
+  appeal: { readonly expiresAt: Date; readonly filedAt: Date | null },
+  lockHolds: boolean,
+  now: Date,
+): boolean {
+  return appeal.filedAt === null && lockHolds && now.getTime() < appeal.expiresAt.getTime();
 }
 
 // ── Deadlines (A-3; configuration, F-49 proposal 2) ────────────────────

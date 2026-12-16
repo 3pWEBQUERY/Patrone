@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   ADMIN_AREAS,
+  appealsPath,
+  mayDecideAppeal,
+  type AppealItem,
   adminAreaOfSlugs,
   adminPath,
   areasFor,
@@ -113,6 +116,21 @@ describe('admin requests', () => {
     expect(queuePath('closed', 50)).toBe('/v1/admin/queue?status=closed&offset=50&limit=50');
   });
 
+  it('asks for a page of the appeals (F-49, point 5)', () => {
+    expect(appealsPath('open', 0)).toBe('/v1/admin/appeals?status=open&offset=0&limit=50');
+    expect(appealsPath('decided', 50)).toBe('/v1/admin/appeals?status=decided&offset=50&limit=50');
+  });
+
+  it('leaves an appeal to anyone of the moderation but the person who locked', () => {
+    const appeal = {
+      lockedBy: { id: 'mod-1', email: 'mod@example.test' },
+      outcome: null,
+    } as unknown as AppealItem;
+    expect(mayDecideAppeal(appeal, 'mod-2')).toBe(true);
+    expect(mayDecideAppeal(appeal, 'mod-1')).toBe(false);
+    expect(mayDecideAppeal({ ...appeal, outcome: 'rejected' }, 'mod-2')).toBe(false);
+  });
+
   it('sends only the audit filters that are filled in, with the cursor', () => {
     expect(auditPath(NO_AUDIT_FILTER, null)).toBe('/v1/admin/audit?limit=50');
     expect(
@@ -200,7 +218,13 @@ describe('a report in the queue', () => {
 
 describe('API errors of the admin', () => {
   it('explains the payout decisions in its own words', () => {
-    for (const code of ['already_reviewed', 'already_held', 'not_held']) {
+    for (const code of [
+      'already_reviewed',
+      'already_held',
+      'not_held',
+      'not_rejected',
+      'already_allowed',
+    ]) {
       expect(isAdminError(code)).toBe(true);
     }
   });

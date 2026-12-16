@@ -2,19 +2,22 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
 import { freshAddress, signInLink } from './support/mail';
 import { addVirtualAuthenticator } from './support/passkey';
-import { staffAccount } from './support/staff';
+import { makeStaff, newPerson, openAdminArea, staffAccount } from './support/staff';
 import { authenticatorApp } from './support/totp';
 
 // page.waitForURL also waits for the load event: from then on the page itself
 // handles clicks and input (not the browser's plain form submission).
 const SECURITY = /\/konto\/sicherheit$/;
 const SIGN_IN = /\/anmelden$/;
-// Every sign-in leads to where the onboarding stands; for a new account, step 1.
+// A sign-in from «/start» leads to where the onboarding stands; for a new
+// account, step 1. From «/anmelden», someone who never began it lands in the
+// library (F-50).
 const ONBOARDING = /\/start\/name$/;
+const LIBRARY = /\/bibliothek$/;
 
-/** After signing in: the onboarding, then on to the account page. */
+/** After signing in: the onboarding or the library, then on to the account page. */
 async function toSecurity(page: Page): Promise<void> {
-  await page.waitForURL(ONBOARDING);
+  await page.waitForURL((url) => ONBOARDING.test(url.pathname) || LIBRARY.test(url.pathname));
   await page.goto('/konto/sicherheit');
   await page.waitForURL(SECURITY);
 }
@@ -80,6 +83,26 @@ test.describe('sign-in', () => {
     await expectNoBlockingFindings(page);
   });
 
+  test('leads a fan from «/anmelden» into the library, not the onboarding (F-50)', async ({
+    page,
+  }) => {
+    const address = freshAddress('fan-weg');
+    await page.goto('/anmelden');
+    await requestLink(page, address);
+    await page.goto(await signInLink(address));
+    await page.waitForURL(LIBRARY);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('Bibliothek');
+    await expectNoBlockingFindings(page);
+
+    // From «/start», the same account goes on to the onboarding.
+    await page.goto('/konto/sicherheit');
+    await signOut(page);
+    await page.goto('/start');
+    await requestLink(page, address);
+    await page.goto(await signInLink(address, 2));
+    await page.waitForURL(ONBOARDING);
+  });
+
   test('keeps an address entered before the page is ready', async ({ page }) => {
     // Hold back the scripts, as on a slow phone or when the browser fills in the field.
     let release = () => {};
@@ -98,23 +121,37 @@ test.describe('sign-in', () => {
     await expect(page).not.toHaveURL(/@/);
   });
 
-  test('uses a link once, and only in the browser that asked for it', async ({ page, browser }) => {
+  test('uses a link once, and asks first in another browser (F-33)', async ({ page, browser }) => {
     const address = await signUp(page, 'once');
     await page.goto(await signInLink(address));
     await expect(page.getByRole('heading', { name: 'Dieser Link ist verbraucht.' })).toBeVisible();
 
-    // A link asked for in one browser does not sign in another one.
+    // A link asked for in one browser does not sign in another one by itself:
+    // that one shows the address first, and opening it changes nothing.
     const asking = await (await browser.newContext({ locale: 'de-CH' })).newPage();
     await asking.goto('/anmelden');
     await requestLink(asking, address);
+    const link = await signInLink(address, 2);
+    const question = { name: `Als ${address} anmelden?` };
+    const scanner = await (await browser.newContext({ locale: 'de-CH' })).newPage();
+    await scanner.goto(link);
+    await expect(scanner.getByRole('heading', question)).toBeVisible();
     const elsewhere = await (await browser.newContext({ locale: 'de-CH' })).newPage();
-    await elsewhere.goto(await signInLink(address, 2));
-    await expect(
-      elsewhere.getByRole('heading', { name: 'Öffne den Link im selben Browser.' }),
-    ).toBeVisible();
+    await elsewhere.goto(link);
+    await expect(elsewhere.getByRole('heading', question)).toBeVisible();
+    await expect(elsewhere).not.toHaveURL(/token/);
     await expectNoBlockingFindings(elsewhere);
-    await elsewhere.getByRole('link', { name: 'Neuen Link anfordern' }).click();
-    await elsewhere.waitForURL(SIGN_IN);
+
+    // «Hier anmelden» signs in there; then the link is used up everywhere.
+    await elsewhere.getByRole('button', { name: 'Hier anmelden' }).click();
+    await elsewhere.waitForURL((url) => !url.pathname.startsWith('/anmelden/link'));
+    await expect(
+      await elsewhere.request.get('/v1/auth/session').then((r) => r.json()),
+    ).toMatchObject({ signedIn: true, user: { email: address } });
+    await asking.goto(link);
+    await expect(
+      asking.getByRole('heading', { name: 'Dieser Link ist verbraucht.' }),
+    ).toBeVisible();
   });
 
   test('shows a broken link as broken', async ({ page }) => {
@@ -156,6 +193,38 @@ test.describe('sign-in', () => {
     await expect(page.getByText('Noch kein Passkey.')).toBeVisible();
   });
 
+  test('leads back to where the person came from once a factor is set up (F-77)', async ({
+    page,
+  }) => {
+    await signUp(page, 'back');
+    await page.goto('/konto/sicherheit?zurueck=%2Fstudio%2Feinstellungen');
+    await page.waitForURL(/zurueck=%2Fstudio%2Feinstellungen$/);
+    const back = page.getByRole('link', { name: 'Zurück zum Studio' });
+    // Only after a factor is added.
+    await expect(page.getByRole('button', { name: 'Authenticator-App einrichten' })).toBeVisible();
+    await expect(back).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Authenticator-App einrichten' }).click();
+    const app = authenticatorApp(await page.locator('code').innerText());
+    await page.getByLabel('Code aus der App').fill(app.codeAt(Date.now()));
+    await page.getByRole('button', { name: 'App bestätigen' }).click();
+    await expect(page.getByText('Authenticator-App eingerichtet.')).toBeVisible();
+    await expect(back).toHaveAttribute('href', '/studio/einstellungen');
+    await expectNoBlockingFindings(page);
+  });
+
+  test('ignores a way back that leads elsewhere (F-77)', async ({ page }) => {
+    await signUp(page, 'elsewhere');
+    await page.goto('/konto/sicherheit?zurueck=%2F%2Fevil.example%2Fmein-bereich');
+    await page.waitForURL(/\/konto\/sicherheit\?/);
+    await page.getByRole('button', { name: 'Authenticator-App einrichten' }).click();
+    const app = authenticatorApp(await page.locator('code').innerText());
+    await page.getByLabel('Code aus der App').fill(app.codeAt(Date.now()));
+    await page.getByRole('button', { name: 'App bestätigen' }).click();
+    await expect(page.getByText(/^Eingerichtet am/)).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Zurück/ })).toHaveCount(0);
+  });
+
   test('asks for the app code after a link', async ({ page }) => {
     const address = await signUp(page, 'app');
 
@@ -174,13 +243,13 @@ test.describe('sign-in', () => {
     await signOut(page);
     await requestLink(page, address);
     await page.goto(await signInLink(address, 2));
-    await page.waitForURL(/\/anmelden\/bestaetigen$/);
+    await page.waitForURL(/\/anmelden\/bestaetigen(\?|$)/);
     await expect(page.getByRole('heading', { name: 'Bestätige, dass du es bist.' })).toBeVisible();
     await expectNoBlockingFindings(page);
 
     // The account page stays closed until the second factor is confirmed.
     await page.goto('/konto/sicherheit');
-    await page.waitForURL(/\/anmelden\/bestaetigen$/);
+    await page.waitForURL(/\/anmelden\/bestaetigen(\?|$)/);
 
     const code = page.getByLabel('Code aus der Authenticator-App');
     await code.fill('000000');
@@ -190,6 +259,100 @@ test.describe('sign-in', () => {
     await code.fill(app.codeAt(setUpAt + 30_000));
     await page.getByRole('button', { name: 'Code bestätigen' }).click();
     await toSecurity(page);
+  });
+
+  test('signs in with a recovery code once both factors are lost (F-34)', async ({
+    page,
+    browser,
+  }) => {
+    const address = await signUp(page, 'codes');
+    await page.getByRole('button', { name: 'Authenticator-App einrichten' }).click();
+    const app = authenticatorApp(await page.locator('code').innerText());
+    await page.getByLabel('Code aus der App').fill(app.codeAt(Date.now()));
+    await page.getByRole('button', { name: 'App bestätigen' }).click();
+
+    // The first factor brings ten codes, shown once.
+    const list = page.getByRole('list', { name: 'Deine Wiederherstellungscodes' });
+    await expect(list.getByRole('listitem')).toHaveCount(10);
+    await expect(
+      page.getByText('Noch 10 von 10 übrig. Jeder Code funktioniert einmal.'),
+    ).toBeVisible();
+    await expectNoBlockingFindings(page);
+    const codes = await list.getByRole('listitem').allInnerTexts();
+    await page.getByRole('button', { name: 'Ich habe sie gespeichert' }).click();
+    await expect(list).toHaveCount(0);
+
+    await signOut(page);
+    await requestLink(page, address);
+    await page.goto(await signInLink(address, 2));
+    await page.waitForURL(/\/anmelden\/bestaetigen(\?|$)/);
+    await page.getByRole('button', { name: 'Wiederherstellungscode verwenden' }).click();
+    const field = page.getByLabel('Wiederherstellungscode');
+    await expect(field).toBeFocused();
+    await page.getByRole('button', { name: 'Mit Code bestätigen' }).click();
+    await expect(page.getByText('Gib einen Wiederherstellungscode ein.')).toBeVisible();
+    await field.fill('abcd-efgh-jkmn-pqrs');
+    await page.getByRole('button', { name: 'Mit Code bestätigen' }).click();
+    await expect(
+      page.getByText('Dieser Code passt nicht oder wurde schon verwendet.'),
+    ).toBeVisible();
+    await expectNoBlockingFindings(page);
+    // Typed in capitals and without dashes, it still works.
+    await field.fill((codes[0] ?? '').replaceAll('-', '').toUpperCase());
+    await page.getByRole('button', { name: 'Mit Code bestätigen' }).click();
+    await toSecurity(page);
+    await expect(
+      page.getByText('Noch 9 von 10 übrig. Jeder Code funktioniert einmal.'),
+    ).toBeVisible();
+
+    // New codes replace the old ones, after a question.
+    await page.getByRole('button', { name: 'Neue Codes erzeugen' }).click();
+    const renew = page.getByRole('dialog', { name: 'Neue Codes erzeugen?' });
+    await renew.getByRole('button', { name: 'Codes erzeugen' }).click();
+    await expect(list.getByRole('listitem')).toHaveCount(10);
+    await expect(list).not.toContainText(codes[1] ?? '');
+    await expect(
+      page.getByText('Noch 10 von 10 übrig. Jeder Code funktioniert einmal.'),
+    ).toBeVisible();
+
+    // Without codes, support resets the factor after checking who it is.
+    const person = await newPerson(browser, 'codes-support', page.viewportSize());
+    const admin = await makeStaff(person.page, person.email, 'admin');
+    await admin.page.goto('/admin');
+    await openAdminArea(admin.page, 'Support');
+    await admin.page.getByRole('textbox', { name: 'Konto' }).fill(address);
+    await admin.page.getByLabel('Grund der Einsicht').fill('Gerät verloren');
+    await admin.page.getByRole('button', { name: 'Konto ansehen' }).click();
+    await expect(admin.page.getByText('10 Codes übrig')).toBeVisible();
+    await admin.page.getByRole('button', { name: 'Zweiten Faktor zurücksetzen' }).click();
+    const reset = admin.page.getByRole('dialog', { name: 'Zweiten Faktor zurücksetzen' });
+    await reset.getByRole('button', { name: 'Zurücksetzen' }).click();
+    await expect(reset.getByText('Gib eine Begründung an.')).toBeVisible();
+    await reset.getByLabel('Grund und Prüfung').fill('Ausweis im Videoanruf geprüft');
+    await expectNoBlockingFindings(admin.page);
+    await reset.getByRole('button', { name: 'Zurücksetzen' }).click();
+    await expect(reset).toBeHidden();
+    await expect(
+      admin.page.getByRole('status').filter({
+        hasText: 'Zweiter Faktor zurückgesetzt. Die Person ist überall abgemeldet.',
+      }),
+    ).toBeVisible();
+    await expect(
+      admin.page.getByRole('button', { name: 'Zweiten Faktor zurücksetzen' }),
+    ).toHaveCount(0);
+    await admin.page.context().close();
+
+    // The person is signed out and gets in with a link alone.
+    await page.reload();
+    await page.waitForURL(SIGN_IN);
+    await requestLink(page, address);
+    await page.goto(await signInLink(address, 3));
+    await toSecurity(page);
+    await expect(
+      page.getByText(
+        'Noch keine. Du bekommst sie mit deinem ersten Passkey oder der Authenticator-App.',
+      ),
+    ).toBeVisible();
   });
 
   test('leads staff without a factor to set one up, then into the admin area', async ({ page }) => {

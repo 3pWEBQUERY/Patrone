@@ -123,7 +123,7 @@ test.describe('Checkliste und Veröffentlichen', () => {
       dialog.getByText(/Zum Veröffentlichen brauchst du einen zweiten Faktor\./),
     ).toBeVisible();
     const setUp = dialog.getByRole('link', { name: 'Zweiten Faktor einrichten' });
-    await expect(setUp).toHaveAttribute('href', '/konto/sicherheit');
+    await expect(setUp).toHaveAttribute('href', '/konto/sicherheit?zurueck=%2Fmein-bereich');
     await expect(setUp).toBeFocused();
     await expect(dialog.getByRole('button', { name: 'Jetzt veröffentlichen' })).toHaveCount(0);
     await expectNoBlockingFindings(page);

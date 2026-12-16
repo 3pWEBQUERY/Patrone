@@ -4,6 +4,8 @@
 
   /* Colour */
   --ink: #242333;
+  /* Black buttons on hover. */
+  --ink-hover: #34324a;
   --paper: #fbf7ef;
   --paper-2: #f2ebdf;
   --desk: #ebe3d5;
@@ -23,6 +25,8 @@
   --off-bg: #e4dccd;
   --focus: #357cdb;
   --backdrop: #14131bc9;
+  /* Fields, chips and light buttons; dark on a dark page (F-38). */
+  --surface: #fff;
 
   /* The creator's colour; set per page. */
   --accent: #ffb38c;

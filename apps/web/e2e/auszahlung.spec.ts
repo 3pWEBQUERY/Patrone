@@ -69,9 +69,10 @@ test.describe('Auszahlung', () => {
     await expect(
       dialog.getByText(/Für die Auszahlung brauchst du einen zweiten Faktor\./),
     ).toBeVisible();
+    // The link names where it came from, to lead back there (F-77).
     await expect(dialog.getByRole('link', { name: 'Zweiten Faktor einrichten' })).toHaveAttribute(
       'href',
-      '/konto/sicherheit',
+      '/konto/sicherheit?zurueck=%2Fmein-bereich',
     );
     await expect(dialog.getByRole('button', { name: 'Bei Stripe einrichten' })).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Später' }).click();
@@ -280,7 +281,7 @@ test.describe('Auszahlung', () => {
     await rail.getByRole('button', { name: /Auszahlung einrichten/ }).click();
     await expect(
       dialog.getByText(
-        'Die Auszahlung läuft über Eva Muster. Sie hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.',
+        'Die Auszahlung läuft über Eva Muster. Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.',
       ),
     ).toBeVisible();
     await expect(
@@ -318,5 +319,70 @@ test.describe('Auszahlung', () => {
     ).toBeVisible();
     await expectNoBlockingFindings(admin.page);
     await admin.page.context().close();
+  });
+
+  test('keeps the birth date once the payout is set up; support allows one change (F-37)', async ({
+    browser,
+    page,
+  }) => {
+    test.slow();
+    const creator = await openMyArea(page, 'birth');
+    await setUpSecondFactor(page, creator);
+    await page.goto('/mein-bereich');
+    const rail = page.getByRole('complementary', { name: 'Checkliste' });
+    await unfold(page, rail);
+    await rail.getByRole('button', { name: /Auszahlung einrichten/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Auszahlung einrichten' });
+    await dialog.getByLabel('Land des Bankkontos').selectOption({ label: 'Schweiz' });
+    await dialog.getByRole('button', { name: 'Bei Stripe einrichten' }).click();
+    await expect(stripeSetup(page)).toBeVisible();
+    await page.getByRole('button', { name: 'Angaben bestätigen' }).click();
+    await expect(toast(page, 'Auszahlung eingerichtet.')).toBeVisible();
+
+    // Step 1 shows the date, but it no longer changes there.
+    await page.goto('/start/name');
+    for (const part of ['Tag', 'Monat', 'Jahr']) {
+      await expect(page.getByLabel(part, { exact: true })).toHaveAttribute('readonly', '');
+    }
+    const hint = page.getByText(
+      'Mit der Auszahlung ist dein Geburtsdatum geprüft. Stimmt es nicht, schreib an hilfe@aera.test.',
+    );
+    await expect(hint).toBeVisible();
+    await expect(hint.getByRole('link', { name: 'hilfe@aera.test' })).toHaveAttribute(
+      'href',
+      'mailto:hilfe@aera.test',
+    );
+    await expectNoBlockingFindings(page);
+
+    // Support allows one change, with a reason for the log.
+    const person = await newPerson(browser, 'birth-support', page.viewportSize());
+    const admin = await makeStaff(person.page, person.email, 'admin');
+    await admin.page.goto('/admin');
+    await openAdminArea(admin.page, 'Support');
+    await admin.page.getByRole('textbox', { name: 'Konto' }).fill(creator.email);
+    await admin.page.getByLabel('Grund der Einsicht').fill('Geburtsdatum falsch');
+    await admin.page.getByRole('button', { name: 'Konto ansehen' }).click();
+    await expect(admin.page.getByText('Fest seit der Auszahlung')).toBeVisible();
+    await admin.page.getByRole('button', { name: 'Änderung erlauben' }).click();
+    const allow = admin.page.getByRole('dialog', { name: 'Änderung des Geburtsdatums erlauben' });
+    await allow.getByRole('button', { name: 'Änderung erlauben' }).click();
+    await expect(allow.getByText('Gib eine Begründung an.')).toBeVisible();
+    await allow.getByLabel('Grund').fill('Ausweis geprüft');
+    await expectNoBlockingFindings(admin.page);
+    await allow.getByRole('button', { name: 'Änderung erlauben' }).click();
+    await expect(allow).toBeHidden();
+    await expect(
+      admin.page.getByRole('status').filter({
+        hasText: 'Die Person kann ihr Geburtsdatum jetzt einmal ändern.',
+      }),
+    ).toBeVisible();
+    await expect(admin.page.getByText('Eine Änderung erlaubt')).toBeVisible();
+    await expect(admin.page.getByRole('button', { name: 'Änderung erlauben' })).toHaveCount(0);
+    await admin.page.context().close();
+
+    // The creator can change it once more.
+    await page.reload();
+    await expect(page.getByLabel('Tag', { exact: true })).not.toHaveAttribute('readonly', '');
+    await expect(hint).toHaveCount(0);
   });
 });

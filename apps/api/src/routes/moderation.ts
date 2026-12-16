@@ -4,6 +4,7 @@ import type { ApiConfig } from '@aera/config';
 import type { Database } from '@aera/db';
 import {
   normalizeModerationText,
+  REPORT_REASONS,
   REPORT_TARGETS,
   reportDueAt,
   reportProblems,
@@ -39,6 +40,8 @@ const reportBody = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('report'),
     target: z.object({ type: z.enum(REPORT_TARGETS), creatorId: z.uuid(), id: z.uuid() }),
+    /** Why it is reported (F-49, point 1); a notice of copyright needs none. */
+    reason: z.enum(REPORT_REASONS),
     description: z.string().max(LONG_TEXT),
   }),
   z.object({
@@ -82,7 +85,7 @@ export const moderationRoutes: FastifyPluginAsyncZod<ModerationRouteDeps> = asyn
       const body = request.body;
       const input: ReportInput =
         body.kind === 'report'
-          ? { kind: 'report', description: body.description }
+          ? { kind: 'report', reason: body.reason, description: body.description }
           : {
               kind: 'copyright',
               description: body.description,
@@ -104,6 +107,7 @@ export const moderationRoutes: FastifyPluginAsyncZod<ModerationRouteDeps> = asyn
         target: body.target,
         kind: body.kind,
         reporterUserId: viewer.user.id,
+        ...(body.kind === 'report' ? { reason: body.reason } : {}),
         description: normalizeModerationText(body.description),
         ...(body.kind === 'copyright'
           ? {

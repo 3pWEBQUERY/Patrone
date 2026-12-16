@@ -826,6 +826,7 @@ describe('what an export reads', () => {
     const reported = await ctx.db.moderation.report({
       target: { type: 'post', creatorId: scene.creatorId, id: scene.post.id },
       kind: 'report',
+      reason: 'fraud',
       reporterUserId: fan.id,
       description: 'Gestohlene Musik',
       now: NOW,
@@ -835,6 +836,7 @@ describe('what an export reads', () => {
     await ctx.db.moderation.report({
       target: { type: 'post', creatorId: scene.creatorId, id: scene.post.id },
       kind: 'report',
+      reason: 'fraud',
       reporterUserId: stranger.id,
       description: 'Auch gestohlen',
       now: NOW,
@@ -917,6 +919,7 @@ describe('what an export reads', () => {
         targetType: 'post',
         targetId: scene.post.id,
         kind: 'report',
+        reason: 'fraud',
         description: 'Gestohlene Musik',
         status: 'open',
         closedAt: null,
@@ -931,6 +934,7 @@ describe('what an export reads', () => {
         creatorId: ownId,
         reason: 'Der Beitrag verletzt das Urheberrecht.',
         createdAt: expect.any(Date),
+        appeal: null,
       },
     ]);
     expect(data.moderation[0]).not.toHaveProperty('actorUserId');
@@ -980,11 +984,18 @@ describe('what an export reads', () => {
     const moderator = await ctx.client.user.create({
       data: { email: `mod-${unique()}@example.test`, platformRole: 'moderator' },
     });
+    const key = randomBytes(32);
     await ctx.db.moderation.lock({
       target: { type: 'user', id: person.id },
       reason: 'Das Konto verschickt Spam.',
       actorUserId: moderator.id,
+      appeal: { tokenHash: key, expiresAt: at(180 * DAY) },
       now: NOW,
+    });
+    await ctx.db.moderation.appeals.file({
+      tokenHash: key,
+      text: 'Ich habe keinen Spam verschickt.',
+      now: at(HOUR / 2),
     });
     await ctx.db.moderation.unlock({
       target: { type: 'user', id: person.id },
@@ -1001,6 +1012,14 @@ describe('what an export reads', () => {
         creatorId: null,
         reason: 'Das Konto verschickt Spam.',
         createdAt: expect.any(Date),
+        // The appeal the person filed, with its decision (F-49, point 5).
+        appeal: {
+          text: 'Ich habe keinen Spam verschickt.',
+          filedAt: at(HOUR / 2),
+          outcome: 'granted',
+          decidedAt: at(HOUR),
+          decisionReason: 'Die Sperre war ein Versehen.',
+        },
       },
       {
         kind: 'unlock',
@@ -1009,6 +1028,7 @@ describe('what an export reads', () => {
         creatorId: null,
         reason: 'Die Sperre war ein Versehen.',
         createdAt: expect.any(Date),
+        appeal: null,
       },
     ]);
   });

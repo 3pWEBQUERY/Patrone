@@ -75,6 +75,8 @@ const ENTITLEMENTS: Rule = {
     'packages/db/src/members.ts': 'lists the members of a creator for the access check',
     'packages/db/src/orders.ts':
       'grants the entitlement of a paid order, in the transaction that books the payment',
+    'packages/db/src/follows.ts':
+      'grants and ends the entitlement of a follow of the free tier, with the follow (F-41)',
     'packages/db/src/reversals.ts':
       'ends the entitlement of a refunded or lost purchase and grants it again after a won dispute, in the transaction that books it (section 22)',
     'packages/db/src/subscriptions.ts':
@@ -96,6 +98,8 @@ const RAW_SQL: Rule = {
     'packages/db/src/posts.ts': 'the cron publication of due posts, one bound statement',
     'packages/db/src/search.ts': 'the full-text search of one creator, one bound statement',
     'packages/db/src/members.ts': 'the members of one creator, one bound statement per call',
+    'packages/db/src/accounts.ts':
+      'the lock on one account while its recovery codes change (F-34), one bound statement',
     'packages/db/src/pages.ts':
       'the lock on one page that publishing and a withdrawn consent take turns on, one bound statement',
     'packages/db/src/moderation.ts':
@@ -112,6 +116,10 @@ const RAW_SQL: Rule = {
       'the income figures of one creator from the ledger, each statement bound and filtered on creator_id; the daily summary under a lock per creator; the creators behind and the statements of a month across creators for the worker, only ids (section 23)',
     'packages/db/src/stream.ts':
       'the cron purge of stream alerts past STREAM_ALERT_KEEP_HOURS across creators, batched constant statement with bound values, under platform access with an audit entry (F-74)',
+    'packages/db/src/origins.ts':
+      'short links with their clicks, the channels of purchases and memberships, the revenue by channel; every statement bound and filtered on creator_id, the lock per creator while a link is made (F-48)',
+    'packages/db/src/post-views.ts':
+      'the views of posts by day, counted in one statement per report and summed with the purchases since the first counted day; both bound and filtered on creator_id (F-72)',
     'packages/db/src/payout-control.ts':
       'the queue before the first payout for staff, like the queue of reports; the overview of disputes, refunds, fraud warnings and held pages and the figures from the ledger across creators under platform access with an audit entry; every statement bound and joined on creator_id (section 27, F-75)',
   },

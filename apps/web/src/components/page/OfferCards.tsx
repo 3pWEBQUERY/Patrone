@@ -2,12 +2,20 @@ import { PLATFORM_TIME_ZONE, priceFor } from '@aera/domain';
 import { Badge, Button, Icon } from '@aera/ui';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useId } from 'react';
-import type { Price, ProductFanView, ProductFile, TierFanView, ViewerMembership } from './model';
+import type {
+  ClosingTierView,
+  Price,
+  ProductFanView,
+  ProductFile,
+  TierFanView,
+  ViewerMembership,
+} from './model';
 import { fileSizeText, mainMonthPrice, priceText, tierPrices, totalBytes } from './offers';
 import { productPurchase } from './purchase';
 import { usePageClosing } from './Closing';
 import { usePurchase } from './Purchasing';
 import { ReportButton } from './Reporting';
+import { FollowFoot, type FollowState } from './Following';
 import styles from './Page.module.css';
 
 /**
@@ -15,6 +23,37 @@ import styles from './Page.module.css';
  * mode (`onEdit` given) the card leads to its dialog; fans get the buttons
  * that start a purchase or a membership, where the page sells.
  */
+
+/**
+ * A paid tier deleted while memberships of it run (F-63): off the page, it
+ * stays here until the last of them ends; «Stufe behalten» brings it back.
+ */
+export function ClosingTierCard({ tier, onKeep }: { tier: ClosingTierView; onKeep: () => void }) {
+  const t = useTranslations('offers');
+  const format = useFormatter();
+  return (
+    <div className={styles.tier} data-closing="">
+      <span>
+        <Badge tone="warn">{t('closingBadge')}</Badge>
+      </span>
+      <h3>{tier.name}</h3>
+      <p className={styles.todo}>
+        {tier.members > 0 && tier.endsBy !== null
+          ? t('closingText', {
+              count: tier.members,
+              date: format.dateTime(new Date(tier.endsBy), {
+                dateStyle: 'long',
+                timeZone: PLATFORM_TIME_ZONE,
+              }),
+            })
+          : t('closingDone')}
+      </p>
+      <Button variant="line" size="small" onClick={onKeep}>
+        {t('keepTier')}
+      </Button>
+    </div>
+  );
+}
 
 interface CardTier extends Pick<TierFanView, 'id' | 'kind' | 'name' | 'benefits' | 'prices'> {
   readonly seatLimit?: number | null;
@@ -28,10 +67,14 @@ export interface TierCardFan {
   readonly mine: Pick<ViewerMembership, 'status' | 'cancelAt'> | null;
   /** The viewer is a member of another tier on this page. */
   readonly elsewhere: boolean;
-  /** Opens «Mitglied werden»; null where nobody joins (the preview, the free tier, F-41). */
+  /** Opens «Mitglied werden» on a paid tier; null where nobody joins (the preview). */
   readonly join: (() => void) | null;
   /** The fan's memberships on the platform; null for a guest and in the preview. */
   readonly manageUrl: string | null;
+  /** Following the free tier (F-41); null where nobody follows. */
+  readonly follow?: FollowState | null;
+  /** The viewer's tier was deleted (F-63): no change and no joining until it ends. */
+  readonly tierGone?: boolean;
 }
 
 export function TierCard({
@@ -140,7 +183,12 @@ export function TierCard({
       );
     }
     // A page that runs out takes nobody new, and nobody changes the tier (F-69).
-    if (closing) return null;
+    if (closing || seen?.tierGone === true) return null;
+    // The free tier is followed, not paid for (F-41); a member holds a tier already.
+    const follow = seen?.follow ?? null;
+    if (tier.kind === 'free' && follow !== null && seen?.elsewhere !== true) {
+      return <FollowFoot follow={follow} />;
+    }
     // A member changes the tier in «Mitgliedschaften» (F-61), not by joining twice.
     if (seen?.elsewhere === true && manageUrl !== null) {
       return (

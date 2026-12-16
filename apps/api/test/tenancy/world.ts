@@ -48,6 +48,10 @@ export interface World {
     /** Description and «Über mich» of A's page, a draft only A's team sees. */
     readonly pageTagline: string;
     readonly pageAbout: string;
+    /** A question of A's FAQ (F-05), on a page that hides the FAQ. */
+    readonly faqEntryId: string;
+    readonly faqQuestion: string;
+    readonly faqAnswer: string;
     /** The request for consent of A's guardian, and whom it asks. */
     readonly consentId: string;
     readonly guardianName: string;
@@ -76,6 +80,9 @@ export interface World {
     readonly pollTitle: string;
     readonly pollOptionId: string;
     readonly pollOptionLabel: string;
+    /** A comment of A's fan under the poll (F-46). */
+    readonly commentId: string;
+    readonly commentBody: string;
     /** A saved price for posts. */
     readonly priceTemplateId: string;
     readonly priceTemplateName: string;
@@ -139,6 +146,10 @@ export interface World {
     readonly templateId: string;
     readonly templateName: string;
     readonly templateBody: string;
+    /** A short link of A's page (F-48), with its code and the channel's name. */
+    readonly shortLinkId: string;
+    readonly shortLinkCode: string;
+    readonly shortLinkName: string;
     /** A test alert of A's stream (section 25, F-74). */
     readonly streamAlertId: string;
   };
@@ -176,6 +187,14 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     data: {
       tagline: 'Geheimrezepte-Kurzbeschreibung-A',
       about: 'Über-mich-Geheimtext-von-A',
+    },
+  });
+  const faqEntry = await tenantA.faqEntry.create({
+    data: {
+      creatorId: creatorA.id,
+      position: 0,
+      question: 'Geheime-FAQ-Frage-von-A?',
+      answer: 'Geheime-FAQ-Antwort-von-A',
     },
   });
   const tier = await tenantA.tier.create({
@@ -378,6 +397,18 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   });
   await tenantA.pollVote.create({
     data: { creatorId: creatorA.id, postId: pollPost.id, userId: fanA.id, optionId: pollOption.id },
+  });
+  const comment = await tenantA.postComment.create({
+    data: {
+      creatorId: creatorA.id,
+      postId: pollPost.id,
+      authorId: fanA.id,
+      asCreator: false,
+      body: 'Geheimer-Kommentar-A',
+    },
+  });
+  await tenantA.postHeart.create({
+    data: { creatorId: creatorA.id, postId: pollPost.id, userId: fanA.id },
   });
   // An audio post for members; A's fan stopped in it and exported their data.
   const audio = await client.media.create({
@@ -617,6 +648,13 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     quickSlot: 1,
   });
 
+  const shortLink = await db.origins.createLink(
+    creatorA.id,
+    { code: 'zqxwvkt', name: 'Geheimer-Kanal-A' },
+    5,
+  );
+  if (shortLink.kind !== 'created') throw new Error('The short link of A was not made');
+
   const streamToken = newToken();
   await renewStreamAlertLink(tenantA, {
     tokenHash: new Uint8Array(hashToken(streamToken)),
@@ -651,6 +689,9 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     pageName: 'Geheime Küche von A',
     pageTagline: page.tagline,
     pageAbout: page.about,
+    faqEntryId: faqEntry.id,
+    faqQuestion: faqEntry.question,
+    faqAnswer: faqEntry.answer,
     consentId: consent.id,
     guardianName: consent.guardianName,
     guardianEmail: consent.guardianEmail,
@@ -674,6 +715,8 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     pollTitle: pollPost.title,
     pollOptionId: pollOption.id,
     pollOptionLabel: pollOption.label,
+    commentId: comment.id,
+    commentBody: 'Geheimer-Kommentar-A',
     priceTemplateId: template.id,
     priceTemplateName: template.name,
     collectionId: collection.id,
@@ -720,6 +763,9 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     templateId: replyTemplate.id,
     templateName: replyTemplate.name,
     templateBody: replyTemplate.body,
+    shortLinkId: shortLink.link.id,
+    shortLinkCode: shortLink.link.code,
+    shortLinkName: shortLink.link.name,
     streamAlertId: streamAlert.id,
   };
   return {

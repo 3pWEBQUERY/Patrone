@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
-import type { Database, TenantDb } from '@aera/db';
+import { liveAndTrashed, type Database, type TenantDb } from '@aera/db';
 import { trashCutoff } from '@aera/domain';
 import {
   CACHE_TAG_HEADER,
@@ -16,7 +16,7 @@ import {
   storedVariants,
   type MediaPurpose,
 } from '@aera/media';
-import { mediaKey, uploadKey, type Storage } from '@aera/storage';
+import { mediaKey, trashKey, uploadKey, type Storage } from '@aera/storage';
 import { viewerFor } from '@aera/access';
 import { contentViewerOf } from '../auth/purchase-key.js';
 import { viewerOf } from '../auth/session.js';
@@ -423,13 +423,23 @@ export const mediaRoutes: FastifyPluginAsyncZod<MediaRouteDeps> = async (app, de
         }
         throw notFound();
       }
-      const media = await db.forCreator(creatorId).media.findUnique({
-        where: { id: mediaId },
-        select: { purpose: true, fileName: true, variants: true },
-      });
+      // A file in the trash reaches only the buyers of what holds it (F-59).
+      const tenant = db.forCreator(creatorId);
+      const [media] = await liveAndTrashed((trash) =>
+        tenant.media.findMany({
+          where: { id: mediaId, ...trash },
+          select: { purpose: true, fileName: true, variants: true, deletedAt: true },
+        }),
+      );
       const stored = storedVariants.parse(media?.variants ?? []).find((v) => v.name === variant);
-      if (media === null || stored === undefined) throw notFound();
-      const key = mediaKey(creatorId, mediaId, variant);
+      if (media === undefined || stored === undefined) throw notFound();
+      const live = mediaKey(creatorId, mediaId, variant);
+      // The worker moves it to the trash path soon after the delete; until
+      // then it still lies where it was.
+      const key =
+        media.deletedAt !== null && (await storage.stat(trashKey(live))) !== null
+          ? trashKey(live)
+          : live;
 
       // Only profile and cover pictures are kept by caches; a blurred preview
       // or an open upload of a post opens anew for each viewer.

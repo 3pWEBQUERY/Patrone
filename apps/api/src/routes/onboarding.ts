@@ -49,6 +49,7 @@ import { hashToken, newToken } from '../auth/tokens.js';
 import { viewerOf, type Viewer } from '../auth/session.js';
 import type { EmailOutbox } from '../email-outbox.js';
 import { ApiError } from '../errors.js';
+import { birthDateLockedOf } from '../payouts.js';
 import { requireSwitchOn } from '../switches.js';
 
 /**
@@ -121,6 +122,11 @@ const stateView = z.object({
   person: z.object({
     email: z.string(),
     birthDate: calendarDate.nullable(),
+    /**
+     * The payout is set up, so the birth date stays as it is; a change goes
+     * through support (F-37, point 2).
+     */
+    birthDateLocked: z.boolean(),
     /** Under 18 today; null until the birth date is known. */
     minor: z.boolean().nullable(),
     measurementConsent: z.boolean(),
@@ -157,6 +163,8 @@ const stateView = z.object({
     /** Largest profile or cover picture the upload accepts, in bytes. */
     pictureMaxBytes: z.number().int(),
     measurementConsentVersion: z.string(),
+    /** Where to write for a change of a fixed birth date (F-37); null if not set. */
+    supportEmail: z.string().nullable(),
   }),
 });
 
@@ -242,6 +250,7 @@ export const onboardingRoutes: FastifyPluginAsyncZod<OnboardingRouteDeps> = asyn
     priceMax: TIER_PRICE_MAX,
     pictureMaxBytes: config.media.imageMaxBytes,
     measurementConsentVersion: MEASUREMENT_CONSENT_VERSION,
+    supportEmail: config.supportEmail,
   };
 
   /** The creator the viewer opened; null before step 1. */
@@ -262,16 +271,18 @@ export const onboardingRoutes: FastifyPluginAsyncZod<OnboardingRouteDeps> = asyn
   async function loadState(viewer: Viewer): Promise<StateView> {
     const details = await person(viewer);
     const minor = minorOn(details.birthDate);
+    const tenant = await ownCreator(viewer);
     const base = {
       person: {
         email: details.email,
         birthDate: details.birthDate,
+        birthDateLocked:
+          tenant !== null && (await birthDateLockedOf(tenant, details.birthDateUnlocked)),
         minor,
         measurementConsent: details.measurementConsent !== null,
       },
       settings,
     };
-    const tenant = await ownCreator(viewer);
     if (tenant === null) return { ...base, creator: null, resume: 'name' };
 
     const { creatorId } = tenant;
@@ -563,6 +574,13 @@ export const onboardingRoutes: FastifyPluginAsyncZod<OnboardingRouteDeps> = asyn
 
       const before = await person(viewer);
       if (before.birthDate === null || !sameDate(before.birthDate, birth.date)) {
+        if (tenant !== null && (await birthDateLockedOf(tenant, before.birthDateUnlocked))) {
+          throw new ApiError(
+            409,
+            'birth_date_locked',
+            'The payout is set up; support changes the birth date',
+          );
+        }
         await db.onboarding.setBirthDate(viewer.user.id, birth.date, {
           requestId: request.id,
           ...(before.birthDate === null

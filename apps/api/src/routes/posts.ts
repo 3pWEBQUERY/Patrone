@@ -160,16 +160,22 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
     }
   }
 
-  /** The collections a post goes in: the creator's own, none in the trash. */
+  /**
+   * The collections a post goes in: the creator's own, none in the trash,
+   * and one series at most, so that a part has one place (F-47).
+   */
   async function checkCollections(tenant: TenantDb, post: CheckedPost): Promise<void> {
     const ids = post.collectionIds;
     if (ids.length === 0) return;
     const found = await tenant.collection.findMany({
       where: { id: { in: [...ids] } },
-      select: { id: true },
+      select: { id: true, kind: true },
     });
     if (found.length !== ids.length) {
       throw unprocessable('collection_unknown', 'A collection is not there');
+    }
+    if (found.filter((collection) => collection.kind === 'series').length > 1) {
+      throw unprocessable('series_one', 'A post is in one series at most');
     }
   }
 

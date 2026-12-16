@@ -12,25 +12,32 @@
 export type DeletionBlocker =
   /** One of the person's pages has running paid memberships (F-13, F-15). */
   | 'paid_members'
-  /** A payout account at Stripe exists for one of the pages (F-54, point 1). */
-  | 'payout_account'
-  /** The person pays for a membership that still runs (F-54, point 2). */
-  | 'paid_membership'
+  /**
+   * Money is still on its way to one of the pages: a transfer Aera owes,
+   * or a balance Stripe holds for a payout account (F-54, point 1).
+   */
+  | 'payout_pending'
+  /** Stripe did not say what the payout accounts hold, so nobody can tell (F-54, point 1). */
+  | 'payout_unknown'
   /** An export of their data is still being written (F-7). */
   | 'export_running';
 
+/**
+ * A membership the person pays for stops nothing: the deletion ends it at
+ * once, without a refund, and the page says so first (F-54, point 2).
+ */
 export const DELETION_BLOCKERS = [
   'paid_members',
-  'payout_account',
-  'paid_membership',
+  'payout_pending',
+  'payout_unknown',
   'export_running',
 ] as const satisfies readonly DeletionBlocker[];
 
 /** What the server found about the person before a deletion. */
 export interface DeletionFacts {
   readonly ownsPageWithPaidMembers: boolean;
-  readonly hasPayoutAccount: boolean;
-  readonly holdsPaidMembership: boolean;
+  readonly payoutPending: boolean;
+  readonly payoutUnknown: boolean;
   readonly exportRunning: boolean;
 }
 
@@ -38,8 +45,8 @@ export interface DeletionFacts {
 export function deletionBlockers(facts: DeletionFacts): DeletionBlocker[] {
   const found: Record<DeletionBlocker, boolean> = {
     paid_members: facts.ownsPageWithPaidMembers,
-    payout_account: facts.hasPayoutAccount,
-    paid_membership: facts.holdsPaidMembership,
+    payout_pending: facts.payoutPending,
+    payout_unknown: facts.payoutUnknown,
     export_running: facts.exportRunning,
   };
   return DELETION_BLOCKERS.filter((blocker) => found[blocker]);

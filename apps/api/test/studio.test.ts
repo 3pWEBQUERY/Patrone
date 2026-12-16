@@ -702,11 +702,11 @@ describe('members with a membership (section 20)', () => {
 
     const csv = await send(who, 'GET', `/v1/creators/${creatorId}/exports/members.csv`);
     const lines = csv.body.split('\r\n');
-    const line = (email: string) => lines.find((entry) => entry.startsWith(`${email};`));
-    expect(line(paid.person.email)).toMatch(/;Aktiv;$/);
-    expect(line(due.person.email)).toMatch(/;Zahlung offen;$/);
-    expect(line(paused.person.email)).toMatch(/;Pausiert;$/);
-    expect(line(leaving.person.email)).toMatch(/;Gekündigt;$/);
+    const line = (email: string) => lines.find((entry) => entry.startsWith(`;${email};`));
+    expect(line(paid.person.email)).toMatch(/;Aktiv;;$/);
+    expect(line(due.person.email)).toMatch(/;Zahlung offen;;$/);
+    expect(line(paused.person.email)).toMatch(/;Pausiert;;$/);
+    expect(line(leaving.person.email)).toMatch(/;Gekündigt;;$/);
     const english = await send(
       who,
       'GET',
@@ -806,6 +806,8 @@ describe('exports (ST-6)', () => {
           .userId,
       },
     });
+    // The name the person chose for comments heads the line (F-46).
+    await client.user.update({ where: { id: a.id }, data: { displayName: 'Anna; "Fan"' } });
     const response = await send(who, 'GET', `/v1/creators/${creatorId}/exports/members.csv`);
     expect(response.statusCode, response.body).toBe(200);
     expect(response.headers['content-type']).toBe('text/csv; charset=utf-8');
@@ -814,17 +816,17 @@ describe('exports (ST-6)', () => {
     );
     expect(response.headers['cache-control']).toBe('private, no-store');
     expect(response.body.split('\r\n')).toEqual([
-      '﻿E-Mail;Stufe;Mitglied seit;Status;Notiz',
-      `${a.email};"Gold; ""Plus""";2026-03-01;Aktiv;"'=HYPERLINK(""x"")"`,
+      '﻿Name;E-Mail;Stufe;Mitglied seit;Status;Herkunft;Notiz',
+      `"Anna; ""Fan""";${a.email};"Gold; ""Plus""";2026-03-01;Aktiv;;"'=HYPERLINK(""x"")"`,
       // Midnight in Zurich is still the old year in UTC; the tier is gone for good.
-      `${b.email};Gelöschte Stufe;2026-01-01;Gekündigt;`,
+      `;${b.email};Gelöschte Stufe;2026-01-01;Gekündigt;;`,
     ]);
     const english = await send(
       who,
       'GET',
       `/v1/creators/${creatorId}/exports/members.csv?locale=en`,
     );
-    expect(english.body.split('\r\n')[0]).toBe('﻿Email;Tier;Member since;Status;Note');
+    expect(english.body.split('\r\n')[0]).toBe('﻿Name;Email;Tier;Member since;Status;Origin;Note');
     expect(english.headers['content-disposition']).toMatch(/filename="aera-members-/);
     expect(
       await client.auditLog.count({ where: { creatorId, action: 'creator.members_exported' } }),

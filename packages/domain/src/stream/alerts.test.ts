@@ -230,12 +230,17 @@ describe('what an alert shows', () => {
     expect(shownTipMessage(null, true)).toBeNull();
   });
 
-  it('tests a trigger as the template does', () => {
+  it('tests a trigger as the template does, without a fan behind it', () => {
     const page = { firstTier: 'Unterstützer' };
-    expect(testAlert('member', CHF, page)).toEqual({ kind: 'member', tier: 'Unterstützer' });
+    expect(testAlert('member', CHF, page)).toEqual({
+      kind: 'member',
+      tier: 'Unterstützer',
+      name: null,
+    });
     expect(testAlert('member', CHF, { ...page, firstTier: null })).toEqual({
       kind: 'member',
       tier: null,
+      name: null,
     });
     // At least five francs, else the minimum.
     expect(testAlert('tip', CHF, page)).toEqual({
@@ -243,9 +248,13 @@ describe('what an alert shows', () => {
       amount: 500,
       currency: 'CHF',
       message: null,
+      name: null,
     });
     expect(testAlert('tip', settings({ minTip: 2_000 }), page)).toMatchObject({ amount: 2_000 });
-    expect(testAlert('purchase', settings({ purchase: true }), page)).toEqual({ kind: 'purchase' });
+    expect(testAlert('purchase', settings({ purchase: true }), page)).toEqual({
+      kind: 'purchase',
+      name: null,
+    });
   });
 
   it('tests only what is on', () => {

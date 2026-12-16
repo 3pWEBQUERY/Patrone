@@ -111,8 +111,12 @@ export interface RecordingPaymentJobs extends PaymentJobs {
   readonly queued: string[];
   /** Closures handed to the worker, as `creatorId/closureId`. */
   readonly closures: string[];
+  /** Tier closures handed to the worker, as `creatorId/closureId` (F-63). */
+  readonly tierClosures: string[];
   /** Refunds handed to the worker, as `creatorId/refundId`. */
   readonly refunds: string[];
+  /** Runs for deleted accounts handed to the worker (F-54). */
+  deletedAccounts: number;
   /** Makes the next calls fail, as with Redis down. */
   failing: boolean;
 }
@@ -120,11 +124,14 @@ export interface RecordingPaymentJobs extends PaymentJobs {
 export function recordingPaymentJobs(): RecordingPaymentJobs {
   const queued: string[] = [];
   const closures: string[] = [];
+  const tierClosures: string[] = [];
   const refunds: string[] = [];
   const jobs: RecordingPaymentJobs = {
     queued,
     closures,
+    tierClosures,
     refunds,
+    deletedAccounts: 0,
     failing: false,
     queueEvent: async (eventId) => {
       if (jobs.failing) throw new Error('queue unreachable');
@@ -134,9 +141,17 @@ export function recordingPaymentJobs(): RecordingPaymentJobs {
       if (jobs.failing) throw new Error('queue unreachable');
       closures.push(`${creatorId}/${closureId}`);
     },
+    queueTierClosure: async (creatorId, closureId) => {
+      if (jobs.failing) throw new Error('queue unreachable');
+      tierClosures.push(`${creatorId}/${closureId}`);
+    },
     queueRefund: async (creatorId, refundId) => {
       if (jobs.failing) throw new Error('queue unreachable');
       refunds.push(`${creatorId}/${refundId}`);
+    },
+    queueDeletedAccounts: async () => {
+      if (jobs.failing) throw new Error('queue unreachable');
+      jobs.deletedAccounts += 1;
     },
     close: async () => {},
   };

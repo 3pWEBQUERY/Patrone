@@ -1,6 +1,12 @@
 'use client';
 
-import { GLASS_STRENGTHS, GLASS_TEXT_MAX_LENGTH, type GlassTextProblem } from '@aera/domain';
+import {
+  GLASS_STRENGTHS,
+  GLASS_TEXT_MAX_LENGTH,
+  TEASER_LENGTHS,
+  type GlassTextProblem,
+  type TeaserLength,
+} from '@aera/domain';
 import { Button, Dialog, TextField } from '@aera/ui';
 import { useTranslations } from 'next-intl';
 import { useId, useRef, useState, type FormEvent, type RefObject } from 'react';
@@ -23,6 +29,7 @@ const DETAILS = [
   'showMediaCount',
   'showDuration',
   'showFileDetails',
+  'showCommentCount',
 ] as const;
 type Detail = (typeof DETAILS)[number];
 
@@ -43,6 +50,7 @@ export function GlassFields({
   firstRef?: RefObject<HTMLInputElement | null>;
 }) {
   const t = useTranslations('glass');
+  const posts = useTranslations('posts');
   return (
     <>
       <fieldset className={styles.fieldset}>
@@ -102,6 +110,29 @@ export function GlassFields({
             {t('needsCount')}
           </p>
         )}
+      </fieldset>
+      <fieldset className={styles.fieldset} aria-describedby={ids('teaser-hint')}>
+        <legend>{t('teaser')}</legend>
+        <p className={offerStyles.hint} id={ids('teaser-hint')}>
+          {t('teaserHint', { mark: posts('mark') })}
+        </p>
+        <div className={styles.choices}>
+          {TEASER_LENGTHS.map((teaser: TeaserLength) => (
+            <label key={teaser} className={styles.choice}>
+              <input
+                id={ids(`teaser-${teaser}`)}
+                type="radio"
+                name={ids('teaser')}
+                value={teaser}
+                checked={value.teaser === teaser}
+                onChange={() => onChange({ ...value, teaser })}
+              />
+              <i aria-hidden="true" />
+              <b>{t(`teasers.${teaser}`)}</b>
+              <small>{t(`teasersText.${teaser}`)}</small>
+            </label>
+          ))}
+        </div>
       </fieldset>
     </>
   );

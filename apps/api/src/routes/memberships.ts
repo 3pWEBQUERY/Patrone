@@ -42,6 +42,7 @@ import { providerFailure } from '../payouts.js';
 import type { MembershipEvents } from '../order-events.js';
 import { followMembership } from '../order-follow.js';
 import { notFound, type LoadedPage } from '../page-view.js';
+import { noteOrigin, originCookie } from '../origins.js';
 import { CLOSE_TOO_MANY, MAX_SOCKETS_PER_ORDER } from './order-live.js';
 
 /**
@@ -258,6 +259,10 @@ export const membershipRoutes: FastifyPluginAsyncZod<MembershipRouteDeps> = asyn
         buyer,
         locale: body.locale,
         providerCustomerId: customerId,
+      });
+      // The membership keeps the channel the fan came through (F-48).
+      await noteOrigin(db, originCookie(config), request, tenant.creatorId, {
+        subscriptionId: membership.id,
       });
       const base = {
         subscriptionId: membership.id,

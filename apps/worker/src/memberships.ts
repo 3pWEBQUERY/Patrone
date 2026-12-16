@@ -8,6 +8,7 @@ import {
   findMembership,
   firstPaymentAt,
   loseRecovery,
+  hasOtherBilledMembership,
   markMembershipMailed,
   MembershipError,
   membershipPaymentKey,
@@ -598,6 +599,8 @@ async function sendJoined(
     from: null,
     timeZone: PLATFORM_TIME_ZONE,
     url: membershipsUrl(deps.platform.webOrigin),
+    // F-65: a guest who joined with the address of a member.
+    alsoMember: await hasOtherBilledMembership(tenant, membership.userId, membership.id),
   };
   await deps.emails.queue([{ id: joinedMailJobId(membership.id), data: mail }]);
   await markMembershipMailed(tenant, membership.id, deps.now());

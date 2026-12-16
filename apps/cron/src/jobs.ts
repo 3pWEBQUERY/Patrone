@@ -111,11 +111,15 @@ export const JOBS: Readonly<Record<string, Job>> = {
     },
   },
   'onboarding-report': {
-    description: `Logs the onboarding of the last ${ONBOARDING_REPORT_DAYS} days: completions per step and time to the draft (ON-11).`,
-    async run({ db, now }) {
+    description: `Logs the onboarding of the last ${ONBOARDING_REPORT_DAYS} days: completions per step and time to the draft (ON-11). Then deletes the events older than ONBOARDING_EVENT_RETENTION_DAYS (F-37). Daily.`,
+    async run({ config, db, now }) {
       const from = new Date(now.getTime() - ONBOARDING_REPORT_DAYS * DAY_MS);
       const funnel = await db.onboarding.funnel({ from, to: now });
-      return { from: from.toISOString(), to: now.toISOString(), ...funnel };
+      const retentionDays = config.onboardingEventRetentionDays;
+      const deleted = await db.onboarding.purgeEventsBefore(
+        new Date(now.getTime() - retentionDays * DAY_MS),
+      );
+      return { from: from.toISOString(), to: now.toISOString(), ...funnel, retentionDays, deleted };
     },
   },
 };

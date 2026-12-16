@@ -85,7 +85,7 @@ export function MenuView() {
     <div className={styles.modalBody}>
       <h2 id={shell.dialogTitleId}>{t('title')}</h2>
       <nav className={styles.menuBox} aria-label={nav('label')}>
-        <Link href={DISCOVER_PATH} onClick={shell.close}>
+        <Link href={shell.pathTo(DISCOVER_PATH)} onClick={shell.close}>
           {t('discover')}
         </Link>
         <a href={shell.hrefTo('fuer-creator')} onClick={shell.close}>

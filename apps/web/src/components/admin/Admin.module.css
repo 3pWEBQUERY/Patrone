@@ -400,3 +400,24 @@ a.rowLink {
 .payoutBlock .subhead {
   margin-top: 12px;
 }
+
+/* A page's own actions in the support view: lock and plan (F-12), side by side. */
+.pageActions {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+}
+
+/* Appeals against locks (F-49): one entry each, ruled apart. */
+.appeals {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.appeals > li + li {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.appeal {
+  display: grid;
+}

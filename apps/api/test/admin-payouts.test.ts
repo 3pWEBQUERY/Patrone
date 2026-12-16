@@ -714,6 +714,41 @@ describe('holding payouts (A-4; F-75, points 2 and 3)', () => {
   });
 });
 
+describe('a new account after a rejection (F-53, point 4)', () => {
+  it('lets an admin allow it with a reason, once, and logs it', async () => {
+    const admin = await staff('admin');
+    const moderator = await staff('moderator');
+    const s = await shop();
+    const url = `/v1/admin/payouts/${s.creatorId}/new-account`;
+    await refused(admin.who, 'POST', url, 409, 'not_rejected', { reason: 'Geprüft.' });
+    await s.tenant.payoutAccount.updateMany({
+      where: { replacedAt: null },
+      data: { transfersStatus: 'rejected', payoutsStatus: 'rejected' },
+    });
+    await refused(moderator.who, 'POST', url, 403, 'staff_only', { reason: 'Geprüft.' });
+    await refused(admin.who, 'POST', url, 422, 'reason_missing', { reason: ' ' });
+    const allowed = await ok<{
+      payout: { account: { state: string; newAccountAllowed: boolean } };
+    }>(admin.who, 'POST', url, { reason: ' Ausweis geprüft, Stripe-Support bestätigt. ' });
+    expect(allowed.payout.account).toMatchObject({ state: 'rejected', newAccountAllowed: true });
+    await refused(admin.who, 'POST', url, 409, 'already_allowed', { reason: 'Noch einmal.' });
+    await refused(
+      admin.who,
+      'POST',
+      `/v1/admin/payouts/${randomUUID()}/new-account`,
+      404,
+      'not_found',
+      { reason: 'Geprüft.' },
+    );
+    expect(await auditOf('payout.new_account_allowed', s.creatorId)).toEqual([
+      expect.objectContaining({
+        actorUserId: admin.id,
+        reason: 'Ausweis geprüft, Stripe-Support bestätigt.',
+      }),
+    ]);
+  });
+});
+
 describe('the overview across pages (A-6)', () => {
   it('lists disputes, refunds and early fraud warnings of every page and logs each look', async () => {
     const admin = await staff('admin');

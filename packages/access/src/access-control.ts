@@ -23,6 +23,7 @@ import {
 import {
   hasRunningMemberships,
   isUuid,
+  liveAndTrashed,
   streamAlertSettingsOf,
   type ContentRef,
   type Database,
@@ -88,6 +89,12 @@ export interface ResolvedResource {
    * creator's team included.
    */
   readonly locked?: boolean;
+  /**
+   * In the trash, kept for those who bought it (F-59): its rules open it to
+   * buyers only, never through a role in the team, and whoever they do not
+   * open it to learns nothing of it.
+   */
+  readonly trashed?: boolean;
 }
 
 export type ResourceResolvers = Partial<Record<ResourceType, ResourceResolver>>;
@@ -475,6 +482,20 @@ function onPage(
   };
 }
 
+/**
+ * The decision on a resource the resolver found. Something in the trash is
+ * for its buyers alone (F-59): no role in the team opens it, and a refusal
+ * reads as if it were not there.
+ */
+function decideFound(
+  input: Parameters<typeof decideAccess>[0],
+  found: ResolvedResource,
+): AccessResult {
+  if (found.trashed !== true) return decideAccess(input);
+  const seen = decideAccess({ ...input, creatorRole: null });
+  return seen.allowed ? seen : NOT_FOUND;
+}
+
 async function roleIn(tenant: TenantDb, userId: string): Promise<CreatorRole | null> {
   const membership = await tenant.creatorMember.findUnique({
     where: { creatorId_userId: { creatorId: tenant.creatorId, userId } },
@@ -639,6 +660,8 @@ export function createAccessControl({
     viewer: Viewer,
     ref: ResourceRef,
     part: 'whole' | 'card',
+    /** Only what lies in the trash, for a file in the trash (F-59). */
+    trashedOnly = false,
   ): Promise<AccessResult> {
     // Unknown types and malformed ids are simply not there (fail closed).
     const resolve = resolvers[ref.type];
@@ -652,19 +675,23 @@ export function createAccessControl({
       pageGate(tenant),
     ]);
     if (!found) return NOT_FOUND;
+    if (trashedOnly && found.trashed !== true) return NOT_FOUND;
 
     const facts = await factsOf(tenant, viewer, ref.type, [ref.id], at, guestDays);
-    return decideAccess({
-      viewer,
-      resource: {
-        type: ref.type,
-        id: ref.id,
-        creatorId: ref.creatorId,
-        ...onPage(found, ref.type, gate, part),
+    return decideFound(
+      {
+        viewer,
+        resource: {
+          type: ref.type,
+          id: ref.id,
+          creatorId: ref.creatorId,
+          ...onPage(found, ref.type, gate, part),
+        },
+        ...facts,
+        now: at,
       },
-      ...facts,
-      now: at,
-    });
+      found,
+    );
   }
 
   /** Whether the viewer is platform staff who may review content (A-3). */
@@ -715,12 +742,15 @@ export function createAccessControl({
       for (const [id, resolved] of found) {
         answers.set(
           id,
-          decideAccess({
-            viewer,
-            resource: { type, id, creatorId, ...onPage(resolved, type, gate, 'whole') },
-            ...facts,
-            now: at,
-          }),
+          decideFound(
+            {
+              viewer,
+              resource: { type, id, creatorId, ...onPage(resolved, type, gate, 'whole') },
+              ...facts,
+              now: at,
+            },
+            resolved,
+          ),
         );
       }
       return answers;
@@ -757,6 +787,8 @@ export function createAccessControl({
               },
             ];
       for (const [id, resolved] of found) {
+        // The preview shows the page; the trash is not on it.
+        if (resolved.trashed === true) continue;
         answers.set(
           id,
           decideAccess({
@@ -776,12 +808,16 @@ export function createAccessControl({
         return NOT_FOUND;
       }
       const tenant = db.forCreator(file.creatorId);
-      // Deleted files are in the trash and not served, not even to the team.
-      const media = await tenant.media.findUnique({
-        where: { id: file.mediaId },
-        select: { purpose: true, status: true },
-      });
-      if (media === null || media.status !== 'ready') return NOT_FOUND;
+      // Deleted files are in the trash and not served, not even to the team;
+      // those of a post or product someone bought stay for its buyers (F-59).
+      const [media] = await liveAndTrashed((trash) =>
+        tenant.media.findMany({
+          where: { id: file.mediaId, ...trash },
+          select: { purpose: true, status: true, deletedAt: true },
+        }),
+      );
+      if (media === undefined || media.status !== 'ready') return NOT_FOUND;
+      const trashed = media.deletedAt !== null;
 
       const [held, closed, creatorRole] = await Promise.all([
         Promise.all(mediaHolders.map((holders) => holders(tenant, file.mediaId, file.variant))),
@@ -805,16 +841,17 @@ export function createAccessControl({
         creatorRole,
         now: now(),
       });
-      if (own.allowed) return own;
+      if (own.allowed && !trashed) return own;
       for (const holder of holders) {
         const seen = await decideOne(
           viewer,
           { creatorId: file.creatorId, type: holder.type, id: holder.id },
-          holder.part ?? 'whole',
+          trashed ? 'whole' : (holder.part ?? 'whole'),
+          trashed,
         );
         if (seen.allowed) return seen;
       }
-      return own;
+      return trashed ? NOT_FOUND : own;
     },
 
     async fansOf(creatorId, { after, limit }) {

@@ -8,16 +8,16 @@ import { useGeneralError } from '../onboarding/steps/common';
 import {
   rejectionProblem,
   uploadPicture,
-  type PicturePurpose,
+  type PagePicturePurpose as PicturePurpose,
   type UploadProblem,
 } from '../onboarding/upload';
-import { avatarSource, coverSources } from './model';
+import { avatarSource, coverSources, logoSource } from './model';
 
 /** How often and how long the page asks whether an uploaded picture is checked. */
 const POLL_MS = 1500;
 const POLL_TRIES = 120;
 
-const PURPOSES: readonly PicturePurpose[] = ['avatar', 'cover'];
+const PURPOSES: readonly PicturePurpose[] = ['avatar', 'cover', 'logo'];
 
 export interface PictureSource {
   readonly src: string;
@@ -39,7 +39,7 @@ interface LocalPicture {
 }
 
 /**
- * Profile and cover picture in «Mein Bereich»: upload (BAUPLAN section 4),
+ * Profile and cover picture and logo (F-38) in «Mein Bereich»: upload (BAUPLAN section 4),
  * put on the page, and wait for the worker's check. A refused picture comes
  * off the page again.
  */
@@ -60,10 +60,12 @@ export function usePagePictures(options: {
   const [busy, setBusy] = useState<Record<PicturePurpose, boolean>>({
     avatar: false,
     cover: false,
+    logo: false,
   });
   const [local, setLocal] = useState<Record<PicturePurpose, LocalPicture | null>>({
     avatar: null,
     cover: null,
+    logo: null,
   });
 
   const setLocalUrl = useCallback((purpose: PicturePurpose, entry: LocalPicture | null) => {
@@ -155,12 +157,21 @@ export function usePagePictures(options: {
     const mine = local[purpose];
     if (mine !== null && mine.id === picture.id) return { src: mine.url };
     if (picture.status !== 'ready') return null;
-    return purpose === 'avatar'
-      ? { src: avatarSource(creatorId, picture.id) }
-      : coverSources(creatorId, picture.id);
+    switch (purpose) {
+      case 'avatar':
+        return { src: avatarSource(creatorId, picture.id) };
+      case 'cover':
+        return coverSources(creatorId, picture.id);
+      case 'logo':
+        return { src: logoSource(creatorId, picture.id) };
+    }
   };
 
-  return { busy, shown: { avatar: shownFor('avatar'), cover: shownFor('cover') }, choose };
+  return {
+    busy,
+    shown: { avatar: shownFor('avatar'), cover: shownFor('cover'), logo: shownFor('logo') },
+    choose,
+  };
 }
 
 /** Why a picture was not taken, in the words of the onboarding (step 4). */

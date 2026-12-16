@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  IMAGE_DESCRIPTION_MAX_LENGTH,
   LINK_URL_MAX_LENGTH,
   POLL_OPTION_MAX_LENGTH,
   POLL_OPTIONS_MAX,
@@ -225,6 +226,8 @@ function useSaveProblem(): (code: string) => string {
       case 'collection_unknown':
       case 'collections_repeated':
         return t('errors.collectionUnknown');
+      case 'series_one':
+        return t('errors.seriesOne');
       default:
         return general(code);
     }
@@ -407,6 +410,7 @@ export function PostDialog({
               status: result.media.status,
               // A file of a closed post starts behind the glass.
               locked: current.access.audience !== 'public',
+              description: '',
             },
           ],
         }));
@@ -545,6 +549,7 @@ export function PostDialog({
                   setOpen(false);
                   onDelete();
                 }}
+                note={post.sold ? t('deleteKeepsPost') : undefined}
               />
             </>
           )}
@@ -639,6 +644,27 @@ export function PostDialog({
                         />
                         <span id={ids(`lock-${upload.id}`)}>{t('locked')}</span>
                       </label>
+                    )}
+                    {purpose === 'image' && (
+                      <TextField
+                        className={styles.uploadDescription}
+                        label={t('imageDescription')}
+                        // The visible label first, then which picture it is for.
+                        aria-label={`${t('imageDescription')}, ${upload.fileName}`}
+                        hint={t('imageDescriptionHint')}
+                        value={upload.description}
+                        maxLength={IMAGE_DESCRIPTION_MAX_LENGTH}
+                        autoComplete="off"
+                        onChange={(event) => {
+                          const description = event.target.value;
+                          change((current) => ({
+                            ...current,
+                            uploads: current.uploads.map((entry) =>
+                              entry.id === upload.id ? { ...entry, description } : entry,
+                            ),
+                          }));
+                        }}
+                      />
                     )}
                     <IconButton
                       icon="cross"
@@ -831,6 +857,9 @@ export function PostDialog({
                   id,
                   on,
                   view.collections.map((collection) => collection.id),
+                  view.collections
+                    .filter((collection) => collection.kind === 'series')
+                    .map((collection) => collection.id),
                 ),
               )
             }
@@ -992,7 +1021,10 @@ const VISIBILITIES = ['glass', 'title', 'hidden'] as const;
  * What fans without access find (M-8), and whether the post has its own
  * glass (M-7); without, the glass of the page counts.
  */
-/** The collections a post is in (I-5); they are made in the dialog «Sammlungen». */
+/**
+ * The collections a post is in (I-5); they are made in the dialog
+ * «Sammlungen». Of the series, one at most (F-47).
+ */
 function CollectionChoice({
   collections,
   chosen,
@@ -1003,6 +1035,7 @@ function CollectionChoice({
   onChange: (id: string, on: boolean) => void;
 }) {
   const t = useTranslations('posts');
+  const hasSeries = collections.some((collection) => collection.kind === 'series');
   return (
     <fieldset className={styles.fieldset}>
       <legend>{t('collections')}</legend>
@@ -1017,11 +1050,14 @@ function CollectionChoice({
                 checked={chosen.includes(collection.id)}
                 onChange={(event) => onChange(collection.id, event.target.checked)}
               />
-              {collection.title}
+              {collection.kind === 'series'
+                ? t('seriesChoice', { title: collection.title })
+                : collection.title}
             </label>
           ))}
         </div>
       )}
+      {hasSeries && <p className={styles.note}>{t('seriesOneHint')}</p>}
     </fieldset>
   );
 }

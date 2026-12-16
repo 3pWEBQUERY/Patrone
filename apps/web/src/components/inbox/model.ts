@@ -149,8 +149,10 @@ export interface MyInboxView {
 export interface StudioConversationView {
   readonly id: string;
   readonly fanId: string;
-  /** As the member list names fans (F-46); null once the account is deleted. */
+  /** Null once the account is deleted. */
   readonly fanEmail: string | null;
+  /** The display name the fan chose (F-46), named first as in the member list; null until then. */
+  readonly fanName: string | null;
   readonly blocked: boolean;
   readonly lastMessageAt: string;
   readonly lastAuthor: MessageAuthor;
@@ -175,6 +177,7 @@ export interface TeamConversationView {
     readonly id: string;
     readonly fanId: string;
     readonly fanEmail: string | null;
+    readonly fanName: string | null;
     readonly blocked: boolean;
     readonly lastMessageAt: string;
   };

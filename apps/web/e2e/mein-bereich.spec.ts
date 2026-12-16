@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
 import { openMyArea, openPage, pageOrigin, signUp } from './support/creator';
 import { pdfDocument, pngPicture } from './support/image';
@@ -90,6 +90,35 @@ test.describe('Mein Bereich', () => {
     await expect(page.getByRole('button', { name: 'Farbe: Ziegel' })).toBeVisible();
     await expect(page.getByRole('radio', { name: '5, 10, 20' })).toBeChecked();
     await expect(page.getByText('CHF 20', { exact: true })).toBeVisible();
+  });
+
+  test('says when a change was not saved and saves it on request (F-32)', async ({ page }) => {
+    await openMyArea(page, 'mb-offline');
+    // The connection drops: every change of the page text fails.
+    const offline = (route: Route) =>
+      route.request().method() === 'PATCH' ? route.abort('internetdisconnected') : route.fallback();
+    await page.route('**/v1/creators/*/page', offline);
+
+    const tagline = page.getByRole('textbox', { name: 'Kurzbeschreibung' });
+    await tagline.click();
+    await tagline.fill('Lieder für unterwegs.');
+    await tagline.press('Enter');
+    // Tried again by itself first, then it asks the person, also on the phone.
+    await expect(page.getByText('Nicht gespeichert. Wir versuchen es erneut.')).toBeVisible();
+    await expect(page.getByText('Nicht gespeichert. Prüfe deine Verbindung.')).toBeVisible({
+      timeout: 15_000,
+    });
+    const retry = page.getByRole('button', { name: 'Erneut versuchen' });
+    await expect(retry).toBeVisible();
+    await expectNoBlockingFindings(page);
+
+    // Back online: one click saves what was typed.
+    await page.unroute('**/v1/creators/*/page', offline);
+    await retry.click();
+    await saved(page);
+    await expect(retry).toBeHidden();
+    await page.reload();
+    await expect(tagline).toHaveText('Lieder für unterwegs.');
   });
 
   test('moves, hides and adds sections', async ({ page }) => {
@@ -215,6 +244,181 @@ test.describe('Mein Bereich', () => {
     await expect(page.getByRole('textbox', { name: 'Über mich' })).toHaveValue(
       'Neue Songs jeden Monat.',
     );
+  });
+
+  test('adds the FAQ, asks and answers there, and shows it to fans (F-05)', async ({ page }) => {
+    await openMyArea(page, 'mb-faq');
+    // «Termine» comes with live and calls (F-05); the FAQ can be added now.
+    await expect(page.getByRole('button', { name: /^Termine/ })).toBeDisabled();
+    await expect(page.getByRole('button', { name: /^Termine/ })).toContainText('Kommt später');
+    await page.getByRole('button', { name: 'FAQ', exact: true }).click();
+    const faq = page.locator('[data-section=faq]');
+    await expect(faq.getByRole('heading', { name: 'FAQ', level: 2 })).toBeVisible();
+    await expect(faq.getByText('Noch keine Fragen')).toBeVisible();
+
+    // A question needs a question and an answer.
+    await faq.getByRole('button', { name: 'Frage hinzufügen' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Frage hinzufügen' });
+    await expect(dialog.getByRole('textbox', { name: 'Frage' })).toBeFocused();
+    await dialog.getByRole('button', { name: 'Frage speichern' }).click();
+    await expect(dialog.getByText('Schreib eine Frage.')).toBeVisible();
+    await dialog.getByRole('textbox', { name: 'Frage' }).fill('Wie oft kommt etwas Neues?');
+    await dialog.getByRole('button', { name: 'Frage speichern' }).click();
+    await expect(dialog.getByText('Schreib eine Antwort.')).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: 'Antwort' })).toBeFocused();
+    await dialog
+      .getByRole('textbox', { name: 'Antwort' })
+      .fill('Jeden Monat ein Song.\n\nManchmal zwei.');
+    await dialog.getByRole('button', { name: 'Frage speichern' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Frage gespeichert.')).toBeVisible();
+
+    await faq.getByRole('button', { name: 'Frage hinzufügen' }).click();
+    dialog = page.getByRole('dialog', { name: 'Frage hinzufügen' });
+    await dialog.getByRole('textbox', { name: 'Frage' }).fill('Kann ich jederzeit kündigen?');
+    await dialog.getByRole('textbox', { name: 'Antwort' }).fill('Ja, zum Ende des Monats.');
+    await dialog.getByRole('button', { name: 'Frage speichern' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(faq.getByText('2 von 30 Fragen')).toBeVisible();
+
+    // Moving keeps the focus on the question's other button at the top.
+    await faq
+      .getByRole('button', { name: 'Kann ich jederzeit kündigen? nach oben schieben' })
+      .click();
+    await expect(
+      faq.getByRole('button', { name: 'Kann ich jederzeit kündigen? nach unten schieben' }),
+    ).toBeFocused();
+    const questions = faq.locator('li strong');
+    await expect(questions).toHaveText([
+      'Kann ich jederzeit kündigen?',
+      'Wie oft kommt etwas Neues?',
+    ]);
+
+    // Changed in its dialog, kept after reading anew.
+    await faq.getByRole('button', { name: 'Wie oft kommt etwas Neues? bearbeiten' }).click();
+    dialog = page.getByRole('dialog', { name: 'Frage bearbeiten' });
+    await dialog.getByRole('textbox', { name: 'Frage' }).fill('Wie oft gibt es Neues?');
+    await dialog.getByRole('button', { name: 'Frage speichern' }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('[data-section=faq] li strong')).toHaveText([
+      'Kann ich jederzeit kündigen?',
+      'Wie oft gibt es Neues?',
+    ]);
+    await expectNoBlockingFindings(page);
+
+    // Fans open each answer on its own.
+    await page.getByRole('radio', { name: /Als Fan/ }).check();
+    const fanFaq = page.locator('#sec-faq');
+    await expect(fanFaq.getByRole('heading', { name: 'FAQ', level: 2 })).toBeVisible();
+    await expect(fanFaq.getByText('Jeden Monat ein Song.')).toBeHidden();
+    await fanFaq.getByText('Wie oft gibt es Neues?').click();
+    await expect(fanFaq.getByText('Jeden Monat ein Song.')).toBeVisible();
+    await expect(fanFaq.getByText('Manchmal zwei.')).toBeVisible();
+    await expect(fanFaq.getByText('Ja, zum Ende des Monats.')).toBeHidden();
+    await expectNoBlockingFindings(page);
+
+    // Deleted in its dialog; hidden, fans no longer see the FAQ.
+    await page.getByRole('radio', { name: 'Seite' }).check();
+    await page
+      .locator('[data-section=faq]')
+      .getByRole('button', { name: 'Kann ich jederzeit kündigen? bearbeiten' })
+      .click();
+    dialog = page.getByRole('dialog', { name: 'Frage bearbeiten' });
+    await dialog.getByRole('button', { name: 'Löschen' }).click();
+    await dialog.getByRole('button', { name: 'Ja, löschen' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText('Frage gelöscht.')).toBeVisible();
+    await expect(page.locator('[data-section=faq] li')).toHaveCount(1);
+    await page.getByRole('button', { name: 'FAQ ausblenden' }).click();
+    await expect(page.locator('[data-section=faq]')).toHaveCount(0);
+    await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await expect(page.getByRole('heading', { name: 'Mitgliedschaft', level: 2 })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'FAQ', level: 2 })).toHaveCount(0);
+  });
+
+  test('changes font, mode and logo of the page (F-38)', async ({ page }) => {
+    const creator = await openMyArea(page, 'mb-look');
+    const sheet = page.getByRole('article', { name: 'Deine Seite' });
+    await page.getByRole('button', { name: 'Aussehen' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Aussehen deiner Seite' });
+    await expect(dialog.getByRole('radio', { name: /^Klar/ })).toBeFocused();
+    await expect(dialog.getByRole('radio', { name: /^Klar/ })).toBeChecked();
+    await expect(dialog.getByRole('radio', { name: /^Hell/ })).toBeChecked();
+    await expectNoBlockingFindings(page);
+
+    // Font and mode are saved at once; the editor shows the font and stays light.
+    const saved = () =>
+      page.waitForResponse(
+        (response) => response.url().endsWith('/page') && response.request().method() === 'PATCH',
+      );
+    let answer = saved();
+    await dialog.getByRole('radio', { name: /^Elegant/ }).check();
+    expect((await answer).status()).toBe(200);
+    await expect(sheet).toHaveAttribute('data-font', 'elegant');
+    await expect(sheet.getByRole('textbox', { name: 'Name deiner Seite' })).toHaveCSS(
+      'font-style',
+      'italic',
+    );
+    answer = saved();
+    await dialog.getByRole('radio', { name: /^Dunkel/ }).check();
+    expect((await answer).status()).toBe(200);
+    await expect(dialog.getByText('Beim Bearbeiten bleibt die Seite hell.')).toBeVisible();
+    await expect(sheet).toHaveCSS('background-color', 'rgb(251, 247, 239)');
+
+    // The logo: PNG with a transparent background.
+    await dialog.getByLabel('Logo hochladen').setInputFiles({
+      name: 'logo.png',
+      mimeType: 'image/png',
+      buffer: pngPicture(1200, 300, [251, 247, 239]),
+    });
+    await expect(page.getByText('Logo gespeichert.')).toBeVisible({ timeout: 60_000 });
+    await expect(dialog.getByRole('img', { name: 'Dein Logo' })).toBeVisible();
+    await expect(dialog.getByLabel('Logo ersetzen')).toBeAttached();
+    await dialog.getByRole('button', { name: 'Fertig' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(sheet.getByRole('img', { name: 'Dein Logo' })).toBeVisible();
+
+    // Fans see the dark page with the logo in place of the name, once checked.
+    await expect(async () => {
+      await page.reload();
+      await page.getByRole('radio', { name: /Als Fan/ }).check();
+      const fan = page.getByRole('article', { name: creator.name });
+      await expect(fan.getByRole('heading', { level: 1, name: creator.name })).toBeVisible();
+      await expect(fan.getByRole('heading', { level: 1 }).getByRole('img')).toBeVisible({
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 60_000 });
+    const fan = page.getByRole('article', { name: creator.name });
+    await expect(fan).toHaveAttribute('data-mode', 'dark');
+    await expect(fan).toHaveCSS('background-color', 'rgb(36, 35, 51)');
+    await expect(fan.getByRole('heading', { level: 2 }).first()).toHaveCSS('font-style', 'italic');
+    await expectNoBlockingFindings(page);
+
+    // The studio's card «Design» says what is set and opens the same dialog.
+    await page.goto('/studio/einstellungen');
+    await expect(page.getByText('Schrift «Elegant», Modus «Dunkel».')).toBeVisible();
+    await page.getByRole('button', { name: 'Aussehen ändern' }).click();
+    dialog = page.getByRole('dialog', { name: 'Aussehen deiner Seite' });
+    answer = saved();
+    await dialog.getByRole('radio', { name: /^Wie das Gerät/ }).check();
+    expect((await answer).status()).toBe(200);
+    answer = saved();
+    await dialog.getByRole('button', { name: 'Logo entfernen' }).click();
+    expect((await answer).status()).toBe(200);
+    await expect(dialog.getByRole('img', { name: 'Dein Logo' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Fertig' }).click();
+    await expect(page.getByText('Schrift «Elegant», Modus «Wie das Gerät».')).toBeVisible();
+
+    // «Wie das Gerät» follows the device; the name is back without the logo.
+    await page.goto('/mein-bereich');
+    await page.getByRole('radio', { name: /Als Fan/ }).check();
+    const fanAgain = page.getByRole('article', { name: creator.name });
+    await expect(fanAgain.getByRole('heading', { level: 1 })).toHaveText(creator.name);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(fanAgain).toHaveCSS('background-color', 'rgb(36, 35, 51)');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect(fanAgain).toHaveCSS('background-color', 'rgb(251, 247, 239)');
   });
 
   test('changes the pictures', async ({ page }) => {
@@ -380,7 +584,7 @@ test.describe('tiers and products', () => {
     await page.getByRole('button', { name: 'Rückgängig' }).click();
     await expect(backstage).toBeVisible();
 
-    // Fans see the free tier first, prices in their currency, and cannot join yet.
+    // Fans see the free tier first, prices in their currency; the preview joins nothing.
     await page.getByRole('radio', { name: /Als Fan/ }).check();
     const fanMembership = page.locator('#sec-membership');
     await expect(fanMembership.getByRole('heading', { level: 3 }).first()).toHaveText('Follower');

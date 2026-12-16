@@ -4,11 +4,13 @@ import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
 import {
   cancelRefund,
+  CREATOR_PLANS,
   isUuid,
   paymentRecordOf,
   requestRefund,
   ReversalError,
   type ActionSummary,
+  type AppealQueueItem,
   type Database,
   type DisputeRow,
   type LockRef,
@@ -16,11 +18,17 @@ import {
   type PaymentTransfer,
   type QueueItem,
   type RefundRow,
+  type ReportClosedNotice,
   type ShareRecoveryRow,
   type TargetState,
 } from '@aera/db';
 import {
+  APPEAL_OUTCOMES,
+  appealExpiresAt,
   decisionProblem,
+  PLATFORM_TIME_ZONE,
+  REPORT_REASONS,
+  formatCalendarDate,
   isOverdue,
   isPlatformRole,
   isPlatformSwitch,
@@ -47,9 +55,10 @@ import { queuePurges, type MediaJobs } from '../media-jobs.js';
 import type { PaymentJobs } from '../payment-jobs.js';
 import { ApiError } from '../errors.js';
 import { notFound } from '../page-view.js';
-import { supportPayoutOf, supportPayoutView } from '../payouts.js';
+import { birthDateLockedOf, supportPayoutOf, supportPayoutView } from '../payouts.js';
 import { payoutControlOf, payoutControlView } from '../payout-control.js';
 import { staffOf } from '../staff.js';
+import { hashToken, newToken } from '../auth/tokens.js';
 
 /**
  * The platform's admin area (PRD A-2 to A-5, A-7, A-9, A-10), for platform
@@ -134,6 +143,8 @@ const queueItemView = z.object({
   targetTitle: z.string().nullable(),
   creatorSlug: z.string(),
   pageName: z.string().nullable(),
+  /** The reason a person named (F-49, point 1); null for copyright and spot checks. */
+  reason: z.enum(REPORT_REASONS).nullable(),
   description: z.string().nullable(),
   createdAt: z.date(),
   dueAt: z.date(),
@@ -180,6 +191,36 @@ const reportView = queueItemView.extend({
 });
 
 const reasonBody = z.object({ reason: z.string().max(10_000) });
+
+/** An appeal against a lock in the moderation's queue (F-49, point 5). */
+const appealView = z.object({
+  id: z.string(),
+  target: lockView,
+  targetName: z.string().nullable(),
+  creatorSlug: z.string().nullable(),
+  pageName: z.string().nullable(),
+  lockReason: z.string(),
+  lockedAt: z.date(),
+  lockedBy: person,
+  /** The lock it answers still holds. */
+  lockHolds: z.boolean(),
+  text: z.string(),
+  filedAt: z.date(),
+  outcome: z.enum(APPEAL_OUTCOMES).nullable(),
+  decidedAt: z.date().nullable(),
+  decidedBy: person.nullable(),
+  decisionReason: z.string().nullable(),
+});
+
+function toAppealView(item: AppealQueueItem): z.infer<typeof appealView> {
+  return {
+    ...item,
+    target: { ...item.target },
+    // Only filed appeals are in the queue.
+    text: item.text ?? '',
+    filedAt: item.filedAt ?? item.lockedAt,
+  };
+}
 
 const fileView = z.object({
   id: z.string(),
@@ -232,6 +273,21 @@ const reviewView = z.discriminatedUnion('type', [
     files: z.array(fileView),
     lockedAt: z.date().nullable(),
   }),
+  z.object({
+    type: z.literal('comment'),
+    /** Written by a fan, or by the page's team under its name (F-46). */
+    author: z.enum(['fan', 'creator']),
+    /** Null once deleted, also with the account of its author. */
+    body: z.string().nullable(),
+    createdAt: z.date(),
+    /** The post it stands under. */
+    postId: z.string(),
+    postTitle: z.string(),
+    /** An answer: the comment it answers. */
+    parentId: z.string().nullable(),
+    files: z.array(fileView),
+    lockedAt: z.date().nullable(),
+  }),
 ]);
 
 const accountView = z.object({
@@ -243,8 +299,22 @@ const accountView = z.object({
   lockedAt: z.date().nullable(),
   /** When the person deleted the account (F-15); the address is then a placeholder. */
   deletedAt: z.date().nullable(),
-  factors: z.object({ passkeys: z.number().int(), totp: z.boolean() }),
+  /** With the recovery codes still usable (F-34). */
+  factors: z.object({
+    passkeys: z.number().int(),
+    totp: z.boolean(),
+    recoveryCodesLeft: z.number().int(),
+  }),
   providers: z.array(z.enum(['apple', 'google'])),
+  /**
+   * F-37 point 2: the date as given in the onboarding; fixed once a page's
+   * payout is set up, unless support allowed one more change.
+   */
+  birthDate: z.object({
+    date: z.string().nullable(),
+    fixed: z.boolean(),
+    unlocked: z.boolean(),
+  }),
   creators: z.array(
     z.object({
       creatorId: z.string(),
@@ -253,6 +323,8 @@ const accountView = z.object({
       pageName: z.string().nullable(),
       publishedAt: z.date().nullable(),
       lockedAt: z.date().nullable(),
+      /** The plan (F-12); in stage 1 only an admin sets it. */
+      plan: z.enum(CREATOR_PLANS),
       /** A-1: the payout account and the holder's identity check at the provider. */
       payout: supportPayoutView,
       /** Section 27: the review before the first payout, holds and why transfers wait. */
@@ -647,17 +719,26 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
     }
   }
 
-  /** Tells the person concerned of a lock or an unlock, with the reason (A-4). */
-  async function tell(action: 'lock' | 'unlock', target: LockRef, reason: string) {
+  /** What a notice names: the account, or content by its name; null once the name is gone. */
+  function concernsOf(target: LockRef, name: string | null) {
+    if (target.type === 'user') return { type: 'account' } as const;
+    return name === null ? null : ({ type: target.type, name } as const);
+  }
+
+  /**
+   * Tells the person concerned of a lock or an unlock, with the reason
+   * (A-4); a lock with the link to appeal it (F-49, point 5).
+   */
+  async function tell(
+    action: 'lock' | 'unlock',
+    target: LockRef,
+    reason: string,
+    appeal?: { token: string; expiresAt: Date },
+  ) {
     const notice = await db.moderation.noticeOf(target);
     if (notice === null) return false;
     // Content whose name is gone cannot be named; the account still learns of it.
-    const concerns =
-      target.type === 'user'
-        ? ({ type: 'account' } as const)
-        : notice.name === null
-          ? null
-          : ({ type: target.type, name: notice.name } as const);
+    const concerns = concernsOf(target, notice.name);
     if (concerns === null) return false;
     await emails.send({
       kind: 'moderation_notice',
@@ -666,8 +747,52 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
       action,
       concerns,
       reason,
+      ...(appeal === undefined
+        ? {}
+        : {
+            appeal: {
+              url: appealUrl(appeal.token),
+              expiresAt: appeal.expiresAt.toISOString(),
+              timeZone: PLATFORM_TIME_ZONE,
+            },
+          }),
     });
     return true;
+  }
+
+  /** The page of the appeal; the key stays in the fragment, which no server sees. */
+  function appealUrl(token: string): string {
+    const url = new URL('/widerspruch', config.webOrigin);
+    url.hash = `token=${token}`;
+    return url.href;
+  }
+
+  /**
+   * Tells the people whose reports an action closed that it is dealt with
+   * (F-49, point 6), without the reason. A failed e-mail does not undo the
+   * decision; it is logged.
+   */
+  async function tellReporters(request: FastifyRequest, actionId: string) {
+    let notices: ReportClosedNotice[];
+    try {
+      notices = await db.moderation.closedReportNotices(actionId);
+    } catch (error) {
+      request.log.error({ err: error, actionId }, 'reporters not told');
+      return;
+    }
+    for (const notice of notices) {
+      try {
+        await emails.send({
+          kind: 'report_closed',
+          to: notice.email,
+          locale: notice.locale,
+          outcome: notice.outcome,
+          concerns: { type: notice.type, name: notice.name },
+        });
+      } catch (error) {
+        request.log.error({ err: error, actionId }, 'reporter not told');
+      }
+    }
   }
 
   /**
@@ -707,12 +832,21 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
   ): Promise<z.infer<typeof lockResultView>> {
     const reason = checkedReason(reasonText);
     await checkAccountTarget(request, target);
+    const at = now();
+    // A lock opens its appeal; the key goes to the person concerned only.
+    const appeal =
+      kind === 'lock'
+        ? { token: newToken(), expiresAt: appealExpiresAt(at, config.moderation.appealMonths) }
+        : undefined;
     const input = {
       target,
       reason,
       actorUserId: staffOf(request).userId,
-      now: now(),
+      now: at,
       ...(reportId === undefined ? {} : { reportId }),
+      ...(appeal === undefined
+        ? {}
+        : { appeal: { tokenHash: hashToken(appeal.token), expiresAt: appeal.expiresAt } }),
       ...requestOf(request),
     };
     const result =
@@ -728,11 +862,12 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
         throw conflict('report_mismatch', 'The report is closed or names something else');
       case 'done':
         if (kind === 'lock') await purgeLockedPictures(request, target);
+        if (result.closedReports > 0) await tellReporters(request, result.actionId);
         return {
           actionId: result.actionId,
           closedReports: result.closedReports,
           endedSessions: result.endedSessions,
-          notified: await tell(kind, target, reason),
+          notified: await tell(kind, target, reason, appeal),
         };
     }
   }
@@ -911,8 +1046,90 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
         case 'closed':
           throw conflict('report_closed', 'The report is closed');
         case 'done':
+          await tellReporters(request, result.actionId);
           return { actionId: result.actionId };
       }
+    },
+  );
+
+  // ── Appeals (F-49, point 5) ─────────────────────────────────────────
+
+  app.get(
+    '/v1/admin/appeals',
+    {
+      config: MODERATE,
+      schema: {
+        tags: ['Admin'],
+        summary: 'Appeals against locks: open ones oldest first, or decided ones newest first',
+        querystring: z.object({
+          status: z.enum(['open', 'decided']).default('open'),
+          offset: z.coerce.number().int().min(0).max(100_000).default(0),
+          limit: z.coerce.number().int().min(1).max(100).default(50),
+        }),
+        response: {
+          200: z.object({ items: z.array(appealView), total: z.number().int() }),
+        },
+      },
+    },
+    async (request, reply) => {
+      const { items, total } = await db.moderation.appeals.queue(request.query);
+      reply.header('cache-control', PRIVATE);
+      return { items: items.map(toAppealView), total };
+    },
+  );
+
+  app.post(
+    '/v1/admin/appeals/:appealId/decide',
+    {
+      config: MODERATE,
+      schema: {
+        tags: ['Admin'],
+        summary:
+          'Decides an appeal: granting lifts the lock, rejecting keeps it. Not by the person who locked',
+        params: z.object({ appealId: z.uuid() }),
+        body: reasonBody.extend({ outcome: z.enum(APPEAL_OUTCOMES) }),
+        response: { 200: z.object({ unlocked: z.boolean(), notified: z.boolean() }) },
+      },
+    },
+    async (request) => {
+      const reason = checkedReason(request.body.reason);
+      const { outcome } = request.body;
+      const result = await db.moderation.appeals.decide({
+        appealId: request.params.appealId,
+        outcome,
+        reason,
+        actorUserId: staffOf(request).userId,
+        now: now(),
+        ...requestOf(request),
+      });
+      switch (result.status) {
+        case 'not_found':
+          throw notFound();
+        case 'decided':
+          throw conflict('appeal_decided', 'The appeal is decided');
+        case 'same_person':
+          throw conflict('same_person', 'Another person decides the appeal against your lock');
+        case 'done':
+          break;
+      }
+      // Granted: the unlock tells the person concerned, as any unlock does.
+      if (outcome === 'granted') {
+        return {
+          unlocked: result.unlocked,
+          notified: result.unlocked ? await tell('unlock', result.target, reason) : false,
+        };
+      }
+      const notice = await db.moderation.noticeOf(result.target);
+      const concerns = notice === null ? null : concernsOf(result.target, notice.name);
+      if (notice === null || concerns === null) return { unlocked: false, notified: false };
+      await emails.send({
+        kind: 'appeal_rejected',
+        to: notice.email,
+        locale: notice.locale,
+        concerns,
+        reason,
+      });
+      return { unlocked: false, notified: true };
     },
   );
 
@@ -1076,6 +1293,29 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
             files: filesOf(attachment === null ? [] : [attachment.media]),
           };
         }
+        case 'comment': {
+          const comment = await tenant.postComment.findUnique({
+            where: { id: target.id },
+            select: {
+              asCreator: true,
+              body: true,
+              createdAt: true,
+              postId: true,
+              parentId: true,
+              lockedAt: true,
+              post: { select: { title: true } },
+            },
+          });
+          if (comment === null) throw notFound();
+          const { asCreator, post, ...rest } = comment;
+          return {
+            type: 'comment' as const,
+            ...rest,
+            author: asCreator ? ('creator' as const) : ('fan' as const),
+            postTitle: post.title,
+            files: [],
+          };
+        }
       }
     },
   );
@@ -1152,19 +1392,24 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
         metadata: { found: user !== null },
       });
       if (user === null) throw notFound();
-      const [factors, providers, memberships, history] = await Promise.all([
+      const [secondFactors, codes, providers, memberships, history, details] = await Promise.all([
         db.accounts.factorsOf(user.id),
+        db.accounts.recoveryCodesOf(user.id),
         db.accounts.providersOf(user.id),
         db.onboarding.creatorsOf(user.id),
         db.moderation.historyOf({ type: 'user', id: user.id }, 50),
+        db.onboarding.personalDetails(user.id),
       ]);
+      const fixed = await Promise.all(
+        memberships.map(({ creatorId }) => birthDateLockedOf(db.forCreator(creatorId), false)),
+      );
       const creators = await Promise.all(
         memberships.map(async ({ creatorId, role }) => {
           const tenant = db.forCreator(creatorId);
           const [creator, page, payout, control] = await Promise.all([
             tenant.creator.findUniqueOrThrow({
               where: { id: creatorId },
-              select: { slug: true, lockedAt: true },
+              select: { slug: true, lockedAt: true, plan: true },
             }),
             tenant.page.findUnique({
               where: { creatorId },
@@ -1182,6 +1427,7 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
             pageName: page?.name ?? null,
             publishedAt: page?.publishedAt ?? null,
             lockedAt: creator.lockedAt,
+            plan: creator.plan,
             payout,
             control,
           };
@@ -1196,11 +1442,104 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
         platformRole: user.platformRole,
         lockedAt: user.lockedAt,
         deletedAt: user.anonymizedAt,
-        factors,
+        factors: { ...secondFactors, recoveryCodesLeft: codes.left },
         providers,
+        birthDate: {
+          date:
+            details === null || details.birthDate === null
+              ? null
+              : formatCalendarDate(details.birthDate),
+          fixed: fixed.some(Boolean),
+          unlocked: details?.birthDateUnlocked ?? false,
+        },
         creators,
         history: history.map(toActionView),
       };
+    },
+  );
+
+  app.post(
+    '/v1/admin/accounts/:userId/birth-date/unlock',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary:
+          'Allows one more change of the birth date after the payout was set up (F-37); logged with the reason',
+        params: z.object({ userId: z.uuid() }),
+        body: reasonBody,
+        response: { 200: z.object({ unlocked: z.literal(true) }) },
+      },
+    },
+    async (request) => {
+      const reason = checkedReason(request.body.reason);
+      const unlocked = await db.onboarding.unlockBirthDate(request.params.userId, {
+        actorUserId: staffOf(request).userId,
+        reason,
+        at: now(),
+        ...requestOf(request),
+      });
+      if (!unlocked) throw notFound();
+      return { unlocked: true as const };
+    },
+  );
+
+  app.post(
+    '/v1/admin/accounts/:userId/second-factor/reset',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary:
+          'Removes every second factor and recovery code and signs out every device, after the person proved who they are (F-34); logged with the reason',
+        params: z.object({ userId: z.uuid() }),
+        body: reasonBody,
+        response: { 200: z.object({ reset: z.literal(true) }) },
+      },
+    },
+    async (request) => {
+      const reason = checkedReason(request.body.reason);
+      const staff = staffOf(request);
+      // Support never resets its own way in: another admin does.
+      if (staff.userId === request.params.userId) {
+        throw new ApiError(409, 'own_account', 'Another admin resets your second factor');
+      }
+      const reset = await db.accounts.resetSecondFactor(request.params.userId, {
+        actorUserId: staff.userId,
+        reason,
+        at: now(),
+        ...requestOf(request),
+      });
+      if (!reset) throw notFound();
+      return { reset: true as const };
+    },
+  );
+
+  app.put(
+    '/v1/admin/creators/:creatorId/plan',
+    {
+      config: ADMINISTER,
+      schema: {
+        tags: ['Admin'],
+        summary:
+          'Sets the plan of a creator (F-12): in stage 1 only an admin does; logged with the reason',
+        params: z.object({ creatorId: z.uuid() }),
+        body: reasonBody.extend({ plan: z.enum(CREATOR_PLANS) }),
+        response: {
+          200: z.object({ plan: z.enum(CREATOR_PLANS), changed: z.boolean() }),
+        },
+      },
+    },
+    async (request) => {
+      const reason = checkedReason(request.body.reason);
+      const { plan } = request.body;
+      const result = await db.pages.setPlan(request.params.creatorId, plan, {
+        actorUserId: staffOf(request).userId,
+        reason,
+        ...requestOf(request),
+      });
+      if (result === null) throw notFound();
+      return { plan, changed: result.changed };
     },
   );
 

@@ -1,6 +1,7 @@
 import type { AccessRule } from '../access/decide';
 import { singleLine } from '../creator/page';
 import { isLive, type PostStatus } from './posts';
+import type { TeaserLength } from './teaser';
 
 /**
  * The frosted glass over what a fan may not read yet (PRD I-3, M-1 to M-9).
@@ -34,8 +35,12 @@ export interface GlassSettings {
   readonly showDuration: boolean;
   /** Name, type and size of a locked file (M-6). */
   readonly showFileDetails: boolean;
+  /** How many comments the post has (F-46). */
+  readonly showCommentCount: boolean;
   /** Shown over the price; empty for none. */
   readonly text: string;
+  /** How much of a post without the mark a refused reader reads (F-44). */
+  readonly teaser: TeaserLength;
 }
 
 /** A page starts with everything visible and the strength of the template. */
@@ -46,7 +51,9 @@ export const DEFAULT_GLASS: GlassSettings = Object.freeze({
   showMediaCount: true,
   showDuration: true,
   showFileDetails: true,
+  showCommentCount: true,
   text: '',
+  teaser: 'none',
 });
 
 export type GlassTextProblem = 'too_long';
@@ -89,6 +96,8 @@ export interface GlassView {
   readonly lockedMedia: boolean;
   readonly duration: boolean;
   readonly fileDetails: boolean;
+  /** The number of comments (F-46). */
+  readonly commentCount: boolean;
   /** The blurred variant a locked picture is shown in. */
   readonly blur: `blur-${GlassStrength}`;
 }
@@ -105,6 +114,7 @@ export function glassView(visibility: PostVisibility, settings: GlassSettings): 
     lockedMedia: glass && settings.showMediaCount,
     duration: glass && settings.showMediaCount && settings.showDuration,
     fileDetails: glass && settings.showMediaCount && settings.showFileDetails,
+    commentCount: settings.showCommentCount && visibility !== 'hidden',
     blur: `blur-${settings.strength}`,
   };
 }

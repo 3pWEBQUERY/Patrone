@@ -697,10 +697,32 @@
 .footWord > span {
   font-size: 42px;
 }
+/* The note on the examples and the language switch (F-31), on the dark footer. */
+.footBottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 32px;
+  margin-top: 21px;
+}
+.footBottom [role='group'] {
+  background: #ffffff14;
+}
+.footBottom [role='group'] button {
+  color: #d2d1cd;
+}
+.footBottom [role='group'] button:hover {
+  background: #ffffff1f;
+  color: #fff;
+}
+.footBottom [role='group'] button[aria-current='true'] {
+  background: var(--paper);
+  color: var(--ink);
+}
 .footer small {
   display: block;
   max-width: 62ch;
-  margin-top: 21px;
   color: #b9b6c4;
   line-height: 1.5;
 }

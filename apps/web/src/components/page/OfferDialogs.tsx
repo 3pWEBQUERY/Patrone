@@ -37,7 +37,7 @@ import {
 } from 'react';
 import { useGeneralError } from '../onboarding/steps/common';
 import { uploadFile, type UploadProblem } from '../onboarding/upload';
-import type { Interval, PageEditorView, ProductEditView, TierEditView } from './model';
+import type { Interval, PageEditorView, ProductEditView, TierEditorView } from './model';
 import {
   changeMainCurrency,
   fieldOf,
@@ -101,7 +101,7 @@ export function TierDialog({
   onSave,
   onDelete,
   onClosed,
-}: OfferDialogProps<TierEditView, TierBody>) {
+}: OfferDialogProps<TierEditorView, TierBody>) {
   const t = useTranslations('offers');
   const rates = useMemo(() => ratesOf(view.rates), [view.rates]);
   const [form, setForm] = useState<TierForm>(() =>
@@ -131,6 +131,11 @@ export function TierDialog({
       title={tier === null ? t('tierNew') : t('tierEdit')}
       save={t('saveTier')}
       deletable={tier !== null}
+      deleteNote={
+        tier !== null && tier.members > 0
+          ? t('deleteEndsMemberships', { count: tier.members })
+          : undefined
+      }
       onDelete={onDelete}
       onClosed={onClosed}
     >
@@ -375,6 +380,7 @@ export function ProductDialog({
       busy={uploads.length > 0}
       locked={product?.lockedAt != null}
       deletable={product !== null}
+      deleteNote={product?.sold === true ? t('deleteKeepsProduct') : undefined}
       onDelete={onDelete}
       onClosed={onClosed}
     >
@@ -682,6 +688,7 @@ function OfferDialog({
   busy = false,
   locked = false,
   deletable,
+  deleteNote,
   onDelete,
   onClosed,
   children,
@@ -695,6 +702,8 @@ function OfferDialog({
   /** Locked by the moderation (A-4): it can only be deleted. */
   locked?: boolean;
   deletable: boolean;
+  /** What stays once it is deleted (F-59). */
+  deleteNote?: string | undefined;
   onDelete: () => Promise<string | null>;
   onClosed: () => void;
   children: ReactNode;
@@ -725,7 +734,7 @@ function OfferDialog({
           {deletable && (
             <>
               <DialogSpacer />
-              <DeleteZone onDelete={() => editor.remove(onDelete)} />
+              <DeleteZone onDelete={() => editor.remove(onDelete)} note={deleteNote} />
             </>
           )}
         </>
@@ -739,9 +748,7 @@ function OfferDialog({
               ? t('errors.freeTierExists')
               : problem === 'file_unavailable'
                 ? t('errors.fileUnavailable')
-                : problem === 'tier_has_members'
-                  ? t('errors.tierHasMembers')
-                  : general(problem)}
+                : general(problem)}
           </p>
         )}
       </form>
@@ -749,8 +756,19 @@ function OfferDialog({
   );
 }
 
-/** «Löschen», then «Wirklich löschen?» with «Ja, löschen» and «Abbrechen» (template). */
-export function DeleteZone({ onDelete, label }: { onDelete: () => void; label?: string }) {
+/**
+ * «Löschen», then «Wirklich löschen?» with «Ja, löschen» and «Abbrechen»
+ * (template); `note` says what stays, e.g. for buyers (F-59).
+ */
+export function DeleteZone({
+  onDelete,
+  label,
+  note,
+}: {
+  onDelete: () => void;
+  label?: string;
+  note?: string | undefined;
+}) {
   const t = useTranslations('offers');
   const common = useTranslations('common');
   const [asking, setAsking] = useState(false);
@@ -776,6 +794,7 @@ export function DeleteZone({ onDelete, label }: { onDelete: () => void; label?: 
   return (
     <span className={styles.deleteZone}>
       <span>{t('deleteAsk')}</span>
+      {note !== undefined && <small className={styles.deleteNote}>{note}</small>}
       <TextButton danger onClick={onDelete}>
         {t('deleteYes')}
       </TextButton>

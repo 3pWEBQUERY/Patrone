@@ -9,7 +9,13 @@ import {
   type FeedQuery,
   type RecommendationView,
 } from '../components/discover/model';
-import type { ExportsView, LibraryView, OrdersView } from '../components/library/model';
+import {
+  boughtPostPath,
+  type BoughtPostView,
+  type ExportsView,
+  type LibraryView,
+  type OrdersView,
+} from '../components/library/model';
 import type { MyMembershipsView } from '../components/memberships/model';
 import type { NotificationChoicesView } from '../components/notifications/model';
 import { inboxPaths, type InboxTermsView, type MyInboxView } from '../components/inbox/model';
@@ -70,6 +76,18 @@ export function getLibrary(): Promise<LibraryView> {
   return fromApi<LibraryView>('/v1/me/library');
 }
 
+/** A bought post the creator deleted, as its buyer reads it (F-59); null when it is not theirs. */
+export async function getBoughtPost(
+  creatorId: string,
+  postId: string,
+): Promise<BoughtPostView | null> {
+  const path = boughtPostPath(creatorId, postId);
+  const response = await askApi(path);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+  return (await response.json()) as BoughtPostView;
+}
+
 /** The first page of what the signed-in person paid for (GET /v1/me/orders). */
 export function getOrders(): Promise<OrdersView> {
   return fromApi<OrdersView>('/v1/me/orders');
@@ -93,6 +111,11 @@ export function getExports(): Promise<ExportsView> {
 /** What deleting the signed-in account does and what stops it (GET /v1/me/deletion). */
 export function getDeletion(): Promise<DeletionView> {
   return fromApi<DeletionView>('/v1/me/deletion');
+}
+
+/** The name the signed-in person comments under (F-46); null until chosen. */
+export function getProfile(): Promise<{ displayName: string | null }> {
+  return fromApi<{ displayName: string | null }>('/v1/me/profile');
 }
 
 /** Whether the personal recommendation of the feed is on (F-08, F-29). */

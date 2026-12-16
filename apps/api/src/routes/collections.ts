@@ -4,11 +4,13 @@ import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
 import type { Database, TenantDb, TenantModels } from '@aera/db';
 import {
+  COLLECTION_KINDS,
   COLLECTION_DESCRIPTION_MAX_LENGTH,
   COLLECTION_TITLE_MAX_LENGTH,
   collectionDescriptionProblem,
   collectionTitleProblem,
   COLLECTIONS_MAX,
+  seriesOrderProblem,
   singleLine,
   trashCutoff,
 } from '@aera/domain';
@@ -26,6 +28,8 @@ import { editorOf, editorView, notFound } from '../page-view.js';
  * - Deleting moves it to the trash; the posts stay where they are, and
  *   «Rückgängig» brings it back with them until the retention period is
  *   over.
+ * - A series (F-47) is a collection with an order the creator sets. Whether
+ *   it is one is chosen when it is made; a post is in one series at most.
  */
 
 export interface CollectionRouteDeps {
@@ -41,6 +45,14 @@ const collectionBody = z.object({
   title: z.string().max(COLLECTION_TITLE_MAX_LENGTH * 4),
   description: z.string().max(COLLECTION_DESCRIPTION_MAX_LENGTH * 4),
 });
+
+/** Made as a collection (newest first) or as a series (F-47). */
+const newCollectionBody = collectionBody.extend({
+  kind: z.enum(COLLECTION_KINDS).default('collection'),
+});
+
+/** The parts of a series in their new order: each once, as they are now. */
+const orderBody = z.object({ postIds: z.array(z.string()).max(1000) });
 
 const created = z.object({ id: z.string(), page: editorView });
 
@@ -100,9 +112,9 @@ export const collectionRoutes: FastifyPluginAsyncZod<CollectionRouteDeps> = asyn
       config: team,
       schema: {
         tags: ['Beiträge'],
-        summary: 'A new collection of posts, first in the list',
+        summary: 'A new collection or series of posts, first in the list',
         params: creatorParams,
-        body: collectionBody,
+        body: newCollectionBody,
         response: { 201: created },
       },
     },
@@ -124,7 +136,7 @@ export const collectionRoutes: FastifyPluginAsyncZod<CollectionRouteDeps> = asyn
         const [live, trashed] = await Promise.all([last({ deletedAt: null }), last(TRASHED)]);
         const position = Math.max(live?.position ?? -1, trashed?.position ?? -1) + 1;
         const row = await tx.collection.create({
-          data: { creatorId, ...checked, position },
+          data: { creatorId, ...checked, kind: request.body.kind, position },
           select: { id: true },
         });
         return row.id;
@@ -153,6 +165,51 @@ export const collectionRoutes: FastifyPluginAsyncZod<CollectionRouteDeps> = asyn
       }
       const checked = await checkBody(tenant, request.body, collectionId);
       await tenant.collection.update({ where: { id: collectionId }, data: checked });
+      return editorOf(config, db, tenant, now());
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/collections/:collectionId/order',
+    {
+      config: team,
+      schema: {
+        tags: ['Beiträge'],
+        summary: 'The order of the parts of a series (F-47)',
+        params: collectionParams,
+        body: orderBody,
+        response: { 200: editorView },
+      },
+    },
+    async (request) => {
+      const { creatorId, collectionId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const { postIds } = request.body;
+      await tenant.transaction(async (tx) => {
+        const series = await tx.collection.findUnique({
+          where: { id: collectionId },
+          select: { kind: true },
+        });
+        if (series === null) throw notFound();
+        if (series.kind !== 'series') {
+          throw conflict('collection_not_series', 'Only the parts of a series have an order');
+        }
+        // Parts in the trash keep their place and are not part of the order.
+        const parts = await tx.collectionPost.findMany({
+          where: { collectionId, post: { deletedAt: null } },
+          select: { postId: true },
+        });
+        const current = parts.map((part) => part.postId);
+        if (seriesOrderProblem(current, postIds) !== null) {
+          throw conflict('series_order_stale', 'The parts of the series have changed');
+        }
+        for (const [position, postId] of postIds.entries()) {
+          await tx.collectionPost.updateMany({
+            where: { collectionId, postId },
+            data: { position },
+          });
+        }
+      });
       return editorOf(config, db, tenant, now());
     },
   );

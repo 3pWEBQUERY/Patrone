@@ -5,6 +5,7 @@ import {
   bookingKindKey,
   chartScale,
   churnPercent,
+  purchaseRatePercent,
   convertedNote,
   deduction,
   incomeFilters,
@@ -16,6 +17,7 @@ import {
   partsOf,
   rowBadge,
   share,
+  shortLinkUrl,
   showsTax,
   statementPath,
   zurichDay,
@@ -271,6 +273,12 @@ describe('insights', () => {
     expect(churnPercent(null)).toBeNull();
   });
 
+  it('shows the purchase rate of a post in percent with one decimal, or nothing (F-72)', () => {
+    expect(purchaseRatePercent(250)).toBe(25);
+    expect(purchaseRatePercent(1000)).toBe(100);
+    expect(purchaseRatePercent(null)).toBeNull();
+  });
+
   it('reads a month key as a date within that month everywhere', () => {
     expect(monthDate('2026-07').toISOString()).toBe('2026-07-01T12:00:00.000Z');
   });
@@ -315,6 +323,15 @@ describe('paths', () => {
   it('downloads a month’s statement in the language of the page', () => {
     expect(statementPath('c-1', '2026-11', 'de-CH')).toBe(
       '/v1/creators/c-1/statements/2026-11?locale=de-CH',
+    );
+  });
+});
+
+describe('short links (F-48)', () => {
+  it('puts the code below /k/ of the page', () => {
+    expect(shortLinkUrl('https://mira.aera.ch/', 'abc2345')).toBe('https://mira.aera.ch/k/abc2345');
+    expect(shortLinkUrl('http://mira.aera.test:3000/', 'abc2345')).toBe(
+      'http://mira.aera.test:3000/k/abc2345',
     );
   });
 });

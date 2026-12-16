@@ -157,6 +157,9 @@ export function NameStep({ state, drafts, setDrafts, submit, announce }: StepCon
   const common = useTranslations('common');
   const general = useGeneralError();
   const draft = drafts.name;
+  // F-37: once the payout is set up, the date stays as it is.
+  const locked = state.person.birthDateLocked;
+  const supportEmail = state.settings.supportEmail;
   const domain = state.settings.domain;
   const address = useAddressCheck();
   const [nameError, setNameError] = useState<NameProblem | null>(null);
@@ -244,7 +247,7 @@ export function NameStep({ state, drafts, setDrafts, submit, announce }: StepCon
     }
     if (checked.kind !== 'free') firstBad ??= addressRef.current;
 
-    const birthIssue = birthProblem(draft.birthDate);
+    const birthIssue = locked ? null : birthProblem(draft.birthDate);
     setBirthError(birthIssue);
     if (birthIssue !== null) {
       const empty = [dayRef, monthRef, yearRef].find((ref) => ref.current?.value === '');
@@ -275,6 +278,8 @@ export function NameStep({ state, drafts, setDrafts, submit, announce }: StepCon
     } else if (code.startsWith('address_')) {
       void address.run(draft.address, { strict: true, immediate: true });
       addressRef.current?.focus();
+    } else if (code === 'birth_date_locked') {
+      setFormError(t('name.birthDateLocked'));
     } else if (
       code === 'birth_date_missing' ||
       code === 'birth_date_invalid' ||
@@ -384,7 +389,8 @@ export function NameStep({ state, drafts, setDrafts, submit, announce }: StepCon
                   inputMode="numeric"
                   maxLength={length}
                   placeholder={t(`name.${part}Placeholder`)}
-                  autoComplete={autoComplete}
+                  autoComplete={locked ? 'off' : autoComplete}
+                  readOnly={locked}
                   value={draft.birthDate[part]}
                   aria-invalid={birthError !== null || undefined}
                   aria-describedby={
@@ -407,7 +413,14 @@ export function NameStep({ state, drafts, setDrafts, submit, announce }: StepCon
             </p>
           )}
           <p id={birthHintId} className={styles.hint}>
-            {t('name.birthDateHint')}
+            {!locked
+              ? t('name.birthDateHint')
+              : supportEmail === null
+                ? t('name.birthDateFixed')
+                : t.rich('name.birthDateFixedMail', {
+                    email: supportEmail,
+                    mail: (chunks) => <a href={`mailto:${supportEmail}`}>{chunks}</a>,
+                  })}
           </p>
         </fieldset>
         <label className={styles.tickRow}>

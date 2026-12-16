@@ -161,12 +161,12 @@ function inboxProbes(): Readonly<Record<string, MatrixEntry>> {
         {
           method: 'POST',
           url: `${inbox(world)}/messages/${world.a.answerId}/report`,
-          payload: { description: 'Eine fremde Meldung' },
+          payload: { reason: 'other', description: 'Eine fremde Meldung' },
         },
         {
           method: 'POST',
           url: `/v1/creators/${world.b.creatorId}/inbox/messages/${world.a.fanMessageId}/report`,
-          payload: { description: 'Eine fremde Meldung' },
+          payload: { reason: 'other', description: 'Eine fremde Meldung' },
         },
       ],
     },
@@ -377,6 +377,17 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
     },
   ],
   'POST /v1/admin/spot-checks': () => [{ method: 'POST', url: '/v1/admin/spot-checks' }],
+  'GET /v1/admin/appeals': () => [
+    { method: 'GET', url: '/v1/admin/appeals' },
+    { method: 'GET', url: '/v1/admin/appeals?status=decided' },
+  ],
+  'POST /v1/admin/appeals/:appealId/decide': () => [
+    {
+      method: 'POST',
+      url: `/v1/admin/appeals/${randomUUID()}/decide`,
+      payload: { outcome: 'rejected', reason: 'Die Sperre bleibt.' },
+    },
+  ],
   'GET /v1/admin/content/:type/:creatorId/:id': (world) => [
     {
       method: 'GET',
@@ -398,6 +409,20 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
     {
       method: 'GET',
       url: `/v1/admin/media/${world.a.creatorId}/${world.a.attachmentMediaId}/original`,
+    },
+  ],
+  'POST /v1/admin/accounts/:userId/birth-date/unlock': (world) => [
+    {
+      method: 'POST',
+      url: `/v1/admin/accounts/${world.a.ownerId}/birth-date/unlock`,
+      payload: { reason: 'Support' },
+    },
+  ],
+  'POST /v1/admin/accounts/:userId/second-factor/reset': (world) => [
+    {
+      method: 'POST',
+      url: `/v1/admin/accounts/${world.a.ownerId}/second-factor/reset`,
+      payload: { reason: 'Support' },
     },
   ],
   'POST /v1/admin/accounts/lookup': (world) => [
@@ -450,6 +475,13 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
       payload: { amount: 100, reason: 'Kulanz', requestKey: randomUUID() },
     },
   ],
+  'PUT /v1/admin/creators/:creatorId/plan': (world) => [
+    {
+      method: 'PUT',
+      url: `/v1/admin/creators/${world.a.creatorId}/plan`,
+      payload: { plan: 'pro', reason: 'Pro vereinbart' },
+    },
+  ],
   'GET /v1/admin/audit': (world) => [
     { method: 'GET', url: '/v1/admin/audit' },
     { method: 'GET', url: `/v1/admin/audit?creatorId=${world.a.creatorId}` },
@@ -473,6 +505,13 @@ const ADMIN_PROBES: Readonly<Record<string, MatrixEntry['probes']>> = {
       method: 'POST',
       url: `/v1/admin/payouts/${world.a.creatorId}/hold`,
       payload: { reason: 'Prüfung' },
+    },
+  ],
+  'POST /v1/admin/payouts/:creatorId/new-account': (world) => [
+    {
+      method: 'POST',
+      url: `/v1/admin/payouts/${world.a.creatorId}/new-account`,
+      payload: { reason: 'Geprüft' },
     },
   ],
   'POST /v1/admin/payouts/:creatorId/release': (world) => [
@@ -572,10 +611,20 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /v1/auth/link/verify': {
     tenancy: 'self',
     auth: 'public',
-    // A's own pending link, opened in the outsider's browser.
-    probes: (world) => [
-      { method: 'POST', url: '/v1/auth/link/verify', payload: { token: world.a.pendingLinkToken } },
-    ],
+    // Whoever holds A's link may sign in with it after seeing the address
+    // (F-33), like with any sign-in link; that is tested in auth.test.ts.
+    // An outsider without it tries a guessed token and one a letter off.
+    probes: (world) => {
+      const real = world.a.pendingLinkToken;
+      const near = `${real.slice(0, -1)}${real.endsWith('x') ? 'y' : 'x'}`;
+      return ['A'.repeat(real.length), near].flatMap((token) =>
+        [false, true].map((confirm) => ({
+          method: 'POST' as const,
+          url: '/v1/auth/link/verify',
+          payload: { token, confirm },
+        })),
+      );
+    },
   },
   'POST /v1/auth/sign-out': {
     tenancy: 'self',
@@ -674,6 +723,22 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     probes: () => [
       { method: 'POST', url: '/v1/auth/second-factor/totp', payload: { code: '123456' } },
     ],
+  },
+  'POST /v1/auth/second-factor/recovery-code': {
+    tenancy: 'self',
+    auth: 'pending_ok',
+    probes: () => [
+      {
+        method: 'POST',
+        url: '/v1/auth/second-factor/recovery-code',
+        payload: { code: 'abcd-efgh-jkmn-pqrs' },
+      },
+    ],
+  },
+  'POST /v1/auth/recovery-codes': {
+    tenancy: 'self',
+    auth: 'second_factor',
+    probes: () => [{ method: 'POST', url: '/v1/auth/recovery-codes' }],
   },
   'POST /v1/auth/totp': {
     tenancy: 'self',
@@ -797,6 +862,64 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       },
     ],
   },
+  'POST /v1/creators/:creatorId/page/faq': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/page/faq`,
+        payload: { question: 'Fremde Frage?', answer: 'Fremde Antwort' },
+      },
+    ],
+  },
+  'PUT /v1/creators/:creatorId/page/faq/:entryId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'PUT',
+        url: `/v1/creators/${world.a.creatorId}/page/faq/${world.a.faqEntryId}`,
+        payload: { question: 'Fremde Frage?', answer: 'Fremde Antwort' },
+      },
+      {
+        // A's question through B's own page.
+        method: 'PUT',
+        url: `/v1/creators/${world.b.creatorId}/page/faq/${world.a.faqEntryId}`,
+        payload: { question: 'Fremde Frage?', answer: 'Fremde Antwort' },
+      },
+    ],
+  },
+  'POST /v1/creators/:creatorId/page/faq/:entryId/move': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/page/faq/${world.a.faqEntryId}/move`,
+        payload: { delta: 1 },
+      },
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.b.creatorId}/page/faq/${world.a.faqEntryId}/move`,
+        payload: { delta: -1 },
+      },
+    ],
+  },
+  'DELETE /v1/creators/:creatorId/page/faq/:entryId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'DELETE',
+        url: `/v1/creators/${world.a.creatorId}/page/faq/${world.a.faqEntryId}`,
+      },
+      {
+        method: 'DELETE',
+        url: `/v1/creators/${world.b.creatorId}/page/faq/${world.a.faqEntryId}`,
+      },
+    ],
+  },
   'PUT /v1/creators/:creatorId/page/glass': {
     tenancy: 'creator',
     auth: 'signed_in',
@@ -812,6 +935,8 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
           showDuration: false,
           showFileDetails: false,
           text: 'Übernommen',
+          teaser: 'long',
+          showCommentCount: false,
         },
       },
     ],
@@ -1077,6 +1202,18 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
         method: 'POST',
         url: `/v1/creators/${world.a.creatorId}/payouts/link`,
         payload: { country: 'CH', returnTo: 'studio' },
+      },
+    ],
+  },
+  'POST /v1/creators/:creatorId/payouts/guardian-link': {
+    tenancy: 'creator',
+    auth: 'second_factor',
+    // A link for A's guardian, sent by an outsider.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/payouts/guardian-link`,
+        payload: { locale: 'de-CH' },
       },
     ],
   },
@@ -1351,6 +1488,75 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'public',
     probes: (world) => pagePost(world, 'HEAD'),
   },
+  'POST /v1/pages/:address/views': {
+    tenancy: 'creator',
+    auth: 'public',
+    // A's draft page counts nothing for an outsider; B's page not A's post.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/pages/${world.a.slug}/views`,
+        payload: { posts: [{ id: world.a.membersPostId, preview: true }] },
+      },
+      {
+        method: 'POST',
+        url: '/v1/pages/kanal-b/views',
+        payload: { posts: [{ id: world.a.membersPostId, preview: true }] },
+      },
+    ],
+  },
+  'POST /v1/pages/:address/visit': {
+    tenancy: 'creator',
+    auth: 'public',
+    // A's draft page counts no click; B's page does not know A's code.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/pages/${world.a.slug}/visit`,
+        payload: { link: world.a.shortLinkCode, source: null, referrer: null },
+      },
+      {
+        method: 'POST',
+        url: '/v1/pages/kanal-b/visit',
+        payload: { link: world.a.shortLinkCode, source: null, referrer: null },
+      },
+    ],
+  },
+  'GET /v1/creators/:creatorId/short-links': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'GET', url: `/v1/creators/${world.a.creatorId}/short-links` }],
+  },
+  'HEAD /v1/creators/:creatorId/short-links': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/short-links` }],
+  },
+  'POST /v1/creators/:creatorId/short-links': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/short-links`,
+        payload: { name: 'Fremder Kanal' },
+      },
+    ],
+  },
+  'DELETE /v1/creators/:creatorId/short-links/:linkId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'DELETE',
+        url: `/v1/creators/${world.a.creatorId}/short-links/${world.a.shortLinkId}`,
+      },
+      {
+        method: 'DELETE',
+        url: `/v1/creators/${world.b.creatorId}/short-links/${world.a.shortLinkId}`,
+      },
+    ],
+  },
   'PUT /v1/creators/:creatorId/currency': {
     tenancy: 'creator',
     auth: 'signed_in',
@@ -1505,6 +1711,95 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     probes: (world) =>
       postProbes(world, 'PUT', world.a.pollPostId, '/vote', { optionId: world.a.pollOptionId }),
   },
+  'GET /v1/creators/:creatorId/posts/:postId/comments': {
+    tenancy: 'creator',
+    auth: 'public',
+    // The comments under A's poll on a draft page, read by anyone outside.
+    probes: (world) =>
+      [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+        method: 'GET' as const,
+        url: `/v1/creators/${creatorId}/posts/${world.a.pollPostId}/comments`,
+      })),
+  },
+  'HEAD /v1/creators/:creatorId/posts/:postId/comments': {
+    tenancy: 'creator',
+    auth: 'public',
+    probes: (world) =>
+      [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+        method: 'HEAD' as const,
+        url: `/v1/creators/${creatorId}/posts/${world.a.pollPostId}/comments`,
+      })),
+  },
+  'POST /v1/creators/:creatorId/posts/:postId/comments': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Commenting under A's poll, or answering A's fan from one's own page.
+    probes: (world) => [
+      ...postProbes(world, 'POST', world.a.pollPostId, '/comments', { body: 'Hallo' }),
+      ...postProbes(world, 'POST', world.a.pollPostId, '/comments', {
+        body: 'Antwort',
+        parentId: world.a.commentId,
+      }),
+    ],
+  },
+  'DELETE /v1/creators/:creatorId/posts/:postId/comments/:commentId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Deleting the comment of A's fan.
+    probes: (world) =>
+      postProbes(world, 'DELETE', world.a.pollPostId, `/comments/${world.a.commentId}`),
+  },
+  'PUT /v1/creators/:creatorId/posts/:postId/comments/:commentId/pin': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) =>
+      postProbes(world, 'PUT', world.a.pollPostId, `/comments/${world.a.commentId}/pin`, {
+        pinned: true,
+      }),
+  },
+  'POST /v1/creators/:creatorId/posts/:postId/comments/:commentId/report': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) =>
+      postProbes(world, 'POST', world.a.pollPostId, `/comments/${world.a.commentId}/report`, {
+        reason: 'harassment',
+        description: 'Gemeldet',
+      }),
+  },
+  'PUT /v1/creators/:creatorId/posts/:postId/heart': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // A heart for A's poll, which would tell how many A's post has.
+    probes: (world) => postProbes(world, 'PUT', world.a.pollPostId, '/heart', { hearted: true }),
+  },
+  'PUT /v1/creators/:creatorId/follow': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Following A's page, which takes no outsider (F-41).
+    probes: (world) => [{ method: 'PUT', url: `/v1/creators/${world.a.creatorId}/follow` }],
+  },
+  'DELETE /v1/creators/:creatorId/follow': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'DELETE', url: `/v1/creators/${world.a.creatorId}/follow` }],
+  },
+  'POST /v1/creators/:creatorId/follow/link': {
+    tenancy: 'creator',
+    auth: 'public',
+    // A confirmation link for A's page, which would name it in the e-mail.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/follow/link`,
+        payload: { email: world.outsiderFanEmail, locale: 'de-CH' },
+      },
+    ],
+  },
+  'PUT /v1/creators/:creatorId/posts/:postId/pin': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => postProbes(world, 'PUT', world.a.pollPostId, '/pin', { pinned: true }),
+  },
   'PUT /v1/creators/:creatorId/post-defaults': {
     tenancy: 'creator',
     auth: 'signed_in',
@@ -1572,6 +1867,12 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     tenancy: 'creator',
     auth: 'signed_in',
     probes: (world) => collectionProbes(world, 'DELETE', ''),
+  },
+  'PUT /v1/creators/:creatorId/collections/:collectionId/order': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) =>
+      collectionProbes(world, 'PUT', '/order', { postIds: [world.a.membersPostId] }),
   },
   'POST /v1/creators/:creatorId/collections/:collectionId/restore': {
     tenancy: 'creator',
@@ -1758,6 +2059,49 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'public',
     probes: (world) => consentLinks(world, 'POST', '/revoke'),
   },
+  'GET /v1/payout-setup/:token': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => payoutSetupLinks(world, 'GET', ''),
+  },
+  'HEAD /v1/payout-setup/:token': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => payoutSetupLinks(world, 'HEAD', ''),
+  },
+  'POST /v1/payout-setup/:token/link': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) =>
+      payoutSetupLinks(world, 'POST', '/link').map((probe) => ({
+        ...probe,
+        payload: { country: 'CH' },
+      })),
+  },
+  'POST /v1/payout-setup/:token/sync': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => payoutSetupLinks(world, 'POST', '/sync'),
+  },
+  'GET /v1/appeals/:token': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => appealLinks(world, 'GET'),
+  },
+  'HEAD /v1/appeals/:token': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) => appealLinks(world, 'HEAD'),
+  },
+  'POST /v1/appeals/:token': {
+    tenancy: 'link',
+    auth: 'public',
+    probes: (world) =>
+      appealLinks(world, 'POST').map((probe) => ({
+        ...probe,
+        payload: { text: 'Bitte prüft das nochmals.' },
+      })),
+  },
   'GET /v1/notifications/unsubscribe': {
     tenancy: 'none',
     auth: 'public',
@@ -1800,6 +2144,21 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
         payload: { email: false },
       })),
   },
+  'GET /v1/me/profile': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'GET', url: '/v1/me/profile' }],
+  },
+  'HEAD /v1/me/profile': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'HEAD', url: '/v1/me/profile' }],
+  },
+  'PUT /v1/me/profile': {
+    tenancy: 'self',
+    auth: 'signed_in',
+    probes: () => [{ method: 'PUT', url: '/v1/me/profile', payload: { displayName: 'Fremd' } }],
+  },
   'GET /v1/me/orders': {
     tenancy: 'self',
     auth: 'signed_in',
@@ -1834,6 +2193,17 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     tenancy: 'self',
     auth: 'signed_in',
     probes: () => [{ method: 'HEAD', url: '/v1/me/library' }],
+  },
+  'GET /v1/me/library/creators/:creatorId/posts/:postId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // A post of A read as a deleted purchase: neither at A nor through B.
+    probes: (world) => libraryPostProbes(world, 'GET'),
+  },
+  'HEAD /v1/me/library/creators/:creatorId/posts/:postId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => libraryPostProbes(world, 'HEAD'),
   },
   'GET /v1/me/exports': {
     tenancy: 'self',
@@ -2021,6 +2391,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
         payload: {
           kind: 'report',
           target: { type: 'post', creatorId: world.a.creatorId, id: world.a.membersPostId },
+          reason: 'other',
           description: 'Bitte prüfen.',
         },
       },
@@ -2094,6 +2465,34 @@ function consentLinks(world: World, method: 'GET' | 'HEAD' | 'POST', suffix: str
   return [world.a.consentId, 'A'.repeat(43), almost].map((token) => ({
     method,
     url: `/v1/guardian-consents/${token}${suffix}`,
+  }));
+}
+
+/**
+ * Tokens that are not a payout setup link of A (F-53): A's id, a made-up
+ * token, and the token of A's consent request, which is another kind of
+ * link, with one character changed and as it is.
+ */
+function payoutSetupLinks(world: World, method: 'GET' | 'HEAD' | 'POST', suffix: string) {
+  const real = world.consentToken;
+  const almost = `${real.slice(0, 42)}${real.endsWith('x') ? 'y' : 'x'}`;
+  return [world.a.creatorId, 'A'.repeat(43), almost, real].map((token) => ({
+    method,
+    url: `/v1/payout-setup/${token}${suffix}`,
+  }));
+}
+
+/**
+ * Tokens that are not the appeal of a lock (F-49): A's id, a made-up
+ * token, and the token of A's consent request, which is another kind of
+ * link, with one character changed and as it is.
+ */
+function appealLinks(world: World, method: 'GET' | 'HEAD' | 'POST') {
+  const real = world.consentToken;
+  const almost = `${real.slice(0, 42)}${real.endsWith('x') ? 'y' : 'x'}`;
+  return [world.a.creatorId, 'A'.repeat(43), almost, real].map((token) => ({
+    method,
+    url: `/v1/appeals/${token}`,
   }));
 }
 
@@ -2258,6 +2657,14 @@ function postProbes(
     method,
     url: `/v1/creators/${creatorId}/posts/${postId}${suffix}`,
     ...(payload === undefined ? {} : { payload }),
+  }));
+}
+
+/** A's post for members as a bought post in the trash, at A and at the outsider's B (F-59). */
+function libraryPostProbes(world: World, method: 'GET' | 'HEAD'): InjectOptions[] {
+  return [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+    method,
+    url: `/v1/me/library/creators/${creatorId}/posts/${world.a.membersPostId}`,
   }));
 }
 

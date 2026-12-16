@@ -317,9 +317,49 @@ describe('loadApiConfig', () => {
       spotCheckSize: 10,
       spotCheckDays: 7,
       spotCheckDueHours: 168,
+      appealMonths: 6,
     });
+    expect(
+      loadApiConfig({ ...apiEnv, MODERATION_APPEAL_MONTHS: '3' }).moderation.appealMonths,
+    ).toBe(3);
+    expect(() => loadApiConfig({ ...apiEnv, MODERATION_APPEAL_MONTHS: '0' })).toThrow(
+      /MODERATION_APPEAL_MONTHS/,
+    );
     expect(() => loadApiConfig({ ...apiEnv, SPOT_CHECK_SIZE: '501' })).toThrow(/SPOT_CHECK_SIZE/);
     expect(() => loadApiConfig({ ...apiEnv, REPORT_DUE_HOURS: '0' })).toThrow(/REPORT_DUE_HOURS/);
+  });
+
+  it('counts at most 600 post views of one IP address per hour unless set (F-72)', () => {
+    expect(loadApiConfig(apiEnv).postViews).toEqual({ perIpPerHour: 600 });
+    expect(loadApiConfig({ ...apiEnv, POST_VIEWS_PER_IP_PER_HOUR: '50' }).postViews).toEqual({
+      perIpPerHour: 50,
+    });
+    expect(() => loadApiConfig({ ...apiEnv, POST_VIEWS_PER_IP_PER_HOUR: '0' })).toThrow(
+      /POST_VIEWS_PER_IP_PER_HOUR/,
+    );
+  });
+
+  it('keeps the channel 30 days and counts 60 clicks of one IP address per hour unless set (F-48)', () => {
+    expect(loadApiConfig(apiEnv).origins).toEqual({ keepDays: 30, clicksPerIpPerHour: 60 });
+    expect(
+      loadApiConfig({ ...apiEnv, ORIGIN_KEEP_DAYS: '7', SHORT_LINK_CLICKS_PER_IP_PER_HOUR: '5' })
+        .origins,
+    ).toEqual({ keepDays: 7, clicksPerIpPerHour: 5 });
+    expect(() => loadApiConfig({ ...apiEnv, ORIGIN_KEEP_DAYS: '0' })).toThrow(/ORIGIN_KEEP_DAYS/);
+    expect(() => loadApiConfig({ ...apiEnv, ORIGIN_KEEP_DAYS: '366' })).toThrow(/ORIGIN_KEEP_DAYS/);
+    expect(() => loadApiConfig({ ...apiEnv, SHORT_LINK_CLICKS_PER_IP_PER_HOUR: '0' })).toThrow(
+      /SHORT_LINK_CLICKS_PER_IP_PER_HOUR/,
+    );
+  });
+
+  it('limits the comments of one account per hour, 30 unless set (F-46)', () => {
+    expect(loadApiConfig(apiEnv).comments).toEqual({ perUserPerHour: 30 });
+    expect(loadApiConfig({ ...apiEnv, COMMENTS_PER_USER_PER_HOUR: '5' }).comments).toEqual({
+      perUserPerHour: 5,
+    });
+    expect(() => loadApiConfig({ ...apiEnv, COMMENTS_PER_USER_PER_HOUR: '0' })).toThrow(
+      /COMMENTS_PER_USER_PER_HOUR/,
+    );
   });
 
   it('names the support only when an address is set (F-75, point 7)', () => {
@@ -623,6 +663,19 @@ describe('loadCronConfig', () => {
       );
     }
   });
+
+  it('keeps the onboarding measurement 90 days unless set, never less than the report (F-37)', () => {
+    expect(loadCronConfig(cronEnv).onboardingEventRetentionDays).toBe(90);
+    expect(
+      loadCronConfig({ ...cronEnv, ONBOARDING_EVENT_RETENTION_DAYS: '30' })
+        .onboardingEventRetentionDays,
+    ).toBe(30);
+    for (const days of ['29', '0', '1.5']) {
+      expect(() => loadCronConfig({ ...cronEnv, ONBOARDING_EVENT_RETENTION_DAYS: days })).toThrow(
+        /ONBOARDING_EVENT_RETENTION_DAYS/,
+      );
+    }
+  });
 });
 
 describe('loadWorkerConfig', () => {
@@ -862,6 +915,14 @@ describe('Stripe settings (PRD section 9, F-26)', () => {
     const config = loadPlatformConfig(platformEnv);
     expect(config.payoutCountries).toEqual(['CH', 'DE', 'AT']);
     expect(config.newCreatorPeriodDays).toBe(90);
+    // F-53: the payout setup link works a week unless configured.
+    expect(config.payoutSetupLinkDays).toBe(7);
+    expect(
+      loadPlatformConfig({ ...platformEnv, PAYOUT_SETUP_LINK_DAYS: '3' }).payoutSetupLinkDays,
+    ).toBe(3);
+    expect(() => loadPlatformConfig({ ...platformEnv, PAYOUT_SETUP_LINK_DAYS: '31' })).toThrow(
+      /PAYOUT_SETUP_LINK_DAYS/,
+    );
     expect(() => loadPlatformConfig({ ...platformEnv, PAYOUT_COUNTRIES: 'CH,Schweiz' })).toThrow(
       /PAYOUT_COUNTRIES/,
     );

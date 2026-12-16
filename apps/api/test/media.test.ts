@@ -7,7 +7,7 @@ import type { AccessRule } from '@aera/domain';
 import { createPrismaClient, databaseFromClient, type Database, type PrismaClient } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
 import { MEDIA_QUEUE, processJobId, publicPictureCacheTags } from '@aera/media';
-import { mediaKey, uploadKey } from '@aera/storage';
+import { mediaKey, trashKey, uploadKey } from '@aera/storage';
 import type { MediaHolders, ResourceResolvers } from '@aera/access';
 import { createQueueMediaJobs } from '../src/media-jobs.js';
 import { createTestApp, type TestApp } from './helpers.js';
@@ -38,12 +38,19 @@ let fanId: string;
 const MB = 1024 * 1024;
 const goldTier = randomUUID();
 /** Posts of creator A and the files they show, as sections 7 and 8 will store them. */
-const posts = new Map<string, { rules: AccessRule[]; card?: AccessRule[]; shows: string[] }>();
+const posts = new Map<
+  string,
+  { rules: AccessRule[]; card?: AccessRule[]; shows: string[]; trashed?: boolean }
+>();
 const resolvers: ResourceResolvers = {
   post: async (tenant, id) => {
     const post = posts.get(id);
     if (post === undefined || tenant.creatorId !== a.creatorId) return null;
-    return { rules: post.rules, ...(post.card === undefined ? {} : { card: post.card }) };
+    return {
+      rules: post.rules,
+      ...(post.card === undefined ? {} : { card: post.card }),
+      ...(post.trashed === true ? { trashed: true } : {}),
+    };
   },
 };
 const postsShowing: MediaHolders = async (tenant, mediaId) =>
@@ -147,7 +154,7 @@ interface Variant {
 /** What the worker stores for a file that passed its check. */
 async function checked(
   creatorId: string,
-  purpose: 'avatar' | 'cover' | 'image' | 'file',
+  purpose: 'avatar' | 'cover' | 'image' | 'file' | 'logo',
   variants: readonly Variant[],
   options: { fileName?: string } = {},
 ): Promise<string> {
@@ -549,6 +556,20 @@ describe('getting a file', () => {
   const get = (who: Identity, url: string, cookies: Record<string, string> = {}) =>
     test.app.inject(as(who, { method: 'GET', url, cookies }));
 
+  it('serves the logo of a page like its profile picture: scaled, public (F-38)', async () => {
+    const small = bytes('Logo, 600 breit');
+    const logo = await checked(a.creatorId, 'logo', [
+      { name: 'original', contentType: 'image/png', body: bytes('ganzes Logo') },
+      { name: 'w600', contentType: 'image/webp', body: small },
+    ]);
+    const response = await get(ANONYMOUS, fileUrl(a.creatorId, logo, 'w600'));
+    expect(response.statusCode).toBe(200);
+    expect(response.rawPayload).toEqual(small);
+    expect(response.headers['cache-control']).toBe('public, max-age=86400');
+    expect((await get(ANONYMOUS, fileUrl(a.creatorId, logo, 'original'))).statusCode).toBe(401);
+    expect((await get(fan, fileUrl(a.creatorId, logo, 'original'))).statusCode).toBe(403);
+  });
+
   it('serves public pictures directly, for caches to keep', async () => {
     const small = bytes('quadratisches Profilbild');
     const avatar = await checked(a.creatorId, 'avatar', [
@@ -619,6 +640,48 @@ describe('getting a file', () => {
     expect(download.headers.get('content-type')).toBe('image/png');
     expect(download.headers.get('content-disposition')).toBe('inline');
     expect(download.headers.get('cache-control')).toBe('private, no-store');
+  });
+
+  it('serves a file in the trash to the buyers of its post, from the trash (F-59)', async () => {
+    const original = bytes('gekauft und gelöscht');
+    const mediaId = await checked(a.creatorId, 'image', [
+      { name: 'original', contentType: 'image/png', body: original },
+    ]);
+    const postId = randomUUID();
+    // What the resolver says of a bought post in the trash: for its buyers, here the fan.
+    posts.set(postId, { rules: [{ kind: 'purchase' }], shows: [mediaId], trashed: true });
+    await client.entitlement.create({
+      data: {
+        userId: fanId,
+        creatorId: a.creatorId,
+        resourceType: 'post',
+        resourceId: postId,
+        sourceType: 'manual',
+        startsAt: new Date(Date.now() - 60_000),
+      },
+    });
+    cleanups.push(async () => {
+      posts.delete(postId);
+    });
+    await client.media.update({ where: { id: mediaId }, data: { deletedAt: new Date() } });
+    const live = mediaKey(a.creatorId, mediaId, 'original');
+
+    // Before the worker moved it, it is served from where it was.
+    const before = await get(fan, fileUrl(a.creatorId, mediaId, 'original'));
+    expect(before.statusCode, before.body).toBe(302);
+    expect(new URL(String(before.headers.location)).pathname).toContain(live);
+
+    expect(await test.storage.move(live, trashKey(live))).toBe(true);
+    const after = await get(fan, fileUrl(a.creatorId, mediaId, 'original'));
+    expect(after.statusCode, after.body).toBe(302);
+    const link = new URL(String(after.headers.location));
+    expect(link.pathname).toContain(trashKey(live));
+    const download = await fetch(link);
+    expect(download.status).toBe(200);
+    expect(Buffer.from(await download.arrayBuffer())).toEqual(original);
+
+    // The team does not get the trash served, as before (F-59 keeps it for buyers).
+    expect((await get(a.owner, fileUrl(a.creatorId, mediaId, 'original'))).statusCode).toBe(404);
   });
 
   it('brings no file with a changed, expired or missing link (criterion 4)', async () => {
@@ -771,6 +834,8 @@ describe('getting a file', () => {
         glassShowDuration: true,
         glassShowFileDetails: true,
         glassText: '',
+        glassTeaser: 'none',
+        glassShowCommentCount: true,
       },
     });
     expect(await status(locked, 'blur-3')).toBe(302);

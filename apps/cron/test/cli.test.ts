@@ -289,7 +289,7 @@ describe('aera-cron', () => {
     }
   });
 
-  it('reports the onboarding of the last 30 days, measured with consent only', async () => {
+  it('reports the onboarding of the last 30 days and deletes what is older than 90 (F-37)', async () => {
     const now = new Date('2031-03-31T12:00:00.000Z');
     const db = createDatabase(testDb.url, { maxConnections: 1 });
     const subject = crypto.randomUUID();
@@ -299,9 +299,11 @@ describe('aera-cron', () => {
         ['types', 'completed', 30_000, 2],
         ['done', 'finished', 290_000, 1],
         ['name', 'completed', null, 40],
+        ['name', 'completed', null, 89],
+        ['name', 'completed', null, 91],
       ] as const) {
         await db.onboarding.recordEvent({
-          subject: daysAgo === 40 ? crypto.randomUUID() : subject,
+          subject: daysAgo > 30 ? crypto.randomUUID() : subject,
           step,
           kind,
           durationMs,
@@ -323,8 +325,18 @@ describe('aera-cron', () => {
         offerSkipped: 0,
         finished: 1,
         medianMsToDraft: 290_000,
+        retentionDays: 90,
+        deleted: 1,
       },
     });
+    const left = createDatabase(testDb.url, { maxConnections: 1 });
+    try {
+      const funnel = await left.onboarding.funnel({ from: new Date(0), to: now });
+      // 40 and 89 days ago stay; 91 days ago is gone.
+      expect(funnel.completed).toMatchObject({ name: 3 });
+    } finally {
+      await left.close();
+    }
   });
 
   it('aligns the job list', () => {

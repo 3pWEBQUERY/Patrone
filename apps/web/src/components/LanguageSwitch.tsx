@@ -1,25 +1,13 @@
-import { locales } from '@aera/i18n';
+import { locales, type Locale } from '@aera/i18n';
 import { getLocale, getTranslations } from 'next-intl/server';
-import { setLocale } from '../app/actions';
-import styles from './LanguageSwitch.module.css';
+import { LanguageForm } from './LanguageForm';
 
-/** Two buttons, one per interface language; works without JavaScript. */
+/** The language switch where the address has no language: the choice goes into a cookie. */
 export async function LanguageSwitch() {
   const [current, t] = await Promise.all([getLocale(), getTranslations('language')]);
-  return (
-    <form action={setLocale} className={styles.switch} role="group" aria-label={t('label')}>
-      {locales.map((locale) => (
-        <button
-          key={locale}
-          type="submit"
-          name="locale"
-          value={locale}
-          lang={locale}
-          aria-current={locale === current ? 'true' : undefined}
-        >
-          {t(locale)}
-        </button>
-      ))}
-    </form>
-  );
+  const names = Object.fromEntries(locales.map((locale) => [locale, t(locale)])) as Record<
+    Locale,
+    string
+  >;
+  return <LanguageForm current={current as Locale} label={t('label')} names={names} />;
 }

@@ -89,3 +89,15 @@
     flex-wrap: wrap;
   }
 }
+
+/* «Als name@beispiel.ch anmelden?» (F-33): a long address breaks anywhere. */
+.address {
+  overflow-wrap: anywhere;
+}
+
+/* The recovery code under the other ways to confirm (F-34). */
+.recovery {
+  margin-top: 34px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}

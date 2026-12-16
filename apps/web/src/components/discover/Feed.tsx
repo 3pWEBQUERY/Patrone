@@ -62,7 +62,7 @@ export function Feed({ variant, initial, initialQuery }: FeedProps) {
   /** The query the shown cards answer; a new one asks the server. */
   const answered = useRef<FeedQuery | null>(initial === null ? null : initialQuery);
   const told = useRef(false);
-  const { learnSaved, setPersonal: shellPersonal, announce } = shell;
+  const { learnSaved, setPersonal: shellPersonal, announce, locale } = shell;
 
   // What the server rendered: the watch list and the order it followed.
   useEffect(() => {
@@ -107,11 +107,11 @@ export function Feed({ variant, initial, initialQuery }: FeedProps) {
         );
         setEntrance((n) => n + 1);
         if (told.current) announce(d('found', { count: result.data.total }));
-        if (variant === 'page') window.history.replaceState(null, '', discoverHref(query));
+        if (variant === 'page') window.history.replaceState(null, '', discoverHref(query, locale));
       },
     );
     return () => controller.abort();
-  }, [query, limit, attempt, variant, d, announce, learnSaved, shellPersonal]);
+  }, [query, limit, attempt, variant, d, announce, learnSaved, shellPersonal, locale]);
 
   function choose(category: CategoryFilter) {
     told.current = true;
@@ -243,7 +243,7 @@ export function Feed({ variant, initial, initialQuery }: FeedProps) {
       )}
       {variant === 'home' && cards.length > 0 && (
         <div className={styles.more}>
-          <Link href={discoverHref(query)} className={styles.inkLink}>
+          <Link href={discoverHref(query, shell.locale)} className={styles.inkLink}>
             {d('seeAll')}
           </Link>
         </div>

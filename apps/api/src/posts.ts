@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   GLASS_SELECT,
   glassOfPost,
+  IN_TRASH,
   isUuid,
   loadPostRules,
   type PostSearchHit,
@@ -13,6 +14,7 @@ import {
 } from '@aera/db';
 import {
   choiceFromRules,
+  COLLECTION_KINDS,
   COLLECTIONS_MAX,
   effectiveGlass,
   GLASS_TEXT_MAX_LENGTH,
@@ -23,6 +25,7 @@ import {
   normalizeBody,
   normalizeLinkUrl,
   normalizeTag,
+  PINNED_POSTS_MAX,
   POLL_OPTIONS_MAX,
   pollOptionsProblem,
   POST_AUDIENCES,
@@ -33,17 +36,22 @@ import {
   postAccessProblem,
   postBodyProblem,
   postMediaProblem,
+  imageDescriptionProblem,
+  normalizeImageDescription,
   postRules,
   postTitleProblem,
   PRICE_KINDS,
+  refusedBody,
   rulesInForce,
   scheduleProblem,
   sellsSingly,
+  seriesPart,
   singleLine,
   TAG_MAX_LENGTH,
   tagKey,
   TAGS_PER_POST_MAX,
   tagsProblem,
+  TEASER_LENGTHS,
   type AccessRule,
   type GlassSettings,
   type PostAccessChoice,
@@ -65,7 +73,9 @@ import { checkSalePrices, salePrices, type TierEditView } from './offers.js';
  *
  * - The text is stored in two parts, above and below the paywall mark (V-3).
  *   A fan the check refuses gets the free part and only the length of the
- *   locked one; the locked text never leaves the server (rule 4).
+ *   locked one; the locked text never leaves the server (rule 4). Without a
+ *   mark, the teaser of the glass lets the start through, cut by the server
+ *   for each refused fan (F-44).
  * - Uploads are locked or open one by one (V-4). A refused fan gets the open
  *   ones, the number of the locked ones and their blurred previews (M-3).
  * - The frosted glass of the page, or a post's own, decides what else a
@@ -141,6 +151,10 @@ export const glassSettingsView = z.object({
   showFileDetails: z.boolean(),
   /** The creator's words over the glass; empty for none. */
   text: z.string(),
+  /** How much of a post without the mark a fan without access reads (F-44). */
+  teaser: z.enum(TEASER_LENGTHS),
+  /** How many comments the post has (F-46). */
+  showCommentCount: z.boolean(),
 });
 
 export const glassSettingsBody = z.object({
@@ -151,6 +165,8 @@ export const glassSettingsBody = z.object({
   showDuration: z.boolean(),
   showFileDetails: z.boolean(),
   text: z.string().max(GLASS_TEXT_MAX_LENGTH * 4),
+  teaser: z.enum(TEASER_LENGTHS),
+  showCommentCount: z.boolean(),
 });
 
 /** The settings a save holds, once the text is checked. */
@@ -187,6 +203,8 @@ const postMediaView = z.object({
   status: z.enum(MEDIA_STATUSES),
   /** V-4: opens only with the post. */
   locked: z.boolean(),
+  /** F-43: what a picture shows, for screen readers; null without one. */
+  description: z.string().nullable(),
 });
 
 export const postEditView = z.object({
@@ -204,6 +222,10 @@ export const postEditView = z.object({
   demotedWithTierId: z.string().nullable(),
   /** Locked by the moderation (A-4): kept for the team to delete, shown to nobody. */
   lockedAt: z.date().nullable(),
+  /** Held at the top of «Beiträge» since (F-46). */
+  pinnedAt: z.date().nullable(),
+  /** Someone bought it on its own: deleted, it stays for them in their library (F-59). */
+  sold: z.boolean(),
   access: accessView,
   /** What fans without access find: the post behind the glass, its title, or nothing (M-8). */
   visibility: z.enum(POST_VISIBILITIES),
@@ -258,6 +280,8 @@ const fanMediaView = z.object({
   height: z.number().int().nullable(),
   /** The stored versions, for /v1/creators/:creatorId/media/:mediaId/files/:variant. */
   variants: z.array(z.string()),
+  /** F-43: the picture's text alternative; it comes only with the file. */
+  description: z.string().nullable(),
 });
 
 const fanPriceView = z.object({
@@ -335,6 +359,29 @@ export const postFanView = z.object({
   linkUrl: z.string().nullable(),
   /** Keywords, where the title is shown; a filter finds the post by them. */
   tags: z.array(z.string()),
+  /** Held at the top of «Beiträge» by the creator (F-46). */
+  pinned: z.boolean(),
+  /**
+   * How many comments it has (F-46); null when the glass hides the number
+   * from a viewer without access.
+   */
+  comments: z.number().int().nullable(),
+  /** One heart per person (F-46); only for who may read the post. */
+  hearts: z.object({ count: z.number().int(), mine: z.boolean() }).nullable(),
+  /**
+   * Its place in a series (F-47), counted among the parts this viewer
+   * finds; null when it is in none.
+   */
+  series: z
+    .object({
+      id: z.string(),
+      title: z.string(),
+      part: z.number().int(),
+      parts: z.number().int(),
+      /** The part after it; null for the last. */
+      next: z.string().nullable(),
+    })
+    .nullable(),
   /** How a closed post opens; null when open. */
   unlock: z
     .object({
@@ -362,12 +409,24 @@ export const collectionFanView = z.object({
   id: z.string(),
   title: z.string(),
   description: z.string(),
+  /** A series lists its parts in order (F-47). */
+  kind: z.enum(COLLECTION_KINDS),
 });
 
 export type PostFanView = z.infer<typeof postFanView>;
 export type FanPostsView = z.infer<typeof fanPostsView>;
 
 // ── Loading ───────────────────────────────────────────────────────────
+
+/**
+ * A comment fans see (F-46): not deleted, not locked, and not answering a
+ * locked one. A deleted comment with answers keeps its place without text.
+ */
+export const SHOWN_COMMENT = {
+  removedAt: null,
+  lockedAt: null,
+  OR: [{ parentId: null }, { parent: { lockedAt: null } }],
+} as const satisfies Prisma.PostCommentWhereInput;
 
 const POST_SELECT = {
   id: true,
@@ -380,11 +439,13 @@ const POST_SELECT = {
   publishedAt: true,
   demotedWithTierId: true,
   lockedAt: true,
+  pinnedAt: true,
   linkUrl: true,
   visibility: true,
   ...GLASS_SELECT,
   createdAt: true,
   updatedAt: true,
+  deletedAt: true,
   prices: {
     where: { supersededAt: null },
     select: { currency: true, kind: true, amount: true, suggestedAmount: true, converted: true },
@@ -393,6 +454,7 @@ const POST_SELECT = {
     orderBy: { position: 'asc' },
     select: {
       locked: true,
+      description: true,
       media: {
         select: {
           id: true,
@@ -422,6 +484,13 @@ const POST_SELECT = {
     select: { collectionId: true },
   },
   mailing: { select: { state: true, sentAt: true, recipients: true } },
+  _count: {
+    select: {
+      hearts: true,
+      comments: { where: SHOWN_COMMENT },
+      orders: { where: { status: 'paid' } },
+    },
+  },
 } as const satisfies Prisma.PostSelect;
 
 type PostRow = Awaited<ReturnType<typeof findPosts>>[number];
@@ -448,11 +517,17 @@ function byCurrencies(currencies: readonly string[]) {
 const isPostPurpose = (purpose: string): purpose is (typeof POST_PURPOSES)[number] =>
   (POST_PURPOSES as readonly string[]).includes(purpose);
 
-/** Uploads still there (the trash is not shown), in their order. */
+/**
+ * Uploads still there (the trash is not shown), in their order. A post in
+ * the trash (F-59) has the uploads that went there with it.
+ */
 function uploadsOf(row: PostRow) {
-  return row.media.flatMap(({ locked, media }) =>
-    media.deletedAt === null && isPostPurpose(media.purpose)
-      ? [{ ...media, purpose: media.purpose, locked }]
+  const withPost = (deletedAt: Date | null) =>
+    deletedAt === null ||
+    (row.deletedAt !== null && deletedAt.getTime() === row.deletedAt.getTime());
+  return row.media.flatMap(({ locked, description, media }) =>
+    withPost(media.deletedAt) && isPostPurpose(media.purpose)
+      ? [{ ...media, purpose: media.purpose, locked, description }]
       : [],
   );
 }
@@ -479,6 +554,8 @@ function editViewOf(
     publishedAt: row.publishedAt,
     demotedWithTierId: row.demotedWithTierId,
     lockedAt: row.lockedAt,
+    pinnedAt: row.pinnedAt,
+    sold: row._count.orders > 0,
     access: accessOf(rules),
     visibility: row.visibility,
     glass: glassOfPost(row),
@@ -498,6 +575,7 @@ function editViewOf(
       byteSize: Number(media.byteSize),
       status: media.status,
       locked: media.locked,
+      description: media.description,
     })),
     poll:
       row.kind === 'poll'
@@ -585,7 +663,7 @@ export interface FanContext {
   /** The frosted glass of the page, for posts without their own. */
   readonly glass: GlassSettings;
   readonly currencies: readonly string[];
-  /** The viewer whose votes are shown; null for guests and previews. */
+  /** The viewer whose votes and hearts are shown; null for guests and previews. */
   readonly voterId: string | null;
   readonly now: Date;
 }
@@ -612,9 +690,16 @@ export interface FanFilter {
   /** The key of a keyword. */
   readonly tagKey: string | null;
   readonly collectionId: string | null;
+  /** The collection is a series: its parts in their order, unless searched (F-47). */
+  readonly inOrder: boolean;
 }
 
-export const NO_FILTER: FanFilter = { terms: [], tagKey: null, collectionId: null };
+export const NO_FILTER: FanFilter = {
+  terms: [],
+  tagKey: null,
+  collectionId: null,
+  inOrder: false,
+};
 
 /** One round of reading: the posts this viewer finds, and where it ended. */
 interface Round {
@@ -652,6 +737,8 @@ async function readRound(
   filter: FanFilter,
   after: PostCursor | null,
   size: number,
+  /** Posts shown at the top already: the pinned ones (F-46). */
+  excluded: readonly string[] = [],
 ): Promise<Round> {
   const { tenant, now } = context;
   let views: PostFanView[];
@@ -661,6 +748,7 @@ async function readRound(
     const where: Prisma.PostWhereInput = {
       AND: [
         liveWhere(now),
+        ...(excluded.length === 0 ? [] : [{ id: { notIn: [...excluded] } }]),
         ...(after === null ? [] : [afterWhere(after)]),
         ...(filter.tagKey === null ? [] : [{ tags: { some: { key: filter.tagKey } } }]),
         ...(filter.collectionId === null
@@ -707,9 +795,98 @@ async function readRound(
   return { views, last, read };
 }
 
+/** Where the parts of a series were read to: the place and the post (F-47). */
+interface PartCursor {
+  readonly position: number;
+  readonly id: string;
+}
+
+/**
+ * The parts of a series this viewer finds, in the creator's order, after
+ * `after`. Ties in the place (two parts added at once) go by the post.
+ */
+async function readSeriesRound(
+  context: FanContext,
+  filter: FanFilter & { readonly collectionId: string },
+  after: PartCursor | null,
+  size: number,
+): Promise<{ views: PostFanView[]; last: PartCursor | null; read: number }> {
+  const { tenant, now } = context;
+  const parts = await tenant.collectionPost.findMany({
+    where: {
+      collectionId: filter.collectionId,
+      collection: { deletedAt: null },
+      post: { AND: [{ deletedAt: null }, liveWhere(now)] },
+      ...(after === null
+        ? {}
+        : {
+            OR: [
+              { position: { gt: after.position } },
+              { position: after.position, postId: { gt: after.id } },
+            ],
+          }),
+    },
+    orderBy: [{ position: 'asc' }, { postId: 'asc' }],
+    take: size,
+    select: { postId: true, position: true },
+  });
+  const ids = parts.map((part) => part.postId);
+  const rows = await findPosts(
+    tenant,
+    { AND: [{ id: { in: ids } }, liveWhere(now)] },
+    NEWEST_FIRST,
+    size,
+  );
+  const place = new Map(ids.map((id, index) => [id, index]));
+  rows.sort((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0));
+  let views = await fanViewsOf(context, rows);
+  const { tagKey: key } = filter;
+  if (key !== null) views = views.filter((view) => view.tags.some((tag) => tagKey(tag) === key));
+  const end = parts.at(-1);
+  return {
+    views,
+    last: end === undefined ? null : { position: end.position, id: end.postId },
+    read: parts.length,
+  };
+}
+
+/**
+ * Reads round by round until a page is full: a round may find posts this
+ * viewer does not see. The cursor is the last post shown, or the last one
+ * read when the rounds ran out.
+ */
+async function pageOf<C extends { readonly id: string }>(
+  read: (
+    after: C | null,
+    size: number,
+  ) => Promise<{ views: PostFanView[]; last: C | null; read: number }>,
+  start: C | null,
+): Promise<FanPostsView> {
+  let after = start;
+  const shown: PostFanView[] = [];
+  let more = true;
+  for (let round = 0; round < FAN_ROUNDS && more && shown.length <= POSTS_PAGE_SIZE; round += 1) {
+    const size = round === 0 ? POSTS_PAGE_SIZE + 1 : FAN_ROUND_SIZE;
+    const result = await read(after, size);
+    shown.push(...result.views);
+    more = result.read === size && result.last !== null;
+    if (result.last !== null) after = result.last;
+  }
+  const posts = shown.slice(0, POSTS_PAGE_SIZE);
+  let next: string | null = null;
+  const end = posts.at(-1);
+  if (shown.length > POSTS_PAGE_SIZE && end !== undefined) next = encodeFanCursor(end.id);
+  // Every post read so far was looked at; the next page goes on after the last.
+  else if (more && after !== null) next = encodeFanCursor(after.id);
+  return { posts, next };
+}
+
+const invalidCursor = () => new ApiError(400, 'cursor_invalid', 'The cursor is not valid');
+
 /**
  * The live posts of a creator as fans see them, the newest first, narrowed
- * by a search, a keyword or a collection.
+ * by a search, a keyword or a collection; the parts of a series in their
+ * order (F-47).
  */
 export async function fanPosts(
   context: FanContext,
@@ -717,6 +894,23 @@ export async function fanPosts(
   filter: FanFilter = NO_FILTER,
 ): Promise<FanPostsView> {
   const { tenant } = context;
+  const { collectionId } = filter;
+  if (filter.inOrder && filter.terms.length === 0 && collectionId !== null) {
+    let after: PartCursor | null = null;
+    if (afterId !== null) {
+      // The part the page before ended with, also if it went to the trash since.
+      const found = await tenant.collectionPost.findFirst({
+        where: { collectionId, postId: afterId },
+        select: { position: true },
+      });
+      if (found === null) throw invalidCursor();
+      after = { position: found.position, id: afterId };
+    }
+    return pageOf(
+      (from, size) => readSeriesRound(context, { ...filter, collectionId }, from, size),
+      after,
+    );
+  }
   let after: PostCursor | null = null;
   if (afterId !== null) {
     // The post the page before ended with, also if it went to the trash since.
@@ -726,27 +920,26 @@ export async function fanPosts(
         where: { id: afterId, deletedAt: { not: null } },
         select: { publishedAt: true },
       }));
-    if (found?.publishedAt == null) {
-      throw new ApiError(400, 'cursor_invalid', 'The cursor is not valid');
-    }
+    if (found?.publishedAt == null) throw invalidCursor();
     after = { at: found.publishedAt, id: afterId };
   }
-  const shown: PostFanView[] = [];
-  let more = true;
-  for (let round = 0; round < FAN_ROUNDS && more && shown.length <= POSTS_PAGE_SIZE; round += 1) {
-    const size = round === 0 ? POSTS_PAGE_SIZE + 1 : FAN_ROUND_SIZE;
-    const { views, last, read } = await readRound(context, filter, after, size);
-    shown.push(...views);
-    more = read === size && last !== null;
-    if (last !== null) after = last;
-  }
-  const posts = shown.slice(0, POSTS_PAGE_SIZE);
-  let next: string | null = null;
-  const end = posts.at(-1);
-  if (shown.length > POSTS_PAGE_SIZE && end !== undefined) next = encodeFanCursor(end.id);
-  // Every post read so far was looked at; the next page goes on after the last.
-  else if (more && after !== null) next = encodeFanCursor(after.id);
-  return { posts, next };
+  // Without a filter, the pinned posts come first and only there (F-46).
+  const unfiltered = filter.terms.length === 0 && filter.tagKey === null && collectionId === null;
+  const pinned = unfiltered
+    ? await findPosts(
+        tenant,
+        { AND: [{ pinnedAt: { not: null } }, liveWhere(context.now)] },
+        [{ pinnedAt: 'desc' }, { id: 'desc' }],
+        PINNED_POSTS_MAX,
+      )
+    : [];
+  const excluded = pinned.map((row) => row.id);
+  const page = await pageOf(
+    (from, size) => readRound(context, filter, from, size, excluded),
+    after,
+  );
+  if (after !== null || pinned.length === 0) return page;
+  return { posts: [...(await fanViewsOf(context, pinned)), ...page.posts], next: page.next };
 }
 
 /**
@@ -760,7 +953,7 @@ export function fanCollections(
   return tenant.collection.findMany({
     where: { posts: { some: { post: { AND: [{ deletedAt: null }, liveWhere(now)] } } } },
     orderBy: [{ position: 'desc' }, { id: 'desc' }],
-    select: { id: true, title: true, description: true },
+    select: { id: true, title: true, description: true, kind: true },
   });
 }
 
@@ -776,12 +969,48 @@ export async function fanPost(context: FanContext, postId: string): Promise<Post
   return view ?? null;
 }
 
+/**
+ * The live posts among `postIds` this viewer finds on the page, and whether
+ * they see only the preview (F-72): what a view counts as, by the same
+ * access check that showed them. Posts the viewer does not find are left out.
+ */
+export async function seenPosts(
+  context: FanContext,
+  postIds: readonly string[],
+): Promise<{ postId: string; preview: boolean }[]> {
+  const ids = [...new Set(postIds)];
+  if (ids.length === 0) return [];
+  const rows = await findPosts(
+    context.tenant,
+    { AND: [{ id: { in: ids } }, liveWhere(context.now)] },
+    [{ id: 'asc' }],
+    ids.length,
+  );
+  const views = await fanViewsOf(context, rows);
+  return views.map((view) => ({ postId: view.id, preview: !view.open }));
+}
+
+/**
+ * A post in the trash that was live, as its buyer reads it in the library
+ * (F-59); null when the access check does not open it to this viewer.
+ */
+export async function boughtPost(context: FanContext, postId: string): Promise<PostFanView | null> {
+  const rows = await findPosts(
+    context.tenant,
+    { id: postId, ...IN_TRASH, AND: [liveWhere(context.now)] },
+    [{ id: 'asc' }],
+    1,
+  );
+  const [view] = await fanViewsOf(context, rows);
+  return view?.open === true ? view : null;
+}
+
 /** The posts a viewer finds, in their order; hidden ones are left out (M-8). */
 async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promise<PostFanView[]> {
   const { tenant, tiers, currencies, voterId, now } = context;
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
-  const [decisions, rules, votes] = await Promise.all([
+  const [decisions, rules, votes, hearts, series] = await Promise.all([
     context.decide(ids),
     loadPostRules(tenant, ids),
     voterId === null
@@ -790,8 +1019,16 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
           where: { userId: voterId, postId: { in: ids } },
           select: { postId: true, optionId: true },
         }),
+    voterId === null
+      ? Promise.resolve([])
+      : tenant.postHeart.findMany({
+          where: { userId: voterId, postId: { in: ids } },
+          select: { postId: true },
+        }),
+    seriesOf(context, ids),
   ]);
   const myVotes = new Map(votes.map((vote) => [vote.postId, vote.optionId]));
+  const myHearts = new Set(hearts.map((heart) => heart.postId));
   const paidTiers = tiers.filter((tier) => tier.kind === 'paid');
   const paidTierIds = paidTiers.map((tier) => tier.id);
   const freeTier = tiers.some((tier) => tier.kind === 'free');
@@ -807,6 +1044,8 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
     const settings = effectiveGlass(context.glass, glassOfPost(row));
     // What the glass lets through; a reader of the post sees all of it.
     const glass = open ? null : glassView(row.visibility, settings);
+    // The free part above the mark; without a mark, the teaser (F-44).
+    const refused = refusedBody({ free: row.freeBody, locked: row.lockedBody }, settings.teaser);
     if (glass?.listed === false) return [];
     const uploads = uploadsOf(row).filter((media) => media.status === 'ready');
     const openUploads = uploads.filter((media) => !media.locked);
@@ -836,10 +1075,10 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
                 text: settings.text,
               },
         body: {
-          free: glass === null || glass.teaser ? row.freeBody : '',
+          free: glass === null ? row.freeBody : glass.teaser ? refused.free : '',
           locked: open ? row.lockedBody : null,
         },
-        lockedLength: glass?.teaser === true ? [...row.lockedBody].length : 0,
+        lockedLength: glass?.teaser === true ? refused.lockedLength : 0,
         media: shown.map((media) => ({
           id: media.id,
           purpose: media.purpose,
@@ -849,6 +1088,7 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
           width: media.width,
           height: media.height,
           variants: storedVariants.parse(media.variants).map((variant) => variant.name),
+          description: media.description,
         })),
         lockedMedia: glass === null ? 0 : glass.lockedMedia ? lockedUploads.length : null,
         lockedPreviews:
@@ -897,12 +1137,69 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
             : null,
         linkUrl: open ? row.linkUrl : null,
         tags: glass === null || glass.title ? row.tags.map((entry) => entry.tag) : [],
+        pinned: row.pinnedAt !== null,
+        comments: glass === null || glass.commentCount ? row._count.comments : null,
+        hearts: open ? { count: row._count.hearts, mine: myHearts.has(row.id) } : null,
+        series: series.get(row.id) ?? null,
         unlock: open
           ? null
           : unlockOf(row, inForce, choice, { paidTiers, paidTierIds, freeTier, order, now }),
       },
     ];
   });
+}
+
+type SeriesView = NonNullable<PostFanView['series']>;
+
+/**
+ * Where the posts stand in their series (F-47), among the parts this viewer
+ * finds: a part hidden from them (M-8) is not counted, so the numbers do
+ * not tell of it. A post is in one series at most; should one be in two (a
+ * series back from the trash), the first counts.
+ */
+async function seriesOf(
+  context: FanContext,
+  ids: readonly string[],
+): Promise<Map<string, SeriesView>> {
+  const { tenant, now } = context;
+  const found = new Map<string, SeriesView>();
+  const memberships = await tenant.collectionPost.findMany({
+    where: {
+      postId: { in: [...ids] },
+      collection: { kind: 'series', deletedAt: null },
+    },
+    orderBy: { collectionId: 'asc' },
+    select: { postId: true, collectionId: true, collection: { select: { title: true } } },
+  });
+  if (memberships.length === 0) return found;
+  const seriesIds = [...new Set(memberships.map((entry) => entry.collectionId))];
+  const parts = await tenant.collectionPost.findMany({
+    where: {
+      collectionId: { in: seriesIds },
+      post: { AND: [{ deletedAt: null }, { publishedAt: { not: null } }, liveWhere(now)] },
+    },
+    orderBy: [{ position: 'asc' }, { postId: 'asc' }],
+    select: { collectionId: true, postId: true, post: { select: { visibility: true } } },
+  });
+  const decisions = await context.decide([...new Set(parts.map((part) => part.postId))]);
+  const listed = new Map<string, string[]>();
+  for (const part of parts) {
+    const decision = decisions.get(part.postId);
+    if (decision === undefined || isHidden(decision)) continue;
+    if (!decision.allowed && part.post.visibility === 'hidden') continue;
+    listed.set(part.collectionId, [...(listed.get(part.collectionId) ?? []), part.postId]);
+  }
+  for (const entry of memberships) {
+    if (found.has(entry.postId)) continue;
+    const place = seriesPart(listed.get(entry.collectionId) ?? [], entry.postId);
+    if (place === null) continue;
+    found.set(entry.postId, {
+      id: entry.collectionId,
+      title: entry.collection.title,
+      ...place,
+    });
+  }
+  return found;
 }
 
 /** A post the access check does not know for this viewer, or locked for everyone. */
@@ -977,7 +1274,16 @@ export const postBody = z.object({
   title: z.string().max(1000),
   /** Split at the paywall mark by the editor (V-3). */
   body: z.object({ free: z.string().max(20_000), locked: z.string().max(20_000) }),
-  media: z.array(z.object({ id: z.uuid(), locked: z.boolean() })).max(40),
+  media: z
+    .array(
+      z.object({
+        id: z.uuid(),
+        locked: z.boolean(),
+        /** F-43: only for pictures; empty counts as none. */
+        description: z.string().max(4000).nullable().default(null),
+      }),
+    )
+    .max(40),
   pollOptions: z.array(z.string().max(1000)).max(POLL_OPTIONS_MAX * 2),
   linkUrl: z.string().max(5000).nullable(),
   access: accessBody,
@@ -1020,7 +1326,11 @@ export interface CheckedPost extends CheckedAccess {
   readonly title: string;
   readonly freeBody: string;
   readonly lockedBody: string;
-  readonly media: readonly { readonly mediaId: string; readonly locked: boolean }[];
+  readonly media: readonly {
+    readonly mediaId: string;
+    readonly locked: boolean;
+    readonly description: string | null;
+  }[];
   readonly pollOptions: readonly string[];
   readonly linkUrl: string | null;
   readonly status: PostStatus;
@@ -1087,6 +1397,20 @@ export function checkPost(
   if (new Set(body.media.map((media) => media.id)).size !== body.media.length) {
     throw unprocessable('media_repeated', 'Each upload once');
   }
+  const media = body.media.map((upload) => ({
+    mediaId: upload.id,
+    locked: upload.locked,
+    description: normalizeImageDescription(upload.description),
+  }));
+  for (const upload of media) {
+    if (upload.description === null) continue;
+    if (purposeFor(kind) !== 'image') {
+      throw unprocessable('media_description_not_allowed', 'Only a picture has a description');
+    }
+    if (imageDescriptionProblem(upload.description) !== null) {
+      throw unprocessable('media_description_too_long', 'The description is too long');
+    }
+  }
 
   let pollOptions: string[] = [];
   if (kind === 'poll') {
@@ -1130,7 +1454,7 @@ export function checkPost(
     title,
     freeBody: parts.free,
     lockedBody: parts.locked,
-    media: body.media.map((media) => ({ mediaId: media.id, locked: media.locked })),
+    media,
     pollOptions,
     linkUrl,
     status: body.status,

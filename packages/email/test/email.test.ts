@@ -15,6 +15,7 @@ import {
   inboxNoticeMailJobId,
   inboxNotifyJobId,
   inboxPaidMailJobId,
+  membershipNoticeMail,
   NOTIFICATION_KINDS,
   PAYMENTS_TRANSFER_JOB_OPTIONS,
   paymentsClosureJobId,
@@ -101,6 +102,40 @@ describe('consent e-mail', () => {
     const email = renderEmail(consent('en'));
     expect(email.subject).toBe('Your consent is requested for “Mara <Lindqvist>”');
     expect(email.html).toContain('View the request');
+  });
+});
+
+describe('payout setup e-mail (F-53)', () => {
+  const setup = (locale: 'de-CH' | 'en' = 'de-CH'): EmailJob => ({
+    kind: 'payout_setup',
+    to: 'eva@example.test',
+    locale,
+    url: 'http://aera.localhost:3000/auszahlung-einrichten#token=abc',
+    pageName: 'Mara <Lindqvist>',
+    requester: 'mara@example.test',
+    validDays: 7,
+  });
+
+  it('says for which page, that the account is in their name, and how long the link works', () => {
+    const email = renderEmail(setup());
+    expect(email.subject).toBe('Auszahlung für «Mara <Lindqvist>» einrichten');
+    expect(email.text).toContain(
+      'Diese Person hinterlegt ihre Angaben und ihr Bankkonto bei unserem Zahlungsanbieter Stripe.',
+    );
+    expect(email.text).toContain(
+      'Auszahlung einrichten: http://aera.localhost:3000/auszahlung-einrichten#token=abc',
+    );
+    expect(email.text).toContain('Der Link gilt 7 Tage.');
+    expect(email.html).toContain('Mara &lt;Lindqvist&gt;');
+    expect(email.html).not.toContain('<Lindqvist>');
+    expect(email.text).not.toContain('ß');
+  });
+
+  it('speaks English', () => {
+    const email = renderEmail(setup('en'));
+    expect(email.subject).toBe('Set up payouts for “Mara <Lindqvist>”');
+    expect(email.html).toContain('Set up payouts');
+    expect(email.text).toContain('valid for 7 days');
   });
 });
 
@@ -684,6 +719,7 @@ describe('membership e-mails (section 20, F-64)', () => {
     from: null,
     timeZone: 'Europe/Zurich',
     url: 'https://aera.test/konto/mitgliedschaften',
+    alsoMember: false,
     ...overrides,
   });
 
@@ -700,6 +736,32 @@ describe('membership e-mails (section 20, F-64)', () => {
     expect(email.html).toContain('href="https://aera.test/konto/mitgliedschaften"');
     expect(email.html).toContain('Unterstützer, CHF 5.00 im Monat');
     expect(email.headers).toBeUndefined();
+  });
+
+  it('warns of a second membership at the page when the account has one (F-65)', () => {
+    const warning =
+      'Dein Konto hat bei Mara Lindqvist schon eine andere Mitgliedschaft. Beide werden belastet.';
+    expect(renderEmail(notice()).text).not.toContain(warning);
+    const email = renderEmail(notice({ alsoMember: true }));
+    expect(email.text).toContain(warning);
+    expect(email.text).toContain(
+      'kündige eine der beiden unter «Mitgliedschaften» in deinem Konto.',
+    );
+    expect(email.html).toContain('Beide werden belastet.');
+    const english = renderEmail(notice({ alsoMember: true, locale: 'en' }));
+    expect(english.text).toContain(
+      'Your account already has another membership with Mara Lindqvist. Both will be charged.',
+    );
+    // Only the e-mail about joining warns.
+    expect(renderEmail(notice({ alsoMember: true, event: 'changed' })).text).not.toContain(
+      'Beide werden belastet.',
+    );
+  });
+
+  it('reads an older job without the warning as none (F-65)', () => {
+    const older: Record<string, unknown> = { ...notice() };
+    delete older.alsoMember;
+    expect(membershipNoticeMail.parse(older).alsoMember).toBe(false);
   });
 
   it('names the new tier, the pause and the end of a cancelled membership', () => {
@@ -1244,6 +1306,95 @@ describe('inbox events (section 24, F-73 point 10)', () => {
   });
 });
 
+describe('appeals and the answer to reports (F-49, points 5 and 6)', () => {
+  type Notice = Extract<EmailJob, { kind: 'moderation_notice' }>;
+  const lock = (overrides: Partial<Notice> = {}): Notice => ({
+    kind: 'moderation_notice',
+    to: 'mara@example.test',
+    locale: 'de-CH',
+    action: 'lock',
+    concerns: { type: 'post', name: 'Neue Demo' },
+    reason: 'Fremde Musik ohne Rechte.',
+    appeal: {
+      url: 'https://aera.localhost/widerspruch#abc',
+      expiresAt: '2027-06-15T12:00:00.000Z',
+      timeZone: 'Europe/Zurich',
+    },
+    ...overrides,
+  });
+
+  it('offers the appeal with a lock, and until when', () => {
+    const email = renderEmail(lock());
+    expect(email.text).toContain(
+      'Bist du nicht einverstanden? Dann lege bis am 15. Juni 2027 Widerspruch ein. Eine andere Person der Moderation prüft ihn und antwortet dir per E-Mail.',
+    );
+    expect(email.text).toContain('Widerspruch einlegen: https://aera.localhost/widerspruch#abc');
+    expect(email.html).toContain('href="https://aera.localhost/widerspruch#abc"');
+    const en = renderEmail(lock({ locale: 'en' }));
+    expect(en.text).toContain('Then appeal by June 15, 2027.');
+    // An unlock has nothing to appeal.
+    expect(renderEmail(lock({ action: 'unlock' })).text).not.toContain('Widerspruch');
+    expect(renderEmail(lock({ appeal: undefined })).text).not.toContain('Widerspruch');
+    expect(emailJob.safeParse(lock()).success).toBe(true);
+    const appeal = { ...(lock().appeal as NonNullable<Notice['appeal']>) };
+    expect(
+      emailJob.safeParse(lock({ appeal: { ...appeal, url: 'javascript:alert(1)' } })).success,
+    ).toBe(false);
+  });
+
+  it('tells the person concerned that the lock stays, with the reason', () => {
+    const job = {
+      kind: 'appeal_rejected' as const,
+      to: 'mara@example.test',
+      locale: 'de-CH' as const,
+      concerns: { type: 'post' as const, name: 'Neue <Demo>' },
+      reason: 'Die Rechte liegen beim Label.',
+    };
+    expect(emailJob.safeParse(job).success).toBe(true);
+    const email = renderEmail(job);
+    expect(email.subject).toBe('Dein Widerspruch: dein Beitrag bleibt gesperrt');
+    expect(email.text).toContain(
+      'Die Moderation von Aera hat deinen Widerspruch geprüft. Dein Beitrag «Neue <Demo>» bleibt gesperrt.',
+    );
+    expect(email.text).toContain('Begründung der Moderation:\nDie Rechte liegen beim Label.');
+    expect(email.html).toContain('Neue &lt;Demo&gt;');
+    const account = renderEmail({ ...job, locale: 'en', concerns: { type: 'account' } });
+    expect(account.subject).toBe('Your appeal: your account stays locked');
+    expect(account.text).toContain('Your account stays locked.');
+  });
+
+  it('answers the person who reported, without the reason', () => {
+    const job = {
+      kind: 'report_closed' as const,
+      to: 'fan@example.test',
+      locale: 'de-CH' as const,
+      outcome: 'locked' as const,
+      concerns: { type: 'post' as const, name: 'Neue Demo' },
+    };
+    expect(emailJob.safeParse(job).success).toBe(true);
+    const locked = renderEmail(job);
+    expect(locked.subject).toBe('Deine Meldung ist bearbeitet');
+    expect(locked.text).toContain(
+      'Danke für deine Meldung. Die Moderation von Aera hat den Beitrag «Neue Demo» gesperrt.',
+    );
+    expect(locked.text).toContain('Die Begründung erfährt nur, wen die Entscheidung betrifft.');
+    expect(
+      renderEmail({ ...job, outcome: 'dismissed', concerns: { type: 'comment', name: null } }).text,
+    ).toContain('Die Moderation von Aera hat den Kommentar geprüft und nichts gesperrt.');
+    const en = renderEmail({
+      ...job,
+      locale: 'en',
+      outcome: 'dismissed',
+      concerns: { type: 'page', name: 'Mara' },
+    });
+    expect(en.subject).toBe('Your report has been dealt with');
+    expect(en.text).toContain(
+      'The moderation of Aera reviewed the page “Mara” and locked nothing.',
+    );
+    expect(emailJob.safeParse({ ...job, outcome: 'open' }).success).toBe(false);
+  });
+});
+
 describe('the kinds of e-mail one can end (F-6, section 24)', () => {
   it('are the fan’s and the team’s, each once', () => {
     expect([...FAN_NOTIFICATION_KINDS, ...TEAM_NOTIFICATION_KINDS].sort()).toEqual(
@@ -1397,6 +1548,74 @@ describe('page closing e-mails (section 20a, F-13, F-69)', () => {
     expect(emailJob.safeParse(closing({ access: 'until', date: null })).success).toBe(false);
     expect(emailJob.safeParse(closing({ access: 'ended', date: null })).success).toBe(true);
     // Renewing again is told only once the closure is withdrawn.
+    expect(emailJob.safeParse(closing({ access: 'renews' })).success).toBe(false);
+    expect(emailJob.safeParse(closing({ event: 'withdrawn', access: 'renews' })).success).toBe(
+      true,
+    );
+  });
+});
+
+describe('tier closing e-mails (F-63)', () => {
+  type Closing = Extract<EmailJob, { kind: 'tier_closing' }>;
+  const closing = (overrides: Partial<Closing> = {}): Closing => ({
+    kind: 'tier_closing',
+    to: 'fan@example.test',
+    locale: 'de-CH',
+    event: 'closing',
+    pageName: 'Mara Lindqvist',
+    tierName: 'Backstage',
+    access: 'until',
+    // Late evening in Zurich, already the next day in UTC.
+    date: '2026-12-19T23:30:00.000Z',
+    timeZone: 'Europe/Zurich',
+    url: 'https://aera.test/konto/mitgliedschaften',
+    ...overrides,
+  });
+
+  it('tells a member that the tier ends with the paid period, and nothing more is charged', () => {
+    const email = renderEmail(closing());
+    expect(email.subject).toBe('Die Stufe «Backstage» bei Mara Lindqvist endet');
+    expect(email.text).toContain(
+      'Mara Lindqvist hat die Stufe «Backstage» gelöscht. Danke, dass du sie als Mitglied unterstützt hast!',
+    );
+    expect(email.text).toContain(
+      'Bis 20. Dezember 2026 bleibt alles für dich offen. Deine Mitgliedschaft verlängert sich nicht mehr, und dir wird dafür nichts mehr abgebucht.',
+    );
+    expect(email.text).toContain(
+      'Mitgliedschaft ansehen: https://aera.test/konto/mitgliedschaften',
+    );
+    expect(email.html).toContain('Eine Nachricht zu deiner Mitgliedschaft bei Mara Lindqvist');
+    const ended = renderEmail(closing({ access: 'ended', date: null }));
+    expect(ended.text).toContain('Deine Mitgliedschaft ist beendet.');
+    expect(ended.text).not.toContain('abgebucht');
+  });
+
+  it('tells a member with a planned change that it falls away, and that the tier stays', () => {
+    const dropped = renderEmail(closing({ event: 'change_dropped', access: 'renews' }));
+    expect(dropped.subject).toBe('Dein Wechsel zu «Backstage» bei Mara Lindqvist fällt weg');
+    expect(dropped.text).toContain('du bleibst in deiner bisherigen Stufe.');
+    expect(dropped.text).toContain(
+      'Deine Mitgliedschaft läuft wie bisher weiter. Nächste Zahlung am 20. Dezember 2026.',
+    );
+    const kept = renderEmail(closing({ event: 'withdrawn', access: 'renews' }));
+    expect(kept.subject).toBe('Die Stufe «Backstage» bei Mara Lindqvist bleibt');
+    expect(kept.text).toContain('Mara Lindqvist behält die Stufe «Backstage» doch.');
+    expect(kept.text).not.toContain('abgebucht');
+  });
+
+  it('speaks English and escapes the names', () => {
+    const email = renderEmail(closing({ locale: 'en', tierName: '<b>VIP</b>' }));
+    expect(email.subject).toBe('The “<b>VIP</b>” tier at Mara Lindqvist is ending');
+    expect(email.text).toContain('Everything stays open to you until December 20, 2026.');
+    expect(email.html).toContain('&lt;b&gt;VIP&lt;/b&gt;');
+    expect(email.html).not.toContain('<b>VIP</b>');
+  });
+
+  it('is a job only with its date, a web link, and no renewal for a tier that ends', () => {
+    expect(emailJob.safeParse(closing()).success).toBe(true);
+    expect(emailJob.safeParse(closing({ url: 'javascript:alert(1)' })).success).toBe(false);
+    expect(emailJob.safeParse(closing({ tierName: '' })).success).toBe(false);
+    expect(emailJob.safeParse(closing({ access: 'until', date: null })).success).toBe(false);
     expect(emailJob.safeParse(closing({ access: 'renews' })).success).toBe(false);
     expect(emailJob.safeParse(closing({ event: 'withdrawn', access: 'renews' })).success).toBe(
       true,

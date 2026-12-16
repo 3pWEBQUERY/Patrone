@@ -63,7 +63,8 @@ export function SignInOptions({ mode, providers, initialError }: SignInOptionsPr
     setBusy('link');
     const result = await callApi<{ validMinutes: number }>('/v1/auth/link', {
       method: 'POST',
-      body: { email: value, locale },
+      // From «/anmelden» the link may lead a fan into the library (F-50).
+      body: { email: value, locale, intent: mode === 'signIn' ? 'sign_in' : 'start' },
     });
     setBusy(null);
     if (result.ok) {
@@ -102,7 +103,7 @@ export function SignInOptions({ mode, providers, initialError }: SignInOptionsPr
       body: answer,
     });
     if (result.ok) {
-      window.location.assign(destinationAfterSignIn(result.data.secondFactor));
+      window.location.assign(destinationAfterSignIn(result.data.secondFactor, 'bibliothek'));
       return;
     }
     setBusy(null);
@@ -133,7 +134,9 @@ export function SignInOptions({ mode, providers, initialError }: SignInOptionsPr
   }
 
   const providerLink = (provider: 'apple' | 'google') =>
-    `/v1/auth/oauth/${provider}?locale=${encodeURIComponent(locale)}`;
+    `/v1/auth/oauth/${provider}?locale=${encodeURIComponent(locale)}&intent=${
+      mode === 'signIn' ? 'sign_in' : 'start'
+    }`;
   const alternatives = [
     mode === 'signIn' && (
       <Button

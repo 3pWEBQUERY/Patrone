@@ -16,6 +16,7 @@ import {
   MESSAGE_AUTHORS,
   normalizeModerationText,
   reportDueAt,
+  REPORT_REASONS,
   reportProblems,
   type Viewer,
 } from '@aera/domain';
@@ -106,7 +107,11 @@ const conversationView = z.object({
 const writeBody = z.object({ text: z.string().max(10_000) });
 
 const messageParams = creatorParams.extend({ messageId: z.string() });
-const reportBody = z.object({ description: z.string().max(10_000) });
+const reportBody = z.object({
+  /** Why it is reported (F-49, point 1). */
+  reason: z.enum(REPORT_REASONS),
+  description: z.string().max(10_000),
+});
 
 const myConversationView = z.object({
   id: z.string(),
@@ -389,7 +394,11 @@ export const inboxRoutes: FastifyPluginAsyncZod<InboxRouteDeps> = async (app, de
           ? null
           : await app.access.conversationAccess(viewer, creatorId, message.conversationId);
       if (message === null || side === null) throw notFound();
-      const [problem] = reportProblems({ kind: 'report', description: request.body.description });
+      const [problem] = reportProblems({
+        kind: 'report',
+        reason: request.body.reason,
+        description: request.body.description,
+      });
       if (problem !== undefined) throw new ApiError(422, problem, 'Check the report');
       // Against mass reports from one account, as for every report.
       await withinLimit(
@@ -401,6 +410,7 @@ export const inboxRoutes: FastifyPluginAsyncZod<InboxRouteDeps> = async (app, de
       const result = await db.moderation.report({
         target: { type: 'message', creatorId, id: message.id },
         kind: 'report',
+        reason: request.body.reason,
         reporterUserId: viewer.userId,
         description: normalizeModerationText(request.body.description),
         now: at,

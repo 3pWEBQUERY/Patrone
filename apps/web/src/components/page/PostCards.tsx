@@ -7,6 +7,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -51,10 +52,13 @@ import {
   type AccessLabel,
   type PostFilter,
 } from './posts';
+import { useViewReports } from './views';
 import { postPurchase } from './purchase';
 import { useJoin } from './Joining';
+import { useFollow } from './Following';
 import { usePageClosing } from './Closing';
 import { usePurchase } from './Purchasing';
+import { PostFoot } from './Comments';
 import { ReportButton } from './Reporting';
 import styles from './Page.module.css';
 
@@ -120,7 +124,7 @@ function AccessBadge({ label }: { label: AccessLabel }) {
   return label.kind === 'public' ? <Badge>{text}</Badge> : <Badge icon="lock">{text}</Badge>;
 }
 
-function PostText({ text, className }: { text: string; className?: string }) {
+export function PostText({ text, className }: { text: string; className?: string }) {
   if (text === '') return null;
   return (
     <div className={[styles.postBody, className].filter(Boolean).join(' ')}>
@@ -157,6 +161,8 @@ export interface EditorPostsProps {
   onGlass: () => void;
   /** «Sammlungen» (I-5). */
   onCollections: () => void;
+  /** Holds a published post at the top for fans, or lets it go (F-46). */
+  onPin: (id: string, pinned: boolean) => void;
 }
 
 /** The section «Beiträge» in edit mode: every post, drafts included, newest first. */
@@ -174,6 +180,7 @@ export function EditorPosts({
   onMore,
   onGlass,
   onCollections,
+  onPin,
 }: EditorPostsProps) {
   const t = useTranslations('posts');
   const pageT = useTranslations('page');
@@ -232,6 +239,7 @@ export function EditorPosts({
             selected={selection === null ? null : selection.has(post.id)}
             onSelect={(on) => onSelect(post.id, on)}
             onEdit={() => onEdit(post.id)}
+            onPin={(pinned) => onPin(post.id, pinned)}
           />
         ))}
       </div>
@@ -259,6 +267,7 @@ function EditorPostCard({
   selected,
   onSelect,
   onEdit,
+  onPin,
 }: {
   post: PostEditView;
   main: string;
@@ -267,6 +276,7 @@ function EditorPostCard({
   selected: boolean | null;
   onSelect: (on: boolean) => void;
   onEdit: () => void;
+  onPin: (pinned: boolean) => void;
 }) {
   const t = useTranslations('posts');
   const offersT = useTranslations('offers');
@@ -320,7 +330,24 @@ function EditorPostCard({
         {!open && post.visibility !== 'hidden' && post.glass !== null && (
           <Badge>{t('ownGlassBadge')}</Badge>
         )}
+        {post.pinnedAt !== null && (
+          <span className={styles.pinMark} data-pinned="">
+            <Icon name="pin" />
+            {t('pinned')}
+          </span>
+        )}
         <span>{day(postDate(post), post.status === 'scheduled')}</span>
+        {/* Only what fans can find stays at the top. */}
+        {selected === null && post.status === 'published' && post.lockedAt === null && (
+          <TextButton
+            className={styles.pinButton}
+            data-pin={post.pinnedAt === null ? 'on' : 'off'}
+            aria-describedby={titleId}
+            onClick={() => onPin(post.pinnedAt === null)}
+          >
+            {t(post.pinnedAt === null ? 'pin' : 'unpin')}
+          </TextButton>
+        )}
       </p>
       {post.tags.length > 0 && (
         <p className={styles.postTagLine}>{post.tags.map((tag) => t('tag', { tag })).join(' ')}</p>
@@ -438,6 +465,13 @@ export function FanPosts({
   const asked = useRef(0);
   const tagChipRef = useRef<HTMLButtonElement>(null);
   const focusTag = useRef(false);
+  // The posts shown are reported, each once a visit (F-72).
+  const shownList = useRef<HTMLDivElement>(null);
+  useViewReports(
+    shownList,
+    source,
+    useMemo(() => posts.map((post) => post.id), [posts]),
+  );
 
   useEffect(() => {
     if (!focusTag.current || tagChipRef.current === null) return;
@@ -558,6 +592,24 @@ export function FanPosts({
     };
   }, [joinedId, source.address]);
 
+  // Following opens the follower posts in place; leaving locks them again (F-41).
+  const followTurn = useFollow()?.turn ?? 0;
+  useEffect(() => {
+    if (followTurn === 0) return;
+    let gone = false;
+    void (async () => {
+      for (const { id: postId } of list.current.posts) {
+        const result = await callApi<PostFanView>(pagePostPath(source.address, postId));
+        if (gone) return;
+        if (!result.ok) continue;
+        setPosts((current) => current.map((post) => (post.id === postId ? result.data : post)));
+      }
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [followTurn, source.address]);
+
   // «Beitrag ansehen» after paying: to the post, with focus on it.
   const shownPost = purchase?.shownPost ?? null;
   useEffect(() => {
@@ -566,7 +618,7 @@ export function FanPosts({
     void reach(shownPost.postId, { focus: true }, () => false);
   }, [shownPost, reach]);
 
-  async function find(wanted: PostFilter) {
+  async function find(wanted: PostFilter): Promise<FanPostsView | null> {
     const ticket = ++asked.current;
     setFilter(wanted);
     setSearching(true);
@@ -577,14 +629,56 @@ export function FanPosts({
         ...(source.as === undefined ? {} : { as: source.as }),
       }),
     );
-    if (ticket !== asked.current) return;
+    if (ticket !== asked.current) return null;
     setSearching(false);
     if (!result.ok) {
       setProblem(general(result.code));
-      return;
+      return null;
     }
     setPosts(result.data.posts);
     setNext(result.data.next);
+    return result.data;
+  }
+
+  /**
+   * «Nächster Teil» (F-47): to the next part, with focus on it. Not shown,
+   * the series is shown in its order and loaded on until the part is there.
+   */
+  async function showPart(seriesId: string, postId: string) {
+    if (bringIntoView(postId, true)) return;
+    const wanted: PostFilter = { ...NO_POST_FILTER, collection: seriesId };
+    const same = filter.collection === seriesId && filter.q.trim() === '' && filter.tag === null;
+    let shown = posts;
+    let cursor = next;
+    if (!same) {
+      setTyped('');
+      const found = await find(wanted);
+      if (found === null) return;
+      shown = found.posts;
+      cursor = found.next;
+    }
+    const ticket = asked.current;
+    for (
+      let round = 0;
+      round < LINKED_POST_ROUNDS && cursor !== null && !shown.some((post) => post.id === postId);
+      round += 1
+    ) {
+      const result = await callApi<FanPostsView>(
+        postsPath(source.address, {
+          filter: wanted,
+          cursor,
+          ...(source.as === undefined ? {} : { as: source.as }),
+        }),
+      );
+      if (ticket !== asked.current || !result.ok) return;
+      const seen = new Set(shown.map((post) => post.id));
+      shown = [...shown, ...result.data.posts.filter((post) => !seen.has(post.id))];
+      cursor = result.data.next;
+    }
+    if (!shown.some((post) => post.id === postId)) return;
+    linked.current = { postId, focus: true };
+    setPosts(shown);
+    setNext(cursor);
   }
 
   async function more() {
@@ -732,7 +826,7 @@ export function FanPosts({
           {t('noneFoundText')}
         </EmptyState>
       ) : (
-        <div className={styles.posts} aria-busy={searching || undefined}>
+        <div ref={shownList} className={styles.posts} aria-busy={searching || undefined}>
           {posts.map((post) => (
             <FanPostCard
               key={post.id}
@@ -744,6 +838,7 @@ export function FanPosts({
               membership={membership}
               activeTag={filter.tag}
               onTag={showTag}
+              onNextPart={(seriesId, postId) => void showPart(seriesId, postId)}
               onVoted={replace}
             />
           ))}
@@ -780,6 +875,7 @@ function FanPostCard({
   membership,
   activeTag,
   onTag,
+  onNextPart,
   onVoted,
 }: {
   post: PostFanView;
@@ -791,10 +887,13 @@ function FanPostCard({
   /** The keyword the posts are narrowed to. */
   activeTag: string | null;
   onTag: (tag: string) => void;
+  /** «Nächster Teil» of a series (F-47). */
+  onNextPart: (seriesId: string, postId: string) => void;
   onVoted: (post: PostFanView) => void;
 }) {
   const t = useTranslations('posts');
   const day = useDay();
+  const { series } = post;
   const prices = post.unlock?.single?.prices ?? [];
   const label = accessLabel(post, prices, { main, currency, tierNames });
   const locked = post.body.locked;
@@ -803,12 +902,24 @@ function FanPostCard({
     : post.body.free;
   return (
     // The post e-mail links here (I-8).
-    <article className={styles.post} data-post={post.id} id={postAnchor(post.id)}>
+    <article
+      className={styles.post}
+      data-post={post.id}
+      // What the card showed when it was shown, for the views (F-72).
+      data-preview={post.open ? undefined : 'true'}
+      id={postAnchor(post.id)}
+    >
       <div className={styles.postTop}>
         {/* The glass may hide the title (M-7). */}
         <h3>{post.title ?? <span className={styles.hiddenTitle}>{t('lockedTitle')}</span>}</h3>
       </div>
       <p className={styles.postMeta}>
+        {post.pinned && (
+          <span className={styles.pinMark} data-pinned="">
+            <Icon name="pin" />
+            {t('pinned')}
+          </span>
+        )}
         <AccessBadge label={label} />
         {post.publishedAt !== null && (
           <time dateTime={post.publishedAt}>{day(post.publishedAt)}</time>
@@ -817,6 +928,11 @@ function FanPostCard({
           subject={{ type: 'post', id: post.id, name: post.title ?? t('lockedTitle') }}
         />
       </p>
+      {series !== null && (
+        <p className={styles.seriesLine} data-series={series.id}>
+          {t('seriesOf', { part: series.part, parts: series.parts, title: series.title })}
+        </p>
+      )}
       <PostText text={text} />
       <FanMedia
         media={post.media}
@@ -853,6 +969,22 @@ function FanPostCard({
           })}
         </ul>
       )}
+      {series?.next != null && (
+        <p className={styles.nextPart}>
+          <a
+            href={`#${postAnchor(series.next)}`}
+            aria-label={t('nextPartLabel', { title: series.title })}
+            onClick={(event) => {
+              event.preventDefault();
+              if (series.next !== null) onNextPart(series.id, series.next);
+            }}
+          >
+            {t('nextPart')}
+            <Icon name="right" />
+          </a>
+        </p>
+      )}
+      <PostFoot post={post} creatorId={source.creatorId} />
     </article>
   );
 }
@@ -1022,7 +1154,7 @@ function LockedMedia({
  * The files of a post. Audio and video remember where a signed-in visitor
  * stopped (F-4); in the editor's preview nobody is listening, so they don't.
  */
-function FanMedia({
+export function FanMedia({
   media,
   creatorId,
   postId,
@@ -1047,7 +1179,7 @@ function FanMedia({
           {images.map((item) => {
             const sources = imageSources(item, source(item));
             return (
-              // Pictures carry no description yet (F-43); the text around them speaks.
+              // F-43: without a description the picture is decoration; the text speaks.
               <img
                 key={item.id}
                 src={sources.src}
@@ -1057,7 +1189,7 @@ function FanMedia({
                 {...(item.width === null || item.height === null
                   ? {}
                   : { width: item.width, height: item.height })}
-                alt=""
+                alt={item.description ?? ''}
                 loading="lazy"
                 decoding="async"
               />
@@ -1174,7 +1306,7 @@ function Poll({
   );
 }
 
-function PostLink({ url }: { url: string }) {
+export function PostLink({ url }: { url: string }) {
   const t = useTranslations('posts');
   let host = url;
   try {

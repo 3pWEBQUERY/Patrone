@@ -132,15 +132,19 @@ const settingsBody = z.object({
 
 const settingsView = settingsBody.extend({ minTipCurrency: z.string() });
 
+/** The fan's display name (F-46); null without one, for a guest and in a test. */
+const shownName = z.string().nullable();
+
 const shownView = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('member'), tier: z.string().nullable() }),
+  z.object({ kind: z.literal('member'), tier: z.string().nullable(), name: shownName }),
   z.object({
     kind: z.literal('tip'),
     amount: z.number().int(),
     currency: z.string(),
     message: z.string().nullable(),
+    name: shownName,
   }),
-  z.object({ kind: z.literal('purchase') }),
+  z.object({ kind: z.literal('purchase'), name: shownName }),
 ]);
 
 const studioView = z.object({

@@ -193,6 +193,7 @@ describe('posts', () => {
       strength: 1 as const,
       showDate: false,
       text: 'Nur für die Crew.',
+      teaser: 'short' as const,
     };
     const saved = await tenant.post.update({
       where: { id: row.id },
@@ -205,6 +206,22 @@ describe('posts', () => {
 
     await expectCheck(
       tenant.post.update({ where: { id: row.id }, data: { glassStrength: 2 } }),
+      'posts_glass_whole',
+    );
+    // The teaser belongs to the post's own glass as well (F-44).
+    await expectCheck(
+      tenant.post.update({
+        where: { id: row.id },
+        data: { ...glassColumns(own), glassTeaser: null },
+      }),
+      'posts_glass_whole',
+    );
+    // So does the number of comments (F-46).
+    await expectCheck(
+      tenant.post.update({
+        where: { id: row.id },
+        data: { ...glassColumns(own), glassShowCommentCount: null },
+      }),
       'posts_glass_whole',
     );
     await expectCheck(

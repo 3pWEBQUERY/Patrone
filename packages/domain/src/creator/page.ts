@@ -4,8 +4,9 @@
  * same name (ON-4): hiding a section switches its area off, adding one
  * switches it on, and nothing is deleted. The order is the creator's own.
  *
- * F-05 is open: FAQ and «Termine» from PRD S-3 are not in the template and
- * come with the answer.
+ * F-05: the FAQ of PRD S-3 is a section of its own, switched on by the page
+ * and not by an area; «Termine» shows as «Kommt später» until live and
+ * calls are there.
  */
 
 import { isAreaOn, isAreaOpen, type Area, type CreatorType } from './areas';
@@ -19,6 +20,8 @@ export const PAGE_SECTIONS = [
   'tips',
   'courses',
   'forum',
+  'events',
+  'faq',
 ] as const;
 export type PageSection = (typeof PAGE_SECTIONS)[number];
 
@@ -34,9 +37,24 @@ export const TAB_SECTIONS: ReadonlySet<PageSection> = new Set([
   'forum',
 ]);
 
-/** The area that puts a section on the page; none for «Über mich». */
+/**
+ * Sections that are on the page by the page's own switch, not by an area
+ * (F-05): the FAQ.
+ */
+export const OWN_SECTIONS = ['faq'] as const satisfies readonly PageSection[];
+export type OwnSection = (typeof OWN_SECTIONS)[number];
+
+/** Sections that come in a later stage without an area of their own (F-05: «Termine»). */
+export const LATER_SECTIONS: ReadonlySet<PageSection> = new Set(['events']);
+
+export function isOwnSection(section: PageSection): section is OwnSection {
+  return (OWN_SECTIONS as readonly PageSection[]).includes(section);
+}
+
+/** The area that puts a section on the page; none for «Über mich», the FAQ and «Termine». */
 export function areaOf(section: PageSection): Area | null {
-  return section === FIXED_SECTION ? null : section;
+  if (section === FIXED_SECTION || section === 'events' || isOwnSection(section)) return null;
+  return section;
 }
 
 export function isPageSection(value: string): value is PageSection {
@@ -44,12 +62,42 @@ export function isPageSection(value: string): value is PageSection {
 }
 
 /**
- * Whether a creator can put the section on the page: «Über mich» always;
- * courses and the forum come later (F-03).
+ * Whether a creator can put the section on the page: «Über mich» and the FAQ
+ * always; courses and the forum (F-03) and «Termine» (F-05) come later.
  */
 export function isSectionOpen(section: PageSection): boolean {
+  if (LATER_SECTIONS.has(section)) return false;
   const area = areaOf(section);
   return area === null || isAreaOpen(area, { minor: false });
+}
+
+/** The questions of the FAQ (F-05): how many, and how long each part. */
+export const FAQ_MAX_ENTRIES = 30;
+export const FAQ_QUESTION_MAX_LENGTH = 200;
+export const FAQ_ANSWER_MAX_LENGTH = 2000;
+
+/** A question as stored: one line, runs of space become one. */
+export function normalizeFaqQuestion(value: string): string {
+  return singleLine(value);
+}
+
+/** An answer as stored: line breaks of any system become \n, trimmed at both ends. */
+export function normalizeFaqAnswer(value: string): string {
+  return normalizeAbout(value).trim();
+}
+
+export type FaqProblem =
+  'question_missing' | 'question_too_long' | 'answer_missing' | 'answer_too_long';
+
+/** What is wrong with a question and its answer as typed; null if nothing. */
+export function faqEntryProblem(question: string, answer: string): FaqProblem | null {
+  const q = normalizeFaqQuestion(question);
+  const a = normalizeFaqAnswer(answer);
+  if (q === '') return 'question_missing';
+  if (length(q) > FAQ_QUESTION_MAX_LENGTH) return 'question_too_long';
+  if (a === '') return 'answer_missing';
+  if (length(a) > FAQ_ANSWER_MAX_LENGTH) return 'answer_too_long';
+  return null;
 }
 
 export const PAGE_TAGLINE_MAX_LENGTH = 140;
@@ -107,11 +155,26 @@ export function completeOrder(stored: readonly PageSection[]): PageSection[] {
   return [...order, ...PAGE_SECTIONS.filter((section) => !order.includes(section))];
 }
 
-/** The sections on the page, in order: «Über mich» and those whose area is on. */
-export function sectionsOn(order: readonly PageSection[], areas: readonly Area[]): PageSection[] {
+/** What puts sections on the page: the creator's areas, and the page's own switches. */
+export interface SectionSwitches {
+  readonly areas: readonly Area[];
+  /** The sections of {@link OWN_SECTIONS} the creator put on the page. */
+  readonly own: readonly OwnSection[];
+}
+
+/**
+ * The sections on the page, in order: «Über mich», those whose area is on
+ * and those of the page's own the creator put there.
+ */
+export function sectionsOn(
+  order: readonly PageSection[],
+  switches: SectionSwitches,
+): PageSection[] {
   return completeOrder(order).filter((section) => {
+    if (section === FIXED_SECTION) return true;
+    if (isOwnSection(section)) return switches.own.includes(section);
     const area = areaOf(section);
-    return area === null || areas.includes(area);
+    return area !== null && isSectionOpen(section) && switches.areas.includes(area);
   });
 }
 
@@ -194,6 +257,8 @@ export interface FanContent {
   readonly tiers: number;
   readonly posts: number;
   readonly products: number;
+  /** Questions of the FAQ. */
+  readonly faq: number;
 }
 
 /**
@@ -212,8 +277,11 @@ export function isVisibleForFans(section: PageSection, content: FanContent): boo
       return content.products > 0;
     case 'tips':
       return true;
+    case 'faq':
+      return content.faq > 0;
     case 'courses':
     case 'forum':
+    case 'events':
       return false;
   }
 }

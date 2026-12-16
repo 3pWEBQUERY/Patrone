@@ -359,7 +359,8 @@ export async function streamAlertsAfter(
  * tier of a membership (null when it is gone), the tip with its message as
  * the settings show it, a purchase. A test is shown as the template's with
  * the settings of now; a test of a trigger now off, and an alert whose
- * payment cannot be read, is left out. No name, no account, no address.
+ * payment cannot be read, is left out. Of the fan only the display name
+ * (F-46): no account, no address.
  */
 export async function shownStreamAlerts(
   tenant: Pick<TenantModels, 'order' | 'subscriptionPayment'>,
@@ -373,22 +374,42 @@ export async function shownStreamAlerts(
     );
   const tipIds = paymentsOf('tip');
   const memberIds = paymentsOf('member');
-  const [tips, members] = await Promise.all([
+  const purchaseIds = paymentsOf('purchase');
+  // Of the fan only the name they chose for comments (F-46).
+  const NAME = { select: { displayName: true } } as const;
+  const [tips, members, purchases] = await Promise.all([
     tipIds.length === 0
       ? []
       : tenant.order.findMany({
           where: { paymentId: { in: tipIds }, kind: 'tip' },
-          select: { paymentId: true, amount: true, currency: true, tipMessage: true },
+          select: {
+            paymentId: true,
+            amount: true,
+            currency: true,
+            tipMessage: true,
+            buyer: NAME,
+          },
         }),
     memberIds.length === 0
       ? []
       : tenant.subscriptionPayment.findMany({
           where: { paymentId: { in: memberIds } },
-          select: { paymentId: true, tier: { select: { name: true, deletedAt: true } } },
+          select: {
+            paymentId: true,
+            tier: { select: { name: true, deletedAt: true } },
+            user: NAME,
+          },
+        }),
+    purchaseIds.length === 0
+      ? []
+      : tenant.order.findMany({
+          where: { paymentId: { in: purchaseIds } },
+          select: { paymentId: true, buyer: NAME },
         }),
   ]);
   const tipBy = new Map(tips.map((order) => [order.paymentId, order]));
   const memberBy = new Map(members.map((payment) => [payment.paymentId, payment]));
+  const purchaseBy = new Map(purchases.map((order) => [order.paymentId, order]));
 
   return alerts.flatMap((alert) => {
     const shown = shownOf(alert);
@@ -401,20 +422,28 @@ export async function shownStreamAlerts(
       case 'member': {
         const payment = memberBy.get(alert.paymentId);
         if (payment === undefined) return null;
-        return { kind: 'member', tier: payment.tier.deletedAt === null ? payment.tier.name : null };
+        return {
+          kind: 'member',
+          tier: payment.tier.deletedAt === null ? payment.tier.name : null,
+          name: payment.user.displayName,
+        };
       }
       case 'tip': {
         const order = tipBy.get(alert.paymentId);
         if (order === undefined) return null;
         return {
           kind: 'tip',
+          name: order.buyer?.displayName ?? null,
           amount: order.amount,
           currency: order.currency.trim(),
           message: shownTipMessage(order.tipMessage, settings.showMessage),
         };
       }
       case 'purchase':
-        return { kind: 'purchase' };
+        return {
+          kind: 'purchase',
+          name: purchaseBy.get(alert.paymentId)?.buyer?.displayName ?? null,
+        };
     }
   }
 }

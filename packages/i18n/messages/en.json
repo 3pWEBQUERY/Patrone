@@ -8,7 +8,11 @@
     "next": "Continue",
     "back": "Back",
     "delete": "Delete",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "saving": "Saving …",
+    "saveRetrying": "Not saved. We’re trying again.",
+    "saveFailed": "Not saved. Check your connection.",
+    "saveRetry": "Try again"
   },
   "language": {
     "label": "Language",
@@ -175,10 +179,13 @@
       "birthDateMissing": "Enter your date of birth.",
       "birthDateInvalid": "This date does not exist. Check the day, month and year.",
       "tooYoung": "Aera is for people aged 16 and over. You can open your studio once you are 16.",
-      "measurement": "Aera may measure how you get through the setup and recommend creators to you in the discovery feed.",
-      "measurementHint": "Optional and pseudonymous, only on our own servers. Without your yes we measure nothing.",
+      "measurement": "Aera may measure how you get through the setup, recommend creators to you in the discovery feed and note through which channel you came to a page before a purchase.",
+      "measurementHint": "Optional, only on our own servers. The creator sees the channel of a purchase; everything else stays pseudonymous. Without your yes we measure nothing.",
       "patreon": "Move from Patreon",
-      "patreonPlanned": "Move noted"
+      "patreonPlanned": "Move noted",
+      "birthDateFixed": "Your date of birth was checked when you set up payouts. If it is wrong, contact support.",
+      "birthDateFixedMail": "Your date of birth was checked when you set up payouts. If it is wrong, write to <mail>{email}</mail>.",
+      "birthDateLocked": "Your date of birth was checked when you set up payouts and can no longer be changed here."
     },
     "patreon": {
       "title": "Move from Patreon",
@@ -368,7 +375,7 @@
       "payoutDialog": {
         "title": "Set up payouts",
         "lede": "You give your details and your bank account to our payment provider Stripe.",
-        "ledeMinor": "Payouts run through {name}. They give their details and their bank account to our payment provider Stripe.",
+        "ledeMinor": "Payouts go through {name}. This person gives their details and bank account to our payment provider Stripe.",
         "ledeOwn": "You are now of age and set up a payout account of your own. Until it is ready, payouts go on as before.",
         "guardianFallback": "your parent or guardian",
         "pointPerson": "Details of the person or company",
@@ -394,7 +401,14 @@
         "opening": "Opening Stripe …",
         "providerUnavailable": "Stripe is not answering right now. Try again in a moment.",
         "providerRejected": "Stripe turned down the request. Try again later.",
-        "countryUnavailable": "We do not offer payouts in this country yet."
+        "countryUnavailable": "We do not offer payouts in this country yet.",
+        "linkLede": "Or send {name} a link by email. With it, this person sets up payouts on their own device.",
+        "linkSend": "Send link to {name}",
+        "linkSendAgain": "Send a new link",
+        "linkSent": "Link sent to {email}. It is valid until {until}.",
+        "linkSentBefore": "You sent a link on {sent}. It is valid until {until}; a new one replaces it.",
+        "rejectedSupport": "Stripe rejected the account. Payouts cannot be set up for now. Write to {email}: after a review, our team can allow a new account.",
+        "newAllowedNote": "Stripe rejected the previous account. After a review, our team allowed a new one."
       },
       "payoutReturn": {
         "ready": "Payouts set up.",
@@ -499,7 +513,9 @@
       "shop": "Shop",
       "tips": "Tips",
       "courses": "Courses",
-      "forum": "Forum"
+      "forum": "Forum",
+      "events": "Events",
+      "faq": "FAQ"
     },
     "moveUp": "Move {name} up",
     "moveDown": "Move {name} down",
@@ -592,7 +608,70 @@
     },
     "closingNotice": "This page goes offline as soon as the last membership ends. Joining, buying and tipping are no longer possible.",
     "closingNoticeMember": "This page is going offline. Your membership no longer renews; until it ends, everything stays open to you.",
-    "closingManage": "View membership"
+    "closingManage": "View membership",
+    "faq": {
+      "emptyTitle": "No questions yet",
+      "emptyText": "Answer what fans often want to know: how often something new comes out, what a tier includes or how to cancel.",
+      "emptyAction": "Add a question",
+      "add": "Add a question",
+      "edit": "Edit {question}",
+      "moveUp": "Move {question} up",
+      "moveDown": "Move {question} down",
+      "newTitle": "Add a question",
+      "editTitle": "Edit question",
+      "questionLabel": "Question",
+      "questionPlaceholder": "How often is there something new?",
+      "answerLabel": "Answer",
+      "save": "Save question",
+      "saved": "Question saved.",
+      "deleted": "Question deleted.",
+      "moved": "Question moved.",
+      "full": "The FAQ already has {max} questions. Delete one before adding a new one.",
+      "limit": "{count} of {max} questions",
+      "errors": {
+        "questionMissing": "Write a question.",
+        "questionTooLong": "The question has at most {max} characters.",
+        "answerMissing": "Write an answer.",
+        "answerTooLong": "The answer has at most {max} characters."
+      }
+    },
+    "logoSaved": "Logo saved.",
+    "logoRemoved": "Logo removed. Your name is back in the head of the page.",
+    "logoShown": "Your logo",
+    "lookSaved": "Look saved.",
+    "lookButton": "Look",
+    "look": {
+      "title": "Look of your page",
+      "done": "Done",
+      "font": "Font",
+      "fonts": {
+        "clear": "Clear",
+        "elegant": "Elegant"
+      },
+      "fontsText": {
+        "clear": "Name and headings plain and upright.",
+        "elegant": "Name and headings in an italic serif."
+      },
+      "mode": "Mode",
+      "modes": {
+        "light": "Light",
+        "dark": "Dark",
+        "system": "Like the device"
+      },
+      "modesText": {
+        "light": "Light paper, dark text.",
+        "dark": "Dark background, light text.",
+        "system": "Light or dark, as fans set up their device."
+      },
+      "modeHint": "While you edit, the page stays light. The fan view shows how it looks in dark.",
+      "logo": "Logo",
+      "logoText": "Stands in the head of the page in place of your name. PNG, JPG or WebP, ideally with a transparent background.",
+      "logoPreview": "Your logo",
+      "logoUpload": "Upload logo",
+      "logoChange": "Replace logo",
+      "logoRemove": "Remove logo"
+    },
+    "tierClosingNoticeMember": "Your tier no longer exists. Your membership no longer renews; until it ends, everything stays open to you."
   },
   "offers": {
     "tierNew": "New tier",
@@ -644,8 +723,7 @@
       "fileUnavailable": "A file is no longer available. Upload it again.",
       "fileTooLarge": "The file is larger than {size}. Choose a smaller file.",
       "fileRejected": "We can't use this file. Try another one.",
-      "tooManyFiles": "At most {max} files per product.",
-      "tierHasMembers": "This tier has running memberships. You can delete it once none is running."
+      "tooManyFiles": "At most {max} files per product."
     },
     "more": "More settings",
     "freeTier": "Free tier",
@@ -682,7 +760,15 @@
     "orPerYear": "or {price} a year",
     "noMainPrice": "No price in {currency} yet.",
     "seatLimitCard": "At most {count} members",
-    "fanCurrency": "Prices in"
+    "fanCurrency": "Prices in",
+    "deleteKeepsProduct": "Whoever bought the product keeps it in their library. Nobody can buy it any more.",
+    "tierDeletedEnding": "Tier deleted. {count, plural, one {# membership ends} other {# memberships end}} with the paid period; the members get a message.",
+    "tierKept": "Tier kept. The memberships go on.",
+    "closingBadge": "Running out",
+    "closingText": "Deleted. {count, plural, one {# membership runs} other {# memberships run}} until {date} at the latest. Nobody can join any more.",
+    "closingDone": "Deleted. No membership runs any more; the tier disappears shortly.",
+    "keepTier": "Keep tier",
+    "deleteEndsMemberships": "{count, plural, one {# membership ends} other {# memberships end}} with the paid period, and the members get a message. Until then you can keep the tier."
   },
   "posts": {
     "new": "New post",
@@ -855,7 +941,8 @@
       "tagsTooLong": "A keyword has at most {max} characters.",
       "tagsInvalid": "Keywords consist of letters, digits, spaces and hyphens.",
       "tagsRepeated": "Each keyword only once.",
-      "collectionUnknown": "One of the collections no longer exists. Choose the collections again."
+      "collectionUnknown": "One of the collections no longer exists. Choose the collections again.",
+      "seriesOne": "A post is in one series at most. Choose one."
     },
     "editButton": "Edit",
     "deleted": "Post deleted.",
@@ -890,7 +977,22 @@
     "foundMore": "More than {count} posts found.",
     "noneFound": "No posts found.",
     "noneFoundText": "Try other words or reset the filters.",
-    "resetFilters": "Reset filters"
+    "resetFilters": "Reset filters",
+    "imageDescription": "Description (for screen readers)",
+    "imageDescriptionHint": "Optional. Say in one sentence what the picture shows. At most 300 characters.",
+    "seriesChoice": "{title} (series)",
+    "seriesOneHint": "A post is in one series at most. New parts go at the end.",
+    "seriesPart": "Part {part} of {parts}",
+    "seriesOf": "Part {part} of {parts} · {title}",
+    "nextPart": "Next part",
+    "nextPartLabel": "Next part of “{title}”",
+    "pinned": "Pinned",
+    "pin": "Pin to top",
+    "unpin": "Unpin",
+    "pinnedDone": "Post pinned. Fans see it at the top of «Posts».",
+    "unpinnedDone": "Post unpinned.",
+    "pinnedFull": "{max} posts are pinned already. Unpin one of them first.",
+    "deleteKeepsPost": "Whoever bought the post keeps it in their library. Nobody can buy it any more."
   },
   "glass": {
     "open": "Set up frosted glass",
@@ -916,7 +1018,8 @@
       "showDate": "Date",
       "showMediaCount": "Number of locked files, with a blurred preview",
       "showDuration": "Length of video and audio",
-      "showFileDetails": "Name, type and size of files"
+      "showFileDetails": "Name, type and size of files",
+      "showCommentCount": "Number of comments"
     },
     "needsCount": "Length and file details only show with the number of locked files.",
     "save": "Save frosted glass",
@@ -933,12 +1036,24 @@
       "hidden": "The post stays hidden until someone has access."
     },
     "ownGlass": "Own frosted glass for this post",
-    "ownGlassHint": "Without it, the frosted glass of the page applies."
+    "ownGlassHint": "Without it, the frosted glass of the page applies.",
+    "teaser": "Length of the teaser",
+    "teaserHint": "For posts without the mark {mark}. With the mark, the teaser is the text above it.",
+    "teasers": {
+      "none": "No teaser",
+      "short": "Short",
+      "long": "Long"
+    },
+    "teasersText": {
+      "none": "Without the mark, all of the text stays locked.",
+      "short": "About the first 200 characters, to the end of a sentence.",
+      "long": "About the first 500 characters, to the end of a sentence."
+    }
   },
   "collections": {
     "open": "Collections",
     "title": "Collections",
-    "lede": "Group posts, for example by topic. Fans choose a collection and see only its posts. You put a post in a collection in its further settings.",
+    "lede": "Group posts, for example by topic, or as a series in a fixed order. Fans choose a collection and see only its posts. You put a post in a collection in its further settings.",
     "empty": "No collection yet.",
     "new": "New collection",
     "edit": "Edit collection",
@@ -959,7 +1074,32 @@
       "titleTooLong": "The title has at most {max} characters.",
       "descriptionTooLong": "The description has at most {max} characters.",
       "titleTaken": "There is already a collection with this title."
-    }
+    },
+    "kind": "Kind",
+    "kinds": {
+      "collection": "Collection",
+      "series": "Series"
+    },
+    "kindsText": {
+      "collection": "The newest posts first.",
+      "series": "Parts in a fixed order. Fans see “Part 2 of 5” and read on with “Next part”."
+    },
+    "kindFixed": "Whether it is a collection or a series stays as chosen when it was made.",
+    "parts": "{count, plural, =0 {Series, no part yet} one {Series, # part} other {Series, # parts}}",
+    "orderLabel": "Change the order of {title}",
+    "orderTitle": "Order of “{title}”",
+    "orderLede": "Fans read the parts in this order. Drafts appear once they are published.",
+    "orderNone": "No part yet. You put a post in the series in its further settings.",
+    "partNumber": "{part}.",
+    "draft": "Draft",
+    "scheduled": "Scheduled",
+    "up": "Move {title} up",
+    "down": "Move {title} down",
+    "orderSave": "Save the order",
+    "orderSaved": "Order saved.",
+    "orderStale": "The parts have changed meanwhile. Open the order again.",
+    "addSeries": "Create series",
+    "createdSeries": "Series created."
   },
   "studio": {
     "members": {
@@ -972,10 +1112,9 @@
       "statusCancelled": "Cancelled",
       "statusPaused": "Paused",
       "export": "Export list",
-      "search": "Email",
+      "search": "Name or e-mail",
       "searchLabel": "Search members",
       "segmentsLegend": "Filter members",
-      "columnEmail": "Email",
       "columnTier": "Tier",
       "columnSince": "Member since",
       "columnStatus": "Status",
@@ -995,6 +1134,7 @@
       "tier": "Tier",
       "since": "Member since",
       "status": "Status",
+      "origin": "Origin",
       "endedOn": "Cancelled on {date}",
       "pausedUntil": "Paused until {date}",
       "canceledOn": "Cancelled on {date}, ends on {end}",
@@ -1003,7 +1143,8 @@
       "noteTooLong": "A note has at most {max} characters.",
       "saveNote": "Save note",
       "noteSaved": "Note saved.",
-      "noteRemoved": "Note removed."
+      "noteRemoved": "Note removed.",
+      "columnName": "Name"
     },
     "export": {
       "membersFile": "aera-members-{day}.csv",
@@ -1012,6 +1153,7 @@
       "columnTier": "Tier",
       "columnSince": "Member since",
       "columnStatus": "Status",
+      "columnOrigin": "Origin",
       "columnNote": "Note",
       "statusActive": "Active",
       "statusEnded": "Cancelled",
@@ -1034,7 +1176,8 @@
       "columnPlatformFee": "Platform fee",
       "columnNet": "Net",
       "columnMethod": "Payment method",
-      "columnReference": "Stripe ID"
+      "columnReference": "Stripe ID",
+      "columnName": "Name"
     },
     "nav": {
       "label": "Studio",
@@ -1370,7 +1513,10 @@
         "purchase": "New purchase",
         "purchaseText": "Single purchase on your page",
         "testMessage": "«Thanks for the stream!»",
-        "message": "«{message}»"
+        "message": "«{message}»",
+        "memberNamed": "{name} is now a member",
+        "tipNamed": "{name} sends {amount}",
+        "purchaseNamed": "{name} bought something"
       },
       "pageTitle": "Stream alerts"
     },
@@ -1500,7 +1646,13 @@
       "waitHoldReason": "Reason: {reason}",
       "waitHoldSupport": "Questions about it: <mail>{email}</mail>",
       "waitHoldNote": "What is on your Stripe account already, Stripe keeps paying out.",
-      "waitLocked": "While your page or your account is locked, your payouts wait."
+      "waitLocked": "While your page or your account is locked, your payouts wait.",
+      "currencyHint": "Currency",
+      "currencyHintText": "Your payout account is in {country}. People there pay in {suggested}; your main currency is {main}. Aera does not switch it by itself.",
+      "currencyHintAction": "Switch to {currency}",
+      "waitHolder": "New transfers wait until the payout account in the name of {name} is set up. What was already transferred stays with the previous account.",
+      "accountNewAllowed": "Our team allowed a new account.",
+      "accountRejectedSupport": "Questions to {email}: after a review, our team can allow a new account."
     },
     "insights": {
       "none": "No figures yet",
@@ -1520,13 +1672,44 @@
       "byKindSub": "Last 30 days, gross.",
       "byKindNone": "No payments",
       "byKindNoneText": "There was no revenue in the last 30 days.",
+      "byOrigin": "Where members come from",
+      "byOriginSub": "Active members by the channel they joined through.",
+      "byChannel": "Revenue by channel",
+      "byChannelSub": "Last 30 days, gross, by the channel before the purchase.",
       "share": "{name}, {percent}% share",
       "byPost": "Revenue by post",
-      "byPostSub": "Single purchases since publication.",
+      "byPostSub": "Single purchases since publication. The purchase rate divides the purchases by the views of the preview, both since the first view counted.",
       "post": "Post",
       "purchases": "Purchases",
       "revenue": "Revenue",
+      "views": "Views",
+      "purchaseRate": "Purchase rate",
       "loadFailed": "The insights could not be loaded."
+    },
+    "shortLinks": {
+      "title": "Short links",
+      "sub": "One link per channel, say for Instagram or your newsletter. We count the clicks and assign purchases to the channel once fans have consented to the measurement.",
+      "name": "Channel",
+      "nameHint": "For example Instagram. At most 40 characters.",
+      "create": "Create short link",
+      "created": "Short link for {name} created.",
+      "nameError": "Give the channel a name of 1 to 40 characters.",
+      "full": "You already have {max} short links. Delete one first.",
+      "none": "No short links yet",
+      "noneText": "Create a short link for each channel and share it there. That way you see where your fans come from.",
+      "channel": "Channel",
+      "link": "Link",
+      "recentClicks": "Clicks (30 days)",
+      "clicks": "Clicks in total",
+      "actions": "Actions",
+      "copy": "Copy link",
+      "delete": "Delete",
+      "deleteFor": "Delete the short link for {name}",
+      "deleteTitle": "Delete the short link for {name}?",
+      "deleteText": "Whoever still has the link still reaches your page, but without a channel. The counted clicks are lost; the origin of earlier purchases stays.",
+      "deleteConfirm": "Delete short link",
+      "deleted": "Short link for {name} deleted.",
+      "loadFailed": "The short links could not be loaded."
     },
     "settings": {
       "functions": "Functions",
@@ -1585,7 +1768,20 @@
       "cityRemoved": "Place removed.",
       "exportPayments": "Export payments",
       "exportPaymentsText": "Every payment with gross, fees and net as CSV.",
-      "noPaymentsToExport": "There are no payments to export yet."
+      "noPaymentsToExport": "There are no payments to export yet.",
+      "look": "Font, mode and logo",
+      "lookText": "Font “{font}”, mode “{mode}”.",
+      "lookChange": "Change look",
+      "madeWith": "Show «Made with Aera»",
+      "madeWithText": "The note at the foot of your page. On the Pro plan you can hide it.",
+      "pro": "Pro",
+      "madeWithOn": "The «Made with Aera» note is back on your page.",
+      "madeWithOff": "The «Made with Aera» note is hidden."
+    },
+    "channels": {
+      "direct": "Direct",
+      "search": "Search",
+      "unknown": "Unknown"
     }
   },
   "email": {
@@ -1625,14 +1821,16 @@
           "post": "Your post “{name}” is locked",
           "product": "Your product “{name}” is locked",
           "message": "Your message “{name}” is locked",
-          "account": "Your Aera account is locked"
+          "account": "Your Aera account is locked",
+          "comment": "Your comment “{name}” is locked"
         },
         "unlock": {
           "page": "Your page “{name}” is unlocked",
           "post": "Your post “{name}” is unlocked",
           "product": "Your product “{name}” is unlocked",
           "message": "Your message “{name}” is unlocked",
-          "account": "Your Aera account is unlocked"
+          "account": "Your Aera account is unlocked",
+          "comment": "Your comment “{name}” is released again"
         }
       },
       "body": {
@@ -1641,18 +1839,38 @@
           "post": "Aera’s moderation has locked your post “{name}”. Nobody sees it any more, you included. You can delete it in “My area”.",
           "product": "Aera’s moderation has locked your product “{name}”. It is no longer offered, and nobody downloads its files any more. You can delete it in “My area”.",
           "message": "Aera’s moderation has locked your message “{name}”. Nobody sees it any more, nor an attachment that belongs to it.",
-          "account": "Aera’s moderation has locked your account. You can no longer sign in. If you have a page, fans no longer see it."
+          "account": "Aera’s moderation has locked your account. You can no longer sign in. If you have a page, fans no longer see it.",
+          "comment": "The moderation of Aera locked your comment “{name}”. Nobody sees it any more, nor the answers to it."
         },
         "unlock": {
           "page": "Aera’s moderation has lifted the lock of your page “{name}”. Fans see it again.",
           "post": "Aera’s moderation has lifted the lock of your post “{name}”. It shows again as it did before.",
           "product": "Aera’s moderation has lifted the lock of your product “{name}”. It is offered again.",
           "message": "Aera’s moderation has lifted the lock of your message “{name}”. It shows again as it did before.",
-          "account": "Aera’s moderation has lifted the lock of your account. You can sign in again."
+          "account": "Aera’s moderation has lifted the lock of your account. You can sign in again.",
+          "comment": "The moderation of Aera lifted the lock of your comment “{name}”. It is shown again as before the lock."
         }
       },
       "reason": "The moderation’s reason",
-      "footer": "This email comes from Aera because the moderation decided about your account or your content."
+      "footer": "This email comes from Aera because the moderation decided about your account or your content.",
+      "appeal": {
+        "text": "Do you disagree? Then appeal by {date}. Another person of the moderation reviews it and answers you by e-mail.",
+        "button": "Appeal"
+      }
+    },
+    "appealRejected": {
+      "subject": "Your appeal: {type, select, page {your page stays} post {your post stays} product {your product stays} message {your message stays} comment {your comment stays} other {your account stays}} locked",
+      "body": "The moderation of Aera reviewed your appeal. {type, select, page {Your page “{name}”} post {Your post “{name}”} product {Your product “{name}”} message {Your message “{name}”} comment {Your comment “{name}”} other {Your account}} stays locked.",
+      "reason": "The moderation’s reason"
+    },
+    "reportClosed": {
+      "subject": "Your report has been dealt with",
+      "body": {
+        "locked": "Thank you for your report. The moderation of Aera locked {type, select, page {the page} post {the post} product {the product} message {the message} other {the comment}}{named, select, yes { “{name}”} other {}}.",
+        "dismissed": "Thank you for your report. The moderation of Aera reviewed {type, select, page {the page} post {the post} product {the product} message {the message} other {the comment}}{named, select, yes { “{name}”} other {}} and locked nothing."
+      },
+      "private": "Only the person the decision concerns learns its reason.",
+      "footer": "This e-mail comes from Aera because you reported something to the moderation."
     },
     "payoutNotice": {
       "page": "{recipient, select, owner {your page} other {the page}}{named, select, yes { “{name}”} other {}}",
@@ -1705,7 +1923,8 @@
       "price": "{amount} {interval, select, year {a year} other {a month}}",
       "button": "Manage membership",
       "signIn": "You can pause, change or cancel at any time under “Memberships” in your account. Sign in with this email address to do so.",
-      "footer": "You’re getting this email because you’re a member on Aera with this address."
+      "footer": "You’re getting this email because you’re a member on Aera with this address.",
+      "alsoMember": "Your account already has another membership with {page}. Both will be charged. So you don’t pay twice, cancel one of them under “Memberships” in your account."
     },
     "paymentRecovery": {
       "subject": "{event, select, failed {Your payment to {page} failed} reminder {{days, plural, one {# day} other {# days}} left: your membership with {page} ends on {date}} other {Your membership with {page} has ended}}",
@@ -1821,6 +2040,36 @@
         "payment_failures": "Check in the Stripe Dashboard why the payments fail."
       },
       "footer": "This email comes from Aera because your address is set up for the platform’s alarms (ALERT_EMAILS)."
+    },
+    "followLink": {
+      "subject": "Confirm: you follow {pageName}",
+      "preview": "One click, and new posts from {pageName} arrive by email.",
+      "greeting": "Hello",
+      "body": "You would like to follow {pageName} on Aera. Confirm with this link; it also signs you in. New posts then arrive by email. The link is valid for {minutes} minutes and works once.",
+      "button": "Follow now",
+      "leave": "You can leave at any time: on the page, in your library or with the unsubscribe link in every email.",
+      "notYou": "Did you not want to follow? Then ignore this email. Without the link nothing happens."
+    },
+    "tierClosing": {
+      "subject": "{event, select, withdrawn {The “{tier}” tier at {page} is staying} change_dropped {Your change to “{tier}” at {page} won’t happen} other {The “{tier}” tier at {page} is ending}}",
+      "preview": "{event, select, withdrawn {The tier is staying after all.} change_dropped {You stay in your current tier.} other {A message about your membership with {page}}}",
+      "greeting": "Hello",
+      "closing": "{page} has deleted the “{tier}” tier. Thank you for supporting it as a member!",
+      "changeDropped": "{page} has deleted the “{tier}” tier. So your planned change to this tier won’t happen, and you stay in your current tier.",
+      "withdrawn": "{page} is keeping the “{tier}” tier after all.",
+      "noCharge": "Your membership won’t renew, and you won’t be charged for it again.",
+      "fact": "{access, select, ended {Your membership has ended.} renews {Your membership continues as before. Next payment on {date}.} other {Everything stays open to you until {date}.}}",
+      "button": "View membership",
+      "footer": "You’re getting this email because you’re a member on Aera with this address."
+    },
+    "payoutSetup": {
+      "subject": "Set up payouts for “{pageName}”",
+      "preview": "{requester} asks you to set up the payout account for “{pageName}”.",
+      "greeting": "Hello",
+      "body": "You consented to {requester} running the page “{pageName}” on Aera. As this person is not yet 18, the payout account is in your name. This person gives their details and bank account to our payment provider Stripe. With this link you do that on your own device.",
+      "button": "Set up payouts",
+      "valid": "The link is valid for {days} days. After that, {requester} can send you a new one.",
+      "notYou": "Do you not know this person or did you not consent? Then ignore this email. Without the link nothing happens."
     }
   },
   "auth": {
@@ -1892,9 +2141,10 @@
       "expiredTitle": "This link",
       "expiredSecond": "has expired.",
       "expiredText": "A link is only valid for a short time. Ask for a new one.",
-      "otherBrowserTitle": "Open the link",
-      "otherBrowserSecond": "in the same browser.",
-      "otherBrowserText": "You asked for it in another browser or on another device. Ask for a new one here, and you'll sign in in this browser.",
+      "confirmTitle": "Sign in as {email}",
+      "confirmSecond": "here?",
+      "confirmText": "You asked for this link in another browser or on another device. Only sign in if this is your address.",
+      "confirm": "Sign in here",
       "lockedTitle": "This account",
       "lockedSecond": "is locked.",
       "lockedText": "We sent you the reason by e-mail.",
@@ -1913,7 +2163,14 @@
       "codeHint": "Six digits. The app shows a new code every 30 seconds.",
       "codeMissing": "Enter the six digits from the app.",
       "confirmCode": "Confirm code",
-      "otherAccount": "Sign in with another account"
+      "otherAccount": "Sign in with another account",
+      "recovery": "Use a recovery code",
+      "recoveryCode": "Recovery code",
+      "recoveryHint": "One of the ten codes you got when you set it up. With or without dashes.",
+      "recoveryMissing": "Enter a recovery code.",
+      "recoveryInvalid": "This code doesn’t match or was used already.",
+      "confirmRecovery": "Confirm with code",
+      "noCodes": "No codes left? Support can help once they have checked that the account is yours."
     },
     "errors": {
       "provider_unavailable": "This sign-in isn't available right now. Sign in with a link by email.",
@@ -1944,7 +2201,9 @@
       "title": "Second factor",
       "not_set_up": "Set up a passkey or an authenticator app. Without a second factor you can't publish or set up payouts later.",
       "setup_required": "As an admin you need a second factor. Set up a passkey or an authenticator app now.",
-      "confirmed": "Your account is protected. With a passkey you sign in in one step. After a link, Apple or Google we ask for the second factor."
+      "confirmed": "Your account is protected. With a passkey you sign in in one step. After a link, Apple or Google we ask for the second factor.",
+      "backToMyArea": "Back to My area",
+      "backToStudio": "Back to the studio"
     },
     "passkeys": {
       "title": "Passkeys",
@@ -2004,6 +2263,27 @@
       "everywhereTitle": "Sign out on all devices?",
       "everywhereText": "You will be signed out everywhere, here too. Then sign in again.",
       "everywhereConfirm": "Sign out everywhere"
+    },
+    "codes": {
+      "title": "Recovery codes",
+      "none": "None yet. You get them with your first passkey or authenticator app.",
+      "left": "{left} of {total} left. Each code works once.",
+      "make": "Make codes",
+      "renew": "Make new codes",
+      "renewTitle": "Make new codes?",
+      "renewText": "Your current codes stop working.",
+      "renewConfirm": "Make codes",
+      "renewedToast": "New codes made.",
+      "intro": "Keep these codes somewhere safe, printed or in a password manager. If you lose your passkey and authenticator app, sign in with one of them. Each works once. We show them only now.",
+      "listLabel": "Your recovery codes",
+      "copy": "Copy codes",
+      "copied": "Codes copied.",
+      "copyFailed": "Copying didn’t work. Write the codes down or save them as a file.",
+      "download": "Save as file",
+      "fileName": "aera-recovery-codes.txt",
+      "fileIntro": "Aera – recovery codes. Each code works once.",
+      "done": "I’ve saved them",
+      "few": "Only a few codes are left. Make new ones while you can still sign in."
     }
   },
   "guardian": {
@@ -2072,7 +2352,10 @@
       "manage": "Open notifications",
       "brokenTitle": "This link",
       "brokenSecond": "is not valid.",
-      "broken": "Maybe it was not copied in full. Sign in and choose under «Notifications» which emails you get."
+      "broken": "Maybe it was not copied in full. Sign in and choose under «Notifications» which emails you get.",
+      "ledeOnFollow": "You follow {pageName} ({pageHost}) and get new posts by email. If you unsubscribe, you no longer follow the page: you will then not see posts for followers.",
+      "ledeOffFollow": "You no longer follow {pageName} ({pageHost}) and get no emails about new posts. You still see public posts on the page.",
+      "doneFollow": "You no longer follow {pageName}."
     }
   },
   "fanArea": {
@@ -2117,7 +2400,9 @@
       "receipt": "Download receipt",
       "receiptPending": "The receipt is being created.",
       "licenseKey": "Licence key",
-      "moreOrders": "Load more purchases"
+      "moreOrders": "Load more purchases",
+      "deleted": "No longer on the page. It stays here for you.",
+      "deletedProduct": "No longer on the page. The files stay here for you."
     },
     "memberships": {
       "pageTitle": "Memberships",
@@ -2280,10 +2565,13 @@
         "second_factor_required": "Confirm your second factor first.",
         "provider_unavailable": "The payment service is not answering right now. Try again in a moment.",
         "provider_rejected": "The payment service refused the change.",
-        "not_found": "This membership no longer exists. Reload the page."
+        "not_found": "This membership no longer exists. Reload the page.",
+        "page_closing": "The page is going offline. You can only cancel the membership.",
+        "tier_closing": "This tier was deleted. You can only cancel the membership."
       },
       "pageClosing": "{page} is going offline. Your membership therefore no longer renews.",
-      "closingEnds": "Ends on {date} at the latest. Until then, everything stays open to you."
+      "closingEnds": "Ends on {date} at the latest. Until then, everything stays open to you.",
+      "tierClosing": "{page} has deleted the tier «{tier}». Your membership therefore no longer renews."
     },
     "inbox": {
       "pageTitle": "Inbox",
@@ -2362,8 +2650,8 @@
       "blockedTitle": "Not possible yet:",
       "blockers": {
         "paid_members": "Paid memberships are running on your page. You can delete once none is running.",
-        "payout_account": "Your page has a payout account at Stripe. It has to be closed first so that no money is lost.",
-        "paid_membership": "You have a paid membership that is still running. You can delete once it has ended.",
+        "payout_pending": "Money is still on its way to your page: a transfer from Aera or a balance at Stripe that is still being paid to your bank account. You can delete once everything is paid out.",
+        "payout_unknown": "We can’t check with Stripe right now whether everything is paid out. Try again in a few minutes.",
         "export_running": "Your data export is being created. You can delete once it is ready."
       },
       "open": "Delete account",
@@ -2371,6 +2659,8 @@
       "dialogLede": "This cannot be undone.",
       "factSignIn": "Your e-mail address, your sign-in, passkeys and settings are deleted at once.",
       "factHoldings": "Your memberships and purchases end. You can no longer see this content afterwards.",
+      "factMemberships": "{count, plural, one {Your running paid membership ends} other {Your # running paid memberships end}} at once. You get nothing back for the period already begun.",
+      "factPayout": "Your payout account at Stripe will be closed.",
       "factPage": "Your page “{name}” ({host}) goes offline. Posts, tiers, products and files are removed for good after {days, plural, one {one day} other {# days}}. Nobody can choose the address again.",
       "factPageUnnamed": "Your page {host} goes offline. Posts, tiers, products and files are removed for good after {days, plural, one {one day} other {# days}}. Nobody can choose the address again.",
       "factLedger": "Payments and receipts are kept without your name for as long as the law requires.",
@@ -2391,11 +2681,14 @@
     },
     "recommendation": {
       "title": "Personal recommendation",
-      "sub": "Aera may measure how you get through the setup and recommend matching creators in the discovery feed. It counts profiles and categories you looked at, your saved creators and your memberships, never messages or amounts.",
+      "sub": "Aera may measure how you get through the setup, recommend matching creators in the discovery feed and note through which channel you came to a page before a purchase. It counts profiles and categories you looked at, your saved creators, your memberships and that channel, never messages or amounts.",
       "switch": "Recommend matching creators",
-      "switchText": "Optional and pseudonymous, only on our own servers. Without it you see the creators who were active most recently first.",
+      "switchText": "Optional, only on our own servers. The creator sees the channel of a purchase; everything else stays pseudonymous. Without it you see the creators who were active most recently first.",
       "on": "The personal recommendation is on.",
-      "off": "The personal recommendation is off. What the feed learned about you is deleted.",
+      "off": "The personal recommendation is off. What the feed learned about you and the channels of your purchases are deleted.",
+      "renewTitle": "Renew your consent",
+      "renewText": "The measurement now also covers the channel through which you come to a page before a purchase. So far your consent covers the recommendation only.",
+      "renew": "Renew consent",
       "history": "History",
       "clear": "Delete history",
       "clearText": "Deletes the profiles and categories you looked at. Saved creators and memberships stay.",
@@ -2407,6 +2700,27 @@
       "refundLine": "{amount} refunded on {date}",
       "creditNote": "Download credit note",
       "creditNotePending": "The credit note is being made."
+    },
+    "displayName": {
+      "title": "Display name",
+      "sub": "Others see your comments under this name, with every creator.",
+      "subNone": "You have not chosen one yet. Aera asks for it at your first comment.",
+      "field": "Display name",
+      "hint": "{min} to {max} characters.",
+      "save": "Save name",
+      "saved": "Name saved.",
+      "errors": {
+        "too_short": "The name is too short. At least {min} characters.",
+        "too_long": "The name is too long. At most {max} characters."
+      }
+    },
+    "boughtPost": {
+      "pageTitle": "Bought post",
+      "untitled": "Post",
+      "bought": "Bought from {pageName}",
+      "lede": "{pageName} took this post off their page. Because you bought it, it stays here in your library.",
+      "back": "Back to the library",
+      "publishedOn": "Published on {date}"
     }
   },
   "admin": {
@@ -2435,7 +2749,8 @@
       "post": "Post",
       "product": "Product",
       "message": "Message",
-      "user": "Account"
+      "user": "Account",
+      "comment": "Comment"
     },
     "kind": {
       "report": "Report",
@@ -2446,6 +2761,13 @@
       "open": "Open",
       "locked": "Locked",
       "dismissed": "No lock"
+    },
+    "reason": {
+      "illegal": "Illegal or dangerous",
+      "harassment": "Harassment or hate",
+      "sexual": "Sexual content",
+      "fraud": "Fraud or spam",
+      "other": "Something else"
     },
     "queue": {
       "title": "Queue",
@@ -2465,6 +2787,24 @@
       "gone": "No longer there",
       "overdue": "Overdue",
       "more": "Load more"
+    },
+    "appeals": {
+      "title": "Appeals",
+      "sub": "Someone other than the person who locked decides. The reason goes to the person concerned by e-mail.",
+      "count": "{count, plural, one {# open} other {# open}}",
+      "empty": "No open appeals.",
+      "locked": "Locked",
+      "lockedBy": "by {email} on {date}",
+      "lockReason": "Reason of the lock",
+      "filed": "Appeal received",
+      "text": "Appeal",
+      "lifted": "Lock lifted",
+      "reasonHint": "Goes word for word to the person concerned by e-mail.",
+      "grant": "Lift the lock",
+      "reject": "Confirm the lock",
+      "ownLock": "You locked this. Another person of the moderation decides the appeal.",
+      "grantedToast": "Lock lifted. {notified, select, true {The person concerned is informed by e-mail.} other {There was nobody to inform.}}",
+      "rejectedToast": "Lock confirmed. {notified, select, true {The person concerned is informed by e-mail.} other {There was nobody to inform.}}"
     },
     "payoutReview": {
       "queueTitle": "Before the first payout",
@@ -2516,7 +2856,7 @@
       "title": "Payout status",
       "transfers": "Transfers",
       "go": "Going out",
-      "wait": "{reason, select, review {Review open} hold {Held} locked {Locked} other {{reason}}}",
+      "wait": "{reason, select, review {Review open} hold {Held} locked {Locked} holder {New consent} other {{reason}}}",
       "review": "Review",
       "reviewedAt": "Reviewed on {date}",
       "reviewOpen": "Not reviewed yet",
@@ -2551,6 +2891,7 @@
       "received": "Received",
       "due": "Due",
       "reporter": "Reported by",
+      "reportReason": "Reason of the report",
       "spotCheck": "Spot check of the moderation",
       "rightsHolder": "Rights holder",
       "work": "Work",
@@ -2611,7 +2952,11 @@
       "authorOf": "{author, select, fan {Fan} other {Team of the page}}",
       "written": "Written on",
       "message": "Message",
-      "senderDeleted": "The sender’s account is deleted. The text is no longer kept."
+      "senderDeleted": "The sender’s account is deleted. The text is no longer kept.",
+      "underPost": "Under the post",
+      "commentAuthorOf": "{author, select, fan {Fan} other {Team of the page}}{answer, select, yes {, as a reply} other {}}",
+      "comment": "Comment",
+      "commentDeleted": "The comment is deleted. Its text is no longer stored."
     },
     "support": {
       "title": "Support",
@@ -2662,7 +3007,8 @@
       },
       "payoutPaused": "Stripe is holding back payouts to the bank.",
       "payoutDeadline": "Stripe needs details by {date}.",
-      "payoutReasons": "Reasons from Stripe: {codes}"
+      "payoutReasons": "Reasons from Stripe: {codes}",
+      "payoutNewAllowed": "A new account is allowed."
     },
     "payments": {
       "title": "Payments",
@@ -2993,7 +3339,55 @@
       "unanswered_in_full": "An unanswered message can only be refunded in full. Enter the whole amount.",
       "already_reviewed": "This page has been released already.",
       "already_held": "The payouts of this page are held already.",
-      "not_held": "The payouts of this page are not held."
+      "not_held": "The payouts of this page are not held.",
+      "not_rejected": "Stripe has not rejected any account of this page.",
+      "already_allowed": "A new account is already allowed.",
+      "same_person": "Another person decides the appeal against your own lock.",
+      "appeal_decided": "This appeal is decided already."
+    },
+    "birthDate": {
+      "label": "Date of birth",
+      "none": "Not given",
+      "fixed": "Fixed since payouts",
+      "unlocked": "One change allowed",
+      "unlock": "Allow a change",
+      "dialogTitle": "Allow a change of the date of birth",
+      "dialogLede": "The person can then change their date of birth once in the onboarding. Only allow this once you have checked the right date, for example with an ID. They change it at Stripe themselves.",
+      "reason": "Reason",
+      "reasonHint": "Goes to the log; the person does not get it.",
+      "confirm": "Allow the change",
+      "unlockedToast": "The person can now change their date of birth once."
+    },
+    "factorReset": {
+      "codesLeft": "{left, plural, =0 {No codes left} one {# code left} other {# codes left}}",
+      "open": "Reset second factor",
+      "dialogTitle": "Reset second factor",
+      "dialogLede": "This removes every passkey, the authenticator app and the recovery codes and signs the person out on every device. They then sign in with the email link and set up a new second factor. Only do this once you have checked that the account is theirs, for example with an ID on a video call.",
+      "reason": "Reason and check",
+      "reasonHint": "How you checked who they are. Goes into the log; the person does not get it.",
+      "confirm": "Reset",
+      "doneToast": "Second factor reset. The person is signed out everywhere."
+    },
+    "plan": {
+      "pro": "Pro",
+      "toPro": "Set to Pro",
+      "toStandard": "Set to Standard",
+      "toProTitle": "Set the page to Pro",
+      "toStandardTitle": "Set the page to Standard",
+      "toProLede": "On the Pro plan the creator can hide the «Made with Aera» note at the foot of the page. Fees do not change.",
+      "toStandardLede": "The page shows the «Made with Aera» note again, even if the creator hid it.",
+      "reason": "Reason",
+      "reasonHint": "Kept in the log; the creator does not get it.",
+      "doneToast": "{plan, select, pro {The page is now on the Pro plan.} other {The page is now on the Standard plan.}}"
+    },
+    "newAccount": {
+      "action": "Allow new account",
+      "title": "Allow a new payout account",
+      "lede": "Stripe rejected the payout account. Only allow a new account once you have reviewed the case. The rejected account stays; the next step at Stripe opens a new one.",
+      "confirm": "Allow new account",
+      "reason": "Reason",
+      "reasonHint": "Goes to the log; the creator does not get it.",
+      "doneToast": "A new account is allowed."
     }
   },
   "moderation": {
@@ -3003,12 +3397,21 @@
       "page": "Report the page",
       "post": "Report the post",
       "product": "Report the product",
-      "message": "Report message"
+      "message": "Report message",
+      "comment": "Report comment"
     },
     "lede": "Aera’s moderation checks every report. Only the moderation sees what you write.",
     "kind": "What is it about?",
     "kindReport": "It breaks the rules",
     "kindCopyright": "It infringes my copyright",
+    "reasonLegend": "What applies?",
+    "reasons": {
+      "illegal": "Illegal or dangerous",
+      "harassment": "Harassment or hate",
+      "sexual": "Sexual content",
+      "fraud": "Fraud or spam",
+      "other": "Something else"
+    },
     "description": "What is the problem?",
     "descriptionHint": "Describe as exactly as you can what is wrong.",
     "rightsHolder": "Who holds the rights?",
@@ -3025,6 +3428,7 @@
       "rights_holder_too_long": "The name is too long (at most 200 characters).",
       "work_missing": "Say which work is concerned.",
       "work_too_long": "The work is described too long (at most 500 characters).",
+      "reason_missing": "Choose what applies.",
       "already_reported": "You have reported this already. The moderation is checking it.",
       "not_found": "This content no longer exists.",
       "rate_limited": "You have sent many reports in a short time. Try again later."
@@ -3064,7 +3468,9 @@
         "uploads": "Details of the files you uploaded. The files themselves are not in the archive.",
         "playback": "Where you stopped in audio and video.",
         "discover": "Your watch list in Discover and, while you agree to the personal recommendation, which pages and categories you looked at there.",
-        "exports": "Your earlier exports."
+        "origins": "While you consent to the measurement: the channel through which you came to a page before a purchase or a membership.",
+        "exports": "Your earlier exports.",
+        "comments": "Your comments with their post and page, deleted ones without their text, and the posts you gave a heart."
       },
       "times": "Times are in UTC (ISO 8601). Post titles and product names appear only where you may still see them.",
       "notIncluded": "Not included: notes a page’s team keeps about you, whether it blocked you in the inbox, who in the team wrote a message, and who in the moderation decided."
@@ -3561,5 +3967,126 @@
     "lede": "This page couldn’t be loaded just now. Try again or start on the home page.",
     "retry": "Try again",
     "home": "Open the home page"
+  },
+  "comments": {
+    "title": "Comments",
+    "heart": "{count, plural, one {heart} other {hearts}}",
+    "heartSignIn": "sign in and give a heart",
+    "count": "{count, plural, =0 {Comment} one {# comment} other {# comments}}",
+    "countLocked": "{count, plural, one {# comment} other {# comments}}",
+    "loading": "Loading comments …",
+    "empty": "No comments yet. Write the first one.",
+    "write": "Write a comment",
+    "send": "Send comment",
+    "answer": "Reply",
+    "answerField": "Reply to {name}",
+    "sendAnswer": "Send reply",
+    "sent": "Comment sent.",
+    "delete": "Delete",
+    "deleteTitle": "Delete the comment?",
+    "deleteText": "The comment disappears for everyone.",
+    "deleteTextAnswers": "The comment disappears for everyone. The replies to it stay.",
+    "deleteConfirm": "Delete comment",
+    "deleted": "Comment deleted.",
+    "removed": "This comment was deleted.",
+    "gone": "Deleted account",
+    "creator": "Creator",
+    "pinned": "Pinned",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "pinnedDone": "Comment pinned.",
+    "unpinned": "Comment unpinned.",
+    "more": "Load more comments",
+    "signIn": "Sign in to comment.",
+    "signInAction": "Sign in",
+    "reportName": "Comment by {name}",
+    "errors": {
+      "comment_empty": "Write something first.",
+      "comment_too_long": "The comment is too long. At most {max} characters.",
+      "comment_parent_unknown": "This comment no longer exists.",
+      "not_found": "This post or comment no longer exists.",
+      "no_access": "You no longer have access to this post."
+    },
+    "name": {
+      "title": "Choose your display name",
+      "lede": "Others see your comments under this name, with every creator. You can change it in your account under «Data».",
+      "field": "Display name",
+      "hint": "{min} to {max} characters.",
+      "save": "Save name and send",
+      "errors": {
+        "too_short": "The name is too short. At least {min} characters.",
+        "too_long": "The name is too long. At most {max} characters."
+      }
+    }
+  },
+  "follow": {
+    "following": "You follow",
+    "followingText": "New posts arrive by email.",
+    "leave": "Stop following",
+    "followed": "You now follow {page}.",
+    "left": "You no longer follow {page}.",
+    "errors": {
+      "own_page": "You do not follow your own page.",
+      "no_free_tier": "This page no longer has a free tier.",
+      "page_closing": "This page is going offline and takes no one new."
+    },
+    "dialog": {
+      "title": "Follow {page}",
+      "lede": "Enter your email address. We send you a link; with it you confirm and get new posts by email.",
+      "email": "Email address",
+      "invalidEmail": "Enter a valid email address.",
+      "send": "Send link",
+      "sentTitle": "Check your inbox",
+      "sentText": "We sent a link to {email}. It is valid for {minutes} minutes.",
+      "sentHint": "Open it in this browser. If nothing arrives, check your spam folder.",
+      "done": "Done"
+    }
+  },
+  "payoutSetup": {
+    "title": "Set up payouts",
+    "titleSecond": "for “{pageName}”",
+    "lede": "Hello {guardianName}. As the person behind “{pageName}” is not yet 18, the payout account is in your name. You give your details and bank account to our payment provider Stripe.",
+    "loading": "Checking the link …",
+    "missing": "This link is incomplete. Open it straight from the email.",
+    "notFound": "This link does not exist. Open it straight from the email.",
+    "gone": "This link no longer works. It has run out or a newer one replaced it. The person you consented for can send you a new one in Aera.",
+    "done": "Payouts are set up. You can close this page.",
+    "unavailable": "Payouts cannot be set up right now. Try again later.",
+    "rejected": "Stripe rejected the account. Payouts cannot be set up for now. The person you consented for sees in Aera whom to contact.",
+    "renew": "The link to Stripe had run out. Open Stripe once more.",
+    "valid": "This link is valid until {date}."
+  },
+  "appeal": {
+    "metaTitle": "Appeal against a lock",
+    "title": "Appeal against a lock",
+    "lede": "The moderation of Aera locked {type, select, page {your page} post {your post} product {your product} message {your message} comment {your comment} other {your account}}. If you disagree, tell us here why.",
+    "what": "Locked",
+    "account": "Your account",
+    "since": "Locked on",
+    "reason": "The moderation’s reason",
+    "until": "You can appeal until",
+    "text": "Why is the lock wrong?",
+    "textHint": "Another person of the moderation reads this and answers you by e-mail.",
+    "send": "Send the appeal",
+    "filedTitle": "Your appeal has arrived",
+    "filed": "Another person of the moderation reviews it and answers you by e-mail.",
+    "yourText": "Your appeal of {date}",
+    "grantedTitle": "The lock is lifted",
+    "rejectedTitle": "The lock stays",
+    "decision": "The moderation’s reason of {date}",
+    "expiredTitle": "The time is up",
+    "expired": "An appeal was possible until {date}.",
+    "liftedTitle": "The lock is lifted",
+    "lifted": "The moderation has lifted the lock already. There is nothing left to appeal.",
+    "invalidTitle": "This link does not work",
+    "invalid": "Check that you opened the whole link of the e-mail.",
+    "loadFailed": "That did not work. Try again.",
+    "retry": "Try again",
+    "errors": {
+      "text_missing": "Write why the lock is wrong.",
+      "text_too_long": "The text is too long (at most 2000 characters).",
+      "appeal_closed": "An appeal is no longer possible.",
+      "rate_limited": "Too many tries. Try again in an hour."
+    }
   }
 }

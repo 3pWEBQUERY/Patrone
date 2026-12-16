@@ -24,7 +24,8 @@ export const SOFT_DELETE_TABLES: readonly string[] = [
  * Rows the trash keeps for good (sections 19 and 20): a post or a product
  * someone bought or started to buy, and the files of such a post or
  * product; a tier someone was or wanted to be a member of. Their orders and
- * memberships name them, and a receipt must still say what was paid for.
+ * memberships name them, and a receipt must still say what was paid for;
+ * the free tier anyone followed (F-41), which their follows name.
  * `t` is the row being purged.
  */
 const KEEP: Readonly<Record<string, string>> = {
@@ -36,7 +37,9 @@ const KEEP: Readonly<Record<string, string>> = {
           AND NOT EXISTS (
             SELECT 1 FROM "subscriptions" s JOIN "prices" p
               ON p."id" IN (s."change_price_id", s."pending_price_id") AND p."creator_id" = s."creator_id"
-            WHERE p."tier_id" = t."id" AND s."creator_id" = t."creator_id")`,
+            WHERE p."tier_id" = t."id" AND s."creator_id" = t."creator_id")
+          AND NOT EXISTS (
+            SELECT 1 FROM "follows" f WHERE f."tier_id" = t."id" AND f."creator_id" = t."creator_id")`,
   posts: `NOT EXISTS (
             SELECT 1 FROM "orders" o WHERE o."post_id" = t."id" AND o."creator_id" = t."creator_id")`,
   products: `NOT EXISTS (
@@ -48,6 +51,22 @@ const KEEP: Readonly<Record<string, string>> = {
             SELECT 1 FROM "post_media" m JOIN "orders" o ON o."post_id" = m."post_id"
             WHERE m."media_id" = t."id")`,
 };
+
+/** The filter that reads rows in the trash only. */
+export const IN_TRASH = { deletedAt: { not: null } } as const;
+
+/**
+ * Rows live and in the trash alike (F-59: what was bought stays for its
+ * buyers). Reads twice, since a query that does not name `deletedAt` reads
+ * live rows only (tenant.ts); `find` spreads the filter it is given into its
+ * `where`.
+ */
+export async function liveAndTrashed<T>(
+  find: (trash: { readonly deletedAt?: { readonly not: null } }) => Promise<readonly T[]>,
+): Promise<T[]> {
+  const [live, trashed] = await Promise.all([find({}), find(IN_TRASH)]);
+  return [...live, ...trashed];
+}
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
 

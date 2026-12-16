@@ -3,7 +3,10 @@ import type { ApiConfig } from '@aera/config';
 import {
   candidatePayoutAccount,
   currentPayoutAccount,
+  dropPayoutSetupLink,
   openPayoutAccount,
+  openPayoutSetupLink,
+  openPayoutSetupLinkOf,
   payoutAccountCount,
   payoutAccountFacts as factsOf,
   payoutIntervalToApply,
@@ -31,6 +34,8 @@ import {
   type PayoutInterval,
 } from '@aera/domain';
 import { ProviderError, type PaymentProvider } from '@aera/payments';
+import { hashToken, newToken } from './auth/tokens.js';
+import type { EmailOutbox } from './email-outbox.js';
 import { ApiError } from './errors.js';
 import { creatorIsMinor } from './launch.js';
 
@@ -63,6 +68,8 @@ const accountView = z.object({
   /** The provider's codes, e.g. requirements_past_due; for support. */
   reasons: z.array(z.string()),
   syncedAt: z.date().nullable(),
+  /** The provider rejected it and an admin allowed a new account (F-53, point 4). */
+  newAccountAllowed: z.boolean(),
 });
 
 export const payoutsView = z.object({
@@ -76,6 +83,17 @@ export const payoutsView = z.object({
   countries: z.array(z.string()),
   /** Where transfers go; null before the first account. */
   account: accountView.nullable(),
+  /**
+   * Under 18 with a given consent: the person the account is in the name
+   * of, and the link last sent to them, while it works (F-53, point 1).
+   */
+  guardian: z
+    .object({
+      name: z.string(),
+      email: z.string(),
+      link: z.object({ sentAt: z.date(), expiresAt: z.date() }).nullable(),
+    })
+    .nullable(),
   /** At 18 with the guardian's account: the creator opens one of their own. */
   ownAccountDue: z.boolean(),
   /** The own account in the making, while payouts still go to the guardian. */
@@ -128,6 +146,7 @@ function accountOf(row: PayoutAccountRow) {
     deadline: row.actionDeadline,
     reasons: [...row.statusReasons],
     syncedAt: row.syncedAt,
+    newAccountAllowed: row.newAccountAllowedAt !== null,
   };
 }
 
@@ -151,14 +170,40 @@ export async function supportPayoutOf(tenant: TenantDb): Promise<SupportPayoutVi
   };
 }
 
+interface GivenConsent {
+  readonly id: string;
+  readonly name: string;
+  readonly email: string;
+  /** The creator under 18 who asked for it. */
+  readonly userId: string;
+}
+
 /** The consent that a guardian's account rests on: the latest one, if given. */
-async function givenConsentOf(tenant: TenantDb): Promise<{ id: string; email: string } | null> {
+async function givenConsentOf(tenant: TenantDb): Promise<GivenConsent | null> {
   const consent = await tenant.guardianConsent.findFirst({
     where: { replacedAt: null },
     orderBy: { requestedAt: 'desc' },
-    select: { id: true, status: true, guardianEmail: true },
+    select: { id: true, status: true, guardianName: true, guardianEmail: true, userId: true },
   });
-  return consent?.status === 'given' ? { id: consent.id, email: consent.guardianEmail } : null;
+  return consent?.status === 'given'
+    ? {
+        id: consent.id,
+        name: consent.guardianName,
+        email: consent.guardianEmail,
+        userId: consent.userId,
+      }
+    : null;
+}
+
+/** The link sent to the person of this consent, while it works (F-53, point 1). */
+async function workingLinkOf(
+  tenant: TenantDb,
+  consent: GivenConsent,
+  at: Date,
+): Promise<{ sentAt: Date; expiresAt: Date } | null> {
+  const link = await openPayoutSetupLinkOf(tenant);
+  if (link === null || link.consentId !== consent.id || link.expiresAt <= at) return null;
+  return { sentAt: link.createdAt, expiresAt: link.expiresAt };
 }
 
 /**
@@ -177,6 +222,17 @@ export async function payoutReadyOf(tenant: TenantDb, minor: boolean): Promise<b
   if (current === null || !isPayoutReady(factsOf(current))) return false;
   const consent = minor ? await givenConsentOf(tenant) : null;
   return fits(current, minor, consent?.id ?? null);
+}
+
+/**
+ * The birth date is fixed once the payout is set up: the provider has
+ * checked the holder by then (F-37, point 2). Support can allow one more
+ * change.
+ */
+export async function birthDateLockedOf(tenant: TenantDb, unlocked: boolean): Promise<boolean> {
+  if (unlocked) return false;
+  const current = await currentPayoutAccount(tenant);
+  return current !== null && isPayoutReady(factsOf(current));
 }
 
 function day(date: { year: number; month: number; day: number }): string {
@@ -207,6 +263,14 @@ export async function payoutsViewOf(deps: PayoutDeps, tenant: TenantDb): Promise
     blocked: minor && consent === null ? 'consent_missing' : null,
     countries: [...deps.config.payoutCountries],
     account: current === null ? null : accountOf(current),
+    guardian:
+      consent === null
+        ? null
+        : {
+            name: consent.name,
+            email: consent.email,
+            link: await workingLinkOf(tenant, consent, at),
+          },
     ownAccountDue: current !== null && needsOwnPayoutAccount(current.holder, minor),
     candidate: candidate === null ? null : accountOf(candidate),
     ready,
@@ -255,14 +319,22 @@ async function callProvider<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Where the provider sends the holder back to, on the platform's web origin. */
-export type ReturnTo = 'page' | 'studio';
+/**
+ * Where the provider sends the holder back to, on the platform's web
+ * origin: the creator's page or Studio, or the page of the guardian's link
+ * (F-53, point 1), whose token stays in the browser and never goes to the
+ * provider.
+ */
+export type ReturnTo = 'page' | 'studio' | 'guardian';
+
+const RETURN_PATHS: Record<ReturnTo, string> = {
+  page: '/mein-bereich',
+  studio: '/studio/einnahmen',
+  guardian: '/auszahlung-einrichten',
+};
 
 function webUrl(config: ApiConfig, returnTo: ReturnTo, state: 'zurueck' | 'erneuern'): string {
-  const url = new URL(
-    returnTo === 'page' ? '/mein-bereich' : '/studio/einnahmen',
-    config.webOrigin,
-  );
+  const url = new URL(RETURN_PATHS[returnTo], config.webOrigin);
   url.searchParams.set('auszahlung', state);
   return url.toString();
 }
@@ -286,27 +358,27 @@ async function accountForLink(
   ]);
   const holder: PayoutHolder = payoutHolderFor(minor);
   /**
-   * The account the holder works on. One the provider rejected stays: a new
-   * account for the same holder would go around the provider's decision.
-   * What the creator can do then is open (F-53).
+   * The account the holder works on; null where a new one is made instead.
+   * One the provider rejected stays: a new account for the same holder
+   * would go around the provider's decision. Only after an admin looked at
+   * the case and allowed it is a new one made (F-53, point 4).
    */
-  const kept = (row: PayoutAccountRow): PayoutAccountRow => {
-    if (payoutAccountState(factsOf(row)) === 'rejected') {
-      throw new ApiError(
-        409,
-        'payout_account_rejected',
-        'The payment provider rejected the account',
-      );
-    }
-    return row;
+  const kept = (row: PayoutAccountRow): PayoutAccountRow | null => {
+    if (payoutAccountState(factsOf(row)) !== 'rejected') return row;
+    if (row.newAccountAllowedAt !== null) return null;
+    throw new ApiError(409, 'payout_account_rejected', 'The payment provider rejected the account');
   };
 
   // At 18 the creator's own account is made beside the guardian's (F-09).
   const ownDue = current !== null && needsOwnPayoutAccount(current.holder, minor);
-  if (ownDue && candidate !== null) return kept(candidate);
   // Under 18 an account of another guardian does not fit: theirs is made.
-  if (!ownDue && current !== null && fits(current, minor, consent?.id ?? null))
-    return kept(current);
+  const working =
+    ownDue && candidate !== null
+      ? kept(candidate)
+      : !ownDue && current !== null && fits(current, minor, consent?.id ?? null)
+        ? kept(current)
+        : null;
+  if (working !== null) return working;
 
   const { country } = input;
   if (country === null) {
@@ -450,4 +522,99 @@ export async function choosePayoutInterval(
     return;
   }
   await saveWantedPayoutInterval(tenant, interval);
+}
+
+// ── The link of the person with parental responsibility (F-53, point 1) ──
+
+/** How often a creator may send the link in an hour. */
+export const PAYOUT_SETUP_LINKS_PER_HOUR = 5;
+
+/** The page of the link; the token stays in the fragment, which no server sees. */
+function payoutSetupUrl(config: ApiConfig, token: string): string {
+  const url = new URL('/auszahlung-einrichten', config.webOrigin);
+  url.hash = `token=${token}`;
+  return url.href;
+}
+
+/**
+ * Sends the person with parental responsibility a link to set up the payout
+ * account on their own device. A link sent before stops working. The way
+ * together on the creator's device stays.
+ */
+export async function sendPayoutSetupLink(
+  deps: PayoutDeps & { readonly emails: EmailOutbox },
+  tenant: TenantDb,
+  input: { readonly locale: 'de-CH' | 'en' },
+): Promise<{ email: string; sentAt: Date; expiresAt: Date }> {
+  providerOf(deps);
+  const at = deps.now();
+  if (!(await creatorIsMinor(deps.db, tenant.creatorId, at))) {
+    throw new ApiError(409, 'guardian_not_needed', 'The payout account is in the own name');
+  }
+  const consent = await givenConsentOf(tenant);
+  if (consent === null) {
+    throw new ApiError(409, 'consent_required', 'The guardian has to consent first');
+  }
+  const [page, requester] = await Promise.all([
+    tenant.page.findUniqueOrThrow({
+      where: { creatorId: tenant.creatorId },
+      select: { name: true },
+    }),
+    // The person under 18 who asked for the consent: the one the guardian knows.
+    deps.db.accounts.findUser(consent.userId),
+  ]);
+  if (requester === null) throw new Error(`No user ${consent.userId} behind a consent`);
+  const days = deps.config.payoutSetupLinkDays;
+  const token = newToken();
+  const link = await openPayoutSetupLink(tenant, {
+    consentId: consent.id,
+    tokenHash: hashToken(token),
+    at,
+    expiresAt: new Date(at.getTime() + days * 24 * 60 * 60 * 1000),
+  });
+  try {
+    await deps.emails.send({
+      kind: 'payout_setup',
+      to: consent.email,
+      locale: input.locale,
+      url: payoutSetupUrl(deps.config, token),
+      pageName: page.name,
+      requester: requester.email,
+      validDays: days,
+    });
+  } catch (error) {
+    // Without its e-mail the link reaches nobody: the next attempt sends a fresh one.
+    await dropPayoutSetupLink(tenant, link.id, deps.now());
+    throw error;
+  }
+  return { email: consent.email, sentAt: link.createdAt, expiresAt: link.expiresAt };
+}
+
+/** What the page of the guardian's link shows (F-53, point 1). */
+export const payoutSetupView = z.object({
+  pageName: z.string(),
+  /** As the creator entered it. */
+  guardianName: z.string(),
+  /** When the link stops working. */
+  expiresAt: z.date(),
+  /** The provider is configured; without it the button waits. */
+  available: z.boolean(),
+  countries: z.array(z.string()),
+  /** The account in their name, once it is opened. */
+  account: accountView.nullable(),
+  /** Transfers arrive at it. */
+  ready: z.boolean(),
+});
+export type PayoutSetupView = z.infer<typeof payoutSetupView>;
+
+/** The account a link's person works on: the current one, if it rests on their consent. */
+export async function payoutSetupAccountOf(
+  tenant: TenantDb,
+  consentId: string,
+): Promise<Pick<PayoutSetupView, 'account' | 'ready'>> {
+  const current = await currentPayoutAccount(tenant);
+  if (current === null || current.guardianConsentId !== consentId) {
+    return { account: null, ready: false };
+  }
+  return { account: accountOf(current), ready: isPayoutReady(factsOf(current)) };
 }

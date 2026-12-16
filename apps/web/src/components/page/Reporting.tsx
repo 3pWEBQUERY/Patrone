@@ -1,11 +1,13 @@
 'use client';
 
 import {
+  REPORT_REASONS,
   REPORT_TEXT_MAX_LENGTH,
   reportProblems,
   RIGHTS_HOLDER_MAX_LENGTH,
   WORK_MAX_LENGTH,
   type ReportInput,
+  type ReportReason,
 } from '@aera/domain';
 import {
   Button,
@@ -30,14 +32,23 @@ import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import styles from './Page.module.css';
 
-/** What a fan can report (A-3, A-5): the page, a post or a product of it. */
-export interface ReportSubject {
-  readonly type: 'page' | 'post' | 'product';
-  /** For the page, the creator's id. */
-  readonly id: string;
-  /** How the fan knows it: the page's name, the post's title or the product's name. */
-  readonly name: string;
-}
+/** What a fan can report (A-3, A-5): the page, a post, a product or a comment of it. */
+export type ReportSubject =
+  | {
+      readonly type: 'page' | 'post' | 'product';
+      /** For the page, the creator's id. */
+      readonly id: string;
+      /** How the fan knows it: the page's name, the post's title or the product's name. */
+      readonly name: string;
+    }
+  | {
+      /** A comment under a post (F-46); reported from under it, as a report only. */
+      readonly type: 'comment';
+      readonly id: string;
+      readonly postId: string;
+      /** Whose comment it is. */
+      readonly name: string;
+    };
 
 type Open = (subject: ReportSubject) => void;
 
@@ -102,7 +113,41 @@ export function ReportButton({ subject, label }: { subject: ReportSubject; label
 
 type Kind = ReportInput['kind'];
 
+/**
+ * «Was trifft zu?»: the reasons of the content policy (F-49, point 1). None
+ * is chosen at first; a report needs one.
+ */
+export function ReportReasons({
+  value,
+  onChange,
+  error,
+}: {
+  value: ReportReason | null;
+  onChange: (reason: ReportReason) => void;
+  error?: string | undefined;
+}) {
+  const t = useTranslations('moderation');
+  return (
+    <div>
+      <ChipGroup<ReportReason | ''>
+        legend={t('reasonLegend')}
+        options={REPORT_REASONS.map((reason) => ({ value: reason, label: t(`reasons.${reason}`) }))}
+        value={value ?? ''}
+        onChange={(next) => {
+          if (next !== '') onChange(next);
+        }}
+      />
+      {error !== undefined && (
+        <p className={styles.reportProblem} role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 interface Fields {
+  reason: ReportReason | null;
   description: string;
   rightsHolder: string;
   work: string;
@@ -112,6 +157,7 @@ type FieldErrors = Partial<Record<keyof Fields, string>>;
 
 /** The field a problem of a report belongs to; null for one of the whole report. */
 function fieldOf(code: string): keyof Fields | null {
+  if (code === 'reason_missing') return 'reason';
   if (code.startsWith('description_')) return 'description';
   if (code.startsWith('rights_holder_')) return 'rightsHolder';
   if (code.startsWith('work_')) return 'work';
@@ -119,6 +165,7 @@ function fieldOf(code: string): keyof Fields | null {
 }
 
 const MODERATION_ERRORS = [
+  'reason_missing',
   'description_missing',
   'description_too_long',
   'rights_holder_missing',
@@ -152,7 +199,14 @@ function ReportDialog({
   const common = useTranslations('common');
   const general = useGeneralError();
   const [kind, setKind] = useState<Kind>('report');
-  const [fields, setFields] = useState<Fields>({ description: '', rightsHolder: '', work: '' });
+  // A comment is reported for its content; a claim of rights goes with the post.
+  const kinds = subject.type !== 'comment';
+  const [fields, setFields] = useState<Fields>({
+    reason: null,
+    description: '',
+    rightsHolder: '',
+    work: '',
+  });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -166,7 +220,7 @@ function ReportDialog({
     if (csrfToken === null) return;
     const input: ReportInput =
       kind === 'report'
-        ? { kind, description: fields.description }
+        ? { kind, reason: fields.reason, description: fields.description }
         : {
             kind,
             description: fields.description,
@@ -182,11 +236,21 @@ function ReportDialog({
     setProblem(null);
     if (Object.keys(found).length > 0) return;
     setBusy(true);
-    const result = await callApi('/v1/reports', {
-      method: 'POST',
-      body: { ...input, target: { type: subject.type, creatorId, id: subject.id } },
-      csrfToken,
-    });
+    const result =
+      subject.type === 'comment'
+        ? await callApi(
+            `/v1/creators/${creatorId}/posts/${subject.postId}/comments/${subject.id}/report`,
+            {
+              method: 'POST',
+              body: { reason: fields.reason, description: fields.description },
+              csrfToken,
+            },
+          )
+        : await callApi('/v1/reports', {
+            method: 'POST',
+            body: { ...input, target: { type: subject.type, creatorId, id: subject.id } },
+            csrfToken,
+          });
     setBusy(false);
     if (result.ok) {
       setSent(true);
@@ -197,7 +261,7 @@ function ReportDialog({
     else setErrors({ [key]: text(result.code) });
   }
 
-  const field = (key: keyof Fields) => ({
+  const field = (key: Exclude<keyof Fields, 'reason'>) => ({
     value: fields[key],
     error: errors[key],
     disabled: busy,
@@ -241,19 +305,31 @@ function ReportDialog({
         noValidate
         onSubmit={(event) => void send(event)}
       >
-        <ChipGroup<Kind>
-          legend={t('kind')}
-          options={[
-            { value: 'report', label: t('kindReport') },
-            { value: 'copyright', label: t('kindCopyright') },
-          ]}
-          value={kind}
-          onChange={(next) => {
-            setKind(next);
-            setErrors({});
-            setProblem(null);
-          }}
-        />
+        {kinds && (
+          <ChipGroup<Kind>
+            legend={t('kind')}
+            options={[
+              { value: 'report', label: t('kindReport') },
+              { value: 'copyright', label: t('kindCopyright') },
+            ]}
+            value={kind}
+            onChange={(next) => {
+              setKind(next);
+              setErrors({});
+              setProblem(null);
+            }}
+          />
+        )}
+        {kind === 'report' && (
+          <ReportReasons
+            value={fields.reason}
+            error={errors.reason}
+            onChange={(reason) => {
+              setFields((current) => ({ ...current, reason }));
+              setErrors(({ reason: _gone, ...rest }) => rest);
+            }}
+          />
+        )}
         <TextAreaField
           label={t('description')}
           hint={t('descriptionHint')}

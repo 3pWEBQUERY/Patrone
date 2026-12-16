@@ -14,6 +14,32 @@ export const PAGE_COLORS = [
 
 export const DEFAULT_PAGE_COLOR = PAGE_COLORS[0].hex;
 
+/**
+ * The fonts of a page (PRD S-4, F-38): two pairs from the fonts in the
+ * project. «Klar» sets everything in Instrument Sans, as the template does;
+ * «Elegant» sets the name and the headings in Instrument Serif italic.
+ * Further fonts only once their licence allows embedding them on pages.
+ */
+export const PAGE_FONTS = ['clear', 'elegant'] as const;
+export type PageFont = (typeof PAGE_FONTS)[number];
+export const DEFAULT_PAGE_FONT: PageFont = 'clear';
+
+/**
+ * Light or dark (PRD S-4, F-38): «Hell», «Dunkel» or «Wie das Gerät». The
+ * page's colour stays the same in both.
+ */
+export const PAGE_MODES = ['light', 'dark', 'system'] as const;
+export type PageMode = (typeof PAGE_MODES)[number];
+export const DEFAULT_PAGE_MODE: PageMode = 'light';
+
+export function isPageFont(value: string): value is PageFont {
+  return (PAGE_FONTS as readonly string[]).includes(value);
+}
+
+export function isPageMode(value: string): value is PageMode {
+  return (PAGE_MODES as readonly string[]).includes(value);
+}
+
 const HEX = /^#[0-9a-f]{6}$/;
 
 /** A colour as stored: #rrggbb in lower case; null if it is none. */

@@ -9,8 +9,11 @@ import {
   REFUND_REASON_MAX_LENGTH,
   SYSTEM_MESSAGE_MAX_LENGTH as SYSTEM_MESSAGE_LIMIT,
   toDecimalString,
+  type AppealOutcome,
+  type ReportReason,
 } from '@aera/domain';
 import type { IconName } from '@aera/ui';
+import type { CreatorPlan } from '../page/model';
 import type { PayoutAccountView, TransferWait } from '../page/payouts';
 import type { ConvertedView } from '../studio/income';
 
@@ -23,7 +26,7 @@ import type { ConvertedView } from '../studio/income';
 
 export type PlatformRole = 'admin' | 'moderator';
 
-export type ContentType = 'page' | 'post' | 'product' | 'message';
+export type ContentType = 'page' | 'post' | 'product' | 'message' | 'comment';
 
 export interface ContentRef {
   readonly type: ContentType;
@@ -47,6 +50,8 @@ export interface QueueItem {
   readonly targetTitle: string | null;
   readonly creatorSlug: string;
   readonly pageName: string | null;
+  /** The reason a person named (F-49, point 1); null for copyright and spot checks. */
+  readonly reason: ReportReason | null;
   readonly description: string | null;
   readonly createdAt: string;
   readonly dueAt: string;
@@ -159,6 +164,21 @@ export type ReviewView =
       /** Its attachment, if any. */
       readonly files: readonly ReviewFile[];
       readonly lockedAt: string | null;
+    }
+  | {
+      readonly type: 'comment';
+      /** Written by a fan, or by the page's team under its name (F-46). */
+      readonly author: 'fan' | 'creator';
+      /** Null once deleted, also with the account of its author. */
+      readonly body: string | null;
+      readonly createdAt: string;
+      /** The post it stands under. */
+      readonly postId: string;
+      readonly postTitle: string;
+      /** An answer: the comment it answers. */
+      readonly parentId: string | null;
+      readonly files: readonly ReviewFile[];
+      readonly lockedAt: string | null;
     };
 
 /** POST /v1/admin/accounts/lookup */
@@ -171,8 +191,20 @@ export interface AccountView {
   readonly lockedAt: string | null;
   /** Deleted on the person's request (F-15); the address is a placeholder. */
   readonly deletedAt: string | null;
-  readonly factors: { readonly passkeys: number; readonly totp: boolean };
+  readonly factors: {
+    readonly passkeys: number;
+    readonly totp: boolean;
+    /** Recovery codes still usable (F-34). */
+    readonly recoveryCodesLeft: number;
+  };
   readonly providers: readonly ('apple' | 'google')[];
+  /** F-37: fixed once a page's payout is set up; support can allow one change. */
+  readonly birthDate: {
+    /** YYYY-MM-DD as given in the onboarding. */
+    readonly date: string | null;
+    readonly fixed: boolean;
+    readonly unlocked: boolean;
+  };
   readonly creators: readonly {
     readonly creatorId: string;
     readonly role: string;
@@ -180,6 +212,8 @@ export interface AccountView {
     readonly pageName: string | null;
     readonly publishedAt: string | null;
     readonly lockedAt: string | null;
+    /** The plan (F-12); in stage 1 only an admin sets it. */
+    readonly plan: CreatorPlan;
     /** A-1: the payout account and the holder's identity check at Stripe. */
     readonly payout: {
       readonly account: PayoutAccountView | null;
@@ -684,6 +718,8 @@ export const ADMIN_ERRORS = [
   'already_reviewed',
   'already_held',
   'not_held',
+  'not_rejected',
+  'already_allowed',
 ] as const;
 export type AdminError = (typeof ADMIN_ERRORS)[number];
 
@@ -702,6 +738,49 @@ export const AUDIT_PAGE_SIZE = 50;
 export const REASON_MAX_LENGTH = DECISION_MAX_LENGTH;
 /** The longest line of a system message. */
 export const SYSTEM_MESSAGE_MAX_LENGTH = SYSTEM_MESSAGE_LIMIT;
+
+/** An appeal against a lock (F-49, point 5), as the moderation sees it. */
+export interface AppealItem {
+  readonly id: string;
+  readonly target: LockRef;
+  /** The page's name, the post's title, …; null for an account or once gone. */
+  readonly targetName: string | null;
+  readonly creatorSlug: string | null;
+  readonly pageName: string | null;
+  readonly lockReason: string;
+  readonly lockedAt: string;
+  readonly lockedBy: { readonly id: string; readonly email: string };
+  /** The lock it answers still holds. */
+  readonly lockHolds: boolean;
+  readonly text: string;
+  readonly filedAt: string;
+  readonly outcome: AppealOutcome | null;
+  readonly decidedAt: string | null;
+  readonly decidedBy: { readonly id: string; readonly email: string } | null;
+  readonly decisionReason: string | null;
+}
+
+export interface AppealPage {
+  readonly items: readonly AppealItem[];
+  readonly total: number;
+}
+
+export function appealsPath(status: 'open' | 'decided', offset: number): string {
+  const query = new URLSearchParams({
+    status,
+    offset: String(offset),
+    limit: String(QUEUE_PAGE_SIZE),
+  });
+  return `/v1/admin/appeals?${query.toString()}`;
+}
+
+/**
+ * Who may decide an appeal: anyone of the moderation but the person who
+ * locked (F-49, point 5). The API checks it again.
+ */
+export function mayDecideAppeal(appeal: AppealItem, userId: string): boolean {
+  return appeal.outcome === null && appeal.lockedBy.id !== userId;
+}
 
 export function queuePath(status: 'open' | 'closed', offset: number): string {
   const query = new URLSearchParams({

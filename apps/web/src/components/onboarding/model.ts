@@ -92,12 +92,16 @@ export interface OnboardingSettings {
   readonly priceMax: number;
   readonly pictureMaxBytes: number;
   readonly measurementConsentVersion: string;
+  /** Where to write for a change of a fixed birth date (F-37); null if not set. */
+  readonly supportEmail: string | null;
 }
 
 export interface OnboardingState {
   readonly person: {
     readonly email: string;
     readonly birthDate: CalendarDateJson | null;
+    /** The payout is set up: the birth date stays as it is (F-37). */
+    readonly birthDateLocked: boolean;
     readonly minor: boolean | null;
     readonly measurementConsent: boolean;
   };

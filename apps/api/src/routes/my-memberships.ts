@@ -14,6 +14,8 @@ import {
   membershipPayments,
   membershipSettingsOf,
   openClosureOf,
+  openTierClosureOf,
+  openTierClosures,
   openRecoveryOf,
   pausesSince,
   priceOfProviderPrice,
@@ -221,6 +223,8 @@ const myMembershipView = z.object({
    * longer renews, and the member may only cancel.
    */
   pageClosing: z.boolean(),
+  /** The creator deleted the tier (F-63): the membership ends with its paid period. */
+  tierClosing: z.boolean(),
   /** What the member may do now. */
   actions: z.object({
     pause: z.object({ allowed: z.boolean(), problem: z.enum(PAUSE_PROBLEMS).nullable() }),
@@ -364,12 +368,13 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     const priceIds = rows.flatMap((row) =>
       [row.changePriceId, row.pendingPriceId].filter((id): id is string => id !== null),
     );
-    const [page, closure, prices] = await Promise.all([
+    const [page, closure, tierClosures, prices] = await Promise.all([
       tenant.page.findUniqueOrThrow({
         where: { creatorId: tenant.creatorId },
         select: { name: true, creator: { select: { slug: true } } },
       }),
       openClosureOf(tenant),
+      openTierClosures(tenant),
       priceIds.length === 0
         ? []
         : tenant.price.findMany({
@@ -377,6 +382,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
             select: { id: true, tierId: true, amount: true, interval: true },
           }),
     ]);
+    const closingTiers = new Set(tierClosures.map((tierClosure) => tierClosure.tierId));
     const priceOf = new Map<string, PriceFacts>();
     for (const price of prices) {
       if (price.tierId === null || price.interval === null) continue;
@@ -421,8 +427,9 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
           : null;
       const pauseFor = settings[index] ?? null;
       const recovery = recoveries[index] ?? null;
-      // While the page runs out a member only cancels (refuseWhileClosing).
-      const open = closure === null;
+      // While the page or the tier runs out a member only cancels (refuseWhileClosing).
+      const tierClosing = closingTiers.has(row.tierId);
+      const open = closure === null && !tierClosing;
       const canChange =
         open &&
         facts.status === 'active' &&
@@ -472,7 +479,8 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
                 daysLeft: recoveryDaysLeft(recovery.deadline, at),
                 keepsAccess: recoveryAccessUntil(recovery) !== null,
               },
-        pageClosing: !open,
+        pageClosing: closure !== null,
+        tierClosing,
         actions: {
           pause: open
             ? { allowed: pauseFor === null, problem: pauseFor }
@@ -606,8 +614,9 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     reason: CancelReason,
     at: Date,
   ): Promise<RetentionOffer | null> {
-    // A page that runs out offers nothing to stay (F-69).
+    // A page or tier that runs out offers nothing to stay (F-69, F-63).
     if ((await openClosureOf(tenant)) !== null) return null;
+    if ((await openTierClosureOf(tenant, row.tierId)) !== null) return null;
     const [choices, settings, counted] = await Promise.all([
       choicesOf(userId, tenant, row),
       membershipSettingsOf(tenant),
@@ -715,6 +724,10 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
   async function refuseWhileClosing(acting: Acting): Promise<void> {
     if ((await openClosureOf(acting.tenant)) !== null) {
       throw conflict('page_closing', 'The page goes offline; the membership can only be cancelled');
+    }
+    // The tier was deleted (F-63): the same holds for its members.
+    if ((await openTierClosureOf(acting.tenant, acting.row.tierId)) !== null) {
+      throw conflict('tier_closing', 'The tier was deleted; the membership can only be cancelled');
     }
   }
 

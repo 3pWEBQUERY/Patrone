@@ -13,6 +13,7 @@ export {
   type PlatformRoleChange,
   type PlatformRoleResult,
   type PurchaseAccount,
+  type RecoveryCodeStatus,
   type SecondFactors,
   type SessionSummary,
   type SignInMethod,
@@ -48,12 +49,22 @@ export type {
   NewReport,
   NewSystemMessage,
   QueueItem,
+  ReportClosedNotice,
   ReportDetail,
+  ReportReasonValue,
   ReportResult,
   SpotCheckDraw,
   SystemMessageRow,
   TargetState,
 } from './moderation.js';
+export type {
+  AppealQueueItem,
+  AppealView,
+  Appeals,
+  DecideAppealInput,
+  DecideAppealResult,
+  FileAppealResult,
+} from './appeals.js';
 export {
   AuditInputError,
   validateAuditEntry,
@@ -117,6 +128,7 @@ export {
   findMemberMembership,
   findMembership,
   grantDiscount,
+  hasOtherBilledMembership,
   hasRunningMemberships,
   markMembershipMailed,
   MembershipError,
@@ -199,6 +211,21 @@ export {
   type UnpaidInvoice,
 } from './income.js';
 export {
+  createPostViews,
+  type PostViewTotal,
+  type PostViews,
+  type SeenPost,
+} from './post-views.js';
+export {
+  createOrigins,
+  type ChannelRevenue,
+  type MembersByChannel,
+  type NewShortLink,
+  type Origins,
+  type OriginTarget,
+  type ShortLinkRow,
+} from './origins.js';
+export {
   closureMembers,
   closureMessageOf,
   createClosures,
@@ -223,6 +250,29 @@ export {
   type StartOutcome,
   type WithdrawOutcome,
 } from './closures.js';
+export {
+  createTierClosures,
+  enlistTierHolders,
+  findTierClosure,
+  isOpenTierClosure,
+  isTierClosureRefusal,
+  noteTierClosureSettled,
+  noteTierMemberStep,
+  openTierClosureOf,
+  openTierClosures,
+  readerTiersOf,
+  runningByTier,
+  tierClosureMembers,
+  tierHeld,
+  type TierClosureChange,
+  type TierClosureMemberRow,
+  type TierClosureRef,
+  type TierClosureRow,
+  type TierClosures,
+  type TierClosureStart,
+  type TierClosureWithdrawal,
+  type TierMemberStep,
+} from './tier-closures.js';
 export {
   attachProviderRefund,
   cancelRefund,
@@ -301,12 +351,22 @@ export {
   type PersonalDetails,
 } from './onboarding.js';
 export {
+  CREATOR_PLANS,
   createPages,
+  deleteFaqEntry,
+  moveFaqEntry,
+  ownSectionsOf,
   publishPage,
+  readFaq,
   readSectionOrder,
+  readSectionSwitches,
+  saveFaqEntry,
   saveSectionLayout,
   unpublishPage,
   writeSectionLayout,
+  type FaqEntryRow,
+  type CreatorPlan,
+  type FaqWrite,
   type PagePublication,
   type Pages,
   type PublicationChange,
@@ -345,6 +405,16 @@ export {
 } from './posts.js';
 export { createFans, type Fans, type HeldEntitlement } from './fans.js';
 export {
+  endFollow,
+  endFollowsOfTier,
+  resumeFollowAfterLink,
+  resumeFollowsOfTier,
+  runningFollowOf,
+  startFollow,
+  type FollowEndReason,
+  type StartFollow,
+} from './follows.js';
+export {
   createPlayback,
   type Playback,
   type PositionCursor,
@@ -372,8 +442,10 @@ export {
   createAccountDeletion,
   type AccountDeletion,
   type DatabaseBlocker,
+  type DeletionLeftovers,
   type DeletionRequest,
   type DeletionResult,
+  type OpenPayoutAccount,
 } from './deletion.js';
 export {
   candidatePayoutAccount,
@@ -536,8 +608,24 @@ export {
   type PlatformLedgerFigures,
   type ReleaseHoldResult,
 } from './payout-control.js';
+export {
+  dropPayoutSetupLink,
+  openPayoutSetupLink,
+  openPayoutSetupLinkOf,
+  type AllowNewAccountResult,
+  type PayoutSetup,
+  type PayoutSetupLinkRow,
+  type PayoutSetupLinkView,
+} from './payout-setup.js';
 export { isUuid, TENANT_DELEGATES, type TenantDb, type TenantModels } from './tenant.js';
-export { purgeTrash, SOFT_DELETE_TABLES, type PurgeOptions, type PurgeResult } from './trash.js';
+export {
+  IN_TRASH,
+  liveAndTrashed,
+  purgeTrash,
+  SOFT_DELETE_TABLES,
+  type PurgeOptions,
+  type PurgeResult,
+} from './trash.js';
 export {
   purgeSignInRecords,
   type SignInPurgeOptions,

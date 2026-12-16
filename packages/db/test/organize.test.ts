@@ -124,6 +124,40 @@ describe('collections', () => {
     expect(rows.map((row) => row.collectionId)).toEqual([trashed.id]);
   });
 
+  it('puts a new post last and keeps the place of one that stays (F-47)', async () => {
+    const { creatorId, tenant } = await creator();
+    const series = await tenant.collection.create({
+      data: { creatorId, title: 'Die Reise', position: 0, kind: 'series' },
+    });
+    expect(series.kind).toBe('series');
+    const posts = [];
+    for (let i = 0; i < 3; i += 1) posts.push((await post(tenant, creatorId)).id);
+    for (const id of posts) await setPostCollections(tenant, creatorId, id, [series.id]);
+    const places = async () =>
+      (
+        await tenant.collectionPost.findMany({
+          where: { collectionId: series.id },
+          orderBy: { position: 'asc' },
+        })
+      ).map((row) => [row.postId, row.position]);
+    expect(await places()).toEqual(posts.map((id, position) => [id, position]));
+    // Saved again, a part keeps its place; taken out and back, it goes last.
+    await setPostCollections(tenant, creatorId, posts[0] as string, [series.id]);
+    expect(await places()).toEqual(posts.map((id, position) => [id, position]));
+    await setPostCollections(tenant, creatorId, posts[0] as string, []);
+    await setPostCollections(tenant, creatorId, posts[0] as string, [series.id]);
+    expect(await places()).toEqual([
+      [posts[1], 1],
+      [posts[2], 2],
+      [posts[0], 3],
+    ]);
+    await expect(
+      runSql(ctx.url, 'UPDATE collection_posts SET position = -1 WHERE collection_id = $1', [
+        series.id,
+      ]),
+    ).rejects.toThrow(/collection_posts_position_valid/);
+  });
+
   it('cannot hold a post of another creator', async () => {
     const a = await creator();
     const b = await creator();

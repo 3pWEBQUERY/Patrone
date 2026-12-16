@@ -1,5 +1,5 @@
 import type { AccessControl } from '@aera/access';
-import { licenseKeyOf, type Database, type TenantDb } from '@aera/db';
+import { licenseKeyOf, liveAndTrashed, type Database, type TenantDb } from '@aera/db';
 import type { OrderKind, Viewer } from '@aera/domain';
 
 /** What an order sold, as the order keeps it. */
@@ -46,16 +46,24 @@ export async function boughtViews(
     return wanted.filter((id) => decisions.get(id)?.allowed === true);
   };
   const [postIds, productIds] = await Promise.all([allowed('post'), allowed('product')]);
+  // Also what went to the trash since: it stays for its buyers (F-59).
   const [posts, products] = await Promise.all([
     postIds.length === 0
       ? []
-      : tenant.post.findMany({ where: { id: { in: postIds } }, select: { id: true, title: true } }),
+      : liveAndTrashed((trash) =>
+          tenant.post.findMany({
+            where: { id: { in: postIds }, ...trash },
+            select: { id: true, title: true },
+          }),
+        ),
     productIds.length === 0
       ? []
-      : tenant.product.findMany({
-          where: { id: { in: productIds } },
-          select: { id: true, name: true },
-        }),
+      : liveAndTrashed((trash) =>
+          tenant.product.findMany({
+            where: { id: { in: productIds }, ...trash },
+            select: { id: true, name: true },
+          }),
+        ),
   ]);
   const postTitles = new Map(posts.map((row) => [row.id, row.title]));
   const productNames = new Map(products.map((row) => [row.id, row.name]));
@@ -85,7 +93,8 @@ export interface ProductFileView {
 
 /**
  * The checked files of products, in their order. Callers pass only products
- * the access check allowed; the download itself is checked again.
+ * the access check allowed; the download itself is checked again. A product
+ * in the trash (F-59) has the files that went there with it.
  */
 export async function productFilesOf(
   tenant: TenantDb,
@@ -93,12 +102,22 @@ export async function productFilesOf(
 ): Promise<ReadonlyMap<string, ProductFileView[]>> {
   const files = new Map<string, ProductFileView[]>();
   if (productIds.length === 0) return files;
+  // Nested reads skip the trash filter of the tenant: it is named here.
   const rows = await tenant.productFile.findMany({
-    where: { productId: { in: [...productIds] }, media: { status: 'ready', deletedAt: null } },
+    where: { productId: { in: [...productIds] }, media: { status: 'ready' } },
     orderBy: [{ productId: 'asc' }, { position: 'asc' }],
-    select: { productId: true, media: { select: { id: true, fileName: true, byteSize: true } } },
+    select: {
+      productId: true,
+      product: { select: { deletedAt: true } },
+      media: { select: { id: true, fileName: true, byteSize: true, deletedAt: true } },
+    },
   });
   for (const row of rows) {
+    const gone = row.media.deletedAt;
+    const withProduct =
+      gone === null ||
+      (row.product.deletedAt !== null && gone.getTime() === row.product.deletedAt.getTime());
+    if (!withProduct) continue;
     const list = files.get(row.productId) ?? [];
     list.push({
       mediaId: row.media.id,

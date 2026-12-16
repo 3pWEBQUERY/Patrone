@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { DELETED_PAGE_NAME, deletedEmail, money, paymentJournal, splitPayment } from '@aera/domain';
 import { postJournal } from '../src/ledger.js';
 import { setPostMedia } from '../src/posts.js';
-import { openPayoutAccount } from '../src/payments.js';
+import { markTransferSent, openPayoutAccount, scheduleTransfer } from '../src/payments.js';
+import { payTestMembership } from '../src/testing.js';
 import { createCreator, createUser, runSql, someUuid, useDatabase } from './helpers.js';
 
 /**
@@ -56,6 +57,9 @@ async function creatorWithContent() {
       avatarId: picture.id,
       publishedAt: at(-DAY),
     },
+  });
+  await tenant.faqEntry.create({
+    data: { creatorId: creator.id, position: 0, question: 'Wo wohnst du?', answer: 'In Bern.' },
   });
   const tier = await tenant.tier.create({
     data: { creatorId: creator.id, name: 'Unterstützer', position: 0 },
@@ -418,8 +422,11 @@ describe('deleting a creator account (F-15)', () => {
       seoDescription: '',
       avatarId: null,
       coverId: null,
+      logoId: null,
       publishedAt: null,
     });
+    // F-05: the FAQ goes with «Über mich».
+    expect(await ctx.client.faqEntry.count({ where: { creatorId: creator.id } })).toBe(0);
     for (const [model, id] of [
       [ctx.client.media, picture.id],
       [ctx.client.tier, tier.id],
@@ -521,33 +528,203 @@ describe('deleting a creator account (F-15)', () => {
 });
 
 describe('what stops a deletion (F-54)', () => {
-  it('refuses while a payout account at Stripe exists, and changes nothing', async () => {
+  async function withPayoutAccount() {
     const { creator, owner } = await creatorWithContent();
-    await openPayoutAccount(ctx.db.forCreator(creator.id), {
+    const { account } = await openPayoutAccount(ctx.db.forCreator(creator.id), {
       providerAccountId: `acct_${unique()}`,
       holder: 'creator',
       guardianConsentId: null,
       country: 'CH',
       candidate: false,
       state: {
-        transfers: 'pending',
-        payouts: 'pending',
-        actionNeeded: true,
+        transfers: 'active',
+        payouts: 'active',
+        actionNeeded: false,
         deadline: null,
         reasons: [],
         closed: false,
       },
-      at: NOW,
+      at: at(-DAY),
     });
-    expect(await ctx.db.deletion.blockersOf(owner.id)).toEqual(['payout_account']);
+    return { creator, owner, account };
+  }
+
+  async function shareTransfer(creatorId: string) {
+    const posted = await postJournal(
+      ctx.db,
+      paymentJournal({
+        creatorId,
+        idempotencyKey: `payment-${unique()}`,
+        occurredAt: at(-DAY),
+        split: splitPayment({
+          gross: money(1000, 'CHF'),
+          tax: money(0, 'CHF'),
+          paymentFee: money(60, 'CHF'),
+          platformFee: money(50, 'CHF'),
+        }),
+      }),
+    );
+    const { transfer } = await scheduleTransfer(ctx.db, {
+      creatorId,
+      paymentId: posted.journal.id,
+      sourceChargeId: null,
+      dueAt: at(DAY),
+    });
+    return transfer;
+  }
+
+  it('refuses while money is on its way to the page, and changes nothing', async () => {
+    const { creator, owner, account } = await withPayoutAccount();
+    // An account alone stops nothing: Stripe is asked what it holds (point 1).
+    expect(await ctx.db.deletion.blockersOf(owner.id)).toEqual([]);
+    expect(await ctx.db.deletion.openPayoutAccountsOf(owner.id)).toEqual([
+      {
+        creatorId: creator.id,
+        accountId: account.id,
+        providerAccountId: account.providerAccountId,
+      },
+    ]);
+
+    const transfer = await shareTransfer(creator.id);
+    expect(await ctx.db.deletion.blockersOf(owner.id)).toEqual(['payout_pending']);
     expect(await ctx.db.deletion.deleteAccount({ userId: owner.id, at: NOW })).toEqual({
       status: 'refused',
-      blockers: ['payout_account'],
+      blockers: ['payout_pending'],
     });
     const user = await ctx.client.user.findUniqueOrThrow({ where: { id: owner.id } });
     expect(user).toMatchObject({ email: owner.email, anonymizedAt: null });
     const page = await ctx.client.page.findUniqueOrThrow({ where: { creatorId: creator.id } });
     expect(page.name).toBe('Mira Vale');
+
+    // Sent to Stripe, it is no longer Aera's to send: Stripe is asked about the rest.
+    await ctx.client.transfer.update({
+      where: { id: transfer.id },
+      data: { sendAmount: transfer.amount },
+    });
+    await markTransferSent(ctx.db, {
+      creatorId: creator.id,
+      transferId: transfer.id,
+      payoutAccountId: account.id,
+      providerTransferId: `tr_${unique()}`,
+      at: NOW,
+    });
+    expect(await ctx.db.deletion.blockersOf(owner.id)).toEqual([]);
+
+    // A transfer that failed for good is money Aera still owes.
+    const failed = await shareTransfer(creator.id);
+    await ctx.client.transfer.update({
+      where: { id: failed.id },
+      data: { sendAmount: failed.amount, status: 'failed', lastError: 'test' },
+    });
+    expect(await ctx.db.deletion.blockersOf(owner.id)).toEqual(['payout_pending']);
+  });
+
+  it('leaves the payout account to be closed at Stripe, and forgets a closed one', async () => {
+    const { creator, owner, account } = await withPayoutAccount();
+    const other = await withPayoutAccount();
+    const before = await ctx.db.deletion.leftovers(10_000);
+    expect(before.accounts.map((row) => row.accountId)).not.toContain(account.id);
+
+    await ctx.db.deletion.deleteAccount({ userId: owner.id, at: NOW });
+
+    const after = await ctx.db.deletion.leftovers(10_000);
+    expect(after.accounts).toContainEqual({
+      creatorId: creator.id,
+      accountId: account.id,
+      providerAccountId: account.providerAccountId,
+    });
+    expect(after.accounts.map((row) => row.accountId)).not.toContain(other.account.id);
+    expect(await ctx.db.deletion.openPayoutAccountsOf(owner.id)).toHaveLength(1);
+
+    await ctx.client.payoutAccount.update({ where: { id: account.id }, data: { closedAt: NOW } });
+    const closed = await ctx.db.deletion.leftovers(10_000);
+    expect(closed.accounts.map((row) => row.accountId)).not.toContain(account.id);
+    expect(await ctx.db.deletion.openPayoutAccountsOf(owner.id)).toEqual([]);
+    expect(await ctx.db.deletion.openPayoutAccountsOf('kein-konto')).toEqual([]);
+  });
+
+  it('stops an open link for the guardian’s payout setup (F-53)', async () => {
+    const { creator, owner } = await creatorWithContent();
+    const consent = await ctx.client.guardianConsent.create({
+      data: {
+        creatorId: creator.id,
+        userId: owner.id,
+        guardianName: 'Max Muster',
+        guardianEmail: `max-${unique()}@example.test`,
+        tokenHash: hash(),
+        status: 'given',
+        textVersion: 'v1',
+        givenAt: at(-DAY),
+      },
+    });
+    const link = await ctx.client.payoutSetupLink.create({
+      data: {
+        creatorId: creator.id,
+        consentId: consent.id,
+        tokenHash: hash(),
+        createdAt: at(-MINUTE),
+        expiresAt: at(DAY),
+      },
+    });
+
+    await ctx.db.deletion.deleteAccount({ userId: owner.id, at: NOW });
+
+    expect(
+      await ctx.client.payoutSetupLink.findUniqueOrThrow({ where: { id: link.id } }),
+    ).toMatchObject({ replacedAt: NOW });
+  });
+
+  it('lets the person’s running membership go and leaves its end at Stripe to the worker', async () => {
+    const { creator } = await createCreator(ctx.client);
+    const tenant = ctx.db.forCreator(creator.id);
+    const fan = await createUser(ctx.client);
+    const tier = await tenant.tier.create({
+      data: { creatorId: creator.id, name: 'Basis', position: 0 },
+    });
+    const price = await tenant.price.create({
+      data: {
+        creatorId: creator.id,
+        tierId: tier.id,
+        amount: 500,
+        currency: 'CHF',
+        interval: 'month',
+      },
+    });
+    const { membership } = await payTestMembership(
+      tenant,
+      { tierId: tier.id, priceId: price.id, userId: fan.id },
+      at(-DAY),
+    );
+    // Running memberships of one's own stop nothing any more (point 2).
+    expect(await ctx.db.deletion.blockersOf(fan.id)).toEqual([]);
+    expect(await ctx.db.deletion.runningMembershipsOf(fan.id)).toBe(1);
+    expect(await ctx.db.deletion.runningMembershipsOf(someUuid())).toBe(0);
+    expect(await ctx.db.deletion.runningMembershipsOf('kein-konto')).toBe(0);
+    const before = await ctx.db.deletion.leftovers(10_000);
+    expect(before.memberships.map((row) => row.subscriptionId)).not.toContain(membership.id);
+
+    expect(await ctx.db.deletion.deleteAccount({ userId: fan.id, at: NOW })).toMatchObject({
+      status: 'deleted',
+    });
+    const entitlement = await tenant.entitlement.findFirstOrThrow({
+      where: { userId: fan.id, sourceType: 'subscription' },
+    });
+    expect(entitlement.endsAt).toEqual(NOW);
+    // Until the worker ended it at Stripe, it still renews there.
+    expect(await ctx.db.deletion.runningMembershipsOf(fan.id)).toBe(1);
+    const after = await ctx.db.deletion.leftovers(10_000);
+    expect(after.memberships).toContainEqual({
+      creatorId: creator.id,
+      subscriptionId: membership.id,
+    });
+
+    await tenant.subscription.update({
+      where: { id: membership.id },
+      data: { status: 'canceled', endedAt: NOW },
+    });
+    expect(await ctx.db.deletion.runningMembershipsOf(fan.id)).toBe(0);
+    const ended = await ctx.db.deletion.leftovers(10_000);
+    expect(ended.memberships.map((row) => row.subscriptionId)).not.toContain(membership.id);
   });
 
   it('refuses while an export is still being written', async () => {

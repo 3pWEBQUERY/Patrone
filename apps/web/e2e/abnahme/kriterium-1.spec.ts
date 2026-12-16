@@ -175,7 +175,7 @@ test.describe('Abnahme Stufe 1', () => {
     await run.click(rail.getByRole('button', { name: /Auszahlung einrichten/ }));
     const payout = page.getByRole('dialog', { name: 'Auszahlung einrichten' });
     await run.click(payout.getByRole('link', { name: 'Zweiten Faktor einrichten' }));
-    await page.waitForURL(/\/konto\/sicherheit$/);
+    await page.waitForURL(/\/konto\/sicherheit\?zurueck=%2Fmein-bereich$/);
     await run.click(page.getByRole('button', { name: 'Authenticator-App einrichten' }));
     await expect(
       page.getByRole('img', { name: 'QR-Code für die Authenticator-App' }),
@@ -188,8 +188,9 @@ test.describe('Abnahme Stufe 1', () => {
     // The page then reads its state again, as a person sees it. Firefox and
     // WebKit cancel a navigation that starts while that refresh commits.
     await expect(page.getByText(/^Eingerichtet am /)).toBeVisible();
-    // The account page has no link back; the person opens «Mein Bereich» again (F-77).
-    await run.open(page, '/mein-bereich');
+    // The account page leads back to «Mein Bereich» (F-77).
+    await run.click(page.getByRole('link', { name: 'Zurück zu Mein Bereich' }));
+    await page.waitForURL(/\/mein-bereich$/);
     run.done('Zweiter Faktor (Authenticator-App)');
 
     // The payout at Stripe and back.

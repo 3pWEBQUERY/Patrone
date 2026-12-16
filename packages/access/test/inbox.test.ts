@@ -338,6 +338,7 @@ describe('attachments', () => {
     const made = await db.moderation.report({
       target: { type: 'message', creatorId: s.creatorId, id: s.free.messageId },
       kind: 'report',
+      reason: 'fraud',
       reporterUserId: s.fan,
       description: 'Das gehört nicht hierher.',
       now: new Date(),

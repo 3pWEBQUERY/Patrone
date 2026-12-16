@@ -124,6 +124,25 @@ export function postMediaProblem(kind: PostKind, count: number): MediaCountProbl
   return count > max ? 'too_many' : null;
 }
 
+/**
+ * F-43: a picture's description for screen readers, typed in the post's
+ * dialog. Optional; without one the picture is decoration (`alt=""`).
+ */
+export const IMAGE_DESCRIPTION_MAX_LENGTH = 300;
+
+/** The description as stored: one line, trimmed; null when nothing is left. */
+export function normalizeImageDescription(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const line = singleLine(value);
+  return line === '' ? null : line;
+}
+
+export function imageDescriptionProblem(description: string | null): 'too_long' | null {
+  return description !== null && [...description].length > IMAGE_DESCRIPTION_MAX_LENGTH
+    ? 'too_long'
+    : null;
+}
+
 export const POLL_OPTIONS_MIN = 2;
 export const POLL_OPTIONS_MAX = 10;
 export const POLL_OPTION_MAX_LENGTH = 100;

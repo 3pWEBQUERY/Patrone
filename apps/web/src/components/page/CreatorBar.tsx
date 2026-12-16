@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Icon, SaveStatus, Wordmark, type IconName } from '@aera/ui';
+import { Button, Icon, SaveStatus, Wordmark, type IconName, type SaveState } from '@aera/ui';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import styles from './MyArea.module.css';
@@ -28,7 +28,7 @@ export function CreatorBar({
   mode,
   onMode,
   onCreate,
-  saved,
+  save,
   live = false,
   quietCreate = false,
   beat = false,
@@ -38,8 +38,8 @@ export function CreatorBar({
   onMode?: (mode: Mode) => void;
   /** Opens the dialog for a new tier, product or post. */
   onCreate?: (kind: Creatable) => void;
-  /** «Gespeichert» shows after each save for a moment. */
-  saved: boolean;
+  /** «Speichert …», «Gespeichert» for a moment, or a failed save to try again (F-32). */
+  save: { readonly state: SaveState; readonly retry: () => void } | null;
   /** The page is public (S-1): the status says so. */
   live?: boolean;
   /** Once the page can go live, «Erstellen» steps back (template: highlightCreate). */
@@ -186,10 +186,15 @@ export function CreatorBar({
         </label>
       </fieldset>
       <div className={styles.barEnd}>
-        {/* The other two labels wait for F-32; only «Gespeichert» is shown. */}
         <SaveStatus
-          state={saved ? 'saved' : 'idle'}
-          labels={{ saving: common('saved'), saved: common('saved'), error: common('saved') }}
+          state={save?.state ?? 'idle'}
+          labels={{
+            saving: common('saving'),
+            saved: common('saved'),
+            error: common('saveRetrying'),
+            failed: common('saveFailed'),
+          }}
+          {...(save === null ? {} : { retry: { label: common('saveRetry'), onClick: save.retry } })}
         />
         {!locked && (
           <p className={styles.status} data-live={live}>

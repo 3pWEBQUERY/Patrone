@@ -459,7 +459,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
     - Sperre auf der Zeile der Seite, die Veröffentlichen und Widerruf teilen.
   - **Anders als geplant:**
     - Kurzlinks und UTM (W-3) sind nicht gebaut (F-48).
-    - «Erstellt mit Aera» lässt sich nicht abschalten, bis F-12 beantwortet ist.
+    - «Erstellt mit Aera» lässt sich nicht abschalten, bis F-12 beantwortet ist. Nachtrag: Seit Abschnitt 30 setzt ein Admin den Pro-Tarif, und im Pro-Tarif lässt sich der Hinweis abschalten (F-12).
     - Der Punkt «Auszahlung einrichten» steht bis Abschnitt 18 als «Kommt später» da.
   - **Offen daraus:** F-12, F-13 (gebraucht vor 19), F-48 (gebraucht vor 19), F-41 (Beitreten zur Follower-Stufe).
 
@@ -2297,7 +2297,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - Dienste web, api, worker und cron; Postgres, Redis, Bucket je Umgebung.
   - Variablen je Umgebung.
   - Migrationen vor dem Start, mit einem eigenen Datenbank-Benutzer. Die Dienste verbinden sich mit einem Benutzer, dem die Tabellen nicht gehören und der Trigger nicht abschalten kann; zu prüfen ist zusätzlich Row Level Security.
-  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan: `trash`, `uploads`, `sign-in-records` und `exchange-rates` (Abschnitt 7, nach dem Tageskurs der EZB um etwa 16 Uhr) je einmal täglich; `publish-scheduled` (Abschnitt 8) alle 5 Minuten; `stream-alerts` (Abschnitt 25) stündlich; dazu `onboarding-report` (wertet die letzten 30 Tage aus; den Zeitplan lege ich bei der Einrichtung fest).
+  - Cron-Dienst mit `node apps/cron/dist/main.js <job>` je Zeitplan: `trash`, `uploads`, `sign-in-records` und `exchange-rates` (Abschnitt 7, nach dem Tageskurs der EZB um etwa 16 Uhr) je einmal täglich; `publish-scheduled` (Abschnitt 8) alle 5 Minuten; `stream-alerts` (Abschnitt 25) stündlich; `onboarding-report` täglich (wertet die letzten 30 Tage aus und löscht Messereignisse nach `ONBOARDING_EVENT_RETENTION_DAYS`, F-37).
   - ClamAV als eigener Dienst, der seine Definitionen laufend aktualisiert (F-30).
   - Tägliche Sicherung und Wiederherstellung auf einen Zeitpunkt.
   - Cloudflare davor. Wird ein öffentliches Bild (Profil, Titelbild) gelöscht, entfernt die API seine Adressen aus dem Cache; bis dahin bleibt es höchstens einen Tag (`max-age`) in Caches.
@@ -2385,6 +2385,25 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   - **Bericht** `docs/berichte/29-bereitstellung.md` mit allem, was auf Railway angelegt ist, und einem Ablauf, nach dem die Produktion entsteht.
   - **Neue Fragen:** F-78 (Sicherung ausserhalb von Railway), F-79 (Produktion vor Domain und Stripe-Freigabe), F-80 (Row Level Security, nach Teil 1), F-81 (Umgebungen je Pull Request, nach Teil 3).
 - **Stand:** in Arbeit. Teile 1 und 2 sind gebaut. Teil 3 ist auf Railway eingerichtet bis auf die Stripe-Schlüssel (13.12.2026). Teil 4 wartet auf F-81. In Teil 5 ist die Probe auf Railway bestanden; die Sicherung ausserhalb wartet auf F-78 (14.12.2026). Teil 6 wartet auf F-79. Teil 7 (Tests im Stripe-Testmodus, F-82) ist gebaut; der erste Lauf wartet auf die Sandbox «Aera CI» (14.12.2026). Bisher stand hier: Vorab steht eine **Vorschau** zum Anschauen (Zustimmung am 12.12.2026): Projekt «Aera», Umgebung «vorschau», ohne Stripe, E-Mails nur an Mailpit. Siehe `docs/berichte/vorschau-railway.md`.
+
+
+### 30. Entscheide aus den offenen Fragen umsetzen
+
+- **Auftrag (Alexander, 15.12.2026, im Chat):** «Analysiere alles und dann sollen die offenen Fragen abgearbeitet werden!» Bei allen Fragen, die nicht an PRD Abschnitt 2, an Rechtstexten oder an einem Konto hängen, hat Alexander die Entscheidung Claude überlassen: Der Vorschlag gilt (Stand «entschieden (Claude)» in `docs/OFFENE-FRAGEN.md`). Erledigte Fragen werden dort durchgestrichen.
+- **Was gebaut wird:** der Vorschlag jeder Frage, wo er noch fehlt. Je Frage Tests, Fotos bei 390 und 1440 px für neue oder geänderte Ansichten, ein Nachtrag im Bericht `docs/berichte/30-entscheide.md` und ein Commit. Danach wird die Frage durchgestrichen.
+- **Reihenfolge:**
+
+  | Teil | Fragen | Inhalt | Stand |
+  | --- | --- | --- | --- |
+  | 1 | F-68, F-77, F-40, F-65, F-37, F-43, F-32 | Favicon; Rückweg nach dem zweiten Faktor; Trinkgeld-Beträge je Währung; Hinweis bei doppelter Mitgliedschaft; Geburtsdatum nach der Auszahlung fest, Messereignisse 90 Tage; Bildbeschreibung; «Speichert …» mit Wiederholung | erledigt |
+  | 2 | F-33, F-34, F-50 | Anmeldelink in einem anderen Browser; Wiederherstellungscodes; Weg nach der Anmeldung in den Fan-Bereich | erledigt |
+  | 3 | F-05, F-38, F-31, F-39 | FAQ und «Termine» im Baukasten; Schrift, Logo und dunkler Modus; Sprachwahl und `/en`; Währung aus der Browsersprache | erledigt |
+  | 4 | F-44, F-47, F-46, F-41, F-59 | Länge des Anrisses; Serien; Kommentare, Reaktionen und Anpinnen mit Anzeigename; Follower-Stufe; Zugang zu gelöschten Käufen | erledigt |
+  | 5 | F-12, F-63, F-53, F-54 | Pro-Tarif durch Admins; Stufe mit Mitgliedern löschen; Auszahlungskonto der erziehungsberechtigten Person und Ablehnung; Kontolöschung mit Auszahlungskonto | erledigt |
+  | 6 | F-49, F-72, F-48 | Meldegründe, Widerspruch und Rückmeldung; Aufrufe und Kaufquote; Kurzlinks und Herkunft | erledigt |
+
+- **Nicht in diesem Abschnitt:** was nur Alexander lösen kann (Liste oben in `docs/OFFENE-FRAGEN.md`), und F-45, das an F-22 hängt.
+- **Stand:** erledigt (15.12.2026). Alle 26 Fragen der sechs Teile sind gebaut, je mit Commit und Nachtrag im Bericht `docs/berichte/30-entscheide.md`, und in `docs/OFFENE-FRAGEN.md` durchgestrichen. Dort sind jetzt 67 Fragen erledigt; 19 warten auf Alexander (F-17 bis F-27, F-45, F-52, F-56, F-57, F-78, F-79, F-85, F-86), F-45 hängt an F-22.
 
 ---
 

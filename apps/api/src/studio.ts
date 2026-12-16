@@ -6,6 +6,7 @@ import {
   recoveredSince,
   type Database,
   type Member,
+  type Origins,
   type TenantDb,
 } from '@aera/db';
 import {
@@ -22,10 +23,12 @@ import {
   studioNav,
   todayIn,
   toCsv,
+  type Channel,
   type Viewer,
 } from '@aera/domain';
 import { messages, type Locale } from '@aera/i18n';
 import { incomeBookingView, revenueView, startFiguresOf } from './income.js';
+import { channelView } from './origins.js';
 import { liveAt } from './posts.js';
 
 /**
@@ -212,10 +215,12 @@ async function studioRecoveries(
 export const memberView = z.object({
   userId: z.string(),
   /**
-   * Fans have no name yet (F-46); the e-mail address names them. Null for
-   * an account that was deleted (F-15): the views say «Gelöschtes Konto».
+   * The e-mail address; null for an account that was deleted (F-15): the
+   * views say «Gelöschtes Konto».
    */
   email: z.string().nullable(),
+  /** The display name the fan chose for comments (F-46); null until chosen. */
+  name: z.string().nullable(),
   /** The tier held now, or the one that ended last; no name once it is gone for good. */
   tier: z.object({ id: z.string(), name: z.string().nullable() }),
   since: z.date(),
@@ -234,6 +239,11 @@ export const memberView = z.object({
   resumesAt: z.date().nullable(),
   /** The team's note; only the team sees it. */
   note: z.string().nullable(),
+  /**
+   * The channel the member came through before joining, of the newest
+   * membership that has one (F-48); null where it is not known.
+   */
+  origin: channelView,
 });
 export type MemberView = z.infer<typeof memberView>;
 
@@ -269,10 +279,15 @@ function memberStatus(member: Member): MemberView['status'] {
   return running.status;
 }
 
-export function memberViewOf(member: Member, names: ReadonlyMap<string, string>): MemberView {
+export function memberViewOf(
+  member: Member,
+  names: ReadonlyMap<string, string>,
+  origins: ReadonlyMap<string, Channel> = new Map(),
+): MemberView {
   return {
     userId: member.userId,
     email: member.email,
+    name: member.name,
     tier: { id: member.tierId, name: names.get(member.tierId) ?? null },
     since: member.since,
     status: memberStatus(member),
@@ -281,7 +296,15 @@ export function memberViewOf(member: Member, names: ReadonlyMap<string, string>)
     canceledAt: member.membership?.canceledAt ?? null,
     resumesAt: member.membership?.resumeAt ?? null,
     note: member.note,
+    origin: origins.get(member.userId) ?? null,
   };
+}
+
+/** A channel as the export writes it; empty where it is not known. */
+function channelText(locale: Locale, channel: MemberView['origin']): string {
+  if (channel === null) return '';
+  if (channel.kind === 'named') return channel.name ?? '';
+  return messages[locale].studio.channels[channel.kind];
 }
 
 // ── Exports (ST-6) ─────────────────────────────────────────────────────
@@ -303,14 +326,23 @@ export function exportFileName(locale: Locale, kind: 'members' | 'content', now:
 }
 
 /**
- * The members as the template's CSV, without the name (F-46) and the origin
- * (it comes with the payments): e-mail, tier, member since, status, note.
+ * The members as the template's CSV: name (F-46), e-mail, tier, member
+ * since, status, origin (F-48; empty where it is not known), note.
  */
 export function membersCsv(locale: Locale, members: readonly MemberView[]): string {
   const texts = messages[locale].studio.export;
   return toCsv([
-    [texts.columnEmail, texts.columnTier, texts.columnSince, texts.columnStatus, texts.columnNote],
+    [
+      texts.columnName,
+      texts.columnEmail,
+      texts.columnTier,
+      texts.columnSince,
+      texts.columnStatus,
+      texts.columnOrigin,
+      texts.columnNote,
+    ],
     ...members.map((member) => [
+      member.name ?? '',
       member.email ?? texts.deletedAccount,
       member.tier.name ?? texts.tierGone,
       isoDay(member.since),
@@ -321,6 +353,7 @@ export function membersCsv(locale: Locale, members: readonly MemberView[]): stri
         canceled: texts.statusEnded,
         ended: texts.statusEnded,
       }[member.status],
+      channelText(locale, member.origin),
       member.note ?? '',
     ]),
   ]);
@@ -331,6 +364,7 @@ export async function allMembers(
   access: AccessControl,
   requester: Viewer,
   tenant: TenantDb,
+  origins: Origins,
 ): Promise<MemberView[]> {
   const found: Member[] = [];
   let after: { since: Date; userId: string } | null = null;
@@ -351,7 +385,11 @@ export async function allMembers(
     tenant,
     found.map((member) => member.tierId),
   );
-  return found.map((member) => memberViewOf(member, names));
+  const channels = await origins.ofMembers(
+    tenant.creatorId,
+    found.map((member) => member.userId),
+  );
+  return found.map((member) => memberViewOf(member, names, channels));
 }
 
 /** What the audit log says of each export, and why. */

@@ -94,6 +94,8 @@ function stored(overrides: Partial<PostEditView> = {}): PostEditView {
     collectionIds: [],
     email: null,
     lockedAt: null,
+    pinnedAt: null,
+    sold: false,
     createdAt: '2026-12-10T07:00:00.000Z',
     updatedAt: '2026-12-10T08:00:00.000Z',
     ...overrides,
@@ -119,8 +121,24 @@ describe('who may read', () => {
   it('knows the paid tiers and whether there is a follower tier', () => {
     const offers = postOffersOf({
       tiers: [
-        { id: gold, kind: 'paid', name: 'Gold', benefits: [], seatLimit: null, prices: [] },
-        { id: 'f', kind: 'free', name: 'Follower', benefits: [], seatLimit: null, prices: [] },
+        {
+          id: gold,
+          kind: 'paid',
+          name: 'Gold',
+          benefits: [],
+          seatLimit: null,
+          prices: [],
+          members: 0,
+        },
+        {
+          id: 'f',
+          kind: 'free',
+          name: 'Follower',
+          benefits: [],
+          seatLimit: null,
+          prices: [],
+          members: 0,
+        },
       ],
     });
     expect(offers).toEqual({ paidTierIds: [gold], freeTier: true });
@@ -259,6 +277,7 @@ describe('the form', () => {
             byteSize: 10,
             status: 'ready',
             locked: true,
+            description: 'Mara am Flügel',
           },
         ],
         linkUrl: null,
@@ -267,7 +286,14 @@ describe('the form', () => {
       settings,
     );
     expect(image.uploads).toEqual([
-      { id: 'm1', fileName: 'a.jpg', byteSize: 10, status: 'ready', locked: true },
+      {
+        id: 'm1',
+        fileName: 'a.jpg',
+        byteSize: 10,
+        status: 'ready',
+        locked: true,
+        description: 'Mara am Flügel',
+      },
     ]);
     expect(
       postForm(stored({ kind: 'link', linkUrl: 'https://x.ch/' }), noTemplates, settings).link,
@@ -287,7 +313,16 @@ describe('the form', () => {
   it('drops uploads of another sort when the kind changes', () => {
     const form = fresh({
       kind: 'image',
-      uploads: [{ id: 'm1', fileName: 'a.jpg', byteSize: 1, status: 'ready', locked: false }],
+      uploads: [
+        {
+          id: 'm1',
+          fileName: 'a.jpg',
+          byteSize: 1,
+          status: 'ready',
+          locked: false,
+          description: '',
+        },
+      ],
     });
     expect(changeKind(form, 'image')).toBe(form);
     expect(changeKind(form, 'audio').uploads).toEqual([]);
@@ -315,6 +350,7 @@ describe('the form', () => {
       byteSize: 1,
       status: 'ready' as const,
       locked: false,
+      description: '',
     };
     const form = fresh({ kind: 'image', uploads: [upload] });
     const closed = withAccess(form, { ...form.access, audience: 'members' });
@@ -420,20 +456,47 @@ describe('reading the form', () => {
 
   it('locks uploads only on posts that are not public', () => {
     const uploads = [
-      { id: 'm1', fileName: 'a.jpg', byteSize: 1, status: 'ready' as const, locked: true },
-      { id: 'm2', fileName: 'b.jpg', byteSize: 1, status: 'processing' as const, locked: false },
+      {
+        id: 'm1',
+        fileName: 'a.jpg',
+        byteSize: 1,
+        status: 'ready' as const,
+        locked: true,
+        description: '  Mara\n am Flügel ',
+      },
+      {
+        id: 'm2',
+        fileName: 'b.jpg',
+        byteSize: 1,
+        status: 'processing' as const,
+        locked: false,
+        description: ' ',
+      },
     ];
     expect(readPostForm(fresh({ kind: 'image', uploads }), settings, 'publish', now)).toMatchObject(
       {
         ok: true,
         body: {
           media: [
-            { id: 'm1', locked: false },
-            { id: 'm2', locked: false },
+            // F-43: one trimmed line; nothing typed is none.
+            { id: 'm1', locked: false, description: 'Mara am Flügel' },
+            { id: 'm2', locked: false, description: null },
           ],
         },
       },
     );
+    // Only pictures have a description.
+    expect(
+      readPostForm(
+        fresh({
+          kind: 'audio',
+          uploads: uploads.slice(0, 1).map((upload) => ({ ...upload, description: 'Ein Lied' })),
+        }),
+        settings,
+        'publish',
+        now,
+      ),
+    ).toMatchObject({ ok: true, body: { media: [{ id: 'm1', description: null }] } });
     const members = fresh({
       kind: 'image',
       uploads,
@@ -651,6 +714,13 @@ describe('reading the form', () => {
       ok: true,
       body: { collectionIds: ['c3', 'c1'], email: true },
     });
+    // A post is in one series at most: a new one takes the place of the other (F-47).
+    const series = ['s1', 's2'];
+    const all = ['c1', 's1', 's2'];
+    let parts = withCollection(fresh(), 's1', true, all, series);
+    parts = withCollection(parts, 'c1', true, all, series);
+    parts = withCollection(parts, 's2', true, all, series);
+    expect(parts.collectionIds).toEqual(['c1', 's2']);
   });
 
   it('fills keywords, collections and the e-mail from the post; a sent e-mail stays', () => {
@@ -848,7 +918,9 @@ describe('the frosted glass', () => {
     showMediaCount: true,
     showDuration: true,
     showFileDetails: true,
+    showCommentCount: true,
     text: '',
+    teaser: 'none',
   };
 
   it('saves the words over the glass on one line, and not too many', () => {
@@ -944,6 +1016,10 @@ describe('the frosted glass', () => {
     poll: null,
     linkUrl: null,
     tags: [],
+    pinned: false,
+    comments: null,
+    hearts: null,
+    series: null,
     unlock: { tierPrices: [], followers: true, single: null, later: null },
   };
 

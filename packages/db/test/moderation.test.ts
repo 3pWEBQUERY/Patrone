@@ -71,6 +71,7 @@ async function report(
   return ctx.db.moderation.report({
     target,
     kind: 'report',
+    reason: 'other',
     reporterUserId,
     description,
     now: AT,
@@ -132,6 +133,7 @@ describe('reports (A-3, A-5)', () => {
       target: postOf(live),
       targetTitle: 'Neue Demo',
       pageName: 'Mira Vale',
+      reason: 'other',
       description: 'Gestohlene Musik',
       dueAt: later(DAY),
       closedAt: null,
@@ -254,7 +256,9 @@ describe('reports (A-3, A-5)', () => {
       dueAt: later(DAY),
     };
     await expectCheck(
-      ctx.client.report.create({ data: { ...base, kind: 'report', description: ' ' } }),
+      ctx.client.report.create({
+        data: { ...base, kind: 'report', reason: 'other', description: ' ' },
+      }),
       'reports_description_valid',
     );
     await expectCheck(
@@ -263,13 +267,13 @@ describe('reports (A-3, A-5)', () => {
     );
     await expectCheck(
       ctx.client.report.create({
-        data: { ...base, kind: 'report', description: 'Text', dueAt: AT },
+        data: { ...base, kind: 'report', reason: 'other', description: 'Text', dueAt: AT },
       }),
       'reports_due_after_created',
     );
     await expectCheck(
       ctx.client.report.create({
-        data: { ...base, kind: 'report', description: 'Text', targetType: 'user' },
+        data: { ...base, kind: 'report', reason: 'other', description: 'Text', targetType: 'user' },
       }),
       'reports_target_is_content',
     );
@@ -280,8 +284,31 @@ describe('reports (A-3, A-5)', () => {
       'reports_reporter_unless_spot_check',
     );
     await expectCheck(
+      ctx.client.report.create({ data: { ...base, kind: 'report', description: 'Text' } }),
+      'reports_reason_for_report',
+    );
+    await expectCheck(
       ctx.client.report.create({
-        data: { ...base, kind: 'report', description: 'Text', status: 'dismissed' },
+        data: {
+          ...base,
+          kind: 'copyright',
+          reason: 'fraud',
+          description: 'Text',
+          rightsHolder: 'Label',
+          work: 'Song',
+        },
+      }),
+      'reports_reason_for_report',
+    );
+    await expectCheck(
+      ctx.client.report.create({
+        data: {
+          ...base,
+          kind: 'report',
+          reason: 'other',
+          description: 'Text',
+          status: 'dismissed',
+        },
       }),
       'reports_closed_when_not_open',
     );

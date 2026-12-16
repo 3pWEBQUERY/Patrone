@@ -9,6 +9,7 @@ import {
   fanSectionsOf,
   isMemberOf,
   lengthOf,
+  madeWithShown,
   oneLine,
   pageHost,
   paragraphsOf,
@@ -40,10 +41,14 @@ const editor: PageEditorView = {
   accentColor: '#ffb38c',
   avatar: null,
   cover: null,
+  logo: null,
+  font: 'clear',
+  mode: 'light',
   types: ['music'],
   sections: ['about', 'posts', 'shop', 'tips'],
   currency: 'CHF',
   tiers: [],
+  closingTiers: [],
   products: [],
   posts: { posts: [], next: null },
   collections: [],
@@ -54,12 +59,17 @@ const editor: PageEditorView = {
     showMediaCount: true,
     showDuration: true,
     showFileDetails: true,
+    showCommentCount: true,
     text: '',
+    teaser: 'none',
   },
   postDefaults: { audience: 'public', tierIds: [], single: false, priceTemplateId: null },
   priceTemplates: [],
   tips: { amounts: [300, 500, 1000], currency: 'CHF', tipSet: '3-5-10' },
+  faq: [],
   rates: null,
+  plan: 'standard',
+  madeWith: true,
   discovery: { listed: true, city: '' },
   settings: {
     domain: 'aera.localhost',
@@ -80,9 +90,13 @@ const fan: PublicPageView = {
   accentColor: '#ffb38c',
   avatar: null,
   cover: null,
+  logo: null,
+  font: 'clear',
+  mode: 'light',
   types: ['music'],
   currency: 'CHF',
   closing: false,
+  madeWith: true,
   sections: [],
 };
 
@@ -91,8 +105,11 @@ describe('sections', () => {
     expect(absentSections(['about', 'posts', 'tips'])).toEqual([
       'membership',
       'shop',
+      // F-05: the FAQ can be added; «Termine» comes later, with courses and the forum.
+      'faq',
       'courses',
       'forum',
+      'events',
     ]);
     expect(absentSections(['tips'])).not.toContain('about');
   });
@@ -129,6 +146,7 @@ describe('calls below the name', () => {
           benefits: [],
           seatLimit: null,
           prices: [],
+          members: 0,
         },
       ],
     };
@@ -153,8 +171,15 @@ describe('calls below the name', () => {
             ],
             membership: null,
             twintMandate: false,
+            following: false,
           },
-          { kind: 'tips', amounts: [300], currency: 'CHF', messageMaxLength: 200 },
+          {
+            kind: 'tips',
+            amounts: [300],
+            currency: 'CHF',
+            currencies: ['CHF'],
+            messageMaxLength: 200,
+          },
         ],
       }),
     ).toEqual([
@@ -181,6 +206,7 @@ describe('a page that runs out (section 20a; F-13, F-69)', () => {
       ? { id: 's', tierId: 't', interval: 'month', status: 'active', cancelAt: null }
       : null,
     twintMandate: false,
+    following: false,
   });
   const full: PublicPageView = {
     ...fan,
@@ -190,7 +216,13 @@ describe('a page that runs out (section 20a; F-13, F-69)', () => {
       membership(true),
       { kind: 'shop', products: [] },
       { kind: 'posts', collections: [], next: null, posts: [] },
-      { kind: 'tips', amounts: [300], currency: 'CHF', messageMaxLength: 200 },
+      {
+        kind: 'tips',
+        amounts: [300],
+        currency: 'CHF',
+        currencies: ['CHF'],
+        messageMaxLength: 200,
+      },
     ],
   };
 
@@ -241,5 +273,14 @@ describe('addresses and pictures', () => {
       srcSet:
         '/v1/creators/c1/media/m1/files/w900 900w, /v1/creators/c1/media/m1/files/w1800 1800w',
     });
+  });
+});
+
+describe('«Erstellt mit Aera» (S-7, F-12)', () => {
+  it('shows on every page; only a Pro creator hides it', () => {
+    expect(madeWithShown('standard', true)).toBe(true);
+    expect(madeWithShown('standard', false)).toBe(true);
+    expect(madeWithShown('pro', true)).toBe(true);
+    expect(madeWithShown('pro', false)).toBe(false);
   });
 });

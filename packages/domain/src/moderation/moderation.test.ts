@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  APPEAL_TEXT_MAX_LENGTH,
+  appealExpiresAt,
+  appealOpen,
+  appealProblem,
   DECISION_MAX_LENGTH,
+  isReportReason,
+  REPORT_REASONS,
   decisionProblem,
   isOverdue,
   isPlatformRole,
@@ -41,10 +47,10 @@ describe('staff roles (PRD «Rollen»)', () => {
 
 describe('reports (A-3, A-5)', () => {
   it('needs a description, and for copyright the rights holder and the work', () => {
-    expect(reportProblems({ kind: 'report', description: '  \r\n ' })).toEqual([
+    expect(reportProblems({ kind: 'report', reason: 'other', description: '  \r\n ' })).toEqual([
       'description_missing',
     ]);
-    expect(reportProblems({ kind: 'report', description: 'Spam' })).toEqual([]);
+    expect(reportProblems({ kind: 'report', reason: 'other', description: 'Spam' })).toEqual([]);
     expect(
       reportProblems({ kind: 'copyright', description: 'Kopie', rightsHolder: ' ', work: '' }),
     ).toEqual(['rights_holder_missing', 'work_missing']);
@@ -61,10 +67,18 @@ describe('reports (A-3, A-5)', () => {
   it('counts characters, not code units, and allows exactly the maximum', () => {
     const emoji = '🎻';
     expect(
-      reportProblems({ kind: 'report', description: emoji.repeat(REPORT_TEXT_MAX_LENGTH) }),
+      reportProblems({
+        kind: 'report',
+        reason: 'other',
+        description: emoji.repeat(REPORT_TEXT_MAX_LENGTH),
+      }),
     ).toEqual([]);
     expect(
-      reportProblems({ kind: 'report', description: 'a'.repeat(REPORT_TEXT_MAX_LENGTH + 1) }),
+      reportProblems({
+        kind: 'report',
+        reason: 'other',
+        description: 'a'.repeat(REPORT_TEXT_MAX_LENGTH + 1),
+      }),
     ).toEqual(['description_too_long']);
     expect(
       reportProblems({
@@ -141,5 +155,48 @@ describe('switches (A-9, F-49)', () => {
   it('knows the platform switches', () => {
     expect(isPlatformSwitch('uploads')).toBe(true);
     expect(isPlatformSwitch('checkout')).toBe(false);
+  });
+});
+
+describe('report reasons (F-49, point 1)', () => {
+  it('asks for a reason on a report of a person, with the description', () => {
+    expect(reportProblems({ kind: 'report', reason: null, description: '' })).toEqual([
+      'reason_missing',
+      'description_missing',
+    ]);
+    expect(reportProblems({ kind: 'report', reason: 'fraud', description: 'Spam' })).toEqual([]);
+  });
+
+  it('knows the five reasons of the proposal and no others', () => {
+    expect(REPORT_REASONS).toEqual(['illegal', 'harassment', 'sexual', 'fraud', 'other']);
+    for (const reason of REPORT_REASONS) expect(isReportReason(reason)).toBe(true);
+    expect(isReportReason('spam')).toBe(false);
+  });
+});
+
+describe('appeals (F-49, point 5)', () => {
+  it('asks for a text of at most 2000 characters', () => {
+    expect(appealProblem(' \n ')).toBe('text_missing');
+    expect(appealProblem('Das ist ein Missverständnis.')).toBeNull();
+    expect(appealProblem('😀'.repeat(APPEAL_TEXT_MAX_LENGTH))).toBeNull();
+    expect(appealProblem('a'.repeat(APPEAL_TEXT_MAX_LENGTH + 1))).toBe('text_too_long');
+  });
+
+  it.each([
+    ['2026-12-11T12:00:00.000Z', 6, '2027-06-11T12:00:00.000Z'],
+    ['2026-08-31T08:30:00.000Z', 6, '2027-02-28T08:30:00.000Z'],
+    ['2027-08-31T08:30:00.000Z', 6, '2028-02-29T08:30:00.000Z'],
+    ['2026-03-31T00:00:00.000Z', 1, '2026-04-30T00:00:00.000Z'],
+    ['2026-07-15T23:59:59.999Z', 12, '2027-07-15T23:59:59.999Z'],
+  ])('runs from %s for %i months to %s', (from, months, until) => {
+    expect(appealExpiresAt(new Date(from), months).toISOString()).toBe(until);
+  });
+
+  it('can be filed once, in time, while the lock holds', () => {
+    const appeal = { expiresAt: new Date(now.getTime() + HOUR), filedAt: null };
+    expect(appealOpen(appeal, true, now)).toBe(true);
+    expect(appealOpen(appeal, false, now)).toBe(false);
+    expect(appealOpen(appeal, true, appeal.expiresAt)).toBe(false);
+    expect(appealOpen({ ...appeal, filedAt: now }, true, now)).toBe(false);
   });
 });

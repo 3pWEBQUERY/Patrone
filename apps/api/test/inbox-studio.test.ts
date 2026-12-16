@@ -277,6 +277,7 @@ interface Entry {
   id: string;
   fanId: string;
   fanEmail: string | null;
+  fanName: string | null;
   blocked: boolean;
   lastAuthor: string;
   unread: boolean;
@@ -452,13 +453,18 @@ describe('a conversation as the team reads it', () => {
     await writeAsFan(p.tenant, { fanId: f.userId, body: 'Danke!', at: at(-10 * MINUTE) });
 
     const url = `${p.inbox}/conversations/${written.conversationId}`;
+    // The name the fan chose for comments names them here too (F-46).
+    await client.user.update({ where: { id: f.userId }, data: { displayName: 'Lea Brunner' } });
     const seen = await ok<TeamConversation>(p.team, 'GET', url);
     expect(seen.conversation).toMatchObject({
       id: written.conversationId,
       fanId: f.userId,
       fanEmail: f.email,
+      fanName: 'Lea Brunner',
       blocked: false,
     });
+    const listed = await ok<{ conversations: Entry[] }>(p.team, 'GET', p.inbox);
+    expect(listed.conversations[0]).toMatchObject({ fanEmail: f.email, fanName: 'Lea Brunner' });
     expect(seen.canAnswer).toBe(true);
     expect(seen.before).toBeNull();
     expect(seen.messages.map((message) => [message.author, message.body])).toEqual([
@@ -967,7 +973,11 @@ describe('reporting a message (F-73 point 11)', () => {
     p: Page,
     messageId: string,
     description = 'Das ist beleidigend.',
-  ) => send(who, 'POST', `${p.inbox}/messages/${messageId}/report`, { description });
+  ) =>
+    send(who, 'POST', `${p.inbox}/messages/${messageId}/report`, {
+      reason: 'harassment',
+      description,
+    });
 
   it('lets the fan and the team report; the moderation sees that message only', async () => {
     const p = await page();

@@ -1,4 +1,12 @@
-import { completeOrder, type Area, type PageSection } from '@aera/domain';
+import {
+  completeOrder,
+  FAQ_MAX_ENTRIES,
+  OWN_SECTIONS,
+  type Area,
+  type OwnSection,
+  type PageSection,
+  type SectionSwitches,
+} from '@aera/domain';
 import { writeAudit, type AuditActor } from './audit.js';
 import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import type { TenantDb, TenantModels } from './tenant.js';
@@ -25,7 +33,21 @@ export interface Pages {
   ): Promise<PublishOutcome>;
   /** See {@link unpublishPage}; in one transaction with its audit entry. */
   unpublish(creatorId: string, change: PublicationChange): Promise<boolean>;
+  /**
+   * Sets the plan of a creator (F-12): in stage 1 only an admin does, with a
+   * reason, in one transaction with its audit entry. Null when there is no
+   * such creator; `changed` is false when it already had the plan.
+   */
+  setPlan(
+    creatorId: string,
+    plan: CreatorPlan,
+    by: { readonly actorUserId: string; readonly reason: string; readonly requestId?: string },
+  ): Promise<{ readonly changed: boolean } | null>;
 }
+
+/** The plans of a creator (F-12). */
+export const CREATOR_PLANS = ['standard', 'pro'] as const;
+export type CreatorPlan = (typeof CREATOR_PLANS)[number];
 
 export interface PagePublication {
   readonly creatorId: string;
@@ -71,6 +93,32 @@ export function createPages(client: PrismaClient): Pages {
       }),
     unpublish: (creatorId, change) =>
       client.$transaction((tx) => unpublishPage(tx, creatorId, change)),
+    setPlan: (creatorId, plan, by) =>
+      client.$transaction(async (tx) => {
+        // Only a change counts: with two plans, the one before is the other.
+        const { count } = await tx.creator.updateMany({
+          where: { id: creatorId, plan: { not: plan } },
+          data: { plan },
+        });
+        if (count === 0) {
+          const exists = await tx.creator.findUnique({
+            where: { id: creatorId },
+            select: { id: true },
+          });
+          return exists === null ? null : { changed: false };
+        }
+        const before: CreatorPlan = plan === 'pro' ? 'standard' : 'pro';
+        await writeAudit(tx, {
+          actor: { kind: 'user', userId: by.actorUserId },
+          action: 'plan.changed',
+          target: { type: 'creator', id: creatorId },
+          creatorId,
+          reason: by.reason,
+          ...(by.requestId === undefined ? {} : { requestId: by.requestId }),
+          metadata: { from: before, to: plan },
+        });
+        return { changed: true };
+      }),
   };
 }
 
@@ -155,8 +203,30 @@ export async function readSectionOrder(tenant: TenantModels): Promise<PageSectio
   return completeOrder(rows.map((row) => row.kind));
 }
 
+/** The areas of the creator and the page's own switches (F-05), as stored. */
+export async function readSectionSwitches(
+  tenant: TenantModels,
+  creatorId: string,
+  areas: readonly Area[],
+): Promise<SectionSwitches> {
+  const page = await tenant.page.findUnique({
+    where: { creatorId },
+    select: { faqShown: true },
+  });
+  return { areas, own: ownSectionsOf(page ?? { faqShown: false }) };
+}
+
+/** The page's own sections that are on it, from the page's row. */
+export function ownSectionsOf(page: { readonly faqShown: boolean }): OwnSection[] {
+  return OWN_SECTIONS.filter((section) => section === 'faq' && page.faqShown);
+}
+
 export interface SectionLayout {
-  /** The sections on the page in their order; the others follow in the default order. */
+  /**
+   * The sections on the page in their order; the others follow in the
+   * default order. The page's own sections (the FAQ) are on it exactly if
+   * they are in this list.
+   */
   readonly shown: readonly PageSection[];
   /** The creator's area choices that put exactly these sections on the page. */
   readonly areasOn: readonly Area[];
@@ -182,8 +252,99 @@ export async function writeSectionLayout(
     where: { id: creatorId },
     data: { areasOn: [...layout.areasOn], areasOff: [...layout.areasOff] },
   });
+  await tx.page.update({
+    where: { creatorId },
+    data: { faqShown: layout.shown.includes('faq') },
+  });
   await tx.pageSection.deleteMany({});
   await tx.pageSection.createMany({
     data: order.map((kind, position) => ({ creatorId, kind, position })),
+  });
+}
+
+// ── The FAQ (S-3, F-05) ──────────────────────────────────────────────────
+
+export interface FaqEntryRow {
+  readonly id: string;
+  readonly question: string;
+  readonly answer: string;
+}
+
+/** The questions of the page in the creator's order. */
+export function readFaq(tenant: TenantModels): Promise<FaqEntryRow[]> {
+  return tenant.faqEntry.findMany({
+    orderBy: { position: 'asc' },
+    select: { id: true, question: true, answer: true },
+  });
+}
+
+export type FaqWrite =
+  | { readonly kind: 'saved'; readonly id: string }
+  | { readonly kind: 'full' }
+  | { readonly kind: 'not_found' };
+
+/**
+ * Adds a question at the end, or changes one. The page's row is held while
+ * counting, so two questions added at once never pass the limit. The
+ * question and answer are checked and normalized by the caller.
+ */
+export async function saveFaqEntry(
+  tenant: TenantDb,
+  entry: { readonly id: string | null; readonly question: string; readonly answer: string },
+): Promise<FaqWrite> {
+  const { creatorId } = tenant;
+  return tenant.transaction(async (tx): Promise<FaqWrite> => {
+    await tx.page.update({ where: { creatorId }, data: { updatedAt: new Date() } });
+    if (entry.id !== null) {
+      const { count } = await tx.faqEntry.updateMany({
+        where: { id: entry.id },
+        data: { question: entry.question, answer: entry.answer },
+      });
+      return count === 0 ? { kind: 'not_found' } : { kind: 'saved', id: entry.id };
+    }
+    const entries = await tx.faqEntry.findMany({ select: { position: true } });
+    if (entries.length >= FAQ_MAX_ENTRIES) return { kind: 'full' };
+    const position = entries.reduce((last, row) => Math.max(last, row.position + 1), 0);
+    const created = await tx.faqEntry.create({
+      data: { creatorId, position, question: entry.question, answer: entry.answer },
+      select: { id: true },
+    });
+    return { kind: 'saved', id: created.id };
+  });
+}
+
+/** Removes a question; false if the page has none with this id. */
+export async function deleteFaqEntry(tenant: TenantDb, id: string): Promise<boolean> {
+  const { count } = await tenant.faqEntry.deleteMany({ where: { id } });
+  return count > 0;
+}
+
+/**
+ * Moves a question one place up (-1) or down (+1). Writes the whole order
+ * anew under the page's lock; false if the page has no such question.
+ */
+export async function moveFaqEntry(tenant: TenantDb, id: string, delta: -1 | 1): Promise<boolean> {
+  const { creatorId } = tenant;
+  return tenant.transaction(async (tx) => {
+    await tx.page.update({ where: { creatorId }, data: { updatedAt: new Date() } });
+    const rows = await tx.faqEntry.findMany({
+      orderBy: { position: 'asc' },
+      select: { id: true },
+    });
+    const from = rows.findIndex((row) => row.id === id);
+    if (from < 0) return false;
+    const to = from + delta;
+    if (to < 0 || to >= rows.length) return true;
+    const order = rows.map((row) => row.id);
+    order.splice(to, 0, ...order.splice(from, 1));
+    // Out of the way first: the positions are unique per page.
+    const offset = rows.length;
+    for (const [index, entryId] of order.entries()) {
+      await tx.faqEntry.update({ where: { id: entryId }, data: { position: offset + index } });
+    }
+    for (const [index, entryId] of order.entries()) {
+      await tx.faqEntry.update({ where: { id: entryId }, data: { position: index } });
+    }
+    return true;
   });
 }

@@ -13,6 +13,10 @@ import { addDays, convertedSum, type ConvertedSum, type DatedAmount } from './fi
  * - An admin can hold a page's payouts, with a reason (A-4; F-75, point 2).
  * - A locked page, or a locked account of the person it belongs to, gets no
  *   transfers either (F-75, point 3).
+ * - Under 18, the account is held by the person with parental
+ *   responsibility. Once another person consents, new transfers wait until
+ *   an account in their name is ready; what was sent stays where it went
+ *   (F-53, point 3).
  * - None of this changes a booking: the creator's share stays owed to them
  *   at Aera, and refunds and disputes take from it as before.
  * - The platform's figures come straight from the ledger (F-75, point 5).
@@ -25,10 +29,11 @@ import { addDays, convertedSum, type ConvertedSum, type DatedAmount } from './fi
 
 /**
  * Why the transfers of a page wait, in the order the studio names them:
- * an admin held them, the page or its owner is locked, or the page has not
+ * an admin held them, the page or its owner is locked, the account is held
+ * by a person whose consent was replaced by another's, or the page has not
  * been looked at before its first transfer.
  */
-export const TRANSFER_WAIT_REASONS = ['hold', 'locked', 'review'] as const;
+export const TRANSFER_WAIT_REASONS = ['hold', 'locked', 'holder', 'review'] as const;
 export type TransferWaitReason = (typeof TRANSFER_WAIT_REASONS)[number];
 
 export function isTransferWaitReason(value: string): value is TransferWaitReason {
@@ -45,6 +50,11 @@ export interface PayoutControlState {
   readonly pageLocked: boolean;
   /** The account of the person the page belongs to is locked. */
   readonly ownerLocked: boolean;
+  /**
+   * The current account is held by a person with parental responsibility
+   * whose consent another consent replaced (F-53, point 3).
+   */
+  readonly holderReplaced: boolean;
 }
 
 /** Every reason a page's transfers wait, in the order of `TRANSFER_WAIT_REASONS`; none if they may go. */
@@ -52,6 +62,7 @@ export function transferWaitsOf(state: PayoutControlState): TransferWaitReason[]
   const waits: TransferWaitReason[] = [];
   if (state.held) waits.push('hold');
   if (state.pageLocked || state.ownerLocked) waits.push('locked');
+  if (state.holderReplaced) waits.push('holder');
   if (!state.reviewed) waits.push('review');
   return waits;
 }

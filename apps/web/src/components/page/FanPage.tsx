@@ -1,7 +1,13 @@
 'use client';
 
-import { CREATOR_TYPES, initialsOf, type CreatorType, type PageSection } from '@aera/domain';
-import { Bars } from '@aera/ui';
+import {
+  CREATOR_TYPES,
+  initialsOf,
+  tipAmountsIn,
+  type CreatorType,
+  type PageSection,
+} from '@aera/domain';
+import { Bars, Icon } from '@aera/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
 import {
@@ -10,18 +16,22 @@ import {
   coverSources,
   fanCalls,
   fanSectionsOf,
+  logoSource,
+  lookAttributes,
   paragraphsOf,
   sectionAnchor,
   tabsOf,
   type Call,
   type FanSection,
+  type FaqEntry,
   type PublicPageView,
 } from './model';
 import { PageClosingContext } from './Closing';
 import { joinItem } from './join';
 import { useJoin } from './Joining';
+import { useFollow } from './Following';
 import { CurrencyPick, ProductCard, TierCard } from './OfferCards';
-import { fanCurrencies, priceText } from './offers';
+import { fanCurrencies, priceText, rememberCurrency } from './offers';
 import { FanPosts, type FanPostsSource } from './PostCards';
 import { usePurchase } from './Purchasing';
 import { useWriting } from './Writing';
@@ -39,6 +49,7 @@ export function FanPage({
   foot,
   as,
   csrfToken,
+  fanCurrency,
 }: {
   page: PublicPageView;
   top?: ReactNode;
@@ -48,6 +59,8 @@ export function FanPage({
   as?: string;
   /** A signed-in visitor's token, to answer polls; none in the preview. */
   csrfToken?: string;
+  /** On the public page: the currency shown first and where the pick is kept (F-39). */
+  fanCurrency?: { initial: string; cookieDomain: string };
 }) {
   const t = useTranslations('page');
   const sections = fanSectionsOf(page);
@@ -62,13 +75,23 @@ export function FanPage({
     section.kind === 'membership' ? section.tiers : [],
   );
   const tierNames = new Map(tiers.map((tier) => [tier.id, tier.name]));
-  // Fans see the main currency first and may pick another one with prices (F-10, F-39).
-  const [currency, setCurrency] = useState(page.currency);
+  // Fans see the currency of their region or the main one first and may pick
+  // another one with prices; the pick is remembered (F-10, F-39).
+  const [currency, setCurrency] = useState(fanCurrency?.initial ?? page.currency);
+  const pickCurrency = (code: string) => {
+    setCurrency(code);
+    if (fanCurrency !== undefined) rememberCurrency(code, fanCurrency.cookieDomain);
+  };
   const currencies = fanCurrencies(page);
   // «Nachricht schreiben» where the access check lets the visitor write (section 24).
   const writing = useWriting();
   return (
-    <article className={styles.sheet} style={accentStyle(page.accentColor)} aria-label={page.name}>
+    <article
+      className={styles.sheet}
+      style={accentStyle(page.accentColor)}
+      aria-label={page.name}
+      {...lookAttributes(page)}
+    >
       <PageClosingContext.Provider value={page.closing}>
         {top}
         <Cover source={page.cover === null ? null : coverSources(page.creatorId, page.cover.id)} />
@@ -77,7 +100,10 @@ export function FanPage({
             name={page.name}
             src={page.avatar === null ? null : avatarSource(page.creatorId, page.avatar.id)}
           />
-          <h1 className={styles.name}>{page.name}</h1>
+          <PageName
+            name={page.name}
+            logo={page.logo === null ? null : logoSource(page.creatorId, page.logo.id)}
+          />
           <TypesLine types={page.types} />
           {page.tagline !== '' && <p className={styles.tagline}>{page.tagline}</p>}
           <Calls
@@ -102,8 +128,10 @@ export function FanPage({
             >
               <div className={styles.secHead}>
                 <h2 id={`${sectionAnchor(section.kind)}-h`}>{t(`sections.${section.kind}`)}</h2>
-                {(section.kind === 'membership' || section.kind === 'shop') && (
-                  <CurrencyPick value={currency} options={currencies} onChange={setCurrency} />
+                {(section.kind === 'membership' ||
+                  section.kind === 'shop' ||
+                  section.kind === 'tips') && (
+                  <CurrencyPick value={currency} options={currencies} onChange={pickCurrency} />
                 )}
               </div>
               {section.kind === 'posts' ? (
@@ -130,14 +158,22 @@ export function FanPage({
 }
 
 /**
- * «Erstellt mit Aera» in the sheet's foot (PRD S-7). Until F-12 is answered
- * every page shows it, without a switch.
+ * «Erstellt mit Aera» in the sheet's foot (PRD S-7). Every page shows it; a
+ * creator on the Pro plan may hide it (F-12). The rest of the foot stays.
  */
-export function MadeWith({ home, children }: { home: string; children?: ReactNode }) {
+export function MadeWith({
+  home,
+  shown = true,
+  children,
+}: {
+  home: string;
+  shown?: boolean;
+  children?: ReactNode;
+}) {
   const t = useTranslations('page');
   return (
     <div className={styles.foot}>
-      <p>{t.rich('madeWith', { link: (text) => <a href={home}>{text}</a> })}</p>
+      {shown && <p>{t.rich('madeWith', { link: (text) => <a href={home}>{text}</a> })}</p>}
       {children}
     </div>
   );
@@ -156,6 +192,7 @@ function FanSectionBody({
   const locale = useLocale();
   const purchase = usePurchase();
   const joining = useJoin();
+  const follow = useFollow();
   switch (section.kind) {
     case 'about':
       return <Paragraphs text={section.text} />;
@@ -166,6 +203,7 @@ function FanSectionBody({
         joined === null
           ? section.membership
           : { tierId: joined.tierId, status: 'active' as const, cancelAt: null };
+      const tierGone = mine !== null && !section.tiers.some((tier) => tier.id === mine.tierId);
       return (
         <div className={styles.tiers}>
           {section.tiers.map((tier) => {
@@ -183,6 +221,8 @@ function FanSectionBody({
                   elsewhere: mine !== null && mine.tierId !== tier.id,
                   join,
                   manageUrl: joining?.manageUrl ?? null,
+                  follow: tier.kind === 'free' ? follow : null,
+                  tierGone,
                 }}
               />
             );
@@ -199,17 +239,20 @@ function FanSectionBody({
         </div>
       );
     case 'tips': {
-      // Tips are in the page's main currency (F-40); the dialog asks for the message (F-58).
+      // The same numbers in the currency the fan picked (F-40); the dialog
+      // asks for the message (F-58).
+      const tipCurrency = section.currencies.includes(currency) ? currency : section.currency;
+      const amounts = tipAmountsIn(section.amounts, section.currency, tipCurrency);
       const tip = (preset: number | null) =>
         purchase?.buy({
           kind: 'tip',
-          currency: section.currency,
+          currency: tipCurrency,
           preset,
           messageMaxLength: section.messageMaxLength,
         });
       return (
         <div className={styles.tipRow}>
-          {section.amounts.map((amount) => (
+          {amounts.map((amount) => (
             <button
               key={amount}
               type="button"
@@ -217,7 +260,7 @@ function FanSectionBody({
               aria-haspopup="dialog"
               onClick={() => tip(amount)}
             >
-              {priceText({ amount, currency: section.currency }, locale)}
+              {priceText({ amount, currency: tipCurrency }, locale)}
             </button>
           ))}
           <button
@@ -231,7 +274,29 @@ function FanSectionBody({
         </div>
       );
     }
+    case 'faq':
+      return <FaqList entries={section.entries} />;
   }
+}
+
+/**
+ * The questions of the FAQ (F-05), each opening its answer. Native
+ * disclosure: keyboard and screen readers work without any script.
+ */
+export function FaqList({ entries }: { entries: readonly FaqEntry[] }) {
+  return (
+    <div className={styles.faq}>
+      {entries.map((entry) => (
+        <details key={entry.id} className={styles.faqItem}>
+          <summary>
+            <span>{entry.question}</span>
+            <Icon name="chev" />
+          </summary>
+          <Paragraphs text={entry.answer} />
+        </details>
+      ))}
+    </div>
+  );
 }
 
 // ── Pieces shared with the editor ─────────────────────────────────────
@@ -258,6 +323,18 @@ export function Cover({
       )}
       {children}
     </div>
+  );
+}
+
+/**
+ * The name in the head of the page; a logo stands in its place and carries
+ * the name for screen readers (F-38).
+ */
+export function PageName({ name, logo }: { name: string; logo: string | null }) {
+  return (
+    <h1 className={styles.name}>
+      {logo === null ? name : <img className={styles.logo} src={logo} alt={name} />}
+    </h1>
   );
 }
 

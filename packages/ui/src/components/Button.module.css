@@ -41,7 +41,7 @@
   color: var(--paper);
 }
 .black:not(:disabled):hover {
-  background: #34324a;
+  background: var(--ink-hover);
 }
 .peach {
   background: var(--peach);
@@ -53,7 +53,7 @@
 }
 .line {
   border-color: var(--field);
-  background: #fff;
+  background: var(--surface);
   color: var(--ink);
 }
 .line:not(:disabled):hover {

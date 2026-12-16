@@ -45,9 +45,25 @@ const sessionResponse = z.discriminatedUnion('signedIn', [
 const linkRequest = z.object({
   email: z.string().trim().toLowerCase().max(254).regex(EMAIL_PATTERN),
   locale: z.enum(locales),
+  /**
+   * `start`: from «/start», on to the onboarding. `sign_in`: from
+   * «/anmelden»; someone without a page of their own lands in the library (F-50).
+   */
+  intent: z.enum(['start', 'sign_in']).default('start'),
 });
 
-const linkVerify = z.object({ token: z.string().max(200) });
+const linkVerify = z.object({
+  token: z.string().max(200),
+  /** The person saw the address and chose to sign in in this browser (F-33). */
+  confirm: z.boolean().default(false),
+});
+
+/**
+ * The link was asked for in another browser (F-33): nothing happened yet. The
+ * address is shown so the person sees which account the link leads into;
+ * whoever holds the link could sign in to it anyway.
+ */
+const linkConfirm = z.object({ status: z.literal('confirm'), email: z.string() });
 
 export const signedIn = z.object({
   status: z.literal('signed_in'),
@@ -132,7 +148,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteDeps> = async (app, deps
       },
     },
     async (request, reply) => {
-      const { email, locale } = request.body;
+      const { email, locale, intent } = request.body;
       await limitIp(request.ip);
       await limit(`link:${digest(email)}`, limits.linksPerAddressPerHour);
 
@@ -152,7 +168,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteDeps> = async (app, deps
       });
       // The token travels in the fragment, so it never reaches a server log.
       const url = new URL('/anmelden/link', config.webOrigin);
-      url.hash = `token=${token}`;
+      url.hash = `token=${token}${intent === 'sign_in' ? '&ziel=bibliothek' : ''}`;
       await emails.send({
         kind: 'sign_in_link',
         to: email,
@@ -172,14 +188,14 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteDeps> = async (app, deps
       config: { auth: 'public', tenancy: { kind: 'self' } },
       schema: {
         tags: ['Anmeldung'],
-        summary: 'Signs in with the token of a sign-in link',
+        summary: 'Signs in with the token of a sign-in link, or asks first in another browser',
         body: linkVerify,
-        response: { 200: signedIn },
+        response: { 200: z.union([signedIn, linkConfirm]) },
       },
     },
     async (request, reply) => {
       await limitIp(request.ip);
-      const { token } = request.body;
+      const { token, confirm } = request.body;
       if (!isWellFormedToken(token)) {
         throw new ApiError(400, 'link_invalid', 'This is not a sign-in link');
       }
@@ -189,6 +205,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteDeps> = async (app, deps
       const result = await db.accounts.signInWithLink({
         tokenHash: hashToken(token),
         browserHash: isWellFormedToken(nonce) ? hashToken(nonce) : null,
+        confirmed: confirm,
         now: at,
         session: session.record,
       });
@@ -200,11 +217,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteDeps> = async (app, deps
         case 'expired':
           throw new ApiError(410, 'link_expired', 'This link has expired');
         case 'other_browser':
-          throw new ApiError(
-            409,
-            'link_other_browser',
-            'Open the link in the browser that asked for it',
-          );
+          return { status: 'confirm' as const, email: result.email };
         case 'account_locked':
           throw new ApiError(403, 'account_locked', 'This account is locked');
         case 'signed_in':
