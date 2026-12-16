@@ -831,12 +831,9 @@ describe('what one fan paid (images of 16.12.2026, «Mitglieder»)', () => {
     expect(daysOf(other.id)).toEqual([
       { userId: other.id, day: today, currency: 'CHF', gross: 500n },
     ]);
-    // The day is the day in Zurich; the membership three hours ago may be yesterday's.
-    expect(mine.map((row) => row.day)).toEqual(
-      [...new Set([dayOf(TZ, joinedAt), today].map((day) => JSON.stringify(day)))].map(
-        (day) => JSON.parse(day) as CalendarDate,
-      ),
-    );
+    // The day is the day in Zurich of the booking, which the test helpers make
+    // now, whatever time they give the payment: one day for all of it.
+    expect(mine.map((row) => row.day)).toEqual([today]);
 
     expect(await ctx.db.income.fanCounts(s.creator.id, [s.fan.id, other.id, s.owner.id])).toEqual(
       [
