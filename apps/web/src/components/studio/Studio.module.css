@@ -1445,3 +1445,80 @@
     max-width: none;
   }
 }
+
+/* ── Search in the side panel (images of 16.12.2026, F-87) ─────────────── */
+.sideSearch {
+  display: grid;
+  gap: 6px;
+  margin-top: auto;
+  padding: 18px 18px 22px;
+  border-top: 1px solid #ded6cb;
+}
+.sideSearch .search {
+  flex: none;
+  width: 100%;
+  max-width: none;
+  background-color: #fbf8f3;
+}
+.sideSearchError {
+  font-size: 13.5px;
+  font-weight: 550;
+  line-height: 1.4;
+  color: var(--bad);
+}
+/* In «Mehr» on the phone, above the areas. */
+[role='dialog'] .sideSearch {
+  margin-top: 0;
+  padding: 4px 0 14px;
+  border-top: 0;
+}
+.searchGroups {
+  display: grid;
+  gap: 22px;
+}
+.searchList {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.searchList li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--studio-edge, var(--line));
+}
+.searchList li:last-child {
+  border-bottom: 0;
+}
+.searchList li > .link,
+.searchText {
+  flex: 1;
+  min-width: 0;
+}
+.searchText {
+  display: grid;
+  gap: 2px;
+}
+.searchList .link {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.searchList small {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.searchAmount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.searchNone {
+  margin: 0;
+  padding: 6px 0;
+  font-size: 14.5px;
+  color: #45424f;
+}

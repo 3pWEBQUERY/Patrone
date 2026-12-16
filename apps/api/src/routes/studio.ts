@@ -50,7 +50,14 @@ import {
   postPageView,
   type PostListFilter,
 } from '../posts.js';
-import { memberFiguresOf, memberRevenueOf, postFiguresOf, postFiguresView } from '../income.js';
+import {
+  incomeBookingView,
+  incomeBookingViewOf,
+  memberFiguresOf,
+  memberRevenueOf,
+  postFiguresOf,
+  postFiguresView,
+} from '../income.js';
 import {
   allMembers,
   auditExport,
@@ -131,6 +138,20 @@ function membershipSettingsViewOf(
 
 /** Longest search the member list takes: an e-mail address is at most 254 characters. */
 const MEMBER_SEARCH_MAX_LENGTH = 254;
+
+/** Hits the studio's search shows of each kind (images of 16.12.2026: «Suchen»). */
+export const STUDIO_SEARCH_SHOWN = 5;
+
+/** The search in the side panel: posts, members and payments (F-87). */
+const studioSearchView = z.object({
+  posts: z.array(
+    postEditView.pick({ id: true, title: true, status: true, publishAt: true, publishedAt: true }),
+  ),
+  members: z.array(memberView),
+  payments: z.array(incomeBookingView),
+  /** Whether there are more than shown, for «Alle zeigen» in the area. */
+  more: z.object({ posts: z.boolean(), members: z.boolean(), payments: z.boolean() }),
+});
 
 const contentExportView = z.object({
   exportedAt: z.date(),
@@ -307,6 +328,79 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
       const post = isUuid(postId) ? await editorPost(tenant, config.currencies, postId) : null;
       if (post === null) throw notFound();
       return post;
+    },
+  );
+
+  // ── Search (F-87) ──────────────────────────────────────────────────────
+
+  app.get(
+    '/v1/creators/:creatorId/studio/search',
+    {
+      config: team,
+      schema: {
+        tags: ['Studio'],
+        summary:
+          'The search in the side panel: posts by title, members by address or name, payments by receipt number, fan or subject',
+        params: creatorParams,
+        querystring: z.object({
+          /** At least two characters; at most as long as an e-mail address. */
+          q: z.string().trim().min(2).max(MEMBER_SEARCH_MAX_LENGTH),
+        }),
+        response: { 200: studioSearchView },
+      },
+    },
+    async (request, reply) => {
+      // It names fans with their addresses.
+      reply.header('cache-control', 'private, no-store');
+      const { tenant, requester } = await teamOf(request, request.params.creatorId);
+      const { q } = request.query;
+      const take = STUDIO_SEARCH_SHOWN + 1;
+      const [posts, members, payments] = await Promise.all([
+        tenant.post.findMany({
+          where: { title: { contains: q.slice(0, POST_TITLE_SEARCH_MAX), mode: 'insensitive' } },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take,
+          select: { id: true, title: true, status: true, publishAt: true, publishedAt: true },
+        }),
+        app.access.membersOf(requester, {
+          creatorId: tenant.creatorId,
+          segment: { kind: 'all' },
+          search: q,
+          after: null,
+          limit: take,
+        }),
+        db.income.bookings({
+          creatorId: tenant.creatorId,
+          from: null,
+          to: null,
+          revenueKind: null,
+          order: 'newest',
+          after: null,
+          limit: take,
+          search: q,
+        }),
+      ]);
+      const shownMembers = members.slice(0, STUDIO_SEARCH_SHOWN);
+      const [names, origins] = await Promise.all([
+        tierNames(
+          tenant,
+          shownMembers.map((member) => member.tierId),
+        ),
+        db.origins.ofMembers(
+          tenant.creatorId,
+          shownMembers.map((member) => member.userId),
+        ),
+      ]);
+      return {
+        posts: posts.slice(0, STUDIO_SEARCH_SHOWN),
+        members: shownMembers.map((member) => memberViewOf(member, names, origins)),
+        payments: payments.slice(0, STUDIO_SEARCH_SHOWN).map(incomeBookingViewOf),
+        more: {
+          posts: posts.length > STUDIO_SEARCH_SHOWN,
+          members: members.length > STUDIO_SEARCH_SHOWN,
+          payments: payments.length > STUDIO_SEARCH_SHOWN,
+        },
+      };
     },
   );
 

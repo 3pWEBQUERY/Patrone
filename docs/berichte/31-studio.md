@@ -263,3 +263,45 @@ Vorgabe ist Bild 3 (`03-community-postfach.webp`). Fotos: `bilder/31-studio/comm
   - Bei 390 px fand der Test «Beantwortet» zuerst in der verborgenen Liste. Er sucht es jetzt bei der Nachricht.
   - Danach meldete axe «label-content-name-mismatch» für die Zeilen. Der Knopf trägt jetzt nur den Namen (siehe oben).
 - Foto-Abläufe `report/postfach` und `report/studio-31`: alle bestanden. Erneuert sind die Fotos von Community, Unterhaltung und Antwort in `24-postfach` und die drei Community-Fotos in `31-studio`.
+
+## Teil 2e: Suche in der Seitenleiste (16.12.2026)
+
+Vorgabe ist das Feld «Suchen» unten in der Seitenleiste auf allen Bildern. Was es findet und wie die Treffer aussehen, zeigen die Bilder nicht. Der Bauplan sagt «Suche über Beiträge, Mitglieder und Zahlungen». Fotos: `bilder/31-studio/suche-1440-aera.jpg` und `suche-390-aera.jpg`.
+
+### Was gebaut ist
+
+- **Feld unten in der Seitenleiste**, wie auf den Bildern. Am Handy steht es zuoberst in «Mehr».
+  - Gesucht wird mit der Eingabetaste, ab zwei Zeichen.
+  - Ist der Text kürzer, sagt das Feld «Gib mindestens zwei Zeichen ein.».
+- **Treffer** stehen an der Stelle des Bereichs: «Suche. Treffer für «…»» und drei Karten mit je bis zu fünf Treffern.
+  - **Beiträge:** nach dem Titel, mit Status (Entwurf, Geplant, Veröffentlicht). Ein Klick öffnet den Beitrag im Editor, wie aus «Inhalte». Bei mehr als fünf Treffern öffnet «Alle Beiträge zeigen» die «Inhalte» mit dieser Suche.
+  - **Mitglieder:** nach E-Mail-Adresse oder Name, mit Stufe. Ein Klick öffnet «Mitglieder» mit diesem Mitglied gesucht und gewählt. «Alle Mitglieder zeigen» öffnet «Mitglieder» mit der Suche.
+  - **Zahlungen:** nach Belegnummer, Fan (Adresse, auch eines Gastes, oder Name) oder Gegenstand (Beitrag, Produkt, Stufe). Angezeigt werden Art, Fan, Datum, Belegnummer und Brutto. Ein Klick öffnet die Zahlung mit ihren Abzügen, wie in «Einnahmen». Bei mehr als fünf Treffern rät ein Satz, genauer zu suchen, weil «Einnahmen» keine Suche hat.
+  - Ohne Treffer: «Nichts gefunden» mit einem Hinweis, wonach sich suchen lässt.
+  - Karten erscheinen nur für Bereiche, die die Navigation zeigt. Bei ausgeschaltetem Bereich findet die Suche dort auch nichts.
+- Die Navigation verlässt die Treffer. Solange sie zu sehen sind, ist kein Bereich als aktuell markiert.
+- **API:**
+  - `GET /v1/creators/:creatorId/studio/search?q=` liefert je Art fünf Treffer und ob es mehr gibt. Nur das Team erreicht ihn; ab zwei und bis 254 Zeichen.
+  - Beiträge kommen über das Mandantenmodell, Mitglieder über die Zugriffsschicht (`membersOf`). Zahlungen kommen über `income.bookings` mit dem neuen Feld `search`: nur Zahlungen, Vergleich mit `strpos` ohne Platzhalter, jede Unterabfrage mit `creator_id`.
+  - Die Adresse eines gelöschten Kontos wird nie gefunden (F-15).
+  - Neu in der Mandantenmatrix: `GET` und `HEAD`.
+
+### Abweichungen vom Bild
+
+- **Treffer als eigene Ansicht** statt als Liste unter dem Feld. Für eine Liste ist die Seitenleiste mit 236 px zu schmal, und das Bild zeigt keine.
+- **Die Suche steht nicht in der Adresse** (`/studio?…`). Ein Neuladen zeigt wieder den Bereich.
+- **Andere Studio-Fotos sind nicht erneuert.** Sie zeigen das Feld unten in der Seitenleiste noch nicht.
+
+### Tests
+
+- `pnpm turbo run lint typecheck test` für web, i18n, db und api: 12 von 12 Aufgaben grün. Neu sind:
+  - `db` (`income.test.ts`, 18): Suche nach den letzten Stellen der Belegnummer, Produkt, Stufe, Beitrag, Fan in Grossbuchstaben, Gast und Mitglied; «%» findet nichts; leer findet alles.
+  - `api` (`studio.test.ts`, 20): Treffer je Art, auch mit Leerzeichen und Grossbuchstaben; nichts von einem anderen Creator; fünf Treffer und «mehr»; zu kurz 400; fremdes Team 404; ohne Anmeldung 401.
+  - Mandantenmatrix: 374 von 374.
+  - `web` (`studio/model.test.ts`, 26): Länge und Kürzen des Suchtexts, Adresse der Anfrage, Karten je Navigation.
+- `pnpm format:check`: grün.
+- Browser `e2e/studio-suche.spec.ts` (Chromium, 1440 und 390 px, mit axe): zu kurz, Beitrag und Mitglied, Mitglied öffnen, Beitrag öffnen, bezahlte Nachricht nach Adresse des Fans mit Abzügen, nichts gefunden, zurück über die Navigation.
+  - Zuerst fielen zwei Fälle aus, beide Fehler im Test: Der Titel heisst ohne den Punkt, der für Screenreader verborgen ist, und «Mehr» bleibt bei zu kurzem Text offen. Danach 2 von 2.
+- Mit `studio`, `abnahme/barrierefreiheit`, `postfach` und `einnahmen` zusammen: 38 von 38.
+- Foto-Ablauf `report/studio-31` mit der Suche: 2 von 2.
+  - Das erste Foto zeigte «Start» als aktuellen Bereich, obwohl die Treffer zu sehen waren, und zu grosse Namen. Beides ist behoben.

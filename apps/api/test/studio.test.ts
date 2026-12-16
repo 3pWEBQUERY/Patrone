@@ -1054,3 +1054,107 @@ describe('exports (ST-6)', () => {
     expect(entry.targetType).toBe('creator');
   });
 });
+
+describe('search in the side panel (F-87)', () => {
+  interface Search {
+    posts: { id: string; title: string; status: string }[];
+    members: { userId: string; email: string | null; tier: { name: string | null } }[];
+    payments: { id: string; subject: string | null; fan: { email: string | null } }[];
+    more: { posts: boolean; members: boolean; payments: boolean };
+  }
+  const search = (who: Identity, creatorId: string, q: string) =>
+    ok<Search>(who, 'GET', `/v1/creators/${creatorId}/studio/search?q=${encodeURIComponent(q)}`);
+
+  it('finds posts by title, members by address or name and payments by fan or subject', async () => {
+    const { who, creatorId } = await creator({ types: ['text'] });
+    const tag = unique('s');
+    const basic = await tier(creatorId, 'Basis');
+    const anna = await fan(`anna-${tag}@example.test`);
+    await hold(creatorId, anna.id, { type: 'tier', id: basic.id });
+    const moon = await ok<{ id: string }>(
+      who,
+      'POST',
+      `/v1/creators/${creatorId}/posts`,
+      post({ title: `Mondlicht ${tag}`, status: 'draft' }),
+    );
+    await sell(creatorId, anna.id, { type: 'post', id: moon.id });
+    // Another creator's post of the same name stays theirs.
+    const other = await creator({ types: ['text'] });
+    await ok(
+      other.who,
+      'POST',
+      `/v1/creators/${other.creatorId}/posts`,
+      post({ title: `Mondlicht ${tag}`, status: 'draft' }),
+    );
+
+    const byTitle = await search(who, creatorId, `  MONDLICHT ${tag}  `);
+    expect(byTitle.posts).toEqual([
+      expect.objectContaining({ id: moon.id, title: `Mondlicht ${tag}`, status: 'draft' }),
+    ]);
+    expect(byTitle.members).toEqual([]);
+    expect(byTitle.payments).toEqual([
+      expect.objectContaining({
+        subject: `Mondlicht ${tag}`,
+        fan: expect.objectContaining({ email: anna.email }),
+      }),
+    ]);
+    expect(byTitle.more).toEqual({ posts: false, members: false, payments: false });
+
+    const byFan = await search(who, creatorId, `anna-${tag}`);
+    expect(byFan.posts).toEqual([]);
+    expect(byFan.members).toEqual([
+      expect.objectContaining({
+        userId: anna.id,
+        email: anna.email,
+        tier: expect.objectContaining({ name: 'Basis' }),
+      }),
+    ]);
+    expect(byFan.payments.map((payment) => payment.subject)).toEqual([`Mondlicht ${tag}`]);
+
+    // The other creator finds only their own post, and nothing of A's.
+    const theirs = await search(other.who, other.creatorId, `Mondlicht ${tag}`);
+    expect(theirs.posts.map((found) => found.id)).not.toContain(moon.id);
+    expect(theirs.posts).toHaveLength(1);
+    expect(theirs.payments).toEqual([]);
+    expect((await search(other.who, other.creatorId, `anna-${tag}`)).members).toEqual([]);
+  });
+
+  it('shows five of each and says whether there are more', async () => {
+    const { who, creatorId } = await creator({ types: ['text'] });
+    const tag = unique('serie');
+    for (let at = 0; at < 6; at += 1) {
+      await ok(
+        who,
+        'POST',
+        `/v1/creators/${creatorId}/posts`,
+        post({ title: `${tag} ${at}`, status: 'draft' }),
+      );
+    }
+    const found = await search(who, creatorId, tag);
+    expect(found.posts.map((one) => one.title)).toEqual(
+      [5, 4, 3, 2, 1].map((at) => `${tag} ${at}`),
+    );
+    expect(found.more).toEqual({ posts: true, members: false, payments: false });
+  });
+
+  it('needs two characters and the team', async () => {
+    const { who, creatorId } = await creator({ types: ['text'] });
+    const short = await send(who, 'GET', `/v1/creators/${creatorId}/studio/search?q=%20a%20`);
+    expect(short.statusCode).toBe(400);
+    const other = await creator();
+    await refused(
+      other.who,
+      'GET',
+      `/v1/creators/${creatorId}/studio/search?q=demo`,
+      404,
+      'not_found',
+    );
+    await refused(
+      ANONYMOUS,
+      'GET',
+      `/v1/creators/${creatorId}/studio/search?q=demo`,
+      401,
+      'unauthenticated',
+    );
+  });
+});

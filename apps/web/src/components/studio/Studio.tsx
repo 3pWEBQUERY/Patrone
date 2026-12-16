@@ -81,6 +81,7 @@ import {
   type PayoutStatus,
 } from '../page/payouts';
 import { useAccessText } from '../page/PostCards';
+import { SearchArea, SideSearch } from './Search';
 import { accessLabel } from '../page/posts';
 import {
   checkDiscount,
@@ -180,12 +181,17 @@ export function Studio(props: StudioProps) {
   const { view, area, onArea } = props;
   const t = useTranslations('studio');
   const general = useGeneralError();
+  const toast = useToast();
   const [studio, setStudio] = useState<StudioView | null>(null);
   const [failed, setFailed] = useState(false);
   const { creatorId } = view;
   const [attempt, setAttempt] = useState(0);
   // The conversation «Nachricht schreiben» opens in Community › Postfach, until the area is left.
   const [conversation, setConversation] = useState<string | null>(null);
+  // The side panel's search (F-87): its hits take the place of the area until one is chosen.
+  const [search, setSearch] = useState<string | null>(null);
+  // A search carried into «Inhalte» or «Mitglieder» from the hits.
+  const [prefill, setPrefill] = useState<string | null>(null);
 
   // The figures follow every change of the offers, posts and sections.
   useEffect(() => {
@@ -216,7 +222,7 @@ export function Studio(props: StudioProps) {
       return;
     }
     heading.current?.focus({ preventScroll: true });
-  }, [shown]);
+  }, [shown, search]);
 
   if (studio === null) {
     return (
@@ -248,8 +254,22 @@ export function Studio(props: StudioProps) {
   // Going anywhere by the navigation or a button forgets the conversation asked for.
   const go = (next: StudioArea, replace?: boolean) => {
     setConversation(null);
+    setSearch(null);
+    setPrefill(null);
     onArea(next, replace);
   };
+  /** «Inhalte» or «Mitglieder» from the search's hits, with this search. */
+  const goWith = (next: 'content' | 'members', text: string) => {
+    // The hits stand in the area's place, so it starts afresh with the search.
+    setSearch(null);
+    setPrefill(text);
+    if (next !== area) onArea(next);
+  };
+  async function openPost(postId: string) {
+    const result = await callApi<PostEditView>(`/v1/creators/${creatorId}/studio/posts/${postId}`);
+    if (result.ok) props.onOpen({ kind: 'post', post: result.data });
+    else toast.show(general(result.code));
+  }
   const panel = {
     heading,
     studio,
@@ -257,6 +277,7 @@ export function Studio(props: StudioProps) {
     general,
     ...props,
     onArea: go,
+    prefill: prefill ?? '',
   };
 
   return (
@@ -267,41 +288,59 @@ export function Studio(props: StudioProps) {
         onArea={go}
         name={view.name}
         host={pageHost(view.address, view.settings.domain)}
+        search={search}
+        onSearch={setSearch}
       />
       <div className={styles.main}>
-        {shown === 'start' && <StartArea {...panel} />}
-        {shown === 'content' && <ContentArea {...panel} />}
-        {shown === 'offers' && <OffersArea {...panel} />}
-        {shown === 'community' && <CommunityArea {...panel} conversation={conversation} />}
-        {shown === 'live' && <LiveArea {...panel} />}
-        {shown === 'members' && (
-          <MembersArea
-            heading={heading}
-            studio={studio}
-            view={view}
-            csrfToken={props.csrfToken}
-            secondFactor={props.secondFactor}
-            general={general}
-            onAddTier={() => props.onOpen({ kind: 'tier', id: null })}
-            onConversation={(id) => {
-              setConversation(id);
-              onArea('community');
-            }}
-          />
-        )}
-        {shown === 'income' && <IncomeArea {...panel} />}
-        {shown === 'insights' && (
-          <InsightsArea
+        {search !== null ? (
+          <SearchArea
             heading={heading}
             creatorId={creatorId}
-            csrfToken={props.csrfToken}
-            address={view.address}
-            domain={view.settings.domain}
-            main={view.currency}
-            hasPayments={studio.recentPayments.length > 0}
+            query={search}
+            studio={studio}
+            onPost={openPost}
+            onMember={(member) => goWith('members', member.email ?? member.name ?? search)}
+            onAllPosts={() => goWith('content', search)}
+            onAllMembers={() => goWith('members', search)}
           />
+        ) : (
+          <>
+            {shown === 'start' && <StartArea {...panel} />}
+            {shown === 'content' && <ContentArea {...panel} />}
+            {shown === 'offers' && <OffersArea {...panel} />}
+            {shown === 'community' && <CommunityArea {...panel} conversation={conversation} />}
+            {shown === 'live' && <LiveArea {...panel} />}
+            {shown === 'members' && (
+              <MembersArea
+                heading={heading}
+                studio={studio}
+                view={view}
+                csrfToken={props.csrfToken}
+                secondFactor={props.secondFactor}
+                general={general}
+                onAddTier={() => props.onOpen({ kind: 'tier', id: null })}
+                initialSearch={prefill ?? ''}
+                onConversation={(id) => {
+                  setConversation(id);
+                  onArea('community');
+                }}
+              />
+            )}
+            {shown === 'income' && <IncomeArea {...panel} />}
+            {shown === 'insights' && (
+              <InsightsArea
+                heading={heading}
+                creatorId={creatorId}
+                csrfToken={props.csrfToken}
+                address={view.address}
+                domain={view.settings.domain}
+                main={view.currency}
+                hasPayments={studio.recentPayments.length > 0}
+              />
+            )}
+            {shown === 'settings' && <SettingsArea {...panel} />}
+          </>
         )}
-        {shown === 'settings' && <SettingsArea {...panel} />}
       </div>
     </div>
   );
@@ -312,6 +351,8 @@ interface PanelProps extends StudioProps {
   studio: StudioView;
   setStudio: (studio: StudioView) => void;
   general: (code: string) => string;
+  /** The search «Inhalte» starts with, from the side panel's search (F-87). */
+  prefill: string;
 }
 
 // ── Navigation (SN-1) ────────────────────────────────────────────────────
@@ -327,6 +368,8 @@ function Navigation({
   onArea,
   name,
   host,
+  search,
+  onSearch,
 }: {
   studio: StudioView;
   area: StudioArea;
@@ -334,6 +377,9 @@ function Navigation({
   /** The page's name and address at the head of the side panel. */
   name: string;
   host: string;
+  /** The search shown, if any (F-87). */
+  search: string | null;
+  onSearch: (text: string) => void;
 }) {
   const t = useTranslations('studio.nav');
   const common = useTranslations('common');
@@ -344,11 +390,13 @@ function Navigation({
     event.preventDefault();
     onArea(entry);
   };
+  // While the search's hits are shown, no area is the current one.
+  const current = search === null ? area : null;
   const link = (entry: StudioArea) => (
     <a
       key={entry}
       href={studioPath(entry)}
-      aria-current={entry === area ? 'page' : undefined}
+      aria-current={entry === current ? 'page' : undefined}
       onClick={go(entry)}
     >
       <Icon name={STUDIO_ICONS[entry]} />
@@ -365,13 +413,14 @@ function Navigation({
         <nav className={styles.side} aria-label={t('label')}>
           {studio.nav.map(link)}
         </nav>
+        <SideSearch key={search ?? ''} initial={search ?? ''} onSearch={onSearch} />
       </aside>
       {/* Phone: the four most used areas, then «Mehr». */}
       <nav className={styles.dock} aria-label={t('label')}>
         {studio.dock.map(link)}
         <button
           type="button"
-          aria-current={studio.dock.includes(area) ? undefined : 'page'}
+          aria-current={current === null || studio.dock.includes(current) ? undefined : 'page'}
           aria-haspopup="dialog"
           onClick={() => setMore(true)}
         >
@@ -381,12 +430,19 @@ function Navigation({
       </nav>
       {more && (
         <Dialog open onClose={() => setMore(false)} title={t('more')} closeLabel={common('close')}>
+          <SideSearch
+            initial={search ?? ''}
+            onSearch={(text) => {
+              setMore(false);
+              onSearch(text);
+            }}
+          />
           <div className={styles.moreList}>
             {rest.map((entry) => (
               <a
                 key={entry}
                 href={studioPath(entry)}
-                aria-current={entry === area ? 'page' : undefined}
+                aria-current={entry === current ? 'page' : undefined}
                 onClick={(event) => {
                   if (!inPlace(event)) return;
                   event.preventDefault();
@@ -619,11 +675,11 @@ function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken
 
 // ── Content (ST-6 «Inhalte», I-5 collections) ────────────────────────────
 
-function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
+function ContentArea({ heading, studio, view, onOpen, general, prefill }: PanelProps) {
   const t = useTranslations('studio');
   const postsOn = studio.areasOn.includes('posts');
   const [filter, setFilter] = useState<PostFilterKind>('all');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(prefill);
   const write = (
     <Button
       size="small"

@@ -1868,6 +1868,28 @@
       "morning": "Good morning, {name}",
       "day": "Good afternoon, {name}",
       "evening": "Good evening, {name}"
+    },
+    "search": {
+      "field": "Search",
+      "label": "Search the studio",
+      "hint": "Posts, members and payments",
+      "tooShort": "Enter at least two characters.",
+      "title": "Search",
+      "sub": "Results for “{query}”",
+      "loading": "Searching",
+      "failed": "The search didn’t work.",
+      "nothing": "Nothing found",
+      "nothingText": "No post, member or payment matches “{query}”. Try part of a title, an email address or a receipt number.",
+      "posts": "Posts",
+      "members": "Members",
+      "payments": "Payments",
+      "noPosts": "No post with this title.",
+      "noMembers": "No member with this address or name.",
+      "noPayments": "No payment with this receipt number, fan or title.",
+      "allPosts": "Show all posts",
+      "allMembers": "Show all members",
+      "morePayments": "There are more payments. Search more precisely, for example by receipt number.",
+      "openMember": "Open {name} in Members"
     }
   },
   "email": {

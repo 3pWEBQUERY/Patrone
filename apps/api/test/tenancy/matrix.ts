@@ -1321,6 +1321,22 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'signed_in',
     probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/studio/posts` }],
   },
+  // The search in the side panel (F-87): A's posts, members and payments.
+  'GET /v1/creators/:creatorId/studio/search': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/studio/search?q=geheim` },
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/studio/search?q=example` },
+    ],
+  },
+  'HEAD /v1/creators/:creatorId/studio/search': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/studio/search?q=geheim` },
+    ],
+  },
   // One post for «Geplant» (F-87): A's post, at A and at the outsider's own B.
   'GET /v1/creators/:creatorId/studio/posts/:postId': {
     tenancy: 'creator',

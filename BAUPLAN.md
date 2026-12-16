@@ -2438,7 +2438,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   11. **Einnahmen:** Belege und Steuern (Monatsabrechnung, Jahresübersicht). «Jetzt auszahlen» wartet auf F-88.
   - Blockiert: eigene Domain (F-23).
 - **Regeln:** Jede neue Funktion geht über die eine Zugriffsprüfung (`entitlements`), filtert nach `creator_id` und bucht Geld nur über das Kontobuch. Neue Tabellen und Routen kommen in die Mandantenmatrix; jede neue Ansicht in die Liste der Seiten für axe (Abschnitt 28).
-- **Stand:** in Arbeit (16.12.2026). Teil 1 fertig. Teil 2 ist in fünf Stücke geteilt (2a Zahlen auf Start und Auswertungen, 2b Inhalte mit «Geplant», 2c Mitglieder, 2d Postfach, 2e Suche); 2a, 2b, 2c und 2d sind fertig (Bericht `docs/berichte/31-studio.md`); in 2c fehlen nur «Top-Unterstützer» und «Segment anlegen» (F-89). Weiter mit 2e.
+- **Stand:** in Arbeit (16.12.2026). Teil 1 fertig. Teil 2 ist in fünf Stücke geteilt (2a Zahlen auf Start und Auswertungen, 2b Inhalte mit «Geplant», 2c Mitglieder, 2d Postfach, 2e Suche); Teil 2 ist fertig (2a bis 2e, Bericht `docs/berichte/31-studio.md`); in 2c fehlen nur «Top-Unterstützer» und «Segment anlegen» (F-89). Weiter mit Teil 3 (Beitrag bearbeiten).
 
 ## 4. Zuordnung der Abnahmekriterien
 

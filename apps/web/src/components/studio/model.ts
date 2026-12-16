@@ -524,3 +524,45 @@ export function greetingOf(hour: number): Greeting {
   if (hour >= 11 && hour < 18) return 'day';
   return 'evening';
 }
+
+// ── Search in the side panel (images of 16.12.2026, F-87) ─────────────────
+
+/** The fewest characters the search takes (the API's bound). */
+export const STUDIO_SEARCH_MIN = 2;
+/** The most it takes: as long as an e-mail address. */
+export const STUDIO_SEARCH_MAX = 254;
+
+/** GET …/studio/search: up to five posts, members and payments, and whether there are more. */
+export interface StudioSearchView {
+  readonly posts: readonly Pick<
+    PostEditView,
+    'id' | 'title' | 'status' | 'publishAt' | 'publishedAt'
+  >[];
+  readonly members: readonly MemberView[];
+  readonly payments: readonly IncomeBookingView[];
+  readonly more: { readonly posts: boolean; readonly members: boolean; readonly payments: boolean };
+}
+
+/** The text to search for, trimmed; null while it is shorter than two characters. */
+export function searchTextOf(typed: string): string | null {
+  const text = typed.trim();
+  return text.length < STUDIO_SEARCH_MIN ? null : text.slice(0, STUDIO_SEARCH_MAX);
+}
+
+export function studioSearchPath(creatorId: string, text: string): string {
+  return `/v1/creators/${creatorId}/studio/search?${new URLSearchParams({ q: text }).toString()}`;
+}
+
+/**
+ * The groups the search shows, in this order: only those whose area the
+ * navigation has, so a function switched off is not found either.
+ */
+export function searchGroupsOf(
+  nav: readonly StudioArea[],
+): readonly ('posts' | 'members' | 'payments')[] {
+  const groups: ('posts' | 'members' | 'payments')[] = [];
+  if (nav.includes('content')) groups.push('posts');
+  if (nav.includes('members')) groups.push('members');
+  if (nav.includes('income')) groups.push('payments');
+  return groups;
+}

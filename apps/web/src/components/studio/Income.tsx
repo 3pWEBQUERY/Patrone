@@ -84,13 +84,13 @@ export function ConvertedNote({ sums, main }: { sums: readonly ConvertedView[]; 
 }
 
 /** Who paid: the fan's e-mail, or that the account was deleted (F-15). */
-function useFan(): (fan: { email: string | null }) => string {
+export function useFan(): (fan: { email: string | null }) => string {
   const t = useTranslations('studio.members');
   return useCallback((fan: { email: string | null }) => fan.email ?? t('deletedAccount'), [t]);
 }
 
 /** The words of a row: its kind, and what it was for. */
-function useRowWords(): (row: IncomeRow) => { kind: string; subject: string | null } {
+export function useRowWords(): (row: IncomeRow) => { kind: string; subject: string | null } {
   const t = useTranslations('studio.income');
   const statement = useTranslations('statement');
   return useCallback(
@@ -111,7 +111,7 @@ function useRowWords(): (row: IncomeRow) => { kind: string; subject: string | nu
   );
 }
 
-function titleOf(words: { kind: string; subject: string | null }): string {
+export function titleOf(words: { kind: string; subject: string | null }): string {
   return words.subject === null ? words.kind : `${words.kind}: ${words.subject}`;
 }
 
@@ -413,7 +413,7 @@ export function PaymentsCard({
 }
 
 /** One payment with its deductions (template: paymentDialog). */
-function PaymentDialog({ row, onClose }: { row: IncomeRow; onClose: () => void }) {
+export function PaymentDialog({ row, onClose }: { row: IncomeRow; onClose: () => void }) {
   const t = useTranslations('studio.income');
   const common = useTranslations('common');
   const receipt = useTranslations('receipt');

@@ -69,6 +69,8 @@ export interface MembersAreaProps {
   onAddTier: () => void;
   /** «Nachricht schreiben»: the conversation in Community › Postfach. */
   onConversation: (conversationId: string) => void;
+  /** The search to start with, from the side panel's search (F-87). */
+  initialSearch?: string;
 }
 
 /**
@@ -90,8 +92,8 @@ export function MembersArea(props: MembersAreaProps) {
   const converted = useConverted();
   const sinceMonth = useMonthYear();
   const [segment, setSegment] = useState('all');
-  const [search, setSearch] = useState('');
-  const [asked, setAsked] = useState('');
+  const [search, setSearch] = useState(props.initialSearch ?? '');
+  const [asked, setAsked] = useState(props.initialSearch ?? '');
   const [page, setPage] = useState<(MemberPageView & { query: string }) | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);

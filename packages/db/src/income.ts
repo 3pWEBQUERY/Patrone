@@ -105,6 +105,12 @@ export interface BookingQuery {
   readonly order: 'newest' | 'oldest';
   readonly after: BookingCursor | null;
   readonly limit: number;
+  /**
+   * Only payments whose receipt number, fan (address or name) or subject
+   * (post, product or tier) holds this text, in any case (the studio's
+   * search, F-87). Empty or missing: every booking.
+   */
+  readonly search?: string;
 }
 
 /** Number of income bookings, in all and by kind of revenue. */
@@ -356,6 +362,37 @@ function fanColumns(guestEmail: Prisma.Sql): Prisma.Sql {
            WHEN u."anonymized_at" IS NULL THEN u."email" END AS "email",
       CASE WHEN u."id" IS NULL THEN ${guestEmail} IS NULL
            ELSE u."anonymized_at" IS NOT NULL END AS "deleted"`;
+}
+
+/**
+ * The payments of incomeRows ("b", "o", "sp") the studio's search finds:
+ * the receipt number, the fan's address (a guest's too, not of a deleted
+ * account, F-15) or name, or what was paid for holds the text, in any case. Addresses are
+ * stored in lower case. An empty search finds every booking.
+ */
+function paymentsFound(creatorId: string, search: string): Prisma.Sql {
+  const text = search.trim().toLowerCase();
+  if (text === '') return Prisma.sql`TRUE`;
+  return Prisma.sql`(b."kind" = 'payment' AND (
+      strpos(lower(COALESCE(o."receipt_number", sp."receipt_number", '')), ${text}) > 0
+      OR (o."buyer_id" IS NULL AND strpos(lower(COALESCE(o."guest_email", '')), ${text}) > 0)
+      OR EXISTS (
+        SELECT 1 FROM "users" su
+         WHERE su."id" = COALESCE(o."buyer_id", sp."user_id")
+           AND (strpos(CASE WHEN su."anonymized_at" IS NULL THEN su."email" ELSE '' END, ${text}) > 0
+                OR strpos(lower(COALESCE(su."display_name", '')), ${text}) > 0))
+      OR (o."kind" = 'post' AND EXISTS (
+        SELECT 1 FROM "posts" po
+         WHERE po."creator_id" = ${creatorId}::uuid AND po."id" = o."post_id"
+           AND strpos(lower(po."title"), ${text}) > 0))
+      OR (o."kind" = 'product' AND EXISTS (
+        SELECT 1 FROM "products" pd
+         WHERE pd."creator_id" = ${creatorId}::uuid AND pd."id" = o."product_id"
+           AND strpos(lower(pd."name"), ${text}) > 0))
+      OR (sp."id" IS NOT NULL AND EXISTS (
+        SELECT 1 FROM "tiers" ti
+         WHERE ti."creator_id" = ${creatorId}::uuid AND ti."id" = sp."tier_id"
+           AND strpos(lower(ti."name"), ${text}) > 0))))`;
 }
 
 /**
@@ -794,6 +831,7 @@ export function createIncome(client: PrismaClient): Income {
       const order = newest
         ? Prisma.sql`b."created_at" DESC, b."id" DESC`
         : Prisma.sql`b."created_at", b."id"`;
+      const found = paymentsFound(c, query.search ?? '');
       const rows = await client.$queryRaw<BookingRow[]>`
         SELECT b."id", b."kind"::text AS "kind", rv."kind"::text AS "reversed_kind",
                (df."id" IS NOT NULL) AS "dispute_fee", b."created_at", b."occurred_at",
@@ -833,6 +871,7 @@ export function createIncome(client: PrismaClient): Income {
             SELECT b.*
               ${incomeRows(c)}
                AND ${range(Prisma.sql`b."created_at"`, query.from, query.to)} AND ${kind} AND ${cursor}
+               AND ${found}
              ORDER BY ${order}
              LIMIT ${query.limit}
           ) b

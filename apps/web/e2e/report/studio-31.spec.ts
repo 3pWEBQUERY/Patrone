@@ -208,4 +208,29 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     });
     if (width === 1440) await pair(page, area.name, area.image, shot);
   }
+
+  // The side panel's search (part 2e): the two paying members and their payments.
+  await page.goto('/studio');
+  await page.addStyleTag({ content: HIDE_TOASTS });
+  if (width === 1440) {
+    await page.getByRole('searchbox', { name: 'Im Studio suchen' }).fill('zahlt');
+    await page.getByRole('searchbox', { name: 'Im Studio suchen' }).press('Enter');
+  } else {
+    await page
+      .getByRole('navigation', { name: 'Studio' })
+      .getByRole('button', { name: 'Mehr' })
+      .click();
+    const field = page.getByRole('dialog', { name: 'Mehr' }).getByRole('searchbox');
+    await field.fill('zahlt');
+    await field.press('Enter');
+  }
+  await expect(page.locator('[data-search-group="payments"] li')).toHaveCount(2);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}suche-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
 });

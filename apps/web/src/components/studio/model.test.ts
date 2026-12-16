@@ -24,6 +24,9 @@ import {
   withMorePeople,
   type MemberEventView,
   type MemberView,
+  searchGroupsOf,
+  searchTextOf,
+  studioSearchPath,
 } from './model';
 
 function member(userId: string, note: string | null = null): MemberView {
@@ -345,5 +348,29 @@ describe('the posts of «Inhalte» (images of 16.12.2026, F-87)', () => {
       ['p2'],
       [],
     ]);
+  });
+});
+
+describe('the search in the side panel (F-87)', () => {
+  it('takes two characters and more, trimmed', () => {
+    expect(searchTextOf(' a ')).toBeNull();
+    expect(searchTextOf('')).toBeNull();
+    expect(searchTextOf('  Mondlicht ')).toBe('Mondlicht');
+    expect(searchTextOf('x'.repeat(300))).toHaveLength(254);
+  });
+
+  it('asks the API with the text in the address', () => {
+    expect(studioSearchPath('c1', 'anna & ben')).toBe(
+      '/v1/creators/c1/studio/search?q=anna+%26+ben',
+    );
+  });
+
+  it('shows only the groups of areas the navigation has', () => {
+    expect(searchGroupsOf(['start', 'content', 'members', 'income'])).toEqual([
+      'posts',
+      'members',
+      'payments',
+    ]);
+    expect(searchGroupsOf(['start', 'members'])).toEqual(['members']);
   });
 });

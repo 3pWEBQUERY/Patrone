@@ -1868,6 +1868,28 @@
       "morning": "Guten Morgen, {name}",
       "day": "Guten Tag, {name}",
       "evening": "Guten Abend, {name}"
+    },
+    "search": {
+      "field": "Suchen",
+      "label": "Im Studio suchen",
+      "hint": "Beiträge, Mitglieder und Zahlungen",
+      "tooShort": "Gib mindestens zwei Zeichen ein.",
+      "title": "Suche",
+      "sub": "Treffer für «{query}»",
+      "loading": "Suche läuft",
+      "failed": "Die Suche hat nicht geklappt.",
+      "nothing": "Nichts gefunden",
+      "nothingText": "Kein Beitrag, kein Mitglied und keine Zahlung passt zu «{query}». Versuch es mit einem Teil des Titels, einer E-Mail-Adresse oder einer Belegnummer.",
+      "posts": "Beiträge",
+      "members": "Mitglieder",
+      "payments": "Zahlungen",
+      "noPosts": "Kein Beitrag mit diesem Titel.",
+      "noMembers": "Kein Mitglied mit dieser Adresse oder diesem Namen.",
+      "noPayments": "Keine Zahlung mit dieser Belegnummer, diesem Fan oder diesem Titel.",
+      "allPosts": "Alle Beiträge zeigen",
+      "allMembers": "Alle Mitglieder zeigen",
+      "morePayments": "Es gibt mehr Zahlungen. Such genauer, etwa mit der Belegnummer.",
+      "openMember": "{name} in Mitglieder öffnen"
     }
   },
   "email": {
