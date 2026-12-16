@@ -51,6 +51,7 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | | **HALT C** | | |
 | 29 | Bereitstellung auf Railway (Freigabe vom 13.12.2026) | – | in Arbeit; Staging steht, Rest wartet auf F-78, F-79 und die Sandbox «Aera CI» (F-82) |
 | 30 | Entscheide aus den offenen Fragen umsetzen | – | erledigt |
+| 31 | Studio nach den Bildern vom 16.12.2026, mit Funktionen aus Stufe 2 und 3 (F-87) | – | in Arbeit |
 
 Die Reihenfolge folgt den Abhängigkeiten. Alles, was ohne Stripe geht, liegt vor HALT B. So bleibt Zeit, den Stripe-Testzugang einzurichten, ohne dass die Arbeit stockt. Blockierte Abschnitte (16, 17, 26) werden übersprungen und nachgeholt, sobald die Antwort da ist.
 
@@ -2407,6 +2408,37 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
 - **Stand:** erledigt (15.12.2026). Alle 26 Fragen der sechs Teile sind gebaut, je mit Commit und Nachtrag im Bericht `docs/berichte/30-entscheide.md`, und in `docs/OFFENE-FRAGEN.md` durchgestrichen. Dort sind jetzt 67 Fragen erledigt; 19 warten auf Alexander (F-17 bis F-27, F-45, F-52, F-56, F-57, F-78, F-79, F-85, F-86), F-45 hängt an F-22.
 
 ---
+
+### 31. Studio nach den Bildern vom 16.12.2026 (F-87)
+- **Auftrag (16.12.2026):** Das Studio soll aussehen und können, was elf Bilder zeigen (`vorlagen/studio-2026-12-16/`). Dazu gehören Funktionen aus Stufe 2 und 3 der PRD. Rückfragen und Antworten in F-87: erst das Aussehen, dann die neuen Funktionen einzeln; Twitch, YouTube und Kick gegen einen Nachbau, freigeschaltet mit Alexanders Entwickler-Apps; Kurse ohne Video bis F-22.
+- **Was die Bilder zeigen:**
+  - **Rahmen:** dunkle Kopfleiste wie bisher (Seite, Studio, Als Fan ansehen, Stand der Seite, Erstellen, Konto). Seitenleiste mit Name und Adresse der Seite, neun Bereichen (Start, Inhalte, Angebote, Community, Live, Mitglieder, Einnahmen, Auswertungen, Einstellungen) und einem Suchfeld unten. Jeder Bereich hat einen Titel mit Punkt und eine zweite Zeile in Instrument Serif kursiv («Einstellungen. So arbeitet dein Studio.»).
+  - **Start:** vier Kennzahlen (Umsatz heute mit Vergleich zu gestern, Umsatz im Monat, aktive Mitglieder, neue Mitglieder diese Woche), Verlauf des wiederkehrenden Monatsumsatzes über 6 Monate, offene Aufgaben mit Frist, letzte Zahlungen mit Brutto und Netto, Live und Kanäle.
+  - **Inhalte:** Reiter Beiträge, Sammlungen, Kurse; Filter mit Zahlen; Tabelle mit Bild, Zugang, Status, Aufrufe, Käufe, Umsatz; Wochenkalender «Geplant»; Sammlungen mit Zahl der Beiträge.
+  - **Beitrag bearbeiten:** drei Spalten: Inhalt, «Verkauf und Zugang» (Zugang, ab Stufe, Einzelpreis, früher Zugang, Milchglas mit Stärke und sichtbarem Anfang, im Forum ankündigen, Rundnachricht an Mitglieder), «So sehen es Nicht-Mitglieder» mit Handy und Desktop.
+  - **Angebote:** Stufen als Karten mit Mitgliedern und Vorteilen, Produkte mit Verkäufen, Trinkgeld mit vorgeschlagenen Beträgen und Nachricht, Aktionen (Codes, Probezeit) mit Einlösungen.
+  - **Community:** Reiter Forum, Kanäle, Postfach; «Rundnachricht schreiben»; Forum mit Bereichen, Wertungen, Moderation und Regeln; Postfach in drei Spalten mit Mitglied und Notiz.
+  - **Live:** verknüpfte Kanäle bei Twitch, YouTube und Kick, Abos abgleichen, Alerts im Stream mit Vorschau, nächste Streams, Stream-Ziel.
+  - **Mitglieder:** Suche, Segmente mit Zahlen («Neu diese Woche», «Zahlung fehlgeschlagen», «Kündigung vorgemerkt», «Top-Unterstützer», eigene), Tabelle mit Gesamtumsatz und Status, Spalte rechts mit Kennzahlen, Herkunft, Notiz, Verlauf, «Nachricht schreiben» und «Gratis-Monat schenken».
+  - **Einnahmen:** verfügbarer Saldo, nächste Auszahlung, Rhythmus, Zahlungen nach Art gefiltert mit Zahlungs- und Plattformgebühr, Auszahlungen, Belege und Steuern.
+  - **Auswertungen:** Monatsumsatz, Kündigungsrate, gerettete Zahlungen, Umsatz pro Mitglied, «Vom Besuch zum Mitglied», Umsatz nach Erlösart, nach Beitrag und Herkunft neuer Mitglieder.
+  - **Einstellungen:** Reiter Funktionen, Design, Adresse und Domain, Auszahlung, Team, Anbindungen, Exporte; auf breiten Bildschirmen alle Karten nebeneinander.
+- **Nicht übernommen:** die Beispielzahlen und -namen der Bilder. «Mein Bereich» (Seite im Bearbeitungsmodus) und die Fan-Ansicht zeigen die Bilder nicht; sie bleiben, wie sie sind.
+- **Teile** (je mit Tests, Fotos bei 390 und 1440 px, axe, Bericht `docs/berichte/31-studio.md` und Commit):
+  1. **Rahmen und Aussehen:** Seitenleiste, Titel, Reiter und Aufbau jeder Ansicht nach den Bildern, mit den Daten, die es schon gibt. Was neue Daten braucht, zeigt bis zu seinem Teil den Leerzustand nicht an. Am Handy bleiben Dock und «Mehr».
+  2. **Neue Zahlen und Listen:** Vergleich mit gestern, Verlauf des Monatsumsatzes, Kündigungsrate, Umsatz pro Mitglied, «Vom Besuch zum Mitglied», Umsatz nach Erlösart; Kalender «Geplant»; Segmente, Kennzahlen und Verlauf je Mitglied; Filter der Zahlungen nach Art. PRD ST-2, ST-4, ST-6.
+  3. **Beitrag bearbeiten** in drei Spalten mit Vorschau für Handy und Desktop, Stärke des Milchglases und sichtbarer Anfang. PRD M-1 ff.
+  4. **Aktionen:** Rabattcodes, Probezeit, Gratis-Monat schenken. PRD E-10.
+  5. **Früher Zugang und Rundnachricht** an Mitglieder und Segmente. PRD V-10, D-5.
+  6. **Forum:** Bereiche, Themen, Antworten, Wertungen, Zugriff je Stufe, Moderation, Regeln, Milchglas für gesperrte Bereiche. PRD FO-1 ff., M-13.
+  7. **Kanäle** je Stufe mit Threads, Reaktionen und Moderation. PRD C-1 bis C-3.
+  8. **Team mit Rollen:** Redaktion, Moderation, Postfach, Finanzen; Einladen. PRD ST-9.
+  9. **Live:** Streams planen, nächste Streams, Stream-Ziel; Twitch, YouTube und Kick verknüpfen gegen einen Nachbau, Abos abgleichen. PRD SW-2, SW-4, SA-1 bis SA-6, E-11. Freischalten wartet auf Alexanders Entwickler-Apps (PRD Abschnitt 2).
+  10. **Kurse ohne Video:** Module und Lektionen aus Text, Bild, Audio und Datei, Zugriff über `entitlements`. PRD K-1 ff.; Video mit F-22.
+  11. **Einnahmen:** Belege und Steuern (Monatsabrechnung, Jahresübersicht). «Jetzt auszahlen» wartet auf F-88.
+  - Blockiert: eigene Domain (F-23).
+- **Regeln:** Jede neue Funktion geht über die eine Zugriffsprüfung (`entitlements`), filtert nach `creator_id` und bucht Geld nur über das Kontobuch. Neue Tabellen und Routen kommen in die Mandantenmatrix; jede neue Ansicht in die Liste der Seiten für axe (Abschnitt 28).
+- **Stand:** in Arbeit (16.12.2026). Teil 1 begonnen.
 
 ## 4. Zuordnung der Abnahmekriterien
 
