@@ -49,7 +49,13 @@ const AREAS = [
   },
 ] as const;
 
-async function writePost(page: Page, creatorId: string, csrfToken: string, title: string) {
+async function writePost(
+  page: Page,
+  creatorId: string,
+  csrfToken: string,
+  title: string,
+  more: { publishAt?: Date; collectionIds?: string[] } = {},
+) {
   const response = await page.request.post(`/v1/creators/${creatorId}/posts`, {
     headers: { 'x-csrf-token': csrfToken, origin: WEB_ORIGIN },
     data: {
@@ -62,12 +68,12 @@ async function writePost(page: Page, creatorId: string, csrfToken: string, title
       access: { audience: 'public', tierIds: [], single: false, later: null },
       priceKind: 'fixed',
       prices: [],
-      status: 'published',
-      publishAt: null,
+      status: more.publishAt === undefined ? 'published' : 'scheduled',
+      publishAt: more.publishAt?.toISOString() ?? null,
       visibility: 'glass',
       glass: null,
       tags: [],
-      collectionIds: [],
+      collectionIds: more.collectionIds ?? [],
       email: false,
     },
   });
@@ -132,8 +138,22 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     areas: { on: ['inbox'] },
     tier: { name: 'Atelier', amount: 1200 },
   });
-  await writePost(page, creator.creatorId, creator.csrfToken, 'Studio-Tagebuch 12: Neues Set');
+  // A collection, and a post planned two days ahead (F-87: «Geplant»).
+  const made = await page.request.post(`/v1/creators/${creator.creatorId}/collections`, {
+    headers: { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN },
+    data: { title: 'Studio-Tagebuch', description: '', kind: 'collection' },
+  });
+  expect(made.status()).toBe(201);
+  const diary = ((await made.json()) as { id: string }).id;
+  await writePost(page, creator.creatorId, creator.csrfToken, 'Studio-Tagebuch 11: Licht', {
+    collectionIds: [diary],
+  });
   await writePost(page, creator.creatorId, creator.csrfToken, 'Meine Ausrüstung 2026');
+  await writePost(page, creator.creatorId, creator.csrfToken, 'Fragerunde Dezember');
+  await writePost(page, creator.creatorId, creator.csrfToken, 'Studio-Tagebuch 12: Neues Set', {
+    publishAt: new Date(Date.now() + 2 * 86_400_000),
+    collectionIds: [diary],
+  });
   const editor = await page.request.get(`/v1/creators/${creator.creatorId}/page`);
   const { tiers } = (await editor.json()) as { tiers: { id: string }[] };
   const tier = tiers[0]?.id;

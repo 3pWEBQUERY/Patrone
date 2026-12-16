@@ -12,6 +12,10 @@ import {
   featureState,
   membersQuery,
   notePreview,
+  plannedWeek,
+  postPictureOf,
+  postsQuery,
+  postStateAt,
   shownArea,
   studioPath,
   withMorePeople,
@@ -197,5 +201,84 @@ describe('the greeting on «Start» (F-87)', () => {
     expect([4, 5, 10].map(greetingOf)).toEqual(['evening', 'morning', 'morning']);
     expect([11, 17].map(greetingOf)).toEqual(['day', 'day']);
     expect([18, 23, 0].map(greetingOf)).toEqual(['evening', 'evening', 'evening']);
+  });
+});
+
+describe('the posts of «Inhalte» (images of 16.12.2026, F-87)', () => {
+  it('asks for a filter, a trimmed part of the title and the next page', () => {
+    expect(postsQuery('all', '', null)).toBe('filter=all');
+    expect(postsQuery('scheduled', '  Tagebuch ', 'c1')).toBe(
+      'filter=scheduled&q=Tagebuch&cursor=c1',
+    );
+    expect(new URLSearchParams(postsQuery('live', 'x'.repeat(150), null)).get('q')).toHaveLength(
+      100,
+    );
+  });
+
+  it('tells live, coming and draft posts apart, a due scheduled post being live', () => {
+    const now = new Date('2026-12-16T12:00:00Z');
+    expect(postStateAt({ status: 'published', publishAt: null }, now)).toBe('live');
+    expect(postStateAt({ status: 'draft', publishAt: null }, now)).toBe('draft');
+    expect(postStateAt({ status: 'scheduled', publishAt: '2026-12-18T17:00:00Z' }, now)).toBe(
+      'scheduled',
+    );
+    expect(postStateAt({ status: 'scheduled', publishAt: '2026-12-16T11:59:00Z' }, now)).toBe(
+      'live',
+    );
+  });
+
+  it('shows the first ready picture of a post, and none without one', () => {
+    const media = (id: string, purpose: 'image' | 'video', status: 'ready' | 'processing') => ({
+      id,
+      purpose,
+      status,
+      fileName: `${id}.jpg`,
+      byteSize: 1,
+      locked: false,
+      description: null,
+    });
+    expect(
+      postPictureOf({
+        media: [
+          media('v', 'video', 'ready'),
+          media('a', 'image', 'processing'),
+          media('b', 'image', 'ready'),
+        ],
+      }),
+    ).toBe('b');
+    expect(postPictureOf({ media: [media('v', 'video', 'ready')] })).toBeNull();
+  });
+
+  it('lays out the week in Zurich from Monday, with the posts planned on each day', () => {
+    // Wednesday 16.12.2026, 23:30 in Zurich.
+    const now = new Date('2026-12-16T22:30:00Z');
+    const week = plannedWeek(
+      [
+        { postId: 'p1', title: 'Studio-Tagebuch 12', publishAt: '2026-12-18T17:00:00Z' },
+        // 00:30 on Saturday in Zurich, still Friday in UTC.
+        { postId: 'p2', title: 'Spät', publishAt: '2026-12-18T23:30:00Z' },
+        { postId: 'p3', title: 'Nächste Woche', publishAt: '2026-12-22T09:00:00Z' },
+      ],
+      now,
+    );
+    expect(week.map((day) => day.key)).toEqual([
+      '2026-12-14',
+      '2026-12-15',
+      '2026-12-16',
+      '2026-12-17',
+      '2026-12-18',
+      '2026-12-19',
+      '2026-12-20',
+    ]);
+    expect(week.filter((day) => day.today).map((day) => day.key)).toEqual(['2026-12-16']);
+    expect(week.map((day) => day.posts.map((post) => post.postId))).toEqual([
+      [],
+      [],
+      [],
+      [],
+      ['p1'],
+      ['p2'],
+      [],
+    ]);
   });
 });

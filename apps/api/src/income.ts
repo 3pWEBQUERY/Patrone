@@ -8,6 +8,7 @@ import {
   type Income,
   type IncomeBooking,
   type PeriodTotal,
+  type PostRevenue,
   type PostViewTotal,
   type TenantDb,
   type UnpaidInvoice,
@@ -485,6 +486,27 @@ interface PostGroup {
   readonly amounts: DatedAmount[];
 }
 
+/** Purchases of posts by post, each with its dated amounts. */
+function postGroupsOf(rows: readonly PostRevenue[]): PostGroup[] {
+  const groups = new Map<string, PostGroup>();
+  for (const row of rows) {
+    const amount = { day: row.day, amount: money(row.gross, row.currency) };
+    const group = groups.get(row.postId);
+    if (group === undefined) {
+      groups.set(row.postId, {
+        key: row.postId,
+        title: row.title,
+        purchases: row.purchases,
+        amounts: [amount],
+      });
+    } else {
+      group.purchases += row.purchases;
+      group.amounts.push(amount);
+    }
+  }
+  return [...groups.values()];
+}
+
 /** A channel's key for grouping: its kind, and the name of a named one. */
 function channelKey(channel: Channel | null): string {
   return channel === null ? '' : `${channel.kind}:${channel.name ?? ''}`;
@@ -576,23 +598,7 @@ export async function insightsOf(
       amounts: datedAmounts(days, (total) => total.gross[kind]),
     })),
   );
-  const groups = new Map<string, PostGroup>();
-  for (const row of posts) {
-    const amount = { day: row.day, amount: money(row.gross, row.currency) };
-    const group = groups.get(row.postId);
-    if (group === undefined) {
-      groups.set(row.postId, {
-        key: row.postId,
-        title: row.title,
-        purchases: row.purchases,
-        amounts: [amount],
-      });
-    } else {
-      group.purchases += row.purchases;
-      group.amounts.push(amount);
-    }
-  }
-  const byPost = await ranked(db, main, [...groups.values()]);
+  const byPost = await ranked(db, main, postGroupsOf(posts));
   return {
     currency: main,
     mrr: current.mrr,
@@ -793,4 +799,44 @@ export async function balanceOf(
     onError(error);
     return { ...base, state: 'unreachable' };
   }
+}
+
+// ── The studio's list of posts (images of 16.12.2026, F-87) ──────────────
+
+/** What a post brought: how often it was shown, bought and what it earned. */
+export const postFiguresView = z.object({
+  postId: z.string(),
+  /** How often the post was bought on its own. */
+  sales: z.number().int(),
+  /** How often the post was shown on its page since views are counted (F-72). */
+  views: z.number().int(),
+  /** Gross of its purchases, each day at its own rate; null before the first. */
+  revenue: convertedView.nullable(),
+});
+export type PostFiguresView = z.infer<typeof postFiguresView>;
+
+/** The figures of these posts, in their order; `sales` as the access check counts them. */
+export async function postFiguresOf(
+  db: FiguresDb & Pick<Database, 'postViews'>,
+  tenant: TenantDb,
+  postIds: readonly string[],
+  sales: ReadonlyMap<string, number>,
+): Promise<PostFiguresView[]> {
+  if (postIds.length === 0) return [];
+  const { creatorId } = tenant;
+  const [main, revenues, views] = await Promise.all([
+    mainCurrencyOf(tenant),
+    db.income.revenueByPost(creatorId, null, null, PLATFORM_TIME_ZONE, postIds),
+    db.postViews.totals(creatorId, postIds),
+  ]);
+  const earned = new Map(
+    (await ranked(db, main, postGroupsOf(revenues))).map((entry) => [entry.key, entry.sum]),
+  );
+  const shown = new Map(views.map((total) => [total.postId, total.views]));
+  return postIds.map((postId) => ({
+    postId,
+    sales: sales.get(postId) ?? 0,
+    views: shown.get(postId) ?? 0,
+    revenue: earned.get(postId) ?? null,
+  }));
 }

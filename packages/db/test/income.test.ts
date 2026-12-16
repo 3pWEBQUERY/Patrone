@@ -717,6 +717,14 @@ describe('sums and shares', () => {
     expect(
       await ctx.db.income.revenueByPost(s.creator.id, new Date(Date.now() + HOUR), null, TZ),
     ).toEqual([]);
+    // For the studio's list (F-87): the posts of one page only.
+    expect(await ctx.db.income.revenueByPost(s.creator.id, null, null, TZ, [other.id])).toEqual([
+      { postId: other.id, title: 'Zwei', day: today, currency: 'CHF', purchases: 1, gross: 800n },
+    ]);
+    expect(await ctx.db.income.revenueByPost(s.creator.id, null, null, TZ, [])).toEqual([]);
+    await expect(
+      ctx.db.income.revenueByPost(s.creator.id, null, null, TZ, ['nope']),
+    ).rejects.toThrow(RangeError);
     await expect(
       ctx.db.income.revenueByPost(s.creator.id, null, null, 'Mars/Olympus'),
     ).rejects.toThrow(RangeError);

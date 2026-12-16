@@ -64,7 +64,8 @@ interface Studio {
     total: number;
     byTier: { tierId: string; active: number }[];
   };
-  posts: { all: number; live: number; drafts: number };
+  posts: { all: number; live: number; scheduled: number; drafts: number };
+  upcoming: { postId: string; title: string; publishAt: string }[];
   productSales: { productId: string; sales: number }[];
 }
 
@@ -249,7 +250,8 @@ describe('the overview (SN-1, SN-2, ST-2)', () => {
     expect(studio.nav).toEqual(['start', 'content', 'income', 'insights', 'settings']);
     expect(studio.dock).toEqual(['start', 'content', 'income', 'insights']);
     expect(studio.members).toEqual({ active: 0, total: 0, byTier: [] });
-    expect(studio.posts).toEqual({ all: 0, live: 0, drafts: 0 });
+    expect(studio.posts).toEqual({ all: 0, live: 0, scheduled: 0, drafts: 0 });
+    expect(studio.upcoming).toEqual([]);
 
     const streamer = await creator({ types: ['streamer'] });
     const more = await studioOf(streamer.who, streamer.creatorId);
@@ -300,7 +302,7 @@ describe('the overview (SN-1, SN-2, ST-2)', () => {
       total: 3,
       byTier: [{ tierId: gold.id, active: 2 }],
     });
-    expect(studio.posts).toEqual({ all: 2, live: 1, drafts: 1 });
+    expect(studio.posts).toEqual({ all: 2, live: 1, scheduled: 0, drafts: 1 });
     expect(studio.productSales).toEqual([{ productId: product.id, sales: 2 }]);
   });
 
@@ -399,37 +401,79 @@ describe('switching functions (SN-2, SN-3)', () => {
 });
 
 describe('the posts of the studio', () => {
-  it('lists all, the live ones or the rest, with their sales', async () => {
+  it('lists all, the live, the scheduled ones or the drafts, with their figures (F-87)', async () => {
     const { who, creatorId } = await creator();
-    const live = await ok<{ id: string }>(who, 'POST', `/v1/creators/${creatorId}/posts`, post());
+    const live = await ok<{ id: string }>(
+      who,
+      'POST',
+      `/v1/creators/${creatorId}/posts`,
+      post({ title: 'Farblook Winter' }),
+    );
+    const soon = new Date(Date.now() + DAY);
     const later = await ok<{ id: string }>(
       who,
       'POST',
       `/v1/creators/${creatorId}/posts`,
-      post({ status: 'scheduled', publishAt: new Date(Date.now() + DAY).toISOString() }),
+      post({ title: 'Studio-Tagebuch 12', status: 'scheduled', publishAt: soon.toISOString() }),
+    );
+    const latest = await ok<{ id: string }>(
+      who,
+      'POST',
+      `/v1/creators/${creatorId}/posts`,
+      post({
+        title: 'Fragerunde',
+        status: 'scheduled',
+        publishAt: new Date(Date.now() + 3 * DAY).toISOString(),
+      }),
     );
     const draft = await ok<{ id: string }>(
       who,
       'POST',
       `/v1/creators/${creatorId}/posts`,
-      post({ status: 'draft' }),
+      post({ title: 'Presets Vorschau', status: 'draft' }),
     );
     const buyer = await fan();
     await sell(creatorId, buyer.id, { type: 'post', id: live.id });
-    type Listed = {
-      posts: { id: string }[];
-      next: string | null;
-      sales: { postId: string; sales: number }[];
+    await db.postViews.record(
+      creatorId,
+      [
+        { postId: live.id, preview: true },
+        { postId: live.id, preview: false },
+      ],
+      new Date(),
+    );
+    type Figures = {
+      postId: string;
+      sales: number;
+      views: number;
+      revenue: { amount: number; currency: string; converted: boolean; missing: string[] } | null;
     };
-    const list = (filter: string) =>
-      ok<Listed>(who, 'GET', `/v1/creators/${creatorId}/studio/posts?filter=${filter}`);
-    expect((await list('all')).posts.map((p) => p.id)).toEqual([draft.id, later.id, live.id]);
-    expect((await list('live')).posts.map((p) => p.id)).toEqual([live.id]);
-    expect((await list('drafts')).posts.map((p) => p.id)).toEqual([draft.id, later.id]);
-    expect((await list('all')).sales).toEqual([
-      { postId: draft.id, sales: 0 },
-      { postId: later.id, sales: 0 },
-      { postId: live.id, sales: 1 },
+    type Listed = { posts: { id: string }[]; next: string | null; figures: Figures[] };
+    const list = (filter: string, q = '') =>
+      ok<Listed>(
+        who,
+        'GET',
+        `/v1/creators/${creatorId}/studio/posts?filter=${filter}&q=${encodeURIComponent(q)}`,
+      );
+    const ids = async (filter: string, q = '') => (await list(filter, q)).posts.map((p) => p.id);
+    expect(await ids('all')).toEqual([draft.id, latest.id, later.id, live.id]);
+    expect(await ids('live')).toEqual([live.id]);
+    expect(await ids('scheduled')).toEqual([latest.id, later.id]);
+    expect(await ids('drafts')).toEqual([draft.id]);
+    // «Beitrag suchen»: a part of the title, in any case, within a filter.
+    expect(await ids('all', 'tagebuch')).toEqual([later.id]);
+    expect(await ids('live', 'tagebuch')).toEqual([]);
+    expect(await ids('all', '  FARB ')).toEqual([live.id]);
+    expect((await list('all')).figures).toEqual([
+      { postId: draft.id, sales: 0, views: 0, revenue: null },
+      { postId: latest.id, sales: 0, views: 0, revenue: null },
+      { postId: later.id, sales: 0, views: 0, revenue: null },
+      {
+        postId: live.id,
+        sales: 1,
+        views: 2,
+        revenue: { amount: 1500, currency: 'CHF', converted: false, missing: [] },
+      },
     ]);
     await refused(
       who,
@@ -437,6 +481,65 @@ describe('the posts of the studio', () => {
       `/v1/creators/${creatorId}/studio/posts?filter=x`,
       400,
       'validation_failed',
+    );
+    await refused(
+      who,
+      'GET',
+      `/v1/creators/${creatorId}/studio/posts?q=${'a'.repeat(101)}`,
+      400,
+      'validation_failed',
+    );
+
+    // «Geplant» on the overview: the counts and the next ones, soonest first.
+    const studio = await studioOf(who, creatorId);
+    expect(studio.posts).toEqual({ all: 4, live: 1, scheduled: 2, drafts: 1 });
+    expect(studio.upcoming).toEqual([
+      { postId: later.id, title: 'Studio-Tagebuch 12', publishAt: soon.toISOString() },
+      {
+        postId: latest.id,
+        title: 'Fragerunde',
+        publishAt: expect.any(String) as unknown as string,
+      },
+    ]);
+  });
+
+  it('opens one post for the team only', async () => {
+    const { who, creatorId } = await creator();
+    const made = await ok<{ id: string }>(
+      who,
+      'POST',
+      `/v1/creators/${creatorId}/posts`,
+      post({ title: 'Studio-Tagebuch 12', status: 'draft' }),
+    );
+    const one = await ok<{ id: string; title: string; status: string }>(
+      who,
+      'GET',
+      `/v1/creators/${creatorId}/studio/posts/${made.id}`,
+    );
+    expect(one).toMatchObject({ id: made.id, title: 'Studio-Tagebuch 12', status: 'draft' });
+    const other = await creator();
+    await refused(
+      other.who,
+      'GET',
+      `/v1/creators/${creatorId}/studio/posts/${made.id}`,
+      404,
+      'not_found',
+    );
+    // Another creator's post is not found under one's own page either.
+    await refused(
+      other.who,
+      'GET',
+      `/v1/creators/${other.creatorId}/studio/posts/${made.id}`,
+      404,
+      'not_found',
+    );
+    await refused(who, 'GET', `/v1/creators/${creatorId}/studio/posts/nope`, 404, 'not_found');
+    await refused(
+      ANONYMOUS,
+      'GET',
+      `/v1/creators/${creatorId}/studio/posts/${made.id}`,
+      401,
+      'unauthenticated',
     );
   });
 });

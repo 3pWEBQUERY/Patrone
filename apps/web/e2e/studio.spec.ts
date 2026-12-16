@@ -20,7 +20,8 @@ async function writePost(
   page: Page,
   creator: Creator,
   title: string,
-  status: 'published' | 'draft',
+  status: 'published' | 'draft' | 'scheduled',
+  publishAt: Date | null = null,
 ): Promise<void> {
   const response = await page.request.post(`/v1/creators/${creator.creatorId}/posts`, {
     headers: headersOf(creator),
@@ -35,7 +36,7 @@ async function writePost(
       priceKind: 'fixed',
       prices: [],
       status,
-      publishAt: null,
+      publishAt: publishAt?.toISOString() ?? null,
       visibility: 'glass',
       glass: null,
       tags: [],
@@ -319,15 +320,64 @@ test.describe('Studio', () => {
     const creator = await openPage(page, 'studio-content');
     await writePost(page, creator, 'Der erste Ton', 'published');
     await writePost(page, creator, 'Noch geheim', 'draft');
+    await writePost(
+      page,
+      creator,
+      'Studio-Tagebuch 12',
+      'scheduled',
+      new Date(Date.now() + 2 * 86_400_000),
+    );
 
     await page.goto('/studio/inhalte');
     await expect(title(page, 'Inhalte')).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Alle 2' })).toBeChecked();
+    // Images of 16.12.2026 (F-87): four filters with their counts above the cards.
+    await expect(page.getByRole('radio', { name: 'Alle 3' })).toBeChecked();
     await expect(page.getByRole('radio', { name: 'Veröffentlicht 1' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Geplant 1' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Der erste Ton', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Noch geheim', exact: true })).toBeVisible();
+    const posts = page.getByRole('region', { name: 'Beiträge', exact: true });
+    // On the phone, access, views and sales give way to the title (as the members).
+    const wide = (test.info().project.use.viewport?.width ?? 1440) > 900;
+    await expect(posts.getByRole('columnheader')).toHaveText(
+      wide
+        ? ['Beitrag', 'Zugang', 'Status', 'Aufrufe', 'Käufe', 'Umsatz']
+        : ['Beitrag', 'Status', 'Umsatz'],
+    );
+    await expect(posts.locator('tr', { hasText: 'Studio-Tagebuch 12' })).toContainText(/Geplant, /);
+    await expect(posts.locator('tr', { hasText: 'Der erste Ton' })).toContainText('Text');
     await page.getByRole('radio', { name: 'Entwürfe 1' }).check();
     await expect(page.getByRole('button', { name: 'Der erste Ton', exact: true })).toHaveCount(0);
+    await expect(posts.getByRole('button', { name: 'Studio-Tagebuch 12' })).toHaveCount(0);
+    await page.getByRole('radio', { name: 'Geplant 1' }).check();
+    await expect(posts.getByRole('button', { name: 'Studio-Tagebuch 12' })).toBeVisible();
+    await expect(posts.getByRole('button', { name: 'Noch geheim' })).toHaveCount(0);
+
+    // «Beitrag suchen»: a part of the title, in the chosen filter.
+    await page.getByRole('radio', { name: 'Alle 3' }).check();
+    const search = page.getByRole('searchbox', { name: 'Beiträge nach Titel suchen' });
+    await search.fill('ERSTE');
+    await expect(posts.getByRole('button', { name: 'Noch geheim' })).toHaveCount(0);
+    await expect(posts.getByRole('button', { name: 'Der erste Ton', exact: true })).toBeVisible();
+    await search.fill('Gibt es nicht');
+    await expect(posts.getByText('Kein Beitrag gefunden')).toBeVisible();
+    await search.fill('');
+    await expect(posts.getByRole('button', { name: 'Noch geheim', exact: true })).toBeVisible();
+
+    // «Geplant»: the week from Monday with a mark on the day, the post opens from there.
+    const planned = page.getByRole('region', { name: 'Geplant', exact: true });
+    await expect(
+      planned.getByRole('list', { name: 'Diese Woche' }).getByRole('listitem'),
+    ).toHaveCount(7);
+    await planned.getByRole('button', { name: 'Studio-Tagebuch 12' }).click();
+    const scheduled = page.getByRole('dialog', { name: 'Beitrag bearbeiten' });
+    await expect(scheduled.getByLabel('Titel', { exact: true })).toHaveValue('Studio-Tagebuch 12');
+    await page.keyboard.press('Escape');
+    await expect(scheduled).toBeHidden();
+    await expect(page.getByRole('region', { name: 'Sammlungen', exact: true })).toContainText(
+      'Noch keine Sammlung.',
+    );
+    await page.getByRole('radio', { name: 'Entwürfe 1' }).check();
 
     // A title opens the post as on the page.
     await page.getByRole('button', { name: 'Noch geheim', exact: true }).click();

@@ -205,6 +205,166 @@
   gap: 20px;
   align-items: start;
 }
+/* ── Content (images of 16.12.2026, F-87) ── */
+.contentTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.search.postSearch {
+  flex: 0 1 300px;
+  padding-left: 40px;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235c5966' stroke-width='1.8' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='m16 16 4 4'/%3E%3C/svg%3E")
+    no-repeat 14px center / 18px;
+}
+.postsGrid td {
+  vertical-align: middle;
+}
+.postCell {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 220px;
+}
+.postCell > span {
+  display: grid;
+  gap: 2px;
+}
+.postCell .link {
+  overflow-wrap: break-word;
+}
+.postCell small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.thumb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 3px 10px 3px 3px;
+  background: var(--desk);
+  color: var(--muted);
+  object-fit: cover;
+}
+.thumb svg {
+  width: 22px;
+  height: 22px;
+}
+.accessPill {
+  display: inline-block;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 13px;
+  line-height: 1.3;
+}
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+}
+.week li {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 6px 0 12px;
+  border-radius: 8px;
+}
+.week span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.week b {
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.week li[data-today] {
+  background: var(--paper);
+}
+.week li[data-planned]::after {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e8784c;
+  content: '';
+  transform: translateX(-50%);
+}
+.planned {
+  display: grid;
+}
+.planned li {
+  display: grid;
+  gap: 2px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.planned li:last-child {
+  border-bottom: 0;
+}
+.planned small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.planned .link {
+  justify-self: start;
+  font-weight: 500;
+}
+.plannedMore {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.collections li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+}
+.collections b {
+  font-weight: 500;
+}
+.collections small {
+  flex: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+.collectionsOpen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+}
+.collectionsOpen svg {
+  width: 16px;
+  height: 16px;
+}
+@media (max-width: 900px) {
+  .search.postSearch {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .postCell {
+    min-width: 0;
+  }
+  /* The title needs the width: the picture gives way. */
+  .postCell .thumb {
+    display: none;
+  }
+}
+
 /* Two equal columns (insights, images of 16.12.2026); one below 1180px. */
 .pair {
   display: grid;

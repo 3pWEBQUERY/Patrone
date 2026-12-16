@@ -29,7 +29,7 @@ import {
 import { messages, type Locale } from '@aera/i18n';
 import { incomeBookingView, revenueView, startFiguresOf } from './income.js';
 import { channelView } from './origins.js';
-import { liveAt } from './posts.js';
+import { liveAt, upcomingAt } from './posts.js';
 
 /**
  * The studio (PRD SN-1 to SN-3, ST-2, ST-4, ST-6) as its team sees it: the
@@ -55,12 +55,18 @@ export const studioView = z.object({
     /** Members with a tier in force, by tier. */
     byTier: z.array(z.object({ tierId: z.string(), active: z.number().int() })),
   }),
-  /** The posts by the studio's filters (template: «Alle», «Veröffentlicht», «Entwürfe»). */
+  /**
+   * The posts by the studio's filters (images of 16.12.2026: «Alle»,
+   * «Veröffentlicht», «Geplant», «Entwürfe»).
+   */
   posts: z.object({
     all: z.number().int(),
     live: z.number().int(),
+    scheduled: z.number().int(),
     drafts: z.number().int(),
   }),
+  /** The next scheduled posts, soonest first, at most UPCOMING_POSTS («Geplant»). */
+  upcoming: z.array(z.object({ postId: z.string(), title: z.string(), publishAt: z.date() })),
   /** How often each product was bought. */
   productSales: z.array(z.object({ productId: z.string(), sales: z.number().int() })),
   /**
@@ -105,6 +111,9 @@ export type StudioView = z.infer<typeof studioView>;
 /** Open recoveries on the start at most; the members' segment «Zahlung offen» lists them all. */
 export const STUDIO_RECOVERIES = 50;
 
+/** How many scheduled posts «Geplant» lists (images of 16.12.2026, F-87). */
+export const UPCOMING_POSTS = 10;
+
 /** The functions of a creator, switched on and open, as the studio shows them. */
 export async function studioAreas(tenant: TenantDb, minor: boolean) {
   const creator = await tenant.creator.findUniqueOrThrow({
@@ -130,12 +139,19 @@ export async function studioOf(
 ): Promise<StudioView> {
   const { creatorId } = tenant;
   const monthStart = startOfMonthIn(PLATFORM_TIME_ZONE, now);
-  const [areas, summary, counted, all, live, products] = await Promise.all([
+  const [areas, summary, counted, all, live, scheduled, upcoming, products] = await Promise.all([
     studioAreas(tenant, minor),
     access.memberSummary(requester, creatorId, monthStart),
     access.countMembers(requester, { creatorId, segment: { kind: 'all' }, search: '' }),
     tenant.post.count(),
     tenant.post.count({ where: liveAt(now) }),
+    tenant.post.count({ where: upcomingAt(now) }),
+    tenant.post.findMany({
+      where: upcomingAt(now),
+      orderBy: [{ publishAt: 'asc' }, { id: 'asc' }],
+      take: UPCOMING_POSTS,
+      select: { id: true, title: true, publishAt: true },
+    }),
     tenant.product.findMany({ select: { id: true }, orderBy: { createdAt: 'asc' } }),
   ]);
   const sales = await access.purchaseCounts(
@@ -163,7 +179,12 @@ export async function studioOf(
       total: counted.total,
       byTier: [...summary.activeByTier].map(([tierId, active]) => ({ tierId, active })),
     },
-    posts: { all, live, drafts: all - live },
+    posts: { all, live, scheduled, drafts: all - live - scheduled },
+    upcoming: upcoming.flatMap((post) =>
+      post.publishAt === null
+        ? []
+        : [{ postId: post.id, title: post.title, publishAt: post.publishAt }],
+    ),
     productSales: products.map((product) => ({
       productId: product.id,
       sales: sales.get(product.id) ?? 0,

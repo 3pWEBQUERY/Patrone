@@ -110,3 +110,50 @@ Teil 2 ist in fünf Stücke geteilt, je mit Commit: 2a Zahlen auf Start und Ausw
 - Browser (Chromium, 1440 und 390 px), mit axe in den Abläufen, die es prüfen: `einnahmen`, `herkunft`, `studio` und `abnahme/barrierefreiheit`. Ergebnis: 28 bestanden, keiner fehlgeschlagen.
 - Fotos (`e2e/report/studio-31.spec.ts`): Die Szene hat jetzt zwei bezahlte Mitgliedschaften, eine veröffentlichte Seite und zwei Gäste, die sie besuchen. Start und Auswertungen zeigen damit echte Zahlen. Alle Fotos unter `bilder/31-studio/` sind erneuert.
 
+## Teil 2b: Inhalte mit «Geplant» (16.12.2026)
+
+### Was gebaut ist
+
+- **Filter und Suche über den Karten:**
+  - Vier Filter mit Zahlen: «Alle», «Veröffentlicht», «Geplant», «Entwürfe».
+  - «Geplant» ist neu. Es zeigt Beiträge, die erst noch erscheinen. «Entwürfe» zeigt nur noch die Entwürfe; bisher standen dort auch die geplanten.
+  - «Beitrag suchen» findet einen Teil des Titels, ohne auf Gross- und Kleinschreibung zu achten, und zwar im gewählten Filter. Gesucht wird, sobald das Tippen ruht. Ohne Treffer steht «Kein Beitrag gefunden» da.
+- **Tabelle wie auf dem Bild:**
+  - Spalten Beitrag, Zugang, Status, Aufrufe, Käufe und Umsatz.
+  - Beim Titel stehen das erste fertige Bild des Beitrags und seine Art. Ohne Bild zeigt ein Feld das Zeichen der Art.
+  - Der Zugang steht in einem Rahmen. Der Status «Veröffentlicht» ist Text; «Geplant, Fr., 18.12.» und «Entwurf» stehen in einer Pille.
+  - Aufrufe zählen seit F-72, Käufe nach der Zugriffsprüfung. Umsatz ist das Brutto der Einzelkäufe, jeder Tag zu seinem Kurs umgerechnet wie in den Auswertungen.
+  - Am Handy treten Zugang, Aufrufe, Käufe und das Bild zurück, damit der Titel Platz hat.
+- **«Geplant»:**
+  - Oben die laufende Woche von Montag bis Sonntag (Zeitzone Zürich). Heute ist hinterlegt, ein Punkt markiert Tage mit geplanten Beiträgen. Für Screenreader nennt jeder Tag, wie viele Beiträge geplant sind.
+  - Darunter die nächsten zehn geplanten Beiträge mit Tag und Zeit, und «und N weitere», falls es mehr gibt.
+  - Ein Klick öffnet den Beitrag zum Bearbeiten. Er wird dafür einzeln geladen (`GET /v1/creators/:creatorId/studio/posts/:postId`, nur für das Team; die Route steht in der Mandantenmatrix).
+- **Sammlungen:** eine Liste mit der Zahl der Beiträge und darunter «Sammlung anlegen». Das öffnet den bestehenden Dialog. Die lange Erklärung steht nur noch im Leerzustand.
+- **API:**
+  - `GET …/studio/posts` nimmt `filter=scheduled` und `q`, höchstens 100 Zeichen. Statt `sales` liefert es `figures` mit Käufen, Aufrufen und Umsatz je Beitrag.
+  - Die Übersicht des Studios zählt `posts.scheduled` und liefert `upcoming`, die nächsten zehn geplanten Beiträge.
+  - In `db` lassen sich `postViews.totals` und `income.revenueByPost` auf einzelne Beiträge einschränken. So liest die Liste nur die Beiträge ihrer Seite.
+  - Die Gruppierung der Käufe je Beitrag teilen sich die Auswertungen und die Liste (`postGroupsOf`).
+- **Neu in `@aera/ui`:** das Zeichen `link` für Link-Beiträge.
+
+### Abweichungen vom Bild
+
+- **Kartentitel «Beiträge» statt «Inhalte»:** Die Seite heisst schon «Inhalte»; zwei gleiche Überschriften untereinander würden Screenreader-Nutzer verwirren.
+- **Kein Menü «⋯» je Zeile:** Der Titel öffnet den Beitrag. Anpinnen, Löschen und Zurück auf Entwurf stehen dort. Ein zweiter Weg zu denselben Aktionen bringt nichts Neues.
+- **Keine Reiter «Sammlungen» und «Kurse»:** Sie kommen mit Teil 10 (Kurse).
+- **«Rundnachricht an Atelier» fehlt in «Geplant»:** Rundnachrichten kommen mit Teil 5. «Geplant» zeigt bis dahin nur Beiträge.
+- **Vorschaubild nur für Bilder:** Für Videos macht der Worker noch kein Standbild. Video-, Audio- und Text-Beiträge zeigen das Zeichen ihrer Art.
+- **Käufe «–»:** Ein Beitrag, der nicht einzeln zu kaufen ist und nie gekauft wurde, zeigt «–» statt 0. So machen es auch die Beispiele des Bildes.
+
+### Tests
+
+- `pnpm turbo run lint typecheck test` für web, api, db, i18n und ui: 15 von 15 Aufgaben grün. Neu sind:
+  - `db`: Aufrufe und Umsatz für ausgewählte Beiträge, mit Fehler bei ungültiger Kennung und nichts für Beiträge anderer Creator.
+  - `api` (`studio.test.ts`): die vier Filter, die Suche (Teil des Titels, Gross- und Kleinschreibung, Leerzeichen, im Filter, Grenze von 100 Zeichen), die Zahlen je Beitrag mit Umsatz, «Geplant» in der Übersicht und der einzelne Beitrag. Diesen sieht nur das Team; fremde Beiträge, ungültige Kennungen und Gäste werden abgewiesen.
+  - Mandantenmatrix: 372 von 372.
+  - `web` (`model.test.ts`): Abfrage, Stand eines Beitrags (fälliger geplanter Beitrag gilt als veröffentlicht), Vorschaubild und Woche in Zürich samt Tageswechsel um Mitternacht.
+- `pnpm format:check`: grün.
+- Browser (Chromium, 1440 und 390 px), mit axe in den Abläufen, die es prüfen: `studio`, `sammlungen`, `einnahmen` und `abnahme/barrierefreiheit`. Ergebnis: 32 bestanden.
+  - Im ersten Lauf schlug «shows the posts and offers» bei 390 px fehl (1 von 30). Der Test erwartete alle sechs Spalten, am Handy sind es absichtlich drei. Er prüft jetzt je nach Breite und läuft bei beiden Breiten grün.
+- Fotos: Die Szene hat jetzt eine Sammlung und einen Beitrag, der in zwei Tagen erscheint. Alle Fotos unter `bilder/31-studio/` sind erneuert.
+

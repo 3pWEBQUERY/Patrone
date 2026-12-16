@@ -239,13 +239,14 @@ export interface Income {
   /**
    * Purchases of posts booked in [from, to), by post, day in `timeZone` and
    * currency, so each day converts at its own rate (F-70, point 1); by post,
-   * then day and currency.
+   * then day and currency. With `postIds`, of these posts only.
    */
   revenueByPost(
     creatorId: string,
     from: Date | null,
     to: Date | null,
     timeZone: string,
+    postIds?: readonly string[],
   ): Promise<PostRevenue[]>;
   /** The creator's share Aera still holds, by currency (F-70, point 5). */
   heldShare(creatorId: string): Promise<CurrencyAmount[]>;
@@ -867,9 +868,13 @@ export function createIncome(client: PrismaClient): Income {
       });
     },
 
-    async revenueByPost(creatorId, from, to, timeZone) {
+    async revenueByPost(creatorId, from, to, timeZone, postIds) {
       checkCreator(creatorId);
       checkTimeZone(timeZone);
+      if (postIds?.some((id) => !isUuid(id)) === true)
+        throw new RangeError('A post id is not valid');
+      const all = postIds === undefined;
+      const ids = postIds ?? [];
       const rows = await client.$queryRaw<
         {
           post_id: string;
@@ -889,6 +894,7 @@ export function createIncome(client: PrismaClient): Income {
            AND e."account" = 'processor_balance'
           JOIN "posts" po ON po."creator_id" = o."creator_id" AND po."id" = o."post_id"
          WHERE o."creator_id" = ${creatorId}::uuid AND o."kind" = 'post'
+           AND (${all} OR o."post_id" = ANY(${ids}::uuid[]))
            AND ${range(Prisma.sql`b."created_at"`, from, to)}
          GROUP BY o."post_id", po."title", "day", e."currency"
          ORDER BY o."post_id", "day", e."currency"`;

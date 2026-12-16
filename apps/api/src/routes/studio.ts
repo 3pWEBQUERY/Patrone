@@ -7,6 +7,7 @@ import {
   readSectionOrder,
   readSectionSwitches,
   saveRetentionDiscount,
+  isUuid,
   writeSectionLayout,
   type Database,
   type MembershipSettingsRow,
@@ -41,12 +42,15 @@ import { creatorIsMinor } from '../launch.js';
 import { editorOf, editorView, notFound } from '../page-view.js';
 import {
   decodeCursor,
+  editorPost,
   editorPosts,
   encodeCursor,
+  POST_TITLE_SEARCH_MAX,
   postEditView,
   postPageView,
   type PostListFilter,
 } from '../posts.js';
+import { postFiguresOf, postFiguresView } from '../income.js';
 import {
   allMembers,
   auditExport,
@@ -242,25 +246,29 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
       config: team,
       schema: {
         tags: ['Studio'],
-        summary: 'The posts of the studio: all, the live ones or the rest, with their sales',
+        summary:
+          'The posts of the studio: all, live, scheduled or drafts, by title, with their figures',
         params: creatorParams,
         querystring: z.object({
-          filter: z.enum(['all', 'live', 'drafts']).default('all'),
+          filter: z.enum(['all', 'live', 'scheduled', 'drafts']).default('all'),
+          /** A part of the title (images of 16.12.2026: «Beitrag suchen»). */
+          q: z.string().max(POST_TITLE_SEARCH_MAX).default(''),
           cursor: z.string().max(200).optional(),
         }),
         response: {
           200: postPageView.extend({
-            /** How often each post on this page was bought. */
-            sales: z.array(z.object({ postId: z.string(), sales: z.number().int() })),
+            /** Views, sales and revenue of each post on this page (F-87). */
+            figures: z.array(postFiguresView),
           }),
         },
       },
     },
-    async (request) => {
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
       const { tenant, requester } = await teamOf(request, request.params.creatorId);
-      const { filter, cursor } = request.query;
+      const { filter, cursor, q } = request.query;
       const only: PostListFilter =
-        filter === 'all' ? { kind: 'all' } : { kind: filter, now: now() };
+        filter === 'all' ? { kind: 'all', title: q } : { kind: filter, now: now(), title: q };
       const page = await editorPosts(
         tenant,
         config.currencies,
@@ -269,7 +277,28 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
       );
       const ids = page.posts.map((post) => post.id);
       const sales = await app.access.purchaseCounts(requester, tenant.creatorId, 'post', ids);
-      return { ...page, sales: ids.map((postId) => ({ postId, sales: sales.get(postId) ?? 0 })) };
+      return { ...page, figures: await postFiguresOf(db, tenant, ids, sales) };
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/studio/posts/:postId',
+    {
+      config: team,
+      schema: {
+        tags: ['Studio'],
+        summary: 'One post as the studio edits it, e.g. from «Geplant» (F-87)',
+        params: creatorParams.extend({ postId: z.string() }),
+        response: { 200: postEditView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { tenant } = await teamOf(request, request.params.creatorId);
+      const { postId } = request.params;
+      const post = isUuid(postId) ? await editorPost(tenant, config.currencies, postId) : null;
+      if (post === null) throw notFound();
+      return post;
     },
   );
 

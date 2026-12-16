@@ -36,6 +36,7 @@ import {
   TextButton,
   TextField,
   useToast,
+  type IconName,
 } from '@aera/ui';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import {
@@ -63,6 +64,7 @@ import { useGeneralError } from '../onboarding/steps/common';
 import { actionOf, openTasks, type TaskAction } from '../page/launch';
 import { useTaskTexts } from '../page/LaunchRail';
 import {
+  mediaSource,
   MY_AREA_PATH,
   pageHost,
   type CollectionEditView,
@@ -83,7 +85,7 @@ import {
   type PayoutStatus,
 } from '../page/payouts';
 import { useAccessText, useDay } from '../page/PostCards';
-import { accessLabel, postDate } from '../page/posts';
+import { accessLabel } from '../page/posts';
 import {
   channelText,
   checkDiscount,
@@ -101,6 +103,11 @@ import {
   type MemberPageView,
   type MemberStatus,
   type MemberView,
+  plannedWeek,
+  POST_SEARCH_MAX,
+  postPictureOf,
+  postsQuery,
+  postStateAt,
   type PostFilterKind,
   type StudioPostsView,
   type StudioView,
@@ -601,8 +608,9 @@ function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken
 
 function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
   const t = useTranslations('studio');
-  const collectionsT = useTranslations('collections');
   const postsOn = studio.areasOn.includes('posts');
+  const [filter, setFilter] = useState<PostFilterKind>('all');
+  const [search, setSearch] = useState('');
   const write = (
     <Button
       size="small"
@@ -621,66 +629,215 @@ function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
         sub={t('subtitle.content')}
         action={postsOn ? write : undefined}
       />
-      {/* Images of 16.12.2026 (F-87): the posts wide on the left, the collections beside. */}
+      {/*
+        Images of 16.12.2026 (F-87): the filters and the search above, the
+        posts wide on the left, «Geplant» and the collections beside.
+      */}
       {postsOn && (
-        <div className={styles.split}>
-          <Card title={t('content.posts')}>
-            <StudioPosts
-              studio={studio}
-              view={view}
-              onOpen={onOpen}
-              general={general}
-              write={write}
-            />
-          </Card>
-          <Card
-            title={collectionsT('title')}
-            sub={collectionsT('lede')}
-            action={
-              <Button
-                variant="line"
-                size="small"
-                data-collections="open"
-                onClick={() => onOpen({ kind: 'collections' })}
-              >
-                {t('content.collectionsEdit')}
-              </Button>
-            }
-          >
-            <Collections collections={view.collections} />
-          </Card>
-        </div>
+        <>
+          {studio.posts.all > 0 && (
+            <div className={styles.contentTools}>
+              <ChipGroup
+                legend={t('content.filterLegend')}
+                hideLegend
+                name="studio-posts"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: 'all', label: t('content.filterAll', { count: studio.posts.all }) },
+                  { value: 'live', label: t('content.filterLive', { count: studio.posts.live }) },
+                  {
+                    value: 'scheduled',
+                    label: t('content.filterScheduled', { count: studio.posts.scheduled }),
+                  },
+                  {
+                    value: 'drafts',
+                    label: t('content.filterDrafts', { count: studio.posts.drafts }),
+                  },
+                ]}
+              />
+              <input
+                className={`${styles.search} ${styles.postSearch}`}
+                type="search"
+                value={search}
+                maxLength={POST_SEARCH_MAX}
+                placeholder={t('content.search')}
+                aria-label={t('content.searchLabel')}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+          )}
+          <div className={styles.split}>
+            <Card title={t('content.posts')}>
+              <StudioPosts
+                studio={studio}
+                view={view}
+                onOpen={onOpen}
+                general={general}
+                write={write}
+                filter={filter}
+                search={search}
+              />
+            </Card>
+            <div className={styles.stack}>
+              <PlannedCard studio={studio} view={view} onOpen={onOpen} general={general} />
+              <CollectionsCard collections={view.collections} onOpen={onOpen} />
+            </div>
+          </div>
+        </>
       )}
     </>
   );
 }
 
-function Collections({ collections }: { collections: readonly CollectionEditView[] }) {
-  const t = useTranslations('collections');
-  const studioT = useTranslations('studio.content');
-  if (collections.length === 0) return <p className={styles.none}>{t('empty')}</p>;
+/** «Geplant»: this week from Monday, and the next scheduled posts (F-87). */
+function PlannedCard({
+  studio,
+  view,
+  onOpen,
+  general,
+}: {
+  studio: StudioView;
+  view: PageEditorView;
+  onOpen: (dialog: StudioDialog) => void;
+  general: (code: string) => string;
+}) {
+  const t = useTranslations('studio.content');
+  const format = useFormatter();
+  const toast = useToast();
+  const now = useNow();
+  const [opening, setOpening] = useState<string | null>(null);
+  const week = plannedWeek(studio.upcoming, now);
+
+  async function open(postId: string) {
+    if (opening !== null) return;
+    setOpening(postId);
+    const result = await callApi<PostEditView>(
+      `/v1/creators/${view.creatorId}/studio/posts/${postId}`,
+    );
+    setOpening(null);
+    if (result.ok) onOpen({ kind: 'post', post: result.data });
+    else toast.show(general(result.code));
+  }
+
   return (
-    <ReadTable title={t('title')}>
-      <table className={styles.grid}>
-        <thead>
-          <tr>
-            <th>{studioT('columnTitle')}</th>
-            <th className={styles.num}>{studioT('posts')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {collections.map((collection) => (
-            <tr key={collection.id}>
-              <td>
-                <b>{collection.title}</b>
-                {collection.description !== '' && <small>{collection.description}</small>}
-              </td>
-              <td className={styles.num}>{t('posts', { count: collection.posts })}</td>
-            </tr>
+    <Card title={t('planned')}>
+      <ol className={styles.week} aria-label={t('plannedWeek')}>
+        {week.map((entry) => {
+          const date = new Date(`${entry.key}T12:00:00Z`);
+          const name = format.dateTime(date, { weekday: 'long', day: 'numeric', month: 'long' });
+          return (
+            <li
+              key={entry.key}
+              data-today={entry.today || undefined}
+              data-planned={entry.posts.length > 0 || undefined}
+              aria-label={t('plannedDay', { day: name, count: entry.posts.length })}
+            >
+              <span aria-hidden="true">{format.dateTime(date, { weekday: 'short' })}</span>
+              <b aria-hidden="true">{entry.day.day}</b>
+            </li>
+          );
+        })}
+      </ol>
+      {studio.upcoming.length === 0 ? (
+        <None title={t('plannedNone')}>{t('plannedNoneText')}</None>
+      ) : (
+        <ul className={styles.planned}>
+          {studio.upcoming.map((post) => (
+            <li key={post.postId}>
+              <small>
+                {format.dateTime(new Date(post.publishAt), {
+                  weekday: 'short',
+                  day: 'numeric',
+                  month: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </small>
+              <button
+                type="button"
+                className={styles.link}
+                data-planned-post={post.postId}
+                aria-busy={opening === post.postId || undefined}
+                onClick={() => void open(post.postId)}
+              >
+                {post.title}
+              </button>
+            </li>
           ))}
-        </tbody>
-      </table>
-    </ReadTable>
+          {studio.posts.scheduled > studio.upcoming.length && (
+            <li className={styles.plannedMore}>
+              {t('plannedMore', { count: studio.posts.scheduled - studio.upcoming.length })}
+            </li>
+          )}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/** The collections with their posts, and the way to make one (F-87). */
+function CollectionsCard({
+  collections,
+  onOpen,
+}: {
+  collections: readonly CollectionEditView[];
+  onOpen: (dialog: StudioDialog) => void;
+}) {
+  const t = useTranslations('collections');
+  return (
+    <Card title={t('title')}>
+      {collections.length === 0 ? (
+        <None title={t('empty')}>{t('lede')}</None>
+      ) : (
+        <ul className={styles.collections}>
+          {collections.map((collection) => (
+            <li key={collection.id}>
+              <b>{collection.title}</b>
+              <small>{t('posts', { count: collection.posts })}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+      <TextButton
+        className={styles.collectionsOpen}
+        data-collections="open"
+        onClick={() => onOpen({ kind: 'collections' })}
+      >
+        {t('add')}
+        <Icon name="right" />
+      </TextButton>
+    </Card>
+  );
+}
+
+/** What the list shows for a post without a picture: its kind. */
+const KIND_ICONS: Record<PostEditView['kind'], IconName> = {
+  text: 'doc',
+  image: 'picture',
+  video: 'camera',
+  audio: 'music',
+  file: 'file',
+  poll: 'chart',
+  link: 'link',
+};
+
+function PostThumb({ creatorId, post }: { creatorId: string; post: PostEditView }) {
+  const picture = postPictureOf(post);
+  if (picture === null) {
+    return (
+      <span className={styles.thumb} aria-hidden="true">
+        <Icon name={KIND_ICONS[post.kind]} />
+      </span>
+    );
+  }
+  return (
+    <img
+      className={styles.thumb}
+      src={mediaSource(creatorId, picture, 'w480')}
+      alt=""
+      loading="lazy"
+    />
   );
 }
 
@@ -690,51 +847,61 @@ function StudioPosts({
   onOpen,
   general,
   write,
+  filter,
+  search,
 }: {
   studio: StudioView;
   view: PageEditorView;
   onOpen: (dialog: StudioDialog) => void;
   general: (code: string) => string;
   write: ReactNode;
+  filter: PostFilterKind;
+  search: string;
 }) {
   const t = useTranslations('studio.content');
   const postsT = useTranslations('posts');
+  const format = useFormatter();
   const toast = useToast();
-  const day = useDay();
   const accessText = useAccessText();
-  const [filter, setFilter] = useState<PostFilterKind>('all');
-  const [page, setPage] = useState<(StudioPostsView & { filter: PostFilterKind }) | null>(null);
+  const converted = useConverted();
+  const now = useNow();
+  const [asked, setAsked] = useState(search.trim());
+  const [page, setPage] = useState<(StudioPostsView & { key: string }) | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const last = useRef(0);
   const told = useLatest(general);
   const base = `/v1/creators/${view.creatorId}/studio/posts`;
+  const key = `${filter}\n${asked}`;
+
+  // The search is asked once typing rests.
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(search.trim()), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const fetchPage = useCallback(
-    (kind: PostFilterKind, cursor: string | null) => {
-      const query = new URLSearchParams({ filter: kind });
-      if (cursor !== null) query.set('cursor', cursor);
-      return callApi<StudioPostsView>(`${base}?${query.toString()}`);
-    },
+    (kind: PostFilterKind, q: string, cursor: string | null) =>
+      callApi<StudioPostsView>(`${base}?${postsQuery(kind, q, cursor)}`),
     [base],
   );
 
   // Again after every save: a post may have moved between the filters.
   useEffect(() => {
     const call = ++last.current;
-    void fetchPage(filter, null).then((result) => {
+    void fetchPage(filter, asked, null).then((result) => {
       if (call !== last.current) return;
       setLoadingMore(false);
-      if (result.ok) setPage({ ...result.data, filter });
+      if (result.ok) setPage({ ...result.data, key: `${filter}\n${asked}` });
       else toast.show(told.current(result.code));
     });
-  }, [fetchPage, filter, view.posts, toast, told]);
-  const loading = loadingMore || (page !== null && page.filter !== filter);
+  }, [fetchPage, filter, asked, view.posts, toast, told]);
+  const loading = loadingMore || (page !== null && page.key !== key);
 
   async function more() {
     if (page?.next == null || loading) return;
     const call = ++last.current;
     setLoadingMore(true);
-    const result = await fetchPage(filter, page.next);
+    const result = await fetchPage(filter, asked, page.next);
     if (call !== last.current) return;
     setLoadingMore(false);
     if (!result.ok) {
@@ -743,9 +910,9 @@ function StudioPosts({
     }
     const known = new Set(page.posts.map((post) => post.id));
     setPage({
-      filter,
+      key,
       posts: [...page.posts, ...result.data.posts.filter((post) => !known.has(post.id))],
-      sales: [...page.sales, ...result.data.sales],
+      figures: [...page.figures, ...result.data.figures],
       next: result.data.next,
     });
   }
@@ -758,70 +925,96 @@ function StudioPosts({
     );
   }
   const tierNames = new Map(view.tiers.map((tier) => [tier.id, tier.name]));
-  const sales = new Map(page?.sales.map((entry) => [entry.postId, entry.sales]));
+  const figures = new Map(page?.figures.map((entry) => [entry.postId, entry]));
   const posts = page?.posts ?? [];
+  const searching = page !== null && page.key.split('\n')[1] !== '';
   return (
     <>
-      <div className={styles.tools}>
-        <ChipGroup
-          legend={t('filterLegend')}
-          hideLegend
-          name="studio-posts"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'all', label: t('filterAll', { count: studio.posts.all }) },
-            { value: 'live', label: t('filterLive', { count: studio.posts.live }) },
-            { value: 'drafts', label: t('filterDrafts', { count: studio.posts.drafts }) },
-          ]}
-        />
-      </div>
       {page === null ? (
         <Spinner />
       ) : posts.length === 0 ? (
-        <None title={t('noneInFilter')}>{t('noneInFilterText')}</None>
+        <None title={searching ? t('noneFound') : t('noneInFilter')}>
+          {searching ? t('noneFoundText') : t('noneInFilterText')}
+        </None>
       ) : (
-        <div className={[styles.tableWrap, loading && styles.loading].filter(Boolean).join(' ')}>
-          <table className={styles.grid}>
+        <div
+          className={[styles.tableWrap, loading && styles.loading].filter(Boolean).join(' ')}
+          aria-busy={loading || undefined}
+        >
+          <table className={`${styles.grid} ${styles.postsGrid}`}>
             <thead>
               <tr>
-                <th>{t('columnTitle')}</th>
-                <th>{t('columnStatus')}</th>
+                <th>{t('columnPost')}</th>
                 <th className={styles.hideS}>{t('columnAccess')}</th>
-                <th className={styles.hideS}>{t('columnDate')}</th>
+                <th>{t('columnStatus')}</th>
+                <th className={`${styles.num} ${styles.hideS}`}>{t('columnViews')}</th>
                 <th className={`${styles.num} ${styles.hideS}`}>{t('columnSales')}</th>
                 <th className={styles.num}>{t('columnRevenue')}</th>
               </tr>
             </thead>
             <tbody>
-              {posts.map((post) => (
-                <tr key={post.id} data-post-row={post.id}>
-                  <td>
-                    <button
-                      type="button"
-                      className={styles.link}
-                      onClick={() => onOpen({ kind: 'post', post })}
-                    >
-                      {post.title}
-                    </button>
-                  </td>
-                  <td>
-                    <Badge tone={post.status === 'published' ? 'live' : 'draft'}>
-                      {postsT(`status.${post.status}`)}
-                    </Badge>
-                  </td>
-                  <td className={styles.hideS}>
-                    {accessText(
-                      accessLabel(post.access, post.prices, { main: view.currency, tierNames }),
-                    )}
-                  </td>
-                  <td className={styles.hideS}>
-                    {day(postDate(post), post.status === 'scheduled')}
-                  </td>
-                  <td className={`${styles.num} ${styles.hideS}`}>{sales.get(post.id) ?? 0}</td>
-                  <td className={styles.num}>{NO_FIGURE}</td>
-                </tr>
-              ))}
+              {posts.map((post) => {
+                const state = postStateAt(post, now);
+                const figure = figures.get(post.id);
+                const sellable = post.prices.length > 0;
+                return (
+                  <tr key={post.id} data-post-row={post.id}>
+                    <td>
+                      <div className={styles.postCell}>
+                        <PostThumb creatorId={view.creatorId} post={post} />
+                        <span>
+                          <button
+                            type="button"
+                            className={styles.link}
+                            onClick={() => onOpen({ kind: 'post', post })}
+                          >
+                            {post.title}
+                          </button>
+                          <small>{postsT(`kinds.${post.kind}`)}</small>
+                        </span>
+                      </div>
+                    </td>
+                    <td className={styles.hideS}>
+                      <span className={styles.accessPill}>
+                        {accessText(
+                          accessLabel(post.access, post.prices, {
+                            main: view.currency,
+                            tierNames,
+                          }),
+                        )}
+                      </span>
+                    </td>
+                    <td>
+                      {state === 'live' ? (
+                        postsT('status.published')
+                      ) : state === 'scheduled' && post.publishAt !== null ? (
+                        <Badge tone="warn">
+                          {t('scheduledOn', {
+                            date: format.dateTime(new Date(post.publishAt), {
+                              weekday: 'short',
+                              day: 'numeric',
+                              month: 'numeric',
+                            }),
+                          })}
+                        </Badge>
+                      ) : (
+                        <Badge tone="draft">{postsT('status.draft')}</Badge>
+                      )}
+                    </td>
+                    <td className={`${styles.num} ${styles.hideS}`}>
+                      {state === 'live' ? format.number(figure?.views ?? 0) : NO_FIGURE}
+                    </td>
+                    <td className={`${styles.num} ${styles.hideS}`}>
+                      {sellable || (figure?.sales ?? 0) > 0
+                        ? format.number(figure?.sales ?? 0)
+                        : NO_FIGURE}
+                    </td>
+                    <td className={styles.num}>
+                      {figure?.revenue == null ? NO_FIGURE : converted(figure.revenue)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

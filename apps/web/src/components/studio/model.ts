@@ -1,7 +1,19 @@
-import { ADULT_AREAS, LATER_AREAS, STUDIO_AREAS, type Area, type StudioArea } from '@aera/domain';
+import {
+  addDays,
+  ADULT_AREAS,
+  dayOf,
+  formatCalendarDate,
+  LATER_AREAS,
+  PLATFORM_TIME_ZONE,
+  startOfWeek,
+  STUDIO_AREAS,
+  type Area,
+  type CalendarDate,
+  type StudioArea,
+} from '@aera/domain';
 import type { IconName } from '@aera/ui';
-import type { PostPageView } from '../page/model';
-import type { IncomeBookingView, RevenueView } from './income';
+import type { PostEditView, PostPageView } from '../page/model';
+import type { ConvertedView, IncomeBookingView, RevenueView } from './income';
 
 /**
  * The studio as the web shows it (apps/api/src/studio.ts): the views the
@@ -25,7 +37,15 @@ export interface StudioView {
     readonly total: number;
     readonly byTier: readonly { readonly tierId: string; readonly active: number }[];
   };
-  readonly posts: { readonly all: number; readonly live: number; readonly drafts: number };
+  /** By the filters of «Inhalte» (images of 16.12.2026, F-87). */
+  readonly posts: {
+    readonly all: number;
+    readonly live: number;
+    readonly scheduled: number;
+    readonly drafts: number;
+  };
+  /** The next scheduled posts, soonest first («Geplant»). */
+  readonly upcoming: readonly UpcomingPost[];
   readonly productSales: readonly { readonly productId: string; readonly sales: number }[];
   /** Gross today and this month and the month's new members (ST-2; section 23). */
   readonly revenue: RevenueView;
@@ -66,12 +86,86 @@ export interface OpenRecovery {
   readonly daysLeft: number;
 }
 
-/** GET …/studio/posts: a page of posts with how often each was bought. */
-export interface StudioPostsView extends PostPageView {
-  readonly sales: readonly { readonly postId: string; readonly sales: number }[];
+/** A scheduled post as «Geplant» lists it. */
+export interface UpcomingPost {
+  readonly postId: string;
+  readonly title: string;
+  readonly publishAt: string;
 }
 
-export type PostFilterKind = 'all' | 'live' | 'drafts';
+/** What a post brought (F-87): shown, bought, earned; revenue null before the first sale. */
+export interface PostFigures {
+  readonly postId: string;
+  readonly sales: number;
+  readonly views: number;
+  readonly revenue: ConvertedView | null;
+}
+
+/** GET …/studio/posts: a page of posts with their figures. */
+export interface StudioPostsView extends PostPageView {
+  readonly figures: readonly PostFigures[];
+}
+
+export type PostFilterKind = 'all' | 'live' | 'scheduled' | 'drafts';
+
+/** The longest part of a title «Beitrag suchen» sends (as the API). */
+export const POST_SEARCH_MAX = 100;
+
+/** The query of GET …/studio/posts. */
+export function postsQuery(filter: PostFilterKind, search: string, cursor: string | null): string {
+  const query = new URLSearchParams({ filter });
+  const q = search.trim().slice(0, POST_SEARCH_MAX);
+  if (q !== '') query.set('q', q);
+  if (cursor !== null) query.set('cursor', cursor);
+  return query.toString();
+}
+
+/** Where a post stands at `now`: live, still to come, or a draft. */
+export function postStateAt(
+  post: Pick<PostEditView, 'status' | 'publishAt'>,
+  now: Date,
+): 'live' | 'scheduled' | 'draft' {
+  if (post.status === 'published') return 'live';
+  if (post.status === 'scheduled' && post.publishAt !== null) {
+    return new Date(post.publishAt).getTime() <= now.getTime() ? 'live' : 'scheduled';
+  }
+  return 'draft';
+}
+
+/** The picture the list shows for a post: its first ready picture; null for none. */
+export function postPictureOf(post: Pick<PostEditView, 'media'>): string | null {
+  return (
+    post.media.find((media) => media.purpose === 'image' && media.status === 'ready')?.id ?? null
+  );
+}
+
+/** A day of «Geplant»'s week, with the scheduled posts that go live on it. */
+export interface PlannedDay {
+  readonly day: CalendarDate;
+  /** `YYYY-MM-DD`, for keys. */
+  readonly key: string;
+  readonly today: boolean;
+  readonly posts: readonly UpcomingPost[];
+}
+
+/** The week of `now` in Zurich, Monday to Sunday, with the posts planned on each day. */
+export function plannedWeek(upcoming: readonly UpcomingPost[], now: Date): PlannedDay[] {
+  const today = dayOf(PLATFORM_TIME_ZONE, now);
+  const monday = startOfWeek(today);
+  const todayKey = formatCalendarDate(today);
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = addDays(monday, index);
+    const key = formatCalendarDate(day);
+    return {
+      day,
+      key,
+      today: key === todayKey,
+      posts: upcoming.filter(
+        (post) => formatCalendarDate(dayOf(PLATFORM_TIME_ZONE, new Date(post.publishAt))) === key,
+      ),
+    };
+  });
+}
 
 export type MemberStatus = 'active' | 'past_due' | 'paused' | 'canceled' | 'ended';
 

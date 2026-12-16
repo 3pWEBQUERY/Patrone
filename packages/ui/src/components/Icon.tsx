@@ -93,6 +93,9 @@ const paths = {
   ),
   // From the start page: the watch list, the menu, the search and the categories.
   bookmark: <path d="M6 4h12v17l-6-4-6 4z" />,
+  link: (
+    <path d="M10 14a4 4 0 0 0 5.7 0l3.2-3.2a4 4 0 0 0-5.7-5.7l-1.1 1.1M14 10a4 4 0 0 0-5.7 0l-3.2 3.2a4 4 0 0 0 5.7 5.7l1.1-1.1" />
+  ),
   menu: <path d="M3 7h18M3 12h18M3 17h18" />,
   find: (
     <>

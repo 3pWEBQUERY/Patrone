@@ -597,9 +597,16 @@ function editViewOf(
   };
 }
 
-/** Which posts the studio lists (template: «Alle», «Veröffentlicht», «Entwürfe»). */
-export type PostListFilter =
-  { readonly kind: 'all' } | { readonly kind: 'live' | 'drafts'; readonly now: Date };
+/**
+ * Which posts the studio lists (images of 16.12.2026: «Alle», «Veröffentlicht»,
+ * «Geplant», «Entwürfe»), and optionally a part of their title.
+ */
+export type PostListFilter = (
+  { readonly kind: 'all' } | { readonly kind: 'live' | 'scheduled' | 'drafts'; readonly now: Date }
+) & { readonly title?: string };
+
+/** The longest part of a title the studio searches for. */
+export const POST_TITLE_SEARCH_MAX = 100;
 
 /** Posts live at `now`: published, or scheduled and due (as isLive). */
 export function liveAt(now: Date): Prisma.PostWhereInput {
@@ -608,10 +615,42 @@ export function liveAt(now: Date): Prisma.PostWhereInput {
   };
 }
 
+/** Posts scheduled to go live after `now`. */
+export function upcomingAt(now: Date): Prisma.PostWhereInput {
+  return { status: 'scheduled', publishAt: { gt: now } };
+}
+
+/** The posts of a filter: live, coming, or the rest (drafts). */
+function listedWhere(only: PostListFilter): Prisma.PostWhereInput {
+  const title = only.title?.trim() ?? '';
+  const named: Prisma.PostWhereInput =
+    title === '' ? {} : { title: { contains: title, mode: 'insensitive' } };
+  if (only.kind === 'all') return named;
+  const kind =
+    only.kind === 'live'
+      ? liveAt(only.now)
+      : only.kind === 'scheduled'
+        ? upcomingAt(only.now)
+        : { NOT: { OR: [liveAt(only.now), upcomingAt(only.now)] } };
+  return { AND: [named, kind] };
+}
+
+/** One post as the studio edits it; null when there is none of the creator's. */
+export async function editorPost(
+  tenant: TenantDb,
+  currencies: readonly string[],
+  postId: string,
+): Promise<PostEditView | null> {
+  const [row] = await findPosts(tenant, { id: postId }, [{ id: 'asc' }], 1);
+  if (row === undefined) return null;
+  const rules = await loadPostRules(tenant, [row.id]);
+  return editViewOf(row, rules.get(row.id) ?? [], currencies);
+}
+
 /**
  * The posts of a creator as «Mein Bereich» lists them: all of them, drafts
  * and scheduled ones too, the newest first. The studio narrows them to the
- * live ones or the rest.
+ * live ones, the coming ones or the rest, and to a part of their title.
  */
 export async function editorPosts(
   tenant: TenantDb,
@@ -625,10 +664,7 @@ export async function editorPosts(
       : {
           OR: [{ createdAt: { lt: cursor.at } }, { createdAt: cursor.at, id: { lt: cursor.id } }],
         };
-  const where: Prisma.PostWhereInput =
-    only.kind === 'all'
-      ? after
-      : { AND: [after, only.kind === 'live' ? liveAt(only.now) : { NOT: liveAt(only.now) }] };
+  const where: Prisma.PostWhereInput = { AND: [after, listedWhere(only)] };
   const rows = await findPosts(
     tenant,
     where,
