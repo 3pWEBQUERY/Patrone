@@ -4,11 +4,14 @@ import {
   dayOf,
   formatCalendarDate,
   LATER_AREAS,
+  newMembersSince,
   PLATFORM_TIME_ZONE,
   startOfWeek,
   STUDIO_AREAS,
   type Area,
   type CalendarDate,
+  type IncomeBookingKind,
+  type RevenueKind,
   type StudioArea,
 } from '@aera/domain';
 import type { IconName } from '@aera/ui';
@@ -216,13 +219,51 @@ export function channelKey(channel: ChannelView): string {
   return channel === null ? 'unknown' : `${channel.kind}:${channel.name ?? ''}`;
 }
 
+/** A member in the list, with what they paid in all («Gesamtumsatz»). */
+export interface MemberRowView extends MemberView {
+  readonly revenue: ConvertedView;
+}
+
+/** One booking of a member's history («Verlauf»). */
+export interface MemberEventView {
+  readonly id: string;
+  readonly kind: IncomeBookingKind;
+  readonly reverses: 'refund' | 'dispute' | null;
+  readonly bookedAt: string;
+  readonly revenueKind: RevenueKind;
+  /** The post's title, the product's or the tier's name; null for a tip or a message. */
+  readonly subject: string | null;
+  /** The tier paid for before, when it was another one. */
+  readonly previousTier: string | null;
+}
+
+/** One member as the column on the right shows them (images of 16.12.2026). */
+export interface MemberDetailView extends MemberRowView {
+  readonly purchases: number;
+  readonly messages: number;
+  readonly history: readonly MemberEventView[];
+  /** The conversation in the inbox; null without one. */
+  readonly conversationId: string | null;
+}
+
+/** How many members each segment holds, without the search. */
+export interface MemberSegmentsView {
+  readonly all: number;
+  readonly new: number;
+  readonly past_due: number;
+  readonly canceling: number;
+  readonly ended: number;
+  readonly tiers: readonly { readonly tierId: string; readonly count: number }[];
+}
+
 export interface MemberPageView {
-  readonly members: readonly MemberView[];
+  readonly members: readonly MemberRowView[];
   readonly next: string | null;
   /** Everyone who ever held a tier here. */
   readonly total: number;
   /** Those the segment and the search find. */
   readonly matching: number;
+  readonly segments: MemberSegmentsView;
 }
 
 // ── Where each area lives ──────────────────────────────────────────────
@@ -328,12 +369,80 @@ export function membersQuery(segment: string, search: string, cursor: string | n
 }
 
 /** The members on screen with a next page added; one already shown keeps its place. */
-export function withMorePeople(
-  shown: readonly MemberView[],
-  more: readonly MemberView[],
-): MemberView[] {
+export function withMorePeople<M extends MemberView>(shown: readonly M[], more: readonly M[]): M[] {
   const known = new Set(shown.map((member) => member.userId));
   return [...shown, ...more.filter((member) => !known.has(member.userId))];
+}
+
+/**
+ * Up to two letters for a member's round picture (images of 16.12.2026:
+ * «NB» for «Noah B.»): the first letters of the first two words of the
+ * name, or of the e-mail address before the @.
+ */
+export function memberInitials(label: string): string {
+  const words = (label.split('@')[0] ?? '')
+    .split(/[\s._+-]+/u)
+    .filter((word) => /\p{L}|\p{N}/u.test(word));
+  return words
+    .slice(0, 2)
+    .map((word) => [...word.replace(/^[^\p{L}\p{N}]+/u, '')][0] ?? '')
+    .join('')
+    .toLocaleUpperCase('de-CH');
+}
+
+/**
+ * The status in the list (images of 16.12.2026): «Neu» for an active member
+ * who joined this week, as the segment «Neu diese Woche» counts; else the
+ * membership's status.
+ */
+export function memberRowStatus(
+  member: Pick<MemberView, 'status' | 'since'>,
+  now: Date,
+): MemberStatus | 'new' {
+  if (member.status !== 'active') return member.status;
+  return new Date(member.since).getTime() >= newMembersSince(now).getTime() ? 'new' : 'active';
+}
+
+/** What a booking of the history says, before its words (see `MemberHistory`). */
+export type MemberEventText =
+  | { readonly kind: 'purchase'; readonly subject: string }
+  | { readonly kind: 'payment'; readonly tier: string | null }
+  | { readonly kind: 'change'; readonly from: string; readonly to: string | null }
+  | { readonly kind: 'paid'; readonly revenueKind: RevenueKind }
+  | {
+      readonly kind: 'refund' | 'dispute' | 'refundFailed' | 'disputeWon';
+      readonly subject: string | null;
+      readonly revenueKind: RevenueKind;
+    };
+
+/**
+ * A booking as the history tells it (images of 16.12.2026): «Kauf: …»,
+ * «Zahlung Studio-Pass», «Wechsel von Atelier zu Studio-Pass»; a tip or a
+ * message by its kind; refunds and disputes with what they took from.
+ */
+export function memberEventText(event: MemberEventView): MemberEventText {
+  const { subject, revenueKind } = event;
+  switch (event.kind) {
+    case 'payment':
+      if (revenueKind === 'membership') {
+        return event.previousTier === null
+          ? { kind: 'payment', tier: subject }
+          : { kind: 'change', from: event.previousTier, to: subject };
+      }
+      if ((revenueKind === 'post' || revenueKind === 'product') && subject !== null) {
+        return { kind: 'purchase', subject };
+      }
+      return { kind: 'paid', revenueKind };
+    case 'refund':
+    case 'dispute':
+      return { kind: event.kind, subject, revenueKind };
+    case 'reversal':
+      return {
+        kind: event.reverses === 'dispute' ? 'disputeWon' : 'refundFailed',
+        subject,
+        revenueKind,
+      };
+  }
 }
 
 // ── Exports (ST-6) ─────────────────────────────────────────────────────

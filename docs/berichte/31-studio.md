@@ -157,3 +157,59 @@ Teil 2 ist in fünf Stücke geteilt, je mit Commit: 2a Zahlen auf Start und Ausw
   - Im ersten Lauf schlug «shows the posts and offers» bei 390 px fehl (1 von 30). Der Test erwartete alle sechs Spalten, am Handy sind es absichtlich drei. Er prüft jetzt je nach Breite und läuft bei beiden Breiten grün.
 - Fotos: Die Szene hat jetzt eine Sammlung und einen Beitrag, der in zwei Tagen erscheint. Alle Fotos unter `bilder/31-studio/` sind erneuert.
 
+
+## Teil 2c: Mitglieder (16.12.2026)
+
+Vorgabe ist Bild 11 (`11-mitglieder.webp`). Fotos: `bilder/31-studio/mitglieder-1440-bild-aera.jpg` (links das Bild, rechts Aera), `mitglieder-1440-aera.jpg` und `mitglieder-390-aera.jpg`.
+
+### Was gebaut ist
+
+- **Kopf:** «Mitglieder. Wer dich unterstützt.» mit «CSV exportieren» rechts.
+- **Suche und Segmente in einer Zeile:**
+  - «Mitglied suchen» findet Name und E-Mail-Adresse wie bisher.
+  - Die Segmente tragen ihre Zahl: «Alle», «Neu diese Woche», «Zahlung fehlgeschlagen», «Kündigung vorgemerkt», dann «Gekündigt» und je Stufe mit Mitgliedern ein Segment.
+  - «Neu diese Woche» heisst: Mitglied seit Montag 00:00 in Zürich. Bisher galten die letzten 30 Tage.
+  - «Kündigung vorgemerkt» ist neu: Die Mitgliedschaft läuft noch, die Kündigung ist vorgemerkt. «Gekündigt» zeigt nur noch, wer nicht mehr Mitglied ist. Bisher standen dort beide.
+  - Die Zahlen kommen aus einer Abfrage je Seite (`Members.segments`, mit `count(*) FILTER` und `ROLLUP` je Stufe). Sie gelten ohne Suche, damit sie beim Tippen nicht springen. Nur das Team sieht sie (`memberSegments` in `@aera/access`).
+- **Tabelle wie auf dem Bild:**
+  - Spalten Mitglied (Kürzel im Kreis und Name), Stufe, Mitglied seit («03.2026»), Gesamtumsatz und Status.
+  - Der Status ist eine Pille: «Aktiv», «Zahlung fehlgeschlagen», «Kündigt per 31.12.», «Pausiert», «Gekündigt». Neue Mitglieder dieser Woche zeigen «Neu» ohne Rahmen.
+  - Unter der Tabelle «1 bis N von M» und «Mehr laden».
+  - Am Handy treten «Mitglied seit» und «Gesamtumsatz» zurück. Lange Adressen brechen um, statt die Tabelle zu verbreitern.
+- **Gesamtumsatz:**
+  - Das Brutto aller Zahlungen eines Mitglieds an diese Seite: Mitgliedschaft, Beiträge, Produkte, Trinkgeld und bezahlte Nachrichten. Erstattungen und Rückbuchungen ziehen ab, gewonnene Rückbuchungen zählen wieder.
+  - Gerechnet wird aus dem Kontobuch, wie bei den Einnahmen (`income.fanRevenue`): Zeilen je Konto summiert, dann `grossOf`. Jeder Tag wird zu seinem Kurs in die Hauptwährung der Seite umgerechnet.
+- **Spalte rechts mit dem gewählten Mitglied** (bisher ein Dialog):
+  - Kürzel gross, Name, «Atelier seit 12.2026», bei einem Namen auch die E-Mail-Adresse.
+  - Gesamtumsatz, Käufe (Beiträge und Produkte), Bezahlte Nachrichten, Herkunft (F-48) und Status mit den Daten von Pause und Kündigung.
+  - Notiz mit «Notiz speichern», wie bisher.
+  - «Verlauf»: die letzten zehn Buchungen, neueste zuerst. Beispiele: «Kauf: Preset-Paket Winter», «Zahlung Studio-Pass», «Wechsel von Atelier zu Studio-Pass», «Erstattung: …», «Rückbuchung: …». Der Wechsel kommt aus der vorherigen Zahlung derselben Mitgliedschaft (`income.fanHistory`); Gebühren für Rückbuchungen fehlen, sie betreffen nur die Seite.
+  - «Nachricht schreiben» öffnet das Gespräch mit diesem Mitglied im Postfach, wenn das Postfach eingeschaltet ist und ein Gespräch besteht.
+  - Zuerst ist das erste Mitglied gewählt. Am Handy steht die Spalte unter der Tabelle; die Wahl eines Mitglieds springt zu ihr.
+- **API:** `GET …/members` liefert je Mitglied den Gesamtumsatz und die Segmente. `GET …/members/:userId` liefert dazu Käufe, Nachrichten, Verlauf und die Kennung des Gesprächs. Neue Routen gibt es nicht. Die bestehenden stehen in der Mandantenmatrix, ebenso die neuen Funktionen in `db`.
+- **Wortlaut:** «Zahlung offen» heisst im Studio und in der CSV jetzt «Zahlung fehlgeschlagen», wie auf dem Bild. Für die Fans bleibt «Zahlung offen».
+- **Dabei behoben:** Seit Teil 1 zeigte der Admin-Bereich am Handy die Seitenleiste neben dem Dock; der Link «Support» stand doppelt. 13 Ende-zu-Ende-Tests der CI fielen bei 390 px deshalb aus. Die Leiste sitzt jetzt wie im Studio in der Seitenspalte, die am Handy verschwindet (eigener Commit `3c316c4`).
+
+### Abweichungen vom Bild
+
+- **«Top-Unterstützer» und «+ Segment anlegen» fehlen.** Weder PRD noch Bild sagen, wer Top-Unterstützer ist oder was ein eigenes Segment kann. Frage F-89 mit Vorschlag.
+- **«Gekündigt» und die Segmente je Stufe** gab es schon; sie stehen hinter denen des Bildes.
+- **«Forum» fehlt** in der rechten Spalte. Das Forum kommt mit Teil 6.
+- **«Gratis-Monat schenken» fehlt.** Es kommt mit Teil 4 (Gutscheine und Geschenke).
+- **«Nachricht schreiben»** steht nur da, wenn es schon ein Gespräch gibt. Ein Gespräch beginnen kann nur der Fan (D-1).
+- **Zeile «Status»** in der rechten Spalte, die das Bild nicht hat: Sie nennt die Daten von Pause und Kündigung, die vorher der Dialog zeigte.
+- **«Notiz speichern»:** Die Notiz speichert auf Knopfdruck, wie bisher. Das Bild zeigt keinen Knopf; ohne ihn ginge eine Notiz beim Wechsel des Mitglieds verloren.
+- **Seitenleiste ohne «Suchen» unten:** kommt mit Teil 2e.
+
+### Tests
+
+- `pnpm turbo run lint typecheck test` für domain, db, access, api, web und i18n: alle Aufgaben grün. Neu sind:
+  - `domain` (`studio.test.ts`, 14): die Woche ab Montag in Zürich, auch am Sonntagabend, am Montag um 00:30 und in der Sommerzeit; «canceling» als Segment.
+  - `db` (`income.test.ts`, `members.test.ts`: 27; `inbox.test.ts`: 30): Gesamtumsatz eines Fans über alle Arten mit Erstattung (CHF 40.90), Käufe und Nachrichten, Verlauf mit Wechsel der Stufe, Rückbuchung und deren Aufhebung ohne Gebühr, Grenzen und ungültige Kennungen; Segmentzahlen mit und ohne Suche, nichts von anderen Creatorn.
+  - `api` (`studio.test.ts`, 17): Segmente, Gesamtumsatz vor und nach einem Trinkgeld (CHF 5.00, dann 8.00), Verlauf, Gespräch, CSV mit «Zahlung fehlgeschlagen». Zusammen mit Zahlungsrettung, Admin, Schliessung, Auszahlungen und Mandantenmatrix: 446 bestanden.
+  - `web` (`model.test.ts`, 23): Kürzel aus Name oder Adresse, «Neu», Text der Einträge im Verlauf.
+- `pnpm format:check`: grün.
+- Browser (Chromium, 1440 und 390 px): `studio`, `herkunft`, `konto-loeschen`, `gallery`, `abnahme/barrierefreiheit` (mit axe) 60 von 60; `zahlungsrettung` 4 von 4. Für den Admin-Fehler: `auszahlung-link`, `auszahlungskontrolle`, `auth`, `tarif`, `moderation`, `erstattungen`, `auszahlung` 70 von 70.
+- Nach den Korrekturen am Aussehen nochmals: `studio`, `herkunft`, `konto-loeschen`, `abnahme/barrierefreiheit`, `zahlungsrettung` bei beiden Breiten 38 von 38.
+- Foto-Abläufe `report/studio` und `report/zahlungsrettung`, die die Mitglieder jetzt in der Spalte statt im Dialog suchen: 6 von 6. Ihre Fotos sind nicht erneuert.
+- Fotos: Der Vergleich bei 1440 px zeigte zuerst vier Abweichungen. Der Name lief rechts unter die zweite Zeile, das Datum stand als «12/2026», die Namen in der Tabelle waren unterstrichen, und über der Tabelle stand ein Titel. Alle vier sind behoben; der Titel bleibt für Screenreader. Erneuert sind nur die drei Fotos der Mitglieder.

@@ -202,6 +202,9 @@ export {
   type IncomeBooking,
   type IncomeFan,
   type PeriodTotal,
+  type FanCounts,
+  type FanEvent,
+  type FanRevenue,
   type PostRevenue,
   type RecurringFigure,
   type RefundState,
@@ -496,6 +499,7 @@ export {
   type MemberFilter,
   type MemberPage,
   type Members,
+  type MemberSegmentCounts,
   type MemberSummary,
   type RunningMembership,
 } from './members.js';

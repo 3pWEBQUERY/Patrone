@@ -27,7 +27,13 @@ import {
   type Viewer,
 } from '@aera/domain';
 import { messages, type Locale } from '@aera/i18n';
-import { incomeBookingView, revenueView, startFiguresOf } from './income.js';
+import {
+  convertedView,
+  incomeBookingView,
+  memberEventView,
+  revenueView,
+  startFiguresOf,
+} from './income.js';
 import { channelView } from './origins.js';
 import { liveAt, upcomingAt } from './posts.js';
 
@@ -268,14 +274,47 @@ export const memberView = z.object({
 });
 export type MemberView = z.infer<typeof memberView>;
 
+/** A member in the list, with what they paid in all («Gesamtumsatz»). */
+export const memberRowView = memberView.extend({ revenue: convertedView });
+export type MemberRowView = z.infer<typeof memberRowView>;
+
+/**
+ * One member as the column on the right shows them (images of 16.12.2026):
+ * what they paid, how often they bought and paid for a message, their latest
+ * bookings and their conversation in the inbox, if any.
+ */
+export const memberDetailView = memberRowView.extend({
+  /** Payments for posts and products («Käufe»). */
+  purchases: z.number().int(),
+  /** Payments for messages («Bezahlte Nachrichten»). */
+  messages: z.number().int(),
+  /** The latest bookings, newest first («Verlauf»). */
+  history: z.array(memberEventView),
+  /** The conversation with the member in the inbox (section 24); null without one. */
+  conversationId: z.string().nullable(),
+});
+export type MemberDetailView = z.infer<typeof memberDetailView>;
+
+/** How many members each segment holds, without the search (images of 16.12.2026). */
+export const memberSegmentsView = z.object({
+  all: z.number().int(),
+  new: z.number().int(),
+  past_due: z.number().int(),
+  canceling: z.number().int(),
+  ended: z.number().int(),
+  /** By the tier held now or last; tiers without members are missing. */
+  tiers: z.array(z.object({ tierId: z.string(), count: z.number().int() })),
+});
+
 export const memberPageView = z.object({
-  members: z.array(memberView),
+  members: z.array(memberRowView),
   /** Pass as `cursor` for the next members; null at the end. */
   next: z.string().nullable(),
   /** Everyone who ever held a tier here. */
   total: z.number().int(),
   /** Those the segment and the search find. */
   matching: z.number().int(),
+  segments: memberSegmentsView,
 });
 
 /** The names of these tiers, those in the trash too. */

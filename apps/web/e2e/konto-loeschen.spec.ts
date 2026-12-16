@@ -268,13 +268,11 @@ test.describe('Konto löschen', () => {
     const row = page.getByRole('row').filter({ hasText: 'Gelöschtes Konto' });
     await expect(row).toHaveCount(1);
     await expect(page.getByText(fan.email)).toHaveCount(0);
-    await expect(row.getByRole('button', { name: /^Notiz schreiben/ })).toHaveCount(0);
     await row.getByRole('button', { name: 'Gelöschtes Konto' }).click();
-    const member = page.getByRole('dialog', { name: 'Gelöschtes Konto' });
+    const member = page.getByRole('region', { name: 'Gelöschtes Konto' });
     await expect(member.getByText(/^Dieses Konto wurde gelöscht\./)).toBeVisible();
     await expect(member.getByRole('button', { name: 'Notiz speichern' })).toHaveCount(0);
     await expectNoBlockingFindings(page);
-    await member.getByRole('button', { name: 'Schliessen' }).click();
 
     // The creator deletes too: the dialog names the page that goes offline.
     const own = await openDialog(page);

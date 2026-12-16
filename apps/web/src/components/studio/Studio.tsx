@@ -3,11 +3,8 @@
 import {
   cityTooLong,
   formatMoney,
-  MEMBER_NOTE_MAX_LENGTH,
-  memberNoteTooLong,
   currencyOfCountry,
   money,
-  normalizeMemberNote,
   PAGE_CITY_MAX_LENGTH,
   PAGE_COLORS,
   PLATFORM_TIME_ZONE,
@@ -32,7 +29,6 @@ import {
   Spinner,
   SwitchList,
   SwitchRow,
-  TextAreaField,
   TextButton,
   TextField,
   useToast,
@@ -84,24 +80,18 @@ import {
   type PayoutsView,
   type PayoutStatus,
 } from '../page/payouts';
-import { useAccessText, useDay } from '../page/PostCards';
+import { useAccessText } from '../page/PostCards';
 import { accessLabel } from '../page/posts';
 import {
-  channelText,
   checkDiscount,
   discountFormOf,
   featureState,
   greetingOf,
-  membersQuery,
-  notePreview,
   shownArea,
   STUDIO_ICONS,
   studioPath,
-  withMorePeople,
   type DiscountForm,
   type MembershipSettingsView,
-  type MemberPageView,
-  type MemberStatus,
   type MemberView,
   plannedWeek,
   POST_SEARCH_MAX,
@@ -123,6 +113,7 @@ import {
 } from './Income';
 import { changePercent, type IncomeFilter } from './income';
 import { InsightsArea, MrrCard } from './Insights';
+import { MemberDialog, MembersArea } from './Members';
 import { ExportLink, Head, Kpi, NO_FIGURE, None, ReadTable } from './parts';
 import styles from './Studio.module.css';
 
@@ -193,6 +184,8 @@ export function Studio(props: StudioProps) {
   const [failed, setFailed] = useState(false);
   const { creatorId } = view;
   const [attempt, setAttempt] = useState(0);
+  // The conversation «Nachricht schreiben» opens in Community › Postfach, until the area is left.
+  const [conversation, setConversation] = useState<string | null>(null);
 
   // The figures follow every change of the offers, posts and sections.
   useEffect(() => {
@@ -252,12 +245,18 @@ export function Studio(props: StudioProps) {
     );
   }
 
+  // Going anywhere by the navigation or a button forgets the conversation asked for.
+  const go = (next: StudioArea, replace?: boolean) => {
+    setConversation(null);
+    onArea(next, replace);
+  };
   const panel = {
     heading,
     studio,
     setStudio,
     general,
     ...props,
+    onArea: go,
   };
 
   return (
@@ -265,7 +264,7 @@ export function Studio(props: StudioProps) {
       <Navigation
         studio={studio}
         area={shown}
-        onArea={onArea}
+        onArea={go}
         name={view.name}
         host={pageHost(view.address, view.settings.domain)}
       />
@@ -273,9 +272,23 @@ export function Studio(props: StudioProps) {
         {shown === 'start' && <StartArea {...panel} />}
         {shown === 'content' && <ContentArea {...panel} />}
         {shown === 'offers' && <OffersArea {...panel} />}
-        {shown === 'community' && <CommunityArea {...panel} />}
+        {shown === 'community' && <CommunityArea {...panel} conversation={conversation} />}
         {shown === 'live' && <LiveArea {...panel} />}
-        {shown === 'members' && <MembersArea {...panel} />}
+        {shown === 'members' && (
+          <MembersArea
+            heading={heading}
+            studio={studio}
+            view={view}
+            csrfToken={props.csrfToken}
+            secondFactor={props.secondFactor}
+            general={general}
+            onAddTier={() => props.onOpen({ kind: 'tier', id: null })}
+            onConversation={(id) => {
+              setConversation(id);
+              onArea('community');
+            }}
+          />
+        )}
         {shown === 'income' && <IncomeArea {...panel} />}
         {shown === 'insights' && (
           <InsightsArea
@@ -1413,7 +1426,14 @@ function withInbox(
     : { ...studio, inbox: { open: open.count, nextDeadline: open.nextDeadline } };
 }
 
-function CommunityArea({ heading, studio, setStudio, view, csrfToken }: PanelProps) {
+function CommunityArea({
+  heading,
+  studio,
+  setStudio,
+  view,
+  csrfToken,
+  conversation,
+}: PanelProps & { conversation: string | null }) {
   const t = useTranslations('studio');
   return (
     <>
@@ -1422,6 +1442,7 @@ function CommunityArea({ heading, studio, setStudio, view, csrfToken }: PanelPro
         <StudioInbox
           view={view}
           csrfToken={csrfToken}
+          initialOpenId={conversation}
           onOpen={(open) => setStudio(withInbox(studio, open))}
         />
       )}
@@ -1440,441 +1461,6 @@ function LiveArea({ heading, view, csrfToken }: PanelProps) {
         <Later name={t('live.streams')} text={t('live.streamsText')} />
       </Card>
     </>
-  );
-}
-
-// ── Members (ST-4) ───────────────────────────────────────────────────────
-
-function MembersArea(props: PanelProps) {
-  const { heading, studio, view, onOpen, general, secondFactor } = props;
-  const t = useTranslations('studio.members');
-  const nav = useTranslations('studio.nav');
-  const studioT = useTranslations('studio');
-  const offersT = useTranslations('studio.offers');
-  const settingsT = useTranslations('studio.settings');
-  const toast = useToast();
-  const [segment, setSegment] = useState('all');
-  const [search, setSearch] = useState('');
-  const [asked, setAsked] = useState('');
-  const [page, setPage] = useState<(MemberPageView & { query: string }) | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [open, setOpen] = useState<MemberView | null>(null);
-  const last = useRef(0);
-  // The first member of a page loaded with «Mehr laden», focused once it is drawn.
-  const focusNext = useRef<string | null>(null);
-  const told = useLatest(general);
-  const base = `/v1/creators/${view.creatorId}/members`;
-  const query = membersQuery(segment, asked, null);
-
-  // The search is asked once typing rests.
-  useEffect(() => {
-    const timer = setTimeout(() => setAsked(search), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  useEffect(() => {
-    const call = ++last.current;
-    void callApi<MemberPageView>(`${base}?${query}`).then((result) => {
-      if (call !== last.current) return;
-      setLoadingMore(false);
-      if (result.ok) setPage({ ...result.data, query });
-      else toast.show(told.current(result.code));
-    });
-  }, [base, query, toast, told]);
-  const loading = loadingMore || (page !== null && page.query !== query);
-
-  useEffect(() => {
-    const id = focusNext.current;
-    if (id === null) return;
-    focusNext.current = null;
-    document.querySelector<HTMLElement>(`[data-member="${id}"]`)?.focus();
-  }, [page]);
-
-  async function more() {
-    if (page?.next == null || loading) return;
-    const call = ++last.current;
-    setLoadingMore(true);
-    const result = await callApi<MemberPageView>(
-      `${base}?${membersQuery(segment, asked, page.next)}`,
-    );
-    if (call !== last.current) return;
-    setLoadingMore(false);
-    if (!result.ok) {
-      toast.show(general(result.code));
-      return;
-    }
-    setPage({
-      ...result.data,
-      query,
-      members: withMorePeople(page.members, result.data.members),
-    });
-    // The first new member takes the focus; «Mehr laden» may be gone.
-    focusNext.current = result.data.members[0]?.userId ?? null;
-  }
-
-  function noteSaved(member: MemberView) {
-    setPage((current) =>
-      current === null
-        ? current
-        : {
-            ...current,
-            members: current.members.map((entry) =>
-              entry.userId === member.userId ? member : entry,
-            ),
-          },
-    );
-  }
-
-  const exportLink = (
-    <ExportLink
-      kind="members"
-      creatorId={view.creatorId}
-      nothing={studio.members.total === 0 ? settingsT('noMembersToExport') : null}
-      secondFactor={secondFactor}
-      label={t('export')}
-    />
-  );
-
-  if (studio.members.total === 0) {
-    const noTier = view.tiers.length === 0;
-    return (
-      <>
-        <Head heading={heading} title={nav('members')} sub={studioT('subtitle.members')} />
-        <Card title={nav('members')}>
-          <None
-            title={t('none')}
-            action={
-              noTier ? (
-                <Button
-                  variant="line"
-                  size="small"
-                  icon="plus"
-                  data-create="tier"
-                  onClick={() => onOpen({ kind: 'tier', id: null })}
-                >
-                  {offersT('addTier')}
-                </Button>
-              ) : undefined
-            }
-          >
-            {noTier ? t('noneNoTier') : t('noneText')}
-          </None>
-        </Card>
-      </>
-    );
-  }
-
-  const segments = [
-    { value: 'all', label: t('filterAll') },
-    { value: 'new', label: t('filterNew') },
-    { value: 'past_due', label: t('filterPastDue') },
-    { value: 'ended', label: t('filterCancelled') },
-    ...view.tiers.map((tier) => ({ value: `tier:${tier.id}`, label: tier.name })),
-  ];
-  const members = page?.members ?? [];
-  return (
-    <>
-      <Head
-        heading={heading}
-        title={nav('members')}
-        sub={studioT('subtitle.members')}
-        action={exportLink}
-      />
-      <Card
-        title={nav('members')}
-        sub={
-          page === null ? undefined : (
-            <span aria-live="polite">
-              {t('count', { shown: members.length, total: page.total })}
-            </span>
-          )
-        }
-      >
-        <div className={styles.tools}>
-          <input
-            className={styles.search}
-            type="search"
-            value={search}
-            placeholder={t('search')}
-            aria-label={t('searchLabel')}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <ChipGroup
-            legend={t('segmentsLegend')}
-            hideLegend
-            name="studio-members"
-            value={segment}
-            onChange={setSegment}
-            options={segments}
-          />
-        </div>
-        {page === null ? (
-          <Spinner />
-        ) : members.length === 0 ? (
-          <None title={t('nobody')}>{t('nobodyText')}</None>
-        ) : (
-          <div className={[styles.tableWrap, loading && styles.loading].filter(Boolean).join(' ')}>
-            <table className={styles.grid}>
-              <thead>
-                <tr>
-                  <th>{t('columnName')}</th>
-                  <th>{t('columnTier')}</th>
-                  <th className={styles.hideS}>{t('columnSince')}</th>
-                  <th>{t('columnStatus')}</th>
-                  <th className={styles.hideS}>{t('columnNote')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {members.map((member) => (
-                  <MemberRow key={member.userId} member={member} onOpen={() => setOpen(member)} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {page?.next != null && (
-          <div className={styles.more}>
-            <Button variant="line" size="small" loading={loading} onClick={() => void more()}>
-              {t('more')}
-            </Button>
-          </div>
-        )}
-      </Card>
-      {open !== null && (
-        <MemberDialog
-          member={open}
-          creatorId={view.creatorId}
-          csrfToken={props.csrfToken}
-          onSaved={noteSaved}
-          onClosed={() => setOpen(null)}
-        />
-      )}
-    </>
-  );
-}
-
-/** Template: «7. Dez.»; with the year where it is not this one. */
-function useShortDay(): (iso: string) => string {
-  const format = useFormatter();
-  return (iso) => {
-    const date = new Date(iso);
-    const sameYear = date.getFullYear() === new Date().getFullYear();
-    return format.dateTime(date, {
-      day: 'numeric',
-      month: 'short',
-      ...(sameYear ? {} : { year: 'numeric' }),
-    });
-  };
-}
-
-/** The status as the template shows it: «Aktiv», «Zahlung offen», «Gekündigt»; and paused. */
-function MemberBadge({ status }: { status: MemberStatus }) {
-  const t = useTranslations('studio.members');
-  switch (status) {
-    case 'active':
-      return <Badge tone="live">{t('statusActive')}</Badge>;
-    case 'past_due':
-      return <Badge tone="warn">{t('statusPastDue')}</Badge>;
-    case 'paused':
-      return <Badge>{t('statusPaused')}</Badge>;
-    case 'canceled':
-    case 'ended':
-      return <Badge tone="off">{t('statusCancelled')}</Badge>;
-  }
-}
-
-/** The status in a member's details, with its dates. */
-function memberStatusText(
-  member: MemberView,
-  t: ReturnType<typeof useTranslations<'studio.members'>>,
-  date: (iso: string) => string,
-): string {
-  switch (member.status) {
-    case 'active':
-      return t('statusActive');
-    case 'past_due':
-      return t('statusPastDue');
-    case 'paused':
-      return member.resumesAt === null
-        ? t('statusPaused')
-        : t('pausedUntil', { date: date(member.resumesAt) });
-    case 'canceled':
-      return member.canceledAt === null || member.endsAt === null
-        ? t('statusCancelled')
-        : t('canceledOn', { date: date(member.canceledAt), end: date(member.endsAt) });
-    case 'ended':
-      return member.endedAt === null
-        ? t('statusCancelled')
-        : t('endedOn', { date: date(member.endedAt) });
-  }
-}
-
-function MemberRow({ member, onOpen }: { member: MemberView; onOpen: () => void }) {
-  const t = useTranslations('studio.members');
-  const shortDay = useShortDay();
-  return (
-    <tr>
-      <td>
-        <button type="button" className={styles.link} data-member={member.userId} onClick={onOpen}>
-          {member.email === null ? t('deletedAccount') : (member.name ?? member.email)}
-        </button>
-        {/* Template: the name, with the e-mail address small below it (F-46). */}
-        {member.email !== null && member.name !== null && <small>{member.email}</small>}
-      </td>
-      <td>{member.tier.name ?? t('tierGone')}</td>
-      <td className={styles.hideS}>{shortDay(member.since)}</td>
-      <td>
-        <MemberBadge status={member.status} />
-      </td>
-      <td className={styles.hideS}>
-        {member.email === null ? null : member.note === null ? (
-          <TextButton
-            className={styles.noteButton}
-            aria-label={t('writeNoteFor', { email: member.name ?? member.email })}
-            onClick={onOpen}
-          >
-            {t('writeNote')}
-          </TextButton>
-        ) : (
-          notePreview(member.note)
-        )}
-      </td>
-    </tr>
-  );
-}
-
-function MemberDialog({
-  member,
-  creatorId,
-  csrfToken,
-  onSaved,
-  onClosed,
-}: {
-  member: MemberView;
-  creatorId: string;
-  csrfToken: string;
-  onSaved: (member: MemberView) => void;
-  onClosed: () => void;
-}) {
-  const t = useTranslations('studio.members');
-  const channels = useTranslations('studio.channels');
-  const common = useTranslations('common');
-  const toast = useToast();
-  const general = useGeneralError();
-  const [open, setOpen] = useState(true);
-  const [note, setNote] = useState(member.note ?? '');
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [tooLong, setTooLong] = useState(false);
-  const formId = useId();
-  const noteId = useId();
-  const told = useRef<string | null>(null);
-  // Template: «7. Dezember», with the year where it is not this one.
-  const date = useDay();
-
-  const deleted = member.email === null;
-
-  // Template: the note takes the focus.
-  useEffect(() => {
-    document.getElementById(noteId)?.focus({ preventScroll: true });
-  }, [noteId]);
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const text = normalizeMemberNote(note);
-    if (memberNoteTooLong(text)) {
-      setTooLong(true);
-      document.getElementById(noteId)?.focus();
-      return;
-    }
-    if (saving) return;
-    setSaving(true);
-    setProblem(null);
-    void callApi<MemberView>(
-      `/v1/creators/${creatorId}/members/${encodeURIComponent(member.userId)}/note`,
-      { method: 'PUT', csrfToken, body: { text } },
-    ).then((result) => {
-      setSaving(false);
-      if (!result.ok) {
-        if (result.code === 'note_too_long') setTooLong(true);
-        else setProblem(general(result.code));
-        return;
-      }
-      onSaved(result.data);
-      told.current = text === '' ? t('noteRemoved') : t('noteSaved');
-      setOpen(false);
-    });
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onClose={() => {
-        onClosed();
-        // The toast would sit behind the dialog; it shows once it has closed.
-        if (told.current !== null) toast.show(told.current);
-      }}
-      title={member.email === null ? t('deletedAccount') : (member.name ?? member.email)}
-      lede={member.email !== null && member.name !== null ? member.email : undefined}
-      closeLabel={common('close')}
-      actions={
-        deleted ? undefined : (
-          <Button type="submit" form={formId} loading={saving}>
-            {t('saveNote')}
-          </Button>
-        )
-      }
-    >
-      <ul className={styles.facts}>
-        <li>
-          <Icon name="tick" />
-          <span>
-            {t('tier')}: <b>{member.tier.name ?? t('tierGone')}</b>
-          </span>
-        </li>
-        <li>
-          <Icon name="tick" />
-          <span>
-            {t('since')}: <b>{date(member.since)}</b>
-          </span>
-        </li>
-        <li>
-          <Icon name="tick" />
-          <span>
-            {t('status')}: <b>{memberStatusText(member, t, date)}</b>
-          </span>
-        </li>
-        <li data-member-origin>
-          <Icon name="tick" />
-          <span>
-            {t('origin')}: <b>{channelText(member.origin, channels)}</b>
-          </span>
-        </li>
-      </ul>
-      {deleted ? (
-        <p className={styles.gone}>{t('deletedText')}</p>
-      ) : (
-        <form id={formId} onSubmit={submit} noValidate>
-          <TextAreaField
-            id={noteId}
-            label={t('note')}
-            hint={t('noteHint')}
-            error={tooLong ? t('noteTooLong', { max: MEMBER_NOTE_MAX_LENGTH }) : undefined}
-            value={note}
-            rows={5}
-            onChange={(event) => {
-              setNote(event.target.value);
-              if (tooLong) setTooLong(memberNoteTooLong(normalizeMemberNote(event.target.value)));
-            }}
-          />
-          {problem !== null && (
-            <p className={styles.problem} role="alert">
-              {problem}
-            </p>
-          )}
-        </form>
-      )}
-    </Dialog>
   );
 }
 

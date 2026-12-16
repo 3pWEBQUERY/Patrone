@@ -467,6 +467,12 @@ describe('paid messages', () => {
       count: 0,
       nextDeadline: null,
     });
+    // The member's column counts it under «Bezahlte Nachrichten» (images of 16.12.2026).
+    expect(await ctx.db.income.fanCounts(s.creatorId, [s.fan.id])).toEqual([
+      { userId: s.fan.id, purchases: 0, messages: 1 },
+    ]);
+    const [event] = await ctx.db.income.fanHistory(s.creatorId, s.fan.id, 5);
+    expect(event).toMatchObject({ kind: 'payment', revenueKind: 'message', subject: null });
   });
 
   it('plans the transfer with the answer, for every open message in time', async () => {

@@ -147,13 +147,13 @@ test.describe('Zahlungsrettung', () => {
     await hydrated(view);
     await view.click();
     const member = page.getByRole('dialog', { name: fan.email });
-    await expect(member.getByText('Zahlung offen', { exact: true })).toBeVisible();
+    await expect(member.getByText('Zahlung fehlgeschlagen', { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(member).toBeHidden();
 
-    // «Mitglieder»: the segment «Zahlung offen» holds the member.
+    // «Mitglieder»: the segment «Zahlung fehlgeschlagen» holds the member.
     await page.goto('/studio/mitglieder');
-    const segment = page.getByRole('radio', { name: 'Zahlung offen' });
+    const segment = page.getByRole('radio', { name: 'Zahlung fehlgeschlagen 1' });
     await hydrated(segment);
     await segment.check();
     await expect(page.getByRole('button', { name: fan.email, exact: true })).toBeVisible();

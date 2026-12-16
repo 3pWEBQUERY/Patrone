@@ -212,48 +212,79 @@ test.describe('Studio', () => {
     await expect(page.getByText('Aktive Mitglieder').locator('..')).toContainText('52');
 
     await go(page, 'Mitglieder');
-    await expect(page.getByText('50 von 53 angezeigt')).toBeVisible();
-    await expect(page.getByRole('button', { name: ruth, exact: true })).toBeVisible();
+    await expect(page.getByText('1 bis 50 von 53')).toBeVisible();
+    // The segments with their sizes (images of 16.12.2026); the members joined a moment ago.
+    for (const name of [
+      'Alle 53',
+      'Neu diese Woche 52',
+      'Zahlung fehlgeschlagen 0',
+      'Kündigung vorgemerkt 0',
+      'Gekündigt 1',
+    ]) {
+      await expect(page.getByRole('radio', { name })).toBeVisible();
+    }
+    // The first member is open on the right, as in the images.
+    await expect(page.getByRole('region', { name: ruth })).toBeVisible();
+    await expect(page.getByRole('button', { name: ruth, exact: true })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
     await page.getByRole('button', { name: 'Mehr laden' }).click();
-    await expect(page.getByText('53 von 53 angezeigt')).toBeVisible();
+    await expect(page.getByText('1 bis 53 von 53')).toBeVisible();
     await expect(page.getByRole('button', { name: firstOfMore, exact: true })).toBeFocused();
     await expect(page.getByRole('button', { name: 'Mehr laden' })).toHaveCount(0);
     const ended = page.getByRole('row').filter({ hasText: otto });
     await expect(ended.getByText('Gekündigt', { exact: true })).toBeVisible();
+    const fresh = page.getByRole('row').filter({ hasText: ruth });
+    await expect(fresh.getByText('Neu', { exact: true })).toBeVisible();
+    if ((page.viewportSize()?.width ?? 1440) > 900) {
+      await expect(page.getByRole('columnheader', { name: 'Gesamtumsatz' })).toBeVisible();
+      await expect(fresh.getByRole('cell', { name: /^CHF\s0\.00$/ })).toBeVisible();
+    }
 
     // The search finds by address; the segments narrow the list.
     const search = page.getByRole('searchbox', { name: 'Mitglieder durchsuchen' });
+    await expect(search).toHaveAttribute('placeholder', 'Mitglied suchen');
     await search.fill('ruth-');
-    await expect(page.getByText('1 von 53 angezeigt')).toBeVisible();
+    await expect(page.getByText('1 bis 1 von 1')).toBeVisible();
     // A fan with a display name (F-46): the name, the address small below; found by both.
     const bea = page.getByRole('row').filter({ hasText: 'Bea Muster' });
     await search.fill('bea m');
-    await expect(page.getByText('1 von 53 angezeigt')).toBeVisible();
+    await expect(page.getByText('1 bis 1 von 1')).toBeVisible();
     await expect(bea.getByRole('button', { name: 'Bea Muster', exact: true })).toBeVisible();
     await expect(bea.getByText(/^bea-1-.*@example\.test$/)).toBeVisible();
+    await expect(bea.getByText('BM', { exact: true })).toBeVisible();
     await search.fill('niemand-hier');
     await expect(page.getByText('Niemand gefunden')).toBeVisible();
     await search.fill('');
-    await page.getByRole('radio', { name: 'Gekündigt' }).check();
-    await expect(page.getByText('1 von 53 angezeigt')).toBeVisible();
+    await page.getByRole('radio', { name: 'Gekündigt 1' }).check();
+    await expect(page.getByText('1 bis 1 von 1')).toBeVisible();
     await expect(page.getByRole('button', { name: otto, exact: true })).toBeVisible();
-    await page.getByRole('radio', { name: 'Alle' }).check();
-    await expect(page.getByText('50 von 53 angezeigt')).toBeVisible();
+    await page.getByRole('radio', { name: 'Alle 53' }).check();
+    await expect(page.getByText('1 bis 50 von 53')).toBeVisible();
     await expectNoBlockingFindings(page);
 
-    // A note: at most 600 characters, then saved and shown in the row.
+    // The member's column: figures, origin, note and history.
     await page.getByRole('button', { name: ruth, exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: ruth });
-    const note = dialog.getByLabel('Notiz');
-    await expect(note).toBeFocused();
-    await expect(dialog.getByText('Aktiv', { exact: true })).toBeVisible();
-    await expect(dialog.locator('[data-member-origin]')).toHaveText('Herkunft: Unbekannt');
+    const column = page.getByRole('region', { name: ruth });
+    const fact = (name: string) =>
+      column.locator('dl > div').filter({ hasText: name }).locator('dd');
+    await expect(fact('Gesamtumsatz')).toHaveText(/^CHF\s0\.00$/);
+    await expect(fact('Käufe')).toHaveText('0');
+    await expect(fact('Bezahlte Nachrichten')).toHaveText('0');
+    await expect(fact('Status')).toHaveText('Aktiv');
+    await expect(column.locator('[data-member-origin] dd')).toHaveText('Unbekannt');
+    await expect(column.getByText('Noch keine Zahlung.')).toBeVisible();
+    // No conversation with the member yet: nothing to write in.
+    await expect(column.getByRole('button', { name: 'Nachricht schreiben' })).toHaveCount(0);
+
+    // A note: at most 600 characters, then saved.
+    const note = column.getByLabel('Notiz');
     await note.fill('x'.repeat(601));
-    await dialog.getByRole('button', { name: 'Notiz speichern' }).click();
-    await expect(dialog.getByText('Eine Notiz hat höchstens 600 Zeichen.')).toBeVisible();
+    await column.getByRole('button', { name: 'Notiz speichern' }).click();
+    await expect(column.getByText('Eine Notiz hat höchstens 600 Zeichen.')).toBeVisible();
     await note.fill('Spielt selbst Bratsche.');
-    await dialog.getByRole('button', { name: 'Notiz speichern' }).click();
-    await expect(dialog).toBeHidden();
+    await column.getByRole('button', { name: 'Notiz speichern' }).click();
     await expect(toast(page, 'Notiz gespeichert.')).toBeVisible();
     if ((page.viewportSize()?.width ?? 1440) <= 900) {
       // Template: on the phone the toast sits above the dock.
@@ -265,17 +296,11 @@ test.describe('Studio', () => {
         })
         .toBeGreaterThanOrEqual(0);
     }
-    if ((page.viewportSize()?.width ?? 1440) > 900) {
-      await expect(page.getByRole('row').filter({ hasText: ruth })).toContainText(
-        'Spielt selbst Bratsche.',
-      );
-    }
     await page.reload();
     await page.getByRole('button', { name: ruth, exact: true }).click();
-    await expect(page.getByRole('dialog', { name: ruth }).getByLabel('Notiz')).toHaveValue(
+    await expect(page.getByRole('region', { name: ruth }).getByLabel('Notiz')).toHaveValue(
       'Spielt selbst Bratsche.',
     );
-    await page.keyboard.press('Escape');
 
     // Exports need a second factor (PRD 12).
     await go(page, 'Einstellungen');

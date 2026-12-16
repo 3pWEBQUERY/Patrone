@@ -26,6 +26,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-78, F-79 | Speicher für die Sicherung, Produktion auf Railway. |
 | F-85 | Adresse des Supports, sobald die Domain feststeht (F-23). |
 | F-88 | Entscheiden, ob es «Jetzt auszahlen» geben soll und wer die Gebühr trägt (Gebührenmodell). |
+| F-89 | Sagen, wer «Top-Unterstützer» ist und was ein eigenes Segment können soll. |
 | F-86 | Entscheiden, ob der Namensvergleich aus F-53 entfällt oder ob Aera die Angaben selbst erhebt. |
 
 ## Übersicht
@@ -119,6 +120,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-85 | Adresse des Supports | Adresse in Studio und E-Mails (F-53, F-75) | vor 29 | wartet auf F-23 (Antwort vom 16.12.2026) |
 | ~~F-87~~ | ~~Studio nach den Bildern vom 16.12.2026, Funktionen aus Stufe 2 und 3~~ | – | – | beantwortet |
 | F-88 | «Jetzt auszahlen»: Sofortauszahlung und ihre Gebühr | Teil 10 von Abschnitt 31 | vor Teil 10 | offen |
+| F-89 | Mitglieder: «Top-Unterstützer» und «Segment anlegen» | zwei Knöpfe in Teil 2c von Abschnitt 31 | – | offen |
 | F-86 | Namensvergleich beim Auszahlungskonto unter 18 | nichts | vor 29 | offen |
 
 ---
@@ -1693,4 +1695,17 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Vorschlag:** «Jetzt auszahlen» als gewöhnliche Auszahlung ausser der Reihe, ohne Sofortauszahlung, mit Stripes üblicher Laufzeit und ohne Zusatzgebühr; vorher klären, ob Stripe dafür etwas verlangt. Sofortauszahlungen erst, wenn das Gebührenmodell steht.
 - **Bis zur Antwort:** Kein «Jetzt auszahlen». Die Karte zeigt den Saldo und die nächste Auszahlung.
 - **Blockiert:** Teil 10 von Abschnitt 31, nur dieser Knopf.
+- **Antwort:** offen
+
+### F-89 Mitglieder: «Top-Unterstützer» und «Segment anlegen»
+- **Frage:** Wer gehört zu «Top-Unterstützer», und was soll «Segment anlegen» können?
+- **Hintergrund:**
+  - Das Bild «Mitglieder» vom 16.12.2026 zeigt neben «Alle», «Neu diese Woche», «Zahlung fehlgeschlagen» und «Kündigung vorgemerkt» ein Segment «Top-Unterstützer 25» und einen Knopf «+ Segment anlegen».
+  - Weder PRD noch Bild sagen, ab wann jemand Top-Unterstützer ist (die meisten Franken insgesamt, die obersten zehn Prozent, ein fester Betrag, in welchem Zeitraum) und welche Bedingungen ein eigenes Segment haben darf. Das erfinde ich nicht.
+  - Die übrigen Segmente sind gebaut, dazu «Gekündigt» und je Stufe ein Segment, die es vorher schon gab. Der Gesamtumsatz je Mitglied steht in der Tabelle; daraus liesse sich jede der Regeln oben ableiten.
+- **Vorschlag:**
+  - «Top-Unterstützer»: die zehn Prozent der Mitglieder mit dem höchsten Gesamtumsatz, mindestens eines, umgerechnet in die Hauptwährung der Seite, über die ganze Zeit.
+  - «Segment anlegen»: ein Name und eine Auswahl aus festen Bedingungen (Stufe, Status, Mitglied seit, Gesamtumsatz ab, Herkunft), mit «und» verknüpft. Gespeicherte Segmente erscheinen als weitere Knöpfe und lassen sich als CSV exportieren.
+- **Bis zur Antwort:** Beide Knöpfe fehlen. Alles andere auf dem Bild ist gebaut.
+- **Blockiert:** nur diese beiden Knöpfe in Teil 2c von Abschnitt 31.
 - **Antwort:** offen

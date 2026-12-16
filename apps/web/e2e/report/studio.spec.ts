@@ -187,18 +187,17 @@ test('studio areas next to the prototype', async ({ page }, info) => {
   await template.locator('[data-demo-switch]').check({ force: true });
   await templateTab(template, 'members');
   await aeraTab(product, '/mitglieder', 'Mitglieder');
-  await expect(product.getByText('6 von 6 angezeigt')).toBeVisible();
+  await expect(product.getByText('1 bis 6 von 6')).toBeVisible();
   await pair(page, 'mitglieder', width, await shot(template), await shot(product));
 
   // A member's note.
   await template.locator('#panel [data-member]').first().click();
   await template.waitForTimeout(300);
   await product.getByRole('button', { name: lena, exact: true }).click();
-  await expect(product.getByRole('dialog', { name: lena })).toBeVisible();
+  await expect(product.getByRole('region', { name: lena })).toBeVisible();
   await product.waitForTimeout(300);
   await pair(page, 'mitglied', width, await shot(template, false), await shot(product, false));
   await template.keyboard.press('Escape');
-  await product.keyboard.press('Escape');
 
   // The phone's «Mehr».
   if (width < 900) {

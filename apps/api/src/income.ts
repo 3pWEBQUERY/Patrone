@@ -840,3 +840,69 @@ export async function postFiguresOf(
     revenue: earned.get(postId) ?? null,
   }));
 }
+
+// ── The studio's members (images of 16.12.2026, «Mitglieder») ────────────
+
+/** How many bookings of a member the history shows («Verlauf»). */
+export const MEMBER_HISTORY_SIZE = 10;
+
+/**
+ * What each of these members paid the creator in all («Gesamtumsatz»):
+ * gross less refunds and disputes, each day at its own rate, in the page's
+ * main currency; zero for a member without bookings. The fans are the
+ * members the one access check found.
+ */
+export async function memberRevenueOf(
+  db: FiguresDb,
+  tenant: TenantDb,
+  userIds: readonly string[],
+): Promise<ReadonlyMap<string, ConvertedView>> {
+  if (userIds.length === 0) return new Map();
+  const [main, rows] = await Promise.all([
+    mainCurrencyOf(tenant),
+    db.income.fanRevenue(tenant.creatorId, userIds, PLATFORM_TIME_ZONE),
+  ]);
+  const amounts = new Map<string, DatedAmount[]>();
+  for (const row of rows) {
+    const own = amounts.get(row.userId) ?? [];
+    own.push({ day: row.day, amount: money(row.gross, row.currency) });
+    amounts.set(row.userId, own);
+  }
+  const rates = await ratesFor(db, main, [...amounts.values()].flat());
+  return new Map(
+    userIds.map((id) => [id, convertedViewOf(convertedSum(main, amounts.get(id) ?? [], rates))]),
+  );
+}
+
+/** One booking of a member's history. */
+export const memberEventView = z.object({
+  id: z.string(),
+  kind: z.enum(INCOME_BOOKING_KINDS),
+  /** For a reversal: the kind of booking it reverses. */
+  reverses: z.enum(['refund', 'dispute']).nullable(),
+  bookedAt: z.date(),
+  revenueKind: z.enum(REVENUE_KINDS),
+  /** The post's title, the product's or the tier's name; null for a tip or a message. */
+  subject: z.string().nullable(),
+  /** A membership payment for another tier than the one before: that tier («Wechsel von … zu …»). */
+  previousTier: z.string().nullable(),
+});
+export type MemberEventView = z.infer<typeof memberEventView>;
+
+/** A member's purchases, paid messages and latest bookings. */
+export async function memberFiguresOf(
+  db: FiguresDb,
+  creatorId: string,
+  userId: string,
+): Promise<{ purchases: number; messages: number; history: MemberEventView[] }> {
+  const [counts, history] = await Promise.all([
+    db.income.fanCounts(creatorId, [userId]),
+    db.income.fanHistory(creatorId, userId, MEMBER_HISTORY_SIZE),
+  ]);
+  const [own] = counts;
+  return {
+    purchases: own?.purchases ?? 0,
+    messages: own?.messages ?? 0,
+    history: history.map((event) => ({ ...event })),
+  };
+}

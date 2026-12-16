@@ -647,7 +647,7 @@ export {
   MEMBER_PAGE_SIZE,
   memberNoteTooLong,
   memberSegmentKey,
-  NEW_MEMBER_DAYS,
+  MEMBER_SEGMENTS,
   newMembersSince,
   normalizeMemberNote,
   parseMemberSegment,
@@ -659,6 +659,7 @@ export {
   studioNav,
   toCsv,
   type MemberSegment,
+  type FixedMemberSegment,
   type StudioArea,
 } from './creator/studio';
 export {

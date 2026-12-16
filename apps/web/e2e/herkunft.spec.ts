@@ -155,14 +155,13 @@ test.describe('Herkunft', () => {
     await expect(page.getByRole('img', { name: 'Mitglied geworden: 1' })).toBeVisible();
     await expectNoBlockingFindings(page);
 
-    // The member's dialog names the channel.
+    // The member's column names the channel (images of 16.12.2026).
     await page.goto('/studio/mitglieder');
     const member = page.getByRole('button', { name: fan.email, exact: true });
     await hydrated(member);
     await member.click();
-    const dialog = page.getByRole('dialog', { name: fan.email });
-    await expect(dialog.locator('[data-member-origin]')).toHaveText('Herkunft: Instagram');
-    await page.keyboard.press('Escape');
+    const column = page.getByRole('region', { name: fan.email });
+    await expect(column.locator('[data-member-origin] dd')).toHaveText('Instagram');
 
     // Deleted, the link no longer counts; the member keeps the channel.
     await page.goto('/studio/auswertungen');

@@ -75,11 +75,24 @@ export interface MemberSummary {
   readonly activeByTier: ReadonlyMap<string, number>;
 }
 
+/** How many members each segment holds, without a search. */
+export interface MemberSegmentCounts {
+  readonly all: number;
+  readonly new: number;
+  readonly past_due: number;
+  readonly canceling: number;
+  readonly ended: number;
+  /** Members by the tier they hold now or held last; tiers without any are missing. */
+  readonly byTier: ReadonlyMap<string, number>;
+}
+
 export interface Members {
   /** A page of the members, newest first (by `since`, then by id). */
   list(page: MemberPage): Promise<Member[]>;
   /** All members, and those the segment and the search find. */
   count(filter: MemberFilter): Promise<{ total: number; matching: number }>;
+  /** The size of every segment (images of 16.12.2026: «Alle 1'284», «Neu diese Woche 37»). */
+  segments(creatorId: string, now: Date, newSince: Date): Promise<MemberSegmentCounts>;
   /** One member; null for anyone who never held a tier at the creator. */
   one(creatorId: string, userId: string, now: Date): Promise<Member | null>;
   summary(creatorId: string, now: Date, joinedSince: Date): Promise<MemberSummary>;
@@ -164,21 +177,31 @@ const COLUMNS = Prisma.sql`
         n."text" AS "note", s."status" AS "membership_status", s."cancel_at", s."canceled_at",
         s."resume_at"`;
 
+/** The rows of "m", "s" a segment holds. */
+function inSegment(filter: Pick<MemberFilter, 'newSince'>, segment: MemberSegment): Prisma.Sql {
+  switch (segment.kind) {
+    case 'all':
+      return Prisma.sql`TRUE`;
+    case 'new':
+      return Prisma.sql`m."since" >= ${filter.newSince}`;
+    case 'past_due':
+      // «Zahlung fehlgeschlagen»: the running membership waits for a failed renewal (section 21).
+      return Prisma.sql`s."status" = 'past_due'`;
+    case 'canceling':
+      // «Kündigung vorgemerkt»: cancelled, it runs to the end of the period paid for.
+      return Prisma.sql`s."cancel_at" IS NOT NULL`;
+    case 'ended':
+      // «Gekündigt»: no tier in force and no membership running or paused.
+      return Prisma.sql`(NOT m."active" AND s."status" IS NULL)`;
+    case 'tier':
+      return Prisma.sql`m."tier_id" = ${segment.tierId}::uuid`;
+  }
+}
+
 function matches(filter: MemberFilter): Prisma.Sql {
   const search = filter.search.trim().toLowerCase();
   const segment = filter.segment;
-  const bySegment =
-    segment.kind === 'new'
-      ? Prisma.sql`m."since" >= ${filter.newSince}`
-      : segment.kind === 'past_due'
-        ? // «Zahlung offen»: the running membership waits for a failed renewal (section 21).
-          Prisma.sql`s."status" = 'past_due'`
-        : segment.kind === 'ended'
-          ? // «Gekündigt»: no tier in force and none paused, or cancelled to its end.
-            Prisma.sql`((NOT m."active" AND s."status" IS NULL) OR s."cancel_at" IS NOT NULL)`
-          : segment.kind === 'tier'
-            ? Prisma.sql`m."tier_id" = ${segment.tierId}::uuid`
-            : Prisma.sql`TRUE`;
+  const bySegment = segment.kind === 'all' ? Prisma.sql`TRUE` : inSegment(filter, segment);
   // E-mail addresses are stored in lower case (check constraint on users);
   // the display name is searched in lower case too (F-46). An empty search
   // finds everyone, deleted accounts included.
@@ -244,6 +267,39 @@ export function createMembers(client: PrismaClient): Members {
         ${withPeople(filter.creatorId)}`;
       const [row] = rows;
       return { total: row?.total ?? 0, matching: row?.matching ?? 0 };
+    },
+
+    async segments(creatorId, now, newSince) {
+      if (!isUuid(creatorId)) throw new RangeError('Members need a creator id');
+      const of = (kind: Exclude<MemberSegment['kind'], 'all' | 'tier'>) =>
+        Prisma.sql`count(*) FILTER (WHERE ${inSegment({ newSince }, { kind })})::int`;
+      const rows = await client.$queryRaw<
+        {
+          tier_id: string | null;
+          all: number;
+          new: number;
+          past_due: number;
+          canceling: number;
+          ended: number;
+        }[]
+      >`
+        ${membersOf(creatorId, now)}
+        SELECT CASE WHEN GROUPING(m."tier_id") = 1 THEN NULL ELSE m."tier_id" END AS "tier_id",
+               count(*)::int AS "all", ${of('new')} AS "new", ${of('past_due')} AS "past_due",
+               ${of('canceling')} AS "canceling", ${of('ended')} AS "ended"
+        ${withPeople(creatorId)}
+         GROUP BY ROLLUP (m."tier_id")`;
+      const totals = rows.find((row) => row.tier_id === null);
+      const byTier = new Map<string, number>();
+      for (const row of rows) if (row.tier_id !== null) byTier.set(row.tier_id, row.all);
+      return {
+        all: totals?.all ?? 0,
+        new: totals?.new ?? 0,
+        past_due: totals?.past_due ?? 0,
+        canceling: totals?.canceling ?? 0,
+        ended: totals?.ended ?? 0,
+        byTier,
+      };
     },
 
     async one(creatorId, userId, now) {

@@ -50,12 +50,13 @@ import {
   postPageView,
   type PostListFilter,
 } from '../posts.js';
-import { postFiguresOf, postFiguresView } from '../income.js';
+import { memberFiguresOf, memberRevenueOf, postFiguresOf, postFiguresView } from '../income.js';
 import {
   allMembers,
   auditExport,
   exportFileName,
   memberPageView,
+  memberDetailView,
   membersCsv,
   memberView,
   memberViewOf,
@@ -90,6 +91,13 @@ const areaParams = creatorParams.extend({ area: z.enum(AREAS) });
 const exportQuery = z.object({ locale: z.enum(locales).default('de-CH') });
 
 const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
+
+/** A member's «Gesamtumsatz»; every member asked for has one. */
+function paidBy<T>(revenue: ReadonlyMap<string, T>, userId: string): T {
+  const paid = revenue.get(userId);
+  if (paid === undefined) throw new Error('A member’s revenue is missing');
+  return paid;
+}
 
 /** The discount on cancelling (F-62, point 3): 5 to 90 % for 1 to 12 months, or off. */
 const membershipSettingsView = z.object({
@@ -329,31 +337,44 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
       const { cursor, q: search } = request.query;
       const after = cursor === undefined ? null : decodeCursor(cursor);
       const query = { creatorId: tenant.creatorId, segment, search };
-      const [found, counted] = await Promise.all([
+      const [found, counted, segments] = await Promise.all([
         app.access.membersOf(requester, {
           ...query,
           after: after === null ? null : { since: after.at, userId: after.id },
           limit: MEMBER_PAGE_SIZE + 1,
         }),
         app.access.countMembers(requester, query),
+        app.access.memberSegments(requester, tenant.creatorId),
       ]);
       const shown = found.slice(0, MEMBER_PAGE_SIZE);
-      const names = await tierNames(
-        tenant,
-        shown.map((member) => member.tierId),
-      );
-      const origins = await db.origins.ofMembers(
-        tenant.creatorId,
-        shown.map((member) => member.userId),
-      );
+      const ids = shown.map((member) => member.userId);
+      const [names, origins, revenue] = await Promise.all([
+        tierNames(
+          tenant,
+          shown.map((member) => member.tierId),
+        ),
+        db.origins.ofMembers(tenant.creatorId, ids),
+        memberRevenueOf(db, tenant, ids),
+      ]);
       const last = shown.at(-1);
       return {
-        members: shown.map((member) => memberViewOf(member, names, origins)),
+        members: shown.map((member) => ({
+          ...memberViewOf(member, names, origins),
+          revenue: paidBy(revenue, member.userId),
+        })),
         next:
           found.length > MEMBER_PAGE_SIZE && last !== undefined
             ? encodeCursor({ at: last.since, id: last.userId })
             : null,
         ...counted,
+        segments: {
+          all: segments.all,
+          new: segments.new,
+          past_due: segments.past_due,
+          canceling: segments.canceling,
+          ended: segments.ended,
+          tiers: [...segments.byTier].map(([tierId, count]) => ({ tierId, count })),
+        },
       };
     },
   );
@@ -364,20 +385,30 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
       config: team,
       schema: {
         tags: ['Studio'],
-        summary: 'One member with the team’s note',
+        summary:
+          'One member with the team’s note, what they paid, their purchases, paid messages and latest bookings',
         params: memberParams,
-        response: { 200: memberView },
+        response: { 200: memberDetailView },
       },
     },
     async (request) => {
       const { tenant, requester } = await teamOf(request, request.params.creatorId);
       const member = await app.access.memberOf(requester, tenant.creatorId, request.params.userId);
       if (member === null) throw notFound();
-      return memberViewOf(
-        member,
-        await tierNames(tenant, [member.tierId]),
-        await db.origins.ofMembers(tenant.creatorId, [member.userId]),
-      );
+      const { userId } = member;
+      const [names, origins, revenue, figures, conversation] = await Promise.all([
+        tierNames(tenant, [member.tierId]),
+        db.origins.ofMembers(tenant.creatorId, [userId]),
+        memberRevenueOf(db, tenant, [userId]),
+        memberFiguresOf(db, tenant.creatorId, userId),
+        tenant.conversation.findFirst({ where: { fanId: userId }, select: { id: true } }),
+      ]);
+      return {
+        ...memberViewOf(member, names, origins),
+        revenue: paidBy(revenue, userId),
+        ...figures,
+        conversationId: conversation?.id ?? null,
+      };
     },
   );
 

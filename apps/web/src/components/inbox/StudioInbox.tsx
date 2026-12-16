@@ -146,6 +146,8 @@ export interface StudioInboxProps {
   csrfToken: string;
   /** Each read of the list tells the paid messages still open (the task on «Start»). */
   onOpen: (open: OpenInbox) => void;
+  /** A conversation to show at once, e.g. from «Nachricht schreiben» in «Mitglieder». */
+  initialOpenId?: string | null;
 }
 
 /**
@@ -154,12 +156,12 @@ export interface StudioInboxProps {
  * settings, the team member's own e-mails and the templates. What the team
  * may read and send is decided by the API.
  */
-export function StudioInbox({ view, csrfToken, onOpen }: StudioInboxProps) {
+export function StudioInbox({ view, csrfToken, onOpen, initialOpenId = null }: StudioInboxProps) {
   const t = useTranslations('studio.community');
   const general = useGeneralError();
   const toast = useToast();
   const { creatorId } = view;
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialOpenId);
   const [listVersion, setListVersion] = useState(0);
   const [conversationVersion, setConversationVersion] = useState(0);
   const [templates, setTemplates] = useState<TemplatesView | null>(null);

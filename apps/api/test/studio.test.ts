@@ -80,6 +80,20 @@ interface MemberRow {
   canceledAt: string | null;
   resumesAt: string | null;
   note: string | null;
+  revenue: { amount: number; currency: string; converted: boolean; missing: string[] };
+}
+
+interface MemberDetail extends MemberRow {
+  purchases: number;
+  messages: number;
+  history: {
+    kind: string;
+    reverses: string | null;
+    revenueKind: string;
+    subject: string | null;
+    previousTier: string | null;
+  }[];
+  conversationId: string | null;
 }
 
 interface MemberPage {
@@ -87,6 +101,14 @@ interface MemberPage {
   next: string | null;
   total: number;
   matching: number;
+  segments: {
+    all: number;
+    new: number;
+    past_due: number;
+    canceling: number;
+    ended: number;
+    tiers: { tierId: string; count: number }[];
+  };
 }
 
 type Method = 'GET' | 'POST' | 'PUT';
@@ -558,7 +580,8 @@ describe('members (ST-4)', () => {
       made.creatorId,
       anna.id,
       { type: 'tier', id: basic.id },
-      { startsAt: new Date(Date.now() - 2 * DAY) },
+      // «Neu diese Woche»: a moment ago is this week, whatever the day.
+      { startsAt: new Date(Date.now() - 1000) },
     );
     await hold(
       made.creatorId,
@@ -597,6 +620,28 @@ describe('members (ST-4)', () => {
       (await members(m.who, m.creatorId, query)).members.map((row) => row.email);
     expect(await emails('?segment=new')).toEqual([m.anna.email]);
     expect(await emails('?segment=ended')).toEqual([m.cleo.email]);
+    expect(await emails('?segment=canceling')).toEqual([]);
+    // The chips count without the search; nobody here paid anything yet.
+    const searched = await members(m.who, m.creatorId, '?q=anna');
+    expect(searched.segments).toEqual({
+      all: 3,
+      new: 1,
+      past_due: 0,
+      canceling: 0,
+      ended: 1,
+      tiers: expect.arrayContaining([
+        { tierId: m.basic.id, count: 1 },
+        { tierId: m.plus.id, count: 1 },
+        { tierId: m.gone.id, count: 1 },
+      ]) as unknown,
+    });
+    expect(searched.segments.tiers).toHaveLength(3);
+    expect(searched.members[0]?.revenue).toEqual({
+      amount: 0,
+      currency: 'CHF',
+      converted: false,
+      missing: [],
+    });
     expect(await emails(`?segment=tier:${m.plus.id.toUpperCase()}`)).toEqual([m.ben.email]);
     expect(await emails('?q=SAMPLE')).toEqual([m.cleo.email]);
     expect(await members(m.who, m.creatorId, '?q=example')).toMatchObject({
@@ -789,13 +834,21 @@ describe('members with a membership (section 20)', () => {
       endsAt: endsAt?.toISOString(),
       canceledAt: canceledAt.toISOString(),
     });
-    // «Gekündigt» holds the cancelled membership; the paused one stays out of it.
-    const cancelled = await ok<MemberPage>(
-      who,
-      'GET',
-      `/v1/creators/${creatorId}/members?segment=ended`,
-    );
-    expect(cancelled.members.map((member) => member.userId)).toEqual([leaving.person.id]);
+    // «Kündigung vorgemerkt» holds the cancelled membership; «Gekündigt» only those who left.
+    const segment = async (name: string) =>
+      (
+        await ok<MemberPage>(who, 'GET', `/v1/creators/${creatorId}/members?segment=${name}`)
+      ).members.map((member) => member.userId);
+    expect(await segment('canceling')).toEqual([leaving.person.id]);
+    expect(await segment('ended')).toEqual([]);
+    expect(await segment('past_due')).toEqual([due.person.id]);
+    expect(list.segments).toMatchObject({
+      all: 4,
+      past_due: 1,
+      canceling: 1,
+      ended: 0,
+      tiers: [{ tierId: basic.id, count: 4 }],
+    });
     const one = await ok<MemberRow>(
       who,
       'GET',
@@ -803,11 +856,52 @@ describe('members with a membership (section 20)', () => {
     );
     expect(one).toMatchObject({ status: 'paused', tier: { id: basic.id, name: 'Basis' } });
 
+    // «Gesamtumsatz», «Käufe», «Bezahlte Nachrichten» and «Verlauf» of one member.
+    const chf = (amount: number) => ({ amount, currency: 'CHF', converted: false, missing: [] });
+    expect(shown.get(paid.person.id)?.revenue).toEqual(chf(500));
+    await payTestOrder(tenant, {
+      kind: 'tip',
+      amount: 300,
+      currency: 'CHF',
+      buyer: { kind: 'user', userId: paid.person.id },
+      locale: 'de-CH',
+      tipMessage: 'Merci!',
+    });
+    const detail = await ok<MemberDetail>(
+      who,
+      'GET',
+      `/v1/creators/${creatorId}/members/${paid.person.id}`,
+    );
+    expect(detail).toMatchObject({
+      revenue: chf(800),
+      purchases: 0,
+      messages: 0,
+      conversationId: null,
+    });
+    expect(
+      detail.history.map((event) => [
+        event.kind,
+        event.revenueKind,
+        event.subject,
+        event.previousTier,
+      ]),
+    ).toEqual([
+      ['payment', 'tip', null, null],
+      ['payment', 'membership', 'Basis', null],
+    ]);
+    const conversation = await client.conversation.create({
+      data: { creatorId, fanId: paid.person.id, lastMessageAt: new Date(), lastAuthor: 'fan' },
+    });
+    expect(
+      (await ok<MemberDetail>(who, 'GET', `/v1/creators/${creatorId}/members/${paid.person.id}`))
+        .conversationId,
+    ).toBe(conversation.id);
+
     const csv = await send(who, 'GET', `/v1/creators/${creatorId}/exports/members.csv`);
     const lines = csv.body.split('\r\n');
     const line = (email: string) => lines.find((entry) => entry.startsWith(`;${email};`));
     expect(line(paid.person.email)).toMatch(/;Aktiv;;$/);
-    expect(line(due.person.email)).toMatch(/;Zahlung offen;;$/);
+    expect(line(due.person.email)).toMatch(/;Zahlung fehlgeschlagen;;$/);
     expect(line(paused.person.email)).toMatch(/;Pausiert;;$/);
     expect(line(leaving.person.email)).toMatch(/;Gekündigt;;$/);
     const english = await send(
@@ -816,7 +910,7 @@ describe('members with a membership (section 20)', () => {
       `/v1/creators/${creatorId}/exports/members.csv?locale=en`,
     );
     expect(english.body).toContain(`${due.person.email};Basis;`);
-    expect(english.body).toMatch(/;Payment due;/);
+    expect(english.body).toMatch(/;Payment failed;/);
     expect(english.body).toMatch(/;Paused;/);
   });
 });

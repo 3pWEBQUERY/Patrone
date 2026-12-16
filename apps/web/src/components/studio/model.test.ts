@@ -10,6 +10,9 @@ import {
   areaOfSlugs,
   exportPath,
   featureState,
+  memberEventText,
+  memberInitials,
+  memberRowStatus,
   membersQuery,
   notePreview,
   plannedWeek,
@@ -19,6 +22,7 @@ import {
   shownArea,
   studioPath,
   withMorePeople,
+  type MemberEventView,
   type MemberView,
 } from './model';
 
@@ -102,6 +106,67 @@ describe('members', () => {
     expect(membersQuery('all', '', null)).toBe('segment=all');
     expect(membersQuery('new', '  anna@ ', null)).toBe('segment=new&q=anna%40');
     expect(membersQuery('tier:abc', '', 'next')).toBe('segment=tier%3Aabc&cursor=next');
+  });
+
+  it('takes two letters for the round picture (images of 16.12.2026)', () => {
+    expect(memberInitials('Noah B.')).toBe('NB');
+    expect(memberInitials('élif sahin')).toBe('ÉS');
+    expect(memberInitials('Mira')).toBe('M');
+    expect(memberInitials('anna-k3x@example.test')).toBe('AK');
+    expect(memberInitials('ben.muster+aera@example.test')).toBe('BM');
+    expect(memberInitials('«Lea» M.')).toBe('LM');
+    expect(memberInitials('')).toBe('');
+  });
+
+  it('shows «Neu» for an active member who joined this week, Monday in Zurich', () => {
+    // Wednesday, 16 December 2026: the week began on Monday the 14th at 00:00 CET.
+    const now = new Date('2026-12-16T12:00:00Z');
+    expect(memberRowStatus({ status: 'active', since: '2026-12-13T23:00:00Z' }, now)).toBe('new');
+    expect(memberRowStatus({ status: 'active', since: '2026-12-13T22:59:59Z' }, now)).toBe(
+      'active',
+    );
+    expect(memberRowStatus({ status: 'past_due', since: '2026-12-15T10:00:00Z' }, now)).toBe(
+      'past_due',
+    );
+    expect(memberRowStatus({ status: 'canceled', since: '2026-12-15T10:00:00Z' }, now)).toBe(
+      'canceled',
+    );
+  });
+
+  it('tells each booking of the history', () => {
+    const event = (more: Partial<MemberEventView>): MemberEventView => ({
+      id: 'e',
+      kind: 'payment',
+      reverses: null,
+      bookedAt: '2026-12-12T10:00:00Z',
+      revenueKind: 'membership',
+      subject: 'Studio-Pass',
+      previousTier: null,
+      ...more,
+    });
+    expect(memberEventText(event({}))).toEqual({ kind: 'payment', tier: 'Studio-Pass' });
+    expect(memberEventText(event({ previousTier: 'Atelier' }))).toEqual({
+      kind: 'change',
+      from: 'Atelier',
+      to: 'Studio-Pass',
+    });
+    expect(memberEventText(event({ revenueKind: 'product', subject: 'Preset-Paket' }))).toEqual({
+      kind: 'purchase',
+      subject: 'Preset-Paket',
+    });
+    expect(memberEventText(event({ revenueKind: 'tip', subject: null }))).toEqual({
+      kind: 'paid',
+      revenueKind: 'tip',
+    });
+    expect(
+      memberEventText(event({ kind: 'refund', revenueKind: 'post', subject: 'Demo' })),
+    ).toEqual({ kind: 'refund', subject: 'Demo', revenueKind: 'post' });
+    expect(
+      memberEventText(event({ kind: 'reversal', reverses: 'dispute', revenueKind: 'post' })),
+    ).toMatchObject({ kind: 'disputeWon' });
+    expect(
+      memberEventText(event({ kind: 'reversal', reverses: 'refund', revenueKind: 'post' })),
+    ).toMatchObject({ kind: 'refundFailed' });
   });
 
   it('adds the next page without showing anyone twice', () => {

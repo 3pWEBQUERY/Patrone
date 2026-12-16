@@ -200,6 +200,28 @@ describe('members of a creator', () => {
       total: 3,
       matching: 1,
     });
+    // The chips count without the search; another creator's members never count.
+    const other = await createCreator(ctx.client);
+    await held(other.creator.id, anna.id, someUuid(), daysAgo(2));
+    expect(await ctx.db.members.segments(creator.id, NOW, daysAgo(30))).toEqual({
+      all: 3,
+      new: 1,
+      past_due: 0,
+      canceling: 0,
+      ended: 1,
+      byTier: new Map([
+        [basic, 1],
+        [plus, 2],
+      ]),
+    });
+    expect(await ctx.db.members.segments(someUuid(), NOW, daysAgo(30))).toEqual({
+      all: 0,
+      new: 0,
+      past_due: 0,
+      canceling: 0,
+      ended: 0,
+      byTier: new Map(),
+    });
   });
 
   it('refuses what is not an id', async () => {
@@ -211,6 +233,7 @@ describe('members of a creator', () => {
     await expect(members.count(filter('nope'))).rejects.toThrow(RangeError);
     await expect(members.one('nope', fan.id, NOW)).rejects.toThrow(RangeError);
     await expect(members.summary('nope', NOW, NOW)).rejects.toThrow(RangeError);
+    await expect(members.segments('nope', NOW, NOW)).rejects.toThrow(RangeError);
     await expect(members.list(page(creator.id, { limit: 0 }))).rejects.toThrow(RangeError);
     const badTier: MemberSegment = { kind: 'tier', tierId: 'x' };
     expect(await members.list(page(creator.id, { segment: badTier }))).toEqual([]);
@@ -376,14 +399,28 @@ describe('members with a membership (section 20)', () => {
     });
     expect(await one(left.id)).toMatchObject({ active: false, membership: null });
 
-    // «Gekündigt»: those who left and those cancelled to their end; a pause is no leaving.
+    // «Gekündigt»: those who left; a pause is no leaving, a cancellation runs to its end.
     const cancelled = await ctx.db.members.list(page(creator.id, { segment: { kind: 'ended' } }));
-    expect(cancelled.map((member) => member.userId).sort()).toEqual(
-      [leaving.fan.id, left.id].sort(),
-    );
+    expect(cancelled.map((member) => member.userId)).toEqual([left.id]);
     expect(await ctx.db.members.count(filter(creator.id, { kind: 'ended' }))).toEqual({
       total: 5,
-      matching: 2,
+      matching: 1,
+    });
+    // «Kündigung vorgemerkt»: cancelled, with access to the end of the period.
+    const canceling = await ctx.db.members.list(
+      page(creator.id, { segment: { kind: 'canceling' } }),
+    );
+    expect(canceling.map((member) => member.userId)).toEqual([leaving.fan.id]);
+
+    // The size of every segment, for the chips (images of 16.12.2026).
+    const segments = await ctx.db.members.segments(creator.id, NOW, daysAgo(30));
+    expect(segments).toEqual({
+      all: 5,
+      new: 2,
+      past_due: 1,
+      canceling: 1,
+      ended: 1,
+      byTier: new Map([[tier.id, 5]]),
     });
 
     // «Zahlung offen»: only the membership waiting for a failed renewal (section 21).

@@ -195,6 +195,61 @@ async function backdate(creatorId: string, since: Date, ms: number) {
   }
 }
 
+/**
+ * Changes a Basis membership to Plus at `changedAt`: the invoice holds the
+ * difference for the rest of the period, CHF 9.90.
+ */
+async function upgradeToPlus(
+  s: Studio,
+  subscriptionId: string,
+  period: { periodStart: Date; periodEnd: Date },
+  changedAt: Date,
+) {
+  const { periodStart, periodEnd } = period;
+  const invoiceId = ref('in_test_update');
+  return payMembershipInvoice(
+    s.tenant,
+    {
+      subscriptionId,
+      userId: null,
+      providerInvoiceId: invoiceId,
+      providerPaymentId: ref('pi_test'),
+      providerChargeId: ref('ch_test'),
+      paymentMethod: 'card',
+      billingReason: 'subscription_update',
+      priceId: s.plusMonthly.id,
+      amount: 990,
+      periodStart: changedAt,
+      periodEnd,
+      paidAt: changedAt,
+      journal: paymentJournal({
+        creatorId: s.creator.id,
+        idempotencyKey: membershipPaymentKey(invoiceId),
+        occurredAt: changedAt,
+        split: splitPayment({
+          gross: money(990, 'CHF'),
+          tax: money(0, 'CHF'),
+          paymentFee: money(30, 'CHF'),
+          platformFee: money(20, 'CHF'),
+        }),
+      }),
+    },
+    {
+      status: 'active',
+      priceId: s.plusMonthly.id,
+      periodStart,
+      periodEnd,
+      cancelAt: null,
+      endedAt: null,
+      providerPaymentMethodId: ref('pm_test'),
+      pause: null,
+      change: null,
+      pending: null,
+      at: changedAt,
+    },
+  );
+}
+
 describe('income bookings', () => {
   it('lists each booking with the figures of the ledger and what it was for', async () => {
     const s = await studio();
@@ -731,6 +786,127 @@ describe('sums and shares', () => {
   });
 });
 
+describe('what one fan paid (images of 16.12.2026, «Mitglieder»)', () => {
+  it('adds up each fan by day, counts purchases and lists the history', async () => {
+    const s = await studio();
+    const other = await createUser(ctx.client);
+    const joinedAt = new Date(Date.now() - 3 * HOUR);
+    const { membership, payment } = await payTestMembership(
+      s.tenant,
+      { tierId: s.basic.id, priceId: s.monthly.id, userId: s.fan.id },
+      joinedAt,
+    );
+    expect(
+      (await upgradeToPlus(s, membership.id, payment, new Date(Date.now() - 2 * HOUR))).status,
+    ).toBe('paid');
+    const bought = await buyPost(s);
+    await payTestOrder(s.tenant, {
+      kind: 'product',
+      productId: s.product.id,
+      priceId: s.productPrice.id,
+      amount: 1500,
+      currency: 'CHF',
+      buyer: user(s.fan.id),
+      locale: 'de-CH',
+    });
+    await payTestOrder(s.tenant, {
+      kind: 'tip',
+      amount: 300,
+      currency: 'CHF',
+      buyer: user(s.fan.id),
+      locale: 'de-CH',
+      tipMessage: 'Merci!',
+    });
+    await refunded(s, bought.paymentId, 200);
+    await buyPost(s, other.id);
+
+    // 10.00 + 9.90 + 5.00 + 15.00 + 3.00 - 2.00, all today in Zurich.
+    const today = dayOf(TZ, new Date());
+    const revenue = await ctx.db.income.fanRevenue(s.creator.id, [s.fan.id, other.id], TZ);
+    const daysOf = (userId: string) => revenue.filter((row) => row.userId === userId);
+    const mine = daysOf(s.fan.id);
+    expect(mine.reduce((total, row) => total + row.gross, 0n)).toBe(4090n);
+    for (const row of mine) expect(row.currency).toBe('CHF');
+    expect(mine.at(-1)?.day).toEqual(today);
+    expect(daysOf(other.id)).toEqual([
+      { userId: other.id, day: today, currency: 'CHF', gross: 500n },
+    ]);
+    // The day is the day in Zurich; the membership three hours ago may be yesterday's.
+    expect(mine.map((row) => row.day)).toEqual(
+      [...new Set([dayOf(TZ, joinedAt), today].map((day) => JSON.stringify(day)))].map(
+        (day) => JSON.parse(day) as CalendarDate,
+      ),
+    );
+
+    expect(await ctx.db.income.fanCounts(s.creator.id, [s.fan.id, other.id, s.owner.id])).toEqual(
+      [
+        { userId: s.fan.id, purchases: 2, messages: 0 },
+        { userId: other.id, purchases: 1, messages: 0 },
+      ].sort((a, b) => (a.userId < b.userId ? -1 : 1)),
+    );
+
+    const history = await ctx.db.income.fanHistory(s.creator.id, s.fan.id, 10);
+    expect(
+      history.map((event) => [event.kind, event.revenueKind, event.subject, event.previousTier]),
+    ).toEqual([
+      ['refund', 'post', 'Demo', null],
+      ['payment', 'tip', null, null],
+      ['payment', 'product', 'Notenheft', null],
+      ['payment', 'post', 'Demo', null],
+      ['payment', 'membership', 'Plus', 'Basis'],
+      ['payment', 'membership', 'Basis', null],
+    ]);
+    expect(history.map((event) => event.reverses)).toEqual(history.map(() => null));
+    expect(await ctx.db.income.fanHistory(s.creator.id, s.fan.id, 2)).toEqual(history.slice(0, 2));
+    expect(await ctx.db.income.fanHistory(s.creator.id, s.owner.id, 10)).toEqual([]);
+    expect(await ctx.db.income.fanHistory(s.creator.id, 'nope', 10)).toEqual([]);
+    expect(await ctx.db.income.fanRevenue(s.creator.id, [], TZ)).toEqual([]);
+    expect(await ctx.db.income.fanCounts(s.creator.id, [])).toEqual([]);
+    await expect(ctx.db.income.fanRevenue(s.creator.id, ['nope'], TZ)).rejects.toThrow(RangeError);
+    await expect(ctx.db.income.fanCounts(s.creator.id, ['nope'])).rejects.toThrow(RangeError);
+    await expect(
+      ctx.db.income.fanRevenue(s.creator.id, [s.fan.id], 'Mars/Olympus'),
+    ).rejects.toThrow(RangeError);
+    await expect(ctx.db.income.fanHistory(s.creator.id, s.fan.id, 0)).rejects.toThrow(RangeError);
+  });
+
+  it('shows a dispute and its reversal, but not the provider’s fee', async () => {
+    const s = await studio();
+    const disputed = await buyPost(s);
+    const { dispute } = await recordDispute(s.tenant, {
+      paymentId: disputed.paymentId,
+      providerDisputeId: ref('dp_test'),
+      amount: money(500, 'CHF'),
+      reason: 'fraudulent',
+      providerStatus: 'needs_response',
+      evidenceDueBy: new Date(Date.now() + 10 * DAY),
+    });
+    await withdrawDispute(s.tenant, {
+      disputeId: dispute.id,
+      at: new Date(),
+      fee: money(1500, 'CHF'),
+      refundFeeBearer: 'platform',
+      disputeFeeBearer: 'creator',
+    });
+    await closeDispute(s.tenant, {
+      disputeId: dispute.id,
+      outcome: 'won',
+      providerStatus: 'won',
+      at: new Date(),
+      feeReturned: true,
+    });
+    const history = await ctx.db.income.fanHistory(s.creator.id, s.fan.id, 10);
+    expect(history.map((event) => [event.kind, event.reverses])).toEqual([
+      ['reversal', 'dispute'],
+      ['dispute', null],
+      ['payment', null],
+    ]);
+    // Withdrawn and given back: the fan paid 5.00 in the end.
+    const revenue = await ctx.db.income.fanRevenue(s.creator.id, [s.fan.id], TZ);
+    expect(revenue.reduce((total, row) => total + row.gross, 0n)).toBe(500n);
+  });
+});
+
 describe('recurring revenue', () => {
   it('counts the paid periods running at an instant, a year with its sum', async () => {
     const s = await studio();
@@ -781,49 +957,7 @@ describe('recurring revenue', () => {
       paidAt,
     );
     // Upgraded to Plus an hour later: the invoice holds the difference for the rest of the period.
-    const changedAt = new Date(Date.now() - HOUR);
-    const invoiceId = ref('in_test_update');
-    const result = await payMembershipInvoice(
-      s.tenant,
-      {
-        subscriptionId: membership.id,
-        userId: null,
-        providerInvoiceId: invoiceId,
-        providerPaymentId: ref('pi_test'),
-        providerChargeId: ref('ch_test'),
-        paymentMethod: 'card',
-        billingReason: 'subscription_update',
-        priceId: s.plusMonthly.id,
-        amount: 990,
-        periodStart: changedAt,
-        periodEnd: payment.periodEnd,
-        paidAt: changedAt,
-        journal: paymentJournal({
-          creatorId: s.creator.id,
-          idempotencyKey: membershipPaymentKey(invoiceId),
-          occurredAt: changedAt,
-          split: splitPayment({
-            gross: money(990, 'CHF'),
-            tax: money(0, 'CHF'),
-            paymentFee: money(30, 'CHF'),
-            platformFee: money(20, 'CHF'),
-          }),
-        }),
-      },
-      {
-        status: 'active',
-        priceId: s.plusMonthly.id,
-        periodStart: payment.periodStart,
-        periodEnd: payment.periodEnd,
-        cancelAt: null,
-        endedAt: null,
-        providerPaymentMethodId: ref('pm_test'),
-        pause: null,
-        change: null,
-        pending: null,
-        at: changedAt,
-      },
-    );
+    const result = await upgradeToPlus(s, membership.id, payment, new Date(Date.now() - HOUR));
     expect(result.status).toBe('paid');
     expect(await ctx.db.income.recurringAt(s.creator.id, new Date())).toEqual([
       { currency: 'CHF', payingMembers: 1, monthly: 2000n, yearly: 0n },
@@ -1162,6 +1296,9 @@ describe('tenancy', () => {
     expect(await ctx.db.income.recurringAt(c, new Date())).toEqual([]);
     expect(await ctx.db.income.newMembers(c, from, to)).toEqual([]);
     expect(await ctx.db.income.revenueByPost(c, null, null, TZ)).toEqual([]);
+    expect(await ctx.db.income.fanRevenue(c, [theirs.fan.id, member.id], TZ)).toEqual([]);
+    expect(await ctx.db.income.fanCounts(c, [theirs.fan.id, member.id])).toEqual([]);
+    expect(await ctx.db.income.fanHistory(c, member.id, 10)).toEqual([]);
     expect(await ctx.db.income.heldShare(c)).toEqual([]);
     expect(await ctx.db.income.unpaidInvoices(c, 10)).toEqual([]);
     expect(await ctx.db.income.unpaidCount(c)).toBe(0);
@@ -1189,6 +1326,9 @@ describe('tenancy', () => {
       income.newMembers(bad, from, to),
       income.cancellations(bad, from, to),
       income.revenueByPost(bad, null, null, TZ),
+      income.fanRevenue(bad, [], TZ),
+      income.fanCounts(bad, []),
+      income.fanHistory(bad, member.id, 1),
       income.heldShare(bad),
       income.firstBookingAt(bad),
       income.summarizeNext(bad, TZ, new Date()),

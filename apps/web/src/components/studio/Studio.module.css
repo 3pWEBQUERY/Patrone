@@ -1242,3 +1242,206 @@
   flex-wrap: wrap;
   margin-top: 8px;
 }
+
+/* ── Members (images of 16.12.2026, «Mitglieder») ── */
+.memberTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+}
+.membersGrid tr[data-selected] td {
+  background: var(--paper);
+}
+.membersGrid tr[data-selected] td:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.membersGrid tr[data-selected] td:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.memberCell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.memberCell > span:last-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+/* Template: the name in the table is plain text, the row says it is chosen. */
+.memberCell .link {
+  /* «anywhere», so that a long address narrows the column on the phone. */
+  overflow-wrap: anywhere;
+  text-decoration-color: transparent;
+}
+.memberCell .link:hover {
+  text-decoration-color: var(--ink);
+}
+/* Template: the list has no title of its own; screen readers still hear it. */
+.listCard > div:first-child {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.initials {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--desk);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #45424f;
+}
+.initialsLarge {
+  width: 56px;
+  height: 56px;
+  font-size: 19px;
+  font-weight: 500;
+}
+.newBadge {
+  display: inline-block;
+  padding: 3px 9px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.range {
+  margin-top: 14px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.memberCard h2 {
+  font-size: 19px;
+}
+/* The picture at the left of the head, the name and «Studio-Pass seit
+   03.2026» beside it; a long address wraps there and never runs below it. */
+.memberCard > div:first-child > div {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 56px;
+  padding-left: 70px;
+}
+.memberHead {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.memberHead .initialsLarge {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.memberHead:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+.memberMail {
+  margin-top: -4px;
+  padding-left: 70px;
+  font-size: 13.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.memberFacts {
+  display: grid;
+  margin-top: 8px;
+}
+.memberFacts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.memberFacts dt {
+  color: var(--muted);
+}
+.memberFacts dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.memberNote {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  margin-top: 20px;
+}
+.memberNote > :first-child {
+  width: 100%;
+}
+.history {
+  margin-top: 22px;
+}
+.history h3 {
+  font-size: 15.5px;
+  font-weight: 600;
+}
+.history ol {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+/* The line of the history, from dot to dot. */
+.history ol::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 4px;
+  width: 1px;
+  background: var(--line);
+  content: '';
+}
+.history li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 54px 1fr;
+  gap: 10px;
+  padding-left: 22px;
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+.history li::before {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #d8d1c4;
+  content: '';
+}
+.history time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.historyNone {
+  margin-top: 10px;
+  font-size: 14.5px;
+  color: var(--muted);
+}
+.memberActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+@media (max-width: 760px) {
+  .memberTools .search.postSearch {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
