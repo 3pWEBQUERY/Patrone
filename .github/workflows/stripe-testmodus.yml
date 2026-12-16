@@ -35,6 +35,7 @@ jobs:
       STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_CI_PUBLISHABLE_KEY }}
     steps:
       - name: Check that the sandbox's keys are there
+        id: keys
         run: |
           missing=""
           [ -n "$STRIPE_SECRET_KEY" ] || missing="$missing STRIPE_CI_SECRET_KEY"
@@ -122,14 +123,15 @@ jobs:
         run: pnpm exec playwright test --config playwright.stripe.config.ts
 
       - name: Show what the Stripe CLI forwarded
-        if: always()
+        # Without the keys nothing was started; only the check above should fail.
+        if: always() && steps.keys.outcome == 'success'
         run: |
           docker logs stripe-listen 2>&1 \
             | sed -E 's/whsec_[A-Za-z0-9]+/[secret]/g; s/(sk|rk)_test_[A-Za-z0-9]+/[key]/g' \
             | tail -n 200 || true
 
       - name: Keep the Playwright report
-        if: failure()
+        if: failure() && steps.keys.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-stripe
@@ -137,7 +139,7 @@ jobs:
           retention-days: 7
 
       - name: Stop services
-        if: always()
+        if: always() && steps.keys.outcome == 'success'
         run: |
           docker rm --force stripe-listen || true
           docker compose down --volumes

@@ -26,17 +26,17 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 7 | Angebote ohne Zahlung: Stufen, Follower, Produkte, Trinkgeld, Preise | – | erledigt |
 | 8 | Beiträge und Verkaufseinstellungen | – | erledigt |
 | 9 | Vorschau hinter Milchglas | **4** | erledigt |
-| 10 | Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen | – | erledigt; Kommentare und Serien blockiert (F-46, F-47) |
-| 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | erledigt; Kurzlinks und UTM blockiert (F-48) |
-| 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | erledigt; Spalten Name und Herkunft der Mitglieder blockiert (F-46, F-48) |
-| 13 | Startseite und Entdeckungs-Feed | – | erledigt; Favicon offen (F-68), Vergleich mit Patreon wartet auf Quelle und Datum (F-28) |
+| 10 | Sammlungen, Suche, Kommentare, Beitrags-E-Mails, Benachrichtigungen | – | erledigt; Kommentare und Serien nachgebaut in Abschnitt 30 (F-46, F-47) |
+| 11 | Checkliste, Veröffentlichen, Link-Seite, Suchmaschinen | – | erledigt; Kurzlinks und Herkunft nachgebaut in Abschnitt 30 (F-48) |
+| 12 | Studio: Navigation, Start, Inhalte, Angebote, Mitglieder, Einstellungen | 14 (Teil) | erledigt; Name und Herkunft der Mitglieder nachgebaut in Abschnitt 30 (F-46, F-48) |
+| 13 | Startseite und Entdeckungs-Feed | – | erledigt; Favicon nachgebaut in Abschnitt 30 (F-68), Vergleich mit Patreon wartet auf Quelle und Datum (F-28) |
 | 13a | Neue Startseite als Scroll-Seite (Auftrag vom 14.12.2026, F-83) | – | erledigt; F-83 beantwortet, die gebaute Seite ist die Vorgabe für `/`; auf der Vorschau und auf dem Standardzweig (F-84) |
-| 14 | Admin und Moderation | **13** | erledigt; Meldegründe, Erklärung, Widerspruch und Rückmeldung offen (F-49), automatische Upload-Prüfung blockiert (F-20) |
-| 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | erledigt (Löschung mit Auszahlungskonto wartet auf F-54) |
+| 14 | Admin und Moderation | **13** | erledigt; Meldegründe, Widerspruch und Rückmeldung nachgebaut in Abschnitt 30 (F-49), automatische Upload-Prüfung blockiert (F-20) |
+| 15 | Fan-Bereich: Bibliothek, Datenexport, Kontolöschung | – | erledigt; Löschung mit Auszahlungskonto nachgebaut in Abschnitt 30 (F-54) |
 | 16 | Video mit adaptivem Streaming | – | blockiert (F-22) |
 | 17 | Eigene Domain mit TLS | **12** | blockiert (F-23) |
 | | **HALT B** | | |
-| 18 | Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung | **10** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Weg nach einer Ablehnung offen (F-53) |
+| 18 | Zahlungsschicht, Stripe Connect, Webhooks, Auszahlung | **10** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Weg nach einer Ablehnung nachgebaut in Abschnitt 30 (F-53) |
 | 19 | Checkout und Einmalkäufe | 2 (Teil) | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 20 | Mitgliedschaften: Abo, TWINT, Pause, Wechsel, Kündigung | **2, 3, 6** | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26) |
 | 20a | Seite auslaufen lassen: offline nehmen mit laufenden Mitgliedschaften (F-13) | – | fertig |
@@ -47,9 +47,10 @@ Dieser Plan gilt für alle vier Stufen. Ausgeführt wird Stufe 1. Stufen 2 bis 4
 | 25 | Stream-Alerts | – | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Namen im Alert warten auf F-46 |
 | 26 | Patreon-Import und «Creator wirbt Creator» | **11** | blockiert (F-25) |
 | 27 | Admin: Zahlungen, Auszahlungssperren, Kennzahlen | – | erledigt; Prüfung im Stripe-Testmodus nicht gelaufen (F-26), Frühwarnungen nicht im Browser geprüft |
-| 28 | Abnahme Stufe 1: Zeitmessung, Mandanten- und Barrierefreiheitsprüfung, Qualität | **1, 15, 16** | offen |
+| 28 | Abnahme Stufe 1: Zeitmessung, Mandanten- und Barrierefreiheitsprüfung, Qualität | **1, 15, 16** | fertig; Stufe 1 nicht abgenommen (Schlussbericht 28: F-23, F-25, F-26) |
 | | **HALT C** | | |
-| 29 | Bereitstellung auf Railway (nur nach Zustimmung) | – | offen (Vorschau steht) |
+| 29 | Bereitstellung auf Railway (Freigabe vom 13.12.2026) | – | in Arbeit; Staging steht, Rest wartet auf F-78, F-79 und die Sandbox «Aera CI» (F-82) |
+| 30 | Entscheide aus den offenen Fragen umsetzen | – | erledigt |
 
 Die Reihenfolge folgt den Abhängigkeiten. Alles, was ohne Stripe geht, liegt vor HALT B. So bleibt Zeit, den Stripe-Testzugang einzurichten, ohne dass die Arbeit stockt. Blockierte Abschnitte (16, 17, 26) werden übersprungen und nachgeholt, sobald die Antwort da ist.
 
