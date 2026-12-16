@@ -1508,7 +1508,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /v1/pages/:address/visit': {
     tenancy: 'creator',
     auth: 'public',
-    // A's draft page counts no click; B's page does not know A's code.
+    // A's draft page counts no click and no visit (F-87); B's page does not know A's code.
     probes: (world) => [
       {
         method: 'POST',

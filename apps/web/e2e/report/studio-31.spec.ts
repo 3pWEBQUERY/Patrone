@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { openPage } from '../support/creator';
+import { createPrismaClient, databaseFromClient } from '@aera/db';
+import { payTestMembership } from '@aera/db/testing';
+import { openPage, pageOrigin } from '../support/creator';
 import { addMembers } from '../support/fans';
+import { setUpPayout } from '../support/shop';
+import { setUpSecondFactor } from '../support/creator';
 import { photoFolder, repo } from './prototypes';
 
 /**
@@ -70,6 +74,34 @@ async function writePost(page: Page, creatorId: string, csrfToken: string, title
   expect(response.status()).toBe(201);
 }
 
+/**
+ * Paid memberships of the tier, as the checkout books them (F-87): so that the
+ * start, the income and the insights have real figures.
+ */
+async function payMembers(creatorId: string, tierId: string, count: number) {
+  const url = process.env.DATABASE_URL;
+  if (url === undefined || url === '') throw new Error('DATABASE_URL is not set (see .env)');
+  const db = createPrismaClient(url, { maxConnections: 1 });
+  try {
+    const price = await db.price.findFirstOrThrow({
+      where: { creatorId, tierId, currency: 'CHF', interval: 'month' },
+    });
+    const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    for (let index = 0; index < count; index += 1) {
+      const user = await db.user.create({
+        data: { email: `zahlt-${index}-${run}@example.test`, locale: 'de-CH' },
+      });
+      await payTestMembership(
+        databaseFromClient(db).forCreator(creatorId),
+        { tierId, priceId: price.id, userId: user.id },
+        new Date(Date.now() - (index + 1) * 60_000),
+      );
+    }
+  } finally {
+    await db.$disconnect();
+  }
+}
+
 /** One picture: the image of 16.12.2026 on the left, Aera on the right. */
 async function pair(page: Page, name: string, image: string, aera: Buffer) {
   const sheet = await page.context().newPage();
@@ -112,6 +144,32 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     { label: 'lea' },
     { label: 'sarah', ended: true },
   ]);
+  await payMembers(creator.creatorId, tier, 2);
+  // The page goes live, and two guests arrive on it (F-87: «Vom Besuch zum
+  // Mitglied»). A context of its own would say «HeadlessChrome», which the
+  // API takes for a program and does not count.
+  await setUpSecondFactor(page, creator);
+  await setUpPayout(page, creator);
+  const published = await page.request.post(`/v1/creators/${creator.creatorId}/page/publish`, {
+    headers: { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN },
+  });
+  expect(published.status(), 'publish').toBe(200);
+  const userAgent = info.project.use.userAgent;
+  for (let index = 0; index < 2; index += 1) {
+    const guest = await page
+      .context()
+      .browser()
+      ?.newContext({
+        locale: 'de-CH',
+        ...(userAgent === undefined ? {} : { userAgent }),
+      });
+    if (guest === undefined) throw new Error('no browser');
+    const visitor = await guest.newPage();
+    const arrived = visitor.waitForResponse((response) => response.url().endsWith('/visit'));
+    await visitor.goto(pageOrigin(creator.address));
+    expect((await arrived).status()).toBe(204);
+    await guest.close();
+  }
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   for (const area of AREAS) {

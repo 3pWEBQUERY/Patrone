@@ -375,6 +375,7 @@ describe('tenant matrix (criterion 15)', () => {
     ).toEqual([{ id: world.a.shortLinkId, name: world.a.shortLinkName }]);
     expect(await client.shortLinkClickDay.count()).toBe(0);
     expect(await client.saleOrigin.count()).toBe(0);
+    expect(await client.pageVisitDay.count({ where: { creatorId: world.a.creatorId } })).toBe(0);
   });
 
   it('left creator A signed in and A’s link unused after all probes', async () => {

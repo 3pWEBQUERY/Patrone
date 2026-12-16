@@ -114,8 +114,8 @@ import {
   useConverted,
   useIncome,
 } from './Income';
-import type { IncomeFilter } from './income';
-import { InsightsArea } from './Insights';
+import { changePercent, type IncomeFilter } from './income';
+import { InsightsArea, MrrCard } from './Insights';
 import { ExportLink, Head, Kpi, NO_FIGURE, None, ReadTable } from './parts';
 import styles from './Studio.module.css';
 
@@ -420,6 +420,13 @@ function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken
     month: 'long',
     timeZone: PLATFORM_TIME_ZONE,
   });
+  const change = changePercent(revenue.today, revenue.yesterday);
+  const changeText = (value: number) =>
+    t('start.vsYesterday', {
+      change: format.number(value / 100, { style: 'percent', signDisplay: 'exceptZero' }),
+    });
+  const toneOf = (value: number): 'up' | 'down' | 'flat' =>
+    value > 0 ? 'up' : value < 0 ? 'down' : 'flat';
   const tasks = openTasks(view.launch).flatMap((item) => {
     const action = actionOf(item);
     return action === null ? [] : [{ item, action }];
@@ -453,19 +460,28 @@ function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken
         sub={t('subtitle.start')}
       />
       <div className={styles.kpis}>
-        <Kpi label={t('start.revenueToday')} value={converted(revenue.today)} />
+        <Kpi
+          label={t('start.revenueToday')}
+          value={converted(revenue.today)}
+          trend={change === null ? undefined : { text: changeText(change), tone: toneOf(change) }}
+        />
         <Kpi label={t('start.revenueMonth', { month })} value={converted(revenue.month)} />
         <Kpi label={t('start.activeMembers')} value={format.number(studio.members.active)} />
         <Kpi
           label={t('start.newMembers')}
-          value={format.number(revenue.newMembers)}
-          note={t('start.newMembersNote', { month })}
+          value={format.number(revenue.newMembersWeek)}
+          note={t('start.newMembersWeekNote')}
         />
       </div>
       <ConvertedNote sums={[revenue.today, revenue.month]} main={view.currency} />
-      {/* Images of 16.12.2026 (F-87): the payments wide on the left, the tasks on the right. */}
+      {/* Images of 16.12.2026 (F-87): the chart and the payments wide on the left, the tasks on the right. */}
       <div className={styles.split}>
-        <RecentPayments payments={studio.recentPayments} onAll={() => onArea('income')} />
+        <div className={styles.stack}>
+          {studio.recentPayments.length > 0 && (
+            <MrrCard creatorId={view.creatorId} main={view.currency} />
+          )}
+          <RecentPayments payments={studio.recentPayments} onAll={() => onArea('income')} />
+        </div>
         <Card title={t('start.tasks')}>
           {tasks.length === 0 && recoveries.length === 0 && closure === null && inbox === null ? (
             <None title={t('start.allDone')}>{t('start.allDoneText')}</None>

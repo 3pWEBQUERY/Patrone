@@ -50,12 +50,15 @@ export function Kpi({
   value,
   also,
   note,
+  trend,
   busy = false,
 }: {
   label: string;
   value: string;
   also?: string | undefined;
   note?: string;
+  /** A change shown as a badge, e.g. «+18 % gegenüber gestern» (F-87). */
+  trend?: { readonly text: string; readonly tone: 'up' | 'down' | 'flat' } | undefined;
   busy?: boolean;
 }) {
   return (
@@ -63,6 +66,11 @@ export function Kpi({
       <span>{label}</span>
       <b>{value}</b>
       {also !== undefined && <small>{also}</small>}
+      {trend !== undefined && (
+        <small className={styles.trend} data-tone={trend.tone}>
+          {trend.text}
+        </small>
+      )}
       {note !== undefined && <small>{note}</small>}
     </div>
   );

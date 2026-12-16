@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { arrivalOf, reportsArrival, visitPath, withoutShortLink } from './visit';
+import { arrivalOf, visitPath, withoutShortLink } from './visit';
 
 /**
  * The pages reported since the document loaded: once per load, however
@@ -12,8 +12,9 @@ import { arrivalOf, reportsArrival, visitPath, withoutShortLink } from './visit'
 const reported = new Set<string>();
 
 /**
- * Reports the visitor's arrival on the page once (F-48). A lost report is
- * a lost count, nothing more. Drawn only on the page itself, never in the
+ * Reports every visitor's arrival on the page once (F-48): it counts for
+ * «Vom Besuch zum Mitglied» (F-87) and, through a short link, as a click.
+ * A lost report is a lost count, nothing more. Drawn only on the page itself, never in the
  * team's preview.
  */
 export function VisitReport({ address, csrfToken }: { address: string; csrfToken: string | null }) {
@@ -23,7 +24,6 @@ export function VisitReport({ address, csrfToken }: { address: string; csrfToken
     const arrival = arrivalOf(window.location.href, document.referrer);
     const cleaned = withoutShortLink(window.location.href);
     if (cleaned !== null) window.history.replaceState(window.history.state, '', cleaned);
-    if (!reportsArrival(arrival, csrfToken !== null)) return;
     void fetch(visitPath(address), {
       method: 'POST',
       credentials: 'same-origin',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrivalOf, reportsArrival, shortLinkTarget, visitPath, withoutShortLink } from './visit';
+import { arrivalOf, shortLinkTarget, visitPath, withoutShortLink } from './visit';
 
 const platform = { domain: 'aera.test', webOrigin: 'http://aera.test:3000' };
 
@@ -21,13 +21,6 @@ describe('short links and arrivals (F-48)', () => {
       referrer: null,
     });
     expect(arrivalOf(`https://mira.aera.ch/?utm_source=${'x'.repeat(201)}`, '').source).toBeNull();
-  });
-
-  it('reports a short link for anybody and the rest only for a signed-in visitor', () => {
-    const plain = { link: null, source: 'ig', referrer: null };
-    expect(reportsArrival(plain, false)).toBe(false);
-    expect(reportsArrival(plain, true)).toBe(true);
-    expect(reportsArrival({ ...plain, link: 'abc2345' }, false)).toBe(true);
   });
 
   it('takes the code out of the address and keeps the rest', () => {

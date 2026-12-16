@@ -227,6 +227,14 @@ function prepareTestRoles(): Promise<void> {
 let checkoutSequence = 0;
 
 /**
+ * A reference no other test process makes at the same time: the time, this
+ * process's count and a random part (two workers start in the same ms).
+ */
+function testRef(): string {
+  return `${Date.now().toString(36)}_${(checkoutSequence++).toString(36)}_${randomBytes(3).toString('hex')}`;
+}
+
+/**
  * Opens and pays an order the way the checkout webhook does, for tests that
  * need a real sale: a card payment with 0.30 payment fee, 0.20 platform fee
  * and no tax.
@@ -238,7 +246,7 @@ export async function payTestOrder(
   /** The account of a guest's order (F-55); a signed-in buyer needs none. */
   guestAccountId: string | null = null,
 ): Promise<OrderRow> {
-  const ref = `${Date.now().toString(36)}_${(checkoutSequence++).toString(36)}`;
+  const ref = testRef();
   const opened = await openOrder(tenant, input);
   await attachCheckoutSession(tenant, opened.id, `cs_test_${ref}`);
   return payOpenTestOrder(tenant, opened, paidAt, guestAccountId);
@@ -254,7 +262,7 @@ export async function payOpenTestOrder(
   paidAt: Date = new Date(),
   guestAccountId: string | null = null,
 ): Promise<OrderRow> {
-  const ref = `${Date.now().toString(36)}_${(checkoutSequence++).toString(36)}`;
+  const ref = testRef();
   const result = await payOrder(tenant, {
     orderId: order.id,
     buyerId: guestAccountId,
@@ -294,7 +302,7 @@ export async function payTestMembership(
   },
   paidAt: Date = new Date(),
 ): Promise<{ membership: MembershipRow; payment: MembershipPaymentRow }> {
-  const ref = `${Date.now().toString(36)}_${(checkoutSequence++).toString(36)}`;
+  const ref = testRef();
   const opened = await openMembership(tenant, {
     tierId: input.tierId,
     priceId: input.priceId,
@@ -328,7 +336,7 @@ export async function payOpenTestMembership(
   paidAt: Date = new Date(),
   guestAccountId: string | null = null,
 ): Promise<{ membership: MembershipRow; payment: MembershipPaymentRow }> {
-  const ref = `${Date.now().toString(36)}_${(checkoutSequence++).toString(36)}`;
+  const ref = testRef();
   if (opened.providerSubscriptionId === null) {
     await attachProviderSubscription(tenant, opened.id, `sub_test_${ref}`);
   }

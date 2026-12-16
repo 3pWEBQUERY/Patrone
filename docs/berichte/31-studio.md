@@ -66,3 +66,47 @@ Weitere Abweichungen:
   - Ergebnis: 80 bestanden, 2 fehlgeschlagen. Beide Fehlschläge waren derselbe Test, «shows the posts and offers and opens them for editing», einmal je Breite. Er öffnete die Stufe über einen Klick auf ihren Namen; jetzt öffnet «Bearbeiten: {Stufe}» sie. Der Test ist angepasst und läuft danach bei beiden Breiten grün (2 bestanden).
   - Die Tests, die auf der Startseite des Studios die Überschrift «Start» erwarteten, erkennen jetzt die Begrüssung (`STUDIO_START` in `e2e/support/creator.ts`).
 - Fotos (`e2e/report/studio-31.spec.ts`): alle neun Bereiche bei 390 und 1440 px. Bei 1440 px liegt zusätzlich das Bild links neben dem Studio, unter `bilder/31-studio/<bereich>-1440-bild-aera.jpg`. Die älteren Foto-Abläufe `report/studio`, `report/einnahmen` und `report/angebote` laufen weiter grün (4 bestanden); ihre Fotos sind nicht erneuert.
+
+## Teil 2a: Zahlen auf Start und Auswertungen (16.12.2026)
+
+Teil 2 ist in fünf Stücke geteilt, je mit Commit: 2a Zahlen auf Start und Auswertungen, 2b Inhalte mit Kalender «Geplant», 2c Mitglieder mit Segmenten und Spalte rechts, 2d Postfach in drei Spalten, 2e Suche in der Seitenleiste.
+
+### Was gebaut ist
+
+- **Start:**
+  - «Umsatz heute» zeigt den Vergleich mit gestern («+18 % gegenüber gestern»), grün nach oben, orange nach unten. Hatte gestern keinen Umsatz, steht kein Vergleich da: eine Veränderung von null aus ist keine Zahl.
+  - «Neue Mitglieder» zählt die Beitritte dieser Woche (ab Montag, Zeitzone Zürich), mit dem Hinweis «diese Woche».
+  - Links stehen der Verlauf des wiederkehrenden Monatsumsatzes über sechs Monate und darunter die letzten Zahlungen. Ohne eine einzige Zahlung bleibt der Verlauf weg.
+  - Die API liefert dafür in `revenue` zusätzlich `yesterday` und `newMembersWeek`. Die Tage werden vom frühesten Tag gelesen, den Monat, gestern oder Montag brauchen. Neu in `domain` ist `startOfWeek`, mit Eigenschaftstest.
+- **Auswertungen:**
+  - Die vierte Kennzahl ist «Umsatz pro Mitglied»: der wiederkehrende Monatsumsatz geteilt durch die zahlenden Mitglieder, gerundet auf die kleinste Einheit.
+  - «Vom Besuch zum Mitglied» zeigt die letzten 30 Tage in vier Stufen: Besuche, «Milchglas-Vorschau gesehen» (aus `post_view_days`), «Kasse geöffnet» (Mitgliedschaften, die in der Zeit angelegt wurden, denn jeder Beitritt legt eine an) und «Mitglied geworden».
+  - Die Karten stehen in zwei Spalten wie auf dem Bild, ab 1180 px Breite in einer. Die Namen der Balken stehen in einer gemeinsamen Spalte auf einer Zeile.
+  - Die Balken tragen die Markenfarben: der Weg zum Mitglied in Pfirsich, Anteile der Reihe nach in Pfirsich, Himmel, Salbei und Pflaume.
+  - Zwischen den Kennzahlen und den Karten fehlte der Abstand; jetzt ist er da.
+- **Besuche zählen:**
+  - Neue Tabelle `page_visit_days` (Seite, Tag, Zahl; Migration `20261216210000_besuche`, Prüfung `visits >= 1`). Sie steht in der Mandantenmatrix.
+  - Der Besuch der Seite (`POST /v1/pages/:address/visit`) zählt jetzt jede Ankunft, ohne personenbezogene Daten. Bisher meldete die Seite nur Ankünfte über einen Kurzlink oder von angemeldeten Fans; der Trichter hätte damit fast alle Besuche verpasst.
+  - Das Team der Seite und Programme zählen nicht. Je IP-Adresse gilt eine eigene Grenze pro Stunde, `PAGE_VISITS_PER_IP_PER_HOUR` (Vorgabe 600, in `.env.example`).
+- **Test-Helfer:** `payTestMembership` und die übrigen Helfer in `@aera/db/testing` hängen ihren Kennungen einen Zufallsteil an. Zwei Test-Prozesse, die in derselben Millisekunde zahlten, erzeugten sonst dieselbe Checkout-Kennung.
+
+### Abweichungen vom Bild
+
+- **Säulen statt Fläche:** Der Monatsumsatz auf Start ist das Säulendiagramm der Auswertungen, mit «Als Tabelle» und Werten beim Zeigen. Das Bild zeigt eine Fläche mit Linie.
+- **Kein Vergleich bei der Kündigungsrate** («−0,6 Punkte»): Es gibt noch keine Kündigungsrate des Vormonats. Sie kommt, wenn die Auswertungen einen Zeitraum wählen lassen.
+- **Kein Zeitraum oben rechts** («Letzte 6 Monate», «Dezember 2026»): Die Auswertungen rechnen fest mit 30 Tagen und sechs Monaten.
+- **«Umsatz nach Beitrag» bleibt eine Tabelle** mit Aufrufen, Käufen und Kaufquote, statt Balken mit Umsatz. Die Tabelle sagt mehr und ist mit der Tastatur lesbar.
+- **«Herkunft der Mitglieder» zeigt Zahlen, nicht Prozente:** wie bisher (F-48), denn bei wenigen Mitgliedern täuschen Prozente.
+
+### Tests
+
+- `pnpm turbo run lint typecheck test` für web, api, db, domain, config, i18n und ui: 21 von 21 Aufgaben grün. Neu sind:
+  - `domain`: `startOfWeek`, mit Eigenschaftstest.
+  - `db`: Besuche zählen und der Trichter mit Zeitraum (`origins.test.ts`).
+  - `api`: Start mit gestern und neuen Mitgliedern dieser Woche, Besuche über die Route (nicht für das Team, nicht für Programme, nicht für eine Seite, die nicht live ist), Trichter in den Auswertungen, Mandantentrennung für `page_visit_days`.
+  - `web`: Vergleich in Prozent und Umsatz pro Mitglied (`income.test.ts`).
+  - `config`: neue Grenze für Besuche.
+- `pnpm format:check`: grün. Migration ohne Abweichung zum Schema (`prisma migrate diff`).
+- Browser (Chromium, 1440 und 390 px), mit axe in den Abläufen, die es prüfen: `einnahmen`, `herkunft`, `studio` und `abnahme/barrierefreiheit`. Ergebnis: 28 bestanden, keiner fehlgeschlagen.
+- Fotos (`e2e/report/studio-31.spec.ts`): Die Szene hat jetzt zwei bezahlte Mitgliedschaften, eine veröffentlichte Seite und zwei Gäste, die sie besuchen. Start und Auswertungen zeigen damit echte Zahlen. Alle Fotos unter `bilder/31-studio/` sind erneuert.
+

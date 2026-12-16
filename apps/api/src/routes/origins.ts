@@ -89,15 +89,20 @@ export const originRoutes: FastifyPluginAsyncZod<OriginRouteDeps> = async (app, 
    * the limit cannot be counted, the click is not.
    */
   async function clickWithinLimit(request: FastifyRequest): Promise<boolean> {
+    return withinHourLimit(request, 'short-link-clicks', config.origins.clicksPerIpPerHour);
+  }
+
+  /** Whether this IP address may still be counted under `name` this hour; no when unknown. */
+  async function withinHourLimit(
+    request: FastifyRequest,
+    name: string,
+    perHour: number,
+  ): Promise<boolean> {
     try {
-      const hit = await limiter.hit(
-        `short-link-clicks:${digest(request.ip)}`,
-        config.origins.clicksPerIpPerHour,
-        HOUR_SECONDS,
-      );
+      const hit = await limiter.hit(`${name}:${digest(request.ip)}`, perHour, HOUR_SECONDS);
       return hit.allowed;
     } catch (error) {
-      request.log.warn({ err: error }, 'The limit of short link clicks could not be counted');
+      request.log.warn({ err: error, limit: name }, 'A limit per address could not be counted');
       return false;
     }
   }
@@ -136,6 +141,11 @@ export const originRoutes: FastifyPluginAsyncZod<OriginRouteDeps> = async (app, 
       // is the same for all, so it tells nobody whether they counted.
       if (seen.role !== null || isLikelyBot(request.headers['user-agent'])) {
         return reply.code(204).send(null);
+      }
+      // The arrival counts for «Vom Besuch zum Mitglied» (F-87), within a
+      // limit per address like the clicks.
+      if (await withinHourLimit(request, 'page-visits', config.origins.visitsPerIpPerHour)) {
+        await db.origins.countVisit(found.creatorId, now());
       }
       const { link, source, referrer } = request.body;
       let channel: Channel | null = null;

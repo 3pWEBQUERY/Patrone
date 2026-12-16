@@ -306,7 +306,14 @@ interface Booking {
 }
 
 interface StudioAnswer {
-  revenue: { today: Converted; month: Converted; newMembers: number; monthStart: string };
+  revenue: {
+    today: Converted;
+    month: Converted;
+    newMembers: number;
+    monthStart: string;
+    yesterday: Converted;
+    newMembersWeek: number;
+  };
   recentPayments: Booking[];
 }
 
@@ -321,7 +328,13 @@ describe('the start of the studio and «Mein Bereich» (ST-2, MB-9)', () => {
   it('show the revenue of today and the month, the new members and the latest payments', async () => {
     const s = await studio();
     const empty = await ok<StudioAnswer>(s.who, `/v1/creators/${s.creatorId}/studio`);
-    expect(empty.revenue).toMatchObject({ today: plain(0), month: plain(0), newMembers: 0 });
+    expect(empty.revenue).toMatchObject({
+      today: plain(0),
+      month: plain(0),
+      newMembers: 0,
+      yesterday: plain(0),
+      newMembersWeek: 0,
+    });
     expect(empty.recentPayments).toEqual([]);
 
     const first = await buyPost(s);
@@ -339,6 +352,8 @@ describe('the start of the studio and «Mein Bereich» (ST-2, MB-9)', () => {
     expect(answer.revenue.today).toEqual(plain(gross ?? -1));
     expect(answer.revenue.month).toEqual(plain(gross ?? -1));
     expect(answer.revenue.newMembers).toBe(1);
+    expect(answer.revenue.newMembersWeek).toBe(1);
+    expect(answer.revenue.yesterday).toEqual(plain(0));
     const today = dayOf(TZ, new Date());
     expect(new Date(answer.revenue.monthStart)).toEqual(
       startOfDayIn(TZ, { year: today.year, month: today.month, day: 1 }),

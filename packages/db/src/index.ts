@@ -219,6 +219,7 @@ export {
 export {
   createOrigins,
   type ChannelRevenue,
+  type Funnel,
   type MembersByChannel,
   type NewShortLink,
   type Origins,

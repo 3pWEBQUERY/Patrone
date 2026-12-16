@@ -181,11 +181,41 @@
   font-size: 13px;
   color: var(--muted);
 }
+/* Images of 16.12.2026 (F-87): a change as a small badge under the figure. */
+.kpi .trend {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #2f4a2c;
+  background: #dfe9d3;
+}
+.kpi .trend[data-tone='down'] {
+  color: #6b2e17;
+  background: #fbdccb;
+}
+.kpi .trend[data-tone='flat'] {
+  color: #55515c;
+  background: #ece6da;
+}
 .cols {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: 20px;
   align-items: start;
+}
+/* Two equal columns (insights, images of 16.12.2026); one below 1180px. */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 1180px) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 /* Two columns: the wide work on the left, the side cards on the right. */
 .split {
@@ -799,32 +829,49 @@
 }
 .meters {
   display: grid;
-  gap: 10px;
+  /* One name column for all rows, as wide as the longest name allows. */
+  grid-template-columns: fit-content(48%) 1fr auto;
+  gap: 12px 14px;
   margin-top: 4px;
 }
 .meters li {
   display: grid;
-  grid-template-columns: minmax(96px, 30%) 1fr auto;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 12px;
   font-size: 14px;
 }
 .meterTrack {
   display: block;
-  height: 18px;
-  padding: 4px 0;
+  height: 26px;
+  padding: 2px 0;
   cursor: default;
+  --bar: var(--ink);
+}
+/* Images of 16.12.2026: the brand's colours, one per part. */
+.meters[data-tone='one'] .meterTrack,
+.meters[data-tone='many'] li:nth-child(4n + 1) .meterTrack {
+  --bar: var(--peach);
+}
+.meters[data-tone='many'] li:nth-child(4n + 2) .meterTrack {
+  --bar: var(--sky);
+}
+.meters[data-tone='many'] li:nth-child(4n + 3) .meterTrack {
+  --bar: var(--sage);
+}
+.meters[data-tone='many'] li:nth-child(4n + 4) .meterTrack {
+  --bar: var(--plum);
 }
 .meterTrack i {
   display: block;
-  height: 10px;
-  min-width: 2px;
-  border-radius: 0 4px 4px 0;
-  background: var(--ink);
-  transition: background-color 0.2s;
+  height: 22px;
+  min-width: 3px;
+  border-radius: 2px 6px 2px 2px;
+  background: var(--bar);
+  transition: filter 0.2s;
 }
 .meterTrack:is(:hover, :focus-visible) i {
-  background: #55537a;
+  filter: brightness(0.9);
 }
 .meterTrack:focus-visible {
   outline: 3px solid #357cdb;
@@ -869,9 +916,9 @@
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 900px) {
-  .meters li {
+  .meters {
     grid-template-columns: 1fr auto;
-    gap: 2px 12px;
+    row-gap: 4px;
   }
   .meterName {
     grid-column: 1 / -1;

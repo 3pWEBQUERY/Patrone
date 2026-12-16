@@ -1220,7 +1220,12 @@
       "inboxSub": "Ohne Antwort bekommen Fans ihr Geld zurück.",
       "inboxOpen": "Postfach öffnen",
       "memberLoadFailed": "Das Mitglied konnte nicht geladen werden.",
-      "allIncome": "Alle Einnahmen"
+      "allIncome": "Alle Einnahmen",
+      "vsYesterday": "{change} gegenüber gestern",
+      "newMembersWeekNote": "diese Woche",
+      "mrrSub": "Trend über die letzten 6 Monate",
+      "mrrNone": "Noch kein wiederkehrender Umsatz",
+      "mrrNoneText": "Der Verlauf füllt sich, sobald Fans Mitglied werden."
     },
     "content": {
       "write": "Beitrag schreiben",
@@ -1688,7 +1693,16 @@
       "revenue": "Umsatz",
       "views": "Aufrufe",
       "purchaseRate": "Kaufquote",
-      "loadFailed": "Die Auswertungen liessen sich nicht laden."
+      "loadFailed": "Die Auswertungen liessen sich nicht laden.",
+      "perMember": "Umsatz pro Mitglied",
+      "perMemberNote": "Wiederkehrender Monatsumsatz je aktives Mitglied",
+      "funnel": "Vom Besuch zum Mitglied",
+      "funnelSub": "Letzte 30 Tage.",
+      "funnelVisits": "Besuche",
+      "funnelPreviews": "Milchglas-Vorschau gesehen",
+      "funnelCheckouts": "Kasse geöffnet",
+      "funnelMembers": "Mitglied geworden",
+      "funnelLabel": "{name}: {count}"
     },
     "shortLinks": {
       "title": "Kurzlinks",

@@ -35,6 +35,7 @@ import {
   REVENUE_WINDOW_DAYS,
   START_ROWS_SHOWN,
   startOfDayIn,
+  startOfWeek,
   type CalendarDate,
   type ConvertedSum,
   type DatedAmount,
@@ -293,6 +294,10 @@ export const revenueView = z.object({
   /** Memberships whose first payment was booked this month (F-70, point 11). */
   newMembers: z.number().int(),
   monthStart: z.date(),
+  /** Yesterday in Zurich, gross, for the comparison on the start (F-87). */
+  yesterday: convertedView,
+  /** Memberships whose first payment was booked since Monday in Zurich (F-87). */
+  newMembersWeek: z.number().int(),
 });
 export type RevenueView = z.infer<typeof revenueView>;
 
@@ -306,25 +311,41 @@ export async function revenueOf(db: FiguresDb, tenant: TenantDb, now: Date): Pro
   const first = { year: today.year, month: today.month, day: 1 };
   const monthStart = startOfDayIn(timeZone, first);
   const monthEnd = startOfDayIn(timeZone, addCalendarMonths(first, 1));
-  const [main, days, members] = await Promise.all([
+  const yesterday = addDays(today, -1);
+  const monday = startOfWeek(today);
+  // From the earliest day any figure needs: the month, yesterday or Monday.
+  const from = [first, yesterday, monday].reduce((earliest, day) =>
+    formatCalendarDate(day) < formatCalendarDate(earliest) ? day : earliest,
+  );
+  const tomorrow = startOfDayIn(timeZone, addDays(today, 1));
+  const [main, days, members, weekMembers] = await Promise.all([
     mainCurrencyOf(tenant),
-    dailyTotals(db.income, creatorId, first, today, timeZone, now),
+    dailyTotals(db.income, creatorId, from, today, timeZone, now),
     db.income.newMembers(creatorId, monthStart, monthEnd),
+    db.income.newMembers(creatorId, startOfDayIn(timeZone, monday), tomorrow),
   ]);
   const gross = datedAmounts(days, (total) => grossOf(total));
   const rates = await ratesFor(db, main, gross);
-  const todayKey = formatCalendarDate(today);
+  const on = (day: CalendarDate) => {
+    const key = formatCalendarDate(day);
+    return gross.filter((entry) => formatCalendarDate(entry.day) === key);
+  };
+  const firstKey = formatCalendarDate(first);
+  const count = (entries: readonly { count: number }[]) =>
+    entries.reduce((sum, entry) => sum + entry.count, 0);
   return {
-    today: convertedViewOf(
+    today: convertedViewOf(convertedSum(main, on(today), rates)),
+    month: convertedViewOf(
       convertedSum(
         main,
-        gross.filter((entry) => formatCalendarDate(entry.day) === todayKey),
+        gross.filter((entry) => formatCalendarDate(entry.day) >= firstKey),
         rates,
       ),
     ),
-    month: convertedViewOf(convertedSum(main, gross, rates)),
-    newMembers: members.reduce((sum, entry) => sum + entry.count, 0),
+    newMembers: count(members),
     monthStart,
+    yesterday: convertedViewOf(convertedSum(main, on(yesterday), rates)),
+    newMembersWeek: count(weekMembers),
   };
 }
 
@@ -401,6 +422,17 @@ export const insightsView = z.object({
   membersByChannel: z.array(z.object({ channel: channelView, members: z.number().int() })),
   /** Gross of the last 30 days by channel (F-48), largest first; null: not known. */
   byChannel: z.array(z.object({ channel: channelView, revenue: convertedView })),
+  /**
+   * From a visit to a membership over the last 30 days in Zurich (F-87):
+   * arrivals on the page, posts shown with their preview only, memberships
+   * opened and memberships whose first payment was booked.
+   */
+  funnel: z.object({
+    visits: z.number().int(),
+    previewViews: z.number().int(),
+    checkouts: z.number().int(),
+    members: z.number().int(),
+  }),
 });
 export type InsightsView = z.infer<typeof insightsView>;
 
@@ -518,9 +550,16 @@ export async function insightsOf(
   const views = new Map(
     (await db.postViews.totals(creatorId)).map((total) => [total.postId, total]),
   );
-  const [membersByChannel, byChannel] = await Promise.all([
+  const windowFrom = addDays(today, 1 - REVENUE_WINDOW_DAYS);
+  const [membersByChannel, byChannel, funnel, joined] = await Promise.all([
     db.origins.membersByChannel(creatorId),
     revenueByChannel(db, creatorId, main, today, now),
+    db.origins.funnel(creatorId, windowFrom, today),
+    db.income.newMembers(
+      creatorId,
+      startOfDayIn(timeZone, windowFrom),
+      startOfDayIn(timeZone, addDays(today, 1)),
+    ),
   ]);
   const current = months.at(-1);
   if (current === undefined) throw new Error('The chart has no months');
@@ -581,6 +620,7 @@ export async function insightsOf(
     })),
     membersByChannel,
     byChannel,
+    funnel: { ...funnel, members: joined.reduce((sum, entry) => sum + entry.count, 0) },
   };
 }
 

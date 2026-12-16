@@ -1220,7 +1220,12 @@
       "inboxSub": "Without an answer, fans get their money back.",
       "inboxOpen": "Open the inbox",
       "memberLoadFailed": "The member could not be loaded.",
-      "allIncome": "All income"
+      "allIncome": "All income",
+      "vsYesterday": "{change} compared with yesterday",
+      "newMembersWeekNote": "this week",
+      "mrrSub": "Trend over the last 6 months",
+      "mrrNone": "No recurring revenue yet",
+      "mrrNoneText": "The trend fills up as soon as fans become members."
     },
     "content": {
       "write": "Write a post",
@@ -1688,7 +1693,16 @@
       "revenue": "Revenue",
       "views": "Views",
       "purchaseRate": "Purchase rate",
-      "loadFailed": "The insights could not be loaded."
+      "loadFailed": "The insights could not be loaded.",
+      "perMember": "Revenue per member",
+      "perMemberNote": "Recurring monthly revenue per active member",
+      "funnel": "From visit to member",
+      "funnelSub": "Last 30 days.",
+      "funnelVisits": "Visits",
+      "funnelPreviews": "Frosted preview seen",
+      "funnelCheckouts": "Checkout opened",
+      "funnelMembers": "Became a member",
+      "funnelLabel": "{name}: {count}"
     },
     "shortLinks": {
       "title": "Short links",

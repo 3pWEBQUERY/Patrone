@@ -233,6 +233,7 @@ export {
   REVENUE_KINDS,
   REVENUE_WINDOW_DAYS,
   START_ROWS_SHOWN,
+  startOfWeek,
   STATEMENT_HOUR,
   type BookingFigures,
   type ConvertedSum,

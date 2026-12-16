@@ -165,6 +165,14 @@ test.describe('Einnahmen', () => {
     await expect(kpi(page, 'Umsatz heute')).toContainText(chf(revenueToday));
     await expect(kpi(page, /^Umsatz im /)).toContainText(chf(sum(payments, (one) => one.gross)));
     await expect(kpi(page, 'Neue Mitglieder')).toContainText('1');
+    await expect(kpi(page, 'Neue Mitglieder')).toContainText('diese Woche');
+    // Nothing yesterday: no comparison (F-87). The chart of the recurring revenue.
+    await expect(kpi(page, 'Umsatz heute')).not.toContainText('gegenüber gestern');
+    await expect(
+      page
+        .getByRole('region', { name: 'Wiederkehrender Monatsumsatz', exact: true })
+        .locator('[data-chart]'),
+    ).toBeVisible();
     const recent = page.locator('table[data-recent-payments] tbody tr');
     await expect(recent).toHaveCount(3);
     await expect(recent.filter({ hasText: member.email })).toContainText('Mitgliedschaft: Fan');
@@ -257,6 +265,19 @@ test.describe('Einnahmen', () => {
     await expect(kpi(page, 'Wiederkehrender Monatsumsatz')).toContainText('1 aktives Mitglied');
     await expect(kpi(page, 'Kündigungsrate')).toContainText('–');
     await expect(kpi(page, 'Gerettete Zahlungen')).toContainText(chf(0n));
+    await expect(kpi(page, 'Umsatz pro Mitglied')).toContainText(chf(500n));
+    // From a visit to a membership (F-87): the fans came to the page, one
+    // opened the checkout and became a member.
+    const funnel = page
+      .getByRole('region', { name: 'Vom Besuch zum Mitglied', exact: true })
+      .locator('[data-meters] li');
+    await expect(funnel).toHaveCount(4);
+    await expect(page.getByRole('img', { name: 'Kasse geöffnet: 1' })).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Mitglied geworden: 1' })).toBeVisible();
+    const visits = Number(
+      (await funnel.first().locator('span').last().textContent())?.replace(/\D/g, ''),
+    );
+    expect(visits).toBeGreaterThanOrEqual(1);
     const chart = page.locator('[data-chart]');
     await expect(chart).toBeVisible();
     await expect(chart.getByRole('button')).toHaveCount(6);

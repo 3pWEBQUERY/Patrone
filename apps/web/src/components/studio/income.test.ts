@@ -3,6 +3,7 @@ import {
   balanceTotals,
   bookingCount,
   bookingKindKey,
+  changePercent,
   chartScale,
   churnPercent,
   purchaseRatePercent,
@@ -15,6 +16,7 @@ import {
   monthDate,
   moneyOf,
   partsOf,
+  perMember,
   rowBadge,
   share,
   shortLinkUrl,
@@ -311,6 +313,33 @@ describe('insights', () => {
     expect(partsOf([1, 2])).toEqual([33, 67]);
     expect(partsOf([0, 0])).toEqual([0, 0]);
     expect(partsOf([-100, 100])).toEqual([0, 100]);
+  });
+});
+
+describe('the figures of the start and the insights (F-87)', () => {
+  it('compares today with yesterday in whole percent, or not at all', () => {
+    expect(changePercent(converted({ amount: 1180 }), converted({ amount: 1000 }))).toBe(18);
+    expect(changePercent(converted({ amount: 0 }), converted({ amount: 1000 }))).toBe(-100);
+    expect(changePercent(converted({ amount: 1000 }), converted({ amount: 1000 }))).toBe(0);
+    expect(changePercent(converted({ amount: 1 }), converted({ amount: 3 }))).toBe(-67);
+    // Nothing yesterday: no comparison.
+    expect(changePercent(converted({ amount: 500 }), converted({ amount: 0 }))).toBeNull();
+    // A sum without its rate is not compared.
+    expect(
+      changePercent(converted({ amount: 500, missing: ['EUR'] }), converted({ amount: 100 })),
+    ).toBeNull();
+    expect(
+      changePercent(converted({ amount: 500 }), converted({ amount: 100, missing: ['EUR'] })),
+    ).toBeNull();
+  });
+
+  it('divides the recurring revenue by the paying members, to the smallest unit', () => {
+    expect(perMember(converted({ amount: 894000 }), 1284)).toEqual(converted({ amount: 696 }));
+    expect(perMember(converted({ amount: 1000 }), 3)).toEqual(converted({ amount: 333 }));
+    expect(perMember(converted({ amount: 1000 }), 0)).toBeNull();
+    expect(perMember(converted({ amount: 1000, converted: true }), 2)).toEqual(
+      converted({ amount: 500, converted: true }),
+    );
   });
 });
 
