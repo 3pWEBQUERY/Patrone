@@ -537,3 +537,8 @@ Die Konten der Creator bleiben in der Sandbox; je Lauf sind es sechs. Stripe kan
   - «Lint, types, tests» lief 10 Minuten.
   - Chromium brauchte 14 Minuten, Firefox 26.
   - WebKit lief von 15:54 bis 16:26 UTC, also 32½ Minuten. Die Installation des Browsers dauerte davon nur 37 Sekunden, der Spiegel war diesmal schnell. Mit der alten Grenze von 30 Minuten wäre der Job trotzdem abgebrochen. Die 45 Minuten sind also nötig.
+
+### Nachtrag 16.12.2026: erster nächtlicher Lauf
+
+- Der Workflow lief am 15.12.2026 um 21:44 UTC zum ersten Mal nach Zeitplan (Lauf 49654897510, Standardzweig). Er brach wie vorgesehen im ersten Schritt ab: «Repository secrets missing: STRIPE_CI_SECRET_KEY STRIPE_CI_PUBLISHABLE_KEY». Die Sandbox «Aera CI» und die zwei Secrets fehlen weiter (F-82, «Was Alexander tun muss»). Bis sie da sind, ist jeder nächtliche Lauf rot, mit diesem einen Grund.
+- **Behoben:** Danach liefen trotzdem drei Schritte zum Aufräumen. Sie fanden weder den Container der Stripe-CLI noch die Datei für Docker Compose, und «Stop services» schlug fehl. Der Lauf zeigte also zwei Fehler statt einem. Diese Schritte laufen jetzt nur, wenn die Prüfung der Schlüssel bestanden ist; ohne Schlüssel bleibt die Meldung über die fehlenden Secrets der einzige Fehler.
