@@ -1339,6 +1339,7 @@ describe('lists', () => {
       blocked: false,
       hasPaid: false,
       openDeadlines: [],
+      openPaid: [],
       preview: {
         author: 'creator',
         body: 'Danke für deine Nachricht!',
@@ -1349,6 +1350,8 @@ describe('lists', () => {
     expect(byFan.get(two.id)).toMatchObject({
       hasPaid: true,
       openDeadlines: [later(49 * HOUR)],
+      // Images of 16.12.2026: «Bezahlt CHF 5.00» beside the deadline.
+      openPaid: [{ deadlineAt: later(49 * HOUR), amount: 500, currency: 'CHF' }],
       preview: { author: 'fan', paid: true },
     });
     expect(byFan.get(four.id)?.openDeadlines).toEqual([later(78 * HOUR)]);

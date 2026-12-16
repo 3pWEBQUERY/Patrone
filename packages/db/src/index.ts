@@ -548,6 +548,7 @@ export {
   type AttachmentPart,
   type ConversationCursor,
   type ConversationFactsRow,
+  type OpenPaidMessage,
   type ConversationRow,
   type DuePaidMessage,
   type ExpiryOutcome,

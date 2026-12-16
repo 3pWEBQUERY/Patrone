@@ -330,7 +330,7 @@ export function MembersArea(props: MembersAreaProps) {
  * Template: «03.2026», the month and year in Zurich. German writes them with
  * a point; the formatter would write «03/2026». English keeps its own form.
  */
-function useMonthYear(): (iso: string) => string {
+export function useMonthYear(): (iso: string) => string {
   const format = useFormatter();
   const locale = useLocale();
   return (iso) => {

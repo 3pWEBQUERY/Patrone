@@ -1460,7 +1460,28 @@
           "text_too_short": "Der Text braucht mindestens {min} Zeichen.",
           "text_too_long": "Der Text ist zu lang (höchstens {max} Zeichen)."
         }
-      }
+      },
+      "openCount": "{count, plural, one {# bezahlte Nachricht offen} other {# bezahlte Nachrichten offen}}",
+      "rowPaid": "Bezahlt {price}",
+      "rowDueToday": "Frist heute",
+      "rowDueDays": "noch {days, plural, one {# Tag} other {# Tage}}",
+      "memberSince": "{tier}, Mitglied seit {date}",
+      "formerMember": "Früher Mitglied, zuletzt {tier}",
+      "noMember": "Kein Mitglied",
+      "paidNotice": "Bezahlte Nachricht, {price}. Antworte bis {until}, sonst wird der Betrag erstattet.",
+      "untilToday": "heute {time}",
+      "untilTomorrow": "morgen {time}",
+      "untilDay": "{day}, {time}",
+      "aboutFan": "Über {fan}",
+      "fanTier": "Stufe",
+      "fanSince": "Mitglied seit",
+      "fanRevenue": "Gesamtumsatz",
+      "fanPurchases": "Käufe",
+      "fanNote": "Notiz",
+      "fanNoNote": "Noch keine Notiz. Du schreibst sie unter «Mitglieder».",
+      "fanSettings": "Einstellungen",
+      "fanPrice": "Preis pro Nachricht",
+      "fanDeadline": "Antwortfrist"
     },
     "live": {
       "later": "Kommt später",

@@ -1,10 +1,12 @@
 import {
+  dayOf,
   hoursLeft,
   INBOX_FILTERS,
   isExpiring,
   MESSAGE_TEXT_MAX,
   messageTextProblem,
   normalizedMessageText,
+  PLATFORM_TIME_ZONE,
   type InboxFilter,
   type InboxWriters,
   type MessageAuthor,
@@ -12,6 +14,8 @@ import {
   type PaidMessageState,
 } from '@aera/domain';
 import type { OrderSocket, SocketEvents } from '../page/order-follow';
+import type { ConvertedView } from '../studio/income';
+import type { MemberView } from '../studio/model';
 
 /**
  * The inbox as the web shows it (section 24, F-73; apps/api/src/routes/inbox.ts
@@ -161,6 +165,15 @@ export interface StudioConversationView {
   readonly preview: PreviewView | null;
   readonly hasPaid: boolean;
   readonly openDeadlines: readonly string[];
+  /** The open paid messages with their price, soonest deadline first. */
+  readonly openPaid: readonly OpenPaidView[];
+}
+
+/** An open paid message in the list: «Bezahlt CHF 5.00», «noch 2 Tage». */
+export interface OpenPaidView {
+  readonly deadlineAt: string;
+  readonly amount: number;
+  readonly currency: string;
 }
 
 /** GET /v1/creators/:creatorId/inbox */
@@ -185,6 +198,17 @@ export interface TeamConversationView {
   readonly before: string | null;
   /** The team may write here now (inbox on, fan not deleted). */
   readonly canAnswer: boolean;
+  /** The fan beside the conversation (images of 16.12.2026). */
+  readonly fan: ConversationFanView;
+}
+
+/** The fan beside a conversation: the membership with the note, and what they paid. */
+export interface ConversationFanView {
+  /** Null for a fan who never was a member. */
+  readonly member: MemberView | null;
+  readonly revenue: ConvertedView;
+  readonly purchases: number;
+  readonly messages: number;
 }
 
 /** A price of the page's inbox, as the settings show and take it. */
@@ -373,6 +397,24 @@ export function soonestHours(openDeadlines: readonly string[], now: Date): numbe
     .sort((a, b) => a.getTime() - b.getTime());
   const first = times[0];
   return first === undefined ? null : hoursLeft(first, now);
+}
+
+/** The soonest open paid message still in time; null without one. */
+export function soonestOpenPaid(openPaid: readonly OpenPaidView[], now: Date): OpenPaidView | null {
+  const running = openPaid.filter((paid) => hoursLeft(new Date(paid.deadlineAt), now) > 0);
+  running.sort((a, b) => Date.parse(a.deadlineAt) - Date.parse(b.deadlineAt));
+  return running[0] ?? null;
+}
+
+/**
+ * Calendar days from now to a deadline in Zurich (images of 16.12.2026:
+ * «Frist heute», «noch 2 Tage»): 0 on the same day, 1 the next.
+ */
+export function daysUntil(deadline: Date, now: Date): number {
+  const from = dayOf(PLATFORM_TIME_ZONE, now);
+  const to = dayOf(PLATFORM_TIME_ZONE, deadline);
+  const utc = (day: typeof from) => Date.UTC(day.year, day.month - 1, day.day);
+  return Math.round((utc(to) - utc(from)) / 86_400_000);
 }
 
 /** What a message shows in place of its text. */

@@ -202,13 +202,17 @@ test.describe('Postfach', () => {
     // The team answers in Studio › Community.
     await page.goto('/studio/community');
     await page.getByRole('button', { name: /Unterhaltung mit .*inbox-answer-fan/ }).click();
-    await expect(page.getByRole('heading', { name: /Unterhaltung mit/ })).toBeFocused();
+    await expect(page.getByRole('heading', { name: /inbox-answer-fan/ })).toBeFocused();
     const reply = 'Ein altes Bändchenmikrofon, seit dem ersten Album.';
     await page.getByRole('textbox', { name: /Antwort an/ }).fill(reply);
     const answeredFrom = Date.now();
     await page.getByRole('button', { name: 'Antwort senden' }).click();
     await expect(page.getByText(reply)).toBeVisible();
-    await expect(page.getByText('Beantwortet', { exact: true }).first()).toBeVisible();
+    await expect(
+      page.locator('[data-author="fan"]').filter({ hasText: text }).getByText('Beantwortet', {
+        exact: true,
+      }),
+    ).toBeVisible();
     await expectNoBlockingFindings(page);
 
     await expect(list.getByText(reply)).toBeVisible({ timeout: 20_000 });

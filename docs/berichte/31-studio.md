@@ -215,3 +215,51 @@ Vorgabe ist Bild 11 (`11-mitglieder.webp`). Fotos: `bilder/31-studio/mitglieder-
 - CI zu `a78da51`: Chromium fiel in `mitgliedschaften` «a pause of one month …» aus (1 von 298, bei beiden Breiten). Der Test erwartete nach der Pause «Aktiv» in der Zeile. Die Testuhr von Stripe springt einen Monat vor, Aeras eigene Uhr nicht: Das Mitglied ist seit dieser Woche dabei und zeigt richtig «Neu». Der Test prüft jetzt «Neu» in der Zeile und «Aktiv» in der Spalte rechts; lokal 10 von 10.
 - CI zu `9ff9132`: `db` fiel in `income.test.ts` aus (1 von 664). Der Test lief um 00:24 Uhr in Zürich und nahm an, die Mitgliedschaft von «vor drei Stunden» stehe am Vortag. Die Hilfen der Tests buchen aber immer zur echten Zeit; alle Buchungen gehören zum selben Tag. Der Test erwartet jetzt einen Tag; der Code war richtig.
 - Fotos: Der Vergleich bei 1440 px zeigte zuerst vier Abweichungen. Der Name lief rechts unter die zweite Zeile, das Datum stand als «12/2026», die Namen in der Tabelle waren unterstrichen, und über der Tabelle stand ein Titel. Alle vier sind behoben; der Titel bleibt für Screenreader. Erneuert sind nur die drei Fotos der Mitglieder.
+
+## Teil 2d: Postfach (16.12.2026)
+
+Vorgabe ist Bild 3 (`03-community-postfach.webp`). Fotos: `bilder/31-studio/community-1440-bild-aera.jpg` (links das Bild, rechts Aera, hier ohne Nachrichten), `community-1440-aera.jpg` und `community-390-aera.jpg`. Mit Nachrichten: `bilder/24-postfach/community-…`, `unterhaltung-…` und `beantwortet-…` bei 390 und 1440 px.
+
+### Was gebaut ist
+
+- **Drei Spalten ab 1181 px:** links die Unterhaltungen, in der Mitte die gewählte, rechts der Fan. Darunter (bis 1180 px) folgen Liste, Unterhaltung und Fan untereinander; am Handy zeigt die Wahl einer Unterhaltung diese mit «Alle Unterhaltungen» zurück, wie bisher.
+- **Zeilen der Liste wie auf dem Bild:**
+  - Kürzel im Kreis, Name, Zeit, letzte Zeile.
+  - Pillen: «Bezahlt CHF 5» und «Frist heute» (orange) oder «noch 2 Tage», solange eine bezahlte Nachricht offen ist; sonst «Beantwortet», wenn die letzte Nachricht vom Team kommt. «Neu» und «Gesperrt» wie bisher.
+  - Massgebend ist die offene bezahlte Nachricht mit der frühesten Frist. «Frist heute» und «noch N Tage» zählen Kalendertage in Zürich, auch über die Sommerzeit (`soonestOpenPaid`, `daysUntil`).
+  - Die ganze Zeile öffnet die Unterhaltung. Der Knopf trägt nur den Namen; er heisst für Screenreader «Unterhaltung mit … öffnen» und nennt Zeit, Vorschau und Pillen als Beschreibung (axe-Regel «label-content-name-mismatch»).
+- **Unterhaltung in der Mitte:**
+  - Kopf mit Name und «Studio-Pass, Mitglied seit März 2026», «Ehemaliges Mitglied» oder «Kein Mitglied».
+  - Blauer Hinweis zur offenen bezahlten Nachricht: «Bezahlte Nachricht, CHF 5. Antworte bis heute 23:59, sonst wird der Betrag erstattet.» Statt «heute» auch «morgen» oder Wochentag und Datum.
+  - Die Nachrichten als Blasen, darunter das Antwortfeld mit Anhang, Vorlagen und «Antwort senden» wie bisher.
+- **Fan rechts:** Kürzel gross, Name, E-Mail-Adresse (bei einem Namen). Bei Mitgliedern Stufe und «Mitglied seit». Gesamtumsatz und Käufe wie in den Mitgliedern (Teil 2c), Notiz aus den Mitgliedern (nur lesen). «Einstellungen» mit Preis pro Nachricht und Antwortfrist. «Fan sperren» und «Sperre aufheben».
+- **Auf breiten Bildschirmen ist die neueste Unterhaltung gleich offen**, wie auf dem Bild. Den Fokus nimmt ihr Titel erst, wenn sie in der Liste gewählt wird.
+- **Ohne Nachrichten** nimmt die Liste mit dem Leerzustand die ganze Breite.
+- **API:**
+  - `GET …/inbox/conversations` liefert je Unterhaltung die offenen bezahlten Nachrichten mit Frist und Betrag (`openPaid`, aus `inbox.paidFacts`).
+  - `GET …/inbox/conversations/:id` liefert dazu den Fan: Mitgliedschaft (über `access.memberOf`), Gesamtumsatz (`memberRevenueOf`), Käufe und Nachrichten (`income.fanCounts`).
+  - Neue Routen gibt es nicht.
+
+### Abweichungen vom Bild
+
+- **Reiter «Forum» und «Kanäle» fehlen.** Sie kommen mit Teil 6 und 7. «Postfach» steht allein, mit der Zahl der offenen Unterhaltungen.
+- **«Rundnachricht schreiben» fehlt.** Sie kommt mit Teil 5.
+- **Einstellungen, E-Mails und Vorlagen** stehen unter den drei Spalten. Das Bild zeigt sie nicht; in der Spalte rechts stehen nur Preis und Frist.
+- **«Fan sperren»** steht unten in der Spalte rechts. Das Bild zeigt keinen Ort dafür.
+- **Filter:** Neben «Alle», «Bezahlt» und «Unbeantwortet» steht weiter «Frist läuft ab» aus Abschnitt 24.
+- **Bild- und Sprachknopf** unter dem Antwortfeld: Es bleibt «Anhang hinzufügen» für jede Datei. Sprachnachrichten gibt es nicht.
+- **Lesen:** Wird die neueste Unterhaltung auf einem breiten Bildschirm gleich gezeigt, gilt sie als gelesen und verliert «Neu», wie beim Öffnen.
+
+### Tests
+
+- `pnpm turbo run lint typecheck test` für web, i18n, db und api: 12 von 12 Aufgaben grün. Neu sind:
+  - `db` (`inbox.test.ts`, 30): offene bezahlte Nachrichten mit Frist und Betrag, beantwortete fallen weg.
+  - `api` (`inbox-studio.test.ts`, 22): `openPaid` von CHF 6.50; der Fan neben der Unterhaltung mit Stufe, Notiz, Gesamtumsatz CHF 18.50, Nachrichten und Käufen; ein Fan ohne Mitgliedschaft zeigt keine.
+  - `web` (`inbox/model.test.ts`, 25): früheste Frist, Kalendertage in Zürich, auch über die Umstellung auf Sommerzeit.
+- `pnpm format:check`: grün.
+- Browser (Chromium, 1440 und 390 px): `postfach`, `studio`, `abnahme/barrierefreiheit` (mit axe) 34 von 34; `folgen`, `onboarding` 16 von 16.
+- Zuerst fielen zwei Fälle aus:
+  - Bei 1440 px nahm der Titel keinen Fokus, wenn die schon gezeigte Unterhaltung in der Liste gewählt wurde. Behoben.
+  - Bei 390 px fand der Test «Beantwortet» zuerst in der verborgenen Liste. Er sucht es jetzt bei der Nachricht.
+  - Danach meldete axe «label-content-name-mismatch» für die Zeilen. Der Knopf trägt jetzt nur den Namen (siehe oben).
+- Foto-Abläufe `report/postfach` und `report/studio-31`: alle bestanden. Erneuert sind die Fotos von Community, Unterhaltung und Antwort in `24-postfach` und die drei Community-Fotos in `31-studio`.

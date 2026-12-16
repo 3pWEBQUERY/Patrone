@@ -15,7 +15,12 @@ import {
   type TenantDb,
   type WantedPrice,
 } from '@aera/db';
-import { createTestDatabase, payOpenTestOrder, type TestDatabase } from '@aera/db/testing';
+import {
+  createTestDatabase,
+  payOpenTestOrder,
+  payTestMembership,
+  type TestDatabase,
+} from '@aera/db/testing';
 import {
   decodeInboxChanged,
   INBOX_EVENTS_CHANNEL,
@@ -284,6 +289,7 @@ interface Entry {
   preview: { author: string; body: string | null; paid: boolean } | null;
   hasPaid: boolean;
   openDeadlines: string[];
+  openPaid: { deadlineAt: string; amount: number; currency: string }[];
 }
 
 interface InboxList {
@@ -314,6 +320,12 @@ interface TeamConversation {
   messages: MessageView[];
   before: string | null;
   canAnswer: boolean;
+  fan: {
+    member: { tier: { name: string | null }; status: string; note: string | null } | null;
+    revenue: { currency: string; amount: number };
+    purchases: number;
+    messages: number;
+  };
 }
 
 const answer = (p: Page, conversationId: string, payload: object) =>
@@ -366,12 +378,15 @@ describe('the team’s conversations (D-4, F-73 point 7)', () => {
       hasPaid: true,
       preview: { author: 'fan', body: 'Noch eine Frage', paid: true },
       openDeadlines: [at(23 * HOUR).toISOString()],
+      // Images of 16.12.2026: «Bezahlt CHF 6.50» beside the deadline.
+      openPaid: [{ deadlineAt: at(23 * HOUR).toISOString(), amount: 650, currency: 'CHF' }],
     });
     expect(all.conversations[3]).toMatchObject({
       lastAuthor: 'creator',
       unread: false,
       hasPaid: false,
       openDeadlines: [],
+      openPaid: [],
     });
     expect(all.open).toEqual({ count: 2, nextDeadline: at(23 * HOUR).toISOString() });
     expect(all.next).toBeNull();
@@ -437,6 +452,67 @@ describe('the team’s conversations (D-4, F-73 point 7)', () => {
 });
 
 describe('a conversation as the team reads it', () => {
+  it('names the fan beside it: the membership with the note, and what they paid', async () => {
+    const p = await page({ writers: 'paid_all' });
+    const member = await fan();
+    const stranger = await fan();
+    const basic = await client.tier.create({
+      data: { creatorId: p.creatorId, name: 'Studio-Pass', position: 0 },
+    });
+    const price = await client.price.create({
+      data: {
+        creatorId: p.creatorId,
+        tierId: basic.id,
+        amount: 1_200,
+        currency: 'CHF',
+        interval: 'month',
+      },
+    });
+    await payTestMembership(
+      p.tenant,
+      { tierId: basic.id, priceId: price.id, userId: member.userId },
+      at(-3 * DAY),
+    );
+    await client.memberNote.create({
+      data: {
+        creatorId: p.creatorId,
+        userId: member.userId,
+        text: 'Baut ein Heimstudio.',
+        updatedByUserId: p.ownerId,
+      },
+    });
+    const asked = await paidMessage(p, member, 'Kannst du mein Set anschauen?', at(-HOUR));
+    const plain = await writeAsFan(p.tenant, {
+      fanId: stranger.userId,
+      body: 'Hallo Mara',
+      at: at(-HOUR),
+    });
+
+    const seen = await ok<TeamConversation>(
+      p.team,
+      'GET',
+      `${p.inbox}/conversations/${asked.conversationId}`,
+    );
+    // CHF 12.00 for the month and CHF 6.50 for the message.
+    expect(seen.fan).toMatchObject({
+      member: { tier: { name: 'Studio-Pass' }, status: 'active', note: 'Baut ein Heimstudio.' },
+      revenue: { currency: 'CHF', amount: 1_850 },
+      purchases: 0,
+      messages: 1,
+    });
+    const other = await ok<TeamConversation>(
+      p.team,
+      'GET',
+      `${p.inbox}/conversations/${plain.conversationId}`,
+    );
+    expect(other.fan).toMatchObject({
+      member: null,
+      revenue: { currency: 'CHF', amount: 0 },
+      purchases: 0,
+      messages: 0,
+    });
+  });
+
   it('shows every attachment open to the team and marks the conversation read', async () => {
     const p = await page();
     const f = await fan();

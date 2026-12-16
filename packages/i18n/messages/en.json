@@ -1460,7 +1460,28 @@
           "text_too_short": "The text needs at least {min} characters.",
           "text_too_long": "The text is too long (at most {max} characters)."
         }
-      }
+      },
+      "openCount": "{count, plural, one {# paid message open} other {# paid messages open}}",
+      "rowPaid": "Paid {price}",
+      "rowDueToday": "Due today",
+      "rowDueDays": "{days, plural, one {# day} other {# days}} left",
+      "memberSince": "{tier}, member since {date}",
+      "formerMember": "Former member, last {tier}",
+      "noMember": "Not a member",
+      "paidNotice": "Paid message, {price}. Reply by {until}, or the amount is refunded.",
+      "untilToday": "today {time}",
+      "untilTomorrow": "tomorrow {time}",
+      "untilDay": "{day}, {time}",
+      "aboutFan": "About {fan}",
+      "fanTier": "Tier",
+      "fanSince": "Member since",
+      "fanRevenue": "Total revenue",
+      "fanPurchases": "Purchases",
+      "fanNote": "Note",
+      "fanNoNote": "No note yet. You write it under “Members”.",
+      "fanSettings": "Settings",
+      "fanPrice": "Price per message",
+      "fanDeadline": "Reply deadline"
     },
     "live": {
       "later": "Coming later",

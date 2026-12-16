@@ -227,6 +227,18 @@ export interface ConversationFactsRow extends ConversationRow {
   readonly hasPaid: boolean;
   /** Deadlines of its open paid messages, soonest first. */
   readonly openDeadlines: readonly Date[];
+  /**
+   * Its open paid messages with what each cost, soonest deadline first
+   * (images of 16.12.2026: «Bezahlt CHF 5.00»).
+   */
+  readonly openPaid: readonly OpenPaidMessage[];
+}
+
+/** An open paid message: its deadline and the price paid for it. */
+export interface OpenPaidMessage {
+  readonly deadlineAt: Date;
+  readonly amount: number;
+  readonly currency: string;
 }
 
 /** One conversation in the team's inbox. */
@@ -315,18 +327,46 @@ function previewOf(rows: readonly PreviewRow[]): MessagePreview | null {
   };
 }
 
+/** The two reads of paid messages that `paidFacts` needs, on any client. */
 interface MessageFinder {
-  findMany(args: {
-    where: Prisma.MessageWhereInput;
-    distinct?: ['conversationId'];
-    orderBy?: { deadlineAt: 'asc' };
-    select: { conversationId: true; deadlineAt: true };
-  }): Promise<{ conversationId: string; deadlineAt: Date | null }[]>;
+  /** One paid message per conversation, of those asked about. */
+  paid(ids: string[]): Promise<{ conversationId: string }[]>;
+  /** Their open paid messages, soonest deadline first, with the price. */
+  open(ids: string[]): Promise<
+    {
+      conversationId: string;
+      deadlineAt: Date | null;
+      order: { amount: number; currency: string } | null;
+    }[]
+  >;
+}
+
+/** `paidFacts`' read of one paid message per conversation. */
+function paidArgs(ids: string[]) {
+  return {
+    where: { conversationId: { in: ids }, orderId: { not: null } },
+    distinct: ['conversationId'],
+    select: { conversationId: true },
+  } satisfies Prisma.MessageFindManyArgs;
+}
+
+/** `paidFacts`' read of the open paid messages with their price. */
+function openArgs(ids: string[]) {
+  return {
+    where: { conversationId: { in: ids }, paidState: 'open' },
+    orderBy: [{ deadlineAt: 'asc' }, { id: 'asc' }],
+    select: {
+      conversationId: true,
+      deadlineAt: true,
+      order: { select: { amount: true, currency: true } },
+    },
+  } satisfies Prisma.MessageFindManyArgs;
 }
 
 interface PaidFacts {
   hasPaid: boolean;
   openDeadlines: Date[];
+  openPaid: OpenPaidMessage[];
 }
 
 /**
@@ -338,29 +378,27 @@ async function paidFacts(
   conversationIds: readonly string[],
 ): Promise<(conversationId: string) => PaidFacts> {
   const facts = new Map<string, PaidFacts>();
-  const factsOf = (id: string): PaidFacts => facts.get(id) ?? { hasPaid: false, openDeadlines: [] };
+  const factsOf = (id: string): PaidFacts =>
+    facts.get(id) ?? { hasPaid: false, openDeadlines: [], openPaid: [] };
   if (conversationIds.length === 0) return factsOf;
   const ids = [...conversationIds];
-  const [paid, open] = await Promise.all([
-    messages.findMany({
-      where: { conversationId: { in: ids }, orderId: { not: null } },
-      distinct: ['conversationId'],
-      select: { conversationId: true, deadlineAt: true },
-    }),
-    messages.findMany({
-      where: { conversationId: { in: ids }, paidState: 'open' },
-      orderBy: { deadlineAt: 'asc' },
-      select: { conversationId: true, deadlineAt: true },
-    }),
-  ]);
-  for (const id of ids) facts.set(id, { hasPaid: false, openDeadlines: [] });
+  const [paid, open] = await Promise.all([messages.paid(ids), messages.open(ids)]);
+  for (const id of ids) facts.set(id, { hasPaid: false, openDeadlines: [], openPaid: [] });
   for (const row of paid) {
     const fact = facts.get(row.conversationId);
     if (fact !== undefined) fact.hasPaid = true;
   }
   for (const row of open) {
     const fact = facts.get(row.conversationId);
-    if (fact !== undefined && row.deadlineAt !== null) fact.openDeadlines.push(row.deadlineAt);
+    if (fact === undefined || row.deadlineAt === null) continue;
+    fact.openDeadlines.push(row.deadlineAt);
+    if (row.order !== null) {
+      fact.openPaid.push({
+        deadlineAt: row.deadlineAt,
+        amount: row.order.amount,
+        currency: row.order.currency,
+      });
+    }
   }
   return factsOf;
 }
@@ -390,7 +428,13 @@ export async function inboxPage(
   });
   const ids = rows.map((row) => row.id);
   const [facts, blocks] = await Promise.all([
-    paidFacts(tenant.message, ids),
+    paidFacts(
+      {
+        paid: (list) => tenant.message.findMany(paidArgs(list)),
+        open: (list) => tenant.message.findMany(openArgs(list)),
+      },
+      ids,
+    ),
     tenant.inboxBlock.findMany({
       where: { userId: { in: rows.map((row) => row.fanId) } },
       select: { userId: true },
@@ -1190,7 +1234,10 @@ export function createInbox(client: PrismaClient): Inbox {
         },
       });
       const facts = await paidFacts(
-        client.message,
+        {
+          paid: (list) => client.message.findMany(paidArgs(list)),
+          open: (list) => client.message.findMany(openArgs(list)),
+        },
         rows.map((row) => row.id),
       );
       return rows.map(({ messages, ...row }) => ({
