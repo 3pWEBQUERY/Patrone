@@ -1190,7 +1190,8 @@
       "income": "Einnahmen",
       "insights": "Auswertungen",
       "settings": "Einstellungen",
-      "more": "Mehr"
+      "more": "Mehr",
+      "panel": "Deine Seite im Studio"
     },
     "metaTitle": "Studio · {name} – Aera",
     "table": "Tabelle: {title}",
@@ -1276,7 +1277,10 @@
       "monthsSuffix": "Monate",
       "saveDiscount": "Rabatt speichern",
       "discountSaved": "Rabatt gespeichert.",
-      "discountLoadFailed": "Der Rabatt liess sich nicht laden."
+      "discountLoadFailed": "Der Rabatt liess sich nicht laden.",
+      "perMonth": "pro Monat",
+      "membersCount": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
+      "editTier": "Bearbeiten"
     },
     "community": {
       "inbox": "Postfach",
@@ -1776,12 +1780,29 @@
       "madeWithText": "Der Hinweis im Fuss deiner Seite. Im Pro-Tarif kannst du ihn ausblenden.",
       "pro": "Pro",
       "madeWithOn": "Der Hinweis «Erstellt mit Aera» steht wieder auf deiner Seite.",
-      "madeWithOff": "Der Hinweis «Erstellt mit Aera» ist ausgeblendet."
+      "madeWithOff": "Der Hinweis «Erstellt mit Aera» ist ausgeblendet.",
+      "jump": "Bereiche der Einstellungen"
     },
     "channels": {
       "direct": "Direkt",
       "search": "Suche",
       "unknown": "Unbekannt"
+    },
+    "subtitle": {
+      "start": "Das ist heute passiert.",
+      "content": "Alles, was du veröffentlichst.",
+      "offers": "Womit du Geld verdienst.",
+      "community": "Nachrichten an dich.",
+      "live": "Deine Streams, ein Ort.",
+      "members": "Wer dich unterstützt.",
+      "income": "Was bei dir ankommt.",
+      "insights": "Was funktioniert.",
+      "settings": "So arbeitet dein Studio."
+    },
+    "greeting": {
+      "morning": "Guten Morgen, {name}",
+      "day": "Guten Tag, {name}",
+      "evening": "Guten Abend, {name}"
     }
   },
   "email": {

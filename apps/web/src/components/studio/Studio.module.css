@@ -1,41 +1,82 @@
-/* The studio (template «Mein Bereich», studio: ST-2 to ST-6, SN-1 to SN-3). */
+/* The studio (images of 16.12.2026, F-87; PRD ST-2 to ST-6, SN-1 to SN-3):
+   a side panel with the page and the areas, the work on a light ground. */
 .studio {
+  /* Cards and figures of the studio: white, a fine edge, the corner of Aera. */
+  --card-bg: #fff;
+  --card-border: 1px solid var(--studio-edge);
+  --card-corner: 9px 24px 9px 9px;
+  --card-pad: 22px 24px 24px;
+  --card-title: 18px;
+  --card-gap: 0;
+  --studio-edge: #e3ddd1;
+  --studio-ground: #faf5ee;
+  --studio-side: #f4ebde;
   display: grid;
-  grid-template-columns: 204px minmax(0, 1fr);
-  gap: clamp(20px, 3vw, 44px);
+  grid-template-columns: 236px minmax(0, 1fr);
   align-items: start;
-  max-width: 1280px;
-  margin-inline: auto;
-  padding: clamp(18px, 2.6vw, 32px) clamp(14px, 2.2vw, 28px) 96px;
+  min-height: calc(100dvh - var(--bar-h));
+  /* The side panel's colour and edge run down the whole page, also below
+     the sticky panel when the work is longer than the screen. */
+  background: linear-gradient(
+    to right,
+    var(--studio-side) 235px,
+    #ded6cb 235px 236px,
+    var(--studio-ground) 236px
+  );
 }
 
-/* ── Navigation: the side on wide screens, the dock on the phone ── */
-.side {
+/* ── Side panel: the page, the areas ── */
+.panel {
   position: sticky;
-  top: calc(var(--bar-h) + clamp(18px, 2.6vw, 32px));
+  top: var(--bar-h);
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--bar-h));
+  overflow-y: auto;
+  border-right: 1px solid #ded6cb;
+  background: var(--studio-side);
+}
+.page {
   display: grid;
-  gap: 2px;
+  gap: 3px;
+  padding: 24px 24px 20px;
+  border-bottom: 1px solid #ded6cb;
+}
+.page b {
+  font-size: 17px;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.page span {
+  font-size: 13.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.side {
+  display: grid;
+  gap: 3px;
+  padding: 18px 14px 28px;
 }
 .side a,
 .side button {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 40px;
-  padding: 0 12px;
-  border-radius: 3px 12px 3px 3px;
-  font-size: 14.5px;
-  font-weight: 550;
+  gap: 12px;
+  height: 39px;
+  padding: 0 14px;
+  border-radius: 30px;
+  font-size: 15px;
+  font-weight: 500;
   text-align: left;
   text-decoration: none;
-  color: #45424f;
+  color: var(--ink);
   transition:
     background-color 0.2s,
     color 0.2s;
 }
 .side a:hover {
-  background: #ddd4c3;
-  color: var(--ink);
+  background: #e9dfd0;
 }
 .side a[aria-current='page'] {
   background: var(--ink);
@@ -43,11 +84,16 @@
 }
 .side svg,
 .dock svg {
-  width: 18px;
-  height: 18px;
+  width: 19px;
+  height: 19px;
 }
 .main {
+  display: grid;
+  gap: 22px;
+  align-content: start;
   min-width: 0;
+  max-width: 1480px;
+  padding: 44px clamp(20px, 3.4vw, 50px) 96px;
 }
 .dock {
   display: none;
@@ -73,64 +119,91 @@
   height: 19px;
 }
 
-/* ── Head of an area ── */
+/* ── Head of an area: «Einstellungen.» and the italic second line ── */
 .head {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 10px 16px;
-  min-height: 44px;
-  margin-bottom: 16px;
+  gap: 14px 20px;
+  margin-bottom: 14px;
 }
-.head h1 {
-  font-size: 27px;
-  font-weight: 500;
-  font-stretch: 86%;
-  letter-spacing: -0.035em;
+.title h1 {
+  font-size: clamp(26px, 2.2vw, 32px);
+  font-weight: 620;
+  letter-spacing: -0.025em;
   line-height: 1.1;
 }
-.head h1:focus {
+.title h1:focus {
   outline: 0;
+}
+.title p {
+  margin-top: 2px;
+  font-family: var(--serif);
+  font-size: clamp(26px, 2.2vw, 32px);
+  font-style: italic;
+  letter-spacing: -0.01em;
+  line-height: 1.12;
+}
+.head > :not(.title) {
+  margin-top: 6px;
 }
 
 /* ── Figures ── */
 .kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 20px;
 }
 .kpi {
-  padding: 15px 18px 16px;
-  border-radius: 4px 18px 4px 4px;
-  background: var(--paper);
+  padding: 20px 24px 22px;
+  border: var(--card-border);
+  border-radius: var(--card-corner);
+  background: var(--card-bg);
 }
 .kpi span {
   display: block;
-  font-size: 13.5px;
+  font-size: 14.5px;
   color: var(--muted);
 }
 .kpi b {
   display: block;
-  margin-top: 4px;
-  font-size: 25px;
-  font-weight: 500;
-  font-stretch: 86%;
-  letter-spacing: -0.03em;
+  margin-top: 6px;
+  font-size: clamp(23px, 1.9vw, 27px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .kpi small {
   display: block;
-  margin-top: 2px;
-  font-size: 12.5px;
+  margin-top: 6px;
+  font-size: 13px;
   color: var(--muted);
 }
 .cols {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
-  gap: 14px;
+  gap: 20px;
   align-items: start;
+}
+/* Two columns: the wide work on the left, the side cards on the right. */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(300px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.stack {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  min-width: 0;
+}
+@media (max-width: 1180px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ── Lists ── */
@@ -445,10 +518,21 @@
 @media (max-width: 900px) {
   .studio {
     grid-template-columns: minmax(0, 1fr);
-    padding-bottom: 120px;
+    background: var(--studio-ground);
   }
-  .side {
+  .panel {
     display: none;
+  }
+  .main {
+    padding: 26px 14px 120px;
+  }
+  /* Two figures side by side, as far as the screen allows. */
+  .kpis {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+  }
+  .kpi {
+    padding: 16px 16px 18px;
   }
   /* Template: in the studio the toast sits above the dock. */
   :global(body):has(.dock) {
@@ -817,4 +901,137 @@
 .shortLinkCopy code {
   padding: 4px 8px;
   font-size: 13.5px;
+}
+
+/* «Angebote» after the images of 16.12.2026 (F-87): one card per tier. */
+.section {
+  display: grid;
+  gap: 12px;
+}
+.sectionTitle {
+  font-size: 18px;
+  font-weight: 620;
+}
+.tiers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 20px;
+  padding: 0;
+  list-style: none;
+}
+.tier,
+.tierEmpty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 22px 24px 24px;
+  border: var(--card-border);
+  border-radius: var(--card-corner);
+  background: var(--card-bg);
+}
+.tier h3 {
+  font-size: 17px;
+  font-weight: 620;
+}
+.tierPrice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+.tierPrice b {
+  font-size: clamp(22px, 1.8vw, 26px);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.tierPrice span,
+.tierMembers {
+  font-size: 14px;
+  color: var(--muted);
+}
+.tierMembers {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.benefits {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+  margin: 10px 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: 14.5px;
+}
+.benefits li {
+  display: grid;
+  grid-template-columns: 15px 1fr;
+  gap: 9px;
+  align-items: start;
+}
+.benefits svg {
+  margin-top: 2px;
+}
+.tierNone {
+  flex: 1;
+  margin: 10px 0 12px;
+}
+.tier .link {
+  align-self: flex-start;
+  font-size: 14.5px;
+}
+
+/* «Einstellungen» after the images of 16.12.2026 (F-87). */
+.jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 26px;
+  border-bottom: 1px solid var(--studio-edge);
+}
+.jump a {
+  padding: 4px 0 12px;
+  font-size: 14.5px;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.jump a:hover {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+.columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.columns section {
+  scroll-margin-top: calc(var(--bar-h, 64px) + 20px);
+}
+@media (max-width: 1320px) {
+  .columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .columns > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 900px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .jump {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .jump a {
+    white-space: nowrap;
+  }
+}
+/* In a column the colours go under their text, as on the images. */
+.columns .setting > .palette {
+  grid-row: auto;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  margin-top: 8px;
 }

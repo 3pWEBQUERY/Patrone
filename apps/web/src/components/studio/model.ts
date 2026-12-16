@@ -181,9 +181,9 @@ export function shownArea(wanted: StudioArea, nav: readonly StudioArea[]): Studi
 
 export const STUDIO_ICONS: Record<StudioArea, IconName> = {
   start: 'home',
-  content: 'doc',
-  offers: 'star',
-  community: 'talk',
+  content: 'monitor',
+  offers: 'tag',
+  community: 'people',
   live: 'live',
   members: 'people',
   income: 'coin',
@@ -311,4 +311,13 @@ export function checkDiscount(form: DiscountForm, view: RetentionDiscountView): 
     return { ok: false, percent: percent === null, months: months === null };
   }
   return { ok: true, body: { on: form.on, percent, months } };
+}
+
+/** The greeting on «Start» (images of 16.12.2026): by the hour where the creator is. */
+export type Greeting = 'morning' | 'day' | 'evening';
+
+export function greetingOf(hour: number): Greeting {
+  if (hour >= 5 && hour < 11) return 'morning';
+  if (hour >= 11 && hour < 18) return 'day';
+  return 'evening';
 }

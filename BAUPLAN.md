@@ -2426,7 +2426,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
 - **Nicht übernommen:** die Beispielzahlen und -namen der Bilder. «Mein Bereich» (Seite im Bearbeitungsmodus) und die Fan-Ansicht zeigen die Bilder nicht; sie bleiben, wie sie sind.
 - **Teile** (je mit Tests, Fotos bei 390 und 1440 px, axe, Bericht `docs/berichte/31-studio.md` und Commit):
   1. **Rahmen und Aussehen:** Seitenleiste, Titel, Reiter und Aufbau jeder Ansicht nach den Bildern, mit den Daten, die es schon gibt. Was neue Daten braucht, zeigt bis zu seinem Teil den Leerzustand nicht an. Am Handy bleiben Dock und «Mehr».
-  2. **Neue Zahlen und Listen:** Vergleich mit gestern, Verlauf des Monatsumsatzes, Kündigungsrate, Umsatz pro Mitglied, «Vom Besuch zum Mitglied», Umsatz nach Erlösart; Kalender «Geplant»; Segmente, Kennzahlen und Verlauf je Mitglied; Filter der Zahlungen nach Art. PRD ST-2, ST-4, ST-6.
+  2. **Neue Zahlen und Listen:** Vergleich mit gestern, Verlauf des Monatsumsatzes, Kündigungsrate, Umsatz pro Mitglied, «Vom Besuch zum Mitglied», Umsatz nach Erlösart; Kalender «Geplant»; Segmente, Kennzahlen und Verlauf je Mitglied; Filter der Zahlungen nach Art; Suche in der Seitenleiste (braucht eine Suche über Beiträge, Mitglieder und Zahlungen); Postfach in drei Spalten und Spalte rechts in «Mitglieder». PRD ST-2, ST-4, ST-6.
   3. **Beitrag bearbeiten** in drei Spalten mit Vorschau für Handy und Desktop, Stärke des Milchglases und sichtbarer Anfang. PRD M-1 ff.
   4. **Aktionen:** Rabattcodes, Probezeit, Gratis-Monat schenken. PRD E-10.
   5. **Früher Zugang und Rundnachricht** an Mitglieder und Segmente. PRD V-10, D-5.
@@ -2438,7 +2438,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   11. **Einnahmen:** Belege und Steuern (Monatsabrechnung, Jahresübersicht). «Jetzt auszahlen» wartet auf F-88.
   - Blockiert: eigene Domain (F-23).
 - **Regeln:** Jede neue Funktion geht über die eine Zugriffsprüfung (`entitlements`), filtert nach `creator_id` und bucht Geld nur über das Kontobuch. Neue Tabellen und Routen kommen in die Mandantenmatrix; jede neue Ansicht in die Liste der Seiten für axe (Abschnitt 28).
-- **Stand:** in Arbeit (16.12.2026). Teil 1 begonnen.
+- **Stand:** in Arbeit (16.12.2026). Teil 1 fertig (Bericht `docs/berichte/31-studio.md`); weiter mit Teil 2.
 
 ## 4. Zuordnung der Abnahmekriterien
 

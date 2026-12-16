@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from '../support/axe';
-import { freshName, openMyArea, pageOrigin, signUp } from '../support/creator';
+import { freshName, openMyArea, pageOrigin, signUp, STUDIO_START } from '../support/creator';
 import { freshAddress } from '../support/mail';
 
 /**
@@ -74,7 +74,7 @@ test.describe('Barrierefreiheit (Kriterium 16)', () => {
     // Every area of the studio shows: the inbox for «Community», stream alerts for «Live».
     await openMyArea(page, 'a11y-studio', { areas: { on: ['inbox', 'stream', 'shop'] } });
     await page.goto('/studio');
-    await expect(heading(page, 'Start')).toBeVisible();
+    await expect(heading(page, STUDIO_START)).toBeVisible();
     await expect(page.getByText('Noch keine Zahlungen').first()).toBeVisible();
     await expectNoBlockingFindings(page);
 

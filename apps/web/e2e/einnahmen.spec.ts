@@ -159,7 +159,9 @@ test.describe('Einnahmen', () => {
       (one) => one.gross,
     );
     await page.goto('/studio');
-    await expect(page.getByRole('heading', { level: 1, name: 'Start', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: /^Guten (Morgen|Tag|Abend), / }),
+    ).toBeVisible();
     await expect(kpi(page, 'Umsatz heute')).toContainText(chf(revenueToday));
     await expect(kpi(page, /^Umsatz im /)).toContainText(chf(sum(payments, (one) => one.gross)));
     await expect(kpi(page, 'Neue Mitglieder')).toContainText('1');

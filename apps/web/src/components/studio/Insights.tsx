@@ -70,7 +70,7 @@ export function InsightsArea({
     };
   }, [creatorId, hasPayments, attempt]);
 
-  const head = <Head heading={heading} title={t('nav.insights')} />;
+  const head = <Head heading={heading} title={t('nav.insights')} sub={t('subtitle.insights')} />;
   const links = (
     <ShortLinksCard creatorId={creatorId} csrfToken={csrfToken} address={address} domain={domain} />
   );

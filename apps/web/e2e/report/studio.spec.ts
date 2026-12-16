@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openPage, type Creator } from '../support/creator';
+import { openPage, type Creator, STUDIO_START } from '../support/creator';
 import { addMembers } from '../support/fans';
 import { photoFolder, prototype, serveFontsLocally } from './prototypes';
 
@@ -144,7 +144,13 @@ async function templateTab(page: Page, id: string) {
 async function aeraTab(page: Page, path: string, title: string) {
   await page.goto(`/studio${path}`);
   await page.addStyleTag({ content: HIDE_TOASTS_AERA });
-  await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('heading', {
+      level: 1,
+      name: title === 'Start' ? STUDIO_START : title,
+      exact: true,
+    }),
+  ).toBeVisible();
   await page.waitForTimeout(300);
 }
 

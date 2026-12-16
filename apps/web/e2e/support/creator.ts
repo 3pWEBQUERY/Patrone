@@ -135,3 +135,6 @@ export async function setUpSecondFactor(page: Page, creator: Creator): Promise<v
   });
   expect(confirm.ok()).toBe(true);
 }
+
+/** The studio's «Start» greets by the time of day (images of 16.12.2026, F-87). */
+export const STUDIO_START = /^Guten (Morgen|Tag|Abend), /;

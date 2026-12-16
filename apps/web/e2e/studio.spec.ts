@@ -1,7 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
-import { openMyArea, openPage, setUpSecondFactor, type Creator } from './support/creator';
+import {
+  openMyArea,
+  openPage,
+  setUpSecondFactor,
+  STUDIO_START,
+  type Creator,
+} from './support/creator';
 import { addMembers } from './support/fans';
 
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
@@ -51,7 +57,11 @@ async function firstTier(page: Page, creator: Creator): Promise<string> {
 }
 
 function title(page: Page, name: string) {
-  return page.getByRole('heading', { level: 1, name, exact: true });
+  return page.getByRole('heading', {
+    level: 1,
+    name: name === 'Start' ? STUDIO_START : name,
+    exact: true,
+  });
 }
 
 /** The studio's navigation as the screen shows it: the side wide, the dock narrow. */
@@ -333,7 +343,7 @@ test.describe('Studio', () => {
     // The offers: the tier from the onboarding, an empty shop, the tip amounts.
     await go(page, 'Angebote');
     await expect(page).toHaveURL(/\/studio\/angebote$/);
-    await page.getByRole('button', { name: 'Mitglied', exact: true }).click();
+    await page.getByRole('button', { name: 'Bearbeiten: Mitglied', exact: true }).click();
     const tier = page.getByRole('dialog', { name: 'Stufe bearbeiten' });
     await expect(tier.getByLabel('Name')).toHaveValue('Mitglied');
     await page.keyboard.press('Escape');

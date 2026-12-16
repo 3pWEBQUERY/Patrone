@@ -231,3 +231,21 @@
   gap: 16px;
   margin-top: 14px;
 }
+
+/* The studio's «Community» (images of 16.12.2026, F-87). */
+.studioSplit {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.studioSide {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+@media (max-width: 1180px) {
+  .studioSplit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

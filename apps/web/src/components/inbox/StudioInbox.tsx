@@ -203,8 +203,9 @@ export function StudioInbox({ view, csrfToken, onOpen }: StudioInboxProps) {
     document.querySelector<HTMLElement>(`[data-open-conversation="${id}"]`)?.focus();
   }, [openId]);
 
+  // Images of 16.12.2026 (F-87): the messages wide, the inbox's settings beside.
   return (
-    <>
+    <div className={styles.studioSplit}>
       <Card title={t('inbox')} sub={t('inboxSub')}>
         <ConversationList
           creatorId={creatorId}
@@ -229,18 +230,25 @@ export function StudioInbox({ view, csrfToken, onOpen }: StudioInboxProps) {
           />
         )}
       </Card>
-      {settings !== null && (
-        <SettingsCard view={view} csrfToken={csrfToken} settings={settings} onSaved={setSettings} />
-      )}
-      {templates !== null && (
-        <TemplatesCard
-          creatorId={creatorId}
-          csrfToken={csrfToken}
-          templates={templates}
-          onChange={setTemplates}
-        />
-      )}
-    </>
+      <div className={styles.studioSide}>
+        {settings !== null && (
+          <SettingsCard
+            view={view}
+            csrfToken={csrfToken}
+            settings={settings}
+            onSaved={setSettings}
+          />
+        )}
+        {templates !== null && (
+          <TemplatesCard
+            creatorId={creatorId}
+            csrfToken={csrfToken}
+            templates={templates}
+            onChange={setTemplates}
+          />
+        )}
+      </div>
+    </div>
   );
 }
 

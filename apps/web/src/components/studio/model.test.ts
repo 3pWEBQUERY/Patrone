@@ -1,6 +1,7 @@
 import { STUDIO_AREAS } from '@aera/domain';
 import { describe, expect, it } from 'vitest';
 import {
+  greetingOf,
   channelKey,
   channelText,
   checkDiscount,
@@ -188,5 +189,13 @@ describe('channels (F-48)', () => {
       channelKey(null),
     ];
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe('the greeting on «Start» (F-87)', () => {
+  it('says good morning, good day or good evening by the hour', () => {
+    expect([4, 5, 10].map(greetingOf)).toEqual(['evening', 'morning', 'morning']);
+    expect([11, 17].map(greetingOf)).toEqual(['day', 'day']);
+    expect([18, 23, 0].map(greetingOf)).toEqual(['evening', 'evening', 'evening']);
   });
 });

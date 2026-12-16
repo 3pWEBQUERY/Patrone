@@ -89,6 +89,7 @@ import {
   checkDiscount,
   discountFormOf,
   featureState,
+  greetingOf,
   membersQuery,
   notePreview,
   shownArea,
@@ -220,7 +221,7 @@ export function Studio(props: StudioProps) {
   if (studio === null) {
     return (
       <div className={styles.studio}>
-        <div />
+        <div className={styles.panel} />
         <div className={styles.main}>
           {failed ? (
             <p className={styles.none} role="alert">
@@ -254,7 +255,13 @@ export function Studio(props: StudioProps) {
 
   return (
     <div className={styles.studio}>
-      <Navigation studio={studio} area={shown} onArea={onArea} />
+      <Navigation
+        studio={studio}
+        area={shown}
+        onArea={onArea}
+        name={view.name}
+        host={pageHost(view.address, view.settings.domain)}
+      />
       <div className={styles.main}>
         {shown === 'start' && <StartArea {...panel} />}
         {shown === 'content' && <ContentArea {...panel} />}
@@ -298,10 +305,15 @@ function Navigation({
   studio,
   area,
   onArea,
+  name,
+  host,
 }: {
   studio: StudioView;
   area: StudioArea;
   onArea: (area: StudioArea) => void;
+  /** The page's name and address at the head of the side panel. */
+  name: string;
+  host: string;
 }) {
   const t = useTranslations('studio.nav');
   const common = useTranslations('common');
@@ -325,9 +337,15 @@ function Navigation({
   );
   return (
     <>
-      <nav className={styles.side} aria-label={t('label')}>
-        {studio.nav.map(link)}
-      </nav>
+      <aside className={styles.panel} aria-label={t('panel')}>
+        <p className={styles.page}>
+          <b>{name}</b>
+          <span>{host}</span>
+        </p>
+        <nav className={styles.side} aria-label={t('label')}>
+          {studio.nav.map(link)}
+        </nav>
+      </aside>
       {/* Phone: the four most used areas, then «Mehr». */}
       <nav className={styles.dock} aria-label={t('label')}>
         {studio.dock.map(link)}
@@ -429,19 +447,25 @@ function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken
 
   return (
     <>
-      <Head heading={heading} title={t('nav.start')} />
+      <Head
+        heading={heading}
+        title={t(`greeting.${greetingOf(new Date().getHours())}`, { name: view.name })}
+        sub={t('subtitle.start')}
+      />
       <div className={styles.kpis}>
         <Kpi label={t('start.revenueToday')} value={converted(revenue.today)} />
         <Kpi label={t('start.revenueMonth', { month })} value={converted(revenue.month)} />
+        <Kpi label={t('start.activeMembers')} value={format.number(studio.members.active)} />
         <Kpi
           label={t('start.newMembers')}
           value={format.number(revenue.newMembers)}
           note={t('start.newMembersNote', { month })}
         />
-        <Kpi label={t('start.activeMembers')} value={format.number(studio.members.active)} />
       </div>
       <ConvertedNote sums={[revenue.today, revenue.month]} main={view.currency} />
-      <div className={styles.cols}>
+      {/* Images of 16.12.2026 (F-87): the payments wide on the left, the tasks on the right. */}
+      <div className={styles.split}>
+        <RecentPayments payments={studio.recentPayments} onAll={() => onArea('income')} />
         <Card title={t('start.tasks')}>
           {tasks.length === 0 && recoveries.length === 0 && closure === null && inbox === null ? (
             <None title={t('start.allDone')}>{t('start.allDoneText')}</None>
@@ -543,7 +567,6 @@ function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken
             </ul>
           )}
         </Card>
-        <RecentPayments payments={studio.recentPayments} onAll={() => onArea('income')} />
       </div>
       {member !== null && (
         <MemberDialog
@@ -566,7 +589,6 @@ function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
   const postsOn = studio.areasOn.includes('posts');
   const write = (
     <Button
-      variant="line"
       size="small"
       icon="plus"
       data-create="post"
@@ -577,9 +599,15 @@ function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
   );
   return (
     <>
-      <Head heading={heading} title={t('nav.content')} action={postsOn ? write : undefined} />
+      <Head
+        heading={heading}
+        title={t('nav.content')}
+        sub={t('subtitle.content')}
+        action={postsOn ? write : undefined}
+      />
+      {/* Images of 16.12.2026 (F-87): the posts wide on the left, the collections beside. */}
       {postsOn && (
-        <>
+        <div className={styles.split}>
           <Card title={t('content.posts')}>
             <StudioPosts
               studio={studio}
@@ -605,7 +633,7 @@ function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
           >
             <Collections collections={view.collections} />
           </Card>
-        </>
+        </div>
       )}
     </>
   );
@@ -798,10 +826,10 @@ function StudioPosts({
 function OffersArea({ heading, studio, view, csrfToken, general, onOpen, onTipSet }: PanelProps) {
   const t = useTranslations('studio.offers');
   const nav = useTranslations('studio.nav');
+  const studioT = useTranslations('studio');
   const on = (area: Area) => studio.areasOn.includes(area);
   const addTier = (
     <Button
-      variant="line"
       size="small"
       icon="plus"
       data-create="tier"
@@ -821,46 +849,62 @@ function OffersArea({ heading, studio, view, csrfToken, general, onOpen, onTipSe
       {t('addProduct')}
     </Button>
   );
+  const tips = on('tips') && (
+    <Card title={t('tips')} sub={t('tipsSub')}>
+      <ChipGroup
+        legend={t('tipsLegend')}
+        hideLegend
+        name="studio-tip-set"
+        value={view.tips.tipSet ?? ''}
+        onChange={(id) => {
+          if (id !== '') onTipSet(id);
+        }}
+        options={TIP_SETS.map((set) => ({
+          value: set.id,
+          label: tipAmountsText(tipSetAmounts(set.id, view.tips.currency), view.tips.currency),
+        }))}
+      />
+    </Card>
+  );
   return (
     <>
-      <Head heading={heading} title={nav('offers')} />
+      <Head
+        heading={heading}
+        title={nav('offers')}
+        sub={studioT('subtitle.offers')}
+        action={on('membership') ? addTier : undefined}
+      />
+      {/* Images of 16.12.2026 (F-87): one card per tier, then products beside the tips. */}
       {on('membership') && (
-        <Card title={t('tiers')} action={addTier}>
+        <section className={styles.section} aria-labelledby="studio-tiers">
+          <h2 id="studio-tiers" className={styles.sectionTitle}>
+            {t('tiers')}
+          </h2>
           {view.tiers.length === 0 ? (
-            <None title={t('noTiers')}>{t('noTiersText')}</None>
+            <div className={styles.tierEmpty}>
+              <None title={t('noTiers')}>{t('noTiersText')}</None>
+            </div>
           ) : (
             <Tiers studio={studio} view={view} onOpen={onOpen} />
           )}
-        </Card>
+        </section>
+      )}
+      {on('shop') ? (
+        <div className={styles.split}>
+          <Card title={t('products')} action={addProduct}>
+            {view.products.length === 0 ? (
+              <None title={t('noProducts')}>{t('noProductsText')}</None>
+            ) : (
+              <Products studio={studio} view={view} onOpen={onOpen} />
+            )}
+          </Card>
+          {tips === false ? <div /> : tips}
+        </div>
+      ) : (
+        tips
       )}
       {on('membership') && (
         <RetentionDiscount creatorId={view.creatorId} csrfToken={csrfToken} general={general} />
-      )}
-      {on('shop') && (
-        <Card title={t('products')} action={addProduct}>
-          {view.products.length === 0 ? (
-            <None title={t('noProducts')}>{t('noProductsText')}</None>
-          ) : (
-            <Products studio={studio} view={view} onOpen={onOpen} />
-          )}
-        </Card>
-      )}
-      {on('tips') && (
-        <Card title={t('tips')} sub={t('tipsSub')}>
-          <ChipGroup
-            legend={t('tipsLegend')}
-            hideLegend
-            name="studio-tip-set"
-            value={view.tips.tipSet ?? ''}
-            onChange={(id) => {
-              if (id !== '') onTipSet(id);
-            }}
-            options={TIP_SETS.map((set) => ({
-              value: set.id,
-              label: tipAmountsText(tipSetAmounts(set.id, view.tips.currency), view.tips.currency),
-            }))}
-          />
-        </Card>
       )}
     </>
   );
@@ -1032,43 +1076,46 @@ function Tiers({
     return price === null ? NO_FIGURE : priceText(price, locale);
   };
   return (
-    <div className={styles.tableWrap}>
-      <table className={styles.grid}>
-        <thead>
-          <tr>
-            <th>{t('columnName')}</th>
-            <th className={styles.num}>{t('columnMonth')}</th>
-            <th className={styles.num}>{t('columnBenefits')}</th>
-            <th className={styles.num}>{t('columnMembers')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {view.tiers.map((tier) => (
-            <tr key={tier.id}>
-              <td>
-                <button
-                  type="button"
-                  className={styles.link}
-                  data-edit-tier={tier.id}
-                  onClick={() => onOpen({ kind: 'tier', id: tier.id })}
-                >
-                  {tier.name}
-                </button>
-              </td>
-              <td className={styles.num}>{month(tier)}</td>
-              <td className={styles.num}>
-                {tier.benefits.length > 0 ? (
-                  tier.benefits.length
-                ) : (
-                  <Badge tone="warn">{t('benefitsMissing')}</Badge>
-                )}
-              </td>
-              <td className={styles.num}>{active.get(tier.id) ?? 0}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ul className={styles.tiers}>
+      {view.tiers.map((tier) => {
+        const paid = tier.kind !== 'free';
+        return (
+          <li key={tier.id} className={styles.tier} data-tier={tier.id}>
+            <h3>{tier.name}</h3>
+            <p className={styles.tierPrice}>
+              <b>{month(tier)}</b>
+              {paid && <span>{t('perMonth')}</span>}
+            </p>
+            <p className={styles.tierMembers}>
+              {t('membersCount', { count: active.get(tier.id) ?? 0 })}
+            </p>
+            {tier.benefits.length > 0 ? (
+              <ul className={styles.benefits} aria-label={t('columnBenefits')}>
+                {tier.benefits.map((benefit, index) => (
+                  <li key={index}>
+                    <Icon name="tick" size={15} />
+                    {benefit}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.tierNone}>
+                <Badge tone="warn">{t('benefitsMissing')}</Badge>
+              </p>
+            )}
+            <button
+              type="button"
+              className={styles.link}
+              data-edit-tier={tier.id}
+              aria-label={`${t('editTier')}: ${tier.name}`}
+              onClick={() => onOpen({ kind: 'tier', id: tier.id })}
+            >
+              {t('editTier')}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -1161,7 +1208,7 @@ function CommunityArea({ heading, studio, setStudio, view, csrfToken }: PanelPro
   const t = useTranslations('studio');
   return (
     <>
-      <Head heading={heading} title={t('nav.community')} />
+      <Head heading={heading} title={t('nav.community')} sub={t('subtitle.community')} />
       {studio.areasOn.includes('inbox') && (
         <StudioInbox
           view={view}
@@ -1177,7 +1224,7 @@ function LiveArea({ heading, view, csrfToken }: PanelProps) {
   const t = useTranslations('studio');
   return (
     <>
-      <Head heading={heading} title={t('nav.live')} />
+      <Head heading={heading} title={t('nav.live')} sub={t('subtitle.live')} />
       <StudioAlerts view={view} csrfToken={csrfToken} />
       <Card title={t('live.later')}>
         <Later name={t('live.channels')} text={t('live.channelsText')} />
@@ -1193,6 +1240,7 @@ function MembersArea(props: PanelProps) {
   const { heading, studio, view, onOpen, general, secondFactor } = props;
   const t = useTranslations('studio.members');
   const nav = useTranslations('studio.nav');
+  const studioT = useTranslations('studio');
   const offersT = useTranslations('studio.offers');
   const settingsT = useTranslations('studio.settings');
   const toast = useToast();
@@ -1282,7 +1330,7 @@ function MembersArea(props: PanelProps) {
     const noTier = view.tiers.length === 0;
     return (
       <>
-        <Head heading={heading} title={nav('members')} />
+        <Head heading={heading} title={nav('members')} sub={studioT('subtitle.members')} />
         <Card title={nav('members')}>
           <None
             title={t('none')}
@@ -1317,7 +1365,12 @@ function MembersArea(props: PanelProps) {
   const members = page?.members ?? [];
   return (
     <>
-      <Head heading={heading} title={nav('members')} action={exportLink} />
+      <Head
+        heading={heading}
+        title={nav('members')}
+        sub={studioT('subtitle.members')}
+        action={exportLink}
+      />
       <Card
         title={nav('members')}
         sub={
@@ -1714,6 +1767,7 @@ function IncomeArea(props: PanelProps) {
     <Head
       heading={heading}
       title={nav('income')}
+      sub={studioT('subtitle.income')}
       action={
         studio.recentPayments.length > 0 ? (
           <ExportLink
@@ -1880,128 +1934,133 @@ function IncomeArea(props: PanelProps) {
         />
       </div>
       {income.view !== null && <ConvertedNote sums={[income.view.netMonth]} main={view.currency} />}
-      <PaymentsCard
-        view={income.view}
-        filter={filter}
-        onFilter={setFilter}
-        busy={income.busy}
-        failed={income.failed}
-        onRetry={income.retry}
-      />
-      <Card title={t('payouts')}>
-        <div className={styles.setting}>
-          <b>
-            <label htmlFor={rhythmId}>{t('rhythm')}</label>
-          </b>
-          <small id={`${rhythmId}-hint`}>{t('rhythmHint')}</small>
-          <select
-            id={rhythmId}
-            className={styles.select}
-            value={payouts.interval}
-            aria-describedby={`${rhythmId}-hint`}
-            disabled={saving}
-            onChange={(event) => void chooseInterval(event.target.value as PayoutInterval)}
-          >
-            {PAYOUT_INTERVALS.map((interval) => (
-              <option key={interval} value={interval}>
-                {t(`intervals.${interval}`)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className={styles.setting} data-payout-account={account?.state ?? 'none'}>
-          <b>{t('account')}</b>
-          <small>
-            {account === null || note === null
-              ? t('accountNone')
-              : [
-                  t(`accountNotes.${note}`, {
-                    date:
-                      account.deadline === null
-                        ? ''
-                        : format.dateTime(new Date(account.deadline), { dateStyle: 'long' }),
-                  }),
-                  t('accountIn', {
-                    code: account.country,
-                    country: regions.of(account.country) ?? account.country,
-                  }),
-                  account.holder === 'guardian' ? t('accountGuardian') : '',
-                  // After a rejection: whom to ask, or that a new account is allowed (F-53, point 4).
-                  account.state !== 'rejected'
-                    ? ''
-                    : account.newAccountAllowed
-                      ? t('accountNewAllowed')
-                      : payouts.control.supportEmail === null
-                        ? ''
-                        : t('accountRejectedSupport', { email: payouts.control.supportEmail }),
-                ]
-                  .filter((part) => part !== '')
-                  .join(' ')}
-          </small>
-          {accountAction}
-        </div>
-        {suggested !== null && account !== null && (
-          <div className={styles.setting} data-currency-hint={suggested}>
-            <b>{t('currencyHint')}</b>
-            <small>
-              {t('currencyHintText', {
-                country: regions.of(account.country) ?? account.country,
-                suggested,
-                main: view.currency,
-              })}
-            </small>
-            <Button
-              variant="line"
-              size="small"
-              disabled={switching}
-              aria-busy={switching || undefined}
-              onClick={() => {
-                setSwitching(true);
-                void props.onMainCurrency(suggested).finally(() => setSwitching(false));
-              }}
-            >
-              {t('currencyHintAction', { currency: suggested })}
-            </Button>
-          </div>
-        )}
-        {payouts.payouts.length > 0 && (
-          <ReadTable title={t('payouts')}>
-            <table className={styles.grid}>
-              <thead>
-                <tr>
-                  <th scope="col">{t('date')}</th>
-                  <th scope="col">{t('status')}</th>
-                  <th scope="col" className={styles.num}>
-                    {t('amount')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {payouts.payouts.map((payout) => (
-                  <tr key={payout.id}>
-                    <td>{day(payout.arrivalAt)}</td>
-                    <td>
-                      <Badge tone={PAYOUT_BADGES[payout.status]}>
-                        {t(`statuses.${payout.status}`)}
-                      </Badge>
-                    </td>
-                    <td className={styles.num}>
-                      {formatMoney(money(BigInt(payout.amount), payout.currency), locale)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ReadTable>
-        )}
-      </Card>
-      {income.view !== null && (
-        <StatementsCard
-          creatorId={view.creatorId}
-          statements={income.view.statements}
-          secondFactor={secondFactor}
+      {/* Images of 16.12.2026 (F-87): the payments wide, payouts and statements beside. */}
+      <div className={styles.split}>
+        <PaymentsCard
+          view={income.view}
+          filter={filter}
+          onFilter={setFilter}
+          busy={income.busy}
+          failed={income.failed}
+          onRetry={income.retry}
         />
-      )}
+        <div className={styles.stack}>
+          <Card title={t('payouts')}>
+            <div className={styles.setting}>
+              <b>
+                <label htmlFor={rhythmId}>{t('rhythm')}</label>
+              </b>
+              <small id={`${rhythmId}-hint`}>{t('rhythmHint')}</small>
+              <select
+                id={rhythmId}
+                className={styles.select}
+                value={payouts.interval}
+                aria-describedby={`${rhythmId}-hint`}
+                disabled={saving}
+                onChange={(event) => void chooseInterval(event.target.value as PayoutInterval)}
+              >
+                {PAYOUT_INTERVALS.map((interval) => (
+                  <option key={interval} value={interval}>
+                    {t(`intervals.${interval}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.setting} data-payout-account={account?.state ?? 'none'}>
+              <b>{t('account')}</b>
+              <small>
+                {account === null || note === null
+                  ? t('accountNone')
+                  : [
+                      t(`accountNotes.${note}`, {
+                        date:
+                          account.deadline === null
+                            ? ''
+                            : format.dateTime(new Date(account.deadline), { dateStyle: 'long' }),
+                      }),
+                      t('accountIn', {
+                        code: account.country,
+                        country: regions.of(account.country) ?? account.country,
+                      }),
+                      account.holder === 'guardian' ? t('accountGuardian') : '',
+                      // After a rejection: whom to ask, or that a new account is allowed (F-53, point 4).
+                      account.state !== 'rejected'
+                        ? ''
+                        : account.newAccountAllowed
+                          ? t('accountNewAllowed')
+                          : payouts.control.supportEmail === null
+                            ? ''
+                            : t('accountRejectedSupport', { email: payouts.control.supportEmail }),
+                    ]
+                      .filter((part) => part !== '')
+                      .join(' ')}
+              </small>
+              {accountAction}
+            </div>
+            {suggested !== null && account !== null && (
+              <div className={styles.setting} data-currency-hint={suggested}>
+                <b>{t('currencyHint')}</b>
+                <small>
+                  {t('currencyHintText', {
+                    country: regions.of(account.country) ?? account.country,
+                    suggested,
+                    main: view.currency,
+                  })}
+                </small>
+                <Button
+                  variant="line"
+                  size="small"
+                  disabled={switching}
+                  aria-busy={switching || undefined}
+                  onClick={() => {
+                    setSwitching(true);
+                    void props.onMainCurrency(suggested).finally(() => setSwitching(false));
+                  }}
+                >
+                  {t('currencyHintAction', { currency: suggested })}
+                </Button>
+              </div>
+            )}
+            {payouts.payouts.length > 0 && (
+              <ReadTable title={t('payouts')}>
+                <table className={styles.grid}>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('date')}</th>
+                      <th scope="col">{t('status')}</th>
+                      <th scope="col" className={styles.num}>
+                        {t('amount')}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payouts.payouts.map((payout) => (
+                      <tr key={payout.id}>
+                        <td>{day(payout.arrivalAt)}</td>
+                        <td>
+                          <Badge tone={PAYOUT_BADGES[payout.status]}>
+                            {t(`statuses.${payout.status}`)}
+                          </Badge>
+                        </td>
+                        <td className={styles.num}>
+                          {formatMoney(money(BigInt(payout.amount), payout.currency), locale)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </ReadTable>
+            )}
+          </Card>
+          {income.view !== null && (
+            <StatementsCard
+              creatorId={view.creatorId}
+              statements={income.view.statements}
+              secondFactor={secondFactor}
+            />
+          )}
+        </div>
+      </div>
     </>
   );
 }
@@ -2132,6 +2191,7 @@ function SettingsArea(props: PanelProps) {
   const { heading, studio, setStudio, view, csrfToken, general, secondFactor } = props;
   const t = useTranslations('studio.settings');
   const nav = useTranslations('studio.nav');
+  const studioT = useTranslations('studio');
   const areasT = useTranslations('onboarding.areas');
   const colors = useTranslations('onboarding.look');
   const lookT = useTranslations('page.look');
@@ -2166,169 +2226,190 @@ function SettingsArea(props: PanelProps) {
 
   return (
     <>
-      <Head heading={heading} title={nav('settings')} />
-      <Card title={t('functions')} sub={t('functionsSub')}>
-        <div className={styles.features}>
-          <SwitchList>
-            {STUDIO_FEATURES.map((area) => {
-              const state = featureState(area, studio);
-              return (
-                <SwitchRow
-                  key={area}
-                  label={areasT(`${area}Name`)}
-                  description={areasT(`${area}Text`)}
-                  {...(state === 'later'
-                    ? { note: areasT('later'), noteTone: 'later' as const }
-                    : state === 'adult'
-                      ? { note: areasT('adultOnly'), noteTone: 'later' as const }
-                      : {})}
-                  data-feature={area}
-                  checked={state === 'on'}
-                  disabled={state === 'later' || state === 'adult'}
-                  aria-busy={busy === area || undefined}
-                  onChange={(event) => void toggle(area, event.target.checked)}
-                />
-              );
-            })}
-          </SwitchList>
+      <Head heading={heading} title={nav('settings')} sub={studioT('subtitle.settings')} />
+      {/* Images of 16.12.2026 (F-87): links to the cards, which stand in three columns. */}
+      <nav className={styles.jump} aria-label={t('jump')}>
+        <a href="#einstellungen-funktionen">{t('functions')}</a>
+        <a href="#einstellungen-design">{t('design')}</a>
+        <a href="#einstellungen-adresse">{t('address')}</a>
+        <a href="#einstellungen-exporte">{t('data')}</a>
+        <a href="#einstellungen-konto">{t('account')}</a>
+        <a href="#einstellungen-spaeter">{t('later')}</a>
+      </nav>
+      <div className={styles.columns}>
+        <div className={styles.stack}>
+          <Card id="einstellungen-funktionen" title={t('functions')} sub={t('functionsSub')}>
+            <div className={styles.features}>
+              <SwitchList>
+                {STUDIO_FEATURES.map((area) => {
+                  const state = featureState(area, studio);
+                  return (
+                    <SwitchRow
+                      key={area}
+                      label={areasT(`${area}Name`)}
+                      description={areasT(`${area}Text`)}
+                      {...(state === 'later'
+                        ? { note: areasT('later'), noteTone: 'later' as const }
+                        : state === 'adult'
+                          ? { note: areasT('adultOnly'), noteTone: 'later' as const }
+                          : {})}
+                      data-feature={area}
+                      checked={state === 'on'}
+                      disabled={state === 'later' || state === 'adult'}
+                      aria-busy={busy === area || undefined}
+                      onChange={(event) => void toggle(area, event.target.checked)}
+                    />
+                  );
+                })}
+              </SwitchList>
+            </div>
+          </Card>
         </div>
-      </Card>
-      <Card title={t('design')}>
-        {view.plan === 'pro' && <MadeWithSetting view={view} onMadeWith={props.onMadeWith} />}
-        <div className={styles.setting}>
-          <b>{t('color')}</b>
-          <small>{t('colorText')}</small>
-          <fieldset className={styles.palette}>
-            <legend className="sr-only">{t('colorLegend')}</legend>
-            {PAGE_COLORS.map((color) => (
-              <label
-                key={color.id}
-                className={styles.swatch}
-                style={{ '--c': color.hex } as CSSProperties}
+        <div className={styles.stack}>
+          <Card id="einstellungen-design" title={t('design')}>
+            {view.plan === 'pro' && <MadeWithSetting view={view} onMadeWith={props.onMadeWith} />}
+            <div className={styles.setting}>
+              <b>{t('color')}</b>
+              <small>{t('colorText')}</small>
+              <fieldset className={styles.palette}>
+                <legend className="sr-only">{t('colorLegend')}</legend>
+                {PAGE_COLORS.map((color) => (
+                  <label
+                    key={color.id}
+                    className={styles.swatch}
+                    style={{ '--c': color.hex } as CSSProperties}
+                  >
+                    <input
+                      type="radio"
+                      name="studio-color"
+                      value={color.hex}
+                      aria-label={colors(`colors.${color.id}`)}
+                      checked={view.accentColor.toLowerCase() === color.hex}
+                      onChange={() => props.onColor(color.hex)}
+                    />
+                    <i aria-hidden="true" />
+                  </label>
+                ))}
+              </fieldset>
+            </div>
+            <div className={styles.setting}>
+              <b>{t('look')}</b>
+              <small>
+                {t('lookText', {
+                  font: lookT(`fonts.${view.font}`),
+                  mode: lookT(`modes.${view.mode}`),
+                })}
+              </small>
+              <Button variant="line" size="small" onClick={() => props.onOpen({ kind: 'look' })}>
+                {t('lookChange')}
+              </Button>
+            </div>
+            <div className={styles.setting}>
+              <b>{t('pictures')}</b>
+              <small>{t('picturesText')}</small>
+              <Button variant="line" size="small" onClick={props.onPage}>
+                {t('toPage')}
+              </Button>
+            </div>
+          </Card>
+          <Card id="einstellungen-adresse" title={t('address')}>
+            <div className={styles.setting}>
+              <b>{host}</b>
+              <small>{t('addressText')}</small>
+              <Button variant="line" size="small" icon="copy" onClick={props.onCopy}>
+                {t('copy')}
+              </Button>
+            </div>
+          </Card>
+          <DiscoverySettings view={view} onDiscovery={props.onDiscovery} />
+        </div>
+        <div className={styles.stack}>
+          <Card id="einstellungen-exporte" title={t('data')}>
+            {!secondFactor && (
+              <p className={styles.factor}>
+                {t('secondFactor')}
+                <br />
+                <a href={securityPathFrom(studioPath('settings'))}>{t('secondFactorAction')}</a>
+              </p>
+            )}
+            <div className={styles.setting}>
+              <b>{t('exportMembers')}</b>
+              <small>{t('exportMembersText')}</small>
+              <ExportLink
+                kind="members"
+                creatorId={view.creatorId}
+                nothing={studio.members.total === 0 ? t('noMembersToExport') : null}
+                secondFactor={secondFactor}
+                label={t('csv')}
+                subject={t('exportMembers')}
+              />
+            </div>
+            <div className={styles.setting}>
+              <b>{t('exportPayments')}</b>
+              <small>{t('exportPaymentsText')}</small>
+              <ExportLink
+                kind="payments"
+                creatorId={view.creatorId}
+                nothing={studio.recentPayments.length === 0 ? t('noPaymentsToExport') : null}
+                secondFactor={secondFactor}
+                label={t('csv')}
+                subject={t('exportPayments')}
+              />
+            </div>
+            <div className={styles.setting}>
+              <b>{t('exportContent')}</b>
+              <small>{t('exportContentText')}</small>
+              <ExportLink
+                kind="content"
+                creatorId={view.creatorId}
+                nothing={null}
+                secondFactor={secondFactor}
+                label={t('json')}
+                subject={t('exportContent')}
+              />
+            </div>
+          </Card>
+          <Card id="einstellungen-konto" title={t('account')}>
+            <div className={styles.setting}>
+              <b>{t('library')}</b>
+              <small>{t('libraryText')}</small>
+              <ButtonLink variant="line" size="small" href={LIBRARY_PATH}>
+                {t('open')}
+              </ButtonLink>
+            </div>
+            <div className={styles.setting}>
+              <b>{t('security')}</b>
+              <small>{t('securityText')}</small>
+              <ButtonLink
+                variant="line"
+                size="small"
+                href={securityPathFrom(studioPath('settings'))}
               >
-                <input
-                  type="radio"
-                  name="studio-color"
-                  value={color.hex}
-                  aria-label={colors(`colors.${color.id}`)}
-                  checked={view.accentColor.toLowerCase() === color.hex}
-                  onChange={() => props.onColor(color.hex)}
-                />
-                <i aria-hidden="true" />
-              </label>
-            ))}
-          </fieldset>
+                {t('open')}
+              </ButtonLink>
+            </div>
+            <div className={styles.setting}>
+              <b>{t('notifications')}</b>
+              <small>{t('notificationsText')}</small>
+              <ButtonLink variant="line" size="small" href={NOTIFICATIONS_PATH}>
+                {t('open')}
+              </ButtonLink>
+            </div>
+            <div className={styles.setting}>
+              <b>{t('myData')}</b>
+              <small>{t('myDataText')}</small>
+              <ButtonLink variant="line" size="small" href={DATA_PATH}>
+                {t('open')}
+              </ButtonLink>
+            </div>
+          </Card>
+          <Card id="einstellungen-spaeter" title={t('later')}>
+            <Later name={t('team')} text={t('teamText')} />
+            <Later name={t('links')} text={t('linksText')} />
+            <Later name={t('api')} text={t('apiText')} />
+          </Card>
         </div>
-        <div className={styles.setting}>
-          <b>{t('look')}</b>
-          <small>
-            {t('lookText', {
-              font: lookT(`fonts.${view.font}`),
-              mode: lookT(`modes.${view.mode}`),
-            })}
-          </small>
-          <Button variant="line" size="small" onClick={() => props.onOpen({ kind: 'look' })}>
-            {t('lookChange')}
-          </Button>
-        </div>
-        <div className={styles.setting}>
-          <b>{t('pictures')}</b>
-          <small>{t('picturesText')}</small>
-          <Button variant="line" size="small" onClick={props.onPage}>
-            {t('toPage')}
-          </Button>
-        </div>
-      </Card>
-      <Card title={t('address')}>
-        <div className={styles.setting}>
-          <b>{host}</b>
-          <small>{t('addressText')}</small>
-          <Button variant="line" size="small" icon="copy" onClick={props.onCopy}>
-            {t('copy')}
-          </Button>
-        </div>
-      </Card>
-      <DiscoverySettings view={view} onDiscovery={props.onDiscovery} />
-      <Card title={t('data')}>
-        {!secondFactor && (
-          <p className={styles.factor}>
-            {t('secondFactor')}
-            <br />
-            <a href={securityPathFrom(studioPath('settings'))}>{t('secondFactorAction')}</a>
-          </p>
-        )}
-        <div className={styles.setting}>
-          <b>{t('exportMembers')}</b>
-          <small>{t('exportMembersText')}</small>
-          <ExportLink
-            kind="members"
-            creatorId={view.creatorId}
-            nothing={studio.members.total === 0 ? t('noMembersToExport') : null}
-            secondFactor={secondFactor}
-            label={t('csv')}
-            subject={t('exportMembers')}
-          />
-        </div>
-        <div className={styles.setting}>
-          <b>{t('exportPayments')}</b>
-          <small>{t('exportPaymentsText')}</small>
-          <ExportLink
-            kind="payments"
-            creatorId={view.creatorId}
-            nothing={studio.recentPayments.length === 0 ? t('noPaymentsToExport') : null}
-            secondFactor={secondFactor}
-            label={t('csv')}
-            subject={t('exportPayments')}
-          />
-        </div>
-        <div className={styles.setting}>
-          <b>{t('exportContent')}</b>
-          <small>{t('exportContentText')}</small>
-          <ExportLink
-            kind="content"
-            creatorId={view.creatorId}
-            nothing={null}
-            secondFactor={secondFactor}
-            label={t('json')}
-            subject={t('exportContent')}
-          />
-        </div>
-      </Card>
-      <Card title={t('account')}>
-        <div className={styles.setting}>
-          <b>{t('library')}</b>
-          <small>{t('libraryText')}</small>
-          <ButtonLink variant="line" size="small" href={LIBRARY_PATH}>
-            {t('open')}
-          </ButtonLink>
-        </div>
-        <div className={styles.setting}>
-          <b>{t('security')}</b>
-          <small>{t('securityText')}</small>
-          <ButtonLink variant="line" size="small" href={securityPathFrom(studioPath('settings'))}>
-            {t('open')}
-          </ButtonLink>
-        </div>
-        <div className={styles.setting}>
-          <b>{t('notifications')}</b>
-          <small>{t('notificationsText')}</small>
-          <ButtonLink variant="line" size="small" href={NOTIFICATIONS_PATH}>
-            {t('open')}
-          </ButtonLink>
-        </div>
-        <div className={styles.setting}>
-          <b>{t('myData')}</b>
-          <small>{t('myDataText')}</small>
-          <ButtonLink variant="line" size="small" href={DATA_PATH}>
-            {t('open')}
-          </ButtonLink>
-        </div>
-      </Card>
-      <Card title={t('later')}>
-        <Later name={t('team')} text={t('teamText')} />
-        <Later name={t('links')} text={t('linksText')} />
-        <Later name={t('api')} text={t('apiText')} />
-      </Card>
+      </div>
     </>
   );
 }

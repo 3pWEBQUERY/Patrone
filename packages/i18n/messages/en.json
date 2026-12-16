@@ -1190,7 +1190,8 @@
       "income": "Income",
       "insights": "Insights",
       "settings": "Settings",
-      "more": "More"
+      "more": "More",
+      "panel": "Your page in the studio"
     },
     "metaTitle": "Studio · {name} – Aera",
     "table": "{title} table",
@@ -1276,7 +1277,10 @@
       "monthsSuffix": "months",
       "saveDiscount": "Save discount",
       "discountSaved": "Discount saved.",
-      "discountLoadFailed": "The discount could not be loaded."
+      "discountLoadFailed": "The discount could not be loaded.",
+      "perMonth": "per month",
+      "membersCount": "{count, plural, one {# member} other {# members}}",
+      "editTier": "Edit"
     },
     "community": {
       "inbox": "Inbox",
@@ -1776,12 +1780,29 @@
       "madeWithText": "The note at the foot of your page. On the Pro plan you can hide it.",
       "pro": "Pro",
       "madeWithOn": "The «Made with Aera» note is back on your page.",
-      "madeWithOff": "The «Made with Aera» note is hidden."
+      "madeWithOff": "The «Made with Aera» note is hidden.",
+      "jump": "Parts of the settings"
     },
     "channels": {
       "direct": "Direct",
       "search": "Search",
       "unknown": "Unknown"
+    },
+    "subtitle": {
+      "start": "Here is what happened today.",
+      "content": "Everything you publish.",
+      "offers": "How you earn money.",
+      "community": "Messages to you.",
+      "live": "Your streams, one place.",
+      "members": "Who supports you.",
+      "income": "What reaches you.",
+      "insights": "What works.",
+      "settings": "How your studio works."
+    },
+    "greeting": {
+      "morning": "Good morning, {name}",
+      "day": "Good afternoon, {name}",
+      "evening": "Good evening, {name}"
     }
   },
   "email": {

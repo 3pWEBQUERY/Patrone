@@ -11,20 +11,31 @@ export const NO_FIGURE = '–';
 
 // ── Building blocks (template: head, kpi, none) ──────────────────────────
 
+/**
+ * The head of an area (images of 16.12.2026, F-87): the title with a full
+ * stop, a second line in the italic serif and the area's main action. The
+ * full stop is set apart from the heading's name, which stays the area's.
+ */
 export function Head({
   heading,
   title,
+  sub,
   action,
 }: {
   heading: RefObject<HTMLHeadingElement | null>;
   title: string;
+  sub?: string;
   action?: ReactNode;
 }) {
   return (
     <div className={styles.head}>
-      <h1 ref={heading} tabIndex={-1}>
-        {title}
-      </h1>
+      <div className={styles.title}>
+        <h1 ref={heading} tabIndex={-1}>
+          {title}
+          <span aria-hidden="true">.</span>
+        </h1>
+        {sub !== undefined && <p>{sub}</p>}
+      </div>
       {action}
     </div>
   );
