@@ -134,9 +134,12 @@ function Navigation({ areas, area }: { areas: readonly AdminArea[]; area: AdminA
   );
   return (
     <>
-      <nav className={studio.side} aria-label={t('label')}>
-        {areas.map((entry) => link(entry, false))}
-      </nav>
+      {/* The studio's side panel, which hides on the phone, where the dock takes over. */}
+      <div className={studio.panel}>
+        <nav className={studio.side} aria-label={t('label')}>
+          {areas.map((entry) => link(entry, false))}
+        </nav>
+      </div>
       <nav
         className={`${studio.dock} ${own.dock}`}
         style={{ '--areas': areas.length } as CSSProperties}
