@@ -57,6 +57,16 @@ export interface ChannelRevenue {
   readonly gross: bigint;
 }
 
+/** The steps from a visit to a membership over some days (F-87). */
+export interface Funnel {
+  /** Arrivals on the page. */
+  readonly visits: number;
+  /** Posts shown with their preview only (the frosted glass, F-72). */
+  readonly previewViews: number;
+  /** Memberships opened: each join opens the checkout or pays with a mandate. */
+  readonly checkouts: number;
+}
+
 export interface Origins {
   /** The creator's short links, newest first. */
   links(creatorId: string, since: CalendarDate): Promise<ShortLinkRow[]>;
@@ -70,6 +80,13 @@ export interface Origins {
   deleteLink(creatorId: string, linkId: string): Promise<boolean>;
   /** The short link with this code; null for none. */
   linkByCode(creatorId: string, code: string): Promise<{ id: string; name: string } | null>;
+  /** Counts an arrival on the creator's page (F-87). */
+  countVisit(creatorId: string, at: Date): Promise<void>;
+  /**
+   * Visits and preview views on the days from `from` to `to` in Zurich, both
+   * included, and the memberships opened from the start of `from` to the end of `to`.
+   */
+  funnel(creatorId: string, from: CalendarDate, to: CalendarDate): Promise<Funnel>;
   /** Counts a click on the creator's short link; false if it is not theirs. */
   countClick(creatorId: string, linkId: string, at: Date): Promise<boolean>;
   /**
@@ -193,6 +210,43 @@ export function createOrigins(client: PrismaClient): Origins {
         where: { creatorId_code: { creatorId, code } },
         select: { id: true, name: true },
       });
+    },
+
+    async countVisit(creatorId, at) {
+      checkCreator(creatorId);
+      const day = formatCalendarDate(dayOf(PLATFORM_TIME_ZONE, at));
+      await client.$executeRaw`
+        INSERT INTO "page_visit_days" ("creator_id", "day", "visits")
+        VALUES (${creatorId}::uuid, ${day}::date, 1)
+        ON CONFLICT ("creator_id", "day") DO UPDATE
+          SET "visits" = "page_visit_days"."visits" + 1`;
+    },
+
+    async funnel(creatorId, from, to) {
+      checkCreator(creatorId);
+      const first = formatCalendarDate(from);
+      const last = formatCalendarDate(to);
+      if (last < first) throw new RangeError('The funnel needs a period');
+      const [row] = await client.$queryRaw<
+        { visits: number; preview_views: number; checkouts: number }[]
+      >`
+        SELECT
+          (SELECT coalesce(sum("visits"), 0)::int FROM "page_visit_days"
+            WHERE "creator_id" = ${creatorId}::uuid
+              AND "day" BETWEEN ${first}::date AND ${last}::date) AS "visits",
+          (SELECT coalesce(sum("preview_views"), 0)::int FROM "post_view_days"
+            WHERE "creator_id" = ${creatorId}::uuid
+              AND "day" BETWEEN ${first}::date AND ${last}::date) AS "preview_views",
+          (SELECT count(*)::int FROM "subscriptions"
+            WHERE "creator_id" = ${creatorId}::uuid
+              AND "created_at" >= (${first}::date::timestamp AT TIME ZONE ${PLATFORM_TIME_ZONE})
+              AND "created_at" < ((${last}::date + 1)::timestamp AT TIME ZONE ${PLATFORM_TIME_ZONE})
+          ) AS "checkouts"`;
+      return {
+        visits: row?.visits ?? 0,
+        previewViews: row?.preview_views ?? 0,
+        checkouts: row?.checkouts ?? 0,
+      };
     },
 
     async countClick(creatorId, linkId, at) {

@@ -32,6 +32,8 @@ const paths = {
     </>
   ),
   doc: <path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6" />,
+  monitor: <path d="M3.5 4.5h17v11.5h-17zM8.5 20h7M12 16v4" />,
+  tag: <path d="M3.5 3.5h8.2l8.8 8.8-8.2 8.2-8.8-8.8zM8 8h.01" />,
   star: <path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z" />,
   box: <path d="M3.5 8 12 3.5 20.5 8v8L12 20.5 3.5 16zM3.5 8 12 12.5 20.5 8M12 12.5v8" />,
   live: (
@@ -91,6 +93,9 @@ const paths = {
   ),
   // From the start page: the watch list, the menu, the search and the categories.
   bookmark: <path d="M6 4h12v17l-6-4-6 4z" />,
+  link: (
+    <path d="M10 14a4 4 0 0 0 5.7 0l3.2-3.2a4 4 0 0 0-5.7-5.7l-1.1 1.1M14 10a4 4 0 0 0-5.7 0l-3.2 3.2a4 4 0 0 0 5.7 5.7l1.1-1.1" />
+  ),
   menu: <path d="M3 7h18M3 12h18M3 17h18" />,
   find: (
     <>

@@ -1310,12 +1310,27 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     probes: (world) => [
       { method: 'GET', url: `/v1/creators/${world.a.creatorId}/studio/posts` },
       { method: 'GET', url: `/v1/creators/${world.a.creatorId}/studio/posts?filter=drafts` },
+      {
+        method: 'GET',
+        url: `/v1/creators/${world.a.creatorId}/studio/posts?filter=scheduled&q=geheim`,
+      },
     ],
   },
   'HEAD /v1/creators/:creatorId/studio/posts': {
     tenancy: 'creator',
     auth: 'signed_in',
     probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/studio/posts` }],
+  },
+  // One post for «Geplant» (F-87): A's post, at A and at the outsider's own B.
+  'GET /v1/creators/:creatorId/studio/posts/:postId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => studioPostProbes(world, 'GET'),
+  },
+  'HEAD /v1/creators/:creatorId/studio/posts/:postId': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => studioPostProbes(world, 'HEAD'),
   },
   'GET /v1/creators/:creatorId/membership-settings': {
     tenancy: 'creator',
@@ -1508,7 +1523,7 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
   'POST /v1/pages/:address/visit': {
     tenancy: 'creator',
     auth: 'public',
-    // A's draft page counts no click; B's page does not know A's code.
+    // A's draft page counts no click and no visit (F-87); B's page does not know A's code.
     probes: (world) => [
       {
         method: 'POST',
@@ -2657,6 +2672,14 @@ function postProbes(
     method,
     url: `/v1/creators/${creatorId}/posts/${postId}${suffix}`,
     ...(payload === undefined ? {} : { payload }),
+  }));
+}
+
+/** A's post for members as the studio opens it, at A and at the outsider's B (F-87). */
+function studioPostProbes(world: World, method: 'GET' | 'HEAD'): InjectOptions[] {
+  return [world.a.creatorId, world.b.creatorId].map((creatorId) => ({
+    method,
+    url: `/v1/creators/${creatorId}/studio/posts/${world.a.membersPostId}`,
   }));
 }
 

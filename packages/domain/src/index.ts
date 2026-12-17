@@ -233,6 +233,7 @@ export {
   REVENUE_KINDS,
   REVENUE_WINDOW_DAYS,
   START_ROWS_SHOWN,
+  startOfWeek,
   STATEMENT_HOUR,
   type BookingFigures,
   type ConvertedSum,
@@ -646,7 +647,7 @@ export {
   MEMBER_PAGE_SIZE,
   memberNoteTooLong,
   memberSegmentKey,
-  NEW_MEMBER_DAYS,
+  MEMBER_SEGMENTS,
   newMembersSince,
   normalizeMemberNote,
   parseMemberSegment,
@@ -658,6 +659,7 @@ export {
   studioNav,
   toCsv,
   type MemberSegment,
+  type FixedMemberSegment,
   type StudioArea,
 } from './creator/studio';
 export {

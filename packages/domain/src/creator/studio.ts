@@ -1,5 +1,7 @@
 import type { Area } from './areas';
 import { startOfDayIn, todayIn } from './age';
+import { PLATFORM_TIME_ZONE } from './consent';
+import { startOfWeek } from '../payments/figures';
 
 /**
  * The studio (PRD SN-1 to SN-3, ST-2, ST-4, ST-6; the studio of the template
@@ -78,31 +80,39 @@ export function studioDock(nav: readonly StudioArea[]): StudioArea[] {
 
 // ── Members (ST-4) ─────────────────────────────────────────────────────
 
-/** A member is new this many days after joining (template: «Neu, 30 Tage»). */
-export const NEW_MEMBER_DAYS = 30;
 /** A note on a member, as in the template's dialog. */
 export const MEMBER_NOTE_MAX_LENGTH = 600;
 /** Members per page of the list; the list goes on with a cursor. */
 export const MEMBER_PAGE_SIZE = 50;
 
 /**
- * Which members the list shows: all, those of the last 30 days, those who
- * left, or those of one tier. Search narrows each further.
+ * Which members the list shows (images of 16.12.2026, «Mitglieder»): all,
+ * those who joined this week, those whose payment failed, those who
+ * cancelled and still have access, those whose membership is over, or those
+ * of one tier. Search narrows each further.
  */
 export type MemberSegment =
   | { readonly kind: 'all' }
+  /** «Neu diese Woche»: the first tier began this week, Monday in Zurich. */
   | { readonly kind: 'new' }
-  /** «Zahlung offen»: a renewal failed and payment recovery runs (section 21). */
+  /** «Zahlung fehlgeschlagen»: a renewal failed and payment recovery runs (section 21). */
   | { readonly kind: 'past_due' }
+  /** «Kündigung vorgemerkt»: cancelled, and runs to the end of the period paid for. */
+  | { readonly kind: 'canceling' }
+  /** «Gekündigt»: no tier in force and no membership running. */
   | { readonly kind: 'ended' }
   | { readonly kind: 'tier'; readonly tierId: string };
 
+/** The segments without a tier, in the order of the images. */
+export const MEMBER_SEGMENTS = ['all', 'new', 'past_due', 'canceling', 'ended'] as const;
+export type FixedMemberSegment = (typeof MEMBER_SEGMENTS)[number];
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** `all`, `new`, `past_due`, `ended` or `tier:<id>`; null for anything else. */
+/** `all`, `new`, `past_due`, `canceling`, `ended` or `tier:<id>`; null for anything else. */
 export function parseMemberSegment(text: string): MemberSegment | null {
-  if (text === 'all' || text === 'new' || text === 'past_due' || text === 'ended') {
-    return { kind: text };
+  if ((MEMBER_SEGMENTS as readonly string[]).includes(text)) {
+    return { kind: text as FixedMemberSegment };
   }
   const tierId = text.startsWith('tier:') ? text.slice(5).toLowerCase() : '';
   return UUID.test(tierId) ? { kind: 'tier', tierId } : null;
@@ -112,9 +122,13 @@ export function memberSegmentKey(segment: MemberSegment): string {
   return segment.kind === 'tier' ? `tier:${segment.tierId}` : segment.kind;
 }
 
-/** Since when a member counts as new at `now`. */
+/**
+ * Since when a member counts as new at `now`: the start of this week, Monday
+ * at midnight in Zurich (images of 16.12.2026: «Neu diese Woche»), as the
+ * new members on «Start».
+ */
 export function newMembersSince(now: Date): Date {
-  return new Date(now.getTime() - NEW_MEMBER_DAYS * 24 * 60 * 60 * 1000);
+  return startOfDayIn(PLATFORM_TIME_ZONE, startOfWeek(todayIn(PLATFORM_TIME_ZONE, now)));
 }
 
 /** A note as stored: lines as typed, without blank space around them. */

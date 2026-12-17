@@ -10,7 +10,7 @@ Hier steht alles, was weder die PRD noch die Vorlagen eindeutig regeln oder wo s
 
 ## Was nur du lösen kannst
 
-Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtstexten oder an einem Konto, das nur du anlegen kannst. Alles andere ist entschieden (Stand 15.12.2026).
+Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtstexten oder an einem Konto, das nur du anlegen kannst. Alles andere ist entschieden (Stand 16.12.2026).
 
 | Nr. | Was du tun musst |
 | --- | --- |
@@ -24,7 +24,9 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-27 | Wer die englischen Texte prüft. |
 | F-56, F-57 | Steuerrolle und Rechtsform (Treuhandstelle). |
 | F-78, F-79 | Speicher für die Sicherung, Produktion auf Railway. |
-| F-85 | Adresse des Supports. |
+| F-85 | Adresse des Supports, sobald die Domain feststeht (F-23). |
+| F-88 | Entscheiden, ob es «Jetzt auszahlen» geben soll und wer die Gebühr trägt (Gebührenmodell). |
+| F-89 | Sagen, wer «Top-Unterstützer» ist und was ein eigenes Segment können soll. |
 | F-86 | Entscheiden, ob der Namensvergleich aus F-53 entfällt oder ob Aera die Angaben selbst erhebt. |
 
 ## Übersicht
@@ -115,7 +117,10 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-82~~ | ~~Ende-zu-Ende-Tests im Stripe-Testmodus: wo sie laufen~~ | – | – | beantwortet |
 | ~~F-83~~ | ~~Neue Startseite: Abweichung von der Vorlage, KI-Bilder und -Filme~~ | – | – | beantwortet |
 | ~~F-84~~ | ~~Zweige: Standardzweig auf den Stand der neuen Startseite bringen~~ | – | – | beantwortet |
-| F-85 | Adresse des Supports | Adresse in Studio und E-Mails (F-53, F-75) | vor 29 | offen |
+| F-85 | Adresse des Supports | Adresse in Studio und E-Mails (F-53, F-75) | vor 29 | wartet auf F-23 (Antwort vom 16.12.2026) |
+| ~~F-87~~ | ~~Studio nach den Bildern vom 16.12.2026, Funktionen aus Stufe 2 und 3~~ | – | – | beantwortet |
+| F-88 | «Jetzt auszahlen»: Sofortauszahlung und ihre Gebühr | Teil 10 von Abschnitt 31 | vor Teil 10 | offen |
+| F-89 | Mitglieder: «Top-Unterstützer» und «Segment anlegen» | zwei Knöpfe in Teil 2c von Abschnitt 31 | – | offen |
 | F-86 | Namensvergleich beim Auszahlungskonto unter 18 | nichts | vor 29 | offen |
 
 ---
@@ -1655,7 +1660,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Vorschlag:** `support@<Domain>`, eingetragen als `SUPPORT_EMAIL`.
 - **Bis zur Antwort:** Ist `SUPPORT_EMAIL` leer, steht die Begründung ohne Adresse da. Lokal gilt der Platzhalter `support@aera.localhost`.
 - **Blockiert:** nichts. Gebraucht vor Abschnitt 29 (Start).
-- **Antwort:** offen
+- **Antwort (16.12.2026, im Chat):** «Später, nach Domain». Die Adresse wird festgelegt, wenn die Domain feststeht (F-23). Bis dahin bleibt `SUPPORT_EMAIL` leer, und die Hinweise stehen ohne Adresse da, wie gebaut.
 
 ### F-86 Namensvergleich beim Auszahlungskonto unter 18
 - **Frage:** Soll Aera den Namen, den Stripe geprüft hat, mit dem Namen der Zustimmung vergleichen, wenn Stripe ihn nicht herausgibt?
@@ -1666,4 +1671,41 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Vorschlag:** Der Namensvergleich entfällt. Stripe prüft die Identität der Person, die das Konto eröffnet; Aera prüft, dass das Konto zur Zustimmung gehört (F-53 Punkt 3) und dass der Link nur an die Adresse der Zustimmung geht (Punkt 1).
 - **Bis zur Antwort:** Kein Vergleich. Die Support-Ansicht zeigt Stand, Land und Inhaber des Kontos, aber nicht den Namen.
 - **Blockiert:** nichts. Gebraucht vor Abschnitt 29 (Start).
+- **Antwort:** offen
+
+### ~~F-87 Studio nach den Bildern vom 16.12.2026, Funktionen aus Stufe 2 und 3~~
+- **Auftrag (Alexander, 16.12.2026, im Chat, mit elf Bildern des Studios):** «Passe Mein Bereich usw. so an wie es auf den Bildern zusehen ist und erstelle auch die Funktionen die auf den Bildern zusehen sind!!!!!»
+- **Die Bilder** liegen in `vorlagen/studio-2026-12-16/`: Start, Inhalte, Beitrag bearbeiten, Angebote, Community (Forum und Postfach), Live, Mitglieder, Einnahmen, Auswertungen, Einstellungen. Sie zeigen die Beispielseite «Mira Vale» mit erfundenen Zahlen und Namen. Übernommen werden Aussehen, Aufbau, Wortlaut und Funktionen, nicht die Zahlen und Namen; das Produkt zeigt echte Daten und sonst Leerzustände.
+- **Was das ändert:**
+  - Für das Studio gelten diese Bilder statt der Vorlage «Aera Mein Bereich» (Studio-Teil). Seite und Fan-Ansicht folgen weiter der Vorlage.
+  - Die Bilder zeigen Funktionen, die die PRD erst später vorsieht: Forum (FO, Stufe 2), Kanäle (C-1 bis C-3, Stufe 2), Team mit Rollen (ST-9, Stufe 2), Aktionen mit Codes und Probezeit (E-10, Stufe 2), früher Zugang (V-10, Stufe 2), Rundnachricht (D-5, Stufe 2), Anbindung von Twitch, YouTube und Kick (SW-4, SA-1 bis SA-4, Stufe 2; Abos abgleichen SA-6, Stufe 3), Stream-Ziel (E-11, Stufe 3) und Kurse (K-1 ff., Stufe 3). Sie werden jetzt gebaut, vor der Abnahme von Stufe 1. F-03 («Kurse kommen später») gilt damit nicht mehr.
+- **Rückfragen und Antworten (16.12.2026, im Chat):**
+  1. **Reihenfolge:** «Erst Aussehen». Zuerst das ganze Studio im neuen Aussehen mit allem, was es schon gibt. Danach die neuen Funktionen einzeln, je mit Tests, Fotos, Bericht und Commit (BAUPLAN Abschnitt 31).
+  2. **Twitch, YouTube und Kick:** «Bauen, später freischalten». Die Anbindung wird gegen einen Nachbau der Schnittstellen gebaut und geprüft, wie bei Stripe. «Verbinden» geht erst, wenn Alexander die Entwickler-Apps angelegt und die Schlüssel eingetragen hat (PRD Abschnitt 2).
+  3. **Kurse:** «Ohne Video starten». Module und Lektionen aus Text, Bild, Audio und Datei; Video-Lektionen kommen mit F-22.
+- **Was weiter offen bleibt:** eigene Domain (F-23), «Jetzt auszahlen» (F-88), die Adresse des Supports (F-85).
+- **Umsetzung:** BAUPLAN Abschnitt 31.
+
+### F-88 «Jetzt auszahlen»: Sofortauszahlung und ihre Gebühr
+- **Frage:** Soll es «Jetzt auszahlen» geben, und wer trägt die Gebühr dafür?
+- **Hintergrund:**
+  - Das Bild «Einnahmen» vom 16.12.2026 zeigt beim verfügbaren Saldo «Jetzt auszahlen». Heute zahlt Aera nach dem Rhythmus aus (täglich, wöchentlich, monatlich; Abschnitt 18).
+  - Eine Auszahlung ausser der Reihe ist bei Stripe eine eigene Auszahlung des verbundenen Kontos. Ob sie sofort ankommt (Instant Payouts), hängt von Land, Bank und Währung ab, und Stripe verlangt dafür eine Gebühr. Für die Schweiz und CHF habe ich das nicht geprüft.
+  - Wer eine solche Gebühr trägt, gehört zum Gebührenmodell (PRD Abschnitt 2). Das entscheide ich nicht selbst.
+- **Vorschlag:** «Jetzt auszahlen» als gewöhnliche Auszahlung ausser der Reihe, ohne Sofortauszahlung, mit Stripes üblicher Laufzeit und ohne Zusatzgebühr; vorher klären, ob Stripe dafür etwas verlangt. Sofortauszahlungen erst, wenn das Gebührenmodell steht.
+- **Bis zur Antwort:** Kein «Jetzt auszahlen». Die Karte zeigt den Saldo und die nächste Auszahlung.
+- **Blockiert:** Teil 10 von Abschnitt 31, nur dieser Knopf.
+- **Antwort:** offen
+
+### F-89 Mitglieder: «Top-Unterstützer» und «Segment anlegen»
+- **Frage:** Wer gehört zu «Top-Unterstützer», und was soll «Segment anlegen» können?
+- **Hintergrund:**
+  - Das Bild «Mitglieder» vom 16.12.2026 zeigt neben «Alle», «Neu diese Woche», «Zahlung fehlgeschlagen» und «Kündigung vorgemerkt» ein Segment «Top-Unterstützer 25» und einen Knopf «+ Segment anlegen».
+  - Weder PRD noch Bild sagen, ab wann jemand Top-Unterstützer ist (die meisten Franken insgesamt, die obersten zehn Prozent, ein fester Betrag, in welchem Zeitraum) und welche Bedingungen ein eigenes Segment haben darf. Das erfinde ich nicht.
+  - Die übrigen Segmente sind gebaut, dazu «Gekündigt» und je Stufe ein Segment, die es vorher schon gab. Der Gesamtumsatz je Mitglied steht in der Tabelle; daraus liesse sich jede der Regeln oben ableiten.
+- **Vorschlag:**
+  - «Top-Unterstützer»: die zehn Prozent der Mitglieder mit dem höchsten Gesamtumsatz, mindestens eines, umgerechnet in die Hauptwährung der Seite, über die ganze Zeit.
+  - «Segment anlegen»: ein Name und eine Auswahl aus festen Bedingungen (Stufe, Status, Mitglied seit, Gesamtumsatz ab, Herkunft), mit «und» verknüpft. Gespeicherte Segmente erscheinen als weitere Knöpfe und lassen sich als CSV exportieren.
+- **Bis zur Antwort:** Beide Knöpfe fehlen. Alles andere auf dem Bild ist gebaut.
+- **Blockiert:** nur diese beiden Knöpfe in Teil 2c von Abschnitt 31.
 - **Antwort:** offen

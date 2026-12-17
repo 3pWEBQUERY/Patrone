@@ -72,19 +72,42 @@ describe('the members (ST-4)', () => {
     expect(parseMemberSegment('new')).toEqual({ kind: 'new' });
     expect(parseMemberSegment('ended')).toEqual({ kind: 'ended' });
     expect(parseMemberSegment('past_due')).toEqual({ kind: 'past_due' });
+    expect(parseMemberSegment('canceling')).toEqual({ kind: 'canceling' });
     expect(memberSegmentKey({ kind: 'past_due' })).toBe('past_due');
     const id = '0192c3a4-5b6c-7d8e-9f01-23456789abcd';
     expect(parseMemberSegment(`tier:${id.toUpperCase()}`)).toEqual({ kind: 'tier', tierId: id });
     expect(memberSegmentKey({ kind: 'tier', tierId: id })).toBe(`tier:${id}`);
     expect(memberSegmentKey({ kind: 'new' })).toBe('new');
-    for (const wrong of ['', 'pastdue', 'PAST_DUE', 'tier:', 'tier:abc', `tier:${id}x`, 'ALL']) {
+    for (const wrong of [
+      '',
+      'pastdue',
+      'PAST_DUE',
+      'cancelling',
+      'tier:',
+      'tier:abc',
+      `tier:${id}x`,
+      'ALL',
+    ]) {
       expect(parseMemberSegment(wrong)).toBeNull();
     }
   });
 
-  it('counts members of the last 30 days as new', () => {
-    expect(newMembersSince(new Date('2026-12-31T12:00:00Z'))).toEqual(
-      new Date('2026-12-01T12:00:00Z'),
+  it('counts members since Monday at midnight in Zurich as new («Neu diese Woche»)', () => {
+    // Wednesday, 16 December 2026: the week began on Monday the 14th, CET.
+    expect(newMembersSince(new Date('2026-12-16T12:00:00Z'))).toEqual(
+      new Date('2026-12-13T23:00:00Z'),
+    );
+    // Sunday evening still belongs to the week that began on Monday the 7th.
+    expect(newMembersSince(new Date('2026-12-13T22:30:00Z'))).toEqual(
+      new Date('2026-12-06T23:00:00Z'),
+    );
+    // Monday at 00:30 in Zurich (Sunday 23:30 UTC) is the new week.
+    expect(newMembersSince(new Date('2026-12-13T23:30:00Z'))).toEqual(
+      new Date('2026-12-13T23:00:00Z'),
+    );
+    // Summer time: Monday 6 July 2026 begins at 22:00 UTC the day before.
+    expect(newMembersSince(new Date('2026-07-08T08:00:00Z'))).toEqual(
+      new Date('2026-07-05T22:00:00Z'),
     );
   });
 

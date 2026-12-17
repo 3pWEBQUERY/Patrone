@@ -8,6 +8,7 @@ import {
   type Income,
   type IncomeBooking,
   type PeriodTotal,
+  type PostRevenue,
   type PostViewTotal,
   type TenantDb,
   type UnpaidInvoice,
@@ -35,6 +36,7 @@ import {
   REVENUE_WINDOW_DAYS,
   START_ROWS_SHOWN,
   startOfDayIn,
+  startOfWeek,
   type CalendarDate,
   type ConvertedSum,
   type DatedAmount,
@@ -293,6 +295,10 @@ export const revenueView = z.object({
   /** Memberships whose first payment was booked this month (F-70, point 11). */
   newMembers: z.number().int(),
   monthStart: z.date(),
+  /** Yesterday in Zurich, gross, for the comparison on the start (F-87). */
+  yesterday: convertedView,
+  /** Memberships whose first payment was booked since Monday in Zurich (F-87). */
+  newMembersWeek: z.number().int(),
 });
 export type RevenueView = z.infer<typeof revenueView>;
 
@@ -306,25 +312,41 @@ export async function revenueOf(db: FiguresDb, tenant: TenantDb, now: Date): Pro
   const first = { year: today.year, month: today.month, day: 1 };
   const monthStart = startOfDayIn(timeZone, first);
   const monthEnd = startOfDayIn(timeZone, addCalendarMonths(first, 1));
-  const [main, days, members] = await Promise.all([
+  const yesterday = addDays(today, -1);
+  const monday = startOfWeek(today);
+  // From the earliest day any figure needs: the month, yesterday or Monday.
+  const from = [first, yesterday, monday].reduce((earliest, day) =>
+    formatCalendarDate(day) < formatCalendarDate(earliest) ? day : earliest,
+  );
+  const tomorrow = startOfDayIn(timeZone, addDays(today, 1));
+  const [main, days, members, weekMembers] = await Promise.all([
     mainCurrencyOf(tenant),
-    dailyTotals(db.income, creatorId, first, today, timeZone, now),
+    dailyTotals(db.income, creatorId, from, today, timeZone, now),
     db.income.newMembers(creatorId, monthStart, monthEnd),
+    db.income.newMembers(creatorId, startOfDayIn(timeZone, monday), tomorrow),
   ]);
   const gross = datedAmounts(days, (total) => grossOf(total));
   const rates = await ratesFor(db, main, gross);
-  const todayKey = formatCalendarDate(today);
+  const on = (day: CalendarDate) => {
+    const key = formatCalendarDate(day);
+    return gross.filter((entry) => formatCalendarDate(entry.day) === key);
+  };
+  const firstKey = formatCalendarDate(first);
+  const count = (entries: readonly { count: number }[]) =>
+    entries.reduce((sum, entry) => sum + entry.count, 0);
   return {
-    today: convertedViewOf(
+    today: convertedViewOf(convertedSum(main, on(today), rates)),
+    month: convertedViewOf(
       convertedSum(
         main,
-        gross.filter((entry) => formatCalendarDate(entry.day) === todayKey),
+        gross.filter((entry) => formatCalendarDate(entry.day) >= firstKey),
         rates,
       ),
     ),
-    month: convertedViewOf(convertedSum(main, gross, rates)),
-    newMembers: members.reduce((sum, entry) => sum + entry.count, 0),
+    newMembers: count(members),
     monthStart,
+    yesterday: convertedViewOf(convertedSum(main, on(yesterday), rates)),
+    newMembersWeek: count(weekMembers),
   };
 }
 
@@ -401,6 +423,17 @@ export const insightsView = z.object({
   membersByChannel: z.array(z.object({ channel: channelView, members: z.number().int() })),
   /** Gross of the last 30 days by channel (F-48), largest first; null: not known. */
   byChannel: z.array(z.object({ channel: channelView, revenue: convertedView })),
+  /**
+   * From a visit to a membership over the last 30 days in Zurich (F-87):
+   * arrivals on the page, posts shown with their preview only, memberships
+   * opened and memberships whose first payment was booked.
+   */
+  funnel: z.object({
+    visits: z.number().int(),
+    previewViews: z.number().int(),
+    checkouts: z.number().int(),
+    members: z.number().int(),
+  }),
 });
 export type InsightsView = z.infer<typeof insightsView>;
 
@@ -451,6 +484,27 @@ interface PostGroup {
   readonly title: string;
   purchases: number;
   readonly amounts: DatedAmount[];
+}
+
+/** Purchases of posts by post, each with its dated amounts. */
+function postGroupsOf(rows: readonly PostRevenue[]): PostGroup[] {
+  const groups = new Map<string, PostGroup>();
+  for (const row of rows) {
+    const amount = { day: row.day, amount: money(row.gross, row.currency) };
+    const group = groups.get(row.postId);
+    if (group === undefined) {
+      groups.set(row.postId, {
+        key: row.postId,
+        title: row.title,
+        purchases: row.purchases,
+        amounts: [amount],
+      });
+    } else {
+      group.purchases += row.purchases;
+      group.amounts.push(amount);
+    }
+  }
+  return [...groups.values()];
 }
 
 /** A channel's key for grouping: its kind, and the name of a named one. */
@@ -518,9 +572,16 @@ export async function insightsOf(
   const views = new Map(
     (await db.postViews.totals(creatorId)).map((total) => [total.postId, total]),
   );
-  const [membersByChannel, byChannel] = await Promise.all([
+  const windowFrom = addDays(today, 1 - REVENUE_WINDOW_DAYS);
+  const [membersByChannel, byChannel, funnel, joined] = await Promise.all([
     db.origins.membersByChannel(creatorId),
     revenueByChannel(db, creatorId, main, today, now),
+    db.origins.funnel(creatorId, windowFrom, today),
+    db.income.newMembers(
+      creatorId,
+      startOfDayIn(timeZone, windowFrom),
+      startOfDayIn(timeZone, addDays(today, 1)),
+    ),
   ]);
   const current = months.at(-1);
   if (current === undefined) throw new Error('The chart has no months');
@@ -537,23 +598,7 @@ export async function insightsOf(
       amounts: datedAmounts(days, (total) => total.gross[kind]),
     })),
   );
-  const groups = new Map<string, PostGroup>();
-  for (const row of posts) {
-    const amount = { day: row.day, amount: money(row.gross, row.currency) };
-    const group = groups.get(row.postId);
-    if (group === undefined) {
-      groups.set(row.postId, {
-        key: row.postId,
-        title: row.title,
-        purchases: row.purchases,
-        amounts: [amount],
-      });
-    } else {
-      group.purchases += row.purchases;
-      group.amounts.push(amount);
-    }
-  }
-  const byPost = await ranked(db, main, [...groups.values()]);
+  const byPost = await ranked(db, main, postGroupsOf(posts));
   return {
     currency: main,
     mrr: current.mrr,
@@ -581,6 +626,7 @@ export async function insightsOf(
     })),
     membersByChannel,
     byChannel,
+    funnel: { ...funnel, members: joined.reduce((sum, entry) => sum + entry.count, 0) },
   };
 }
 
@@ -753,4 +799,110 @@ export async function balanceOf(
     onError(error);
     return { ...base, state: 'unreachable' };
   }
+}
+
+// ── The studio's list of posts (images of 16.12.2026, F-87) ──────────────
+
+/** What a post brought: how often it was shown, bought and what it earned. */
+export const postFiguresView = z.object({
+  postId: z.string(),
+  /** How often the post was bought on its own. */
+  sales: z.number().int(),
+  /** How often the post was shown on its page since views are counted (F-72). */
+  views: z.number().int(),
+  /** Gross of its purchases, each day at its own rate; null before the first. */
+  revenue: convertedView.nullable(),
+});
+export type PostFiguresView = z.infer<typeof postFiguresView>;
+
+/** The figures of these posts, in their order; `sales` as the access check counts them. */
+export async function postFiguresOf(
+  db: FiguresDb & Pick<Database, 'postViews'>,
+  tenant: TenantDb,
+  postIds: readonly string[],
+  sales: ReadonlyMap<string, number>,
+): Promise<PostFiguresView[]> {
+  if (postIds.length === 0) return [];
+  const { creatorId } = tenant;
+  const [main, revenues, views] = await Promise.all([
+    mainCurrencyOf(tenant),
+    db.income.revenueByPost(creatorId, null, null, PLATFORM_TIME_ZONE, postIds),
+    db.postViews.totals(creatorId, postIds),
+  ]);
+  const earned = new Map(
+    (await ranked(db, main, postGroupsOf(revenues))).map((entry) => [entry.key, entry.sum]),
+  );
+  const shown = new Map(views.map((total) => [total.postId, total.views]));
+  return postIds.map((postId) => ({
+    postId,
+    sales: sales.get(postId) ?? 0,
+    views: shown.get(postId) ?? 0,
+    revenue: earned.get(postId) ?? null,
+  }));
+}
+
+// ── The studio's members (images of 16.12.2026, «Mitglieder») ────────────
+
+/** How many bookings of a member the history shows («Verlauf»). */
+export const MEMBER_HISTORY_SIZE = 10;
+
+/**
+ * What each of these members paid the creator in all («Gesamtumsatz»):
+ * gross less refunds and disputes, each day at its own rate, in the page's
+ * main currency; zero for a member without bookings. The fans are the
+ * members the one access check found.
+ */
+export async function memberRevenueOf(
+  db: FiguresDb,
+  tenant: TenantDb,
+  userIds: readonly string[],
+): Promise<ReadonlyMap<string, ConvertedView>> {
+  if (userIds.length === 0) return new Map();
+  const [main, rows] = await Promise.all([
+    mainCurrencyOf(tenant),
+    db.income.fanRevenue(tenant.creatorId, userIds, PLATFORM_TIME_ZONE),
+  ]);
+  const amounts = new Map<string, DatedAmount[]>();
+  for (const row of rows) {
+    const own = amounts.get(row.userId) ?? [];
+    own.push({ day: row.day, amount: money(row.gross, row.currency) });
+    amounts.set(row.userId, own);
+  }
+  const rates = await ratesFor(db, main, [...amounts.values()].flat());
+  return new Map(
+    userIds.map((id) => [id, convertedViewOf(convertedSum(main, amounts.get(id) ?? [], rates))]),
+  );
+}
+
+/** One booking of a member's history. */
+export const memberEventView = z.object({
+  id: z.string(),
+  kind: z.enum(INCOME_BOOKING_KINDS),
+  /** For a reversal: the kind of booking it reverses. */
+  reverses: z.enum(['refund', 'dispute']).nullable(),
+  bookedAt: z.date(),
+  revenueKind: z.enum(REVENUE_KINDS),
+  /** The post's title, the product's or the tier's name; null for a tip or a message. */
+  subject: z.string().nullable(),
+  /** A membership payment for another tier than the one before: that tier («Wechsel von … zu …»). */
+  previousTier: z.string().nullable(),
+});
+export type MemberEventView = z.infer<typeof memberEventView>;
+
+/** A member's purchases, paid messages and latest bookings. */
+export async function memberFiguresOf(
+  db: FiguresDb,
+  creatorId: string,
+  userId: string,
+): Promise<{ purchases: number; messages: number; history: MemberEventView[] }> {
+  const [counts, history] = await Promise.all([
+    db.income.fanCounts(creatorId, [userId]),
+    db.income.fanHistory(creatorId, userId, MEMBER_HISTORY_SIZE),
+  ]);
+  const [own] = counts;
+  return {
+    purchases: own?.purchases ?? 0,
+    messages: own?.messages ?? 0,
+    history: history.map((event) => ({ ...event })),
+  };
 }

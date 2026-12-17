@@ -49,7 +49,7 @@ beforeAll(async () => {
   test = await createTestApp(
     {
       rateLimitPerMinute: 5000,
-      origins: { keepDays: 30, clicksPerIpPerHour: CLICKS },
+      origins: { keepDays: 30, clicksPerIpPerHour: CLICKS, visitsPerIpPerHour: CLICKS },
       checkout: { ...base, publishableKey: 'pk_test_memory', perIpPerHour: 1000 },
     },
     {
@@ -137,6 +137,21 @@ async function fan(consent: string | null = MEASUREMENT_CONSENT_VERSION) {
     await db.onboarding.setMeasurementConsent(user.id, { version: consent, at: clock });
   }
   return { ...who, userId: user.id };
+}
+
+interface Funnel {
+  visits: number;
+  previewViews: number;
+  checkouts: number;
+  members: number;
+}
+
+async function insightsOf(p: Page) {
+  const response = await test.app.inject(
+    as(p.who, { method: 'GET', url: `/v1/creators/${p.creatorId}/insights` }),
+  );
+  expect(response.statusCode, response.body).toBe(200);
+  return response.json<{ funnel: Funnel }>();
 }
 
 function visit(
@@ -273,6 +288,30 @@ describe('arrivals on a page (F-48)', () => {
     // An unknown code is no click.
     expect(kept(await visit(ANONYMOUS, p, { link: 'zzzzzzz' }))).toBe('nothing');
     expect((await links(p)).links[0]).toMatchObject({ recentClicks: 2, clicks: 2 });
+  });
+
+  it('counts arrivals for «Vom Besuch zum Mitglied», not the team’s or a program’s (F-87)', async () => {
+    const p = await page();
+    expect(kept(await visit(ANONYMOUS, p, {}))).toBe('nothing');
+    await visit(ANONYMOUS, p, { referrer: 'https://www.google.com/' });
+    await visit(await fan(null), p, {});
+    await visit(p.who, p, {});
+    await visit(ANONYMOUS, p, {}, { agent: 'Googlebot/2.1' });
+    // One address counts up to the limit an hour.
+    const remoteAddress = nextAddress();
+    for (let index = 0; index < CLICKS + 2; index += 1) {
+      await visit(ANONYMOUS, p, {}, { remoteAddress });
+    }
+    expect((await insightsOf(p)).funnel).toEqual({
+      visits: 3 + CLICKS,
+      previewViews: 0,
+      checkouts: 0,
+      members: 0,
+    });
+    // A page that is not live counts nothing.
+    const hidden = await page(false);
+    expect((await visit(ANONYMOUS, hidden, {})).statusCode).toBe(404);
+    expect(await client.pageVisitDay.count({ where: { creatorId: hidden.creatorId } })).toBe(0);
   });
 
   it('counts the clicks of one IP address up to the limit', async () => {
@@ -438,6 +477,13 @@ describe('the channel of a purchase and a membership (F-48)', () => {
         select: { channelKind: true, userId: true },
       }),
     ).toEqual({ channelKind: 'search', userId: person.userId });
+    // The checkout is open, nothing paid yet (F-87).
+    expect((await insightsOf(p)).funnel).toEqual({
+      visits: 0,
+      previewViews: 0,
+      checkouts: 1,
+      members: 0,
+    });
   });
 
   it('shows members and revenue by channel, and the channel of each member', async () => {
@@ -488,7 +534,10 @@ describe('the channel of a purchase and a membership (F-48)', () => {
         channel: { kind: string; name: string | null } | null;
         revenue: { amount: number };
       }[];
+      funnel: Funnel;
     }>();
+    // Two memberships opened and paid (F-87).
+    expect(figures.funnel).toEqual({ visits: 0, previewViews: 0, checkouts: 2, members: 2 });
     expect(figures.membersByChannel).toEqual([
       { channel: { kind: 'named', name: 'Instagram' }, members: 1 },
       { channel: null, members: 1 },

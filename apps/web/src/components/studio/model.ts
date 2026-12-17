@@ -1,7 +1,22 @@
-import { ADULT_AREAS, LATER_AREAS, STUDIO_AREAS, type Area, type StudioArea } from '@aera/domain';
+import {
+  addDays,
+  ADULT_AREAS,
+  dayOf,
+  formatCalendarDate,
+  LATER_AREAS,
+  newMembersSince,
+  PLATFORM_TIME_ZONE,
+  startOfWeek,
+  STUDIO_AREAS,
+  type Area,
+  type CalendarDate,
+  type IncomeBookingKind,
+  type RevenueKind,
+  type StudioArea,
+} from '@aera/domain';
 import type { IconName } from '@aera/ui';
-import type { PostPageView } from '../page/model';
-import type { IncomeBookingView, RevenueView } from './income';
+import type { PostEditView, PostPageView } from '../page/model';
+import type { ConvertedView, IncomeBookingView, RevenueView } from './income';
 
 /**
  * The studio as the web shows it (apps/api/src/studio.ts): the views the
@@ -25,7 +40,15 @@ export interface StudioView {
     readonly total: number;
     readonly byTier: readonly { readonly tierId: string; readonly active: number }[];
   };
-  readonly posts: { readonly all: number; readonly live: number; readonly drafts: number };
+  /** By the filters of «Inhalte» (images of 16.12.2026, F-87). */
+  readonly posts: {
+    readonly all: number;
+    readonly live: number;
+    readonly scheduled: number;
+    readonly drafts: number;
+  };
+  /** The next scheduled posts, soonest first («Geplant»). */
+  readonly upcoming: readonly UpcomingPost[];
   readonly productSales: readonly { readonly productId: string; readonly sales: number }[];
   /** Gross today and this month and the month's new members (ST-2; section 23). */
   readonly revenue: RevenueView;
@@ -66,12 +89,86 @@ export interface OpenRecovery {
   readonly daysLeft: number;
 }
 
-/** GET …/studio/posts: a page of posts with how often each was bought. */
-export interface StudioPostsView extends PostPageView {
-  readonly sales: readonly { readonly postId: string; readonly sales: number }[];
+/** A scheduled post as «Geplant» lists it. */
+export interface UpcomingPost {
+  readonly postId: string;
+  readonly title: string;
+  readonly publishAt: string;
 }
 
-export type PostFilterKind = 'all' | 'live' | 'drafts';
+/** What a post brought (F-87): shown, bought, earned; revenue null before the first sale. */
+export interface PostFigures {
+  readonly postId: string;
+  readonly sales: number;
+  readonly views: number;
+  readonly revenue: ConvertedView | null;
+}
+
+/** GET …/studio/posts: a page of posts with their figures. */
+export interface StudioPostsView extends PostPageView {
+  readonly figures: readonly PostFigures[];
+}
+
+export type PostFilterKind = 'all' | 'live' | 'scheduled' | 'drafts';
+
+/** The longest part of a title «Beitrag suchen» sends (as the API). */
+export const POST_SEARCH_MAX = 100;
+
+/** The query of GET …/studio/posts. */
+export function postsQuery(filter: PostFilterKind, search: string, cursor: string | null): string {
+  const query = new URLSearchParams({ filter });
+  const q = search.trim().slice(0, POST_SEARCH_MAX);
+  if (q !== '') query.set('q', q);
+  if (cursor !== null) query.set('cursor', cursor);
+  return query.toString();
+}
+
+/** Where a post stands at `now`: live, still to come, or a draft. */
+export function postStateAt(
+  post: Pick<PostEditView, 'status' | 'publishAt'>,
+  now: Date,
+): 'live' | 'scheduled' | 'draft' {
+  if (post.status === 'published') return 'live';
+  if (post.status === 'scheduled' && post.publishAt !== null) {
+    return new Date(post.publishAt).getTime() <= now.getTime() ? 'live' : 'scheduled';
+  }
+  return 'draft';
+}
+
+/** The picture the list shows for a post: its first ready picture; null for none. */
+export function postPictureOf(post: Pick<PostEditView, 'media'>): string | null {
+  return (
+    post.media.find((media) => media.purpose === 'image' && media.status === 'ready')?.id ?? null
+  );
+}
+
+/** A day of «Geplant»'s week, with the scheduled posts that go live on it. */
+export interface PlannedDay {
+  readonly day: CalendarDate;
+  /** `YYYY-MM-DD`, for keys. */
+  readonly key: string;
+  readonly today: boolean;
+  readonly posts: readonly UpcomingPost[];
+}
+
+/** The week of `now` in Zurich, Monday to Sunday, with the posts planned on each day. */
+export function plannedWeek(upcoming: readonly UpcomingPost[], now: Date): PlannedDay[] {
+  const today = dayOf(PLATFORM_TIME_ZONE, now);
+  const monday = startOfWeek(today);
+  const todayKey = formatCalendarDate(today);
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = addDays(monday, index);
+    const key = formatCalendarDate(day);
+    return {
+      day,
+      key,
+      today: key === todayKey,
+      posts: upcoming.filter(
+        (post) => formatCalendarDate(dayOf(PLATFORM_TIME_ZONE, new Date(post.publishAt))) === key,
+      ),
+    };
+  });
+}
 
 export type MemberStatus = 'active' | 'past_due' | 'paused' | 'canceled' | 'ended';
 
@@ -122,13 +219,51 @@ export function channelKey(channel: ChannelView): string {
   return channel === null ? 'unknown' : `${channel.kind}:${channel.name ?? ''}`;
 }
 
+/** A member in the list, with what they paid in all («Gesamtumsatz»). */
+export interface MemberRowView extends MemberView {
+  readonly revenue: ConvertedView;
+}
+
+/** One booking of a member's history («Verlauf»). */
+export interface MemberEventView {
+  readonly id: string;
+  readonly kind: IncomeBookingKind;
+  readonly reverses: 'refund' | 'dispute' | null;
+  readonly bookedAt: string;
+  readonly revenueKind: RevenueKind;
+  /** The post's title, the product's or the tier's name; null for a tip or a message. */
+  readonly subject: string | null;
+  /** The tier paid for before, when it was another one. */
+  readonly previousTier: string | null;
+}
+
+/** One member as the column on the right shows them (images of 16.12.2026). */
+export interface MemberDetailView extends MemberRowView {
+  readonly purchases: number;
+  readonly messages: number;
+  readonly history: readonly MemberEventView[];
+  /** The conversation in the inbox; null without one. */
+  readonly conversationId: string | null;
+}
+
+/** How many members each segment holds, without the search. */
+export interface MemberSegmentsView {
+  readonly all: number;
+  readonly new: number;
+  readonly past_due: number;
+  readonly canceling: number;
+  readonly ended: number;
+  readonly tiers: readonly { readonly tierId: string; readonly count: number }[];
+}
+
 export interface MemberPageView {
-  readonly members: readonly MemberView[];
+  readonly members: readonly MemberRowView[];
   readonly next: string | null;
   /** Everyone who ever held a tier here. */
   readonly total: number;
   /** Those the segment and the search find. */
   readonly matching: number;
+  readonly segments: MemberSegmentsView;
 }
 
 // ── Where each area lives ──────────────────────────────────────────────
@@ -181,9 +316,9 @@ export function shownArea(wanted: StudioArea, nav: readonly StudioArea[]): Studi
 
 export const STUDIO_ICONS: Record<StudioArea, IconName> = {
   start: 'home',
-  content: 'doc',
-  offers: 'star',
-  community: 'talk',
+  content: 'monitor',
+  offers: 'tag',
+  community: 'people',
   live: 'live',
   members: 'people',
   income: 'coin',
@@ -234,12 +369,80 @@ export function membersQuery(segment: string, search: string, cursor: string | n
 }
 
 /** The members on screen with a next page added; one already shown keeps its place. */
-export function withMorePeople(
-  shown: readonly MemberView[],
-  more: readonly MemberView[],
-): MemberView[] {
+export function withMorePeople<M extends MemberView>(shown: readonly M[], more: readonly M[]): M[] {
   const known = new Set(shown.map((member) => member.userId));
   return [...shown, ...more.filter((member) => !known.has(member.userId))];
+}
+
+/**
+ * Up to two letters for a member's round picture (images of 16.12.2026:
+ * «NB» for «Noah B.»): the first letters of the first two words of the
+ * name, or of the e-mail address before the @.
+ */
+export function memberInitials(label: string): string {
+  const words = (label.split('@')[0] ?? '')
+    .split(/[\s._+-]+/u)
+    .filter((word) => /\p{L}|\p{N}/u.test(word));
+  return words
+    .slice(0, 2)
+    .map((word) => [...word.replace(/^[^\p{L}\p{N}]+/u, '')][0] ?? '')
+    .join('')
+    .toLocaleUpperCase('de-CH');
+}
+
+/**
+ * The status in the list (images of 16.12.2026): «Neu» for an active member
+ * who joined this week, as the segment «Neu diese Woche» counts; else the
+ * membership's status.
+ */
+export function memberRowStatus(
+  member: Pick<MemberView, 'status' | 'since'>,
+  now: Date,
+): MemberStatus | 'new' {
+  if (member.status !== 'active') return member.status;
+  return new Date(member.since).getTime() >= newMembersSince(now).getTime() ? 'new' : 'active';
+}
+
+/** What a booking of the history says, before its words (see `MemberHistory`). */
+export type MemberEventText =
+  | { readonly kind: 'purchase'; readonly subject: string }
+  | { readonly kind: 'payment'; readonly tier: string | null }
+  | { readonly kind: 'change'; readonly from: string; readonly to: string | null }
+  | { readonly kind: 'paid'; readonly revenueKind: RevenueKind }
+  | {
+      readonly kind: 'refund' | 'dispute' | 'refundFailed' | 'disputeWon';
+      readonly subject: string | null;
+      readonly revenueKind: RevenueKind;
+    };
+
+/**
+ * A booking as the history tells it (images of 16.12.2026): «Kauf: …»,
+ * «Zahlung Studio-Pass», «Wechsel von Atelier zu Studio-Pass»; a tip or a
+ * message by its kind; refunds and disputes with what they took from.
+ */
+export function memberEventText(event: MemberEventView): MemberEventText {
+  const { subject, revenueKind } = event;
+  switch (event.kind) {
+    case 'payment':
+      if (revenueKind === 'membership') {
+        return event.previousTier === null
+          ? { kind: 'payment', tier: subject }
+          : { kind: 'change', from: event.previousTier, to: subject };
+      }
+      if ((revenueKind === 'post' || revenueKind === 'product') && subject !== null) {
+        return { kind: 'purchase', subject };
+      }
+      return { kind: 'paid', revenueKind };
+    case 'refund':
+    case 'dispute':
+      return { kind: event.kind, subject, revenueKind };
+    case 'reversal':
+      return {
+        kind: event.reverses === 'dispute' ? 'disputeWon' : 'refundFailed',
+        subject,
+        revenueKind,
+      };
+  }
 }
 
 // ── Exports (ST-6) ─────────────────────────────────────────────────────
@@ -311,4 +514,13 @@ export function checkDiscount(form: DiscountForm, view: RetentionDiscountView): 
     return { ok: false, percent: percent === null, months: months === null };
   }
   return { ok: true, body: { on: form.on, percent, months } };
+}
+
+/** The greeting on «Start» (images of 16.12.2026): by the hour where the creator is. */
+export type Greeting = 'morning' | 'day' | 'evening';
+
+export function greetingOf(hour: number): Greeting {
+  if (hour >= 5 && hour < 11) return 'morning';
+  if (hour >= 11 && hour < 18) return 'day';
+  return 'evening';
 }

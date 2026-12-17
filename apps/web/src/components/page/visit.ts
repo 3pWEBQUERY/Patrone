@@ -48,15 +48,6 @@ export function arrivalOf(href: string, referrer: string): Arrival {
   };
 }
 
-/**
- * Whether the arrival is worth reporting: a short link always (its click
- * counts for anybody), the rest only for a signed-in visitor, the only one
- * whose channel can be kept.
- */
-export function reportsArrival(arrival: Arrival, signedIn: boolean): boolean {
-  return arrival.link !== null || signedIn;
-}
-
 /** The address without the short link's code, so a copied or reloaded link does not count again. */
 export function withoutShortLink(href: string): string | null {
   const url = new URL(href);

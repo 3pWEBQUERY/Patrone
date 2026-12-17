@@ -27,9 +27,15 @@ import {
   type Viewer,
 } from '@aera/domain';
 import { messages, type Locale } from '@aera/i18n';
-import { incomeBookingView, revenueView, startFiguresOf } from './income.js';
+import {
+  convertedView,
+  incomeBookingView,
+  memberEventView,
+  revenueView,
+  startFiguresOf,
+} from './income.js';
 import { channelView } from './origins.js';
-import { liveAt } from './posts.js';
+import { liveAt, upcomingAt } from './posts.js';
 
 /**
  * The studio (PRD SN-1 to SN-3, ST-2, ST-4, ST-6) as its team sees it: the
@@ -55,12 +61,18 @@ export const studioView = z.object({
     /** Members with a tier in force, by tier. */
     byTier: z.array(z.object({ tierId: z.string(), active: z.number().int() })),
   }),
-  /** The posts by the studio's filters (template: «Alle», «Veröffentlicht», «Entwürfe»). */
+  /**
+   * The posts by the studio's filters (images of 16.12.2026: «Alle»,
+   * «Veröffentlicht», «Geplant», «Entwürfe»).
+   */
   posts: z.object({
     all: z.number().int(),
     live: z.number().int(),
+    scheduled: z.number().int(),
     drafts: z.number().int(),
   }),
+  /** The next scheduled posts, soonest first, at most UPCOMING_POSTS («Geplant»). */
+  upcoming: z.array(z.object({ postId: z.string(), title: z.string(), publishAt: z.date() })),
   /** How often each product was bought. */
   productSales: z.array(z.object({ productId: z.string(), sales: z.number().int() })),
   /**
@@ -105,6 +117,9 @@ export type StudioView = z.infer<typeof studioView>;
 /** Open recoveries on the start at most; the members' segment «Zahlung offen» lists them all. */
 export const STUDIO_RECOVERIES = 50;
 
+/** How many scheduled posts «Geplant» lists (images of 16.12.2026, F-87). */
+export const UPCOMING_POSTS = 10;
+
 /** The functions of a creator, switched on and open, as the studio shows them. */
 export async function studioAreas(tenant: TenantDb, minor: boolean) {
   const creator = await tenant.creator.findUniqueOrThrow({
@@ -130,12 +145,19 @@ export async function studioOf(
 ): Promise<StudioView> {
   const { creatorId } = tenant;
   const monthStart = startOfMonthIn(PLATFORM_TIME_ZONE, now);
-  const [areas, summary, counted, all, live, products] = await Promise.all([
+  const [areas, summary, counted, all, live, scheduled, upcoming, products] = await Promise.all([
     studioAreas(tenant, minor),
     access.memberSummary(requester, creatorId, monthStart),
     access.countMembers(requester, { creatorId, segment: { kind: 'all' }, search: '' }),
     tenant.post.count(),
     tenant.post.count({ where: liveAt(now) }),
+    tenant.post.count({ where: upcomingAt(now) }),
+    tenant.post.findMany({
+      where: upcomingAt(now),
+      orderBy: [{ publishAt: 'asc' }, { id: 'asc' }],
+      take: UPCOMING_POSTS,
+      select: { id: true, title: true, publishAt: true },
+    }),
     tenant.product.findMany({ select: { id: true }, orderBy: { createdAt: 'asc' } }),
   ]);
   const sales = await access.purchaseCounts(
@@ -163,7 +185,12 @@ export async function studioOf(
       total: counted.total,
       byTier: [...summary.activeByTier].map(([tierId, active]) => ({ tierId, active })),
     },
-    posts: { all, live, drafts: all - live },
+    posts: { all, live, scheduled, drafts: all - live - scheduled },
+    upcoming: upcoming.flatMap((post) =>
+      post.publishAt === null
+        ? []
+        : [{ postId: post.id, title: post.title, publishAt: post.publishAt }],
+    ),
     productSales: products.map((product) => ({
       productId: product.id,
       sales: sales.get(product.id) ?? 0,
@@ -247,14 +274,47 @@ export const memberView = z.object({
 });
 export type MemberView = z.infer<typeof memberView>;
 
+/** A member in the list, with what they paid in all («Gesamtumsatz»). */
+export const memberRowView = memberView.extend({ revenue: convertedView });
+export type MemberRowView = z.infer<typeof memberRowView>;
+
+/**
+ * One member as the column on the right shows them (images of 16.12.2026):
+ * what they paid, how often they bought and paid for a message, their latest
+ * bookings and their conversation in the inbox, if any.
+ */
+export const memberDetailView = memberRowView.extend({
+  /** Payments for posts and products («Käufe»). */
+  purchases: z.number().int(),
+  /** Payments for messages («Bezahlte Nachrichten»). */
+  messages: z.number().int(),
+  /** The latest bookings, newest first («Verlauf»). */
+  history: z.array(memberEventView),
+  /** The conversation with the member in the inbox (section 24); null without one. */
+  conversationId: z.string().nullable(),
+});
+export type MemberDetailView = z.infer<typeof memberDetailView>;
+
+/** How many members each segment holds, without the search (images of 16.12.2026). */
+export const memberSegmentsView = z.object({
+  all: z.number().int(),
+  new: z.number().int(),
+  past_due: z.number().int(),
+  canceling: z.number().int(),
+  ended: z.number().int(),
+  /** By the tier held now or last; tiers without members are missing. */
+  tiers: z.array(z.object({ tierId: z.string(), count: z.number().int() })),
+});
+
 export const memberPageView = z.object({
-  members: z.array(memberView),
+  members: z.array(memberRowView),
   /** Pass as `cursor` for the next members; null at the end. */
   next: z.string().nullable(),
   /** Everyone who ever held a tier here. */
   total: z.number().int(),
   /** Those the segment and the search find. */
   matching: z.number().int(),
+  segments: memberSegmentsView,
 });
 
 /** The names of these tiers, those in the trash too. */

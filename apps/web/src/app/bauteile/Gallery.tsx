@@ -227,10 +227,10 @@ function Choices() {
             legend="Filter"
             hideLegend
             options={[
-              { value: 'all', label: t('studio.members.filterAll') },
-              { value: 'new', label: t('studio.members.filterNew') },
-              { value: 'past_due', label: t('studio.members.filterPastDue') },
-              { value: 'cancelled', label: t('studio.members.filterCancelled') },
+              { value: 'all', label: t('studio.members.filterAll', { count: 0 }) },
+              { value: 'new', label: t('studio.members.filterNew', { count: 0 }) },
+              { value: 'past_due', label: t('studio.members.filterPastDue', { count: 0 }) },
+              { value: 'cancelled', label: t('studio.members.filterCancelled', { count: 0 }) },
             ]}
             value={filter}
             onChange={setFilter}

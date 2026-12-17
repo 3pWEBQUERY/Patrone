@@ -179,6 +179,45 @@ export interface PostRevenue {
   readonly gross: bigint;
 }
 
+/**
+ * What one fan's bookings came to on one day, in one currency (images of
+ * 16.12.2026, «Mitglieder»: «Gesamtumsatz»).
+ */
+export interface FanRevenue {
+  readonly userId: string;
+  /** The day the bookings were made, in the time zone asked for. */
+  readonly day: CalendarDate;
+  readonly currency: string;
+  /** Gross paid less refunds and disputes, and what was given back of them; signed. */
+  readonly gross: bigint;
+}
+
+/** How often a fan bought a post or a product, and paid for a message. */
+export interface FanCounts {
+  readonly userId: string;
+  /** Payments for posts and products («Käufe»). */
+  readonly purchases: number;
+  /** Payments for messages («Bezahlte Nachrichten»). */
+  readonly messages: number;
+}
+
+/** A booking of one fan for the member's history («Verlauf»). */
+export interface FanEvent {
+  readonly id: string;
+  readonly kind: IncomeBookingKind;
+  /** For a reversal: the kind of booking it reverses. */
+  readonly reverses: 'refund' | 'dispute' | null;
+  readonly bookedAt: Date;
+  readonly revenueKind: RevenueKind;
+  /** The post's title, the product's or the tier's name; null for a tip or a message. */
+  readonly subject: string | null;
+  /**
+   * For a membership payment: the tier the payment before it paid for, when
+   * it was another one («Wechsel von Atelier zu Studio-Pass»); else null.
+   */
+  readonly previousTier: string | null;
+}
+
 /** A summed-up day of `analytics_daily`, in one currency. */
 export interface AnalyticsDayRow extends PeriodTotal {
   readonly day: CalendarDate;
@@ -239,14 +278,32 @@ export interface Income {
   /**
    * Purchases of posts booked in [from, to), by post, day in `timeZone` and
    * currency, so each day converts at its own rate (F-70, point 1); by post,
-   * then day and currency.
+   * then day and currency. With `postIds`, of these posts only.
    */
   revenueByPost(
     creatorId: string,
     from: Date | null,
     to: Date | null,
     timeZone: string,
+    postIds?: readonly string[],
   ): Promise<PostRevenue[]>;
+  /**
+   * What these fans' bookings came to, by fan, day in `timeZone` and
+   * currency, so each day converts at its own rate (F-70, point 1). A fan
+   * is the buyer of an order or the member of a membership payment.
+   */
+  fanRevenue(
+    creatorId: string,
+    userIds: readonly string[],
+    timeZone: string,
+  ): Promise<FanRevenue[]>;
+  /** How often each of these fans bought and paid for a message; fans without any are missing. */
+  fanCounts(creatorId: string, userIds: readonly string[]): Promise<FanCounts[]>;
+  /**
+   * One fan's payments, refunds, disputes and their reversals, newest first;
+   * not the provider's dispute fees, which are the creator's.
+   */
+  fanHistory(creatorId: string, userId: string, limit: number): Promise<FanEvent[]>;
   /** The creator's share Aera still holds, by currency (F-70, point 5). */
   heldShare(creatorId: string): Promise<CurrencyAmount[]>;
   /** When the creator's first booking was made; null for none. */
@@ -437,6 +494,12 @@ function checkMonth(month: CalendarDate): void {
   if (!isCalendarDate(month) || month.day !== 1) {
     throw new RangeError('A month is given by its first day');
   }
+}
+
+/** The fans asked for, once each; a list with an id that is not valid is refused. */
+function fanIds(userIds: readonly string[]): string[] {
+  if (userIds.some((id) => !isUuid(id))) throw new RangeError('A user id is not valid');
+  return [...new Set(userIds.map((id) => id.toLowerCase()))];
 }
 
 function checkPeriod(from: Date, to: Date): void {
@@ -867,9 +930,13 @@ export function createIncome(client: PrismaClient): Income {
       });
     },
 
-    async revenueByPost(creatorId, from, to, timeZone) {
+    async revenueByPost(creatorId, from, to, timeZone, postIds) {
       checkCreator(creatorId);
       checkTimeZone(timeZone);
+      if (postIds?.some((id) => !isUuid(id)) === true)
+        throw new RangeError('A post id is not valid');
+      const all = postIds === undefined;
+      const ids = postIds ?? [];
       const rows = await client.$queryRaw<
         {
           post_id: string;
@@ -889,6 +956,7 @@ export function createIncome(client: PrismaClient): Income {
            AND e."account" = 'processor_balance'
           JOIN "posts" po ON po."creator_id" = o."creator_id" AND po."id" = o."post_id"
          WHERE o."creator_id" = ${creatorId}::uuid AND o."kind" = 'post'
+           AND (${all} OR o."post_id" = ANY(${ids}::uuid[]))
            AND ${range(Prisma.sql`b."created_at"`, from, to)}
          GROUP BY o."post_id", po."title", "day", e."currency"
          ORDER BY o."post_id", "day", e."currency"`;
@@ -899,6 +967,110 @@ export function createIncome(client: PrismaClient): Income {
         currency: row.currency,
         purchases: row.purchases,
         gross: row.gross,
+      }));
+    },
+
+    async fanRevenue(creatorId, userIds, timeZone) {
+      checkCreator(creatorId);
+      checkTimeZone(timeZone);
+      const ids = fanIds(userIds);
+      if (ids.length === 0) return [];
+      const rows = await client.$queryRaw<
+        { user_id: string; day: Date; currency: string; account: LedgerAccount; amount: bigint }[]
+      >`
+        WITH t AS (
+          SELECT b."id", COALESCE(o."buyer_id", sp."user_id") AS "user_id",
+                 (b."created_at" AT TIME ZONE ${timeZone})::date AS "day"
+            ${incomeRows(creatorId)}
+             AND COALESCE(o."buyer_id", sp."user_id") = ANY(${ids}::uuid[])
+        )
+        SELECT t."user_id", t."day", e."currency", e."account"::text AS "account",
+               sum(e."amount")::bigint AS "amount"
+          FROM t
+          JOIN "ledger_entries" e ON e."creator_id" = ${creatorId}::uuid AND e."transaction_id" = t."id"
+         GROUP BY t."user_id", t."day", e."currency", e."account"
+         ORDER BY t."user_id", t."day", e."currency"`;
+      const groups = new Map<string, { row: (typeof rows)[number]; lines: JournalLine[] }>();
+      for (const row of rows) {
+        const key = `${row.user_id}/${row.day.toISOString()}/${row.currency}`;
+        const group = groups.get(key) ?? { row, lines: [] };
+        group.lines.push(lineOf(row));
+        groups.set(key, group);
+      }
+      return [...groups.values()].map(({ row, lines }) => ({
+        userId: row.user_id,
+        day: calendarDateOf(row.day),
+        currency: row.currency,
+        gross: grossOf(lines),
+      }));
+    },
+
+    async fanCounts(creatorId, userIds) {
+      checkCreator(creatorId);
+      const ids = fanIds(userIds);
+      if (ids.length === 0) return [];
+      return client.$queryRaw<FanCounts[]>`
+        SELECT COALESCE(o."buyer_id", sp."user_id") AS "userId",
+               count(*) FILTER (WHERE k."revenue_kind" IN ('post', 'product'))::int AS "purchases",
+               count(*) FILTER (WHERE k."revenue_kind" = 'message')::int AS "messages"
+          ${incomeRows(creatorId)}
+           AND b."kind" = 'payment'
+           AND COALESCE(o."buyer_id", sp."user_id") = ANY(${ids}::uuid[])
+         GROUP BY 1
+         ORDER BY 1`;
+    },
+
+    async fanHistory(creatorId, userId, limit) {
+      checkCreator(creatorId);
+      checkLimit(limit);
+      if (!isUuid(userId)) return [];
+      const c = creatorId;
+      const rows = await client.$queryRaw<
+        {
+          id: string;
+          kind: IncomeBookingKind;
+          reversed_kind: string | null;
+          created_at: Date;
+          revenue_kind: RevenueKind;
+          subject: string | null;
+          previous_tier: string | null;
+        }[]
+      >`
+        SELECT b."id", b."kind"::text AS "kind", rv."kind"::text AS "reversed_kind", b."created_at",
+               k."revenue_kind",
+               CASE WHEN o."kind" = 'post' THEN
+                      (SELECT po."title" FROM "posts" po
+                        WHERE po."creator_id" = ${c}::uuid AND po."id" = o."post_id")
+                    WHEN o."kind" = 'product' THEN
+                      (SELECT pd."name" FROM "products" pd
+                        WHERE pd."creator_id" = ${c}::uuid AND pd."id" = o."product_id")
+                    WHEN sp."id" IS NOT NULL THEN
+                      (SELECT ti."name" FROM "tiers" ti
+                        WHERE ti."creator_id" = ${c}::uuid AND ti."id" = sp."tier_id")
+               END AS "subject",
+               CASE WHEN b."kind" = 'payment' AND sp."id" IS NOT NULL THEN (
+                 SELECT CASE WHEN pp."tier_id" <> sp."tier_id" THEN pt."name" END
+                   FROM "subscription_payments" pp
+                   JOIN "tiers" pt ON pt."creator_id" = pp."creator_id" AND pt."id" = pp."tier_id"
+                  WHERE pp."creator_id" = ${c}::uuid AND pp."subscription_id" = sp."subscription_id"
+                    AND (pp."paid_at", pp."id") < (sp."paid_at", sp."id")
+                  ORDER BY pp."paid_at" DESC, pp."id" DESC
+                  LIMIT 1)
+               END AS "previous_tier"
+          ${incomeRows(c)}
+           AND df."id" IS NULL
+           AND COALESCE(o."buyer_id", sp."user_id") = ${userId}::uuid
+         ORDER BY b."created_at" DESC, b."id" DESC
+         LIMIT ${limit}`;
+      return rows.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        reverses:
+          row.kind === 'reversal' ? (row.reversed_kind === 'dispute' ? 'dispute' : 'refund') : null,
+        bookedAt: row.created_at,
+        revenueKind: row.revenue_kind,
+        subject: row.subject,
+        previousTier: row.previous_tier,
       }));
     },
 

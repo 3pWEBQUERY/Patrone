@@ -3,11 +3,8 @@
 import {
   cityTooLong,
   formatMoney,
-  MEMBER_NOTE_MAX_LENGTH,
-  memberNoteTooLong,
   currencyOfCountry,
   money,
-  normalizeMemberNote,
   PAGE_CITY_MAX_LENGTH,
   PAGE_COLORS,
   PLATFORM_TIME_ZONE,
@@ -32,10 +29,10 @@ import {
   Spinner,
   SwitchList,
   SwitchRow,
-  TextAreaField,
   TextButton,
   TextField,
   useToast,
+  type IconName,
 } from '@aera/ui';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import {
@@ -63,6 +60,7 @@ import { useGeneralError } from '../onboarding/steps/common';
 import { actionOf, openTasks, type TaskAction } from '../page/launch';
 import { useTaskTexts } from '../page/LaunchRail';
 import {
+  mediaSource,
   MY_AREA_PATH,
   pageHost,
   type CollectionEditView,
@@ -82,24 +80,24 @@ import {
   type PayoutsView,
   type PayoutStatus,
 } from '../page/payouts';
-import { useAccessText, useDay } from '../page/PostCards';
-import { accessLabel, postDate } from '../page/posts';
+import { useAccessText } from '../page/PostCards';
+import { accessLabel } from '../page/posts';
 import {
-  channelText,
   checkDiscount,
   discountFormOf,
   featureState,
-  membersQuery,
-  notePreview,
+  greetingOf,
   shownArea,
   STUDIO_ICONS,
   studioPath,
-  withMorePeople,
   type DiscountForm,
   type MembershipSettingsView,
-  type MemberPageView,
-  type MemberStatus,
   type MemberView,
+  plannedWeek,
+  POST_SEARCH_MAX,
+  postPictureOf,
+  postsQuery,
+  postStateAt,
   type PostFilterKind,
   type StudioPostsView,
   type StudioView,
@@ -113,8 +111,9 @@ import {
   useConverted,
   useIncome,
 } from './Income';
-import type { IncomeFilter } from './income';
-import { InsightsArea } from './Insights';
+import { changePercent, type IncomeFilter } from './income';
+import { InsightsArea, MrrCard } from './Insights';
+import { MemberDialog, MembersArea } from './Members';
 import { ExportLink, Head, Kpi, NO_FIGURE, None, ReadTable } from './parts';
 import styles from './Studio.module.css';
 
@@ -185,6 +184,8 @@ export function Studio(props: StudioProps) {
   const [failed, setFailed] = useState(false);
   const { creatorId } = view;
   const [attempt, setAttempt] = useState(0);
+  // The conversation «Nachricht schreiben» opens in Community › Postfach, until the area is left.
+  const [conversation, setConversation] = useState<string | null>(null);
 
   // The figures follow every change of the offers, posts and sections.
   useEffect(() => {
@@ -220,7 +221,7 @@ export function Studio(props: StudioProps) {
   if (studio === null) {
     return (
       <div className={styles.studio}>
-        <div />
+        <div className={styles.panel} />
         <div className={styles.main}>
           {failed ? (
             <p className={styles.none} role="alert">
@@ -244,24 +245,50 @@ export function Studio(props: StudioProps) {
     );
   }
 
+  // Going anywhere by the navigation or a button forgets the conversation asked for.
+  const go = (next: StudioArea, replace?: boolean) => {
+    setConversation(null);
+    onArea(next, replace);
+  };
   const panel = {
     heading,
     studio,
     setStudio,
     general,
     ...props,
+    onArea: go,
   };
 
   return (
     <div className={styles.studio}>
-      <Navigation studio={studio} area={shown} onArea={onArea} />
+      <Navigation
+        studio={studio}
+        area={shown}
+        onArea={go}
+        name={view.name}
+        host={pageHost(view.address, view.settings.domain)}
+      />
       <div className={styles.main}>
         {shown === 'start' && <StartArea {...panel} />}
         {shown === 'content' && <ContentArea {...panel} />}
         {shown === 'offers' && <OffersArea {...panel} />}
-        {shown === 'community' && <CommunityArea {...panel} />}
+        {shown === 'community' && <CommunityArea {...panel} conversation={conversation} />}
         {shown === 'live' && <LiveArea {...panel} />}
-        {shown === 'members' && <MembersArea {...panel} />}
+        {shown === 'members' && (
+          <MembersArea
+            heading={heading}
+            studio={studio}
+            view={view}
+            csrfToken={props.csrfToken}
+            secondFactor={props.secondFactor}
+            general={general}
+            onAddTier={() => props.onOpen({ kind: 'tier', id: null })}
+            onConversation={(id) => {
+              setConversation(id);
+              onArea('community');
+            }}
+          />
+        )}
         {shown === 'income' && <IncomeArea {...panel} />}
         {shown === 'insights' && (
           <InsightsArea
@@ -298,10 +325,15 @@ function Navigation({
   studio,
   area,
   onArea,
+  name,
+  host,
 }: {
   studio: StudioView;
   area: StudioArea;
   onArea: (area: StudioArea) => void;
+  /** The page's name and address at the head of the side panel. */
+  name: string;
+  host: string;
 }) {
   const t = useTranslations('studio.nav');
   const common = useTranslations('common');
@@ -325,9 +357,15 @@ function Navigation({
   );
   return (
     <>
-      <nav className={styles.side} aria-label={t('label')}>
-        {studio.nav.map(link)}
-      </nav>
+      <aside className={styles.panel} aria-label={t('panel')}>
+        <p className={styles.page}>
+          <b>{name}</b>
+          <span>{host}</span>
+        </p>
+        <nav className={styles.side} aria-label={t('label')}>
+          {studio.nav.map(link)}
+        </nav>
+      </aside>
       {/* Phone: the four most used areas, then «Mehr». */}
       <nav className={styles.dock} aria-label={t('label')}>
         {studio.dock.map(link)}
@@ -402,6 +440,13 @@ function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken
     month: 'long',
     timeZone: PLATFORM_TIME_ZONE,
   });
+  const change = changePercent(revenue.today, revenue.yesterday);
+  const changeText = (value: number) =>
+    t('start.vsYesterday', {
+      change: format.number(value / 100, { style: 'percent', signDisplay: 'exceptZero' }),
+    });
+  const toneOf = (value: number): 'up' | 'down' | 'flat' =>
+    value > 0 ? 'up' : value < 0 ? 'down' : 'flat';
   const tasks = openTasks(view.launch).flatMap((item) => {
     const action = actionOf(item);
     return action === null ? [] : [{ item, action }];
@@ -429,19 +474,34 @@ function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken
 
   return (
     <>
-      <Head heading={heading} title={t('nav.start')} />
+      <Head
+        heading={heading}
+        title={t(`greeting.${greetingOf(new Date().getHours())}`, { name: view.name })}
+        sub={t('subtitle.start')}
+      />
       <div className={styles.kpis}>
-        <Kpi label={t('start.revenueToday')} value={converted(revenue.today)} />
+        <Kpi
+          label={t('start.revenueToday')}
+          value={converted(revenue.today)}
+          trend={change === null ? undefined : { text: changeText(change), tone: toneOf(change) }}
+        />
         <Kpi label={t('start.revenueMonth', { month })} value={converted(revenue.month)} />
+        <Kpi label={t('start.activeMembers')} value={format.number(studio.members.active)} />
         <Kpi
           label={t('start.newMembers')}
-          value={format.number(revenue.newMembers)}
-          note={t('start.newMembersNote', { month })}
+          value={format.number(revenue.newMembersWeek)}
+          note={t('start.newMembersWeekNote')}
         />
-        <Kpi label={t('start.activeMembers')} value={format.number(studio.members.active)} />
       </div>
       <ConvertedNote sums={[revenue.today, revenue.month]} main={view.currency} />
-      <div className={styles.cols}>
+      {/* Images of 16.12.2026 (F-87): the chart and the payments wide on the left, the tasks on the right. */}
+      <div className={styles.split}>
+        <div className={styles.stack}>
+          {studio.recentPayments.length > 0 && (
+            <MrrCard creatorId={view.creatorId} main={view.currency} />
+          )}
+          <RecentPayments payments={studio.recentPayments} onAll={() => onArea('income')} />
+        </div>
         <Card title={t('start.tasks')}>
           {tasks.length === 0 && recoveries.length === 0 && closure === null && inbox === null ? (
             <None title={t('start.allDone')}>{t('start.allDoneText')}</None>
@@ -543,7 +603,6 @@ function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken
             </ul>
           )}
         </Card>
-        <RecentPayments payments={studio.recentPayments} onAll={() => onArea('income')} />
       </div>
       {member !== null && (
         <MemberDialog
@@ -562,11 +621,11 @@ function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken
 
 function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
   const t = useTranslations('studio');
-  const collectionsT = useTranslations('collections');
   const postsOn = studio.areasOn.includes('posts');
+  const [filter, setFilter] = useState<PostFilterKind>('all');
+  const [search, setSearch] = useState('');
   const write = (
     <Button
-      variant="line"
       size="small"
       icon="plus"
       data-create="post"
@@ -577,66 +636,221 @@ function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
   );
   return (
     <>
-      <Head heading={heading} title={t('nav.content')} action={postsOn ? write : undefined} />
+      <Head
+        heading={heading}
+        title={t('nav.content')}
+        sub={t('subtitle.content')}
+        action={postsOn ? write : undefined}
+      />
+      {/*
+        Images of 16.12.2026 (F-87): the filters and the search above, the
+        posts wide on the left, «Geplant» and the collections beside.
+      */}
       {postsOn && (
         <>
-          <Card title={t('content.posts')}>
-            <StudioPosts
-              studio={studio}
-              view={view}
-              onOpen={onOpen}
-              general={general}
-              write={write}
-            />
-          </Card>
-          <Card
-            title={collectionsT('title')}
-            sub={collectionsT('lede')}
-            action={
-              <Button
-                variant="line"
-                size="small"
-                data-collections="open"
-                onClick={() => onOpen({ kind: 'collections' })}
-              >
-                {t('content.collectionsEdit')}
-              </Button>
-            }
-          >
-            <Collections collections={view.collections} />
-          </Card>
+          {studio.posts.all > 0 && (
+            <div className={styles.contentTools}>
+              <ChipGroup
+                legend={t('content.filterLegend')}
+                hideLegend
+                name="studio-posts"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: 'all', label: t('content.filterAll', { count: studio.posts.all }) },
+                  { value: 'live', label: t('content.filterLive', { count: studio.posts.live }) },
+                  {
+                    value: 'scheduled',
+                    label: t('content.filterScheduled', { count: studio.posts.scheduled }),
+                  },
+                  {
+                    value: 'drafts',
+                    label: t('content.filterDrafts', { count: studio.posts.drafts }),
+                  },
+                ]}
+              />
+              <input
+                className={`${styles.search} ${styles.postSearch}`}
+                type="search"
+                value={search}
+                maxLength={POST_SEARCH_MAX}
+                placeholder={t('content.search')}
+                aria-label={t('content.searchLabel')}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </div>
+          )}
+          <div className={styles.split}>
+            <Card title={t('content.posts')}>
+              <StudioPosts
+                studio={studio}
+                view={view}
+                onOpen={onOpen}
+                general={general}
+                write={write}
+                filter={filter}
+                search={search}
+              />
+            </Card>
+            <div className={styles.stack}>
+              <PlannedCard studio={studio} view={view} onOpen={onOpen} general={general} />
+              <CollectionsCard collections={view.collections} onOpen={onOpen} />
+            </div>
+          </div>
         </>
       )}
     </>
   );
 }
 
-function Collections({ collections }: { collections: readonly CollectionEditView[] }) {
-  const t = useTranslations('collections');
-  const studioT = useTranslations('studio.content');
-  if (collections.length === 0) return <p className={styles.none}>{t('empty')}</p>;
+/** «Geplant»: this week from Monday, and the next scheduled posts (F-87). */
+function PlannedCard({
+  studio,
+  view,
+  onOpen,
+  general,
+}: {
+  studio: StudioView;
+  view: PageEditorView;
+  onOpen: (dialog: StudioDialog) => void;
+  general: (code: string) => string;
+}) {
+  const t = useTranslations('studio.content');
+  const format = useFormatter();
+  const toast = useToast();
+  const now = useNow();
+  const [opening, setOpening] = useState<string | null>(null);
+  const week = plannedWeek(studio.upcoming, now);
+
+  async function open(postId: string) {
+    if (opening !== null) return;
+    setOpening(postId);
+    const result = await callApi<PostEditView>(
+      `/v1/creators/${view.creatorId}/studio/posts/${postId}`,
+    );
+    setOpening(null);
+    if (result.ok) onOpen({ kind: 'post', post: result.data });
+    else toast.show(general(result.code));
+  }
+
   return (
-    <ReadTable title={t('title')}>
-      <table className={styles.grid}>
-        <thead>
-          <tr>
-            <th>{studioT('columnTitle')}</th>
-            <th className={styles.num}>{studioT('posts')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {collections.map((collection) => (
-            <tr key={collection.id}>
-              <td>
-                <b>{collection.title}</b>
-                {collection.description !== '' && <small>{collection.description}</small>}
-              </td>
-              <td className={styles.num}>{t('posts', { count: collection.posts })}</td>
-            </tr>
+    <Card title={t('planned')}>
+      <ol className={styles.week} aria-label={t('plannedWeek')}>
+        {week.map((entry) => {
+          const date = new Date(`${entry.key}T12:00:00Z`);
+          const name = format.dateTime(date, { weekday: 'long', day: 'numeric', month: 'long' });
+          return (
+            <li
+              key={entry.key}
+              data-today={entry.today || undefined}
+              data-planned={entry.posts.length > 0 || undefined}
+              aria-label={t('plannedDay', { day: name, count: entry.posts.length })}
+            >
+              <span aria-hidden="true">{format.dateTime(date, { weekday: 'short' })}</span>
+              <b aria-hidden="true">{entry.day.day}</b>
+            </li>
+          );
+        })}
+      </ol>
+      {studio.upcoming.length === 0 ? (
+        <None title={t('plannedNone')}>{t('plannedNoneText')}</None>
+      ) : (
+        <ul className={styles.planned}>
+          {studio.upcoming.map((post) => (
+            <li key={post.postId}>
+              <small>
+                {format.dateTime(new Date(post.publishAt), {
+                  weekday: 'short',
+                  day: 'numeric',
+                  month: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+              </small>
+              <button
+                type="button"
+                className={styles.link}
+                data-planned-post={post.postId}
+                aria-busy={opening === post.postId || undefined}
+                onClick={() => void open(post.postId)}
+              >
+                {post.title}
+              </button>
+            </li>
           ))}
-        </tbody>
-      </table>
-    </ReadTable>
+          {studio.posts.scheduled > studio.upcoming.length && (
+            <li className={styles.plannedMore}>
+              {t('plannedMore', { count: studio.posts.scheduled - studio.upcoming.length })}
+            </li>
+          )}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/** The collections with their posts, and the way to make one (F-87). */
+function CollectionsCard({
+  collections,
+  onOpen,
+}: {
+  collections: readonly CollectionEditView[];
+  onOpen: (dialog: StudioDialog) => void;
+}) {
+  const t = useTranslations('collections');
+  return (
+    <Card title={t('title')}>
+      {collections.length === 0 ? (
+        <None title={t('empty')}>{t('lede')}</None>
+      ) : (
+        <ul className={styles.collections}>
+          {collections.map((collection) => (
+            <li key={collection.id}>
+              <b>{collection.title}</b>
+              <small>{t('posts', { count: collection.posts })}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+      <TextButton
+        className={styles.collectionsOpen}
+        data-collections="open"
+        onClick={() => onOpen({ kind: 'collections' })}
+      >
+        {t('add')}
+        <Icon name="right" />
+      </TextButton>
+    </Card>
+  );
+}
+
+/** What the list shows for a post without a picture: its kind. */
+const KIND_ICONS: Record<PostEditView['kind'], IconName> = {
+  text: 'doc',
+  image: 'picture',
+  video: 'camera',
+  audio: 'music',
+  file: 'file',
+  poll: 'chart',
+  link: 'link',
+};
+
+function PostThumb({ creatorId, post }: { creatorId: string; post: PostEditView }) {
+  const picture = postPictureOf(post);
+  if (picture === null) {
+    return (
+      <span className={styles.thumb} aria-hidden="true">
+        <Icon name={KIND_ICONS[post.kind]} />
+      </span>
+    );
+  }
+  return (
+    <img
+      className={styles.thumb}
+      src={mediaSource(creatorId, picture, 'w480')}
+      alt=""
+      loading="lazy"
+    />
   );
 }
 
@@ -646,51 +860,61 @@ function StudioPosts({
   onOpen,
   general,
   write,
+  filter,
+  search,
 }: {
   studio: StudioView;
   view: PageEditorView;
   onOpen: (dialog: StudioDialog) => void;
   general: (code: string) => string;
   write: ReactNode;
+  filter: PostFilterKind;
+  search: string;
 }) {
   const t = useTranslations('studio.content');
   const postsT = useTranslations('posts');
+  const format = useFormatter();
   const toast = useToast();
-  const day = useDay();
   const accessText = useAccessText();
-  const [filter, setFilter] = useState<PostFilterKind>('all');
-  const [page, setPage] = useState<(StudioPostsView & { filter: PostFilterKind }) | null>(null);
+  const converted = useConverted();
+  const now = useNow();
+  const [asked, setAsked] = useState(search.trim());
+  const [page, setPage] = useState<(StudioPostsView & { key: string }) | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const last = useRef(0);
   const told = useLatest(general);
   const base = `/v1/creators/${view.creatorId}/studio/posts`;
+  const key = `${filter}\n${asked}`;
+
+  // The search is asked once typing rests.
+  useEffect(() => {
+    const timer = setTimeout(() => setAsked(search.trim()), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const fetchPage = useCallback(
-    (kind: PostFilterKind, cursor: string | null) => {
-      const query = new URLSearchParams({ filter: kind });
-      if (cursor !== null) query.set('cursor', cursor);
-      return callApi<StudioPostsView>(`${base}?${query.toString()}`);
-    },
+    (kind: PostFilterKind, q: string, cursor: string | null) =>
+      callApi<StudioPostsView>(`${base}?${postsQuery(kind, q, cursor)}`),
     [base],
   );
 
   // Again after every save: a post may have moved between the filters.
   useEffect(() => {
     const call = ++last.current;
-    void fetchPage(filter, null).then((result) => {
+    void fetchPage(filter, asked, null).then((result) => {
       if (call !== last.current) return;
       setLoadingMore(false);
-      if (result.ok) setPage({ ...result.data, filter });
+      if (result.ok) setPage({ ...result.data, key: `${filter}\n${asked}` });
       else toast.show(told.current(result.code));
     });
-  }, [fetchPage, filter, view.posts, toast, told]);
-  const loading = loadingMore || (page !== null && page.filter !== filter);
+  }, [fetchPage, filter, asked, view.posts, toast, told]);
+  const loading = loadingMore || (page !== null && page.key !== key);
 
   async function more() {
     if (page?.next == null || loading) return;
     const call = ++last.current;
     setLoadingMore(true);
-    const result = await fetchPage(filter, page.next);
+    const result = await fetchPage(filter, asked, page.next);
     if (call !== last.current) return;
     setLoadingMore(false);
     if (!result.ok) {
@@ -699,9 +923,9 @@ function StudioPosts({
     }
     const known = new Set(page.posts.map((post) => post.id));
     setPage({
-      filter,
+      key,
       posts: [...page.posts, ...result.data.posts.filter((post) => !known.has(post.id))],
-      sales: [...page.sales, ...result.data.sales],
+      figures: [...page.figures, ...result.data.figures],
       next: result.data.next,
     });
   }
@@ -714,70 +938,96 @@ function StudioPosts({
     );
   }
   const tierNames = new Map(view.tiers.map((tier) => [tier.id, tier.name]));
-  const sales = new Map(page?.sales.map((entry) => [entry.postId, entry.sales]));
+  const figures = new Map(page?.figures.map((entry) => [entry.postId, entry]));
   const posts = page?.posts ?? [];
+  const searching = page !== null && page.key.split('\n')[1] !== '';
   return (
     <>
-      <div className={styles.tools}>
-        <ChipGroup
-          legend={t('filterLegend')}
-          hideLegend
-          name="studio-posts"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: 'all', label: t('filterAll', { count: studio.posts.all }) },
-            { value: 'live', label: t('filterLive', { count: studio.posts.live }) },
-            { value: 'drafts', label: t('filterDrafts', { count: studio.posts.drafts }) },
-          ]}
-        />
-      </div>
       {page === null ? (
         <Spinner />
       ) : posts.length === 0 ? (
-        <None title={t('noneInFilter')}>{t('noneInFilterText')}</None>
+        <None title={searching ? t('noneFound') : t('noneInFilter')}>
+          {searching ? t('noneFoundText') : t('noneInFilterText')}
+        </None>
       ) : (
-        <div className={[styles.tableWrap, loading && styles.loading].filter(Boolean).join(' ')}>
-          <table className={styles.grid}>
+        <div
+          className={[styles.tableWrap, loading && styles.loading].filter(Boolean).join(' ')}
+          aria-busy={loading || undefined}
+        >
+          <table className={`${styles.grid} ${styles.postsGrid}`}>
             <thead>
               <tr>
-                <th>{t('columnTitle')}</th>
-                <th>{t('columnStatus')}</th>
+                <th>{t('columnPost')}</th>
                 <th className={styles.hideS}>{t('columnAccess')}</th>
-                <th className={styles.hideS}>{t('columnDate')}</th>
+                <th>{t('columnStatus')}</th>
+                <th className={`${styles.num} ${styles.hideS}`}>{t('columnViews')}</th>
                 <th className={`${styles.num} ${styles.hideS}`}>{t('columnSales')}</th>
                 <th className={styles.num}>{t('columnRevenue')}</th>
               </tr>
             </thead>
             <tbody>
-              {posts.map((post) => (
-                <tr key={post.id} data-post-row={post.id}>
-                  <td>
-                    <button
-                      type="button"
-                      className={styles.link}
-                      onClick={() => onOpen({ kind: 'post', post })}
-                    >
-                      {post.title}
-                    </button>
-                  </td>
-                  <td>
-                    <Badge tone={post.status === 'published' ? 'live' : 'draft'}>
-                      {postsT(`status.${post.status}`)}
-                    </Badge>
-                  </td>
-                  <td className={styles.hideS}>
-                    {accessText(
-                      accessLabel(post.access, post.prices, { main: view.currency, tierNames }),
-                    )}
-                  </td>
-                  <td className={styles.hideS}>
-                    {day(postDate(post), post.status === 'scheduled')}
-                  </td>
-                  <td className={`${styles.num} ${styles.hideS}`}>{sales.get(post.id) ?? 0}</td>
-                  <td className={styles.num}>{NO_FIGURE}</td>
-                </tr>
-              ))}
+              {posts.map((post) => {
+                const state = postStateAt(post, now);
+                const figure = figures.get(post.id);
+                const sellable = post.prices.length > 0;
+                return (
+                  <tr key={post.id} data-post-row={post.id}>
+                    <td>
+                      <div className={styles.postCell}>
+                        <PostThumb creatorId={view.creatorId} post={post} />
+                        <span>
+                          <button
+                            type="button"
+                            className={styles.link}
+                            onClick={() => onOpen({ kind: 'post', post })}
+                          >
+                            {post.title}
+                          </button>
+                          <small>{postsT(`kinds.${post.kind}`)}</small>
+                        </span>
+                      </div>
+                    </td>
+                    <td className={styles.hideS}>
+                      <span className={styles.accessPill}>
+                        {accessText(
+                          accessLabel(post.access, post.prices, {
+                            main: view.currency,
+                            tierNames,
+                          }),
+                        )}
+                      </span>
+                    </td>
+                    <td>
+                      {state === 'live' ? (
+                        postsT('status.published')
+                      ) : state === 'scheduled' && post.publishAt !== null ? (
+                        <Badge tone="warn">
+                          {t('scheduledOn', {
+                            date: format.dateTime(new Date(post.publishAt), {
+                              weekday: 'short',
+                              day: 'numeric',
+                              month: 'numeric',
+                            }),
+                          })}
+                        </Badge>
+                      ) : (
+                        <Badge tone="draft">{postsT('status.draft')}</Badge>
+                      )}
+                    </td>
+                    <td className={`${styles.num} ${styles.hideS}`}>
+                      {state === 'live' ? format.number(figure?.views ?? 0) : NO_FIGURE}
+                    </td>
+                    <td className={`${styles.num} ${styles.hideS}`}>
+                      {sellable || (figure?.sales ?? 0) > 0
+                        ? format.number(figure?.sales ?? 0)
+                        : NO_FIGURE}
+                    </td>
+                    <td className={styles.num}>
+                      {figure?.revenue == null ? NO_FIGURE : converted(figure.revenue)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -798,10 +1048,10 @@ function StudioPosts({
 function OffersArea({ heading, studio, view, csrfToken, general, onOpen, onTipSet }: PanelProps) {
   const t = useTranslations('studio.offers');
   const nav = useTranslations('studio.nav');
+  const studioT = useTranslations('studio');
   const on = (area: Area) => studio.areasOn.includes(area);
   const addTier = (
     <Button
-      variant="line"
       size="small"
       icon="plus"
       data-create="tier"
@@ -821,46 +1071,62 @@ function OffersArea({ heading, studio, view, csrfToken, general, onOpen, onTipSe
       {t('addProduct')}
     </Button>
   );
+  const tips = on('tips') && (
+    <Card title={t('tips')} sub={t('tipsSub')}>
+      <ChipGroup
+        legend={t('tipsLegend')}
+        hideLegend
+        name="studio-tip-set"
+        value={view.tips.tipSet ?? ''}
+        onChange={(id) => {
+          if (id !== '') onTipSet(id);
+        }}
+        options={TIP_SETS.map((set) => ({
+          value: set.id,
+          label: tipAmountsText(tipSetAmounts(set.id, view.tips.currency), view.tips.currency),
+        }))}
+      />
+    </Card>
+  );
   return (
     <>
-      <Head heading={heading} title={nav('offers')} />
+      <Head
+        heading={heading}
+        title={nav('offers')}
+        sub={studioT('subtitle.offers')}
+        action={on('membership') ? addTier : undefined}
+      />
+      {/* Images of 16.12.2026 (F-87): one card per tier, then products beside the tips. */}
       {on('membership') && (
-        <Card title={t('tiers')} action={addTier}>
+        <section className={styles.section} aria-labelledby="studio-tiers">
+          <h2 id="studio-tiers" className={styles.sectionTitle}>
+            {t('tiers')}
+          </h2>
           {view.tiers.length === 0 ? (
-            <None title={t('noTiers')}>{t('noTiersText')}</None>
+            <div className={styles.tierEmpty}>
+              <None title={t('noTiers')}>{t('noTiersText')}</None>
+            </div>
           ) : (
             <Tiers studio={studio} view={view} onOpen={onOpen} />
           )}
-        </Card>
+        </section>
+      )}
+      {on('shop') ? (
+        <div className={styles.split}>
+          <Card title={t('products')} action={addProduct}>
+            {view.products.length === 0 ? (
+              <None title={t('noProducts')}>{t('noProductsText')}</None>
+            ) : (
+              <Products studio={studio} view={view} onOpen={onOpen} />
+            )}
+          </Card>
+          {tips === false ? <div /> : tips}
+        </div>
+      ) : (
+        tips
       )}
       {on('membership') && (
         <RetentionDiscount creatorId={view.creatorId} csrfToken={csrfToken} general={general} />
-      )}
-      {on('shop') && (
-        <Card title={t('products')} action={addProduct}>
-          {view.products.length === 0 ? (
-            <None title={t('noProducts')}>{t('noProductsText')}</None>
-          ) : (
-            <Products studio={studio} view={view} onOpen={onOpen} />
-          )}
-        </Card>
-      )}
-      {on('tips') && (
-        <Card title={t('tips')} sub={t('tipsSub')}>
-          <ChipGroup
-            legend={t('tipsLegend')}
-            hideLegend
-            name="studio-tip-set"
-            value={view.tips.tipSet ?? ''}
-            onChange={(id) => {
-              if (id !== '') onTipSet(id);
-            }}
-            options={TIP_SETS.map((set) => ({
-              value: set.id,
-              label: tipAmountsText(tipSetAmounts(set.id, view.tips.currency), view.tips.currency),
-            }))}
-          />
-        </Card>
       )}
     </>
   );
@@ -1032,43 +1298,46 @@ function Tiers({
     return price === null ? NO_FIGURE : priceText(price, locale);
   };
   return (
-    <div className={styles.tableWrap}>
-      <table className={styles.grid}>
-        <thead>
-          <tr>
-            <th>{t('columnName')}</th>
-            <th className={styles.num}>{t('columnMonth')}</th>
-            <th className={styles.num}>{t('columnBenefits')}</th>
-            <th className={styles.num}>{t('columnMembers')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {view.tiers.map((tier) => (
-            <tr key={tier.id}>
-              <td>
-                <button
-                  type="button"
-                  className={styles.link}
-                  data-edit-tier={tier.id}
-                  onClick={() => onOpen({ kind: 'tier', id: tier.id })}
-                >
-                  {tier.name}
-                </button>
-              </td>
-              <td className={styles.num}>{month(tier)}</td>
-              <td className={styles.num}>
-                {tier.benefits.length > 0 ? (
-                  tier.benefits.length
-                ) : (
-                  <Badge tone="warn">{t('benefitsMissing')}</Badge>
-                )}
-              </td>
-              <td className={styles.num}>{active.get(tier.id) ?? 0}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <ul className={styles.tiers}>
+      {view.tiers.map((tier) => {
+        const paid = tier.kind !== 'free';
+        return (
+          <li key={tier.id} className={styles.tier} data-tier={tier.id}>
+            <h3>{tier.name}</h3>
+            <p className={styles.tierPrice}>
+              <b>{month(tier)}</b>
+              {paid && <span>{t('perMonth')}</span>}
+            </p>
+            <p className={styles.tierMembers}>
+              {t('membersCount', { count: active.get(tier.id) ?? 0 })}
+            </p>
+            {tier.benefits.length > 0 ? (
+              <ul className={styles.benefits} aria-label={t('columnBenefits')}>
+                {tier.benefits.map((benefit, index) => (
+                  <li key={index}>
+                    <Icon name="tick" size={15} />
+                    {benefit}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.tierNone}>
+                <Badge tone="warn">{t('benefitsMissing')}</Badge>
+              </p>
+            )}
+            <button
+              type="button"
+              className={styles.link}
+              data-edit-tier={tier.id}
+              aria-label={`${t('editTier')}: ${tier.name}`}
+              onClick={() => onOpen({ kind: 'tier', id: tier.id })}
+            >
+              {t('editTier')}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -1157,15 +1426,23 @@ function withInbox(
     : { ...studio, inbox: { open: open.count, nextDeadline: open.nextDeadline } };
 }
 
-function CommunityArea({ heading, studio, setStudio, view, csrfToken }: PanelProps) {
+function CommunityArea({
+  heading,
+  studio,
+  setStudio,
+  view,
+  csrfToken,
+  conversation,
+}: PanelProps & { conversation: string | null }) {
   const t = useTranslations('studio');
   return (
     <>
-      <Head heading={heading} title={t('nav.community')} />
+      <Head heading={heading} title={t('nav.community')} sub={t('subtitle.community')} />
       {studio.areasOn.includes('inbox') && (
         <StudioInbox
           view={view}
           csrfToken={csrfToken}
+          initialOpenId={conversation}
           onOpen={(open) => setStudio(withInbox(studio, open))}
         />
       )}
@@ -1177,442 +1454,13 @@ function LiveArea({ heading, view, csrfToken }: PanelProps) {
   const t = useTranslations('studio');
   return (
     <>
-      <Head heading={heading} title={t('nav.live')} />
+      <Head heading={heading} title={t('nav.live')} sub={t('subtitle.live')} />
       <StudioAlerts view={view} csrfToken={csrfToken} />
       <Card title={t('live.later')}>
         <Later name={t('live.channels')} text={t('live.channelsText')} />
         <Later name={t('live.streams')} text={t('live.streamsText')} />
       </Card>
     </>
-  );
-}
-
-// ── Members (ST-4) ───────────────────────────────────────────────────────
-
-function MembersArea(props: PanelProps) {
-  const { heading, studio, view, onOpen, general, secondFactor } = props;
-  const t = useTranslations('studio.members');
-  const nav = useTranslations('studio.nav');
-  const offersT = useTranslations('studio.offers');
-  const settingsT = useTranslations('studio.settings');
-  const toast = useToast();
-  const [segment, setSegment] = useState('all');
-  const [search, setSearch] = useState('');
-  const [asked, setAsked] = useState('');
-  const [page, setPage] = useState<(MemberPageView & { query: string }) | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [open, setOpen] = useState<MemberView | null>(null);
-  const last = useRef(0);
-  // The first member of a page loaded with «Mehr laden», focused once it is drawn.
-  const focusNext = useRef<string | null>(null);
-  const told = useLatest(general);
-  const base = `/v1/creators/${view.creatorId}/members`;
-  const query = membersQuery(segment, asked, null);
-
-  // The search is asked once typing rests.
-  useEffect(() => {
-    const timer = setTimeout(() => setAsked(search), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  useEffect(() => {
-    const call = ++last.current;
-    void callApi<MemberPageView>(`${base}?${query}`).then((result) => {
-      if (call !== last.current) return;
-      setLoadingMore(false);
-      if (result.ok) setPage({ ...result.data, query });
-      else toast.show(told.current(result.code));
-    });
-  }, [base, query, toast, told]);
-  const loading = loadingMore || (page !== null && page.query !== query);
-
-  useEffect(() => {
-    const id = focusNext.current;
-    if (id === null) return;
-    focusNext.current = null;
-    document.querySelector<HTMLElement>(`[data-member="${id}"]`)?.focus();
-  }, [page]);
-
-  async function more() {
-    if (page?.next == null || loading) return;
-    const call = ++last.current;
-    setLoadingMore(true);
-    const result = await callApi<MemberPageView>(
-      `${base}?${membersQuery(segment, asked, page.next)}`,
-    );
-    if (call !== last.current) return;
-    setLoadingMore(false);
-    if (!result.ok) {
-      toast.show(general(result.code));
-      return;
-    }
-    setPage({
-      ...result.data,
-      query,
-      members: withMorePeople(page.members, result.data.members),
-    });
-    // The first new member takes the focus; «Mehr laden» may be gone.
-    focusNext.current = result.data.members[0]?.userId ?? null;
-  }
-
-  function noteSaved(member: MemberView) {
-    setPage((current) =>
-      current === null
-        ? current
-        : {
-            ...current,
-            members: current.members.map((entry) =>
-              entry.userId === member.userId ? member : entry,
-            ),
-          },
-    );
-  }
-
-  const exportLink = (
-    <ExportLink
-      kind="members"
-      creatorId={view.creatorId}
-      nothing={studio.members.total === 0 ? settingsT('noMembersToExport') : null}
-      secondFactor={secondFactor}
-      label={t('export')}
-    />
-  );
-
-  if (studio.members.total === 0) {
-    const noTier = view.tiers.length === 0;
-    return (
-      <>
-        <Head heading={heading} title={nav('members')} />
-        <Card title={nav('members')}>
-          <None
-            title={t('none')}
-            action={
-              noTier ? (
-                <Button
-                  variant="line"
-                  size="small"
-                  icon="plus"
-                  data-create="tier"
-                  onClick={() => onOpen({ kind: 'tier', id: null })}
-                >
-                  {offersT('addTier')}
-                </Button>
-              ) : undefined
-            }
-          >
-            {noTier ? t('noneNoTier') : t('noneText')}
-          </None>
-        </Card>
-      </>
-    );
-  }
-
-  const segments = [
-    { value: 'all', label: t('filterAll') },
-    { value: 'new', label: t('filterNew') },
-    { value: 'past_due', label: t('filterPastDue') },
-    { value: 'ended', label: t('filterCancelled') },
-    ...view.tiers.map((tier) => ({ value: `tier:${tier.id}`, label: tier.name })),
-  ];
-  const members = page?.members ?? [];
-  return (
-    <>
-      <Head heading={heading} title={nav('members')} action={exportLink} />
-      <Card
-        title={nav('members')}
-        sub={
-          page === null ? undefined : (
-            <span aria-live="polite">
-              {t('count', { shown: members.length, total: page.total })}
-            </span>
-          )
-        }
-      >
-        <div className={styles.tools}>
-          <input
-            className={styles.search}
-            type="search"
-            value={search}
-            placeholder={t('search')}
-            aria-label={t('searchLabel')}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <ChipGroup
-            legend={t('segmentsLegend')}
-            hideLegend
-            name="studio-members"
-            value={segment}
-            onChange={setSegment}
-            options={segments}
-          />
-        </div>
-        {page === null ? (
-          <Spinner />
-        ) : members.length === 0 ? (
-          <None title={t('nobody')}>{t('nobodyText')}</None>
-        ) : (
-          <div className={[styles.tableWrap, loading && styles.loading].filter(Boolean).join(' ')}>
-            <table className={styles.grid}>
-              <thead>
-                <tr>
-                  <th>{t('columnName')}</th>
-                  <th>{t('columnTier')}</th>
-                  <th className={styles.hideS}>{t('columnSince')}</th>
-                  <th>{t('columnStatus')}</th>
-                  <th className={styles.hideS}>{t('columnNote')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {members.map((member) => (
-                  <MemberRow key={member.userId} member={member} onOpen={() => setOpen(member)} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {page?.next != null && (
-          <div className={styles.more}>
-            <Button variant="line" size="small" loading={loading} onClick={() => void more()}>
-              {t('more')}
-            </Button>
-          </div>
-        )}
-      </Card>
-      {open !== null && (
-        <MemberDialog
-          member={open}
-          creatorId={view.creatorId}
-          csrfToken={props.csrfToken}
-          onSaved={noteSaved}
-          onClosed={() => setOpen(null)}
-        />
-      )}
-    </>
-  );
-}
-
-/** Template: «7. Dez.»; with the year where it is not this one. */
-function useShortDay(): (iso: string) => string {
-  const format = useFormatter();
-  return (iso) => {
-    const date = new Date(iso);
-    const sameYear = date.getFullYear() === new Date().getFullYear();
-    return format.dateTime(date, {
-      day: 'numeric',
-      month: 'short',
-      ...(sameYear ? {} : { year: 'numeric' }),
-    });
-  };
-}
-
-/** The status as the template shows it: «Aktiv», «Zahlung offen», «Gekündigt»; and paused. */
-function MemberBadge({ status }: { status: MemberStatus }) {
-  const t = useTranslations('studio.members');
-  switch (status) {
-    case 'active':
-      return <Badge tone="live">{t('statusActive')}</Badge>;
-    case 'past_due':
-      return <Badge tone="warn">{t('statusPastDue')}</Badge>;
-    case 'paused':
-      return <Badge>{t('statusPaused')}</Badge>;
-    case 'canceled':
-    case 'ended':
-      return <Badge tone="off">{t('statusCancelled')}</Badge>;
-  }
-}
-
-/** The status in a member's details, with its dates. */
-function memberStatusText(
-  member: MemberView,
-  t: ReturnType<typeof useTranslations<'studio.members'>>,
-  date: (iso: string) => string,
-): string {
-  switch (member.status) {
-    case 'active':
-      return t('statusActive');
-    case 'past_due':
-      return t('statusPastDue');
-    case 'paused':
-      return member.resumesAt === null
-        ? t('statusPaused')
-        : t('pausedUntil', { date: date(member.resumesAt) });
-    case 'canceled':
-      return member.canceledAt === null || member.endsAt === null
-        ? t('statusCancelled')
-        : t('canceledOn', { date: date(member.canceledAt), end: date(member.endsAt) });
-    case 'ended':
-      return member.endedAt === null
-        ? t('statusCancelled')
-        : t('endedOn', { date: date(member.endedAt) });
-  }
-}
-
-function MemberRow({ member, onOpen }: { member: MemberView; onOpen: () => void }) {
-  const t = useTranslations('studio.members');
-  const shortDay = useShortDay();
-  return (
-    <tr>
-      <td>
-        <button type="button" className={styles.link} data-member={member.userId} onClick={onOpen}>
-          {member.email === null ? t('deletedAccount') : (member.name ?? member.email)}
-        </button>
-        {/* Template: the name, with the e-mail address small below it (F-46). */}
-        {member.email !== null && member.name !== null && <small>{member.email}</small>}
-      </td>
-      <td>{member.tier.name ?? t('tierGone')}</td>
-      <td className={styles.hideS}>{shortDay(member.since)}</td>
-      <td>
-        <MemberBadge status={member.status} />
-      </td>
-      <td className={styles.hideS}>
-        {member.email === null ? null : member.note === null ? (
-          <TextButton
-            className={styles.noteButton}
-            aria-label={t('writeNoteFor', { email: member.name ?? member.email })}
-            onClick={onOpen}
-          >
-            {t('writeNote')}
-          </TextButton>
-        ) : (
-          notePreview(member.note)
-        )}
-      </td>
-    </tr>
-  );
-}
-
-function MemberDialog({
-  member,
-  creatorId,
-  csrfToken,
-  onSaved,
-  onClosed,
-}: {
-  member: MemberView;
-  creatorId: string;
-  csrfToken: string;
-  onSaved: (member: MemberView) => void;
-  onClosed: () => void;
-}) {
-  const t = useTranslations('studio.members');
-  const channels = useTranslations('studio.channels');
-  const common = useTranslations('common');
-  const toast = useToast();
-  const general = useGeneralError();
-  const [open, setOpen] = useState(true);
-  const [note, setNote] = useState(member.note ?? '');
-  const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [tooLong, setTooLong] = useState(false);
-  const formId = useId();
-  const noteId = useId();
-  const told = useRef<string | null>(null);
-  // Template: «7. Dezember», with the year where it is not this one.
-  const date = useDay();
-
-  const deleted = member.email === null;
-
-  // Template: the note takes the focus.
-  useEffect(() => {
-    document.getElementById(noteId)?.focus({ preventScroll: true });
-  }, [noteId]);
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const text = normalizeMemberNote(note);
-    if (memberNoteTooLong(text)) {
-      setTooLong(true);
-      document.getElementById(noteId)?.focus();
-      return;
-    }
-    if (saving) return;
-    setSaving(true);
-    setProblem(null);
-    void callApi<MemberView>(
-      `/v1/creators/${creatorId}/members/${encodeURIComponent(member.userId)}/note`,
-      { method: 'PUT', csrfToken, body: { text } },
-    ).then((result) => {
-      setSaving(false);
-      if (!result.ok) {
-        if (result.code === 'note_too_long') setTooLong(true);
-        else setProblem(general(result.code));
-        return;
-      }
-      onSaved(result.data);
-      told.current = text === '' ? t('noteRemoved') : t('noteSaved');
-      setOpen(false);
-    });
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onClose={() => {
-        onClosed();
-        // The toast would sit behind the dialog; it shows once it has closed.
-        if (told.current !== null) toast.show(told.current);
-      }}
-      title={member.email === null ? t('deletedAccount') : (member.name ?? member.email)}
-      lede={member.email !== null && member.name !== null ? member.email : undefined}
-      closeLabel={common('close')}
-      actions={
-        deleted ? undefined : (
-          <Button type="submit" form={formId} loading={saving}>
-            {t('saveNote')}
-          </Button>
-        )
-      }
-    >
-      <ul className={styles.facts}>
-        <li>
-          <Icon name="tick" />
-          <span>
-            {t('tier')}: <b>{member.tier.name ?? t('tierGone')}</b>
-          </span>
-        </li>
-        <li>
-          <Icon name="tick" />
-          <span>
-            {t('since')}: <b>{date(member.since)}</b>
-          </span>
-        </li>
-        <li>
-          <Icon name="tick" />
-          <span>
-            {t('status')}: <b>{memberStatusText(member, t, date)}</b>
-          </span>
-        </li>
-        <li data-member-origin>
-          <Icon name="tick" />
-          <span>
-            {t('origin')}: <b>{channelText(member.origin, channels)}</b>
-          </span>
-        </li>
-      </ul>
-      {deleted ? (
-        <p className={styles.gone}>{t('deletedText')}</p>
-      ) : (
-        <form id={formId} onSubmit={submit} noValidate>
-          <TextAreaField
-            id={noteId}
-            label={t('note')}
-            hint={t('noteHint')}
-            error={tooLong ? t('noteTooLong', { max: MEMBER_NOTE_MAX_LENGTH }) : undefined}
-            value={note}
-            rows={5}
-            onChange={(event) => {
-              setNote(event.target.value);
-              if (tooLong) setTooLong(memberNoteTooLong(normalizeMemberNote(event.target.value)));
-            }}
-          />
-          {problem !== null && (
-            <p className={styles.problem} role="alert">
-              {problem}
-            </p>
-          )}
-        </form>
-      )}
-    </Dialog>
   );
 }
 
@@ -1714,6 +1562,7 @@ function IncomeArea(props: PanelProps) {
     <Head
       heading={heading}
       title={nav('income')}
+      sub={studioT('subtitle.income')}
       action={
         studio.recentPayments.length > 0 ? (
           <ExportLink
@@ -1880,128 +1729,133 @@ function IncomeArea(props: PanelProps) {
         />
       </div>
       {income.view !== null && <ConvertedNote sums={[income.view.netMonth]} main={view.currency} />}
-      <PaymentsCard
-        view={income.view}
-        filter={filter}
-        onFilter={setFilter}
-        busy={income.busy}
-        failed={income.failed}
-        onRetry={income.retry}
-      />
-      <Card title={t('payouts')}>
-        <div className={styles.setting}>
-          <b>
-            <label htmlFor={rhythmId}>{t('rhythm')}</label>
-          </b>
-          <small id={`${rhythmId}-hint`}>{t('rhythmHint')}</small>
-          <select
-            id={rhythmId}
-            className={styles.select}
-            value={payouts.interval}
-            aria-describedby={`${rhythmId}-hint`}
-            disabled={saving}
-            onChange={(event) => void chooseInterval(event.target.value as PayoutInterval)}
-          >
-            {PAYOUT_INTERVALS.map((interval) => (
-              <option key={interval} value={interval}>
-                {t(`intervals.${interval}`)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className={styles.setting} data-payout-account={account?.state ?? 'none'}>
-          <b>{t('account')}</b>
-          <small>
-            {account === null || note === null
-              ? t('accountNone')
-              : [
-                  t(`accountNotes.${note}`, {
-                    date:
-                      account.deadline === null
-                        ? ''
-                        : format.dateTime(new Date(account.deadline), { dateStyle: 'long' }),
-                  }),
-                  t('accountIn', {
-                    code: account.country,
-                    country: regions.of(account.country) ?? account.country,
-                  }),
-                  account.holder === 'guardian' ? t('accountGuardian') : '',
-                  // After a rejection: whom to ask, or that a new account is allowed (F-53, point 4).
-                  account.state !== 'rejected'
-                    ? ''
-                    : account.newAccountAllowed
-                      ? t('accountNewAllowed')
-                      : payouts.control.supportEmail === null
-                        ? ''
-                        : t('accountRejectedSupport', { email: payouts.control.supportEmail }),
-                ]
-                  .filter((part) => part !== '')
-                  .join(' ')}
-          </small>
-          {accountAction}
-        </div>
-        {suggested !== null && account !== null && (
-          <div className={styles.setting} data-currency-hint={suggested}>
-            <b>{t('currencyHint')}</b>
-            <small>
-              {t('currencyHintText', {
-                country: regions.of(account.country) ?? account.country,
-                suggested,
-                main: view.currency,
-              })}
-            </small>
-            <Button
-              variant="line"
-              size="small"
-              disabled={switching}
-              aria-busy={switching || undefined}
-              onClick={() => {
-                setSwitching(true);
-                void props.onMainCurrency(suggested).finally(() => setSwitching(false));
-              }}
-            >
-              {t('currencyHintAction', { currency: suggested })}
-            </Button>
-          </div>
-        )}
-        {payouts.payouts.length > 0 && (
-          <ReadTable title={t('payouts')}>
-            <table className={styles.grid}>
-              <thead>
-                <tr>
-                  <th scope="col">{t('date')}</th>
-                  <th scope="col">{t('status')}</th>
-                  <th scope="col" className={styles.num}>
-                    {t('amount')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {payouts.payouts.map((payout) => (
-                  <tr key={payout.id}>
-                    <td>{day(payout.arrivalAt)}</td>
-                    <td>
-                      <Badge tone={PAYOUT_BADGES[payout.status]}>
-                        {t(`statuses.${payout.status}`)}
-                      </Badge>
-                    </td>
-                    <td className={styles.num}>
-                      {formatMoney(money(BigInt(payout.amount), payout.currency), locale)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ReadTable>
-        )}
-      </Card>
-      {income.view !== null && (
-        <StatementsCard
-          creatorId={view.creatorId}
-          statements={income.view.statements}
-          secondFactor={secondFactor}
+      {/* Images of 16.12.2026 (F-87): the payments wide, payouts and statements beside. */}
+      <div className={styles.split}>
+        <PaymentsCard
+          view={income.view}
+          filter={filter}
+          onFilter={setFilter}
+          busy={income.busy}
+          failed={income.failed}
+          onRetry={income.retry}
         />
-      )}
+        <div className={styles.stack}>
+          <Card title={t('payouts')}>
+            <div className={styles.setting}>
+              <b>
+                <label htmlFor={rhythmId}>{t('rhythm')}</label>
+              </b>
+              <small id={`${rhythmId}-hint`}>{t('rhythmHint')}</small>
+              <select
+                id={rhythmId}
+                className={styles.select}
+                value={payouts.interval}
+                aria-describedby={`${rhythmId}-hint`}
+                disabled={saving}
+                onChange={(event) => void chooseInterval(event.target.value as PayoutInterval)}
+              >
+                {PAYOUT_INTERVALS.map((interval) => (
+                  <option key={interval} value={interval}>
+                    {t(`intervals.${interval}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.setting} data-payout-account={account?.state ?? 'none'}>
+              <b>{t('account')}</b>
+              <small>
+                {account === null || note === null
+                  ? t('accountNone')
+                  : [
+                      t(`accountNotes.${note}`, {
+                        date:
+                          account.deadline === null
+                            ? ''
+                            : format.dateTime(new Date(account.deadline), { dateStyle: 'long' }),
+                      }),
+                      t('accountIn', {
+                        code: account.country,
+                        country: regions.of(account.country) ?? account.country,
+                      }),
+                      account.holder === 'guardian' ? t('accountGuardian') : '',
+                      // After a rejection: whom to ask, or that a new account is allowed (F-53, point 4).
+                      account.state !== 'rejected'
+                        ? ''
+                        : account.newAccountAllowed
+                          ? t('accountNewAllowed')
+                          : payouts.control.supportEmail === null
+                            ? ''
+                            : t('accountRejectedSupport', { email: payouts.control.supportEmail }),
+                    ]
+                      .filter((part) => part !== '')
+                      .join(' ')}
+              </small>
+              {accountAction}
+            </div>
+            {suggested !== null && account !== null && (
+              <div className={styles.setting} data-currency-hint={suggested}>
+                <b>{t('currencyHint')}</b>
+                <small>
+                  {t('currencyHintText', {
+                    country: regions.of(account.country) ?? account.country,
+                    suggested,
+                    main: view.currency,
+                  })}
+                </small>
+                <Button
+                  variant="line"
+                  size="small"
+                  disabled={switching}
+                  aria-busy={switching || undefined}
+                  onClick={() => {
+                    setSwitching(true);
+                    void props.onMainCurrency(suggested).finally(() => setSwitching(false));
+                  }}
+                >
+                  {t('currencyHintAction', { currency: suggested })}
+                </Button>
+              </div>
+            )}
+            {payouts.payouts.length > 0 && (
+              <ReadTable title={t('payouts')}>
+                <table className={styles.grid}>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('date')}</th>
+                      <th scope="col">{t('status')}</th>
+                      <th scope="col" className={styles.num}>
+                        {t('amount')}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payouts.payouts.map((payout) => (
+                      <tr key={payout.id}>
+                        <td>{day(payout.arrivalAt)}</td>
+                        <td>
+                          <Badge tone={PAYOUT_BADGES[payout.status]}>
+                            {t(`statuses.${payout.status}`)}
+                          </Badge>
+                        </td>
+                        <td className={styles.num}>
+                          {formatMoney(money(BigInt(payout.amount), payout.currency), locale)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </ReadTable>
+            )}
+          </Card>
+          {income.view !== null && (
+            <StatementsCard
+              creatorId={view.creatorId}
+              statements={income.view.statements}
+              secondFactor={secondFactor}
+            />
+          )}
+        </div>
+      </div>
     </>
   );
 }
@@ -2132,6 +1986,7 @@ function SettingsArea(props: PanelProps) {
   const { heading, studio, setStudio, view, csrfToken, general, secondFactor } = props;
   const t = useTranslations('studio.settings');
   const nav = useTranslations('studio.nav');
+  const studioT = useTranslations('studio');
   const areasT = useTranslations('onboarding.areas');
   const colors = useTranslations('onboarding.look');
   const lookT = useTranslations('page.look');
@@ -2166,169 +2021,190 @@ function SettingsArea(props: PanelProps) {
 
   return (
     <>
-      <Head heading={heading} title={nav('settings')} />
-      <Card title={t('functions')} sub={t('functionsSub')}>
-        <div className={styles.features}>
-          <SwitchList>
-            {STUDIO_FEATURES.map((area) => {
-              const state = featureState(area, studio);
-              return (
-                <SwitchRow
-                  key={area}
-                  label={areasT(`${area}Name`)}
-                  description={areasT(`${area}Text`)}
-                  {...(state === 'later'
-                    ? { note: areasT('later'), noteTone: 'later' as const }
-                    : state === 'adult'
-                      ? { note: areasT('adultOnly'), noteTone: 'later' as const }
-                      : {})}
-                  data-feature={area}
-                  checked={state === 'on'}
-                  disabled={state === 'later' || state === 'adult'}
-                  aria-busy={busy === area || undefined}
-                  onChange={(event) => void toggle(area, event.target.checked)}
-                />
-              );
-            })}
-          </SwitchList>
+      <Head heading={heading} title={nav('settings')} sub={studioT('subtitle.settings')} />
+      {/* Images of 16.12.2026 (F-87): links to the cards, which stand in three columns. */}
+      <nav className={styles.jump} aria-label={t('jump')}>
+        <a href="#einstellungen-funktionen">{t('functions')}</a>
+        <a href="#einstellungen-design">{t('design')}</a>
+        <a href="#einstellungen-adresse">{t('address')}</a>
+        <a href="#einstellungen-exporte">{t('data')}</a>
+        <a href="#einstellungen-konto">{t('account')}</a>
+        <a href="#einstellungen-spaeter">{t('later')}</a>
+      </nav>
+      <div className={styles.columns}>
+        <div className={styles.stack}>
+          <Card id="einstellungen-funktionen" title={t('functions')} sub={t('functionsSub')}>
+            <div className={styles.features}>
+              <SwitchList>
+                {STUDIO_FEATURES.map((area) => {
+                  const state = featureState(area, studio);
+                  return (
+                    <SwitchRow
+                      key={area}
+                      label={areasT(`${area}Name`)}
+                      description={areasT(`${area}Text`)}
+                      {...(state === 'later'
+                        ? { note: areasT('later'), noteTone: 'later' as const }
+                        : state === 'adult'
+                          ? { note: areasT('adultOnly'), noteTone: 'later' as const }
+                          : {})}
+                      data-feature={area}
+                      checked={state === 'on'}
+                      disabled={state === 'later' || state === 'adult'}
+                      aria-busy={busy === area || undefined}
+                      onChange={(event) => void toggle(area, event.target.checked)}
+                    />
+                  );
+                })}
+              </SwitchList>
+            </div>
+          </Card>
         </div>
-      </Card>
-      <Card title={t('design')}>
-        {view.plan === 'pro' && <MadeWithSetting view={view} onMadeWith={props.onMadeWith} />}
-        <div className={styles.setting}>
-          <b>{t('color')}</b>
-          <small>{t('colorText')}</small>
-          <fieldset className={styles.palette}>
-            <legend className="sr-only">{t('colorLegend')}</legend>
-            {PAGE_COLORS.map((color) => (
-              <label
-                key={color.id}
-                className={styles.swatch}
-                style={{ '--c': color.hex } as CSSProperties}
+        <div className={styles.stack}>
+          <Card id="einstellungen-design" title={t('design')}>
+            {view.plan === 'pro' && <MadeWithSetting view={view} onMadeWith={props.onMadeWith} />}
+            <div className={styles.setting}>
+              <b>{t('color')}</b>
+              <small>{t('colorText')}</small>
+              <fieldset className={styles.palette}>
+                <legend className="sr-only">{t('colorLegend')}</legend>
+                {PAGE_COLORS.map((color) => (
+                  <label
+                    key={color.id}
+                    className={styles.swatch}
+                    style={{ '--c': color.hex } as CSSProperties}
+                  >
+                    <input
+                      type="radio"
+                      name="studio-color"
+                      value={color.hex}
+                      aria-label={colors(`colors.${color.id}`)}
+                      checked={view.accentColor.toLowerCase() === color.hex}
+                      onChange={() => props.onColor(color.hex)}
+                    />
+                    <i aria-hidden="true" />
+                  </label>
+                ))}
+              </fieldset>
+            </div>
+            <div className={styles.setting}>
+              <b>{t('look')}</b>
+              <small>
+                {t('lookText', {
+                  font: lookT(`fonts.${view.font}`),
+                  mode: lookT(`modes.${view.mode}`),
+                })}
+              </small>
+              <Button variant="line" size="small" onClick={() => props.onOpen({ kind: 'look' })}>
+                {t('lookChange')}
+              </Button>
+            </div>
+            <div className={styles.setting}>
+              <b>{t('pictures')}</b>
+              <small>{t('picturesText')}</small>
+              <Button variant="line" size="small" onClick={props.onPage}>
+                {t('toPage')}
+              </Button>
+            </div>
+          </Card>
+          <Card id="einstellungen-adresse" title={t('address')}>
+            <div className={styles.setting}>
+              <b>{host}</b>
+              <small>{t('addressText')}</small>
+              <Button variant="line" size="small" icon="copy" onClick={props.onCopy}>
+                {t('copy')}
+              </Button>
+            </div>
+          </Card>
+          <DiscoverySettings view={view} onDiscovery={props.onDiscovery} />
+        </div>
+        <div className={styles.stack}>
+          <Card id="einstellungen-exporte" title={t('data')}>
+            {!secondFactor && (
+              <p className={styles.factor}>
+                {t('secondFactor')}
+                <br />
+                <a href={securityPathFrom(studioPath('settings'))}>{t('secondFactorAction')}</a>
+              </p>
+            )}
+            <div className={styles.setting}>
+              <b>{t('exportMembers')}</b>
+              <small>{t('exportMembersText')}</small>
+              <ExportLink
+                kind="members"
+                creatorId={view.creatorId}
+                nothing={studio.members.total === 0 ? t('noMembersToExport') : null}
+                secondFactor={secondFactor}
+                label={t('csv')}
+                subject={t('exportMembers')}
+              />
+            </div>
+            <div className={styles.setting}>
+              <b>{t('exportPayments')}</b>
+              <small>{t('exportPaymentsText')}</small>
+              <ExportLink
+                kind="payments"
+                creatorId={view.creatorId}
+                nothing={studio.recentPayments.length === 0 ? t('noPaymentsToExport') : null}
+                secondFactor={secondFactor}
+                label={t('csv')}
+                subject={t('exportPayments')}
+              />
+            </div>
+            <div className={styles.setting}>
+              <b>{t('exportContent')}</b>
+              <small>{t('exportContentText')}</small>
+              <ExportLink
+                kind="content"
+                creatorId={view.creatorId}
+                nothing={null}
+                secondFactor={secondFactor}
+                label={t('json')}
+                subject={t('exportContent')}
+              />
+            </div>
+          </Card>
+          <Card id="einstellungen-konto" title={t('account')}>
+            <div className={styles.setting}>
+              <b>{t('library')}</b>
+              <small>{t('libraryText')}</small>
+              <ButtonLink variant="line" size="small" href={LIBRARY_PATH}>
+                {t('open')}
+              </ButtonLink>
+            </div>
+            <div className={styles.setting}>
+              <b>{t('security')}</b>
+              <small>{t('securityText')}</small>
+              <ButtonLink
+                variant="line"
+                size="small"
+                href={securityPathFrom(studioPath('settings'))}
               >
-                <input
-                  type="radio"
-                  name="studio-color"
-                  value={color.hex}
-                  aria-label={colors(`colors.${color.id}`)}
-                  checked={view.accentColor.toLowerCase() === color.hex}
-                  onChange={() => props.onColor(color.hex)}
-                />
-                <i aria-hidden="true" />
-              </label>
-            ))}
-          </fieldset>
+                {t('open')}
+              </ButtonLink>
+            </div>
+            <div className={styles.setting}>
+              <b>{t('notifications')}</b>
+              <small>{t('notificationsText')}</small>
+              <ButtonLink variant="line" size="small" href={NOTIFICATIONS_PATH}>
+                {t('open')}
+              </ButtonLink>
+            </div>
+            <div className={styles.setting}>
+              <b>{t('myData')}</b>
+              <small>{t('myDataText')}</small>
+              <ButtonLink variant="line" size="small" href={DATA_PATH}>
+                {t('open')}
+              </ButtonLink>
+            </div>
+          </Card>
+          <Card id="einstellungen-spaeter" title={t('later')}>
+            <Later name={t('team')} text={t('teamText')} />
+            <Later name={t('links')} text={t('linksText')} />
+            <Later name={t('api')} text={t('apiText')} />
+          </Card>
         </div>
-        <div className={styles.setting}>
-          <b>{t('look')}</b>
-          <small>
-            {t('lookText', {
-              font: lookT(`fonts.${view.font}`),
-              mode: lookT(`modes.${view.mode}`),
-            })}
-          </small>
-          <Button variant="line" size="small" onClick={() => props.onOpen({ kind: 'look' })}>
-            {t('lookChange')}
-          </Button>
-        </div>
-        <div className={styles.setting}>
-          <b>{t('pictures')}</b>
-          <small>{t('picturesText')}</small>
-          <Button variant="line" size="small" onClick={props.onPage}>
-            {t('toPage')}
-          </Button>
-        </div>
-      </Card>
-      <Card title={t('address')}>
-        <div className={styles.setting}>
-          <b>{host}</b>
-          <small>{t('addressText')}</small>
-          <Button variant="line" size="small" icon="copy" onClick={props.onCopy}>
-            {t('copy')}
-          </Button>
-        </div>
-      </Card>
-      <DiscoverySettings view={view} onDiscovery={props.onDiscovery} />
-      <Card title={t('data')}>
-        {!secondFactor && (
-          <p className={styles.factor}>
-            {t('secondFactor')}
-            <br />
-            <a href={securityPathFrom(studioPath('settings'))}>{t('secondFactorAction')}</a>
-          </p>
-        )}
-        <div className={styles.setting}>
-          <b>{t('exportMembers')}</b>
-          <small>{t('exportMembersText')}</small>
-          <ExportLink
-            kind="members"
-            creatorId={view.creatorId}
-            nothing={studio.members.total === 0 ? t('noMembersToExport') : null}
-            secondFactor={secondFactor}
-            label={t('csv')}
-            subject={t('exportMembers')}
-          />
-        </div>
-        <div className={styles.setting}>
-          <b>{t('exportPayments')}</b>
-          <small>{t('exportPaymentsText')}</small>
-          <ExportLink
-            kind="payments"
-            creatorId={view.creatorId}
-            nothing={studio.recentPayments.length === 0 ? t('noPaymentsToExport') : null}
-            secondFactor={secondFactor}
-            label={t('csv')}
-            subject={t('exportPayments')}
-          />
-        </div>
-        <div className={styles.setting}>
-          <b>{t('exportContent')}</b>
-          <small>{t('exportContentText')}</small>
-          <ExportLink
-            kind="content"
-            creatorId={view.creatorId}
-            nothing={null}
-            secondFactor={secondFactor}
-            label={t('json')}
-            subject={t('exportContent')}
-          />
-        </div>
-      </Card>
-      <Card title={t('account')}>
-        <div className={styles.setting}>
-          <b>{t('library')}</b>
-          <small>{t('libraryText')}</small>
-          <ButtonLink variant="line" size="small" href={LIBRARY_PATH}>
-            {t('open')}
-          </ButtonLink>
-        </div>
-        <div className={styles.setting}>
-          <b>{t('security')}</b>
-          <small>{t('securityText')}</small>
-          <ButtonLink variant="line" size="small" href={securityPathFrom(studioPath('settings'))}>
-            {t('open')}
-          </ButtonLink>
-        </div>
-        <div className={styles.setting}>
-          <b>{t('notifications')}</b>
-          <small>{t('notificationsText')}</small>
-          <ButtonLink variant="line" size="small" href={NOTIFICATIONS_PATH}>
-            {t('open')}
-          </ButtonLink>
-        </div>
-        <div className={styles.setting}>
-          <b>{t('myData')}</b>
-          <small>{t('myDataText')}</small>
-          <ButtonLink variant="line" size="small" href={DATA_PATH}>
-            {t('open')}
-          </ButtonLink>
-        </div>
-      </Card>
-      <Card title={t('later')}>
-        <Later name={t('team')} text={t('teamText')} />
-        <Later name={t('links')} text={t('linksText')} />
-        <Later name={t('api')} text={t('apiText')} />
-      </Card>
+      </div>
     </>
   );
 }

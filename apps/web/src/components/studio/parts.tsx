@@ -11,20 +11,31 @@ export const NO_FIGURE = '–';
 
 // ── Building blocks (template: head, kpi, none) ──────────────────────────
 
+/**
+ * The head of an area (images of 16.12.2026, F-87): the title with a full
+ * stop, a second line in the italic serif and the area's main action. The
+ * full stop is set apart from the heading's name, which stays the area's.
+ */
 export function Head({
   heading,
   title,
+  sub,
   action,
 }: {
   heading: RefObject<HTMLHeadingElement | null>;
   title: string;
+  sub?: string;
   action?: ReactNode;
 }) {
   return (
     <div className={styles.head}>
-      <h1 ref={heading} tabIndex={-1}>
-        {title}
-      </h1>
+      <div className={styles.title}>
+        <h1 ref={heading} tabIndex={-1}>
+          {title}
+          <span aria-hidden="true">.</span>
+        </h1>
+        {sub !== undefined && <p>{sub}</p>}
+      </div>
       {action}
     </div>
   );
@@ -39,12 +50,15 @@ export function Kpi({
   value,
   also,
   note,
+  trend,
   busy = false,
 }: {
   label: string;
   value: string;
   also?: string | undefined;
   note?: string;
+  /** A change shown as a badge, e.g. «+18 % gegenüber gestern» (F-87). */
+  trend?: { readonly text: string; readonly tone: 'up' | 'down' | 'flat' } | undefined;
   busy?: boolean;
 }) {
   return (
@@ -52,6 +66,11 @@ export function Kpi({
       <span>{label}</span>
       <b>{value}</b>
       {also !== undefined && <small>{also}</small>}
+      {trend !== undefined && (
+        <small className={styles.trend} data-tone={trend.tone}>
+          {trend.text}
+        </small>
+      )}
       {note !== undefined && <small>{note}</small>}
     </div>
   );

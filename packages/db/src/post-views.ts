@@ -29,8 +29,11 @@ export interface PostViewTotal {
 export interface PostViews {
   /** Counts the views; posts that are not the creator's are left out. */
   record(creatorId: string, seen: readonly SeenPost[], at: Date): Promise<void>;
-  /** The views of the creator's posts that were shown at least once. */
-  totals(creatorId: string): Promise<PostViewTotal[]>;
+  /**
+   * The views of the creator's posts that were shown at least once; with
+   * `postIds`, of these posts only.
+   */
+  totals(creatorId: string, postIds?: readonly string[]): Promise<PostViewTotal[]>;
 }
 
 function checkCreator(creatorId: string): void {
@@ -71,8 +74,12 @@ export function createPostViews(client: PrismaClient): PostViews {
               "preview_views" = "post_view_days"."preview_views" + EXCLUDED."preview_views"`;
     },
 
-    async totals(creatorId) {
+    async totals(creatorId, postIds) {
       checkCreator(creatorId);
+      if (postIds?.some((id) => !isUuid(id)) === true)
+        throw new RangeError('A post id is not valid');
+      const all = postIds === undefined;
+      const ids = postIds ?? [];
       const rows = await client.$queryRaw<
         {
           post_id: string;
@@ -87,6 +94,7 @@ export function createPostViews(client: PrismaClient): PostViews {
                  sum("preview_views")::int AS "preview_views", min("day") AS "since"
             FROM "post_view_days"
            WHERE "creator_id" = ${creatorId}::uuid
+             AND (${all} OR "post_id" = ANY(${ids}::uuid[]))
            GROUP BY "post_id"
         )
         SELECT v."post_id", v."views", v."preview_views", v."since",

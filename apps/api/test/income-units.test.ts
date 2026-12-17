@@ -7,7 +7,14 @@ import {
   type CalendarDate,
   type ExchangeRates,
 } from '@aera/domain';
-import { dailyTotals, minor, ratesFor, recentPayments, RECENT_PAGE } from '../src/income.js';
+import {
+  dailyTotals,
+  minor,
+  ratesFor,
+  recentPayments,
+  RECENT_PAGE,
+  revenueOf,
+} from '../src/income.js';
 import {
   exportBookings,
   parseExportPeriod,
@@ -254,6 +261,58 @@ function pages(bookings: IncomeBooking[]) {
     },
   };
 }
+
+describe('revenueOf (the start, F-87)', () => {
+  /** Each day's live sum is its day of the month in francs; new members as asked. */
+  function figures(newMembers: (from: Date) => number) {
+    const asked: Date[] = [];
+    const db = {
+      income: {
+        days: () => Promise.resolve({ through: null, rows: [] }),
+        totals: (_creatorId: string, from: Date) => {
+          const at = new Date(from.getTime() + 12 * 3_600_000);
+          return Promise.resolve([total('CHF', BigInt(at.getUTCDate() * 100))]);
+        },
+        newMembers: (_creatorId: string, from: Date) => {
+          asked.push(from);
+          return Promise.resolve([{ currency: 'CHF', count: newMembers(from) }]);
+        },
+      },
+      exchangeRates: { between: () => Promise.resolve([]) },
+    };
+    const tenant = {
+      creatorId: 'c',
+      creator: { findUniqueOrThrow: () => Promise.resolve({ currency: 'CHF' }) },
+    };
+    return { db, tenant, asked };
+  }
+
+  it('compares today with yesterday and counts the members since Monday', async () => {
+    // Wednesday, 16.12.2026: the week began on Monday the 14th.
+    const now = new Date('2026-12-16T10:00:00Z');
+    const monday = startOfDayIn(TZ, day(2026, 12, 14));
+    const { db, tenant } = figures((from) => (from.getTime() === monday.getTime() ? 2 : 5));
+    const revenue = await revenueOf(db as never, tenant as never, now);
+    expect(revenue.today.amount).toBe(1600);
+    expect(revenue.yesterday.amount).toBe(1500);
+    // The month: the 1st to the 16th.
+    expect(revenue.month.amount).toBe(((1 + 16) * 16 * 100) / 2);
+    expect(revenue.newMembersWeek).toBe(2);
+    expect(revenue.newMembers).toBe(5);
+  });
+
+  it('reads yesterday and the week from the month before on the 1st', async () => {
+    // Tuesday, 1.12.2026: yesterday is 30.11., the week began on 30.11.
+    const now = new Date('2026-12-01T10:00:00Z');
+    const { db, tenant, asked } = figures(() => 1);
+    const revenue = await revenueOf(db as never, tenant as never, now);
+    expect(revenue.today.amount).toBe(100);
+    expect(revenue.yesterday.amount).toBe(3000);
+    // The month holds only the 1st, not yesterday.
+    expect(revenue.month.amount).toBe(100);
+    expect(asked).toContainEqual(startOfDayIn(TZ, day(2026, 11, 30)));
+  });
+});
 
 describe('recentPayments', () => {
   it('reads on past refunds until it has enough payments', async () => {

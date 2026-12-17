@@ -18,6 +18,7 @@ import {
   purchaseRatePercent,
   monthDate,
   partsOf,
+  perMember,
   share,
   unitOf,
   type InsightsView,
@@ -70,7 +71,7 @@ export function InsightsArea({
     };
   }, [creatorId, hasPayments, attempt]);
 
-  const head = <Head heading={heading} title={t('nav.insights')} />;
+  const head = <Head heading={heading} title={t('nav.insights')} sub={t('subtitle.insights')} />;
   const links = (
     <ShortLinksCard creatorId={creatorId} csrfToken={csrfToken} address={address} domain={domain} />
   );
@@ -134,6 +135,7 @@ function Figures({ view, main }: { view: InsightsView; main: string }) {
       ? // Template: «Jul», «Dez», without the abbreviation's dot.
         format.dateTime(monthDate(key), { month: 'short', timeZone: 'UTC' }).replace('.', '')
       : format.dateTime(monthDate(key), { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const each = perMember(view.mrr, view.payingMembers);
   const sums = [
     view.mrr,
     view.recovered.total,
@@ -141,11 +143,21 @@ function Figures({ view, main }: { view: InsightsView; main: string }) {
     ...view.byKind.map((entry) => entry.revenue),
     ...view.byPost.map((entry) => entry.revenue),
     ...view.byChannel.map((entry) => entry.revenue),
+    ...(each === null ? [] : [each]),
   ];
   const chart = view.mrr.amount > 0 || view.months.some((entry) => entry.mrr.amount > 0);
+  const steps = [
+    { key: 'visits', name: t('funnelVisits'), value: view.funnel.visits },
+    { key: 'previews', name: t('funnelPreviews'), value: view.funnel.previewViews },
+    { key: 'checkouts', name: t('funnelCheckouts'), value: view.funnel.checkouts },
+    { key: 'members', name: t('funnelMembers'), value: view.funnel.members },
+  ].map((step) => {
+    const shown = format.number(step.value);
+    return { ...step, shown, label: t('funnelLabel', { name: step.name, count: shown }) };
+  });
 
   return (
-    <Tips>
+    <Tips className={styles.stack}>
       <div className={styles.kpis}>
         <Kpi
           label={t('mrr')}
@@ -162,24 +174,18 @@ function Figures({ view, main }: { view: InsightsView; main: string }) {
           value={converted(view.recovered.total)}
           note={t('recoveredNote', { count: view.recovered.count })}
         />
+        <Kpi
+          label={t('perMember')}
+          value={each === null ? NO_FIGURE : converted(each)}
+          note={t('perMemberNote')}
+        />
       </div>
       <ConvertedNote sums={sums} main={main} />
-      {chart && (
-        <Card title={t('mrr')} sub={t('chartSub', { currency: view.currency })}>
-          <ColumnChart
-            label={t('chartLabel')}
-            currency={view.currency}
-            points={view.months.map((entry) => ({
-              key: entry.month,
-              short: month(entry.month, 'short'),
-              long: month(entry.month, 'long'),
-              value: entry.mrr.amount,
-              shown: converted(entry.mrr),
-            }))}
-          />
+      {/* Images of 16.12.2026 (F-87): two columns, the way to a membership first. */}
+      <div className={styles.pair}>
+        <Card title={t('funnel')} sub={t('funnelSub')}>
+          <MeterList rows={steps} tone="one" />
         </Card>
-      )}
-      <div className={styles.cols}>
         <Card title={t('byKind')} sub={t('byKindSub')}>
           {view.byKind.length === 0 ? (
             <None title={t('byKindNone')}>{t('byKindNoneText')}</None>
@@ -257,7 +263,85 @@ function Figures({ view, main }: { view: InsightsView; main: string }) {
           </ReadTable>
         </Card>
       )}
+      {chart && (
+        <Card title={t('mrr')} sub={t('chartSub', { currency: view.currency })}>
+          <ColumnChart
+            label={t('chartLabel')}
+            currency={view.currency}
+            points={view.months.map((entry) => ({
+              key: entry.month,
+              short: month(entry.month, 'short'),
+              long: month(entry.month, 'long'),
+              value: entry.mrr.amount,
+              shown: converted(entry.mrr),
+            }))}
+          />
+        </Card>
+      )}
     </Tips>
+  );
+}
+
+// ── The start's chart (images of 16.12.2026, F-87) ──────────────────────
+
+/** «Wiederkehrender Monatsumsatz» on the start: the six months of the insights. */
+export function MrrCard({ creatorId, main }: { creatorId: string; main: string }) {
+  const t = useTranslations('studio');
+  const format = useFormatter();
+  const converted = useConverted();
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ attempt: number; view: InsightsView | null } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void callApi<InsightsView>(`/v1/creators/${creatorId}/insights`).then((answer) => {
+      if (current) setResult({ attempt, view: answer.ok ? answer.data : null });
+    });
+    return () => {
+      current = false;
+    };
+  }, [creatorId, attempt]);
+
+  const card = (body: ReactNode) => (
+    <Card title={t('insights.mrr')} sub={t('start.mrrSub')}>
+      {body}
+    </Card>
+  );
+  if (result === null || result.attempt !== attempt) {
+    return card(<Spinner label={t('insights.mrr')} />);
+  }
+  const { view } = result;
+  if (view === null) {
+    return card(
+      <p className={styles.none} role="alert">
+        <b>{t('insights.loadFailed')}</b>
+        <Button variant="line" size="small" onClick={() => setAttempt((count) => count + 1)}>
+          {t('retry')}
+        </Button>
+      </p>,
+    );
+  }
+  if (!(view.mrr.amount > 0 || view.months.some((entry) => entry.mrr.amount > 0))) {
+    return card(<None title={t('start.mrrNone')}>{t('start.mrrNoneText')}</None>);
+  }
+  const month = (key: string, style: 'short' | 'long') =>
+    style === 'short'
+      ? format.dateTime(monthDate(key), { month: 'short', timeZone: 'UTC' }).replace('.', '')
+      : format.dateTime(monthDate(key), { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return card(
+    <Tips>
+      <ColumnChart
+        label={t('insights.chartLabel')}
+        currency={view.currency}
+        points={view.months.map((entry) => ({
+          key: entry.month,
+          short: month(entry.month, 'short'),
+          long: month(entry.month, 'long'),
+          value: entry.mrr.amount,
+          shown: converted(entry.mrr),
+        }))}
+      />
+      <ConvertedNote sums={view.months.map((entry) => entry.mrr)} main={main} />
+    </Tips>,
   );
 }
 
@@ -353,16 +437,20 @@ function ColumnChart({
 
 function MeterList({
   rows,
+  tone = 'many',
 }: {
-  rows: readonly { key: string; name: string; value: number; shown: string }[];
+  /** `label` replaces the share of the total, for steps that are no parts of one. */
+  rows: readonly { key: string; name: string; value: number; shown: string; label?: string }[];
+  /** Images of 16.12.2026: steps of one way in one colour, parts in a colour each. */
+  tone?: 'one' | 'many';
 }) {
   const t = useTranslations('studio.insights');
   const max = Math.max(0, ...rows.map((row) => row.value));
   const parts = partsOf(rows.map((row) => row.value));
   return (
-    <ul className={styles.meters} data-meters>
+    <ul className={styles.meters} data-meters data-tone={tone}>
       {rows.map((row, index) => {
-        const part = t('share', { name: row.name, percent: parts[index] ?? 0 });
+        const part = row.label ?? t('share', { name: row.name, percent: parts[index] ?? 0 });
         return (
           <li key={row.key}>
             <span className={styles.meterName}>{row.name}</span>
@@ -398,7 +486,7 @@ interface Tip {
  * it. Screen readers read the mark's own name, so the tooltip is hidden
  * from them.
  */
-function Tips({ children }: { children: ReactNode }) {
+function Tips({ children, className }: { children: ReactNode; className?: string | undefined }) {
   const [tip, setTip] = useState<Tip | null>(null);
 
   useEffect(() => {
@@ -428,6 +516,7 @@ function Tips({ children }: { children: ReactNode }) {
 
   return (
     <div
+      className={className}
       onPointerOver={show}
       onFocus={show}
       onPointerLeave={() => setTip(null)}

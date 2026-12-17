@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DIRECT, dayOf, namedChannel, PLATFORM_TIME_ZONE, SEARCH } from '@aera/domain';
+import { addDays, DIRECT, dayOf, namedChannel, PLATFORM_TIME_ZONE, SEARCH } from '@aera/domain';
 import { openPayoutAccount, type AccountState } from '../src/payments.js';
 import { payTestMembership, payTestOrder } from '../src/testing.js';
 import { createCreator, createUser, runSql, useDatabase } from './helpers.js';
@@ -343,5 +343,57 @@ describe('channels of purchases (F-48)', () => {
     await expect(
       sql(`DELETE FROM "sale_origins" WHERE "order_id" = $1`, [order.id]),
     ).resolves.toBeDefined();
+  });
+});
+
+describe('from a visit to a membership (F-87)', () => {
+  it('counts visits by day, adds the preview views and the memberships opened', async () => {
+    const s = await studio();
+    const other = await studio();
+    const now = new Date();
+    await ctx.db.origins.countVisit(s.creatorId, now);
+    await ctx.db.origins.countVisit(s.creatorId, now);
+    await ctx.db.origins.countVisit(s.creatorId, new Date(now.getTime() - 40 * DAY));
+    await ctx.db.origins.countVisit(other.creatorId, now);
+    await ctx.db.postViews.record(
+      s.creatorId,
+      [
+        { postId: s.post.id, preview: true },
+        { postId: s.post.id, preview: false },
+      ],
+      now,
+    );
+    await join(s, (await fan()).id);
+    await join(other, (await fan()).id);
+
+    const to = today();
+    const from = addDays(to, -29);
+    expect(await ctx.db.origins.funnel(s.creatorId, from, to)).toEqual({
+      visits: 2,
+      previewViews: 1,
+      checkouts: 1,
+    });
+    // Forty days back: the one visit of that day, nothing else.
+    const back = addDays(to, -40);
+    expect(await ctx.db.origins.funnel(s.creatorId, back, back)).toEqual({
+      visits: 1,
+      previewViews: 0,
+      checkouts: 0,
+    });
+    const rows = await sql(
+      `SELECT "visits" FROM "page_visit_days" WHERE "creator_id" = $1 ORDER BY "day"`,
+      [s.creatorId],
+    );
+    expect(rows.map((row) => row.visits)).toEqual([1, 2]);
+    await expect(ctx.db.origins.funnel(s.creatorId, to, back)).rejects.toThrow(RangeError);
+  });
+
+  it('holds a day without a visit out of the table', async () => {
+    const s = await studio();
+    await expect(
+      sql(`INSERT INTO "page_visit_days" ("creator_id", "day", "visits") VALUES ($1, now(), 0)`, [
+        s.creatorId,
+      ]),
+    ).rejects.toThrow(/page_visit_days_visits/);
   });
 });

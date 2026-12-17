@@ -1,6 +1,7 @@
 import { STUDIO_AREAS } from '@aera/domain';
 import { describe, expect, it } from 'vitest';
 import {
+  greetingOf,
   channelKey,
   channelText,
   checkDiscount,
@@ -9,11 +10,19 @@ import {
   areaOfSlugs,
   exportPath,
   featureState,
+  memberEventText,
+  memberInitials,
+  memberRowStatus,
   membersQuery,
   notePreview,
+  plannedWeek,
+  postPictureOf,
+  postsQuery,
+  postStateAt,
   shownArea,
   studioPath,
   withMorePeople,
+  type MemberEventView,
   type MemberView,
 } from './model';
 
@@ -97,6 +106,67 @@ describe('members', () => {
     expect(membersQuery('all', '', null)).toBe('segment=all');
     expect(membersQuery('new', '  anna@ ', null)).toBe('segment=new&q=anna%40');
     expect(membersQuery('tier:abc', '', 'next')).toBe('segment=tier%3Aabc&cursor=next');
+  });
+
+  it('takes two letters for the round picture (images of 16.12.2026)', () => {
+    expect(memberInitials('Noah B.')).toBe('NB');
+    expect(memberInitials('élif sahin')).toBe('ÉS');
+    expect(memberInitials('Mira')).toBe('M');
+    expect(memberInitials('anna-k3x@example.test')).toBe('AK');
+    expect(memberInitials('ben.muster+aera@example.test')).toBe('BM');
+    expect(memberInitials('«Lea» M.')).toBe('LM');
+    expect(memberInitials('')).toBe('');
+  });
+
+  it('shows «Neu» for an active member who joined this week, Monday in Zurich', () => {
+    // Wednesday, 16 December 2026: the week began on Monday the 14th at 00:00 CET.
+    const now = new Date('2026-12-16T12:00:00Z');
+    expect(memberRowStatus({ status: 'active', since: '2026-12-13T23:00:00Z' }, now)).toBe('new');
+    expect(memberRowStatus({ status: 'active', since: '2026-12-13T22:59:59Z' }, now)).toBe(
+      'active',
+    );
+    expect(memberRowStatus({ status: 'past_due', since: '2026-12-15T10:00:00Z' }, now)).toBe(
+      'past_due',
+    );
+    expect(memberRowStatus({ status: 'canceled', since: '2026-12-15T10:00:00Z' }, now)).toBe(
+      'canceled',
+    );
+  });
+
+  it('tells each booking of the history', () => {
+    const event = (more: Partial<MemberEventView>): MemberEventView => ({
+      id: 'e',
+      kind: 'payment',
+      reverses: null,
+      bookedAt: '2026-12-12T10:00:00Z',
+      revenueKind: 'membership',
+      subject: 'Studio-Pass',
+      previousTier: null,
+      ...more,
+    });
+    expect(memberEventText(event({}))).toEqual({ kind: 'payment', tier: 'Studio-Pass' });
+    expect(memberEventText(event({ previousTier: 'Atelier' }))).toEqual({
+      kind: 'change',
+      from: 'Atelier',
+      to: 'Studio-Pass',
+    });
+    expect(memberEventText(event({ revenueKind: 'product', subject: 'Preset-Paket' }))).toEqual({
+      kind: 'purchase',
+      subject: 'Preset-Paket',
+    });
+    expect(memberEventText(event({ revenueKind: 'tip', subject: null }))).toEqual({
+      kind: 'paid',
+      revenueKind: 'tip',
+    });
+    expect(
+      memberEventText(event({ kind: 'refund', revenueKind: 'post', subject: 'Demo' })),
+    ).toEqual({ kind: 'refund', subject: 'Demo', revenueKind: 'post' });
+    expect(
+      memberEventText(event({ kind: 'reversal', reverses: 'dispute', revenueKind: 'post' })),
+    ).toMatchObject({ kind: 'disputeWon' });
+    expect(
+      memberEventText(event({ kind: 'reversal', reverses: 'refund', revenueKind: 'post' })),
+    ).toMatchObject({ kind: 'refundFailed' });
   });
 
   it('adds the next page without showing anyone twice', () => {
@@ -188,5 +258,92 @@ describe('channels (F-48)', () => {
       channelKey(null),
     ];
     expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
+describe('the greeting on «Start» (F-87)', () => {
+  it('says good morning, good day or good evening by the hour', () => {
+    expect([4, 5, 10].map(greetingOf)).toEqual(['evening', 'morning', 'morning']);
+    expect([11, 17].map(greetingOf)).toEqual(['day', 'day']);
+    expect([18, 23, 0].map(greetingOf)).toEqual(['evening', 'evening', 'evening']);
+  });
+});
+
+describe('the posts of «Inhalte» (images of 16.12.2026, F-87)', () => {
+  it('asks for a filter, a trimmed part of the title and the next page', () => {
+    expect(postsQuery('all', '', null)).toBe('filter=all');
+    expect(postsQuery('scheduled', '  Tagebuch ', 'c1')).toBe(
+      'filter=scheduled&q=Tagebuch&cursor=c1',
+    );
+    expect(new URLSearchParams(postsQuery('live', 'x'.repeat(150), null)).get('q')).toHaveLength(
+      100,
+    );
+  });
+
+  it('tells live, coming and draft posts apart, a due scheduled post being live', () => {
+    const now = new Date('2026-12-16T12:00:00Z');
+    expect(postStateAt({ status: 'published', publishAt: null }, now)).toBe('live');
+    expect(postStateAt({ status: 'draft', publishAt: null }, now)).toBe('draft');
+    expect(postStateAt({ status: 'scheduled', publishAt: '2026-12-18T17:00:00Z' }, now)).toBe(
+      'scheduled',
+    );
+    expect(postStateAt({ status: 'scheduled', publishAt: '2026-12-16T11:59:00Z' }, now)).toBe(
+      'live',
+    );
+  });
+
+  it('shows the first ready picture of a post, and none without one', () => {
+    const media = (id: string, purpose: 'image' | 'video', status: 'ready' | 'processing') => ({
+      id,
+      purpose,
+      status,
+      fileName: `${id}.jpg`,
+      byteSize: 1,
+      locked: false,
+      description: null,
+    });
+    expect(
+      postPictureOf({
+        media: [
+          media('v', 'video', 'ready'),
+          media('a', 'image', 'processing'),
+          media('b', 'image', 'ready'),
+        ],
+      }),
+    ).toBe('b');
+    expect(postPictureOf({ media: [media('v', 'video', 'ready')] })).toBeNull();
+  });
+
+  it('lays out the week in Zurich from Monday, with the posts planned on each day', () => {
+    // Wednesday 16.12.2026, 23:30 in Zurich.
+    const now = new Date('2026-12-16T22:30:00Z');
+    const week = plannedWeek(
+      [
+        { postId: 'p1', title: 'Studio-Tagebuch 12', publishAt: '2026-12-18T17:00:00Z' },
+        // 00:30 on Saturday in Zurich, still Friday in UTC.
+        { postId: 'p2', title: 'Spät', publishAt: '2026-12-18T23:30:00Z' },
+        { postId: 'p3', title: 'Nächste Woche', publishAt: '2026-12-22T09:00:00Z' },
+      ],
+      now,
+    );
+    expect(week.map((day) => day.key)).toEqual([
+      '2026-12-14',
+      '2026-12-15',
+      '2026-12-16',
+      '2026-12-17',
+      '2026-12-18',
+      '2026-12-19',
+      '2026-12-20',
+    ]);
+    expect(week.filter((day) => day.today).map((day) => day.key)).toEqual(['2026-12-16']);
+    expect(week.map((day) => day.posts.map((post) => post.postId))).toEqual([
+      [],
+      [],
+      [],
+      [],
+      ['p1'],
+      ['p2'],
+      [],
+    ]);
   });
 });

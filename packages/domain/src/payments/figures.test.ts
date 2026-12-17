@@ -20,6 +20,7 @@ import {
   monthlyRecurring,
   parseMonthKey,
   ratesOn,
+  startOfWeek,
 } from './figures';
 import { paymentJournal, splitPayment } from './postings';
 import {
@@ -377,5 +378,53 @@ describe('monthly statement', () => {
     );
     expect(() => hourOfDayIn(TZ, { year: 2026, month: 3, day: 29 }, 24)).toThrow(RangeError);
     expect(() => hourOfDayIn(TZ, { year: 2026, month: 2, day: 30 }, 6)).toThrow(RangeError);
+  });
+});
+
+describe('startOfWeek', () => {
+  it('is the Monday of the week, the day itself on a Monday', () => {
+    // 16.12.2026 is a Wednesday; 14.12. the Monday before.
+    expect(startOfWeek({ year: 2026, month: 12, day: 16 })).toEqual({
+      year: 2026,
+      month: 12,
+      day: 14,
+    });
+    expect(startOfWeek({ year: 2026, month: 12, day: 14 })).toEqual({
+      year: 2026,
+      month: 12,
+      day: 14,
+    });
+    // A Sunday belongs to the week that began six days earlier, across a month.
+    expect(startOfWeek({ year: 2026, month: 11, day: 1 })).toEqual({
+      year: 2026,
+      month: 10,
+      day: 26,
+    });
+    // Across a year.
+    expect(startOfWeek({ year: 2027, month: 1, day: 2 })).toEqual({
+      year: 2026,
+      month: 12,
+      day: 28,
+    });
+  });
+
+  it('is always a Monday at most six days before', () => {
+    fc.assert(
+      fc.property(
+        fc.date({ min: new Date('2000-01-01'), max: new Date('2100-01-01'), noInvalidDate: true }),
+        (at) => {
+          const day = {
+            year: at.getUTCFullYear(),
+            month: at.getUTCMonth() + 1,
+            day: at.getUTCDate(),
+          };
+          const monday = startOfWeek(day);
+          expect(new Date(Date.UTC(monday.year, monday.month - 1, monday.day)).getUTCDay()).toBe(1);
+          const gap = daysBetween(monday, day).length - 1;
+          expect(gap).toBeGreaterThanOrEqual(0);
+          expect(gap).toBeLessThanOrEqual(6);
+        },
+      ),
+    );
   });
 });

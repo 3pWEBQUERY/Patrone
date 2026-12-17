@@ -154,23 +154,22 @@ test('the studio, the page «/zahlung» and «Mitgliedschaften» with an open pa
   await expect(page.locator('li[data-recovery]')).toHaveCount(1);
   await pair(page, 'studio-start', width, await shot(template), await shot(page));
 
-  // «Mitglieder» with the segment «Zahlung offen».
+  // «Mitglieder» with the segment «Zahlung fehlgeschlagen» (images of 16.12.2026).
   await templateTab(template, 'members');
   await template.locator('input[name=f-members][value=past_due]').check({ force: true });
   await page.goto('/studio/mitglieder');
   await page.addStyleTag({ content: HIDE_TOASTS_AERA });
-  const segment = page.getByRole('radio', { name: 'Zahlung offen' });
+  const segment = page.getByRole('radio', { name: 'Zahlung fehlgeschlagen 1' });
   await hydrated(segment);
   await segment.check();
   await expect(page.getByRole('button', { name: fan.email, exact: true })).toBeVisible();
   await pair(page, 'studio-mitglieder', width, await shot(template), await shot(page));
   await template.close();
 
-  // The member's dialog in the studio.
+  // The member's column in the studio.
   await page.getByRole('button', { name: fan.email, exact: true }).click();
-  await expect(page.getByRole('dialog', { name: fan.email })).toBeVisible();
+  await expect(page.getByRole('region', { name: fan.email })).toBeVisible();
   await alone(page, 'studio-mitglied', width, false);
-  await page.keyboard.press('Escape');
 
   // «Mitgliedschaften»: the card and the dialog «Zahlung nachholen».
   await at.goto('/konto/mitgliedschaften');

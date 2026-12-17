@@ -1103,25 +1103,21 @@
   },
   "studio": {
     "members": {
-      "filterAll": "Alle",
-      "filterNew": "Neu, 30 Tage",
-      "filterPastDue": "Zahlung offen",
-      "filterCancelled": "Gekündigt",
+      "filterAll": "Alle {count}",
+      "filterNew": "Neu diese Woche {count}",
+      "filterPastDue": "Zahlung fehlgeschlagen {count}",
+      "filterCancelled": "Gekündigt {count}",
       "statusActive": "Aktiv",
-      "statusPastDue": "Zahlung offen",
+      "statusPastDue": "Zahlung fehlgeschlagen",
       "statusCancelled": "Gekündigt",
       "statusPaused": "Pausiert",
-      "export": "Liste exportieren",
-      "search": "Name oder E-Mail",
+      "export": "CSV exportieren",
+      "search": "Mitglied suchen",
       "searchLabel": "Mitglieder durchsuchen",
       "segmentsLegend": "Mitglieder filtern",
       "columnTier": "Stufe",
       "columnSince": "Mitglied seit",
       "columnStatus": "Status",
-      "columnNote": "Notiz",
-      "writeNote": "Notiz schreiben",
-      "writeNoteFor": "Notiz schreiben für {email}",
-      "count": "{shown} von {total} angezeigt",
       "nobody": "Niemand gefunden",
       "nobodyText": "Ändere die Suche oder den Filter.",
       "none": "Noch keine Mitglieder",
@@ -1144,7 +1140,30 @@
       "saveNote": "Notiz speichern",
       "noteSaved": "Notiz gespeichert.",
       "noteRemoved": "Notiz entfernt.",
-      "columnName": "Name"
+      "filterCanceling": "Kündigung vorgemerkt {count}",
+      "filterTier": "{name} {count}",
+      "statusNew": "Neu",
+      "cancelsOn": "Kündigt per {date}",
+      "columnMember": "Mitglied",
+      "columnRevenue": "Gesamtumsatz",
+      "range": "1 bis {shown} von {total}",
+      "detailLabel": "Mitglied {name}",
+      "tierSince": "{tier} seit {date}",
+      "revenue": "Gesamtumsatz",
+      "purchases": "Käufe",
+      "messages": "Bezahlte Nachrichten",
+      "history": "Verlauf",
+      "historyNone": "Noch keine Zahlung.",
+      "eventPurchase": "Kauf: {subject}",
+      "eventPayment": "Zahlung {tier}",
+      "eventPaymentGone": "Zahlung Mitgliedschaft",
+      "eventChange": "Wechsel von {from} zu {to}",
+      "eventRefund": "Erstattung: {what}",
+      "eventDispute": "Rückbuchung: {what}",
+      "eventRefundFailed": "Erstattung fehlgeschlagen: {what}",
+      "eventDisputeWon": "Rückbuchung gewonnen: {what}",
+      "writeMessage": "Nachricht schreiben",
+      "detailFailed": "Das Mitglied liess sich nicht laden."
     },
     "export": {
       "membersFile": "aera-mitglieder-{day}.csv",
@@ -1157,7 +1176,7 @@
       "columnNote": "Notiz",
       "statusActive": "Aktiv",
       "statusEnded": "Gekündigt",
-      "statusPastDue": "Zahlung offen",
+      "statusPastDue": "Zahlung fehlgeschlagen",
       "statusPaused": "Pausiert",
       "tierGone": "Gelöschte Stufe",
       "deletedAccount": "Gelöschtes Konto",
@@ -1190,7 +1209,8 @@
       "income": "Einnahmen",
       "insights": "Auswertungen",
       "settings": "Einstellungen",
-      "more": "Mehr"
+      "more": "Mehr",
+      "panel": "Deine Seite im Studio"
     },
     "metaTitle": "Studio · {name} – Aera",
     "table": "Tabelle: {title}",
@@ -1219,7 +1239,12 @@
       "inboxSub": "Ohne Antwort bekommen Fans ihr Geld zurück.",
       "inboxOpen": "Postfach öffnen",
       "memberLoadFailed": "Das Mitglied konnte nicht geladen werden.",
-      "allIncome": "Alle Einnahmen"
+      "allIncome": "Alle Einnahmen",
+      "vsYesterday": "{change} gegenüber gestern",
+      "newMembersWeekNote": "diese Woche",
+      "mrrSub": "Trend über die letzten 6 Monate",
+      "mrrNone": "Noch kein wiederkehrender Umsatz",
+      "mrrNoneText": "Der Verlauf füllt sich, sobald Fans Mitglied werden."
     },
     "content": {
       "write": "Beitrag schreiben",
@@ -1228,10 +1253,8 @@
       "filterAll": "Alle {count}",
       "filterLive": "Veröffentlicht {count}",
       "filterDrafts": "Entwürfe {count}",
-      "columnTitle": "Titel",
       "columnStatus": "Status",
       "columnAccess": "Zugang",
-      "columnDate": "Datum",
       "columnSales": "Käufe",
       "columnRevenue": "Umsatz",
       "noneInFilter": "Nichts in dieser Auswahl",
@@ -1239,7 +1262,20 @@
       "noPosts": "Noch kein Beitrag",
       "noPostsText": "Ein Text reicht für den Anfang. Du bestimmst, wer ihn lesen darf.",
       "more": "Mehr laden",
-      "collectionsEdit": "Sammlungen bearbeiten"
+      "filterScheduled": "Geplant {count}",
+      "search": "Beitrag suchen",
+      "searchLabel": "Beiträge nach Titel suchen",
+      "columnPost": "Beitrag",
+      "columnViews": "Aufrufe",
+      "scheduledOn": "Geplant, {date}",
+      "noneFound": "Kein Beitrag gefunden",
+      "noneFoundText": "Kein Titel enthält diese Wörter. Versuch es mit einem Teil davon.",
+      "planned": "Geplant",
+      "plannedWeek": "Diese Woche",
+      "plannedDay": "{day}: {count, plural, =0 {nichts geplant} one {# Beitrag geplant} other {# Beiträge geplant}}",
+      "plannedNone": "Nichts geplant",
+      "plannedNoneText": "Plane beim Schreiben, wann ein Beitrag erscheint. Er steht dann hier.",
+      "plannedMore": "{count, plural, one {und # weiterer} other {und # weitere}}"
     },
     "offers": {
       "tiers": "Stufen",
@@ -1276,7 +1312,10 @@
       "monthsSuffix": "Monate",
       "saveDiscount": "Rabatt speichern",
       "discountSaved": "Rabatt gespeichert.",
-      "discountLoadFailed": "Der Rabatt liess sich nicht laden."
+      "discountLoadFailed": "Der Rabatt liess sich nicht laden.",
+      "perMonth": "pro Monat",
+      "membersCount": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
+      "editTier": "Bearbeiten"
     },
     "community": {
       "inbox": "Postfach",
@@ -1684,7 +1723,16 @@
       "revenue": "Umsatz",
       "views": "Aufrufe",
       "purchaseRate": "Kaufquote",
-      "loadFailed": "Die Auswertungen liessen sich nicht laden."
+      "loadFailed": "Die Auswertungen liessen sich nicht laden.",
+      "perMember": "Umsatz pro Mitglied",
+      "perMemberNote": "Wiederkehrender Monatsumsatz je aktives Mitglied",
+      "funnel": "Vom Besuch zum Mitglied",
+      "funnelSub": "Letzte 30 Tage.",
+      "funnelVisits": "Besuche",
+      "funnelPreviews": "Milchglas-Vorschau gesehen",
+      "funnelCheckouts": "Kasse geöffnet",
+      "funnelMembers": "Mitglied geworden",
+      "funnelLabel": "{name}: {count}"
     },
     "shortLinks": {
       "title": "Kurzlinks",
@@ -1776,12 +1824,29 @@
       "madeWithText": "Der Hinweis im Fuss deiner Seite. Im Pro-Tarif kannst du ihn ausblenden.",
       "pro": "Pro",
       "madeWithOn": "Der Hinweis «Erstellt mit Aera» steht wieder auf deiner Seite.",
-      "madeWithOff": "Der Hinweis «Erstellt mit Aera» ist ausgeblendet."
+      "madeWithOff": "Der Hinweis «Erstellt mit Aera» ist ausgeblendet.",
+      "jump": "Bereiche der Einstellungen"
     },
     "channels": {
       "direct": "Direkt",
       "search": "Suche",
       "unknown": "Unbekannt"
+    },
+    "subtitle": {
+      "start": "Das ist heute passiert.",
+      "content": "Alles, was du veröffentlichst.",
+      "offers": "Womit du Geld verdienst.",
+      "community": "Nachrichten an dich.",
+      "live": "Deine Streams, ein Ort.",
+      "members": "Wer dich unterstützt.",
+      "income": "Was bei dir ankommt.",
+      "insights": "Was funktioniert.",
+      "settings": "So arbeitet dein Studio."
+    },
+    "greeting": {
+      "morning": "Guten Morgen, {name}",
+      "day": "Guten Tag, {name}",
+      "evening": "Guten Abend, {name}"
     }
   },
   "email": {

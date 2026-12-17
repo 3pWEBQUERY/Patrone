@@ -114,6 +114,12 @@ describe('views of posts (F-72)', () => {
       since: dayOf(PLATFORM_TIME_ZONE, now),
       purchasesSince: 0,
     });
+    // For the studio's list (F-87): the posts of one page only.
+    expect(
+      (await ctx.db.postViews.totals(s.creatorId, [other.id])).map((total) => total.postId),
+    ).toEqual([other.id]);
+    expect(await ctx.db.postViews.totals(s.creatorId, [])).toEqual([]);
+    await expect(ctx.db.postViews.totals(s.creatorId, ['nope'])).rejects.toThrow(RangeError);
   });
 
   it('counts the purchases of the same period only', async () => {
@@ -157,6 +163,7 @@ describe('views of posts (F-72)', () => {
       new Date(),
     );
     expect(await ctx.db.postViews.totals(mine.creatorId)).toEqual([]);
+    expect(await ctx.db.postViews.totals(mine.creatorId, [theirs.post.id])).toEqual([]);
     expect(await ctx.db.postViews.totals(theirs.creatorId)).toHaveLength(1);
   });
 

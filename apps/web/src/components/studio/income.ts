@@ -80,6 +80,10 @@ export interface RevenueView {
   readonly month: ConvertedView;
   readonly newMembers: number;
   readonly monthStart: string;
+  /** Yesterday in Zurich, gross (F-87). */
+  readonly yesterday: ConvertedView;
+  /** Memberships whose first payment was booked since Monday (F-87). */
+  readonly newMembersWeek: number;
 }
 
 /** A membership invoice that failed and is not paid (section 21). */
@@ -153,6 +157,13 @@ export interface InsightsView {
   readonly membersByChannel: readonly { readonly channel: ChannelView; readonly members: number }[];
   /** Gross of the last 30 days by channel (F-48), largest first. */
   readonly byChannel: readonly { readonly channel: ChannelView; readonly revenue: ConvertedView }[];
+  /** From a visit to a membership over the last 30 days (F-87). */
+  readonly funnel: {
+    readonly visits: number;
+    readonly previewViews: number;
+    readonly checkouts: number;
+    readonly members: number;
+  };
 }
 
 /** GET /v1/creators/:id/short-links (F-48). */
@@ -323,6 +334,26 @@ export function zurichDay(iso: string): string {
 /** The churn as a percentage with one decimal; null shows «–». */
 export function churnPercent(permille: number | null): number | null {
   return permille === null ? null : permille / 10;
+}
+
+/**
+ * Today against yesterday in whole percent (F-87); null when there is nothing
+ * to compare with: nothing yesterday, or a sum that lacks a rate.
+ */
+export function changePercent(today: ConvertedView, yesterday: ConvertedView): number | null {
+  if (yesterday.amount <= 0 || today.missing.length > 0 || yesterday.missing.length > 0) {
+    return null;
+  }
+  return Math.round(((today.amount - yesterday.amount) * 100) / yesterday.amount);
+}
+
+/**
+ * The recurring revenue per paying member (F-87), rounded to the smallest
+ * unit; null without paying members.
+ */
+export function perMember(mrr: ConvertedView, payingMembers: number): ConvertedView | null {
+  if (payingMembers <= 0) return null;
+  return { ...mrr, amount: Math.round(mrr.amount / payingMembers) };
 }
 
 /** The purchase rate of a post as a percentage with one decimal; null shows «–» (F-72). */

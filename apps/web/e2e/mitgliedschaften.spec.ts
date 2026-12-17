@@ -372,8 +372,16 @@ test.describe('Mitgliedschaften', () => {
     await show.click();
     await expect(mine.getByRole('list', { name: 'Belege' }).getByRole('listitem')).toHaveCount(2);
     await page.reload();
+    // Aera's own clock did not move: the member joined this week, so the row
+    // says «Neu» (images of 16.12.2026), and the member's column «Aktiv».
+    const again = page.getByRole('row').filter({ hasText: fan.email });
+    await expect(again.getByText('Neu', { exact: true })).toBeVisible();
+    await again.getByRole('button', { name: fan.email }).click();
     await expect(
-      page.getByRole('row').filter({ hasText: fan.email }).getByText('Aktiv', { exact: true }),
+      page
+        .getByRole('region', { name: fan.email })
+        .getByRole('definition')
+        .filter({ hasText: /^Aktiv$/ }),
     ).toBeVisible();
     await at.context().close();
   });

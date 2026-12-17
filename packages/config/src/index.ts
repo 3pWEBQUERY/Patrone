@@ -243,6 +243,9 @@ export const apiSchema = platformSchema.extend({
   ORIGIN_KEEP_DAYS: positiveInt.max(365).default(30),
   // F-48: clicks on short links one IP address may make per hour; more are not counted.
   SHORT_LINK_CLICKS_PER_IP_PER_HOUR: positiveInt.default(60),
+  // F-87: arrivals on a page one IP address may make per hour for «Vom Besuch
+  // zum Mitglied»; more are not counted.
+  PAGE_VISITS_PER_IP_PER_HOUR: positiveInt.default(600),
   SPOT_CHECK_SIZE: positiveInt.max(500),
   SPOT_CHECK_DAYS: positiveInt,
   SPOT_CHECK_DUE_HOURS: positiveInt,
@@ -540,7 +543,7 @@ export interface ApiConfig extends PlatformConfig {
    * before a purchase, and how many clicks on short links one IP address may
    * make per hour.
    */
-  origins: { keepDays: number; clicksPerIpPerHour: number };
+  origins: { keepDays: number; clicksPerIpPerHour: number; visitsPerIpPerHour: number };
   /** The support's address the Studio names (F-75, point 7); null while none is set. */
   supportEmail: string | null;
   stripe: StripeConfig | null;
@@ -1115,6 +1118,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
     origins: {
       keepDays: parsed.ORIGIN_KEEP_DAYS,
       clicksPerIpPerHour: parsed.SHORT_LINK_CLICKS_PER_IP_PER_HOUR,
+      visitsPerIpPerHour: parsed.PAGE_VISITS_PER_IP_PER_HOUR,
     },
     supportEmail: parsed.SUPPORT_EMAIL ?? null,
     stripe,

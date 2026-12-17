@@ -320,6 +320,7 @@ model Creator {
   postViewDays         PostViewDay[]
   shortLinks           ShortLink[]
   shortLinkClickDays   ShortLinkClickDay[]
+  pageVisitDays        PageVisitDay[]
   saleOrigins          SaleOrigin[]
   analyticsProgress    AnalyticsProgress?
   monthlyStatements    MonthlyStatement[]
@@ -3747,6 +3748,22 @@ model ShortLink {
   @@unique([creatorId, code])
   @@unique([id, creatorId])
   @@map("short_links")
+}
+
+/// Arrivals on a page by day (images of 16.12.2026, F-87: «Vom Besuch zum
+/// Mitglied»): a counter only, with nothing that names a person; the team and
+/// recognisable bots are not counted.
+model PageVisitDay {
+  creatorId String   @map("creator_id") @db.Uuid
+  /// The day in Zurich.
+  day       DateTime @db.Date
+  /// At least 1 (check constraint).
+  visits    Int
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([creatorId, day])
+  @@map("page_visit_days")
 }
 
 /// Clicks on a short link by day (F-48): counters only, with nothing that

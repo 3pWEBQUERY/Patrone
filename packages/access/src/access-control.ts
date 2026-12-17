@@ -30,6 +30,7 @@ import {
   type HeldEntitlement,
   type Member,
   type MemberCursor,
+  type MemberSegmentCounts,
   type MemberSummary,
   type TenantDb,
 } from '@aera/db';
@@ -257,6 +258,8 @@ export interface AccessControl {
     requester: Viewer,
     query: Omit<MemberQuery, 'after' | 'limit'>,
   ): Promise<{ readonly total: number; readonly matching: number }>;
+  /** The size of every segment, without a search; all zero for anyone but the team. */
+  memberSegments(requester: Viewer, creatorId: string): Promise<MemberSegmentCounts>;
   /** One member, for the team; null for anyone who never held a tier there. */
   memberOf(requester: Viewer, creatorId: string, userId: string): Promise<Member | null>;
   /**
@@ -357,6 +360,14 @@ export interface MemberQuery {
   readonly limit: number;
 }
 
+const NO_SEGMENTS: MemberSegmentCounts = Object.freeze({
+  all: 0,
+  new: 0,
+  past_due: 0,
+  canceling: 0,
+  ended: 0,
+  byTier: new Map(),
+});
 const NO_MEMBERS: MemberSummary = Object.freeze({ active: 0, joined: 0, activeByTier: new Map() });
 
 /** What one person may see of a resource: all of it, and its card. */
@@ -961,6 +972,12 @@ export function createAccessControl({
       if (!(await isTeam(requester, query.creatorId))) return { total: 0, matching: 0 };
       const at = now();
       return db.members.count({ ...query, now: at, newSince: newMembersSince(at) });
+    },
+
+    async memberSegments(requester, creatorId) {
+      if (!(await isTeam(requester, creatorId))) return NO_SEGMENTS;
+      const at = now();
+      return db.members.segments(creatorId, at, newMembersSince(at));
     },
 
     async memberOf(requester, creatorId, userId) {

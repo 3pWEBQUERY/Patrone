@@ -106,6 +106,13 @@ export function addCalendarMonths(day: CalendarDate, count: number): CalendarDat
   return { year: at.getUTCFullYear(), month: at.getUTCMonth() + 1, day: 1 };
 }
 
+/** The Monday of the week a day falls in (images of 16.12.2026: «diese Woche»). */
+export function startOfWeek(day: CalendarDate): CalendarDate {
+  // getUTCDay: 0 is Sunday, 1 Monday.
+  const weekday = new Date(Date.UTC(day.year, day.month - 1, day.day)).getUTCDay();
+  return addDays(day, -((weekday + 6) % 7));
+}
+
 /** The last day of the month of a day. */
 export function lastDayOfMonth(day: CalendarDate): CalendarDate {
   return addDays(addCalendarMonths(day, 1), -1);

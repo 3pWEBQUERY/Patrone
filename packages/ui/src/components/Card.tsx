@@ -9,13 +9,16 @@ export interface CardProps {
   action?: ReactNode;
   children?: ReactNode;
   className?: string | undefined;
+  /** Anchor for a jump link to this card. */
+  id?: string | undefined;
 }
 
 /** Studio card: a titled section with the asymmetric corner. */
-export function Card({ title, sub, action, children, className }: CardProps) {
+export function Card({ title, sub, action, children, className, id }: CardProps) {
   const titleId = useId();
   return (
     <section
+      id={id}
       className={[styles.card, className].filter(Boolean).join(' ')}
       aria-labelledby={titleId}
     >

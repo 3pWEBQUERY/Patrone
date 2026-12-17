@@ -146,6 +146,8 @@ export interface StudioInboxProps {
   csrfToken: string;
   /** Each read of the list tells the paid messages still open (the task on «Start»). */
   onOpen: (open: OpenInbox) => void;
+  /** A conversation to show at once, e.g. from «Nachricht schreiben» in «Mitglieder». */
+  initialOpenId?: string | null;
 }
 
 /**
@@ -154,12 +156,12 @@ export interface StudioInboxProps {
  * settings, the team member's own e-mails and the templates. What the team
  * may read and send is decided by the API.
  */
-export function StudioInbox({ view, csrfToken, onOpen }: StudioInboxProps) {
+export function StudioInbox({ view, csrfToken, onOpen, initialOpenId = null }: StudioInboxProps) {
   const t = useTranslations('studio.community');
   const general = useGeneralError();
   const toast = useToast();
   const { creatorId } = view;
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(initialOpenId);
   const [listVersion, setListVersion] = useState(0);
   const [conversationVersion, setConversationVersion] = useState(0);
   const [templates, setTemplates] = useState<TemplatesView | null>(null);
@@ -203,8 +205,9 @@ export function StudioInbox({ view, csrfToken, onOpen }: StudioInboxProps) {
     document.querySelector<HTMLElement>(`[data-open-conversation="${id}"]`)?.focus();
   }, [openId]);
 
+  // Images of 16.12.2026 (F-87): the messages wide, the inbox's settings beside.
   return (
-    <>
+    <div className={styles.studioSplit}>
       <Card title={t('inbox')} sub={t('inboxSub')}>
         <ConversationList
           creatorId={creatorId}
@@ -229,18 +232,25 @@ export function StudioInbox({ view, csrfToken, onOpen }: StudioInboxProps) {
           />
         )}
       </Card>
-      {settings !== null && (
-        <SettingsCard view={view} csrfToken={csrfToken} settings={settings} onSaved={setSettings} />
-      )}
-      {templates !== null && (
-        <TemplatesCard
-          creatorId={creatorId}
-          csrfToken={csrfToken}
-          templates={templates}
-          onChange={setTemplates}
-        />
-      )}
-    </>
+      <div className={styles.studioSide}>
+        {settings !== null && (
+          <SettingsCard
+            view={view}
+            csrfToken={csrfToken}
+            settings={settings}
+            onSaved={setSettings}
+          />
+        )}
+        {templates !== null && (
+          <TemplatesCard
+            creatorId={creatorId}
+            csrfToken={csrfToken}
+            templates={templates}
+            onChange={setTemplates}
+          />
+        )}
+      </div>
+    </div>
   );
 }
 

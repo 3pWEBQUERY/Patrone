@@ -1103,25 +1103,21 @@
   },
   "studio": {
     "members": {
-      "filterAll": "All",
-      "filterNew": "New, 30 days",
-      "filterPastDue": "Payment due",
-      "filterCancelled": "Cancelled",
+      "filterAll": "All {count}",
+      "filterNew": "New this week {count}",
+      "filterPastDue": "Payment failed {count}",
+      "filterCancelled": "Cancelled {count}",
       "statusActive": "Active",
-      "statusPastDue": "Payment due",
+      "statusPastDue": "Payment failed",
       "statusCancelled": "Cancelled",
       "statusPaused": "Paused",
-      "export": "Export list",
-      "search": "Name or e-mail",
+      "export": "Export CSV",
+      "search": "Search members",
       "searchLabel": "Search members",
       "segmentsLegend": "Filter members",
       "columnTier": "Tier",
       "columnSince": "Member since",
       "columnStatus": "Status",
-      "columnNote": "Note",
-      "writeNote": "Write a note",
-      "writeNoteFor": "Write a note for {email}",
-      "count": "{shown} of {total} shown",
       "nobody": "Nobody found",
       "nobodyText": "Change the search or the filter.",
       "none": "No members yet",
@@ -1144,7 +1140,30 @@
       "saveNote": "Save note",
       "noteSaved": "Note saved.",
       "noteRemoved": "Note removed.",
-      "columnName": "Name"
+      "filterCanceling": "Cancellation pending {count}",
+      "filterTier": "{name} {count}",
+      "statusNew": "New",
+      "cancelsOn": "Ends on {date}",
+      "columnMember": "Member",
+      "columnRevenue": "Total revenue",
+      "range": "1 to {shown} of {total}",
+      "detailLabel": "Member {name}",
+      "tierSince": "{tier} since {date}",
+      "revenue": "Total revenue",
+      "purchases": "Purchases",
+      "messages": "Paid messages",
+      "history": "History",
+      "historyNone": "No payment yet.",
+      "eventPurchase": "Purchase: {subject}",
+      "eventPayment": "Payment {tier}",
+      "eventPaymentGone": "Membership payment",
+      "eventChange": "Change from {from} to {to}",
+      "eventRefund": "Refund: {what}",
+      "eventDispute": "Chargeback: {what}",
+      "eventRefundFailed": "Refund failed: {what}",
+      "eventDisputeWon": "Chargeback won: {what}",
+      "writeMessage": "Write a message",
+      "detailFailed": "The member could not be loaded."
     },
     "export": {
       "membersFile": "aera-members-{day}.csv",
@@ -1157,7 +1176,7 @@
       "columnNote": "Note",
       "statusActive": "Active",
       "statusEnded": "Cancelled",
-      "statusPastDue": "Payment due",
+      "statusPastDue": "Payment failed",
       "statusPaused": "Paused",
       "tierGone": "Deleted tier",
       "deletedAccount": "Deleted account",
@@ -1190,7 +1209,8 @@
       "income": "Income",
       "insights": "Insights",
       "settings": "Settings",
-      "more": "More"
+      "more": "More",
+      "panel": "Your page in the studio"
     },
     "metaTitle": "Studio · {name} – Aera",
     "table": "{title} table",
@@ -1219,7 +1239,12 @@
       "inboxSub": "Without an answer, fans get their money back.",
       "inboxOpen": "Open the inbox",
       "memberLoadFailed": "The member could not be loaded.",
-      "allIncome": "All income"
+      "allIncome": "All income",
+      "vsYesterday": "{change} compared with yesterday",
+      "newMembersWeekNote": "this week",
+      "mrrSub": "Trend over the last 6 months",
+      "mrrNone": "No recurring revenue yet",
+      "mrrNoneText": "The trend fills up as soon as fans become members."
     },
     "content": {
       "write": "Write a post",
@@ -1228,10 +1253,8 @@
       "filterAll": "All {count}",
       "filterLive": "Published {count}",
       "filterDrafts": "Drafts {count}",
-      "columnTitle": "Title",
       "columnStatus": "Status",
       "columnAccess": "Access",
-      "columnDate": "Date",
       "columnSales": "Purchases",
       "columnRevenue": "Revenue",
       "noneInFilter": "Nothing in this selection",
@@ -1239,7 +1262,20 @@
       "noPosts": "No post yet",
       "noPostsText": "A text is enough to start. You decide who may read it.",
       "more": "Load more",
-      "collectionsEdit": "Edit collections"
+      "filterScheduled": "Scheduled {count}",
+      "search": "Search posts",
+      "searchLabel": "Search posts by title",
+      "columnPost": "Post",
+      "columnViews": "Views",
+      "scheduledOn": "Scheduled, {date}",
+      "noneFound": "No post found",
+      "noneFoundText": "No title contains these words. Try a part of them.",
+      "planned": "Scheduled",
+      "plannedWeek": "This week",
+      "plannedDay": "{day}: {count, plural, =0 {nothing scheduled} one {# post scheduled} other {# posts scheduled}}",
+      "plannedNone": "Nothing scheduled",
+      "plannedNoneText": "When writing a post, choose when it goes live. It then shows here.",
+      "plannedMore": "{count, plural, one {and # more} other {and # more}}"
     },
     "offers": {
       "tiers": "Tiers",
@@ -1276,7 +1312,10 @@
       "monthsSuffix": "months",
       "saveDiscount": "Save discount",
       "discountSaved": "Discount saved.",
-      "discountLoadFailed": "The discount could not be loaded."
+      "discountLoadFailed": "The discount could not be loaded.",
+      "perMonth": "per month",
+      "membersCount": "{count, plural, one {# member} other {# members}}",
+      "editTier": "Edit"
     },
     "community": {
       "inbox": "Inbox",
@@ -1684,7 +1723,16 @@
       "revenue": "Revenue",
       "views": "Views",
       "purchaseRate": "Purchase rate",
-      "loadFailed": "The insights could not be loaded."
+      "loadFailed": "The insights could not be loaded.",
+      "perMember": "Revenue per member",
+      "perMemberNote": "Recurring monthly revenue per active member",
+      "funnel": "From visit to member",
+      "funnelSub": "Last 30 days.",
+      "funnelVisits": "Visits",
+      "funnelPreviews": "Frosted preview seen",
+      "funnelCheckouts": "Checkout opened",
+      "funnelMembers": "Became a member",
+      "funnelLabel": "{name}: {count}"
     },
     "shortLinks": {
       "title": "Short links",
@@ -1776,12 +1824,29 @@
       "madeWithText": "The note at the foot of your page. On the Pro plan you can hide it.",
       "pro": "Pro",
       "madeWithOn": "The «Made with Aera» note is back on your page.",
-      "madeWithOff": "The «Made with Aera» note is hidden."
+      "madeWithOff": "The «Made with Aera» note is hidden.",
+      "jump": "Parts of the settings"
     },
     "channels": {
       "direct": "Direct",
       "search": "Search",
       "unknown": "Unknown"
+    },
+    "subtitle": {
+      "start": "Here is what happened today.",
+      "content": "Everything you publish.",
+      "offers": "How you earn money.",
+      "community": "Messages to you.",
+      "live": "Your streams, one place.",
+      "members": "Who supports you.",
+      "income": "What reaches you.",
+      "insights": "What works.",
+      "settings": "How your studio works."
+    },
+    "greeting": {
+      "morning": "Good morning, {name}",
+      "day": "Good afternoon, {name}",
+      "evening": "Good evening, {name}"
     }
   },
   "email": {

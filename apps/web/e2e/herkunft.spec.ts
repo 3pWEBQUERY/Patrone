@@ -143,16 +143,25 @@ test.describe('Herkunft', () => {
     await expect(byChannel.locator('[data-meters] li')).toHaveCount(1);
     await expect(byChannel.locator('[data-meters] li')).toContainText('Instagram');
     await expect(byChannel.locator('[data-meters] li')).toContainText(/5\.00/);
+    // From a visit to a membership (F-87): the guest's arrival, the fan's and
+    // the reload count; one checkout, one member.
+    const funnel = card(page, 'Vom Besuch zum Mitglied').locator('[data-meters] li');
+    await expect(funnel).toHaveCount(4);
+    const visits = Number(
+      (await funnel.first().locator('span').last().textContent())?.replace(/\D/g, ''),
+    );
+    expect(visits).toBeGreaterThanOrEqual(3);
+    await expect(page.getByRole('img', { name: 'Kasse geöffnet: 1' })).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Mitglied geworden: 1' })).toBeVisible();
     await expectNoBlockingFindings(page);
 
-    // The member's dialog names the channel.
+    // The member's column names the channel (images of 16.12.2026).
     await page.goto('/studio/mitglieder');
     const member = page.getByRole('button', { name: fan.email, exact: true });
     await hydrated(member);
     await member.click();
-    const dialog = page.getByRole('dialog', { name: fan.email });
-    await expect(dialog.locator('[data-member-origin]')).toHaveText('Herkunft: Instagram');
-    await page.keyboard.press('Escape');
+    const column = page.getByRole('region', { name: fan.email });
+    await expect(column.locator('[data-member-origin] dd')).toHaveText('Instagram');
 
     // Deleted, the link no longer counts; the member keeps the channel.
     await page.goto('/studio/auswertungen');

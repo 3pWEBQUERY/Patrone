@@ -127,10 +127,10 @@ test.describe('component overview', () => {
     await expect(tips).toBeChecked();
     await expect(page.getByRole('switch', { name: /Forum/ })).toBeDisabled();
 
-    const all = page.getByRole('radio', { name: 'Alle' });
+    const all = page.getByRole('radio', { name: 'Alle 0' });
     await all.focus();
     await page.keyboard.press('ArrowRight');
-    await expect(page.getByRole('radio', { name: 'Neu, 30 Tage' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Neu diese Woche 0' })).toBeChecked();
 
     const membership = page.getByRole('radio', { name: 'Mitgliedschaft' });
     await membership.focus();

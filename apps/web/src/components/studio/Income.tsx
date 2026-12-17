@@ -125,6 +125,7 @@ export function RecentPayments({
   onAll: () => void;
 }) {
   const t = useTranslations('studio');
+  const columnsT = useTranslations('studio.income.columns');
   const format = useFormatter();
   const money = useMoney();
   const fan = useFan();
@@ -144,16 +145,25 @@ export function RecentPayments({
         <None title={t('start.noPayments')}>{t('start.noPaymentsText')}</None>
       ) : (
         <ReadTable title={t('start.payments')}>
+          {/* Images of 16.12.2026 (F-87): who, what, gross and net, as in «Einnahmen». */}
           <table className={styles.grid} data-recent-payments>
+            <thead>
+              <tr>
+                <th scope="col">{columnsT('fan')}</th>
+                <th scope="col">{columnsT('kind')}</th>
+                <th scope="col" className={styles.num}>
+                  {columnsT('gross')}
+                </th>
+                <th scope="col" className={styles.num}>
+                  {columnsT('net')}
+                </th>
+              </tr>
+            </thead>
             <tbody>
               {payments.map((payment) => (
                 <tr key={payment.id}>
                   <td>
                     <b>{fan(payment.fan)}</b>
-                    <small>{titleOf(words({ type: 'booking', booking: payment }))}</small>
-                  </td>
-                  <td className={styles.num}>
-                    <b>{money(payment.gross, payment.currency)}</b>
                     <small>
                       {format.dateTime(new Date(payment.bookedAt), {
                         day: 'numeric',
@@ -161,6 +171,11 @@ export function RecentPayments({
                         timeZone: PLATFORM_TIME_ZONE,
                       })}
                     </small>
+                  </td>
+                  <td>{titleOf(words({ type: 'booking', booking: payment }))}</td>
+                  <td className={styles.num}>{money(payment.gross, payment.currency)}</td>
+                  <td className={styles.num}>
+                    <b>{money(payment.net, payment.currency)}</b>
                   </td>
                 </tr>
               ))}
