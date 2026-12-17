@@ -563,3 +563,63 @@ Teil 4 (Aktionen, PRD E-10) ist in drei Stücke geteilt: 4a Rabattcodes in Proze
   - 2 von 2.
 - Ganzer Browser-Lauf (Chromium, 1440 und 390 px): 320 von 320 grün (22.4 min).
 - Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 4b: Codes mit Probezeit (17.12.2026)
+
+Regeln aus F-92, Punkt 3 (Antwort von Alexander vom 17.12.2026): Der Fan gibt eine Zahlungsart an, bezahlt nichts und hat sofort vollen Zugang. 3 Tage vor dem Ende kommt eine E-Mail. Danach wird abgebucht, ausser der Fan hat gekündigt. Je Fan und Seite gibt es eine Probezeit. Fotos:
+- `bilder/31-studio/angebote-1440-aera.jpg`, `-1440-bild-aera.jpg` und `-390-aera.jpg` (erneuert, jetzt mit `PROBE14`);
+- `bilder/31-studio/probezeit-1440-aera.jpg` und `-390-aera.jpg` (neu: «Mitglied werden» mit eingelöstem Probezeit-Code).
+
+### Was gebaut ist
+
+- **Daten (Migration `20261217230000_probezeit`):**
+  - `promo_codes.kind` ist `percent` oder `trial`. Ein Code mit Probezeit hat 1 bis 30 Tage (`trial_days`) und weder Prozent noch Monate; die Prüfung `promo_codes_terms` hält das fest. Die Bedingungen bleiben unveränderlich (Trigger wie in 4a, jetzt mit Art und Tagen).
+  - `subscriptions.trial_ends_at` hält das Ende der Probezeit, wie Stripe es meldet. `trial_mailed_at` hält fest, dass die Erinnerung verschickt ist; sie geht nur mit einer Probezeit (`subscriptions_trial_mailed`).
+  - «Eine Probezeit je Fan und Seite» folgt aus «nur für neue Mitglieder» (Trigger AE038 und API, wie in 4a).
+- **Stripe:**
+  - Checkout mit `subscription_data.trial_period_days`, `trial_settings.end_behavior.missing_payment_method: 'cancel'` und `payment_method_collection: 'always'`. Mit gespeicherter Zahlungsart (TWINT oder Karte) bekommt das Abo dieselben Angaben.
+  - `trialing` heisst bei Aera «aktiv». Die erste Rechnung über null läuft wie bei 100 % über `coverFreeInvoice`: Die Mitgliedschaft beginnt ohne Buchung und ohne Gebühr, der Zugang gilt bis zum Ende der Probezeit.
+  - Am Ende bucht Stripe den vollen Preis als gewöhnliche Verlängerung. Schlägt sie fehl, greift die Zahlungsrettung wie bei jeder Verlängerung.
+  - Stripe behält `trial_end` auch nach der Probezeit. Meldet Stripe keine Probezeit mehr (ein anderer Stand als `trialing` oder `incomplete`), endet sie für Aera spätestens jetzt, auch wenn die Uhr von Aera das geplante Ende noch nicht erreicht hat.
+- **Erinnerung:**
+  - Worker-Auftrag `trials` alle 15 Minuten (Planer `payments-trials`). Er schickt die E-Mail «Deine Probezeit bei … endet bald» an alle, deren Probezeit in den nächsten `TRIAL_REMINDER_DAYS` Tagen endet (Vorgabe 3, höchstens 30; Konfiguration, wie in CLAUDE.md für Fristen verlangt).
+  - Gekündigte Mitgliedschaften bekommen keine Erinnerung. Jede Mitgliedschaft bekommt sie höchstens einmal (Job-ID und `trial_mailed_at`).
+  - Die Willkommensmail sagt bei einer Probezeit «Deine Probezeit läuft bis …» und «Erste Zahlung am …: … Kündigst du vorher, bezahlst du nichts.» Beide Mails gibt es in de-CH und en.
+- **API:**
+  - «Aktion anlegen» nimmt `kind` und `trialDays`. «Prüfen» und «Beitreten» geben Art und Tage zurück; der Preis nach der Probezeit ist der volle Preis.
+  - Die Ansicht unter «Mitgliedschaften» hat `trial: { until }`.
+- **Studio («Angebote»):** Im Dialog «Aktion anlegen» wählt der Creator «Rabatt» oder «Probezeit». Bei «Probezeit» ersetzt das Feld «Tage» (1 bis 30, Vorgabe 7) die Felder für Rabatt und Dauer. In der Liste steht «14 Tage gratis auf alle Stufen», darunter «mit Zahlungsart, danach voller Preis».
+- **Seite («Mitglied werden»):** «PROBE14: 14 Tage gratis testen. Du gibst eine Zahlungsart an und bezahlst erst danach. Kündigst du vorher, bezahlst du nichts.» Darüber steht «14 Tage gratis, danach CHF 12 im Monat.»
+- **Konto («Mitgliedschaften»):** «Probezeit bis …. Kündigst du vorher, bezahlst du nichts.» und «Erste Zahlung am …: CHF 5 im Monat». Nach der Probezeit steht wieder «Nächste Zahlung am …».
+
+### Entscheide in diesem Teil
+
+- **In der Probezeit:** Kündigen geht und wirkt auf das Ende der Probezeit, es wird also nichts abgebucht. Pausieren, Stufe oder Zeitraum wechseln und der Rabatt bei Kündigung werden nicht angeboten («In der Probezeit kannst du nicht pausieren.», «Erst nach der Probezeit»). Eine Pause oder ein Wechsel würde bei Stripe die Probezeit beenden oder verschieben, und ein Rabatt auf «nichts» ergibt keinen Sinn.
+- **Kurze Probezeit:** Dauert sie höchstens so lange wie die Frist der Erinnerung (zum Beispiel 2 Tage), geht die Erinnerung beim nächsten Lauf des Auftrags hinaus, also gleich nach dem Beitreten.
+- **Rabatt und Probezeit schliessen sich aus.** Ein Code ist entweder das eine oder das andere (F-92, Punkt 1). Eine Mitgliedschaft hat höchstens einen Code.
+
+### Abweichungen vom Bild
+
+- Auf Bild 8 heisst der Code `PROBE7`; im Foto steht `PROBE14`. Namen und Zahlen auf den Bildern sind Beispiele.
+- Im Dialog «Mitglied werden» steht bei einer Probezeit weiter «Kündigen kannst du jederzeit, auf das Ende der bezahlten Zeit.» Der Satz stimmt (gekündigt wird auf das Ende der Probezeit), passt aber nicht genau. Ein eigener Satz für die Probezeit wäre besser; die Vorlage hat keinen.
+
+### Tests
+
+- `domain`: Bedingungen je Art, `inTrial`, `trialReminderDue`, keine Pause, kein Wechsel und kein Rabatt bei Kündigung in der Probezeit (665 Tests, Zweige 97.39 %).
+- `db`: Codes mit Probezeit anlegen und Prüfungen der Tabelle, `trialsEnding`, `markTrialMailed` (674, Zweige 91.14 %).
+- `payments`: Tage an Stripe, `trial_end` lesen, Ende der Probezeit nach dem Stand bei Stripe, Ersatz-Anbieter mit `startTrial` (146, Zweige 95.9 %).
+- `email`: Willkommensmail mit Probezeit und Erinnerung, de-CH und en (124).
+- `config`: `TRIAL_REMINDER_DAYS` (82).
+- `worker`: Beitreten mit Probezeit (ganzer Ablauf mit Erinnerung, nur einmal); gekündigt, niemand, noch nicht fällig; Fehler beim Verschicken (318, Zweige 90.12 %).
+- `api`: Code mit Probezeit anlegen, prüfen, einlösen; in der Probezeit Pause 409 `trial`, kein Rabatt bei Kündigung, Wechsel 409 `trial`, Kündigung auf das Ende der Probezeit; ein zweiter Versuch wird als `promo_not_new` abgelehnt (1170, Zweige 92.84 %).
+- `web`: `studio/promos.test.ts` mit Probezeit, `page/join.test.ts`, `memberships/model.test.ts` (525).
+- `pnpm turbo run lint typecheck test`: 42 von 42 Aufgaben grün. `pnpm format:check`: grün.
+- Browser `e2e/aktionen.spec.ts` bei 1440 und 390 px mit axe, neu «a trial code opens the tier for free days, reminds before their end and then charges»:
+  - Der Creator legt TESTEN an (2 Tage); 31 Tage werden am Feld abgelehnt.
+  - Der Fan löst den Code ein, sieht «2 Tage gratis, danach CHF 5 im Monat.», hinterlegt eine Zahlungsart und ist Mitglied. Bei Stripe steht das Abo auf `trialing` mit einer Rechnung über 0.
+  - Willkommensmail mit Probezeit; unter «Mitgliedschaften» «Probezeit bis …» und «Erste Zahlung am …: CHF 5 im Monat».
+  - Der Auftrag `trials` schickt die Erinnerung «am … bezahlst du CHF 5.00 im Monat».
+  - Die Uhr von Stripe springt ans Ende: Rechnungen 0 und 500 bezahlt, die Probezeit verschwindet aus der Ansicht, «Nächste Zahlung am …» steht da. Das Studio zählt «1 Einlösung».
+  - 4 von 4 (beide Tests der Datei bei beiden Breiten).
+- Ganzer Browser-Lauf (Chromium, 1440 und 390 px): 322 von 322 grün (19.7 min).
+- Foto-Ablauf `report/studio-31`: 2 von 2.

@@ -541,6 +541,7 @@ function membershipNotice(
     price,
     date: day(job.date),
     from: job.from === null ? '' : day(job.from),
+    trial: job.event === 'joined' && job.trial ? 'yes' : 'no',
   };
   const body = format(job.locale, texts.body, values);
   const fact = format(job.locale, texts.fact, values);

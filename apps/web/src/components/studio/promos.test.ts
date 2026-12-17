@@ -15,6 +15,9 @@ const bounds: PromoBounds = {
   monthsMin: 1,
   monthsMax: 12,
   monthsDefault: 3,
+  trialDaysMin: 1,
+  trialDaysMax: 30,
+  trialDaysDefault: 7,
 };
 
 describe('«Aktion anlegen»', () => {
@@ -22,8 +25,10 @@ describe('«Aktion anlegen»', () => {
     const form = { ...emptyPromoForm(bounds), code: ' winter20 ' };
     expect(emptyPromoForm(bounds)).toEqual({
       code: '',
+      kind: 'percent',
       percent: '20',
       duration: '3',
+      trialDays: '7',
       tierId: '',
       lastDay: '',
       max: '',
@@ -32,8 +37,10 @@ describe('«Aktion anlegen»', () => {
       ok: true,
       body: {
         code: 'WINTER20',
+        kind: 'percent',
         percent: 20,
         months: 3,
+        trialDays: null,
         tierId: null,
         lastDay: null,
         maxRedemptions: null,
@@ -55,8 +62,10 @@ describe('«Aktion anlegen»', () => {
       ok: true,
       body: {
         code: 'WINTER20',
+        kind: 'percent',
         percent: 100,
         months: null,
+        trialDays: null,
         tierId: 'tier-1',
         lastDay: '2026-12-31',
         maxRedemptions: 50,
@@ -82,6 +91,32 @@ describe('«Aktion anlegen»', () => {
     expect(field({ max: '0' })).toBe('max');
     expect(field({ max: 'viele' })).toBe('max');
     expect(field({ max: '10000000' })).toBe('max');
+  });
+
+  it('sends a trial with its free days only, whatever the discount fields hold (F-92, point 3)', () => {
+    const form = { ...emptyPromoForm(bounds), code: 'testen', kind: 'trial' as const };
+    expect(checkPromoForm({ ...form, percent: 'x', duration: '0' }, bounds)).toEqual({
+      ok: true,
+      body: {
+        code: 'TESTEN',
+        kind: 'trial',
+        percent: null,
+        months: null,
+        trialDays: 7,
+        tierId: null,
+        lastDay: null,
+        maxRedemptions: null,
+      },
+    });
+    const field = (trialDays: string) => {
+      const check = checkPromoForm({ ...form, trialDays }, bounds);
+      return check.ok ? null : check.field;
+    };
+    expect(field('0')).toBe('trialDays');
+    expect(field('31')).toBe('trialDays');
+    expect(field('2,5')).toBe('trialDays');
+    expect(field('30')).toBeNull();
+    expect(promoFieldOf('promo_trial_days')).toBe('trialDays');
   });
 
   it('maps the answers of the API to their fields', () => {

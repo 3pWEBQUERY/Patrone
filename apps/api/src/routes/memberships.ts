@@ -120,12 +120,18 @@ const joinView = z.object({
   interval: z.enum(MEMBERSHIP_INTERVALS),
   /** The checkout ends unpaid at this time; null when paid with the mandate. */
   expiresAt: z.date().nullable(),
-  /** The promo code redeemed, and what the fan pays with it at first; null without. */
+  /**
+   * The promo code redeemed, and what the fan pays with it per period (after
+   * a trial's free days: the full price); null without.
+   */
   promo: z
     .object({
       code: z.string(),
-      percent: z.number().int(),
+      /** Null for a trial (F-92, point 3). */
+      percent: z.number().int().nullable(),
       months: z.number().int().nullable(),
+      /** A trial's free days; null for a discount. */
+      trialDays: z.number().int().nullable(),
       amount: z.number().int(),
     })
     .nullable(),
@@ -307,9 +313,13 @@ export const membershipRoutes: FastifyPluginAsyncZod<MembershipRouteDeps> = asyn
             ? null
             : {
                 code: promo.code,
-                percent: promo.discount.percent,
-                months: promo.discount.months,
-                amount: discountedAmount(membership.amount, promo.discount.percent),
+                percent: promo.discount?.percent ?? null,
+                months: promo.discount?.months ?? null,
+                trialDays: promo.trialDays,
+                amount:
+                  promo.discount === null
+                    ? membership.amount
+                    : discountedAmount(membership.amount, promo.discount.percent),
               },
       };
 
@@ -324,6 +334,7 @@ export const membershipRoutes: FastifyPluginAsyncZod<MembershipRouteDeps> = asyn
             paymentMethodId: mandate.providerPaymentMethodId,
             automaticTax: config.checkout.automaticTax,
             discount: promo?.discount ?? null,
+            trialDays: promo?.trialDays ?? null,
             idempotencyKey: `membership/${membership.id}/subscription`,
           });
         } catch (error) {
@@ -351,6 +362,7 @@ export const membershipRoutes: FastifyPluginAsyncZod<MembershipRouteDeps> = asyn
           automaticTax: config.checkout.automaticTax,
           excludeTwint: hasMandate,
           discount: promo?.discount ?? null,
+          trialDays: promo?.trialDays ?? null,
           idempotencyKey: `membership/${membership.id}/checkout`,
         });
         if (checkout.clientSecret === null) throw new Error('An open checkout without its secret');

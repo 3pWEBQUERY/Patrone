@@ -177,12 +177,17 @@ export function joinFieldProblemOf(code: string): JoinProblems | null {
 
 // ── A promo code (F-92) ────────────────────────────────────────────────
 
-/** POST /v1/creators/:creatorId/promo-codes/check: the code and its discount. */
+/** POST /v1/creators/:creatorId/promo-codes/check: the code and its discount or trial. */
 export interface PromoQuote {
   readonly code: string;
-  readonly percent: number;
-  /** Null: as long as the membership runs. */
+  /** percent: a discount; trial: free days before the first payment (F-92, point 3). */
+  readonly kind: 'percent' | 'trial';
+  /** The discount; null for a trial. */
+  readonly percent: number | null;
+  /** Null: as long as the membership runs (and for a trial). */
   readonly months: number | null;
+  /** A trial's free days; null for a discount. */
+  readonly trialDays: number | null;
 }
 
 /** The request to check a code for the tier, rhythm and currency of the join. */
@@ -196,9 +201,13 @@ export function promoCheckOf(
   return { code, tierId: item.tierId, interval, currency: joinPrice(item, interval).currency };
 }
 
-/** The first price with a checked code, as the provider charges it. */
+/**
+ * The price per period with a checked code, as the provider charges it: less
+ * the discount; after a trial's free days, the full price.
+ */
 export function promoPrice(item: JoinItem, interval: Interval, quote: PromoQuote): Price {
   const price = joinPrice(item, interval);
+  if (quote.percent === null) return price;
   return { amount: discountedAmount(price.amount, quote.percent), currency: price.currency };
 }
 

@@ -5,6 +5,7 @@ import {
   normalizePromoCode,
   PLATFORM_TIME_ZONE,
   PROMO_CODE_PATTERN,
+  PROMO_KINDS,
   promoLastDay,
   promoRefusal,
   type PromoRefusal,
@@ -21,9 +22,14 @@ import { ApiError } from './errors.js';
 export const promoCodeView = z.object({
   id: z.string(),
   code: z.string(),
-  percent: z.number().int(),
-  /** Null: as long as the membership runs. */
+  /** percent: a discount; trial: free days before the first payment (F-92, point 3). */
+  kind: z.enum(PROMO_KINDS),
+  /** The discount; null for a trial. */
+  percent: z.number().int().nullable(),
+  /** Null: as long as the membership runs (and for a trial). */
   months: z.number().int().nullable(),
+  /** A trial's free days; null for a discount. */
+  trialDays: z.number().int().nullable(),
   /** Null: every paid tier. */
   tierId: z.string().nullable(),
   /** The last day it can be redeemed on (YYYY-MM-DD, Zurich); null: without an end. */
@@ -46,8 +52,10 @@ export function promoCodeViewOf(row: PromoCodeRow, now: Date): z.infer<typeof pr
   return {
     id: row.id,
     code: row.code,
+    kind: row.kind,
     percent: row.percent,
     months: row.months,
+    trialDays: row.trialDays,
     tierId: row.tierId,
     lastDay:
       row.endsAt === null ? null : formatCalendarDate(promoLastDay(PLATFORM_TIME_ZONE, row.endsAt)),
@@ -73,11 +81,17 @@ export function promoProblem(problem: PromoProblem): ApiError {
   return new ApiError(422, `promo_${problem}`, messages[problem]);
 }
 
-/** A code a fan may redeem for a tier now, with its discount for the provider. */
+/**
+ * A code a fan may redeem for a tier now, with what it gives at the
+ * provider: a discount, or a trial's free days (F-92, point 3).
+ */
 export interface RedeemablePromo {
   readonly id: string;
   readonly code: string;
-  readonly discount: MembershipDiscount;
+  /** Null for a trial. */
+  readonly discount: MembershipDiscount | null;
+  /** Null for a discount. */
+  readonly trialDays: number | null;
 }
 
 /**
@@ -102,5 +116,10 @@ export async function redeemablePromo(
   if (input.fan !== null && (await promoBlockedFor(tenant, input.fan, row.id))) {
     throw promoProblem('not_new');
   }
-  return { id: row.id, code: row.code, discount: { percent: row.percent, months: row.months } };
+  return {
+    id: row.id,
+    code: row.code,
+    discount: row.percent === null ? null : { percent: row.percent, months: row.months },
+    trialDays: row.trialDays,
+  };
 }

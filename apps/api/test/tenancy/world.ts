@@ -660,8 +660,10 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   if (shortLink.kind !== 'created') throw new Error('The short link of A was not made');
   const promo = await createPromoCode(tenantA, {
     code: 'GEHEIMQZX7',
+    kind: 'percent',
     percent: 35,
     months: 2,
+    trialDays: null,
     tierId: null,
     endsAt: null,
     maxRedemptions: null,

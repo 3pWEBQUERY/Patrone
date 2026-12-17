@@ -26,7 +26,8 @@ import { promoCouponId, retentionCouponId } from './stripe-memberships.js';
  * the two prices; Stripe charges the difference for the rest of the period.
  * A promo code's coupon (F-92) ends after its months, counted from the
  * start; the discount on cancelling runs on, as before. An invoice of 0 is
- * paid without a payment, as at Stripe.
+ * paid without a payment, as at Stripe. A trial (F-92, point 3) begins with
+ * an invoice of 0 for its days; `renew` ends it with the first charge.
  */
 
 type MembershipMethod =
@@ -340,6 +341,39 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
     return Math.round((amount * (100 - Number(percent))) / 100);
   }
 
+  /** Begins a trial of `days`: an invoice of 0 for them, as at Stripe (F-92, point 3). */
+  function startTrial(
+    current: ProviderSubscription,
+    days: number,
+    at: Date,
+  ): { subscription: ProviderSubscription; invoice: ProviderInvoice } {
+    const trialEnd = new Date(at.getTime() + days * DAY);
+    const priceId = current.priceId ?? '';
+    const invoice = bill(
+      current,
+      {
+        amount: 0,
+        reason: 'subscription_create',
+        periodStart: at,
+        periodEnd: trialEnd,
+        priceId,
+        paid: true,
+      },
+      { at },
+    );
+    return {
+      invoice,
+      subscription: save({
+        ...current,
+        status: 'trialing',
+        periodStart: at,
+        periodEnd: trialEnd,
+        trialEnd,
+        latestInvoiceId: invoice.id,
+      }),
+    };
+  }
+
   /** Starts a new period with `priceId` and charges it. */
   function newPeriod(
     current: ProviderSubscription,
@@ -409,9 +443,11 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
           creatorId: input.creatorId,
           providerSubscriptionId: null,
           amount:
-            input.discount == null
-              ? price.amount
-              : Math.round((price.amount * (100 - input.discount.percent)) / 100),
+            input.trialDays !== undefined && input.trialDays !== null
+              ? 0
+              : input.discount == null
+                ? price.amount
+                : Math.round((price.amount * (100 - input.discount.percent)) / 100),
           currency: price.currency,
           expiresAt: input.expiresAt,
           payment: null,
@@ -441,16 +477,16 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
           paymentMethodId: input.paymentMethodId,
           pendingChange: null,
           couponIds: input.discount == null ? [] : [promoCouponId(input.discount)],
+          trialEnd: null,
           latestInvoiceId: null,
           schedule: null,
         };
         if (input.discount != null) promoSince.set(blank.id, new Date());
-        const { subscription: created } = newPeriod(
-          blank,
-          input.providerPriceId,
-          'subscription_create',
-          { at: new Date() },
-        );
+        const { subscription: created } =
+          input.trialDays === undefined || input.trialDays === null
+            ? newPeriod(blank, input.providerPriceId, 'subscription_create', { at: new Date() })
+            : startTrial(blank, input.trialDays, new Date());
+        if (created.status === 'trialing') return created;
         return save({
           ...created,
           status: created.status === 'active' ? 'active' : 'incomplete',
@@ -838,16 +874,20 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
         paymentMethodId,
         pendingChange: null,
         couponIds: input.discount == null ? [] : [promoCouponId(input.discount)],
+        trialEnd: null,
         latestInvoiceId: null,
         schedule: null,
       };
       if (input.discount != null) promoSince.set(blank.id, at);
-      const { subscription: created, invoice } = newPeriod(
-        blank,
-        input.providerPriceId,
-        'subscription_create',
-        { ...outcome, method, at, fails: false },
-      );
+      const { subscription: created, invoice } =
+        input.trialDays === undefined || input.trialDays === null
+          ? newPeriod(blank, input.providerPriceId, 'subscription_create', {
+              ...outcome,
+              method,
+              at,
+              fails: false,
+            })
+          : startTrial(blank, input.trialDays, at);
       const checkout: ProviderCheckout = {
         ...open,
         clientSecret: null,

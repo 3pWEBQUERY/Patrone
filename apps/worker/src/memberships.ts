@@ -35,6 +35,7 @@ import {
 import {
   discountedAmount,
   discountRuns,
+  inTrial,
   formatMoney,
   isFirstMembershipPayment,
   money,
@@ -628,7 +629,13 @@ async function moveToMandate(
 /** What the member pays at `at`: the price, less a promo code's discount that still runs (F-92). */
 function nextAmountOf(membership: MembershipRow, at: Date): number {
   const { promo, startedAt } = membership;
-  if (promo === null || startedAt === null || !discountRuns(startedAt, promo.months, at)) {
+  // A trial code (F-92, point 3) gives free days, no discount.
+  if (
+    promo === null ||
+    promo.percent === null ||
+    startedAt === null ||
+    !discountRuns(startedAt, promo.months, at)
+  ) {
     return membership.amount;
   }
   return discountedAmount(membership.amount, promo.percent);
@@ -675,6 +682,8 @@ async function sendJoined(
     url: membershipsUrl(deps.platform.webOrigin),
     // F-65: a guest who joined with the address of a member.
     alsoMember: await hasOtherBilledMembership(tenant, membership.userId, membership.id),
+    // F-92 point 3: the next payment is the first, at the end of the trial.
+    trial: inTrial(membership.trialEndsAt, deps.now()),
   };
   await deps.emails.queue([{ id: joinedMailJobId(membership.id), data: mail }]);
   await markMembershipMailed(tenant, membership.id, deps.now());

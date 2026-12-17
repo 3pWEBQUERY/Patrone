@@ -271,6 +271,11 @@ export interface NewMembershipCheckout {
   readonly excludeTwint: boolean;
   /** A promo code's discount; none when left out. */
   readonly discount?: MembershipDiscount | null;
+  /**
+   * A promo code's trial in days (F-92, point 3): the fan gives a payment
+   * method and pays nothing until it ends; none when left out.
+   */
+  readonly trialDays?: number | null;
   readonly idempotencyKey: string;
 }
 
@@ -303,6 +308,8 @@ export interface NewSubscription {
   readonly automaticTax: boolean;
   /** A promo code's discount; none when left out. */
   readonly discount?: MembershipDiscount | null;
+  /** A promo code's trial in days (F-92, point 3); none when left out. */
+  readonly trialDays?: number | null;
   readonly idempotencyKey: string;
 }
 
@@ -367,6 +374,8 @@ export interface ProviderSubscription {
   readonly pendingChange: { readonly priceId: string | null; readonly expiresAt: Date } | null;
   /** The provider's coupons on the subscription. */
   readonly couponIds: readonly string[];
+  /** When a trial ends or ended (F-92, point 3); null without one. */
+  readonly trialEnd: Date | null;
   readonly latestInvoiceId: string | null;
   readonly schedule: ProviderSchedule | null;
 }

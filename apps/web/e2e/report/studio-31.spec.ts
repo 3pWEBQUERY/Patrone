@@ -166,8 +166,9 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     { label: 'sarah', ended: true },
   ]);
   await payMembers(creator.creatorId, tier, 2);
-  // Two promo codes under «Angebote» (part 4a, F-92): one for the tier, for
-  // three months and at most 100 times; one for every tier, without an end.
+  // Three promo codes under «Angebote» (parts 4a and 4b, F-92): one for the
+  // tier, for three months and at most 100 times; one for every tier, without
+  // an end; and a trial of 14 days for every tier.
   const year = new Date().getFullYear();
   for (const code of [
     {
@@ -181,6 +182,16 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     {
       code: 'FREUNDE',
       percent: 10,
+      months: null,
+      tierId: null,
+      lastDay: null,
+      maxRedemptions: null,
+    },
+    {
+      code: 'PROBE14',
+      kind: 'trial',
+      percent: null,
+      trialDays: 14,
       months: null,
       tierId: null,
       lastDay: null,
@@ -292,7 +303,16 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     .click();
 
   // «Mitglied werden» with WINTER20 applied (part 4a): a guest on the page.
-  {
+  // The join dialog with a percent code (4a) and with a trial code (4b).
+  for (const promo of [
+    { code: 'winter20', applied: 'WINTER20: 20 % Rabatt für 3 Monate.', photo: 'aktionscode' },
+    {
+      code: 'probe14',
+      applied:
+        'PROBE14: 14 Tage gratis testen. Du gibst eine Zahlungsart an und bezahlst erst danach. Kündigst du vorher, bezahlst du nichts.',
+      photo: 'probezeit',
+    },
+  ]) {
     const guest = await page
       .context()
       .browser()
@@ -311,12 +331,12 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     await join.click();
     const joining = visitor.getByRole('dialog', { name: 'Mitglied werden' });
     await joining.getByRole('button', { name: 'Aktionscode eingeben' }).click();
-    await joining.getByRole('textbox', { name: 'Aktionscode' }).fill('winter20');
+    await joining.getByRole('textbox', { name: 'Aktionscode' }).fill(promo.code);
     await joining.getByRole('button', { name: 'Einlösen' }).click();
-    await expect(joining.getByText('WINTER20: 20 % Rabatt für 3 Monate.')).toBeVisible();
+    await expect(joining.getByText(promo.applied)).toBeVisible();
     await visitor.waitForTimeout(400);
     await visitor.screenshot({
-      path: `${out}aktionscode-${width}-aera.jpg`,
+      path: `${out}${promo.photo}-${width}-aera.jpg`,
       type: 'jpeg',
       quality: 80,
       caret: 'initial',

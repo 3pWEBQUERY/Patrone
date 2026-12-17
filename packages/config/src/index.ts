@@ -80,6 +80,8 @@ export const platformSchema = z.object({
   DUNNING_GRACE_DAYS: positiveInt.max(366),
   // F-66: days before the end of the grace period that the reminder goes out.
   DUNNING_REMINDER_DAYS: positiveInt,
+  // F-92 point 3: days before a trial's end that the reminder goes out (Alexander: 3).
+  TRIAL_REMINDER_DAYS: positiveInt.max(30).default(3),
   NEW_CREATOR_TRANSFER_DELAY_DAYS: z.coerce.number().int().min(0),
   // F-51: days after its first payment a creator counts as new.
   NEW_CREATOR_PERIOD_DAYS: z.coerce.number().int().min(0),
@@ -426,6 +428,8 @@ export interface PlatformConfig {
   dunningGraceDays: number;
   /** Days before the end of the grace period that the reminder goes out (F-66). */
   dunningReminderDays: number;
+  /** Days before a trial's end that the reminder goes out (F-92, point 3). */
+  trialReminderDays: number;
   newCreatorTransferDelayDays: number;
   /** Days after its first payment a creator counts as new (F-51). */
   newCreatorPeriodDays: number;
@@ -789,6 +793,7 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
     },
     dunningGraceDays: env.DUNNING_GRACE_DAYS,
     dunningReminderDays: env.DUNNING_REMINDER_DAYS,
+    trialReminderDays: env.TRIAL_REMINDER_DAYS,
     newCreatorTransferDelayDays: env.NEW_CREATOR_TRANSFER_DELAY_DAYS,
     newCreatorPeriodDays: env.NEW_CREATOR_PERIOD_DAYS,
     payoutCountries: Object.freeze([...env.PAYOUT_COUNTRIES]),

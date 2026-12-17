@@ -131,6 +131,7 @@ export {
   hasOtherBilledMembership,
   hasRunningMemberships,
   markMembershipMailed,
+  markTrialMailed,
   MembershipError,
   membershipPaymentKey,
   membershipPayments,

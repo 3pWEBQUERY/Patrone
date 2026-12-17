@@ -2,20 +2,24 @@ import { describe, expect, it } from 'vitest';
 import {
   discountedAmount,
   discountRuns,
+  inTrial,
   isPromoRunning,
   normalizePromoCode,
   promoEndsAt,
   promoLastDay,
   promoRefusal,
   promoTermsProblem,
+  trialReminderDue,
   type PromoTerms,
 } from './promos';
 
 const today = { year: 2026, month: 12, day: 17 };
 const terms: PromoTerms = {
   code: 'WINTER20',
+  kind: 'percent',
   percent: 20,
   months: 3,
+  trialDays: null,
   maxRedemptions: null,
   lastDay: null,
 };
@@ -47,6 +51,39 @@ describe('promo codes (F-92)', () => {
     expect(promoTermsProblem({ ...terms, lastDay: { year: 2026, month: 2, day: 30 } }, today)).toBe(
       'last_day',
     );
+  });
+
+  it('gives a trial of 1 to 30 days, without a discount', () => {
+    const trial: PromoTerms = {
+      ...terms,
+      kind: 'trial',
+      percent: null,
+      months: null,
+      trialDays: 7,
+    };
+    expect(promoTermsProblem(trial, today)).toBeNull();
+    expect(promoTermsProblem({ ...trial, trialDays: 1 }, today)).toBeNull();
+    expect(promoTermsProblem({ ...trial, trialDays: 30 }, today)).toBeNull();
+    expect(promoTermsProblem({ ...trial, trialDays: 0 }, today)).toBe('trial_days');
+    expect(promoTermsProblem({ ...trial, trialDays: 31 }, today)).toBe('trial_days');
+    expect(promoTermsProblem({ ...trial, trialDays: null }, today)).toBe('trial_days');
+    expect(promoTermsProblem({ ...trial, percent: 20 }, today)).toBe('percent');
+    expect(promoTermsProblem({ ...trial, months: 3 }, today)).toBe('months');
+    expect(promoTermsProblem({ ...terms, trialDays: 7 }, today)).toBe('trial_days');
+    expect(promoTermsProblem({ ...terms, percent: null }, today)).toBe('percent');
+    expect(promoTermsProblem({ ...terms, kind: 'gift' as never }, today)).toBe('kind');
+  });
+
+  it('knows a trial and when to remind of its end', () => {
+    const end = new Date('2026-12-24T12:00:00Z');
+    expect(inTrial(end, new Date('2026-12-24T11:59:59Z'))).toBe(true);
+    expect(inTrial(end, end)).toBe(false);
+    expect(inTrial(null, end)).toBe(false);
+    expect(trialReminderDue(end, 3, new Date('2026-12-21T11:59:59Z'))).toBe(false);
+    expect(trialReminderDue(end, 3, new Date('2026-12-21T12:00:00Z'))).toBe(true);
+    expect(trialReminderDue(end, 3, end)).toBe(false);
+    // A trial of a day: at once.
+    expect(trialReminderDue(end, 3, new Date('2026-12-23T12:00:00Z'))).toBe(true);
   });
 
   it('runs to the end of its last day in Zurich', () => {

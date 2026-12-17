@@ -35,6 +35,7 @@ import {
   addMonths,
   CANCEL_REASONS,
   discountRuns,
+  inTrial,
   cancelTiming,
   canUndoCancel,
   changePlan,
@@ -129,6 +130,7 @@ const PAUSE_PROBLEMS = [
   'canceling',
   'scheduled',
   'pause_limit',
+  'trial',
   'months',
 ] as const satisfies readonly PauseProblem[];
 
@@ -205,6 +207,11 @@ const myMembershipView = z.object({
   discount: z
     .object({ percent: z.number().int(), months: z.number().int(), until: z.date() })
     .nullable(),
+  /**
+   * The free days of a trial code (F-92, point 3), while they run: the first
+   * payment is `nextPayment`, at their end; cancelled before, nothing is paid.
+   */
+  trial: z.object({ until: z.date() }).nullable(),
   /** The promo code the member joined with, while its discount runs (F-92); until null: for good. */
   promo: z
     .object({ code: z.string(), percent: z.number().int(), until: z.date().nullable() })
@@ -254,7 +261,7 @@ const choiceView = planView.extend({
   timing: z.enum(['now', 'period_end']),
   /** Why the plan cannot be chosen now; null if it can. */
   problem: z
-    .enum(['same_plan', 'currency', 'not_active', 'canceling', 'scheduled', 'no_seat'])
+    .enum(['same_plan', 'currency', 'not_active', 'canceling', 'scheduled', 'trial', 'no_seat'])
     .nullable(),
 });
 
@@ -286,8 +293,8 @@ const acceptBody = z.object({
   months: z.union(PAUSE_MONTHS.map((m) => z.literal(m))).default(1),
 });
 
-/** What the domain rules read of a membership. */
-export function factsOf(row: MembershipRow): MembershipFacts {
+/** What the domain rules read of a membership at `at`. */
+export function factsOf(row: MembershipRow, at: Date): MembershipFacts {
   const ended = isEndedSubscription(row.status);
   return {
     status: row.status,
@@ -295,6 +302,7 @@ export function factsOf(row: MembershipRow): MembershipFacts {
     cancelAtPeriodEnd: !ended && row.cancelAt !== null,
     pauseScheduled: row.status === 'active' && row.pauseAt !== null,
     changeScheduled: row.changePriceId !== null || row.pendingPriceId !== null,
+    inTrial: !ended && inTrial(row.trialEndsAt, at),
   };
 }
 
@@ -334,7 +342,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     change: PriceFacts | null,
     at: Date,
   ): MyMembership['nextPayment'] {
-    const facts = factsOf(row);
+    const facts = factsOf(row, at);
     let when: Date | null = null;
     let plan: { amount: number; interval: MembershipInterval } = row;
     if (row.status === 'paused') {
@@ -371,7 +379,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
         : null;
     }
     const { promo, startedAt } = row;
-    if (promo === null || startedAt === null) return null;
+    if (promo === null || promo.percent === null || startedAt === null) return null;
     return discountRuns(startedAt, promo.months, when) ? promo.percent : null;
   }
 
@@ -381,7 +389,8 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     at: Date,
   ): { code: string; percent: number; until: Date | null } | null {
     const { promo, startedAt } = row;
-    if (promo === null || startedAt === null || row.discountAt !== null) return null;
+    if (promo === null || promo.percent === null) return null;
+    if (startedAt === null || row.discountAt !== null) return null;
     if (!discountRuns(startedAt, promo.months, at)) return null;
     return {
       code: promo.code,
@@ -432,7 +441,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     );
     const settings = await Promise.all(
       rows.map(async (row) => {
-        const facts = factsOf(row);
+        const facts = factsOf(row, at);
         const counted =
           facts.status === 'active' && facts.interval === 'month'
             ? await pausesThisYear(tenant, row, at)
@@ -448,7 +457,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
       interval: price.interval,
     });
     return rows.map((row, index) => {
-      const facts = factsOf(row);
+      const facts = factsOf(row, at);
       const change = row.changePriceId === null ? null : (priceOf.get(row.changePriceId) ?? null);
       const pending =
         row.pendingPriceId === null ? null : (priceOf.get(row.pendingPriceId) ?? null);
@@ -466,7 +475,8 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
         facts.status === 'active' &&
         !facts.cancelAtPeriodEnd &&
         !facts.pauseScheduled &&
-        !facts.changeScheduled;
+        !facts.changeScheduled &&
+        !facts.inTrial;
       return {
         id: row.id,
         creatorId: row.creatorId,
@@ -500,6 +510,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
           discountUntil.getTime() > at.getTime()
             ? { percent: row.discountPercent, months: row.discountMonths, until: discountUntil }
             : null,
+        trial: row.trialEndsAt !== null && facts.inTrial ? { until: row.trialEndsAt } : null,
         promo: promoOf(row, at),
         recovery:
           recovery === null
@@ -604,13 +615,13 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
   }
 
   /** The plan offered when it is the member's own tier at the other rhythm, or another tier. */
-  function choiceOf(row: MembershipRow, choice: Choice): z.infer<typeof choiceView> {
+  function choiceOf(row: MembershipRow, choice: Choice, at: Date): z.infer<typeof choiceView> {
     const from = planOf(row);
     // The member's tier at their rhythm is their plan, at whatever price they joined.
     const same = choice.tierId === row.tierId && choice.interval === row.interval;
     const result = same
       ? ({ ok: false, problem: 'same_plan' } as const)
-      : changePlan(factsOf(row), from, choice, choice.seatFree);
+      : changePlan(factsOf(row, at), from, choice, choice.seatFree);
     return {
       tierId: choice.tierId,
       tierName: choice.tierName,
@@ -630,6 +641,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
         cancelAtPeriodEnd: false,
         pauseScheduled: false,
         changeScheduled: false,
+        inTrial: false,
       },
       from,
       to,
@@ -658,7 +670,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     const yearly =
       choices.find((choice) => choice.tierId === row.tierId && choice.interval === 'year') ?? null;
     return retentionOffer(reason, {
-      facts: factsOf(row),
+      facts: factsOf(row, at),
       current: planOf(row),
       pausesInLastYear: counted,
       pausesPerYear: config.memberships.pausesPerYear,
@@ -844,7 +856,12 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
   async function pause(acting: Acting, months: PauseMonths): Promise<MembershipRow> {
     const { tenant, row, at } = acting;
     const counted = await pausesThisYear(tenant, row, at);
-    const problem = pauseProblem(factsOf(row), months, counted, config.memberships.pausesPerYear);
+    const problem = pauseProblem(
+      factsOf(row, at),
+      months,
+      counted,
+      config.memberships.pausesPerYear,
+    );
     if (problem !== null) throw conflict(problem, 'This membership cannot pause now');
     if (row.periodEnd === null) throw conflict('not_active', 'This membership has no period');
     const window = pauseWindow(row.periodEnd, months);
@@ -894,7 +911,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
       (candidate) => candidate.tierId === target.tierId && candidate.interval === target.interval,
     );
     if (choice === undefined) throw notFound();
-    const checked = choiceOf(row, choice);
+    const checked = choiceOf(row, choice, at);
     if (checked.problem !== null) throw conflict(checked.problem, 'This plan cannot be chosen now');
     const price = await planPriceOf(tenant, choice.tierId, row.currency, choice.interval);
     if (price === null) throw notFound();
@@ -986,7 +1003,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     },
   ): Promise<MembershipRow> {
     const { tenant, row, at } = acting;
-    const facts = factsOf(row);
+    const facts = factsOf(row, at);
     const timing = facts.cancelAtPeriodEnd ? null : cancelTiming(row.status);
     if (timing === null) throw notCancelable();
     const subscription = await callProvider(() =>
@@ -1068,7 +1085,8 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
       const { tenant, row } = await own(userId, request.params.subscriptionId);
       const choices = await choicesOf(userId, tenant, row);
       reply.header('cache-control', PRIVATE);
-      return { plans: choices.map((choice) => choiceOf(row, choice)) };
+      const at = now();
+      return { plans: choices.map((choice) => choiceOf(row, choice, at)) };
     },
   );
 
@@ -1087,12 +1105,13 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
     async (request, reply) => {
       const userId = viewerOf(request).user.id;
       const { tenant, row } = await own(userId, request.params.subscriptionId);
-      const facts = factsOf(row);
+      const at = now();
+      const facts = factsOf(row, at);
       if (facts.cancelAtPeriodEnd || cancelTiming(row.status) === null) throw notCancelable();
       reply.header('cache-control', PRIVATE);
       const reason = request.query.reason;
       if (reason === undefined) return { offer: null };
-      const offer = await offerFor(userId, tenant, row, reason, now());
+      const offer = await offerFor(userId, tenant, row, reason, at);
       if (offer === null) return { offer: null };
       return { offer: offerViewOf(offer, await choicesOf(userId, tenant, row)) };
     },
@@ -1132,7 +1151,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
       act(request, request.params.subscriptionId, async (acting) => {
         await refuseWhileClosing(acting);
         const { tenant, row, at } = acting;
-        const ending = pauseEnding(factsOf(row));
+        const ending = pauseEnding(factsOf(row, at));
         if (ending === null) throw conflict('no_pause', 'This membership has no pause');
         const subscription = await callProvider(() =>
           acting.provider.endPause({
@@ -1232,7 +1251,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
       act(request, request.params.subscriptionId, async (acting) => {
         await refuseWhileClosing(acting);
         const { tenant, row, at } = acting;
-        if (!canUndoCancel(factsOf(row), row.periodEnd, at)) {
+        if (!canUndoCancel(factsOf(row, at), row.periodEnd, at)) {
           throw conflict('not_canceled', 'There is no cancellation to take back');
         }
         const subscription = await callProvider(() =>
@@ -1263,7 +1282,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
         await refuseWhileClosing(acting);
         const { tenant, row, at } = acting;
         const { reason, kind, months } = request.body;
-        const facts = factsOf(row);
+        const facts = factsOf(row, at);
         if (facts.cancelAtPeriodEnd || cancelTiming(row.status) === null) throw notCancelable();
         const offer = await offerFor(acting.userId, tenant, row, reason, at);
         if (offer === null || offer.kind !== kind) {

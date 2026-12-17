@@ -2780,6 +2780,10 @@ model Subscription {
   promoCodeId             String?            @map("promo_code_id") @db.Uuid
   /// When the e-mail about joining was queued; it goes once (F-64, point 4).
   joinedMailedAt          DateTime?          @map("joined_mailed_at") @db.Timestamptz(3)
+  /// The end of the trial a promo code gave, as the provider has it (F-92, point 3).
+  trialEndsAt             DateTime?          @map("trial_ends_at") @db.Timestamptz(3)
+  /// When the e-mail before the trial's end was queued; it goes once.
+  trialMailedAt           DateTime?          @map("trial_mailed_at") @db.Timestamptz(3)
   /// When the state was last read from the provider.
   syncedAt                DateTime?          @map("synced_at") @db.Timestamptz(3)
   createdAt               DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2807,6 +2811,7 @@ model Subscription {
   @@index([changePriceId, creatorId])
   @@index([pendingPriceId, creatorId])
   @@index([promoCodeId, creatorId])
+  @@index([trialEndsAt])
   @@index([userId, createdAt])
   @@index([status, createdAt])
   @@map("subscriptions")
@@ -3142,10 +3147,14 @@ model PromoCode {
   creatorId      String    @map("creator_id") @db.Uuid
   /// 3 to 20 capital letters and digits (check constraint), unique per creator.
   code           String
-  /// 5 to 100 (check constraint).
-  percent        Int       @db.SmallInt
-  /// 1 to 12; null: as long as the membership runs.
+  /// percent: a discount; trial: days without payment (check constraint).
+  kind           String    @default("percent")
+  /// 5 to 100 for a discount; null for a trial (check constraint).
+  percent        Int?      @db.SmallInt
+  /// 1 to 12; null: as long as the membership runs, or a trial.
   months         Int?      @db.SmallInt
+  /// 1 to 30 for a trial; null for a discount (check constraint).
+  trialDays      Int?      @map("trial_days") @db.SmallInt
   /// The tier it is for; null: every paid tier.
   tierId         String?   @map("tier_id") @db.Uuid
   /// Redeemable until then; null: without an end.

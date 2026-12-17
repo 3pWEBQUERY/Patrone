@@ -1,3 +1,4 @@
+import type { PromoKind } from '@aera/domain';
 import { isUniqueViolation, translateDbError } from './errors.js';
 import { isUuid, type TenantDb } from './tenant.js';
 
@@ -11,9 +12,14 @@ import { isUuid, type TenantDb } from './tenant.js';
 export interface PromoCodeRow {
   readonly id: string;
   readonly code: string;
-  readonly percent: number;
-  /** Null: as long as the membership runs. */
+  /** A discount in percent, or a trial (F-92, point 3). */
+  readonly kind: PromoKind;
+  /** Null for a trial. */
+  readonly percent: number | null;
+  /** Null: as long as the membership runs; null for a trial too. */
   readonly months: number | null;
+  /** The days of a trial; null for a discount. */
+  readonly trialDays: number | null;
   /** Null: every paid tier. */
   readonly tierId: string | null;
   readonly endsAt: Date | null;
@@ -29,8 +35,10 @@ export interface PromoCodeRow {
 const PROMO = {
   id: true,
   code: true,
+  kind: true,
   percent: true,
   months: true,
+  trialDays: true,
   tierId: true,
   endsAt: true,
   maxRedemptions: true,
@@ -78,14 +86,19 @@ async function countsOf(
   return counts;
 }
 
-type StoredPromo = Omit<PromoCodeRow, 'redemptions' | 'taken'>;
+type StoredPromo = Omit<PromoCodeRow, 'redemptions' | 'taken' | 'kind'> & { kind: string };
 
 async function withCounts(tenant: TenantDb, rows: StoredPromo[]): Promise<PromoCodeRow[]> {
   const counts = await countsOf(
     tenant,
     rows.map((row) => row.id),
   );
-  return rows.map((row) => ({ ...row, ...(counts.get(row.id) ?? { redemptions: 0, taken: 0 }) }));
+  return rows.map((row) => ({
+    ...row,
+    // The check constraint promo_codes_kind allows these only.
+    kind: row.kind as PromoKind,
+    ...(counts.get(row.id) ?? { redemptions: 0, taken: 0 }),
+  }));
 }
 
 /** The creator's codes, the newest first. */
@@ -107,8 +120,10 @@ export async function findPromoCode(tenant: TenantDb, code: string): Promise<Pro
 
 export interface NewPromoCode {
   readonly code: string;
-  readonly percent: number;
+  readonly kind: PromoKind;
+  readonly percent: number | null;
   readonly months: number | null;
+  readonly trialDays: number | null;
   readonly tierId: string | null;
   readonly endsAt: Date | null;
   readonly maxRedemptions: number | null;
@@ -128,8 +143,10 @@ export async function createPromoCode(
       data: {
         creatorId: tenant.creatorId,
         code: input.code,
+        kind: input.kind,
         percent: input.percent,
         months: input.months,
+        trialDays: input.trialDays,
         tierId: input.tierId,
         endsAt: input.endsAt,
         maxRedemptions: input.maxRedemptions,
@@ -137,7 +154,7 @@ export async function createPromoCode(
       },
       select: PROMO,
     });
-    return { ...row, redemptions: 0, taken: 0 };
+    return { ...row, kind: input.kind, redemptions: 0, taken: 0 };
   } catch (error) {
     if (isUniqueViolation(error, 'promo_codes_creator_id_code_key')) {
       throw new PromoCodeError('code_taken', 'The creator has this code already');

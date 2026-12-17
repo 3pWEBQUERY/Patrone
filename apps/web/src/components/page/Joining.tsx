@@ -435,8 +435,10 @@ function JoinDialog({
     if (result.ok) {
       setQuote({
         code: result.data.code,
+        kind: result.data.kind,
         percent: result.data.percent,
         months: result.data.months,
+        trialDays: result.data.trialDays,
       });
       setProblems(({ promo: _gone, ...rest }) => rest);
       return;
@@ -598,11 +600,13 @@ function JoinDialog({
             <p className={styles.purchaseTotal} data-join-total>
               {quote === null
                 ? t('total', { price: per(interval), interval })
-                : t('totalPromo', {
-                    price: priceText(promoPrice(joining, interval, quote), locale),
-                    list: per(interval),
-                    interval,
-                  })}
+                : quote.trialDays !== null
+                  ? t('totalTrial', { days: quote.trialDays, price: per(interval), interval })
+                  : t('totalPromo', {
+                      price: priceText(promoPrice(joining, interval, quote), locale),
+                      list: per(interval),
+                      interval,
+                    })}
             </p>
             <p className={styles.joinNote}>{t('cancelNote')}</p>
           </div>
@@ -640,12 +644,14 @@ function JoinDialog({
               </div>
               {quote !== null && (
                 <p className={styles.joinPromoApplied} role="status" data-promo-applied>
-                  {t('promoApplied', {
-                    code: quote.code,
-                    percent: quote.percent,
-                    months: quote.months === null ? 'forever' : 'some',
-                    count: quote.months ?? 0,
-                  })}
+                  {quote.trialDays !== null
+                    ? t('trialApplied', { code: quote.code, days: quote.trialDays })
+                    : t('promoApplied', {
+                        code: quote.code,
+                        percent: quote.percent ?? 0,
+                        months: quote.months === null ? 'forever' : 'some',
+                        count: quote.months ?? 0,
+                      })}
                 </p>
               )}
             </div>

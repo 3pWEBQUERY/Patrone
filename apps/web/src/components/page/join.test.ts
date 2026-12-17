@@ -204,12 +204,28 @@ describe('a promo code in the join (F-92)', () => {
       promoCheckOf({ ...item, year: null }, { interval: 'year', promoCode: 'WINTER' }),
     ).toEqual({ code: 'WINTER', tierId: 't1', interval: 'month', currency: 'CHF' });
     expect(promoCheckOf(item, { interval: 'month', promoCode: 'x' })).toBeNull();
-    const quote = { code: 'WINTER20', percent: 20, months: 3 };
+    const quote = {
+      code: 'WINTER20',
+      kind: 'percent' as const,
+      percent: 20,
+      months: 3,
+      trialDays: null,
+    };
     expect(promoPrice(item, 'month', quote)).toEqual({ amount: 960, currency: 'CHF' });
     expect(promoPrice(item, 'year', { ...quote, percent: 33 })).toEqual({
       amount: 8040,
       currency: 'CHF',
     });
+    // F-92 point 3: after a trial's free days, the full price.
+    expect(
+      promoPrice(item, 'month', {
+        code: 'TESTEN',
+        kind: 'trial',
+        percent: null,
+        months: null,
+        trialDays: 7,
+      }),
+    ).toEqual(joinPrice(item, 'month'));
   });
 
   it('knows why the API refuses a code', () => {

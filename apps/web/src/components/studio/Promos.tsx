@@ -1,6 +1,15 @@
 'use client';
 
-import { Button, Card, Dialog, Spinner, TextButton, TextField, useToast } from '@aera/ui';
+import {
+  Button,
+  Card,
+  ChipGroup,
+  Dialog,
+  Spinner,
+  TextButton,
+  TextField,
+  useToast,
+} from '@aera/ui';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from 'react';
 import { callApi } from '../../auth/api';
@@ -16,13 +25,15 @@ import {
   type PromoCodeView,
   type PromoField,
   type PromoForm,
+  type PromoKind,
   type PromoListView,
 } from './promos';
 import styles from './Studio.module.css';
 
 /**
  * «Aktionen» under «Angebote» (images of 16.12.2026, F-92): the codes with
- * their discount, how long they are valid and how often they were redeemed;
+ * their discount or trial (F-92, point 3), how long they are valid and how
+ * often they were redeemed;
  * «Aktion anlegen» makes one, «Beenden» ends one. The terms of a code never
  * change, so there is nothing to edit.
  */
@@ -66,9 +77,20 @@ export function PromosCard({
   const thisYear = new Date().getFullYear();
 
   function offerOf(code: PromoCodeView): string {
+    if (code.kind === 'trial') {
+      const days = code.trialDays ?? 0;
+      return code.tierId === null
+        ? t('offerTrialAll', { days })
+        : t('offerTrialTier', { days, tier: tierName(code.tierId) });
+    }
     return code.tierId === null
-      ? t('offerAll', { percent: code.percent })
-      : t('offerTier', { percent: code.percent, tier: tierName(code.tierId) });
+      ? t('offerAll', { percent: code.percent ?? 0 })
+      : t('offerTier', { percent: code.percent ?? 0, tier: tierName(code.tierId) });
+  }
+
+  function termOf(code: PromoCodeView): string {
+    if (code.kind === 'trial') return t('afterTrial');
+    return code.months === null ? t('forever') : t('forMonths', { months: code.months });
   }
 
   function validOf(code: PromoCodeView): string {
@@ -171,11 +193,7 @@ export function PromosCard({
                   </td>
                   <td>
                     {offerOf(code)}
-                    <small className={styles.promoTerm}>
-                      {code.months === null
-                        ? t('forever')
-                        : t('forMonths', { months: code.months })}
-                    </small>
+                    <small className={styles.promoTerm}>{termOf(code)}</small>
                   </td>
                   <td className={styles.promoValid}>{validOf(code)}</td>
                   <td className={styles.num}>{redeemedOf(code)}</td>
@@ -261,6 +279,7 @@ function NewPromoDialog({
   const codeField = useRef<HTMLInputElement>(null);
   const percentField = useRef<HTMLInputElement>(null);
   const durationField = useRef<HTMLSelectElement>(null);
+  const trialDaysField = useRef<HTMLInputElement>(null);
   const tierField = useRef<HTMLSelectElement>(null);
   const lastDayField = useRef<HTMLInputElement>(null);
   const maxField = useRef<HTMLInputElement>(null);
@@ -272,6 +291,7 @@ function NewPromoDialog({
       taken: codeField,
       percent: percentField,
       duration: durationField,
+      trialDays: trialDaysField,
       tierId: tierField,
       lastDay: lastDayField,
       max: maxField,
@@ -309,6 +329,7 @@ function NewPromoDialog({
   }
 
   const percentRange = { min: bounds.percentMin, max: bounds.percentMax };
+  const trialRange = { min: bounds.trialDaysMin, max: bounds.trialDaysMax };
   const months = Array.from(
     { length: bounds.monthsMax - bounds.monthsMin + 1 },
     (_, index) => bounds.monthsMin + index,
@@ -352,37 +373,62 @@ function NewPromoDialog({
           value={form.code}
           onChange={(event) => set({ code: event.target.value.toUpperCase() })}
         />
-        <div className={styles.discountFields}>
+        <ChipGroup<PromoKind>
+          legend={t('kind')}
+          name={`${formId}-kind`}
+          value={form.kind}
+          onChange={(kind) => set({ kind })}
+          options={[
+            { value: 'percent', label: t('kindPercent') },
+            { value: 'trial', label: t('kindTrial') },
+          ]}
+        />
+        {form.kind === 'trial' ? (
           <TextField
-            ref={percentField}
-            label={t('percent')}
-            hint={t('percentHint', percentRange)}
-            error={errorOf('percent', t('percentError', percentRange))}
+            ref={trialDaysField}
+            label={t('trialDays')}
+            hint={t('trialDaysHint', trialRange)}
+            error={errorOf('trialDays', t('trialDaysError', trialRange))}
             inputMode="numeric"
             autoComplete="off"
-            suffix="%"
-            data-promo-field="percent"
-            value={form.percent}
-            onChange={(event) => set({ percent: event.target.value })}
+            suffix={t('trialDaysUnit')}
+            data-promo-field="trialDays"
+            value={form.trialDays}
+            onChange={(event) => set({ trialDays: event.target.value })}
           />
-          <SelectField
-            id={durationId}
-            ref={durationField}
-            label={t('duration')}
-            hint={t('durationHint')}
-            error={errorOf('duration', t('durationError'))}
-            value={form.duration}
-            field="duration"
-            onChange={(duration) => set({ duration })}
-            options={[
-              ...months.map((count) => ({
-                value: String(count),
-                label: t('durationMonths', { months: count }),
-              })),
-              { value: PROMO_FOREVER, label: t('durationForever') },
-            ]}
-          />
-        </div>
+        ) : (
+          <div className={styles.discountFields}>
+            <TextField
+              ref={percentField}
+              label={t('percent')}
+              hint={t('percentHint', percentRange)}
+              error={errorOf('percent', t('percentError', percentRange))}
+              inputMode="numeric"
+              autoComplete="off"
+              suffix="%"
+              data-promo-field="percent"
+              value={form.percent}
+              onChange={(event) => set({ percent: event.target.value })}
+            />
+            <SelectField
+              id={durationId}
+              ref={durationField}
+              label={t('duration')}
+              hint={t('durationHint')}
+              error={errorOf('duration', t('durationError'))}
+              value={form.duration}
+              field="duration"
+              onChange={(duration) => set({ duration })}
+              options={[
+                ...months.map((count) => ({
+                  value: String(count),
+                  label: t('durationMonths', { months: count }),
+                })),
+                { value: PROMO_FOREVER, label: t('durationForever') },
+              ]}
+            />
+          </div>
+        )}
         <SelectField
           id={tierId}
           ref={tierField}

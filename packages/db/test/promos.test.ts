@@ -13,11 +13,13 @@ import {
 } from '../src/promos.js';
 import {
   attachMembershipCheckout,
+  applyMembershipState,
   attachProviderSubscription,
   coverFreeInvoice,
   expireMembership,
   findMembership,
   grantDiscount,
+  markTrialMailed,
   membershipPaymentKey,
   openMembership,
   payMembershipInvoice,
@@ -84,8 +86,10 @@ type Studio = Awaited<ReturnType<typeof studio>>;
 function code(s: Studio, overrides: Partial<NewPromoCode> = {}): Promise<PromoCodeRow> {
   return createPromoCode(s.tenant, {
     code: `WINTER${(sequence++).toString()}`,
+    kind: 'percent',
     percent: 20,
     months: 3,
+    trialDays: null,
     tierId: null,
     endsAt: null,
     maxRedemptions: null,
@@ -240,8 +244,10 @@ describe('promo codes', () => {
     expect(opened.promo).toEqual({
       id: forBasic.id,
       code: forBasic.code,
+      kind: 'percent',
       percent: 20,
       months: 3,
+      trialDays: null,
     });
     await expectRule(
       ctx.client
@@ -480,5 +486,143 @@ describe('recurring revenue with a promo code', () => {
     expect(await ctx.db.income.recurringAt(s.creator.id, new Date())).toEqual([
       { currency: 'CHF', payingMembers: 4, monthly: 3300n, yearly: 0n },
     ]);
+  });
+});
+
+/** A trial of `days` days from `start`, as the provider reports it. */
+function trialState(row: Pick<MembershipRow, 'priceId'>, start: Date, end: Date): MembershipState {
+  return { ...stateOf(row, start), periodEnd: end, trialEnd: end };
+}
+
+describe('trials (F-92, point 3)', () => {
+  it('keeps a trial without a discount, and its terms like any code’s', async () => {
+    const s = await studio();
+    const trial = await code(s, {
+      code: 'PROBE7',
+      kind: 'trial',
+      percent: null,
+      months: null,
+      trialDays: 7,
+    });
+    expect(trial).toMatchObject({ kind: 'trial', percent: null, months: null, trialDays: 7 });
+    expect((await findPromoCode(s.tenant, 'PROBE7'))?.kind).toBe('trial');
+    const insert = (
+      kind: string,
+      percent: number | null,
+      months: number | null,
+      days: number | null,
+    ) =>
+      sql(
+        `INSERT INTO "promo_codes" ("id", "creator_id", "code", "kind", "percent", "months", "trial_days")
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          someUuid(),
+          s.creator.id,
+          `X${ref()
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, '')}`.slice(0, 20),
+          kind,
+          percent,
+          months,
+          days,
+        ],
+      );
+    await expect(insert('trial', 20, null, 7)).rejects.toThrow(/promo_codes_terms/);
+    await expect(insert('trial', null, 3, 7)).rejects.toThrow(/promo_codes_terms/);
+    await expect(insert('trial', null, null, 31)).rejects.toThrow(/promo_codes_terms/);
+    await expect(insert('trial', null, null, 0)).rejects.toThrow(/promo_codes_terms/);
+    await expect(insert('percent', 20, null, 7)).rejects.toThrow(/promo_codes_terms/);
+    await expect(insert('percent', null, null, null)).rejects.toThrow(/promo_codes_terms/);
+    await expect(insert('gift', null, null, 7)).rejects.toThrow(/promo_codes_kind/);
+    await expect(
+      sql(`UPDATE "promo_codes" SET "trial_days" = 14 WHERE "id" = $1`, [trial.id]),
+    ).rejects.toThrow(/cannot change/);
+    await expect(
+      sql(
+        `UPDATE "promo_codes" SET "kind" = 'percent', "percent" = 20, "trial_days" = NULL WHERE "id" = $1`,
+        [trial.id],
+      ),
+    ).rejects.toThrow(/cannot change/);
+  });
+
+  it('begins the membership with the trial, keeps its end, and gives one trial per fan and page', async () => {
+    const s = await studio();
+    const trial = await code(s, { kind: 'trial', percent: null, months: null, trialDays: 7 });
+    const opened = await atProvider(s, await join(s, trial.id));
+    expect(opened.promo).toMatchObject({ kind: 'trial', trialDays: 7, percent: null });
+    const start = new Date(Date.now() - HOUR);
+    const end = new Date(start.getTime() + 7 * DAY);
+    const began = await coverFreeInvoice(
+      s.tenant,
+      { subscriptionId: opened.id, userId: null, periodEnd: end, at: start },
+      trialState(opened, start, end),
+    );
+    expect(began).toMatchObject({ status: 'active', trialEndsAt: end, paidThrough: end });
+    const access = await s.tenant.entitlement.findFirst({
+      where: { sourceType: 'subscription', sourceId: opened.id },
+      select: { endsAt: true },
+    });
+    // To the end of the trial, with the slack any paid period has.
+    expect(access?.endsAt?.getTime()).toBeGreaterThanOrEqual(end.getTime());
+    // A state without a word on the trial keeps it.
+    const kept = await applyMembershipState(s.tenant, opened.id, {
+      ...stateOf(opened, start),
+      periodEnd: end,
+      at: new Date(),
+    });
+    expect(kept.trialEndsAt).toEqual(end);
+    // The fan began a membership: no second trial, nor any other code.
+    const again = await code(s, { kind: 'trial', percent: null, months: null, trialDays: 14 });
+    await expectUnavailable(join(s, again.id));
+    expect(await promoBlockedFor(s.tenant, { userId: s.fan.id }, again.id)).toBe(true);
+    // Revenue counts nothing until the first payment, and no promo discount after it.
+    expect(await ctx.db.income.recurringAt(s.creator.id, new Date())).toEqual([]);
+    await upgradeToPlus(s, opened.id, new Date(Date.now() - 1000));
+    expect(await ctx.db.income.recurringAt(s.creator.id, new Date())).toEqual([
+      { currency: 'CHF', payingMembers: 1, monthly: 1000n, yearly: 0n },
+    ]);
+  });
+
+  it('finds the trials whose end is near, once, and only of members who stay', async () => {
+    const s = await studio();
+    const trial = await code(s, { kind: 'trial', percent: null, months: null, trialDays: 30 });
+    const now = new Date();
+    async function trialFor(endsIn: number) {
+      const fan = await createUser(ctx.client);
+      const opened = await atProvider(s, await join(s, trial.id, { kind: 'user', userId: fan.id }));
+      const start = new Date(now.getTime() - HOUR);
+      const end = new Date(now.getTime() + endsIn);
+      return coverFreeInvoice(
+        s.tenant,
+        { subscriptionId: opened.id, userId: null, periodEnd: end, at: start },
+        trialState(opened, start, end),
+      );
+    }
+    const soon = await trialFor(2 * DAY);
+    const later = await trialFor(5 * DAY);
+    const cancelled = await trialFor(DAY);
+    await sql(`UPDATE "subscriptions" SET "cancel_at" = "trial_ends_at" WHERE "id" = $1`, [
+      cancelled.id,
+    ]);
+    const mine = async (at: Date) =>
+      (await ctx.db.memberships.trialsEnding({ at, days: 3, limit: 1000 }))
+        .filter((ref) => ref.creatorId === s.creator.id)
+        .map((ref) => ref.id);
+    expect(await mine(now)).toEqual([soon.id]);
+    expect(await mine(new Date(now.getTime() + 2 * DAY + HOUR))).toEqual([later.id]);
+    expect(await markTrialMailed(s.tenant, soon.id, now)).toBe(true);
+    expect(await markTrialMailed(s.tenant, soon.id, now)).toBe(false);
+    expect(await mine(now)).toEqual([]);
+    // Past its end, a trial is no longer noted.
+    expect(await markTrialMailed(s.tenant, later.id, new Date(now.getTime() + 6 * DAY))).toBe(
+      false,
+    );
+    expect(await markTrialMailed(s.tenant, 'nicht-da', now)).toBe(false);
+    await expect(
+      sql(
+        `UPDATE "subscriptions" SET "trial_ends_at" = NULL, "trial_mailed_at" = now() WHERE "id" = $1`,
+        [later.id],
+      ),
+    ).rejects.toThrow(/subscriptions_trial_mailed/);
   });
 });

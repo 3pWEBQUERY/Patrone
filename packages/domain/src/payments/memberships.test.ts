@@ -40,6 +40,7 @@ const active: MembershipFacts = {
   cancelAtPeriodEnd: false,
   pauseScheduled: false,
   changeScheduled: false,
+  inTrial: false,
 };
 
 const plan = (
@@ -128,6 +129,7 @@ describe('a pause (F-60)', () => {
   });
 
   it('waits for nothing else that is planned', () => {
+    expect(pauseProblem({ ...active, inTrial: true }, 1, 0)).toBe('trial');
     expect(pauseProblem({ ...active, pauseScheduled: true }, 1, 0)).toBe('scheduled');
     expect(pauseProblem({ ...active, changeScheduled: true }, 1, 0)).toBe('scheduled');
   });
@@ -205,6 +207,11 @@ describe('a change (F-61)', () => {
 
   it('needs a free seat in another tier, not in the own one', () => {
     expect(changePlan(active, basic, plus, false)).toEqual({ ok: false, problem: 'no_seat' });
+    // F-92 point 3: a trial is paid for first.
+    expect(changePlan({ ...active, inTrial: true }, basic, plus, true)).toEqual({
+      ok: false,
+      problem: 'trial',
+    });
     expect(changePlan(active, basic, plan('basic', 5000, 'year'), false)).toEqual({
       ok: true,
       timing: 'now',
@@ -280,6 +287,11 @@ describe('the offer that matches a reason (B-2, F-62)', () => {
         plan('same', 1000),
       ]),
     ).toBeNull();
+  });
+
+  it('offers nothing in a trial: leaving costs nothing (F-92, point 3)', () => {
+    const trial = { ...base, facts: { ...base.facts, inTrial: true } };
+    for (const reason of CANCEL_REASONS) expect(retentionOffer(reason, trial)).toBeNull();
   });
 
   it('offers a lower tier for «too expensive», else the discount', () => {

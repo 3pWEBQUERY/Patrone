@@ -219,6 +219,18 @@ describe('loadPlatformConfig', () => {
     );
   });
 
+  it('reminds of the end of a trial three days before unless configured (F-92, point 3)', () => {
+    expect(loadPlatformConfig(platformEnv).trialReminderDays).toBe(3);
+    expect(loadPlatformConfig({ ...platformEnv, TRIAL_REMINDER_DAYS: '5' }).trialReminderDays).toBe(
+      5,
+    );
+    for (const days of ['0', '31', '1.5']) {
+      expect(() => loadPlatformConfig({ ...platformEnv, TRIAL_REMINDER_DAYS: days })).toThrow(
+        'TRIAL_REMINDER_DAYS',
+      );
+    }
+  });
+
   it('rejects signed links that live longer than five minutes', () => {
     expect(() => loadPlatformConfig({ ...platformEnv, SIGNED_URL_TTL_SECONDS: '301' })).toThrow(
       ConfigError,

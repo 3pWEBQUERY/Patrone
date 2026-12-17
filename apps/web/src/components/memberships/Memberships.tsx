@@ -539,15 +539,21 @@ function MembershipCard({
     facts.push(t('tierClosing', { page: membership.pageName, tier: membership.tierName }));
   }
   const next = runsOut ? null : membership.nextPayment;
+  // F-92 point 3: in a trial the next payment is the first one.
+  if (membership.trial !== null) {
+    facts.push(t('trialRuns', { date: day(membership.trial.until) }));
+  }
   if (next !== null) {
     facts.push(
-      next.discountPercent === null
-        ? t('next', { date: day(next.at), price: perInterval(next) })
-        : t('nextDiscount', {
-            date: day(next.at),
-            price: perInterval(next),
-            percent: next.discountPercent,
-          }),
+      membership.trial !== null
+        ? t('firstPayment', { date: day(next.at), price: perInterval(next) })
+        : next.discountPercent === null
+          ? t('next', { date: day(next.at), price: perInterval(next) })
+          : t('nextDiscount', {
+              date: day(next.at),
+              price: perInterval(next),
+              percent: next.discountPercent,
+            }),
     );
   }
   if (membership.paymentMethod !== null && state !== 'ended') {
@@ -683,7 +689,9 @@ function MembershipCard({
   // Why there is no «Pausieren» where the reason is not plain from the card (F-60).
   const pauseHint =
     !actions.pause.allowed &&
-    (actions.pause.problem === 'not_monthly' || actions.pause.problem === 'pause_limit') &&
+    (actions.pause.problem === 'not_monthly' ||
+      actions.pause.problem === 'pause_limit' ||
+      actions.pause.problem === 'trial') &&
     state === 'active'
       ? t(`pauseProblem.${actions.pause.problem}`)
       : null;

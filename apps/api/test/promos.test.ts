@@ -4,6 +4,8 @@ import pg from 'pg';
 import { loadApiConfig } from '@aera/config';
 import {
   createPrismaClient,
+  attachProviderSubscription,
+  coverFreeInvoice,
   createPromoCode,
   databaseFromClient,
   findMembership,
@@ -144,8 +146,10 @@ const terms = (overrides: Record<string, unknown> = {}) => ({
 interface CodeView {
   id: string;
   code: string;
-  percent: number;
+  kind: 'percent' | 'trial';
+  percent: number | null;
   months: number | null;
+  trialDays: number | null;
   tierId: string | null;
   lastDay: string | null;
   maxRedemptions: number | null;
@@ -214,6 +218,9 @@ describe('«Aktionen» in the studio', () => {
         monthsMin: 1,
         monthsMax: 12,
         monthsDefault: 3,
+        trialDaysMin: 1,
+        trialDaysMax: 30,
+        trialDaysDefault: 7,
       },
     });
 
@@ -300,8 +307,10 @@ describe('a fan checks a code on the page', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.json()).toEqual({
       code: winter.code,
+      kind: 'percent',
       percent: 30,
       months: 2,
+      trialDays: null,
       listAmount: 500,
       amount: 350,
       currency: 'CHF',
@@ -328,8 +337,10 @@ describe('a fan checks a code on the page', () => {
     await expectProblem(await check(ANONYMOUS, c, { code: ended.code }), 422, 'promo_ended');
     const past = await createPromoCode(c.tenant, {
       code: 'VORBEI',
+      kind: 'percent',
       percent: 20,
       months: 1,
+      trialDays: null,
       tierId: null,
       endsAt: at(-HOUR),
       maxRedemptions: null,
@@ -394,7 +405,13 @@ describe('joining with a code', () => {
     expect(response.statusCode, response.body).toBe(201);
     const joined = response.json<{ subscriptionId: string; amount: number; promo: unknown }>();
     expect(joined.amount).toBe(500);
-    expect(joined.promo).toEqual({ code: winter.code, percent: 20, months: 3, amount: 400 });
+    expect(joined.promo).toEqual({
+      code: winter.code,
+      percent: 20,
+      months: 3,
+      trialDays: null,
+      amount: 400,
+    });
     const row = await findMembership(c.tenant, joined.subscriptionId);
     expect(row?.promo).toMatchObject({ id: winter.id, percent: 20, months: 3 });
     expect(provider.membershipCheckoutInputs.get(row?.providerSessionId ?? '')?.discount).toEqual({
@@ -482,5 +499,143 @@ describe('joining with a code', () => {
     expect(statuses).toEqual([201, 422]);
     const lost = answers.find((answer) => answer.statusCode === 422);
     expect(lost?.json()).toMatchObject({ error: { code: expect.stringMatching(/^promo_/) } });
+  });
+});
+
+describe('a trial code (F-92, point 3)', () => {
+  const trial = (overrides: Record<string, unknown> = {}) => ({
+    kind: 'trial',
+    percent: null,
+    months: null,
+    trialDays: 14,
+    ...overrides,
+  });
+
+  it('is made with its free days and refused outside their bounds', async () => {
+    const c = await club();
+    expect(await made(c, trial())).toMatchObject({
+      kind: 'trial',
+      percent: null,
+      months: null,
+      trialDays: 14,
+      state: 'running',
+    });
+    // A discount still is one when the form leaves the kind out.
+    expect(await made(c)).toMatchObject({ kind: 'percent', percent: 20, trialDays: null });
+    const url = `/v1/creators/${c.creatorId}/promo-codes`;
+    for (const [overrides, code] of [
+      [trial({ trialDays: 0 }), 'promo_trial_days'],
+      [trial({ trialDays: 31 }), 'promo_trial_days'],
+      [trial({ trialDays: null }), 'promo_trial_days'],
+      [trial({ percent: 20 }), 'promo_percent'],
+      [trial({ months: 3 }), 'promo_months'],
+      [{ trialDays: 7 }, 'promo_trial_days'],
+      [{ percent: null }, 'promo_percent'],
+    ] as const) {
+      await expectProblem(await call(c.team, 'POST', url, terms(overrides)), 422, code);
+    }
+  });
+
+  it('tells the fan the free days and the price after them, and asks the provider for the trial', async () => {
+    const c = await club();
+    const code = await made(c, trial({ trialDays: 7 }));
+    const checked = await check(ANONYMOUS, c, { code: code.code });
+    expect(checked.statusCode, checked.body).toBe(200);
+    expect(checked.json()).toEqual({
+      code: code.code,
+      kind: 'trial',
+      percent: null,
+      months: null,
+      trialDays: 7,
+      listAmount: 500,
+      amount: 500,
+      currency: 'CHF',
+      interval: 'month',
+    });
+
+    const who = await fan();
+    const response = await join(who, c, { promoCode: code.code });
+    expect(response.statusCode, response.body).toBe(201);
+    const joined = response.json<{ subscriptionId: string; promo: unknown }>();
+    expect(joined.promo).toEqual({
+      code: code.code,
+      percent: null,
+      months: null,
+      trialDays: 7,
+      amount: 500,
+    });
+    const row = await findMembership(c.tenant, joined.subscriptionId);
+    const input = provider.membershipCheckoutInputs.get(row?.providerSessionId ?? '');
+    expect(input).toMatchObject({ discount: null, trialDays: 7 });
+
+    // The provider began the trial: an invoice of nothing up to its end.
+    const begun = provider.completeMembershipCheckout(row?.providerSessionId ?? '', {
+      kind: 'paid',
+      at: at(-HOUR),
+    });
+    const trialEnd = begun.subscription?.trialEnd ?? null;
+    if (begun.subscription === null || trialEnd === null) throw new Error('no trial began');
+    expect(trialEnd).toEqual(at(7 * DAY - HOUR));
+    expect(begun.invoice).toMatchObject({ total: 0, payment: null });
+    await attachProviderSubscription(c.tenant, joined.subscriptionId, begun.subscription.id);
+    await coverFreeInvoice(
+      c.tenant,
+      { subscriptionId: joined.subscriptionId, userId: null, periodEnd: trialEnd, at: at(-HOUR) },
+      {
+        status: 'active',
+        priceId: row?.priceId ?? '',
+        periodStart: at(-HOUR),
+        periodEnd: trialEnd,
+        cancelAt: null,
+        endedAt: null,
+        providerPaymentMethodId: begun.subscription.paymentMethodId,
+        pause: null,
+        change: null,
+        pending: null,
+        trialEnd,
+        at: at(-HOUR),
+      },
+    );
+    const list = await call(who, 'GET', '/v1/me/subscriptions');
+    expect(list.statusCode, list.body).toBe(200);
+    const [view] = list.json<{ memberships: Record<string, unknown>[] }>().memberships;
+    expect(view).toMatchObject({
+      status: 'active',
+      trial: { until: trialEnd.toISOString() },
+      promo: null,
+      nextPayment: { at: trialEnd.toISOString(), amount: 500, discountPercent: null },
+      actions: {
+        pause: { allowed: false, problem: 'trial' },
+        change: false,
+        cancel: 'period_end',
+      },
+    });
+    const url = (path: string) => `/v1/me/subscriptions/${joined.subscriptionId}${path}`;
+    // In the trial, the member may only cancel: then nothing is paid, so nothing is offered.
+    await expectProblem(await call(who, 'POST', url('/pause'), { months: 1 }), 409, 'trial');
+    const offer = await call(who, 'GET', url('/offer?reason=too_expensive'));
+    expect(offer.statusCode, offer.body).toBe(200);
+    expect(offer.json()).toEqual({ offer: null });
+    const plans = await call(who, 'GET', url('/plans'));
+    expect(plans.statusCode, plans.body).toBe(200);
+    expect(
+      plans
+        .json<{ plans: { problem: string | null }[] }>()
+        .plans.filter((plan) => plan.problem !== 'same_plan')
+        .map((plan) => plan.problem),
+    ).toEqual(['trial', 'trial']);
+    await expectProblem(
+      await call(who, 'POST', url('/change'), { tierId: c.premium.id, interval: 'month' }),
+      409,
+      'trial',
+    );
+    const canceled = await call(who, 'POST', url('/cancel'), { reason: 'other' });
+    expect(canceled.statusCode, canceled.body).toBe(200);
+    expect(canceled.json()).toMatchObject({
+      membership: { cancelAt: trialEnd.toISOString(), nextPayment: null },
+    });
+
+    // One trial per fan and page: the code is for new members only.
+    await expectProblem(await check(who, c, { code: code.code }), 422, 'promo_not_new');
   });
 });

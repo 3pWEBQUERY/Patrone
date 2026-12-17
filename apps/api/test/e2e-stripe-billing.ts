@@ -183,7 +183,7 @@ interface Discount {
 }
 
 type SubscriptionStatus =
-  'incomplete' | 'incomplete_expired' | 'active' | 'past_due' | 'paused' | 'canceled';
+  'incomplete' | 'incomplete_expired' | 'trialing' | 'active' | 'past_due' | 'paused' | 'canceled';
 
 interface Subscription {
   readonly id: string;
@@ -197,6 +197,8 @@ interface Subscription {
   periodEnd: number;
   cancelAt: number | null;
   endedAt: number | null;
+  /** The end of a trial (F-92, point 3); null without one. */
+  readonly trialEnd: number | null;
   paymentMethod: string | null;
   pending: { price: string; expiresAt: number; invoice: string } | null;
   discount: Discount | null;
@@ -471,11 +473,12 @@ export function createBilling(outbox: Outbox) {
     switch (purpose.kind) {
       case 'start':
       case 'cycle':
-        if (subscription.status === 'past_due') {
+        if (subscription.status === 'past_due' || subscription.status === 'trialing') {
           subscription.status = 'active';
           subscriptionEvent(subscription, 'updated');
         } else if (subscription.status === 'incomplete') {
-          subscription.status = 'active';
+          // A trial's first invoice is over nothing: the trial starts with it.
+          subscription.status = subscription.trialEnd === null ? 'active' : 'trialing';
         }
         return;
       case 'resume': {
@@ -596,7 +599,11 @@ export function createBilling(outbox: Outbox) {
     for (const subscription of subscriptions.values()) {
       if (subscription.customer !== customerId) continue;
       const pause = activeSchedule(subscription)?.pause ?? null;
-      if (subscription.status === 'active' || subscription.status === 'past_due') {
+      if (
+        subscription.status === 'active' ||
+        subscription.status === 'trialing' ||
+        subscription.status === 'past_due'
+      ) {
         const { cancelAt, periodEnd } = subscription;
         if (cancelAt !== null && cancelAt <= now) {
           due.push({ at: cancelAt, rank: 0, run: () => end(subscription, cancelAt) });
@@ -764,6 +771,7 @@ export function createBilling(outbox: Outbox) {
       cancel_at: subscription.cancelAt,
       cancel_at_period_end: false,
       ended_at: subscription.endedAt,
+      trial_end: subscription.trialEnd,
       default_payment_method: subscription.paymentMethod,
       pending_update:
         pending === null
@@ -977,8 +985,11 @@ export function createBilling(outbox: Outbox) {
     metadata: Record<string, string>;
     paymentMethod: string | null;
     coupon: Coupon | null;
+    /** A trial's free days (F-92, point 3): its first invoice is over nothing. */
+    trialDays: number | null;
   }): { subscription: Subscription; invoice: Invoice } {
     const now = nowOf(input.customer);
+    const trialEnd = input.trialDays === null ? null : now + input.trialDays * DAY;
     const subscription: Subscription = {
       id: id('sub'),
       customer: input.customer,
@@ -988,9 +999,10 @@ export function createBilling(outbox: Outbox) {
       status: 'incomplete',
       price: input.price.id,
       periodStart: now,
-      periodEnd: endOf(now, input.price.interval),
+      periodEnd: trialEnd ?? endOf(now, input.price.interval),
       cancelAt: null,
       endedAt: null,
+      trialEnd,
       paymentMethod: input.paymentMethod,
       pending: null,
       discount: input.coupon === null ? null : discountFrom(input.coupon, now),
@@ -1002,7 +1014,7 @@ export function createBilling(outbox: Outbox) {
       subscription,
       [
         {
-          amount: input.price.amount,
+          amount: trialEnd === null ? input.price.amount : 0,
           start: subscription.periodStart,
           end: subscription.periodEnd,
           price: input.price.id,
@@ -1011,7 +1023,7 @@ export function createBilling(outbox: Outbox) {
       ],
       'subscription_create',
       { kind: 'start' },
-      discountOn(subscription, input.price.amount, now),
+      trialEnd === null ? discountOn(subscription, input.price.amount, now) : 0,
     );
     return { subscription, invoice };
   }
@@ -1028,6 +1040,8 @@ export function createBilling(outbox: Outbox) {
     authenticate: boolean;
     /** A promo code's coupon (F-92), as the checkout was opened with it. */
     coupon: string | null;
+    /** A trial code's free days (F-92, point 3). */
+    trialDays: number | null;
   }): string {
     const method = newMethod(input.customer, input.method, input.authenticate);
     const { subscription, invoice } = newSubscription({
@@ -1036,6 +1050,7 @@ export function createBilling(outbox: Outbox) {
       metadata: input.metadata,
       paymentMethod: method.id,
       coupon: input.coupon === null ? null : (coupons.get(input.coupon) ?? null),
+      trialDays: input.trialDays,
     });
     collect(invoice, method.id, 'checkout');
     subscriptionEvent(subscription, 'created');
@@ -1114,12 +1129,24 @@ export function createBilling(outbox: Outbox) {
     const couponId = text(form, 'discounts', '0', 'coupon');
     const coupon = couponId === undefined ? null : (coupons.get(couponId) ?? null);
     if (couponId !== undefined && coupon === null) return missing('coupon');
+    const trial = text(form, 'trial_period_days');
+    const trialDays = trial === undefined ? null : Number(trial);
+    if (trialDays !== null && (!Number.isSafeInteger(trialDays) || trialDays < 1)) {
+      return invalid('Invalid trial_period_days');
+    }
+    if (
+      trialDays !== null &&
+      text(form, 'trial_settings', 'end_behavior', 'missing_payment_method') !== 'cancel'
+    ) {
+      return invalid('A trial ends without a method by canceling');
+    }
     const { subscription, invoice } = newSubscription({
       customer: customer.id,
       price,
       metadata: stringsOf(form.metadata),
       paymentMethod: methodId,
       coupon,
+      trialDays,
     });
     collect(invoice, methodId);
     subscriptionEvent(subscription, 'created');

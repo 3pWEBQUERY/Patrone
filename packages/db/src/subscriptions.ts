@@ -11,6 +11,7 @@ import {
   type RetentionDiscount,
   type RetentionOffer,
   type SubscriptionStatus,
+  type PromoKind,
 } from '@aera/domain';
 import type { Prisma, PrismaClient } from './generated/prisma/client.js';
 import { DbRuleViolation, isUniqueViolation, translateDbError } from './errors.js';
@@ -46,12 +47,19 @@ import { isUuid, type TenantDb, type TenantModels } from './tenant.js';
 
 export type MembershipLocale = 'de-CH' | 'en';
 
-/** A promo code's discount on a membership: from its start, for `months` (null: for good). */
+/**
+ * The promo code a membership joined with (F-92): a discount from its start,
+ * of `percent` for `months` (null: for good), or a trial of `trialDays`.
+ */
 export interface MembershipPromo {
   readonly id: string;
   readonly code: string;
-  readonly percent: number;
+  readonly kind: PromoKind;
+  /** Null for a trial. */
+  readonly percent: number | null;
   readonly months: number | null;
+  /** Null for a discount. */
+  readonly trialDays: number | null;
 }
 
 export interface MembershipRow {
@@ -91,6 +99,10 @@ export interface MembershipRow {
   /** The promo code the member joined with, and its terms (F-92). */
   readonly promo: MembershipPromo | null;
   readonly joinedMailedAt: Date | null;
+  /** The end of a trial, as the provider has it (F-92, point 3); null without one. */
+  readonly trialEndsAt: Date | null;
+  /** When the e-mail before the trial's end was queued. */
+  readonly trialMailedAt: Date | null;
   readonly syncedAt: Date | null;
   readonly createdAt: Date;
 }
@@ -129,21 +141,29 @@ const MEMBERSHIP = {
   discountPercent: true,
   discountMonths: true,
   discountAt: true,
-  promoCode: { select: { id: true, code: true, percent: true, months: true } },
+  promoCode: {
+    select: { id: true, code: true, kind: true, percent: true, months: true, trialDays: true },
+  },
   joinedMailedAt: true,
+  trialEndsAt: true,
+  trialMailedAt: true,
   syncedAt: true,
   createdAt: true,
 } as const;
 
 type StoredMembership = Omit<MembershipRow, 'locale' | 'promo'> & {
   locale: string;
-  promoCode: MembershipPromo | null;
+  promoCode: (Omit<MembershipPromo, 'kind'> & { kind: string }) | null;
 };
 
 function toMembership(row: StoredMembership): MembershipRow {
   const { promoCode, ...rest } = row;
-  // The check constraint subscriptions_locale allows these two only.
-  return { ...rest, locale: row.locale as MembershipLocale, promo: promoCode };
+  // The check constraints subscriptions_locale and promo_codes_kind allow these only.
+  return {
+    ...rest,
+    locale: row.locale as MembershipLocale,
+    promo: promoCode === null ? null : { ...promoCode, kind: promoCode.kind as PromoKind },
+  };
 }
 
 /** The statuses in which a membership holds a seat of its tier (`holdsSeat` in @aera/domain). */
@@ -457,6 +477,8 @@ export interface MembershipState {
   readonly change: { readonly priceId: string; readonly at: Date } | null;
   /** A change to a dearer plan waiting for its payment (F-61, point 1). */
   readonly pending: { readonly priceId: string; readonly until: Date } | null;
+  /** The end of a trial (F-92, point 3); leave out to keep the one noted. */
+  readonly trialEnd?: Date | null;
   /** When the provider was read. */
   readonly at: Date;
 }
@@ -547,6 +569,7 @@ export async function applyState(
     resumeAt: ended ? null : (state.pause?.resumeAt ?? null),
     providerPaymentMethodId: state.providerPaymentMethodId,
     ...(state.paymentMethod === undefined ? {} : { paymentMethod: state.paymentMethod }),
+    ...(state.trialEnd === undefined ? {} : { trialEndsAt: state.trialEnd }),
     syncedAt: state.at,
     updatedAt: state.at,
   };
@@ -938,6 +961,23 @@ export async function markMembershipMailed(
   const { count } = await tenant.subscription.updateMany({
     where: { id: subscriptionId, startedAt: { not: null }, joinedMailedAt: null },
     data: { joinedMailedAt: at },
+  });
+  return count === 1;
+}
+
+/**
+ * Notes that the e-mail before the end of a trial is queued; true only for
+ * the call that noted it, while the trial still runs, so that it goes once.
+ */
+export async function markTrialMailed(
+  tenant: TenantDb,
+  subscriptionId: string,
+  at: Date,
+): Promise<boolean> {
+  if (!isUuid(subscriptionId)) return false;
+  const { count } = await tenant.subscription.updateMany({
+    where: { id: subscriptionId, trialEndsAt: { gt: at }, trialMailedAt: null },
+    data: { trialMailedAt: at },
   });
   return count === 1;
 }
@@ -1420,6 +1460,16 @@ export interface Memberships {
   }): Promise<MandateRow | null>;
   /** A person's running memberships paid with a payment method of this type (F-64, point 3). */
   paidWith(userId: string, paymentMethod: string): Promise<MembershipRef[]>;
+  /**
+   * Trials that end within `days` days of `at` and whose e-mail before the
+   * end has not gone (F-92, point 3): of a member, running and not
+   * cancelled. The soonest end first, at most `limit`.
+   */
+  trialsEnding(input: {
+    readonly at: Date;
+    readonly days: number;
+    readonly limit: number;
+  }): Promise<{ readonly id: string; readonly creatorId: string }[]>;
 }
 
 const UPPER_CURRENCY = /^[A-Z]{3}$/;
@@ -1594,6 +1644,21 @@ export function createMemberships(client: PrismaClient): Memberships {
           providerCustomerId: true,
           providerPaymentMethodId: true,
         },
+      });
+    },
+    async trialsEnding({ at, days, limit }) {
+      const until = new Date(at.getTime() + days * 24 * 60 * 60 * 1000);
+      return client.subscription.findMany({
+        where: {
+          trialEndsAt: { gt: at, lte: until },
+          trialMailedAt: null,
+          status: 'active',
+          cancelAt: null,
+          userId: { not: null },
+        },
+        orderBy: [{ trialEndsAt: 'asc' }, { id: 'asc' }],
+        take: limit,
+        select: { id: true, creatorId: true },
       });
     },
   };

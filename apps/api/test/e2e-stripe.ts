@@ -110,6 +110,8 @@ interface Session {
     readonly excludeTwint: boolean;
     /** A promo code's coupon (F-92). */
     readonly coupon: string | null;
+    /** A trial code's free days (F-92, point 3). */
+    readonly trialDays: number | null;
     subscription: string | null;
   } | null;
   /** A checkout in setup mode: whose method it saves, and its setup intent. */
@@ -494,9 +496,23 @@ function lineOf(
     if (coupon !== null && form.get('payment_method_collection') !== 'always') {
       return stripeError(400, 'invalid_request_error', 'A discounted checkout collects a method');
     }
+    const trial = form.get('subscription_data[trial_period_days]');
+    const trialDays = trial === null ? null : Number(trial);
+    if (trialDays !== null) {
+      if (!Number.isSafeInteger(trialDays) || trialDays < 1) {
+        return stripeError(400, 'invalid_request_error', 'Invalid trial_period_days');
+      }
+      if (
+        form.get('payment_method_collection') !== 'always' ||
+        form.get('subscription_data[trial_settings][end_behavior][missing_payment_method]') !==
+          'cancel'
+      ) {
+        return stripeError(400, 'invalid_request_error', 'A trial checkout collects a method');
+      }
+    }
     return {
       mode,
-      amount: price.amount - Math.round((price.amount * percent) / 100),
+      amount: trialDays !== null ? 0 : price.amount - Math.round((price.amount * percent) / 100),
       currency: price.currency,
       membership: {
         customer,
@@ -504,6 +520,7 @@ function lineOf(
         metadata: stringsOf(part(nestedForm(form), 'subscription_data', 'metadata')),
         excludeTwint: excludesTwint(form),
         coupon,
+        trialDays,
         subscription: null,
       },
       setup: null,
@@ -880,6 +897,7 @@ async function testCheckout(
         method,
         authenticate: body.outcome === 'authenticate',
         coupon: membership.coupon,
+        trialDays: membership.trialDays,
       });
       await outbox.flush();
       json(response, 200, { redirect: method === 'twint' ? session.returnUrl : null });

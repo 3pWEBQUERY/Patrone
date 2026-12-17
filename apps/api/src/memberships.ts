@@ -211,6 +211,7 @@ export async function sendMembershipNotice(
       timeZone: PLATFORM_TIME_ZONE,
       url: membershipsUrl(deps.config),
       alsoMember: false,
+      trial: false,
     };
     await deps.emails.send(mail);
   } catch (error) {

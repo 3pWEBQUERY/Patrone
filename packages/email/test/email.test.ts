@@ -742,7 +742,36 @@ describe('membership e-mails (section 20, F-64)', () => {
     timeZone: 'Europe/Zurich',
     url: 'https://aera.test/konto/mitgliedschaften',
     alsoMember: false,
+    trial: false,
     ...overrides,
+  });
+
+  it('tells of a trial when joining and reminds of its end (F-92, point 3)', () => {
+    const joined = renderEmail(notice({ trial: true }));
+    expect(joined.subject).toBe('Willkommen bei Mara Lindqvist');
+    expect(joined.text).toContain('Deine Probezeit läuft bis 13. Januar 2027.');
+    expect(joined.text).toContain(
+      'Erste Zahlung am 13. Januar 2027: CHF 5.00 im Monat. Kündigst du vorher, bezahlst du nichts.',
+    );
+    expect(joined.text).not.toContain('Nächste Zahlung');
+    expect(renderEmail(notice()).text).not.toContain('Probezeit');
+    // Only the e-mail about joining tells of a trial.
+    expect(renderEmail(notice({ event: 'changed', trial: true })).text).not.toContain('Probezeit');
+    const ending = renderEmail(notice({ event: 'trial_ending' }));
+    expect(ending.subject).toBe('Deine Probezeit bei Mara Lindqvist endet bald');
+    expect(ending.text).toContain(
+      'Deine Probezeit bei Mara Lindqvist in der Stufe «Unterstützer» endet am 13. Januar 2027.',
+    );
+    expect(ending.text).toContain(
+      'Am 13. Januar 2027 bezahlst du CHF 5.00 im Monat. Willst du nicht weitermachen, kündige vorher.',
+    );
+    expect(ending.html).toContain('href="https://aera.test/konto/mitgliedschaften"');
+    const english = renderEmail(notice({ event: 'trial_ending', locale: 'en' }));
+    expect(english.subject).toBe('Your trial with Mara Lindqvist ends soon');
+    expect(english.text).toContain('On January 13, 2027 you pay CHF 5.00 a month.');
+    expect(renderEmail(notice({ trial: true, locale: 'en' })).text).toContain(
+      'Your trial runs until January 13, 2027.',
+    );
   });
 
   it('welcomes a new member with the next payment', () => {

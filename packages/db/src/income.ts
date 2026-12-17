@@ -662,7 +662,7 @@ async function recurringWith(
                   THEN round(pr."amount" * (100 - g."discount_percent") / 100.0)::int
                   -- The discount on cancelling took the promo code's place.
                   WHEN g."discount_at" <= ${at} THEN pr."amount"
-                  WHEN pc."id" IS NOT NULL AND g."started_at" <= ${at}
+                  WHEN pc."percent" IS NOT NULL AND g."started_at" <= ${at}
                    AND (pc."months" IS NULL
                      OR ${at} < g."started_at" + make_interval(months => pc."months"::int))
                   THEN round(pr."amount" * (100 - pc."percent") / 100.0)::int

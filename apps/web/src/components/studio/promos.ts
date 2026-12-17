@@ -8,12 +8,19 @@ import { normalizePromoCode, PROMO_CODE_PATTERN } from '@aera/domain';
 
 export type PromoState = 'running' | 'ended' | 'expired' | 'used_up';
 
+/** A discount in percent, or free days with a payment method (F-92, point 3). */
+export type PromoKind = 'percent' | 'trial';
+
 export interface PromoCodeView {
   readonly id: string;
   readonly code: string;
-  readonly percent: number;
-  /** Null: as long as the membership runs. */
+  readonly kind: PromoKind;
+  /** The discount; null for a trial. */
+  readonly percent: number | null;
+  /** Null: as long as the membership runs (and for a trial). */
   readonly months: number | null;
+  /** A trial's free days; null for a discount. */
+  readonly trialDays: number | null;
   /** Null: every paid tier. */
   readonly tierId: string | null;
   /** The last day it can be redeemed on (YYYY-MM-DD, Zurich); null: without an end. */
@@ -30,6 +37,9 @@ export interface PromoBounds {
   readonly monthsMin: number;
   readonly monthsMax: number;
   readonly monthsDefault: number;
+  readonly trialDaysMin: number;
+  readonly trialDaysMax: number;
+  readonly trialDaysDefault: number;
 }
 
 /** GET /v1/creators/:id/promo-codes. */
@@ -43,9 +53,12 @@ export const PROMO_FOREVER = 'forever';
 
 export interface PromoForm {
   readonly code: string;
+  readonly kind: PromoKind;
   readonly percent: string;
   /** Months as text, or PROMO_FOREVER. */
   readonly duration: string;
+  /** A trial's free days as text. */
+  readonly trialDays: string;
   /** '' = every paid tier. */
   readonly tierId: string;
   /** YYYY-MM-DD or ''. */
@@ -57,20 +70,25 @@ export interface PromoForm {
 export function emptyPromoForm(bounds: PromoBounds): PromoForm {
   return {
     code: '',
+    kind: 'percent',
     percent: String(bounds.percentDefault),
     duration: String(bounds.monthsDefault),
+    trialDays: String(bounds.trialDaysDefault),
     tierId: '',
     lastDay: '',
     max: '',
   };
 }
 
-export type PromoField = 'code' | 'percent' | 'duration' | 'tierId' | 'lastDay' | 'max';
+export type PromoField =
+  'code' | 'percent' | 'duration' | 'trialDays' | 'tierId' | 'lastDay' | 'max';
 
 export interface NewPromoBody {
   readonly code: string;
-  readonly percent: number;
+  readonly kind: PromoKind;
+  readonly percent: number | null;
   readonly months: number | null;
+  readonly trialDays: number | null;
   readonly tierId: string | null;
   readonly lastDay: string | null;
   readonly maxRedemptions: number | null;
@@ -91,15 +109,25 @@ function whole(text: string): number | null {
 export function checkPromoForm(form: PromoForm, bounds: PromoBounds): PromoCheck {
   const code = normalizePromoCode(form.code);
   if (!PROMO_CODE_PATTERN.test(code)) return { ok: false, field: 'code' };
-  const percent = whole(form.percent);
-  if (percent === null || percent < bounds.percentMin || percent > bounds.percentMax) {
-    return { ok: false, field: 'percent' };
-  }
+  // Only the fields of the chosen kind count; the other kind's stay as typed.
+  let percent: number | null = null;
   let months: number | null = null;
-  if (form.duration !== PROMO_FOREVER) {
-    months = whole(form.duration);
-    if (months === null || months < bounds.monthsMin || months > bounds.monthsMax) {
-      return { ok: false, field: 'duration' };
+  let trialDays: number | null = null;
+  if (form.kind === 'percent') {
+    percent = whole(form.percent);
+    if (percent === null || percent < bounds.percentMin || percent > bounds.percentMax) {
+      return { ok: false, field: 'percent' };
+    }
+    if (form.duration !== PROMO_FOREVER) {
+      months = whole(form.duration);
+      if (months === null || months < bounds.monthsMin || months > bounds.monthsMax) {
+        return { ok: false, field: 'duration' };
+      }
+    }
+  } else {
+    trialDays = whole(form.trialDays);
+    if (trialDays === null || trialDays < bounds.trialDaysMin || trialDays > bounds.trialDaysMax) {
+      return { ok: false, field: 'trialDays' };
     }
   }
   const lastDay = form.lastDay.trim();
@@ -116,8 +144,10 @@ export function checkPromoForm(form: PromoForm, bounds: PromoBounds): PromoCheck
     ok: true,
     body: {
       code,
+      kind: form.kind,
       percent,
       months,
+      trialDays,
       tierId: form.tierId === '' ? null : form.tierId,
       lastDay: lastDay === '' ? null : lastDay,
       maxRedemptions,
@@ -136,6 +166,8 @@ export function promoFieldOf(code: string): PromoField | 'taken' | null {
       return 'percent';
     case 'promo_months':
       return 'duration';
+    case 'promo_trial_days':
+      return 'trialDays';
     case 'promo_tier':
       return 'tierId';
     case 'promo_last_day':

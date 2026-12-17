@@ -325,6 +325,7 @@ describe('joining (criteria 2 and 3)', () => {
       paymentMethodId: 'pm_1',
       pendingChange: null,
       couponIds: [],
+      trialEnd: null,
       latestInvoiceId: 'in_1',
       schedule: null,
     });
@@ -391,6 +392,54 @@ describe('joining (criteria 2 and 3)', () => {
       discounts: [{ coupon: 'aera-promo-100-forever' }],
     });
     expect(promoCouponId({ percent: 5, months: 12 })).toBe('aera-promo-5-12');
+  });
+
+  it('joins with a trial: days without payment, a payment method always, ending without one (F-92)', async () => {
+    fake.on('POST', '/v1/checkout/sessions', () => ok(v1CheckoutSession({ mode: 'subscription' })));
+    await provider.createMembershipCheckout({ ...join, trialDays: 7 });
+    fake.on('POST', '/v1/subscriptions', () =>
+      ok(
+        v1Subscription({
+          subscriptionId: MEMBERSHIP,
+          creatorId: CREATOR,
+          status: 'trialing',
+          trialEnd: 1_768_208_400,
+        }),
+      ),
+    );
+    const created = await provider.createSubscription({
+      subscriptionId: MEMBERSHIP,
+      creatorId: CREATOR,
+      customerId: 'cus_1',
+      providerPriceId: 'price_month',
+      paymentMethodId: 'pm_1',
+      automaticTax: false,
+      trialDays: 14,
+      idempotencyKey: `subscription/${MEMBERSHIP}`,
+    });
+    expect(created).toMatchObject({
+      status: 'trialing',
+      trialEnd: new Date(1_768_208_400_000),
+    });
+    const [session, subscription] = writes();
+    const trialSettings = { end_behavior: { missing_payment_method: 'cancel' } };
+    expect(session?.body).toMatchObject({
+      payment_method_collection: 'always',
+      subscription_data: { trial_period_days: '7', trial_settings: trialSettings },
+    });
+    expect(session?.body).not.toHaveProperty('discounts');
+    expect(subscription?.body).toMatchObject({
+      trial_period_days: '14',
+      trial_settings: trialSettings,
+    });
+    // Without a code, no trial and no payment method collection forced.
+    await provider.createMembershipCheckout(join);
+    const [plain] = writes().slice(2);
+    expect(plain?.body).not.toHaveProperty('payment_method_collection');
+    expect(plain?.body).not.toHaveProperty(['subscription_data', 'trial_period_days']);
+    await expect(provider.createMembershipCheckout({ ...join, trialDays: 0 })).rejects.toThrow(
+      RangeError,
+    );
   });
 
   it('refuses a promo discount Stripe cannot make, before it asks', async () => {

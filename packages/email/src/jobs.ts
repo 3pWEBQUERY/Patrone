@@ -237,15 +237,17 @@ export const membershipNoticeMail = z.object({
   kind: z.literal('membership_notice'),
   to: address,
   locale: z.enum(locales),
-  event: z.enum(['joined', 'changed', 'paused', 'canceled']),
+  /** trial_ending: the reminder before a trial's end (F-92, point 3). */
+  event: z.enum(['joined', 'trial_ending', 'changed', 'paused', 'canceled']),
   pageName: z.string().min(1).max(60),
   tierName: z.string().min(1).max(40),
   /** Formatted for the locale, e.g. «CHF 5.00». */
   amount: z.string().min(1).max(40),
   interval: z.enum(['month', 'year']),
   /**
-   * joined: the next payment; changed: when the new tier applies; paused:
-   * when it continues; canceled: when the access ends.
+   * joined: the next payment (with a trial, its end and the first payment);
+   * trial_ending: the trial's end; changed: when the new tier applies;
+   * paused: when it continues; canceled: when the access ends.
    */
   date: z.iso.datetime(),
   /** When a pause begins; only for paused. */
@@ -258,6 +260,8 @@ export const membershipNoticeMail = z.object({
    * billed again, as when a guest joins with a member's address (F-65).
    */
   alsoMember: z.boolean().default(false),
+  /** joined only: the membership starts with a trial (F-92, point 3). */
+  trial: z.boolean().default(false),
 });
 
 /**
@@ -674,6 +678,8 @@ export const paymentsJob = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('sweep') }),
   /** Payment recovery (section 21): e-mails that are due and grace periods that ran out. */
   z.object({ kind: z.literal('recoveries') }),
+  /** Trials that end soon (F-92, point 3): the reminder before the first payment. */
+  z.object({ kind: z.literal('trials') }),
   /**
    * Pays a recovery's invoice with the payment method a fan set up, if
    * nothing paid or tried it `since` then (section 21).

@@ -22,7 +22,11 @@ import {
   PROMO_MONTHS_MIN,
   PROMO_PERCENT_DEFAULT,
   PROMO_PERCENT_MAX,
+  PROMO_KINDS,
   PROMO_PERCENT_MIN,
+  PROMO_TRIAL_DAYS_DEFAULT,
+  PROMO_TRIAL_DAYS_MAX,
+  PROMO_TRIAL_DAYS_MIN,
   promoEndsAt,
   promoTermsProblem,
   todayIn,
@@ -70,6 +74,9 @@ const promoListView = z.object({
     monthsMin: z.number().int(),
     monthsMax: z.number().int(),
     monthsDefault: z.number().int(),
+    trialDaysMin: z.number().int(),
+    trialDaysMax: z.number().int(),
+    trialDaysDefault: z.number().int(),
   }),
 });
 
@@ -80,13 +87,21 @@ const BOUNDS = {
   monthsMin: PROMO_MONTHS_MIN,
   monthsMax: PROMO_MONTHS_MAX,
   monthsDefault: PROMO_MONTHS_DEFAULT,
+  trialDaysMin: PROMO_TRIAL_DAYS_MIN,
+  trialDaysMax: PROMO_TRIAL_DAYS_MAX,
+  trialDaysDefault: PROMO_TRIAL_DAYS_DEFAULT,
 } as const;
 
 const newPromoBody = z.object({
   code: z.string().max(40),
-  percent: z.number().int(),
-  /** Null: as long as the membership runs. */
+  /** percent: a discount; trial: free days with a payment method (F-92, point 3). */
+  kind: z.enum(PROMO_KINDS).default('percent'),
+  /** The discount; null for a trial. */
+  percent: z.number().int().nullable(),
+  /** Null: as long as the membership runs (and for a trial). */
   months: z.number().int().nullable(),
+  /** A trial's free days; null for a discount. */
+  trialDays: z.number().int().nullable().default(null),
   /** Null: every paid tier. */
   tierId: z.string().nullable(),
   /** YYYY-MM-DD in Zurich; null: without an end. */
@@ -106,10 +121,14 @@ const checkBody = z.object({
 
 const checkView = z.object({
   code: z.string(),
-  percent: z.number().int(),
-  /** Null: as long as the membership runs. */
+  kind: z.enum(PROMO_KINDS),
+  /** The discount; null for a trial. */
+  percent: z.number().int().nullable(),
+  /** Null: as long as the membership runs (and for a trial). */
   months: z.number().int().nullable(),
-  /** The tier's price in force, and what the fan pays with the code; minor units. */
+  /** A trial's free days, before the first payment of `amount`; null for a discount. */
+  trialDays: z.number().int().nullable(),
+  /** The tier's price in force, and what the fan pays per period with the code; minor units. */
   listAmount: z.number().int(),
   amount: z.number().int(),
   currency: z.string(),
@@ -165,7 +184,7 @@ export const promoRoutes: FastifyPluginAsyncZod<PromoRouteDeps> = async (app, de
       config: team,
       schema: {
         tags: ['Studio'],
-        summary: '«Aktion anlegen»: a discount in percent for new members',
+        summary: '«Aktion anlegen»: a discount in percent or a trial for new members',
         params: creatorParams,
         body: newPromoBody,
         response: { 201: promoCodeView },
@@ -180,8 +199,10 @@ export const promoRoutes: FastifyPluginAsyncZod<PromoRouteDeps> = async (app, de
       const problem = promoTermsProblem(
         {
           code,
+          kind: body.kind,
           percent: body.percent,
           months: body.months,
+          trialDays: body.trialDays,
           maxRedemptions: body.maxRedemptions,
           lastDay,
         },
@@ -202,8 +223,10 @@ export const promoRoutes: FastifyPluginAsyncZod<PromoRouteDeps> = async (app, de
       try {
         const row = await createPromoCode(tenant, {
           code,
+          kind: body.kind,
           percent: body.percent,
           months: body.months,
+          trialDays: body.trialDays,
           tierId: body.tierId,
           endsAt: lastDay === null ? null : promoEndsAt(PLATFORM_TIME_ZONE, lastDay),
           maxRedemptions: body.maxRedemptions,
@@ -288,10 +311,15 @@ export const promoRoutes: FastifyPluginAsyncZod<PromoRouteDeps> = async (app, de
       });
       return {
         code: promo.code,
-        percent: promo.discount.percent,
-        months: promo.discount.months,
+        kind: promo.discount === null ? ('trial' as const) : ('percent' as const),
+        percent: promo.discount?.percent ?? null,
+        months: promo.discount?.months ?? null,
+        trialDays: promo.trialDays,
         listAmount: price.amount,
-        amount: discountedAmount(price.amount, promo.discount.percent),
+        amount:
+          promo.discount === null
+            ? price.amount
+            : discountedAmount(price.amount, promo.discount.percent),
         currency: price.currency,
         interval: price.interval,
       };
