@@ -13,7 +13,7 @@ Aera ist eine Plattform, auf der Creator unter eigener Marke Geld verdienen: Mit
 | Pfad | Inhalt |
 | --- | --- |
 | `PRD.md` | Was die Plattform kann und wie sie gebaut ist. Dort heisst das Projekt noch «Creator-Plattform»; der Name ist **Aera**. |
-| `vorlagen/` | Drei klickbare HTML-Prototypen: `Aera Startseite.html`, `Aera Onboarding.html`, `Aera Mein Bereich.html` (Seite im Bearbeitungsmodus, Fan-Ansicht, Studio mit neun Bereichen). Für die Startseite `/` gilt die gebaute Seite, nicht mehr die Vorlage (siehe «Startseite: die gebaute Seite ist die Vorgabe»). Für das Studio gelten die Bilder in `vorlagen/studio-2026-12-16/` (siehe «Studio: die Bilder vom 16.12.2026 sind die Vorgabe»). |
+| `vorlagen/` | Drei klickbare HTML-Prototypen: `Aera Startseite.html`, `Aera Onboarding.html`, `Aera Mein Bereich.html` (Seite im Bearbeitungsmodus, Fan-Ansicht, Studio mit neun Bereichen). Für die Startseite `/` gilt die gebaute Seite, nicht mehr die Vorlage (siehe «Startseite: die gebaute Seite ist die Vorgabe»). Für das Studio gelten die Bilder in `vorlagen/studio-2026-12-16/` (siehe «Studio: die Bilder vom 16.12.2026 sind die Vorgabe»), für Seite und Fan-Ansicht die Bilder in `vorlagen/seite-2026-12-17/` (siehe «Seite und Fan-Ansicht: die Bilder vom 17.12.2026 sind die Vorgabe»). |
 | `BAUPLAN.md` | Abschnitte aller Stufen mit PRD-IDs, Ansichten, Tests, Abnahmekriterien und Stand. Gilt für alle Stufen (auch Stufe 2 bis 4 werden hier geplant). |
 | `docs/OFFENE-FRAGEN.md` | Fragen an Alexander, mit Vorschlag und Angabe, was davon blockiert ist. |
 | `docs/berichte/` | Ein Baubericht je Abschnitt. |
@@ -62,7 +62,11 @@ Die alte Vorlage bleibt im Ordner. Sie gilt weiter für den Entdeckungs-Feed unt
 
 ### Studio: die Bilder vom 16.12.2026 sind die Vorgabe
 
-Für das Studio gilt nicht mehr der Studio-Teil von `Aera Mein Bereich.html`, sondern die elf Bilder in `vorlagen/studio-2026-12-16/` (Entscheid von Alexander vom 16.12.2026, F-87). Sie zeigen Aufbau, Wortlaut und Funktionen jedes Bereichs. Ihre Zahlen und Namen sind Beispiele und kommen nicht ins Produkt. Die Funktionen aus Stufe 2 und 3, die sie zeigen, werden jetzt gebaut, nach BAUPLAN Abschnitt 31. Seite im Bearbeitungsmodus und Fan-Ansicht folgen weiter der Vorlage.
+Für das Studio gilt nicht mehr der Studio-Teil von `Aera Mein Bereich.html`, sondern die elf Bilder in `vorlagen/studio-2026-12-16/` (Entscheid von Alexander vom 16.12.2026, F-87). Sie zeigen Aufbau, Wortlaut und Funktionen jedes Bereichs. Ihre Zahlen und Namen sind Beispiele und kommen nicht ins Produkt. Die Funktionen aus Stufe 2 und 3, die sie zeigen, werden jetzt gebaut, nach BAUPLAN Abschnitt 31.
+
+### Seite und Fan-Ansicht: die Bilder vom 17.12.2026 sind die Vorgabe
+
+Für «Seite» (Bearbeitungsmodus in «Mein Bereich») und «Als Fan ansehen» gilt nicht mehr die Vorlage `Aera Mein Bereich.html`, sondern die drei Bilder in `vorlagen/seite-2026-12-17/` (Entscheid von Alexander vom 17.12.2026, F-91): Bild 1 die Seite im Bearbeitungsmodus, Bild 2 die Fan-Ansicht mit «Ansehen als», Bild 3 die öffentliche Seite. Zahlen und Namen auf den Bildern sind Beispiele. Fehlende Funktionen werden gebaut, nach BAUPLAN Abschnitt 32.
 
 ### Wenn etwas fehlt oder sich widerspricht
 
@@ -118,6 +122,6 @@ Dazwischen wird durchgearbeitet. Fehlt etwas (ein Schlüssel, eine Entscheidung,
 
 - Alle 16 Abnahmekriterien aus PRD Abschnitt 13 sind erfüllt, jedes belegt durch einen automatischen Test oder eine beschriebene Prüfung im Stripe-Testmodus.
 - Die Anforderungen der Tabelle «Qualität» in PRD Abschnitt 12 sind gemessen und im letzten Baubericht ausgewiesen.
-- Onboarding, Mein Bereich und Fan-Ansicht sehen aus und bedienen sich wie die Vorlagen, mit echten Daten. Die Startseite sieht aus und bedient sich wie in Abschnitt 13a gebaut (F-83), das Studio wie auf den Bildern vom 16.12.2026 (F-87).
+- Das Onboarding sieht aus und bedient sich wie die Vorlage, Seite und Fan-Ansicht wie die Bilder vom 17.12.2026 (F-91), mit echten Daten. Die Startseite sieht aus und bedient sich wie in Abschnitt 13a gebaut (F-83), das Studio wie auf den Bildern vom 16.12.2026 (F-87).
 
 Ist Stufe 1 abgenommen, wird Stufe 2 auf dieselbe Weise in `BAUPLAN.md` geplant und Alexander gezeigt, bevor weitergebaut wird. So geht es bis Stufe 4.

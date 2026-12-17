@@ -124,6 +124,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-89 | Mitglieder: «Top-Unterstützer» und «Segment anlegen» | zwei Knöpfe in Teil 2c von Abschnitt 31 | – | offen |
 | F-90 | Stärke des Milchglases: drei Stufen oder Prozent | nichts | – | offen |
 | F-86 | Namensvergleich beim Auszahlungskonto unter 18 | nichts | vor 29 | offen |
+| ~~F-91~~ | ~~Seite und Fan-Ansicht nach den Bildern vom 17.12.2026~~ | – | – | beantwortet |
 
 ---
 
@@ -1721,3 +1722,14 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Bis zur Antwort:** So gebaut (Teil 3a von Abschnitt 31).
 - **Blockiert:** nichts.
 - **Antwort:** offen
+
+### ~~F-91 Seite und Fan-Ansicht nach den Bildern vom 17.12.2026~~
+- **Auftrag (Alexander, 17.12.2026, im Chat, mit drei Bildern):** «Wenn du fertig bist, dann Passe noch die Ansichten von "Seite" und "Als Fan Ansehen" an! Erstelle alles wie auf den Bildern zusehen ist Bild 1, Bild 2 und Bild 3 zeigt die Beiden ansichten! Wenn Funktionen von den Bildern fehlen, erstelle sie!»
+- **Die Bilder** liegen in `vorlagen/seite-2026-12-17/`: Bild 1 die Seite im Bearbeitungsmodus (Abschnitte links, Seite in der Mitte, rechts «Deine Seite ist live.» mit Kennzahlen und «Als Nächstes»), Bild 2 «Als Fan ansehen» mit «Ansehen als» und Spalte rechts, Bild 3 die öffentliche Seite mit Kopfleiste für Besucher. Übernommen werden Aussehen, Aufbau, Wortlaut und Funktionen, nicht die Zahlen und Namen.
+- **Was das ändert:** Für Seite und Fan-Ansicht gelten diese Bilder statt der Vorlage «Aera Mein Bereich». Das Onboarding folgt weiter seiner Vorlage, das Studio den Bildern vom 16.12.2026 (F-87).
+- **Rückfragen und Antworten (17.12.2026, im Chat):**
+  1. **Zahl der Mitglieder auf der Seite:** «Creator kann ausblenden». Sie steht wie auf dem Bild da; in den Einstellungen gibt es einen Schalter, um sie auszublenden.
+  2. **«Beliebt»:** «Das soll vom System bestimmt werden. Wer in Zeitraum x viele follower usw. Bekommt wird mit Beliebt gekennzeichnet». Umgesetzt (Entscheid Claude zu den Einzelheiten): Die Stufe mit den meisten neuen Mitgliedschaften in den letzten 30 Tagen trägt das Schild, sofern es mindestens eine gibt und die Seite mindestens zwei Stufen zeigt. Bei Gleichstand gilt die Stufe, die auf der Seite weiter vorne steht. Der Zeitraum ist Konfiguration (`POPULAR_TIER_DAYS`).
+  3. **Reiter:** «Eigene Ansicht je Reiter». «Start» zeigt die Übersicht; Mitgliedschaft, Beiträge, Shop und Forum haben je eine eigene Ansicht mit eigener Adresse.
+  4. **Ausblenden:** «Auge blendet aus, Entfernen bleibt». Ein ausgeblendeter Abschnitt behält seinen Inhalt und ist für Fans unsichtbar; Entfernen gibt es weiter unter «Bearbeiten» des Abschnitts.
+- **Umsetzung:** BAUPLAN Abschnitt 32. Teile, die Daten aus Abschnitt 31 brauchen (Forum, nächster Stream, verknüpfte Kanäle), erscheinen mit dem jeweiligen Teil von Abschnitt 31.
