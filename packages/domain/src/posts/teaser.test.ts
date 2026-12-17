@@ -1,16 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { isTeaserLength, refusedBody, TEASER_CHARACTERS, teaserOf } from './teaser';
+import { isTeaserLength, refusedBody, TEASER_CHARACTERS, TEASER_LENGTHS, teaserOf } from './teaser';
 
 const sentence = (n: number) => `Satz Nummer ${n} erzählt etwas über den Tag im Studio.`;
 const text = (count: number) => Array.from({ length: count }, (_, i) => sentence(i + 1)).join(' ');
 const len = (value: string) => [...value].length;
 
 describe('teaser length (M-7, F-44)', () => {
-  it('knows three lengths', () => {
-    expect(['none', 'short', 'long', 'all'].filter(isTeaserLength)).toEqual([
+  it('knows three lengths in characters and three in paragraphs', () => {
+    expect(['none', 'short', 'long', 'all', 'paragraphs4'].filter(isTeaserLength)).toEqual([
       'none',
       'short',
       'long',
+    ]);
+    expect(TEASER_LENGTHS.filter((length) => length.startsWith('paragraphs'))).toEqual([
+      'paragraphs1',
+      'paragraphs2',
+      'paragraphs3',
     ]);
   });
 
@@ -89,5 +94,50 @@ describe('what a refused reader receives', () => {
       lockedLength: 5,
     });
     expect(refusedBody({ free: '', locked: '' }, 'long')).toEqual({ free: '', lockedLength: 0 });
+  });
+});
+
+describe('a teaser of whole paragraphs (image 6 of 16.12.2026)', () => {
+  const four = 'Erster Absatz.\nMit zweiter Zeile.\n\nZweiter Absatz.\n\n\nDritter.\n  \nVierter.';
+
+  it('shows as many paragraphs as set, as the page separates them', () => {
+    expect(teaserOf(four, 'paragraphs1')).toBe('Erster Absatz.\nMit zweiter Zeile.');
+    expect(teaserOf(four, 'paragraphs2')).toBe(
+      'Erster Absatz.\nMit zweiter Zeile.\n\nZweiter Absatz.',
+    );
+    expect(teaserOf(four, 'paragraphs3')).toBe(
+      'Erster Absatz.\nMit zweiter Zeile.\n\nZweiter Absatz.\n\n\nDritter.',
+    );
+  });
+
+  it('keeps at least the last paragraph behind the glass', () => {
+    const two = 'Oben.\n\nUnten.';
+    expect(teaserOf(two, 'paragraphs3')).toBe('Oben.');
+    expect(teaserOf('Nur ein Absatz.\nMit Zeile.', 'paragraphs1')).toBe('');
+    expect(teaserOf('Text.\n\n  \n', 'paragraphs1')).toBe('');
+    expect(teaserOf('\n\nText.', 'paragraphs1')).toBe('');
+    expect(teaserOf('', 'paragraphs2')).toBe('');
+  });
+
+  it('takes no share limit: the paragraph is whole, however long', () => {
+    const long = `${'Wort '.repeat(300).trim()}.\n\nKurz.`;
+    expect(teaserOf(long, 'paragraphs1')).toBe(`${'Wort '.repeat(300).trim()}.`);
+  });
+
+  it('gives the length of the rest after the gap', () => {
+    const result = refusedBody({ free: '', locked: four }, 'paragraphs2');
+    expect(result.free).toBe('Erster Absatz.\nMit zweiter Zeile.\n\nZweiter Absatz.');
+    expect(result.lockedLength).toBe(len('Dritter.\n  \nVierter.'));
+    const emoji = '🙂🙂.\n\n🙂🙂🙂.';
+    expect(refusedBody({ free: '', locked: emoji }, 'paragraphs1')).toEqual({
+      free: '🙂🙂.',
+      lockedLength: 4,
+    });
+  });
+
+  it('keeps the part above the mark whatever the paragraphs', () => {
+    expect(refusedBody({ free: 'Oben frei.', locked: four }, 'paragraphs3').free).toBe(
+      'Oben frei.',
+    );
   });
 });

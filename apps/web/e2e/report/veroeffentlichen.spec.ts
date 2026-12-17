@@ -229,7 +229,7 @@ test('checklist, publishing and overview', async ({ page }, info) => {
   await template.close();
 
   // The sheet's foot and the search engines (no template, F-06).
-  const foot = page.getByText('Erstellt mit Aera').locator('xpath=..');
+  const foot = page.getByText('Betrieben mit Aera').locator('xpath=..');
   await foot.scrollIntoViewIfNeeded();
   await alone(page, 'seitenfuss', width, foot);
   await page.getByRole('button', { name: 'Suchmaschinen' }).click();
@@ -244,7 +244,7 @@ test('checklist, publishing and overview', async ({ page }, info) => {
   await links.emulateMedia({ reducedMotion: 'reduce' });
   expect((await links.goto(`${pageOrigin(free.address)}/links`))?.status()).toBe(200);
   await alone(links, 'link-seite', width);
-  // The page itself for fans, with «Erstellt mit Aera» at its end.
+  // The page itself for fans, with «Betrieben mit Aera» at its end.
   expect((await links.goto(`${pageOrigin(free.address)}/`))?.status()).toBe(200);
   await alone(links, 'seite-live', width);
   await links.close();

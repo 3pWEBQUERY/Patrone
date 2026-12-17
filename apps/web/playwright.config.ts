@@ -51,6 +51,7 @@ const apiEnv = {
   AUTH_REQUESTS_PER_IP_PER_HOUR: '100000',
   // Every test buys from the same address; the limit itself is tested in the API.
   CHECKOUTS_PER_IP_PER_HOUR: '10000',
+  PROMO_CHECKS_PER_IP_PER_HOUR: '10000',
   // Every page is opened from the same address; the limit of views is tested in the API (F-72).
   POST_VIEWS_PER_IP_PER_HOUR: '1000000',
   PAGE_VISITS_PER_IP_PER_HOUR: '1000000',

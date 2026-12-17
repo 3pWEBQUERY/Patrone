@@ -4,6 +4,7 @@ import { createPrismaClient, databaseFromClient } from '@aera/db';
 import { payTestMembership } from '@aera/db/testing';
 import { openPage, pageOrigin } from '../support/creator';
 import { addMembers } from '../support/fans';
+import { tierCard } from '../support/memberships';
 import { setUpPayout } from '../support/shop';
 import { setUpSecondFactor } from '../support/creator';
 import { photoFolder, repo } from './prototypes';
@@ -165,6 +166,44 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     { label: 'sarah', ended: true },
   ]);
   await payMembers(creator.creatorId, tier, 2);
+  // Three promo codes under «Angebote» (parts 4a and 4b, F-92): one for the
+  // tier, for three months and at most 100 times; one for every tier, without
+  // an end; and a trial of 14 days for every tier.
+  const year = new Date().getFullYear();
+  for (const code of [
+    {
+      code: 'WINTER20',
+      percent: 20,
+      months: 3,
+      tierId: tier,
+      lastDay: `${year + 1}-01-31`,
+      maxRedemptions: 100,
+    },
+    {
+      code: 'FREUNDE',
+      percent: 10,
+      months: null,
+      tierId: null,
+      lastDay: null,
+      maxRedemptions: null,
+    },
+    {
+      code: 'PROBE14',
+      kind: 'trial',
+      percent: null,
+      trialDays: 14,
+      months: null,
+      tierId: null,
+      lastDay: null,
+      maxRedemptions: null,
+    },
+  ]) {
+    const response = await page.request.post(`/v1/creators/${creator.creatorId}/promo-codes`, {
+      headers: { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN },
+      data: code,
+    });
+    expect(response.status(), code.code).toBe(201);
+  }
   // The page goes live, and two guests arrive on it (F-87: «Vom Besuch zum
   // Mitglied»). A context of its own would say «HeadlessChrome», which the
   // API takes for a program and does not count.
@@ -208,4 +247,125 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     });
     if (width === 1440) await pair(page, area.name, area.image, shot);
   }
+
+  // «Beitrag bearbeiten» (part 3a, image 6): the planned post with a picture,
+  // for members or once for CHF 9. Nothing is saved; the photo shows the editor.
+  await page.goto('/studio/inhalte');
+  await page.addStyleTag({ content: HIDE_TOASTS });
+  await page
+    .getByRole('region', { name: 'Geplant', exact: true })
+    .getByRole('button', { name: 'Studio-Tagebuch 12: Neues Set' })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Beitrag bearbeiten' })).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await page
+    .getByRole('toolbar', { name: 'Werkzeuge' })
+    .getByRole('button', { name: 'Bilder hinzufügen' })
+    .click();
+  await (await chooser).setFiles(`${repo}apps/web/public/beispiele/atelier-kobalt.jpg`);
+  await expect(page.getByText('Wird geprüft …')).toHaveCount(0, { timeout: 60_000 });
+  await page.getByRole('radio', { name: 'Mitglieder oder Einzelkauf', exact: true }).check();
+  await page.getByLabel('Einzelpreis').fill('9');
+  // «Sichtbarer Anfang: 2 Absätze» (part 3b), as on the image; a bold word (part 3c).
+  await page
+    .getByRole('textbox', { name: 'Text', exact: true })
+    .fill(
+      'Diese Woche habe ich das Set komplett umgebaut.\n\n' +
+        'Im Video zeige ich dir, warum das Licht jetzt **von links** kommt.\n\n' +
+        'Für Mitglieder gibt es zusätzlich die Farbwerte und den Aufbauplan als PDF.',
+    );
+  await page.getByLabel('Sichtbarer Anfang').selectOption({ label: '2 Absätze' });
+  await page.getByRole('button', { name: 'Desktop' }).click();
+  await expect(
+    page.getByRole('region', { name: 'So sehen es Nicht-Mitglieder' }).locator('img'),
+  ).not.toHaveCount(0);
+  await page.locator(':focus').evaluate((element) => (element as HTMLElement).blur());
+  await page.waitForTimeout(600);
+  {
+    const shot = await page.screenshot({ type: 'png', fullPage: width !== 1440, caret: 'initial' });
+    await page.screenshot({
+      path: `${out}beitrag-bearbeiten-${width}-aera.jpg`,
+      type: 'jpeg',
+      quality: 80,
+      fullPage: true,
+      caret: 'initial',
+    });
+    if (width === 1440) await pair(page, 'beitrag-bearbeiten', '06-beitrag-bearbeiten', shot);
+  }
+  // Leaving the changes unsaved asks first; they are discarded.
+  await page
+    .getByRole('navigation', { name: 'Pfad' })
+    .getByRole('link', { name: 'Inhalte' })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Änderungen verwerfen?' })
+    .getByRole('button', { name: 'Änderungen verwerfen' })
+    .click();
+
+  // «Mitglied werden» with WINTER20 applied (part 4a): a guest on the page.
+  // The join dialog with a percent code (4a) and with a trial code (4b).
+  for (const promo of [
+    { code: 'winter20', applied: 'WINTER20: 20 % Rabatt für 3 Monate.', photo: 'aktionscode' },
+    {
+      code: 'probe14',
+      applied:
+        'PROBE14: 14 Tage gratis testen. Du gibst eine Zahlungsart an und bezahlst erst danach. Kündigst du vorher, bezahlst du nichts.',
+      photo: 'probezeit',
+    },
+  ]) {
+    const guest = await page
+      .context()
+      .browser()
+      ?.newContext({
+        locale: 'de-CH',
+        viewport: { width, height: width === 1440 ? 900 : 844 },
+        ...(userAgent === undefined ? {} : { userAgent }),
+      });
+    if (guest === undefined) throw new Error('no browser');
+    const visitor = await guest.newPage();
+    await visitor.emulateMedia({ reducedMotion: 'reduce' });
+    await visitor.goto(pageOrigin(creator.address));
+    const join = tierCard(visitor, 'Atelier').getByRole('button', { name: 'Beitreten' });
+    await expect(join).toBeEnabled();
+    await visitor.waitForTimeout(400);
+    await join.click();
+    const joining = visitor.getByRole('dialog', { name: 'Mitglied werden' });
+    await joining.getByRole('button', { name: 'Aktionscode eingeben' }).click();
+    await joining.getByRole('textbox', { name: 'Aktionscode' }).fill(promo.code);
+    await joining.getByRole('button', { name: 'Einlösen' }).click();
+    await expect(joining.getByText(promo.applied)).toBeVisible();
+    await visitor.waitForTimeout(400);
+    await visitor.screenshot({
+      path: `${out}${promo.photo}-${width}-aera.jpg`,
+      type: 'jpeg',
+      quality: 80,
+      caret: 'initial',
+    });
+    await guest.close();
+  }
+
+  // The side panel's search (part 2e): the two paying members and their payments.
+  await page.goto('/studio');
+  await page.addStyleTag({ content: HIDE_TOASTS });
+  if (width === 1440) {
+    await page.getByRole('searchbox', { name: 'Im Studio suchen' }).fill('zahlt');
+    await page.getByRole('searchbox', { name: 'Im Studio suchen' }).press('Enter');
+  } else {
+    await page
+      .getByRole('navigation', { name: 'Studio' })
+      .getByRole('button', { name: 'Mehr' })
+      .click();
+    const field = page.getByRole('dialog', { name: 'Mehr' }).getByRole('searchbox');
+    await field.fill('zahlt');
+    await field.press('Enter');
+  }
+  await expect(page.locator('[data-search-group="payments"] li')).toHaveCount(2);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}suche-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
 });

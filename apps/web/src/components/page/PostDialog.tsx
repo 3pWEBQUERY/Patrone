@@ -2,6 +2,7 @@
 
 import {
   IMAGE_DESCRIPTION_MAX_LENGTH,
+  LINK_MAX_LENGTH,
   LINK_URL_MAX_LENGTH,
   POLL_OPTION_MAX_LENGTH,
   POLL_OPTIONS_MAX,
@@ -45,9 +46,19 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useGeneralError } from '../onboarding/steps/common';
 import { uploadPostMedia, type UploadProblem } from '../onboarding/upload';
 import { GlassFields } from './GlassDialog';
+import {
+  insertLink,
+  linkStart,
+  readLinkAddress,
+  toggleEmphasis,
+  toggleList,
+  type Edited,
+  type Emphasis,
+} from './marks';
 import type { GlassSettings, PageEditorView, PostEditView } from './model';
 import { DeleteZone, More, OtherCurrencies, PriceInput } from './OfferDialogs';
 import {
@@ -154,7 +165,8 @@ interface AccessSale {
   readonly sale: SaleForm;
 }
 
-const ACCEPT: Readonly<Record<string, string | undefined>> = {
+/** What the file pickers take, by the kind of upload. */
+export const POST_UPLOAD_ACCEPT: Readonly<Record<string, string | undefined>> = {
   image: 'image/jpeg,image/png,image/webp',
   video: 'video/mp4,video/webm,video/quicktime',
   audio: 'audio/*',
@@ -179,8 +191,8 @@ function useSettings(view: PageEditorView): PostFormSettings {
 }
 
 /** Focuses an element once the next render is on screen, with the caret where asked. */
-function useFocusAfter(): (id: string, caret?: number) => void {
-  const pending = useRef<{ id: string; caret: number | null } | null>(null);
+function useFocusAfter(): (id: string, caret?: number, end?: number) => void {
+  const pending = useRef<{ id: string; caret: number | null; end: number | null } | null>(null);
   useEffect(() => {
     const next = pending.current;
     if (next === null) return;
@@ -188,11 +200,11 @@ function useFocusAfter(): (id: string, caret?: number) => void {
     const element = document.getElementById(next.id);
     element?.focus();
     if (next.caret !== null && element instanceof HTMLTextAreaElement) {
-      element.setSelectionRange(next.caret, next.caret);
+      element.setSelectionRange(next.caret, next.end ?? next.caret);
     }
   });
-  return useCallback((id: string, caret?: number) => {
-    pending.current = { id, caret: caret ?? null };
+  return useCallback((id: string, caret?: number, end?: number) => {
+    pending.current = { id, caret: caret ?? null, end: end ?? null };
   }, []);
 }
 
@@ -249,12 +261,18 @@ function tagText(t: ReturnType<typeof useTranslations<'posts'>>, problem: TagPro
 }
 
 /** Where the focus goes for the first wrong field, and whether it waits in «Weitere Einstellungen». */
+/** The field a problem points at, by its key, and whether it waits behind «Weitere Einstellungen». */
+export interface ProblemTarget {
+  readonly key: string;
+  readonly inMore: boolean;
+}
+
 function problemTarget(
   key: string,
   errors: PostFormErrors | AccessErrors,
   access: AccessForm,
   main: string,
-): { key: string; inMore: boolean } {
+): ProblemTarget {
   switch (key) {
     case 'answers':
       return { key: 'answer-0', inMore: false };
@@ -285,23 +303,45 @@ interface Uploading {
   readonly name: string;
 }
 
-export function PostDialog({
+/** What «Link einfügen» starts with, and where the link goes. */
+interface LinkStart {
+  readonly label: string;
+  readonly address: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+export interface PostEditingOptions {
+  /** The post to edit; null for a new one. */
+  post: PostEditView | null;
+  view: PageEditorView;
+  csrfToken: string;
+  /** Saves the post (and the defaults, if asked); null once saved, else the API's code. */
+  onSave: (body: PostBodyToSave, defaults: PostDefaultsBody | null) => Promise<string | null>;
+  /** The post is saved, as a draft or to go live. */
+  onSaved: (intent: SaveIntent) => void;
+  /**
+   * A wrong field waits out of sight: shown before the focus goes there.
+   * Without, «Weitere Einstellungen» opens for what waits behind it.
+   */
+  onReveal?: (target: ProblemTarget) => void;
+}
+
+/**
+ * Everything a post's form holds and does, whatever shows it: the dialog
+ * on the page, or «Beitrag bearbeiten» in the studio (F-87, image 6).
+ */
+export function usePostEditing({
   post,
   view,
   csrfToken,
   onSave,
-  templates,
-  onDelete,
-  onClosed,
-}: PostDialogProps) {
+  onSaved,
+  onReveal,
+}: PostEditingOptions) {
   const t = useTranslations('posts');
-  const offersT = useTranslations('offers');
-  const common = useTranslations('common');
-  const locale = useLocale();
   const format = useFormatter();
   const general = useGeneralError();
-  const saveProblem = useSaveProblem();
-  const locks = useTranslations('moderation.locks');
   // Locked by the moderation (A-4): it can only be deleted.
   const locked = post?.lockedAt != null;
   const settings = useSettings(view);
@@ -312,7 +352,6 @@ export function PostDialog({
   const [priceCheck, setPriceCheck] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [open, setOpen] = useState(true);
   const [more, setMore] = useState(false);
   const [asDefault, setAsDefault] = useState(false);
   const [templateId, setTemplateId] = useState(() =>
@@ -321,6 +360,8 @@ export function PostDialog({
   const [uploading, setUploading] = useState<readonly Uploading[]>([]);
   const [uploadProblem, setUploadProblem] = useState<string | null>(null);
   const [markNote, setMarkNote] = useState<string | null>(null);
+  // Something was changed since the form opened or was last saved.
+  const [dirty, setDirty] = useState(false);
   const formId = useId();
   const ids = (key: string) => `${formId}-${key.replace(':', '-')}`;
   const focusAfter = useFocusAfter();
@@ -339,6 +380,7 @@ export function PostDialog({
   const change = (next: (current: PostForm) => PostForm) => {
     live.current = next(live.current);
     setForm(live.current);
+    setDirty(true);
     // Once a save was tried, the errors follow what is typed.
     if (tried.current !== null) setErrors(validate(live.current, tried.current));
   };
@@ -383,6 +425,7 @@ export function PostDialog({
     if (files.length > room) {
       setUploadProblem(t('errors.uploadsTooMany', { max: POST_MEDIA_LIMITS[kind].max }));
     }
+    const intoBytes = into === 'image' ? view.settings.pictureMaxBytes : view.settings.fileMaxBytes;
     await Promise.all(
       files.slice(0, Math.max(0, room)).map(async (file) => {
         const key = nextKey.current++;
@@ -391,7 +434,7 @@ export function PostDialog({
           creatorId: view.creatorId,
           purpose: into,
           file,
-          maxBytes,
+          maxBytes: intoBytes,
           csrfToken,
         });
         setUploading((current) => current.filter((entry) => entry.key !== key));
@@ -453,6 +496,51 @@ export function PostDialog({
     focusAfter(ids('body'), placed.caret);
   }
 
+  // ── The text's marks (§31 part 3c) ──
+  const [linking, setLinking] = useState<LinkStart | null>(null);
+  const linkBack = useRef<Edited | null>(null);
+  function chosen(): { start: number; end: number } {
+    const area = document.getElementById(ids('body'));
+    const length = live.current.text.length;
+    return area instanceof HTMLTextAreaElement
+      ? { start: area.selectionStart, end: area.selectionEnd }
+      : { start: length, end: length };
+  }
+  function applyMarks(edited: Edited) {
+    change((current) => ({ ...current, text: edited.text }));
+    focusAfter(ids('body'), edited.start, edited.end);
+  }
+  /** Bold or italic on the selection, or off again. */
+  function emphasize(emphasis: Emphasis) {
+    const { start, end } = chosen();
+    applyMarks(toggleEmphasis(live.current.text, start, end, emphasis));
+  }
+  /** The selected lines as a list, or back. */
+  function listLines() {
+    const { start, end } = chosen();
+    applyMarks(toggleList(live.current.text, start, end));
+  }
+  /** Opens «Link einfügen» with the selection. */
+  function openLink() {
+    const { start, end } = chosen();
+    linkBack.current = { text: live.current.text, start, end };
+    setLinking({ ...linkStart(live.current.text.slice(start, end)), start, end });
+  }
+  /** Puts the link from the dialog where the selection was. */
+  function placeLink(label: string, href: string) {
+    if (linking === null) return;
+    const edited = insertLink(live.current.text, linking.start, linking.end, label, href);
+    change((current) => ({ ...current, text: edited.text }));
+    linkBack.current = edited;
+  }
+  /** The dialog closed: back to the text, where the link went or the selection was. */
+  function closeLink() {
+    const back = linkBack.current;
+    linkBack.current = null;
+    setLinking(null);
+    focusAfter(ids('body'), back?.start, back?.end);
+  }
+
   // ── Prices for a template ──
   function checkPrices(): readonly SalePriceBody[] | null {
     const read = readSalePrices(form.sale.prices, form.sale.priceKind, settings.rates);
@@ -465,25 +553,22 @@ export function PostDialog({
   }
 
   // ── Saving ──
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (saving || busy) return;
-    const submitter = (event.nativeEvent as SubmitEvent).submitter;
-    const intent: SaveIntent =
-      submitter instanceof HTMLElement && submitter.dataset.intent === 'draft'
-        ? 'draft'
-        : 'publish';
+  /** Checks and saves the form as it is now; false when a field is wrong. */
+  function save(intent: SaveIntent): boolean {
+    if (saving || busy) return false;
     tried.current = intent;
-    const result = readPostForm(form, settings, intent, new Date());
+    const current = live.current;
+    const result = readPostForm(current, settings, intent, new Date());
     if (!result.ok) {
       setErrors(result.errors);
       const first = firstPostProblem(result.errors, main);
       if (first !== null) {
-        const target = problemTarget(first, result.errors, form.access, main);
-        if (target.inMore) setMore(true);
+        const target = problemTarget(first, result.errors, current.access, main);
+        if (onReveal !== undefined) onReveal(target);
+        else if (target.inMore) setMore(true);
         focusAfter(ids(target.key));
       }
-      return;
+      return false;
     }
     setErrors(null);
     setProblem(null);
@@ -502,9 +587,13 @@ export function PostDialog({
       : null;
     void onSave(result.body, defaults).then((code) => {
       setSaving(false);
-      if (code === null) setOpen(false);
-      else setProblem(code);
+      if (code === null) {
+        // Typed while it was on its way: that is still to save.
+        if (live.current === current) setDirty(false);
+        onSaved(intent);
+      } else setProblem(code);
     });
+    return true;
   }
 
   const primary = scheduling
@@ -512,6 +601,113 @@ export function PostDialog({
     : published
       ? t('publishChanges')
       : t('publish');
+
+  return {
+    post,
+    view,
+    settings,
+    main,
+    locked,
+    form,
+    live,
+    change,
+    errors,
+    shownErrors,
+    problem,
+    saving,
+    busy,
+    dirty,
+    more,
+    setMore,
+    asDefault,
+    setAsDefault,
+    templateId,
+    setTemplateId,
+    uploading,
+    uploadProblem,
+    setUploadProblem,
+    markNote,
+    formId,
+    ids,
+    focusAfter,
+    titleRef,
+    purpose,
+    locking,
+    votes,
+    published,
+    showSchedule,
+    scheduling,
+    limit,
+    addUploads,
+    placeMark,
+    emphasize,
+    listLines,
+    linking,
+    openLink,
+    placeLink,
+    closeLink,
+    checkPrices,
+    setAccessSale,
+    save,
+    primary,
+  };
+}
+
+export type PostEditing = ReturnType<typeof usePostEditing>;
+
+export function PostDialog({
+  post,
+  view,
+  csrfToken,
+  onSave,
+  templates,
+  onDelete,
+  onClosed,
+}: PostDialogProps) {
+  const t = useTranslations('posts');
+  const common = useTranslations('common');
+  const locks = useTranslations('moderation.locks');
+  const [open, setOpen] = useState(true);
+  const editing = usePostEditing({
+    post,
+    view,
+    csrfToken,
+    onSave,
+    onSaved: () => setOpen(false),
+  });
+  const {
+    settings,
+    locked,
+    form,
+    change,
+    errors,
+    shownErrors,
+    saving,
+    busy,
+    more,
+    setMore,
+    templateId,
+    setTemplateId,
+    formId,
+    ids,
+    titleRef,
+    locking,
+    published,
+    showSchedule,
+    checkPrices,
+    setAccessSale,
+    primary,
+  } = editing;
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    editing.save(
+      submitter instanceof HTMLElement && submitter.dataset.intent === 'draft'
+        ? 'draft'
+        : 'publish',
+    );
+  }
 
   return (
     <Dialog
@@ -557,209 +753,10 @@ export function PostDialog({
       }
     >
       <form id={formId} className={offerStyles.form} noValidate onSubmit={submit}>
-        <TextField
-          ref={titleRef}
-          id={ids('title')}
-          label={t('title')}
-          maxLength={POST_TITLE_MAX_LENGTH}
-          autoComplete="off"
-          value={form.title}
-          error={
-            errors?.title === 'empty'
-              ? t('errors.titleMissing')
-              : errors?.title === 'too_long'
-                ? t('errors.titleTooLong', { max: POST_TITLE_MAX_LENGTH })
-                : undefined
-          }
-          onChange={(event) => change((current) => ({ ...current, title: event.target.value }))}
-          onKeyDown={(event) => {
-            // The title is one line: Enter goes on to the text, it does not publish.
-            if (event.key !== 'Enter') return;
-            event.preventDefault();
-            document.getElementById(ids('body'))?.focus();
-          }}
-        />
-        <div>
-          <TextAreaField
-            id={ids('body')}
-            label={t('text')}
-            className={styles.text}
-            maxLength={POST_BODY_MAX_LENGTH + settings.mark.length + 4}
-            value={form.text}
-            error={
-              errors?.body === 'empty'
-                ? t('errors.bodyMissing')
-                : errors?.body === 'too_long'
-                  ? t('errors.bodyTooLong', { max: POST_BODY_MAX_LENGTH })
-                  : undefined
-            }
-            onChange={(event) => change((current) => ({ ...current, text: event.target.value }))}
-            {...(locking && errors?.body == null ? { 'aria-describedby': ids('mark-hint') } : {})}
-          />
-          {locking && (
-            <div className={`${styles.toolsLine} ${styles.markLine}`}>
-              <Button type="button" variant="line" size="small" onClick={placeMark}>
-                <Icon name="lock" />
-                {t('markButton')}
-              </Button>
-              <p className={offerStyles.hint} id={ids('mark-hint')}>
-                {t('markHint')}
-              </p>
-            </div>
-          )}
-          <p className={styles.note} role="status">
-            {markNote}
-          </p>
-        </div>
-
-        {purpose !== null && (
-          <div className={offerStyles.field} role="group" aria-labelledby={ids('uploads-label')}>
-            <span className={offerStyles.label} id={ids('uploads-label')}>
-              {t(`uploads.${purpose}`)}
-            </span>
-            {form.uploads.length > 0 && (
-              <ul className={styles.uploads}>
-                {form.uploads.map((upload) => (
-                  <li key={upload.id} className={styles.upload}>
-                    <Icon name={purpose === 'image' ? 'picture' : 'file'} />
-                    <span className={styles.uploadName} id={ids(`upload-${upload.id}`)}>
-                      {upload.fileName}, {fileSizeText(upload.byteSize, locale)}
-                      {upload.status !== 'ready' && <small> · {offersT('checking')}</small>}
-                    </span>
-                    {locking && (
-                      <label className={styles.checkLine}>
-                        <input
-                          type="checkbox"
-                          checked={upload.locked}
-                          aria-labelledby={`${ids(`lock-${upload.id}`)} ${ids(`upload-${upload.id}`)}`}
-                          onChange={(event) => {
-                            const locked = event.target.checked;
-                            change((current) => ({
-                              ...current,
-                              uploads: current.uploads.map((entry) =>
-                                entry.id === upload.id ? { ...entry, locked } : entry,
-                              ),
-                            }));
-                          }}
-                        />
-                        <span id={ids(`lock-${upload.id}`)}>{t('locked')}</span>
-                      </label>
-                    )}
-                    {purpose === 'image' && (
-                      <TextField
-                        className={styles.uploadDescription}
-                        label={t('imageDescription')}
-                        // The visible label first, then which picture it is for.
-                        aria-label={`${t('imageDescription')}, ${upload.fileName}`}
-                        hint={t('imageDescriptionHint')}
-                        value={upload.description}
-                        maxLength={IMAGE_DESCRIPTION_MAX_LENGTH}
-                        autoComplete="off"
-                        onChange={(event) => {
-                          const description = event.target.value;
-                          change((current) => ({
-                            ...current,
-                            uploads: current.uploads.map((entry) =>
-                              entry.id === upload.id ? { ...entry, description } : entry,
-                            ),
-                          }));
-                        }}
-                      />
-                    )}
-                    <IconButton
-                      icon="cross"
-                      label={offersT('removeFile', { name: upload.fileName })}
-                      onClick={() => {
-                        change((current) => ({
-                          ...current,
-                          uploads: current.uploads.filter((entry) => entry.id !== upload.id),
-                        }));
-                        focusAfter(ids('uploads'));
-                      }}
-                    />
-                  </li>
-                ))}
-              </ul>
-            )}
-            {uploading.map((entry) => (
-              <p key={entry.key} className={offerStyles.uploading} aria-live="polite">
-                <Spinner />
-                <span>
-                  {entry.name} · {offersT('uploading')}
-                </span>
-              </p>
-            ))}
-            <div className={offerStyles.pickRow}>
-              <label className={offerStyles.pick}>
-                <input
-                  id={ids('uploads')}
-                  className="sr-only"
-                  type="file"
-                  multiple={limit > 1}
-                  {...(ACCEPT[purpose] === undefined ? {} : { accept: ACCEPT[purpose] })}
-                  disabled={form.uploads.length + uploading.length >= limit}
-                  aria-describedby={errors?.uploads == null ? undefined : ids('uploads-error')}
-                  onChange={(event) => {
-                    const files = [...(event.target.files ?? [])];
-                    event.target.value = '';
-                    if (files.length > 0) void addUploads(files);
-                  }}
-                />
-                {t('chooseUploads')}
-              </label>
-              {form.uploads.length === 0 && uploading.length === 0 && <span>{t('noUploads')}</span>}
-            </div>
-            {locking && form.uploads.length > 0 && (
-              <p className={offerStyles.hint}>{t('lockHint')}</p>
-            )}
-            {errors?.uploads != null && (
-              <p className={offerStyles.error} id={ids('uploads-error')}>
-                {errors.uploads === 'too_few'
-                  ? t('errors.uploadsMissing')
-                  : t('errors.uploadsTooMany', { max: limit })}
-              </p>
-            )}
-            {uploadProblem !== null && (
-              <p className={offerStyles.error} role="alert">
-                {uploadProblem}
-              </p>
-            )}
-          </div>
-        )}
-
-        {form.kind === 'poll' && (
-          <Answers
-            answers={form.answers}
-            locked={votes > 0}
-            problem={errors?.answers ?? null}
-            ids={ids}
-            onChange={(answers) => change((current) => ({ ...current, answers }))}
-            focusAfter={focusAfter}
-          />
-        )}
-
-        {form.kind === 'link' && (
-          <TextField
-            id={ids('link')}
-            label={t('link')}
-            type="url"
-            inputMode="url"
-            autoComplete="off"
-            placeholder="https://"
-            maxLength={LINK_URL_MAX_LENGTH}
-            value={form.link}
-            error={
-              errors?.link === 'empty'
-                ? t('errors.linkMissing')
-                : errors?.link === 'invalid'
-                  ? t('errors.linkInvalid')
-                  : errors?.link === 'too_long'
-                    ? t('errors.linkTooLong', { max: LINK_URL_MAX_LENGTH })
-                    : undefined
-            }
-            onChange={(event) => change((current) => ({ ...current, link: event.target.value }))}
-          />
-        )}
+        <PostTitleField editing={editing} />
+        <PostTextField editing={editing} />
+        <PostUploadsField editing={editing} />
+        <PostKindFields editing={editing} />
 
         <AudienceFields
           value={form}
@@ -770,29 +767,7 @@ export function PostDialog({
         />
 
         <More open={more} onToggle={setMore}>
-          <div className={offerStyles.field}>
-            <label className={offerStyles.label} htmlFor={ids('kind')}>
-              {t('kind')}
-            </label>
-            <select
-              id={ids('kind')}
-              className={offerStyles.select}
-              value={form.kind}
-              disabled={votes > 0 || busy}
-              onChange={(event) => {
-                const kind = POST_KINDS.find((entry) => entry === event.target.value);
-                if (kind === undefined) return;
-                setUploadProblem(null);
-                change((current) => changeKind(current, kind));
-              }}
-            >
-              {POST_KINDS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {t(`kinds.${kind}`)}
-                </option>
-              ))}
-            </select>
-          </div>
+          <PostKindSelect editing={editing} />
           <AccessMore
             value={form}
             onChange={setAccessSale}
@@ -816,74 +791,552 @@ export function PostDialog({
               onChange={(next) => change((current) => ({ ...current, ...next }))}
             />
           )}
-          {showSchedule && (
-            <TextField
-              id={ids('schedule')}
-              label={t('schedule')}
-              hint={t('scheduleHint')}
-              type="datetime-local"
-              className={styles.dateInput}
-              min={toLocalInput(new Date())}
-              value={form.schedule}
-              error={
-                errors?.schedule === 'invalid'
-                  ? t('errors.timeInvalid')
-                  : errors?.schedule === 'in_past'
-                    ? t('errors.scheduleInPast')
-                    : errors?.schedule === 'too_far'
-                      ? t('errors.scheduleTooFar', { days: SCHEDULE_MAX_DAYS })
-                      : undefined
-              }
-              onChange={(event) =>
-                change((current) => ({ ...current, schedule: event.target.value }))
-              }
-            />
-          )}
-          <TextField
-            id={ids('tags')}
-            label={t('tags')}
-            hint={t('tagsHint', { max: TAGS_PER_POST_MAX })}
-            value={form.tags}
-            error={errors?.tags == null ? undefined : tagText(t, errors.tags)}
-            onChange={(event) => change((current) => ({ ...current, tags: event.target.value }))}
-          />
-          <CollectionChoice
-            collections={view.collections}
-            chosen={form.collectionIds}
-            onChange={(id, on) =>
-              change((current) =>
-                withCollection(
-                  current,
-                  id,
-                  on,
-                  view.collections.map((collection) => collection.id),
-                  view.collections
-                    .filter((collection) => collection.kind === 'series')
-                    .map((collection) => collection.id),
-                ),
-              )
-            }
-          />
-          <EmailChoice
-            post={post}
-            checked={form.email}
-            onChange={(email) => change((current) => ({ ...current, email }))}
-          />
-          <SwitchRow
-            label={t('asDefault')}
-            description={t('asDefaultText')}
-            checked={asDefault}
-            onChange={(event) => setAsDefault(event.target.checked)}
-          />
+          {showSchedule && <PostScheduleField editing={editing} />}
+          <PostExtrasFields editing={editing} />
         </More>
 
-        {problem !== null && (
-          <p className={offerStyles.error} role="alert">
-            {saveProblem(problem)}
-          </p>
-        )}
+        <PostSaveProblem editing={editing} />
       </form>
     </Dialog>
+  );
+}
+
+// ── The fields of a post, for the dialog and the studio's editor ─────────
+
+/** The title (template: postForm); Enter goes on to the text. */
+export function PostTitleField({
+  editing,
+  className,
+}: {
+  editing: PostEditing;
+  className?: string | undefined;
+}) {
+  const t = useTranslations('posts');
+  const { form, change, errors, ids, titleRef } = editing;
+  return (
+    <TextField
+      className={className}
+      ref={titleRef}
+      id={ids('title')}
+      label={t('title')}
+      maxLength={POST_TITLE_MAX_LENGTH}
+      autoComplete="off"
+      value={form.title}
+      error={
+        errors?.title === 'empty'
+          ? t('errors.titleMissing')
+          : errors?.title === 'too_long'
+            ? t('errors.titleTooLong', { max: POST_TITLE_MAX_LENGTH })
+            : undefined
+      }
+      onChange={(event) => change((current) => ({ ...current, title: event.target.value }))}
+      onKeyDown={(event) => {
+        // The title is one line: Enter goes on to the text, it does not publish.
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        document.getElementById(ids('body'))?.focus();
+      }}
+    />
+  );
+}
+
+/** The keys of the text tools: Ctrl or Cmd with B, I and K. */
+const MARK_KEYS: Record<string, 'strong' | 'em' | 'link'> = { b: 'strong', i: 'em', k: 'link' };
+
+/**
+ * Bold, italic, a link and a list for the text (§31 part 3c, image 6).
+ * The studio's editor puts them in its tool bar; the dialog in «Mein
+ * Bereich» under the text.
+ */
+export function TextMarkButtons({
+  editing,
+  buttonClassName,
+}: {
+  editing: PostEditing;
+  buttonClassName: string | undefined;
+}) {
+  const t = useTranslations('posts.marks');
+  const tools = [
+    { key: 'bold', icon: 'bold', keys: 'B', act: () => editing.emphasize('strong') },
+    { key: 'italic', icon: 'italic', keys: 'I', act: () => editing.emphasize('em') },
+    { key: 'link', icon: 'link', keys: 'K', act: editing.openLink },
+    { key: 'list', icon: 'list', keys: null, act: editing.listLines },
+  ] as const;
+  return tools.map((tool) => (
+    <button
+      key={tool.key}
+      type="button"
+      className={buttonClassName}
+      aria-label={t(tool.key)}
+      title={
+        tool.keys === null ? t(tool.key) : t('withKeys', { tool: t(tool.key), key: tool.keys })
+      }
+      {...(tool.keys === null
+        ? {}
+        : { 'aria-keyshortcuts': `Control+${tool.keys} Meta+${tool.keys}` })}
+      aria-controls={editing.ids('body')}
+      onClick={tool.act}
+    >
+      <Icon name={tool.icon} />
+    </button>
+  ));
+}
+
+/** «Link einfügen»: the link's text and its address (§31 part 3c). */
+function LinkDialog({ editing }: { editing: PostEditing }) {
+  const t = useTranslations('posts.marks');
+  const common = useTranslations('common');
+  const start = editing.linking;
+  const [open, setOpen] = useState(true);
+  const [label, setLabel] = useState(start?.label ?? '');
+  const [address, setAddress] = useState(start?.address ?? '');
+  const [tried, setTried] = useState(false);
+  const labelRef = useRef<HTMLInputElement>(null);
+  const addressRef = useRef<HTMLInputElement>(null);
+  const href = readLinkAddress(address);
+  const labelError = tried && label.trim() === '' ? t('errors.labelMissing') : undefined;
+  const addressError =
+    tried && href === null
+      ? address.trim() === ''
+        ? t('errors.addressMissing')
+        : t('errors.addressInvalid')
+      : undefined;
+
+  function place(event: FormEvent) {
+    event.preventDefault();
+    // The post's own form is around this one in React's tree.
+    event.stopPropagation();
+    setTried(true);
+    if (label.trim() === '') {
+      labelRef.current?.focus();
+      return;
+    }
+    if (href === null) {
+      addressRef.current?.focus();
+      return;
+    }
+    editing.placeLink(label, href);
+    setOpen(false);
+  }
+
+  const formId = `${editing.ids('body')}-link`;
+  // Out of the post's form in the page: a form may not hold another.
+  return createPortal(
+    <Dialog
+      open={open}
+      onClose={editing.closeLink}
+      title={t('linkTitle')}
+      closeLabel={common('close')}
+      initialFocusRef={start?.label === '' ? labelRef : addressRef}
+      actions={
+        <>
+          <Button type="submit" form={formId}>
+            {t('linkSave')}
+          </Button>
+          <Button variant="line" onClick={() => setOpen(false)}>
+            {common('cancel')}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} className={styles.linkForm} onSubmit={place} noValidate>
+        <TextField
+          ref={labelRef}
+          id={`${formId}-label`}
+          label={t('linkLabel')}
+          value={label}
+          maxLength={POST_TITLE_MAX_LENGTH}
+          error={labelError}
+          onChange={(event) => setLabel(event.target.value)}
+        />
+        <TextField
+          ref={addressRef}
+          id={`${formId}-address`}
+          label={t('linkAddress')}
+          hint={t('linkAddressHint')}
+          type="url"
+          inputMode="url"
+          autoComplete="url"
+          spellCheck={false}
+          value={address}
+          maxLength={LINK_MAX_LENGTH}
+          error={addressError}
+          onChange={(event) => setAddress(event.target.value)}
+        />
+      </form>
+    </Dialog>,
+    document.body,
+  );
+}
+
+/**
+ * The text with the paywall mark (V-3). The studio's editor has the mark's
+ * button and the text tools in its tool bar (`markButton` false); the hint
+ * stays here.
+ */
+export function PostTextField({
+  editing,
+  markButton = true,
+  className,
+}: {
+  editing: PostEditing;
+  markButton?: boolean;
+  className?: string | undefined;
+}) {
+  const t = useTranslations('posts');
+  const { form, change, errors, ids, settings, locking, placeMark, markNote } = editing;
+  return (
+    <div>
+      <TextAreaField
+        id={ids('body')}
+        label={t('text')}
+        className={[styles.text, className].filter(Boolean).join(' ')}
+        maxLength={POST_BODY_MAX_LENGTH + settings.mark.length + 4}
+        value={form.text}
+        error={
+          errors?.body === 'empty'
+            ? t('errors.bodyMissing')
+            : errors?.body === 'too_long'
+              ? t('errors.bodyTooLong', { max: POST_BODY_MAX_LENGTH })
+              : undefined
+        }
+        onChange={(event) => change((current) => ({ ...current, text: event.target.value }))}
+        onKeyDown={(event) => {
+          if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+          const tool = MARK_KEYS[event.key.toLowerCase()];
+          if (tool === undefined) return;
+          event.preventDefault();
+          if (tool === 'link') editing.openLink();
+          else editing.emphasize(tool);
+        }}
+        {...(locking && errors?.body == null ? { 'aria-describedby': ids('mark-hint') } : {})}
+      />
+      {markButton && (
+        <div className={styles.textTools} role="toolbar" aria-label={t('marks.tools')}>
+          <TextMarkButtons editing={editing} buttonClassName={styles.textTool} />
+        </div>
+      )}
+      {locking && (
+        <div className={`${styles.toolsLine} ${styles.markLine}`}>
+          {markButton && (
+            <Button type="button" variant="line" size="small" onClick={placeMark}>
+              <Icon name="lock" />
+              {t('markButton')}
+            </Button>
+          )}
+          <p className={offerStyles.hint} id={ids('mark-hint')}>
+            {t('markHint')}
+          </p>
+        </div>
+      )}
+      <p className={styles.note} role="status">
+        {markNote}
+      </p>
+      {editing.linking !== null && <LinkDialog editing={editing} />}
+    </div>
+  );
+}
+
+/**
+ * The uploads of a post of pictures, video, audio or files (V-4, F-43).
+ * The studio's editor brings its own picker (`picker` false); its input
+ * then carries the id `uploads`.
+ */
+export function PostUploadsField({
+  editing,
+  picker = true,
+}: {
+  editing: PostEditing;
+  picker?: boolean;
+}) {
+  const t = useTranslations('posts');
+  const offersT = useTranslations('offers');
+  const locale = useLocale();
+  const {
+    form,
+    change,
+    errors,
+    ids,
+    locking,
+    purpose,
+    limit,
+    uploading,
+    uploadProblem,
+    addUploads,
+    focusAfter,
+  } = editing;
+  if (purpose === null) return null;
+  return (
+    <div className={offerStyles.field} role="group" aria-labelledby={ids('uploads-label')}>
+      <span className={offerStyles.label} id={ids('uploads-label')}>
+        {t(`uploads.${purpose}`)}
+      </span>
+      {form.uploads.length > 0 && (
+        <ul className={styles.uploads}>
+          {form.uploads.map((upload) => (
+            <li key={upload.id} className={styles.upload}>
+              <Icon name={purpose === 'image' ? 'picture' : 'file'} />
+              <span className={styles.uploadName} id={ids(`upload-${upload.id}`)}>
+                {upload.fileName}, {fileSizeText(upload.byteSize, locale)}
+                {upload.status !== 'ready' && <small> · {offersT('checking')}</small>}
+              </span>
+              {locking && (
+                <label className={styles.checkLine}>
+                  <input
+                    type="checkbox"
+                    checked={upload.locked}
+                    aria-labelledby={`${ids(`lock-${upload.id}`)} ${ids(`upload-${upload.id}`)}`}
+                    onChange={(event) => {
+                      const locked = event.target.checked;
+                      change((current) => ({
+                        ...current,
+                        uploads: current.uploads.map((entry) =>
+                          entry.id === upload.id ? { ...entry, locked } : entry,
+                        ),
+                      }));
+                    }}
+                  />
+                  <span id={ids(`lock-${upload.id}`)}>{t('locked')}</span>
+                </label>
+              )}
+              {purpose === 'image' && (
+                <TextField
+                  className={styles.uploadDescription}
+                  label={t('imageDescription')}
+                  // The visible label first, then which picture it is for.
+                  aria-label={`${t('imageDescription')}, ${upload.fileName}`}
+                  hint={t('imageDescriptionHint')}
+                  value={upload.description}
+                  maxLength={IMAGE_DESCRIPTION_MAX_LENGTH}
+                  autoComplete="off"
+                  onChange={(event) => {
+                    const description = event.target.value;
+                    change((current) => ({
+                      ...current,
+                      uploads: current.uploads.map((entry) =>
+                        entry.id === upload.id ? { ...entry, description } : entry,
+                      ),
+                    }));
+                  }}
+                />
+              )}
+              <IconButton
+                icon="cross"
+                label={offersT('removeFile', { name: upload.fileName })}
+                onClick={() => {
+                  change((current) => ({
+                    ...current,
+                    uploads: current.uploads.filter((entry) => entry.id !== upload.id),
+                  }));
+                  focusAfter(ids('uploads'));
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      {uploading.map((entry) => (
+        <p key={entry.key} className={offerStyles.uploading} aria-live="polite">
+          <Spinner />
+          <span>
+            {entry.name} · {offersT('uploading')}
+          </span>
+        </p>
+      ))}
+      {picker && (
+        <div className={offerStyles.pickRow}>
+          <label className={offerStyles.pick}>
+            <input
+              id={ids('uploads')}
+              className="sr-only"
+              type="file"
+              multiple={limit > 1}
+              {...(POST_UPLOAD_ACCEPT[purpose] === undefined
+                ? {}
+                : { accept: POST_UPLOAD_ACCEPT[purpose] })}
+              disabled={form.uploads.length + uploading.length >= limit}
+              aria-describedby={errors?.uploads == null ? undefined : ids('uploads-error')}
+              onChange={(event) => {
+                const files = [...(event.target.files ?? [])];
+                event.target.value = '';
+                if (files.length > 0) void addUploads(files);
+              }}
+            />
+            {t('chooseUploads')}
+          </label>
+          {form.uploads.length === 0 && uploading.length === 0 && <span>{t('noUploads')}</span>}
+        </div>
+      )}
+      {locking && form.uploads.length > 0 && <p className={offerStyles.hint}>{t('lockHint')}</p>}
+      {errors?.uploads != null && (
+        <p className={offerStyles.error} id={ids('uploads-error')}>
+          {errors.uploads === 'too_few'
+            ? t('errors.uploadsMissing')
+            : t('errors.uploadsTooMany', { max: limit })}
+        </p>
+      )}
+      {uploadProblem !== null && (
+        <p className={offerStyles.error} role="alert">
+          {uploadProblem}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The answers of a poll, or the address of a link. */
+export function PostKindFields({ editing }: { editing: PostEditing }) {
+  const t = useTranslations('posts');
+  const { form, change, errors, ids, votes, focusAfter } = editing;
+  if (form.kind === 'poll') {
+    return (
+      <Answers
+        answers={form.answers}
+        locked={votes > 0}
+        problem={errors?.answers ?? null}
+        ids={ids}
+        onChange={(answers) => change((current) => ({ ...current, answers }))}
+        focusAfter={focusAfter}
+      />
+    );
+  }
+  if (form.kind !== 'link') return null;
+  return (
+    <TextField
+      id={ids('link')}
+      label={t('link')}
+      type="url"
+      inputMode="url"
+      autoComplete="off"
+      placeholder="https://"
+      maxLength={LINK_URL_MAX_LENGTH}
+      value={form.link}
+      error={
+        errors?.link === 'empty'
+          ? t('errors.linkMissing')
+          : errors?.link === 'invalid'
+            ? t('errors.linkInvalid')
+            : errors?.link === 'too_long'
+              ? t('errors.linkTooLong', { max: LINK_URL_MAX_LENGTH })
+              : undefined
+      }
+      onChange={(event) => change((current) => ({ ...current, link: event.target.value }))}
+    />
+  );
+}
+
+/** The kind of post; uploads of another sort come off. */
+export function PostKindSelect({ editing }: { editing: PostEditing }) {
+  const t = useTranslations('posts');
+  const { form, change, ids, votes, busy, setUploadProblem } = editing;
+  return (
+    <div className={offerStyles.field}>
+      <label className={offerStyles.label} htmlFor={ids('kind')}>
+        {t('kind')}
+      </label>
+      <select
+        id={ids('kind')}
+        className={offerStyles.select}
+        value={form.kind}
+        disabled={votes > 0 || busy}
+        onChange={(event) => {
+          const kind = POST_KINDS.find((entry) => entry === event.target.value);
+          if (kind === undefined) return;
+          setUploadProblem(null);
+          change((current) => changeKind(current, kind));
+        }}
+      >
+        {POST_KINDS.map((kind) => (
+          <option key={kind} value={kind}>
+            {t(`kinds.${kind}`)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** «Veröffentlichen am»; empty publishes at once. */
+export function PostScheduleField({ editing }: { editing: PostEditing }) {
+  const t = useTranslations('posts');
+  const { form, change, errors, ids } = editing;
+  return (
+    <TextField
+      id={ids('schedule')}
+      label={t('schedule')}
+      hint={t('scheduleHint')}
+      type="datetime-local"
+      className={styles.dateInput}
+      min={toLocalInput(new Date())}
+      value={form.schedule}
+      error={
+        errors?.schedule === 'invalid'
+          ? t('errors.timeInvalid')
+          : errors?.schedule === 'in_past'
+            ? t('errors.scheduleInPast')
+            : errors?.schedule === 'too_far'
+              ? t('errors.scheduleTooFar', { days: SCHEDULE_MAX_DAYS })
+              : undefined
+      }
+      onChange={(event) => change((current) => ({ ...current, schedule: event.target.value }))}
+    />
+  );
+}
+
+/** Keywords, collections, the e-mail and «als Standard»: the rest of «Weitere Einstellungen». */
+export function PostExtrasFields({ editing }: { editing: PostEditing }) {
+  const t = useTranslations('posts');
+  const { post, view, form, change, errors, ids, asDefault, setAsDefault } = editing;
+  return (
+    <>
+      <TextField
+        id={ids('tags')}
+        label={t('tags')}
+        hint={t('tagsHint', { max: TAGS_PER_POST_MAX })}
+        value={form.tags}
+        error={errors?.tags == null ? undefined : tagText(t, errors.tags)}
+        onChange={(event) => change((current) => ({ ...current, tags: event.target.value }))}
+      />
+      <CollectionChoice
+        collections={view.collections}
+        chosen={form.collectionIds}
+        onChange={(id, on) =>
+          change((current) =>
+            withCollection(
+              current,
+              id,
+              on,
+              view.collections.map((collection) => collection.id),
+              view.collections
+                .filter((collection) => collection.kind === 'series')
+                .map((collection) => collection.id),
+            ),
+          )
+        }
+      />
+      <EmailChoice
+        post={post}
+        checked={form.email}
+        onChange={(email) => change((current) => ({ ...current, email }))}
+      />
+      <SwitchRow
+        label={t('asDefault')}
+        description={t('asDefaultText')}
+        checked={asDefault}
+        onChange={(event) => setAsDefault(event.target.checked)}
+      />
+    </>
+  );
+}
+
+/** What the API refused, in words. */
+export function PostSaveProblem({ editing }: { editing: PostEditing }) {
+  const saveProblem = useSaveProblem();
+  if (editing.problem === null) return null;
+  return (
+    <p className={offerStyles.error} role="alert">
+      {saveProblem(editing.problem)}
+    </p>
   );
 }
 
@@ -1175,7 +1628,7 @@ function GlassChoice({
   );
 }
 
-interface AccessPartsProps {
+export interface AccessPartsProps {
   value: AccessSale;
   onChange: (next: AccessSale) => void;
   errors: AccessErrors | null;
@@ -1280,7 +1733,7 @@ function AudienceFields({
   );
 }
 
-interface TemplatePicker {
+export interface TemplatePicker {
   readonly selected: string;
   readonly onSelect: (id: string) => void;
   /** Saving and removing; null where templates are only applied. */
@@ -1290,7 +1743,7 @@ interface TemplatePicker {
 }
 
 /** Behind «Weitere Einstellungen»: which members, the later access, the sale extras. */
-function AccessMore({
+export function AccessMore({
   value,
   onChange,
   errors,
@@ -1298,7 +1751,13 @@ function AccessMore({
   view,
   ids,
   templates,
-}: AccessPartsProps & { view: PageEditorView; templates: TemplatePicker }) {
+  exact = true,
+}: AccessPartsProps & {
+  view: PageEditorView;
+  templates: TemplatePicker;
+  /** Which members exactly; the studio's editor has «Ab Stufe» in its place. */
+  exact?: boolean;
+}) {
   const t = useTranslations('posts');
   const offersT = useTranslations('offers');
   const { access, sale } = value;
@@ -1317,7 +1776,7 @@ function AccessMore({
 
   return (
     <>
-      {front === 'members' && (
+      {exact && front === 'members' && (
         <fieldset className={styles.fieldset}>
           <legend>{t('whoExactly')}</legend>
           <div className={styles.choices}>

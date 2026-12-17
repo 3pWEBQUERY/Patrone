@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, ButtonLink, ChipGroup, Dialog, Spinner, TextField } from '@aera/ui';
+import { Button, ButtonLink, ChipGroup, Dialog, Spinner, TextButton, TextField } from '@aera/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   createContext,
@@ -28,6 +28,8 @@ import {
   joinReturnUrlOf,
   liveMembershipUrl,
   membershipPath,
+  promoCheckOf,
+  promoPrice,
   returnedMembership,
   withoutReturnedMembership,
   type JoinForm,
@@ -36,6 +38,7 @@ import {
   type JoinProblems,
   type JoinRequest,
   type JoinState,
+  type PromoQuote,
 } from './join';
 import type { Interval } from './model';
 import { priceText } from './offers';
@@ -64,6 +67,8 @@ interface Started {
   readonly key: number;
   /** Null after a return from a payment elsewhere: only the membership is known. */
   readonly item: JoinItem | null;
+  /** «Monatlich» or «Jährlich» as chosen on the page (F-91). */
+  readonly interval: Interval;
   readonly membershipId: string | null;
 }
 
@@ -76,7 +81,8 @@ interface Seen {
 }
 
 interface JoinContextValue {
-  readonly join: (item: JoinItem) => void;
+  /** Opens «Mitglied werden»; a year only where the tier has a yearly price. */
+  readonly join: (item: JoinItem, interval?: Interval) => void;
   /** The membership this visit made, once paid: its tier says so, its posts open. */
   readonly joined: JoinState | null;
   /** The fan's memberships on the platform; null for a guest. */
@@ -125,7 +131,8 @@ export function Joining({
 
   const back = returned !== null && !returnLeft ? returned : null;
   const current: Started | null =
-    started ?? (back === null ? null : { key: 0, item: null, membershipId: back });
+    started ??
+    (back === null ? null : { key: 0, item: null, interval: 'month', membershipId: back });
   const followed = chosen ?? back;
 
   useEffect(() => {
@@ -158,10 +165,15 @@ export function Joining({
   }, [back]);
 
   const join = useCallback(
-    (item: JoinItem) => {
+    (item: JoinItem, interval: Interval = 'month') => {
       leaveReturn();
       keys.current += 1;
-      setStarted({ key: keys.current, item, membershipId: null });
+      setStarted({
+        key: keys.current,
+        item,
+        interval: interval === 'year' && item.year !== null ? 'year' : 'month',
+        membershipId: null,
+      });
       setOpen(true);
     },
     [leaveReturn],
@@ -261,9 +273,11 @@ function JoinDialog({
   const { item } = started;
   const signedIn = csrfToken !== null;
   const twint = item !== null && canPayWithTwint(item, { signedIn, twintMandate });
-  // A signed-in fan with nothing to choose goes to the payment at once.
-  const details = item !== null && (!signedIn || twint || item.year !== null);
-  const [form, setForm] = useState<JoinForm>(() => initialJoinForm(twint));
+  // A signed-in fan with nothing to choose goes to the payment at once,
+  // unless they ask to enter a promo code there (F-92).
+  const [wantsDetails, setWantsDetails] = useState(false);
+  const details = item !== null && (!signedIn || twint || item.year !== null || wantsDetails);
+  const [form, setForm] = useState<JoinForm>(() => initialJoinForm(twint, started.interval));
   const [problems, setProblems] = useState<JoinProblems>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [step, setStep] = useState<Step>(() => {
@@ -282,6 +296,10 @@ function JoinDialog({
     return { kind: 'details' };
   });
   const [slow, setSlow] = useState(false);
+  const [promoOpen, setPromoOpen] = useState(false);
+  const [quote, setQuote] = useState<PromoQuote | null>(null);
+  const [checking, setChecking] = useState(false);
+  const promoField = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
   /** The step whose join was asked for; React may run an effect twice. */
   const asked = useRef<Step | null>(null);
@@ -397,6 +415,48 @@ function JoinDialog({
     if (clears !== undefined) setProblems(({ [clears]: _gone, ...rest }) => rest);
   }
 
+  /** «Einlösen»: checks the code for this tier and shows the price with it (F-92). */
+  async function checkPromo() {
+    if (item === null || checking) return;
+    const request = promoCheckOf(item, form);
+    if (request === null) {
+      setProblems((current) => ({ ...current, promo: 'unknown' }));
+      promoField.current?.focus();
+      return;
+    }
+    setChecking(true);
+    const result = await callApi<PromoQuote>(`/v1/creators/${creatorId}/promo-codes/check`, {
+      method: 'POST',
+      body: request,
+      ...(csrfToken === null ? {} : { csrfToken }),
+    });
+    if (!alive.current) return;
+    setChecking(false);
+    if (result.ok) {
+      setQuote({
+        code: result.data.code,
+        kind: result.data.kind,
+        percent: result.data.percent,
+        months: result.data.months,
+        trialDays: result.data.trialDays,
+      });
+      setProblems(({ promo: _gone, ...rest }) => rest);
+      return;
+    }
+    const promo = joinFieldProblemOf(result.code)?.promo;
+    if (promo !== undefined) {
+      setProblems((current) => ({ ...current, promo }));
+      promoField.current?.focus();
+    } else setProblem(general(result.code));
+  }
+
+  /** From the payment a signed-in fan went to at once, back to enter a code. */
+  function enterPromo() {
+    setWantsDetails(true);
+    setPromoOpen(true);
+    setStep({ kind: 'details' });
+  }
+
   const close = (
     <Button variant="black" onClick={onClose}>
       {common('close')}
@@ -469,13 +529,22 @@ function JoinDialog({
 
     if (step.kind === 'paying') {
       body = (
-        <PaymentStep
-          opened={step.checkout}
-          onComplete={() => {
-            onPaying(step.membershipId);
-            setStep({ kind: 'result', membershipId: step.membershipId });
-          }}
-        />
+        <>
+          {!details && (
+            <p className={styles.joinPromoLater}>
+              <TextButton data-promo-open onClick={enterPromo}>
+                {t('promoOpen')}
+              </TextButton>
+            </p>
+          )}
+          <PaymentStep
+            opened={step.checkout}
+            onComplete={() => {
+              onPaying(step.membershipId);
+              setStep({ kind: 'result', membershipId: step.membershipId });
+            }}
+          />
+        </>
       );
       actions = undefined;
     } else if (step.kind === 'problem') {
@@ -528,9 +597,77 @@ function JoinDialog({
             />
           )}
           <div>
-            <p className={styles.purchaseTotal}>{t('total', { price: per(interval), interval })}</p>
+            <p className={styles.purchaseTotal} data-join-total>
+              {quote === null
+                ? t('total', { price: per(interval), interval })
+                : quote.trialDays !== null
+                  ? t('totalTrial', { days: quote.trialDays, price: per(interval), interval })
+                  : t('totalPromo', {
+                      price: priceText(promoPrice(joining, interval, quote), locale),
+                      list: per(interval),
+                      interval,
+                    })}
+            </p>
             <p className={styles.joinNote}>{t('cancelNote')}</p>
           </div>
+          {promoOpen || quote !== null || form.promoCode !== '' ? (
+            <div className={styles.joinPromo}>
+              <div className={styles.joinPromoRow}>
+                <TextField
+                  ref={promoField}
+                  label={t('promoCode')}
+                  error={
+                    problems.promo === undefined ? undefined : t(`promoProblems.${problems.promo}`)
+                  }
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  maxLength={20}
+                  disabled={busy}
+                  data-promo-code
+                  value={form.promoCode}
+                  onChange={(event) => {
+                    setQuote(null);
+                    edit({ promoCode: event.target.value.toUpperCase() }, 'promo');
+                  }}
+                />
+                <Button
+                  variant="line"
+                  disabled={busy || checking || form.promoCode.trim() === ''}
+                  aria-busy={checking || undefined}
+                  data-promo-apply
+                  onClick={() => void checkPromo()}
+                >
+                  {checking && <Spinner />}
+                  {t('promoApply')}
+                </Button>
+              </div>
+              {quote !== null && (
+                <p className={styles.joinPromoApplied} role="status" data-promo-applied>
+                  {quote.trialDays !== null
+                    ? t('trialApplied', { code: quote.code, days: quote.trialDays })
+                    : t('promoApplied', {
+                        code: quote.code,
+                        percent: quote.percent ?? 0,
+                        months: quote.months === null ? 'forever' : 'some',
+                        count: quote.months ?? 0,
+                      })}
+                </p>
+              )}
+            </div>
+          ) : (
+            <p>
+              <TextButton
+                data-promo-open
+                onClick={() => {
+                  setPromoOpen(true);
+                  window.requestAnimationFrame(() => promoField.current?.focus());
+                }}
+              >
+                {t('promoOpen')}
+              </TextButton>
+            </p>
+          )}
           {twint && (
             <ChipGroup<JoinForm['pay']>
               legend={t('payWith')}

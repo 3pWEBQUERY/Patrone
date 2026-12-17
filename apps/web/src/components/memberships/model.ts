@@ -88,6 +88,17 @@ export interface MyMembership {
     readonly months: number;
     readonly until: string;
   } | null;
+  /**
+   * The free days of a trial code (F-92, point 3), while they run: the
+   * first payment comes at `until`; cancelled before, nothing is paid.
+   */
+  readonly trial: { readonly until: string } | null;
+  /** The promo code joined with, while its discount runs (F-92); `until` null: for good. */
+  readonly promo: {
+    readonly code: string;
+    readonly percent: number;
+    readonly until: string | null;
+  } | null;
   readonly actions: {
     /** Why it cannot pause now (F-60). */
     readonly pause: { readonly allowed: boolean; readonly problem: PauseProblem | null };
@@ -270,6 +281,7 @@ export const ACTION_PROBLEMS = [
   'canceling',
   'scheduled',
   'pause_limit',
+  'trial',
   'same_plan',
   'currency',
   'payments_unavailable',

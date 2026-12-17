@@ -22,7 +22,7 @@ const card = (scope: Locator, title: string) =>
 /** The fan buys the post and the product of the scene, both by card. */
 async function buyBoth(fan: Page, scene: ShopScene): Promise<void> {
   const { creator, post, product } = scene;
-  await fan.goto(`${pageOrigin(creator.address)}/`);
+  await fan.goto(`${pageOrigin(creator.address)}/beitraege`);
 
   const sold = card(fan.locator('#sec-posts'), post.title);
   const unlock = sold.getByRole('button', { name: 'Freischalten' });
@@ -38,6 +38,7 @@ async function buyBoth(fan: Page, scene: ShopScene): Promise<void> {
   await unlocked.getByRole('button', { name: 'Beitrag ansehen' }).click();
   await expect(unlocked).toBeHidden();
 
+  await fan.goto(`${pageOrigin(creator.address)}/shop`);
   const item = fan
     .locator('#sec-shop')
     .getByRole('heading', { name: product.name, level: 3 })
@@ -82,7 +83,7 @@ test.describe('Gelöschtes, das gekauft wurde (F-59)', () => {
     await expect(page.getByText('Beitrag gelöscht.')).toBeVisible();
 
     const shop = page.locator('[data-section=shop]');
-    await shop.getByRole('button', { name: 'Bearbeiten' }).click();
+    await shop.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
     const editProduct = page.getByRole('dialog', { name: 'Produkt bearbeiten' });
     await editProduct.getByRole('button', { name: 'Löschen' }).click();
     await expect(

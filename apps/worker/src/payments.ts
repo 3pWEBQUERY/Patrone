@@ -83,6 +83,7 @@ import {
   recoveryCheckoutEvent,
   sweepRecoveries,
 } from './recoveries.js';
+import { sweepTrials, TRIALS_EVERY_MS, type TrialSettings } from './trials.js';
 
 /**
  * The payment layer's background work (PRD ON-10, ST-5, section 9 and 11):
@@ -103,6 +104,8 @@ import {
  * - recoveries: every few minutes, the e-mails and deadlines of payment
  *   recovery (./recoveries.ts); recovery_pay: a fan's new payment method
  *   pays the failed invoice if the page did not.
+ * - trials: every few minutes, the reminder before a trial ends
+ *   (./trials.ts, F-92 point 3).
  * - refunds and disputes (./reversals.ts): the events book them; refund
  *   sends one refund to the provider, transfer_reversal takes a creator's
  *   share back, and every few minutes reversals queues what is left.
@@ -167,6 +170,8 @@ export interface PaymentsDeps {
   readonly platform: CheckoutPlatform;
   /** Payment recovery (section 21): the grace period, the reminder and the link of the e-mails. */
   readonly recovery: RecoverySettings;
+  /** Trials of a trial code (F-92, point 3): when the reminder goes out. */
+  readonly trial: TrialSettings;
   /** Who bears the provider's fees on refunds and disputes (section 22, F-67). */
   readonly feeBearers: { readonly refund: FeeBearer; readonly dispute: FeeBearer };
   /** The one access check: whether anyone still pays at a page that runs out (section 20a). */
@@ -923,6 +928,8 @@ export function paymentsProcessor(deps: PaymentsDeps): (job: Job) => Promise<unk
         return sweepRecoveries(deps);
       case 'recovery_pay':
         return payRecovery(deps, data);
+      case 'trials':
+        return sweepTrials(deps);
       case 'reversals':
         return sweepReversals(deps);
       case 'refund':
@@ -1083,6 +1090,11 @@ export async function startPaymentsWorker(deps: PaymentsWorkerDeps): Promise<Pay
     'payments-recoveries',
     { every: RECOVERIES_EVERY_MS },
     { name: 'recoveries', data: { kind: 'recoveries' } },
+  );
+  await queue.upsertJobScheduler(
+    'payments-trials',
+    { every: TRIALS_EVERY_MS },
+    { name: 'trials', data: { kind: 'trials' } },
   );
   await queue.upsertJobScheduler(
     'payments-reversals',

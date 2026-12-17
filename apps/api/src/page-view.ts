@@ -7,6 +7,7 @@ import {
   openTierClosures,
   ownSectionsOf,
   readFaq,
+  readHiddenSections,
   readSectionOrder,
   readSectionSwitches,
   runningByTier,
@@ -34,6 +35,7 @@ import {
   PAGE_MODES,
   PAGE_SECTIONS,
   POST_AUDIENCES,
+  popularTier,
   PRICE_KINDS,
   sectionsOn,
   TIP_SETS,
@@ -60,9 +62,12 @@ import {
   editorPosts,
   fanPostsView,
   glassSettingsView,
+  livePostCount,
   postPageView,
   type FanPostsView,
 } from './posts.js';
+
+const DAY_MS = 86_400_000;
 
 /**
  * The page of a creator as «Mein Bereich» edits it and as fans see it. The
@@ -124,6 +129,19 @@ const discoveryView = z.object({
   city: z.string(),
 });
 
+/**
+ * What the head of the page counts and which tier is «Beliebt» (F-91), before
+ * the sections decide what fans see of it.
+ */
+const figuresView = z.object({
+  /** Members with a tier in force, as the studio counts them; null when the creator hides it. */
+  memberCount: z.number().int().nullable(),
+  /** Live posts, without those hidden from fans without access (M-8). */
+  postCount: z.number().int(),
+  /** The tier with the most new members in the configured days; null for none. */
+  popularTierId: z.string().nullable(),
+});
+
 /** A question of the FAQ with its answer (F-05). */
 const faqEntryView = z.object({ id: z.string(), question: z.string(), answer: z.string() });
 
@@ -153,6 +171,10 @@ export const editorView = z.object({
    * Pro plan hides it; on the standard plan the page shows it all the same.
    */
   madeWith: z.boolean(),
+  /** The number of members in the head of the page (F-91 point 1); the creator can hide it. */
+  showMemberCount: z.boolean(),
+  /** The figures in the head and «Beliebt», as fans see them (F-91). */
+  figures: figuresView,
   /** The checklist and what goes live (MB-5, MB-6, MB-8). */
   launch: launchView,
   accentColor: z.string(),
@@ -163,8 +185,10 @@ export const editorView = z.object({
   font: z.enum(PAGE_FONTS),
   mode: z.enum(PAGE_MODES),
   types: z.array(z.enum(CREATOR_TYPES)),
-  /** The sections on the page, in their order. */
+  /** The sections on the page, in their order, hidden ones included. */
   sections: z.array(z.enum(PAGE_SECTIONS)),
+  /** Sections on the page that fans do not see (F-91 point 4). */
+  hiddenSections: z.array(z.enum(PAGE_SECTIONS)),
   /** The main currency: prices are typed in it, the others are suggested (F-10). */
   currency: z.string(),
   /** With the running paid memberships of each: deleting one with members ends them (F-63). */
@@ -269,6 +293,8 @@ const fanSection = z.discriminatedUnion('kind', [
     twintMandate: z.boolean(),
     /** The signed-in viewer follows the page: «Du folgst» on the free tier (F-41). */
     following: z.boolean(),
+    /** The tier with the most new members lately: «Beliebt» (F-91 point 2). */
+    popularTierId: z.string().nullable(),
   }),
   z.object({
     kind: z.literal('posts'),
@@ -318,6 +344,9 @@ export const publicView = z.object({
   closing: z.boolean(),
   /** «Erstellt mit Aera» in the foot (S-7); only the Pro plan hides it (F-12). */
   madeWith: z.boolean(),
+  /** The members and posts in the head of the page (F-91); null where it shows none. */
+  memberCount: z.number().int().nullable(),
+  postCount: z.number().int().nullable(),
   sections: z.array(fanSection),
 });
 
@@ -325,6 +354,35 @@ type PublicView = z.infer<typeof publicView>;
 type FanSection = z.infer<typeof fanSection>;
 
 export const notFound = () => new ApiError(404, 'not_found', 'Not found');
+
+export type PageFigures = z.infer<typeof figuresView>;
+
+/** The figures of the head and «Beliebt» (F-91 points 1 and 2). */
+export async function figuresOf(
+  config: ApiConfig,
+  db: Database,
+  tenant: TenantDb,
+  loaded: LoadedPage,
+  now: Date,
+): Promise<PageFigures> {
+  const { creatorId } = tenant;
+  const since = new Date(now.getTime() - config.pages.popularTierDays * DAY_MS);
+  const shown = loaded.page.showMemberCount;
+  const [summary, posts, joined] = await Promise.all([
+    shown ? db.members.summary(creatorId, now, now) : null,
+    livePostCount(tenant, now),
+    db.members.newByTier(creatorId, now, since),
+  ]);
+  const { tiers } = fanOffers(loaded.offers);
+  return {
+    memberCount: summary === null ? null : summary.active,
+    postCount: posts,
+    popularTierId: popularTier(
+      tiers.map((tier) => tier.id),
+      joined,
+    ),
+  };
+}
 
 /**
  * Puts a section on the page if it is not there yet, as the template does
@@ -356,7 +414,7 @@ export async function showSection(
 /** Everything the editor and the fan view are made of. */
 export async function loadPage(tenant: TenantDb, currencies: readonly string[]) {
   const { creatorId } = tenant;
-  const [creator, page, theme, offers, tips, order, faq] = await Promise.all([
+  const [creator, page, theme, offers, tips, order, faq, hiddenRows] = await Promise.all([
     tenant.creator.findUniqueOrThrow({
       where: { id: creatorId },
       select: { slug: true, types: true, areasOn: true, areasOff: true, plan: true },
@@ -374,6 +432,7 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
         city: true,
         faqShown: true,
         madeWith: true,
+        showMemberCount: true,
         avatar: { select: { id: true, status: true, deletedAt: true } },
         cover: { select: { id: true, status: true, deletedAt: true } },
         logo: { select: { id: true, status: true, deletedAt: true } },
@@ -391,9 +450,15 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
     }),
     readSectionOrder(tenant),
     readFaq(tenant),
+    readHiddenSections(tenant),
   ]);
   if (page === null) throw notFound();
   const choices = areaChoices(creator.areasOn, creator.areasOff);
+  const onPage = sectionsOn(order, {
+    areas: areasOn(creator.types, choices, { minor: false }),
+    own: ownSectionsOf(page),
+  });
+  const hidden = onPage.filter((section) => hiddenRows.includes(section));
   return {
     creator,
     page,
@@ -402,10 +467,12 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
     mode: theme?.mode ?? DEFAULT_PAGE_MODE,
     glass: glassOfPage(page),
     choices,
-    sections: sectionsOn(order, {
-      areas: areasOn(creator.types, choices, { minor: false }),
-      own: ownSectionsOf(page),
-    }),
+    /** The sections on the page as the team works on it, hidden ones included. */
+    onPage,
+    /** Those of `onPage` hidden from fans (F-91 point 4). */
+    hidden,
+    /** What fans see: the sections on the page without the hidden ones. */
+    sections: onPage.filter((section) => !hidden.includes(section)),
     faq,
     offers,
     tips: tipsOf(tips, offers.currency),
@@ -505,6 +572,7 @@ export async function editorOf(
       runningByTier(tenant),
       closingTiersOf(tenant),
     ]);
+  const figures = await figuresOf(config, db, tenant, page, now);
   const { creator } = page;
   const rank = (code: string) => {
     const at = config.currencies.indexOf(code);
@@ -525,6 +593,8 @@ export async function editorOf(
     discovery: { listed: page.page.discoverable, city: page.page.city },
     plan: creator.plan,
     madeWith: page.page.madeWith,
+    showMemberCount: page.page.showMemberCount,
+    figures,
     launch,
     accentColor: page.accentColor,
     avatar: picture(page.page.avatar),
@@ -533,7 +603,8 @@ export async function editorOf(
     font: page.font,
     mode: page.mode,
     types: creator.types,
-    sections: page.sections,
+    sections: page.onPage,
+    hiddenSections: page.hidden,
     currency: page.offers.currency,
     tiers: page.offers.tiers.map((tier) => ({ ...tier, members: members.get(tier.id) ?? 0 })),
     closingTiers: closing,
@@ -593,6 +664,7 @@ export function fanViewOf(
   tipMessageMaxLength: number,
   membership: FanMembership,
   tipCurrencies: readonly string[],
+  figures: PageFigures,
 ): PublicView {
   const { creator, page } = loaded;
   const { tiers, products } = fanOffers(loaded.offers);
@@ -623,6 +695,7 @@ export function fanViewOf(
               membership: viewerMembershipOf(membership.mine),
               twintMandate: membership.twintMandate,
               following: membership.following,
+              popularTierId: figures.popularTierId,
             },
           ];
         case 'posts':
@@ -676,8 +749,20 @@ export function fanViewOf(
     currency: loaded.offers.currency,
     closing: membership.closing,
     madeWith: madeWithShown(creator.plan, page.madeWith),
+    // A figure shows with its section, and not while it is nought.
+    memberCount: shownFigure(figures.memberCount, sections, 'membership'),
+    postCount: shownFigure(figures.postCount, sections, 'posts'),
     sections,
   };
+}
+
+function shownFigure(
+  count: number | null,
+  sections: readonly FanSection[],
+  kind: 'membership' | 'posts',
+): number | null {
+  if (count === null || count === 0) return null;
+  return sections.some((section) => section.kind === kind) ? count : null;
 }
 
 /** «Erstellt mit Aera» (S-7): every page shows it unless a Pro creator hid it (F-12). */

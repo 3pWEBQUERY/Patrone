@@ -22,6 +22,8 @@ export interface ProviderMembershipState {
   readonly change: { readonly priceId: string; readonly at: Date } | null;
   /** A change to a dearer plan waiting for its payment (F-61, point 1). */
   readonly pending: { readonly priceId: string; readonly until: Date } | null;
+  /** When a trial ends or ended (F-92, point 3); null without one. */
+  readonly trialEnd: Date | null;
   /** When the provider was read. */
   readonly at: Date;
 }
@@ -104,6 +106,18 @@ export async function membershipStateOf(
     pause,
     change,
     pending,
+    trialEnd: trialEndOf(subscription, at),
     at,
   };
+}
+
+/**
+ * When the trial ends or ended. The provider keeps the planned end after the
+ * trial is over; once it no longer reports a trial, the trial ended no later
+ * than now, even if Aera's clock has not reached the planned end yet.
+ */
+function trialEndOf(subscription: ProviderSubscription, at: Date): Date | null {
+  const end = subscription.trialEnd;
+  if (end === null || end <= at) return end;
+  return subscription.status === 'trialing' || subscription.status === 'incomplete' ? end : at;
 }

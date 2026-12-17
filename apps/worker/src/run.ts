@@ -146,6 +146,7 @@ export async function startWorker(deps: WorkerDeps): Promise<RunningWorker> {
             linkKey: config.emailLinkKey,
             domain: config.domain,
           },
+          trial: { reminderDays: config.trialReminderDays },
           logger,
           now: () => new Date(),
           prefix,

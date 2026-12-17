@@ -26,7 +26,7 @@ const limits = { imageMaxBytes: 15 * 1024 * 1024, fileMaxBytes: 500 * 1024 * 102
 
 describe('upload rules', () => {
   it('take pictures as JPG, PNG or WebP up to the picture limit', () => {
-    for (const purpose of ['avatar', 'cover', 'image', 'logo'] as const) {
+    for (const purpose of ['avatar', 'cover', 'image', 'logo', 'product_image'] as const) {
       expect(isPicturePurpose(purpose)).toBe(true);
       expect(acceptedTypes(purpose)).toEqual(['image/jpeg', 'image/png', 'image/webp']);
       expect(maxBytes(purpose, limits)).toBe(15 * 1024 * 1024);
@@ -66,6 +66,15 @@ describe('upload rules', () => {
     expect(isPublicVariant('image', 'w960')).toBe(false);
     expect(isPublicVariant('image', 'blur-3')).toBe(false);
     expect(isPublicVariant('cover', 'w5000')).toBe(false);
+    // F-91: a product picture is seen as the product's card is, never directly.
+    expect(isPublicVariant('product_image', 'w480')).toBe(false);
+  });
+
+  it('give product pictures two widths and no frosted glass', () => {
+    expect(VARIANTS.product_image).toEqual([
+      { name: 'w480', fit: 'width', size: 480 },
+      { name: 'w960', fit: 'width', size: 960 },
+    ]);
   });
 
   it('give post pictures three frosted-glass versions and files none', () => {

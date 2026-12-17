@@ -1321,6 +1321,22 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
     auth: 'signed_in',
     probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/studio/posts` }],
   },
+  // The search in the side panel (F-87): A's posts, members and payments.
+  'GET /v1/creators/:creatorId/studio/search': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/studio/search?q=geheim` },
+      { method: 'GET', url: `/v1/creators/${world.a.creatorId}/studio/search?q=example` },
+    ],
+  },
+  'HEAD /v1/creators/:creatorId/studio/search': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      { method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/studio/search?q=geheim` },
+    ],
+  },
   // One post for «Geplant» (F-87): A's post, at A and at the outsider's own B.
   'GET /v1/creators/:creatorId/studio/posts/:postId': {
     tenancy: 'creator',
@@ -1569,6 +1585,88 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       {
         method: 'DELETE',
         url: `/v1/creators/${world.b.creatorId}/short-links/${world.a.shortLinkId}`,
+      },
+    ],
+  },
+  'GET /v1/creators/:creatorId/promo-codes': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'GET', url: `/v1/creators/${world.a.creatorId}/promo-codes` }],
+  },
+  'HEAD /v1/creators/:creatorId/promo-codes': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [{ method: 'HEAD', url: `/v1/creators/${world.a.creatorId}/promo-codes` }],
+  },
+  'POST /v1/creators/:creatorId/promo-codes': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/promo-codes`,
+        payload: {
+          code: 'FREMD',
+          percent: 50,
+          months: 1,
+          tierId: null,
+          lastDay: null,
+          maxRedemptions: null,
+        },
+      },
+      // A code of B for A's tier.
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.b.creatorId}/promo-codes`,
+        payload: {
+          code: 'FREMD',
+          percent: 50,
+          months: 1,
+          tierId: world.a.tierId,
+          lastDay: null,
+          maxRedemptions: null,
+        },
+      },
+    ],
+  },
+  'POST /v1/creators/:creatorId/promo-codes/:promoId/end': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/promo-codes/${world.a.promoCodeId}/end`,
+      },
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.b.creatorId}/promo-codes/${world.a.promoCodeId}/end`,
+      },
+    ],
+  },
+  'POST /v1/creators/:creatorId/promo-codes/check': {
+    tenancy: 'creator',
+    auth: 'public',
+    // A's draft page tells nothing of its codes; B's page does not know A's code or tier.
+    probes: (world) => [
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.a.creatorId}/promo-codes/check`,
+        payload: {
+          code: world.a.promoCode,
+          tierId: world.a.tierId,
+          currency: 'CHF',
+          interval: 'month',
+        },
+      },
+      {
+        method: 'POST',
+        url: `/v1/creators/${world.b.creatorId}/promo-codes/check`,
+        payload: {
+          code: world.a.promoCode,
+          tierId: world.a.tierId,
+          currency: 'CHF',
+          interval: 'month',
+        },
       },
     ],
   },

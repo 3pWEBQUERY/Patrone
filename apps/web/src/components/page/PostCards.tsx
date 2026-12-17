@@ -1,9 +1,10 @@
 'use client';
 
-import { SEARCH_MAX_LENGTH, tagKey } from '@aera/domain';
+import { parseText, SEARCH_MAX_LENGTH, tagKey, type Inline } from '@aera/domain';
 import { Badge, Button, ChipGroup, EmptyState, Icon, Spinner, TextButton } from '@aera/ui';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -20,8 +21,6 @@ import { useGeneralError } from '../onboarding/steps/common';
 import {
   lengthOf,
   mediaSource,
-  paragraphsOf,
-  sectionAnchor,
   type CollectionFanView,
   type FanPostsView,
   type LockedPreview,
@@ -56,6 +55,7 @@ import { useViewReports } from './views';
 import { postPurchase } from './purchase';
 import { useJoin } from './Joining';
 import { useFollow } from './Following';
+import { SectionLink } from './Views';
 import { usePageClosing } from './Closing';
 import { usePurchase } from './Purchasing';
 import { PostFoot } from './Comments';
@@ -124,20 +124,63 @@ function AccessBadge({ label }: { label: AccessLabel }) {
   return label.kind === 'public' ? <Badge>{text}</Badge> : <Badge icon="lock">{text}</Badge>;
 }
 
+function Inlines({ parts }: { parts: readonly Inline[] }) {
+  return parts.map((part, index) => {
+    switch (part.kind) {
+      case 'text':
+        return <Fragment key={index}>{part.text}</Fragment>;
+      case 'strong':
+        return (
+          <strong key={index}>
+            <Inlines parts={part.children} />
+          </strong>
+        );
+      case 'em':
+        return (
+          <em key={index}>
+            <Inlines parts={part.children} />
+          </em>
+        );
+      case 'link':
+        // A creator's link leads off the platform: no ranking credit, no
+        // referrer, no access to this window (§31 part 3c).
+        return (
+          <a key={index} href={part.href} rel="nofollow ugc noopener noreferrer" target="_blank">
+            <Inlines parts={part.children} />
+          </a>
+        );
+    }
+  });
+}
+
+/**
+ * A post's text with its marks (bold, italic, links, lists). It is built
+ * from `parseText` as elements, never set as HTML.
+ */
 export function PostText({ text, className }: { text: string; className?: string }) {
   if (text === '') return null;
   return (
     <div className={[styles.postBody, className].filter(Boolean).join(' ')}>
-      {paragraphsOf(text).map((lines, index) => (
-        <p key={index}>
-          {lines.map((line, at) => (
-            <span key={at}>
-              {at > 0 && <br />}
-              {line}
-            </span>
-          ))}
-        </p>
-      ))}
+      {parseText(text).map((block, index) =>
+        block.kind === 'list' ? (
+          <ul key={index}>
+            {block.items.map((item, at) => (
+              <li key={at}>
+                <Inlines parts={item} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p key={index}>
+            {block.lines.map((line, at) => (
+              <Fragment key={at}>
+                {at > 0 && <br />}
+                <Inlines parts={line} />
+              </Fragment>
+            ))}
+          </p>
+        ),
+      )}
     </div>
   );
 }
@@ -989,16 +1032,66 @@ function FanPostCard({
   );
 }
 
+/**
+ * A post as a visitor without access sees it, for the studio's editor
+ * (F-87, image 6; V-5): the fan card's parts without what a visitor would
+ * act on there (report, tags, comments, buying).
+ */
+export function PostPreviewCard({
+  post,
+  creatorId,
+  currency,
+  tierNames,
+  membership,
+}: {
+  post: PostFanView;
+  creatorId: string;
+  currency: string;
+  tierNames: ReadonlyMap<string, string>;
+  membership: boolean;
+}) {
+  const t = useTranslations('posts');
+  const day = useDay();
+  const prices = post.unlock?.single?.prices ?? [];
+  const label = accessLabel(post, prices, { main: currency, currency, tierNames });
+  const text = post.open
+    ? [post.body.free, post.body.locked ?? ''].filter((part) => part !== '').join('\n\n')
+    : post.body.free;
+  return (
+    <article className={`${styles.post} ${styles.previewPost}`} data-post-preview="">
+      <div className={styles.postTop}>
+        <h3>{post.title ?? <span className={styles.hiddenTitle}>{t('lockedTitle')}</span>}</h3>
+      </div>
+      <p className={styles.postMeta}>
+        <AccessBadge label={label} />
+        {post.publishedAt !== null && (
+          <time dateTime={post.publishedAt}>{day(post.publishedAt)}</time>
+        )}
+      </p>
+      <PostText text={text} />
+      <FanMedia media={post.media} creatorId={creatorId} postId={post.id} csrfToken={undefined} />
+      {!post.open && <LockedMedia previews={post.lockedPreviews} creatorId={creatorId} />}
+      {post.linkUrl !== null && <PostLink url={post.linkUrl} />}
+      {showsGlass(post) && (
+        <Glass post={post} currency={currency} main={currency} membership={membership} preview />
+      )}
+    </article>
+  );
+}
+
 function Glass({
   post,
   currency,
   main,
   membership,
+  preview = false,
 }: {
   post: PostFanView;
   currency: string;
   main: string;
   membership: boolean;
+  /** In the studio's preview: the way in shows, but leads nowhere. */
+  preview?: boolean;
 }) {
   const t = useTranslations('posts');
   const locale = useLocale();
@@ -1010,11 +1103,13 @@ function Glass({
   const offer = unlockOffer(unlock, currency, main);
   let label: string;
   let action: ReactNode = null;
-  const join = membership ? (
-    <a className={styles.buy} href={`#${sectionAnchor('membership')}`}>
+  const join = !membership ? null : preview ? (
+    <span className={styles.buy}>{t('join')}</span>
+  ) : (
+    <SectionLink section="membership" className={styles.buy}>
       {t('join')}
-    </a>
-  ) : null;
+    </SectionLink>
+  );
   switch (offer.via) {
     case 'followers':
       label = t('viaFollowers');
@@ -1030,7 +1125,9 @@ function Glass({
         : t('viaSingle', { price: priceText(offer.price, locale) });
       // Bought in the purchase dialog where the page sells; disabled in the preview.
       const item = postPurchase(post, currency, main);
-      action = (
+      action = preview ? (
+        <span className={styles.buy}>{t('unlock')}</span>
+      ) : (
         <button
           className={styles.buy}
           type="button"

@@ -310,6 +310,7 @@ model Creator {
   cancellations        SubscriptionCancellation[]
   paymentRecoveries    PaymentRecovery[]
   membershipSettings   MembershipSettings?
+  promoCodes           PromoCode[]
   watchers             WatchlistEntry[]
   discoverySignals     DiscoverySignal[]
   pageClosures         PageClosure[]
@@ -567,6 +568,8 @@ enum MediaPurpose {
   video
   /// The logo in the head of a page (F-38).
   logo
+  /// The picture of a product on its card (F-91, Bild 3).
+  product_image
 
   @@map("media_purpose")
 }
@@ -636,6 +639,8 @@ model Media {
   coverOf      Page[]                @relation("PageCover")
   logoOf       Page[]                @relation("PageLogo")
   products     ProductFile[]
+  /// The product whose picture this is.
+  imageOf      Product?              @relation("ProductImage")
   posts        PostMedia[]
   reports      Report[]
   /// Sent with a message (section 24).
@@ -725,6 +730,9 @@ model Page {
   /// «Erstellt mit Aera» in the foot of the page (S-7): the creator's choice,
   /// which only counts on the Pro plan (F-12). Kept when the plan ends.
   madeWith              Boolean      @default(true) @map("made_with")
+  /// The number of members in the head of the page (F-91 point 1); the
+  /// creator can hide it in the studio's settings.
+  showMemberCount       Boolean      @default(true) @map("show_member_count")
   /// The FAQ is on the page (F-05). Its own switch: no area puts it there.
   faqShown              Boolean      @default(false) @map("faq_shown")
   /// Where the creator works, shown in the feed (F-29); optional. One line,
@@ -807,6 +815,10 @@ model PageSection {
   kind      PageSectionKind
   /// 0 for the first section (check constraint: not negative).
   position  Int
+  /// On the page for the team, hidden from fans and search engines; its
+  /// content and its area stay as they are (BAUPLAN §32, F-91 point 4).
+  /// Meaningful only for sections that are on the page.
+  hidden    Boolean         @default(false)
   createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
   page Page @relation(fields: [creatorId], references: [creatorId], onDelete: Restrict, onUpdate: Restrict)
@@ -961,6 +973,7 @@ model Tier {
   demotedPosts         Post[]
   /// Memberships whose current tier this is (section 20).
   subscriptions        Subscription[]
+  promoCodes           PromoCode[]
   subscriptionPayments SubscriptionPayment[]
   /// Fans on the free follower tier (F-41).
   follows              Follow[]
@@ -1093,8 +1106,13 @@ model Product {
   /// Locked by the platform moderation (A-4): nobody sees it or its files,
   /// not even the team. Changed only with moderation_actions.
   lockedAt    DateTime? @map("locked_at") @db.Timestamptz(3)
+  /// The picture on its card (F-91, Bild 3): an upload made as a product
+  /// picture by the same creator, in this product only (trigger). It goes
+  /// to the trash with the product and is seen as its card is.
+  imageId     String?   @unique @map("image_id") @db.Uuid
 
   creator     Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  image       Media?        @relation("ProductImage", fields: [imageId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   prices      Price[]
   files       ProductFile[]
   licenseKeys LicenseKey[]
@@ -1230,11 +1248,15 @@ enum PostStatus {
 }
 
 /// F-44: the start of a post without the mark that readers without access
-/// read: none, about 200 or about 500 characters.
+/// read: none, about 200 or about 500 characters, or one, two or three whole
+/// paragraphs (image 6 of 16.12.2026).
 enum TeaserLength {
   none
   short
   long
+  paragraphs1
+  paragraphs2
+  paragraphs3
 
   @@map("teaser_length")
 }
@@ -2754,8 +2776,14 @@ model Subscription {
   discountPercent         Int?               @map("discount_percent") @db.SmallInt
   discountMonths          Int?               @map("discount_months") @db.SmallInt
   discountAt              DateTime?          @map("discount_at") @db.Timestamptz(3)
+  /// The promo code the member joined with (F-92); set when it opens.
+  promoCodeId             String?            @map("promo_code_id") @db.Uuid
   /// When the e-mail about joining was queued; it goes once (F-64, point 4).
   joinedMailedAt          DateTime?          @map("joined_mailed_at") @db.Timestamptz(3)
+  /// The end of the trial a promo code gave, as the provider has it (F-92, point 3).
+  trialEndsAt             DateTime?          @map("trial_ends_at") @db.Timestamptz(3)
+  /// When the e-mail before the trial's end was queued; it goes once.
+  trialMailedAt           DateTime?          @map("trial_mailed_at") @db.Timestamptz(3)
   /// When the state was last read from the provider.
   syncedAt                DateTime?          @map("synced_at") @db.Timestamptz(3)
   createdAt               DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2767,6 +2795,7 @@ model Subscription {
   price         Price                      @relation("SubscriptionPrice", fields: [priceId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
   changePrice   Price?                     @relation("SubscriptionChangePrice", fields: [changePriceId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
   pendingPrice  Price?                     @relation("SubscriptionPendingPrice", fields: [pendingPriceId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  promoCode     PromoCode?                 @relation(fields: [promoCodeId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
   payments      SubscriptionPayment[]
   pauses        SubscriptionPause[]
   cancellations SubscriptionCancellation[]
@@ -2781,6 +2810,8 @@ model Subscription {
   @@index([priceId, creatorId])
   @@index([changePriceId, creatorId])
   @@index([pendingPriceId, creatorId])
+  @@index([promoCodeId, creatorId])
+  @@index([trialEndsAt])
   @@index([userId, createdAt])
   @@index([status, createdAt])
   @@map("subscriptions")
@@ -3106,6 +3137,42 @@ model MembershipSettings {
   creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@map("membership_settings")
+}
+
+/// A promo code of a creator (F-92, PRD E-10): a discount in percent for
+/// new members of one tier or of all, for some months or for as long as the
+/// membership runs. Its terms never change; it can only be ended.
+model PromoCode {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  creatorId      String    @map("creator_id") @db.Uuid
+  /// 3 to 20 capital letters and digits (check constraint), unique per creator.
+  code           String
+  /// percent: a discount; trial: days without payment (check constraint).
+  kind           String    @default("percent")
+  /// 5 to 100 for a discount; null for a trial (check constraint).
+  percent        Int?      @db.SmallInt
+  /// 1 to 12; null: as long as the membership runs, or a trial.
+  months         Int?      @db.SmallInt
+  /// 1 to 30 for a trial; null for a discount (check constraint).
+  trialDays      Int?      @map("trial_days") @db.SmallInt
+  /// The tier it is for; null: every paid tier.
+  tierId         String?   @map("tier_id") @db.Uuid
+  /// Redeemable until then; null: without an end.
+  endsAt         DateTime? @map("ends_at") @db.Timestamptz(3)
+  /// How many memberships may join with it; null: no limit.
+  maxRedemptions Int?      @map("max_redemptions")
+  /// «Beenden»: from then on nobody joins with it.
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator       Creator        @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tier          Tier?          @relation(fields: [tierId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  subscriptions Subscription[]
+
+  @@unique([id, creatorId])
+  @@unique([creatorId, code])
+  @@index([tierId, creatorId])
+  @@map("promo_codes")
 }
 
 /// The provider's recurring price for one of Aera's prices of a tier; made

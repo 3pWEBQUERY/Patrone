@@ -125,6 +125,12 @@ export interface MembershipFacts {
   readonly pauseScheduled: boolean;
   /** A change to a cheaper plan waits for the end of the period. */
   readonly changeScheduled: boolean;
+  /**
+   * In the free days of a trial code (F-92, point 3): the member may cancel,
+   * but neither pause nor change, so that the first payment stays the one
+   * the trial promised.
+   */
+  readonly inTrial: boolean;
 }
 
 // ── Pause (B-3, F-60) ─────────────────────────────────────────────────
@@ -150,6 +156,8 @@ export type PauseProblem =
   | 'scheduled'
   /** The pauses of the last 12 months are used up. */
   | 'pause_limit'
+  /** In a trial (F-92, point 3): it is paid for first. */
+  | 'trial'
   | 'months';
 
 /**
@@ -167,6 +175,7 @@ export function pauseProblem(
   if (facts.interval !== 'month') return 'not_monthly';
   if (facts.status !== 'active') return 'not_active';
   if (facts.cancelAtPeriodEnd) return 'canceling';
+  if (facts.inTrial) return 'trial';
   if (facts.pauseScheduled || facts.changeScheduled) return 'scheduled';
   if (pausesInLastYear >= pausesPerYear) return 'pause_limit';
   return null;
@@ -217,6 +226,8 @@ export type ChangeProblem =
   | 'not_active'
   | 'canceling'
   | 'scheduled'
+  /** In a trial (F-92, point 3): it is paid for first. */
+  | 'trial'
   /** The tier to change to is full (F-61, point 3). */
   | 'no_seat';
 
@@ -258,6 +269,7 @@ export function changePlan(
   if (from.currency !== to.currency) return { ok: false, problem: 'currency' };
   if (facts.status !== 'active') return { ok: false, problem: 'not_active' };
   if (facts.cancelAtPeriodEnd) return { ok: false, problem: 'canceling' };
+  if (facts.inTrial) return { ok: false, problem: 'trial' };
   if (facts.pauseScheduled || facts.changeScheduled) return { ok: false, problem: 'scheduled' };
   if (from.tierId !== to.tierId && !seatFree) return { ok: false, problem: 'no_seat' };
   return { ok: true, timing: changeTiming(from, to) };
@@ -388,6 +400,8 @@ export function lowerPlan(
  * none is open to this member.
  */
 export function retentionOffer(reason: CancelReason, input: RetentionFacts): RetentionOffer | null {
+  // In a trial nothing was paid yet: whoever leaves pays nothing (F-92, point 3).
+  if (input.facts.inTrial) return null;
   const discount =
     input.discount !== null && !input.discountUsed
       ? { kind: 'discount' as const, ...input.discount }

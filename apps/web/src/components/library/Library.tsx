@@ -7,7 +7,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import { CopyKey } from '../page/CopyKey';
-import { avatarSource, sectionAnchor } from '../page/model';
+import { avatarSource } from '../page/model';
 import { fileSizeText, priceText } from '../page/offers';
 import { useDay } from '../page/PostCards';
 import { fileDownloadPath, receiptPath } from '../page/purchase';
@@ -19,6 +19,7 @@ import {
   ordersPath,
   percentOf,
   postLink,
+  shopLink,
   withMoreOrders,
   type BoughtFileView,
   type BoughtOrderView,
@@ -239,9 +240,7 @@ function CreatorCard({
       <Purchases
         title={t('products')}
         items={creator.products}
-        href={(item) =>
-          item.deleted || pageUrl === null ? null : `${pageUrl}#${sectionAnchor('shop')}`
-        }
+        href={(item) => (item.deleted || pageUrl === null ? null : shopLink(pageUrl))}
         note={t('deletedProduct')}
         more={(product) => <Files creatorId={creator.creatorId} files={product.files} />}
       />

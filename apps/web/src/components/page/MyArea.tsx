@@ -3,14 +3,12 @@
 import {
   FAQ_MAX_ENTRIES,
   FIXED_SECTION,
-  isSectionOpen,
   moveSection,
+  placeSection,
   PAGE_ABOUT_MAX_LENGTH,
-  PAGE_COLORS,
   PAGE_NAME_MAX_LENGTH,
   PAGE_NAME_MIN_LENGTH,
   PAGE_TAGLINE_MAX_LENGTH,
-  presetColor,
   singleLine,
   PINNED_POSTS_MAX,
   TIP_SETS,
@@ -38,11 +36,11 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent,
-  type CSSProperties,
   type ReactNode,
   type RefObject,
 } from 'react';
@@ -51,15 +49,24 @@ import { priceText as plainAmount, type MediaRef, type MediaStatus } from '../on
 import { useGeneralError } from '../onboarding/steps/common';
 import { PICTURE_TYPES, type PagePicturePurpose, type PicturePurpose } from '../onboarding/upload';
 import { Studio, type DiscoveryChange, type StudioDialog } from '../studio/Studio';
-import { areaOfPath, studioPath } from '../studio/model';
+import {
+  placeOfPath,
+  placePath,
+  postEditorPath,
+  type EditedPost,
+  type StudioView,
+} from '../studio/model';
+import { useLiveInboxTask } from '../inbox/StudioInbox';
+import type { EditedPostSaved } from '../studio/editor';
+import { LeaveEditorDialog, type StudioPostActions } from '../studio/PostEditor';
 import { isTransient, useSaving, type TrackOptions } from '../saving';
 import { CreatorBar, type Mode } from './CreatorBar';
-import { Avatar, Calls, Cover, FanPage, MadeWith, Tabs, TypesLine } from './FanPage';
+import { Avatar, Calls, Cover, FanPage, Figures, MadeWith, Tabs, TypesLine } from './FanPage';
 import {
-  absentSections,
   accentStyle,
   clip,
   editorCalls,
+  headFigures,
   lengthOf,
   madeWithShown,
   MY_AREA_PATH,
@@ -71,7 +78,9 @@ import {
   type PostEditView,
   type PostPageView,
   type PublicPageView,
+  visibleSections,
 } from './model';
+import { DeviceSwitch, PageSide, type Device, type Selected } from './PageSide';
 import { ClosingTierCard, ProductCard, TierCard } from './OfferCards';
 import { ProductDialog, TierDialog } from './OfferDialogs';
 import { priceText, type ProductBody, type TierBody } from './offers';
@@ -80,7 +89,7 @@ import { CollectionsDialog, type CollectionActions } from './CollectionsDialog';
 import { GlassDialog } from './GlassDialog';
 import { ClosureDialog, WithdrawClosureDialog, type ClosureBody } from './ClosureDialogs';
 import type { ClosureStart, ClosureStateView, ClosureView } from './closure';
-import { ConsentDialog, LaunchRail, PublishDialog } from './LaunchRail';
+import { ConsentDialog, LaunchRail, PublishDialog, type NextTarget } from './LaunchRail';
 import { LockNotices } from './LockNotices';
 import { PayoutDialog } from './PayoutDialog';
 import {
@@ -90,7 +99,15 @@ import {
   type PayoutReturn,
   type PayoutsView,
 } from './payouts';
-import { editorIn, pageLink, readyToLaunch, withLaunch, type TaskAction } from './launch';
+import {
+  editorIn,
+  pageLink,
+  readyToLaunch,
+  studioNext,
+  withLaunch,
+  type StudioNext,
+  type TaskAction,
+} from './launch';
 import { EditorPosts } from './PostCards';
 import {
   BulkDialog,
@@ -112,6 +129,8 @@ import styles from './MyArea.module.css';
 const TEXT_SAVE_DELAY_MS = 300;
 
 type TextField = 'name' | 'tagline' | 'about';
+/** The sections on the page and those of them fans do not see. */
+type SectionLayout = Pick<PageEditorView, 'sections' | 'hiddenSections'>;
 type Method = NonNullable<ApiCall['method']>;
 
 /** Tiers and products: what the create menu, the sections and the dialogs work on. */
@@ -124,6 +143,7 @@ function withOffers(current: PageEditorView, server: PageEditorView): PageEditor
   return {
     ...current,
     sections: server.sections,
+    hiddenSections: server.hiddenSections,
     currency: server.currency,
     tiers: server.tiers,
     closingTiers: server.closingTiers,
@@ -172,6 +192,7 @@ type PageChange = Partial<{
   discoverable: boolean;
   city: string;
   madeWith: boolean;
+  showMemberCount: boolean;
 }>;
 
 export interface MyAreaProps {
@@ -183,6 +204,8 @@ export interface MyAreaProps {
   initialMode?: 'page' | 'studio';
   /** The studio's area the address asks for. */
   initialArea?: StudioArea;
+  /** The post the address opens in «Beitrag bearbeiten» (F-87). */
+  initialPost?: EditedPost | null;
   /** Back from the payment provider's pages (`?auszahlung=…`). */
   payoutReturn?: PayoutReturn | null;
 }
@@ -208,9 +231,11 @@ function Editor({
   secondFactor,
   initialMode = 'page',
   initialArea = 'start',
+  initialPost = null,
   payoutReturn = null,
 }: MyAreaProps) {
   const t = useTranslations('page');
+  const toolsT = useTranslations('page.tools');
   const studioT = useTranslations('studio');
   const offerT = useTranslations('offers');
   const postT = useTranslations('posts');
@@ -222,6 +247,18 @@ function Editor({
   const [about, setAbout] = useState(initial.about);
   const [mode, setMode] = useState<Mode>(initialMode);
   const [studioArea, setStudioArea] = useState<StudioArea>(initialArea);
+  const [studioPost, setStudioPost] = useState<EditedPost | null>(initialPost);
+  // «Beitrag bearbeiten» holds changes not saved yet: leaving asks first (F-87).
+  const editorDirty = useRef(false);
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  /** Does what leaves the editor, once its changes may go. */
+  const guarded = useCallback((action: () => void) => {
+    if (editorDirty.current) setLeaving(() => action);
+    else action();
+  }, []);
+  const onEditorDirty = useCallback((dirty: boolean) => {
+    editorDirty.current = dirty;
+  }, []);
   const [fan, setFan] = useState<PublicPageView | null>(null);
   const [loadingFan, setLoadingFan] = useState(false);
   const saving = useSaving();
@@ -295,6 +332,8 @@ function Editor({
           cover: server.cover,
           discovery: server.discovery,
           madeWith: server.madeWith,
+          showMemberCount: server.showMemberCount,
+          figures: server.figures,
         }));
       }
       return result.ok;
@@ -346,8 +385,12 @@ function Editor({
     else window.history.pushState(null, '', path);
   }
 
-  async function changeMode(next: Mode) {
+  function changeMode(next: Mode) {
     if (next === mode || loadingFan) return;
+    guarded(() => void switchMode(next));
+  }
+
+  async function switchMode(next: Mode) {
     if (next === 'page') {
       setMode('page');
       address(MY_AREA_PATH);
@@ -358,7 +401,7 @@ function Editor({
     if (next === 'studio') {
       flushText();
       setMode('studio');
-      address(studioPath(studioArea));
+      address(placePath({ area: studioArea, post: studioPost }));
       window.scrollTo(0, 0);
       toast.announce(t('modeStudioAnnounce'));
       return;
@@ -381,26 +424,65 @@ function Editor({
   }
 
   // ── Studio (SN-1): each area has its own address ─────────────────────
-  const goArea = useCallback((next: StudioArea, replace = false) => {
-    setStudioArea(next);
-    const path = studioPath(next);
+  // The editor's address, for coming back to it when leaving waits for an answer.
+  const editorPath = useRef<string | null>(null);
+  useEffect(() => {
+    editorPath.current =
+      mode === 'studio' && studioPost !== null ? postEditorPath(studioPost) : null;
+  }, [mode, studioPost]);
+  const goPlace = useCallback((area: StudioArea, post: EditedPost | null, replace: boolean) => {
+    setStudioArea(area);
+    setStudioPost(post);
+    const path = placePath({ area, post });
     if (window.location.pathname !== path) {
       if (replace) window.history.replaceState(null, '', path);
       else window.history.pushState(null, '', path);
     }
     if (!replace) window.scrollTo(0, 0);
   }, []);
+  const goArea = useCallback(
+    (next: StudioArea, replace = false) => {
+      // Correcting the address leaves the editor alone; going elsewhere asks first.
+      if (replace) goPlace(next, next === 'content' ? studioPost : null, true);
+      else guarded(() => goPlace(next, null, false));
+    },
+    [goPlace, guarded, studioPost],
+  );
+  /** «Beitrag bearbeiten» for a post, or back to «Inhalte» (null). */
+  const goPost = useCallback(
+    (post: EditedPost | null, replace = false) => {
+      // A new post that got its id has nothing to leave.
+      if (replace) goPlace('content', post, true);
+      else guarded(() => goPlace('content', post, false));
+    },
+    [goPlace, guarded],
+  );
 
   // Back and forward move between the modes and areas they left.
   useEffect(() => {
-    const onPop = () => {
-      const area = areaOfPath(window.location.pathname);
-      if (area !== null) {
-        setStudioArea(area);
+    const apply = (pathname: string) => {
+      const place = placeOfPath(pathname);
+      if (place !== null) {
+        setStudioArea(place.area);
+        setStudioPost(place.post);
         setMode('studio');
-      } else if (window.location.pathname === MY_AREA_PATH) {
+      } else if (pathname === MY_AREA_PATH) {
         setMode((current) => (current === 'studio' ? 'page' : current));
       }
+    };
+    const onPop = () => {
+      const target = window.location.pathname;
+      if (!editorDirty.current) {
+        apply(target);
+        return;
+      }
+      // The editor stays until its changes may go; the address follows the choice.
+      const editor = editorPath.current;
+      if (editor !== null) window.history.pushState(null, '', editor);
+      setLeaving(() => () => {
+        window.history.pushState(null, '', target);
+        apply(target);
+      });
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -522,7 +604,7 @@ function Editor({
     [patch],
   );
 
-  /** «Erstellt mit Aera» on or off (F-12); the switch moves at once. */
+  /** «Betrieben mit Aera» on or off (F-12); the switch moves at once. */
   const changeMadeWith = useCallback(
     async (shown: boolean): Promise<boolean> => {
       setView((current) => ({ ...current, madeWith: shown }));
@@ -533,8 +615,23 @@ function Editor({
     [patch],
   );
 
+  /** The number of members in the head of the page (F-91 point 1); the switch moves at once. */
+  const changeMemberCount = useCallback(
+    async (shown: boolean): Promise<boolean> => {
+      setView((current) => ({ ...current, showMemberCount: shown }));
+      const ok = await patch({ showMemberCount: shown });
+      if (!ok) setView((current) => ({ ...current, showMemberCount: !shown }));
+      return ok;
+    },
+    [patch],
+  );
+
   // ── Sections (MB-2) ─────────────────────────────────────────────────
   const [flash, setFlash] = useState<PageSection | null>(null);
+  /** The part of the page the side column and the dashed frame show (F-91). */
+  const [selected, setSelected] = useState<Selected | null>(null);
+  /** The preview's width: the page on a large screen or on a phone (F-91). */
+  const [device, setDevice] = useState<Device>('desktop');
   /** Where the focus goes after the next render: the first of these that exists. */
   const focusNext = useRef<readonly string[]>([]);
   useEffect(() => {
@@ -555,22 +652,40 @@ function Editor({
    * saves go one after the other; the screen shows the newest change until
    * the last of them is answered, so an older answer cannot take it back.
    */
-  const sectionSaves = useRef<{ pending: number; held: readonly PageSection[] }>({
+  const sectionSaves = useRef<{ pending: number; held: SectionLayout }>({
     pending: 0,
-    held: [],
+    held: { sections: [], hiddenSections: [] },
   });
 
-  /** Puts the sections in this order; undoes it on screen if that fails. */
-  async function arrange(next: readonly PageSection[]): Promise<boolean> {
+  /**
+   * Puts the sections in this order, with these hidden from fans (F-91);
+   * undoes it on screen if that fails. Left out, the hidden ones stay as
+   * they are, less those no longer on the page.
+   */
+  async function arrange(
+    next: readonly PageSection[],
+    hidden: readonly PageSection[] = view.hiddenSections,
+  ): Promise<boolean> {
     const saves = sectionSaves.current;
-    if (saves.pending === 0) saves.held = view.sections;
+    if (saves.pending === 0) {
+      saves.held = { sections: view.sections, hiddenSections: view.hiddenSections };
+    }
     saves.pending += 1;
     flip.capture();
-    setView((current) => ({ ...current, sections: next }));
-    const result = await send(`${base}/sections`, 'PUT', { sections: next });
+    const hiddenSections = [...new Set(hidden)].filter((section) => next.includes(section));
+    setView((current) => ({ ...current, sections: next, hiddenSections }));
+    const result = await send(`${base}/sections`, 'PUT', {
+      sections: next,
+      hidden: hiddenSections,
+    });
     saves.pending -= 1;
-    if (result.ok) saves.held = result.data.sections;
-    if (saves.pending === 0) setView((current) => ({ ...current, sections: saves.held }));
+    if (result.ok) {
+      saves.held = {
+        sections: result.data.sections,
+        hiddenSections: result.data.hiddenSections,
+      };
+    }
+    if (saves.pending === 0) setView((current) => ({ ...current, ...saves.held }));
     return result.ok;
   }
 
@@ -588,19 +703,56 @@ function Editor({
     );
   }
 
+  /** Takes a section off the page: its area goes off, its content stays (MB-2). */
   function hide(section: PageSection) {
     const index = view.sections.indexOf(section);
+    const hiddenBefore = view.hiddenSections;
     const next = withoutSection(view.sections, section);
-    focusNext.current = ['[data-add]:not([disabled])', '[data-name]'];
+    if (selected === section) setSelected(null);
+    focusNext.current = ['[data-add-toggle]', '[data-name]'];
     void arrange(next).then((ok) => {
       if (!ok) return;
       toast.show(t('hidden', { name: sectionName(section) }), {
-        undo: () => void arrange(withSection(next, section, index)),
+        undo: () => void arrange(withSection(next, section, index), hiddenBefore),
       });
     });
   }
 
+  /** The eye (F-91): fans stop or start seeing a section; it stays on the page. */
+  function setHidden(section: PageSection, hidden: boolean) {
+    const others = view.hiddenSections.filter((other) => other !== section);
+    void arrange(view.sections, hidden ? [...others, section] : others).then((ok) => {
+      if (!ok) return;
+      toast.announce(toolsT(hidden ? 'hiddenToast' : 'shownToast', { name: sectionName(section) }));
+    });
+  }
+
+  /** Drag or arrow keys in the side column: the section goes to this place. */
+  function moveTo(section: PageSection, index: number) {
+    const from = view.sections.indexOf(section);
+    if (from === -1 || from === index) return;
+    const next = placeSection(view.sections, section, index);
+    focusNext.current = [`[data-grip="${section}"]`];
+    void arrange(next);
+    toast.announce(
+      t('moved', { name: sectionName(section), position: index + 1, count: next.length }),
+    );
+  }
+
+  /** Shows a section in the sheet and puts the focus on it. */
+  function selectSection(target: Selected) {
+    setSelected(target);
+    const node =
+      target === 'head'
+        ? document.querySelector<HTMLElement>('[data-sheet-head]')
+        : document.getElementById(sectionAnchor(target));
+    if (node === null) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    node.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+  }
+
   function add(section: PageSection) {
+    focusNext.current = [`[data-grip="${section}"]`];
     void arrange(withSection(view.sections, section)).then((ok) => {
       if (!ok) return;
       setFlash(section);
@@ -827,20 +979,24 @@ function Editor({
   const [bulkIds, setBulkIds] = useState<readonly string[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  /** Saves a post from its dialog, and the defaults if asked; null once saved. */
-  async function savePost(
+  /** Saves a post, and the defaults if asked: its id and what to tell, or the API's code. */
+  async function storePost(
     id: string | null,
     body: PostBodyToSave,
     defaults: PostDefaultsBody | null,
-  ): Promise<string | null> {
+  ): Promise<EditedPostSaved> {
     const path = `${creatorBase}/posts`;
     const result =
       id === null
         ? await request<{ id: string; page: PageEditorView }>(path, 'POST', body).then((created) =>
-            created.ok ? { ...created, data: created.data.page } : created,
+            created.ok
+              ? { ok: true as const, id: created.data.id, data: created.data.page }
+              : created,
           )
-        : await request<PageEditorView>(`${path}/${id}`, 'PUT', body);
-    if (!result.ok) return result.code;
+        : await request<PageEditorView>(`${path}/${id}`, 'PUT', body).then((saved) =>
+            saved.ok ? { ok: true as const, id, data: saved.data } : saved,
+          );
+    if (!result.ok) return { ok: false, code: result.code };
     showOffers(result.data);
     let message = postT('draftSaved');
     if (body.status === 'published') message = postT('published');
@@ -855,7 +1011,18 @@ function Editor({
       if (saved.ok) showTemplates(saved.data);
       else message = `${message} ${general(saved.code)}`;
     }
-    afterDialog.current = { message, section: 'posts' };
+    return { ok: true, id: result.id, message };
+  }
+
+  /** Saves a post from its dialog; null once saved. */
+  async function savePost(
+    id: string | null,
+    body: PostBodyToSave,
+    defaults: PostDefaultsBody | null,
+  ): Promise<string | null> {
+    const saved = await storePost(id, body, defaults);
+    if (!saved.ok) return saved.code;
+    afterDialog.current = { message: saved.message, section: 'posts' };
     return null;
   }
 
@@ -1089,7 +1256,9 @@ function Editor({
         return;
       }
       case 'post':
-        openDialog('post', null);
+        // The studio writes posts in «Beitrag bearbeiten» (F-87).
+        if (mode === 'studio') goPost('new');
+        else openDialog('post', null);
         return;
       case 'tiers':
         openDialog('tier', view.tiers.find((tier) => tier.benefits.length === 0)?.id ?? null);
@@ -1389,11 +1558,23 @@ function Editor({
   }
 
   // ── Studio: the same dialogs, tasks and settings as the page ─────────
+  /** Posts in «Beitrag bearbeiten» (F-87): saved and deleted as from the page's dialog. */
+  const postActions: StudioPostActions = {
+    save: async (id, body, defaults) => {
+      const saved = await storePost(id, body, defaults);
+      if (saved.ok) toast.show(saved.message);
+      return saved;
+    },
+    templates: templateActions,
+    remove: (id) => {
+      editorDirty.current = false;
+      goPost(null);
+      void deletePost(id);
+    },
+  };
+
   function openFromStudio(request: StudioDialog) {
     switch (request.kind) {
-      case 'post':
-        openDialog('post', request.post?.id ?? null, request.post ?? undefined);
-        return;
       case 'collections':
         openDialog('collections', null);
         return;
@@ -1432,15 +1613,66 @@ function Editor({
     setView((current) => withLaunch(withOffers(current, server), server));
   }
 
+  // ── «Als Nächstes» beside the live page (F-91) ──────────────────────
+  const [next, setNext] = useState<StudioNext | null>(null);
+  const live = view.status === 'live';
+  useEffect(() => {
+    if (mode !== 'page' || !live) return;
+    let gone = false;
+    void callApi<StudioView>(`/v1/creators/${creatorId}/studio`).then((result) => {
+      if (!gone && result.ok) setNext(studioNext(result.data));
+    });
+    return () => {
+      gone = true;
+    };
+  }, [mode, live, creatorId]);
+  // Paid messages come and go while the page is open (F-73 point 10).
+  useLiveInboxTask(creatorId, mode === 'page' && live && next !== null, (open) =>
+    setNext((current) => (current === null ? null : { ...current, inbox: open.count })),
+  );
+
+  function openNext(target: NextTarget) {
+    guarded(() => {
+      flushText();
+      setMode('studio');
+      if (target.kind === 'post') goPlace('content', { id: target.postId }, false);
+      else goPlace(target.kind === 'inbox' ? 'community' : 'start', null, false);
+      toast.announce(t('modeStudioAnnounce'));
+    });
+  }
+
+  /** What «Bearbeiten» on a section offers besides removing it (F-91). */
+  function sectionActions(section: PageSection): SectionAction[] {
+    switch (section) {
+      case 'about':
+        return [
+          {
+            label: toolsT('aboutText'),
+            run: () => document.querySelector<HTMLElement>('[data-about]')?.focus(),
+          },
+        ];
+      case 'membership':
+        return [{ label: toolsT('addTier'), run: () => openDialog('tier', null) }];
+      case 'posts':
+        return [{ label: toolsT('writePost'), run: () => openDialog('post', null) }];
+      case 'shop':
+        return [{ label: toolsT('addProduct'), run: () => openDialog('product', null) }];
+      case 'faq':
+        return [{ label: toolsT('addFaq'), run: () => openDialog('faq', null) }];
+      default:
+        return [];
+    }
+  }
+
   // ── View ────────────────────────────────────────────────────────────
   const host = pageHost(view.address, view.settings.domain);
-  const sheetBar = (hint: boolean) => (
+  const sheetBar = (
     <div className={page.sheetBar}>
       <p className={page.address}>
         <Icon name="lock" />
         <span>{host}</span>
       </p>
-      {hint && <p className={page.hint}>{t('sheetHint')}</p>}
+      <p className={page.hint}>{t('sheetHint')}</p>
     </div>
   );
 
@@ -1450,7 +1682,10 @@ function Editor({
       <CreatorBar
         mode={loadingFan ? 'fan' : mode}
         onMode={(next) => void changeMode(next)}
-        onCreate={(kind) => openDialog(kind, null)}
+        onCreate={(kind) => {
+          if (kind === 'post' && mode === 'studio') goPost('new');
+          else openDialog(kind, null);
+        }}
         save={saving}
         live={view.status === 'live'}
         // One highlighted action per view: once the page can go live, «Erstellen» steps back.
@@ -1474,6 +1709,9 @@ function Editor({
               ))}
             </select>
           </label>
+          <div className={styles.fanbarDevice}>
+            <DeviceSwitch device={device} onDevice={setDevice} compact />
+          </div>
         </div>
       )}
       <main id="main">
@@ -1491,12 +1729,17 @@ function Editor({
             secondFactor={secondFactor}
             onArea={goArea}
             onOpen={openFromStudio}
+            post={studioPost}
+            onPost={goPost}
+            postActions={postActions}
+            onDirty={onEditorDirty}
             onTask={taskFromStudio}
             onTipSet={chooseTipSet}
             onMainCurrency={changeMainCurrency}
             onColor={chooseColor}
             onDiscovery={changeDiscovery}
             onMadeWith={changeMadeWith}
+            onMemberCount={changeMemberCount}
             onCopy={copyLink}
             onPage={() => void changeMode('page')}
             onAreasChanged={() => void reloadPage()}
@@ -1506,33 +1749,48 @@ function Editor({
           <div
             className={styles.work}
             data-rail={mode === 'page' || undefined}
+            data-side={mode === 'page' || undefined}
             aria-busy={loadingFan || undefined}
           >
+            {mode === 'page' && (
+              <PageSide
+                name={view.name}
+                host={host}
+                sections={view.sections}
+                hidden={view.hiddenSections}
+                selected={selected}
+                onSelect={selectSection}
+                onMoveTo={moveTo}
+                onHidden={setHidden}
+                onAdd={add}
+                color={view.accentColor}
+                onColor={chooseColor}
+                coverPresent={view.cover !== null}
+                coverBusy={pictures.busy.cover}
+                avatarBusy={pictures.busy.avatar}
+                onPicture={(purpose, file) => pictures.choose(purpose, file)}
+                onLook={() => openDialog('look', null)}
+                device={device}
+                onDevice={setDevice}
+              />
+            )}
             {mode === 'fan' && fan !== null ? (
               <FanPage
                 page={fan}
-                top={sheetBar(false)}
                 foot={<MadeWith home="/" shown={fan.madeWith} />}
                 as={shownAs}
+                device={device}
               />
             ) : (
-              <article className={page.sheet} aria-label={t('sheetLabel')} data-font={view.font}>
-                {sheetBar(true)}
+              <article
+                className={page.sheet}
+                aria-label={t('sheetLabel')}
+                data-font={view.font}
+                data-device={mode === 'page' ? device : undefined}
+              >
+                {sheetBar}
                 <Cover source={pictures.shown.cover}>
                   <div className={styles.coverTools}>
-                    <Palette value={view.accentColor} onChange={chooseColor} />
-                    <button
-                      className={styles.chip}
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-label={t('lookButton')}
-                      onClick={() => openDialog('look', null)}
-                    >
-                      <Icon name="art" />
-                      <span className={styles.chipText} aria-hidden="true">
-                        {t('lookButton')}
-                      </span>
-                    </button>
                     <PictureInput
                       purpose="cover"
                       inputRef={coverInput}
@@ -1542,7 +1800,12 @@ function Editor({
                     />
                   </div>
                 </Cover>
-                <div className={page.head}>
+                <div
+                  className={[page.head, styles.editHead].join(' ')}
+                  data-sheet-head
+                  data-selected={selected === 'head' || undefined}
+                  onFocusCapture={() => setSelected('head')}
+                >
                   <Avatar name={view.name} src={pictures.shown.avatar?.src ?? null}>
                     <PictureInput
                       purpose="avatar"
@@ -1587,48 +1850,46 @@ function Editor({
                     }}
                     onCommit={flushText}
                   />
-                  <Calls calls={editorCalls(view)} />
+                  <div className={page.callsRow}>
+                    <Calls calls={editorCalls(view)} />
+                    <Figures look="line" {...headFigures(view)} />
+                  </div>
                 </div>
-                <Tabs sections={view.sections} />
+                <Tabs sections={visibleSections(view)} />
                 {view.sections.map((section, index) => (
                   <section
                     key={section}
-                    className={[page.sec, flash === section && styles.flash]
+                    className={[page.sec, styles.editSec, flash === section && styles.flash]
                       .filter(Boolean)
                       .join(' ')}
                     id={sectionAnchor(section)}
                     data-section={section}
+                    data-selected={selected === section || undefined}
+                    data-hidden={view.hiddenSections.includes(section) || undefined}
                     aria-labelledby={`${sectionAnchor(section)}-h`}
                     onAnimationEnd={() => setFlash(null)}
+                    onFocusCapture={() => setSelected(section)}
+                    onPointerDown={() => setSelected(section)}
                   >
                     <div className={page.secHead}>
                       <h2 id={`${sectionAnchor(section)}-h`}>{sectionName(section)}</h2>
-                      <div className={styles.secTools}>
-                        <IconButton
-                          icon="up"
-                          label={t('moveUp', { name: sectionName(section) })}
-                          data-move="-1"
-                          data-sec={section}
-                          disabled={index === 0}
-                          onClick={() => move(section, -1)}
-                        />
-                        <IconButton
-                          icon="down"
-                          label={t('moveDown', { name: sectionName(section) })}
-                          data-move="1"
-                          data-sec={section}
-                          disabled={index === view.sections.length - 1}
-                          onClick={() => move(section, 1)}
-                        />
-                        {section !== FIXED_SECTION && (
-                          <IconButton
-                            icon="cross"
-                            label={t('hide', { name: sectionName(section) })}
-                            onClick={() => hide(section)}
-                          />
-                        )}
-                      </div>
+                      <SectionTools
+                        section={section}
+                        first={index === 0}
+                        last={index === view.sections.length - 1}
+                        hidden={view.hiddenSections.includes(section)}
+                        onMove={(delta) => move(section, delta)}
+                        onHidden={(hidden) => setHidden(section, hidden)}
+                        actions={sectionActions(section)}
+                        onRemove={section === FIXED_SECTION ? null : () => hide(section)}
+                      />
                     </div>
+                    {view.hiddenSections.includes(section) && (
+                      <p className={styles.hiddenNote}>
+                        <Icon name="eyeOff" />
+                        {toolsT('hiddenBanner')}
+                      </p>
+                    )}
                     <SectionBody
                       section={section}
                       view={view}
@@ -1664,7 +1925,6 @@ function Editor({
                     />
                   </section>
                 ))}
-                <AddSections shown={view.sections} onAdd={add} />
                 <MadeWith home="/" shown={madeWithShown(view.plan, view.madeWith)}>
                   <TextButton onClick={() => openDialog('seo', null)}>{seoT('open')}</TextButton>
                 </MadeWith>
@@ -1672,6 +1932,9 @@ function Editor({
             )}
             {mode === 'page' && (
               <LaunchRail
+                next={next}
+                onNext={openNext}
+                savedAt={saving.savedAt}
                 launch={view.launch}
                 host={host}
                 open={railOpen}
@@ -1717,6 +1980,16 @@ function Editor({
         />
       )}
       {dialog?.kind === 'consent' && <ConsentDialog launch={view.launch} onClosed={dialogClosed} />}
+      {leaving !== null && (
+        <LeaveEditorDialog
+          onStay={() => setLeaving(null)}
+          onLeave={() => {
+            editorDirty.current = false;
+            setLeaving(null);
+            leaving();
+          }}
+        />
+      )}
       {dialog?.kind === 'payout' && (
         <PayoutDialog
           creatorId={creatorId}
@@ -1900,6 +2173,7 @@ function SectionBody({
               currency={view.currency}
               main={view.currency}
               onEdit={() => onOffer('tier', tier.id)}
+              popular={tier.id === view.figures.popularTierId}
             />
           ))}
           {closing}
@@ -1946,6 +2220,7 @@ function SectionBody({
             <ProductCard
               key={product.id}
               product={product}
+              creatorId={view.creatorId}
               currency={view.currency}
               main={view.currency}
               onEdit={() => onOffer('product', product.id)}
@@ -2094,39 +2369,6 @@ function FaqEditor({
   );
 }
 
-function AddSections({
-  shown,
-  onAdd,
-}: {
-  shown: readonly PageSection[];
-  onAdd: (section: PageSection) => void;
-}) {
-  const t = useTranslations('page');
-  const absent = absentSections(shown);
-  if (absent.length === 0) return null;
-  return (
-    <div className={styles.addSection}>
-      <span>{t('addSection')}</span>
-      {absent.map((section) => {
-        const later = !isSectionOpen(section);
-        return (
-          <button
-            key={section}
-            type="button"
-            data-add={section}
-            disabled={later}
-            onClick={() => onAdd(section)}
-          >
-            <Icon name="plus" />
-            {t(`sections.${section}`)}
-            {later && <span className={styles.soon}>{t('later')}</span>}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 function AboutField({
   value,
   label,
@@ -2153,11 +2395,131 @@ function AboutField({
       className={styles.about}
       rows={2}
       aria-label={label}
+      data-about
       placeholder={t('aboutPlaceholder')}
       value={value}
       onChange={(event) => onChange(clip(event.target.value, PAGE_ABOUT_MAX_LENGTH))}
       onBlur={onLeave}
     />
+  );
+}
+
+// ── Section tools ───────────────────────────────────────────────────────
+
+interface SectionAction {
+  label: string;
+  run: () => void;
+}
+
+/**
+ * The tools of a section in the sheet (image 1 of 17.12.2026): up, down,
+ * the eye and «Bearbeiten» with the section's own actions and «Abschnitt
+ * entfernen».
+ */
+function SectionTools({
+  section,
+  first,
+  last,
+  hidden,
+  onMove,
+  onHidden,
+  actions,
+  onRemove,
+}: {
+  section: PageSection;
+  first: boolean;
+  last: boolean;
+  hidden: boolean;
+  onMove: (delta: -1 | 1) => void;
+  onHidden: (hidden: boolean) => void;
+  actions: readonly SectionAction[];
+  onRemove: (() => void) | null;
+}) {
+  const t = useTranslations('page');
+  const side = useTranslations('page.side');
+  const tools = useTranslations('page.tools');
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const listId = useId();
+  const name = t(`sections.${section}`);
+  const close = (focus: boolean) => {
+    setOpen(false);
+    if (focus) toggle.current?.focus();
+  };
+  const choose = (run: () => void) => {
+    close(true);
+    run();
+  };
+  const editable = actions.length > 0 || onRemove !== null;
+  return (
+    <div
+      className={styles.secTools}
+      role="group"
+      aria-label={tools('label', { name })}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && open) {
+          event.stopPropagation();
+          close(true);
+        }
+      }}
+      onBlur={(event) => {
+        if (open && !event.currentTarget.contains(event.relatedTarget)) close(false);
+      }}
+    >
+      <IconButton
+        icon="up"
+        label={t('moveUp', { name })}
+        data-move="-1"
+        data-sec={section}
+        disabled={first}
+        onClick={() => onMove(-1)}
+      />
+      <IconButton
+        icon="down"
+        label={t('moveDown', { name })}
+        data-move="1"
+        data-sec={section}
+        disabled={last}
+        onClick={() => onMove(1)}
+      />
+      <IconButton
+        icon={hidden ? 'eyeOff' : 'eye'}
+        label={hidden ? side('show', { name }) : side('hide', { name })}
+        data-eye={section}
+        onClick={() => onHidden(!hidden)}
+      />
+      {editable && (
+        <div className={styles.editTools}>
+          <button
+            ref={toggle}
+            type="button"
+            className={styles.editButton}
+            aria-expanded={open}
+            aria-controls={listId}
+            aria-label={tools('editLabel', { name })}
+            onClick={() => setOpen((value) => !value)}
+          >
+            {tools('edit')}
+          </button>
+          <ul id={listId} className={styles.editList} hidden={!open}>
+            {actions.map((action) => (
+              <li key={action.label}>
+                <button type="button" onClick={() => choose(action.run)}>
+                  {action.label}
+                </button>
+              </li>
+            ))}
+            {onRemove !== null && (
+              <li>
+                <button type="button" data-remove={section} onClick={() => choose(onRemove)}>
+                  {tools('remove')}
+                </button>
+              </li>
+            )}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -2276,78 +2638,6 @@ function EditableLine({
         onCommit();
       }}
     />
-  );
-}
-
-function Palette({ value, onChange }: { value: string; onChange: (hex: string) => void }) {
-  const t = useTranslations('page');
-  const colors = useTranslations('onboarding.look');
-  const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const preset = presetColor(value);
-  const name = preset
-    ? colors(`colors.${preset.id}`)
-    : colors('customColorName', { hex: value.toUpperCase() });
-
-  useEffect(() => {
-    if (!open) return;
-    const inputs = anchor.current;
-    (
-      inputs?.querySelector<HTMLInputElement>('input:checked') ?? inputs?.querySelector('input')
-    )?.focus();
-    const onClick = (event: MouseEvent) => {
-      if (!(event.target instanceof Node) || !anchor.current?.contains(event.target))
-        setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setOpen(false);
-      button.current?.focus();
-    };
-    document.addEventListener('click', onClick);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('click', onClick);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  return (
-    <div className={styles.popAnchor} ref={anchor}>
-      <button
-        ref={button}
-        className={styles.chip}
-        type="button"
-        aria-haspopup="true"
-        aria-expanded={open}
-        aria-label={t('colorButton', { name })}
-        onClick={() => setOpen((current) => !current)}
-      >
-        <i className={styles.dot} aria-hidden="true" />
-        <span className={styles.chipText}>{t('color')}</span>
-      </button>
-      <fieldset className={styles.palette} hidden={!open}>
-        <legend className="sr-only">{t('colorLegend')}</legend>
-        {PAGE_COLORS.map((color) => (
-          <label
-            key={color.id}
-            className={styles.swatch}
-            style={{ '--c': color.hex } as CSSProperties}
-          >
-            <input
-              type="radio"
-              name="color"
-              value={color.hex}
-              aria-label={colors(`colors.${color.id}`)}
-              checked={color.hex === value.toLowerCase()}
-              onChange={() => onChange(color.hex)}
-            />
-            <i />
-          </label>
-        ))}
-      </fieldset>
-    </div>
   );
 }
 

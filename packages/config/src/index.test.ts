@@ -219,6 +219,18 @@ describe('loadPlatformConfig', () => {
     );
   });
 
+  it('reminds of the end of a trial three days before unless configured (F-92, point 3)', () => {
+    expect(loadPlatformConfig(platformEnv).trialReminderDays).toBe(3);
+    expect(loadPlatformConfig({ ...platformEnv, TRIAL_REMINDER_DAYS: '5' }).trialReminderDays).toBe(
+      5,
+    );
+    for (const days of ['0', '31', '1.5']) {
+      expect(() => loadPlatformConfig({ ...platformEnv, TRIAL_REMINDER_DAYS: days })).toThrow(
+        'TRIAL_REMINDER_DAYS',
+      );
+    }
+  });
+
   it('rejects signed links that live longer than five minutes', () => {
     expect(() => loadPlatformConfig({ ...platformEnv, SIGNED_URL_TTL_SECONDS: '301' })).toThrow(
       ConfigError,
@@ -337,6 +349,18 @@ describe('loadApiConfig', () => {
     expect(() => loadApiConfig({ ...apiEnv, POST_VIEWS_PER_IP_PER_HOUR: '0' })).toThrow(
       /POST_VIEWS_PER_IP_PER_HOUR/,
     );
+  });
+
+  it('marks the tier with the most new members of 30 days as popular unless set (F-91)', () => {
+    expect(loadApiConfig(apiEnv).pages).toEqual({ popularTierDays: 30 });
+    expect(loadApiConfig({ ...apiEnv, POPULAR_TIER_DAYS: '7' }).pages).toEqual({
+      popularTierDays: 7,
+    });
+    for (const value of ['0', '366']) {
+      expect(() => loadApiConfig({ ...apiEnv, POPULAR_TIER_DAYS: value })).toThrow(
+        /POPULAR_TIER_DAYS/,
+      );
+    }
   });
 
   it('keeps the channel 30 days and counts 60 clicks of one IP address per hour unless set (F-48)', () => {
@@ -1228,8 +1252,13 @@ describe('checkout settings (section 19, F-55 to F-58)', () => {
       guestPurchaseDays: 30,
       tipMessageMaxLength: 200,
       perIpPerHour: 30,
+      promoChecksPerIpPerHour: 30,
       receiptIssuer: { name: 'Aera (lokal)', address: [], vatId: null },
     });
+    expect(
+      loadApiConfig({ ...apiEnv, PROMO_CHECKS_PER_IP_PER_HOUR: '5' }).checkout
+        .promoChecksPerIpPerHour,
+    ).toBe(5);
     const set = loadApiConfig({
       ...apiEnv,
       STRIPE_TAX: 'on',
@@ -1252,6 +1281,7 @@ describe('checkout settings (section 19, F-55 to F-58)', () => {
       ['GUEST_PURCHASE_DAYS', '366'],
       ['TIP_MESSAGE_MAX_LENGTH', '1001'],
       ['CHECKOUTS_PER_IP_PER_HOUR', '0'],
+      ['PROMO_CHECKS_PER_IP_PER_HOUR', '0'],
       ['STRIPE_TAX', 'true'],
     ] as const) {
       expect(() => loadApiConfig({ ...apiEnv, [name]: value })).toThrow(name);

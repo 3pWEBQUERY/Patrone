@@ -397,6 +397,11 @@ export const PAGES: readonly PageEntry[] = [
         test: 'shows the page as fans see it',
       },
       {
+        state: 'a section hidden from fans, with the side column (F-91)',
+        spec: 'mein-bereich.spec.ts',
+        test: 'hides a section from fans and shows it again (F-91)',
+      },
+      {
         state: 'the tier dialog',
         spec: 'mein-bereich.spec.ts',
         test: 'creates, edits, deletes and restores tiers',
@@ -444,6 +449,16 @@ export const PAGES: readonly PageEntry[] = [
     ],
   },
   {
+    page: 'seite/[adresse]/[reiter]/page.tsx',
+    states: [
+      {
+        state: '«Beiträge» and «Mitgliedschaft» as views of their own (F-91)',
+        spec: 'reiter.spec.ts',
+        test: 'the tabs are views with their own address',
+      },
+    ],
+  },
+  {
     page: 'seite/[adresse]/links/page.tsx',
     states: [
       {
@@ -460,6 +475,21 @@ export const PAGES: readonly PageEntry[] = [
         state: 'a live page',
         spec: 'veroeffentlichen.spec.ts',
         test: 'shows the page, its links, sitemap and robots',
+      },
+      {
+        state: 'the head with figures, «Beliebt» and the visitor bar (F-91)',
+        spec: 'seitenkopf.spec.ts',
+        test: 'members, posts and «Beliebt» in the head; the creator hides the count (F-91)',
+      },
+      {
+        state: 'the tiers by the year (F-91)',
+        spec: 'seitenkopf.spec.ts',
+        test: '«Jährlich» shows the yearly prices and joins for a year',
+      },
+      {
+        state: '«Start» with the posts in short (F-91)',
+        spec: 'reiter.spec.ts',
+        test: 'the tabs are views with their own address',
       },
       {
         state: 'the draft, for its team',
@@ -535,6 +565,16 @@ export const PAGES: readonly PageEntry[] = [
         state: 'members found, noted, exported',
         spec: 'studio.spec.ts',
         test: 'lists, finds and notes the members and exports them',
+      },
+      {
+        state: 'a post in the editor: preview, draft, glass',
+        spec: 'beitrag-editor.spec.ts',
+        test: 'writes a post with the guests’ preview, keeps the draft and publishes it',
+      },
+      {
+        state: 'a post with a picture in the editor',
+        spec: 'beitrag-editor.spec.ts',
+        test: 'plans a post, discards changes on leaving and takes pictures',
       },
       {
         state: 'posts and offers',

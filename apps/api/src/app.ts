@@ -94,6 +94,7 @@ import { stripeWebhookRoutes } from './routes/stripe-webhook.js';
 import { guardianConsentRoutes } from './routes/guardian-consent.js';
 import { launchRoutes } from './routes/launch.js';
 import { studioRoutes } from './routes/studio.js';
+import { promoRoutes } from './routes/promos.js';
 import { secondFactorRoutes } from './routes/second-factor.js';
 import { installStaffCheck } from './staff.js';
 import { requireRouteDeclarations } from './tenancy.js';
@@ -440,6 +441,7 @@ export async function buildApp({
     now,
   });
   await app.register(studioRoutes, { config, db, now });
+  await app.register(promoRoutes, { config, db, limiter, now });
   await app.register(discoverRoutes, { db, now });
   await app.register(moderationRoutes, { config, db, limiter, now });
   await app.register(appealRoutes, { db, limiter, now });

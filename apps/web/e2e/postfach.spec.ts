@@ -202,13 +202,17 @@ test.describe('Postfach', () => {
     // The team answers in Studio › Community.
     await page.goto('/studio/community');
     await page.getByRole('button', { name: /Unterhaltung mit .*inbox-answer-fan/ }).click();
-    await expect(page.getByRole('heading', { name: /Unterhaltung mit/ })).toBeFocused();
+    await expect(page.getByRole('heading', { name: /inbox-answer-fan/ })).toBeFocused();
     const reply = 'Ein altes Bändchenmikrofon, seit dem ersten Album.';
     await page.getByRole('textbox', { name: /Antwort an/ }).fill(reply);
     const answeredFrom = Date.now();
     await page.getByRole('button', { name: 'Antwort senden' }).click();
     await expect(page.getByText(reply)).toBeVisible();
-    await expect(page.getByText('Beantwortet', { exact: true }).first()).toBeVisible();
+    await expect(
+      page.locator('[data-author="fan"]').filter({ hasText: text }).getByText('Beantwortet', {
+        exact: true,
+      }),
+    ).toBeVisible();
     await expectNoBlockingFindings(page);
 
     await expect(list.getByText(reply)).toBeVisible({ timeout: 20_000 });
@@ -247,14 +251,14 @@ test.describe('Postfach', () => {
     // A guest sees no «Nachricht schreiben».
     const guest = await guestLike(browser, page);
     await guest.goto(origin);
-    await hydrated(tierCard(guest, 'Fan').getByRole('button', { name: 'Mitglied werden' }));
+    await hydrated(tierCard(guest, 'Fan').getByRole('button', { name: 'Beitreten' }));
     await expect(guest.getByRole('button', { name: 'Nachricht schreiben' })).toHaveCount(0);
     await guest.context().close();
 
     // Nor does a signed-in fan who is no member, and the API turns them away.
     const outsider = await newPerson(browser, 'inbox-members-outsider', page.viewportSize());
     await outsider.page.goto(origin);
-    await hydrated(tierCard(outsider.page, 'Fan').getByRole('button', { name: 'Mitglied werden' }));
+    await hydrated(tierCard(outsider.page, 'Fan').getByRole('button', { name: 'Beitreten' }));
     await expect(outsider.page.getByRole('button', { name: 'Nachricht schreiben' })).toHaveCount(0);
     const asOutsider = await personOn(outsider.page);
     const terms = await outsider.page.request.get(`/v1/creators/${creator.creatorId}/inbox/terms`);

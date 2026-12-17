@@ -60,7 +60,8 @@ import { creatorIsMinor } from '../launch.js';
 import { checkSalePrices, salePrices } from '../offers.js';
 import { notFound } from '../page-view.js';
 import { decodeCursor, encodeCursor } from '../posts.js';
-import { studioAreas } from '../studio.js';
+import { convertedView, memberRevenueOf } from '../income.js';
+import { memberView, memberViewOf, studioAreas, tierNames } from '../studio.js';
 import { announce } from './inbox.js';
 
 /**
@@ -133,6 +134,24 @@ const entryView = z.object({
   hasPaid: z.boolean(),
   /** Deadlines of its open paid messages, soonest first. */
   openDeadlines: z.array(z.date()),
+  /** The same messages with what each cost (images of 16.12.2026: «Bezahlt CHF 5.00»). */
+  openPaid: z.array(
+    z.object({ deadlineAt: z.date(), amount: z.number().int(), currency: z.string() }),
+  ),
+});
+
+/**
+ * The fan beside the conversation (images of 16.12.2026): the membership
+ * with the team's note, if there is one, and what the fan paid the page.
+ */
+const conversationFanView = z.object({
+  member: memberView.nullable(),
+  /** All the fan paid this page, net of refunds, in its main currency. */
+  revenue: convertedView,
+  /** Posts and products bought one by one. */
+  purchases: z.number().int(),
+  /** Paid messages. */
+  messages: z.number().int(),
 });
 
 const conversationQuery = z.object({ before: z.string().max(200).optional() });
@@ -152,6 +171,7 @@ const teamConversationView = z.object({
   before: z.string().nullable(),
   /** The team can answer now: the inbox is on and the page not locked. */
   canAnswer: z.boolean(),
+  fan: conversationFanView,
 });
 
 const answerBody = z.object({
@@ -293,6 +313,36 @@ export const inboxStudioRoutes: FastifyPluginAsyncZod<InboxStudioRouteDeps> = as
       fanEmail: fan === null || fan.fan.anonymizedAt !== null ? null : fan.fan.email,
       fanName: fan === null || fan.fan.anonymizedAt !== null ? null : fan.fan.displayName,
       blocked: blocks > 0,
+    };
+  }
+
+  /** The fan beside a conversation: the membership, if any, and what they paid. */
+  async function fanBeside(
+    requester: Viewer,
+    tenant: TenantDb,
+    fanId: string,
+  ): Promise<z.infer<typeof conversationFanView>> {
+    const [member, revenue, counts] = await Promise.all([
+      app.access.memberOf(requester, tenant.creatorId, fanId),
+      memberRevenueOf(db, tenant, [fanId]),
+      db.income.fanCounts(tenant.creatorId, [fanId]),
+    ]);
+    const paid = revenue.get(fanId);
+    if (paid === undefined) throw new Error('The revenue of the fan is missing');
+    const [own] = counts;
+    let shown: z.infer<typeof memberView> | null = null;
+    if (member !== null) {
+      const [names, origins] = await Promise.all([
+        tierNames(tenant, [member.tierId]),
+        db.origins.ofMembers(tenant.creatorId, [fanId]),
+      ]);
+      shown = memberViewOf(member, names, origins);
+    }
+    return {
+      member: shown,
+      revenue: paid,
+      purchases: own?.purchases ?? 0,
+      messages: own?.messages ?? 0,
     };
   }
 
@@ -439,6 +489,7 @@ export const inboxStudioRoutes: FastifyPluginAsyncZod<InboxStudioRouteDeps> = as
           preview: row.preview,
           hasPaid: row.hasPaid,
           openDeadlines: [...row.openDeadlines],
+          openPaid: row.openPaid.map((paid) => ({ ...paid })),
         })),
         next:
           rows.length > CONVERSATIONS_PAGE && last !== undefined
@@ -467,10 +518,11 @@ export const inboxStudioRoutes: FastifyPluginAsyncZod<InboxStudioRouteDeps> = as
       const conversation = await teamConversation(requester, tenant, request.params.conversationId);
       const before =
         request.query.before === undefined ? null : decodeMessageCursor(request.query.before);
-      const [rows, facts, answer] = await Promise.all([
+      const [rows, facts, answer, fan] = await Promise.all([
         messagesOf(tenant, { conversationId: conversation.id, before, limit: MESSAGES_PAGE + 1 }),
         fanFacts(tenant, conversation.fanId),
         canAnswer(requester, tenant),
+        fanBeside(requester, tenant, conversation.fanId),
       ]);
       const page = rows.slice(0, MESSAGES_PAGE);
       const oldest = page.at(-1);
@@ -489,6 +541,7 @@ export const inboxStudioRoutes: FastifyPluginAsyncZod<InboxStudioRouteDeps> = as
             ? encodeMessageCursor({ createdAt: oldest.createdAt, id: oldest.id })
             : null,
         canAnswer: answer,
+        fan,
       };
     },
   );

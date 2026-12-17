@@ -192,7 +192,7 @@ test.describe('Erstattungen', () => {
     await expect(factOf(main, 'Belegnummer')).toHaveText(fan.paid.receiptNumber);
 
     // The fan: the post is locked again, the purchase is refunded, the credit note is there.
-    await fan.page.goto(`${pageOrigin(creator.address)}/`);
+    await fan.page.goto(`${pageOrigin(creator.address)}/beitraege`);
     const sold = soldCard(fan.page, post.title);
     await expect(sold.getByRole('button', { name: 'Freischalten' })).toBeVisible();
     expect(await fan.page.content()).not.toContain(post.locked);
@@ -297,7 +297,7 @@ test.describe('Erstattungen', () => {
         new RegExp(`^Anteil ${chf(share)}, davon ${chf(kept)} mit offenen Beträgen verrechnet$`),
       ),
     ).toBeVisible();
-    await fan.page.goto(`${pageOrigin(creator.address)}/`);
+    await fan.page.goto(`${pageOrigin(creator.address)}/beitraege`);
     await expect(soldCard(fan.page, post.title).getByText(post.locked)).toBeVisible();
     await fan.page.goto('/bibliothek');
     let row = orderRow(fan.page, receiptNumber);
@@ -332,7 +332,7 @@ test.describe('Erstattungen', () => {
       'the admin sees it refunded',
     );
     await expect(main.getByText(/^Im Stripe-Dashboard am .+$/)).toBeVisible();
-    await fan.page.goto(`${pageOrigin(creator.address)}/`);
+    await fan.page.goto(`${pageOrigin(creator.address)}/beitraege`);
     await expect(
       soldCard(fan.page, post.title).getByRole('button', { name: 'Freischalten' }),
     ).toBeVisible();
@@ -397,7 +397,8 @@ test.describe('Erstattungen', () => {
       .toBe('canceled');
 
     // The member's post is locked again; «Mitgliedschaften» keeps the refunded receipt.
-    await member.goto(`${pageOrigin(creator.address)}/`);
+    await member.goto(`${pageOrigin(creator.address)}/beitraege`);
+    await expect(postCard(member, post.title).getByText(post.free)).toBeVisible();
     await expect(postCard(member, post.title).getByText(post.locked)).toHaveCount(0);
     await member.goto('/konto/mitgliedschaften');
     const ended = member.getByRole('region', { name: 'Beendet' });
@@ -452,7 +453,7 @@ test.describe('Erstattungen', () => {
       outcome: null,
       fee: 1500n,
     });
-    await lost.page.goto(`${pageOrigin(creator.address)}/`);
+    await lost.page.goto(`${pageOrigin(creator.address)}/beitraege`);
     await expect(
       soldCard(lost.page, post.title).getByRole('button', { name: 'Freischalten' }),
     ).toBeVisible();
@@ -494,7 +495,7 @@ test.describe('Erstattungen', () => {
     // The second fan's bank disputes too, and Aera wins: the purchase opens again.
     const second = await openDispute(page, won.paid.paymentIntent);
     await untilDispute(won.paid.paymentId, (dispute) => dispute.withdrawn, 'withdrawn');
-    await won.page.goto(`${pageOrigin(creator.address)}/`);
+    await won.page.goto(`${pageOrigin(creator.address)}/beitraege`);
     await expect(
       soldCard(won.page, post.title).getByRole('button', { name: 'Freischalten' }),
     ).toBeVisible();

@@ -164,7 +164,7 @@ export function FollowFoot({ follow }: { follow: FollowState }) {
         onClick={follow.follow}
         data-follow
       >
-        {page('join')}
+        {page('joinTier')}
       </button>
     </>
   );

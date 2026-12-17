@@ -5,6 +5,7 @@ import { ProviderError, type PaymentProvider } from '../src/index.js';
 import { createStripeProvider, toCheckout, toInvoice, toSubscription } from '../src/stripe.js';
 import {
   payOutcome,
+  promoCouponId,
   retentionCouponId,
   toAttempt,
   toMandate,
@@ -210,6 +211,7 @@ describe('joining (criteria 2 and 3)', () => {
     expiresAt: new Date('2026-12-12T10:00:00.000Z'),
     automaticTax: false,
     excludeTwint: false,
+    discount: null,
     idempotencyKey: `membership-checkout/${MEMBERSHIP}`,
   } as const;
 
@@ -305,6 +307,7 @@ describe('joining (criteria 2 and 3)', () => {
       providerPriceId: 'price_month',
       paymentMethodId: 'pm_1',
       automaticTax: false,
+      discount: null,
       idempotencyKey: `subscription/${MEMBERSHIP}`,
     });
     expect(created).toEqual({
@@ -322,6 +325,7 @@ describe('joining (criteria 2 and 3)', () => {
       paymentMethodId: 'pm_1',
       pendingChange: null,
       couponIds: [],
+      trialEnd: null,
       latestInvoiceId: 'in_1',
       schedule: null,
     });
@@ -342,6 +346,113 @@ describe('joining (criteria 2 and 3)', () => {
         },
       },
     ]);
+  });
+
+  it('joins with a promo code: one shared coupon per terms, for good or for months (F-92)', async () => {
+    fake.on('POST', '/v1/coupons', () => ok({ id: 'aera-promo-20-3', object: 'coupon' }));
+    fake.on('POST', '/v1/checkout/sessions', () => ok(v1CheckoutSession({ mode: 'subscription' })));
+    await provider.createMembershipCheckout({ ...join, discount: { percent: 20, months: 3 } });
+    fake.on('POST', '/v1/coupons', () =>
+      stripeError(400, 'invalid_request_error', 'resource_already_exists'),
+    );
+    fake.on('POST', '/v1/subscriptions', () =>
+      ok(v1Subscription({ subscriptionId: MEMBERSHIP, creatorId: CREATOR })),
+    );
+    await provider.createSubscription({
+      subscriptionId: MEMBERSHIP,
+      creatorId: CREATOR,
+      customerId: 'cus_1',
+      providerPriceId: 'price_month',
+      paymentMethodId: 'pm_1',
+      automaticTax: false,
+      discount: { percent: 100, months: null },
+      idempotencyKey: `subscription/${MEMBERSHIP}`,
+    });
+    const [coupon, session, forever, subscription] = writes();
+    expect(coupon).toEqual({
+      call: 'POST /v1/coupons',
+      key: 'coupon:aera-promo-20-3',
+      body: {
+        id: 'aera-promo-20-3',
+        percent_off: '20',
+        duration: 'repeating',
+        duration_in_months: '3',
+      },
+    });
+    expect(session?.body).toMatchObject({
+      discounts: [{ coupon: 'aera-promo-20-3' }],
+      payment_method_collection: 'always',
+    });
+    expect(forever).toEqual({
+      call: 'POST /v1/coupons',
+      key: 'coupon:aera-promo-100-forever',
+      body: { id: 'aera-promo-100-forever', percent_off: '100', duration: 'forever' },
+    });
+    expect(subscription?.body).toMatchObject({
+      discounts: [{ coupon: 'aera-promo-100-forever' }],
+    });
+    expect(promoCouponId({ percent: 5, months: 12 })).toBe('aera-promo-5-12');
+  });
+
+  it('joins with a trial: days without payment, a payment method always, ending without one (F-92)', async () => {
+    fake.on('POST', '/v1/checkout/sessions', () => ok(v1CheckoutSession({ mode: 'subscription' })));
+    await provider.createMembershipCheckout({ ...join, trialDays: 7 });
+    fake.on('POST', '/v1/subscriptions', () =>
+      ok(
+        v1Subscription({
+          subscriptionId: MEMBERSHIP,
+          creatorId: CREATOR,
+          status: 'trialing',
+          trialEnd: 1_768_208_400,
+        }),
+      ),
+    );
+    const created = await provider.createSubscription({
+      subscriptionId: MEMBERSHIP,
+      creatorId: CREATOR,
+      customerId: 'cus_1',
+      providerPriceId: 'price_month',
+      paymentMethodId: 'pm_1',
+      automaticTax: false,
+      trialDays: 14,
+      idempotencyKey: `subscription/${MEMBERSHIP}`,
+    });
+    expect(created).toMatchObject({
+      status: 'trialing',
+      trialEnd: new Date(1_768_208_400_000),
+    });
+    const [session, subscription] = writes();
+    const trialSettings = { end_behavior: { missing_payment_method: 'cancel' } };
+    expect(session?.body).toMatchObject({
+      payment_method_collection: 'always',
+      subscription_data: { trial_period_days: '7', trial_settings: trialSettings },
+    });
+    expect(session?.body).not.toHaveProperty('discounts');
+    expect(subscription?.body).toMatchObject({
+      trial_period_days: '14',
+      trial_settings: trialSettings,
+    });
+    // Without a code, no trial and no payment method collection forced.
+    await provider.createMembershipCheckout(join);
+    const [plain] = writes().slice(2);
+    expect(plain?.body).not.toHaveProperty('payment_method_collection');
+    expect(plain?.body).not.toHaveProperty(['subscription_data', 'trial_period_days']);
+    await expect(provider.createMembershipCheckout({ ...join, trialDays: 0 })).rejects.toThrow(
+      RangeError,
+    );
+  });
+
+  it('refuses a promo discount Stripe cannot make, before it asks', async () => {
+    for (const discount of [
+      { percent: 0, months: 3 },
+      { percent: 101, months: 3 },
+      { percent: 20, months: 0 },
+    ]) {
+      await expect(provider.createMembershipCheckout({ ...join, discount })).rejects.toThrow(
+        RangeError,
+      );
+    }
+    expect(writes()).toEqual([]);
   });
 });
 

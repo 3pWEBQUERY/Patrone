@@ -867,3 +867,53 @@ export function paywallSelector(postId: string): string {
 export function scriptJson(data: unknown): string {
   return JSON.stringify(data).replace(/</g, '\\u003c');
 }
+
+// ── «Neueste Beiträge» on «Start» (F-91) ─────────────────────────────
+
+/** The picture on a post's card on «Start». */
+export type TeaserPicture =
+  | { readonly kind: 'open'; readonly media: PostFanMedia }
+  /** A locked picture as the glass shows it: blurred by the server, never the picture itself. */
+  | { readonly kind: 'blurred'; readonly id: string; readonly variant: string }
+  | { readonly kind: 'none' };
+
+/** The sign over a locked post's card: how it opens. */
+export type TeaserLock =
+  | { readonly kind: 'single'; readonly price: Price; readonly flexible: boolean }
+  | { readonly kind: 'join' }
+  | { readonly kind: 'locked' };
+
+/**
+ * A post's card on «Start» (image 3 of 17.12.2026): its first picture when
+ * the viewer may see it, else the first locked picture the glass shows, and
+ * over a locked post what opens it.
+ */
+export function postTeaser(
+  post: Pick<PostFanView, 'open' | 'media' | 'lockedPreviews' | 'unlock'>,
+  currency: string,
+  main: string,
+): { picture: TeaserPicture; lock: TeaserLock | null } {
+  if (post.open) {
+    const media = post.media.find((item) => item.purpose === 'image');
+    return {
+      picture: media === undefined ? { kind: 'none' } : { kind: 'open', media },
+      lock: null,
+    };
+  }
+  const blurred = post.lockedPreviews.find((preview) => preview.picture !== null)?.picture ?? null;
+  const picture: TeaserPicture =
+    blurred === null
+      ? { kind: 'none' }
+      : { kind: 'blurred', id: blurred.id, variant: blurred.variant };
+  if (post.unlock === null) return { picture, lock: { kind: 'locked' } };
+  const offer = unlockOffer(post.unlock, currency, main);
+  switch (offer.via) {
+    case 'single':
+      return { picture, lock: { kind: 'single', price: offer.price, flexible: offer.flexible } };
+    case 'tier':
+    case 'followers':
+      return { picture, lock: { kind: 'join' } };
+    case 'none':
+      return { picture, lock: { kind: 'locked' } };
+  }
+}

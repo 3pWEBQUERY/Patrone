@@ -136,6 +136,7 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     },
     platform: PLATFORM,
     recovery: RECOVERY,
+    trial: { reminderDays: 3 },
     streamAlertEvents: {
       async changed(event) {
         alertsHeard.push(event);
@@ -1212,6 +1213,7 @@ describe('queue', () => {
       provider,
       platform: PLATFORM,
       recovery: RECOVERY,
+      trial: { reminderDays: 3 },
       feeBearers: FEE_BEARERS,
       access: createPlatformAccess({ db }),
       logger,

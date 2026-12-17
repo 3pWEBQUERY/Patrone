@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openPage, type Creator } from '../support/creator';
+import { openTab } from '../support/hydration';
 import { pngPicture } from '../support/image';
 import { photoFolder, prototype, serveFontsLocally } from './prototypes';
 
@@ -231,6 +232,7 @@ test('frosted glass', async ({ page }, info) => {
   await template.waitForTimeout(400);
   await template.locator('input[name=mode][value=fan]').check({ force: true });
   await product.getByRole('radio', { name: /Als Fan/ }).check();
+  await openTab(product, 'Beiträge');
   const fanPosts = product.locator('#sec-posts');
   await expect(fanPosts.getByText('Für Mitglieder ab CHF 6 im Monat').first()).toBeVisible();
   await template.waitForTimeout(400);
@@ -274,6 +276,7 @@ test('frosted glass', async ({ page }, info) => {
   await glass.getByRole('button', { name: 'Milchglas speichern' }).click();
   await expect(glass).toBeHidden();
   await product.getByRole('radio', { name: /Als Fan/ }).check();
+  await openTab(product, 'Beiträge');
   await expect(card(fanPosts, 'Aus dem Studio').locator('.paywall')).toHaveAttribute(
     'data-strength',
     '3',
@@ -291,6 +294,7 @@ test('frosted glass', async ({ page }, info) => {
   await product.getByRole('radio', { name: 'Seite' }).check();
   await product.reload();
   await product.getByRole('radio', { name: /Als Fan/ }).check();
+  await openTab(product, 'Beiträge');
   await product.getByLabel('Ansehen als').selectOption({ label: 'Follower' });
   await expect(card(fanPosts, 'Für Follower').getByText(/Danke fürs Folgen/)).toBeVisible();
   if (size !== null) await product.setViewportSize(size);

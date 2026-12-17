@@ -309,6 +309,51 @@ export function areaOfPath(pathname: string): StudioArea | null {
   return areaOfSlugs(trimmed.slice(STUDIO_PATH.length + 1).split('/'));
 }
 
+// ── The post editor (F-87, image 6) ─────────────────────────────────────
+
+/** The slug of a post not saved yet: /studio/inhalte/neu. */
+const NEW_POST_SLUG = 'neu';
+
+/** A post in the editor: a new one, or a saved one by its id. */
+export type EditedPost = 'new' | { readonly id: string };
+
+/** Where the studio is: an area, and in «Inhalte» perhaps a post in the editor. */
+export interface StudioPlace {
+  readonly area: StudioArea;
+  readonly post: EditedPost | null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** «Beitrag bearbeiten» has its own path below «Inhalte». */
+export function postEditorPath(post: EditedPost): string {
+  return `${studioPath('content')}/${post === 'new' ? NEW_POST_SLUG : post.id}`;
+}
+
+/** The path of a place: an area's, or the editor's. */
+export function placePath(place: StudioPlace): string {
+  return place.post === null ? studioPath(place.area) : postEditorPath(place.post);
+}
+
+/** The place of a path's slugs below /studio, or null for none of the studio's. */
+export function placeOfSlugs(slugs: readonly string[]): StudioPlace | null {
+  if (slugs.length === 2 && slugs[0] === SLUGS.content) {
+    const slug = slugs[1] ?? '';
+    if (slug === NEW_POST_SLUG) return { area: 'content', post: 'new' };
+    return UUID.test(slug) ? { area: 'content', post: { id: slug } } : null;
+  }
+  const area = areaOfSlugs(slugs);
+  return area === null ? null : { area, post: null };
+}
+
+/** The place of a whole path, or null when it is not the studio's. */
+export function placeOfPath(pathname: string): StudioPlace | null {
+  const trimmed = pathname.replace(/\/+$/, '');
+  if (trimmed === STUDIO_PATH) return { area: 'start', post: null };
+  if (!trimmed.startsWith(`${STUDIO_PATH}/`)) return null;
+  return placeOfSlugs(trimmed.slice(STUDIO_PATH.length + 1).split('/'));
+}
+
 /** The area shown: the one asked for while the navigation has it, else the start. */
 export function shownArea(wanted: StudioArea, nav: readonly StudioArea[]): StudioArea {
   return nav.includes(wanted) ? wanted : 'start';
@@ -523,4 +568,46 @@ export function greetingOf(hour: number): Greeting {
   if (hour >= 5 && hour < 11) return 'morning';
   if (hour >= 11 && hour < 18) return 'day';
   return 'evening';
+}
+
+// ── Search in the side panel (images of 16.12.2026, F-87) ─────────────────
+
+/** The fewest characters the search takes (the API's bound). */
+export const STUDIO_SEARCH_MIN = 2;
+/** The most it takes: as long as an e-mail address. */
+export const STUDIO_SEARCH_MAX = 254;
+
+/** GET …/studio/search: up to five posts, members and payments, and whether there are more. */
+export interface StudioSearchView {
+  readonly posts: readonly Pick<
+    PostEditView,
+    'id' | 'title' | 'status' | 'publishAt' | 'publishedAt'
+  >[];
+  readonly members: readonly MemberView[];
+  readonly payments: readonly IncomeBookingView[];
+  readonly more: { readonly posts: boolean; readonly members: boolean; readonly payments: boolean };
+}
+
+/** The text to search for, trimmed; null while it is shorter than two characters. */
+export function searchTextOf(typed: string): string | null {
+  const text = typed.trim();
+  return text.length < STUDIO_SEARCH_MIN ? null : text.slice(0, STUDIO_SEARCH_MAX);
+}
+
+export function studioSearchPath(creatorId: string, text: string): string {
+  return `/v1/creators/${creatorId}/studio/search?${new URLSearchParams({ q: text }).toString()}`;
+}
+
+/**
+ * The groups the search shows, in this order: only those whose area the
+ * navigation has, so a function switched off is not found either.
+ */
+export function searchGroupsOf(
+  nav: readonly StudioArea[],
+): readonly ('posts' | 'members' | 'payments')[] {
+  const groups: ('posts' | 'members' | 'payments')[] = [];
+  if (nav.includes('content')) groups.push('posts');
+  if (nav.includes('members')) groups.push('members');
+  if (nav.includes('income')) groups.push('payments');
+  return groups;
 }

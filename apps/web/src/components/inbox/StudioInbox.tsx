@@ -1,6 +1,6 @@
 'use client';
 
-import { TEMPLATE_NAME_MAX } from '@aera/domain';
+import { PLATFORM_TIME_ZONE, TEMPLATE_NAME_MAX } from '@aera/domain';
 import {
   Badge,
   Button,
@@ -25,6 +25,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
   type ReactNode,
 } from 'react';
@@ -54,19 +55,23 @@ import {
 import postStyles from '../page/PostDialog.module.css';
 import { fileDownloadPath } from '../page/purchase';
 import { useMediaChecks } from '../page/useMediaChecks';
+import { useConverted } from '../studio/Income';
+import { useMonthYear } from '../studio/Members';
+import { memberInitials } from '../studio/model';
 import { None } from '../studio/parts';
 import studioStyles from '../studio/Studio.module.css';
 import { MessageReport } from './MessageReport';
 import {
   attachmentPurposeOf,
   bodyShown,
+  daysUntil,
   INBOX_FILTERS,
   inboxPaths,
   MESSAGE_TEXT_MAX,
   paidStanding,
   priceFor,
   quickReplies,
-  soonestHours,
+  soonestOpenPaid,
   textState,
   withFirstPage,
   withMore,
@@ -76,6 +81,7 @@ import {
   withTemplate,
   type AttachmentPurpose,
   type AttachmentView,
+  type ConversationFanView,
   type InboxFilter,
   type InboxSettingsView,
   type InboxWriters,
@@ -96,6 +102,24 @@ type OpenInbox = StudioInboxView['open'];
 const TEXT_MIN = 2;
 
 const WRITERS: readonly InboxWriters[] = ['paid_all', 'members_free', 'members_only'];
+
+/** From this width the list, the conversation and the fan stand side by side. */
+const WIDE = '(min-width: 1181px)';
+
+function subscribeWide(change: () => void): () => void {
+  const query = window.matchMedia(WIDE);
+  query.addEventListener('change', change);
+  return () => query.removeEventListener('change', change);
+}
+
+/** Whether the three columns fit; false on the server, where no screen is known. */
+function useWide(): boolean {
+  return useSyncExternalStore(
+    subscribeWide,
+    () => window.matchMedia(WIDE).matches,
+    () => false,
+  );
+}
 
 /** «7. Dez., 14:05»: when a message was written. */
 function useWhen(): (iso: string) => string {
@@ -161,7 +185,12 @@ export function StudioInbox({ view, csrfToken, onOpen, initialOpenId = null }: S
   const general = useGeneralError();
   const toast = useToast();
   const { creatorId } = view;
+  const wide = useWide();
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
+  /** The newest conversation in the filter, shown on wide screens until one is chosen. */
+  const [firstId, setFirstId] = useState<string | null>(null);
+  /** Paid messages still open and in time, beside «Postfach». */
+  const [openCount, setOpenCount] = useState(0);
   const [listVersion, setListVersion] = useState(0);
   const [conversationVersion, setConversationVersion] = useState(0);
   const [templates, setTemplates] = useState<TemplatesView | null>(null);
@@ -205,34 +234,58 @@ export function StudioInbox({ view, csrfToken, onOpen, initialOpenId = null }: S
     document.querySelector<HTMLElement>(`[data-open-conversation="${id}"]`)?.focus();
   }, [openId]);
 
-  // Images of 16.12.2026 (F-87): the messages wide, the inbox's settings beside.
+  /** The conversation shown: the one chosen, or on wide screens the newest. */
+  const shownId = openId ?? (wide ? firstId : null);
+
+  // Images of 16.12.2026 (F-87): the list, the conversation and the fan side
+  // by side; on narrower screens the list, then the conversation with the fan
+  // below it. The inbox's settings and templates follow underneath.
   return (
-    <div className={styles.studioSplit}>
-      <Card title={t('inbox')} sub={t('inboxSub')}>
+    <>
+      <div className={styles.inboxHead}>
+        <h2>
+          {t('inbox')}
+          {openCount > 0 && (
+            <span className={styles.count}>
+              <span aria-hidden="true">{openCount}</span>
+              <span className="sr-only">{t('openCount', { count: openCount })}</span>
+            </span>
+          )}
+        </h2>
+      </div>
+      <div className={styles.inbox}>
         <ConversationList
           creatorId={creatorId}
           version={listVersion}
-          hidden={openId !== null}
+          hidden={shownId !== null && !wide}
+          selected={shownId}
           onOpen={setOpenId}
-          onOpenCount={onOpen}
+          onFirst={setFirstId}
+          onOpenCount={(open) => {
+            setOpenCount(open.count);
+            onOpen(open);
+          }}
         />
-        {openId !== null && (
+        {shownId !== null && (
           <Conversation
-            key={openId}
+            key={shownId}
             view={view}
-            conversationId={openId}
+            conversationId={shownId}
             csrfToken={csrfToken}
             templates={templates?.templates ?? []}
+            settings={settings}
             version={conversationVersion}
+            wide={wide}
+            focusOnLoad={openId !== null}
             onBack={() => {
-              returnTo.current = openId;
+              returnTo.current = shownId;
               setOpenId(null);
             }}
             onChanged={() => setListVersion((count) => count + 1)}
           />
         )}
-      </Card>
-      <div className={styles.studioSide}>
+      </div>
+      <div className={styles.inboxBelow}>
         {settings !== null && (
           <SettingsCard
             view={view}
@@ -250,7 +303,7 @@ export function StudioInbox({ view, csrfToken, onOpen, initialOpenId = null }: S
           />
         )}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -266,13 +319,19 @@ function ConversationList({
   creatorId,
   version,
   hidden,
+  selected,
   onOpen,
+  onFirst,
   onOpenCount,
 }: {
   creatorId: string;
   version: number;
   hidden: boolean;
+  /** The conversation shown beside the list. */
+  selected: string | null;
   onOpen: (conversationId: string) => void;
+  /** The newest conversation of the filter, after each read; null without one. */
+  onFirst: (conversationId: string | null) => void;
   onOpenCount: (open: OpenInbox) => void;
 }) {
   const t = useTranslations('studio.community');
@@ -287,10 +346,12 @@ function ConversationList({
   const [loadingMore, setLoadingMore] = useState(false);
   const last = useRef(0);
   const counted = useRef(onOpenCount);
+  const newest = useRef(onFirst);
   /** The first conversation of a page loaded with «Mehr laden», focused once drawn. */
   const focusNext = useRef<string | null>(null);
   useEffect(() => {
     counted.current = onOpenCount;
+    newest.current = onFirst;
   });
 
   useEffect(() => {
@@ -303,6 +364,7 @@ function ConversationList({
       }
       setFailed(false);
       counted.current(result.data.open);
+      newest.current(result.data.conversations[0]?.id ?? null);
       const first = { entries: result.data.conversations, next: result.data.next };
       setList((current) =>
         current === null || current.filter !== filter
@@ -363,17 +425,23 @@ function ConversationList({
       );
   } else {
     body = (
-      <ul className={[styles.list, loading && studioStyles.loading].filter(Boolean).join(' ')}>
+      <ul className={[styles.rows, loading && studioStyles.loading].filter(Boolean).join(' ')}>
         {list.entries.map((entry) => (
-          <ConversationRow key={entry.id} entry={entry} now={now} onOpen={() => onOpen(entry.id)} />
+          <ConversationRow
+            key={entry.id}
+            entry={entry}
+            now={now}
+            selected={entry.id === selected}
+            onOpen={() => onOpen(entry.id)}
+          />
         ))}
       </ul>
     );
   }
 
   return (
-    <div hidden={hidden}>
-      <div className={studioStyles.tools}>
+    <div hidden={hidden} className={styles.inboxList}>
+      <div className={styles.inboxTools}>
         <ChipGroup<InboxFilter>
           legend={t('filterLegend')}
           hideLegend
@@ -403,17 +471,22 @@ function ConversationList({
 function ConversationRow({
   entry,
   now,
+  selected,
   onOpen,
 }: {
   entry: StudioConversationView;
   now: Date;
+  selected: boolean;
   onOpen: () => void;
 }) {
   const t = useTranslations('studio.community');
+  const locale = useLocale();
   const when = useWhen();
-  // As the member list: the chosen name, the address small beside it (F-46).
+  const describedBy = useId();
+  // As the member list: the chosen name, else the address (F-46).
   const fan = entry.fanEmail === null ? t('deletedFan') : (entry.fanName ?? entry.fanEmail);
-  const hours = soonestHours(entry.openDeadlines, now);
+  const open = soonestOpenPaid(entry.openPaid, now);
+  const days = open === null ? null : daysUntil(new Date(open.deadlineAt), now);
   let preview: string | null = null;
   if (entry.preview !== null) {
     const shown = bodyShown(entry.preview);
@@ -425,33 +498,67 @@ function ConversationRow({
           : t('senderDeleted');
     preview = entry.preview.author === 'creator' ? t('fromYou', { text }) : text;
   }
+  // Images of 16.12.2026: initials, name, the latest line and what is open.
+  // The button holds the name only, so what it is called matches what it
+  // shows; it stretches over the whole row, and the rest describes it.
+  const describe = [`${describedBy}-meta`];
+  if (preview !== null) describe.push(`${describedBy}-preview`);
+  const pills = open !== null || entry.lastAuthor === 'creator';
+  if (pills) describe.push(`${describedBy}-pills`);
   return (
-    <li className={styles.msg} data-conversation={entry.id}>
-      <p className={styles.top}>
-        <b>{fan}</b>
-        {entry.fanName !== null && entry.fanEmail !== null && <small>{entry.fanEmail}</small>}
-        {entry.unread && <Badge tone="warn">{t('unread')}</Badge>}
-        {entry.hasPaid && <Badge>{t('hasPaid')}</Badge>}
-        {hours !== null && (
-          <span className={studioStyles.due} data-due>
-            {t('due', { hours })}
+    <li
+      className={styles.row}
+      data-conversation={entry.id}
+      data-selected={selected ? 'true' : undefined}
+    >
+      <span className={studioStyles.initials} aria-hidden="true">
+        {memberInitials(fan)}
+      </span>
+      <span className={styles.rowText}>
+        <span className={styles.rowTop}>
+          <button
+            type="button"
+            className={styles.rowButton}
+            aria-label={t('openLabel', { fan })}
+            aria-describedby={describe.join(' ')}
+            aria-current={selected ? 'true' : undefined}
+            data-open-conversation={entry.id}
+            onClick={onOpen}
+          >
+            {fan}
+          </button>
+          <span className={styles.rowMeta} id={`${describedBy}-meta`}>
+            {entry.unread && <Badge tone="warn">{t('unread')}</Badge>}
+            {entry.blocked && <Badge tone="off">{t('blocked')}</Badge>}
+            <time dateTime={entry.lastMessageAt}>{when(entry.lastMessageAt)}</time>
+          </span>
+        </span>
+        {preview !== null && (
+          <span className={styles.rowPreview} id={`${describedBy}-preview`}>
+            {preview}
           </span>
         )}
-        {entry.blocked && <Badge tone="off">{t('blocked')}</Badge>}
-        <time dateTime={entry.lastMessageAt}>{when(entry.lastMessageAt)}</time>
-      </p>
-      {preview !== null && <p className={styles.preview}>{preview}</p>}
-      <div className={styles.actions}>
-        <Button
-          variant="line"
-          size="small"
-          aria-label={t('openLabel', { fan })}
-          data-open-conversation={entry.id}
-          onClick={onOpen}
-        >
-          {t('open')}
-        </Button>
-      </div>
+        {pills && (
+          <span className={styles.pills} id={`${describedBy}-pills`}>
+            {open !== null && days !== null ? (
+              <>
+                <Badge>
+                  {t('rowPaid', {
+                    price: priceText({ amount: open.amount, currency: open.currency }, locale),
+                  })}
+                </Badge>
+                {days === 0 ? (
+                  <Badge tone="warn">{t('rowDueToday')}</Badge>
+                ) : (
+                  <Badge tone="off">{t('rowDueDays', { days })}</Badge>
+                )}
+              </>
+            ) : (
+              <Badge tone="off">{t('answered')}</Badge>
+            )}
+          </span>
+        )}
+      </span>
     </li>
   );
 }
@@ -461,6 +568,7 @@ function ConversationRow({
 interface ConversationState {
   readonly conversation: TeamConversationView['conversation'];
   readonly canAnswer: boolean;
+  readonly fan: ConversationFanView;
   readonly messages: readonly MessageView[];
   readonly before: string | null;
   /** Older pages were loaded: `before` is theirs, not the newest page's. */
@@ -472,7 +580,10 @@ function Conversation({
   conversationId,
   csrfToken,
   templates,
+  settings,
   version,
+  wide,
+  focusOnLoad,
   onBack,
   onChanged,
 }: {
@@ -480,7 +591,13 @@ function Conversation({
   conversationId: string;
   csrfToken: string;
   templates: readonly ReplyTemplate[];
+  /** The inbox's settings, named beside the fan; null until read. */
+  settings: InboxSettingsView | null;
   version: number;
+  /** The list stays beside it: no way back is needed. */
+  wide: boolean;
+  /** Chosen by the person, not shown by itself: the heading takes the focus. */
+  focusOnLoad: boolean;
   onBack: () => void;
   /** Something of the conversation changed here: the list reads it again. */
   onChanged: () => void;
@@ -500,6 +617,10 @@ function Conversation({
   const [reporting, setReporting] = useState<MessageView | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const focused = useRef(false);
+  const headingId = useId();
+  const format = useFormatter();
+  const locale = useLocale();
+  const members = useTranslations('studio.members');
 
   useEffect(() => {
     let current = true;
@@ -515,6 +636,7 @@ function Conversation({
         setState((shown) => ({
           conversation: data.conversation,
           canAnswer: data.canAnswer,
+          fan: data.fan,
           messages: shown === null ? data.messages : withNewest(shown.messages, data.messages),
           before: shown?.olderLoaded === true ? shown.before : data.before,
           olderLoaded: shown?.olderLoaded ?? false,
@@ -531,11 +653,13 @@ function Conversation({
     };
   }, [creatorId, conversationId, csrfToken, version, attempt]);
 
+  // A conversation shown on its own (the newest, on wide screens) keeps the
+  // focus where it is; once it is chosen in the list, its heading takes it.
   useEffect(() => {
-    if (state === null || focused.current) return;
+    if (state === null || !focusOnLoad || focused.current) return;
     focused.current = true;
     heading.current?.focus();
-  }, [state]);
+  }, [state, focusOnLoad]);
 
   async function older() {
     if (state === null || state.before === null || loadingOlder) return;
@@ -591,8 +715,8 @@ function Conversation({
 
   if (state === null) {
     return (
-      <div>
-        <div className={styles.bar}>{back}</div>
+      <div className={styles.thread}>
+        {!wide && <div className={styles.bar}>{back}</div>}
         {failed ? (
           <p className={studioStyles.none} role="alert">
             <b>{t('loadFailed')}</b>
@@ -607,70 +731,147 @@ function Conversation({
     );
   }
 
-  const { conversation } = state;
+  const { conversation, fan: about } = state;
   const deleted = conversation.fanEmail === null;
   const fan = deleted ? t('deletedFan') : (conversation.fanName ?? conversation.fanEmail);
+  const { member } = about;
+  const tier = member === null ? null : (member.tier.name ?? members('tierGone'));
+  let memberLine = t('noMember');
+  if (member !== null && tier !== null) {
+    memberLine =
+      member.status === 'ended'
+        ? t('formerMember', { tier })
+        : t('memberSince', {
+            tier,
+            date: format.dateTime(new Date(member.since), {
+              month: 'long',
+              year: 'numeric',
+              timeZone: PLATFORM_TIME_ZONE,
+            }),
+          });
+  }
+  // Images of 16.12.2026: the soonest open paid message stands above the conversation.
+  const due = state.messages
+    .flatMap((message) =>
+      message.author === 'fan' && message.paid !== null && message.paid.state === 'open'
+        ? [message.paid]
+        : [],
+    )
+    .filter((paid) => paidStanding(paid, now).kind === 'due')
+    .sort((a, b) => Date.parse(a.deadlineAt) - Date.parse(b.deadlineAt))[0];
+  let until: string | null = null;
+  if (due !== undefined) {
+    const deadline = new Date(due.deadlineAt);
+    const days = daysUntil(deadline, now);
+    const time = format.dateTime(deadline, {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: PLATFORM_TIME_ZONE,
+    });
+    until =
+      days === 0
+        ? t('untilToday', { time })
+        : days === 1
+          ? t('untilTomorrow', { time })
+          : t('untilDay', {
+              day: format.dateTime(deadline, {
+                weekday: 'short',
+                day: 'numeric',
+                month: 'numeric',
+                timeZone: PLATFORM_TIME_ZONE,
+              }),
+              time,
+            });
+  }
 
   return (
-    <div>
-      <div className={styles.bar}>
-        {back}
-        {!deleted && (
-          <TextButton type="button" disabled={blocking} onClick={() => void toggleBlock()}>
-            {conversation.blocked ? t('unblock') : t('block')}
-          </TextButton>
-        )}
-      </div>
-      <h2 ref={heading} tabIndex={-1} className={styles.title}>
-        {t('with', { fan })}
-        {conversation.blocked && (
-          <>
-            {' '}
-            <Badge tone="off">{t('blocked')}</Badge>
-          </>
-        )}
-      </h2>
-      {conversation.blocked && <p className={styles.note}>{t('blockedNote')}</p>}
-      {state.before !== null && (
-        <div className={styles.older}>
-          <Button variant="line" size="small" loading={loadingOlder} onClick={() => void older()}>
-            {t('older')}
-          </Button>
+    <>
+      <section className={styles.thread} aria-labelledby={headingId}>
+        <div className={styles.threadHead}>
+          {!wide && <div className={styles.bar}>{back}</div>}
+          <h2 id={headingId} ref={heading} tabIndex={-1} className={styles.title}>
+            {fan}
+            {conversation.blocked && (
+              <>
+                {' '}
+                <Badge tone="off">{t('blocked')}</Badge>
+              </>
+            )}
+          </h2>
+          {!deleted && <p className={styles.threadSub}>{memberLine}</p>}
         </div>
-      )}
-      <ol className={styles.list} aria-label={t('with', { fan })}>
-        {state.messages.map((message) => (
-          <TeamMessage
-            key={message.id}
-            creatorId={creatorId}
-            main={view.currency}
-            message={message}
-            fan={fan}
-            now={now}
-            onReport={() => setReporting(message)}
-          />
-        ))}
-      </ol>
-      {deleted ? (
-        <p className={styles.note}>{t('fanDeleted')}</p>
-      ) : state.canAnswer ? (
-        <AnswerForm
-          key={conversationId}
-          view={view}
-          conversationId={conversationId}
-          fan={fan}
-          csrfToken={csrfToken}
-          templates={templates}
-          onSent={(message) => {
-            setState((shown) =>
-              shown === null ? shown : { ...shown, messages: withSent(shown.messages, message) },
-            );
-            onChanged();
-          }}
-        />
-      ) : (
-        <p className={styles.note}>{t('readOnly')}</p>
-      )}
+        {due !== undefined && until !== null && (
+          <p className={styles.paidNotice} data-paid-notice>
+            {t('paidNotice', {
+              price: priceText({ amount: due.amount, currency: due.currency }, locale),
+              until,
+            })}
+          </p>
+        )}
+        <div className={styles.threadBody}>
+          {conversation.blocked && <p className={styles.note}>{t('blockedNote')}</p>}
+          {state.before !== null && (
+            <div className={styles.older}>
+              <Button
+                variant="line"
+                size="small"
+                loading={loadingOlder}
+                onClick={() => void older()}
+              >
+                {t('older')}
+              </Button>
+            </div>
+          )}
+          <ol className={styles.list} aria-label={t('with', { fan })}>
+            {state.messages.map((message) => (
+              <TeamMessage
+                key={message.id}
+                creatorId={creatorId}
+                main={view.currency}
+                message={message}
+                fan={fan}
+                now={now}
+                onReport={() => setReporting(message)}
+              />
+            ))}
+          </ol>
+        </div>
+        <div className={styles.threadAnswer}>
+          {deleted ? (
+            <p className={styles.note}>{t('fanDeleted')}</p>
+          ) : state.canAnswer ? (
+            <AnswerForm
+              key={conversationId}
+              view={view}
+              conversationId={conversationId}
+              fan={fan}
+              csrfToken={csrfToken}
+              templates={templates}
+              onSent={(message) => {
+                setState((shown) =>
+                  shown === null
+                    ? shown
+                    : { ...shown, messages: withSent(shown.messages, message) },
+                );
+                onChanged();
+              }}
+            />
+          ) : (
+            <p className={styles.note}>{t('readOnly')}</p>
+          )}
+        </div>
+      </section>
+      <FanColumn
+        fan={fan}
+        email={!deleted && conversation.fanName !== null ? conversation.fanEmail : null}
+        about={about}
+        tier={tier}
+        settings={settings}
+        deleted={deleted}
+        blocked={conversation.blocked}
+        blocking={blocking}
+        onToggleBlock={() => void toggleBlock()}
+      />
       {reporting !== null && (
         <MessageReport
           creatorId={creatorId}
@@ -680,7 +881,109 @@ function Conversation({
           onClose={() => setReporting(null)}
         />
       )}
-    </div>
+    </>
+  );
+}
+
+/**
+ * The fan beside the conversation (images of 16.12.2026): tier, since when,
+ * what they paid, the team's note and the inbox's price and deadline.
+ */
+function FanColumn({
+  fan,
+  email,
+  about,
+  tier,
+  settings,
+  deleted,
+  blocked,
+  blocking,
+  onToggleBlock,
+}: {
+  fan: string;
+  email: string | null;
+  about: ConversationFanView;
+  tier: string | null;
+  settings: InboxSettingsView | null;
+  deleted: boolean;
+  blocked: boolean;
+  blocking: boolean;
+  onToggleBlock: () => void;
+}) {
+  const t = useTranslations('studio.community');
+  const settingsT = useTranslations('studio.community.settings');
+  const locale = useLocale();
+  const converted = useConverted();
+  const sinceMonth = useMonthYear();
+  const { member } = about;
+  const price =
+    settings === null || settings.writers === 'members_only'
+      ? null
+      : (settings.prices.find((entry) => entry.currency === settings.mainCurrency) ?? null);
+  return (
+    <aside className={styles.fanColumn} aria-label={t('aboutFan', { fan })}>
+      <div className={styles.fanHead}>
+        <span className={`${studioStyles.initials} ${styles.fanInitials}`} aria-hidden="true">
+          {memberInitials(fan)}
+        </span>
+        <p className={styles.fanName}>{fan}</p>
+        {email !== null && <p className={styles.fanMail}>{email}</p>}
+      </div>
+      <dl className={studioStyles.memberFacts}>
+        {member !== null && tier !== null && (
+          <>
+            <div>
+              <dt>{t('fanTier')}</dt>
+              <dd>{tier}</dd>
+            </div>
+            <div>
+              <dt>{t('fanSince')}</dt>
+              <dd>{sinceMonth(member.since)}</dd>
+            </div>
+          </>
+        )}
+        <div>
+          <dt>{t('fanRevenue')}</dt>
+          <dd>{converted(about.revenue)}</dd>
+        </div>
+        <div>
+          <dt>{t('fanPurchases')}</dt>
+          <dd>{about.purchases}</dd>
+        </div>
+      </dl>
+      {member !== null && (
+        <section className={styles.fanSection}>
+          <h3>{t('fanNote')}</h3>
+          <p className={member.note === null ? styles.quiet : styles.fanNote}>
+            {member.note ?? t('fanNoNote')}
+          </p>
+        </section>
+      )}
+      {settings !== null && (
+        <section className={styles.fanSection}>
+          <h3>{t('fanSettings')}</h3>
+          <dl className={studioStyles.memberFacts}>
+            {price !== null && (
+              <div>
+                <dt>{t('fanPrice')}</dt>
+                <dd>{priceText({ amount: price.amount, currency: price.currency }, locale)}</dd>
+              </div>
+            )}
+            <div>
+              <dt>{t('fanDeadline')}</dt>
+              <dd>{settingsT('days', { days: settings.deadlineHours / 24 })}</dd>
+            </div>
+          </dl>
+        </section>
+      )}
+      {!deleted && (
+        <div className={styles.fanActions}>
+          <TextButton type="button" disabled={blocking} onClick={onToggleBlock}>
+            {blocked ? t('unblock') : t('block')}
+          </TextButton>
+        </div>
+      )}
+    </aside>
   );
 }
 

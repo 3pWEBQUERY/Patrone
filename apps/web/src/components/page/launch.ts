@@ -32,6 +32,8 @@ export function withLaunch(current: PageEditorView, server: PageEditorView): Pag
     status: server.status,
     publishedAt: server.publishedAt,
     launch: server.launch,
+    // The figures of the head change with posts and members, as the checklist does.
+    figures: server.figures,
   };
 }
 
@@ -147,4 +149,39 @@ export function progressShare(launch: LaunchView): number {
  */
 export function pageLink(address: string, domain: string, webOrigin: string): string {
   return pageUrl(address, { domain, webOrigin }).replace(/\/$/, '');
+}
+
+/**
+ * What the studio adds to «Als Nächstes» beside the page once it is live
+ * (image 1 of 17.12.2026): failed payments, paid messages to answer and
+ * the next scheduled post, from the studio's overview.
+ */
+export interface StudioNext {
+  readonly recoveries: number;
+  readonly inbox: number;
+  readonly scheduled: { readonly postId: string; readonly title: string } | null;
+}
+
+export function studioNext(overview: {
+  readonly recoveries: readonly unknown[];
+  readonly inbox: { readonly open: number };
+  readonly upcoming: readonly { readonly postId: string; readonly title: string }[];
+}): StudioNext {
+  const first = overview.upcoming[0];
+  return {
+    recoveries: overview.recoveries.length,
+    inbox: Math.max(0, overview.inbox.open),
+    scheduled: first === undefined ? null : { postId: first.postId, title: first.title },
+  };
+}
+
+/**
+ * «Offene Aufgaben»: the checklist's open items, each failed payment and
+ * the paid messages as one task, as on the studio's «Start». A scheduled
+ * post is news, not a task.
+ */
+export function openTaskCount(launch: LaunchView, next: StudioNext | null): number {
+  const pending = openTasks(launch).length;
+  if (next === null) return pending;
+  return pending + next.recoveries + (next.inbox > 0 ? 1 : 0);
 }

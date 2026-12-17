@@ -81,6 +81,8 @@ import {
   type PayoutStatus,
 } from '../page/payouts';
 import { useAccessText } from '../page/PostCards';
+import { SearchArea, SideSearch } from './Search';
+import { PostEditorArea, type StudioPostActions } from './PostEditor';
 import { accessLabel } from '../page/posts';
 import {
   checkDiscount,
@@ -91,6 +93,7 @@ import {
   STUDIO_ICONS,
   studioPath,
   type DiscountForm,
+  type EditedPost,
   type MembershipSettingsView,
   type MemberView,
   plannedWeek,
@@ -114,6 +117,7 @@ import {
 import { changePercent, type IncomeFilter } from './income';
 import { InsightsArea, MrrCard } from './Insights';
 import { MemberDialog, MembersArea } from './Members';
+import { PromosCard } from './Promos';
 import { ExportLink, Head, Kpi, NO_FIGURE, None, ReadTable } from './parts';
 import styles from './Studio.module.css';
 
@@ -131,10 +135,7 @@ function useLatest<T>(value: T): RefObject<T> {
 
 /** What the studio can open in «Mein Bereich»: the same dialogs as on the page. */
 export type StudioDialog =
-  | { kind: 'tier' | 'product'; id: string | null }
-  | { kind: 'post'; post: PostEditView | null }
-  | { kind: 'collections' }
-  | { kind: 'look' };
+  { kind: 'tier' | 'product'; id: string | null } | { kind: 'collections' } | { kind: 'look' };
 
 /** A change on the card «Entdecken» (F-29). */
 export interface DiscoveryChange {
@@ -152,6 +153,14 @@ export interface StudioProps {
   /** Goes to an area; `replace` when the address only corrects the one asked for. */
   onArea: (area: StudioArea, replace?: boolean) => void;
   onOpen: (dialog: StudioDialog) => void;
+  /** The post in «Beitrag bearbeiten» (F-87, image 6); null shows the list of «Inhalte». */
+  post: EditedPost | null;
+  /** Opens a post in the editor, or goes back to «Inhalte» (null). */
+  onPost: (post: EditedPost | null, replace?: boolean) => void;
+  /** Saving, the price templates and deleting of posts, as on the page. */
+  postActions: StudioPostActions;
+  /** The editor holds changes not saved yet: leaving asks first. */
+  onDirty: (dirty: boolean) => void;
   /** An open task of the checklist: done on the page. */
   onTask: (action: TaskAction) => void;
   onTipSet: (id: TipSetId) => void;
@@ -160,8 +169,10 @@ export interface StudioProps {
   onColor: (hex: string) => void;
   /** The card «Entdecken»: listed in the feed and the place on the card; true when saved. */
   onDiscovery: (change: DiscoveryChange) => Promise<boolean>;
-  /** «Erstellt mit Aera» on the Pro plan (F-12); true when saved. */
+  /** «Betrieben mit Aera» on the Pro plan (F-12); true when saved. */
   onMadeWith: (shown: boolean) => Promise<boolean>;
+  /** The number of members in the head of the page (F-91 point 1); true when saved. */
+  onMemberCount: (shown: boolean) => Promise<boolean>;
   onCopy: () => void;
   /** Back to the page in edit mode. */
   onPage: () => void;
@@ -186,6 +197,10 @@ export function Studio(props: StudioProps) {
   const [attempt, setAttempt] = useState(0);
   // The conversation «Nachricht schreiben» opens in Community › Postfach, until the area is left.
   const [conversation, setConversation] = useState<string | null>(null);
+  // The side panel's search (F-87): its hits take the place of the area until one is chosen.
+  const [search, setSearch] = useState<string | null>(null);
+  // A search carried into «Inhalte» or «Mitglieder» from the hits.
+  const [prefill, setPrefill] = useState<string | null>(null);
 
   // The figures follow every change of the offers, posts and sections.
   useEffect(() => {
@@ -203,6 +218,19 @@ export function Studio(props: StudioProps) {
   }, [creatorId, attempt, view.tiers, view.products, view.posts, view.sections, view.collections]);
 
   const shown = studio === null ? area : shownArea(area, studio.nav);
+  // «Beitrag bearbeiten» stands in the place of «Inhalte» (F-87, image 6).
+  const editing = shown === 'content' && search === null ? props.post : null;
+  const editingKey = editing === null ? null : editing === 'new' ? 'new' : editing.id;
+  // Each post opened gets an editor of its own; a new post that got its id on
+  // its first save keeps the one it has, with its focus and its state.
+  const [editorSession, setEditorSession] = useState({ key: editingKey, count: 0 });
+  if (editorSession.key !== editingKey) {
+    const named = editorSession.key === 'new' && editingKey !== null && editingKey !== 'new';
+    setEditorSession({
+      key: editingKey,
+      count: named ? editorSession.count : editorSession.count + 1,
+    });
+  }
   useEffect(() => {
     if (shown !== area) onArea(shown, true);
   }, [shown, area, onArea]);
@@ -210,13 +238,17 @@ export function Studio(props: StudioProps) {
   // A new area: its title takes the focus, as in the template.
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
+  const lastEdited = useRef(editingKey);
   useEffect(() => {
-    if (first.current) {
+    // A new post that got its id on its first save stays where it is.
+    const named = lastEdited.current === 'new' && editingKey !== null && editingKey !== 'new';
+    lastEdited.current = editingKey;
+    if (first.current || named) {
       first.current = false;
       return;
     }
     heading.current?.focus({ preventScroll: true });
-  }, [shown]);
+  }, [shown, search, editingKey]);
 
   if (studio === null) {
     return (
@@ -248,7 +280,20 @@ export function Studio(props: StudioProps) {
   // Going anywhere by the navigation or a button forgets the conversation asked for.
   const go = (next: StudioArea, replace?: boolean) => {
     setConversation(null);
+    setSearch(null);
+    setPrefill(null);
     onArea(next, replace);
+  };
+  /** «Inhalte» or «Mitglieder» from the search's hits, with this search. */
+  const goWith = (next: 'content' | 'members', text: string) => {
+    // The hits stand in the area's place, so it starts afresh with the search.
+    setSearch(null);
+    setPrefill(text);
+    if (next !== area) onArea(next);
+  };
+  const openPost = (postId: string) => {
+    setSearch(null);
+    props.onPost({ id: postId });
   };
   const panel = {
     heading,
@@ -257,6 +302,7 @@ export function Studio(props: StudioProps) {
     general,
     ...props,
     onArea: go,
+    prefill: prefill ?? '',
   };
 
   return (
@@ -267,41 +313,72 @@ export function Studio(props: StudioProps) {
         onArea={go}
         name={view.name}
         host={pageHost(view.address, view.settings.domain)}
+        search={search}
+        onSearch={setSearch}
       />
       <div className={styles.main}>
-        {shown === 'start' && <StartArea {...panel} />}
-        {shown === 'content' && <ContentArea {...panel} />}
-        {shown === 'offers' && <OffersArea {...panel} />}
-        {shown === 'community' && <CommunityArea {...panel} conversation={conversation} />}
-        {shown === 'live' && <LiveArea {...panel} />}
-        {shown === 'members' && (
-          <MembersArea
-            heading={heading}
-            studio={studio}
-            view={view}
-            csrfToken={props.csrfToken}
-            secondFactor={props.secondFactor}
-            general={general}
-            onAddTier={() => props.onOpen({ kind: 'tier', id: null })}
-            onConversation={(id) => {
-              setConversation(id);
-              onArea('community');
-            }}
-          />
-        )}
-        {shown === 'income' && <IncomeArea {...panel} />}
-        {shown === 'insights' && (
-          <InsightsArea
+        {search !== null ? (
+          <SearchArea
             heading={heading}
             creatorId={creatorId}
-            csrfToken={props.csrfToken}
-            address={view.address}
-            domain={view.settings.domain}
-            main={view.currency}
-            hasPayments={studio.recentPayments.length > 0}
+            query={search}
+            studio={studio}
+            onPost={openPost}
+            onMember={(member) => goWith('members', member.email ?? member.name ?? search)}
+            onAllPosts={() => goWith('content', search)}
+            onAllMembers={() => goWith('members', search)}
           />
+        ) : (
+          <>
+            {shown === 'start' && <StartArea {...panel} />}
+            {shown === 'content' && editing !== null && (
+              <PostEditorArea
+                key={editorSession.count}
+                heading={heading}
+                edited={editing}
+                view={view}
+                csrfToken={props.csrfToken}
+                actions={props.postActions}
+                onSavedNew={(id) => props.onPost({ id }, true)}
+                onBack={() => props.onPost(null)}
+                onDirty={props.onDirty}
+              />
+            )}
+            {shown === 'content' && editing === null && <ContentArea {...panel} />}
+            {shown === 'offers' && <OffersArea {...panel} />}
+            {shown === 'community' && <CommunityArea {...panel} conversation={conversation} />}
+            {shown === 'live' && <LiveArea {...panel} />}
+            {shown === 'members' && (
+              <MembersArea
+                heading={heading}
+                studio={studio}
+                view={view}
+                csrfToken={props.csrfToken}
+                secondFactor={props.secondFactor}
+                general={general}
+                onAddTier={() => props.onOpen({ kind: 'tier', id: null })}
+                initialSearch={prefill ?? ''}
+                onConversation={(id) => {
+                  setConversation(id);
+                  onArea('community');
+                }}
+              />
+            )}
+            {shown === 'income' && <IncomeArea {...panel} />}
+            {shown === 'insights' && (
+              <InsightsArea
+                heading={heading}
+                creatorId={creatorId}
+                csrfToken={props.csrfToken}
+                address={view.address}
+                domain={view.settings.domain}
+                main={view.currency}
+                hasPayments={studio.recentPayments.length > 0}
+              />
+            )}
+            {shown === 'settings' && <SettingsArea {...panel} />}
+          </>
         )}
-        {shown === 'settings' && <SettingsArea {...panel} />}
       </div>
     </div>
   );
@@ -312,6 +389,8 @@ interface PanelProps extends StudioProps {
   studio: StudioView;
   setStudio: (studio: StudioView) => void;
   general: (code: string) => string;
+  /** The search «Inhalte» starts with, from the side panel's search (F-87). */
+  prefill: string;
 }
 
 // ── Navigation (SN-1) ────────────────────────────────────────────────────
@@ -327,6 +406,8 @@ function Navigation({
   onArea,
   name,
   host,
+  search,
+  onSearch,
 }: {
   studio: StudioView;
   area: StudioArea;
@@ -334,6 +415,9 @@ function Navigation({
   /** The page's name and address at the head of the side panel. */
   name: string;
   host: string;
+  /** The search shown, if any (F-87). */
+  search: string | null;
+  onSearch: (text: string) => void;
 }) {
   const t = useTranslations('studio.nav');
   const common = useTranslations('common');
@@ -344,11 +428,13 @@ function Navigation({
     event.preventDefault();
     onArea(entry);
   };
+  // While the search's hits are shown, no area is the current one.
+  const current = search === null ? area : null;
   const link = (entry: StudioArea) => (
     <a
       key={entry}
       href={studioPath(entry)}
-      aria-current={entry === area ? 'page' : undefined}
+      aria-current={entry === current ? 'page' : undefined}
       onClick={go(entry)}
     >
       <Icon name={STUDIO_ICONS[entry]} />
@@ -365,13 +451,14 @@ function Navigation({
         <nav className={styles.side} aria-label={t('label')}>
           {studio.nav.map(link)}
         </nav>
+        <SideSearch key={search ?? ''} initial={search ?? ''} onSearch={onSearch} />
       </aside>
       {/* Phone: the four most used areas, then «Mehr». */}
       <nav className={styles.dock} aria-label={t('label')}>
         {studio.dock.map(link)}
         <button
           type="button"
-          aria-current={studio.dock.includes(area) ? undefined : 'page'}
+          aria-current={current === null || studio.dock.includes(current) ? undefined : 'page'}
           aria-haspopup="dialog"
           onClick={() => setMore(true)}
         >
@@ -381,12 +468,19 @@ function Navigation({
       </nav>
       {more && (
         <Dialog open onClose={() => setMore(false)} title={t('more')} closeLabel={common('close')}>
+          <SideSearch
+            initial={search ?? ''}
+            onSearch={(text) => {
+              setMore(false);
+              onSearch(text);
+            }}
+          />
           <div className={styles.moreList}>
             {rest.map((entry) => (
               <a
                 key={entry}
                 href={studioPath(entry)}
-                aria-current={entry === area ? 'page' : undefined}
+                aria-current={entry === current ? 'page' : undefined}
                 onClick={(event) => {
                   if (!inPlace(event)) return;
                   event.preventDefault();
@@ -619,18 +713,13 @@ function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken
 
 // ── Content (ST-6 «Inhalte», I-5 collections) ────────────────────────────
 
-function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
+function ContentArea({ heading, studio, view, onOpen, onPost, general, prefill }: PanelProps) {
   const t = useTranslations('studio');
   const postsOn = studio.areasOn.includes('posts');
   const [filter, setFilter] = useState<PostFilterKind>('all');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(prefill);
   const write = (
-    <Button
-      size="small"
-      icon="plus"
-      data-create="post"
-      onClick={() => onOpen({ kind: 'post', post: null })}
-    >
+    <Button size="small" icon="plus" data-create="post" onClick={() => onPost('new')}>
       {t('content.write')}
     </Button>
   );
@@ -685,7 +774,7 @@ function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
               <StudioPosts
                 studio={studio}
                 view={view}
-                onOpen={onOpen}
+                onPost={onPost}
                 general={general}
                 write={write}
                 filter={filter}
@@ -693,7 +782,7 @@ function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
               />
             </Card>
             <div className={styles.stack}>
-              <PlannedCard studio={studio} view={view} onOpen={onOpen} general={general} />
+              <PlannedCard studio={studio} onPost={onPost} />
               <CollectionsCard collections={view.collections} onOpen={onOpen} />
             </div>
           </div>
@@ -706,32 +795,15 @@ function ContentArea({ heading, studio, view, onOpen, general }: PanelProps) {
 /** «Geplant»: this week from Monday, and the next scheduled posts (F-87). */
 function PlannedCard({
   studio,
-  view,
-  onOpen,
-  general,
+  onPost,
 }: {
   studio: StudioView;
-  view: PageEditorView;
-  onOpen: (dialog: StudioDialog) => void;
-  general: (code: string) => string;
+  onPost: (post: EditedPost) => void;
 }) {
   const t = useTranslations('studio.content');
   const format = useFormatter();
-  const toast = useToast();
   const now = useNow();
-  const [opening, setOpening] = useState<string | null>(null);
   const week = plannedWeek(studio.upcoming, now);
-
-  async function open(postId: string) {
-    if (opening !== null) return;
-    setOpening(postId);
-    const result = await callApi<PostEditView>(
-      `/v1/creators/${view.creatorId}/studio/posts/${postId}`,
-    );
-    setOpening(null);
-    if (result.ok) onOpen({ kind: 'post', post: result.data });
-    else toast.show(general(result.code));
-  }
 
   return (
     <Card title={t('planned')}>
@@ -771,8 +843,7 @@ function PlannedCard({
                 type="button"
                 className={styles.link}
                 data-planned-post={post.postId}
-                aria-busy={opening === post.postId || undefined}
-                onClick={() => void open(post.postId)}
+                onClick={() => onPost({ id: post.postId })}
               >
                 {post.title}
               </button>
@@ -857,7 +928,7 @@ function PostThumb({ creatorId, post }: { creatorId: string; post: PostEditView 
 function StudioPosts({
   studio,
   view,
-  onOpen,
+  onPost,
   general,
   write,
   filter,
@@ -865,7 +936,7 @@ function StudioPosts({
 }: {
   studio: StudioView;
   view: PageEditorView;
-  onOpen: (dialog: StudioDialog) => void;
+  onPost: (post: EditedPost) => void;
   general: (code: string) => string;
   write: ReactNode;
   filter: PostFilterKind;
@@ -979,7 +1050,7 @@ function StudioPosts({
                           <button
                             type="button"
                             className={styles.link}
-                            onClick={() => onOpen({ kind: 'post', post })}
+                            onClick={() => onPost({ id: post.id })}
                           >
                             {post.title}
                           </button>
@@ -1088,6 +1159,10 @@ function OffersArea({ heading, studio, view, csrfToken, general, onOpen, onTipSe
       />
     </Card>
   );
+  // «Aktionen» below the tips, as in the image (F-92): codes for new members of a tier.
+  const promos = on('membership') && view.tiers.some((tier) => tier.kind === 'paid') && (
+    <PromosCard creatorId={view.creatorId} csrfToken={csrfToken} tiers={view.tiers} />
+  );
   return (
     <>
       <Head
@@ -1120,10 +1195,16 @@ function OffersArea({ heading, studio, view, csrfToken, general, onOpen, onTipSe
               <Products studio={studio} view={view} onOpen={onOpen} />
             )}
           </Card>
-          {tips === false ? <div /> : tips}
+          <div className={styles.stack}>
+            {tips}
+            {promos}
+          </div>
         </div>
       ) : (
-        tips
+        <>
+          {tips}
+          {promos}
+        </>
       )}
       {on('membership') && (
         <RetentionDiscount creatorId={view.creatorId} csrfToken={csrfToken} general={general} />
@@ -1945,7 +2026,7 @@ function DiscoverySettings({
   );
 }
 
-/** «Erstellt mit Aera» on the Pro plan (S-7, F-12); the standard plan has no switch. */
+/** «Betrieben mit Aera» on the Pro plan (S-7, F-12); the standard plan has no switch. */
 function MadeWithSetting({
   view,
   onMadeWith,
@@ -1974,6 +2055,42 @@ function MadeWithSetting({
           note={t('pro')}
           data-setting="made-with"
           checked={view.madeWith}
+          aria-busy={switching || undefined}
+          onChange={(event) => void switchShown(event.target.checked)}
+        />
+      </SwitchList>
+    </div>
+  );
+}
+
+/** The number of members in the head of the page (F-91 point 1): on until the creator hides it. */
+function MemberCountSetting({
+  view,
+  onMemberCount,
+}: {
+  view: PageEditorView;
+  onMemberCount: (shown: boolean) => Promise<boolean>;
+}) {
+  const t = useTranslations('studio.settings');
+  const toast = useToast();
+  const [switching, setSwitching] = useState(false);
+
+  async function switchShown(shown: boolean) {
+    if (switching) return;
+    setSwitching(true);
+    const ok = await onMemberCount(shown);
+    setSwitching(false);
+    if (ok) toast.announce(t(shown ? 'memberCountOn' : 'memberCountOff'));
+  }
+
+  return (
+    <div className={styles.features}>
+      <SwitchList>
+        <SwitchRow
+          label={t('memberCount')}
+          description={t('memberCountText')}
+          data-setting="member-count"
+          checked={view.showMemberCount}
           aria-busy={switching || undefined}
           onChange={(event) => void switchShown(event.target.checked)}
         />
@@ -2063,6 +2180,7 @@ function SettingsArea(props: PanelProps) {
         <div className={styles.stack}>
           <Card id="einstellungen-design" title={t('design')}>
             {view.plan === 'pro' && <MadeWithSetting view={view} onMadeWith={props.onMadeWith} />}
+            <MemberCountSetting view={view} onMemberCount={props.onMemberCount} />
             <div className={styles.setting}>
               <b>{t('color')}</b>
               <small>{t('colorText')}</small>

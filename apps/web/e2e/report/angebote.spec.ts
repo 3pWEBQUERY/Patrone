@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openPage } from '../support/creator';
+import { openTab } from '../support/hydration';
 import { pdfDocument } from '../support/image';
 import { photoFolder, prototype, serveFontsLocally } from './prototypes';
 
@@ -135,7 +136,7 @@ test('tiers', async ({ page }, info) => {
   await product.getByRole('radio', { name: /Als Fan/ }).check();
   const fanMembership = product.locator('#sec-membership');
   await fanMembership.getByLabel('Preise in').selectOption('EUR');
-  await expect(fanMembership.getByText('EUR 13 im Monat')).toBeVisible();
+  await expect(fanMembership.getByText('EUR 13 pro Monat')).toBeVisible();
   await alone(product, 'fan-waehrung', width, fanMembership);
 });
 
@@ -180,7 +181,7 @@ test('products', async ({ page }, info) => {
   await pair(page, 'shop', width, await shot(template, templateShop), await shot(product, shop));
 
   // Fans pay what they like, from a minimum (F-06, PRD SH-1).
-  await shop.getByRole('button', { name: 'Bearbeiten' }).click();
+  await shop.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
   const edit = product.getByRole('dialog', { name: 'Produkt bearbeiten' });
   await edit.getByText('Weitere Einstellungen').click();
   await edit.getByRole('switch', { name: 'Fans wählen den Preis' }).check();
@@ -192,6 +193,7 @@ test('products', async ({ page }, info) => {
 
   await template.locator('input[name=mode][value=fan]').check({ force: true });
   await product.getByRole('radio', { name: /Als Fan/ }).check();
+  await openTab(product, 'Shop');
   await expect(product.locator('#sec-shop').getByText('ab CHF 8')).toBeVisible();
   await template.waitForTimeout(400);
   await pair(

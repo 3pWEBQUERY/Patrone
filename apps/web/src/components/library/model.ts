@@ -1,3 +1,4 @@
+import { postPath, TAB_PATHS } from '@aera/domain';
 import type { PostFanView } from '../page/model';
 import type { Refunded } from './refunds';
 
@@ -235,9 +236,14 @@ export function percentOf(progress: number): number {
   return Math.round(Math.min(1, Math.max(0, progress)) * 100);
 }
 
-/** The anchor of a post on its page (as page/posts.ts writes it). */
+/** A post on its page: in «Beiträge», at the post's anchor (F-91). */
 export function postLink(pageUrl: string, postId: string): string {
-  return `${pageUrl}#beitrag-${postId}`;
+  return new URL(postPath(postId), pageUrl).href;
+}
+
+/** The shop of a page (F-91): a view of its own. */
+export function shopLink(pageUrl: string): string {
+  return new URL(TAB_PATHS.shop, pageUrl).href;
 }
 
 /** The post a link names: #beitrag-<id>; null for any other anchor. */

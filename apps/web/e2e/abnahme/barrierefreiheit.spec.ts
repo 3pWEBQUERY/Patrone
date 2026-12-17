@@ -80,6 +80,8 @@ test.describe('Barrierefreiheit (Kriterium 16)', () => {
 
     const areas: readonly { path: string; title: string; empty?: string }[] = [
       { path: 'inhalte', title: 'Inhalte' },
+      // «Beitrag bearbeiten» (image 6): a new post, empty, with its preview.
+      { path: 'inhalte/neu', title: 'Neuer Beitrag', empty: 'Gib einen Titel oder Text ein' },
       { path: 'angebote', title: 'Angebote' },
       { path: 'community', title: 'Community' },
       { path: 'live', title: 'Live' },

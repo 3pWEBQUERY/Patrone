@@ -1,4 +1,10 @@
-import { isSubscriptionStatus, type SubscriptionStatus } from '@aera/domain';
+import {
+  discountedAmount,
+  isSubscriptionStatus,
+  normalizePromoCode,
+  PROMO_CODE_PATTERN,
+  type SubscriptionStatus,
+} from '@aera/domain';
 import { EMAIL_PATTERN } from '../../auth/session';
 import type { Interval, Price, TierFanView } from './model';
 import { tierPrices } from './offers';
@@ -66,15 +72,37 @@ export interface JoinForm {
   /** A guest confirms the minimum age of 16 (proposal F-14). */
   readonly ageConfirmed: boolean;
   readonly pay: PayWith;
+  /** A promo code the fan typed (F-92); '' for none. */
+  readonly promoCode: string;
 }
 
-export function initialJoinForm(twint: boolean): JoinForm {
-  return { interval: 'month', email: '', ageConfirmed: false, pay: twint ? 'twint' : 'checkout' };
+/** The form as it opens: with the interval the fan chose on the page («Monatlich», «Jährlich»). */
+export function initialJoinForm(twint: boolean, interval: Interval = 'month'): JoinForm {
+  return {
+    interval,
+    email: '',
+    ageConfirmed: false,
+    pay: twint ? 'twint' : 'checkout',
+    promoCode: '',
+  };
 }
+
+/** Why a promo code does not fit, as the API says it (F-92). */
+export const PROMO_PROBLEMS = [
+  'unknown',
+  'ended',
+  'expired',
+  'other_tier',
+  'used_up',
+  'not_new',
+  'unavailable',
+] as const;
+export type PromoProblem = (typeof PROMO_PROBLEMS)[number];
 
 export interface JoinProblems {
   readonly email?: EmailProblem;
   readonly age?: 'required';
+  readonly promo?: PromoProblem;
 }
 
 /** The request for POST /v1/creators/:creatorId/subscriptions. */
@@ -87,6 +115,7 @@ export interface JoinRequest {
   readonly returnUrl: string;
   readonly email: string | null;
   readonly ageConfirmed: boolean;
+  readonly promoCode: string | null;
 }
 
 export type CheckedJoin =
@@ -110,6 +139,8 @@ export function checkJoin(
     else if (email.length > 254 || !EMAIL_PATTERN.test(email)) problems.email = 'invalid';
     if (!form.ageConfirmed) problems.age = 'required';
   }
+  const promoCode = normalizePromoCode(form.promoCode);
+  if (promoCode !== '' && !PROMO_CODE_PATTERN.test(promoCode)) problems.promo = 'unknown';
   if (Object.keys(problems).length > 0) return { ok: false, problems };
   const interval = form.interval === 'year' && item.year !== null ? 'year' : 'month';
   return {
@@ -123,6 +154,7 @@ export function checkJoin(
       returnUrl: context.returnUrl,
       email: context.signedIn ? null : email,
       ageConfirmed: context.signedIn ? false : form.ageConfirmed,
+      promoCode: promoCode === '' ? null : promoCode,
     },
   };
 }
@@ -134,9 +166,49 @@ export function joinFieldProblemOf(code: string): JoinProblems | null {
       return { email: 'required' };
     case 'age_not_confirmed':
       return { age: 'required' };
-    default:
-      return null;
+    default: {
+      const promo = code.startsWith('promo_') ? code.slice('promo_'.length) : null;
+      return promo !== null && (PROMO_PROBLEMS as readonly string[]).includes(promo)
+        ? { promo: promo as PromoProblem }
+        : null;
+    }
   }
+}
+
+// ── A promo code (F-92) ────────────────────────────────────────────────
+
+/** POST /v1/creators/:creatorId/promo-codes/check: the code and its discount or trial. */
+export interface PromoQuote {
+  readonly code: string;
+  /** percent: a discount; trial: free days before the first payment (F-92, point 3). */
+  readonly kind: 'percent' | 'trial';
+  /** The discount; null for a trial. */
+  readonly percent: number | null;
+  /** Null: as long as the membership runs (and for a trial). */
+  readonly months: number | null;
+  /** A trial's free days; null for a discount. */
+  readonly trialDays: number | null;
+}
+
+/** The request to check a code for the tier, rhythm and currency of the join. */
+export function promoCheckOf(
+  item: JoinItem,
+  form: Pick<JoinForm, 'interval' | 'promoCode'>,
+): { code: string; tierId: string; interval: Interval; currency: string } | null {
+  const code = normalizePromoCode(form.promoCode);
+  if (!PROMO_CODE_PATTERN.test(code)) return null;
+  const interval = form.interval === 'year' && item.year !== null ? 'year' : 'month';
+  return { code, tierId: item.tierId, interval, currency: joinPrice(item, interval).currency };
+}
+
+/**
+ * The price per period with a checked code, as the provider charges it: less
+ * the discount; after a trial's free days, the full price.
+ */
+export function promoPrice(item: JoinItem, interval: Interval, quote: PromoQuote): Price {
+  const price = joinPrice(item, interval);
+  if (quote.percent === null) return price;
+  return { amount: discountedAmount(price.amount, quote.percent), currency: price.currency };
 }
 
 /** Problems the API reports about the join as a whole. */

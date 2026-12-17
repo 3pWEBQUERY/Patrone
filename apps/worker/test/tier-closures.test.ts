@@ -108,6 +108,7 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps & ClosureDeps
     },
     platform: PLATFORM,
     recovery: RECOVERY,
+    trial: { reminderDays: 3 },
     streamAlertEvents: { async changed() {} },
     inbox: { linkKey: RECOVERY.linkKey, events: { async changed() {} } },
     feeBearers: { refund: 'platform', dispute: 'platform' },

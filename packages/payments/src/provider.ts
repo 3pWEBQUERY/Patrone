@@ -242,6 +242,15 @@ export interface NewPlanPrice {
   readonly idempotencyKey: string;
 }
 
+/**
+ * A promo code's discount on a new membership (F-92): `percent` off for
+ * `months` invoices' worth of time from the start, or for good (null).
+ */
+export interface MembershipDiscount {
+  readonly percent: number;
+  readonly months: number | null;
+}
+
 /** The embedded checkout in which a fan joins a tier. */
 export interface NewMembershipCheckout {
   /** Aera's membership, waiting for this checkout. */
@@ -260,6 +269,13 @@ export interface NewMembershipCheckout {
    * would revoke the first (PRD section 9, F-64).
    */
   readonly excludeTwint: boolean;
+  /** A promo code's discount; none when left out. */
+  readonly discount?: MembershipDiscount | null;
+  /**
+   * A promo code's trial in days (F-92, point 3): the fan gives a payment
+   * method and pays nothing until it ends; none when left out.
+   */
+  readonly trialDays?: number | null;
   readonly idempotencyKey: string;
 }
 
@@ -290,6 +306,10 @@ export interface NewSubscription {
   readonly providerPriceId: string;
   readonly paymentMethodId: string;
   readonly automaticTax: boolean;
+  /** A promo code's discount; none when left out. */
+  readonly discount?: MembershipDiscount | null;
+  /** A promo code's trial in days (F-92, point 3); none when left out. */
+  readonly trialDays?: number | null;
   readonly idempotencyKey: string;
 }
 
@@ -354,6 +374,8 @@ export interface ProviderSubscription {
   readonly pendingChange: { readonly priceId: string | null; readonly expiresAt: Date } | null;
   /** The provider's coupons on the subscription. */
   readonly couponIds: readonly string[];
+  /** When a trial ends or ended (F-92, point 3); null without one. */
+  readonly trialEnd: Date | null;
   readonly latestInvoiceId: string | null;
   readonly schedule: ProviderSchedule | null;
 }

@@ -6,6 +6,8 @@ const post = (id: string, publishedAt: string | null) => ({ id, publishedAt }) a
 
 const page = (change: Partial<PublicPageView> = {}): PublicPageView => ({
   creatorId: 'c1',
+  memberCount: null,
+  postCount: null,
   address: 'mira',
   status: 'live',
   publishedAt: '2026-12-01T10:00:00.000Z',
@@ -155,6 +157,7 @@ describe('the link page (S-5)', () => {
           membership: null,
           twintMandate: false,
           following: false,
+          popularTierId: null,
         },
         {
           kind: 'shop',
@@ -170,6 +173,7 @@ describe('the link page (S-5)', () => {
                 { currency: 'CHF', amount: 800, suggestedAmount: 1200 },
               ],
               files: [],
+              imageId: null,
               buyable: true,
             },
           ],
@@ -179,17 +183,17 @@ describe('the link page (S-5)', () => {
     });
     // A page that runs out offers nothing new; its posts stay (section 20a).
     expect(linkEntries({ ...offers, closing: true })).toEqual([
-      { kind: 'posts', anchor: '#sec-posts' },
+      { kind: 'posts', href: 'beitraege' },
     ]);
     expect(linkEntries(offers)).toEqual([
-      { kind: 'tips', anchor: '#sec-tips' },
-      { kind: 'tier', id: 'f', name: 'Follower', price: null, anchor: '#sec-membership' },
+      { kind: 'tips', href: '#sec-tips' },
+      { kind: 'tier', id: 'f', name: 'Follower', price: null, href: '#sec-membership' },
       {
         kind: 'tier',
         id: 't1',
         name: 'Fan',
         price: { currency: 'CHF', interval: 'month', amount: 500 },
-        anchor: '#sec-membership',
+        href: '#sec-membership',
       },
       {
         kind: 'product',
@@ -197,9 +201,9 @@ describe('the link page (S-5)', () => {
         name: 'Kit',
         price: { currency: 'CHF', amount: 800, suggestedAmount: 1200 },
         flexible: true,
-        anchor: '#sec-shop',
+        href: 'shop#produkt-p1',
       },
-      { kind: 'posts', anchor: '#sec-posts' },
+      { kind: 'posts', href: 'beitraege' },
     ]);
     // In the fan's currency where an offer has a price in it, else the main one (F-39).
     const inDollars = linkEntries(offers, 'USD');

@@ -29,13 +29,35 @@ export type PageSection = (typeof PAGE_SECTIONS)[number];
 export const FIXED_SECTION = 'about' satisfies PageSection;
 
 /** Sections whose name is a link in the page navigation (template: tab). */
-export const TAB_SECTIONS: ReadonlySet<PageSection> = new Set([
-  'membership',
-  'posts',
-  'shop',
-  'courses',
-  'forum',
-]);
+export const TAB_SECTION_LIST = ['membership', 'posts', 'shop', 'courses', 'forum'] as const;
+export type TabSection = (typeof TAB_SECTION_LIST)[number];
+export const TAB_SECTIONS: ReadonlySet<PageSection> = new Set(TAB_SECTION_LIST);
+
+/**
+ * Each tab is a view of its own below the page's address (F-91 point 3):
+ * «Start» at the root, the others at these paths.
+ */
+export const TAB_PATHS = {
+  membership: 'mitgliedschaft',
+  posts: 'beitraege',
+  shop: 'shop',
+  courses: 'kurse',
+  forum: 'forum',
+} as const satisfies Record<TabSection, string>;
+
+export function isTabSection(section: string): section is TabSection {
+  return (TAB_SECTION_LIST as readonly string[]).includes(section);
+}
+
+/** The tab whose path is `path` (without slashes); null for any other path. */
+export function tabOfPath(path: string): TabSection | null {
+  return TAB_SECTION_LIST.find((section) => TAB_PATHS[section] === path) ?? null;
+}
+
+/** The address of a post on its page: in «Beiträge», at the post's anchor. */
+export function postPath(postId: string): string {
+  return `/${TAB_PATHS.posts}#beitrag-${postId}`;
+}
 
 /**
  * Sections that are on the page by the page's own switch, not by an area
@@ -193,6 +215,22 @@ export function moveSection(
 }
 
 /**
+ * Puts a section at a place among those on the page (F-91: dragging or the
+ * arrow keys on its grip); the others keep their order. A place past the
+ * end means the end.
+ */
+export function placeSection(
+  shown: readonly PageSection[],
+  section: PageSection,
+  index: number,
+): PageSection[] {
+  if (!shown.includes(section)) return [...shown];
+  const rest = shown.filter((entry) => entry !== section);
+  const at = Math.max(0, Math.min(Math.trunc(index), rest.length));
+  return [...rest.slice(0, at), section, ...rest.slice(at)];
+}
+
+/**
  * Adds a section (template: addSection). New sections go to their usual
  * place while the creator has not moved anything; otherwise to the end, so
  * an order the creator chose stays as it is. With `at`, the section goes to
@@ -284,4 +322,27 @@ export function isVisibleForFans(section: PageSection, content: FanContent): boo
     case 'events':
       return false;
   }
+}
+
+/**
+ * The tier marked «Beliebt» on the page (F-91 point 2): the one with the
+ * most new members in the period the configuration sets. It takes at least
+ * one new member and two tiers to choose from; on a tie the tier first on
+ * the page wins. `tierIds` are the tiers fans see, in their order.
+ */
+export function popularTier(
+  tierIds: readonly string[],
+  newMembers: ReadonlyMap<string, number>,
+): string | null {
+  if (tierIds.length < 2) return null;
+  let best: string | null = null;
+  let most = 0;
+  for (const id of tierIds) {
+    const count = newMembers.get(id) ?? 0;
+    if (count > most) {
+      best = id;
+      most = count;
+    }
+  }
+  return best;
 }

@@ -1,4 +1,5 @@
 import { IntlMessageFormat } from 'intl-messageformat';
+import { parseText, plainText, type Inline } from '@aera/domain';
 import { messages, type Locale } from '@aera/i18n';
 import type { EmailJob } from './jobs.js';
 
@@ -190,7 +191,7 @@ function payoutSetup(job: Extract<EmailJob, { kind: 'payout_setup' }>, t: Catalo
   return { subject: format(job.locale, texts.subject, values), text, html };
 }
 
-/** Paragraphs of a post's text: blank lines part them, single breaks stay. */
+/** Paragraphs of a text: blank lines part them, single breaks stay. */
 function paragraphs(text: string): string[] {
   return text
     .split(/\n{2,}/u)
@@ -198,10 +199,35 @@ function paragraphs(text: string): string[] {
     .filter((part) => part !== '');
 }
 
+/**
+ * A post's text with its marks (§31 part 3c) as e-mail HTML: every part is
+ * escaped, a link only leads to the http or https address the domain read.
+ */
+function postTextHtml(text: string): string[] {
+  const inline = (nodes: readonly Inline[]): string =>
+    nodes
+      .map((node) => {
+        if (node.kind === 'text') return escapeHtml(node.text);
+        const inner = inline(node.children);
+        if (node.kind === 'strong') return `<strong>${inner}</strong>`;
+        if (node.kind === 'em') return `<em>${inner}</em>`;
+        return `<a href="${escapeHtml(node.href)}" style="color:${INK}">${inner}</a>`;
+      })
+      .join('');
+  return parseText(text).map((block) =>
+    block.kind === 'paragraph'
+      ? `<p style="margin:0 0 16px">${block.lines.map(inline).join('<br>')}</p>`
+      : `<ul style="margin:0 0 16px;padding-left:22px">${block.items
+          .map((item) => `<li style="margin:0 0 4px">${inline(item)}</li>`)
+          .join('')}</ul>`,
+  );
+}
+
 function newPost(job: Extract<EmailJob, { kind: 'new_post' }>, t: Catalog): RenderedEmail {
   const texts = t.newPost;
   const values = { pageName: job.pageName, title: job.title ?? '' };
-  const parts = paragraphs(job.text);
+  const parts = postTextHtml(job.text);
+  const plain = plainText(job.text, { withAddress: true });
   const button = `<p style="margin:0 0 24px"><a href="${escapeHtml(job.postUrl)}" style="display:inline-block;background:${INK};color:#ffffff;text-decoration:none;font-weight:600;padding:14px 26px;border-radius:999px">${escapeHtml(texts.button)}</a></p>`;
   const unsubscribe = format(job.locale, texts.unsubscribe, values);
   const html = layout(
@@ -212,9 +238,7 @@ function newPost(job: Extract<EmailJob, { kind: 'new_post' }>, t: Catalog): Rend
       job.title === null
         ? ''
         : `<h1 style="margin:0 0 16px;font-size:24px;line-height:1.25;font-weight:600">${escapeHtml(job.title)}</h1>`,
-      ...parts.map(
-        (part) => `<p style="margin:0 0 16px">${escapeHtml(part).replaceAll('\n', '<br>')}</p>`,
-      ),
+      ...parts,
       job.whole
         ? ''
         : `<p style="margin:8px 0 24px;color:${MUTED}">${escapeHtml(texts.locked)}</p>`,
@@ -229,7 +253,7 @@ function newPost(job: Extract<EmailJob, { kind: 'new_post' }>, t: Catalog): Rend
     format(job.locale, texts.intro, values),
     '',
     ...(job.title === null ? [] : [job.title, '']),
-    ...parts.flatMap((part) => [part, '']),
+    ...(plain === '' ? [] : [plain, '']),
     ...(job.whole ? [] : [texts.locked, '']),
     `${texts.button}: ${job.postUrl}`,
     '',
@@ -517,6 +541,7 @@ function membershipNotice(
     price,
     date: day(job.date),
     from: job.from === null ? '' : day(job.from),
+    trial: job.event === 'joined' && job.trial ? 'yes' : 'no',
   };
   const body = format(job.locale, texts.body, values);
   const fact = format(job.locale, texts.fact, values);

@@ -6,11 +6,11 @@ import { livePage, makeStaff, newPerson, openAdminArea } from './support/staff';
 
 /**
  * The plan of a creator (F-12): in stage 1 an admin sets it in the support
- * area, with a reason for the log. On Pro the creator may hide «Erstellt mit
+ * area, with a reason for the log. On Pro the creator may hide «Betrieben mit
  * Aera» in the foot of the page (S-7); back on standard the line returns.
  */
 
-const madeWith = (page: Page) => page.getByText(/^Erstellt mit Aera$/);
+const madeWith = (page: Page) => page.getByText(/^Betrieben mit Aera$/);
 
 /** The admin sets the plan of the creator's page, with a reason. */
 async function setPlan(admin: Page, to: 'Pro' | 'Standard'): Promise<void> {
@@ -25,7 +25,7 @@ async function setPlan(admin: Page, to: 'Pro' | 'Standard'): Promise<void> {
 }
 
 test.describe('Tarif (F-12)', () => {
-  test('an admin sets Pro; the creator hides «Erstellt mit Aera»; standard brings it back', async ({
+  test('an admin sets Pro; the creator hides «Betrieben mit Aera»; standard brings it back', async ({
     browser,
     page,
   }) => {
@@ -38,7 +38,7 @@ test.describe('Tarif (F-12)', () => {
     // On the standard plan there is nothing to switch.
     await page.goto('/studio/einstellungen');
     await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
-    await expect(page.getByRole('switch', { name: '«Erstellt mit Aera» zeigen' })).toHaveCount(0);
+    await expect(page.getByRole('switch', { name: '«Betrieben mit Aera» zeigen' })).toHaveCount(0);
 
     // Support sets Pro, with a reason for the log.
     const person = await newPerson(browser, 'tarif-admin', page.viewportSize());
@@ -60,17 +60,17 @@ test.describe('Tarif (F-12)', () => {
 
     // The creator hides the line; the rest of the foot stays.
     await page.reload();
-    const shown = page.getByRole('switch', { name: '«Erstellt mit Aera» zeigen' });
+    const shown = page.getByRole('switch', { name: '«Betrieben mit Aera» zeigen' });
     await hydrated(shown);
     await expect(shown).toBeChecked();
     await shown.uncheck();
     await expect(
-      page.getByText('Der Hinweis «Erstellt mit Aera» ist ausgeblendet.'),
+      page.getByText('Der Hinweis «Betrieben mit Aera» ist ausgeblendet.'),
     ).toBeAttached();
     await expectNoBlockingFindings(page);
     await page.reload();
     await expect(
-      page.getByRole('switch', { name: '«Erstellt mit Aera» zeigen' }),
+      page.getByRole('switch', { name: '«Betrieben mit Aera» zeigen' }),
     ).not.toBeChecked();
     await page.goto(`${origin}/`);
     await expect(page.getByRole('heading', { name: 'Der erste Ton', level: 3 })).toBeVisible();
@@ -85,7 +85,7 @@ test.describe('Tarif (F-12)', () => {
     await expect(madeWith(page)).toBeVisible();
     await page.goto('/studio/einstellungen');
     await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible();
-    await expect(page.getByRole('switch', { name: '«Erstellt mit Aera» zeigen' })).toHaveCount(0);
+    await expect(page.getByRole('switch', { name: '«Betrieben mit Aera» zeigen' })).toHaveCount(0);
     await admin.page.context().close();
   });
 });

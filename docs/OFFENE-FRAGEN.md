@@ -27,6 +27,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-85 | Adresse des Supports, sobald die Domain feststeht (F-23). |
 | F-88 | Entscheiden, ob es «Jetzt auszahlen» geben soll und wer die Gebühr trägt (Gebührenmodell). |
 | F-89 | Sagen, wer «Top-Unterstützer» ist und was ein eigenes Segment können soll. |
+| F-90 | Sagen, ob die Stärke des Milchglases bei drei Stufen bleibt oder in Prozent einstellbar wird. |
 | F-86 | Entscheiden, ob der Namensvergleich aus F-53 entfällt oder ob Aera die Angaben selbst erhebt. |
 
 ## Übersicht
@@ -121,7 +122,10 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-87~~ | ~~Studio nach den Bildern vom 16.12.2026, Funktionen aus Stufe 2 und 3~~ | – | – | beantwortet |
 | F-88 | «Jetzt auszahlen»: Sofortauszahlung und ihre Gebühr | Teil 10 von Abschnitt 31 | vor Teil 10 | offen |
 | F-89 | Mitglieder: «Top-Unterstützer» und «Segment anlegen» | zwei Knöpfe in Teil 2c von Abschnitt 31 | – | offen |
+| F-90 | Stärke des Milchglases: drei Stufen oder Prozent | nichts | – | offen |
 | F-86 | Namensvergleich beim Auszahlungskonto unter 18 | nichts | vor 29 | offen |
+| ~~F-91~~ | ~~Seite und Fan-Ansicht nach den Bildern vom 17.12.2026~~ | – | – | beantwortet |
+| ~~F-92~~ | ~~Aktionen: Rabattcodes, Probezeit, Gratis-Monat~~ | – | – | beantwortet |
 
 ---
 
@@ -1709,3 +1713,38 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 - **Bis zur Antwort:** Beide Knöpfe fehlen. Alles andere auf dem Bild ist gebaut.
 - **Blockiert:** nur diese beiden Knöpfe in Teil 2c von Abschnitt 31.
 - **Antwort:** offen
+
+### F-90 Stärke des Milchglases: drei Stufen oder Prozent
+- **Frage:** Bleibt die Stärke des Milchglases bei drei Stufen («Leicht», «Mittel», «Stark»), oder soll sie in Prozent einstellbar sein, wie auf dem Bild «Beitrag bearbeiten» (Regler mit «60 %»)?
+- **Hintergrund:**
+  - PRD M-7 nennt drei Stärken. Der Medien-Dienst rechnet für jedes gesperrte Bild genau drei verschwommene Fassungen (`blur-1` bis `blur-3`); der Server liefert nur diese aus, nie das Original (Regel 4).
+  - Eine Stärke in Prozent hiesse: entweder für jeden Wert eine eigene Fassung rechnen und speichern, oder den Prozentwert auf eine der drei Fassungen runden. Das Zweite sähe genau gleich aus wie heute, würde aber eine Genauigkeit vortäuschen, die es nicht gibt.
+- **Vorschlag:** Bei drei Stufen bleiben. Im Editor ist die Stärke ein Regler wie auf dem Bild, mit drei Rasten; neben dem Regler steht der Name der Stufe statt einer Prozentzahl.
+- **Bis zur Antwort:** So gebaut (Teil 3a von Abschnitt 31).
+- **Blockiert:** nichts.
+- **Antwort:** offen
+
+### ~~F-91 Seite und Fan-Ansicht nach den Bildern vom 17.12.2026~~
+- **Auftrag (Alexander, 17.12.2026, im Chat, mit drei Bildern):** «Wenn du fertig bist, dann Passe noch die Ansichten von "Seite" und "Als Fan Ansehen" an! Erstelle alles wie auf den Bildern zusehen ist Bild 1, Bild 2 und Bild 3 zeigt die Beiden ansichten! Wenn Funktionen von den Bildern fehlen, erstelle sie!»
+- **Die Bilder** liegen in `vorlagen/seite-2026-12-17/`: Bild 1 die Seite im Bearbeitungsmodus (Abschnitte links, Seite in der Mitte, rechts «Deine Seite ist live.» mit Kennzahlen und «Als Nächstes»), Bild 2 «Als Fan ansehen» mit «Ansehen als» und Spalte rechts, Bild 3 die öffentliche Seite mit Kopfleiste für Besucher. Übernommen werden Aussehen, Aufbau, Wortlaut und Funktionen, nicht die Zahlen und Namen.
+- **Was das ändert:** Für Seite und Fan-Ansicht gelten diese Bilder statt der Vorlage «Aera Mein Bereich». Das Onboarding folgt weiter seiner Vorlage, das Studio den Bildern vom 16.12.2026 (F-87).
+- **Rückfragen und Antworten (17.12.2026, im Chat):**
+  1. **Zahl der Mitglieder auf der Seite:** «Creator kann ausblenden». Sie steht wie auf dem Bild da; in den Einstellungen gibt es einen Schalter, um sie auszublenden.
+  2. **«Beliebt»:** «Das soll vom System bestimmt werden. Wer in Zeitraum x viele follower usw. Bekommt wird mit Beliebt gekennzeichnet». Umgesetzt (Entscheid Claude zu den Einzelheiten): Die Stufe mit den meisten neuen Mitgliedschaften in den letzten 30 Tagen trägt das Schild, sofern es mindestens eine gibt und die Seite mindestens zwei Stufen zeigt. Bei Gleichstand gilt die Stufe, die auf der Seite weiter vorne steht. Der Zeitraum ist Konfiguration (`POPULAR_TIER_DAYS`).
+  3. **Reiter:** «Eigene Ansicht je Reiter». «Start» zeigt die Übersicht; Mitgliedschaft, Beiträge, Shop und Forum haben je eine eigene Ansicht mit eigener Adresse.
+  4. **Ausblenden:** «Auge blendet aus, Entfernen bleibt». Ein ausgeblendeter Abschnitt behält seinen Inhalt und ist für Fans unsichtbar; Entfernen gibt es weiter unter «Bearbeiten» des Abschnitts.
+- **Umsetzung:** BAUPLAN Abschnitt 32. Teile, die Daten aus Abschnitt 31 brauchen (Forum, nächster Stream, verknüpfte Kanäle), erscheinen mit dem jeweiligen Teil von Abschnitt 31.
+
+### ~~F-92 Aktionen: Rabattcodes, Probezeit, Gratis-Monat~~
+- **Frage:** Was können Aktionscodes, wie lange gilt ihr Rabatt, wie läuft die Probezeit, und was tut «Gratis-Monat schenken»?
+- **Hintergrund:**
+  - Das Bild «Angebote» vom 16.12.2026 zeigt die Karte «Aktionen» mit Codes («20 % auf Atelier, bis 31.12.», «7 Tage gratis testen, laufend») und der Zahl der Einlösungen.
+  - Das Bild «Mitglieder» zeigt «Gratis-Monat schenken».
+  - PRD E-10 nennt Probezeit, Rabattcodes, befristete Aktionen und Geschenk-Mitgliedschaften (Stufe 2), ohne Einzelheiten. Die alte Vorlage kannte Codes mit 3 bis 20 Zeichen (Buchstaben und Ziffern), Prozent und «Gültig bis».
+- **Antworten (Alexander, 17.12.2026, im Chat):**
+  1. **Art:** «Prozent oder Probezeit». Ein Code gibt entweder 5 bis 100 % Rabatt oder 1 bis 30 Tage gratis. Er gilt für eine Stufe oder alle Stufen, mit «Gültig bis» und auf Wunsch mit einer Höchstzahl an Einlösungen. Er ist nur für neue Mitglieder und nur einmal je Fan einlösbar.
+  2. **Dauer des Rabatts:** «Creator wählt». Je Code 1 bis 12 Monate oder «solange die Mitgliedschaft läuft». Startwert: 3 Monate.
+  3. **Probezeit:** «Mit Zahlungsart». Der Fan gibt beim Beitreten eine Zahlungsart an und bezahlt nichts. Er hat sofort vollen Zugang. 3 Tage vor dem Ende kommt eine E-Mail, danach wird abgebucht, ausser er hat gekündigt. Eine Probezeit je Fan und Seite.
+  4. **Gratis-Monat schenken:** «Zahlung verschieben». Die nächste Zahlung verschiebt sich um einen Monat, und der Zugang läuft weiter. Bei Jahresabos kommt ein Monat dazu. Das geht nur bei Mitgliedern, die gerade bezahlen: nicht pausiert und nicht in der Zahlungsrettung. Das Mitglied bekommt eine E-Mail. Es fliesst kein Geld, und es fällt keine Gebühr an.
+- **Umsetzung:** BAUPLAN Abschnitt 31, Teil 4.
+

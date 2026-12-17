@@ -12,6 +12,8 @@ import {
   liveMembershipUrl,
   membershipMessage,
   membershipPath,
+  promoCheckOf,
+  promoPrice,
   returnedMembership,
   withoutReturnedMembership,
   type JoinItem,
@@ -70,6 +72,11 @@ describe('what a fan joins (E-1, F-10)', () => {
     expect(initialJoinForm(true).pay).toBe('twint');
     expect(initialJoinForm(false).pay).toBe('checkout');
   });
+
+  it('opens with the interval chosen on the page, the month at first (F-91)', () => {
+    expect(initialJoinForm(false).interval).toBe('month');
+    expect(initialJoinForm(true, 'year')).toMatchObject({ interval: 'year', pay: 'twint' });
+  });
 });
 
 describe('the details of a join (F-64)', () => {
@@ -86,6 +93,7 @@ describe('the details of a join (F-64)', () => {
         returnUrl: 'https://mira.aera.test/',
         email: null,
         ageConfirmed: false,
+        promoCode: null,
       },
     });
     // TWINT only where it is offered; a year only where there is one.
@@ -156,5 +164,74 @@ describe('following the join (M-10, F-16)', () => {
     expect(withoutReturnedMembership(`https://mira.aera.test/?a=1&membership=${UUID}#top`)).toBe(
       '/?a=1#top',
     );
+  });
+});
+
+describe('a promo code in the join (F-92)', () => {
+  const item = {
+    tierId: 't1',
+    name: 'Atelier',
+    month: { amount: 1200, currency: 'CHF' },
+    year: { amount: 12000, currency: 'CHF' },
+  };
+  const context = {
+    signedIn: true,
+    twint: false,
+    locale: 'de-CH',
+    returnUrl: 'https://mira.aera.test/',
+  };
+
+  it('sends the code in capitals, refuses one that cannot be a code, and none when empty', () => {
+    const form = { ...initialJoinForm(false), promoCode: ' winter20 ' };
+    const checked = checkJoin(item, form, context);
+    expect(checked.ok && checked.request.promoCode).toBe('WINTER20');
+    expect(checkJoin(item, { ...form, promoCode: 'zu kurz!' }, context)).toEqual({
+      ok: false,
+      problems: { promo: 'unknown' },
+    });
+    const none = checkJoin(item, initialJoinForm(false), context);
+    expect(none.ok && none.request.promoCode).toBeNull();
+  });
+
+  it('checks a code for the rhythm the fan chose and reckons the price with it', () => {
+    expect(promoCheckOf(item, { interval: 'year', promoCode: 'winter20' })).toEqual({
+      code: 'WINTER20',
+      tierId: 't1',
+      interval: 'year',
+      currency: 'CHF',
+    });
+    expect(
+      promoCheckOf({ ...item, year: null }, { interval: 'year', promoCode: 'WINTER' }),
+    ).toEqual({ code: 'WINTER', tierId: 't1', interval: 'month', currency: 'CHF' });
+    expect(promoCheckOf(item, { interval: 'month', promoCode: 'x' })).toBeNull();
+    const quote = {
+      code: 'WINTER20',
+      kind: 'percent' as const,
+      percent: 20,
+      months: 3,
+      trialDays: null,
+    };
+    expect(promoPrice(item, 'month', quote)).toEqual({ amount: 960, currency: 'CHF' });
+    expect(promoPrice(item, 'year', { ...quote, percent: 33 })).toEqual({
+      amount: 8040,
+      currency: 'CHF',
+    });
+    // F-92 point 3: after a trial's free days, the full price.
+    expect(
+      promoPrice(item, 'month', {
+        code: 'TESTEN',
+        kind: 'trial',
+        percent: null,
+        months: null,
+        trialDays: 7,
+      }),
+    ).toEqual(joinPrice(item, 'month'));
+  });
+
+  it('knows why the API refuses a code', () => {
+    expect(joinFieldProblemOf('promo_used_up')).toEqual({ promo: 'used_up' });
+    expect(joinFieldProblemOf('promo_not_new')).toEqual({ promo: 'not_new' });
+    expect(joinFieldProblemOf('promo_unavailable')).toEqual({ promo: 'unavailable' });
+    expect(joinFieldProblemOf('promo_whatever')).toBeNull();
   });
 });

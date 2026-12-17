@@ -33,6 +33,7 @@ const base: ProviderSubscription = {
   paymentMethodId: 'pm_rules',
   pendingChange: null,
   couponIds: [],
+  trialEnd: null,
   latestInvoiceId: null,
   schedule: null,
 };
@@ -69,6 +70,7 @@ describe('membershipStateOf', () => {
       pause: null,
       change: null,
       pending: null,
+      trialEnd: null,
       at,
     });
     const canceled = await membershipStateOf(
@@ -77,6 +79,22 @@ describe('membershipStateOf', () => {
       priceOf,
     );
     expect(canceled).toMatchObject({ status: 'canceled', cancelAt: later, endedAt: later });
+  });
+
+  it('keeps the end of a running trial and caps it once the provider ends the trial', async () => {
+    const read = (status: ProviderSubscription['status'], trialEnd: Date | null) =>
+      membershipStateOf({ ...base, status, trialEnd }, at, priceOf);
+    await expect(read('trialing', later)).resolves.toMatchObject({
+      status: 'active',
+      trialEnd: later,
+    });
+    await expect(read('incomplete', later)).resolves.toMatchObject({ trialEnd: later });
+    // The provider charged or ended the membership before Aera's clock reached the planned end.
+    await expect(read('active', later)).resolves.toMatchObject({ trialEnd: at });
+    await expect(read('canceled', later)).resolves.toMatchObject({ trialEnd: at });
+    // A trial that is over by both clocks keeps its end.
+    await expect(read('active', start)).resolves.toMatchObject({ trialEnd: start });
+    await expect(read('active', null)).resolves.toMatchObject({ trialEnd: null });
   });
 
   it('counts a planned pause and change while the plan runs, and a waiting change', async () => {

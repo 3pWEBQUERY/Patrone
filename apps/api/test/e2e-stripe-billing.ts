@@ -178,11 +178,12 @@ interface Discount {
   readonly id: string;
   readonly coupon: string;
   readonly start: number;
-  readonly end: number;
+  /** Null: for good (a coupon «forever»). */
+  readonly end: number | null;
 }
 
 type SubscriptionStatus =
-  'incomplete' | 'incomplete_expired' | 'active' | 'past_due' | 'paused' | 'canceled';
+  'incomplete' | 'incomplete_expired' | 'trialing' | 'active' | 'past_due' | 'paused' | 'canceled';
 
 interface Subscription {
   readonly id: string;
@@ -196,6 +197,8 @@ interface Subscription {
   periodEnd: number;
   cancelAt: number | null;
   endedAt: number | null;
+  /** The end of a trial (F-92, point 3); null without one. */
+  readonly trialEnd: number | null;
   paymentMethod: string | null;
   pending: { price: string; expiresAt: number; invoice: string } | null;
   discount: Discount | null;
@@ -234,9 +237,14 @@ interface Schedule {
 interface Coupon {
   readonly id: string;
   readonly percentOff: number;
-  readonly months: number;
+  /** Null: «forever». */
+  readonly months: number | null;
   readonly created: number;
 }
+
+/** Whether a discount has run out by `at`. */
+const discountOver = (discount: Discount, at: number) =>
+  discount.end !== null && discount.end <= at;
 
 const realNow = () => seconds(new Date());
 
@@ -313,9 +321,19 @@ export function createBilling(outbox: Outbox) {
     return schedule?.status === 'active' ? schedule : null;
   }
 
+  /** A coupon on a subscription from `start`, for its months or for good. */
+  function discountFrom(coupon: Coupon, start: number): Discount {
+    return {
+      id: id('di'),
+      coupon: coupon.id,
+      start,
+      end: coupon.months === null ? null : endOf(start, 'month', coupon.months),
+    };
+  }
+
   function discountOn(subscription: Subscription, amount: number, at: number): number {
     const discount = subscription.discount;
-    if (discount === null || discount.end <= at) return 0;
+    if (discount === null || discountOver(discount, at)) return 0;
     const coupon = coupons.get(discount.coupon);
     return coupon === undefined ? 0 : Math.round((amount * coupon.percentOff) / 100);
   }
@@ -455,11 +473,12 @@ export function createBilling(outbox: Outbox) {
     switch (purpose.kind) {
       case 'start':
       case 'cycle':
-        if (subscription.status === 'past_due') {
+        if (subscription.status === 'past_due' || subscription.status === 'trialing') {
           subscription.status = 'active';
           subscriptionEvent(subscription, 'updated');
         } else if (subscription.status === 'incomplete') {
-          subscription.status = 'active';
+          // A trial's first invoice is over nothing: the trial starts with it.
+          subscription.status = subscription.trialEnd === null ? 'active' : 'trialing';
         }
         return;
       case 'resume': {
@@ -528,7 +547,7 @@ export function createBilling(outbox: Outbox) {
     const phase = schedule?.phases.find((entry) => entry.start === at);
     const price = priceOf(phase?.price ?? subscription.price);
     const end = endOf(at, price.interval);
-    if (subscription.discount !== null && subscription.discount.end <= at) {
+    if (subscription.discount !== null && discountOver(subscription.discount, at)) {
       subscription.discount = null;
     }
     subscription.price = price.id;
@@ -580,7 +599,11 @@ export function createBilling(outbox: Outbox) {
     for (const subscription of subscriptions.values()) {
       if (subscription.customer !== customerId) continue;
       const pause = activeSchedule(subscription)?.pause ?? null;
-      if (subscription.status === 'active' || subscription.status === 'past_due') {
+      if (
+        subscription.status === 'active' ||
+        subscription.status === 'trialing' ||
+        subscription.status === 'past_due'
+      ) {
         const { cancelAt, periodEnd } = subscription;
         if (cancelAt !== null && cancelAt <= now) {
           due.push({ at: cancelAt, rank: 0, run: () => end(subscription, cancelAt) });
@@ -748,6 +771,7 @@ export function createBilling(outbox: Outbox) {
       cancel_at: subscription.cancelAt,
       cancel_at_period_end: false,
       ended_at: subscription.endedAt,
+      trial_end: subscription.trialEnd,
       default_payment_method: subscription.paymentMethod,
       pending_update:
         pending === null
@@ -960,8 +984,12 @@ export function createBilling(outbox: Outbox) {
     price: Price;
     metadata: Record<string, string>;
     paymentMethod: string | null;
+    coupon: Coupon | null;
+    /** A trial's free days (F-92, point 3): its first invoice is over nothing. */
+    trialDays: number | null;
   }): { subscription: Subscription; invoice: Invoice } {
     const now = nowOf(input.customer);
+    const trialEnd = input.trialDays === null ? null : now + input.trialDays * DAY;
     const subscription: Subscription = {
       id: id('sub'),
       customer: input.customer,
@@ -971,12 +999,13 @@ export function createBilling(outbox: Outbox) {
       status: 'incomplete',
       price: input.price.id,
       periodStart: now,
-      periodEnd: endOf(now, input.price.interval),
+      periodEnd: trialEnd ?? endOf(now, input.price.interval),
       cancelAt: null,
       endedAt: null,
+      trialEnd,
       paymentMethod: input.paymentMethod,
       pending: null,
-      discount: null,
+      discount: input.coupon === null ? null : discountFrom(input.coupon, now),
       latestInvoice: null,
       schedule: null,
     };
@@ -985,7 +1014,7 @@ export function createBilling(outbox: Outbox) {
       subscription,
       [
         {
-          amount: input.price.amount,
+          amount: trialEnd === null ? input.price.amount : 0,
           start: subscription.periodStart,
           end: subscription.periodEnd,
           price: input.price.id,
@@ -994,6 +1023,7 @@ export function createBilling(outbox: Outbox) {
       ],
       'subscription_create',
       { kind: 'start' },
+      trialEnd === null ? discountOn(subscription, input.price.amount, now) : 0,
     );
     return { subscription, invoice };
   }
@@ -1008,6 +1038,10 @@ export function createBilling(outbox: Outbox) {
     metadata: Record<string, string>;
     method: Method;
     authenticate: boolean;
+    /** A promo code's coupon (F-92), as the checkout was opened with it. */
+    coupon: string | null;
+    /** A trial code's free days (F-92, point 3). */
+    trialDays: number | null;
   }): string {
     const method = newMethod(input.customer, input.method, input.authenticate);
     const { subscription, invoice } = newSubscription({
@@ -1015,6 +1049,8 @@ export function createBilling(outbox: Outbox) {
       price: priceOf(input.price),
       metadata: input.metadata,
       paymentMethod: method.id,
+      coupon: input.coupon === null ? null : (coupons.get(input.coupon) ?? null),
+      trialDays: input.trialDays,
     });
     collect(invoice, method.id, 'checkout');
     subscriptionEvent(subscription, 'created');
@@ -1090,11 +1126,27 @@ export function createBilling(outbox: Outbox) {
     if (text(form, 'payment_behavior') !== 'allow_incomplete') {
       return invalid('The stand-in creates subscriptions with allow_incomplete only');
     }
+    const couponId = text(form, 'discounts', '0', 'coupon');
+    const coupon = couponId === undefined ? null : (coupons.get(couponId) ?? null);
+    if (couponId !== undefined && coupon === null) return missing('coupon');
+    const trial = text(form, 'trial_period_days');
+    const trialDays = trial === undefined ? null : Number(trial);
+    if (trialDays !== null && (!Number.isSafeInteger(trialDays) || trialDays < 1)) {
+      return invalid('Invalid trial_period_days');
+    }
+    if (
+      trialDays !== null &&
+      text(form, 'trial_settings', 'end_behavior', 'missing_payment_method') !== 'cancel'
+    ) {
+      return invalid('A trial ends without a method by canceling');
+    }
     const { subscription, invoice } = newSubscription({
       customer: customer.id,
       price,
       metadata: stringsOf(form.metadata),
       paymentMethod: methodId,
+      coupon,
+      trialDays,
     });
     collect(invoice, methodId);
     subscriptionEvent(subscription, 'created');
@@ -1170,13 +1222,7 @@ export function createBilling(outbox: Outbox) {
     if (coupon !== undefined) {
       const found = coupons.get(coupon);
       if (found === undefined) return missing('coupon');
-      const now = nowOf(subscription.customer);
-      subscription.discount = {
-        id: id('di'),
-        coupon: found.id,
-        start: now,
-        end: endOf(now, 'month', found.months),
-      };
+      subscription.discount = discountFrom(found, nowOf(subscription.customer));
     }
     const methodId = text(form, 'default_payment_method');
     if (methodId !== undefined) {
@@ -1377,9 +1423,13 @@ export function createBilling(outbox: Outbox) {
       );
     }
     const percentOff = Number(text(form, 'percent_off'));
-    const months = Number(text(form, 'duration_in_months'));
-    if (text(form, 'duration') !== 'repeating' || !Number.isSafeInteger(months) || months < 1) {
-      return invalid('The stand-in knows repeating coupons only');
+    const duration = text(form, 'duration');
+    const months = duration === 'forever' ? null : Number(text(form, 'duration_in_months'));
+    if (
+      (duration !== 'repeating' && duration !== 'forever') ||
+      (months !== null && (!Number.isSafeInteger(months) || months < 1))
+    ) {
+      return invalid('The stand-in knows repeating and forever coupons only');
     }
     if (!Number.isSafeInteger(percentOff) || percentOff < 1 || percentOff > 100) {
       return invalid('percent_off must be 1 to 100');
@@ -1392,7 +1442,7 @@ export function createBilling(outbox: Outbox) {
         id: coupon.id,
         object: 'coupon',
         percent_off: percentOff,
-        duration: 'repeating',
+        duration: months === null ? 'forever' : 'repeating',
         duration_in_months: months,
         valid: true,
         created: coupon.created,
@@ -1609,7 +1659,10 @@ export function createBilling(outbox: Outbox) {
       discount:
         subscription.discount === null || coupon === undefined
           ? null
-          : { percentOff: coupon.percentOff, until: iso(subscription.discount.end) },
+          : {
+              percentOff: coupon.percentOff,
+              until: subscription.discount.end === null ? null : iso(subscription.discount.end),
+            },
       invoices: [...invoices.values()]
         .filter((invoice) => invoice.subscription === subscription.id)
         .map((invoice) => ({
@@ -1792,6 +1845,8 @@ export function createBilling(outbox: Outbox) {
       return price === undefined ? undefined : { amount: price.amount, currency: price.currency };
     },
     hasCustomer: (customerId: string) => customers.has(customerId),
+    /** The percentage of a coupon a checkout is opened with (F-92). */
+    couponPercent: (couponId: string) => coupons.get(couponId)?.percentOff,
     /** An invoice's payment that went through, by its intent or charge (section 22). */
     paidCharge: (
       of: { readonly intent: string } | { readonly charge: string },

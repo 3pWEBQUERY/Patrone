@@ -42,38 +42,43 @@ export function GlassFields({
   ids,
   textProblem,
   firstRef,
+  wordsOnly = false,
 }: {
   value: GlassSettings;
   onChange: (next: GlassSettings) => void;
   ids: (key: string) => string;
   textProblem: GlassTextProblem | null;
   firstRef?: RefObject<HTMLInputElement | null>;
+  /** Only the words over the glass and the details: the studio's editor has the rest beside. */
+  wordsOnly?: boolean;
 }) {
   const t = useTranslations('glass');
   const posts = useTranslations('posts');
   return (
     <>
-      <fieldset className={styles.fieldset}>
-        <legend>{t('strength')}</legend>
-        <div className={styles.choices}>
-          {GLASS_STRENGTHS.map((strength: GlassStrength, index) => (
-            <label key={strength} className={styles.choice}>
-              <input
-                ref={index === 0 ? firstRef : undefined}
-                id={ids(`strength-${strength}`)}
-                type="radio"
-                name={ids('strength')}
-                value={strength}
-                checked={value.strength === strength}
-                onChange={() => onChange({ ...value, strength })}
-              />
-              <i aria-hidden="true" />
-              <b>{t(`strengths.${strength}`)}</b>
-              <small>{t(`strengthsText.${strength}`)}</small>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      {!wordsOnly && (
+        <fieldset className={styles.fieldset}>
+          <legend>{t('strength')}</legend>
+          <div className={styles.choices}>
+            {GLASS_STRENGTHS.map((strength: GlassStrength, index) => (
+              <label key={strength} className={styles.choice}>
+                <input
+                  ref={index === 0 ? firstRef : undefined}
+                  id={ids(`strength-${strength}`)}
+                  type="radio"
+                  name={ids('strength')}
+                  value={strength}
+                  checked={value.strength === strength}
+                  onChange={() => onChange({ ...value, strength })}
+                />
+                <i aria-hidden="true" />
+                <b>{t(`strengths.${strength}`)}</b>
+                <small>{t(`strengthsText.${strength}`)}</small>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <TextField
         id={ids('glass-text')}
         label={t('text')}
@@ -111,29 +116,31 @@ export function GlassFields({
           </p>
         )}
       </fieldset>
-      <fieldset className={styles.fieldset} aria-describedby={ids('teaser-hint')}>
-        <legend>{t('teaser')}</legend>
-        <p className={offerStyles.hint} id={ids('teaser-hint')}>
-          {t('teaserHint', { mark: posts('mark') })}
-        </p>
-        <div className={styles.choices}>
-          {TEASER_LENGTHS.map((teaser: TeaserLength) => (
-            <label key={teaser} className={styles.choice}>
-              <input
-                id={ids(`teaser-${teaser}`)}
-                type="radio"
-                name={ids('teaser')}
-                value={teaser}
-                checked={value.teaser === teaser}
-                onChange={() => onChange({ ...value, teaser })}
-              />
-              <i aria-hidden="true" />
-              <b>{t(`teasers.${teaser}`)}</b>
-              <small>{t(`teasersText.${teaser}`)}</small>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      {!wordsOnly && (
+        <fieldset className={styles.fieldset} aria-describedby={ids('teaser-hint')}>
+          <legend>{t('teaser')}</legend>
+          <p className={offerStyles.hint} id={ids('teaser-hint')}>
+            {t('teaserHint', { mark: posts('mark') })}
+          </p>
+          <div className={styles.choices}>
+            {TEASER_LENGTHS.map((teaser: TeaserLength) => (
+              <label key={teaser} className={styles.choice}>
+                <input
+                  id={ids(`teaser-${teaser}`)}
+                  type="radio"
+                  name={ids('teaser')}
+                  value={teaser}
+                  checked={value.teaser === teaser}
+                  onChange={() => onChange({ ...value, teaser })}
+                />
+                <i aria-hidden="true" />
+                <b>{t(`teasers.${teaser}`)}</b>
+                <small>{t(`teasersText.${teaser}`)}</small>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
     </>
   );
 }

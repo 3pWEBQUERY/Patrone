@@ -155,7 +155,7 @@ test('the studio «Community» with the inbox', async ({ page, browser }, info) 
 
   // One conversation open, with the form.
   await page.getByRole('button', { name: /Unterhaltung mit .*frage-/ }).click();
-  await expect(page.getByRole('heading', { name: /Unterhaltung mit/ })).toBeFocused();
+  await expect(page.getByRole('heading', { name: /frage-/ })).toBeFocused();
   await expectNoBlockingFindings(page);
   await alone(page, 'unterhaltung', width);
 
@@ -167,7 +167,12 @@ test('the studio «Community» with the inbox', async ({ page, browser }, info) 
     .fill('Eine alte Gibson aus den Siebzigern.');
   await page.getByRole('button', { name: 'Antwort senden' }).click();
   await expect(page.getByText('Eine alte Gibson aus den Siebzigern.')).toBeVisible();
-  await expect(page.getByText('Beantwortet', { exact: true }).first()).toBeVisible();
+  await expect(
+    page
+      .locator('[data-author="fan"]')
+      .filter({ hasText: 'Welche Gitarre spielst du auf dem neuen Album?' })
+      .getByText('Beantwortet', { exact: true }),
+  ).toBeVisible();
   await expectNoBlockingFindings(page);
   await openPrototype(templateTab, true);
   await pair(page, 'beantwortet', width, await shot(templateTab), await shot(page));

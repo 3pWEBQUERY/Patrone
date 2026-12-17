@@ -16,6 +16,7 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
+    "@aera/domain": "workspace:*",
     "@aera/i18n": "workspace:*",
     "intl-messageformat": "^12.2.1",
     "ioredis": "^6.1.1",

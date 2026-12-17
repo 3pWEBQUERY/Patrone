@@ -5,6 +5,7 @@ import {
   ProviderError,
   type InvoiceAttempt,
   type InvoicePayOutcome,
+  type MembershipDiscount,
   type NewCustomer,
   type NewMembershipCheckout,
   type NewPlanPrice,
@@ -73,6 +74,31 @@ const PAYMENT_EXPAND = ['latest_charge.balance_transaction'];
 /** The coupon for a discount of `percent` for `months`. Exported for tests. */
 export function retentionCouponId(percent: number, months: number): string {
   return `aera-retention-${String(percent)}-${String(months)}`;
+}
+
+/**
+ * The coupon for a promo code's discount (F-92): `percent` for `months`,
+ * or for good. Shared by every code with the same terms. Exported for tests.
+ */
+export function promoCouponId(discount: MembershipDiscount): string {
+  return `aera-promo-${String(discount.percent)}-${discount.months === null ? 'forever' : String(discount.months)}`;
+}
+
+/**
+ * A promo code's trial (F-92, point 3): days without payment; should the
+ * payment method be missing at its end, the subscription ends rather than
+ * waiting for a payment.
+ */
+function trialOf(days: number | null | undefined): {
+  trial_period_days?: number;
+  trial_settings?: { end_behavior: { missing_payment_method: 'cancel' } };
+} {
+  if (days === undefined || days === null) return {};
+  wholePositive(days, 'A trial’s days', 730);
+  return {
+    trial_period_days: days,
+    trial_settings: { end_behavior: { missing_payment_method: 'cancel' } },
+  };
 }
 
 function known<T extends string>(
@@ -174,6 +200,7 @@ export function toSubscription(subscription: Stripe.Subscription): ProviderSubsc
             expiresAt: new Date(pending.expires_at * 1000),
           },
     couponIds: coupons.filter((coupon): coupon is string => coupon !== null),
+    trialEnd: fromSeconds(subscription.trial_end),
     latestInvoiceId: idOf(subscription.latest_invoice),
     schedule: schedule === null ? null : toSchedule(schedule),
   };
@@ -330,6 +357,37 @@ export function membershipMethods(
     return toSubscription(await stripe.subscriptions.retrieve(id, { expand: SUBSCRIPTION_EXPAND }));
   }
 
+  /** Makes a coupon of the platform once; one made before, for another membership, is used. */
+  async function ensureCoupon(params: Stripe.CouponCreateParams & { id: string }): Promise<void> {
+    try {
+      await stripe.coupons.create(params, { idempotencyKey: `coupon:${params.id}` });
+    } catch (error) {
+      if (!(
+        error instanceof Stripe.errors.StripeError && error.code === 'resource_already_exists'
+      )) {
+        throw error;
+      }
+    }
+  }
+
+  /** The coupon of a promo code's discount (F-92), made if needed. */
+  async function promoCoupon(discount: MembershipDiscount): Promise<string> {
+    wholePositive(discount.percent, 'A discount in percent', 100);
+    if (discount.months !== null) wholePositive(discount.months, 'A discount’s months', 36);
+    const id = promoCouponId(discount);
+    await ensureCoupon(
+      discount.months === null
+        ? { id, percent_off: discount.percent, duration: 'forever' }
+        : {
+            id,
+            percent_off: discount.percent,
+            duration: 'repeating',
+            duration_in_months: discount.months,
+          },
+    );
+    return id;
+  }
+
   /** Reads the subscription, does the work, and reads it again. */
   function act(
     input: SubscriptionAction,
@@ -459,7 +517,11 @@ export function membershipMethods(
             customer: input.customerId,
             client_reference_id: input.subscriptionId,
             metadata,
-            subscription_data: { billing_mode: { type: 'flexible' }, metadata },
+            subscription_data: {
+              billing_mode: { type: 'flexible' },
+              metadata,
+              ...trialOf(input.trialDays),
+            },
             locale: locale(input.locale),
             expires_at: toSeconds(input.expiresAt),
             adaptive_pricing: { enabled: false },
@@ -467,6 +529,13 @@ export function membershipMethods(
             // Stripe Tax keeps the address the fan gives with the customer.
             ...(input.automaticTax ? { customer_update: { address: 'auto' as const } } : {}),
             ...(input.excludeTwint ? { excluded_payment_method_types: ['twint' as const] } : {}),
+            ...(input.discount === undefined || input.discount === null
+              ? {}
+              : { discounts: [{ coupon: await promoCoupon(input.discount) }] }),
+            // Even at 100 % or in a trial the fan gives a payment method for later.
+            ...((input.discount ?? null) !== null || (input.trialDays ?? null) !== null
+              ? { payment_method_collection: 'always' as const }
+              : {}),
             integration_identifier: MEMBERSHIP_FLOW,
           },
           { idempotencyKey: input.idempotencyKey },
@@ -491,6 +560,10 @@ export function membershipMethods(
             payment_behavior: 'allow_incomplete',
             billing_mode: { type: 'flexible' },
             automatic_tax: { enabled: input.automaticTax },
+            ...(input.discount === undefined || input.discount === null
+              ? {}
+              : { discounts: [{ coupon: await promoCoupon(input.discount) }] }),
+            ...trialOf(input.trialDays),
             metadata,
             expand: SUBSCRIPTION_EXPAND,
           },
@@ -696,23 +769,12 @@ export function membershipMethods(
         wholePositive(input.percent, 'A discount in percent', 100);
         wholePositive(input.months, 'A discount’s months', 36);
         const coupon = retentionCouponId(input.percent, input.months);
-        try {
-          await stripe.coupons.create(
-            {
-              id: coupon,
-              percent_off: input.percent,
-              duration: 'repeating',
-              duration_in_months: input.months,
-            },
-            { idempotencyKey: `coupon:${coupon}` },
-          );
-        } catch (error) {
-          // Made before, for another membership.
-          if (!(
-            error instanceof Stripe.errors.StripeError && error.code === 'resource_already_exists'
-          ))
-            throw error;
-        }
+        await ensureCoupon({
+          id: coupon,
+          percent_off: input.percent,
+          duration: 'repeating',
+          duration_in_months: input.months,
+        });
         await stripe.subscriptions.update(
           input.id,
           { discounts: [{ coupon }] },

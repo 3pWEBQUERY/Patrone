@@ -329,7 +329,8 @@ describe('the profile preview', () => {
   it('shows the card, «Über mich» and the newest post a guest may read', async () => {
     const scene = await page(`Vorschau ${unique('v')}`, { about: 'Ich spiele Geige.' });
     const open = await post(scene, 'Offen für alle', PUBLIC, at(-5 * HOUR), {
-      freeBody: 'Der Bogen ist neu.\n\nDie Saiten  noch nicht.',
+      // The marks (§31 part 3c) do not reach the card.
+      freeBody: 'Der **Bogen** ist [neu](https://geige.ch).\n\nDie Saiten  noch nicht.',
       lockedBody: 'Unter der Marke',
     });
     await post(scene, 'Nur für Mitglieder', MEMBERS, at(-2 * HOUR));

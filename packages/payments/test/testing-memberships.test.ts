@@ -6,7 +6,7 @@ import { createMemoryProvider } from '../src/testing.js';
 
 const CREATOR = '0193b5a0-0000-7000-8000-000000000001';
 
-async function joined(method: 'card' | 'twint' = 'card') {
+async function joined(method: 'card' | 'twint' = 'card', trialDays: number | null = null) {
   const provider = createMemoryProvider();
   const customerId = await provider.createCustomer({
     userId: 'user-1',
@@ -35,6 +35,8 @@ async function joined(method: 'card' | 'twint' = 'card') {
     expiresAt: new Date(Date.now() + 3600_000),
     automaticTax: false,
     excludeTwint: false,
+    discount: null,
+    trialDays,
     idempotencyKey: 'membership-checkout/1',
   });
   const result = provider.completeMembershipCheckout(checkout.id, {
@@ -86,6 +88,41 @@ describe('the memory provider for memberships', () => {
     ).toBe(customerId);
     expect(provider.planPrices.get(price)?.amount).toBe(500);
     expect(() => provider.completeMembershipCheckout(checkout.id, { kind: 'paid' })).toThrow();
+  });
+
+  it('begins a trial with an invoice of nothing and charges the price when it ends (F-92)', async () => {
+    const { provider, checkout, subscription, invoice, customerId, price } = await joined(
+      'card',
+      7,
+    );
+    expect(checkout).toMatchObject({ status: 'complete', amount: 0 });
+    const end = new Date('2026-12-19T09:00:00.000Z');
+    expect(subscription).toMatchObject({ status: 'trialing', periodEnd: end, trialEnd: end });
+    expect(invoice).toMatchObject({ status: 'paid', total: 0, amountPaid: 0, payment: null });
+    const renewed = provider.renew(subscription.id);
+    expect(renewed.subscription).toMatchObject({
+      status: 'active',
+      periodStart: end,
+      trialEnd: end,
+    });
+    expect(renewed.invoice).toMatchObject({
+      billingReason: 'subscription_cycle',
+      amountPaid: 500,
+      periodStart: end,
+    });
+    // A stored payment method: the same trial without a checkout.
+    const direct = await provider.createSubscription({
+      subscriptionId: 'membership-2',
+      creatorId: CREATOR,
+      customerId,
+      providerPriceId: price,
+      paymentMethodId: 'pm_saved',
+      automaticTax: false,
+      trialDays: 1,
+      idempotencyKey: 'subscription/membership-2',
+    });
+    expect(direct.status).toBe('trialing');
+    expect(direct.trialEnd).not.toBeNull();
   });
 
   it('keeps one TWINT mandate and charges it for a second membership (criterion 3)', async () => {

@@ -9,6 +9,7 @@ import {
   attachMembershipCheckout,
   attachProviderSubscription,
   createPrismaClient,
+  createPromoCode,
   databaseFromClient,
   findMembership,
   findRecovery,
@@ -68,6 +69,7 @@ import {
 } from '../src/memberships.js';
 import { creatorPageUrl, recoveryMailJobId } from '../src/membership-mail.js';
 import { processEvent, startPaymentsWorker, type PaymentsDeps } from '../src/payments.js';
+import { sendTrialReminder, sweepTrials, trialMailJobId } from '../src/trials.js';
 import {
   endExpiredRecovery,
   FAIL_MAIL_LATE_MS,
@@ -149,6 +151,7 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     },
     platform: PLATFORM,
     recovery: RECOVERY,
+    trial: { reminderDays: 3 },
     streamAlertEvents: {
       async changed(event) {
         alertsHeard.push(event);
@@ -293,6 +296,9 @@ async function join(
     plan?: 'monthly' | 'premiumMonthly';
     customerId?: string;
     note?: boolean;
+    promo?: { id: string; percent: number; months: number | null };
+    /** A trial code's free days (F-92, point 3). */
+    trial?: { id: string; days: number };
   } = {},
 ): Promise<{ membership: MembershipRow; checkoutId: string; customerId: string }> {
   const buyer = options.buyer ?? signedIn(s.fan.id);
@@ -305,6 +311,7 @@ async function join(
     buyer,
     locale: 'de-CH',
     providerCustomerId: customerId,
+    promoCodeId: options.promo?.id ?? options.trial?.id ?? null,
   });
   const checkout = await provider.createMembershipCheckout({
     subscriptionId: membership.id,
@@ -316,6 +323,11 @@ async function join(
     expiresAt: new Date(clock.getTime() + HOUR),
     automaticTax: false,
     excludeTwint: false,
+    discount:
+      options.promo === undefined
+        ? null
+        : { percent: options.promo.percent, months: options.promo.months },
+    ...(options.trial === undefined ? {} : { trialDays: options.trial.days }),
     idempotencyKey: `membership-checkout/${membership.id}`,
   });
   if (options.note !== false) await attachMembershipCheckout(s.tenant, membership.id, checkout.id);
@@ -449,6 +461,7 @@ describe('membership rules', () => {
       paymentMethodId: 'pm_rules',
       pendingChange: null,
       couponIds: [],
+      trialEnd: null,
       latestInvoiceId: null,
       schedule: null,
     };
@@ -482,6 +495,7 @@ describe('membership rules', () => {
       pause: null,
       change: null,
       pending: null,
+      trialEnd: null,
       at: clock,
     });
 
@@ -629,6 +643,7 @@ describe('joining', () => {
       timeZone: 'Europe/Zurich',
       url: 'http://aera.localhost:3000/konto/mitgliedschaften',
       alsoMember: false,
+      trial: false,
     });
     expect(announced).toEqual([{ creatorId: s.creatorId, subscriptionId: membership.id }]);
 
@@ -815,6 +830,238 @@ describe('joining', () => {
       note: null,
     });
     expect(mails).toEqual([]);
+  });
+});
+
+describe('joining with a promo code (F-92)', () => {
+  async function promo(s: Club, percent: number, months: number | null) {
+    const row = await createPromoCode(s.tenant, {
+      code: `CODE${unique().toUpperCase()}`.slice(0, 20),
+      kind: 'percent',
+      percent,
+      months,
+      trialDays: null,
+      tierId: null,
+      endsAt: null,
+      maxRedemptions: null,
+      at: new Date(clock.getTime() - HOUR),
+    });
+    return { id: row.id, percent, months };
+  }
+
+  it('begins a membership at 100 % without a booking and carries it on with each period of nothing', async () => {
+    const s = await club();
+    const joined = await join(s, { promo: await promo(s, 100, null) });
+    const paid = provider.completeMembershipCheckout(joined.checkoutId, {
+      kind: 'paid',
+      at: clock,
+    });
+    if (paid.subscription === null || paid.invoice === null) throw new Error('not closed');
+    expect(paid.invoice).toMatchObject({ status: 'paid', total: 0, amountPaid: 0, payment: null });
+    expect(await deliver('v1.checkout.session.completed', joined.checkoutId)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(await rowOf(s, joined.membership.id)).toMatchObject({
+      status: 'active',
+      startedAt: clock,
+      paidThrough: paid.subscription.periodEnd,
+      joinedMailedAt: clock,
+    });
+    expect(await canSee(s, s.fan.id, s.membersPost.id)).toBe(true);
+    expect(await membershipPayments(s.tenant, joined.membership.id)).toEqual([]);
+    expect(await s.tenant.ledgerTransaction.count()).toBe(0);
+    expect(membershipNoticeMail.parse(mails[0]?.data)).toMatchObject({
+      event: 'joined',
+      amount: formatMoney(money(0, 'CHF'), 'de-CH'),
+    });
+
+    // The invoice's own event, and the same again: nothing twice.
+    expect(await deliver('v1.invoice.paid', paid.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect(mails).toHaveLength(1);
+
+    const renewed = provider.renew(paid.subscription.id);
+    expect(renewed.invoice.total).toBe(0);
+    expect(await deliver('v1.invoice.paid', renewed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect((await rowOf(s, joined.membership.id)).paidThrough).toEqual(
+      renewed.subscription.periodEnd,
+    );
+    expect(await s.tenant.ledgerTransaction.count()).toBe(0);
+    expect(mails).toHaveLength(1);
+  });
+
+  it('books a discounted first payment and tells the next amount: discounted while the code runs', async () => {
+    const s = await club();
+    const { membership, invoice } = await member(s, { promo: await promo(s, 50, 3) });
+    expect(invoice.amountPaid).toBe(250);
+    const [payment] = await membershipPayments(s.tenant, membership.id);
+    expect(payment?.amount).toBe(250);
+    expect(membershipNoticeMail.parse(mails[0]?.data).amount).toBe(
+      formatMoney(money(250, 'CHF'), 'de-CH'),
+    );
+
+    // One month only: the next payment is the full price.
+    const other = await club();
+    await member(other, { promo: await promo(other, 50, 1) });
+    expect(membershipNoticeMail.parse(mails[1]?.data).amount).toBe(
+      formatMoney(money(500, 'CHF'), 'de-CH'),
+    );
+  });
+
+  it('leaves a free invoice that differs from its membership for a person', async () => {
+    const s = await club();
+    const joined = await join(s, { promo: await promo(s, 100, 1) });
+    const paid = provider.completeMembershipCheckout(joined.checkoutId, {
+      kind: 'paid',
+      at: clock,
+    });
+    if (paid.invoice === null) throw new Error('not closed');
+    provider.invoices.set(paid.invoice.id, { ...paid.invoice, currency: 'EUR' });
+    const { note } = await deliver('v1.invoice.paid', paid.invoice.id);
+    expect(note).toBe('Needs a look by hand: the invoice differs from its membership');
+    expect((await rowOf(s, joined.membership.id)).startedAt).toBeNull();
+    expect(logged()).toContain('free invoice differs from its membership');
+  });
+});
+
+describe('joining with a trial code (F-92, point 3)', () => {
+  async function trialCode(s: Club, days: number) {
+    const row = await createPromoCode(s.tenant, {
+      code: `TRIAL${unique().toUpperCase()}`.slice(0, 20),
+      kind: 'trial',
+      percent: null,
+      months: null,
+      trialDays: days,
+      tierId: null,
+      endsAt: null,
+      maxRedemptions: null,
+      at: new Date(clock.getTime() - HOUR),
+    });
+    return { id: row.id, days };
+  }
+
+  it('opens everything at once, reminds before the end once and charges the full price then', async () => {
+    const s = await club();
+    const joined = await join(s, { trial: await trialCode(s, 7) });
+    const paid = provider.completeMembershipCheckout(joined.checkoutId, {
+      kind: 'paid',
+      at: clock,
+    });
+    if (paid.subscription === null || paid.invoice === null) throw new Error('not closed');
+    const trialEnd = new Date(clock.getTime() + 7 * DAY);
+    expect(paid.subscription).toMatchObject({ status: 'trialing', trialEnd, periodEnd: trialEnd });
+    expect(paid.invoice).toMatchObject({ status: 'paid', total: 0, payment: null });
+    expect(await deliver('v1.checkout.session.completed', joined.checkoutId)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(await rowOf(s, joined.membership.id)).toMatchObject({
+      status: 'active',
+      startedAt: clock,
+      paidThrough: trialEnd,
+      trialEndsAt: trialEnd,
+      trialMailedAt: null,
+      joinedMailedAt: clock,
+    });
+    expect(await canSee(s, s.fan.id, s.membersPost.id)).toBe(true);
+    expect(await membershipPayments(s.tenant, joined.membership.id)).toEqual([]);
+    expect(await s.tenant.ledgerTransaction.count()).toBe(0);
+    // The e-mail about joining tells of the trial and the first payment: the full price.
+    expect(membershipNoticeMail.parse(mails[0]?.data)).toMatchObject({
+      event: 'joined',
+      trial: true,
+      date: trialEnd.toISOString(),
+      amount: formatMoney(money(500, 'CHF'), 'de-CH'),
+    });
+
+    // Not yet: four days before the end.
+    clock = new Date(trialEnd.getTime() - 4 * DAY);
+    expect(await sweepTrials(deps())).toEqual({ reminders: 0, errors: 0 });
+    // Three days before the end, once.
+    clock = new Date(trialEnd.getTime() - 3 * DAY + 60_000);
+    expect(await sweepTrials(deps())).toEqual({ reminders: 1, errors: 0 });
+    expect(mails[1]?.id).toBe(trialMailJobId(joined.membership.id));
+    expect(membershipNoticeMail.parse(mails[1]?.data)).toMatchObject({
+      event: 'trial_ending',
+      date: trialEnd.toISOString(),
+      amount: formatMoney(money(500, 'CHF'), 'de-CH'),
+      url: membershipsUrl(PLATFORM.webOrigin),
+    });
+    expect((await rowOf(s, joined.membership.id)).trialMailedAt).toEqual(clock);
+    expect(await sweepTrials(deps())).toEqual({ reminders: 0, errors: 0 });
+    expect(
+      await sendTrialReminder(deps(), { id: joined.membership.id, creatorId: s.creatorId }),
+    ).toBe('not_due');
+    expect(mails).toHaveLength(2);
+
+    // The end of the trial: the full price is charged and booked.
+    clock = trialEnd;
+    const renewed = provider.renew(paid.subscription.id, { at: trialEnd });
+    expect(renewed.invoice.amountPaid).toBe(500);
+    expect(renewed.subscription.status).toBe('active');
+    expect(await deliver('v1.invoice.paid', renewed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    const [payment] = await membershipPayments(s.tenant, joined.membership.id);
+    expect(payment?.amount).toBe(500);
+    expect(await rowOf(s, joined.membership.id)).toMatchObject({
+      status: 'active',
+      trialEndsAt: trialEnd,
+      paidThrough: renewed.subscription.periodEnd,
+    });
+    expect(mails).toHaveLength(2);
+  });
+
+  it('reminds nobody who cancelled, and notes a member without an address as done', async () => {
+    const s = await club();
+    const canceled = await member(s, { trial: await trialCode(s, 2) });
+    await client.subscription.update({
+      where: { id: canceled.membership.id },
+      data: { cancelAt: new Date(clock.getTime() + 2 * DAY) },
+    });
+    mails = [];
+    expect(await sweepTrials(deps())).toEqual({ reminders: 0, errors: 0 });
+
+    // A trial shorter than the reminder's days is reminded of at once.
+    const other = await club();
+    const joined = await member(other, { trial: await trialCode(other, 2) });
+    // The account was deleted meanwhile (F-15): it receives nothing.
+    const nobody = deps({ db: { ...db, mail: { addressesOf: async () => [] } } });
+    mails = [];
+    expect(
+      await sendTrialReminder(nobody, { id: joined.membership.id, creatorId: other.creatorId }),
+    ).toBe('nobody');
+    expect(mails).toEqual([]);
+    expect((await rowOf(other, joined.membership.id)).trialMailedAt).toEqual(clock);
+    expect(logged()).toContain('trial reminder not sent');
+    expect(await sendTrialReminder(deps(), { id: randomUUID(), creatorId: other.creatorId })).toBe(
+      'not_due',
+    );
+  });
+
+  it('leaves a reminder that fails for the next run', async () => {
+    const s = await club();
+    const joined = await member(s, { trial: await trialCode(s, 1) });
+    const failing = (reason: unknown) =>
+      deps({
+        emails: {
+          async queue() {
+            throw reason;
+          },
+        },
+      });
+    expect(await sweepTrials(failing(new Error('queue down')))).toMatchObject({ errors: 1 });
+    expect(await sweepTrials(failing('queue down'))).toMatchObject({ errors: 1 });
+    expect(logged()).toContain('trial reminder failed');
+    expect((await rowOf(s, joined.membership.id)).trialMailedAt).toBeNull();
+    expect(await sweepTrials(deps())).toMatchObject({ reminders: 1, errors: 0 });
   });
 });
 
@@ -2367,6 +2614,7 @@ describe('queue', () => {
       provider,
       platform: PLATFORM,
       recovery: RECOVERY,
+      trial: { reminderDays: 3 },
       feeBearers: FEE_BEARERS,
       access: createPlatformAccess({ db }),
       logger,

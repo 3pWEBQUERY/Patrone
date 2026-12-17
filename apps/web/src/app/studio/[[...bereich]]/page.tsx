@@ -4,7 +4,7 @@ import { redirect } from 'next/navigation';
 import { Blocker } from '../../../components/page/Blocker';
 import { MyArea } from '../../../components/page/MyArea';
 import { payoutReturnOf } from '../../../components/page/payouts';
-import { areaOfSlugs, STUDIO_PATH } from '../../../components/studio/model';
+import { placeOfSlugs, STUDIO_PATH } from '../../../components/studio/model';
 import { loadMyArea } from '../../mein-bereich/load';
 
 interface StudioPageProps {
@@ -27,13 +27,14 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * The studio (PRD SN-1 to SN-3): «Mein Bereich» opened in the studio mode,
- * at the area the address names. An unknown area leads to the start.
+ * at the area the address names, or a post in «Beitrag bearbeiten»
+ * (/studio/inhalte/neu, /studio/inhalte/<id>). An unknown area leads to the start.
  * `?auszahlung=…` is the way back from the payment provider's pages.
  */
 export default async function StudioPage({ params, searchParams }: StudioPageProps) {
   const [{ bereich = [] }, { auszahlung }] = await Promise.all([params, searchParams]);
-  const area = areaOfSlugs(bereich);
-  if (area === null) redirect(STUDIO_PATH);
+  const place = placeOfSlugs(bereich);
+  if (place === null) redirect(STUDIO_PATH);
   const state = await loadMyArea();
   if (state.kind === 'blocked') return <Blocker resumePath={state.resumePath} />;
   return (
@@ -42,7 +43,8 @@ export default async function StudioPage({ params, searchParams }: StudioPagePro
       csrfToken={state.csrfToken}
       secondFactor={state.secondFactor}
       initialMode="studio"
-      initialArea={area}
+      initialArea={place.area}
+      initialPost={place.post}
       payoutReturn={payoutReturnOf(auszahlung)}
     />
   );

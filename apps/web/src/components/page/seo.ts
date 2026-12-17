@@ -1,7 +1,8 @@
-import { priceFor } from '@aera/domain';
+import { priceFor, TAB_PATHS } from '@aera/domain';
 import {
   avatarSource,
   coverSources,
+  productAnchor,
   sectionAnchor,
   type Price,
   type PublicPageView,
@@ -104,7 +105,7 @@ export type LinkEntry =
       readonly name: string;
       /** Null for the free tier. */
       readonly price: Price | null;
-      readonly anchor: string;
+      readonly href: string;
     }
   | {
       readonly kind: 'product';
@@ -112,9 +113,9 @@ export type LinkEntry =
       readonly name: string;
       readonly price: Price | null;
       readonly flexible: boolean;
-      readonly anchor: string;
+      readonly href: string;
     }
-  | { readonly kind: 'tips' | 'posts'; readonly anchor: string };
+  | { readonly kind: 'tips' | 'posts'; readonly href: string };
 
 /**
  * Everything the page offers, in the page's order (S-5): each tier and
@@ -130,6 +131,7 @@ export function linkEntries(
     ? page.sections.filter((section) => section.kind === 'posts')
     : page.sections;
   return sections.flatMap((section): LinkEntry[] => {
+    // Where the entry leads, below the page's address: «Start» or the tab (F-91).
     const anchor = `#${sectionAnchor(section.kind)}`;
     switch (section.kind) {
       case 'membership':
@@ -141,7 +143,7 @@ export function linkEntries(
             tier.kind === 'free'
               ? null
               : (mainMonthPrice(tier, currency) ?? mainMonthPrice(tier, page.currency)),
-          anchor,
+          href: anchor,
         }));
       case 'shop':
         return section.products.map((product) => ({
@@ -150,12 +152,12 @@ export function linkEntries(
           name: product.name,
           price: priceFor(product.prices, currency, page.currency),
           flexible: product.priceKind === 'flexible',
-          anchor,
+          href: `${TAB_PATHS.shop}#${productAnchor(product.id)}`,
         }));
       case 'tips':
-        return [{ kind: 'tips', anchor }];
+        return [{ kind: 'tips', href: anchor }];
       case 'posts':
-        return section.posts.length > 0 ? [{ kind: 'posts', anchor }] : [];
+        return section.posts.length > 0 ? [{ kind: 'posts', href: TAB_PATHS.posts }] : [];
       case 'about':
       case 'faq':
         return [];

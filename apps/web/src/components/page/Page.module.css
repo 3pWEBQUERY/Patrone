@@ -85,8 +85,9 @@
   overflow: hidden;
   border: 5px solid var(--paper);
   border-radius: 50%;
-  background: var(--ink);
-  color: var(--paper);
+  /* Light, as on the images of 17.12.2026 */
+  background: var(--paper-2);
+  color: var(--ink);
   font-size: 36px;
   font-weight: 600;
   letter-spacing: -0.04em;
@@ -163,6 +164,19 @@
     background-color 0.5s var(--ease),
     color 0.3s,
     transform 0.2s var(--ease);
+}
+
+/* The editor's calls with the members and posts beside them (image 1) */
+.callsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  margin-top: 18px;
+}
+.callsRow .calls {
+  margin-top: 0;
 }
 
 /* Tabs: the sections that have their own name in the navigation */
@@ -300,8 +314,39 @@
   flex-direction: column;
   gap: 10px;
   padding: 18px 18px 16px;
-  border-radius: var(--corner-m);
-  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: var(--corner-l);
+  background: var(--card);
+}
+/* Name and «Beliebt» (F-91 point 2) */
+.tierHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.popular {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: var(--sage);
+  color: #242333;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+/* «Beitreten»: outlined; filled with the creator's colour on the popular tier */
+.tier .buy {
+  border: 1px solid var(--field);
+  background: transparent;
+  color: var(--ink);
+}
+.tier .buy:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+.tier[data-popular] .buy {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .tier[data-closing] {
   border: 1px dashed var(--field);
@@ -419,6 +464,21 @@
   border: 1px solid var(--line);
   border-radius: var(--corner-m);
   background: var(--card);
+}
+/* The picture on top of a shop card, edge to edge (F-91, Bild 3). */
+.productPic {
+  margin: -18px -18px 6px;
+  aspect-ratio: 1.9;
+  overflow: hidden;
+  border-radius: 2px 17px 0 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--tile);
+}
+.productPic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .product h3 {
   font-size: 17px;
@@ -545,8 +605,35 @@
   }
 }
 
+/* «Handy» in the editor (F-91): the sheet at a phone's width, with the
+   phone rules above. */
+.sheet[data-device='phone'] {
+  justify-self: center;
+  width: min(100%, 390px);
+}
+.sheet[data-device='phone'] .hint {
+  display: none;
+}
+.sheet[data-device='phone'] .cover {
+  aspect-ratio: 16 / 6.4;
+}
+.sheet[data-device='phone'] .avatar {
+  width: 88px;
+  height: 88px;
+  margin-top: -44px;
+}
+.sheet[data-device='phone'] .avatarPic {
+  font-size: 30px;
+}
+.sheet[data-device='phone'] .tabs {
+  gap: 20px;
+}
+.sheet[data-device='phone'] .post {
+  padding: 16px;
+}
+
 /* The page on its own host: the sheet on the desk, as in the fan view */
-/* The sheet's foot (template: .sheet-foot), with «Erstellt mit Aera» (S-7). */
+/* The sheet's foot (template: .sheet-foot), with «Betrieben mit Aera» (S-7). */
 .foot {
   display: flex;
   flex-wrap: wrap;
@@ -571,6 +658,538 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 18px;
+}
+/* «Betrieben mit» and the mark (image 3 of 17.12.2026) */
+.madeWith a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 4px;
+  text-decoration: none;
+}
+.madeWith a > span {
+  font-size: 12px;
+}
+
+/*
+ * The page as fans see it (images 2 and 3 of 17.12.2026): no sheet around
+ * it, the cover with its corners, the calls beside the name, chips with the
+ * members and posts, titles with a second line in the serif.
+ */
+.sheet[data-open] {
+  container-type: inline-size;
+  overflow: visible;
+  border-radius: 0;
+  box-shadow: none;
+}
+.sheet[data-open] .cover {
+  overflow: hidden;
+  border-radius: var(--corner-hero);
+}
+.sheet[data-open] .head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'avatar avatar'
+    'main calls';
+  column-gap: 24px;
+  padding: 0 0 22px;
+}
+.sheet[data-open] .avatar {
+  grid-area: avatar;
+  margin-left: clamp(12px, 2vw, 24px);
+}
+.headMain {
+  grid-area: main;
+  min-width: 0;
+}
+.sheet[data-open] .calls {
+  grid-area: calls;
+  align-self: start;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+.sheet[data-open] .tagline {
+  margin-top: 12px;
+  font-family: var(--serif);
+  font-size: clamp(20px, 1.7vw, 23px);
+  font-style: italic;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+.sheet[data-open] .tabs {
+  padding: 0;
+  border-top: 0;
+}
+.sheet[data-open] .sec {
+  padding: 34px 0 10px;
+  border-bottom: 0;
+}
+.sheet[data-open] .secHead {
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin-bottom: 18px;
+}
+/* The dot after the title is drawn, not read: «Mitgliedschaft» stays its name. */
+.sheet[data-open] .secHead h2::after {
+  content: '.' / '';
+}
+.sheet[data-open] .foot {
+  margin-top: 36px;
+  padding-inline: 0;
+  border-top: 1px solid var(--line);
+}
+@container (max-width: 640px) {
+  .sheet[data-open] .head {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'avatar'
+      'main'
+      'calls';
+  }
+  .sheet[data-open] .calls {
+    justify-content: flex-start;
+    margin-top: 18px;
+  }
+}
+.secTitle {
+  min-width: 0;
+}
+.secLine {
+  margin-top: 2px;
+  font-family: var(--serif);
+  font-size: clamp(21px, 1.8vw, 25px);
+  font-style: italic;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  color: var(--body-2);
+}
+.secTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+/* The tabs as views (F-91 point 3): the open one is underlined in ink. */
+.tabs a[aria-current='page'] {
+  color: var(--ink);
+}
+.tabs a[aria-current='page']::after {
+  background: var(--ink);
+  transform: scaleX(1);
+}
+
+/* A view of the page fills the window under the tabs, so changing to a
+   short one does not move the page under the visitor's eyes. */
+.view {
+  min-height: calc(100dvh - var(--tabs-top, 0px) - 48px);
+}
+
+/* «Start» (images 2 and 3 of 17.12.2026): the column on the right holds
+   «Über mich» and tips once the page is wide enough (image 2); below that
+   they follow the rest (image 3). */
+.start {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 28px;
+  align-items: start;
+}
+.startMain,
+.startAside {
+  min-width: 0;
+}
+@container (min-width: 1000px) {
+  .start[data-aside] {
+    grid-template-columns: minmax(0, 1fr) 272px;
+  }
+  .start[data-aside] .startAside {
+    display: grid;
+    gap: 14px;
+    padding-top: 30px;
+  }
+  .sheet[data-open] .start[data-aside] .asideCard {
+    padding: 20px 20px 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--corner-l);
+    background: var(--card);
+  }
+  .start[data-aside] .asideCard .secHead {
+    margin-bottom: 10px;
+  }
+  .start[data-aside] .asideCard .secHead h2 {
+    font-size: 19px;
+    font-weight: 600;
+    font-stretch: 100%;
+    letter-spacing: -0.015em;
+  }
+  .start[data-aside] .asideCard .prose p {
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+  .start[data-aside] .asideCard .tipRow > button {
+    height: 34px;
+    padding: 0 13px;
+    border: 1px solid var(--line);
+    background: transparent;
+    font-size: 14px;
+  }
+  .start[data-aside] .asideCard .tipRow > button:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+}
+/* A card in the column is a box of its own; the dot after its name is not drawn. */
+.sheet[data-open] .asideCard .secHead h2::after {
+  content: none;
+}
+
+/* The newest posts on «Start»: picture, the way in on the glass, access,
+   title, kind and date (image 3). The whole card leads to the post. */
+.teasers,
+.productTeasers {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+/* The tiers fill the open page in up to three columns (images 2 and 3). */
+@container (min-width: 800px) {
+  .sheet[data-open] .tiers {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* Three at most on «Start»: three columns where they fit (image 3). */
+@container (min-width: 560px) {
+  .teasers,
+  .productTeasers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container (min-width: 800px) {
+  .teasers,
+  .productTeasers {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.teaser {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-l);
+  background: var(--card);
+  transition: transform 0.2s var(--ease);
+}
+.teaser:hover {
+  transform: translateY(-2px);
+}
+.teaser:has(.teaserLink:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.teaserPic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1.9;
+  overflow: hidden;
+  background: var(--tile);
+  color: var(--body-2);
+}
+.teaserPic img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.teaserPic > svg {
+  width: 28px;
+  height: 28px;
+}
+.teaserPic[data-locked]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #f4f1ec66;
+  backdrop-filter: blur(2px);
+}
+.lockSign {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #1a1a1ae0;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.lockSign svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+.teaserBody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 14px 14px 16px;
+}
+.teaserAccess {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--paper-2);
+  font-size: 12.5px;
+  color: var(--body-2);
+}
+.teaser h3 {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.teaserLink {
+  color: inherit;
+  text-decoration: none;
+}
+.teaserLink:focus-visible {
+  outline: none;
+}
+.teaserLink::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
+.teaserMeta {
+  font-size: 13.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The products on «Start» in short (image 3). */
+.productTeaser {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-m);
+  background: var(--card);
+}
+.productTile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 92px;
+  overflow: hidden;
+  background: var(--tile);
+  color: var(--body-2);
+}
+.productTile svg {
+  width: 24px;
+  height: 24px;
+}
+/* The picture of a product (F-91, Bild 3) fills the tile. */
+.productTile img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.productTeaser > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 12px 14px;
+}
+.productTeaser h3 {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.productTeaser h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+.productTeaser h3 a:hover {
+  text-decoration: underline;
+}
+.productTeaserPrice {
+  font-size: 13.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.productTeaser .buy {
+  height: 30px;
+  margin-top: 5px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+.productTeaser .buy:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+
+/* Members and posts in the head (F-91) */
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.figures li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+.figures svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.figureLine {
+  font-size: 14.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* «Monatlich» and «Jährlich» (F-91) */
+.interval {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+}
+.interval label {
+  position: relative;
+}
+.interval input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.interval span {
+  display: block;
+  padding: 5px 12px;
+  border-radius: 16px;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--muted);
+  cursor: pointer;
+}
+.interval input:checked + span {
+  background: var(--ink);
+  color: var(--paper);
+}
+.interval input:focus-visible + span {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* The bar above a page for its visitors (image 3 of 17.12.2026) */
+.visitorBar {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 380px) 1fr;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 0 clamp(14px, 2.2vw, 28px);
+  background: var(--ink);
+  color: var(--paper);
+}
+.visitorHome {
+  justify-self: start;
+  border-radius: 8px;
+}
+.visitorSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid #fbf7ef33;
+  border-radius: 20px;
+  background: #fbf7ef14;
+}
+.visitorSearch svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: #fbf7efb3;
+}
+.visitorSearch input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14.5px;
+}
+.visitorSearch input::placeholder {
+  color: #fbf7efb3;
+}
+.visitorSearch input:focus {
+  outline: none;
+}
+.visitorSearch:focus-within {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+.visitorTools {
+  display: flex;
+  justify-self: end;
+  align-items: center;
+  gap: 8px 18px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.visitorStart {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 22px;
+  background: var(--peach);
+  color: #242333;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .visitorBar {
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      'home tools'
+      'search search';
+    row-gap: 10px;
+    padding-block: 10px 12px;
+  }
+  .visitorHome {
+    grid-area: home;
+  }
+  .visitorSearch {
+    grid-area: search;
+  }
+  .visitorTools {
+    grid-area: tools;
+  }
 }
 
 /* The link page (S-5): the page's head and one row per offer. */
@@ -629,10 +1248,20 @@
 
 .public {
   min-height: 100dvh;
-  background: var(--desk);
+  background: var(--paper);
+}
+/* A dark page (F-38) darkens the whole window, not only the sheet. */
+.public:has(.sheet[data-mode='dark']) {
+  background: #242333;
+}
+@media (prefers-color-scheme: dark) {
+  .public:has(.sheet[data-mode='system']) {
+    background: #242333;
+  }
 }
 .publicWork {
-  max-width: 936px;
+  /* 906 px of page at 1333 px (image 3), 1140 px at 2000 px (image 2). */
+  max-width: max(936px, min(1196px, calc(68vw + 56px)));
   margin-inline: auto;
   padding: clamp(18px, 2.6vw, 32px) clamp(14px, 2.2vw, 28px) 96px;
 }
@@ -718,6 +1347,37 @@
 }
 .postBody p + p {
   margin-top: 0.7em;
+}
+.postBody ul {
+  max-width: 42em;
+  margin: 0.7em 0 0;
+  padding-left: 1.3em;
+  font-size: 16px;
+  line-height: 1.55;
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
+.postBody ul:first-child {
+  margin-top: 0;
+}
+.postBody ul + p {
+  margin-top: 0.7em;
+}
+.postBody li + li {
+  margin-top: 0.25em;
+}
+.postBody a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.postBody a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.postBody strong {
+  font-weight: 650;
 }
 .cut {
   display: flex;
@@ -1401,6 +2061,28 @@
   line-height: 1.45;
   color: var(--muted);
 }
+/* The promo code of a join (F-92): the field with «Einlösen» beside it, the discount under it. */
+.joinPromo {
+  display: grid;
+  gap: 8px;
+}
+.joinPromoRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.joinPromoRow > button {
+  height: 52px;
+}
+.joinPromoApplied {
+  font-size: 14.5px;
+  font-weight: 550;
+  color: var(--good, var(--ink));
+}
+.joinPromoLater {
+  margin-bottom: 12px;
+}
 /* «Du bist Mitglied» on the tier the viewer belongs to. */
 .member {
   display: flex;
@@ -1691,4 +2373,12 @@
 }
 .nameForm {
   margin-top: 16px;
+}
+
+/* The studio's preview of a post (image 6): the fan card, not clickable. */
+.previewPost {
+  scroll-margin-top: 0;
+}
+.previewPost .buy {
+  cursor: default;
 }

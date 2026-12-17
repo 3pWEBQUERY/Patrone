@@ -65,7 +65,7 @@ async function joinWithCard(
   const fan = await newPerson(browser, label, null);
   const at = fan.page;
   await at.goto(`${pageOrigin(scene.creator.address)}/`);
-  const join = tierCard(at, scene.tier.name).getByRole('button', { name: 'Mitglied werden' });
+  const join = tierCard(at, scene.tier.name).getByRole('button', { name: 'Beitreten' });
   await hydrated(join);
   const opened = at.waitForResponse(isJoin(scene.creator.creatorId));
   await join.click();
@@ -162,7 +162,7 @@ test.describe('in Stripe’s test mode', () => {
     const fan = await newPerson(browser, 'tm-twint-fan', null);
     const at = fan.page;
     await at.goto(`${pageOrigin(scene.creator.address)}/`);
-    const join = tierCard(at, scene.tier.name).getByRole('button', { name: 'Mitglied werden' });
+    const join = tierCard(at, scene.tier.name).getByRole('button', { name: 'Beitreten' });
     await hydrated(join);
     const opened = at.waitForResponse(isJoin(scene.creator.creatorId));
     await join.click();

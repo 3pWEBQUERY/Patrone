@@ -17,7 +17,12 @@ import {
   type MembershipRow,
   type TenantDb,
 } from '@aera/db';
-import { hasSeat, MEMBERSHIP_INTERVALS, SUBSCRIPTION_STATUSES } from '@aera/domain';
+import {
+  discountedAmount,
+  hasSeat,
+  MEMBERSHIP_INTERVALS,
+  SUBSCRIPTION_STATUSES,
+} from '@aera/domain';
 import { EMAIL_PATTERN } from '@aera/email/jobs';
 import { locales } from '@aera/i18n';
 import { ProviderError, type PaymentProvider } from '@aera/payments';
@@ -43,6 +48,7 @@ import type { MembershipEvents } from '../order-events.js';
 import { followMembership } from '../order-follow.js';
 import { notFound, type LoadedPage } from '../page-view.js';
 import { noteOrigin, originCookie } from '../origins.js';
+import { redeemablePromo } from '../promos.js';
 import { CLOSE_TOO_MANY, MAX_SOCKETS_PER_ORDER } from './order-live.js';
 
 /**
@@ -97,6 +103,8 @@ const joinBody = z.object({
   email: z.string().trim().toLowerCase().max(254).regex(EMAIL_PATTERN).nullable().default(null),
   /** A guest confirms the minimum age of 16 (F-14). */
   ageConfirmed: z.boolean().default(false),
+  /** A promo code the fan typed (F-92). */
+  promoCode: z.string().max(40).nullable().default(null),
 });
 
 const joinView = z.object({
@@ -112,6 +120,21 @@ const joinView = z.object({
   interval: z.enum(MEMBERSHIP_INTERVALS),
   /** The checkout ends unpaid at this time; null when paid with the mandate. */
   expiresAt: z.date().nullable(),
+  /**
+   * The promo code redeemed, and what the fan pays with it per period (after
+   * a trial's free days: the full price); null without.
+   */
+  promo: z
+    .object({
+      code: z.string(),
+      /** Null for a trial (F-92, point 3). */
+      percent: z.number().int().nullable(),
+      months: z.number().int().nullable(),
+      /** A trial's free days; null for a discount. */
+      trialDays: z.number().int().nullable(),
+      amount: z.number().int(),
+    })
+    .nullable(),
 });
 
 /** A paid tier the fan may join on this page: shown in its membership section. */
@@ -175,6 +198,9 @@ export const membershipRoutes: FastifyPluginAsyncZod<MembershipRouteDeps> = asyn
         throw conflict('no_seat', 'This tier is full');
       }
       if (error instanceof MembershipError && error.code === 'not_found') throw notFound();
+      if (error instanceof MembershipError && error.code === 'promo_unavailable') {
+        throw unprocessable('promo_unavailable', 'The promo code cannot be redeemed');
+      }
       throw error;
     }
   }
@@ -239,6 +265,16 @@ export const membershipRoutes: FastifyPluginAsyncZod<MembershipRouteDeps> = asyn
       await withinLimit(limiter, `checkout:ip:${digest(request.ip)}`, config.checkout.perIpPerHour);
       if (userId !== null) await makeRoom(provider, tenant, userId);
       const { buyer, email } = buyerOf(request, reply, body, purchaseKeys);
+      // Checked after an earlier open checkout gave way: it may hold the code.
+      const promo =
+        body.promoCode === null
+          ? null
+          : await redeemablePromo(tenant, {
+              code: body.promoCode,
+              tierId: tier.id,
+              fan: buyer.kind === 'user' ? { userId: buyer.userId } : { email: buyer.email },
+              now: now(),
+            });
       const customerId =
         mandate?.providerCustomerId ??
         (await customerFor(provider, db, {
@@ -259,6 +295,7 @@ export const membershipRoutes: FastifyPluginAsyncZod<MembershipRouteDeps> = asyn
         buyer,
         locale: body.locale,
         providerCustomerId: customerId,
+        promoCodeId: promo?.id ?? null,
       });
       // The membership keeps the channel the fan came through (F-48).
       await noteOrigin(db, originCookie(config), request, tenant.creatorId, {
@@ -271,6 +308,19 @@ export const membershipRoutes: FastifyPluginAsyncZod<MembershipRouteDeps> = asyn
         amount: membership.amount,
         currency: membership.currency,
         interval: membership.interval,
+        promo:
+          promo === null
+            ? null
+            : {
+                code: promo.code,
+                percent: promo.discount?.percent ?? null,
+                months: promo.discount?.months ?? null,
+                trialDays: promo.trialDays,
+                amount:
+                  promo.discount === null
+                    ? membership.amount
+                    : discountedAmount(membership.amount, promo.discount.percent),
+              },
       };
 
       if (mandate !== null) {
@@ -283,6 +333,8 @@ export const membershipRoutes: FastifyPluginAsyncZod<MembershipRouteDeps> = asyn
             providerPriceId,
             paymentMethodId: mandate.providerPaymentMethodId,
             automaticTax: config.checkout.automaticTax,
+            discount: promo?.discount ?? null,
+            trialDays: promo?.trialDays ?? null,
             idempotencyKey: `membership/${membership.id}/subscription`,
           });
         } catch (error) {
@@ -309,6 +361,8 @@ export const membershipRoutes: FastifyPluginAsyncZod<MembershipRouteDeps> = asyn
           expiresAt: new Date(now().getTime() + config.checkout.expiryMinutes * MINUTE_MS),
           automaticTax: config.checkout.automaticTax,
           excludeTwint: hasMandate,
+          discount: promo?.discount ?? null,
+          trialDays: promo?.trialDays ?? null,
           idempotencyKey: `membership/${membership.id}/checkout`,
         });
         if (checkout.clientSecret === null) throw new Error('An open checkout without its secret');

@@ -114,6 +114,7 @@ function deps(overrides: Partial<PaymentsDeps> = {}): PaymentsDeps {
     },
     platform: PLATFORM,
     recovery: RECOVERY,
+    trial: { reminderDays: 3 },
     streamAlertEvents: { async changed() {} },
     inbox: { linkKey: RECOVERY.linkKey, events: { async changed() {} } },
     feeBearers: FEE_BEARERS,
@@ -1086,6 +1087,7 @@ describe('queue', () => {
       provider,
       platform: PLATFORM,
       recovery: RECOVERY,
+      trial: { reminderDays: 3 },
       feeBearers: FEE_BEARERS,
       access: createPlatformAccess({ db }),
       logger,
@@ -1103,6 +1105,7 @@ describe('queue', () => {
         'payments-sweep',
         'payments-tier-closures',
         'payments-transfers',
+        'payments-trials',
       ]);
       const reconcile = schedules.find((schedule) => schedule.key === 'payments-reconcile');
       expect(reconcile).toMatchObject({ pattern: '30 4 * * *', tz: 'Europe/Zurich' });

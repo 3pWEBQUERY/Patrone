@@ -391,6 +391,31 @@ describe('income bookings', () => {
       }),
     ).toEqual([]);
 
+    // The studio's search (F-87): receipt number, fan, subject; payments only.
+    const found = async (search: string) =>
+      (
+        await ctx.db.income.bookings({
+          creatorId: s.creator.id,
+          from: null,
+          to: null,
+          revenueKind: null,
+          order: 'newest',
+          after: null,
+          limit: 10,
+          search,
+        })
+      ).map((row) => row.id);
+    expect(await found(receipt.slice(-4))).toEqual([postPayment]);
+    expect(await found('NOTENHEFT')).toEqual([productOrder.paymentId]);
+    expect(await found(' basis ')).toEqual([membership?.id]);
+    expect(await found('demo')).toEqual([postPayment]);
+    expect(await found(s.fan.email.toUpperCase())).toEqual([tipOrder.paymentId, postPayment]);
+    expect(await found(guestBuyer)).toEqual([productOrder.paymentId]);
+    expect(await found(member.email)).toEqual([membership?.id]);
+    expect(await found('%')).toEqual([]);
+    expect(await found('nichts davon')).toEqual([]);
+    expect(await found('')).toEqual(rows.map((row) => row.id));
+
     // A period: nothing booked after now.
     const later = new Date(Date.now() + HOUR);
     expect(

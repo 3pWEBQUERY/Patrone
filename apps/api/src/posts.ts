@@ -979,6 +979,17 @@ export async function fanPosts(
 }
 
 /**
+ * How many posts the page shows (F-91): live ones not in the trash. A post
+ * hidden from fans without access (M-8) is not counted, so the number tells
+ * nobody of it.
+ */
+export function livePostCount(tenant: TenantModels, now: Date): Promise<number> {
+  return tenant.post.count({
+    where: { AND: [{ deletedAt: null, visibility: { not: 'hidden' } }, liveWhere(now)] },
+  });
+}
+
+/**
  * The collections fans can choose from: those not in the trash with a live
  * post in them, the newest first.
  */

@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
 import { openMyArea, openPage, pageOrigin, type Creator } from './support/creator';
+import { openTab } from './support/hydration';
 import { pngPicture } from './support/image';
 
 // The frosted glass (BAUPLAN section 9): what fans without access see of a
@@ -110,6 +111,7 @@ test.describe('Milchglas', () => {
     await expect(dialog).toBeHidden();
 
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Beiträge');
     const fan = card(fanPosts(page), 'Vier Bilder');
     const blurred = fan.locator('img[src*="/files/blur-"]');
     await expect(blurred).toHaveCount(3);
@@ -146,6 +148,7 @@ test.describe('Milchglas', () => {
     await expect(open).toBeFocused();
 
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Beiträge');
     await expect(fan.locator('.paywall')).toHaveAttribute('data-strength', '3');
     await expect(fan.getByText('Mit dem Studio-Pass siehst du alles.')).toBeVisible();
     for (const image of await blurred.all()) {
@@ -165,6 +168,7 @@ test.describe('Milchglas', () => {
     await glass.getByRole('button', { name: 'Milchglas speichern' }).click();
     await expect(glass).toBeHidden();
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Beiträge');
     await expect(fan.locator('img')).toHaveCount(0);
     await expect(fan.getByText(/gesperrte Datei/)).toHaveCount(0);
     await expect(fan.getByText('Vom Abend im Studio.')).toBeVisible();
@@ -192,6 +196,7 @@ test.describe('Milchglas', () => {
 
     // As in the template: without the mark, all of it is locked.
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Beiträge');
     await expect(fan.locator('.paywall')).toBeVisible();
     await expect(fan.getByText(sentence(1), { exact: false })).toHaveCount(0);
     await page.getByRole('radio', { name: 'Seite' }).check();
@@ -211,6 +216,7 @@ test.describe('Milchglas', () => {
     await expect(glass).toBeHidden();
 
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Beiträge');
     await expect(fan.getByText(sentence(1), { exact: false })).toBeVisible();
     await expect(fan.locator('.paywall')).toBeVisible();
     // The view as a fan comes from the server as a guest gets it; the API
@@ -269,6 +275,7 @@ test.describe('Milchglas', () => {
 
     // Fans without a tier: the title and the way in, the hidden post not at all.
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Beiträge');
     const fan = fanPosts(page);
     const titleOnly = card(fan, 'Neue Single');
     await expect(titleOnly.getByText('Die Single in voller Länge.')).toHaveCount(0);

@@ -425,6 +425,7 @@ export function v1Subscription(overrides: {
   subscriptionId?: string;
   creatorId?: string;
   customerExpanded?: boolean;
+  trialEnd?: number | null;
 }): Record<string, unknown> {
   const metadata: Record<string, string> = {};
   if (overrides.subscriptionId !== undefined) {
@@ -456,6 +457,7 @@ export function v1Subscription(overrides: {
     },
     cancel_at: overrides.cancelAt ?? null,
     cancel_at_period_end: false,
+    trial_end: overrides.trialEnd ?? null,
     ended_at: overrides.endedAt ?? null,
     default_payment_method:
       overrides.paymentMethod === undefined ? 'pm_1' : overrides.paymentMethod,

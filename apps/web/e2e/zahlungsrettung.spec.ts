@@ -50,7 +50,7 @@ const recoveryTask = (page: Page, email: string) =>
 
 /** Whether the member post's locked part is on the page for the person signed in on `page`. */
 async function memberPostOpen(page: Page, scene: MembershipScene): Promise<boolean> {
-  await page.goto(`${pageOrigin(scene.creator.address)}/`);
+  await page.goto(`${pageOrigin(scene.creator.address)}/beitraege`);
   const card = postCard(page, scene.post.title);
   await expect(card.getByText(scene.post.free)).toBeVisible();
   return (await page.content()).includes(scene.post.locked);

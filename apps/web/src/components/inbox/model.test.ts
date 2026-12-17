@@ -14,7 +14,9 @@ import {
   paidStanding,
   priceFor,
   quickReplies,
+  daysUntil,
   soonestHours,
+  soonestOpenPaid,
   textState,
   withFirstPage,
   withMore,
@@ -175,6 +177,29 @@ describe('showing a conversation', () => {
     expect(soonestHours([], NOW)).toBeNull();
     expect(soonestHours([hoursFromNow(-2)], NOW)).toBeNull();
     expect(soonestHours([hoursFromNow(30), hoursFromNow(-2), hoursFromNow(4)], NOW)).toBe(4);
+  });
+
+  it('names the soonest open paid message still in time with its price (images of 16.12.2026)', () => {
+    const paid = (hours: number, amount: number) => ({
+      deadlineAt: hoursFromNow(hours),
+      amount,
+      currency: 'CHF',
+    });
+    expect(soonestOpenPaid([], NOW)).toBeNull();
+    expect(soonestOpenPaid([paid(-1, 500)], NOW)).toBeNull();
+    expect(soonestOpenPaid([paid(-1, 500), paid(30, 700), paid(4, 650)], NOW)).toEqual(
+      paid(4, 650),
+    );
+  });
+
+  it('counts the days to a deadline in Zurich: «Frist heute», «noch 2 Tage»', () => {
+    // 16.12.2026, 10:00 in Zurich.
+    const now = new Date('2026-12-16T09:00:00Z');
+    expect(daysUntil(new Date('2026-12-16T22:59:00Z'), now)).toBe(0);
+    expect(daysUntil(new Date('2026-12-16T23:00:00Z'), now)).toBe(1);
+    expect(daysUntil(new Date('2026-12-18T12:00:00Z'), now)).toBe(2);
+    // Across the change to summer time a day is still one day.
+    expect(daysUntil(new Date('2027-03-29T10:00:00Z'), new Date('2027-03-27T10:00:00Z'))).toBe(2);
   });
 
   it('shows a locked message as locked and a deleted sender’s as deleted, never their text', () => {

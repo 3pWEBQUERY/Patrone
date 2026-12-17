@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   actionOf,
   editorIn,
+  openTaskCount,
   openTasks,
   pageLink,
   progressShare,
   readyToLaunch,
+  studioNext,
   taskCopy,
   withLaunch,
 } from './launch';
@@ -190,5 +192,37 @@ describe('state of the launch', () => {
     expect(pageLink('mira', 'aera.localhost', 'http://localhost:3000')).toBe(
       'http://mira.aera.localhost:3000',
     );
+  });
+});
+
+describe('«Als Nächstes» beside the live page (F-91)', () => {
+  const overview = {
+    recoveries: [{ id: 'r1' }, { id: 'r2' }],
+    inbox: { open: 3, nextDeadline: null },
+    upcoming: [
+      { postId: 'p1', title: 'Studio-Tagebuch 12', publishAt: '2026-12-20T10:00:00Z' },
+      { postId: 'p2', title: 'Später', publishAt: '2026-12-24T10:00:00Z' },
+    ],
+  };
+
+  it('takes the failed payments, the paid messages and the soonest scheduled post', () => {
+    expect(studioNext(overview)).toEqual({
+      recoveries: 2,
+      inbox: 3,
+      scheduled: { postId: 'p1', title: 'Studio-Tagebuch 12' },
+    });
+  });
+
+  it('has nothing scheduled without upcoming posts', () => {
+    expect(studioNext({ ...overview, upcoming: [] }).scheduled).toBeNull();
+  });
+
+  it('counts the open items, each failed payment and the messages as one task', () => {
+    const live = launch({ status: 'live' });
+    expect(openTaskCount(live, null)).toBe(2);
+    expect(openTaskCount(live, studioNext(overview))).toBe(2 + 2 + 1);
+    expect(
+      openTaskCount(live, { recoveries: 0, inbox: 0, scheduled: { postId: 'p', title: 't' } }),
+    ).toBe(2);
   });
 });

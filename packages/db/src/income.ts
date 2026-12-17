@@ -105,6 +105,12 @@ export interface BookingQuery {
   readonly order: 'newest' | 'oldest';
   readonly after: BookingCursor | null;
   readonly limit: number;
+  /**
+   * Only payments whose receipt number, fan (address or name) or subject
+   * (post, product or tier) holds this text, in any case (the studio's
+   * search, F-87). Empty or missing: every booking.
+   */
+  readonly search?: string;
 }
 
 /** Number of income bookings, in all and by kind of revenue. */
@@ -359,6 +365,37 @@ function fanColumns(guestEmail: Prisma.Sql): Prisma.Sql {
 }
 
 /**
+ * The payments of incomeRows ("b", "o", "sp") the studio's search finds:
+ * the receipt number, the fan's address (a guest's too, not of a deleted
+ * account, F-15) or name, or what was paid for holds the text, in any case. Addresses are
+ * stored in lower case. An empty search finds every booking.
+ */
+function paymentsFound(creatorId: string, search: string): Prisma.Sql {
+  const text = search.trim().toLowerCase();
+  if (text === '') return Prisma.sql`TRUE`;
+  return Prisma.sql`(b."kind" = 'payment' AND (
+      strpos(lower(COALESCE(o."receipt_number", sp."receipt_number", '')), ${text}) > 0
+      OR (o."buyer_id" IS NULL AND strpos(lower(COALESCE(o."guest_email", '')), ${text}) > 0)
+      OR EXISTS (
+        SELECT 1 FROM "users" su
+         WHERE su."id" = COALESCE(o."buyer_id", sp."user_id")
+           AND (strpos(CASE WHEN su."anonymized_at" IS NULL THEN su."email" ELSE '' END, ${text}) > 0
+                OR strpos(lower(COALESCE(su."display_name", '')), ${text}) > 0))
+      OR (o."kind" = 'post' AND EXISTS (
+        SELECT 1 FROM "posts" po
+         WHERE po."creator_id" = ${creatorId}::uuid AND po."id" = o."post_id"
+           AND strpos(lower(po."title"), ${text}) > 0))
+      OR (o."kind" = 'product' AND EXISTS (
+        SELECT 1 FROM "products" pd
+         WHERE pd."creator_id" = ${creatorId}::uuid AND pd."id" = o."product_id"
+           AND strpos(lower(pd."name"), ${text}) > 0))
+      OR (sp."id" IS NOT NULL AND EXISTS (
+        SELECT 1 FROM "tiers" ti
+         WHERE ti."creator_id" = ${creatorId}::uuid AND ti."id" = sp."tier_id"
+           AND strpos(lower(ti."name"), ${text}) > 0))))`;
+}
+
+/**
  * The income bookings of a creator with the payment each belongs to: a
  * refund, a dispute or the reversal of one names it through its row in
  * `refunds` or `disputes`. Only bookings of an order or a membership
@@ -607,8 +644,9 @@ async function recurringWith(
 ): Promise<RecurringFigure[]> {
   // Per membership the paid period that began last. After a change of tier
   // in the middle of a period its invoice holds only the difference, so the
-  // new tier's list price counts, less the discount on cancelling while that
-  // runs, as the provider keeps it on the membership (F-70, point 7; Stripe
+  // new tier's list price counts, less the discount on cancelling or of the
+  // promo code while that runs, as the provider keeps it on the membership
+  // (F-70, point 7; F-92; Stripe
   // rounds a percentage to the minor unit). A period whose payment was
   // fully refunded or withdrawn by a dispute by `at`, and not given back by
   // then, does not count. Everything as it was booked by `at`.
@@ -622,9 +660,16 @@ async function recurringWith(
                   WHEN g."discount_at" <= ${at}
                    AND ${at} < g."discount_at" + make_interval(months => g."discount_months"::int)
                   THEN round(pr."amount" * (100 - g."discount_percent") / 100.0)::int
+                  -- The discount on cancelling took the promo code's place.
+                  WHEN g."discount_at" <= ${at} THEN pr."amount"
+                  WHEN pc."percent" IS NOT NULL AND g."started_at" <= ${at}
+                   AND (pc."months" IS NULL
+                     OR ${at} < g."started_at" + make_interval(months => pc."months"::int))
+                  THEN round(pr."amount" * (100 - pc."percent") / 100.0)::int
                   ELSE pr."amount" END AS "amount"
         FROM "subscription_payments" sp
         JOIN "subscriptions" g ON g."creator_id" = sp."creator_id" AND g."id" = sp."subscription_id"
+        LEFT JOIN "promo_codes" pc ON pc."creator_id" = g."creator_id" AND pc."id" = g."promo_code_id"
         JOIN "prices" pr ON pr."creator_id" = sp."creator_id" AND pr."id" = sp."price_id"
         JOIN "ledger_transactions" pt ON pt."creator_id" = sp."creator_id" AND pt."id" = sp."payment_id"
        WHERE sp."creator_id" = ${creatorId}::uuid
@@ -794,6 +839,7 @@ export function createIncome(client: PrismaClient): Income {
       const order = newest
         ? Prisma.sql`b."created_at" DESC, b."id" DESC`
         : Prisma.sql`b."created_at", b."id"`;
+      const found = paymentsFound(c, query.search ?? '');
       const rows = await client.$queryRaw<BookingRow[]>`
         SELECT b."id", b."kind"::text AS "kind", rv."kind"::text AS "reversed_kind",
                (df."id" IS NOT NULL) AS "dispute_fee", b."created_at", b."occurred_at",
@@ -833,6 +879,7 @@ export function createIncome(client: PrismaClient): Income {
             SELECT b.*
               ${incomeRows(c)}
                AND ${range(Prisma.sql`b."created_at"`, query.from, query.to)} AND ${kind} AND ${cursor}
+               AND ${found}
              ORDER BY ${order}
              LIMIT ${query.limit}
           ) b

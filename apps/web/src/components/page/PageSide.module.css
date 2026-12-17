@@ -1,0 +1,348 @@
+/* The left column of «Seite» (image 1 of 17.12.2026). */
+.side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 26px 0 16px;
+  border-right: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.who {
+  display: grid;
+  gap: 4px;
+  padding: 0 24px 22px;
+  border-bottom: 1px solid var(--line);
+}
+.who b {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.who span {
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.heading {
+  margin: 26px 24px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0 14px;
+  list-style: none;
+}
+.row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 40px;
+  align-items: center;
+  min-height: 46px;
+  border-radius: 24px;
+  transition: background 0.18s;
+}
+.row:hover {
+  background: var(--paper-2);
+}
+.row[data-selected] {
+  color: #fff;
+  background: var(--ink);
+}
+.row[data-over] {
+  box-shadow: inset 0 2px 0 var(--ink);
+}
+.row[data-selected][data-over] {
+  box-shadow: inset 0 2px 0 var(--peach);
+}
+.row[data-hidden] .pick {
+  color: var(--muted);
+}
+.row[data-hidden][data-selected] .pick {
+  color: #d8d4de;
+}
+
+.grip {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  color: inherit;
+  background: none;
+  opacity: 0.7;
+  cursor: grab;
+}
+.grip[data-fixed] {
+  cursor: default;
+  opacity: 0.35;
+}
+.grip:focus-visible,
+.pick:focus-visible,
+.eye:focus-visible,
+.link:focus-within,
+.addButton:focus-visible,
+.addList button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.pick {
+  display: grid;
+  min-height: 44px;
+  padding: 6px 4px;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+.pick small {
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.eye {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+.eye[aria-pressed='false'] {
+  color: var(--muted);
+}
+.row[data-selected] .eye[aria-pressed='false'] {
+  color: #d8d4de;
+}
+
+.add {
+  position: relative;
+  padding: 4px 14px 0;
+}
+.addButton {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 24px;
+  color: inherit;
+  background: none;
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+.addButton:hover {
+  background: var(--paper-2);
+}
+.addList {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-m);
+  background: var(--surface, #fffdf8);
+}
+.addList[hidden] {
+  display: none;
+}
+.addList button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.addList button:hover:not(:disabled) {
+  background: var(--paper-2);
+}
+.addList button:disabled {
+  color: var(--disabled-text);
+  cursor: default;
+}
+.soon {
+  padding: 2px 7px;
+  border-radius: 20px;
+  background: #ddd5c6;
+  color: #55515c;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+.look {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 24px;
+  border-top: 1px solid var(--line);
+}
+.heading + .look {
+  border-top: 0;
+}
+.look > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+}
+.look dt {
+  font-size: 16px;
+}
+.look dd {
+  margin: 0;
+}
+
+.swatches {
+  display: flex;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 44px;
+  cursor: pointer;
+}
+.swatch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.swatch i {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: inset 0 0 0 1px #24233322;
+}
+.swatch input:checked + i {
+  box-shadow:
+    0 0 0 2px var(--paper),
+    0 0 0 3.5px var(--ink);
+}
+.swatch input:focus-visible + i {
+  outline: 3px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.link {
+  display: inline-grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  font-size: 16px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.device {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: auto 14px 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 30px;
+  background: var(--paper-2);
+}
+.device label {
+  position: relative;
+  cursor: pointer;
+}
+.device input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.device span {
+  display: block;
+  padding: 11px 6px;
+  border-radius: 30px;
+  font-size: 15px;
+  text-align: center;
+  color: var(--muted);
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+.device input:checked + span {
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 1px 3px #24233322;
+}
+.device input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* In the bar of «Als Fan ansehen» (image 2 of 17.12.2026) */
+.device[data-compact] {
+  margin: 0;
+  padding: 3px;
+  background: #24233314;
+}
+.device[data-compact] span {
+  padding: 6px 12px;
+  font-size: 14px;
+  /* On the sage bar, --muted falls short of 4.5:1. */
+  color: var(--ink-hover);
+}
+
+/* Narrow: the column sits above the sheet; the preview width needs a wide window. */
+@media (max-width: 860px) {
+  .side {
+    padding: 18px 0 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--corner-l);
+  }
+  .device {
+    display: none;
+  }
+}

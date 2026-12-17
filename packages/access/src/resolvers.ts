@@ -41,20 +41,29 @@ export const offerResolvers: ResourceResolvers = {
     const tier = await tenant.tier.findUnique({ where: { id }, select: { id: true } });
     return tier === null ? null : { rules: [{ kind: 'tiers', tierIds: [tier.id] }] };
   },
-  async product(tenant, id) {
-    const [product] = await liveAndTrashed((trash) =>
-      tenant.product.findMany({
-        where: { id, ...trash },
-        select: { lockedAt: true, deletedAt: true },
+  async product(tenant, id, { preview }) {
+    const [[product], page] = await Promise.all([
+      liveAndTrashed((trash) =>
+        tenant.product.findMany({
+          where: { id, ...trash },
+          select: { lockedAt: true, deletedAt: true },
+        }),
+      ),
+      tenant.page.findUnique({
+        where: { creatorId: tenant.creatorId },
+        select: { publishedAt: true },
       }),
-    );
-    return product === undefined
-      ? null
-      : {
-          rules: [{ kind: 'purchase' }],
-          locked: product.lockedAt !== null,
-          ...(product.deletedAt === null ? {} : { trashed: true }),
-        };
+    ]);
+    if (product === undefined) return null;
+    // Its card (name, price, picture) is in the shop of the live page, and
+    // in the team's preview (F-91, Bild 3); one in the trash has no card.
+    const open = preview || (page?.publishedAt ?? null) !== null;
+    return {
+      rules: [{ kind: 'purchase' }],
+      ...(open && product.deletedAt === null ? { card: [{ kind: 'public' as const }] } : {}),
+      locked: product.lockedAt !== null,
+      ...(product.deletedAt === null ? {} : { trashed: true }),
+    };
   },
 };
 
@@ -69,6 +78,26 @@ export const productFileHolders: MediaHolders = async (tenant, mediaId) => {
   return products.map((product) => ({
     type: 'product' as const,
     id: product.id,
+    locked: product.lockedAt !== null,
+  }));
+};
+
+/**
+ * The picture of a product (F-91, Bild 3) is seen as its card is: by anyone
+ * on a live page, by nobody once the moderation locked the product, and in
+ * the trash by its buyers only (F-59).
+ */
+export const productPictureHolders: MediaHolders = async (tenant, mediaId) => {
+  const products = await liveAndTrashed((trash) =>
+    tenant.product.findMany({
+      where: { imageId: mediaId, ...trash },
+      select: { id: true, lockedAt: true },
+    }),
+  );
+  return products.map((product) => ({
+    type: 'product' as const,
+    id: product.id,
+    part: 'card' as const,
     locked: product.lockedAt !== null,
   }));
 };

@@ -36,8 +36,20 @@ import {
   type RefObject,
 } from 'react';
 import { useGeneralError } from '../onboarding/steps/common';
-import { uploadFile, type UploadProblem } from '../onboarding/upload';
-import type { Interval, PageEditorView, ProductEditView, TierEditorView } from './model';
+import {
+  PICTURE_TYPES,
+  rejectionProblem,
+  uploadFile,
+  uploadPicture,
+  type UploadProblem,
+} from '../onboarding/upload';
+import {
+  productPictureSources,
+  type Interval,
+  type PageEditorView,
+  type ProductEditView,
+  type TierEditorView,
+} from './model';
 import {
   changeMainCurrency,
   fieldOf,
@@ -66,6 +78,7 @@ import {
   type TierFormErrors,
 } from './offers';
 import { useMediaChecks } from './useMediaChecks';
+import { usePictureProblem } from './usePagePictures';
 import styles from './OfferDialogs.module.css';
 
 /**
@@ -371,13 +384,74 @@ export function ProductDialog({
   const shownFiles = form.files.filter((file) => file.status !== 'rejected');
   const fileLabelId = ids('files-label');
 
+  // ── Picture of the card (F-91, Bild 3) ──
+  const [pictureBusy, setPictureBusy] = useState(false);
+  const [pictureProblem, setPictureProblem] = useState<string | null>(null);
+  /** The file as chosen, shown until the checked picture can be loaded. */
+  const [chosen, setChosen] = useState<{ readonly id: string; readonly url: string } | null>(null);
+  const pictureText = usePictureProblem(view.settings.pictureMaxBytes);
+  useEffect(() => {
+    if (chosen === null) return;
+    return () => URL.revokeObjectURL(chosen.url);
+  }, [chosen]);
+
+  async function choosePicture(file: File) {
+    setPictureProblem(null);
+    setPictureBusy(true);
+    const result = await uploadPicture({
+      creatorId: view.creatorId,
+      purpose: 'product_image',
+      file,
+      maxBytes: view.settings.pictureMaxBytes,
+      csrfToken,
+    });
+    setPictureBusy(false);
+    if (!result.ok) {
+      setPictureProblem(pictureText(result.problem));
+      return;
+    }
+    setChosen({ id: result.media.id, url: URL.createObjectURL(file) });
+    change((current) => ({
+      ...current,
+      image: { id: result.media.id, status: result.media.status },
+    }));
+  }
+
+  // The worker checks the picture; a refused one comes off the product again.
+  useMediaChecks(
+    view.creatorId,
+    form.image !== null &&
+      (form.image.status === 'processing' || form.image.status === 'awaiting_upload')
+      ? [form.image.id]
+      : [],
+    (id, status, rejection) => {
+      if (status === 'rejected') setPictureProblem(pictureText(rejectionProblem(rejection)));
+      change((current) =>
+        current.image?.id === id
+          ? { ...current, image: status === 'rejected' ? null : { id, status } }
+          : current,
+      );
+    },
+  );
+
+  const picture = form.image?.status === 'rejected' ? null : form.image;
+  const pictureShown =
+    picture === null
+      ? null
+      : chosen?.id === picture.id
+        ? { src: chosen.url }
+        : picture.status === 'ready'
+          ? productPictureSources(view.creatorId, picture.id)
+          : null;
+  const pictureLabelId = ids('picture-label');
+
   return (
     <OfferDialog
       editor={editor}
       nameRef={nameRef}
       title={product === null ? t('productNew') : t('productEdit')}
       save={t('saveProduct')}
-      busy={uploads.length > 0}
+      busy={uploads.length > 0 || pictureBusy}
       locked={product?.lockedAt != null}
       deletable={product !== null}
       deleteNote={product?.sold === true ? t('deleteKeepsProduct') : undefined}
@@ -433,6 +507,65 @@ export function ProductDialog({
         }
         onChange={(event) => change((current) => ({ ...current, description: event.target.value }))}
       />
+      <div className={styles.field} role="group" aria-labelledby={pictureLabelId}>
+        <span className={styles.label} id={pictureLabelId}>
+          {t('picture')}
+        </span>
+        {picture !== null && (
+          <div className={styles.picture} data-product-picture="">
+            {pictureShown === null ? (
+              <Icon name="picture" />
+            ) : (
+              <img {...pictureShown} sizes="480px" alt={t('picturePreview')} />
+            )}
+            {picture.status !== 'ready' && <small>{t('checking')}</small>}
+          </div>
+        )}
+        <p className={styles.hint}>{t('pictureText')}</p>
+        <div className={styles.pickRow}>
+          <label className={styles.pick} aria-busy={pictureBusy || undefined}>
+            <input
+              id={ids('picture')}
+              className="sr-only"
+              type="file"
+              accept={PICTURE_TYPES.join(',')}
+              disabled={pictureBusy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file !== undefined) void choosePicture(file);
+              }}
+            />
+            {pictureBusy ? (
+              <>
+                <Spinner />
+                <span>&nbsp;{t('uploading')}</span>
+              </>
+            ) : picture === null ? (
+              t('pictureChoose')
+            ) : (
+              t('pictureChange')
+            )}
+          </label>
+          {picture !== null && !pictureBusy && (
+            <TextButton
+              type="button"
+              onClick={() => {
+                setPictureProblem(null);
+                change((current) => ({ ...current, image: null }));
+                editor.focusAfter(ids('picture'));
+              }}
+            >
+              {t('pictureRemove')}
+            </TextButton>
+          )}
+        </div>
+        {pictureProblem !== null && (
+          <p className={styles.error} role="alert">
+            {pictureProblem}
+          </p>
+        )}
+      </div>
       <div className={styles.field} role="group" aria-labelledby={fileLabelId}>
         <span className={styles.label} id={fileLabelId}>
           {t('file')}

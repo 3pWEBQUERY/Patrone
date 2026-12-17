@@ -15,7 +15,11 @@ import {
   memberRowStatus,
   membersQuery,
   notePreview,
+  placeOfPath,
+  placeOfSlugs,
+  placePath,
   plannedWeek,
+  postEditorPath,
   postPictureOf,
   postsQuery,
   postStateAt,
@@ -24,6 +28,9 @@ import {
   withMorePeople,
   type MemberEventView,
   type MemberView,
+  searchGroupsOf,
+  searchTextOf,
+  studioSearchPath,
 } from './model';
 
 function member(userId: string, note: string | null = null): MemberView {
@@ -69,6 +76,30 @@ describe('studio addresses', () => {
     expect(areaOfSlugs([''])).toBeNull();
     expect(areaOfSlugs(['start'])).toBeNull();
     expect(areaOfSlugs(['inhalte', 'x'])).toBeNull();
+  });
+
+  it('gives the post editor its own path below «Inhalte» (F-87, image 6)', () => {
+    const id = '0193f2a4-7c1e-7d55-9a0b-1c2d3e4f5a6b';
+    expect(postEditorPath('new')).toBe('/studio/inhalte/neu');
+    expect(postEditorPath({ id })).toBe(`/studio/inhalte/${id}`);
+    expect(placeOfPath('/studio/inhalte/neu')).toEqual({ area: 'content', post: 'new' });
+    expect(placeOfPath(`/studio/inhalte/${id}/`)).toEqual({ area: 'content', post: { id } });
+    expect(placeOfSlugs(['inhalte', id])).toEqual({ area: 'content', post: { id } });
+    expect(placeOfPath('/studio')).toEqual({ area: 'start', post: null });
+    expect(placeOfPath('/studio/mitglieder')).toEqual({ area: 'members', post: null });
+    for (const area of STUDIO_AREAS) {
+      expect(placeOfPath(placePath({ area, post: null }))).toEqual({ area, post: null });
+    }
+    expect(placePath({ area: 'content', post: { id } })).toBe(`/studio/inhalte/${id}`);
+  });
+
+  it('knows no other editor path', () => {
+    expect(placeOfPath('/studio/inhalte/x')).toBeNull();
+    expect(placeOfPath('/studio/inhalte/NEU')).toBeNull();
+    expect(placeOfPath('/studio/mitglieder/neu')).toBeNull();
+    expect(placeOfPath('/studio/inhalte/neu/mehr')).toBeNull();
+    expect(placeOfPath('/studio/inhalte/0193F2A4-7C1E-7D55-9A0B-1C2D3E4F5A6B')).toBeNull();
+    expect(placeOfPath('/mein-bereich')).toBeNull();
   });
 
   it('shows the start while the navigation lacks the area asked for (SN-2)', () => {
@@ -345,5 +376,29 @@ describe('the posts of «Inhalte» (images of 16.12.2026, F-87)', () => {
       ['p2'],
       [],
     ]);
+  });
+});
+
+describe('the search in the side panel (F-87)', () => {
+  it('takes two characters and more, trimmed', () => {
+    expect(searchTextOf(' a ')).toBeNull();
+    expect(searchTextOf('')).toBeNull();
+    expect(searchTextOf('  Mondlicht ')).toBe('Mondlicht');
+    expect(searchTextOf('x'.repeat(300))).toHaveLength(254);
+  });
+
+  it('asks the API with the text in the address', () => {
+    expect(studioSearchPath('c1', 'anna & ben')).toBe(
+      '/v1/creators/c1/studio/search?q=anna+%26+ben',
+    );
+  });
+
+  it('shows only the groups of areas the navigation has', () => {
+    expect(searchGroupsOf(['start', 'content', 'members', 'income'])).toEqual([
+      'posts',
+      'members',
+      'payments',
+    ]);
+    expect(searchGroupsOf(['start', 'members'])).toEqual(['members']);
   });
 });

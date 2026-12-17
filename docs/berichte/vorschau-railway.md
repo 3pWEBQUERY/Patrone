@@ -92,3 +92,12 @@ Alexander hat F-84 am 14.12.2026 mit «Standardzweig vorziehen» beantwortet.
   - Konsole ohne Fehler, keine fehlgeschlagene Anfrage.
   - Mit reduzierter Bewegung ruht die Seite und lädt keinen Film. Mit englischer Browsersprache ist sie englisch.
 - **Gilt jetzt:** Ein Push auf `claude/busy-bell-d98a0o` baut jeden Dienst, dessen Watch Patterns er trifft. Ein Push auf `claude/stoic-curie-ln9z4h` baut nichts mehr.
+
+## Nachtrag 17.12.2026: Studio nach den Bildern, Teil 1 bis 2c
+
+Alexander wollte den Stand von Abschnitt 31 live sehen.
+- **Merge:** PR #3 (Studio nach den Bildern vom 16.12.2026, Teil 1 bis 2c) ist am 17.12.2026 um 00:13 UTC in `claude/busy-bell-d98a0o` gemergt (`278db3d`). Vorher war die CI zum letzten Stand `3aa86b5` in allen vier Jobs grün (Lauf 49931425938).
+- **Was der Merge gebaut hat:** api, web, worker, cron-5min, cron-stuendlich und cron-taeglich, alle mit Status «SUCCESS». cron-5min stand sechs Minuten in der Warteschlange.
+  - api: «Applying migration `20261216210000_besuche`», «All migrations have been successfully applied», Bucket bereit.
+- **Von aussen geprüft:** `/health`, `/`, `/entdecken`, `/anmelden` und `/v1/health` antworten mit 200; `/v1/health` meldet Postgres und Redis «ok». `/studio` leitet ohne Anmeldung weiter (307).
+- **Noch nicht auf der Vorschau:** Teil 2d (Postfach in drei Spalten) und 2e (Suche in der Seitenleiste). Sie liegen auf `claude/optimistic-noether-q3it06` (`2c391cd`, `ea19461`) und kommen mit dem nächsten Merge.

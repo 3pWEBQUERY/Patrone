@@ -86,7 +86,7 @@ test('joining, the fan area «Mitgliedschaften» and the studio', async ({ page,
   const tiers = at.locator('#sec-membership');
   await tiers.scrollIntoViewIfNeeded();
   await alone(at, 'stufen', width);
-  const join = tierCard(at, 'Fan').getByRole('button', { name: 'Mitglied werden' });
+  const join = tierCard(at, 'Fan').getByRole('button', { name: 'Beitreten' });
   await hydrated(join);
   await join.click();
   const dialog = at.getByRole('dialog', { name: 'Mitglied werden' });
@@ -114,7 +114,7 @@ test('joining, the fan area «Mitgliedschaften» and the studio', async ({ page,
     )
     .toBe(true);
   await at.goto(`${pageOrigin(second.creator.address)}/`);
-  const joinB = tierCard(at, 'Fan').getByRole('button', { name: 'Mitglied werden' });
+  const joinB = tierCard(at, 'Fan').getByRole('button', { name: 'Beitreten' });
   await hydrated(joinB);
   await joinB.click();
   const details = at.getByRole('dialog', { name: 'Mitglied werden' });

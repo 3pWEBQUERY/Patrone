@@ -80,6 +80,8 @@ export const platformSchema = z.object({
   DUNNING_GRACE_DAYS: positiveInt.max(366),
   // F-66: days before the end of the grace period that the reminder goes out.
   DUNNING_REMINDER_DAYS: positiveInt,
+  // F-92 point 3: days before a trial's end that the reminder goes out (Alexander: 3).
+  TRIAL_REMINDER_DAYS: positiveInt.max(30).default(3),
   NEW_CREATOR_TRANSFER_DELAY_DAYS: z.coerce.number().int().min(0),
   // F-51: days after its first payment a creator counts as new.
   NEW_CREATOR_PERIOD_DAYS: z.coerce.number().int().min(0),
@@ -190,6 +192,8 @@ export const checkoutSchema = z.object({
   // Checkouts one address may open per hour. Until F-19 (bot protection) is
   // answered, this keeps one client from holding every licence key.
   CHECKOUTS_PER_IP_PER_HOUR: positiveInt.max(10_000),
+  // F-92: promo codes one address may try per hour, so that nobody guesses them.
+  PROMO_CHECKS_PER_IP_PER_HOUR: positiveInt.max(10_000).default(30),
   // F-57: who issues the receipts; name and address required in production.
   RECEIPT_ISSUER_NAME: optionalText,
   // Lines separated by \n, as written in .env files.
@@ -239,6 +243,8 @@ export const apiSchema = platformSchema.extend({
   COMMENTS_PER_USER_PER_HOUR: positiveInt.default(30),
   // F-72: post views one IP address may report per hour; more are not counted.
   POST_VIEWS_PER_IP_PER_HOUR: positiveInt.default(600),
+  // F-91 point 2: «Beliebt» marks the tier with the most new members in this many days.
+  POPULAR_TIER_DAYS: positiveInt.max(365).default(30),
   // F-48: how long the browser keeps the channel before a purchase, in days.
   ORIGIN_KEEP_DAYS: positiveInt.max(365).default(30),
   // F-48: clicks on short links one IP address may make per hour; more are not counted.
@@ -422,6 +428,8 @@ export interface PlatformConfig {
   dunningGraceDays: number;
   /** Days before the end of the grace period that the reminder goes out (F-66). */
   dunningReminderDays: number;
+  /** Days before a trial's end that the reminder goes out (F-92, point 3). */
+  trialReminderDays: number;
   newCreatorTransferDelayDays: number;
   /** Days after its first payment a creator counts as new (F-51). */
   newCreatorPeriodDays: number;
@@ -538,6 +546,8 @@ export interface ApiConfig extends PlatformConfig {
   comments: { perUserPerHour: number };
   /** Views of posts (F-72): how many one IP address may report per hour. */
   postViews: { perIpPerHour: number };
+  /** The page as fans see it (F-91): «Beliebt» counts new members of this many days. */
+  pages: { popularTierDays: number };
   /**
    * Where fans come from (F-48): how many days the browser keeps the channel
    * before a purchase, and how many clicks on short links one IP address may
@@ -581,6 +591,8 @@ export interface CheckoutConfig {
   tipMessageMaxLength: number;
   /** Checkouts one IP address may open per hour. */
   perIpPerHour: number;
+  /** Promo codes one IP address may try per hour (F-92). */
+  promoChecksPerIpPerHour: number;
   receiptIssuer: ReceiptIssuer;
 }
 
@@ -781,6 +793,7 @@ function toPlatformConfig(env: PlatformEnv): PlatformConfig {
     },
     dunningGraceDays: env.DUNNING_GRACE_DAYS,
     dunningReminderDays: env.DUNNING_REMINDER_DAYS,
+    trialReminderDays: env.TRIAL_REMINDER_DAYS,
     newCreatorTransferDelayDays: env.NEW_CREATOR_TRANSFER_DELAY_DAYS,
     newCreatorPeriodDays: env.NEW_CREATOR_PERIOD_DAYS,
     payoutCountries: Object.freeze([...env.PAYOUT_COUNTRIES]),
@@ -1004,6 +1017,7 @@ function checkoutConfig(
     guestPurchaseDays: env.GUEST_PURCHASE_DAYS,
     tipMessageMaxLength: env.TIP_MESSAGE_MAX_LENGTH,
     perIpPerHour: env.CHECKOUTS_PER_IP_PER_HOUR,
+    promoChecksPerIpPerHour: env.PROMO_CHECKS_PER_IP_PER_HOUR,
     receiptIssuer: {
       name: env.RECEIPT_ISSUER_NAME ?? null,
       address: (env.RECEIPT_ISSUER_ADDRESS ?? '')
@@ -1115,6 +1129,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
     },
     comments: { perUserPerHour: parsed.COMMENTS_PER_USER_PER_HOUR },
     postViews: { perIpPerHour: parsed.POST_VIEWS_PER_IP_PER_HOUR },
+    pages: { popularTierDays: parsed.POPULAR_TIER_DAYS },
     origins: {
       keepDays: parsed.ORIGIN_KEEP_DAYS,
       clicksPerIpPerHour: parsed.SHORT_LINK_CLICKS_PER_IP_PER_HOUR,

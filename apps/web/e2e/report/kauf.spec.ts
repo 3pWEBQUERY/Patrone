@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { pageOrigin } from '../support/creator';
-import { hydrated } from '../support/hydration';
+import { hydrated, openTab } from '../support/hydration';
 import { freshAddress } from '../support/mail';
 import { shopScene } from '../support/shop';
 import { newPerson } from '../support/staff';
@@ -46,7 +46,7 @@ test('buying a post, a product and a tip', async ({ page, browser }, info) => {
   const guest = await guestContext.newPage();
   await guest.emulateMedia({ reducedMotion: 'reduce' });
   await useStripeStandIn(guestContext);
-  await guest.goto(`${origin}/`);
+  await guest.goto(`${origin}/beitraege`);
   const sold = guest.locator('#sec-posts article', {
     has: guest.getByRole('heading', { name: post.title, level: 3, exact: true }),
   });
@@ -80,7 +80,7 @@ test('buying a post, a product and a tip', async ({ page, browser }, info) => {
   const at = fan.page;
   await at.emulateMedia({ reducedMotion: 'reduce' });
   await useStripeStandIn(at.context());
-  await at.goto(`${origin}/`);
+  await at.goto(`${origin}/shop`);
   const buy = at
     .locator('#sec-shop')
     .getByRole('heading', { name: product.name, level: 3 })
@@ -98,6 +98,7 @@ test('buying a post, a product and a tip', async ({ page, browser }, info) => {
   await expect(bought).toBeHidden();
 
   // The same fan tips with a message; the direct debit is still on its way.
+  await openTab(at, 'Start');
   const own = at.locator('#sec-tips').getByRole('button', { name: 'Eigener Betrag' });
   await hydrated(own);
   await own.click();

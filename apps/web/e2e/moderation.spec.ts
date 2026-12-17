@@ -41,7 +41,7 @@ test.describe('moderation (A-2 to A-5)', () => {
 
     // A signed-in fan reports the post on the page's own host.
     const fan = await newPerson(browser, 'mod-fan', viewport);
-    await fan.page.goto(pageOrigin(creator.address));
+    await fan.page.goto(`${pageOrigin(creator.address)}/beitraege`);
     const card = fan.page.locator('article', {
       has: fan.page.getByRole('heading', { name: title }),
     });

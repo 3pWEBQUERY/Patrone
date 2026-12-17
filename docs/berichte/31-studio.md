@@ -215,3 +215,411 @@ Vorgabe ist Bild 11 (`11-mitglieder.webp`). Fotos: `bilder/31-studio/mitglieder-
 - CI zu `a78da51`: Chromium fiel in `mitgliedschaften` «a pause of one month …» aus (1 von 298, bei beiden Breiten). Der Test erwartete nach der Pause «Aktiv» in der Zeile. Die Testuhr von Stripe springt einen Monat vor, Aeras eigene Uhr nicht: Das Mitglied ist seit dieser Woche dabei und zeigt richtig «Neu». Der Test prüft jetzt «Neu» in der Zeile und «Aktiv» in der Spalte rechts; lokal 10 von 10.
 - CI zu `9ff9132`: `db` fiel in `income.test.ts` aus (1 von 664). Der Test lief um 00:24 Uhr in Zürich und nahm an, die Mitgliedschaft von «vor drei Stunden» stehe am Vortag. Die Hilfen der Tests buchen aber immer zur echten Zeit; alle Buchungen gehören zum selben Tag. Der Test erwartet jetzt einen Tag; der Code war richtig.
 - Fotos: Der Vergleich bei 1440 px zeigte zuerst vier Abweichungen. Der Name lief rechts unter die zweite Zeile, das Datum stand als «12/2026», die Namen in der Tabelle waren unterstrichen, und über der Tabelle stand ein Titel. Alle vier sind behoben; der Titel bleibt für Screenreader. Erneuert sind nur die drei Fotos der Mitglieder.
+
+## Teil 2d: Postfach (16.12.2026)
+
+Vorgabe ist Bild 3 (`03-community-postfach.webp`). Fotos: `bilder/31-studio/community-1440-bild-aera.jpg` (links das Bild, rechts Aera, hier ohne Nachrichten), `community-1440-aera.jpg` und `community-390-aera.jpg`. Mit Nachrichten: `bilder/24-postfach/community-…`, `unterhaltung-…` und `beantwortet-…` bei 390 und 1440 px.
+
+### Was gebaut ist
+
+- **Drei Spalten ab 1181 px:** links die Unterhaltungen, in der Mitte die gewählte, rechts der Fan. Darunter (bis 1180 px) folgen Liste, Unterhaltung und Fan untereinander; am Handy zeigt die Wahl einer Unterhaltung diese mit «Alle Unterhaltungen» zurück, wie bisher.
+- **Zeilen der Liste wie auf dem Bild:**
+  - Kürzel im Kreis, Name, Zeit, letzte Zeile.
+  - Pillen: «Bezahlt CHF 5» und «Frist heute» (orange) oder «noch 2 Tage», solange eine bezahlte Nachricht offen ist; sonst «Beantwortet», wenn die letzte Nachricht vom Team kommt. «Neu» und «Gesperrt» wie bisher.
+  - Massgebend ist die offene bezahlte Nachricht mit der frühesten Frist. «Frist heute» und «noch N Tage» zählen Kalendertage in Zürich, auch über die Sommerzeit (`soonestOpenPaid`, `daysUntil`).
+  - Die ganze Zeile öffnet die Unterhaltung. Der Knopf trägt nur den Namen; er heisst für Screenreader «Unterhaltung mit … öffnen» und nennt Zeit, Vorschau und Pillen als Beschreibung (axe-Regel «label-content-name-mismatch»).
+- **Unterhaltung in der Mitte:**
+  - Kopf mit Name und «Studio-Pass, Mitglied seit März 2026», «Ehemaliges Mitglied» oder «Kein Mitglied».
+  - Blauer Hinweis zur offenen bezahlten Nachricht: «Bezahlte Nachricht, CHF 5. Antworte bis heute 23:59, sonst wird der Betrag erstattet.» Statt «heute» auch «morgen» oder Wochentag und Datum.
+  - Die Nachrichten als Blasen, darunter das Antwortfeld mit Anhang, Vorlagen und «Antwort senden» wie bisher.
+- **Fan rechts:** Kürzel gross, Name, E-Mail-Adresse (bei einem Namen). Bei Mitgliedern Stufe und «Mitglied seit». Gesamtumsatz und Käufe wie in den Mitgliedern (Teil 2c), Notiz aus den Mitgliedern (nur lesen). «Einstellungen» mit Preis pro Nachricht und Antwortfrist. «Fan sperren» und «Sperre aufheben».
+- **Auf breiten Bildschirmen ist die neueste Unterhaltung gleich offen**, wie auf dem Bild. Den Fokus nimmt ihr Titel erst, wenn sie in der Liste gewählt wird.
+- **Ohne Nachrichten** nimmt die Liste mit dem Leerzustand die ganze Breite.
+- **API:**
+  - `GET …/inbox/conversations` liefert je Unterhaltung die offenen bezahlten Nachrichten mit Frist und Betrag (`openPaid`, aus `inbox.paidFacts`).
+  - `GET …/inbox/conversations/:id` liefert dazu den Fan: Mitgliedschaft (über `access.memberOf`), Gesamtumsatz (`memberRevenueOf`), Käufe und Nachrichten (`income.fanCounts`).
+  - Neue Routen gibt es nicht.
+
+### Abweichungen vom Bild
+
+- **Reiter «Forum» und «Kanäle» fehlen.** Sie kommen mit Teil 6 und 7. «Postfach» steht allein, mit der Zahl der offenen Unterhaltungen.
+- **«Rundnachricht schreiben» fehlt.** Sie kommt mit Teil 5.
+- **Einstellungen, E-Mails und Vorlagen** stehen unter den drei Spalten. Das Bild zeigt sie nicht; in der Spalte rechts stehen nur Preis und Frist.
+- **«Fan sperren»** steht unten in der Spalte rechts. Das Bild zeigt keinen Ort dafür.
+- **Filter:** Neben «Alle», «Bezahlt» und «Unbeantwortet» steht weiter «Frist läuft ab» aus Abschnitt 24.
+- **Bild- und Sprachknopf** unter dem Antwortfeld: Es bleibt «Anhang hinzufügen» für jede Datei. Sprachnachrichten gibt es nicht.
+- **Lesen:** Wird die neueste Unterhaltung auf einem breiten Bildschirm gleich gezeigt, gilt sie als gelesen und verliert «Neu», wie beim Öffnen.
+
+### Tests
+
+- `pnpm turbo run lint typecheck test` für web, i18n, db und api: 12 von 12 Aufgaben grün. Neu sind:
+  - `db` (`inbox.test.ts`, 30): offene bezahlte Nachrichten mit Frist und Betrag, beantwortete fallen weg.
+  - `api` (`inbox-studio.test.ts`, 22): `openPaid` von CHF 6.50; der Fan neben der Unterhaltung mit Stufe, Notiz, Gesamtumsatz CHF 18.50, Nachrichten und Käufen; ein Fan ohne Mitgliedschaft zeigt keine.
+  - `web` (`inbox/model.test.ts`, 25): früheste Frist, Kalendertage in Zürich, auch über die Umstellung auf Sommerzeit.
+- `pnpm format:check`: grün.
+- Browser (Chromium, 1440 und 390 px): `postfach`, `studio`, `abnahme/barrierefreiheit` (mit axe) 34 von 34; `folgen`, `onboarding` 16 von 16.
+- Zuerst fielen zwei Fälle aus:
+  - Bei 1440 px nahm der Titel keinen Fokus, wenn die schon gezeigte Unterhaltung in der Liste gewählt wurde. Behoben.
+  - Bei 390 px fand der Test «Beantwortet» zuerst in der verborgenen Liste. Er sucht es jetzt bei der Nachricht.
+  - Danach meldete axe «label-content-name-mismatch» für die Zeilen. Der Knopf trägt jetzt nur den Namen (siehe oben).
+- Foto-Abläufe `report/postfach` und `report/studio-31`: alle bestanden. Erneuert sind die Fotos von Community, Unterhaltung und Antwort in `24-postfach` und die drei Community-Fotos in `31-studio`.
+
+## Teil 2e: Suche in der Seitenleiste (16.12.2026)
+
+Vorgabe ist das Feld «Suchen» unten in der Seitenleiste auf allen Bildern. Was es findet und wie die Treffer aussehen, zeigen die Bilder nicht. Der Bauplan sagt «Suche über Beiträge, Mitglieder und Zahlungen». Fotos: `bilder/31-studio/suche-1440-aera.jpg` und `suche-390-aera.jpg`.
+
+### Was gebaut ist
+
+- **Feld unten in der Seitenleiste**, wie auf den Bildern. Am Handy steht es zuoberst in «Mehr».
+  - Gesucht wird mit der Eingabetaste, ab zwei Zeichen.
+  - Ist der Text kürzer, sagt das Feld «Gib mindestens zwei Zeichen ein.».
+- **Treffer** stehen an der Stelle des Bereichs: «Suche. Treffer für «…»» und drei Karten mit je bis zu fünf Treffern.
+  - **Beiträge:** nach dem Titel, mit Status (Entwurf, Geplant, Veröffentlicht). Ein Klick öffnet den Beitrag im Editor, wie aus «Inhalte». Bei mehr als fünf Treffern öffnet «Alle Beiträge zeigen» die «Inhalte» mit dieser Suche.
+  - **Mitglieder:** nach E-Mail-Adresse oder Name, mit Stufe. Ein Klick öffnet «Mitglieder» mit diesem Mitglied gesucht und gewählt. «Alle Mitglieder zeigen» öffnet «Mitglieder» mit der Suche.
+  - **Zahlungen:** nach Belegnummer, Fan (Adresse, auch eines Gastes, oder Name) oder Gegenstand (Beitrag, Produkt, Stufe). Angezeigt werden Art, Fan, Datum, Belegnummer und Brutto. Ein Klick öffnet die Zahlung mit ihren Abzügen, wie in «Einnahmen». Bei mehr als fünf Treffern rät ein Satz, genauer zu suchen, weil «Einnahmen» keine Suche hat.
+  - Ohne Treffer: «Nichts gefunden» mit einem Hinweis, wonach sich suchen lässt.
+  - Karten erscheinen nur für Bereiche, die die Navigation zeigt. Bei ausgeschaltetem Bereich findet die Suche dort auch nichts.
+- Die Navigation verlässt die Treffer. Solange sie zu sehen sind, ist kein Bereich als aktuell markiert.
+- **API:**
+  - `GET /v1/creators/:creatorId/studio/search?q=` liefert je Art fünf Treffer und ob es mehr gibt. Nur das Team erreicht ihn; ab zwei und bis 254 Zeichen.
+  - Beiträge kommen über das Mandantenmodell, Mitglieder über die Zugriffsschicht (`membersOf`). Zahlungen kommen über `income.bookings` mit dem neuen Feld `search`: nur Zahlungen, Vergleich mit `strpos` ohne Platzhalter, jede Unterabfrage mit `creator_id`.
+  - Die Adresse eines gelöschten Kontos wird nie gefunden (F-15).
+  - Neu in der Mandantenmatrix: `GET` und `HEAD`.
+
+### Abweichungen vom Bild
+
+- **Treffer als eigene Ansicht** statt als Liste unter dem Feld. Für eine Liste ist die Seitenleiste mit 236 px zu schmal, und das Bild zeigt keine.
+- **Die Suche steht nicht in der Adresse** (`/studio?…`). Ein Neuladen zeigt wieder den Bereich.
+- **Andere Studio-Fotos sind nicht erneuert.** Sie zeigen das Feld unten in der Seitenleiste noch nicht.
+
+### Tests
+
+- `pnpm turbo run lint typecheck test` für web, i18n, db und api: 12 von 12 Aufgaben grün. Neu sind:
+  - `db` (`income.test.ts`, 18): Suche nach den letzten Stellen der Belegnummer, Produkt, Stufe, Beitrag, Fan in Grossbuchstaben, Gast und Mitglied; «%» findet nichts; leer findet alles.
+  - `api` (`studio.test.ts`, 20): Treffer je Art, auch mit Leerzeichen und Grossbuchstaben; nichts von einem anderen Creator; fünf Treffer und «mehr»; zu kurz 400; fremdes Team 404; ohne Anmeldung 401.
+  - Mandantenmatrix: 374 von 374.
+  - `web` (`studio/model.test.ts`, 26): Länge und Kürzen des Suchtexts, Adresse der Anfrage, Karten je Navigation.
+- `pnpm format:check`: grün.
+- Browser `e2e/studio-suche.spec.ts` (Chromium, 1440 und 390 px, mit axe): zu kurz, Beitrag und Mitglied, Mitglied öffnen, Beitrag öffnen, bezahlte Nachricht nach Adresse des Fans mit Abzügen, nichts gefunden, zurück über die Navigation.
+  - Zuerst fielen zwei Fälle aus, beide Fehler im Test: Der Titel heisst ohne den Punkt, der für Screenreader verborgen ist, und «Mehr» bleibt bei zu kurzem Text offen. Danach 2 von 2.
+- Mit `studio`, `abnahme/barrierefreiheit`, `postfach` und `einnahmen` zusammen: 38 von 38.
+- Foto-Ablauf `report/studio-31` mit der Suche: 2 von 2.
+  - Das erste Foto zeigte «Start» als aktuellen Bereich, obwohl die Treffer zu sehen waren, und zu grosse Namen. Beides ist behoben.
+
+## Teil 3a: Beitrag bearbeiten (17.12.2026)
+
+Vorgabe ist Bild 6 (`06-beitrag-bearbeiten.webp`). Teil 3 ist in drei Stücke geteilt: 3a baut den Editor in drei Spalten mit der Vorschau, 3b den «Sichtbaren Anfang» in Absätzen, 3c die Textauszeichnung (fett, kursiv, Link, Liste). Fotos: `bilder/31-studio/beitrag-bearbeiten-1440-bild-aera.jpg` (Bild links, Aera rechts), `beitrag-bearbeiten-1440-aera.jpg` und `beitrag-bearbeiten-390-aera.jpg`.
+
+### Was gebaut ist
+
+- **Eigene Adresse statt Dialog.** Im Studio öffnet jeder Beitrag den Editor an der Stelle von «Inhalte»: `/studio/inhalte/neu` für einen neuen Beitrag, `/studio/inhalte/<id>` für einen bestehenden. Neu laden und «Zurück» im Browser funktionieren.
+  - Den Editor öffnen: «Beitrag schreiben», die Titel in «Inhalte», der Kalender «Geplant», die Suche, die Aufgabe «Ersten Beitrag veröffentlichen» und «Erstellen» in der Kopfleiste.
+  - In «Mein Bereich» (Seite im Bearbeitungsmodus) bleibt der Dialog. Dialog und Editor teilen dieselbe Logik (`usePostEditing`) und dieselben Felder, darum prüft der Server dasselbe.
+- **Kopf wie auf dem Bild:** Pfad «Inhalte / Beitrag bearbeiten», Titel, dann «Entwurf speichern», «Planen» und «Veröffentlichen» in Pfirsich.
+  - Ist ein Zeitpunkt gewählt, heisst der zweite Knopf «Geplant für …» und der dritte «Veröffentlichung planen».
+  - Ein veröffentlichter Beitrag hat «Zurück auf Entwurf» statt «Entwurf speichern».
+- **Spalte «Inhalt»:**
+  - Titel gross, darunter eine Werkzeugleiste: Paywall-Marke, Bilder, Video, Audio, Dateien.
+  - Ein Werkzeug wählt die Art des Beitrags, solange er keine Dateien hat. Sonst erklärt ein Satz, warum nicht.
+  - Bilder erscheinen gross, sobald sie geprüft sind, danach der Text, die Liste der Dateien mit «Gesperrt» und Beschreibung, und das Feld «Datei hierher ziehen» (auch mit «Datei wählen»).
+- **Spalte «Verkauf und Zugang»:**
+  - Öffentlich, Für Mitglieder, Einzelkauf, Mitglieder oder Einzelkauf.
+  - «Ab Stufe» bedeutet: die gewählte Stufe und jede teurere. «Stufen einzeln wählen» erlaubt jede Auswahl.
+  - Einzelpreis mit Währung.
+  - «Milchglas-Vorschau» als Schalter. Ausgeschaltet wählt man zwischen «Nur den Titel» und «Nichts, der Beitrag bleibt verborgen».
+  - Stärke als Regler mit drei Rasten, daneben der Name der Stufe (F-90).
+  - Sichtbarer Anfang: kein, kurzer oder langer Anriss, wie bisher.
+  - Ändert man Stärke oder Anfang, gilt ein eigenes Milchglas für diesen Beitrag. «Milchglas der Seite verwenden» nimmt es zurück.
+  - «Weitere Einstellungen» enthält: Art, früherer Zugang über die Regeln der Seite, die Worte auf dem Milchglas, Schlagwörter, Sammlungen, E-Mail an Follower, Vorlage und Löschen.
+- **Spalte «So sehen es Nicht-Mitglieder»:**
+  - Die Karte der Fan-Ansicht, berechnet wie auf dem Server (`guestPreview`): Badge, Datum, freier Text, offene Bilder, gesperrte Bilder verschwommen, Milchglas mit dem günstigsten Weg hinein.
+  - Gesperrter Text kommt nie in die Vorschau.
+  - «Freischalten» und «Mitglied werden» führen in der Vorschau nirgends hin.
+  - Mit «Handy» wird die Karte schmal (340 px), mit «Desktop» so breit wie die Spalte.
+- **Planen:** Ein Dialog fragt nach Datum und Uhrzeit.
+  - Ohne Zeit sagt er «Wähle Datum und Uhrzeit.».
+  - Schliessen oder «Abbrechen» stellt den alten Zeitpunkt wieder her.
+  - «Nicht mehr planen» erscheint, wenn schon einer gesetzt war.
+- **Speichern:**
+  - Ein Entwurf bleibt im Editor; der Beitrag wird neu vom Server geladen, und der Fokus bleibt auf «Entwurf speichern».
+  - Ein neuer Beitrag bekommt beim ersten Speichern seine Adresse, ohne dass der Editor neu startet.
+  - Veröffentlichen und Planen führen zurück zu «Inhalte».
+- **Ungespeicherte Änderungen:**
+  - Wer den Editor über die Navigation, den Pfad, «Zurück» im Browser, die Kopfleiste oder einen anderen Modus verlässt, sieht «Änderungen verwerfen?».
+  - «Weiter bearbeiten» hat den Fokus und bleibt.
+  - Schliessen oder neu laden des Tabs fragt der Browser selbst.
+
+### Abweichungen vom Bild
+
+- **Stärke ohne Prozent:** Es gibt drei Stufen, weil der Server genau drei verschwommene Fassungen rechnet (PRD M-7). Frage F-90 mit Vorschlag.
+- **Fehlt noch:**
+  - «Früher Zugang für Studio-Pass» und «Rundnachricht an Mitglieder» folgen mit Teil 5.
+  - «Im Forum ankündigen» folgt mit Teil 6.
+  - Bis dahin stehen diese Felder nicht im Editor.
+- **«Sichtbarer Anfang: 2 Absätze»** kommt mit Teil 3b. Bis dahin gibt es die drei Längen der Seite (F-44).
+- **Fett, kursiv, Link und Liste** in der Werkzeugleiste kommen mit Teil 3c. Sie brauchen ein Format für ausgezeichneten Text, das Seite, E-Mail und Suchmaschinen sicher darstellen.
+- **Text der Vorschau:** Sie zeigt den Wortlaut der Fan-Ansicht («Einzeln für CHF 9», «Freischalten»), nicht den Wortlaut des Bildes («Für CHF 9.00 freischalten», «Oder Mitglied werden ab CHF 12.00»). So sieht man, was Fans wirklich sehen. Wie auf der Seite nennt die Karte nur den günstigsten Weg hinein.
+- **Ab Stufe:** Die Auswahl wird als Liste der Stufen gespeichert. Eine Stufe, die später dazukommt, öffnet den Beitrag darum nicht von selbst. Bei nur einer Stufe heisst die Wahl «Alle Mitglieder» statt des Namens der Stufe.
+- **Titel und Text** haben ihre Beschriftungen nur für Screenreader, wie auf dem Bild ohne sichtbare Beschriftung.
+- **Bei 1180 bis 1320 px** steht die Vorschau unter den beiden ersten Spalten, darunter alles in einer Spalte.
+
+### Tests
+
+- `pnpm turbo run lint typecheck test` für web und i18n: 6 von 6 Aufgaben grün.
+  - web 486 Tests, i18n 11.
+  - Neu: `studio/editor.test.ts` (15): Verkaufswahl, «Ab Stufe», eigenes Milchglas, Vorschau für Gäste (öffentlich, für Mitglieder, Einzelkauf, Marke, verborgen, gesperrter Text nie in der Vorschau).
+  - Neu in `studio/model.test.ts` (28): Adressen des Editors hin und zurück.
+- `pnpm format:check`: grün.
+- Browser `e2e/beitrag-editor.spec.ts` (Chromium, 1440 und 390 px, mit axe), 4 von 4. Geprüft werden:
+  - Vorschau leer, öffentlich und hinter Milchglas.
+  - Die Vorschau führt nirgends hin.
+  - Stärke, eigenes Milchglas und zurück, verborgen, Handy.
+  - Entwurf bleibt mit Fokus, Adresse und Neuladen.
+  - Warnung beim Verlassen, Veröffentlichen.
+  - Planen ohne Zeit, Verwerfen, Planen in zwei Tagen, «Geplant».
+  - Bild über die Werkzeugleiste und Hinweis bei zweiter Art.
+  - Bei den ersten Läufen fielen Fälle aus. Fast alle waren Fehler im Test: Selektoren, die zweimal trafen; der Kauf über den Einzelpreis ist günstiger als die Stufe; Playwright klickt keine Knöpfe mit `aria-disabled`.
+  - Ein Fehler lag im Produkt: Nach dem ersten Speichern eines neuen Beitrags startete der Editor neu und verlor den Fokus. Das ist behoben.
+- Angepasst: `studio.spec.ts` und `studio-suche.spec.ts` öffnen den Editor statt des Dialogs. Zusammen mit dem Editor 14 von 14.
+- Bestehende Beitrags-Tests von «Mein Bereich» (`beitraege`, `sammlungen`, `mein-bereich`, `milchglas`, `veroeffentlichen`, `kommentare`) nach dem Umbau des Dialogs: 60 von 60.
+- `abnahme/barrierefreiheit` geht jetzt auch durch den leeren Editor: grün. Die beiden Editor-Tests stehen in `abnahme/seiten.ts`.
+- Foto-Ablauf `report/studio-31` mit dem Editor: 2 von 2.
+  - Im ersten Foto war der Titel abgeschnitten, «Veröffentlichen» schwarz statt Pfirsich und die mittlere Spalte zu eng. Alles ist behoben.
+
+## Teil 3b: Sichtbarer Anfang in Absätzen (17.12.2026)
+
+Vorgabe ist das Feld «Sichtbarer Anfang: 2 Absätze» auf Bild 6. Foto: `bilder/31-studio/beitrag-bearbeiten-1440-bild-aera.jpg` (neu aufgenommen, jetzt mit «2 Absätze»), dazu `beitrag-bearbeiten-1440-aera.jpg` und `-390-aera.jpg`.
+
+### Was gebaut ist
+
+- **Drei neue Längen** neben «Kein Anriss», «Kurz» (etwa 200 Zeichen) und «Lang» (etwa 500 Zeichen) aus F-44: «1 Absatz», «2 Absätze», «3 Absätze».
+  - Sie stehen im Editor des Studios (Auswahl «Sichtbarer Anfang») und im Milchglas der Seite in «Mein Bereich».
+  - Sie gelten je Seite und je Beitrag, wie die bisherigen Längen.
+- **Absatz** heisst dasselbe wie auf der Seite: Text zwischen leeren Zeilen. Ein einfacher Zeilenumbruch bleibt im Absatz.
+- **Der letzte Absatz bleibt immer gesperrt.** Ein Text aus zwei Absätzen zeigt bei «3 Absätze» nur den ersten; ein Text aus einem Absatz zeigt nichts. So wird ein Beitrag nie ganz frei, nur weil er kurz ist.
+- Anders als bei «Kurz» und «Lang» gilt keine Grenze bei der Hälfte des Texts: Die Absätze sind gezählt und ganz, und die Vorschau im Editor zeigt, was frei ist.
+- **Mit Paywall-Marke** gilt weiter die Marke (V-3, M-2).
+- **Auf dem Server:** Der Anriss wird wie bisher bei jeder Auslieferung geschnitten (`refusedBody`). Der Rest verlässt den Server nie, auch nicht in der E-Mail an Follower. Die Platzhalterzeilen stehen für die Länge des Rests.
+- **Datenbank:** Migration `20261217090000_anriss_absaetze` ergänzt den Typ `teaser_length` um `paragraphs1` bis `paragraphs3`. Bestehende Einstellungen bleiben, wie sie sind.
+
+### Abweichungen vom Bild
+
+- Die Auswahl ist eine Liste statt eines Eingabefelds. So kommen nur Werte zustande, die der Server kennt.
+
+### Tests
+
+- `pnpm turbo run lint typecheck test` für domain, db, api, worker, web und i18n: 18 von 18 Aufgaben grün.
+  - domain 638 Tests, db 664, api 1148, worker 312, web 487, i18n 11.
+  - Neu in `domain` (`posts/teaser.test.ts`, 16):
+    - ein, zwei und drei Absätze, getrennt wie auf der Seite;
+    - der letzte Absatz bleibt gesperrt;
+    - leere Zeilen am Anfang oder Ende zählen nicht;
+    - keine Grenze bei der Hälfte;
+    - Länge des Rests, auch mit Emoji;
+    - die Marke geht vor.
+  - Neu in `api` (`posts.test.ts`, Test zu F-44): Ein Gast bekommt genau zwei Absätze; der dritte und vierte stehen nirgends in der Antwort. Die Einstellung «3 Absätze» der Seite wird gespeichert.
+  - Neu in `web` (`studio/editor.test.ts`, 16): Die Vorschau zeigt zwei Absätze und nie den letzten.
+- `pnpm format:check`: grün, nachdem eine Testdatei formatiert war.
+- Browser `e2e/beitrag-editor.spec.ts` (Chromium, 1440 und 390 px, mit axe) mit dem neuen Schritt «2 Absätze» und «Kein Anriss»: 4 von 4.
+- Browser `e2e/milchglas.spec.ts` (Milchglas der Seite mit den sechs Längen): 8 von 8.
+- Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 3c: Fett, kursiv, Link und Liste (17.12.2026)
+
+Vorgabe sind die Knöpfe B, I, Link und Liste in der Werkzeugleiste von Bild 6. Foto: `bilder/31-studio/beitrag-bearbeiten-1440-aera.jpg`, `-1440-bild-aera.jpg` und `-390-aera.jpg` (neu aufgenommen, jetzt mit «**von links**» fett in Text und Vorschau).
+
+### Entscheid zum Format
+
+Die PRD kennt kein Textformat. Bild 6 zeigt die vier Knöpfe, und F-87 verlangt, die Funktionen der Bilder zu bauen. Gewählt ist ein kleiner Teil von Markdown, der im bestehenden Text steht:
+
+- `**fett**` und `*kursiv*`, je innerhalb einer Zeile;
+- `[Text](https://…)`, nur für Adressen mit http oder https;
+- Zeilen, die mit `- ` (oder `• `) beginnen, bilden eine Liste;
+- ein Backslash zeigt ein Zeichen, wie es ist (`\*`).
+
+Warum so: Die Paywall-Marke `[Ab hier gesperrt]`, der «Sichtbare Anfang» (F-44 und Teil 3b), die Längengrenzen und die Suche arbeiten weiter auf dem Text, ohne neues Feld und ohne Migration. Bestehende Texte lesen sich wie vorher; ein einzelner Stern zwischen Leerzeichen («5 * 3») bleibt ein Stern.
+
+### Was gebaut ist
+
+- **Lesen (`packages/domain/src/posts/text.ts`):**
+  - `parseText` macht aus dem Text Absätze und Listen mit Auszeichnungen.
+  - `plainText` gibt den Text ohne Zeichen, mit «• » vor Listenpunkten und auf Wunsch der Adresse hinter dem Linktext.
+  - `closeOpenMarks` nimmt offene Zeichen und angeschnittene Links am Ende eines nach Zeichen geschnittenen Anrisses weg.
+- **Nie rohes HTML:**
+  - Die Seite baut React-Elemente (`PostText`). Links haben `rel="nofollow ugc noopener noreferrer"` und öffnen in einem neuen Tab.
+  - Die E-Mail an Follower maskiert jeden Teil (`postTextHtml`); ihr Textteil nutzt `plainText` mit Adressen.
+  - Die Kurztexte im Entdecken-Feed nutzen `plainText`.
+  - Eine Adresse ohne http oder https (etwa `javascript:`) wird nie ein Link, auch nicht in Text, der von Hand getippt ist.
+- **Schreiben (`apps/web/src/components/page/marks.ts`):**
+  - «Fett» und «Kursiv» setzen die Zeichen um die Auswahl oder nehmen sie weg; Leerzeichen am Rand bleiben draussen; ohne Auswahl steht der Cursor zwischen den Zeichen.
+  - «Liste» macht die berührten Zeilen zu Listenpunkten und wieder zurück.
+  - «Link einfügen» öffnet einen Dialog mit «Text des Links» (vorbelegt mit der Auswahl) und «Adresse». Fehlt `https://`, wird es ergänzt; Klammern in der Adresse werden kodiert, damit der Link ganz bleibt.
+  - Tasten: Ctrl oder ⌘ mit B, I und K.
+  - Nach jedem Werkzeug steht der Fokus wieder im Text, mit der neuen Auswahl.
+- **Wo die Knöpfe stehen:** im Editor des Studios vorne in der Werkzeugleiste, wie auf Bild 6; im Beitragsdialog von «Mein Bereich» unter dem Textfeld.
+- **Unverändert:** Die Prüfung im Admin zeigt den Text mit seinen Zeichen, so wie er geschrieben wurde. Der Suchindex bleibt, wie er war.
+
+### Abweichungen vom Bild
+
+- Die Knöpfe zeigen nicht an, ob die Auswahl schon fett oder kursiv ist; ein zweiter Klick nimmt das Zeichen wieder weg.
+- Im Textfeld stehen die Zeichen sichtbar (`**von links**`). Die Vorschau daneben zeigt das Ergebnis.
+- Bei 1440 px ist die mittlere Spalte schmal, deshalb bricht die Werkzeugleiste in zwei Zeilen um.
+
+### Tests
+
+- Neu in `domain` (`posts/text.test.ts`): Lesen, Escapes, Links nur mit http(s), Listen, `plainText` und offene Zeichen im Anriss. Der Ordner `posts` hat 82 von 82 Tests grün.
+- Neu in `email` (`email.test.ts`): fett, kursiv, Link und Liste kommen maskiert in die Mail, ein `javascript:`-Link bleibt Text. Das Paket hat 123 von 123 Tests grün.
+- In `api` (`discover.test.ts`): Der Kurztext im Feed zeigt keine Zeichen. 15 von 15.
+- Neu in `web` (`page/marks.test.ts`, 14): Setzen und Wegnehmen von fett und kursiv, Unterschied zwischen `*` und `**`, Zeilen einzeln, Adressen lesen und ablehnen, Links mit Klammern, Listen hin und zurück.
+- `pnpm turbo run test` für domain, email, ui, web und worker: domain 646, email 123, ui 65, web 501, worker 312, alle grün. Dazu `lint typecheck test` für api, db und i18n: 9 von 9 Aufgaben grün (api 1148, db 664, i18n 11).
+- `pnpm format:check`: grün.
+- Browser `e2e/beitrag-editor.spec.ts`, neuer Ablauf «formats the text …», bei 1440 und 390 px mit axe:
+  - fett per Knopf, weg und wieder mit Ctrl+B;
+  - kursiv mit Ctrl+I;
+  - der Link-Dialog lehnt `javascript:` ab und ergänzt `https://`;
+  - Liste;
+  - die Vorschau zeigt `strong`, `em`, `li`;
+  - nach dem Veröffentlichen zeigt die Seite für Fans dasselbe, und der Link hat `rel="nofollow ugc noopener noreferrer"`.
+  - Zusammen mit `studio.spec.ts` und `studio-suche.spec.ts`: 16 von 16.
+- Browser `e2e/beitraege.spec.ts` und `e2e/milchglas.spec.ts` (Beitragsdialog in «Mein Bereich», Anriss): 20 von 20.
+- Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 4a: Rabattcodes (17.12.2026)
+
+Teil 4 (Aktionen, PRD E-10) ist in drei Stücke geteilt: 4a Rabattcodes in Prozent, 4b Codes mit Probezeit, 4c «Gratis-Monat schenken». Die Regeln stehen in F-92 (Antworten von Alexander vom 17.12.2026). Vorgabe für das Aussehen ist die Karte «Aktionen» auf Bild 8. Fotos:
+- `bilder/31-studio/angebote-1440-aera.jpg`, `-1440-bild-aera.jpg` und `-390-aera.jpg` (neu, jetzt mit zwei Codes);
+- `bilder/31-studio/aktionscode-1440-aera.jpg` und `-390-aera.jpg` (neu: «Mitglied werden» mit eingelöstem Code).
+
+### Was gebaut ist
+
+- **Daten (`promo_codes`, Migration `20261217200000_aktionscodes`):**
+  - Ein Code hat 5 bis 100 % Rabatt für 1 bis 12 Monate oder solange die Mitgliedschaft läuft. Er gilt für eine Stufe oder alle bezahlten Stufen, mit «Gültig bis» und auf Wunsch höchstens so vielen Einlösungen.
+  - Die Bedingungen eines Codes ändern sich nie (Trigger, AE037). Ein Code kann nur beendet werden, nie gelöscht.
+  - `subscriptions.promo_code_id` wird beim Beitreten gesetzt und bleibt (AE022).
+  - Der Trigger `subscriptions_promo_check` (AE038) prüft beim Beitreten: Der Code läuft, passt zur Stufe und ist nicht aufgebraucht. Es zählt jede Mitgliedschaft mit dem Code, die nicht abgelaufen ist, also auch eine offene Zahlung. Er prüft auch «nur für neue Mitglieder» bei angemeldeten Fans. Gäste prüft die API über ihre E-Mail-Adresse.
+- **Stripe:**
+  - Ein Gutschein (Coupon) je Kombination von Prozent und Dauer: `aera-promo-{prozent}-{monate|forever}`.
+  - Der Checkout bekommt `discounts` und `payment_method_collection: 'always'`, damit auch bei 100 % eine Zahlungsart hinterlegt ist.
+  - Gerundet wird wie bei Stripe: `Math.round(betrag × (100 − prozent) / 100)`.
+- **100 %:** Rechnungen über null buchen nichts im Kontobuch. Der Worker (`coverFreeInvoice`) startet oder verlängert die Mitgliedschaft ohne Zahlung, ohne Buchung und ohne Gebühr.
+- **API:**
+  - `GET/POST /v1/creators/:id/promo-codes` und `POST …/:promoId/end`, nur für den Creator.
+  - `POST …/promo-codes/check` öffentlich, damit auch Gäste prüfen können. Es ist je Adresse begrenzt (`PROMO_CHECKS_PER_IP_PER_HOUR`, Vorgabe 30), damit niemand Codes errät.
+  - Der Beitritt nimmt `promoCode` und gibt `promo` mit dem Preis zurück.
+  - Die Antworten nennen den Grund: unbekannt, beendet, abgelaufen, andere Stufe, aufgebraucht, nicht neu.
+- **Studio («Angebote»):**
+  - Karte «Aktionen» mit Code, Angebot und Dauer, Gültigkeit (bis …, laufend, beendet, abgelaufen, aufgebraucht), Einlösungen und «Beenden» mit Rückfrage.
+  - Dialog «Aktion anlegen» mit Code, Rabatt, Dauer, Stufe, «Gültig bis» und «Höchstens einlösbar». Ein falsches Feld bekommt den Fokus.
+  - Unter 600 px steht jeder Code in zwei Zeilen.
+- **Seite («Mitglied werden»):**
+  - Feld «Aktionscode» mit «Einlösen». Danach steht der Preis als «Du bezahlst CHF 9.60 statt CHF 12 im Monat.» da.
+  - Angemeldete Fans kommen sonst direkt zur Zahlung; dort führt «Aktionscode eingeben» zurück zum Feld.
+- **Konto («Mitgliedschaften»):** «WINTER20: 20 % Rabatt bis …». Die nächste Zahlung steht mit Rabatt da.
+- **Einnahmen:** Der wiederkehrende Umsatz zählt den bezahlten Betrag, nach einem Stufenwechsel den Listenpreis abzüglich Rabatt.
+
+### Entscheide in diesem Teil
+
+- **Rabatt bei Kündigung:** Er wird nicht angeboten, solange ein Aktionsrabatt läuft. Stripe hält je Mitgliedschaft nur einen Gutschein; der Rabatt bei Kündigung würde den Aktionsrabatt ersetzen.
+- **Stufenwechsel:** Ein Wechsel der Stufe behält den Aktionsrabatt bis zu seinem Ende.
+- **Jährlich:** Bei einer jährlichen Mitgliedschaft gilt der Rabatt für die erste Jahreszahlung. Die nächste Jahreszahlung hat ihn nur, wenn der Code «solange die Mitgliedschaft läuft» gilt; so rechnet auch Stripe.
+
+### Abweichungen vom Bild
+
+- Auf Bild 8 steht «Aktionen» rechts neben «Produkte» unter «Trinkgeld». Hier ist es so, wenn der Shop eingeschaltet ist; sonst geht die Karte über die ganze Breite.
+- Jede Zeile hat zusätzlich «Beenden», und unter dem Angebot steht die Dauer.
+- Die Probezeit (`PROBE7` auf dem Bild) folgt in Teil 4b.
+
+### Tests
+
+- Neu in `domain` (`payments/promos.test.ts`, 6): Code normalisieren, Bedingungen, Ende des Rabatts, Ablehnungsgründe, gerundeter Betrag.
+- Neu in `db` (`promos.test.ts`, 7):
+  - Codes anlegen, auflisten und beenden; doppelter Code.
+  - Bedingungen und Löschen gesperrt; Prüfungen der Tabelle; kein TRUNCATE.
+  - Beitreten mit Code; der Code bleibt; andere Stufe, beendet oder abgelaufen wird abgelehnt.
+  - Höchstzahl mit offenen Zahlungen, Gästen und abgelaufenen Mitgliedschaften.
+  - «nur neue Mitglieder» für Nutzer und Gäste.
+  - 100 % ohne Buchung.
+  - Wiederkehrender Umsatz nach Stufenwechsel und nach dem Rabatt bei Kündigung.
+- Neu in `api` (`promos.test.ts`, 7):
+  - Studio: anlegen, auflisten, beenden, Fehler.
+  - Prüfen mit allen Gründen und Zuständen; Grenze je Adresse.
+  - Beitreten mit Code, auch jährlich; Ansicht für Mitglieder.
+  - Gäste, die schon Mitglied waren; Wettlauf um die letzte Einlösung.
+  - Dazu die Mandantenmatrix mit den neuen Routen (Marker 92).
+- Neu in `worker` (`memberships.test.ts`, 3):
+  - 100 % ohne Buchung, mit «CHF 0.00» in der Willkommensmail und gedeckter Verlängerung.
+  - 50 % gebucht, mit dem richtigen Betrag in der Mail.
+  - Eine freie Rechnung in anderer Währung bleibt zur Prüfung von Hand.
+- Neu in `web`: `studio/promos.test.ts` (4) und `page/join.test.ts` (erweitert, 12).
+- `pnpm turbo run lint typecheck test`: 28 von 28 Aufgaben grün.
+  - db 671, Zweige 91.12 %; api 1168, 92.81 %; worker 315, 90.06 %.
+  - domain 662, payments 143, access 101, web 524.
+- `pnpm format:check`: grün.
+- Browser `e2e/aktionen.spec.ts` bei 1440 und 390 px mit axe:
+  - Der Creator legt WINTER20 an (20 % auf «Fan», 3 Monate, höchstens 50). Ein falscher Code und ein doppelter werden am Feld gemeldet.
+  - Ein angemeldeter Fan geht zurück zum Code und sieht einen unbekannten Code abgelehnt. Er sieht «Du bezahlst CHF 4 statt CHF 5 im Monat.», zahlt CHF 4.00 und ist Mitglied.
+  - Unter «Mitgliedschaften» stehen der Code und «mit 20 % Rabatt».
+  - Das Studio zählt «1 von 50 Einlösungen». «Beenden» beendet den Code.
+  - 2 von 2.
+- Ganzer Browser-Lauf (Chromium, 1440 und 390 px): 320 von 320 grün (22.4 min).
+- Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 4b: Codes mit Probezeit (17.12.2026)
+
+Regeln aus F-92, Punkt 3 (Antwort von Alexander vom 17.12.2026): Der Fan gibt eine Zahlungsart an, bezahlt nichts und hat sofort vollen Zugang. 3 Tage vor dem Ende kommt eine E-Mail. Danach wird abgebucht, ausser der Fan hat gekündigt. Je Fan und Seite gibt es eine Probezeit. Fotos:
+- `bilder/31-studio/angebote-1440-aera.jpg`, `-1440-bild-aera.jpg` und `-390-aera.jpg` (erneuert, jetzt mit `PROBE14`);
+- `bilder/31-studio/probezeit-1440-aera.jpg` und `-390-aera.jpg` (neu: «Mitglied werden» mit eingelöstem Probezeit-Code).
+
+### Was gebaut ist
+
+- **Daten (Migration `20261217230000_probezeit`):**
+  - `promo_codes.kind` ist `percent` oder `trial`. Ein Code mit Probezeit hat 1 bis 30 Tage (`trial_days`) und weder Prozent noch Monate; die Prüfung `promo_codes_terms` hält das fest. Die Bedingungen bleiben unveränderlich (Trigger wie in 4a, jetzt mit Art und Tagen).
+  - `subscriptions.trial_ends_at` hält das Ende der Probezeit, wie Stripe es meldet. `trial_mailed_at` hält fest, dass die Erinnerung verschickt ist; sie geht nur mit einer Probezeit (`subscriptions_trial_mailed`).
+  - «Eine Probezeit je Fan und Seite» folgt aus «nur für neue Mitglieder» (Trigger AE038 und API, wie in 4a).
+- **Stripe:**
+  - Checkout mit `subscription_data.trial_period_days`, `trial_settings.end_behavior.missing_payment_method: 'cancel'` und `payment_method_collection: 'always'`. Mit gespeicherter Zahlungsart (TWINT oder Karte) bekommt das Abo dieselben Angaben.
+  - `trialing` heisst bei Aera «aktiv». Die erste Rechnung über null läuft wie bei 100 % über `coverFreeInvoice`: Die Mitgliedschaft beginnt ohne Buchung und ohne Gebühr, der Zugang gilt bis zum Ende der Probezeit.
+  - Am Ende bucht Stripe den vollen Preis als gewöhnliche Verlängerung. Schlägt sie fehl, greift die Zahlungsrettung wie bei jeder Verlängerung.
+  - Stripe behält `trial_end` auch nach der Probezeit. Meldet Stripe keine Probezeit mehr (ein anderer Stand als `trialing` oder `incomplete`), endet sie für Aera spätestens jetzt, auch wenn die Uhr von Aera das geplante Ende noch nicht erreicht hat.
+- **Erinnerung:**
+  - Worker-Auftrag `trials` alle 15 Minuten (Planer `payments-trials`). Er schickt die E-Mail «Deine Probezeit bei … endet bald» an alle, deren Probezeit in den nächsten `TRIAL_REMINDER_DAYS` Tagen endet (Vorgabe 3, höchstens 30; Konfiguration, wie in CLAUDE.md für Fristen verlangt).
+  - Gekündigte Mitgliedschaften bekommen keine Erinnerung. Jede Mitgliedschaft bekommt sie höchstens einmal (Job-ID und `trial_mailed_at`).
+  - Die Willkommensmail sagt bei einer Probezeit «Deine Probezeit läuft bis …» und «Erste Zahlung am …: … Kündigst du vorher, bezahlst du nichts.» Beide Mails gibt es in de-CH und en.
+- **API:**
+  - «Aktion anlegen» nimmt `kind` und `trialDays`. «Prüfen» und «Beitreten» geben Art und Tage zurück; der Preis nach der Probezeit ist der volle Preis.
+  - Die Ansicht unter «Mitgliedschaften» hat `trial: { until }`.
+- **Studio («Angebote»):** Im Dialog «Aktion anlegen» wählt der Creator «Rabatt» oder «Probezeit». Bei «Probezeit» ersetzt das Feld «Tage» (1 bis 30, Vorgabe 7) die Felder für Rabatt und Dauer. In der Liste steht «14 Tage gratis auf alle Stufen», darunter «mit Zahlungsart, danach voller Preis».
+- **Seite («Mitglied werden»):** «PROBE14: 14 Tage gratis testen. Du gibst eine Zahlungsart an und bezahlst erst danach. Kündigst du vorher, bezahlst du nichts.» Darüber steht «14 Tage gratis, danach CHF 12 im Monat.»
+- **Konto («Mitgliedschaften»):** «Probezeit bis …. Kündigst du vorher, bezahlst du nichts.» und «Erste Zahlung am …: CHF 5 im Monat». Nach der Probezeit steht wieder «Nächste Zahlung am …».
+
+### Entscheide in diesem Teil
+
+- **In der Probezeit:** Kündigen geht und wirkt auf das Ende der Probezeit, es wird also nichts abgebucht. Pausieren, Stufe oder Zeitraum wechseln und der Rabatt bei Kündigung werden nicht angeboten («In der Probezeit kannst du nicht pausieren.», «Erst nach der Probezeit»). Eine Pause oder ein Wechsel würde bei Stripe die Probezeit beenden oder verschieben, und ein Rabatt auf «nichts» ergibt keinen Sinn.
+- **Kurze Probezeit:** Dauert sie höchstens so lange wie die Frist der Erinnerung (zum Beispiel 2 Tage), geht die Erinnerung beim nächsten Lauf des Auftrags hinaus, also gleich nach dem Beitreten.
+- **Rabatt und Probezeit schliessen sich aus.** Ein Code ist entweder das eine oder das andere (F-92, Punkt 1). Eine Mitgliedschaft hat höchstens einen Code.
+
+### Abweichungen vom Bild
+
+- Auf Bild 8 heisst der Code `PROBE7`; im Foto steht `PROBE14`. Namen und Zahlen auf den Bildern sind Beispiele.
+- Im Dialog «Mitglied werden» steht bei einer Probezeit weiter «Kündigen kannst du jederzeit, auf das Ende der bezahlten Zeit.» Der Satz stimmt (gekündigt wird auf das Ende der Probezeit), passt aber nicht genau. Ein eigener Satz für die Probezeit wäre besser; die Vorlage hat keinen.
+
+### Tests
+
+- `domain`: Bedingungen je Art, `inTrial`, `trialReminderDue`, keine Pause, kein Wechsel und kein Rabatt bei Kündigung in der Probezeit (665 Tests, Zweige 97.39 %).
+- `db`: Codes mit Probezeit anlegen und Prüfungen der Tabelle, `trialsEnding`, `markTrialMailed` (674, Zweige 91.14 %).
+- `payments`: Tage an Stripe, `trial_end` lesen, Ende der Probezeit nach dem Stand bei Stripe, Ersatz-Anbieter mit `startTrial` (146, Zweige 95.9 %).
+- `email`: Willkommensmail mit Probezeit und Erinnerung, de-CH und en (124).
+- `config`: `TRIAL_REMINDER_DAYS` (82).
+- `worker`: Beitreten mit Probezeit (ganzer Ablauf mit Erinnerung, nur einmal); gekündigt, niemand, noch nicht fällig; Fehler beim Verschicken (318, Zweige 90.12 %).
+- `api`: Code mit Probezeit anlegen, prüfen, einlösen; in der Probezeit Pause 409 `trial`, kein Rabatt bei Kündigung, Wechsel 409 `trial`, Kündigung auf das Ende der Probezeit; ein zweiter Versuch wird als `promo_not_new` abgelehnt (1170, Zweige 92.84 %).
+- `web`: `studio/promos.test.ts` mit Probezeit, `page/join.test.ts`, `memberships/model.test.ts` (525).
+- `pnpm turbo run lint typecheck test`: 42 von 42 Aufgaben grün. `pnpm format:check`: grün.
+- Browser `e2e/aktionen.spec.ts` bei 1440 und 390 px mit axe, neu «a trial code opens the tier for free days, reminds before their end and then charges»:
+  - Der Creator legt TESTEN an (2 Tage); 31 Tage werden am Feld abgelehnt.
+  - Der Fan löst den Code ein, sieht «2 Tage gratis, danach CHF 5 im Monat.», hinterlegt eine Zahlungsart und ist Mitglied. Bei Stripe steht das Abo auf `trialing` mit einer Rechnung über 0.
+  - Willkommensmail mit Probezeit; unter «Mitgliedschaften» «Probezeit bis …» und «Erste Zahlung am …: CHF 5 im Monat».
+  - Der Auftrag `trials` schickt die Erinnerung «am … bezahlst du CHF 5.00 im Monat».
+  - Die Uhr von Stripe springt ans Ende: Rechnungen 0 und 500 bezahlt, die Probezeit verschwindet aus der Ansicht, «Nächste Zahlung am …» steht da. Das Studio zählt «1 Einlösung».
+  - 4 von 4 (beide Tests der Datei bei beiden Breiten).
+- Ganzer Browser-Lauf (Chromium, 1440 und 390 px): 322 von 322 grün (19.7 min).
+- Foto-Ablauf `report/studio-31`: 2 von 2.

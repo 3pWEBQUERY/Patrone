@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openPage } from '../support/creator';
+import { openTab } from '../support/hydration';
 import { pngPicture } from '../support/image';
 import { photoFolder, prototype, serveFontsLocally } from './prototypes';
 
@@ -142,6 +143,7 @@ test('posts', async ({ page }, info) => {
   // Fans without a tier, then «Ansehen als» a member.
   await template.locator('input[name=mode][value=fan]').check({ force: true });
   await product.getByRole('radio', { name: /Als Fan/ }).check();
+  await openTab(product, 'Beiträge');
   const fanPosts = product.locator('#sec-posts');
   await expect(fanPosts.getByText('Für Mitglieder ab CHF 6 im Monat')).toBeVisible();
   await template.waitForTimeout(400);
@@ -224,6 +226,7 @@ test('several posts, pictures and a poll', async ({ page }, info) => {
   await expect(bulk).toBeHidden();
 
   await product.getByRole('radio', { name: /Als Fan/ }).check();
+  await openTab(product, 'Beiträge');
   const fanPosts = product.locator('#sec-posts');
   await expect(fanPosts.getByText('Dazu 1 gesperrte Datei.')).toBeVisible();
   // The whole section in one window: no sticky bar over it, every picture loaded.

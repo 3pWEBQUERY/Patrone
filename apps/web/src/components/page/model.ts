@@ -3,7 +3,10 @@ import {
   isSectionOpen,
   PAGE_SECTIONS,
   readableOn,
+  TAB_PATHS,
   TAB_SECTIONS,
+  isTabSection,
+  tabOfPath,
   type ChecklistItemId,
   type CollectionKind,
   type CreatorType,
@@ -16,6 +19,7 @@ import {
   type PostStatus,
   type PriceKind,
   type ProductKind,
+  type TabSection,
   type TeaserLength,
   type TierKind,
   type TipSetId,
@@ -82,6 +86,12 @@ export interface ProductFile {
   readonly status: MediaFileStatus;
 }
 
+/** The picture of a product: an upload and how far its check got. */
+export interface ProductImage {
+  readonly id: string;
+  readonly status: MediaFileStatus;
+}
+
 export interface ProductEditView {
   readonly id: string;
   readonly name: string;
@@ -90,6 +100,8 @@ export interface ProductEditView {
   readonly priceKind: PriceKind;
   readonly prices: readonly ProductPrice[];
   readonly files: readonly ProductFile[];
+  /** The picture on its card (F-91, Bild 3), as the worker left it. */
+  readonly image: ProductImage | null;
   readonly licenseKeys: readonly string[];
   /** Locked by the moderation (A-4): fans no longer see it; the team may only delete it. */
   readonly lockedAt: string | null;
@@ -434,6 +446,14 @@ export interface LaunchView {
   };
 }
 
+/** What the head of the page counts, and the tier marked «Beliebt» (F-91). */
+export interface PageFigures {
+  /** Members with a tier in force; null when the creator hides the number. */
+  readonly memberCount: number | null;
+  readonly postCount: number;
+  readonly popularTierId: string | null;
+}
+
 export interface PageEditorView {
   readonly creatorId: string;
   readonly address: string;
@@ -453,8 +473,10 @@ export interface PageEditorView {
   /** Stands in place of the name in the head of the page (F-38). */
   readonly logo: MediaRef | null;
   readonly types: readonly CreatorType[];
-  /** The sections on the page, in their order. */
+  /** The sections on the page, in their order, hidden ones included. */
   readonly sections: readonly PageSection[];
+  /** Sections on the page that fans do not see (F-91): content and area stay. */
+  readonly hiddenSections: readonly PageSection[];
   /** The main currency: prices are typed in it, the others are suggested. */
   readonly currency: string;
   /** With the running paid memberships of each: deleting one with members ends them (F-63). */
@@ -479,8 +501,12 @@ export interface PageEditorView {
   readonly rates: RatesView;
   /** The plan (F-12); in stage 1 only an admin sets it. */
   readonly plan: CreatorPlan;
-  /** «Erstellt mit Aera» as the creator chose it; only Pro hides it (S-7, F-12). */
+  /** «Betrieben mit Aera» as the creator chose it; only Pro hides it (S-7, F-12). */
   readonly madeWith: boolean;
+  /** The number of members in the head of the page; the creator can hide it (F-91 point 1). */
+  readonly showMemberCount: boolean;
+  /** The figures of the head and «Beliebt», as fans see them (F-91). */
+  readonly figures: PageFigures;
   /** How the page shows in the discovery feed (F-02, F-29). */
   readonly discovery: {
     /** Listed once live; false: the creator opted out. */
@@ -530,6 +556,8 @@ export interface ProductFanView {
   readonly prices: readonly (Price & { readonly suggestedAmount: number | null })[];
   /** Checked files only. */
   readonly files: readonly { readonly fileName: string; readonly byteSize: number }[];
+  /** The checked picture on its card (F-91, Bild 3); the access check opens it as the card. */
+  readonly imageId: string | null;
   /** False once a limited product is sold out. */
   readonly buyable: boolean;
 }
@@ -552,6 +580,8 @@ export type FanSection =
       readonly twintMandate: boolean;
       /** The signed-in viewer follows the page: its free tier (F-41). */
       readonly following: boolean;
+      /** The tier with the most new members lately: «Beliebt» (F-91 point 2). */
+      readonly popularTierId: string | null;
     }
   | ({
       readonly kind: 'posts';
@@ -594,15 +624,18 @@ export interface PublicPageView {
    * nobody joins, buys or tips any more until it goes offline.
    */
   readonly closing: boolean;
-  /** «Erstellt mit Aera» in the foot (S-7); false only when a Pro creator hid it (F-12). */
+  /** «Betrieben mit Aera» in the foot (S-7); false only when a Pro creator hid it (F-12). */
   readonly madeWith: boolean;
+  /** The members and posts in the head (F-91); null where the page shows none. */
+  readonly memberCount: number | null;
+  readonly postCount: number | null;
   readonly sections: readonly FanSection[];
 }
 
 /** The plans of a creator (F-12). */
 export type CreatorPlan = 'standard' | 'pro';
 
-/** Whether the page shows «Erstellt mit Aera»: always, unless a Pro creator hid it. */
+/** Whether the page shows «Betrieben mit Aera»: always, unless a Pro creator hid it. */
 export function madeWithShown(plan: CreatorPlan, chosen: boolean): boolean {
   return plan !== 'pro' || chosen;
 }
@@ -658,10 +691,33 @@ export function callsOf(options: { membership: boolean; tips: boolean }): Call[]
   return calls;
 }
 
+/**
+ * Members and posts in the head of the editor (image 1 of 17.12.2026), as
+ * fans see them: a number shows with its section, and not while it is nought.
+ */
+export function headFigures(view: PageEditorView): {
+  members: number | null;
+  posts: number | null;
+} {
+  const shown = visibleSections(view);
+  const of = (count: number | null, section: PageSection) =>
+    count !== null && count > 0 && shown.includes(section) ? count : null;
+  return {
+    members: of(view.figures.memberCount, 'membership'),
+    posts: of(view.figures.postCount, 'posts'),
+  };
+}
+
+/** The sections on the page that fans see, in their order (F-91). */
+export function visibleSections(page: PageEditorView): PageSection[] {
+  return page.sections.filter((section) => !page.hiddenSections.includes(section));
+}
+
 export function editorCalls(page: PageEditorView): Call[] {
+  const visible = visibleSections(page);
   return callsOf({
-    membership: page.sections.includes('membership') && page.tiers.length > 0,
-    tips: page.sections.includes('tips'),
+    membership: visible.includes('membership') && page.tiers.length > 0,
+    tips: visible.includes('tips'),
   });
 }
 
@@ -683,6 +739,85 @@ export function fanCalls(page: PublicPageView): Call[] {
 export function fanSectionsOf(page: PublicPageView): readonly FanSection[] {
   if (!page.closing) return page.sections;
   return page.sections.filter((section) => section.kind !== 'shop' && section.kind !== 'tips');
+}
+
+// ── Views of the page (F-91 point 3) ─────────────────────────────────
+
+/** A product's place in the shop, for links from «Start» and the link page. */
+export function productAnchor(productId: string): string {
+  return `produkt-${productId}`;
+}
+
+/** «Start» or one tab of the page, each a view with an address of its own. */
+export type PageView = 'start' | TabSection;
+
+/** How many posts and products «Start» shows of its sections (images 2 and 3 of 17.12.2026). */
+export const START_ITEMS = 3;
+
+/** «Start», then a view for every tab the page shows. */
+export function viewsOf(shown: readonly PageSection[]): PageView[] {
+  return ['start', ...tabsOf(shown).filter(isTabSection)];
+}
+
+/** The address of a view below the page's own: «Start» at its root. */
+export function viewPath(view: PageView): string {
+  return view === 'start' ? '/' : `/${TAB_PATHS[view]}`;
+}
+
+/** The view at a path below the page; «Start» for its root, null for any other path. */
+export function viewOfPath(pathname: string): PageView | null {
+  const path = pathname.replace(/^\/+|\/+$/g, '');
+  return path === '' ? 'start' : tabOfPath(path);
+}
+
+/**
+ * The sections a view shows: «Start» all of them (posts and products in
+ * short), a tab its own section only.
+ */
+export function sectionsInView<T extends { readonly kind: PageSection }>(
+  view: PageView,
+  sections: readonly T[],
+): T[] {
+  return view === 'start' ? [...sections] : sections.filter((section) => section.kind === view);
+}
+
+/** Sections that «Start» puts in the column on the right (image 2): «Über mich» and tips. */
+const ASIDE_SECTIONS: ReadonlySet<PageSection> = new Set(['about', 'tips']);
+
+/** «Start» in two columns: the offers and posts, and on the right «Über mich» and tips. */
+export function startColumns<T extends { readonly kind: PageSection }>(
+  sections: readonly T[],
+): { main: T[]; aside: T[] } {
+  return {
+    main: sections.filter((section) => !ASIDE_SECTIONS.has(section.kind)),
+    aside: sections.filter((section) => ASIDE_SECTIONS.has(section.kind)),
+  };
+}
+
+/**
+ * The view to show a section in: the current one where it stands there,
+ * else its tab, else «Start».
+ */
+export function viewShowing(
+  section: PageSection,
+  current: PageView,
+  views: readonly PageView[],
+): PageView {
+  if (current === 'start' || current === section) return current;
+  return isTabSection(section) && views.includes(section) ? section : 'start';
+}
+
+/**
+ * Links made before the tabs had views of their own (post e-mails, the
+ * library, the link page) name a post or section with an anchor on the
+ * page's root: the view that shows it now.
+ */
+export function viewOfAnchor(hash: string, views: readonly PageView[]): PageView | null {
+  let view: PageView | null = null;
+  if (/^#beitrag-[A-Za-z0-9_-]+$/.test(hash) || hash === `#${sectionAnchor('posts')}`) {
+    view = 'posts';
+  } else if (hash === `#${sectionAnchor('shop')}`) view = 'shop';
+  return view !== null && views.includes(view) ? view : null;
 }
 
 /** Whether the visitor has a running membership on the page: «Du bist Mitglied». */
@@ -737,6 +872,15 @@ export function coverSources(creatorId: string, mediaId: string): { src: string;
 
 export function avatarSource(creatorId: string, mediaId: string): string {
   return `/v1/creators/${creatorId}/media/${mediaId}/files/s400`;
+}
+
+/** The picture of a product in both widths the worker makes (packages/media, F-91). */
+export function productPictureSources(
+  creatorId: string,
+  mediaId: string,
+): { src: string; srcSet: string } {
+  const base = `/v1/creators/${creatorId}/media/${mediaId}/files`;
+  return { src: `${base}/w480`, srcSet: `${base}/w480 480w, ${base}/w960 960w` };
 }
 
 /** The logo in the width the worker makes (packages/media, F-38). */

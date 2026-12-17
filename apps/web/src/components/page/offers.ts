@@ -36,6 +36,7 @@ import {
   type Price,
   type ProductEditView,
   type ProductFile,
+  type ProductImage,
   type ProductPrice,
   type PublicPageView,
   type RatesView,
@@ -401,6 +402,8 @@ export interface ProductForm {
   readonly priceKind: PriceKind;
   readonly prices: PriceGrid<ProductSlot>;
   readonly files: readonly ProductFile[];
+  /** The picture on its card (F-91); a refused one is not saved. */
+  readonly image: ProductImage | null;
   /** One licence key per line. */
   readonly licenseKeys: string;
 }
@@ -435,7 +438,15 @@ export function saleGrid(
 export function productForm(product: ProductEditView | null, settings: OfferSettings): ProductForm {
   const prices = saleGrid(product?.prices ?? null, settings, PRODUCT_PRICE_SUGGESTED_MAJOR);
   if (product === null) {
-    return { name: '', description: '', priceKind: 'fixed', prices, files: [], licenseKeys: '' };
+    return {
+      name: '',
+      description: '',
+      priceKind: 'fixed',
+      prices,
+      files: [],
+      image: null,
+      licenseKeys: '',
+    };
   }
   return {
     name: product.name,
@@ -443,6 +454,7 @@ export function productForm(product: ProductEditView | null, settings: OfferSett
     priceKind: product.priceKind,
     prices,
     files: product.files,
+    image: product.image,
     licenseKeys: product.licenseKeys.join('\n'),
   };
 }
@@ -462,6 +474,7 @@ export interface ProductBody {
   readonly prices: readonly SalePriceBody[];
   readonly fileIds: readonly string[];
   readonly licenseKeys: readonly string[];
+  readonly imageId: string | null;
 }
 
 export interface ProductFormErrors {
@@ -550,6 +563,7 @@ export function readProductForm(
       priceKind: form.priceKind,
       prices,
       fileIds: form.files.map((file) => file.id),
+      imageId: form.image === null || form.image.status === 'rejected' ? null : form.image.id,
       licenseKeys,
     },
   };

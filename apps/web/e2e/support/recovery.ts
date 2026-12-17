@@ -175,3 +175,16 @@ export async function sweepRecoveries(): Promise<void> {
     await queue.close();
   }
 }
+
+/** Runs the worker's sweep of trials that end soon now, as its schedule does every 15 minutes (F-92). */
+export async function sweepTrials(): Promise<void> {
+  const queue = new Queue(PAYMENTS_QUEUE, {
+    connection: { url: env('REDIS_URL'), maxRetriesPerRequest: null },
+    prefix: QUEUE_PREFIX,
+  });
+  try {
+    await queue.add('trials', { kind: 'trials' }, { removeOnComplete: true, removeOnFail: true });
+  } finally {
+    await queue.close();
+  }
+}

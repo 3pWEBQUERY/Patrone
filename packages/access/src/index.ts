@@ -37,5 +37,6 @@ export {
   postOffersOf,
   postResolvers,
   productFileHolders,
+  productPictureHolders,
   type PostOffers,
 } from './resolvers.js';

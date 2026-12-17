@@ -81,7 +81,7 @@ test.describe('Kauf', () => {
     const { creator, post } = await shopScene(page, 'shop-post');
     const guest = await guestPage(browser, page);
     const stripeJs = await useStripeStandIn(guest.context());
-    await guest.goto(`${pageOrigin(creator.address)}/`);
+    await guest.goto(`${pageOrigin(creator.address)}/beitraege`);
     const posts = guest.locator('#sec-posts');
     const sold = card(posts, post.title);
     await expect(sold.getByText(post.free)).toBeVisible();
@@ -183,7 +183,7 @@ test.describe('Kauf', () => {
     const at = fan.page;
     const stripeJs = await useStripeStandIn(at.context());
     const origin = pageOrigin(creator.address);
-    await at.goto(`${origin}/`);
+    await at.goto(`${origin}/shop`);
     const shop = at.locator('#sec-shop');
     const item = shop.getByRole('heading', { name: product.name, level: 3 }).locator('..');
     const buy = item.getByRole('button', { name: 'Kaufen' });
@@ -395,6 +395,8 @@ test.describe('Kauf', () => {
     await page.goto('/mein-bereich');
     await page.getByRole('radio', { name: /Als Fan/ }).check();
     await expect(page.locator('#sec-tips').getByRole('button', { name: 'CHF 3' })).toBeDisabled();
-    await expect(page.locator('#sec-shop').getByRole('button', { name: 'Kaufen' })).toBeDisabled();
+    await expect(
+      page.locator('#sec-shop').getByRole('button', { name: 'Kaufen: Notenheft' }),
+    ).toBeDisabled();
   });
 });
