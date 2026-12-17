@@ -203,6 +203,19 @@ export async function readSectionOrder(tenant: TenantModels): Promise<PageSectio
   return completeOrder(rows.map((row) => row.kind));
 }
 
+/**
+ * The sections the team hid from fans (F-91 point 4). Only those on the
+ * page count; the caller intersects with the sections on it.
+ */
+export async function readHiddenSections(tenant: TenantModels): Promise<PageSection[]> {
+  const rows = await tenant.pageSection.findMany({
+    where: { hidden: true },
+    orderBy: { position: 'asc' },
+    select: { kind: true },
+  });
+  return rows.map((row) => row.kind);
+}
+
 /** The areas of the creator and the page's own switches (F-05), as stored. */
 export async function readSectionSwitches(
   tenant: TenantModels,
@@ -231,6 +244,11 @@ export interface SectionLayout {
   /** The creator's area choices that put exactly these sections on the page. */
   readonly areasOn: readonly Area[];
   readonly areasOff: readonly Area[];
+  /**
+   * Sections of `shown` hidden from fans (F-91 point 4). Left out, the ones
+   * hidden so far stay hidden.
+   */
+  readonly hidden?: readonly PageSection[];
 }
 
 /**
@@ -256,9 +274,15 @@ export async function writeSectionLayout(
     where: { creatorId },
     data: { faqShown: layout.shown.includes('faq') },
   });
+  const hidden = new Set(layout.hidden ?? (await readHiddenSections(tx)));
   await tx.pageSection.deleteMany({});
   await tx.pageSection.createMany({
-    data: order.map((kind, position) => ({ creatorId, kind, position })),
+    data: order.map((kind, position) => ({
+      creatorId,
+      kind,
+      position,
+      hidden: hidden.has(kind) && layout.shown.includes(kind),
+    })),
   });
 }
 

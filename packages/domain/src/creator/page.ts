@@ -193,6 +193,22 @@ export function moveSection(
 }
 
 /**
+ * Puts a section at a place among those on the page (F-91: dragging or the
+ * arrow keys on its grip); the others keep their order. A place past the
+ * end means the end.
+ */
+export function placeSection(
+  shown: readonly PageSection[],
+  section: PageSection,
+  index: number,
+): PageSection[] {
+  if (!shown.includes(section)) return [...shown];
+  const rest = shown.filter((entry) => entry !== section);
+  const at = Math.max(0, Math.min(Math.trunc(index), rest.length));
+  return [...rest.slice(0, at), section, ...rest.slice(at)];
+}
+
+/**
  * Adds a section (template: addSection). New sections go to their usual
  * place while the creator has not moved anything; otherwise to the end, so
  * an order the creator chose stays as it is. With `at`, the section goes to

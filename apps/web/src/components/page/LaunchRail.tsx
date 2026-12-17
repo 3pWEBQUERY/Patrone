@@ -9,10 +9,12 @@ import { useGeneralError } from '../onboarding/steps/common';
 import { closureMessageState, type ClosureView } from './closure';
 import {
   actionOf,
+  openTaskCount,
   openTasks,
   progressShare,
   readyToLaunch,
   taskCopy,
+  type StudioNext,
   type TaskAction,
 } from './launch';
 import { ConvertedNote, useConverted } from '../studio/Income';
@@ -35,6 +37,9 @@ export function LaunchRail({
   onWithdraw,
   onCopy,
   unpublishing,
+  next = null,
+  onNext,
+  savedAt = null,
 }: {
   launch: LaunchView;
   host: string;
@@ -50,6 +55,12 @@ export function LaunchRail({
   onWithdraw: () => void;
   onCopy: () => void;
   unpublishing: boolean;
+  /** What the studio adds to «Als Nächstes» (F-91); null until it is read. */
+  next?: StudioNext | null;
+  /** Opens the studio where a row of «Als Nächstes» leads. */
+  onNext?: (target: NextTarget) => void;
+  /** When the last change of this visit was saved («Zuletzt gespeichert»). */
+  savedAt?: Date | null;
 }) {
   const t = useTranslations('page.launch');
   const format = useFormatter();
@@ -102,8 +113,10 @@ export function LaunchRail({
   if (live) {
     const pending = openTasks(launch);
     const { figures } = launch;
+    const extra = next !== null && onNext !== undefined ? next : null;
+    const rows = pending.length + (extra === null ? 0 : nextRows(extra));
     return (
-      <aside className={styles.rail} data-open={open} aria-label={t('liveLabel')}>
+      <aside className={styles.rail} data-open={open} data-live aria-label={t('liveLabel')}>
         {top(t('liveTitle'), t('liveTitleSecond'))}
         <div className={styles.body} id={bodyId}>
           <div className={styles.share}>
@@ -113,39 +126,46 @@ export function LaunchRail({
             </Button>
           </div>
           {/* The month so far (MB-9; section 23), in the main currency. */}
-          <dl className={styles.figures}>
-            <div>
-              <dt>{t('revenue')}</dt>
-              <dd>
-                {figures === null ? (
-                  <NoFigure label={t('noFigure')} />
-                ) : (
-                  converted(figures.revenueMonth)
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>{t('newMembers')}</dt>
-              <dd>
-                {figures === null ? (
-                  <NoFigure label={t('noFigure')} />
-                ) : (
-                  format.number(figures.newMembers)
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>{t('openTasks')}</dt>
-              <dd>{pending.length}</dd>
-            </div>
-          </dl>
-          {figures !== null && (
-            <ConvertedNote sums={[figures.revenueMonth]} main={figures.revenueMonth.currency} />
-          )}
-          {pending.length > 0 ? (
-            <>
-              <p className={styles.sub}>{t('pending')}</p>
+          <div className={styles.card}>
+            <dl className={styles.figures}>
+              <div>
+                <dt>{t('revenue')}</dt>
+                <dd>
+                  {figures === null ? (
+                    <NoFigure label={t('noFigure')} />
+                  ) : (
+                    converted(figures.revenueMonth)
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('newMembers')}</dt>
+                <dd>
+                  {figures === null ? (
+                    <NoFigure label={t('noFigure')} />
+                  ) : (
+                    format.number(figures.newMembers)
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('openTasks')}</dt>
+                <dd>{openTaskCount(launch, extra)}</dd>
+              </div>
+            </dl>
+            {figures !== null && (
+              <ConvertedNote sums={[figures.revenueMonth]} main={figures.revenueMonth.currency} />
+            )}
+          </div>
+          <section className={styles.card} aria-labelledby={`${bodyId}-next`}>
+            <h3 className={styles.nextTitle} id={`${bodyId}-next`}>
+              {t('next')}
+            </h3>
+            {rows > 0 ? (
               <ul className={`${styles.tasks} ${styles.pending}`}>
+                {extra !== null && onNext !== undefined && (
+                  <NextRows next={extra} onNext={onNext} />
+                )}
                 {pending.map((item) => (
                   <Task
                     key={item.id}
@@ -157,15 +177,16 @@ export function LaunchRail({
                   />
                 ))}
               </ul>
-            </>
-          ) : (
-            <p className={styles.quiet}>{t('allDone')}</p>
-          )}
-          <p className={styles.quiet}>
+            ) : (
+              <p className={styles.quiet}>{t('allDone')}</p>
+            )}
+          </section>
+          <div className={styles.liveFoot}>
+            {savedAt !== null && <SavedAt at={savedAt} />}
             <TextButton onClick={onUnpublish} disabled={unpublishing}>
               {t('unpublish')}
             </TextButton>
-          </p>
+          </div>
         </div>
       </aside>
     );
@@ -321,6 +342,67 @@ function taskText(item: ChecklistItemView, launch: LaunchView, t: Translate): st
   return t(
     `tasks.${taskCopy(item, launch).text}`,
     guardianValues(launch, () => ''),
+  );
+}
+
+/** Where a row of «Als Nächstes» leads in the studio. */
+export type NextTarget =
+  | { readonly kind: 'recoveries' }
+  | { readonly kind: 'inbox' }
+  | { readonly kind: 'post'; readonly postId: string };
+
+function nextRows(next: StudioNext): number {
+  return (next.recoveries > 0 ? 1 : 0) + (next.inbox > 0 ? 1 : 0) + (next.scheduled ? 1 : 0);
+}
+
+/** The studio's rows of «Als Nächstes»: failed payments, paid messages, the next post. */
+function NextRows({ next, onNext }: { next: StudioNext; onNext: (target: NextTarget) => void }) {
+  const t = useTranslations('page.launch');
+  const row = (key: string, text: string, target: NextTarget) => (
+    <li key={key}>
+      <button
+        type="button"
+        className={styles.task}
+        data-done="false"
+        data-next={key}
+        onClick={() => onNext(target)}
+      >
+        <span className={styles.mark} aria-hidden="true" />
+        <b>{text}</b>
+        <Icon name="right" className={styles.go} />
+      </button>
+    </li>
+  );
+  return (
+    <>
+      {next.recoveries > 0 &&
+        row('recoveries', t('nextRecoveries', { count: next.recoveries }), {
+          kind: 'recoveries',
+        })}
+      {next.inbox > 0 && row('inbox', t('nextInbox', { count: next.inbox }), { kind: 'inbox' })}
+      {next.scheduled !== null &&
+        row('scheduled', t('nextScheduled', { title: next.scheduled.title }), {
+          kind: 'post',
+          postId: next.scheduled.postId,
+        })}
+    </>
+  );
+}
+
+/** «Zuletzt gespeichert: heute, 10:19». */
+function SavedAt({ at }: { at: Date }) {
+  const t = useTranslations('page.launch');
+  const format = useFormatter();
+  const time = format.dateTime(at, { hour: '2-digit', minute: '2-digit' });
+  const today = new Date().toDateString() === at.toDateString();
+  return (
+    <p className={styles.saved}>
+      {t('savedAt', {
+        when: today
+          ? t('savedToday', { time })
+          : format.dateTime(at, { dateStyle: 'medium', timeStyle: 'short' }),
+      })}
+    </p>
   );
 }
 

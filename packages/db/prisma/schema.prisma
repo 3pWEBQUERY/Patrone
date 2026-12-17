@@ -807,6 +807,10 @@ model PageSection {
   kind      PageSectionKind
   /// 0 for the first section (check constraint: not negative).
   position  Int
+  /// On the page for the team, hidden from fans and search engines; its
+  /// content and its area stay as they are (BAUPLAN §32, F-91 point 4).
+  /// Meaningful only for sections that are on the page.
+  hidden    Boolean         @default(false)
   createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
 
   page Page @relation(fields: [creatorId], references: [creatorId], onDelete: Restrict, onUpdate: Restrict)

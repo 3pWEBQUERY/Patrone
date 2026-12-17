@@ -180,7 +180,7 @@ test('products', async ({ page }, info) => {
   await pair(page, 'shop', width, await shot(template, templateShop), await shot(product, shop));
 
   // Fans pay what they like, from a minimum (F-06, PRD SH-1).
-  await shop.getByRole('button', { name: 'Bearbeiten' }).click();
+  await shop.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
   const edit = product.getByRole('dialog', { name: 'Produkt bearbeiten' });
   await edit.getByText('Weitere Einstellungen').click();
   await edit.getByRole('switch', { name: 'Fans wählen den Preis' }).check();

@@ -545,6 +545,33 @@
   }
 }
 
+/* «Handy» in the editor (F-91): the sheet at a phone's width, with the
+   phone rules above. */
+.sheet[data-device='phone'] {
+  justify-self: center;
+  width: min(100%, 390px);
+}
+.sheet[data-device='phone'] .hint {
+  display: none;
+}
+.sheet[data-device='phone'] .cover {
+  aspect-ratio: 16 / 6.4;
+}
+.sheet[data-device='phone'] .avatar {
+  width: 88px;
+  height: 88px;
+  margin-top: -44px;
+}
+.sheet[data-device='phone'] .avatarPic {
+  font-size: 30px;
+}
+.sheet[data-device='phone'] .tabs {
+  gap: 20px;
+}
+.sheet[data-device='phone'] .post {
+  padding: 16px;
+}
+
 /* The page on its own host: the sheet on the desk, as in the fan view */
 /* The sheet's foot (template: .sheet-foot), with «Erstellt mit Aera» (S-7). */
 .foot {

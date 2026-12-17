@@ -20,8 +20,10 @@ beforeAll(async () => {
   testDb = await createTestDatabase();
   client = createPrismaClient(testDb.url, { maxConnections: 4 });
   db = databaseFromClient(client);
+  // Every request after the sign-in comes from one address; the suite
+  // sends more than the production limit per minute.
   test = await createTestApp(
-    {},
+    { rateLimitPerMinute: 5000 },
     { db, pool: new pg.Pool({ connectionString: testDb.url, max: 2 }) },
   );
   await test.app.ready();
@@ -52,6 +54,7 @@ interface Editor {
   mode: string;
   types: string[];
   sections: string[];
+  hiddenSections: string[];
   currency: string;
   tiers: { id: string; name: string; prices: { currency: string; amount: number }[] }[];
   tips: { amounts: number[]; currency: string; tipSet: string | null };
@@ -400,6 +403,69 @@ describe('sections: moving, hiding and adding (MB-2, S-3)', () => {
     const after = await client.creator.findUniqueOrThrow({ where: { id: creatorId } });
     expect(after.areasOn).toEqual([]);
     expect(after.areasOff).toEqual([]);
+  });
+
+  it('hides a section from fans with its area and content, and shows it again (F-91)', async () => {
+    const { who, creatorId, address } = await creator({
+      types: ['music'],
+      offer: { kind: 'tier', name: 'Leserkreis', amount: 500, continue: true },
+    });
+    const before = await editor(who, creatorId);
+    expect(before.hiddenSections).toEqual([]);
+    const kinds = async () =>
+      (await send(who, 'GET', `/v1/pages/${address}`)).json<FanPage>().sections.map((s) => s.kind);
+    expect(await kinds()).toContain('membership');
+
+    // Hidden: still on the page for the team, in its place, with its area on.
+    const hidden = await change(who, creatorId, '/sections', {
+      sections: before.sections,
+      hidden: ['membership'],
+    });
+    expect(hidden.sections).toEqual(before.sections);
+    expect(hidden.hiddenSections).toEqual(['membership']);
+    expect(hidden.tiers).toHaveLength(1);
+    const stored = await client.creator.findUniqueOrThrow({ where: { id: creatorId } });
+    expect(stored.areasOff).toEqual([]);
+    // Fans do not get it, not even its tier's name.
+    expect(await kinds()).not.toContain('membership');
+    expect((await send(who, 'GET', `/v1/pages/${address}`)).body).not.toContain('Leserkreis');
+
+    // Moving the sections without saying what is hidden keeps it hidden.
+    const moved = await change(who, creatorId, '/sections', {
+      sections: [...before.sections].reverse(),
+    });
+    expect(moved.hiddenSections).toEqual(['membership']);
+
+    // Taken off the page, it is no longer hidden; back on, fans see it.
+    const off = await change(who, creatorId, '/sections', {
+      sections: before.sections.filter((section) => section !== 'membership'),
+    });
+    expect(off.hiddenSections).toEqual([]);
+    const shown = await change(who, creatorId, '/sections', {
+      sections: before.sections,
+      hidden: [],
+    });
+    expect(shown.hiddenSections).toEqual([]);
+    expect(await kinds()).toContain('membership');
+  });
+
+  it('hides only sections on the page, each once', async () => {
+    const { who, creatorId } = await creator({ types: ['music'] });
+    const before = await editor(who, creatorId);
+    await refused(
+      who,
+      creatorId,
+      '/sections',
+      { sections: before.sections, hidden: ['faq'] },
+      'hidden_not_shown',
+    );
+    await refused(
+      who,
+      creatorId,
+      '/sections',
+      { sections: before.sections, hidden: ['about', 'about'] },
+      'sections_repeated',
+    );
   });
 
   it('adds a section the types do not suggest', async () => {

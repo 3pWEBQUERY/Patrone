@@ -227,6 +227,64 @@ button.task:focus-visible {
   }
 }
 
+/* The live page's overview in cards (image 1 of 17.12.2026). */
+.rail[data-live] .share {
+  padding: 6px 6px 6px 16px;
+  border: 1px solid var(--line);
+  font-size: 15px;
+}
+.card {
+  margin-top: 16px;
+  padding: 6px 24px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-l);
+  background: var(--paper);
+}
+.card .figures {
+  margin-top: 0;
+  border-top: 0;
+}
+.card .figures div:last-child {
+  border-bottom: 0;
+}
+.nextTitle {
+  margin-top: 16px;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.card .tasks {
+  border-top: 0;
+}
+.card .tasks li:last-child {
+  border-bottom: 0;
+}
+.rail[data-live] .card .task {
+  column-gap: 0;
+}
+.rail[data-live] .card .mark {
+  visibility: hidden;
+  width: 0;
+  border: 0;
+}
+.rail[data-live] .card .go {
+  margin-left: 12px;
+}
+.rail[data-live] .card .task b {
+  font-weight: 500;
+}
+.liveFoot {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-top: 28px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.saved {
+  color: var(--muted);
+}
+
 /* Small screens: the rail sits above the page and folds. */
 @media (max-width: 1020px) {
   .rail {

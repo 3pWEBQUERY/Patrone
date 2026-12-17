@@ -556,6 +556,12 @@ describe('joining a paid tier (E-1, criterion 2)', () => {
 
     await refused(who, await club({ section: false }), {}, 404, 'not_found');
     await refused(who, await club({ live: false }), {}, 404, 'not_found');
+    // «Mitgliedschaft» hidden from fans (F-91): on the page for the team, no join.
+    const hiddenClub = await club();
+    await hiddenClub.tenant.pageSection.create({
+      data: { creatorId: hiddenClub.creatorId, kind: 'membership', position: 1, hidden: true },
+    });
+    await refused(who, hiddenClub, {}, 404, 'not_found');
     await refused(who, c, { returnUrl: 'https://boese.example/' }, 422, 'return_url_invalid');
     const bad = await join(who, c, { currency: 'CH', interval: 'week' });
     expect(bad.statusCode).toBe(400);

@@ -7,6 +7,7 @@ import {
   openTierClosures,
   ownSectionsOf,
   readFaq,
+  readHiddenSections,
   readSectionOrder,
   readSectionSwitches,
   runningByTier,
@@ -163,8 +164,10 @@ export const editorView = z.object({
   font: z.enum(PAGE_FONTS),
   mode: z.enum(PAGE_MODES),
   types: z.array(z.enum(CREATOR_TYPES)),
-  /** The sections on the page, in their order. */
+  /** The sections on the page, in their order, hidden ones included. */
   sections: z.array(z.enum(PAGE_SECTIONS)),
+  /** Sections on the page that fans do not see (F-91 point 4). */
+  hiddenSections: z.array(z.enum(PAGE_SECTIONS)),
   /** The main currency: prices are typed in it, the others are suggested (F-10). */
   currency: z.string(),
   /** With the running paid memberships of each: deleting one with members ends them (F-63). */
@@ -356,7 +359,7 @@ export async function showSection(
 /** Everything the editor and the fan view are made of. */
 export async function loadPage(tenant: TenantDb, currencies: readonly string[]) {
   const { creatorId } = tenant;
-  const [creator, page, theme, offers, tips, order, faq] = await Promise.all([
+  const [creator, page, theme, offers, tips, order, faq, hiddenRows] = await Promise.all([
     tenant.creator.findUniqueOrThrow({
       where: { id: creatorId },
       select: { slug: true, types: true, areasOn: true, areasOff: true, plan: true },
@@ -391,9 +394,15 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
     }),
     readSectionOrder(tenant),
     readFaq(tenant),
+    readHiddenSections(tenant),
   ]);
   if (page === null) throw notFound();
   const choices = areaChoices(creator.areasOn, creator.areasOff);
+  const onPage = sectionsOn(order, {
+    areas: areasOn(creator.types, choices, { minor: false }),
+    own: ownSectionsOf(page),
+  });
+  const hidden = onPage.filter((section) => hiddenRows.includes(section));
   return {
     creator,
     page,
@@ -402,10 +411,12 @@ export async function loadPage(tenant: TenantDb, currencies: readonly string[]) 
     mode: theme?.mode ?? DEFAULT_PAGE_MODE,
     glass: glassOfPage(page),
     choices,
-    sections: sectionsOn(order, {
-      areas: areasOn(creator.types, choices, { minor: false }),
-      own: ownSectionsOf(page),
-    }),
+    /** The sections on the page as the team works on it, hidden ones included. */
+    onPage,
+    /** Those of `onPage` hidden from fans (F-91 point 4). */
+    hidden,
+    /** What fans see: the sections on the page without the hidden ones. */
+    sections: onPage.filter((section) => !hidden.includes(section)),
     faq,
     offers,
     tips: tipsOf(tips, offers.currency),
@@ -533,7 +544,8 @@ export async function editorOf(
     font: page.font,
     mode: page.mode,
     types: creator.types,
-    sections: page.sections,
+    sections: page.onPage,
+    hiddenSections: page.hidden,
     currency: page.offers.currency,
     tiers: page.offers.tiers.map((tier) => ({ ...tier, members: members.get(tier.id) ?? 0 })),
     closingTiers: closing,

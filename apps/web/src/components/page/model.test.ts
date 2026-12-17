@@ -5,6 +5,7 @@ import {
   clip,
   coverSources,
   editorCalls,
+  visibleSections,
   fanCalls,
   fanSectionsOf,
   isMemberOf,
@@ -46,6 +47,7 @@ const editor: PageEditorView = {
   mode: 'light',
   types: ['music'],
   sections: ['about', 'posts', 'shop', 'tips'],
+  hiddenSections: [],
   currency: 'CHF',
   tiers: [],
   closingTiers: [],
@@ -152,6 +154,10 @@ describe('calls below the name', () => {
     };
     expect(editorCalls(withTier)[0]).toEqual({ section: 'membership', main: true });
     expect(editorCalls({ ...withTier, sections: ['about'] })).toEqual([]);
+    // A section hidden from fans (F-91) asks for nothing.
+    expect(editorCalls({ ...withTier, hiddenSections: ['membership'] })).toEqual([
+      { section: 'tips', main: true },
+    ]);
     expect(fanCalls(fan)).toEqual([]);
     expect(
       fanCalls({
@@ -282,5 +288,16 @@ describe('«Erstellt mit Aera» (S-7, F-12)', () => {
     expect(madeWithShown('standard', false)).toBe(true);
     expect(madeWithShown('pro', true)).toBe(true);
     expect(madeWithShown('pro', false)).toBe(false);
+  });
+});
+
+describe('sections hidden from fans (F-91)', () => {
+  it('keeps the order and leaves the hidden ones out', () => {
+    expect(visibleSections({ ...editor, hiddenSections: ['shop'] })).toEqual([
+      'about',
+      'posts',
+      'tips',
+    ]);
+    expect(visibleSections(editor)).toEqual(['about', 'posts', 'shop', 'tips']);
   });
 });

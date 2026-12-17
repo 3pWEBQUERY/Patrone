@@ -397,6 +397,11 @@ export const PAGES: readonly PageEntry[] = [
         test: 'shows the page as fans see it',
       },
       {
+        state: 'a section hidden from fans, with the side column (F-91)',
+        spec: 'mein-bereich.spec.ts',
+        test: 'hides a section from fans and shows it again (F-91)',
+      },
+      {
         state: 'the tier dialog',
         spec: 'mein-bereich.spec.ts',
         test: 'creates, edits, deletes and restores tiers',

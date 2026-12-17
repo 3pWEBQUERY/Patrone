@@ -149,6 +149,11 @@ const pageBody = z
 
 const sectionsBody = z.object({
   sections: z.array(z.enum(PAGE_SECTIONS)).min(1).max(PAGE_SECTIONS.length),
+  /**
+   * Sections of `sections` that fans do not see (F-91 point 4). Left out,
+   * the ones hidden so far stay hidden.
+   */
+  hidden: z.array(z.enum(PAGE_SECTIONS)).max(PAGE_SECTIONS.length).optional(),
 });
 
 const tipsBody = z.object({ tipSet: z.enum(TIP_SET_IDS) });
@@ -328,7 +333,8 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       config: team,
       schema: {
         tags: ['Seite'],
-        summary: 'The sections on the page, in their order; the others are hidden',
+        summary:
+          'The sections on the page, in their order, and those hidden from fans; the others are off the page',
         params: creatorParams,
         body: sectionsBody,
         response: { 200: editorView },
@@ -342,6 +348,13 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       }
       if (!shown.includes(FIXED_SECTION)) {
         throw unprocessable('about_required', '«Über mich» stays on the page');
+      }
+      const hidden = request.body.hidden;
+      if (hidden !== undefined && hidden.some((section) => !shown.includes(section))) {
+        throw unprocessable('hidden_not_shown', 'Only a section on the page can be hidden');
+      }
+      if (hidden !== undefined && new Set(hidden).size !== hidden.length) {
+        throw unprocessable('sections_repeated', 'Each section can be hidden once');
       }
       const closed = shown.find((section) => !isSectionOpen(section));
       if (closed !== undefined) {
@@ -361,6 +374,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         shown,
         areasOn: AREAS.filter((area) => choices[area] === true),
         areasOff: AREAS.filter((area) => choices[area] === false),
+        ...(hidden === undefined ? {} : { hidden }),
       });
       return editorOf(config, db, tenant, now());
     },

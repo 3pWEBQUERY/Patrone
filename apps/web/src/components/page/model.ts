@@ -453,8 +453,10 @@ export interface PageEditorView {
   /** Stands in place of the name in the head of the page (F-38). */
   readonly logo: MediaRef | null;
   readonly types: readonly CreatorType[];
-  /** The sections on the page, in their order. */
+  /** The sections on the page, in their order, hidden ones included. */
   readonly sections: readonly PageSection[];
+  /** Sections on the page that fans do not see (F-91): content and area stay. */
+  readonly hiddenSections: readonly PageSection[];
   /** The main currency: prices are typed in it, the others are suggested. */
   readonly currency: string;
   /** With the running paid memberships of each: deleting one with members ends them (F-63). */
@@ -658,10 +660,16 @@ export function callsOf(options: { membership: boolean; tips: boolean }): Call[]
   return calls;
 }
 
+/** The sections on the page that fans see, in their order (F-91). */
+export function visibleSections(page: PageEditorView): PageSection[] {
+  return page.sections.filter((section) => !page.hiddenSections.includes(section));
+}
+
 export function editorCalls(page: PageEditorView): Call[] {
+  const visible = visibleSections(page);
   return callsOf({
-    membership: page.sections.includes('membership') && page.tiers.length > 0,
-    tips: page.sections.includes('tips'),
+    membership: visible.includes('membership') && page.tiers.length > 0,
+    tips: visible.includes('tips'),
   });
 }
 

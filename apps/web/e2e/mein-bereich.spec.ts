@@ -19,6 +19,12 @@ const sectionOrder = (page: Page) =>
     .locator('[data-section]')
     .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-section')));
 
+/** «Bearbeiten» on a section, then «Abschnitt entfernen» (F-91). */
+async function removeSection(page: Page, name: string) {
+  await page.getByRole('button', { name: `${name} bearbeiten` }).click();
+  await page.getByRole('button', { name: 'Abschnitt entfernen' }).click();
+}
+
 test.describe('Mein Bereich', () => {
   test('edits the page where it stands and keeps it', async ({ page }) => {
     const creator = await openMyArea(page, 'mb-edit');
@@ -56,17 +62,15 @@ test.describe('Mein Bereich', () => {
     await tagline.press('Enter');
     await page.getByRole('textbox', { name: 'Über mich' }).fill('Ich mache Musik.\n\nSeit 2010.');
 
-    // Colour: the palette opens with the current colour chosen.
-    await page.getByRole('button', { name: 'Farbe: Kobalt' }).click();
-    await expect(page.getByRole('radio', { name: 'Kobalt' })).toBeFocused();
+    // Colour (F-91): six swatches in the side column, the current one chosen.
+    const side = page.getByRole('navigation', { name: 'Seite gestalten' });
+    await expect(side.getByRole('radio', { name: 'Kobalt' })).toBeChecked();
     // The arrow keys move through the colours; a click lands on the swatch.
+    await side.getByRole('radio', { name: 'Kobalt' }).focus();
     await page.keyboard.press('ArrowRight');
-    await expect(page.getByRole('radio', { name: 'Salbei' })).toBeChecked();
-    await expect(page.getByRole('button', { name: 'Farbe: Salbei' })).toBeVisible();
-    await page.locator('label', { has: page.getByRole('radio', { name: 'Ziegel' }) }).click();
-    await expect(page.getByRole('button', { name: 'Farbe: Ziegel' })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Farbe: Ziegel' })).toBeFocused();
+    await expect(side.getByRole('radio', { name: 'Salbei' })).toBeChecked();
+    await side.locator('label', { has: page.getByRole('radio', { name: 'Ziegel' }) }).click();
+    await expect(side.getByRole('radio', { name: 'Ziegel' })).toBeChecked();
 
     // Tip amounts: one of the three sets. «Gespeichert» still stands from the
     // colour, so the reload waits for the answer to this change itself.
@@ -87,7 +91,7 @@ test.describe('Mein Bereich', () => {
     await expect(page.getByRole('textbox', { name: 'Über mich' })).toHaveValue(
       'Ich mache Musik.\n\nSeit 2010.',
     );
-    await expect(page.getByRole('button', { name: 'Farbe: Ziegel' })).toBeVisible();
+    await expect(side.getByRole('radio', { name: 'Ziegel' })).toBeChecked();
     await expect(page.getByRole('radio', { name: '5, 10, 20' })).toBeChecked();
     await expect(page.getByText('CHF 20', { exact: true })).toBeVisible();
   });
@@ -121,13 +125,17 @@ test.describe('Mein Bereich', () => {
     await expect(tagline).toHaveText('Lieder für unterwegs.');
   });
 
-  test('moves, hides and adds sections', async ({ page }) => {
+  test('moves, removes and adds sections', async ({ page }) => {
     await openMyArea(page, 'mb-sections');
     expect(await sectionOrder(page)).toEqual(['about', 'membership', 'posts', 'shop', 'tips']);
 
-    // «Über mich» cannot go up or be hidden; «Trinkgeld» cannot go down.
+    // «Über mich» cannot go up or be removed; «Trinkgeld» cannot go down.
     await expect(page.getByRole('button', { name: 'Über mich nach oben schieben' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Über mich ausblenden' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Über mich bearbeiten' }).click();
+    await expect(page.getByRole('button', { name: 'Text ändern' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Abschnitt entfernen' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Über mich bearbeiten' })).toBeFocused();
     await expect(
       page.getByRole('button', { name: 'Trinkgeld nach unten schieben' }),
     ).toBeDisabled();
@@ -139,25 +147,21 @@ test.describe('Mein Bereich', () => {
     await expect(page.getByText('Shop ist jetzt Abschnitt 3 von 5.')).toBeAttached();
     expect(await sectionOrder(page)).toEqual(['about', 'membership', 'shop', 'posts', 'tips']);
 
-    // Hiding can be undone; the section's contents stay.
-    await page.getByRole('button', { name: 'Beiträge ausblenden' }).click();
-    await expect(
-      page.getByText('Beiträge ausgeblendet. Die Inhalte bleiben erhalten.'),
-    ).toBeVisible();
+    // Removing can be undone; the section's contents stay.
+    await removeSection(page, 'Beiträge');
+    await expect(page.getByText('Beiträge entfernt. Die Inhalte bleiben erhalten.')).toBeVisible();
     expect(await sectionOrder(page)).toEqual(['about', 'membership', 'shop', 'tips']);
-    await expect(page.getByRole('button', { name: 'Beiträge', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Abschnitt hinzufügen' })).toBeFocused();
     await page.getByRole('button', { name: 'Rückgängig' }).click();
     await expect(page.locator('[data-section=posts]')).toBeVisible();
     expect(await sectionOrder(page)).toEqual(['about', 'membership', 'shop', 'posts', 'tips']);
 
-    // Hidden, then added again: it comes back at the end.
-    await page.getByRole('button', { name: 'Trinkgeld ausblenden' }).click();
-    await expect(
-      page.getByText('Trinkgeld ausgeblendet. Die Inhalte bleiben erhalten.'),
-    ).toBeVisible();
+    // Removed, then added again: it comes back at the end.
+    await removeSection(page, 'Trinkgeld');
+    await expect(page.getByText('Trinkgeld entfernt. Die Inhalte bleiben erhalten.')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Trinkgeld geben' })).toHaveCount(0);
     // Saves go one after the other, so adding «Trinkgeld» is sent only once
-    // hiding «Mitgliedschaft» is answered. The reload waits for that last save:
+    // removing «Mitgliedschaft» is answered. The reload waits for that last save:
     // reloading earlier can cancel it, and twice in CI WebKit found «Trinkgeld»
     // missing after the reload.
     const tipsAdded = page.waitForResponse(
@@ -167,20 +171,82 @@ test.describe('Mein Bereich', () => {
         (response.request().postDataJSON() as { sections: string[] }).sections.includes('tips') &&
         response.ok(),
     );
-    await page.getByRole('button', { name: 'Mitgliedschaft ausblenden' }).click();
+    await removeSection(page, 'Mitgliedschaft');
+    await page.getByRole('button', { name: 'Abschnitt hinzufügen' }).click();
     await page.getByRole('button', { name: 'Trinkgeld', exact: true }).click();
     await expect(page.locator('[data-section=tips]')).toBeVisible();
+    // The focus goes to the new section in the side column.
+    await expect(page.getByRole('button', { name: 'Trinkgeld verschieben' })).toBeFocused();
     expect(await sectionOrder(page)).toEqual(['about', 'shop', 'posts', 'tips']);
     await tipsAdded;
 
     // Courses and forum come later (F-03).
+    await page.getByRole('button', { name: 'Abschnitt hinzufügen' }).click();
     await expect(page.getByRole('button', { name: /^Kurse/ })).toBeDisabled();
     await expect(page.getByRole('button', { name: /^Forum/ })).toBeDisabled();
 
     await page.reload();
     await expect(page.locator('[data-section=tips]')).toBeVisible();
     expect(await sectionOrder(page)).toEqual(['about', 'shop', 'posts', 'tips']);
+    await page.getByRole('button', { name: 'Abschnitt hinzufügen' }).click();
     await expect(page.getByRole('button', { name: 'Mitgliedschaft', exact: true })).toBeEnabled();
+  });
+
+  test('hides a section from fans and shows it again (F-91)', async ({ page }) => {
+    await openMyArea(page, 'mb-eye');
+    const side = page.getByRole('navigation', { name: 'Seite gestalten' });
+    const eye = side.getByRole('button', { name: 'Mitgliedschaft für Fans sichtbar' });
+    await expect(eye).toHaveAttribute('aria-pressed', 'true');
+    await eye.click();
+    await expect(eye).toHaveAttribute('aria-pressed', 'false');
+    await expect(
+      page.getByText('Mitgliedschaft ausgeblendet. Fans sehen den Abschnitt nicht mehr.'),
+    ).toBeAttached();
+    await expect(side.getByText('ausgeblendet', { exact: true })).toBeVisible();
+    // On the page it stays, with its content and a note; the tabs and the
+    // button «Mitglied werden» leave it out.
+    const membership = page.locator('[data-section=membership]');
+    await expect(membership).toBeVisible();
+    await expect(
+      membership.getByText('Ausgeblendet. Fans sehen diesen Abschnitt nicht.'),
+    ).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Mitglied werden' })).toHaveCount(0);
+    await saved(page);
+
+    // Fans don't see it.
+    await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await expect(
+      page.getByText('So sehen Fans deine Seite. Entwürfe und leere Abschnitte sind ausgeblendet.'),
+    ).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Mitgliedschaft', level: 2 })).toHaveCount(0);
+
+    // After a reload the eye is still closed; one click shows it again, also
+    // from the section's own tools.
+    await page.getByRole('radio', { name: 'Seite', exact: true }).check();
+    await page.reload();
+    await expect(eye).toHaveAttribute('aria-pressed', 'false');
+    await page.getByRole('button', { name: 'Mitgliedschaft einblenden' }).click();
+    await expect(eye).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      page.locator('[data-section=membership]').getByText('Ausgeblendet.', { exact: false }),
+    ).toHaveCount(0);
+    await saved(page);
+    await expectNoBlockingFindings(page);
+  });
+
+  test('moves a section with the arrow keys on its grip (F-91)', async ({ page }) => {
+    await openMyArea(page, 'mb-grip');
+    const grip = page.getByRole('button', { name: 'Shop verschieben' });
+    await grip.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(page.getByText('Shop ist jetzt Abschnitt 3 von 5.')).toBeAttached();
+    expect(await sectionOrder(page)).toEqual(['about', 'membership', 'shop', 'posts', 'tips']);
+    await expect(grip).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    expect(await sectionOrder(page)).toEqual(['about', 'membership', 'posts', 'shop', 'tips']);
+    // Choosing a section in the side column marks it on the page.
+    await page.getByRole('button', { name: 'Beiträge', exact: true }).click();
+    await expect(page.locator('[data-section=posts]')).toHaveAttribute('data-selected', 'true');
   });
 
   test('keeps the newest order on screen while saves are on their way', async ({ page }) => {
@@ -199,14 +265,14 @@ test.describe('Mein Bereich', () => {
       await route.continue();
     });
 
-    await page.getByRole('button', { name: 'Mitgliedschaft ausblenden' }).click();
-    await page.getByRole('button', { name: 'Shop ausblenden' }).click();
+    await removeSection(page, 'Mitgliedschaft');
+    await removeSection(page, 'Shop');
     expect(await sectionOrder(page)).toEqual(['about', 'posts', 'tips']);
 
     // The first answer still lists «Shop»; the screen keeps the newer order.
     letFirstThrough();
     await expect(
-      page.getByText('Mitgliedschaft ausgeblendet. Die Inhalte bleiben erhalten.'),
+      page.getByText('Mitgliedschaft entfernt. Die Inhalte bleiben erhalten.'),
     ).toBeVisible();
     expect(await sectionOrder(page)).toEqual(['about', 'posts', 'tips']);
 
@@ -240,7 +306,7 @@ test.describe('Mein Bereich', () => {
     await expect(page.getByRole('button', { name: /nach oben schieben/ })).toHaveCount(0);
     await expectNoBlockingFindings(page);
 
-    await page.getByRole('radio', { name: 'Seite' }).check();
+    await page.getByRole('radio', { name: 'Seite', exact: true }).check();
     await expect(page.getByRole('textbox', { name: 'Über mich' })).toHaveValue(
       'Neue Songs jeden Monat.',
     );
@@ -249,6 +315,7 @@ test.describe('Mein Bereich', () => {
   test('adds the FAQ, asks and answers there, and shows it to fans (F-05)', async ({ page }) => {
     await openMyArea(page, 'mb-faq');
     // «Termine» comes with live and calls (F-05); the FAQ can be added now.
+    await page.getByRole('button', { name: 'Abschnitt hinzufügen' }).click();
     await expect(page.getByRole('button', { name: /^Termine/ })).toBeDisabled();
     await expect(page.getByRole('button', { name: /^Termine/ })).toContainText('Kommt später');
     await page.getByRole('button', { name: 'FAQ', exact: true }).click();
@@ -319,7 +386,7 @@ test.describe('Mein Bereich', () => {
     await expectNoBlockingFindings(page);
 
     // Deleted in its dialog; hidden, fans no longer see the FAQ.
-    await page.getByRole('radio', { name: 'Seite' }).check();
+    await page.getByRole('radio', { name: 'Seite', exact: true }).check();
     await page
       .locator('[data-section=faq]')
       .getByRole('button', { name: 'Kann ich jederzeit kündigen? bearbeiten' })
@@ -329,8 +396,8 @@ test.describe('Mein Bereich', () => {
     await dialog.getByRole('button', { name: 'Ja, löschen' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByText('Frage gelöscht.')).toBeVisible();
-    await expect(page.locator('[data-section=faq] li')).toHaveCount(1);
-    await page.getByRole('button', { name: 'FAQ ausblenden' }).click();
+    await expect(page.locator('[data-section=faq] ol > li')).toHaveCount(1);
+    await removeSection(page, 'FAQ');
     await expect(page.locator('[data-section=faq]')).toHaveCount(0);
     await page.getByRole('radio', { name: /Als Fan/ }).check();
     await expect(page.getByRole('heading', { name: 'Mitgliedschaft', level: 2 })).toBeVisible();
@@ -340,7 +407,7 @@ test.describe('Mein Bereich', () => {
   test('changes font, mode and logo of the page (F-38)', async ({ page }) => {
     const creator = await openMyArea(page, 'mb-look');
     const sheet = page.getByRole('article', { name: 'Deine Seite' });
-    await page.getByRole('button', { name: 'Aussehen' }).click();
+    await page.getByRole('button', { name: 'Schrift und Modus: Ändern' }).click();
     let dialog = page.getByRole('dialog', { name: 'Aussehen deiner Seite' });
     await expect(dialog.getByRole('radio', { name: /^Klar/ })).toBeFocused();
     await expect(dialog.getByRole('radio', { name: /^Klar/ })).toBeChecked();
@@ -600,7 +667,7 @@ test.describe('tiers and products', () => {
     }
     await expectNoBlockingFindings(page);
 
-    await page.getByRole('radio', { name: 'Seite' }).check();
+    await page.getByRole('radio', { name: 'Seite', exact: true }).check();
     await page.reload();
     await expect(backstage).toBeVisible();
     await expect(membership.getByText('Kostenlos', { exact: true })).toBeVisible();
@@ -637,7 +704,7 @@ test.describe('tiers and products', () => {
     await expect(shop.getByText('CHF 12', { exact: true })).toBeVisible();
 
     // Fans choose the price; the main currency becomes the euro.
-    await shop.getByRole('button', { name: 'Bearbeiten' }).click();
+    await shop.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
     const edit = page.getByRole('dialog', { name: 'Produkt bearbeiten' });
     await edit.getByText('Weitere Einstellungen').click();
     await edit.getByRole('switch', { name: 'Fans wählen den Preis' }).check();
@@ -671,8 +738,8 @@ test.describe('tiers and products', () => {
     await expect(page.getByText('AERA-1')).toHaveCount(0);
 
     // Deleting and undoing keeps the file with the product.
-    await page.getByRole('radio', { name: 'Seite' }).check();
-    await shop.getByRole('button', { name: 'Bearbeiten' }).click();
+    await page.getByRole('radio', { name: 'Seite', exact: true }).check();
+    await shop.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
     const again = page.getByRole('dialog', { name: 'Produkt bearbeiten' });
     await again.getByRole('button', { name: 'Löschen' }).click();
     await again.getByRole('button', { name: 'Ja, löschen' }).click();

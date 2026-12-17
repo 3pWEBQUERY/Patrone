@@ -271,12 +271,67 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* «Seite» (image 1 of 17.12.2026): sections and look on the left, the sheet,
+   the overview on the right. */
+.work[data-side] {
+  grid-template-columns: 272px minmax(0, 1fr) 340px;
+  grid-template-areas: 'side sheet rail';
+  max-width: none;
+  padding-top: 0;
+  padding-left: 0;
+}
+.work[data-side] > nav {
+  grid-area: side;
+  position: sticky;
+  top: var(--bar-h);
+  height: calc(100dvh - var(--bar-h));
+  overflow-y: auto;
+}
+.work[data-side] > article {
+  grid-area: sheet;
+}
+.work[data-side] > aside {
+  grid-area: rail;
+}
+.work[data-side] > article,
+.work[data-side] > aside {
+  margin-top: clamp(18px, 2.6vw, 26px);
+}
+@media (max-width: 1240px) {
+  .work[data-side] {
+    grid-template-columns: 272px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      'side rail'
+      'side sheet';
+  }
+  .work[data-side] > article {
+    margin-top: 0;
+  }
+}
+@media (max-width: 860px) {
+  .work[data-side] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-template-areas: 'rail' 'side' 'sheet';
+    padding: clamp(18px, 2.6vw, 32px) clamp(14px, 2.2vw, 28px) 96px;
+  }
+  .work[data-side] > nav {
+    position: static;
+    height: auto;
+    overflow: visible;
+  }
+  .work[data-side] > article,
+  .work[data-side] > aside {
+    margin-top: 0;
+  }
+}
 .work[aria-busy='true'] {
   opacity: 0.6;
   transition: opacity 0.2s;
 }
 
-/* Cover tools: colour and cover picture */
+/* Cover tools: the cover picture */
 .coverTools {
   position: absolute;
   /* Above the head, which the profile picture pulls over the cover
@@ -286,9 +341,6 @@
   bottom: 14px;
   display: flex;
   gap: 8px;
-}
-.popAnchor {
-  position: relative;
 }
 .chip {
   display: inline-flex;
@@ -321,70 +373,6 @@
 }
 .chip:has(input:disabled) {
   cursor: default;
-}
-.dot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 1px #24233340;
-}
-.palette {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 10px);
-  z-index: 4;
-  display: flex;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 30px;
-  background: var(--paper);
-  box-shadow:
-    0 14px 34px -14px #0009,
-    0 0 0 1px #2423331a;
-}
-.swatch {
-  position: relative;
-  flex: none;
-  width: 36px;
-  height: 36px;
-  cursor: pointer;
-}
-.swatch input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.swatch i {
-  position: absolute;
-  inset: 4px;
-  border-radius: 50%;
-  background: var(--c);
-}
-.swatch::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border: 2px solid var(--ink);
-  border-radius: 50%;
-  opacity: 0;
-  transform: scale(0.8);
-  transition:
-    opacity 0.2s,
-    transform 0.25s var(--ease-out);
-}
-.swatch:has(input:checked)::after {
-  opacity: 1;
-  transform: none;
-}
-.swatch:has(input:focus-visible) {
-  border-radius: 50%;
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
 }
 .camera {
   position: absolute;
@@ -436,10 +424,18 @@
   color: var(--placeholder);
 }
 
-/* Section tools */
+/* Section tools (image 1 of 17.12.2026): shown on the chosen section,
+   on hover and while the focus is inside; always on touch screens. */
 .secTools {
   display: flex;
+  align-items: center;
   gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 6px 18px -10px #24233355;
+  transition: opacity 0.18s;
 }
 .secTools button {
   color: var(--muted);
@@ -452,6 +448,106 @@
   cursor: default;
   opacity: 0.3;
 }
+.editSec:not([data-selected]):not(:hover):not(:focus-within) .secTools {
+  opacity: 0;
+}
+@media (hover: none) {
+  .editSec .secTools {
+    opacity: 1 !important;
+  }
+}
+.editSec {
+  position: relative;
+}
+.editSec[data-selected] {
+  outline: 2px dashed var(--accent, #f0a27e);
+  outline-offset: -2px;
+}
+.editSec[data-hidden] > :not(:first-child):not(.hiddenNote) {
+  opacity: 0.6;
+}
+.editHead {
+  scroll-margin-top: var(--bar-h);
+}
+.editHead[data-selected] {
+  outline: 2px dashed var(--accent, #f0a27e);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+.editTools {
+  position: relative;
+  margin-left: 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+.secTools .editButton {
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--ink);
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.secTools .editButton:focus-visible,
+.editList button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+.editList {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 5;
+  display: grid;
+  gap: 2px;
+  min-width: 220px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-m);
+  background: var(--paper);
+  box-shadow: 0 18px 40px -18px #0008;
+}
+.editList[hidden] {
+  display: none;
+}
+.secTools .editList button {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--ink);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.secTools .editList [data-remove] {
+  color: var(--bad);
+}
+.hiddenNote {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--paper-2);
+  font-size: 14px;
+  color: var(--muted);
+}
+.hiddenNote svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
 /* The FAQ in edit mode (F-05): each question opens its dialog. */
 .faqEdit ol {
   display: grid;
@@ -598,50 +694,6 @@
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
-.addSection {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  padding: 22px clamp(18px, 3.4vw, 40px) 28px;
-  font-size: 14.5px;
-  color: var(--muted);
-}
-.addSection button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 14px;
-  border: 1px dashed var(--field);
-  border-radius: 30px;
-  font-weight: 600;
-  color: var(--ink);
-}
-.addSection button:hover:not(:disabled) {
-  border-style: solid;
-  border-color: var(--ink);
-  background: var(--paper-2);
-}
-.addSection button:disabled {
-  cursor: default;
-  color: var(--disabled-text);
-}
-.addSection button svg {
-  width: 15px;
-  height: 15px;
-  stroke-width: 2.2;
-}
-.soon {
-  padding: 2px 7px;
-  border-radius: 20px;
-  background: #ddd5c6;
-  color: #55515c;
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-}
-
 /* The onboarding is not finished yet */
 .blocker {
   max-width: 560px;
@@ -660,7 +712,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .menu:not([hidden]),
-  .palette:not([hidden]) {
+  .editList:not([hidden]) {
     animation: rise 0.22s var(--ease-out);
   }
 }

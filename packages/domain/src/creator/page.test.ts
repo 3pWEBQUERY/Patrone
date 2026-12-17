@@ -14,6 +14,7 @@ import {
   isSectionOpen,
   isVisibleForFans,
   moveSection,
+  placeSection,
   normalizeAbout,
   normalizeFaqAnswer,
   normalizeFaqQuestion,
@@ -279,5 +280,21 @@ describe('the FAQ (F-05)', () => {
     expect(normalizeFaqAnswer('\r\nJede Woche.\r\n\r\nMeist am Montag. \n')).toBe(
       'Jede Woche.\n\nMeist am Montag.',
     );
+  });
+});
+
+describe('placeSection (F-91)', () => {
+  const shown = ['about', 'membership', 'posts', 'shop'] as const;
+
+  it('puts a section at a place and keeps the others in order', () => {
+    expect(placeSection(shown, 'shop', 1)).toEqual(['about', 'shop', 'membership', 'posts']);
+    expect(placeSection(shown, 'about', 3)).toEqual(['membership', 'posts', 'shop', 'about']);
+    expect(placeSection(shown, 'posts', 2)).toEqual([...shown]);
+  });
+
+  it('clamps places outside the list and leaves sections off the page alone', () => {
+    expect(placeSection(shown, 'membership', -4)).toEqual(['membership', 'about', 'posts', 'shop']);
+    expect(placeSection(shown, 'membership', 99)).toEqual(['about', 'posts', 'shop', 'membership']);
+    expect(placeSection(shown, 'tips', 0)).toEqual([...shown]);
   });
 });

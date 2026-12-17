@@ -407,6 +407,7 @@ export {
   LATER_SECTIONS,
   moveSection,
   normalizeAbout,
+  placeSection,
   normalizeFaqAnswer,
   normalizeFaqQuestion,
   OWN_SECTIONS,

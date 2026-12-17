@@ -121,17 +121,23 @@ export class SaveTracker {
 /** The tracker of a view, with its state for <SaveStatus>. */
 export function useSaving(): {
   readonly state: SaveState;
+  /** When the last save of this visit went through («Zuletzt gespeichert»). */
+  readonly savedAt: Date | null;
   readonly track: SaveTracker['track'];
   readonly retry: () => void;
 } {
   const [state, setState] = useState<SaveState>('idle');
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
   const tracker = useRef<SaveTracker | null>(null);
-  tracker.current ??= new SaveTracker(setState);
+  tracker.current ??= new SaveTracker((next) => {
+    setState(next);
+    if (next === 'saved') setSavedAt(new Date());
+  });
   useEffect(() => () => tracker.current?.dispose(), []);
   const track = useCallback<SaveTracker['track']>(
     (job, options) => (tracker.current as SaveTracker).track(job, options),
     [],
   );
   const retry = useCallback(() => tracker.current?.retry(), []);
-  return { state, track, retry };
+  return { state, savedAt, track, retry };
 }

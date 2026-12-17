@@ -150,7 +150,7 @@ test.describe('Checkliste und Veröffentlichen', () => {
     await expect(overview.getByText('Noch keine Zahlen')).toHaveCount(0);
     await expect(overview.getByText('Umsatz diesen Monat').locator('..')).toContainText('CHF 0.00');
     await expect(overview.getByText('Neue Mitglieder').locator('..')).toContainText('0');
-    await expect(overview.getByText('Das steht noch an')).toBeVisible();
+    await expect(overview.getByRole('heading', { name: 'Als Nächstes' })).toBeVisible();
     await expect(
       overview.getByRole('button', { name: /Profilbild und Titelbild hochladen/ }),
     ).toBeVisible();

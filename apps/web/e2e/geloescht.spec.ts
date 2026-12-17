@@ -82,7 +82,7 @@ test.describe('Gelöschtes, das gekauft wurde (F-59)', () => {
     await expect(page.getByText('Beitrag gelöscht.')).toBeVisible();
 
     const shop = page.locator('[data-section=shop]');
-    await shop.getByRole('button', { name: 'Bearbeiten' }).click();
+    await shop.getByRole('button', { name: 'Bearbeiten', exact: true }).click();
     const editProduct = page.getByRole('dialog', { name: 'Produkt bearbeiten' });
     await editProduct.getByRole('button', { name: 'Löschen' }).click();
     await expect(

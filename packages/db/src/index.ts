@@ -362,6 +362,7 @@ export {
   ownSectionsOf,
   publishPage,
   readFaq,
+  readHiddenSections,
   readSectionOrder,
   readSectionSwitches,
   saveFaqEntry,

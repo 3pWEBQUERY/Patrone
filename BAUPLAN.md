@@ -2454,7 +2454,7 @@ Safari und Edge werden über WebKit und Chromium abgedeckt. Eine Prüfung in ech
   3. **Reiter als eigene Ansichten** mit eigener Adresse (F-91 Punkt 3), auch in «Als Fan ansehen».
   - Forum-Ausschnitt, nächster Stream mit «Erinnern» und verknüpfte Kanäle in «Über mich» kommen mit Teil 6 und 9 von Abschnitt 31; bis dahin fehlen sie, statt erfundene Inhalte zu zeigen.
 - **Regeln:** Was Fans sehen, geht weiter über die eine Zugriffsprüfung (`entitlements`); gesperrte Beiträge liefert der Server nur als Milchglas aus. Neue Spalten und Routen kommen in die Mandantenmatrix, neue Ansichten in die Liste der Seiten für axe.
-- **Stand:** geplant (17.12.2026). Weiter mit Teil 1.
+- **Stand:** Teil 1 fertig (17.12.2026): Spalte links mit Abschnitten (Ziehen, Auge, Auswahl), «Abschnitt hinzufügen» und «Aussehen», Desktop/Handy, Leiste am gewählten Abschnitt mit «Bearbeiten», ausgeblendete Abschnitte (`page_sections.hidden`), Übersicht mit «Als Nächstes» und «Zuletzt gespeichert». Bericht `docs/berichte/32-seite.md`. Weiter mit Teil 2.
 
 ## 4. Zuordnung der Abnahmekriterien
 
