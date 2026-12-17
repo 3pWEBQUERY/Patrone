@@ -95,12 +95,12 @@ test.describe('language', () => {
     );
     const creator = await openPage(page, 'lang-page');
     await page.goto(`${pageOrigin(creator.address)}/`);
-    const foot = page.getByText('Erstellt mit').locator('..');
+    const foot = page.getByText('Betrieben mit').locator('..');
     await foot
       .getByRole('group', { name: 'Sprache' })
       .getByRole('button', { name: 'English' })
       .click();
-    await expect(page.getByText('Made with')).toBeVisible();
+    await expect(page.getByText('Powered by')).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page).toHaveURL(`${pageOrigin(creator.address)}/`);
     // The head follows the switch a moment later; axe looks once it has its title.

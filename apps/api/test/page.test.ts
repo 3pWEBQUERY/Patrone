@@ -61,6 +61,8 @@ interface Editor {
   faq: { id: string; question: string; answer: string }[];
   plan: string;
   madeWith: boolean;
+  showMemberCount: boolean;
+  figures: { memberCount: number | null; postCount: number; popularTierId: string | null };
   settings: { domain: string; pictureMaxBytes: number; currencies: string[] };
 }
 
@@ -77,6 +79,8 @@ interface FanPage {
   mode: string;
   currency: string;
   madeWith: boolean;
+  memberCount: number | null;
+  postCount: number | null;
   sections: ({ kind: string } & Record<string, unknown>)[];
 }
 
@@ -757,6 +761,7 @@ describe('the page as fans see it (S-1, V-5)', () => {
         membership: null,
         twintMandate: false,
         following: false,
+        popularTierId: null,
       },
     ]);
     expect(page.currency).toBe('CHF');
@@ -881,5 +886,170 @@ describe('«Erstellt mit Aera» and the plan (S-7, F-12)', () => {
       select: { madeWith: true },
     });
     expect(page.madeWith).toBe(true);
+  });
+});
+
+describe('the head of the page: members, posts and «Beliebt» (F-91)', () => {
+  const DAY = 86_400_000;
+
+  async function tier(who: Identity, creatorId: string, name: string): Promise<string> {
+    const response = await send(who, 'POST', `/v1/creators/${creatorId}/tiers`, {
+      name,
+      benefits: [],
+      seatLimit: null,
+      prices: [{ currency: 'CHF', interval: 'month', amount: 900, converted: false }],
+    });
+    expect(response.statusCode, response.body).toBe(201);
+    return response.json<{ id: string }>().id;
+  }
+
+  /** A fan holding the tier since `daysAgo`; `revoked` takes it back at once. */
+  async function member(
+    creatorId: string,
+    tierId: string,
+    daysAgo: number,
+    options: { revoked?: boolean } = {},
+  ) {
+    const user = await client.user.create({ data: { email: `${unique('fan')}@example.test` } });
+    const startsAt = new Date(Date.now() - daysAgo * DAY);
+    await client.entitlement.create({
+      data: {
+        userId: user.id,
+        creatorId,
+        resourceType: 'tier',
+        resourceId: tierId,
+        sourceType: 'manual',
+        startsAt,
+        ...(options.revoked === true ? { revokedAt: new Date(startsAt.getTime() + 1000) } : {}),
+      },
+    });
+    return user.id;
+  }
+
+  async function post(
+    creatorId: string,
+    data: { status?: 'published' | 'draft'; visibility?: 'glass' | 'hidden'; trashed?: boolean },
+  ) {
+    await db.forCreator(creatorId).post.create({
+      data: {
+        creatorId,
+        title: unique('Beitrag'),
+        status: data.status ?? 'published',
+        publishedAt: new Date(),
+        ...(data.visibility === undefined ? {} : { visibility: data.visibility }),
+        ...(data.trashed === true ? { deletedAt: new Date() } : {}),
+      },
+    });
+  }
+
+  async function fan(address: string, who: Identity = ANONYMOUS) {
+    const response = await send(who, 'GET', `/v1/pages/${address}`);
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json<FanPage>();
+  }
+
+  const popular = (page: FanPage) =>
+    page.sections.find((section) => section.kind === 'membership')?.['popularTierId'];
+
+  it('counts members with a tier in force and live posts, as fans may know of them', async () => {
+    const { who, creatorId, address } = await creator({
+      offer: { kind: 'tier', name: 'Atelier', amount: 1200, continue: true },
+    });
+    const [first] = (await editor(who, creatorId)).tiers;
+    if (first === undefined) throw new Error('The onboarding made a tier');
+    // Nothing yet: no figures.
+    expect(await fan(address, who)).toMatchObject({ memberCount: null, postCount: null });
+
+    await member(creatorId, first.id, 3);
+    await member(creatorId, first.id, 40);
+    // Taken back: not a member any more.
+    await member(creatorId, first.id, 2, { revoked: true });
+    await post(creatorId, {});
+    await post(creatorId, {});
+    // Drafts, posts in the trash and posts hidden from fans (M-8) are not counted.
+    await post(creatorId, { status: 'draft' });
+    await post(creatorId, { trashed: true });
+    await post(creatorId, { visibility: 'hidden' });
+
+    await client.page.update({ where: { creatorId }, data: { publishedAt: new Date() } });
+    expect(await fan(address)).toMatchObject({ memberCount: 2, postCount: 2 });
+    expect((await editor(who, creatorId)).figures).toEqual({
+      memberCount: 2,
+      postCount: 2,
+      // One tier only: nothing to compare.
+      popularTierId: null,
+    });
+
+    // A figure shows with its section only.
+    await change(who, creatorId, '/sections', {
+      sections: (await editor(who, creatorId)).sections,
+      hidden: ['membership', 'posts'],
+    });
+    expect(await fan(address)).toMatchObject({ memberCount: null, postCount: null });
+  });
+
+  it('lets the creator hide the number of members, and only the team (F-91 point 1)', async () => {
+    const { who, creatorId, address } = await creator({
+      offer: { kind: 'tier', name: 'Atelier', amount: 1200, continue: true },
+    });
+    const [first] = (await editor(who, creatorId)).tiers;
+    if (first === undefined) throw new Error('The onboarding made a tier');
+    await member(creatorId, first.id, 1);
+    expect((await editor(who, creatorId)).showMemberCount).toBe(true);
+    expect((await fan(address, who)).memberCount).toBe(1);
+
+    const hidden = await change(who, creatorId, '', { showMemberCount: false });
+    expect(hidden.showMemberCount).toBe(false);
+    expect(hidden.figures.memberCount).toBeNull();
+    expect((await fan(address, who)).memberCount).toBeNull();
+    expect((await editor(who, creatorId)).showMemberCount).toBe(false);
+
+    const other = await creator();
+    const refusal = await send(other.who, 'PATCH', `/v1/creators/${creatorId}/page`, {
+      showMemberCount: true,
+    });
+    expect(refusal.statusCode).toBe(404);
+    expect((await editor(who, creatorId)).showMemberCount).toBe(false);
+
+    expect((await change(who, creatorId, '', { showMemberCount: true })).showMemberCount).toBe(
+      true,
+    );
+    expect((await fan(address, who)).memberCount).toBe(1);
+  });
+
+  it('marks the tier with the most new members in the configured days (F-91 point 2)', async () => {
+    const { who, creatorId, address } = await creator({
+      offer: { kind: 'tier', name: 'Zuschauer', amount: 500, continue: true },
+    });
+    const [viewer] = (await editor(who, creatorId)).tiers;
+    if (viewer === undefined) throw new Error('The onboarding made a tier');
+    const atelier = await tier(who, creatorId, 'Atelier');
+    const pass = await tier(who, creatorId, 'Studio-Pass');
+    // Without a new member nothing is popular.
+    expect(popular(await fan(address, who))).toBeNull();
+
+    // Long-standing members count for the number, not for «Beliebt».
+    const days = test.config.pages.popularTierDays;
+    for (let at = 0; at < 3; at += 1) await member(creatorId, viewer.id, days + 5);
+    await member(creatorId, atelier, 2);
+    await member(creatorId, atelier, days - 1);
+    await member(creatorId, pass, 1);
+    // A refund takes the tier back: it does not count.
+    await member(creatorId, pass, 1, { revoked: true });
+    await member(creatorId, pass, 1, { revoked: true });
+
+    const page = await fan(address, who);
+    expect(popular(page)).toBe(atelier);
+    expect(page.memberCount).toBe(6);
+    expect((await editor(who, creatorId)).figures.popularTierId).toBe(atelier);
+
+    // A tie: the tier first on the page wins.
+    await member(creatorId, pass, 3);
+    expect(popular(await fan(address, who))).toBe(atelier);
+
+    // A tier in the trash is not on the page and not popular.
+    const removed = await send(who, 'DELETE', `/v1/creators/${creatorId}/tiers/${atelier}`);
+    expect(removed.statusCode, removed.body).toBeLessThan(300);
+    expect(popular(await fan(address, who))).toBe(pass);
   });
 });

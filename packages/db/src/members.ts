@@ -96,6 +96,12 @@ export interface Members {
   /** One member; null for anyone who never held a tier at the creator. */
   one(creatorId: string, userId: string, now: Date): Promise<Member | null>;
   summary(creatorId: string, now: Date, joinedSince: Date): Promise<MemberSummary>;
+  /**
+   * People who got a tier since `since`, by tier (F-91 point 2: «Beliebt»).
+   * Following the free tier counts; a tier taken back (a refund, a dispute)
+   * does not, and one person counts once per tier.
+   */
+  newByTier(creatorId: string, now: Date, since: Date): Promise<Map<string, number>>;
 }
 
 interface Row {
@@ -331,6 +337,20 @@ export function createMembers(client: PrismaClient): Members {
         if (row.tier_id !== null && row.active > 0) activeByTier.set(row.tier_id, row.active);
       }
       return { active: totals?.active ?? 0, joined: totals?.joined ?? 0, activeByTier };
+    },
+
+    async newByTier(creatorId, now, since) {
+      if (!isUuid(creatorId)) throw new RangeError('Members need a creator id');
+      const rows = await client.$queryRaw<{ tier_id: string; count: number }[]>`
+        SELECT e."resource_id" AS "tier_id", count(DISTINCT e."user_id")::int AS "count"
+          FROM "entitlements" e
+         WHERE e."creator_id" = ${creatorId}::uuid
+           AND e."resource_type" = 'tier'
+           AND e."revoked_at" IS NULL
+           AND e."starts_at" >= ${since}
+           AND e."starts_at" <= ${now}
+         GROUP BY e."resource_id"`;
+      return new Map(rows.map((row) => [row.tier_id, row.count]));
     },
   };
 }

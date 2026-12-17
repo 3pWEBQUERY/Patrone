@@ -70,6 +70,11 @@ describe('what a fan joins (E-1, F-10)', () => {
     expect(initialJoinForm(true).pay).toBe('twint');
     expect(initialJoinForm(false).pay).toBe('checkout');
   });
+
+  it('opens with the interval chosen on the page, the month at first (F-91)', () => {
+    expect(initialJoinForm(false).interval).toBe('month');
+    expect(initialJoinForm(true, 'year')).toMatchObject({ interval: 'year', pay: 'twint' });
+  });
 });
 
 describe('the details of a join (F-64)', () => {

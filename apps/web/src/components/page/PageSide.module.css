@@ -322,6 +322,19 @@
   outline-offset: 1px;
 }
 
+/* In the bar of «Als Fan ansehen» (image 2 of 17.12.2026) */
+.device[data-compact] {
+  margin: 0;
+  padding: 3px;
+  background: #24233314;
+}
+.device[data-compact] span {
+  padding: 6px 12px;
+  font-size: 14px;
+  /* On the sage bar, --muted falls short of 4.5:1. */
+  color: var(--ink-hover);
+}
+
 /* Narrow: the column sits above the sheet; the preview width needs a wide window. */
 @media (max-width: 860px) {
   .side {

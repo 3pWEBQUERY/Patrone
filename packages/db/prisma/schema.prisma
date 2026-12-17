@@ -725,6 +725,9 @@ model Page {
   /// «Erstellt mit Aera» in the foot of the page (S-7): the creator's choice,
   /// which only counts on the Pro plan (F-12). Kept when the plan ends.
   madeWith              Boolean      @default(true) @map("made_with")
+  /// The number of members in the head of the page (F-91 point 1); the
+  /// creator can hide it in the studio's settings.
+  showMemberCount       Boolean      @default(true) @map("show_member_count")
   /// The FAQ is on the page (F-05). Its own switch: no area puts it there.
   faqShown              Boolean      @default(false) @map("faq_shown")
   /// Where the creator works, shown in the feed (F-29); optional. One line,

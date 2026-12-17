@@ -456,7 +456,7 @@
     "postDeleted": "Post deleted.",
     "metaTitle": "{name} – My area – Aera",
     "publicTitle": "{name} – Aera",
-    "madeWith": "Made with <link>Aera</link>",
+    "madeWith": "Powered by <link>Aera</link>",
     "modes": "View",
     "modePage": "Page",
     "modeStudio": "Studio",
@@ -487,6 +487,25 @@
     "taglinePlaceholder": "Say in one sentence what fans can expect from you.",
     "join": "Become a member",
     "tip": "Send a tip",
+    "joinTier": "Join",
+    "popular": "Popular",
+    "interval": {
+      "legend": "Prices per month or per year",
+      "month": "Monthly",
+      "year": "Yearly"
+    },
+    "figures": {
+      "label": "At a glance",
+      "members": "{count, plural, one {# member} other {# members}}",
+      "posts": "{count, plural, one {# post} other {# posts}}"
+    },
+    "visitor": {
+      "home": "Aera, to the home page",
+      "search": "Search creators",
+      "signIn": "Sign in",
+      "start": "Start for free",
+      "account": "Account"
+    },
     "writing": {
       "call": "Write a message",
       "title": "Write a message",
@@ -518,6 +537,11 @@
       "forum": "Forum",
       "events": "Events",
       "faq": "FAQ"
+    },
+    "sectionLines": {
+      "membership": "Choose how close you want to be.",
+      "posts": "New from the studio.",
+      "shop": "Buy once, keep it."
     },
     "moveUp": "Move {name} up",
     "moveDown": "Move {name} down",
@@ -793,6 +817,8 @@
     "filesSummary": "{count} files, {size}",
     "priceFrom": "from {price}",
     "orPerYear": "or {price} a year",
+    "cardPerMonth": "per month",
+    "cardPerYear": "per year",
     "noMainPrice": "No price in {currency} yet.",
     "seatLimitCard": "At most {count} members",
     "fanCurrency": "Prices in",
@@ -1900,11 +1926,15 @@
       "look": "Font, mode and logo",
       "lookText": "Font “{font}”, mode “{mode}”.",
       "lookChange": "Change look",
-      "madeWith": "Show «Made with Aera»",
+      "madeWith": "Show «Powered by Aera»",
       "madeWithText": "The note at the foot of your page. On the Pro plan you can hide it.",
       "pro": "Pro",
-      "madeWithOn": "The «Made with Aera» note is back on your page.",
-      "madeWithOff": "The «Made with Aera» note is hidden.",
+      "madeWithOn": "The «Powered by Aera» note is back on your page.",
+      "madeWithOff": "The «Powered by Aera» note is hidden.",
+      "memberCount": "Show the number of members",
+      "memberCountText": "Shown in the head of your page, next to the number of posts.",
+      "memberCountOn": "The number of members is on your page again.",
+      "memberCountOff": "The number of members is hidden.",
       "jump": "Parts of the settings"
     },
     "channels": {
@@ -3615,8 +3645,8 @@
       "toStandard": "Set to Standard",
       "toProTitle": "Set the page to Pro",
       "toStandardTitle": "Set the page to Standard",
-      "toProLede": "On the Pro plan the creator can hide the «Made with Aera» note at the foot of the page. Fees do not change.",
-      "toStandardLede": "The page shows the «Made with Aera» note again, even if the creator hid it.",
+      "toProLede": "On the Pro plan the creator can hide the «Powered by Aera» note at the foot of the page. Fees do not change.",
+      "toStandardLede": "The page shows the «Powered by Aera» note again, even if the creator hid it.",
       "reason": "Reason",
       "reasonHint": "Kept in the log; the creator does not get it.",
       "doneToast": "{plan, select, pro {The page is now on the Pro plan.} other {The page is now on the Standard plan.}}"

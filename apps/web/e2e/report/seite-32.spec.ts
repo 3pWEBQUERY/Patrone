@@ -1,14 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { openPage, setUpSecondFactor, type Creator } from '../support/creator';
+import { openPage, pageOrigin, setUpSecondFactor, type Creator } from '../support/creator';
+import { addMembers } from '../support/fans';
 import { setUpPayout } from '../support/shop';
 import { photoFolder, repo } from './prototypes';
 
 /**
- * Photos for docs/berichte/32-seite.md (F-91): «Seite» in edit mode at 390
- * and 1440 px, and at 1440 px next to Alexander's image 1 of 17.12.2026
- * (left). The page is made with the product, so its figures are real and
- * small, not the image's examples. Run with
+ * Photos for docs/berichte/32-seite.md (F-91): «Seite» in edit mode, «Als
+ * Fan ansehen» and the public page at 390 and 1440 px, and at 1440 px next
+ * to Alexander's images 1 to 3 of 17.12.2026 (left). The page is made with
+ * the product, so its figures are real and small, not the image's examples.
+ * The members are granted by hand, as the API's tests do. Run with
  * `pnpm --filter @aera/web report:photos seite-32`.
  */
 
@@ -28,7 +30,7 @@ async function addTier(
   name: string,
   amount: number,
   benefits: readonly string[],
-) {
+): Promise<string> {
   const response = await page.request.post(`/v1/creators/${creator.creatorId}/tiers`, {
     headers: headersOf(creator),
     data: {
@@ -36,10 +38,14 @@ async function addTier(
       name,
       benefits,
       seatLimit: null,
-      prices: [{ currency: 'CHF', interval: 'month', amount, converted: false }],
+      prices: [
+        { currency: 'CHF', interval: 'month', amount, converted: false },
+        { currency: 'CHF', interval: 'year', amount: amount * 10, converted: false },
+      ],
     },
   });
   expect(response.status(), `POST tier ${name}`).toBe(201);
+  return ((await response.json()) as { id: string }).id;
 }
 
 async function writePost(page: Page, creator: Creator, title: string, publishAt?: Date) {
@@ -70,6 +76,7 @@ async function writePost(page: Page, creator: Creator, title: string, publishAt?
 /** One picture: image 1 of 17.12.2026 on the left, Aera on the right. */
 async function pair(page: Page, name: string, image: string, aera: Buffer) {
   const sheet = await page.context().newPage();
+  // Image 3 shows the whole page; Aera's photo is then of the whole page too.
   await sheet.setViewportSize({ width: 1440 * 2 + 24, height: 400 });
   const template = readFileSync(`${images}${image}.webp`).toString('base64');
   await sheet.setContent(
@@ -87,11 +94,20 @@ async function pair(page: Page, name: string, image: string, aera: Buffer) {
   await sheet.close();
 }
 
-async function photo(page: Page, name: string, width: number, image?: string) {
-  await page.locator(':focus').evaluate((element) => (element as HTMLElement).blur());
+async function photo(
+  page: Page,
+  name: string,
+  width: number,
+  image?: string,
+  whole = width !== 1440,
+) {
+  const focused = page.locator(':focus');
+  if ((await focused.count()) > 0) {
+    await focused.evaluate((element) => (element as HTMLElement).blur());
+  }
   await page.waitForTimeout(500);
   await page.evaluate(() => document.fonts.ready);
-  const shot = await page.screenshot({ type: 'png', fullPage: width !== 1440, caret: 'initial' });
+  const shot = await page.screenshot({ type: 'png', fullPage: whole, caret: 'initial' });
   await page.screenshot({
     path: `${out}${name}-${width}-aera.jpg`,
     type: 'jpeg',
@@ -112,14 +128,23 @@ test('«Seite» after image 1 of 17.12.2026', async ({ page }, info) => {
     areas: { on: ['inbox', 'tips'] },
     tier: { name: 'Zuschauer', amount: 500 },
   });
-  await addTier(page, creator, 'Atelier', 1200, [
+  const atelier = await addTier(page, creator, 'Atelier', 1200, [
+    'Alles aus Zuschauer',
     'Farbwerte und Aufbaupläne',
     'Monatliche Fragerunde',
   ]);
-  await addTier(page, creator, 'Studio-Pass', 2900, [
+  const pass = await addTier(page, creator, 'Studio-Pass', 2900, [
+    'Alles aus Atelier',
     '48 Stunden früher Zugang',
     'Eine bezahlte Nachricht pro Monat',
   ]);
+  // «Atelier» gets the most new members: «Beliebt» (F-91 point 2).
+  await addMembers(creator.creatorId, atelier, [
+    { label: 'atelier-a' },
+    { label: 'atelier-b' },
+    { label: 'atelier-c' },
+  ]);
+  await addMembers(creator.creatorId, pass, [{ label: 'pass-a' }]);
   await writePost(page, creator, 'Studio-Tagebuch 11: Licht');
   await writePost(
     page,
@@ -172,4 +197,23 @@ test('«Seite» after image 1 of 17.12.2026', async ({ page }, info) => {
     await photo(page, 'seite-handy', width);
     await side.getByRole('radio', { name: 'Desktop' }).check();
   }
+
+  // «Trinkgeld» back for fans: «Trinkgeld geben» beside «Mitglied werden», as on images 2 and 3.
+  await side.getByRole('button', { name: 'Trinkgeld für Fans sichtbar' }).click();
+  await expect(side.getByText('ausgeblendet', { exact: true })).toHaveCount(0);
+
+  // «Als Fan ansehen» (image 2): the bar with «Ansehen als» and the page without its sheet.
+  await page.getByRole('radio', { name: /Als Fan/ }).check();
+  const fan = page.getByRole('article', { name: 'Mira Vale' });
+  await expect(fan.getByRole('list', { name: 'Auf einen Blick' })).toContainText('4 Mitglieder');
+  await expect(fan.getByText('Beliebt', { exact: true })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await photo(page, 'fan', width, '2-als-fan-ansehen');
+
+  // The public page (image 3): the bar for visitors, titles with a second line.
+  await page.context().clearCookies();
+  await page.goto(`${pageOrigin(creator.address)}/`);
+  await expect(page.getByRole('searchbox', { name: 'Creator suchen' })).toBeVisible();
+  await expect(page.getByText('Wähle, wie nah du dabei bist.')).toBeVisible();
+  await photo(page, 'oeffentlich', width, '3-oeffentliche-seite', true);
 });

@@ -259,22 +259,44 @@ export function PageSide(props: PageSideProps) {
         </div>
       </dl>
 
-      <fieldset className={styles.device}>
-        <legend className="sr-only">{t('device')}</legend>
-        {(['desktop', 'phone'] as const).map((device) => (
-          <label key={device}>
-            <input
-              type="radio"
-              name={`${addId}-device`}
-              value={device}
-              checked={props.device === device}
-              onChange={() => props.onDevice(device)}
-            />
-            <span>{t(device)}</span>
-          </label>
-        ))}
-      </fieldset>
+      <DeviceSwitch device={props.device} onDevice={props.onDevice} />
     </nav>
+  );
+}
+
+/**
+ * «Desktop» and «Handy»: the preview at a large screen's or a phone's width
+ * (F-91). In the side column and in the bar of «Als Fan ansehen»; only wide
+ * windows show it.
+ */
+export function DeviceSwitch({
+  device: chosen,
+  onDevice,
+  compact = false,
+}: {
+  device: Device;
+  onDevice: (device: Device) => void;
+  /** The small form in the bar of «Als Fan ansehen». */
+  compact?: boolean;
+}) {
+  const t = useTranslations('page.side');
+  const name = useId();
+  return (
+    <fieldset className={styles.device} data-compact={compact || undefined}>
+      <legend className="sr-only">{t('device')}</legend>
+      {(['desktop', 'phone'] as const).map((device) => (
+        <label key={device}>
+          <input
+            type="radio"
+            name={`${name}-device`}
+            value={device}
+            checked={chosen === device}
+            onChange={() => onDevice(device)}
+          />
+          <span>{t(device)}</span>
+        </label>
+      ))}
+    </fieldset>
   );
 }
 

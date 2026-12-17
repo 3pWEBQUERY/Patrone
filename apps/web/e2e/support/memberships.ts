@@ -112,10 +112,13 @@ export async function membershipScene(page: Page, label: string): Promise<Member
 
 /** A tier's card on the fan view, found by its name. */
 export function tierCard(page: Page, name: string): Locator {
-  return page
-    .locator('#sec-membership')
-    .getByRole('heading', { name, level: 3, exact: true })
-    .locator('..');
+  return (
+    page
+      .locator('#sec-membership')
+      .getByRole('heading', { name, level: 3, exact: true })
+      // The heading stands in the card's head, beside «Beliebt» (F-91).
+      .locator('../..')
+  );
 }
 
 /** The card of a post, found by its title. */
@@ -137,7 +140,7 @@ export async function joinOnPage(
   way: 'card' | 'secureCard',
 ): Promise<string> {
   await page.goto(`${pageOrigin(scene.creator.address)}/`);
-  const join = tierCard(page, tier.name).getByRole('button', { name: 'Mitglied werden' });
+  const join = tierCard(page, tier.name).getByRole('button', { name: 'Beitreten' });
   await hydrated(join);
   const opened = page.waitForResponse(
     (response) =>

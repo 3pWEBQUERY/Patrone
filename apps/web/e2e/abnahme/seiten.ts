@@ -467,6 +467,16 @@ export const PAGES: readonly PageEntry[] = [
         test: 'shows the page, its links, sitemap and robots',
       },
       {
+        state: 'the head with figures, «Beliebt» and the visitor bar (F-91)',
+        spec: 'seitenkopf.spec.ts',
+        test: 'members, posts and «Beliebt» in the head; the creator hides the count (F-91)',
+      },
+      {
+        state: 'the tiers by the year (F-91)',
+        spec: 'seitenkopf.spec.ts',
+        test: '«Jährlich» shows the yearly prices and joins for a year',
+      },
+      {
         state: 'the draft, for its team',
         spec: 'mein-bereich.spec.ts',
         test: 'shows the draft only to its team',

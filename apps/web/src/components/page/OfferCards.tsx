@@ -4,6 +4,7 @@ import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useId } from 'react';
 import type {
   ClosingTierView,
+  Interval,
   Price,
   ProductFanView,
   ProductFile,
@@ -73,6 +74,8 @@ export interface TierCardFan {
   readonly manageUrl: string | null;
   /** Following the free tier (F-41); null where nobody follows. */
   readonly follow?: FollowState | null;
+  /** «Monatlich» or «Jährlich» above the cards (F-91); the month at first. */
+  readonly interval?: Interval;
   /** The viewer's tier was deleted (F-63): no change and no joining until it ends. */
   readonly tierGone?: boolean;
 }
@@ -83,6 +86,7 @@ export function TierCard({
   main,
   onEdit,
   fan,
+  popular = false,
 }: {
   tier: CardTier;
   /** The currency the fan picked; the editor shows the main one. */
@@ -90,6 +94,8 @@ export function TierCard({
   main: string;
   onEdit?: () => void;
   fan?: TierCardFan;
+  /** The tier with the most new members lately: «Beliebt» (F-91 point 2). */
+  popular?: boolean;
 }) {
   const t = useTranslations('offers');
   const page = useTranslations('page');
@@ -105,21 +111,32 @@ export function TierCard({
       ? (tier.prices.find((price) => price.interval === 'year' && price.currency === main) ?? null)
       : year;
 
+  // «Jährlich» shows the yearly price where the tier has one, else the month's.
+  const byYear = !editing && fan?.interval === 'year' && yearly !== null;
   let amount;
   if (tier.kind === 'free') amount = <p className={styles.amount}>{t('free')}</p>;
-  else if (month !== null) {
+  else if (byYear) {
     amount = (
       <p className={styles.amount}>
-        {priceText(month, locale)} <small>{t('perMonth')}</small>
+        {priceText(yearly, locale)} <small>{t('cardPerYear')}</small>
+      </p>
+    );
+  } else if (month !== null) {
+    amount = (
+      <p className={styles.amount}>
+        {priceText(month, locale)} <small>{t('cardPerMonth')}</small>
       </p>
     );
   } else amount = <p className={styles.todo}>{t('noMainPrice', { currency: main })}</p>;
 
   return (
-    <div className={styles.tier}>
-      <h3>{tier.name}</h3>
+    <div className={styles.tier} data-popular={popular || undefined}>
+      <div className={styles.tierHead}>
+        <h3>{tier.name}</h3>
+        {popular && <span className={styles.popular}>{page('popular')}</span>}
+      </div>
       {amount}
-      {yearly !== null && (
+      {yearly !== null && !byYear && (
         <p className={styles.year}>{t('orPerYear', { price: priceText(yearly, locale) })}</p>
       )}
       {tier.benefits.length > 0 ? (
@@ -212,7 +229,7 @@ export function TierCard({
           aria-haspopup={join === null ? undefined : 'dialog'}
           onClick={() => join?.()}
         >
-          {full ? page('fullyBooked') : page('join')}
+          {full ? page('fullyBooked') : page('joinTier')}
         </button>
       </>
     );

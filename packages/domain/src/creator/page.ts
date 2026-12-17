@@ -301,3 +301,26 @@ export function isVisibleForFans(section: PageSection, content: FanContent): boo
       return false;
   }
 }
+
+/**
+ * The tier marked «Beliebt» on the page (F-91 point 2): the one with the
+ * most new members in the period the configuration sets. It takes at least
+ * one new member and two tiers to choose from; on a tie the tier first on
+ * the page wins. `tierIds` are the tiers fans see, in their order.
+ */
+export function popularTier(
+  tierIds: readonly string[],
+  newMembers: ReadonlyMap<string, number>,
+): string | null {
+  if (tierIds.length < 2) return null;
+  let best: string | null = null;
+  let most = 0;
+  for (const id of tierIds) {
+    const count = newMembers.get(id) ?? 0;
+    if (count > most) {
+      best = id;
+      most = count;
+    }
+  }
+  return best;
+}

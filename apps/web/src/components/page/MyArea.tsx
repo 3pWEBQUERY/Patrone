@@ -61,11 +61,12 @@ import type { EditedPostSaved } from '../studio/editor';
 import { LeaveEditorDialog, type StudioPostActions } from '../studio/PostEditor';
 import { isTransient, useSaving, type TrackOptions } from '../saving';
 import { CreatorBar, type Mode } from './CreatorBar';
-import { Avatar, Calls, Cover, FanPage, MadeWith, Tabs, TypesLine } from './FanPage';
+import { Avatar, Calls, Cover, FanPage, Figures, MadeWith, Tabs, TypesLine } from './FanPage';
 import {
   accentStyle,
   clip,
   editorCalls,
+  headFigures,
   lengthOf,
   madeWithShown,
   MY_AREA_PATH,
@@ -79,7 +80,7 @@ import {
   type PublicPageView,
   visibleSections,
 } from './model';
-import { PageSide, type Device, type Selected } from './PageSide';
+import { DeviceSwitch, PageSide, type Device, type Selected } from './PageSide';
 import { ClosingTierCard, ProductCard, TierCard } from './OfferCards';
 import { ProductDialog, TierDialog } from './OfferDialogs';
 import { priceText, type ProductBody, type TierBody } from './offers';
@@ -191,6 +192,7 @@ type PageChange = Partial<{
   discoverable: boolean;
   city: string;
   madeWith: boolean;
+  showMemberCount: boolean;
 }>;
 
 export interface MyAreaProps {
@@ -330,6 +332,8 @@ function Editor({
           cover: server.cover,
           discovery: server.discovery,
           madeWith: server.madeWith,
+          showMemberCount: server.showMemberCount,
+          figures: server.figures,
         }));
       }
       return result.ok;
@@ -600,12 +604,23 @@ function Editor({
     [patch],
   );
 
-  /** «Erstellt mit Aera» on or off (F-12); the switch moves at once. */
+  /** «Betrieben mit Aera» on or off (F-12); the switch moves at once. */
   const changeMadeWith = useCallback(
     async (shown: boolean): Promise<boolean> => {
       setView((current) => ({ ...current, madeWith: shown }));
       const ok = await patch({ madeWith: shown });
       if (!ok) setView((current) => ({ ...current, madeWith: !shown }));
+      return ok;
+    },
+    [patch],
+  );
+
+  /** The number of members in the head of the page (F-91 point 1); the switch moves at once. */
+  const changeMemberCount = useCallback(
+    async (shown: boolean): Promise<boolean> => {
+      setView((current) => ({ ...current, showMemberCount: shown }));
+      const ok = await patch({ showMemberCount: shown });
+      if (!ok) setView((current) => ({ ...current, showMemberCount: !shown }));
       return ok;
     },
     [patch],
@@ -1651,13 +1666,13 @@ function Editor({
 
   // ── View ────────────────────────────────────────────────────────────
   const host = pageHost(view.address, view.settings.domain);
-  const sheetBar = (hint: boolean) => (
+  const sheetBar = (
     <div className={page.sheetBar}>
       <p className={page.address}>
         <Icon name="lock" />
         <span>{host}</span>
       </p>
-      {hint && <p className={page.hint}>{t('sheetHint')}</p>}
+      <p className={page.hint}>{t('sheetHint')}</p>
     </div>
   );
 
@@ -1694,6 +1709,9 @@ function Editor({
               ))}
             </select>
           </label>
+          <div className={styles.fanbarDevice}>
+            <DeviceSwitch device={device} onDevice={setDevice} compact />
+          </div>
         </div>
       )}
       <main id="main">
@@ -1721,6 +1739,7 @@ function Editor({
             onColor={chooseColor}
             onDiscovery={changeDiscovery}
             onMadeWith={changeMadeWith}
+            onMemberCount={changeMemberCount}
             onCopy={copyLink}
             onPage={() => void changeMode('page')}
             onAreasChanged={() => void reloadPage()}
@@ -1758,9 +1777,9 @@ function Editor({
             {mode === 'fan' && fan !== null ? (
               <FanPage
                 page={fan}
-                top={sheetBar(false)}
                 foot={<MadeWith home="/" shown={fan.madeWith} />}
                 as={shownAs}
+                device={device}
               />
             ) : (
               <article
@@ -1769,7 +1788,7 @@ function Editor({
                 data-font={view.font}
                 data-device={mode === 'page' ? device : undefined}
               >
-                {sheetBar(true)}
+                {sheetBar}
                 <Cover source={pictures.shown.cover}>
                   <div className={styles.coverTools}>
                     <PictureInput
@@ -1831,7 +1850,10 @@ function Editor({
                     }}
                     onCommit={flushText}
                   />
-                  <Calls calls={editorCalls(view)} />
+                  <div className={page.callsRow}>
+                    <Calls calls={editorCalls(view)} />
+                    <Figures look="line" {...headFigures(view)} />
+                  </div>
                 </div>
                 <Tabs sections={visibleSections(view)} />
                 {view.sections.map((section, index) => (
@@ -2151,6 +2173,7 @@ function SectionBody({
               currency={view.currency}
               main={view.currency}
               onEdit={() => onOffer('tier', tier.id)}
+              popular={tier.id === view.figures.popularTierId}
             />
           ))}
           {closing}

@@ -6,6 +6,8 @@ const post = (id: string, publishedAt: string | null) => ({ id, publishedAt }) a
 
 const page = (change: Partial<PublicPageView> = {}): PublicPageView => ({
   creatorId: 'c1',
+  memberCount: null,
+  postCount: null,
   address: 'mira',
   status: 'live',
   publishedAt: '2026-12-01T10:00:00.000Z',
@@ -155,6 +157,7 @@ describe('the link page (S-5)', () => {
           membership: null,
           twintMandate: false,
           following: false,
+          popularTierId: null,
         },
         {
           kind: 'shop',

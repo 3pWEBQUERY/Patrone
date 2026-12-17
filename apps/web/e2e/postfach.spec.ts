@@ -251,14 +251,14 @@ test.describe('Postfach', () => {
     // A guest sees no «Nachricht schreiben».
     const guest = await guestLike(browser, page);
     await guest.goto(origin);
-    await hydrated(tierCard(guest, 'Fan').getByRole('button', { name: 'Mitglied werden' }));
+    await hydrated(tierCard(guest, 'Fan').getByRole('button', { name: 'Beitreten' }));
     await expect(guest.getByRole('button', { name: 'Nachricht schreiben' })).toHaveCount(0);
     await guest.context().close();
 
     // Nor does a signed-in fan who is no member, and the API turns them away.
     const outsider = await newPerson(browser, 'inbox-members-outsider', page.viewportSize());
     await outsider.page.goto(origin);
-    await hydrated(tierCard(outsider.page, 'Fan').getByRole('button', { name: 'Mitglied werden' }));
+    await hydrated(tierCard(outsider.page, 'Fan').getByRole('button', { name: 'Beitreten' }));
     await expect(outsider.page.getByRole('button', { name: 'Nachricht schreiben' })).toHaveCount(0);
     const asOutsider = await personOn(outsider.page);
     const terms = await outsider.page.request.get(`/v1/creators/${creator.creatorId}/inbox/terms`);

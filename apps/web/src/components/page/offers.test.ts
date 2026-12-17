@@ -426,6 +426,8 @@ describe('files', () => {
 describe('prices for fans', () => {
   const page: PublicPageView = {
     creatorId: 'c1',
+    memberCount: null,
+    postCount: null,
     address: 'mira',
     status: 'live',
     publishedAt: '2026-12-01T10:00:00.000Z',
@@ -463,6 +465,7 @@ describe('prices for fans', () => {
         membership: null,
         twintMandate: false,
         following: false,
+        popularTierId: null,
       },
       {
         kind: 'shop',

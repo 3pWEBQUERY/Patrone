@@ -339,6 +339,18 @@ describe('loadApiConfig', () => {
     );
   });
 
+  it('marks the tier with the most new members of 30 days as popular unless set (F-91)', () => {
+    expect(loadApiConfig(apiEnv).pages).toEqual({ popularTierDays: 30 });
+    expect(loadApiConfig({ ...apiEnv, POPULAR_TIER_DAYS: '7' }).pages).toEqual({
+      popularTierDays: 7,
+    });
+    for (const value of ['0', '366']) {
+      expect(() => loadApiConfig({ ...apiEnv, POPULAR_TIER_DAYS: value })).toThrow(
+        /POPULAR_TIER_DAYS/,
+      );
+    }
+  });
+
   it('keeps the channel 30 days and counts 60 clicks of one IP address per hour unless set (F-48)', () => {
     expect(loadApiConfig(apiEnv).origins).toEqual({
       keepDays: 30,

@@ -7,6 +7,16 @@
 }
 .area[data-mode='fan'] {
   --tabs-top: calc(var(--bar-h) + var(--fanbar-h, 54px));
+  /* As fans see it (image 2 of 17.12.2026): the page's paper, no desk around it. */
+  background: var(--paper);
+}
+.area[data-mode='fan']:has(article[data-mode='dark']) {
+  background: #242333;
+}
+@media (prefers-color-scheme: dark) {
+  .area[data-mode='fan']:has(article[data-mode='system']) {
+    background: #242333;
+  }
 }
 
 /* ── Creator bar: dark belongs to Aera, light is your page ── */
@@ -249,6 +259,19 @@
 .fanbar select:focus-visible {
   outline: 3px solid #357cdb;
   outline-offset: 2px;
+}
+
+/* «Desktop» and «Handy» at the end of the bar (image 2 of 17.12.2026) */
+.fanbarDevice {
+  position: absolute;
+  top: 50%;
+  right: clamp(14px, 2.2vw, 28px);
+  transform: translateY(-50%);
+}
+@media (max-width: 1240px) {
+  .fanbarDevice {
+    display: none;
+  }
 }
 
 /* ── Work area ── */

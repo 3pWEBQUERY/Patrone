@@ -434,6 +434,14 @@ export interface LaunchView {
   };
 }
 
+/** What the head of the page counts, and the tier marked «Beliebt» (F-91). */
+export interface PageFigures {
+  /** Members with a tier in force; null when the creator hides the number. */
+  readonly memberCount: number | null;
+  readonly postCount: number;
+  readonly popularTierId: string | null;
+}
+
 export interface PageEditorView {
   readonly creatorId: string;
   readonly address: string;
@@ -481,8 +489,12 @@ export interface PageEditorView {
   readonly rates: RatesView;
   /** The plan (F-12); in stage 1 only an admin sets it. */
   readonly plan: CreatorPlan;
-  /** «Erstellt mit Aera» as the creator chose it; only Pro hides it (S-7, F-12). */
+  /** «Betrieben mit Aera» as the creator chose it; only Pro hides it (S-7, F-12). */
   readonly madeWith: boolean;
+  /** The number of members in the head of the page; the creator can hide it (F-91 point 1). */
+  readonly showMemberCount: boolean;
+  /** The figures of the head and «Beliebt», as fans see them (F-91). */
+  readonly figures: PageFigures;
   /** How the page shows in the discovery feed (F-02, F-29). */
   readonly discovery: {
     /** Listed once live; false: the creator opted out. */
@@ -554,6 +566,8 @@ export type FanSection =
       readonly twintMandate: boolean;
       /** The signed-in viewer follows the page: its free tier (F-41). */
       readonly following: boolean;
+      /** The tier with the most new members lately: «Beliebt» (F-91 point 2). */
+      readonly popularTierId: string | null;
     }
   | ({
       readonly kind: 'posts';
@@ -596,15 +610,18 @@ export interface PublicPageView {
    * nobody joins, buys or tips any more until it goes offline.
    */
   readonly closing: boolean;
-  /** «Erstellt mit Aera» in the foot (S-7); false only when a Pro creator hid it (F-12). */
+  /** «Betrieben mit Aera» in the foot (S-7); false only when a Pro creator hid it (F-12). */
   readonly madeWith: boolean;
+  /** The members and posts in the head (F-91); null where the page shows none. */
+  readonly memberCount: number | null;
+  readonly postCount: number | null;
   readonly sections: readonly FanSection[];
 }
 
 /** The plans of a creator (F-12). */
 export type CreatorPlan = 'standard' | 'pro';
 
-/** Whether the page shows «Erstellt mit Aera»: always, unless a Pro creator hid it. */
+/** Whether the page shows «Betrieben mit Aera»: always, unless a Pro creator hid it. */
 export function madeWithShown(plan: CreatorPlan, chosen: boolean): boolean {
   return plan !== 'pro' || chosen;
 }
@@ -658,6 +675,23 @@ export function callsOf(options: { membership: boolean; tips: boolean }): Call[]
   if (options.membership) calls.push({ section: 'membership', main: true });
   if (options.tips) calls.push({ section: 'tips', main: calls.length === 0 });
   return calls;
+}
+
+/**
+ * Members and posts in the head of the editor (image 1 of 17.12.2026), as
+ * fans see them: a number shows with its section, and not while it is nought.
+ */
+export function headFigures(view: PageEditorView): {
+  members: number | null;
+  posts: number | null;
+} {
+  const shown = visibleSections(view);
+  const of = (count: number | null, section: PageSection) =>
+    count !== null && count > 0 && shown.includes(section) ? count : null;
+  return {
+    members: of(view.figures.memberCount, 'membership'),
+    posts: of(view.figures.postCount, 'posts'),
+  };
 }
 
 /** The sections on the page that fans see, in their order (F-91). */

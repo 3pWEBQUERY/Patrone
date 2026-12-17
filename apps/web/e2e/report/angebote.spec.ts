@@ -135,7 +135,7 @@ test('tiers', async ({ page }, info) => {
   await product.getByRole('radio', { name: /Als Fan/ }).check();
   const fanMembership = product.locator('#sec-membership');
   await fanMembership.getByLabel('Preise in').selectOption('EUR');
-  await expect(fanMembership.getByText('EUR 13 im Monat')).toBeVisible();
+  await expect(fanMembership.getByText('EUR 13 pro Monat')).toBeVisible();
   await alone(product, 'fan-waehrung', width, fanMembership);
 });
 

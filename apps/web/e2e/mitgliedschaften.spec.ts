@@ -96,7 +96,7 @@ test.describe('Mitgliedschaften', () => {
     await expect(at.getByText(post.locked)).toHaveCount(0);
     expect(await at.content()).not.toContain(post.locked);
 
-    const join = tierCard(at, 'Fan').getByRole('button', { name: 'Mitglied werden' });
+    const join = tierCard(at, 'Fan').getByRole('button', { name: 'Beitreten' });
     await hydrated(join);
     await markDocument(at);
     const opened = at.waitForResponse(isJoin(creator.creatorId));
@@ -143,7 +143,7 @@ test.describe('Mitgliedschaften', () => {
       'href',
       /\/konto\/mitgliedschaften$/,
     );
-    await expect(backstage.getByRole('button', { name: 'Mitglied werden' })).toHaveCount(0);
+    await expect(backstage.getByRole('button', { name: 'Beitreten' })).toHaveCount(0);
     expect(await documentKept(at)).toBe(true);
     expect(await standInState(at, membershipId)).toMatchObject({
       status: 'active',
@@ -203,7 +203,7 @@ test.describe('Mitgliedschaften', () => {
 
     // The first membership: TWINT in the embedded checkout; Stripe sends the browser back.
     await at.goto(`${pageOrigin(first.creator.address)}/`);
-    const join = tierCard(at, 'Fan').getByRole('button', { name: 'Mitglied werden' });
+    const join = tierCard(at, 'Fan').getByRole('button', { name: 'Beitreten' });
     await hydrated(join);
     const opened = at.waitForResponse(isJoin(first.creator.creatorId));
     await join.click();
@@ -245,7 +245,7 @@ test.describe('Mitgliedschaften', () => {
       )
       .toBe(true);
     await at.goto(`${pageOrigin(second.creator.address)}/`);
-    const joinB = tierCard(at, 'Fan').getByRole('button', { name: 'Mitglied werden' });
+    const joinB = tierCard(at, 'Fan').getByRole('button', { name: 'Beitreten' });
     await hydrated(joinB);
     await joinB.click();
     const details = at.getByRole('dialog', { name: 'Mitglied werden' });

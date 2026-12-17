@@ -570,7 +570,7 @@ test.describe('tiers and products', () => {
     await openMyArea(page, 'mb-tiers');
     const membership = page.locator('[data-section=membership]');
     await expect(membership.getByRole('heading', { name: 'Mitglied', level: 3 })).toBeVisible();
-    await expect(membership.getByText('CHF 5 im Monat')).toBeVisible();
+    await expect(membership.getByText('CHF 5 pro Monat')).toBeVisible();
 
     await membership.getByRole('button', { name: 'Stufe hinzufügen' }).click();
     const dialog = page.getByRole('dialog', { name: 'Neue Stufe' });
@@ -611,13 +611,14 @@ test.describe('tiers and products', () => {
     await expect(page.getByText('Stufe gespeichert.')).toBeVisible();
     await saved(page);
 
-    const card = membership.locator('div', {
-      has: page.getByRole('heading', { name: 'Backstage', level: 3 }),
-    });
-    await expect(card.last()).toContainText('CHF 12.50 im Monat');
-    await expect(card.last()).toContainText('oder CHF 120 im Jahr');
-    await expect(card.last()).toContainText('Abstimmungen zum nächsten Mix');
-    await expect(card.last()).toContainText('Höchstens 50 Mitglieder');
+    // The heading stands in the card's head, beside «Beliebt» (F-91).
+    const card = membership
+      .getByRole('heading', { name: 'Backstage', level: 3, exact: true })
+      .locator('../..');
+    await expect(card).toContainText('CHF 12.50 pro Monat');
+    await expect(card).toContainText('oder CHF 120 im Jahr');
+    await expect(card).toContainText('Abstimmungen zum nächsten Mix');
+    await expect(card).toContainText('Höchstens 50 Mitglieder');
 
     // The free tier: one at most, without price and limit.
     await membership.getByRole('button', { name: 'Stufe hinzufügen' }).click();
@@ -637,7 +638,7 @@ test.describe('tiers and products', () => {
 
     // Delete asks once more, then can be undone.
     const backstage = membership.getByRole('heading', { name: 'Backstage', level: 3 });
-    await card.last().getByRole('button', { name: 'Stufe bearbeiten' }).click();
+    await card.getByRole('button', { name: 'Stufe bearbeiten' }).click();
     const edit = page.getByRole('dialog', { name: 'Stufe bearbeiten' });
     await expect(edit.getByLabel('Name')).toHaveValue('Backstage');
     await expect(edit.getByLabel('Preis', { exact: true })).toHaveValue('12.50');
@@ -655,14 +656,14 @@ test.describe('tiers and products', () => {
     await page.getByRole('radio', { name: /Als Fan/ }).check();
     const fanMembership = page.locator('#sec-membership');
     await expect(fanMembership.getByRole('heading', { level: 3 }).first()).toHaveText('Follower');
-    await expect(fanMembership.getByText('CHF 12.50 im Monat')).toBeVisible();
+    await expect(fanMembership.getByText('CHF 12.50 pro Monat')).toBeVisible();
     await expect(fanMembership.getByText('Frühe Demos')).toBeVisible();
     await fanMembership.getByLabel('Preise in').selectOption('EUR');
-    await expect(fanMembership.getByText('EUR 13 im Monat')).toBeVisible();
+    await expect(fanMembership.getByText('EUR 13 pro Monat')).toBeVisible();
     await expect(fanMembership.getByText('oder EUR 125 im Jahr')).toBeVisible();
     // Without a euro price, the tier stays in francs.
-    await expect(fanMembership.getByText('CHF 5 im Monat')).toBeVisible();
-    for (const join of await fanMembership.getByRole('button', { name: 'Mitglied werden' }).all()) {
+    await expect(fanMembership.getByText('CHF 5 pro Monat')).toBeVisible();
+    for (const join of await fanMembership.getByRole('button', { name: 'Beitreten' }).all()) {
       await expect(join).toBeDisabled();
     }
     await expectNoBlockingFindings(page);

@@ -68,8 +68,9 @@ export interface JoinForm {
   readonly pay: PayWith;
 }
 
-export function initialJoinForm(twint: boolean): JoinForm {
-  return { interval: 'month', email: '', ageConfirmed: false, pay: twint ? 'twint' : 'checkout' };
+/** The form as it opens: with the interval the fan chose on the page («Monatlich», «Jährlich»). */
+export function initialJoinForm(twint: boolean, interval: Interval = 'month'): JoinForm {
+  return { interval, email: '', ageConfirmed: false, pay: twint ? 'twint' : 'checkout' };
 }
 
 export interface JoinProblems {

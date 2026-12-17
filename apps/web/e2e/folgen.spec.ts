@@ -81,7 +81,7 @@ test.describe('Folgen der kostenlosen Stufe (F-41)', () => {
 
     // The team does not follow its own page; as with a paid tier, it says so.
     await page.goto(pageOrigin(creator.address));
-    const own = membership(page).getByRole('button', { name: 'Mitglied werden' });
+    const own = membership(page).getByRole('button', { name: 'Beitreten' });
     await hydrated(own);
     await own.click();
     await expect(membership(page).getByText('Deiner eigenen Seite folgst du nicht.')).toBeVisible();
@@ -90,7 +90,7 @@ test.describe('Folgen der kostenlosen Stufe (F-41)', () => {
     await fan.page.goto(pageOrigin(creator.address));
     await expect(fan.page.getByText(FREE)).toBeVisible();
     await expect(fan.page.getByText(LOCKED)).toHaveCount(0);
-    const join = membership(fan.page).getByRole('button', { name: 'Mitglied werden' });
+    const join = membership(fan.page).getByRole('button', { name: 'Beitreten' });
     await hydrated(join);
     await join.click();
     await expect(membership(fan.page).getByText('Du folgst', { exact: true })).toBeVisible();
@@ -109,7 +109,7 @@ test.describe('Folgen der kostenlosen Stufe (F-41)', () => {
       membership(fan.page).getByText(`Du folgst ${creator.name} nicht mehr.`),
     ).toBeVisible();
     await expect(fan.page.getByText(LOCKED)).toHaveCount(0);
-    await membership(fan.page).getByRole('button', { name: 'Mitglied werden' }).click();
+    await membership(fan.page).getByRole('button', { name: 'Beitreten' }).click();
     await expect(membership(fan.page).getByText('Du folgst', { exact: true })).toBeVisible();
 
     // The library lists the follow and leaves it.
@@ -122,7 +122,7 @@ test.describe('Folgen der kostenlosen Stufe (F-41)', () => {
     await expect(fan.page.getByText(`Du folgst ${creator.name} nicht mehr.`)).toBeVisible();
     await fan.page.goto(pageOrigin(creator.address));
     await expect(fan.page.getByText(LOCKED)).toHaveCount(0);
-    const again = membership(fan.page).getByRole('button', { name: 'Mitglied werden' });
+    const again = membership(fan.page).getByRole('button', { name: 'Beitreten' });
     await hydrated(again);
     await again.click();
     await expect(fan.page.getByText(LOCKED)).toBeVisible();
@@ -169,7 +169,7 @@ test.describe('Folgen der kostenlosen Stufe (F-41)', () => {
     });
     const visitor = await context.newPage();
     await visitor.goto(pageOrigin(creator.address));
-    const join = membership(visitor).getByRole('button', { name: 'Mitglied werden' });
+    const join = membership(visitor).getByRole('button', { name: 'Beitreten' });
     await hydrated(join);
     await join.click();
     const dialog = visitor.getByRole('dialog', { name: `${creator.name} folgen` });

@@ -108,6 +108,122 @@ Vergleich bei 1440 px:
 
 Bei 390 px steht die Spalte «Seite gestalten» ganz über der Seite und braucht etwa eine Bildschirmhöhe. Bild 1 zeigt nur die breite Fassung.
 
+## Teil 2a: Kopf, «Beliebt», Monatlich/Jährlich, Kopfleiste und Fuss (Bild 2 und 3)
+
+Teil 2 ist in zwei Schritte geteilt. 2a baut den Kopf der Seite, die Mitgliedschaft, die Titel der Abschnitte, die Kopfleiste für Besucher und den Fuss. 2b folgt mit «Start» mit Spalte rechts, Beitragskarten mit Bild und Produktbildern.
+
+### Was gebaut ist
+
+- **Zahlen im Kopf (Bild 2 und 3):**
+  - Unter dem Satz stehen zwei Chips, «3 Mitglieder» und «1 Beitrag», als Liste «Auf einen Blick».
+  - Im Bearbeitungsmodus stehen dieselben Zahlen als Zeile neben den Knöpfen (Bild 1).
+  - **Mitglieder** sind die aktiven Mitglieder, wie das Studio sie zählt (`members.summary`).
+  - **Beiträge** sind die live geschalteten, nicht ausgeblendeten Beiträge (M-8).
+  - Eine Zahl erscheint nur, wenn ihr Abschnitt für Fans sichtbar ist und sie über null liegt.
+- **Zahl der Mitglieder ausblenden (F-91 Punkt 1):**
+  - Neue Spalte `pages.show_member_count` (Migration `20261217150000_mitgliederzahl`), Vorgabe an.
+  - In den Einstellungen des Studios steht in der Karte «Design» der Schalter «Zahl der Mitglieder zeigen». Danach kommt die Meldung «Die Zahl der Mitglieder ist ausgeblendet.» oder «Die Zahl der Mitglieder steht wieder auf deiner Seite.».
+  - Ist der Schalter aus, liefert der Server die Zahl nicht aus (`memberCount: null`). Der Bildschirm blendet sie nicht bloss aus.
+- **«Beliebt» (F-91 Punkt 2):**
+  - Das System bestimmt es: Die Stufe mit den meisten neuen Mitgliedern in den letzten `POPULAR_TIER_DAYS` Tagen bekommt das Schild.
+  - Der Zeitraum ist Konfiguration (Vorgabe 30, höchstens 365, in `.env.example`).
+  - Bedingungen: mindestens ein neues Mitglied und mindestens zwei sichtbare Stufen. Bei Gleichstand gewinnt die Stufe, die auf der Seite zuerst steht.
+  - Gezählt wird über `entitlements` (Art `tier`, nicht entzogen, Beginn im Zeitraum), mit `creator_id` gefiltert (`Members.newByTier`).
+  - Die Regel `popularTier` steht in `@aera/domain`.
+- **Karten der Stufen (Bild 2):**
+  - Karte mit Rand und Ecke, Name, «Beliebt» in Salbei, Preis «CHF 12 pro Monat», darunter «oder CHF 120 im Jahr», Vorteile mit Häkchen.
+  - Der Knopf heisst «Beitreten». Auf der beliebten Stufe ist er in Pfirsich, sonst umrandet.
+  - «Mitglied werden» im Kopf bleibt.
+- **«Monatlich»/«Jährlich»:**
+  - Die Wahl steht über den Stufen neben «Preise in», sobald eine Stufe einen Jahrespreis hat.
+  - «Jährlich» zeigt die Jahrespreise («CHF 150 pro Jahr»). Stufen ohne Jahrespreis bleiben beim Monat.
+  - «Beitreten» öffnet den Dialog mit dem gewählten Intervall. Bezahlt wird das Jahr (im Test: Stand-in mit `interval: year`, `amount: 15000`).
+- **Titel der Abschnitte (Bild 3):**
+  - «Mitgliedschaft.», «Beiträge.» und «Shop.» tragen eine zweite Zeile in Instrument Serif kursiv: «Wähle, wie nah du dabei bist.», «Neu aus dem Studio.» und «Einmal kaufen, behalten.».
+  - Der Punkt am Titel kommt aus CSS und ändert den Namen für Screenreader nicht.
+- **Fan-Ansicht (Bild 2):**
+  - Papierfarbener Grund, Titelbild mit runden Ecken, helles Profilbild.
+  - Name, Arten und Satz in Instrument Serif kursiv; Knöpfe rechts.
+  - Reiter ohne Rahmen, Abschnitte ohne Trennlinien.
+  - In der grünen Leiste rechts «Desktop»/«Handy». Unter 1240 px fehlt die Wahl, weil kein Platz bleibt.
+  - Schmal (Container unter 640 px) folgt alles untereinander.
+- **Kopfleiste für Besucher (Bild 3):**
+  - Auf der öffentlichen Seite steht die Wortmarke mit Link zur Startseite.
+  - Daneben das Suchfeld «Creator suchen». Es sucht im Entdecken-Feed (`/entdecken?suche=…`, F-02).
+  - Rechts «Anmelden» (nur wenn nicht angemeldet) und «Kostenlos starten» (`/start`).
+  - Schmal steht die Suche unter der Zeile.
+- **Fuss:** «Betrieben mit aera» mit den vier Balken. Aus «Erstellt mit Aera» wurde überall «Betrieben mit Aera» (englisch «Powered by»), wie auf Bild 3.
+- **Texte:** neu unter `page.figures`, `page.interval`, `page.sectionLines`, `page.visitor`, `page.popular`, `page.joinTier`, `offers.cardPerMonth`/`cardPerYear` und `studio.settings.memberCount*` (Deutsch und Englisch).
+
+### Abweichungen vom Bild
+
+- **Preise** stehen wie überall in Aera ohne Rappen, wenn diese null sind («CHF 5», nicht «CHF 5.00»).
+- **Noch nicht in 2a** (kommt mit 2b):
+  - die Spalte rechts mit «Über mich» und Trinkgeld;
+  - «Neueste Beiträge» als Karten mit Bild oder Milchglas und Schild;
+  - Produktbilder.
+  Dass die Reiter eigene Ansichten werden, ist Teil 3.
+- **Nicht gebaut, weil es die Funktion noch nicht gibt:**
+  - der Chip «nächster Stream», «Aus dem Forum» und die verknüpften Kanäle in «Über mich» (Abschnitt 31 Teil 6 und 9);
+  - die Links «Impressum» und «Datenschutz» im Fuss: Die Rechtstexte fehlen noch (F-17).
+  Statt erfundener Inhalte fehlen diese Stellen.
+- **«Melden»** heisst weiter «Seite melden»: Der Link meldet die ganze Seite, und so ist klar, was gemeldet wird.
+- **Die Zahl der Mitglieder** zählt alle aktiven Mitglieder, auch die der kostenlosen Stufe. So zählt auch das Studio.
+- **Der Satz in Instrument Serif** gilt in der Fan-Ansicht und auf der öffentlichen Seite. Im Bearbeitungsmodus bleibt er schlicht, wie auf Bild 1.
+
+### Tests
+
+- **Domain:** `popularTier` mit 5 Tests, darunter eine Eigenschaft mit fast-check (das Ergebnis ist eine gezeigte Stufe mit dem Höchstwert, sonst `null`). Alle 653 bestehen.
+- **Konfiguration:** `POPULAR_TIER_DAYS` mit Vorgabe und Grenzen. Alle 81 bestehen.
+- **API:**
+  - In `page.test.ts` neu der Block «the head of the page: members, posts and «Beliebt» (F-91)» mit 3 Tests:
+    - Zahlen im Editor und für Fans;
+    - Schalter aus, der Server liefert `null`;
+    - «Beliebt» nach den neuen Mitgliedern, nicht bei nur einer Stufe.
+  - `offers.test.ts` kennt das neue Feld `popularTierId`.
+  - Alle 1153 bestehen.
+- **Web (Unit):** `headFigures`, `initialJoinForm` mit Intervall, Modell, SEO und Angebote mit den neuen Feldern. Alle 508 bestehen.
+- **Alle Pakete** (Lint, Typen, Tests): 28 von 28 und 14 von 14 Aufgaben grün. Weitere Zahlen: Datenbank 664, Worker 312, Zahlungen 141 (2 übersprungen wie bisher), E-Mail 123. `pnpm format:check` grün.
+- **Browser (Playwright, 1440 und 390 px):**
+  - Neu `e2e/seitenkopf.spec.ts`:
+    - «members, posts and «Beliebt» in the head; the creator hides the count (F-91)»: Chips, «Beliebt» auf der Stufe mit den meisten neuen Mitgliedern, Kopfleiste mit Suche bis `/entdecken?suche=Cello`, Schalter im Studio, danach nur noch «1 Beitrag» und `memberCount: null` vom Server, axe.
+    - ««Jährlich» shows the yearly prices and joins for a year»: Monatlich/Jährlich, Preise je Stufe, Dialog öffnet auf dem Jahr, Bezahlung beim Stand-in mit Jahresintervall, axe.
+  - Angepasst an «Beitreten», «pro Monat» und «Betrieben mit»:
+    - `folgen`, `mitgliedschaften`, `herkunft`, `stufe-loeschen`, `auslaufen`, `tarif`, `sprache`, `veroeffentlichen` und `mein-bereich`;
+    - `report/angebote` und `report/veroeffentlichen`;
+    - die Hilfe `tierCard`: Der Titel steht jetzt im Kopf der Karte.
+  - **Ergebnis:**
+    - **Erster Lauf** über die 13 betroffenen Dateien: 74 von 100 grün. Die 26 fehlgeschlagenen hatten drei Ursachen:
+      - Die Hilfe `tierCard` fand den Kopf statt der ganzen Karte.
+      - Der Link «Aera» war doppelt (Kopfleiste und Fuss).
+      - axe fand zu wenig Kontrast bei «Handy» in der grünen Leiste.
+      Alle drei sind behoben.
+    - **Zweiter Lauf** der fehlgeschlagenen: 20 von 26 grün. Die restlichen 6 waren dieser Kontrast und der Text «pro Monat»; beides ist angepasst.
+    - **Danach:**
+      - `mein-bereich` und `beitraege` ganz: 42 von 44. Die 2 fehlgeschlagenen suchten die Karte über das innerste `div`.
+      - Nach der Anpassung dieser Test und `seitenkopf`: 6 von 6.
+      - Die Fotos von `angebote`, `mitgliedschaften` und `veroeffentlichen`: 10 von 10. Deren Fotos bleiben auf dem Stand ihrer Abschnitte.
+- **axe:** Die öffentliche Seite mit Kopf, «Beliebt» und Kopfleiste und die Stufen nach Jahr stehen neu in `e2e/abnahme/seiten.ts`. `src/abnahme.test.ts` ist grün.
+
+### Fotos
+
+Neu in `docs/berichte/bilder/32-seite/`:
+- `fan-1440-bild-aera.jpg` (Bild 2 links, Aera rechts), `fan-1440-aera.jpg` und `fan-390-aera.jpg`.
+- `oeffentlich-1440-bild-aera.jpg` (Bild 3 links, Aera rechts), `oeffentlich-1440-aera.jpg` und `oeffentlich-390-aera.jpg`, je die ganze Seite.
+
+Vergleich bei 1440 px:
+- **Stimmt mit den Bildern überein:**
+  - grüne Leiste mit «Ansehen als» und Desktop/Handy;
+  - Kopf mit Titelbild, hellem Profilbild, Satz in Kursiv und Chips;
+  - Knöpfe rechts, Reiter;
+  - «Mitgliedschaft.» mit zweiter Zeile, Monatlich/Jährlich und «Preise in»;
+  - drei Karten mit «Beliebt» und Pfirsich-Knopf;
+  - Kopfleiste mit Suche, «Anmelden» und «Kostenlos starten»;
+  - Fuss «Betrieben mit aera».
+- **Fehlt noch:** die Spalte rechts und die Beitragskarten mit Bild (2b).
+
+Die Seite auf den Fotos ist mit dem Produkt gemacht, deshalb sind die Zahlen klein: 4 Mitglieder, 1 Beitrag. In der Fan-Ansicht des Creators sind die «Beitreten»-Knöpfe gedämpft, weil das Team nicht auf der eigenen Seite beitritt.
+
 ## Weiter
 
-Teil 2: Kopfbereich und «Start» der Fan-Ansicht nach Bild 2 und 3.
+Teil 2b: «Start» mit Spalte rechts (Über mich, Trinkgeld), «Neueste Beiträge» als Karten mit Bild oder allgemeinem Milchglas und Schild, Produktkarten mit Bild.

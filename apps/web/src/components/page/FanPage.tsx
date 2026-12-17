@@ -7,7 +7,7 @@ import {
   type CreatorType,
   type PageSection,
 } from '@aera/domain';
-import { Bars, Icon } from '@aera/ui';
+import { Bars, Icon, type IconName } from '@aera/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
 import {
@@ -24,6 +24,7 @@ import {
   type Call,
   type FanSection,
   type FaqEntry,
+  type Interval,
   type PublicPageView,
 } from './model';
 import { PageClosingContext } from './Closing';
@@ -31,7 +32,7 @@ import { joinItem } from './join';
 import { useJoin } from './Joining';
 import { useFollow } from './Following';
 import { CurrencyPick, ProductCard, TierCard } from './OfferCards';
-import { fanCurrencies, priceText, rememberCurrency } from './offers';
+import { fanCurrencies, priceText, rememberCurrency, tierPrices } from './offers';
 import { FanPosts, type FanPostsSource } from './PostCards';
 import { usePurchase } from './Purchasing';
 import { useWriting } from './Writing';
@@ -50,10 +51,11 @@ export function FanPage({
   as,
   csrfToken,
   fanCurrency,
+  device,
 }: {
   page: PublicPageView;
   top?: ReactNode;
-  /** The sheet's foot, e.g. «Erstellt mit Aera». */
+  /** The sheet's foot, e.g. «Betrieben mit Aera». */
   foot?: ReactNode;
   /** «Ansehen als» in «Mein Bereich»: `guest` or a tier's id. */
   as?: string;
@@ -61,6 +63,8 @@ export function FanPage({
   csrfToken?: string;
   /** On the public page: the currency shown first and where the pick is kept (F-39). */
   fanCurrency?: { initial: string; cookieDomain: string };
+  /** «Als Fan ansehen»: the page at a phone's width (F-91). */
+  device?: 'desktop' | 'phone';
 }) {
   const t = useTranslations('page');
   const sections = fanSectionsOf(page);
@@ -83,6 +87,11 @@ export function FanPage({
     if (fanCurrency !== undefined) rememberCurrency(code, fanCurrency.cookieDomain);
   };
   const currencies = fanCurrencies(page);
+  // «Monatlich» or «Jährlich» above the tiers (F-91), where a tier has a yearly price.
+  const [interval, setInterval] = useState<Interval>('month');
+  const yearly = tiers.some(
+    (tier) => tier.kind === 'paid' && tierPrices(tier, currency, page.currency).year !== null,
+  );
   // «Nachricht schreiben» where the access check lets the visitor write (section 24).
   const writing = useWriting();
   return (
@@ -90,6 +99,8 @@ export function FanPage({
       className={styles.sheet}
       style={accentStyle(page.accentColor)}
       aria-label={page.name}
+      data-open=""
+      data-device={device}
       {...lookAttributes(page)}
     >
       <PageClosingContext.Provider value={page.closing}>
@@ -100,12 +111,15 @@ export function FanPage({
             name={page.name}
             src={page.avatar === null ? null : avatarSource(page.creatorId, page.avatar.id)}
           />
-          <PageName
-            name={page.name}
-            logo={page.logo === null ? null : logoSource(page.creatorId, page.logo.id)}
-          />
-          <TypesLine types={page.types} />
-          {page.tagline !== '' && <p className={styles.tagline}>{page.tagline}</p>}
+          <div className={styles.headMain}>
+            <PageName
+              name={page.name}
+              logo={page.logo === null ? null : logoSource(page.creatorId, page.logo.id)}
+            />
+            <TypesLine types={page.types} />
+            {page.tagline !== '' && <p className={styles.tagline}>{page.tagline}</p>}
+            <Figures members={page.memberCount} posts={page.postCount} />
+          </div>
           <Calls
             calls={fanCalls(page)}
             {...(writing === null
@@ -127,11 +141,21 @@ export function FanPage({
               aria-labelledby={`${sectionAnchor(section.kind)}-h`}
             >
               <div className={styles.secHead}>
-                <h2 id={`${sectionAnchor(section.kind)}-h`}>{t(`sections.${section.kind}`)}</h2>
+                <div className={styles.secTitle}>
+                  <h2 id={`${sectionAnchor(section.kind)}-h`}>{t(`sections.${section.kind}`)}</h2>
+                  {isLined(section.kind) && (
+                    <p className={styles.secLine}>{t(`sectionLines.${section.kind}`)}</p>
+                  )}
+                </div>
                 {(section.kind === 'membership' ||
                   section.kind === 'shop' ||
                   section.kind === 'tips') && (
-                  <CurrencyPick value={currency} options={currencies} onChange={pickCurrency} />
+                  <div className={styles.secTools}>
+                    {section.kind === 'membership' && yearly && (
+                      <IntervalPick value={interval} onChange={setInterval} />
+                    )}
+                    <CurrencyPick value={currency} options={currencies} onChange={pickCurrency} />
+                  </div>
                 )}
               </div>
               {section.kind === 'posts' ? (
@@ -146,7 +170,12 @@ export function FanPage({
                   membership={shown.includes('membership')}
                 />
               ) : (
-                <FanSectionBody section={section} currency={currency} main={page.currency} />
+                <FanSectionBody
+                  section={section}
+                  currency={currency}
+                  main={page.currency}
+                  interval={yearly ? interval : 'month'}
+                />
               )}
             </section>
           ))
@@ -158,7 +187,7 @@ export function FanPage({
 }
 
 /**
- * «Erstellt mit Aera» in the sheet's foot (PRD S-7). Every page shows it; a
+ * «Betrieben mit Aera» in the sheet's foot (PRD S-7). Every page shows it; a
  * creator on the Pro plan may hide it (F-12). The rest of the foot stays.
  */
 export function MadeWith({
@@ -173,9 +202,92 @@ export function MadeWith({
   const t = useTranslations('page');
   return (
     <div className={styles.foot}>
-      {shown && <p>{t.rich('madeWith', { link: (text) => <a href={home}>{text}</a> })}</p>}
+      {shown && (
+        <p className={styles.madeWith}>
+          {t.rich('madeWith', {
+            link: (text) => (
+              <a href={home}>
+                <Bars />
+                {text}
+              </a>
+            ),
+          })}
+        </p>
+      )}
       {children}
     </div>
+  );
+}
+
+/** The sections with a second line under their title (image 3 of 17.12.2026). */
+const LINED = ['membership', 'posts', 'shop'] as const;
+type LinedSection = (typeof LINED)[number];
+
+function isLined(section: PageSection): section is LinedSection {
+  return (LINED as readonly PageSection[]).includes(section);
+}
+
+/** «Monatlich» and «Jährlich» above the tiers (F-91): which price the cards show. */
+function IntervalPick({
+  value,
+  onChange,
+}: {
+  value: Interval;
+  onChange: (interval: Interval) => void;
+}) {
+  const t = useTranslations('page.interval');
+  return (
+    <fieldset className={styles.interval}>
+      <legend className="sr-only">{t('legend')}</legend>
+      {(['month', 'year'] as const).map((choice) => (
+        <label key={choice}>
+          <input
+            type="radio"
+            name="page-interval"
+            value={choice}
+            checked={value === choice}
+            onChange={() => onChange(choice)}
+          />
+          <span>{t(choice)}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/**
+ * Members and posts in the head of the page (F-91): chips for fans, one line
+ * in the editor. A number the page does not show is null.
+ */
+export function Figures({
+  members,
+  posts,
+  look = 'chips',
+}: {
+  members: number | null;
+  posts: number | null;
+  look?: 'chips' | 'line';
+}) {
+  const t = useTranslations('page.figures');
+  const figures: { key: string; icon: IconName; text: string }[] = [];
+  if (members !== null) {
+    figures.push({ key: 'members', icon: 'people', text: t('members', { count: members }) });
+  }
+  if (posts !== null)
+    figures.push({ key: 'posts', icon: 'doc', text: t('posts', { count: posts }) });
+  if (figures.length === 0) return null;
+  if (look === 'line') {
+    return <p className={styles.figureLine}>{figures.map((figure) => figure.text).join(' · ')}</p>;
+  }
+  return (
+    <ul className={styles.figures} aria-label={t('label')}>
+      {figures.map((figure) => (
+        <li key={figure.key}>
+          <Icon name={figure.icon} />
+          {figure.text}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -183,10 +295,12 @@ function FanSectionBody({
   section,
   currency,
   main,
+  interval,
 }: {
   section: Exclude<FanSection, { kind: 'posts' }>;
   currency: string;
   main: string;
+  interval: Interval;
 }) {
   const t = useTranslations('page');
   const locale = useLocale();
@@ -208,14 +322,17 @@ function FanSectionBody({
         <div className={styles.tiers}>
           {section.tiers.map((tier) => {
             const item = joinItem(tier, currency, main);
-            const join = joining === null || item === null ? null : () => joining.join(item);
+            const join =
+              joining === null || item === null ? null : () => joining.join(item, interval);
             return (
               <TierCard
                 key={tier.id}
                 tier={tier}
                 currency={currency}
                 main={main}
+                popular={tier.id === section.popularTierId}
                 fan={{
+                  interval,
                   seatsLeft: tier.seatsLeft,
                   mine: mine !== null && mine.tierId === tier.id ? mine : null,
                   elsewhere: mine !== null && mine.tierId !== tier.id,

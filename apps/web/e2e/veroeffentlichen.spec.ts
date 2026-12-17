@@ -169,8 +169,8 @@ test.describe('Checkliste und Veröffentlichen', () => {
     await expect(bar.getByText('Öffentlich', { exact: true })).toBeVisible();
     await expect(overview).toBeVisible();
 
-    // «Erstellt mit Aera» closes the page; next to it, the search engines.
-    await expect(page.getByText('Erstellt mit Aera')).toBeVisible();
+    // «Betrieben mit Aera» closes the page; next to it, the search engines.
+    await expect(page.getByText('Betrieben mit Aera')).toBeVisible();
     const open = page.getByRole('button', { name: 'Suchmaschinen' });
     await open.click();
     const seo = page.getByRole('dialog', { name: 'Suchmaschinen' });
@@ -239,7 +239,15 @@ test.describe('the live page for everyone', () => {
       'Mara spielt Cello',
     );
     await expect(fan.getByRole('heading', { name: creator.name, level: 1 })).toBeVisible();
-    await expect(fan.getByRole('link', { name: 'Aera' })).toHaveAttribute('href', WEB_ORIGIN);
+    // «Betrieben mit Aera» in the foot, and the visitor bar's mark above (F-91).
+    await expect(fan.getByRole('link', { name: 'Aera', exact: true })).toHaveAttribute(
+      'href',
+      WEB_ORIGIN,
+    );
+    await expect(fan.getByRole('link', { name: 'Aera, zur Startseite' })).toHaveAttribute(
+      'href',
+      `${WEB_ORIGIN}/`,
+    );
     await expectNoBlockingFindings(fan);
 
     // The link page for profiles elsewhere.
@@ -254,7 +262,7 @@ test.describe('the live page for everyone', () => {
       'href',
       `${origin}/`,
     );
-    await expect(fan.getByText('Erstellt mit Aera')).toBeVisible();
+    await expect(fan.getByText('Betrieben mit Aera')).toBeVisible();
     await expectNoBlockingFindings(fan);
 
     const sitemap = await fan.goto(`${origin}/sitemap.xml`);

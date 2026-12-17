@@ -89,7 +89,7 @@ test.describe('Stufe mit Mitgliedern löschen', () => {
     const backstage = tierCard(at, 'Backstage');
     await expect(backstage).toBeVisible();
     await expect(backstage.getByRole('link', { name: 'Stufe wechseln' })).toHaveCount(0);
-    await expect(backstage.getByRole('button', { name: 'Mitglied werden' })).toHaveCount(0);
+    await expect(backstage.getByRole('button', { name: 'Beitreten' })).toHaveCount(0);
     await expect(postCard(at, scene.post.title).getByText(scene.post.locked)).toBeVisible();
     await expectNoBlockingFindings(at);
 

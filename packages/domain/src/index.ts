@@ -408,6 +408,7 @@ export {
   moveSection,
   normalizeAbout,
   placeSection,
+  popularTier,
   normalizeFaqAnswer,
   normalizeFaqQuestion,
   OWN_SECTIONS,

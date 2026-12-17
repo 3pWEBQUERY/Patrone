@@ -59,6 +59,7 @@ import {
   editorOf,
   editorView,
   fanViewOf,
+  figuresOf,
   loadPage,
   notFound,
   publicView,
@@ -143,6 +144,8 @@ const pageBody = z
     city: z.string().max(1000),
     /** «Erstellt mit Aera» in the foot (S-7); hiding it needs the Pro plan (F-12). */
     madeWith: z.boolean(),
+    /** The number of members in the head of the page (F-91 point 1). */
+    showMemberCount: z.boolean(),
   })
   .partial()
   .refine((body) => Object.keys(body).length > 0, { message: 'Change at least one field' });
@@ -207,7 +210,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
       schema: {
         tags: ['Seite'],
         summary:
-          'Name, description, «Über mich», colour, font, light or dark, pictures and logo, search engine texts, the feed listing or «Erstellt mit Aera» of the page',
+          'Name, description, «Über mich», colour, font, light or dark, pictures and logo, search engine texts, the feed listing, «Erstellt mit Aera» or the number of members of the page',
         params: creatorParams,
         body: pageBody,
         response: { 200: editorView },
@@ -229,6 +232,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         discoverable?: boolean;
         city?: string;
         madeWith?: boolean;
+        showMemberCount?: boolean;
       } = {};
 
       if (body.name !== undefined) {
@@ -264,6 +268,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
         pageData.city = singleLine(body.city);
       }
       if (body.discoverable !== undefined) pageData.discoverable = body.discoverable;
+      if (body.showMemberCount !== undefined) pageData.showMemberCount = body.showMemberCount;
       if (body.madeWith !== undefined) {
         if (!body.madeWith) {
           const { plan } = await tenant.creator.findUniqueOrThrow({
@@ -609,7 +614,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
           ? (request.viewer?.user.id ?? null)
           : null;
       const follower = as === undefined ? (request.viewer?.user.id ?? null) : null;
-      const [posts, collections, taken, mine, mandate, follow] = await Promise.all([
+      const [posts, collections, taken, mine, mandate, follow, figures] = await Promise.all([
         fanPosts(context, null),
         fanCollections(tenant, context.now),
         seatsTaken(
@@ -625,6 +630,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
           : null,
         payer === null ? null : db.memberships.mandateOf(payer, 'twint'),
         follower === null ? null : runningFollowOf(tenant, follower),
+        figuresOf(config, db, tenant, loaded, context.now),
       ]);
       reply.header('cache-control', 'private, no-store');
       return fanViewOf(
@@ -641,6 +647,7 @@ export const pageRoutes: FastifyPluginAsyncZod<PageRouteDeps> = async (app, deps
           closing: found.closing,
         },
         config.currencies,
+        figures,
       );
     },
   );

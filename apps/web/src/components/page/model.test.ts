@@ -6,6 +6,7 @@ import {
   coverSources,
   editorCalls,
   visibleSections,
+  headFigures,
   fanCalls,
   fanSectionsOf,
   isMemberOf,
@@ -21,6 +22,8 @@ import {
 
 const editor: PageEditorView = {
   creatorId: 'c1',
+  showMemberCount: true,
+  figures: { memberCount: null, postCount: 0, popularTierId: null },
   address: 'mira',
   status: 'draft',
   publishedAt: null,
@@ -83,6 +86,8 @@ const editor: PageEditorView = {
 
 const fan: PublicPageView = {
   creatorId: 'c1',
+  memberCount: null,
+  postCount: null,
   address: 'mira',
   status: 'draft',
   publishedAt: null,
@@ -178,6 +183,7 @@ describe('calls below the name', () => {
             membership: null,
             twintMandate: false,
             following: false,
+            popularTierId: null,
           },
           {
             kind: 'tips',
@@ -213,6 +219,7 @@ describe('a page that runs out (section 20a; F-13, F-69)', () => {
       : null,
     twintMandate: false,
     following: false,
+    popularTierId: null,
   });
   const full: PublicPageView = {
     ...fan,
@@ -282,7 +289,7 @@ describe('addresses and pictures', () => {
   });
 });
 
-describe('«Erstellt mit Aera» (S-7, F-12)', () => {
+describe('«Betrieben mit Aera» (S-7, F-12)', () => {
   it('shows on every page; only a Pro creator hides it', () => {
     expect(madeWithShown('standard', true)).toBe(true);
     expect(madeWithShown('standard', false)).toBe(true);
@@ -299,5 +306,31 @@ describe('sections hidden from fans (F-91)', () => {
       'tips',
     ]);
     expect(visibleSections(editor)).toEqual(['about', 'posts', 'shop', 'tips']);
+  });
+});
+
+describe('members and posts in the head of the editor (F-91)', () => {
+  const counted = {
+    ...editor,
+    sections: [...editor.sections, 'membership' as const],
+    figures: { memberCount: 1284, postCount: 48, popularTierId: null },
+  };
+
+  it('shows both numbers with their sections', () => {
+    expect(headFigures(counted)).toEqual({ members: 1284, posts: 48 });
+  });
+
+  it('leaves out a number the creator hid, a nought and a hidden section', () => {
+    expect(headFigures({ ...counted, figures: { ...counted.figures, memberCount: null } })).toEqual(
+      { members: null, posts: 48 },
+    );
+    expect(headFigures({ ...counted, figures: { ...counted.figures, postCount: 0 } })).toEqual({
+      members: 1284,
+      posts: null,
+    });
+    expect(headFigures({ ...counted, hiddenSections: ['membership', 'posts'] })).toEqual({
+      members: null,
+      posts: null,
+    });
   });
 });

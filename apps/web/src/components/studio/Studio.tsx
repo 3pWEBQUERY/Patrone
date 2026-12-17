@@ -168,8 +168,10 @@ export interface StudioProps {
   onColor: (hex: string) => void;
   /** The card «Entdecken»: listed in the feed and the place on the card; true when saved. */
   onDiscovery: (change: DiscoveryChange) => Promise<boolean>;
-  /** «Erstellt mit Aera» on the Pro plan (F-12); true when saved. */
+  /** «Betrieben mit Aera» on the Pro plan (F-12); true when saved. */
   onMadeWith: (shown: boolean) => Promise<boolean>;
+  /** The number of members in the head of the page (F-91 point 1); true when saved. */
+  onMemberCount: (shown: boolean) => Promise<boolean>;
   onCopy: () => void;
   /** Back to the page in edit mode. */
   onPage: () => void;
@@ -2013,7 +2015,7 @@ function DiscoverySettings({
   );
 }
 
-/** «Erstellt mit Aera» on the Pro plan (S-7, F-12); the standard plan has no switch. */
+/** «Betrieben mit Aera» on the Pro plan (S-7, F-12); the standard plan has no switch. */
 function MadeWithSetting({
   view,
   onMadeWith,
@@ -2042,6 +2044,42 @@ function MadeWithSetting({
           note={t('pro')}
           data-setting="made-with"
           checked={view.madeWith}
+          aria-busy={switching || undefined}
+          onChange={(event) => void switchShown(event.target.checked)}
+        />
+      </SwitchList>
+    </div>
+  );
+}
+
+/** The number of members in the head of the page (F-91 point 1): on until the creator hides it. */
+function MemberCountSetting({
+  view,
+  onMemberCount,
+}: {
+  view: PageEditorView;
+  onMemberCount: (shown: boolean) => Promise<boolean>;
+}) {
+  const t = useTranslations('studio.settings');
+  const toast = useToast();
+  const [switching, setSwitching] = useState(false);
+
+  async function switchShown(shown: boolean) {
+    if (switching) return;
+    setSwitching(true);
+    const ok = await onMemberCount(shown);
+    setSwitching(false);
+    if (ok) toast.announce(t(shown ? 'memberCountOn' : 'memberCountOff'));
+  }
+
+  return (
+    <div className={styles.features}>
+      <SwitchList>
+        <SwitchRow
+          label={t('memberCount')}
+          description={t('memberCountText')}
+          data-setting="member-count"
+          checked={view.showMemberCount}
           aria-busy={switching || undefined}
           onChange={(event) => void switchShown(event.target.checked)}
         />
@@ -2131,6 +2169,7 @@ function SettingsArea(props: PanelProps) {
         <div className={styles.stack}>
           <Card id="einstellungen-design" title={t('design')}>
             {view.plan === 'pro' && <MadeWithSetting view={view} onMadeWith={props.onMadeWith} />}
+            <MemberCountSetting view={view} onMemberCount={props.onMemberCount} />
             <div className={styles.setting}>
               <b>{t('color')}</b>
               <small>{t('colorText')}</small>

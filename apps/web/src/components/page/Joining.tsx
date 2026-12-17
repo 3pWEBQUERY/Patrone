@@ -64,6 +64,8 @@ interface Started {
   readonly key: number;
   /** Null after a return from a payment elsewhere: only the membership is known. */
   readonly item: JoinItem | null;
+  /** «Monatlich» or «Jährlich» as chosen on the page (F-91). */
+  readonly interval: Interval;
   readonly membershipId: string | null;
 }
 
@@ -76,7 +78,8 @@ interface Seen {
 }
 
 interface JoinContextValue {
-  readonly join: (item: JoinItem) => void;
+  /** Opens «Mitglied werden»; a year only where the tier has a yearly price. */
+  readonly join: (item: JoinItem, interval?: Interval) => void;
   /** The membership this visit made, once paid: its tier says so, its posts open. */
   readonly joined: JoinState | null;
   /** The fan's memberships on the platform; null for a guest. */
@@ -125,7 +128,8 @@ export function Joining({
 
   const back = returned !== null && !returnLeft ? returned : null;
   const current: Started | null =
-    started ?? (back === null ? null : { key: 0, item: null, membershipId: back });
+    started ??
+    (back === null ? null : { key: 0, item: null, interval: 'month', membershipId: back });
   const followed = chosen ?? back;
 
   useEffect(() => {
@@ -158,10 +162,15 @@ export function Joining({
   }, [back]);
 
   const join = useCallback(
-    (item: JoinItem) => {
+    (item: JoinItem, interval: Interval = 'month') => {
       leaveReturn();
       keys.current += 1;
-      setStarted({ key: keys.current, item, membershipId: null });
+      setStarted({
+        key: keys.current,
+        item,
+        interval: interval === 'year' && item.year !== null ? 'year' : 'month',
+        membershipId: null,
+      });
       setOpen(true);
     },
     [leaveReturn],
@@ -263,7 +272,7 @@ function JoinDialog({
   const twint = item !== null && canPayWithTwint(item, { signedIn, twintMandate });
   // A signed-in fan with nothing to choose goes to the payment at once.
   const details = item !== null && (!signedIn || twint || item.year !== null);
-  const [form, setForm] = useState<JoinForm>(() => initialJoinForm(twint));
+  const [form, setForm] = useState<JoinForm>(() => initialJoinForm(twint, started.interval));
   const [problems, setProblems] = useState<JoinProblems>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [step, setStep] = useState<Step>(() => {

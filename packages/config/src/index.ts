@@ -239,6 +239,8 @@ export const apiSchema = platformSchema.extend({
   COMMENTS_PER_USER_PER_HOUR: positiveInt.default(30),
   // F-72: post views one IP address may report per hour; more are not counted.
   POST_VIEWS_PER_IP_PER_HOUR: positiveInt.default(600),
+  // F-91 point 2: «Beliebt» marks the tier with the most new members in this many days.
+  POPULAR_TIER_DAYS: positiveInt.max(365).default(30),
   // F-48: how long the browser keeps the channel before a purchase, in days.
   ORIGIN_KEEP_DAYS: positiveInt.max(365).default(30),
   // F-48: clicks on short links one IP address may make per hour; more are not counted.
@@ -538,6 +540,8 @@ export interface ApiConfig extends PlatformConfig {
   comments: { perUserPerHour: number };
   /** Views of posts (F-72): how many one IP address may report per hour. */
   postViews: { perIpPerHour: number };
+  /** The page as fans see it (F-91): «Beliebt» counts new members of this many days. */
+  pages: { popularTierDays: number };
   /**
    * Where fans come from (F-48): how many days the browser keeps the channel
    * before a purchase, and how many clicks on short links one IP address may
@@ -1115,6 +1119,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
     },
     comments: { perUserPerHour: parsed.COMMENTS_PER_USER_PER_HOUR },
     postViews: { perIpPerHour: parsed.POST_VIEWS_PER_IP_PER_HOUR },
+    pages: { popularTierDays: parsed.POPULAR_TIER_DAYS },
     origins: {
       keepDays: parsed.ORIGIN_KEEP_DAYS,
       clicksPerIpPerHour: parsed.SHORT_LINK_CLICKS_PER_IP_PER_HOUR,

@@ -108,7 +108,7 @@ test.describe('Herkunft', () => {
     await fan.page.reload();
     expect((await reloaded).status()).toBe(204);
     const join = tierCard(fan.page, scene.fan.name).getByRole('button', {
-      name: 'Mitglied werden',
+      name: 'Beitreten',
     });
     await hydrated(join);
     const opened = fan.page.waitForResponse(

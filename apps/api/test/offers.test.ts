@@ -596,6 +596,7 @@ describe('the membership as fans see it', () => {
     const membership = page.sections.find((section) => section.kind === 'membership');
     expect(membership).toEqual({
       kind: 'membership',
+      popularTierId: null,
       tiers: [
         {
           id: expect.any(String) as unknown,

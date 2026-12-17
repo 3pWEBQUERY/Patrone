@@ -32,6 +32,8 @@ export function withLaunch(current: PageEditorView, server: PageEditorView): Pag
     status: server.status,
     publishedAt: server.publishedAt,
     launch: server.launch,
+    // The figures of the head change with posts and members, as the checklist does.
+    figures: server.figures,
   };
 }
 

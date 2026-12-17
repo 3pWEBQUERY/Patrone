@@ -85,8 +85,9 @@
   overflow: hidden;
   border: 5px solid var(--paper);
   border-radius: 50%;
-  background: var(--ink);
-  color: var(--paper);
+  /* Light, as on the images of 17.12.2026 */
+  background: var(--paper-2);
+  color: var(--ink);
   font-size: 36px;
   font-weight: 600;
   letter-spacing: -0.04em;
@@ -163,6 +164,19 @@
     background-color 0.5s var(--ease),
     color 0.3s,
     transform 0.2s var(--ease);
+}
+
+/* The editor's calls with the members and posts beside them (image 1) */
+.callsRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  margin-top: 18px;
+}
+.callsRow .calls {
+  margin-top: 0;
 }
 
 /* Tabs: the sections that have their own name in the navigation */
@@ -300,8 +314,39 @@
   flex-direction: column;
   gap: 10px;
   padding: 18px 18px 16px;
-  border-radius: var(--corner-m);
-  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: var(--corner-l);
+  background: var(--card);
+}
+/* Name and «Beliebt» (F-91 point 2) */
+.tierHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.popular {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: var(--sage);
+  color: #242333;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+/* «Beitreten»: outlined; filled with the creator's colour on the popular tier */
+.tier .buy {
+  border: 1px solid var(--field);
+  background: transparent;
+  color: var(--ink);
+}
+.tier .buy:hover:not(:disabled) {
+  border-color: var(--ink);
+}
+.tier[data-popular] .buy {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .tier[data-closing] {
   border: 1px dashed var(--field);
@@ -573,7 +618,7 @@
 }
 
 /* The page on its own host: the sheet on the desk, as in the fan view */
-/* The sheet's foot (template: .sheet-foot), with «Erstellt mit Aera» (S-7). */
+/* The sheet's foot (template: .sheet-foot), with «Betrieben mit Aera» (S-7). */
 .foot {
   display: flex;
   flex-wrap: wrap;
@@ -598,6 +643,265 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 18px;
+}
+/* «Betrieben mit» and the mark (image 3 of 17.12.2026) */
+.madeWith a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 4px;
+  text-decoration: none;
+}
+.madeWith a > span {
+  font-size: 12px;
+}
+
+/*
+ * The page as fans see it (images 2 and 3 of 17.12.2026): no sheet around
+ * it, the cover with its corners, the calls beside the name, chips with the
+ * members and posts, titles with a second line in the serif.
+ */
+.sheet[data-open] {
+  container-type: inline-size;
+  overflow: visible;
+  border-radius: 0;
+  box-shadow: none;
+}
+.sheet[data-open] .cover {
+  overflow: hidden;
+  border-radius: var(--corner-hero);
+}
+.sheet[data-open] .head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'avatar avatar'
+    'main calls';
+  column-gap: 24px;
+  padding: 0 0 22px;
+}
+.sheet[data-open] .avatar {
+  grid-area: avatar;
+  margin-left: clamp(12px, 2vw, 24px);
+}
+.headMain {
+  grid-area: main;
+  min-width: 0;
+}
+.sheet[data-open] .calls {
+  grid-area: calls;
+  align-self: start;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+.sheet[data-open] .tagline {
+  margin-top: 12px;
+  font-family: var(--serif);
+  font-size: clamp(20px, 1.7vw, 23px);
+  font-style: italic;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+.sheet[data-open] .tabs {
+  padding: 0;
+  border-top: 0;
+}
+.sheet[data-open] .sec {
+  padding: 34px 0 10px;
+  border-bottom: 0;
+}
+.sheet[data-open] .secHead {
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin-bottom: 18px;
+}
+/* The dot after the title is drawn, not read: «Mitgliedschaft» stays its name. */
+.sheet[data-open] .secHead h2::after {
+  content: '.' / '';
+}
+.sheet[data-open] .foot {
+  margin-top: 36px;
+  padding-inline: 0;
+  border-top: 1px solid var(--line);
+}
+@container (max-width: 640px) {
+  .sheet[data-open] .head {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'avatar'
+      'main'
+      'calls';
+  }
+  .sheet[data-open] .calls {
+    justify-content: flex-start;
+    margin-top: 18px;
+  }
+}
+.secTitle {
+  min-width: 0;
+}
+.secLine {
+  margin-top: 2px;
+  font-family: var(--serif);
+  font-size: clamp(21px, 1.8vw, 25px);
+  font-style: italic;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  color: var(--body-2);
+}
+.secTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+/* Members and posts in the head (F-91) */
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.figures li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+.figures svg {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.figureLine {
+  font-size: 14.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* «Monatlich» and «Jährlich» (F-91) */
+.interval {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--card);
+}
+.interval label {
+  position: relative;
+}
+.interval input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.interval span {
+  display: block;
+  padding: 5px 12px;
+  border-radius: 16px;
+  font-size: 13.5px;
+  font-weight: 550;
+  color: var(--muted);
+  cursor: pointer;
+}
+.interval input:checked + span {
+  background: var(--ink);
+  color: var(--paper);
+}
+.interval input:focus-visible + span {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* The bar above a page for its visitors (image 3 of 17.12.2026) */
+.visitorBar {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 380px) 1fr;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 0 clamp(14px, 2.2vw, 28px);
+  background: var(--ink);
+  color: var(--paper);
+}
+.visitorHome {
+  justify-self: start;
+  border-radius: 8px;
+}
+.visitorSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid #fbf7ef33;
+  border-radius: 20px;
+  background: #fbf7ef14;
+}
+.visitorSearch svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: #fbf7efb3;
+}
+.visitorSearch input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 14.5px;
+}
+.visitorSearch input::placeholder {
+  color: #fbf7efb3;
+}
+.visitorSearch input:focus {
+  outline: none;
+}
+.visitorSearch:focus-within {
+  outline: 2px solid var(--paper);
+  outline-offset: 2px;
+}
+.visitorTools {
+  display: flex;
+  justify-self: end;
+  align-items: center;
+  gap: 8px 18px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.visitorStart {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 22px;
+  background: var(--peach);
+  color: #242333;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .visitorBar {
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      'home tools'
+      'search search';
+    row-gap: 10px;
+    padding-block: 10px 12px;
+  }
+  .visitorHome {
+    grid-area: home;
+  }
+  .visitorSearch {
+    grid-area: search;
+  }
+  .visitorTools {
+    grid-area: tools;
+  }
 }
 
 /* The link page (S-5): the page's head and one row per offer. */
@@ -656,7 +960,16 @@
 
 .public {
   min-height: 100dvh;
-  background: var(--desk);
+  background: var(--paper);
+}
+/* A dark page (F-38) darkens the whole window, not only the sheet. */
+.public:has(.sheet[data-mode='dark']) {
+  background: #242333;
+}
+@media (prefers-color-scheme: dark) {
+  .public:has(.sheet[data-mode='system']) {
+    background: #242333;
+  }
 }
 .publicWork {
   max-width: 936px;

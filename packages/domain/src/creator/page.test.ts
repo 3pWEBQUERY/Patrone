@@ -10,6 +10,7 @@ import {
   FAQ_QUESTION_MAX_LENGTH,
   faqEntryProblem,
   isOwnSection,
+  popularTier,
   isPageSection,
   isSectionOpen,
   isVisibleForFans,
@@ -296,5 +297,68 @@ describe('placeSection (F-91)', () => {
     expect(placeSection(shown, 'membership', -4)).toEqual(['membership', 'about', 'posts', 'shop']);
     expect(placeSection(shown, 'membership', 99)).toEqual(['about', 'posts', 'shop', 'membership']);
     expect(placeSection(shown, 'tips', 0)).toEqual([...shown]);
+  });
+});
+
+describe('popularTier (F-91 point 2)', () => {
+  const tiers = ['a', 'b', 'c'];
+
+  it('marks the tier with the most new members', () => {
+    expect(
+      popularTier(
+        tiers,
+        new Map([
+          ['a', 1],
+          ['b', 4],
+          ['c', 2],
+        ]),
+      ),
+    ).toBe('b');
+  });
+
+  it('lets the tier first on the page win a tie', () => {
+    expect(
+      popularTier(
+        tiers,
+        new Map([
+          ['c', 3],
+          ['b', 3],
+        ]),
+      ),
+    ).toBe('b');
+  });
+
+  it('marks none without a new member or with fewer than two tiers', () => {
+    expect(popularTier(tiers, new Map())).toBeNull();
+    expect(popularTier(tiers, new Map([['a', 0]]))).toBeNull();
+    expect(popularTier(['a'], new Map([['a', 9]]))).toBeNull();
+  });
+
+  it('counts only the tiers fans see', () => {
+    expect(
+      popularTier(
+        ['a', 'b'],
+        new Map([
+          ['gone', 9],
+          ['a', 1],
+        ]),
+      ),
+    ).toBe('a');
+  });
+
+  it('always names a shown tier with the highest count, or none', () => {
+    fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.string({ minLength: 1, maxLength: 3 }), { maxLength: 6 }),
+        fc.array(fc.nat(5), { maxLength: 6 }),
+        (ids, counts) => {
+          const map = new Map(ids.map((id, at) => [id, counts[at] ?? 0]));
+          const found = popularTier(ids, map);
+          const top = Math.max(0, ...ids.map((id) => map.get(id) ?? 0));
+          if (ids.length < 2 || top === 0) return found === null;
+          return found === ids.find((id) => (map.get(id) ?? 0) === top);
+        },
+      ),
+    );
   });
 });

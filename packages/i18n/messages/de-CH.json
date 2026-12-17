@@ -456,7 +456,7 @@
     "postDeleted": "Beitrag gelöscht.",
     "metaTitle": "{name} – Mein Bereich – Aera",
     "publicTitle": "{name} – Aera",
-    "madeWith": "Erstellt mit <link>Aera</link>",
+    "madeWith": "Betrieben mit <link>Aera</link>",
     "modes": "Ansicht",
     "modePage": "Seite",
     "modeStudio": "Studio",
@@ -487,6 +487,25 @@
     "taglinePlaceholder": "Sag in einem Satz, was Fans bei dir erwartet.",
     "join": "Mitglied werden",
     "tip": "Trinkgeld geben",
+    "joinTier": "Beitreten",
+    "popular": "Beliebt",
+    "interval": {
+      "legend": "Preise im Monat oder im Jahr",
+      "month": "Monatlich",
+      "year": "Jährlich"
+    },
+    "figures": {
+      "label": "Auf einen Blick",
+      "members": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
+      "posts": "{count, plural, one {# Beitrag} other {# Beiträge}}"
+    },
+    "visitor": {
+      "home": "Aera, zur Startseite",
+      "search": "Creator suchen",
+      "signIn": "Anmelden",
+      "start": "Kostenlos starten",
+      "account": "Konto"
+    },
     "writing": {
       "call": "Nachricht schreiben",
       "title": "Nachricht schreiben",
@@ -518,6 +537,11 @@
       "forum": "Forum",
       "events": "Termine",
       "faq": "FAQ"
+    },
+    "sectionLines": {
+      "membership": "Wähle, wie nah du dabei bist.",
+      "posts": "Neu aus dem Studio.",
+      "shop": "Einmal kaufen, behalten."
     },
     "moveUp": "{name} nach oben schieben",
     "moveDown": "{name} nach unten schieben",
@@ -793,6 +817,8 @@
     "filesSummary": "{count} Dateien, {size}",
     "priceFrom": "ab {price}",
     "orPerYear": "oder {price} im Jahr",
+    "cardPerMonth": "pro Monat",
+    "cardPerYear": "pro Jahr",
     "noMainPrice": "Noch kein Preis in {currency}.",
     "seatLimitCard": "Höchstens {count} Mitglieder",
     "fanCurrency": "Preise in",
@@ -1900,11 +1926,15 @@
       "look": "Schrift, Modus und Logo",
       "lookText": "Schrift «{font}», Modus «{mode}».",
       "lookChange": "Aussehen ändern",
-      "madeWith": "«Erstellt mit Aera» zeigen",
+      "madeWith": "«Betrieben mit Aera» zeigen",
       "madeWithText": "Der Hinweis im Fuss deiner Seite. Im Pro-Tarif kannst du ihn ausblenden.",
       "pro": "Pro",
-      "madeWithOn": "Der Hinweis «Erstellt mit Aera» steht wieder auf deiner Seite.",
-      "madeWithOff": "Der Hinweis «Erstellt mit Aera» ist ausgeblendet.",
+      "madeWithOn": "Der Hinweis «Betrieben mit Aera» steht wieder auf deiner Seite.",
+      "madeWithOff": "Der Hinweis «Betrieben mit Aera» ist ausgeblendet.",
+      "memberCount": "Zahl der Mitglieder zeigen",
+      "memberCountText": "Steht im Kopf deiner Seite, neben der Zahl der Beiträge.",
+      "memberCountOn": "Die Zahl der Mitglieder steht wieder auf deiner Seite.",
+      "memberCountOff": "Die Zahl der Mitglieder ist ausgeblendet.",
       "jump": "Bereiche der Einstellungen"
     },
     "channels": {
@@ -3615,8 +3645,8 @@
       "toStandard": "Auf Standard setzen",
       "toProTitle": "Seite auf Pro setzen",
       "toStandardTitle": "Seite auf Standard setzen",
-      "toProLede": "Im Pro-Tarif kann der Creator den Hinweis «Erstellt mit Aera» im Fuss der Seite ausblenden. Gebühren ändern sich dadurch nicht.",
-      "toStandardLede": "Die Seite zeigt den Hinweis «Erstellt mit Aera» wieder, auch wenn der Creator ihn ausgeblendet hat.",
+      "toProLede": "Im Pro-Tarif kann der Creator den Hinweis «Betrieben mit Aera» im Fuss der Seite ausblenden. Gebühren ändern sich dadurch nicht.",
+      "toStandardLede": "Die Seite zeigt den Hinweis «Betrieben mit Aera» wieder, auch wenn der Creator ihn ausgeblendet hat.",
       "reason": "Grund",
       "reasonHint": "Steht im Protokoll, der Creator bekommt ihn nicht.",
       "doneToast": "{plan, select, pro {Die Seite ist jetzt im Pro-Tarif.} other {Die Seite ist jetzt im Standard-Tarif.}}"
