@@ -6,6 +6,7 @@ import {
   DbRuleViolation,
   demotePostsWithoutReaders,
   endFollowsOfTier,
+  liveAndTrashed,
   openTierClosureOf,
   readerTiersOf,
   restoreDemotedPosts,
@@ -119,6 +120,40 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
     ]);
     if (files.length !== fileIds.length || used.length > 0 || inMessages > 0) {
       throw unprocessable('file_unavailable', 'A file is not available for this product');
+    }
+  }
+
+  /**
+   * A picture for a product (F-91, Bild 3): the creator's own upload made as
+   * a product picture, checked or being checked, on no other product (one
+   * in the trash included: «Rückgängig» brings it back with its picture).
+   */
+  async function checkImage(
+    tenant: TenantDb,
+    imageId: string | null,
+    productId: string | null,
+  ): Promise<void> {
+    if (imageId === null) return;
+    const [picture, used] = await Promise.all([
+      tenant.media.findUnique({ where: { id: imageId }, select: { purpose: true, status: true } }),
+      liveAndTrashed((trash) =>
+        tenant.product.findMany({
+          where: {
+            imageId,
+            ...trash,
+            ...(productId === null ? {} : { id: { not: productId } }),
+          },
+          select: { id: true },
+        }),
+      ),
+    ]);
+    if (
+      picture === null ||
+      picture.purpose !== 'product_image' ||
+      !(ACCEPTED as readonly string[]).includes(picture.status) ||
+      used.length > 0
+    ) {
+      throw unprocessable('image_unavailable', 'The picture is not available for this product');
     }
   }
 
@@ -495,6 +530,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
       const main = await mainCurrency(tenant, creatorId);
       const product = checkProduct(request.body, main, config.currencies);
       await checkFiles(tenant, product.fileIds, null);
+      await checkImage(tenant, product.imageId, null);
       const at = now();
       const id = await tenant.transaction(async (tx) => {
         const row = await tx.product.create({
@@ -502,6 +538,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
             creatorId,
             name: product.name,
             description: product.description,
+            imageId: product.imageId,
             createdAt: at,
           },
           select: { id: true },
@@ -540,12 +577,28 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
       const main = await mainCurrency(tenant, creatorId);
       const product = checkProduct(request.body, main, config.currencies);
       await checkFiles(tenant, product.fileIds, productId);
+      await checkImage(tenant, product.imageId, productId);
       const at = now();
       const removed = await tenant.transaction(async (tx) => {
+        const before = await tx.product.findUniqueOrThrow({
+          where: { id: productId },
+          select: { imageId: true },
+        });
         await tx.product.update({
           where: { id: productId },
-          data: { name: product.name, description: product.description },
+          data: { name: product.name, description: product.description, imageId: product.imageId },
         });
+        // A picture taken off or replaced goes to the trash, as a file does.
+        const oldPicture =
+          before.imageId !== null && before.imageId !== product.imageId
+            ? await tx.media.findMany({ where: { id: before.imageId }, select: { id: true } })
+            : [];
+        if (oldPicture.length > 0) {
+          await tx.media.updateMany({
+            where: { id: { in: oldPicture.map((media) => media.id) } },
+            data: { deletedAt: at },
+          });
+        }
         await syncPrices(tx, { creatorId, productId }, product.prices, at);
         const gone = await writeProductContent(
           tx,
@@ -556,7 +609,7 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
           at,
         );
         await showSection(tx, creatorId, 'shop');
-        return gone;
+        return [...gone, ...oldPicture.map((media) => media.id)];
       });
       await relocate(creatorId, removed);
       return editorOf(config, db, tenant, now());
@@ -584,13 +637,19 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
           data: { deletedAt: at },
         });
         if (deleted.count === 0) return null;
-        // The files go with the product, with the same time: restoring the
-        // product brings back exactly these.
-        const links = await tx.productFile.findMany({
-          where: { productId },
-          select: { mediaId: true },
-        });
-        const ids = links.map((link) => link.mediaId);
+        // The files and the picture go with the product, with the same
+        // time: restoring the product brings back exactly these.
+        const [links, gone] = await Promise.all([
+          tx.productFile.findMany({ where: { productId }, select: { mediaId: true } }),
+          tx.product.findFirstOrThrow({
+            where: { id: productId, ...TRASHED },
+            select: { imageId: true },
+          }),
+        ]);
+        const ids = [
+          ...links.map((link) => link.mediaId),
+          ...(gone.imageId === null ? [] : [gone.imageId]),
+        ];
         const files = await tx.media.findMany({ where: { id: { in: ids } }, select: { id: true } });
         const live = files.map((file) => file.id);
         if (live.length > 0) {
@@ -642,15 +701,20 @@ export const offerRoutes: FastifyPluginAsyncZod<OfferRouteDeps> = async (app, de
           where: { id: productId, ...TRASHED },
           data: { deletedAt: null },
         });
-        const links = await tx.productFile.findMany({
-          where: { productId },
-          select: { mediaId: true },
-        });
-        // Only the files that went with the product, and only checked ones:
-        // an upload that was never checked is sent anew.
+        const [links, back] = await Promise.all([
+          tx.productFile.findMany({ where: { productId }, select: { mediaId: true } }),
+          tx.product.findUniqueOrThrow({ where: { id: productId }, select: { imageId: true } }),
+        ]);
+        // Only the files and the picture that went with the product, and
+        // only checked ones: an upload that was never checked is sent anew.
         const files = await tx.media.findMany({
           where: {
-            id: { in: links.map((link) => link.mediaId) },
+            id: {
+              in: [
+                ...links.map((link) => link.mediaId),
+                ...(back.imageId === null ? [] : [back.imageId]),
+              ],
+            },
             deletedAt,
             status: 'ready',
           },

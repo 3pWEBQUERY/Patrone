@@ -2220,6 +2220,7 @@ function SectionBody({
             <ProductCard
               key={product.id}
               product={product}
+              creatorId={view.creatorId}
               currency={view.currency}
               main={view.currency}
               onEdit={() => onOffer('product', product.id)}

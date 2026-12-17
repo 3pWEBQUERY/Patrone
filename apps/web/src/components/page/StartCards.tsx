@@ -5,7 +5,13 @@ import { Icon, type IconName } from '@aera/ui';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { callApi } from '../../auth/api';
-import { mediaSource, productAnchor, type PostFanView, type ProductFanView } from './model';
+import {
+  mediaSource,
+  productAnchor,
+  productPictureSources,
+  type PostFanView,
+  type ProductFanView,
+} from './model';
 import { priceText } from './offers';
 import {
   accessLabel,
@@ -211,10 +217,12 @@ function LockSign({ lock }: { lock: TeaserLock }) {
 /** The products on «Start» in short: name, price and «Kaufen» (image 3). */
 export function ProductTeasers({
   products,
+  creatorId,
   currency,
   main,
 }: {
   products: readonly ProductFanView[];
+  creatorId: string;
   currency: string;
   main: string;
 }) {
@@ -229,9 +237,19 @@ export function ProductTeasers({
         const soldOut = !product.buyable;
         const item = soldOut ? null : productPurchase(product, currency, main);
         return (
-          <div key={product.id} className={styles.productTeaser}>
+          <div key={product.id} className={styles.productTeaser} data-product={product.id}>
             <span className={styles.productTile} aria-hidden="true">
-              <Icon name={product.kind === 'license_key' ? 'lock' : 'file'} />
+              {product.imageId === null ? (
+                <Icon name={product.kind === 'license_key' ? 'lock' : 'file'} />
+              ) : (
+                <img
+                  {...productPictureSources(creatorId, product.imageId)}
+                  sizes="176px"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                />
+              )}
             </span>
             <div>
               <h3>

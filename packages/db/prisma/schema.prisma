@@ -567,6 +567,8 @@ enum MediaPurpose {
   video
   /// The logo in the head of a page (F-38).
   logo
+  /// The picture of a product on its card (F-91, Bild 3).
+  product_image
 
   @@map("media_purpose")
 }
@@ -636,6 +638,8 @@ model Media {
   coverOf      Page[]                @relation("PageCover")
   logoOf       Page[]                @relation("PageLogo")
   products     ProductFile[]
+  /// The product whose picture this is.
+  imageOf      Product?              @relation("ProductImage")
   posts        PostMedia[]
   reports      Report[]
   /// Sent with a message (section 24).
@@ -1100,8 +1104,13 @@ model Product {
   /// Locked by the platform moderation (A-4): nobody sees it or its files,
   /// not even the team. Changed only with moderation_actions.
   lockedAt    DateTime? @map("locked_at") @db.Timestamptz(3)
+  /// The picture on its card (F-91, Bild 3): an upload made as a product
+  /// picture by the same creator, in this product only (trigger). It goes
+  /// to the trash with the product and is seen as its card is.
+  imageId     String?   @unique @map("image_id") @db.Uuid
 
   creator     Creator       @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  image       Media?        @relation("ProductImage", fields: [imageId], references: [id], onDelete: SetNull, onUpdate: Restrict)
   prices      Price[]
   files       ProductFile[]
   licenseKeys LicenseKey[]

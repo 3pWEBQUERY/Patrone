@@ -1237,14 +1237,19 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
               description: true,
               lockedAt: true,
               files: { orderBy: { position: 'asc' }, select: { media: { select: FILE_FIELDS } } },
+              image: { select: FILE_FIELDS },
             },
           });
           if (product === null) throw notFound();
-          const { files, ...rest } = product;
+          const { files, image, ...rest } = product;
+          // The picture on its card first (F-91), then what it delivers.
           return {
             type: 'product' as const,
             ...rest,
-            files: filesOf(files.map((link) => link.media)),
+            files: filesOf([
+              ...(image === null ? [] : [image]),
+              ...files.map((link) => link.media),
+            ]),
           };
         }
         case 'page': {

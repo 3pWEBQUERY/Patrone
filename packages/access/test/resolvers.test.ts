@@ -45,7 +45,11 @@ let scene: Scene;
 
 const user = (userId: string): Viewer => ({ kind: 'user', userId });
 
-async function upload(creatorId: string, uploadedBy: string, purpose: 'image' | 'file') {
+async function upload(
+  creatorId: string,
+  uploadedBy: string,
+  purpose: 'image' | 'file' | 'product_image',
+) {
   const tenant = db.forCreator(creatorId);
   const row = await tenant.media.create({
     data: {
@@ -562,6 +566,122 @@ describe('what was bought, in the trash (F-59)', () => {
     } finally {
       await tenant.page.update({ where: { creatorId }, data: { publishedAt: null } });
     }
+  });
+});
+
+describe('the picture of a product (F-91, Bild 3)', () => {
+  async function pictured(name: string) {
+    const { creatorId } = scene;
+    const tenant = db.forCreator(creatorId);
+    const picture = await upload(creatorId, scene.owner, 'product_image');
+    const product = await tenant.product.create({
+      data: { creatorId, name, imageId: picture },
+    });
+    return { product: product.id, picture };
+  }
+
+  async function publish(at: Date | null) {
+    await db.forCreator(scene.creatorId).page.update({
+      where: { creatorId: scene.creatorId },
+      data: { publishedAt: at },
+    });
+  }
+
+  it('is seen by the team only while the page is a draft, then by everyone', async () => {
+    const { picture } = await pictured('Pinsel');
+    const file = { creatorId: scene.creatorId, mediaId: picture, variant: 'original' };
+    expect(await access.canAccessMedia(ANONYMOUS, file)).toMatchObject({ allowed: false });
+    expect(await access.canAccessMedia(user(scene.fan), file)).toMatchObject({ allowed: false });
+    expect(await access.canAccessMedia(user(scene.owner), file)).toMatchObject({ allowed: true });
+    await publish(new Date(now.getTime() - HOUR));
+    try {
+      expect(await access.canAccessMedia(ANONYMOUS, file)).toMatchObject({ allowed: true });
+      expect(await access.canAccessMedia(user(scene.fan), file)).toMatchObject({ allowed: true });
+    } finally {
+      await publish(null);
+    }
+  });
+
+  it('opens nothing of the product itself: its files stay for buyers', async () => {
+    const { product } = await pictured('Texturen');
+    await publish(new Date(now.getTime() - HOUR));
+    try {
+      const ref = { creatorId: scene.creatorId, type: 'product' as const, id: product };
+      expect(await access.canAccess(ANONYMOUS, ref)).toMatchObject({ allowed: false });
+      expect(await access.canAccess(user(scene.fan), ref)).toMatchObject({ allowed: false });
+    } finally {
+      await publish(null);
+    }
+  });
+
+  it('goes to the trash with the product and stays for its buyers alone (F-59)', async () => {
+    const { creatorId } = scene;
+    const tenant = db.forCreator(creatorId);
+    const { product, picture } = await pictured('Verkauft');
+    await tenant.entitlement.create({
+      data: {
+        userId: scene.buyer,
+        creatorId,
+        resourceType: 'product',
+        resourceId: product,
+        sourceType: 'manual',
+        startsAt: new Date(now.getTime() - HOUR),
+      },
+    });
+    await tenant.product.update({ where: { id: product }, data: { deletedAt: now } });
+    await tenant.media.update({ where: { id: picture }, data: { deletedAt: now } });
+    await publish(new Date(now.getTime() - HOUR));
+    try {
+      const file = { creatorId, mediaId: picture, variant: 'original' };
+      expect(await access.canAccessMedia(user(scene.buyer), file)).toMatchObject({
+        allowed: true,
+      });
+      for (const viewer of [ANONYMOUS, user(scene.fan), user(scene.owner)]) {
+        expect(await access.canAccessMedia(viewer, file)).toEqual({
+          allowed: false,
+          reason: 'not_found',
+        });
+      }
+    } finally {
+      await publish(null);
+    }
+  });
+
+  it('is the team’s again once it came off the product', async () => {
+    const { creatorId } = scene;
+    const { product, picture } = await pictured('Ohne Bild');
+    await db
+      .forCreator(creatorId)
+      .product.update({ where: { id: product }, data: { imageId: null } });
+    await publish(new Date(now.getTime() - HOUR));
+    try {
+      const file = { creatorId, mediaId: picture, variant: 'original' };
+      expect(await access.canAccessMedia(ANONYMOUS, file)).toMatchObject({ allowed: false });
+      expect(await access.canAccessMedia(user(scene.owner), file)).toMatchObject({
+        allowed: true,
+      });
+    } finally {
+      await publish(null);
+    }
+  });
+
+  it('takes only a product picture of the same creator, in one product only', async () => {
+    const { creatorId } = scene;
+    const tenant = db.forCreator(creatorId);
+    const post = await upload(creatorId, scene.owner, 'image');
+    await expect(
+      tenant.product.create({ data: { creatorId, name: 'Falsch', imageId: post } }),
+    ).rejects.toThrow();
+    const { picture } = await pictured('Erstes');
+    await expect(
+      tenant.product.create({ data: { creatorId, name: 'Zweites', imageId: picture } }),
+    ).rejects.toThrow();
+    const other = await client.creator.create({ data: { slug: 'anderer-kanal' } });
+    await expect(
+      db
+        .forCreator(other.id)
+        .product.create({ data: { creatorId: other.id, name: 'Fremd', imageId: picture } }),
+    ).rejects.toThrow();
   });
 });
 

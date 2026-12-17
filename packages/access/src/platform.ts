@@ -12,6 +12,7 @@ import {
   postMediaHolders,
   postResolvers,
   productFileHolders,
+  productPictureHolders,
 } from './resolvers.js';
 
 export interface PlatformAccessDeps {
@@ -46,7 +47,13 @@ export function createPlatformAccess({
         ([type]) => !(type in resolvers),
       ),
     ),
-    mediaHolders: [productFileHolders, postMediaHolders, attachmentMediaHolders, ...mediaHolders],
+    mediaHolders: [
+      productFileHolders,
+      productPictureHolders,
+      postMediaHolders,
+      attachmentMediaHolders,
+      ...mediaHolders,
+    ],
     ...(now === undefined ? {} : { now }),
     ...(guestPurchaseDays === undefined ? {} : { guestPurchaseDays }),
   });

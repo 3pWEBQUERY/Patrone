@@ -77,6 +77,11 @@ export const productEditView = z.object({
       status: z.enum(MEDIA_STATUSES),
     }),
   ),
+  /**
+   * The picture on its card (F-91, Bild 3), as the worker left it; a refused
+   * one comes off with the next save.
+   */
+  image: z.object({ id: z.string(), status: z.enum(MEDIA_STATUSES) }).nullable(),
   /** The free keys, which the team can still change. */
   licenseKeys: z.array(z.string()),
   /** Keys sold or held by an open checkout (section 19); they stay as they are. */
@@ -109,6 +114,11 @@ export const productFanView = z.object({
   prices: z.array(productPriceView.omit({ converted: true })),
   /** Checked files only, as the template shows them: name and size. */
   files: z.array(z.object({ fileName: z.string(), byteSize: z.number().int() })),
+  /**
+   * The checked picture on its card (F-91, Bild 3); its file is opened by
+   * the one access check, as the card is.
+   */
+  imageId: z.string().nullable(),
   /**
    * Whether it can be bought now: it delivers a checked file or a licence
    * key, and one of its keys is still free (section 19).
@@ -169,6 +179,7 @@ export async function loadOffers(tenant: TenantDb, currencies: readonly string[]
           },
         },
         licenseKeys: { orderBy: { createdAt: 'asc' }, select: { value: true, orderId: true } },
+        image: { select: { id: true, status: true, deletedAt: true } },
         lockedAt: true,
         _count: { select: { orders: { where: { status: 'paid' } } } },
       },
@@ -250,6 +261,11 @@ export async function loadOffers(tenant: TenantDb, currencies: readonly string[]
       priceKind: product.prices[0]?.kind ?? 'fixed',
       prices,
       files,
+      // A picture deleted from the library is no longer on the card.
+      image:
+        product.image === null || product.image.deletedAt !== null
+          ? null
+          : { id: product.image.id, status: product.image.status },
       licenseKeys,
       heldLicenseKeys,
       lockedAt: product.lockedAt,
@@ -320,6 +336,7 @@ export function fanOffers(loaded: LoadedOffers): {
               files: product.files
                 .filter((file) => file.status === 'ready')
                 .map(({ fileName, byteSize }) => ({ fileName, byteSize })),
+              imageId: product.image?.status === 'ready' ? product.image.id : null,
               buyable: isProductBuyable({
                 files: product.files.filter((file) => file.status === 'ready').length,
                 licenseKeys: product.licenseKeys.length + product.heldLicenseKeys,
@@ -374,6 +391,8 @@ export const productBody = z.object({
   prices: salePrices,
   fileIds: z.array(z.uuid()).max(PRODUCT_FILES_MAX),
   licenseKeys: z.array(z.string().max(1000)).max(LICENSE_KEYS_MAX),
+  /** The picture on its card (F-91, Bild 3); none when left out. */
+  imageId: z.uuid().nullable().default(null),
 });
 
 export interface CheckedTier {
@@ -390,6 +409,7 @@ export interface CheckedProduct {
   readonly prices: WantedPrice[];
   readonly fileIds: readonly string[];
   readonly licenseKeys: string[];
+  readonly imageId: string | null;
 }
 
 function checkName(problem: 'empty' | 'too_long' | null): void {
@@ -502,6 +522,7 @@ export function checkProduct(
     fileIds: body.fileIds,
     licenseKeys,
     prices,
+    imageId: body.imageId,
   };
 }
 

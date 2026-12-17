@@ -64,7 +64,7 @@ export async function uploadMedia(
   page: Page,
   creator: Creator,
   upload: {
-    purpose: 'file' | 'image';
+    purpose: 'file' | 'image' | 'product_image';
     fileName: string;
     contentType: string;
     file: Buffer;

@@ -86,6 +86,12 @@ export interface ProductFile {
   readonly status: MediaFileStatus;
 }
 
+/** The picture of a product: an upload and how far its check got. */
+export interface ProductImage {
+  readonly id: string;
+  readonly status: MediaFileStatus;
+}
+
 export interface ProductEditView {
   readonly id: string;
   readonly name: string;
@@ -94,6 +100,8 @@ export interface ProductEditView {
   readonly priceKind: PriceKind;
   readonly prices: readonly ProductPrice[];
   readonly files: readonly ProductFile[];
+  /** The picture on its card (F-91, Bild 3), as the worker left it. */
+  readonly image: ProductImage | null;
   readonly licenseKeys: readonly string[];
   /** Locked by the moderation (A-4): fans no longer see it; the team may only delete it. */
   readonly lockedAt: string | null;
@@ -548,6 +556,8 @@ export interface ProductFanView {
   readonly prices: readonly (Price & { readonly suggestedAmount: number | null })[];
   /** Checked files only. */
   readonly files: readonly { readonly fileName: string; readonly byteSize: number }[];
+  /** The checked picture on its card (F-91, Bild 3); the access check opens it as the card. */
+  readonly imageId: string | null;
   /** False once a limited product is sold out. */
   readonly buyable: boolean;
 }
@@ -862,6 +872,15 @@ export function coverSources(creatorId: string, mediaId: string): { src: string;
 
 export function avatarSource(creatorId: string, mediaId: string): string {
   return `/v1/creators/${creatorId}/media/${mediaId}/files/s400`;
+}
+
+/** The picture of a product in both widths the worker makes (packages/media, F-91). */
+export function productPictureSources(
+  creatorId: string,
+  mediaId: string,
+): { src: string; srcSet: string } {
+  const base = `/v1/creators/${creatorId}/media/${mediaId}/files`;
+  return { src: `${base}/w480`, srcSet: `${base}/w480 480w, ${base}/w960 960w` };
 }
 
 /** The logo in the width the worker makes (packages/media, F-38). */

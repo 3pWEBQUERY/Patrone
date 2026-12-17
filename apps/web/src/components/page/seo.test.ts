@@ -173,6 +173,7 @@ describe('the link page (S-5)', () => {
                 { currency: 'CHF', amount: 800, suggestedAmount: 1200 },
               ],
               files: [],
+              imageId: null,
               buyable: true,
             },
           ],

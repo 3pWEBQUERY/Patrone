@@ -250,7 +250,7 @@ Teil 3 aus dem Plan (eigene Ansicht je Reiter, F-91 Punkt 3) ist hier eingeschlo
 ### Abweichungen vom Bild
 
 - **Art des Beitrags:** «Text», «Bilder», «Audio» wie überall in Aera, nicht «Artikel» und «Galerie».
-- **Produkte ohne Bild:** Die Karte zeigt ein Symbol, bis Produkte Bilder haben (Teil 2c).
+- **Produkte ohne Bild:** Die Karte zeigt ein Symbol, bis Produkte Bilder haben. Erledigt mit Teil 2c.
 - **«Forum», «Nächster Stream», verknüpfte Kanäle** fehlen weiter (Abschnitt 31 Teil 6 und 9).
 - **Trinkgeld rechts** behält «Preise in», weil Trinkgeld in jeder Währung der Plattform geht, auch wenn die Seite selbst nur CHF anbietet.
 - **«Neueste Beiträge»** heisst wie im Reiter «Beiträge.» mit der zweiten Zeile «Neu aus dem Studio.» (Bild 3); Bild 2 nennt es «Neueste Beiträge».
@@ -293,6 +293,72 @@ Vergleich:
 - **Stimmt überein:** Reiter mit unterstrichenem «Start»; Stufen in drei Spalten; Beitragskarten mit Bild, verschwommenem Bild und dunklem Schild mit Schloss; Zugang als kleines Feld, Titel, Art und Datum; Produkte als Zeile mit Fläche links, Preis und kleinem «Kaufen»; rechts «Über mich» und «Trinkgeld» als Karten mit umrandeten Beträgen (Bild 2).
 - **Fehlt:** Produktbilder (2c), Forum und Stream (Abschnitt 31).
 
+## Teil 2c: Bilder für Produkte (Bild 3)
+
+### Was gebaut ist
+
+- **Datenbank:** neue Art `product_image` für hochgeladene Bilder und neue Spalte `products.image_id` (Migration `20261217180000_produktbilder`). Ein Trigger lässt nur ein Produktbild desselben Creators zu; ein eindeutiger Index hält jedes Bild in einem einzigen Produkt.
+- **Prüfung beim Hochladen:** wie bei allen Bildern JPG, PNG oder WebP bis zur Bildgrenze, Virenprüfung, Ortsdaten entfernt. Der Worker macht zwei Breiten, 480 und 960 px (`packages/media`).
+- **Zugriff (Regel 1):**
+  - Das Bild ist nicht öffentlich wie Profilbild oder Logo. Die eine Zugriffsprüfung öffnet es so, wie sie die Karte des Produkts öffnet: für alle, sobald die Seite live ist; für das Team auch vorher und in der Vorschau.
+  - Ein von der Moderation gesperrtes Produkt nimmt sein Bild mit: Niemand sieht es, auch das Team nicht.
+  - Im Papierkorb sehen es nur die Käufer (F-59). Die Moderation sieht es, wenn sie das Produkt prüft.
+  - Ausgeliefert wird es über einen signierten Link ohne Cache, damit eine Sperre sofort greift.
+- **API:**
+  - Das Produkt nimmt `imageId` an. Angenommen wird nur ein eigenes Produktbild, geprüft oder in Prüfung, das an keinem anderen Produkt hängt, auch keinem im Papierkorb. Sonst kommt `image_unavailable`.
+  - Ein ersetztes oder entferntes Bild kommt in den Papierkorb, wie eine entfernte Datei. Beim Löschen des Produkts geht das Bild mit, «Rückgängig» holt es zurück.
+  - «Mein Bereich» bekommt das Bild mit seinem Stand der Prüfung. Fans bekommen nur ein geprüftes Bild.
+- **Produktdialog:**
+  - Neues Feld «Bild» vor «Datei»: «Bild wählen», danach Vorschau, «Bild ersetzen» und «Bild entfernen».
+  - Bis der Worker fertig ist, steht «Wird geprüft …» auf der Vorschau.
+  - Falsches Format, zu gross oder abgelehnt: dieselben Meldungen wie bei Profil- und Titelbild. Ein abgelehntes Bild kommt wieder vom Produkt.
+- **Karten:**
+  - Im Shop steht das Bild oben über die ganze Breite der Karte, auch in «Mein Bereich».
+  - Auf «Start» füllt es die Fläche links neben Name und Preis, wie auf Bild 3. Ohne Bild bleibt das Symbol.
+- **Moderation:** Die Prüfansicht eines Produkts zeigt sein Bild vor den Dateien.
+
+### Abweichungen vom Bild
+
+- Keine neuen. Forum, Stream und verknüpfte Kanäle fehlen weiter (Abschnitt 31).
+- Die Bibliothek der Käufer zeigt das Bild noch nicht. Bild 3 zeigt sie nicht, darum ist das kein Teil von 2c.
+
+### Tests
+
+- **Medien:** Ein Test für die beiden Breiten. Das Produktbild ist nicht öffentlich und nimmt die Bildtypen an. Alle 11 bestehen.
+- **Zugriff:**
+  - `resolvers.test.ts`, neuer Block «the picture of a product» mit 5 Tests: Entwurf nur fürs Team, live für alle; Bild öffnet nicht das Produkt; Papierkorb nur für Käufer; vom Produkt genommen wieder nur fürs Team; Trigger und Index (falsche Art, zweites Produkt, fremder Creator).
+  - `locks.test.ts`: Das gesperrte Produkt sperrt sein Bild für alle, auch fürs Team. Die Moderation öffnet es mit dem Produkt.
+  - Alle 101 bestehen.
+- **API** (`offers.test.ts`), 3 neue Tests:
+  - Bild in Prüfung, dann geprüft, für Fans sichtbar; das Team bekommt einen signierten Link mit `private, no-store`; ohne Bild gespeichert kommt es in den Papierkorb.
+  - Ersetzen, Löschen und «Rückgängig» mit dem Bild.
+  - Abgelehnt werden ein Beitragsbild, ein fremdes, ein schon vergebenes und ein abgelehntes Bild sowie eine unbekannte ID.
+  - In der Datei liegt die Grenze für Anfragen pro Minute höher, wie in anderen Testdateien, weil alle Testanfragen von einer Adresse kommen.
+  - Alle 1156 bestehen.
+- **Web (Unit):** `offers.test.ts` liest das Bild ins Formular und sendet ein abgelehntes nicht mit. Alle 517 bestehen.
+- **Alle Pakete** (Lint, Typen, Tests): 42 von 42 Aufgaben grün, nach einer Korrektur am Typ in einem API-Test. Datenbank 664, Domain 656, Worker 312, Zahlungen 141 (2 übersprungen wie bisher). `pnpm format:check` grün.
+- **Browser (Playwright, 1440 und 390 px):**
+  - Neu `e2e/produktbild.spec.ts`, «a product shows its picture on its cards»:
+    - eine Textdatei wird abgelehnt;
+    - das Bild wird hochgeladen und geprüft;
+    - axe im Dialog;
+    - nach dem Speichern lädt das Bild auf der Karte in «Mein Bereich»;
+    - Besucher sehen es auf «Start» und im Shop, geladen über die Zugriffsprüfung, mit axe;
+    - «Bild entfernen» setzt den Fokus auf «Bild wählen»;
+    - danach haben Fans kein Bild mehr, und die alte Adresse des Bildes gibt 404.
+  - 2 von 2 bestanden.
+  - **Ganzer Lauf:** 318 von 318 bestanden (159 Tests je Breite, 22.6 Minuten).
+- **axe:** keine neue Route, nur ein neues Feld im Dialog, geprüft im neuen Test.
+
+### Fotos
+
+Erneuert in `docs/berichte/bilder/32-seite/`. Die drei Produkte der Beispielseite haben jetzt Bilder (aus `public/beispiele/`).
+- `oeffentlich-1440-*` und `oeffentlich-390-aera.jpg`: «Start» mit den Produktbildern links in der Zeile, wie auf Bild 3.
+- Neu `shop-1440-aera.jpg` und `shop-390-aera.jpg`: der Reiter «Shop» mit dem Bild oben auf jeder Karte.
+- `fan-*` und `seite-*` neu aufgenommen.
+
+Der Produktdialog wurde bei 390 und 1440 px angesehen: Vorschau im Format der Karten, Hinweis, «Bild ersetzen» und «Bild entfernen» in einer Zeile.
+
 ## Weiter
 
-Teil 2c: Bilder für Produkte (Upload und Prüfung im Produktdialog, Bild auf den Karten im Shop und auf «Start»).
+Abschnitt 32 ist mit Teil 2c fertig. Weiter mit Abschnitt 31 Teil 4.

@@ -4,6 +4,7 @@ import { openPage, pageOrigin, setUpSecondFactor, type Creator } from '../suppor
 import { addMembers } from '../support/fans';
 import { pdfDocument } from '../support/image';
 import { setUpPayout, uploadMedia } from '../support/shop';
+import { openTab } from '../support/hydration';
 import { photoFolder, repo } from './prototypes';
 
 /**
@@ -97,16 +98,29 @@ async function writePost(
 }
 
 /** A picture from the examples on the start page, checked by the worker. */
-function picture(page: Page, creator: Creator, name: string): Promise<string> {
+function picture(
+  page: Page,
+  creator: Creator,
+  name: string,
+  purpose: 'image' | 'product_image' = 'image',
+): Promise<string> {
   return uploadMedia(page, creator, {
-    purpose: 'image',
+    purpose,
     fileName: `${name}.jpg`,
     contentType: 'image/jpeg',
     file: readFileSync(`${repo}apps/web/public/beispiele/${name}.jpg`),
   });
 }
 
-async function addProduct(page: Page, creator: Creator, name: string, amount: number) {
+async function addProduct(
+  page: Page,
+  creator: Creator,
+  name: string,
+  amount: number,
+  image: string,
+) {
+  // The picture of its card, as on image 3 (part 2c).
+  const imageId = await picture(page, creator, image, 'product_image');
   const file = await uploadMedia(page, creator, {
     purpose: 'file',
     fileName: `${name}.pdf`,
@@ -122,6 +136,7 @@ async function addProduct(page: Page, creator: Creator, name: string, amount: nu
       prices: [{ currency: 'CHF', amount, suggestedAmount: null, converted: false }],
       fileIds: [file],
       licenseKeys: [],
+      imageId,
     },
   });
   expect(response.status(), `POST product ${name}`).toBe(201);
@@ -223,9 +238,9 @@ test('«Seite» after image 1 of 17.12.2026', async ({ page }, info) => {
     kind: 'image',
     pictures: [{ id: studio, locked: false }],
   });
-  await addProduct(page, creator, 'Preset-Paket Winter', 2900);
-  await addProduct(page, creator, 'Aufbauplan Heimstudio (PDF)', 1900);
-  await addProduct(page, creator, 'Licht-Spickzettel', 900);
+  await addProduct(page, creator, 'Preset-Paket Winter', 2900, 'weg-produkt');
+  await addProduct(page, creator, 'Aufbauplan Heimstudio (PDF)', 1900, 'kontaktbogen');
+  await addProduct(page, creator, 'Licht-Spickzettel', 900, 'atelier-kobalt');
   await setUpSecondFactor(page, creator);
   await setUpPayout(page, creator);
   const published = await page.request.post(`/v1/creators/${creator.creatorId}/page/publish`, {
@@ -307,5 +322,24 @@ test('«Seite» after image 1 of 17.12.2026', async ({ page }, info) => {
   await page.goto(`${pageOrigin(creator.address)}/`);
   await expect(page.getByRole('searchbox', { name: 'Creator suchen' })).toBeVisible();
   await expect(page.getByText('Wähle, wie nah du dabei bist.')).toBeVisible();
+  await picturesLoaded(page, '[data-product] img', 3);
   await photo(page, 'oeffentlich', width, '3-oeffentliche-seite', true);
+
+  // The shop with the pictures on its cards (part 2c).
+  await openTab(page, 'Shop');
+  await picturesLoaded(page, '#sec-shop img', 3);
+  await photo(page, 'shop', width, undefined, true);
 });
+
+/** Waits until these pictures came through the access check and were decoded. */
+async function picturesLoaded(page: Page, selector: string, count: number) {
+  const pictures = page.locator(selector);
+  await expect(pictures).toHaveCount(count);
+  for (const picture of await pictures.all()) {
+    await picture.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth))
+      .toBeGreaterThan(0);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+}

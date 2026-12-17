@@ -8,11 +8,12 @@ import type {
   Price,
   ProductFanView,
   ProductFile,
+  ProductImage,
   TierFanView,
   ViewerMembership,
 } from './model';
 import { fileSizeText, mainMonthPrice, priceText, tierPrices, totalBytes } from './offers';
-import { productAnchor } from './model';
+import { productAnchor, productPictureSources } from './model';
 import { productPurchase } from './purchase';
 import { usePageClosing } from './Closing';
 import { usePurchase } from './Purchasing';
@@ -249,15 +250,27 @@ interface CardProduct extends Pick<
   readonly lockedAt?: string | null;
   /** False once a limited product is sold out; only fans' products carry it. */
   readonly buyable?: boolean;
+  /** The checked picture of the card, as fans get it (F-91, Bild 3). */
+  readonly imageId?: string | null;
+  /** The picture as the editor has it, checked or not. */
+  readonly image?: ProductImage | null;
+}
+
+/** The picture a card shows: only a checked one. */
+export function cardPicture(product: Pick<CardProduct, 'imageId' | 'image'>): string | null {
+  if (product.imageId !== undefined) return product.imageId;
+  return product.image?.status === 'ready' ? product.image.id : null;
 }
 
 export function ProductCard({
   product,
+  creatorId,
   currency,
   main,
   onEdit,
 }: {
   product: CardProduct;
+  creatorId: string;
   currency: string;
   main: string;
   onEdit?: () => void;
@@ -277,10 +290,22 @@ export function ProductCard({
   const keys = product.licenseKeys?.length ?? 0;
   const soldOut = product.buyable === false;
   const item = editing || soldOut ? null : productPurchase(product, currency, main);
+  const picture = cardPicture(product);
 
   return (
     // «Start» links to a product in the shop (F-91).
     <div className={styles.product} id={editing ? undefined : productAnchor(product.id)}>
+      {picture !== null && (
+        <div className={styles.productPic}>
+          <img
+            {...productPictureSources(creatorId, picture)}
+            sizes="(max-width: 640px) 100vw, 360px"
+            alt=""
+            loading="lazy"
+            decoding="async"
+          />
+        </div>
+      )}
       <h3>{product.name}</h3>
       {editing && product.lockedAt != null && (
         <span>

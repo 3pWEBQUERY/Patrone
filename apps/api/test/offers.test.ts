@@ -27,8 +27,9 @@ beforeAll(async () => {
   testDb = await createTestDatabase();
   client = createPrismaClient(testDb.url, { maxConnections: 4 });
   db = databaseFromClient(client);
+  // Every request comes from one address; the file makes more than the limit allows.
   test = await createTestApp(
-    {},
+    { rateLimitPerMinute: 5000 },
     { db, pool: new pg.Pool({ connectionString: testDb.url, max: 2 }) },
   );
   await test.app.ready();
@@ -66,6 +67,7 @@ interface ProductView {
     converted: boolean;
   }[];
   files: { id: string; fileName: string; byteSize: number; status: string }[];
+  image: { id: string; status: string } | null;
   licenseKeys: string[];
   heldLicenseKeys: number;
 }
@@ -183,7 +185,11 @@ async function refused(
 async function file(
   creatorId: string,
   userId: string,
-  options: { purpose?: 'file' | 'image'; status?: 'processing' | 'ready'; name?: string } = {},
+  options: {
+    purpose?: 'file' | 'image' | 'product_image';
+    status?: 'processing' | 'ready';
+    name?: string;
+  } = {},
 ): Promise<string> {
   const media = await client.media.create({
     data: {
@@ -650,6 +656,7 @@ describe('products (E-2, E-4, E-6)', () => {
         { id: first, fileName: 'Loops.zip', byteSize: 48_000_000, status: 'ready' },
         { id: second, fileName: 'One-Shots.zip', byteSize: 48_000_000, status: 'processing' },
       ],
+      image: null,
       licenseKeys: ['KEY-1', 'KEY-2'],
       heldLicenseKeys: 0,
       lockedAt: null,
@@ -914,10 +921,108 @@ describe('products (E-2, E-4, E-6)', () => {
           priceKind: 'fixed',
           prices: [{ currency: 'CHF', amount: 1200, suggestedAmount: null }],
           files: [{ fileName: 'Fertig.zip', byteSize: 48_000_000 }],
+          imageId: null,
           buyable: true,
         },
       ],
     });
+  });
+
+  it('puts a picture on the card, shown to fans once checked (F-91, Bild 3)', async () => {
+    const { who, creatorId, userId, address } = await creator();
+    const picture = await file(creatorId, userId, {
+      purpose: 'product_image',
+      status: 'processing',
+      name: 'Cover.png',
+    });
+    const { id, page } = await createProduct(who, creatorId, product({ imageId: picture }));
+    expect(page.products[0]?.image).toEqual({ id: picture, status: 'processing' });
+    const shop = async () =>
+      (await fanPage(who, address)).sections.find((section) => section.kind === 'shop') as
+        { products: { imageId: string | null }[] } | undefined;
+    // Until the worker checked it, the card has no picture.
+    expect((await shop())?.products[0]?.imageId).toBeNull();
+    await client.media.update({
+      where: { id: picture },
+      data: {
+        status: 'ready',
+        contentType: 'image/png',
+        processedAt: new Date(),
+        variants: [{ name: 'w480', contentType: 'image/webp', byteSize: 9000 }],
+      },
+    });
+    expect((await shop())?.products[0]?.imageId).toBe(picture);
+    // The team opens it as a signed link, never from a cache (it is not public).
+    const own = await send(who, 'GET', `/v1/creators/${creatorId}/media/${picture}/files/w480`);
+    expect(own.statusCode, own.body).toBe(302);
+    expect(own.headers['cache-control']).toBe('private, no-store');
+
+    // Saving without it takes it off; it goes to the trash, as a file does.
+    const queued = test.mediaJobs.queued.length;
+    const url = `/v1/creators/${creatorId}/products/${id}`;
+    const without = await send(who, 'PUT', url, product());
+    expect(without.statusCode, without.body).toBe(200);
+    expect(without.json<Editor>().products[0]?.image).toBeNull();
+    expect(
+      (await client.media.findUniqueOrThrow({ where: { id: picture } })).deletedAt,
+    ).not.toBeNull();
+    expect(test.mediaJobs.queued.slice(queued)).toEqual([
+      { kind: 'relocate', creatorId, mediaId: picture },
+    ]);
+    expect((await shop())?.products[0]?.imageId).toBeNull();
+  });
+
+  it('replaces the picture and takes it to the trash and back with the product', async () => {
+    const { who, creatorId, userId } = await creator();
+    const first = await file(creatorId, userId, { purpose: 'product_image' });
+    const second = await file(creatorId, userId, { purpose: 'product_image' });
+    const { id } = await createProduct(who, creatorId, product({ imageId: first }));
+    const url = `/v1/creators/${creatorId}/products/${id}`;
+    const replaced = await send(who, 'PUT', url, product({ imageId: second }));
+    expect(replaced.statusCode, replaced.body).toBe(200);
+    expect(replaced.json<Editor>().products[0]?.image).toEqual({ id: second, status: 'ready' });
+    expect(
+      (await client.media.findUniqueOrThrow({ where: { id: first } })).deletedAt,
+    ).not.toBeNull();
+    // Saving it unchanged leaves it where it is.
+    const same = await send(who, 'PUT', url, product({ imageId: second }));
+    expect(same.statusCode, same.body).toBe(200);
+    expect((await client.media.findUniqueOrThrow({ where: { id: second } })).deletedAt).toBeNull();
+
+    const queued = test.mediaJobs.queued.length;
+    expect((await send(who, 'DELETE', url)).statusCode).toBe(200);
+    expect(
+      (await client.media.findUniqueOrThrow({ where: { id: second } })).deletedAt,
+    ).not.toBeNull();
+    const restored = await send(who, 'POST', `${url}/restore`);
+    expect(restored.statusCode, restored.body).toBe(200);
+    expect(restored.json<Editor>().products[0]?.image).toEqual({ id: second, status: 'ready' });
+    expect((await client.media.findUniqueOrThrow({ where: { id: second } })).deletedAt).toBeNull();
+    expect(test.mediaJobs.queued.slice(queued)).toEqual([
+      { kind: 'relocate', creatorId, mediaId: second },
+      { kind: 'relocate', creatorId, mediaId: second },
+    ]);
+  });
+
+  it('takes only an own product picture that no other product shows', async () => {
+    const { who, creatorId, userId } = await creator();
+    const other = await creator();
+    const url = `/v1/creators/${creatorId}/products`;
+    const postPicture = await file(creatorId, userId, { purpose: 'image' });
+    const foreign = await file(other.creatorId, other.userId, { purpose: 'product_image' });
+    const taken = await file(creatorId, userId, { purpose: 'product_image' });
+    await createProduct(who, creatorId, product({ imageId: taken }));
+    const refusedPicture = await file(creatorId, userId, {
+      purpose: 'product_image',
+      status: 'processing',
+    });
+    await client.media.update({
+      where: { id: refusedPicture },
+      data: { status: 'rejected', rejection: 'unreadable', processedAt: new Date() },
+    });
+    for (const imageId of [postPicture, foreign, taken, refusedPicture, crypto.randomUUID()]) {
+      await refused(who, 'POST', url, product({ imageId }), 422, 'image_unavailable');
+    }
   });
 });
 

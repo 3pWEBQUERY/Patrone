@@ -9,6 +9,9 @@ export type PicturePurpose = 'avatar' | 'cover';
 /** Pictures of the page: the two of the onboarding and the logo of its design (F-38). */
 export type PagePicturePurpose = PicturePurpose | 'logo';
 
+/** Every picture uploaded as such: those of the page and a product's picture (F-91). */
+export type UploadPicturePurpose = PagePicturePurpose | 'product_image';
+
 export type UploadProblem =
   'wrong_type' | 'too_large' | 'unreadable' | 'rejected' | 'network' | 'unknown';
 
@@ -61,7 +64,7 @@ interface UploadStart {
  */
 export async function uploadPicture(options: {
   creatorId: string;
-  purpose: PagePicturePurpose;
+  purpose: UploadPicturePurpose;
   file: File;
   maxBytes: number;
   csrfToken: string;
@@ -125,7 +128,7 @@ function fileNameOf(file: File, fallback: string): string {
 
 async function uploadMedia(options: {
   creatorId: string;
-  purpose: PagePicturePurpose | PostUploadPurpose;
+  purpose: UploadPicturePurpose | PostUploadPurpose;
   file: File;
   contentType: string;
   csrfToken: string;

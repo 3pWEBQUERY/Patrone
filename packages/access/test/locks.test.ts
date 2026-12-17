@@ -43,6 +43,7 @@ interface Page {
   tier: string;
   product: string;
   productFile: string;
+  productPicture: string;
   avatar: string;
   openPost: string;
   openPicture: string;
@@ -52,7 +53,11 @@ interface Page {
 
 const user = (userId: string): Viewer => ({ kind: 'user', userId });
 
-async function upload(creatorId: string, uploadedBy: string, purpose: 'image' | 'file' | 'avatar') {
+async function upload(
+  creatorId: string,
+  uploadedBy: string,
+  purpose: 'image' | 'file' | 'avatar' | 'product_image',
+) {
   const tenant = db.forCreator(creatorId);
   const row = await tenant.media.create({
     data: {
@@ -103,7 +108,10 @@ async function livePage(slug: string): Promise<Page> {
   const tier = await tenant.tier.create({
     data: { creatorId, name: 'Studio-Pass', position: 0, kind: 'paid' },
   });
-  const product = await tenant.product.create({ data: { creatorId, name: 'Presets' } });
+  const productPicture = await upload(creatorId, owner.id, 'product_image');
+  const product = await tenant.product.create({
+    data: { creatorId, name: 'Presets', imageId: productPicture },
+  });
   const productFile = await upload(creatorId, owner.id, 'file');
   await tenant.productFile.create({
     data: { productId: product.id, mediaId: productFile, creatorId, position: 0 },
@@ -134,6 +142,7 @@ async function livePage(slug: string): Promise<Page> {
     tier: tier.id,
     product: product.id,
     productFile,
+    productPicture,
     avatar,
     openPost,
     openPicture,
@@ -265,14 +274,18 @@ describe('locked content', () => {
     expect(
       await access.canAccessMedia(user(staff.buyer), file(page, page.productFile)),
     ).toMatchObject({ allowed: true });
+    // Its picture is on its card in the shop, for everyone (F-91, Bild 3).
+    expect(await access.canAccessMedia(ANONYMOUS, file(page, page.productPicture))).toMatchObject({
+      allowed: true,
+    });
     await lock({ type: 'product', creatorId: page.creatorId, id: page.product });
 
-    for (const viewer of [user(staff.buyer), user(page.owner)]) {
-      expect(await access.canAccess(viewer, product)).toEqual({ allowed: false, reason: 'locked' });
-      expect(await access.canAccessMedia(viewer, file(page, page.productFile))).toEqual({
-        allowed: false,
-        reason: 'locked',
-      });
+    for (const viewer of [user(staff.buyer), user(page.owner), ANONYMOUS]) {
+      if (viewer.kind === 'user') {
+        expect(await access.canAccess(viewer, product)).toEqual(LOCKED);
+        expect(await access.canAccessMedia(viewer, file(page, page.productFile))).toEqual(LOCKED);
+      }
+      expect(await access.canAccessMedia(viewer, file(page, page.productPicture))).toEqual(LOCKED);
     }
     await unlock({ type: 'product', creatorId: page.creatorId, id: page.product });
     expect(await access.canAccess(user(staff.buyer), product)).toMatchObject({ allowed: true });
@@ -511,6 +524,10 @@ describe('review by the moderation', () => {
     });
     await lock({ type: 'product', creatorId: page.creatorId, id: page.product });
     expect(await access.reviewMedia(moderator, file(page, page.productFile))).toMatchObject({
+      allowed: true,
+    });
+    // Its picture is reviewed with it.
+    expect(await access.reviewMedia(moderator, file(page, page.productPicture))).toMatchObject({
       allowed: true,
     });
 

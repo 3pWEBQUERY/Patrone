@@ -15,6 +15,7 @@ export const MEDIA_PURPOSES = [
   'audio',
   'video',
   'logo',
+  'product_image',
 ] as const;
 export type MediaPurpose = (typeof MEDIA_PURPOSES)[number];
 
@@ -29,7 +30,13 @@ export function isPublicPurpose(purpose: MediaPurpose): boolean {
   return PUBLIC_PURPOSES.has(purpose);
 }
 
-const PICTURE_PURPOSES: ReadonlySet<MediaPurpose> = new Set(['avatar', 'cover', 'image', 'logo']);
+const PICTURE_PURPOSES: ReadonlySet<MediaPurpose> = new Set([
+  'avatar',
+  'cover',
+  'image',
+  'logo',
+  'product_image',
+]);
 
 export function isPicturePurpose(purpose: MediaPurpose): boolean {
   return PICTURE_PURPOSES.has(purpose);
@@ -142,6 +149,15 @@ export const VARIANTS: Readonly<Record<MediaPurpose, readonly VariantSpec[]>> = 
    * the transparency of a PNG.
    */
   logo: [{ name: 'w600', fit: 'width', size: 600 }],
+  /**
+   * The picture on a product's card (F-91, Bild 3). Not public: it is seen
+   * as the card is, so a product locked by the moderation or in the trash
+   * takes it along.
+   */
+  product_image: [
+    { name: 'w480', fit: 'width', size: 480 },
+    { name: 'w960', fit: 'width', size: 960 },
+  ],
 };
 
 /**

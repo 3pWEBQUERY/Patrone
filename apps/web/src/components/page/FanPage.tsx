@@ -145,6 +145,7 @@ export function FanPage({
       body = (
         <ProductTeasers
           products={section.products.slice(0, START_ITEMS)}
+          creatorId={page.creatorId}
           currency={currency}
           main={page.currency}
         />
@@ -153,6 +154,7 @@ export function FanPage({
       body = (
         <FanSectionBody
           section={section}
+          creatorId={page.creatorId}
           currency={currency}
           main={page.currency}
           interval={yearly ? interval : 'month'}
@@ -388,11 +390,13 @@ export function Figures({
 
 function FanSectionBody({
   section,
+  creatorId,
   currency,
   main,
   interval,
 }: {
   section: Exclude<FanSection, { kind: 'posts' }>;
+  creatorId: string;
   currency: string;
   main: string;
   interval: Interval;
@@ -446,7 +450,13 @@ function FanSectionBody({
       return (
         <div className={styles.products}>
           {section.products.map((product) => (
-            <ProductCard key={product.id} product={product} currency={currency} main={main} />
+            <ProductCard
+              key={product.id}
+              product={product}
+              creatorId={creatorId}
+              currency={currency}
+              main={main}
+            />
           ))}
         </div>
       );

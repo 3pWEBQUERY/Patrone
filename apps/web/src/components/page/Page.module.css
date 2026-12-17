@@ -465,6 +465,21 @@
   border-radius: var(--corner-m);
   background: var(--card);
 }
+/* The picture on top of a shop card, edge to edge (F-91, Bild 3). */
+.productPic {
+  margin: -18px -18px 6px;
+  aspect-ratio: 1.9;
+  overflow: hidden;
+  border-radius: 2px 17px 0 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--tile);
+}
+.productPic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
 .product h3 {
   font-size: 17px;
   font-weight: 600;
@@ -969,15 +984,25 @@
   background: var(--card);
 }
 .productTile {
+  position: relative;
   display: grid;
   place-items: center;
   min-height: 92px;
+  overflow: hidden;
   background: var(--tile);
   color: var(--body-2);
 }
 .productTile svg {
   width: 24px;
   height: 24px;
+}
+/* The picture of a product (F-91, Bild 3) fills the tile. */
+.productTile img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .productTeaser > div {
   display: flex;

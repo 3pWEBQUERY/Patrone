@@ -271,6 +271,7 @@ describe('a new product', () => {
       description: '',
       priceKind: 'fixed',
       files: [],
+      image: null,
       licenseKeys: '',
     });
     expect(text(form, 'CHF', 'amount')).toBe('12');
@@ -299,8 +300,21 @@ describe('a new product', () => {
         ],
         fileIds: ['f1'],
         licenseKeys: ['A-1', 'B-2'],
+        imageId: null,
       },
     });
+  });
+
+  it('saves the picture of the card, but not one the check refused (F-91)', () => {
+    const form: ProductForm = { ...productForm(null, settings), name: 'Kit' };
+    const read = (image: ProductForm['image']) => {
+      const result = readProductForm({ ...form, image }, rates);
+      return result.ok ? result.body.imageId : 'refused';
+    };
+    expect(read({ id: 'm1', status: 'processing' })).toBe('m1');
+    expect(read({ id: 'm1', status: 'ready' })).toBe('m1');
+    expect(read({ id: 'm1', status: 'rejected' })).toBeNull();
+    expect(read(null)).toBeNull();
   });
 
   it('lets fans choose from a minimum with a suggestion in every currency', () => {
@@ -374,6 +388,7 @@ describe('a product as stored', () => {
       { currency: 'EUR', amount: 430, suggestedAmount: 960, converted: true },
     ],
     files: [{ id: 'f1', fileName: 'kit.zip', byteSize: 10, status: 'processing' }],
+    image: { id: 'm1', status: 'ready' },
     licenseKeys: ['K-1', 'K-2'],
     lockedAt: null,
     sold: false,
@@ -386,6 +401,7 @@ describe('a product as stored', () => {
       description: 'Kicks und Snares',
       priceKind: 'flexible',
       files: product.files,
+      image: { id: 'm1', status: 'ready' },
       licenseKeys: 'K-1\nK-2',
     });
     expect(text(form, 'CHF', 'suggested')).toBe('9');
@@ -478,6 +494,7 @@ describe('prices for fans', () => {
             priceKind: 'fixed',
             prices: [{ currency: 'EUR', amount: 900, suggestedAmount: null }],
             files: [],
+            imageId: null,
             buyable: true,
           },
         ],
