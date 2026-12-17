@@ -95,7 +95,7 @@ export function SearchArea({
   query: string;
   studio: StudioView;
   /** Opens the post in the editor, as «Inhalte» does. */
-  onPost: (postId: string) => Promise<void>;
+  onPost: (postId: string) => void;
   /** Opens «Mitglieder» with this member. */
   onMember: (member: MemberView) => void;
   /** Opens «Inhalte» with the search. */
@@ -192,7 +192,7 @@ function PostHits({
 }: {
   posts: StudioSearchView['posts'];
   more: boolean;
-  onPost: (postId: string) => Promise<void>;
+  onPost: (postId: string) => void;
   onAll: () => void;
 }) {
   const t = useTranslations('studio.search');
@@ -200,7 +200,6 @@ function PostHits({
   const postsT = useTranslations('posts');
   const format = useFormatter();
   const now = useNow();
-  const [opening, setOpening] = useState<string | null>(null);
   return (
     <Card
       title={t('posts')}
@@ -214,17 +213,7 @@ function PostHits({
             const state = postStateAt(post as Pick<PostEditView, 'status' | 'publishAt'>, now);
             return (
               <li key={post.id}>
-                <button
-                  type="button"
-                  className={styles.link}
-                  aria-busy={opening === post.id || undefined}
-                  onClick={async () => {
-                    if (opening !== null) return;
-                    setOpening(post.id);
-                    await onPost(post.id);
-                    setOpening(null);
-                  }}
-                >
+                <button type="button" className={styles.link} onClick={() => onPost(post.id)}>
                   {post.title}
                 </button>
                 {state === 'live' ? (

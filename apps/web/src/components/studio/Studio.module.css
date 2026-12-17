@@ -1522,3 +1522,320 @@
   font-size: 14.5px;
   color: #45424f;
 }
+
+/* ── «Beitrag bearbeiten» (image 6): three cards side by side ── */
+.editorHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 20px;
+  margin-bottom: 26px;
+}
+.editorHead h1 {
+  font-size: clamp(26px, 2.2vw, 32px);
+  font-weight: 620;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+.editorHead h1:focus {
+  outline: 0;
+}
+.crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  color: var(--muted);
+}
+.crumbs li + li::before {
+  content: '/';
+  margin-right: 6px;
+}
+.crumbs li[aria-current] {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.crumbs a {
+  color: inherit;
+  text-decoration: none;
+}
+.crumbs a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.editorActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.editorNote {
+  margin: -10px 0 18px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--warn-bg);
+  font-size: 14.5px;
+}
+.editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.05fr) minmax(0, 1.3fr);
+  align-items: start;
+  gap: 20px;
+}
+.editorCard {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  padding: 24px;
+  border: var(--card-border);
+  border-radius: var(--card-corner);
+  background: var(--card-bg);
+}
+.editorCardTitle {
+  font-size: var(--card-title);
+  font-weight: 620;
+  letter-spacing: -0.01em;
+}
+/* Title and text carry their labels for screen readers; on the card the
+   large title and the text speak for themselves, as in the image. */
+.editorTitle label,
+.editorText label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.editorTitle input {
+  height: auto;
+  padding: 14px 16px;
+  font-size: clamp(20px, 1.6vw, 26px);
+  font-weight: 620;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+}
+.editorText textarea {
+  min-height: 220px;
+  font-size: 16px;
+  line-height: 1.6;
+}
+.editorTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--field);
+  border-radius: 10px;
+  background: #fff;
+}
+.tool {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.tool:hover {
+  background: var(--studio-ground);
+}
+.tool[aria-disabled='true'] {
+  color: var(--muted);
+}
+.tool:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.editorToolNote {
+  margin: -10px 0 0;
+  font-size: 14px;
+  color: #45424f;
+}
+.editorToolNote:empty {
+  display: none;
+}
+.editorPictures {
+  display: grid;
+  gap: 8px;
+}
+.editorPictures[data-count='2'] {
+  grid-template-columns: 1fr 1fr;
+}
+.editorPictures[data-count='3'] {
+  grid-template-columns: 2fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.editorPictures[data-count='3'] img:first-child {
+  grid-row: span 2;
+}
+.editorPictures img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 420px;
+  object-fit: cover;
+  border-radius: 10px;
+  background: var(--studio-ground);
+}
+.drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 22px 18px;
+  border: 1.5px dashed #c9c0b2;
+  border-radius: 10px;
+  font-size: 15px;
+  text-align: center;
+  transition:
+    border-color 0.2s,
+    background 0.2s;
+}
+.drop[data-over] {
+  border-color: var(--ink);
+  background: var(--studio-ground);
+}
+.dropPick {
+  font-weight: 560;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.dropPick:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.editorChoices {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.editorChoices legend:not(:global(.sr-only)) {
+  margin-bottom: 10px;
+}
+.editorChoice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  cursor: pointer;
+}
+.editorChoice input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.editorGlass {
+  display: grid;
+  gap: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.strength {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.strength input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--ink);
+}
+.strength output {
+  min-width: 64px;
+  font-size: 15px;
+  text-align: right;
+}
+.editorGlassOwn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 14px;
+  color: #45424f;
+}
+.previewFrame {
+  min-width: 0;
+}
+.previewFrame[data-device='phone'] {
+  width: 100%;
+  max-width: 340px;
+  margin: 0 auto;
+}
+.previewNone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 180px;
+  margin: 0;
+  padding: 24px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  font-size: 14.5px;
+  color: #45424f;
+  text-align: center;
+}
+.devices {
+  display: flex;
+  justify-self: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--studio-edge);
+  border-radius: 30px;
+  background: #fff;
+}
+.devices button {
+  min-height: 34px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 30px;
+  background: transparent;
+  color: #45424f;
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+.devices button[aria-pressed='true'] {
+  background: var(--ink);
+  color: #fff;
+}
+.devices button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1320px) {
+  .editor {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  }
+  .editor > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 900px) {
+  .editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .editorCard {
+    padding: 18px;
+  }
+  .editorActions {
+    width: 100%;
+  }
+}

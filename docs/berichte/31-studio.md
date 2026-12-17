@@ -305,3 +305,83 @@ Vorgabe ist das Feld «Suchen» unten in der Seitenleiste auf allen Bildern. Was
 - Mit `studio`, `abnahme/barrierefreiheit`, `postfach` und `einnahmen` zusammen: 38 von 38.
 - Foto-Ablauf `report/studio-31` mit der Suche: 2 von 2.
   - Das erste Foto zeigte «Start» als aktuellen Bereich, obwohl die Treffer zu sehen waren, und zu grosse Namen. Beides ist behoben.
+
+## Teil 3a: Beitrag bearbeiten (17.12.2026)
+
+Vorgabe ist Bild 6 (`06-beitrag-bearbeiten.webp`). Teil 3 ist in drei Stücke geteilt: 3a baut den Editor in drei Spalten mit der Vorschau, 3b den «Sichtbaren Anfang» in Absätzen, 3c die Textauszeichnung (fett, kursiv, Link, Liste). Fotos: `bilder/31-studio/beitrag-bearbeiten-1440-bild-aera.jpg` (Bild links, Aera rechts), `beitrag-bearbeiten-1440-aera.jpg` und `beitrag-bearbeiten-390-aera.jpg`.
+
+### Was gebaut ist
+
+- **Eigene Adresse statt Dialog.** Im Studio öffnet jeder Beitrag den Editor an der Stelle von «Inhalte»: `/studio/inhalte/neu` für einen neuen Beitrag, `/studio/inhalte/<id>` für einen bestehenden. Neu laden und «Zurück» im Browser funktionieren.
+  - Den Editor öffnen: «Beitrag schreiben», die Titel in «Inhalte», der Kalender «Geplant», die Suche, die Aufgabe «Ersten Beitrag veröffentlichen» und «Erstellen» in der Kopfleiste.
+  - In «Mein Bereich» (Seite im Bearbeitungsmodus) bleibt der Dialog. Dialog und Editor teilen dieselbe Logik (`usePostEditing`) und dieselben Felder, darum prüft der Server dasselbe.
+- **Kopf wie auf dem Bild:** Pfad «Inhalte / Beitrag bearbeiten», Titel, dann «Entwurf speichern», «Planen» und «Veröffentlichen» in Pfirsich.
+  - Ist ein Zeitpunkt gewählt, heisst der zweite Knopf «Geplant für …» und der dritte «Veröffentlichung planen».
+  - Ein veröffentlichter Beitrag hat «Zurück auf Entwurf» statt «Entwurf speichern».
+- **Spalte «Inhalt»:**
+  - Titel gross, darunter eine Werkzeugleiste: Paywall-Marke, Bilder, Video, Audio, Dateien.
+  - Ein Werkzeug wählt die Art des Beitrags, solange er keine Dateien hat. Sonst erklärt ein Satz, warum nicht.
+  - Bilder erscheinen gross, sobald sie geprüft sind, danach der Text, die Liste der Dateien mit «Gesperrt» und Beschreibung, und das Feld «Datei hierher ziehen» (auch mit «Datei wählen»).
+- **Spalte «Verkauf und Zugang»:**
+  - Öffentlich, Für Mitglieder, Einzelkauf, Mitglieder oder Einzelkauf.
+  - «Ab Stufe» bedeutet: die gewählte Stufe und jede teurere. «Stufen einzeln wählen» erlaubt jede Auswahl.
+  - Einzelpreis mit Währung.
+  - «Milchglas-Vorschau» als Schalter. Ausgeschaltet wählt man zwischen «Nur den Titel» und «Nichts, der Beitrag bleibt verborgen».
+  - Stärke als Regler mit drei Rasten, daneben der Name der Stufe (F-90).
+  - Sichtbarer Anfang: kein, kurzer oder langer Anriss, wie bisher.
+  - Ändert man Stärke oder Anfang, gilt ein eigenes Milchglas für diesen Beitrag. «Milchglas der Seite verwenden» nimmt es zurück.
+  - «Weitere Einstellungen» enthält: Art, früherer Zugang über die Regeln der Seite, die Worte auf dem Milchglas, Schlagwörter, Sammlungen, E-Mail an Follower, Vorlage und Löschen.
+- **Spalte «So sehen es Nicht-Mitglieder»:**
+  - Die Karte der Fan-Ansicht, berechnet wie auf dem Server (`guestPreview`): Badge, Datum, freier Text, offene Bilder, gesperrte Bilder verschwommen, Milchglas mit dem günstigsten Weg hinein.
+  - Gesperrter Text kommt nie in die Vorschau.
+  - «Freischalten» und «Mitglied werden» führen in der Vorschau nirgends hin.
+  - Mit «Handy» wird die Karte schmal (340 px), mit «Desktop» so breit wie die Spalte.
+- **Planen:** Ein Dialog fragt nach Datum und Uhrzeit.
+  - Ohne Zeit sagt er «Wähle Datum und Uhrzeit.».
+  - Schliessen oder «Abbrechen» stellt den alten Zeitpunkt wieder her.
+  - «Nicht mehr planen» erscheint, wenn schon einer gesetzt war.
+- **Speichern:**
+  - Ein Entwurf bleibt im Editor; der Beitrag wird neu vom Server geladen, und der Fokus bleibt auf «Entwurf speichern».
+  - Ein neuer Beitrag bekommt beim ersten Speichern seine Adresse, ohne dass der Editor neu startet.
+  - Veröffentlichen und Planen führen zurück zu «Inhalte».
+- **Ungespeicherte Änderungen:**
+  - Wer den Editor über die Navigation, den Pfad, «Zurück» im Browser, die Kopfleiste oder einen anderen Modus verlässt, sieht «Änderungen verwerfen?».
+  - «Weiter bearbeiten» hat den Fokus und bleibt.
+  - Schliessen oder neu laden des Tabs fragt der Browser selbst.
+
+### Abweichungen vom Bild
+
+- **Stärke ohne Prozent:** Es gibt drei Stufen, weil der Server genau drei verschwommene Fassungen rechnet (PRD M-7). Frage F-90 mit Vorschlag.
+- **Fehlt noch:**
+  - «Früher Zugang für Studio-Pass» und «Rundnachricht an Mitglieder» folgen mit Teil 5.
+  - «Im Forum ankündigen» folgt mit Teil 6.
+  - Bis dahin stehen diese Felder nicht im Editor.
+- **«Sichtbarer Anfang: 2 Absätze»** kommt mit Teil 3b. Bis dahin gibt es die drei Längen der Seite (F-44).
+- **Fett, kursiv, Link und Liste** in der Werkzeugleiste kommen mit Teil 3c. Sie brauchen ein Format für ausgezeichneten Text, das Seite, E-Mail und Suchmaschinen sicher darstellen.
+- **Text der Vorschau:** Sie zeigt den Wortlaut der Fan-Ansicht («Einzeln für CHF 9», «Freischalten»), nicht den Wortlaut des Bildes («Für CHF 9.00 freischalten», «Oder Mitglied werden ab CHF 12.00»). So sieht man, was Fans wirklich sehen. Wie auf der Seite nennt die Karte nur den günstigsten Weg hinein.
+- **Ab Stufe:** Die Auswahl wird als Liste der Stufen gespeichert. Eine Stufe, die später dazukommt, öffnet den Beitrag darum nicht von selbst. Bei nur einer Stufe heisst die Wahl «Alle Mitglieder» statt des Namens der Stufe.
+- **Titel und Text** haben ihre Beschriftungen nur für Screenreader, wie auf dem Bild ohne sichtbare Beschriftung.
+- **Bei 1180 bis 1320 px** steht die Vorschau unter den beiden ersten Spalten, darunter alles in einer Spalte.
+
+### Tests
+
+- `pnpm turbo run lint typecheck test` für web und i18n: 6 von 6 Aufgaben grün.
+  - web 486 Tests, i18n 11.
+  - Neu: `studio/editor.test.ts` (15): Verkaufswahl, «Ab Stufe», eigenes Milchglas, Vorschau für Gäste (öffentlich, für Mitglieder, Einzelkauf, Marke, verborgen, gesperrter Text nie in der Vorschau).
+  - Neu in `studio/model.test.ts` (28): Adressen des Editors hin und zurück.
+- `pnpm format:check`: grün.
+- Browser `e2e/beitrag-editor.spec.ts` (Chromium, 1440 und 390 px, mit axe), 4 von 4. Geprüft werden:
+  - Vorschau leer, öffentlich und hinter Milchglas.
+  - Die Vorschau führt nirgends hin.
+  - Stärke, eigenes Milchglas und zurück, verborgen, Handy.
+  - Entwurf bleibt mit Fokus, Adresse und Neuladen.
+  - Warnung beim Verlassen, Veröffentlichen.
+  - Planen ohne Zeit, Verwerfen, Planen in zwei Tagen, «Geplant».
+  - Bild über die Werkzeugleiste und Hinweis bei zweiter Art.
+  - Bei den ersten Läufen fielen Fälle aus. Fast alle waren Fehler im Test: Selektoren, die zweimal trafen; der Kauf über den Einzelpreis ist günstiger als die Stufe; Playwright klickt keine Knöpfe mit `aria-disabled`.
+  - Ein Fehler lag im Produkt: Nach dem ersten Speichern eines neuen Beitrags startete der Editor neu und verlor den Fokus. Das ist behoben.
+- Angepasst: `studio.spec.ts` und `studio-suche.spec.ts` öffnen den Editor statt des Dialogs. Zusammen mit dem Editor 14 von 14.
+- Bestehende Beitrags-Tests von «Mein Bereich» (`beitraege`, `sammlungen`, `mein-bereich`, `milchglas`, `veroeffentlichen`, `kommentare`) nach dem Umbau des Dialogs: 60 von 60.
+- `abnahme/barrierefreiheit` geht jetzt auch durch den leeren Editor: grün. Die beiden Editor-Tests stehen in `abnahme/seiten.ts`.
+- Foto-Ablauf `report/studio-31` mit dem Editor: 2 von 2.
+  - Im ersten Foto war der Titel abgeschnitten, «Veröffentlichen» schwarz statt Pfirsich und die mittlere Spalte zu eng. Alles ist behoben.

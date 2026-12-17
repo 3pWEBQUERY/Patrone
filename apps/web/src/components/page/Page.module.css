@@ -1692,3 +1692,11 @@
 .nameForm {
   margin-top: 16px;
 }
+
+/* The studio's preview of a post (image 6): the fan card, not clickable. */
+.previewPost {
+  scroll-margin-top: 0;
+}
+.previewPost .buy {
+  cursor: default;
+}

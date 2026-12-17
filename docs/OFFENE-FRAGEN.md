@@ -27,6 +27,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-85 | Adresse des Supports, sobald die Domain feststeht (F-23). |
 | F-88 | Entscheiden, ob es «Jetzt auszahlen» geben soll und wer die Gebühr trägt (Gebührenmodell). |
 | F-89 | Sagen, wer «Top-Unterstützer» ist und was ein eigenes Segment können soll. |
+| F-90 | Sagen, ob die Stärke des Milchglases bei drei Stufen bleibt oder in Prozent einstellbar wird. |
 | F-86 | Entscheiden, ob der Namensvergleich aus F-53 entfällt oder ob Aera die Angaben selbst erhebt. |
 
 ## Übersicht
@@ -121,6 +122,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-87~~ | ~~Studio nach den Bildern vom 16.12.2026, Funktionen aus Stufe 2 und 3~~ | – | – | beantwortet |
 | F-88 | «Jetzt auszahlen»: Sofortauszahlung und ihre Gebühr | Teil 10 von Abschnitt 31 | vor Teil 10 | offen |
 | F-89 | Mitglieder: «Top-Unterstützer» und «Segment anlegen» | zwei Knöpfe in Teil 2c von Abschnitt 31 | – | offen |
+| F-90 | Stärke des Milchglases: drei Stufen oder Prozent | nichts | – | offen |
 | F-86 | Namensvergleich beim Auszahlungskonto unter 18 | nichts | vor 29 | offen |
 
 ---
@@ -1708,4 +1710,14 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   - «Segment anlegen»: ein Name und eine Auswahl aus festen Bedingungen (Stufe, Status, Mitglied seit, Gesamtumsatz ab, Herkunft), mit «und» verknüpft. Gespeicherte Segmente erscheinen als weitere Knöpfe und lassen sich als CSV exportieren.
 - **Bis zur Antwort:** Beide Knöpfe fehlen. Alles andere auf dem Bild ist gebaut.
 - **Blockiert:** nur diese beiden Knöpfe in Teil 2c von Abschnitt 31.
+- **Antwort:** offen
+
+### F-90 Stärke des Milchglases: drei Stufen oder Prozent
+- **Frage:** Bleibt die Stärke des Milchglases bei drei Stufen («Leicht», «Mittel», «Stark»), oder soll sie in Prozent einstellbar sein, wie auf dem Bild «Beitrag bearbeiten» (Regler mit «60 %»)?
+- **Hintergrund:**
+  - PRD M-7 nennt drei Stärken. Der Medien-Dienst rechnet für jedes gesperrte Bild genau drei verschwommene Fassungen (`blur-1` bis `blur-3`); der Server liefert nur diese aus, nie das Original (Regel 4).
+  - Eine Stärke in Prozent hiesse: entweder für jeden Wert eine eigene Fassung rechnen und speichern, oder den Prozentwert auf eine der drei Fassungen runden. Das Zweite sähe genau gleich aus wie heute, würde aber eine Genauigkeit vortäuschen, die es nicht gibt.
+- **Vorschlag:** Bei drei Stufen bleiben. Im Editor ist die Stärke ein Regler wie auf dem Bild, mit drei Rasten; neben dem Regler steht der Name der Stufe statt einer Prozentzahl.
+- **Bis zur Antwort:** So gebaut (Teil 3a von Abschnitt 31).
+- **Blockiert:** nichts.
 - **Antwort:** offen

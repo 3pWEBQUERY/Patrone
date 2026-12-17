@@ -112,12 +112,16 @@ test.describe('Studio', () => {
     await expect(page.getByText('Aktive Mitglieder').locator('..')).toContainText('0');
     await expect(page.getByText('Noch keine Zahlungen')).toBeVisible();
 
-    // The checklist's open tasks: the post opens its dialog in the studio.
+    // The checklist's open tasks: the post opens the editor in the studio (image 6).
     await page.getByRole('button', { name: 'Erledigen: Ersten Beitrag veröffentlichen' }).click();
-    const post = page.getByRole('dialog', { name: 'Neuer Beitrag' });
-    await expect(post).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(post).toBeHidden();
+    await expect(page).toHaveURL(/\/studio\/inhalte\/neu$/);
+    await expect(title(page, 'Neuer Beitrag')).toBeFocused();
+    await page
+      .getByRole('navigation', { name: 'Pfad' })
+      .getByRole('link', { name: 'Inhalte' })
+      .click();
+    await expect(title(page, 'Inhalte')).toBeFocused();
+    await go(page, 'Start');
     await expectNoBlockingFindings(page);
 
     // The areas, each at its own address.
@@ -395,10 +399,13 @@ test.describe('Studio', () => {
       planned.getByRole('list', { name: 'Diese Woche' }).getByRole('listitem'),
     ).toHaveCount(7);
     await planned.getByRole('button', { name: 'Studio-Tagebuch 12' }).click();
-    const scheduled = page.getByRole('dialog', { name: 'Beitrag bearbeiten' });
-    await expect(scheduled.getByLabel('Titel', { exact: true })).toHaveValue('Studio-Tagebuch 12');
-    await page.keyboard.press('Escape');
-    await expect(scheduled).toBeHidden();
+    await expect(title(page, 'Beitrag bearbeiten')).toBeFocused();
+    await expect(page).toHaveURL(/\/studio\/inhalte\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('textbox', { name: 'Titel', exact: true })).toHaveValue(
+      'Studio-Tagebuch 12',
+    );
+    await page.goBack();
+    await expect(title(page, 'Inhalte')).toBeVisible();
     await expect(page.getByRole('region', { name: 'Sammlungen', exact: true })).toContainText(
       'Noch keine Sammlung.',
     );
@@ -406,13 +413,20 @@ test.describe('Studio', () => {
 
     // A title opens the post as on the page.
     await page.getByRole('button', { name: 'Noch geheim', exact: true }).click();
-    const edit = page.getByRole('dialog', { name: 'Beitrag bearbeiten' });
-    await expect(edit.getByLabel('Titel', { exact: true })).toHaveValue('Noch geheim');
-    await page.keyboard.press('Escape');
-    await expect(edit).toBeHidden();
+    await expect(page.getByRole('textbox', { name: 'Titel', exact: true })).toHaveValue(
+      'Noch geheim',
+    );
+    await page
+      .getByRole('navigation', { name: 'Pfad' })
+      .getByRole('link', { name: 'Inhalte' })
+      .click();
+    await expect(title(page, 'Inhalte')).toBeFocused();
     await page.getByRole('button', { name: 'Beitrag schreiben' }).click();
-    await expect(page.getByRole('dialog', { name: 'Neuer Beitrag' })).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(title(page, 'Neuer Beitrag')).toBeFocused();
+    await page
+      .getByRole('navigation', { name: 'Pfad' })
+      .getByRole('link', { name: 'Inhalte' })
+      .click();
     await expectNoBlockingFindings(page);
 
     // The offers: the tier from the onboarding, an empty shop, the tip amounts.

@@ -82,6 +82,7 @@ import {
 } from '../page/payouts';
 import { useAccessText } from '../page/PostCards';
 import { SearchArea, SideSearch } from './Search';
+import { PostEditorArea, type StudioPostActions } from './PostEditor';
 import { accessLabel } from '../page/posts';
 import {
   checkDiscount,
@@ -92,6 +93,7 @@ import {
   STUDIO_ICONS,
   studioPath,
   type DiscountForm,
+  type EditedPost,
   type MembershipSettingsView,
   type MemberView,
   plannedWeek,
@@ -132,10 +134,7 @@ function useLatest<T>(value: T): RefObject<T> {
 
 /** What the studio can open in «Mein Bereich»: the same dialogs as on the page. */
 export type StudioDialog =
-  | { kind: 'tier' | 'product'; id: string | null }
-  | { kind: 'post'; post: PostEditView | null }
-  | { kind: 'collections' }
-  | { kind: 'look' };
+  { kind: 'tier' | 'product'; id: string | null } | { kind: 'collections' } | { kind: 'look' };
 
 /** A change on the card «Entdecken» (F-29). */
 export interface DiscoveryChange {
@@ -153,6 +152,14 @@ export interface StudioProps {
   /** Goes to an area; `replace` when the address only corrects the one asked for. */
   onArea: (area: StudioArea, replace?: boolean) => void;
   onOpen: (dialog: StudioDialog) => void;
+  /** The post in «Beitrag bearbeiten» (F-87, image 6); null shows the list of «Inhalte». */
+  post: EditedPost | null;
+  /** Opens a post in the editor, or goes back to «Inhalte» (null). */
+  onPost: (post: EditedPost | null, replace?: boolean) => void;
+  /** Saving, the price templates and deleting of posts, as on the page. */
+  postActions: StudioPostActions;
+  /** The editor holds changes not saved yet: leaving asks first. */
+  onDirty: (dirty: boolean) => void;
   /** An open task of the checklist: done on the page. */
   onTask: (action: TaskAction) => void;
   onTipSet: (id: TipSetId) => void;
@@ -181,7 +188,6 @@ export function Studio(props: StudioProps) {
   const { view, area, onArea } = props;
   const t = useTranslations('studio');
   const general = useGeneralError();
-  const toast = useToast();
   const [studio, setStudio] = useState<StudioView | null>(null);
   const [failed, setFailed] = useState(false);
   const { creatorId } = view;
@@ -209,6 +215,19 @@ export function Studio(props: StudioProps) {
   }, [creatorId, attempt, view.tiers, view.products, view.posts, view.sections, view.collections]);
 
   const shown = studio === null ? area : shownArea(area, studio.nav);
+  // «Beitrag bearbeiten» stands in the place of «Inhalte» (F-87, image 6).
+  const editing = shown === 'content' && search === null ? props.post : null;
+  const editingKey = editing === null ? null : editing === 'new' ? 'new' : editing.id;
+  // Each post opened gets an editor of its own; a new post that got its id on
+  // its first save keeps the one it has, with its focus and its state.
+  const [editorSession, setEditorSession] = useState({ key: editingKey, count: 0 });
+  if (editorSession.key !== editingKey) {
+    const named = editorSession.key === 'new' && editingKey !== null && editingKey !== 'new';
+    setEditorSession({
+      key: editingKey,
+      count: named ? editorSession.count : editorSession.count + 1,
+    });
+  }
   useEffect(() => {
     if (shown !== area) onArea(shown, true);
   }, [shown, area, onArea]);
@@ -216,13 +235,17 @@ export function Studio(props: StudioProps) {
   // A new area: its title takes the focus, as in the template.
   const heading = useRef<HTMLHeadingElement>(null);
   const first = useRef(true);
+  const lastEdited = useRef(editingKey);
   useEffect(() => {
-    if (first.current) {
+    // A new post that got its id on its first save stays where it is.
+    const named = lastEdited.current === 'new' && editingKey !== null && editingKey !== 'new';
+    lastEdited.current = editingKey;
+    if (first.current || named) {
       first.current = false;
       return;
     }
     heading.current?.focus({ preventScroll: true });
-  }, [shown, search]);
+  }, [shown, search, editingKey]);
 
   if (studio === null) {
     return (
@@ -265,11 +288,10 @@ export function Studio(props: StudioProps) {
     setPrefill(text);
     if (next !== area) onArea(next);
   };
-  async function openPost(postId: string) {
-    const result = await callApi<PostEditView>(`/v1/creators/${creatorId}/studio/posts/${postId}`);
-    if (result.ok) props.onOpen({ kind: 'post', post: result.data });
-    else toast.show(general(result.code));
-  }
+  const openPost = (postId: string) => {
+    setSearch(null);
+    props.onPost({ id: postId });
+  };
   const panel = {
     heading,
     studio,
@@ -306,7 +328,20 @@ export function Studio(props: StudioProps) {
         ) : (
           <>
             {shown === 'start' && <StartArea {...panel} />}
-            {shown === 'content' && <ContentArea {...panel} />}
+            {shown === 'content' && editing !== null && (
+              <PostEditorArea
+                key={editorSession.count}
+                heading={heading}
+                edited={editing}
+                view={view}
+                csrfToken={props.csrfToken}
+                actions={props.postActions}
+                onSavedNew={(id) => props.onPost({ id }, true)}
+                onBack={() => props.onPost(null)}
+                onDirty={props.onDirty}
+              />
+            )}
+            {shown === 'content' && editing === null && <ContentArea {...panel} />}
             {shown === 'offers' && <OffersArea {...panel} />}
             {shown === 'community' && <CommunityArea {...panel} conversation={conversation} />}
             {shown === 'live' && <LiveArea {...panel} />}
@@ -675,18 +710,13 @@ function StartArea({ heading, studio, setStudio, view, onTask, onArea, csrfToken
 
 // ── Content (ST-6 «Inhalte», I-5 collections) ────────────────────────────
 
-function ContentArea({ heading, studio, view, onOpen, general, prefill }: PanelProps) {
+function ContentArea({ heading, studio, view, onOpen, onPost, general, prefill }: PanelProps) {
   const t = useTranslations('studio');
   const postsOn = studio.areasOn.includes('posts');
   const [filter, setFilter] = useState<PostFilterKind>('all');
   const [search, setSearch] = useState(prefill);
   const write = (
-    <Button
-      size="small"
-      icon="plus"
-      data-create="post"
-      onClick={() => onOpen({ kind: 'post', post: null })}
-    >
+    <Button size="small" icon="plus" data-create="post" onClick={() => onPost('new')}>
       {t('content.write')}
     </Button>
   );
@@ -741,7 +771,7 @@ function ContentArea({ heading, studio, view, onOpen, general, prefill }: PanelP
               <StudioPosts
                 studio={studio}
                 view={view}
-                onOpen={onOpen}
+                onPost={onPost}
                 general={general}
                 write={write}
                 filter={filter}
@@ -749,7 +779,7 @@ function ContentArea({ heading, studio, view, onOpen, general, prefill }: PanelP
               />
             </Card>
             <div className={styles.stack}>
-              <PlannedCard studio={studio} view={view} onOpen={onOpen} general={general} />
+              <PlannedCard studio={studio} onPost={onPost} />
               <CollectionsCard collections={view.collections} onOpen={onOpen} />
             </div>
           </div>
@@ -762,32 +792,15 @@ function ContentArea({ heading, studio, view, onOpen, general, prefill }: PanelP
 /** «Geplant»: this week from Monday, and the next scheduled posts (F-87). */
 function PlannedCard({
   studio,
-  view,
-  onOpen,
-  general,
+  onPost,
 }: {
   studio: StudioView;
-  view: PageEditorView;
-  onOpen: (dialog: StudioDialog) => void;
-  general: (code: string) => string;
+  onPost: (post: EditedPost) => void;
 }) {
   const t = useTranslations('studio.content');
   const format = useFormatter();
-  const toast = useToast();
   const now = useNow();
-  const [opening, setOpening] = useState<string | null>(null);
   const week = plannedWeek(studio.upcoming, now);
-
-  async function open(postId: string) {
-    if (opening !== null) return;
-    setOpening(postId);
-    const result = await callApi<PostEditView>(
-      `/v1/creators/${view.creatorId}/studio/posts/${postId}`,
-    );
-    setOpening(null);
-    if (result.ok) onOpen({ kind: 'post', post: result.data });
-    else toast.show(general(result.code));
-  }
 
   return (
     <Card title={t('planned')}>
@@ -827,8 +840,7 @@ function PlannedCard({
                 type="button"
                 className={styles.link}
                 data-planned-post={post.postId}
-                aria-busy={opening === post.postId || undefined}
-                onClick={() => void open(post.postId)}
+                onClick={() => onPost({ id: post.postId })}
               >
                 {post.title}
               </button>
@@ -913,7 +925,7 @@ function PostThumb({ creatorId, post }: { creatorId: string; post: PostEditView 
 function StudioPosts({
   studio,
   view,
-  onOpen,
+  onPost,
   general,
   write,
   filter,
@@ -921,7 +933,7 @@ function StudioPosts({
 }: {
   studio: StudioView;
   view: PageEditorView;
-  onOpen: (dialog: StudioDialog) => void;
+  onPost: (post: EditedPost) => void;
   general: (code: string) => string;
   write: ReactNode;
   filter: PostFilterKind;
@@ -1035,7 +1047,7 @@ function StudioPosts({
                           <button
                             type="button"
                             className={styles.link}
-                            onClick={() => onOpen({ kind: 'post', post })}
+                            onClick={() => onPost({ id: post.id })}
                           >
                             {post.title}
                           </button>

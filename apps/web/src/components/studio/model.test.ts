@@ -15,7 +15,11 @@ import {
   memberRowStatus,
   membersQuery,
   notePreview,
+  placeOfPath,
+  placeOfSlugs,
+  placePath,
   plannedWeek,
+  postEditorPath,
   postPictureOf,
   postsQuery,
   postStateAt,
@@ -72,6 +76,30 @@ describe('studio addresses', () => {
     expect(areaOfSlugs([''])).toBeNull();
     expect(areaOfSlugs(['start'])).toBeNull();
     expect(areaOfSlugs(['inhalte', 'x'])).toBeNull();
+  });
+
+  it('gives the post editor its own path below «Inhalte» (F-87, image 6)', () => {
+    const id = '0193f2a4-7c1e-7d55-9a0b-1c2d3e4f5a6b';
+    expect(postEditorPath('new')).toBe('/studio/inhalte/neu');
+    expect(postEditorPath({ id })).toBe(`/studio/inhalte/${id}`);
+    expect(placeOfPath('/studio/inhalte/neu')).toEqual({ area: 'content', post: 'new' });
+    expect(placeOfPath(`/studio/inhalte/${id}/`)).toEqual({ area: 'content', post: { id } });
+    expect(placeOfSlugs(['inhalte', id])).toEqual({ area: 'content', post: { id } });
+    expect(placeOfPath('/studio')).toEqual({ area: 'start', post: null });
+    expect(placeOfPath('/studio/mitglieder')).toEqual({ area: 'members', post: null });
+    for (const area of STUDIO_AREAS) {
+      expect(placeOfPath(placePath({ area, post: null }))).toEqual({ area, post: null });
+    }
+    expect(placePath({ area: 'content', post: { id } })).toBe(`/studio/inhalte/${id}`);
+  });
+
+  it('knows no other editor path', () => {
+    expect(placeOfPath('/studio/inhalte/x')).toBeNull();
+    expect(placeOfPath('/studio/inhalte/NEU')).toBeNull();
+    expect(placeOfPath('/studio/mitglieder/neu')).toBeNull();
+    expect(placeOfPath('/studio/inhalte/neu/mehr')).toBeNull();
+    expect(placeOfPath('/studio/inhalte/0193F2A4-7C1E-7D55-9A0B-1C2D3E4F5A6B')).toBeNull();
+    expect(placeOfPath('/mein-bereich')).toBeNull();
   });
 
   it('shows the start while the navigation lacks the area asked for (SN-2)', () => {

@@ -51,7 +51,9 @@ import { priceText as plainAmount, type MediaRef, type MediaStatus } from '../on
 import { useGeneralError } from '../onboarding/steps/common';
 import { PICTURE_TYPES, type PagePicturePurpose, type PicturePurpose } from '../onboarding/upload';
 import { Studio, type DiscoveryChange, type StudioDialog } from '../studio/Studio';
-import { areaOfPath, studioPath } from '../studio/model';
+import { placeOfPath, placePath, postEditorPath, type EditedPost } from '../studio/model';
+import type { EditedPostSaved } from '../studio/editor';
+import { LeaveEditorDialog, type StudioPostActions } from '../studio/PostEditor';
 import { isTransient, useSaving, type TrackOptions } from '../saving';
 import { CreatorBar, type Mode } from './CreatorBar';
 import { Avatar, Calls, Cover, FanPage, MadeWith, Tabs, TypesLine } from './FanPage';
@@ -183,6 +185,8 @@ export interface MyAreaProps {
   initialMode?: 'page' | 'studio';
   /** The studio's area the address asks for. */
   initialArea?: StudioArea;
+  /** The post the address opens in «Beitrag bearbeiten» (F-87). */
+  initialPost?: EditedPost | null;
   /** Back from the payment provider's pages (`?auszahlung=…`). */
   payoutReturn?: PayoutReturn | null;
 }
@@ -208,6 +212,7 @@ function Editor({
   secondFactor,
   initialMode = 'page',
   initialArea = 'start',
+  initialPost = null,
   payoutReturn = null,
 }: MyAreaProps) {
   const t = useTranslations('page');
@@ -222,6 +227,18 @@ function Editor({
   const [about, setAbout] = useState(initial.about);
   const [mode, setMode] = useState<Mode>(initialMode);
   const [studioArea, setStudioArea] = useState<StudioArea>(initialArea);
+  const [studioPost, setStudioPost] = useState<EditedPost | null>(initialPost);
+  // «Beitrag bearbeiten» holds changes not saved yet: leaving asks first (F-87).
+  const editorDirty = useRef(false);
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  /** Does what leaves the editor, once its changes may go. */
+  const guarded = useCallback((action: () => void) => {
+    if (editorDirty.current) setLeaving(() => action);
+    else action();
+  }, []);
+  const onEditorDirty = useCallback((dirty: boolean) => {
+    editorDirty.current = dirty;
+  }, []);
   const [fan, setFan] = useState<PublicPageView | null>(null);
   const [loadingFan, setLoadingFan] = useState(false);
   const saving = useSaving();
@@ -346,8 +363,12 @@ function Editor({
     else window.history.pushState(null, '', path);
   }
 
-  async function changeMode(next: Mode) {
+  function changeMode(next: Mode) {
     if (next === mode || loadingFan) return;
+    guarded(() => void switchMode(next));
+  }
+
+  async function switchMode(next: Mode) {
     if (next === 'page') {
       setMode('page');
       address(MY_AREA_PATH);
@@ -358,7 +379,7 @@ function Editor({
     if (next === 'studio') {
       flushText();
       setMode('studio');
-      address(studioPath(studioArea));
+      address(placePath({ area: studioArea, post: studioPost }));
       window.scrollTo(0, 0);
       toast.announce(t('modeStudioAnnounce'));
       return;
@@ -381,26 +402,65 @@ function Editor({
   }
 
   // ── Studio (SN-1): each area has its own address ─────────────────────
-  const goArea = useCallback((next: StudioArea, replace = false) => {
-    setStudioArea(next);
-    const path = studioPath(next);
+  // The editor's address, for coming back to it when leaving waits for an answer.
+  const editorPath = useRef<string | null>(null);
+  useEffect(() => {
+    editorPath.current =
+      mode === 'studio' && studioPost !== null ? postEditorPath(studioPost) : null;
+  }, [mode, studioPost]);
+  const goPlace = useCallback((area: StudioArea, post: EditedPost | null, replace: boolean) => {
+    setStudioArea(area);
+    setStudioPost(post);
+    const path = placePath({ area, post });
     if (window.location.pathname !== path) {
       if (replace) window.history.replaceState(null, '', path);
       else window.history.pushState(null, '', path);
     }
     if (!replace) window.scrollTo(0, 0);
   }, []);
+  const goArea = useCallback(
+    (next: StudioArea, replace = false) => {
+      // Correcting the address leaves the editor alone; going elsewhere asks first.
+      if (replace) goPlace(next, next === 'content' ? studioPost : null, true);
+      else guarded(() => goPlace(next, null, false));
+    },
+    [goPlace, guarded, studioPost],
+  );
+  /** «Beitrag bearbeiten» for a post, or back to «Inhalte» (null). */
+  const goPost = useCallback(
+    (post: EditedPost | null, replace = false) => {
+      // A new post that got its id has nothing to leave.
+      if (replace) goPlace('content', post, true);
+      else guarded(() => goPlace('content', post, false));
+    },
+    [goPlace, guarded],
+  );
 
   // Back and forward move between the modes and areas they left.
   useEffect(() => {
-    const onPop = () => {
-      const area = areaOfPath(window.location.pathname);
-      if (area !== null) {
-        setStudioArea(area);
+    const apply = (pathname: string) => {
+      const place = placeOfPath(pathname);
+      if (place !== null) {
+        setStudioArea(place.area);
+        setStudioPost(place.post);
         setMode('studio');
-      } else if (window.location.pathname === MY_AREA_PATH) {
+      } else if (pathname === MY_AREA_PATH) {
         setMode((current) => (current === 'studio' ? 'page' : current));
       }
+    };
+    const onPop = () => {
+      const target = window.location.pathname;
+      if (!editorDirty.current) {
+        apply(target);
+        return;
+      }
+      // The editor stays until its changes may go; the address follows the choice.
+      const editor = editorPath.current;
+      if (editor !== null) window.history.pushState(null, '', editor);
+      setLeaving(() => () => {
+        window.history.pushState(null, '', target);
+        apply(target);
+      });
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -827,20 +887,24 @@ function Editor({
   const [bulkIds, setBulkIds] = useState<readonly string[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  /** Saves a post from its dialog, and the defaults if asked; null once saved. */
-  async function savePost(
+  /** Saves a post, and the defaults if asked: its id and what to tell, or the API's code. */
+  async function storePost(
     id: string | null,
     body: PostBodyToSave,
     defaults: PostDefaultsBody | null,
-  ): Promise<string | null> {
+  ): Promise<EditedPostSaved> {
     const path = `${creatorBase}/posts`;
     const result =
       id === null
         ? await request<{ id: string; page: PageEditorView }>(path, 'POST', body).then((created) =>
-            created.ok ? { ...created, data: created.data.page } : created,
+            created.ok
+              ? { ok: true as const, id: created.data.id, data: created.data.page }
+              : created,
           )
-        : await request<PageEditorView>(`${path}/${id}`, 'PUT', body);
-    if (!result.ok) return result.code;
+        : await request<PageEditorView>(`${path}/${id}`, 'PUT', body).then((saved) =>
+            saved.ok ? { ok: true as const, id, data: saved.data } : saved,
+          );
+    if (!result.ok) return { ok: false, code: result.code };
     showOffers(result.data);
     let message = postT('draftSaved');
     if (body.status === 'published') message = postT('published');
@@ -855,7 +919,18 @@ function Editor({
       if (saved.ok) showTemplates(saved.data);
       else message = `${message} ${general(saved.code)}`;
     }
-    afterDialog.current = { message, section: 'posts' };
+    return { ok: true, id: result.id, message };
+  }
+
+  /** Saves a post from its dialog; null once saved. */
+  async function savePost(
+    id: string | null,
+    body: PostBodyToSave,
+    defaults: PostDefaultsBody | null,
+  ): Promise<string | null> {
+    const saved = await storePost(id, body, defaults);
+    if (!saved.ok) return saved.code;
+    afterDialog.current = { message: saved.message, section: 'posts' };
     return null;
   }
 
@@ -1089,7 +1164,9 @@ function Editor({
         return;
       }
       case 'post':
-        openDialog('post', null);
+        // The studio writes posts in «Beitrag bearbeiten» (F-87).
+        if (mode === 'studio') goPost('new');
+        else openDialog('post', null);
         return;
       case 'tiers':
         openDialog('tier', view.tiers.find((tier) => tier.benefits.length === 0)?.id ?? null);
@@ -1389,11 +1466,23 @@ function Editor({
   }
 
   // ── Studio: the same dialogs, tasks and settings as the page ─────────
+  /** Posts in «Beitrag bearbeiten» (F-87): saved and deleted as from the page's dialog. */
+  const postActions: StudioPostActions = {
+    save: async (id, body, defaults) => {
+      const saved = await storePost(id, body, defaults);
+      if (saved.ok) toast.show(saved.message);
+      return saved;
+    },
+    templates: templateActions,
+    remove: (id) => {
+      editorDirty.current = false;
+      goPost(null);
+      void deletePost(id);
+    },
+  };
+
   function openFromStudio(request: StudioDialog) {
     switch (request.kind) {
-      case 'post':
-        openDialog('post', request.post?.id ?? null, request.post ?? undefined);
-        return;
       case 'collections':
         openDialog('collections', null);
         return;
@@ -1450,7 +1539,10 @@ function Editor({
       <CreatorBar
         mode={loadingFan ? 'fan' : mode}
         onMode={(next) => void changeMode(next)}
-        onCreate={(kind) => openDialog(kind, null)}
+        onCreate={(kind) => {
+          if (kind === 'post' && mode === 'studio') goPost('new');
+          else openDialog(kind, null);
+        }}
         save={saving}
         live={view.status === 'live'}
         // One highlighted action per view: once the page can go live, «Erstellen» steps back.
@@ -1491,6 +1583,10 @@ function Editor({
             secondFactor={secondFactor}
             onArea={goArea}
             onOpen={openFromStudio}
+            post={studioPost}
+            onPost={goPost}
+            postActions={postActions}
+            onDirty={onEditorDirty}
             onTask={taskFromStudio}
             onTipSet={chooseTipSet}
             onMainCurrency={changeMainCurrency}
@@ -1717,6 +1813,16 @@ function Editor({
         />
       )}
       {dialog?.kind === 'consent' && <ConsentDialog launch={view.launch} onClosed={dialogClosed} />}
+      {leaving !== null && (
+        <LeaveEditorDialog
+          onStay={() => setLeaving(null)}
+          onLeave={() => {
+            editorDirty.current = false;
+            setLeaving(null);
+            leaving();
+          }}
+        />
+      )}
       {dialog?.kind === 'payout' && (
         <PayoutDialog
           creatorId={creatorId}

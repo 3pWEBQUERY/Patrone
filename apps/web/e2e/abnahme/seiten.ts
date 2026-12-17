@@ -537,6 +537,16 @@ export const PAGES: readonly PageEntry[] = [
         test: 'lists, finds and notes the members and exports them',
       },
       {
+        state: 'a post in the editor: preview, draft, glass',
+        spec: 'beitrag-editor.spec.ts',
+        test: 'writes a post with the guests’ preview, keeps the draft and publishes it',
+      },
+      {
+        state: 'a post with a picture in the editor',
+        spec: 'beitrag-editor.spec.ts',
+        test: 'plans a post, discards changes on leaving and takes pictures',
+      },
+      {
         state: 'posts and offers',
         spec: 'studio.spec.ts',
         test: 'shows the posts and offers and opens them for editing',

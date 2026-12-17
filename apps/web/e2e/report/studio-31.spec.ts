@@ -209,6 +209,51 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     if (width === 1440) await pair(page, area.name, area.image, shot);
   }
 
+  // «Beitrag bearbeiten» (part 3a, image 6): the planned post with a picture,
+  // for members or once for CHF 9. Nothing is saved; the photo shows the editor.
+  await page.goto('/studio/inhalte');
+  await page.addStyleTag({ content: HIDE_TOASTS });
+  await page
+    .getByRole('region', { name: 'Geplant', exact: true })
+    .getByRole('button', { name: 'Studio-Tagebuch 12: Neues Set' })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Beitrag bearbeiten' })).toBeVisible();
+  const chooser = page.waitForEvent('filechooser');
+  await page
+    .getByRole('toolbar', { name: 'Werkzeuge' })
+    .getByRole('button', { name: 'Bilder hinzufügen' })
+    .click();
+  await (await chooser).setFiles(`${repo}apps/web/public/beispiele/atelier-kobalt.jpg`);
+  await expect(page.getByText('Wird geprüft …')).toHaveCount(0, { timeout: 60_000 });
+  await page.getByRole('radio', { name: 'Mitglieder oder Einzelkauf', exact: true }).check();
+  await page.getByLabel('Einzelpreis').fill('9');
+  await page.getByRole('button', { name: 'Desktop' }).click();
+  await expect(
+    page.getByRole('region', { name: 'So sehen es Nicht-Mitglieder' }).locator('img'),
+  ).not.toHaveCount(0);
+  await page.locator(':focus').evaluate((element) => (element as HTMLElement).blur());
+  await page.waitForTimeout(600);
+  {
+    const shot = await page.screenshot({ type: 'png', fullPage: width !== 1440, caret: 'initial' });
+    await page.screenshot({
+      path: `${out}beitrag-bearbeiten-${width}-aera.jpg`,
+      type: 'jpeg',
+      quality: 80,
+      fullPage: true,
+      caret: 'initial',
+    });
+    if (width === 1440) await pair(page, 'beitrag-bearbeiten', '06-beitrag-bearbeiten', shot);
+  }
+  // Leaving the changes unsaved asks first; they are discarded.
+  await page
+    .getByRole('navigation', { name: 'Pfad' })
+    .getByRole('link', { name: 'Inhalte' })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Änderungen verwerfen?' })
+    .getByRole('button', { name: 'Änderungen verwerfen' })
+    .click();
+
   // The side panel's search (part 2e): the two paying members and their payments.
   await page.goto('/studio');
   await page.addStyleTag({ content: HIDE_TOASTS });

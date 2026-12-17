@@ -114,10 +114,16 @@ test.describe('Studio › Suchen', () => {
     // The post opens in the editor, as from «Inhalte».
     await search(page, word);
     await posts.getByRole('button', { name: `Session ${word}` }).click();
-    const editor = page.getByRole('dialog', { name: 'Beitrag bearbeiten' });
-    await expect(editor).toBeVisible();
-    await editor.getByRole('button', { name: 'Schliessen' }).first().click();
-    await expect(editor).toBeHidden();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Beitrag bearbeiten', exact: true }),
+    ).toBeFocused();
+    await expect(page.getByRole('textbox', { name: 'Titel', exact: true })).toHaveValue(
+      `Session ${word}`,
+    );
+    await page
+      .getByRole('navigation', { name: 'Pfad' })
+      .getByRole('link', { name: 'Inhalte' })
+      .click();
 
     // The paid message by the fan's address, with its deductions.
     await search(page, person.email);

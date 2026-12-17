@@ -309,6 +309,51 @@ export function areaOfPath(pathname: string): StudioArea | null {
   return areaOfSlugs(trimmed.slice(STUDIO_PATH.length + 1).split('/'));
 }
 
+// ── The post editor (F-87, image 6) ─────────────────────────────────────
+
+/** The slug of a post not saved yet: /studio/inhalte/neu. */
+const NEW_POST_SLUG = 'neu';
+
+/** A post in the editor: a new one, or a saved one by its id. */
+export type EditedPost = 'new' | { readonly id: string };
+
+/** Where the studio is: an area, and in «Inhalte» perhaps a post in the editor. */
+export interface StudioPlace {
+  readonly area: StudioArea;
+  readonly post: EditedPost | null;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** «Beitrag bearbeiten» has its own path below «Inhalte». */
+export function postEditorPath(post: EditedPost): string {
+  return `${studioPath('content')}/${post === 'new' ? NEW_POST_SLUG : post.id}`;
+}
+
+/** The path of a place: an area's, or the editor's. */
+export function placePath(place: StudioPlace): string {
+  return place.post === null ? studioPath(place.area) : postEditorPath(place.post);
+}
+
+/** The place of a path's slugs below /studio, or null for none of the studio's. */
+export function placeOfSlugs(slugs: readonly string[]): StudioPlace | null {
+  if (slugs.length === 2 && slugs[0] === SLUGS.content) {
+    const slug = slugs[1] ?? '';
+    if (slug === NEW_POST_SLUG) return { area: 'content', post: 'new' };
+    return UUID.test(slug) ? { area: 'content', post: { id: slug } } : null;
+  }
+  const area = areaOfSlugs(slugs);
+  return area === null ? null : { area, post: null };
+}
+
+/** The place of a whole path, or null when it is not the studio's. */
+export function placeOfPath(pathname: string): StudioPlace | null {
+  const trimmed = pathname.replace(/\/+$/, '');
+  if (trimmed === STUDIO_PATH) return { area: 'start', post: null };
+  if (!trimmed.startsWith(`${STUDIO_PATH}/`)) return null;
+  return placeOfSlugs(trimmed.slice(STUDIO_PATH.length + 1).split('/'));
+}
+
 /** The area shown: the one asked for while the navigation has it, else the start. */
 export function shownArea(wanted: StudioArea, nav: readonly StudioArea[]): StudioArea {
   return nav.includes(wanted) ? wanted : 'start';
