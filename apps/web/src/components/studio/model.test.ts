@@ -11,6 +11,7 @@ import {
   exportPath,
   featureState,
   memberEventText,
+  memberHistory,
   memberInitials,
   memberRowStatus,
   membersQuery,
@@ -162,6 +163,33 @@ describe('members', () => {
     expect(memberRowStatus({ status: 'canceled', since: '2026-12-15T10:00:00Z' }, now)).toBe(
       'canceled',
     );
+  });
+
+  it('puts the months given among the bookings of the history, the newest first', () => {
+    const booking = (id: string, bookedAt: string): MemberEventView => ({
+      id,
+      kind: 'payment',
+      reverses: null,
+      bookedAt,
+      revenueKind: 'membership',
+      subject: 'Studio-Pass',
+      previousTier: null,
+    });
+    const gift = {
+      id: 'g',
+      givenAt: '2026-12-10T09:00:00Z',
+      dueBefore: '2027-01-01T00:00:00Z',
+      dueAfter: '2027-02-01T00:00:00Z',
+    };
+    const entries = memberHistory({
+      history: [booking('new', '2026-12-12T10:00:00Z'), booking('old', '2026-12-01T10:00:00Z')],
+      gifts: [gift],
+    });
+    expect(
+      entries.map((entry) => (entry.kind === 'gift' ? entry.gift.id : entry.event.id)),
+    ).toEqual(['new', 'g', 'old']);
+    expect(entries[1]).toEqual({ kind: 'gift', at: gift.givenAt, gift });
+    expect(memberHistory({ history: [], gifts: [] })).toEqual([]);
   });
 
   it('tells each booking of the history', () => {

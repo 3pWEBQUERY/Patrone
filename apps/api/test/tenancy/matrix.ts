@@ -1416,6 +1416,14 @@ export const MATRIX: Readonly<Record<string, MatrixEntry>> = {
       },
     ],
   },
+  'POST /v1/creators/:creatorId/members/:userId/gift': {
+    tenancy: 'creator',
+    auth: 'signed_in',
+    // Moving the payment of A's member.
+    probes: (world) => [
+      { method: 'POST', url: `/v1/creators/${world.a.creatorId}/members/${world.a.fanId}/gift` },
+    ],
+  },
   'GET /v1/creators/:creatorId/exports/members.csv': {
     tenancy: 'creator',
     auth: 'second_factor',

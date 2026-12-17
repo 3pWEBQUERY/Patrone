@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { addMonths } from '@aera/domain';
 import { ProviderError } from '../src/index.js';
 import { createMemoryProvider } from '../src/testing.js';
 
@@ -88,6 +89,52 @@ describe('the memory provider for memberships', () => {
     ).toBe(customerId);
     expect(provider.planPrices.get(price)?.amount).toBe(500);
     expect(() => provider.completeMembershipCheckout(checkout.id, { kind: 'paid' })).toThrow();
+  });
+
+  it('moves the next payment a month later with an invoice of nothing (F-92, point 4)', async () => {
+    const { provider, subscription } = await joined('card');
+    const due = subscription.periodEnd as Date;
+    const until = addMonths(due, 1);
+    const moved = await provider.moveNextPayment({
+      id: subscription.id,
+      until,
+      idempotencyKey: 'gift/1',
+    });
+    expect(moved).toMatchObject({
+      status: 'trialing',
+      periodEnd: until,
+      trialEnd: until,
+      giftUntil: until,
+    });
+    expect(await provider.retrieveInvoice(moved.latestInvoiceId as string)).toMatchObject({
+      status: 'paid',
+      total: 0,
+      amountPaid: 0,
+      billingReason: 'subscription_update',
+      periodEnd: until,
+    });
+    // A retry changes nothing; an earlier day is refused.
+    expect(
+      await provider.moveNextPayment({ id: subscription.id, until, idempotencyKey: 'gift/1' }),
+    ).toEqual(moved);
+    await expect(
+      provider.moveNextPayment({ id: subscription.id, until: due, idempotencyKey: 'gift/2' }),
+    ).rejects.toThrow(/later day/);
+    const renewed = provider.renew(subscription.id);
+    expect(renewed.subscription).toMatchObject({ status: 'active', periodStart: until });
+    expect(renewed.invoice).toMatchObject({ amountPaid: 500, periodStart: until });
+  });
+
+  it('moves no payment past a planned change', async () => {
+    const { provider, subscription } = await joined('card');
+    await provider.schedulePause({ id: subscription.id, months: 1, idempotencyKey: 'pause/1' });
+    await expect(
+      provider.moveNextPayment({
+        id: subscription.id,
+        until: addMonths(subscription.periodEnd as Date, 1),
+        idempotencyKey: 'gift/3',
+      }),
+    ).rejects.toThrow(/planned change/);
   });
 
   it('begins a trial with an invoice of nothing and charges the price when it ends (F-92)', async () => {

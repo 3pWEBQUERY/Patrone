@@ -39,6 +39,7 @@ import { viewerFor } from '@aera/access';
 import { viewerOf } from '../auth/session.js';
 import { ApiError } from '../errors.js';
 import { creatorIsMinor } from '../launch.js';
+import { memberGiftsOf } from '../gifts.js';
 import { editorOf, editorView, notFound } from '../page-view.js';
 import {
   decodeCursor,
@@ -490,18 +491,20 @@ export const studioRoutes: FastifyPluginAsyncZod<StudioRouteDeps> = async (app, 
       const member = await app.access.memberOf(requester, tenant.creatorId, request.params.userId);
       if (member === null) throw notFound();
       const { userId } = member;
-      const [names, origins, revenue, figures, conversation] = await Promise.all([
+      const [names, origins, revenue, figures, conversation, gifts] = await Promise.all([
         tierNames(tenant, [member.tierId]),
         db.origins.ofMembers(tenant.creatorId, [userId]),
         memberRevenueOf(db, tenant, [userId]),
         memberFiguresOf(db, tenant.creatorId, userId),
         tenant.conversation.findFirst({ where: { fanId: userId }, select: { id: true } }),
+        memberGiftsOf(tenant, userId, now()),
       ]);
       return {
         ...memberViewOf(member, names, origins),
         revenue: paidBy(revenue, userId),
         ...figures,
         conversationId: conversation?.id ?? null,
+        ...gifts,
       };
     },
   );

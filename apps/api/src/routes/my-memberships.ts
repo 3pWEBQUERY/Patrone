@@ -35,7 +35,6 @@ import {
   addMonths,
   CANCEL_REASONS,
   discountRuns,
-  inTrial,
   cancelTiming,
   canUndoCancel,
   changePlan,
@@ -53,7 +52,6 @@ import {
   retentionOffer,
   SUBSCRIPTION_STATUSES,
   type CancelReason,
-  type MembershipFacts,
   type MembershipInterval,
   type MembershipPlan,
   type PauseMonths,
@@ -69,6 +67,7 @@ import type { EmailOutbox } from '../email-outbox.js';
 import {
   callProvider,
   conflict,
+  factsOf,
   planPriceOf,
   providerPriceFor,
   sendMembershipNotice,
@@ -131,6 +130,7 @@ const PAUSE_PROBLEMS = [
   'scheduled',
   'pause_limit',
   'trial',
+  'gift',
   'months',
 ] as const satisfies readonly PauseProblem[];
 
@@ -212,6 +212,11 @@ const myMembershipView = z.object({
    * payment is `nextPayment`, at their end; cancelled before, nothing is paid.
    */
   trial: z.object({ until: z.date() }).nullable(),
+  /**
+   * A month the creator gave (F-92, point 4), while it runs: nothing is paid
+   * until `until`, the next payment, and access keeps running.
+   */
+  gift: z.object({ until: z.date() }).nullable(),
   /** The promo code the member joined with, while its discount runs (F-92); until null: for good. */
   promo: z
     .object({ code: z.string(), percent: z.number().int(), until: z.date().nullable() })
@@ -261,7 +266,16 @@ const choiceView = planView.extend({
   timing: z.enum(['now', 'period_end']),
   /** Why the plan cannot be chosen now; null if it can. */
   problem: z
-    .enum(['same_plan', 'currency', 'not_active', 'canceling', 'scheduled', 'trial', 'no_seat'])
+    .enum([
+      'same_plan',
+      'currency',
+      'not_active',
+      'canceling',
+      'scheduled',
+      'trial',
+      'gift',
+      'no_seat',
+    ])
     .nullable(),
 });
 
@@ -292,19 +306,6 @@ const acceptBody = z.object({
   /** For a pause: how long; one month unless the member chose more. */
   months: z.union(PAUSE_MONTHS.map((m) => z.literal(m))).default(1),
 });
-
-/** What the domain rules read of a membership at `at`. */
-export function factsOf(row: MembershipRow, at: Date): MembershipFacts {
-  const ended = isEndedSubscription(row.status);
-  return {
-    status: row.status,
-    interval: row.interval,
-    cancelAtPeriodEnd: !ended && row.cancelAt !== null,
-    pauseScheduled: row.status === 'active' && row.pauseAt !== null,
-    changeScheduled: row.changePriceId !== null || row.pendingPriceId !== null,
-    inTrial: !ended && inTrial(row.trialEndsAt, at),
-  };
-}
 
 function planOf(row: MembershipRow): MembershipPlan {
   return { tierId: row.tierId, amount: row.amount, currency: row.currency, interval: row.interval };
@@ -476,7 +477,8 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
         !facts.cancelAtPeriodEnd &&
         !facts.pauseScheduled &&
         !facts.changeScheduled &&
-        !facts.inTrial;
+        !facts.inTrial &&
+        !facts.inGift;
       return {
         id: row.id,
         creatorId: row.creatorId,
@@ -511,6 +513,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
             ? { percent: row.discountPercent, months: row.discountMonths, until: discountUntil }
             : null,
         trial: row.trialEndsAt !== null && facts.inTrial ? { until: row.trialEndsAt } : null,
+        gift: row.giftUntil !== null && facts.inGift ? { until: row.giftUntil } : null,
         promo: promoOf(row, at),
         recovery:
           recovery === null
@@ -642,6 +645,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
         pauseScheduled: false,
         changeScheduled: false,
         inTrial: false,
+        inGift: false,
       },
       from,
       to,

@@ -1439,6 +1439,17 @@
   gap: 10px;
   margin-top: 22px;
 }
+.giftRunning,
+.giftHint {
+  margin: 18px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.giftRunning {
+  color: var(--ink);
+  font-weight: 600;
+}
 @media (max-width: 760px) {
   .memberTools .search.postSearch {
     flex-basis: 100%;

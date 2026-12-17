@@ -248,6 +248,23 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     if (width === 1440) await pair(page, area.name, area.image, shot);
   }
 
+  // «Gratis-Monat schenken» (part 4c, image 11): the question before the
+  // month is given. Nothing is given; the photo shows the dialog.
+  await page.goto('/studio/mitglieder');
+  await page.addStyleTag({ content: HIDE_TOASTS });
+  const giveMonth = page.getByRole('button', { name: 'Gratis-Monat schenken' });
+  await expect(giveMonth).toBeVisible();
+  await giveMonth.click();
+  await expect(page.getByRole('dialog', { name: 'Gratis-Monat schenken?' })).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}gratis-monat-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
+  await page.keyboard.press('Escape');
+
   // «Beitrag bearbeiten» (part 3a, image 6): the planned post with a picture,
   // for members or once for CHF 9. Nothing is saved; the photo shows the editor.
   await page.goto('/studio/inhalte');

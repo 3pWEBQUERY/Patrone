@@ -101,6 +101,8 @@ export interface MembershipRow {
   readonly joinedMailedAt: Date | null;
   /** The end of a trial, as the provider has it (F-92, point 3); null without one. */
   readonly trialEndsAt: Date | null;
+  /** The day the last month given as a gift moved the next payment to (F-92, point 4). */
+  readonly giftUntil: Date | null;
   /** When the e-mail before the trial's end was queued. */
   readonly trialMailedAt: Date | null;
   readonly syncedAt: Date | null;
@@ -146,6 +148,7 @@ const MEMBERSHIP = {
   },
   joinedMailedAt: true,
   trialEndsAt: true,
+  giftUntil: true,
   trialMailedAt: true,
   syncedAt: true,
   createdAt: true,
@@ -479,6 +482,8 @@ export interface MembershipState {
   readonly pending: { readonly priceId: string; readonly until: Date } | null;
   /** The end of a trial (F-92, point 3); leave out to keep the one noted. */
   readonly trialEnd?: Date | null;
+  /** The day a month given as a gift moved the next payment to (F-92, point 4); leave out to keep it. */
+  readonly giftUntil?: Date | null;
   /** When the provider was read. */
   readonly at: Date;
 }
@@ -570,6 +575,7 @@ export async function applyState(
     providerPaymentMethodId: state.providerPaymentMethodId,
     ...(state.paymentMethod === undefined ? {} : { paymentMethod: state.paymentMethod }),
     ...(state.trialEnd === undefined ? {} : { trialEndsAt: state.trialEnd }),
+    ...(state.giftUntil === undefined ? {} : { giftUntil: state.giftUntil }),
     syncedAt: state.at,
     updatedAt: state.at,
   };
@@ -1172,6 +1178,88 @@ export async function pausesSince(
   if (!isUuid(subscriptionId)) return 0;
   return tenant.subscriptionPause.count({
     where: { subscriptionId, liftedAt: null, startsAt: { gte: since } },
+  });
+}
+
+// ── A month as a gift (F-92, point 4) ──────────────────────────────────
+
+/** «Gratis-Monat schenken»: the next payment moved from `dueBefore` to `dueAfter`. */
+export interface GiftRow {
+  readonly id: string;
+  readonly subscriptionId: string;
+  readonly givenByUserId: string;
+  readonly dueBefore: Date;
+  readonly dueAfter: Date;
+  readonly createdAt: Date;
+}
+
+const GIFT = {
+  id: true,
+  subscriptionId: true,
+  givenByUserId: true,
+  dueBefore: true,
+  dueAfter: true,
+  createdAt: true,
+} as const;
+
+const GIFT_ONCE = 'subscription_gifts_subscription_id_due_before_key';
+
+/**
+ * Notes a gift the provider carried out. A gift moves one payment once: a
+ * second note for the same payment, as a retry writes it, returns the first.
+ */
+export async function recordGift(
+  tenant: TenantDb,
+  input: {
+    readonly subscriptionId: string;
+    readonly givenByUserId: string;
+    readonly dueBefore: Date;
+    readonly dueAfter: Date;
+  },
+): Promise<GiftRow> {
+  try {
+    return await tenant.subscriptionGift.create({
+      data: { creatorId: tenant.creatorId, ...input },
+      select: GIFT,
+    });
+  } catch (error) {
+    if (!isUniqueViolation(error, GIFT_ONCE)) throw translateDbError(error);
+    return tenant.subscriptionGift.findFirstOrThrow({
+      where: { subscriptionId: input.subscriptionId, dueBefore: input.dueBefore },
+      select: GIFT,
+    });
+  }
+}
+
+/** The gifts to a member, of all their memberships at the creator, the newest first. */
+export async function giftsToMember(
+  tenant: TenantDb,
+  userId: string,
+  limit: number,
+): Promise<GiftRow[]> {
+  if (!isUuid(userId)) return [];
+  return tenant.subscriptionGift.findMany({
+    where: { subscription: { userId } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: limit,
+    select: GIFT,
+  });
+}
+
+/**
+ * The gift whose month runs at `at`: the newest one whose payment is not
+ * due yet. Null when none runs.
+ */
+export async function runningGift(
+  tenant: TenantDb,
+  subscriptionId: string,
+  at: Date,
+): Promise<GiftRow | null> {
+  if (!isUuid(subscriptionId)) return null;
+  return tenant.subscriptionGift.findFirst({
+    where: { subscriptionId, dueAfter: { gt: at } },
+    orderBy: [{ dueAfter: 'desc' }, { id: 'desc' }],
+    select: GIFT,
   });
 }
 

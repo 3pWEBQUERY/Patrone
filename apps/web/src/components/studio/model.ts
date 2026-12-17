@@ -244,6 +244,53 @@ export interface MemberDetailView extends MemberRowView {
   readonly history: readonly MemberEventView[];
   /** The conversation in the inbox; null without one. */
   readonly conversationId: string | null;
+  /** «Gratis-Monat schenken» (F-92, point 4): whether it can be given now. */
+  readonly gift: MemberGiftState;
+  /** The months given, the newest first. */
+  readonly gifts: readonly MemberGiftView[];
+}
+
+/** Why no month can be given now; `no_membership`: no paid membership runs. */
+export type GiftRefusal =
+  | 'not_active'
+  | 'recovery'
+  | 'trial'
+  | 'canceling'
+  | 'scheduled'
+  | 'no_membership'
+  | 'page_closing'
+  | 'tier_closing';
+
+export interface MemberGiftState {
+  readonly problem: GiftRefusal | null;
+  /** The next payment now, and where a gift moves it. */
+  readonly due: string | null;
+  readonly dueAfter: string | null;
+  /** A given month that runs: its payment. */
+  readonly until: string | null;
+}
+
+export interface MemberGiftView {
+  readonly id: string;
+  readonly givenAt: string;
+  readonly dueBefore: string;
+  readonly dueAfter: string;
+}
+
+/** A line of «Verlauf»: a booking or a month given, by date, the newest first. */
+export type MemberHistoryEntry =
+  | { readonly kind: 'booking'; readonly at: string; readonly event: MemberEventView }
+  | { readonly kind: 'gift'; readonly at: string; readonly gift: MemberGiftView };
+
+export function memberHistory(detail: {
+  readonly history: readonly MemberEventView[];
+  readonly gifts: readonly MemberGiftView[];
+}): MemberHistoryEntry[] {
+  const entries: MemberHistoryEntry[] = [
+    ...detail.history.map((event) => ({ kind: 'booking' as const, at: event.bookedAt, event })),
+    ...detail.gifts.map((gift) => ({ kind: 'gift' as const, at: gift.givenAt, gift })),
+  ];
+  return entries.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
 /** How many members each segment holds, without the search. */

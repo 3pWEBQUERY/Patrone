@@ -78,6 +78,7 @@ model User {
   notificationPrefs     NotificationPref[]
   memberNotes           MemberNote[]           @relation("MemberNoteAbout")
   memberNotesBy         MemberNote[]           @relation("MemberNoteBy")
+  giftsGiven            SubscriptionGift[]
   reports               Report[]               @relation("ReportBy")
   reportsClosed         Report[]               @relation("ReportClosedBy")
   moderationActions     ModerationAction[]
@@ -307,6 +308,7 @@ model Creator {
   subscriptions        Subscription[]
   subscriptionPayments SubscriptionPayment[]
   subscriptionPauses   SubscriptionPause[]
+  subscriptionGifts    SubscriptionGift[]
   cancellations        SubscriptionCancellation[]
   paymentRecoveries    PaymentRecovery[]
   membershipSettings   MembershipSettings?
@@ -2784,6 +2786,9 @@ model Subscription {
   trialEndsAt             DateTime?          @map("trial_ends_at") @db.Timestamptz(3)
   /// When the e-mail before the trial's end was queued; it goes once.
   trialMailedAt           DateTime?          @map("trial_mailed_at") @db.Timestamptz(3)
+  /// The day the last month given as a gift moved the next payment to, as
+  /// the provider has it (F-92, point 4); null without a gift.
+  giftUntil               DateTime?          @map("gift_until") @db.Timestamptz(3)
   /// When the state was last read from the provider.
   syncedAt                DateTime?          @map("synced_at") @db.Timestamptz(3)
   createdAt               DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -2798,6 +2803,7 @@ model Subscription {
   promoCode     PromoCode?                 @relation(fields: [promoCodeId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
   payments      SubscriptionPayment[]
   pauses        SubscriptionPause[]
+  gifts         SubscriptionGift[]
   cancellations SubscriptionCancellation[]
   recoveries    PaymentRecovery[]
   closures      PageClosureMember[]
@@ -2889,6 +2895,30 @@ model SubscriptionPause {
   @@index([subscriptionId, creatorId, startsAt])
   @@index([creatorId])
   @@map("subscription_pauses")
+}
+
+/// «Gratis-Monat schenken» (F-92, point 4): the next payment moved one month
+/// later. Append only; one gift per payment it moved.
+model SubscriptionGift {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  creatorId      String   @map("creator_id") @db.Uuid
+  subscriptionId String   @map("subscription_id") @db.Uuid
+  /// Who in the team gave it.
+  givenByUserId  String   @map("given_by_user_id") @db.Uuid
+  /// When the next payment was due before.
+  dueBefore      DateTime @map("due_before") @db.Timestamptz(3)
+  /// When it is due now: a calendar month later.
+  dueAfter       DateTime @map("due_after") @db.Timestamptz(3)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator      Creator      @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  subscription Subscription @relation(fields: [subscriptionId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  givenBy      User         @relation(fields: [givenByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([subscriptionId, dueBefore])
+  @@index([creatorId, subscriptionId, createdAt])
+  @@index([givenByUserId])
+  @@map("subscription_gifts")
 }
 
 /// One way through «Mitgliedschaft kündigen» (F-62): the reason the member

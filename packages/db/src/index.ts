@@ -146,6 +146,9 @@ export {
   recordCancellation,
   runningMembershipOf,
   recordPause,
+  recordGift,
+  giftsToMember,
+  runningGift,
   reserveChange,
   reservePending,
   saveProviderPrice,
@@ -168,6 +171,7 @@ export {
   type NewMembership,
   type PaidInvoice,
   type PauseRow,
+  type GiftRow,
   type RetentionOfferKind,
 } from './subscriptions.js';
 export {

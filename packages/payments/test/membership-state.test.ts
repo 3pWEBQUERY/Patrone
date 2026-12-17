@@ -34,6 +34,7 @@ const base: ProviderSubscription = {
   pendingChange: null,
   couponIds: [],
   trialEnd: null,
+  giftUntil: null,
   latestInvoiceId: null,
   schedule: null,
 };
@@ -71,6 +72,7 @@ describe('membershipStateOf', () => {
       change: null,
       pending: null,
       trialEnd: null,
+      giftUntil: null,
       at,
     });
     const canceled = await membershipStateOf(
@@ -95,6 +97,31 @@ describe('membershipStateOf', () => {
     // A trial that is over by both clocks keeps its end.
     await expect(read('active', start)).resolves.toMatchObject({ trialEnd: start });
     await expect(read('active', null)).resolves.toMatchObject({ trialEnd: null });
+  });
+
+  it('names no trial while a month given as a gift is held back as one (F-92, point 4)', async () => {
+    const gift = await membershipStateOf(
+      { ...base, status: 'trialing', trialEnd: end, giftUntil: end, periodEnd: end },
+      at,
+      priceOf,
+    );
+    expect(gift).toMatchObject({ status: 'active', periodEnd: end, giftUntil: end });
+    expect(gift).not.toHaveProperty('trialEnd');
+    // Over, Stripe keeps both days: still no trial a code gave.
+    const over = await membershipStateOf(
+      { ...base, trialEnd: start, giftUntil: start },
+      end,
+      priceOf,
+    );
+    expect(over).not.toHaveProperty('trialEnd');
+    // A gift before a trial (or after it) leaves the trial as it is.
+    await expect(
+      membershipStateOf(
+        { ...base, status: 'trialing', trialEnd: later, giftUntil: start },
+        at,
+        priceOf,
+      ),
+    ).resolves.toMatchObject({ trialEnd: later });
   });
 
   it('counts a planned pause and change while the plan runs, and a waiting change', async () => {

@@ -51,6 +51,7 @@ function membership(overrides: Partial<MyMembership> = {}): MyMembership {
     tierClosing: false,
     discount: null,
     trial: null,
+    gift: null,
     promo: null,
     actions: ACTIONS,
     ...overrides,

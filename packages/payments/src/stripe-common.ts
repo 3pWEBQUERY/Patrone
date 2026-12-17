@@ -13,6 +13,8 @@ export const HOLDER_KEY = 'aera_holder';
 export const TRANSFER_KEY = 'aera_transfer_id';
 export const ORDER_KEY = 'aera_order_id';
 export const SUBSCRIPTION_KEY = 'aera_subscription_id';
+/** On a subscription: the day, in seconds, a month given as a gift moved the next payment to. */
+export const GIFT_KEY = 'aera_gift_until';
 export const USER_KEY = 'aera_user_id';
 export const PRICE_KEY = 'aera_price_id';
 export const TIER_KEY = 'aera_tier_id';

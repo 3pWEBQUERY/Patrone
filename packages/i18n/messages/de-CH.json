@@ -1256,6 +1256,7 @@
       "historyNone": "Noch keine Zahlung.",
       "eventPurchase": "Kauf: {subject}",
       "eventPayment": "Zahlung {tier}",
+      "eventGift": "Gratis-Monat geschenkt, nächste Zahlung am {date}",
       "eventPaymentGone": "Zahlung Mitgliedschaft",
       "eventChange": "Wechsel von {from} zu {to}",
       "eventRefund": "Erstattung: {what}",
@@ -1263,7 +1264,14 @@
       "eventRefundFailed": "Erstattung fehlgeschlagen: {what}",
       "eventDisputeWon": "Rückbuchung gewonnen: {what}",
       "writeMessage": "Nachricht schreiben",
-      "detailFailed": "Das Mitglied liess sich nicht laden."
+      "giveMonth": "Gratis-Monat schenken",
+      "detailFailed": "Das Mitglied liess sich nicht laden.",
+      "giftTitle": "Gratis-Monat schenken?",
+      "giftText": "Die nächste Zahlung von {name} verschiebt sich vom {due} auf den {dueAfter}. Der Zugang läuft weiter, und {name} bekommt eine E-Mail. Belastet wird dafür nichts, und es fällt keine Gebühr an.",
+      "giftConfirm": "Monat schenken",
+      "giftGiven": "Gratis-Monat geschenkt. Nächste Zahlung am {date}.",
+      "giftRunning": "Geschenkter Monat bis {date}",
+      "giftProblem": "{problem, select, not_active {Einen Gratis-Monat gibt es nur für Mitglieder, die gerade bezahlen.} recovery {Eine Zahlung ist offen. Einen Gratis-Monat gibt es erst, wenn sie bezahlt ist.} trial {In der Probezeit gibt es keinen Gratis-Monat.} canceling {Die Mitgliedschaft ist gekündigt. Es gibt keine Zahlung zum Verschieben.} scheduled {Eine Pause oder ein Wechsel ist geplant. Einen Gratis-Monat gibt es erst danach.} page_closing {Die Seite geht offline. Es gibt keinen Gratis-Monat mehr.} tier_closing {Die Stufe wird gelöscht. Es gibt keinen Gratis-Monat mehr.} other {Ein Gratis-Monat geht gerade nicht.}}"
     },
     "export": {
       "membersFile": "aera-mitglieder-{day}.csv",
@@ -2267,11 +2275,11 @@
       "footer": "Du bekommst diese E-Mail, weil mit dieser Adresse bei Aera bezahlt wurde."
     },
     "membershipNotice": {
-      "subject": "{event, select, joined {Willkommen bei {page}} trial_ending {Deine Probezeit bei {page} endet bald} changed {Deine Mitgliedschaft bei {page} ändert sich} paused {Deine Mitgliedschaft bei {page} pausiert} other {Deine Mitgliedschaft bei {page} ist gekündigt}}",
+      "subject": "{event, select, joined {Willkommen bei {page}} trial_ending {Deine Probezeit bei {page} endet bald} gift {{page} schenkt dir einen Monat} changed {Deine Mitgliedschaft bei {page} ändert sich} paused {Deine Mitgliedschaft bei {page} pausiert} other {Deine Mitgliedschaft bei {page} ist gekündigt}}",
       "preview": "{tier}, {price}",
       "greeting": "Hallo",
-      "body": "{event, select, joined {Danke! Du bist jetzt Mitglied von {page} in der Stufe «{tier}». Alles, was zu deiner Stufe gehört, ist für dich offen.{trial, select, yes { Deine Probezeit läuft bis {date}.} other {}}} trial_ending {Deine Probezeit bei {page} in der Stufe «{tier}» endet am {date}.} changed {Deine Mitgliedschaft bei {page} wechselt in die Stufe «{tier}».} paused {Deine Mitgliedschaft bei {page} in der Stufe «{tier}» pausiert vom {from} bis {date}. In dieser Zeit bezahlst du nichts.} other {Du hast deine Mitgliedschaft bei {page} in der Stufe «{tier}» gekündigt.}}",
-      "fact": "{event, select, joined {{trial, select, yes {Erste Zahlung am {date}: {price}. Kündigst du vorher, bezahlst du nichts.} other {Nächste Zahlung am {date}: {price}}}} trial_ending {Am {date} bezahlst du {price}. Willst du nicht weitermachen, kündige vorher. Dann bezahlst du nichts.} changed {Ab {date}: {price}} paused {Danach geht es weiter mit {price}.} other {Bis {date} bleibt alles für dich offen. Bis dahin kannst du die Kündigung zurücknehmen.}}",
+      "body": "{event, select, joined {Danke! Du bist jetzt Mitglied von {page} in der Stufe «{tier}». Alles, was zu deiner Stufe gehört, ist für dich offen.{trial, select, yes { Deine Probezeit läuft bis {date}.} other {}}} trial_ending {Deine Probezeit bei {page} in der Stufe «{tier}» endet am {date}.} gift {{page} schenkt dir einen Monat deiner Mitgliedschaft in der Stufe «{tier}». Alles bleibt für dich offen, und deine nächste Zahlung verschiebt sich auf den {date}.} changed {Deine Mitgliedschaft bei {page} wechselt in die Stufe «{tier}».} paused {Deine Mitgliedschaft bei {page} in der Stufe «{tier}» pausiert vom {from} bis {date}. In dieser Zeit bezahlst du nichts.} other {Du hast deine Mitgliedschaft bei {page} in der Stufe «{tier}» gekündigt.}}",
+      "fact": "{event, select, joined {{trial, select, yes {Erste Zahlung am {date}: {price}. Kündigst du vorher, bezahlst du nichts.} other {Nächste Zahlung am {date}: {price}}}} trial_ending {Am {date} bezahlst du {price}. Willst du nicht weitermachen, kündige vorher. Dann bezahlst du nichts.} gift {Nächste Zahlung am {date}: {price}} changed {Ab {date}: {price}} paused {Danach geht es weiter mit {price}.} other {Bis {date} bleibt alles für dich offen. Bis dahin kannst du die Kündigung zurücknehmen.}}",
       "price": "{amount} {interval, select, year {im Jahr} other {im Monat}}",
       "button": "Mitgliedschaft verwalten",
       "signIn": "Pausieren, wechseln oder kündigen kannst du jederzeit unter «Mitgliedschaften» in deinem Konto. Melde dich dafür mit dieser E-Mail-Adresse an.",
@@ -2792,6 +2800,7 @@
       "promoRuns": "{code}: {percent} % Rabatt bis {date}",
       "promoForever": "{code}: {percent} % Rabatt, solange die Mitgliedschaft läuft",
       "trialRuns": "Probezeit bis {date}. Kündigst du vorher, bezahlst du nichts.",
+      "giftRuns": "{page} hat dir einen Monat geschenkt. Bis zum {date} bezahlst du nichts.",
       "endedOn": "Beendet am {date}",
       "pause": "Mitgliedschaft pausieren",
       "liftPause": "Pause aufheben",
@@ -2810,6 +2819,7 @@
         "scheduled": "Es ist schon eine Pause oder ein Wechsel geplant.",
         "pause_limit": "Du hast in den letzten 12 Monaten schon pausiert.",
         "trial": "In der Probezeit kannst du nicht pausieren.",
+        "gift": "Während des geschenkten Monats kannst du nicht pausieren.",
         "months": "Wähle 1, 2 oder 3 Monate."
       },
       "pauseDialog": {
@@ -2845,6 +2855,7 @@
           "canceling": "Nicht nach einer Kündigung",
           "scheduled": "Es ist schon etwas geplant",
           "trial": "Erst nach der Probezeit",
+          "gift": "Erst nach dem geschenkten Monat",
           "no_seat": "Ausgebucht"
         },
         "confirm": "Wechsel bestätigen",
@@ -2918,6 +2929,7 @@
         "scheduled": "Es ist schon eine Pause oder ein Wechsel geplant.",
         "pause_limit": "Du hast in den letzten 12 Monaten schon pausiert.",
         "trial": "In der Probezeit kannst du die Mitgliedschaft nur kündigen.",
+        "gift": "Während des geschenkten Monats kannst du die Mitgliedschaft nur kündigen.",
         "same_plan": "Das ist schon deine Stufe.",
         "currency": "Diese Stufe gibt es nicht in deiner Währung.",
         "payments_unavailable": "Zahlungen sind gerade nicht möglich. Versuche es später noch einmal.",

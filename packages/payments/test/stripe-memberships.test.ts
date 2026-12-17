@@ -326,6 +326,7 @@ describe('joining (criteria 2 and 3)', () => {
       pendingChange: null,
       couponIds: [],
       trialEnd: null,
+      giftUntil: null,
       latestInvoiceId: 'in_1',
       schedule: null,
     });
@@ -877,6 +878,93 @@ describe('cancelling (F-62)', () => {
     expect(writes()).toEqual([
       { call: 'POST /v1/subscriptions/sub_1', key: 'undo/1', body: { cancel_at: '' } },
     ]);
+  });
+
+  it('moves the next payment a month later with a trial and no prorations (F-92, point 4)', async () => {
+    const until = 1_770_886_800; // 12.2.2026, a month after the period's end
+    reads(
+      v1Subscription({}),
+      v1Subscription({
+        status: 'trialing',
+        trialEnd: until,
+        periodEnd: until,
+        giftUntil: String(until),
+      }),
+    );
+    fake.on('POST', '/v1/subscriptions/sub_1', () => ok(v1Subscription({})));
+    const moved = await provider.moveNextPayment({
+      id: 'sub_1',
+      until: new Date(until * 1000),
+      idempotencyKey: 'gift/1',
+    });
+    expect(moved).toMatchObject({
+      status: 'trialing',
+      periodEnd: new Date(until * 1000),
+      trialEnd: new Date(until * 1000),
+      giftUntil: new Date(until * 1000),
+    });
+    expect(writes()).toEqual([
+      {
+        call: 'POST /v1/subscriptions/sub_1',
+        key: 'gift/1',
+        body: {
+          trial_end: String(until),
+          proration_behavior: 'none',
+          metadata: { aera_gift_until: String(until) },
+        },
+      },
+    ]);
+  });
+
+  it('moves a payment once: a retry writes nothing', async () => {
+    const until = 1_770_886_800;
+    reads(
+      v1Subscription({
+        status: 'trialing',
+        trialEnd: until,
+        periodEnd: until,
+        giftUntil: String(until),
+      }),
+    );
+    await provider.moveNextPayment({
+      id: 'sub_1',
+      until: new Date(until * 1000),
+      idempotencyKey: 'gift/2',
+    });
+    expect(writes()).toEqual([]);
+  });
+
+  it('moves no payment past a planned change', async () => {
+    reads(v1Subscription({ schedule: v1Schedule({}) }));
+    await expect(
+      provider.moveNextPayment({
+        id: 'sub_1',
+        until: new Date(1_770_886_800_000),
+        idempotencyKey: 'gift/3',
+      }),
+    ).rejects.toThrow(/planned change/);
+    expect(writes()).toEqual([]);
+  });
+
+  it('moves a payment only to a later day', async () => {
+    reads(v1Subscription({}));
+    await expect(
+      provider.moveNextPayment({
+        id: 'sub_1',
+        until: new Date(1_768_208_400_000),
+        idempotencyKey: 'gift/4',
+      }),
+    ).rejects.toThrow(/later day/);
+    expect(writes()).toEqual([]);
+  });
+
+  it('reads the day of a gift only as Aera wrote it', () => {
+    expect(toSubscription(sub({ giftUntil: '1770886800' })).giftUntil).toEqual(
+      new Date(1_770_886_800_000),
+    );
+    for (const raw of ['', 'soon', '0', '-5', '1.5', '17708868001234']) {
+      expect(toSubscription(sub({ giftUntil: raw })).giftUntil, raw).toBeNull();
+    }
   });
 
   it('gives the discount with one coupon per percent and months', async () => {
