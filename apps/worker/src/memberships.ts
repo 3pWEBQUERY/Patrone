@@ -4,6 +4,7 @@ import {
   applyMembershipState,
   attachMembershipCheckout,
   attachProviderSubscription,
+  coverFreeInvoice,
   expireMembership,
   findMembership,
   firstPaymentAt,
@@ -32,6 +33,8 @@ import {
   type TenantDb,
 } from '@aera/db';
 import {
+  discountedAmount,
+  discountRuns,
   formatMoney,
   isFirstMembershipPayment,
   money,
@@ -473,6 +476,65 @@ async function book(
   }
 }
 
+type Covered =
+  | { readonly kind: 'covered'; readonly membership: MembershipRow; readonly began: boolean }
+  | { readonly kind: 'refused'; readonly note: string };
+
+/**
+ * A period the member owes nothing for (F-92): it begins the membership,
+ * or carries the access on, without a booking. One that is covered already
+ * changes nothing.
+ */
+async function cover(
+  deps: MembershipDeps,
+  tenant: TenantDb,
+  membership: MembershipRow,
+  subscription: ProviderSubscription,
+  invoice: ProviderInvoice,
+  state: MembershipState,
+  log: Record<string, unknown>,
+): Promise<Covered> {
+  const invoiceLog = { ...log, providerInvoiceId: invoice.id };
+  const periodEnd = invoice.periodEnd ?? subscription.periodEnd;
+  if (
+    invoice.currency !== membership.currency ||
+    (invoice.customerId !== null && invoice.customerId !== membership.providerCustomerId) ||
+    periodEnd === null
+  ) {
+    deps.logger.error(invoiceLog, 'free invoice differs from its membership');
+    return {
+      kind: 'refused',
+      note: 'Needs a look by hand: the invoice differs from its membership',
+    };
+  }
+  if (membership.paidThrough !== null && membership.paidThrough >= periodEnd) {
+    return { kind: 'covered', membership, began: false };
+  }
+  try {
+    const after = await coverFreeInvoice(
+      tenant,
+      {
+        subscriptionId: membership.id,
+        userId: await memberOf(deps, membership),
+        periodEnd,
+        at: invoice.periodStart ?? state.at,
+      },
+      state,
+    );
+    deps.logger.info({ ...invoiceLog, status: after.status }, 'free period covered');
+    return { kind: 'covered', membership: after, began: membership.startedAt === null };
+  } catch (error) {
+    if (
+      error instanceof MembershipError &&
+      (error.code === 'not_payable' || error.code === 'buyer_missing')
+    ) {
+      deps.logger.error({ ...invoiceLog, code: error.code }, 'free invoice cannot be covered');
+      return { kind: 'refused', note: `Needs a look by hand: ${error.message}` };
+    }
+    throw error;
+  }
+}
+
 // ── After a payment ────────────────────────────────────────────────────
 
 /**
@@ -563,6 +625,15 @@ async function moveToMandate(
   }
 }
 
+/** What the member pays at `at`: the price, less a promo code's discount that still runs (F-92). */
+function nextAmountOf(membership: MembershipRow, at: Date): number {
+  const { promo, startedAt } = membership;
+  if (promo === null || startedAt === null || !discountRuns(startedAt, promo.months, at)) {
+    return membership.amount;
+  }
+  return discountedAmount(membership.amount, promo.percent);
+}
+
 /** Queues the e-mail about joining, once, after the first payment (F-64, point 4). */
 async function sendJoined(
   deps: MembershipDeps,
@@ -593,7 +664,10 @@ async function sendJoined(
     event: 'joined',
     pageName: page.name,
     tierName,
-    amount: formatMoney(money(membership.amount, membership.currency), membership.locale),
+    amount: formatMoney(
+      money(nextAmountOf(membership, next), membership.currency),
+      membership.locale,
+    ),
     interval: membership.interval,
     date: next.toISOString(),
     from: null,
@@ -939,7 +1013,21 @@ async function settleOnce(
       invoice.amountPaid > 0 &&
       invoice.providerSubscriptionId === subscription.id,
   );
-  if (membership.startedAt === null && due.length === 0 && isEnded(state.status)) {
+  // Nothing to pay, as a promo code of 100 % gives (F-92): the period is
+  // covered without a payment.
+  const free = all.filter(
+    (invoice) =>
+      invoice.status === 'paid' &&
+      invoice.total === 0 &&
+      invoice.amountPaid === 0 &&
+      invoice.providerSubscriptionId === subscription.id,
+  );
+  if (
+    membership.startedAt === null &&
+    due.length === 0 &&
+    free.length === 0 &&
+    isEnded(state.status)
+  ) {
     const change = await expireMembership(tenant, { subscriptionId: membership.id, at: state.at });
     if (change.status !== 'changed') return processed(note);
     await announce(deps, membership, log);
@@ -959,6 +1047,23 @@ async function settleOnce(
     after = booked.result.membership;
     if (booked.result.status === 'paid') paidNow = true;
     await afterPayment(deps, tenant, after, booked.result.payment, payment, log);
+  }
+  for (const invoice of free) {
+    const covered = await cover(deps, tenant, after, subscription, invoice, state, log);
+    if (covered.kind === 'refused') {
+      refusals.push(covered.note);
+      continue;
+    }
+    if (covered.began) {
+      after = covered.membership;
+      paidNow = true;
+      if (after.joinedMailedAt === null && after.userId !== null) {
+        await sendJoined(deps, tenant, { ...after, userId: after.userId }, log);
+      }
+    } else if (covered.membership !== after) {
+      after = covered.membership;
+      paidNow = true;
+    }
   }
   // A newly booked invoice took the state over with it; else it is taken here.
   let taken: string | undefined;

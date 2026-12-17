@@ -117,6 +117,7 @@ import {
 import { changePercent, type IncomeFilter } from './income';
 import { InsightsArea, MrrCard } from './Insights';
 import { MemberDialog, MembersArea } from './Members';
+import { PromosCard } from './Promos';
 import { ExportLink, Head, Kpi, NO_FIGURE, None, ReadTable } from './parts';
 import styles from './Studio.module.css';
 
@@ -1158,6 +1159,10 @@ function OffersArea({ heading, studio, view, csrfToken, general, onOpen, onTipSe
       />
     </Card>
   );
+  // «Aktionen» below the tips, as in the image (F-92): codes for new members of a tier.
+  const promos = on('membership') && view.tiers.some((tier) => tier.kind === 'paid') && (
+    <PromosCard creatorId={view.creatorId} csrfToken={csrfToken} tiers={view.tiers} />
+  );
   return (
     <>
       <Head
@@ -1190,10 +1195,16 @@ function OffersArea({ heading, studio, view, csrfToken, general, onOpen, onTipSe
               <Products studio={studio} view={view} onOpen={onOpen} />
             )}
           </Card>
-          {tips === false ? <div /> : tips}
+          <div className={styles.stack}>
+            {tips}
+            {promos}
+          </div>
         </div>
       ) : (
-        tips
+        <>
+          {tips}
+          {promos}
+        </>
       )}
       {on('membership') && (
         <RetentionDiscount creatorId={view.creatorId} csrfToken={csrfToken} general={general} />

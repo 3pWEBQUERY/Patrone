@@ -644,8 +644,9 @@ async function recurringWith(
 ): Promise<RecurringFigure[]> {
   // Per membership the paid period that began last. After a change of tier
   // in the middle of a period its invoice holds only the difference, so the
-  // new tier's list price counts, less the discount on cancelling while that
-  // runs, as the provider keeps it on the membership (F-70, point 7; Stripe
+  // new tier's list price counts, less the discount on cancelling or of the
+  // promo code while that runs, as the provider keeps it on the membership
+  // (F-70, point 7; F-92; Stripe
   // rounds a percentage to the minor unit). A period whose payment was
   // fully refunded or withdrawn by a dispute by `at`, and not given back by
   // then, does not count. Everything as it was booked by `at`.
@@ -659,9 +660,16 @@ async function recurringWith(
                   WHEN g."discount_at" <= ${at}
                    AND ${at} < g."discount_at" + make_interval(months => g."discount_months"::int)
                   THEN round(pr."amount" * (100 - g."discount_percent") / 100.0)::int
+                  -- The discount on cancelling took the promo code's place.
+                  WHEN g."discount_at" <= ${at} THEN pr."amount"
+                  WHEN pc."id" IS NOT NULL AND g."started_at" <= ${at}
+                   AND (pc."months" IS NULL
+                     OR ${at} < g."started_at" + make_interval(months => pc."months"::int))
+                  THEN round(pr."amount" * (100 - pc."percent") / 100.0)::int
                   ELSE pr."amount" END AS "amount"
         FROM "subscription_payments" sp
         JOIN "subscriptions" g ON g."creator_id" = sp."creator_id" AND g."id" = sp."subscription_id"
+        LEFT JOIN "promo_codes" pc ON pc."creator_id" = g."creator_id" AND pc."id" = g."promo_code_id"
         JOIN "prices" pr ON pr."creator_id" = sp."creator_id" AND pr."id" = sp."price_id"
         JOIN "ledger_transactions" pt ON pt."creator_id" = sp."creator_id" AND pt."id" = sp."payment_id"
        WHERE sp."creator_id" = ${creatorId}::uuid

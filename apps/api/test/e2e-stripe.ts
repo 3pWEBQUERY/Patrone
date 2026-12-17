@@ -108,6 +108,8 @@ interface Session {
     readonly price: string;
     readonly metadata: Record<string, string>;
     readonly excludeTwint: boolean;
+    /** A promo code's coupon (F-92). */
+    readonly coupon: string | null;
     subscription: string | null;
   } | null;
   /** A checkout in setup mode: whose method it saves, and its setup intent. */
@@ -486,15 +488,22 @@ function lineOf(
     if (form.get('subscription_data[billing_mode][type]') !== 'flexible') {
       return stripeError(400, 'invalid_request_error', 'The stand-in bills in flexible mode only');
     }
+    const coupon = form.get('discounts[0][coupon]');
+    const percent = coupon === null ? 0 : billing.couponPercent(coupon);
+    if (percent === undefined) return missing('coupon');
+    if (coupon !== null && form.get('payment_method_collection') !== 'always') {
+      return stripeError(400, 'invalid_request_error', 'A discounted checkout collects a method');
+    }
     return {
       mode,
-      amount: price.amount,
+      amount: price.amount - Math.round((price.amount * percent) / 100),
       currency: price.currency,
       membership: {
         customer,
         price: priceId,
         metadata: stringsOf(part(nestedForm(form), 'subscription_data', 'metadata')),
         excludeTwint: excludesTwint(form),
+        coupon,
         subscription: null,
       },
       setup: null,
@@ -870,6 +879,7 @@ async function testCheckout(
         metadata: membership.metadata,
         method,
         authenticate: body.outcome === 'authenticate',
+        coupon: membership.coupon,
       });
       await outbox.flush();
       json(response, 200, { redirect: method === 'twint' ? session.returnUrl : null });

@@ -138,6 +138,8 @@ export {
   openMembership,
   pausesSince,
   payMembershipInvoice,
+  coverFreeInvoice,
+  type FreeInvoice,
   priceOfProviderPrice,
   providerPriceOf,
   recordCancellation,
@@ -157,6 +159,7 @@ export {
   type MembershipLocale,
   type MembershipPaymentRow,
   type MembershipRef,
+  type MembershipPromo,
   type MembershipRow,
   type Memberships,
   type MembershipSettingsRow,
@@ -229,6 +232,16 @@ export {
   type OriginTarget,
   type ShortLinkRow,
 } from './origins.js';
+export {
+  createPromoCode,
+  endPromoCode,
+  findPromoCode,
+  listPromoCodes,
+  promoBlockedFor,
+  PromoCodeError,
+  type NewPromoCode,
+  type PromoCodeRow,
+} from './promos.js';
 export {
   closureMembers,
   closureMessageOf,

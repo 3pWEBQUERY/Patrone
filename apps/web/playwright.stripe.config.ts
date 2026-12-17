@@ -77,6 +77,7 @@ export default defineConfig({
         STRIPE_PUBLISHABLE_KEY: fromEnvironment('STRIPE_PUBLISHABLE_KEY', /^pk_test_/),
         AUTH_REQUESTS_PER_IP_PER_HOUR: '100000',
         CHECKOUTS_PER_IP_PER_HOUR: '10000',
+        PROMO_CHECKS_PER_IP_PER_HOUR: '10000',
         RATE_LIMIT_PER_MINUTE: '100000',
       },
       timeout: 120_000,

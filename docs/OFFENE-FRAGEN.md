@@ -125,6 +125,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-90 | Stärke des Milchglases: drei Stufen oder Prozent | nichts | – | offen |
 | F-86 | Namensvergleich beim Auszahlungskonto unter 18 | nichts | vor 29 | offen |
 | ~~F-91~~ | ~~Seite und Fan-Ansicht nach den Bildern vom 17.12.2026~~ | – | – | beantwortet |
+| ~~F-92~~ | ~~Aktionen: Rabattcodes, Probezeit, Gratis-Monat~~ | – | – | beantwortet |
 
 ---
 
@@ -1733,3 +1734,17 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   3. **Reiter:** «Eigene Ansicht je Reiter». «Start» zeigt die Übersicht; Mitgliedschaft, Beiträge, Shop und Forum haben je eine eigene Ansicht mit eigener Adresse.
   4. **Ausblenden:** «Auge blendet aus, Entfernen bleibt». Ein ausgeblendeter Abschnitt behält seinen Inhalt und ist für Fans unsichtbar; Entfernen gibt es weiter unter «Bearbeiten» des Abschnitts.
 - **Umsetzung:** BAUPLAN Abschnitt 32. Teile, die Daten aus Abschnitt 31 brauchen (Forum, nächster Stream, verknüpfte Kanäle), erscheinen mit dem jeweiligen Teil von Abschnitt 31.
+
+### ~~F-92 Aktionen: Rabattcodes, Probezeit, Gratis-Monat~~
+- **Frage:** Was können Aktionscodes, wie lange gilt ihr Rabatt, wie läuft die Probezeit, und was tut «Gratis-Monat schenken»?
+- **Hintergrund:**
+  - Das Bild «Angebote» vom 16.12.2026 zeigt die Karte «Aktionen» mit Codes («20 % auf Atelier, bis 31.12.», «7 Tage gratis testen, laufend») und der Zahl der Einlösungen.
+  - Das Bild «Mitglieder» zeigt «Gratis-Monat schenken».
+  - PRD E-10 nennt Probezeit, Rabattcodes, befristete Aktionen und Geschenk-Mitgliedschaften (Stufe 2), ohne Einzelheiten. Die alte Vorlage kannte Codes mit 3 bis 20 Zeichen (Buchstaben und Ziffern), Prozent und «Gültig bis».
+- **Antworten (Alexander, 17.12.2026, im Chat):**
+  1. **Art:** «Prozent oder Probezeit». Ein Code gibt entweder 5 bis 100 % Rabatt oder 1 bis 30 Tage gratis. Er gilt für eine Stufe oder alle Stufen, mit «Gültig bis» und auf Wunsch mit einer Höchstzahl an Einlösungen. Er ist nur für neue Mitglieder und nur einmal je Fan einlösbar.
+  2. **Dauer des Rabatts:** «Creator wählt». Je Code 1 bis 12 Monate oder «solange die Mitgliedschaft läuft». Startwert: 3 Monate.
+  3. **Probezeit:** «Mit Zahlungsart». Der Fan gibt beim Beitreten eine Zahlungsart an und bezahlt nichts. Er hat sofort vollen Zugang. 3 Tage vor dem Ende kommt eine E-Mail, danach wird abgebucht, ausser er hat gekündigt. Eine Probezeit je Fan und Seite.
+  4. **Gratis-Monat schenken:** «Zahlung verschieben». Die nächste Zahlung verschiebt sich um einen Monat, und der Zugang läuft weiter. Bei Jahresabos kommt ein Monat dazu. Das geht nur bei Mitgliedern, die gerade bezahlen: nicht pausiert und nicht in der Zahlungsrettung. Das Mitglied bekommt eine E-Mail. Es fliesst kein Geld, und es fällt keine Gebühr an.
+- **Umsetzung:** BAUPLAN Abschnitt 31, Teil 4.
+

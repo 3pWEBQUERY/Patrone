@@ -604,6 +604,14 @@ function MembershipCard({
       }),
     );
   }
+  if (membership.promo !== null) {
+    const { code, percent, until } = membership.promo;
+    facts.push(
+      until === null
+        ? t('promoForever', { code, percent })
+        : t('promoRuns', { code, percent, date: day(until) }),
+    );
+  }
   if (state === 'ended') {
     const endedAt = membership.endedAt ?? membership.cancelAt;
     if (endedAt !== null) facts.push(t('endedOn', { date: day(endedAt) }));

@@ -1844,3 +1844,89 @@
     width: 100%;
   }
 }
+
+/* «Aktionen» (images of 16.12.2026, F-92): the code as a chip, the discount, how long, how often. */
+.promos td {
+  vertical-align: middle;
+}
+/* Narrow screens: each code in two lines, so that redemptions and «Beenden» stay in view. */
+@media (max-width: 600px) {
+  .promos,
+  .promos tbody {
+    display: block;
+  }
+  .promos tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .promos tr:last-child {
+    border-bottom: 0;
+  }
+  .promos td {
+    padding: 0;
+    border-bottom: 0;
+  }
+  .promos td:nth-child(2) {
+    grid-column: 2 / 4;
+  }
+  .promos td {
+    min-width: 0;
+  }
+  .promos td:nth-child(4) {
+    text-align: left;
+    white-space: normal;
+  }
+}
+.promoCode {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--paper);
+  font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  font-size: 13.5px;
+  letter-spacing: 0.04em;
+}
+.promoTerm {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+.promoValid {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.promoForm {
+  display: grid;
+  gap: 16px;
+}
+.promoSelect {
+  display: grid;
+  gap: 7px;
+}
+.promoSelect label {
+  font-size: 15px;
+  font-weight: 600;
+}
+.promoSelect .select {
+  max-width: none;
+  height: 52px;
+  font-size: 16.5px;
+}
+.promoSelect .select[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+.promoHint {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.promoError {
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 550;
+  color: var(--bad);
+}

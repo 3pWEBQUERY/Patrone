@@ -4,6 +4,7 @@ import { createPrismaClient, databaseFromClient } from '@aera/db';
 import { payTestMembership } from '@aera/db/testing';
 import { openPage, pageOrigin } from '../support/creator';
 import { addMembers } from '../support/fans';
+import { tierCard } from '../support/memberships';
 import { setUpPayout } from '../support/shop';
 import { setUpSecondFactor } from '../support/creator';
 import { photoFolder, repo } from './prototypes';
@@ -165,6 +166,33 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     { label: 'sarah', ended: true },
   ]);
   await payMembers(creator.creatorId, tier, 2);
+  // Two promo codes under «Angebote» (part 4a, F-92): one for the tier, for
+  // three months and at most 100 times; one for every tier, without an end.
+  const year = new Date().getFullYear();
+  for (const code of [
+    {
+      code: 'WINTER20',
+      percent: 20,
+      months: 3,
+      tierId: tier,
+      lastDay: `${year + 1}-01-31`,
+      maxRedemptions: 100,
+    },
+    {
+      code: 'FREUNDE',
+      percent: 10,
+      months: null,
+      tierId: null,
+      lastDay: null,
+      maxRedemptions: null,
+    },
+  ]) {
+    const response = await page.request.post(`/v1/creators/${creator.creatorId}/promo-codes`, {
+      headers: { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN },
+      data: code,
+    });
+    expect(response.status(), code.code).toBe(201);
+  }
   // The page goes live, and two guests arrive on it (F-87: «Vom Besuch zum
   // Mitglied»). A context of its own would say «HeadlessChrome», which the
   // API takes for a program and does not count.
@@ -262,6 +290,39 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     .getByRole('dialog', { name: 'Änderungen verwerfen?' })
     .getByRole('button', { name: 'Änderungen verwerfen' })
     .click();
+
+  // «Mitglied werden» with WINTER20 applied (part 4a): a guest on the page.
+  {
+    const guest = await page
+      .context()
+      .browser()
+      ?.newContext({
+        locale: 'de-CH',
+        viewport: { width, height: width === 1440 ? 900 : 844 },
+        ...(userAgent === undefined ? {} : { userAgent }),
+      });
+    if (guest === undefined) throw new Error('no browser');
+    const visitor = await guest.newPage();
+    await visitor.emulateMedia({ reducedMotion: 'reduce' });
+    await visitor.goto(pageOrigin(creator.address));
+    const join = tierCard(visitor, 'Atelier').getByRole('button', { name: 'Beitreten' });
+    await expect(join).toBeEnabled();
+    await visitor.waitForTimeout(400);
+    await join.click();
+    const joining = visitor.getByRole('dialog', { name: 'Mitglied werden' });
+    await joining.getByRole('button', { name: 'Aktionscode eingeben' }).click();
+    await joining.getByRole('textbox', { name: 'Aktionscode' }).fill('winter20');
+    await joining.getByRole('button', { name: 'Einlösen' }).click();
+    await expect(joining.getByText('WINTER20: 20 % Rabatt für 3 Monate.')).toBeVisible();
+    await visitor.waitForTimeout(400);
+    await visitor.screenshot({
+      path: `${out}aktionscode-${width}-aera.jpg`,
+      type: 'jpeg',
+      quality: 80,
+      caret: 'initial',
+    });
+    await guest.close();
+  }
 
   // The side panel's search (part 2e): the two paying members and their payments.
   await page.goto('/studio');

@@ -1240,8 +1240,13 @@ describe('checkout settings (section 19, F-55 to F-58)', () => {
       guestPurchaseDays: 30,
       tipMessageMaxLength: 200,
       perIpPerHour: 30,
+      promoChecksPerIpPerHour: 30,
       receiptIssuer: { name: 'Aera (lokal)', address: [], vatId: null },
     });
+    expect(
+      loadApiConfig({ ...apiEnv, PROMO_CHECKS_PER_IP_PER_HOUR: '5' }).checkout
+        .promoChecksPerIpPerHour,
+    ).toBe(5);
     const set = loadApiConfig({
       ...apiEnv,
       STRIPE_TAX: 'on',
@@ -1264,6 +1269,7 @@ describe('checkout settings (section 19, F-55 to F-58)', () => {
       ['GUEST_PURCHASE_DAYS', '366'],
       ['TIP_MESSAGE_MAX_LENGTH', '1001'],
       ['CHECKOUTS_PER_IP_PER_HOUR', '0'],
+      ['PROMO_CHECKS_PER_IP_PER_HOUR', '0'],
       ['STRIPE_TAX', 'true'],
     ] as const) {
       expect(() => loadApiConfig({ ...apiEnv, [name]: value })).toThrow(name);

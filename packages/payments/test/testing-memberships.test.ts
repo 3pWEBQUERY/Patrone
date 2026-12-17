@@ -35,6 +35,7 @@ async function joined(method: 'card' | 'twint' = 'card') {
     expiresAt: new Date(Date.now() + 3600_000),
     automaticTax: false,
     excludeTwint: false,
+    discount: null,
     idempotencyKey: 'membership-checkout/1',
   });
   const result = provider.completeMembershipCheckout(checkout.id, {

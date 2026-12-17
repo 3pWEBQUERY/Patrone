@@ -242,6 +242,15 @@ export interface NewPlanPrice {
   readonly idempotencyKey: string;
 }
 
+/**
+ * A promo code's discount on a new membership (F-92): `percent` off for
+ * `months` invoices' worth of time from the start, or for good (null).
+ */
+export interface MembershipDiscount {
+  readonly percent: number;
+  readonly months: number | null;
+}
+
 /** The embedded checkout in which a fan joins a tier. */
 export interface NewMembershipCheckout {
   /** Aera's membership, waiting for this checkout. */
@@ -260,6 +269,8 @@ export interface NewMembershipCheckout {
    * would revoke the first (PRD section 9, F-64).
    */
   readonly excludeTwint: boolean;
+  /** A promo code's discount; none when left out. */
+  readonly discount?: MembershipDiscount | null;
   readonly idempotencyKey: string;
 }
 
@@ -290,6 +301,8 @@ export interface NewSubscription {
   readonly providerPriceId: string;
   readonly paymentMethodId: string;
   readonly automaticTax: boolean;
+  /** A promo code's discount; none when left out. */
+  readonly discount?: MembershipDiscount | null;
   readonly idempotencyKey: string;
 }
 

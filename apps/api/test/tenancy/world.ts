@@ -25,6 +25,7 @@ import {
   writeAsFan,
   type Database,
   type PrismaClient,
+  createPromoCode,
 } from '@aera/db';
 import { payTestMembership } from '@aera/db/testing';
 import { hashToken, newToken } from '../../src/auth/tokens.js';
@@ -150,6 +151,9 @@ export interface World {
     readonly shortLinkId: string;
     readonly shortLinkCode: string;
     readonly shortLinkName: string;
+    /** A promo code of A (F-92). */
+    readonly promoCodeId: string;
+    readonly promoCode: string;
     /** A test alert of A's stream (section 25, F-74). */
     readonly streamAlertId: string;
   };
@@ -654,6 +658,15 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     5,
   );
   if (shortLink.kind !== 'created') throw new Error('The short link of A was not made');
+  const promo = await createPromoCode(tenantA, {
+    code: 'GEHEIMQZX7',
+    percent: 35,
+    months: 2,
+    tierId: null,
+    endsAt: null,
+    maxRedemptions: null,
+    at: new Date(),
+  });
 
   const streamToken = newToken();
   await renewStreamAlertLink(tenantA, {
@@ -766,6 +779,8 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     shortLinkId: shortLink.link.id,
     shortLinkCode: shortLink.link.code,
     shortLinkName: shortLink.link.name,
+    promoCodeId: promo.id,
+    promoCode: promo.code,
     streamAlertId: streamAlert.id,
   };
   return {

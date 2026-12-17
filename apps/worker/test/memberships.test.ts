@@ -9,6 +9,7 @@ import {
   attachMembershipCheckout,
   attachProviderSubscription,
   createPrismaClient,
+  createPromoCode,
   databaseFromClient,
   findMembership,
   findRecovery,
@@ -293,6 +294,7 @@ async function join(
     plan?: 'monthly' | 'premiumMonthly';
     customerId?: string;
     note?: boolean;
+    promo?: { id: string; percent: number; months: number | null };
   } = {},
 ): Promise<{ membership: MembershipRow; checkoutId: string; customerId: string }> {
   const buyer = options.buyer ?? signedIn(s.fan.id);
@@ -305,6 +307,7 @@ async function join(
     buyer,
     locale: 'de-CH',
     providerCustomerId: customerId,
+    promoCodeId: options.promo?.id ?? null,
   });
   const checkout = await provider.createMembershipCheckout({
     subscriptionId: membership.id,
@@ -316,6 +319,10 @@ async function join(
     expiresAt: new Date(clock.getTime() + HOUR),
     automaticTax: false,
     excludeTwint: false,
+    discount:
+      options.promo === undefined
+        ? null
+        : { percent: options.promo.percent, months: options.promo.months },
     idempotencyKey: `membership-checkout/${membership.id}`,
   });
   if (options.note !== false) await attachMembershipCheckout(s.tenant, membership.id, checkout.id);
@@ -815,6 +822,101 @@ describe('joining', () => {
       note: null,
     });
     expect(mails).toEqual([]);
+  });
+});
+
+describe('joining with a promo code (F-92)', () => {
+  async function promo(s: Club, percent: number, months: number | null) {
+    const row = await createPromoCode(s.tenant, {
+      code: `CODE${unique().toUpperCase()}`.slice(0, 20),
+      percent,
+      months,
+      tierId: null,
+      endsAt: null,
+      maxRedemptions: null,
+      at: new Date(clock.getTime() - HOUR),
+    });
+    return { id: row.id, percent, months };
+  }
+
+  it('begins a membership at 100 % without a booking and carries it on with each period of nothing', async () => {
+    const s = await club();
+    const joined = await join(s, { promo: await promo(s, 100, null) });
+    const paid = provider.completeMembershipCheckout(joined.checkoutId, {
+      kind: 'paid',
+      at: clock,
+    });
+    if (paid.subscription === null || paid.invoice === null) throw new Error('not closed');
+    expect(paid.invoice).toMatchObject({ status: 'paid', total: 0, amountPaid: 0, payment: null });
+    expect(await deliver('v1.checkout.session.completed', joined.checkoutId)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(await rowOf(s, joined.membership.id)).toMatchObject({
+      status: 'active',
+      startedAt: clock,
+      paidThrough: paid.subscription.periodEnd,
+      joinedMailedAt: clock,
+    });
+    expect(await canSee(s, s.fan.id, s.membersPost.id)).toBe(true);
+    expect(await membershipPayments(s.tenant, joined.membership.id)).toEqual([]);
+    expect(await s.tenant.ledgerTransaction.count()).toBe(0);
+    expect(membershipNoticeMail.parse(mails[0]?.data)).toMatchObject({
+      event: 'joined',
+      amount: formatMoney(money(0, 'CHF'), 'de-CH'),
+    });
+
+    // The invoice's own event, and the same again: nothing twice.
+    expect(await deliver('v1.invoice.paid', paid.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: null,
+    });
+    expect(mails).toHaveLength(1);
+
+    const renewed = provider.renew(paid.subscription.id);
+    expect(renewed.invoice.total).toBe(0);
+    expect(await deliver('v1.invoice.paid', renewed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect((await rowOf(s, joined.membership.id)).paidThrough).toEqual(
+      renewed.subscription.periodEnd,
+    );
+    expect(await s.tenant.ledgerTransaction.count()).toBe(0);
+    expect(mails).toHaveLength(1);
+  });
+
+  it('books a discounted first payment and tells the next amount: discounted while the code runs', async () => {
+    const s = await club();
+    const { membership, invoice } = await member(s, { promo: await promo(s, 50, 3) });
+    expect(invoice.amountPaid).toBe(250);
+    const [payment] = await membershipPayments(s.tenant, membership.id);
+    expect(payment?.amount).toBe(250);
+    expect(membershipNoticeMail.parse(mails[0]?.data).amount).toBe(
+      formatMoney(money(250, 'CHF'), 'de-CH'),
+    );
+
+    // One month only: the next payment is the full price.
+    const other = await club();
+    await member(other, { promo: await promo(other, 50, 1) });
+    expect(membershipNoticeMail.parse(mails[1]?.data).amount).toBe(
+      formatMoney(money(500, 'CHF'), 'de-CH'),
+    );
+  });
+
+  it('leaves a free invoice that differs from its membership for a person', async () => {
+    const s = await club();
+    const joined = await join(s, { promo: await promo(s, 100, 1) });
+    const paid = provider.completeMembershipCheckout(joined.checkoutId, {
+      kind: 'paid',
+      at: clock,
+    });
+    if (paid.invoice === null) throw new Error('not closed');
+    provider.invoices.set(paid.invoice.id, { ...paid.invoice, currency: 'EUR' });
+    const { note } = await deliver('v1.invoice.paid', paid.invoice.id);
+    expect(note).toBe('Needs a look by hand: the invoice differs from its membership');
+    expect((await rowOf(s, joined.membership.id)).startedAt).toBeNull();
+    expect(logged()).toContain('free invoice differs from its membership');
   });
 });
 

@@ -46,6 +46,14 @@ import { isUuid, type TenantDb, type TenantModels } from './tenant.js';
 
 export type MembershipLocale = 'de-CH' | 'en';
 
+/** A promo code's discount on a membership: from its start, for `months` (null: for good). */
+export interface MembershipPromo {
+  readonly id: string;
+  readonly code: string;
+  readonly percent: number;
+  readonly months: number | null;
+}
+
 export interface MembershipRow {
   readonly id: string;
   readonly creatorId: string;
@@ -80,6 +88,8 @@ export interface MembershipRow {
   readonly discountPercent: number | null;
   readonly discountMonths: number | null;
   readonly discountAt: Date | null;
+  /** The promo code the member joined with, and its terms (F-92). */
+  readonly promo: MembershipPromo | null;
   readonly joinedMailedAt: Date | null;
   readonly syncedAt: Date | null;
   readonly createdAt: Date;
@@ -119,16 +129,21 @@ const MEMBERSHIP = {
   discountPercent: true,
   discountMonths: true,
   discountAt: true,
+  promoCode: { select: { id: true, code: true, percent: true, months: true } },
   joinedMailedAt: true,
   syncedAt: true,
   createdAt: true,
 } as const;
 
-type StoredMembership = Omit<MembershipRow, 'locale'> & { locale: string };
+type StoredMembership = Omit<MembershipRow, 'locale' | 'promo'> & {
+  locale: string;
+  promoCode: MembershipPromo | null;
+};
 
 function toMembership(row: StoredMembership): MembershipRow {
+  const { promoCode, ...rest } = row;
   // The check constraint subscriptions_locale allows these two only.
-  return { ...row, locale: row.locale as MembershipLocale };
+  return { ...rest, locale: row.locale as MembershipLocale, promo: promoCode };
 }
 
 /** The statuses in which a membership holds a seat of its tier (`holdsSeat` in @aera/domain). */
@@ -152,7 +167,9 @@ export class MembershipError extends Error {
     /** The booking is not the payment of this invoice. */
     | 'wrong_booking'
     /** A setting lies outside its bounds (F-62, point 3). */
-    | 'invalid';
+    | 'invalid'
+    /** The promo code stopped, is for another tier, is used up or not for this fan (F-92). */
+    | 'promo_unavailable';
 
   constructor(code: MembershipError['code'], message: string) {
     super(message);
@@ -167,6 +184,9 @@ export function seatRefusal(error: unknown): unknown {
   if (translated instanceof DbRuleViolation && translated.rule === 'seatTaken') {
     return new MembershipError('no_seat', 'The tier has no free seat');
   }
+  if (translated instanceof DbRuleViolation && translated.rule === 'promoUnavailable') {
+    return new MembershipError('promo_unavailable', 'The promo code cannot be redeemed');
+  }
   return translated;
 }
 
@@ -180,6 +200,8 @@ export interface NewMembership {
   readonly locale: MembershipLocale;
   /** The provider's customer the membership is billed to. */
   readonly providerCustomerId: string;
+  /** The promo code the fan redeems (F-92); the database checks it again. */
+  readonly promoCodeId?: string | null;
 }
 
 /**
@@ -220,6 +242,7 @@ export async function openMembership(
         claimHash: input.buyer.kind === 'guest' ? Uint8Array.from(input.buyer.claimHash) : null,
         locale: input.locale,
         providerCustomerId: input.providerCustomerId,
+        promoCodeId: input.promoCodeId ?? null,
       },
       select: MEMBERSHIP,
     });
@@ -837,6 +860,53 @@ export async function payMembershipInvoice(
         { ...options, paid: { paidAt: invoice.paidAt, periodEnd: invoice.periodEnd } },
       );
       return { status: 'paid', membership, payment, journal: booked.journal };
+    });
+  } catch (error) {
+    throw seatRefusal(error);
+  }
+}
+
+/** An invoice the provider closed as paid without any money: its total was 0 (F-92). */
+export interface FreeInvoice {
+  readonly subscriptionId: string;
+  /** A guest's account (F-64); ignored once the membership has its member. */
+  readonly userId: string | null;
+  readonly periodEnd: Date;
+  /** When the provider closed it. */
+  readonly at: Date;
+}
+
+/**
+ * A period the member owes nothing for, as a promo code of 100 % gives
+ * (F-92): it begins the membership and gives access to its end like a paid
+ * one, but books nothing, as no money moved. The provider's state is taken
+ * over with it. Repeating it changes nothing.
+ */
+export async function coverFreeInvoice(
+  tenant: TenantDb,
+  invoice: FreeInvoice,
+  state: MembershipState,
+): Promise<MembershipRow> {
+  try {
+    return await tenant.transaction(async (tx) => {
+      let row = await lock(tx, invoice.subscriptionId, state.at);
+      if (row.status === 'expired') {
+        throw new MembershipError('not_payable', 'The membership expired before it began');
+      }
+      const userId = row.userId ?? invoice.userId;
+      if (userId === null) {
+        throw new MembershipError('buyer_missing', 'A guest membership needs the member account');
+      }
+      if (row.userId === null) {
+        await tx.subscription.updateMany({
+          where: { id: row.id },
+          data: { userId, guestEmail: null },
+        });
+        row = { ...row, userId, guestEmail: null };
+      }
+      return applyState(tx, row, state, {
+        paid: { paidAt: invoice.at, periodEnd: invoice.periodEnd },
+      });
     });
   } catch (error) {
     throw seatRefusal(error);

@@ -483,3 +483,82 @@ Warum so: Die Paywall-Marke `[Ab hier gesperrt]`, der «Sichtbare Anfang» (F-44
   - Zusammen mit `studio.spec.ts` und `studio-suche.spec.ts`: 16 von 16.
 - Browser `e2e/beitraege.spec.ts` und `e2e/milchglas.spec.ts` (Beitragsdialog in «Mein Bereich», Anriss): 20 von 20.
 - Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 4a: Rabattcodes (17.12.2026)
+
+Teil 4 (Aktionen, PRD E-10) ist in drei Stücke geteilt: 4a Rabattcodes in Prozent, 4b Codes mit Probezeit, 4c «Gratis-Monat schenken». Die Regeln stehen in F-92 (Antworten von Alexander vom 17.12.2026). Vorgabe für das Aussehen ist die Karte «Aktionen» auf Bild 8. Fotos:
+- `bilder/31-studio/angebote-1440-aera.jpg`, `-1440-bild-aera.jpg` und `-390-aera.jpg` (neu, jetzt mit zwei Codes);
+- `bilder/31-studio/aktionscode-1440-aera.jpg` und `-390-aera.jpg` (neu: «Mitglied werden» mit eingelöstem Code).
+
+### Was gebaut ist
+
+- **Daten (`promo_codes`, Migration `20261217200000_aktionscodes`):**
+  - Ein Code hat 5 bis 100 % Rabatt für 1 bis 12 Monate oder solange die Mitgliedschaft läuft. Er gilt für eine Stufe oder alle bezahlten Stufen, mit «Gültig bis» und auf Wunsch höchstens so vielen Einlösungen.
+  - Die Bedingungen eines Codes ändern sich nie (Trigger, AE037). Ein Code kann nur beendet werden, nie gelöscht.
+  - `subscriptions.promo_code_id` wird beim Beitreten gesetzt und bleibt (AE022).
+  - Der Trigger `subscriptions_promo_check` (AE038) prüft beim Beitreten: Der Code läuft, passt zur Stufe und ist nicht aufgebraucht. Es zählt jede Mitgliedschaft mit dem Code, die nicht abgelaufen ist, also auch eine offene Zahlung. Er prüft auch «nur für neue Mitglieder» bei angemeldeten Fans. Gäste prüft die API über ihre E-Mail-Adresse.
+- **Stripe:**
+  - Ein Gutschein (Coupon) je Kombination von Prozent und Dauer: `aera-promo-{prozent}-{monate|forever}`.
+  - Der Checkout bekommt `discounts` und `payment_method_collection: 'always'`, damit auch bei 100 % eine Zahlungsart hinterlegt ist.
+  - Gerundet wird wie bei Stripe: `Math.round(betrag × (100 − prozent) / 100)`.
+- **100 %:** Rechnungen über null buchen nichts im Kontobuch. Der Worker (`coverFreeInvoice`) startet oder verlängert die Mitgliedschaft ohne Zahlung, ohne Buchung und ohne Gebühr.
+- **API:**
+  - `GET/POST /v1/creators/:id/promo-codes` und `POST …/:promoId/end`, nur für den Creator.
+  - `POST …/promo-codes/check` öffentlich, damit auch Gäste prüfen können. Es ist je Adresse begrenzt (`PROMO_CHECKS_PER_IP_PER_HOUR`, Vorgabe 30), damit niemand Codes errät.
+  - Der Beitritt nimmt `promoCode` und gibt `promo` mit dem Preis zurück.
+  - Die Antworten nennen den Grund: unbekannt, beendet, abgelaufen, andere Stufe, aufgebraucht, nicht neu.
+- **Studio («Angebote»):**
+  - Karte «Aktionen» mit Code, Angebot und Dauer, Gültigkeit (bis …, laufend, beendet, abgelaufen, aufgebraucht), Einlösungen und «Beenden» mit Rückfrage.
+  - Dialog «Aktion anlegen» mit Code, Rabatt, Dauer, Stufe, «Gültig bis» und «Höchstens einlösbar». Ein falsches Feld bekommt den Fokus.
+  - Unter 600 px steht jeder Code in zwei Zeilen.
+- **Seite («Mitglied werden»):**
+  - Feld «Aktionscode» mit «Einlösen». Danach steht der Preis als «Du bezahlst CHF 9.60 statt CHF 12 im Monat.» da.
+  - Angemeldete Fans kommen sonst direkt zur Zahlung; dort führt «Aktionscode eingeben» zurück zum Feld.
+- **Konto («Mitgliedschaften»):** «WINTER20: 20 % Rabatt bis …». Die nächste Zahlung steht mit Rabatt da.
+- **Einnahmen:** Der wiederkehrende Umsatz zählt den bezahlten Betrag, nach einem Stufenwechsel den Listenpreis abzüglich Rabatt.
+
+### Entscheide in diesem Teil
+
+- **Rabatt bei Kündigung:** Er wird nicht angeboten, solange ein Aktionsrabatt läuft. Stripe hält je Mitgliedschaft nur einen Gutschein; der Rabatt bei Kündigung würde den Aktionsrabatt ersetzen.
+- **Stufenwechsel:** Ein Wechsel der Stufe behält den Aktionsrabatt bis zu seinem Ende.
+- **Jährlich:** Bei einer jährlichen Mitgliedschaft gilt der Rabatt für die erste Jahreszahlung. Die nächste Jahreszahlung hat ihn nur, wenn der Code «solange die Mitgliedschaft läuft» gilt; so rechnet auch Stripe.
+
+### Abweichungen vom Bild
+
+- Auf Bild 8 steht «Aktionen» rechts neben «Produkte» unter «Trinkgeld». Hier ist es so, wenn der Shop eingeschaltet ist; sonst geht die Karte über die ganze Breite.
+- Jede Zeile hat zusätzlich «Beenden», und unter dem Angebot steht die Dauer.
+- Die Probezeit (`PROBE7` auf dem Bild) folgt in Teil 4b.
+
+### Tests
+
+- Neu in `domain` (`payments/promos.test.ts`, 6): Code normalisieren, Bedingungen, Ende des Rabatts, Ablehnungsgründe, gerundeter Betrag.
+- Neu in `db` (`promos.test.ts`, 7):
+  - Codes anlegen, auflisten und beenden; doppelter Code.
+  - Bedingungen und Löschen gesperrt; Prüfungen der Tabelle; kein TRUNCATE.
+  - Beitreten mit Code; der Code bleibt; andere Stufe, beendet oder abgelaufen wird abgelehnt.
+  - Höchstzahl mit offenen Zahlungen, Gästen und abgelaufenen Mitgliedschaften.
+  - «nur neue Mitglieder» für Nutzer und Gäste.
+  - 100 % ohne Buchung.
+  - Wiederkehrender Umsatz nach Stufenwechsel und nach dem Rabatt bei Kündigung.
+- Neu in `api` (`promos.test.ts`, 7):
+  - Studio: anlegen, auflisten, beenden, Fehler.
+  - Prüfen mit allen Gründen und Zuständen; Grenze je Adresse.
+  - Beitreten mit Code, auch jährlich; Ansicht für Mitglieder.
+  - Gäste, die schon Mitglied waren; Wettlauf um die letzte Einlösung.
+  - Dazu die Mandantenmatrix mit den neuen Routen (Marker 92).
+- Neu in `worker` (`memberships.test.ts`, 3):
+  - 100 % ohne Buchung, mit «CHF 0.00» in der Willkommensmail und gedeckter Verlängerung.
+  - 50 % gebucht, mit dem richtigen Betrag in der Mail.
+  - Eine freie Rechnung in anderer Währung bleibt zur Prüfung von Hand.
+- Neu in `web`: `studio/promos.test.ts` (4) und `page/join.test.ts` (erweitert, 12).
+- `pnpm turbo run lint typecheck test`: 28 von 28 Aufgaben grün.
+  - db 671, Zweige 91.12 %; api 1168, 92.81 %; worker 315, 90.06 %.
+  - domain 662, payments 143, access 101, web 524.
+- `pnpm format:check`: grün.
+- Browser `e2e/aktionen.spec.ts` bei 1440 und 390 px mit axe:
+  - Der Creator legt WINTER20 an (20 % auf «Fan», 3 Monate, höchstens 50). Ein falscher Code und ein doppelter werden am Feld gemeldet.
+  - Ein angemeldeter Fan geht zurück zum Code und sieht einen unbekannten Code abgelehnt. Er sieht «Du bezahlst CHF 4 statt CHF 5 im Monat.», zahlt CHF 4.00 und ist Mitglied.
+  - Unter «Mitgliedschaften» stehen der Code und «mit 20 % Rabatt».
+  - Das Studio zählt «1 von 50 Einlösungen». «Beenden» beendet den Code.
+  - 2 von 2.
+- Foto-Ablauf `report/studio-31`: 2 von 2.

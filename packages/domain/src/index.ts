@@ -186,6 +186,27 @@ export {
   type SubscriptionStatus,
 } from './payments/memberships';
 export {
+  discountedAmount,
+  discountRuns,
+  isPromoRunning,
+  normalizePromoCode,
+  PROMO_CODE_PATTERN,
+  PROMO_MONTHS_DEFAULT,
+  PROMO_MONTHS_MAX,
+  PROMO_MONTHS_MIN,
+  PROMO_PERCENT_DEFAULT,
+  PROMO_PERCENT_MAX,
+  PROMO_PERCENT_MIN,
+  promoEndsAt,
+  promoLastDay,
+  promoRefusal,
+  promoTermsProblem,
+  type PromoRefusal,
+  type PromoState,
+  type PromoTerms,
+  type PromoTermsProblem,
+} from './payments/promos';
+export {
   CONTINUATION_SLACK_HOURS,
   continuesPaidTime,
   DUNNING_GRACE_DAYS_DEFAULT,

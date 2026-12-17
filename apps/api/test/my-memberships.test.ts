@@ -343,6 +343,7 @@ describe('the list (B-1)', () => {
       change: null,
       pending: null,
       discount: null,
+      promo: null,
       pageClosing: false,
       tierClosing: false,
       recovery: null,

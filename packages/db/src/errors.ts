@@ -37,6 +37,8 @@ export const DB_RULE_CODES = {
   tierClosureChange: 'AE034',
   appealChange: 'AE035',
   saleOriginChange: 'AE036',
+  promoCodeChange: 'AE037',
+  promoUnavailable: 'AE038',
 } as const;
 
 export type DbRule = keyof typeof DB_RULE_CODES;

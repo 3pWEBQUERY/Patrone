@@ -178,7 +178,8 @@ interface Discount {
   readonly id: string;
   readonly coupon: string;
   readonly start: number;
-  readonly end: number;
+  /** Null: for good (a coupon «forever»). */
+  readonly end: number | null;
 }
 
 type SubscriptionStatus =
@@ -234,9 +235,14 @@ interface Schedule {
 interface Coupon {
   readonly id: string;
   readonly percentOff: number;
-  readonly months: number;
+  /** Null: «forever». */
+  readonly months: number | null;
   readonly created: number;
 }
+
+/** Whether a discount has run out by `at`. */
+const discountOver = (discount: Discount, at: number) =>
+  discount.end !== null && discount.end <= at;
 
 const realNow = () => seconds(new Date());
 
@@ -313,9 +319,19 @@ export function createBilling(outbox: Outbox) {
     return schedule?.status === 'active' ? schedule : null;
   }
 
+  /** A coupon on a subscription from `start`, for its months or for good. */
+  function discountFrom(coupon: Coupon, start: number): Discount {
+    return {
+      id: id('di'),
+      coupon: coupon.id,
+      start,
+      end: coupon.months === null ? null : endOf(start, 'month', coupon.months),
+    };
+  }
+
   function discountOn(subscription: Subscription, amount: number, at: number): number {
     const discount = subscription.discount;
-    if (discount === null || discount.end <= at) return 0;
+    if (discount === null || discountOver(discount, at)) return 0;
     const coupon = coupons.get(discount.coupon);
     return coupon === undefined ? 0 : Math.round((amount * coupon.percentOff) / 100);
   }
@@ -528,7 +544,7 @@ export function createBilling(outbox: Outbox) {
     const phase = schedule?.phases.find((entry) => entry.start === at);
     const price = priceOf(phase?.price ?? subscription.price);
     const end = endOf(at, price.interval);
-    if (subscription.discount !== null && subscription.discount.end <= at) {
+    if (subscription.discount !== null && discountOver(subscription.discount, at)) {
       subscription.discount = null;
     }
     subscription.price = price.id;
@@ -960,6 +976,7 @@ export function createBilling(outbox: Outbox) {
     price: Price;
     metadata: Record<string, string>;
     paymentMethod: string | null;
+    coupon: Coupon | null;
   }): { subscription: Subscription; invoice: Invoice } {
     const now = nowOf(input.customer);
     const subscription: Subscription = {
@@ -976,7 +993,7 @@ export function createBilling(outbox: Outbox) {
       endedAt: null,
       paymentMethod: input.paymentMethod,
       pending: null,
-      discount: null,
+      discount: input.coupon === null ? null : discountFrom(input.coupon, now),
       latestInvoice: null,
       schedule: null,
     };
@@ -994,6 +1011,7 @@ export function createBilling(outbox: Outbox) {
       ],
       'subscription_create',
       { kind: 'start' },
+      discountOn(subscription, input.price.amount, now),
     );
     return { subscription, invoice };
   }
@@ -1008,6 +1026,8 @@ export function createBilling(outbox: Outbox) {
     metadata: Record<string, string>;
     method: Method;
     authenticate: boolean;
+    /** A promo code's coupon (F-92), as the checkout was opened with it. */
+    coupon: string | null;
   }): string {
     const method = newMethod(input.customer, input.method, input.authenticate);
     const { subscription, invoice } = newSubscription({
@@ -1015,6 +1035,7 @@ export function createBilling(outbox: Outbox) {
       price: priceOf(input.price),
       metadata: input.metadata,
       paymentMethod: method.id,
+      coupon: input.coupon === null ? null : (coupons.get(input.coupon) ?? null),
     });
     collect(invoice, method.id, 'checkout');
     subscriptionEvent(subscription, 'created');
@@ -1090,11 +1111,15 @@ export function createBilling(outbox: Outbox) {
     if (text(form, 'payment_behavior') !== 'allow_incomplete') {
       return invalid('The stand-in creates subscriptions with allow_incomplete only');
     }
+    const couponId = text(form, 'discounts', '0', 'coupon');
+    const coupon = couponId === undefined ? null : (coupons.get(couponId) ?? null);
+    if (couponId !== undefined && coupon === null) return missing('coupon');
     const { subscription, invoice } = newSubscription({
       customer: customer.id,
       price,
       metadata: stringsOf(form.metadata),
       paymentMethod: methodId,
+      coupon,
     });
     collect(invoice, methodId);
     subscriptionEvent(subscription, 'created');
@@ -1170,13 +1195,7 @@ export function createBilling(outbox: Outbox) {
     if (coupon !== undefined) {
       const found = coupons.get(coupon);
       if (found === undefined) return missing('coupon');
-      const now = nowOf(subscription.customer);
-      subscription.discount = {
-        id: id('di'),
-        coupon: found.id,
-        start: now,
-        end: endOf(now, 'month', found.months),
-      };
+      subscription.discount = discountFrom(found, nowOf(subscription.customer));
     }
     const methodId = text(form, 'default_payment_method');
     if (methodId !== undefined) {
@@ -1377,9 +1396,13 @@ export function createBilling(outbox: Outbox) {
       );
     }
     const percentOff = Number(text(form, 'percent_off'));
-    const months = Number(text(form, 'duration_in_months'));
-    if (text(form, 'duration') !== 'repeating' || !Number.isSafeInteger(months) || months < 1) {
-      return invalid('The stand-in knows repeating coupons only');
+    const duration = text(form, 'duration');
+    const months = duration === 'forever' ? null : Number(text(form, 'duration_in_months'));
+    if (
+      (duration !== 'repeating' && duration !== 'forever') ||
+      (months !== null && (!Number.isSafeInteger(months) || months < 1))
+    ) {
+      return invalid('The stand-in knows repeating and forever coupons only');
     }
     if (!Number.isSafeInteger(percentOff) || percentOff < 1 || percentOff > 100) {
       return invalid('percent_off must be 1 to 100');
@@ -1392,7 +1415,7 @@ export function createBilling(outbox: Outbox) {
         id: coupon.id,
         object: 'coupon',
         percent_off: percentOff,
-        duration: 'repeating',
+        duration: months === null ? 'forever' : 'repeating',
         duration_in_months: months,
         valid: true,
         created: coupon.created,
@@ -1609,7 +1632,10 @@ export function createBilling(outbox: Outbox) {
       discount:
         subscription.discount === null || coupon === undefined
           ? null
-          : { percentOff: coupon.percentOff, until: iso(subscription.discount.end) },
+          : {
+              percentOff: coupon.percentOff,
+              until: subscription.discount.end === null ? null : iso(subscription.discount.end),
+            },
       invoices: [...invoices.values()]
         .filter((invoice) => invoice.subscription === subscription.id)
         .map((invoice) => ({
@@ -1792,6 +1818,8 @@ export function createBilling(outbox: Outbox) {
       return price === undefined ? undefined : { amount: price.amount, currency: price.currency };
     },
     hasCustomer: (customerId: string) => customers.has(customerId),
+    /** The percentage of a coupon a checkout is opened with (F-92). */
+    couponPercent: (couponId: string) => coupons.get(couponId)?.percentOff,
     /** An invoice's payment that went through, by its intent or charge (section 22). */
     paidCharge: (
       of: { readonly intent: string } | { readonly charge: string },

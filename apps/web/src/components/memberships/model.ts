@@ -88,6 +88,12 @@ export interface MyMembership {
     readonly months: number;
     readonly until: string;
   } | null;
+  /** The promo code joined with, while its discount runs (F-92); `until` null: for good. */
+  readonly promo: {
+    readonly code: string;
+    readonly percent: number;
+    readonly until: string | null;
+  } | null;
   readonly actions: {
     /** Why it cannot pause now (F-60). */
     readonly pause: { readonly allowed: boolean; readonly problem: PauseProblem | null };

@@ -34,6 +34,7 @@ import {
 import {
   addMonths,
   CANCEL_REASONS,
+  discountRuns,
   cancelTiming,
   canUndoCancel,
   changePlan,
@@ -204,6 +205,10 @@ const myMembershipView = z.object({
   discount: z
     .object({ percent: z.number().int(), months: z.number().int(), until: z.date() })
     .nullable(),
+  /** The promo code the member joined with, while its discount runs (F-92); until null: for good. */
+  promo: z
+    .object({ code: z.string(), percent: z.number().int(), until: z.date().nullable() })
+    .nullable(),
   /**
    * A payment that failed and is not settled yet (section 21): what it asks
    * for, and the day the membership ends without it. …/recovery acts on it.
@@ -345,17 +350,43 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
       }
     }
     if (when === null || when.getTime() < at.getTime()) return null;
-    const discounted =
-      row.discountAt !== null &&
-      row.discountPercent !== null &&
-      row.discountMonths !== null &&
-      when.getTime() < addMonths(row.discountAt, row.discountMonths).getTime();
     return {
       at: when,
       amount: plan.amount,
       currency: row.currency,
       interval: plan.interval,
-      discountPercent: discounted ? row.discountPercent : null,
+      discountPercent: discountAt(row, when),
+    };
+  }
+
+  /**
+   * The discount on a charge at `when`: the one on cancelling while it runs;
+   * else a promo code's (F-92), unless the discount on cancelling took its
+   * place, as the provider keeps one coupon.
+   */
+  function discountAt(row: MembershipRow, when: Date): number | null {
+    if (row.discountAt !== null && row.discountPercent !== null && row.discountMonths !== null) {
+      return when.getTime() < addMonths(row.discountAt, row.discountMonths).getTime()
+        ? row.discountPercent
+        : null;
+    }
+    const { promo, startedAt } = row;
+    if (promo === null || startedAt === null) return null;
+    return discountRuns(startedAt, promo.months, when) ? promo.percent : null;
+  }
+
+  /** The promo code's discount while it runs and the discount on cancelling did not replace it. */
+  function promoOf(
+    row: MembershipRow,
+    at: Date,
+  ): { code: string; percent: number; until: Date | null } | null {
+    const { promo, startedAt } = row;
+    if (promo === null || startedAt === null || row.discountAt !== null) return null;
+    if (!discountRuns(startedAt, promo.months, at)) return null;
+    return {
+      code: promo.code,
+      percent: promo.percent,
+      until: promo.months === null ? null : addMonths(startedAt, promo.months),
     };
   }
 
@@ -469,6 +500,7 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
           discountUntil.getTime() > at.getTime()
             ? { percent: row.discountPercent, months: row.discountMonths, until: discountUntil }
             : null,
+        promo: promoOf(row, at),
         recovery:
           recovery === null
             ? null
@@ -633,7 +665,8 @@ export const myMembershipRoutes: FastifyPluginAsyncZod<MyMembershipRouteDeps> = 
       otherPlans: others,
       yearlyPlan: yearly,
       discount: settings.retentionDiscount,
-      discountUsed: row.discountAt !== null,
+      // A running promo discount is not replaced by a smaller one (F-92).
+      discountUsed: row.discountAt !== null || promoOf(row, at) !== null,
     });
   }
 

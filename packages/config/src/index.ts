@@ -190,6 +190,8 @@ export const checkoutSchema = z.object({
   // Checkouts one address may open per hour. Until F-19 (bot protection) is
   // answered, this keeps one client from holding every licence key.
   CHECKOUTS_PER_IP_PER_HOUR: positiveInt.max(10_000),
+  // F-92: promo codes one address may try per hour, so that nobody guesses them.
+  PROMO_CHECKS_PER_IP_PER_HOUR: positiveInt.max(10_000).default(30),
   // F-57: who issues the receipts; name and address required in production.
   RECEIPT_ISSUER_NAME: optionalText,
   // Lines separated by \n, as written in .env files.
@@ -585,6 +587,8 @@ export interface CheckoutConfig {
   tipMessageMaxLength: number;
   /** Checkouts one IP address may open per hour. */
   perIpPerHour: number;
+  /** Promo codes one IP address may try per hour (F-92). */
+  promoChecksPerIpPerHour: number;
   receiptIssuer: ReceiptIssuer;
 }
 
@@ -1008,6 +1012,7 @@ function checkoutConfig(
     guestPurchaseDays: env.GUEST_PURCHASE_DAYS,
     tipMessageMaxLength: env.TIP_MESSAGE_MAX_LENGTH,
     perIpPerHour: env.CHECKOUTS_PER_IP_PER_HOUR,
+    promoChecksPerIpPerHour: env.PROMO_CHECKS_PER_IP_PER_HOUR,
     receiptIssuer: {
       name: env.RECEIPT_ISSUER_NAME ?? null,
       address: (env.RECEIPT_ISSUER_ADDRESS ?? '')
