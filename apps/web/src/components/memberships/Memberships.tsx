@@ -543,6 +543,10 @@ function MembershipCard({
   if (membership.trial !== null) {
     facts.push(t('trialRuns', { date: day(membership.trial.until) }));
   }
+  // F-92 point 4: the creator gave a month; the next payment is moved.
+  if (membership.gift !== null) {
+    facts.push(t('giftRuns', { page: membership.pageName, date: day(membership.gift.until) }));
+  }
   if (next !== null) {
     facts.push(
       membership.trial !== null
@@ -691,7 +695,8 @@ function MembershipCard({
     !actions.pause.allowed &&
     (actions.pause.problem === 'not_monthly' ||
       actions.pause.problem === 'pause_limit' ||
-      actions.pause.problem === 'trial') &&
+      actions.pause.problem === 'trial' ||
+      actions.pause.problem === 'gift') &&
     state === 'active'
       ? t(`pauseProblem.${actions.pause.problem}`)
       : null;

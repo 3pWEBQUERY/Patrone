@@ -376,6 +376,12 @@ export interface ProviderSubscription {
   readonly couponIds: readonly string[];
   /** When a trial ends or ended (F-92, point 3); null without one. */
   readonly trialEnd: Date | null;
+  /**
+   * The day the last month given as a gift moved the next payment to (F-92,
+   * point 4); null without a gift. The provider holds that month back as a
+   * trial, so a `trialEnd` equal to it is no trial a code gave.
+   */
+  readonly giftUntil: Date | null;
   readonly latestInvoiceId: string | null;
   readonly schedule: ProviderSchedule | null;
 }
@@ -472,6 +478,11 @@ export interface SubscriptionAction {
   /** The provider's subscription. */
   readonly id: string;
   readonly idempotencyKey: string;
+}
+
+/** «Gratis-Monat schenken» (F-92, point 4): the next payment falls on `until`. */
+export interface NextPaymentMove extends SubscriptionAction {
+  readonly until: Date;
 }
 
 /** An event as the provider announces it; thin, so it carries no state. */
@@ -671,6 +682,11 @@ export interface PaymentProvider {
   ): Promise<ProviderSubscription>;
   /** «Mitgliedschaft fortsetzen». */
   undoCancel(input: SubscriptionAction): Promise<ProviderSubscription>;
+  /**
+   * Moves the next payment to a later day without charging or crediting
+   * anything for the days between; access runs on (F-92, point 4).
+   */
+  moveNextPayment(input: NextPaymentMove): Promise<ProviderSubscription>;
   /** The discount on cancelling (F-04, F-62). */
   applyDiscount(
     input: SubscriptionAction & { readonly percent: number; readonly months: number },

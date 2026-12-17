@@ -24,6 +24,7 @@ import {
 } from './provider.js';
 import {
   CREATOR_KEY,
+  GIFT_KEY,
   PRICE_KEY,
   RECOVERY_KEY,
   SUBSCRIPTION_KEY,
@@ -159,6 +160,13 @@ export function toSchedule(schedule: Stripe.SubscriptionSchedule): ProviderSched
   };
 }
 
+/** The day a month given as a gift moved the next payment to, as Aera noted it on the subscription. */
+function giftUntilOf(metadata: Stripe.Metadata | null): Date | null {
+  const value = metadataValue(metadata, GIFT_KEY);
+  if (value === null || !/^[1-9][0-9]{0,11}$/.test(value)) return null;
+  return fromSeconds(Number(value));
+}
+
 /** Reads what Aera keeps of a subscription. Exported for tests. */
 export function toSubscription(subscription: Stripe.Subscription): ProviderSubscription {
   const status = known<ProviderSubscriptionStatus>(
@@ -201,6 +209,7 @@ export function toSubscription(subscription: Stripe.Subscription): ProviderSubsc
           },
     couponIds: coupons.filter((coupon): coupon is string => coupon !== null),
     trialEnd: fromSeconds(subscription.trial_end),
+    giftUntil: giftUntilOf(subscription.metadata),
     latestInvoiceId: idOf(subscription.latest_invoice),
     schedule: schedule === null ? null : toSchedule(schedule),
   };
@@ -328,6 +337,7 @@ type MembershipMethods = Pick<
   | 'releaseSchedule'
   | 'cancelSubscription'
   | 'undoCancel'
+  | 'moveNextPayment'
   | 'applyDiscount'
   | 'setPaymentMethod'
   | 'retrieveInvoice'
@@ -763,6 +773,37 @@ export function membershipMethods(
           { idempotencyKey: input.idempotencyKey },
         ),
       ),
+
+    // A trial up to the new day, without prorations: the days until then
+    // cost nothing, and the billing goes on from that day (F-92, point 4).
+    // The day is noted on the subscription, so that Aera tells it from a
+    // trial a code gave. Done already, a retry changes nothing.
+    moveNextPayment: (input) =>
+      act(input, async (current) => {
+        const periodEnd = periodEndOf(current);
+        if (
+          current.giftUntil?.getTime() === input.until.getTime() &&
+          periodEnd.getTime() === input.until.getTime()
+        ) {
+          return;
+        }
+        if (current.schedule !== null) {
+          throw new ProviderError('rejected', 'A planned change waits on the subscription');
+        }
+        if (input.until <= periodEnd) {
+          throw new ProviderError('rejected', 'The next payment moves only to a later day');
+        }
+        const until = toSeconds(input.until);
+        await stripe.subscriptions.update(
+          input.id,
+          {
+            trial_end: until,
+            proration_behavior: 'none',
+            metadata: { [GIFT_KEY]: String(until) },
+          },
+          { idempotencyKey: input.idempotencyKey },
+        );
+      }),
 
     applyDiscount: (input) =>
       act(input, async () => {

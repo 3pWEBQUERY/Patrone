@@ -11,10 +11,13 @@ import {
 } from '@aera/db';
 import {
   formatMoney,
+  inTrial,
+  isEndedSubscription,
   money,
   MEMBERSHIP_INTERVALS,
   PLATFORM_TIME_ZONE,
   SUBSCRIPTION_STATUSES,
+  type MembershipFacts,
   type MembershipInterval,
 } from '@aera/domain';
 import type { MembershipNoticeMail } from '@aera/email/jobs';
@@ -168,9 +171,10 @@ export function membershipsUrl(config: ApiConfig): string {
 }
 
 /**
- * Sends the member the e-mail about a change they made (F-64, point 4):
- * changed, paused or cancelled. A deleted account gets none; a failed queue
- * is logged and does not undo what was done.
+ * Sends the member the e-mail about a change (F-64, point 4): changed,
+ * paused or cancelled, or a month the creator gave (F-92, point 4). A
+ * deleted account gets none; a failed queue is logged and does not undo
+ * what was done.
  */
 export async function sendMembershipNotice(
   deps: {
@@ -182,7 +186,7 @@ export async function sendMembershipNotice(
   tenant: TenantDb,
   membership: MembershipRow,
   notice: {
-    readonly event: 'changed' | 'paused' | 'canceled';
+    readonly event: 'gift' | 'changed' | 'paused' | 'canceled';
     readonly tierName: string;
     readonly amount: number;
     readonly interval: MembershipInterval;
@@ -220,6 +224,20 @@ export async function sendMembershipNotice(
       'membership e-mail not queued',
     );
   }
+}
+
+/** What the domain rules read of a membership at `at`. */
+export function factsOf(row: MembershipRow, at: Date): MembershipFacts {
+  const ended = isEndedSubscription(row.status);
+  return {
+    status: row.status,
+    interval: row.interval,
+    cancelAtPeriodEnd: !ended && row.cancelAt !== null,
+    pauseScheduled: row.status === 'active' && row.pauseAt !== null,
+    changeScheduled: row.changePriceId !== null || row.pendingPriceId !== null,
+    inTrial: !ended && inTrial(row.trialEndsAt, at),
+    inGift: !ended && row.giftUntil !== null && row.giftUntil.getTime() > at.getTime(),
+  };
 }
 
 export const conflict = (code: string, message: string) => new ApiError(409, code, message);

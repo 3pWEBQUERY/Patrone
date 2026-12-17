@@ -426,8 +426,12 @@ export function v1Subscription(overrides: {
   creatorId?: string;
   customerExpanded?: boolean;
   trialEnd?: number | null;
+  periodEnd?: number;
+  /** The raw value of `aera_gift_until`. */
+  giftUntil?: string;
 }): Record<string, unknown> {
   const metadata: Record<string, string> = {};
+  if (overrides.giftUntil !== undefined) metadata.aera_gift_until = overrides.giftUntil;
   if (overrides.subscriptionId !== undefined) {
     metadata.aera_subscription_id = overrides.subscriptionId;
   }
@@ -448,7 +452,7 @@ export function v1Subscription(overrides: {
                 id: 'si_1',
                 object: 'subscription_item',
                 current_period_start: 1_765_530_000,
-                current_period_end: 1_768_208_400,
+                current_period_end: overrides.periodEnd ?? 1_768_208_400,
                 price: { id: overrides.price ?? 'price_month', object: 'price' },
               },
             ],

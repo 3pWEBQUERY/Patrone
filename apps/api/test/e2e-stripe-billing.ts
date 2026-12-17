@@ -144,6 +144,8 @@ interface Line {
 type Purpose =
   | { readonly kind: 'start' }
   | { readonly kind: 'cycle' }
+  /** The invoice of 0 that opens a trial on a running subscription (F-92, point 4). */
+  | { readonly kind: 'trial' }
   | { readonly kind: 'resume'; readonly start: number; readonly end: number }
   | {
       readonly kind: 'change';
@@ -197,8 +199,8 @@ interface Subscription {
   periodEnd: number;
   cancelAt: number | null;
   endedAt: number | null;
-  /** The end of a trial (F-92, point 3); null without one. */
-  readonly trialEnd: number | null;
+  /** The end of a trial (F-92, points 3 and 4); null without one. */
+  trialEnd: number | null;
   paymentMethod: string | null;
   pending: { price: string; expiresAt: number; invoice: string } | null;
   discount: Discount | null;
@@ -480,6 +482,8 @@ export function createBilling(outbox: Outbox) {
           // A trial's first invoice is over nothing: the trial starts with it.
           subscription.status = subscription.trialEnd === null ? 'active' : 'trialing';
         }
+        return;
+      case 'trial':
         return;
       case 'resume': {
         const pause = activeSchedule(subscription)?.pause ?? null;
@@ -1210,6 +1214,11 @@ export function createBilling(outbox: Outbox) {
       const refused = changeNow(subscription, text(item, 'price') ?? '', form);
       if (refused !== null) return refused;
     }
+    const trialEnd = text(form, 'trial_end');
+    if (trialEnd !== undefined) {
+      const refused = trialUntil(subscription, trialEnd, form);
+      if (refused !== null) return refused;
+    }
     const cancelAt = text(form, 'cancel_at');
     if (cancelAt !== undefined) {
       const at = Number(cancelAt);
@@ -1233,6 +1242,43 @@ export function createBilling(outbox: Outbox) {
     }
     if (item === undefined) subscriptionEvent(subscription, 'updated');
     return { status: 200, body: subscriptionJson(subscription, expandsOf(call)) };
+  }
+
+  /**
+   * A trial on a running subscription, as Aera moves the next payment with
+   * it (F-92, point 4): from now to the day, without prorations, opened with
+   * a paid invoice of 0; the billing goes on from that day. The metadata of
+   * the same call are merged in, as at Stripe.
+   */
+  function trialUntil(subscription: Subscription, value: string, form: Field): Reply | null {
+    if (text(form, 'proration_behavior') !== 'none') {
+      return invalid('The stand-in sets a trial without prorations only');
+    }
+    if (subscription.status !== 'active' && subscription.status !== 'trialing') {
+      return invalid('Only a running subscription gets a trial');
+    }
+    const now = nowOf(subscription.customer);
+    const until = Number(value);
+    if (!Number.isSafeInteger(until) || until <= now) return invalid('trial_end must lie ahead');
+    const metadata = part(form, 'metadata');
+    if (metadata !== undefined && typeof metadata !== 'string') {
+      for (const [key, entry] of Object.entries(metadata)) {
+        if (typeof entry === 'string') subscription.metadata[key] = entry;
+      }
+    }
+    subscription.trialEnd = until;
+    subscription.status = 'trialing';
+    subscription.periodStart = now;
+    subscription.periodEnd = until;
+    const invoice = bill(
+      subscription,
+      [{ amount: 0, start: now, end: until, price: subscription.price, proration: false }],
+      'subscription_update',
+      { kind: 'trial' },
+    );
+    collect(invoice, subscription.paymentMethod);
+    invoiceEvent(invoice);
+    return null;
   }
 
   function cancelSubscription(call: Call, subscription: Subscription): Reply {

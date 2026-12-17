@@ -93,6 +93,11 @@ export interface MyMembership {
    * first payment comes at `until`; cancelled before, nothing is paid.
    */
   readonly trial: { readonly until: string } | null;
+  /**
+   * A month the creator gave (F-92, point 4), while it runs: nothing is paid
+   * until `until`, the next payment.
+   */
+  readonly gift: { readonly until: string } | null;
   /** The promo code joined with, while its discount runs (F-92); `until` null: for good. */
   readonly promo: {
     readonly code: string;
@@ -282,6 +287,7 @@ export const ACTION_PROBLEMS = [
   'scheduled',
   'pause_limit',
   'trial',
+  'gift',
   'same_plan',
   'currency',
   'payments_unavailable',

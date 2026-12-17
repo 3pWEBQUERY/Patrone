@@ -6,6 +6,8 @@ import {
   canUndoCancel,
   changePlan,
   changeTiming,
+  giftedDue,
+  giftProblem,
   hasSeat,
   holdsSeat,
   isCancelReason,
@@ -41,6 +43,7 @@ const active: MembershipFacts = {
   pauseScheduled: false,
   changeScheduled: false,
   inTrial: false,
+  inGift: false,
 };
 
 const plan = (
@@ -130,6 +133,7 @@ describe('a pause (F-60)', () => {
 
   it('waits for nothing else that is planned', () => {
     expect(pauseProblem({ ...active, inTrial: true }, 1, 0)).toBe('trial');
+    expect(pauseProblem({ ...active, inGift: true }, 1, 0)).toBe('gift');
     expect(pauseProblem({ ...active, pauseScheduled: true }, 1, 0)).toBe('scheduled');
     expect(pauseProblem({ ...active, changeScheduled: true }, 1, 0)).toBe('scheduled');
   });
@@ -212,6 +216,11 @@ describe('a change (F-61)', () => {
       ok: false,
       problem: 'trial',
     });
+    // F-92 point 4: so is a month given as a gift.
+    expect(changePlan({ ...active, inGift: true }, basic, plus, true)).toEqual({
+      ok: false,
+      problem: 'gift',
+    });
     expect(changePlan(active, basic, plan('basic', 5000, 'year'), false)).toEqual({
       ok: true,
       timing: 'now',
@@ -292,6 +301,11 @@ describe('the offer that matches a reason (B-2, F-62)', () => {
   it('offers nothing in a trial: leaving costs nothing (F-92, point 3)', () => {
     const trial = { ...base, facts: { ...base.facts, inTrial: true } };
     for (const reason of CANCEL_REASONS) expect(retentionOffer(reason, trial)).toBeNull();
+  });
+
+  it('offers nothing in a month given as a gift: the next payment comes first (F-92, point 4)', () => {
+    const gift = { ...base, facts: { ...base.facts, inGift: true } };
+    for (const reason of CANCEL_REASONS) expect(retentionOffer(reason, gift)).toBeNull();
   });
 
   it('offers a lower tier for «too expensive», else the discount', () => {
@@ -413,5 +427,34 @@ describe('access of a membership', () => {
     expect(
       membershipAccessUntil(facts('canceled', { paidThrough: null, endedAt: early })),
     ).toBeNull();
+  });
+});
+
+describe('a month as a gift (F-92, point 4)', () => {
+  it('is for members who pay now, without a trial, a cancellation or a plan waiting', () => {
+    expect(giftProblem(active, false)).toBeNull();
+    // Given while a gift runs, it moves the payment once more.
+    expect(giftProblem({ ...active, inGift: true }, false)).toBeNull();
+    expect(giftProblem({ ...active, interval: 'year' }, false)).toBeNull();
+    for (const status of ['incomplete', 'past_due', 'paused', 'canceled', 'expired'] as const) {
+      expect(giftProblem({ ...active, status }, false), status).toBe('not_active');
+    }
+    expect(giftProblem(active, true)).toBe('recovery');
+    expect(giftProblem({ ...active, inTrial: true }, false)).toBe('trial');
+    expect(giftProblem({ ...active, cancelAtPeriodEnd: true }, false)).toBe('canceling');
+    expect(giftProblem({ ...active, pauseScheduled: true }, false)).toBe('scheduled');
+    expect(giftProblem({ ...active, changeScheduled: true }, false)).toBe('scheduled');
+  });
+
+  it('moves the next payment one calendar month later, also for a year', () => {
+    expect(giftedDue(new Date('2027-01-12T09:00:00.000Z'))).toEqual(
+      new Date('2027-02-12T09:00:00.000Z'),
+    );
+    expect(giftedDue(new Date('2027-01-31T09:00:00.000Z'))).toEqual(
+      new Date('2027-02-28T09:00:00.000Z'),
+    );
+    expect(giftedDue(new Date('2027-12-17T09:00:00.000Z'))).toEqual(
+      new Date('2028-01-17T09:00:00.000Z'),
+    );
   });
 });

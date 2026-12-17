@@ -774,6 +774,22 @@ describe('membership e-mails (section 20, F-64)', () => {
     );
   });
 
+  it('tells of a month the creator gave and the moved payment (F-92, point 4)', () => {
+    const gift = renderEmail(notice({ event: 'gift', date: '2027-02-13T12:00:00.000Z' }));
+    expect(gift.subject).toBe('Mara Lindqvist schenkt dir einen Monat');
+    expect(gift.text).toContain(
+      'Mara Lindqvist schenkt dir einen Monat deiner Mitgliedschaft in der Stufe «Unterstützer». Alles bleibt für dich offen, und deine nächste Zahlung verschiebt sich auf den 13. Februar 2027.',
+    );
+    expect(gift.text).toContain('Nächste Zahlung am 13. Februar 2027: CHF 5.00 im Monat');
+    expect(gift.html).toContain('href="https://aera.test/konto/mitgliedschaften"');
+    const english = renderEmail(
+      notice({ event: 'gift', date: '2027-02-13T12:00:00.000Z', locale: 'en' }),
+    );
+    expect(english.subject).toBe('Mara Lindqvist gives you a month');
+    expect(english.text).toContain('your next payment moves to February 13, 2027.');
+    expect(english.text).toContain('Next payment on February 13, 2027: CHF 5.00 a month');
+  });
+
   it('welcomes a new member with the next payment', () => {
     const email = renderEmail(notice());
     expect(email.subject).toBe('Willkommen bei Mara Lindqvist');

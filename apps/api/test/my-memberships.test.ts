@@ -125,7 +125,7 @@ async function club() {
     premium: await price(premium.id, 1500, 'CHF', 'month'),
     hidden: await price(hidden.id, 9000, 'CHF', 'year'),
   };
-  return { creatorId, slug, tenant, basic, plus, premium, hidden, prices };
+  return { creatorId, slug, tenant, owner, basic, plus, premium, hidden, prices };
 }
 
 type Club = Awaited<ReturnType<typeof club>>;
@@ -344,6 +344,7 @@ describe('the list (B-1)', () => {
       pending: null,
       discount: null,
       trial: null,
+      gift: null,
       promo: null,
       pageClosing: false,
       tierClosing: false,
@@ -1321,5 +1322,200 @@ describe('while the tier is deleted with members (F-63)', () => {
     expect(reopened?.actions.undoCancel).toBe(true);
     const back = await acted(who, 'DELETE', url(row.id, '/cancel'));
     expect(back.membership.cancelAt).toBeNull();
+  });
+});
+
+describe('a month as a gift (F-92, point 4)', () => {
+  interface Detail {
+    gift: {
+      problem: string | null;
+      due: string | null;
+      dueAfter: string | null;
+      until: string | null;
+    };
+    gifts: { id: string; givenAt: string; dueBefore: string; dueAfter: string }[];
+  }
+
+  const giftUrl = (c: Club, userId: string) => `/v1/creators/${c.creatorId}/members/${userId}`;
+
+  async function team(c: Club): Promise<Identity> {
+    return signIn(test, c.owner.email, { remoteAddress: nextAddress() });
+  }
+
+  async function detailOf(who: Identity, c: Club, userId: string): Promise<Detail> {
+    const response = await call(who, 'GET', giftUrl(c, userId));
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json<Detail>();
+  }
+
+  it('moves the next payment a month later, keeps access running, mails, and may give again', async () => {
+    const c = await club();
+    const who = await fan();
+    const row = await member(c, who);
+    const owner = await team(c);
+    const due = row.periodEnd ?? new Date();
+    const moved = addMonths(due, 1);
+    expect(await detailOf(owner, c, who.userId)).toMatchObject({
+      gift: { problem: null, due: iso(due), dueAfter: iso(moved), until: null },
+      gifts: [],
+    });
+
+    const response = await call(owner, 'POST', `${giftUrl(c, who.userId)}/gift`);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json()).toMatchObject({ dueBefore: iso(due), dueAfter: iso(moved) });
+    const given = await rowOf(c, row.id);
+    expect(given).toMatchObject({ status: 'active', periodEnd: moved, giftUntil: moved });
+    // The provider was asked once per payment, with nothing charged now.
+    const asked = provider.calls.filter(
+      (entry) =>
+        entry.method === 'moveNextPayment' &&
+        JSON.stringify(entry.input).includes(row.providerSubscriptionId ?? '-'),
+    );
+    expect(asked.map((entry) => entry.input)).toEqual([
+      expect.objectContaining({
+        id: row.providerSubscriptionId,
+        until: moved,
+        idempotencyKey: `membership/${row.id}/gift/${due.toISOString()}`,
+      }),
+    ]);
+    expect(mailsTo(who.email)).toEqual([
+      expect.objectContaining({
+        event: 'gift',
+        pageName: 'Mara Nord',
+        tierName: 'Basis',
+        amount: chf('5.00'),
+        interval: 'month',
+        date: moved.toISOString(),
+        url: `${test.config.webOrigin}/konto/mitgliedschaften`,
+      }),
+    ]);
+
+    // The member sees the gift and the moved payment; no pause or change meanwhile.
+    const [view] = await listOf(who);
+    expect(view).toMatchObject({
+      status: 'active',
+      gift: { until: iso(moved) },
+      trial: null,
+      nextPayment: { at: iso(moved), amount: 500 },
+      actions: { pause: { allowed: false, problem: 'gift' }, change: false, cancel: 'period_end' },
+    });
+    await refused(who, 'POST', url(row.id, '/pause'), 409, 'gift', { months: 1 });
+    expect(
+      (await call(who, 'GET', url(row.id, '/plans'))).json<{ plans: { problem: string }[] }>()
+        .plans,
+    ).toEqual(expect.arrayContaining([expect.objectContaining({ problem: 'gift' })]));
+
+    const detail = await detailOf(owner, c, who.userId);
+    expect(detail.gift).toEqual({
+      problem: null,
+      due: iso(moved),
+      dueAfter: iso(addMonths(moved, 1)),
+      until: iso(moved),
+    });
+    expect(detail.gifts).toEqual([
+      expect.objectContaining({ dueBefore: iso(due), dueAfter: iso(moved) }),
+    ]);
+
+    // A second gift moves the payment once more.
+    const again = await call(owner, 'POST', `${giftUrl(c, who.userId)}/gift`);
+    expect(again.statusCode, again.body).toBe(200);
+    expect((await rowOf(c, row.id)).periodEnd).toEqual(addMonths(moved, 1));
+    expect((await detailOf(owner, c, who.userId)).gifts.map((gift) => gift.dueBefore)).toEqual([
+      iso(moved),
+      iso(due),
+    ]);
+  });
+
+  it('adds a month to a yearly membership', async () => {
+    const c = await club();
+    const who = await fan();
+    const row = await member(c, who, { interval: 'year' });
+    const owner = await team(c);
+    const due = row.periodEnd ?? new Date();
+    const response = await call(owner, 'POST', `${giftUrl(c, who.userId)}/gift`);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(await rowOf(c, row.id)).toMatchObject({
+      interval: 'year',
+      periodEnd: addMonths(due, 1),
+    });
+    expect(mailsTo(who.email)).toEqual([
+      expect.objectContaining({ event: 'gift', amount: chf('50.00'), interval: 'year' }),
+    ]);
+  });
+
+  it('gives only to a member who pays now, and only for the team', async () => {
+    const c = await club();
+    const who = await fan();
+    const row = await member(c, who);
+    const owner = await team(c);
+    const give = (as: Identity, userId = who.userId, app: TestApp = test) =>
+      call(as, 'POST', `${giftUrl(c, userId)}/gift`, undefined, app);
+    const refusedGift = async (code: string, status = 409) => {
+      const response = await give(owner);
+      expect(response.statusCode, `${code}: ${response.body}`).toBe(status);
+      expect(response.json()).toMatchObject({ error: { code } });
+      expect((await detailOf(owner, c, who.userId)).gift).toMatchObject({
+        problem: code,
+        dueAfter: null,
+      });
+    };
+
+    // Not the team: as if the member did not exist.
+    expect((await give(who)).statusCode).toBe(404);
+    expect((await give(ANONYMOUS)).statusCode).toBe(401);
+    expect((await give(owner, '00000000-0000-4000-8000-000000000000')).statusCode).toBe(404);
+    // Payments not set up.
+    expect((await give(owner, who.userId, offline)).statusCode).toBe(503);
+
+    // Another request holds the membership.
+    const lock = `${test.keyPrefix}action:lock:membership:${row.id}`;
+    await test.redis.set(lock, 'other', 'EX', 30);
+    const held = await give(owner);
+    expect(held.statusCode).toBe(409);
+    expect(held.json()).toMatchObject({ error: { code: 'action_running' } });
+    await test.redis.del(lock);
+
+    // A planned pause, then a cancellation: nothing to move.
+    await acted(who, 'POST', url(row.id, '/pause'), { months: 1 });
+    await refusedGift('scheduled');
+    await acted(who, 'DELETE', url(row.id, '/pause'));
+    await acted(who, 'POST', url(row.id, '/cancel'), {});
+    await refusedGift('canceling');
+    await acted(who, 'DELETE', url(row.id, '/cancel'));
+
+    // While the page runs out its members only cancel.
+    const actor = { kind: 'user', userId: c.owner.id } as const;
+    const now = new Date();
+    const started = await db.closures.start(c.creatorId, {
+      message: { kind: 'suggested' },
+      sendAt: now,
+      at: now,
+      actor,
+    });
+    if (started.kind !== 'started') throw new Error(`not started: ${started.kind}`);
+    await refusedGift('page_closing');
+    const withdrawn = await db.closures.withdraw(c.creatorId, started.closure.id, {
+      at: new Date(),
+      actor,
+    });
+    expect(withdrawn.kind).toBe('withdrawn');
+
+    // A follower of the free tier has no payment to move.
+    const follower = await fan();
+    const followed = await test.app.inject(
+      as(follower, { method: 'PUT', url: `/v1/creators/${c.creatorId}/follow` }),
+    );
+    expect(followed.statusCode, followed.body).toBe(200);
+    expect((await detailOf(owner, c, follower.userId)).gift).toEqual({
+      problem: 'no_membership',
+      due: null,
+      dueAfter: null,
+      until: null,
+    });
+    const none = await give(owner, follower.userId);
+    expect(none.statusCode, none.body).toBe(409);
+    expect(none.json()).toMatchObject({ error: { code: 'no_membership' } });
+    expect(mailsTo(who.email).filter((mail) => mail.event === 'gift')).toEqual([]);
+    expect(await c.tenant.subscriptionGift.count()).toBe(0);
   });
 });

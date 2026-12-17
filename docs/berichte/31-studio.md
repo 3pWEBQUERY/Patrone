@@ -623,3 +623,69 @@ Regeln aus F-92, Punkt 3 (Antwort von Alexander vom 17.12.2026): Der Fan gibt ei
   - 4 von 4 (beide Tests der Datei bei beiden Breiten).
 - Ganzer Browser-Lauf (Chromium, 1440 und 390 px): 322 von 322 grün (19.7 min).
 - Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 4c: Gratis-Monat schenken (17.12.2026)
+
+Regeln aus F-92, Punkt 4 (Antwort von Alexander vom 17.12.2026): «Zahlung verschieben». Die nächste Zahlung rückt einen Monat nach hinten, der Zugang läuft weiter. Bei einer Jahresmitgliedschaft kommt ein Monat dazu. Das geht nur für Mitglieder, die gerade bezahlen, also nicht pausiert und nicht in der Zahlungsrettung. Das Mitglied bekommt eine E-Mail. Es fliesst kein Geld, und es fällt keine Gebühr an. Fotos:
+- `bilder/31-studio/mitglieder-1440-aera.jpg`, `-1440-bild-aera.jpg` und `-390-aera.jpg` (erneuert, jetzt mit «Gratis-Monat schenken» wie auf Bild 11);
+- `bilder/31-studio/gratis-monat-1440-aera.jpg` und `-390-aera.jpg` (neu: die Rückfrage vor dem Schenken).
+
+### Was gebaut ist
+
+- **Regeln (`domain`):**
+  - `giftProblem` lehnt in dieser Reihenfolge ab: nicht aktiv, offene Zahlungsrettung, in der Probezeit, gekündigt, Pause oder Wechsel geplant.
+  - `giftedDue` rechnet einen Kalendermonat auf die fällige Zahlung, bei Monats- wie bei Jahresmitgliedschaften (`GIFT_MONTHS = 1`).
+  - Während eines geschenkten Monats (`inGift`) gibt es keine Pause, keinen Wechsel und keinen Rabatt bei Kündigung. Kündigen geht.
+- **Daten (Migration `20261218090000_gratis_monat`):**
+  - `subscriptions.gift_until` hält das Ende des geschenkten Monats, wie Stripe es meldet.
+  - Die Tabelle `subscription_gifts` hält jedes Geschenk fest: wer es gab, die Zahlung vorher (`due_before`) und nachher (`due_after`). Sie wird nur ergänzt (Trigger gegen Ändern, Löschen und `TRUNCATE`).
+  - Eine Zahlung wird höchstens einmal verschoben (eindeutig je Mitgliedschaft und `due_before`). `due_after` liegt immer nach `due_before`.
+- **Stripe:**
+  - `subscriptions.update` mit `trial_end` auf den neuen Tag, `proration_behavior: 'none'` und dem Vermerk `aera_gift_until` in den Metadaten. So verschiebt Stripe laut Dokumentation den Abrechnungstag.
+  - Das Abo steht bis dahin auf `trialing`, bei Aera «aktiv». Stripe stellt dazu eine bezahlte Rechnung über 0 aus. Der Worker deckt sie wie jede Rechnung über 0 (`coverFreeInvoice`): Der Zugang gilt bis zum neuen Tag, ohne Buchung und ohne Gebühr.
+  - Am neuen Tag bucht Stripe den vollen Preis als gewöhnliche Verlängerung.
+  - Am Vermerk erkennt Aera, dass es ein Geschenk ist und keine Probezeit. `trial_ends_at` bleibt unverändert, und es geht keine Erinnerung «Deine Probezeit endet bald» hinaus.
+  - Der Schlüssel für Wiederholungen hängt an der fälligen Zahlung (`membership/<id>/gift/<Tag>`). Ein wiederholter Klick fragt Stripe also nur einmal.
+- **API:**
+  - `POST /v1/creators/:creatorId/members/:userId/gift` für das Team der Seite (Zugriffsprüfung über `actsFor`, Mandanten-Matrix ergänzt).
+  - Sie hält dieselbe Sperre wie die Aktionen des Mitglieds und den Worker (`membershipLockKey`). Danach fragt sie Stripe, übernimmt den Stand, hält das Geschenk fest und schickt die E-Mail.
+  - Höchstens 30 Geschenke je Person und Stunde. Gründe für eine Ablehnung (409): `not_active`, `recovery`, `trial`, `canceling`, `scheduled`, `no_membership`, `page_closing`, `tier_closing`, `action_running`.
+  - Die Ansicht eines Mitglieds im Studio hat `gift` (geht es jetzt, sonst warum nicht; die fällige Zahlung und wohin sie rückt; ein laufender geschenkter Monat) und `gifts` (die Geschenke, das neueste zuerst).
+  - Die Ansicht unter «Mitgliedschaften» hat `gift: { until }`.
+- **E-Mail:** «{Seite} schenkt dir einen Monat» mit «… schenkt dir einen Monat deiner Mitgliedschaft in der Stufe «Fan». Alles bleibt für dich offen, und deine nächste Zahlung verschiebt sich auf den …» und «Nächste Zahlung am …: CHF 5.00 im Monat». Beide Texte gibt es in de-CH und en.
+- **Studio («Mitglieder», Bild 11):**
+  - In der Spalte rechts steht unter «Verlauf» die Schaltfläche «Gratis-Monat schenken», neben «Nachricht schreiben».
+  - Vor dem Schenken fragt das Studio nach: «Die nächste Zahlung von … verschiebt sich vom … auf den …. Der Zugang läuft weiter, und … bekommt eine E-Mail. Belastet wird dafür nichts, und es fällt keine Gebühr an.» Bestätigt wird mit «Monat schenken».
+  - Danach erscheint «Gratis-Monat geschenkt. Nächste Zahlung am …». Im «Verlauf» steht «Gratis-Monat geschenkt, nächste Zahlung am …», darunter «Geschenkter Monat bis …».
+  - Geht es nicht, sagt ein Satz warum, zum Beispiel «Die Mitgliedschaft ist gekündigt. Es gibt keine Zahlung zum Verschieben.». Wer nur folgt, bekommt weder Schaltfläche noch Satz.
+- **Konto («Mitgliedschaften»):** «{Seite} hat dir einen Monat geschenkt. Bis zum … bezahlst du nichts.» und «Nächste Zahlung am …». Pausieren wartet: «Während des geschenkten Monats kannst du nicht pausieren.»
+
+### Entscheide in diesem Teil
+
+- **Pause, Wechsel und Rabatt bei Kündigung** gibt es während eines geschenkten Monats nicht, wie in der Probezeit (4b). Pause und Wechsel laufen bei Stripe über Zeitpläne. Wie diese mit `trialing` zusammenspielen, lässt sich hier nicht prüfen, und ein Fehler würde Geld falsch belasten. Kündigen geht und wirkt auf den neuen Tag.
+- **Ein zweites Geschenk** während eines laufenden ist erlaubt und schiebt die Zahlung um einen weiteren Monat. F-92 schliesst es nicht aus. Die Rückfrage nennt jedes Mal beide Tage.
+- **Wer schenken darf:** jedes Mitglied des Teams der Seite, wie bei den Aktionen in 4a. Rollen im Team gibt es in Stufe 1 noch nicht.
+- **Rabattcode und Geschenk:** Ein Rabatt aus einem Code für mehrere Monate läuft bei Stripe nach Zeit ab, nicht nach Zahlungen. Ein Geschenk während eines solchen Rabatts verbraucht also einen Monat davon. Die E-Mail nennt deshalb den Listenpreis, wie die anderen E-Mails zur Mitgliedschaft.
+
+### Abweichungen vom Bild
+
+- Bild 11 zeigt die beiden Schaltflächen nebeneinander. «Nachricht schreiben» erscheint wie bisher nur, wenn es mit dem Mitglied eine Unterhaltung im Postfach gibt. Auf dem Foto gibt es keine, deshalb steht dort nur «Gratis-Monat schenken».
+
+### Tests
+
+- `domain`: `giftProblem` je Grund, `giftedDue` für Monat und Jahr, `inGift` sperrt Pause, Wechsel und Rabatt (668 Tests, Zweige 97.42 %).
+- `db`: Geschenk einmal je Zahlung, laufendes Geschenk, Reihenfolge, Trennung je Creator, Prüfung 23514, nur ergänzen (Ändern, Löschen, `TRUNCATE`) (675, Zweige 91.16 %).
+- `payments`: `moveNextPayment` an Stripe (`trial_end`, Metadaten, keine Anteilsrechnung), nichts doppelt, Ablehnung bei Zeitplan und bei einem früheren Tag; der Vermerk unterscheidet Geschenk und Probezeit; Ersatz-Anbieter (154, Zweige 96 %).
+- `email`: E-Mail zum Geschenk, de-CH und en (125).
+- `worker`: Geschenk über die Ereignisse von Stripe: `gift_until` übernommen, `trial_ends_at` unverändert, Rechnung über 0 deckt den Zugang ohne Buchung, keine Erinnerung zur Probezeit, am neuen Tag 500 gebucht (319, Zweige 90.12 %).
+- `api`: Schenken mit E-Mail und Schlüssel, Ansicht von Mitglied und Studio, Pause 409 `gift`, Wechsel mit `gift`, zweites Geschenk; Jahresmitgliedschaft; Ablehnung für Fremde (404), ohne Anmeldung (401), ohne Zahlungen (503), bei laufender Aktion, geplanter Pause, Kündigung, auslaufender Seite und ohne Mitgliedschaft; Mandanten-Matrix (1174, Zweige 92.81 %).
+- `web`: `memberHistory` (Geschenke im «Verlauf» nach Datum), `memberships/model.test.ts` (526).
+- `pnpm turbo run lint typecheck test`: 42 von 42 Aufgaben grün. `pnpm format:check`: grün.
+- Browser `e2e/gratis-monat.spec.ts` (neu) bei 1440 und 390 px mit axe:
+  - Ein Fan tritt bei und bezahlt CHF 5. Der Creator wählt ihn unter «Mitglieder» und klickt «Gratis-Monat schenken». «Abbrechen» schenkt nichts.
+  - «Monat schenken»: Bei Stripe steht das Abo auf `trialing`, das Ende der Periode einen Monat später, Rechnungen 500 und 0 bezahlt. Im Studio stehen «Geschenkter Monat bis …» und der Eintrag im «Verlauf».
+  - Die E-Mail «… schenkt dir einen Monat» kommt an. Unter «Mitgliedschaften» stehen «… hat dir einen Monat geschenkt. Bis zum … bezahlst du nichts.», «Nächste Zahlung am …: CHF 5 im Monat» und «Während des geschenkten Monats kannst du nicht pausieren.»
+  - Die Uhr von Stripe springt an den neuen Tag: Rechnungen 500, 0 und 500 bezahlt, die Mitgliedschaft ist aktiv.
+  - 2 von 2.
+- Ganzer Browser-Lauf (Chromium, 1440 und 390 px): 324 von 324 grün (21.3 min).
+- Foto-Ablauf `report/studio-31`: 2 von 2.

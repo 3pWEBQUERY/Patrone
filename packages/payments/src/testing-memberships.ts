@@ -43,6 +43,7 @@ type MembershipMethod =
   | 'releaseSchedule'
   | 'cancelSubscription'
   | 'undoCancel'
+  | 'moveNextPayment'
   | 'applyDiscount'
   | 'setPaymentMethod'
   | 'retrieveInvoice'
@@ -478,6 +479,7 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
           pendingChange: null,
           couponIds: input.discount == null ? [] : [promoCouponId(input.discount)],
           trialEnd: null,
+          giftUntil: null,
           latestInvoiceId: null,
           schedule: null,
         };
@@ -634,6 +636,48 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
     async undoCancel(input) {
       context.enter('undoCancel', input);
       return save({ ...subscription(input.id), cancelAt: null });
+    },
+    async moveNextPayment(input) {
+      context.enter('moveNextPayment', input);
+      const current = subscription(input.id);
+      if (current.periodEnd === null) {
+        throw new ProviderError('rejected', 'The subscription has no current period');
+      }
+      if (
+        current.giftUntil?.getTime() === input.until.getTime() &&
+        current.periodEnd.getTime() === input.until.getTime()
+      ) {
+        return current;
+      }
+      if (current.schedule !== null) {
+        throw new ProviderError('rejected', 'A planned change waits on the subscription');
+      }
+      if (input.until <= current.periodEnd) {
+        throw new ProviderError('rejected', 'The next payment moves only to a later day');
+      }
+      // As at Stripe: a trial up to the new day, opened with an invoice of 0.
+      const at = new Date();
+      const invoice = bill(
+        current,
+        {
+          amount: 0,
+          reason: 'subscription_update',
+          periodStart: at,
+          periodEnd: input.until,
+          priceId: current.priceId ?? '',
+          paid: true,
+        },
+        { at },
+      );
+      return save({
+        ...current,
+        status: 'trialing',
+        periodStart: at,
+        periodEnd: input.until,
+        trialEnd: input.until,
+        giftUntil: input.until,
+        latestInvoiceId: invoice.id,
+      });
     },
     async applyDiscount(input) {
       context.enter('applyDiscount', input);
@@ -875,6 +919,7 @@ export function memoryMemberships(context: MembershipContext): MemoryMemberships
         pendingChange: null,
         couponIds: input.discount == null ? [] : [promoCouponId(input.discount)],
         trialEnd: null,
+        giftUntil: null,
         latestInvoiceId: null,
         schedule: null,
       };

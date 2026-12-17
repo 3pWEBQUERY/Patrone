@@ -35,6 +35,7 @@ import {
   startFiguresOf,
 } from './income.js';
 import { channelView } from './origins.js';
+import { giftStateView, giftView } from './gifts.js';
 import { liveAt, upcomingAt } from './posts.js';
 
 /**
@@ -292,6 +293,10 @@ export const memberDetailView = memberRowView.extend({
   history: z.array(memberEventView),
   /** The conversation with the member in the inbox (section 24); null without one. */
   conversationId: z.string().nullable(),
+  /** «Gratis-Monat schenken» (F-92, point 4): whether it can be given now. */
+  gift: giftStateView,
+  /** The months given to the member, the newest first («Verlauf»). */
+  gifts: z.array(giftView),
 });
 export type MemberDetailView = z.infer<typeof memberDetailView>;
 

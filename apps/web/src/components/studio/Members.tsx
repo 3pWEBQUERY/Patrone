@@ -28,10 +28,12 @@ import { useConverted } from './Income';
 import {
   channelText,
   memberEventText,
+  memberHistory,
   memberInitials,
   memberRowStatus,
   membersQuery,
   withMorePeople,
+  type GiftRefusal,
   type MemberDetailView,
   type MemberEventView,
   type MemberPageView,
@@ -478,6 +480,21 @@ function MemberRow({
   );
 }
 
+const GIFT_REFUSALS: readonly GiftRefusal[] = [
+  'not_active',
+  'recovery',
+  'trial',
+  'canceling',
+  'scheduled',
+  'no_membership',
+  'page_closing',
+  'tier_closing',
+];
+
+function isGiftRefusal(code: string): code is GiftRefusal {
+  return (GIFT_REFUSALS as readonly string[]).includes(code);
+}
+
 /** A booking of the history in words (images of 16.12.2026). */
 function useEventText(): (event: MemberEventView) => string {
   const t = useTranslations('studio.members');
@@ -535,6 +552,7 @@ function MemberDetail({
 }) {
   const t = useTranslations('studio.members');
   const channels = useTranslations('studio.channels');
+  const common = useTranslations('common');
   const toast = useToast();
   const general = useGeneralError();
   const converted = useConverted();
@@ -548,6 +566,10 @@ function MemberDetail({
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [tooLong, setTooLong] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [giving, setGiving] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(0);
   const noteId = useId();
   const historyId = useId();
   const url = `/v1/creators/${creatorId}/members/${encodeURIComponent(member.userId)}`;
@@ -562,7 +584,31 @@ function MemberDetail({
     return () => {
       current = false;
     };
-  }, [url]);
+  }, [url, loaded]);
+
+  /** «Gratis-Monat schenken» (F-92, point 4), once the team confirmed it. */
+  function give() {
+    if (giving) return;
+    setGiving(true);
+    setRefused(null);
+    void callApi<{ dueAfter: string }>(`${url}/gift`, { method: 'POST', csrfToken }).then(
+      (result) => {
+        setGiving(false);
+        setAsking(false);
+        // What the member's column shows is read again: the payment moved, or why not.
+        setLoaded((count) => count + 1);
+        if (result.ok) {
+          toast.show(t('giftGiven', { date: longDay(result.data.dueAfter) }));
+          return;
+        }
+        setRefused(
+          isGiftRefusal(result.code)
+            ? t('giftProblem', { problem: result.code })
+            : general(result.code),
+        );
+      },
+    );
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -667,32 +713,93 @@ function MemberDetail({
           </p>
         ) : detail === null ? (
           <Spinner />
-        ) : detail.history.length === 0 ? (
+        ) : detail.history.length === 0 && detail.gifts.length === 0 ? (
           <p className={styles.historyNone}>{t('historyNone')}</p>
         ) : (
           <ol>
-            {detail.history.map((event) => (
-              <li key={event.id}>
-                <time dateTime={event.bookedAt}>{dayMonth(event.bookedAt)}</time>
-                <span>{eventText(event)}</span>
-              </li>
-            ))}
+            {memberHistory(detail).map((entry) =>
+              entry.kind === 'booking' ? (
+                <li key={entry.event.id}>
+                  <time dateTime={entry.at}>{dayMonth(entry.at)}</time>
+                  <span>{eventText(entry.event)}</span>
+                </li>
+              ) : (
+                <li key={entry.gift.id}>
+                  <time dateTime={entry.at}>{dayMonth(entry.at)}</time>
+                  <span>{t('eventGift', { date: longDay(entry.gift.dueAfter) })}</span>
+                </li>
+              ),
+            )}
           </ol>
         )}
       </section>
-      {inboxOn && detail?.conversationId != null && (
+      {detail !== null && detail.gift.until !== null && (
+        <p className={styles.giftRunning}>
+          {t('giftRunning', { date: longDay(detail.gift.until) })}
+        </p>
+      )}
+      {detail !== null &&
+        detail.gift.problem !== null &&
+        detail.gift.problem !== 'no_membership' &&
+        refused === null && (
+          <p className={styles.giftHint}>{t('giftProblem', { problem: detail.gift.problem })}</p>
+        )}
+      {refused !== null && (
+        <p className={styles.problem} role="alert">
+          {refused}
+        </p>
+      )}
+      {((inboxOn && detail?.conversationId != null) ||
+        (detail !== null && detail.gift.problem === null && !deleted)) && (
         <div className={styles.memberActions}>
-          <Button
-            variant="line"
-            size="small"
-            onClick={() => {
-              if (detail.conversationId !== null) onConversation(detail.conversationId);
-            }}
-          >
-            {t('writeMessage')}
-          </Button>
+          {inboxOn && detail?.conversationId != null && (
+            <Button
+              variant="line"
+              size="small"
+              onClick={() => {
+                if (detail.conversationId !== null) onConversation(detail.conversationId);
+              }}
+            >
+              {t('writeMessage')}
+            </Button>
+          )}
+          {detail !== null && detail.gift.problem === null && !deleted && (
+            <Button
+              variant="line"
+              size="small"
+              onClick={() => {
+                setRefused(null);
+                setAsking(true);
+              }}
+            >
+              {t('giveMonth')}
+            </Button>
+          )}
         </div>
       )}
+      <Dialog
+        open={asking}
+        onClose={() => {
+          if (!giving) setAsking(false);
+        }}
+        title={t('giftTitle')}
+        lede={t('giftText', {
+          name: label,
+          due: detail?.gift.due == null ? '' : longDay(detail.gift.due),
+          dueAfter: detail?.gift.dueAfter == null ? '' : longDay(detail.gift.dueAfter),
+        })}
+        closeLabel={common('close')}
+        actions={
+          <>
+            <Button variant="line" disabled={giving} onClick={() => setAsking(false)}>
+              {common('cancel')}
+            </Button>
+            <Button variant="black" loading={giving} onClick={give}>
+              {t('giftConfirm')}
+            </Button>
+          </>
+        }
+      />
     </Card>
   );
 }

@@ -22,8 +22,14 @@ export interface ProviderMembershipState {
   readonly change: { readonly priceId: string; readonly at: Date } | null;
   /** A change to a dearer plan waiting for its payment (F-61, point 1). */
   readonly pending: { readonly priceId: string; readonly until: Date } | null;
-  /** When a trial ends or ended (F-92, point 3); null without one. */
-  readonly trialEnd: Date | null;
+  /**
+   * When a trial a code gave ends or ended (F-92, point 3); null without
+   * one. Missing while a month given as a gift is held back as a trial
+   * (point 4): that is no trial, and what Aera knows of the code's stays.
+   */
+  readonly trialEnd?: Date | null;
+  /** The day the last month given as a gift moved the next payment to (F-92, point 4). */
+  readonly giftUntil: Date | null;
   /** When the provider was read. */
   readonly at: Date;
 }
@@ -106,9 +112,18 @@ export async function membershipStateOf(
     pause,
     change,
     pending,
-    trialEnd: trialEndOf(subscription, at),
+    ...(isGift(subscription) ? {} : { trialEnd: trialEndOf(subscription, at) }),
+    giftUntil: subscription.giftUntil,
     at,
   };
+}
+
+/** The provider's trial is the month a gift held back (F-92, point 4). */
+function isGift(subscription: ProviderSubscription): boolean {
+  return (
+    subscription.trialEnd !== null &&
+    subscription.giftUntil?.getTime() === subscription.trialEnd.getTime()
+  );
 }
 
 /**

@@ -131,6 +131,12 @@ export interface MembershipFacts {
    * the trial promised.
    */
   readonly inTrial: boolean;
+  /**
+   * In a month the creator gave (F-92, point 4): the provider holds the
+   * payment back as in a trial, so the member may cancel, but neither pause
+   * nor change until the next payment.
+   */
+  readonly inGift: boolean;
 }
 
 // ── Pause (B-3, F-60) ─────────────────────────────────────────────────
@@ -158,6 +164,8 @@ export type PauseProblem =
   | 'pause_limit'
   /** In a trial (F-92, point 3): it is paid for first. */
   | 'trial'
+  /** In a month the creator gave (F-92, point 4): it is paid for first. */
+  | 'gift'
   | 'months';
 
 /**
@@ -176,6 +184,7 @@ export function pauseProblem(
   if (facts.status !== 'active') return 'not_active';
   if (facts.cancelAtPeriodEnd) return 'canceling';
   if (facts.inTrial) return 'trial';
+  if (facts.inGift) return 'gift';
   if (facts.pauseScheduled || facts.changeScheduled) return 'scheduled';
   if (pausesInLastYear >= pausesPerYear) return 'pause_limit';
   return null;
@@ -228,6 +237,8 @@ export type ChangeProblem =
   | 'scheduled'
   /** In a trial (F-92, point 3): it is paid for first. */
   | 'trial'
+  /** In a month the creator gave (F-92, point 4): it is paid for first. */
+  | 'gift'
   /** The tier to change to is full (F-61, point 3). */
   | 'no_seat';
 
@@ -270,6 +281,7 @@ export function changePlan(
   if (facts.status !== 'active') return { ok: false, problem: 'not_active' };
   if (facts.cancelAtPeriodEnd) return { ok: false, problem: 'canceling' };
   if (facts.inTrial) return { ok: false, problem: 'trial' };
+  if (facts.inGift) return { ok: false, problem: 'gift' };
   if (facts.pauseScheduled || facts.changeScheduled) return { ok: false, problem: 'scheduled' };
   if (from.tierId !== to.tierId && !seatFree) return { ok: false, problem: 'no_seat' };
   return { ok: true, timing: changeTiming(from, to) };
@@ -401,7 +413,8 @@ export function lowerPlan(
  */
 export function retentionOffer(reason: CancelReason, input: RetentionFacts): RetentionOffer | null {
   // In a trial nothing was paid yet: whoever leaves pays nothing (F-92, point 3).
-  if (input.facts.inTrial) return null;
+  // In a month the creator gave, the next payment comes first (point 4).
+  if (input.facts.inTrial || input.facts.inGift) return null;
   const discount =
     input.discount !== null && !input.discountUsed
       ? { kind: 'discount' as const, ...input.discount }
@@ -429,6 +442,53 @@ export function retentionOffer(reason: CancelReason, input: RetentionFacts): Ret
     case 'other':
       return null;
   }
+}
+
+// ── A month as a gift (F-92, point 4) ───────────────────────────────
+
+/** How far «Gratis-Monat schenken» moves the next payment. */
+export const GIFT_MONTHS = 1;
+
+export type GiftProblem =
+  /** Only a member who pays now: not paused, not unpaid, not ended. */
+  | 'not_active'
+  /** A payment failed and its recovery runs (section 21). */
+  | 'recovery'
+  /** In a trial nothing is paid yet (F-92, point 3). */
+  | 'trial'
+  /** Cancelled: there is no next payment to move. */
+  | 'canceling'
+  /** A pause or a change waits for the end of the period. */
+  | 'scheduled';
+
+export const GIFT_PROBLEMS = [
+  'not_active',
+  'recovery',
+  'trial',
+  'canceling',
+  'scheduled',
+] as const satisfies readonly GiftProblem[];
+
+/**
+ * Whether the creator may give the member a month now. `inRecovery` tells
+ * whether a failed payment of the membership is open.
+ */
+export function giftProblem(facts: MembershipFacts, inRecovery: boolean): GiftProblem | null {
+  if (facts.status !== 'active') return 'not_active';
+  if (inRecovery) return 'recovery';
+  if (facts.inTrial) return 'trial';
+  if (facts.cancelAtPeriodEnd) return 'canceling';
+  if (facts.pauseScheduled || facts.changeScheduled) return 'scheduled';
+  return null;
+}
+
+/**
+ * When the next payment falls once a month is given: one calendar month
+ * after the one due now. For a yearly membership that adds a month to the
+ * year.
+ */
+export function giftedDue(due: Date): Date {
+  return addMonths(due, GIFT_MONTHS);
 }
 
 // ── Access ────────────────────────────────────────────────────────────

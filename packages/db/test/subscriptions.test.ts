@@ -28,6 +28,9 @@ import {
   providerPriceOf,
   recordCancellation,
   recordPause,
+  recordGift,
+  giftsToMember,
+  runningGift,
   reserveChange,
   runningMembershipOf,
   reservePending,
@@ -1080,6 +1083,52 @@ describe('pauses', () => {
       s.tenant.subscriptionPause.delete({ where: { id: kept.id } }),
       'membershipChange',
     );
+  });
+});
+
+describe('a month as a gift (F-92, point 4)', () => {
+  it('notes each gift once, finds the one that runs and keeps them as given', async () => {
+    const s = await club();
+    const row = await member(s);
+    const due = addMonths(at, 1);
+    const give = (dueBefore: Date, dueAfter = addMonths(dueBefore, 1)) =>
+      recordGift(s.tenant, {
+        subscriptionId: row.id,
+        givenByUserId: s.owner.id,
+        dueBefore,
+        dueAfter,
+      });
+    expect(await runningGift(s.tenant, row.id, at)).toBeNull();
+    const first = await give(due);
+    expect(first).toMatchObject({
+      subscriptionId: row.id,
+      givenByUserId: s.owner.id,
+      dueBefore: due,
+      dueAfter: addMonths(at, 2),
+    });
+    // A retry for the same payment returns the gift it noted.
+    expect(await give(due)).toEqual(first);
+    const second = await give(addMonths(at, 2));
+    expect((await giftsToMember(s.tenant, row.userId ?? '', 10)).map((gift) => gift.id)).toEqual([
+      second.id,
+      first.id,
+    ]);
+    expect(await giftsToMember(s.tenant, row.userId ?? '', 1)).toHaveLength(1);
+    expect((await runningGift(s.tenant, row.id, at))?.id).toBe(second.id);
+    expect(await runningGift(s.tenant, row.id, addMonths(at, 3))).toBeNull();
+    expect(await giftsToMember(s.tenant, 'not-an-id', 10)).toEqual([]);
+    expect(await runningGift(s.tenant, 'not-an-id', at)).toBeNull();
+    // Another creator sees none of them.
+    const other = await club();
+    expect(await giftsToMember(other.tenant, row.userId ?? '', 10)).toEqual([]);
+
+    await expectSqlState(give(addMonths(at, 5), addMonths(at, 5)), '23514');
+    await expectRule(
+      s.tenant.subscriptionGift.update({ where: { id: first.id }, data: { dueAfter: at } }),
+      'appendOnly',
+    );
+    await expectRule(s.tenant.subscriptionGift.delete({ where: { id: first.id } }), 'appendOnly');
+    await expectSqlState(sql('TRUNCATE subscription_gifts'), 'AE001');
   });
 });
 

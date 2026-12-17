@@ -237,8 +237,11 @@ export const membershipNoticeMail = z.object({
   kind: z.literal('membership_notice'),
   to: address,
   locale: z.enum(locales),
-  /** trial_ending: the reminder before a trial's end (F-92, point 3). */
-  event: z.enum(['joined', 'trial_ending', 'changed', 'paused', 'canceled']),
+  /**
+   * trial_ending: the reminder before a trial's end (F-92, point 3); gift:
+   * the creator gave a month and the next payment moved (F-92, point 4).
+   */
+  event: z.enum(['joined', 'trial_ending', 'gift', 'changed', 'paused', 'canceled']),
   pageName: z.string().min(1).max(60),
   tierName: z.string().min(1).max(40),
   /** Formatted for the locale, e.g. «CHF 5.00». */
@@ -246,7 +249,8 @@ export const membershipNoticeMail = z.object({
   interval: z.enum(['month', 'year']),
   /**
    * joined: the next payment (with a trial, its end and the first payment);
-   * trial_ending: the trial's end; changed: when the new tier applies;
+   * trial_ending: the trial's end; gift: the next payment, moved;
+   * changed: when the new tier applies;
    * paused: when it continues; canceled: when the access ends.
    */
   date: z.iso.datetime(),

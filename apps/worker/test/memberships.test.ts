@@ -462,6 +462,7 @@ describe('membership rules', () => {
       pendingChange: null,
       couponIds: [],
       trialEnd: null,
+      giftUntil: null,
       latestInvoiceId: null,
       schedule: null,
     };
@@ -496,6 +497,7 @@ describe('membership rules', () => {
       change: null,
       pending: null,
       trialEnd: null,
+      giftUntil: null,
       at: clock,
     });
 
@@ -1062,6 +1064,57 @@ describe('joining with a trial code (F-92, point 3)', () => {
     expect(logged()).toContain('trial reminder failed');
     expect((await rowOf(s, joined.membership.id)).trialMailedAt).toBeNull();
     expect(await sweepTrials(deps())).toMatchObject({ reminders: 1, errors: 0 });
+  });
+});
+
+describe('a month as a gift (F-92, point 4)', () => {
+  it('moves the next payment without a booking, keeps access, reminds of no trial, and charges then', async () => {
+    const s = await club();
+    const { membership, subscription } = await member(s);
+    const due = subscription.periodEnd ?? clock;
+    const until = addMonths(due, 1);
+    mails = [];
+    const given = await provider.moveNextPayment({
+      id: subscription.id,
+      idempotencyKey: `membership/${membership.id}/gift/${due.toISOString()}`,
+      until,
+    });
+    expect(given).toMatchObject({ status: 'trialing', periodEnd: until, giftUntil: until });
+    expect(await deliver('v1.customer.subscription.updated', subscription.id)).toMatchObject({
+      outcome: 'processed',
+    });
+    // A gift is no trial: Aera's trial stays as it was.
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'active',
+      periodEnd: until,
+      giftUntil: until,
+      trialEndsAt: null,
+    });
+
+    // The invoice over 0 that comes with it carries the access on to the moved payment.
+    const invoiceId = given.latestInvoiceId ?? '';
+    expect(provider.invoices.get(invoiceId)).toMatchObject({ status: 'paid', total: 0 });
+    expect(await deliver('v1.invoice.paid', invoiceId)).toMatchObject({ outcome: 'processed' });
+    expect((await rowOf(s, membership.id)).paidThrough).toEqual(until);
+    expect(await membershipPayments(s.tenant, membership.id)).toHaveLength(1);
+    expect(await canSee(s, s.fan.id, s.membersPost.id)).toBe(true);
+    clock = new Date(until.getTime() - 2 * DAY);
+    expect(await sweepTrials(deps())).toEqual({ reminders: 0, errors: 0 });
+    expect(mails).toEqual([]);
+
+    // At the moved day the full price is charged and booked.
+    clock = until;
+    const renewed = provider.renew(subscription.id, { at: until });
+    expect(renewed.invoice.amountPaid).toBe(500);
+    expect(await deliver('v1.invoice.paid', renewed.invoice.id)).toEqual({
+      outcome: 'processed',
+      note: 'Paid',
+    });
+    expect(await membershipPayments(s.tenant, membership.id)).toHaveLength(2);
+    expect(await rowOf(s, membership.id)).toMatchObject({
+      status: 'active',
+      paidThrough: renewed.subscription.periodEnd,
+    });
   });
 });
 
