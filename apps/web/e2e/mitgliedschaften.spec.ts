@@ -5,10 +5,12 @@ import { hydrated } from './support/hydration';
 import { mailText } from './support/mail';
 import { pollGet } from './support/poll';
 import {
+  expectTeaserOpen,
   joinOnPage,
   membershipScene,
   moveClock,
   postCard,
+  postTeaserCard,
   standInState,
   tierCard,
   untilAera,
@@ -89,11 +91,15 @@ test.describe('Mitgliedschaften', () => {
     const fan = await newPerson(browser, 'member-card-fan', page.viewportSize());
     const at = fan.page;
     const stripeJs = await useStripeStandIn(at.context());
-    await at.goto(`${pageOrigin(creator.address)}/`);
-    const locked = postCard(at, post.title);
-    await expect(locked.getByText(post.free)).toBeVisible();
+    await at.goto(`${pageOrigin(creator.address)}/beitraege`);
+    await expect(postCard(at, post.title).getByText(post.free)).toBeVisible();
     // The server sends nothing of the locked part, not even blurred.
     await expect(at.getByText(post.locked)).toHaveCount(0);
+    expect(await at.content()).not.toContain(post.locked);
+    // On «Start» the post waits in short behind the glass, beside the tiers (F-91).
+    await at.goto(`${pageOrigin(creator.address)}/`);
+    const locked = postTeaserCard(at, post.title);
+    await expect(locked.getByText('Mitglied werden')).toBeVisible();
     expect(await at.content()).not.toContain(post.locked);
 
     const join = tierCard(at, 'Fan').getByRole('button', { name: 'Beitreten' });
@@ -116,7 +122,7 @@ test.describe('Mitgliedschaften', () => {
     // Paid: the post opens behind the dialog within five seconds.
     const started = Date.now();
     await card.click();
-    await expect(locked.getByText(post.locked)).toBeVisible({ timeout: ACCESS_WITHIN_MS });
+    await expectTeaserOpen(at, post.title, ACCESS_WITHIN_MS);
     const elapsed = Date.now() - started;
     note('Zugriff nach Beitritt (Karte, angemeldet)', `${elapsed} ms`);
     expect(elapsed).toBeLessThan(ACCESS_WITHIN_MS);
@@ -133,6 +139,11 @@ test.describe('Mitgliedschaften', () => {
     await expectNoBlockingFindings(at);
     await done.getByText('Schliessen', { exact: true }).click();
     await expect(done).toBeHidden();
+    // «Beiträge» shows the post open, still without a reload.
+    await locked.getByRole('link', { name: post.title }).click();
+    await expect(postCard(at, post.title).getByText(post.locked)).toBeVisible();
+    expect(await documentKept(at)).toBe(true);
+    await at.goBack();
 
     // The tiers say so at once; the other tier is changed to, not joined (F-61).
     const fanTier = tierCard(at, 'Fan');
@@ -155,8 +166,10 @@ test.describe('Mitgliedschaften', () => {
 
     // Loaded again, the page knows the membership from the server.
     await at.reload();
-    await expect(postCard(at, post.title).getByText(post.locked)).toBeVisible();
     await expect(tierCard(at, 'Fan').getByText('Du bist Mitglied')).toBeVisible();
+    await expectTeaserOpen(at, post.title);
+    await at.goto(`${pageOrigin(creator.address)}/beitraege`);
+    await expect(postCard(at, post.title).getByText(post.locked)).toBeVisible();
     const mail = await mailText(fan.email, `Willkommen bei ${creator.name}`);
     expect(mail).toContain(`Du bist jetzt Mitglied von ${creator.name} in der Stufe «Fan».`);
 
@@ -221,7 +234,7 @@ test.describe('Mitgliedschaften', () => {
     const elapsed = Date.now() - started;
     note('Zugriff nach Beitritt (TWINT, angemeldet)', `${elapsed} ms`);
     expect(elapsed).toBeLessThan(ACCESS_WITHIN_MS);
-    await expect(postCard(at, first.post.title).getByText(first.post.locked)).toBeVisible();
+    await expectTeaserOpen(at, first.post.title);
     await expectNoBlockingFindings(at);
     await done.getByText('Schliessen', { exact: true }).click();
     await expect(done).toBeHidden();
@@ -259,9 +272,7 @@ test.describe('Mitgliedschaften', () => {
     const answer = (await (await openedB).json()) as { subscriptionId: string; via: string };
     // No checkout: the mandate pays.
     expect(answer.via).toBe('mandate');
-    await expect(postCard(at, second.post.title).getByText(second.post.locked)).toBeVisible({
-      timeout: ACCESS_WITHIN_MS,
-    });
+    await expectTeaserOpen(at, second.post.title, ACCESS_WITHIN_MS);
     const elapsedB = Date.now() - startedB;
     note('Zugriff nach Beitritt (TWINT-Ermächtigung)', `${elapsedB} ms`);
     expect(elapsedB).toBeLessThan(ACCESS_WITHIN_MS);
@@ -555,7 +566,7 @@ test.describe('Mitgliedschaften', () => {
     );
     // The page still opens everything until then and says until when.
     await at.goto(`${pageOrigin(creator.address)}/`);
-    await expect(postCard(at, scene.post.title).getByText(scene.post.locked)).toBeVisible();
+    await expectTeaserOpen(at, scene.post.title);
     await expect(tierCard(at, 'Fan').getByText(/^Endet am /)).toBeVisible();
 
     // Taken back: the membership runs on.

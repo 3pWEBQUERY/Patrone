@@ -6,7 +6,7 @@ import { mailText } from './support/mail';
 import {
   joinOnPage,
   membershipScene,
-  postCard,
+  expectTeaserOpen,
   standInState,
   tierCard,
   untilAera,
@@ -90,7 +90,7 @@ test.describe('Stufe mit Mitgliedern löschen', () => {
     await expect(backstage).toBeVisible();
     await expect(backstage.getByRole('link', { name: 'Stufe wechseln' })).toHaveCount(0);
     await expect(backstage.getByRole('button', { name: 'Beitreten' })).toHaveCount(0);
-    await expect(postCard(at, scene.post.title).getByText(scene.post.locked)).toBeVisible();
+    await expectTeaserOpen(at, scene.post.title);
     await expectNoBlockingFindings(at);
 
     // «Mitgliedschaften»: it no longer renews; pausing and changing are gone.

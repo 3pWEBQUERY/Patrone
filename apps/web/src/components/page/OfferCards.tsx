@@ -12,6 +12,7 @@ import type {
   ViewerMembership,
 } from './model';
 import { fileSizeText, mainMonthPrice, priceText, tierPrices, totalBytes } from './offers';
+import { productAnchor } from './model';
 import { productPurchase } from './purchase';
 import { usePageClosing } from './Closing';
 import { usePurchase } from './Purchasing';
@@ -278,7 +279,8 @@ export function ProductCard({
   const item = editing || soldOut ? null : productPurchase(product, currency, main);
 
   return (
-    <div className={styles.product}>
+    // «Start» links to a product in the shop (F-91).
+    <div className={styles.product} id={editing ? undefined : productAnchor(product.id)}>
       <h3>{product.name}</h3>
       {editing && product.lockedAt != null && (
         <span>

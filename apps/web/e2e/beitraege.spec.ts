@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
 import { openMyArea, pageOrigin, type Creator } from './support/creator';
+import { openTab } from './support/hydration';
 import { pngPicture } from './support/image';
 
 // Posts (BAUPLAN section 8): written in «Mein Bereich», split at the paywall
@@ -112,6 +113,7 @@ test.describe('Beiträge', () => {
 
     // Fans without a tier see the free part and the glass, not the locked part.
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Beiträge');
     const fan = card(fanPosts(page), 'Neuer Mix');
     await expect(fan.getByText('Heute gibt es eine Vorschau.')).toBeVisible();
     await expect(fan.getByText('Der ganze Mix zum Hören.')).toHaveCount(0);
@@ -174,7 +176,9 @@ test.describe('Beiträge', () => {
     await expect(card(section, 'Notizen').getByText('Entwurf', { exact: true })).toBeVisible();
 
     // Fans see neither the planned post nor the draft.
+    // With nothing published «Beiträge» has no tab of its own.
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await expect(page.getByText(/^So sehen Fans deine Seite\./)).toBeVisible();
     await expect(fanPosts(page).getByText('Tourdaten')).toHaveCount(0);
     await expect(fanPosts(page).getByText('Notizen')).toHaveCount(0);
   });
@@ -234,6 +238,7 @@ test.describe('Beiträge', () => {
     await expect(two.getByText('Ganz offen.')).toHaveCount(0);
 
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Beiträge');
     const fan = card(fanPosts(page), 'Probe zwei');
     await expect(fan.getByText('Einzeln für CHF 3')).toBeVisible();
     await expect(fan.getByRole('button', { name: 'Freischalten' })).toBeDisabled();
@@ -278,6 +283,7 @@ test.describe('Beiträge', () => {
 
     // Fans get twenty, then the rest.
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Beiträge');
     const fan = fanPosts(page);
     await expect(fan.locator('article')).toHaveCount(20);
     await fan.getByRole('button', { name: 'Mehr laden' }).click();
@@ -338,6 +344,7 @@ test.describe('Beiträge', () => {
     // Fans without a tier: the open picture, the locked one only blurred
     // (section 9), and a note on it.
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Beiträge');
     const guest = card(fanPosts(page), 'Aus dem Studio');
     const blurred = guest.locator('img[src*="/files/blur-"]');
     await expect(guest.locator('img')).toHaveCount(2);
@@ -367,7 +374,7 @@ test.describe('Beiträge', () => {
     await expect(poll).toBeHidden();
 
     // On the page's own host the team reads everything and may answer.
-    await page.goto(`${pageOrigin(creator.address)}/`);
+    await page.goto(`${pageOrigin(creator.address)}/beitraege`);
     const fan = fanPosts(page);
     await expect(card(fan, 'Aus dem Studio').locator('img')).toHaveCount(2);
     for (const image of await card(fan, 'Aus dem Studio').locator('img').all()) {

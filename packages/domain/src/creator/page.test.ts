@@ -28,6 +28,12 @@ import {
   cityTooLong,
   withoutSection,
   withSection,
+  isTabSection,
+  postPath,
+  TAB_PATHS,
+  TAB_SECTION_LIST,
+  TAB_SECTIONS,
+  tabOfPath,
   type OwnSection,
   type PageSection,
 } from './page';
@@ -360,5 +366,30 @@ describe('popularTier (F-91 point 2)', () => {
         },
       ),
     );
+  });
+});
+
+describe('the views of the tabs (F-91 point 3)', () => {
+  it('gives every tab a path of its own and finds the tab again by it', () => {
+    const paths = TAB_SECTION_LIST.map((section) => TAB_PATHS[section]);
+    expect(new Set(paths).size).toBe(paths.length);
+    for (const section of TAB_SECTION_LIST) {
+      expect(tabOfPath(TAB_PATHS[section])).toBe(section);
+      expect(isTabSection(section)).toBe(true);
+      expect(TAB_SECTIONS.has(section)).toBe(true);
+    }
+  });
+
+  it('knows no tab at other paths, and the sections without a tab are none', () => {
+    for (const path of ['', 'links', 'k', 'robots.txt', 'Beitraege', 'beitraege/']) {
+      expect(tabOfPath(path)).toBeNull();
+    }
+    for (const section of ['about', 'tips', 'faq', 'events']) {
+      expect(isTabSection(section)).toBe(false);
+    }
+  });
+
+  it('puts a post in «Beiträge», at its anchor', () => {
+    expect(postPath('p_1')).toBe('/beitraege#beitrag-p_1');
   });
 });

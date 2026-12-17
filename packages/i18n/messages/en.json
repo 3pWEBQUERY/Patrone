@@ -730,7 +730,16 @@
       "hiddenBanner": "Hidden. Fans don’t see this section.",
       "hiddenToast": "{name} hidden. Fans no longer see the section.",
       "shownToast": "{name} shown. Fans see the section again."
-    }
+    },
+    "views": {
+      "start": "Home",
+      "label": "Parts of the page"
+    },
+    "start": {
+      "unlockFor": "Unlock for {price}",
+      "unlockFrom": "Unlock from {price}"
+    },
+    "viewTitle": "{view} · {title}"
   },
   "offers": {
     "tierNew": "New tier",

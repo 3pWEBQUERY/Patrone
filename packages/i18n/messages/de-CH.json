@@ -730,7 +730,16 @@
       "hiddenBanner": "Ausgeblendet. Fans sehen diesen Abschnitt nicht.",
       "hiddenToast": "{name} ausgeblendet. Fans sehen den Abschnitt nicht mehr.",
       "shownToast": "{name} eingeblendet. Fans sehen den Abschnitt wieder."
-    }
+    },
+    "views": {
+      "start": "Start",
+      "label": "Bereiche der Seite"
+    },
+    "start": {
+      "unlockFor": "Für {price} freischalten",
+      "unlockFrom": "Ab {price} freischalten"
+    },
+    "viewTitle": "{view} · {title}"
   },
   "offers": {
     "tierNew": "Neue Stufe",

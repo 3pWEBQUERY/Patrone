@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openPage } from '../support/creator';
+import { openTab } from '../support/hydration';
 import { pdfDocument } from '../support/image';
 import { photoFolder, prototype, serveFontsLocally } from './prototypes';
 
@@ -192,6 +193,7 @@ test('products', async ({ page }, info) => {
 
   await template.locator('input[name=mode][value=fan]').check({ force: true });
   await product.getByRole('radio', { name: /Als Fan/ }).check();
+  await openTab(product, 'Shop');
   await expect(product.locator('#sec-shop').getByText('ab CHF 8')).toBeVisible();
   await template.waitForTimeout(400);
   await pair(

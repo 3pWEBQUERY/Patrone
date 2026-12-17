@@ -20,11 +20,16 @@ import {
   lookAttributes,
   paragraphsOf,
   sectionAnchor,
+  sectionsInView,
+  START_ITEMS,
+  startColumns,
   tabsOf,
+  viewsOf,
   type Call,
   type FanSection,
   type FaqEntry,
   type Interval,
+  type PageView,
   type PublicPageView,
 } from './model';
 import { PageClosingContext } from './Closing';
@@ -36,6 +41,8 @@ import { fanCurrencies, priceText, rememberCurrency, tierPrices } from './offers
 import { FanPosts, type FanPostsSource } from './PostCards';
 import { usePurchase } from './Purchasing';
 import { useWriting } from './Writing';
+import { PageNavigationProvider, SectionLink, usePageViews, ViewTabs } from './Views';
+import { PostTeasers, ProductTeasers } from './StartCards';
 import styles from './Page.module.css';
 
 /**
@@ -52,6 +59,8 @@ export function FanPage({
   csrfToken,
   fanCurrency,
   device,
+  view: initialView = 'start',
+  addressed = false,
 }: {
   page: PublicPageView;
   top?: ReactNode;
@@ -65,10 +74,17 @@ export function FanPage({
   fanCurrency?: { initial: string; cookieDomain: string };
   /** «Als Fan ansehen»: the page at a phone's width (F-91). */
   device?: 'desktop' | 'phone';
+  /** The view shown first: «Start» or a tab (F-91 point 3). */
+  view?: PageView;
+  /** On the page's host: each view has its address, and the browser's history leads between them. */
+  addressed?: boolean;
 }) {
   const t = useTranslations('page');
   const sections = fanSectionsOf(page);
   const shown = sections.map((section) => section.kind);
+  // Kept from render to render by the React Compiler while the page stays the same.
+  const views = viewsOf(shown);
+  const navigation = usePageViews(views, initialView, addressed);
   const source: FanPostsSource = {
     creatorId: page.creatorId,
     address: page.address,
@@ -94,6 +110,85 @@ export function FanPage({
   );
   // «Nachricht schreiben» where the access check lets the visitor write (section 24).
   const writing = useWriting();
+
+  /**
+   * One section: in full in its tab, in short on «Start» (the newest posts
+   * and products), as a card in the column on the right (F-91).
+   */
+  const block = (section: FanSection, place: Place) => {
+    const anchor = sectionAnchor(section.kind);
+    let body: ReactNode;
+    if (section.kind === 'posts') {
+      body =
+        place === 'full' ? (
+          <FanPosts
+            key={as ?? ''}
+            initial={section}
+            collections={section.collections}
+            source={source}
+            currency={currency}
+            main={page.currency}
+            tierNames={tierNames}
+            membership={shown.includes('membership')}
+          />
+        ) : (
+          <PostTeasers
+            key={as ?? ''}
+            posts={section.posts.slice(0, START_ITEMS)}
+            source={source}
+            currency={currency}
+            main={page.currency}
+            tierNames={tierNames}
+          />
+        );
+    } else if (section.kind === 'shop' && place !== 'full') {
+      body = (
+        <ProductTeasers
+          products={section.products.slice(0, START_ITEMS)}
+          currency={currency}
+          main={page.currency}
+        />
+      );
+    } else {
+      body = (
+        <FanSectionBody
+          section={section}
+          currency={currency}
+          main={page.currency}
+          interval={yearly ? interval : 'month'}
+        />
+      );
+    }
+    return (
+      <section
+        key={section.kind}
+        className={place === 'aside' ? `${styles.sec} ${styles.asideCard}` : styles.sec}
+        id={anchor}
+        aria-labelledby={`${anchor}-h`}
+      >
+        <div className={styles.secHead}>
+          <div className={styles.secTitle}>
+            <h2 id={`${anchor}-h`}>{t(`sections.${section.kind}`)}</h2>
+            {place !== 'aside' && isLined(section.kind) && (
+              <p className={styles.secLine}>{t(`sectionLines.${section.kind}`)}</p>
+            )}
+          </div>
+          {(section.kind === 'membership' ||
+            section.kind === 'shop' ||
+            section.kind === 'tips') && (
+            <div className={styles.secTools}>
+              {section.kind === 'membership' && yearly && (
+                <IntervalPick value={interval} onChange={setInterval} />
+              )}
+              <CurrencyPick value={currency} options={currencies} onChange={pickCurrency} />
+            </div>
+          )}
+        </div>
+        {body}
+      </section>
+    );
+  };
+
   return (
     <article
       className={styles.sheet}
@@ -104,85 +199,85 @@ export function FanPage({
       {...lookAttributes(page)}
     >
       <PageClosingContext.Provider value={page.closing}>
-        {top}
-        <Cover source={page.cover === null ? null : coverSources(page.creatorId, page.cover.id)} />
-        <div className={styles.head}>
-          <Avatar
-            name={page.name}
-            src={page.avatar === null ? null : avatarSource(page.creatorId, page.avatar.id)}
+        <PageNavigationProvider value={navigation}>
+          {top}
+          <Cover
+            source={page.cover === null ? null : coverSources(page.creatorId, page.cover.id)}
           />
-          <div className={styles.headMain}>
-            <PageName
+          <div className={styles.head}>
+            <Avatar
               name={page.name}
-              logo={page.logo === null ? null : logoSource(page.creatorId, page.logo.id)}
+              src={page.avatar === null ? null : avatarSource(page.creatorId, page.avatar.id)}
             />
-            <TypesLine types={page.types} />
-            {page.tagline !== '' && <p className={styles.tagline}>{page.tagline}</p>}
-            <Figures members={page.memberCount} posts={page.postCount} />
+            <div className={styles.headMain}>
+              <PageName
+                name={page.name}
+                logo={page.logo === null ? null : logoSource(page.creatorId, page.logo.id)}
+              />
+              <TypesLine types={page.types} />
+              {page.tagline !== '' && <p className={styles.tagline}>{page.tagline}</p>}
+              <Figures members={page.memberCount} posts={page.postCount} />
+            </div>
+            <Calls
+              calls={fanCalls(page)}
+              {...(writing === null
+                ? {}
+                : { onWrite: () => writing.write(currency), writing: writing.busy })}
+            />
           </div>
-          <Calls
-            calls={fanCalls(page)}
-            {...(writing === null
-              ? {}
-              : { onWrite: () => writing.write(currency), writing: writing.busy })}
-          />
-        </div>
-        <Tabs sections={shown} />
-        {sections.length === 0 ? (
-          <section className={styles.sec}>
-            <p className={styles.note}>{t('nothingForFans')}</p>
-          </section>
-        ) : (
-          sections.map((section) => (
-            <section
-              key={section.kind}
-              className={styles.sec}
-              id={sectionAnchor(section.kind)}
-              aria-labelledby={`${sectionAnchor(section.kind)}-h`}
-            >
-              <div className={styles.secHead}>
-                <div className={styles.secTitle}>
-                  <h2 id={`${sectionAnchor(section.kind)}-h`}>{t(`sections.${section.kind}`)}</h2>
-                  {isLined(section.kind) && (
-                    <p className={styles.secLine}>{t(`sectionLines.${section.kind}`)}</p>
-                  )}
-                </div>
-                {(section.kind === 'membership' ||
-                  section.kind === 'shop' ||
-                  section.kind === 'tips') && (
-                  <div className={styles.secTools}>
-                    {section.kind === 'membership' && yearly && (
-                      <IntervalPick value={interval} onChange={setInterval} />
-                    )}
-                    <CurrencyPick value={currency} options={currencies} onChange={pickCurrency} />
-                  </div>
-                )}
-              </div>
-              {section.kind === 'posts' ? (
-                <FanPosts
-                  key={as ?? ''}
-                  initial={section}
-                  collections={section.collections}
-                  source={source}
-                  currency={currency}
-                  main={page.currency}
-                  tierNames={tierNames}
-                  membership={shown.includes('membership')}
+          <ViewTabs />
+          {sections.length === 0 ? (
+            <section className={styles.sec}>
+              <p className={styles.note}>{t('nothingForFans')}</p>
+            </section>
+          ) : (
+            // At least as tall as the window: a short view does not pull the page up.
+            <div className={styles.view} data-view={navigation.view}>
+              {navigation.view === 'start' ? (
+                <StartColumns
+                  sections={sections}
+                  render={(section, place) => block(section, place)}
                 />
               ) : (
-                <FanSectionBody
-                  section={section}
-                  currency={currency}
-                  main={page.currency}
-                  interval={yearly ? interval : 'month'}
-                />
+                sectionsInView(navigation.view, sections).map((section) => block(section, 'full'))
               )}
-            </section>
-          ))
-        )}
-        {foot}
+            </div>
+          )}
+          {foot}
+        </PageNavigationProvider>
       </PageClosingContext.Provider>
     </article>
+  );
+}
+
+/** Where a section stands: its tab, «Start», or the column on the right of «Start». */
+type Place = 'full' | 'short' | 'aside';
+
+/**
+ * «Start» (images 2 and 3 of 17.12.2026): the offers and the newest posts,
+ * and «Über mich» and tips on the right; where the page is narrow, they
+ * follow below. A section with nothing to show in short is left out.
+ */
+function StartColumns({
+  sections,
+  render,
+}: {
+  sections: readonly FanSection[];
+  render: (section: FanSection, place: Place) => ReactNode;
+}) {
+  const filled = sections.filter(
+    (section) =>
+      (section.kind !== 'posts' || section.posts.length > 0) &&
+      (section.kind !== 'shop' || section.products.length > 0),
+  );
+  const { main, aside } = startColumns(filled);
+  return (
+    <div className={styles.start} data-aside={aside.length > 0 ? '' : undefined}>
+      <div className={styles.startMain}>{main.map((section) => render(section, 'short'))}</div>
+      {aside.length > 0 && (
+        <div className={styles.startAside}>{aside.map((section) => render(section, 'aside'))}</div>
+      )}
+    </div>
   );
 }
 
@@ -507,13 +602,13 @@ export function Calls({
   return (
     <div className={styles.calls}>
       {calls.map((call) => (
-        <a
+        <SectionLink
           key={call.section}
-          href={`#${sectionAnchor(call.section)}`}
-          className={call.main ? styles.main : undefined}
+          section={call.section}
+          {...(call.main ? { className: styles.main } : {})}
         >
           {call.section === 'membership' ? t('join') : t('tip')}
-        </a>
+        </SectionLink>
       ))}
       {onWrite !== undefined && (
         <button

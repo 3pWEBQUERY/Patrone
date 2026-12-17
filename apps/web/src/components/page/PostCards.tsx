@@ -21,7 +21,6 @@ import { useGeneralError } from '../onboarding/steps/common';
 import {
   lengthOf,
   mediaSource,
-  sectionAnchor,
   type CollectionFanView,
   type FanPostsView,
   type LockedPreview,
@@ -56,6 +55,7 @@ import { useViewReports } from './views';
 import { postPurchase } from './purchase';
 import { useJoin } from './Joining';
 import { useFollow } from './Following';
+import { SectionLink } from './Views';
 import { usePageClosing } from './Closing';
 import { usePurchase } from './Purchasing';
 import { PostFoot } from './Comments';
@@ -1106,9 +1106,9 @@ function Glass({
   const join = !membership ? null : preview ? (
     <span className={styles.buy}>{t('join')}</span>
   ) : (
-    <a className={styles.buy} href={`#${sectionAnchor('membership')}`}>
+    <SectionLink section="membership" className={styles.buy}>
       {t('join')}
-    </a>
+    </SectionLink>
   );
   switch (offer.via) {
     case 'followers':

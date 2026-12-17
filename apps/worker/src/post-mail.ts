@@ -10,6 +10,7 @@ import {
   refusedBody,
   wholeBody,
   type GlassView,
+  postPath,
 } from '@aera/domain';
 import {
   EMAIL_QUEUE,
@@ -79,11 +80,11 @@ export function postEmailJobId(mailingId: string, userId: string): string {
   return `post_${mailingId}_${userId}`;
 }
 
-/** The address of a post on the creator's page, as the fan view marks it. */
+/** The address of a post on the creator's page: in «Beiträge», at the post (F-91). */
 export function postUrl(platform: PostMailDeps['platform'], slug: string, postId: string): string {
   const web = new URL(platform.webOrigin);
   const port = web.port === '' ? '' : `:${web.port}`;
-  return `${web.protocol}//${slug}.${platform.domain}${port}/#beitrag-${postId}`;
+  return `${web.protocol}//${slug}.${platform.domain}${port}${postPath(postId)}`;
 }
 
 /** The link that ends a fan's post e-mails of one creator, without signing in. */

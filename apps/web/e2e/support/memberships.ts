@@ -121,11 +121,28 @@ export function tierCard(page: Page, name: string): Locator {
   );
 }
 
-/** The card of a post, found by its title. */
+/** The card of a post in «Beiträge», found by its title. */
 export function postCard(page: Page, title: string): Locator {
-  return page.locator('#sec-posts article', {
+  return page.locator('#sec-posts article:not([data-teaser])', {
     has: page.getByRole('heading', { name: title, level: 3, exact: true }),
   });
+}
+
+/** The short card of a post on «Start» (F-91), found by its title. */
+export function postTeaserCard(page: Page, title: string): Locator {
+  return page.locator('#sec-posts article[data-teaser]', {
+    has: page.getByRole('heading', { name: title, level: 3, exact: true }),
+  });
+}
+
+/** The post's card on «Start» is open: shown, without a lock on its picture. */
+export async function expectTeaserOpen(page: Page, title: string, timeout?: number) {
+  const teaser = postTeaserCard(page, title);
+  await expect(teaser).toBeVisible();
+  await expect(teaser.locator('[data-lock]')).toHaveCount(
+    0,
+    timeout === undefined ? {} : { timeout },
+  );
 }
 
 /**

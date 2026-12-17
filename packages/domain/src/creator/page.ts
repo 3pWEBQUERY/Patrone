@@ -29,13 +29,35 @@ export type PageSection = (typeof PAGE_SECTIONS)[number];
 export const FIXED_SECTION = 'about' satisfies PageSection;
 
 /** Sections whose name is a link in the page navigation (template: tab). */
-export const TAB_SECTIONS: ReadonlySet<PageSection> = new Set([
-  'membership',
-  'posts',
-  'shop',
-  'courses',
-  'forum',
-]);
+export const TAB_SECTION_LIST = ['membership', 'posts', 'shop', 'courses', 'forum'] as const;
+export type TabSection = (typeof TAB_SECTION_LIST)[number];
+export const TAB_SECTIONS: ReadonlySet<PageSection> = new Set(TAB_SECTION_LIST);
+
+/**
+ * Each tab is a view of its own below the page's address (F-91 point 3):
+ * «Start» at the root, the others at these paths.
+ */
+export const TAB_PATHS = {
+  membership: 'mitgliedschaft',
+  posts: 'beitraege',
+  shop: 'shop',
+  courses: 'kurse',
+  forum: 'forum',
+} as const satisfies Record<TabSection, string>;
+
+export function isTabSection(section: string): section is TabSection {
+  return (TAB_SECTION_LIST as readonly string[]).includes(section);
+}
+
+/** The tab whose path is `path` (without slashes); null for any other path. */
+export function tabOfPath(path: string): TabSection | null {
+  return TAB_SECTION_LIST.find((section) => TAB_PATHS[section] === path) ?? null;
+}
+
+/** The address of a post on its page: in «Beiträge», at the post's anchor. */
+export function postPath(postId: string): string {
+  return `/${TAB_PATHS.posts}#beitrag-${postId}`;
+}
 
 /**
  * Sections that are on the page by the page's own switch, not by an area

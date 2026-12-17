@@ -116,7 +116,7 @@ export default async function LinkPage({ params }: LinkPageProps) {
                   <li
                     key={entry.kind === 'tier' || entry.kind === 'product' ? entry.id : entry.kind}
                   >
-                    <a href={new URL(entry.anchor, url).href}>
+                    <a href={new URL(entry.href, url).href}>
                       <span>
                         <b>{name}</b>
                         {detail !== null && <small>{detail}</small>}

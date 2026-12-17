@@ -224,6 +224,75 @@ Vergleich bei 1440 px:
 
 Die Seite auf den Fotos ist mit dem Produkt gemacht, deshalb sind die Zahlen klein: 4 Mitglieder, 1 Beitrag. In der Fan-Ansicht des Creators sind die «Beitreten»-Knöpfe gedämpft, weil das Team nicht auf der eigenen Seite beitritt.
 
+## Teil 2b: Reiter als eigene Ansichten, «Start» mit Karten und Spalte rechts (Bild 2 und 3)
+
+Teil 3 aus dem Plan (eigene Ansicht je Reiter, F-91 Punkt 3) ist hier eingeschlossen: «Start» braucht die Reiter, sonst gäbe es keinen Ort, an dem die Beiträge ganz stehen. Die Produktbilder sind als Teil 2c abgetrennt.
+
+### Was gebaut ist
+
+- **Reiter als Ansichten (F-91 Punkt 3):**
+  - Die Seite hat die Ansichten «Start», «Mitgliedschaft», «Beiträge» und «Shop», je nachdem, was sie zeigt. Ab zwei Ansichten stehen die Reiter unter dem Kopf; der offene ist schwarz unterstrichen (`aria-current="page"`).
+  - Jede Ansicht hat ihre Adresse auf dem Host der Seite: `/`, `/mitgliedschaft`, `/beitraege`, `/shop` (Pfade in `TAB_PATHS`, `packages/domain`). Neue Route `seite/[adresse]/[reiter]`. Ein Reiter, den die Seite nicht zeigt, oder ein unbekannter Pfad gibt 404.
+  - Je Ansicht eigener Titel («Beiträge · Name») und eigene kanonische Adresse; die Sitemap nennt alle Ansichten der Seite.
+  - Gewechselt wird ohne Neuladen (`history.pushState`): Dialoge, Bezahlung, Beitritt und Folgen bleiben, wie M-10 und F-16 verlangen. «Zurück» im Browser führt zur vorigen Ansicht.
+  - Links auf einen Beitrag oder ein Produkt öffnen dessen Ansicht und springen hin (`/beitraege#beitrag-…`, `/shop#produkt-…`). «Mitglied werden» auf dem Milchglas führt zu den Stufen.
+  - Alte Links (`/#beitrag-…` aus E-Mails und der Bibliothek) leitet die Seite zur richtigen Ansicht weiter. E-Mails, Bibliothek und die Linkseite verlinken jetzt direkt `/beitraege#beitrag-…` und `/shop`.
+  - In «Als Fan ansehen» gibt es dieselben Reiter, ohne eigene Adresse: «Mein Bereich» behält seine.
+- **«Start»:**
+  - Mitgliedschaft wie bisher, darunter «Beiträge» als Karten: die drei neuesten (`START_ITEMS`), mit dem ersten Bild des offenen Beitrags, beim gesperrten mit dem verschwommenen Bild, das der Server für das Milchglas schon ausliefert (M-3 bis M-6), sonst mit einer leeren Fläche. Auf dem Bild ein Schild: «Für CHF 9 freischalten», «Ab … freischalten», «Mitglied werden» oder «Gesperrt». Darunter Zugang, Titel, Art und Datum. Die ganze Karte führt zum Beitrag in «Beiträge».
+  - Die Karten zählen als Aufruf des Beitrags wie in «Beiträge» (F-72).
+  - Nach Beitritt, Kauf oder Folgen fragen die Karten den Server neu und öffnen sich ohne Neuladen, wie die Beiträge.
+  - «Shop» in Kurzform: Name, Preis und «Kaufen» (gleicher Kaufdialog); der Name führt zum Produkt in «Shop».
+  - **Spalte rechts (Bild 2):** «Über mich» und «Trinkgeld» als eigene Karten neben den Angeboten, sobald die Seite mindestens 1000 px breit ist. Schmaler folgen sie unten (Bild 3). Die Seite ist dafür breiter geworden: bis 1140 px (bei 2000 px Fensterbreite, Bild 2), 906 px bei 1333 px (Bild 3).
+  - Stufen, Beitragskarten und Produkte stehen ab 800 px in drei Spalten.
+- **Regel 4:** Die Karten zeigen nichts, was das Milchglas in «Beiträge» nicht auch zeigt. Der Test prüft, dass der gesperrte Text nicht im HTML von «Start» steht.
+
+### Abweichungen vom Bild
+
+- **Art des Beitrags:** «Text», «Bilder», «Audio» wie überall in Aera, nicht «Artikel» und «Galerie».
+- **Produkte ohne Bild:** Die Karte zeigt ein Symbol, bis Produkte Bilder haben (Teil 2c).
+- **«Forum», «Nächster Stream», verknüpfte Kanäle** fehlen weiter (Abschnitt 31 Teil 6 und 9).
+- **Trinkgeld rechts** behält «Preise in», weil Trinkgeld in jeder Währung der Plattform geht, auch wenn die Seite selbst nur CHF anbietet.
+- **«Neueste Beiträge»** heisst wie im Reiter «Beiträge.» mit der zweiten Zeile «Neu aus dem Studio.» (Bild 3); Bild 2 nennt es «Neueste Beiträge».
+- **Beim Wechsel zurück nach «Beiträge»** beginnt die Liste wieder oben; geladene Seiten und Filter gehen verloren.
+
+### Tests
+
+- **Domain:** In `page.test.ts` neu der Block «the views of the tabs (F-91 point 3)» mit 3 Tests (Pfade, `tabOfPath`, `postPath`). Alle 656 bestehen.
+- **Web (Unit):**
+  - `model.test.ts`: 5 neue Tests für Ansichten, Pfade, Spalte rechts, Ansicht eines Abschnitts und alte Anker.
+  - `posts.test.ts`: 3 neue Tests für die Karten auf «Start» (Bild offen, verschwommen, keins; Schild aus dem Angebot).
+  - `seo.test.ts` und `library/model.test.ts` mit den neuen Links.
+  - Alle 516 bestehen.
+- **Worker:** Die E-Mail zu einem neuen Beitrag verlinkt `/beitraege#beitrag-…`. Alle 312 bestehen.
+- **Alle Pakete** (Lint, Typen, Tests): 42 von 42 Aufgaben grün. Weitere Zahlen: API 1153, Datenbank 664, Zahlungen 141 (2 übersprungen wie bisher), E-Mail 123. `pnpm format:check` grün.
+- **Browser (Playwright, 1440 und 390 px):**
+  - Neu `e2e/reiter.spec.ts`, «the tabs are views with their own address»:
+    - Reiter mit «Start» offen, Karte mit «Mitglied werden», gesperrter Text nicht im HTML, axe;
+    - Karte führt nach `/beitraege#beitrag-…` ohne Neuladen, Beitrag im Bild, axe;
+    - «Zurück» nach «Start»; «Mitglied werden» auf dem Milchglas nach `/mitgliedschaft`;
+    - Titel je Ansicht, axe auf «Beiträge» und «Mitgliedschaft»;
+    - alter Link `/#beitrag-…` landet auf `/beitraege#beitrag-…`;
+    - `/shop` ohne Shop und ein unbekannter Pfad geben 404; die Sitemap nennt die Ansichten.
+  - `mitgliedschaften.spec.ts`, «a fan joins with a card; the member post opens without a reload» (Kriterium aus M-10): Beitritt auf «Start». Die Karte öffnet sich innerhalb von 5 Sekunden ohne Neuladen, danach steht der Beitrag in «Beiträge» offen, im selben Dokument.
+  - Angepasst, weil Beiträge und Produkte jetzt in ihren Ansichten stehen: 23 Specs und Hilfen, darunter `kauf`, `erstattungen`, `folgen`, `kommentare`, `moderation`, `bibliothek`, `beitraege`, `milchglas`, `sammlungen`, `mein-bereich` und die Foto-Specs `kauf`, `beitraege`, `milchglas`, `angebote`, `sammlungen`. Neue Hilfen `postTeaserCard`, `expectTeaserOpen` und `openTab`.
+  - **Ergebnis:**
+    - **Erster ganzer Lauf:** 305 von 316. Zehn Tests lasen Beiträge noch auf `/`. Einer war ein echter Befund von axe: Nach einer leeren Suche in «Beiträge» war die Ansicht so kurz, dass der Link «Trinkgeld geben» halb unter den festen Leisten lag (bei 390 px). Behoben im Produkt: Jede Ansicht ist mindestens so hoch wie das Fenster, und ein neuer Reiter beginnt direkt unter den Reitern.
+    - **Zweiter ganzer Lauf:** 316 von 316 grün (21,9 Minuten).
+    - **Foto-Specs:** `seite-32` 2 von 2. Die übrigen angepassten Foto-Specs liefen zur Probe (16 von 18; `kauf` brauchte für das Trinkgeld den Reiter «Start», danach 2 von 2). Deren Fotos bleiben auf dem Stand ihrer Abschnitte.
+- **axe:** Die Route `seite/[adresse]/[reiter]` und «Start» mit den Karten stehen neu in `e2e/abnahme/seiten.ts`; `src/abnahme.test.ts` ist grün.
+
+### Fotos
+
+Erneuert in `docs/berichte/bilder/32-seite/` (alle mit drei Beiträgen, drei Produkten und «Über mich»):
+- `fan-1440-*`, `fan-390-aera.jpg`, `oeffentlich-1440-*`, `oeffentlich-390-aera.jpg`.
+- Neu `fan-2000-bild-aera.jpg` (Bild 2 links, Aera rechts, bei 2000 px) und `fan-2000-aera.jpg`: die Spalte rechts mit «Über mich» und «Trinkgeld».
+- `seite-*` neu aufgenommen, ohne Änderung an «Seite».
+
+Vergleich:
+- **Stimmt überein:** Reiter mit unterstrichenem «Start»; Stufen in drei Spalten; Beitragskarten mit Bild, verschwommenem Bild und dunklem Schild mit Schloss; Zugang als kleines Feld, Titel, Art und Datum; Produkte als Zeile mit Fläche links, Preis und kleinem «Kaufen»; rechts «Über mich» und «Trinkgeld» als Karten mit umrandeten Beträgen (Bild 2).
+- **Fehlt:** Produktbilder (2c), Forum und Stream (Abschnitt 31).
+
 ## Weiter
 
-Teil 2b: «Start» mit Spalte rechts (Über mich, Trinkgeld), «Neueste Beiträge» als Karten mit Bild oder allgemeinem Milchglas und Schild, Produktkarten mit Bild.
+Teil 2c: Bilder für Produkte (Upload und Prüfung im Produktdialog, Bild auf den Karten im Shop und auf «Start»).

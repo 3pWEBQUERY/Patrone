@@ -275,7 +275,7 @@ test.describe('Stream-Alerts', () => {
     await expect(obs.getByText('Neues Mitglied')).toHaveCount(0, { timeout: 9_000 });
 
     // A post bought on its own.
-    await fan.page.goto(`${pageOrigin(creator.address)}/`);
+    await fan.page.goto(`${pageOrigin(creator.address)}/beitraege`);
     const sold = fan.page.locator('#sec-posts article', {
       has: fan.page.getByRole('heading', { name: post.title, level: 3, exact: true }),
     });

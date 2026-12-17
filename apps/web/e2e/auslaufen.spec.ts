@@ -6,6 +6,7 @@ import { mailText } from './support/mail';
 import {
   joinOnPage,
   membershipScene,
+  expectTeaserOpen,
   postCard,
   standInState,
   tierCard,
@@ -163,6 +164,8 @@ test.describe('Seite auslaufen lassen', () => {
     await expect(tierCard(at, 'Fan').getByText('Du bist Mitglied')).toBeVisible();
     await expect(at.getByRole('button', { name: 'Beitreten' })).toHaveCount(0);
     await expect(at.getByRole('link', { name: 'Stufe wechseln' })).toHaveCount(0);
+    await expectTeaserOpen(at, scene.post.title);
+    await at.goto(`${pageOrigin(creator.address)}/beitraege`);
     await expect(postCard(at, scene.post.title).getByText(scene.post.locked)).toBeVisible();
     await expectNoBlockingFindings(at);
 

@@ -216,7 +216,7 @@ test.describe('Beitrag bearbeiten', () => {
     // Fans read the marks; the link leads away without the page's referrer.
     await page.getByRole('button', { name: 'Veröffentlichen', exact: true }).click();
     await expect(toast(page, 'Beitrag veröffentlicht.')).toBeVisible();
-    await page.goto(pageOrigin(creator.address));
+    await page.goto(`${pageOrigin(creator.address)}/beitraege`);
     const body = page.locator('article[data-post]').filter({ hasText: 'Mein Set' });
     await expect(body.locator('strong')).toHaveText('Licht');
     await expect(body.locator('em')).toHaveText('links');

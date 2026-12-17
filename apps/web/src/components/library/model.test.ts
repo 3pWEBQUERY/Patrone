@@ -8,6 +8,7 @@ import {
   percentOf,
   positionPath,
   postLink,
+  shopLink,
   spotOf,
   withMoreOrders,
   type BoughtOrderView,
@@ -67,7 +68,8 @@ describe('fan area model', () => {
 
   it('links a post on its page and reads such a link back', () => {
     const link = postLink('https://mara.aera.ch/', 'post_1');
-    expect(link).toBe('https://mara.aera.ch/#beitrag-post_1');
+    expect(link).toBe('https://mara.aera.ch/beitraege#beitrag-post_1');
+    expect(shopLink('https://mara.aera.ch/')).toBe('https://mara.aera.ch/shop');
     expect(linkedPostId(new URL(link).hash)).toBe('post_1');
     expect(linkedPostId('#beitrag-0b6f-4c2e')).toBe('0b6f-4c2e');
     expect(linkedPostId('')).toBeNull();

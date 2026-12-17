@@ -3,7 +3,10 @@ import {
   isSectionOpen,
   PAGE_SECTIONS,
   readableOn,
+  TAB_PATHS,
   TAB_SECTIONS,
+  isTabSection,
+  tabOfPath,
   type ChecklistItemId,
   type CollectionKind,
   type CreatorType,
@@ -16,6 +19,7 @@ import {
   type PostStatus,
   type PriceKind,
   type ProductKind,
+  type TabSection,
   type TeaserLength,
   type TierKind,
   type TipSetId,
@@ -725,6 +729,85 @@ export function fanCalls(page: PublicPageView): Call[] {
 export function fanSectionsOf(page: PublicPageView): readonly FanSection[] {
   if (!page.closing) return page.sections;
   return page.sections.filter((section) => section.kind !== 'shop' && section.kind !== 'tips');
+}
+
+// ── Views of the page (F-91 point 3) ─────────────────────────────────
+
+/** A product's place in the shop, for links from «Start» and the link page. */
+export function productAnchor(productId: string): string {
+  return `produkt-${productId}`;
+}
+
+/** «Start» or one tab of the page, each a view with an address of its own. */
+export type PageView = 'start' | TabSection;
+
+/** How many posts and products «Start» shows of its sections (images 2 and 3 of 17.12.2026). */
+export const START_ITEMS = 3;
+
+/** «Start», then a view for every tab the page shows. */
+export function viewsOf(shown: readonly PageSection[]): PageView[] {
+  return ['start', ...tabsOf(shown).filter(isTabSection)];
+}
+
+/** The address of a view below the page's own: «Start» at its root. */
+export function viewPath(view: PageView): string {
+  return view === 'start' ? '/' : `/${TAB_PATHS[view]}`;
+}
+
+/** The view at a path below the page; «Start» for its root, null for any other path. */
+export function viewOfPath(pathname: string): PageView | null {
+  const path = pathname.replace(/^\/+|\/+$/g, '');
+  return path === '' ? 'start' : tabOfPath(path);
+}
+
+/**
+ * The sections a view shows: «Start» all of them (posts and products in
+ * short), a tab its own section only.
+ */
+export function sectionsInView<T extends { readonly kind: PageSection }>(
+  view: PageView,
+  sections: readonly T[],
+): T[] {
+  return view === 'start' ? [...sections] : sections.filter((section) => section.kind === view);
+}
+
+/** Sections that «Start» puts in the column on the right (image 2): «Über mich» and tips. */
+const ASIDE_SECTIONS: ReadonlySet<PageSection> = new Set(['about', 'tips']);
+
+/** «Start» in two columns: the offers and posts, and on the right «Über mich» and tips. */
+export function startColumns<T extends { readonly kind: PageSection }>(
+  sections: readonly T[],
+): { main: T[]; aside: T[] } {
+  return {
+    main: sections.filter((section) => !ASIDE_SECTIONS.has(section.kind)),
+    aside: sections.filter((section) => ASIDE_SECTIONS.has(section.kind)),
+  };
+}
+
+/**
+ * The view to show a section in: the current one where it stands there,
+ * else its tab, else «Start».
+ */
+export function viewShowing(
+  section: PageSection,
+  current: PageView,
+  views: readonly PageView[],
+): PageView {
+  if (current === 'start' || current === section) return current;
+  return isTabSection(section) && views.includes(section) ? section : 'start';
+}
+
+/**
+ * Links made before the tabs had views of their own (post e-mails, the
+ * library, the link page) name a post or section with an anchor on the
+ * page's root: the view that shows it now.
+ */
+export function viewOfAnchor(hash: string, views: readonly PageView[]): PageView | null {
+  let view: PageView | null = null;
+  if (/^#beitrag-[A-Za-z0-9_-]+$/.test(hash) || hash === `#${sectionAnchor('posts')}`) {
+    view = 'posts';
+  } else if (hash === `#${sectionAnchor('shop')}`) view = 'shop';
+  return view !== null && views.includes(view) ? view : null;
 }
 
 /** Whether the visitor has a running membership on the page: «Du bist Mitglied». */

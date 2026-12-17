@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { openPage, pageOrigin, setUpSecondFactor, type Creator } from '../support/creator';
 import { addMembers } from '../support/fans';
-import { setUpPayout } from '../support/shop';
+import { pdfDocument } from '../support/image';
+import { setUpPayout, uploadMedia } from '../support/shop';
 import { photoFolder, repo } from './prototypes';
 
 /**
@@ -48,19 +49,41 @@ async function addTier(
   return ((await response.json()) as { id: string }).id;
 }
 
-async function writePost(page: Page, creator: Creator, title: string, publishAt?: Date) {
+async function writePost(
+  page: Page,
+  creator: Creator,
+  title: string,
+  publishAt?: Date,
+  options: {
+    kind?: 'text' | 'image';
+    audience?: 'public' | 'members' | 'purchase';
+    price?: number;
+    pictures?: readonly { id: string; locked: boolean }[];
+  } = {},
+) {
   const response = await page.request.post(`/v1/creators/${creator.creatorId}/posts`, {
     headers: headersOf(creator),
     data: {
-      kind: 'text',
+      kind: options.kind ?? 'text',
       title,
-      body: { free: 'Diese Woche habe ich das Set komplett umgebaut.', locked: '' },
-      media: [],
+      body: {
+        free: 'Diese Woche habe ich das Set komplett umgebaut.',
+        locked: options.audience === undefined ? '' : 'Wo jede Lampe stand und warum.',
+      },
+      media: (options.pictures ?? []).map((picture) => ({ ...picture, description: null })),
       pollOptions: [],
       linkUrl: null,
-      access: { audience: 'public', tierIds: [], single: false, later: null },
+      access: {
+        audience: options.audience ?? 'public',
+        tierIds: [],
+        single: false,
+        later: null,
+      },
       priceKind: 'fixed',
-      prices: [],
+      prices:
+        options.price === undefined
+          ? []
+          : [{ currency: 'CHF', amount: options.price, suggestedAmount: null, converted: false }],
       status: publishAt === undefined ? 'published' : 'scheduled',
       publishAt: publishAt?.toISOString() ?? null,
       visibility: 'glass',
@@ -70,23 +93,54 @@ async function writePost(page: Page, creator: Creator, title: string, publishAt?
       email: false,
     },
   });
-  expect(response.status()).toBe(201);
+  expect(response.status(), `POST ${title}`).toBe(201);
+}
+
+/** A picture from the examples on the start page, checked by the worker. */
+function picture(page: Page, creator: Creator, name: string): Promise<string> {
+  return uploadMedia(page, creator, {
+    purpose: 'image',
+    fileName: `${name}.jpg`,
+    contentType: 'image/jpeg',
+    file: readFileSync(`${repo}apps/web/public/beispiele/${name}.jpg`),
+  });
+}
+
+async function addProduct(page: Page, creator: Creator, name: string, amount: number) {
+  const file = await uploadMedia(page, creator, {
+    purpose: 'file',
+    fileName: `${name}.pdf`,
+    contentType: 'application/pdf',
+    file: pdfDocument(),
+  });
+  const response = await page.request.post(`/v1/creators/${creator.creatorId}/products`, {
+    headers: headersOf(creator),
+    data: {
+      name,
+      description: 'Als PDF zum Herunterladen.',
+      priceKind: 'fixed',
+      prices: [{ currency: 'CHF', amount, suggestedAmount: null, converted: false }],
+      fileIds: [file],
+      licenseKeys: [],
+    },
+  });
+  expect(response.status(), `POST product ${name}`).toBe(201);
 }
 
 /** One picture: image 1 of 17.12.2026 on the left, Aera on the right. */
-async function pair(page: Page, name: string, image: string, aera: Buffer) {
+async function pair(page: Page, name: string, image: string, aera: Buffer, width = 1440) {
   const sheet = await page.context().newPage();
   // Image 3 shows the whole page; Aera's photo is then of the whole page too.
-  await sheet.setViewportSize({ width: 1440 * 2 + 24, height: 400 });
+  await sheet.setViewportSize({ width: width * 2 + 24, height: 400 });
   const template = readFileSync(`${images}${image}.webp`).toString('base64');
   await sheet.setContent(
     `<body style="margin:0;display:flex;gap:24px;align-items:flex-start;background:#fff">` +
-      `<img src="data:image/webp;base64,${template}" style="width:1440px" alt="">` +
-      `<img src="data:image/png;base64,${aera.toString('base64')}" style="width:1440px" alt=""></body>`,
+      `<img src="data:image/webp;base64,${template}" style="width:${width}px" alt="">` +
+      `<img src="data:image/png;base64,${aera.toString('base64')}" style="width:${width}px" alt=""></body>`,
   );
   await sheet.waitForFunction(() => [...document.images].every((entry) => entry.complete));
   await sheet.screenshot({
-    path: `${out}${name}-1440-bild-aera.jpg`,
+    path: `${out}${name}-${width}-bild-aera.jpg`,
     type: 'jpeg',
     quality: 80,
     fullPage: true,
@@ -115,7 +169,9 @@ async function photo(
     fullPage: true,
     caret: 'initial',
   });
-  if (width === 1440 && image !== undefined) await pair(page, name, image, shot);
+  if ((width === 1440 || width === 2000) && image !== undefined) {
+    await pair(page, name, image, shot, width);
+  }
 }
 
 test('«Seite» after image 1 of 17.12.2026', async ({ page }, info) => {
@@ -152,12 +208,40 @@ test('«Seite» after image 1 of 17.12.2026', async ({ page }, info) => {
     'Studio-Tagebuch 12: Neues Set',
     new Date(Date.now() + 2 * 86_400_000),
   );
+  // «Start» as on image 3: an open post with its picture, one sold on its own
+  // and one for members behind the glass, and three products.
+  const studio = await picture(page, creator, 'kontaktbogen');
+  const light = await picture(page, creator, 'atelier-kobalt');
+  await writePost(page, creator, 'Fragerunde Dezember', undefined, { audience: 'members' });
+  await writePost(page, creator, 'Hinter den Kulissen: Lichtaufbau', undefined, {
+    kind: 'image',
+    audience: 'purchase',
+    price: 900,
+    pictures: [{ id: light, locked: true }],
+  });
+  await writePost(page, creator, 'Meine Ausrüstung 2026', undefined, {
+    kind: 'image',
+    pictures: [{ id: studio, locked: false }],
+  });
+  await addProduct(page, creator, 'Preset-Paket Winter', 2900);
+  await addProduct(page, creator, 'Aufbauplan Heimstudio (PDF)', 1900);
+  await addProduct(page, creator, 'Licht-Spickzettel', 900);
   await setUpSecondFactor(page, creator);
   await setUpPayout(page, creator);
   const published = await page.request.post(`/v1/creators/${creator.creatorId}/page/publish`, {
     headers: headersOf(creator),
   });
   expect(published.status(), 'publish').toBe(200);
+
+  // «Über mich» as on image 2, in the column on the right of «Start».
+  const about = await page.request.patch(`/v1/creators/${creator.creatorId}/page`, {
+    headers: headersOf(creator),
+    data: {
+      about:
+        'Ich bin Mira und zeige dir, wie gutes Licht entsteht. Jede Woche ein neuer Blick ins Studio.',
+    },
+  });
+  expect(about.status(), 'about').toBe(200);
 
   // The order of the image: «Mitgliedschaft» before «Über mich».
   const ordered = await page.request.put(`/v1/creators/${creator.creatorId}/page/sections`, {
@@ -209,6 +293,14 @@ test('«Seite» after image 1 of 17.12.2026', async ({ page }, info) => {
   await expect(fan.getByText('Beliebt', { exact: true })).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
   await photo(page, 'fan', width, '2-als-fan-ansehen');
+  // At the width of image 2, «Über mich» and tips stand on the right of «Start».
+  if (width === 1440) {
+    await page.setViewportSize({ width: 2000, height: 1125 });
+    await expect(fan.locator('[class*="startAside"]')).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await photo(page, 'fan', 2000, '2-als-fan-ansehen', false);
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
 
   // The public page (image 3): the bar for visitors, titles with a second line.
   await page.context().clearCookies();

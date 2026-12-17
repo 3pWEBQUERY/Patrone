@@ -2,6 +2,7 @@ import { renderEmail } from '@aera/email';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openPage, signUp, type Creator } from '../support/creator';
 import { makeFan, unsubscribePath } from '../support/fans';
+import { openTab } from '../support/hydration';
 import { photoFolder, prototype, serveFontsLocally } from './prototypes';
 
 /**
@@ -191,6 +192,7 @@ test('collections, keywords and search', async ({ page }, info) => {
   await template.waitForTimeout(400);
 
   await page.getByRole('radio', { name: /Als Fan/ }).check();
+  await openTab(page, 'Beiträge');
   const fan = page.locator('#sec-posts');
   await expect(fan.getByRole('group', { name: 'Sammlungen' })).toBeVisible();
   await page.setViewportSize({ width, height: 3000 });

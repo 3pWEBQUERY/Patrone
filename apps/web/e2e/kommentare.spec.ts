@@ -9,7 +9,7 @@ import { livePage, newPerson } from './support/staff';
 const WEB_ORIGIN = process.env.WEB_ORIGIN ?? 'http://aera.localhost:3000';
 
 function postCard(page: Page, title: string) {
-  return page.locator('article[data-post]', {
+  return page.locator('article[data-post]:not([data-teaser])', {
     has: page.getByRole('heading', { name: title, level: 3, exact: true }),
   });
 }
@@ -32,7 +32,7 @@ test.describe('Kommentare, Herzen und Anpinnen (F-46)', () => {
     const visitor = await (
       await browser.newContext({ locale: 'de-CH', ...(viewport === null ? {} : { viewport }) })
     ).newPage();
-    await visitor.goto(pageOrigin(creator.address));
+    await visitor.goto(`${pageOrigin(creator.address)}/beitraege`);
     const seen = postCard(visitor, title);
     await expect(
       seen.getByRole('link', { name: '0 Herzen, anmelden und Herz geben' }),
@@ -48,7 +48,7 @@ test.describe('Kommentare, Herzen und Anpinnen (F-46)', () => {
 
     // A signed-in fan gives a heart and writes; the first comment asks for a name.
     const fan = await newPerson(browser, 'cmt-fan', viewport);
-    await fan.page.goto(pageOrigin(creator.address));
+    await fan.page.goto(`${pageOrigin(creator.address)}/beitraege`);
     const card = postCard(fan.page, title);
     const heart = card.getByRole('button', { name: '0 Herzen' });
     await expect(heart).toHaveAttribute('aria-pressed', 'false');
@@ -80,7 +80,7 @@ test.describe('Kommentare, Herzen und Anpinnen (F-46)', () => {
     await expectNoBlockingFindings(fan.page);
 
     // The team answers under the page's name, pins the fan's comment and reports it.
-    await page.goto(pageOrigin(creator.address));
+    await page.goto(`${pageOrigin(creator.address)}/beitraege`);
     const own = postCard(page, title);
     await own.getByRole('button', { name: '1 Kommentar' }).click();
     const team = page.getByRole('region', { name: 'Kommentare' });
@@ -144,7 +144,7 @@ test.describe('Kommentare, Herzen und Anpinnen (F-46)', () => {
     const glass = page.getByRole('dialog', { name: 'Milchglas' });
     await expect(glass.getByRole('checkbox', { name: 'Anzahl Kommentare' })).toBeChecked();
     await glass.getByRole('button', { name: 'Schliessen' }).first().click();
-    await fan.page.goto(pageOrigin(creator.address));
+    await fan.page.goto(`${pageOrigin(creator.address)}/beitraege`);
     await expect(postCard(fan.page, title).getByText('Angepinnt')).toBeVisible();
   });
 });

@@ -50,19 +50,43 @@ export async function setUpPayout(page: Page, creator: Creator): Promise<void> {
 }
 
 /** Uploads a PDF as the product dialog does and waits until the worker has passed it. */
-async function uploadFile(page: Page, creator: Creator, fileName: string): Promise<string> {
-  const file = pdfDocument();
+function uploadFile(page: Page, creator: Creator, fileName: string): Promise<string> {
+  return uploadMedia(page, creator, {
+    purpose: 'file',
+    fileName,
+    contentType: 'application/pdf',
+    file: pdfDocument(),
+  });
+}
+
+/** Uploads a file as the dialogs do and waits until the worker has passed it. */
+export async function uploadMedia(
+  page: Page,
+  creator: Creator,
+  upload: {
+    purpose: 'file' | 'image';
+    fileName: string;
+    contentType: string;
+    file: Buffer;
+  },
+): Promise<string> {
+  const { file, fileName } = upload;
   const base = `/v1/creators/${creator.creatorId}/media`;
   const start = await page.request.post(base, {
     headers: headersOf(creator),
-    data: { purpose: 'file', fileName, contentType: 'application/pdf', byteSize: file.length },
+    data: {
+      purpose: upload.purpose,
+      fileName,
+      contentType: upload.contentType,
+      byteSize: file.length,
+    },
   });
   expect(start.status(), 'POST media').toBe(201);
-  const { media, upload } = (await start.json()) as {
+  const { media, upload: target } = (await start.json()) as {
     media: { id: string };
     upload: { url: string; headers: Record<string, string> };
   };
-  const put = await page.request.put(upload.url, { headers: upload.headers, data: file });
+  const put = await page.request.put(target.url, { headers: target.headers, data: file });
   expect(put.ok(), 'PUT upload').toBe(true);
   const done = await page.request.post(`${base}/${media.id}/complete`, {
     headers: headersOf(creator),

@@ -289,6 +289,12 @@
   gap: clamp(20px, 2.6vw, 36px);
   align-items: start;
 }
+/* «Als Fan ansehen» as wide as the public page: «Über mich» and tips beside
+   the offers from about 1500 px (image 2 of 17.12.2026). */
+.area[data-mode='fan'] .work {
+  grid-template-columns: minmax(0, max(880px, min(1140px, 68vw)));
+  max-width: none;
+}
 @media (max-width: 1020px) {
   .work[data-rail] {
     grid-template-columns: minmax(0, 1fr);

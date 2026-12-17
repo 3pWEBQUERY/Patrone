@@ -449,6 +449,16 @@ export const PAGES: readonly PageEntry[] = [
     ],
   },
   {
+    page: 'seite/[adresse]/[reiter]/page.tsx',
+    states: [
+      {
+        state: '«Beiträge» and «Mitgliedschaft» as views of their own (F-91)',
+        spec: 'reiter.spec.ts',
+        test: 'the tabs are views with their own address',
+      },
+    ],
+  },
+  {
     page: 'seite/[adresse]/links/page.tsx',
     states: [
       {
@@ -475,6 +485,11 @@ export const PAGES: readonly PageEntry[] = [
         state: 'the tiers by the year (F-91)',
         spec: 'seitenkopf.spec.ts',
         test: '«Jährlich» shows the yearly prices and joins for a year',
+      },
+      {
+        state: '«Start» with the posts in short (F-91)',
+        spec: 'reiter.spec.ts',
+        test: 'the tabs are views with their own address',
       },
       {
         state: 'the draft, for its team',

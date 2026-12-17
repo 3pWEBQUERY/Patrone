@@ -256,7 +256,8 @@ test.describe('the live page for everyone', () => {
     const links = fan.getByRole('navigation', { name: `Angebote von ${creator.name}` });
     await expect(links.getByRole('link', { name: /Beiträge lesen/ })).toHaveAttribute(
       'href',
-      `${origin}/#sec-posts`,
+      // «Beiträge» has its own view (F-91 point 3).
+      `${origin}/beitraege`,
     );
     await expect(links.getByRole('link', { name: 'Ganze Seite ansehen' })).toHaveAttribute(
       'href',
@@ -271,6 +272,7 @@ test.describe('the live page for everyone', () => {
     const xml = (await sitemap?.text()) ?? '';
     expect(xml).toContain(`<loc>${origin}/</loc>`);
     expect(xml).toContain(`<loc>${origin}/links</loc>`);
+    expect(xml).toContain(`<loc>${origin}/beitraege</loc>`);
     const robots = (await (await fan.goto(`${origin}/robots.txt`))?.text()) ?? '';
     expect(robots).toContain('Allow: /');
     expect(robots).toContain(`Sitemap: ${origin}/sitemap.xml`);

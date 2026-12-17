@@ -45,6 +45,7 @@ import {
   structuredData,
   toLocalInput,
   unlockOffer,
+  postTeaser,
   withAccess,
   withCollection,
   type PostForm,
@@ -1136,5 +1137,83 @@ describe('the frosted glass', () => {
     const json = scriptJson({ headline: '</script><script>alert(1)</script>' });
     expect(json).not.toContain('<');
     expect(JSON.parse(json)).toEqual({ headline: '</script><script>alert(1)</script>' });
+  });
+});
+
+describe('the cards on «Start» (F-91)', () => {
+  const picture = {
+    id: 'm1',
+    purpose: 'image' as const,
+    fileName: 'licht.jpg',
+    byteSize: 1000,
+    contentType: 'image/jpeg',
+    width: 1600,
+    height: 900,
+    variants: ['w480', 'w960'],
+    description: null,
+  };
+  const sound = { ...picture, id: 'm0', purpose: 'audio' as const, contentType: 'audio/mpeg' };
+  const unlock = { tierPrices: [], followers: false, single: null, later: null };
+  const chf = (amount: number) => ({ currency: 'CHF', amount });
+
+  it('shows the first picture of an open post, and none without one', () => {
+    const open = { open: true, media: [sound, picture], lockedPreviews: [], unlock: null };
+    expect(postTeaser(open, 'CHF', 'CHF')).toEqual({
+      picture: { kind: 'open', media: picture },
+      lock: null,
+    });
+    expect(postTeaser({ ...open, media: [sound] }, 'CHF', 'CHF').picture).toEqual({
+      kind: 'none',
+    });
+  });
+
+  it('shows a locked post only as the glass does: the blurred picture, never the picture', () => {
+    const locked = {
+      open: false,
+      // The API hands out no media of a locked post, only the glass previews.
+      media: [],
+      lockedPreviews: [
+        { purpose: 'audio' as const, picture: null, durationMs: 60_000, file: null },
+        {
+          purpose: 'image' as const,
+          picture: { id: 'm1', variant: 'blur', width: 40, height: 22 },
+          durationMs: null,
+          file: null,
+        },
+      ],
+      unlock: { ...unlock, tierPrices: [chf(500)] },
+    };
+    expect(postTeaser(locked, 'CHF', 'CHF')).toEqual({
+      picture: { kind: 'blurred', id: 'm1', variant: 'blur' },
+      lock: { kind: 'join' },
+    });
+    expect(postTeaser({ ...locked, lockedPreviews: [] }, 'CHF', 'CHF').picture).toEqual({
+      kind: 'none',
+    });
+  });
+
+  it('says how a locked post opens: alone for its price, as a member, or not at all', () => {
+    const base = { open: false, media: [], lockedPreviews: [] };
+    const single = {
+      priceKind: 'fixed' as const,
+      prices: [{ ...chf(900), suggestedAmount: null }],
+    };
+    expect(postTeaser({ ...base, unlock: { ...unlock, single } }, 'CHF', 'CHF').lock).toMatchObject(
+      {
+        kind: 'single',
+        price: chf(900),
+        flexible: false,
+      },
+    );
+    // The membership is named where it costs no more than the post alone.
+    expect(
+      postTeaser({ ...base, unlock: { ...unlock, single, tierPrices: [chf(500)] } }, 'CHF', 'CHF')
+        .lock,
+    ).toEqual({ kind: 'join' });
+    expect(
+      postTeaser({ ...base, unlock: { ...unlock, followers: true } }, 'CHF', 'CHF').lock,
+    ).toEqual({ kind: 'join' });
+    expect(postTeaser({ ...base, unlock }, 'CHF', 'CHF').lock).toEqual({ kind: 'locked' });
+    expect(postTeaser({ ...base, unlock: null }, 'CHF', 'CHF').lock).toEqual({ kind: 'locked' });
   });
 });

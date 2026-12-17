@@ -334,7 +334,7 @@ describe('who gets the e-mail of a post', () => {
       title: 'Neue Demo',
       text: `${FREE}\n\n${LOCKED}`,
       whole: true,
-      postUrl: `http://${w.slug}.aera.localhost:3000/#beitrag-${postId}`,
+      postUrl: `http://${w.slug}.aera.localhost:3000/beitraege#beitrag-${postId}`,
     });
     expect(byAddress.get(await addressOf(w.english))).toMatchObject({ locale: 'en', whole: true });
     const card = byAddress.get(await addressOf(w.follower));
@@ -679,9 +679,11 @@ describe('the sweep and the queue', () => {
 
   it('builds the addresses of a post on a page with and without a port', () => {
     expect(postUrl({ domain: 'aera.ch', webOrigin: 'https://aera.ch' }, 'mara', 'p1')).toBe(
-      'https://mara.aera.ch/#beitrag-p1',
+      'https://mara.aera.ch/beitraege#beitrag-p1',
     );
-    expect(postUrl(platform, 'mara', 'p1')).toBe('http://mara.aera.localhost:3000/#beitrag-p1');
+    expect(postUrl(platform, 'mara', 'p1')).toBe(
+      'http://mara.aera.localhost:3000/beitraege#beitrag-p1',
+    );
   });
 
   it('runs on BullMQ: one e-mail job per fan, and the hourly sweep', async () => {

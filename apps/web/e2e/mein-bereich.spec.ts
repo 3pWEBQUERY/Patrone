@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
 import { openMyArea, openPage, pageOrigin, signUp } from './support/creator';
+import { openTab } from './support/hydration';
 import { pdfDocument, pngPicture } from './support/image';
 
 // The creator's page and «Mein Bereich» (BAUPLAN section 6): edited where it
@@ -730,6 +731,7 @@ test.describe('tiers and products', () => {
     await expect(page.getByText('Noch kein Preis in EUR.')).toBeVisible();
 
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Shop');
     const fanShop = page.locator('#sec-shop');
     await expect(fanShop.getByText('Zwölf Loops mit Stems.')).toBeVisible();
     await expect(fanShop.getByText('loops.pdf, 1 KB')).toBeVisible();

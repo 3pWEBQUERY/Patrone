@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
-import { hydrated } from './support/hydration';
+import { hydrated, openTab } from './support/hydration';
 import { openMyArea, openPage, signUp, type Creator } from './support/creator';
 import { makeFan, unsubscribePath } from './support/fans';
 
@@ -188,6 +188,7 @@ test.describe('Sammlungen und Suche', () => {
 
     // As a fan without access: collections, keywords and the search.
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Beiträge');
     const fan = fanPosts(page);
     await expect(titles(fan)).toHaveText(['Analoge Nacht', 'Studio-Tagebuch', 'Reisenotizen']);
     await expect(fan.getByRole('group', { name: 'Sammlungen' }).locator('label')).toHaveText([
@@ -313,6 +314,7 @@ test.describe('Sammlungen und Suche', () => {
 
     // Fans: the place in the series, the series in its order, and on to the next part.
     await page.getByRole('radio', { name: /Als Fan/ }).check();
+    await openTab(page, 'Beiträge');
     const fans = fanPosts(page);
     await expect(card(fans, 'Teil drei').getByText('Teil 1 von 3 · Die Reise')).toBeVisible();
     await expect(card(fans, 'Teil zwei').getByText('Teil 3 von 3 · Die Reise')).toBeVisible();

@@ -44,7 +44,7 @@ test.describe('Bibliothek', () => {
 
     // As a follower the episode plays; the spot is saved when it stops.
     await grantTier(await userIdOf(at), creator.creatorId, scene.tierId);
-    await at.goto(`${pageOrigin(creator.address)}/`);
+    await at.goto(`${pageOrigin(creator.address)}/beitraege`);
     const audio = at.locator(`audio[aria-label="${episode.fileName}"]`);
     await expect(audio).toHaveCount(1);
     const asked = at.waitForResponse(isPosition('GET'));
@@ -81,7 +81,7 @@ test.describe('Bibliothek', () => {
       await ready;
       await route.continue();
     });
-    await at.goto(`${pageOrigin(creator.address)}/`, { waitUntil: 'commit' });
+    await at.goto(`${pageOrigin(creator.address)}/beitraege`, { waitUntil: 'commit' });
     await expect(audio).toHaveCount(1);
     const early = at.waitForResponse(isPosition('GET'));
     await startMuted(audio);

@@ -16,6 +16,13 @@ import {
   pageHost,
   paragraphsOf,
   tabsOf,
+  sectionsInView,
+  startColumns,
+  viewOfAnchor,
+  viewOfPath,
+  viewPath,
+  viewShowing,
+  viewsOf,
   type PageEditorView,
   type PublicPageView,
 } from './model';
@@ -332,5 +339,54 @@ describe('members and posts in the head of the editor (F-91)', () => {
       members: null,
       posts: null,
     });
+  });
+});
+
+describe('views of the page (F-91 point 3)', () => {
+  const shown = ['about', 'membership', 'posts', 'shop', 'tips', 'faq'] as const;
+
+  it("has «Start» and a view for each tab shown, in the page's order", () => {
+    expect(viewsOf(shown)).toEqual(['start', 'membership', 'posts', 'shop']);
+    expect(viewsOf(['about', 'tips'])).toEqual(['start']);
+    expect(viewsOf(['posts', 'membership'])).toEqual(['start', 'posts', 'membership']);
+  });
+
+  it('gives each view an address and finds the view again by it', () => {
+    for (const view of viewsOf(shown)) expect(viewOfPath(viewPath(view))).toBe(view);
+    expect(viewPath('start')).toBe('/');
+    expect(viewPath('posts')).toBe('/beitraege');
+    expect(viewOfPath('')).toBe('start');
+    expect(viewOfPath('/shop/')).toBe('shop');
+    expect(viewOfPath('/links')).toBeNull();
+    expect(viewOfPath('/beitraege/x')).toBeNull();
+  });
+
+  it('shows all sections on «Start» and one in each tab', () => {
+    const sections = shown.map((kind) => ({ kind }));
+    expect(sectionsInView('start', sections)).toEqual(sections);
+    expect(sectionsInView('posts', sections)).toEqual([{ kind: 'posts' }]);
+    expect(startColumns(sections)).toEqual({
+      main: [{ kind: 'membership' }, { kind: 'posts' }, { kind: 'shop' }, { kind: 'faq' }],
+      aside: [{ kind: 'about' }, { kind: 'tips' }],
+    });
+  });
+
+  it('shows a section where it stands, else in its tab, else on «Start»', () => {
+    const views = viewsOf(shown);
+    expect(viewShowing('membership', 'start', views)).toBe('start');
+    expect(viewShowing('membership', 'membership', views)).toBe('membership');
+    expect(viewShowing('membership', 'posts', views)).toBe('membership');
+    expect(viewShowing('tips', 'shop', views)).toBe('start');
+    expect(viewShowing('membership', 'posts', ['start', 'posts'])).toBe('start');
+  });
+
+  it('leads old links on the root to the view that shows them now', () => {
+    const views = viewsOf(shown);
+    expect(viewOfAnchor('#beitrag-p_1', views)).toBe('posts');
+    expect(viewOfAnchor('#sec-posts', views)).toBe('posts');
+    expect(viewOfAnchor('#sec-shop', views)).toBe('shop');
+    expect(viewOfAnchor('#sec-membership', views)).toBeNull();
+    expect(viewOfAnchor('#beitrag-a<b', views)).toBeNull();
+    expect(viewOfAnchor('#sec-shop', ['start', 'posts'])).toBeNull();
   });
 });

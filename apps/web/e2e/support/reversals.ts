@@ -82,7 +82,7 @@ export async function soldPostScene(page: Page, label: string): Promise<SoldPost
 
 /** The card of a post on the fan view, found by its title. */
 export function soldCard(page: Page, title: string): Locator {
-  return page.locator('#sec-posts article', {
+  return page.locator('#sec-posts article:not([data-teaser])', {
     has: page.getByRole('heading', { name: title, level: 3, exact: true }),
   });
 }
@@ -93,7 +93,7 @@ export function soldCard(page: Page, title: string): Locator {
  * closed again.
  */
 export async function buyPost(page: Page, scene: SoldPostScene): Promise<string> {
-  await page.goto(`${pageOrigin(scene.creator.address)}/`);
+  await page.goto(`${pageOrigin(scene.creator.address)}/beitraege`);
   const sold = soldCard(page, scene.post.title);
   const unlock = sold.getByRole('button', { name: 'Freischalten' });
   await hydrated(unlock);
