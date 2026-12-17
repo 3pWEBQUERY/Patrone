@@ -1,4 +1,5 @@
 import type { PostBody } from './posts';
+import { closeOpenMarks } from './text';
 
 /**
  * The length of the teaser (PRD M-7, F-44): for a post without the paywall
@@ -73,7 +74,7 @@ function cutText(text: string, length: TeaserLength): Cut | null {
     let last = end - 1;
     while (last > 0 && CLOSING.has(chars[last] ?? '')) last -= 1;
     if (SENTENCE_END.has(chars[last] ?? '') || chars[end] === '\n') {
-      const teaser = chars.slice(0, end).join('').trimEnd();
+      const teaser = closeOpenMarks(chars.slice(0, end).join('').trimEnd());
       if (teaser !== '') return { teaser, taken: skipSpaces(chars, end) };
     }
   }
@@ -85,7 +86,7 @@ function cutText(text: string, length: TeaserLength): Cut | null {
       .slice(0, end)
       .join('')
       .replace(/[\s,;:–—-]+$/u, '');
-    if (kept !== '') return { teaser: `${kept} …`, taken: skipSpaces(chars, end) };
+    if (kept !== '') return { teaser: closeOpenMarks(`${kept} …`), taken: skipSpaces(chars, end) };
   }
   // One word longer than the limit: nothing is shown rather than half of it.
   return null;

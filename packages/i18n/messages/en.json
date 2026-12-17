@@ -992,7 +992,25 @@
     "pinnedDone": "Post pinned. Fans see it at the top of «Posts».",
     "unpinnedDone": "Post unpinned.",
     "pinnedFull": "{max} posts are pinned already. Unpin one of them first.",
-    "deleteKeepsPost": "Whoever bought the post keeps it in their library. Nobody can buy it any more."
+    "deleteKeepsPost": "Whoever bought the post keeps it in their library. Nobody can buy it any more.",
+    "marks": {
+      "tools": "Format text",
+      "bold": "Bold",
+      "italic": "Italic",
+      "link": "Insert link",
+      "list": "List",
+      "withKeys": "{tool} (Ctrl or ⌘ + {key})",
+      "linkTitle": "Insert link",
+      "linkLabel": "Link text",
+      "linkAddress": "Address",
+      "linkAddressHint": "A web address starting with https://. If the start is missing, it is added.",
+      "linkSave": "Insert link",
+      "errors": {
+        "labelMissing": "Enter the link text.",
+        "addressMissing": "Enter the address.",
+        "addressInvalid": "Enter a web address starting with http:// or https://."
+      }
+    }
   },
   "glass": {
     "open": "Set up frosted glass",

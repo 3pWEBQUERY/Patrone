@@ -603,6 +603,15 @@ export {
   type TeaserLength,
 } from './posts/teaser';
 export {
+  closeOpenMarks,
+  isLinkAddress,
+  LINK_MAX_LENGTH,
+  parseText,
+  plainText,
+  type Inline,
+  type TextBlock,
+} from './posts/text';
+export {
   COMMENT_MAX_LENGTH,
   COMMENTS_PAGE_SIZE,
   commentProblem,

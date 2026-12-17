@@ -719,6 +719,37 @@
 .postBody p + p {
   margin-top: 0.7em;
 }
+.postBody ul {
+  max-width: 42em;
+  margin: 0.7em 0 0;
+  padding-left: 1.3em;
+  font-size: 16px;
+  line-height: 1.55;
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
+.postBody ul:first-child {
+  margin-top: 0;
+}
+.postBody ul + p {
+  margin-top: 0.7em;
+}
+.postBody li + li {
+  margin-top: 0.25em;
+}
+.postBody a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.postBody a:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.postBody strong {
+  font-weight: 650;
+}
 .cut {
   display: flex;
   align-items: center;

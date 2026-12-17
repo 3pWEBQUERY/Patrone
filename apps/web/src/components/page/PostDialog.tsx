@@ -2,6 +2,7 @@
 
 import {
   IMAGE_DESCRIPTION_MAX_LENGTH,
+  LINK_MAX_LENGTH,
   LINK_URL_MAX_LENGTH,
   POLL_OPTION_MAX_LENGTH,
   POLL_OPTIONS_MAX,
@@ -45,9 +46,19 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useGeneralError } from '../onboarding/steps/common';
 import { uploadPostMedia, type UploadProblem } from '../onboarding/upload';
 import { GlassFields } from './GlassDialog';
+import {
+  insertLink,
+  linkStart,
+  readLinkAddress,
+  toggleEmphasis,
+  toggleList,
+  type Edited,
+  type Emphasis,
+} from './marks';
 import type { GlassSettings, PageEditorView, PostEditView } from './model';
 import { DeleteZone, More, OtherCurrencies, PriceInput } from './OfferDialogs';
 import {
@@ -180,8 +191,8 @@ function useSettings(view: PageEditorView): PostFormSettings {
 }
 
 /** Focuses an element once the next render is on screen, with the caret where asked. */
-function useFocusAfter(): (id: string, caret?: number) => void {
-  const pending = useRef<{ id: string; caret: number | null } | null>(null);
+function useFocusAfter(): (id: string, caret?: number, end?: number) => void {
+  const pending = useRef<{ id: string; caret: number | null; end: number | null } | null>(null);
   useEffect(() => {
     const next = pending.current;
     if (next === null) return;
@@ -189,11 +200,11 @@ function useFocusAfter(): (id: string, caret?: number) => void {
     const element = document.getElementById(next.id);
     element?.focus();
     if (next.caret !== null && element instanceof HTMLTextAreaElement) {
-      element.setSelectionRange(next.caret, next.caret);
+      element.setSelectionRange(next.caret, next.end ?? next.caret);
     }
   });
-  return useCallback((id: string, caret?: number) => {
-    pending.current = { id, caret: caret ?? null };
+  return useCallback((id: string, caret?: number, end?: number) => {
+    pending.current = { id, caret: caret ?? null, end: end ?? null };
   }, []);
 }
 
@@ -290,6 +301,14 @@ function problemTarget(
 interface Uploading {
   readonly key: number;
   readonly name: string;
+}
+
+/** What «Link einfügen» starts with, and where the link goes. */
+interface LinkStart {
+  readonly label: string;
+  readonly address: string;
+  readonly start: number;
+  readonly end: number;
 }
 
 export interface PostEditingOptions {
@@ -477,6 +496,51 @@ export function usePostEditing({
     focusAfter(ids('body'), placed.caret);
   }
 
+  // ── The text's marks (§31 part 3c) ──
+  const [linking, setLinking] = useState<LinkStart | null>(null);
+  const linkBack = useRef<Edited | null>(null);
+  function chosen(): { start: number; end: number } {
+    const area = document.getElementById(ids('body'));
+    const length = live.current.text.length;
+    return area instanceof HTMLTextAreaElement
+      ? { start: area.selectionStart, end: area.selectionEnd }
+      : { start: length, end: length };
+  }
+  function applyMarks(edited: Edited) {
+    change((current) => ({ ...current, text: edited.text }));
+    focusAfter(ids('body'), edited.start, edited.end);
+  }
+  /** Bold or italic on the selection, or off again. */
+  function emphasize(emphasis: Emphasis) {
+    const { start, end } = chosen();
+    applyMarks(toggleEmphasis(live.current.text, start, end, emphasis));
+  }
+  /** The selected lines as a list, or back. */
+  function listLines() {
+    const { start, end } = chosen();
+    applyMarks(toggleList(live.current.text, start, end));
+  }
+  /** Opens «Link einfügen» with the selection. */
+  function openLink() {
+    const { start, end } = chosen();
+    linkBack.current = { text: live.current.text, start, end };
+    setLinking({ ...linkStart(live.current.text.slice(start, end)), start, end });
+  }
+  /** Puts the link from the dialog where the selection was. */
+  function placeLink(label: string, href: string) {
+    if (linking === null) return;
+    const edited = insertLink(live.current.text, linking.start, linking.end, label, href);
+    change((current) => ({ ...current, text: edited.text }));
+    linkBack.current = edited;
+  }
+  /** The dialog closed: back to the text, where the link went or the selection was. */
+  function closeLink() {
+    const back = linkBack.current;
+    linkBack.current = null;
+    setLinking(null);
+    focusAfter(ids('body'), back?.start, back?.end);
+  }
+
   // ── Prices for a template ──
   function checkPrices(): readonly SalePriceBody[] | null {
     const read = readSalePrices(form.sale.prices, form.sale.priceKind, settings.rates);
@@ -576,6 +640,12 @@ export function usePostEditing({
     limit,
     addUploads,
     placeMark,
+    emphasize,
+    listLines,
+    linking,
+    openLink,
+    placeLink,
+    closeLink,
     checkPrices,
     setAccessSale,
     save,
@@ -770,9 +840,139 @@ export function PostTitleField({
   );
 }
 
+/** The keys of the text tools: Ctrl or Cmd with B, I and K. */
+const MARK_KEYS: Record<string, 'strong' | 'em' | 'link'> = { b: 'strong', i: 'em', k: 'link' };
+
+/**
+ * Bold, italic, a link and a list for the text (§31 part 3c, image 6).
+ * The studio's editor puts them in its tool bar; the dialog in «Mein
+ * Bereich» under the text.
+ */
+export function TextMarkButtons({
+  editing,
+  buttonClassName,
+}: {
+  editing: PostEditing;
+  buttonClassName: string | undefined;
+}) {
+  const t = useTranslations('posts.marks');
+  const tools = [
+    { key: 'bold', icon: 'bold', keys: 'B', act: () => editing.emphasize('strong') },
+    { key: 'italic', icon: 'italic', keys: 'I', act: () => editing.emphasize('em') },
+    { key: 'link', icon: 'link', keys: 'K', act: editing.openLink },
+    { key: 'list', icon: 'list', keys: null, act: editing.listLines },
+  ] as const;
+  return tools.map((tool) => (
+    <button
+      key={tool.key}
+      type="button"
+      className={buttonClassName}
+      aria-label={t(tool.key)}
+      title={
+        tool.keys === null ? t(tool.key) : t('withKeys', { tool: t(tool.key), key: tool.keys })
+      }
+      {...(tool.keys === null
+        ? {}
+        : { 'aria-keyshortcuts': `Control+${tool.keys} Meta+${tool.keys}` })}
+      aria-controls={editing.ids('body')}
+      onClick={tool.act}
+    >
+      <Icon name={tool.icon} />
+    </button>
+  ));
+}
+
+/** «Link einfügen»: the link's text and its address (§31 part 3c). */
+function LinkDialog({ editing }: { editing: PostEditing }) {
+  const t = useTranslations('posts.marks');
+  const common = useTranslations('common');
+  const start = editing.linking;
+  const [open, setOpen] = useState(true);
+  const [label, setLabel] = useState(start?.label ?? '');
+  const [address, setAddress] = useState(start?.address ?? '');
+  const [tried, setTried] = useState(false);
+  const labelRef = useRef<HTMLInputElement>(null);
+  const addressRef = useRef<HTMLInputElement>(null);
+  const href = readLinkAddress(address);
+  const labelError = tried && label.trim() === '' ? t('errors.labelMissing') : undefined;
+  const addressError =
+    tried && href === null
+      ? address.trim() === ''
+        ? t('errors.addressMissing')
+        : t('errors.addressInvalid')
+      : undefined;
+
+  function place(event: FormEvent) {
+    event.preventDefault();
+    // The post's own form is around this one in React's tree.
+    event.stopPropagation();
+    setTried(true);
+    if (label.trim() === '') {
+      labelRef.current?.focus();
+      return;
+    }
+    if (href === null) {
+      addressRef.current?.focus();
+      return;
+    }
+    editing.placeLink(label, href);
+    setOpen(false);
+  }
+
+  const formId = `${editing.ids('body')}-link`;
+  // Out of the post's form in the page: a form may not hold another.
+  return createPortal(
+    <Dialog
+      open={open}
+      onClose={editing.closeLink}
+      title={t('linkTitle')}
+      closeLabel={common('close')}
+      initialFocusRef={start?.label === '' ? labelRef : addressRef}
+      actions={
+        <>
+          <Button type="submit" form={formId}>
+            {t('linkSave')}
+          </Button>
+          <Button variant="line" onClick={() => setOpen(false)}>
+            {common('cancel')}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} className={styles.linkForm} onSubmit={place} noValidate>
+        <TextField
+          ref={labelRef}
+          id={`${formId}-label`}
+          label={t('linkLabel')}
+          value={label}
+          maxLength={POST_TITLE_MAX_LENGTH}
+          error={labelError}
+          onChange={(event) => setLabel(event.target.value)}
+        />
+        <TextField
+          ref={addressRef}
+          id={`${formId}-address`}
+          label={t('linkAddress')}
+          hint={t('linkAddressHint')}
+          type="url"
+          inputMode="url"
+          autoComplete="url"
+          spellCheck={false}
+          value={address}
+          maxLength={LINK_MAX_LENGTH}
+          error={addressError}
+          onChange={(event) => setAddress(event.target.value)}
+        />
+      </form>
+    </Dialog>,
+    document.body,
+  );
+}
+
 /**
  * The text with the paywall mark (V-3). The studio's editor has the mark's
- * button in its tool bar (`markButton` false); the hint stays here.
+ * button and the text tools in its tool bar (`markButton` false); the hint
+ * stays here.
  */
 export function PostTextField({
   editing,
@@ -801,8 +1001,21 @@ export function PostTextField({
               : undefined
         }
         onChange={(event) => change((current) => ({ ...current, text: event.target.value }))}
+        onKeyDown={(event) => {
+          if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+          const tool = MARK_KEYS[event.key.toLowerCase()];
+          if (tool === undefined) return;
+          event.preventDefault();
+          if (tool === 'link') editing.openLink();
+          else editing.emphasize(tool);
+        }}
         {...(locking && errors?.body == null ? { 'aria-describedby': ids('mark-hint') } : {})}
       />
+      {markButton && (
+        <div className={styles.textTools} role="toolbar" aria-label={t('marks.tools')}>
+          <TextMarkButtons editing={editing} buttonClassName={styles.textTool} />
+        </div>
+      )}
       {locking && (
         <div className={`${styles.toolsLine} ${styles.markLine}`}>
           {markButton && (
@@ -819,6 +1032,7 @@ export function PostTextField({
       <p className={styles.note} role="status">
         {markNote}
       </p>
+      {editing.linking !== null && <LinkDialog editing={editing} />}
     </div>
   );
 }

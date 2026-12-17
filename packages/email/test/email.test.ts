@@ -174,6 +174,28 @@ describe('post e-mail', () => {
     });
   });
 
+  it('carries bold, italic, links and lists, escaped, and only safe addresses (§31 part 3c)', () => {
+    const email = renderEmail(
+      mail({
+        text:
+          '**Neu** und *frisch* <b>roh</b>: [der Shop](https://mara.ch/shop?a=1&b=2)\n\n' +
+          '- eins\n- [böse](javascript:alert(1))',
+      }),
+    );
+    expect(email.html).toContain(
+      '<p style="margin:0 0 16px"><strong>Neu</strong> und <em>frisch</em> &lt;b&gt;roh&lt;/b&gt;: ' +
+        '<a href="https://mara.ch/shop?a=1&amp;b=2" style="color:#242333">der Shop</a></p>',
+    );
+    expect(email.html).toContain(
+      '<ul style="margin:0 0 16px;padding-left:22px"><li style="margin:0 0 4px">eins</li>' +
+        '<li style="margin:0 0 4px">[böse](javascript:alert(1))</li></ul>',
+    );
+    expect(email.html).not.toContain('href="javascript');
+    expect(email.text).toContain(
+      'Neu und frisch <b>roh</b>: der Shop (https://mara.ch/shop?a=1&b=2)\n\n• eins\n• [böse](javascript:alert(1))',
+    );
+  });
+
   it('tells a fan who may not read it how it opens, without a title the glass hides', () => {
     const email = renderEmail(mail({ title: null, text: 'Nur der Anriss.', whole: false }));
     expect(email.subject).toBe('Neuer Beitrag von Mara <Lindqvist>');

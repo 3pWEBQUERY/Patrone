@@ -1654,6 +1654,11 @@
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
+.toolGap {
+  width: 1px;
+  margin: 8px 4px;
+  background: var(--line);
+}
 .editorToolNote {
   margin: -10px 0 0;
   font-size: 14px;

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoBlockingFindings } from './support/axe';
-import { openMyArea } from './support/creator';
+import { openMyArea, pageOrigin } from './support/creator';
 import { pngPicture } from './support/image';
 
 /**
@@ -131,6 +131,100 @@ test.describe('Beitrag bearbeiten', () => {
     await expect(page).toHaveURL(/\/studio\/inhalte$/);
     await expect(heading(page, 'Inhalte')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Licht von links', exact: true })).toBeVisible();
+  });
+
+  test('formats the text with bold, italic, a link and a list (part 3c)', async ({ page }) => {
+    test.slow();
+    const creator = await openMyArea(page, 'beitrag-format');
+    await page.goto('/studio/inhalte/neu');
+    await expect(heading(page, 'Neuer Beitrag')).toBeVisible();
+    await page.getByRole('textbox', { name: 'Titel', exact: true }).fill('Mein Set');
+    await page.getByRole('radio', { name: 'Öffentlich', exact: true }).check();
+    const text = page.getByRole('textbox', { name: 'Text', exact: true });
+    const tools = page.getByRole('toolbar', { name: 'Werkzeuge' });
+    const card = preview(page).locator('[data-post-preview]');
+
+    // «Fett» on a selected word, from the tool bar.
+    await text.fill('Das Licht kommt von links.');
+    await text.evaluate((area: HTMLTextAreaElement) => area.setSelectionRange(4, 9));
+    await tools.getByRole('button', { name: 'Fett', exact: true }).click();
+    await expect(text).toHaveValue('Das **Licht** kommt von links.');
+    await expect(text).toBeFocused();
+    await expect(card.locator('strong')).toHaveText('Licht');
+    // The same button takes it off again; Ctrl+B puts it back.
+    await tools.getByRole('button', { name: 'Fett', exact: true }).click();
+    await expect(text).toHaveValue('Das Licht kommt von links.');
+    await text.press('Control+b');
+    await expect(text).toHaveValue('Das **Licht** kommt von links.');
+
+    // «Kursiv» with Ctrl+I on «links».
+    await text.evaluate((area: HTMLTextAreaElement) => {
+      const at = area.value.indexOf('links');
+      area.setSelectionRange(at, at + 'links'.length);
+    });
+    await text.press('Control+i');
+    await expect(text).toHaveValue('Das **Licht** kommt von *links*.');
+    await expect(card.locator('em')).toHaveText('links');
+
+    // «Link einfügen»: the address is checked and gets its https://.
+    await text.evaluate((area: HTMLTextAreaElement) => {
+      area.setSelectionRange(area.value.length, area.value.length);
+    });
+    await text.press('End');
+    await text.pressSequentially(' Mehr dazu.');
+    const end = (await text.inputValue()).length;
+    await text.evaluate(
+      (area: HTMLTextAreaElement, at: number) => area.setSelectionRange(at - 10, at - 1),
+      end,
+    );
+    await tools.getByRole('button', { name: 'Link einfügen' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Link einfügen' });
+    await expect(dialog.getByLabel('Text des Links')).toHaveValue('Mehr dazu');
+    await expect(dialog.getByLabel('Adresse')).toBeFocused();
+    await dialog.getByLabel('Adresse').fill('javascript:alert(1)');
+    await dialog.getByRole('button', { name: 'Link einfügen' }).click();
+    await expect(
+      dialog.getByText('Gib eine Webadresse ein, die mit http:// oder https:// beginnt.'),
+    ).toBeVisible();
+    await expect(dialog.getByLabel('Adresse')).toBeFocused();
+    await expectNoBlockingFindings(page);
+    await dialog.getByLabel('Adresse').fill('geige.ch/bogen');
+    await dialog.getByRole('button', { name: 'Link einfügen' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(text).toBeFocused();
+    await expect(text).toHaveValue(
+      'Das **Licht** kommt von *links*. [Mehr dazu](https://geige.ch/bogen).',
+    );
+    const link = card.getByText('Mehr dazu');
+    await expect(link).toBeVisible();
+
+    // «Liste» on two new lines.
+    await text.press('End');
+    await text.pressSequentially('\n\nBogen\nSaiten');
+    const all = await text.inputValue();
+    await text.evaluate(
+      (area: HTMLTextAreaElement, at: number) => area.setSelectionRange(at, area.value.length),
+      all.indexOf('Bogen'),
+    );
+    await tools.getByRole('button', { name: 'Liste', exact: true }).click();
+    await expect(text).toHaveValue(
+      'Das **Licht** kommt von *links*. [Mehr dazu](https://geige.ch/bogen).\n\n- Bogen\n- Saiten',
+    );
+    await expect(card.locator('li')).toHaveText(['Bogen', 'Saiten']);
+    await expectNoBlockingFindings(page);
+
+    // Fans read the marks; the link leads away without the page's referrer.
+    await page.getByRole('button', { name: 'Veröffentlichen', exact: true }).click();
+    await expect(toast(page, 'Beitrag veröffentlicht.')).toBeVisible();
+    await page.goto(pageOrigin(creator.address));
+    const body = page.locator('article[data-post]').filter({ hasText: 'Mein Set' });
+    await expect(body.locator('strong')).toHaveText('Licht');
+    await expect(body.locator('em')).toHaveText('links');
+    const away = body.getByRole('link', { name: 'Mehr dazu' });
+    await expect(away).toHaveAttribute('href', 'https://geige.ch/bogen');
+    await expect(away).toHaveAttribute('rel', 'nofollow ugc noopener noreferrer');
+    await expect(body.locator('li')).toHaveText(['Bogen', 'Saiten']);
+    await expect(body).not.toContainText('**');
   });
 
   test('plans a post, discards changes on leaving and takes pictures', async ({

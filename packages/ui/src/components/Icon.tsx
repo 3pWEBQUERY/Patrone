@@ -126,6 +126,10 @@ const paths = {
     <path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z" />
   ),
   pin: <path d="M9 4h6l-1 6 3.5 3.5h-11L10 10zM12 13.5V21" />,
+  // The text tools of a post (studio image 6).
+  bold: <path d="M7 4.5h6a3.75 3.75 0 0 1 0 7.5H7zM7 12h7a4 4 0 0 1 0 8H7z" />,
+  italic: <path d="M10 4.5h8M6 19.5h8M15 4.5l-6 15" />,
+  list: <path d="M10 7h10M10 12h10M10 17h10M4.5 7h.01M4.5 12h.01M4.5 17h.01" />,
 } satisfies Record<string, ReactElement>;
 
 export type IconName = keyof typeof paths;

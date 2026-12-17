@@ -1,9 +1,10 @@
 'use client';
 
-import { SEARCH_MAX_LENGTH, tagKey } from '@aera/domain';
+import { parseText, SEARCH_MAX_LENGTH, tagKey, type Inline } from '@aera/domain';
 import { Badge, Button, ChipGroup, EmptyState, Icon, Spinner, TextButton } from '@aera/ui';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -20,7 +21,6 @@ import { useGeneralError } from '../onboarding/steps/common';
 import {
   lengthOf,
   mediaSource,
-  paragraphsOf,
   sectionAnchor,
   type CollectionFanView,
   type FanPostsView,
@@ -124,20 +124,63 @@ function AccessBadge({ label }: { label: AccessLabel }) {
   return label.kind === 'public' ? <Badge>{text}</Badge> : <Badge icon="lock">{text}</Badge>;
 }
 
+function Inlines({ parts }: { parts: readonly Inline[] }) {
+  return parts.map((part, index) => {
+    switch (part.kind) {
+      case 'text':
+        return <Fragment key={index}>{part.text}</Fragment>;
+      case 'strong':
+        return (
+          <strong key={index}>
+            <Inlines parts={part.children} />
+          </strong>
+        );
+      case 'em':
+        return (
+          <em key={index}>
+            <Inlines parts={part.children} />
+          </em>
+        );
+      case 'link':
+        // A creator's link leads off the platform: no ranking credit, no
+        // referrer, no access to this window (§31 part 3c).
+        return (
+          <a key={index} href={part.href} rel="nofollow ugc noopener noreferrer" target="_blank">
+            <Inlines parts={part.children} />
+          </a>
+        );
+    }
+  });
+}
+
+/**
+ * A post's text with its marks (bold, italic, links, lists). It is built
+ * from `parseText` as elements, never set as HTML.
+ */
 export function PostText({ text, className }: { text: string; className?: string }) {
   if (text === '') return null;
   return (
     <div className={[styles.postBody, className].filter(Boolean).join(' ')}>
-      {paragraphsOf(text).map((lines, index) => (
-        <p key={index}>
-          {lines.map((line, at) => (
-            <span key={at}>
-              {at > 0 && <br />}
-              {line}
-            </span>
-          ))}
-        </p>
-      ))}
+      {parseText(text).map((block, index) =>
+        block.kind === 'list' ? (
+          <ul key={index}>
+            {block.items.map((item, at) => (
+              <li key={at}>
+                <Inlines parts={item} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p key={index}>
+            {block.lines.map((line, at) => (
+              <Fragment key={at}>
+                {at > 0 && <br />}
+                <Inlines parts={line} />
+              </Fragment>
+            ))}
+          </p>
+        ),
+      )}
     </div>
   );
 }

@@ -30,6 +30,7 @@ import {
   PostKindSelect,
   PostSaveProblem,
   PostTextField,
+  TextMarkButtons,
   PostTitleField,
   POST_UPLOAD_ACCEPT,
   PostUploadsField,
@@ -444,6 +445,8 @@ function ContentColumn({ editing }: { editing: PostEditing }) {
     <section className={styles.editorCard} aria-label={t('writing')}>
       <PostTitleField editing={editing} className={styles.editorTitle} />
       <div className={styles.editorTools} role="toolbar" aria-label={t('tools')}>
+        <TextMarkButtons editing={editing} buttonClassName={styles.tool} />
+        <span className={styles.toolGap} aria-hidden="true" />
         {locking && (
           <button
             type="button"

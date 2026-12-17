@@ -6,6 +6,7 @@ import {
   compareRecent,
   CREATOR_TYPES,
   PLATFORM_TIME_ZONE,
+  plainText,
   recommend,
   todayIn,
   type CalendarDate,
@@ -216,7 +217,8 @@ export async function newestOpenPost(
         id: post.id,
         kind: post.kind,
         title: post.title,
-        excerpt: excerptOf(post.freeBody),
+        // The start without its marks (§31 part 3c): the card shows plain text.
+        excerpt: excerptOf(plainText(post.freeBody)),
         publishedAt: post.publishedAt,
       };
     }

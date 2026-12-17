@@ -423,3 +423,63 @@ Vorgabe ist das Feld «Sichtbarer Anfang: 2 Absätze» auf Bild 6. Foto: `bilder
 - Browser `e2e/beitrag-editor.spec.ts` (Chromium, 1440 und 390 px, mit axe) mit dem neuen Schritt «2 Absätze» und «Kein Anriss»: 4 von 4.
 - Browser `e2e/milchglas.spec.ts` (Milchglas der Seite mit den sechs Längen): 8 von 8.
 - Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 3c: Fett, kursiv, Link und Liste (17.12.2026)
+
+Vorgabe sind die Knöpfe B, I, Link und Liste in der Werkzeugleiste von Bild 6. Foto: `bilder/31-studio/beitrag-bearbeiten-1440-aera.jpg`, `-1440-bild-aera.jpg` und `-390-aera.jpg` (neu aufgenommen, jetzt mit «**von links**» fett in Text und Vorschau).
+
+### Entscheid zum Format
+
+Die PRD kennt kein Textformat. Bild 6 zeigt die vier Knöpfe, und F-87 verlangt, die Funktionen der Bilder zu bauen. Gewählt ist ein kleiner Teil von Markdown, der im bestehenden Text steht:
+
+- `**fett**` und `*kursiv*`, je innerhalb einer Zeile;
+- `[Text](https://…)`, nur für Adressen mit http oder https;
+- Zeilen, die mit `- ` (oder `• `) beginnen, bilden eine Liste;
+- ein Backslash zeigt ein Zeichen, wie es ist (`\*`).
+
+Warum so: Die Paywall-Marke `[Ab hier gesperrt]`, der «Sichtbare Anfang» (F-44 und Teil 3b), die Längengrenzen und die Suche arbeiten weiter auf dem Text, ohne neues Feld und ohne Migration. Bestehende Texte lesen sich wie vorher; ein einzelner Stern zwischen Leerzeichen («5 * 3») bleibt ein Stern.
+
+### Was gebaut ist
+
+- **Lesen (`packages/domain/src/posts/text.ts`):**
+  - `parseText` macht aus dem Text Absätze und Listen mit Auszeichnungen.
+  - `plainText` gibt den Text ohne Zeichen, mit «• » vor Listenpunkten und auf Wunsch der Adresse hinter dem Linktext.
+  - `closeOpenMarks` nimmt offene Zeichen und angeschnittene Links am Ende eines nach Zeichen geschnittenen Anrisses weg.
+- **Nie rohes HTML:**
+  - Die Seite baut React-Elemente (`PostText`). Links haben `rel="nofollow ugc noopener noreferrer"` und öffnen in einem neuen Tab.
+  - Die E-Mail an Follower maskiert jeden Teil (`postTextHtml`); ihr Textteil nutzt `plainText` mit Adressen.
+  - Die Kurztexte im Entdecken-Feed nutzen `plainText`.
+  - Eine Adresse ohne http oder https (etwa `javascript:`) wird nie ein Link, auch nicht in Text, der von Hand getippt ist.
+- **Schreiben (`apps/web/src/components/page/marks.ts`):**
+  - «Fett» und «Kursiv» setzen die Zeichen um die Auswahl oder nehmen sie weg; Leerzeichen am Rand bleiben draussen; ohne Auswahl steht der Cursor zwischen den Zeichen.
+  - «Liste» macht die berührten Zeilen zu Listenpunkten und wieder zurück.
+  - «Link einfügen» öffnet einen Dialog mit «Text des Links» (vorbelegt mit der Auswahl) und «Adresse». Fehlt `https://`, wird es ergänzt; Klammern in der Adresse werden kodiert, damit der Link ganz bleibt.
+  - Tasten: Ctrl oder ⌘ mit B, I und K.
+  - Nach jedem Werkzeug steht der Fokus wieder im Text, mit der neuen Auswahl.
+- **Wo die Knöpfe stehen:** im Editor des Studios vorne in der Werkzeugleiste, wie auf Bild 6; im Beitragsdialog von «Mein Bereich» unter dem Textfeld.
+- **Unverändert:** Die Prüfung im Admin zeigt den Text mit seinen Zeichen, so wie er geschrieben wurde. Der Suchindex bleibt, wie er war.
+
+### Abweichungen vom Bild
+
+- Die Knöpfe zeigen nicht an, ob die Auswahl schon fett oder kursiv ist; ein zweiter Klick nimmt das Zeichen wieder weg.
+- Im Textfeld stehen die Zeichen sichtbar (`**von links**`). Die Vorschau daneben zeigt das Ergebnis.
+- Bei 1440 px ist die mittlere Spalte schmal, deshalb bricht die Werkzeugleiste in zwei Zeilen um.
+
+### Tests
+
+- Neu in `domain` (`posts/text.test.ts`): Lesen, Escapes, Links nur mit http(s), Listen, `plainText` und offene Zeichen im Anriss. Der Ordner `posts` hat 82 von 82 Tests grün.
+- Neu in `email` (`email.test.ts`): fett, kursiv, Link und Liste kommen maskiert in die Mail, ein `javascript:`-Link bleibt Text. Das Paket hat 123 von 123 Tests grün.
+- In `api` (`discover.test.ts`): Der Kurztext im Feed zeigt keine Zeichen. 15 von 15.
+- Neu in `web` (`page/marks.test.ts`, 14): Setzen und Wegnehmen von fett und kursiv, Unterschied zwischen `*` und `**`, Zeilen einzeln, Adressen lesen und ablehnen, Links mit Klammern, Listen hin und zurück.
+- `pnpm turbo run test` für domain, email, ui, web und worker: domain 646, email 123, ui 65, web 501, worker 312, alle grün. Dazu `lint typecheck test` für api, db und i18n: 9 von 9 Aufgaben grün (api 1148, db 664, i18n 11).
+- `pnpm format:check`: grün.
+- Browser `e2e/beitrag-editor.spec.ts`, neuer Ablauf «formats the text …», bei 1440 und 390 px mit axe:
+  - fett per Knopf, weg und wieder mit Ctrl+B;
+  - kursiv mit Ctrl+I;
+  - der Link-Dialog lehnt `javascript:` ab und ergänzt `https://`;
+  - Liste;
+  - die Vorschau zeigt `strong`, `em`, `li`;
+  - nach dem Veröffentlichen zeigt die Seite für Fans dasselbe, und der Link hat `rel="nofollow ugc noopener noreferrer"`.
+  - Zusammen mit `studio.spec.ts` und `studio-suche.spec.ts`: 16 von 16.
+- Browser `e2e/beitraege.spec.ts` und `e2e/milchglas.spec.ts` (Beitragsdialog in «Mein Bereich», Anriss): 20 von 20.
+- Foto-Ablauf `report/studio-31`: 2 von 2.

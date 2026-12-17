@@ -992,7 +992,25 @@
     "pinnedDone": "Beitrag angepinnt. Fans sehen ihn oben unter «Beiträge».",
     "unpinnedDone": "Beitrag nicht mehr angepinnt.",
     "pinnedFull": "Es sind schon {max} Beiträge angepinnt. Löse zuerst einen davon.",
-    "deleteKeepsPost": "Wer den Beitrag gekauft hat, behält ihn in der Bibliothek. Neu kaufen kann ihn niemand mehr."
+    "deleteKeepsPost": "Wer den Beitrag gekauft hat, behält ihn in der Bibliothek. Neu kaufen kann ihn niemand mehr.",
+    "marks": {
+      "tools": "Text gestalten",
+      "bold": "Fett",
+      "italic": "Kursiv",
+      "link": "Link einfügen",
+      "list": "Liste",
+      "withKeys": "{tool} (Ctrl oder ⌘ + {key})",
+      "linkTitle": "Link einfügen",
+      "linkLabel": "Text des Links",
+      "linkAddress": "Adresse",
+      "linkAddressHint": "Eine Webadresse, die mit https:// beginnt. Fehlt der Anfang, wird er ergänzt.",
+      "linkSave": "Link einfügen",
+      "errors": {
+        "labelMissing": "Gib den Text des Links ein.",
+        "addressMissing": "Gib die Adresse ein.",
+        "addressInvalid": "Gib eine Webadresse ein, die mit http:// oder https:// beginnt."
+      }
+    }
   },
   "glass": {
     "open": "Milchglas einstellen",
