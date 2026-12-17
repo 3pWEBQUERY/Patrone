@@ -561,4 +561,5 @@ Teil 4 (Aktionen, PRD E-10) ist in drei Stücke geteilt: 4a Rabattcodes in Proze
   - Unter «Mitgliedschaften» stehen der Code und «mit 20 % Rabatt».
   - Das Studio zählt «1 von 50 Einlösungen». «Beenden» beendet den Code.
   - 2 von 2.
+- Ganzer Browser-Lauf (Chromium, 1440 und 390 px): 320 von 320 grün (22.4 min).
 - Foto-Ablauf `report/studio-31`: 2 von 2.
