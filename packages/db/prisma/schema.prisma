@@ -1230,11 +1230,15 @@ enum PostStatus {
 }
 
 /// F-44: the start of a post without the mark that readers without access
-/// read: none, about 200 or about 500 characters.
+/// read: none, about 200 or about 500 characters, or one, two or three whole
+/// paragraphs (image 6 of 16.12.2026).
 enum TeaserLength {
   none
   short
   long
+  paragraphs1
+  paragraphs2
+  paragraphs3
 
   @@map("teaser_length")
 }

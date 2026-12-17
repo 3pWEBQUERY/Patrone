@@ -212,6 +212,22 @@ describe('«So sehen es Nicht-Mitglieder» (V-5, M-1 to M-9)', () => {
     expect(none.post.body.free).toBe('');
   });
 
+  it('shows whole paragraphs as «Sichtbarer Anfang» (image 6), never the last one', () => {
+    const text = 'Diese Woche habe ich umgebaut.\n\nDas Licht kommt von links.\n\nDer Aufbauplan.';
+    const two = withOwnGlass({ glass: null }, DEFAULT_GLASS, { teaser: 'paragraphs2' });
+    const preview = guestPreview(closed({ text, glass: two }), view, settings, now);
+    if (preview.kind !== 'post') throw new Error('hidden');
+    expect(preview.post.body.free).toBe(
+      'Diese Woche habe ich umgebaut.\n\nDas Licht kommt von links.',
+    );
+    expect(preview.post.body.locked).toBeNull();
+    expect(JSON.stringify(preview)).not.toContain('Aufbauplan');
+    const three = withOwnGlass({ glass: null }, DEFAULT_GLASS, { teaser: 'paragraphs3' });
+    const capped = guestPreview(closed({ text, glass: three }), view, settings, now);
+    if (capped.kind !== 'post') throw new Error('hidden');
+    expect(capped.post.body.free).toBe(preview.post.body.free);
+  });
+
   it('shows only the title, or nothing at all (M-8)', () => {
     const title = guestPreview(closed({ visibility: 'title' }), view, settings, now);
     if (title.kind !== 'post') throw new Error('hidden');

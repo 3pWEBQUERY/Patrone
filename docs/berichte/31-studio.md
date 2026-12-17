@@ -385,3 +385,41 @@ Vorgabe ist Bild 6 (`06-beitrag-bearbeiten.webp`). Teil 3 ist in drei Stücke ge
 - `abnahme/barrierefreiheit` geht jetzt auch durch den leeren Editor: grün. Die beiden Editor-Tests stehen in `abnahme/seiten.ts`.
 - Foto-Ablauf `report/studio-31` mit dem Editor: 2 von 2.
   - Im ersten Foto war der Titel abgeschnitten, «Veröffentlichen» schwarz statt Pfirsich und die mittlere Spalte zu eng. Alles ist behoben.
+
+## Teil 3b: Sichtbarer Anfang in Absätzen (17.12.2026)
+
+Vorgabe ist das Feld «Sichtbarer Anfang: 2 Absätze» auf Bild 6. Foto: `bilder/31-studio/beitrag-bearbeiten-1440-bild-aera.jpg` (neu aufgenommen, jetzt mit «2 Absätze»), dazu `beitrag-bearbeiten-1440-aera.jpg` und `-390-aera.jpg`.
+
+### Was gebaut ist
+
+- **Drei neue Längen** neben «Kein Anriss», «Kurz» (etwa 200 Zeichen) und «Lang» (etwa 500 Zeichen) aus F-44: «1 Absatz», «2 Absätze», «3 Absätze».
+  - Sie stehen im Editor des Studios (Auswahl «Sichtbarer Anfang») und im Milchglas der Seite in «Mein Bereich».
+  - Sie gelten je Seite und je Beitrag, wie die bisherigen Längen.
+- **Absatz** heisst dasselbe wie auf der Seite: Text zwischen leeren Zeilen. Ein einfacher Zeilenumbruch bleibt im Absatz.
+- **Der letzte Absatz bleibt immer gesperrt.** Ein Text aus zwei Absätzen zeigt bei «3 Absätze» nur den ersten; ein Text aus einem Absatz zeigt nichts. So wird ein Beitrag nie ganz frei, nur weil er kurz ist.
+- Anders als bei «Kurz» und «Lang» gilt keine Grenze bei der Hälfte des Texts: Die Absätze sind gezählt und ganz, und die Vorschau im Editor zeigt, was frei ist.
+- **Mit Paywall-Marke** gilt weiter die Marke (V-3, M-2).
+- **Auf dem Server:** Der Anriss wird wie bisher bei jeder Auslieferung geschnitten (`refusedBody`). Der Rest verlässt den Server nie, auch nicht in der E-Mail an Follower. Die Platzhalterzeilen stehen für die Länge des Rests.
+- **Datenbank:** Migration `20261217090000_anriss_absaetze` ergänzt den Typ `teaser_length` um `paragraphs1` bis `paragraphs3`. Bestehende Einstellungen bleiben, wie sie sind.
+
+### Abweichungen vom Bild
+
+- Die Auswahl ist eine Liste statt eines Eingabefelds. So kommen nur Werte zustande, die der Server kennt.
+
+### Tests
+
+- `pnpm turbo run lint typecheck test` für domain, db, api, worker, web und i18n: 18 von 18 Aufgaben grün.
+  - domain 638 Tests, db 664, api 1148, worker 312, web 487, i18n 11.
+  - Neu in `domain` (`posts/teaser.test.ts`, 16):
+    - ein, zwei und drei Absätze, getrennt wie auf der Seite;
+    - der letzte Absatz bleibt gesperrt;
+    - leere Zeilen am Anfang oder Ende zählen nicht;
+    - keine Grenze bei der Hälfte;
+    - Länge des Rests, auch mit Emoji;
+    - die Marke geht vor.
+  - Neu in `api` (`posts.test.ts`, Test zu F-44): Ein Gast bekommt genau zwei Absätze; der dritte und vierte stehen nirgends in der Antwort. Die Einstellung «3 Absätze» der Seite wird gespeichert.
+  - Neu in `web` (`studio/editor.test.ts`, 16): Die Vorschau zeigt zwei Absätze und nie den letzten.
+- `pnpm format:check`: grün, nachdem eine Testdatei formatiert war.
+- Browser `e2e/beitrag-editor.spec.ts` (Chromium, 1440 und 390 px, mit axe) mit dem neuen Schritt «2 Absätze» und «Kein Anriss»: 4 von 4.
+- Browser `e2e/milchglas.spec.ts` (Milchglas der Seite mit den sechs Längen): 8 von 8.
+- Foto-Ablauf `report/studio-31`: 2 von 2.

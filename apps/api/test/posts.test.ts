@@ -1857,6 +1857,31 @@ describe('the frosted glass (section 9, M-1 to M-12)', () => {
     );
     expect(await find(id)).toMatchObject({ body: { free: '' }, lockedLength: length });
 
+    // Whole paragraphs (image 6): one, two or three, the last one always locked.
+    const paragraphs = 'Absatz eins.\n\nAbsatz zwei.\n\nAbsatz drei.\n\nAbsatz vier, geheim.';
+    const { id: split } = await createPost(
+      who,
+      creatorId,
+      post({
+        title: 'In Absätzen',
+        body: { free: '', locked: paragraphs },
+        access: members,
+        glass: glass({ teaser: 'paragraphs2' }),
+      }),
+    );
+    expect(await find(split)).toMatchObject({
+      body: { free: 'Absatz eins.\n\nAbsatz zwei.', locked: null },
+      lockedLength: [...'Absatz drei.\n\nAbsatz vier, geheim.'].length,
+    });
+    const guestSplit = (await send(who, 'GET', `/v1/pages/${address}?as=guest`)).body;
+    expect(guestSplit).toContain('Absatz zwei.');
+    expect(guestSplit).not.toContain('Absatz drei.');
+    expect(guestSplit).not.toContain('geheim');
+    await ok(who, 'PUT', url, glass({ teaser: 'paragraphs3' }));
+    expect((await ok<Editor>(who, 'GET', `/v1/creators/${creatorId}/page`)).glass.teaser).toBe(
+      'paragraphs3',
+    );
+
     // With the mark, the mark decides; a reader gets all of it; «only the title», nothing.
     expect(await find(marked)).toMatchObject({ body: { free: 'Oben frei.', locked: null } });
     expect((await find(marked, tier))?.body).toEqual({ free: 'Oben frei.', locked: text });

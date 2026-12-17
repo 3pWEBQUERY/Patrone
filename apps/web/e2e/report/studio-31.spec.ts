@@ -227,6 +227,15 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
   await expect(page.getByText('Wird geprüft …')).toHaveCount(0, { timeout: 60_000 });
   await page.getByRole('radio', { name: 'Mitglieder oder Einzelkauf', exact: true }).check();
   await page.getByLabel('Einzelpreis').fill('9');
+  // «Sichtbarer Anfang: 2 Absätze» (part 3b), as on the image.
+  await page
+    .getByRole('textbox', { name: 'Text', exact: true })
+    .fill(
+      'Diese Woche habe ich das Set komplett umgebaut.\n\n' +
+        'Im Video zeige ich dir, warum das Licht jetzt von links kommt.\n\n' +
+        'Für Mitglieder gibt es zusätzlich die Farbwerte und den Aufbauplan als PDF.',
+    );
+  await page.getByLabel('Sichtbarer Anfang').selectOption({ label: '2 Absätze' });
   await page.getByRole('button', { name: 'Desktop' }).click();
   await expect(
     page.getByRole('region', { name: 'So sehen es Nicht-Mitglieder' }).locator('img'),

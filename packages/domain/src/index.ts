@@ -598,6 +598,7 @@ export {
   refusedBody,
   TEASER_CHARACTERS,
   TEASER_LENGTHS,
+  TEASER_PARAGRAPHS,
   teaserOf,
   type TeaserLength,
 } from './posts/teaser';

@@ -73,6 +73,21 @@ test.describe('Beitrag bearbeiten', () => {
     await page.getByRole('switch', { name: 'Milchglas-Vorschau' }).check();
     await expect(card).toContainText('Freischalten');
 
+    // «Sichtbarer Anfang» in whole paragraphs (part 3b): the last one stays locked.
+    const text = page.getByRole('textbox', { name: 'Text', exact: true });
+    await text.fill(
+      'Diese Woche habe ich das Set umgebaut.\n\nDas Licht kommt jetzt von links.\n\nDer Aufbauplan als PDF.',
+    );
+    await page.getByLabel('Sichtbarer Anfang').selectOption({ label: '2 Absätze' });
+    await expect(page.getByText('Die ersten zwei Absätze.')).toBeVisible();
+    await expect(
+      card.locator('p').filter({ hasText: 'Das Licht kommt jetzt von links.' }),
+    ).toHaveCount(1);
+    await expect(card).not.toContainText('Aufbauplan');
+    await page.getByLabel('Sichtbarer Anfang').selectOption({ label: 'Kein Anriss' });
+    await expect(card).not.toContainText('Diese Woche');
+    await text.fill('Diese Woche habe ich das Set umgebaut.');
+
     // «Handy» and «Desktop».
     const phone = preview(page).getByRole('button', { name: 'Handy' });
     await phone.click();

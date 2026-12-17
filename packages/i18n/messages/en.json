@@ -1042,12 +1042,18 @@
     "teasers": {
       "none": "No teaser",
       "short": "Short",
-      "long": "Long"
+      "long": "Long",
+      "paragraphs1": "1 paragraph",
+      "paragraphs2": "2 paragraphs",
+      "paragraphs3": "3 paragraphs"
     },
     "teasersText": {
       "none": "Without the mark, all of the text stays locked.",
       "short": "About the first 200 characters, to the end of a sentence.",
-      "long": "About the first 500 characters, to the end of a sentence."
+      "long": "About the first 500 characters, to the end of a sentence.",
+      "paragraphs1": "The first paragraph. An empty line separates paragraphs; the last one always stays locked.",
+      "paragraphs2": "The first two paragraphs. An empty line separates paragraphs; the last one always stays locked.",
+      "paragraphs3": "The first three paragraphs. An empty line separates paragraphs; the last one always stays locked."
     }
   },
   "collections": {

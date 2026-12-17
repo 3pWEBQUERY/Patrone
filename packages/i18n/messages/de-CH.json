@@ -1042,12 +1042,18 @@
     "teasers": {
       "none": "Kein Anriss",
       "short": "Kurz",
-      "long": "Lang"
+      "long": "Lang",
+      "paragraphs1": "1 Absatz",
+      "paragraphs2": "2 Absätze",
+      "paragraphs3": "3 Absätze"
     },
     "teasersText": {
       "none": "Ohne Marke bleibt der ganze Text gesperrt.",
       "short": "Etwa die ersten 200 Zeichen, bis zum Ende eines Satzes.",
-      "long": "Etwa die ersten 500 Zeichen, bis zum Ende eines Satzes."
+      "long": "Etwa die ersten 500 Zeichen, bis zum Ende eines Satzes.",
+      "paragraphs1": "Der erste Absatz. Absätze trennt eine leere Zeile; der letzte bleibt immer gesperrt.",
+      "paragraphs2": "Die ersten zwei Absätze. Absätze trennt eine leere Zeile; der letzte bleibt immer gesperrt.",
+      "paragraphs3": "Die ersten drei Absätze. Absätze trennt eine leere Zeile; der letzte bleibt immer gesperrt."
     }
   },
   "collections": {
