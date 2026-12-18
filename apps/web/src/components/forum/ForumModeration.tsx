@@ -3,18 +3,27 @@
 import {
   DECISION_MAX_LENGTH,
   decisionProblem,
+  filterWordsProblem,
+  FORUM_FILTER_WORD_MAX_LENGTH,
+  FORUM_FILTER_WORDS_MAX,
   FORUM_REPORT_GROUNDS,
+  normalizeFilterWords,
   REPORT_TEXT_MAX_LENGTH,
   reportTextProblem,
 } from '@aera/domain';
-import { Button, ButtonLink, ChipGroup, Dialog, TextAreaField, TextButton } from '@aera/ui';
+import { Button, ButtonLink, ChipGroup, Dialog, Switch, TextAreaField, TextButton } from '@aera/ui';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import {
   forumPaths,
+  isForumError,
+  wordsFromText,
   type ForumsView,
+  type HeldItem,
+  type HeldView,
+  type ModerationSettings,
   type QueuedReport,
   type ReportGround,
   type ReportsView,
@@ -27,6 +36,10 @@ import styles from './Forum.module.css';
  * the moderation of Aera, as illegal. The team works through its queue in
  * the studio: it removes what was reported, with a reason the author gets
  * by e-mail, or dismisses the report. Who reported is not told to the team.
+ *
+ * What the word filter finds, and the first post of a person where the team
+ * asks for it, waits for the team (F-95 points 2 and 3): «Freigeben» shows
+ * it to everyone, «Ablehnen» deletes it with a reason the author gets.
  */
 
 /** What a fan reports: a topic, or an answer in it. */
@@ -199,23 +212,508 @@ export function ForumReportDialog({
   );
 }
 
-/** «Moderation» on the right of the studio's forum (image 7): the open reports. */
-export function ModerationCard({ forums, onReview }: { forums: ForumsView; onReview: () => void }) {
+/** «Moderation» on the right of the studio's forum (image 7): the queues and switches. */
+export function ModerationCard({
+  creatorId,
+  csrfToken,
+  forums,
+  onReview,
+  onReviewHeld,
+  onEditWords,
+  onChanged,
+}: {
+  creatorId: string;
+  csrfToken: string;
+  forums: ForumsView;
+  onReview: () => void;
+  onReviewHeld: () => void;
+  onEditWords: () => void;
+  /** A switch was saved: the board and the card follow. */
+  onChanged: (text: string) => void;
+}) {
   const t = useTranslations('forum.moderation');
+  const general = useGeneralError();
   const titleId = useId();
-  const open = forums.moderation?.openReports ?? 0;
+  const moderation = forums.moderation;
+  const open = moderation?.openReports ?? 0;
+  const held = moderation?.held ?? 0;
+  // The switch follows at once and keeps what was saved; the board's next
+  // load says the same.
+  const [saved, setSaved] = useState<Partial<Record<'filter' | 'firstPostReview', boolean>>>({});
+  const switches = {
+    filter: saved.filter ?? moderation?.filter ?? false,
+    firstPostReview: saved.firstPostReview ?? moderation?.firstPostReview ?? false,
+  };
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function change(setting: 'filter' | 'firstPostReview', on: boolean) {
+    const before = saved[setting];
+    setSaved((now) => ({ ...now, [setting]: on }));
+    setProblem(null);
+    setSaving(true);
+    const result = await callApi<ModerationSettings>(forumPaths.moderation(creatorId), {
+      method: 'PUT',
+      csrfToken,
+      body: { [setting]: on },
+    });
+    setSaving(false);
+    if (!result.ok) {
+      setSaved((now) => ({ ...now, [setting]: before }));
+      setProblem(general(result.code));
+      return;
+    }
+    onChanged(t(`${setting}${on ? 'On' : 'Off'}`));
+  }
+
+  const words = moderation?.words.length ?? 0;
   return (
     <section className={styles.sideCard} aria-labelledby={titleId} data-studio-forum-moderation="">
       <h3 id={titleId}>{t('title')}</h3>
-      <p className={styles.sideRow}>
-        <span data-open-reports={open}>{t('open', { count: open })}</span>
-        {open > 0 && (
-          <Button variant="line" size="small" onClick={onReview} data-reports-review="">
-            {t('review')}
-          </Button>
+      <div className={styles.moderationRows}>
+        <p className={styles.sideRow}>
+          <span data-open-reports={open}>{t('open', { count: open })}</span>
+          {open > 0 && (
+            <Button
+              variant="line"
+              size="small"
+              aria-label={t('reviewReports')}
+              onClick={onReview}
+              data-reports-review=""
+            >
+              {t('review')}
+            </Button>
+          )}
+        </p>
+        {held > 0 && (
+          <p className={styles.sideRow}>
+            <span data-held={held}>{t('held', { count: held })}</span>
+            <Button
+              variant="line"
+              size="small"
+              aria-label={t('reviewHeld')}
+              onClick={onReviewHeld}
+              data-held-review=""
+            >
+              {t('review')}
+            </Button>
+          </p>
         )}
-      </p>
+        <div className={styles.moderationSwitch}>
+          <label htmlFor={`${titleId}-filter`}>{t('filter')}</label>
+          <Switch
+            id={`${titleId}-filter`}
+            checked={switches.filter}
+            disabled={saving}
+            aria-describedby={`${titleId}-words`}
+            onChange={(event) => void change('filter', event.target.checked)}
+            data-moderation-filter=""
+          />
+          <p id={`${titleId}-words`} className={styles.note} data-filter-words={words}>
+            {words === 0 ? t('noWords') : t('wordCount', { count: words })}
+          </p>
+          <TextButton className={styles.addArea} onClick={onEditWords} data-words-edit="">
+            {t('editWords')}
+          </TextButton>
+        </div>
+        <div className={styles.moderationSwitch}>
+          <label htmlFor={`${titleId}-first`}>{t('firstPostReview')}</label>
+          <Switch
+            id={`${titleId}-first`}
+            checked={switches.firstPostReview}
+            disabled={saving}
+            onChange={(event) => void change('firstPostReview', event.target.checked)}
+            data-moderation-first-post=""
+          />
+        </div>
+      </div>
+      {problem !== null && (
+        <p className={styles.problem} role="alert">
+          {problem}
+        </p>
+      )}
     </section>
+  );
+}
+
+const WORDS_ERRORS = ['forum_words_too_many', 'forum_words_too_long', 'forum_words_not_a_word'];
+
+/** «Wörter bearbeiten»: the filter's list, one word or a few words per line. */
+export function WordsDialog({
+  creatorId,
+  csrfToken,
+  words,
+  onClose,
+  onDone,
+}: {
+  creatorId: string;
+  csrfToken: string;
+  words: readonly string[];
+  onClose: () => void;
+  onDone: (text: string) => void;
+}) {
+  const t = useTranslations('forum.moderation');
+  const errorsT = useTranslations('forum.errors');
+  const common = useTranslations('common');
+  const general = useGeneralError();
+  const formId = useId();
+  const [text, setText] = useState(words.join('\n'));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const problemText = (code: string) =>
+    WORDS_ERRORS.includes(code) && isForumError(code)
+      ? errorsT(code, {
+          max:
+            code === 'forum_words_too_many' ? FORUM_FILTER_WORDS_MAX : FORUM_FILTER_WORD_MAX_LENGTH,
+        })
+      : general(code);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const list = wordsFromText(text);
+    const wrong = filterWordsProblem(list);
+    if (wrong !== null) {
+      setError(problemText(`forum_words_${wrong}`));
+      return;
+    }
+    setBusy(true);
+    const result = await callApi<ModerationSettings>(forumPaths.moderation(creatorId), {
+      method: 'PUT',
+      csrfToken,
+      body: { words: normalizeFilterWords(list) },
+    });
+    setBusy(false);
+    if (result.ok) onDone(t('wordsSaved', { count: result.data.words.length }));
+    else setError(problemText(result.code));
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('wordsTitle')}
+      lede={t('wordsLede')}
+      closeLabel={common('close')}
+      actions={
+        <>
+          <Button variant="line" onClick={onClose}>
+            {common('cancel')}
+          </Button>
+          <Button type="submit" form={formId} variant="black" loading={busy} data-words-save="">
+            {t('wordsSave')}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} noValidate onSubmit={(event) => void save(event)}>
+        <TextAreaField
+          label={t('words')}
+          hint={t('wordsHint', {
+            max: FORUM_FILTER_WORDS_MAX,
+            length: FORUM_FILTER_WORD_MAX_LENGTH,
+          })}
+          value={text}
+          error={error ?? undefined}
+          disabled={busy}
+          rows={8}
+          data-words-field=""
+          onChange={(event) => {
+            setText(event.target.value);
+            setError(null);
+          }}
+        />
+      </form>
+    </Dialog>
+  );
+}
+
+/** «Beiträge freigeben»: what waits, each with «Freigeben» and «Ablehnen». */
+export function HeldQueue({
+  creatorId,
+  csrfToken,
+  onClose,
+  onDone,
+}: {
+  creatorId: string;
+  csrfToken: string;
+  onClose: () => void;
+  /** Something was decided: the board and the card follow. */
+  onDone: (text: string) => void;
+}) {
+  const t = useTranslations('forum.moderation');
+  const errorsT = useTranslations('forum.errors');
+  const common = useTranslations('common');
+  const general = useGeneralError();
+  const [view, setView] = useState<HeldView | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [declining, setDeclining] = useState<HeldItem | null>(null);
+  const [note, setNote] = useState('');
+
+  const load = useCallback(async () => {
+    const result = await callApi<HeldView>(forumPaths.held(creatorId));
+    if (result.ok) {
+      setView(result.data);
+      setProblem(null);
+    } else setProblem(general(result.code));
+  }, [creatorId, general]);
+
+  useEffect(() => {
+    let current = true;
+    void callApi<HeldView>(forumPaths.held(creatorId)).then((result) => {
+      if (!current) return;
+      if (result.ok) setView(result.data);
+      else setProblem(general(result.code));
+    });
+    return () => {
+      current = false;
+    };
+  }, [creatorId, general]);
+
+  async function release(item: HeldItem) {
+    const result = await callApi(forumPaths.releaseHeld(creatorId, item.kind, item.id), {
+      method: 'POST',
+      csrfToken,
+    });
+    if (!result.ok) {
+      setNote(
+        result.code === 'forum_held_gone' ? errorsT('forum_held_gone') : general(result.code),
+      );
+      await load();
+      return;
+    }
+    const text = t('released');
+    setNote(text);
+    onDone(text);
+    await load();
+  }
+
+  return (
+    <>
+      <Dialog
+        open
+        onClose={onClose}
+        title={t('heldTitle')}
+        lede={t('heldLede')}
+        closeLabel={common('close')}
+        actions={
+          <Button variant="black" onClick={onClose}>
+            {common('close')}
+          </Button>
+        }
+      >
+        {problem !== null && (
+          <p className={styles.problem} role="alert">
+            {problem}
+          </p>
+        )}
+        {view === null && problem === null && <p className={styles.note}>{t('heldLoading')}</p>}
+        {view !== null && view.items.length === 0 && (
+          <p className={styles.note} data-held-empty="">
+            {t('heldEmpty')}
+          </p>
+        )}
+        {view !== null && view.items.length > 0 && (
+          <ol className={styles.queue}>
+            {view.items.map((item) => (
+              <li key={`${item.kind}-${item.id}`}>
+                <HeldQueueItem
+                  creatorId={creatorId}
+                  item={item}
+                  onRelease={() => void release(item)}
+                  onDecline={() => setDeclining(item)}
+                />
+              </li>
+            ))}
+          </ol>
+        )}
+        {view !== null && view.total > view.items.length && (
+          <p className={styles.note}>{t('heldMore', { count: view.total - view.items.length })}</p>
+        )}
+        <p className="sr-only" role="status">
+          {note}
+        </p>
+      </Dialog>
+      {declining !== null && (
+        <DeclineDialog
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          item={declining}
+          onClose={() => setDeclining(null)}
+          onDone={(text) => {
+            setDeclining(null);
+            setNote(text);
+            onDone(text);
+            void load();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function HeldQueueItem({
+  creatorId,
+  item,
+  onRelease,
+  onDecline,
+}: {
+  creatorId: string;
+  item: HeldItem;
+  onRelease: () => void;
+  onDecline: () => void;
+}) {
+  const t = useTranslations('forum.moderation');
+  const forumT = useTranslations('forum');
+  const format = useFormatter();
+  const title = item.topicTitle;
+  const author = item.authorName ?? t('authorGone');
+  return (
+    <article className={styles.queueItem} data-held-item={item.id} data-held-kind={item.kind}>
+      <p className={styles.queueWhat}>
+        {item.kind === 'topic' ? t('topic', { title, author }) : t('reply', { title, author })}
+      </p>
+      {item.text !== '' && <blockquote className={styles.queueExcerpt}>{item.text}</blockquote>}
+      {item.linkUrl !== null && (
+        <p className={styles.queueReport}>
+          <span className={styles.queueLabel}>{t('heldLink')}</span> {item.linkUrl}
+        </p>
+      )}
+      {item.pollOptions.length > 0 && (
+        <ul className={styles.queueReport}>
+          {item.pollOptions.map((option, index) => (
+            <li key={index}>{option}</li>
+          ))}
+        </ul>
+      )}
+      {item.pictures.length > 0 && (
+        <p className={styles.heldPictures}>
+          {item.pictures.map((mediaId, index) => (
+            <img
+              key={mediaId}
+              src={forumPaths.picture(creatorId, mediaId, 'w480')}
+              alt={forumT('topic.picture', { position: index + 1, count: item.pictures.length })}
+              loading="lazy"
+            />
+          ))}
+        </p>
+      )}
+      <p className={styles.queueReport}>
+        <span className={styles.queueLabel}>
+          {t('heldAt', {
+            date: format.dateTime(new Date(item.createdAt), {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }),
+          })}
+        </span>{' '}
+        {item.reason === 'first_post' ? t('reasonFirstPost') : t('reasonFilter')}
+      </p>
+      {item.words.length > 0 && (
+        <p className={styles.wordHits} aria-label={t('wordsFound')}>
+          {item.words.map((word) => (
+            <span key={word} className={styles.chipHeld} data-held-word={word}>
+              {word}
+            </span>
+          ))}
+        </p>
+      )}
+      <p className={styles.queueActions}>
+        <Button variant="black" size="small" onClick={onRelease} data-held-release="">
+          {t('release')}
+        </Button>
+        <TextButton onClick={onDecline} data-held-decline="">
+          {t('decline')}
+        </TextButton>
+      </p>
+    </article>
+  );
+}
+
+/** «Ablehnen» with the reason the author gets by e-mail. */
+function DeclineDialog({
+  creatorId,
+  csrfToken,
+  item,
+  onClose,
+  onDone,
+}: {
+  creatorId: string;
+  csrfToken: string;
+  item: HeldItem;
+  onClose: () => void;
+  onDone: (text: string) => void;
+}) {
+  const t = useTranslations('forum.moderation');
+  const errorsT = useTranslations('forum.errors');
+  const common = useTranslations('common');
+  const general = useGeneralError();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const formId = useId();
+
+  const text = (code: string) =>
+    isRemoveError(code)
+      ? t(`errors.${code}`, { max: DECISION_MAX_LENGTH })
+      : code === 'forum_held_gone'
+        ? errorsT('forum_held_gone')
+        : general(code);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const problem = decisionProblem(reason);
+    if (problem !== null) {
+      setError(text(problem));
+      return;
+    }
+    setBusy(true);
+    const result = await callApi(forumPaths.declineHeld(creatorId, item.kind, item.id), {
+      method: 'POST',
+      body: { reason },
+      csrfToken,
+    });
+    setBusy(false);
+    if (result.ok) onDone(t('declined'));
+    else setError(text(result.code));
+  }
+
+  const topic = item.kind === 'topic';
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={topic ? t('declineTopicTitle') : t('declineReplyTitle')}
+      lede={t('declineLede')}
+      closeLabel={common('close')}
+      actions={
+        <>
+          <Button variant="line" onClick={onClose}>
+            {common('cancel')}
+          </Button>
+          <Button type="submit" form={formId} variant="black" disabled={busy}>
+            {t('declineConfirm')}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} noValidate onSubmit={(event) => void save(event)}>
+        <TextAreaField
+          label={t('reason')}
+          hint={t('reasonHint')}
+          value={reason}
+          error={error ?? undefined}
+          disabled={busy}
+          required
+          rows={3}
+          onChange={(event) => {
+            setReason(event.target.value);
+            setError(null);
+          }}
+        />
+      </form>
+    </Dialog>
   );
 }
 

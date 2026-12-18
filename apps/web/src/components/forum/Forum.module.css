@@ -323,6 +323,16 @@
   height: 14px;
   color: var(--good);
 }
+/* «Wird geprüft»: waits for the team's release (F-95). */
+.chipHeld {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--sky);
+  font-size: 14px;
+}
 .chipReported {
   display: inline-flex;
   align-items: center;
@@ -890,6 +900,54 @@ button.pollOption:hover {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  margin: 0;
+}
+/* The card «Moderation»: rows parted by hairlines, as in image 7. */
+.moderationRows {
+  display: grid;
+  margin: 0;
+}
+.moderationRows > * {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.moderationRows > :first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.moderationSwitch {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px 14px;
+}
+.moderationSwitch > label {
+  line-height: 1.35;
+  cursor: pointer;
+}
+.moderationSwitch > .note,
+.moderationSwitch > .addArea {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin: 0;
+}
+.heldPictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.heldPictures img {
+  width: 120px;
+  height: 90px;
+  object-fit: cover;
+  border-radius: var(--corner-s);
+  background: var(--paper-2);
+}
+.wordHits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   margin: 0;
 }
 .reportForm {

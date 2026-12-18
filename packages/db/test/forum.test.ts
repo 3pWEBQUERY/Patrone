@@ -924,3 +924,269 @@ describe('the moderation of Aera in the forum (F-95 point 1, F-49)', () => {
     expect(await report(topicRef)).toMatchObject({ status: 'created' });
   });
 });
+
+describe('what waits for the team (F-95 points 2 and 3)', () => {
+  const at = new Date();
+  const held = { heldAt: at, heldReason: 'filter' as const };
+
+  async function waiting(s: Scene) {
+    return s.tenant.forumTopic.create({
+      data: {
+        creatorId: s.creatorId,
+        forumId: s.forum.id,
+        authorId: s.fan.id,
+        asCreator: false,
+        kind: 'poll',
+        title: 'Wartet auf das Team',
+        body: '',
+        ...held,
+      },
+    });
+  }
+
+  it('keeps up to 100 words of one line and up to 50 characters', async () => {
+    const s = await scene();
+    const where = { creatorId: s.creatorId };
+    const settings = await s.tenant.forumSettings.create({
+      data: { creatorId: s.creatorId, filterOn: true, filterWords: ['Werbung', 'gratis Geld'] },
+    });
+    expect(settings).toMatchObject({ filterOn: true, firstPostReview: false, rules: [] });
+    for (const filterWords of [
+      Array.from({ length: 101 }, (_, i) => `wort${i}`),
+      [''],
+      [' Werbung'],
+      ['zwei\nZeilen'],
+      ['x'.repeat(51)],
+    ]) {
+      expect(
+        await checkOf(s.tenant.forumSettings.update({ where, data: { filterWords } })),
+      ).toContain('forum_settings_filter_words_valid');
+    }
+    await expect(
+      s.tenant.forumSettings.update({
+        where,
+        data: { filterWords: Array.from({ length: 100 }, () => 'x'.repeat(50)) },
+      }),
+    ).resolves.toMatchObject({ filterOn: true });
+  });
+
+  it('holds with a reason, never what the team writes', async () => {
+    const s = await scene();
+    expect(
+      await checkOf(
+        s.tenant.forumTopic.create({
+          data: {
+            creatorId: s.creatorId,
+            forumId: s.forum.id,
+            authorId: s.fan.id,
+            asCreator: false,
+            kind: 'text',
+            title: 'Ohne Grund',
+            body: 'Text',
+            heldAt: at,
+          },
+        }),
+      ),
+    ).toContain('forum_topics_held_valid');
+    expect(
+      await checkOf(
+        s.tenant.forumTopic.create({
+          data: {
+            creatorId: s.creatorId,
+            forumId: s.forum.id,
+            authorId: s.owner.id,
+            asCreator: true,
+            kind: 'text',
+            title: 'Vom Team',
+            body: 'Text',
+            ...held,
+          },
+        }),
+      ),
+    ).toContain('forum_topics_held_valid');
+    const shown = await topic(s);
+    expect(
+      await checkOf(
+        s.tenant.forumReply.create({
+          data: {
+            creatorId: s.creatorId,
+            topicId: shown.id,
+            depth: 0,
+            authorId: s.owner.id,
+            asCreator: true,
+            body: 'Vom Team',
+            ...held,
+          },
+        }),
+      ),
+    ).toContain('forum_replies_held_valid');
+  });
+
+  it('takes no answers, votes, reports or marks while it waits', async () => {
+    const s = await scene();
+    const other = await createUser(ctx.client);
+    const topicWaits = await waiting(s);
+    const option = await s.tenant.forumPollOption.create({
+      data: { creatorId: s.creatorId, topicId: topicWaits.id, position: 0, label: 'Ja' },
+    });
+    expect(await ruleOf(reply(s, topicWaits.id))).toBe('forumChange');
+    expect(
+      await ruleOf(
+        s.tenant.forumTopicVote.create({
+          data: { creatorId: s.creatorId, topicId: topicWaits.id, userId: other.id, value: 1 },
+        }),
+      ),
+    ).toBe('forumChange');
+    expect(
+      await ruleOf(
+        s.tenant.forumPollVote.create({
+          data: {
+            creatorId: s.creatorId,
+            topicId: topicWaits.id,
+            userId: other.id,
+            optionId: option.id,
+          },
+        }),
+      ),
+    ).toBe('forumChange');
+    expect(
+      await ruleOf(
+        s.tenant.forumReport.create({
+          data: {
+            creatorId: s.creatorId,
+            topicId: topicWaits.id,
+            reporterId: other.id,
+            description: 'Werbung',
+          },
+        }),
+      ),
+    ).toBe('forumChange');
+    const where = { creatorId_id: { creatorId: s.creatorId, id: topicWaits.id } };
+    for (const data of [{ pinnedAt: at }, { closedAt: at }]) {
+      expect(await ruleOf(s.tenant.forumTopic.update({ where, data }))).toBe('forumChange');
+    }
+
+    // An answer that waits: nobody answers it, votes on it, reports it or
+    // takes it as the answer.
+    const shown = await topic(s);
+    const answerWaits = await s.tenant.forumReply.create({
+      data: {
+        creatorId: s.creatorId,
+        topicId: shown.id,
+        depth: 0,
+        authorId: s.fan.id,
+        asCreator: false,
+        body: 'Wartet.',
+        heldAt: at,
+        heldReason: 'first_post',
+      },
+    });
+    expect(await ruleOf(reply(s, shown.id, { parentId: answerWaits.id, depth: 1 }))).toBe(
+      'forumChange',
+    );
+    expect(
+      await ruleOf(
+        s.tenant.forumReplyVote.create({
+          data: { creatorId: s.creatorId, replyId: answerWaits.id, userId: other.id, value: 1 },
+        }),
+      ),
+    ).toBe('forumChange');
+    expect(
+      await ruleOf(
+        s.tenant.forumReport.create({
+          data: {
+            creatorId: s.creatorId,
+            topicId: shown.id,
+            replyId: answerWaits.id,
+            reporterId: other.id,
+            description: 'Werbung',
+          },
+        }),
+      ),
+    ).toBe('forumChange');
+    expect(
+      await ruleOf(
+        s.tenant.forumTopic.update({
+          where: { creatorId_id: { creatorId: s.creatorId, id: shown.id } },
+          data: { answerReplyId: answerWaits.id },
+        }),
+      ),
+    ).toBe('forumChange');
+  });
+
+  it('counts an answer once released, and releases once, while shown to its author', async () => {
+    const s = await scene();
+    const shown = await topic(s);
+    const parent = await reply(s, shown.id);
+    const answerWaits = await s.tenant.forumReply.create({
+      data: {
+        creatorId: s.creatorId,
+        topicId: shown.id,
+        parentId: parent.id,
+        depth: 1,
+        authorId: s.fan.id,
+        asCreator: false,
+        body: 'Wartet.',
+        ...held,
+      },
+    });
+    const counts = async () => ({
+      topic: (
+        await s.tenant.forumTopic.findUniqueOrThrow({
+          where: { creatorId_id: { creatorId: s.creatorId, id: shown.id } },
+        })
+      ).replyCount,
+      parent: (
+        await s.tenant.forumReply.findUniqueOrThrow({
+          where: { creatorId_id: { creatorId: s.creatorId, id: parent.id } },
+        })
+      ).replyCount,
+    });
+    expect(await counts()).toEqual({ topic: 1, parent: 0 });
+    const where = { creatorId_id: { creatorId: s.creatorId, id: answerWaits.id } };
+
+    // Released, it counts; it never waits again.
+    await s.tenant.forumReply.update({ where, data: { heldAt: null, heldReason: null } });
+    expect(await counts()).toEqual({ topic: 2, parent: 1 });
+    expect(await ruleOf(s.tenant.forumReply.update({ where, data: held }))).toBe('forumChange');
+
+    // Declined while it waited: deleted, still held, never counted.
+    const declined = await s.tenant.forumReply.create({
+      data: {
+        creatorId: s.creatorId,
+        topicId: shown.id,
+        depth: 0,
+        authorId: s.fan.id,
+        asCreator: false,
+        body: 'Wartet auch.',
+        ...held,
+      },
+    });
+    const whereDeclined = { creatorId_id: { creatorId: s.creatorId, id: declined.id } };
+    await s.tenant.forumReply.update({
+      where: whereDeclined,
+      data: { removedAt: new Date(), body: null },
+    });
+    expect(await counts()).toEqual({ topic: 2, parent: 1 });
+    expect(
+      await ruleOf(
+        s.tenant.forumReply.update({
+          where: whereDeclined,
+          data: { heldAt: null, heldReason: null },
+        }),
+      ),
+    ).toBe('forumChange');
+
+    // A topic changes its reason only by its release.
+    const topicWaits = await waiting(s);
+    const whereTopic = { creatorId_id: { creatorId: s.creatorId, id: topicWaits.id } };
+    expect(
+      await ruleOf(
+        s.tenant.forumTopic.update({ where: whereTopic, data: { heldReason: 'first_post' } }),
+      ),
+    ).toBe('forumChange');
+    await expect(
+      s.tenant.forumTopic.update({ where: whereTopic, data: { heldAt: null, heldReason: null } }),
+    ).resolves.toMatchObject({ heldAt: null });
+  });
+});

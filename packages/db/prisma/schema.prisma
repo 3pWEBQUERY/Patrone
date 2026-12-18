@@ -1944,13 +1944,13 @@ model Forum {
 /// (triggers). Deleting keeps the row without its words, so that votes and
 /// answers keep their place; a deleted topic is shown to nobody.
 model ForumTopic {
-  id            String         @id @default(uuid(7)) @db.Uuid
-  creatorId     String         @map("creator_id") @db.Uuid
-  forumId       String         @map("forum_id") @db.Uuid
+  id            String           @id @default(uuid(7)) @db.Uuid
+  creatorId     String           @map("creator_id") @db.Uuid
+  forumId       String           @map("forum_id") @db.Uuid
   /// The person who wrote it; with `asCreator` someone of the team.
-  authorId      String         @map("author_id") @db.Uuid
+  authorId      String           @map("author_id") @db.Uuid
   /// Written by the team under the name of the page (FO-9).
-  asCreator     Boolean        @map("as_creator")
+  asCreator     Boolean          @map("as_creator")
   kind          ForumTopicKind
   /// 1 to 120 characters, one line (check constraint); null exactly once deleted.
   title         String?
@@ -1959,35 +1959,41 @@ model ForumTopic {
   body          String?
   /// The address of a link topic, http or https (check constraint); never
   /// fetched by the server.
-  linkUrl       String?        @map("link_url")
+  linkUrl       String?          @map("link_url")
   /// Answers not deleted (trigger).
-  replyCount    Int            @default(0) @map("reply_count")
-  lastReplyAt   DateTime?      @map("last_reply_at") @db.Timestamptz(3)
+  replyCount    Int              @default(0) @map("reply_count")
+  lastReplyAt   DateTime?        @map("last_reply_at") @db.Timestamptz(3)
   /// Votes up and down, their difference, and the ranks of «Beliebt» and
   /// «Umstritten» (packages/domain, popularRank and controversy; trigger).
-  votesUp       Int            @default(0) @map("votes_up")
-  votesDown     Int            @default(0) @map("votes_down")
-  score         Int            @default(0)
-  popularRank   Float          @default(0) @map("popular_rank")
-  controversy   Float          @default(0)
+  votesUp       Int              @default(0) @map("votes_up")
+  votesDown     Int              @default(0) @map("votes_down")
+  score         Int              @default(0)
+  popularRank   Float            @default(0) @map("popular_rank")
+  controversy   Float            @default(0)
   /// Deleted by its author or with the account; final.
-  removedAt     DateTime?      @map("removed_at") @db.Timestamptz(3)
+  removedAt     DateTime?        @map("removed_at") @db.Timestamptz(3)
   /// Locked by the platform moderation (A-4, F-95): gone for everyone but
   /// the moderation, with its answers. Changed only with moderation_actions.
-  lockedAt      DateTime?      @map("locked_at") @db.Timestamptz(3)
-  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  lockedAt      DateTime?        @map("locked_at") @db.Timestamptz(3)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   /// The label its author chose, or the team later (FO-7, F-94 point 3).
-  labelId       String?        @map("label_id") @db.Uuid
+  labelId       String?          @map("label_id") @db.Uuid
   /// «Ankündigung»: only on topics of the team (FO-8; trigger).
-  announcement  Boolean        @default(false)
+  announcement  Boolean          @default(false)
   /// Pinned by the team, at most 3 per area (FO-8, F-95; trigger).
-  pinnedAt      DateTime?      @map("pinned_at") @db.Timestamptz(3)
+  pinnedAt      DateTime?        @map("pinned_at") @db.Timestamptz(3)
   /// Closed by the team: no new answers (FO-8, F-95; trigger on the answers).
-  closedAt      DateTime?      @map("closed_at") @db.Timestamptz(3)
+  closedAt      DateTime?        @map("closed_at") @db.Timestamptz(3)
   /// The answer its author or the team chose: «Beantwortet» (FO-8, F-95).
   /// An answer of this topic that is not deleted (trigger); deleting it
   /// takes the mark away.
-  answerReplyId String?        @map("answer_reply_id") @db.Uuid
+  answerReplyId String?          @map("answer_reply_id") @db.Uuid
+  /// Waits for the team before anyone else sees it (F-95 points 2 and 3),
+  /// and why; set when written, cleared once the team releases it. A topic
+  /// the team declined keeps both and is deleted. Never on what the team
+  /// writes (check constraints, trigger).
+  heldAt        DateTime?        @map("held_at") @db.Timestamptz(3)
+  heldReason    ForumHoldReason? @map("held_reason")
 
   creator   Creator           @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   forum     Forum             @relation(fields: [forumId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
@@ -2010,12 +2016,20 @@ model ForumTopic {
   @@map("forum_topics")
 }
 
-/// The forum of a page as a whole: its rules (F-95), up to 10 of up to 200
-/// characters, one line each (check constraint). Without a row: no rules.
+/// The forum of a page as a whole (F-95): its rules, up to 10 of up to 200
+/// characters, one line each (check constraint), and its moderation.
+/// Without a row: no rules, nothing held back.
 model ForumSettings {
-  creatorId String   @id @map("creator_id") @db.Uuid
-  rules     String[] @default([])
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  creatorId       String   @id @map("creator_id") @db.Uuid
+  rules           String[] @default([])
+  /// «Automatischer Filter»: what has a word of the list waits for the team
+  /// (F-95 point 2). Up to 100 entries of up to 50 characters, one line each
+  /// (check constraint).
+  filterOn        Boolean  @default(false) @map("filter_on")
+  filterWords     String[] @default([]) @map("filter_words")
+  /// «Neue Mitglieder: erster Beitrag wird geprüft» (F-95 point 3).
+  firstPostReview Boolean  @default(false) @map("first_post_review")
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
@@ -2080,6 +2094,14 @@ model ForumReport {
   @@index([reporterId])
   @@index([closedBy])
   @@map("forum_reports")
+}
+
+/// Why a topic or an answer waits for the team (F-95 points 2 and 3).
+enum ForumHoldReason {
+  filter
+  first_post
+
+  @@map("forum_hold_reason")
 }
 
 enum ForumReportStatus {
@@ -2153,26 +2175,30 @@ model ForumPollVote {
 /// of the same topic, one level deeper, down to depth 20 (trigger). Deleting
 /// keeps the row without its text, so that the answers to it keep their place.
 model ForumReply {
-  id         String    @id @default(uuid(7)) @db.Uuid
-  creatorId  String    @map("creator_id") @db.Uuid
-  topicId    String    @map("topic_id") @db.Uuid
-  parentId   String?   @map("parent_id") @db.Uuid
-  depth      Int       @db.SmallInt
-  authorId   String    @map("author_id") @db.Uuid
-  asCreator  Boolean   @map("as_creator")
+  id         String           @id @default(uuid(7)) @db.Uuid
+  creatorId  String           @map("creator_id") @db.Uuid
+  topicId    String           @map("topic_id") @db.Uuid
+  parentId   String?          @map("parent_id") @db.Uuid
+  depth      Int              @db.SmallInt
+  authorId   String           @map("author_id") @db.Uuid
+  asCreator  Boolean          @map("as_creator")
   /// 1 to 2000 characters, \n line breaks (check constraint); null exactly
   /// once deleted.
   body       String?
   /// Answers to it that are not deleted (trigger).
-  replyCount Int       @default(0) @map("reply_count")
-  votesUp    Int       @default(0) @map("votes_up")
-  votesDown  Int       @default(0) @map("votes_down")
-  score      Int       @default(0)
-  removedAt  DateTime? @map("removed_at") @db.Timestamptz(3)
+  replyCount Int              @default(0) @map("reply_count")
+  votesUp    Int              @default(0) @map("votes_up")
+  votesDown  Int              @default(0) @map("votes_down")
+  score      Int              @default(0)
+  removedAt  DateTime?        @map("removed_at") @db.Timestamptz(3)
   /// Locked by the platform moderation (A-4, F-95): its place stays for the
   /// answers to it, without its words. Changed only with moderation_actions.
-  lockedAt   DateTime? @map("locked_at") @db.Timestamptz(3)
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lockedAt   DateTime?        @map("locked_at") @db.Timestamptz(3)
+  createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Waits for the team before anyone else sees it, as a topic does (F-95).
+  /// It counts for its topic only once released (trigger).
+  heldAt     DateTime?        @map("held_at") @db.Timestamptz(3)
+  heldReason ForumHoldReason? @map("held_reason")
 
   creator  Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   topic    ForumTopic       @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)

@@ -486,7 +486,7 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     caret: 'initial',
   });
 
-  // The forum (parts 6a and 6b-1, image 7, F-94, F-95): an open area and one
+  // The forum (parts 6a, 6b-1 and 6b-2, image 7, F-94, F-95): an open area and one
   // for «Atelier», rules and labels, a pinned announcement, a poll and a topic
   // of the team, a member's question with answers and the one chosen.
   const team = { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN };
@@ -643,6 +643,18 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     title: 'Preset-Paket auf dem Handy nutzen?',
     body: 'Günstige Presets gibt es in meinem Shop, Link im Profil.',
   });
+  // Part 6b-2b: both switches on, as in image 7, and an answer the filter holds.
+  const moderated = await page.request.put(
+    `/v1/creators/${creator.creatorId}/studio/forum/moderation`,
+    { headers: team, data: { filter: true, words: ['Shop', 'Gratis'], firstPostReview: true } },
+  );
+  expect(moderated.status(), 'moderation').toBe(200);
+  const held = await other.page.request.post(
+    `/v1/creators/${creator.creatorId}/forum/topics/${question}/replies`,
+    { headers: sarahHeaders, data: { body: 'Im Shop gibt es das Licht-Paket heute gratis dazu.' } },
+  );
+  expect(held.status(), 'held answer').toBe(201);
+  expect(((await held.json()) as { held: boolean }).held, 'held').toBe(true);
   await other.page.context().close();
   const reported = await asker.page.request.post(
     `/v1/creators/${creator.creatorId}/forum/topics/${preset}/report`,
@@ -670,12 +682,27 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
   // The team's queue with the report.
   await page
     .locator('[data-studio-forum-moderation]')
-    .getByRole('button', { name: 'Prüfen' })
+    .getByRole('button', { name: 'Meldungen prüfen' })
     .click();
   await expect(page.locator('[data-queued-report]')).toHaveCount(1);
   await page.waitForTimeout(400);
   await page.screenshot({
     path: `${out}forum-meldungen-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Meldungen prüfen' })).toBeHidden();
+  // What waits for release.
+  await page
+    .locator('[data-studio-forum-moderation]')
+    .getByRole('button', { name: 'Beiträge prüfen, die auf Freigabe warten' })
+    .click();
+  await expect(page.locator('[data-held-item]')).toHaveCount(1);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}forum-freigeben-${width}-aera.jpg`,
     type: 'jpeg',
     quality: 80,
     caret: 'initial',

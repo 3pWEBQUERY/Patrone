@@ -54,6 +54,8 @@ export interface ForumLimits {
   readonly rulesMax: number;
   readonly ruleMaxLength: number;
   readonly pinnedMax: number;
+  readonly filterWordsMax: number;
+  readonly filterWordMaxLength: number;
 }
 
 /** A label the team made for topics (FO-7). */
@@ -69,8 +71,21 @@ export interface ForumsView {
   readonly rules: readonly string[];
   readonly me: ForumMe;
   readonly limits: ForumLimits;
-  /** For the team only: the open reports in its queue (F-95). */
-  readonly moderation: { readonly openReports: number } | null;
+  /** For the team only: its queues and switches (F-95). */
+  readonly moderation: ForumModeration | null;
+}
+
+/** The card «Moderation» of the studio (F-95). */
+export interface ForumModeration {
+  /** Reports in the team's queue. */
+  readonly openReports: number;
+  /** Topics and answers waiting for release. */
+  readonly held: number;
+  /** «Automatischer Filter» and its word list. */
+  readonly filter: boolean;
+  readonly words: readonly string[];
+  /** «Neue Mitglieder: erster Beitrag wird geprüft». */
+  readonly firstPostReview: boolean;
 }
 
 export interface ForumAuthor {
@@ -111,6 +126,8 @@ export interface TopicSummary {
   readonly answered: boolean;
   /** For the team: an open report names it, «Gemeldet» (F-95). */
   readonly reported: boolean;
+  /** «Wird geprüft»: waits for the team; seen by its author and the team alone. */
+  readonly held: boolean;
 }
 
 export interface TopicsView {
@@ -170,6 +187,8 @@ export interface ReplyView {
   readonly canReport: boolean;
   /** For the team: an open report names it, «Gemeldet». */
   readonly reported: boolean;
+  /** «Wird geprüft»: waits for the team; seen by its author and the team alone. */
+  readonly held: boolean;
   /** Answers below that are not shown: «Weitere Antworten» opens them. */
   readonly more: boolean;
 }
@@ -212,6 +231,46 @@ export interface QueuedReport {
 export interface ReportsView {
   readonly reports: readonly QueuedReport[];
   readonly total: number;
+}
+
+/** Why something waits for the team (F-95 points 2 and 3). */
+export type HoldReason = 'filter' | 'first_post';
+
+/** What waits for the team's release, whole. */
+export interface HeldItem {
+  readonly kind: 'topic' | 'reply';
+  readonly id: string;
+  readonly topicId: string;
+  readonly topicTitle: string;
+  readonly text: string;
+  readonly linkUrl: string | null;
+  readonly pollOptions: readonly string[];
+  /** The pictures of a picture topic: media ids. */
+  readonly pictures: readonly string[];
+  readonly authorName: string | null;
+  readonly reason: HoldReason;
+  /** The words of the list found in it. */
+  readonly words: readonly string[];
+  readonly createdAt: string;
+}
+
+export interface HeldView {
+  readonly items: readonly HeldItem[];
+  readonly total: number;
+}
+
+export interface ModerationSettings {
+  readonly filter: boolean;
+  readonly words: readonly string[];
+  readonly firstPostReview: boolean;
+}
+
+/** The word list as typed: one word or a few words per line. */
+export function wordsFromText(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
 }
 
 export type MediaStatus = 'awaiting_upload' | 'processing' | 'ready' | 'rejected';
@@ -282,6 +341,12 @@ export const forumPaths = {
     `/v1/creators/${creatorId}/studio/forum/reports/${reportId}/remove`,
   dismissReport: (creatorId: string, reportId: string) =>
     `/v1/creators/${creatorId}/studio/forum/reports/${reportId}/dismiss`,
+  moderation: (creatorId: string) => `/v1/creators/${creatorId}/studio/forum/moderation`,
+  held: (creatorId: string) => `/v1/creators/${creatorId}/studio/forum/held`,
+  releaseHeld: (creatorId: string, kind: 'topic' | 'reply', id: string) =>
+    `/v1/creators/${creatorId}/studio/forum/held/${kind}/${id}/release`,
+  declineHeld: (creatorId: string, kind: 'topic' | 'reply', id: string) =>
+    `/v1/creators/${creatorId}/studio/forum/held/${kind}/${id}/decline`,
   media: (creatorId: string) => `/v1/creators/${creatorId}/forum/media`,
   mediaOne: (creatorId: string, mediaId: string) =>
     `/v1/creators/${creatorId}/forum/media/${mediaId}`,
@@ -567,6 +632,11 @@ export const FORUM_ERRORS = [
   'answer_unknown',
   'forum_report_not_allowed',
   'forum_report_gone',
+  'forum_held',
+  'forum_held_gone',
+  'forum_words_too_many',
+  'forum_words_too_long',
+  'forum_words_not_a_word',
 ] as const;
 export type ForumError = (typeof FORUM_ERRORS)[number];
 

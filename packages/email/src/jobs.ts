@@ -183,8 +183,8 @@ export const reportClosedMail = z.object({
 
 /**
  * The team of a page removed a topic or an answer of the person from its
- * forum after a report (F-95 point 1), with the team's reason. Told to the
- * person who wrote it.
+ * forum after a report (F-95 point 1), or did not release it (points 2 and
+ * 3), with the team's reason. Told to the person who wrote it.
  */
 export const forumRemovedMail = z.object({
   kind: z.literal('forum_removed'),
@@ -196,6 +196,11 @@ export const forumRemovedMail = z.object({
     /** The topic's title, or the start of the answer. */
     name: z.string().min(1).max(200),
   }),
+  /**
+   * Removed after a report, or declined while it waited for the team
+   * (F-95 points 2 and 3). Jobs queued before the second had none.
+   */
+  outcome: z.enum(['removed', 'declined']).default('removed'),
   reason: z.string().min(1).max(2000),
 });
 

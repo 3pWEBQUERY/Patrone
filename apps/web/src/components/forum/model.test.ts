@@ -20,6 +20,7 @@ import {
   summaryPart,
   type TopicSummary,
   type TopicView,
+  wordsFromText,
 } from './model';
 
 const ID = '0b6c4a52-1d5e-4c1f-9a3b-2f7e8d9c0a11';
@@ -39,6 +40,7 @@ function reply(id: string, parentId: string | null, extra: Partial<ReplyView> = 
     canDelete: false,
     canReport: false,
     reported: false,
+    held: false,
     more: false,
     ...extra,
   };
@@ -67,6 +69,7 @@ function topic(id: string): TopicSummary {
     closed: false,
     answered: false,
     reported: false,
+    held: false,
   };
 }
 
@@ -82,6 +85,22 @@ describe('the paths of the forum', () => {
     expect(forumPaths.dismissReport('c', 'm')).toBe(
       '/v1/creators/c/studio/forum/reports/m/dismiss',
     );
+  });
+
+  it('keeps the filter and decides what waits in the studio', () => {
+    expect(forumPaths.moderation('c')).toBe('/v1/creators/c/studio/forum/moderation');
+    expect(forumPaths.held('c')).toBe('/v1/creators/c/studio/forum/held');
+    expect(forumPaths.releaseHeld('c', 'topic', 't')).toBe(
+      '/v1/creators/c/studio/forum/held/topic/t/release',
+    );
+    expect(forumPaths.declineHeld('c', 'reply', 'r')).toBe(
+      '/v1/creators/c/studio/forum/held/reply/r/decline',
+    );
+  });
+
+  it('reads the word list one entry per line, without the empty ones', () => {
+    expect(wordsFromText('  Werbung \n\n gratis Kurs\r\n\n')).toEqual(['Werbung', 'gratis Kurs']);
+    expect(wordsFromText('')).toEqual([]);
   });
 
   it('asks for the period only with «Beste», and for a cursor only when there is one', () => {

@@ -341,6 +341,35 @@ describe('topics and their titles (M-13)', () => {
     expect((await access.canAccessMedia(ANONYMOUS, file)).allowed).toBe(false);
   });
 
+  it('keeps a topic that waits for the team to its author and the team (F-95)', async () => {
+    const page = await forumPage();
+    const open = await page.area({ read: 'public' });
+    const waiting = await page.tenant.forumTopic.create({
+      data: {
+        creatorId: page.creatorId,
+        forumId: open,
+        authorId: page.follower,
+        asCreator: false,
+        kind: 'text',
+        title: 'Wartet',
+        body: 'Auf das Team.',
+        heldAt: new Date(),
+        heldReason: 'first_post',
+      },
+    });
+    const ref = { creatorId: page.creatorId, type: 'forum_topic' as const, id: waiting.id };
+    expect((await access.canAccess(user(page.follower), ref)).allowed).toBe(true);
+    expect((await access.canAccess(user(page.owner), ref)).allowed).toBe(true);
+    expect((await access.canAccess(user(page.atelierMember), ref)).allowed).toBe(false);
+    expect((await access.canAccess(ANONYMOUS, ref)).allowed).toBe(false);
+    // Released, it is the area's like any other.
+    await page.tenant.forumTopic.update({
+      where: { id: waiting.id },
+      data: { heldAt: null, heldReason: null },
+    });
+    expect((await access.canAccess(ANONYMOUS, ref)).allowed).toBe(true);
+  });
+
   it('previews an area as a guest or a member of a tier for the team only', async () => {
     const page = await forumPage({ publish: false });
     const locked = await page.area({ read: 'tiers' }, [page.tiers.atelier]);

@@ -1544,9 +1544,14 @@ describe('appeals and the answer to reports (F-49, points 5 and 6)', () => {
       locale: 'de-CH' as const,
       pageName: 'Mira Vale',
       concerns: { type: 'topic' as const, name: 'Preset-Paket' },
+      outcome: 'removed' as const,
       reason: 'Werbung ist im Forum nicht erlaubt.\n\nSiehe Regel 2.',
     };
     expect(emailJob.safeParse(job).success).toBe(true);
+    // Jobs queued before part 6b-2b name no outcome: they were removals.
+    const before: Partial<typeof job> = { ...job };
+    delete before.outcome;
+    expect(emailJob.parse(before)).toMatchObject({ outcome: 'removed' });
     const topic = renderEmail(job);
     expect(topic.subject).toBe('Dein Thema im Forum von Mira Vale wurde entfernt');
     expect(topic.text).toContain(
@@ -1563,6 +1568,29 @@ describe('appeals and the answer to reports (F-49, points 5 and 6)', () => {
     expect(en.text).toContain('removed your answer “Buy <b>now</b>” from the forum');
     expect(en.html).not.toContain('<b>now</b>');
     expect(emailJob.safeParse({ ...job, reason: '' }).success).toBe(false);
+    expect(emailJob.safeParse({ ...job, outcome: 'kept' }).success).toBe(false);
+  });
+
+  it('tells the author that the team did not release what waited (F-95)', () => {
+    const job = {
+      kind: 'forum_removed' as const,
+      to: 'fan@example.test',
+      locale: 'de-CH' as const,
+      pageName: 'Mira Vale',
+      concerns: { type: 'reply' as const, name: 'Kauf hier billig' },
+      outcome: 'declined' as const,
+      reason: 'Keine Werbung.',
+    };
+    const de = renderEmail(job);
+    expect(de.subject).toBe('Deine Antwort im Forum von Mira Vale wurde nicht freigegeben');
+    expect(de.text).toContain(
+      'Das Team von Mira Vale hat deine Antwort «Kauf hier billig» nicht freigegeben, weil es gegen die Regeln der Seite verstösst.',
+    );
+    const en = renderEmail({ ...job, locale: 'en', concerns: { type: 'topic', name: 'Deal' } });
+    expect(en.subject).toBe('Your topic in the forum of Mira Vale was not released');
+    expect(en.text).toContain(
+      'The team of Mira Vale did not release your topic “Deal” because it breaks the rules of the page.',
+    );
   });
 });
 

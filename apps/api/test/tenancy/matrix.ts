@@ -390,6 +390,36 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
           payload: { reason: 'Verstösst gegen die Regeln' },
         })),
     },
+    'PUT /v1/creators/:creatorId/studio/forum/moderation': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${base(world, creatorId)}/studio/forum/moderation`,
+          payload: { filter: false, words: ['Wort'] },
+        })),
+    },
+    'POST /v1/creators/:creatorId/studio/forum/held/:kind/:id/release': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // Releasing A's waiting answer from outside would show it to everyone.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/forum/held/reply/${world.a.forumHeldReplyId}/release`,
+        })),
+    },
+    'POST /v1/creators/:creatorId/studio/forum/held/:kind/:id/decline': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/forum/held/reply/${world.a.forumHeldReplyId}/decline`,
+          payload: { reason: 'Verstösst gegen die Regeln' },
+        })),
+    },
     'POST /v1/creators/:creatorId/studio/forum/reports/:reportId/dismiss': {
       tenancy: 'creator',
       auth: 'signed_in',
@@ -408,6 +438,15 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
         both(world).map((creatorId) => ({
           method,
           url: `${base(world, creatorId)}/studio/forum/reports`,
+        })),
+    };
+    entries[`${method} /v1/creators/:creatorId/studio/forum/held`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/studio/forum/held`,
         })),
     };
     entries[`${method} /v1/creators/:creatorId/studio/forums`] = {

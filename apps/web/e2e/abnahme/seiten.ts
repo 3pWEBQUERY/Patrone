@@ -473,6 +473,12 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'forum.spec.ts',
         test: 'fans report to the team, which removes or dismisses (Teil 6b-2a, F-95)',
       },
+      {
+        state:
+          '«Forum»: «Wird geprüft» on a waiting topic and answer, seen by their author alone (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'the filter and the first post wait for the team, which releases or declines (Teil 6b-2b, F-95)',
+      },
     ],
   },
   {
@@ -639,6 +645,12 @@ export const PAGES: readonly PageEntry[] = [
           '«Community» › «Forum»: «Moderation» with open reports, «Gemeldet», the queue, «Entfernen» with a reason (F-95)',
         spec: 'forum.spec.ts',
         test: 'fans report to the team, which removes or dismisses (Teil 6b-2a, F-95)',
+      },
+      {
+        state:
+          '«Community» › «Forum»: the two switches, «Wörter bearbeiten», «Beiträge freigeben» with «Freigeben» and «Ablehnen» (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'the filter and the first post wait for the team, which releases or declines (Teil 6b-2b, F-95)',
       },
       {
         state: 'a failed payment of a member',

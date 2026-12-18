@@ -135,6 +135,9 @@ export interface PersonalData {
       readonly removedAt: Date | null;
       /** Set while the moderation of Aera locks it (F-95). */
       readonly lockedAt: Date | null;
+      /** Set while it waits for the team, or once the team declined it (F-95). */
+      readonly heldAt: Date | null;
+      readonly heldReason: string | null;
     }[];
     readonly replies: readonly {
       readonly id: string;
@@ -146,6 +149,8 @@ export interface PersonalData {
       readonly createdAt: Date;
       readonly removedAt: Date | null;
       readonly lockedAt: Date | null;
+      readonly heldAt: Date | null;
+      readonly heldReason: string | null;
     }[];
     readonly votes: readonly {
       readonly creatorId: string;
@@ -696,6 +701,8 @@ export function createPrivacy(
               createdAt: true,
               removedAt: true,
               lockedAt: true,
+              heldAt: true,
+              heldReason: true,
             },
             orderBy: [oldestFirst, { id: 'asc' }],
           }),
@@ -711,6 +718,8 @@ export function createPrivacy(
               createdAt: true,
               removedAt: true,
               lockedAt: true,
+              heldAt: true,
+              heldReason: true,
             },
             orderBy: [oldestFirst, { id: 'asc' }],
           }),

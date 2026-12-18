@@ -2334,8 +2334,8 @@
       "footer": "Diese E-Mail kommt von Aera, weil du der Moderation etwas gemeldet hast."
     },
     "forumRemoved": {
-      "subject": "{type, select, topic {Dein Thema} other {Deine Antwort}} im Forum von {page} wurde entfernt",
-      "body": "Das Team von {page} hat {type, select, topic {dein Thema} other {deine Antwort}} «{name}» aus dem Forum entfernt, weil es gegen die Regeln der Seite verstösst.",
+      "subject": "{type, select, topic {Dein Thema} other {Deine Antwort}} im Forum von {page} wurde {outcome, select, declined {nicht freigegeben} other {entfernt}}",
+      "body": "Das Team von {page} hat {type, select, topic {dein Thema} other {deine Antwort}} «{name}» {outcome, select, declined {nicht freigegeben} other {aus dem Forum entfernt}}, weil es gegen die Regeln der Seite verstösst.",
       "reason": "Begründung des Teams",
       "footer": "Diese E-Mail kommt von Aera, weil das Team von {page} über etwas entschieden hat, das du im Forum geschrieben hast."
     },
@@ -4645,7 +4645,8 @@
       "announcedDone": "Thema als Ankündigung markiert.",
       "unannouncedDone": "Thema ist keine Ankündigung mehr.",
       "labelDone": "Kennzeichen gespeichert.",
-      "closedNote": "Dieses Thema ist gesperrt. Antworten, Wertungen und Stimmen sind nicht mehr möglich."
+      "closedNote": "Dieses Thema ist gesperrt. Antworten, Wertungen und Stimmen sind nicht mehr möglich.",
+      "heldNote": "Dieses Thema wird geprüft. Sobald das Team es freigibt, sehen es alle. Bis dahin sind Antworten, Wertungen und Meldungen nicht möglich."
     },
     "poll": {
       "legend": "Umfrage",
@@ -4686,7 +4687,8 @@
       "unchosenDone": "Markierung entfernt.",
       "report": "Melden",
       "reportLabel": "Antwort von {name} melden",
-      "reportName": "Antwort von {name}"
+      "reportName": "Antwort von {name}",
+      "sentHeld": "Antwort gesendet. Sie wird geprüft und erscheint für alle, sobald das Team sie freigibt."
     },
     "composer": {
       "title": "Thema erstellen",
@@ -4715,7 +4717,8 @@
       "noLabel": "Kein Kennzeichen",
       "announcement": "Als Ankündigung veröffentlichen",
       "announcementHint": "Ankündigungen tragen ein eigenes Kennzeichen. Nur das Team kann sie setzen.",
-      "rules": "Regeln des Forums"
+      "rules": "Regeln des Forums",
+      "postedHeld": "Thema gesendet. Es wird geprüft und erscheint für alle, sobald das Team es freigibt."
     },
     "area": {
       "newTitle": "Bereich anlegen",
@@ -4795,7 +4798,12 @@
       "topic_closed": "Dieses Thema ist gesperrt.",
       "answer_unknown": "Diese Antwort gibt es nicht mehr.",
       "forum_report_not_allowed": "Eigene Beiträge und die des Teams kannst du nicht melden.",
-      "forum_report_gone": "Diesen Inhalt gibt es nicht mehr. Du kannst die Meldung nur noch verwerfen."
+      "forum_report_gone": "Diesen Inhalt gibt es nicht mehr. Du kannst die Meldung nur noch verwerfen.",
+      "forum_held": "Dieser Beitrag wird noch geprüft. Das geht erst nach der Freigabe.",
+      "forum_held_gone": "Die Person hat den Beitrag schon gelöscht.",
+      "forum_words_too_many": "Zu viele Einträge. Höchstens {max}.",
+      "forum_words_too_long": "Ein Eintrag ist zu lang. Höchstens {max} Zeichen.",
+      "forum_words_not_a_word": "Ein Eintrag enthält weder Buchstaben noch Ziffern."
     },
     "labelFilter": "Nach Kennzeichen filtern",
     "allLabels": "Alle Kennzeichen",
@@ -4805,7 +4813,8 @@
       "pinned": "Angepinnt",
       "answered": "Beantwortet",
       "closed": "Gesperrt für Antworten",
-      "reported": "Gemeldet"
+      "reported": "Gemeldet",
+      "held": "Wird geprüft"
     },
     "rules": {
       "title": "Regeln",
@@ -4874,6 +4883,7 @@
       "title": "Moderation",
       "open": "{count, plural, =0 {Keine Meldungen offen} one {# Meldung offen} other {# Meldungen offen}}",
       "review": "Prüfen",
+      "reviewReports": "Meldungen prüfen",
       "queueTitle": "Meldungen prüfen",
       "queueLede": "Meldungen gegen die Regeln deiner Seite, älteste zuerst. Wer gemeldet hat, siehst du nicht.",
       "loading": "Die Meldungen werden geladen …",
@@ -4900,7 +4910,42 @@
         "reason_missing": "Schreib eine Begründung.",
         "reason_too_long": "Die Begründung ist zu lang (höchstens {max} Zeichen).",
         "forum_report_gone": "Der Inhalt ist schon gelöscht. Verwirf die Meldung."
-      }
+      },
+      "held": "{count, plural, one {# Beitrag wartet auf Freigabe} other {# Beiträge warten auf Freigabe}}",
+      "reviewHeld": "Beiträge prüfen, die auf Freigabe warten",
+      "filter": "Automatischer Filter",
+      "noWords": "Noch keine Wörter. Ohne Wörter hält der Filter nichts zurück.",
+      "wordCount": "{count, plural, one {# Wort auf der Liste} other {# Wörter auf der Liste}}",
+      "editWords": "Wörter bearbeiten",
+      "firstPostReview": "Neue Mitglieder: erster Beitrag wird geprüft",
+      "filterOn": "Automatischer Filter eingeschaltet.",
+      "filterOff": "Automatischer Filter ausgeschaltet.",
+      "firstPostReviewOn": "Erste Beiträge werden ab jetzt geprüft.",
+      "firstPostReviewOff": "Erste Beiträge werden nicht mehr geprüft.",
+      "wordsTitle": "Wörter für den Filter",
+      "wordsLede": "Beiträge mit einem dieser Wörter warten, bis du sie freigibst, solange der automatische Filter eingeschaltet ist.",
+      "words": "Wörter",
+      "wordsHint": "Ein Wort oder eine Wortfolge pro Zeile, bis {max} Einträge mit je höchstens {length} Zeichen. Gefunden werden ganze Wörter, egal ob gross oder klein geschrieben.",
+      "wordsSave": "Wörter speichern",
+      "wordsSaved": "{count, plural, =0 {Liste geleert.} one {# Wort gespeichert.} other {# Wörter gespeichert.}}",
+      "heldTitle": "Beiträge freigeben",
+      "heldLede": "Bis du sie freigibst, sieht diese Beiträge nur, wer sie geschrieben hat. Älteste zuerst.",
+      "heldLoading": "Die Beiträge werden geladen …",
+      "heldEmpty": "Keine Beiträge warten auf Freigabe.",
+      "heldMore": "{count, plural, one {# weiterer Beitrag folgt} other {# weitere Beiträge folgen}}, sobald du diese entschieden hast.",
+      "heldLink": "Link:",
+      "heldAt": "Geschrieben am {date}:",
+      "reasonFilter": "Der Filter hat Wörter aus deiner Liste gefunden.",
+      "reasonFirstPost": "Erster Beitrag dieser Person im Forum.",
+      "wordsFound": "Gefundene Wörter",
+      "release": "Freigeben",
+      "decline": "Ablehnen",
+      "released": "Beitrag freigegeben. Jetzt sehen ihn alle.",
+      "declined": "Beitrag abgelehnt. Die Person bekommt deine Begründung per E-Mail.",
+      "declineTopicTitle": "Thema ablehnen",
+      "declineReplyTitle": "Antwort ablehnen",
+      "declineLede": "Der Beitrag wird gelöscht und nie gezeigt. Die Person bekommt deine Begründung per E-Mail.",
+      "declineConfirm": "Beitrag ablehnen"
     }
   },
   "follow": {

@@ -436,7 +436,12 @@ function forumRemoved(
   t: Catalog,
 ): RenderedEmail {
   const texts = t.forumRemoved;
-  const values = { type: job.concerns.type, name: job.concerns.name, page: job.pageName };
+  const values = {
+    type: job.concerns.type,
+    name: job.concerns.name,
+    page: job.pageName,
+    outcome: job.outcome,
+  };
   const body = format(job.locale, texts.body, values);
   const reason = paragraphs(job.reason);
   const footer = format(job.locale, texts.footer, values);

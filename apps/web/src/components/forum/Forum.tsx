@@ -520,9 +520,10 @@ export function ForumBoard({
           onClose={() => setComposing(false)}
           onPosted={(topic) => {
             setComposing(false);
-            setNote(t('composer.posted'));
+            setNote(topic.held ? t('composer.postedHeld') : t('composer.posted'));
             setForums((now) =>
-              now === null
+              // What waits for the team does not count yet.
+              now === null || topic.held
                 ? now
                 : {
                     ...now,
@@ -624,7 +625,15 @@ function TopicMarks({
 }: {
   topic: Pick<
     TopicSummary,
-    'announcement' | 'pinned' | 'label' | 'answered' | 'closed' | 'kind' | 'locked' | 'reported'
+    | 'announcement'
+    | 'pinned'
+    | 'label'
+    | 'answered'
+    | 'closed'
+    | 'kind'
+    | 'locked'
+    | 'reported'
+    | 'held'
   >;
   area: string | null;
 }) {
@@ -648,6 +657,11 @@ function TopicMarks({
       {topic.label !== null && (
         <span className={styles.chip} data-forum-label={topic.label.name}>
           {topic.label.name}
+        </span>
+      )}
+      {topic.held && (
+        <span className={styles.chipHeld} data-forum-mark="held">
+          {t('marks.held')}
         </span>
       )}
       {topic.reported && (
@@ -1103,6 +1117,11 @@ function TopicDetail({
           )}
         </p>
       )}
+      {topic.held && (
+        <p className={styles.refusal} data-forum-held="">
+          <span>{t('topic.heldNote')}</span>
+        </p>
+      )}
       {topic.closed && (
         <p className={styles.refusal} data-forum-closed="">
           <Icon name="lock" />
@@ -1449,8 +1468,12 @@ function Replies({
       now === null ? { replies: [result.data], next: null } : withReply(now, result.data),
     );
     setAnswering(null);
-    onCount(1);
-    setNote(t('sent'));
+    // What waits for the team does not count yet.
+    if (result.data.held) setNote(t('sentHeld'));
+    else {
+      onCount(1);
+      setNote(t('sent'));
+    }
     return { ok: true };
   }
 
@@ -1560,7 +1583,9 @@ function Replies({
           </ButtonLink>
         </p>
       ) : (
-        !topic.canReply && !topic.closed && <p className={styles.note}>{t('refused')}</p>
+        !topic.canReply &&
+        !topic.closed &&
+        !topic.held && <p className={styles.note}>{t('refused')}</p>
       )}
       {view === null ? (
         loading && <p className={styles.note}>{forumT('loading')}</p>
@@ -1653,6 +1678,11 @@ function Reply({
       <p className={styles.replyHead}>
         <AuthorName author={reply.author} />
         <When at={reply.createdAt} />
+        {reply.held && (
+          <span className={styles.chipHeld} data-forum-mark="held">
+            {marks('held')}
+          </span>
+        )}
         {reply.reported && (
           <span className={styles.chipReported} data-forum-mark="reported">
             {marks('reported')}
@@ -1676,10 +1706,10 @@ function Reply({
             onVote={(value) => void vote(value)}
           />
         )}
-        {there && topic.canReply && place.csrfToken !== null && deeper && (
+        {there && !reply.held && topic.canReply && place.csrfToken !== null && deeper && (
           <TextButton onClick={onAnswer}>{t('answer')}</TextButton>
         )}
-        {there && topic.canChooseAnswer && place.csrfToken !== null && (
+        {there && !reply.held && topic.canChooseAnswer && place.csrfToken !== null && (
           <TextButton data-reply-choose="" onClick={() => onChoose(chosen ? null : reply.id)}>
             {chosen ? t('unchoose') : t('choose')}
           </TextButton>

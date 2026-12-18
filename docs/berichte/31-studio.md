@@ -1067,3 +1067,93 @@ PRD FO-14, Bild 7 vom 16.12.2026, F-95 Punkt 1 (beantwortet am 18.12.2026: «Tea
 - `e2e/abnahme/seiten.ts`: «Melden» im Reiter «Forum» und die Karte «Moderation» mit Warteschlange als geprüfte Zustände eingetragen.
 - Foto-Ablauf `report/studio-31` mit Meldung und Warteschlange: 2 von 2.
 - Nicht neu geprüft: Firefox und WebKit (laufen in der CI).
+
+## Teil 6b-2b: Forum, Beiträge zurückhalten mit Wortfilter und erstem Beitrag (18.12.2026)
+
+PRD FO-14, Bild 7 vom 16.12.2026, F-95 Punkte 2 und 3 (beantwortet am 18.12.2026: «Wortliste, zur Prüfung» und «Erster Beitrag im Forum»). Fotos, neu aufgenommen:
+- `bilder/31-studio/forum-1440-bild-aera.jpg`: Bild 7 links, Aera rechts. Die Karte «Moderation» zeigt jetzt «1 Beitrag wartet auf Freigabe» mit «Prüfen», «Automatischer Filter» mit «2 Wörter auf der Liste» und «Wörter bearbeiten», dazu «Neue Mitglieder: erster Beitrag wird geprüft». Beide Schalter sind eingeschaltet, wie im Bild.
+- `bilder/31-studio/forum-freigeben-1440-aera.jpg` und `-390-aera.jpg`: die Warteschlange «Beiträge freigeben».
+- `forum-1440-aera.jpg`, `forum-390-aera.jpg`, `forum-meldungen-…`, `forum-fan-…` und `forum-thema-…`: neu aufgenommen, mit einer wartenden Antwort, die Fans nicht sehen.
+
+### Was gebaut ist
+
+- **Regeln (`domain`):**
+  - Die Wortliste hat bis zu `FORUM_FILTER_WORDS_MAX` (100) Einträge mit je höchstens `FORUM_FILTER_WORD_MAX_LENGTH` (50) Zeichen. Ein Eintrag ist ein Wort oder eine Wortfolge.
+  - `normalizeFilterWords` lässt leere Zeilen und doppelte Einträge weg. `filterWordsProblem` meldet `too_many`, `too_long` und `not_a_word`; ein Eintrag ohne Buchstaben oder Ziffern würde nie gefunden.
+  - `filterHits` findet die Einträge als ganze Wörter, egal ob gross oder klein geschrieben, nach NFKC und mit ß wie ss. Ein Eintrag aus mehreren Wörtern trifft nur, wenn diese Wörter aufeinander folgen. «Werbung» trifft «WERBUNG!», aber nicht «Werbungen».
+  - `forumHoldReason` sagt, ob und warum etwas wartet: `filter` vor `first_post`, nie für das Team.
+- **Daten (Migration `20261219110000_forum_zurueckhalten`):**
+  - `forum_settings` bekommt `filter_on`, `filter_words` und `first_post_review`. Ein CHECK prüft die Wortliste auch in der Datenbank.
+  - `forum_topics` und `forum_replies` bekommen `held_at` und `held_reason`. Ein CHECK verlangt: Der Grund steht genau dann, wenn etwas wartet, und nie bei Texten des Teams.
+  - Der Trigger `aera_forum_hold_guard` erlaubt nur einen Wechsel, von «wartet» auf «gezeigt». Das geht nur, solange nichts gelöscht oder gesperrt ist.
+  - Was wartet, nimmt nichts an: keine Antworten, Wertungen, Stimmen und Meldungen (`aera_forum_hold_shown`). Es wird nicht angepinnt, nicht gesperrt und nicht als Antwort gewählt (`aera_forum_topic_hold_marks`).
+  - `reply_count` zählt eine wartende Antwort erst, wenn sie freigegeben ist.
+- **Zugriff:** Ein wartendes Thema gehört bis zur Freigabe seiner Autorin oder seinem Autor allein (`access/forum.ts`, Regel `person`). Das Team sieht es wie alles auf seiner Seite. Seine Bilder öffnen nur diese beiden; für andere Fans gibt der Medien-Link 403.
+- **API (`routes/forum.ts`):**
+  - Beim Erstellen eines Themas und beim Antworten bestimmt `forumHoldReason` aus Titel, Text, Link und Antworten der Umfrage, ob der Beitrag wartet. Die Antwort trägt dann `held: true`.
+  - Listen, Zahlen und Antworten zeigen Wartendes nur seiner Autorin oder seinem Autor. Wer etwas mit Wartendem tun will, bekommt `forum_held` (409).
+  - `PUT /v1/creators/:id/studio/forum/moderation` mit `{ filter?, words?, firstPostReview? }`, mindestens eine Angabe. Falsche Wörter geben `forum_words_too_many`, `forum_words_too_long` oder `forum_words_not_a_word`.
+  - `GET …/studio/forum/held`: Themen und Antworten, älteste zuerst, je mit ganzem Text, Link, Umfrage, Bildern, Autor, Grund und den gefundenen Wörtern, dazu die Gesamtzahl.
+  - `POST …/held/:kind/:id/release` zeigt den Beitrag allen.
+  - `POST …/held/:kind/:id/decline` mit `{ reason }` entfernt ihn ohne Worte und legt die Bilder in den Papierkorb. Die Person bekommt die E-Mail `forum_removed` mit `outcome: 'declined'`: «… wurde nicht freigegeben», mit der Begründung.
+  - Hat die Person den Beitrag schon gelöscht, gibt es `forum_held_gone`.
+  - `GET …/forum` gibt dem Team `moderation` mit `openReports`, `held`, `filter`, `words` und `firstPostReview`.
+- **Studio «Community» › «Forum» (Bild 7):**
+  - Die Karte «Moderation» zeigt Zeilen mit Trennlinien: «N Meldungen offen» mit «Prüfen»; «N Beiträge warten auf Freigabe» mit «Prüfen», nur wenn etwas wartet; «Automatischer Filter» mit Schalter, Zahl der Wörter und «Wörter bearbeiten»; «Neue Mitglieder: erster Beitrag wird geprüft» mit Schalter.
+  - Die Schalter speichern sofort. Geht das schief, springen sie zurück und zeigen den Fehler.
+  - «Wörter bearbeiten» öffnet «Wörter für den Filter»: ein Feld mit einem Eintrag pro Zeile, geprüft vor dem Senden.
+  - «Beiträge freigeben» zeigt jeden Beitrag mit Text, Link, Umfrage und Bildern, mit Zeitpunkt, Grund und den gefundenen Wörtern, dazu «Freigeben» und «Ablehnen». «Ablehnen» fragt nach der Begründung, die die Person per E-Mail bekommt.
+  - Die beiden «Prüfen» heissen für Screenreader «Meldungen prüfen» und «Beiträge prüfen, die auf Freigabe warten».
+- **Für Fans:**
+  - Ein wartendes Thema und eine wartende Antwort tragen «Wird geprüft». Das Thema sagt, dass es alle sehen, sobald das Team es freigibt, und dass Antworten, Wertungen und Meldungen bis dahin nicht möglich sind.
+  - Nach dem Senden steht «Thema gesendet. Es wird geprüft …» oder «Antwort gesendet. Sie wird geprüft …».
+  - Wartendes zählt in Bereich und Thema nicht mit.
+
+### Entscheide in diesem Teil
+
+- **Erster Beitrag** heisst: Von der Person gibt es im Forum der Seite noch kein Thema und keine Antwort, die gezeigt wurde. Auch eine früher gezeigte und später gelöschte zählt als gezeigt. Wer schon vor dem Einschalten geschrieben hat, ist nicht neu.
+- **Der Filter geht vor:** Findet er ein Wort im ersten Beitrag, ist der Grund «Filter», damit das Team sieht, welches Wort.
+- **Das Team wartet nie,** auch nicht mit Wörtern der Liste.
+- **Abgelehnt bleibt wartend und entfernt.** So zählt ein abgelehnter Beitrag nie als gezeigt, und der nächste Beitrag der Person ist weiter ein erster Beitrag.
+- **Ausschalten gibt nichts frei:** Was wartet, bleibt in der Warteschlange, auch wenn ein Schalter ausgeschaltet oder ein Wort gestrichen wird. Steht ein Wort nicht mehr auf der Liste, nennt die Warteschlange es nicht mehr.
+- **Freigeben schickt keine E-Mail.** Der Beitrag erscheint einfach, und die Person sieht «Wird geprüft» nicht mehr.
+- **Ein eingeschalteter Filter ohne Wörter** ist erlaubt. Die Karte sagt dann «Noch keine Wörter. Ohne Wörter hält der Filter nichts zurück.».
+
+### Abweichungen vom Bild
+
+- «Moderatoren: …» wird weiter nicht gebaut (Rollen im Team, ST-9, Stufe 2).
+- Unter «Automatischer Filter» stehen die Zahl der Wörter und «Wörter bearbeiten». Bild 7 zeigt nur den Schalter, aber ohne Wortliste hält der Filter nichts zurück.
+- Die Zeile «N Beiträge warten auf Freigabe» steht nur da, wenn etwas wartet. Bild 7 zeigt keine solche Zeile.
+
+### Tests
+
+- `domain`: Wortliste, `filterHits` und `forumHoldReason` im neuen Block «held back for the team» (710 Tests, Zweige 97.66 %).
+- `db`: `forum.test.ts` mit 4 neuen Tests. Darin geprüft:
+  - die Wortliste auch in der Datenbank;
+  - der Grund steht nur bei Wartendem, nie beim Team;
+  - Wartendes nimmt keine Antworten, Wertungen, Stimmen, Meldungen und Kennzeichen an;
+  - Antworten zählen erst nach der Freigabe; Freigeben geht nur einmal und nicht bei Gelöschtem.
+  
+  Gesamt 715 Tests, Zweige 90.83 %.
+- `access`: Ein wartendes Thema ist nur für seine Autorin oder seinen Autor und das Team offen (117 Tests, Zweige 96.6 %).
+- `email`: «did not release» für die abgelehnte Freigabe; ältere Aufträge ohne `outcome` gelten als «entfernt» (132 Tests).
+- `api`: `forum.test.ts` mit 4 neuen Tests:
+  - Einstellungen speichern und falsche Wörter ablehnen;
+  - Filter hält zurück, nur Person und Team sehen es, Freigeben zeigt es allen;
+  - Ablehnen mit E-Mail, bei Gelöschtem `forum_held_gone`, ein Bild-Thema mit seinen Bildern (Team und Person öffnen sie, andere Fans bekommen 403);
+  - der erste Beitrag wartet, danach nichts mehr.
+  
+  Die Mandantenmatrix hat vier neue Routen, GET auch als HEAD. Die wartende Antwort von A und das Filterwort von A sind jetzt Merkmale von A; die Marker stehen jetzt bei 114. Gesamt 1274 Tests, Zweige 92.21 %.
+- `web`: `forum/model.test.ts` mit den neuen Pfaden und `wordsFromText` (561 Tests).
+- `pnpm turbo run lint typecheck test`: Im ersten Lauf waren 41 von 42 Aufgaben grün. Rot war der Lint von `email`, weil eine Variable im neuen Test ungenutzt war. Danach behoben und nachgeprüft: Lint, Typen und Tests von `email` grün (132 von 132), `pnpm format:check` grün.
+- Browser `e2e/forum.spec.ts`, neuer Test «the filter and the first post wait for the team, which releases or declines», bei 1440 und 390 px mit axe:
+  - Ohne Wörter steht «Noch keine Wörter.». Ein Eintrag aus «!!!» wird beim Feld abgelehnt. Danach werden «Werbung», «Gratis Kurs» und «werbung» als 2 Wörter gespeichert.
+  - Beide Schalter werden eingeschaltet und bleiben es nach dem Neuladen. Der Text des Teams mit «Werbung» wartet nicht.
+  - Ein neuer Fan schreibt ein Thema; es trägt «Wird geprüft» und den Hinweis, ohne Antwortfeld. Danach schreibt er eine Antwort mit «WERBUNG»; auch sie trägt «Wird geprüft», ohne «Antworten».
+  - Ein anderer Fan sieht weder Thema noch Antwort.
+  - Das Team sieht «2 Beiträge warten auf Freigabe». In «Beiträge freigeben» stehen beide, älteste zuerst, mit Grund und gefundenem Wort. Das Team gibt das Thema frei und lehnt die Antwort ab, zuerst ohne Begründung abgelehnt.
+  - Danach sieht der andere Fan das Thema mit Antwortfeld, und die abgelehnte Antwort ist weg.
+  - Erster Lauf: rot, beide Breiten, im letzten Schritt. Der Test lud die Seite der Person mit derselben Adresse samt `#thema-…` nicht neu; der Test lädt jetzt ausdrücklich neu. Das Produkt war nicht betroffen. Danach alle vier Forum-Tests zusammen: 8 von 8.
+- `e2e/abnahme/seiten.ts`: «Wird geprüft» im Reiter «Forum» sowie Schalter, Wörter und «Beiträge freigeben» im Studio als geprüfte Zustände eingetragen.
+- Foto-Ablauf `report/studio-31`: im ersten Lauf rot, weil «Prüfen» jetzt zweimal in der Karte steht. Behoben: Die Knöpfe heissen für Screenreader «Meldungen prüfen» und «Beiträge prüfen, die auf Freigabe warten». Danach 2 von 2.
+- Nicht neu geprüft: Firefox und WebKit (laufen in der CI).

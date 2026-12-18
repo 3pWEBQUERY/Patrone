@@ -2334,8 +2334,8 @@
       "footer": "This e-mail comes from Aera because you reported something to the moderation."
     },
     "forumRemoved": {
-      "subject": "Your {type, select, topic {topic} other {answer}} in the forum of {page} was removed",
-      "body": "The team of {page} removed your {type, select, topic {topic} other {answer}} “{name}” from the forum because it breaks the rules of the page.",
+      "subject": "Your {type, select, topic {topic} other {answer}} in the forum of {page} was {outcome, select, declined {not released} other {removed}}",
+      "body": "The team of {page} {outcome, select, declined {did not release} other {removed}} your {type, select, topic {topic} other {answer}} “{name}” {outcome, select, declined {} other {from the forum }}because it breaks the rules of the page.",
       "reason": "The team’s reason",
       "footer": "This e-mail comes from Aera because the team of {page} decided about something you wrote in the forum."
     },
@@ -4645,7 +4645,8 @@
       "announcedDone": "Topic marked as an announcement.",
       "unannouncedDone": "Topic is no longer an announcement.",
       "labelDone": "Label saved.",
-      "closedNote": "This topic is closed. Answers, votes and poll votes are no longer possible."
+      "closedNote": "This topic is closed. Answers, votes and poll votes are no longer possible.",
+      "heldNote": "This topic is in review. Everyone sees it once the team releases it. Until then, answers, votes and reports are not possible."
     },
     "poll": {
       "legend": "Poll",
@@ -4686,7 +4687,8 @@
       "unchosenDone": "Mark removed.",
       "report": "Report",
       "reportLabel": "Report the answer by {name}",
-      "reportName": "Answer by {name}"
+      "reportName": "Answer by {name}",
+      "sentHeld": "Answer sent. It is in review and appears for everyone once the team releases it."
     },
     "composer": {
       "title": "Start a topic",
@@ -4715,7 +4717,8 @@
       "noLabel": "No label",
       "announcement": "Publish as an announcement",
       "announcementHint": "Announcements carry a label of their own. Only the team can set it.",
-      "rules": "Rules of the forum"
+      "rules": "Rules of the forum",
+      "postedHeld": "Topic sent. It is in review and appears for everyone once the team releases it."
     },
     "area": {
       "newTitle": "Add area",
@@ -4795,7 +4798,12 @@
       "topic_closed": "This topic is closed.",
       "answer_unknown": "This answer no longer exists.",
       "forum_report_not_allowed": "You can’t report your own posts or the team’s.",
-      "forum_report_gone": "This no longer exists. You can only dismiss the report."
+      "forum_report_gone": "This no longer exists. You can only dismiss the report.",
+      "forum_held": "This post is still in review. That is possible only once it is released.",
+      "forum_held_gone": "The person has already deleted the post.",
+      "forum_words_too_many": "Too many entries. At most {max}.",
+      "forum_words_too_long": "An entry is too long. At most {max} characters.",
+      "forum_words_not_a_word": "An entry has neither letters nor digits."
     },
     "labelFilter": "Filter by label",
     "allLabels": "All labels",
@@ -4805,7 +4813,8 @@
       "pinned": "Pinned",
       "answered": "Answered",
       "closed": "Closed to answers",
-      "reported": "Reported"
+      "reported": "Reported",
+      "held": "In review"
     },
     "rules": {
       "title": "Rules",
@@ -4874,6 +4883,7 @@
       "title": "Moderation",
       "open": "{count, plural, =0 {No open reports} one {# open report} other {# open reports}}",
       "review": "Review",
+      "reviewReports": "Review reports",
       "queueTitle": "Review reports",
       "queueLede": "Reports against the rules of your page, oldest first. You don’t see who reported.",
       "loading": "Loading the reports …",
@@ -4900,7 +4910,42 @@
         "reason_missing": "Write a reason.",
         "reason_too_long": "The reason is too long (at most {max} characters).",
         "forum_report_gone": "The content is deleted already. Dismiss the report."
-      }
+      },
+      "held": "{count, plural, one {# post waits for release} other {# posts wait for release}}",
+      "reviewHeld": "Review the posts waiting for release",
+      "filter": "Automatic filter",
+      "noWords": "No words yet. Without words, the filter holds nothing back.",
+      "wordCount": "{count, plural, one {# word on the list} other {# words on the list}}",
+      "editWords": "Edit words",
+      "firstPostReview": "New members: first post is reviewed",
+      "filterOn": "Automatic filter switched on.",
+      "filterOff": "Automatic filter switched off.",
+      "firstPostReviewOn": "First posts are reviewed from now on.",
+      "firstPostReviewOff": "First posts are no longer reviewed.",
+      "wordsTitle": "Words for the filter",
+      "wordsLede": "Posts with one of these words wait until you release them, as long as the automatic filter is on.",
+      "words": "Words",
+      "wordsHint": "One word or a few words per line, up to {max} entries of at most {length} characters each. Whole words are found, whatever the case.",
+      "wordsSave": "Save words",
+      "wordsSaved": "{count, plural, =0 {List cleared.} one {# word saved.} other {# words saved.}}",
+      "heldTitle": "Release posts",
+      "heldLede": "Until you release them, only who wrote these posts sees them. Oldest first.",
+      "heldLoading": "Loading the posts …",
+      "heldEmpty": "No posts are waiting for release.",
+      "heldMore": "{count, plural, one {# more post follows} other {# more posts follow}} once you have decided these.",
+      "heldLink": "Link:",
+      "heldAt": "Written on {date}:",
+      "reasonFilter": "The filter found words from your list.",
+      "reasonFirstPost": "This person’s first post in the forum.",
+      "wordsFound": "Words found",
+      "release": "Release",
+      "decline": "Decline",
+      "released": "Post released. Everyone sees it now.",
+      "declined": "Post declined. The person gets your reason by email.",
+      "declineTopicTitle": "Decline topic",
+      "declineReplyTitle": "Decline answer",
+      "declineLede": "The post is deleted and never shown. The person gets your reason by email.",
+      "declineConfirm": "Decline post"
     }
   },
   "follow": {

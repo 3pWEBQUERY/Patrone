@@ -178,6 +178,10 @@ export interface World {
     /** A member's open report on the fan's answer, for A's team (F-95). */
     readonly forumReportId: string;
     readonly forumReportDescription: string;
+    /** A's word filter and an answer of A's fan that waits for A's team (F-95). */
+    readonly forumFilterWord: string;
+    readonly forumHeldReplyId: string;
+    readonly forumHeldReplyBody: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
@@ -723,7 +727,12 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     data: { creatorId: creatorA.id, name: 'Geheimes-Kennzeichen-A', position: 0 },
   });
   await tenantA.forumSettings.create({
-    data: { creatorId: creatorA.id, rules: ['Geheime-Forumregel-A'] },
+    data: {
+      creatorId: creatorA.id,
+      rules: ['Geheime-Forumregel-A'],
+      filterOn: true,
+      filterWords: ['Geheimes-Filterwort-A'],
+    },
   });
   const forumTopic = await tenantA.forumTopic.create({
     data: {
@@ -748,6 +757,18 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
       asCreator: false,
       depth: 0,
       body: 'Geheime-Forumantwort-A',
+    },
+  });
+  const forumHeldReply = await tenantA.forumReply.create({
+    data: {
+      creatorId: creatorA.id,
+      topicId: forumTopic.id,
+      authorId: fanA.id,
+      asCreator: false,
+      depth: 0,
+      body: 'Geheime-wartende-Antwort-A',
+      heldAt: new Date(),
+      heldReason: 'filter',
     },
   });
   const forumPoll = await tenantA.forumTopic.create({
@@ -911,6 +932,9 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     forumRule: 'Geheime-Forumregel-A',
     forumReportId: forumReport.id,
     forumReportDescription: 'Geheime-Forummeldung-A',
+    forumFilterWord: 'Geheimes-Filterwort-A',
+    forumHeldReplyId: forumHeldReply.id,
+    forumHeldReplyBody: 'Geheime-wartende-Antwort-A',
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },
