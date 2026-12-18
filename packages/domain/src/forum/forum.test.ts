@@ -5,6 +5,10 @@ import {
   FORUM_FILTER_WORD_MAX_LENGTH,
   FORUM_FILTER_WORDS_MAX,
   forumHoldReason,
+  forumMuteUntil,
+  forumRestraintOf,
+  FORUM_MUTE_DAYS,
+  isForumMuteDays,
   normalizeFilterWords,
   isForumReportGround,
   FORUM_DESCRIPTION_MAX_LENGTH,
@@ -377,5 +381,41 @@ describe('held back for the team (F-95 points 2 and 3)', () => {
     expect(
       forumHoldReason({ ...base, team: true, shownBefore: false, texts: ['Werbung'] }),
     ).toBeNull();
+  });
+});
+
+describe('kept out of the forum (F-95 point 4)', () => {
+  const now = new Date('2026-12-18T12:00:00.000Z');
+
+  it('mutes for 1, 7 or 30 days of 24 hours, and no other number', () => {
+    expect(FORUM_MUTE_DAYS).toEqual([1, 7, 30]);
+    expect([1, 7, 30, 0, 2, 31, -1, 1.5].map(isForumMuteDays)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(forumMuteUntil(now, 1).toISOString()).toBe('2026-12-19T12:00:00.000Z');
+    expect(forumMuteUntil(now, 7).toISOString()).toBe('2026-12-25T12:00:00.000Z');
+    expect(forumMuteUntil(now, 30).toISOString()).toBe('2027-01-17T12:00:00.000Z');
+  });
+
+  it('keeps out by the block first, by a mute only until its end', () => {
+    const later = new Date('2026-12-19T12:00:00.000Z');
+    expect(forumRestraintOf({ blocked: false, mutedUntil: null }, now)).toBeNull();
+    expect(forumRestraintOf({ blocked: true, mutedUntil: later }, now)).toEqual({
+      kind: 'blocked',
+    });
+    expect(forumRestraintOf({ blocked: false, mutedUntil: later }, now)).toEqual({
+      kind: 'muted',
+      until: later,
+    });
+    // Over at its very end.
+    expect(forumRestraintOf({ blocked: false, mutedUntil: now }, now)).toBeNull();
+    expect(forumRestraintOf({ blocked: false, mutedUntil: later }, later)).toBeNull();
   });
 });

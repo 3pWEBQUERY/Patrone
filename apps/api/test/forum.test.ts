@@ -608,7 +608,12 @@ describe('topics (FO-3)', () => {
       score: 0,
     });
     const team = await startTopic(page.who, page, forumId);
-    expect(team.author).toEqual({ name: 'Mara Lindqvist', creator: true, tier: null });
+    expect(team.author).toEqual({
+      person: null,
+      name: 'Mara Lindqvist',
+      creator: true,
+      tier: null,
+    });
     await refused(
       writer.who,
       'POST',
@@ -945,7 +950,12 @@ describe('answers (FO-5)', () => {
       parent = next.id;
     }
     const team = await answer(page.who, page, topic.id, 'Vom Team');
-    expect(team.author).toEqual({ name: 'Mara Lindqvist', creator: true, tier: null });
+    expect(team.author).toEqual({
+      person: null,
+      name: 'Mara Lindqvist',
+      creator: true,
+      tier: null,
+    });
 
     const shown = await ok<{ replies: Reply[] }>(
       ANONYMOUS,
@@ -1011,7 +1021,7 @@ describe('answers (FO-5)', () => {
       expect.objectContaining({
         id: kept.id,
         body: null,
-        author: { name: null, creator: false, tier: null },
+        author: { person: null, name: null, creator: false, tier: null },
       }),
       expect.objectContaining({ body: 'Darauf', parentId: kept.id }),
     ]);
@@ -1464,7 +1474,12 @@ describe('the tier at a fan’s name (FO-9)', () => {
     const paying = await member(page, 'Jonas K.');
     const following = await follower(page, 'Lea M.');
     const topic = (await startTopic(paying.who, page, forumId)) as unknown as Marks;
-    expect(topic.author).toEqual({ name: 'Jonas K.', creator: false, tier: 'Atelier' });
+    expect(topic.author).toEqual({
+      person: null,
+      name: 'Jonas K.',
+      creator: false,
+      tier: 'Atelier',
+    });
     await answer(following.who, page, topic.id, 'Schön!');
     await answer(page.who, page, topic.id, 'Danke dir.');
     const { replies } = await ok<{ replies: Reply[] }>(
@@ -1473,8 +1488,8 @@ describe('the tier at a fan’s name (FO-9)', () => {
       `${repliesUrl(page, topic.id)}?order=old`,
     );
     expect(replies.map((reply) => reply.author)).toEqual([
-      { name: 'Lea M.', creator: false, tier: 'Follower' },
-      { name: 'Mara Lindqvist', creator: true, tier: null },
+      { person: null, name: 'Lea M.', creator: false, tier: 'Follower' },
+      { person: null, name: 'Mara Lindqvist', creator: true, tier: null },
     ]);
     // Once the tier ends, the badge goes.
     await client.entitlement.updateMany({
@@ -1940,6 +1955,7 @@ describe('what waits for the team (F-95 points 2 and 3)', () => {
       filter: false,
       words: [],
       firstPostReview: false,
+      restrained: 0,
     });
     expect(await moderationOf(someone.who, page)).toBeNull();
     const forum = await ok<{ limits: Record<string, number> }>(page.who, 'GET', forumUrl(page));
@@ -2290,5 +2306,241 @@ describe('what waits for the team (F-95 points 2 and 3)', () => {
     expect((await answer(later.who, page, before.id, 'Erstmals hier.')).held).toBe(false);
     // What waited stays until the team decides.
     expect((await held(page)).items.map((item) => item.id)).toContain(second.id);
+  });
+});
+
+const peopleUrl = (page: Page) => `/v1/creators/${page.creatorId}/studio/forum/people`;
+const restraintUrl = (page: Page, userId: string) => `${peopleUrl(page)}/${userId}/restraint`;
+
+interface Person {
+  id: string;
+  name: string;
+  restraint: { kind: 'blocked' } | { kind: 'muted'; until: string } | null;
+}
+
+interface Me {
+  me: { restraint: Person['restraint'] };
+  moderation: { restrained: number } | null;
+}
+
+describe('kept out of the forum (F-95 point 4)', () => {
+  it('mutes a fan for 1, 7 or 30 days: they read on, but write, rate and vote no more', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const writer = await follower(page, 'Sarah R.');
+    const other = await follower(page, 'Noah B.');
+    const own = await startTopic(writer.who, page, forumId, { title: 'Welches Licht?' });
+    const ownReply = await answer(writer.who, page, own.id, 'Ich frage mich das auch.');
+    const poll = await startTopic(page.who, page, forumId, {
+      kind: 'poll',
+      body: '',
+      pollOptions: ['Blau', 'Rot'],
+    });
+    const theirs = await startTopic(other.who, page, forumId);
+    const theirReply = await answer(other.who, page, theirs.id, 'Tageslicht.');
+
+    // The team sees whom each topic is by; fans do not.
+    const seen = await ok<{ author: { person: string | null } }>(
+      page.who,
+      'GET',
+      topicUrl(page, own.id),
+    );
+    expect(seen.author.person).toBe(writer.userId);
+    expect(
+      (await ok<{ author: { person: string | null } }>(other.who, 'GET', topicUrl(page, own.id)))
+        .author.person,
+    ).toBeNull();
+    expect(
+      (await ok<{ author: { person: string | null } }>(page.who, 'GET', topicUrl(page, poll.id)))
+        .author.person,
+    ).toBeNull();
+
+    // Only 1, 7 or 30 days, by the team, of a fan of this forum.
+    await refused(
+      page.who,
+      'PUT',
+      restraintUrl(page, writer.userId),
+      { kind: 'muted', days: 3 },
+      400,
+      'validation_failed',
+    );
+    await refused(
+      other.who,
+      'PUT',
+      restraintUrl(page, writer.userId),
+      { kind: 'muted', days: 7 },
+      404,
+      'not_found',
+    );
+    await refused(
+      page.who,
+      'PUT',
+      restraintUrl(page, page.ownerId),
+      { kind: 'muted', days: 7 },
+      404,
+      'not_found',
+    );
+    const stranger = await follower(page, 'Mia K.');
+    await refused(
+      page.who,
+      'PUT',
+      restraintUrl(page, stranger.userId),
+      { kind: 'muted', days: 7 },
+      404,
+      'not_found',
+    );
+    const elsewhere = await creator();
+    await refused(
+      elsewhere.who,
+      'PUT',
+      restraintUrl(page, writer.userId),
+      { kind: 'muted', days: 7 },
+      404,
+      'not_found',
+    );
+
+    const muted = await ok<Person>(page.who, 'PUT', restraintUrl(page, writer.userId), {
+      kind: 'muted',
+      days: 7,
+    });
+    const until = new Date(clock.getTime() + 7 * 24 * 60 * MINUTE).toISOString();
+    expect(muted).toEqual({
+      id: writer.userId,
+      name: 'Sarah R.',
+      restraint: { kind: 'muted', until },
+    });
+    expect((await ok<Me>(writer.who, 'GET', forumUrl(page))).me.restraint).toEqual({
+      kind: 'muted',
+      until,
+    });
+    expect((await ok<Me>(other.who, 'GET', forumUrl(page))).me.restraint).toBeNull();
+    expect((await ok<Me>(page.who, 'GET', forumUrl(page))).moderation?.restrained).toBe(1);
+
+    // Reading stays open; everything that writes is refused.
+    const read = await ok<TopicDetail>(writer.who, 'GET', topicUrl(page, theirs.id));
+    expect([read.canReply, read.canVote]).toEqual([false, false]);
+    const mine = await ok<TopicDetail & { canChooseAnswer: boolean }>(
+      writer.who,
+      'GET',
+      topicUrl(page, own.id),
+    );
+    expect([mine.canDelete, mine.canChooseAnswer]).toEqual([true, false]);
+    const no = (method: Method, url: string, payload?: object) =>
+      refused(writer.who, method, url, payload, 403, 'forum_muted');
+    await no('POST', topicsUrl(page), { forumId, kind: 'text', title: 'Noch eins', body: 'Hallo' });
+    await no('POST', repliesUrl(page, theirs.id), { body: 'Doch!' });
+    await no('PUT', `${topicUrl(page, theirs.id)}/vote`, { value: 1 });
+    await no('PUT', `${repliesUrl(page, theirs.id)}/${theirReply.id}/vote`, { value: 1 });
+    await no('PUT', `${topicUrl(page, poll.id)}/poll`, {
+      optionId: present(poll.poll?.options[0]).id,
+    });
+    await no('PUT', `${topicUrl(page, own.id)}/answer`, { replyId: ownReply.id });
+    await no('PUT', `${topicUrl(page, own.id)}/marks`, { labelId: null });
+    await no('POST', `${forumUrl(page)}/media`, {
+      fileName: 'bild.jpg',
+      contentType: 'image/jpeg',
+      byteSize: 2048,
+    });
+    // Reporting and deleting one's own words stay open.
+    await ok(writer.who, 'POST', reportUrl(page, theirs.id), {
+      ground: 'rules',
+      description: 'Werbung.',
+    });
+    await ok(writer.who, 'DELETE', `${repliesUrl(page, own.id)}/${ownReply.id}`);
+
+    // Muting again sets a new end; the mute ends by itself.
+    tick(60);
+    const shorter = await ok<Person>(page.who, 'PUT', restraintUrl(page, writer.userId), {
+      kind: 'muted',
+      days: 1,
+    });
+    expect(shorter.restraint).toEqual({
+      kind: 'muted',
+      until: new Date(clock.getTime() + 24 * 60 * MINUTE).toISOString(),
+    });
+    tick(24 * 60 + 1);
+    expect((await ok<Me>(writer.who, 'GET', forumUrl(page))).me.restraint).toBeNull();
+    expect((await ok<Me>(page.who, 'GET', forumUrl(page))).moderation?.restrained).toBe(0);
+    await answer(writer.who, page, theirs.id, 'Wieder da.');
+
+    // Lifted at once by the team.
+    await ok(page.who, 'PUT', restraintUrl(page, writer.userId), { kind: 'muted', days: 30 });
+    expect(
+      (await ok<Person>(page.who, 'DELETE', restraintUrl(page, writer.userId))).restraint,
+    ).toBeNull();
+    await answer(writer.who, page, theirs.id, 'Danke.');
+  });
+
+  it('blocks a fan on the whole page, from the forum as from the inbox', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const writer = await follower(page, 'Lea M.');
+    const topic = await startTopic(writer.who, page, forumId);
+
+    const blocked = await ok<Person>(page.who, 'PUT', restraintUrl(page, writer.userId), {
+      kind: 'blocked',
+    });
+    expect(blocked.restraint).toEqual({ kind: 'blocked' });
+    // The page's one block: the inbox knows it too.
+    expect(
+      await client.inboxBlock.count({
+        where: { creatorId: page.creatorId, userId: writer.userId },
+      }),
+    ).toBe(1);
+    expect((await ok<Me>(writer.who, 'GET', forumUrl(page))).me.restraint).toEqual({
+      kind: 'blocked',
+    });
+    await refused(
+      writer.who,
+      'POST',
+      repliesUrl(page, topic.id),
+      { body: 'Hallo?' },
+      403,
+      'forum_blocked',
+    );
+    // The block comes before a mute, and the team is never kept out.
+    await ok(page.who, 'PUT', restraintUrl(page, writer.userId), { kind: 'muted', days: 1 });
+    expect(
+      (await ok<Person>(page.who, 'GET', `${peopleUrl(page)}/${writer.userId}`)).restraint,
+    ).toEqual({
+      kind: 'blocked',
+    });
+    await answer(page.who, page, topic.id, 'Das Team schreibt weiter.');
+
+    // The team's list: whom it keeps out now.
+    const muted = await follower(page, 'Noah B.');
+    await startTopic(muted.who, page, forumId);
+    tick();
+    await ok(page.who, 'PUT', restraintUrl(page, muted.userId), { kind: 'muted', days: 30 });
+    const list = await ok<{ people: Person[]; total: number }>(page.who, 'GET', peopleUrl(page));
+    expect(list.total).toBe(2);
+    expect(list.people.map((person) => [person.name, person.restraint?.kind])).toEqual([
+      ['Noah B.', 'muted'],
+      ['Lea M.', 'blocked'],
+    ]);
+    await refused(writer.who, 'GET', peopleUrl(page), undefined, 404, 'not_found');
+
+    // Lifting lets them write again, in the inbox too.
+    await ok(page.who, 'DELETE', restraintUrl(page, writer.userId));
+    expect(await client.inboxBlock.count({ where: { userId: writer.userId } })).toBe(0);
+    expect(await client.forumMute.count({ where: { userId: writer.userId } })).toBe(0);
+    await answer(writer.who, page, topic.id, 'Wieder da.');
+    // Someone who is no fan of the forum is not found.
+    await refused(
+      page.who,
+      'GET',
+      `${peopleUrl(page)}/${page.ownerId}`,
+      undefined,
+      404,
+      'not_found',
+    );
+    await refused(
+      page.who,
+      'DELETE',
+      restraintUrl(page, 'keine-person'),
+      undefined,
+      404,
+      'not_found',
+    );
   });
 });

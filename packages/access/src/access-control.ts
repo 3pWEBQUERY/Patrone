@@ -4,6 +4,7 @@ import {
   PAID_SOURCES,
   areaChoices,
   decideAccess,
+  forumRestraintOf,
   holdsPaidTier,
   isAreaOn,
   isClaimHash,
@@ -17,6 +18,7 @@ import {
   type AccessRule,
   type CreatorRole,
   type EntitlementFact,
+  type ForumRestraint,
   type ResourceType,
   type Viewer,
   type WriteTerms,
@@ -394,6 +396,13 @@ export interface ForumRights {
   readonly read: AccessResult;
   readonly start: AccessResult;
   readonly reply: AccessResult;
+  /**
+   * What keeps the viewer from writing in this forum (F-95 point 4): the
+   * page's block or a mute in the forum. Reading stays open; starting a
+   * topic and answering, and with them rating and voting, are refused.
+   * Null for the free and for the team, which is never kept out.
+   */
+  readonly restraint: ForumRestraint | null;
 }
 
 /** Which members of a creator to list (ST-4). */
@@ -598,6 +607,22 @@ const NO_FACTS: Facts = Object.freeze({ entitlements: [], creatorRole: null });
  * memberships begun, with its purchase key in the last `guestDays` days,
  * and no role.
  */
+/** What keeps this person from writing in the creator's forum now, if anything. */
+async function restraintOf(
+  tenant: TenantDb,
+  userId: string,
+  at: Date,
+): Promise<ForumRestraint | null> {
+  const [blocks, mute] = await Promise.all([
+    tenant.inboxBlock.count({ where: { userId } }),
+    tenant.forumMute.findFirst({
+      where: { userId, mutedUntil: { gt: at } },
+      select: { mutedUntil: true },
+    }),
+  ]);
+  return forumRestraintOf({ blocked: blocks > 0, mutedUntil: mute?.mutedUntil ?? null }, at);
+}
+
 async function factsOf(
   tenant: TenantDb,
   viewer: Viewer,
@@ -1177,7 +1202,12 @@ export function createAccessControl({
     },
 
     async forumRights(viewer, creatorId, forumIds) {
-      const none: ForumRights = { read: NOT_FOUND, start: NOT_FOUND, reply: NOT_FOUND };
+      const none: ForumRights = {
+        read: NOT_FOUND,
+        start: NOT_FOUND,
+        reply: NOT_FOUND,
+        restraint: null,
+      };
       const answers = new Map<string, ForumRights>(forumIds.map((id) => [id, none]));
       if (!isUuid(creatorId) || !wellFormed(viewer)) return answers;
       const ids = [...new Set(forumIds.filter(isUuid))];
@@ -1187,6 +1217,13 @@ export function createAccessControl({
       const [gates, gate] = await Promise.all([forumGatesOf(tenant, ids, false), pageGate(tenant)]);
       if (gates.size === 0) return answers;
       const facts = await factsOf(tenant, viewer, 'forum', [...gates.keys()], at, guestDays);
+      // The page's block holds in its forum too, and a mute holds there
+      // alone (F-95 point 4); the team is never kept out of its own forum.
+      const restraint =
+        viewer.kind === 'user' && facts.creatorRole === null
+          ? await restraintOf(tenant, viewer.userId, at)
+          : null;
+      const kept: AccessResult = { allowed: false, reason: 'no_entitlement' };
       const decide = (id: string, rules: readonly AccessRule[]) =>
         decideAccess({
           viewer,
@@ -1207,9 +1244,15 @@ export function createAccessControl({
         const write = (writeRules: readonly AccessRule[]): AccessResult => {
           if (viewer.kind !== 'user') return { allowed: false, reason: 'sign_in_required' };
           if (!read.allowed) return read;
-          return decide(id, writeRules);
+          const answer = decide(id, writeRules);
+          return answer.allowed && restraint !== null ? kept : answer;
         };
-        answers.set(id, { read, start: write(rules.start), reply: write(rules.reply) });
+        answers.set(id, {
+          read,
+          start: write(rules.start),
+          reply: write(rules.reply),
+          restraint: read.allowed ? restraint : null,
+        });
       }
       return answers;
     },

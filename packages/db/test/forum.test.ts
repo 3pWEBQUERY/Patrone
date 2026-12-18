@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { controversy, popularRank } from '@aera/domain';
 import { DbRuleViolation, isUniqueViolation, translateDbError } from '../src/errors.js';
+import { liftForumMute, muteInForum } from '../src/forum-mutes.js';
 import { createCreator, createUser, useDatabase } from './helpers.js';
 
 /** The value, which the test has just made sure is there. */
@@ -1188,5 +1189,66 @@ describe('what waits for the team (F-95 points 2 and 3)', () => {
     await expect(
       s.tenant.forumTopic.update({ where: whereTopic, data: { heldAt: null, heldReason: null } }),
     ).resolves.toMatchObject({ heldAt: null });
+  });
+});
+
+describe('muting in the forum (F-95 point 4)', () => {
+  it('mutes a fan for a while, again with a new end, and lifts it', async () => {
+    const s = await scene();
+    const at = new Date();
+    await muteInForum(s.tenant, {
+      userId: s.fan.id,
+      mutedBy: s.owner.id,
+      until: new Date(at.getTime() + DAY),
+      at,
+    });
+    await muteInForum(s.tenant, {
+      userId: s.fan.id,
+      mutedBy: s.owner.id,
+      until: new Date(at.getTime() + 7 * DAY),
+      at,
+    });
+    const rows = await s.tenant.forumMute.findMany({ where: { userId: s.fan.id } });
+    expect(rows.map((row) => row.mutedUntil.getTime())).toEqual([at.getTime() + 7 * DAY]);
+    // Another page's forum is not muted.
+    const other = await scene();
+    expect(await other.tenant.forumMute.count({ where: { userId: s.fan.id } })).toBe(0);
+    expect(await liftForumMute(other.tenant, s.fan.id)).toBe(false);
+    expect(await liftForumMute(s.tenant, 'keine-person')).toBe(false);
+    expect(await liftForumMute(s.tenant, s.fan.id)).toBe(true);
+    expect(await liftForumMute(s.tenant, s.fan.id)).toBe(false);
+  });
+
+  it('refuses a mute of the team, by someone outside it, or of more than 30 days', async () => {
+    const s = await scene();
+    const at = new Date();
+    const until = new Date(at.getTime() + DAY);
+    expect(
+      await ruleOf(muteInForum(s.tenant, { userId: s.owner.id, mutedBy: s.owner.id, until, at })),
+    ).toBe('forumChange');
+    const stranger = await createUser(ctx.client);
+    expect(
+      await ruleOf(muteInForum(s.tenant, { userId: s.fan.id, mutedBy: stranger.id, until, at })),
+    ).toBe('forumChange');
+    const row = (data: { mutedUntil: Date; createdAt: Date }) =>
+      s.tenant.forumMute.create({
+        data: { creatorId: s.creatorId, userId: s.fan.id, mutedBy: s.owner.id, ...data },
+      });
+    expect(await checkOf(row({ createdAt: at, mutedUntil: at }))).toMatch(
+      /forum_mutes_until_valid/,
+    );
+    expect(
+      await checkOf(row({ createdAt: at, mutedUntil: new Date(at.getTime() + 31 * DAY) })),
+    ).toMatch(/forum_mutes_until_valid/);
+    await row({ createdAt: at, mutedUntil: new Date(at.getTime() + 30 * DAY) });
+    // A mute stays with its page and person.
+    expect(
+      await ruleOf(
+        s.tenant.forumMute.update({
+          where: { creatorId_userId: { creatorId: s.creatorId, userId: s.fan.id } },
+          data: { userId: stranger.id },
+        }),
+      ),
+    ).toBe('forumChange');
   });
 });

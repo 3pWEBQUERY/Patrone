@@ -707,6 +707,22 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     quality: 80,
     caret: 'initial',
   });
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Beiträge freigeben' })).toBeHidden();
+  // Part 6b-2c: «Stummschalten» on a fan's topic, 7 days chosen.
+  await page.getByRole('link', { name: 'Preset-Paket auf dem Handy nutzen?' }).click();
+  await page.locator('[data-forum-restrain="topic"]').click();
+  const restrain = page.getByRole('dialog', { name: /stummschalten$/ });
+  await restrain.getByRole('radio', { name: '7 Tage' }).check();
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}forum-stummschalten-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
+  await page.keyboard.press('Escape');
+  await expect(restrain).toBeHidden();
 
   // The member on the page: the tab «Forum», then the question with its answers.
   await asker.page.emulateMedia({ reducedMotion: 'reduce' });

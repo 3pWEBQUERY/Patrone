@@ -33,10 +33,19 @@ export interface FanForum {
   readonly reply: ForumRefusal;
 }
 
+/**
+ * What keeps a fan from writing in the forum (F-95 point 4): the page's
+ * block, or a mute in the forum until a time. They read on.
+ */
+export type ForumRestraint =
+  { readonly kind: 'blocked' } | { readonly kind: 'muted'; readonly until: string };
+
 export interface ForumMe {
   readonly signedIn: boolean;
   /** Writes under the page's name. */
   readonly team: boolean;
+  /** Null for the free and for the team. */
+  readonly restraint: ForumRestraint | null;
   /** Chosen before a fan's first topic or answer; null until then. */
   readonly displayName: string | null;
 }
@@ -86,9 +95,13 @@ export interface ForumModeration {
   readonly words: readonly string[];
   /** «Neue Mitglieder: erster Beitrag wird geprüft». */
   readonly firstPostReview: boolean;
+  /** Fans blocked or muted now (F-95 point 4). */
+  readonly restrained: number;
 }
 
 export interface ForumAuthor {
+  /** The fan, for the team alone: whom it mutes or blocks; null otherwise. */
+  readonly person: string | null;
   /** The display name, or the page's name for the team; null once the account is gone. */
   readonly name: string | null;
   readonly creator: boolean;
@@ -273,6 +286,33 @@ export function wordsFromText(text: string): string[] {
     .filter((line) => line !== '');
 }
 
+/** A fan the team keeps out of writing, or could (F-95 point 4). */
+export interface ForumPerson {
+  readonly id: string;
+  /** The display name, else the e-mail address. */
+  readonly name: string;
+  readonly restraint: ForumRestraint | null;
+}
+
+export interface ForumPeopleView {
+  /** Those blocked or muted now, the newest first. */
+  readonly people: readonly ForumPerson[];
+  readonly total: number;
+}
+
+/** What the team chooses in «Stummschalten»: a mute of so many days, or the page's block. */
+export type RestraintChoice = '1' | '7' | '30' | 'blocked';
+
+export const RESTRAINT_CHOICES: readonly RestraintChoice[] = ['1', '7', '30', 'blocked'];
+
+export function restraintBody(
+  choice: RestraintChoice,
+): { kind: 'blocked' } | { kind: 'muted'; days: 1 | 7 | 30 } {
+  return choice === 'blocked'
+    ? { kind: 'blocked' }
+    : { kind: 'muted', days: Number(choice) as 1 | 7 | 30 };
+}
+
 export type MediaStatus = 'awaiting_upload' | 'processing' | 'ready' | 'rejected';
 
 // ── Paths ──────────────────────────────────────────────────────────────
@@ -347,6 +387,11 @@ export const forumPaths = {
     `/v1/creators/${creatorId}/studio/forum/held/${kind}/${id}/release`,
   declineHeld: (creatorId: string, kind: 'topic' | 'reply', id: string) =>
     `/v1/creators/${creatorId}/studio/forum/held/${kind}/${id}/decline`,
+  people: (creatorId: string) => `/v1/creators/${creatorId}/studio/forum/people`,
+  person: (creatorId: string, userId: string) =>
+    `/v1/creators/${creatorId}/studio/forum/people/${userId}`,
+  restraint: (creatorId: string, userId: string) =>
+    `/v1/creators/${creatorId}/studio/forum/people/${userId}/restraint`,
   media: (creatorId: string) => `/v1/creators/${creatorId}/forum/media`,
   mediaOne: (creatorId: string, mediaId: string) =>
     `/v1/creators/${creatorId}/forum/media/${mediaId}`,
@@ -524,7 +569,7 @@ export function withoutReply(view: RepliesView, replyId: string): RepliesView {
           body: null,
           canDelete: false,
           mine: false,
-          author: { name: null, creator: false, tier: null },
+          author: { person: null, name: null, creator: false, tier: null },
         }
       : reply,
   );
@@ -637,6 +682,8 @@ export const FORUM_ERRORS = [
   'forum_words_too_many',
   'forum_words_too_long',
   'forum_words_not_a_word',
+  'forum_blocked',
+  'forum_muted',
 ] as const;
 export type ForumError = (typeof FORUM_ERRORS)[number];
 

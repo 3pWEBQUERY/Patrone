@@ -4688,7 +4688,9 @@
       "report": "Melden",
       "reportLabel": "Antwort von {name} melden",
       "reportName": "Antwort von {name}",
-      "sentHeld": "Antwort gesendet. Sie wird geprüft und erscheint für alle, sobald das Team sie freigibt."
+      "sentHeld": "Antwort gesendet. Sie wird geprüft und erscheint für alle, sobald das Team sie freigibt.",
+      "restrain": "Stummschalten",
+      "restrainLabel": "{name} stummschalten oder sperren"
     },
     "composer": {
       "title": "Thema erstellen",
@@ -4803,7 +4805,9 @@
       "forum_held_gone": "Die Person hat den Beitrag schon gelöscht.",
       "forum_words_too_many": "Zu viele Einträge. Höchstens {max}.",
       "forum_words_too_long": "Ein Eintrag ist zu lang. Höchstens {max} Zeichen.",
-      "forum_words_not_a_word": "Ein Eintrag enthält weder Buchstaben noch Ziffern."
+      "forum_words_not_a_word": "Ein Eintrag enthält weder Buchstaben noch Ziffern.",
+      "forum_blocked": "Die Seite hat dich gesperrt. Lesen kannst du weiter, schreiben nicht mehr.",
+      "forum_muted": "Du bist im Forum stummgeschaltet. Lesen kannst du weiter."
     },
     "labelFilter": "Nach Kennzeichen filtern",
     "allLabels": "Alle Kennzeichen",
@@ -4945,7 +4949,41 @@
       "declineTopicTitle": "Thema ablehnen",
       "declineReplyTitle": "Antwort ablehnen",
       "declineLede": "Der Beitrag wird gelöscht und nie gezeigt. Die Person bekommt deine Begründung per E-Mail.",
-      "declineConfirm": "Beitrag ablehnen"
+      "declineConfirm": "Beitrag ablehnen",
+      "restrained": "{count, plural, one {# Person stummgeschaltet oder gesperrt} other {# Personen stummgeschaltet oder gesperrt}}",
+      "show": "Ansehen",
+      "showRestrained": "Stummgeschaltete und gesperrte Personen ansehen",
+      "stateBlocked": "Für die ganze Seite gesperrt.",
+      "stateMuted": "Im Forum stummgeschaltet bis {date}.",
+      "restrainTitle": "{name} stummschalten",
+      "restrainLede": "Im Forum liest die Person weiter, schreibt, wertet und stimmt aber nicht mehr ab. Melden und eigene Beiträge löschen kann sie weiter.",
+      "restrainHow": "Wie lange?",
+      "choices": {
+        "1": "1 Tag",
+        "7": "7 Tage",
+        "30": "30 Tage",
+        "blocked": "Sperren"
+      },
+      "muteNote": "Nur im Forum. Danach kann die Person von selbst wieder schreiben.",
+      "blockNote": "Die Sperre gilt für die ganze Seite, auch im Postfach, bis du sie aufhebst.",
+      "restrainMissing": "Wähl aus, wie lange.",
+      "mute": "Stummschalten",
+      "block": "Sperren",
+      "lift": "Aufheben",
+      "liftFor": "Für {name} aufheben",
+      "personLoading": "Wird geladen …",
+      "restrainDone": "{name}: {state}",
+      "lifted": "{name} kann wieder schreiben.",
+      "restrainedTitle": "Stummgeschaltet und gesperrt",
+      "restrainedLede": "Diese Personen lesen im Forum weiter, schreiben aber nichts. Die neusten zuerst.",
+      "restrainedEmpty": "Niemand ist stummgeschaltet oder gesperrt.",
+      "restrainedMore": "{count, plural, one {# weitere Person folgt} other {# weitere Personen folgen}}, sobald du hier jemanden freigibst."
+    },
+    "restraint": {
+      "blocked": "Die Seite hat dich gesperrt. Im Forum kannst du weiter lesen, aber nichts mehr schreiben, werten oder abstimmen.",
+      "muted": "Du bist bis {date} stummgeschaltet. Lesen kannst du weiter.",
+      "action": "Stummschalten",
+      "actionLabel": "{name} stummschalten oder sperren"
     }
   },
   "follow": {

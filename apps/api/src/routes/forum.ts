@@ -3,10 +3,15 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
 import {
+  blockFan,
+  conversationOfFan,
   DbRuleViolation,
   isUniqueViolation,
   isUuid,
+  liftForumMute,
+  muteInForum,
   translateDbError,
+  unblockFan,
   type Database,
   type TenantDb,
   type TenantModels,
@@ -74,6 +79,9 @@ import {
   topicImagesProblem,
   topicTitleProblem,
   TOPICS_PAGE_SIZE,
+  FORUM_RESTRAINTS_PAGE_SIZE,
+  forumMuteUntil,
+  forumRestraintOf,
   type ForumAudience,
   type ReplyOrder,
   type TopicKind,
@@ -86,6 +94,9 @@ import { withinLimit, type Limiter } from '../auth/limiter.js';
 import { viewerOf } from '../auth/session.js';
 import { ApiError, TooManyAttemptsError } from '../errors.js';
 import type { EmailOutbox } from '../email-outbox.js';
+import type { InboxEvents } from '../inbox-events.js';
+import type { InboxJobs } from '../inbox-jobs.js';
+import { announce } from './inbox.js';
 import type { MediaJobs } from '../media-jobs.js';
 import { notFound } from '../page-view.js';
 import { requireSwitchOn } from '../switches.js';
@@ -128,6 +139,13 @@ import { tierNames } from '../studio.js';
  *   this forum: «Wird geprüft». Until the team releases it, only its author
  *   and the team see it; nobody answers, votes on or reports it. Declined,
  *   it is deleted and its author told why.
+ *
+ * Part 6b-2c (F-95 point 4):
+ * - The page's block holds in its forum too: the person reads on, but
+ *   writes, rates and votes no more. The team blocks from the forum as from
+ *   the inbox, and lifts the block in either.
+ * - The team mutes a fan in the forum alone for 1, 7 or 30 days. The access
+ *   check decides both: the team itself is never kept out.
  */
 
 export interface ForumRouteDeps {
@@ -137,6 +155,8 @@ export interface ForumRouteDeps {
   storage: Storage;
   jobs: MediaJobs;
   emails: EmailOutbox;
+  inboxJobs: InboxJobs;
+  inboxEvents: InboxEvents;
   now: () => Date;
 }
 
@@ -190,6 +210,38 @@ const fanForumView = z.object({
 
 const labelView = z.object({ id: z.string(), name: z.string() });
 
+/** Blocked on the whole page, or muted in the forum until a time (F-95 point 4). */
+const restraintView = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('blocked') }),
+  z.object({ kind: z.literal('muted'), until: z.date() }),
+]);
+
+const personParams = creatorParams.extend({ userId: z.string() });
+
+/** A fan the team keeps out of writing, or could. */
+const personView = z.object({
+  id: z.string(),
+  /** The display name, else the e-mail address; the team must know whom. */
+  name: z.string(),
+  restraint: restraintView.nullable(),
+});
+
+const peopleView = z.object({
+  /** Those blocked or muted now, the newest first. */
+  people: z.array(personView),
+  /** All of them, also past this page. */
+  total: z.number().int(),
+});
+
+const restraintBody = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('muted'),
+    /** One of FORUM_MUTE_DAYS. */
+    days: z.union([z.literal(1), z.literal(7), z.literal(30)]),
+  }),
+  z.object({ kind: z.literal('blocked') }),
+]);
+
 const forumsView = z.object({
   forums: z.array(fanForumView),
   /** The labels of the forum, in their order (FO-7). */
@@ -208,12 +260,16 @@ const forumsView = z.object({
       words: z.array(z.string()),
       /** «Neue Mitglieder: erster Beitrag wird geprüft». */
       firstPostReview: z.boolean(),
+      /** Fans blocked or muted now (F-95 point 4). */
+      restrained: z.number().int(),
     })
     .nullable(),
   me: z.object({
     signedIn: z.boolean(),
     /** Writes under the page's name. */
     team: z.boolean(),
+    /** What keeps this person from writing here (F-95 point 4); null for the free. */
+    restraint: restraintView.nullable(),
     /** Needed before a fan's first topic or answer; null until chosen. */
     displayName: z.string().nullable(),
   }),
@@ -236,6 +292,11 @@ const forumsView = z.object({
 });
 
 const author = z.object({
+  /**
+   * The fan, for the team alone: whom it mutes or blocks (F-95 point 4).
+   * Null for anyone else and where the team wrote.
+   */
+  person: z.string().nullable(),
   /** The display name, or the page's name for the team; null once deleted. */
   name: z.string().nullable(),
   /** Written by the team under the page's name (FO-9). */
@@ -804,6 +865,25 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     throw notFound();
   }
 
+  /**
+   * Refuses a fan the team keeps out of writing (F-95 point 4), as the
+   * client should tell it; the access check has refused them already.
+   */
+  function requireFree(rights: ForumRights): void {
+    const { restraint } = rights;
+    if (restraint === null) return;
+    if (restraint.kind === 'blocked') {
+      throw new ApiError(403, 'forum_blocked', 'The page has blocked you from writing');
+    }
+    throw new ApiError(403, 'forum_muted', 'You are muted in this forum for now');
+  }
+
+  /** Who may write here: neither kept out nor refused by the area's rules. */
+  function requireWrite(rights: ForumRights, which: 'start' | 'reply'): void {
+    requireFree(rights);
+    require(rights[which]);
+  }
+
   /** A fan is named before writing; the team writes under the page's name. */
   async function writerName(reader: Reader, userId: string): Promise<void> {
     if (reader.team) return;
@@ -836,12 +916,14 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
   }
 
   function authorOf(
+    reader: Reader,
     row: { authorId: string; asCreator: boolean; author: { displayName: string | null } },
     removed: boolean,
     page: string | null,
     badges: ReadonlyMap<string, string>,
   ) {
     return {
+      person: reader.team && !row.asCreator ? row.authorId : null,
       name: removed ? null : row.asCreator ? page : row.author.displayName,
       creator: row.asCreator,
       tier: removed || row.asCreator ? null : (badges.get(row.authorId) ?? null),
@@ -866,7 +948,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       forumId: row.forumId,
       kind: row.kind,
       title: row.title ?? '',
-      author: authorOf(row, false, page, badges),
+      author: authorOf(reader, row, false, page, badges),
       createdAt: row.createdAt,
       replyCount: row.replyCount,
       lastReplyAt: row.lastReplyAt,
@@ -1029,6 +1111,102 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       tenant.forumReply.count({ where: HELD_REPLIES }),
     ]);
     return topics + replies;
+  }
+
+  /**
+   * The fans kept out of writing now, by person: blocked on the page or
+   * muted in its forum (F-95 point 4). The newest first.
+   */
+  async function restrainedPeople(tenant: TenantDb, at: Date) {
+    const user = { select: { displayName: true, email: true } } as const;
+    const [blocks, mutes] = await Promise.all([
+      tenant.inboxBlock.findMany({ select: { userId: true, createdAt: true, user } }),
+      tenant.forumMute.findMany({
+        where: { mutedUntil: { gt: at } },
+        select: { userId: true, mutedUntil: true, createdAt: true, user },
+      }),
+    ]);
+    const people = new Map<
+      string,
+      { name: string; since: Date; blocked: boolean; mutedUntil: Date | null }
+    >();
+    for (const block of blocks) {
+      people.set(block.userId, {
+        name: block.user.displayName ?? block.user.email,
+        since: block.createdAt,
+        blocked: true,
+        mutedUntil: null,
+      });
+    }
+    for (const mute of mutes) {
+      const known = people.get(mute.userId);
+      people.set(mute.userId, {
+        name: mute.user.displayName ?? mute.user.email,
+        since: known === undefined || mute.createdAt > known.since ? mute.createdAt : known.since,
+        blocked: known?.blocked ?? false,
+        mutedUntil: mute.mutedUntil,
+      });
+    }
+    return [...people]
+      .map(([id, person]) => ({
+        id,
+        name: person.name,
+        since: person.since,
+        restraint: forumRestraintOf(person, at),
+      }))
+      .sort((a, b) => b.since.getTime() - a.since.getTime() || a.id.localeCompare(b.id));
+  }
+
+  async function restrainedCount(tenant: TenantDb): Promise<number> {
+    return (await restrainedPeople(tenant, now())).length;
+  }
+
+  /**
+   * A fan of this page's forum, as the team sees them: someone who wrote
+   * in it as a fan, or whom the team keeps out already. Anyone else, the
+   * team and deleted accounts are not found.
+   */
+  async function forumPerson(tenant: TenantDb, creatorId: string, userId: string) {
+    if (!isUuid(userId)) throw notFound();
+    const account = { select: { displayName: true, email: true, anonymizedAt: true } } as const;
+    const [wrote, answered, block, mute, team] = await Promise.all([
+      tenant.forumTopic.findFirst({
+        where: { authorId: userId, asCreator: false },
+        select: { author: account },
+      }),
+      tenant.forumReply.findFirst({
+        where: { authorId: userId, asCreator: false },
+        select: { author: account },
+      }),
+      tenant.inboxBlock.findFirst({ where: { userId }, select: { user: account } }),
+      tenant.forumMute.findFirst({
+        where: { userId },
+        select: { mutedUntil: true, user: account },
+      }),
+      app.access.actsFor({ kind: 'user', userId }, creatorId),
+    ]);
+    const found = wrote?.author ?? answered?.author ?? block?.user ?? mute?.user ?? null;
+    if (found === null || found.anonymizedAt !== null || team !== null) throw notFound();
+    return {
+      id: userId,
+      name: found.displayName ?? found.email,
+      restraint: forumRestraintOf(
+        { blocked: block !== null, mutedUntil: mute?.mutedUntil ?? null },
+        now(),
+      ),
+    };
+  }
+
+  /** Tells an open inbox that the page's block changed, where the fan wrote there. */
+  async function blockChanged(
+    request: FastifyRequest,
+    tenant: TenantDb,
+    creatorId: string,
+    fanId: string,
+  ): Promise<void> {
+    const conversation = await conversationOfFan(tenant, fanId);
+    if (conversation === null) return;
+    await announce(deps, request.log, { creatorId, conversationId: conversation.id, fanId }, null);
   }
 
   /** A label of this page; a client error where there is none of that id. */
@@ -1404,14 +1582,17 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       // Labels and rules belong to a forum this reader finds: with no area
       // there for them (a draft page, a forum switched off), they get none.
       const shown = reader.team || rights.size > 0;
-      const [labels, settings, openReports, held] = shown
+      const [labels, settings, openReports, held, restrained] = shown
         ? await Promise.all([
             labelsOf(reader.tenant),
             settingsOf(reader.tenant, creatorId),
             reader.team ? reader.tenant.forumReport.count({ where: { status: 'open' } }) : null,
             reader.team ? heldCount(reader.tenant) : 0,
+            reader.team ? restrainedCount(reader.tenant) : 0,
           ])
-        : [[], NO_SETTINGS, null, 0];
+        : [[], NO_SETTINGS, null, 0, 0];
+      const restraint =
+        [...rights.values()].find((found) => found.restraint !== null)?.restraint ?? null;
       return {
         forums: rows.flatMap((row) => {
           const found = rights.get(row.id);
@@ -1440,8 +1621,9 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
                 filter: settings.filterOn,
                 words: settings.filterWords,
                 firstPostReview: settings.firstPostReview,
+                restrained,
               },
-        me: { signedIn: reader.userId !== null, team: reader.team, displayName },
+        me: { signedIn: reader.userId !== null, team: reader.team, restraint, displayName },
         limits: {
           titleMaxLength: TOPIC_TITLE_MAX_LENGTH,
           bodyMaxLength: TOPIC_BODY_MAX_LENGTH,
@@ -1600,7 +1782,10 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       canVote: shown && rights.reply.allowed && !own && topic.closedAt === null,
       canDelete: own,
       canModerate: shown && reader.team,
-      canChooseAnswer: shown && mayChooseAnswer({ team: reader.team, isAuthor: own }),
+      canChooseAnswer:
+        shown &&
+        (reader.team || rights.restraint === null) &&
+        mayChooseAnswer({ team: reader.team, isAuthor: own }),
       canReport: shown && !own && !reader.team,
       answerReplyId: topic.answerReplyId,
       forum: area,
@@ -1646,7 +1831,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const userId = signedIn(reader);
       const body = request.body;
       const rights = await rightsOf(reader, creatorId, body.forumId);
-      require(rights.start);
+      requireWrite(rights, 'start');
       await requireSwitchOn(db, 'forum');
       await writerName(reader, userId);
 
@@ -1822,6 +2007,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       ) {
         throw new ApiError(403, 'topic_team_only', 'Only the team pins, closes and announces');
       }
+      if (labelId !== undefined && !reader.team) requireFree(rights);
       if (labelId !== undefined && !reader.team && !own) {
         throw new ApiError(
           403,
@@ -1885,6 +2071,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       require(rights.read);
       requireShown(topic);
       await requireSwitchOn(db, 'forum');
+      if (!reader.team) requireFree(rights);
       if (!mayChooseAnswer({ team: reader.team, isAuthor: topic.authorId === userId })) {
         throw new ApiError(
           403,
@@ -1937,7 +2124,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const reader = await readerOf(request, creatorId);
       const userId = signedIn(reader);
       const { topic, rights } = await topicOf(reader, creatorId, topicId);
-      require(rights.reply);
+      requireWrite(rights, 'reply');
       requireShown(topic);
       await requireSwitchOn(db, 'forum');
       if (topic.closedAt !== null) throw conflict('topic_closed', 'The topic is closed');
@@ -1977,7 +2164,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const reader = await readerOf(request, creatorId);
       const userId = signedIn(reader);
       const { topic, rights } = await topicOf(reader, creatorId, topicId);
-      require(rights.reply);
+      requireWrite(rights, 'reply');
       requireShown(topic);
       await requireSwitchOn(db, 'forum');
       if (topic.closedAt !== null) throw conflict('topic_closed', 'The topic is closed');
@@ -2104,7 +2291,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
               id: row.id,
               parentId: row.parentId,
               depth: row.depth,
-              author: authorOf(row, removed, name, badges),
+              author: authorOf(reader, row, removed, name, badges),
               body: removed ? null : row.body,
               createdAt: row.createdAt,
               score: row.score,
@@ -2144,7 +2331,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const reader = await readerOf(request, creatorId);
       const userId = signedIn(reader);
       const { topic, rights } = await topicOf(reader, creatorId, topicId);
-      require(rights.reply);
+      requireWrite(rights, 'reply');
       requireShown(topic);
       await requireSwitchOn(db, 'forum');
       if (topic.closedAt !== null) throw conflict('topic_closed', 'The topic takes no new answers');
@@ -2192,7 +2379,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         id: row.id,
         parentId: row.parentId,
         depth: row.depth,
-        author: authorOf(row, false, name, badges),
+        author: authorOf(reader, row, false, name, badges),
         body: row.body,
         createdAt: row.createdAt,
         score: row.score,
@@ -2254,7 +2441,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const reader = await readerOf(request, creatorId);
       const userId = signedIn(reader);
       const { topic, rights } = await topicOf(reader, creatorId, topicId);
-      require(rights.reply);
+      requireWrite(rights, 'reply');
       requireShown(topic);
       await requireSwitchOn(db, 'forum');
       if (topic.closedAt !== null) throw conflict('topic_closed', 'The topic is closed');
@@ -2952,6 +3139,115 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
 
   // ── Pictures of a topic ────────────────────────────────────────────
 
+  app.get(
+    '/v1/creators/:creatorId/studio/forum/people',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'The fans blocked or muted now, for the team (F-95 point 4)',
+        params: creatorParams,
+        response: { 200: peopleView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const tenant = await teamOf(request, request.params.creatorId);
+      const people = await restrainedPeople(tenant, now());
+      return {
+        people: people
+          .slice(0, FORUM_RESTRAINTS_PAGE_SIZE)
+          .map(({ id, name, restraint }) => ({ id, name, restraint })),
+        total: people.length,
+      };
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/studio/forum/people/:userId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'A fan of the forum and what keeps them from writing, for the team',
+        params: personParams,
+        response: { 200: personView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId, userId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      return forumPerson(tenant, creatorId, userId);
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/studio/forum/people/:userId/restraint',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary:
+          'Mutes a fan in the forum for 1, 7 or 30 days, or blocks them on the page (F-95 point 4)',
+        params: personParams,
+        body: restraintBody,
+        response: { 200: personView },
+      },
+    },
+    async (request) => {
+      const { creatorId, userId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const actor = viewerOf(request).user.id;
+      await forumPerson(tenant, creatorId, userId);
+      await requireSwitchOn(db, 'forum');
+      const at = now();
+      const body = request.body;
+      if (body.kind === 'blocked') {
+        // The page's block, as the inbox sets it: it holds there too.
+        if (await blockFan(tenant, { userId, blockedBy: actor, at })) {
+          await blockChanged(request, tenant, creatorId, userId);
+        }
+      } else {
+        try {
+          await muteInForum(tenant, {
+            userId,
+            mutedBy: actor,
+            until: forumMuteUntil(at, body.days),
+            at,
+          });
+        } catch (error) {
+          if (error instanceof DbRuleViolation) throw notFound();
+          throw error;
+        }
+      }
+      return forumPerson(tenant, creatorId, userId);
+    },
+  );
+
+  app.delete(
+    '/v1/creators/:creatorId/studio/forum/people/:userId/restraint',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: "Lets a fan write again: lifts the mute and the page's block",
+        params: personParams,
+        response: { 200: personView },
+      },
+    },
+    async (request) => {
+      const { creatorId, userId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      await forumPerson(tenant, creatorId, userId);
+      await liftForumMute(tenant, userId);
+      if (await unblockFan(tenant, userId)) {
+        await blockChanged(request, tenant, creatorId, userId);
+      }
+      return forumPerson(tenant, creatorId, userId);
+    },
+  );
+
   app.post(
     '/v1/creators/:creatorId/forum/media',
     {
@@ -2976,6 +3272,8 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       );
       // Only who may start a topic somewhere here uploads its pictures.
       if (![...rights.values()].some((right) => right.start.allowed)) {
+        const kept = [...rights.values()].find((right) => right.restraint !== null);
+        if (kept !== undefined) requireFree(kept);
         throw new ApiError(403, 'no_access', 'You may not start a topic here');
       }
       await requireSwitchOn(db, 'uploads');

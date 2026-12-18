@@ -19,7 +19,13 @@ import { useGeneralError } from '../onboarding/steps/common';
 import {
   forumPaths,
   isForumError,
+  RESTRAINT_CHOICES,
+  restraintBody,
   wordsFromText,
+  type ForumPeopleView,
+  type ForumPerson,
+  type ForumRestraint,
+  type RestraintChoice,
   type ForumsView,
   type HeldItem,
   type HeldView,
@@ -40,6 +46,10 @@ import styles from './Forum.module.css';
  * What the word filter finds, and the first post of a person where the team
  * asks for it, waits for the team (F-95 points 2 and 3): «Freigeben» shows
  * it to everyone, «Ablehnen» deletes it with a reason the author gets.
+ *
+ * The team keeps a fan out of writing (F-95 point 4): «Stummschalten» in the
+ * forum alone for 1, 7 or 30 days, or the page's block, which holds in the
+ * inbox too. The person reads on.
  */
 
 /** What a fan reports: a topic, or an answer in it. */
@@ -219,6 +229,7 @@ export function ModerationCard({
   forums,
   onReview,
   onReviewHeld,
+  onReviewPeople,
   onEditWords,
   onChanged,
 }: {
@@ -227,6 +238,7 @@ export function ModerationCard({
   forums: ForumsView;
   onReview: () => void;
   onReviewHeld: () => void;
+  onReviewPeople: () => void;
   onEditWords: () => void;
   /** A switch was saved: the board and the card follow. */
   onChanged: (text: string) => void;
@@ -237,6 +249,7 @@ export function ModerationCard({
   const moderation = forums.moderation;
   const open = moderation?.openReports ?? 0;
   const held = moderation?.held ?? 0;
+  const restrained = moderation?.restrained ?? 0;
   // The switch follows at once and keeps what was saved; the board's next
   // load says the same.
   const [saved, setSaved] = useState<Partial<Record<'filter' | 'firstPostReview', boolean>>>({});
@@ -296,6 +309,20 @@ export function ModerationCard({
               data-held-review=""
             >
               {t('review')}
+            </Button>
+          </p>
+        )}
+        {restrained > 0 && (
+          <p className={styles.sideRow}>
+            <span data-restrained={restrained}>{t('restrained', { count: restrained })}</span>
+            <Button
+              variant="line"
+              size="small"
+              aria-label={t('showRestrained')}
+              onClick={onReviewPeople}
+              data-restrained-show=""
+            >
+              {t('show')}
             </Button>
           </p>
         )}
@@ -969,6 +996,298 @@ function RemoveDialog({
           }}
         />
       </form>
+    </Dialog>
+  );
+}
+
+/** A fan the team chose from a topic or an answer. */
+export interface RestraintSubject {
+  readonly userId: string;
+  readonly name: string;
+}
+
+/** How long a mute holds, or that the page blocks: «bis 25. Dez. 2026, 14:30». */
+function useRestraintText() {
+  const t = useTranslations('forum.moderation');
+  const format = useFormatter();
+  return useCallback(
+    (restraint: ForumRestraint) =>
+      restraint.kind === 'blocked'
+        ? t('stateBlocked')
+        : t('stateMuted', {
+            date: format.dateTime(new Date(restraint.until), {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+            }),
+          }),
+    [format, t],
+  );
+}
+
+/**
+ * «Stummschalten» on a fan's topic or answer (F-95 point 4): for 1, 7 or
+ * 30 days in the forum, or the page's block. Where the person is kept out
+ * already, the dialog says how and offers «Aufheben».
+ */
+export function RestrainDialog({
+  creatorId,
+  csrfToken,
+  subject,
+  onClose,
+  onDone,
+}: {
+  creatorId: string;
+  csrfToken: string;
+  subject: RestraintSubject;
+  onClose: () => void;
+  /** Saved: what to announce. */
+  onDone: (text: string) => void;
+}) {
+  const t = useTranslations('forum.moderation');
+  const common = useTranslations('common');
+  const general = useGeneralError();
+  const stateOf = useRestraintText();
+  const [person, setPerson] = useState<ForumPerson | null>(null);
+  const [choice, setChoice] = useState<RestraintChoice | null>(null);
+  const [choiceError, setChoiceError] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const formId = useId();
+
+  useEffect(() => {
+    let current = true;
+    void callApi<ForumPerson>(forumPaths.person(creatorId, subject.userId)).then((result) => {
+      if (!current) return;
+      if (result.ok) setPerson(result.data);
+      else setProblem(general(result.code));
+    });
+    return () => {
+      current = false;
+    };
+  }, [creatorId, general, subject.userId]);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (choice === null) {
+      setChoiceError(t('restrainMissing'));
+      return;
+    }
+    setBusy(true);
+    setProblem(null);
+    const result = await callApi<ForumPerson>(forumPaths.restraint(creatorId, subject.userId), {
+      method: 'PUT',
+      csrfToken,
+      body: restraintBody(choice),
+    });
+    setBusy(false);
+    if (!result.ok) {
+      setProblem(general(result.code));
+      return;
+    }
+    const saved = result.data.restraint;
+    onDone(
+      saved === null
+        ? t('lifted', { name: subject.name })
+        : t('restrainDone', { name: subject.name, state: stateOf(saved) }),
+    );
+  }
+
+  async function lift() {
+    setBusy(true);
+    setProblem(null);
+    const result = await callApi<ForumPerson>(forumPaths.restraint(creatorId, subject.userId), {
+      method: 'DELETE',
+      csrfToken,
+    });
+    setBusy(false);
+    if (result.ok) onDone(t('lifted', { name: subject.name }));
+    else setProblem(general(result.code));
+  }
+
+  const current = person?.restraint ?? null;
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('restrainTitle', { name: subject.name })}
+      lede={t('restrainLede')}
+      closeLabel={common('close')}
+      actions={
+        <>
+          <Button variant="line" onClick={onClose}>
+            {common('cancel')}
+          </Button>
+          {current !== null && (
+            <Button
+              variant="line"
+              disabled={busy}
+              onClick={() => void lift()}
+              data-restraint-lift=""
+            >
+              {t('lift')}
+            </Button>
+          )}
+          <Button
+            type="submit"
+            form={formId}
+            variant="black"
+            disabled={busy || person === null}
+            data-restraint-save=""
+          >
+            {choice === 'blocked' ? t('block') : t('mute')}
+          </Button>
+        </>
+      }
+    >
+      {person === null && problem === null && <p className={styles.note}>{t('personLoading')}</p>}
+      {current !== null && (
+        <p className={styles.note} data-restraint-state={current.kind}>
+          {stateOf(current)}
+        </p>
+      )}
+      {person !== null && (
+        <form
+          id={formId}
+          className={styles.reportForm}
+          noValidate
+          onSubmit={(event) => void save(event)}
+        >
+          <div>
+            <ChipGroup<RestraintChoice | ''>
+              legend={t('restrainHow')}
+              options={RESTRAINT_CHOICES.map((value) => ({
+                value,
+                label: t(`choices.${value}`),
+              }))}
+              value={choice ?? ''}
+              onChange={(next) => {
+                if (next === '') return;
+                setChoice(next);
+                setChoiceError(null);
+              }}
+            />
+            {choice === 'blocked' && <p className={styles.note}>{t('blockNote')}</p>}
+            {choice !== null && choice !== 'blocked' && (
+              <p className={styles.note}>{t('muteNote')}</p>
+            )}
+            {choiceError !== null && (
+              <p className={styles.problem} role="alert">
+                {choiceError}
+              </p>
+            )}
+          </div>
+        </form>
+      )}
+      {problem !== null && (
+        <p className={styles.problem} role="alert">
+          {problem}
+        </p>
+      )}
+    </Dialog>
+  );
+}
+
+/** «Stummgeschaltet und gesperrt»: whom the team keeps out now, each with «Aufheben». */
+export function RestrainedList({
+  creatorId,
+  csrfToken,
+  onClose,
+  onDone,
+}: {
+  creatorId: string;
+  csrfToken: string;
+  onClose: () => void;
+  /** Someone may write again: what to announce. */
+  onDone: (text: string) => void;
+}) {
+  const t = useTranslations('forum.moderation');
+  const common = useTranslations('common');
+  const general = useGeneralError();
+  const stateOf = useRestraintText();
+  const [view, setView] = useState<ForumPeopleView | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    void callApi<ForumPeopleView>(forumPaths.people(creatorId)).then((result) => {
+      if (!current) return;
+      if (result.ok) setView(result.data);
+      else setProblem(general(result.code));
+    });
+    return () => {
+      current = false;
+    };
+  }, [creatorId, general, version]);
+
+  async function lift(person: ForumPerson) {
+    setBusy(person.id);
+    setProblem(null);
+    const result = await callApi<ForumPerson>(forumPaths.restraint(creatorId, person.id), {
+      method: 'DELETE',
+      csrfToken,
+    });
+    setBusy(null);
+    if (!result.ok) {
+      setProblem(general(result.code));
+      return;
+    }
+    setVersion((now) => now + 1);
+    onDone(t('lifted', { name: person.name }));
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={t('restrainedTitle')}
+      lede={t('restrainedLede')}
+      closeLabel={common('close')}
+      actions={
+        <Button variant="black" onClick={onClose}>
+          {common('close')}
+        </Button>
+      }
+    >
+      {view === null ? (
+        problem === null && <p className={styles.note}>{t('personLoading')}</p>
+      ) : view.people.length === 0 ? (
+        <p className={styles.note}>{t('restrainedEmpty')}</p>
+      ) : (
+        <ul className={styles.queue} data-restrained-list="">
+          {view.people.map((person) => (
+            <li key={person.id} className={styles.sideRow} data-restrained-person={person.id}>
+              <span>
+                <strong>{person.name}</strong>
+                <br />
+                <span className={styles.note}>
+                  {person.restraint === null ? '' : stateOf(person.restraint)}
+                </span>
+              </span>
+              <Button
+                variant="line"
+                size="small"
+                disabled={busy !== null}
+                aria-label={t('liftFor', { name: person.name })}
+                onClick={() => void lift(person)}
+              >
+                {t('lift')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {view !== null && view.total > view.people.length && (
+        <p className={styles.note}>
+          {t('restrainedMore', { count: view.total - view.people.length })}
+        </p>
+      )}
+      {problem !== null && (
+        <p className={styles.problem} role="alert">
+          {problem}
+        </p>
+      )}
     </Dialog>
   );
 }

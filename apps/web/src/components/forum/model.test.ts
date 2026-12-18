@@ -21,6 +21,8 @@ import {
   type TopicSummary,
   type TopicView,
   wordsFromText,
+  restraintBody,
+  RESTRAINT_CHOICES,
 } from './model';
 
 const ID = '0b6c4a52-1d5e-4c1f-9a3b-2f7e8d9c0a11';
@@ -30,7 +32,7 @@ function reply(id: string, parentId: string | null, extra: Partial<ReplyView> = 
     id,
     parentId,
     depth: 0,
-    author: { name: 'Ruth', creator: false, tier: null },
+    author: { person: null, name: 'Ruth', creator: false, tier: null },
     body: `Text ${id}`,
     createdAt: '2026-12-18T10:00:00.000Z',
     score: 0,
@@ -52,7 +54,7 @@ function topic(id: string): TopicSummary {
     forumId: 'f',
     kind: 'text',
     title: id,
-    author: { name: 'Ruth', creator: false, tier: null },
+    author: { person: null, name: 'Ruth', creator: false, tier: null },
     createdAt: '2026-12-18T10:00:00.000Z',
     replyCount: 0,
     lastReplyAt: null,
@@ -284,5 +286,16 @@ describe('summaryPart', () => {
       replyCount: 2,
     });
     expect(entry).not.toHaveProperty('body');
+  });
+});
+
+describe('«Stummschalten» (F-95 point 4)', () => {
+  it("sends a mute of 1, 7 or 30 days, or the page's block", () => {
+    expect(RESTRAINT_CHOICES.map(restraintBody)).toEqual([
+      { kind: 'muted', days: 1 },
+      { kind: 'muted', days: 7 },
+      { kind: 'muted', days: 30 },
+      { kind: 'blocked' },
+    ]);
   });
 });

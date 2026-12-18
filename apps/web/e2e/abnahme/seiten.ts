@@ -479,6 +479,12 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'forum.spec.ts',
         test: 'the filter and the first post wait for the team, which releases or declines (Teil 6b-2b, F-95)',
       },
+      {
+        state:
+          '«Forum»: a muted fan and a blocked fan read on, with the note why they write no more (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'the team mutes a fan for days or blocks them; they read on (Teil 6b-2c, F-95)',
+      },
     ],
   },
   {
@@ -651,6 +657,12 @@ export const PAGES: readonly PageEntry[] = [
           '«Community» › «Forum»: the two switches, «Wörter bearbeiten», «Beiträge freigeben» with «Freigeben» and «Ablehnen» (F-95)',
         spec: 'forum.spec.ts',
         test: 'the filter and the first post wait for the team, which releases or declines (Teil 6b-2b, F-95)',
+      },
+      {
+        state:
+          '«Community» › «Forum»: «Stummschalten» with 1, 7 or 30 days or «Sperren», the list with «Aufheben» (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'the team mutes a fan for days or blocks them; they read on (Teil 6b-2c, F-95)',
       },
       {
         state: 'a failed payment of a member',

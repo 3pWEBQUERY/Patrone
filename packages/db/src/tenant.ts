@@ -103,6 +103,7 @@ const SCOPE_FIELD = {
   ForumTopicVote: 'creatorId',
   ForumReplyVote: 'creatorId',
   ForumSettings: 'creatorId',
+  ForumMute: 'creatorId',
   ForumLabel: 'creatorId',
   ForumReport: 'creatorId',
 } as const satisfies Record<string, string>;
@@ -158,6 +159,7 @@ export const TENANT_DELEGATES = [
   'forumTopicVote',
   'forumReplyVote',
   'forumSettings',
+  'forumMute',
   'forumLabel',
   'forumReport',
   'notificationPref',

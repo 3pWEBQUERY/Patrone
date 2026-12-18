@@ -489,3 +489,42 @@ export function forumHoldReason(input: ForumHoldInput): ForumHoldReason | null {
 
 /** The team's list of what waits shows so many at once, oldest first. */
 export const FORUM_HELD_PAGE_SIZE = 50;
+
+/**
+ * The team keeps a person out of the forum (F-95 point 4): the page's block,
+ * which holds in the inbox too, until the team lifts it, or «Stummschalten»,
+ * in the forum only, for one of these numbers of days. Either way the person
+ * still reads, but writes, votes and chooses nothing.
+ */
+export const FORUM_MUTE_DAYS = [1, 7, 30] as const;
+export type ForumMuteDays = (typeof FORUM_MUTE_DAYS)[number];
+
+export function isForumMuteDays(days: number): days is ForumMuteDays {
+  return (FORUM_MUTE_DAYS as readonly number[]).includes(days);
+}
+
+/** The end of a mute set now: so many whole days of 24 hours later. */
+export function forumMuteUntil(now: Date, days: ForumMuteDays): Date {
+  return new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
+export type ForumRestraint =
+  { readonly kind: 'blocked' } | { readonly kind: 'muted'; readonly until: Date };
+
+/**
+ * What keeps a person from writing in the forum now: the block first, as it
+ * has no end; a mute only until its end. Null for the free.
+ */
+export function forumRestraintOf(
+  input: { readonly blocked: boolean; readonly mutedUntil: Date | null },
+  now: Date,
+): ForumRestraint | null {
+  if (input.blocked) return { kind: 'blocked' };
+  if (input.mutedUntil !== null && input.mutedUntil.getTime() > now.getTime()) {
+    return { kind: 'muted', until: input.mutedUntil };
+  }
+  return null;
+}
+
+/** The team's list of whom it keeps out shows so many at once. */
+export const FORUM_RESTRAINTS_PAGE_SIZE = 100;

@@ -29,6 +29,7 @@ import {
   type InboxSettingsView,
 } from '../src/inbox.js';
 import type { WantedPrice } from '../src/offers.js';
+import { muteInForum } from '../src/forum-mutes.js';
 import { attachCheckoutSession, openOrder } from '../src/orders.js';
 import { findTransfer, openPayoutAccount, type AccountState } from '../src/payments.js';
 import {
@@ -1424,6 +1425,12 @@ describe('account deletion', () => {
     const s = await scene(72);
     const free = await writeAsFan(s.tenant, { fanId: s.fan.id, body: 'Hallo!', at });
     await blockFan(s.tenant, { userId: s.fan.id, blockedBy: s.owner.id, at });
+    await muteInForum(s.tenant, {
+      userId: s.fan.id,
+      mutedBy: s.owner.id,
+      until: later(24 * HOUR),
+      at,
+    });
     const waiting = await openOrder(s.tenant, {
       kind: 'message',
       priceId: inboxPrice(s),
@@ -1441,7 +1448,8 @@ describe('account deletion', () => {
       where: { action: 'account.deleted', targetId: s.fan.id },
       select: { metadata: true },
     });
-    expect(audit.metadata).toMatchObject({ messageTexts: 2, inboxBlocks: 1 });
+    expect(audit.metadata).toMatchObject({ messageTexts: 2, inboxBlocks: 1, forumMutes: 1 });
+    expect(await s.tenant.forumMute.count({ where: { userId: s.fan.id } })).toBe(0);
     expect((await findMessage(s.tenant, free.id))?.body).toBeNull();
     expect(
       (await s.tenant.order.findFirst({ where: { id: waiting.id }, select: { messageBody: true } }))

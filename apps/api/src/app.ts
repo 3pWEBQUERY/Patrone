@@ -431,6 +431,16 @@ export async function buildApp({
   await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
   await app.register(broadcastRoutes, { config, db, postMails, now });
   await app.register(commentRoutes, { config, db, limiter, now });
+  // Says over the shared connection; hears over one of its own, opened at the first page.
+  const inboxEvents =
+    givenInboxEvents ??
+    createRedisInboxEvents(
+      redis,
+      redis.duplicate({ lazyConnect: true }),
+      INBOX_EVENTS_CHANNEL,
+      app.log,
+    );
+  if (givenInboxEvents === undefined) app.addHook('onClose', async () => inboxEvents.close());
   await app.register(forumRoutes, {
     config,
     db,
@@ -438,6 +448,8 @@ export async function buildApp({
     storage,
     jobs: mediaJobs,
     emails,
+    inboxJobs,
+    inboxEvents,
     now,
   });
   await app.register(followRoutes, { config, db, sessions, limiter, emails, now });
@@ -477,16 +489,6 @@ export async function buildApp({
     now,
   });
   await app.register(adminPayoutRoutes, { config, db, emails, now });
-  // Says over the shared connection; hears over one of its own, opened at the first page.
-  const inboxEvents =
-    givenInboxEvents ??
-    createRedisInboxEvents(
-      redis,
-      redis.duplicate({ lazyConnect: true }),
-      INBOX_EVENTS_CHANNEL,
-      app.log,
-    );
-  if (givenInboxEvents === undefined) app.addHook('onClose', async () => inboxEvents.close());
   await app.register(inboxRoutes, { config, db, inboxJobs, inboxEvents, limiter, now });
   await app.register(inboxStudioRoutes, { config, db, inboxJobs, inboxEvents, now });
   await app.register(inboxLiveRoutes, {

@@ -771,6 +771,17 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
       heldReason: 'filter',
     },
   });
+  // A's team muted its fan in the forum: only A's team sees whom (F-95 point 4).
+  const mutedAt = new Date();
+  await tenantA.forumMute.create({
+    data: {
+      creatorId: creatorA.id,
+      userId: fanA.id,
+      mutedBy: ownerA.id,
+      createdAt: mutedAt,
+      mutedUntil: new Date(mutedAt.getTime() + 7 * 24 * 60 * 60 * 1000),
+    },
+  });
   const forumPoll = await tenantA.forumTopic.create({
     data: {
       creatorId: creatorA.id,

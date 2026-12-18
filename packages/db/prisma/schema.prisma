@@ -112,6 +112,8 @@ model User {
   messagesSent          Message[]
   inboxBlocks           InboxBlock[]           @relation("InboxBlockOf")
   inboxBlocksSet        InboxBlock[]           @relation("InboxBlockBy")
+  forumMutes            ForumMute[]            @relation("ForumMuteOf")
+  forumMutesSet         ForumMute[]            @relation("ForumMuteBy")
   payoutReviews         PayoutReview[]         @relation("PayoutReviewBy")
   payoutHolds           PayoutHold[]           @relation("PayoutHoldBy")
   payoutReleases        PayoutHold[]           @relation("PayoutHoldReleasedBy")
@@ -309,6 +311,7 @@ model Creator {
   broadcastRecipients  BroadcastRecipient[]
   forums               Forum[]
   forumSettings        ForumSettings?
+  forumMutes           ForumMute[]
   forumLabels          ForumLabel[]
   forumReports         ForumReport[]
   forumTopics          ForumTopic[]
@@ -2034,6 +2037,29 @@ model ForumSettings {
   creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@map("forum_settings")
+}
+
+/// «Stummschalten» (F-95 point 4): the team keeps a fan from writing, voting
+/// and choosing in its forum until `mutedUntil`, set 1, 7 or 30 days ahead.
+/// The page's block (`InboxBlock`) holds in the forum too and has no end.
+/// One row per person; muting again sets a new end, lifting deletes it. A
+/// mute is set by the team and never on it (trigger).
+model ForumMute {
+  creatorId  String   @map("creator_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  /// The member of the team who muted.
+  mutedBy    String   @map("muted_by") @db.Uuid
+  mutedUntil DateTime @map("muted_until") @db.Timestamptz(3)
+  createdAt  DateTime @map("created_at") @db.Timestamptz(3)
+
+  creator Creator @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user    User    @relation("ForumMuteOf", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  by      User    @relation("ForumMuteBy", fields: [mutedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([creatorId, userId])
+  @@index([userId])
+  @@index([mutedBy])
+  @@map("forum_mutes")
 }
 
 /// A label the team made for the topics of its forum, such as «Frage» or

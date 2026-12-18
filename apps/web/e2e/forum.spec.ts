@@ -721,4 +721,129 @@ test.describe('Forum (F-94, F-95)', () => {
     await writer.page.context().close();
     await other.page.context().close();
   });
+
+  test('the team mutes a fan for days or blocks them; they read on (Teil 6b-2c, F-95)', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const viewport = page.viewportSize();
+    const scene = await membershipScene(page, 'forum-mute');
+    const { creator } = scene;
+    const on = await page.request.put(`/v1/creators/${creator.creatorId}/areas/forum`, {
+      headers: headersOf(creator),
+      data: { on: true },
+    });
+    expect(on.status(), 'forum on').toBe(200);
+    await page.goto('/studio/community');
+    const moderation = page.locator('[data-studio-forum-moderation]');
+    await page.getByRole('button', { name: 'Bereich anlegen' }).click();
+    const areaDialog = page.getByRole('dialog', { name: 'Bereich anlegen' });
+    await areaDialog.getByLabel('Name').fill('Plaudern');
+    await areaDialog.getByRole('button', { name: 'Bereich anlegen' }).click();
+    await expect(areaDialog).toBeHidden();
+    await page.getByRole('button', { name: 'Thema erstellen' }).click();
+    const composer = page.getByRole('dialog', { name: 'Thema erstellen' });
+    await composer.getByLabel('Titel').fill('Willkommen im Forum');
+    await composer.getByRole('textbox', { name: 'Text', exact: true }).fill('Stellt euch vor.');
+    await composer.getByRole('button', { name: 'Thema veröffentlichen' }).click();
+    await expect(composer).toBeHidden();
+    // Nobody mutes the team.
+    const welcome = page.locator('[data-topic-view="Willkommen im Forum"]');
+    await expect(welcome.locator('[data-forum-restrain]')).toHaveCount(0);
+
+    // ── A fan answers ────────────────────────────────────────────────────
+    const writerPerson = await newPerson(browser, 'forum-mute-writer', viewport);
+    const writer = await personOn(writerPerson.page);
+    await makeFan(writer.userId, creator.creatorId, scene.fan.id);
+    await writer.page.goto(`${pageOrigin(creator.address)}/forum`);
+    await topicCard(writer.page, 'Willkommen im Forum')
+      .getByRole('link', { name: 'Willkommen im Forum' })
+      .click();
+    let writerWelcome = writer.page.locator('[data-topic-view="Willkommen im Forum"]');
+    await writerWelcome.getByLabel('Antwort schreiben').fill('Kauft alle bei mir!');
+    await writerWelcome.getByRole('button', { name: 'Antwort senden' }).click();
+    const naming = writer.page.getByRole('dialog', { name: 'Wähl deinen Anzeigenamen' });
+    await naming.getByLabel('Anzeigename').fill('Max');
+    await naming.getByRole('button', { name: 'Namen speichern und senden' }).click();
+    await expect(
+      writerWelcome.locator('article[data-reply]', { hasText: 'Kauft alle' }),
+    ).toBeVisible();
+    // A fan mutes nobody.
+    await expect(writerWelcome.locator('[data-forum-restrain]')).toHaveCount(0);
+    const welcomeUrl = writer.page.url();
+
+    // ── The team mutes Max for 7 days ────────────────────────────────────
+    await page.reload();
+    await topicCard(page, 'Willkommen im Forum')
+      .getByRole('link', { name: 'Willkommen im Forum' })
+      .click();
+    const answer = welcome.locator('article[data-reply]', { hasText: 'Kauft alle' });
+    await answer.getByRole('button', { name: 'Max stummschalten oder sperren' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Max stummschalten' });
+    await expect(dialog.getByRole('radio')).toHaveCount(4);
+    await dialog.getByRole('button', { name: 'Stummschalten' }).click();
+    await expect(dialog.getByText('Wähl aus, wie lange.')).toBeVisible();
+    await dialog.getByRole('radio', { name: '7 Tage' }).check();
+    await expect(dialog).toContainText('Nur im Forum.');
+    await expectNoBlockingFindings(page);
+    await dialog.getByRole('button', { name: 'Stummschalten' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Max: Im Forum stummgeschaltet bis' }),
+    ).toHaveCount(1);
+    await expect(moderation).toContainText('1 Person stummgeschaltet oder gesperrt');
+
+    // Max reads on, but writes, rates and votes no more.
+    await writer.page.reload();
+    writerWelcome = writer.page.locator('[data-topic-view="Willkommen im Forum"]');
+    await expect(writerWelcome.locator('[data-forum-restraint="muted"]')).toContainText(
+      'Lesen kannst du weiter.',
+    );
+    await expect(writerWelcome.getByLabel('Antwort schreiben')).toHaveCount(0);
+    await expect(writerWelcome.getByRole('button', { name: 'Hochwerten' })).toHaveCount(0);
+    await expectNoBlockingFindings(writer.page);
+    await writer.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+    await expect(writer.page.locator('[data-forum-restraint="muted"]')).toBeVisible();
+    await expect(writer.page.getByRole('button', { name: 'Thema erstellen' })).toHaveCount(0);
+
+    // ── The team blocks Max on the whole page ────────────────────────────
+    await answer.getByRole('button', { name: 'Max stummschalten oder sperren' }).click();
+    dialog = page.getByRole('dialog', { name: 'Max stummschalten' });
+    await expect(dialog.locator('[data-restraint-state="muted"]')).toContainText(
+      'Im Forum stummgeschaltet bis',
+    );
+    await dialog.getByRole('radio', { name: 'Sperren' }).check();
+    await expect(dialog).toContainText('Die Sperre gilt für die ganze Seite, auch im Postfach');
+    await dialog.getByRole('button', { name: 'Sperren' }).last().click();
+    await expect(dialog).toBeHidden();
+    await writer.page.goto(welcomeUrl);
+    await writer.page.reload();
+    await expect(writer.page.locator('[data-forum-restraint="blocked"]').first()).toContainText(
+      'Die Seite hat dich gesperrt.',
+    );
+
+    // ── The list, and «Aufheben» ─────────────────────────────────────────
+    await moderation
+      .getByRole('button', { name: 'Stummgeschaltete und gesperrte Personen ansehen' })
+      .click();
+    const list = page.getByRole('dialog', { name: 'Stummgeschaltet und gesperrt' });
+    const people = list.locator('[data-restrained-person]');
+    await expect(people).toHaveCount(1);
+    await expect(people.first()).toContainText('Max');
+    await expect(people.first()).toContainText('Für die ganze Seite gesperrt.');
+    await expectNoBlockingFindings(page);
+    await list.getByRole('button', { name: 'Für Max aufheben' }).click();
+    await expect(list).toContainText('Niemand ist stummgeschaltet oder gesperrt.');
+    await list.getByRole('button', { name: 'Schliessen' }).last().click();
+    await expect(moderation.locator('[data-restrained]')).toHaveCount(0);
+    await writer.page.reload();
+    await expect(
+      writer.page
+        .locator('[data-topic-view="Willkommen im Forum"]')
+        .getByLabel('Antwort schreiben'),
+    ).toBeVisible();
+    await expect(writer.page.locator('[data-forum-restraint]')).toHaveCount(0);
+    await writer.page.context().close();
+  });
 });

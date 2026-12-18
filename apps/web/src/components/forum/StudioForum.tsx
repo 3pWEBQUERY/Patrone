@@ -27,7 +27,13 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import { ForumBoard } from './Forum';
-import { HeldQueue, ModerationCard, ReportQueue, WordsDialog } from './ForumModeration';
+import {
+  HeldQueue,
+  ModerationCard,
+  ReportQueue,
+  RestrainedList,
+  WordsDialog,
+} from './ForumModeration';
 import {
   accessBody,
   forumPaths,
@@ -71,6 +77,7 @@ export function StudioForumPanel({
   } | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [reviewingHeld, setReviewingHeld] = useState(false);
+  const [reviewingPeople, setReviewingPeople] = useState(false);
   const [editingWords, setEditingWords] = useState<readonly string[] | null>(null);
   const [note, setNote] = useState('');
 
@@ -134,6 +141,7 @@ export function StudioForumPanel({
               forums={forums}
               onReview={() => setReviewing(true)}
               onReviewHeld={() => setReviewingHeld(true)}
+              onReviewPeople={() => setReviewingPeople(true)}
               onEditWords={() => setEditingWords(forums.moderation?.words ?? [])}
               onChanged={changed}
             />
@@ -180,6 +188,14 @@ export function StudioForumPanel({
           creatorId={creatorId}
           csrfToken={csrfToken}
           onClose={() => setReviewingHeld(false)}
+          onDone={changed}
+        />
+      )}
+      {reviewingPeople && (
+        <RestrainedList
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          onClose={() => setReviewingPeople(false)}
           onDone={changed}
         />
       )}

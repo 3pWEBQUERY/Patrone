@@ -1157,3 +1157,87 @@ PRD FO-14, Bild 7 vom 16.12.2026, F-95 Punkte 2 und 3 (beantwortet am 18.12.2026
 - `e2e/abnahme/seiten.ts`: «Wird geprüft» im Reiter «Forum» sowie Schalter, Wörter und «Beiträge freigeben» im Studio als geprüfte Zustände eingetragen.
 - Foto-Ablauf `report/studio-31`: im ersten Lauf rot, weil «Prüfen» jetzt zweimal in der Karte steht. Behoben: Die Knöpfe heissen für Screenreader «Meldungen prüfen» und «Beiträge prüfen, die auf Freigabe warten». Danach 2 von 2.
 - Nicht neu geprüft: Firefox und WebKit (laufen in der CI).
+
+## Teil 6b-2c: Forum, Sperre der Seite und Stummschalten (18.12.2026)
+
+PRD FO-14, Bild 7 vom 16.12.2026, F-95 Punkt 4 (beantwortet am 18.12.2026: «Seitensperre + Stummschalten»). Fotos, neu:
+- `bilder/31-studio/forum-stummschalten-1440-aera.jpg` und `-390-aera.jpg`: der Dialog «Sarah R. stummschalten» mit «7 Tage» gewählt.
+
+Die übrigen Fotos von Abschnitt 31 sind unverändert. Der Fotolauf hat sie neu aufgenommen, aber ohne sichtbaren Unterschied; deshalb sind sie nicht neu eingecheckt.
+
+### Was gebaut ist
+
+- **Regeln (`domain`):**
+  - `FORUM_MUTE_DAYS` = 1, 7 oder 30 Tage. `forumMuteUntil` rechnet mit Tagen zu 24 Stunden.
+  - `forumRestraintOf` sagt, was eine Person vom Schreiben abhält: zuerst die Sperre, weil sie kein Ende hat; eine Stummschaltung nur bis zu ihrem Ende.
+- **Daten (Migration `20261219120000_forum_stumm`):**
+  - Neue Tabelle `forum_mutes`: je Seite und Person eine Zeile, mit wer, bis wann und seit wann.
+  - Ein CHECK verlangt, dass das Ende nach dem Beginn liegt, höchstens 30 Tage später.
+  - Der Trigger `aera_forum_mute_check` (AE039) prüft: Das Team wird nie stummgeschaltet, nur jemand aus dem Team schaltet stumm, und eine Zeile wechselt nie Seite oder Person.
+  - Die Sperre bleibt die eine Sperre der Seite in `inbox_blocks`, dieselbe wie im Postfach.
+  - Beim Löschen eines Kontos verschwinden seine Stummschaltungen mit (Zahl `forumMutes` im Audit-Eintrag).
+  - Neue Hilfen `muteInForum` (erneutes Stummschalten setzt ein neues Ende) und `liftForumMute`.
+- **Zugriff (`access`):**
+  - `forumRights` gibt neu `restraint` zurück: gesperrt, stummgeschaltet bis …, oder null.
+  - Ist jemand eingeschränkt, sind «Thema starten» und «Antworten» verweigert. Wertungen und Umfragen hängen schon an «Antworten», das Hochladen von Bildern an «Thema starten».
+  - Lesen bleibt offen. Für das Team gilt nie eine Einschränkung.
+  - Wo jemand einen Bereich nicht lesen darf, nennt die Prüfung keine Einschränkung.
+- **API (`routes/forum.ts`):**
+  - Alle Schreibwege prüfen zuerst die Einschränkung: Thema, Antwort, Wertung von Thema und Antwort, Umfrage, Bild hochladen, Wahl der Antwort, Kennzeichen durch die Autorin. Fehler 403 `forum_blocked` oder `forum_muted`.
+  - Melden und das Löschen eigener Beiträge bleiben erlaubt.
+  - `GET …/forum` gibt `me.restraint` und dem Team in `moderation` die Zahl `restrained`.
+  - Themen und Antworten tragen `author.person`: die Person, nur für das Team und nur bei Fans. Sonst null.
+  - `canChooseAnswer` ist für eingeschränkte Fans false.
+  - Neue Routen für das Team:
+    - `GET …/studio/forum/people`: Gesperrte und aktuell Stummgeschaltete, neueste zuerst, bis 100, dazu die Gesamtzahl.
+    - `GET …/studio/forum/people/:userId`: Name und Zustand einer Person.
+    - `PUT …/people/:userId/restraint` mit `{ kind: 'muted', days: 1 | 7 | 30 }` oder `{ kind: 'blocked' }`.
+    - `DELETE …/people/:userId/restraint` hebt Stummschaltung und Sperre auf.
+  - Die Routen kennen nur Personen, die im Forum der Seite als Fan geschrieben haben oder schon eingeschränkt sind. Das Team, gelöschte Konten und alle anderen ergeben 404.
+  - Sperren und Aufheben melden ein offenes Postfach der Person über `announce`, wie die Sperre im Postfach.
+- **Studio «Community» › «Forum»:**
+  - An Themen und Antworten von Fans steht für das Team «Stummschalten». Für Screenreader heisst der Knopf «{Name} stummschalten oder sperren».
+  - Der Dialog bietet «1 Tag», «7 Tage», «30 Tage» und «Sperren». Er sagt, dass die Sperre für die ganze Seite gilt, auch im Postfach. Ist die Person schon eingeschränkt, zeigt er den Zustand und «Aufheben».
+  - Die Karte «Moderation» zeigt «N Personen stummgeschaltet oder gesperrt» mit «Ansehen». Die Liste «Stummgeschaltet und gesperrt» bietet bei jeder Person «Aufheben».
+- **Für Fans:**
+  - Stummgeschaltet: «Du bist bis {Datum} stummgeschaltet. Lesen kannst du weiter.»
+  - Gesperrt: «Die Seite hat dich gesperrt. Im Forum kannst du weiter lesen, aber nichts mehr schreiben, werten oder abstimmen.»
+  - Der Hinweis steht über den Themen und unter einem Thema an der Stelle des Antwortfelds. «Thema erstellen», das Antwortfeld, die Pfeile und «Als Antwort markieren» fehlen dann.
+
+### Entscheide in diesem Teil
+
+- **Eine Sperre für die ganze Seite.** Das Forum hat keine eigene Sperre. Wer im Forum sperrt, sperrt auch im Postfach, und Aufheben gilt in beiden. So steht es in F-95 Punkt 4.
+- **Die Sperre geht vor:** Ist jemand gesperrt und stummgeschaltet, zeigt die Seite die Sperre. «Aufheben» hebt beides auf.
+- **Erneut stummschalten setzt ein neues Ende,** auch ein früheres. Ist die Zeit vorbei, kann die Person ohne weiteres Zutun wieder schreiben.
+- **Was eingeschränkte Fans weiter dürfen:** lesen, melden und eigene Beiträge löschen. Das Kennzeichen des eigenen Themas ändern und die Antwort wählen gelten als Schreiben und sind gesperrt.
+- **Die Liste zeigt Name oder E-Mail.** Das Team muss wissen, wen es eingeschränkt hat; die E-Mail sieht es schon unter «Mitglieder».
+- **Keine E-Mail an die Person.** Sie sieht den Hinweis, sobald sie das Forum öffnet. F-95 verlangt keine Nachricht.
+
+### Abweichungen vom Bild
+
+- Bild 7 zeigt weder «Stummschalten» noch die Liste. Die Zeile in der Karte «Moderation» steht nur da, wenn jemand eingeschränkt ist.
+
+### Tests
+
+- `domain`: Block «kept out of the forum (F-95 point 4)» (712 Tests, Zweige 97.67 %).
+- `db`: Stummschalten, neues Ende, Aufheben, nur auf der eigenen Seite. Die Datenbank lehnt das Team, Fremde, 0 Tage und 31 Tage ab und lässt keinen Wechsel der Person zu. Beim Löschen eines Kontos verschwinden die Stummschaltungen.
+- `access`: Eine stummgeschaltete oder gesperrte Person liest, schreibt aber nicht. Die Sperre geht vor, eine abgelaufene Stummschaltung zählt nicht, das Team ist nie eingeschränkt. Wo nicht gelesen werden darf, keine Angabe (119 Tests, Zweige 96.7 %).
+- `api`: `forum.test.ts` mit 2 neuen Tests:
+  - Nur 1, 7 oder 30 Tage, nur durch das Team, nur für Fans des Forums.
+  - Jeder Schreibweg gibt `forum_muted`; Melden und Löschen gehen weiter; ein neues Ende; die Stummschaltung endet von selbst; Aufheben.
+  - Die Sperre gilt auch im Postfach, geht vor der Stummschaltung, und die Liste ist richtig.
+  
+  Fünf ältere Erwartungen kennen jetzt `author.person` und `moderation.restrained`. Die Mandantenmatrix hat vier neue Routen, GET auch als HEAD; A hat einen stummgeschalteten Fan.
+- `web`: `forum/model.test.ts` mit `restraintBody`.
+- Browser `e2e/forum.spec.ts`, neuer Test «the team mutes a fan for days or blocks them; they read on», bei 1440 und 390 px mit axe:
+  - Ohne Wahl kommt «Wähl aus, wie lange.». Mit «7 Tage» liest der Fan weiter, ohne Antwortfeld, Pfeile und «Thema erstellen».
+  - Danach sperrt das Team; der Dialog zeigt erst den alten Zustand.
+  - In der Liste hebt das Team auf, und der Fan schreibt wieder.
+  - Erster Lauf grün. Danach alle fünf Forum-Tests zusammen: 10 von 10.
+- `e2e/abnahme/seiten.ts`: zwei neue geprüfte Zustände, abnahme.test 4 von 4.
+- Fotolauf `report/studio-31`: 2 von 2.
+- Nicht neu geprüft: Firefox und WebKit (laufen in der CI).
+- Voller Lauf `turbo run lint typecheck test`, 42 Aufgaben:
+  - Alle Tests grün: `db` 717 Tests (Zweige 90.9 %), `api` 1282 Tests (Zweige 92.14 %), `web` 562 Tests.
+  - Eine Aufgabe schlug fehl: eslint meldete in `e2e/forum.spec.ts` ein `let`, das `const` sein muss. Behoben; danach sind eslint, tsc und prettier grün.
+- Schönheitsfehler, offen: Im Dialog steht «Wie lange?» ohne Abstand direkt unter der Einleitung.
