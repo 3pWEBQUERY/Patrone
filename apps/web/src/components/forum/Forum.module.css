@@ -323,6 +323,15 @@
   height: 14px;
   color: var(--good);
 }
+.chipReported {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  font-size: 14px;
+}
 .topicTitle {
   margin: 0;
   font-size: 19px;
@@ -872,4 +881,69 @@ button.pollOption:hover {
   font-size: 14.5px;
   font-weight: 600;
   text-decoration: none;
+}
+
+/* ── Moderation (F-95) ─────────────────────────────────────────────── */
+
+.sideRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+}
+.reportForm {
+  display: grid;
+  gap: 18px;
+}
+.reportForm .note {
+  margin-top: 8px;
+}
+.reportSubject {
+  margin: 0 0 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.queue {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.queueItem {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-m);
+  background: var(--surface);
+}
+.queueWhat {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.queueExcerpt {
+  margin: 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--line);
+  color: var(--body-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.queueReport {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.queueLabel {
+  color: var(--muted);
+}
+.queueActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0;
 }

@@ -43,10 +43,18 @@ export type ReportTarget = (typeof REPORT_TARGETS)[number];
 
 /**
  * Content the moderation reviews and locks: what a page offers, a message
- * with its attachment, and a comment under a post (F-46). A comment is
- * reported from under its post, where the access check decides who sees it.
+ * with its attachment, a comment under a post (F-46), and a topic or an
+ * answer of a forum (F-95). A comment is reported from under its post, a
+ * topic or an answer from its forum, where the access check decides who
+ * sees it.
  */
-export const CONTENT_TARGETS = [...REPORT_TARGETS, 'message', 'comment'] as const;
+export const CONTENT_TARGETS = [
+  ...REPORT_TARGETS,
+  'message',
+  'comment',
+  'forum_topic',
+  'forum_reply',
+] as const;
 export type ContentTarget = (typeof CONTENT_TARGETS)[number];
 
 /** What the moderation can lock (A-4): content, and whole accounts. */
@@ -143,6 +151,15 @@ export function reportProblems(input: ReportInput): ReportProblem[] {
     check(input.work, WORK_MAX_LENGTH, 'work_missing', 'work_too_long');
   }
   return problems;
+}
+
+/** What keeps the words of a report from being sent; null when they can go. */
+export function reportTextProblem(
+  description: string,
+): 'description_missing' | 'description_too_long' | null {
+  const text = normalizeModerationText(description);
+  if (text === '') return 'description_missing';
+  return longerThan(text, REPORT_TEXT_MAX_LENGTH) ? 'description_too_long' : null;
 }
 
 export type DecisionProblem = 'reason_missing' | 'reason_too_long';

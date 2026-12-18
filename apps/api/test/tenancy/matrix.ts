@@ -356,8 +356,60 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
           url: `${base(world, creatorId)}/forum/media/${world.a.forumPictureId}/complete`,
         })),
     },
+    'POST /v1/creators/:creatorId/forum/topics/:topicId/report': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // A report on A's topic would tell it exists.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${topic(world, creatorId)}/report`,
+          payload: { ground: 'rules', description: 'Stört' },
+        })),
+    },
+    'POST /v1/creators/:creatorId/forum/topics/:topicId/replies/:replyId/report': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).flatMap((creatorId) =>
+          (['rules', 'illegal'] as const).map((ground) => ({
+            method: 'POST' as const,
+            url: `${topic(world, creatorId)}/replies/${world.a.forumReplyId}/report`,
+            payload: { ground, description: 'Stört' },
+          })),
+        ),
+    },
+    'POST /v1/creators/:creatorId/studio/forum/reports/:reportId/remove': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // Deciding A's report from outside would remove the fan's answer.
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/forum/reports/${world.a.forumReportId}/remove`,
+          payload: { reason: 'Verstösst gegen die Regeln' },
+        })),
+    },
+    'POST /v1/creators/:creatorId/studio/forum/reports/:reportId/dismiss': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/forum/reports/${world.a.forumReportId}/dismiss`,
+        })),
+    },
   };
   for (const method of ['GET', 'HEAD'] as const) {
+    entries[`${method} /v1/creators/:creatorId/studio/forum/reports`] = {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method,
+          url: `${base(world, creatorId)}/studio/forum/reports`,
+        })),
+    };
     entries[`${method} /v1/creators/:creatorId/studio/forums`] = {
       tenancy: 'creator',
       auth: 'signed_in',

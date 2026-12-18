@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isForumReportGround,
   FORUM_DESCRIPTION_MAX_LENGTH,
   FORUM_LABEL_MAX_LENGTH,
   FORUM_NAME_MAX_LENGTH,
@@ -307,5 +308,13 @@ describe('labels, rules and answers (FO-7, FO-8; F-94, F-95)', () => {
     expect(mayChooseAnswer({ team: false, isAuthor: true })).toBe(true);
     expect(mayChooseAnswer({ team: true, isAuthor: false })).toBe(true);
     expect(mayChooseAnswer({ team: false, isAuthor: false })).toBe(false);
+  });
+});
+
+describe('reports in the forum (F-95 point 1)', () => {
+  it('knows the two grounds: the rules of the page and illegal content', () => {
+    expect(isForumReportGround('rules')).toBe(true);
+    expect(isForumReportGround('illegal')).toBe(true);
+    expect(isForumReportGround('harassment')).toBe(false);
   });
 });

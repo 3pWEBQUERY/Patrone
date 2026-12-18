@@ -955,3 +955,115 @@ PRD FO-7, FO-8, FO-9, Bild 7 vom 16.12.2026. Die Regeln stehen in F-94 und F-95 
 - `e2e/abnahme/seiten.ts`: Studio mit «Regeln», «Kennzeichen» und «Thema verwalten», Reiter «Forum» mit Regeln, gewählter Antwort, gesperrtem Thema und Filter als geprüfte Zustände eingetragen.
 - Foto-Ablauf `report/studio-31` mit Regeln, Kennzeichen, angepinnter Ankündigung und gewählter Antwort: 2 von 2. Danach behoben: nummerierte Regeln und Abstand des Plus bei «… anlegen».
 - Nicht neu geprüft: Firefox und WebKit (laufen in der CI).
+
+## Teil 6b-2a: Forum, Meldungen an das Team und an Aera (18.12.2026)
+
+PRD FO-14, Bild 7 vom 16.12.2026, F-95 Punkt 1 (beantwortet am 18.12.2026: «Team und Aera»). Teil 6b-2 ist in drei Stücke geteilt: 6b-2a die Meldungen, 6b-2b das Zurückhalten (Wortfilter, erster Beitrag) und 6b-2c Sperre und Stummschalten. Fotos, neu aufgenommen:
+- `bilder/31-studio/forum-1440-bild-aera.jpg`: Bild 7 links, Aera rechts, jetzt mit der Karte «Moderation» («1 Meldung offen», «Prüfen») und «Gemeldet» am Thema.
+- `bilder/31-studio/forum-meldungen-1440-aera.jpg` und `-390-aera.jpg`: die Warteschlange «Meldungen prüfen».
+- `forum-1440-aera.jpg`, `forum-390-aera.jpg`, `forum-fan-…` und `forum-thema-…`: neu aufgenommen, mit dem gemeldeten Thema einer zweiten Person.
+
+### Was gebaut ist
+
+- **Regeln (`domain`):**
+  - `FORUM_REPORT_GROUNDS` mit «rules» (an das Team) und «illegal» (an die Moderation von Aera).
+  - `FORUM_REPORT_STATUSES` (offen, entfernt, verworfen) und `FORUM_REPORTS_PAGE_SIZE` (50).
+  - `reportTextProblem` prüft die Beschreibung wie bei den übrigen Meldungen: nötig, höchstens 2000 Zeichen.
+  - Die Moderation von Aera kennt die Ziele `forum_topic` und `forum_reply`.
+- **Daten (Migrationen `20261219090000_forum_meldungen`, `20261219100000_forum_sperre_werte`, `20261219100100_forum_sperre`):**
+  - Neue Tabelle `forum_reports` mit `creator_id`. Darin stehen Thema, Antwort (falls gemeldet), meldende Person, Beschreibung, Stand, Begründung beim Entfernen und wer wann geschlossen hat.
+  - Je Person und Ziel gibt es nur eine offene Meldung (zwei Teil-Indizes).
+  - Der Trigger `aera_forum_report_guard` (AE039) erzwingt:
+    - Eine neue Meldung ist offen und nennt etwas, das gezeigt wird; gelöschte oder gesperrte Themen und Antworten lassen sich nicht melden.
+    - Geschlossen ist endgültig.
+    - Was die Meldung nennt, bleibt unverändert.
+  - CHECKs: Eine Begründung gibt es genau beim Entfernen; Zeitpunkt und Person des Schliessens stehen genau bei geschlossenen Meldungen.
+  - `forum_topics` und `forum_replies` bekommen `locked_at`. Diese Spalte setzt nur die Moderation von Aera, über denselben Wächter wie bei Beiträgen und Kommentaren (`aera_lock_guard`).
+- **Moderation von Aera (`db/moderation.ts`):**
+  - Themen und Antworten lassen sich melden, sperren und freigeben. Eine Antwort ist nur meldbar, solange ihr Thema nicht gesperrt ist.
+  - Ein gesperrtes Thema ist nicht mehr angepinnt. Eine gesperrte Antwort ist nicht mehr die Antwort auf ihr Thema.
+  - Mitteilung und Widerspruch gehen an die Person, die das Thema oder die Antwort geschrieben hat. Die Texte der E-Mails, der Widerspruchsseite und der Rückmeldung an Meldende kennen beide Ziele.
+- **Zugriff:** Ein gesperrtes Thema ist für alle weg, auch für das Team (`access/forum.ts`, Liste, Zahlen, Antworten). Eine gesperrte Antwort steht wie eine gelöschte da, «Diese Antwort wurde gelöscht.», ohne Worte, damit die Antworten darauf ihren Platz behalten.
+- **API (`routes/forum.ts`):**
+  - `POST /v1/creators/:id/forum/topics/:topicId/report` und `…/replies/:replyId/report` mit `{ ground, description }`.
+    - Nur mit Konto, nur was die Person lesen darf, nicht für das Team und nicht für eigene Texte (`forum_report_not_allowed`).
+    - Höchstens `MODERATION_REPORTS_PER_USER_PER_HOUR` Meldungen pro Stunde, dieselbe Grenze wie für andere Meldungen.
+    - «rules» kommt in die Warteschlange des Teams; ein zweites Mal, solange offen, gibt `already_reported`. «illegal» geht über `db.moderation.report` an die Moderation von Aera, mit Frist.
+  - `GET /v1/creators/:id/studio/forum/reports`: offene Meldungen, älteste zuerst, mit Thema, Auszug, Autor und Gesamtzahl. Wer gemeldet hat, steht nicht darin.
+  - `POST …/studio/forum/reports/:reportId/remove` mit `{ reason }`:
+    - Entfernt Thema oder Antwort wie beim Löschen: ohne Worte; Bilder kommen in den Papierkorb.
+    - Schliesst in derselben Transaktion alle offenen Meldungen auf dasselbe Ziel.
+    - Die Person bekommt die E-Mail `forum_removed` mit der Begründung. Das gilt nicht für Texte des Teams oder für gelöschte Konten.
+  - `POST …/reports/:reportId/dismiss` verwirft die Meldung. Ist der Inhalt schon weg, antwortet «Entfernen» mit `forum_report_gone`.
+  - `GET …/forum` gibt dem Team `moderation.openReports`. Themen und Antworten tragen für das Team `reported`, für alle anderen `canReport`.
+- **Admin (`routes/admin.ts`, `ReviewCard.tsx`):** Die Prüfansicht zeigt gemeldete Forum-Themen und -Antworten ganz:
+  - beim Thema: Bereich, Titel, Text, Link, Umfrage und Bilder;
+  - bei der Antwort: das Thema und ob sie eine andere Antwort beantwortet.
+- **Datenauskunft:** Sperren und Freigaben eigener Forum-Texte stehen unter «Moderation». Themen und Antworten tragen `lockedAt`; wie bei Kommentaren bleibt der eigene Text darin.
+- **E-Mail:** «Dein Thema … wurde entfernt» und «Deine Antwort … wurde entfernt», mit «Begründung des Teams», auf Deutsch und Englisch.
+- **Für Fans:**
+  - «Melden» unter einem Thema und an jeder Antwort, die nicht die eigene ist. Der Dialog «Thema melden» oder «Antwort melden» zeigt, was gemeldet wird.
+  - Die Wahl «Verstösst gegen die Regeln der Seite» oder «Rechtswidrig». Darunter steht, wer die Meldung prüft.
+  - Danach «Was ist das Problem?» und «Meldung senden». Fehler stehen beim Feld.
+  - Ohne Konto fragt der Dialog nach der Anmeldung.
+- **Studio «Community» › «Forum» (Bild 7):**
+  - Rechts oben die Karte «Moderation» mit «N Meldungen offen» und «Prüfen».
+  - Der Dialog «Meldungen prüfen» zeigt jede Meldung mit Thema oder Antwort, Autor, Auszug, Zeitpunkt und Beschreibung, dazu «Entfernen» und «Verwerfen».
+  - «Entfernen» fragt nach der Begründung, die die Person per E-Mail bekommt.
+  - Themen und Antworten tragen für das Team «Gemeldet».
+
+### Entscheide in diesem Teil
+
+- **Wer gemeldet hat,** erfährt das Team nicht. So soll niemand fürchten müssen, dass eine Meldung im eigenen Forum auf ihn zurückfällt. Die Moderation von Aera sieht die meldende Person wie bisher (F-49).
+- **Eine Entscheidung gilt für den Inhalt:** Entfernen schliesst alle offenen Meldungen darauf. Verwerfen schliesst nur die eine Meldung, denn andere Meldungen können anderes beschreiben.
+- **Eine geschlossene Meldung** hindert nicht daran, denselben Inhalt später wieder zu melden.
+- **Was die Moderation von Aera sperrt,** ist im Forum für alle weg, auch für das Team, wie bei Kommentaren. Die Seite kann eine Sperre nicht selbst aufheben; das geht über den Widerspruch.
+- **Eine gesperrte Antwort** verliert die Markierung «Antwort auf das Thema». Eine Freigabe stellt sie nicht wieder her; das Team oder die Person wählt neu.
+- **Neue Grenze nicht nötig:** Meldungen aus dem Forum zählen mit den übrigen Meldungen in `MODERATION_REPORTS_PER_USER_PER_HOUR`.
+
+### Abweichungen vom Bild
+
+- «Automatischer Filter» und «Neue Mitglieder: erster Beitrag wird geprüft» folgen mit 6b-2b.
+- «Moderatoren: …» wird nicht gebaut. Ein Team kennt heute nur die Rolle «Inhaber»; Rollen im Team sind ST-9 und gehören zu Stufe 2.
+- Die Warteschlange öffnet das gemeldete Thema nicht selbst. Sie zeigt Auszug und Autor; das Thema steht daneben in der Liste mit «Gemeldet».
+- Bild 7 zeigt «4 Meldungen offen» in einer Zeile. Ohne offene Meldungen steht «Keine Meldungen offen», ohne «Prüfen».
+
+### Tests
+
+- `domain`: Gründe, Stände, `reportTextProblem` (706, Zweige 97.63 %).
+- `db`: `forum.test.ts` mit 3 neuen Tests. Darin geprüft:
+  - eine offene Meldung je Person und Ziel;
+  - nur auf Gezeigtes;
+  - endgültig geschlossen und unveränderlich;
+  - Begründung beim Entfernen;
+  - die Moderation von Aera meldet, sperrt und gibt frei, mit Mitteilung an die Person und ohne Anpinnen und ohne gewählte Antwort nach der Sperre;
+  - die Seite hebt keine Sperre auf.
+  
+  Gesamt 711 Tests, Zweige 90.92 %. Ohne die neuen Tests waren es 90.11 %; deshalb sind sie dazugekommen.
+- `email`: «tells the author that the team removed …» (131, Zweige 97.56 %).
+- `worker`: unverändert grün (330, Zweige 90.09 %). `access`: unverändert grün (116, Zweige 96.58 %).
+- `api`: `forum.test.ts` mit 4 neuen Tests:
+  - melden, Warteschlange, Entfernen mit E-Mail, Verwerfen, Ablehnungen;
+  - Rechtswidriges geht an Aera: Prüfansicht der Moderation mit zweitem Faktor, Sperren und Freigeben über `/v1/admin/locks` und `/unlocks`, gesperrte Antwort ohne Worte, Datenauskunft.
+  
+  Die Mandantenmatrix hat fünf neue Routen, GET auch als HEAD. Die offene Meldung von A ist jetzt ein Merkmal von A; die Marker stehen jetzt bei 111. Gesamt 1265 Tests, Zweige 92.38 %.
+- `web`: `forum/model.test.ts` mit den Pfaden der Meldungen (559).
+- `pnpm turbo run lint typecheck test`: Im ersten Lauf waren 41 von 42 Aufgaben grün. Rot war die Typprüfung von `api`, weil die Datenauskunft im neuen Test null sein kann. Danach behoben. Nachgeprüft: `api` `forum.test.ts` 29 von 29, `db` mit Abdeckung 711 Tests, Lint und Typen von `api`, `db` und `web` 6 von 6, `pnpm format:check` grün.
+- Browser `e2e/forum.spec.ts`, neuer Test «fans report to the team, which removes or dismisses», bei 1440 und 390 px mit axe:
+  - Ohne Meldungen zeigt die Karte «Keine Meldungen offen» ohne «Prüfen». Das Team hat in seinem Forum kein «Melden», die Person bei ihrem eigenen Thema auch nicht.
+  - Ein Besuch ohne Konto bekommt beim Melden die Bitte, sich anzumelden.
+  - Ein Fan meldet ein Thema:
+    - Ohne Grund und Beschreibung abgelehnt, beide Fehler beim Feld.
+    - Danach geschickt; ein zweites Mal «Du hast das schon gemeldet.».
+    - Dann meldet derselbe Fan eine Antwort. Fans sehen kein «Gemeldet».
+  - Das Team:
+    - sieht «2 Meldungen offen» und «Gemeldet» am Thema;
+    - in «Meldungen prüfen» die beiden, älteste zuerst;
+    - verwirft die Meldung zur Antwort;
+    - entfernt das Thema, zuerst ohne Begründung abgelehnt.
+    
+    Danach «Keine Meldungen offen», und das Thema ist weg. Die verworfene Antwort steht noch da.
+  - Erster Lauf: rot, beide Breiten. Der Dialog «Thema entfernen» schloss die Warteschlange und damit sich selbst; behoben (die Warteschlange bleibt offen darunter). Danach 2 von 2. Zum Schluss alle drei Forum-Tests zusammen: 6 von 6.
+- `e2e/abnahme/seiten.ts`: «Melden» im Reiter «Forum» und die Karte «Moderation» mit Warteschlange als geprüfte Zustände eingetragen.
+- Foto-Ablauf `report/studio-31` mit Meldung und Warteschlange: 2 von 2.
+- Nicht neu geprüft: Firefox und WebKit (laufen in der CI).

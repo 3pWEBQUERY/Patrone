@@ -79,6 +79,8 @@ model User {
   broadcastsReceived    BroadcastRecipient[]
   forumTopics           ForumTopic[]           @relation("ForumTopicAuthor")
   forumReplies          ForumReply[]           @relation("ForumReplyAuthor")
+  forumReports          ForumReport[]          @relation("ForumReportReporter")
+  forumReportsClosed    ForumReport[]          @relation("ForumReportCloser")
   forumPollVotes        ForumPollVote[]
   forumTopicVotes       ForumTopicVote[]
   forumReplyVotes       ForumReplyVote[]
@@ -308,6 +310,7 @@ model Creator {
   forums               Forum[]
   forumSettings        ForumSettings?
   forumLabels          ForumLabel[]
+  forumReports         ForumReport[]
   forumTopics          ForumTopic[]
   forumTopicMedia      ForumTopicMedia[]
   forumPollOptions     ForumPollOption[]
@@ -1969,6 +1972,9 @@ model ForumTopic {
   controversy   Float          @default(0)
   /// Deleted by its author or with the account; final.
   removedAt     DateTime?      @map("removed_at") @db.Timestamptz(3)
+  /// Locked by the platform moderation (A-4, F-95): gone for everyone but
+  /// the moderation, with its answers. Changed only with moderation_actions.
+  lockedAt      DateTime?      @map("locked_at") @db.Timestamptz(3)
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   /// The label its author chose, or the team later (FO-7, F-94 point 3).
   labelId       String?        @map("label_id") @db.Uuid
@@ -1993,6 +1999,7 @@ model ForumTopic {
   pollVotes ForumPollVote[]
   replies   ForumReply[]
   votes     ForumTopicVote[]
+  reports   ForumReport[]
 
   @@unique([creatorId, id])
   @@unique([answerReplyId, creatorId])
@@ -2037,6 +2044,52 @@ model ForumLabel {
 /// The pictures of a picture topic, 1 to 10, in their order (FO-3). A
 /// picture belongs to one topic and was sent for the forum by its author
 /// (trigger).
+/// A report of a topic or an answer to the page's team: against the rules
+/// of the page (F-95 point 1). Illegal content goes to the moderation of
+/// Aera instead (`reports`, F-49). The team removes the content with a
+/// reason told to its author, or dismisses the report.
+model ForumReport {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  creatorId   String            @map("creator_id") @db.Uuid
+  /// The topic reported, or the topic of the answer reported.
+  topicId     String            @map("topic_id") @db.Uuid
+  /// The answer reported; null for the topic itself.
+  replyId     String?           @map("reply_id") @db.Uuid
+  reporterId  String            @map("reporter_id") @db.Uuid
+  /// What the person saw: 1 to 2000 characters (check constraint).
+  description String
+  status      ForumReportStatus @default(open)
+  /// The team's reason for removing, told to the author; set exactly for
+  /// `removed` (check constraint).
+  decision    String?
+  /// Who of the team closed it, and when; set exactly once closed.
+  closedBy    String?           @map("closed_by") @db.Uuid
+  closedAt    DateTime?         @map("closed_at") @db.Timestamptz(3)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator  Creator     @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  topic    ForumTopic  @relation(fields: [topicId, creatorId], references: [id, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  reply    ForumReply? @relation(fields: [replyId, topicId, creatorId], references: [id, topicId, creatorId], onDelete: Cascade, onUpdate: Restrict)
+  reporter User        @relation("ForumReportReporter", fields: [reporterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  closer   User?       @relation("ForumReportCloser", fields: [closedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([creatorId, id])
+  @@index([creatorId, status, createdAt])
+  @@index([topicId, creatorId])
+  @@index([replyId, topicId, creatorId])
+  @@index([reporterId])
+  @@index([closedBy])
+  @@map("forum_reports")
+}
+
+enum ForumReportStatus {
+  open
+  removed
+  dismissed
+
+  @@map("forum_report_status")
+}
+
 model ForumTopicMedia {
   topicId   String   @map("topic_id") @db.Uuid
   mediaId   String   @map("media_id") @db.Uuid
@@ -2116,6 +2169,9 @@ model ForumReply {
   votesDown  Int       @default(0) @map("votes_down")
   score      Int       @default(0)
   removedAt  DateTime? @map("removed_at") @db.Timestamptz(3)
+  /// Locked by the platform moderation (A-4, F-95): its place stays for the
+  /// answers to it, without its words. Changed only with moderation_actions.
+  lockedAt   DateTime? @map("locked_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   creator  Creator          @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -2126,8 +2182,10 @@ model ForumReply {
   votes    ForumReplyVote[]
   /// The topic that chose it as its answer, if any.
   answerOf ForumTopic?      @relation("ForumTopicAnswer")
+  reports  ForumReport[]
 
   @@unique([creatorId, id])
+  @@unique([id, topicId, creatorId])
   @@index([topicId, parentId, createdAt])
   @@index([parentId, creatorId])
   @@index([authorId])
@@ -2241,6 +2299,9 @@ enum ModerationTarget {
   message
   /// A comment under a post (F-46).
   comment
+  /// A topic or an answer in the forum of a page (F-95).
+  forum_topic
+  forum_reply
 
   @@map("moderation_target")
 }

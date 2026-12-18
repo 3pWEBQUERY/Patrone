@@ -16,6 +16,7 @@ import {
   REPORT_TEXT_MAX_LENGTH,
   reportDueAt,
   reportProblems,
+  reportTextProblem,
   RIGHTS_HOLDER_MAX_LENGTH,
   staffMay,
   SYSTEM_MESSAGE_MAX_LENGTH,
@@ -62,6 +63,12 @@ describe('reports (A-3, A-5)', () => {
         work: 'Foto «Rhein im Nebel»',
       }),
     ).toEqual([]);
+  });
+
+  it('checks the words of a report alone, for reports without a reason (F-95)', () => {
+    expect(reportTextProblem(' \n ')).toBe('description_missing');
+    expect(reportTextProblem('🎻'.repeat(REPORT_TEXT_MAX_LENGTH))).toBeNull();
+    expect(reportTextProblem('a'.repeat(REPORT_TEXT_MAX_LENGTH + 1))).toBe('description_too_long');
   });
 
   it('counts characters, not code units, and allows exactly the maximum', () => {

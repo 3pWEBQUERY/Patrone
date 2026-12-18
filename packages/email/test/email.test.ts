@@ -1536,6 +1536,34 @@ describe('appeals and the answer to reports (F-49, points 5 and 6)', () => {
     );
     expect(emailJob.safeParse({ ...job, outcome: 'open' }).success).toBe(false);
   });
+
+  it('tells the author that the team removed a topic or an answer, with its reason (F-95)', () => {
+    const job = {
+      kind: 'forum_removed' as const,
+      to: 'fan@example.test',
+      locale: 'de-CH' as const,
+      pageName: 'Mira Vale',
+      concerns: { type: 'topic' as const, name: 'Preset-Paket' },
+      reason: 'Werbung ist im Forum nicht erlaubt.\n\nSiehe Regel 2.',
+    };
+    expect(emailJob.safeParse(job).success).toBe(true);
+    const topic = renderEmail(job);
+    expect(topic.subject).toBe('Dein Thema im Forum von Mira Vale wurde entfernt');
+    expect(topic.text).toContain(
+      'Das Team von Mira Vale hat dein Thema «Preset-Paket» aus dem Forum entfernt, weil es gegen die Regeln der Seite verstösst.',
+    );
+    expect(topic.text).toContain('Begründung des Teams:\nWerbung ist im Forum nicht erlaubt.');
+    expect(topic.html).toContain('Siehe Regel 2.');
+    const en = renderEmail({
+      ...job,
+      locale: 'en',
+      concerns: { type: 'reply', name: 'Buy <b>now</b>' },
+    });
+    expect(en.subject).toBe('Your answer in the forum of Mira Vale was removed');
+    expect(en.text).toContain('removed your answer “Buy <b>now</b>” from the forum');
+    expect(en.html).not.toContain('<b>now</b>');
+    expect(emailJob.safeParse({ ...job, reason: '' }).success).toBe(false);
+  });
 });
 
 describe('the kinds of e-mail one can end (F-6, section 24)', () => {

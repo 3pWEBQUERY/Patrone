@@ -288,6 +288,35 @@ const reviewView = z.discriminatedUnion('type', [
     files: z.array(fileView),
     lockedAt: z.date().nullable(),
   }),
+  z.object({
+    type: z.literal('forum_topic'),
+    /** Written by a fan, or by the page's team under its name (F-95). */
+    author: z.enum(['fan', 'creator']),
+    /** Null once deleted, also with the account of its author. */
+    title: z.string().nullable(),
+    body: z.string().nullable(),
+    linkUrl: z.string().nullable(),
+    pollOptions: z.array(z.string()),
+    createdAt: z.date(),
+    /** The area of the forum it stands in. */
+    forumName: z.string(),
+    files: z.array(fileView),
+    lockedAt: z.date().nullable(),
+  }),
+  z.object({
+    type: z.literal('forum_reply'),
+    author: z.enum(['fan', 'creator']),
+    /** Null once deleted, also with the account of its author. */
+    body: z.string().nullable(),
+    createdAt: z.date(),
+    /** The topic it answers; its title is null once the topic is deleted. */
+    topicId: z.string(),
+    topicTitle: z.string().nullable(),
+    /** The answer it answers, if any. */
+    parentId: z.string().nullable(),
+    files: z.array(fileView),
+    lockedAt: z.date().nullable(),
+  }),
 ]);
 
 const accountView = z.object({
@@ -1318,6 +1347,55 @@ export const adminRoutes: FastifyPluginAsyncZod<AdminRouteDeps> = async (
             ...rest,
             author: asCreator ? ('creator' as const) : ('fan' as const),
             postTitle: post.title,
+            files: [],
+          };
+        }
+        case 'forum_topic': {
+          const topic = await tenant.forumTopic.findUnique({
+            where: { id: target.id },
+            select: {
+              asCreator: true,
+              title: true,
+              body: true,
+              linkUrl: true,
+              createdAt: true,
+              lockedAt: true,
+              forum: { select: { name: true } },
+              options: { orderBy: { position: 'asc' }, select: { label: true } },
+              media: { orderBy: { position: 'asc' }, select: { media: { select: FILE_FIELDS } } },
+            },
+          });
+          if (topic === null) throw notFound();
+          const { asCreator, forum, options, media, ...rest } = topic;
+          return {
+            type: 'forum_topic' as const,
+            ...rest,
+            author: asCreator ? ('creator' as const) : ('fan' as const),
+            forumName: forum.name,
+            pollOptions: options.map((option) => option.label),
+            files: filesOf(media.map((link) => link.media)),
+          };
+        }
+        case 'forum_reply': {
+          const answer = await tenant.forumReply.findUnique({
+            where: { id: target.id },
+            select: {
+              asCreator: true,
+              body: true,
+              createdAt: true,
+              topicId: true,
+              parentId: true,
+              lockedAt: true,
+              topic: { select: { title: true } },
+            },
+          });
+          if (answer === null) throw notFound();
+          const { asCreator, topic, ...rest } = answer;
+          return {
+            type: 'forum_reply' as const,
+            ...rest,
+            author: asCreator ? ('creator' as const) : ('fan' as const),
+            topicTitle: topic.title,
             files: [],
           };
         }

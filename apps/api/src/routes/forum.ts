@@ -2,10 +2,26 @@ import { z } from 'zod';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import type { FastifyRequest } from 'fastify';
 import type { ApiConfig } from '@aera/config';
-import { isUuid, type Database, type TenantDb } from '@aera/db';
+import {
+  DbRuleViolation,
+  isUniqueViolation,
+  isUuid,
+  translateDbError,
+  type Database,
+  type TenantDb,
+  type TenantModels,
+} from '@aera/db';
 import {
   BEST_PERIODS,
   bestSince,
+  decisionProblem,
+  FORUM_REPORT_GROUNDS,
+  FORUM_REPORTS_PAGE_SIZE,
+  normalizeModerationText,
+  reportDueAt,
+  reportTextProblem,
+  REPORT_TEXT_MAX_LENGTH,
+  DECISION_MAX_LENGTH,
   FORUM_AUDIENCES,
   FORUM_DESCRIPTION_MAX_LENGTH,
   FORUM_LABEL_MAX_LENGTH,
@@ -60,6 +76,7 @@ import { viewerFor, type AccessResult, type ForumRights } from '@aera/access';
 import { withinLimit, type Limiter } from '../auth/limiter.js';
 import { viewerOf } from '../auth/session.js';
 import { ApiError, TooManyAttemptsError } from '../errors.js';
+import type { EmailOutbox } from '../email-outbox.js';
 import type { MediaJobs } from '../media-jobs.js';
 import { notFound } from '../page-view.js';
 import { requireSwitchOn } from '../switches.js';
@@ -101,6 +118,7 @@ export interface ForumRouteDeps {
   limiter: Limiter;
   storage: Storage;
   jobs: MediaJobs;
+  emails: EmailOutbox;
   now: () => Date;
 }
 
@@ -160,6 +178,8 @@ const forumsView = z.object({
   labels: z.array(labelView),
   /** The rules of the forum, for every area (F-95). */
   rules: z.array(z.string()),
+  /** For the team: reports waiting in its queue (F-95 point 1); null for anyone else. */
+  moderation: z.object({ openReports: z.number().int() }).nullable(),
   me: z.object({
     signedIn: z.boolean(),
     /** Writes under the page's name. */
@@ -224,6 +244,8 @@ const topicSummary = z.object({
   closed: z.boolean(),
   /** An answer was chosen as the one that answers it: «Beantwortet» (FO-8). */
   answered: z.boolean(),
+  /** «Gemeldet»: reports wait in the team's queue (F-95); false for anyone but the team. */
+  reported: z.boolean(),
 });
 
 const topicsView = z.object({
@@ -258,6 +280,8 @@ const topicView = topicSummary.extend({
   canModerate: z.boolean(),
   /** Whoever started it, and the team: chooses the answer that answers it. */
   canChooseAnswer: z.boolean(),
+  /** Anyone but its author and the team may report it (F-95). */
+  canReport: z.boolean(),
   /** The answer chosen; null without one. */
   answerReplyId: z.string().nullable(),
   forum: z.object({ id: z.string(), name: z.string() }),
@@ -280,6 +304,10 @@ const replyView = z.object({
   myVote: vote,
   mine: z.boolean(),
   canDelete: z.boolean(),
+  /** Anyone but its author and the team may report it (F-95). */
+  canReport: z.boolean(),
+  /** «Gemeldet»: reports wait in the team's queue (F-95); false for anyone but the team. */
+  reported: z.boolean(),
   /** Answers below the shown depth or past those loaded: open them on their own (FO-5). */
   more: z.boolean(),
 });
@@ -359,6 +387,51 @@ const rulesBody = z.object({
   rules: z.array(z.string().max(FORUM_RULE_MAX_LENGTH * 4)).max(FORUM_RULES_MAX * 4),
 });
 
+/** A report from the forum (F-95 point 1). */
+const reportBody = z.object({
+  /** Against the rules of the page, to its team; or illegal, to the moderation of Aera. */
+  ground: z.enum(FORUM_REPORT_GROUNDS),
+  description: z.string().max(REPORT_TEXT_MAX_LENGTH * 4),
+});
+
+const reportParams = creatorParams.extend({ reportId: z.string() });
+
+/** A report in the team's queue: what it names, as the team sees it now. */
+const queuedReport = z.object({
+  id: z.string(),
+  target: z.object({
+    type: z.enum(['topic', 'reply']),
+    topicId: z.string(),
+    replyId: z.string().nullable(),
+    /** The topic's title; null once the topic is deleted. */
+    topicTitle: z.string().nullable(),
+    /** The words reported: the start of the topic or the answer; null once deleted. */
+    excerpt: z.string().nullable(),
+    /** Its author: the display name, or the page's name for the team; null once deleted. */
+    authorName: z.string().nullable(),
+    /**
+     * Deleted since, by its author or with the account, or locked by the
+     * moderation of Aera: only dismissing is left.
+     */
+    removed: z.boolean(),
+  }),
+  /** What the person saw. Who reported it is not told to the team. */
+  description: z.string(),
+  createdAt: z.date(),
+});
+
+const reportsView = z.object({
+  /** Open reports, oldest first. */
+  reports: z.array(queuedReport),
+  /** All open reports, also those past this page. */
+  total: z.number().int(),
+});
+
+const removeBody = z.object({
+  /** Told to the author by e-mail (F-95 point 1). */
+  reason: z.string().max(DECISION_MAX_LENGTH * 4),
+});
+
 const voteBody = z.object({ value: z.union([z.literal(1), z.literal(-1), z.literal(0)]) });
 const voteView = z.object({ score: z.number().int(), myVote: vote });
 
@@ -393,7 +466,7 @@ const AREA_SELECT = {
   startTierIds: true,
   replyAudience: true,
   replyTierIds: true,
-  _count: { select: { topics: { where: { removedAt: null } } } },
+  _count: { select: { topics: { where: { removedAt: null, lockedAt: null } } } },
 } as const;
 
 interface AreaRow {
@@ -488,6 +561,7 @@ const REPLY_SELECT = {
   createdAt: true,
   score: true,
   replyCount: true,
+  lockedAt: true,
   author: { select: { displayName: true } },
 } as const;
 
@@ -501,6 +575,8 @@ interface ReplyRow {
   readonly createdAt: Date;
   readonly score: number;
   readonly replyCount: number;
+  /** Locked by the moderation: shown as a deleted answer (F-95). */
+  readonly lockedAt: Date | null;
   readonly author: { readonly displayName: string | null };
 }
 
@@ -571,7 +647,7 @@ function replyOrderBy(order: ReplyOrder) {
 const REPLIES_PER_LEVEL = 200;
 
 export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, deps) => {
-  const { config, db, limiter, storage, jobs, now } = deps;
+  const { config, db, limiter, storage, jobs, emails, now } = deps;
   const conflict = (code: string, message: string) => new ApiError(409, code, message);
   const unprocessable = (code: string, message: string) => new ApiError(422, code, message);
 
@@ -685,6 +761,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     page: string | null,
     myVote: 1 | -1 | null,
     badges: ReadonlyMap<string, string>,
+    reported: ReadonlySet<string>,
   ): z.infer<typeof topicSummary> {
     const picture = row.media.find(
       ({ media }) => media.status === 'ready' && media.deletedAt === null,
@@ -710,7 +787,28 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       pinned: row.pinnedAt !== null,
       closed: row.closedAt !== null,
       answered: row.answerReplyId !== null,
+      reported: reported.has(row.id),
     };
+  }
+
+  /**
+   * Which of these topics, or answers with `replies`, wait in the team's
+   * queue: for the team only, so that nobody else learns of a report.
+   */
+  async function reportedAmong(
+    reader: Reader,
+    ids: readonly string[],
+    replies = false,
+  ): Promise<ReadonlySet<string>> {
+    if (!reader.team || ids.length === 0) return new Set();
+    const rows = await reader.tenant.forumReport.findMany({
+      where: {
+        status: 'open',
+        ...(replies ? { replyId: { in: [...ids] } } : { topicId: { in: [...ids] }, replyId: null }),
+      },
+      select: { topicId: true, replyId: true },
+    });
+    return new Set(rows.map((row) => (replies ? (row.replyId ?? '') : row.topicId)));
   }
 
   async function myTopicVotes(tenant: TenantDb, userId: string | null, ids: readonly string[]) {
@@ -726,7 +824,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
   async function topicOf(reader: Reader, creatorId: string, topicId: string) {
     if (!isUuid(topicId)) throw notFound();
     const topic = await reader.tenant.forumTopic.findFirst({
-      where: { id: topicId, removedAt: null },
+      where: { id: topicId, removedAt: null, lockedAt: null },
       select: TOPIC_SELECT,
     });
     if (topic === null) throw notFound();
@@ -1122,9 +1220,13 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       // Labels and rules belong to a forum this reader finds: with no area
       // there for them (a draft page, a forum switched off), they get none.
       const shown = reader.team || rights.size > 0;
-      const [labels, rules] = shown
-        ? await Promise.all([labelsOf(reader.tenant), rulesOf(reader.tenant, creatorId)])
-        : [[], []];
+      const [labels, rules, openReports] = shown
+        ? await Promise.all([
+            labelsOf(reader.tenant),
+            rulesOf(reader.tenant, creatorId),
+            reader.team ? reader.tenant.forumReport.count({ where: { status: 'open' } }) : null,
+          ])
+        : [[], [], null];
       return {
         forums: rows.flatMap((row) => {
           const found = rights.get(row.id);
@@ -1144,6 +1246,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         }),
         labels,
         rules,
+        moderation: openReports === null ? null : { openReports },
         me: { signedIn: reader.userId !== null, team: reader.team, displayName },
         limits: {
           titleMaxLength: TOPIC_TITLE_MAX_LENGTH,
@@ -1194,6 +1297,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         where: {
           forumId: { in: [...rights.keys()] },
           removedAt: null,
+          lockedAt: null,
           ...(order === 'unanswered' ? { replyCount: 0 } : {}),
           ...(label === undefined ? {} : { labelId: label }),
           ...(since === null ? {} : { createdAt: { gte: since } }),
@@ -1204,7 +1308,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         select: TOPIC_SELECT,
       });
       const page = rows.slice(0, TOPICS_PAGE_SIZE);
-      const [name, votes, badges] = await Promise.all([
+      const [name, votes, badges, reported] = await Promise.all([
         pageName(reader.tenant, creatorId),
         myTopicVotes(
           reader.tenant,
@@ -1212,6 +1316,10 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
           page.map((row) => row.id),
         ),
         badgesOf(reader.tenant, creatorId, page),
+        reportedAmong(
+          reader,
+          page.map((row) => row.id),
+        ),
       ]);
       return {
         topics: page.map((row) =>
@@ -1222,6 +1330,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
             name,
             votes.get(row.id) ?? null,
             badges,
+            reported,
           ),
         ),
         next: rows.length > TOPICS_PAGE_SIZE ? String(offset + TOPICS_PAGE_SIZE) : null,
@@ -1235,7 +1344,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     topic: TopicRow,
     rights: ForumRights,
   ): Promise<z.infer<typeof topicView>> {
-    const [name, votes, area, options, counts, mine, badges] = await Promise.all([
+    const [name, votes, area, options, counts, mine, badges, reported] = await Promise.all([
       pageName(reader.tenant, creatorId),
       myTopicVotes(reader.tenant, reader.userId, [topic.id]),
       reader.tenant.forum.findUniqueOrThrow({
@@ -1263,11 +1372,12 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
           })
         : Promise.resolve(null),
       badgesOf(reader.tenant, creatorId, [topic]),
+      reportedAmong(reader, [topic.id]),
     ]);
     const tally = new Map(counts.map((count) => [count.optionId, count._count._all]));
     const own = reader.userId !== null && topic.authorId === reader.userId;
     return {
-      ...summaryOf(topic, true, reader, name, votes.get(topic.id) ?? null, badges),
+      ...summaryOf(topic, true, reader, name, votes.get(topic.id) ?? null, badges, reported),
       body: topic.body ?? '',
       linkUrl: topic.linkUrl,
       pictures: topic.media
@@ -1292,6 +1402,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       canDelete: own,
       canModerate: reader.team,
       canChooseAnswer: mayChooseAnswer({ team: reader.team, isAuthor: own }),
+      canReport: !own && !reader.team,
       answerReplyId: topic.answerReplyId,
       forum: area,
     };
@@ -1570,7 +1681,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       if (replyId !== null) {
         const found = isUuid(replyId)
           ? await reader.tenant.forumReply.findFirst({
-              where: { id: replyId, topicId: topic.id, removedAt: null },
+              where: { id: replyId, topicId: topic.id, removedAt: null, lockedAt: null },
               select: { id: true },
             })
           : null;
@@ -1727,7 +1838,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         );
       }
       const all = levels.flat();
-      const [name, votes, badges] = await Promise.all([
+      const [name, votes, badges, reported] = await Promise.all([
         pageName(tenant, creatorId),
         reader.userId === null || all.length === 0
           ? Promise.resolve([])
@@ -1736,6 +1847,11 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
               select: { replyId: true, value: true },
             }),
         badgesOf(tenant, creatorId, all),
+        reportedAmong(
+          reader,
+          all.map((row) => row.id),
+          true,
+        ),
       ]);
       const myVotes = new Map(votes.map((row) => [row.replyId, row.value === 1 ? 1 : -1] as const));
       const lastLevel = levels.length - 1;
@@ -1749,7 +1865,8 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
                   level + 1,
                 )
               : [];
-          const removed = row.body === null;
+          // A locked answer keeps its place like a deleted one, without its words.
+          const removed = row.body === null || row.lockedAt !== null;
           const direct = children.filter((child) => child.parentId === row.id);
           const unshown = row.replyCount > direct.filter((child) => child.body !== null).length;
           // A deleted answer shows only while answers to it are there.
@@ -1761,13 +1878,15 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
               parentId: row.parentId,
               depth: row.depth,
               author: authorOf(row, removed, name, badges),
-              body: row.body,
+              body: removed ? null : row.body,
               createdAt: row.createdAt,
               score: row.score,
               replyCount: row.replyCount,
               myVote: myVotes.get(row.id) ?? null,
               mine,
               canDelete: mine && !removed,
+              canReport: !mine && !removed && !reader.team,
+              reported: !removed && reported.has(row.id),
               more: unshown,
             },
             ...children,
@@ -1809,7 +1928,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       if (parentId !== undefined) {
         const parent = isUuid(parentId)
           ? await tenant.forumReply.findFirst({
-              where: { id: parentId, topicId, removedAt: null },
+              where: { id: parentId, topicId, removedAt: null, lockedAt: null },
               select: { depth: true },
             })
           : null;
@@ -1847,6 +1966,8 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         myVote: null,
         mine: true,
         canDelete: true,
+        canReport: false,
+        reported: false,
         more: false,
       });
     },
@@ -1904,7 +2025,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const { tenant } = reader;
       const found = isUuid(replyId)
         ? await tenant.forumReply.findFirst({
-            where: { id: replyId, topicId, removedAt: null },
+            where: { id: replyId, topicId, removedAt: null, lockedAt: null },
             select: { id: true, authorId: true },
           })
         : null;
@@ -1925,6 +2046,367 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         select: { score: true },
       });
       return { score: saved.score, myVote: value === 0 ? null : value };
+    },
+  );
+
+  // ── Reports (F-95 point 1) ─────────────────────────────────────────
+
+  /**
+   * Files a report on a topic or one of its answers: against the rules of
+   * the page into the team's queue, illegal to the moderation of Aera
+   * (F-49). Whoever may read the area may report what is in it.
+   */
+  async function fileReport(
+    request: FastifyRequest,
+    creatorId: string,
+    topicId: string,
+    replyId: string | null,
+    body: z.infer<typeof reportBody>,
+  ): Promise<{ id: string }> {
+    const reader = await readerOf(request, creatorId);
+    const userId = signedIn(reader);
+    const { topic, rights } = await topicOf(reader, creatorId, topicId);
+    require(rights.read);
+    let authorId = topic.authorId;
+    if (replyId !== null) {
+      const found = isUuid(replyId)
+        ? await reader.tenant.forumReply.findFirst({
+            where: { id: replyId, topicId: topic.id, removedAt: null, lockedAt: null },
+            select: { authorId: true },
+          })
+        : null;
+      if (found === null) throw notFound();
+      authorId = found.authorId;
+    }
+    // The team removes what breaks its rules itself; nobody reports themselves.
+    if (reader.team || authorId === userId) {
+      throw new ApiError(403, 'forum_report_not_allowed', 'You cannot report this');
+    }
+    const problem = reportTextProblem(body.description);
+    if (problem !== null) throw unprocessable(problem, 'Check the report');
+    await withinLimit(limiter, `report:${userId}`, config.moderation.reportsPerUserPerHour);
+    const description = normalizeModerationText(body.description);
+    const at = now();
+    if (body.ground === 'illegal') {
+      const result = await db.moderation.report({
+        target:
+          replyId === null
+            ? { type: 'forum_topic', creatorId, id: topic.id }
+            : { type: 'forum_reply', creatorId, id: replyId },
+        kind: 'report',
+        reason: 'illegal',
+        reporterUserId: userId,
+        description,
+        now: at,
+        dueAt: reportDueAt('report', at, {
+          reportHours: config.moderation.reportDueHours,
+          spotCheckHours: config.moderation.spotCheckDueHours,
+        }),
+      });
+      switch (result.status) {
+        case 'not_found':
+          throw notFound();
+        case 'already_open':
+          throw conflict('already_reported', 'Your report on this is still open');
+        case 'created':
+          return { id: result.id };
+      }
+    }
+    try {
+      const created = await reader.tenant.forumReport.create({
+        data: {
+          creatorId,
+          topicId: topic.id,
+          replyId,
+          reporterId: userId,
+          description,
+          createdAt: at,
+        },
+        select: { id: true },
+      });
+      return { id: created.id };
+    } catch (error) {
+      if (
+        isUniqueViolation(error, 'forum_reports_open_topic') ||
+        isUniqueViolation(error, 'forum_reports_open_reply')
+      ) {
+        throw conflict('already_reported', 'Your report on this is still open');
+      }
+      // Deleted meanwhile: the guard finds nothing shown.
+      if (translateDbError(error) instanceof DbRuleViolation) throw notFound();
+      throw error;
+    }
+  }
+
+  app.post(
+    '/v1/creators/:creatorId/forum/topics/:topicId/report',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Reports a topic to the team, or as illegal to the moderation (F-95, F-49)',
+        params: topicParams,
+        body: reportBody,
+        response: { 201: z.object({ id: z.string() }) },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, topicId } = request.params;
+      return reply
+        .code(201)
+        .send(await fileReport(request, creatorId, topicId, null, request.body));
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/forum/topics/:topicId/replies/:replyId/report',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Reports an answer to the team, or as illegal to the moderation (F-95, F-49)',
+        params: replyParams,
+        body: reportBody,
+        response: { 201: z.object({ id: z.string() }) },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, topicId, replyId } = request.params;
+      return reply
+        .code(201)
+        .send(await fileReport(request, creatorId, topicId, replyId, request.body));
+    },
+  );
+
+  app.get(
+    '/v1/creators/:creatorId/studio/forum/reports',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'The open reports in the team’s queue, oldest first (F-95)',
+        params: creatorParams,
+        response: { 200: reportsView },
+      },
+    },
+    async (request, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      const { creatorId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const [rows, total, name] = await Promise.all([
+        tenant.forumReport.findMany({
+          where: { status: 'open' },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: FORUM_REPORTS_PAGE_SIZE,
+          select: {
+            id: true,
+            description: true,
+            createdAt: true,
+            topic: {
+              select: {
+                id: true,
+                title: true,
+                body: true,
+                linkUrl: true,
+                asCreator: true,
+                removedAt: true,
+                lockedAt: true,
+                author: { select: { displayName: true } },
+              },
+            },
+            reply: {
+              select: {
+                id: true,
+                body: true,
+                asCreator: true,
+                removedAt: true,
+                lockedAt: true,
+                author: { select: { displayName: true } },
+              },
+            },
+          },
+        }),
+        tenant.forumReport.count({ where: { status: 'open' } }),
+        pageName(tenant, creatorId),
+      ]);
+      return {
+        reports: rows.map((row) => {
+          const words = row.reply ?? row.topic;
+          // Deleted, or locked by the moderation of Aera: gone for the team too.
+          const removed =
+            words.removedAt !== null ||
+            words.lockedAt !== null ||
+            row.topic.removedAt !== null ||
+            row.topic.lockedAt !== null;
+          const text = row.reply === null ? (row.topic.body ?? row.topic.linkUrl) : row.reply.body;
+          return {
+            id: row.id,
+            target: {
+              type: row.reply === null ? ('topic' as const) : ('reply' as const),
+              topicId: row.topic.id,
+              replyId: row.reply?.id ?? null,
+              topicTitle: row.topic.lockedAt === null ? row.topic.title : null,
+              excerpt: removed || text === null || text === '' ? null : excerptOf(text),
+              authorName: removed ? null : words.asCreator ? name : words.author.displayName,
+              removed,
+            },
+            description: row.description,
+            createdAt: row.createdAt,
+          };
+        }),
+        total,
+      };
+    },
+  );
+
+  /**
+   * Closes every open report on the content of this one at once: the team
+   * decides about the content, not about each report.
+   */
+  async function closeReports(
+    tx: TenantModels,
+    target: { topicId: string; replyId: string | null },
+    data: {
+      status: 'removed' | 'dismissed';
+      decision: string | null;
+      closedBy: string;
+      closedAt: Date;
+    },
+  ): Promise<number> {
+    const { count } = await tx.forumReport.updateMany({
+      where: { status: 'open', topicId: target.topicId, replyId: target.replyId },
+      data,
+    });
+    return count;
+  }
+
+  /** An open report of the team's queue, by its id. */
+  async function openReportOf(tenant: TenantModels, reportId: string) {
+    const found = isUuid(reportId)
+      ? await tenant.forumReport.findFirst({
+          where: { id: reportId, status: 'open' },
+          select: { topicId: true, replyId: true },
+        })
+      : null;
+    if (found === null) throw notFound();
+    return found;
+  }
+
+  app.post(
+    '/v1/creators/:creatorId/studio/forum/reports/:reportId/remove',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Removes what a report names, with a reason told to its author (F-95)',
+        params: reportParams,
+        body: removeBody,
+        response: { 200: z.object({ closed: z.number().int() }) },
+      },
+    },
+    async (request) => {
+      const { creatorId, reportId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const actor = viewerOf(request).user.id;
+      const problem = decisionProblem(request.body.reason);
+      if (problem !== null) throw unprocessable(problem, 'Give a reason');
+      const reason = normalizeModerationText(request.body.reason);
+      const at = now();
+      const done = await tenant.transaction(async (tx) => {
+        const target = await openReportOf(tx, reportId);
+        const author = { select: { email: true, locale: true, anonymizedAt: true } } as const;
+        let told: { name: string; type: 'topic' | 'reply'; asCreator: boolean } & {
+          author: { email: string; locale: string | null; anonymizedAt: Date | null };
+        };
+        let pictures: string[] = [];
+        if (target.replyId === null) {
+          const topic = await tx.forumTopic.findFirst({
+            where: { id: target.topicId, removedAt: null },
+            select: {
+              title: true,
+              asCreator: true,
+              author,
+              media: { select: { mediaId: true } },
+            },
+          });
+          if (topic === null) throw conflict('forum_report_gone', 'It is deleted already');
+          await tx.forumTopic.update({
+            where: { id: target.topicId },
+            data: { removedAt: at, title: null, body: null, linkUrl: null, pinnedAt: null },
+          });
+          pictures = topic.media.map((row) => row.mediaId);
+          for (const mediaId of pictures) {
+            await tx.media.updateMany({ where: { id: mediaId }, data: { deletedAt: at } });
+          }
+          told = { ...topic, name: topic.title ?? '', type: 'topic' };
+        } else {
+          const answer = await tx.forumReply.findFirst({
+            where: { id: target.replyId, removedAt: null },
+            select: { body: true, asCreator: true, author },
+          });
+          if (answer === null) throw conflict('forum_report_gone', 'It is deleted already');
+          await tx.forumReply.update({
+            where: { id: target.replyId },
+            data: { removedAt: at, body: null },
+          });
+          told = { ...answer, name: excerptOf(answer.body ?? ''), type: 'reply' };
+        }
+        const closed = await closeReports(tx, target, {
+          status: 'removed',
+          decision: reason,
+          closedBy: actor,
+          closedAt: at,
+        });
+        return { told, pictures, closed };
+      });
+      for (const mediaId of done.pictures) {
+        await jobs.enqueue({ kind: 'relocate', creatorId, mediaId });
+      }
+      // What the team wrote under the page's name needs no e-mail; nor does
+      // a deleted account. A failed e-mail does not undo the removal.
+      const { told } = done;
+      if (!told.asCreator && told.author.anonymizedAt === null && told.name !== '') {
+        try {
+          await emails.send({
+            kind: 'forum_removed',
+            to: told.author.email,
+            locale: told.author.locale === 'en' ? 'en' : 'de-CH',
+            pageName: (await pageName(tenant, creatorId)) ?? '',
+            concerns: { type: told.type, name: told.name },
+            reason,
+          });
+        } catch (error) {
+          request.log.error({ err: error, creatorId, reportId }, 'author not told');
+        }
+      }
+      return { closed: done.closed };
+    },
+  );
+
+  app.post(
+    '/v1/creators/:creatorId/studio/forum/reports/:reportId/dismiss',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Dismisses the reports on what this one names: it stays (F-95)',
+        params: reportParams,
+        response: { 200: z.object({ closed: z.number().int() }) },
+      },
+    },
+    async (request) => {
+      const { creatorId, reportId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const actor = viewerOf(request).user.id;
+      const closed = await tenant.transaction(async (tx) =>
+        closeReports(tx, await openReportOf(tx, reportId), {
+          status: 'dismissed',
+          decision: null,
+          closedBy: actor,
+          closedAt: now(),
+        }),
+      );
+      return { closed };
     },
   );
 

@@ -36,7 +36,16 @@ const notFound = () => new ApiError(404, 'not_found', 'Not found');
 
 const appealPageView = z.object({
   target: z.object({
-    type: z.enum(['page', 'post', 'product', 'message', 'comment', 'user']),
+    type: z.enum([
+      'page',
+      'post',
+      'product',
+      'message',
+      'comment',
+      'forum_topic',
+      'forum_reply',
+      'user',
+    ]),
   }),
   /** The page's name, the post's title, …; null for an account or once gone. */
   targetName: z.string().nullable(),

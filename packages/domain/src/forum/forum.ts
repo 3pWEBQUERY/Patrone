@@ -372,3 +372,24 @@ export function forumRulesProblem(rules: readonly string[]): ForumRulesProblem |
 export function mayChooseAnswer(viewer: { team: boolean; isAuthor: boolean }): boolean {
   return viewer.team || viewer.isAuthor;
 }
+
+// ── Reports in the forum (F-95 point 1) ────────────────────────────────
+
+/**
+ * Why a fan reports a topic or an answer, and so where the report goes:
+ * against the rules of the page to its team, illegal to the moderation of
+ * Aera (F-49).
+ */
+export const FORUM_REPORT_GROUNDS = ['rules', 'illegal'] as const;
+export type ForumReportGround = (typeof FORUM_REPORT_GROUNDS)[number];
+
+export function isForumReportGround(value: string): value is ForumReportGround {
+  return (FORUM_REPORT_GROUNDS as readonly string[]).includes(value);
+}
+
+/** A report to the team: open, or closed by removing the content or dismissing it. */
+export const FORUM_REPORT_STATUSES = ['open', 'removed', 'dismissed'] as const;
+export type ForumReportStatus = (typeof FORUM_REPORT_STATUSES)[number];
+
+/** The team's queue shows so many open reports at once, oldest first. */
+export const FORUM_REPORTS_PAGE_SIZE = 50;

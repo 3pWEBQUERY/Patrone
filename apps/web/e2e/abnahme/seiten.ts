@@ -467,6 +467,12 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'forum.spec.ts',
         test: 'labels, rules, pins, closing and the chosen answer (Teil 6b-1, F-95)',
       },
+      {
+        state:
+          '«Forum»: «Melden» on a topic and an answer, the sign-in for visitors, a report sent twice (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'fans report to the team, which removes or dismisses (Teil 6b-2a, F-95)',
+      },
     ],
   },
   {
@@ -627,6 +633,12 @@ export const PAGES: readonly PageEntry[] = [
           '«Community» › «Forum»: «Regeln» and «Kennzeichen» with their dialogs, an announcement, «Thema verwalten» (F-95)',
         spec: 'forum.spec.ts',
         test: 'labels, rules, pins, closing and the chosen answer (Teil 6b-1, F-95)',
+      },
+      {
+        state:
+          '«Community» › «Forum»: «Moderation» with open reports, «Gemeldet», the queue, «Entfernen» with a reason (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'fans report to the team, which removes or dismisses (Teil 6b-2a, F-95)',
       },
       {
         state: 'a failed payment of a member',

@@ -27,6 +27,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import { ForumBoard } from './Forum';
+import { ModerationCard, ReportQueue } from './ForumModeration';
 import {
   accessBody,
   forumPaths,
@@ -42,9 +43,9 @@ import styles from './Forum.module.css';
 /**
  * «Community», tab «Forum» in the studio (image 7 of 16.12.2026): the
  * board as the team sees it, with «Bereich anlegen», each area's dialog
- * and its place in the list, and on the right the cards «Regeln» and
- * «Kennzeichen» (part 6b-1, F-95). The card «Moderation» follows with
- * part 6b-2.
+ * and its place in the list, and on the right the cards «Moderation» with
+ * the queue of reports (part 6b-2), «Regeln» and «Kennzeichen» (part 6b-1,
+ * F-95).
  */
 export function StudioForumPanel({
   creatorId,
@@ -68,6 +69,7 @@ export function StudioForumPanel({
     readonly label: ForumLabel | null;
     readonly others: readonly ForumLabel[];
   } | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   const [note, setNote] = useState('');
 
   useEffect(() => {
@@ -124,6 +126,7 @@ export function StudioForumPanel({
         }}
         aside={(forums) => (
           <>
+            <ModerationCard forums={forums} onReview={() => setReviewing(true)} />
             <RulesCard forums={forums} onEdit={() => setEditingRules(forums.rules)} />
             <LabelsCard
               forums={forums}
@@ -152,6 +155,14 @@ export function StudioForumPanel({
             setEditing(null);
             changed(text);
           }}
+        />
+      )}
+      {reviewing && (
+        <ReportQueue
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          onClose={() => setReviewing(false)}
+          onDone={changed}
         />
       )}
       {editingRules !== null && (

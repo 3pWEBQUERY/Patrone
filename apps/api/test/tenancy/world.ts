@@ -175,6 +175,9 @@ export interface World {
     readonly forumLabelId: string;
     readonly forumLabelName: string;
     readonly forumRule: string;
+    /** A member's open report on the fan's answer, for A's team (F-95). */
+    readonly forumReportId: string;
+    readonly forumReportDescription: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
@@ -764,6 +767,16 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
   await tenantA.forumPollOption.create({
     data: { creatorId: creatorA.id, topicId: forumPoll.id, position: 1, label: 'Zweite-Wahl-A' },
   });
+  // A member told A's team about the fan's answer (F-95): only the team reads it.
+  const forumReport = await tenantA.forumReport.create({
+    data: {
+      creatorId: creatorA.id,
+      topicId: forumTopic.id,
+      replyId: forumReply.id,
+      reporterId: paidMember.id,
+      description: 'Geheime-Forummeldung-A',
+    },
+  });
 
   const streamToken = newToken();
   await renewStreamAlertLink(tenantA, {
@@ -896,6 +909,8 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     forumLabelId: forumLabel.id,
     forumLabelName: forumLabel.name,
     forumRule: 'Geheime-Forumregel-A',
+    forumReportId: forumReport.id,
+    forumReportDescription: 'Geheime-Forummeldung-A',
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

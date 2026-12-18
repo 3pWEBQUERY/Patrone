@@ -431,7 +431,15 @@ export async function buildApp({
   await app.register(postRoutes, { config, db, jobs: mediaJobs, postMails, now });
   await app.register(broadcastRoutes, { config, db, postMails, now });
   await app.register(commentRoutes, { config, db, limiter, now });
-  await app.register(forumRoutes, { config, db, limiter, storage, jobs: mediaJobs, now });
+  await app.register(forumRoutes, {
+    config,
+    db,
+    limiter,
+    storage,
+    jobs: mediaJobs,
+    emails,
+    now,
+  });
   await app.register(followRoutes, { config, db, sessions, limiter, emails, now });
   await app.register(collectionRoutes, { config, db, now });
   await app.register(notificationRoutes, { config, db, now });

@@ -17,9 +17,11 @@ import { createAppeals, type Appeals } from './appeals.js';
 
 /**
  * A message is reported with its attachment (section 24, F-73 point 11); a
- * comment from under its post (F-46).
+ * comment from under its post (F-46); a topic or an answer of a forum as
+ * illegal from the forum (F-95).
  */
-export type ContentTargetType = 'page' | 'post' | 'product' | 'message' | 'comment';
+export type ContentTargetType =
+  'page' | 'post' | 'product' | 'message' | 'comment' | 'forum_topic' | 'forum_reply';
 export type LockTargetType = ContentTargetType | 'user';
 
 /** Content of one creator. For a page the id is the creator's id. */
@@ -384,6 +386,39 @@ export function createModeration(client: PrismaClient): Moderation {
               ...around,
             };
       }
+      case 'forum_topic': {
+        const topic = await db.forumTopic.findUnique({
+          where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
+          select: { removedAt: true, lockedAt: true },
+        });
+        return topic === null
+          ? { exists: false, deleted: false, lockedAt: null, ...around }
+          : {
+              exists: true,
+              deleted: topic.removedAt !== null,
+              lockedAt: topic.lockedAt,
+              ...around,
+            };
+      }
+      case 'forum_reply': {
+        // An answer goes with its topic: deleted or locked, so is the answer.
+        const reply = await db.forumReply.findUnique({
+          where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
+          select: {
+            removedAt: true,
+            lockedAt: true,
+            topic: { select: { removedAt: true } },
+          },
+        });
+        return reply === null
+          ? { exists: false, deleted: false, lockedAt: null, ...around }
+          : {
+              exists: true,
+              deleted: reply.removedAt !== null || reply.topic.removedAt !== null,
+              lockedAt: reply.lockedAt,
+              ...around,
+            };
+      }
     }
   }
 
@@ -425,6 +460,14 @@ export function createModeration(client: PrismaClient): Moderation {
       });
       return comment?.post.status === 'published' && comment.post.lockedAt === null;
     }
+    if (target.type === 'forum_reply') {
+      // Seen in its topic: only while the topic is not locked.
+      const reply = await tx.forumReply.findUnique({
+        where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
+        select: { topic: { select: { lockedAt: true } } },
+      });
+      return reply?.topic.lockedAt === null;
+    }
     if (target.type !== 'post') return true;
     const post = await tx.post.findUnique({
       where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
@@ -444,7 +487,9 @@ export function createModeration(client: PrismaClient): Moderation {
     const productKeys = items.filter((item) => item.targetType === 'product');
     const messageKeys = items.filter((item) => item.targetType === 'message');
     const commentKeys = items.filter((item) => item.targetType === 'comment');
-    const [creators, posts, products, messages, comments] = await Promise.all([
+    const topicKeys = items.filter((item) => item.targetType === 'forum_topic');
+    const replyKeys = items.filter((item) => item.targetType === 'forum_reply');
+    const [creators, posts, products, messages, comments, topics, replies] = await Promise.all([
       client.creator.findMany({
         where: { id: { in: creatorIds } },
         select: { id: true, slug: true, page: { select: { name: true } } },
@@ -479,6 +524,22 @@ export function createModeration(client: PrismaClient): Moderation {
             },
             select: { creatorId: true, id: true, body: true },
           }),
+      topicKeys.length === 0
+        ? []
+        : client.forumTopic.findMany({
+            where: {
+              OR: topicKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
+            },
+            select: { creatorId: true, id: true, title: true },
+          }),
+      replyKeys.length === 0
+        ? []
+        : client.forumReply.findMany({
+            where: {
+              OR: replyKeys.map((key) => ({ creatorId: key.creatorId, id: key.targetId })),
+            },
+            select: { creatorId: true, id: true, body: true },
+          }),
     ]);
     const pages = new Map(
       creators.map((creator) => [
@@ -503,6 +564,15 @@ export function createModeration(client: PrismaClient): Moderation {
         comment.body === null ? null : excerpt(comment.body),
       ]),
     );
+    const topicTitles = new Map(
+      topics.map((topic) => [`${topic.creatorId}/${topic.id}`, topic.title]),
+    );
+    const replyStarts = new Map(
+      replies.map((reply) => [
+        `${reply.creatorId}/${reply.id}`,
+        reply.body === null ? null : excerpt(reply.body),
+      ]),
+    );
     return {
       pages,
       title(item) {
@@ -518,6 +588,10 @@ export function createModeration(client: PrismaClient): Moderation {
             return messageStarts.get(key) ?? null;
           case 'comment':
             return commentStarts.get(key) ?? null;
+          case 'forum_topic':
+            return topicTitles.get(key) ?? null;
+          case 'forum_reply':
+            return replyStarts.get(key) ?? null;
         }
       },
     };
@@ -697,6 +771,27 @@ export function createModeration(client: PrismaClient): Moderation {
             await tx.postComment.update({
               where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
               data: kind === 'lock' ? { lockedAt, pinnedAt: null } : { lockedAt },
+            });
+            break;
+          case 'forum_topic':
+            // A locked topic is pinned no longer (F-95).
+            await tx.forumTopic.update({
+              where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
+              data: kind === 'lock' ? { lockedAt, pinnedAt: null } : { lockedAt },
+            });
+            break;
+          case 'forum_reply':
+            // A locked answer answers its topic no longer (F-95); an unlock
+            // leaves the choice to be made again.
+            if (kind === 'lock') {
+              await tx.forumTopic.updateMany({
+                where: { creatorId: target.creatorId, answerReplyId: target.id },
+                data: { answerReplyId: null },
+              });
+            }
+            await tx.forumReply.update({
+              where: { creatorId_id: { creatorId: target.creatorId, id: target.id } },
+              data: { lockedAt },
             });
             break;
         }
@@ -1102,6 +1197,23 @@ export function createModeration(client: PrismaClient): Moderation {
         });
         return toNotice(comment?.author, name);
       }
+      // A topic or an answer of a forum is told to the person who wrote it (F-95).
+      if (target.type === 'forum_topic' || target.type === 'forum_reply') {
+        const author = { select: { email: true, locale: true, anonymizedAt: true } } as const;
+        const where = { creatorId_id: { creatorId: target.creatorId, id: target.id } };
+        const [written, { title }] = await Promise.all([
+          target.type === 'forum_topic'
+            ? client.forumTopic.findUnique({ where, select: { author } })
+            : client.forumReply.findUnique({ where, select: { author } }),
+          titlesOf([{ creatorId: target.creatorId, targetType: target.type, targetId: target.id }]),
+        ]);
+        const name = title({
+          creatorId: target.creatorId,
+          targetType: target.type,
+          targetId: target.id,
+        });
+        return toNotice(written?.author, name);
+      }
       // A message is told to the person who wrote it: a fan, or someone of
       // the creator's team (F-73 point 11).
       if (target.type === 'message') {
@@ -1148,8 +1260,12 @@ export function createModeration(client: PrismaClient): Moderation {
       const [reports, actions, payouts] = await Promise.all([
         client.report.count({ where }),
         client.moderationAction.count({ where }),
-        // A message or a comment is opened with a report on it only (F-73 point 11).
-        target.type === 'message' || target.type === 'comment'
+        // A message, a comment or what is written in a forum is opened with
+        // a report on it only (F-73 point 11).
+        target.type === 'message' ||
+        target.type === 'comment' ||
+        target.type === 'forum_topic' ||
+        target.type === 'forum_reply'
           ? Promise.resolve(false)
           : payoutDecisionOpen(client, target.creatorId),
       ]);

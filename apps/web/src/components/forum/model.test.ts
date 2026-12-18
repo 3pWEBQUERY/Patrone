@@ -37,6 +37,8 @@ function reply(id: string, parentId: string | null, extra: Partial<ReplyView> = 
     myVote: null,
     mine: false,
     canDelete: false,
+    canReport: false,
+    reported: false,
     more: false,
     ...extra,
   };
@@ -64,12 +66,24 @@ function topic(id: string): TopicSummary {
     pinned: false,
     closed: false,
     answered: false,
+    reported: false,
   };
 }
 
 const ids = (view: RepliesView) => view.replies.map((entry) => entry.id);
 
 describe('the paths of the forum', () => {
+  it('reports a topic or one of its answers, and decides in the studio', () => {
+    expect(forumPaths.report('c', 't', null)).toBe('/v1/creators/c/forum/topics/t/report');
+    expect(forumPaths.report('c', 't', 'r')).toBe('/v1/creators/c/forum/topics/t/replies/r/report');
+    expect(forumPaths.removeReported('c', 'm')).toBe(
+      '/v1/creators/c/studio/forum/reports/m/remove',
+    );
+    expect(forumPaths.dismissReport('c', 'm')).toBe(
+      '/v1/creators/c/studio/forum/reports/m/dismiss',
+    );
+  });
+
   it('asks for the period only with «Beste», and for a cursor only when there is one', () => {
     expect(
       forumPaths.topics('c', { forum: null, order: 'popular', period: 'week', cursor: null }),
@@ -233,6 +247,7 @@ describe('summaryPart', () => {
       votesDown: 0,
       canReply: false,
       canVote: false,
+      canReport: false,
       canDelete: false,
       canModerate: true,
       canChooseAnswer: true,

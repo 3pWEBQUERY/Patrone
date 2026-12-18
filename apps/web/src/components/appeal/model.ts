@@ -4,7 +4,8 @@ import type { AppealOutcome } from '@aera/domain';
  * The page of an appeal against a lock (F-49, point 5), as
  * GET /v1/appeals/:token gives it.
  */
-export type AppealTargetType = 'page' | 'post' | 'product' | 'message' | 'comment' | 'user';
+export type AppealTargetType =
+  'page' | 'post' | 'product' | 'message' | 'comment' | 'forum_topic' | 'forum_reply' | 'user';
 export type AppealState = 'open' | 'filed' | 'decided' | 'expired' | 'lifted';
 
 export interface AppealPageView {

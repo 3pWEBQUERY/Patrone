@@ -2275,7 +2275,9 @@
           "product": "Dein Produkt «{name}» ist gesperrt",
           "message": "Deine Nachricht «{name}» ist gesperrt",
           "account": "Dein Konto bei Aera ist gesperrt",
-          "comment": "Dein Kommentar «{name}» ist gesperrt"
+          "comment": "Dein Kommentar «{name}» ist gesperrt",
+          "forum_topic": "Dein Thema «{name}» im Forum ist gesperrt",
+          "forum_reply": "Deine Antwort «{name}» im Forum ist gesperrt"
         },
         "unlock": {
           "page": "Deine Seite «{name}» ist wieder freigegeben",
@@ -2283,7 +2285,9 @@
           "product": "Dein Produkt «{name}» ist wieder freigegeben",
           "message": "Deine Nachricht «{name}» ist wieder freigegeben",
           "account": "Dein Konto bei Aera ist wieder freigegeben",
-          "comment": "Dein Kommentar «{name}» ist wieder freigegeben"
+          "comment": "Dein Kommentar «{name}» ist wieder freigegeben",
+          "forum_topic": "Dein Thema «{name}» im Forum ist wieder freigegeben",
+          "forum_reply": "Deine Antwort «{name}» im Forum ist wieder freigegeben"
         }
       },
       "body": {
@@ -2293,7 +2297,9 @@
           "product": "Die Moderation von Aera hat dein Produkt «{name}» gesperrt. Es wird nicht mehr angeboten, und niemand lädt seine Dateien mehr herunter. In «Mein Bereich» kannst du es löschen.",
           "message": "Die Moderation von Aera hat deine Nachricht «{name}» gesperrt. Niemand sieht sie mehr, auch nicht ein Anhang, der zu ihr gehört.",
           "account": "Die Moderation von Aera hat dein Konto gesperrt. Du kannst dich nicht mehr anmelden. Hast du eine Seite, sehen Fans sie nicht mehr.",
-          "comment": "Die Moderation von Aera hat deinen Kommentar «{name}» gesperrt. Niemand sieht ihn mehr, auch nicht die Antworten darauf."
+          "comment": "Die Moderation von Aera hat deinen Kommentar «{name}» gesperrt. Niemand sieht ihn mehr, auch nicht die Antworten darauf.",
+          "forum_topic": "Die Moderation von Aera hat dein Thema «{name}» im Forum gesperrt. Niemand sieht es mehr, auch nicht die Antworten darauf.",
+          "forum_reply": "Die Moderation von Aera hat deine Antwort «{name}» im Forum gesperrt. Niemand sieht sie mehr."
         },
         "unlock": {
           "page": "Die Moderation von Aera hat die Sperre deiner Seite «{name}» aufgehoben. Fans sehen sie wieder.",
@@ -2301,7 +2307,9 @@
           "product": "Die Moderation von Aera hat die Sperre deines Produkts «{name}» aufgehoben. Es wird wieder angeboten.",
           "message": "Die Moderation von Aera hat die Sperre deiner Nachricht «{name}» aufgehoben. Sie ist wieder zu sehen wie vor der Sperre.",
           "account": "Die Moderation von Aera hat die Sperre deines Kontos aufgehoben. Du kannst dich wieder anmelden.",
-          "comment": "Die Moderation von Aera hat die Sperre deines Kommentars «{name}» aufgehoben. Er ist wieder zu sehen wie vor der Sperre."
+          "comment": "Die Moderation von Aera hat die Sperre deines Kommentars «{name}» aufgehoben. Er ist wieder zu sehen wie vor der Sperre.",
+          "forum_topic": "Die Moderation von Aera hat die Sperre deines Themas «{name}» aufgehoben. Es ist wieder zu sehen wie vor der Sperre.",
+          "forum_reply": "Die Moderation von Aera hat die Sperre deiner Antwort «{name}» aufgehoben. Sie ist wieder zu sehen wie vor der Sperre."
         }
       },
       "reason": "Begründung der Moderation",
@@ -2312,18 +2320,24 @@
       }
     },
     "appealRejected": {
-      "subject": "Dein Widerspruch: {type, select, page {deine Seite} post {dein Beitrag} product {dein Produkt} message {deine Nachricht} comment {dein Kommentar} other {dein Konto}} bleibt gesperrt",
-      "body": "Die Moderation von Aera hat deinen Widerspruch geprüft. {type, select, page {Deine Seite «{name}»} post {Dein Beitrag «{name}»} product {Dein Produkt «{name}»} message {Deine Nachricht «{name}»} comment {Dein Kommentar «{name}»} other {Dein Konto}} bleibt gesperrt.",
+      "subject": "Dein Widerspruch: {type, select, page {deine Seite} post {dein Beitrag} product {dein Produkt} message {deine Nachricht} comment {dein Kommentar} forum_topic {dein Thema} forum_reply {deine Antwort} other {dein Konto}} bleibt gesperrt",
+      "body": "Die Moderation von Aera hat deinen Widerspruch geprüft. {type, select, page {Deine Seite «{name}»} post {Dein Beitrag «{name}»} product {Dein Produkt «{name}»} message {Deine Nachricht «{name}»} comment {Dein Kommentar «{name}»} forum_topic {Dein Thema «{name}»} forum_reply {Deine Antwort «{name}»} other {Dein Konto}} bleibt gesperrt.",
       "reason": "Begründung der Moderation"
     },
     "reportClosed": {
       "subject": "Deine Meldung ist bearbeitet",
       "body": {
-        "locked": "Danke für deine Meldung. Die Moderation von Aera hat {type, select, page {die Seite} post {den Beitrag} product {das Produkt} message {die Nachricht} other {den Kommentar}}{named, select, yes { «{name}»} other {}} gesperrt.",
-        "dismissed": "Danke für deine Meldung. Die Moderation von Aera hat {type, select, page {die Seite} post {den Beitrag} product {das Produkt} message {die Nachricht} other {den Kommentar}}{named, select, yes { «{name}»} other {}} geprüft und nichts gesperrt."
+        "locked": "Danke für deine Meldung. Die Moderation von Aera hat {type, select, page {die Seite} post {den Beitrag} product {das Produkt} message {die Nachricht} forum_topic {das Thema} forum_reply {die Antwort} other {den Kommentar}}{named, select, yes { «{name}»} other {}} gesperrt.",
+        "dismissed": "Danke für deine Meldung. Die Moderation von Aera hat {type, select, page {die Seite} post {den Beitrag} product {das Produkt} message {die Nachricht} forum_topic {das Thema} forum_reply {die Antwort} other {den Kommentar}}{named, select, yes { «{name}»} other {}} geprüft und nichts gesperrt."
       },
       "private": "Die Begründung erfährt nur, wen die Entscheidung betrifft.",
       "footer": "Diese E-Mail kommt von Aera, weil du der Moderation etwas gemeldet hast."
+    },
+    "forumRemoved": {
+      "subject": "{type, select, topic {Dein Thema} other {Deine Antwort}} im Forum von {page} wurde entfernt",
+      "body": "Das Team von {page} hat {type, select, topic {dein Thema} other {deine Antwort}} «{name}» aus dem Forum entfernt, weil es gegen die Regeln der Seite verstösst.",
+      "reason": "Begründung des Teams",
+      "footer": "Diese E-Mail kommt von Aera, weil das Team von {page} über etwas entschieden hat, das du im Forum geschrieben hast."
     },
     "payoutNotice": {
       "page": "{recipient, select, owner {deiner Seite} other {der Seite}}{named, select, yes { «{name}»} other {}}",
@@ -3248,7 +3262,9 @@
       "product": "Produkt",
       "message": "Nachricht",
       "user": "Konto",
-      "comment": "Kommentar"
+      "comment": "Kommentar",
+      "forum_topic": "Forum-Thema",
+      "forum_reply": "Forum-Antwort"
     },
     "kind": {
       "report": "Meldung",
@@ -3454,7 +3470,13 @@
       "underPost": "Unter dem Beitrag",
       "commentAuthorOf": "{author, select, fan {Fan} other {Team der Seite}}{answer, select, yes {, als Antwort} other {}}",
       "comment": "Kommentar",
-      "commentDeleted": "Der Kommentar ist gelöscht. Der Text ist nicht mehr gespeichert."
+      "commentDeleted": "Der Kommentar ist gelöscht. Der Text ist nicht mehr gespeichert.",
+      "forum": "Im Bereich",
+      "text": "Text",
+      "inTopic": "Im Thema",
+      "topicDeleted": "Das Thema ist gelöscht.",
+      "forumReply": "Antwort",
+      "forumDeleted": "Gelöscht. Der Text ist nicht mehr gespeichert."
     },
     "support": {
       "title": "Support",
@@ -4661,7 +4683,10 @@
       "unchoose": "Markierung entfernen",
       "chosen": "Antwort auf das Thema",
       "chosenDone": "Als Antwort markiert. Das Thema gilt als beantwortet.",
-      "unchosenDone": "Markierung entfernt."
+      "unchosenDone": "Markierung entfernt.",
+      "report": "Melden",
+      "reportLabel": "Antwort von {name} melden",
+      "reportName": "Antwort von {name}"
     },
     "composer": {
       "title": "Thema erstellen",
@@ -4768,7 +4793,9 @@
       "topic_announcement_team_only": "Ankündigungen setzt nur das Team.",
       "topic_pins_full": "In diesem Bereich sind schon {max} Themen angepinnt. Löse zuerst eines.",
       "topic_closed": "Dieses Thema ist gesperrt.",
-      "answer_unknown": "Diese Antwort gibt es nicht mehr."
+      "answer_unknown": "Diese Antwort gibt es nicht mehr.",
+      "forum_report_not_allowed": "Eigene Beiträge und die des Teams kannst du nicht melden.",
+      "forum_report_gone": "Diesen Inhalt gibt es nicht mehr. Du kannst die Meldung nur noch verwerfen."
     },
     "labelFilter": "Nach Kennzeichen filtern",
     "allLabels": "Alle Kennzeichen",
@@ -4777,7 +4804,8 @@
       "announcement": "Ankündigung",
       "pinned": "Angepinnt",
       "answered": "Beantwortet",
-      "closed": "Gesperrt für Antworten"
+      "closed": "Gesperrt für Antworten",
+      "reported": "Gemeldet"
     },
     "rules": {
       "title": "Regeln",
@@ -4809,6 +4837,70 @@
       "deleteText": "Themen mit diesem Kennzeichen bleiben erhalten und stehen danach ohne Kennzeichen da.",
       "deleteConfirm": "Kennzeichen löschen",
       "deleted": "Kennzeichen gelöscht."
+    },
+    "report": {
+      "action": "Melden",
+      "topicLabel": "Thema «{title}» melden",
+      "titleTopic": "Thema melden",
+      "titleReply": "Antwort melden",
+      "lede": "Was du schreibst, sieht nur, wer die Meldung prüft. Das Team der Seite erfährt nicht, wer gemeldet hat.",
+      "ground": "Worum geht es?",
+      "grounds": {
+        "rules": "Verstösst gegen die Regeln der Seite",
+        "illegal": "Rechtswidrig"
+      },
+      "goesTo": {
+        "rules": "Das Team der Seite prüft deine Meldung.",
+        "illegal": "Die Moderation von Aera prüft deine Meldung."
+      },
+      "groundMissing": "Wähle aus, worum es geht.",
+      "description": "Was ist das Problem?",
+      "descriptionHint": "Beschreibe so genau wie möglich, was nicht stimmt.",
+      "send": "Meldung senden",
+      "sentRules": "Danke. Das Team der Seite prüft deine Meldung.",
+      "sentIllegal": "Danke. Die Moderation von Aera prüft deine Meldung.",
+      "signIn": "Melde dich an, um etwas zu melden.",
+      "signInAction": "Anmelden",
+      "errors": {
+        "description_missing": "Beschreibe, was nicht stimmt.",
+        "description_too_long": "Die Beschreibung ist zu lang (höchstens {max} Zeichen).",
+        "already_reported": "Du hast das schon gemeldet. Es wird geprüft.",
+        "not_found": "Diesen Inhalt gibt es nicht mehr.",
+        "rate_limited": "Du hast in kurzer Zeit viele Meldungen geschickt. Versuch es später wieder.",
+        "forum_report_not_allowed": "Eigene Beiträge und die des Teams kannst du nicht melden."
+      }
+    },
+    "moderation": {
+      "title": "Moderation",
+      "open": "{count, plural, =0 {Keine Meldungen offen} one {# Meldung offen} other {# Meldungen offen}}",
+      "review": "Prüfen",
+      "queueTitle": "Meldungen prüfen",
+      "queueLede": "Meldungen gegen die Regeln deiner Seite, älteste zuerst. Wer gemeldet hat, siehst du nicht.",
+      "loading": "Die Meldungen werden geladen …",
+      "empty": "Keine Meldungen offen.",
+      "morePending": "{count, plural, one {# weitere Meldung folgt} other {# weitere Meldungen folgen}}, sobald du diese entschieden hast.",
+      "topic": "Thema «{title}» von {author}",
+      "reply": "Antwort von {author} in «{title}»",
+      "topicGone": "gelöschtes Thema",
+      "authorGone": "gelöschtem Konto",
+      "reported": "Gemeldet am {date}:",
+      "alreadyGone": "Schon gelöscht. Du kannst die Meldung nur noch verwerfen.",
+      "remove": "Entfernen",
+      "dismiss": "Verwerfen",
+      "dismissed": "Meldung verworfen.",
+      "removeTopicTitle": "Thema entfernen",
+      "removeReplyTitle": "Antwort entfernen",
+      "removeTopicLede": "Titel, Text und Bilder verschwinden für alle, die Antworten mit ihnen. Die Person bekommt deine Begründung per E-Mail.",
+      "removeReplyLede": "Die Antwort verschwindet für alle. Antworten darauf bleiben stehen. Die Person bekommt deine Begründung per E-Mail.",
+      "reason": "Begründung",
+      "reasonHint": "Zum Beispiel, gegen welche Regel es verstösst.",
+      "removeConfirm": "Inhalt entfernen",
+      "removed": "{count, plural, one {Inhalt entfernt.} other {Inhalt entfernt, # Meldungen geschlossen.}}",
+      "errors": {
+        "reason_missing": "Schreib eine Begründung.",
+        "reason_too_long": "Die Begründung ist zu lang (höchstens {max} Zeichen).",
+        "forum_report_gone": "Der Inhalt ist schon gelöscht. Verwirf die Meldung."
+      }
     }
   },
   "follow": {
@@ -4851,7 +4943,7 @@
   "appeal": {
     "metaTitle": "Widerspruch gegen eine Sperre",
     "title": "Widerspruch gegen eine Sperre",
-    "lede": "Die Moderation von Aera hat {type, select, page {deine Seite} post {deinen Beitrag} product {dein Produkt} message {deine Nachricht} comment {deinen Kommentar} other {dein Konto}} gesperrt. Bist du nicht einverstanden? Dann schreibe uns hier, warum.",
+    "lede": "Die Moderation von Aera hat {type, select, page {deine Seite} post {deinen Beitrag} product {dein Produkt} message {deine Nachricht} comment {deinen Kommentar} forum_topic {dein Thema} forum_reply {deine Antwort} other {dein Konto}} gesperrt. Bist du nicht einverstanden? Dann schreibe uns hier, warum.",
     "what": "Gesperrt",
     "account": "Dein Konto",
     "since": "Gesperrt am",

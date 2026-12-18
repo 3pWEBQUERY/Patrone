@@ -69,6 +69,8 @@ export interface ForumsView {
   readonly rules: readonly string[];
   readonly me: ForumMe;
   readonly limits: ForumLimits;
+  /** For the team only: the open reports in its queue (F-95). */
+  readonly moderation: { readonly openReports: number } | null;
 }
 
 export interface ForumAuthor {
@@ -107,6 +109,8 @@ export interface TopicSummary {
   readonly closed: boolean;
   /** An answer was chosen: «Beantwortet». */
   readonly answered: boolean;
+  /** For the team: an open report names it, «Gemeldet» (F-95). */
+  readonly reported: boolean;
 }
 
 export interface TopicsView {
@@ -142,6 +146,8 @@ export interface TopicView extends TopicSummary {
   readonly canModerate: boolean;
   /** Its author and the team: choose the answer. */
   readonly canChooseAnswer: boolean;
+  /** Anyone but its author and the team: «Melden» (F-95). */
+  readonly canReport: boolean;
   readonly answerReplyId: string | null;
   readonly forum: { readonly id: string; readonly name: string };
 }
@@ -160,6 +166,10 @@ export interface ReplyView {
   readonly myVote: Vote;
   readonly mine: boolean;
   readonly canDelete: boolean;
+  /** Anyone but its author and the team: «Melden» (F-95). */
+  readonly canReport: boolean;
+  /** For the team: an open report names it, «Gemeldet». */
+  readonly reported: boolean;
   /** Answers below that are not shown: «Weitere Antworten» opens them. */
   readonly more: boolean;
 }
@@ -177,6 +187,31 @@ export interface StudioForum {
   readonly access: ForumAccess;
   readonly locked: boolean;
   readonly topics: number;
+}
+
+/** Where a report goes (F-95): the page's team, or the moderation of Aera. */
+export type ReportGround = 'rules' | 'illegal';
+
+/** A report in the team's queue; who reported it is not told. */
+export interface QueuedReport {
+  readonly id: string;
+  readonly target: {
+    readonly type: 'topic' | 'reply';
+    readonly topicId: string;
+    readonly replyId: string | null;
+    readonly topicTitle: string | null;
+    readonly excerpt: string | null;
+    readonly authorName: string | null;
+    /** Gone since: only dismissing is left. */
+    readonly removed: boolean;
+  };
+  readonly description: string;
+  readonly createdAt: string;
+}
+
+export interface ReportsView {
+  readonly reports: readonly QueuedReport[];
+  readonly total: number;
 }
 
 export type MediaStatus = 'awaiting_upload' | 'processing' | 'ready' | 'rejected';
@@ -238,6 +273,15 @@ export const forumPaths = {
     `/v1/creators/${creatorId}/forum/topics/${topicId}/replies/${replyId}`,
   replyVote: (creatorId: string, topicId: string, replyId: string) =>
     `/v1/creators/${creatorId}/forum/topics/${topicId}/replies/${replyId}/vote`,
+  report: (creatorId: string, topicId: string, replyId: string | null) =>
+    replyId === null
+      ? `/v1/creators/${creatorId}/forum/topics/${topicId}/report`
+      : `/v1/creators/${creatorId}/forum/topics/${topicId}/replies/${replyId}/report`,
+  reports: (creatorId: string) => `/v1/creators/${creatorId}/studio/forum/reports`,
+  removeReported: (creatorId: string, reportId: string) =>
+    `/v1/creators/${creatorId}/studio/forum/reports/${reportId}/remove`,
+  dismissReport: (creatorId: string, reportId: string) =>
+    `/v1/creators/${creatorId}/studio/forum/reports/${reportId}/dismiss`,
   media: (creatorId: string) => `/v1/creators/${creatorId}/forum/media`,
   mediaOne: (creatorId: string, mediaId: string) =>
     `/v1/creators/${creatorId}/forum/media/${mediaId}`,
@@ -521,6 +565,8 @@ export const FORUM_ERRORS = [
   'topic_pins_full',
   'topic_closed',
   'answer_unknown',
+  'forum_report_not_allowed',
+  'forum_report_gone',
 ] as const;
 export type ForumError = (typeof FORUM_ERRORS)[number];
 

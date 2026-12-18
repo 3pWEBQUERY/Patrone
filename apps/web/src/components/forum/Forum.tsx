@@ -80,6 +80,7 @@ import {
   type TopicView,
   type Vote,
 } from './model';
+import { ForumReportDialog, type ForumReportSubject } from './ForumModeration';
 import styles from './Forum.module.css';
 
 /**
@@ -623,7 +624,7 @@ function TopicMarks({
 }: {
   topic: Pick<
     TopicSummary,
-    'announcement' | 'pinned' | 'label' | 'answered' | 'closed' | 'kind' | 'locked'
+    'announcement' | 'pinned' | 'label' | 'answered' | 'closed' | 'kind' | 'locked' | 'reported'
   >;
   area: string | null;
 }) {
@@ -647,6 +648,11 @@ function TopicMarks({
       {topic.label !== null && (
         <span className={styles.chip} data-forum-label={topic.label.name}>
           {topic.label.name}
+        </span>
+      )}
+      {topic.reported && (
+        <span className={styles.chipReported} data-forum-mark="reported">
+          {t('marks.reported')}
         </span>
       )}
       {topic.answered && (
@@ -908,6 +914,7 @@ function TopicDetail({
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [reporting, setReporting] = useState<ForumReportSubject | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -1077,11 +1084,23 @@ function TopicDetail({
           onMark={(change, done) => void mark(change, done)}
         />
       )}
-      {topic.canDelete && (
+      {(topic.canDelete || topic.canReport) && (
         <p className={styles.detailActions}>
-          <TextButton danger onClick={() => setDeleting(true)}>
-            {t('topic.delete')}
-          </TextButton>
+          {topic.canDelete && (
+            <TextButton danger onClick={() => setDeleting(true)}>
+              {t('topic.delete')}
+            </TextButton>
+          )}
+          {topic.canReport && (
+            <TextButton
+              aria-haspopup="dialog"
+              aria-label={t('report.topicLabel', { title: topic.title })}
+              data-forum-report="topic"
+              onClick={() => setReporting({ topicId, replyId: null, name: topic.title })}
+            >
+              {t('report.action')}
+            </TextButton>
+          )}
         </p>
       )}
       {topic.closed && (
@@ -1096,6 +1115,7 @@ function TopicDetail({
         me={me}
         limits={limits}
         onChoose={(replyId) => void choose(replyId)}
+        onReport={setReporting}
         onMe={onMe}
         onCount={(delta, deleted) => {
           const next = { ...topic, replyCount: Math.max(0, topic.replyCount + delta) };
@@ -1112,6 +1132,16 @@ function TopicDetail({
       <p className="sr-only" role="status">
         {note}
       </p>
+      {reporting !== null && (
+        <ForumReportDialog
+          key={`${reporting.topicId}:${reporting.replyId ?? ''}`}
+          creatorId={creatorId}
+          csrfToken={csrfToken}
+          signInUrl={place.signInUrl}
+          subject={reporting}
+          onClose={() => setReporting(null)}
+        />
+      )}
       {deleting && (
         <Dialog
           open
@@ -1333,6 +1363,7 @@ function Replies({
   me,
   limits,
   onChoose,
+  onReport,
   onMe,
   onCount,
 }: {
@@ -1342,6 +1373,8 @@ function Replies({
   limits: ForumLimits;
   /** Marks an answer as the one that answers the topic, or takes the mark back. */
   onChoose: (replyId: string | null) => void;
+  /** «Melden» on an answer (F-95). */
+  onReport: (subject: ForumReportSubject) => void;
   onMe: (me: ForumMe) => void;
   /** The number of answers changed; with the id of a deleted one. */
   onCount: (delta: number, deleted?: string) => void;
@@ -1461,6 +1494,13 @@ function Replies({
             me={me}
             onAnswer={() => setAnswering(node.reply.id)}
             onChoose={onChoose}
+            onReport={() =>
+              onReport({
+                topicId: topic.id,
+                replyId: node.reply.id,
+                name: t('reportName', { name: node.reply.author.name ?? forumT('gone') }),
+              })
+            }
             onDelete={() => setDeleting(node.reply)}
             onVoted={(change) => voted(node.reply.id, change)}
             onBranch={() => void branch(node.reply.id)}
@@ -1568,6 +1608,7 @@ function Reply({
   me,
   onAnswer,
   onChoose,
+  onReport,
   onDelete,
   onVoted,
   onBranch,
@@ -1579,12 +1620,14 @@ function Reply({
   me: ForumMe;
   onAnswer: () => void;
   onChoose: (replyId: string | null) => void;
+  onReport: () => void;
   onDelete: () => void;
   onVoted: (change: { score: number; myVote: Vote }) => void;
   onBranch: () => void;
   onNote: (text: string) => void;
 }) {
   const t = useTranslations('forum.reply');
+  const marks = useTranslations('forum.marks');
   const there = reply.body !== null;
   const vote = useVote(
     forumPaths.replyVote(place.creatorId, topic.id, reply.id),
@@ -1610,6 +1653,11 @@ function Reply({
       <p className={styles.replyHead}>
         <AuthorName author={reply.author} />
         <When at={reply.createdAt} />
+        {reply.reported && (
+          <span className={styles.chipReported} data-forum-mark="reported">
+            {marks('reported')}
+          </span>
+        )}
       </p>
       {there ? (
         <p className={styles.replyBody}>{reply.body}</p>
@@ -1639,6 +1687,16 @@ function Reply({
         {reply.canDelete && (
           <TextButton danger onClick={onDelete}>
             {t('delete')}
+          </TextButton>
+        )}
+        {there && reply.canReport && (
+          <TextButton
+            aria-haspopup="dialog"
+            aria-label={t('reportLabel', { name: reply.author.name ?? '' })}
+            data-forum-report="reply"
+            onClick={onReport}
+          >
+            {t('report')}
           </TextButton>
         )}
         {reply.more && (

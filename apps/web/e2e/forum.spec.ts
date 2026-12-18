@@ -396,4 +396,170 @@ test.describe('Forum (F-94, F-95)', () => {
     await expectNoBlockingFindings(fan.page);
     await fan.page.context().close();
   });
+
+  test('fans report to the team, which removes or dismisses (Teil 6b-2a, F-95)', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const viewport = page.viewportSize();
+    const scene = await membershipScene(page, 'forum-reports');
+    const { creator } = scene;
+    const on = await page.request.put(`/v1/creators/${creator.creatorId}/areas/forum`, {
+      headers: headersOf(creator),
+      data: { on: true },
+    });
+    expect(on.status(), 'forum on').toBe(200);
+    await page.goto('/studio/community');
+    const moderation = page.locator('[data-studio-forum-moderation]');
+    await expect(moderation.getByRole('heading', { name: 'Moderation' })).toBeVisible();
+    await expect(moderation).toContainText('Keine Meldungen offen');
+    await expect(moderation.getByRole('button', { name: 'Prüfen' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Bereich anlegen' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Bereich anlegen' });
+    await dialog.getByLabel('Name').fill('Plaudern');
+    await dialog.getByRole('button', { name: 'Bereich anlegen' }).click();
+    await expect(dialog).toBeHidden();
+    // The team's welcome, for the answer that gets reported.
+    await page.getByRole('button', { name: 'Thema erstellen' }).click();
+    let composer = page.getByRole('dialog', { name: 'Thema erstellen' });
+    await composer.getByLabel('Titel').fill('Willkommen im Forum');
+    await composer.getByRole('textbox', { name: 'Text', exact: true }).fill('Stellt euch vor.');
+    await composer.getByRole('button', { name: 'Thema veröffentlichen' }).click();
+    await expect(composer).toBeHidden();
+    const welcome = page.locator('[data-topic-view="Willkommen im Forum"]');
+    // The team reports nothing in its own forum.
+    await expect(welcome.locator('[data-forum-report]')).toHaveCount(0);
+
+    // ── A fan writes a topic and an answer ───────────────────────────────
+    const writerPerson = await newPerson(browser, 'forum-reports-writer', viewport);
+    const writer = await personOn(writerPerson.page);
+    await makeFan(writer.userId, creator.creatorId, scene.fan.id);
+    await writer.page.goto(`${pageOrigin(creator.address)}/forum`);
+    await writer.page.getByRole('button', { name: 'Thema erstellen' }).click();
+    composer = writer.page.getByRole('dialog', { name: 'Thema erstellen' });
+    await composer.getByLabel('Titel').fill('Billige Uhren hier');
+    await composer.getByRole('textbox', { name: 'Text', exact: true }).fill('Nur heute im Shop.');
+    await composer.getByRole('button', { name: 'Thema veröffentlichen' }).click();
+    const naming = writer.page.getByRole('dialog', { name: 'Wähl deinen Anzeigenamen' });
+    await naming.getByLabel('Anzeigename').fill('Max');
+    await naming.getByRole('button', { name: 'Namen speichern und senden' }).click();
+    await expect(composer).toBeHidden();
+    const spam = writer.page.locator('[data-topic-view="Billige Uhren hier"]');
+    const spamUrl = writer.page.url();
+    // Nobody reports their own topic.
+    await expect(spam.locator('[data-forum-report]')).toHaveCount(0);
+    await writer.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+    await topicCard(writer.page, 'Willkommen im Forum')
+      .getByRole('link', { name: 'Willkommen im Forum' })
+      .click();
+    const writerWelcome = writer.page.locator('[data-topic-view="Willkommen im Forum"]');
+    await writerWelcome.getByLabel('Antwort schreiben').fill('Hallo zusammen, ich bin Max.');
+    await writerWelcome.getByRole('button', { name: 'Antwort senden' }).click();
+    await expect(
+      writerWelcome.locator('article[data-reply]', { hasText: 'Hallo zusammen' }),
+    ).toBeVisible();
+    const welcomeUrl = writer.page.url();
+
+    // ── A visitor without an account is asked to sign in ─────────────────
+    const visitor = await browser.newContext({ viewport });
+    const guest = await visitor.newPage();
+    await guest.goto(spamUrl);
+    await guest
+      .locator('[data-topic-view="Billige Uhren hier"]')
+      .getByRole('button', { name: 'Thema «Billige Uhren hier» melden' })
+      .click();
+    dialog = guest.getByRole('dialog', { name: 'Thema melden' });
+    await expect(dialog.getByText('Melde dich an, um etwas zu melden.')).toBeVisible();
+    await expect(dialog.getByRole('link', { name: 'Anmelden' })).toBeVisible();
+    await visitor.close();
+
+    // ── Another fan reports the topic and the answer to the team ─────────
+    const reporterPerson = await newPerson(browser, 'forum-reports-reporter', viewport);
+    const reporter = await personOn(reporterPerson.page);
+    await makeFan(reporter.userId, creator.creatorId, scene.fan.id);
+    await reporter.page.goto(spamUrl);
+    const seen = reporter.page.locator('[data-topic-view="Billige Uhren hier"]');
+    await seen.getByRole('button', { name: 'Thema «Billige Uhren hier» melden' }).click();
+    dialog = reporter.page.getByRole('dialog', { name: 'Thema melden' });
+    await expect(dialog.locator('[data-forum-report-subject]')).toHaveText('Billige Uhren hier');
+    await dialog.getByRole('button', { name: 'Meldung senden' }).click();
+    await expect(dialog.getByText('Wähle aus, worum es geht.')).toBeVisible();
+    await expect(dialog.getByText('Beschreibe, was nicht stimmt.')).toBeVisible();
+    await dialog.getByRole('radio', { name: 'Verstösst gegen die Regeln der Seite' }).check();
+    await expect(dialog.getByText('Das Team der Seite prüft deine Meldung.')).toBeVisible();
+    await dialog.getByLabel('Was ist das Problem?').fill('Werbung für einen Shop.');
+    await expectNoBlockingFindings(reporter.page);
+    await dialog.getByRole('button', { name: 'Meldung senden' }).click();
+    await expect(dialog.locator('[data-forum-report-sent="rules"]')).toHaveText(
+      'Danke. Das Team der Seite prüft deine Meldung.',
+    );
+    await dialog.getByRole('button', { name: 'Schliessen' }).last().click();
+    await expect(dialog).toBeHidden();
+    // Once is enough.
+    await seen.getByRole('button', { name: 'Thema «Billige Uhren hier» melden' }).click();
+    await dialog.getByRole('radio', { name: 'Verstösst gegen die Regeln der Seite' }).check();
+    await dialog.getByLabel('Was ist das Problem?').fill('Immer noch Werbung.');
+    await dialog.getByRole('button', { name: 'Meldung senden' }).click();
+    await expect(dialog.getByText('Du hast das schon gemeldet. Es wird geprüft.')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+
+    await reporter.page.goto(welcomeUrl);
+    const reported = reporter.page
+      .locator('[data-topic-view="Willkommen im Forum"]')
+      .locator('article[data-reply]', { hasText: 'Hallo zusammen' });
+    await reported.getByRole('button', { name: 'Antwort von Max melden' }).click();
+    dialog = reporter.page.getByRole('dialog', { name: 'Antwort melden' });
+    await expect(dialog.locator('[data-forum-report-subject]')).toHaveText('Antwort von Max');
+    await dialog.getByRole('radio', { name: 'Verstösst gegen die Regeln der Seite' }).check();
+    await dialog.getByLabel('Was ist das Problem?').fill('Das ist doch harmlos, sorry.');
+    await dialog.getByRole('button', { name: 'Meldung senden' }).click();
+    await expect(dialog.locator('[data-forum-report-sent="rules"]')).toBeVisible();
+    // Fans don't see that something was reported.
+    await reporter.page.reload();
+    await expect(reporter.page.locator('[data-forum-mark="reported"]')).toHaveCount(0);
+
+    // ── The team sees «Gemeldet» and works through its queue ─────────────
+    await page.goto('/studio/community');
+    await expect(moderation).toContainText('2 Meldungen offen');
+    await expect(
+      topicCard(page, 'Billige Uhren hier').locator('[data-forum-mark="reported"]'),
+    ).toHaveText('Gemeldet');
+    await expect(
+      topicCard(page, 'Willkommen im Forum').locator('[data-forum-mark="reported"]'),
+    ).toHaveCount(0);
+    await expectNoBlockingFindings(page);
+    await moderation.getByRole('button', { name: 'Prüfen' }).click();
+    const queue = page.getByRole('dialog', { name: 'Meldungen prüfen' });
+    const items = queue.locator('[data-queued-report]');
+    await expect(items).toHaveCount(2);
+    // Oldest first, without who reported.
+    await expect(items.nth(0)).toContainText('Thema «Billige Uhren hier» von Max');
+    await expect(items.nth(0)).toContainText('Werbung für einen Shop.');
+    await expect(items.nth(1)).toContainText('Antwort von Max in «Willkommen im Forum»');
+    await expect(items.nth(1)).toContainText('Hallo zusammen, ich bin Max.');
+    await expectNoBlockingFindings(page);
+    await items.nth(1).getByRole('button', { name: 'Verwerfen' }).click();
+    await expect(items).toHaveCount(1);
+    await items.nth(0).getByRole('button', { name: 'Entfernen' }).click();
+    const remove = page.getByRole('dialog', { name: 'Thema entfernen' });
+    await remove.getByRole('button', { name: 'Inhalt entfernen' }).click();
+    await expect(remove.getByText('Schreib eine Begründung.')).toBeVisible();
+    await remove.getByLabel('Begründung').fill('Werbung ist hier nicht erlaubt.');
+    await expectNoBlockingFindings(page);
+    await remove.getByRole('button', { name: 'Inhalt entfernen' }).click();
+    await expect(remove).toBeHidden();
+    await expect(queue.locator('[data-reports-empty]')).toHaveText('Keine Meldungen offen.');
+    await queue.getByRole('button', { name: 'Schliessen' }).last().click();
+    await expect(moderation).toContainText('Keine Meldungen offen');
+    await expect(topicCard(page, 'Billige Uhren hier')).toHaveCount(0);
+
+    // The writer finds the topic gone; the dismissed answer stays.
+    await writer.page.goto(spamUrl);
+    await expect(writer.page.getByText('Dieses Thema gibt es nicht mehr.')).toBeVisible();
+    await writer.page.goto(welcomeUrl);
+    await expect(writer.page.getByText('Hallo zusammen, ich bin Max.')).toBeVisible();
+    await writer.page.context().close();
+    await reporter.page.context().close();
+  });
 });

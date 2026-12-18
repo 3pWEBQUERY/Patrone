@@ -124,9 +124,9 @@ export const forumBatchResolvers: BatchResolvers = {
     );
   },
   async forum_topic(tenant, ids, { preview }) {
-    // A deleted topic is shown to nobody.
+    // A deleted topic is shown to nobody, nor one the moderation locked (F-95).
     const topics = await tenant.forumTopic.findMany({
-      where: { id: { in: [...ids] }, removedAt: null },
+      where: { id: { in: [...ids] }, removedAt: null, lockedAt: null },
       select: { id: true, forumId: true },
     });
     const gates = await forumGatesOf(

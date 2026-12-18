@@ -618,10 +618,42 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     { headers: fanHeaders, data: { replyId: answerId } },
   );
   expect(chosen.status(), 'chosen answer').toBe(200);
+  // Part 6b-2a: another member's topic, reported to the team as in image 7.
+  const other = await newPerson(
+    page.context().browser() ??
+      (() => {
+        throw new Error('no browser');
+      })(),
+    'bericht-forum-sarah',
+    { width, height: width === 1440 ? 900 : 844 },
+    userAgent,
+  );
+  const sarah = await personOn(other.page);
+  await makeFan(sarah.userId, creator.creatorId, tier);
+  const sarahHeaders = { 'x-csrf-token': sarah.csrfToken, origin: WEB_ORIGIN };
+  const sarahNamed = await other.page.request.put('/v1/me/profile', {
+    headers: sarahHeaders,
+    data: { displayName: 'Sarah R.' },
+  });
+  expect(sarahNamed.status(), 'display name').toBe(200);
+  const preset = await startTopic(sarahHeaders, other.page.request, {
+    forumId: areaIds.Allgemein,
+    kind: 'text',
+    labelId: labelIds.Frage,
+    title: 'Preset-Paket auf dem Handy nutzen?',
+    body: 'Günstige Presets gibt es in meinem Shop, Link im Profil.',
+  });
+  await other.page.context().close();
+  const reported = await asker.page.request.post(
+    `/v1/creators/${creator.creatorId}/forum/topics/${preset}/report`,
+    { headers: fanHeaders, data: { ground: 'rules', description: 'Werbung für einen Shop.' } },
+  );
+  expect(reported.status(), 'report').toBe(201);
 
   await page.goto('/studio/community');
   await page.addStyleTag({ content: HIDE_TOASTS });
-  await expect(page.locator('article[data-topic]')).toHaveCount(4);
+  await expect(page.locator('article[data-topic]')).toHaveCount(5);
+  await expect(page.locator('[data-forum-mark="reported"]')).toHaveCount(1);
   await page.waitForTimeout(400);
   await page.evaluate(() => document.fonts.ready);
   {
@@ -635,11 +667,24 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     });
     if (width === 1440) await pair(page, 'forum', '07-community-forum', shot);
   }
+  // The team's queue with the report.
+  await page
+    .locator('[data-studio-forum-moderation]')
+    .getByRole('button', { name: 'Prüfen' })
+    .click();
+  await expect(page.locator('[data-queued-report]')).toHaveCount(1);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}forum-meldungen-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
 
   // The member on the page: the tab «Forum», then the question with its answers.
   await asker.page.emulateMedia({ reducedMotion: 'reduce' });
   await asker.page.goto(`${pageOrigin(creator.address)}/forum`);
-  await expect(asker.page.locator('article[data-topic]')).toHaveCount(4);
+  await expect(asker.page.locator('article[data-topic]')).toHaveCount(5);
   await asker.page.waitForTimeout(400);
   await asker.page.screenshot({
     path: `${out}forum-fan-${width}-aera.jpg`,
