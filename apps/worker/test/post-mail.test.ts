@@ -7,20 +7,23 @@ import { createPlatformAccess } from '@aera/access';
 import {
   createPrismaClient,
   databaseFromClient,
+  duePostMailings,
   setPostRules,
   type Database,
   type PrismaClient,
 } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
-import type { PostRule, Viewer } from '@aera/domain';
+import { type BroadcastAudience, type PostRule, type Viewer } from '@aera/domain';
 import {
   EMAIL_QUEUE,
   POST_MAIL_QUEUE,
   verifyUnsubscribe,
+  type BroadcastMail,
   type EmailJob,
   type NewPostMail,
   type PostMailJob,
 } from '@aera/email';
+import { broadcastEmailJobId, pageMessagesUrl, sendBroadcast } from '../src/broadcast-mail.js';
 import {
   STALE_AFTER_MS,
   postEmailJobId,
@@ -282,7 +285,7 @@ const addressOf = async (userId: string) =>
 async function recipientsOf(w: World, mailingId: string) {
   return db.forCreator(w.creatorId).postMailingRecipient.findMany({
     where: { mailingId },
-    select: { userId: true, whole: true, queuedAt: true },
+    select: { userId: true, whole: true, mail: true, queuedAt: true },
     orderBy: { userId: 'asc' },
   });
 }
@@ -305,8 +308,8 @@ describe('who gets the e-mail of a post', () => {
       recipients: 3,
     });
 
-    // The one check decides; the worker only leaves out the team and those
-    // who ended these e-mails.
+    // The one check decides; the worker only leaves out the team. A reader
+    // who ended these e-mails finds the post in the inbox only (F-93).
     const access = platformAccess();
     const people = [w.member, w.follower, w.ended, w.english, w.lapsed, w.stranger, w.ownerId];
     const expectedWhole: string[] = [];
@@ -316,13 +319,14 @@ describe('who gets the e-mail of a post', () => {
         id: postId,
         creatorId: w.creatorId,
       });
-      if (decision.allowed && fan !== w.ownerId && fan !== w.ended) expectedWhole.push(fan);
+      if (decision.allowed && fan !== w.ownerId) expectedWhole.push(fan);
     }
-    expect(expectedWhole.sort()).toEqual([w.member, w.english].sort());
+    expect(expectedWhole.sort()).toEqual([w.member, w.english, w.ended].sort());
     const rows = await recipientsOf(w, mailingId);
     expect(rows.filter((row) => row.whole).map((row) => row.userId)).toEqual(expectedWhole);
     expect(rows.filter((row) => !row.whole).map((row) => row.userId)).toEqual([w.follower]);
-    expect(rows.every((row) => row.queuedAt !== null)).toBe(true);
+    expect(rows.filter((row) => !row.mail).map((row) => row.userId)).toEqual([w.ended]);
+    expect(rows.every((row) => (row.queuedAt !== null) === row.mail)).toBe(true);
 
     const byAddress = new Map(mailsOf(sent).map((mail) => [mail.to, mail]));
     expect(byAddress.size).toBe(3);
@@ -374,8 +378,11 @@ describe('who gets the e-mail of a post', () => {
     await sendMailing(d, { creatorId: w.creatorId, mailingId });
     const rows = await recipientsOf(w, mailingId);
     // The owner, a member too, may read it as anyone may, and gets none.
-    expect(rows.map((row) => row.userId)).toEqual([w.member, w.follower, w.english].sort());
+    expect(rows.map((row) => row.userId)).toEqual(
+      [w.member, w.follower, w.english, w.ended].sort(),
+    );
     expect(rows.every((row) => row.whole)).toBe(true);
+    expect(rows.filter((row) => !row.mail).map((row) => row.userId)).toEqual([w.ended]);
   });
 
   it('sends the teaser of a post without the mark to fans who may not read it (F-44)', async () => {
@@ -557,6 +564,7 @@ describe('when a mailing runs', () => {
       null,
       null,
       null,
+      null,
     ]);
 
     // A fan who joins in between is added; the others keep what they had.
@@ -732,7 +740,10 @@ describe('the sweep and the queue', () => {
         .filter((id) => id.startsWith(`post_${mailingId}_`))
         .sort(),
     ).toEqual(
-      (await recipientsOf(w, mailingId)).map((row) => postEmailJobId(mailingId, row.userId)).sort(),
+      (await recipientsOf(w, mailingId))
+        .filter((row) => row.mail)
+        .map((row) => postEmailJobId(mailingId, row.userId))
+        .sort(),
     );
     // The job the API puts in for the time the post went live finds it sent.
     const job = await mailings.add(
@@ -741,5 +752,361 @@ describe('the sweep and the queue', () => {
       { jobId: `send_${mailingId}_${clock.getTime()}` },
     );
     expect(await job.waitUntilFinished(events, 20_000)).toEqual({ kind: 'sent_before' });
+  });
+});
+
+describe('a post in waves while early access runs (F-93 point 3)', () => {
+  async function silverOf(w: World) {
+    const silverTier = (
+      await client.tier.create({
+        data: { creatorId: w.creatorId, kind: 'paid', name: 'Silber', position: 2 },
+      })
+    ).id;
+    const silver = await person();
+    await grant(silver, w.creatorId, { type: 'tier', id: silverTier });
+    return silver;
+  }
+
+  it('sends the early readers first, everyone else when early access ends, nobody twice', async () => {
+    const w = await world();
+    const silver = await silverOf(w);
+    // Gold at once, every member 48 hours after the post went live (an hour ago).
+    const { mailingId } = await mailing(w, {
+      rules: [
+        { kind: 'tiers', tierIds: [w.goldTier], availableFrom: null },
+        { kind: 'members', tierIds: [], availableFrom: null, afterHours: 48 },
+      ],
+    });
+    const ends = new Date(clock.getTime() - HOUR + 48 * HOUR);
+    const first = deps();
+    expect(await sendMailing(first.deps, { creatorId: w.creatorId, mailingId })).toEqual({
+      kind: 'wave',
+      recipients: 2,
+      nextAt: ends,
+    });
+    // Only who may read it now; the follower's card waits for the last wave.
+    let rows = await recipientsOf(w, mailingId);
+    expect(rows.map((row) => row.userId)).toEqual([w.member, w.english, w.ended].sort());
+    expect(rows.every((row) => row.whole)).toBe(true);
+    expect(mailsOf(first.sent).every((mail) => mail.whole)).toBe(true);
+    expect(await stateOf(w, mailingId)).toMatchObject({ state: 'pending', recipients: null });
+    expect(first.sent.mailings).toEqual([
+      {
+        id: `send_${mailingId}_${ends.getTime()}`,
+        data: { kind: 'send', creatorId: w.creatorId, mailingId },
+        at: ends,
+      },
+    ]);
+
+    // Before its time the next wave neither runs nor counts as due.
+    const early = deps();
+    expect(await sendMailing(early.deps, { creatorId: w.creatorId, mailingId })).toEqual({
+      kind: 'not_due',
+    });
+    const window = { staleBefore: new Date(0), limit: 10_000 };
+    expect(
+      (await duePostMailings(db, { now: clock, ...window })).map((due) => due.mailingId),
+    ).not.toContain(mailingId);
+    expect(
+      (await duePostMailings(db, { now: ends, ...window })).map((due) => due.mailingId),
+    ).toContain(mailingId);
+
+    clock = ends;
+    const last = deps();
+    expect(await sendMailing(last.deps, { creatorId: w.creatorId, mailingId })).toEqual({
+      kind: 'sent',
+      recipients: 4,
+    });
+    rows = await recipientsOf(w, mailingId);
+    expect(rows.filter((row) => row.whole).map((row) => row.userId)).toEqual(
+      [w.member, w.english, w.ended, silver].sort(),
+    );
+    expect(rows.filter((row) => !row.whole).map((row) => row.userId)).toEqual([w.follower]);
+    // The second wave writes only to who had nothing yet.
+    expect(last.sent.emails.map((job) => job.id).sort()).toEqual(
+      [postEmailJobId(mailingId, silver), postEmailJobId(mailingId, w.follower)].sort(),
+    );
+    expect(last.sent.mailings).toEqual([]);
+    expect(await stateOf(w, mailingId)).toMatchObject({ state: 'sent', recipients: 4 });
+  });
+
+  it('sends at once in one wave when early access has already ended', async () => {
+    const w = await world();
+    await silverOf(w);
+    const { mailingId } = await mailing(w, {
+      rules: [
+        { kind: 'tiers', tierIds: [w.goldTier], availableFrom: null },
+        { kind: 'members', tierIds: [], availableFrom: null, afterHours: 1 },
+      ],
+    });
+    const { deps: d, sent } = deps();
+    expect(await sendMailing(d, { creatorId: w.creatorId, mailingId })).toEqual({
+      kind: 'sent',
+      recipients: 4,
+    });
+    expect(sent.mailings).toEqual([]);
+  });
+});
+
+describe('a broadcast of a page (F-93)', () => {
+  const MEMBERS: BroadcastAudience = {
+    group: 'members',
+    tierIds: [],
+    segment: null,
+    minMonths: null,
+    bought: false,
+  };
+
+  async function broadcast(
+    w: World,
+    audience: BroadcastAudience = MEMBERS,
+    body = 'Morgen um 20 Uhr bin ich live.',
+  ): Promise<string> {
+    const written = await db.broadcasts.write(
+      { creatorId: w.creatorId, senderId: w.ownerId, body, audience, mediaId: null },
+      { dayStart: new Date(0), perDay: 10_000 },
+    );
+    if (written.kind !== 'written') throw new Error('broadcast not written');
+    return written.broadcast.id;
+  }
+
+  async function deliveriesOf(w: World, broadcastId: string) {
+    return db.forCreator(w.creatorId).broadcastRecipient.findMany({
+      where: { broadcastId },
+      select: { userId: true, mail: true, queuedAt: true },
+      orderBy: { userId: 'asc' },
+    });
+  }
+
+  const broadcastMailsOf = (sent: Sent) => sent.emails.map((job) => job.data as BroadcastMail);
+
+  it('reaches whom the conditions name, in the inbox, and by e-mail who did not end it', async () => {
+    const w = await world();
+    // Ended the broadcasts of this page; the post e-mails (`ended`) are another choice.
+    await client.notificationPref.create({
+      data: { userId: w.english, creatorId: w.creatorId, kind: 'broadcast', email: false },
+    });
+    const broadcastId = await broadcast(w);
+    const { deps: d, sent } = deps();
+    expect(await sendBroadcast(d, { creatorId: w.creatorId, broadcastId })).toEqual({
+      kind: 'sent',
+      recipients: 3,
+    });
+    // The paying members; not the follower, the lapsed member, a stranger or the team.
+    const rows = await deliveriesOf(w, broadcastId);
+    expect(rows.map((row) => row.userId)).toEqual([w.member, w.ended, w.english].sort());
+    expect(rows.filter((row) => !row.mail).map((row) => row.userId)).toEqual([w.english]);
+    expect(rows.every((row) => (row.queuedAt !== null) === row.mail)).toBe(true);
+
+    expect(sent.emails.map((job) => job.id).sort()).toEqual(
+      [
+        broadcastEmailJobId(broadcastId, w.member),
+        broadcastEmailJobId(broadcastId, w.ended),
+      ].sort(),
+    );
+    const memberAddress = await addressOf(w.member);
+    const mail = broadcastMailsOf(sent).find((one) => one.to === memberAddress);
+    expect(mail).toMatchObject({
+      kind: 'broadcast',
+      locale: 'de-CH',
+      pageName: 'Mara Keller',
+      text: 'Morgen um 20 Uhr bin ich live.',
+      inboxUrl: pageMessagesUrl(platform.webOrigin, w.creatorId),
+    });
+    expect(mail?.inboxUrl).toBe(`http://aera.localhost:3000/konto/postfach?von=${w.creatorId}`);
+    for (const job of sent.emails) {
+      const one = job.data as BroadcastMail;
+      const target = verifyUnsubscribe(
+        linkKey,
+        new URL(one.unsubscribeUrl).searchParams.get('t') ?? '',
+      );
+      expect(target).toMatchObject({ creatorId: w.creatorId, kind: 'broadcast' });
+      expect(job.id).toBe(broadcastEmailJobId(broadcastId, target?.userId ?? ''));
+      expect(await addressOf(target?.userId ?? '')).toBe(one.to);
+    }
+    const stored = await db.broadcasts.one(w.creatorId, broadcastId);
+    expect(stored).toMatchObject({ state: 'sent', sentAt: clock, recipients: 3 });
+
+    // A second run, another creator and an unknown broadcast find nothing.
+    expect(await sendBroadcast(d, { creatorId: w.creatorId, broadcastId })).toEqual({
+      kind: 'sent_before',
+    });
+    const other = await world();
+    expect(await sendBroadcast(d, { creatorId: other.creatorId, broadcastId })).toEqual({
+      kind: 'gone',
+    });
+    expect(await sendBroadcast(d, { creatorId: w.creatorId, broadcastId: randomUUID() })).toEqual({
+      kind: 'gone',
+    });
+  });
+
+  it('reaches the followers only, when it is for them', async () => {
+    const w = await world();
+    const broadcastId = await broadcast(w, { ...MEMBERS, group: 'followers' });
+    const { deps: d } = deps();
+    expect(await sendBroadcast(d, { creatorId: w.creatorId, broadcastId })).toEqual({
+      kind: 'sent',
+      recipients: 1,
+    });
+    expect((await deliveriesOf(w, broadcastId)).map((row) => row.userId)).toEqual([w.follower]);
+  });
+
+  it('decides who it reaches when it goes out, a page at a time', async () => {
+    const w = await world();
+    const broadcastId = await broadcast(w);
+    // Joined after it was written, before it went out.
+    const newcomer = await person();
+    await grant(newcomer, w.creatorId, { type: 'tier', id: w.goldTier });
+    const { deps: d, sent } = deps({ batchSize: 2 });
+    expect(await sendBroadcast(d, { creatorId: w.creatorId, broadcastId })).toEqual({
+      kind: 'sent',
+      recipients: 4,
+    });
+    expect(new Set(sent.emails.map((job) => job.id)).size).toBe(4);
+  });
+
+  it('waits while the platform has switched broadcasts off (A-9)', async () => {
+    const w = await world();
+    const broadcastId = await broadcast(w);
+    await client.featureFlag.upsert({
+      where: { key: 'broadcasts' },
+      create: { key: 'broadcasts', enabled: false, description: 'Rundnachrichten versenden' },
+      update: { enabled: false },
+    });
+    cleanups.push(async () => {
+      await client.featureFlag.update({ where: { key: 'broadcasts' }, data: { enabled: true } });
+    });
+    const { deps: d, sent } = deps();
+    expect(await sendBroadcast(d, { creatorId: w.creatorId, broadcastId })).toEqual({
+      kind: 'switched_off',
+    });
+    expect(sent.emails).toEqual([]);
+    expect(await db.broadcasts.one(w.creatorId, broadcastId)).toMatchObject({ state: 'pending' });
+  });
+
+  it('is taken on again where a run stopped, and sends nobody a second e-mail', async () => {
+    const w = await world();
+    const broadcastId = await broadcast(w);
+    const failing = deps({
+      emails: {
+        queue: async () => {
+          throw new Error('Redis is gone');
+        },
+      },
+    });
+    await expect(
+      sendBroadcast(failing.deps, { creatorId: w.creatorId, broadcastId }),
+    ).rejects.toThrow('Redis is gone');
+    expect(await db.broadcasts.one(w.creatorId, broadcastId)).toMatchObject({ state: 'pending' });
+    expect((await deliveriesOf(w, broadcastId)).map((row) => row.queuedAt)).toEqual([
+      null,
+      null,
+      null,
+    ]);
+
+    const tenant = db.forCreator(w.creatorId);
+    await tenant.broadcast.update({
+      where: { id: broadcastId },
+      data: { state: 'sending', startedAt: clock },
+    });
+    const { deps: d, sent } = deps();
+    expect(await sendBroadcast(d, { creatorId: w.creatorId, broadcastId })).toEqual({
+      kind: 'busy',
+    });
+    clock = new Date(clock.getTime() + STALE_AFTER_MS + 1);
+    expect(await sendBroadcast(d, { creatorId: w.creatorId, broadcastId })).toEqual({
+      kind: 'sent',
+      recipients: 3,
+    });
+    expect(sent.emails).toHaveLength(3);
+  });
+
+  it('stops where another run took the broadcast over meanwhile', async () => {
+    const w = await world();
+    const broadcastId = await broadcast(w);
+    const tenant = db.forCreator(w.creatorId);
+    const { deps: d } = deps({
+      emails: {
+        queue: async () => {
+          await tenant.broadcast.update({
+            where: { id: broadcastId },
+            data: { startedAt: new Date(clock.getTime() + 1) },
+          });
+        },
+      },
+    });
+    expect(await sendBroadcast(d, { creatorId: w.creatorId, broadcastId })).toEqual({
+      kind: 'taken_over',
+    });
+  });
+
+  it('leaves in the inbox only what has no address to go to', async () => {
+    const w = await world();
+    const broadcastId = await broadcast(w);
+    const { deps: d, sent } = deps({
+      db: {
+        ...db,
+        mail: {
+          ...db.mail,
+          // The member's address is gone; the English fan's language is unknown.
+          addressesOf: async (ids) =>
+            (await db.mail.addressesOf(ids))
+              .filter((address) => address.userId !== w.member)
+              .map((address) =>
+                address.userId === w.english ? { ...address, locale: 'xx' } : address,
+              ),
+        },
+      },
+    });
+    expect(await sendBroadcast(d, { creatorId: w.creatorId, broadcastId })).toEqual({
+      kind: 'sent',
+      recipients: 3,
+    });
+    const rows = await deliveriesOf(w, broadcastId);
+    expect(rows.filter((row) => row.queuedAt === null).map((row) => row.userId)).toEqual([
+      w.member,
+    ]);
+    expect(broadcastMailsOf(sent).map((mail) => mail.locale)).toEqual(['de-CH', 'de-CH']);
+  });
+
+  it('goes nowhere from a creator without a page', async () => {
+    const owner = await person();
+    const creator = await client.creator.create({
+      data: {
+        slug: `ohne-${randomUUID().slice(0, 8)}`,
+        members: { create: { userId: owner, role: 'owner' } },
+      },
+    });
+    const row = await db.forCreator(creator.id).broadcast.create({
+      data: {
+        creatorId: creator.id,
+        senderId: owner,
+        body: 'Hallo',
+        group: 'members',
+        bought: false,
+      },
+    });
+    const { deps: d, sent } = deps();
+    expect(await sendBroadcast(d, { creatorId: creator.id, broadcastId: row.id })).toEqual({
+      kind: 'gone',
+    });
+    expect(sent.emails).toEqual([]);
+  });
+
+  it('is swept when lost, and runs through the processor', async () => {
+    const w = await world();
+    const broadcastId = await broadcast(w);
+    const { deps: d, sent } = deps();
+    await sweepPostMailings(d);
+    expect(sent.mailings.find((job) => job.id.includes(broadcastId))).toEqual({
+      id: `sweep_${broadcastId}_${clock.getTime()}`,
+      data: { kind: 'broadcast', creatorId: w.creatorId, broadcastId },
+    });
+    const process = postMailProcessor(d);
+    const job = (data: unknown) => ({ id: 'x', name: 'broadcast', data }) as unknown as Job;
+    expect(await process(job({ kind: 'broadcast', creatorId: w.creatorId, broadcastId }))).toEqual({
+      kind: 'sent',
+      recipients: 3,
+    });
   });
 });

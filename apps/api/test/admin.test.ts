@@ -1389,6 +1389,7 @@ describe('switches (A-9)', () => {
       '/v1/admin/switches',
     );
     expect(listed.switches.map((entry) => entry.key).sort()).toEqual([
+      'broadcasts',
       'creator_signup',
       'post_mailings',
       'uploads',

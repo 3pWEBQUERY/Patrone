@@ -75,6 +75,8 @@ model User {
   follows               Follow[]
   guardianConsents      GuardianConsent[]
   mailings              PostMailingRecipient[]
+  broadcastsSent        Broadcast[]            @relation("BroadcastSender")
+  broadcastsReceived    BroadcastRecipient[]
   notificationPrefs     NotificationPref[]
   memberNotes           MemberNote[]           @relation("MemberNoteAbout")
   memberNotesBy         MemberNote[]           @relation("MemberNoteBy")
@@ -296,6 +298,8 @@ model Creator {
   collectionPosts      CollectionPost[]
   postMailings         PostMailing[]
   mailingRecipients    PostMailingRecipient[]
+  broadcasts           Broadcast[]
+  broadcastRecipients  BroadcastRecipient[]
   notificationPrefs    NotificationPref[]
   memberNotes          MemberNote[]
   reports              Report[]
@@ -373,6 +377,8 @@ enum ResourceType {
   pass
   /// A paid attachment of a message (D-3, section 24).
   attachment
+  /// A broadcast of a page (F-93): never granted, its recipients see it.
+  broadcast
 
   @@map("resource_type")
 }
@@ -647,6 +653,8 @@ model Media {
   reports      Report[]
   /// Sent with a message (section 24).
   attachment   MessageAttachment?
+  /// Sent with a broadcast (F-93).
+  broadcast    Broadcast?
   /// The picture and the sound of a page's stream alerts (section 25).
   alertImageOf StreamAlertSettings[] @relation("StreamAlertImage")
   alertSoundOf StreamAlertSettings[] @relation("StreamAlertSound")
@@ -1709,6 +1717,10 @@ model PostMailing {
   /// When the last e-mail was queued, and to how many (set exactly when sent).
   sentAt     DateTime?        @map("sent_at") @db.Timestamptz(3)
   recipients Int?
+  /// The next wave (§31 part 5b, F-93 point 3): with early access, the
+  /// mailing waits from one wave to the next until the post opens to all
+  /// its tiers; only a waiting mailing has one.
+  nextAt     DateTime?        @map("next_at") @db.Timestamptz(3)
   createdAt  DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt  DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1731,7 +1743,12 @@ model PostMailingRecipient {
   creatorId String    @map("creator_id") @db.Uuid
   /// The whole post, or only what its card shows (the fan may not read it).
   whole     Boolean
+  /// Whether an e-mail goes out (F-93 point 1): not to a fan who ended the
+  /// e-mails of new posts. A reader finds the post in the inbox either way.
+  mail      Boolean   @default(true)
   queuedAt  DateTime? @map("queued_at") @db.Timestamptz(3)
+  /// When the fan opened it under «Von {Seite}» in the inbox.
+  readAt    DateTime? @map("read_at") @db.Timestamptz(3)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   creator Creator     @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -1740,13 +1757,115 @@ model PostMailingRecipient {
 
   @@id([mailingId, userId])
   @@index([userId])
+  @@index([userId, createdAt])
   @@index([creatorId])
   @@map("post_mailing_recipients")
+}
+
+enum BroadcastState {
+  /// Written; the worker hands it out.
+  pending
+  /// The worker is writing the recipients and queuing the e-mails.
+  sending
+  /// Every recipient has it.
+  sent
+
+  @@map("broadcast_state")
+}
+
+/// The base group of a broadcast (F-93 point 2).
+enum BroadcastGroup {
+  /// Everyone with a paid tier in force.
+  members
+  /// Holders of some paid tiers.
+  tiers
+  /// The free tier, without a paid one.
+  followers
+
+  @@map("broadcast_group")
+}
+
+/// A segment of «Mitglieder» a broadcast goes to (F-93 point 2).
+enum BroadcastSegment {
+  new
+  past_due
+  canceling
+
+  @@map("broadcast_segment")
+}
+
+/// A message of the page to many fans at once, «Rundnachricht» (§31 part 5b,
+/// PRD D-5, F-93). It has no answer and stays out of the conversations, so
+/// it never answers a paid message. Written once; the worker sends it.
+/// Only state, started_at, sent_at and recipients change (trigger).
+model Broadcast {
+  id         String            @id @default(uuid(7)) @db.Uuid
+  creatorId  String            @map("creator_id") @db.Uuid
+  /// Who of the team wrote it.
+  senderId   String            @map("sender_id") @db.Uuid
+  /// 1 to 2000 characters (check constraint).
+  body       String
+  group      BroadcastGroup    @map("audience_group")
+  /// The paid tiers of the group `tiers`; empty otherwise (check constraint).
+  tierIds    String[]          @default([]) @map("tier_ids") @db.Uuid
+  segment    BroadcastSegment?
+  /// «Mitglied seit mindestens»: 1, 3, 6 or 12 months (check constraint).
+  minMonths  Int?              @map("min_months") @db.SmallInt
+  /// Only who bought something on the page.
+  bought     Boolean
+  /// One picture or file sent with it (F-93 point 1), shown nowhere else;
+  /// its recipients and the team see it (access check, type `broadcast`).
+  mediaId    String?           @map("media_id") @db.Uuid
+  state      BroadcastState    @default(pending)
+  /// The worker's lease, as for the post e-mails (set from sending on).
+  startedAt  DateTime?         @map("started_at") @db.Timestamptz(3)
+  /// When every recipient had it, and how many they were (set exactly when sent).
+  sentAt     DateTime?         @map("sent_at") @db.Timestamptz(3)
+  recipients Int?
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator    Creator              @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sender     User                 @relation("BroadcastSender", fields: [senderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  media      Media?               @relation(fields: [creatorId, mediaId], references: [creatorId, id], onDelete: Restrict, onUpdate: Restrict)
+  deliveries BroadcastRecipient[]
+
+  @@unique([creatorId, id])
+  @@unique([creatorId, mediaId])
+  @@index([creatorId, createdAt])
+  @@index([state, startedAt])
+  @@index([senderId])
+  @@map("broadcasts")
+}
+
+/// One fan's copy of a broadcast: written before its e-mail is queued, so
+/// that a broadcast taken on again reaches nobody twice. Only queued_at and
+/// read_at change, each once (trigger).
+model BroadcastRecipient {
+  broadcastId String    @map("broadcast_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  creatorId   String    @map("creator_id") @db.Uuid
+  /// Whether an e-mail goes out: not to a fan who ended these e-mails.
+  mail        Boolean
+  queuedAt    DateTime? @map("queued_at") @db.Timestamptz(3)
+  /// When the fan opened it under «Von {Seite}» in the inbox.
+  readAt      DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  creator   Creator   @relation(fields: [creatorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  broadcast Broadcast @relation(fields: [broadcastId, creatorId], references: [id, creatorId], onDelete: Restrict, onUpdate: Restrict)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([broadcastId, userId])
+  @@index([userId, createdAt])
+  @@index([creatorId])
+  @@map("broadcast_recipients")
 }
 
 enum NotificationKind {
   /// New posts of the creator, as e-mail (I-8).
   new_post
+  /// Broadcasts of the creator, as e-mail (F-93 point 1).
+  broadcast
   /// To a fan: the creator answered in the inbox (F-73).
   inbox_answer
   /// To the team: a new paid message, and the reminder before its deadline (F-73).

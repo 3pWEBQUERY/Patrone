@@ -496,7 +496,14 @@ const POST_SELECT = {
     orderBy: { collectionId: 'asc' },
     select: { collectionId: true },
   },
-  mailing: { select: { state: true, sentAt: true, recipients: true } },
+  mailing: {
+    select: {
+      state: true,
+      sentAt: true,
+      recipients: true,
+      _count: { select: { deliveries: true } },
+    },
+  },
   _count: {
     select: {
       hearts: true,
@@ -608,7 +615,18 @@ function editViewOf(
     linkUrl: row.linkUrl,
     tags: row.tags.map((entry) => entry.tag),
     collectionIds: row.collections.map((entry) => entry.collectionId),
-    email: row.mailing,
+    email:
+      row.mailing === null
+        ? null
+        : {
+            // Waiting for its next wave (F-93 point 3), it is already going out.
+            state:
+              row.mailing.state === 'pending' && row.mailing._count.deliveries > 0
+                ? 'sending'
+                : row.mailing.state,
+            sentAt: row.mailing.sentAt,
+            recipients: row.mailing.recipients,
+          },
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };

@@ -401,7 +401,7 @@ export const inboxStudioRoutes: FastifyPluginAsyncZod<InboxStudioRouteDeps> = as
     if (attachment === null) return null;
     const { mediaId } = attachment;
     if (!isUuid(mediaId)) throw unprocessable('attachment_unavailable', 'No such upload');
-    const [media, inPosts, inProducts, inMessages] = await Promise.all([
+    const [media, inPosts, inProducts, inMessages, inBroadcasts] = await Promise.all([
       tenant.media.findFirst({
         where: {
           id: mediaId,
@@ -413,8 +413,9 @@ export const inboxStudioRoutes: FastifyPluginAsyncZod<InboxStudioRouteDeps> = as
       tenant.postMedia.count({ where: { mediaId } }),
       tenant.productFile.count({ where: { mediaId } }),
       tenant.messageAttachment.count({ where: { mediaId } }),
+      tenant.broadcast.count({ where: { mediaId } }),
     ]);
-    if (media === null || inPosts > 0 || inProducts > 0) {
+    if (media === null || inPosts > 0 || inProducts > 0 || inBroadcasts > 0) {
       throw unprocessable(
         'attachment_unavailable',
         'The upload is not ready, or it is shown elsewhere',

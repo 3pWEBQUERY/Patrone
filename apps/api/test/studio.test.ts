@@ -277,10 +277,12 @@ describe('the overview (SN-1, SN-2, ST-2)', () => {
 
     const streamer = await creator({ types: ['streamer'] });
     const more = await studioOf(streamer.who, streamer.creatorId);
+    // «Community» shows with the membership, for the broadcasts (F-93 point 4).
     expect(more.nav).toEqual([
       'start',
       'content',
       'offers',
+      'community',
       'live',
       'members',
       'income',

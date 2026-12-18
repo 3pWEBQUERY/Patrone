@@ -28,6 +28,12 @@ import {
   type MessageView,
   type PaidView,
   type ReplyTemplate,
+  pageMessagePaths,
+  pageMessagesHref,
+  withOlderPageMessages,
+  withPageRead,
+  type PageMessageView,
+  type PageSenderView,
 } from './model';
 
 const NOW = new Date('2026-12-13T12:00:00.000Z');
@@ -434,5 +440,47 @@ describe('hearing an inbox (F-73 point 10)', () => {
     expect(f.sockets).toHaveLength(1);
     f.stop();
     vi.useRealTimers();
+  });
+});
+
+describe('«Von {Seite}» (F-93)', () => {
+  const broadcast = (id: string, read = false): PageMessageView => ({
+    kind: 'broadcast',
+    id,
+    text: 'Hallo',
+    attachment: null,
+    at: '2026-12-18T10:00:00.000Z',
+    read,
+  });
+  const post = (id: string): PageMessageView => ({
+    kind: 'post',
+    id,
+    title: 'Neue Folge',
+    path: `/beitraege#beitrag-${id}`,
+    at: '2026-12-18T09:00:00.000Z',
+    read: false,
+  });
+
+  it('links the inbox with one page’s messages open', () => {
+    expect(pageMessagesHref(null)).toBe('/konto/postfach');
+    expect(pageMessagesHref('c-1')).toBe('/konto/postfach?von=c-1');
+    expect(pageMessagePaths.from('c 1', 'abc')).toBe('/v1/me/page-messages/c%201?cursor=abc');
+    expect(pageMessagePaths.read('c-1')).toBe('/v1/me/page-messages/c-1/read');
+  });
+
+  it('adds older messages once each; a post and a broadcast may share no id', () => {
+    expect(
+      withOlderPageMessages([broadcast('a'), post('b')], [post('b'), broadcast('b'), post('c')]),
+    ).toEqual([broadcast('a'), post('b'), broadcast('b'), post('c')]);
+  });
+
+  it('marks one page read and leaves the others', () => {
+    const pages: PageSenderView[] = [
+      { creatorId: 'c-1', pageName: 'A', pageHost: 'a.aera.ch', unread: 2, last: broadcast('a') },
+      { creatorId: 'c-2', pageName: 'B', pageHost: 'b.aera.ch', unread: 1, last: post('b') },
+    ];
+    const read = withPageRead(pages, 'c-1');
+    expect(read[0]).toMatchObject({ unread: 0, last: { read: true } });
+    expect(read[1]).toBe(pages[1]);
   });
 });

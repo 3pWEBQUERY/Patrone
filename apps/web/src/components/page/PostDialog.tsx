@@ -1520,7 +1520,7 @@ function CollectionChoice({
 }
 
 /**
- * «Als E-Mail senden» (I-8): off for a new post. Once the e-mail is going
+ * «Rundnachricht an Mitglieder» (I-8, F-93 point 3): off for a new post. Once the e-mail is going
  * out or sent, the dialog says so instead; it cannot be taken back.
  */
 function EmailChoice({

@@ -752,6 +752,7 @@ describe('what an export reads', () => {
       creators: [],
       pollVotes: [],
       emails: [],
+      broadcasts: [],
       notifications: [],
       reports: [],
       moderation: [],
@@ -809,6 +810,27 @@ describe('what an export reads', () => {
           userId,
           whole: true,
           queuedAt: NOW,
+        },
+      });
+    }
+    // A broadcast (F-93) to both; each reads only their own copy.
+    const broadcast = await scene.tenant.broadcast.create({
+      data: {
+        creatorId: scene.creatorId,
+        senderId: scene.owner.id,
+        body: 'Neue Folge ist online.',
+        group: 'members',
+        bought: false,
+      },
+    });
+    for (const userId of [fan.id, stranger.id]) {
+      await scene.tenant.broadcastRecipient.create({
+        data: {
+          creatorId: scene.creatorId,
+          broadcastId: broadcast.id,
+          userId,
+          mail: false,
+          readAt: userId === fan.id ? NOW : null,
         },
       });
     }
@@ -906,8 +928,20 @@ describe('what an export reads', () => {
         creatorId: scene.creatorId,
         postId: scene.post.id,
         whole: true,
+        mail: true,
         createdAt: expect.any(Date),
         queuedAt: NOW,
+        readAt: null,
+      },
+    ]);
+    expect(data.broadcasts).toEqual([
+      {
+        creatorId: scene.creatorId,
+        body: 'Neue Folge ist online.',
+        mail: false,
+        createdAt: expect.any(Date),
+        queuedAt: null,
+        readAt: NOW,
       },
     ]);
     expect(data.notifications).toEqual([

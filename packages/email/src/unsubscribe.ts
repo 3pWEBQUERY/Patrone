@@ -11,15 +11,21 @@ import { compactUuid as compact, expandUuid as expand, UUID } from './ids.js';
 
 /**
  * The kinds of e-mail one can end (F-6), as `notification_kind` in the
- * database: new posts (I-8), and in the inbox (F-73 point 9) the answers
- * to a fan, and to the team new paid messages with their reminder and new
- * free messages.
+ * database: new posts (I-8), broadcasts (F-93), and in the inbox (F-73
+ * point 9) the answers to a fan, and to the team new paid messages with
+ * their reminder and new free messages.
  */
-export const NOTIFICATION_KINDS = ['new_post', 'inbox_answer', 'inbox_paid', 'inbox_free'] as const;
+export const NOTIFICATION_KINDS = [
+  'new_post',
+  'broadcast',
+  'inbox_answer',
+  'inbox_paid',
+  'inbox_free',
+] as const;
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
 /** The kinds a fan chooses for each creator they are a fan of (Konto › Benachrichtigungen). */
-export const FAN_NOTIFICATION_KINDS = ['new_post', 'inbox_answer'] as const;
+export const FAN_NOTIFICATION_KINDS = ['new_post', 'broadcast', 'inbox_answer'] as const;
 
 /** The kinds the team of a page chooses for its own inbox (Studio › Community). */
 export const TEAM_NOTIFICATION_KINDS = ['inbox_paid', 'inbox_free'] as const;

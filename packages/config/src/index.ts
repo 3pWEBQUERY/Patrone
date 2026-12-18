@@ -257,6 +257,8 @@ export const apiSchema = platformSchema.extend({
   SPOT_CHECK_DUE_HOURS: positiveInt,
   // F-49, point 5: months the person concerned has to appeal a lock.
   MODERATION_APPEAL_MONTHS: positiveInt.max(60).default(6),
+  // F-93, point 4: broadcasts a page may send per day (Zurich); posts not counted.
+  BROADCASTS_PER_DAY: positiveInt.max(100).default(3),
   // F-75, point 7: where the Studio sends a creator whose payouts are held;
   // without it the Studio gives the reason alone.
   SUPPORT_EMAIL: z.preprocess((value) => (value === '' ? undefined : value), z.email().optional()),
@@ -554,6 +556,8 @@ export interface ApiConfig extends PlatformConfig {
    * make per hour.
    */
   origins: { keepDays: number; clicksPerIpPerHour: number; visitsPerIpPerHour: number };
+  /** Broadcasts of a page (F-93, point 4): how many it may send per day in Zurich. */
+  broadcasts: { perDay: number };
   /** The support's address the Studio names (F-75, point 7); null while none is set. */
   supportEmail: string | null;
   stripe: StripeConfig | null;
@@ -1128,6 +1132,7 @@ export function loadApiConfig(env: Env = process.env): ApiConfig {
       appealMonths: parsed.MODERATION_APPEAL_MONTHS,
     },
     comments: { perUserPerHour: parsed.COMMENTS_PER_USER_PER_HOUR },
+    broadcasts: { perDay: parsed.BROADCASTS_PER_DAY },
     postViews: { perIpPerHour: parsed.POST_VIEWS_PER_IP_PER_HOUR },
     pages: { popularTierDays: parsed.POPULAR_TIER_DAYS },
     origins: {

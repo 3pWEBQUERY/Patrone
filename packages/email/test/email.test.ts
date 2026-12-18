@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
+  broadcastJobId,
   createMailer,
   DATA_EXPORT_JOB_OPTIONS,
   dataExportJob,
@@ -216,6 +217,72 @@ describe('post e-mail', () => {
   it('is a job only with web links', () => {
     expect(emailJob.safeParse(mail()).success).toBe(true);
     expect(emailJob.safeParse(mail({ postUrl: 'javascript:alert(1)' })).success).toBe(false);
+    expect(emailJob.safeParse(mail({ unsubscribeUrl: 'mailto:x@example.test' })).success).toBe(
+      false,
+    );
+  });
+});
+
+describe('broadcast e-mail (F-93)', () => {
+  const mail = (
+    overrides: Partial<Extract<EmailJob, { kind: 'broadcast' }>> = {},
+  ): Extract<EmailJob, { kind: 'broadcast' }> => ({
+    kind: 'broadcast',
+    to: 'lea@example.test',
+    locale: 'de-CH',
+    pageName: 'Mara <Lindqvist>',
+    text: 'Morgen um 20 Uhr live.\nBis dann!\n\n<b>Neu</b>: [Shop](https://mara.ch)',
+    inboxUrl: 'http://aera.localhost:3000/konto/postfach?von=mara',
+    unsubscribeUrl: 'http://aera.localhost:3000/v1/notifications/unsubscribe?t=abc',
+    ...overrides,
+  });
+
+  it('carries the whole text, says it has no answer and leads to the inbox', () => {
+    const email = renderEmail(mail());
+    expect(email.subject).toBe('Nachricht von Mara <Lindqvist>');
+    expect(email.text).toContain('Mara <Lindqvist> hat dir eine Nachricht geschickt:');
+    expect(email.text).toContain(
+      'Morgen um 20 Uhr live.\nBis dann!\n\n<b>Neu</b>: [Shop](https://mara.ch)',
+    );
+    expect(email.text).toContain('Auf diese Nachricht kannst du nicht antworten.');
+    expect(email.text).toContain(
+      'Im Postfach ansehen: http://aera.localhost:3000/konto/postfach?von=mara',
+    );
+    expect(email.text).toContain(
+      'Keine Rundnachrichten mehr von Mara <Lindqvist>: http://aera.localhost:3000/v1/notifications/unsubscribe?t=abc',
+    );
+    expect(email.headers).toEqual({
+      'List-Unsubscribe': '<http://aera.localhost:3000/v1/notifications/unsubscribe?t=abc>',
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    });
+  });
+
+  it('keeps the text plain and escaped in HTML', () => {
+    const email = renderEmail(mail());
+    expect(email.html).toContain(
+      '<p style="margin:0 0 16px">Morgen um 20 Uhr live.<br>Bis dann!</p>',
+    );
+    expect(email.html).toContain('&lt;b&gt;Neu&lt;/b&gt;: [Shop](https://mara.ch)');
+    expect(email.html).not.toContain('<b>Neu</b>');
+    expect(email.html).not.toContain('href="https://mara.ch"');
+    expect(email.html).toContain('Mara &lt;Lindqvist&gt;');
+    expect(email.html).not.toContain('<Lindqvist>');
+    expect(email.html).toContain('href="http://aera.localhost:3000/konto/postfach?von=mara"');
+  });
+
+  it('speaks English', () => {
+    const email = renderEmail(mail({ locale: 'en' }));
+    expect(email.subject).toBe('Message from Mara <Lindqvist>');
+    expect(email.text).toContain("You can't reply to this message.");
+    expect(email.text).toContain('No more broadcasts from Mara <Lindqvist>');
+  });
+
+  it('is a job only with web links and a text of 1 to 2000 characters', () => {
+    expect(emailJob.safeParse(mail()).success).toBe(true);
+    expect(emailJob.safeParse(mail({ text: 'x'.repeat(2000) })).success).toBe(true);
+    expect(emailJob.safeParse(mail({ text: 'x'.repeat(2001) })).success).toBe(false);
+    expect(emailJob.safeParse(mail({ text: '' })).success).toBe(false);
+    expect(emailJob.safeParse(mail({ inboxUrl: 'javascript:alert(1)' })).success).toBe(false);
     expect(emailJob.safeParse(mail({ unsubscribeUrl: 'mailto:x@example.test' })).success).toBe(
       false,
     );
@@ -494,6 +561,15 @@ describe('post mailing jobs', () => {
     expect(postMailJob.safeParse({ kind: 'send', ...ids }).success).toBe(true);
     expect(postMailJob.safeParse({ kind: 'sweep' }).success).toBe(true);
     expect(postMailJob.safeParse({ kind: 'send', ...ids, creatorId: 'a' }).success).toBe(false);
+  });
+
+  it('name a creator and a broadcast, one job each (F-93)', () => {
+    const ids = { creatorId: randomUUID(), broadcastId: randomUUID() };
+    expect(postMailJob.safeParse({ kind: 'broadcast', ...ids }).success).toBe(true);
+    expect(postMailJob.safeParse({ kind: 'broadcast', ...ids, broadcastId: 'a' }).success).toBe(
+      false,
+    );
+    expect(broadcastJobId(ids.broadcastId)).toBe(`broadcast_${ids.broadcastId}`);
   });
 
   it('are one per mailing and time', () => {

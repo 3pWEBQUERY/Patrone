@@ -750,3 +750,71 @@ PRD V-10 und Bild 6 vom 16.12.2026: «Früher Zugang für Studio-Pass, 48 Stunde
   - 2 von 2.
 - Nachgeprüft, weil sich die Zugangsdaten der Beiträge geändert haben: `beitrag-editor`, `beitraege`, `milchglas`, `studio`, `mein-bereich`, `kauf`, `reiter`, `veroeffentlichen`, `stufe-loeschen` bei 1440 und 390 px: 84 von 84 grün (6.1 min). Den ganzen Browser-Lauf übernimmt die CI.
 - Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 5b: Rundnachricht (18.12.2026)
+
+PRD D-5, Bild 3 vom 16.12.2026 («Rundnachricht schreiben» oben rechts in «Community») und Bild 6 («Rundnachricht an Mitglieder» im Editor). Die Regeln stehen in F-93 (beantwortet am 18.12.2026): Postfach und E-Mail, alle Filter, der Schalter im Editor ersetzt den bisherigen E-Mail-Versand, höchstens 3 am Tag und einstellbar. Fotos:
+- `bilder/31-studio/rundnachricht-1440-aera.jpg` und `-390-aera.jpg`: der Dialog «Rundnachricht schreiben» mit Text, an alle Mitglieder, mit der Zahl der Empfänger.
+- `bilder/31-studio/rundnachrichten-1440-aera.jpg` und `-390-aera.jpg`: «Community» mit dem Verlauf (Empfänger, Zahl, Zeit, Text, «Heute noch 2 von 3»).
+- `bilder/31-studio/postfach-rundnachricht-1440-aera.jpg` und `-390-aera.jpg`: das Mitglied liest sie unter Konto › Postfach, «Von Mira Vale».
+- Erneuert: alle Fotos der Bereiche (der Knopf «Rundnachricht schreiben» steht jetzt in «Community», und «Community» erscheint auch ohne Postfach, siehe Entscheide).
+
+### Was gebaut ist
+
+- **Regeln (`domain`, `inbox/broadcasts.ts`):**
+  - Text bis 2000 Zeichen, gezählt wie im Postfach (getrimmt, ohne Steuerzeichen).
+  - Empfänger: eine Grundgruppe (alle Mitglieder, einzelne bezahlte Stufen oder die Follower), dazu wahlweise ein Status aus «Mitglieder» (neu diese Woche, Zahlung fehlgeschlagen, gekündigt), «Mitglied seit mindestens» 1, 3, 6 oder 12 Monaten und «Nur wer schon etwas gekauft hat». Alle Bedingungen gelten zusammen. Status und Mitgliedsdauer gehen nicht mit Followern (`segment_for_followers`, `months_for_followers`).
+  - Höchstens `BROADCASTS_PER_DAY` am Tag (Standard 3), gezählt nach dem Kalendertag in Zürich. Ein Beitrag, der als Rundnachricht geht, zählt nicht mit.
+- **Daten (Migration `20261218150000_rundnachricht`):**
+  - `broadcasts` (Text, Empfängerregeln, Anhang, Stand, Zeitpunkte) und `broadcast_recipients` (eine Zeile je Empfänger, mit `read_at`). Was einmal gesendet ist, bleibt unveränderlich (Trigger).
+  - Ein Anhang (`media_id`) ist ein fertig geprüftes Bild oder eine Datei der eigenen Seite (Trigger) und gehört zu genau einer Rundnachricht (eindeutiger Index). Der Ressourcentyp `broadcast` kommt in die eine Zugriffsprüfung.
+  - `post_mailings.next_at` und `post_mailing_recipients.mail` / `read_at` für die Wellen der Beiträge und das Postfach der Fans.
+  - Der Plattform-Schalter `broadcasts` (an) für die Moderation (A-9).
+- **Zugriff (`access`):** Wen die Bedingungen gerade erreichen, zählt die eine Zugriffsprüfung (`countBroadcastAudience`, `readersOf`). Ein Anhang ist nur für die Empfänger und das Team sichtbar. Das Team bekommt nie eine Rundnachricht, von der Seite gesperrte Fans schon (siehe Entscheide).
+- **Worker:** `broadcast-mail.ts` schreibt die Empfänger und reiht eine E-Mail je Person ein, ausser für Fans, die Rundnachrichten dieser Seite per E-Mail abbestellt haben. Wie beim Beitrag mit Lease; ein zweiter Lauf schickt niemandem eine zweite E-Mail.
+- **Beitrag als Rundnachricht (F-93 Punkt 3):** Der Schalter heisst jetzt «Rundnachricht an Mitglieder». Wer den ganzen Beitrag lesen darf, findet ihn auch im Postfach. Mit frühem Zugang (5a) geht er in zwei Wellen: bei der Veröffentlichung an die frühen Stufen, nach Ablauf an alle übrigen. Wer nur die Karte sieht, bekommt die E-Mail mit dem freien Teil in der letzten Welle.
+- **E-Mail:** «Nachricht von {Seite}» mit Text, Hinweis «Auf diese Nachricht kannst du nicht antworten» und Knopf «Im Postfach ansehen» (`/konto/postfach?von=…`). Der Abmeldelink endet nur die Rundnachrichten dieser Seite.
+- **API:**
+  - `POST /v1/creators/:id/broadcasts/audience`: wie viele die Bedingungen gerade erreichen.
+  - `POST /v1/creators/:id/broadcasts`: senden, mit Prüfung von Text, Empfängern, Anhang und Tageslimit (`broadcast_limit`, `broadcast_nobody`, `broadcast_attachment_unavailable`, …).
+  - `GET /v1/creators/:id/broadcasts`: Verlauf mit Empfängern, Zahl und `today: { left, perDay }`.
+  - `GET /v1/me/page-messages`, `GET /v1/me/page-messages/:creatorId`, `POST …/read`: das Postfach der Fans «Von deinen Seiten».
+  - Benachrichtigungen: Wahl `broadcast` je Seite.
+- **Studio «Community» (Bild 3):**
+  - Oben rechts «Rundnachricht schreiben» mit Stift.
+  - Der Dialog: Nachricht mit Zähler, «An wen?» (alle Mitglieder, einzelne Stufen, Follower), «Status der Mitglieder», «Mitglied seit mindestens», «Nur wer bei dir schon etwas gekauft hat». Darunter «Erreicht N Personen.», neu gezählt bei jeder Änderung. Ein Bild oder eine Datei als Anhang. Ist das Tageslimit erreicht, sagt der Dialog das, und Senden geht nicht.
+  - Unter dem Postfach die Karte «Rundnachrichten»: Empfänger, Zahl, Zeit, Text und Anhang, mit «Heute noch N von 3» und «Mehr laden».
+- **Fan (Konto › Postfach):** Die Karte «Von deinen Seiten» listet die Seiten mit neuen Nachrichten. Geöffnet stehen Rundnachrichten (mit Anhang «Öffnen») und neue Beiträge («Beitrag lesen») untereinander. Beim Öffnen gelten sie als gelesen.
+- **Fan (Konto › Benachrichtigungen):** Neue Karte «Rundnachrichten» mit einem Schalter je Seite. Die Seite «E-Mails abbestellen» hat eigene Texte für Rundnachrichten.
+
+### Entscheide in diesem Teil
+
+- **«Community» erscheint auch mit Mitgliedschaften,** nicht mehr nur mit Postfach oder Forum. Sonst gäbe es für Seiten ohne Postfach keinen Ort, an dem Rundnachrichten geschrieben und gelistet werden (F-93 Punkt 4). `e2e/studio.spec.ts` prüft das jetzt umgekehrt.
+- **Gesperrte Fans** bekommen Rundnachrichten weiter. Die Sperre gilt dem Schreiben an die Seite, nicht dem Lesen. Gesperrte Seiten erscheinen im Postfach der Fans nicht.
+- **Niemanden erreichen** wird abgelehnt (`broadcast_nobody`), damit keine leere Rundnachricht das Tageslimit braucht.
+- **Der Anhang** ist ein Bild oder eine Datei, nie ein Video oder Audio (F-93 Punkt 1). Er lässt sich nicht anderswo wiederverwenden. Liegt das Medium im Papierkorb, zeigt das Postfach den Anhang ohne «Öffnen».
+- **In der E-Mail** steht kein Anhang; der Knopf führt ins Postfach, wo die Zugriffsprüfung ihn freigibt.
+- **Behoben in den Wellen:** Wurde der E-Mail-Versand eines Beitrags zwischen zwei Wellen ausgeschaltet, löschte das den Versand mitsamt den Postfach-Einträgen der ersten Welle. Jetzt bleibt ein Versand mit Empfängern bestehen und zeigt «Die Rundnachricht ist unterwegs.» (Test in `apps/api/test/notifications.test.ts`).
+
+### Abweichungen vom Bild
+
+- Bild 3 zeigt die Reiter «Forum» und «Kanäle». Sie kommen mit Teil 6. Der Verlauf der Rundnachrichten ist eine eigene Karte unter dem Postfach; Bild 3 zeigt dafür keinen Ort.
+- Der Dialog selbst ist auf keinem Bild. Er ist aus den Bauteilen der übrigen Dialoge gebaut (Auswahlkarten wie «Wer darf dir schreiben?», Auswahlfelder wie bei den Codes).
+
+### Tests
+
+- `domain`: Text, Empfängerregeln, Tageslimit nach Zürcher Tag, Mitgliedsdauer; Navigation mit «Community» bei Mitgliedschaften (681, Zweige 97.51 %).
+- `db`: Rundnachricht schreiben und lesen, Empfänger, Unveränderlichkeit, Anhang (bereit, eigene Seite, nur einmal), Postfach der Fans mit Gelesen-Stand (8 neu; 684, Zweige 90.96 %).
+- `access`: wer eine Rundnachricht und ihren Anhang sieht (106, Zweige 97.68 %).
+- `worker`: Rundnachricht an die Empfänger, ohne Abbestellte, ohne Team; Wellen bei frühem Zugang (330, Zweige 90.09 %).
+- `api`: `broadcasts.test.ts` (13 neu: Zahl, Senden, Tageslimit, Filter, Anhang für Empfänger, Team und andere, Ablehnungen, Verlauf, Postfach der Fans), Benachrichtigungen mit `broadcast` und dem Versand zwischen den Wellen (1198, Zweige 92.75 %).
+- `web`: `broadcasts.test.ts` (9 neu: Empfängergruppe und Stufen, Text, Verlauf, Pfade), `inbox/model.test.ts` (3 neu; 542).
+- `pnpm turbo run lint typecheck test`: 42 von 42 Aufgaben grün. `pnpm format:check`: grün.
+- Browser `e2e/rundnachricht.spec.ts` (neu) bei 1440 und 390 px mit axe:
+  - Seite mit «Atelier», ein Mitglied, das sich anmeldet, und zwei weitere. «Community» zeigt «Noch keine Rundnachrichten» und «Heute noch 3 von 3».
+  - Der Dialog zählt 3 Personen, Follower niemanden, «Einzelne Stufen» verlangt eine Stufe. Ohne Text: «Schreib zuerst eine Nachricht.»
+  - Text und ein Bild als Anhang, senden. Der Verlauf zeigt «Alle Mitglieder», «Bild», «Heute noch 2 von 3» und nach dem Worker «3 Empfänger».
+  - Das Mitglied bekommt die E-Mail «Nachricht von …», findet sie unter «Von deinen Seiten» mit «1 neu», öffnet sie (`?von=`), darf das Bild öffnen, danach ist sie gelesen.
+  - Unter «Benachrichtigungen» lassen sich die Rundnachrichten dieser Seite per E-Mail abbestellen.
+- Nachgeprüft: `studio`, `postfach`, `sammlungen` bei 1440 und 390 px (der Schalter im Editor und die Benachrichtigungen haben neue Namen).
+- Foto-Ablauf `report/studio-31`: 2 von 2.

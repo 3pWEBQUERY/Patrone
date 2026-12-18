@@ -14,6 +14,7 @@ export const RESOURCE_TYPES = [
   'live_event',
   'pass',
   'attachment',
+  'broadcast',
 ] as const;
 export type ResourceType = (typeof RESOURCE_TYPES)[number];
 

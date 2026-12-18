@@ -610,7 +610,7 @@ describe('canAccessMany and previewMany', () => {
     const batch: BatchResolvers = {
       post: async (tenant, ids, context) => {
         asked.push([...ids]);
-        expect(context).toEqual({ now, preview: false });
+        expect(context).toEqual({ now, preview: false, viewerId: null });
         return new Map(
           ids.flatMap((id) => {
             const post = posts.get(id);
@@ -1020,6 +1020,170 @@ describe('hasPayingMembers (F-13)', () => {
     await grantFrom(world.fan, c.creatorId, c.paid, 'subscription');
     expect(await control().hasPayingMembers(other.creatorId)).toBe(false);
     expect(await control().hasPayingMembers('kaputt')).toBe(false);
+  });
+});
+
+describe('who a broadcast reaches (F-93 point 2)', () => {
+  const control = () => createAccessControl({ db, resolvers, now: () => now });
+  const members = {
+    group: 'members',
+    tierIds: [],
+    segment: null,
+    minMonths: null,
+    bought: false,
+  } as const;
+
+  async function withBroadcastAudience() {
+    const made = await creator(`rund-${randomUUID().slice(0, 8)}`);
+    const tier = async (kind: 'paid' | 'free') =>
+      (
+        await client.tier.create({
+          data: { creatorId: made.creatorId, kind, name: kind, position: kind === 'paid' ? 0 : 1 },
+        })
+      ).id;
+    const [paid, free] = [await tier('paid'), await tier('free')];
+    const person = async (tierId: string) => {
+      const id = (await client.user.create({ data: { email: `r-${randomUUID()}@example.test` } }))
+        .id;
+      await grant(id, made.creatorId, { type: 'tier', id: tierId }, { startsAt: hours(-24) });
+      return id;
+    };
+    // The owner holds the paid tier too; the team gets no broadcast.
+    await grant(made.ownerId, made.creatorId, { type: 'tier', id: paid }, { startsAt: hours(-24) });
+    return { ...made, paid, member: await person(paid), follower: await person(free) };
+  }
+
+  it('counts the recipients for the team and gives the worker their ids', async () => {
+    const c = await withBroadcastAudience();
+    const team = user(c.ownerId);
+    expect(await control().countBroadcastAudience(team, c.creatorId, members)).toBe(1);
+    expect(
+      await control().countBroadcastAudience(team, c.creatorId, { ...members, group: 'followers' }),
+    ).toBe(1);
+    expect(
+      await control().broadcastRecipients(c.creatorId, members, { after: null, limit: 10 }),
+    ).toEqual([c.member]);
+    expect(
+      await control().broadcastRecipients(
+        c.creatorId,
+        { ...members, group: 'tiers', tierIds: [c.paid] },
+        { after: null, limit: 10 },
+      ),
+    ).toEqual([c.member]);
+    expect(
+      await control().broadcastRecipients('kaputt', members, { after: null, limit: 10 }),
+    ).toEqual([]);
+  });
+
+  it('counts nothing for anyone but the team', async () => {
+    const c = await withBroadcastAudience();
+    const other = await withBroadcastAudience();
+    for (const stranger of [ANONYMOUS, user(c.member), user(other.ownerId), user('kaputt')]) {
+      expect(await control().countBroadcastAudience(stranger, c.creatorId, members)).toBe(0);
+    }
+  });
+});
+
+describe('who sees a broadcast and what came with it (F-93 point 1)', () => {
+  const access = () => createPlatformAccess({ db, now: () => now });
+
+  /** A live page that sent a picture with a broadcast to one fan. */
+  async function sent() {
+    const made = await creator(`brief-${randomUUID().slice(0, 8)}`);
+    const tenant = db.forCreator(made.creatorId);
+    await tenant.page.create({
+      data: { creatorId: made.creatorId, name: 'Kanal', publishedAt: hours(-48) },
+    });
+    const picture = await tenant.media.create({
+      data: {
+        creatorId: made.creatorId,
+        uploadedBy: made.ownerId,
+        purpose: 'image',
+        status: 'ready',
+        fileName: 'bild.png',
+        declaredType: 'image/png',
+        contentType: 'image/png',
+        byteSize: 4096n,
+        variants: [{ name: 'original', contentType: 'image/png', byteSize: 4096 }],
+        createdAt: hours(-3),
+        uploadExpiresAt: hours(-2),
+        processedAt: hours(-1),
+      },
+    });
+    const written = await db.broadcasts.write(
+      {
+        creatorId: made.creatorId,
+        senderId: made.ownerId,
+        body: 'Das neue Set',
+        audience: { group: 'members', tierIds: [], segment: null, minMonths: null, bought: false },
+        mediaId: picture.id,
+      },
+      { dayStart: hours(-24), perDay: 10 },
+    );
+    if (written.kind !== 'written') throw new Error('not written');
+    const recipient = (
+      await client.user.create({ data: { email: `b-${randomUUID()}@example.test` } })
+    ).id;
+    await tenant.broadcastRecipient.create({
+      data: {
+        broadcastId: written.broadcast.id,
+        userId: recipient,
+        creatorId: made.creatorId,
+        mail: false,
+      },
+    });
+    return { ...made, broadcastId: written.broadcast.id, mediaId: picture.id, recipient };
+  }
+
+  it('opens it to the people it reached and to the team, as one of them', async () => {
+    const b = await sent();
+    const ref = { creatorId: b.creatorId, type: 'broadcast' as const, id: b.broadcastId };
+    expect(await access().canAccess(user(b.recipient), ref)).toEqual({
+      allowed: true,
+      via: 'person',
+    });
+    expect((await access().canAccess(user(b.ownerId), ref)).allowed).toBe(true);
+    const many = await access().canAccessMany(user(b.recipient), b.creatorId, 'broadcast', [
+      b.broadcastId,
+      randomUUID(),
+    ]);
+    expect([...many.values()].map((result) => result.allowed)).toEqual([true, false]);
+    const file = { creatorId: b.creatorId, mediaId: b.mediaId, variant: 'original' };
+    expect((await access().canAccessMedia(user(b.recipient), file)).allowed).toBe(true);
+    expect((await access().canAccessMedia(user(b.ownerId), file)).allowed).toBe(true);
+  });
+
+  it('opens it to nobody else, members of the page included', async () => {
+    const b = await sent();
+    const other = await sent();
+    const member = (await client.user.create({ data: { email: `m-${randomUUID()}@example.test` } }))
+      .id;
+    await grant(member, b.creatorId, { type: 'tier', id: randomUUID() });
+    const ref = { creatorId: b.creatorId, type: 'broadcast' as const, id: b.broadcastId };
+    const file = { creatorId: b.creatorId, mediaId: b.mediaId, variant: 'original' };
+    for (const viewer of [ANONYMOUS, user(member), user(other.recipient), user(other.ownerId)]) {
+      expect((await access().canAccess(viewer, ref)).allowed).toBe(false);
+      expect((await access().canAccessMedia(viewer, file)).allowed).toBe(false);
+    }
+    // A broadcast is asked within its own page only.
+    expect(
+      (
+        await access().canAccess(user(b.recipient), {
+          creatorId: other.creatorId,
+          type: 'broadcast',
+          id: b.broadcastId,
+        })
+      ).allowed,
+    ).toBe(false);
+    // The team's preview of the fan view is no recipient.
+    const preview = await access().previewMany(
+      user(b.ownerId),
+      { kind: 'guest' },
+      b.creatorId,
+      'broadcast',
+      [b.broadcastId],
+    );
+    expect(preview.get(b.broadcastId)?.allowed).toBe(false);
   });
 });
 

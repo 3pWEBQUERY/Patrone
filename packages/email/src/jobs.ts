@@ -93,6 +93,23 @@ export const newPostMail = z.object({
 });
 
 /**
+ * A broadcast of a page, «Rundnachricht» (§31 part 5b, F-93 point 1): its
+ * whole text, and the way to the inbox, where it waits under «Von {Seite}».
+ * It has no answer.
+ */
+export const broadcastMail = z.object({
+  kind: z.literal('broadcast'),
+  to: address,
+  locale: z.enum(locales),
+  pageName: z.string().min(1).max(60),
+  /** The broadcast's text, 1 to 2000 characters. */
+  text: z.string().min(1).max(2000),
+  inboxUrl: link,
+  /** Ends the broadcasts of this creator by e-mail, without signing in (RFC 8058). */
+  unsubscribeUrl: link,
+});
+
+/**
  * A lock or an unlock of the moderation (A-4), told to the person concerned
  * with the moderation's reason: the owner of the page, the account, or for
  * a message of the inbox the person who wrote it (F-73 point 11).
@@ -553,6 +570,7 @@ export const emailJob = z.discriminatedUnion('kind', [
   guardianConsentMail,
   payoutSetupMail,
   newPostMail,
+  broadcastMail,
   moderationNoticeMail,
   appealRejectedMail,
   reportClosedMail,
@@ -578,6 +596,7 @@ export type FollowLinkMail = z.infer<typeof followLinkMail>;
 export type GuardianConsentMail = z.infer<typeof guardianConsentMail>;
 export type PayoutSetupMail = z.infer<typeof payoutSetupMail>;
 export type NewPostMail = z.infer<typeof newPostMail>;
+export type BroadcastMail = z.infer<typeof broadcastMail>;
 export type ModerationNoticeMail = z.infer<typeof moderationNoticeMail>;
 export type AppealRejectedMail = z.infer<typeof appealRejectedMail>;
 export type ReportClosedMail = z.infer<typeof reportClosedMail>;
@@ -609,6 +628,8 @@ const uuid = z.uuid();
 
 export const postMailJob = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('send'), creatorId: uuid, mailingId: uuid }),
+  /** A broadcast of a page (§31 part 5b, F-93), from the same worker. */
+  z.object({ kind: z.literal('broadcast'), creatorId: uuid, broadcastId: uuid }),
   z.object({ kind: z.literal('sweep') }),
 ]);
 
@@ -620,6 +641,11 @@ export type PostMailJob = z.infer<typeof postMailJob>;
  */
 export function postMailJobId(mailingId: string, at: Date): string {
   return `send_${mailingId}_${at.getTime()}`;
+}
+
+/** One job per broadcast: it is sent once. */
+export function broadcastJobId(broadcastId: string): string {
+  return `broadcast_${broadcastId}`;
 }
 
 /**

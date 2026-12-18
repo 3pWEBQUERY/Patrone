@@ -25,12 +25,14 @@ export type StudioArea = (typeof STUDIO_AREAS)[number];
 
 /**
  * An area of the studio shows while one of these is switched on (SN-2); the
- * others always show. As in the template.
+ * others always show. As in the template, but «Community» also shows with
+ * the membership: the broadcasts to members and followers are written and
+ * listed there (F-93 point 4).
  */
 const SHOWN_WITH: Partial<Record<StudioArea, readonly Area[]>> = {
   content: ['posts', 'courses'],
   offers: ['membership', 'shop', 'tips'],
-  community: ['inbox', 'forum'],
+  community: ['membership', 'inbox', 'forum'],
   live: ['stream'],
   members: ['membership'],
 };

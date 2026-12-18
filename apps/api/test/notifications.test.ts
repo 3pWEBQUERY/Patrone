@@ -11,7 +11,7 @@ import {
   type PrismaClient,
 } from '@aera/db';
 import { createTestDatabase, type TestDatabase } from '@aera/db/testing';
-import { POST_MAIL_QUEUE, postMailJobId } from '@aera/email/jobs';
+import { POST_MAIL_QUEUE, broadcastJobId, postMailJobId } from '@aera/email/jobs';
 import { signUnsubscribe } from '@aera/email/unsubscribe';
 import { createQueuePostMailJobs } from '../src/post-mail-jobs.js';
 import {
@@ -271,6 +271,28 @@ describe('the e-mail of a post', () => {
     // Saving the post again sends nothing again.
     await ok(who, 'PUT', `${base}/${created.id}`, post());
     expect(postMails.scheduled).toHaveLength(before);
+  });
+
+  it('stays between its waves, as one that goes out (F-93 point 3)', async () => {
+    const { who, creatorId } = await creator();
+    const base = `/v1/creators/${creatorId}/posts`;
+    const created = await ok<{ id: string }>(who, 'POST', base, post());
+    const mailing = await mailingOf(creatorId, created.id);
+    if (mailing === null) throw new Error('no mailing');
+    // The first wave reached a fan of an early tier; the others wait for theirs.
+    const fan = await client.user.create({ data: { email: `${unique('welle')}@example.test` } });
+    const tenant = db.forCreator(creatorId);
+    await tenant.postMailingRecipient.create({
+      data: { mailingId: mailing.id, creatorId, userId: fan.id, whole: true },
+    });
+    await tenant.postMailing.update({
+      where: { postId: created.id },
+      data: { nextAt: new Date(clock.getTime() + 2 * HOUR) },
+    });
+    const kept = await ok<Editor>(who, 'PUT', `${base}/${created.id}`, post({ email: false }));
+    expect(emailOf(kept, created.id)).toEqual({ state: 'sending', sentAt: null, recipients: null });
+    expect(await mailingOf(creatorId, created.id)).toEqual(mailing);
+    expect(await tenant.postMailingRecipient.count({ where: { mailingId: mailing.id } })).toBe(1);
   });
 
   it('waits again when a deleted post comes back', async () => {
@@ -597,6 +619,14 @@ describe('the queue of post e-mails', () => {
       expect(delayed?.opts.attempts).toBe(5);
       expect(await queue.getJobs(['waiting'])).toHaveLength(1);
       await expect(jobs.schedule({ ...mailing, creatorId: 'kaputt' }, at)).rejects.toThrow();
+      // A broadcast goes at once, one job for it however often it is handed over (F-93).
+      const broadcast = { creatorId: randomUUID(), broadcastId: randomUUID() };
+      await jobs.broadcast(broadcast);
+      await jobs.broadcast(broadcast);
+      const waiting = await queue.getJob(broadcastJobId(broadcast.broadcastId));
+      expect(waiting?.data).toEqual({ kind: 'broadcast', ...broadcast });
+      expect(await queue.getJobs(['waiting'])).toHaveLength(2);
+      await expect(jobs.broadcast({ ...broadcast, broadcastId: 'kaputt' })).rejects.toThrow();
     } finally {
       await jobs.close();
       await queue.obliterate({ force: true });

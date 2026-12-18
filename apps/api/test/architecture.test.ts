@@ -73,6 +73,8 @@ const ENTITLEMENTS: Rule = {
     'packages/db/src/fans.ts':
       'lists the creators of a fan for the access check; ends what a deleted person holds (F-15); counts who also chose what for the recommendation (F-29)',
     'packages/db/src/members.ts': 'lists the members of a creator for the access check',
+    'packages/db/src/broadcasts.ts':
+      'lists whom a broadcast reaches for the access check, as the members of a creator (F-93)',
     'packages/db/src/orders.ts':
       'grants the entitlement of a paid order, in the transaction that books the payment',
     'packages/db/src/follows.ts':
@@ -98,6 +100,8 @@ const RAW_SQL: Rule = {
     'packages/db/src/posts.ts': 'the cron publication of due posts, one bound statement',
     'packages/db/src/search.ts': 'the full-text search of one creator, one bound statement',
     'packages/db/src/members.ts': 'the members of one creator, one bound statement per call',
+    'packages/db/src/broadcasts.ts':
+      'whom a broadcast of one creator reaches, filtered on creator_id; «Von {Seite}» of one fan, filtered on their user_id and joined on creator_id; the lock per creator while a broadcast is written within the day’s limit; one bound statement each (F-93)',
     'packages/db/src/accounts.ts':
       'the lock on one account while its recovery codes change (F-34), one bound statement',
     'packages/db/src/pages.ts':

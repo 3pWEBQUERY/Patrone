@@ -267,7 +267,12 @@ export function systemMessageProblems(input: SystemMessageInput): SystemMessageP
  * on until switched off; an unknown or missing switch counts as on, so that a
  * fresh database runs everything.
  */
-export const PLATFORM_SWITCHES = ['creator_signup', 'uploads', 'post_mailings'] as const;
+export const PLATFORM_SWITCHES = [
+  'creator_signup',
+  'uploads',
+  'post_mailings',
+  'broadcasts',
+] as const;
 export type PlatformSwitch = (typeof PLATFORM_SWITCHES)[number];
 
 export function isPlatformSwitch(value: string): value is PlatformSwitch {

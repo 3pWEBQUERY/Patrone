@@ -3,7 +3,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { createPrismaClient, databaseFromClient } from '@aera/db';
 import { payTestMembership } from '@aera/db/testing';
 import { openPage, pageOrigin } from '../support/creator';
-import { addMembers } from '../support/fans';
+import { addMembers, makeFan } from '../support/fans';
+import { personOn } from '../support/inbox';
+import { newPerson } from '../support/staff';
 import { tierCard } from '../support/memberships';
 import { setUpPayout } from '../support/shop';
 import { setUpSecondFactor } from '../support/creator';
@@ -264,6 +266,89 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     caret: 'initial',
   });
   await page.keyboard.press('Escape');
+
+  // A member who signs in, and a broadcast to all members (part 5b, F-93):
+  // «Community» lists it with its recipients once the worker sent it. After
+  // the photos of the areas: the members' list would open this member.
+  const member = await newPerson(
+    page.context().browser() ??
+      (() => {
+        throw new Error('no browser');
+      })(),
+    'bericht-rundnachricht',
+    { width, height: width === 1440 ? 900 : 844 },
+    userAgent,
+  );
+  const reader = await personOn(member.page);
+  await makeFan(reader.userId, creator.creatorId, tier);
+  const sent = await page.request.post(`/v1/creators/${creator.creatorId}/broadcasts`, {
+    headers: { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN },
+    data: {
+      text: 'Am Samstag streame ich ab 20 Uhr das neue Set. Mitglieder sind zuerst im Chat.',
+      audience: { group: 'members', tierIds: [], segment: null, minMonths: null, bought: false },
+      attachment: null,
+    },
+  });
+  expect(sent.status(), 'POST broadcast').toBe(201);
+  await expect
+    .poll(
+      async () => {
+        const history = await page.request.get(`/v1/creators/${creator.creatorId}/broadcasts`);
+        const body = (await history.json()) as { broadcasts: { state: string }[] };
+        return body.broadcasts[0]?.state;
+      },
+      { message: 'the broadcast is sent', timeout: 30_000 },
+    )
+    .toBe('sent');
+
+  await page.goto('/studio/community');
+  await page.addStyleTag({ content: HIDE_TOASTS });
+  await expect(
+    page.getByRole('region', { name: 'Rundnachrichten' }).getByText('Empfänger'),
+  ).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}rundnachrichten-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+
+  // «Rundnachricht schreiben» (part 5b, image 3): the dialog with a text,
+  // to all members. Nothing is sent; the photo shows the dialog.
+  await page.goto('/studio/community');
+  await page.addStyleTag({ content: HIDE_TOASTS });
+  await page.getByRole('button', { name: 'Rundnachricht schreiben' }).click();
+  const writing = page.getByRole('dialog', { name: 'Rundnachricht schreiben' });
+  await writing
+    .getByLabel('Nachricht')
+    .fill('Danke für ein tolles Jahr! Im Januar gibt es zwei neue Folgen des Studio-Tagebuchs.');
+  await expect(writing.locator('[data-reach]')).toHaveText(/^Erreicht \d+ Personen\.$/);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: `${out}rundnachricht-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    caret: 'initial',
+  });
+  await page.keyboard.press('Escape');
+
+  // The member reads it in Konto › Postfach, «Von Mira Vale» (part 5b).
+  await member.page.emulateMedia({ reducedMotion: 'reduce' });
+  await member.page.goto(`/konto/postfach?von=${creator.creatorId}`);
+  await expect(member.page.getByRole('list', { name: 'Von Mira Vale' })).toContainText(
+    'Am Samstag streame ich',
+  );
+  await member.page.waitForTimeout(400);
+  await member.page.screenshot({
+    path: `${out}postfach-rundnachricht-${width}-aera.jpg`,
+    type: 'jpeg',
+    quality: 80,
+    fullPage: true,
+    caret: 'initial',
+  });
+  await member.page.context().close();
 
   // A dearer tier, so that the editor offers «Früher Zugang» (part 5a, image 6).
   const pass = await page.request.post(`/v1/creators/${creator.creatorId}/tiers`, {

@@ -322,6 +322,17 @@ describe('loadApiConfig', () => {
     }
   });
 
+  it('reads how many broadcasts a page may send per day (F-93 point 4)', () => {
+    expect(loadApiConfig(apiEnv).broadcasts).toEqual({ perDay: 3 });
+    expect(loadApiConfig({ ...apiEnv, BROADCASTS_PER_DAY: '5' }).broadcasts.perDay).toBe(5);
+    expect(() => loadApiConfig({ ...apiEnv, BROADCASTS_PER_DAY: '0' })).toThrow(
+      /BROADCASTS_PER_DAY/,
+    );
+    expect(() => loadApiConfig({ ...apiEnv, BROADCASTS_PER_DAY: '101' })).toThrow(
+      /BROADCASTS_PER_DAY/,
+    );
+  });
+
   it('reads the deadlines and sizes of the moderation (F-49)', () => {
     expect(loadApiConfig(apiEnv).moderation).toEqual({
       reportDueHours: 24,

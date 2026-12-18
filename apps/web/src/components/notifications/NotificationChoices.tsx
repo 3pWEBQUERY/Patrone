@@ -7,8 +7,8 @@ import { callApi } from '../../auth/api';
 import { useGeneralError } from '../onboarding/steps/common';
 import { choicePath, type CreatorChoice, type NotificationChoicesView } from './model';
 
-/** The kinds a fan chooses here: new posts, and the page's answers in the inbox. */
-type FanKind = 'new_post' | 'inbox_answer';
+/** The kinds a fan chooses here: new posts, broadcasts, and the page's answers in the inbox. */
+type FanKind = 'new_post' | 'broadcast' | 'inbox_answer';
 import styles from './Notifications.module.css';
 
 export interface NotificationChoicesProps {
@@ -18,8 +18,8 @@ export interface NotificationChoicesProps {
 
 /**
  * Which e-mails a signed-in fan gets, creator by creator (I-8; F-06: no
- * template, built from the parts of «Sicherheit»): new posts, and the
- * answers of pages the fan wrote to (section 24). A change is saved at once
+ * template, built from the parts of «Sicherheit»): new posts, the pages'
+ * broadcasts (F-93), and the answers of pages the fan wrote to (section 24). A change is saved at once
  * and can be taken back.
  */
 export function NotificationChoices(props: NotificationChoicesProps) {
@@ -70,7 +70,7 @@ function Choices({ csrfToken, choices }: NotificationChoicesProps) {
       setProblem({ kind, text: general(code) });
       return;
     }
-    const words = kind === 'new_post' ? 'choices' : 'answers';
+    const words = kind === 'new_post' ? 'choices' : kind === 'broadcast' ? 'broadcasts' : 'answers';
     const message = email
       ? t(`${words}.on`, { pageName: creator.pageName })
       : t(`${words}.off`, { pageName: creator.pageName });
@@ -89,6 +89,10 @@ function Choices({ csrfToken, choices }: NotificationChoicesProps) {
   // The creators whose new posts the fan can get.
   const fanOf = creators.flatMap((creator) =>
     creator.newPost === null ? [] : [{ creator, choice: creator.newPost }],
+  );
+  // The pages whose broadcasts reach the fan (F-93).
+  const hearFrom = creators.flatMap((creator) =>
+    creator.broadcast === null ? [] : [{ creator, choice: creator.broadcast }],
   );
   // The pages the fan wrote to, whose answers come by e-mail.
   const wroteTo = creators.flatMap((creator) =>
@@ -123,6 +127,24 @@ function Choices({ csrfToken, choices }: NotificationChoicesProps) {
         )}
         {errorLine('new_post')}
       </Card>
+      {hearFrom.length > 0 && (
+        <Card title={t('broadcasts.title')} sub={t('broadcasts.sub')}>
+          <ul className={styles.list}>
+            {hearFrom.map(({ creator, choice }) => (
+              <li key={creator.creatorId}>
+                <SwitchRow
+                  label={creator.pageName}
+                  description={t('broadcasts.broadcast', { pageHost: creator.pageHost })}
+                  checked={shown(creator, 'broadcast', choice)}
+                  aria-busy={busy(creator, 'broadcast')}
+                  onChange={(event) => void change(creator, 'broadcast', event.target.checked)}
+                />
+              </li>
+            ))}
+          </ul>
+          {errorLine('broadcast')}
+        </Card>
+      )}
       {wroteTo.length > 0 && (
         <Card title={t('answers.title')} sub={t('answers.sub')}>
           <ul className={styles.list}>

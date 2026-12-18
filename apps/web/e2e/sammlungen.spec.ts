@@ -163,7 +163,9 @@ test.describe('Sammlungen und Suche', () => {
     await tags.fill('#Reise, Zug');
     await post.getByRole('checkbox', { name: 'Unterwegs 2026', exact: true }).check();
     await expect(post.getByRole('checkbox', { name: 'Analog', exact: true })).not.toBeChecked();
-    await expect(post.getByRole('switch', { name: 'Als E-Mail senden' })).not.toBeChecked();
+    await expect(
+      post.getByRole('switch', { name: 'Rundnachricht an Mitglieder' }),
+    ).not.toBeChecked();
     await expectNoBlockingFindings(page);
     await post.getByRole('button', { name: 'Änderungen veröffentlichen' }).click();
     await expect(post).toBeHidden();
@@ -173,7 +175,7 @@ test.describe('Sammlungen und Suche', () => {
     // The page is still a draft (section 11), so it goes to nobody.
     post = await editPost(page, 'Analoge Nacht');
     await post.getByRole('checkbox', { name: 'Analog', exact: true }).check();
-    await post.getByRole('switch', { name: 'Als E-Mail senden' }).check();
+    await post.getByRole('switch', { name: 'Rundnachricht an Mitglieder' }).check();
     await post.getByRole('button', { name: 'Änderungen veröffentlichen' }).click();
     await expect(post).toBeHidden();
     await expect
@@ -181,8 +183,10 @@ test.describe('Sammlungen und Suche', () => {
       .toBe('sent');
     await page.reload();
     post = await editPost(page, 'Analoge Nacht');
-    await expect(post.getByText(/^Als E-Mail verschickt am .+ an niemanden\.$/)).toBeVisible();
-    await expect(post.getByRole('switch', { name: 'Als E-Mail senden' })).toHaveCount(0);
+    await expect(
+      post.getByText(/^Als Rundnachricht verschickt am .+ an niemanden\.$/),
+    ).toBeVisible();
+    await expect(post.getByRole('switch', { name: 'Rundnachricht an Mitglieder' })).toHaveCount(0);
     await post.getByRole('button', { name: 'Schliessen' }).click();
     await expect(post).toBeHidden();
 
@@ -358,7 +362,9 @@ test.describe('Beitrags-E-Mails abbestellen', () => {
 
     // In the account: on by default, off with a way back.
     await fan.goto('/konto/benachrichtigungen');
-    const choice = fan.getByRole('switch', { name: creator.name });
+    // «Neue Beiträge»; «Rundnachrichten» has a switch of the page too (F-93).
+    const newPosts = fan.getByRole('region', { name: 'Neue Beiträge' });
+    const choice = newPosts.getByRole('switch', { name: creator.name });
     await expect(choice).toBeChecked();
     // A full page load: a click before React takes over would be lost.
     await hydrated(choice);
@@ -389,9 +395,9 @@ test.describe('Beitrags-E-Mails abbestellen', () => {
     await expectNoBlockingFindings(fan);
     await fan.getByRole('link', { name: 'Alle E-Mails verwalten' }).click();
     await expect(fan).toHaveURL(/\/konto\/benachrichtigungen$/);
-    await expect(fan.getByRole('switch', { name: creator.name })).not.toBeChecked();
-    await hydrated(fan.getByRole('switch', { name: creator.name }));
-    await fan.getByRole('switch', { name: creator.name }).check();
+    await expect(choice).not.toBeChecked();
+    await hydrated(choice);
+    await choice.check();
     await expect(fan.getByText(`Du bekommst E-Mails von ${creator.name}.`)).toBeVisible();
 
     // A link that was cut off.
