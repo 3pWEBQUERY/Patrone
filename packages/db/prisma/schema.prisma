@@ -1373,6 +1373,10 @@ model PostAccessRule {
   /// From this moment on (I-4, «früherer Zugang für höhere Stufen»); null:
   /// from the publication.
   availableFrom DateTime?    @map("available_from") @db.Timestamptz(3)
+  /// From this many hours after the post went live (V-10, early access for
+  /// the tiers of another rule); 1 to 8760, never with available_from, only
+  /// for followers, members and tiers (check constraint).
+  afterHours    Int?         @map("after_hours") @db.SmallInt
   createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   supersededAt  DateTime?    @map("superseded_at") @db.Timestamptz(3)
 

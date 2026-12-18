@@ -1,6 +1,13 @@
 'use client';
 
-import { GLASS_STRENGTHS, SCHEDULE_MAX_DAYS, sellsSingly, TEASER_LENGTHS } from '@aera/domain';
+import {
+  EARLY_HOURS,
+  GLASS_STRENGTHS,
+  isEarlyHours,
+  SCHEDULE_MAX_DAYS,
+  sellsSingly,
+  TEASER_LENGTHS,
+} from '@aera/domain';
 import {
   Button,
   Dialog,
@@ -53,12 +60,15 @@ import {
   type SaveIntent,
 } from '../page/posts';
 import {
+  earlyStepsOf,
   fromTierOf,
   guestPreview,
   SALE_CHOICES,
   saleChoiceOf,
   shownGlass,
   tierSteps,
+  withEarlyHours,
+  withEarlyInStep,
   withFromTier,
   withOwnGlass,
   withSaleChoice,
@@ -74,8 +84,8 @@ import styles from './Studio.module.css';
  * «Beitrag bearbeiten» (F-87, image 6): the post in three columns, its
  * content, «Verkauf und Zugang», and what visitors without access see. The
  * form, its checks and saving are the dialog's (usePostEditing); what the
- * image shows that belongs to later parts (early access, the forum, a
- * broadcast) is not shown until it is built.
+ * image shows that belongs to later parts (the forum, a broadcast) is not
+ * shown until it is built.
  */
 
 /** What the studio does with a post: saving, the price templates, deleting. */
@@ -576,6 +586,11 @@ function SaleColumn({
   const postsT = useTranslations('posts');
   const offersT = useTranslations('offers');
   const glassT = useTranslations('glass');
+  const locale = useLocale();
+  const listFormat = useMemo(
+    () => new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }),
+    [locale],
+  );
   const {
     form,
     change,
@@ -599,7 +614,13 @@ function SaleColumn({
   const sells = sellsSingly(access);
   const flexible = sale.priceKind === 'flexible';
   const glass = shownGlass(form, view.glass);
-  const setAccess = (next: typeof access) => setAccessSale({ access: next, sale });
+  // Early access follows «Ab Stufe» (V-10).
+  const setAccess = (next: typeof access) =>
+    setAccessSale({ access: withEarlyInStep(next, steps), sale });
+  const earlySteps = earlyStepsOf(access, steps);
+  const earlyNames = (access.early?.tierIds ?? earlySteps.map((step) => step.id)).flatMap(
+    (id) => steps.find((step) => step.id === id)?.name ?? [],
+  );
   const setPrices = (prices: typeof sale.prices) =>
     setAccessSale({ access, sale: { ...sale, prices } });
   const setGlass = (next: Partial<typeof glass>) =>
@@ -729,6 +750,39 @@ function SaleColumn({
           problem={shownErrors?.prices[priceKey(main, 'suggested')]}
           onChange={(text) => setPrices(typeMainAmount(sale.prices, 'suggested', text, rates))}
         />
+      )}
+
+      {(choice === 'members' || choice === 'membersOrPurchase') && earlySteps.length > 0 && (
+        <div className={offerStyles.field}>
+          <label className={offerStyles.label} htmlFor={ids('early')}>
+            {access.audience === 'followers'
+              ? t('earlyMembers')
+              : t('early', { tiers: listFormat.format(earlyNames) })}
+          </label>
+          <select
+            id={ids('early')}
+            className={offerStyles.select}
+            value={access.early === null ? '' : String(access.early.hours)}
+            aria-describedby={ids('early-hint')}
+            onChange={(event) => {
+              const hours = Number(event.target.value);
+              setAccessSale({
+                access: withEarlyHours(access, isEarlyHours(hours) ? hours : null, steps),
+                sale,
+              });
+            }}
+          >
+            <option value="">{t('earlyNone')}</option>
+            {EARLY_HOURS.map((hours) => (
+              <option key={hours} value={String(hours)}>
+                {t(`earlyHours.${hours}`)}
+              </option>
+            ))}
+          </select>
+          <p className={offerStyles.hint} id={ids('early-hint')}>
+            {access.early === null ? t('earlyOff') : t('earlyOn')}
+          </p>
+        </div>
       )}
 
       {locking && (

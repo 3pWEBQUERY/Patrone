@@ -963,6 +963,12 @@
       "followers": "For followers from {date}.",
       "members": "For all members from {date}."
     },
+    "earlyNote": {
+      "followers": "Early access for members. From {date} for followers.",
+      "members": "Early access for higher tiers. From {date} for all members.",
+      "tiers": "Early access for higher tiers. From {date} for every tier of the post."
+    },
+    "earlyKept": "With early access for higher tiers, set under «Edit post» in the studio. If you change here who may read the post, it goes.",
     "lockedMedia": "Plus {count, plural, one {# locked file} other {# locked files}}.",
     "loadMore": "Load more",
     "votes": "{count, plural, one {# vote} other {# votes}}",
@@ -2111,6 +2117,18 @@
       "fromMembers": "All members",
       "fromChosen": "Choose tiers one by one",
       "fromTierHint": "The tier chosen and every dearer one.",
+      "early": "Early access for {tiers}",
+      "earlyMembers": "Early access for members",
+      "earlyNone": "No early access",
+      "earlyHours": {
+        "12": "12 hours",
+        "24": "24 hours",
+        "48": "48 hours",
+        "72": "72 hours",
+        "168": "7 days"
+      },
+      "earlyOff": "Every tier of the post reads it from its publication.",
+      "earlyOn": "Counted from the publication. Then everyone it is meant for reads it. Single purchases count at once.",
       "tiersLegend": "Tiers that open the post",
       "singlePrice": "Single price",
       "glassPreview": "Frosted glass preview",

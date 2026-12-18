@@ -58,6 +58,7 @@ describe('what a fan buys', () => {
         tierPrices: [],
         followers: false,
         later: null,
+        early: null,
         single: {
           priceKind: 'flexible' as const,
           prices: [

@@ -213,7 +213,32 @@ export interface PostAccessChoice {
   readonly single: boolean;
   /** Opens to a wider audience from a moment on. */
   readonly later: { readonly audience: LaterAudience; readonly from: Date } | null;
+  /**
+   * V-10 «früher Zugang für Stufen» (image 6 of 16.12.2026): for this many
+   * hours after the publication only these paid tiers read the post; then
+   * the audience above does. A sale on its own is open from the start.
+   */
+  readonly early: EarlyAccess | null;
 }
+
+export interface EarlyAccess {
+  readonly tierIds: readonly string[];
+  readonly hours: EarlyHours;
+}
+
+/**
+ * How long early access lasts. Image 6 shows «48 Stunden»; the other
+ * choices are the editor's (report of section 31, part 5a).
+ */
+export const EARLY_HOURS = [12, 24, 48, 72, 168] as const;
+export type EarlyHours = (typeof EARLY_HOURS)[number];
+
+export function isEarlyHours(value: number): value is EarlyHours {
+  return (EARLY_HOURS as readonly number[]).includes(value);
+}
+
+/** The audiences that can have early access: those that tiers are part of. */
+export const EARLY_AUDIENCES = ['followers', 'members', 'tiers'] as const;
 
 /** A stored access rule of a post, as post_access_rules holds it. */
 export type PostRuleKind = 'public' | 'followers' | 'members' | 'tiers' | 'purchase';
@@ -223,6 +248,12 @@ export interface PostRule {
   readonly tierIds: readonly string[];
   /** From this moment on; null: from the publication. */
   readonly availableFrom: Date | null;
+  /**
+   * From this many hours after the publication on (V-10, early access for
+   * the tiers of another rule); left out or null: from the publication.
+   * Never set together with `availableFrom`.
+   */
+  readonly afterHours?: number | null;
 }
 
 const WIDTH: Readonly<Record<PostAudience, number>> = {
@@ -241,7 +272,15 @@ export function widerAudiences(audience: PostAudience): LaterAudience[] {
 }
 
 export type AccessProblem =
-  'no_tiers' | 'tiers_not_allowed' | 'single_not_allowed' | 'later_not_wider' | 'later_too_early';
+  | 'no_tiers'
+  | 'tiers_not_allowed'
+  | 'single_not_allowed'
+  | 'later_not_wider'
+  | 'later_too_early'
+  | 'early_not_allowed'
+  | 'early_no_tiers'
+  | 'early_not_narrower'
+  | 'early_hours';
 
 /**
  * Checks a choice against the creator's offers. `paidTierIds` are the tiers
@@ -272,6 +311,32 @@ export function postAccessProblem(
     if (WIDTH[choice.later.audience] <= WIDTH[audience]) return 'later_not_wider';
     if (choice.later.from.getTime() <= publishAt.getTime()) return 'later_too_early';
   }
+  if (choice.early !== null) return earlyProblem(choice, choice.early, offers.paidTierIds);
+  return null;
+}
+
+/**
+ * Early access is for a part of the paid tiers the post is for: fewer than
+ * the chosen tiers, fewer than every paid tier for members, any paid tiers
+ * for followers.
+ */
+function earlyProblem(
+  choice: PostAccessChoice,
+  early: EarlyAccess,
+  paidTierIds: readonly string[],
+): AccessProblem | null {
+  const { audience } = choice;
+  if (!(EARLY_AUDIENCES as readonly string[]).includes(audience)) return 'early_not_allowed';
+  if (!isEarlyHours(early.hours)) return 'early_hours';
+  const { tierIds } = early;
+  if (tierIds.length === 0 || new Set(tierIds).size !== tierIds.length) return 'early_no_tiers';
+  if (tierIds.some((id) => !paidTierIds.includes(id))) return 'early_no_tiers';
+  const reached =
+    audience === 'tiers' ? choice.tierIds : audience === 'members' ? paidTierIds : null;
+  if (reached !== null) {
+    if (tierIds.some((id) => !reached.includes(id))) return 'early_not_narrower';
+    if (tierIds.length >= reached.length) return 'early_not_narrower';
+  }
   return null;
 }
 
@@ -283,7 +348,16 @@ export function postRules(choice: PostAccessChoice): PostRule[] {
     tierIds: [...tierIds],
     availableFrom: null,
   });
-  if (choice.audience === 'tiers') rules.push(now('tiers', choice.tierIds));
+  if (choice.early !== null) {
+    // The tiers with early access first, then everyone the post is for.
+    rules.push(now('tiers', choice.early.tierIds));
+    rules.push({
+      kind: choice.audience,
+      tierIds: choice.audience === 'tiers' ? [...choice.tierIds] : [],
+      availableFrom: null,
+      afterHours: choice.early.hours,
+    });
+  } else if (choice.audience === 'tiers') rules.push(now('tiers', choice.tierIds));
   else rules.push(now(choice.audience));
   if (choice.single || choice.audience === 'purchase') {
     if (choice.audience !== 'purchase') rules.push(now('purchase'));
@@ -296,12 +370,16 @@ export function postRules(choice: PostAccessChoice): PostRule[] {
 
 /** The choice back from stored rules, for the editor. */
 export function choiceFromRules(rules: readonly PostRule[]): PostAccessChoice {
-  const current = rules.filter((rule) => rule.availableFrom === null);
+  const delayed = rules.find((rule) => rule.afterHours != null);
+  const current = rules.filter((rule) => rule.availableFrom === null && rule.afterHours == null);
   const later = rules.find((rule) => rule.availableFrom !== null);
-  const main =
+  const first =
     current.find((rule) => rule.kind !== 'purchase') ??
     current.find((rule) => rule.kind === 'purchase');
+  // With early access, the post is for the audience of the delayed rule.
+  const main = delayed ?? first;
   const audience: PostAudience = main?.kind ?? 'public';
+  const hours = delayed?.afterHours;
   return {
     audience,
     tierIds: audience === 'tiers' ? [...(main?.tierIds ?? [])] : [],
@@ -310,7 +388,39 @@ export function choiceFromRules(rules: readonly PostRule[]): PostAccessChoice {
       later?.availableFrom != null && isLaterAudience(later.kind)
         ? { audience: later.kind, from: later.availableFrom }
         : null,
+    early:
+      hours != null && isEarlyHours(hours) && first?.kind === 'tiers'
+        ? { tierIds: [...first.tierIds], hours }
+        : null,
   };
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/** When a rule applies from; null: not yet known (the post is not live). */
+function ruleStart(rule: PostRule, publishedAt: Date | null): Date | null | 'always' {
+  if (rule.availableFrom !== null) return rule.availableFrom;
+  if (rule.afterHours != null) {
+    return publishedAt === null
+      ? null
+      : new Date(publishedAt.getTime() + rule.afterHours * HOUR_MS);
+  }
+  return 'always';
+}
+
+/**
+ * When early access ends for a post published at this moment: the time its
+ * delayed rule applies from, while that is still ahead; otherwise null.
+ */
+export function earlyAccessEnds(
+  rules: readonly PostRule[],
+  publishedAt: Date | null,
+  now: Date,
+): Date | null {
+  const delayed = rules.find((rule) => rule.afterHours != null);
+  if (delayed === undefined) return null;
+  const start = ruleStart(delayed, publishedAt);
+  return start instanceof Date && start.getTime() > now.getTime() ? start : null;
 }
 
 function isLaterAudience(kind: PostRuleKind): kind is LaterAudience {
@@ -325,16 +435,19 @@ export function sellsSingly(choice: Pick<PostAccessChoice, 'audience' | 'single'
 /**
  * The rules the access check decides on at a moment: rules that apply from
  * later on are left out until then, and «members» means the paid tiers the
- * creator has now.
+ * creator has now. `publishedAt` is when the post went live; rules that
+ * apply some hours after it (early access) wait for it.
  */
 export function rulesInForce(
   rules: readonly PostRule[],
   paidTierIds: readonly string[],
   now: Date,
+  publishedAt: Date | null,
 ): AccessRule[] {
   const inForce: AccessRule[] = [];
   for (const rule of rules) {
-    if (rule.availableFrom !== null && rule.availableFrom.getTime() > now.getTime()) continue;
+    const start = ruleStart(rule, publishedAt);
+    if (start === null || (start !== 'always' && start.getTime() > now.getTime())) continue;
     switch (rule.kind) {
       case 'public':
       case 'followers':

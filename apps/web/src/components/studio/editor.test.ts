@@ -4,11 +4,14 @@ import type { PageEditorView, TierEditorView } from '../page/model';
 import { ratesOf } from '../page/offers';
 import { postForm, type PostForm, type PostFormSettings } from '../page/posts';
 import {
+  earlyStepsOf,
   fromTierOf,
   guestPreview,
   saleChoiceOf,
   shownGlass,
   tierSteps,
+  withEarlyHours,
+  withEarlyInStep,
   withFromTier,
   withOwnGlass,
   withSaleChoice,
@@ -72,7 +75,13 @@ const form = (changes: Partial<PostForm> = {}): PostForm => ({
 });
 const closed = (changes: Partial<PostForm> = {}) =>
   form({
-    access: { audience: 'members', tierIds: [], single: false, later: form().access.later },
+    access: {
+      audience: 'members',
+      tierIds: [],
+      single: false,
+      later: form().access.later,
+      early: null,
+    },
     ...changes,
   });
 
@@ -282,7 +291,7 @@ describe('«So sehen es Nicht-Mitglieder» (V-5, M-1 to M-9)', () => {
   it('opens to followers for free, and tells of a later opening', () => {
     const later = { on: true, audience: 'public' as const, at: '2026-12-24T18:00' };
     const preview = guestPreview(
-      closed({ access: { audience: 'followers', tierIds: [], single: false, later } }),
+      closed({ access: { audience: 'followers', tierIds: [], single: false, later, early: null } }),
       view,
       settings,
       now,
@@ -297,7 +306,7 @@ describe('«So sehen es Nicht-Mitglieder» (V-5, M-1 to M-9)', () => {
     const preview = guestPreview(
       closed({
         schedule: '2026-12-21T10:00',
-        access: { audience: 'members', tierIds: [], single: false, later },
+        access: { audience: 'members', tierIds: [], single: false, later, early: null },
       }),
       view,
       settings,
@@ -306,5 +315,63 @@ describe('«So sehen es Nicht-Mitglieder» (V-5, M-1 to M-9)', () => {
     if (preview.kind !== 'post') throw new Error('hidden');
     // Public before it goes live: open for everyone from the start.
     expect(preview.post.open).toBe(true);
+  });
+});
+
+describe('«Früher Zugang für …» (V-10, image 6)', () => {
+  const access = closed().access;
+  const fromBasis = withFromTier(access, `tier:${basis}`, steps);
+
+  it('is for the tiers of the post but the cheapest, and for every tier before followers', () => {
+    expect(earlyStepsOf(fromBasis, steps).map((step) => step.name)).toEqual([
+      'Atelier',
+      'Studio-Pass',
+    ]);
+    expect(earlyStepsOf(withFromTier(access, `tier:${atelier}`, steps), steps)).toEqual([
+      { id: pass, name: 'Studio-Pass' },
+    ]);
+    expect(earlyStepsOf({ audience: 'members', tierIds: [] }, steps).map((s) => s.id)).toEqual([
+      atelier,
+      pass,
+    ]);
+    expect(earlyStepsOf({ audience: 'followers', tierIds: [] }, steps)).toHaveLength(3);
+    expect(earlyStepsOf({ audience: 'tiers', tierIds: [pass] }, steps)).toEqual([]);
+    expect(earlyStepsOf({ audience: 'public', tierIds: [] }, steps)).toEqual([]);
+    expect(earlyStepsOf({ audience: 'purchase', tierIds: [] }, steps)).toEqual([]);
+  });
+
+  it('keeps its hours and follows «Ab Stufe», or goes where no tier comes first', () => {
+    const early = withEarlyHours(fromBasis, 48, steps);
+    expect(early.early).toEqual({ tierIds: [atelier, pass], hours: 48 });
+    expect(withEarlyHours(early, null, steps).early).toBeNull();
+    const fromAtelier = withEarlyInStep(withFromTier(early, `tier:${atelier}`, steps), steps);
+    expect(fromAtelier.early).toEqual({ tierIds: [pass], hours: 48 });
+    const top = withEarlyInStep(withFromTier(early, `tier:${pass}`, steps), steps);
+    expect(top.early).toBeNull();
+    expect(withEarlyInStep(fromBasis, steps)).toBe(fromBasis);
+    expect(
+      withEarlyHours({ ...fromBasis, audience: 'public', tierIds: [] }, 24, steps).early,
+    ).toBeNull();
+  });
+
+  it('shows visitors the price of the tiers that read it first, and when it opens', () => {
+    const preview = guestPreview(
+      closed({ access: withEarlyHours(fromBasis, 48, steps) }),
+      view,
+      settings,
+      now,
+    );
+    if (preview.kind !== 'post') throw new Error('hidden');
+    expect(preview.post.unlock?.tierPrices).toEqual([
+      { currency: 'CHF', amount: 1200 },
+      { currency: 'EUR', amount: 1300 },
+    ]);
+    expect(preview.post.unlock?.early).toEqual({
+      until: new Date(now.getTime() + 48 * 60 * 60 * 1000).toISOString(),
+    });
+    const plain = guestPreview(closed({ access: fromBasis }), view, settings, now);
+    if (plain.kind !== 'post') throw new Error('hidden');
+    expect(plain.post.unlock?.early).toBeNull();
+    expect(plain.post.unlock?.tierPrices[0]).toEqual({ currency: 'CHF', amount: 500 });
   });
 });

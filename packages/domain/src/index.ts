@@ -562,6 +562,10 @@ export {
 } from './offers/prices';
 export {
   choiceFromRules,
+  EARLY_AUDIENCES,
+  EARLY_HOURS,
+  earlyAccessEnds,
+  isEarlyHours,
   isLive,
   isPostKind,
   joinBody,
@@ -602,6 +606,8 @@ export {
   widerAudiences,
   type AccessProblem,
   type BodyProblem,
+  type EarlyAccess,
+  type EarlyHours,
   type LaterAudience,
   type LinkProblem,
   type MediaCountProblem,

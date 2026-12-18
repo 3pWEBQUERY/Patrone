@@ -265,8 +265,22 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
   });
   await page.keyboard.press('Escape');
 
+  // A dearer tier, so that the editor offers «Früher Zugang» (part 5a, image 6).
+  const pass = await page.request.post(`/v1/creators/${creator.creatorId}/tiers`, {
+    headers: { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN },
+    data: {
+      kind: 'paid',
+      name: 'Studio-Pass',
+      benefits: ['48 Stunden früher Zugang'],
+      seatLimit: null,
+      prices: [{ currency: 'CHF', interval: 'month', amount: 2500, converted: false }],
+    },
+  });
+  expect(pass.status(), 'POST tier Studio-Pass').toBe(201);
+
   // «Beitrag bearbeiten» (part 3a, image 6): the planned post with a picture,
-  // for members or once for CHF 9. Nothing is saved; the photo shows the editor.
+  // for members or once for CHF 9, 48 hours first for Studio-Pass (part 5a).
+  // Nothing is saved; the photo shows the editor.
   await page.goto('/studio/inhalte');
   await page.addStyleTag({ content: HIDE_TOASTS });
   await page
@@ -283,6 +297,7 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
   await expect(page.getByText('Wird geprüft …')).toHaveCount(0, { timeout: 60_000 });
   await page.getByRole('radio', { name: 'Mitglieder oder Einzelkauf', exact: true }).check();
   await page.getByLabel('Einzelpreis').fill('9');
+  await page.getByLabel('Früher Zugang für Studio-Pass').selectOption({ label: '48 Stunden' });
   // «Sichtbarer Anfang: 2 Absätze» (part 3b), as on the image; a bold word (part 3c).
   await page
     .getByRole('textbox', { name: 'Text', exact: true })

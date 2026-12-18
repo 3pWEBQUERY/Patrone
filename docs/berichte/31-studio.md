@@ -689,3 +689,64 @@ Regeln aus F-92, Punkt 4 (Antwort von Alexander vom 17.12.2026): «Zahlung versc
   - 2 von 2.
 - Ganzer Browser-Lauf (Chromium, 1440 und 390 px): 324 von 324 grün (21.3 min).
 - Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 5a: Früher Zugang (18.12.2026)
+
+PRD V-10 und Bild 6 vom 16.12.2026: «Früher Zugang für Studio-Pass, 48 Stunden». Ein Beitrag geht zuerst an die teureren Stufen. Nach der gewählten Zeit lesen ihn alle, für die er gedacht ist. Teil 5 ist geteilt: 5a ist der frühe Zugang, 5b die Rundnachricht. 5b wartet auf F-93, weil weder PRD noch Bilder sagen, wie sie verschickt wird, wer sie bekommt und was der Schalter im Editor tut. Fotos:
+- `bilder/31-studio/beitrag-bearbeiten-1440-aera.jpg`, `-1440-bild-aera.jpg` und `-390-aera.jpg` (erneuert: die Seite hat jetzt eine zweite Stufe «Studio-Pass», und der Editor zeigt «Früher Zugang für Studio-Pass» mit «48 Stunden» wie auf Bild 6).
+
+### Was gebaut ist
+
+- **Regeln (`domain`):**
+  - Zur Wahl im Editor gehört `early: { tierIds, hours }` oder `null`. Erlaubt sind 12, 24, 48 und 72 Stunden sowie 7 Tage (`EARLY_HOURS`).
+  - Früher Zugang geht nur bei Beiträgen für Follower, für Mitglieder und für bestimmte Stufen. Die frühen Stufen müssen bezahlt sein und dürfen sich nicht wiederholen. Sie müssen echt weniger sein als die Stufen des Beitrags (bei «Alle Mitglieder»: weniger als alle bezahlten Stufen). Bei Beiträgen für Follower darf es jede bezahlte Stufe sein. Gründe für eine Ablehnung: `early_not_allowed`, `early_no_tiers`, `early_not_narrower`, `early_hours`.
+  - Gespeichert wird das als Regeln: eine Regel für die frühen Stufen, die sofort gilt; die Regel für alle anderen mit `afterHours`; ein Einzelkauf und «später für alle» wie bisher.
+  - `rulesInForce` lässt eine Regel mit `afterHours` aus, bis die Stunden seit der Veröffentlichung vorbei sind. Ein Entwurf hat keine Veröffentlichung, die Regel gilt dann noch nicht. `earlyAccessEnds` nennt das Ende des frühen Zugangs.
+- **Daten (Migration `20261218120000_frueher_zugang`):**
+  - `post_access_rules.after_hours` (Stunden nach `posts.published_at`). Die Prüfung erlaubt nur 1 bis 8760 Stunden, nur bei Follower-, Mitglieder- und Stufen-Regeln und nie zusammen mit einem festen Tag (`available_from`).
+  - Der Trigger, der Regeln unveränderlich hält, schliesst `after_hours` ein. Eine andere Zeit ist eine neue Regel, die alte wird abgelöst.
+  - Bei einem geplanten Beitrag ist `published_at` der geplante Zeitpunkt. Der frühe Zugang zählt also ab dann.
+- **Zugriff (`access`):** Die eine Zugriffsprüfung liest `published_at` mit und gibt die Regeln weiter, die gerade gelten. Gesperrte Teile liefert der Server während des frühen Zugangs nicht aus.
+- **API:**
+  - `access.early` beim Anlegen und Ändern eines Beitrags. Fehlt das Feld, gilt `null`. Eine Zeit ausserhalb der Liste lehnt sie mit `access_early_hours` ab.
+  - Die Ansicht eines Beitrags im Studio gibt `access.early` zurück. Für Fans gibt sie `unlock.early: { until }`, solange der frühe Zugang läuft.
+  - Während des frühen Zugangs nennt `unlock` die Preise der frühen Stufen, weil nur diese den Beitrag gerade öffnen.
+- **Studio («Beitrag bearbeiten», Bild 6):**
+  - Unter dem Einzelpreis steht «Früher Zugang für {Stufen}» mit «Kein früher Zugang», «12 Stunden» bis «7 Tage». Frühe Stufen sind die Stufen des Beitrags ohne die günstigste. Bei einem Beitrag für Follower heisst das Feld «Früher Zugang für Mitglieder».
+  - Gibt es keine teurere Stufe, fehlt das Feld. Wechselt die Stufe so, dass keine teurere bleibt, geht auch die Einstellung weg.
+  - Darunter steht «Alle Stufen des Beitrags lesen ihn ab der Veröffentlichung.» oder «Ab der Veröffentlichung gezählt. Danach lesen ihn alle, für die er gedacht ist. Einzelkäufe gelten sofort.»
+  - Die Vorschau «So sehen es Nicht-Mitglieder» zeigt den Satz, den Fans sehen.
+- **Seite und Fan-Ansicht:** Die gesperrte Karte sagt zum Beispiel «Früher Zugang für höhere Stufen. Ab 22. Dezember um 08:38 für alle Mitglieder.» (für Follower: «Früher Zugang für Mitglieder. Ab … für Follower.»). Mit «Ansehen als» lässt sich das je Stufe prüfen.
+- **Dialog in «Mein Bereich»:** Der Dialog zum Beitrag hat kein eigenes Feld für den frühen Zugang. Er behält ihn, solange Zielgruppe und Stufen gleich bleiben, und sagt das: «Mit frühem Zugang für höhere Stufen, einstellbar unter «Beitrag bearbeiten» im Studio. Änderst du hier, wer den Beitrag lesen darf, fällt er weg.»
+
+### Entscheide in diesem Teil
+
+- **Welche Stufen früh sind:** Der Editor wählt die Stufen des Beitrags ohne die günstigste, wie auf Bild 6 («ab Atelier», früh «Studio-Pass»). Eine freie Auswahl einzelner Stufen bietet die Oberfläche nicht an, die API nimmt sie aber an.
+- **Die Zeiten** 12, 24, 48 und 72 Stunden sowie 7 Tage sind eine Auswahl im Editor. Bild 6 zeigt nur «48 Stunden», die PRD nennt keine Werte.
+- **Erneut veröffentlichen** startet den frühen Zugang neu, weil er ab `published_at` zählt.
+- **Einzelkäufe** öffnen den Beitrag sofort. Wer ihn kauft, wartet nicht.
+- **Ohne das Feld** in der API gilt kein früher Zugang. So bleiben bestehende Aufrufe gültig.
+
+### Abweichungen vom Bild
+
+- Bild 6 zeigt «Ab Stufe: Atelier». Auf dem Foto steht «Alle Mitglieder», weil der Beitrag im Foto-Ablauf für alle Mitglieder angelegt ist. Für Atelier als günstigste Stufe ist das dasselbe.
+- Unter dem Feld steht ein erklärender Satz, und die Vorschau nennt den frühen Zugang. Bild 6 hat beides nicht. Ohne den Satz wäre unklar, ab wann gezählt wird und was für Einzelkäufe gilt.
+- «Im Forum ankündigen» und «Rundnachricht an Mitglieder» unter dem Feld fehlen noch. Die Rundnachricht kommt mit 5b (F-93), das Forum mit Teil 6.
+
+### Tests
+
+- `domain`: Prüfung der Wahl (nicht erlaubt, ohne Stufen, nicht weniger, falsche Zeit), Regeln hin und zurück, `rulesInForce` vor und nach Ablauf und ohne Veröffentlichung, `earlyAccessEnds` (672 Tests, Zweige 97.48 %).
+- `db`: `after_hours` gespeichert und geladen, andere Stunden sind eine andere Regel, Stunden einer Regel ändern sich nie (Trigger) (676, Zweige 91.16 %).
+- `access`: Ein Beitrag mit frühem Zugang öffnet sich zuerst für die teurere Stufe und nach Ablauf für die günstigere (102, Zweige 97.87 %).
+- `api`: frühe Stufen für einige Stunden nach der Veröffentlichung, `unlock.early`, Preise der frühen Stufe, Ablehnung falscher Zeiten (1175, Zweige 92.83 %).
+- `web`: `readAccess` und `accessForm` mit `early`, `earlyKept`, `earlyNoteFor`, `earlyStepsOf`, `withEarlyInStep`, Vorschau im Editor (530).
+- `pnpm turbo run lint typecheck test`: 42 von 42 Aufgaben grün (nach der Behebung eines Lint-Fehlers im neuen db-Test). `pnpm format:check`: grün.
+- Browser `e2e/frueher-zugang.spec.ts` (neu) bei 1440 und 390 px mit axe:
+  - Seite mit «Atelier» (CHF 5) und «Studio-Pass» (CHF 12). Neuer Beitrag «Mitglieder oder Einzelkauf» ab Atelier, Einzelpreis 9.
+  - «Früher Zugang für Studio-Pass» steht auf «Kein früher Zugang». Mit «48 Stunden» wechselt der Satz, und die Vorschau zeigt den frühen Zugang.
+  - Ab Stufe «Studio-Pass» verschwindet das Feld mit der Einstellung. Zurück auf Atelier und «48 Stunden».
+  - Veröffentlichen, wieder öffnen: «48 Stunden» ist gespeichert.
+  - «Als Fan ansehen», «Ansehen als» «Mitglied, Atelier»: Der Beitrag ist gesperrt, mit «Früher Zugang für höhere Stufen. Ab … für alle Stufen des Beitrags.». «Mitglied, Studio-Pass»: offen.
+  - 2 von 2.
+- Nachgeprüft, weil sich die Zugangsdaten der Beiträge geändert haben: `beitrag-editor`, `beitraege`, `milchglas`, `studio`, `mein-bereich`, `kauf`, `reiter`, `veroeffentlichen`, `stufe-loeschen` bei 1440 und 390 px: 84 von 84 grün (6.1 min). Den ganzen Browser-Lauf übernimmt die CI.
+- Foto-Ablauf `report/studio-31`: 2 von 2.

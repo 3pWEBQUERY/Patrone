@@ -14,6 +14,9 @@ import {
 } from '@aera/db';
 import {
   choiceFromRules,
+  earlyAccessEnds,
+  isEarlyHours,
+  type EarlyAccess,
   COLLECTION_KINDS,
   COLLECTIONS_MAX,
   effectiveGlass,
@@ -138,6 +141,9 @@ export const cursorQuery = z.object({ cursor: z.string().max(200).optional() });
 
 const laterView = z.object({ audience: z.enum(LATER_AUDIENCES), from: z.date() });
 
+/** V-10: these tiers read the post first, for this many hours after it went live. */
+const earlyView = z.object({ tierIds: z.array(z.string()), hours: z.number().int() });
+
 /** The settings of the frosted glass (M-7), of the page or of one post. */
 export const glassSettingsView = z.object({
   /** 1 light, 2 as in the template, 3 strong. */
@@ -185,6 +191,8 @@ export const accessView = z.object({
   single: z.boolean(),
   /** Opens to a wider audience from a moment on (I-4). */
   later: laterView.nullable(),
+  /** Early access for some tiers (V-10). */
+  early: earlyView.nullable(),
 });
 
 const salePriceView = z.object({
@@ -395,6 +403,11 @@ export const postFanView = z.object({
         .nullable(),
       /** Opens to more fans from a moment on. */
       later: laterView.nullable(),
+      /**
+       * Still in early access (V-10): from this moment on, the post opens to
+       * whom it is for (`audience` and `tierIds` of the post).
+       */
+      early: z.object({ until: z.date() }).nullable(),
     })
     .nullable(),
 });
@@ -534,7 +547,11 @@ function uploadsOf(row: PostRow) {
 
 function accessOf(rules: readonly PostRule[]): z.infer<typeof accessView> {
   const choice = choiceFromRules(rules);
-  return { ...choice, tierIds: [...choice.tierIds] };
+  return {
+    ...choice,
+    tierIds: [...choice.tierIds],
+    early: choice.early === null ? null : { ...choice.early, tierIds: [...choice.early.tierIds] },
+  };
 }
 
 function editViewOf(
@@ -1085,7 +1102,7 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
     const decision = decisions.get(row.id);
     if (decision === undefined || isHidden(decision) || row.publishedAt === null) return [];
     const stored = rules.get(row.id) ?? [];
-    const inForce = rulesInForce(stored, paidTierIds, now);
+    const inForce = rulesInForce(stored, paidTierIds, now, row.publishedAt);
     const choice = choiceFromRules(stored);
     const open = decision.allowed;
     const settings = effectiveGlass(context.glass, glassOfPost(row));
@@ -1190,7 +1207,14 @@ async function fanViewsOf(context: FanContext, rows: readonly PostRow[]): Promis
         series: series.get(row.id) ?? null,
         unlock: open
           ? null
-          : unlockOf(row, inForce, choice, { paidTiers, paidTierIds, freeTier, order, now }),
+          : unlockOf(row, inForce, choice, {
+              paidTiers,
+              paidTierIds,
+              freeTier,
+              order,
+              now,
+              earlyUntil: earlyAccessEnds(stored, row.publishedAt, now),
+            }),
       },
     ];
   });
@@ -1264,6 +1288,8 @@ function unlockOf(
     freeTier: boolean;
     order: <T extends { currency: string }>(a: T, b: T) => number;
     now: Date;
+    /** When early access ends, while it runs (V-10). */
+    earlyUntil: Date | null;
   },
 ): NonNullable<PostFanView['unlock']> {
   const followers = inForce.some((rule) => rule.kind === 'followers');
@@ -1304,6 +1330,7 @@ function unlockOf(
       choice.later !== null && choice.later.from.getTime() > offers.now.getTime()
         ? choice.later
         : null,
+    early: offers.earlyUntil === null ? null : { until: offers.earlyUntil },
   };
 }
 
@@ -1314,6 +1341,11 @@ export const accessBody = z.object({
   tierIds: z.array(z.uuid()).max(50),
   single: z.boolean(),
   later: z.object({ audience: z.enum(LATER_AUDIENCES), from: z.iso.datetime() }).nullable(),
+  /** V-10; left out: none. The web editors always send it, so none drops it unseen. */
+  early: z
+    .object({ tierIds: z.array(z.uuid()).max(50), hours: z.number().int().min(1).max(8760) })
+    .nullable()
+    .default(null),
 });
 
 export const postBody = z.object({
@@ -1394,6 +1426,15 @@ export interface SaleContext extends PostOffers {
   readonly currencies: readonly string[];
 }
 
+/** Early access as asked for; hours not on the list are refused. */
+function earlyOf(early: z.infer<typeof accessBody>['early']): EarlyAccess | null {
+  if (early === null) return null;
+  if (!isEarlyHours(early.hours)) {
+    throw unprocessable('access_early_hours', 'Early access lasts one of the offered times');
+  }
+  return { tierIds: early.tierIds, hours: early.hours };
+}
+
 /** Who may read and what a single sale costs; `from` is when the post goes live. */
 export function checkAccess(
   body: Pick<z.infer<typeof postBody>, 'access' | 'priceKind' | 'prices'>,
@@ -1409,6 +1450,7 @@ export function checkAccess(
       access.later === null
         ? null
         : { audience: access.later.audience, from: new Date(access.later.from) },
+    early: earlyOf(access.early),
   };
   const problem = postAccessProblem(choice, context, from);
   if (problem !== null) throw unprocessable(`access_${problem}`, 'The access is not valid');

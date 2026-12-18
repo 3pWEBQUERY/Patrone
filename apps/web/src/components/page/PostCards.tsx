@@ -34,6 +34,7 @@ import { fileSizeText, priceText } from './offers';
 import {
   accessLabel,
   durationText,
+  earlyNoteFor,
   GLASS_WIDTHS,
   glassLines,
   glassTiles,
@@ -1101,6 +1102,7 @@ function Glass({
   const unlock = post.unlock;
   if (unlock === null) return null;
   const offer = unlockOffer(unlock, currency, main);
+  const earlyNote = earlyNoteFor(post.audience);
   let label: string;
   let action: ReactNode = null;
   const join = !membership ? null : preview ? (
@@ -1168,6 +1170,9 @@ function Glass({
         </p>
         {post.lockedMedia !== null && post.lockedMedia > 0 && (
           <small>{t('lockedMedia', { count: post.lockedMedia })}</small>
+        )}
+        {unlock.early !== null && earlyNote !== null && (
+          <small>{t(`earlyNote.${earlyNote}`, { date: day(unlock.early.until, true) })}</small>
         )}
         {unlock.later !== null && (
           <small>

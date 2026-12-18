@@ -28,6 +28,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-88 | Entscheiden, ob es «Jetzt auszahlen» geben soll und wer die Gebühr trägt (Gebührenmodell). |
 | F-89 | Sagen, wer «Top-Unterstützer» ist und was ein eigenes Segment können soll. |
 | F-90 | Sagen, ob die Stärke des Milchglases bei drei Stufen bleibt oder in Prozent einstellbar wird. |
+| F-93 | Sagen, wie eine Rundnachricht ankommt, an wen sie gehen kann und was der Schalter im Editor tut. |
 | F-86 | Entscheiden, ob der Namensvergleich aus F-53 entfällt oder ob Aera die Angaben selbst erhebt. |
 
 ## Übersicht
@@ -126,6 +127,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | F-86 | Namensvergleich beim Auszahlungskonto unter 18 | nichts | vor 29 | offen |
 | ~~F-91~~ | ~~Seite und Fan-Ansicht nach den Bildern vom 17.12.2026~~ | – | – | beantwortet |
 | ~~F-92~~ | ~~Aktionen: Rabattcodes, Probezeit, Gratis-Monat~~ | – | – | beantwortet |
+| F-93 | Rundnachricht: Weg, Empfänger, Schalter im Editor | Teil 5b von Abschnitt 31 | vor Teil 5b | offen |
 
 ---
 
@@ -1748,3 +1750,17 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   4. **Gratis-Monat schenken:** «Zahlung verschieben». Die nächste Zahlung verschiebt sich um einen Monat, und der Zugang läuft weiter. Bei Jahresabos kommt ein Monat dazu. Das geht nur bei Mitgliedern, die gerade bezahlen: nicht pausiert und nicht in der Zahlungsrettung. Das Mitglied bekommt eine E-Mail. Es fliesst kein Geld, und es fällt keine Gebühr an.
 - **Umsetzung:** BAUPLAN Abschnitt 31, Teil 4.
 
+### F-93 Rundnachricht: Weg, Empfänger, Schalter im Editor
+- **Frage:** Wie kommt eine Rundnachricht bei den Fans an, an wen kann der Creator sie schicken, und was tut der Schalter «Rundnachricht an Mitglieder» in «Beitrag bearbeiten»?
+- **Hintergrund:**
+  - Das Bild «Community» vom 16.12.2026 zeigt oben rechts «Rundnachricht schreiben», das Bild «Beitrag bearbeiten» unten in «Verkauf und Zugang» einen Schalter «Rundnachricht an Mitglieder». PRD D-5 (Stufe 2): «Rundnachricht an Segmente nach Stufe, Dauer und Kaufverhalten». Mehr sagen PRD und Bilder nicht.
+  - Das Postfach kennt heute eine Unterhaltung je Fan und Seite, die der Fan beginnt. Die nächste Nachricht der Seite beantwortet eine offene bezahlte Nachricht. Eine Rundnachricht in diesen Unterhaltungen würde bezahlte Nachrichten ohne echte Antwort als beantwortet zählen und jede Antwort der Fans ins Postfach des Creators bringen.
+  - Beiträge kann der Creator heute schon «Als E-Mail senden» (I-8): an alle, die den Beitrag lesen dürfen, mit Abmeldelink.
+- **Vorschlag:**
+  1. **Weg:** Eine Rundnachricht ist eine eigene Nachricht der Seite, ohne Antwort. Sie steht beim Fan im Postfach unter «Von {Seite}» und kommt als E-Mail, ausser der Fan hat diese E-Mails abbestellt. Sie zählt nie als Antwort auf eine bezahlte Nachricht. Text bis 2000 Zeichen, ein Bild oder eine Datei als Anhang.
+  2. **Empfänger:** alle Mitglieder; eine oder mehrere Stufen; Follower; die Segmente aus «Mitglieder» (Neu diese Woche, Zahlung fehlgeschlagen, Kündigung vorgemerkt); «Mitglied seit mindestens» 1, 3, 6 oder 12 Monaten; «hat schon etwas gekauft». Mehrere Bedingungen gelten zusammen. Vor dem Senden steht die Zahl der Empfänger da.
+  3. **Schalter im Editor:** Beim Veröffentlichen geht eine Rundnachricht mit Titel, Anfang und Link des Beitrags an alle, die ihn lesen dürfen. Mit frühem Zugang geht sie zuerst an die frühen Stufen, die übrigen bekommen sie, wenn der Beitrag für sie frei wird. Sie ersetzt im Studio «Als E-Mail senden», damit niemand dieselbe Nachricht zweimal bekommt.
+  4. **Grenzen:** höchstens 3 Rundnachrichten am Tag je Seite, einstellbar (`BROADCASTS_PER_DAY`). Gesendete Rundnachrichten stehen mit Datum, Empfängern und Zahl in «Community».
+- **Bis zur Antwort:** Teil 5a (früher Zugang) ist gebaut. «Rundnachricht schreiben» und der Schalter fehlen.
+- **Blockiert:** Teil 5b von Abschnitt 31.
+- **Antwort:** offen

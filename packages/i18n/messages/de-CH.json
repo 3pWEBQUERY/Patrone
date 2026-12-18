@@ -963,6 +963,12 @@
       "followers": "Ab {date} für Follower.",
       "members": "Ab {date} für alle Mitglieder."
     },
+    "earlyNote": {
+      "followers": "Früher Zugang für Mitglieder. Ab {date} für Follower.",
+      "members": "Früher Zugang für höhere Stufen. Ab {date} für alle Mitglieder.",
+      "tiers": "Früher Zugang für höhere Stufen. Ab {date} für alle Stufen des Beitrags."
+    },
+    "earlyKept": "Mit frühem Zugang für höhere Stufen, einstellbar unter «Beitrag bearbeiten» im Studio. Änderst du hier, wer den Beitrag lesen darf, fällt er weg.",
     "lockedMedia": "Dazu {count, plural, one {# gesperrte Datei} other {# gesperrte Dateien}}.",
     "loadMore": "Mehr laden",
     "votes": "{count, plural, one {# Stimme} other {# Stimmen}}",
@@ -2111,6 +2117,18 @@
       "fromMembers": "Alle Mitglieder",
       "fromChosen": "Stufen einzeln wählen",
       "fromTierHint": "Die gewählte Stufe und jede teurere.",
+      "early": "Früher Zugang für {tiers}",
+      "earlyMembers": "Früher Zugang für Mitglieder",
+      "earlyNone": "Kein früher Zugang",
+      "earlyHours": {
+        "12": "12 Stunden",
+        "24": "24 Stunden",
+        "48": "48 Stunden",
+        "72": "72 Stunden",
+        "168": "7 Tage"
+      },
+      "earlyOff": "Alle Stufen des Beitrags lesen ihn ab der Veröffentlichung.",
+      "earlyOn": "Ab der Veröffentlichung gezählt. Danach lesen ihn alle, für die er gedacht ist. Einzelkäufe gelten sofort.",
       "tiersLegend": "Stufen, die den Beitrag öffnen",
       "singlePrice": "Einzelpreis",
       "glassPreview": "Milchglas-Vorschau",

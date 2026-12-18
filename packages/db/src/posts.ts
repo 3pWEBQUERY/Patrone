@@ -14,6 +14,7 @@ const sameIds = (a: readonly string[], b: readonly string[]) =>
 const sameRule = (a: PostRule, b: PostRule) =>
   a.kind === b.kind &&
   (a.availableFrom?.getTime() ?? null) === (b.availableFrom?.getTime() ?? null) &&
+  (a.afterHours ?? null) === (b.afterHours ?? null) &&
   sameIds(a.tierIds, b.tierIds);
 
 /** Whether two sets of rules say the same, in any order. */
@@ -41,6 +42,7 @@ export async function loadPostRules(
       postId: true,
       kind: true,
       availableFrom: true,
+      afterHours: true,
       tiers: { select: { tierId: true } },
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -50,6 +52,8 @@ export async function loadPostRules(
       kind: row.kind,
       tierIds: row.tiers.map((tier) => tier.tierId),
       availableFrom: row.availableFrom,
+      // Only rules with early access carry it (V-10).
+      ...(row.afterHours === null ? {} : { afterHours: row.afterHours }),
     });
   }
   return rules;
@@ -81,6 +85,7 @@ export async function setPostRules(
         postId,
         kind: rule.kind,
         availableFrom: rule.availableFrom,
+        afterHours: rule.afterHours ?? null,
         createdAt: at,
       },
       select: { id: true },

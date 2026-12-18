@@ -604,6 +604,7 @@ export const postRoutes: FastifyPluginAsyncZod<PostRouteDeps> = async (app, deps
         tierIds: body.tierIds,
         single: body.single,
         later: null,
+        early: null,
       };
       const at = now();
       const problem = postAccessProblem(choice, await postOffersOf(tenant), at);
