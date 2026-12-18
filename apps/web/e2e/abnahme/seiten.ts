@@ -461,6 +461,12 @@ export const PAGES: readonly PageEntry[] = [
         spec: 'forum.spec.ts',
         test: 'the team sets up areas, fans read what they may and answer',
       },
+      {
+        state:
+          '«Forum»: rules in «Thema erstellen», a chosen answer, a topic closed for answers, the filter by label (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'labels, rules, pins, closing and the chosen answer (Teil 6b-1, F-95)',
+      },
     ],
   },
   {
@@ -615,6 +621,12 @@ export const PAGES: readonly PageEntry[] = [
         state: '«Community» › «Forum»: areas, the area dialog, a poll (F-94)',
         spec: 'forum.spec.ts',
         test: 'the team sets up areas, fans read what they may and answer',
+      },
+      {
+        state:
+          '«Community» › «Forum»: «Regeln» and «Kennzeichen» with their dialogs, an announcement, «Thema verwalten» (F-95)',
+        spec: 'forum.spec.ts',
+        test: 'labels, rules, pins, closing and the chosen answer (Teil 6b-1, F-95)',
       },
       {
         state: 'a failed payment of a member',

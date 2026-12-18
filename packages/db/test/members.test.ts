@@ -127,6 +127,35 @@ describe('members of a creator', () => {
     });
   });
 
+  it('names the tier each person holds now, for the badge at their name (FO-9)', async () => {
+    const { creator } = await createCreator(ctx.client);
+    const { creator: other } = await createCreator(ctx.client);
+    const [tier, later, foreign] = [someUuid(), someUuid(), someUuid()];
+    const holder = await createUser(ctx.client);
+    const upgraded = await createUser(ctx.client);
+    const ended = await createUser(ctx.client);
+    const stranger = await createUser(ctx.client);
+    const elsewhere = await createUser(ctx.client);
+    await held(creator.id, holder.id, tier, daysAgo(10));
+    await held(creator.id, upgraded.id, tier, daysAgo(10));
+    await held(creator.id, upgraded.id, later, daysAgo(2));
+    await held(creator.id, ended.id, tier, daysAgo(10), { endsAt: daysAgo(1) });
+    await held(other.id, elsewhere.id, foreign, daysAgo(10));
+    const tiers = await ctx.db.members.tiersHeld(
+      creator.id,
+      [holder.id, upgraded.id, ended.id, stranger.id, elsewhere.id, holder.id, 'kein'],
+      NOW,
+    );
+    expect(tiers).toEqual(
+      new Map([
+        [holder.id, tier],
+        [upgraded.id, later],
+      ]),
+    );
+    expect(await ctx.db.members.tiersHeld(creator.id, [], NOW)).toEqual(new Map());
+    await expect(ctx.db.members.tiersHeld('kein', [holder.id], NOW)).rejects.toThrow(RangeError);
+  });
+
   it('keeps to its creator, also for notes', async () => {
     const a = await createCreator(ctx.client);
     const b = await createCreator(ctx.client);

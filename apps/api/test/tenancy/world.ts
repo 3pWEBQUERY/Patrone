@@ -171,6 +171,10 @@ export interface World {
     readonly forumPollTitle: string;
     readonly forumOptionId: string;
     readonly forumOptionLabel: string;
+    /** A's label and rule (F-95). */
+    readonly forumLabelId: string;
+    readonly forumLabelName: string;
+    readonly forumRule: string;
   };
   readonly b: { readonly creatorId: string; readonly ownerId: string; readonly ownerEmail: string };
   /** The secret link of A's guardian; a secret, not a marker. */
@@ -712,10 +716,17 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     ['original', 'w480'],
     fanA.id,
   );
+  const forumLabel = await tenantA.forumLabel.create({
+    data: { creatorId: creatorA.id, name: 'Geheimes-Kennzeichen-A', position: 0 },
+  });
+  await tenantA.forumSettings.create({
+    data: { creatorId: creatorA.id, rules: ['Geheime-Forumregel-A'] },
+  });
   const forumTopic = await tenantA.forumTopic.create({
     data: {
       creatorId: creatorA.id,
       forumId: forum.id,
+      labelId: forumLabel.id,
       authorId: fanA.id,
       asCreator: false,
       kind: 'image',
@@ -882,6 +893,9 @@ export async function seedWorld(client: PrismaClient, db: Database): Promise<Wor
     forumPollTitle: 'Geheime-Forumumfrage-A',
     forumOptionId: forumOption.id,
     forumOptionLabel: forumOption.label,
+    forumLabelId: forumLabel.id,
+    forumLabelName: forumLabel.name,
+    forumRule: 'Geheime-Forumregel-A',
   };
   return {
     a: { ...a, pendingLinkToken, avatarId: avatar.id },

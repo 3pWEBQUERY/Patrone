@@ -102,6 +102,11 @@ export interface Members {
    * does not, and one person counts once per tier.
    */
   newByTier(creatorId: string, now: Date, since: Date): Promise<Map<string, number>>;
+  /**
+   * The tier each of these people holds now, as the members list shows it
+   * (FO-9: «Jonas K., Atelier»); people who hold none are left out.
+   */
+  tiersHeld(creatorId: string, userIds: readonly string[], now: Date): Promise<Map<string, string>>;
 }
 
 interface Row {
@@ -318,6 +323,18 @@ export function createMembers(client: PrismaClient): Members {
          WHERE m."user_id" = ${userId}::uuid`;
       const [row] = rows;
       return row === undefined ? null : toMember(row);
+    },
+
+    async tiersHeld(creatorId, userIds, now) {
+      if (!isUuid(creatorId)) throw new RangeError('Members need a creator id');
+      const ids = [...new Set(userIds)].filter((id) => isUuid(id));
+      if (ids.length === 0) return new Map();
+      const rows = await client.$queryRaw<{ user_id: string; tier_id: string }[]>`
+        ${membersOf(creatorId, now)}
+        SELECT m."user_id", m."tier_id"
+          FROM "m"
+         WHERE m."active" AND m."user_id" = ANY(${ids}::uuid[])`;
+      return new Map(rows.map((row) => [row.user_id, row.tier_id]));
     },
 
     async summary(creatorId, now, joinedSince) {

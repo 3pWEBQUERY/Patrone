@@ -17,7 +17,9 @@ import {
   withTopicsPage,
   type RepliesView,
   type ReplyView,
+  summaryPart,
   type TopicSummary,
+  type TopicView,
 } from './model';
 
 const ID = '0b6c4a52-1d5e-4c1f-9a3b-2f7e8d9c0a11';
@@ -27,7 +29,7 @@ function reply(id: string, parentId: string | null, extra: Partial<ReplyView> = 
     id,
     parentId,
     depth: 0,
-    author: { name: 'Ruth', creator: false },
+    author: { name: 'Ruth', creator: false, tier: null },
     body: `Text ${id}`,
     createdAt: '2026-12-18T10:00:00.000Z',
     score: 0,
@@ -46,7 +48,7 @@ function topic(id: string): TopicSummary {
     forumId: 'f',
     kind: 'text',
     title: id,
-    author: { name: 'Ruth', creator: false },
+    author: { name: 'Ruth', creator: false, tier: null },
     createdAt: '2026-12-18T10:00:00.000Z',
     replyCount: 0,
     lastReplyAt: null,
@@ -57,6 +59,11 @@ function topic(id: string): TopicSummary {
     linkHost: null,
     myVote: null,
     mine: false,
+    label: null,
+    announcement: false,
+    pinned: false,
+    closed: false,
+    answered: false,
   };
 }
 
@@ -204,5 +211,44 @@ describe('lists', () => {
     expect(isForumError('no_access')).toBe(false);
     expect(pollShare(1, 3)).toBe(33);
     expect(pollShare(0, 0)).toBe(0);
+  });
+});
+
+describe('summaryPart', () => {
+  it('takes the marks, the answer and the numbers of a changed topic into its list entry', () => {
+    const detail: TopicView = {
+      ...topic('t'),
+      label: { id: 'l', name: 'Frage' },
+      announcement: true,
+      pinned: true,
+      closed: true,
+      answered: true,
+      score: 4,
+      replyCount: 2,
+      body: 'Text',
+      linkUrl: null,
+      pictures: [],
+      poll: null,
+      votesUp: 4,
+      votesDown: 0,
+      canReply: false,
+      canVote: false,
+      canDelete: false,
+      canModerate: true,
+      canChooseAnswer: true,
+      answerReplyId: 'r',
+      forum: { id: 'f', name: 'Fragen' },
+    };
+    const entry = { ...topic('t'), ...summaryPart(detail) };
+    expect(entry).toMatchObject({
+      label: { id: 'l', name: 'Frage' },
+      announcement: true,
+      pinned: true,
+      closed: true,
+      answered: true,
+      score: 4,
+      replyCount: 2,
+    });
+    expect(entry).not.toHaveProperty('body');
   });
 });

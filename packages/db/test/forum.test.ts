@@ -523,3 +523,194 @@ describe('a deleted account (F-15)', () => {
     expect(trashed?.deletedAt).toEqual(at);
   });
 });
+
+describe('labels, announcements, pins, closing and answers (FO-7, FO-8; F-94, F-95)', () => {
+  function label(s: Scene, name: string, position = 0) {
+    return s.tenant.forumLabel.create({ data: { creatorId: s.creatorId, name, position } });
+  }
+
+  it('keeps a label as typed, once per page whatever the case', async () => {
+    const s = await scene();
+    const question = await label(s, 'Frage');
+    expect(question).toMatchObject({ name: 'Frage', position: 0 });
+    for (const name of ['', ' Frage', 'Fra\nge', 'x'.repeat(31)]) {
+      expect(await checkOf(label(s, name, 1))).toContain('forum_labels_name_valid');
+    }
+    expect(await checkOf(label(s, 'Feedback', -1))).toContain('forum_labels_position_valid');
+    await expect(label(s, 'frage', 1)).rejects.toThrow();
+    // Another page may use the same name.
+    const other = await scene();
+    await expect(label(other, 'Frage')).resolves.toMatchObject({ name: 'Frage' });
+  });
+
+  it('labels a topic with a label of its own page only, and keeps it until taken off', async () => {
+    const s = await scene();
+    const other = await scene();
+    const question = await label(s, 'Frage');
+    const foreign = await label(other, 'Frage');
+    const t = await topic(s);
+    const where = { id: t.id };
+    await expect(
+      s.tenant.forumTopic.update({ where, data: { labelId: foreign.id } }),
+    ).rejects.toThrow();
+    await s.tenant.forumTopic.update({ where, data: { labelId: question.id } });
+    // A label in use cannot go; the topics lose it first.
+    await expect(s.tenant.forumLabel.delete({ where: { id: question.id } })).rejects.toThrow();
+    await s.tenant.forumTopic.updateMany({
+      where: { labelId: question.id },
+      data: { labelId: null },
+    });
+    await s.tenant.forumLabel.delete({ where: { id: question.id } });
+  });
+
+  it('makes only topics of the team announcements', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    expect(
+      await ruleOf(
+        s.tenant.forumTopic.update({ where: { id: t.id }, data: { announcement: true } }),
+      ),
+    ).toBe('forumChange');
+    const team = await s.tenant.forumTopic.create({
+      data: {
+        creatorId: s.creatorId,
+        forumId: s.forum.id,
+        authorId: s.owner.id,
+        asCreator: true,
+        kind: 'text',
+        title: 'Studio-Tagebuch 12 erscheint am Freitag',
+        body: 'Ab 18 Uhr.',
+        announcement: true,
+      },
+    });
+    expect(team.announcement).toBe(true);
+    await expect(
+      s.tenant.forumTopic.create({
+        data: {
+          creatorId: s.creatorId,
+          forumId: s.forum.id,
+          authorId: s.fan.id,
+          asCreator: false,
+          kind: 'text',
+          title: 'Wichtig',
+          body: 'Bitte lesen.',
+          announcement: true,
+        },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('starts a topic neither pinned, closed nor answered', async () => {
+    const s = await scene();
+    for (const mark of [{ pinnedAt: new Date() }, { closedAt: new Date() }]) {
+      expect(
+        await ruleOf(
+          s.tenant.forumTopic.create({
+            data: {
+              creatorId: s.creatorId,
+              forumId: s.forum.id,
+              authorId: s.fan.id,
+              asCreator: false,
+              kind: 'text',
+              title: 'Frage',
+              body: 'Text',
+              ...mark,
+            },
+          }),
+        ),
+      ).toBe('forumChange');
+    }
+  });
+
+  it('pins at most 3 topics of an area that are not deleted', async () => {
+    const s = await scene();
+    const topics = [];
+    for (let i = 0; i < 5; i += 1) topics.push(await topic(s, { title: `Thema ${i}` }));
+    const [a, b, c, d, e] = topics.map((row) => row.id);
+    const pin = (id: string | undefined) =>
+      s.tenant.forumTopic.update({ where: { id: present(id) }, data: { pinnedAt: new Date() } });
+    await pin(a);
+    await pin(b);
+    await pin(c);
+    expect(await ruleOf(pin(d))).toBe('forumChange');
+    // Unpinning frees a place; a deleted pinned topic does not count.
+    await s.tenant.forumTopic.update({ where: { id: present(a) }, data: { pinnedAt: null } });
+    await pin(d);
+    await s.tenant.forumTopic.update({
+      where: { id: present(b) },
+      data: { removedAt: new Date(), title: null, body: null },
+    });
+    await pin(e);
+    // A deleted topic takes no new pin, even where there is room.
+    await s.tenant.forumTopic.update({ where: { id: present(c) }, data: { pinnedAt: null } });
+    const gone = await topic(s, { title: 'Gelöscht' });
+    await s.tenant.forumTopic.update({
+      where: { id: gone.id },
+      data: { removedAt: new Date(), title: null, body: null },
+    });
+    expect(await ruleOf(pin(gone.id))).toBe('forumChange');
+    await pin(c);
+  });
+
+  it('takes no answers once closed, and again once opened', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    await s.tenant.forumTopic.update({ where: { id: t.id }, data: { closedAt: new Date() } });
+    expect(await ruleOf(reply(s, t.id))).toBe('forumChange');
+    await s.tenant.forumTopic.update({ where: { id: t.id }, data: { closedAt: null } });
+    await expect(reply(s, t.id)).resolves.toMatchObject({ topicId: t.id });
+  });
+
+  it('chooses one of its own answers as its answer, and loses it when the answer is deleted', async () => {
+    const s = await scene();
+    const t = await topic(s);
+    const other = await topic(s, { title: 'Anderes Thema' });
+    const own = await reply(s, t.id);
+    const foreign = await reply(s, other.id);
+    const where = { id: t.id };
+    expect(
+      await ruleOf(s.tenant.forumTopic.update({ where, data: { answerReplyId: foreign.id } })),
+    ).toBe('forumChange');
+    await s.tenant.forumTopic.update({ where, data: { answerReplyId: own.id } });
+    // One answer answers one topic.
+    await expect(
+      s.tenant.forumTopic.update({ where: { id: other.id }, data: { answerReplyId: own.id } }),
+    ).rejects.toThrow();
+    await s.tenant.forumReply.update({
+      where: { id: own.id },
+      data: { removedAt: new Date(), body: null },
+    });
+    expect((await s.tenant.forumTopic.findUniqueOrThrow({ where })).answerReplyId).toBeNull();
+    expect(
+      await ruleOf(s.tenant.forumTopic.update({ where, data: { answerReplyId: own.id } })),
+    ).toBe('forumChange');
+  });
+});
+
+describe('the rules of the forum (F-95)', () => {
+  it('keeps up to 10 rules of one line and up to 200 characters', async () => {
+    const s = await scene();
+    const settings = await s.tenant.forumSettings.create({
+      data: { creatorId: s.creatorId, rules: ['Bleib freundlich.', 'Keine Werbung.'] },
+    });
+    expect(settings.rules).toEqual(['Bleib freundlich.', 'Keine Werbung.']);
+    const where = { creatorId: s.creatorId };
+    for (const rules of [
+      Array.from({ length: 11 }, (_, i) => `Regel ${i}`),
+      [''],
+      [' Bleib freundlich.'],
+      ['Zeile\nzwei'],
+      ['x'.repeat(201)],
+    ]) {
+      expect(await checkOf(s.tenant.forumSettings.update({ where, data: { rules } }))).toContain(
+        'forum_settings_rules_valid',
+      );
+    }
+    await expect(
+      s.tenant.forumSettings.update({ where, data: { rules: ['x'.repeat(200)] } }),
+    ).resolves.toMatchObject({ rules: ['x'.repeat(200)] });
+    await expect(
+      s.tenant.forumSettings.update({ where, data: { rules: [] } }),
+    ).resolves.toMatchObject({ rules: [] });
+  });
+});

@@ -315,3 +315,60 @@ export function isReplyOrder(value: string): value is ReplyOrder {
 export const TOPICS_PAGE_SIZE = 20;
 /** Answers to a topic or a branch, per page. */
 export const REPLIES_PAGE_SIZE = 50;
+
+// ── Labels, marks and rules (part 6b; FO-7, FO-8; F-94, F-95) ─────────
+
+/**
+ * The team makes labels such as «Frage» or «Feedback»; whoever starts a
+ * topic chooses one of them, or none (F-94 point 3). A label is one line,
+ * once per page whatever the case.
+ */
+export const FORUM_LABEL_MAX_LENGTH = 30;
+/** Labels per page: enough for a list of filters that still fits. */
+export const FORUM_LABELS_MAX = 20;
+
+export type ForumLabelProblem = 'empty' | 'too_long' | 'taken';
+
+export function normalizeForumLabel(name: string): string {
+  return singleLine(name);
+}
+
+/** What is wrong with a label's name; `others` are the page's other labels. */
+export function forumLabelProblem(
+  name: string,
+  others: readonly string[],
+): ForumLabelProblem | null {
+  const normalized = normalizeForumLabel(name);
+  if (normalized === '') return 'empty';
+  if (lengthOf(normalized) > FORUM_LABEL_MAX_LENGTH) return 'too_long';
+  const key = normalized.toLowerCase();
+  return others.some((other) => other.toLowerCase() === key) ? 'taken' : null;
+}
+
+/** An area pins at most so many topics, first in its list (F-95). */
+export const PINNED_PER_FORUM_MAX = 3;
+
+/** The rules of the forum: one card for all areas (F-95, image 7). */
+export const FORUM_RULES_MAX = 10;
+export const FORUM_RULE_MAX_LENGTH = 200;
+
+export type ForumRulesProblem = 'too_many' | 'too_long';
+
+/** The rules as typed, each on one line; empty ones are left out. */
+export function normalizeForumRules(rules: readonly string[]): string[] {
+  return rules.map((rule) => singleLine(rule)).filter((rule) => rule !== '');
+}
+
+export function forumRulesProblem(rules: readonly string[]): ForumRulesProblem | null {
+  const normalized = normalizeForumRules(rules);
+  if (normalized.length > FORUM_RULES_MAX) return 'too_many';
+  return normalized.some((rule) => lengthOf(rule) > FORUM_RULE_MAX_LENGTH) ? 'too_long' : null;
+}
+
+/**
+ * Who may mark an answer as the one that answers the topic («Beantwortet»):
+ * whoever started the topic, and the team (F-95).
+ */
+export function mayChooseAnswer(viewer: { team: boolean; isAuthor: boolean }): boolean {
+  return viewer.team || viewer.isAuthor;
+}

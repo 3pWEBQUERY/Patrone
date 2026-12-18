@@ -79,8 +79,8 @@ describe('tenant matrix (criterion 15)', () => {
 
   it('seeded creator A with the data the probes must not reveal', async () => {
     // F-05 added A's question with its answer (and its id); F-48 A's short link; F-92 A's promo code;
-    // F-94 A's forum.
-    expect(world.markers).toHaveLength(106);
+    // F-94 A's forum; F-95 its label and rule.
+    expect(world.markers).toHaveLength(109);
     expect(await client.shortLink.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.faqEntry.count({ where: { creatorId: world.a.creatorId } })).toBe(1);
     expect(await client.post.count({ where: { creatorId: world.a.creatorId } })).toBe(3);

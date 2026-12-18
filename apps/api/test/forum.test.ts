@@ -605,7 +605,7 @@ describe('topics (FO-3)', () => {
       score: 0,
     });
     const team = await startTopic(page.who, page, forumId);
-    expect(team.author).toEqual({ name: 'Mara Lindqvist', creator: true });
+    expect(team.author).toEqual({ name: 'Mara Lindqvist', creator: true, tier: null });
     await refused(
       writer.who,
       'POST',
@@ -942,7 +942,7 @@ describe('answers (FO-5)', () => {
       parent = next.id;
     }
     const team = await answer(page.who, page, topic.id, 'Vom Team');
-    expect(team.author).toEqual({ name: 'Mara Lindqvist', creator: true });
+    expect(team.author).toEqual({ name: 'Mara Lindqvist', creator: true, tier: null });
 
     const shown = await ok<{ replies: Reply[] }>(
       ANONYMOUS,
@@ -1005,7 +1005,11 @@ describe('answers (FO-5)', () => {
       `${repliesUrl(page, topic.id)}?order=old`,
     );
     expect(shown.replies).toEqual([
-      expect.objectContaining({ id: kept.id, body: null, author: { name: null, creator: false } }),
+      expect.objectContaining({
+        id: kept.id,
+        body: null,
+        author: { name: null, creator: false, tier: null },
+      }),
       expect.objectContaining({ body: 'Darauf', parentId: kept.id }),
     ]);
     // A deleted answer takes no answers.
@@ -1121,5 +1125,360 @@ describe('the platform switch «forum» (A-9)', () => {
     } finally {
       await switchTo(true);
     }
+  });
+});
+
+interface Marks {
+  id: string;
+  label: { id: string; name: string } | null;
+  announcement: boolean;
+  pinned: boolean;
+  closed: boolean;
+  answered: boolean;
+  author: { name: string | null; creator: boolean; tier: string | null };
+}
+
+interface MarkedDetail extends Marks {
+  canReply: boolean;
+  canModerate: boolean;
+  canChooseAnswer: boolean;
+  answerReplyId: string | null;
+}
+
+const labelsUrl = (page: Page) => `/v1/creators/${page.creatorId}/studio/forum/labels`;
+const rulesUrl = (page: Page) => `/v1/creators/${page.creatorId}/studio/forum/rules`;
+const marksUrl = (page: Page, topicId: string) => `${topicUrl(page, topicId)}/marks`;
+const answerUrl = (page: Page, topicId: string) => `${topicUrl(page, topicId)}/answer`;
+
+describe('labels and rules in the studio (FO-7, F-94 point 3, F-95)', () => {
+  it('are kept by the team, shown to fans, and checked', async () => {
+    const page = await creator();
+    const stranger = await fan('Fremd');
+    await refused(stranger.who, 'POST', labelsUrl(page), { name: 'Frage' }, 404, 'not_found');
+    await refused(stranger.who, 'PUT', rulesUrl(page), { rules: [] }, 404, 'not_found');
+    const question = await ok<{ id: string; name: string }>(page.who, 'POST', labelsUrl(page), {
+      name: '  Frage ',
+    });
+    expect(question.name).toBe('Frage');
+    const feedback = await ok<{ id: string }>(page.who, 'POST', labelsUrl(page), {
+      name: 'Feedback',
+    });
+    await refused(page.who, 'POST', labelsUrl(page), { name: 'frage' }, 422, 'forum_label_taken');
+    await refused(page.who, 'POST', labelsUrl(page), { name: ' ' }, 422, 'forum_label_empty');
+    await refused(
+      page.who,
+      'POST',
+      labelsUrl(page),
+      { name: 'x'.repeat(31) },
+      422,
+      'forum_label_too_long',
+    );
+    // A label keeps its own name when renamed, but takes no other label's.
+    await ok(page.who, 'PUT', `${labelsUrl(page)}/${question.id}`, { name: 'FRAGE' });
+    await refused(
+      page.who,
+      'PUT',
+      `${labelsUrl(page)}/${question.id}`,
+      { name: 'feedback' },
+      422,
+      'forum_label_taken',
+    );
+    await refused(
+      page.who,
+      'PUT',
+      `${labelsUrl(page)}/${crypto.randomUUID()}`,
+      { name: 'Neu' },
+      404,
+      'not_found',
+    );
+    const rules = await ok<{ rules: string[] }>(page.who, 'PUT', rulesUrl(page), {
+      rules: [' Bleib  freundlich. ', '', 'Keine Werbung.'],
+    });
+    expect(rules.rules).toEqual(['Bleib freundlich.', 'Keine Werbung.']);
+    await refused(
+      page.who,
+      'PUT',
+      rulesUrl(page),
+      { rules: Array.from({ length: 11 }, (_, i) => `Regel ${i}`) },
+      422,
+      'forum_rules_too_many',
+    );
+    await refused(
+      page.who,
+      'PUT',
+      rulesUrl(page),
+      { rules: ['x'.repeat(201)] },
+      422,
+      'forum_rules_too_long',
+    );
+    type Seen = {
+      labels: { id: string; name: string }[];
+      rules: string[];
+      limits: { labelsMax: number; rulesMax: number; pinnedMax: number };
+    };
+    // Without an area to see, there is no forum to label or to rule.
+    const before = await ok<Seen>(ANONYMOUS, 'GET', forumUrl(page));
+    expect(before).toMatchObject({ forums: [], labels: [], rules: [] });
+    expect((await ok<Seen>(page.who, 'GET', forumUrl(page))).labels).toHaveLength(2);
+    await area(page);
+    const seen = await ok<Seen>(ANONYMOUS, 'GET', forumUrl(page));
+    expect(seen.labels).toEqual([
+      { id: question.id, name: 'FRAGE' },
+      { id: feedback.id, name: 'Feedback' },
+    ]);
+    expect(seen.rules).toEqual(['Bleib freundlich.', 'Keine Werbung.']);
+    expect(seen.limits).toMatchObject({ labelsMax: 20, rulesMax: 10, pinnedMax: 3 });
+  });
+
+  it('keeps at most 20 labels, and a deleted label leaves its topics without one', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const labels: string[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      labels.push(
+        (await ok<{ id: string }>(page.who, 'POST', labelsUrl(page), { name: `Kennzeichen ${i}` }))
+          .id,
+      );
+    }
+    await refused(page.who, 'POST', labelsUrl(page), { name: 'Zu viel' }, 409, 'forum_labels_full');
+    const first = present(labels[0]);
+    const topic = await startTopic(page.who, page, forumId, { labelId: first });
+    expect((topic as unknown as Marks).label).toEqual({ id: first, name: 'Kennzeichen 0' });
+    await ok(page.who, 'DELETE', `${labelsUrl(page)}/${first}`);
+    await refused(page.who, 'DELETE', `${labelsUrl(page)}/${first}`, undefined, 404, 'not_found');
+    const [after] = (await topics(ANONYMOUS, page)) as unknown as Marks[];
+    expect(after?.label).toBeNull();
+    await ok(page.who, 'POST', labelsUrl(page), { name: 'Wieder Platz' });
+  });
+});
+
+describe('labels, announcements, pins, closing and answers on topics (FO-7, FO-8)', () => {
+  it('lets the author choose a label, filters by it, and lets author and team change it', async () => {
+    const page = await creator();
+    const other = await creator();
+    const forumId = await area(page);
+    const question = await ok<{ id: string }>(page.who, 'POST', labelsUrl(page), {
+      name: 'Frage',
+    });
+    const work = await ok<{ id: string }>(page.who, 'POST', labelsUrl(page), {
+      name: 'Zeig deine Arbeit',
+    });
+    const foreign = await ok<{ id: string }>(other.who, 'POST', labelsUrl(other), {
+      name: 'Frage',
+    });
+    const writer = await follower(page, 'Lea M.');
+    const asked = (await startTopic(writer.who, page, forumId, {
+      labelId: question.id,
+    })) as unknown as MarkedDetail;
+    expect(asked.label).toEqual({ id: question.id, name: 'Frage' });
+    await refused(
+      writer.who,
+      'POST',
+      topicsUrl(page),
+      { forumId, kind: 'text', title: 'Neu', body: 'Text', labelId: foreign.id },
+      422,
+      'topic_label_unknown',
+    );
+    const plain = await startTopic(writer.who, page, forumId);
+    expect((await topics(ANONYMOUS, page, `?label=${question.id}`)).map((t) => t.id)).toEqual([
+      asked.id,
+    ]);
+    expect(await topics(ANONYMOUS, page, `?label=${work.id}`)).toEqual([]);
+    await refused(ANONYMOUS, 'GET', `${topicsUrl(page)}?label=kein`, undefined, 404, 'not_found');
+    // The author and the team change the label; anyone else may not.
+    const changed = await ok<MarkedDetail>(writer.who, 'PUT', marksUrl(page, plain.id), {
+      labelId: work.id,
+    });
+    expect(changed.label?.name).toBe('Zeig deine Arbeit');
+    const stranger = await follower(page);
+    await refused(
+      stranger.who,
+      'PUT',
+      marksUrl(page, plain.id),
+      { labelId: null },
+      403,
+      'topic_label_not_yours',
+    );
+    const cleared = await ok<MarkedDetail>(page.who, 'PUT', marksUrl(page, plain.id), {
+      labelId: null,
+    });
+    expect(cleared.label).toBeNull();
+    await refused(writer.who, 'PUT', marksUrl(page, plain.id), {}, 400, 'validation_failed');
+  });
+
+  it('makes announcements, pins and closes for the team only', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const writer = await follower(page, 'Noah B.');
+    await refused(
+      writer.who,
+      'POST',
+      topicsUrl(page),
+      { forumId, kind: 'text', title: 'Wichtig', body: 'Lesen', announcement: true },
+      403,
+      'topic_announcement_team_only',
+    );
+    const news = (await startTopic(page.who, page, forumId, {
+      announcement: true,
+      title: 'Studio-Tagebuch 12 erscheint am Freitag',
+    })) as unknown as MarkedDetail;
+    expect(news).toMatchObject({ announcement: true, canModerate: true, canChooseAnswer: true });
+    const fanTopic = (await startTopic(writer.who, page, forumId)) as unknown as MarkedDetail;
+    expect(fanTopic).toMatchObject({ canModerate: false, canChooseAnswer: true });
+    for (const marks of [{ pinned: true }, { closed: true }, { announcement: false }]) {
+      await refused(writer.who, 'PUT', marksUrl(page, fanTopic.id), marks, 403, 'topic_team_only');
+    }
+    await refused(
+      page.who,
+      'PUT',
+      marksUrl(page, fanTopic.id),
+      { announcement: true },
+      422,
+      'topic_announcement_team_only',
+    );
+    // Pinned topics come first, three per area at most.
+    const more = [];
+    for (let i = 0; i < 3; i += 1) more.push(await startTopic(writer.who, page, forumId));
+    const pinned = [news.id, fanTopic.id, present(more[0]).id];
+    for (const id of pinned) {
+      const marked = await ok<MarkedDetail>(page.who, 'PUT', marksUrl(page, id), { pinned: true });
+      expect(marked.pinned).toBe(true);
+      tick();
+    }
+    await refused(
+      page.who,
+      'PUT',
+      marksUrl(page, present(more[1]).id),
+      { pinned: true },
+      409,
+      'topic_pins_full',
+    );
+    // Pinning again keeps the place; another area has its own three.
+    await ok(page.who, 'PUT', marksUrl(page, news.id), { pinned: true });
+    const newest = await topics(ANONYMOUS, page, '?order=new');
+    expect(newest.slice(0, 3).map((t) => t.id)).toEqual([...pinned].reverse());
+    expect(newest.map((t) => (t as unknown as Marks).pinned)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+    await ok(page.who, 'PUT', marksUrl(page, fanTopic.id), { pinned: false });
+    await ok(page.who, 'PUT', marksUrl(page, present(more[1]).id), { pinned: true });
+    // A closed topic takes no new answers, votes or poll votes.
+    const earlier = await answer(writer.who, page, fanTopic.id, 'Vorher');
+    const voter = await follower(page);
+    const closed = await ok<MarkedDetail>(page.who, 'PUT', marksUrl(page, fanTopic.id), {
+      closed: true,
+    });
+    expect(closed).toMatchObject({ closed: true, canReply: false });
+    expect((await ok<TopicDetail>(voter.who, 'GET', topicUrl(page, fanTopic.id))).canVote).toBe(
+      false,
+    );
+    await refused(
+      writer.who,
+      'POST',
+      repliesUrl(page, fanTopic.id),
+      { body: 'Noch etwas' },
+      409,
+      'topic_closed',
+    );
+    for (const url of [
+      `${topicUrl(page, fanTopic.id)}/vote`,
+      `${repliesUrl(page, fanTopic.id)}/${earlier.id}/vote`,
+    ]) {
+      await refused(voter.who, 'PUT', url, { value: 1 }, 409, 'topic_closed');
+    }
+    const poll = await startTopic(page.who, page, forumId, {
+      kind: 'poll',
+      body: '',
+      pollOptions: ['Ja', 'Nein'],
+    });
+    await ok(page.who, 'PUT', marksUrl(page, poll.id), { closed: true });
+    await refused(
+      voter.who,
+      'PUT',
+      `${topicUrl(page, poll.id)}/poll`,
+      { optionId: present(poll.poll?.options[0]).id },
+      409,
+      'topic_closed',
+    );
+    const opened = await ok<MarkedDetail>(page.who, 'PUT', marksUrl(page, fanTopic.id), {
+      closed: false,
+    });
+    expect(opened).toMatchObject({ closed: false, canReply: true });
+    await answer(writer.who, page, fanTopic.id, 'Jetzt wieder offen');
+  });
+
+  it('lets the author and the team choose the answer: «Beantwortet»', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const writer = await follower(page, 'Sarah R.');
+    const helper = await follower(page, 'Timo H.');
+    const topic = await startTopic(writer.who, page, forumId);
+    const other = await startTopic(writer.who, page, forumId);
+    const good = await answer(helper.who, page, topic.id, 'Mit einer Softbox.');
+    const elsewhere = await answer(helper.who, page, other.id, 'Anderswo.');
+    await refused(
+      helper.who,
+      'PUT',
+      answerUrl(page, topic.id),
+      { replyId: good.id },
+      403,
+      'answer_not_yours',
+    );
+    await refused(
+      writer.who,
+      'PUT',
+      answerUrl(page, topic.id),
+      { replyId: elsewhere.id },
+      422,
+      'answer_unknown',
+    );
+    const chosen = await ok<MarkedDetail>(writer.who, 'PUT', answerUrl(page, topic.id), {
+      replyId: good.id,
+    });
+    expect(chosen).toMatchObject({ answered: true, answerReplyId: good.id });
+    const listed = (await topics(ANONYMOUS, page)) as unknown as Marks[];
+    expect(listed.find((t) => t.id === topic.id)?.answered).toBe(true);
+    // The team takes it back; deleting the chosen answer takes the mark away too.
+    const back = await ok<MarkedDetail>(page.who, 'PUT', answerUrl(page, topic.id), {
+      replyId: null,
+    });
+    expect(back).toMatchObject({ answered: false, answerReplyId: null });
+    await ok(page.who, 'PUT', answerUrl(page, topic.id), { replyId: good.id });
+    await ok(helper.who, 'DELETE', `${repliesUrl(page, topic.id)}/${good.id}`);
+    const after = await ok<MarkedDetail>(ANONYMOUS, 'GET', topicUrl(page, topic.id));
+    expect(after).toMatchObject({ answered: false, answerReplyId: null });
+  });
+});
+
+describe('the tier at a fan’s name (FO-9)', () => {
+  it('shows the tier a fan holds now, never for the team', async () => {
+    const page = await creator();
+    const forumId = await area(page);
+    const paying = await member(page, 'Jonas K.');
+    const following = await follower(page, 'Lea M.');
+    const topic = (await startTopic(paying.who, page, forumId)) as unknown as Marks;
+    expect(topic.author).toEqual({ name: 'Jonas K.', creator: false, tier: 'Atelier' });
+    await answer(following.who, page, topic.id, 'Schön!');
+    await answer(page.who, page, topic.id, 'Danke dir.');
+    const { replies } = await ok<{ replies: Reply[] }>(
+      ANONYMOUS,
+      'GET',
+      `${repliesUrl(page, topic.id)}?order=old`,
+    );
+    expect(replies.map((reply) => reply.author)).toEqual([
+      { name: 'Lea M.', creator: false, tier: 'Follower' },
+      { name: 'Mara Lindqvist', creator: true, tier: null },
+    ]);
+    // Once the tier ends, the badge goes.
+    await client.entitlement.updateMany({
+      where: { userId: paying.userId, creatorId: page.creatorId },
+      data: { revokedAt: new Date(clock.getTime() - MINUTE) },
+    });
+    const [listed] = (await topics(ANONYMOUS, page)) as unknown as Marks[];
+    expect(listed?.author.tier).toBeNull();
   });
 });

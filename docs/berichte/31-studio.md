@@ -831,7 +831,7 @@ PRD FO-1 bis FO-6, FO-8, M-13, Bild 7 vom 16.12.2026 («Community», Reiter «Fo
 
 - **Regeln (`domain`, `forum/forum.ts`):**
   - Bereiche mit Name (bis 60 Zeichen) und Beschreibung, je mit einer Schranke für Lesen, Themen erstellen und Antworten: «Alle» (beim Schreiben «Alle mit Konto»), «Follower und Mitglieder», «Alle Mitglieder» oder «Einzelne Stufen». Schreiben darf nie weiter reichen als Lesen (`forum_wider_than_read`), Stufen gibt es nur mit bezahlter Stufe.
-  - Themen als Text, Bild (bis 4), Link oder Umfrage (2 bis 6 Antworten); Video erst mit F-22. Titel, Text und Link werden wie bei Beiträgen geprüft.
+  - Themen als Text, Bild (bis 10), Link oder Umfrage (2 bis 10 Antworten, wie bei Beiträgen; korrigiert am 18.12.2026 mit 6b-1, vorher stand hier fälschlich «bis 4» und «2 bis 6»); Video erst mit F-22. Titel, Text und Link werden wie bei Beiträgen geprüft.
   - Antworten verschachtelt: 5 Ebenen werden gezeigt, tiefer als 20 geht nicht (`reply_too_deep`).
   - Sortierung der Themen: Beliebt, Neu, Unbeantwortet, Beste (Heute, Diese Woche, Dieser Monat, Gesamt) und Umstritten; Antworten nach Beste, Neueste, Älteste.
 - **Daten (Migration `20261218200000_forum`):** `forums`, `forum_topics`, `forum_topic_media`, `forum_poll_options`, `forum_poll_votes`, `forum_replies`, `forum_topic_votes`, `forum_reply_votes`. Trigger halten Seite und Bereich zusammen, zählen Antworten und Wertungen mit und lassen ein gelöschtes Thema oder eine gelöschte Antwort nur ohne Worte stehen (die Antworten darauf behalten ihren Platz). Bilder sind Medien der Art `forum_image` der eigenen Seite und gehören zu genau einem Thema.
@@ -889,3 +889,69 @@ PRD FO-1 bis FO-6, FO-8, M-13, Bild 7 vom 16.12.2026 («Community», Reiter «Fo
 - `e2e/abnahme/seiten.ts`: Studio und Reiter «Forum» als geprüfte Zustände eingetragen.
 - Nachgeprüft bei 1440 und 390 px, weil `useGeneralError`, «Mein Bereich», die Fan-Seite, Kommentare und das Studio mitgeändert sind: `postfach`, `kauf`, `mitgliedschaften`, `studio`, `reiter`, `mein-bereich`, `kommentare`, `rundnachricht`, `onboarding`, `abnahme/barrierefreiheit` und `gallery`. Angepasst, weil das Forum nicht mehr «Kommt später» ist: In `studio.spec.ts` und `mein-bereich.spec.ts` ist «Forum» jetzt einschaltbar. Die Bauteil-Galerie zeigt den gesperrten Schalter jetzt mit «Kurse». Im ersten Lauf mit vielen Tests gleichzeitig scheiterten `mein-bereich` («Abschnitt entfernen») und `studio` (Fokus im Editor, 390 px) je einmal an der Zeit. Einzeln und im zweiten Lauf waren beide grün: 66 von 66.
 - Foto-Ablauf `report/studio-31`: 2 von 2.
+
+## Teil 6b-1: Forum, Kennzeichen, Regeln, Anpinnen, Sperren, Beantwortet (18.12.2026)
+
+PRD FO-7, FO-8, FO-9, Bild 7 vom 16.12.2026. Die Regeln stehen in F-94 und F-95 (beantwortet am 18.12.2026, auch die «kleineren Festlegungen nach Bild 7»). Teil 6b ist in zwei Stücke geteilt: 6b-1 baut, was das Team und die Person ordnen und markieren; 6b-2 die Moderation (Meldungen, Wortfilter, Prüfung des ersten Beitrags, Sperre und Stummschalten, «Moderatoren»). Fotos, neu aufgenommen:
+- `bilder/31-studio/forum-1440-bild-aera.jpg`: Bild 7 links, Aera rechts, jetzt mit «Regeln» und «Kennzeichen» rechts.
+- `bilder/31-studio/forum-1440-aera.jpg` und `-390-aera.jpg`: eine angepinnte Ankündigung, Kennzeichen an den Themen, «Beantwortet», die Stufe am Namen.
+- `bilder/31-studio/forum-fan-…` und `forum-thema-…`: dasselbe aus der Sicht des Mitglieds, das Thema mit der gewählten Antwort.
+
+### Was gebaut ist
+
+- **Regeln (`domain`, `forum/forum.ts`):** Kennzeichen bis 30 Zeichen, höchstens 20 je Seite, gleiche Namen in anderer Schreibung gelten als dasselbe Kennzeichen (`forumLabelProblem`). Regeln des Forums: höchstens 10 zu je 200 Zeichen, leere fallen weg (`normalizeForumRules`, `forumRulesProblem`). Höchstens 3 angepinnte Themen je Bereich. «Als Antwort markieren» dürfen die Person, die das Thema erstellt hat, und das Team (`mayChooseAnswer`).
+- **Daten (Migration `20261218230000_forum_kennzeichen`):**
+  - Neue Tabellen `forum_settings` (Regeln, eine Zeile je Seite) und `forum_labels`, beide mit `creator_id`. Die Datenbank prüft Länge und Zahl der Regeln, die Namen der Kennzeichen und dass jeder Name je Seite nur einmal vorkommt.
+  - `forum_topics` bekommt `label_id`, `announcement`, `pinned_at`, `closed_at` und `answer_reply_id`. Der Trigger des Themas erzwingt: Ankündigungen nur vom Team, höchstens 3 angepinnte Themen je Bereich (mit Sperre auf der Zeile des Bereichs, damit zwei gleichzeitige Anfragen nicht beide durchkommen; dafür gibt es keinen eigenen Test), die gewählte Antwort gehört zum selben Thema und ist nicht gelöscht, ein gelöschtes Thema bekommt keine neuen Markierungen.
+  - Ein für Antworten gesperrtes Thema nimmt in der Datenbank keine neue Antwort an. Wird die gewählte Antwort gelöscht, ist das Thema wieder unbeantwortet.
+- **Stufe am Namen (FO-9):** `members.tiersHeld` sucht in einer Abfrage die Stufe, die jede Person gerade hält. Themen und Antworten zeigen «Noah K., Atelier». Beim Team und bei gelöschten Konten steht keine Stufe.
+- **API (`routes/forum.ts`):**
+  - Studio: `POST /v1/creators/:id/studio/forum/labels`, `PUT|DELETE …/labels/:labelId` (Löschen nimmt das Kennzeichen zuerst von den Themen), `PUT …/studio/forum/rules`.
+  - `GET …/forum` liefert jetzt auch Kennzeichen, Regeln und die Grenzen dazu; `GET …/forum/topics?label=…` filtert nach Kennzeichen.
+  - `POST …/forum/topics` nimmt `labelId` und `announcement` (nur das Team).
+  - `PUT …/topics/:topicId/marks`: Anpinnen, Sperren und Ankündigung nur das Team (`topic_team_only`), das Kennzeichen ändern die Person und das Team. `PUT …/topics/:topicId/answer` wählt oder löscht die Antwort.
+  - Angepinnte Themen stehen in jeder Sortierung zuerst.
+  - Ein gesperrtes Thema lehnt Antworten, Wertungen des Themas und der Antworten und Stimmen der Umfrage ab (`topic_closed`).
+- **Studio «Community» › «Forum» (Bild 7):**
+  - Rechts die Karten «Regeln» (nummeriert, «Regeln bearbeiten» mit Dialog: bis 10 Felder, hinzufügen und entfernen) und «Kennzeichen» (Liste, «Kennzeichen anlegen», bearbeiten, löschen mit Bestätigung). Ab 1280 px als dritte Spalte, darunter unter dem Board, auf dem Handy untereinander.
+  - Ein offenes Thema zeigt dem Team «Thema verwalten»: «Anpinnen», «Für Antworten sperren», bei eigenen Themen «Als Ankündigung zeigen», dazu die Wahl des Kennzeichens. Die Person, die das Thema erstellt hat, kann das Kennzeichen ebenfalls ändern.
+- **Für alle, die das Forum sehen:**
+  - Themen tragen «Ankündigung» (mit Nadel, wenn angepinnt), sonst «Angepinnt», ihr Kennzeichen, «Beantwortet» und «Gesperrt für Antworten».
+  - Über der Liste «Alle Kennzeichen» als Filter.
+  - «Thema erstellen» zeigt oben die Regeln des Forums, darunter die Wahl des Kennzeichens; das Team kann «Als Ankündigung veröffentlichen».
+  - In einem Thema kann die Person, die es erstellt hat, oder das Team eine Antwort «Als Antwort markieren»; sie steht dann mit «Antwort auf das Thema» und grünem Rand da.
+  - Ein gesperrtes Thema sagt «Dieses Thema ist gesperrt. Antworten, Wertungen und Stimmen sind nicht mehr möglich.» und zeigt kein Antwortfeld.
+
+### Entscheide in diesem Teil
+
+- **Gesperrt für Antworten** friert das ganze Thema ein, auch Wertungen und Umfrage. Sonst liessen sich Stimmen nach dem Schluss noch verschieben. «Gesperrt» allein bleibt das Milchglas für Bereiche ohne Zugang.
+- **Angepinnte Themen** stehen in jeder Sortierung zuerst, auch bei «Neu» und «Unbeantwortet», wie in Bild 7 die Ankündigung oben.
+- **Kennzeichen** legt nur das Team an; die Person wählt beim Erstellen eines davon. Eine eigene Karte «Kennzeichen» ist auf Bild 7 nicht zu sehen; ohne sie gäbe es keinen Ort, sie anzulegen (F-94 «eigene Kennzeichen»).
+- **Kennzeichen und Regeln** gibt `GET …/forum` nur aus, wenn die Person mindestens einen Bereich sieht oder zum Team gehört. Ohne sichtbaren Bereich (Seite im Entwurf, Forum aus, Seite gesperrt) gibt es kein Forum, also auch keine Kennzeichen und Regeln. Gefunden durch die Mandantenmatrix, die die beiden jetzt als Merkmale von Creator A führt.
+- **Die Prüffunktion der Regeln** (`aera_forum_rules_valid`) hat einen SQL-Standard-Körper, damit eine Wiederherstellung aus der Sicherung die Namen darin findet (`restore.test.ts`).
+- **Behoben nebenbei:** Wurde «Thema erstellen» geöffnet, während die Bereiche nach einer Änderung im Studio noch neu luden, blieb die Wahl des Bereichs leer, und das Senden scheiterte mit «Das hat nicht geklappt». Die Wahl fällt jetzt auf den ersten Bereich, sobald die Bereiche da sind. Gefunden durch `forum.spec.ts` (einmal in vier Läufen).
+
+### Abweichungen vom Bild
+
+- Die Karte «Moderation» («Meldungen offen», «Automatischer Filter», «Neue Mitglieder: erster Beitrag wird geprüft», «Moderatoren») und der Chip «Gemeldet» kommen mit 6b-2.
+- Kennzeichen für Mitglieder («Studio-Pass» als eigenes Abzeichen, FO-7) und die Mitgliedsdauer am Namen (FO-9) fehlen noch; 6b-1 zeigt die Stufe als Wort hinter dem Namen.
+- Der Reiter «Kanäle» kommt mit Teil 7 (wie in 6a).
+
+### Tests
+
+- `domain`: Kennzeichen, Regeln, Grenze der angepinnten Themen, wer eine Antwort wählt (704, Zweige 97.62 %).
+- `db`: `forum.test.ts` (Kennzeichen, Ankündigungen, Anpinnen bis 3 je Bereich, Sperren, gewählte Antwort und ihr Löschen, Regeln mit Grenzen in der Datenbank), `members.test.ts` (Stufe je Person), `restore.test.ts` mit der neuen Funktion (708, Zweige 91.04 %).
+- `access`: unverändert grün (116, Zweige 96.58 %).
+- `api`: `forum.test.ts` (6 neu: Kennzeichen und Regeln im Studio, auch ohne sichtbaren Bereich; Kennzeichen, Ankündigung, Anpinnen, Sperren und gewählte Antwort mit allen Ablehnungen; gesperrtes Thema ohne Wertungen und Stimmen; Stufe am Namen), Mandantenmatrix mit sechs neuen Routen und Kennzeichen und Regel als Merkmale von A (1255, Zweige 92.62 %).
+- `web`: `forum/model.test.ts` mit `summaryPart` (558).
+- `pnpm turbo run lint typecheck test`: 42 von 42 Aufgaben grün. `pnpm format:check`: grün. Im ersten Lauf scheiterten drei Prüfungen, alle behoben: Typfehler im neuen DB-Test, `restore.test.ts` (siehe Entscheide) und die Mandantenmatrix (neue Routen fehlten; dabei der Fund zu Kennzeichen und Regeln).
+- Browser `e2e/forum.spec.ts`, neuer Test «labels, rules, pins, closing and the chosen answer» bei 1440 und 390 px mit axe:
+  - Im Studio Regeln anlegen (eine zu lange abgelehnt, entfernt), Kennzeichen «Frage» und «Feedback» anlegen, «frage» als schon vorhanden abgelehnt, «Feedback» gelöscht.
+  - Das Team veröffentlicht eine Ankündigung (die Regeln stehen im Dialog) und pinnt sie an; in der Liste «Ankündigung, Angepinnt».
+  - Ein Mitglied der Stufe Fan sieht die Regeln, keinen Schalter für Ankündigungen, wählt «Frage» und erstellt ein Thema; am Namen steht «Fan».
+  - Das Team antwortet, das Mitglied markiert die Antwort; das Team sperrt das Thema; das Mitglied sieht den Hinweis und kein Antwortfeld.
+  - Die Liste: angepinnte Ankündigung zuerst, «Frage», «Beantwortet», «Gesperrt für Antworten», der Filter «Frage» zeigt nur das eine Thema.
+  - Beide Forum-Tests je dreimal hintereinander bei 1440 und 390 px: 12 von 12. Zwei frühere Läufe scheiterten am Test selbst und sind behoben: einmal am beschriebenen Fehler mit der Bereichswahl, einmal an einem Klick auf «Kennzeichen anlegen», während die neue Zeile die Schaltfläche verschob (der Test wartet jetzt auf die Zeile).
+- `e2e/abnahme/seiten.ts`: Studio mit «Regeln», «Kennzeichen» und «Thema verwalten», Reiter «Forum» mit Regeln, gewählter Antwort, gesperrtem Thema und Filter als geprüfte Zustände eingetragen.
+- Foto-Ablauf `report/studio-31` mit Regeln, Kennzeichen, angepinnter Ankündigung und gewählter Antwort: 2 von 2. Danach behoben: nummerierte Regeln und Abstand des Plus bei «… anlegen».
+- Nicht neu geprüft: Firefox und WebKit (laufen in der CI).

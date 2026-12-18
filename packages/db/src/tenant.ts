@@ -102,6 +102,8 @@ const SCOPE_FIELD = {
   ForumReply: 'creatorId',
   ForumTopicVote: 'creatorId',
   ForumReplyVote: 'creatorId',
+  ForumSettings: 'creatorId',
+  ForumLabel: 'creatorId',
 } as const satisfies Record<string, string>;
 
 type ScopedModel = keyof typeof SCOPE_FIELD;
@@ -154,6 +156,8 @@ export const TENANT_DELEGATES = [
   'forumReply',
   'forumTopicVote',
   'forumReplyVote',
+  'forumSettings',
+  'forumLabel',
   'notificationPref',
   'memberNote',
   'playbackPosition',

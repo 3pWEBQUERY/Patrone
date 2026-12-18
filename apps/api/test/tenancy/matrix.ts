@@ -177,6 +177,45 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
           url: `${base(world, creatorId)}/studio/forums/${world.a.forumId}`,
         })),
     },
+    'POST /v1/creators/:creatorId/studio/forum/labels': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'POST' as const,
+          url: `${base(world, creatorId)}/studio/forum/labels`,
+          payload: { name: 'Kennzeichen' },
+        })),
+    },
+    'PUT /v1/creators/:creatorId/studio/forum/labels/:labelId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${base(world, creatorId)}/studio/forum/labels/${world.a.forumLabelId}`,
+          payload: { name: 'Kennzeichen' },
+        })),
+    },
+    'DELETE /v1/creators/:creatorId/studio/forum/labels/:labelId': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'DELETE' as const,
+          url: `${base(world, creatorId)}/studio/forum/labels/${world.a.forumLabelId}`,
+        })),
+    },
+    'PUT /v1/creators/:creatorId/studio/forum/rules': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${base(world, creatorId)}/studio/forum/rules`,
+          payload: { rules: ['Regel'] },
+        })),
+    },
     'POST /v1/creators/:creatorId/forum/topics': {
       tenancy: 'creator',
       auth: 'signed_in',
@@ -207,6 +246,34 @@ function forumProbes(): Readonly<Record<string, MatrixEntry>> {
         both(world).map((creatorId) => ({
           method: 'DELETE' as const,
           url: topic(world, creatorId),
+        })),
+    },
+    'PUT /v1/creators/:creatorId/forum/topics/:topicId/marks': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      // Pinning or labelling A's topic, also with A's label from B's address.
+      probes: (world) =>
+        both(world).flatMap((creatorId) => [
+          {
+            method: 'PUT' as const,
+            url: `${topic(world, creatorId)}/marks`,
+            payload: { pinned: true, closed: true },
+          },
+          {
+            method: 'PUT' as const,
+            url: `${topic(world, creatorId)}/marks`,
+            payload: { labelId: world.a.forumLabelId },
+          },
+        ]),
+    },
+    'PUT /v1/creators/:creatorId/forum/topics/:topicId/answer': {
+      tenancy: 'creator',
+      auth: 'signed_in',
+      probes: (world) =>
+        both(world).map((creatorId) => ({
+          method: 'PUT' as const,
+          url: `${topic(world, creatorId)}/answer`,
+          payload: { replyId: world.a.forumReplyId },
         })),
     },
     'PUT /v1/creators/:creatorId/forum/topics/:topicId/vote': {

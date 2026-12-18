@@ -486,8 +486,9 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     caret: 'initial',
   });
 
-  // The forum (part 6a, image 7, F-94): an open area and one for «Atelier»,
-  // a poll and a topic of the team, a member's question with answers.
+  // The forum (parts 6a and 6b-1, image 7, F-94, F-95): an open area and one
+  // for «Atelier», rules and labels, a pinned announcement, a poll and a topic
+  // of the team, a member's question with answers and the one chosen.
   const team = { 'x-csrf-token': creator.csrfToken, origin: WEB_ORIGIN };
   const forumOn = await page.request.put(`/v1/creators/${creator.creatorId}/areas/forum`, {
     headers: team,
@@ -517,6 +518,20 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     expect(made.status(), `POST forum ${area.name}`).toBe(201);
     areaIds[area.name] = ((await made.json()) as { id: string }).id;
   }
+  const ruled = await page.request.put(`/v1/creators/${creator.creatorId}/studio/forum/rules`, {
+    headers: team,
+    data: { rules: ['Bleib freundlich.', 'Keine Werbung.', 'Keine privaten Daten.'] },
+  });
+  expect(ruled.status(), 'rules').toBe(200);
+  const labelIds: Record<string, string> = {};
+  for (const name of ['Frage', 'Feedback', 'Zeig deine Arbeit']) {
+    const made = await page.request.post(`/v1/creators/${creator.creatorId}/studio/forum/labels`, {
+      headers: team,
+      data: { name },
+    });
+    expect(made.status(), `POST label ${name}`).toBe(201);
+    labelIds[name] = ((await made.json()) as { id: string }).id;
+  }
   const startTopic = async (
     headers: Record<string, string>,
     request: Page['request'],
@@ -529,8 +544,21 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     expect(made.status(), `POST topic ${String(data.title)}`).toBe(201);
     return ((await made.json()) as { id: string }).id;
   };
+  const news = await startTopic(team, page.request, {
+    forumId: areaIds.Allgemein,
+    kind: 'text',
+    title: 'Stream-Plan für Januar',
+    body: 'Ab Januar streame ich dienstags und freitags.',
+    announcement: true,
+  });
+  const pinned = await page.request.put(
+    `/v1/creators/${creator.creatorId}/forum/topics/${news}/marks`,
+    { headers: team, data: { pinned: true } },
+  );
+  expect(pinned.status(), 'pin').toBe(200);
   await startTopic(team, page.request, {
     forumId: areaIds.Allgemein,
+    labelId: labelIds.Feedback,
     kind: 'poll',
     title: 'Welches Set baue ich im Januar?',
     body: 'Ich habe drei Ideen und kann mich nicht entscheiden.',
@@ -562,6 +590,7 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
   const question = await startTopic(fanHeaders, asker.page.request, {
     forumId: areaIds.Allgemein,
     kind: 'text',
+    labelId: labelIds.Frage,
     title: 'Welche Kamera nutzt du für die Streams?',
     body: 'Das Bild ist so ruhig, auch wenn es dunkel wird. Wie machst du das?',
   });
@@ -584,10 +613,15 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
     { headers: fanHeaders, data: { body: 'Danke! Das probiere ich aus.', parentId: answerId } },
   );
   expect(thanked.status(), 'thanks').toBe(201);
+  const chosen = await asker.page.request.put(
+    `/v1/creators/${creator.creatorId}/forum/topics/${question}/answer`,
+    { headers: fanHeaders, data: { replyId: answerId } },
+  );
+  expect(chosen.status(), 'chosen answer').toBe(200);
 
   await page.goto('/studio/community');
   await page.addStyleTag({ content: HIDE_TOASTS });
-  await expect(page.locator('article[data-topic]')).toHaveCount(3);
+  await expect(page.locator('article[data-topic]')).toHaveCount(4);
   await page.waitForTimeout(400);
   await page.evaluate(() => document.fonts.ready);
   {
@@ -605,7 +639,7 @@ test('the studio after the images of 16.12.2026', async ({ page }, info) => {
   // The member on the page: the tab «Forum», then the question with its answers.
   await asker.page.emulateMedia({ reducedMotion: 'reduce' });
   await asker.page.goto(`${pageOrigin(creator.address)}/forum`);
-  await expect(asker.page.locator('article[data-topic]')).toHaveCount(3);
+  await expect(asker.page.locator('article[data-topic]')).toHaveCount(4);
   await asker.page.waitForTimeout(400);
   await asker.page.screenshot({
     path: `${out}forum-fan-${width}-aera.jpg`,
