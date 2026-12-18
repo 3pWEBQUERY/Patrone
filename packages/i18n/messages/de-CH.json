@@ -4607,7 +4607,23 @@
       "deleteText": "Titel, Text und Bilder verschwinden für alle, die Antworten mit ihnen.",
       "deleteConfirm": "Thema löschen",
       "deleted": "Thema gelöscht.",
-      "gone": "Dieses Thema gibt es nicht mehr."
+      "gone": "Dieses Thema gibt es nicht mehr.",
+      "manage": "Thema verwalten",
+      "pin": "Anpinnen",
+      "unpin": "Nicht mehr anpinnen",
+      "close": "Für Antworten sperren",
+      "open": "Für Antworten freigeben",
+      "announce": "Als Ankündigung zeigen",
+      "unannounce": "Nicht mehr als Ankündigung zeigen",
+      "changeLabel": "Kennzeichen",
+      "pinnedDone": "Thema angepinnt.",
+      "unpinnedDone": "Thema nicht mehr angepinnt.",
+      "closedDone": "Thema für Antworten gesperrt.",
+      "openedDone": "Thema für Antworten freigegeben.",
+      "announcedDone": "Thema als Ankündigung markiert.",
+      "unannouncedDone": "Thema ist keine Ankündigung mehr.",
+      "labelDone": "Kennzeichen gespeichert.",
+      "closedNote": "Dieses Thema ist gesperrt. Antworten, Wertungen und Stimmen sind nicht mehr möglich."
     },
     "poll": {
       "legend": "Umfrage",
@@ -4640,7 +4656,12 @@
       "belowOpen": "Weitere Antworten zeigen",
       "more": "Mehr Antworten laden",
       "signIn": "Melde dich an, um zu antworten.",
-      "refused": "In diesem Bereich antworten nur bestimmte Mitglieder."
+      "refused": "In diesem Bereich antworten nur bestimmte Mitglieder.",
+      "choose": "Als Antwort markieren",
+      "unchoose": "Markierung entfernen",
+      "chosen": "Antwort auf das Thema",
+      "chosenDone": "Als Antwort markiert. Das Thema gilt als beantwortet.",
+      "unchosenDone": "Markierung entfernt."
     },
     "composer": {
       "title": "Thema erstellen",
@@ -4664,7 +4685,12 @@
       "submit": "Thema veröffentlichen",
       "noArea": "In keinem Bereich darfst du ein Thema erstellen.",
       "waitPictures": "Warte, bis die Bilder geprüft sind.",
-      "posted": "Thema veröffentlicht."
+      "posted": "Thema veröffentlicht.",
+      "label": "Kennzeichen",
+      "noLabel": "Kein Kennzeichen",
+      "announcement": "Als Ankündigung veröffentlichen",
+      "announcementHint": "Ankündigungen tragen ein eigenes Kennzeichen. Nur das Team kann sie setzen.",
+      "rules": "Regeln des Forums"
     },
     "area": {
       "newTitle": "Bereich anlegen",
@@ -4731,7 +4757,58 @@
       "display_name_missing": "Wähl zuerst einen Anzeigenamen.",
       "upload_wrong_type": "Nur JPG, PNG oder WebP.",
       "upload_too_large": "Das Bild ist zu gross. Höchstens {size}.",
-      "upload_rejected": "Dieses Bild liess sich nicht prüfen. Versuch ein anderes."
+      "upload_rejected": "Dieses Bild liess sich nicht prüfen. Versuch ein anderes.",
+      "forum_label_empty": "Gib dem Kennzeichen einen Namen.",
+      "forum_label_too_long": "Der Name ist zu lang. Höchstens {max} Zeichen.",
+      "forum_label_taken": "Dieses Kennzeichen gibt es schon.",
+      "forum_labels_full": "Mehr Kennzeichen gehen nicht. Höchstens {max}.",
+      "forum_rules_too_many": "Zu viele Regeln. Höchstens {max}.",
+      "forum_rules_too_long": "Eine Regel ist zu lang. Höchstens {max} Zeichen.",
+      "topic_label_unknown": "Dieses Kennzeichen gibt es nicht mehr. Wähl ein anderes.",
+      "topic_announcement_team_only": "Ankündigungen setzt nur das Team.",
+      "topic_pins_full": "In diesem Bereich sind schon {max} Themen angepinnt. Löse zuerst eines.",
+      "topic_closed": "Dieses Thema ist gesperrt.",
+      "answer_unknown": "Diese Antwort gibt es nicht mehr."
+    },
+    "labelFilter": "Nach Kennzeichen filtern",
+    "allLabels": "Alle Kennzeichen",
+    "tierBadge": "{name}, {tier}",
+    "marks": {
+      "announcement": "Ankündigung",
+      "pinned": "Angepinnt",
+      "answered": "Beantwortet",
+      "closed": "Gesperrt für Antworten"
+    },
+    "rules": {
+      "title": "Regeln",
+      "empty": "Noch keine Regeln. Lege fest, was in deinem Forum gilt.",
+      "edit": "Regeln bearbeiten",
+      "dialogTitle": "Regeln bearbeiten",
+      "lede": "Die Regeln gelten für alle Bereiche. Fans sehen sie, wenn sie ein Thema erstellen.",
+      "hint": "Bis zu {max} Regeln, je höchstens {length} Zeichen.",
+      "rule": "Regel {position}",
+      "add": "Regel hinzufügen",
+      "remove": "Regel {position} entfernen",
+      "save": "Regeln speichern",
+      "saved": "Regeln gespeichert."
+    },
+    "labels": {
+      "title": "Kennzeichen",
+      "empty": "Noch keine Kennzeichen. Lege welche an, zum Beispiel «Frage» oder «Feedback».",
+      "add": "Kennzeichen anlegen",
+      "edit": "{name} bearbeiten",
+      "newTitle": "Kennzeichen anlegen",
+      "editTitle": "Kennzeichen bearbeiten",
+      "name": "Name",
+      "create": "Kennzeichen anlegen",
+      "save": "Speichern",
+      "created": "Kennzeichen angelegt.",
+      "saved": "Kennzeichen gespeichert.",
+      "delete": "Kennzeichen löschen",
+      "deleteTitle": "Kennzeichen löschen?",
+      "deleteText": "Themen mit diesem Kennzeichen bleiben erhalten und stehen danach ohne Kennzeichen da.",
+      "deleteConfirm": "Kennzeichen löschen",
+      "deleted": "Kennzeichen gelöscht."
     }
   },
   "follow": {

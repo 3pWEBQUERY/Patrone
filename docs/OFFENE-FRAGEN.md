@@ -128,6 +128,7 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
 | ~~F-92~~ | ~~Aktionen: Rabattcodes, Probezeit, Gratis-Monat~~ | – | – | beantwortet |
 | ~~F-93~~ | ~~Rundnachricht: Weg, Empfänger, Schalter im Editor~~ | – | – | beantwortet |
 | ~~F-94~~ | ~~Forum: Umfang, Sortierung, Kennzeichen, Moderatoren~~ | – | – | beantwortet |
+| F-95 | Forum-Moderation: Meldungen, automatischer Filter, Prüfung neuer Mitglieder, Sperren | – | – | beantwortet, wird gebaut |
 
 ---
 
@@ -1780,3 +1781,20 @@ Diese Fragen hängen an einem offenen Entscheid aus PRD Abschnitt 2, an Rechtste
   3. **Kennzeichen:** «Eigene Kennzeichen». Der Creator legt Kennzeichen an, wer ein Thema erstellt, wählt eines; «Ankündigung» setzt nur das Team; Filter nach Kennzeichen (FO-7).
   4. **Moderatoren:** «Team, mit Teil 8». Moderieren kann, wer zum Team der Seite gehört; die Rolle «Moderation» kommt mit Teil 8, bis dahin moderieren der Creator und das bestehende Team.
 - **Umsetzung:** BAUPLAN Abschnitt 31, Teil 6 (6a, 6b, 6c).
+
+### F-95 Forum-Moderation: Meldungen, automatischer Filter, Prüfung neuer Mitglieder, Sperren
+- **Frage:** Wie arbeiten die Karte «Moderation» von Bild 7 und die Moderation im Forum (PRD FO-14, FO-15)?
+- **Hintergrund:**
+  - Bild 7 zeigt «4 Meldungen offen» mit «Prüfen», die Schalter «Automatischer Filter» und «Neue Mitglieder: erster Beitrag wird geprüft» und die Moderatoren. Gemeldete Themen tragen «Gemeldet».
+  - Meldungen gehen heute an die Moderation von Aera (F-49), für Seiten, Beiträge, Produkte, Nachrichten und Kommentare. Eine Warteschlange für das Team der Seite gibt es nicht.
+  - FO-14 nennt einen Wortfilter, Stummschalten und Sperren, FO-15 eine Freigabepflicht für neue Mitglieder. Was der Filter prüft, wer als «neu» gilt und wie weit eine Sperre reicht, sagen weder PRD noch Bild.
+  - Eine Sperre gibt es schon im Postfach (F-73 Punkt 11): Der Fan kann der Seite nicht mehr schreiben.
+- **Vorschlag:**
+  1. **Meldungen:** Fans melden Themen und Antworten mit einem Grund. «Verstösst gegen die Regeln der Seite» geht an das Team (Warteschlange hinter «Prüfen», «Gemeldet» am Thema, nur für das Team sichtbar). «Rechtswidrig» geht wie bisher an die Moderation von Aera (F-49). Das Team entfernt mit Begründung oder verwirft die Meldung.
+  2. **Automatischer Filter:** eine Wortliste, die das Team pflegt. Ein Thema oder eine Antwort mit einem Wort daraus erscheint erst, wenn das Team es freigibt. Die Person sieht «Wird geprüft».
+  3. **Neue Mitglieder:** Der erste Beitrag einer Person im Forum der Seite (Thema oder Antwort) erscheint erst nach Freigabe durch das Team. Danach nicht mehr.
+  4. **Sperren:** Die bestehende Sperre der Seite gilt auch im Forum (nichts mehr schreiben, werten oder abstimmen). Dazu «Stummschalten» nur im Forum für 1, 7 oder 30 Tage.
+- **Kleinere Festlegungen nach Bild 7, ohne eigene Frage:** Regeln gelten für das ganze Forum (eine Karte wie auf dem Bild, bis 10 Regeln zu je 200 Zeichen) und stehen für Fans über «Thema erstellen». Angepinnt werden bis zu 3 Themen je Bereich. Gesperrte Themen nehmen keine Antworten mehr an. «Beantwortet» setzt die Person, die das Thema erstellt hat, oder das Team, durch Wahl einer Antwort.
+- **Antworten (Alexander, 18.12.2026, im Chat):** alle vier wie vorgeschlagen: «Team und Aera», «Wortliste, zur Prüfung», «Erster Beitrag im Forum», «Seitensperre + Stummschalten». Die kleineren Festlegungen gelten ebenfalls.
+- **Umsetzung:** BAUPLAN Abschnitt 31, Teil 6b.
+

@@ -8,10 +8,20 @@ import {
   bestSince,
   FORUM_AUDIENCES,
   FORUM_DESCRIPTION_MAX_LENGTH,
+  FORUM_LABEL_MAX_LENGTH,
+  FORUM_LABELS_MAX,
   FORUM_NAME_MAX_LENGTH,
+  FORUM_RULE_MAX_LENGTH,
+  FORUM_RULES_MAX,
   forumAccessProblem,
   forumDescriptionProblem,
+  forumLabelProblem,
   forumNameProblem,
+  forumRulesProblem,
+  mayChooseAnswer,
+  normalizeForumLabel,
+  normalizeForumRules,
+  PINNED_PER_FORUM_MAX,
   isForumLocked,
   linkUrlProblem,
   normalizeForumDescription,
@@ -53,6 +63,7 @@ import { ApiError, TooManyAttemptsError } from '../errors.js';
 import type { MediaJobs } from '../media-jobs.js';
 import { notFound } from '../page-view.js';
 import { requireSwitchOn } from '../switches.js';
+import { tierNames } from '../studio.js';
 
 /**
  * The forum of a page (§31 part 6a, F-94; PRD FO-1 to FO-6).
@@ -70,6 +81,18 @@ import { requireSwitchOn } from '../switches.js';
  *   place without words while answers hang on them.
  * - Pictures of a topic are uploaded by its author first, checked by the
  *   worker, and then named when the topic is created.
+ *
+ * Part 6b-1 (F-94 point 3, F-95; FO-7 to FO-9):
+ * - The team makes labels; whoever starts a topic chooses one, and the team
+ *   may change it later. Topics are filtered by label.
+ * - The team marks its own topics as «Ankündigung», pins up to 3 topics per
+ *   area (first in its list) and closes topics: a closed topic takes no
+ *   new answers, votes or poll votes.
+ * - Whoever started a topic, and the team, choose the answer that answers
+ *   it: «Beantwortet».
+ * - The rules of the forum: one list for all areas, shown when starting a
+ *   topic.
+ * - A fan's name carries the tier they hold now (FO-9).
  */
 
 export interface ForumRouteDeps {
@@ -85,6 +108,7 @@ const DAY_SECONDS = 24 * 60 * 60;
 
 const creatorParams = z.object({ creatorId: z.string() });
 const forumParams = creatorParams.extend({ forumId: z.string() });
+const labelParams = creatorParams.extend({ labelId: z.string() });
 const topicParams = creatorParams.extend({ topicId: z.string() });
 const replyParams = topicParams.extend({ replyId: z.string() });
 const mediaParams = creatorParams.extend({ mediaId: z.string() });
@@ -128,8 +152,14 @@ const fanForumView = z.object({
   reply: refusal,
 });
 
+const labelView = z.object({ id: z.string(), name: z.string() });
+
 const forumsView = z.object({
   forums: z.array(fanForumView),
+  /** The labels of the forum, in their order (FO-7). */
+  labels: z.array(labelView),
+  /** The rules of the forum, for every area (F-95). */
+  rules: z.array(z.string()),
   me: z.object({
     signedIn: z.boolean(),
     /** Writes under the page's name. */
@@ -145,6 +175,11 @@ const forumsView = z.object({
     pollOptionsMax: z.number().int(),
     pollOptionMaxLength: z.number().int(),
     pictureMaxBytes: z.number().int(),
+    labelMaxLength: z.number().int(),
+    labelsMax: z.number().int(),
+    rulesMax: z.number().int(),
+    ruleMaxLength: z.number().int(),
+    pinnedMax: z.number().int(),
   }),
 });
 
@@ -153,6 +188,8 @@ const author = z.object({
   name: z.string().nullable(),
   /** Written by the team under the page's name (FO-9). */
   creator: z.boolean(),
+  /** The tier a fan holds now, at their name (FO-9); null for the team and for others. */
+  tier: z.string().nullable(),
 });
 
 const vote = z.union([z.literal(1), z.literal(-1)]).nullable();
@@ -177,6 +214,16 @@ const topicSummary = z.object({
   linkHost: z.string().nullable(),
   myVote: vote,
   mine: z.boolean(),
+  /** The label chosen for it (FO-7). */
+  label: labelView.nullable(),
+  /** «Ankündigung», by the team (FO-8). */
+  announcement: z.boolean(),
+  /** Pinned by the team: first in its area (FO-8). */
+  pinned: z.boolean(),
+  /** Closed by the team: no new answers (FO-8). */
+  closed: z.boolean(),
+  /** An answer was chosen as the one that answers it: «Beantwortet» (FO-8). */
+  answered: z.boolean(),
 });
 
 const topicsView = z.object({
@@ -207,6 +254,12 @@ const topicView = topicSummary.extend({
   canReply: z.boolean(),
   canVote: z.boolean(),
   canDelete: z.boolean(),
+  /** The team: pins, closes, makes announcements and changes the label. */
+  canModerate: z.boolean(),
+  /** Whoever started it, and the team: chooses the answer that answers it. */
+  canChooseAnswer: z.boolean(),
+  /** The answer chosen; null without one. */
+  answerReplyId: z.string().nullable(),
   forum: z.object({ id: z.string(), name: z.string() }),
 });
 
@@ -245,6 +298,8 @@ const offsetCursor = z
 
 const topicsQuery = z.object({
   forum: z.string().optional(),
+  /** Only topics with this label (FO-7). */
+  label: z.string().optional(),
   order: z.enum(TOPIC_ORDERS).default('popular'),
   /** For «Beste» (FO-6). */
   period: z.enum(BEST_PERIODS).default('all'),
@@ -261,6 +316,10 @@ const repliesQuery = z.object({
 const newTopic = z.object({
   forumId: z.string(),
   kind: z.enum(TOPIC_KINDS),
+  /** One of the forum's labels, or none (FO-7). */
+  labelId: z.string().nullable().default(null),
+  /** «Ankündigung»: for the team only (FO-8). */
+  announcement: z.boolean().default(false),
   title: z.string().max(TOPIC_TITLE_MAX_LENGTH * 4),
   body: z
     .string()
@@ -281,6 +340,23 @@ const newReply = z.object({
   body: z.string().max(REPLY_MAX_LENGTH * 4),
   /** The answer this answers; none for an answer to the topic. */
   parentId: z.string().optional(),
+});
+
+/** What the team, or for the label also the author, changes on a topic (FO-7, FO-8). */
+const marksBody = z
+  .object({
+    labelId: z.string().nullable().optional(),
+    announcement: z.boolean().optional(),
+    pinned: z.boolean().optional(),
+    closed: z.boolean().optional(),
+  })
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: 'Change at least one mark',
+  });
+
+const labelBody = z.object({ name: z.string().max(FORUM_LABEL_MAX_LENGTH * 4) });
+const rulesBody = z.object({
+  rules: z.array(z.string().max(FORUM_RULE_MAX_LENGTH * 4)).max(FORUM_RULES_MAX * 4),
 });
 
 const voteBody = z.object({ value: z.union([z.literal(1), z.literal(-1), z.literal(0)]) });
@@ -356,6 +432,11 @@ const TOPIC_SELECT = {
   score: true,
   votesUp: true,
   votesDown: true,
+  announcement: true,
+  pinnedAt: true,
+  closedAt: true,
+  answerReplyId: true,
+  label: { select: { id: true, name: true } },
   author: { select: { displayName: true } },
   media: {
     orderBy: { position: 'asc' },
@@ -380,6 +461,11 @@ interface TopicRow {
   readonly score: number;
   readonly votesUp: number;
   readonly votesDown: number;
+  readonly announcement: boolean;
+  readonly pinnedAt: Date | null;
+  readonly closedAt: Date | null;
+  readonly answerReplyId: string | null;
+  readonly label: { readonly id: string; readonly name: string } | null;
   readonly author: { readonly displayName: string | null };
   readonly media: readonly {
     readonly media: {
@@ -443,18 +529,25 @@ function refusalOf(result: AccessResult): 'sign_in_required' | 'no_entitlement' 
   return result.reason === 'sign_in_required' ? 'sign_in_required' : 'no_entitlement';
 }
 
-/** Topics in the order chosen (FO-6). */
+/** Topics in the order chosen (FO-6), the pinned ones first (FO-8). */
 function topicOrderBy(order: TopicOrder) {
+  const pinned = { pinnedAt: { sort: 'desc' as const, nulls: 'last' as const } };
   switch (order) {
     case 'popular':
-      return [{ popularRank: 'desc' as const }, { id: 'desc' as const }];
+      return [pinned, { popularRank: 'desc' as const }, { id: 'desc' as const }];
     case 'new':
     case 'unanswered':
-      return [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+      return [pinned, { createdAt: 'desc' as const }, { id: 'desc' as const }];
     case 'best':
-      return [{ score: 'desc' as const }, { createdAt: 'desc' as const }, { id: 'desc' as const }];
+      return [
+        pinned,
+        { score: 'desc' as const },
+        { createdAt: 'desc' as const },
+        { id: 'desc' as const },
+      ];
     case 'controversial':
       return [
+        pinned,
         { controversy: 'desc' as const },
         { createdAt: 'desc' as const },
         { id: 'desc' as const },
@@ -553,14 +646,34 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     return page?.name ?? null;
   }
 
+  /** The tier names fans among these authors hold now, by person (FO-9). */
+  async function badgesOf(
+    tenant: TenantDb,
+    creatorId: string,
+    rows: readonly { authorId: string; asCreator: boolean }[],
+  ): Promise<ReadonlyMap<string, string>> {
+    const fans = rows.filter((row) => !row.asCreator).map((row) => row.authorId);
+    if (fans.length === 0) return new Map();
+    const held = await db.members.tiersHeld(creatorId, fans, now());
+    const names = await tierNames(tenant, [...held.values()]);
+    return new Map(
+      [...held].flatMap(([userId, tierId]) => {
+        const name = names.get(tierId);
+        return name === undefined ? [] : [[userId, name] as const];
+      }),
+    );
+  }
+
   function authorOf(
-    row: { asCreator: boolean; author: { displayName: string | null } },
+    row: { authorId: string; asCreator: boolean; author: { displayName: string | null } },
     removed: boolean,
     page: string | null,
+    badges: ReadonlyMap<string, string>,
   ) {
     return {
       name: removed ? null : row.asCreator ? page : row.author.displayName,
       creator: row.asCreator,
+      tier: removed || row.asCreator ? null : (badges.get(row.authorId) ?? null),
     };
   }
 
@@ -571,6 +684,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     reader: Reader,
     page: string | null,
     myVote: 1 | -1 | null,
+    badges: ReadonlyMap<string, string>,
   ): z.infer<typeof topicSummary> {
     const picture = row.media.find(
       ({ media }) => media.status === 'ready' && media.deletedAt === null,
@@ -580,7 +694,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       forumId: row.forumId,
       kind: row.kind,
       title: row.title ?? '',
-      author: authorOf(row, false, page),
+      author: authorOf(row, false, page, badges),
       createdAt: row.createdAt,
       replyCount: row.replyCount,
       lastReplyAt: row.lastReplyAt,
@@ -591,6 +705,11 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       linkHost: readable ? hostOf(row.linkUrl) : null,
       myVote: readable ? myVote : null,
       mine: reader.userId !== null && row.authorId === reader.userId,
+      label: row.label,
+      announcement: row.announcement,
+      pinned: row.pinnedAt !== null,
+      closed: row.closedAt !== null,
+      answered: row.answerReplyId !== null,
     };
   }
 
@@ -613,6 +732,30 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     if (topic === null) throw notFound();
     const rights = await rightsOf(reader, creatorId, topic.forumId);
     return { topic, rights };
+  }
+
+  async function labelsOf(tenant: TenantDb) {
+    return tenant.forumLabel.findMany({
+      orderBy: [{ position: 'asc' }, { id: 'asc' }],
+      select: { id: true, name: true },
+    });
+  }
+
+  async function rulesOf(tenant: TenantDb, creatorId: string): Promise<string[]> {
+    const settings = await tenant.forumSettings.findUnique({
+      where: { creatorId },
+      select: { rules: true },
+    });
+    return settings?.rules ?? [];
+  }
+
+  /** A label of this page; a client error where there is none of that id. */
+  async function labelOf(tenant: TenantDb, labelId: string): Promise<string> {
+    const found = isUuid(labelId)
+      ? await tenant.forumLabel.findUnique({ where: { id: labelId }, select: { id: true } })
+      : null;
+    if (found === null) throw unprocessable('topic_label_unknown', 'Choose one of the labels');
+    return found.id;
   }
 
   // ── The studio: areas ──────────────────────────────────────────────
@@ -815,6 +958,138 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     },
   );
 
+  // ── The studio: labels and rules (FO-7, F-94 point 3, F-95) ────────
+
+  app.post(
+    '/v1/creators/:creatorId/studio/forum/labels',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Adds a label at the end of the list (FO-7)',
+        params: creatorParams,
+        body: labelBody,
+        response: { 201: labelView },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const created = await tenant.transaction(async (tx) => {
+        const labels = await tx.forumLabel.findMany({
+          orderBy: { position: 'desc' },
+          select: { name: true, position: true },
+        });
+        if (labels.length >= FORUM_LABELS_MAX) {
+          throw conflict('forum_labels_full', 'The forum has as many labels as it may');
+        }
+        const problem = forumLabelProblem(
+          request.body.name,
+          labels.map((label) => label.name),
+        );
+        if (problem !== null) throw unprocessable(`forum_label_${problem}`, 'Check the label');
+        return tx.forumLabel.create({
+          data: {
+            creatorId,
+            name: normalizeForumLabel(request.body.name),
+            position: (labels[0]?.position ?? -1) + 1,
+          },
+          select: { id: true, name: true },
+        });
+      });
+      return reply.code(201).send(created);
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/studio/forum/labels/:labelId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Renames a label; its topics keep it',
+        params: labelParams,
+        body: labelBody,
+        response: { 200: labelView },
+      },
+    },
+    async (request) => {
+      const { creatorId, labelId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      if (!isUuid(labelId)) throw notFound();
+      return tenant.transaction(async (tx) => {
+        const labels = await tx.forumLabel.findMany({ select: { id: true, name: true } });
+        if (!labels.some((label) => label.id === labelId)) throw notFound();
+        const problem = forumLabelProblem(
+          request.body.name,
+          labels.filter((label) => label.id !== labelId).map((label) => label.name),
+        );
+        if (problem !== null) throw unprocessable(`forum_label_${problem}`, 'Check the label');
+        return tx.forumLabel.update({
+          where: { id: labelId },
+          data: { name: normalizeForumLabel(request.body.name) },
+          select: { id: true, name: true },
+        });
+      });
+    },
+  );
+
+  app.delete(
+    '/v1/creators/:creatorId/studio/forum/labels/:labelId',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Deletes a label; its topics keep going without one',
+        params: labelParams,
+        response: { 204: z.null().describe('No content') },
+      },
+    },
+    async (request, reply) => {
+      const { creatorId, labelId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      if (!isUuid(labelId)) throw notFound();
+      await tenant.transaction(async (tx) => {
+        const found = await tx.forumLabel.findUnique({
+          where: { id: labelId },
+          select: { id: true },
+        });
+        if (found === null) throw notFound();
+        await tx.forumTopic.updateMany({ where: { labelId }, data: { labelId: null } });
+        await tx.forumLabel.delete({ where: { id: labelId } });
+      });
+      return reply.code(204).send(null);
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/studio/forum/rules',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Sets the rules of the forum, for all areas (F-95)',
+        params: creatorParams,
+        body: rulesBody,
+        response: { 200: z.object({ rules: z.array(z.string()) }) },
+      },
+    },
+    async (request) => {
+      const { creatorId } = request.params;
+      const tenant = await teamOf(request, creatorId);
+      const problem = forumRulesProblem(request.body.rules);
+      if (problem !== null) throw unprocessable(`forum_rules_${problem}`, 'Check the rules');
+      const rules = normalizeForumRules(request.body.rules);
+      const saved = await tenant.forumSettings.upsert({
+        where: { creatorId },
+        create: { creatorId, rules },
+        update: { rules },
+        select: { rules: true },
+      });
+      return { rules: saved.rules };
+    },
+  );
+
   // ── Fans: areas and topics ─────────────────────────────────────────
 
   app.get(
@@ -844,6 +1119,12 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         ),
         reader.userId === null ? Promise.resolve(null) : db.accounts.displayNameOf(reader.userId),
       ]);
+      // Labels and rules belong to a forum this reader finds: with no area
+      // there for them (a draft page, a forum switched off), they get none.
+      const shown = reader.team || rights.size > 0;
+      const [labels, rules] = shown
+        ? await Promise.all([labelsOf(reader.tenant), rulesOf(reader.tenant, creatorId)])
+        : [[], []];
       return {
         forums: rows.flatMap((row) => {
           const found = rights.get(row.id);
@@ -861,6 +1142,8 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
             },
           ];
         }),
+        labels,
+        rules,
         me: { signedIn: reader.userId !== null, team: reader.team, displayName },
         limits: {
           titleMaxLength: TOPIC_TITLE_MAX_LENGTH,
@@ -870,6 +1153,11 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
           pollOptionsMax: POLL_OPTIONS_MAX,
           pollOptionMaxLength: POLL_OPTION_MAX_LENGTH,
           pictureMaxBytes: maxBytes('forum_image', config.media),
+          labelMaxLength: FORUM_LABEL_MAX_LENGTH,
+          labelsMax: FORUM_LABELS_MAX,
+          rulesMax: FORUM_RULES_MAX,
+          ruleMaxLength: FORUM_RULE_MAX_LENGTH,
+          pinnedMax: PINNED_PER_FORUM_MAX,
         },
       };
     },
@@ -890,8 +1178,9 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     async (request, reply) => {
       reply.header('cache-control', 'private, no-store');
       const { creatorId } = request.params;
-      const { forum, order, period, cursor } = request.query;
+      const { forum, label, order, period, cursor } = request.query;
       if (forum !== undefined && !isUuid(forum)) throw notFound();
+      if (label !== undefined && !isUuid(label)) throw notFound();
       const reader = await readerOf(request, creatorId);
       const ids =
         forum === undefined
@@ -906,6 +1195,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
           forumId: { in: [...rights.keys()] },
           removedAt: null,
           ...(order === 'unanswered' ? { replyCount: 0 } : {}),
+          ...(label === undefined ? {} : { labelId: label }),
           ...(since === null ? {} : { createdAt: { gte: since } }),
         },
         orderBy: topicOrderBy(order),
@@ -914,13 +1204,14 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         select: TOPIC_SELECT,
       });
       const page = rows.slice(0, TOPICS_PAGE_SIZE);
-      const [name, votes] = await Promise.all([
+      const [name, votes, badges] = await Promise.all([
         pageName(reader.tenant, creatorId),
         myTopicVotes(
           reader.tenant,
           reader.userId,
           page.map((row) => row.id),
         ),
+        badgesOf(reader.tenant, creatorId, page),
       ]);
       return {
         topics: page.map((row) =>
@@ -930,6 +1221,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
             reader,
             name,
             votes.get(row.id) ?? null,
+            badges,
           ),
         ),
         next: rows.length > TOPICS_PAGE_SIZE ? String(offset + TOPICS_PAGE_SIZE) : null,
@@ -943,7 +1235,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
     topic: TopicRow,
     rights: ForumRights,
   ): Promise<z.infer<typeof topicView>> {
-    const [name, votes, area, options, counts, mine] = await Promise.all([
+    const [name, votes, area, options, counts, mine, badges] = await Promise.all([
       pageName(reader.tenant, creatorId),
       myTopicVotes(reader.tenant, reader.userId, [topic.id]),
       reader.tenant.forum.findUniqueOrThrow({
@@ -970,11 +1262,12 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
             select: { optionId: true },
           })
         : Promise.resolve(null),
+      badgesOf(reader.tenant, creatorId, [topic]),
     ]);
     const tally = new Map(counts.map((count) => [count.optionId, count._count._all]));
     const own = reader.userId !== null && topic.authorId === reader.userId;
     return {
-      ...summaryOf(topic, true, reader, name, votes.get(topic.id) ?? null),
+      ...summaryOf(topic, true, reader, name, votes.get(topic.id) ?? null, badges),
       body: topic.body ?? '',
       linkUrl: topic.linkUrl,
       pictures: topic.media
@@ -994,9 +1287,12 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
           : null,
       votesUp: topic.votesUp,
       votesDown: topic.votesDown,
-      canReply: rights.reply.allowed,
-      canVote: rights.reply.allowed && !own,
+      canReply: rights.reply.allowed && topic.closedAt === null,
+      canVote: rights.reply.allowed && !own && topic.closedAt === null,
       canDelete: own,
+      canModerate: reader.team,
+      canChooseAnswer: mayChooseAnswer({ team: reader.team, isAuthor: own }),
+      answerReplyId: topic.answerReplyId,
       forum: area,
     };
   }
@@ -1057,6 +1353,14 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       if (body.kind !== 'poll' && body.pollOptions.length > 0) {
         throw unprocessable('topic_poll_unexpected', 'Only a poll topic has answers');
       }
+      if (body.announcement && !reader.team) {
+        throw new ApiError(
+          403,
+          'topic_announcement_team_only',
+          'Only the team makes announcements',
+        );
+      }
+      const labelId = body.labelId === null ? null : await labelOf(reader.tenant, body.labelId);
       const images = topicImagesProblem(body.kind, body.mediaIds.length);
       if (images !== null) throw unprocessable(`topic_images_${images}`, 'Check the pictures');
       if (body.kind === 'link') {
@@ -1098,6 +1402,8 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
             title: normalizeTopicTitle(body.title),
             body: normalizeTopicBody(body.body),
             linkUrl: body.kind === 'link' ? normalizeLinkUrl(body.linkUrl ?? '') : null,
+            labelId,
+            announcement: body.announcement,
             createdAt: now(),
           },
           select: { id: true },
@@ -1164,6 +1470,125 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
   );
 
   app.put(
+    '/v1/creators/:creatorId/forum/topics/:topicId/marks',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary:
+          'Changes the label (author or team), pins, closes or announces (team) (FO-7, FO-8)',
+        params: topicParams,
+        body: marksBody,
+        response: { 200: topicView },
+      },
+    },
+    async (request) => {
+      const { creatorId, topicId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const { topic, rights } = await topicOf(reader, creatorId, topicId);
+      require(rights.read);
+      await requireSwitchOn(db, 'forum');
+      const { labelId, announcement, pinned, closed } = request.body;
+      const own = topic.authorId === userId;
+      if (
+        !reader.team &&
+        (announcement !== undefined || pinned !== undefined || closed !== undefined)
+      ) {
+        throw new ApiError(403, 'topic_team_only', 'Only the team pins, closes and announces');
+      }
+      if (labelId !== undefined && !reader.team && !own) {
+        throw new ApiError(
+          403,
+          'topic_label_not_yours',
+          'Only its author and the team label a topic',
+        );
+      }
+      if (announcement === true && !topic.asCreator) {
+        throw unprocessable(
+          'topic_announcement_team_only',
+          'Only topics of the team are announcements',
+        );
+      }
+      const label =
+        labelId === undefined || labelId === null ? labelId : await labelOf(reader.tenant, labelId);
+      const at = now();
+      await reader.tenant.transaction(async (tx) => {
+        if (pinned === true && topic.pinnedAt === null) {
+          const count = await tx.forumTopic.count({
+            where: { forumId: topic.forumId, pinnedAt: { not: null }, removedAt: null },
+          });
+          if (count >= PINNED_PER_FORUM_MAX) {
+            throw conflict('topic_pins_full', 'The area has as many pinned topics as it may');
+          }
+        }
+        await tx.forumTopic.update({
+          where: { id: topic.id },
+          data: {
+            ...(label === undefined ? {} : { labelId: label }),
+            ...(announcement === undefined ? {} : { announcement }),
+            ...(pinned === undefined ? {} : { pinnedAt: pinned ? (topic.pinnedAt ?? at) : null }),
+            ...(closed === undefined ? {} : { closedAt: closed ? (topic.closedAt ?? at) : null }),
+          },
+        });
+      });
+      const saved = await reader.tenant.forumTopic.findUniqueOrThrow({
+        where: { id: topic.id },
+        select: TOPIC_SELECT,
+      });
+      return topicViewOf(reader, creatorId, saved, rights);
+    },
+  );
+
+  app.put(
+    '/v1/creators/:creatorId/forum/topics/:topicId/answer',
+    {
+      config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
+      schema: {
+        tags: ['Forum'],
+        summary: 'Chooses the answer that answers the topic, or takes the choice back (FO-8)',
+        params: topicParams,
+        body: z.object({ replyId: z.string().nullable() }),
+        response: { 200: topicView },
+      },
+    },
+    async (request) => {
+      const { creatorId, topicId } = request.params;
+      const reader = await readerOf(request, creatorId);
+      const userId = signedIn(reader);
+      const { topic, rights } = await topicOf(reader, creatorId, topicId);
+      require(rights.read);
+      await requireSwitchOn(db, 'forum');
+      if (!mayChooseAnswer({ team: reader.team, isAuthor: topic.authorId === userId })) {
+        throw new ApiError(
+          403,
+          'answer_not_yours',
+          'Only its author and the team choose the answer',
+        );
+      }
+      const { replyId } = request.body;
+      if (replyId !== null) {
+        const found = isUuid(replyId)
+          ? await reader.tenant.forumReply.findFirst({
+              where: { id: replyId, topicId: topic.id, removedAt: null },
+              select: { id: true },
+            })
+          : null;
+        if (found === null) throw unprocessable('answer_unknown', 'Choose an answer of this topic');
+      }
+      await reader.tenant.forumTopic.update({
+        where: { id: topic.id },
+        data: { answerReplyId: replyId },
+      });
+      const saved = await reader.tenant.forumTopic.findUniqueOrThrow({
+        where: { id: topic.id },
+        select: TOPIC_SELECT,
+      });
+      return topicViewOf(reader, creatorId, saved, rights);
+    },
+  );
+
+  app.put(
     '/v1/creators/:creatorId/forum/topics/:topicId/vote',
     {
       config: { auth: 'signed_in', tenancy: { kind: 'creator' } },
@@ -1182,6 +1607,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const { topic, rights } = await topicOf(reader, creatorId, topicId);
       require(rights.reply);
       await requireSwitchOn(db, 'forum');
+      if (topic.closedAt !== null) throw conflict('topic_closed', 'The topic is closed');
       if (topic.authorId === userId) throw unprocessable('vote_own', 'Not on one’s own topic');
       const { value } = request.body;
       if (value === 0) {
@@ -1220,6 +1646,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const { topic, rights } = await topicOf(reader, creatorId, topicId);
       require(rights.reply);
       await requireSwitchOn(db, 'forum');
+      if (topic.closedAt !== null) throw conflict('topic_closed', 'The topic is closed');
       const { optionId } = request.body;
       const option =
         topic.kind === 'poll' && isUuid(optionId)
@@ -1300,7 +1727,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         );
       }
       const all = levels.flat();
-      const [name, votes] = await Promise.all([
+      const [name, votes, badges] = await Promise.all([
         pageName(tenant, creatorId),
         reader.userId === null || all.length === 0
           ? Promise.resolve([])
@@ -1308,6 +1735,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
               where: { userId: reader.userId, replyId: { in: all.map((row) => row.id) } },
               select: { replyId: true, value: true },
             }),
+        badgesOf(tenant, creatorId, all),
       ]);
       const myVotes = new Map(votes.map((row) => [row.replyId, row.value === 1 ? 1 : -1] as const));
       const lastLevel = levels.length - 1;
@@ -1332,7 +1760,7 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
               id: row.id,
               parentId: row.parentId,
               depth: row.depth,
-              author: authorOf(row, removed, name),
+              author: authorOf(row, removed, name, badges),
               body: row.body,
               createdAt: row.createdAt,
               score: row.score,
@@ -1368,9 +1796,10 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const { creatorId, topicId } = request.params;
       const reader = await readerOf(request, creatorId);
       const userId = signedIn(reader);
-      const { rights } = await topicOf(reader, creatorId, topicId);
+      const { topic, rights } = await topicOf(reader, creatorId, topicId);
       require(rights.reply);
       await requireSwitchOn(db, 'forum');
+      if (topic.closedAt !== null) throw conflict('topic_closed', 'The topic takes no new answers');
       await writerName(reader, userId);
       const problem = replyProblem(request.body.body);
       if (problem !== null) throw unprocessable(`reply_${problem}`, 'Check the answer');
@@ -1402,12 +1831,15 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
         },
         select: REPLY_SELECT,
       });
-      const name = await pageName(tenant, creatorId);
+      const [name, badges] = await Promise.all([
+        pageName(tenant, creatorId),
+        badgesOf(tenant, creatorId, [row]),
+      ]);
       return reply.code(201).send({
         id: row.id,
         parentId: row.parentId,
         depth: row.depth,
-        author: authorOf(row, false, name),
+        author: authorOf(row, false, name, badges),
         body: row.body,
         createdAt: row.createdAt,
         score: row.score,
@@ -1465,9 +1897,10 @@ export const forumRoutes: FastifyPluginAsyncZod<ForumRouteDeps> = async (app, de
       const { creatorId, topicId, replyId } = request.params;
       const reader = await readerOf(request, creatorId);
       const userId = signedIn(reader);
-      const { rights } = await topicOf(reader, creatorId, topicId);
+      const { topic, rights } = await topicOf(reader, creatorId, topicId);
       require(rights.reply);
       await requireSwitchOn(db, 'forum');
+      if (topic.closedAt !== null) throw conflict('topic_closed', 'The topic is closed');
       const { tenant } = reader;
       const found = isUuid(replyId)
         ? await tenant.forumReply.findFirst({

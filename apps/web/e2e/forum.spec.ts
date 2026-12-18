@@ -23,7 +23,7 @@ function area(page: Page, name: string) {
   return page.locator(`[data-forum-area="${name}"]`);
 }
 
-test.describe('Forum (F-94, Teil 6a)', () => {
+test.describe('Forum (F-94, F-95)', () => {
   test('the team sets up areas, fans read what they may and answer', async ({ page, browser }) => {
     test.slow();
     const viewport = page.viewportSize();
@@ -227,6 +227,172 @@ test.describe('Forum (F-94, Teil 6a)', () => {
     await expect(teaser.getByText('Wann kommt die Tour nach Bern?')).toBeVisible();
     await fan.page.getByRole('link', { name: 'Zum Forum' }).click();
     await expect(topicCard(fan.page, 'Wann kommt die Tour nach Bern?')).toBeVisible();
+    await expectNoBlockingFindings(fan.page);
+    await fan.page.context().close();
+  });
+
+  test('labels, rules, pins, closing and the chosen answer (Teil 6b-1, F-95)', async ({
+    page,
+    browser,
+  }) => {
+    test.slow();
+    const viewport = page.viewportSize();
+    const scene = await membershipScene(page, 'forum-marks');
+    const { creator } = scene;
+    const on = await page.request.put(`/v1/creators/${creator.creatorId}/areas/forum`, {
+      headers: headersOf(creator),
+      data: { on: true },
+    });
+    expect(on.status(), 'forum on').toBe(200);
+    await page.goto('/studio/community');
+
+    // ── «Regeln» on the right of the studio's board ───────────────────────
+    const rulesCard = page.locator('[data-studio-forum-rules]');
+    await expect(rulesCard.getByRole('heading', { name: 'Regeln' })).toBeVisible();
+    await expect(rulesCard.getByText('Noch keine Regeln.', { exact: false })).toBeVisible();
+    await rulesCard.getByRole('button', { name: 'Regeln bearbeiten' }).click();
+    let dialog = page.getByRole('dialog', { name: 'Regeln bearbeiten' });
+    await expect(dialog.getByRole('textbox', { name: 'Regel 1', exact: true })).toBeFocused();
+    await dialog.getByRole('textbox', { name: 'Regel 1', exact: true }).fill('Bleib freundlich.');
+    await dialog.getByRole('button', { name: 'Regel hinzufügen' }).click();
+    await dialog.getByRole('textbox', { name: 'Regel 2', exact: true }).fill('Keine Werbung.');
+    await dialog.getByRole('button', { name: 'Regel hinzufügen' }).click();
+    await dialog.getByRole('textbox', { name: 'Regel 3', exact: true }).fill('x'.repeat(201));
+    await dialog.getByRole('button', { name: 'Regeln speichern' }).click();
+    await expect(dialog.getByText('Eine Regel ist zu lang. Höchstens 200 Zeichen.')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Regel 3 entfernen' }).click();
+    await expectNoBlockingFindings(page);
+    await dialog.getByRole('button', { name: 'Regeln speichern' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(rulesCard.locator('li')).toHaveText(['Bleib freundlich.', 'Keine Werbung.']);
+
+    // ── «Kennzeichen» ─────────────────────────────────────────────────────
+    const labelsCard = page.locator('[data-studio-forum-labels]');
+    await labelsCard.getByRole('button', { name: 'Kennzeichen anlegen' }).click();
+    dialog = page.getByRole('dialog', { name: 'Kennzeichen anlegen' });
+    await expect(dialog.getByLabel('Name')).toBeFocused();
+    await dialog.getByRole('button', { name: 'Kennzeichen anlegen' }).click();
+    await expect(dialog.getByText('Gib dem Kennzeichen einen Namen.')).toBeVisible();
+    await dialog.getByLabel('Name').fill('Frage');
+    await dialog.getByRole('button', { name: 'Kennzeichen anlegen' }).click();
+    await expect(dialog).toBeHidden();
+    // The new row moves the button: wait for it before the next click.
+    await expect(labelsCard.locator('li')).toHaveText(['Frage']);
+    await labelsCard.getByRole('button', { name: 'Kennzeichen anlegen' }).click();
+    await dialog.getByLabel('Name').fill('Feedback');
+    await dialog.getByRole('button', { name: 'Kennzeichen anlegen' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(labelsCard.locator('li')).toHaveText(['Frage', 'Feedback']);
+    await labelsCard.getByRole('button', { name: 'Kennzeichen anlegen' }).click();
+    await dialog.getByLabel('Name').fill('frage');
+    await dialog.getByRole('button', { name: 'Kennzeichen anlegen' }).click();
+    // The same name in other letters is the same label.
+    await expect(dialog.getByText('Dieses Kennzeichen gibt es schon.')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+    await labelsCard.getByRole('button', { name: 'Feedback bearbeiten' }).click();
+    dialog = page.getByRole('dialog', { name: 'Kennzeichen bearbeiten' });
+    await dialog.getByRole('button', { name: 'Kennzeichen löschen' }).click();
+    const ask = page.getByRole('dialog', { name: 'Kennzeichen löschen?' });
+    await ask.getByRole('button', { name: 'Kennzeichen löschen' }).click();
+    await expect(labelsCard.locator('li')).toHaveText(['Frage']);
+    await expectNoBlockingFindings(page);
+
+    // An area for everyone.
+    await page.getByRole('button', { name: 'Bereich anlegen' }).click();
+    dialog = page.getByRole('dialog', { name: 'Bereich anlegen' });
+    await dialog.getByLabel('Name').fill('Fragen an uns');
+    await dialog.getByRole('button', { name: 'Bereich anlegen' }).click();
+    await expect(dialog).toBeHidden();
+
+    // ── The team's announcement, pinned ───────────────────────────────────
+    await page.getByRole('button', { name: 'Thema erstellen' }).click();
+    let composer = page.getByRole('dialog', { name: 'Thema erstellen' });
+    await expect(composer.locator('[data-forum-rules] li')).toHaveText([
+      'Bleib freundlich.',
+      'Keine Werbung.',
+    ]);
+    await composer.getByRole('switch', { name: 'Als Ankündigung veröffentlichen' }).check();
+    await composer.getByLabel('Titel').fill('Neue Songs am Freitag');
+    await composer.getByRole('textbox', { name: 'Text', exact: true }).fill('Bis bald.');
+    await expectNoBlockingFindings(page);
+    await composer.getByRole('button', { name: 'Thema veröffentlichen' }).click();
+    await expect(composer).toBeHidden();
+    const news = page.locator('[data-topic-view="Neue Songs am Freitag"]');
+    const tools = news.getByRole('group', { name: 'Thema verwalten' });
+    await tools.getByRole('button', { name: 'Anpinnen' }).click();
+    await expect(tools.getByRole('button', { name: 'Nicht mehr anpinnen' })).toBeVisible();
+    await expectNoBlockingFindings(page);
+    await page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+    const newsCard = topicCard(page, 'Neue Songs am Freitag');
+    // A pinned announcement says so with its pin.
+    await expect(newsCard.locator('[data-forum-mark="announcement"]')).toHaveText(
+      'Ankündigung, Angepinnt',
+    );
+
+    // ── A member of «Fan» asks a question with the label «Frage» ─────────
+    const person = await newPerson(browser, 'forum-marks-fan', viewport);
+    const fan = await personOn(person.page);
+    await makeFan(fan.userId, creator.creatorId, scene.fan.id);
+    await fan.page.goto(`${pageOrigin(creator.address)}/forum`);
+    await fan.page.getByRole('button', { name: 'Thema erstellen' }).click();
+    composer = fan.page.getByRole('dialog', { name: 'Thema erstellen' });
+    await expect(composer.getByText('Bleib freundlich.')).toBeVisible();
+    // Only the team announces.
+    await expect(composer.getByRole('switch')).toHaveCount(0);
+    await composer.getByRole('radio', { name: 'Frage', exact: true }).check();
+    await composer.getByLabel('Titel').fill('Wie lange dauert das Konzert?');
+    await composer.getByRole('textbox', { name: 'Text', exact: true }).fill('Danke!');
+    await composer.getByRole('button', { name: 'Thema veröffentlichen' }).click();
+    const naming = fan.page.getByRole('dialog', { name: 'Wähl deinen Anzeigenamen' });
+    await naming.getByLabel('Anzeigename').fill('Ruth');
+    await naming.getByRole('button', { name: 'Namen speichern und senden' }).click();
+    await expect(composer).toBeHidden();
+    const question = fan.page.locator('[data-topic-view="Wie lange dauert das Konzert?"]');
+    // FO-9: the tier at the name.
+    await expect(question.locator('[data-forum-tier]').first()).toHaveText(/^Fan,?$/);
+    const topicUrl = fan.page.url();
+
+    // The team answers; the fan picks that answer.
+    await page.goto(topicUrl);
+    const teamView = page.locator('[data-topic-view="Wie lange dauert das Konzert?"]');
+    await teamView.getByLabel('Antwort schreiben').fill('Zwei Stunden.');
+    await teamView.getByRole('button', { name: 'Antwort senden' }).click();
+    await expect(
+      teamView.locator('article[data-reply]', { hasText: 'Zwei Stunden.' }),
+    ).toBeVisible();
+    await fan.page.reload();
+    const answer = question.locator('article[data-reply]', { hasText: 'Zwei Stunden.' });
+    await answer.getByRole('button', { name: 'Als Antwort markieren' }).click();
+    await expect(answer.getByText('Antwort auf das Thema')).toBeVisible();
+    await expect(answer).toHaveAttribute('data-reply-chosen', 'true');
+    await expectNoBlockingFindings(fan.page);
+
+    // The team closes the topic for answers.
+    await page.reload();
+    await teamView
+      .getByRole('group', { name: 'Thema verwalten' })
+      .getByRole('button', { name: 'Für Antworten sperren' })
+      .click();
+    await expect(teamView.locator('[data-forum-closed]')).toBeVisible();
+    await fan.page.reload();
+    await expect(question.locator('[data-forum-closed]')).toContainText(
+      'Dieses Thema ist gesperrt.',
+    );
+    await expect(question.getByLabel('Antwort schreiben')).toHaveCount(0);
+    await expectNoBlockingFindings(fan.page);
+
+    // ── The list: pinned first, the marks, the filter by label ───────────
+    await fan.page.getByRole('button', { name: 'Zurück zu den Themen' }).click();
+    const cards = fan.page.locator('article[data-topic]');
+    await expect(cards.first()).toContainText('Neue Songs am Freitag');
+    const card = topicCard(fan.page, 'Wie lange dauert das Konzert?');
+    await expect(card.locator('[data-forum-label]')).toHaveText('Frage');
+    await expect(card.locator('[data-forum-mark="answered"]')).toHaveText('Beantwortet');
+    await expect(card.locator('[data-forum-mark="closed"]')).toHaveText('Gesperrt für Antworten');
+    await expect(card.locator('[data-forum-tier]')).toContainText('Fan');
+    await fan.page.getByLabel('Nach Kennzeichen filtern').selectOption({ label: 'Frage' });
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toContainText('Wie lange dauert das Konzert?');
     await expectNoBlockingFindings(fan.page);
     await fan.page.context().close();
   });

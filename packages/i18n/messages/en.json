@@ -4607,7 +4607,23 @@
       "deleteText": "Its title, text and pictures disappear for everyone, and the answers with them.",
       "deleteConfirm": "Delete topic",
       "deleted": "Topic deleted.",
-      "gone": "This topic no longer exists."
+      "gone": "This topic no longer exists.",
+      "manage": "Manage topic",
+      "pin": "Pin",
+      "unpin": "Unpin",
+      "close": "Close to answers",
+      "open": "Open to answers",
+      "announce": "Show as an announcement",
+      "unannounce": "Stop showing as an announcement",
+      "changeLabel": "Label",
+      "pinnedDone": "Topic pinned.",
+      "unpinnedDone": "Topic unpinned.",
+      "closedDone": "Topic closed to answers.",
+      "openedDone": "Topic open to answers.",
+      "announcedDone": "Topic marked as an announcement.",
+      "unannouncedDone": "Topic is no longer an announcement.",
+      "labelDone": "Label saved.",
+      "closedNote": "This topic is closed. Answers, votes and poll votes are no longer possible."
     },
     "poll": {
       "legend": "Poll",
@@ -4640,7 +4656,12 @@
       "belowOpen": "Show more answers",
       "more": "Load more answers",
       "signIn": "Sign in to answer.",
-      "refused": "Only some members answer in this area."
+      "refused": "Only some members answer in this area.",
+      "choose": "Mark as the answer",
+      "unchoose": "Remove the mark",
+      "chosen": "Answers the topic",
+      "chosenDone": "Marked as the answer. The topic counts as answered.",
+      "unchosenDone": "Mark removed."
     },
     "composer": {
       "title": "Start a topic",
@@ -4664,7 +4685,12 @@
       "submit": "Publish topic",
       "noArea": "There is no area where you may start a topic.",
       "waitPictures": "Wait until the pictures are checked.",
-      "posted": "Topic published."
+      "posted": "Topic published.",
+      "label": "Label",
+      "noLabel": "No label",
+      "announcement": "Publish as an announcement",
+      "announcementHint": "Announcements carry a label of their own. Only the team can set it.",
+      "rules": "Rules of the forum"
     },
     "area": {
       "newTitle": "Add area",
@@ -4731,7 +4757,58 @@
       "display_name_missing": "Choose a display name first.",
       "upload_wrong_type": "Only JPG, PNG or WebP.",
       "upload_too_large": "The picture is too large. At most {size}.",
-      "upload_rejected": "This picture could not be checked. Try another one."
+      "upload_rejected": "This picture could not be checked. Try another one.",
+      "forum_label_empty": "Give the label a name.",
+      "forum_label_too_long": "The name is too long. At most {max} characters.",
+      "forum_label_taken": "This label already exists.",
+      "forum_labels_full": "No more labels. At most {max}.",
+      "forum_rules_too_many": "Too many rules. At most {max}.",
+      "forum_rules_too_long": "A rule is too long. At most {max} characters.",
+      "topic_label_unknown": "This label no longer exists. Choose another.",
+      "topic_announcement_team_only": "Only the team sets announcements.",
+      "topic_pins_full": "This area already has {max} pinned topics. Unpin one first.",
+      "topic_closed": "This topic is closed.",
+      "answer_unknown": "This answer no longer exists."
+    },
+    "labelFilter": "Filter by label",
+    "allLabels": "All labels",
+    "tierBadge": "{name}, {tier}",
+    "marks": {
+      "announcement": "Announcement",
+      "pinned": "Pinned",
+      "answered": "Answered",
+      "closed": "Closed to answers"
+    },
+    "rules": {
+      "title": "Rules",
+      "empty": "No rules yet. Set what holds in your forum.",
+      "edit": "Edit rules",
+      "dialogTitle": "Edit rules",
+      "lede": "The rules hold for all areas. Fans see them when they start a topic.",
+      "hint": "Up to {max} rules, each at most {length} characters.",
+      "rule": "Rule {position}",
+      "add": "Add rule",
+      "remove": "Remove rule {position}",
+      "save": "Save rules",
+      "saved": "Rules saved."
+    },
+    "labels": {
+      "title": "Labels",
+      "empty": "No labels yet. Add some, such as «Question» or «Feedback».",
+      "add": "Add label",
+      "edit": "Edit {name}",
+      "newTitle": "Add label",
+      "editTitle": "Edit label",
+      "name": "Name",
+      "create": "Add label",
+      "save": "Save",
+      "created": "Label added.",
+      "saved": "Label saved.",
+      "delete": "Delete label",
+      "deleteTitle": "Delete this label?",
+      "deleteText": "Topics with this label stay and go on without one.",
+      "deleteConfirm": "Delete label",
+      "deleted": "Label deleted."
     }
   },
   "follow": {

@@ -49,10 +49,24 @@ export interface ForumLimits {
   readonly pollOptionsMax: number;
   readonly pollOptionMaxLength: number;
   readonly pictureMaxBytes: number;
+  readonly labelMaxLength: number;
+  readonly labelsMax: number;
+  readonly rulesMax: number;
+  readonly ruleMaxLength: number;
+  readonly pinnedMax: number;
+}
+
+/** A label the team made for topics (FO-7). */
+export interface ForumLabel {
+  readonly id: string;
+  readonly name: string;
 }
 
 export interface ForumsView {
   readonly forums: readonly FanForum[];
+  readonly labels: readonly ForumLabel[];
+  /** The rules of the forum, for every area (F-95). */
+  readonly rules: readonly string[];
   readonly me: ForumMe;
   readonly limits: ForumLimits;
 }
@@ -61,6 +75,8 @@ export interface ForumAuthor {
   /** The display name, or the page's name for the team; null once the account is gone. */
   readonly name: string | null;
   readonly creator: boolean;
+  /** The tier a fan holds now, after the name (FO-9). */
+  readonly tier: string | null;
 }
 
 export type Vote = 1 | -1 | null;
@@ -82,6 +98,15 @@ export interface TopicSummary {
   readonly linkHost: string | null;
   readonly myVote: Vote;
   readonly mine: boolean;
+  readonly label: ForumLabel | null;
+  /** «Ankündigung», by the team. */
+  readonly announcement: boolean;
+  /** First in its area. */
+  readonly pinned: boolean;
+  /** Takes no new answers. */
+  readonly closed: boolean;
+  /** An answer was chosen: «Beantwortet». */
+  readonly answered: boolean;
 }
 
 export interface TopicsView {
@@ -113,6 +138,11 @@ export interface TopicView extends TopicSummary {
   readonly canReply: boolean;
   readonly canVote: boolean;
   readonly canDelete: boolean;
+  /** The team: pins, closes, announces and changes the label. */
+  readonly canModerate: boolean;
+  /** Its author and the team: choose the answer. */
+  readonly canChooseAnswer: boolean;
+  readonly answerReplyId: string | null;
   readonly forum: { readonly id: string; readonly name: string };
 }
 
@@ -163,6 +193,7 @@ export const forumPaths = {
     creatorId: string,
     query: {
       forum: string | null;
+      label?: string | null;
       order: TopicOrder;
       period: BestPeriod;
       cursor?: string | null;
@@ -170,6 +201,7 @@ export const forumPaths = {
   ) => {
     const params = new URLSearchParams();
     if (query.forum !== null) params.set('forum', query.forum);
+    if (query.label !== undefined && query.label !== null) params.set('label', query.label);
     params.set('order', query.order);
     if (query.order === 'best') params.set('period', query.period);
     if (query.cursor !== undefined && query.cursor !== null) params.set('cursor', query.cursor);
@@ -178,6 +210,14 @@ export const forumPaths = {
   newTopic: (creatorId: string) => `/v1/creators/${creatorId}/forum/topics`,
   topic: (creatorId: string, topicId: string) =>
     `/v1/creators/${creatorId}/forum/topics/${topicId}`,
+  marks: (creatorId: string, topicId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/marks`,
+  answer: (creatorId: string, topicId: string) =>
+    `/v1/creators/${creatorId}/forum/topics/${topicId}/answer`,
+  labels: (creatorId: string) => `/v1/creators/${creatorId}/studio/forum/labels`,
+  label: (creatorId: string, labelId: string) =>
+    `/v1/creators/${creatorId}/studio/forum/labels/${labelId}`,
+  rules: (creatorId: string) => `/v1/creators/${creatorId}/studio/forum/rules`,
   topicVote: (creatorId: string, topicId: string) =>
     `/v1/creators/${creatorId}/forum/topics/${topicId}/vote`,
   poll: (creatorId: string, topicId: string) =>
@@ -223,6 +263,34 @@ export function topicOfHash(hash: string): string | null {
 // ── Lists that change in the browser ───────────────────────────────────
 
 /** A further page of topics joins the list; what is shown already stays once. */
+/** What a topic's list entry takes over from the topic once its marks or answer changed. */
+export function summaryPart(
+  topic: TopicView,
+): Pick<
+  TopicSummary,
+  | 'label'
+  | 'announcement'
+  | 'pinned'
+  | 'closed'
+  | 'answered'
+  | 'score'
+  | 'myVote'
+  | 'replyCount'
+  | 'lastReplyAt'
+> {
+  return {
+    label: topic.label,
+    announcement: topic.announcement,
+    pinned: topic.pinned,
+    closed: topic.closed,
+    answered: topic.answered,
+    score: topic.score,
+    myVote: topic.myVote,
+    replyCount: topic.replyCount,
+    lastReplyAt: topic.lastReplyAt,
+  };
+}
+
 export function withTopicsPage(view: TopicsView, page: TopicsView): TopicsView {
   const known = new Set(view.topics.map((topic) => topic.id));
   return {
@@ -347,7 +415,7 @@ export function withoutReply(view: RepliesView, replyId: string): RepliesView {
           body: null,
           canDelete: false,
           mine: false,
-          author: { name: null, creator: false },
+          author: { name: null, creator: false, tier: null },
         }
       : reply,
   );
@@ -442,6 +510,17 @@ export const FORUM_ERRORS = [
   'vote_own',
   'poll_option_unknown',
   'display_name_missing',
+  'forum_label_empty',
+  'forum_label_too_long',
+  'forum_label_taken',
+  'forum_labels_full',
+  'forum_rules_too_many',
+  'forum_rules_too_long',
+  'topic_label_unknown',
+  'topic_announcement_team_only',
+  'topic_pins_full',
+  'topic_closed',
+  'answer_unknown',
 ] as const;
 export type ForumError = (typeof FORUM_ERRORS)[number];
 

@@ -27,6 +27,7 @@ import {
   ChipGroup,
   Dialog,
   Icon,
+  SwitchRow,
   TextAreaField,
   TextButton,
   TextField,
@@ -52,6 +53,7 @@ import { useNow } from '../inbox/useNow';
 import {
   afterVote,
   forumPaths,
+  summaryPart,
   isForumError,
   pollShare,
   replyTree,
@@ -64,6 +66,7 @@ import {
   withReply,
   withTopicsPage,
   type FanForum,
+  type ForumLabel,
   type ForumLimits,
   type ForumMe,
   type ForumsView,
@@ -84,6 +87,10 @@ import styles from './Forum.module.css';
  * studio's image 7 of 16.12.2026: the areas on the left with their
  * numbers, «Beliebt», «Neu» and «Unbeantwortet» above the topics, each
  * topic with its arrows, score, area, title, author and answers.
+ *
+ * Part 6b-1 adds the labels with their filter, «Ankündigung», pinned and
+ * closed topics, «Beantwortet» with the chosen answer, the rules in
+ * «Thema erstellen» and the tier at a fan's name (F-94, F-95).
  *
  * The same board stands in the studio («Community», tab «Forum») and in
  * the tab «Forum» of the page. What a viewer reads, starts and answers is
@@ -114,6 +121,8 @@ export interface ForumBoardProps {
   readonly ownStart?: boolean;
   /** Counts up when the areas changed elsewhere (the studio's dialog). */
   readonly version?: number;
+  /** The studio's column on the right (image 7): cards built from the board's data. */
+  readonly aside?: (forums: ForumsView) => ReactNode;
 }
 
 /** The studio's tools on the list of areas. */
@@ -139,6 +148,7 @@ export function ForumBoard({
   composeSignal = 0,
   ownStart = true,
   version = 0,
+  aside,
 }: ForumBoardProps) {
   const t = useTranslations('forum');
   const error = useForumError();
@@ -146,6 +156,7 @@ export function ForumBoard({
   const [forums, setForums] = useState<ForumsView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [forumId, setForumId] = useState<string | null>(null);
+  const [label, setLabel] = useState<string | null>(null);
   const [order, setOrder] = useState<TopicOrder>('popular');
   const [period, setPeriod] = useState<BestPeriod>('all');
   const [topics, setTopics] = useState<TopicsView | null>(null);
@@ -164,6 +175,8 @@ export function ForumBoard({
       if (result.ok) {
         setForums(result.data);
         setProblem(null);
+        // A label deleted in the studio no longer filters.
+        setLabel((now) => (result.data.labels.some((entry) => entry.id === now) ? now : null));
       } else setProblem(error(result.code));
     });
     return () => {
@@ -175,7 +188,7 @@ export function ForumBoard({
   useEffect(() => {
     let current = true;
     void callApi<TopicsView>(
-      forumPaths.topics(creatorId, { forum: forumId, order, period, cursor: null }),
+      forumPaths.topics(creatorId, { forum: forumId, label, order, period, cursor: null }),
     ).then((result) => {
       if (!current) return;
       setLoading(false);
@@ -186,7 +199,7 @@ export function ForumBoard({
       current = false;
       setLoading(true);
     };
-  }, [creatorId, forumId, order, period, error, version]);
+  }, [creatorId, forumId, label, order, period, error, version]);
 
   // On the page's host a topic has its address; «Zurück» in the browser closes it.
   useEffect(() => {
@@ -223,7 +236,13 @@ export function ForumBoard({
     if (topics?.next === null || topics === null) return;
     setLoading(true);
     const result = await callApi<TopicsView>(
-      forumPaths.topics(creatorId, { forum: forumId, order, period, cursor: topics.next }),
+      forumPaths.topics(creatorId, {
+        forum: forumId,
+        label,
+        order,
+        period,
+        cursor: topics.next,
+      }),
     );
     setLoading(false);
     if (!result.ok) {
@@ -260,7 +279,10 @@ export function ForumBoard({
   const chosen = forumId === null ? null : (names.get(forumId) ?? null);
 
   return (
-    <div className={styles.board} data-forum-board="">
+    <div
+      className={aside === undefined ? styles.board : `${styles.board} ${styles.boardAside}`}
+      data-forum-board=""
+    >
       <section className={styles.areas} aria-labelledby={`${creatorId}-areas`}>
         <h3 id={`${creatorId}-areas`}>{t('areas')}</h3>
         {forums.forums.length === 0 ? (
@@ -357,7 +379,20 @@ export function ForumBoard({
             place={place}
             me={forums.me}
             limits={forums.limits}
+            labels={forums.labels}
             onBack={() => openTopic(null)}
+            onChanged={(changed) =>
+              setTopics((now) =>
+                now === null
+                  ? now
+                  : {
+                      ...now,
+                      topics: now.topics.map((topic) =>
+                        topic.id === changed.id ? { ...topic, ...summaryPart(changed) } : topic,
+                      ),
+                    },
+              )
+            }
             onDeleted={() => {
               setTopics((now) =>
                 now === null
@@ -399,6 +434,26 @@ export function ForumBoard({
                   </select>
                 </label>
               )}
+              {forums.labels.length > 0 && (
+                <label className={styles.period}>
+                  <span className="sr-only">{t('labelFilter')}</span>
+                  <select
+                    className={styles.select}
+                    value={label ?? ''}
+                    data-forum-label-filter=""
+                    onChange={(event) =>
+                      setLabel(event.target.value === '' ? null : event.target.value)
+                    }
+                  >
+                    <option value="">{t('allLabels')}</option>
+                    {forums.labels.map((entry) => (
+                      <option key={entry.id} value={entry.id}>
+                        {entry.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {ownStart && startable.length > 0 && (
                 <Button
                   size="small"
@@ -428,6 +483,7 @@ export function ForumBoard({
                     <TopicCard
                       topic={topic}
                       area={names.get(topic.forumId) ?? null}
+                      showArea={forumId === null}
                       place={place}
                       me={forums.me}
                       onOpen={() => openTopic(topic.id)}
@@ -446,6 +502,7 @@ export function ForumBoard({
           </>
         )}
       </div>
+      {aside !== undefined && <div className={styles.aside}>{aside(forums)}</div>}
       <p className="sr-only" role="status">
         {note}
       </p>
@@ -456,6 +513,8 @@ export function ForumBoard({
           preferred={forumId}
           me={forums.me}
           limits={forums.limits}
+          labels={forums.labels}
+          rules={forums.rules}
           onMe={(me) => setForums((now) => (now === null ? now : { ...now, me }))}
           onClose={() => setComposing(false)}
           onPosted={(topic) => {
@@ -527,6 +586,18 @@ function AuthorName({
   const t = useTranslations('forum');
   const name = author.name ?? t('gone');
   if (!author.creator) {
+    // FO-9: «Jonas K., Atelier».
+    if (author.tier !== null) {
+      return (
+        <>
+          <b>{name},</b>{' '}
+          <span data-forum-tier="">
+            {author.tier}
+            {comma && ','}
+          </span>
+        </>
+      );
+    }
     return (
       <b>
         {name}
@@ -542,6 +613,65 @@ function AuthorName({
         {comma && ','}
       </span>
     </>
+  );
+}
+
+/** Announcement, pin, label, answered and closed (FO-7, FO-8), and the area where asked. */
+function TopicMarks({
+  topic,
+  area,
+}: {
+  topic: Pick<
+    TopicSummary,
+    'announcement' | 'pinned' | 'label' | 'answered' | 'closed' | 'kind' | 'locked'
+  >;
+  area: string | null;
+}) {
+  const t = useTranslations('forum');
+  return (
+    <p className={styles.chips}>
+      {topic.announcement ? (
+        <span className={styles.chip} data-forum-mark="announcement">
+          {topic.pinned && <Icon name="pin" />}
+          {t('marks.announcement')}
+          {topic.pinned && <span className="sr-only">, {t('marks.pinned')}</span>}
+        </span>
+      ) : (
+        topic.pinned && (
+          <span className={styles.chip} data-forum-mark="pinned">
+            <Icon name="pin" />
+            {t('marks.pinned')}
+          </span>
+        )
+      )}
+      {topic.label !== null && (
+        <span className={styles.chip} data-forum-label={topic.label.name}>
+          {topic.label.name}
+        </span>
+      )}
+      {topic.answered && (
+        <span className={styles.chipDone} data-forum-mark="answered">
+          <Icon name="tick" />
+          {t('marks.answered')}
+        </span>
+      )}
+      {topic.closed && (
+        <span className={styles.chipQuiet} data-forum-mark="closed">
+          <Icon name="lock" />
+          {t('marks.closed')}
+        </span>
+      )}
+      {area !== null && <span className={styles.chipQuiet}>{area}</span>}
+      {topic.kind !== 'text' && (
+        <span className={styles.chipQuiet}>{t(`kinds.${topic.kind}`)}</span>
+      )}
+      {topic.locked && (
+        <span className={styles.chipQuiet}>
+          <Icon name="lock" />
+          {t('lockedTopic')}
+        </span>
+      )}
+    </p>
   );
 }
 
@@ -653,6 +783,7 @@ function useVote(
 function TopicCard({
   topic,
   area,
+  showArea,
   place,
   me,
   onOpen,
@@ -661,6 +792,8 @@ function TopicCard({
 }: {
   topic: TopicSummary;
   area: FanForum | null;
+  /** In «Alle Themen»: the area's name among the marks. */
+  showArea: boolean;
   place: ForumPlace;
   me: ForumMe;
   onOpen: () => void;
@@ -668,7 +801,7 @@ function TopicCard({
   onNote: (text: string) => void;
 }) {
   const t = useTranslations('forum');
-  const may = area !== null && area.reply === null && !topic.locked && !topic.mine;
+  const may = area !== null && area.reply === null && !topic.locked && !topic.mine && !topic.closed;
   const vote = useVote(
     forumPaths.topicVote(place.creatorId, topic.id),
     topic,
@@ -691,18 +824,7 @@ function TopicCard({
         onVote={(value) => void vote(value)}
       />
       <div className={styles.topicMain}>
-        <p className={styles.chips}>
-          {area !== null && <span className={styles.chip}>{area.name}</span>}
-          {topic.kind !== 'text' && (
-            <span className={styles.chipQuiet}>{t(`kinds.${topic.kind}`)}</span>
-          )}
-          {topic.locked && (
-            <span className={styles.chipQuiet}>
-              <Icon name="lock" />
-              {t('lockedTopic')}
-            </span>
-          )}
-        </p>
+        <TopicMarks topic={topic} area={showArea && area !== null ? area.name : null} />
         <h4 className={styles.topicTitle}>
           {topic.locked ? (
             topic.title
@@ -761,16 +883,21 @@ function TopicDetail({
   place,
   me,
   limits,
+  labels,
   onBack,
   onDeleted,
+  onChanged,
   onMe,
 }: {
   topicId: string;
   place: ForumPlace;
   me: ForumMe;
   limits: ForumLimits;
+  labels: readonly ForumLabel[];
   onBack: () => void;
   onDeleted: () => void;
+  /** The topic changed its marks or answer: the list follows. */
+  onChanged: (topic: TopicView) => void;
   onMe: (me: ForumMe) => void;
 }) {
   const t = useTranslations('forum');
@@ -807,6 +934,48 @@ function TopicDetail({
     setNote,
     csrfToken,
   );
+
+  /** Pins, closes, announces or labels it (FO-7, FO-8). */
+  async function mark(
+    change: Partial<{
+      pinned: boolean;
+      closed: boolean;
+      announcement: boolean;
+      labelId: string | null;
+    }>,
+    done: string,
+  ) {
+    if (csrfToken === null) return;
+    const result = await callApi<TopicView>(forumPaths.marks(creatorId, topicId), {
+      method: 'PUT',
+      csrfToken,
+      body: change,
+    });
+    if (!result.ok) {
+      setNote(error(result.code, { max: limits.pinnedMax }));
+      return;
+    }
+    setTopic(result.data);
+    onChanged(result.data);
+    setNote(done);
+  }
+
+  /** Chooses the answer that answers it, or takes the choice back («Beantwortet»). */
+  async function choose(replyId: string | null) {
+    if (csrfToken === null) return;
+    const result = await callApi<TopicView>(forumPaths.answer(creatorId, topicId), {
+      method: 'PUT',
+      csrfToken,
+      body: { replyId },
+    });
+    if (!result.ok) {
+      setNote(error(result.code));
+      return;
+    }
+    setTopic(result.data);
+    onChanged(result.data);
+    setNote(replyId === null ? t('reply.unchosenDone') : t('reply.chosenDone'));
+  }
 
   async function remove() {
     if (csrfToken === null) return;
@@ -855,12 +1024,7 @@ function TopicDetail({
           onVote={(value) => void vote(value)}
         />
         <div className={styles.topicMain}>
-          <p className={styles.chips}>
-            <span className={styles.chip}>{topic.forum.name}</span>
-            {topic.kind !== 'text' && (
-              <span className={styles.chipQuiet}>{t(`kinds.${topic.kind}`)}</span>
-            )}
-          </p>
+          <TopicMarks topic={topic} area={topic.forum.name} />
           <h3 ref={heading} tabIndex={-1} className={styles.detailTitle}>
             {topic.title}
           </h3>
@@ -906,6 +1070,13 @@ function TopicDetail({
           onNote={setNote}
         />
       )}
+      {(topic.canModerate || (topic.mine && labels.length > 0)) && (
+        <TopicTools
+          topic={topic}
+          labels={labels}
+          onMark={(change, done) => void mark(change, done)}
+        />
+      )}
       {topic.canDelete && (
         <p className={styles.detailActions}>
           <TextButton danger onClick={() => setDeleting(true)}>
@@ -913,17 +1084,30 @@ function TopicDetail({
           </TextButton>
         </p>
       )}
+      {topic.closed && (
+        <p className={styles.refusal} data-forum-closed="">
+          <Icon name="lock" />
+          <span>{t('topic.closedNote')}</span>
+        </p>
+      )}
       <Replies
         topic={topic}
         place={place}
         me={me}
         limits={limits}
+        onChoose={(replyId) => void choose(replyId)}
         onMe={onMe}
-        onCount={(delta) =>
-          setTopic((now) =>
-            now === null ? now : { ...now, replyCount: Math.max(0, now.replyCount + delta) },
-          )
-        }
+        onCount={(delta, deleted) => {
+          const next = { ...topic, replyCount: Math.max(0, topic.replyCount + delta) };
+          // The database takes the mark away with the chosen answer.
+          if (deleted !== undefined && deleted === topic.answerReplyId) {
+            const unmarked = { ...next, answerReplyId: null, answered: false };
+            setTopic(unmarked);
+            onChanged(unmarked);
+            return;
+          }
+          setTopic(next);
+        }}
       />
       <p className="sr-only" role="status">
         {note}
@@ -948,6 +1132,103 @@ function TopicDetail({
         />
       )}
     </article>
+  );
+}
+
+/** What the team, and for the label its author, change on a topic (FO-7, FO-8). */
+function TopicTools({
+  topic,
+  labels,
+  onMark,
+}: {
+  topic: TopicView;
+  labels: readonly ForumLabel[];
+  onMark: (
+    change: Partial<{
+      pinned: boolean;
+      closed: boolean;
+      announcement: boolean;
+      labelId: string | null;
+    }>,
+    done: string,
+  ) => void;
+}) {
+  const t = useTranslations('forum');
+  const labelId = useId();
+  return (
+    <div className={styles.topicTools} role="group" aria-label={t('topic.manage')}>
+      {topic.canModerate && (
+        <>
+          <Button
+            variant="line"
+            size="small"
+            icon="pin"
+            data-forum-tool="pin"
+            onClick={() =>
+              onMark(
+                { pinned: !topic.pinned },
+                topic.pinned ? t('topic.unpinnedDone') : t('topic.pinnedDone'),
+              )
+            }
+          >
+            {topic.pinned ? t('topic.unpin') : t('topic.pin')}
+          </Button>
+          <Button
+            variant="line"
+            size="small"
+            icon="lock"
+            data-forum-tool="close"
+            onClick={() =>
+              onMark(
+                { closed: !topic.closed },
+                topic.closed ? t('topic.openedDone') : t('topic.closedDone'),
+              )
+            }
+          >
+            {topic.closed ? t('topic.open') : t('topic.close')}
+          </Button>
+          {topic.author.creator && (
+            <Button
+              variant="line"
+              size="small"
+              data-forum-tool="announce"
+              onClick={() =>
+                onMark(
+                  { announcement: !topic.announcement },
+                  topic.announcement ? t('topic.unannouncedDone') : t('topic.announcedDone'),
+                )
+              }
+            >
+              {topic.announcement ? t('topic.unannounce') : t('topic.announce')}
+            </Button>
+          )}
+        </>
+      )}
+      {labels.length > 0 && (
+        <label className={styles.period} htmlFor={labelId}>
+          <span className={styles.toolLabel}>{t('topic.changeLabel')}</span>
+          <select
+            id={labelId}
+            className={styles.select}
+            value={topic.label?.id ?? ''}
+            data-forum-tool="label"
+            onChange={(event) =>
+              onMark(
+                { labelId: event.target.value === '' ? null : event.target.value },
+                t('topic.labelDone'),
+              )
+            }
+          >
+            <option value="">{t('composer.noLabel')}</option>
+            {labels.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
   );
 }
 
@@ -1051,6 +1332,7 @@ function Replies({
   place,
   me,
   limits,
+  onChoose,
   onMe,
   onCount,
 }: {
@@ -1058,8 +1340,11 @@ function Replies({
   place: ForumPlace;
   me: ForumMe;
   limits: ForumLimits;
+  /** Marks an answer as the one that answers the topic, or takes the mark back. */
+  onChoose: (replyId: string | null) => void;
   onMe: (me: ForumMe) => void;
-  onCount: (delta: number) => void;
+  /** The number of answers changed; with the id of a deleted one. */
+  onCount: (delta: number, deleted?: string) => void;
 }) {
   const t = useTranslations('forum.reply');
   const forumT = useTranslations('forum');
@@ -1148,7 +1433,7 @@ function Replies({
       return;
     }
     setView((now) => (now === null ? now : withoutReply(now, reply.id)));
-    onCount(-1);
+    onCount(-1, reply.id);
     setNote(t('deleted'));
   }
 
@@ -1175,6 +1460,7 @@ function Replies({
             place={place}
             me={me}
             onAnswer={() => setAnswering(node.reply.id)}
+            onChoose={onChoose}
             onDelete={() => setDeleting(node.reply)}
             onVoted={(change) => voted(node.reply.id, change)}
             onBranch={() => void branch(node.reply.id)}
@@ -1234,7 +1520,7 @@ function Replies({
           </ButtonLink>
         </p>
       ) : (
-        !topic.canReply && <p className={styles.note}>{t('refused')}</p>
+        !topic.canReply && !topic.closed && <p className={styles.note}>{t('refused')}</p>
       )}
       {view === null ? (
         loading && <p className={styles.note}>{forumT('loading')}</p>
@@ -1281,6 +1567,7 @@ function Reply({
   place,
   me,
   onAnswer,
+  onChoose,
   onDelete,
   onVoted,
   onBranch,
@@ -1291,6 +1578,7 @@ function Reply({
   place: ForumPlace;
   me: ForumMe;
   onAnswer: () => void;
+  onChoose: (replyId: string | null) => void;
   onDelete: () => void;
   onVoted: (change: { score: number; myVote: Vote }) => void;
   onBranch: () => void;
@@ -1306,8 +1594,19 @@ function Reply({
     place.csrfToken,
   );
   const deeper = replyDepth(reply.depth) !== null;
+  const chosen = topic.answerReplyId === reply.id;
   return (
-    <article className={styles.reply} data-reply={reply.id}>
+    <article
+      className={chosen ? `${styles.reply} ${styles.replyChosen}` : styles.reply}
+      data-reply={reply.id}
+      data-reply-chosen={chosen || undefined}
+    >
+      {chosen && (
+        <p className={styles.chosen}>
+          <Icon name="tick" />
+          {t('chosen')}
+        </p>
+      )}
       <p className={styles.replyHead}>
         <AuthorName author={reply.author} />
         <When at={reply.createdAt} />
@@ -1331,6 +1630,11 @@ function Reply({
         )}
         {there && topic.canReply && place.csrfToken !== null && deeper && (
           <TextButton onClick={onAnswer}>{t('answer')}</TextButton>
+        )}
+        {there && topic.canChooseAnswer && place.csrfToken !== null && (
+          <TextButton data-reply-choose="" onClick={() => onChoose(chosen ? null : reply.id)}>
+            {chosen ? t('unchoose') : t('choose')}
+          </TextButton>
         )}
         {reply.canDelete && (
           <TextButton danger onClick={onDelete}>
@@ -1426,7 +1730,7 @@ interface Picture {
   readonly status: MediaStatus | 'uploading';
 }
 
-type ComposerField = 'forum' | 'title' | 'body' | 'pictures' | 'link' | 'poll';
+type ComposerField = 'forum' | 'label' | 'title' | 'body' | 'pictures' | 'link' | 'poll';
 
 function Composer({
   place,
@@ -1434,6 +1738,8 @@ function Composer({
   preferred,
   me,
   limits,
+  labels,
+  rules,
   onMe,
   onClose,
   onPosted,
@@ -1444,6 +1750,9 @@ function Composer({
   preferred: string | null;
   me: ForumMe;
   limits: ForumLimits;
+  labels: readonly ForumLabel[];
+  /** The rules of the forum, shown above the form (F-95). */
+  rules: readonly string[];
   onMe: (me: ForumMe) => void;
   onClose: () => void;
   onPosted: (topic: TopicSummary) => void;
@@ -1456,10 +1765,17 @@ function Composer({
   const formId = useId();
   const ids = (name: string) => `${formId}-${name}`;
   const { creatorId, csrfToken } = place;
-  const [forumId, setForumId] = useState(
+  const [chosenForum, setForumId] = useState(
     forums.some((forum) => forum.id === preferred) ? (preferred ?? '') : (forums[0]?.id ?? ''),
   );
+  // The areas can arrive after the dialog opened (the studio just added one):
+  // what is chosen is always one of them.
+  const forumId = forums.some((forum) => forum.id === chosenForum)
+    ? chosenForum
+    : (forums[0]?.id ?? '');
   const [kind, setKind] = useState<TopicKind>('text');
+  const [labelId, setLabelId] = useState('');
+  const [announcement, setAnnouncement] = useState(false);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [link, setLink] = useState('');
@@ -1594,6 +1910,8 @@ function Composer({
         kind,
         title,
         body,
+        labelId: labelId === '' ? null : labelId,
+        ...(me.team ? { announcement } : {}),
         ...(kind === 'link' ? { linkUrl: link.trim() } : {}),
         ...(kind === 'image'
           ? { mediaIds: pictures.flatMap((picture) => (picture.id === null ? [] : [picture.id])) }
@@ -1613,7 +1931,9 @@ function Composer({
               ? 'link'
               : result.code.startsWith('topic_poll')
                 ? 'poll'
-                : 'forum';
+                : result.code === 'topic_label_unknown'
+                  ? 'label'
+                  : 'forum';
       setErrors({
         [field]: error(result.code, {
           max:
@@ -1665,6 +1985,16 @@ function Composer({
           noValidate
           onSubmit={(event) => void submit(event)}
         >
+          {rules.length > 0 && (
+            <section className={styles.rules} aria-labelledby={ids('rules')} data-forum-rules="">
+              <h3 id={ids('rules')}>{t('rules')}</h3>
+              <ol>
+                {rules.map((rule, index) => (
+                  <li key={index}>{rule}</li>
+                ))}
+              </ol>
+            </section>
+          )}
           <div className={styles.field}>
             <label className={styles.label} htmlFor={ids('forum')}>
               {t('area')}
@@ -1699,6 +2029,33 @@ function Composer({
             }}
             options={TOPIC_KINDS.map((value) => ({ value, label: forumT(`kinds.${value}`) }))}
           />
+          {labels.length > 0 && (
+            <div id={ids('label')}>
+              <ChipGroup
+                legend={t('label')}
+                name={ids('label-choice')}
+                value={labelId}
+                onChange={(value) => {
+                  setLabelId(value);
+                  setErrors(({ label: _gone, ...rest }) => rest);
+                }}
+                options={[
+                  { value: '', label: t('noLabel') },
+                  ...labels.map((entry) => ({ value: entry.id, label: entry.name })),
+                ]}
+              />
+              {errors.label !== undefined && <p className={styles.error}>{errors.label}</p>}
+            </div>
+          )}
+          {me.team && (
+            <SwitchRow
+              label={t('announcement')}
+              description={t('announcementHint')}
+              checked={announcement}
+              data-forum-announcement=""
+              onChange={(event) => setAnnouncement(event.target.checked)}
+            />
+          )}
           <TextField
             ref={titleField}
             id={ids('title')}

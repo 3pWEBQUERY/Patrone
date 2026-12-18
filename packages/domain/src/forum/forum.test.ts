@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   FORUM_DESCRIPTION_MAX_LENGTH,
+  FORUM_LABEL_MAX_LENGTH,
   FORUM_NAME_MAX_LENGTH,
+  FORUM_RULE_MAX_LENGTH,
+  FORUM_RULES_MAX,
+  forumLabelProblem,
+  forumRulesProblem,
+  mayChooseAnswer,
+  normalizeForumLabel,
+  normalizeForumRules,
   OPEN_FORUM,
   REPLY_DEPTH_MAX,
   REPLY_MAX_LENGTH,
@@ -263,5 +271,41 @@ describe('order (FO-6)', () => {
     expect(controversy({ up: 50, down: 50 })).toBe(100);
     expect(controversy({ up: 10, down: 10 })).toBeGreaterThan(controversy({ up: 18, down: 2 }));
     expect(controversy({ up: 2, down: 4 })).toBeCloseTo(6 ** 0.5);
+  });
+});
+
+describe('labels, rules and answers (FO-7, FO-8; F-94, F-95)', () => {
+  it('keeps a label on one line, short, and once per page whatever the case', () => {
+    expect(normalizeForumLabel('  Zeig  deine\nArbeit ')).toBe('Zeig deine Arbeit');
+    expect(forumLabelProblem(' ', [])).toBe('empty');
+    expect(forumLabelProblem('x'.repeat(FORUM_LABEL_MAX_LENGTH), [])).toBeNull();
+    expect(forumLabelProblem('x'.repeat(FORUM_LABEL_MAX_LENGTH + 1), [])).toBe('too_long');
+    expect(forumLabelProblem('🎨'.repeat(FORUM_LABEL_MAX_LENGTH), [])).toBeNull();
+    expect(forumLabelProblem(' frage ', ['Feedback', 'Frage'])).toBe('taken');
+    expect(forumLabelProblem('Fragen', ['Frage'])).toBeNull();
+  });
+
+  it('keeps up to 10 rules of one line each, and leaves out empty ones', () => {
+    expect(normalizeForumRules([' Bleib  freundlich. ', '', '  ', 'Keine\nWerbung.'])).toEqual([
+      'Bleib freundlich.',
+      'Keine Werbung.',
+    ]);
+    expect(forumRulesProblem([])).toBeNull();
+    expect(forumRulesProblem(Array.from({ length: FORUM_RULES_MAX }, () => 'Regel'))).toBeNull();
+    expect(forumRulesProblem(Array.from({ length: FORUM_RULES_MAX + 1 }, () => 'Regel'))).toBe(
+      'too_many',
+    );
+    // Empty lines do not count.
+    expect(
+      forumRulesProblem([...Array.from({ length: FORUM_RULES_MAX }, () => 'Regel'), ' ']),
+    ).toBeNull();
+    expect(forumRulesProblem(['x'.repeat(FORUM_RULE_MAX_LENGTH)])).toBeNull();
+    expect(forumRulesProblem(['x'.repeat(FORUM_RULE_MAX_LENGTH + 1)])).toBe('too_long');
+  });
+
+  it('lets whoever started the topic and the team choose its answer', () => {
+    expect(mayChooseAnswer({ team: false, isAuthor: true })).toBe(true);
+    expect(mayChooseAnswer({ team: true, isAuthor: false })).toBe(true);
+    expect(mayChooseAnswer({ team: false, isAuthor: false })).toBe(false);
   });
 });

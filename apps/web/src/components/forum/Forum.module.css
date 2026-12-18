@@ -18,6 +18,74 @@
   }
 }
 
+/* The studio's column on the right (image 7): under the board until there is room. */
+.aside {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+}
+@media (min-width: 900px) {
+  .boardAside .aside {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  }
+}
+@media (min-width: 1280px) {
+  .boardAside {
+    grid-template-columns: minmax(210px, 250px) minmax(0, 1fr) minmax(240px, 280px);
+  }
+  .boardAside .aside {
+    grid-column: auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.sideCard {
+  display: grid;
+  gap: 12px;
+  padding: 20px 20px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-l);
+  background: var(--surface);
+}
+.sideCard h3 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+}
+.sideRules {
+  display: grid;
+  list-style: decimal;
+  gap: 8px;
+  margin: 0;
+  padding-left: 22px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.sideLabels {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sideLabels li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.sideLabels li:last-child {
+  border-bottom: 0;
+}
+.ruleRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
 .note {
   margin: 0;
   color: var(--muted);
@@ -121,8 +189,15 @@
   height: 17px;
 }
 .addArea {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   justify-self: start;
   margin: 6px 8px 0;
+}
+.addArea svg {
+  width: 16px;
+  height: 16px;
 }
 
 /* ── Topics ────────────────────────────────────────────────────────── */
@@ -233,6 +308,20 @@
 .chipQuiet svg {
   width: 14px;
   height: 14px;
+}
+.chipDone {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--sage);
+  font-size: 14px;
+}
+.chipDone svg {
+  width: 14px;
+  height: 14px;
+  color: var(--good);
 }
 .topicTitle {
   margin: 0;
@@ -418,6 +507,23 @@
 .detailActions {
   margin: 0;
 }
+.topicTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 12px 14px;
+  border-radius: var(--corner-s);
+  background: var(--paper-2);
+}
+.topicTools .period {
+  align-items: center;
+  gap: 8px;
+}
+.toolLabel {
+  color: var(--muted);
+  font-size: 14px;
+}
 
 .poll {
   display: grid;
@@ -532,6 +638,25 @@ button.pollOption:hover {
   display: grid;
   gap: 4px;
 }
+.replyChosen {
+  padding: 12px 14px;
+  border-radius: var(--corner-s);
+  box-shadow: inset 3px 0 0 var(--good);
+  background: var(--paper);
+}
+.chosen {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  color: var(--good);
+  font-size: 14px;
+  font-weight: 600;
+}
+.chosen svg {
+  width: 15px;
+  height: 15px;
+}
 .replyHead {
   display: flex;
   flex-wrap: wrap;
@@ -576,6 +701,27 @@ button.pollOption:hover {
 }
 
 /* ── «Thema erstellen» ─────────────────────────────────────────────── */
+
+.rules {
+  padding: 14px 16px;
+  border-radius: var(--corner-s);
+  background: var(--paper-2);
+}
+.rules h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.rules ol {
+  display: grid;
+  list-style: decimal;
+  gap: 4px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--body-2);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
 
 .form {
   display: grid;
